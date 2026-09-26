@@ -42,6 +42,15 @@ void emit_expr(Expr *e);       // dispatches into waves
 void emit_const_value(void *cv, Ty *t); // emit.c
 uint32_t em_stage(Expr *e);    // emit.c: stage into temp, returns idx
 
+// emit3.c: enum + match + ? waves
+void emit_enum_ctor(Expr *e);
+void emit_match_stmt(Stmt *s);
+void emit_match_expr(Expr *e);
+void emit_q(Expr *e);
+void emit_enum_eq(Expr *e);
+void emit_enum_as_tag(Expr *e);
+size_t em_variant_tag(VariantDef *v, Decl *ed);
+
 // emit2.c: aggregate + rc waves
 void emit_expr_agg(Expr *e);
 void emit_stmt_chain_agg(Stmt *s);

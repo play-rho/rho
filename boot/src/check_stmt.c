@@ -76,7 +76,7 @@ static void check_pattern(Ck *ck, Pattern *p, Ty *t) {
       return;
     }
     case P_BIND:
-      scope_bind(ck, p->u.bind.name, t, false, p->span);
+      p->sem = scope_bind(ck, p->u.bind.name, t, false, p->span);
       return;
     case P_TUPLE:
     case P_BRACED: {

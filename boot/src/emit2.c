@@ -9,7 +9,15 @@
 
 static Ck g_emck; // arena-bearing context for ck_field_type_at
 
-void em_init_ck(Arena *ar) { memset(&g_emck, 0, sizeof g_emck); g_emck.ar = ar; }
+void em_init_ck(Arena *ar, ModGraph *g) {
+  extern Ck g_any_ck;
+  memset(&g_emck, 0, sizeof g_emck);
+  g_emck.ar = ar;
+  g_emck.g = g;
+  memset((void *)&g_any_ck, 0, sizeof g_any_ck);
+  g_any_ck.ar = ty_composite_arena();
+  g_any_ck.g = g;
+}
 
 // ------------------------------------------------------------ layout
 
@@ -262,8 +270,20 @@ void em_release_value_slots(Ty *t, uint32_t base) {
 void emit_expr_agg(Expr *e) {
   WFunc *f = E.cur.wf;
   switch (e->k) {
+    case X_MATCH:
+      emit_match_expr(e);
+      return;
     case X_FIELD: {
       ESem *s = e->sem;
+      if (s && s->k == ES_VARIANT) {
+        // a unit variant as a value: [tag, 0]
+        WFunc *f2 = E.cur.wf;
+        VariantDef *v2 = s->p;
+        Decl *ed2 = s->p2;
+        wop_i32(f2, OP_I32_CONST, (int32_t)em_variant_tag(v2, ed2));
+        wop_i64(f2, OP_I64_CONST, 0);
+        break;
+      }
       if (!s || s->k != ES_FIELD)
         em_err(e->span, "internal: field without resolution");
       Expr *base = e->u.field.base;
@@ -370,6 +390,9 @@ void emit_expr_agg(Expr *e) {
   }
 }
 
+// helper for the checker's variant payload typing (emit3 uses it)
+Ty *ck_variant_payload_ty(Ty *inst, Decl *ed, VariantDef *v);
+
 void emit_stmt_chain_agg(Stmt *s) {
   WFunc *f = E.cur.wf;
   switch (s->k) {
@@ -473,6 +496,9 @@ void emit_stmt_chain_agg(Stmt *s) {
       }
       break;
     }
+    case S_MATCH:
+      emit_match_stmt(s);
+      break;
     default:
       em_err(s->span, "this statement lands in the next wave");
   }

@@ -7,6 +7,8 @@
 
 #include <math.h>
 
+Ck g_any_ck; // arena-bearing context for post-check resolution
+
 static Ty *check_binop(Ck *ck, Expr *e, Ty *want);
 Ty *ck_self_subst(Ck *ck, Ty *t, Ty *self_ty);
 static Ty *check_cast(Ck *ck, Expr *e);
@@ -1500,4 +1502,29 @@ Ty *ck_self_subst(Ck *ck, Ty *t, Ty *self_ty) {
     case TY_SLICE: return ty_slice(ck_self_subst(ck, t->elem, self_ty));
     default: return t;
   }
+}
+
+// the payload type of a variant under an instantiation
+Ty *ck_variant_payload_ty(Ty *inst, Decl *ed, VariantDef *v) {
+  static Ck any;
+  (void)any;
+  if (v->npayload != 1) return NULL;
+  Module *ehome = ((Symbol *)ed->sem)->home;
+  // resolve with the enum's own params in scope, then substitute
+  if (g_any_ck.ar == NULL) {
+    g_any_ck.ar = ty_composite_arena();
+  }
+  TVec tv = {0};
+  for (size_t i = 0; i < ed->u.enu.ngenerics; i++)
+    APUSH_AR(g_any_ck.ar, tv.names, tv.n, ed->u.enu.generics[i]->name);
+  Ty *raw = ck_resolve_type(&g_any_ck, ehome, v->payload[0], &tv);
+  if (inst && inst->nargs) {
+    Sym ns[8];
+    size_t n = 0;
+    for (size_t i = 0; i < ed->u.enu.ngenerics && n < 8; i++)
+      ns[n++] = ed->u.enu.generics[i]->name;
+    return ck_subst(&g_any_ck, raw, ns, inst->args,
+                    n < inst->nargs ? n : inst->nargs);
+  }
+  return raw;
 }

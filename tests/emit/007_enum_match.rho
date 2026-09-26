@@ -1,0 +1,9 @@
+// out: v=42
+// exit: 0
+enum E { A, B(i32) }
+fn main() -> i32 {
+  let e = E.B(42);
+  let v = match e { E.A => 0, E.B(n) => n };
+  printf("v={}\n", v);
+  return 0;
+}

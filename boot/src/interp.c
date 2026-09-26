@@ -28,6 +28,7 @@ typedef struct Ctrl {
   uint32_t end;   // pc of the matching END
   bool is_loop;
   size_t height;  // value-stack height at entry
+  uint32_t nres;  // block result arity (br carries them)
 } Ctrl;
 
 typedef struct Func {
@@ -39,6 +40,8 @@ typedef struct Func {
   bool is_import;
   int import_host; // host fn id
 } Func;
+
+#define MAX_RESULTS 2
 
 typedef struct Type {
   uint8_t params[16], results[16];
@@ -122,7 +125,8 @@ static void decode_body(Arena *ar, Func *f, const uint8_t *body, size_t n) {
     in.op = op;
     switch (op) {
       case OP_BLOCK: case OP_LOOP: case OP_IF: {
-        rd_u32(&r); // blocktype (void or valtype — both single byte here)
+        uint32_t bt = rd_u32(&r);
+        in.a = op == OP_LOOP ? 0 : (bt == 0x40 ? 0 : 1);
         ctrl_stk[ctrl_n++] = nin;
         if (ctrl_n == 512) fatal_decode("control nesting");
         break;
@@ -387,6 +391,7 @@ static void mem_write32(Exe *x, uint32_t addr, uint32_t v) {
 }
 
 static Val call_func(Exe *x, Func *f, Val *args);
+static size_t call_func_mv(Exe *x, Func *f, Val *args, Val *out);
 
 static float f32_of(Val v) {
   uint32_t b = (uint32_t)v.raw;
@@ -514,19 +519,24 @@ static Val call_func(Exe *x, Func *f, Val *args) {
         break;
       case OP_BLOCK:
         ctrl[nctrl++] = (Ctrl){.start = (uint32_t)pc, .end = in->b,
-                               .is_loop = false, .height = x->sp};
+                               .is_loop = false, .height = x->sp,
+                               .nres = in->a};
         break;
       case OP_LOOP:
         ctrl[nctrl++] = (Ctrl){.start = (uint32_t)pc, .end = in->b,
-                               .is_loop = true, .height = x->sp};
+                               .is_loop = true, .height = x->sp,
+                               .nres = 0};
         break;
       case OP_IF: {
         Val c = pop(x);
         ctrl[nctrl++] = (Ctrl){.start = (uint32_t)pc, .end = in->b,
-                               .is_loop = false, .height = x->sp};
+                               .is_loop = false, .height = x->sp,
+                               .nres = in->a};
         if (!(uint32_t)c.raw) {
-          if (in->a != 0) pc = in->a; // land ON the ELSE; pc++ moves past
-          else pc = in->b;            // no else: land ON the END
+          if (in->a != 0)
+            pc = in->a; // land ON the ELSE; pc++ moves past it
+          else
+            pc = in->b - 1; // land just BEFORE the END so it pops the frame
         }
         break;
       }
@@ -548,8 +558,12 @@ static Val call_func(Exe *x, Func *f, Val *args) {
           x->sp = fr->height; // loops carry no params in our output
           pc = fr->start + 1;
         } else {
-          x->sp = fr->height;
-          pc = fr->end; // the END itself re-pops nothing: jump past it
+          // keep the block's result values (they ride the br)
+          for (uint32_t k = 0; k < fr->nres; k++) {
+            Val rv = x->stack[x->sp - 1 - (fr->nres - 1 - k)];
+            x->stack[fr->height + k] = rv;
+          }
+          x->sp = fr->height + fr->nres;
           pc = fr->end + 1;
           nctrl = nctrl - 1 - depth;
           if (pc >= f->ncode) goto done;
@@ -565,7 +579,11 @@ static Val call_func(Exe *x, Func *f, Val *args) {
             x->sp = fr->height;
             pc = fr->start + 1;
           } else {
-            x->sp = fr->height;
+            for (uint32_t k = 0; k < fr->nres; k++) {
+              Val rv = x->stack[x->sp - 1 - (fr->nres - 1 - k)];
+              x->stack[fr->height + k] = rv;
+            }
+            x->sp = fr->height + fr->nres;
             pc = fr->end + 1;
             nctrl = nctrl - 1 - depth;
             if (pc >= f->ncode) goto done;
@@ -582,8 +600,9 @@ static Val call_func(Exe *x, Func *f, Val *args) {
         Val fargs[64];
         for (size_t k = gt->np; k > 0; k--)
           fargs[k - 1] = pop(x);
-        Val rv = call_func(x, g, fargs);
-        if (gt->nr > 0) push(x, rv);
+        Val rv[MAX_RESULTS];
+        size_t nrv = call_func_mv(x, g, fargs, rv);
+        for (size_t k = 0; k < nrv; k++) push(x, rv[k]);
         break;
       }
       case OP_DROP:
@@ -890,8 +909,27 @@ static Val call_func(Exe *x, Func *f, Val *args) {
   }
 done:
   x->depth--;
-  if (t->nr > 0) return x->sp > 0 ? pop(x) : (Val){0};
+  if (t->nr == 1) return x->sp > 0 ? pop(x) : (Val){0};
+  // multi-result: both values stay on the shared stack; the caller
+  // (call_func_mv) harvests them — return a dummy
   return (Val){0};
+}
+
+// multi-value wrapper: results land in out, returns the count
+static size_t call_func_mv(Exe *x, Func *f, Val *args, Val *out) {
+  Type *t = &x->m->types[f->type_idx];
+  if (t->nr <= 1) {
+    out[0] = call_func(x, f, args);
+    return (size_t)t->nr;
+  }
+  // multi-result: the callee leaves them on our shared value stack
+  size_t base = x->sp;
+  call_func(x, f, args);
+  size_t n = (size_t)t->nr;
+  for (size_t k = 0; k < n && k < MAX_RESULTS; k++)
+    out[k] = x->stack[base + k];
+  x->sp = base;
+  return n;
 }
 
 int interp_run(const uint8_t *image, size_t len) {

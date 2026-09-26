@@ -1,0 +1,16 @@
+// out: a=10 b=-1
+// exit: 0
+fn find(n: i32) -> ?i32 {
+  if n > 0 { return Option.Some(n); }
+  return Option.None;
+}
+fn take(n: i32) -> ?i32 {
+  let v = find(n)?;
+  return Option.Some(v * 2);
+}
+fn main() -> i32 {
+  let a = match take(5) { Option.Some(x) => x, Option.None => 0 };
+  let b = match take(0) { Option.Some(x) => x, Option.None => 0 - 1 };
+  printf("a={} b={}\n", a, b);
+  return 0;
+}

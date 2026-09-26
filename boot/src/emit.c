@@ -513,7 +513,15 @@ void emit_expr(Expr *e) {
     case X_IDENT: {
       ESem *s = e->sem;
       if (s->k == ES_LOCAL) {
-        wget_local(f, local_of(s->p));
+        Local *l = s->p;
+        if (agg_is_aggregate(l->ty)) {
+          uint32_t base = em_struct_local(l);
+          size_t n = agg_slot_count(l->ty);
+          for (size_t k = 0; k < n; k++)
+            wget_local(f, base + k);
+        } else {
+          wget_local(f, local_of(l));
+        }
       } else if (s->k == ES_SYM && ((Symbol *)s->p)->k == SY_CONST) {
         Symbol *sym = s->p;
         void *cv = ck_const_value_of(sym->decl);
@@ -564,6 +572,10 @@ void emit_expr(Expr *e) {
     }
     case X_AS: {
       Ty *ft = e->u.as_.e->ty, *tt = e->ty;
+      if (ft->k == TY_ENUM && tt->k == TY_INT) {
+        emit_enum_as_tag(e);
+        break;
+      }
       ValType fl = lane_of(ft), tl = lane_of(tt);
       uint32_t v = em_stage(e->u.as_.e);
       wget_local(f, v);
@@ -610,7 +622,18 @@ void emit_expr(Expr *e) {
       }
       break;
     }
-    case X_CALL: emit_call(e); break;
+    case X_CALL: {
+      ESem *cs = e->sem;
+      if (cs && cs->k == ES_VARIANT) {
+        emit_enum_ctor(e);
+        break;
+      }
+      emit_call(e);
+      break;
+    }
+    case X_Q:
+      emit_q(e);
+      break;
     case X_IF: {
       uint32_t c = em_stage(e->u.if_.cond);
       wget_local(f, c);
@@ -663,11 +686,17 @@ static void emit_stmt_chain(Stmt *s) {
   switch (s->k) {
     case S_LET: {
       Local *l = s->sem;
-      uint32_t idx = agg_is_aggregate(l->ty) ? em_struct_local(l)
-                                             : local_of(l);
+      if (agg_is_aggregate(l->ty)) {
+        emit_expr(s->u.let_.init);
+        // the value rides N slots on the stack; store them in order
+        uint32_t base = em_struct_local(l);
+        size_t n = agg_slot_count(l->ty);
+        for (size_t k = n; k > 0; k--)
+          wset_local(f, base + k - 1);
+        break;
+      }
+      uint32_t idx = local_of(l);
       emit_expr(s->u.let_.init);
-      if (agg_is_aggregate(l->ty))
-        em_err(s->span, "aggregate lets land in this wave's next cut");
       wset_local(f, idx);
       extern void em_retain_local(Local * l);
       em_retain_local(l);
@@ -925,8 +954,8 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
   E.g = g;
   E.m = wmod_new(ar);
   map_init(&E.fn_of, ar);
-  extern void em_init_ck(Arena * ar);
-  em_init_ck(ar);
+  extern void em_init_ck(Arena * ar, ModGraph * g);
+  em_init_ck(ar, g);
   kernel_emit(E.m, &E.k);
   extern void em_rc_emit(void);
   em_rc_emit();
@@ -955,12 +984,24 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
       if (sym->k != SY_FN || sym->home != m) continue;
       for (FnSym *f = sym->fns; f; f = f->next_same_name) {
         if (f->intrinsic || !map_has(&R.keep, (Sym)f)) continue;
-        ValType params[16];
+        ValType *params = arena_alloc(ar, 32 * sizeof(ValType), 8);
         size_t np = 0;
-        for (size_t i = 0; i < f->nparams && np < 16; i++)
-          params[np++] = lane_of(f->params[i]);
-        ValType results[1] = {lane_of(f->ret)};
-        size_t nr = ty_eq(f->ret, ty_unit()) ? 0 : 1;
+        for (size_t i = 0; i < f->nparams; i++) {
+          size_t n = agg_is_aggregate(f->params[i])
+                         ? agg_slot_count(f->params[i]) : 1;
+          for (size_t k = 0; k < n && np < 32; k++)
+            params[np++] = agg_is_aggregate(f->params[i])
+                               ? agg_slot_lane(f->params[i], k)
+                               : lane_of(f->params[i]);
+        }
+        ValType *results = arena_alloc(ar, 4 * sizeof(ValType), 8);
+        size_t nr = 0;
+        if (!ty_eq(f->ret, ty_unit())) {
+          size_t n = agg_is_aggregate(f->ret) ? agg_slot_count(f->ret) : 1;
+          for (size_t k = 0; k < n && nr < 4; k++)
+            results[nr++] = agg_is_aggregate(f->ret) ? agg_slot_lane(f->ret, k)
+                                                     : lane_of(f->ret);
+        }
         WFunc *wf = wfunc_new(E.m, sym_cstr(ar, f->name), params, np,
                               nr ? results : NULL, nr);
         map_put(&E.fn_of, (Sym)f, wf);
@@ -973,12 +1014,24 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
       for (size_t j = 0; j < d->u.impl_.nfns; j++) {
         FnSym *f = d->u.impl_.fns[j]->sem;
         if (!f || map_has(&E.fn_of, (Sym)f)) continue;
-        ValType params[16];
+        ValType params[32];
         size_t np = 0;
-        for (size_t i2 = 0; i2 < f->nparams && np < 16; i2++)
-          params[np++] = lane_of(f->params[i2]);
-        ValType results[1] = {lane_of(f->ret)};
-        size_t nr = ty_eq(f->ret, ty_unit()) ? 0 : 1;
+        for (size_t i2 = 0; i2 < f->nparams; i2++) {
+          size_t n = agg_is_aggregate(f->params[i2])
+                         ? agg_slot_count(f->params[i2]) : 1;
+          for (size_t k = 0; k < n && np < 32; k++)
+            params[np++] = agg_is_aggregate(f->params[i2])
+                               ? agg_slot_lane(f->params[i2], k)
+                               : lane_of(f->params[i2]);
+        }
+        ValType results[4];
+        size_t nr = 0;
+        if (!ty_eq(f->ret, ty_unit())) {
+          size_t n = agg_is_aggregate(f->ret) ? agg_slot_count(f->ret) : 1;
+          for (size_t k = 0; k < n && nr < 4; k++)
+            results[nr++] = agg_is_aggregate(f->ret) ? agg_slot_lane(f->ret, k)
+                                                     : lane_of(f->ret);
+        }
         WFunc *wf = wfunc_new(E.m, sym_cstr(ar, f->name), params, np,
                               nr ? results : NULL, nr);
         map_put(&E.fn_of, (Sym)f, wf);
