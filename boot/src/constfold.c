@@ -4,17 +4,7 @@
 // overrides and dead-branch pruning build on this (B7).
 
 #include "check_i.h"
-
-typedef enum { CV_NONE, CV_INT, CV_FLOAT, CV_BOOL, CV_STR } CVK;
-
-typedef struct CVal {
-  CVK k;
-  uint64_t i;
-  double f;
-  bool b;
-  Sym s;
-  size_t slen;
-} CVal;
+// CVal kind tags: 0 none, 1 int, 2 float, 3 bool, 4 string
 
 // width helpers ------------------------------------------------------------
 
@@ -72,77 +62,77 @@ static bool fold_bin(FoldCtx *fc, Expr *e, CVal l, CVal r, Ty *lt) {
   Ck *ck = fc->ck;
   OpKind op = e->u.bin.op;
   CVal out = {0};
-  if (l.k == CV_INT && r.k == CV_INT) {
+  if (l.k == 1 && r.k == 1) {
     IntW w = lt->w;
     int64_t sl = sext(w, l.i), sr = sext(w, r.i);
     uint64_t ul = l.i, ur = r.i;
     bool sg = is_signed_w(w);
     switch (op) {
-      case OP_ADD: out.k = CV_INT; out.i = wrap_to(w, ul + ur, &(bool){0}); break;
-      case OP_SUB: out.k = CV_INT; out.i = wrap_to(w, ul - ur, &(bool){0}); break;
-      case OP_MUL: out.k = CV_INT; out.i = wrap_to(w, ul * ur, &(bool){0}); break;
+      case OP_ADD: out.k = 1; out.i = wrap_to(w, ul + ur, &(bool){0}); break;
+      case OP_SUB: out.k = 1; out.i = wrap_to(w, ul - ur, &(bool){0}); break;
+      case OP_MUL: out.k = 1; out.i = wrap_to(w, ul * ur, &(bool){0}); break;
       case OP_DIV:
         if (ur == 0) { snprintf(fc->why, sizeof fc->why, "division by zero in constant"); return false; }
-        out.k = CV_INT;
+        out.k = 1;
         if (sg) out.i = (sr == -1 && sl == INT64_MIN) ? (uint64_t)INT64_MIN : (uint64_t)(sl / sr);
         else out.i = ul / ur;
         break;
       case OP_MOD:
         if (ur == 0) { snprintf(fc->why, sizeof fc->why, "remainder by zero in constant"); return false; }
-        out.k = CV_INT;
+        out.k = 1;
         if (sg) out.i = (sr == -1 && sl == INT64_MIN) ? 0 : (uint64_t)(sl % sr);
         else out.i = ul % ur;
         break;
-      case OP_AND: out.k = CV_INT; out.i = ul & ur; break;
-      case OP_OR: out.k = CV_INT; out.i = ul | ur; break;
-      case OP_XOR: out.k = CV_INT; out.i = ul ^ ur; break;
-      case OP_SHL: out.k = CV_INT; out.i = wrap_to(w, ul << (ur & (width_bits(w) - 1)), &(bool){0}); break;
+      case OP_AND: out.k = 1; out.i = ul & ur; break;
+      case OP_OR: out.k = 1; out.i = ul | ur; break;
+      case OP_XOR: out.k = 1; out.i = ul ^ ur; break;
+      case OP_SHL: out.k = 1; out.i = wrap_to(w, ul << (ur & (width_bits(w) - 1)), &(bool){0}); break;
       case OP_SHR:
-        out.k = CV_INT;
+        out.k = 1;
         out.i = sg ? (uint64_t)(sl >> (ur & (width_bits(w) - 1)))
                    : (ul >> (ur & (width_bits(w) - 1)));
         break;
-      case OP_LT: out.k = CV_BOOL; out.b = sg ? sl < sr : ul < ur; break;
-      case OP_GT: out.k = CV_BOOL; out.b = sg ? sl > sr : ul > ur; break;
-      case OP_LE: out.k = CV_BOOL; out.b = sg ? sl <= sr : ul <= ur; break;
-      case OP_GE: out.k = CV_BOOL; out.b = sg ? sl >= sr : ul >= ur; break;
-      case OP_EQ: out.k = CV_BOOL; out.b = ul == ur; break;
-      case OP_NE: out.k = CV_BOOL; out.b = ul != ur; break;
+      case OP_LT: out.k = 3; out.b = sg ? sl < sr : ul < ur; break;
+      case OP_GT: out.k = 3; out.b = sg ? sl > sr : ul > ur; break;
+      case OP_LE: out.k = 3; out.b = sg ? sl <= sr : ul <= ur; break;
+      case OP_GE: out.k = 3; out.b = sg ? sl >= sr : ul >= ur; break;
+      case OP_EQ: out.k = 3; out.b = ul == ur; break;
+      case OP_NE: out.k = 3; out.b = ul != ur; break;
       default: goto not_comptime;
     }
     fc->val = out;
     return true;
   }
-  if (l.k == CV_FLOAT && r.k == CV_FLOAT) {
+  if (l.k == 2 && r.k == 2) {
     switch (op) {
-      case OP_ADD: out.k = CV_FLOAT; out.f = l.f + r.f; break;
-      case OP_SUB: out.k = CV_FLOAT; out.f = l.f - r.f; break;
-      case OP_MUL: out.k = CV_FLOAT; out.f = l.f * r.f; break;
-      case OP_DIV: out.k = CV_FLOAT; out.f = l.f / r.f; break;
-      case OP_LT: out.k = CV_BOOL; out.b = l.f < r.f; break;
-      case OP_GT: out.k = CV_BOOL; out.b = l.f > r.f; break;
-      case OP_LE: out.k = CV_BOOL; out.b = l.f <= r.f; break;
-      case OP_GE: out.k = CV_BOOL; out.b = l.f >= r.f; break;
-      case OP_EQ: out.k = CV_BOOL; out.b = l.f == r.f; break;
-      case OP_NE: out.k = CV_BOOL; out.b = l.f != r.f; break;
+      case OP_ADD: out.k = 2; out.f = l.f + r.f; break;
+      case OP_SUB: out.k = 2; out.f = l.f - r.f; break;
+      case OP_MUL: out.k = 2; out.f = l.f * r.f; break;
+      case OP_DIV: out.k = 2; out.f = l.f / r.f; break;
+      case OP_LT: out.k = 3; out.b = l.f < r.f; break;
+      case OP_GT: out.k = 3; out.b = l.f > r.f; break;
+      case OP_LE: out.k = 3; out.b = l.f <= r.f; break;
+      case OP_GE: out.k = 3; out.b = l.f >= r.f; break;
+      case OP_EQ: out.k = 3; out.b = l.f == r.f; break;
+      case OP_NE: out.k = 3; out.b = l.f != r.f; break;
       default: goto not_comptime;
     }
     fc->val = out;
     return true;
   }
-  if (l.k == CV_BOOL && r.k == CV_BOOL) {
+  if (l.k == 3 && r.k == 3) {
     switch (op) {
-      case OP_LAND: out.k = CV_BOOL; out.b = l.b && r.b; break;
-      case OP_LOR: out.k = CV_BOOL; out.b = l.b || r.b; break;
-      case OP_EQ: out.k = CV_BOOL; out.b = l.b == r.b; break;
-      case OP_NE: out.k = CV_BOOL; out.b = l.b != r.b; break;
+      case OP_LAND: out.k = 3; out.b = l.b && r.b; break;
+      case OP_LOR: out.k = 3; out.b = l.b || r.b; break;
+      case OP_EQ: out.k = 3; out.b = l.b == r.b; break;
+      case OP_NE: out.k = 3; out.b = l.b != r.b; break;
       default: goto not_comptime;
     }
     fc->val = out;
     return true;
   }
-  if (l.k == CV_STR && r.k == CV_STR && op == OP_ADD) {
-    out.k = CV_STR;
+  if (l.k == 4 && r.k == 4 && op == OP_ADD) {
+    out.k = 4;
     out.slen = l.slen + r.slen;
     out.s = sym_intern(ck->ar, "", 0); // placeholder; built below
     {
@@ -172,11 +162,11 @@ static int width_bits(IntW w) {
 static bool fold_expr(FoldCtx *fc, Expr *e) {
   Ck *ck = fc->ck;
   switch (e->k) {
-    case X_INT: fc->val = (CVal){.k = CV_INT, .i = e->u.lint.v}; return true;
-    case X_FLOAT: fc->val = (CVal){.k = CV_FLOAT, .f = e->u.lfloat.v}; return true;
-    case X_BOOL: fc->val = (CVal){.k = CV_BOOL, .b = e->u.lbool.v}; return true;
+    case X_INT: fc->val = (CVal){.k = 1, .i = e->u.lint.v}; return true;
+    case X_FLOAT: fc->val = (CVal){.k = 2, .f = e->u.lfloat.v}; return true;
+    case X_BOOL: fc->val = (CVal){.k = 3, .b = e->u.lbool.v}; return true;
     case X_STRING:
-      fc->val = (CVal){.k = CV_STR, .s = e->u.lstr.v, .slen = e->u.lstr.len};
+      fc->val = (CVal){.k = 4, .s = e->u.lstr.v, .slen = e->u.lstr.len};
       return true;
     case X_UN: {
       FoldCtx sub = {.ck = ck};
@@ -186,21 +176,21 @@ static bool fold_expr(FoldCtx *fc, Expr *e) {
       }
       switch (e->u.un.op) {
         case OP_NEG:
-          if (sub.val.k == CV_INT) {
+          if (sub.val.k == 1) {
             fc->val = sub.val;
             fc->val.i = (uint64_t)(-(int64_t)sub.val.i);
-          } else if (sub.val.k == CV_FLOAT) {
+          } else if (sub.val.k == 2) {
             fc->val = sub.val;
             fc->val.f = -sub.val.f;
           } else return false;
           return true;
         case OP_NOT:
-          if (sub.val.k != CV_BOOL) return false;
+          if (sub.val.k != 3) return false;
           fc->val = sub.val;
           fc->val.b = !sub.val.b;
           return true;
         case OP_BNOT:
-          if (sub.val.k != CV_INT) return false;
+          if (sub.val.k != 1) return false;
           fc->val = sub.val;
           fc->val.i = ~sub.val.i;
           return true;
@@ -215,18 +205,18 @@ static bool fold_expr(FoldCtx *fc, Expr *e) {
         return false;
       }
       // short-circuit: fold the right side only when needed
-      if (fl.val.k == CV_BOOL &&
+      if (fl.val.k == 3 &&
           ((e->u.bin.op == OP_LAND && !fl.val.b) ||
            (e->u.bin.op == OP_LOR && fl.val.b))) {
-        fc->val = (CVal){.k = CV_BOOL, .b = fl.val.b};
+        fc->val = (CVal){.k = 3, .b = fl.val.b};
         return true;
       }
       if (!fold_expr(&fr, e->u.bin.r)) {
         snprintf(fc->why, sizeof fc->why, "%s", fr.why);
         return false;
       }
-      Ty *lt = fl.val.k == CV_INT ? ty_int(IW_I64)
-                  : fl.val.k == CV_FLOAT ? ty_float(FW_F64) : ty_bool();
+      Ty *lt = fl.val.k == 1 ? ty_int(IW_I64)
+                  : fl.val.k == 2 ? ty_float(FW_F64) : ty_bool();
       return fold_bin(fc, e, fl.val, fr.val, lt);
     }
     case X_IDENT: {
@@ -286,28 +276,28 @@ static bool fold_expr(FoldCtx *fc, Expr *e) {
       Ty *to = ck_resolve_type(ck, ck->mod, e->u.as_.to, NULL);
       CVal v = sub.val;
       if (to->k == TY_INT) {
-        if (v.k == CV_INT) {
-          fc->val = (CVal){.k = CV_INT, .i = wrap_to(to->w, v.i, &(bool){0})};
+        if (v.k == 1) {
+          fc->val = (CVal){.k = 1, .i = wrap_to(to->w, v.i, &(bool){0})};
           return true;
         }
-        if (v.k == CV_FLOAT) {
+        if (v.k == 2) {
           double d = v.f;
           uint64_t iv;
           if (d >= 9223372036854775807.0) iv = is_signed_w(to->w) ? int_max(to->w) : uint_max(to->w);
           else if (d <= -9223372036854775808.0) iv = is_signed_w(to->w) ? int_min_mask(to->w) : 0;
           else if (d != d) iv = 0;
           else iv = (uint64_t)(int64_t)d;
-          fc->val = (CVal){.k = CV_INT, .i = wrap_to(to->w, iv, &(bool){0})};
+          fc->val = (CVal){.k = 1, .i = wrap_to(to->w, iv, &(bool){0})};
           return true;
         }
       }
       if (to->k == TY_FLOAT) {
-        if (v.k == CV_INT) {
-          fc->val = (CVal){.k = CV_FLOAT, .f = (double)(int64_t)v.i};
+        if (v.k == 1) {
+          fc->val = (CVal){.k = 2, .f = (double)(int64_t)v.i};
           return true;
         }
-        if (v.k == CV_FLOAT) {
-          fc->val = (CVal){.k = CV_FLOAT, .f = v.f};
+        if (v.k == 2) {
+          fc->val = (CVal){.k = 2, .f = v.f};
           return true;
         }
       }
@@ -316,7 +306,7 @@ static bool fold_expr(FoldCtx *fc, Expr *e) {
     case X_IF: {
       FoldCtx c = {.ck = ck};
       if (!fold_expr(&c, e->u.if_.cond)) return false;
-      if (c.val.k != CV_BOOL) return false;
+      if (c.val.k != 3) return false;
       return fold_expr(fc, c.val.b ? e->u.if_.then : e->u.if_.els);
     }
     default:
@@ -351,7 +341,9 @@ static uint64_t int_min_mask(IntW w) {
 }
 
 // the folded value rides the initializer's sem (CVal*)
-CVal *ck_const_value(Decl *d) { return d->u.const_.init ? d->u.const_.init->sem : NULL; }
+CVal *ck_const_value(Decl *d) {
+  return d->u.const_.init ? d->u.const_.init->sem : NULL;
+}
 
 // ------------------------------------------------------------ the fixpoint
 
@@ -403,10 +395,10 @@ static void fold_one_const(Ck *ck, Module *m, Decl *d) {
   Ty *ty = want;
   if (!ty) {
     switch (fc.val.k) {
-      case CV_INT: ty = ty_int(IW_I32); break;
-      case CV_FLOAT: ty = ty_float(FW_F64); break;
-      case CV_BOOL: ty = ty_bool(); break;
-      case CV_STR: ty = ty_string(); break;
+      case 1: ty = ty_int(IW_I32); break;
+      case 2: ty = ty_float(FW_F64); break;
+      case 3: ty = ty_bool(); break;
+      case 4: ty = ty_string(); break;
       default: ty = ty_unit();
     }
   }

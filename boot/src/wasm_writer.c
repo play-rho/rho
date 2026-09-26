@@ -20,6 +20,9 @@ WFunc *wfunc_new(WModule *m, const char *name, ValType *params, size_t np,
   f->results = results;
   f->nresults = nr;
   buf_init(&f->body);
+  // the function index is the creation order — callers emit `call`
+  // with these indices while building bodies
+  f->findex = (uint32_t)m->nfuncs;
   APUSH_AR(m->ar, m->funcs, m->nfuncs, f);
   return f;
 }
@@ -129,7 +132,31 @@ void wblock(WFunc *f, uint8_t blocktype) {
   wop(f, OP_BLOCK);
   buf_putc(&f->body, (char)blocktype);
 }
+void wloop(WFunc *f) {
+  wop(f, OP_LOOP);
+  buf_putc(&f->body, 0x40);
+}
+void wif_void(WFunc *f) {
+  wop(f, OP_IF);
+  buf_putc(&f->body, 0x40);
+}
+void welse(WFunc *f) { wop(f, OP_ELSE); }
 void wend(WFunc *f) { wop(f, OP_END); }
+void wcall(WFunc *f, WFunc *g) { wop_u32(f, OP_CALL, g->findex); }
+void wget_local(WFunc *f, uint32_t i) { wop_u32(f, OP_LOCAL_GET, i); }
+void wset_local(WFunc *f, uint32_t i) { wop_u32(f, OP_LOCAL_SET, i); }
+void wtee_local(WFunc *f, uint32_t i) { wop_u32(f, OP_LOCAL_TEE, i); }
+void wret(WFunc *f) { wop(f, OP_RETURN); }
+void wdrop(WFunc *f) { wop(f, OP_DROP); }
+void wunreachable(WFunc *f) { wop(f, OP_UNREACHABLE); }
+void w_leb_u32(WFunc *f, uint32_t v) { leb_u32(&f->body, v); }
+void w_leb_i32(WFunc *f, int32_t v) { leb_i32s(&f->body, v); }
+void w_leb_i64(WFunc *f, int64_t v) { leb_i64s(&f->body, v); }
+void wmem(WFunc *f, uint8_t op, uint32_t align, uint32_t offset) {
+  wop(f, op);
+  leb_u32(&f->body, align);
+  leb_u32(&f->body, offset);
+}
 void wmod_set_start(WModule *m, WFunc *f) { m->start = f; }
 
 // ------------------------------------------------------------ serialize
@@ -141,7 +168,11 @@ static void put_name(Buf *b, const char *s) {
   put_leb_u32(b, (uint32_t)n);
   buf_write(b, s, n);
 }
-static void put_vt(Buf *b, ValType t) { put_u8(b, (uint8_t)t); }
+static void put_vt(Buf *b, ValType t) {
+  // wasm binary valtype encodings (not the enum values)
+  put_u8(b, t == VT_I32 ? 0x7F : t == VT_I64 ? 0x7E
+              : t == VT_F32 ? 0x7D : 0x7C);
+}
 
 // a (params, results) signature, canonicalized by content
 typedef struct TypeEnt {
@@ -161,13 +192,10 @@ static bool type_eq(TypeEnt *a, TypeEnt *b) {
 }
 
 size_t wmod_serialize(WModule *m, Buf *out) {
-  // function indices: imports first (declaration order)
-  uint32_t idx = 0;
+  // function indices were assigned at creation (call sites use them)
   size_t nimports = 0;
-  for (size_t i = 0; i < m->nfuncs; i++) {
-    m->funcs[i]->findex = idx++;
+  for (size_t i = 0; i < m->nfuncs; i++)
     if (m->funcs[i]->is_import) nimports++;
-  }
 
   // dedup type section
   TypeEnt *types = NULL;
@@ -183,14 +211,15 @@ size_t wmod_serialize(WModule *m, Buf *out) {
         break;
       }
     if (found == UINT32_MAX) {
-      APUSH_AR(m->ar, types, ntypes, te);
-      found = (uint32_t)(ntypes++);
+      APUSH_AR(m->ar, types, ntypes, te); // increments ntypes
+      found = (uint32_t)(ntypes - 1);
     }
     func_type[i] = found;
   }
 
-  buf_puts(out, "\0asm");
-  put_u8(out, 1); // version LE
+  buf_write(out, "\0asm", 4);
+  put_u8(out, 1); // version LE (little-endian bytes 1,0,0,0)
+  put_u8(out, 0); put_u8(out, 0); put_u8(out, 0);
 
   // ---- section 1: types
   {
@@ -290,17 +319,20 @@ size_t wmod_serialize(WModule *m, Buf *out) {
     buf_free(&s);
   }
 
-  // ---- section 7: exports (_start + a data-pool probe)
+  // ---- section 7: exports (_start + memory for wasi hosts)
   {
     Buf s;
     buf_init(&s);
-    size_t nexp = m->start ? 1 : 0;
+    size_t nexp = (m->start ? 1 : 0) + 1;
     put_leb_u32(&s, (uint32_t)nexp);
     if (m->start) {
       put_name(&s, "_start");
       put_u8(&s, 0x00);
       put_leb_u32(&s, m->start->findex);
     }
+    put_name(&s, "memory");
+    put_u8(&s, 0x02); // memory
+    put_leb_u32(&s, 0);
     put_u8(out, 7);
     put_leb_u32(out, (uint32_t)s.len);
     buf_write(out, s.p, s.len);
@@ -355,7 +387,6 @@ size_t wmod_serialize(WModule *m, Buf *out) {
         put_vt(&fb, groups_v[g]);
       }
       buf_write(&fb, f->body.p, f->body.len);
-      put_u8(&fb, OP_END);
       put_leb_u32(&s, (uint32_t)fb.len);
       buf_write(&s, fb.p, fb.len);
       buf_free(&fb);

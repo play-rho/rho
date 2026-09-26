@@ -350,7 +350,7 @@ void ck_block(Ck *ck, Block *b, Ty *want_tail) {
                       "'%s' shadows a root build parameter (not allowed)",
                       s->u.let_.name);
         }
-        scope_bind(ck, s->u.let_.name, bt, s->u.let_.is_mut, s->span);
+        s->sem = scope_bind(ck, s->u.let_.name, bt, s->u.let_.is_mut, s->span);
         break;
       }
       case S_ASSIGN:
@@ -556,15 +556,16 @@ static void check_one_fn(Ck *ck, Module *m, FnSym *f) {
   ck->level = 1;
   ck->caps = NULL;
   scope_push(ck); // the fn's base scope
+  Local **plocs = NULL;
+  size_t nploc = 0;
   for (size_t i = 0; i < d->u.fn.nparams; i++) {
     Param *p = &d->u.fn.params[i];
     Ty *pt = f->params[i];
-    if (p->variadic && p->bare_self == false && d->u.fn.variadic) {
-      if (p->variadic) pt = ty_slice(pt); // body sees []T
-    }
-    scope_bind(ck, p->name, pt, p->is_mut || (p->bare_self && p->is_mut),
-               p->span);
+    if (p->variadic) pt = ty_slice(pt); // body sees []T
+    Local *loc = scope_bind(ck, p->name, pt, p->is_mut, p->span);
+    APUSH_AR(ck->ar, plocs, nploc, loc);
   }
+  f->param_locals = (void **)plocs;
   Sym *labels = NULL;
   size_t nlabels = 0;
   collect_labels(d->u.fn.body, &labels, &nlabels, ck);

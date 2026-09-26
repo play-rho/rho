@@ -154,7 +154,23 @@ void wlocal(WFunc *f, ValType ty); // append a local
 void wbr(WFunc *f, uint32_t depth);
 void wbr_if(WFunc *f, uint32_t depth);
 void wblock(WFunc *f, uint8_t blocktype); // 0x40 = void
+void wloop(WFunc *f);
+void wif_void(WFunc *f);
+void welse(WFunc *f);
 void wend(WFunc *f);
+void wcall(WFunc *f, WFunc *g);
+void wget_local(WFunc *f, uint32_t i);
+void wset_local(WFunc *f, uint32_t i);
+void wtee_local(WFunc *f, uint32_t i);
+void wret(WFunc *f);
+void wdrop(WFunc *f);
+void wunreachable(WFunc *f);
+// raw LEB immediates straight into a body (kernel-internal use)
+void w_leb_u32(WFunc *f, uint32_t v);
+void w_leb_i32(WFunc *f, int32_t v);
+void w_leb_i64(WFunc *f, int64_t v);
+// memory op with full memarg (align, offset)
+void wmem(WFunc *f, uint8_t op, uint32_t align, uint32_t offset);
 
 // serialize to bytes (deterministic)
 size_t wmod_serialize(WModule *m, Buf *out);

@@ -26,8 +26,7 @@ selftest: $(BUILD)/rho
 	./$(BUILD)/rho --selftest
 
 test: selftest
-	@echo "suites: wire in B8/B9"
-	@true
+	./tests/run-tests.sh
 
 clean:
 	rm -rf $(BUILD)

@@ -1,0 +1,7 @@
+// out: bye
+// exit: 7
+
+fn main() -> i32 {
+  printf("bye\n");
+  return 7;
+}

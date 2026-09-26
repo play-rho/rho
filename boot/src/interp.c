@@ -549,9 +549,10 @@ static Val call_func(Exe *x, Func *f, Val *args) {
           pc = fr->start + 1;
         } else {
           x->sp = fr->height;
-          pc = fr->end;
+          pc = fr->end; // the END itself re-pops nothing: jump past it
+          pc = fr->end + 1;
           nctrl = nctrl - 1 - depth;
-          if (pc + 1 >= f->ncode) goto done;
+          if (pc >= f->ncode) goto done;
         }
         continue;
       }
@@ -565,9 +566,9 @@ static Val call_func(Exe *x, Func *f, Val *args) {
             pc = fr->start + 1;
           } else {
             x->sp = fr->height;
-            pc = fr->end;
+            pc = fr->end + 1;
             nctrl = nctrl - 1 - depth;
-            if (pc + 1 >= f->ncode) goto done;
+            if (pc >= f->ncode) goto done;
           }
           continue;
         }

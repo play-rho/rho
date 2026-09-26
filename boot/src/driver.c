@@ -4,6 +4,8 @@
 // stub with the real pipeline (lex -> parse -> load -> check ->
 // fold -> emit, plus fmt / interpreter / test runners).
 
+#define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
 #include "rho.h"
 
 static int not_implemented(const char *verb) {
@@ -13,11 +15,8 @@ static int not_implemented(const char *verb) {
   return 70;
 }
 
-int cmd_build(int argc, char **argv) {
-  (void)argc;
-  (void)argv;
-  return not_implemented("build");
-}
+int cmd_build_real(int argc, char **argv);
+int cmd_build(int argc, char **argv) { return cmd_build_real(argc, argv); }
 
 int cmd_check_real(int argc, char **argv);
 
@@ -29,11 +28,8 @@ int cmd_fmt(int argc, char **argv) {
   return not_implemented("fmt");
 }
 
-int cmd_run(int argc, char **argv) {
-  (void)argc;
-  (void)argv;
-  return not_implemented("run");
-}
+int cmd_run_real(int argc, char **argv);
+int cmd_run(int argc, char **argv) { return cmd_run_real(argc, argv); }
 
 int cmd_test(int argc, char **argv) {
   (void)argc;
@@ -100,4 +96,83 @@ int cmd_check_real(int argc, char **argv) {
   }
   g_diag = saved;
   return rc;
+}
+
+
+// build/run verbs: the full pipeline — load, check, emit, serialize;
+// run executes the image in the in-process interpreter.
+#include "mods.h"
+#include "sem.h"
+#include "emit.h"
+#include "interp.h"
+
+static uint8_t *compile_file(Arena *ar, const char *path, size_t *out_len,
+                             int *rc) {
+  Diag diag = {.ar = ar, .errors = 0};
+  Diag *saved = g_diag;
+  g_diag = &diag;
+  jmp_buf jb;
+  diag.abort = &jb;
+  uint8_t *img = NULL;
+  if (setjmp(jb) != 0) {
+    *rc = 1;
+  } else {
+    ModGraph *g = load_program(ar, path);
+    check_program(ar, g);
+    img = emit_program(ar, g, out_len);
+    *rc = diag.errors ? 1 : 0;
+  }
+  g_diag = saved;
+  return img;
+}
+
+int cmd_build_real(int argc, char **argv) {
+  const char *file = NULL, *out = NULL;
+  for (int i = 0; i < argc; i++) {
+    if (strncmp(argv[i], "-o", 2) == 0 && argv[i][2] == '=')
+      out = argv[i] + 3;
+    else if (i + 1 < argc && strcmp(argv[i], "-o") == 0)
+      out = argv[++i];
+    else if (!file)
+      file = argv[i];
+  }
+  if (!file) {
+    fprintf(stderr, "error: build needs an entry file\n");
+    return 2;
+  }
+  if (!out) out = "a.wasm";
+  Arena *ar = arena_new();
+  size_t len = 0;
+  int rc = 0;
+  uint8_t *img = compile_file(ar, file, &len, &rc);
+  if (rc || !img) return rc;
+  // executable outputs go through a temp file and rename
+  char tmp[512];
+  snprintf(tmp, sizeof tmp, "%s.tmp%d", out, (int)getpid());
+  FILE *f = fopen(tmp, "wb");
+  if (!f) {
+    fprintf(stderr, "error: cannot write '%s'\n", out);
+    return 1;
+  }
+  fwrite(img, 1, len, f);
+  fclose(f);
+  if (rename(tmp, out) != 0) {
+    fprintf(stderr, "error: cannot move '%s' into place\n", out);
+    unlink(tmp);
+    return 1;
+  }
+  return 0;
+}
+
+int cmd_run_real(int argc, char **argv) {
+  if (argc < 1) {
+    fprintf(stderr, "error: run needs an entry file\n");
+    return 2;
+  }
+  Arena *ar = arena_new();
+  size_t len = 0;
+  int rc = 0;
+  uint8_t *img = compile_file(ar, argv[0], &len, &rc);
+  if (rc || !img) return rc;
+  return interp_run(img, len);
 }

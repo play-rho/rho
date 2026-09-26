@@ -83,6 +83,15 @@ void ck_fn_bodies_module(Ck *ck, Module *m);
 
 // ---- constfold.c
 void ck_fold_program(Ck *ck);
+typedef struct CVal {
+  uint8_t k; // 0 none, 1 int, 2 float, 3 bool, 4 string
+  uint64_t i;
+  double f;
+  bool b;
+  const char *s;
+  size_t slen;
+} CVal;
+CVal *ck_const_value(Decl *d);
 
 // ---- shared helpers
 Symbol *ck_lookup_sym(Ck *ck, Sym name); // module -> root consts -> prelude

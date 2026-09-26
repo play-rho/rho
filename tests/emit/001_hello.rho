@@ -1,0 +1,6 @@
+// out: hello, world
+// exit: 0
+fn main() -> i32 {
+  printf("hello, world");
+  return 0;
+}

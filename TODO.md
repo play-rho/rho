@@ -158,7 +158,7 @@ units), split so no file exceeds 2000 lines.
       all integer widths, f32/f64, string; range-checked; refusal =
       exit 2), dead-branch pruning (only the live branch is checked
       and emitted; `use` in dead branches pruned).
-- [ ] **B6.1** wasm layer: binary module writer (sections, LEB128,
+- [x] **B6.1** wasm layer: binary module writer (sections, LEB128,
       deterministic ordering), WAT debug serializer, and the
       in-process interpreter (validate-and-execute; call-depth cap →
       defined `panic: stack overflow`; host wasi: fd_write,
@@ -314,6 +314,14 @@ units), split so no file exceeds 2000 lines.
 ---
 
 ## Status log
+
+- B6.1/B6.2/B6.3 (scalar half): wasm writer + in-process interpreter
+  + kernel ($w_write/$w_exit/$w_panic/$w_itoa/$w_alloc) + scalar
+  emitter (literals, ops with wrap/mask/zero-panics, staging ABI,
+  control flow, printf/eprintf/panic/exit/len, reachability-gated
+  emission). hello + arithmetic + loops + panic + exit-codes run
+  IDENTICALLY under the in-process interpreter and wasmtime;
+  tests/emit suite (5 programs) wired into make test.
 
 - 2026-09-27 06:19 — work started. TODO.md written (T0.1).
 - B0.1/B0.2 skeleton + value model; B1 lexer (10 suites); B2 parser

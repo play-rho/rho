@@ -1,0 +1,261 @@
+// kernel.c — the emitted runtime kernel: wasi tails, panic, decimal
+// printing, the zero-fresh bump allocator. Emitted as ordinary wasm
+// functions in every program.
+//
+// Memory layout (wasm32):
+//   0x0000 .. 0x0FFF   kernel scratch (iovec at 0, number buffer at 0x100)
+//   0x1000 .. heap     string pool (data segments)
+//   0x10000 ..         heap (bump, page-grown; fresh pages read zero)
+//
+// Packed string lane: one i64 = (ptr << 32) | len.
+
+#include "kernel.h"
+
+#define SCRATCH_IOVEC 0
+#define SCRATCH_NUM 0x100
+#define POOL_BASE 0x1000
+#define HEAP_BASE 0x10000
+
+static uint32_t str_ptr(WModule *m, const char *s) {
+  return wpool_str(m, s, strlen(s));
+}
+
+// unpack: push ptr of local pair
+static void pair_ptr_of_local(WFunc *f, uint32_t l) {
+  wget_local(f, l);
+  wop_i64(f, OP_I64_CONST, 32);
+  wop(f, OP_I64_SHR_U);
+  wop(f, OP_I32_WRAP_I64);
+}
+static void pair_len_of_local(WFunc *f, uint32_t l) {
+  wget_local(f, l);
+  wop(f, OP_I32_WRAP_I64);
+}
+
+void kernel_emit(WModule *m, Kfns *k) {
+  m->pool_top = POOL_BASE;
+  m->mem_min_pages = 16;
+
+  // $g_heap (i32, mutable) = HEAP_BASE — global index 0
+  {
+    WGlobal g = {.ty = VT_I32, .mutable_ = true, .has_init_bytes = true,
+                 .init_len = 8};
+    uint64_t init = HEAP_BASE;
+    g.init_bytes = arena_dup(m->ar, &init, 8);
+    APUSH_AR(m->ar, m->globals, m->nglobals, g);
+  }
+
+  // imports
+  static ValType p4i[4] = {VT_I32, VT_I32, VT_I32, VT_I32};
+  static ValType r1i[1] = {VT_I32};
+  static ValType p1i[1] = {VT_I32};
+  WFunc *fd_write = wfunc_import(m, "wasi_snapshot_preview1", "fd_write",
+                                 p4i, 4, r1i, 1);
+  WFunc *proc_exit = wfunc_import(m, "wasi_snapshot_preview1", "proc_exit",
+                                  p1i, 1, NULL, 0);
+
+  // $w_write(fd, ptr, len): one iov at SCRATCH_IOVEC
+  k->write = wfunc_new(m, "$w_write", p4i, 3, NULL, 0);
+  {
+    WFunc *f = k->write;
+    wop_i32(f, OP_I32_CONST, SCRATCH_IOVEC); // addr
+    wget_local(f, 1);                        // value (ptr)
+    wmem(f, OP_I32_STORE, 2, 0);
+    wop_i32(f, OP_I32_CONST, SCRATCH_IOVEC + 4); // addr
+    wget_local(f, 2);                            // value (len)
+    wmem(f, OP_I32_STORE, 2, 0);
+    wget_local(f, 0); // fd
+    wop_i32(f, OP_I32_CONST, SCRATCH_IOVEC);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop_i32(f, OP_I32_CONST, SCRATCH_IOVEC + 8); // nwritten out slot
+    wcall(f, fd_write);
+    wdrop(f);
+    wend(f);
+  }
+
+  // $w_exit(code)
+  k->exit = wfunc_new(m, "$w_exit", p1i, 1, NULL, 0);
+  {
+    WFunc *f = k->exit;
+    wget_local(f, 0);
+    wcall(f, proc_exit);
+    wunreachable(f);
+    wend(f);
+  }
+
+  // $w_panic(msg: packed): "panic: " + msg + "\n" to stderr, exit 101
+  {
+    static ValType p1l[1] = {VT_I64};
+    k->panic = wfunc_new(m, "$w_panic", p1l, 1, NULL, 0);
+    WFunc *f = k->panic;
+    wop_i32(f, OP_I32_CONST, 2);
+    wop_i32(f, OP_I32_CONST, (int32_t)str_ptr(m, "panic: "));
+    wop_i32(f, OP_I32_CONST, 7);
+    wcall(f, k->write);
+    wop_i32(f, OP_I32_CONST, 2);
+    pair_ptr_of_local(f, 0);
+    pair_len_of_local(f, 0);
+    wcall(f, k->write);
+    wop_i32(f, OP_I32_CONST, 2);
+    wop_i32(f, OP_I32_CONST, (int32_t)str_ptr(m, "\n"));
+    wop_i32(f, OP_I32_CONST, 1);
+    wcall(f, k->write);
+    wop_i32(f, OP_I32_CONST, 101);
+    wcall(f, k->exit);
+    wunreachable(f);
+    wend(f);
+  }
+
+  // $w_itoa_u64(v: i64) -> packed: backward digits at SCRATCH_NUM
+  {
+    static ValType p1l[1] = {VT_I64};
+    static ValType r1l[1] = {VT_I64};
+    k->itoa_u64 = wfunc_new(m, "$w_itoa_u64", p1l, 1, r1l, 1);
+  }
+  {
+    WFunc *f = k->itoa_u64;
+    wlocal(f, VT_I32); // 1: pos
+    wlocal(f, VT_I64); // 2: v
+    wget_local(f, 0); // the incoming value rides local 0
+    wset_local(f, 2);
+    wop_i32(f, OP_I32_CONST, SCRATCH_NUM + 31);
+    wset_local(f, 1);
+    wloop(f);
+    wget_local(f, 1);
+    wget_local(f, 2);
+    wop_i64(f, OP_I64_CONST, 10);
+    wop(f, OP_I64_REM_U);
+    wop_i64(f, OP_I64_CONST, 48);
+    wop(f, OP_I64_ADD);
+    wop(f, OP_I32_WRAP_I64);
+    wmem(f, OP_I32_STORE8, 0, 0);
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_SUB);
+    wset_local(f, 1);
+    wget_local(f, 2);
+    wop_i64(f, OP_I64_CONST, 10);
+    wop(f, OP_I64_DIV_U);
+    wtee_local(f, 2);
+    wop(f, OP_I64_EQZ);
+    wop(f, OP_I32_EQZ); // continue while v != 0
+    wbr_if(f, 0);
+    wend(f);
+    // pack (pos+1, 32-(pos+1)+SCRATCH_NUM... len = buf_end - (pos+1))
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHL);
+    wop_i32(f, OP_I32_CONST, SCRATCH_NUM + 32);
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD);
+    wop(f, OP_I32_SUB);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop(f, OP_I64_OR);
+    wend(f);
+  }
+
+  // $w_itoa_i64(v: i64) -> packed (sign prefixed)
+  {
+    static ValType p1l[1] = {VT_I64};
+    static ValType r1l[1] = {VT_I64};
+    k->itoa_i64 = wfunc_new(m, "$w_itoa_i64", p1l, 1, r1l, 1);
+  }
+  {
+    WFunc *f = k->itoa_i64;
+    wlocal(f, VT_I32); // 1: neg
+    wget_local(f, 0);
+    wop_i64(f, OP_I64_CONST, 0);
+    wop(f, OP_I64_LT_S);
+    wset_local(f, 1);
+    wget_local(f, 1);
+    wif_void(f);
+    wop_i64(f, OP_I64_CONST, 0); // 0 - v: const is the lhs
+    wget_local(f, 0);
+    wop(f, OP_I64_SUB);
+    wset_local(f, 0);
+    wend(f);
+    wget_local(f, 0);
+    wcall(f, k->itoa_u64);
+    wlocal(f, VT_I64); // 2: packed digits
+    wset_local(f, 2);
+    wget_local(f, 1);
+    wif_void(f);
+    pair_ptr_of_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_SUB);
+    wop_i32(f, OP_I32_CONST, 45); // '-'
+    wmem(f, OP_I32_STORE8, 0, 0);
+    pair_ptr_of_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_SUB);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHL);
+    pair_len_of_local(f, 2);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop_i64(f, OP_I64_CONST, 1);
+    wop(f, OP_I64_ADD);
+    wop(f, OP_I64_OR);
+    wret(f);
+    wend(f);
+    wget_local(f, 2);
+    wend(f);
+  }
+
+  // $w_alloc(size) -> ptr: align 8, bump, grow on demand
+  {
+    static ValType p1i[1] = {VT_I32};
+    static ValType r1i2[1] = {VT_I32};
+    k->alloc = wfunc_new(m, "$w_alloc", p1i, 1, r1i2, 1);
+  }
+  {
+    WFunc *f = k->alloc;
+    wlocal(f, VT_I32); // 1: old
+    wlocal(f, VT_I32); // 2: new
+    wget_local(f, 0);
+    wop_i32(f, OP_I32_CONST, 7);
+    wop(f, OP_I32_ADD);
+    wop_i32(f, OP_I32_CONST, -8);
+    wop(f, OP_I32_AND);
+    wset_local(f, 0);
+    wloop(f);
+    wop_u32(f, OP_GLOBAL_GET, 0);
+    wset_local(f, 1);
+    wget_local(f, 1);
+    wget_local(f, 0);
+    wop(f, OP_I32_ADD);
+    wset_local(f, 2);
+    wget_local(f, 2);
+    wop(f, OP_MEMORY_SIZE);
+    w_leb_u32(f, 0);
+    wop_i32(f, OP_I32_CONST, 16);
+    wop(f, OP_I32_SHL);
+    wop(f, OP_I32_LE_U);
+    wif_void(f);
+    wget_local(f, 2);
+    wop_u32(f, OP_GLOBAL_SET, 0);
+    wget_local(f, 1);
+    wret(f);
+    wend(f);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_MEMORY_GROW);
+    w_leb_u32(f, 0);
+    wop_i32(f, OP_I32_CONST, -1);
+    wop(f, OP_I32_EQ);
+    wif_void(f);
+    // out of memory is a defined panic
+    wop(f, OP_I64_CONST);
+    w_leb_i64(f, (int64_t)(((uint64_t)str_ptr(m, "out of memory") << 32) | 13));
+    wcall(f, k->panic);
+    wunreachable(f);
+    wend(f);
+    wbr(f, 0);
+    wend(f);
+    wunreachable(f);
+    wend(f);
+  }
+}

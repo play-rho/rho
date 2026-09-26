@@ -88,6 +88,7 @@ typedef struct FnSym {
   bool self_mut;
   bool variadic;
   bool intrinsic;    // printf-family / len / panic / __f32_text / …
+  void **param_locals; // the checker's bound parameter Locals (emit reads)
   struct FnSym *next_same_name; // overload chain
   struct Symbol *sym;
   // generic instantiation bookkeeping (filled by the emitter)
