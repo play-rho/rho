@@ -29,17 +29,6 @@ MatchArm *parse_arms(Pc *pc, size_t *narms);
 #define expect(pc, k, w) pc_expect(pc, k, w)
 #define expect_ident(pc, w) pc_expect_ident(pc, w)
 
-// Push onto a bare arena array `arr` of length `n` (doubling growth;
-// the old block is left to the arena — one-shot compiler).
-#define APUSH(pc_, arr, n, x)                                            \
-  do {                                                                   \
-    if ((n) == 0 || (((n) & ((n) - 1)) == 0)) {                          \
-      size_t apush_cap_ = (n) == 0 ? 4 : (n) * 2;                        \
-      void *apush_np_ = arena_alloc((pc_)->ar, apush_cap_ * sizeof(*(arr)), 8); \
-      if (n) memcpy(apush_np_, (arr), (n) * sizeof(*(arr)));             \
-      (arr) = apush_np_;                                                 \
-    }                                                                    \
-    (arr)[(n)++] = (x);                                                  \
-  } while (0)
+#define APUSH(pc_, arr, n, x) APUSH_AR((pc_)->ar, arr, n, x)
 
 #endif // PARSE_I_H

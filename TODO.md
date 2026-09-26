@@ -118,13 +118,13 @@ units), split so no file exceeds 2000 lines.
 - [ ] **B2.3** Comment/end-line stamping for fmt (comment side-table
       + per-construct end_line), verified by round-trip tests once
       fmt exists; the parser records what fmt needs from day one.
-- [ ] **B3.1** Module loader: one file = one module; two lookup
+- [x] **B3.1** Module loader: one file = one module; two lookup
       bases (user's dir, then entry's dir); `std` reserved segment;
       directory packages behind `lib.rho` facades; interior files
       package-private; subpackages closed; module-vs-item final
       segment (item imports); ambiguity errors naming both paths;
       `main` only in the root module. BFS load, cycle detection.
-- [ ] **B3.2** use-closure computation, `pub use` re-export
+- [x] **B3.2** use-closure computation, `pub use` re-export
       resolution (four forms), root-const prelude status (visible
       everywhere, shadowing = error).
 - [ ] **B4.1** Checker I — symbols: locals → module items → root
@@ -320,3 +320,9 @@ units), split so no file exceeds 2000 lines.
   + AST dump (11 suites); 27/27 selftests green; corpus programs
   parse. Next: B2.3 comment stamping hardening (rides with fmt),
   B3 module loader.
+- B3 loader landed: two-base resolution with user-shadowing, reserved
+  std segment (<exe>/../std), lib.rho facades with per-dir package
+  identity, package privacy (interior files refuse outsiders,
+  subpackages closed one level), module-vs-item final segments,
+  ambiguity errors, embedded prelude (boot/prelude/prelude.rho via
+  tools/embed_prelude.py) loaded as a virtual module. 9 mod suites.

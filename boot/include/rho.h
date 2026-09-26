@@ -50,6 +50,19 @@ char *buf_finish(Buf *b, Arena *a); // arena copy, NUL-terminated; b freed
 // Generic growable vector: struct { T *p; size_t len, cap; }
 void vec_grow(void *vecp, size_t esz);
 
+// Push onto a bare arena array `arr` of length `n` (doubling growth;
+// the superseded block is left to the arena — one-shot compiler).
+#define APUSH_AR(ar_, arr, n, x)                                          \
+  do {                                                                    \
+    if ((n) == 0 || (((n) & ((n) - 1)) == 0)) {                           \
+      size_t apush_cap_ = (n) == 0 ? 4 : (n) * 2;                         \
+      void *apush_np_ = arena_alloc((ar_), apush_cap_ * sizeof(*(arr)), 8); \
+      if (n) memcpy(apush_np_, (arr), (n) * sizeof(*(arr)));              \
+      (arr) = apush_np_;                                                  \
+    }                                                                     \
+    (arr)[(n)++] = (x);                                                   \
+  } while (0)
+
 #define PUSH(v, x)                                                     \
   do {                                                                 \
     if ((v).len == (v).cap) vec_grow(&(v), sizeof(*(v).p));            \

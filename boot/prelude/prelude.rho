@@ -1,0 +1,109 @@
+// prelude.rho — the kernel's rho-visible surface, part 1.
+// Loaded before every program; its public names are prelude names.
+// printf/eprintf/format/len/panic/assert/exit are compiler-intrinsic
+// call targets: these declarations anchor checking; the emitter
+// implements the real behavior (format desugar per spec §5).
+
+pub trait Show {
+  fn to_str(self) -> string,
+}
+
+pub trait Eq {
+  fn eq(self, other: Self) -> bool,
+}
+
+pub trait Ord {
+  fn lt(self, other: Self) -> bool,
+}
+
+pub trait Hash {
+  fn hash(self) -> u64,
+}
+
+// None rides tag 0: zeroed allocations (make/new) read as the absent
+// form — a fresh []?T slot is None, not Some(junk).
+pub enum Option[T] {
+  None,
+  Some(T),
+}
+
+pub enum Result[T, E] {
+  Ok(T),
+  Err(E),
+}
+
+pub fn printf(fmt: string) {}
+
+pub fn eprintf(fmt: string) {}
+
+pub fn format(fmt: string) -> string {
+  return fmt;
+}
+
+pub fn len(s: string) -> usize {
+  return 0 as usize;
+}
+
+pub fn panic(msg: string) {}
+
+pub fn assert(cond: bool, msg: string) {}
+
+pub fn exit(code: i32) {}
+
+fn i8.to_str(self: i8) -> string {
+  return format("{}", self);
+}
+
+fn i16.to_str(self: i16) -> string {
+  return format("{}", self);
+}
+
+fn i32.to_str(self: i32) -> string {
+  return format("{}", self);
+}
+
+fn i64.to_str(self: i64) -> string {
+  return format("{}", self);
+}
+
+fn u8.to_str(self: u8) -> string {
+  return format("{}", self);
+}
+
+fn u16.to_str(self: u16) -> string {
+  return format("{}", self);
+}
+
+fn u32.to_str(self: u32) -> string {
+  return format("{}", self);
+}
+
+fn u64.to_str(self: u64) -> string {
+  return format("{}", self);
+}
+
+fn usize.to_str(self: usize) -> string {
+  return format("{}", self);
+}
+
+fn f32.to_str(self: f32) -> string {
+  return __f32_text(self);
+}
+
+fn f64.to_str(self: f64) -> string {
+  return __f64_text(self);
+}
+
+fn bool.to_str(self: bool) -> string {
+  return format("{}", self);
+}
+
+fn string.to_str(self: string) -> string {
+  return self;
+}
+
+pub fn assert_eq[T: Show](a: T, b: T) {
+  if !(a == b) {
+    panic("assert_eq failed: " + a.to_str() + " != " + b.to_str());
+  }
+}

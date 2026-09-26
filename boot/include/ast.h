@@ -264,14 +264,33 @@ typedef struct Decl {
 } Decl;
 
 typedef struct Module_ {
-  Sym name;          // module name (file stem or dotted canonical)
-  const char *path;  // filesystem path
+  Sym name;          // module name (file stem)
+  const char *path;  // filesystem path (or "<prelude>")
+  const char *dir;   // containing directory (loader fills)
   SrcFile *file;
   Decl **decls;
   size_t ndecls;
-  struct Module_ **uses; // modules reached by plain use (loader fills)
-  size_t nuses;
+  // Loader-filled use bindings, in declaration order:
+  struct UseBinding_ *bindings;
+  size_t nbindings;
+  bool is_facade;    // module is a package's lib.rho
+  bool is_prelude;   // the implicit prelude module
+  struct Package_ *pkg; // owning package (NULL for loose files)
   void *sem;         // checker: symbol table
 } Module;
+
+typedef struct UseBinding_ {
+  Decl *decl;           // the use declaration this resolves
+  Module *target;       // bound module (facade for packages)
+  Sym item;             // item name for item bindings
+  bool is_item;         // final segment bound a public item
+  Span span;            // for diagnostics
+} UseBinding;
+
+// A package: a directory behind a lib.rho facade.
+typedef struct Package_ {
+  const char *dir;      // directory path
+  Module *facade;       // lib.rho module
+} Package;
 
 #endif // AST_H

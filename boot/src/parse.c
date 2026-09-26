@@ -242,12 +242,39 @@ void parse_params(Pc *pc, Param **out, size_t *nout) {
 
 static Decl *parse_fn_rest(Pc *pc, bool is_pub, Sym owner, Sym name, Span start);
 
+// A function name position also accepts the builtin type words: the
+// prelude spells `fn i32.to_str(self: i32) -> string`.
+const char *tok_text_of(TokKind k);
+
+static bool name_like(TokKind k) {
+  switch (k) {
+    case T_IDENT:
+    case T_I8: case T_I16: case T_I32: case T_I64:
+    case T_U8: case T_U16: case T_U32: case T_U64: case T_USIZE:
+    case T_F32: case T_F64: case T_BOOL: case T_STRING_KW:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static Sym parse_name(Pc *pc, const char *what) {
+  if (!name_like(pc->t->kind))
+    d_err(pc->t->span, "expected %s (an identifier), found %s", what,
+          tok_spell(pc->t->kind));
+  Sym s = pc->t->kind == T_IDENT
+               ? pc->t->sval
+               : sym_cstr(pc->ar, tok_text_of(pc->t->kind));
+  advance(pc);
+  return s;
+}
+
 static Decl *parse_decl(Pc *pc, bool is_pub) {
   Span start = pc->t->span;
   switch (pc->t->kind) {
     case T_FN: {
       advance(pc);
-      Sym name = expect_ident(pc, "function name");
+      Sym name = parse_name(pc, "function name");
       Sym owner = NULL;
       if (eat(pc, T_DOT)) owner = name, name = expect_ident(pc, "method name");
       return parse_fn_rest(pc, is_pub, owner, name, start);
@@ -354,7 +381,7 @@ static Decl *parse_decl(Pc *pc, bool is_pub) {
       expect(pc, T_LBRACE, "to open impl body");
       while (!at(pc, T_RBRACE)) {
         expect(pc, T_FN, "function in impl body");
-        Sym mname = expect_ident(pc, "method name");
+        Sym mname = parse_name(pc, "method name");
         Sym mowner = NULL;
         if (eat(pc, T_DOT)) mowner = mname, mname = expect_ident(pc, "method name");
         Decl *f = parse_fn_rest(pc, false, mowner, mname, pc->lx->toks[pc->pos > 0 ? pc->pos - 1 : 0].span);
@@ -847,4 +874,19 @@ Module *parse_module(Arena *ar, Lexed *lx) {
     APUSH(&pc, m->decls, m->ndecls, d);
   }
   return m;
+}
+
+// Spelling of a name-position token (ident or builtin type word).
+const char *tok_text_of(TokKind k) {
+  switch (k) {
+    case T_IDENT: return NULL; // handled by the caller via sval
+    case T_I8: return "i8"; case T_I16: return "i16";
+    case T_I32: return "i32"; case T_I64: return "i64";
+    case T_U8: return "u8"; case T_U16: return "u16";
+    case T_U32: return "u32"; case T_U64: return "u64";
+    case T_USIZE: return "usize";
+    case T_F32: return "f32"; case T_F64: return "f64";
+    case T_BOOL: return "bool"; case T_STRING_KW: return "string";
+    default: return NULL;
+  }
 }
