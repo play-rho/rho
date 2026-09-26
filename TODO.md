@@ -82,10 +82,10 @@ units), split so no file exceeds 2000 lines.
       codes: 1 compile error, 2 usage/--set refusal), CLI verb
       dispatch (build/check/fmt/run/test), selftest harness
       (`boot --selftest` runs unit tests; `make test` wires them).
-- [ ] **B0.2** Value model of the compiler itself: types (Ty), AST
+- [x] **B0.2** Value model of the compiler itself: types (Ty), AST
       node kinds, span discipline — decided and documented in
       `boot/include/rho.h` before the parser grows.
-- [ ] **B1.1** Lexer: complete keyword set, identifiers, integer
+- [x] **B1.1** Lexer: complete keyword set, identifiers, integer
       literals (dec/hex/bin, `_` separators), float literals (incl.
       exponent forms), booleans, single-line strings with the exact
       escape set (`\n \r \t \\ \0 \" \xHH \u{…}`), **fully verbatim
@@ -94,17 +94,17 @@ units), split so no file exceeds 2000 lines.
       side-table (never tokens — fmt's comment law). Normalizes
       `\r\n` → `\n`. Spans = byte offsets. Unit tests over a token
       fixture battery.
-- [ ] **B1.2** Lexer diagnostics: illegal escape, unterminated
+- [x] **B1.2** Lexer diagnostics: illegal escape, unterminated
       string, raw newline in single-line string, bad `\x`/`\u`
       digits, stray characters — each a named diagnostic with a test.
-- [ ] **B2.1** Parser — declarations: fn (generics, bounds, variadic,
+- [x] **B2.1** Parser — declarations: fn (generics, bounds, variadic,
       `mut` params, methods `fn T.name(self…)` / associated fns),
       struct, enum (unit/tuple/struct variants), trait, impl
       (`impl Trait for Type`, bare-`self` receivers), const (inferred
       + annotated), static mut, extern, use (dotted + brace sugar +
       `as`), pub use (four forms), test blocks. AST dump verb
       (`--dump-ast`) for tests.
-- [ ] **B2.2** Parser — statements & expressions: let (annotated /
+- [x] **B2.2** Parser — statements & expressions: let (annotated /
       inferred), assignment + all compound forms, if/while/loop with
       labels, match (patterns: literals, binders, `_`, variants
       tuple/struct-form, or-patterns, guards), return, defer,
@@ -316,3 +316,7 @@ units), split so no file exceeds 2000 lines.
 ## Status log
 
 - 2026-09-27 06:19 — work started. TODO.md written (T0.1).
+- B0.1/B0.2 skeleton + value model; B1 lexer (10 suites); B2 parser
+  + AST dump (11 suites); 27/27 selftests green; corpus programs
+  parse. Next: B2.3 comment stamping hardening (rides with fmt),
+  B3 module loader.

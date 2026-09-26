@@ -132,9 +132,12 @@ fndecl   := 'fn' name generics? '(' params ')' ['->' type] block
 generics := '[' gparam (',' gparam)* ']'
 gparam   := ident [':' bound (',' bound)*]
 bound    := ident
-params   := param (',' param)* ','?
+params   := param (',' param)*
 param    := 'mut'? ident ':' type '...'?
 ```
+
+(No trailing comma in parameter lists; struct fields, enum variants,
+and variant payload type lists may carry one.)
 
 **Bounds grammar**: once a `:` introduces a bound list inside the
 generics bracket, every comma-separated identifier up to `]` is a
