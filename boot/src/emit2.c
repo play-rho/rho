@@ -129,7 +129,7 @@ void em_rc_emit(void) {
     WFunc *f = k_retain;
     wget_local(f, 0);
     wop_i32(f, OP_I32_CONST, 0x10000); // HEAP_BASE
-    wop(f, OP_I32_LT_U);
+    wop(f, OP_I32_GE_U); // heap blocks count
     wif_void(f);
     wget_local(f, 0); // [addr
     wget_local(f, 0);
@@ -148,11 +148,10 @@ void em_rc_emit(void) {
     wlocal(f, VT_I32); // 1: new rc
     wget_local(f, 0);
     wop_i32(f, OP_I32_CONST, 0x10000);
-    wop(f, OP_I32_LT_U);
+    wop(f, OP_I32_GE_U); // heap blocks count
     wif_void(f);
     wend(f);
     // new = [p] - 1; [p] = new
-    wget_local(f, 0);
     wget_local(f, 0);
     wmem(f, OP_I32_LOAD, 2, 0);
     wop_i32(f, OP_I32_CONST, 1);
@@ -163,9 +162,10 @@ void em_rc_emit(void) {
     wmem(f, OP_I32_STORE, 2, 0);
     // at zero: walker = [p+8]; dispatch(walker, p)
     wget_local(f, 1);
+    wop(f, OP_I32_EQZ);
     wif_void(f);
     wget_local(f, 0);
-    wmem(f, OP_I32_LOAD, 2, 8); // drop idx
+    wmem(f, OP_I32_LOAD, 2, 8); // walker index
     wget_local(f, 0);           // ptr
     wcall(f, k_drop_dispatch);
     wend(f);
