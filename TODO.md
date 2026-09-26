@@ -459,6 +459,15 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- B7.2 enums: value enums = [tag:i32, payload:i64] slots; params and
+  returns slot-expanded (multi-value ABI in writer AND interpreter);
+  variant ctors, match (typed outer block, result-carrying br,
+  matched-flag arms, guards), unit-variant values, enum == and
+  as-tag, ? propagation (absent rides tag 0). Fixed: interpreter
+  IF-false frame leak, dangling stack param arrays in fn decls,
+  aggregate let inits, X_IDENT aggregate slot pushes. 8/8 emit
+  fixtures + 50/50 selftests green; wasm-validate clean.
+
 - 2026-09-27 — Phase H strategy rewritten: the self-hosted compiler
   is a full rewrite in idiomatic rho — SSA IR (block parameters),
   pass pipeline (fold; TCO pinned to boot's scope by the
