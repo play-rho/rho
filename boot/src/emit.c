@@ -7,12 +7,11 @@
 // Every binary operand stages through a typed temp local — operand
 // order and sub-word extension are then trivially exact.
 
-#include "emit.h"
-#include "check_i.h"
+#include "emit_i.h"
 
 // ------------------------------------------------------------ lanes
 
-static ValType lane_of(Ty *t) {
+ValType lane_of(Ty *t) {
   switch (t->k) {
     case TY_BOOL: case TY_PTR: case TY_WEAK:
       return VT_I32;
@@ -29,9 +28,9 @@ static ValType lane_of(Ty *t) {
   }
 }
 
-static bool is_signed(Ty *t) { return t->k == TY_INT && t->w <= IW_I64; }
+bool em_is_signed(Ty *t) { return t->k == TY_INT && t->w <= IW_I64; }
 
-static int width_bits(Ty *t) {
+int em_width_bits(Ty *t) {
   switch (t->w) {
     case IW_I8: case IW_U8: return 8;
     case IW_I16: case IW_U16: return 16;
@@ -42,24 +41,11 @@ static int width_bits(Ty *t) {
 
 // ------------------------------------------------------------ context
 
-typedef struct FnCtx {
-  FnSym *fn;
-  WFunc *wf;
-  Map local_idx; // Local* -> (void*)(uintptr_t)(idx+1)
-} FnCtx;
+EmCtx E; // shared with the aggregate/rc waves (emit2.c)
 
-static struct {
-  Arena *ar;
-  ModGraph *g;
-  WModule *m;
-  Kfns k;
-  Map fn_of; // FnSym* -> WFunc*
-  FnCtx cur;
-} E;
-
-static void em_err(Span at, const char *fmt, ...)
+void em_err(Span at, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
-static void em_err(Span at, const char *fmt, ...) {
+void em_err(Span at, const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
   char tmp[1];
@@ -72,7 +58,7 @@ static void em_err(Span at, const char *fmt, ...) {
   d_err(at, "%s", msg);
 }
 
-static uint32_t local_of(Local *l) {
+uint32_t local_of(Local *l) {
   void *hit = map_get(&E.cur.local_idx, (Sym)l);
   if (hit) return (uint32_t)(uintptr_t)hit - 1;
   uint32_t idx = (uint32_t)(E.cur.wf->nparams + E.cur.wf->nlocals);
@@ -82,35 +68,35 @@ static uint32_t local_of(Local *l) {
 }
 
 // a fresh temp of the given lane
-static uint32_t temp(Ty *t) {
+uint32_t em_temp(Ty *t) {
   uint32_t idx = (uint32_t)(E.cur.wf->nparams + E.cur.wf->nlocals);
   wlocal(E.cur.wf, lane_of(t));
   return idx;
 }
 
-static void push_str_lit(const char *s, size_t n) {
+void push_str_lit(const char *s, size_t n) {
   uint32_t off = wpool_str(E.m, s, n);
   wop(E.cur.wf, OP_I64_CONST);
   w_leb_i64(E.cur.wf, (int64_t)(((uint64_t)off << 32) | (uint32_t)n));
 }
 
 // normalize the sub-word integer on the stack (mask to width)
-static void mask_to_width(Ty *t) {
+void mask_to_width(Ty *t) {
   if (t->k != TY_INT || lane_of(t) == VT_I64) return;
   WFunc *f = E.cur.wf;
-  if (width_bits(t) == 8) {
+  if (em_width_bits(t) == 8) {
     wop_i32(f, OP_I32_CONST, 0xFF);
     wop(f, OP_I32_AND);
-  } else if (width_bits(t) == 16) {
+  } else if (em_width_bits(t) == 16) {
     wop_i32(f, OP_I32_CONST, 0xFFFF);
     wop(f, OP_I32_AND);
   }
 }
 
 // sign-extend the sub-word integer on the stack
-static void sext_to_width(Ty *t) {
+void sext_to_width(Ty *t) {
   if (t->k != TY_INT || lane_of(t) == VT_I64) return;
-  int bits = width_bits(t);
+  int bits = em_width_bits(t);
   if (bits >= 32) return;
   wop(E.cur.wf, OP_I32_CONST);
   w_leb_i32(E.cur.wf, bits);
@@ -122,13 +108,12 @@ static void sext_to_width(Ty *t) {
 
 // ------------------------------------------------------------ exprs
 
-static void emit_expr(Expr *e);
 void *ck_const_value_of(Decl *d);
 
 // emit e then stage into a fresh temp; returns the temp index
-static uint32_t stage(Expr *e) {
+uint32_t em_stage(Expr *e) {
   Ty *t = e->ty;
-  uint32_t tmp = temp(t);
+  uint32_t tmp = em_temp(t);
   emit_expr(e);
   wset_local(E.cur.wf, tmp);
   return tmp;
@@ -137,14 +122,14 @@ static uint32_t stage(Expr *e) {
 // push local i, sub-word sign-extended when the consumer is signed
 static void get_sext(Ty *t, uint32_t i) {
   wget_local(E.cur.wf, i);
-  if (is_signed(t) && width_bits(t) < 32) sext_to_width(t);
+  if (em_is_signed(t) && em_width_bits(t) < 32) sext_to_width(t);
 }
 
 static void emit_div_rem(Expr *e) {
   Ty *t = e->u.bin.l->ty;
   WFunc *f = E.cur.wf;
-  uint32_t r = stage(e->u.bin.r);
-  uint32_t l = stage(e->u.bin.l);
+  uint32_t r = em_stage(e->u.bin.r);
+  uint32_t l = em_stage(e->u.bin.l);
   // zero divisor is a defined panic
   wget_local(f, r);
   if (lane_of(t) == VT_I64) wop(f, OP_I64_EQZ);
@@ -158,14 +143,14 @@ static void emit_div_rem(Expr *e) {
   wcall(f, E.k.panic);
   wunreachable(f);
   wend(f);
-  bool sg = is_signed(t);
+  bool sg = em_is_signed(t);
   if (lane_of(t) == VT_I64) {
     wget_local(f, l);
     wget_local(f, r);
     wop(f, e->u.bin.op == OP_DIV ? (sg ? OP_I64_DIV_S : OP_I64_DIV_U)
                                   : (sg ? OP_I64_REM_S : OP_I64_REM_U));
   } else {
-    if (sg && width_bits(t) < 32) {
+    if (sg && em_width_bits(t) < 32) {
       get_sext(t, l);
       get_sext(t, r);
     } else {
@@ -174,7 +159,7 @@ static void emit_div_rem(Expr *e) {
     }
     wop(f, e->u.bin.op == OP_DIV ? (sg ? OP_I32_DIV_S : OP_I32_DIV_U)
                                   : (sg ? OP_I32_REM_S : OP_I32_REM_U));
-    if (sg && width_bits(t) < 32) sext_to_width(t); // keep canonical
+    if (sg && em_width_bits(t) < 32) sext_to_width(t); // keep canonical
     else mask_to_width(t);
   }
 }
@@ -202,9 +187,9 @@ static void emit_binop(Expr *e) {
     return;
   }
 
-  uint32_t r = stage(e->u.bin.r);
-  uint32_t l = stage(e->u.bin.l);
-  bool sub_word = t->k == TY_INT && lane == VT_I32 && width_bits(t) < 32;
+  uint32_t r = em_stage(e->u.bin.r);
+  uint32_t l = em_stage(e->u.bin.l);
+  bool sub_word = t->k == TY_INT && lane == VT_I32 && em_width_bits(t) < 32;
 
   switch (op) {
     case OP_ADD:
@@ -235,7 +220,7 @@ static void emit_binop(Expr *e) {
       wget_local(f, l);
       wget_local(f, r);
       if (sub_word) {
-        wop_i32(f, OP_I32_CONST, (1 << width_bits(t)) - 1);
+        wop_i32(f, OP_I32_CONST, (1 << em_width_bits(t)) - 1);
         wop(f, OP_I32_AND);
       } else if (lane == VT_I32) {
         wop_i32(f, OP_I32_CONST, 31);
@@ -248,12 +233,12 @@ static void emit_binop(Expr *e) {
       mask_to_width(t);
       break;
     case OP_SHR: {
-      bool sg = is_signed(t);
+      bool sg = em_is_signed(t);
       wget_local(f, l);
       if (sg && sub_word) sext_to_width(t);
       wget_local(f, r);
       if (sub_word) {
-        wop_i32(f, OP_I32_CONST, (1 << width_bits(t)) - 1);
+        wop_i32(f, OP_I32_CONST, (1 << em_width_bits(t)) - 1);
         wop(f, OP_I32_AND);
       } else if (lane == VT_I32) {
         wop_i32(f, OP_I32_CONST, 31);
@@ -277,7 +262,7 @@ static void emit_binop(Expr *e) {
       break;
     }
     case OP_LT: case OP_GT: case OP_LE: case OP_GE: case OP_EQ: case OP_NE: {
-      bool sg = is_signed(t);
+      bool sg = em_is_signed(t);
       // comparison consumes sign-extended lanes for sub-word signed
       if (lane == VT_F32 || lane == VT_F64) {
         wget_local(f, l);
@@ -332,11 +317,11 @@ static void emit_print_value(Expr *v, int fd) {
   WFunc *f = E.cur.wf;
   Ty *t = v->ty;
   if (t->k == TY_INT) {
-    uint32_t val = stage(v);
+    uint32_t val = em_stage(v);
     if (lane_of(t) == VT_I32) {
       wget_local(f, val);
-      if (is_signed(t)) {
-        if (width_bits(t) < 32) sext_to_width(t);
+      if (em_is_signed(t)) {
+        if (em_width_bits(t) < 32) sext_to_width(t);
         wop(f, OP_I64_EXTEND_I32_S);
       } else {
         wop(f, OP_I64_EXTEND_I32_U);
@@ -344,9 +329,9 @@ static void emit_print_value(Expr *v, int fd) {
     } else {
       wget_local(f, val);
     }
-    wcall(f, is_signed(t) ? E.k.itoa_i64 : E.k.itoa_u64);
+    wcall(f, em_is_signed(t) ? E.k.itoa_i64 : E.k.itoa_u64);
     // packed on the stack: write (fd, ptr, len)
-    uint32_t p = temp(&(Ty){.k = TY_STRING});
+    uint32_t p = em_temp(&(Ty){.k = TY_STRING});
     wset_local(f, p);
     wop_i32(f, OP_I32_CONST, fd);
     wget_local(f, p);
@@ -359,7 +344,7 @@ static void emit_print_value(Expr *v, int fd) {
     return;
   }
   if (t->k == TY_STRING) {
-    uint32_t p = stage(v);
+    uint32_t p = em_stage(v);
     wop_i32(f, OP_I32_CONST, fd);
     wget_local(f, p);
     wop_i64(f, OP_I64_CONST, 32);
@@ -371,7 +356,7 @@ static void emit_print_value(Expr *v, int fd) {
     return;
   }
   if (t->k == TY_BOOL) {
-    uint32_t b = stage(v);
+    uint32_t b = em_stage(v);
     wget_local(f, b);
     wif_void(f);
     wop_i32(f, OP_I32_CONST, fd);
@@ -500,7 +485,7 @@ void emit_const_value(void *cv, Ty *t) {
   }
 }
 
-static void emit_expr(Expr *e) {
+void emit_expr(Expr *e) {
   WFunc *f = E.cur.wf;
   switch (e->k) {
     case X_INT: {
@@ -543,7 +528,7 @@ static void emit_expr(Expr *e) {
     case X_UN: {
       Ty *t = e->u.un.e->ty;
       if (e->u.un.op == OP_NEG) {
-        uint32_t v = stage(e->u.un.e);
+        uint32_t v = em_stage(e->u.un.e);
         if (t->k == TY_FLOAT) {
           wget_local(f, v);
           wop(f, t->w == FW_F32 ? OP_F32_NEG : OP_F64_NEG);
@@ -561,7 +546,7 @@ static void emit_expr(Expr *e) {
         emit_expr(e->u.un.e);
         wop(f, OP_I32_EQZ);
       } else if (e->u.un.op == OP_BNOT) {
-        uint32_t v = stage(e->u.un.e);
+        uint32_t v = em_stage(e->u.un.e);
         if (lane_of(t) == VT_I64) {
           wop_i64(f, OP_I64_CONST, -1);
           wget_local(f, v);
@@ -580,11 +565,11 @@ static void emit_expr(Expr *e) {
     case X_AS: {
       Ty *ft = e->u.as_.e->ty, *tt = e->ty;
       ValType fl = lane_of(ft), tl = lane_of(tt);
-      uint32_t v = stage(e->u.as_.e);
+      uint32_t v = em_stage(e->u.as_.e);
       wget_local(f, v);
       if (ft->k == TY_INT && tt->k == TY_INT) {
         if (fl == VT_I32 && tl == VT_I64)
-          wop(f, is_signed(ft) ? OP_I64_EXTEND_I32_S : OP_I64_EXTEND_I32_U);
+          wop(f, em_is_signed(ft) ? OP_I64_EXTEND_I32_S : OP_I64_EXTEND_I32_U);
         else if (fl == VT_I64 && tl == VT_I32)
           wop(f, OP_I32_WRAP_I64);
         else {
@@ -594,28 +579,28 @@ static void emit_expr(Expr *e) {
         mask_to_width(tt);
       } else if (ft->k == TY_INT && tt->k == TY_FLOAT) {
         if (fl == VT_I32) {
-          if (is_signed(ft) && width_bits(ft) < 32) {
+          if (em_is_signed(ft) && em_width_bits(ft) < 32) {
             wdrop(f);
             wget_local(f, v);
             sext_to_width(ft);
           }
-          wop(f, is_signed(ft) ? (tl == VT_F32 ? OP_F32_CONVERT_I32_S
+          wop(f, em_is_signed(ft) ? (tl == VT_F32 ? OP_F32_CONVERT_I32_S
                                                : OP_F64_CONVERT_I32_S)
                                : (tl == VT_F32 ? OP_F32_CONVERT_I32_U
                                                : OP_F64_CONVERT_I32_U));
         } else {
-          wop(f, is_signed(ft) ? (tl == VT_F32 ? OP_F32_CONVERT_I64_S
+          wop(f, em_is_signed(ft) ? (tl == VT_F32 ? OP_F32_CONVERT_I64_S
                                                : OP_F64_CONVERT_I64_S)
                                : (tl == VT_F32 ? OP_F32_CONVERT_I64_U
                                                : OP_F64_CONVERT_I64_U));
         }
       } else if (ft->k == TY_FLOAT && tt->k == TY_INT) {
         if (fl == VT_F32)
-          wop(f, tl == VT_I32 ? (is_signed(tt) ? OP_I32_TRUNC_F32_S : OP_I32_TRUNC_F32_U)
-                              : (is_signed(tt) ? OP_I64_TRUNC_F32_S : OP_I64_TRUNC_F32_U));
+          wop(f, tl == VT_I32 ? (em_is_signed(tt) ? OP_I32_TRUNC_F32_S : OP_I32_TRUNC_F32_U)
+                              : (em_is_signed(tt) ? OP_I64_TRUNC_F32_S : OP_I64_TRUNC_F32_U));
         else
-          wop(f, tl == VT_I32 ? (is_signed(tt) ? OP_I32_TRUNC_F64_S : OP_I32_TRUNC_F64_U)
-                              : (is_signed(tt) ? OP_I64_TRUNC_F64_S : OP_I64_TRUNC_F64_U));
+          wop(f, tl == VT_I32 ? (em_is_signed(tt) ? OP_I32_TRUNC_F64_S : OP_I32_TRUNC_F64_U)
+                              : (em_is_signed(tt) ? OP_I64_TRUNC_F64_S : OP_I64_TRUNC_F64_U));
         if (tl == VT_I32) mask_to_width(tt);
       } else if (ft->k == TY_FLOAT && tt->k == TY_FLOAT) {
         if (fl == VT_F64 && tl == VT_F32) wop(f, OP_F32_DEMOTE_F64);
@@ -627,7 +612,7 @@ static void emit_expr(Expr *e) {
     }
     case X_CALL: emit_call(e); break;
     case X_IF: {
-      uint32_t c = stage(e->u.if_.cond);
+      uint32_t c = em_stage(e->u.if_.cond);
       wget_local(f, c);
       wop(f, OP_IF);
       buf_putc(&f->body, lane_of(e->ty) == VT_I64 ? 0x7E
@@ -640,15 +625,19 @@ static void emit_expr(Expr *e) {
       break;
     }
     default:
-      em_err(e->span, "this expression form lands in a later emit wave");
+      emit_expr_agg(e); // aggregates/rc/slices/match (emit2.c)
   }
 }
 
 // ------------------------------------------------------------ stmts
 
 static void emit_stmt_chain(Stmt *s);
+static void emit_block_inner(Block *b);
+static void emit_block(Block *b);
+void em_emit_stmt(Stmt *s) { emit_stmt_chain(s); }
+void em_emit_block(Block *b) { emit_block(b); }
 
-static void emit_block(Block *b) {
+static void emit_block_inner(Block *b) {
   WFunc *f = E.cur.wf;
   for (size_t i = 0; i < b->nstmts; i++)
     emit_stmt_chain(b->stmts[i]);
@@ -658,19 +647,38 @@ static void emit_block(Block *b) {
   }
 }
 
+static void emit_block(Block *b) {
+  // per-block owned bindings, released LIFO at exit (the counting law)
+  E.cur_block_owned = NULL;
+  E.cur_block_nowned = 0;
+  emit_block_inner(b);
+  extern void em_release_local(Local * l);
+  for (size_t i = E.cur_block_nowned; i > 0; i--)
+    em_release_local(E.cur_block_owned[i - 1]);
+}
+
 // one statement; else-if chains nest through here
 static void emit_stmt_chain(Stmt *s) {
   WFunc *f = E.cur.wf;
   switch (s->k) {
     case S_LET: {
-      uint32_t idx = local_of(s->sem);
+      Local *l = s->sem;
+      uint32_t idx = agg_is_aggregate(l->ty) ? em_struct_local(l)
+                                             : local_of(l);
       emit_expr(s->u.let_.init);
+      if (agg_is_aggregate(l->ty))
+        em_err(s->span, "aggregate lets land in this wave's next cut");
       wset_local(f, idx);
+      extern void em_retain_local(Local * l);
+      em_retain_local(l);
+      APUSH_AR(E.ar, E.cur_block_owned, E.cur_block_nowned, l);
       break;
     }
     case S_ASSIGN: {
-      if (s->u.assign.target->k != X_IDENT)
-        em_err(s->span, "field/element stores land in the B7 waves");
+      if (s->u.assign.target->k != X_IDENT) {
+        emit_stmt_chain_agg(s); // field/element stores (emit2.c)
+        break;
+      }
       ESem *tsem = s->u.assign.target->sem;
       Local *l = tsem && tsem->k == ES_LOCAL ? tsem->p : NULL;
       if (!l) em_err(s->span, "internal: assignment target unbound");
@@ -680,7 +688,7 @@ static void emit_stmt_chain(Stmt *s) {
         wset_local(f, local_of(l));
       } else {
         // compound: load, op, store — staged operands
-        uint32_t r = stage(s->u.assign.val);
+        uint32_t r = em_stage(s->u.assign.val);
         uint32_t lv = local_of(l);
         OpKind op = s->u.assign.op;
         ValType lane = lane_of(t);
@@ -704,7 +712,7 @@ static void emit_stmt_chain(Stmt *s) {
             wcall(f, E.k.panic);
             wunreachable(f);
             wend(f);
-            bool sg = is_signed(t);
+            bool sg = em_is_signed(t);
             wget_local(f, lv);
             wget_local(f, r);
             wop(f, lane == VT_I64
@@ -747,7 +755,7 @@ static void emit_stmt_chain(Stmt *s) {
       break;
     }
     case S_IF: {
-      uint32_t c = stage(s->u.if_.cond);
+      uint32_t c = em_stage(s->u.if_.cond);
       wget_local(f, c);
       wif_void(f);
       emit_block(s->u.if_.then);
@@ -762,7 +770,7 @@ static void emit_stmt_chain(Stmt *s) {
     case S_WHILE: {
       wblock(f, 0x40);
       wloop(f);
-      uint32_t c = stage(s->u.while_.cond);
+      uint32_t c = em_stage(s->u.while_.cond);
       wget_local(f, c);
       wop(f, OP_I32_EQZ);
       wbr_if(f, 1);
@@ -788,7 +796,7 @@ static void emit_stmt_chain(Stmt *s) {
       wbr(f, 0);
       break;
     default:
-      em_err(s->span, "statement lands in a later emit wave");
+      emit_stmt_chain_agg(s); // aggregates/rc/defer/match (emit2.c)
   }
 }
 
@@ -917,7 +925,11 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
   E.g = g;
   E.m = wmod_new(ar);
   map_init(&E.fn_of, ar);
+  extern void em_init_ck(Arena * ar);
+  em_init_ck(ar);
   kernel_emit(E.m, &E.k);
+  extern void em_rc_emit(void);
+  em_rc_emit();
 
   // reachability: only fns reachable from main are emitted
   Reach R = {0};

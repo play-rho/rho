@@ -1,0 +1,18 @@
+// out: area=12
+// out: w=6
+// out: sq=4
+// exit: 0
+struct Rect { w: i32, h: i32 }
+fn Rect.area(self: *Rect) -> i32 { return self.w * self.h; }
+fn Rect.grow(mut self: *Rect, by: i32) { self.w += by; }
+fn Rect.square(n: i32) -> *Rect { return new Rect { w: n, h: n }; }
+fn main() -> i32 {
+  let r = new Rect { w: 3, h: 4 };
+  printf("area={}\n", r.area());
+  let mut m = new Rect { w: 1, h: 1 };
+  m.grow(5);
+  printf("w={}\n", m.w);
+  let s = Rect.square(2);
+  printf("sq={}\n", s.area());
+  return 0;
+}
