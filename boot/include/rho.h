@@ -99,6 +99,22 @@ bool map_has(const Map *m, Sym key);
 void map_put(Map *m, Sym key, void *val);        // overwrites existing
 bool map_add(Map *m, Sym key, void *val);        // false when key exists
 
+// void* -> void* map (pointer identity keys, insertion order kept)
+typedef struct PMapEnt {
+  void *key;
+  void *val;
+  struct PMapEnt *next, *hop;
+} PMapEnt;
+typedef struct {
+  Arena *ar;
+  PMapEnt **slots;
+  size_t nslots, count;
+  PMapEnt *first, *last;
+} PMap;
+void pmap_init(PMap *m, Arena *a);
+void *pmap_get(const PMap *m, void *key);
+void pmap_put(PMap *m, void *key, void *val);
+
 // ------------------------------------------------------------------ files
 
 typedef struct {
@@ -132,6 +148,11 @@ typedef struct {
   SrcFile *cur;   // file currently being processed (for implicit spans)
   int errors;     // count of reported errors
   jmp_buf *abort; // longjmp target; when NULL, errors exit(1)
+  // quiet probe: candidate matching captures errors instead of
+  // aborting (overload resolution tries every candidate)
+  int quiet;
+  jmp_buf quiet_jb;
+  char quiet_msg[512];
 } Diag;
 
 extern Diag *g_diag;

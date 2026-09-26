@@ -40,6 +40,13 @@ void d_err_raw(const char *msg) {
 }
 
 void d_err(Span at, const char *fmt, ...) {
+  if (g_diag && g_diag->quiet) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g_diag->quiet_msg, sizeof g_diag->quiet_msg, fmt, ap);
+    va_end(ap);
+    longjmp(g_diag->quiet_jb, 1);
+  }
   Buf b;
   buf_init(&b);
   if (at.f && at.off != (size_t)-1) {

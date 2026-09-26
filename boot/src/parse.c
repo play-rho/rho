@@ -605,10 +605,16 @@ Pattern *parse_pattern(Pc *pc) {
         }
         expect(pc, T_RBRACE, "to close pattern fields");
       } else {
-        if (nsegs != 1)
-          d_err(start, "a binder pattern is one identifier");
-        p->k = P_BIND;
-        p->u.bind.name = first;
+        if (nsegs == 1) {
+          p->k = P_BIND;
+          p->u.bind.name = first;
+        } else {
+          // a full path without payload: a unit-variant pattern
+          p->k = P_TUPLE;
+          p->u.tuple.nsegs = nsegs;
+          p->u.tuple.segs = arena_dup(pc->ar, segs, nsegs * sizeof(Sym));
+          p->u.tuple.nitems = 0;
+        }
       }
       return p;
     }

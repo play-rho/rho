@@ -404,3 +404,63 @@ bool path_has_ext(const char *path, const char *ext) {
   size_t n = strlen(path), m = strlen(ext);
   return n > m && strcmp(path + n - m, ext) == 0;
 }
+
+// ------------------------------------------------------------------ pmap
+
+static size_t pmap_slot(void *key, size_t nslots) {
+  uintptr_t x = (uintptr_t)key;
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdULL;
+  x ^= x >> 33;
+  return (size_t)(x & (nslots - 1));
+}
+
+void pmap_init(PMap *m, Arena *a) {
+  m->ar = a;
+  m->nslots = 16;
+  m->slots = arena_zalloc(a, m->nslots * sizeof(PMapEnt *), 8);
+  m->count = 0;
+  m->first = m->last = NULL;
+}
+
+static void pmap_grow(PMap *m) {
+  size_t nn = m->nslots * 2;
+  PMapEnt **ns = arena_zalloc(m->ar, nn * sizeof(PMapEnt *), 8);
+  for (PMapEnt *e = m->first; e; e = e->next) {
+    size_t s = pmap_slot(e->key, nn);
+    e->hop = ns[s];
+    ns[s] = e;
+  }
+  m->slots = ns;
+  m->nslots = nn;
+}
+
+void *pmap_get(const PMap *m, void *key) {
+  size_t s = pmap_slot(key, m->nslots);
+  for (PMapEnt *e = m->slots[s]; e; e = e->hop)
+    if (e->key == key) return e->val;
+  return NULL;
+}
+
+void pmap_put(PMap *m, void *key, void *val) {
+  size_t s = pmap_slot(key, m->nslots);
+  for (PMapEnt *e = m->slots[s]; e; e = e->hop) {
+    if (e->key == key) {
+      e->val = val;
+      return;
+    }
+  }
+  if (m->count >= m->nslots) {
+    pmap_grow(m);
+    s = pmap_slot(key, m->nslots);
+  }
+  PMapEnt *e = arena_zalloc(m->ar, sizeof(PMapEnt), 8);
+  e->key = key;
+  e->val = val;
+  e->hop = m->slots[s];
+  m->slots[s] = e;
+  if (m->last) m->last->next = e;
+  else m->first = e;
+  m->last = e;
+  m->count++;
+}

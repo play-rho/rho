@@ -1,0 +1,324 @@
+// checktest.c — checker tests: positive programs pass `check`;
+// negative programs produce the named diagnostic.
+
+#define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <stdlib.h>
+
+#include "mods.h"
+#include "sem.h"
+#include "selftest.h"
+
+static jmp_buf g_jb;
+static Arena *g_ar;
+static char *g_capture;
+static int g_seq = 0;
+
+static char *write_fixture(const char *text) {
+  char *path = malloc(64);
+  snprintf(path, 64, "/tmp/rhock%d_%d.rho", (int)getpid(), g_seq++);
+  FILE *f = fopen(path, "w");
+  fputs(text, f);
+  fclose(f);
+  return path;
+}
+
+// returns the captured stderr; sets *ok
+static char *run_check(const char *text, bool *ok) {
+  char *path = write_fixture(text);
+  fflush(stderr);
+  int efd = dup(fileno(stderr));
+  char tmpl[] = "/tmp/rhockerrXXXXXX";
+  int tfd = mkstemp(tmpl);
+  dup2(tfd, fileno(stderr));
+  Diag diag = {.ar = g_ar, .errors = 0, .abort = &g_jb};
+  Diag *saved = g_diag;
+  g_diag = &diag;
+  bool passed = false;
+  if (setjmp(g_jb) == 0) {
+    g_ar = arena_new();
+    ModGraph *g = load_program(g_ar, path);
+    check_program(g_ar, g);
+    passed = diag.errors == 0;
+  }
+  g_diag = saved;
+  fflush(stderr);
+  dup2(efd, fileno(stderr));
+  close(efd);
+  off_t sz = lseek(tfd, 0, SEEK_END);
+  free(g_capture);
+  g_capture = malloc((size_t)sz + 1);
+  if (sz > 0) pread(tfd, g_capture, (size_t)sz, 0);
+  g_capture[sz > 0 ? sz : 0] = 0;
+  close(tfd);
+  unlink(tmpl);
+  unlink(path);
+  free(path);
+  *ok = passed;
+  return g_capture;
+}
+
+static bool passes(const char *text) {
+  bool ok = false;
+  run_check(text, &ok);
+  if (!ok)
+    fprintf(stdout, "\n  [unexpected refusal]\n%s\n", g_capture);
+  return ok;
+}
+
+static bool refuses(const char *text, const char *needle) {
+  bool ok = false;
+  char *err = run_check(text, &ok);
+  bool hit = !ok && strstr(err, needle) != NULL;
+  if (!hit)
+    fprintf(stdout, "\n  [check diag mismatch] want '%s' in:\n%s\n", needle,
+            err);
+  return hit;
+}
+
+// ---------------------------------------------------------- positives
+
+static void test_check_scalars(void) {
+  CHECK(passes("fn main() -> i32 { return 0; }"));
+  CHECK(passes("fn main() -> i32 {\n"
+               "  let a = 1;\n"
+               "  let b: i64 = 2;\n"
+               "  let c = a + 1;\n"
+               "  let d = 1.5 + 2.5;\n"
+               "  let e = b as i32;\n"
+               "  let f = 3 as u8;\n"
+               "  let g = true && false;\n"
+               "  let h = ~1;\n"
+               "  let i = -a;\n"
+               "  return c;\n"
+               "}\n"));
+  CHECK(passes("fn main() -> i32 {\n"
+               "  let x: u8 = 255;\n"
+               "  let y: i8 = 127;\n"
+               "  let z = 2147483647;\n"
+               "  return 0;\n"
+               "}\n"));
+  CHECK(passes("fn main() -> f64 { return 1.5e10; }\n"));
+}
+
+static void test_check_control(void) {
+  CHECK(passes("fn main() -> i32 {\n"
+               "  let mut i = 0;\n"
+               "  outer: while i < 10 {\n"
+               "    loop {\n"
+               "      i += 1;\n"
+               "      if i > 5 { break outer; }\n"
+               "      continue outer;\n"
+               "    }\n"
+               "  }\n"
+               "  if i > 3 { return 1; } else { return 2; }\n"
+               "}\n"));
+  CHECK(passes("fn main() -> i32 {\n"
+               "  let v = match 3 { 1 => 10, 2 | 3 => 20, n if n > 5 => 30, _ => 40 };\n"
+               "  return v;\n"
+               "}\n"));
+  CHECK(passes("fn main() {\n"
+               "  defer printf(\"bye\\n\");\n"
+               "  printf(\"hi\\n\");\n"
+               "}\n"));
+  CHECK(passes("fn three() -> i32 { 3 }\n"
+               "fn main() -> i32 { three() + three() }\n"));
+}
+
+static void test_check_structs(void) {
+  CHECK(passes("struct Pt { x: i32, y: i32 }\n"
+               "fn Pt.sum(self: *Pt) -> i32 { return self.x + self.y; }\n"
+               "fn main() -> i32 {\n"
+               "  let p = new Pt { x: 1, y: 2 };\n"
+               "  let q = *new Pt { x: 3, y: 4 };\n"
+               "  return p.sum() + q.x;\n"
+               "}\n"));
+  CHECK(passes("struct Box { name: string, n: i32 }\n"
+               "fn main() {\n"
+               "  let b = new Box { name: \"x\", n: 1 };\n"
+               "  printf(\"{} {}\\n\", b.name, b.n);\n"
+               "}\n"));
+}
+
+static void test_check_enums_match(void) {
+  CHECK(passes("enum Shape { Unit, Circle(f64), Rect { w: i32, h: i32 } }\n"
+               "fn area(s: *Shape) -> i32 {\n"
+               "  return match *s {\n"
+               "    Shape.Unit => 0,\n"
+               "    Shape.Circle(r) => r as i32,\n"
+               "    Shape.Rect { w, h } => w * h,\n"
+               "  };\n"
+               "}\n"
+               "fn main() -> i32 { return 0; }\n"));
+  CHECK(passes("fn main() -> i32 {\n"
+               "  let x: ?i32 = Option.Some(5);\n"
+               "  return match x { Option.Some(v) => v, Option.None => 0 };\n"
+               "}\n"));
+}
+
+static void test_check_fns_overloads(void) {
+  CHECK(passes("fn show(x: i32) -> i32 { return x; }\n"
+               "fn show(s: string) -> i32 { return len(s) as i32; }\n"
+               "fn main() -> i32 {\n"
+               "  let a = show(1);\n"
+               "  let c = show(\"x\");\n"
+               "  return a + c;\n"
+               "}\n"));
+  CHECK(passes("fn twice(f: fn(i32) -> i32, x: i32) -> i32 { return f(f(x)); }\n"
+               "fn inc(x: i32) -> i32 { return x + 1; }\n"
+               "fn main() -> i32 { return twice(inc, 5); }\n"));
+  CHECK(passes("fn main() -> i32 {\n"
+               "  let add = fn(a: i32, b: i32) -> i32 { return a + b; };\n"
+               "  return add(2, 3);\n"
+               "}\n"));
+}
+
+static void test_check_consts(void) {
+  CHECK(passes("const N = 4;\n"
+               "const M: i64 = N * 2;\n"
+               "fn main() -> i32 { return N + (M as i32); }\n"));
+}
+
+static void test_check_q(void) {
+  CHECK(passes("fn find(n: i32) -> ?i32 {\n"
+               "  if n > 0 { return Option.Some(n); }\n"
+               "  return Option.None;\n"
+               "}\n"
+               "fn main() -> i32 {\n"
+               "  let v = match find(3) { Option.Some(x) => x, Option.None => 0 };\n"
+               "  return v;\n"
+               "}\n"));
+  CHECK(passes("fn parse(s: string) -> Result[i32, string] {\n"
+               "  if len(s) > 0 { return Result.Ok(1); }\n"
+               "  return Result.Err(\"empty\");\n"
+               "}\n"
+               "fn take(s: string) -> Result[i32, string] {\n"
+               "  let v = parse(s)?;\n"
+               "  return Result.Ok(v + 1);\n"
+               "}\n"
+               "fn main() -> i32 { return 0; }\n"));
+}
+
+static void test_check_traits(void) {
+  CHECK(passes("struct Pt { x: i32, y: i32 }\n"
+               "impl Show for Pt {\n"
+               "  fn to_str(self) -> string { return format(\"{}\", self.x); }\n"
+               "}\n"
+               "fn main() { printf(\"{}\\n\", *new Pt { x: 1, y: 2 }); }\n"));
+  CHECK(passes("struct V { n: i64 }\n"
+               "impl Eq for V {\n"
+               "  fn eq(self, other: *Self) -> bool { return self.n == other.n; }\n"
+               "}\n"
+               "fn main() -> bool {\n"
+               "  let a = new V { n: 1 };\n"
+               "  let b = new V { n: 1 };\n"
+               "  return a == b;\n"
+               "}\n"));
+}
+
+// ---------------------------------------------------------- refusals
+
+static void test_check_refusals_types(void) {
+  CHECK(refuses("fn main() -> i32 { return nope; }", "unknown name 'nope'"));
+  CHECK(refuses("fn main() -> i32 { let a = 1; let b = a + true; return 0; }",
+                "operands differ"));
+  CHECK(refuses("fn main() -> i32 { let a: i8 = 300; return 0; }", "does not fit"));
+  CHECK(refuses("fn main() -> i32 { let a = 3000000000; return 0; }", "does not fit"));
+  CHECK(refuses("fn main() -> f64 { return 1e999; }", "out of range"));
+  CHECK(refuses("fn main() -> i32 { let s = \"a\" + 1; return 0; }", "cannot take type string"));
+  CHECK(refuses("fn main() -> i32 { let a: bool = 1; return 0; }", "cannot"));
+  CHECK(refuses("fn f() -> i32 { return 1.5; } fn main() -> i32 { return 0; }",
+                "float literal cannot take type i32"));
+  CHECK(refuses("fn main() -> i32 { if 1 { } return 0; }", "cannot take type bool"));
+  CHECK(refuses("fn main() -> i32 { return true as i32; }", "bool does not participate"));
+}
+
+static void test_check_refusals_mut(void) {
+  CHECK(refuses("fn main() -> i32 {\n"
+                "  let p = new Pt { x: 1 };\n"
+                "  p.x = 2;\n"
+                "  return 0;\n"
+                "}\n"
+                "struct Pt { x: i32 }",
+                "not mut"));
+  CHECK(refuses("struct Pt { x: i32 }\n"
+                "fn main() -> i32 {\n"
+                "  let mut i = 0;\n"
+                "  let c = fn() -> i32 { return i; };\n"
+                "  return 0;\n"
+                "}\n",
+                "capturing the mut value"));
+  CHECK(refuses("fn f(p: *Pt) { p.x = 1; }\n"
+                "struct Pt { x: i32 }\n"
+                "fn main() -> i32 { return 0; }\n",
+                "not mut"));
+}
+
+static void test_check_refusals_match(void) {
+  CHECK(refuses("enum E { A, B }\n"
+                "fn f(e: E) -> i32 { return match e { E.A => 1 }; }\n"
+                "fn main() -> i32 { return 0; }",
+                "not exhaustive"));
+  CHECK(refuses("enum E { A, B }\n"
+                "fn f(e: E) -> i32 {\n"
+                "  return match e { E.A => 1, x if true => 2 };\n"
+                "}\n"
+                "fn main() -> i32 { return 0; }",
+                "not exhaustive"));
+  CHECK(refuses("fn f(n: i32) -> i32 { return match n { 1 => 1 }; }\n"
+                "fn main() -> i32 { return 0; }",
+                "not exhaustive"));
+  CHECK(refuses("enum E { A(i32) }\n"
+                "fn f(e: E) -> i32 { return match e { E.A { x } => x }; }\n"
+                "fn main() -> i32 { return 0; }",
+                "positionally"));
+  CHECK(refuses("fn f(n: i32) -> i32 { return match n { 1 | x => 1, _ => 0 }; }\n"
+                "fn main() -> i32 { return 0; }",
+                "identical name set"));
+}
+
+static void test_check_refusals_neverlist(void) {
+  CHECK(refuses("fn main() -> bool { return [1, 2] == [1, 2]; }", "never comparable"));
+  CHECK(refuses("fn f(a: Result[i32, string], b: Result[i32, string]) -> bool { return a == b; }\n"
+                "fn main() -> bool { return false; }",
+                "never compare"));
+}
+
+static void test_check_refusals_q(void) {
+  CHECK(refuses("fn f(o: ?i32) -> i32 { return o?; }\n"
+                "fn main() -> i32 { return 0; }",
+                "propagates"));
+  CHECK(refuses("fn f(o: ?i32) -> ?i32 { let r = Result.Ok(1)?; return o; }\n"
+                "fn main() -> i32 { return 0; }",
+                "propagates"));
+}
+
+static void test_check_refusals_misc(void) {
+  CHECK(refuses("fn main() -> i32 { printf(\"{} {}\", 1); return 0; }", "hole"));
+  CHECK(refuses("struct S { a: i32 }\n"
+                "fn main() -> i32 { let s = new S { b: 1 }; return 0; }",
+                "no field 'b'"));
+  CHECK(refuses("struct S { a: string }\n"
+                "fn main() -> i32 { let s = new S { }; return 0; }",
+                "must be initialized"));
+  CHECK(refuses("fn main() -> i32 { let x = ; return 0; }", "expression"));
+  CHECK(refuses("fn main() -> i32 { let x: i32 = 1; let x = 2; return x; }",
+                "already bound"));
+}
+
+REGISTER_TEST(test_check_scalars)
+REGISTER_TEST(test_check_control)
+REGISTER_TEST(test_check_structs)
+REGISTER_TEST(test_check_enums_match)
+REGISTER_TEST(test_check_fns_overloads)
+REGISTER_TEST(test_check_consts)
+REGISTER_TEST(test_check_q)
+REGISTER_TEST(test_check_traits)
+REGISTER_TEST(test_check_refusals_types)
+REGISTER_TEST(test_check_refusals_mut)
+REGISTER_TEST(test_check_refusals_match)
+REGISTER_TEST(test_check_refusals_neverlist)
+REGISTER_TEST(test_check_refusals_q)
+REGISTER_TEST(test_check_refusals_misc)

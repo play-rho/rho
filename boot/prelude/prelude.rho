@@ -50,6 +50,15 @@ pub fn assert(cond: bool, msg: string) {}
 
 pub fn exit(code: i32) {}
 
+// kernel-private float text (the emitter's exact-decimal printers)
+pub fn __f32_text(x: f32) -> string {
+  return "";
+}
+
+pub fn __f64_text(x: f64) -> string {
+  return "";
+}
+
 fn i8.to_str(self: i8) -> string {
   return format("{}", self);
 }
