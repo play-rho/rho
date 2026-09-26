@@ -268,22 +268,166 @@ units), split so no file exceeds 2000 lines.
       self-hosted side's foundation; byte-pinned against boot's own
       serializer).
 
-## Phase H — the self-hosted compiler
+## Phase H — the self-hosted compiler (rewrite; boot as the oracle)
 
-- [ ] **H1.1** Compiler package skeleton in rho (`libs/compiler/`),
-      compiled **by boot**: lex → parse → check → emit wasm; hello
-      world compiles itself; the loop is pinned by a runner script
-      (boot → self → hello → run).
-- [ ] **H1.2+** Port surface by surface (lexer, parser, checker,
-      emitter, fmt), each growth pinned by the **behavioral
-      differential**: same corpus program through boot and through
-      the self-hosted compiler → identical stdout + exit. Floor
-      rises monotonically; no regression ships.
-- [ ] **H1.3** Self chain: mirror → child → grandchild, graded
-      behaviorally; the mirror formats its own source.
+Strategy, decided 2026-09-27 (supersedes the earlier port plan).
+The self-hosted side is a **complete compiler**: front-end packages
+(lex, parse, check, comptime) → **SSA IR with a pass pipeline**
+(fold, TCO, …) → **pluggable backends, one subdirectory each**.
+wasm32-wasi is the first backend, not the shape of the compiler.
+boot keeps its flat C layout — the restructure is self-side only.
+boot retires to reference/trust-root when H is done.
+
+- **Port the tests, not the code.** Every case in boot's suites
+  (lextest, parsetest, checktest, modtest) gets exactly one rho
+  counterpart — white-box `test` blocks and `*_test.rho` fixtures —
+  expectations transcribed verbatim (named diagnostics + spans,
+  token facts, `--dump-ast` lines). Fresh internal tests are
+  regression nets, never oracles. Porting is selective, driven by
+  the port map: boot-internal assertions do not transfer; cases the
+  corpus already covers are marked and skipped. What transfers is
+  the empirical case battery — the language's diagnostic catalog and
+  edge-case enumeration — which downstream law (B9.2 diag
+  substrings, E1.1 byte-identical diagnostics) already pins to
+  boot's answers.
+- **Parity ladder.** Byte-parity to the checked AST (`--dump-tokens`,
+  `--dump-ast`, `--dump-types`); below that the IR's own goldens;
+  across compilers and across backends, §8's law only: bytes differ,
+  behavior must match.
+- **The corpus floor.** The differential runner (H0.2) runs every
+  floor program through boot and through self: identical stdout +
+  exit, same `// expect:` substrings. The floor starts when the
+  pipeline closes (H1.15) and only grows; no regression ships.
+- **The pass-envelope law.** Every IR pass preserves observable
+  behavior exactly — **including defined panics**. A pass may never
+  delete a trap (div/0, MIN/-1, shift-mask, OOB): it folds to an
+  explicit trap op or does not fold. TCO keeps boot's exact scope
+  (direct self tail calls → loops): stack-overflow panic is spec'd
+  observable behavior, so generalizing TCO is a post-freeze language
+  change, not a compiler change.
+- **Targets & deliverables.** A target = OS × arch, or wasm. 0.1.0
+  ships exactly one backend (spec §7), but ships the whole
+  architecture: backend interface, per-target run/test story,
+  target-parameterized differential (`--target` from day one).
+  Queue after H: darwin/arm64, linux/amd64, linux/arm64 — and
+  windows/* (PE + DLL-import kernel tails, no raw-syscall story; its
+  mechanism is its own Phase-N design task). Deliverables differ per
+  target: wasm → module; native → executable; run/test is the
+  in-process interpreter for wasm, a spawned binary for native
+  (defined in Phase N). Backend internals split n+m: per-arch
+  (instruction selection + encoding: `arm64/`, `amd64/`), per-OS
+  (object format, launch + syscall tails: `darwin/`, `linux/`,
+  `windows/`), shared machinery (linear-scan regalloc over a
+  target-described register file, calling convention as data tables,
+  frame policy, fixup/label/asm emission infra). Do not generalize
+  beyond the two live targets — except the ABI tables, which are
+  data from day one (win64 is structurally different: shadow space,
+  rcx/rdx/r8/r9 args).
+- **Disciplines ride over:** determinism canary from the first stage
+  that emits byte-comparable output; every suite time-capped; the
+  2000-line file law in rho too.
+
+### H0 — enablers (boot side, small, may land during Phase B)
+
+- [ ] **H0.1** Dump verbs: `--dump-tokens`, `--dump-types` (post-
+      check) — deterministic text, stable over fixtures + corpus;
+      with `--dump-ast` they define the formats self must byte-match.
+- [ ] **H0.2** Differential runner `tools/diffself.sh`: for a floor
+      manifest, compile+run each program through boot and through
+      self; compare stdout + exit (and `// expect:` substrings);
+      `--target` parameter from day one (wasm only for now);
+      time-capped; exit 1 on divergence; prints the green floor.
+- [ ] **H0.3** Port-map tool: counts test functions per boot suite
+      file, emits `tests/self/portmap.md` (suite → case → rho
+      counterpart); the gate refuses empty rows or count drift.
+
+### H1 — the rewrite, package by package
+
+- [ ] **H1.1** Skeleton & layout: `libs/compiler/{lex,parse,check,
+      comptime,ir,backends,driver,fmt,test}` as rho packages; backend
+      interface trait + pass-pipeline skeleton declared up front;
+      verb dispatch (build/check/fmt/run/test), exit codes 1/2
+      exactly as boot; diag catalog with spans, deterministic order;
+      value model (Ty, AST kinds) documented; first white-box test
+      blocks green under the boot-built binary.
+- [ ] **H1.2** `lex` (B1.1/B1.2 behavior scope): ported token-fixture
+      + diag batteries; `--dump-tokens` byte-parity vs boot.
+- [ ] **H1.3** `parse` — declarations (B2.1 scope), ported battery,
+      `--dump-ast` byte-parity.
+- [ ] **H1.4** `parse` — statements & expressions (B2.2 scope),
+      ported battery, parity; comment/end-line stamping for fmt
+      (B2.3 law).
+- [ ] **H1.5** Module loader (B3.1/B3.2 scope: two bases, std
+      segment, lib.rho facades, privacy, ambiguity naming, prelude,
+      four pub-use forms), ported mod suites.
+- [ ] **H1.6** `check` I — symbols (B4.1 scope), ported cases.
+- [ ] **H1.7** `check` II — types (B4.2 scope), ported cases,
+      `--dump-types` parity.
+- [ ] **H1.8** `check` III — mut view, captures, `?`, match laws
+      (B4.3 scope), ported cases.
+- [ ] **H1.9** `check` IV — traits (B4.4 scope), ported cases.
+- [ ] **H1.10** `comptime` (B5.1 scope: folding fixpoint, `--set`,
+      dead-branch pruning), ported folding + params cases.
+- [ ] **H1.11** `backends/wasm` — binary writer + in-process
+      interpreter (B6.1 scope); hand-written module round-trips
+      writer → interpreter; ported round-trip cases.
+- [ ] **H1.12** Kernel runtime (B6.2 scope) emitted into every
+      program: arena, rc/weak glue, panic, printers, string
+      primitives, syscall tails; same embedded prelude source.
+- [ ] **H1.13** `ir` core: op set, **SSA via block parameters**
+      (structured control flow lowers directly; no phi/dominance
+      machinery), virtual registers, deterministic text printer with
+      goldens. Lowering from checked AST decides rc insertion, defer
+      LIFO, match lowering, closure boxes, monomorphization — here,
+      once.
+- [ ] **H1.14** `ir/passes`: pipeline framework + constant folding
+      (under the pass-envelope law) + TCO as an IR pass (boot's
+      scope); `--dump-ir` / `--dump-ir-after=<pass>` debug verbs with
+      own goldens.
+- [ ] **H1.15** wasm backend, lowering half — IR → wasm (B6.3
+      behavior scope: main/_start, calls/ABI, literals, arithmetic
+      with panic checks, comparisons, control flow, format
+      desugaring). **The pipeline closes:** hello world through self
+      (compile → own interpreter → run) behaves identically to boot;
+      the floor starts and enters the gate.
+- [ ] **H1.16** Emitter II — aggregates, rc, defer (B7.1 scope),
+      through the IR; construct battery graded through both
+      compilers; floor growth.
+- [ ] **H1.17** Emitter III — enums & match (B7.2 scope), same laws.
+- [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same laws.
+- [ ] **H1.19** Emitter V — closures, variadics, labels, TCO,
+      if/match as expressions (B7.4 scope), same laws.
+- [ ] **H1.20** Emitter VI — generics, dyn, weak, intrinsics (B7.5
+      scope), same laws.
+- [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
+      fixpoint, round-trip identity; the mirror formats its own
+      source.
+- [ ] **H1.22** `test` package (B8.2 scope): file tests + white-box
+      blocks, isolation, name-sorted collection, filter, honest
+      zero-match exit 1; self re-hosts its own suites under its own
+      runner.
+- [ ] **H1.23** Determinism + symbols (B8.3 scope): byte-identical
+      rebuild canary, symbol policy, `--emit-wat`.
+
+### H2 — exit gates
+
+- [ ] **H2.1** Full floor: the differential runner over every suite —
+      lang, modsys, eq, params, strops, multiline, diag, robust —
+      plus the corpus; identical stdout + exit everywhere; the
+      conformance map covered by both compilers, no empty rows.
+- [ ] **H2.2** Self chain: mirror → child → grandchild, graded
+      behaviorally; the ring (boot → self → hello → run) pinned and
+      time-capped; boot retires to reference/trust root.
 
 ## Phase N — native backends (self-hosted side only; the language never changes)
 
+- [ ] **N1.0** Backend internals land per the H1.1 interface: shared
+      regalloc + ABI tables + asm infra extracted from the wasm
+      backend's shape; darwin/arm64 = arm64 codegen + darwin tails;
+      linux/amd64 = amd64 codegen + linux tails; linux/arm64 is then
+      the matrix combination, nearly free. The differential runner
+      grows a native leg: same corpus → same stdout + exit, binary
+      spawned instead of interpreted.
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
       std-library components (`std.native…`), consumed through rho-pkg.
@@ -315,6 +459,13 @@ units), split so no file exceeds 2000 lines.
 
 ## Status log
 
+- 2026-09-27 — Phase H strategy rewritten: the self-hosted compiler
+  is a full rewrite in idiomatic rho — SSA IR (block parameters),
+  pass pipeline (fold; TCO pinned to boot's scope by the
+  pass-envelope law), pluggable backends (wasm first; native as the
+  OS × arch matrix, N1.0). boot's suites port selectively as case
+  batteries; the corpus floor starts at pipeline close; parity is
+  byte-exact to the checked AST, behavior-only below.
 - B6.1/B6.2/B6.3 (scalar half): wasm writer + in-process interpreter
   + kernel ($w_write/$w_exit/$w_panic/$w_itoa/$w_alloc) + scalar
   emitter (literals, ops with wrap/mask/zero-panics, staging ABI,
