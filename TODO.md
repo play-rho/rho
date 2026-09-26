@@ -322,6 +322,13 @@ units), split so no file exceeds 2000 lines.
   emission). hello + arithmetic + loops + panic + exit-codes run
   IDENTICALLY under the in-process interpreter and wasmtime;
   tests/emit suite (5 programs) wired into make test.
+- B7.1 structs: heap blocks ({rc,wrc,drop} headers, 12B), new with
+  managed-field retains, field loads/stores through *T (plain +
+  compound + overwrite retain-new/release-old), method receivers,
+  scope-exit releases, $w_retain/$w_release/$w_drop_dispatch kernel
+  (statics below HEAP_BASE never count; zero-fresh bump never reuses
+  so release-at-zero only walks). wasm-validate clean; wasmtime and
+  the in-process interpreter agree byte-for-byte (006_structs).
 
 - 2026-09-27 06:19 — work started. TODO.md written (T0.1).
 - B0.1/B0.2 skeleton + value model; B1 lexer (10 suites); B2 parser
