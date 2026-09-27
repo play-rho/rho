@@ -1150,13 +1150,13 @@ static void emit_stmt_chain(Stmt *s) {
         for (size_t i = 0; i < fn->nparams; i++) {
           Ty *pt = em_param_ty(fn, i);
           size_t n = agg_is_aggregate(pt) ? agg_slot_count(pt) : 1;
+          // the old param value dies first (the incoming value is
+          // kept by emit_arg_kept, so self-passing is safe)
+          if (fn->param_locals && fn->param_locals[i])
+            em_release_local(fn->param_locals[i]);
           emit_arg_kept(call->u.call.args[i].val);
           for (size_t k = n; k > 0; k--)
             wset_local(f, slot + k - 1);
-          // the old param value dies: release it (the incoming value
-          // was kept above, so self-passing is safe)
-          if (fn->param_locals && fn->param_locals[i])
-            em_release_local(fn->param_locals[i]);
           slot += n;
         }
         wbr(f, (int32_t)f->nctrl - E.tco_anchor);
@@ -1589,6 +1589,7 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
         if (E.tco_anchor >= 0) {
           wend(E.cur.wf);
           wend(E.cur.wf);
+          wunreachable(E.cur.wf); // every exit is a return
           E.tco_anchor = -1;
         }
         wend(E.cur.wf);
@@ -1628,6 +1629,7 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
         if (E.tco_anchor >= 0) {
           wend(E.cur.wf);
           wend(E.cur.wf);
+          wunreachable(E.cur.wf); // every exit is a return
           E.tco_anchor = -1;
         }
         wend(E.cur.wf);
