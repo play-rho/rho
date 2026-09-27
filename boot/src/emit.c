@@ -951,6 +951,8 @@ void emit_expr(Expr *e) {
 static void emit_stmt_chain(Stmt *s);
 static void emit_block_inner(Block *b);
 static void emit_block(Block *b);
+static bool em_is_self_tail(FnSym *fn, Stmt *s);
+static Ty *em_param_ty(FnSym *fn, size_t i);
 void em_emit_stmt(Stmt *s) { emit_stmt_chain(s); }
 void em_emit_block(Block *b) { emit_block(b); }
 
@@ -1139,6 +1141,27 @@ static void emit_stmt_chain(Stmt *s) {
       break;
     }
     case S_RETURN: {
+      if (em_is_self_tail(E.cur.fn, s) && E.tco_anchor >= 0) {
+        // self tail call: the args become the new params, restart
+        Expr *call = s->u.ret.val;
+        FnSym *fn = E.cur.fn;
+        // slot-assign per param: staged args (kept per the arg law)
+        uint32_t slot = 0;
+        for (size_t i = 0; i < fn->nparams; i++) {
+          Ty *pt = em_param_ty(fn, i);
+          size_t n = agg_is_aggregate(pt) ? agg_slot_count(pt) : 1;
+          emit_arg_kept(call->u.call.args[i].val);
+          for (size_t k = n; k > 0; k--)
+            wset_local(f, slot + k - 1);
+          // the old param value dies: release it (the incoming value
+          // was kept above, so self-passing is safe)
+          if (fn->param_locals && fn->param_locals[i])
+            em_release_local(fn->param_locals[i]);
+          slot += n;
+        }
+        wbr(f, (int32_t)f->nctrl - E.tco_anchor);
+        break;
+      }
       if (s->u.ret.val) {
         // stage the value, unwind the live scope, then return it
         Ty *rt = s->u.ret.val->ty;
@@ -1400,6 +1423,46 @@ static Ty *em_param_ty(FnSym *fn, size_t i) {
   return fn->params[i];
 }
 
+// a direct self tail call in return position (TCO scope: exactly
+// boot's — direct self calls only, spec-observable)
+static bool em_is_self_tail(FnSym *fn, Stmt *s) {
+  if (s->k != S_RETURN || !s->u.ret.val) return false;
+  Expr *v = s->u.ret.val;
+  if (v->k != X_CALL) return false;
+  ESem *cs = v->sem;
+  if (!cs || (cs->k != ES_FNSYM)) return false;
+  FnSym *t = cs->p;
+  return t == fn && !fn->variadic && v->u.call.nargs == fn->nparams;
+}
+
+static bool tail_scan_stmt(FnSym *fn, Stmt *s);
+static bool tail_scan_block(FnSym *fn, Block *b) {
+  if (!b) return false;
+  for (size_t i = 0; i < b->nstmts; i++)
+    if (tail_scan_stmt(fn, b->stmts[i])) return true;
+  if (b->tail) {
+    // tail expressions returning the fn type may embed calls, but a
+    // return-position call is statement-level only
+  }
+  return false;
+}
+static bool tail_scan_stmt(FnSym *fn, Stmt *s) {
+  if (em_is_self_tail(fn, s)) return true;
+  switch (s->k) {
+    case S_IF:
+      if (tail_scan_block(fn, s->u.if_.then)) return true;
+      if (s->u.if_.else_if) return tail_scan_stmt(fn, s->u.if_.else_if);
+      return tail_scan_block(fn, s->u.if_.else_block);
+    case S_WHILE: return tail_scan_block(fn, s->u.while_.body);
+    case S_LOOP: return tail_scan_block(fn, s->u.loop_.body);
+    case S_MATCH:
+      for (size_t i = 0; i < s->u.match.narms; i++)
+        if (tail_scan_block(fn, s->u.match.arms[i].body)) return true;
+      return false;
+    default: return false;
+  }
+}
+
 uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
   E.ar = ar;
   E.g = g;
@@ -1515,8 +1578,19 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
             slot += n;
           }
         }
+        E.tco_anchor = -1;
+        if (tail_scan_block(f, f->decl->u.fn.body)) {
+          wblock(E.cur.wf, 0x40);
+          wloop(E.cur.wf);
+          E.tco_anchor = (int32_t)E.cur.wf->nctrl;
+        }
         emit_block(f->decl->u.fn.body);
         em_release_params(); // fallthrough exit (returns unwind above)
+        if (E.tco_anchor >= 0) {
+          wend(E.cur.wf);
+          wend(E.cur.wf);
+          E.tco_anchor = -1;
+        }
         wend(E.cur.wf);
       }
     }
@@ -1543,8 +1617,19 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
             slot += n;
           }
         }
+        E.tco_anchor = -1;
+        if (tail_scan_block(f, f->decl->u.fn.body)) {
+          wblock(E.cur.wf, 0x40);
+          wloop(E.cur.wf);
+          E.tco_anchor = (int32_t)E.cur.wf->nctrl;
+        }
         emit_block(f->decl->u.fn.body);
         em_release_params(); // fallthrough exit
+        if (E.tco_anchor >= 0) {
+          wend(E.cur.wf);
+          wend(E.cur.wf);
+          E.tco_anchor = -1;
+        }
         wend(E.cur.wf);
       }
     }

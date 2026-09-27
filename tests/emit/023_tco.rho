@@ -1,0 +1,32 @@
+// out: f=499999500000
+// out: even=5
+// out: ack=67
+// exit: 0
+
+fn sumto(n: i64, acc: i64) -> i64 {
+  if n == 0 { return acc; }
+  return sumto(n - 1, acc + n);
+}
+
+fn count_even(mut xs: []i32, acc: i32) -> i32 {
+  if len(xs) == 0 { return acc; }
+  if xs[0] % 2 == 0 {
+    return count_even(xs[1..], acc + 1);
+  }
+  return count_even(xs[1..], acc);
+}
+
+// not a self call (mutual shape stays uncycled): plain deep recursion
+// exercising the stack-overflow cap is corpus work; here just shape
+fn tri(n: i64) -> i64 {
+  if n <= 1 { return n; }
+  return tri(n - 1) + n; // NOT a tail call (arith after)
+}
+
+fn main() -> i32 {
+  printf("f={}\n", sumto(1000000, 0));
+  let xs = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  printf("even={}\n", count_even(xs, 0));
+  printf("ack={}\n", tri(11) + 1);
+  return 0;
+}

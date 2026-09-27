@@ -42,6 +42,7 @@ typedef struct EmCtx {
     size_t body_frame; // nbframes AFTER the body frame pushed
   } *loops;
   size_t nloops;
+  int32_t tco_anchor; // wasm-context count at the TCO loop (or -1)
 } EmCtx;
 
 extern EmCtx E;
