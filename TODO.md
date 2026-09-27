@@ -169,8 +169,12 @@ units), split so no file exceeds 2000 lines.
       header `{rc, wrc, drop}`, retain/release, drop walkers,
       immortal statics), panic (exit 101, one stderr line), decimal
       + float text printers, string primitives (concat, content eq),
-      fd_write/proc_exit tails. Prelude source (rho) embedded in the
-      binary and compiled like user code.
+      fd_write/proc_exit tails. Allocator grows two mechanism tails
+      for the format/`to_str` machinery: `$w_copy(dst, src, n)` and
+      in-place `$w_grow` (extend at the heap top, else copy) — the
+      accumulation engine under `format()`/`to_str` (O(total) per
+      call, never per-piece concat). Prelude source (rho) embedded
+      in the binary and compiled like user code.
 - [ ] **B6.3** Emitter I — the scalar core: main/_start, fn calls
       (ABI: scalarized slots; pairs for string/slice; sret for
       large aggregates), literals, arithmetic (wrap, MIN/-1,
@@ -191,8 +195,11 @@ units), split so no file exceeds 2000 lines.
       and `as i32` (tag).
 - [ ] **B7.3** Emitter IV — slices & strings: `make`, len, indexing
       (bounds panic), slicing (open ends), `[]T` element stores,
-      string concat `+`, content `==`, byte indexing, string
-      literals in a pooled data segment.
+      string concat `+` (over `$w_copy`), content `==`, byte
+      indexing, string literals in a pooled data segment. Lands with
+      the concat: close the current silent fall-through (string `+`
+      walks the numeric i64 lane today — named error until this
+      TODO).
 - [ ] **B7.4** Emitter V — closures (capture boxes, fn values via
       table + trampolines), variadic calls (fresh slice
       materialization), labels (unique wasm labels, break/continue
@@ -260,7 +267,10 @@ units), split so no file exceeds 2000 lines.
       raw syscall tails (fd_read/path_open grow with it); kernel
       grows **only** when a mechanism grows (audit test).
 - [ ] **S1.2** `std.collections`: Vec[T], Map[K: Eq+Hash] — real
-      packages; deterministic, documented iteration order.
+      packages; deterministic, documented iteration order. Plus
+      `StrBuf` — the public byte builder over `$w_copy`/`$w_grow`
+      (amortized growth, `to_str` in O(n)); the user-facing home of
+      the prelude's internal format engine.
 - [ ] **S1.3** `std.utf8`: code-point iteration and friends (a
       package, never the kernel).
 - [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
@@ -323,6 +333,12 @@ boot retires to reference/trust-root when H is done.
   beyond the two live targets — except the ABI tables, which are
   data from day one (win64 is structurally different: shadow space,
   rcx/rdx/r8/r9 args).
+- **String-building law.** The self-hosted compiler assembles every
+  diagnostic, dump and formatted output through the buffer path
+  (`StrBuf`/`format` over `$w_copy`/`$w_grow`), never naive `+`
+  chains — an interpreter-run compiler lives on this budget. The
+  floor carries a builder battery: an O(n) string-building program,
+  time-capped, graded through both compilers.
 - **Disciplines ride over:** determinism canary from the first stage
   that emits byte-comparable output; every suite time-capped; the
   2000-line file law in rho too.
@@ -373,7 +389,9 @@ boot retires to reference/trust-root when H is done.
       writer → interpreter; ported round-trip cases.
 - [ ] **H1.12** Kernel runtime (B6.2 scope) emitted into every
       program: arena, rc/weak glue, panic, printers, string
-      primitives, syscall tails; same embedded prelude source.
+      primitives, `$w_copy`/`$w_grow` tails, syscall tails; same
+      embedded prelude source (so `format`/`to_str` accumulation
+      parity is inherited, not re-implemented).
 - [ ] **H1.13** `ir` core: op set, **SSA via block parameters**
       (structured control flow lowers directly; no phi/dominance
       machinery), virtual registers, deterministic text printer with
@@ -394,7 +412,9 @@ boot retires to reference/trust-root when H is done.
       through the IR; construct battery graded through both
       compilers; floor growth.
 - [ ] **H1.17** Emitter III — enums & match (B7.2 scope), same laws.
-- [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same laws.
+- [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same
+      laws; builder/format accumulation battery in the floor (O(n)
+      string building, time-capped).
 - [ ] **H1.19** Emitter V — closures, variadics, labels, TCO,
       if/match as expressions (B7.4 scope), same laws.
 - [ ] **H1.20** Emitter VI — generics, dyn, weak, intrinsics (B7.5
@@ -459,6 +479,13 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- 2026-09-27 — builder path pinned across the stack: B6.2 grows the
+  `$w_copy`/`$w_grow` mechanism tails (the accumulation engine under
+  format()/to_str), B7.3 builds concat on them and closes the
+  current silent string-`+` fall-through, S1.2 gains the public
+  StrBuf; Phase H gains the string-building law (self-side output
+  assembled through the buffer path, never naive `+` chains) and an
+  O(n) builder battery in the floor.
 - B7.2 enums: value enums = [tag:i32, payload:i64] slots; params and
   returns slot-expanded (multi-value ABI in writer AND interpreter);
   variant ctors, match (typed outer block, result-carrying br,
