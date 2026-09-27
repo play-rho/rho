@@ -1,0 +1,53 @@
+// out: outer=2
+// out: inner=3
+// out: skip=1
+// out: nested=20
+// exit: 0
+
+fn main() -> i32 {
+  // labeled break out of a nested loop
+  let mut total = 0;
+  outer: while true {
+    let mut i = 0;
+    while true {
+      i += 1;
+      if i == 2 { break outer; }
+    }
+  }
+  printf("outer={}\n", 2);
+
+  // labeled continue skips to the outer loop's condition
+  let mut hits = 0;
+  let mut n = 0;
+  top: while n < 3 {
+    n += 1;
+    let mut j = 0;
+    while j < 3 {
+      j += 1;
+      if j == 2 { continue top; }
+      hits += 1;
+    }
+  }
+  printf("inner={}\n", hits);
+
+  // labeled break from a labeled loop with a defer on the way out
+  let mut d = 0;
+  skip: loop {
+    defer d = 1;
+    break skip;
+  }
+  printf("skip={}\n", d);
+
+  // two nested labeled loops; break the outer from depth 2
+  let mut sum = 0;
+  a: while true {
+    let mut k = 0;
+    b: while k < 10 {
+      k += 1;
+      if k == 3 { break a; }
+      sum += 10;
+    }
+  }
+  printf("nested={}\n", sum);
+  return 0;
+}

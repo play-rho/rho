@@ -872,19 +872,6 @@ void em_unwind_return(void) {
 // through it, its frame included)
 static bool em_next_is_loop;
 
-// emit the unwind through the innermost loop body — break/continue
-// bypass the block-exit code, so they carry their own
-static void em_unwind_loop_exit(void) {
-  for (size_t fi = E.nbframes; fi > 0; fi--) {
-    BlockFrame *fr = &E.bframes[fi - 1];
-    for (size_t i = fr->ndefers; i > 0; i--)
-      emit_stmt_chain(fr->defers[i - 1]);
-    for (size_t i = fr->nowned; i > 0; i--)
-      em_release_local(fr->owned[i - 1]);
-    if (fr->is_loop_body) return;
-  }
-}
-
 static void emit_block_inner(Block *b) {
   WFunc *f = E.cur.wf;
   for (size_t i = 0; i < b->nstmts; i++)
@@ -1056,9 +1043,13 @@ static void emit_stmt_chain(Stmt *s) {
     case S_WHILE: {
       wblock(f, 0x40);
       wloop(f);
-      // label anchor: contexts now open at the loop body
       uint32_t lc = f->nctrl;
-      APUSH_AR(E.ar, E.loop_ctrl, E.nloop_ctrl, lc);
+      em_next_is_loop = true;
+      size_t bf = E.nbframes + 1; // the body frame becomes #nbframes+1
+      APUSH_AR(E.ar, E.loops, E.nloops,
+               ((struct LoopInfo){.ctrl = lc,
+                                  .label = s->u.while_.label,
+                                  .body_frame = bf}));
       uint32_t c = em_stage(s->u.while_.cond);
       wget_local(f, c);
       wop(f, OP_I32_EQZ);
@@ -1068,20 +1059,25 @@ static void emit_stmt_chain(Stmt *s) {
       wbr(f, 0);
       wend(f);
       wend(f);
-      E.nloop_ctrl--;
+      E.nloops--;
       break;
     }
     case S_LOOP: {
       wblock(f, 0x40);
       wloop(f);
       uint32_t lc = f->nctrl;
-      APUSH_AR(E.ar, E.loop_ctrl, E.nloop_ctrl, lc);
+      em_next_is_loop = true;
+      size_t bf = E.nbframes + 1;
+      APUSH_AR(E.ar, E.loops, E.nloops,
+               ((struct LoopInfo){.ctrl = lc,
+                                  .label = s->u.loop_.label,
+                                  .body_frame = bf}));
       em_next_is_loop = true;
       emit_block(s->u.loop_.body);
       wbr(f, 0);
       wend(f);
       wend(f);
-      E.nloop_ctrl--;
+      E.nloops--;
       break;
     }
     case S_DEFER: {
@@ -1106,19 +1102,33 @@ static void emit_stmt_chain(Stmt *s) {
       break;
     }
     case S_BREAK:
-      // relative label: the loop's wrapper sits (nctrl - anchor + 1)
-      // contexts out — correct through any intervening ifs/matches
-      if (!E.nloop_ctrl)
-        em_err(s->span, "break outside a loop");
-      em_unwind_loop_exit();
-      wbr(f, f->nctrl - E.loop_ctrl[E.nloop_ctrl - 1] + 1);
+    case S_CONTINUE: {
+      if (!E.nloops) em_err(s->span, "break/continue outside a loop");
+      Sym want = s->k == S_BREAK ? s->u.brk.label : s->u.cont.label;
+      size_t li = E.nloops; // innermost by default
+      if (want) {
+        li = 0;
+        for (size_t j = E.nloops; j > 0; j--)
+          if (E.loops[j - 1].label == want) {
+            li = j;
+            break;
+          }
+        if (!li) em_err(s->span, "unknown label '%s'", want);
+      }
+      // pure emission: run defers + release bindings of every block
+      // frame down to (and including) the target loop's body frame
+      size_t stop = E.loops[li - 1].body_frame - 1; // frames to keep
+      for (size_t fi = E.nbframes; fi > stop; fi--) {
+        BlockFrame *fr = &E.bframes[fi - 1];
+        for (size_t i = fr->ndefers; i > 0; i--)
+          emit_stmt_chain(fr->defers[i - 1]);
+        for (size_t i = fr->nowned; i > 0; i--)
+          em_release_local(fr->owned[i - 1]);
+      }
+      wbr(f, (int32_t)f->nctrl - (int32_t)E.loops[li - 1].ctrl +
+                (s->k == S_BREAK ? 1 : 0));
       break;
-    case S_CONTINUE:
-      if (!E.nloop_ctrl)
-        em_err(s->span, "continue outside a loop");
-      em_unwind_loop_exit();
-      wbr(f, f->nctrl - E.loop_ctrl[E.nloop_ctrl - 1]);
-      break;
+    }
     default:
       emit_stmt_chain_agg(s); // aggregates/rc/defer/match (emit2.c)
   }

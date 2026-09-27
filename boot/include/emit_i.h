@@ -34,8 +34,14 @@ typedef struct EmCtx {
   size_t cur_block_nowned;
   BlockFrame *bframes; // live block stack (innermost last)
   size_t nbframes;
-  uint32_t *loop_ctrl; // wasm-context count at each live loop body
-  size_t nloop_ctrl;
+  // live loops, innermost last: wasm-context anchor, optional name,
+  // and the block-frame count just inside the loop body frame
+  struct LoopInfo {
+    uint32_t ctrl;
+    Sym label;
+    size_t body_frame; // nbframes AFTER the body frame pushed
+  } *loops;
+  size_t nloops;
 } EmCtx;
 
 extern EmCtx E;

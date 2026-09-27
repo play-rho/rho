@@ -557,6 +557,7 @@ static Val call_func(Exe *x, Func *f, Val *args) {
         if (fr->is_loop) {
           x->sp = fr->height; // loops carry no params in our output
           pc = fr->start + 1;
+          nctrl -= depth; // drop the frames the branch unwound
         } else {
           // keep the block's result values (they ride the br)
           for (uint32_t k = 0; k < fr->nres; k++) {
@@ -578,6 +579,7 @@ static Val call_func(Exe *x, Func *f, Val *args) {
           if (fr->is_loop) {
             x->sp = fr->height;
             pc = fr->start + 1;
+            nctrl -= depth; // drop the frames the branch unwound
           } else {
             for (uint32_t k = 0; k < fr->nres; k++) {
               Val rv = x->stack[x->sp - 1 - (fr->nres - 1 - k)];
