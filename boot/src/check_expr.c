@@ -1304,6 +1304,19 @@ static Ty *check_binop(Ck *ck, Expr *e, Ty *want) {
         ck_err_at(e->span,
                   "'+' needs numbers or strings (got %s; no coercions ever)",
                   ty_str(lt));
+      // all-literal chains fold here: "a" + "b" becomes one literal
+      // (the pool carries it; no runtime concat exists for them)
+      if (lt->k == TY_STRING && l->k == X_STRING && r->k == X_STRING) {
+        size_t n1 = l->u.lstr.len, n2 = r->u.lstr.len;
+        char *cat = arena_alloc(ck->ar, n1 + n2, 8);
+        memcpy(cat, l->u.lstr.v, n1);
+        memcpy(cat + n1, r->u.lstr.v, n2);
+        e->k = X_STRING;
+        e->u.lstr.v = cat;
+        e->u.lstr.len = n1 + n2;
+        e->ty = ty_string();
+        return e->ty;
+      }
       break;
     case OP_SUB: case OP_MUL: case OP_DIV: case OP_MOD:
       if (lt->k != TY_INT && lt->k != TY_FLOAT)

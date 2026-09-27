@@ -1,0 +1,53 @@
+// out: a=xxab
+// out: b=cdab
+// out: aliased t=cd s=cdxy
+// out: eq=true
+// out: chain=abcdefabc
+// out: lit=abcxyz
+// out: n=30000 len=30003 tail=accc
+// exit: 0
+// spec: spec.md — the amortized append: s += e and s = s + e ride
+// the kernel append (in place when heap-resident, rc==1, and the
+// tail fits the capacity slack — cat results carry half-again
+// headroom; the fresh path rides the growth policy). The loop idiom
+// s = s + piece is O(total): a 30K-append loop stays linear.
+fn main() -> i32 {
+  // compound shape
+  let mut a = "xx";
+  a += "ab";
+  printf("a={}\n", a);
+  // plain shape s = s + e
+  let mut s = "cd";
+  s = s + "ab";
+  printf("b={}\n", s);
+  // aliased (rc > 1): the append takes the fresh path; the alias
+  // keeps the original content
+  let mut s2 = "cd";
+  let t = s2;
+  s2 = s2 + "xy";
+  printf("aliased t={} s={}\n", t, s2);
+  // multi-tail spine: s = s + x + y flattens to one append of the
+  // flattened tail
+  let mut m = "eq";
+  m = m + "-" + "true";
+  printf("eq={}\n", m == "eq-true");
+  // expression chains flatten: one allocation, three copies
+  let p = "abc";
+  let chain = p + "def" + p;
+  printf("chain={}\n", chain);
+  // all-literal chains fold at check time into one pooled literal
+  let lit = "abc" + "xyz";
+  printf("lit={}\n", lit);
+  // the 30K loop stays linear under both runtimes (time-capped by
+  // the suite)
+  let mut acc = "";
+  let mut i: i32 = 0;
+  while i < 30000 {
+    acc = acc + "a";
+    i += 1;
+  }
+  acc += "ccc";
+  let n = len(acc);
+  printf("n={} len={} tail={}\n", 30000, n, acc[n - 4 .. n]);
+  return 0;
+}

@@ -125,6 +125,11 @@ static uint32_t em_new_block(Ty *container, Ty *et, uint32_t n) {
   wget_local(f, blk);
   wget_local(f, n);
   wmem(f, OP_I32_STORE, 2, 12);
+  wget_local(f, blk); // cap == len (exact-size block)
+  wget_local(f, n);
+  wop_i32(f, OP_I32_CONST, (int32_t)em_elem_size(et));
+  wop(f, OP_I32_MUL);
+  wmem(f, OP_I32_STORE, 2, 16);
   return blk;
 }
 

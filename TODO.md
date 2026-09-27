@@ -204,10 +204,7 @@ units), split so no file exceeds 2000 lines.
       forms, match lowering (binders, guards, or-patterns,
       exhaustiveness), Option/Result + `?` propagation, enum `==`
       and `as i32` (tag).
-- [ ] **B7.3** Emitter IV (core + riders landed; remains: the
-      amortized append — capacity slot, headroom, kernel append for
-      the single-tail shapes, spine flattening, literal-chain fold,
-      30K linearity): slices & strings: `make`, len, indexing
+- [x] **B7.3** Emitter IV — slices & strings: `make`, len, indexing
       (bounds panic), slicing (open ends), `[]T` element stores,
       string concat `+` (over `$w_copy`), content `==`, byte
       indexing, string literals in a pooled data segment. Lands with
@@ -516,6 +513,34 @@ boot retires to reference/trust-root when H is done.
 ---
 
 ## Status log
+
+- B7.3r complete (green): the amortized append. Managed data blocks
+  grow a capacity slot ([rc,wrc,walker,len,cap] + data; K_DATA_HDR
+  16 -> 20 — dretain/drelease/walkers updated); cat2 results carry
+  half-again headroom so they are append-ready; exact-size blocks
+  (mkstr, slice copies, make, literals' fresh blocks) carry cap ==
+  len. $w_append(s, tail) takes ownership of the s ref: in place
+  when heap-resident && rc==1 (the counting law proves unaliased)
+  && the tail fits the slack; else a fresh block with half-again
+  headroom, and the old ref releases. The two single-tail statement
+  shapes — s += e and s = s + e (spine's leftmost leaf is the
+  target) — emit it (the compound form was silently broken before:
+  packed pairs rode the numeric lane). Expression + chains flatten
+  at emission (em_collect_cat_spine + em_cat_flat: one allocation +
+  N copies, intermediates never exist; spines > 64 leaves fall back
+  to pair-wise cat2); all-literal chains fold in the checker into
+  one pooled literal. Root-caused on the way: em_cat_flat's packed
+  push used i32.or (ptr half truncated — every non-literal concat
+  printed garbage), $w_append's in-place len store hit the cap slot
+  (sp-4, not sp-8 — cap stayed stale-small so the loop took the
+  fresh path every few appends: quadratic, OOM-killed at 30K), and
+  the cap read leaked an address onto the stack (lenient
+  interpreter hid it; wasm-validate/wasmtime caught it). The 30K
+  loop: 10K appends went 2.17s -> 0.00s, 30K green under both
+  runtimes. Fixture 029 (compound/plain shapes, alias fallback —
+  the alias keeps the original, multi-tail spine, flat chains,
+  literal fold, 30K linearity); 29/29 fixtures + 51/51 selftests +
+  validate + wasmtime agreement + determinism.
 
 - B6.2r/B6.3r complete (green): the accumulation engine lands —
   kernel $w_copy (byte copy), $w_grow (the one growth policy:

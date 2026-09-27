@@ -171,6 +171,101 @@ static void get_sext(Ty *t, uint32_t i) {
   if (em_is_signed(t) && em_width_bits(t) < 32) sext_to_width(t);
 }
 
+// Collect the left spine of a string concat chain (leftmost leaf
+// first, evaluation order). Returns the leaf count, or 0 when the
+// spine exceeds max (the caller falls back to pair-wise cat2).
+size_t em_collect_cat_spine(Expr *e, Expr **out, size_t max) {
+  if (e->k == X_BIN && e->u.bin.op == OP_ADD && e->ty &&
+      e->ty->k == TY_STRING) {
+    size_t n = em_collect_cat_spine(e->u.bin.l, out, max);
+    if (n == 0 || n + 1 > max) return 0;
+    out[n] = e->u.bin.r;
+    return n + 1;
+  }
+  if (max < 1) return 0;
+  out[0] = e;
+  return 1;
+}
+
+// Flat concat of staged packed leaves: one allocation with half-again
+// headroom (append-ready) + N copies. The result rides the stack.
+void em_cat_flat(uint32_t *leaves, size_t n) {
+  WFunc *f = E.cur.wf;
+  uint32_t total = em_temp_i32();
+  uint32_t blk = em_temp_i32();
+  wop_i32(f, OP_I32_CONST, 0);
+  wset_local(f, total);
+  for (size_t i = 0; i < n; i++) {
+    wget_local(f, total);
+    wget_local(f, leaves[i]);
+    wop(f, OP_I32_WRAP_I64);
+    wop(f, OP_I32_ADD);
+    wset_local(f, total);
+  }
+  // blk = alloc(HDR + total + total/2)
+  wget_local(f, total);
+  wop_i32(f, OP_I32_CONST, 1);
+  wop(f, OP_I32_SHR_U);
+  wget_local(f, total);
+  wop(f, OP_I32_ADD);
+  wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+  wop(f, OP_I32_ADD);
+  wcall(f, E.k.alloc);
+  wset_local(f, blk);
+  wget_local(f, blk);
+  wop_i32(f, OP_I32_CONST, 1);
+  wmem(f, OP_I32_STORE, 2, 0);
+  wget_local(f, blk);
+  wop_i32(f, OP_I32_CONST, 0);
+  wmem(f, OP_I32_STORE, 2, 4);
+  wget_local(f, blk);
+  wop_i32(f, OP_I32_CONST, 0);
+  wmem(f, OP_I32_STORE, 2, 8);
+  wget_local(f, blk);
+  wget_local(f, total);
+  wmem(f, OP_I32_STORE, 2, 12);
+  wget_local(f, blk); // cap = total + total/2
+  wget_local(f, total);
+  wop_i32(f, OP_I32_CONST, 1);
+  wop(f, OP_I32_SHR_U);
+  wget_local(f, total);
+  wop(f, OP_I32_ADD);
+  wmem(f, OP_I32_STORE, 2, 16);
+  // copy each leaf behind the running tail
+  uint32_t off = em_temp_i32();
+  wop_i32(f, OP_I32_CONST, 0);
+  wset_local(f, off);
+  for (size_t i = 0; i < n; i++) {
+    wget_local(f, blk);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wget_local(f, off);
+    wop(f, OP_I32_ADD);
+    wget_local(f, leaves[i]);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wget_local(f, leaves[i]);
+    wop(f, OP_I32_WRAP_I64);
+    wcall(f, E.k.copy);
+    wget_local(f, off);
+    wget_local(f, leaves[i]);
+    wop(f, OP_I32_WRAP_I64);
+    wop(f, OP_I32_ADD);
+    wset_local(f, off);
+  }
+  // packed (blk+HDR, total)
+  wget_local(f, blk);
+  wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+  wop(f, OP_I32_ADD);
+  wop(f, OP_I64_EXTEND_I32_U);
+  wop_i64(f, OP_I64_CONST, 32);
+  wop(f, OP_I64_SHL);
+  wget_local(f, total);
+  wop(f, OP_I64_EXTEND_I32_U);
+  wop(f, OP_I64_OR);
+}
+
 static void emit_div_rem(Expr *e) {
   Ty *t = e->u.bin.l->ty;
   WFunc *f = E.cur.wf;
@@ -242,13 +337,23 @@ static void emit_binop(Expr *e) {
     return;
   }
 
-  // string concat: fresh data block via the kernel
+  // string concat: the left spine flattens — one allocation with
+  // half-again headroom + N copies; intermediates never exist
   if (op == OP_ADD && t->k == TY_STRING) {
-    uint32_t r = em_stage(e->u.bin.r);
-    uint32_t l = em_stage(e->u.bin.l);
-    wget_local(f, l);
-    wget_local(f, r);
-    wcall(f, E.k.cat2);
+    Expr *leaves[64];
+    size_t nleaves = em_collect_cat_spine(e, leaves, 64);
+    if (nleaves == 0) {
+      // spine too wide: pair-wise cat2 (static code, bounded width)
+      uint32_t r = em_stage(e->u.bin.r);
+      uint32_t l = em_stage(e->u.bin.l);
+      wget_local(f, l);
+      wget_local(f, r);
+      wcall(f, E.k.cat2);
+      return;
+    }
+    uint32_t tmps[64];
+    for (size_t i = 0; i < nleaves; i++) tmps[i] = em_stage(leaves[i]);
+    em_cat_flat(tmps, nleaves);
     return;
   }
 
@@ -778,6 +883,11 @@ static void emit_call(Expr *e) {
     wget_local(f, blk);
     wget_local(f, nl);
     wmem(f, OP_I32_STORE, 2, 12);
+    wget_local(f, blk); // cap == len (exact-size block)
+    wget_local(f, nl);
+    wop_i32(f, OP_I32_CONST, (int32_t)em_elem_size(et));
+    wop(f, OP_I32_MUL);
+    wmem(f, OP_I32_STORE, 2, 16);
     for (size_t i = 0; i < nrest; i++) {
       uint32_t a = em_temp(ty_int(IW_I32));
       wget_local(f, blk);
@@ -1221,6 +1331,49 @@ static void emit_stmt_chain(Stmt *s) {
       Local *l = tsem && tsem->k == ES_LOCAL ? tsem->p : NULL;
       if (!l) em_err(s->span, "internal: assignment target unbound");
       Ty *t = l->ty;
+      // the amortized append (B7.3): the single-tail shapes
+      //   s += e            (compound)
+      //   s = s + e         (plain, the RHS spine's leftmost leaf is
+      //                     the target itself)
+      // ride $w_append — the result arrives owned (the kernel takes
+      // the old ref), so no retain/release dance around the store
+      if (t->k == TY_STRING && !s->u.assign.plain &&
+          s->u.assign.op == OP_ADD) {
+        uint32_t tail = em_stage(s->u.assign.val);
+        wget_local(f, local_of(l));
+        wget_local(f, tail);
+        wcall(f, E.k.append);
+        wset_local(f, local_of(l));
+        break;
+      }
+      if (t->k == TY_STRING && s->u.assign.plain &&
+          s->u.assign.val->k == X_BIN &&
+          s->u.assign.val->u.bin.op == OP_ADD) {
+        Expr *leaves[64];
+        size_t nleaves =
+            em_collect_cat_spine(s->u.assign.val, leaves, 64);
+        if (nleaves > 1 && leaves[0]->k == X_IDENT && leaves[0]->sem &&
+            ((ESem *)leaves[0]->sem)->k == ES_LOCAL &&
+            ((ESem *)leaves[0]->sem)->p == (void *)l) {
+          uint32_t tmps[64];
+          for (size_t i = 1; i < nleaves; i++)
+            tmps[i] = em_stage(leaves[i]);
+          uint32_t tail;
+          if (nleaves == 2) {
+            tail = tmps[1];
+          } else {
+            tail = (uint32_t)(f->nparams + f->nlocals);
+            wlocal(f, VT_I64);
+            em_cat_flat(tmps + 1, nleaves - 1);
+            wset_local(f, tail);
+          }
+          wget_local(f, local_of(l));
+          wget_local(f, tail);
+          wcall(f, E.k.append);
+          wset_local(f, local_of(l));
+          break;
+        }
+      }
       if (s->u.assign.plain) {
         emit_expr(s->u.assign.val);
         wset_local(f, local_of(l));

@@ -267,7 +267,7 @@ void kernel_emit(WModule *m, Kfns *k) {
     k->drop_dispatch = wfunc_new(m, "$w_drop_dispatch", p2i, 2, NULL, 0);
   }
 
-  // $w_dretain(p i32): data-block rc += 1 (header at p-16)
+  // $w_dretain(p i32): data-block rc += 1 (header at p-K_DATA_HDR)
   {
     k->dretain = wfunc_new(m, "$w_dretain", p1i, 1, NULL, 0);
     WFunc *f = k->dretain;
@@ -276,10 +276,10 @@ void kernel_emit(WModule *m, Kfns *k) {
     wop(f, OP_I32_GE_U); // heap data blocks count
     wif_void(f);
     wget_local(f, 0); // [addr
-    wop_i32(f, OP_I32_CONST, 16);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
     wop(f, OP_I32_SUB);
-    wget_local(f, 0); // value: [p-16] + 1
-    wop_i32(f, OP_I32_CONST, 16);
+    wget_local(f, 0); // value: [p-K_DATA_HDR] + 1
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
     wop(f, OP_I32_SUB);
     wmem(f, OP_I32_LOAD, 2, 0);
     wop_i32(f, OP_I32_CONST, 1);
@@ -298,29 +298,29 @@ void kernel_emit(WModule *m, Kfns *k) {
     wop_i32(f, OP_I32_CONST, 0x10000);
     wop(f, OP_I32_GE_U);
     wif_void(f);
-    // new = [p-16] - 1; [p-16] = new
+    // new = [p-K_DATA_HDR] - 1; store back
     wget_local(f, 0);
-    wop_i32(f, OP_I32_CONST, 16);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
     wop(f, OP_I32_SUB);
     wmem(f, OP_I32_LOAD, 2, 0);
     wop_i32(f, OP_I32_CONST, 1);
     wop(f, OP_I32_SUB);
     wset_local(f, 1);
     wget_local(f, 0); // [addr
-    wop_i32(f, OP_I32_CONST, 16);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
     wop(f, OP_I32_SUB);
     wget_local(f, 1); // value]
     wmem(f, OP_I32_STORE, 2, 0);
-    // at zero: walker = [p-8]; dispatch(walker, p-16)
+    // at zero: walker = [p-12]; dispatch(walker, p-K_DATA_HDR)
     wget_local(f, 1);
     wop(f, OP_I32_EQZ);
     wif_void(f);
     wget_local(f, 0);
-    wop_i32(f, OP_I32_CONST, 8);
+    wop_i32(f, OP_I32_CONST, 12);
     wop(f, OP_I32_SUB);
     wmem(f, OP_I32_LOAD, 2, 0); // walker index
     wget_local(f, 0);
-    wop_i32(f, OP_I32_CONST, 16);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
     wop(f, OP_I32_SUB); // block ptr
     wcall(f, k->drop_dispatch);
     wend(f);
@@ -339,6 +339,7 @@ void kernel_emit(WModule *m, Kfns *k) {
     wlocal(f, VT_I32); // 4: total
     wlocal(f, VT_I32); // 5: blk
     wlocal(f, VT_I32); // 6: i
+    wlocal(f, VT_I32); // 7: headroom
     wget_local(f, 0);
     wop(f, OP_I32_WRAP_I64);
     wset_local(f, 2);
@@ -349,12 +350,21 @@ void kernel_emit(WModule *m, Kfns *k) {
     wget_local(f, 3);
     wop(f, OP_I32_ADD);
     wset_local(f, 4);
+    // cat results carry half-again headroom so they are append-ready
+    // (the amortized append's slack)
     wget_local(f, 4);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_SHR_U);
+    wset_local(f, 7);
+    wget_local(f, 4);
+    wget_local(f, 7);
+    wop(f, OP_I32_ADD);
     wop_i32(f, OP_I32_CONST, K_DATA_HDR);
     wop(f, OP_I32_ADD);
     wcall(f, k->alloc);
     wset_local(f, 5);
-    // header: rc=1, wrc=0, walker=0 (plain bytes), len=total
+    // header: rc=1, wrc=0, walker=0 (plain bytes), len=total,
+    // cap=total+total/2
     wget_local(f, 5);
     wop_i32(f, OP_I32_CONST, 1);
     wmem(f, OP_I32_STORE, 2, 0);
@@ -367,6 +377,11 @@ void kernel_emit(WModule *m, Kfns *k) {
     wget_local(f, 5);
     wget_local(f, 4);
     wmem(f, OP_I32_STORE, 2, 12);
+    wget_local(f, 5);
+    wget_local(f, 4);
+    wget_local(f, 7);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_STORE, 2, 16);
     // copy A: i counts 0..la (load before the increment)
     wget_local(f, 2);
     wif_void(f);
@@ -632,6 +647,9 @@ void kernel_emit(WModule *m, Kfns *k) {
     wget_local(f, 2);
     wget_local(f, 1);
     wmem(f, OP_I32_STORE, 2, 12);
+    wget_local(f, 2); // cap == len (exact-size block)
+    wget_local(f, 1);
+    wmem(f, OP_I32_STORE, 2, 16);
     wget_local(f, 2);
     wop_i32(f, OP_I32_CONST, K_DATA_HDR);
     wop(f, OP_I32_ADD);
@@ -646,6 +664,167 @@ void kernel_emit(WModule *m, Kfns *k) {
     wop_i64(f, OP_I64_CONST, 32);
     wop(f, OP_I64_SHL);
     wget_local(f, 1);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop(f, OP_I64_OR);
+    wret(f);
+    wend(f);
+  }
+
+  // $w_append(s, tail: packed) -> packed — the amortized append for
+  // the single-tail shapes (s += e / s = s + e). Takes ownership of
+  // the s ref: writes in place when the block is heap-resident,
+  // unaliased (rc == 1 — the counting law proves no other view),
+  // and the tail fits the capacity slack; otherwise allocates a
+  // fresh block with half-again headroom, copies, and releases the
+  // old ref. The result arrives owned (rc 1) — callers store it
+  // without retain/release.
+  {
+    static ValType p2l[2] = {VT_I64, VT_I64};
+    static ValType r1l[1] = {VT_I64};
+    k->append = wfunc_new(m, "$w_append", p2l, 2, r1l, 1);
+    WFunc *f = k->append;
+    wlocal(f, VT_I32); // 2: sp (s ptr)
+    wlocal(f, VT_I32); // 3: sl (s len)
+    wlocal(f, VT_I32); // 4: tp (tail ptr)
+    wlocal(f, VT_I32); // 5: tl (tail len)
+    wlocal(f, VT_I32); // 6: cap
+    wlocal(f, VT_I32); // 7: blk
+    wget_local(f, 0);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wset_local(f, 2);
+    wget_local(f, 0);
+    wop(f, OP_I32_WRAP_I64);
+    wset_local(f, 3);
+    wget_local(f, 1);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wset_local(f, 4);
+    wget_local(f, 1);
+    wop(f, OP_I32_WRAP_I64);
+    wset_local(f, 5);
+    // in place iff sp >= HEAP_BASE && rc==1 && sl+tl <= cap
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 0x10000);
+    wop(f, OP_I32_GE_U);
+    wif_void(f);
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_SUB);
+    wmem(f, OP_I32_LOAD, 2, 0); // rc
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_EQ);
+    wif_void(f);
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 4);
+    wop(f, OP_I32_SUB);
+    wmem(f, OP_I32_LOAD, 2, 0);
+    wset_local(f, 6); // cap at [sp-4]
+    wget_local(f, 3);
+    wget_local(f, 5);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 6);
+    wop(f, OP_I32_LE_U);
+    wif_void(f);
+    // write the tail at sp+sl; len = sl+tl; return (sp, sl+tl)
+    wget_local(f, 2);
+    wget_local(f, 3);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 4);
+    wget_local(f, 5);
+    wcall(f, k->copy);
+    wget_local(f, 2); // the len slot rides at block+12 = sp-8
+    wop_i32(f, OP_I32_CONST, 8);
+    wop(f, OP_I32_SUB);
+    wget_local(f, 3);
+    wget_local(f, 5);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_STORE, 2, 0);
+    wget_local(f, 2);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHL);
+    wget_local(f, 3);
+    wget_local(f, 5);
+    wop(f, OP_I32_ADD);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop(f, OP_I64_OR);
+    wret(f);
+    wend(f); // fits slack
+    wend(f); // rc == 1
+    wend(f); // heap resident
+    // fresh path: blk = alloc(HDR + total + total/2); copy s then
+    // tail; header rc=1 wrc=0 walker=0 len=total cap; release old
+    wop_i32(f, OP_I32_CONST, 0);
+    wset_local(f, 7); // walker 0 (plain bytes)
+    wget_local(f, 3);
+    wget_local(f, 5);
+    wop(f, OP_I32_ADD);
+    wset_local(f, 6); // total
+    wget_local(f, 6);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_SHR_U);
+    wset_local(f, 7); // headroom
+    wget_local(f, 6);
+    wget_local(f, 7);
+    wop(f, OP_I32_ADD);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wcall(f, k->alloc);
+    wset_local(f, 7); // blk (reuse)
+    // header: len=total at +12, cap=total+half at +16
+    wget_local(f, 7);
+    wop_i32(f, OP_I32_CONST, 1);
+    wmem(f, OP_I32_STORE, 2, 0);
+    wget_local(f, 7);
+    wop_i32(f, OP_I32_CONST, 0);
+    wmem(f, OP_I32_STORE, 2, 4);
+    wget_local(f, 7);
+    wop_i32(f, OP_I32_CONST, 0);
+    wmem(f, OP_I32_STORE, 2, 8);
+    wget_local(f, 7);
+    wget_local(f, 6);
+    wmem(f, OP_I32_STORE, 2, 12);
+    wget_local(f, 7);
+    wget_local(f, 6);
+    wget_local(f, 6);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_SHR_U);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_STORE, 2, 16);
+    // copy s, then tail
+    wget_local(f, 7);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 2);
+    wget_local(f, 3);
+    wcall(f, k->copy);
+    wget_local(f, 7);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 3);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 4);
+    wget_local(f, 5);
+    wcall(f, k->copy);
+    // the old ref was owned: release it (heap blocks only)
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 0x10000);
+    wop(f, OP_I32_GE_U);
+    wif_void(f);
+    wget_local(f, 2);
+    wcall(f, k->drelease);
+    wend(f);
+    // return (blk+HDR, total)
+    wget_local(f, 7);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHL);
+    wget_local(f, 6);
     wop(f, OP_I64_EXTEND_I32_U);
     wop(f, OP_I64_OR);
     wret(f);
