@@ -97,7 +97,9 @@ Methods and impl blocks may be defined in any module, regardless of
 where the type or trait lives. Coherence is enforced at call sites
 by exact-match-unique; there is no module-ownership requirement.
 Same-signature collisions between two modules in a caller's
-candidate set are a compile error naming both modules.
+candidate set are a compile error naming both modules. The operator
+traits are the exception: their impls must live in the target
+type's home module (`type-system.md` §15).
 
 ## 9. Root-file constants
 

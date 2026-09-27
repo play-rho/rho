@@ -54,15 +54,22 @@ like variables.
 conversion. `bool` and `string` do not participate in `as` in either
 direction. Pointer types do not convert via `as`.
 
-## 4. traits: impl blocks and bare methods coexist
+## 4. traits: satisfaction is the impl block
 
-A trait is a set of method signatures. Satisfaction is **name +
-signature match**: a type satisfies `trait Show { fn to_str(self) -> string }`
-when a method `to_str` with a matching signature exists for it
-(including the receiver's `mut` form, §14). Impl blocks and bare
-methods both provide methods; multiple impl blocks may target the
-same trait; methods and impls may be defined in any module. Coherence
-is enforced at call sites (§5, §6), not by ownership.
+A trait is a set of method signatures. A type **satisfies** a trait
+when an `impl Trait for T` block exists and is visible (§6) — never
+through a coincidentally matching method. Bare methods and dotted
+names are ordinary methods: callable, but they never constitute
+satisfaction. An impl block is checked at declaration: its path
+must resolve to a trait declaration, and the block must provide
+every signature of the trait (name + signature, with `Self`
+substituted by the target). Extra methods in the block are ordinary methods of the
+target. Since coverage is total, a (trait, type) pair has exactly
+one impl block per module — a second one duplicates every method
+and is a collision error. Impls may be defined in any module; when
+two visible impls both satisfy the same (trait, type), the use is
+an ambiguity error naming both. Coherence is enforced at call sites
+(§5, §6), not by ownership.
 
 ## 5. Function overloading — exact match unique
 
@@ -72,7 +79,8 @@ types. Exactly one match resolves; zero or more than one → compile
 error naming the candidates (module + name + signature each).
 Literal arguments use the consumer rule against each candidate: if
 two distinct signatures both exact-match after literal adaptation,
-it is ambiguous. Trait satisfaction uses the same rule. Receiver
+it is ambiguous. Trait satisfaction is not this rule — it is the
+impl-block lookup of §4. Receiver
 `mut`-ness is not a resolution axis: two candidates differing only in
 `mut self` are an ambiguity.
 
@@ -99,10 +107,12 @@ item; the brace sugar and collision law live in `module-system.md`
 
 Generic functions and types may carry bounds: `fn show[T: Show](x: T)`.
 At every instantiation the bound is verified: the type argument must
-satisfy the trait (name + signature, §4). Bounds stack
+satisfy the trait (§4). Bounds stack
 (`[T: Show, Eq]`); a struct's bounds are checked at each
 instantiation site. Calls through a bound dispatch statically to the
 satisfying method for that instantiation (bounds are not `dyn`).
+A bound licenses exactly its own trait's operators (§15); builtins
+and `*T` satisfy the operator-trait bounds natively (§15).
 
 ## 9. Pointers non-null; `?T` is Option sugar
 
@@ -136,8 +146,8 @@ printable.
 | `Option[T]`     | constructor, then payload       |
 
 On user structs and enums the element-wise default holds until an
-`impl Eq for T` exists — then the trait's `eq` **replaces** the
-default entirely (§15). Cyclic data (through user `eq` impls as much
+`impl Eq for T` exists in the type's home module — then the trait's
+`eq` **replaces** the default entirely (§15). Cyclic data (through user `eq` impls as much
 as the defaults) recurses and ends in a **stack-overflow panic** —
 documented, not detected.
 
@@ -151,6 +161,12 @@ the only heap operator). Assignment and argument passing copy the
 value; copies of managed values (pointers, strings, slices, dyn)
 retain per the memory law (`spec.md` §1). Structs and enums are
 values (inline storage); `*T` boxes them.
+
+Value semantics pin observable behavior, not the calling
+convention. Value parameters are immutable (§14) and `&x` does not
+exist, so no callee can observe whether it received a copy: an
+implementation may pass large aggregates by reference and
+materialize the copy only at a `mut` rebind.
 
 ## 12. `?` on Result/Option
 
@@ -202,27 +218,77 @@ trait Hash { fn hash(self) -> u64 }
 satisfying the trait; inside an impl block (and its methods) the
 impl's target type. It is a type expression valid nowhere else.
 
-**Resolution.** Builtins never consult the traits — bool, integers,
-floats, `string`, and `*T` compare by direct emission. On user
-structs and enums:
+### Enforced laws
 
-- `==`/`!=` resolve to the slotwise element-wise default until an
-  `impl Eq for T` exists; the impl's `eq` then replaces the default
-  entirely (never merges).
+The operator traits are addressed by **identity** against the
+prelude — a user trait named `Eq` in another module does not hijack
+the operators. On top of the §4 satisfaction law they carry four
+pinned rules, all checked at declaration:
+
+- **Struct/enum targets only.** An impl of an operator trait may
+  target only a user struct or enum. Builtins and pointer types
+  compare by direct emission and never consult the traits, so such
+  an impl could never be observed by the operators while still
+  satisfying bounds — a dead door the law closes.
+- **Home module only.** The impl must live in the target type's
+  home module. `==` semantics are a property of the type, identical
+  in every module, independent of imports.
+- **Sealed signatures.** `eq`, `lt`, and `hash` with the operator
+  shapes (`(T, T) -> bool`, `(T) -> u64`) may be declared only as
+  members of the matching operator-trait impl in the type's home
+  module. As a result `a == b`, `a.eq(b)`, bound dispatch, and
+  `dyn Eq` all name the same function — there is no second `eq`
+  they could diverge to.
+- **Ord requires Eq.** `impl Ord for T` requires `impl Eq for T`
+  in the same module: the derived orderings (below) are sound only
+  when `lt` and `eq` agree. The language pins this single edge
+  rather than growing a supertrait mechanism.
+
+Builtins and `*T` satisfy the operator-trait bounds **natively**
+wherever the corresponding operator exists (the never-list below
+excluded) — no impl blocks exist for them and none are needed.
+
+### The contract
+
+The compiler enforces shapes; the meanings are law:
+
+- `eq` must be an **equivalence relation** (reflexive, symmetric,
+  transitive).
+- `lt` must be a **strict total order** consistent with `eq`:
+  `a == b` exactly when `!lt(a, b) && !lt(b, a)`.
+- `hash` must agree with `eq`: `a == b` implies
+  `hash(a) == hash(b)`. An `impl Eq` **retires the default hash**:
+  while the impl exists without an `impl Hash`, hashing `T` is a
+  compile error — the default folds every slot, the impl need not.
+
+Violating the contract is a programming error the compiler does not
+detect. **IEEE exception**: builtin float `==` is IEEE-754
+(`NaN != NaN`, `-0.0 == 0.0`), not an equivalence relation; the
+contract binds user impls, and aggregates with float slots inherit
+the exception.
+
+### Derivation and the byte law
+
+- `==`/`!=` on user structs and enums resolve to the slotwise
+  element-wise default until the home module's `impl Eq for T`
+  exists; the impl's `eq` then replaces the default entirely
+  (never merges). `!=` is always `!(==)` — never independently
+  implementable.
 - `<`/`<=`/`>`/`>=` exist on a user type **only** through
   `impl Ord for T` — no lexicographic auto-derive. `a < b` calls
-  `lt`; the others derive: `a <= b` is `!(b < a)`, `a > b` is
-  `b < a`, `a >= b` is `!(a < b)`.
-- The default `hash` and an explicit `impl Hash for T` follow the
-  same replace-don't-merge law. The default folds the same values the
-  `==` law compares: 64-bit FNV-1a (offset basis `0xcbf29ce484222325`,
+  `lt(a, b)`; the rest derive: `a > b` is `lt(b, a)`, `a <= b` is
+  `!lt(b, a)`, `a >= b` is `!lt(a, b)`.
+- The default `hash` folds the same values the `==` law compares:
+  64-bit FNV-1a (offset basis `0xcbf29ce484222325`,
   prime `0x100000001b3`) over the slots in declaration order —
   string = content bytes; `*T` = the 32-bit address little-endian;
-  integers/floats = little-endian bit patterns (`f32` 4 bytes,
-  `f64` 8); bool = one byte; enums = tag (`i32` little-endian) then
-  payload slots; `Option[T]` = constructor then payload. The byte law
-  is pinned because hash values are behavior, and behavior must be
-  identical across compilers.
+  integers = little-endian bit patterns; **floats are normalized
+  (`-0.0` folds as `+0.0`) then taken as little-endian bit
+  patterns** (`f32` 4 bytes, `f64` 8); bool = one byte; enums = tag
+  (`i32` little-endian) then payload slots; `Option[T]` =
+  constructor then payload. The byte law is pinned because hash
+  values are behavior, and behavior must be identical across
+  compilers.
 
 **The never-list is locked**: `fn` types, `dyn`, slices `[]T`,
 `Result[T, E]` are never comparable and never hashable, and no impl
@@ -230,8 +296,7 @@ can unlock them. The `==` operator never applies to `dyn` — though a
 `dyn Eq` value dispatches `.eq(...)` virtually like any trait method;
 there is no separate dyn mechanism for operators.
 
-**Coherence and bounds** are the existing laws unchanged: impls in
-any module, exact-match-unique satisfaction, `[T: Eq]`/`[T: Ord]`/
-`[T: Hash]` as ordinary §8 bounds with static dispatch. The traits
-live in the prelude and are addressed by identity; a user trait named
-`Eq` in another module does not hijack the operators.
+Coherence and bounds follow §4–§8 unchanged: impls of user traits
+in any module, ambiguity of two visible satisfying impls named at
+the use site, `[T: Eq]`/`[T: Ord]`/`[T: Hash]` as ordinary §8
+bounds with static dispatch.

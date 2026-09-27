@@ -149,13 +149,16 @@ units), split so no file exceeds 2000 lines.
       Eq/Ord value-receiver satisfaction landed; remains: bounds
       verified per instantiation — rides the B7.5a inference work,
       dyn coercion, Hash default/impl emission): satisfaction =
-      name + signature match (impl blocks and bare methods coexist,
-      any module);
-      operator traits Eq/Ord/Hash (Self in trait/impl scopes; `==`
-      default slotwise, `impl Eq` replaces; `<` impl-Ord-only with
-      the three derivations; Hash FNV-1a byte law); bounds verified
-      per instantiation; dyn coercion at expected-type sites;
-      generic monomorphization keys.
+      the impl block (spec re-pinned, type-system.md §4 — impls
+      checked at declaration, bare methods never satisfy);
+      operator traits Eq/Ord/Hash re-anchored per type-system.md
+      §15 (struct/enum targets only; home module only; sealed
+      operator signature shapes; impl Ord requires impl Eq; impl
+      Eq retires the default hash; builtins/*T satisfy bounds
+      natively); `<` impl-Ord-only with the three derivations;
+      Hash FNV-1a byte law with -0.0 normalization; bounds
+      verified per instantiation; dyn coercion at expected-type
+      sites; generic monomorphization keys.
 - [x] **B5.1** Comptime: const/static folding fixpoint (cross-module
       through use bindings; cycles and non-comptime initializers are
       errors), `--set name=value` with the widened type face (bool,

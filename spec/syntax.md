@@ -164,6 +164,8 @@ parameter with two bounds; `[A: Show, B]` = one parameter with bounds
   stays legal. In a **trait declaration** a bare `self` names the
   satisfying type itself (`Self`), so the operator traits anchor on
   value receivers: `trait Eq { fn eq(self, other: Self) -> bool }`.
+  `mut self` is not legal in a trait signature: `Self` is not a
+  handle.
 - Overloads: several functions may share one name in a module (and
   across modules). Resolution is exact-match-unique
   (`type-system.md` §5).
@@ -181,7 +183,7 @@ fields  := field (',' field)* ','?
 field   := ident ':' type
 enum    := 'enum' name generics? '{' variants '}'
 variant := name | name '(' types ')' | name '{' fields '}'
-trait   := 'trait' name generics? '{' sigs '}'
+trait   := 'trait' name '{' sigs '}'
 sig     := 'fn' name '(' params ')' ['->' type]
 impl    := 'impl' path 'for' type '{' fndecl* '}'
 ```
@@ -189,10 +191,19 @@ impl    := 'impl' path 'for' type '{' fndecl* '}'
 - Trait signatures use the method form: `fn to_str(self) -> string`.
   Signatures may name `Self` where a type is expected. The prelude's
   operator traits (`Eq`, `Ord`, `Hash`) are ordinary trait
-  declarations of this shape.
-- Multiple impl blocks per (trait, type) are allowed; impls may live
-  in any module. Coherence is enforced at call sites by
-  exact-match-unique. Inside impl methods `Self` = the target type.
+  declarations of this shape. Trait type parameters are future work;
+  `Self` is a trait's only parameter.
+- An impl block must provide **every** signature of the trait,
+  checked at declaration; a (trait, type) pair is the unit of
+  satisfaction and has exactly one impl block per module
+  (`type-system.md` §4). Extra methods in the block are ordinary
+  methods of the target.
+- Impls of user traits may live in any module and may target any
+  type, including builtins and pointer types. Impls of the
+  **operator traits** may target only structs and enums and must
+  live in the target's home module; the operator signature shapes
+  are sealed to those impls (`type-system.md` §15). Inside impl
+  methods `Self` = the target type.
 
 ### 4.3 Constants, statics, externs
 
