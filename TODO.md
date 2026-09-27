@@ -508,6 +508,28 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- B7.3 complete (core + riders): slices & strings on data blocks
+  ([rc,wrc,walker,len]+data behind packed (ptr<<32|len) pairs;
+  slicing copies per the everything-is-a-value law); the == law
+  actually wired (strings by content, aggregates slotwise, impl
+  Eq/Ord calls — B7.2 left it dead code); enum payload rc by tag
+  dispatch; drop walkers per container; scope-exit exactness (block
+  frames with defers + owned bindings; returns/? unwind; break/
+  continue unwind and use writer-tracked relative labels — fixed
+  break-inside-if acting as continue; args retain, params release at
+  every callee exit; aggregate params slot-mapped; defer statements
+  actually emitted); compound shifts with width-1 count masks (fixed
+  the B6 expression path too); the kernel float printer ($w_ftoa,
+  %.17g/%.9g semantics via exact integer arithmetic — top-down long
+  division for the integer path, mul10/shift/mask walk for the
+  fraction, half-even with sticky) with printf floats (f32 promotes,
+  sig=9), IEEE float / (never zero-panics), and the field-compound
+  address temp typed i32 (f64 fields broke validation since B7.1).
+  Honest declared gaps left: `format` intrinsic (B8 to_str routing),
+  B7.4 waves. 19 fixtures + 50 selftests green; wasm-validate clean;
+  wasmtime/interpreter byte-identical everywhere; rebuilds
+  deterministic.
+
 - 2026-09-27 — growth policy pinned: `$w_grow` extends in place at
   the heap top, its copy path tapers the increment at large sizes,
   and `memory.grow` failure is the defined `panic: out of memory`
