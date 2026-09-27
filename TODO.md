@@ -508,6 +508,15 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- B7.4e substrate (green): the wasm writer grows the fn-value
+  machinery — funcref table + element sections, call_indirect
+  emission, and a persistent interned type table (wmod_intern_type)
+  shared by serializer and emitter so indirect-call type indices are
+  knowable at emission; the interpreter decodes table/elem and runs
+  call_indirect (hand-written module round-trips identically under
+  both engines). The closure emitter design is settled (below);
+  implementation is the next session's first cut.
+
 - B7.4 partial (a–d, all green): loop labels (LoopInfo stack; named
   break/continue unwind block frames to the target and branch by
   relative label; fixed the interpreter's br-to-loop leaving inner
