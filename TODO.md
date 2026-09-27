@@ -508,6 +508,20 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- B7.4 partial (a–d, all green): loop labels (LoopInfo stack; named
+  break/continue unwind block frames to the target and branch by
+  relative label; fixed the interpreter's br-to-loop leaving inner
+  control frames stacked); expressions — `*new T{...}` inline value
+  construction, `*p` dereference, X_BLOCK expression blocks,
+  aggregate if-expression arms (staged slot blocks); variadics
+  (rest args materialize into a fresh slice at the call site, callee
+  maps the rest param to its []T lane; FnSym.variadic was never set
+  so every variadic call failed arity); TCO (direct self tail calls
+  in return position become a restart loop; scope pinned to boot's
+  law — arith-after-call stays a call). Remaining B7.4: closures
+  (fn values, table + call_indirect in writer AND interpreter,
+  capture boxes).
+
 - B7.3 complete (core + riders): slices & strings on data blocks
   ([rc,wrc,walker,len]+data behind packed (ptr<<32|len) pairs;
   slicing copies per the everything-is-a-value law); the == law
