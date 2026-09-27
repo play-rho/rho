@@ -50,6 +50,8 @@ typedef struct Type {
 
 typedef struct Module {
   Func *funcs;
+  uint32_t *table; // funcref indices (call_indirect targets)
+  size_t ntable;
   size_t nfuncs;
   Type *types;
   size_t ntypes;
@@ -200,6 +202,7 @@ static Module *load_module(Arena *ar, const uint8_t *img, size_t len) {
   m->mem_cap = 65536;
 
   Rd r = {.p = img, .n = len, .i = 8};
+  uint32_t table_min = 0;
   while (r.i < r.n) {
     uint8_t sec = r.p[r.i++];
     uint32_t size = rd_u32(&r);
@@ -253,6 +256,20 @@ static Module *load_module(Arena *ar, const uint8_t *img, size_t len) {
         }
         break;
       }
+      case 4: { // table (funcref only)
+        uint32_t nt = rd_u32(&r);
+        (void)nt;
+        uint8_t rt = r.p[r.i++];
+        if (rt != 0x70) fatal_decode("non-funcref table");
+        uint8_t flags = r.p[r.i++];
+        table_min = rd_u32(&r);
+        if (flags & 1) rd_u32(&r);
+        if (table_min) {
+          m->table = arena_zalloc(ar, table_min * sizeof(uint32_t), 8);
+          m->ntable = table_min;
+        }
+        break;
+      }
       case 5: { // memory
         uint32_t nm = rd_u32(&r);
         (void)nm;
@@ -289,6 +306,23 @@ static Module *load_module(Arena *ar, const uint8_t *img, size_t len) {
           r.i++; // END
           (void)vt;
           m->globals[g] = v;
+        }
+        break;
+      }
+      case 9: { // elements
+        uint32_t ne = rd_u32(&r);
+        for (uint32_t k = 0; k < ne; k++) {
+          uint32_t tidx = rd_u32(&r);
+          (void)tidx;
+          // offset const-expr: i32.const N end
+          if (r.p[r.i++] != OP_I32_CONST) fatal_decode("elem offset");
+          uint32_t off = (uint32_t)rd_i64(&r);
+          r.i++; // END
+          uint32_t n = rd_u32(&r);
+          for (uint32_t j = 0; j < n; j++) {
+            uint32_t fi = rd_u32(&r);
+            if (m->table) m->table[off + j] = fi;
+          }
         }
         break;
       }
@@ -596,6 +630,23 @@ static Val call_func(Exe *x, Func *f, Val *args) {
       }
       case OP_RETURN:
         goto done;
+      case OP_CALL_INDIRECT: {
+        Val iv = pop(x); // table index on top
+        uint32_t ti = (uint32_t)iv.raw;
+        if (ti >= x->m->ntable) panic("undefined table index");
+        uint32_t fi = x->m->table[ti];
+        Func *g = &x->m->funcs[fi];
+        Type *gt = &x->m->types[in->a];
+        (void)gt;
+        Type *g2 = &x->m->types[g->type_idx];
+        Val fargs[64];
+        for (size_t k = g2->np; k > 0; k--)
+          fargs[k - 1] = pop(x);
+        Val rv[MAX_RESULTS];
+        size_t nrv = call_func_mv(x, g, fargs, rv);
+        for (size_t k = 0; k < nrv; k++) push(x, rv[k]);
+        break;
+      }
       case OP_CALL: {
         Func *g = &x->m->funcs[in->a];
         Type *gt = &x->m->types[g->type_idx];
