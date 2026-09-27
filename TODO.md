@@ -172,8 +172,9 @@ units), split so no file exceeds 2000 lines.
       fd_write/proc_exit tails. Allocator grows two mechanism tails
       for the format/`to_str` machinery: `$w_copy(dst, src, n)` and
       in-place `$w_grow` (extend at the heap top, else copy) — the
-      accumulation engine under `format()`/`to_str` (O(total) per
-      call, never per-piece concat). Prelude source (rho) embedded
+      accumulation engine under `format()`/`to_str` and the string
+      append (B7.3; O(total) per call, never per-piece concat).
+      Prelude source (rho) embedded
       in the binary and compiled like user code.
 - [ ] **B6.3** Emitter I — the scalar core: main/_start, fn calls
       (ABI: scalarized slots; pairs for string/slice; sret for
@@ -202,7 +203,17 @@ units), split so no file exceeds 2000 lines.
       TODO). Left-spine `+` chains flatten at emission (no IR needed
       — a local AST transform): one allocation + N copies,
       intermediates never exist; all-literal chains fold into the
-      pool via constfold.
+      pool via constfold. **The amortized append** (design carried
+      from the reference project's): managed buffer blocks grow a
+      capacity slot in the header; cat results allocate half-again
+      headroom so they are append-ready; the two single-tail
+      statement shapes — `s += e` and `s = s + e` — emit a kernel
+      append that writes in place when the block is heap-resident,
+      rc==1 (the counting law proves unaliased), and the tail fits
+      the slack; the fresh path rides `$w_grow` and owns the old
+      ref's release. The loop idiom `s = s + piece` is O(total)
+      through plain `+` — floor case: a 30K-append loop stays linear
+      and time-capped under both runtimes.
 - [ ] **B7.4** Emitter V — closures (capture boxes, fn values via
       table + trampolines), variadic calls (fresh slice
       materialization), labels (unique wasm labels, break/continue
@@ -273,7 +284,9 @@ units), split so no file exceeds 2000 lines.
       packages; deterministic, documented iteration order. Plus
       `StrBuf` — the public byte builder over `$w_copy`/`$w_grow`
       (amortized growth, `to_str` in O(n)); the user-facing home of
-      the prelude's internal format engine.
+      the prelude's internal format engine. Convenience, not the
+      linear-building crutch — the `+` accumulate idiom is already
+      amortized by design (B7.3).
 - [ ] **S1.3** `std.utf8`: code-point iteration and friends (a
       package, never the kernel).
 - [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
@@ -417,8 +430,10 @@ boot retires to reference/trust-root when H is done.
       compilers; floor growth.
 - [ ] **H1.17** Emitter III — enums & match (B7.2 scope), same laws.
 - [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same
-      laws; builder/format accumulation battery in the floor (O(n)
-      string building, time-capped).
+      laws; builder/format accumulation battery in the floor,
+      including the loop-accumulate idiom `s = s + piece` at scale
+      (O(total), time-capped — adapted from the reference corpus's
+      linearity case).
 - [ ] **H1.19** Emitter V — closures, variadics, labels, TCO,
       if/match as expressions (B7.4 scope), same laws.
 - [ ] **H1.20** Emitter VI — generics, dyn, weak, intrinsics (B7.5
@@ -483,6 +498,15 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- 2026-09-27 — the reference project's amortized concat adopted
+  (design consulted, per the reference-only law): capacity slot in
+  managed-buffer headers, half-again headroom on cat results, kernel
+  append emitted for the single-tail shapes `s += e` / `s = s + e`
+  (in place when heap + rc==1 + fits; fresh path rides `$w_grow`).
+  The loop-accumulate idiom is O(total) through plain `+` — linear
+  building never needed a builder; StrBuf stays as convenience.
+  Corrects the earlier note that loop accumulation is unreachable
+  for `+`.
 - 2026-09-27 — `+` chain cost pinned: B7.3 flattens left-spine
   concat chains at emission (one allocation + N copies, intermediates
   never exist; literal leaves fold via constfold); H1.14 carries the
