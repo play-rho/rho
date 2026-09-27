@@ -183,7 +183,7 @@ struct Stmt {
   union {
     struct { bool is_mut; Sym name; TypeNode *ty; Expr *init; } let_;
     struct { Expr *target; OpKind op; Expr *val; bool plain; } assign; // plain '=' or compound op=
-    struct { Expr *cond; Block *then; Stmt *else_if; Block *else_block; } if_; // else_if (chain) or else_block, never both
+    struct { Expr *cond; Block *then; Stmt *else_if; Block *else_block; int8_t fold; } if_; // else_if (chain) or else_block, never both; fold: comptime-known branch (1 then, -1 else), 0 unknown
     struct { Sym label; Expr *cond; Block *body; } while_;
     struct { Sym label; Block *body; } loop_;
     struct { Expr *scrut; MatchArm *arms; size_t narms; } match;

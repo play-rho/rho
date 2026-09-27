@@ -361,6 +361,30 @@ void ck_block(Ck *ck, Block *b, Ty *want_tail) {
         if (!ty_eq(ct, ty_bool()))
           ck_err_at(s->span, "an if condition must be bool (got %s)",
                     ty_str(ct));
+        // comptime-known condition: only the live branch is checked
+        // (the dead arm is parsed, never checked — it may name
+        // names that do not exist)
+        {
+          extern bool ck_fold_cond(Ck * ck, Expr * e, bool * out);
+          bool live;
+          if (ck_fold_cond(ck, s->u.if_.cond, &live)) {
+            s->u.if_.fold = live ? 1 : -1;
+            if (live) {
+              scope_push(ck);
+              ck_block(ck, s->u.if_.then, NULL);
+              scope_pop(ck);
+            } else if (s->u.if_.else_if) {
+              scope_push(ck);
+              ck_stmt_single(ck, s->u.if_.else_if);
+              scope_pop(ck);
+            } else if (s->u.if_.else_block) {
+              scope_push(ck);
+              ck_block(ck, s->u.if_.else_block, NULL);
+              scope_pop(ck);
+            }
+            break;
+          }
+        }
         scope_push(ck);
         ck_block(ck, s->u.if_.then, NULL);
         scope_pop(ck);

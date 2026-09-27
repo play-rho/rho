@@ -75,8 +75,63 @@ int cmd_dump_ast_real(int argc, char **argv) {
 // check verb: load + check the program; exit 1 on any diagnostic
 #include "mods.h"
 #include "sem.h"
+
+// collects --set overrides (both "--set name=value" and
+// "--set=name=value"); returns the remaining args (count in *nrest,
+// file first). *sets is malloc'd (caller frees).
+static char **split_set_args(int argc, char **argv, SetArg **sets,
+                             size_t *nsets, int *nrest) {
+  char **rest = malloc((size_t)argc * sizeof(char *));
+  SetArg *out = malloc((size_t)argc * sizeof(SetArg));
+  int nr = 0;
+  size_t nout = 0;
+  for (int i = 0; i < argc; i++) {
+    const char *kv = NULL;
+    if (strncmp(argv[i], "--set=", 6) == 0) kv = argv[i] + 6;
+    else if (strcmp(argv[i], "--set") == 0 && i + 1 < argc) kv = argv[++i];
+    if (kv) {
+      const char *eq = strchr(kv, '=');
+      if (!eq || eq == kv) {
+        fprintf(stderr, "error: --set needs name=value (got '%s')\n", kv);
+        exit(2);
+      }
+      size_t nlen = (size_t)(eq - kv);
+      char *name = malloc(nlen + 1);
+      memcpy(name, kv, nlen);
+      name[nlen] = 0;
+      out[nout].name = sym_cstr(NULL, name);
+      out[nout].text = eq + 1;
+      out[nout].consumed = false;
+      nout++;
+      free(name);
+    } else {
+      rest[nr++] = argv[i];
+    }
+  }
+  *sets = out;
+  *nsets = nout;
+  *nrest = nr;
+  return rest;
+}
+
+static int set_refusal_rc(const char *set_err) {
+  if (set_err && set_err[0]) {
+    fprintf(stderr, "error: %s\n", set_err);
+    return 2;
+  }
+  return 0;
+}
+
 int cmd_check_real(int argc, char **argv) {
   if (argc < 1) {
+    fprintf(stderr, "error: check needs a file\n");
+    return 2;
+  }
+  SetArg *sets = NULL;
+  size_t nsets = 0;
+  int nargs = 0;
+  char **rest = split_set_args(argc, argv, &sets, &nsets, &nargs);
+  if (nargs < 1) {
     fprintf(stderr, "error: check needs a file\n");
     return 2;
   }
@@ -86,15 +141,20 @@ int cmd_check_real(int argc, char **argv) {
   g_diag = &diag;
   jmp_buf jb;
   diag.abort = &jb;
+  char set_err[256] = {0};
   int rc = 0;
   if (setjmp(jb) != 0) {
     rc = 1;
   } else {
-    ModGraph *g = load_program(ar, argv[0]);
-    check_program(ar, g);
-    if (diag.errors) rc = 1;
+    ModGraph *g = load_program(ar, rest[0]);
+    check_program(ar, g, sets, nsets, set_err);
+    if (set_err[0]) rc = 2;
+    else if (diag.errors) rc = 1;
   }
+  if (rc == 2) set_refusal_rc(set_err);
   g_diag = saved;
+  free(sets);
+  free(rest);
   return rc;
 }
 
@@ -532,7 +592,8 @@ int cmd_debug_ftoa(int argc, char **argv) {
 
 
 static uint8_t *compile_file(Arena *ar, const char *path, size_t *out_len,
-                             int *rc) {
+                             int *rc, SetArg *sets, size_t nsets,
+                             char *set_err) {
   Diag diag = {.ar = ar, .errors = 0};
   Diag *saved = g_diag;
   g_diag = &diag;
@@ -543,7 +604,12 @@ static uint8_t *compile_file(Arena *ar, const char *path, size_t *out_len,
     *rc = 1;
   } else {
     ModGraph *g = load_program(ar, path);
-    check_program(ar, g);
+    check_program(ar, g, sets, nsets, set_err);
+    if (set_err[0]) {
+      *rc = 2;
+      g_diag = saved;
+      return NULL;
+    }
     img = emit_program(ar, g, out_len);
     *rc = diag.errors ? 1 : 0;
   }
@@ -552,14 +618,18 @@ static uint8_t *compile_file(Arena *ar, const char *path, size_t *out_len,
 }
 
 int cmd_build_real(int argc, char **argv) {
+  SetArg *sets = NULL;
+  size_t nsets = 0;
+  int nargs = 0;
+  char **rest = split_set_args(argc, argv, &sets, &nsets, &nargs);
   const char *file = NULL, *out = NULL;
-  for (int i = 0; i < argc; i++) {
-    if (strncmp(argv[i], "-o", 2) == 0 && argv[i][2] == '=')
-      out = argv[i] + 3;
-    else if (i + 1 < argc && strcmp(argv[i], "-o") == 0)
-      out = argv[++i];
+  for (int i = 0; i < nargs; i++) {
+    if (strncmp(rest[i], "-o", 2) == 0 && rest[i][2] == '=')
+      out = rest[i] + 3;
+    else if (i + 1 < nargs && strcmp(rest[i], "-o") == 0)
+      out = rest[++i];
     else if (!file)
-      file = argv[i];
+      file = rest[i];
   }
   if (!file) {
     fprintf(stderr, "error: build needs an entry file\n");
@@ -569,7 +639,11 @@ int cmd_build_real(int argc, char **argv) {
   Arena *ar = arena_new();
   size_t len = 0;
   int rc = 0;
-  uint8_t *img = compile_file(ar, file, &len, &rc);
+  char set_err[256] = {0};
+  uint8_t *img = compile_file(ar, file, &len, &rc, sets, nsets, set_err);
+  if (rc == 2) set_refusal_rc(set_err);
+  free(sets);
+  free(rest);
   if (rc || !img) return rc;
   // executable outputs go through a temp file and rename
   char tmp[512];
@@ -590,14 +664,22 @@ int cmd_build_real(int argc, char **argv) {
 }
 
 int cmd_run_real(int argc, char **argv) {
-  if (argc < 1) {
+  SetArg *sets = NULL;
+  size_t nsets = 0;
+  int nargs = 0;
+  char **rest = split_set_args(argc, argv, &sets, &nsets, &nargs);
+  if (nargs < 1) {
     fprintf(stderr, "error: run needs an entry file\n");
     return 2;
   }
   Arena *ar = arena_new();
   size_t len = 0;
   int rc = 0;
-  uint8_t *img = compile_file(ar, argv[0], &len, &rc);
+  char set_err[256] = {0};
+  uint8_t *img = compile_file(ar, rest[0], &len, &rc, sets, nsets, set_err);
+  if (rc == 2) set_refusal_rc(set_err);
+  free(sets);
+  free(rest);
   if (rc || !img) return rc;
   FILE *dbg = fopen("/tmp/dbg.wasm", "wb");
   if (dbg) { fwrite(img, 1, len, dbg); fclose(dbg); }

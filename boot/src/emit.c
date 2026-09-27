@@ -1220,6 +1220,16 @@ static void emit_stmt_chain(Stmt *s) {
       break;
     }
     case S_IF: {
+      // comptime-pruned: only the live branch is emitted
+      if (s->u.if_.fold == 1) {
+        emit_block(s->u.if_.then);
+        break;
+      }
+      if (s->u.if_.fold == -1) {
+        if (s->u.if_.else_if) emit_stmt_chain(s->u.if_.else_if);
+        else if (s->u.if_.else_block) emit_block(s->u.if_.else_block);
+        break;
+      }
       uint32_t c = em_stage(s->u.if_.cond);
       wget_local(f, c);
       wif_void(f);
@@ -1347,6 +1357,15 @@ static void reach_stmt(Reach *R, Stmt *s) {
     case S_LET: reach_expr(R, s->u.let_.init); break;
     case S_ASSIGN: reach_expr(R, s->u.assign.target); reach_expr(R, s->u.assign.val); break;
     case S_IF:
+      if (s->u.if_.fold == 1) {
+        reach_block(R, s->u.if_.then);
+        break;
+      }
+      if (s->u.if_.fold == -1) {
+        if (s->u.if_.else_if) reach_stmt(R, s->u.if_.else_if);
+        else reach_block(R, s->u.if_.else_block);
+        break;
+      }
       reach_expr(R, s->u.if_.cond);
       reach_block(R, s->u.if_.then);
       if (s->u.if_.else_if) reach_stmt(R, s->u.if_.else_if);
@@ -1482,6 +1501,12 @@ static bool tail_scan_stmt(FnSym *fn, Stmt *s) {
   if (em_is_self_tail(fn, s)) return true;
   switch (s->k) {
     case S_IF:
+      if (s->u.if_.fold == 1) return tail_scan_block(fn, s->u.if_.then);
+      if (s->u.if_.fold == -1) {
+        if (s->u.if_.else_if) return tail_scan_stmt(fn, s->u.if_.else_if);
+        return s->u.if_.else_block ? tail_scan_block(fn, s->u.if_.else_block)
+                                   : false;
+      }
       if (tail_scan_block(fn, s->u.if_.then)) return true;
       if (s->u.if_.else_if) return tail_scan_stmt(fn, s->u.if_.else_if);
       return tail_scan_block(fn, s->u.if_.else_block);

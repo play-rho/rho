@@ -156,8 +156,7 @@ units), split so no file exceeds 2000 lines.
       the three derivations; Hash FNV-1a byte law); bounds verified
       per instantiation; dyn coercion at expected-type sites;
       generic monomorphization keys.
-- [ ] **B5.1** Comptime (folding fixpoint landed; remains: --set
-      overrides + dead-branch pruning): const/static folding fixpoint (cross-module
+- [x] **B5.1** Comptime: const/static folding fixpoint (cross-module
       through use bindings; cycles and non-comptime initializers are
       errors), `--set name=value` with the widened type face (bool,
       all integer widths, f32/f64, string; range-checked; refusal =
@@ -520,6 +519,24 @@ boot retires to reference/trust-root when H is done.
 ---
 
 ## Status log
+
+- B5.1 complete (green): --set name=value is wired end to end — the
+  driver parses both "--set k=v" and "--set=k=v" forms, the fold pass
+  applies overrides to root consts after their fold (dependents
+  re-fold in a second fixpoint pass with the overridden roots
+  pinned), and refusals (unknown name, malformed value, out of
+  range, no text form) are first-class exit-2 diagnostics. The face:
+  bool (true/false), all integer widths (dec/hex/bin, _ separators,
+  signed/unsigned range), f32/f64 (finite, f32 range), string
+  (verbatim). Dead-branch pruning: an if whose condition folds to a
+  comptime-known bool checks and emits ONLY the live arm (the dead
+  arm is parsed but never checked — it may name unknown names); the
+  fold flag rides the AST (if_.fold) so reachability, TCO scanning
+  and emission all prune identically; locals shadow consts in the
+  folder (an ES_LOCAL ref is never comptime). run-tests.sh honors
+  // set: headers. Fixtures 026/027 + a checktest battery (flip
+  proof, dependent re-fold, three refusal classes); 27/27 fixtures +
+  51/51 selftests + validate + wasmtime agreement + determinism.
 
 - 2026-09-27 (audit + operator-trait fixes, green): TODO checkboxes
   reconciled with reality (T0.x, B0.1, B4.1-B4.3, B6.1, B7.1/B7.2

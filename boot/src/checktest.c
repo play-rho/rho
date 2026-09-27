@@ -25,6 +25,61 @@ static char *write_fixture(const char *text) {
   return path;
 }
 
+// runs check with --set overrides; returns captured stderr, sets *ok,
+// copies the first refusal (if any) into refusal_out (may be NULL)
+static char *run_check_sets(const char *text, const char **set_pairs,
+                            size_t nsets, bool *ok, char *refusal_out) {
+  char *path = write_fixture(text);
+  SetArg *sets = nsets ? malloc(nsets * sizeof(SetArg)) : NULL;
+  for (size_t i = 0; i < nsets; i++) {
+    const char *eq = strchr(set_pairs[i], '=');
+    size_t nlen = (size_t)(eq - set_pairs[i]);
+    char *name = malloc(nlen + 1);
+    memcpy(name, set_pairs[i], nlen);
+    name[nlen] = 0;
+    sets[i].name = sym_cstr(NULL, name);
+    sets[i].text = eq + 1;
+    sets[i].consumed = false;
+    free(name);
+  }
+  fflush(stderr);
+  int efd = dup(fileno(stderr));
+  char tmpl[] = "/tmp/rhockerrXXXXXX";
+  int tfd = mkstemp(tmpl);
+  dup2(tfd, fileno(stderr));
+  Diag diag = {.ar = g_ar, .errors = 0, .abort = &g_jb};
+  Diag *saved = g_diag;
+  g_diag = &diag;
+  char set_err[256] = {0};
+  bool passed = false;
+  if (setjmp(g_jb) == 0) {
+    g_ar = arena_new();
+    ModGraph *g = load_program(g_ar, path);
+    check_program(g_ar, g, sets, nsets, set_err);
+    passed = diag.errors == 0 && !set_err[0];
+  }
+  g_diag = saved;
+  if (refusal_out) {
+    memcpy(refusal_out, set_err, 256);
+    refusal_out[255] = 0;
+  }
+  fflush(stderr);
+  dup2(efd, fileno(stderr));
+  close(efd);
+  off_t sz = lseek(tfd, 0, SEEK_END);
+  free(g_capture);
+  g_capture = malloc((size_t)sz + 1);
+  if (sz > 0) pread(tfd, g_capture, (size_t)sz, 0);
+  g_capture[sz > 0 ? sz : 0] = 0;
+  close(tfd);
+  unlink(tmpl);
+  unlink(path);
+  free(path);
+  free(sets);
+  *ok = passed;
+  return g_capture;
+}
+
 // returns the captured stderr; sets *ok
 static char *run_check(const char *text, bool *ok) {
   char *path = write_fixture(text);
@@ -40,7 +95,7 @@ static char *run_check(const char *text, bool *ok) {
   if (setjmp(g_jb) == 0) {
     g_ar = arena_new();
     ModGraph *g = load_program(g_ar, path);
-    check_program(g_ar, g);
+    check_program(g_ar, g, NULL, 0, NULL);
     passed = diag.errors == 0;
   }
   g_diag = saved;
@@ -257,6 +312,66 @@ static void test_check_traits(void) {
                 "does not satisfy Ord"));
 }
 
+// ------------------------------------------- comptime params (B5.1)
+
+static void test_check_setparams(void) {
+  bool ok;
+  char refusal[256];
+  // dead branches are skipped whole: the dead arms name unknown fns
+  CHECK(passes("const FLAG: bool = false;\n"
+               "fn main() -> i32 {\n"
+               "  if FLAG {\n"
+               "    let x: i32 = missing_fn(3);\n"
+               "    printf(\"{}\\n\", x);\n"
+               "  } else {\n"
+               "    printf(\"live\\n\");\n"
+               "  }\n"
+               "  return 0;\n"
+               "}\n"));
+  // the override flips the fold: the branch goes live and its
+  // unknown name is now a checker error (the proof the override
+  // landed in the fold)
+  const char *sets1[] = {"FLAG=true"};
+  run_check_sets("const FLAG: bool = false;\n"
+                 "fn main() -> i32 {\n"
+                 "  if FLAG {\n"
+                 "    let x: i32 = missing_fn(3);\n"
+                 "    return x;\n"
+                 "  }\n"
+                 "  return 0;\n"
+                 "}\n",
+                 sets1, 1, &ok, refusal);
+  CHECK(!ok);
+  // overridden values flow into dependents (M folds from the
+  // overridden N)
+  const char *sets2[] = {"N=41"};
+  char *err = run_check_sets("const N: i32 = 1;\n"
+                             "const M: i32 = N + 1;\n"
+                             "fn main() -> i32 {\n"
+                             "  if M == 42 { printf(\"ok\\n\"); }\n"
+                             "  return 0;\n"
+                             "}\n",
+                             sets2, 1, &ok, refusal);
+  CHECK(ok);
+  // refusals: unknown name, malformed bool, out of range
+  const char *sets3[] = {"NOPE=1"};
+  run_check_sets("const N: i32 = 1;\n"
+                 "fn main() -> i32 { return 0; }\n",
+                 sets3, 1, &ok, refusal);
+  CHECK(!ok && strstr(refusal, "unknown name"));
+  const char *sets4[] = {"B=1"};
+  run_check_sets("const B: bool = false;\n"
+                 "fn main() -> i32 { return 0; }\n",
+                 sets4, 1, &ok, refusal);
+  CHECK(!ok && strstr(refusal, "the bool face"));
+  const char *sets5[] = {"A=256"};
+  run_check_sets("const A: u8 = 1;\n"
+                 "fn main() -> i32 { return 0; }\n",
+                 sets5, 1, &ok, refusal);
+  CHECK(!ok && strstr(refusal, "out of range for u8"));
+  (void)err;
+}
+
 // ---------------------------------------------------------- refusals
 
 static void test_check_refusals_types(void) {
@@ -355,6 +470,7 @@ REGISTER_TEST(test_check_fns_overloads)
 REGISTER_TEST(test_check_consts)
 REGISTER_TEST(test_check_q)
 REGISTER_TEST(test_check_traits)
+REGISTER_TEST(test_check_setparams)
 REGISTER_TEST(test_check_refusals_types)
 REGISTER_TEST(test_check_refusals_mut)
 REGISTER_TEST(test_check_refusals_match)

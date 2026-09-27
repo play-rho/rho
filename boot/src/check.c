@@ -376,10 +376,13 @@ static void resolve_use_bindings(Ck *ck, Module *m) {
 
 // ---------------------------------------------------------------- pipeline
 
-void check_program(Arena *ar, ModGraph *g) {
+void check_program(Arena *ar, ModGraph *g, SetArg *sets, size_t nsets,
+                   char *set_err_out) {
   Ck ck = {0};
   ck.ar = ar;
   ck.g = g;
+  ck.sets = sets;
+  ck.nsets = nsets;
   g_ck = &ck;
   Diag *saved = g_diag;
   bool owned = false;
@@ -416,5 +419,6 @@ void check_program(Arena *ar, ModGraph *g) {
   // later passes (types, bodies) land in check2.c's check_rest()
   extern void check_rest(Ck * ck);
   check_rest(&ck);
+  if (set_err_out) memcpy(set_err_out, ck.set_err, sizeof ck.set_err);
   (void)saved;
 }

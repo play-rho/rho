@@ -1,0 +1,23 @@
+// out: VERBOSE=false N=42 F=2.25 S=settext
+// out: verbose: off
+// set: VERBOSE=false
+// set: N=42
+// set: F=2.25
+// set: S=settext
+// exit: 0
+// spec: spec.md §6 — --set overrides a root const whose type has a
+// text form (bool, all integer widths, f32/f64, string); values are
+// range-checked and refusals exit 2
+const VERBOSE: bool = true;
+const N: i32 = 10;
+const F: f64 = 1.5;
+const S: string = "orig";
+fn main() -> i32 {
+  printf("VERBOSE={} N={} F={} S={}\n", VERBOSE, N, F, S);
+  if VERBOSE {
+    printf("verbose: on\n");
+  } else {
+    printf("verbose: off\n");
+  }
+  return 0;
+}

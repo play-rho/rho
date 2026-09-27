@@ -15,7 +15,12 @@ for f in tests/emit/*.rho; do
   if grep -q '^// out:$' "$f"; then want_out=""; fi
   want_exit=$(grep '^// exit:' "$f" | awk '{print $3}')
   [ -z "$want_exit" ] && want_exit=0
-  got=$($RHO run "$f" 2>/dev/null)
+  # // set: name=value lines feed --set overrides
+  setargs=""
+  while IFS= read -r line; do
+    setargs="$setargs --set ${line#// set: }"
+  done < <(grep '^// set:' "$f")
+  got=$($RHO run "$f" $setargs 2>/dev/null)
   got_exit=$?
   if [ "$got" == "$want_out" ] && [ "$got_exit" == "$want_exit" ]; then
     pass=$((pass+1))

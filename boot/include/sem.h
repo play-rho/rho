@@ -123,6 +123,13 @@ Symbol *symtab_add(Arena *ar, SymTab *st, Sym name);
 
 // ---------------------------------------------------------------- checker
 
+// one --set name=value (the driver parses; the fold pass applies)
+typedef struct {
+  Sym name;
+  const char *text;
+  bool consumed;
+} SetArg;
+
 typedef struct Ck {
   Arena *ar;
   ModGraph *g;
@@ -137,9 +144,15 @@ typedef struct Ck {
   Sym s_self;
   void *caps;  // closure capture list while checking a closure body
   int level;   // fn nesting depth (capture law)
+  SetArg *sets;     // --set overrides (root consts), driver-parsed
+  size_t nsets;
+  char set_err[256]; // first --set refusal (empty = none)
 } Ck;
 
-// Drives the whole checking pipeline over the graph.
-void check_program(Arena *ar, ModGraph *g);
+// Drives the whole checking pipeline over the graph. sets/nsets carry
+// --set overrides (may be NULL/0); set_err_out (may be NULL, >=256
+// bytes) receives the first refusal message.
+void check_program(Arena *ar, ModGraph *g, SetArg *sets, size_t nsets,
+                   char *set_err_out);
 
 #endif // SEM_H

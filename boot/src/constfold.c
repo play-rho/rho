@@ -4,6 +4,8 @@
 // overrides and dead-branch pruning build on this (B7).
 
 #include "check_i.h"
+#include <math.h>
+#include <errno.h>
 // CVal kind tags: 0 none, 1 int, 2 float, 3 bool, 4 string
 
 // width helpers ------------------------------------------------------------
@@ -220,6 +222,11 @@ static bool fold_expr(FoldCtx *fc, Expr *e) {
       return fold_bin(fc, e, fl.val, fr.val, lt);
     }
     case X_IDENT: {
+      // a checked local reference shadows any const — never comptime
+      if (e->sem && ((ESem *)e->sem)->k == ES_LOCAL) {
+        snprintf(fc->why, sizeof fc->why, "'%s' is a local", e->u.ident.name);
+        return false;
+      }
       Symbol *sym = ck_lookup_sym(ck, e->u.ident.name);
       if (!sym || sym->k != SY_CONST) {
         snprintf(fc->why, sizeof fc->why, "'%s' is not a const", e->u.ident.name);
@@ -345,6 +352,140 @@ CVal *ck_const_value(Decl *d) {
   return d->u.const_.init ? d->u.const_.init->sem : NULL;
 }
 
+// ------------------------------------------------------------ --set face
+
+// Parses one --set text against a folded const type; a total function
+// (refusals report through why, never touch *out).
+static bool parse_set_text(Arena *ar, const char *text, Ty *ty, CVal *out,
+                           char *why, size_t whylen) {
+  if (ty->k == TY_BOOL) {
+    if (strcmp(text, "true") == 0 || strcmp(text, "false") == 0) {
+      out->k = 3;
+      out->b = text[0] == 't';
+      return true;
+    }
+    snprintf(why, whylen, "the bool face takes true or false");
+    return false;
+  }
+  if (ty->k == TY_INT) {
+    // [+-]? (0x hex | 0b bin | decimal with _ separators)
+    const char *p = text;
+    bool neg = false;
+    if (*p == '+' || *p == '-') {
+      neg = *p == '-';
+      p++;
+    }
+    int base = 10;
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { base = 16; p += 2; }
+    else if (p[0] == '0' && (p[1] == 'b' || p[1] == 'B')) { base = 2; p += 2; }
+    if (!*p) { snprintf(why, whylen, "malformed integer"); return false; }
+    uint64_t v = 0;
+    for (; *p; p++) {
+      if (*p == '_') continue;
+      int d;
+      if (*p >= '0' && *p <= '9') d = *p - '0';
+      else if (*p >= 'a' && *p <= 'f') d = *p - 'a' + 10;
+      else if (*p >= 'A' && *p <= 'F') d = *p - 'A' + 10;
+      else { snprintf(why, whylen, "malformed integer"); return false; }
+      if (d >= base) { snprintf(why, whylen, "malformed integer"); return false; }
+      if (v > (UINT64_MAX - (uint64_t)d) / (uint64_t)base) {
+        snprintf(why, whylen, "integer overflow");
+        return false;
+      }
+      v = v * (uint64_t)base + (uint64_t)d;
+    }
+    if (neg && !is_signed_w(ty->w)) {
+      snprintf(why, whylen, "%s is unsigned", ty_str(ty));
+      return false;
+    }
+    if (is_signed_w(ty->w)) {
+      uint64_t max = int_max(ty->w);
+      // -max-1 stores as the wrapped bit pattern
+      if (v > max && !(neg && v == max + 1)) {
+        snprintf(why, whylen, "out of range for %s", ty_str(ty));
+        return false;
+      }
+      out->k = 1;
+      out->i = neg ? (uint64_t)(-(int64_t)v) : v;
+      return true;
+    }
+    if (v > uint_max(ty->w)) {
+      snprintf(why, whylen, "out of range for %s", ty_str(ty));
+      return false;
+    }
+    out->k = 1;
+    out->i = v;
+    return true;
+  }
+  if (ty->k == TY_FLOAT) {
+    char *end = NULL;
+    errno = 0;
+    double d = strtod(text, &end);
+    if (end == text || *end != 0 || !isfinite(d)) {
+      snprintf(why, whylen, "malformed or non-finite float");
+      return false;
+    }
+    if (ty->w == FW_F32) {
+      float f = (float)d;
+      if (!isfinite(f)) {
+        snprintf(why, whylen, "out of range for f32");
+        return false;
+      }
+    }
+    out->k = 2;
+    out->f = d;
+    return true;
+  }
+  if (ty->k == TY_STRING) {
+    // the text form of a string is its verbatim content
+    out->k = 4;
+    out->s = sym_intern(ar, text, strlen(text));
+    out->slen = strlen(text);
+    return true;
+  }
+  snprintf(why, whylen, "type %s has no text form", ty_str(ty));
+  return false;
+}
+
+// Applies a matching --set override to a folded root const; the first
+// refusal is recorded on ck (the driver turns it into exit 2).
+static void apply_set(Ck *ck, Module *m, Decl *d, Symbol *sym) {
+  if (ck->nsets == 0 || m != ck->g->root) return;
+  for (size_t i = 0; i < ck->nsets; i++) {
+    if (ck->sets[i].name != d->name || ck->sets[i].consumed) continue;
+    CVal v;
+    char why[128];
+    if (ck->set_err[0]) return; // first refusal wins
+    if (!parse_set_text(ck->ar, ck->sets[i].text, sym->ty, &v, why,
+                        sizeof why)) {
+      snprintf(ck->set_err, sizeof ck->set_err,
+               "--set %s=%s refused: %s", d->name, ck->sets[i].text, why);
+      return;
+    }
+    CVal *stored = d->u.const_.init->sem;
+    *stored = v;
+    ck->sets[i].consumed = true;
+  }
+}
+
+// ------------------------------------------------------------ dead branches
+
+// Folds a checked condition to a comptime-known bool (the pruning
+// input; false = unknown, never an error).
+bool ck_fold_cond(Ck *ck, Expr *e, bool *out) {
+  FoldCtx fc = {.ck = ck};
+  g_diag->quiet++;
+  jmp_buf saved;
+  memcpy(&saved, &g_diag->quiet_jb, sizeof(jmp_buf));
+  bool ok = false;
+  if (setjmp(g_diag->quiet_jb) == 0) ok = fold_expr(&fc, e);
+  g_diag->quiet--;
+  memcpy(&g_diag->quiet_jb, &saved, sizeof(jmp_buf));
+  if (!ok || fc.val.k != 3) return false;
+  *out = fc.val.b;
+  return true;
+}
+
 // ------------------------------------------------------------ the fixpoint
 
 static void fold_one_const(Ck *ck, Module *m, Decl *d) {
@@ -420,11 +561,12 @@ static void fold_one_const(Ck *ck, Module *m, Decl *d) {
   *stored = fc.val;
   d->u.const_.init->sem = stored;
   pmap_put(&g_in_progress, d, NULL);
+  // --set overrides land on root consts after the fold; dependents
+  // that already folded re-fold in ck_fold_program's second pass
+  apply_set(ck, m, d, sym);
 }
 
-void ck_fold_program(Ck *ck) {
-  if (g_in_progress.nslots == 0) pmap_init(&g_in_progress, ck->ar);
-  // fixpoint: keep folding until no progress; failures retry next round
+static void fold_fixpoint(Ck *ck) {
   for (int round = 0; round < 64; round++) {
     bool progress = false;
     for (size_t i = 0; i < ck->g->nloaded; i++) {
@@ -439,6 +581,38 @@ void ck_fold_program(Ck *ck) {
     }
     if (!progress) break;
   }
+}
+
+void ck_fold_program(Ck *ck) {
+  if (g_in_progress.nslots == 0) pmap_init(&g_in_progress, ck->ar);
+  fold_fixpoint(ck);
+  // an override may have landed after its dependents folded — pin the
+  // overridden roots, reset the rest, and re-fold from the overrides
+  bool any_set = false;
+  for (size_t i = 0; i < ck->nsets; i++)
+    if (ck->sets[i].consumed) any_set = true;
+  if (any_set) {
+    for (size_t i = 0; i < ck->g->nloaded; i++) {
+      Module *m = ck->g->loaded[i];
+      for (size_t j = 0; j < m->ndecls; j++) {
+        Decl *d = m->decls[j];
+        if (d->k != D_CONST) continue;
+        bool pinned = false;
+        if (m == ck->g->root)
+          for (size_t k = 0; k < ck->nsets; k++)
+            if (ck->sets[k].consumed && ck->sets[k].name == d->name)
+              pinned = true;
+        if (!pinned) ((Symbol *)d->sem)->ty = NULL;
+      }
+    }
+    fold_fixpoint(ck);
+  }
+  // a set that matched no root const is a refusal
+  for (size_t i = 0; i < ck->nsets; i++)
+    if (!ck->sets[i].consumed && !ck->set_err[0])
+      snprintf(ck->set_err, sizeof ck->set_err,
+               "--set %s refused: unknown name (matches no root const)",
+               ck->sets[i].name);
   // anything left is cyclic or unresolvable
   for (size_t i = 0; i < ck->g->nloaded; i++) {
     Module *m = ck->g->loaded[i];
