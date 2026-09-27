@@ -149,6 +149,15 @@ static size_t field_slot_base(Ty *agg, size_t fi) {
 uint32_t em_struct_local(Local *l) {
   void *hit = map_get(&E.cur.local_idx, (Sym)l);
   if (hit) return (uint32_t)(uintptr_t)hit - 1;
+  if (E_ncur_caps_pub) {
+    // a captured aggregate reads its slot block from the env box
+    extern uint32_t em_cap_load(Local * l);
+    uint32_t cap = em_cap_load(l);
+    if (cap != UINT32_MAX) {
+      map_put(&E.cur.local_idx, (Sym)l, (void *)(uintptr_t)(cap + 1));
+      return cap;
+    }
+  }
   Ty *t = l->ty;
   size_t n = agg_slot_count(t);
   uint32_t base = (uint32_t)(E.cur.wf->nparams + E.cur.wf->nlocals);

@@ -559,6 +559,11 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
         ck_err_at(e->span, "'%s' (type %s) is not callable", name, ty_str(t));
       if (t->variadic)
         ck_err_at(e->span, "variadic functions are not first-class values");
+      if (nargs != t->nparams)
+        ck_err_at(e->span,
+                  "'%s' takes %zu argument%s but %zu %s given", name,
+                  t->nparams, t->nparams == 1 ? "" : "s", nargs,
+                  nargs == 1 ? "was" : "were");
       for (size_t i = 0; i < nargs; i++)
         ck_expr(ck, args[i].val, i < t->nparams ? t->params[i] : NULL);
       e->ty = t->ret;
@@ -821,6 +826,11 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
   // closure-typed expression callee
   Ty *ct = ck_expr(ck, callee, NULL);
   if (ct->k == TY_FN) {
+    if (nargs != ct->nparams)
+      ck_err_at(e->span,
+                "the fn type takes %zu argument%s but %zu %s given",
+                ct->nparams, ct->nparams == 1 ? "" : "s", nargs,
+                nargs == 1 ? "was" : "were");
     for (size_t i = 0; i < nargs; i++)
       ck_expr(ck, args[i].val, i < ct->nparams ? ct->params[i] : NULL);
     e->ty = ct->ret;

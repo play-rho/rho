@@ -224,9 +224,7 @@ units), split so no file exceeds 2000 lines.
       ref's release. The loop idiom `s = s + piece` is O(total)
       through plain `+` — floor case: a 30K-append loop stays linear
       and time-capped under both runtimes.
-- [ ] **B7.4** Emitter V (labels/variadics/TCO/if-match
-      expressions/closures all landed; remains: aggregate captures):
-      closures (capture boxes, fn values via
+- [x] **B7.4** Emitter V — closures (capture boxes, fn values via
       table + trampolines), variadic calls (fresh slice
       materialization), labels (unique wasm labels, break/continue
       with label), self tail calls → loops (TCO), if/match as
@@ -513,6 +511,25 @@ boot retires to reference/trust-root when H is done.
 ---
 
 ## Status log
+
+- B7.4r complete (green): aggregate captures. Closures capture
+  struct/enum VALUES by copy (spec/syntax 6.8): the env box lays
+  captures out by byte offset (aggregates take their slot lanes),
+  creation stages the local's slot block, retains managed fields,
+  and stores each slot; the cap walker loads the slot block and
+  releases managed fields (em_release_value_slots); captured
+  aggregate reads load the whole block (em_cap_load returns the
+  base; em_struct_local routes captured locals to it). Found on the
+  way: BOTH fn-value call paths (local callee + expression callee)
+  never checked arity — a missing/extra argument through a fn-typed
+  value silently read garbage (65526-class wrong answers); both now
+  refuse with a named diagnostic. Also: em_temp on an aggregate
+  allocated the wrong lane for slot 0 (wasm-validate caught it —
+  the lenient interpreter strikes again; the three-leg loop stays
+  mandatory). Fixture 030 (struct capture, managed-field capture +
+  concat, two closures on one aggregate, enum payload match inside
+  a body); 30/30 fixtures + 51/51 selftests + validate + wasmtime
+  agreement + determinism.
 
 - B7.3r complete (green): the amortized append. Managed data blocks
   grow a capacity slot ([rc,wrc,walker,len,cap] + data; K_DATA_HDR

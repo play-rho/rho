@@ -43,10 +43,22 @@ Local **E_cur_caps_pub;
 size_t E_ncur_caps_pub;
 static uint32_t E_env_local;
 
+// capture byte sizes: scalars take their lane; aggregates take the
+// sum of their slot lanes (by-copy, spec/syntax 6.8)
+static size_t cap_bytes(Ty *t) {
+  if (agg_is_aggregate(t)) {
+    size_t b = 0;
+    for (size_t k = 0; k < agg_slot_count(t); k++)
+      b += em_lane_bytes(agg_slot_lane(t, k));
+    return b;
+  }
+  return em_lane_bytes(lane_of(t));
+}
+
+// byte offset of capture i's field inside the box data
 static size_t cap_off(Local **caps, size_t i) {
   size_t off = 0;
-  for (size_t k = 0; k < i; k++)
-    off += em_lane_bytes(lane_of(caps[k]->ty));
+  for (size_t k = 0; k < i; k++) off += cap_bytes(caps[k]->ty);
   return off;
 }
 
@@ -63,6 +75,30 @@ static uint32_t cap_walker_of(Local **caps, size_t n) {
   WFunc *wf = wfunc_new(E.m, "$w_cap_walk", p1i, 1, NULL, 0);
   for (size_t i = 0; i < n; i++) {
     Ty *t = caps[i]->ty;
+    if (agg_is_aggregate(t)) {
+      if (!ty_is_managed(t)) continue;
+      // load the slot block, then release managed fields
+      size_t sn = agg_slot_count(t);
+      uint32_t base = (uint32_t)(wf->nparams + wf->nlocals);
+      for (size_t k = 0; k < sn; k++) wlocal(wf, agg_slot_lane(t, k));
+      size_t soff = 0;
+      for (size_t k = 0; k < sn; k++) {
+        ValType ln = agg_slot_lane(t, k);
+        wget_local(wf, 0);
+        wop_i32(wf, OP_I32_CONST,
+                (int32_t)(12 + cap_off(caps, i) + soff));
+        wop(wf, OP_I32_ADD);
+        wmem(wf, ln == VT_I64 ? OP_I64_LOAD
+                              : ln == VT_F32 ? OP_F32_LOAD
+                              : ln == VT_F64 ? OP_F64_LOAD
+                                             : OP_I32_LOAD,
+             2, 0);
+        wset_local(wf, base + k);
+        soff += em_lane_bytes(ln);
+      }
+      em_release_value_slots(t, base);
+      continue;
+    }
     if (!ty_is_managed(t)) continue;
     size_t off = 12 + cap_off(caps, i);
     uint32_t v = (uint32_t)(wf->nparams + wf->nlocals);
@@ -91,21 +127,35 @@ static uint32_t cap_walker_of(Local **caps, size_t n) {
   return idx;
 }
 
-// captured read: load the env field into a fresh temp
+// captured read: load the env field into a fresh temp; aggregates
+// load their slot block and return its base
 uint32_t em_cap_load(Local *l) {
   for (size_t i = 0; i < E_ncur_caps_pub; i++)
     if (E_cur_caps_pub[i] == l) {
       WFunc *f = E.cur.wf;
       Ty *t = l->ty;
-      uint32_t v = em_temp(t);
-      wget_local(f, E_env_local);
-      wop_i32(f, OP_I32_CONST, (int32_t)(12 + cap_off(E_cur_caps_pub, i)));
-      wop(f, OP_I32_ADD);
-      wmem(f, lane_of(t) == VT_I64 ? OP_I64_LOAD
-                  : lane_of(t) == VT_F32 ? OP_F32_LOAD
-                  : lane_of(t) == VT_F64 ? OP_F64_LOAD : OP_I32_LOAD,
-           2, 0);
-      wset_local(f, v);
+      size_t n = agg_is_aggregate(t) ? agg_slot_count(t) : 1;
+      uint32_t v = (uint32_t)(f->nparams + f->nlocals);
+      if (agg_is_aggregate(t))
+        for (size_t k = 0; k < n; k++) wlocal(f, agg_slot_lane(t, k));
+      else
+        wlocal(f, lane_of(t));
+      size_t soff = 0;
+      for (size_t k = 0; k < n; k++) {
+        ValType ln = agg_is_aggregate(t) ? agg_slot_lane(t, k)
+                                         : lane_of(t);
+        wget_local(f, E_env_local);
+        wop_i32(f, OP_I32_CONST,
+                (int32_t)(12 + cap_off(E_cur_caps_pub, i) + soff));
+        wop(f, OP_I32_ADD);
+        wmem(f, ln == VT_I64 ? OP_I64_LOAD
+                             : ln == VT_F32 ? OP_F32_LOAD
+                             : ln == VT_F64 ? OP_F64_LOAD
+                                            : OP_I32_LOAD,
+             2, 0);
+        wset_local(f, v + k);
+        soff += em_lane_bytes(ln);
+      }
       return v;
     }
   return UINT32_MAX;
@@ -201,12 +251,9 @@ void emit_closure(Expr *e) {
     ci = &g_clos[g_nclos - 1];
   }
   size_t ncaps = ci->ncaps;
-  for (size_t i = 0; i < ncaps; i++)
-    if (agg_is_aggregate(ci->caps[i]->ty))
-      em_err(e->span, "aggregate captures land in the next cut");
   size_t size = 12;
   for (size_t i = 0; i < ncaps; i++)
-    size += em_lane_bytes(lane_of(ci->caps[i]->ty));
+    size += cap_bytes(ci->caps[i]->ty);
   size = (size + 7) & ~(size_t)7;
   wop_i32(f, OP_I32_CONST, (int32_t)size);
   wcall(f, E.k.alloc);
@@ -229,6 +276,32 @@ void emit_closure(Expr *e) {
   for (size_t i = 0; i < ncaps; i++) {
     Ty *t = ci->caps[i]->ty;
     size_t off = 12 + cap_off(ci->caps, i);
+    if (agg_is_aggregate(t)) {
+      // by-copy: stage the slot block, retain managed fields, store
+      // each slot into the box
+      size_t n = agg_slot_count(t);
+      uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+      for (size_t k = 0; k < n; k++) wlocal(f, agg_slot_lane(t, k));
+      for (size_t k = 0; k < n; k++)
+        wget_local(f, em_struct_local(ci->caps[i]) + k);
+      for (size_t k = n; k > 0; k--) wset_local(f, base + k - 1);
+      em_retain_value_slots(t, base);
+      size_t soff = 0;
+      for (size_t k = 0; k < n; k++) {
+        ValType ln = agg_slot_lane(t, k);
+        wget_local(f, env);
+        wop_i32(f, OP_I32_CONST, (int32_t)(off + soff));
+        wop(f, OP_I32_ADD);
+        wget_local(f, base + k);
+        wmem(f, ln == VT_I64 ? OP_I64_STORE
+                             : ln == VT_F32 ? OP_F32_STORE
+                             : ln == VT_F64 ? OP_F64_STORE
+                                            : OP_I32_STORE,
+             2, 0);
+        soff += em_lane_bytes(ln);
+      }
+      continue;
+    }
     uint32_t v = em_temp(t);
     wget_local(f, local_of(ci->caps[i]));
     wset_local(f, v);

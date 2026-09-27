@@ -1,0 +1,34 @@
+// out: v=35
+// out: s=bb!
+// out: n=7
+// out: two=0
+// out: enum=42
+// exit: 0
+// spec: syntax.md 6.8 — closures capture locals by copy; aggregates
+// copy slot-wise into the env box (managed fields retained; the cap
+// walker releases them)
+struct Pt { x: i32, y: i32 }
+struct Box { name: string, n: i32 }
+enum Num { Zero, N(i32) }
+fn main() -> i32 {
+  // struct-value capture by copy
+  let p = *new Pt { x: 3, y: 4 };
+  let f = fn (d: i32) -> i32 { return p.x * 10 + p.y + d; };
+  printf("v={}\n", f(1));
+  // managed field capture (string) retained; the walker releases
+  let b = *new Box { name: "bb", n: 7 };
+  let g = fn () -> string { return b.name + "!"; };
+  printf("s={}\n", g());
+  printf("n={}\n", b.n);
+  // two closures capturing the same aggregate (independent copies)
+  let f2 = fn () -> i32 { return p.y; };
+  printf("two={}\n", f(0) + f2() - 38);
+  // enum value capture with payload match inside the body
+  let num = Num.N(41);
+  let h = fn () -> i32 {
+    let r = match num { Num.Zero => 0, Num.N(v) => v + 1 };
+    return r;
+  };
+  printf("enum={}\n", h());
+  return 0;
+}
