@@ -1,0 +1,42 @@
+// out: [x=41 y=2 s=hi b=true f=1.5]
+// out: 7 ab true 2.5 -3
+// out: [aaaaaaaaaaaaaaaabbbbcccc12] len=28
+// out: [0123456789012345678901234567890123456789012345678901234567890123456789] [0123456789012345678901234567890123456789012345678901234567890123456789] [123456789]|157
+// out: exact=true len=51
+// out: same=true neg=false
+// out: loop=2890
+// exit: 0
+// spec: spec.md — format() is the accumulation engine (one buffer
+// pass over the segments: literals copy from the pool, values render
+// then copy); to_str routes through it
+fn main() -> i32 {
+  let s = format("x={} y={} s={} b={} f={}", 41, 2, "hi", true, 1.5);
+  printf("[{}]\n", s);
+  printf("{} {} {} {} {}\n", 7.to_str(), "ab".to_str(), true.to_str(), 2.5.to_str(), (-3).to_str());
+  // growth: values far beyond the initial capacity
+  let a4 = "aaaa";
+  let grown = format("[{}{}{}{}{}{}{}{}]", a4, a4, a4, a4, "bbbb", "cccc", 1, 2);
+  printf("{} len={}\n", grown, len(grown));
+  let long = "0123456789012345678901234567890123456789012345678901234567890123456789";
+  let big = format("[{}] [{}] [{}]", long, long, 123456789.to_str());
+  printf("{}|{}\n", big, len(big));
+  // exact fill then one more byte: the accumulator rides the heap
+  // top and $w_grow extends in place (zero copy)
+  let fill = "012345678901234567890123456789012345678901234567";
+  let exact = format("<{}>", fill + "X");
+  printf("exact={} len={}\n", exact == "<" + fill + "X" + ">", len(exact));
+  // results are real strings: content eq works
+  let l = format("{}", "same");
+  let r = format("{}{}", "sa", "me");
+  printf("same={} neg={}\n", l == r, l == r + "!");
+  // per-call accumulation at scale (2000 formats, ~linear)
+  let mut acc: i64 = 0;
+  let mut i: i32 = 0;
+  while i < 1000 {
+    let t = format("v{}", i);
+    acc = acc + (len(t) as i64) - 1;
+    i += 1;
+  }
+  printf("loop={}\n", acc);
+  return 0;
+}

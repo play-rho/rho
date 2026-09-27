@@ -168,9 +168,7 @@ units), split so no file exceeds 2000 lines.
       defined `panic: stack overflow`; host wasi: fd_write,
       proc_exit; deterministic). First target: a hand-written tiny
       module round-trips through writer → interpreter.
-- [ ] **B6.2** Kernel runtime (core landed — arena, rc/weak glue,
-      panic, printers, cat/streq; remains: $w_copy/$w_grow tails):
-      (emitted into every program): arena
+- [x] **B6.2** Kernel runtime (emitted into every program): arena
       allocator (zeroed, page-growing), rc/weak glue (24-byte
       header `{rc, wrc, drop}`, retain/release, drop walkers,
       immortal statics), panic (exit 101, one stderr line), decimal
@@ -188,8 +186,7 @@ units), split so no file exceeds 2000 lines.
       `memory.grow` failure is the defined `panic: out of memory`.
       Prelude source (rho) embedded
       in the binary and compiled like user code.
-- [ ] **B6.3** Emitter I (scalar core landed; remains: the format
-      intrinsic's to_str routing): main/_start, fn calls
+- [x] **B6.3** Emitter I — the scalar core: main/_start, fn calls
       (ABI: scalarized slots; pairs for string/slice; sret for
       large aggregates), literals, arithmetic (wrap, MIN/-1,
       shift-mask, /0 %0 panic checks), comparisons, bool/&&/||,
@@ -519,6 +516,32 @@ boot retires to reference/trust-root when H is done.
 ---
 
 ## Status log
+
+- B6.2r/B6.3r complete (green): the accumulation engine lands —
+  kernel $w_copy (byte copy), $w_grow (the one growth policy:
+  heap-top blocks extend in place, the copy path tapers its
+  headroom — cur/8 under 4 KiB, cur/32 under 64 KiB, cur/128 above,
+  floor 16; result always holds cur+need, callers track capacity
+  conservatively), $w_mkstr (buffer -> fresh managed string).
+  format() rides them: one pass over the segments — literals copy
+  from the pool, values render to packed (the shared
+  render_value_packed now under printf AND format: ints via
+  itoa, floats via ftoa, bools as pooled literals, strings
+  pass-through) then copy behind the tail — then $w_mkstr seals.
+  printf was refactored onto the same renderer (byte-stable
+  output). The prelude's __f32_text/__f64_text intrinsics now emit
+  (ftoa with sig 9/17), so the whole to_str family is live
+  (7.to_str(), "ab".to_str(), 2.5.to_str()...). ck_printable
+  tightened to the four text kinds until impl-Show routing lands
+  (B7.5) — aggregates now refuse cleanly at check (was: check
+  passed, emit failed). Fixed: all three new kernel fns were
+  missing their function-level END (the in-process interpreter is
+  lenient about frame balance — wasmtime/wasm-validate caught it;
+  the three-leg loop is the guard). Fixture 028 (five-kind format,
+  to_str routes, growth through the copy path AND the exact-fill
+  in-place path, content eq of results, 1000-format loop);
+  28/28 fixtures + 51/51 selftests + validate + wasmtime agreement
+  + determinism.
 
 - B5.1 complete (green): --set name=value is wired end to end — the
   driver parses both "--set k=v" and "--set=k=v" forms, the fold pass

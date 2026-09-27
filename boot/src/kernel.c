@@ -500,6 +500,158 @@ void kernel_emit(WModule *m, Kfns *k) {
     wend(f);
   }
 
+  // $w_copy(dst, src, n): the byte-copy mechanism tail
+  {
+    static ValType p3i[3] = {VT_I32, VT_I32, VT_I32};
+    k->copy = wfunc_new(m, "$w_copy", p3i, 3, NULL, 0);
+    WFunc *f = k->copy;
+    wlocal(f, VT_I32); // 3: i
+    wget_local(f, 2);
+    wif_void(f);
+    wloop(f);
+    wget_local(f, 0);
+    wget_local(f, 3);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 1);
+    wget_local(f, 3);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_LOAD8_U, 0, 0);
+    wmem(f, OP_I32_STORE8, 0, 0);
+    wget_local(f, 3);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD);
+    wset_local(f, 3);
+    wget_local(f, 3);
+    wget_local(f, 2);
+    wop(f, OP_I32_LT_U);
+    wbr_if(f, 0);
+    wend(f);
+    wend(f);
+    wend(f);
+  }
+
+  // $w_grow(buf, cur_len, need) -> buf — one growth policy for every
+  // accumulation path: a block riding the heap top extends in place
+  // (zero copy, zero garbage); otherwise the copy path tapers its
+  // increment as blocks grow (copies are cheap memmoves, abandoned
+  // buffers are permanent in the no-reuse arena — large sizes trade
+  // copies for memory). The result always holds cur_len+need bytes;
+  // callers track capacity conservatively as exactly that.
+  {
+    static ValType p3i[3] = {VT_I32, VT_I32, VT_I32};
+    static ValType r1i[1] = {VT_I32};
+    k->grow = wfunc_new(m, "$w_grow", p3i, 3, r1i, 1);
+    WFunc *f = k->grow;
+    wlocal(f, VT_I32); // 3: room (copy path)
+    // in place iff buf+cur_len == $g_heap
+    wget_local(f, 0);
+    wget_local(f, 1);
+    wop(f, OP_I32_ADD);
+    wop_u32(f, OP_GLOBAL_GET, 0);
+    wop(f, OP_I32_EQ);
+    wif_void(f);
+    wget_local(f, 2);
+    wcall(f, k->alloc);
+    wdrop(f); // bump the top by need; the block now rides it
+    wget_local(f, 0);
+    wret(f);
+    wend(f);
+    // copy path: room = need + tapered headroom over cur_len
+    //   cur < 4 KiB   -> +cur/8   (12.5%)
+    //   cur < 64 KiB  -> +cur/32  (3.1%)
+    //   larger        -> +cur/128 (0.8%)
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 3);
+    wop(f, OP_I32_SHR_U);
+    wset_local(f, 3);
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 4096);
+    wop(f, OP_I32_GE_U);
+    wif_void(f);
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 5);
+    wop(f, OP_I32_SHR_U);
+    wset_local(f, 3);
+    wend(f);
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 65536);
+    wop(f, OP_I32_GE_U);
+    wif_void(f);
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 7);
+    wop(f, OP_I32_SHR_U);
+    wset_local(f, 3);
+    wend(f);
+    wget_local(f, 3);
+    wop_i32(f, OP_I32_CONST, 16);
+    wop(f, OP_I32_LT_U);
+    wif_void(f);
+    wop_i32(f, OP_I32_CONST, 16);
+    wset_local(f, 3);
+    wend(f);
+    // newbuf = alloc(cur_len + need + room); copy cur_len bytes
+    wget_local(f, 1);
+    wget_local(f, 2);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 3);
+    wop(f, OP_I32_ADD);
+    wcall(f, k->alloc);
+    wset_local(f, 3); // reuse as newbuf
+    wget_local(f, 3);
+    wget_local(f, 0);
+    wget_local(f, 1);
+    wcall(f, k->copy);
+    wget_local(f, 3);
+    wret(f);
+    wend(f);
+  }
+
+  // $w_mkstr(ptr, len) -> packed: fresh managed string holding the
+  // buffer's bytes (the format accumulator's final step)
+  {
+    static ValType p2i[2] = {VT_I32, VT_I32};
+    static ValType r1l[1] = {VT_I64};
+    k->mkstr = wfunc_new(m, "$w_mkstr", p2i, 2, r1l, 1);
+    WFunc *f = k->mkstr;
+    wlocal(f, VT_I32); // 2: blk
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wcall(f, k->alloc);
+    wset_local(f, 2);
+    // header: rc=1, wrc=0, walker=0 (plain bytes), len
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 1);
+    wmem(f, OP_I32_STORE, 2, 0);
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 0);
+    wmem(f, OP_I32_STORE, 2, 4);
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 0);
+    wmem(f, OP_I32_STORE, 2, 8);
+    wget_local(f, 2);
+    wget_local(f, 1);
+    wmem(f, OP_I32_STORE, 2, 12);
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 0);
+    wget_local(f, 1);
+    wcall(f, k->copy);
+    // packed (data_ptr << 32) | len
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHL);
+    wget_local(f, 1);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop(f, OP_I64_OR);
+    wret(f);
+    wend(f);
+  }
+
   // the float text printer (kernel_float.c)
   extern void kernel_float_emit(WModule * m, Kfns * k);
   kernel_float_emit(m, k);

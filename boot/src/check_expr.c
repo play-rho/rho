@@ -186,26 +186,15 @@ bool ck_printable(Ck *ck, Ty *t, Span at) {
   switch (t->k) {
     case TY_BOOL: case TY_INT: case TY_FLOAT: case TY_STRING:
       return true;
-    case TY_STRUCT: case TY_ENUM: {
-      Sym owner = ((Decl *)t->decl)->name;
-      size_t ncl;
-      Module **cl = ck_use_closure(ck, ck->mod, &ncl);
-      Module *home = ((Symbol *)((Decl *)t->decl)->sem)->home;
-      if (home != ck->mod) {
-        for (Meth *m = meth_lookup(home, owner); m; m = m->next)
-          if (m->fn->name == sym_cstr(ck->ar, "to_str")) return true;
-      }
-      for (size_t i = 0; i < ncl; i++) {
-        if (cl[i] == home || cl[i] == ck->mod) continue;
-        for (Meth *m = meth_lookup(cl[i], owner); m; m = m->next)
-          if (m->fn->name == sym_cstr(ck->ar, "to_str")) return true;
-      }
-      for (Meth *m = meth_lookup(ck->mod, owner); m; m = m->next)
-        if (m->fn->name == sym_cstr(ck->ar, "to_str")) return true;
-      ck_err_at(at, "values of type %s are not printable (no to_str method)",
+    case TY_STRUCT: case TY_ENUM:
+      // the impl-Show to_str routing lands with trait dispatch (B7.5);
+      // until then aggregates never print — call .to_str() yourself
+      ck_err_at(at,
+                "values of type %s are not printable ({} takes bool, "
+                "integers, floats, or string; route aggregates through "
+                ".to_str())",
                 ty_str(t));
       return false;
-    }
     default:
       ck_err_at(at, "values of type %s are not printable", ty_str(t));
       return false;

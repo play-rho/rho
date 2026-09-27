@@ -33,6 +33,9 @@ typedef struct Kfns {
   WFunc *drelease;  // (data ptr) rc -= 1; at 0 run the walker
   WFunc *drop_dispatch; // (walker idx, block) — walkers register later
   WFunc *ftoa;      // (f64, sig) -> packed %.17g/%.9g text
+  WFunc *copy;      // (dst, src, n) byte copy
+  WFunc *grow;      // (buf, cur_len, need) -> buf, the tapered policy
+  WFunc *mkstr;     // (ptr, len) -> packed, fresh managed string
 } Kfns;
 
 void kernel_emit(WModule *m, Kfns *k);

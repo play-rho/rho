@@ -76,6 +76,13 @@ uint32_t local_of(Local *l) {
   return idx;
 }
 
+// a fresh i32 temp (raw pointers/lengths — the accumulator engine)
+uint32_t em_temp_i32(void) {
+  uint32_t idx = (uint32_t)(E.cur.wf->nparams + E.cur.wf->nlocals);
+  wlocal(E.cur.wf, VT_I32);
+  return idx;
+}
+
 // a fresh temp of the given lane
 uint32_t em_temp(Ty *t) {
   uint32_t idx = (uint32_t)(E.cur.wf->nparams + E.cur.wf->nlocals);
@@ -410,9 +417,13 @@ static void emit_binop(Expr *e) {
 }
 
 // write one formatted value to fd; the value is on the stack
-static void emit_print_value(Expr *v, int fd) {
+// Renders one {} value to a packed (ptr<<32|len) string staged in a
+// fresh i64 temp — the shared engine under printf (write) and format
+// (copy into the accumulator).
+static uint32_t render_value_packed(Expr *v) {
   WFunc *f = E.cur.wf;
   Ty *t = v->ty;
+  uint32_t tp = em_temp(&(Ty){.k = TY_STRING});
   if (t->k == TY_INT) {
     uint32_t val = em_stage(v);
     if (lane_of(t) == VT_I32) {
@@ -427,46 +438,27 @@ static void emit_print_value(Expr *v, int fd) {
       wget_local(f, val);
     }
     wcall(f, em_is_signed(t) ? E.k.itoa_i64 : E.k.itoa_u64);
-    // packed on the stack: write (fd, ptr, len)
-    uint32_t p = em_temp(&(Ty){.k = TY_STRING});
-    wset_local(f, p);
-    wop_i32(f, OP_I32_CONST, fd);
-    wget_local(f, p);
-    wop_i64(f, OP_I64_CONST, 32);
-    wop(f, OP_I64_SHR_U);
-    wop(f, OP_I32_WRAP_I64);
-    wget_local(f, p);
-    wop(f, OP_I32_WRAP_I64);
-    wcall(f, E.k.write);
-    return;
+    wset_local(f, tp);
+    return tp;
   }
   if (t->k == TY_STRING) {
-    uint32_t p = em_stage(v);
-    wop_i32(f, OP_I32_CONST, fd);
-    wget_local(f, p);
-    wop_i64(f, OP_I64_CONST, 32);
-    wop(f, OP_I64_SHR_U);
-    wop(f, OP_I32_WRAP_I64);
-    wget_local(f, p);
-    wop(f, OP_I32_WRAP_I64);
-    wcall(f, E.k.write);
-    return;
+    emit_expr(v);
+    wset_local(f, tp);
+    return tp;
   }
   if (t->k == TY_BOOL) {
     uint32_t b = em_stage(v);
     wget_local(f, b);
     wif_void(f);
-    wop_i32(f, OP_I32_CONST, fd);
-    wop_i32(f, OP_I32_CONST, (int32_t)wpool_str(E.m, "true", 4));
-    wop_i32(f, OP_I32_CONST, 4);
-    wcall(f, E.k.write);
+    wop(f, OP_I64_CONST);
+    w_leb_i64(f, (int64_t)(((uint64_t)wpool_str(E.m, "true", 4) << 32) | 4));
+    wset_local(f, tp);
     welse(f);
-    wop_i32(f, OP_I32_CONST, fd);
-    wop_i32(f, OP_I32_CONST, (int32_t)wpool_str(E.m, "false", 5));
-    wop_i32(f, OP_I32_CONST, 5);
-    wcall(f, E.k.write);
+    wop(f, OP_I64_CONST);
+    w_leb_i64(f, (int64_t)(((uint64_t)wpool_str(E.m, "false", 5) << 32) | 5));
+    wset_local(f, tp);
     wend(f);
-    return;
+    return tp;
   }
   if (t->k == TY_FLOAT) {
     // %.17g / %.9g text via the kernel printer; f32 promotes exact
@@ -475,19 +467,133 @@ static void emit_print_value(Expr *v, int fd) {
     if (t->w == FW_F32) wop(f, OP_F64_PROMOTE_F32);
     wop_i32(f, OP_I32_CONST, t->w == FW_F32 ? 9 : 17);
     wcall(f, E.k.ftoa);
-    uint32_t fp = em_temp(&(Ty){.k = TY_STRING});
-    wset_local(f, fp);
-    wop_i32(f, OP_I32_CONST, fd);
-    wget_local(f, fp);
-    wop_i64(f, OP_I64_CONST, 32);
-    wop(f, OP_I64_SHR_U);
-    wop(f, OP_I32_WRAP_I64);
-    wget_local(f, fp);
-    wop(f, OP_I32_WRAP_I64);
-    wcall(f, E.k.write);
-    return;
+    wset_local(f, tp);
+    return tp;
   }
   em_err(v->span, "printing %s lands in a later wave", ty_str(t));
+  return tp;
+}
+
+static void emit_print_value(Expr *v, int fd) {
+  WFunc *f = E.cur.wf;
+  uint32_t tp = render_value_packed(v);
+  wop_i32(f, OP_I32_CONST, fd);
+  wget_local(f, tp);
+  wop_i64(f, OP_I64_CONST, 32);
+  wop(f, OP_I64_SHR_U);
+  wop(f, OP_I32_WRAP_I64);
+  wget_local(f, tp);
+  wop(f, OP_I32_WRAP_I64);
+  wcall(f, E.k.write);
+}
+
+// format(fmt, ...) -> string: one accumulator pass over the segments
+// — literals copy from the pool, rendered values copy from scratch —
+// then $w_mkstr seals the buffer into a fresh managed string. The
+// capacity starts at the literal total + slack and rides $w_grow.
+static void emit_format(Expr *e) {
+  WFunc *f = E.cur.wf;
+  CallArg *args = e->u.call.args;
+  Expr *fmt = args[0].val;
+  const char *s = fmt->u.lstr.v;
+  size_t len = fmt->u.lstr.len;
+  uint32_t buf = em_temp_i32();
+  uint32_t blen = em_temp_i32();
+  uint32_t bcap = em_temp_i32();
+  // literal total decides the initial capacity (deterministic)
+  size_t lit_total = 0;
+  for (size_t i = 0; i < len; i++)
+    if (!(i + 1 < len && s[i] == '{' && s[i + 1] == '}'))
+      lit_total++;
+  wop_i32(f, OP_I32_CONST, (int32_t)(lit_total + 48));
+  wcall(f, E.k.alloc);
+  wset_local(f, buf);
+  wop_i32(f, OP_I32_CONST, 0);
+  wset_local(f, blen);
+  wop_i32(f, OP_I32_CONST, (int32_t)(lit_total + 48));
+  wset_local(f, bcap);
+  size_t ai = 1, i = 0;
+  while (i < len) {
+    if (i + 1 < len && s[i] == '{' && s[i + 1] == '}') {
+      // render the value, then copy its bytes behind the tail
+      uint32_t tp = render_value_packed(args[ai++].val);
+      // ensure(len + low32(tp)): grow, then cap = len + need
+      wget_local(f, blen);
+      wget_local(f, tp);
+      wop(f, OP_I32_WRAP_I64);
+      wop(f, OP_I32_ADD);
+      wget_local(f, bcap);
+      wop(f, OP_I32_GT_U);
+      wif_void(f);
+      wget_local(f, buf);
+      wget_local(f, blen);
+      wget_local(f, tp);
+      wop(f, OP_I32_WRAP_I64);
+      wcall(f, E.k.grow);
+      wset_local(f, buf);
+      wget_local(f, blen);
+      wget_local(f, tp);
+      wop(f, OP_I32_WRAP_I64);
+      wop(f, OP_I32_ADD);
+      wset_local(f, bcap);
+      wend(f);
+      // copy(buf+len, tp.ptr, tp.len); len += tp.len
+      wget_local(f, buf);
+      wget_local(f, blen);
+      wop(f, OP_I32_ADD);
+      wget_local(f, tp);
+      wop_i64(f, OP_I64_CONST, 32);
+      wop(f, OP_I64_SHR_U);
+      wop(f, OP_I32_WRAP_I64);
+      wget_local(f, tp);
+      wop(f, OP_I32_WRAP_I64);
+      wcall(f, E.k.copy);
+      wget_local(f, blen);
+      wget_local(f, tp);
+      wop(f, OP_I32_WRAP_I64);
+      wop(f, OP_I32_ADD);
+      wset_local(f, blen);
+      i += 2;
+      continue;
+    }
+    size_t j = i;
+    while (j < len && !(j + 1 < len && s[j] == '{' && s[j + 1] == '}'))
+      j++;
+    size_t seglen = j - i;
+    uint32_t off = wpool_str(E.m, s + i, seglen);
+    if (seglen > 0) {
+      wget_local(f, blen);
+      wop_i32(f, OP_I32_CONST, (int32_t)seglen);
+      wop(f, OP_I32_ADD);
+      wget_local(f, bcap);
+      wop(f, OP_I32_GT_U);
+      wif_void(f);
+      wget_local(f, buf);
+      wget_local(f, blen);
+      wop_i32(f, OP_I32_CONST, (int32_t)seglen);
+      wcall(f, E.k.grow);
+      wset_local(f, buf);
+      wget_local(f, blen);
+      wop_i32(f, OP_I32_CONST, (int32_t)seglen);
+      wop(f, OP_I32_ADD);
+      wset_local(f, bcap);
+      wend(f);
+      wget_local(f, buf);
+      wget_local(f, blen);
+      wop(f, OP_I32_ADD);
+      wop_i32(f, OP_I32_CONST, (int32_t)off);
+      wop_i32(f, OP_I32_CONST, (int32_t)seglen);
+      wcall(f, E.k.copy);
+      wget_local(f, blen);
+      wop_i32(f, OP_I32_CONST, (int32_t)seglen);
+      wop(f, OP_I32_ADD);
+      wset_local(f, blen);
+    }
+    i = j;
+  }
+  wget_local(f, buf);
+  wget_local(f, blen);
+  wcall(f, E.k.mkstr);
 }
 
 static void emit_printf(Expr *e, int fd) {
@@ -550,6 +656,10 @@ static void emit_call(Expr *e) {
     uintptr_t id = (uintptr_t)s->p;
     if (id == 1) {
       emit_printf(e, 1);
+      return;
+    }
+    if (id == 2) {
+      emit_format(e);
       return;
     }
     if (id == 3) {
@@ -619,6 +729,16 @@ static void emit_call(Expr *e) {
     if (n == sym_cstr(E.ar, "len")) {
       emit_expr(e->u.call.args[0].val);
       wop(f, OP_I32_WRAP_I64); // packed length half
+      return;
+    }
+    if (n == sym_cstr(E.ar, "__f32_text") ||
+        n == sym_cstr(E.ar, "__f64_text")) {
+      // kernel float text: %.9g / %.17g (f32 promotes exact)
+      bool f32 = n == sym_cstr(E.ar, "__f32_text");
+      emit_expr(e->u.call.args[0].val);
+      if (f32) wop(f, OP_F64_PROMOTE_F32);
+      wop_i32(f, OP_I32_CONST, f32 ? 9 : 17);
+      wcall(f, E.k.ftoa);
       return;
     }
     em_err(e->span, "intrinsic '%s' not emittable in this wave", n);

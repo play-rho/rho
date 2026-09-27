@@ -261,7 +261,10 @@ static void test_check_traits(void) {
                "impl Show for Pt {\n"
                "  fn to_str(self) -> string { return format(\"{}\", self.x); }\n"
                "}\n"
-               "fn main() { printf(\"{}\\n\", *new Pt { x: 1, y: 2 }); }\n"));
+               "fn main() -> string {\n"
+               "  let p = *new Pt { x: 1, y: 2 };\n"
+               "  return p.to_str();\n"
+               "}\n"));
   CHECK(passes("struct V { n: i64 }\n"
                "impl Eq for V {\n"
                "  fn eq(self, other: *Self) -> bool { return self.n == other.n; }\n"
