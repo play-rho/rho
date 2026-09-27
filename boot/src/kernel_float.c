@@ -229,7 +229,8 @@ static WFunc *fl_shl(WModule *m, WFunc *k_slide) {
   return f;
 }
 
-// $w_fl_divmod10(p, words) -> i32 digit (quotient in place)
+// $w_fl_divmod10(p, words) -> i32 digit (quotient in place); the
+// long division walks from the MOST significant word down
 static WFunc *fl_divmod10(WModule *m) {
   static ValType p2i[2] = {VT_I32, VT_I32};
   static ValType r1i[1] = {VT_I32};
@@ -239,8 +240,14 @@ static WFunc *fl_divmod10(WModule *m) {
   wlocal(f, VT_I64); // 4: cur
   wop_i64(f, OP_I64_CONST, 0);
   wset_local(f, 2);
-  wop_i32(f, OP_I32_CONST, 0);
+  wget_local(f, 1);
+  wop_i32(f, OP_I32_CONST, 1);
+  wop(f, OP_I32_SUB);
   wset_local(f, 3);
+  wget_local(f, 3);
+  wop_i32(f, OP_I32_CONST, 0);
+  wop(f, OP_I32_GE_S);
+  wif_void(f);
   wloop(f);
   wget_local(f, 2);
   wop_i64(f, OP_I64_CONST, 32);
@@ -270,12 +277,13 @@ static WFunc *fl_divmod10(WModule *m) {
   wset_local(f, 2);
   wget_local(f, 3);
   wop_i32(f, OP_I32_CONST, 1);
-  wop(f, OP_I32_ADD);
+  wop(f, OP_I32_SUB);
   wset_local(f, 3);
   wget_local(f, 3);
-  wget_local(f, 1);
-  wop(f, OP_I32_LT_U);
+  wop_i32(f, OP_I32_CONST, 0);
+  wop(f, OP_I32_GE_S);
   wbr_if(f, 0);
+  wend(f);
   wend(f);
   wget_local(f, 2);
   wop(f, OP_I32_WRAP_I64);
@@ -505,6 +513,8 @@ static WFunc *fl_round(WModule *m) {
   wget_local(f, 0);
   wget_local(f, 5);
   wop(f, OP_I32_ADD);
+  wop_i32(f, OP_I32_CONST, 1);
+  wop(f, OP_I32_ADD);
   wmem(f, OP_I32_LOAD8_U, 0, 0);
   wop_i32(f, OP_I32_CONST, 47);
   wop(f, OP_I32_SUB);
@@ -516,6 +526,8 @@ static WFunc *fl_round(WModule *m) {
   wget_local(f, 0);
   wget_local(f, 5);
   wop(f, OP_I32_ADD);
+  wop_i32(f, OP_I32_CONST, 1);
+  wop(f, OP_I32_ADD);
   wget_local(f, 7);
   wop_i32(f, OP_I32_CONST, 48);
   wop(f, OP_I32_ADD);
@@ -525,6 +537,8 @@ static WFunc *fl_round(WModule *m) {
   wend(f);
   wget_local(f, 0);
   wget_local(f, 5);
+  wop(f, OP_I32_ADD);
+  wop_i32(f, OP_I32_CONST, 1);
   wop(f, OP_I32_ADD);
   wop_i32(f, OP_I32_CONST, 48);
   wmem(f, OP_I32_STORE8, 0, 0);
@@ -701,6 +715,14 @@ static WFunc *fl_digits(WModule *m, WFunc *k_zero, WFunc *k_iszero,
   wbr_if(f, 0);
   wend(f);
   wend(f);
+  wend(f);
+  // nd = min(nd, sig)
+  wget_local(f, 7);
+  wget_local(f, 2);
+  wop(f, OP_I32_GT_U);
+  wif_void(f);
+  wget_local(f, 2);
+  wset_local(f, 7);
   wend(f);
   welse(f);
   // ---------------- fractional path
@@ -917,6 +939,7 @@ static WFunc *fl_digits(WModule *m, WFunc *k_zero, WFunc *k_iszero,
   wop_i32(f, OP_I32_CONST, FL_BIG);
   wget_local(f, 4);
   wcall(f, k_iszero);
+  wop(f, OP_I32_EQZ);
   wset_local(f, 10);
   wend(f);
   wget_local(f, 7);
@@ -1111,6 +1134,14 @@ static WFunc *fl_assemble(WModule *m) {
   wget_local(f, 4);
   wop(f, OP_I32_SUB);
   wset_local(f, 4);
+  welse(f);
+  wget_local(f, 6);
+  wop_i32(f, OP_I32_CONST, 0x2B); // '+'
+  wmem(f, OP_I32_STORE8, 0, 0);
+  wget_local(f, 6);
+  wop_i32(f, OP_I32_CONST, 1);
+  wop(f, OP_I32_ADD);
+  wset_local(f, 6);
   wend(f);
   wop_i32(f, OP_I32_CONST, 0x500);
   wset_local(f, 7);
@@ -1144,6 +1175,19 @@ static WFunc *fl_assemble(WModule *m) {
   wop(f, OP_I32_EQZ);
   wbr_if(f, 0);
   wend(f);
+  wend(f);
+  wget_local(f, 8);
+  wop_i32(f, OP_I32_CONST, 1);
+  wop(f, OP_I32_EQ);
+  wif_void(f);
+  // single exponent digit: prepend '0'
+  wget_local(f, 6);
+  wop_i32(f, OP_I32_CONST, 0x30);
+  wmem(f, OP_I32_STORE8, 0, 0);
+  wget_local(f, 6);
+  wop_i32(f, OP_I32_CONST, 1);
+  wop(f, OP_I32_ADD);
+  wset_local(f, 6);
   wend(f);
   wget_local(f, 8);
   wop(f, OP_I32_EQZ);
@@ -1393,7 +1437,7 @@ static WFunc *fl_assemble(WModule *m) {
   // case 3: X >= nd — all digits, zeros, then ".0"
   wget_local(f, 3);
   wget_local(f, 2);
-  wop(f, OP_I32_GE_U);
+  wop(f, OP_I32_GE_S);
   wif_void(f);
   wop_i32(f, OP_I32_CONST, 0);
   wset_local(f, 7);
@@ -1624,7 +1668,7 @@ void kernel_float_emit(WModule *m, Kfns *k) {
   wop_i32(f, OP_I32_CONST, 0x30);
   wmem(f, OP_I32_STORE8, 0, 0);
   wop_i32(f, OP_I32_CONST, FL_OUT + 2);
-  wop_i32(f, OP_I32_CONST, 0x30);
+  wop_i32(f, OP_I32_CONST, 0x2E);
   wmem(f, OP_I32_STORE8, 0, 0);
   wop_i32(f, OP_I32_CONST, FL_OUT + 1);
   wop_i32(f, OP_I32_CONST, 0x30);
@@ -1681,4 +1725,34 @@ void kernel_float_emit(WModule *m, Kfns *k) {
   wget_local(f, 1);
   wcall(f, k_asm);
   wend(f);
+}
+
+// debug hook: hand out the $w_fl_digits handle
+void kernel_float_debug_digits(WModule *m, WFunc **out) {
+  WFunc *k_zero = fl_zero(m);
+  WFunc *k_iszero = fl_iszero(m);
+  WFunc *k_slide = fl_slide(m);
+  WFunc *k_shl = fl_shl(m, k_slide);
+  WFunc *k_divmod = fl_divmod10(m);
+  WFunc *k_digit = fl_digit(m);
+  *out = fl_digits(m, k_zero, k_iszero, k_shl, k_divmod, k_digit);
+}
+
+// debug hook: hand out the $w_fl_round handle
+void kernel_float_debug_round(WModule *m, WFunc **out) { *out = fl_round(m); }
+
+// debug hook: hand out shl + slide handles
+void kernel_float_debug_shl(WModule *m, WFunc **shl, WFunc **slide) {
+  WFunc *sd = fl_slide(m);
+  *slide = sd;
+  *shl = fl_shl(m, sd);
+}
+
+// debug hook: hand out the digit helper
+void kernel_float_debug_digit(WModule *m, WFunc **out) { *out = fl_digit(m); }
+
+// debug hook: hand out divmod + iszero
+void kernel_float_debug_divmod(WModule *m, WFunc **dm, WFunc **iz) {
+  *dm = fl_divmod10(m);
+  *iz = fl_iszero(m);
 }

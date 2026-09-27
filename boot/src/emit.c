@@ -158,6 +158,15 @@ static void get_sext(Ty *t, uint32_t i) {
 static void emit_div_rem(Expr *e) {
   Ty *t = e->u.bin.l->ty;
   WFunc *f = E.cur.wf;
+  if (t->k == TY_FLOAT) {
+    // IEEE: no traps — /0.0 is ±inf or NaN
+    uint32_t r = em_stage(e->u.bin.r);
+    uint32_t l = em_stage(e->u.bin.l);
+    wget_local(f, l);
+    wget_local(f, r);
+    wop(f, t->w == FW_F32 ? OP_F32_DIV : OP_F64_DIV);
+    return;
+  }
   uint32_t r = em_stage(e->u.bin.r);
   uint32_t l = em_stage(e->u.bin.l);
   // zero divisor is a defined panic
@@ -950,6 +959,11 @@ static void emit_stmt_chain(Stmt *s) {
           case OP_SUB: wop(f, lane == VT_I64 ? OP_I64_SUB : lane == VT_F32 ? OP_F32_SUB : lane == VT_F64 ? OP_F64_SUB : OP_I32_SUB); break;
           case OP_MUL: wop(f, lane == VT_I64 ? OP_I64_MUL : lane == VT_F32 ? OP_F32_MUL : lane == VT_F64 ? OP_F64_MUL : OP_I32_MUL); break;
           case OP_DIV: case OP_MOD: {
+            if (t->k == TY_FLOAT) {
+              // IEEE division never traps; [old, r] already staged
+              wop(f, t->w == FW_F32 ? OP_F32_DIV : OP_F64_DIV);
+              break;
+            }
             // zero check first
             wget_local(f, r);
             if (lane == VT_I64) wop(f, OP_I64_EQZ);

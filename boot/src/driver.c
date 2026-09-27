@@ -109,6 +109,379 @@ int cmd_check_real(int argc, char **argv) {
 // the result plus the digits cells and string for debugging
 #include "wasm.h"
 #include "kernel.h"
+// debug: run $w_fl_digits directly (mant, e, sig) and dump the
+// cells + digit string, isolating the digits stage
+extern void kernel_float_debug_digits(WModule * m, WFunc ** digits);
+int cmd_debug_fcells(int argc, char **argv) {
+  if (argc < 1) return 2;
+  uint64_t bits = strtoull(argv[0], NULL, 16);
+  int sig = argc > 1 ? atoi(argv[1]) : 17;
+  uint64_t mant = bits & 0xFFFFFFFFFFFFF;
+  int expb = (int)((bits >> 52) & 0x7FF);
+  int e = expb ? expb - 1075 : -1074;
+  if (expb) mant |= 1ULL << 52;
+  Arena *ar = arena_new();
+  WModule *m = wmod_new(ar);
+  Kfns k;
+  kernel_emit(m, &k);
+  extern void em_finalize_drop_dispatch(Kfns * kf);
+  em_finalize_drop_dispatch(&k);
+  WFunc *dig = NULL;
+  kernel_float_debug_digits(m, &dig);
+  static ValType no_params[1];
+  WFunc *t = wfunc_new(m, "$t", no_params, 0, NULL, 0);
+  wop(t, OP_I64_CONST);
+  w_leb_i64(t, (int64_t)mant);
+  wop_i32(t, OP_I32_CONST, e);
+  wop_i32(t, OP_I32_CONST, sig);
+  wcall(t, dig);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x2A0);
+  wop_i32(t, OP_I32_CONST, 16);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x600);
+  wop_i32(t, OP_I32_CONST, 25);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 0);
+  wcall(t, k.exit);
+  wunreachable(t);
+  wend(t);
+  wmod_set_start(m, t);
+  Buf out;
+  buf_init(&out);
+  size_t len = wmod_serialize(m, &out);
+  uint8_t *img = malloc(len ? len : 1);
+  if (len) memcpy(img, out.p, len);
+  buf_free(&out);
+  FILE *dbg = fopen("/tmp/dbg.wasm", "wb");
+  if (dbg) { fwrite(img, 1, len, dbg); fclose(dbg); }
+  return interp_run(img, len);
+}
+
+// debug: digits + round (no assemble); dump cells and S
+extern void kernel_float_debug_digits(WModule * m, WFunc ** digits);
+extern void kernel_float_debug_round(WModule * m, WFunc ** round);
+int cmd_debug_fround(int argc, char **argv) {
+  if (argc < 1) return 2;
+  uint64_t bits = strtoull(argv[0], NULL, 16);
+  int sig = argc > 1 ? atoi(argv[1]) : 17;
+  uint64_t mant = bits & 0xFFFFFFFFFFFFF;
+  int expb = (int)((bits >> 52) & 0x7FF);
+  int e = expb ? expb - 1075 : -1074;
+  if (expb) mant |= 1ULL << 52;
+  Arena *ar = arena_new();
+  WModule *m = wmod_new(ar);
+  Kfns k;
+  kernel_emit(m, &k);
+  extern void em_finalize_drop_dispatch(Kfns * kf);
+  em_finalize_drop_dispatch(&k);
+  WFunc *dig = NULL, *rnd = NULL;
+  kernel_float_debug_digits(m, &dig);
+  kernel_float_debug_round(m, &rnd);
+  static ValType no_params[1];
+  WFunc *t = wfunc_new(m, "$t", no_params, 0, NULL, 0);
+  wop(t, OP_I64_CONST);
+  w_leb_i64(t, (int64_t)mant);
+  wop_i32(t, OP_I32_CONST, e);
+  wop_i32(t, OP_I32_CONST, sig);
+  wcall(t, dig);
+  // dump S right after digits (before round)
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x600);
+  wop_i32(t, OP_I32_CONST, 25);
+  wcall(t, k.write);
+  // round(FL_S, nd-cell, sig, N-cell, sticky-cell)
+  wop_i32(t, OP_I32_CONST, 0x600);
+  wop_i32(t, OP_I32_CONST, 0x2A0);
+  wmem(t, OP_I32_LOAD, 2, 0);
+  wop_i32(t, OP_I32_CONST, sig);
+  wop_i32(t, OP_I32_CONST, 0x2A8);
+  wmem(t, OP_I32_LOAD, 2, 0);
+  wop_i32(t, OP_I32_CONST, 0x2AC);
+  wmem(t, OP_I32_LOAD, 2, 0);
+  wcall(t, rnd);
+  wop_i32(t, OP_I32_CONST, 0x2A0);
+  wmem(t, OP_I32_STORE, 2, 0);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x2A0);
+  wop_i32(t, OP_I32_CONST, 16);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x600);
+  wop_i32(t, OP_I32_CONST, 25);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 0);
+  wcall(t, k.exit);
+  wunreachable(t);
+  wend(t);
+  wmod_set_start(m, t);
+  Buf out;
+  buf_init(&out);
+  size_t len = wmod_serialize(m, &out);
+  uint8_t *img = malloc(len ? len : 1);
+  if (len) memcpy(img, out.p, len);
+  buf_free(&out);
+  FILE *dbg = fopen("/tmp/dbg.wasm", "wb");
+  if (dbg) { fwrite(img, 1, len, dbg); fclose(dbg); }
+  return interp_run(img, len);
+}
+
+// debug: mant at FL_BIG (zeroed inline), shl(FL_BIG, 39, e), dump
+extern void kernel_float_debug_shl(WModule * m, WFunc ** shl, WFunc ** slide);
+int cmd_debug_fshl(int argc, char **argv) {
+  if (argc < 1) return 2;
+  uint64_t bits = strtoull(argv[0], NULL, 16);
+  uint64_t mant = bits & 0xFFFFFFFFFFFFF;
+  int expb = (int)((bits >> 52) & 0x7FF);
+  int e = expb ? expb - 1075 : -1074;
+  if (expb) mant |= 1ULL << 52;
+  Arena *ar = arena_new();
+  WModule *m = wmod_new(ar);
+  Kfns k;
+  kernel_emit(m, &k);
+  extern void em_finalize_drop_dispatch(Kfns * kf);
+  em_finalize_drop_dispatch(&k);
+  WFunc *shl = NULL, *slide = NULL;
+  kernel_float_debug_shl(m, &shl, &slide);
+  static ValType no_params[1];
+  WFunc *t = wfunc_new(m, "$t", no_params, 0, NULL, 0);
+  wlocal(t, VT_I32); // 0: i
+  // zero 40 words
+  wop_i32(t, OP_I32_CONST, 0);
+  wset_local(t, 0);
+  wloop(t);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 2);
+  wop(t, OP_I32_SHL);
+  wop(t, OP_I32_ADD);
+  wop_i32(t, OP_I32_CONST, 0);
+  wmem(t, OP_I32_STORE, 2, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop(t, OP_I32_ADD);
+  wset_local(t, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 40);
+  wop(t, OP_I32_LT_U);
+  wbr_if(t, 0);
+  wend(t);
+  // mant words
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wop(t, OP_I64_CONST);
+  w_leb_i64(t, (int64_t)mant);
+  wmem(t, OP_I64_STORE, 3, 0);
+  // shl(FL_BIG, 39, e)
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wop_i32(t, OP_I32_CONST, 39);
+  wop_i32(t, OP_I32_CONST, e);
+  wcall(t, shl);
+  // dump
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wop_i32(t, OP_I32_CONST, 160);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 0);
+  wcall(t, k.exit);
+  wunreachable(t);
+  wend(t);
+  wmod_set_start(m, t);
+  Buf out;
+  buf_init(&out);
+  size_t len = wmod_serialize(m, &out);
+  uint8_t *img = malloc(len ? len : 1);
+  if (len) memcpy(img, out.p, len);
+  buf_free(&out);
+  FILE *dbg = fopen("/tmp/dbg.wasm", "wb");
+  if (dbg) { fwrite(img, 1, len, dbg); fclose(dbg); }
+  return interp_run(img, len);
+}
+
+// debug: seed F at FL_BIG, pull N digits, dump words + digits
+extern void kernel_float_debug_digit(WModule * m, WFunc ** digit);
+int cmd_debug_fdigit(int argc, char **argv) {
+  if (argc < 3) {
+    fprintf(stderr, "usage: debug-fdigit <mant-hex> <fbits> <npulls>\n");
+    return 2;
+  }
+  uint64_t mantv = strtoull(argv[0], NULL, 16);
+  int fbits = atoi(argv[1]);
+  int pulls = atoi(argv[2]);
+  int words = (fbits >> 5) + 1;
+  Arena *ar = arena_new();
+  WModule *m = wmod_new(ar);
+  Kfns k;
+  kernel_emit(m, &k);
+  extern void em_finalize_drop_dispatch(Kfns * kf);
+  em_finalize_drop_dispatch(&k);
+  WFunc *dig = NULL;
+  kernel_float_debug_digit(m, &dig);
+  static ValType no_params[1];
+  WFunc *t = wfunc_new(m, "$t", no_params, 0, NULL, 0);
+  wlocal(t, VT_I32); // 0: i
+  wlocal(t, VT_I32); // 1: digit accumulator (4 digits per byte-ish)
+  // zero words+2
+  wop_i32(t, OP_I32_CONST, 0);
+  wset_local(t, 0);
+  wloop(t);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 2);
+  wop(t, OP_I32_SHL);
+  wop(t, OP_I32_ADD);
+  wop_i32(t, OP_I32_CONST, 0);
+  wmem(t, OP_I32_STORE, 2, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop(t, OP_I32_ADD);
+  wset_local(t, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, words + 2);
+  wop(t, OP_I32_LT_U);
+  wbr_if(t, 0);
+  wend(t);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wop(t, OP_I64_CONST);
+  w_leb_i64(t, (int64_t)mantv);
+  wmem(t, OP_I64_STORE, 3, 0);
+  // pull `pulls` digits; write each as a byte at 0x500+i
+  wop_i32(t, OP_I32_CONST, 0);
+  wset_local(t, 0);
+  wloop(t);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wop_i32(t, OP_I32_CONST, words);
+  wop_i32(t, OP_I32_CONST, fbits);
+  wcall(t, dig);
+  wset_local(t, 1);
+  wop_i32(t, OP_I32_CONST, 0x500);
+  wget_local(t, 0);
+  wop(t, OP_I32_ADD);
+  wget_local(t, 1);
+  wop_i32(t, OP_I32_CONST, 48);
+  wop(t, OP_I32_ADD);
+  wmem(t, OP_I32_STORE8, 0, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop(t, OP_I32_ADD);
+  wset_local(t, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, pulls);
+  wop(t, OP_I32_LT_U);
+  wbr_if(t, 0);
+  wend(t);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x500);
+  wop_i32(t, OP_I32_CONST, pulls);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wop_i32(t, OP_I32_CONST, (words + 2) * 4);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 0);
+  wcall(t, k.exit);
+  wunreachable(t);
+  wend(t);
+  wmod_set_start(m, t);
+  Buf out;
+  buf_init(&out);
+  size_t len = wmod_serialize(m, &out);
+  uint8_t *img = malloc(len ? len : 1);
+  if (len) memcpy(img, out.p, len);
+  buf_free(&out);
+  FILE *dbg = fopen("/tmp/dbg.wasm", "wb");
+  if (dbg) { fwrite(img, 1, len, dbg); fclose(dbg); }
+  return interp_run(img, len);
+}
+
+// debug: value at FL_BIG, divmod pulls, dump digits + words
+extern void kernel_float_debug_divmod(WModule * m, WFunc ** dm, WFunc ** iz);
+int cmd_debug_fdmod(int argc, char **argv) {
+  if (argc < 2) {
+    fprintf(stderr, "usage: debug-fdmod <value-hex> <npulls> [words]\n");
+    return 2;
+  }
+  uint64_t value = strtoull(argv[0], NULL, 16);
+  int pulls = atoi(argv[1]);
+  int words = argc > 2 ? atoi(argv[2]) : 39;
+  Arena *ar = arena_new();
+  WModule *m = wmod_new(ar);
+  Kfns k;
+  kernel_emit(m, &k);
+  extern void em_finalize_drop_dispatch(Kfns * kf);
+  em_finalize_drop_dispatch(&k);
+  WFunc *dm = NULL, *iz = NULL;
+  kernel_float_debug_divmod(m, &dm, &iz);
+  static ValType no_params[1];
+  WFunc *t = wfunc_new(m, "$t", no_params, 0, NULL, 0);
+  wlocal(t, VT_I32); // 0: i
+  wlocal(t, VT_I32); // 1: digit temp
+  wop_i32(t, OP_I32_CONST, 0);
+  wset_local(t, 0);
+  wloop(t);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 2);
+  wop(t, OP_I32_SHL);
+  wop(t, OP_I32_ADD);
+  wop_i32(t, OP_I32_CONST, 0);
+  wmem(t, OP_I32_STORE, 2, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop(t, OP_I32_ADD);
+  wset_local(t, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 40);
+  wop(t, OP_I32_LT_U);
+  wbr_if(t, 0);
+  wend(t);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wop(t, OP_I64_CONST);
+  w_leb_i64(t, (int64_t)value);
+  wmem(t, OP_I64_STORE, 3, 0);
+  wop_i32(t, OP_I32_CONST, 0);
+  wset_local(t, 0);
+  wloop(t);
+  wop_i32(t, OP_I32_CONST, 0x200);
+  wop_i32(t, OP_I32_CONST, words);
+  wcall(t, dm);
+  wset_local(t, 1);
+  wop_i32(t, OP_I32_CONST, 0x500);
+  wget_local(t, 0);
+  wop(t, OP_I32_ADD);
+  wget_local(t, 1);
+  wop_i32(t, OP_I32_CONST, 48);
+  wop(t, OP_I32_ADD);
+  wmem(t, OP_I32_STORE8, 0, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop(t, OP_I32_ADD);
+  wset_local(t, 0);
+  wget_local(t, 0);
+  wop_i32(t, OP_I32_CONST, pulls);
+  wop(t, OP_I32_LT_U);
+  wbr_if(t, 0);
+  wend(t);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x500);
+  wop_i32(t, OP_I32_CONST, pulls);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 0);
+  wcall(t, k.exit);
+  wunreachable(t);
+  wend(t);
+  wmod_set_start(m, t);
+  Buf out;
+  buf_init(&out);
+  size_t len = wmod_serialize(m, &out);
+  uint8_t *img = malloc(len ? len : 1);
+  if (len) memcpy(img, out.p, len);
+  buf_free(&out);
+  FILE *dbg = fopen("/tmp/dbg.wasm", "wb");
+  if (dbg) { fwrite(img, 1, len, dbg); fclose(dbg); }
+  return interp_run(img, len);
+}
+
 int cmd_debug_ftoa(int argc, char **argv) {
   if (argc < 1) {
     fprintf(stderr, "usage: debug-ftoa <16-hex-bits> [sig]\n");
@@ -142,15 +515,6 @@ int cmd_debug_ftoa(int argc, char **argv) {
   wget_local(t, p);
   wop(t, OP_I32_WRAP_I64);
   wcall(t, k.write);
-  wop_i32(t, OP_I32_CONST, 1);
-  wop_i32(t, OP_I32_CONST, 0x2A0);
-  wop_i32(t, OP_I32_CONST, 16);
-  wcall(t, k.write);
-  wop_i32(t, OP_I32_CONST, 1);
-  wop_i32(t, OP_I32_CONST, 0x600);
-  wop_i32(t, OP_I32_CONST, 25);
-  wcall(t, k.write);
-  wop_i32(t, OP_I32_CONST, 0);
   wcall(t, k.exit);
   wunreachable(t);
   wend(t);
@@ -235,5 +599,7 @@ int cmd_run_real(int argc, char **argv) {
   int rc = 0;
   uint8_t *img = compile_file(ar, argv[0], &len, &rc);
   if (rc || !img) return rc;
+  FILE *dbg = fopen("/tmp/dbg.wasm", "wb");
+  if (dbg) { fwrite(img, 1, len, dbg); fclose(dbg); }
   return interp_run(img, len);
 }

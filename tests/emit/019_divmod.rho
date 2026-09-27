@@ -1,0 +1,35 @@
+// out: loc=3
+// out: floc=1.75
+// out: fld=6.2000000000000002
+// out: elem=2
+// out: mod=3
+// out: fmod=1.25
+// exit: 0
+
+struct P { v: f64 }
+
+fn main() -> i32 {
+  // local int compound div
+  let mut a = 7;
+  a /= 2;
+  printf("loc={}\n", a);
+  // local float compound div
+  let mut b = 3.5;
+  b /= 2.0;
+  printf("floc={}\n", b);
+  // field compound div (float)
+  let mut p = new P { v: 12.4 };
+  p.v /= 2.0;
+  printf("fld={}\n", p.v);
+  // element compound div (int)
+  let mut arr = [4, 7];
+  arr[0] /= 2;
+  printf("elem={}\n", arr[0]);
+  // int mod
+  let mut m = 7;
+  m %= 4;
+  printf("mod={}\n", m);
+  // float plain div then print
+  printf("fmod={}\n", 5.0 / 4.0);
+  return 0;
+}

@@ -558,7 +558,7 @@ void emit_stmt_chain_agg(Stmt *s) {
       } else {
         // compound: load old, op value, store back through a temp
         uint32_t p = em_stage(base);
-        uint32_t addr = em_temp(t->ty);
+        uint32_t addr = em_temp(ty_int(IW_I32)); // addresses are i32
         wget_local(f, p);
         wop_i32(f, OP_I32_CONST, (int32_t)off);
         wop(f, OP_I32_ADD);
@@ -583,9 +583,40 @@ void emit_stmt_chain_agg(Stmt *s) {
             em_shift_operands(ft, s->u.assign.op, lt2, rt2);
             break;
           }
-          case OP_DIV: case OP_MOD:
-            em_err(s->span, "compound div/mod stores land in the next cut");
+          case OP_DIV: case OP_MOD: {
+            // stage [old, r], zero-check r, divide, restore
+            uint32_t rt3 = em_temp(ft);
+            uint32_t lt3 = em_temp(ft);
+            wset_local(f, rt3);
+            wset_local(f, lt3);
+            if (ft->k == TY_FLOAT) {
+              wget_local(f, lt3);
+              wget_local(f, rt3);
+              wop(f, ft->w == FW_F32 ? OP_F32_DIV : OP_F64_DIV);
+              break;
+            }
+            wget_local(f, rt3);
+            if (lane == VT_I64) wop(f, OP_I64_EQZ);
+            else wop(f, OP_I32_EQZ);
+            wif_void(f);
+            wop(f, OP_I64_CONST);
+            {
+              uint32_t off = wpool_str(E.m, "division by zero", 16);
+              w_leb_i64(f, (int64_t)(((uint64_t)off << 32) | 16));
+            }
+            wcall(f, E.k.panic);
+            wunreachable(f);
+            wend(f);
+            wget_local(f, lt3);
+            wget_local(f, rt3);
+            bool sg = em_is_signed(ft);
+            wop(f, lane == VT_I64
+                       ? (s->u.assign.op == OP_DIV ? (sg ? OP_I64_DIV_S : OP_I64_DIV_U)
+                                                   : (sg ? OP_I64_REM_S : OP_I64_REM_U))
+                       : (s->u.assign.op == OP_DIV ? (sg ? OP_I32_DIV_S : OP_I32_DIV_U)
+                                                   : (sg ? OP_I32_REM_S : OP_I32_REM_U)));
             break;
+          }
           default:
             em_err(s->span, "compound store op lands in the next cut");
         }

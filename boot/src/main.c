@@ -10,6 +10,11 @@ int cmd_run(int argc, char **argv);
 int cmd_test(int argc, char **argv);
 int cmd_dump_ast(int argc, char **argv);
 int cmd_debug_ftoa(int argc, char **argv);
+int cmd_debug_fcells(int argc, char **argv);
+int cmd_debug_fround(int argc, char **argv);
+int cmd_debug_fshl(int argc, char **argv);
+int cmd_debug_fdigit(int argc, char **argv);
+int cmd_debug_fdmod(int argc, char **argv);
 int cmd_pkg(int argc, char **argv);
 
 static void usage(FILE *out) {
@@ -48,6 +53,11 @@ int main(int argc, char **argv) {
   else if (strcmp(verb, "pkg") == 0) rc = cmd_pkg(argc - 2, argv + 2);
   else if (strcmp(verb, "dump-ast") == 0) rc = cmd_dump_ast(argc - 2, argv + 2);
   else if (strcmp(verb, "debug-ftoa") == 0) rc = cmd_debug_ftoa(argc - 2, argv + 2);
+  else if (strcmp(verb, "debug-fcells") == 0) rc = cmd_debug_fcells(argc - 2, argv + 2);
+  else if (strcmp(verb, "debug-fround") == 0) rc = cmd_debug_fround(argc - 2, argv + 2);
+  else if (strcmp(verb, "debug-fshl") == 0) rc = cmd_debug_fshl(argc - 2, argv + 2);
+  else if (strcmp(verb, "debug-fdigit") == 0) rc = cmd_debug_fdigit(argc - 2, argv + 2);
+  else if (strcmp(verb, "debug-fdmod") == 0) rc = cmd_debug_fdmod(argc - 2, argv + 2);
   else {
     fprintf(stderr, "error: unknown verb '%s'\n", verb);
     usage(stderr);

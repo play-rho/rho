@@ -434,6 +434,10 @@ void emit_stmt_slice(Stmt *s) {
     case OP_OR: wop(f, lane == VT_I64 ? OP_I64_OR : OP_I32_OR); break;
     case OP_XOR: wop(f, lane == VT_I64 ? OP_I64_XOR : OP_I32_XOR); break;
     case OP_DIV: case OP_MOD: {
+      if (et->k == TY_FLOAT) {
+        wop(f, lane == VT_F32 ? OP_F32_DIV : OP_F64_DIV);
+        break;
+      }
       wget_local(f, r);
       if (lane == VT_I64) wop(f, OP_I64_EQZ);
       else wop(f, OP_I32_EQZ);
