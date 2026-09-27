@@ -7,6 +7,8 @@
 
 #include "emit_i.h"
 
+void em_emit_star_new(Expr *e);
+
 static Ck g_emck; // arena-bearing context for ck_field_type_at
 
 void em_init_ck(Arena *ar, ModGraph *g) {
@@ -57,7 +59,7 @@ ValType agg_slot_lane(Ty *t, size_t slot) {
     size_t n = agg_is_aggregate(ft) ? agg_slot_count(ft) : 1;
     if (slot < at + n)
       return agg_is_aggregate(ft) ? agg_slot_lane(ft, slot - at) : lane_of(ft);
-    at += n;
+  (void)n;
   }
   return VT_I32;
 }
@@ -447,10 +449,10 @@ void emit_expr_agg(Expr *e) {
       Ty *t = e->ty; // *T
       Ty *elem = t->elem;
       if (e->u.new_.deref) {
-        // *new T{...}: construct then copy the payload into a slot
-        // block (the box stays owned by the expression)
-        em_err(e->span, "*new lands with the value-copy wave");
+        em_emit_star_new(e);
+        break;
       }
+
       size_t size = agg_payload_size(elem) + HDR_SIZE;
       // align size to 8 for stable blocks
       size = (size + 7) & ~(size_t)7;
@@ -656,6 +658,137 @@ void em_release_local(Local *l) {
     em_release_value_slots(l->ty, em_struct_local(l));
   } else {
     em_keep_local(l->ty, local_of(l), false);
+  }
+}
+
+// *new T{...}: construct the box, copy the payload into N result
+// slots (managed fields retained for the value's own ownership),
+// then release the transient box
+void em_emit_star_new(Expr *e) {
+  WFunc *f = E.cur.wf;
+  Ty *t = e->ty; // *T
+  Ty *elem = t->elem;
+
+      // *new T{...}: construct the box, copy the payload into N
+      // result slots (retaining managed fields — the value co-
+      // owns them), then release the transient box
+      size_t size = agg_payload_size(elem) + HDR_SIZE;
+      size = (size + 7) & ~(size_t)7;
+      wop_i32(f, OP_I32_CONST, (int32_t)size);
+      wcall(f, E.k.alloc);
+      uint32_t p = em_temp(t);
+      wset_local(f, p);
+      wget_local(f, p);
+      wop_i32(f, OP_I32_CONST, 1);
+      wmem(f, OP_I32_STORE, 2, 0);
+      wget_local(f, p);
+      wop_i32(f, OP_I32_CONST, 0);
+      wmem(f, OP_I32_STORE, 2, 4);
+      wget_local(f, p);
+      wop_i32(f, OP_I32_CONST, (int32_t)em_drop_walker(elem));
+      wmem(f, OP_I32_STORE, 2, 8);
+      Decl *d2 = elem->decl;
+      for (size_t i = 0; i < e->u.new_.nfields; i++) {
+    Sym fname = e->u.new_.fields[i].name;
+    size_t fi = (size_t)-1;
+    for (size_t kk = 0; kk < d2->u.str.nfields; kk++)
+      if (d2->u.str.fields[kk].name == fname) fi = kk;
+    if (fi == (size_t)-1)
+      em_err(e->span, "internal: unknown field in *new");
+    Ty *ft = em_field_type(elem, fi);
+    size_t off = field_heap_offset(elem, fi, NULL) + HDR_SIZE;
+    uint32_t a = em_temp(ty_int(IW_I32));
+    wget_local(f, p);
+    wop_i32(f, OP_I32_CONST, (int32_t)off);
+    wop(f, OP_I32_ADD);
+    wset_local(f, a);
+    emit_expr(e->u.new_.fields[i].val);
+    em_store_field_staged(ft, a, elem, fi);
+      }
+      // copy the payload out, field slots in order; managed fields
+      // get an extra retain for the value's own ownership
+      size_t nslots = agg_slot_count(elem);
+      uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+      for (size_t k = 0; k < nslots; k++)
+    wlocal(f, agg_slot_lane(elem, k));
+      for (size_t i = 0; i < d2->u.str.nfields; i++) {
+    Ty *ft = em_field_type(elem, i);
+    size_t sb = field_slot_base(elem, i);
+    if (agg_is_aggregate(ft)) {
+      size_t n2 = agg_slot_count(ft);
+      for (size_t k = 0; k < n2; k++) {
+        wget_local(f, p);
+        wop_i32(f, OP_I32_CONST,
+            (int32_t)(field_heap_offset(elem, i, NULL) +
+                  HDR_SIZE + agg_lane_off(elem, i, k)));
+        wop(f, OP_I32_ADD);
+        wmem(f, agg_slot_lane(ft, k) == VT_I64 ? OP_I64_LOAD
+                          : OP_I32_LOAD,
+         2, 0);
+        wset_local(f, base + sb + k);
+      }
+    } else {
+      wget_local(f, p);
+      wop_i32(f, OP_I32_CONST,
+          (int32_t)(field_heap_offset(elem, i, NULL) + HDR_SIZE));
+      wop(f, OP_I32_ADD);
+      wmem(f, lane_of(ft) == VT_I64 ? OP_I64_LOAD
+            : lane_of(ft) == VT_F32 ? OP_F32_LOAD
+            : lane_of(ft) == VT_F64 ? OP_F64_LOAD
+                        : OP_I32_LOAD,
+           2, 0);
+      wset_local(f, base + sb);
+    }
+      }
+      // value owns its managed fields now
+      em_retain_value_slots(elem, base);
+      // the box dies (walker releases its references)
+      wget_local(f, p);
+      wcall(f, k_release);
+      // push the slot block
+      for (size_t k = 0; k < nslots; k++)
+        wget_local(f, base + k);
+}
+
+// *p: load the pointee (N slots for aggregates, one lane else)
+void em_emit_deref(Expr *e) {
+  WFunc *f = E.cur.wf;
+  Ty *t = e->ty; // the pointee type
+  uint32_t p = em_stage(e->u.un.e);
+  if (!agg_is_aggregate(t)) {
+    ValType lane = lane_of(t);
+    wget_local(f, p);
+    wop_i32(f, OP_I32_CONST, HDR_SIZE);
+    wop(f, OP_I32_ADD);
+    wmem(f, lane == VT_I64 ? OP_I64_LOAD : lane == VT_F32 ? OP_F32_LOAD
+                : lane == VT_F64 ? OP_F64_LOAD : OP_I32_LOAD, 2, 0);
+    return;
+  }
+  Decl *d = t->decl;
+  for (size_t i = 0; i < d->u.str.nfields; i++) {
+    Ty *ft = em_field_type(t, i);
+    size_t n = agg_is_aggregate(ft) ? agg_slot_count(ft) : 1;
+    if (agg_is_aggregate(ft)) {
+      for (size_t k = 0; k < n; k++) {
+        wget_local(f, p);
+        wop_i32(f, OP_I32_CONST,
+                (int32_t)(field_heap_offset(t, i, NULL) + HDR_SIZE +
+                          agg_lane_off(t, i, k)));
+        wop(f, OP_I32_ADD);
+        wmem(f, agg_slot_lane(ft, k) == VT_I64 ? OP_I64_LOAD
+                                               : OP_I32_LOAD, 2, 0);
+      }
+    } else {
+      wget_local(f, p);
+      wop_i32(f, OP_I32_CONST,
+              (int32_t)(field_heap_offset(t, i, NULL) + HDR_SIZE));
+      wop(f, OP_I32_ADD);
+      wmem(f, lane_of(ft) == VT_I64 ? OP_I64_LOAD
+                    : lane_of(ft) == VT_F32 ? OP_F32_LOAD
+                    : lane_of(ft) == VT_F64 ? OP_F64_LOAD : OP_I32_LOAD,
+           2, 0);
+    }
+    (void)n;
   }
 }
 

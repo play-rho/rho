@@ -642,6 +642,7 @@ void emit_const_value(void *cv, Ty *t) {
   }
 }
 
+static void emit_stmt_chain(Stmt *s);
 void emit_expr(Expr *e) {
   WFunc *f = E.cur.wf;
   switch (e->k) {
@@ -722,6 +723,18 @@ void emit_expr(Expr *e) {
           wop(f, OP_I32_XOR);
         }
         mask_to_width(t);
+      } else if (e->u.un.op == OP_DEREF) {
+        // *new rides the star-new path; *p loads the payload
+        if (e->u.un.e->k == X_NEW) {
+          extern void em_emit_star_new(Expr * e);
+          Expr *wrap = e->u.un.e;
+          // the X_NEW's own ty is *T; the wrapper's ty is T
+          em_emit_star_new(wrap);
+          break;
+        }
+        extern void em_emit_deref(Expr * e);
+        em_emit_deref(e);
+        break;
       } else {
         em_err(e->span, "unary form lands in a later emit wave");
       }
@@ -791,8 +804,53 @@ void emit_expr(Expr *e) {
     case X_Q:
       emit_q(e);
       break;
+    case X_BLOCK: {
+      // expression block: statements, then the tail's value rides the
+      // stack out; the frame's defers/releases emit after it (pure)
+      Block *b = e->u.block.b;
+      BlockFrame fr = {0};
+      APUSH_AR(E.ar, E.bframes, E.nbframes, fr);
+      E.cur_block_owned = NULL;
+      E.cur_block_nowned = 0;
+      WFunc *f2 = E.cur.wf;
+      for (size_t i = 0; i < b->nstmts; i++)
+        emit_stmt_chain(b->stmts[i]);
+      if (b->tail) emit_expr(b->tail);
+      BlockFrame *top = &E.bframes[E.nbframes - 1];
+      for (size_t i = top->ndefers; i > 0; i--)
+        emit_stmt_chain(top->defers[i - 1]);
+      for (size_t i = top->nowned; i > 0; i--)
+        em_release_local(top->owned[i - 1]);
+      E.nbframes--;
+      if (E.nbframes) {
+        E.cur_block_owned = E.bframes[E.nbframes - 1].owned;
+        E.cur_block_nowned = E.bframes[E.nbframes - 1].nowned;
+      } else {
+        E.cur_block_owned = NULL;
+        E.cur_block_nowned = 0;
+      }
+      (void)f2;
+      break;
+    }
     case X_IF: {
       uint32_t c = em_stage(e->u.if_.cond);
+      if (agg_is_aggregate(e->ty)) {
+        // aggregates cannot ride an if result: stage both arms into
+        // a slot-block temp, then push it
+        size_t n = agg_slot_count(e->ty);
+        uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+        for (size_t k = 0; k < n; k++) wlocal(f, agg_slot_lane(e->ty, k));
+        wget_local(f, c);
+        wif_void(f);
+        emit_expr(e->u.if_.then);
+        for (size_t k = n; k > 0; k--) wset_local(f, base + k - 1);
+        welse(f);
+        emit_expr(e->u.if_.els);
+        for (size_t k = n; k > 0; k--) wset_local(f, base + k - 1);
+        wend(f);
+        for (size_t k = 0; k < n; k++) wget_local(f, base + k);
+        break;
+      }
       wget_local(f, c);
       wop(f, OP_IF);
       buf_putc(&f->body, lane_of(e->ty) == VT_I64 ? 0x7E

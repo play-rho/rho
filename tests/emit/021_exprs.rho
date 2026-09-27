@@ -1,0 +1,40 @@
+// out: sn=1 2
+// out: ie=3 4
+// out: me=7
+// out: dr=11
+// out: eq=true
+// out: ar=8
+// exit: 0
+
+struct Pt { x: i32, y: i32 }
+
+fn main() -> i32 {
+  // *new: inline value construction
+  let p = *new Pt { x: 1, y: 2 };
+  printf("sn={} {}\n", p.x, p.y);
+
+  // if-expr with aggregate arms
+  let c = 0;
+  let q = if c > 0 { *new Pt { x: 1, y: 2 } } else { *new Pt { x: 3, y: 4 } };
+  printf("ie={} {}\n", q.x, q.y);
+
+  // match-expr scalar
+  let m = match c { 0 => 7, _ => 9 };
+  printf("me={}\n", m);
+
+  // *p deref through a pointer
+  let r = new Pt { x: 5, y: 6 };
+  let v = *r;
+  printf("dr={}\n", v.x + v.y);
+
+  // struct-value equality (slotwise default)
+  let e1 = *new Pt { x: 1, y: 2 };
+  let e2 = if true { *new Pt { x: 1, y: 2 } } else { *new Pt { x: 0, y: 0 } };
+  printf("eq={}\n", e1 == e2);
+
+  // struct values inside a slice literal
+  let arr = [*new Pt { x: 3, y: 5 }];
+  let f0 = arr[0];
+  printf("ar={}\n", f0.x + f0.y);
+  return 0;
+}
