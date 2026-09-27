@@ -289,6 +289,11 @@ void em_keep_local(Ty *t, uint32_t v, bool retain) {
     // packed (idx, env): the env box is a data block (low half)
     wop(f, OP_I32_WRAP_I64);
     wcall(f, retain ? E.k.dretain : E.k.drelease);
+  } else if (t->k == TY_DYN) {
+    // fat pair (vtable_id, obj): the object is a struct box riding
+    // the low half (k_retain/k_release take the box pointer)
+    wop(f, OP_I32_WRAP_I64);
+    wcall(f, retain ? k_retain : k_release);
   } else {
     wcall(f, retain ? k_retain : k_release);
   }

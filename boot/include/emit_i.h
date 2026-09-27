@@ -57,6 +57,7 @@ int em_width_bits(Ty *t);
 uint32_t local_of(Local *l);   // emit.c
 uint32_t em_temp(Ty *t);       // emit.c (lane temp)
 Ck *em_ck(void);              // emit2.c (the emitter-side checker)
+extern uint32_t g_vtbase;    // emit5.c (pooled vtable blob base)
 void push_str_lit(const char *s, size_t n); // emit.c
 void mask_to_width(Ty *t);     // emit.c
 void sext_to_width(Ty *t);     // emit.c

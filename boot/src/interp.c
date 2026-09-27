@@ -633,7 +633,7 @@ static Val call_func(Exe *x, Func *f, Val *args) {
       case OP_CALL_INDIRECT: {
         Val iv = pop(x); // table index on top
         uint32_t ti = (uint32_t)iv.raw;
-        if (ti >= x->m->ntable) panic("undefined table index");
+        if (ti >= x->m->ntable) { fprintf(stderr, "DBG ti=%u ntable=%zu\n", ti, x->m->ntable); panic("undefined table index"); }
         uint32_t fi = x->m->table[ti];
         Func *g = &x->m->funcs[fi];
         Type *gt = &x->m->types[in->a];

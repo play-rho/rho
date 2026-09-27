@@ -379,10 +379,58 @@ void em_finalize_closures(void) {
       wend(f);
     }
   }
-  if (g_nclos > 0) {
-    WFunc **tab = arena_alloc(E.ar, g_nclos * sizeof(WFunc *), 8);
-    for (size_t i = 0; i < g_nclos; i++)
-      tab[g_clos[i].table_idx] = g_clos[i].wf;
-    welem_seg(E.m, tab, g_nclos, 0);
+  {
+    // the fn table: closures at their eager indices, dyn vtable
+    // entries continuing after them (deterministic order)
+    uint32_t base = g_clos_next;
+    size_t ndyn_ent = 0;
+    for (size_t i = 0; i < g_nvts; i++) ndyn_ent += g_vts[i].n;
+    uint32_t next_idx = base;
+    for (size_t i = 0; i < g_nvts; i++) {
+      Vt *vt = &g_vts[i];
+      for (size_t k = 0; k < vt->n; k++) {
+        FnSym *f = vt->entries[k];
+        WFunc *wf = map_get(&E.fn_of, (Sym)f);
+        if (!wf) {
+          em_err(NOSPAN, "internal: dyn vtable entry without a wasm fn");
+          f->emit = (void *)(uintptr_t)(next_idx++ + 1);
+          continue;
+        }
+        f->emit = (void *)(uintptr_t)(next_idx++ + 1);
+      }
+    }
+    // the vtable blob: STRIDE 16 slots, entry i32 at vt*64 + slot*4
+    size_t blob_n = g_nvts * 64;
+    uint8_t *blob = arena_alloc(E.ar, blob_n ? blob_n : 1, 8);
+    memset(blob, 0, blob_n ? blob_n : 1);
+    for (size_t i = 0; i < g_nvts; i++) {
+      Vt *vt = &g_vts[i];
+      for (size_t k = 0; k < vt->n && k < 16; k++) {
+        FnSym *f = vt->entries[k];
+        uint32_t idx = (uint32_t)(uintptr_t)f->emit - 1;
+        memcpy(blob + i * 64 + k * 4, &idx, 4);
+      }
+    }
+    // contents land at the base reserved at emit start (call sites
+    // already baked it)
+    wdata_seg(E.m, g_vtbase, (const char *)blob, blob_n);
+    size_t nslots = base + ndyn_ent;
+    if (nslots > 0) {
+      WFunc **tab = arena_alloc(E.ar, nslots * sizeof(WFunc *), 8);
+      memset(tab, 0, nslots * sizeof(WFunc *));
+      for (size_t i = 0; i < g_nclos; i++)
+        tab[g_clos[i].table_idx] = g_clos[i].wf;
+      for (size_t i = 0; i < g_nvts; i++) {
+        Vt *vt = &g_vts[i];
+        for (size_t k = 0; k < vt->n; k++) {
+          FnSym *f = vt->entries[k];
+          uint32_t idx = (uint32_t)(uintptr_t)f->emit - 1;
+          tab[idx] = map_get(&E.fn_of, (Sym)f);
+        }
+      }
+      welem_seg(E.m, tab, nslots, 0);
+    }
   }
 }
+
+uint32_t g_vtbase = 0;

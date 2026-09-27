@@ -51,6 +51,8 @@ typedef enum {
   ES_EQ_IMPL,    // == through the user's impl Eq (p: FnSym*)
   ES_ORD_IMPL,   // < through impl Ord (p: FnSym*)
   ES_METH,    // method call: p: FnSym*
+  ES_DYNCOERCE, // *T -> dyn: p: Vt*, p2: the inner ESem (NULL: none)
+  ES_DYNMETH, // virtual call: p: Vt* (NULL at check), p2: slot (uintptr)
 } ESemK;
 
 typedef struct ESem {

@@ -131,6 +131,20 @@ typedef struct {
   bool consumed;
 } SetArg;
 
+// one dyn vtable: the (trait, satisfying pointer type) pair with the
+// satisfying method per trait signature (decl order) and an eager
+// fn-table id (creation order — deterministic)
+typedef struct Vt {
+  void *trait;      // Decl* (trait)
+  Ty *owner;        // the satisfying type (*P)
+  struct FnSym **entries;
+  size_t n;
+  uint32_t id;      // vtable id (fat pair's high half)
+} Vt;
+extern Vt *g_vts;
+extern size_t g_nvts;
+extern uint32_t g_tab_next; // shared eager fn-table counter (dyn + closures)
+
 // one generic instantiation: the original generic FnSym plus the
 // concrete type arguments; syn is the instance's synthetic FnSym
 // (decl points at the original body; params/ret substituted)

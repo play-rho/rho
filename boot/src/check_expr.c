@@ -745,6 +745,45 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
                     "no method '%s' in the bounds of type variable '%s'",
                     mname, t->name);
         }
+        if (t->k == TY_DYN) {
+          // virtual dispatch: the method is one of the trait's
+          // signatures; the call emits through the fat pair's
+          // vtable. Self in the signature binds to the pointee; a
+          // dyn method's return may not mention Self.
+          Decl *td = (Decl *)t->decl;
+          for (size_t si = 0; si < td->u.trait.nsigs; si++) {
+            TraitSig *sg = &td->u.trait.sigs[si];
+            if (sg->name != mname) continue;
+            bool vs = ck->vsub.on;
+            ck->vsub.on = false;
+            Ty *sret = sg->ret
+                           ? ck_resolve_type(ck,
+                                             ((Symbol *)td->sem)->home,
+                                             sg->ret, NULL)
+                           : ty_unit();
+            ck->vsub.on = vs;
+            if (sret->k == TY_VAR)
+              ck_err_at(e->span,
+                        "a dyn method's return may not mention Self");
+            if (nargs + 1 != sg->nparams)
+              ck_err_at(e->span, "'%s' takes %zu argument%s", mname,
+                        sg->nparams - 1, sg->nparams - 1 == 1 ? "" : "s");
+            for (size_t ai = 0; ai < nargs; ai++) {
+              bool vs2 = ck->vsub.on;
+              ck->vsub.on = false;
+              Ty *pt = ck_resolve_type(ck, ((Symbol *)td->sem)->home,
+                                       sg->params[ai + 1].ty, NULL);
+              ck->vsub.on = vs2;
+              ck_expr(ck, args[ai].val, pt);
+            }
+            e->sem = esem(ck, ES_DYNMETH, NULL,
+                          (void *)(uintptr_t)(si + 1));
+            e->ty = sret;
+            return e->ty;
+          }
+          ck_err_at(e->span, "trait '%s' has no method '%s'",
+                    ((Decl *)t->decl)->name, mname);
+        }
         if (t->k == TY_STRUCT || t->k == TY_ENUM) {
           owner = ((Decl *)t->decl)->name;
           home = ((Symbol *)((Decl *)t->decl)->sem)->home;
@@ -921,6 +960,9 @@ variant_ctor:
 
 Inst *g_insts;
 size_t g_ninsts;
+Vt *g_vts;
+size_t g_nvts;
+uint32_t g_tab_next;
 
 // unify a concrete arg type against a (possibly generic) param type;
 // binds type variables. Returns false on conflict; *var_arg marks
@@ -1033,6 +1075,79 @@ static bool satisfies_trait(Ck *ck, Ty *t, Sym trait_name, Span at) {
     }
   }
   return true;
+}
+
+// The (trait, satisfying type) vtable: entries resolve per trait
+// signature (name + signature over the candidate set), deduped in
+// creation order.
+static Vt *vt_of(Ck *ck, Decl *td, Ty *t, Span at) {
+  for (size_t i = 0; i < g_nvts; i++)
+    if (g_vts[i].trait == (void *)td && ty_eq(g_vts[i].owner, t))
+      return &g_vts[i];
+  size_t ns = td->u.trait.nsigs;
+  FnSym **ents = arena_alloc(ck->ar, ns ? ns * sizeof(FnSym *) : 1, 8);
+  // pointer targets register under the pointee's bucket
+  Sym owner = t->k == TY_PTR
+                  ? t->elem->name
+                  : (t->k == TY_STRUCT || t->k == TY_ENUM
+                         ? ((Decl *)t->decl)->name
+                         : t->name);
+  Module *mods[80];
+  size_t nmods = 0;
+  if (t->k == TY_PTR && (t->elem->k == TY_STRUCT || t->elem->k == TY_ENUM))
+    mods[nmods++] = ((Symbol *)((Decl *)t->elem->decl)->sem)->home;
+  else if (t->k == TY_STRUCT || t->k == TY_ENUM)
+    mods[nmods++] = ((Symbol *)((Decl *)t->decl)->sem)->home;
+  mods[nmods++] = ck->mod;
+  mods[nmods++] = ck->g->prelude;
+  size_t ncl;
+  Module **cl = ck_use_closure(ck, ck->mod, &ncl);
+  for (size_t i = 0; i < ncl && nmods < 80; i++) {
+    bool dup = false;
+    for (size_t j = 0; j < nmods; j++)
+      if (mods[j] == cl[i]) dup = true;
+    if (!dup) mods[nmods++] = cl[i];
+  }
+  for (size_t si = 0; si < ns; si++) {
+    TraitSig *sg = &td->u.trait.sigs[si];
+    FnSym *hit = NULL;
+    for (size_t i = 0; i < nmods && !hit; i++) {
+      for (Meth *m = meth_lookup(mods[i], owner); m && !hit; m = m->next) {
+        FnSym *f = m->fn;
+        if (f->name != sg->name || f->nparams != sg->nparams) continue;
+        bool ok = true;
+        for (size_t pi = 0; pi < sg->nparams && ok; pi++) {
+          bool vs = ck->vsub.on;
+          ck->vsub.on = false;
+          Module *thome =
+              td && ((Symbol *)((Decl *)td)->sem)
+                        ? ((Symbol *)((Decl *)td)->sem)->home
+                        : ck->mod;
+          Ty *want =
+              sg->params[pi].bare_self
+                  ? t
+                  : ck_self_subst(ck,
+                                  ck_resolve_type(ck, thome,
+                                                  sg->params[pi].ty, NULL),
+                                  t);
+          ck->vsub.on = vs;
+          if (f->nparams <= pi || !ty_eq(f->params[pi], want)) ok = false;
+        }
+        if (ok) hit = f;
+      }
+    }
+    if (!hit) {
+      ck_err_at(at, "%s does not satisfy the trait: no method '%s' with a "
+                    "matching signature",
+                ty_str(t), sg->name);
+      return NULL;
+    }
+    ents[si] = hit;
+  }
+  Vt vt = {.trait = td, .owner = t, .entries = ents, .n = ns,
+           .id = (uint32_t)g_nvts};
+  APUSH_AR(ck->ar, g_vts, g_nvts, vt);
+  return &g_vts[g_nvts - 1];
 }
 
 // find-or-create the instantiation (creation order is deterministic)
@@ -1316,7 +1431,41 @@ Ty *check_variant_ctor_args(Ck *ck, Expr *e, Ty *want) {
 
 // ------------------------------------------------------------ main entry
 
+// coercion *T -> dyn Trait at expected-type sites: T must satisfy
+// the trait through pointer-receiver methods (impl Trait for *T);
+// the expr re-semes as a fat-pair construction carrying the vtable
+static Ty *ck_dyn_coerce(Ck *ck, Expr *e, Ty *want) {
+  if (!want || want->k != TY_DYN || !e->ty) return e->ty;
+  // a re-check (overload confirm_args) may see an earlier pass's
+  // coercion — unwrap to the base before re-coercing
+  if (e->sem && ((ESem *)e->sem)->k == ES_DYNCOERCE) {
+    void **pair = ((ESem *)e->sem)->p2;
+    e->sem = (ESem *)pair[0];
+  }
+  Ty *it = e->ty;
+  if (it->k != TY_PTR) return it;
+  Vt *vt = vt_of(ck, (Decl *)want->decl, it, e->span);
+  if (!vt) return it;
+  if (!ty_eq(e->ty, want)) {
+    // stash the inner sem+ty: the emitter restores them around the
+    // underlying emission (the outer type stays dyn)
+    void **pair = arena_alloc(ck->ar, 2 * sizeof(void *), 8);
+    pair[0] = (void *)e->sem;
+    pair[1] = (void *)e->ty;
+    e->sem = esem(ck, ES_DYNCOERCE, vt, pair);
+    e->ty = want;
+  }
+  return e->ty;
+}
+
+static Ty *ck_expr0(Ck *ck, Expr *e, Ty *want);
+
 Ty *ck_expr(Ck *ck, Expr *e, Ty *want) {
+  ck_expr0(ck, e, want);
+  return ck_dyn_coerce(ck, e, want);
+}
+
+static Ty *ck_expr0(Ck *ck, Expr *e, Ty *want) {
   switch (e->k) {
     case X_INT: return check_int_lit(ck, e, want);
     case X_FLOAT: return check_float_lit(ck, e, want);

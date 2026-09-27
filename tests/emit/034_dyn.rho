@@ -1,0 +1,30 @@
+// out: cat1 dog2
+// out: cat7
+// out: CAT DOG
+// out: CAT
+// exit: 0
+// spec: type-system.md §9 — dyn Trait is the existential: *T coerces
+// at expected-type sites (annotation, argument) when T satisfies the
+// trait through pointer-receiver methods; method calls dispatch
+// virtually through the fat pair's vtable; dyn values are not
+// comparable and not printable (route through the trait's methods)
+trait Tag { fn tag(self) -> string }
+struct Cat { n: i32 }
+struct Dog { n: i32 }
+impl Tag for *Cat { fn tag(self) -> string { return format("cat{}", self.n); } }
+impl Tag for *Dog { fn tag(self) -> string { return "dog" + self.n.to_str(); } }
+fn speak(t: dyn Tag) -> string { return t.tag(); }
+trait Plain { fn p(self) -> string }
+impl Plain for *Cat { fn p(self) -> string { return "CAT"; } }
+impl Plain for *Dog { fn p(self) -> string { return "DOG"; } }
+fn say(p: dyn Plain) -> string { return p.p(); }
+fn main() -> i32 {
+  let c = new Cat { n: 1 };
+  let d = new Dog { n: 2 };
+  printf("{} {}\n", speak(c), speak(d));
+  let x: dyn Tag = new Cat { n: 7 };
+  printf("{}\n", x.tag());
+  printf("{} {}\n", say(c), say(d));
+  printf("{}\n", say(new Cat { n: 9 }));
+  return 0;
+}

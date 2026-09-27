@@ -807,6 +807,60 @@ static void emit_call(Expr *e) {
     }
     em_err(e->span, "intrinsic not emittable in this wave");
   }
+  if (s->k == ES_DYNMETH) {
+    // virtual dispatch: unpack (obj, vtable_id) from the receiver's
+    // fat pair, load the table index from the vtable blob, and ride
+    // call_indirect (index on top)
+    Expr *base = e->u.call.callee->u.field.base;
+    uint32_t d = em_stage(base);
+    size_t slot = (size_t)(uintptr_t)s->p2 - 1;
+    // receiver param 0: the object pointer
+    wget_local(f, d);
+    wop(f, OP_I32_WRAP_I64);
+    for (size_t i = 0; i < e->u.call.nargs; i++)
+      emit_arg_kept(e->u.call.args[i].val);
+    // table idx = [VTBASE + vtid*64 + slot*4]
+    wget_local(f, d);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wop_i32(f, OP_I32_CONST, 6);
+    wop(f, OP_I32_SHL);
+    wop_i32(f, OP_I32_CONST, (int32_t)g_vtbase);
+    wop(f, OP_I32_ADD);
+    wop_i32(f, OP_I32_CONST, (int32_t)(slot * 4));
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_LOAD, 2, 0);
+    // the interned signature: receiver i32 + arg lanes -> ret lanes
+    Ty *dt = base->ty;
+    Decl *td = (Decl *)dt->decl;
+    {
+      extern Ck *em_ck(void);
+      Ck *ck = em_ck();
+      Module *thome = ((Symbol *)td->sem)->home;
+      TraitSig *sg = &td->u.trait.sigs[slot];
+      bool vs = ck->vsub.on;
+      ck->vsub.on = false;
+      ValType ps[36];
+      size_t np = 0;
+      ps[np++] = VT_I32;
+      for (size_t i = 0; i + 1 < sg->nparams && np < 35; i++) {
+        Ty *pt = ck_resolve_type(ck, thome, sg->params[i + 1].ty, NULL);
+        ps[np++] = lane_of(pt);
+      }
+      ValType rs[4];
+      size_t nr = 0;
+      if (sg->ret) {
+        Ty *rt = ck_resolve_type(ck, thome, sg->ret, NULL);
+        if (!ty_eq(rt, ty_unit()))
+          rs[nr++] = lane_of(rt);
+      }
+      ck->vsub.on = vs;
+      uint32_t tidx = wmod_intern_type(E.m, ps, np, nr ? rs : NULL, nr);
+      wcall_indirect(f, tidx, 0);
+    }
+    return;
+  }
   FnSym *fn = s->p;
 
   if (fn->intrinsic) {
@@ -974,6 +1028,24 @@ void emit_const_value(void *cv, Ty *t) {
 static void emit_stmt_chain(Stmt *s);
 void emit_expr(Expr *e) {
   WFunc *f = E.cur.wf;
+  // *T -> dyn: emit the underlying pointer, then pack the fat pair
+  // (vtable_id << 32 | obj)
+  if (e->sem && ((ESem *)e->sem)->k == ES_DYNCOERCE) {
+    ESem *co = e->sem;
+    Vt *vt = co->p;
+    ESem **pair = co->p2;
+    wop_i64(f, OP_I64_CONST, (int64_t)((uint64_t)vt->id << 32));
+    ESem *saved_sem = e->sem;
+    Ty *saved_ty = e->ty;
+    e->sem = (ESem *)pair[0];
+    e->ty = (Ty *)pair[1];
+    emit_expr(e); // the *T pointer (i32)
+    e->sem = saved_sem;
+    e->ty = saved_ty;
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop(f, OP_I64_OR);
+    return;
+  }
   switch (e->k) {
     case X_INT: {
       uint64_t v = e->u.lint.v;
@@ -1676,6 +1748,18 @@ static void reach_expr(Reach *R, Expr *e) {
   if (!e) return;
   // resolved call targets join the reachable set
   ESem *es = e->sem;
+  if (es && (es->k == ES_DYNCOERCE || es->k == ES_DYNMETH)) {
+    // every vtable entry is reachable (the table rides the module)
+    for (size_t i = 0; i < g_nvts; i++)
+      for (size_t k = 0; k < g_vts[i].n; k++) {
+        FnSym *ef = g_vts[i].entries[k];
+        if (ef && ef->decl && ef->decl->u.fn.ngenerics == 0 &&
+            !map_has(&R->keep, (Sym)ef)) {
+          map_put(&R->keep, (Sym)ef, (void *)1);
+          APUSH_AR(E.ar, R->work, R->nwork, ef);
+        }
+      }
+  }
   if (es && (es->k == ES_FNSYM || es->k == ES_METH || es->k == ES_EQ_IMPL ||
              es->k == ES_ORD_IMPL)) {
     FnSym *f = es->p;
@@ -1840,6 +1924,13 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
   extern void em_init_ck(Arena * ar, ModGraph * g);
   em_init_ck(ar, g);
   kernel_emit(E.m, &E.k);
+  // the vtable blob rides at a FIXED pool offset (call sites bake
+  // the base at emission; contents land at finalize)
+  if (g_nvts > 0) {
+    E.m->pool_top = (E.m->pool_top + 7) & ~7u;
+    g_vtbase = E.m->pool_top;
+    E.m->pool_top += (uint32_t)((g_nvts * 64 + 7) & ~7ull);
+  }
   extern void em_rc_emit(void);
   em_rc_emit();
 
