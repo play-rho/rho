@@ -281,12 +281,11 @@ units), split so no file exceeds 2000 lines.
       raw syscall tails (fd_read/path_open grow with it); kernel
       grows **only** when a mechanism grows (audit test).
 - [ ] **S1.2** `std.collections`: Vec[T], Map[K: Eq+Hash] — real
-      packages; deterministic, documented iteration order. Plus
-      `StrBuf` — the public byte builder over `$w_copy`/`$w_grow`
-      (amortized growth, `to_str` in O(n)); the user-facing home of
-      the prelude's internal format engine. Convenience, not the
-      linear-building crutch — the `+` accumulate idiom is already
-      amortized by design (B7.3).
+      packages; deterministic, documented iteration order. No
+      dedicated builder type: incremental assembly is `Vec[u8]`
+      (doubling growth) plus one O(n) `[]u8 → string` conversion;
+      the loop idiom is owned by the amortized `+` (B7.3) — the
+      reference project shipped no builder either.
 - [ ] **S1.3** `std.utf8`: code-point iteration and friends (a
       package, never the kernel).
 - [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
@@ -349,12 +348,13 @@ boot retires to reference/trust-root when H is done.
   beyond the two live targets — except the ABI tables, which are
   data from day one (win64 is structurally different: shadow space,
   rcx/rdx/r8/r9 args).
-- **String-building law.** The self-hosted compiler assembles every
-  diagnostic, dump and formatted output through the buffer path
-  (`StrBuf`/`format` over `$w_copy`/`$w_grow`), never naive `+`
-  chains — an interpreter-run compiler lives on this budget. The
-  floor carries a builder battery: an O(n) string-building program,
-  time-capped, graded through both compilers.
+- **String-building law.** The self-hosted compiler assembles
+  diagnostics and dumps through `format()` or a `Vec[u8]`
+  accumulator; plain `+` is reserved for the single-tail accumulate
+  idiom and flattened chains (both O(total) by B7.3) — an
+  interpreter-run compiler lives on this budget. The floor carries
+  an O(n) string-building battery, time-capped, graded through both
+  compilers.
 - **Disciplines ride over:** determinism canary from the first stage
   that emits byte-comparable output; every suite time-capped; the
   2000-line file law in rho too.
@@ -430,10 +430,10 @@ boot retires to reference/trust-root when H is done.
       compilers; floor growth.
 - [ ] **H1.17** Emitter III — enums & match (B7.2 scope), same laws.
 - [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same
-      laws; builder/format accumulation battery in the floor,
-      including the loop-accumulate idiom `s = s + piece` at scale
-      (O(total), time-capped — adapted from the reference corpus's
-      linearity case).
+      laws; format/accumulator battery in the floor, including the
+      loop-accumulate idiom `s = s + piece` at scale (O(total),
+      time-capped — adapted from the reference corpus's linearity
+      case).
 - [ ] **H1.19** Emitter V — closures, variadics, labels, TCO,
       if/match as expressions (B7.4 scope), same laws.
 - [ ] **H1.20** Emitter VI — generics, dyn, weak, intrinsics (B7.5
@@ -498,6 +498,13 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- 2026-09-27 — StrBuf dropped (S1.2): with the amortized `+` owning
+  the loop idiom and `Vec[u8]` + one O(n) `[]u8 → string` conversion
+  covering incremental assembly, a dedicated builder type has no
+  remaining job — the reference project shipped none either, and its
+  self-hosted emitter accumulated through plain buffers. The
+  string-building law now reads format()/Vec[u8], plain `+` only for
+  the single-tail idiom.
 - 2026-09-27 — the reference project's amortized concat adopted
   (design consulted, per the reference-only law): capacity slot in
   managed-buffer headers, half-again headroom on cat results, kernel
