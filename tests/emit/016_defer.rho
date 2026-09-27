@@ -1,0 +1,42 @@
+// out: start
+// out: loop i=2
+// out: got 3
+// out: a=6
+// out: b=0
+// out: y=11
+// exit: 0
+
+fn find(n: i32) -> ?i32 {
+  if n > 0 { return Option.Some(n); }
+  return Option.None;
+}
+
+fn take(n: i32) -> ?i32 {
+  let s = "temp" + "value";
+  let v = find(n)?; // ? propagates through the live scope
+  printf("got {}\n", v);
+  return Option.Some(v * 2);
+}
+
+fn main() -> i32 {
+  // defers run LIFO; expressions evaluate at exit
+  let mut y = 1;
+  defer printf("y={}\n", y);
+  defer y += 10;
+  printf("start\n");
+
+  // break unwinds the loop body (binding releases ride along)
+  let mut i = 0;
+  while true {
+    let s = "a" + "b";
+    if i == 2 { break; }
+    i += 1;
+  }
+  printf("loop i={}\n", i);
+
+  let a = match take(3) { Option.Some(v) => v, Option.None => 0 };
+  printf("a={}\n", a);
+  let b = match take(0) { Option.Some(v) => v, Option.None => 0 };
+  printf("b={}\n", b);
+  return 0;
+}

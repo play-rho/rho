@@ -187,7 +187,7 @@ struct Stmt {
     struct { Sym label; Block *body; } loop_;
     struct { Expr *scrut; MatchArm *arms; size_t narms; } match;
     struct { Expr *val; } ret;
-    struct { bool is_assign; Expr *target; OpKind op; Expr *val; } defer_; // plain form: val is the deferred expression
+    struct { bool is_assign; Expr *target; OpKind op; Expr *val; bool plain; } defer_; // plain form: val is the deferred expression
     struct { Sym label; } brk;
     struct { Sym label; } cont;
     struct { Expr *e; } expr;

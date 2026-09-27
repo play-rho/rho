@@ -349,7 +349,9 @@ void emit_q(Expr *e) {
   wget_local(f, base);
   wop(f, OP_I32_EQZ); // None/Err ride tag 0
   wif_void(f);
-  // propagate: push the absent form (tag 0, payload as staged)
+  // propagate: unwind the live scope (defers, releases, params),
+  // then push the absent form (tag 0, payload as staged)
+  em_unwind_return();
   wget_local(f, base);
   wget_local(f, base + 1);
   wret(f);

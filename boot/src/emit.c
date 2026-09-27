@@ -439,6 +439,29 @@ static void emit_printf(Expr *e, int fd) {
   }
 }
 
+// emit v, then keep (retain) the copy that passes to the callee;
+// the value stays on the stack for the call (§1.4: argument passing
+// is a copy into a longer-lived place)
+static void emit_arg_kept(Expr *v) {
+  Ty *t = v->ty;
+  emit_expr(v);
+  if (!ty_has_managed(t)) return;
+  WFunc *f = E.cur.wf;
+  if (agg_is_aggregate(t)) {
+    size_t n = agg_slot_count(t);
+    uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+    for (size_t k = 0; k < n; k++) wlocal(f, agg_slot_lane(t, k));
+    for (size_t k = n; k > 0; k--) wset_local(f, base + k - 1);
+    em_retain_value_slots(t, base);
+    for (size_t k = 0; k < n; k++) wget_local(f, base + k);
+    return;
+  }
+  uint32_t tmp = em_temp(t);
+  wset_local(f, tmp);
+  em_keep_local(t, tmp, true); // the copy into the callee is kept
+  wget_local(f, tmp);
+}
+
 static void emit_call(Expr *e) {
   ESem *s = e->sem;
   WFunc *f = E.cur.wf;
@@ -528,9 +551,9 @@ static void emit_call(Expr *e) {
   if (fn->variadic)
     em_err(e->span, "variadic calls land in the B7.4 wave");
   if (s->k == ES_METH && fn->is_method && e->u.call.callee->k == X_FIELD)
-    emit_expr(e->u.call.callee->u.field.base); // receiver first
+    emit_arg_kept(e->u.call.callee->u.field.base); // receiver first
   for (size_t i = 0; i < e->u.call.nargs; i++)
-    emit_expr(e->u.call.args[i].val);
+    emit_arg_kept(e->u.call.args[i].val);
   wcall(f, t);
 }
 
@@ -736,6 +759,74 @@ static void emit_block(Block *b);
 void em_emit_stmt(Stmt *s) { emit_stmt_chain(s); }
 void em_emit_block(Block *b) { emit_block(b); }
 
+// record l as owned by the innermost live block (the frame tracks
+// the array because arena pushes may move it)
+void em_block_own(Local *l) {
+  APUSH_AR(E.ar, E.cur_block_owned, E.cur_block_nowned, l);
+  if (E.nbframes) {
+    E.bframes[E.nbframes - 1].owned = E.cur_block_owned;
+    E.bframes[E.nbframes - 1].nowned = E.cur_block_nowned;
+  }
+}
+
+// release the params (LIFO) — the callee-owned copies die at exit
+static void em_release_params(void) {
+  FnSym *fn = E.cur.fn;
+  if (!fn || !fn->param_locals) return;
+  for (size_t i = fn->nparams; i > 0; i--)
+    if (fn->param_locals[i - 1]) em_release_local(fn->param_locals[i - 1]);
+}
+
+// run this block's defers (LIFO), release its owned bindings (LIFO),
+// and pop it — the single block-exit path
+static void em_pop_frame(void) {
+  BlockFrame *top = &E.bframes[E.nbframes - 1];
+  for (size_t i = top->ndefers; i > 0; i--)
+    emit_stmt_chain(top->defers[i - 1]);
+  for (size_t i = top->nowned; i > 0; i--)
+    em_release_local(top->owned[i - 1]);
+  E.nbframes--;
+  if (E.nbframes) {
+    E.cur_block_owned = E.bframes[E.nbframes - 1].owned;
+    E.cur_block_nowned = E.bframes[E.nbframes - 1].nowned;
+  } else {
+    E.cur_block_owned = NULL;
+    E.cur_block_nowned = 0;
+  }
+}
+
+// unwind every live block frame (innermost first: defers, then the
+// frame's owned bindings), then the params — every return path.
+// Pure emission: the frames stay live for their own block-exit code
+// (those bytes are unreachable on the return path, which is fine).
+void em_unwind_return(void) {
+  for (size_t fi = E.nbframes; fi > 0; fi--) {
+    BlockFrame *fr = &E.bframes[fi - 1];
+    for (size_t i = fr->ndefers; i > 0; i--)
+      emit_stmt_chain(fr->defers[i - 1]);
+    for (size_t i = fr->nowned; i > 0; i--)
+      em_release_local(fr->owned[i - 1]);
+  }
+  em_release_params();
+}
+
+// the next block pushed is a loop body (break/continue unwind
+// through it, its frame included)
+static bool em_next_is_loop;
+
+// emit the unwind through the innermost loop body — break/continue
+// bypass the block-exit code, so they carry their own
+static void em_unwind_loop_exit(void) {
+  for (size_t fi = E.nbframes; fi > 0; fi--) {
+    BlockFrame *fr = &E.bframes[fi - 1];
+    for (size_t i = fr->ndefers; i > 0; i--)
+      emit_stmt_chain(fr->defers[i - 1]);
+    for (size_t i = fr->nowned; i > 0; i--)
+      em_release_local(fr->owned[i - 1]);
+    if (fr->is_loop_body) return;
+  }
+}
+
 static void emit_block_inner(Block *b) {
   WFunc *f = E.cur.wf;
   for (size_t i = 0; i < b->nstmts; i++)
@@ -747,13 +838,16 @@ static void emit_block_inner(Block *b) {
 }
 
 static void emit_block(Block *b) {
-  // per-block owned bindings, released LIFO at exit (the counting law)
+  // push a frame; the list snapshot lives in the frame because
+  // nested pushes may move the array
+  BlockFrame fr = {0};
+  fr.is_loop_body = em_next_is_loop;
+  em_next_is_loop = false;
+  APUSH_AR(E.ar, E.bframes, E.nbframes, fr);
   E.cur_block_owned = NULL;
   E.cur_block_nowned = 0;
   emit_block_inner(b);
-  extern void em_release_local(Local * l);
-  for (size_t i = E.cur_block_nowned; i > 0; i--)
-    em_release_local(E.cur_block_owned[i - 1]);
+  em_pop_frame();
 }
 
 // one statement; else-if chains nest through here
@@ -769,6 +863,9 @@ static void emit_stmt_chain(Stmt *s) {
         size_t n = agg_slot_count(l->ty);
         for (size_t k = n; k > 0; k--)
           wset_local(f, base + k - 1);
+        extern void em_retain_local(Local * l);
+        em_retain_local(l); // managed slots are kept by the binding
+        em_block_own(l);
         break;
       }
       uint32_t idx = local_of(l);
@@ -776,7 +873,7 @@ static void emit_stmt_chain(Stmt *s) {
       wset_local(f, idx);
       extern void em_retain_local(Local * l);
       em_retain_local(l);
-      APUSH_AR(E.ar, E.cur_block_owned, E.cur_block_nowned, l);
+      em_block_own(l);
       break;
     }
     case S_ASSIGN: {
@@ -852,9 +949,26 @@ static void emit_stmt_chain(Stmt *s) {
     }
     case S_RETURN: {
       if (s->u.ret.val) {
-        emit_expr(s->u.ret.val);
+        // stage the value, unwind the live scope, then return it
+        Ty *rt = s->u.ret.val->ty;
+        if (agg_is_aggregate(rt)) {
+          size_t n = agg_slot_count(rt);
+          uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+          for (size_t k = 0; k < n; k++) wlocal(f, agg_slot_lane(rt, k));
+          emit_expr(s->u.ret.val);
+          for (size_t k = n; k > 0; k--) wset_local(f, base + k - 1);
+          em_unwind_return();
+          for (size_t k = 0; k < n; k++) wget_local(f, base + k);
+        } else {
+          uint32_t tmp = em_temp(rt);
+          emit_expr(s->u.ret.val);
+          wset_local(f, tmp);
+          em_unwind_return();
+          wget_local(f, tmp);
+        }
         wret(f);
       } else {
+        em_unwind_return();
         wret(f);
       }
       break;
@@ -875,30 +989,68 @@ static void emit_stmt_chain(Stmt *s) {
     case S_WHILE: {
       wblock(f, 0x40);
       wloop(f);
+      // label anchor: contexts now open at the loop body
+      uint32_t lc = f->nctrl;
+      APUSH_AR(E.ar, E.loop_ctrl, E.nloop_ctrl, lc);
       uint32_t c = em_stage(s->u.while_.cond);
       wget_local(f, c);
       wop(f, OP_I32_EQZ);
       wbr_if(f, 1);
+      em_next_is_loop = true;
       emit_block(s->u.while_.body);
       wbr(f, 0);
       wend(f);
       wend(f);
+      E.nloop_ctrl--;
       break;
     }
     case S_LOOP: {
       wblock(f, 0x40);
       wloop(f);
+      uint32_t lc = f->nctrl;
+      APUSH_AR(E.ar, E.loop_ctrl, E.nloop_ctrl, lc);
+      em_next_is_loop = true;
       emit_block(s->u.loop_.body);
       wbr(f, 0);
       wend(f);
       wend(f);
+      E.nloop_ctrl--;
+      break;
+    }
+    case S_DEFER: {
+      // register the action on the innermost frame; every exit of
+      // this block runs the defers LIFO (panic is noreturn and
+      // never reaches an exit, so it skips them by construction)
+      Stmt *act = arena_alloc(E.ar, sizeof(Stmt), 8);
+      memset(act, 0, sizeof *act);
+      act->span = s->span;
+      if (s->u.defer_.is_assign) {
+        act->k = S_ASSIGN;
+        act->u.assign.target = s->u.defer_.target;
+        act->u.assign.op = s->u.defer_.op;
+        act->u.assign.val = s->u.defer_.val;
+        act->u.assign.plain = s->u.defer_.plain;
+      } else {
+        act->k = S_EXPR;
+        act->u.expr.e = s->u.defer_.val;
+      }
+      BlockFrame *fr = &E.bframes[E.nbframes - 1];
+      APUSH_AR(E.ar, fr->defers, fr->ndefers, act);
       break;
     }
     case S_BREAK:
-      wbr(f, 1); // innermost wrapper (labels land with loop labels)
+      // relative label: the loop's wrapper sits (nctrl - anchor + 1)
+      // contexts out — correct through any intervening ifs/matches
+      if (!E.nloop_ctrl)
+        em_err(s->span, "break outside a loop");
+      em_unwind_loop_exit();
+      wbr(f, f->nctrl - E.loop_ctrl[E.nloop_ctrl - 1] + 1);
       break;
     case S_CONTINUE:
-      wbr(f, 0);
+      if (!E.nloop_ctrl)
+        em_err(s->span, "continue outside a loop");
+      em_unwind_loop_exit();
+      wbr(f, f->nctrl - E.loop_ctrl[E.nloop_ctrl - 1]);
       break;
     default:
       emit_stmt_chain_agg(s); // aggregates/rc/defer/match (emit2.c)
@@ -1128,14 +1280,21 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
         E.cur.fn = f;
         E.cur.wf = map_get(&E.fn_of, (Sym)f);
         map_init(&E.cur.local_idx, ar);
-        // the checker's param Locals map 1:1 onto wasm params
-        if (f->param_locals) {
-          for (size_t i = 0; i < f->nparams; i++)
-            if (f->param_locals[i])
+        // the checker's param Locals map onto the slot-expanded
+        // wasm params (aggregates span their slot counts)
+        {
+          uint32_t slot = 0;
+          for (size_t i = 0; i < f->nparams; i++) {
+            size_t n = agg_is_aggregate(f->params[i])
+                           ? agg_slot_count(f->params[i]) : 1;
+            if (f->param_locals && f->param_locals[i])
               map_put(&E.cur.local_idx, (Sym)f->param_locals[i],
-                      (void *)(uintptr_t)(i + 1));
+                      (void *)(uintptr_t)(slot + 1));
+            slot += n;
+          }
         }
         emit_block(f->decl->u.fn.body);
+        em_release_params(); // fallthrough exit (returns unwind above)
         wend(E.cur.wf);
       }
     }
@@ -1151,13 +1310,19 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
         E.cur.fn = f;
         E.cur.wf = wf;
         map_init(&E.cur.local_idx, ar);
-        if (f->param_locals) {
-          for (size_t i = 0; i < f->nparams; i++)
-            if (f->param_locals[i])
+        {
+          uint32_t slot = 0;
+          for (size_t i = 0; i < f->nparams; i++) {
+            size_t n = agg_is_aggregate(f->params[i])
+                           ? agg_slot_count(f->params[i]) : 1;
+            if (f->param_locals && f->param_locals[i])
               map_put(&E.cur.local_idx, (Sym)f->param_locals[i],
-                      (void *)(uintptr_t)(i + 1));
+                      (void *)(uintptr_t)(slot + 1));
+            slot += n;
+          }
         }
         emit_block(f->decl->u.fn.body);
+        em_release_params(); // fallthrough exit
         wend(E.cur.wf);
       }
     }

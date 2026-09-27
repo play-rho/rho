@@ -13,6 +13,16 @@ typedef struct FnCtx {
   Map local_idx; // Local* -> (void*)(uintptr_t)(idx+1)
 } FnCtx;
 
+// one live lexical block: its owned bindings (released LIFO at
+// exit) and its deferred actions (run LIFO before the releases)
+typedef struct BlockFrame {
+  Local **owned;
+  size_t nowned;
+  struct Stmt **defers;
+  size_t ndefers;
+  bool is_loop_body; // break/continue unwind through it, inclusive
+} BlockFrame;
+
 typedef struct EmCtx {
   Arena *ar;
   ModGraph *g;
@@ -22,6 +32,10 @@ typedef struct EmCtx {
   FnCtx cur;
   Local **cur_block_owned; // bindings owned by the block being emitted
   size_t cur_block_nowned;
+  BlockFrame *bframes; // live block stack (innermost last)
+  size_t nbframes;
+  uint32_t *loop_ctrl; // wasm-context count at each live loop body
+  size_t nloop_ctrl;
 } EmCtx;
 
 extern EmCtx E;
@@ -80,5 +94,9 @@ void emit_expr_slice(Expr *e);
 void emit_stmt_slice(Stmt *s);
 size_t em_elem_size(Ty *t);
 size_t em_lane_bytes(ValType l);
+
+// emit.c: scope-exit exactness
+void em_block_own(Local *l); // register a binding on the live block
+void em_unwind_return(void); // defers + releases + params, LIFO
 
 #endif // EMIT_I_H

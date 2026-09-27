@@ -1,0 +1,47 @@
+// out: a=11
+// out: b=6
+// out: c=42
+// out: d=4
+// out: e=0
+// out: f=6
+// out: g=3
+// out: h=neverprinted
+// out: 0
+// exit: 0
+
+fn lens(s: string) -> i32 { return len(s) as i32; }
+
+fn mix(n: i32, s: string, m: i32) -> i32 { return n + m + len(s) as i32; }
+
+// an enum (2-slot) param after a scalar exercises the slot-mapped
+// param ABI
+fn optsum(n: i32, o: ?i32) -> i32 {
+  return n + match o { Option.Some(v) => v, Option.None => 0 };
+}
+
+fn early(s: string, n: i32) -> i32 {
+  if n > 0 { return len(s) as i32; }
+  return 0;
+}
+
+fn dup(s: string) -> string { return s + s; }
+
+fn early2(n: i32) -> i32 {
+  let s = "xy" + "z";
+  let t = "never" + "printed";
+  if n > 0 { return len(s) as i32; }
+  printf("{}\n", t);
+  return 0;
+}
+
+fn main() -> i32 {
+  printf("a={}\n", lens("hello" + " world"));
+  printf("b={}\n", mix(1, "abc", 2));
+  printf("c={}\n", optsum(10, Option.Some(32)));
+  printf("d={}\n", early("abcd", 1));
+  printf("e={}\n", early("abcd", 0));
+  printf("f={}\n", len(dup("ab" + "c")));
+  printf("g={}\n", early2(1));
+  printf("h={}\n", early2(0));
+  return 0;
+}

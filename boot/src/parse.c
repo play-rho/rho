@@ -774,6 +774,7 @@ static Stmt *parse_stmt(Pc *pc) {
         TokKind opk = pc->t->kind;
         advance(pc);
         s->u.defer_.op = op_assign_of(opk);
+        s->u.defer_.plain = opk == T_ASSIGN;
         s->u.defer_.val = parse_expr(pc);
       } else {
         s->u.defer_.is_assign = false;

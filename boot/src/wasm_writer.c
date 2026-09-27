@@ -67,7 +67,12 @@ uint32_t wpool_str(WModule *m, const char *bytes, size_t len) {
 
 // ------------------------------------------------------------ emitters
 
-void wop(WFunc *f, uint8_t op) { buf_putc(&f->body, (char)op); }
+void wop(WFunc *f, uint8_t op) {
+  buf_putc(&f->body, (char)op);
+  // label math: structured contexts are counted at the single
+  // opcode chokepoint (break/continue compute relative depths)
+  if (op == OP_IF || op == OP_BLOCK || op == OP_LOOP) f->nctrl++;
+}
 
 static void leb_u32(Buf *b, uint32_t v) {
   do {
@@ -141,7 +146,10 @@ void wif_void(WFunc *f) {
   buf_putc(&f->body, 0x40);
 }
 void welse(WFunc *f) { wop(f, OP_ELSE); }
-void wend(WFunc *f) { wop(f, OP_END); }
+void wend(WFunc *f) {
+  wop(f, OP_END);
+  if (f->nctrl) f->nctrl--;
+}
 void wcall(WFunc *f, WFunc *g) { wop_u32(f, OP_CALL, g->findex); }
 void wget_local(WFunc *f, uint32_t i) { wop_u32(f, OP_LOCAL_GET, i); }
 void wset_local(WFunc *f, uint32_t i) { wop_u32(f, OP_LOCAL_SET, i); }

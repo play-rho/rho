@@ -102,6 +102,7 @@ typedef struct WFunc {
   uint32_t findex;     // filled by serializer (imports shift it)
   bool is_import;      // host (wasi) import
   const char *import_module, *import_field;
+  uint32_t nctrl;      // open structured contexts (label math)
 } WFunc;
 
 typedef struct WGlobal {
