@@ -119,10 +119,22 @@ typedef struct WDataSeg {
   size_t len;
 } WDataSeg;
 
+typedef struct WElem {
+  WFunc **fns;   // table slice entries (function references)
+  size_t nfns;
+  uint32_t base; // table index of the first entry
+} WElem;
+
 typedef struct WModule {
   Arena *ar;
   WFunc **funcs;
   size_t nfuncs, cap_funcs;
+  WElem *elems;      // element segments (a funcref table)
+  size_t nelems;
+  // interned signature types (shared by the serializer and the
+  // emitter's call_indirect type indices)
+  struct TypeEnt *types;
+  size_t ntypes;
   WGlobal *globals;
   size_t nglobals, cap_globals;
   WDataSeg *data;
@@ -135,6 +147,9 @@ typedef struct WModule {
 } WModule;
 
 WModule *wmod_new(Arena *ar);
+void welem_seg(WModule *m, WFunc **fns, size_t nfns, uint32_t base);
+uint32_t wmod_intern_type(WModule *m, ValType *params, size_t np,
+                          ValType *results, size_t nr);
 WFunc *wfunc_new(WModule *m, const char *name, ValType *params, size_t np,
                  ValType *results, size_t nr);
 WFunc *wfunc_import(WModule *m, const char *mod, const char *field,
@@ -160,6 +175,7 @@ void wif_void(WFunc *f);
 void welse(WFunc *f);
 void wend(WFunc *f);
 void wcall(WFunc *f, WFunc *g);
+void wcall_indirect(WFunc *f, uint32_t type_idx, uint32_t table);
 void wget_local(WFunc *f, uint32_t i);
 void wset_local(WFunc *f, uint32_t i);
 void wtee_local(WFunc *f, uint32_t i);

@@ -3,6 +3,11 @@
 
 #include "wasm.h"
 
+void welem_seg(WModule *m, WFunc **fns, size_t nfns, uint32_t base) {
+  WElem el = {.fns = fns, .nfns = nfns, .base = base};
+  APUSH_AR(m->ar, m->elems, m->nelems, el);
+}
+
 WModule *wmod_new(Arena *ar) {
   WModule *m = arena_zalloc(ar, sizeof(WModule), 8);
   m->ar = ar;
@@ -151,6 +156,11 @@ void wend(WFunc *f) {
   if (f->nctrl) f->nctrl--;
 }
 void wcall(WFunc *f, WFunc *g) { wop_u32(f, OP_CALL, g->findex); }
+void wcall_indirect(WFunc *f, uint32_t type_idx, uint32_t table) {
+  wop(f, OP_CALL_INDIRECT);
+  w_leb_u32(f, type_idx);
+  w_leb_u32(f, table);
+}
 void wget_local(WFunc *f, uint32_t i) { wop_u32(f, OP_LOCAL_GET, i); }
 void wset_local(WFunc *f, uint32_t i) { wop_u32(f, OP_LOCAL_SET, i); }
 void wtee_local(WFunc *f, uint32_t i) { wop_u32(f, OP_LOCAL_TEE, i); }
@@ -166,6 +176,33 @@ void wmem(WFunc *f, uint8_t op, uint32_t align, uint32_t offset) {
   leb_u32(&f->body, offset);
 }
 void wmod_set_start(WModule *m, WFunc *f) { m->start = f; }
+
+// ------------------------------------------------------------ types
+
+typedef struct TypeEnt {
+  ValType *params;
+  size_t np;
+  ValType *results;
+  size_t nr;
+} TypeEnt;
+
+static bool type_eq(TypeEnt *a, TypeEnt *b) {
+  if (a->np != b->np || a->nr != b->nr) return false;
+  for (size_t i = 0; i < a->np; i++)
+    if (a->params[i] != b->params[i]) return false;
+  for (size_t i = 0; i < a->nr; i++)
+    if (a->results[i] != b->results[i]) return false;
+  return true;
+}
+
+uint32_t wmod_intern_type(WModule *m, ValType *params, size_t np,
+                          ValType *results, size_t nr) {
+  TypeEnt te = {params, np, results, nr};
+  for (size_t t = 0; t < m->ntypes; t++)
+    if (type_eq((TypeEnt *)&m->types[t], &te)) return (uint32_t)t;
+  APUSH_AR(m->ar, m->types, m->ntypes, te);
+  return (uint32_t)(m->ntypes - 1);
+}
 
 // ------------------------------------------------------------ serialize
 
@@ -183,21 +220,6 @@ static void put_vt(Buf *b, ValType t) {
 }
 
 // a (params, results) signature, canonicalized by content
-typedef struct TypeEnt {
-  ValType *params;
-  size_t np;
-  ValType *results;
-  size_t nr;
-} TypeEnt;
-
-static bool type_eq(TypeEnt *a, TypeEnt *b) {
-  if (a->np != b->np || a->nr != b->nr) return false;
-  for (size_t i = 0; i < a->np; i++)
-    if (a->params[i] != b->params[i]) return false;
-  for (size_t i = 0; i < a->nr; i++)
-    if (a->results[i] != b->results[i]) return false;
-  return true;
-}
 
 size_t wmod_serialize(WModule *m, Buf *out) {
   // function indices were assigned at creation (call sites use them)
@@ -205,25 +227,15 @@ size_t wmod_serialize(WModule *m, Buf *out) {
   for (size_t i = 0; i < m->nfuncs; i++)
     if (m->funcs[i]->is_import) nimports++;
 
-  // dedup type section
-  TypeEnt *types = NULL;
-  size_t ntypes = 0;
+  // intern every fn signature into the module's type table
   uint32_t *func_type = arena_zalloc(m->ar, m->nfuncs * sizeof(uint32_t), 8);
   for (size_t i = 0; i < m->nfuncs; i++) {
     WFunc *f = m->funcs[i];
-    TypeEnt te = {f->params, f->nparams, f->results, f->nresults};
-    uint32_t found = UINT32_MAX;
-    for (size_t t = 0; t < ntypes; t++)
-      if (type_eq(&types[t], &te)) {
-        found = (uint32_t)t;
-        break;
-      }
-    if (found == UINT32_MAX) {
-      APUSH_AR(m->ar, types, ntypes, te); // increments ntypes
-      found = (uint32_t)(ntypes - 1);
-    }
-    func_type[i] = found;
+    func_type[i] =
+        wmod_intern_type(m, f->params, f->nparams, f->results, f->nresults);
   }
+  TypeEnt *types = (TypeEnt *)m->types;
+  size_t ntypes = m->ntypes;
 
   buf_write(out, "\0asm", 4);
   put_u8(out, 1); // version LE (little-endian bytes 1,0,0,0)
@@ -281,6 +293,27 @@ size_t wmod_serialize(WModule *m, Buf *out) {
     put_leb_u32(out, (uint32_t)s.len);
     buf_write(out, s.p, s.len);
     buf_free(&s);
+  }
+
+  // ---- section 4: table (one funcref, sized by the elements)
+  {
+    size_t total = 0;
+    for (size_t i = 0; i < m->nelems; i++) {
+      size_t end = m->elems[i].base + m->elems[i].nfns;
+      if (end > total) total = end;
+    }
+    if (total > 0) {
+      Buf s;
+      buf_init(&s);
+      put_leb_u32(&s, 1);
+      put_u8(&s, 0x70); // funcref
+      put_u8(&s, 0x00); // no max
+      put_leb_u32(&s, (uint32_t)total);
+      put_u8(out, 4);
+      put_leb_u32(out, (uint32_t)s.len);
+      buf_write(out, s.p, s.len);
+      buf_free(&s);
+    }
   }
 
   // ---- section 5: memory (one, min pages)
@@ -353,6 +386,27 @@ size_t wmod_serialize(WModule *m, Buf *out) {
     buf_init(&s);
     put_leb_u32(&s, m->start->findex);
     put_u8(out, 8);
+    put_leb_u32(out, (uint32_t)s.len);
+    buf_write(out, s.p, s.len);
+    buf_free(&s);
+  }
+
+  // ---- section 9: elements
+  if (m->nelems > 0) {
+    Buf s;
+    buf_init(&s);
+    put_leb_u32(&s, (uint32_t)m->nelems);
+    for (size_t i = 0; i < m->nelems; i++) {
+      WElem *el = &m->elems[i];
+      put_leb_u32(&s, 0); // table 0
+      put_u8(&s, OP_I32_CONST);
+      leb_i32s(&s, (int32_t)el->base);
+      put_u8(&s, OP_END);
+      put_leb_u32(&s, (uint32_t)el->nfns);
+      for (size_t k = 0; k < el->nfns; k++)
+        put_leb_u32(&s, el->fns[k]->findex);
+    }
+    put_u8(out, 9);
     put_leb_u32(out, (uint32_t)s.len);
     buf_write(out, s.p, s.len);
     buf_free(&s);
