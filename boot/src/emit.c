@@ -106,6 +106,36 @@ void sext_to_width(Ty *t) {
   wop(E.cur.wf, OP_I32_SHR_S);
 }
 
+// compound shift with the count masked by the operand width (§4);
+// operands staged at lt/rt, result lands on the stack
+void em_shift_operands(Ty *t, OpKind op, uint32_t lt, uint32_t rt) {
+  WFunc *f = E.cur.wf;
+  bool sub_word =
+      t->k == TY_INT && lane_of(t) == VT_I32 && em_width_bits(t) < 32;
+  bool sg = em_is_signed(t);
+  ValType lane = lane_of(t);
+  wget_local(f, lt);
+  if (op == OP_SHR && sg && sub_word) sext_to_width(t);
+  wget_local(f, rt);
+  if (sub_word) {
+    wop_i32(f, OP_I32_CONST, em_width_bits(t) - 1);
+    wop(f, OP_I32_AND);
+  } else if (lane == VT_I32) {
+    wop_i32(f, OP_I32_CONST, 31);
+    wop(f, OP_I32_AND);
+  } else {
+    wop_i64(f, OP_I64_CONST, 63);
+    wop(f, OP_I64_AND);
+  }
+  wop(f, lane == VT_I64
+             ? (op == OP_SHL ? OP_I64_SHL
+                             : (sg ? OP_I64_SHR_S : OP_I64_SHR_U))
+             : (op == OP_SHL ? OP_I32_SHL
+                             : (sg ? OP_I32_SHR_S : OP_I32_SHR_U)));
+  if (op == OP_SHR && sg && sub_word) sext_to_width(t);
+  else mask_to_width(t);
+}
+
 // ------------------------------------------------------------ exprs
 
 void *ck_const_value_of(Decl *d);
@@ -261,7 +291,7 @@ static void emit_binop(Expr *e) {
       wget_local(f, l);
       wget_local(f, r);
       if (sub_word) {
-        wop_i32(f, OP_I32_CONST, (1 << em_width_bits(t)) - 1);
+        wop_i32(f, OP_I32_CONST, em_width_bits(t) - 1);
         wop(f, OP_I32_AND);
       } else if (lane == VT_I32) {
         wop_i32(f, OP_I32_CONST, 31);
@@ -279,7 +309,7 @@ static void emit_binop(Expr *e) {
       if (sg && sub_word) sext_to_width(t);
       wget_local(f, r);
       if (sub_word) {
-        wop_i32(f, OP_I32_CONST, (1 << em_width_bits(t)) - 1);
+        wop_i32(f, OP_I32_CONST, em_width_bits(t) - 1);
         wop(f, OP_I32_AND);
       } else if (lane == VT_I32) {
         wop_i32(f, OP_I32_CONST, 31);
@@ -928,9 +958,13 @@ static void emit_stmt_chain(Stmt *s) {
           case OP_OR: wop(f, lane == VT_I64 ? OP_I64_OR : OP_I32_OR); break;
           case OP_XOR: wop(f, lane == VT_I64 ? OP_I64_XOR : OP_I32_XOR); break;
           case OP_SHL: case OP_SHR: {
-            // undo the two gets emitted by the shared prefix above
-            f->body.len -= 2 * 3; // local.get is 1+LEB(1)=2 bytes... recompute
-            em_err(s->span, "compound shift lands with the shift wave");
+            // [old, r] ride the stack from the shared prefix: stage
+            // both, then apply the shift-mask law
+            uint32_t rt = em_temp(t);
+            uint32_t lt = em_temp(t);
+            wset_local(f, rt);
+            wset_local(f, lt);
+            em_shift_operands(t, op, lt, rt);
             break;
           }
           default:

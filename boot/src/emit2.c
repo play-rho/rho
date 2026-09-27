@@ -574,9 +574,15 @@ void emit_stmt_chain_agg(Stmt *s) {
           case OP_AND: wop(f, lane == VT_I64 ? OP_I64_AND : OP_I32_AND); break;
           case OP_OR: wop(f, lane == VT_I64 ? OP_I32_OR : OP_I32_OR); break;
           case OP_XOR: wop(f, lane == VT_I64 ? OP_I64_XOR : OP_I32_XOR); break;
-          case OP_SHL: case OP_SHR:
-            em_err(s->span, "compound shift stores land in the next cut");
+          case OP_SHL: case OP_SHR: {
+            // [old, r] ride the stack: stage, then shift-mask law
+            uint32_t rt2 = em_temp(ft);
+            uint32_t lt2 = em_temp(ft);
+            wset_local(f, rt2);
+            wset_local(f, lt2);
+            em_shift_operands(ft, s->u.assign.op, lt2, rt2);
             break;
+          }
           case OP_DIV: case OP_MOD:
             em_err(s->span, "compound div/mod stores land in the next cut");
             break;

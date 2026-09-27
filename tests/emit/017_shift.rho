@@ -1,0 +1,49 @@
+// out: a=8
+// out: b=4
+// out: c=-8
+// out: d=2
+// out: e=6
+// out: f=96
+// out: g=-4
+// out: h=2
+// exit: 0
+
+struct P { v: i32 }
+
+fn main() -> i32 {
+  let mut a = 1;
+  a <<= 3;
+  printf("a={}\n", a);
+  a >>= 1;
+  printf("b={}\n", a);
+
+  // arithmetic shift on negatives
+  let mut c: i32 = -16;
+  c >>= 1;
+  printf("c={}\n", c);
+
+  // the count masks to the width: i8 << 9 shifts by 1
+  let mut d: i8 = 1;
+  d <<= 9;
+  printf("d={}\n", d as i32);
+
+  // field compound shift
+  let mut p = new P { v: 3 };
+  p.v <<= 1;
+  printf("e={}\n", p.v);
+
+  // element compound shift
+  let mut arr = [3, 0];
+  arr[0] <<= 5;
+  printf("f={}\n", arr[0]);
+
+  // i64 compound arithmetic shift
+  let mut g: i64 = -8;
+  g >>= 1;
+  printf("g={}\n", g);
+
+  // expression path: sub-word counts mask to the width too
+  let h: i16 = 1;
+  printf("h={}\n", (h << 17) as i32);
+  return 0;
+}

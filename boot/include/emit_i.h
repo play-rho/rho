@@ -98,5 +98,6 @@ size_t em_lane_bytes(ValType l);
 // emit.c: scope-exit exactness
 void em_block_own(Local *l); // register a binding on the live block
 void em_unwind_return(void); // defers + releases + params, LIFO
+void em_shift_operands(Ty *t, OpKind op, uint32_t lt, uint32_t rt);
 
 #endif // EMIT_I_H

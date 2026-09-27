@@ -448,9 +448,15 @@ void emit_stmt_slice(Stmt *s) {
                                              : (sg ? OP_I32_REM_S : OP_I32_REM_U)));
       break;
     }
-    case OP_SHL: case OP_SHR:
-      em_err(s->span, "compound shift stores land with the shift rider");
+    case OP_SHL: case OP_SHR: {
+      // [old, r] ride the stack: stage, then shift-mask law
+      uint32_t rt2 = em_temp(et);
+      uint32_t lt2 = em_temp(et);
+      wset_local(f, rt2);
+      wset_local(f, lt2);
+      em_shift_operands(et, s->u.assign.op, lt2, rt2);
       break;
+    }
     default:
       em_err(s->span, "compound store op lands in a later wave");
   }
