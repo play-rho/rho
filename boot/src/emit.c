@@ -805,6 +805,16 @@ static void emit_call(Expr *e) {
       wunreachable(f);
       return;
     }
+    if (id == 10) { // weak.from: wrc += 1, the box rides as the weak
+      emit_expr(e->u.call.args[0].val);
+      wcall(f, E.k.weak_new);
+      return;
+    }
+    if (id == 9) { // weak.get -> ?*T (tag, payload slots)
+      emit_expr(e->u.call.callee->u.field.base);
+      wcall(f, E.k.weak_get);
+      return;
+    }
     em_err(e->span, "intrinsic not emittable in this wave");
   }
   if (s->k == ES_DYNMETH) {
@@ -1447,6 +1457,29 @@ static void emit_stmt_chain(Stmt *s) {
         }
       }
       if (s->u.assign.plain) {
+        if (agg_is_aggregate(t)) {
+          // multi-slot rebind: stage the old value, emit the new,
+          // store the slots, keep the new / release the old (the
+          // binding always owns its current value — same law as the
+          // field stores in emit2.c)
+          size_t n = agg_slot_count(t);
+          uint32_t base = em_struct_local(l);
+          uint32_t obase = (uint32_t)(f->nparams + f->nlocals);
+          for (size_t k = 0; k < n; k++)
+            wlocal(f, agg_slot_lane(t, k));
+          for (size_t k = 0; k < n; k++) {
+            wget_local(f, base + k);
+            wset_local(f, obase + k);
+          }
+          emit_expr(s->u.assign.val);
+          for (size_t k = n; k > 0; k--)
+            wset_local(f, base + k - 1);
+          extern void em_retain_value_slots(Ty * t, uint32_t base);
+          extern void em_release_value_slots(Ty * t, uint32_t base);
+          em_retain_value_slots(t, base);
+          em_release_value_slots(t, obase);
+          break;
+        }
         emit_expr(s->u.assign.val);
         wset_local(f, local_of(l));
       } else {

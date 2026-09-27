@@ -1,0 +1,17 @@
+// out:
+// exit: 1
+// the non-null law covers weak fields: a zeroed weak would be an
+// invalid handle — weak-typed struct fields must be initialized
+
+struct Node {
+  v: i32,
+}
+
+struct Holder {
+  w: weak[Node],
+}
+
+fn main() -> i32 {
+  let h = new Holder { };
+  return 0;
+}

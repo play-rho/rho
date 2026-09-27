@@ -114,7 +114,10 @@ Ty *ck_resolve_type(Ck *ck, Module *m, TypeNode *tn, TVec *tvars) {
         Ty **args = NULL;
         size_t nargs = 0;
         for (size_t i = 0; i < tn->nargs; i++) {
-          Ty *a = ck_resolve_type(ck, s->home, tn->args[i], tvars);
+          // type arguments resolve in the USE-site module's scope
+          // (then the prelude) — Option[*Node] in user code finds
+          // Node there, not in the prelude
+          Ty *a = ck_resolve_type(ck, m, tn->args[i], tvars);
           APUSH_AR(ck->ar, args, nargs, a);
         }
         return ty_aggregate(d, args, nargs);
@@ -124,6 +127,8 @@ Ty *ck_resolve_type(Ck *ck, Module *m, TypeNode *tn, TVec *tvars) {
     }
     case TN_PTR:
       return ty_ptr(ck_resolve_type(ck, m, tn->elem, tvars));
+    case TN_WEAK:
+      return ty_weak(ck_resolve_type(ck, m, tn->elem, tvars));
     case TN_SLICE:
       return ty_slice(ck_resolve_type(ck, m, tn->elem, tvars));
     case TN_DYN: {

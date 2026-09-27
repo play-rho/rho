@@ -27,6 +27,11 @@ static void dump_type(Buf *b, TypeNode *t) {
     case TN_DYN:
       buf_printf(b, " (dyn %s)", t->name);
       break;
+    case TN_WEAK:
+      buf_puts(b, " (weak");
+      dump_type(b, t->elem);
+      buf_puts(b, ")");
+      break;
     case TN_FN:
       buf_puts(b, " (fn");
       for (size_t i = 0; i < t->nparams; i++) dump_type(b, t->params[i]);

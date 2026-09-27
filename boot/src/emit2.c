@@ -487,13 +487,11 @@ void emit_expr_agg(Expr *e) {
       wcall(f, E.k.alloc);
       uint32_t p = em_temp(t);
       wset_local(f, p);
-      // header: rc=1, wrc=0, drop=this struct's walker (0 = plain)
-      wget_local(f, p);
-      wop_i32(f, OP_I32_CONST, 1);
-      wmem(f, OP_I32_STORE, 2, 0);
-      wget_local(f, p);
-      wop_i32(f, OP_I32_CONST, 0);
-      wmem(f, OP_I32_STORE, 2, 4);
+      // header: rc=0, wrc=0 (the zero-fresh allocation law), drop=this
+      // struct's walker. A fresh box is born UNOWNED: the consumer
+      // (binding, arg, field store) keeps it — that keep is its only
+      // owner, so exact counts make death observable through weak
+      // (the creator expression holds no hidden reference)
       uint32_t widx = em_drop_walker(elem);
       wget_local(f, p);
       wop_i32(f, OP_I32_CONST, (int32_t)widx);

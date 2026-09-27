@@ -21,6 +21,7 @@ typedef enum {
   TN_SLICE, // []T
   TN_FN,    // fn(params) -> ret
   TN_DYN,   // dyn Trait
+  TN_WEAK,  // weak[T]
 } TypeKind;
 
 typedef struct TypeNode {

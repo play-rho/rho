@@ -1,0 +1,15 @@
+// out:
+// exit: 1
+// weak exposes only .get(): a field read would pass through a
+// possibly-dead box (refused at check)
+
+struct Node {
+  v: i32,
+}
+
+fn main() -> i32 {
+  let p = new Node { v: 1 };
+  let w: weak[Node] = weak.from(p);
+  printf("{}\n", w.v);
+  return 0;
+}

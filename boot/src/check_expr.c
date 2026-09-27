@@ -563,37 +563,16 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
     return e->ty;
   }
 
-  // intrinsics namespace (prelude only)
+  // intrinsics namespace (prelude only; the window is reserved —
+  // spec 1.2 — its members land with their first prelude consumer,
+  // the self-host compiler's float bit-casts)
   if (callee->k == X_FIELD && callee->u.field.base->k == X_IDENT &&
       callee->u.field.base->u.ident.name == sym_cstr(ck->ar, "intrinsics")) {
     if (!ck->mod->is_prelude)
       ck_err_at(e->span,
                 "the intrinsics namespace is reserved for the prelude");
-    Sym what = callee->u.field.name;
-    if (nargs != 1)
-      ck_err_at(e->span, "intrinsics.%s takes one argument", what);
-    Ty *t = ck_expr(ck, args[0].val, NULL);
-    uint8_t id = 0;
-    if (what == sym_cstr(ck->ar, "f64_bits")) {
-      if (t->k != TY_FLOAT || t->w != FW_F64)
-        ck_err_at(e->span, "intrinsics.f64_bits takes an f64");
-      e->ty = ty_int(IW_U64);
-      id = 20;
-    } else if (what == sym_cstr(ck->ar, "f32_bits")) {
-      if (t->k != TY_FLOAT || t->w != FW_F32)
-        ck_err_at(e->span, "intrinsics.f32_bits takes an f32");
-      e->ty = ty_int(IW_U32);
-      id = 21;
-    } else if (what == sym_cstr(ck->ar, "f64_from_bits")) {
-      if (t->k != TY_INT || t->w != IW_U64)
-        ck_err_at(e->span, "intrinsics.f64_from_bits takes a u64");
-      e->ty = ty_float(FW_F64);
-      id = 22;
-    } else {
-      ck_err_at(e->span, "unknown intrinsic '%s'", what);
-    }
-    e->sem = esem(ck, ES_INTRIN, (void *)(uintptr_t)id, NULL);
-    return e->ty;
+    ck_err_at(e->span, "unknown intrinsic '%s'",
+              callee->u.field.name);
   }
 
   // plain ident callee
@@ -692,7 +671,9 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
                      : base->ty;
       if (recv) {
         Ty *t = recv;
-        if (t->k == TY_PTR || t->k == TY_WEAK) t = t->elem;
+        // weak never auto-derefs: it exposes only .get() (the TY_WEAK
+        // branch below handles it before any struct/enum lookup)
+        if (t->k == TY_PTR) t = t->elem;
         if (t->k == TY_VAR) {
           // a bounded type variable: methods resolve through the
           // bounds' trait signatures (static dispatch per
@@ -744,6 +725,23 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
           ck_err_at(base->span,
                     "no method '%s' in the bounds of type variable '%s'",
                     mname, t->name);
+        }
+        if (t->k == TY_WEAK) {
+          // weak.get() -> ?*T: dead-or-alive (Some iff rc > 0)
+          if (mname != sym_cstr(ck->ar, "get"))
+            ck_err_at(e->span, "weak values expose only .get() (got '%s')",
+                      mname);
+          if (nargs != 0)
+            ck_err_at(e->span, "weak.get() takes no arguments");
+          Symbol *opt = symtab_get(ck->g->prelude->sem,
+                                   sym_cstr(ck->ar, "Option"));
+          if (!opt || opt->k != SY_ENUM)
+            ck_err_at(e->span, "internal: the prelude lost Option");
+          Ty **a = arena_alloc(ck->ar, sizeof(Ty *), 8);
+          a[0] = ty_ptr(t->elem);
+          e->sem = esem(ck, ES_INTRIN, (void *)(uintptr_t)9, NULL);
+          e->ty = ty_aggregate(opt->decl, a, 1);
+          return e->ty;
         }
         if (t->k == TY_DYN) {
           // virtual dispatch: the method is one of the trait's
@@ -1553,7 +1551,15 @@ static Ty *ck_expr0(Ck *ck, Expr *e, Ty *want) {
       }
       Ty *bt = ck_expr(ck, base, NULL);
       Ty *t = bt;
-      if (t->k == TY_PTR || t->k == TY_WEAK) t = t->elem; // auto-deref
+      // weak never auto-derefs — a field read through a weak could
+      // pass through a dead box (only .get() observes, at a checked
+      // liveness point)
+      if (t->k == TY_WEAK)
+        ck_err_at(e->span,
+                  "weak values expose only .get() (field '%s' would "
+                  "read through a possibly-dead box)",
+                  name);
+      if (t->k == TY_PTR) t = t->elem; // auto-deref
       if (t->k != TY_STRUCT)
         ck_err_at(e->span, "type %s has no field '%s'", ty_str(bt), name);
       Decl *sd = t->decl;
@@ -1831,6 +1837,16 @@ static Ty *check_binop(Ck *ck, Expr *e, Ty *want) {
   } else if (llit && rlit) {
     lt = ck_expr(ck, l, NULL);
     rt = ck_expr(ck, r, lt);
+  } else if ((op == OP_EQ || op == OP_NE) && l->k == X_FIELD &&
+             r->k != X_FIELD) {
+    // a bare variant path (q == Option.None) takes its instance from
+    // the determined side — the same-type law's underspecified side
+    rt = ck_expr(ck, r, NULL);
+    lt = ck_expr(ck, l, rt);
+  } else if ((op == OP_EQ || op == OP_NE) && r->k == X_FIELD &&
+             l->k != X_FIELD) {
+    lt = ck_expr(ck, l, NULL);
+    rt = ck_expr(ck, r, lt);
   } else {
     lt = ck_expr(ck, l, NULL);
     rt = ck_expr(ck, r, NULL);
@@ -1951,8 +1967,6 @@ static Ty *check_cast(Ck *ck, Expr *e) {
 
 static Ty *check_new(Ck *ck, Expr *e, Ty *want) {
   Ty *t = ck_resolve_type(ck, ck->mod, e->u.new_.ty, NULL);
-  if (getenv("RHO_PROBE"))
-    fprintf(stderr, "PROBE new %s vsub=%d\n", ty_str(t), (int)ck->vsub.on);
   if (t->k != TY_STRUCT)
     ck_err_at(e->span, "new constructs structs (%s is not)", ty_str(t));
   Decl *sd = t->decl;
@@ -1987,7 +2001,7 @@ static Ty *check_new(Ck *ck, Expr *e, Ty *want) {
   for (size_t fi = 0; fi < sd->u.str.nfields; fi++) {
     Ty *raw = ck_resolve_type(ck, shome, sd->u.str.fields[fi].ty, &tv);
     if ((raw->k == TY_PTR || raw->k == TY_STRING || raw->k == TY_SLICE ||
-         raw->k == TY_DYN) &&
+         raw->k == TY_DYN || raw->k == TY_WEAK) &&
         !(fi < 64 && seen[fi]))
       ck_err_at(e->span,
                 "field '%s' (%s) must be initialized — zeroed would violate "

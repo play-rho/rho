@@ -232,14 +232,19 @@ units), split so no file exceeds 2000 lines.
       materialization), labels (unique wasm labels, break/continue
       with label), self tail calls → loops (TCO), if/match as
       expressions.
-- [ ] **B7.5** Emitter VI (a+b landed: generic FREE fns — call-site
+- [ ] **B7.5** Emitter VI (a-d landed: generic FREE fns — call-site
       inference, bounds per instantiation, first-use monomorphization
       over the shared AST, TCO; generic STRUCTS/ENUMS instantiate at
       use with explicit type args, generic fns unify aggregate type
       args pairwise, tuple-payload variant ctors infer bindings or
-      take the annotation; remains: generic METHODS (the implicit
-      owner-generics form fn Pair.swap(self: *Pair)), new-without-
-      args inference, dyn, weak, intrinsics): generics (monomorphize per instantiation;
+      take the annotation; generic METHODS (the implicit
+      owner-generics form fn Pair.swap(self: *Pair)); dyn objects
+      (fat {vtable, obj}, coercion sites, virtual dispatch); weak
+      refs (weak[T], weak.from, .get() → ?*T, zero-birth box counts
+      make death observable); the `intrinsics.` window gated
+      prelude-only and reserved per spec 1.2 — members land with
+      their first prelude consumer; remains: new-without-args
+      inference, operator-trait emission): generics (monomorphize per instantiation;
       struct/enum/method instantiation with substitution), trait
       bounds (static dispatch per instantiation), dyn objects
       (fat {vtable, obj}, coercion sites, virtual dispatch),
@@ -521,6 +526,43 @@ boot retires to reference/trust-root when H is done.
 ---
 
 ## Status log
+
+- B7.5d (green): weak references — weak[T] rides the i32 lane as the
+  box pointer; weak.from(p) bumps wrc (handles are uncounted: copies,
+  struct fields, captures, and walkers never touch rc); weak.get()
+  returns ?*T as (tag, payload) with the payload MASKED to 0 when
+  dead — enums compare tag then payload element-wise, so an unmasked
+  dead-box None never equals the None literal — and the Some half is
+  a peek: the consumer's keep (binding, arg, field store) owns it.
+  Death is observable because this wave closes the counting law for
+  struct boxes: new T{...} boxes are born rc=0 (zero-fresh) — the
+  consumer's keep is the ONLY owner, so every keep/release pair
+  balances and rc hits exactly 0 at the last owner's exit (before,
+  the creator expression held a hidden +1 and every box was
+  immortal, invisible until weak). Root-caused on the way: (1)
+  S_ASSIGN to an aggregate (enum) local stored one slot and never
+  released the old payload — invalid wasm (the lenient in-process
+  interpreter accepted it; wasm-validate caught the type mismatch)
+  and `n = Option.None` never dropped the box; now a full
+  stage-old/rebind/keep-new/release-old path; (2) TN_APP type
+  arguments resolved in the HEAD's home module — Option[*Node] in
+  user code could not see Node (?i32 hid it: builtin words resolve
+  anywhere); args now resolve in the use-site module's scope; (3) ==
+  with a bare variant path on one side (q == Option.None) had no
+  determined side to take the instance from — the bare variant is
+  now the same-type law's underspecified side. The intrinsics window
+  is gated prelude-only and refuses everything (reserved per spec
+  1.2 — members land with their first prelude consumer, the
+  self-host's float bit-casts). Fixtures 035 (corpus n02/n14 shapes:
+  alive/dead transitions, copied weaks, get-none equality, observe,
+  weak struct fields walker-skipped, identity ==) + 036-039
+  (checktest refusals: weak field auto-deref, non-get methods,
+  uninitialized weak fields, the intrinsics gate); corpus n02
+  byte-matches its golden and n14 exits 5 under both engines; 39/39
+  fixtures + 52/52 selftests + validate + wasmtime agreement +
+  determinism. (Retroactive note: B7.5c-1/c-2 — generic methods,
+  dyn objects — landed without status-log entries; see their commit
+  messages.)
 
 - B7.5b (green): generic structs and enums. Explicit type arguments
   instantiate at use (new Pair[i32, string] { ... }, annotations,

@@ -1,0 +1,10 @@
+// out:
+// exit: 1
+// the intrinsics namespace is reserved for the prelude (spec 1.2);
+// user modules are refused at check
+
+fn main() -> i32 {
+  let b: u64 = intrinsics.f64_bits(1.5);
+  printf("{}\n", b);
+  return 0;
+}

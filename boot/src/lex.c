@@ -84,6 +84,7 @@ static const KwPair k_keywords[] = {
     {"const", T_CONST},   {"static", T_STATIC}, {"extern", T_EXTERN},
     {"struct", T_STRUCT}, {"enum", T_ENUM},     {"trait", T_TRAIT},
     {"impl", T_IMPL},     {"for", T_FOR},       {"dyn", T_DYN},
+    {"weak", T_WEAK},
     {"test", T_TEST},     {"use", T_USE},       {"pub", T_PUB},
     {"as", T_AS},         {"if", T_IF},         {"else", T_ELSE},
     {"while", T_WHILE},   {"loop", T_LOOP},     {"match", T_MATCH},
@@ -504,6 +505,7 @@ const char *tok_spell(TokKind k) {
     case T_IMPL: return "'impl'";
     case T_FOR: return "'for'";
     case T_DYN: return "'dyn'";
+    case T_WEAK: return "'weak'";
     case T_TEST: return "'test'";
     case T_USE: return "'use'";
     case T_PUB: return "'pub'";

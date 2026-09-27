@@ -14,7 +14,7 @@ typedef enum {
   T_IDENT,    // name in sval
   // keywords
   T_FN, T_LET, T_MUT, T_CONST, T_STATIC, T_EXTERN, T_STRUCT, T_ENUM,
-  T_TRAIT, T_IMPL, T_FOR, T_DYN, T_TEST, T_USE, T_PUB, T_AS, T_IF, T_ELSE,
+  T_TRAIT, T_IMPL, T_FOR, T_DYN, T_WEAK, T_TEST, T_USE, T_PUB, T_AS, T_IF, T_ELSE,
   T_WHILE, T_LOOP, T_MATCH, T_RETURN, T_DEFER, T_BREAK, T_CONTINUE, T_NEW,
   T_NULL, T_TRUE, T_FALSE, T_SELF,
   // builtin type words

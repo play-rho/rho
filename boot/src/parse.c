@@ -120,6 +120,15 @@ TypeNode *parse_type(Pc *pc) {
       t->name = expect_ident(pc, "trait name after 'dyn'");
       break;
     }
+    case T_WEAK: {
+      // weak[T]: the non-owning view over a box
+      advance(pc);
+      expect(pc, T_LBRACK, "to open weak's type argument");
+      t->k = TN_WEAK;
+      t->elem = parse_type(pc);
+      expect(pc, T_RBRACK, "to close weak's type argument");
+      break;
+    }
     case T_SELF: {
       advance(pc);
       t->k = TN_APP;

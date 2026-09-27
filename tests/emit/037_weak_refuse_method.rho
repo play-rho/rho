@@ -1,0 +1,14 @@
+// out:
+// exit: 1
+// weak values expose only .get() — any other method name is refused
+
+struct Node {
+  v: i32,
+}
+
+fn main() -> i32 {
+  let p = new Node { v: 1 };
+  let w: weak[Node] = weak.from(p);
+  let x = w.peek();
+  return 0;
+}

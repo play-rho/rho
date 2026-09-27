@@ -831,6 +831,55 @@ void kernel_emit(WModule *m, Kfns *k) {
     wend(f);
   }
 
+  // $w_weak_new(box): wrc += 1 at box+4; the weak value IS the box
+  // pointer (the header outlives death — the arena never reuses)
+  {
+    static ValType p1i[1] = {VT_I32};
+    static ValType r1i[1] = {VT_I32};
+    k->weak_new = wfunc_new(m, "$w_weak_new", p1i, 1, r1i, 1);
+    WFunc *f = k->weak_new;
+    wget_local(f, 0);
+    wget_local(f, 0);
+    wmem(f, OP_I32_LOAD, 2, 4); // wrc
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_STORE, 2, 4);
+    wget_local(f, 0);
+    wret(f);
+    wend(f);
+  }
+
+  // $w_weak_get(weak) -> (tag, payload): Some(box) iff rc > 0, else
+  // None (tag 0). The payload is i64 — the enum ABI's payload slot —
+  // and is MASKED to 0 when absent: enum equality compares payload
+  // slots, so a dead box's None must equal the None literal. The
+  // Some half is a PEEK (no retain): the consumer's keep (binding,
+  // arg, field store) owns it — exact counts make death observable.
+  {
+    static ValType p1i[1] = {VT_I32};
+    static ValType r2i[2] = {VT_I32, VT_I64};
+    k->weak_get = wfunc_new(m, "$w_weak_get", p1i, 1, r2i, 2);
+    WFunc *f = k->weak_get;
+    wlocal(f, VT_I32); // 1: alive
+    wget_local(f, 0);
+    wmem(f, OP_I32_LOAD, 2, 0); // rc
+    wop_i32(f, OP_I32_CONST, 0);
+    wop(f, OP_I32_GT_S);
+    wset_local(f, 1);
+    // tag: Some(1) iff alive, None(0)
+    wget_local(f, 1);
+    // payload: the box AND (0 - alive) — the box when alive, 0 when
+    // dead (0 - alive sign-widened is all-ones iff alive)
+    wop_i32(f, OP_I32_CONST, 0);
+    wget_local(f, 1);
+    wop(f, OP_I32_SUB);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wget_local(f, 0);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop(f, OP_I64_AND);
+    wend(f);
+  }
+
   // the float text printer (kernel_float.c)
   extern void kernel_float_emit(WModule * m, Kfns * k);
   kernel_float_emit(m, k);

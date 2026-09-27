@@ -317,6 +317,17 @@ static Expr *parse_primary(Pc *pc) {
       advance(pc);
       return e;
     }
+    case T_WEAK: {
+      // `weak.from(p)` parses as a virtual ident named "weak"; only
+      // the .from member exists (the checker enforces it)
+      if (peek_at(pc, 1)->kind != T_DOT) {
+        d_err(pc->t->span, "expected 'weak.from(...)'");
+      }
+      Expr *e = mk(pc, X_IDENT, start);
+      e->u.ident.name = sym_cstr(pc->ar, "weak");
+      advance(pc);
+      return e;
+    }
     case T_IDENT: {
       // make([]T, n) — the builtin allocation form reserves the
       // `make([` shape; a user function may still own the name `make`.

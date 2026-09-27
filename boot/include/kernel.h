@@ -40,6 +40,8 @@ typedef struct Kfns {
   WFunc *grow;      // (buf, cur_len, need) -> buf, the tapered policy
   WFunc *mkstr;     // (ptr, len) -> packed, fresh managed string
   WFunc *append;    // (packed s, packed tail) -> packed, amortized
+  WFunc *weak_new;  // (box) wrc += 1, returns box as weak
+  WFunc *weak_get;  // (weak box) -> (tag, payload): Some(box) iff rc>0
 } Kfns;
 
 void kernel_emit(WModule *m, Kfns *k);

@@ -1,0 +1,75 @@
+// out: up: w1=true w2=true
+// out: down: w1=false w2=false
+// out: copied weak: w3=false
+// out: get1: none=true
+// out: get2: none=true
+// out: observe: 5 then -1
+// out: field: true
+// out: eq: true false
+// adapted from corpus n02_weak_dead/n14_weak: weaks do not keep the
+// object alive and never resurrect it; death is observable through
+// .get() -> ?*T; weak handles are uncounted (copies and struct
+// fields never touch rc); == on weaks is box identity
+
+struct Node {
+  v: i32,
+}
+
+struct Holder {
+  w: weak[Node],
+}
+
+fn alive(w: weak[Node]) -> bool {
+  return match w.get() {
+    Option.Some(_) => true,
+    Option.None => false,
+  };
+}
+
+fn observe(w: weak[Node]) -> i32 {
+  return match w.get() {
+    Option.Some(p) => p.v,
+    Option.None => 0 - 1,
+  };
+}
+
+fn deref(o: ?*Node) -> *Node {
+  return match o {
+    Option.Some(p) => p,
+    Option.None => new Node { v: 0 },
+  };
+}
+
+fn main() -> i32 {
+  let mut n: ?*Node = Option.Some(new Node { v: 42 });
+  let w1: weak[Node] = weak.from(deref(n));
+  let w2: weak[Node] = weak.from(deref(n));
+  printf("up: w1={} w2={}\n", alive(w1), alive(w2));
+  n = Option.None;
+  printf("down: w1={} w2={}\n", alive(w1), alive(w2));
+  let w3: weak[Node] = w2;
+  printf("copied weak: w3={}\n", alive(w3));
+  let mut q: ?*Node = w1.get();
+  printf("get1: none={}\n", q == Option.None);
+  q = w3.get();
+  printf("get2: none={}\n", q == Option.None);
+
+  let mut m: ?*Node = Option.Some(new Node { v: 5 });
+  let w: weak[Node] = weak.from(deref(m));
+  let a: i32 = observe(w);
+  m = Option.None;
+  printf("observe: {} then {}\n", a, observe(w));
+
+  // a weak rides in a struct field; the walker skips it (uncounted)
+  let p2 = new Node { v: 9 };
+  let h = new Holder { w: weak.from(p2) };
+  printf("field: {}\n", alive(h.w));
+
+  // identity == on weak handles: same box, different box
+  let x = new Node { v: 1 };
+  let wx: weak[Node] = weak.from(x);
+  let wy: weak[Node] = weak.from(x);
+  let wz: weak[Node] = weak.from(new Node { v: 1 });
+  printf("eq: {} {}\n", wx == wy, wx == wz);
+  return 0;
+}
