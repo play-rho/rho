@@ -5,6 +5,19 @@
 
 #include "wasm.h"
 
+// Data blocks (strings/slices): the packed pair's ptr half points at
+// the DATA bytes; the rc header sits just before them.
+//
+//   block+0   rc (i32)
+//   block+4   wrc (i32)
+//   block+8   drop-walker index (i32; 0 = plain bytes)
+//   block+12  element/byte count (i32; the walker's length)
+//   block+16  data
+//
+// Struct blocks (*T) keep the B7.1 convention: the pointer IS the
+// block start and the payload sits at +12 behind {rc,wrc,walker}.
+#define K_DATA_HDR 16
+
 // Emits the kernel functions into the module and returns the
 // function handles through Kfns.
 typedef struct Kfns {
@@ -14,6 +27,11 @@ typedef struct Kfns {
   WFunc *itoa_u64;  // (u64) -> packed
   WFunc *itoa_i64;  // (i64) -> packed
   WFunc *alloc;     // (size) -> ptr (zero-fresh bump)
+  WFunc *cat2;      // (packed a, packed b) -> packed concat
+  WFunc *streq;     // (packed a, packed b) -> i32 content eq
+  WFunc *dretain;   // (data ptr) rc += 1 (header at ptr-16)
+  WFunc *drelease;  // (data ptr) rc -= 1; at 0 run the walker
+  WFunc *drop_dispatch; // (walker idx, block) — walkers register later
 } Kfns;
 
 void kernel_emit(WModule *m, Kfns *k);

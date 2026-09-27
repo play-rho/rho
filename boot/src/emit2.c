@@ -92,6 +92,44 @@ size_t field_type_size(Ty *ft) {
 
 size_t agg_payload_size(Ty *t) { return field_type_size(t); }
 
+// resolved field type under the instantiation (shared with emit3/4)
+Ty *em_field_type(Ty *agg, size_t fi) {
+  extern Ty *ck_field_type_at(Ck * ck, Decl * sd, Ty * agg2, size_t fi2);
+  return ck_field_type_at(&g_emck, agg->decl, agg, fi);
+}
+
+// byte offset of slot k within aggregate ft's heap layout
+// (scalars occupy their lane size; enums are tag@0, payload@4)
+static size_t slot_lane_off(Ty *ft, size_t k) {
+  if (ft->k == TY_ENUM) return k == 0 ? 0 : 4;
+  Decl *d = ft->decl;
+  extern Ty *ck_field_type_at(Ck * ck, Decl * sd, Ty * agg, size_t fi);
+  size_t off = 0, slot = 0;
+  for (size_t i = 0; i < d->u.str.nfields; i++) {
+    Ty *t2 = ck_field_type_at(&g_emck, d, ft, i);
+    size_t n = agg_is_aggregate(t2) ? agg_slot_count(t2) : 1;
+    size_t sz = agg_is_aggregate(t2) ? field_type_size(t2)
+                                     : lane_size(lane_of(t2));
+    if (k < slot + n)
+      return off + (agg_is_aggregate(t2) ? slot_lane_off(t2, k - slot) : 0);
+    off += sz;
+    slot += n;
+  }
+  return off;
+}
+
+// byte offset of slot k of field fi inside a heap block payload
+size_t agg_lane_off(Ty *agg, size_t fi, size_t k) {
+  Decl *d = agg->decl;
+  extern Ty *ck_field_type_at(Ck * ck, Decl * sd, Ty * agg, size_t fi);
+  Ty *ft = ck_field_type_at(&g_emck, d, agg, fi);
+  return field_heap_offset(agg, fi, NULL) + slot_lane_off(ft, k);
+}
+
+// byte offset of slot k within an aggregate's own heap layout
+// (shared with the slice-element wave)
+size_t em_slot_off(Ty *ft, size_t k) { return slot_lane_off(ft, k); }
+
 // slot index of field fi within a value's slot block
 static size_t field_slot_base(Ty *agg, size_t fi) {
   Decl *d = agg->decl;
@@ -121,15 +159,23 @@ uint32_t em_struct_local(Local *l) {
 // ------------------------------------------------------------ kernel rc
 
 // $w_retain(p i32): statics (pool) and null never count
-static WFunc *k_retain, *k_release, *k_drop_dispatch;
+static WFunc *k_retain, *k_release;
+
+// drop-walker registry: one walker per container type with managed
+// members (struct fields / slice elements). Index 0 = plain block.
+typedef struct {
+  Ty *t;
+  WFunc *wf;
+  uint32_t idx;
+} WalkerReg;
+static WalkerReg *g_walkers;
+static size_t g_nwalkers;
+static Map g_walker_idx;
 
 void em_rc_emit(void) {
   static ValType p1i[1] = {VT_I32};
-  static ValType p2i[2] = {VT_I32, VT_I32};
 
-  // $w_drop_dispatch(drop_idx, ptr): index 0 = plain block
-  k_drop_dispatch = wfunc_new(E.m, "$w_drop_dispatch", p2i, 2, NULL, 0);
-  wend(k_drop_dispatch); // walkers append their cases as they register
+  map_init(&g_walker_idx, E.ar);
 
   // $w_retain(p): statics (pool region) and zero never count
   k_retain = wfunc_new(E.m, "$w_retain", p1i, 1, NULL, 0);
@@ -175,10 +221,21 @@ void em_rc_emit(void) {
     wget_local(f, 0);
     wmem(f, OP_I32_LOAD, 2, 8); // walker index
     wget_local(f, 0);           // ptr
-    wcall(f, k_drop_dispatch);
+    wcall(f, E.k.drop_dispatch);
     wend(f);
     wend(f);
   }
+}
+
+// does any variant of this enum carry a managed payload?
+static bool enum_has_managed_payload(Ty *t) {
+  Decl *ed = t->decl;
+  extern Ty *ck_variant_payload_ty(Ty * inst, Decl * ed, VariantDef * v);
+  for (size_t i = 0; i < ed->u.enu.nvariants; i++) {
+    Ty *pt = ck_variant_payload_ty(t, ed, &ed->u.enu.variants[i]);
+    if (pt && ty_is_managed(pt)) return true;
+  }
+  return false;
 }
 
 // does a type carry managed values needing release?
@@ -198,20 +255,60 @@ bool ty_has_managed(Ty *t) {
 
 // ------------------------------------------------------------ exprs
 
-// retain every managed slot of the value at base
-void em_retain_value_slots(Ty *t, uint32_t base) {
-  if (!ty_has_managed(t)) return;
+// retain/release (dir) the managed value riding local v (lane form)
+void em_keep_local(Ty *t, uint32_t v, bool retain) {
   WFunc *f = E.cur.wf;
-  if (!agg_is_aggregate(t)) {
-    if (!ty_is_managed(t)) return;
+  wget_local(f, v);
+  if (t->k == TY_STRING || t->k == TY_SLICE) {
+    // packed pair: keep the pointer half (header at ptr-16)
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wcall(f, retain ? E.k.dretain : E.k.drelease);
+  } else {
+    wcall(f, retain ? k_retain : k_release);
+  }
+}
+
+// the payload slot of an enum staged at [tag=base, payload=base+1]:
+// dispatch on the tag — only variants with managed payloads keep
+static void keep_enum_slots(Ty *t, uint32_t base, bool retain) {
+  if (!enum_has_managed_payload(t)) return;
+  WFunc *f = E.cur.wf;
+  Decl *ed = t->decl;
+  extern Ty *ck_variant_payload_ty(Ty * inst, Decl * ed, VariantDef * v);
+  for (size_t i = 0; i < ed->u.enu.nvariants; i++) {
+    VariantDef *v = &ed->u.enu.variants[i];
+    Ty *pt = ck_variant_payload_ty(t, ed, v);
+    if (!pt || !ty_is_managed(pt)) continue;
     wget_local(f, base);
-    if (t->k == TY_STRING || t->k == TY_SLICE) {
-      // packed pair: retain the pointer half
+    wop_i32(f, OP_I32_CONST, (int32_t)i);
+    wop(f, OP_I32_EQ);
+    wif_void(f);
+    if (pt->k == TY_STRING || pt->k == TY_SLICE) {
+      wget_local(f, base + 1); // packed pair rides the i64 slot
       wop_i64(f, OP_I64_CONST, 32);
       wop(f, OP_I64_SHR_U);
       wop(f, OP_I32_WRAP_I64);
+      wcall(f, retain ? E.k.dretain : E.k.drelease);
+    } else {
+      wget_local(f, base + 1);
+      wop(f, OP_I32_WRAP_I64);
+      wcall(f, retain ? k_retain : k_release);
     }
-    wcall(f, k_retain);
+    wend(f);
+  }
+}
+
+// retain/release every managed slot of the value at base
+static void keep_value_slots(Ty *t, uint32_t base, bool retain) {
+  if (!ty_has_managed(t)) return;
+  if (!agg_is_aggregate(t)) {
+    if (ty_is_managed(t)) em_keep_local(t, base, retain);
+    return;
+  }
+  if (t->k == TY_ENUM) {
+    keep_enum_slots(t, base, retain);
     return;
   }
   Decl *d = t->decl;
@@ -219,52 +316,79 @@ void em_retain_value_slots(Ty *t, uint32_t base) {
   size_t at = 0;
   for (size_t i = 0; i < d->u.str.nfields; i++) {
     Ty *ft = ck_field_type_at(&g_emck, d, t, i);
-    if (agg_is_aggregate(ft)) em_retain_value_slots(ft, base + at);
-    else if (ty_is_managed(ft)) {
-      wget_local(f, base + at);
-      if (ft->k == TY_STRING || ft->k == TY_SLICE) {
-        wop_i64(f, OP_I64_CONST, 32);
-        wop(f, OP_I64_SHR_U);
-        wop(f, OP_I32_WRAP_I64);
-      }
-      wcall(f, k_retain);
-    }
+    if (agg_is_aggregate(ft)) keep_value_slots(ft, base + at, retain);
+    else if (ty_is_managed(ft)) em_keep_local(ft, base + at, retain);
     at += agg_is_aggregate(ft) ? agg_slot_count(ft) : 1;
   }
 }
 
+void em_retain_value_slots(Ty *t, uint32_t base) {
+  keep_value_slots(t, base, true);
+}
 void em_release_value_slots(Ty *t, uint32_t base) {
-  // mirror of retain (release) — the counting law is symmetric
-  if (!ty_has_managed(t)) return;
+  keep_value_slots(t, base, false);
+}
+
+// ------------------------------------------------------------ heap fields
+
+// the ft-typed value rides the stack (N slots for aggregates): stage
+// it, retain managed content, and store into the address in local a
+// (slot lane offsets come from the container field agg/fi)
+void em_store_field_staged(Ty *ft, uint32_t a, Ty *agg, size_t fi) {
   WFunc *f = E.cur.wf;
-  if (!agg_is_aggregate(t)) {
-    if (!ty_is_managed(t)) return;
-    wget_local(f, base);
-    if (t->k == TY_STRING || t->k == TY_SLICE) {
-      wop_i64(f, OP_I64_CONST, 32);
-      wop(f, OP_I64_SHR_U);
-      wop(f, OP_I32_WRAP_I64);
+  if (agg_is_aggregate(ft)) {
+    size_t n = agg_slot_count(ft);
+    uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+    for (size_t k = 0; k < n; k++) wlocal(f, agg_slot_lane(ft, k));
+    for (size_t k = n; k > 0; k--) wset_local(f, base + k - 1);
+    em_retain_value_slots(ft, base);
+    for (size_t k = 0; k < n; k++) {
+      wget_local(f, a);
+      wop_i32(f, OP_I32_CONST, (int32_t)agg_lane_off(agg, fi, k));
+      wop(f, OP_I32_ADD);
+      wget_local(f, base + k);
+      wmem(f, agg_slot_lane(ft, k) == VT_I64 ? OP_I64_STORE : OP_I32_STORE,
+           2, 0);
     }
-    wcall(f, k_release);
     return;
   }
-  Decl *d = t->decl;
-  extern Ty *ck_field_type_at(Ck * ck, Decl * sd, Ty * agg, size_t fi);
-  size_t at = 0;
-  for (size_t i = 0; i < d->u.str.nfields; i++) {
-    Ty *ft = ck_field_type_at(&g_emck, d, t, i);
-    if (agg_is_aggregate(ft)) em_release_value_slots(ft, base + at);
-    else if (ty_is_managed(ft)) {
-      wget_local(f, base + at);
-      if (ft->k == TY_STRING || ft->k == TY_SLICE) {
-        wop_i64(f, OP_I64_CONST, 32);
-        wop(f, OP_I64_SHR_U);
-        wop(f, OP_I32_WRAP_I64);
-      }
-      wcall(f, k_release);
+  ValType lane = lane_of(ft);
+  uint8_t st = lane == VT_I64 ? OP_I64_STORE : lane == VT_F32 ? OP_F32_STORE
+               : lane == VT_F64 ? OP_F64_STORE : OP_I32_STORE;
+  uint32_t v = em_temp(ft);
+  wset_local(f, v);
+  if (ty_is_managed(ft)) em_keep_local(ft, v, true);
+  wget_local(f, a);
+  wget_local(f, v);
+  wmem(f, st, 2, 0);
+}
+
+// stage the current heap value of type ft at address local a into
+// fresh temps (aggregates stage N slots); returns the base local
+uint32_t em_load_field_staged(Ty *ft, uint32_t a, Ty *agg, size_t fi) {
+  WFunc *f = E.cur.wf;
+  if (agg_is_aggregate(ft)) {
+    size_t n = agg_slot_count(ft);
+    uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+    for (size_t k = 0; k < n; k++) wlocal(f, agg_slot_lane(ft, k));
+    for (size_t k = 0; k < n; k++) {
+      wget_local(f, a);
+      wop_i32(f, OP_I32_CONST, (int32_t)agg_lane_off(agg, fi, k));
+      wop(f, OP_I32_ADD);
+      wmem(f, agg_slot_lane(ft, k) == VT_I64 ? OP_I64_LOAD : OP_I32_LOAD,
+           2, 0);
+      wset_local(f, base + k);
     }
-    at += agg_is_aggregate(ft) ? agg_slot_count(ft) : 1;
+    return base;
   }
+  ValType lane = lane_of(ft);
+  uint8_t ld = lane == VT_I64 ? OP_I64_LOAD : lane == VT_F32 ? OP_F32_LOAD
+               : lane == VT_F64 ? OP_F64_LOAD : OP_I32_LOAD;
+  uint32_t v = em_temp(ft);
+  wget_local(f, a);
+  wmem(f, ld, 2, 0);
+  wset_local(f, v);
+  return v;
 }
 
 void emit_expr_agg(Expr *e) {
@@ -334,15 +458,16 @@ void emit_expr_agg(Expr *e) {
       wcall(f, E.k.alloc);
       uint32_t p = em_temp(t);
       wset_local(f, p);
-      // header: rc=1, wrc=0, drop=0 (walkers register later)
+      // header: rc=1, wrc=0, drop=this struct's walker (0 = plain)
       wget_local(f, p);
       wop_i32(f, OP_I32_CONST, 1);
       wmem(f, OP_I32_STORE, 2, 0);
       wget_local(f, p);
       wop_i32(f, OP_I32_CONST, 0);
       wmem(f, OP_I32_STORE, 2, 4);
+      uint32_t widx = em_drop_walker(elem);
       wget_local(f, p);
-      wop_i32(f, OP_I32_CONST, 0);
+      wop_i32(f, OP_I32_CONST, (int32_t)widx);
       wmem(f, OP_I32_STORE, 2, 8);
       // fields
       Decl *d = elem->decl;
@@ -353,40 +478,24 @@ void emit_expr_agg(Expr *e) {
           if (d->u.str.fields[k].name == fname) fi = k;
         if (fi == (size_t)-1)
           em_err(e->span, "internal: unknown field in new");
-        extern Ty *ck_field_type_at(Ck * ck, Decl * sd, Ty * agg, size_t fi2);
-          Ty *ft = ck_field_type_at(&g_emck, d, elem, fi);
         size_t off = field_heap_offset(elem, fi, NULL) + HDR_SIZE;
-        // [addr, value] then store — the address goes down first
+        // the field address rides a temp; [addr] then value, staged
+        // + retained + stored by the shared helper (§1.4)
+        uint32_t a = em_temp(ty_int(IW_I32));
         wget_local(f, p);
         wop_i32(f, OP_I32_CONST, (int32_t)off);
         wop(f, OP_I32_ADD);
+        wset_local(f, a);
         emit_expr(e->u.new_.fields[i].val);
-        if (ty_is_managed(ft)) {
-          // construction retains shared inits into fields (§1.4)
-          // value sits on the stack: stage it, retain, re-push
-          uint32_t v = em_temp(ft);
-          wset_local(f, v);
-          wget_local(f, v);
-          if (ft->k == TY_STRING || ft->k == TY_SLICE) {
-            wop_i64(f, OP_I64_CONST, 32);
-            wop(f, OP_I64_SHR_U);
-            wop(f, OP_I32_WRAP_I64);
-          }
-          wcall(f, k_retain);
-          wget_local(f, v);
-        }
-        {
-          ValType lane = lane_of(ft);
-          wmem(f, lane == VT_I64 ? OP_I64_STORE
-                    : lane == VT_F32 ? OP_F32_STORE
-                    : lane == VT_F64 ? OP_F64_STORE : OP_I32_STORE, 2, 0);
-        }
+        extern Ty *ck_field_type_at(Ck * ck, Decl * sd, Ty * agg, size_t fi2);
+        Ty *ft = ck_field_type_at(&g_emck, d, elem, fi);
+        em_store_field_staged(ft, a, elem, fi);
       }
       wget_local(f, p);
       break;
     }
     default:
-      em_err(e->span, "this aggregate form lands in the next wave");
+      emit_expr_slice(e); // slices/strings (emit4.c)
   }
 }
 
@@ -398,6 +507,10 @@ void emit_stmt_chain_agg(Stmt *s) {
   switch (s->k) {
     case S_ASSIGN: {
       Expr *t = s->u.assign.target;
+      if (t->k == X_INDEX) {
+        emit_stmt_slice(s); // element stores (emit4.c)
+        break;
+      }
       if (t->k != X_FIELD)
         em_err(s->span, "this store form lands in the next wave");
       ESem *tsem = t->sem;
@@ -423,36 +536,18 @@ void emit_stmt_chain_agg(Stmt *s) {
       if (s->u.assign.plain) {
         // [addr, value, store]; managed: retain-new/release-old around
         uint32_t p = em_stage(base);
-        if (ty_is_managed(ft)) {
-          // load old for the release, stage it
-          uint32_t old = em_temp(ft);
+        if (ty_has_managed(ft)) {
+          uint32_t a = em_temp(ty_int(IW_I32));
           wget_local(f, p);
           wop_i32(f, OP_I32_CONST, (int32_t)off);
           wop(f, OP_I32_ADD);
-          wmem(f, ld, 2, 0);
-          wset_local(f, old);
-          // value staged + retained (retain first: self-assign safe)
-          uint32_t v = em_stage(s->u.assign.val);
-          wget_local(f, v);
-          if (ft->k == TY_STRING || ft->k == TY_SLICE) {
-            wop_i64(f, OP_I64_CONST, 32);
-            wop(f, OP_I64_SHR_U);
-            wop(f, OP_I32_WRAP_I64);
-          }
-          wcall(f, k_retain);
-          wget_local(f, old);
-          if (ft->k == TY_STRING || ft->k == TY_SLICE) {
-            wop_i64(f, OP_I64_CONST, 32);
-            wop(f, OP_I64_SHR_U);
-            wop(f, OP_I32_WRAP_I64);
-          }
-          wcall(f, k_release);
-          // [addr, value]
-          wget_local(f, p);
-          wop_i32(f, OP_I32_CONST, (int32_t)off);
-          wop(f, OP_I32_ADD);
-          wget_local(f, v);
-          wmem(f, st, 2, 0);
+          wset_local(f, a);
+          // stage the old value for the release (retain first: the
+          // new value's retain happens before the old release)
+          uint32_t old = em_load_field_staged(ft, a, bt->elem, fi);
+          emit_expr(s->u.assign.val);
+          em_store_field_staged(ft, a, bt->elem, fi);
+          em_release_value_slots(ft, old);
         } else {
           wget_local(f, p);
           wop_i32(f, OP_I32_CONST, (int32_t)off);
@@ -500,7 +595,7 @@ void emit_stmt_chain_agg(Stmt *s) {
       emit_match_stmt(s);
       break;
     default:
-      em_err(s->span, "this statement lands in the next wave");
+      emit_stmt_slice(s); // element stores (emit4.c)
   }
 }
 
@@ -512,17 +607,8 @@ void em_retain_local(Local *l) {
   if (!ty_has_managed(l->ty)) return;
   if (agg_is_aggregate(l->ty)) {
     em_retain_value_slots(l->ty, em_struct_local(l));
-  } else if (l->ty->k == TY_STRING || l->ty->k == TY_SLICE) {
-    WFunc *f = E.cur.wf;
-    wget_local(f, local_of(l));
-    wop_i64(f, OP_I64_CONST, 32);
-    wop(f, OP_I64_SHR_U);
-    wop(f, OP_I32_WRAP_I64);
-    wcall(f, k_retain);
-  } else if (l->ty->k == TY_PTR || l->ty->k == TY_DYN) {
-    WFunc *f = E.cur.wf;
-    wget_local(f, local_of(l));
-    wcall(f, k_retain);
+  } else {
+    em_keep_local(l->ty, local_of(l), true);
   }
 }
 
@@ -531,16 +617,139 @@ void em_release_local(Local *l) {
   if (!ty_has_managed(l->ty)) return;
   if (agg_is_aggregate(l->ty)) {
     em_release_value_slots(l->ty, em_struct_local(l));
-  } else if (l->ty->k == TY_STRING || l->ty->k == TY_SLICE) {
-    WFunc *f = E.cur.wf;
-    wget_local(f, local_of(l));
-    wop_i64(f, OP_I64_CONST, 32);
-    wop(f, OP_I64_SHR_U);
-    wop(f, OP_I32_WRAP_I64);
-    wcall(f, k_release);
-  } else if (l->ty->k == TY_PTR || l->ty->k == TY_DYN) {
-    WFunc *f = E.cur.wf;
-    wget_local(f, local_of(l));
-    wcall(f, k_release);
+  } else {
+    em_keep_local(l->ty, local_of(l), false);
   }
+}
+
+// ------------------------------------------------------------ walkers
+
+// register (once) a drop walker for a container type with managed
+// members; returns the walker index (0 = nothing to walk)
+uint32_t em_drop_walker(Ty *t) {
+  if (t->k == TY_SLICE) {
+    if (!t->elem || !ty_has_managed(t->elem)) return 0;
+  } else if (t->k == TY_STRUCT) {
+    Decl *d = t->decl;
+    extern Ty *ck_field_type_at(Ck * ck, Decl * sd, Ty * agg, size_t fi);
+    bool any = false;
+    for (size_t i = 0; i < d->u.str.nfields && !any; i++)
+      any = ty_has_managed(ck_field_type_at(&g_emck, d, t, i));
+    if (!any) return 0;
+  } else {
+    return 0;
+  }
+  void *hit = map_get(&g_walker_idx, (Sym)t);
+  if (hit) return (uint32_t)(uintptr_t)hit;
+
+  static ValType p1i[1] = {VT_I32};
+  WFunc *wf = wfunc_new(E.m, "$w_drop_walk", p1i, 1, NULL, 0);
+  uint32_t idx = (uint32_t)(g_nwalkers + 1);
+  map_put(&g_walker_idx, (Sym)t, (void *)(uintptr_t)idx);
+  APUSH_AR(E.ar, g_walkers, g_nwalkers,
+           ((WalkerReg){.t = t, .wf = wf, .idx = idx}));
+
+  // the keep helpers emit into E.cur.wf — point it at the walker
+  // while its body is built, then restore the interrupted function
+  WFunc *saved_wf = E.cur.wf;
+  FnCtx saved_cur = E.cur;
+  E.cur.wf = wf;
+
+  // body(block): release every managed member
+  if (t->k == TY_SLICE) {
+    Ty *et = t->elem;
+    WFunc *f = wf;
+    wlocal(f, VT_I32); // 1: i
+    wget_local(f, 0);
+    wmem(f, OP_I32_LOAD, 2, 12); // len = [block+12]
+    wif_void(f);                 // len > 0 (do-while guard)
+    wloop(f);
+    // element i staged at 16+i*esz, then kept by its type
+    wget_local(f, 0);
+    wop_i32(f, OP_I32_CONST, 16);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, (int32_t)em_elem_size(et));
+    wop(f, OP_I32_MUL);
+    wop(f, OP_I32_ADD);
+    if (agg_is_aggregate(et)) {
+      // stage the slots, then walk them
+      uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+      for (size_t k = 0; k < agg_slot_count(et); k++)
+        wlocal(f, agg_slot_lane(et, k));
+      for (size_t k = agg_slot_count(et); k > 0; k--)
+        wset_local(f, base + k - 1);
+      em_release_value_slots(et, base);
+    } else {
+      uint32_t v = (uint32_t)(f->nparams + f->nlocals);
+      wlocal(f, lane_of(et));
+      wmem(f, lane_of(et) == VT_I64 ? OP_I64_LOAD : OP_I32_LOAD, 2, 0);
+      wset_local(f, v);
+      em_keep_local(et, v, false);
+    }
+    wget_local(f, 1);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD);
+    wset_local(f, 1);
+    wget_local(f, 1);
+    wget_local(f, 0);
+    wmem(f, OP_I32_LOAD, 2, 12);
+    wop(f, OP_I32_LT_U);
+    wbr_if(f, 0);
+    wend(f);
+    wend(f);
+  } else {
+    // struct: fixed fields, no loop
+    Decl *d = t->decl;
+    extern Ty *ck_field_type_at(Ck * ck, Decl * sd, Ty * agg, size_t fi);
+    WFunc *f = wf;
+    for (size_t i = 0; i < d->u.str.nfields; i++) {
+      Ty *ft = ck_field_type_at(&g_emck, d, t, i);
+      size_t off = field_heap_offset(t, i, NULL) + HDR_SIZE;
+      if (agg_is_aggregate(ft)) {
+        uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+        for (size_t k = 0; k < agg_slot_count(ft); k++)
+          wlocal(f, agg_slot_lane(ft, k));
+        for (size_t k = 0; k < agg_slot_count(ft); k++) {
+          wget_local(f, 0);
+          wop_i32(f, OP_I32_CONST,
+                  (int32_t)(off + agg_lane_off(t, i, k)));
+          wop(f, OP_I32_ADD);
+          wmem(f, agg_slot_lane(ft, k) == VT_I64 ? OP_I64_LOAD : OP_I32_LOAD,
+               2, 0);
+          wset_local(f, base + k);
+        }
+        em_release_value_slots(ft, base);
+      } else if (ty_is_managed(ft)) {
+        uint32_t v = (uint32_t)(f->nparams + f->nlocals);
+        wlocal(f, lane_of(ft));
+        wget_local(f, 0);
+        wop_i32(f, OP_I32_CONST, (int32_t)off);
+        wop(f, OP_I32_ADD);
+        wmem(f, lane_of(ft) == VT_I64 ? OP_I64_LOAD : OP_I32_LOAD, 2, 0);
+        wset_local(f, v);
+        em_keep_local(ft, v, false);
+      }
+    }
+  }
+  wend(wf);
+  E.cur = saved_cur; // back to the interrupted function
+  (void)saved_wf;
+  return idx;
+}
+
+// bake the registered walker cases into $w_drop_dispatch (call after
+// all emission; registration order is deterministic)
+void em_finalize_drop_dispatch(void) {
+  WFunc *f = E.k.drop_dispatch;
+  for (size_t i = 0; i < g_nwalkers; i++) {
+    wget_local(f, 0);
+    wop_i32(f, OP_I32_CONST, (int32_t)g_walkers[i].idx);
+    wop(f, OP_I32_EQ);
+    wif_void(f);
+    wget_local(f, 1);
+    wcall(f, g_walkers[i].wf);
+    wend(f);
+  }
+  wend(f);
 }

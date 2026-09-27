@@ -103,7 +103,9 @@ safe subset never traps with a raw wasm `unreachable`.
 - `string` is an immutable UTF-8 **byte slice**. `len`, indexing
   (`s[i]` yields `u8`), and slicing (`s[a:b]`) are byte-based; no
   built-in char abstraction (a utf-8 **package** may add code-point
-  iteration).
+  iteration). Slicing yields a **fresh owning slice** (the elements
+  are copied; managed elements are retained per §1.4) — the source
+  is never aliased, matching §11's everything-is-a-value law.
 - `+` concatenates strings and never coerces (no `string + int`).
 - `printf`/`eprintf`/`format`: literal format string, `{}`
   placeholders counted at **compile time** (mismatch = compile

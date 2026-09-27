@@ -1,0 +1,8 @@
+// out:
+// exit: 101
+
+fn main() -> i32 {
+  let a = make([]i32, 2);
+  printf("{}\n", a[2]);
+  return 0;
+}

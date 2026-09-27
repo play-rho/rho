@@ -359,21 +359,104 @@ void emit_q(Expr *e) {
   payload_from_i64(e->ty);
 }
 
-void emit_enum_eq(Expr *e) {
+// ------------------------------------------------------------ ==
+
+// equality of the staged slot blocks lb/rb of type t (i32 result).
+// Field/payload semantics ride each member's own == law: strings by
+// content, everything else slotwise.
+static void eq_slots(Ty *t, uint32_t lb, uint32_t rb) {
   WFunc *f = E.cur.wf;
-  // tag equality, then payload slot equality
-  uint32_t r = 0, l = 0;
-  emit_expr(e->u.bin.l);
-  l = stage_enum(e->u.bin.l);
-  emit_expr(e->u.bin.r);
-  r = stage_enum(e->u.bin.r);
-  wget_local(f, l);
-  wget_local(f, r);
-  wop(f, OP_I32_EQ);
-  wget_local(f, l + 1);
-  wget_local(f, r + 1);
-  wop(f, OP_I64_EQ);
-  wop(f, OP_I32_AND);
+  if (!agg_is_aggregate(t)) {
+    if (t->k == TY_STRING) {
+      wget_local(f, lb);
+      wget_local(f, rb);
+      wcall(f, E.k.streq);
+      return;
+    }
+    ValType l = lane_of(t);
+    wget_local(f, lb);
+    wget_local(f, rb);
+    if (l == VT_F32) wop(f, OP_F32_EQ);
+    else if (l == VT_F64) wop(f, OP_F64_EQ);
+    else if (l == VT_I64) wop(f, OP_I64_EQ);
+    else wop(f, OP_I32_EQ);
+    return;
+  }
+  if (t->k == TY_ENUM) {
+    wget_local(f, lb);
+    wget_local(f, rb);
+    wop(f, OP_I32_EQ); // tags
+    Decl *ed = t->decl;
+    extern Ty *ck_variant_payload_ty(Ty * inst, Decl * ed2, VariantDef * v);
+    bool any_str = false;
+    for (size_t i = 0; i < ed->u.enu.nvariants && !any_str; i++) {
+      Ty *pt = ck_variant_payload_ty(t, ed, &ed->u.enu.variants[i]);
+      if (pt && pt->k == TY_STRING) any_str = true;
+    }
+    if (any_str) {
+      // variant dispatch: string payloads compare by content
+      wop(f, OP_BLOCK);
+      buf_putc(&f->body, 0x7F); // block (result i32)
+      for (size_t i = 0; i < ed->u.enu.nvariants; i++) {
+        Ty *pt = ck_variant_payload_ty(t, ed, &ed->u.enu.variants[i]);
+        if (!pt || pt->k != TY_STRING) continue;
+        wget_local(f, lb);
+        wop_i32(f, OP_I32_CONST, (int32_t)i);
+        wop(f, OP_I32_EQ);
+        wif_void(f);
+        wget_local(f, lb + 1);
+        wget_local(f, rb + 1);
+        wcall(f, E.k.streq);
+        wbr(f, 1); // deliver through the result block (0=if, 1=block)
+        wend(f);
+      }
+      wget_local(f, lb + 1);
+      wget_local(f, rb + 1);
+      wop(f, OP_I64_EQ);
+      wend(f);
+    } else {
+      wget_local(f, lb + 1);
+      wget_local(f, rb + 1);
+      wop(f, OP_I64_EQ);
+    }
+    wop(f, OP_I32_AND);
+    return;
+  }
+  // struct: AND over the fields (each comparison reads only locals,
+  // so the running result simply sits below the next one)
+  Decl *d = t->decl;
+  size_t at = 0;
+  bool first = true;
+  for (size_t i = 0; i < d->u.str.nfields; i++) {
+    Ty *ft = em_field_type(t, i);
+    size_t n = agg_is_aggregate(ft) ? agg_slot_count(ft) : 1;
+    eq_slots(ft, lb + at, rb + at);
+    if (!first) wop(E.cur.wf, OP_I32_AND);
+    first = false;
+    at += n;
+  }
+  if (first) wop_i32(E.cur.wf, OP_I32_CONST, 1); // empty struct
+}
+
+// stage a comparison operand (N slots for aggregates); returns base
+static uint32_t stage_operand(Expr *e) {
+  Ty *t = e->ty;
+  if (!agg_is_aggregate(t)) return em_stage(e);
+  WFunc *f = E.cur.wf;
+  size_t n = agg_slot_count(t);
+  uint32_t base = (uint32_t)(f->nparams + f->nlocals);
+  for (size_t k = 0; k < n; k++) wlocal(f, agg_slot_lane(t, k));
+  emit_expr(e);
+  for (size_t k = n; k > 0; k--) wset_local(f, base + k - 1);
+  return base;
+}
+
+// the default (slotwise) == / != for structs, enums, strings
+void emit_eq_default(Expr *e) {
+  uint32_t l = stage_operand(e->u.bin.l);
+  uint32_t r = stage_operand(e->u.bin.r);
+  eq_slots(e->u.bin.l->ty, l, r);
+  if (e->u.bin.op == OP_NE) wop(E.cur.wf, OP_I32_EQZ);
 }
 
 void emit_enum_as_tag(Expr *e) {

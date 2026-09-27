@@ -1,0 +1,77 @@
+// out: n=3
+// out: a0=0
+// out: a1=7
+// out: sum=10
+// out: lit=6
+// out: sub=23
+// out: open=234
+// out: pre=12
+// out: bytes=3
+// out: buf=88
+// out: comp=12
+// out: w0=5
+// out: w1=6
+// out: grid=3
+// out: z=0
+// out: z2=0
+// exit: 0
+
+struct Pt { x: i32, y: i32 }
+
+fn main() -> i32 {
+  // make: zeroed law + len
+  let mut a = make([]i32, 3);
+  printf("n={}\n", len(a));
+  printf("a0={}\n", a[0]);
+  a[1] = 7;
+  a[2] = 3;
+  printf("a1={}\n", a[1]);
+  printf("sum={}\n", a[1] + a[2]);
+
+  // literals
+  let lit = [1, 2, 3];
+  printf("lit={}\n", lit[0] + lit[1] + lit[2]);
+
+  // slicing (fresh owning copies)
+  let digits = [1, 2, 3, 4];
+  let mid = digits[1..3];
+  printf("sub={}\n", mid[0] * 10 + mid[1]);
+  let rest = digits[1..];
+  printf("open={}\n", rest[0] * 100 + rest[1] * 10 + rest[2]);
+  let head = digits[..2];
+  printf("pre={}\n", head[0] * 10 + head[1]);
+
+  // string bytes
+  let b = "abc";
+  printf("bytes={}\n", b[0] as i32 - 94);
+
+  // []u8 buffers are byte-packed
+  let mut buf = make([]u8, 3);
+  buf[0] = 88;
+  printf("buf={}\n", buf[0]);
+
+  // compound element store
+  let mut c = [5, 6, 7];
+  c[1] += 6;
+  printf("comp={}\n", c[1]);
+
+  // strings as elements (managed: retain on store, walker at death)
+  let mut words = make([]string, 2);
+  words[0] = "hello";
+  words[1] = "world" + "!";
+  printf("w0={}\n", len(words[0]));
+  printf("w1={}\n", len(words[1]));
+
+  // nested slices
+  let grid = [[1, 2], [3, 4]];
+  printf("grid={}\n", grid[1][0]);
+
+  // struct elements: zeroed + slot-copy store
+  let mut pts = make([]Pt, 2);
+  let z = pts[0];
+  printf("z={}\n", z.x);
+  pts[0] = pts[1];
+  let z2 = pts[0];
+  printf("z2={}\n", z2.y);
+  return 0;
+}

@@ -44,12 +44,13 @@ uint32_t em_stage(Expr *e);    // emit.c: stage into temp, returns idx
 
 // emit3.c: enum + match + ? waves
 void emit_enum_ctor(Expr *e);
+void emit_enum_as_tag(Expr *e);
 void emit_match_stmt(Stmt *s);
 void emit_match_expr(Expr *e);
 void emit_q(Expr *e);
-void emit_enum_eq(Expr *e);
-void emit_enum_as_tag(Expr *e);
+void emit_eq_default(Expr *e); // slotwise/content == for structs, enums, strings
 size_t em_variant_tag(VariantDef *v, Decl *ed);
+Ty *em_field_type(Ty *agg, size_t fi); // resolved field type (emit2.c)
 
 // emit2.c: aggregate + rc waves
 void emit_expr_agg(Expr *e);
@@ -57,11 +58,27 @@ void emit_stmt_chain_agg(Stmt *s);
 bool agg_is_aggregate(Ty *t);
 size_t agg_slot_count(Ty *t);
 ValType agg_slot_lane(Ty *t, size_t slot);
+size_t agg_payload_size(Ty *t);
+size_t agg_lane_off(Ty *agg, size_t fi, size_t k);
+size_t em_slot_off(Ty *ft, size_t k);
 void em_emit_block(Block *b);
 void em_retain_local(Local *l);
 void em_release_local(Local *l);
 bool ty_has_managed(Ty *t);
 void em_emit_stmt(Stmt *s);
 uint32_t em_struct_local(Local *l); // slot-block local base
+void em_keep_local(Ty *t, uint32_t v, bool retain);
+void em_retain_value_slots(Ty *t, uint32_t base);
+void em_release_value_slots(Ty *t, uint32_t base);
+void em_store_field_staged(Ty *ft, uint32_t a, Ty *agg, size_t fi);
+uint32_t em_load_field_staged(Ty *ft, uint32_t a, Ty *agg, size_t fi);
+uint32_t em_drop_walker(Ty *t);
+void em_finalize_drop_dispatch(void);
+
+// emit4.c: slices & strings
+void emit_expr_slice(Expr *e);
+void emit_stmt_slice(Stmt *s);
+size_t em_elem_size(Ty *t);
+size_t em_lane_bytes(ValType l);
 
 #endif // EMIT_I_H

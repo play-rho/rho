@@ -1,0 +1,9 @@
+// out:
+// exit: 101
+
+fn main() -> i32 {
+  let s = "hello";
+  let t = s[3..1];
+  printf("{}\n", len(t));
+  return 0;
+}

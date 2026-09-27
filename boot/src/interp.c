@@ -8,7 +8,7 @@
 #include <math.h>
 
 #define STACK_CAP (1 << 20)
-#define FRAME_LOCAL_CAP 512
+#define FRAME_LOCAL_CAP 1024
 
 typedef struct Val {
   uint64_t raw; // i32/f32 in low bits, i64/f64 whole, by lane
@@ -360,7 +360,7 @@ static void panic(const char *msg) {
   exit(101);
 }
 
-#define LOC_PER_FRAME 256
+#define LOC_PER_FRAME 1024
 #define MAX_FRAMES 2048
 
 typedef struct Exe {

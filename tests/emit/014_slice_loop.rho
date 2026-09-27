@@ -1,0 +1,21 @@
+// out: total=61300
+// exit: 0
+fn main() -> i32 {
+  let mut total: i32 = 0;
+  let mut i= 0;
+  while i < 200 {
+    let mut s = make([]i32, 8);
+    s[0] = i;
+    s[7] = i * 2;
+    total += s[0] + s[7];
+    let words = ["a" + "b", "c" + "d"];
+    total += len(words[0]) as i32 + len(words[1]) as i32;
+    let t = "x" + "y" + "z";
+    total += len(t) as i32;
+    let sub = t[1..2];
+    total += len(sub) as i32;
+    i += 1;
+  }
+  printf("total={}\n", total);
+  return 0;
+}

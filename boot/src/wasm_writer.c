@@ -363,10 +363,12 @@ size_t wmod_serialize(WModule *m, Buf *out) {
       if (f->is_import) continue;
       Buf fb;
       buf_init(&fb);
-      // locals: run-length groups
+      // locals: run-length groups (unbounded — a big function may
+      // interleave lanes far more than 64 times)
       size_t li = 0;
-      ValType groups_v[64];
-      uint32_t groups_n[64];
+      ValType *groups_v = arena_alloc(m->ar, f->nlocals * sizeof(ValType), 4);
+      uint32_t *groups_n =
+          arena_alloc(m->ar, f->nlocals * sizeof(uint32_t), 4);
       size_t ng = 0;
       while (li < f->nlocals) {
         ValType t = f->locals[li];
@@ -375,11 +377,9 @@ size_t wmod_serialize(WModule *m, Buf *out) {
           li++;
           run++;
         }
-        if (ng < 64) {
-          groups_v[ng] = t;
-          groups_n[ng] = run;
-          ng++;
-        }
+        groups_v[ng] = t;
+        groups_n[ng] = run;
+        ng++;
       }
       put_leb_u32(&fb, (uint32_t)ng);
       for (size_t g = 0; g < ng; g++) {

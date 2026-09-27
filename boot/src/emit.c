@@ -187,6 +187,47 @@ static void emit_binop(Expr *e) {
     return;
   }
 
+  // string concat: fresh data block via the kernel
+  if (op == OP_ADD && t->k == TY_STRING) {
+    uint32_t r = em_stage(e->u.bin.r);
+    uint32_t l = em_stage(e->u.bin.l);
+    wget_local(f, l);
+    wget_local(f, r);
+    wcall(f, E.k.cat2);
+    return;
+  }
+
+  // the == law: strings by content, aggregates slotwise or through
+  // the user's impl Eq; ordering on aggregates goes through impl Ord
+  if (op == OP_EQ || op == OP_NE) {
+    if (t->k == TY_STRING || agg_is_aggregate(t)) {
+      ESem *s = e->sem;
+      if (s && s->k == ES_EQ_IMPL) {
+        WFunc *impl = map_get(&E.fn_of, (Sym)s->p);
+        if (!impl) em_err(e->span, "internal: no wasm fn for impl eq");
+        emit_expr(e->u.bin.l);
+        emit_expr(e->u.bin.r);
+        wcall(f, impl);
+        if (op == OP_NE) wop(f, OP_I32_EQZ);
+        return;
+      }
+      emit_eq_default(e);
+      return;
+    }
+  }
+  if ((op == OP_LT || op == OP_GT || op == OP_LE || op == OP_GE) &&
+      agg_is_aggregate(t)) {
+    ESem *s = e->sem;
+    if (!s || s->k != ES_ORD_IMPL)
+      em_err(e->span, "internal: ordering without the impl Ord resolution");
+    WFunc *impl = map_get(&E.fn_of, (Sym)s->p);
+    if (!impl) em_err(e->span, "internal: no wasm fn for impl lt");
+    emit_expr(e->u.bin.l);
+    emit_expr(e->u.bin.r);
+    wcall(f, impl);
+    return;
+  }
+
   uint32_t r = em_stage(e->u.bin.r);
   uint32_t l = em_stage(e->u.bin.l);
   bool sub_word = t->k == TY_INT && lane == VT_I32 && em_width_bits(t) < 32;
@@ -403,7 +444,8 @@ static void emit_call(Expr *e) {
   WFunc *f = E.cur.wf;
   if (!s) em_err(e->span, "internal: call without resolution");
   if (s->k == ES_INTRIN) {
-    // format-family ids from the checker: 1 printf, 2 format, 3 eprintf
+    // format-family ids from the checker: 1 printf, 2 format, 3
+    // eprintf, 4 len, 5 panic, 6 assert, 7 exit
     uintptr_t id = (uintptr_t)s->p;
     if (id == 1) {
       emit_printf(e, 1);
@@ -411,6 +453,40 @@ static void emit_call(Expr *e) {
     }
     if (id == 3) {
       emit_printf(e, 2);
+      return;
+    }
+    if (id == 4) { // len: the packed pair's low half
+      emit_expr(e->u.call.args[0].val);
+      wop(f, OP_I32_WRAP_I64);
+      return;
+    }
+    if (id == 5) {
+      emit_expr(e->u.call.args[0].val);
+      wcall(f, E.k.panic);
+      wunreachable(f);
+      return;
+    }
+    if (id == 6) { // assert: panic when the condition is false
+      uint32_t c = em_stage(e->u.call.args[0].val);
+      wget_local(f, c);
+      wop(f, OP_I32_EQZ);
+      wif_void(f);
+      if (e->u.call.nargs == 2) {
+        emit_expr(e->u.call.args[1].val);
+      } else {
+        wop(f, OP_I64_CONST);
+        uint32_t off = wpool_str(E.m, "assertion failed", 16);
+        w_leb_i64(f, (int64_t)(((uint64_t)off << 32) | 16));
+      }
+      wcall(f, E.k.panic);
+      wunreachable(f);
+      wend(f);
+      return;
+    }
+    if (id == 7) {
+      emit_expr(e->u.call.args[0].val);
+      wcall(f, E.k.exit);
+      wunreachable(f);
       return;
     }
     em_err(e->span, "intrinsic not emittable in this wave");
@@ -1109,6 +1185,9 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
     wend(start);
     wmod_set_start(E.m, start);
   }
+
+  // the registered drop walkers bake into the dispatch table
+  em_finalize_drop_dispatch();
 
   Buf out;
   buf_init(&out);

@@ -1155,11 +1155,14 @@ Ty *ck_expr(Ck *ck, Expr *e, Ty *want) {
     case X_AS: return check_cast(ck, e);
     case X_NEW: return check_new(ck, e, want);
     case X_MAKE: {
-      Ty *et = ck_resolve_type(ck, ck->mod, e->u.make_.elem, NULL);
+      // the type node is the full slice type ([]T, brackets included)
+      Ty *t = ck_resolve_type(ck, ck->mod, e->u.make_.elem, NULL);
+      if (t->k != TY_SLICE)
+        ck_err_at(e->span, "make allocates a slice (write make([]T, n))");
       Ty *ct = ck_expr(ck, e->u.make_.count, ty_int(IW_USIZE));
       if (!ty_eq(ct, ty_int(IW_USIZE)))
         ck_err_at(e->span, "make's count must be usize");
-      e->ty = ty_slice(et);
+      e->ty = t;
       return e->ty;
     }
     case X_Q: {

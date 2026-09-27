@@ -258,4 +258,245 @@ void kernel_emit(WModule *m, Kfns *k) {
     wunreachable(f);
     wend(f);
   }
+
+  // $w_drop_dispatch(walker_idx, block): user-type walkers append
+  // their cases when registered; the body closes at finalization
+  // (emit2.c) so an empty registry is also valid.
+  {
+    static ValType p2i[2] = {VT_I32, VT_I32};
+    k->drop_dispatch = wfunc_new(m, "$w_drop_dispatch", p2i, 2, NULL, 0);
+  }
+
+  // $w_dretain(p i32): data-block rc += 1 (header at p-16)
+  {
+    k->dretain = wfunc_new(m, "$w_dretain", p1i, 1, NULL, 0);
+    WFunc *f = k->dretain;
+    wget_local(f, 0);
+    wop_i32(f, OP_I32_CONST, 0x10000);
+    wop(f, OP_I32_GE_U); // heap data blocks count
+    wif_void(f);
+    wget_local(f, 0); // [addr
+    wop_i32(f, OP_I32_CONST, 16);
+    wop(f, OP_I32_SUB);
+    wget_local(f, 0); // value: [p-16] + 1
+    wop_i32(f, OP_I32_CONST, 16);
+    wop(f, OP_I32_SUB);
+    wmem(f, OP_I32_LOAD, 2, 0);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD); // value]
+    wmem(f, OP_I32_STORE, 2, 0);
+    wend(f);
+    wend(f);
+  }
+
+  // $w_drelease(p i32): data-block rc -= 1; at zero run the walker
+  {
+    k->drelease = wfunc_new(m, "$w_drelease", p1i, 1, NULL, 0);
+    WFunc *f = k->drelease;
+    wlocal(f, VT_I32); // 1: new rc
+    wget_local(f, 0);
+    wop_i32(f, OP_I32_CONST, 0x10000);
+    wop(f, OP_I32_GE_U);
+    wif_void(f);
+    // new = [p-16] - 1; [p-16] = new
+    wget_local(f, 0);
+    wop_i32(f, OP_I32_CONST, 16);
+    wop(f, OP_I32_SUB);
+    wmem(f, OP_I32_LOAD, 2, 0);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_SUB);
+    wset_local(f, 1);
+    wget_local(f, 0); // [addr
+    wop_i32(f, OP_I32_CONST, 16);
+    wop(f, OP_I32_SUB);
+    wget_local(f, 1); // value]
+    wmem(f, OP_I32_STORE, 2, 0);
+    // at zero: walker = [p-8]; dispatch(walker, p-16)
+    wget_local(f, 1);
+    wop(f, OP_I32_EQZ);
+    wif_void(f);
+    wget_local(f, 0);
+    wop_i32(f, OP_I32_CONST, 8);
+    wop(f, OP_I32_SUB);
+    wmem(f, OP_I32_LOAD, 2, 0); // walker index
+    wget_local(f, 0);
+    wop_i32(f, OP_I32_CONST, 16);
+    wop(f, OP_I32_SUB); // block ptr
+    wcall(f, k->drop_dispatch);
+    wend(f);
+    wend(f);
+    wend(f);
+  }
+
+  // $w_cat2(a, b: packed) -> packed: fresh data block with a ++ b
+  {
+    static ValType p2l[2] = {VT_I64, VT_I64};
+    static ValType r1l2[1] = {VT_I64};
+    k->cat2 = wfunc_new(m, "$w_cat2", p2l, 2, r1l2, 1);
+    WFunc *f = k->cat2;
+    wlocal(f, VT_I32); // 2: la
+    wlocal(f, VT_I32); // 3: lb
+    wlocal(f, VT_I32); // 4: total
+    wlocal(f, VT_I32); // 5: blk
+    wlocal(f, VT_I32); // 6: i
+    wget_local(f, 0);
+    wop(f, OP_I32_WRAP_I64);
+    wset_local(f, 2);
+    wget_local(f, 1);
+    wop(f, OP_I32_WRAP_I64);
+    wset_local(f, 3);
+    wget_local(f, 2);
+    wget_local(f, 3);
+    wop(f, OP_I32_ADD);
+    wset_local(f, 4);
+    wget_local(f, 4);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wcall(f, k->alloc);
+    wset_local(f, 5);
+    // header: rc=1, wrc=0, walker=0 (plain bytes), len=total
+    wget_local(f, 5);
+    wop_i32(f, OP_I32_CONST, 1);
+    wmem(f, OP_I32_STORE, 2, 0);
+    wget_local(f, 5);
+    wop_i32(f, OP_I32_CONST, 0);
+    wmem(f, OP_I32_STORE, 2, 4);
+    wget_local(f, 5);
+    wop_i32(f, OP_I32_CONST, 0);
+    wmem(f, OP_I32_STORE, 2, 8);
+    wget_local(f, 5);
+    wget_local(f, 4);
+    wmem(f, OP_I32_STORE, 2, 12);
+    // copy A: i counts 0..la (load before the increment)
+    wget_local(f, 2);
+    wif_void(f);
+    wloop(f);
+    wget_local(f, 5); // [dst = blk+16+i
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 6);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 0); // val = a.ptr + i
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wget_local(f, 6);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_LOAD8_U, 0, 0);
+    wmem(f, OP_I32_STORE8, 0, 0);
+    wget_local(f, 6);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD);
+    wset_local(f, 6);
+    wget_local(f, 6);
+    wget_local(f, 2);
+    wop(f, OP_I32_LT_U);
+    wbr_if(f, 0);
+    wend(f);
+    wend(f);
+    // copy B at offset la
+    wget_local(f, 3);
+    wif_void(f);
+    wop_i32(f, OP_I32_CONST, 0);
+    wset_local(f, 6); // i = 0 (dst already carries the +la offset)
+    wloop(f);
+    wget_local(f, 5); // [dst = blk+16+la+i
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 2);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 6);
+    wop(f, OP_I32_ADD);
+    wget_local(f, 1); // val = b.ptr + i
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wget_local(f, 6);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_LOAD8_U, 0, 0);
+    wmem(f, OP_I32_STORE8, 0, 0);
+    wget_local(f, 6);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD);
+    wset_local(f, 6);
+    wget_local(f, 6);
+    wget_local(f, 3);
+    wop(f, OP_I32_LT_U);
+    wbr_if(f, 0);
+    wend(f);
+    wend(f);
+    // pack (blk+16, total)
+    wget_local(f, 5);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHL);
+    wget_local(f, 4);
+    wop(f, OP_I64_EXTEND_I32_U);
+    wop(f, OP_I64_OR);
+    wend(f);
+  }
+
+  // $w_streq(a, b: packed) -> i32: content equality
+  {
+    static ValType p2l[2] = {VT_I64, VT_I64};
+    static ValType r1i2[1] = {VT_I32};
+    k->streq = wfunc_new(m, "$w_streq", p2l, 2, r1i2, 1);
+    WFunc *f = k->streq;
+    wlocal(f, VT_I32); // 2: i
+    // differing lengths are unequal
+    wget_local(f, 0);
+    wop(f, OP_I32_WRAP_I64);
+    wget_local(f, 1);
+    wop(f, OP_I32_WRAP_I64);
+    wop(f, OP_I32_NE);
+    wif_void(f);
+    wop_i32(f, OP_I32_CONST, 0);
+    wret(f);
+    wend(f);
+    // empty strings are equal without touching the pointers
+    wget_local(f, 0);
+    wop(f, OP_I32_WRAP_I64);
+    wop(f, OP_I32_EQZ);
+    wif_void(f);
+    wop_i32(f, OP_I32_CONST, 1);
+    wret(f);
+    wend(f);
+    wop(f, OP_BLOCK);
+    buf_putc(&f->body, 0x7F); // block (result i32)
+    wloop(f);
+    wget_local(f, 0); // a[i] != b[i]?
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wget_local(f, 2);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_LOAD8_U, 0, 0);
+    wget_local(f, 1);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wget_local(f, 2);
+    wop(f, OP_I32_ADD);
+    wmem(f, OP_I32_LOAD8_U, 0, 0);
+    wop(f, OP_I32_NE);
+    wif_void(f);
+    wop_i32(f, OP_I32_CONST, 0);
+    wbr(f, 2); // deliver 0 through the result block
+    wend(f);
+    wget_local(f, 2);
+    wop_i32(f, OP_I32_CONST, 1);
+    wop(f, OP_I32_ADD);
+    wset_local(f, 2);
+    wget_local(f, 2);
+    wget_local(f, 0);
+    wop(f, OP_I32_WRAP_I64);
+    wop(f, OP_I32_LT_U);
+    wbr_if(f, 0); // continue while i < len
+    wend(f);
+    wop_i32(f, OP_I32_CONST, 1);
+    wend(f);
+    wend(f);
+  }
 }

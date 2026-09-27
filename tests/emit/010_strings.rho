@@ -1,0 +1,47 @@
+// out: hello world
+// out: 5
+// out: 97
+// out: abcdef
+// out: eq=true
+// out: ne=false
+// out: empty=true
+// out: bc
+// out: ab
+// out: cd
+// out: opt=true
+// out: box=3
+// out: after
+// exit: 0
+
+struct Box { s: string }
+
+fn wrap(s: string) -> ?string { return Option.Some(s); }
+
+fn main() -> i32 {
+  // concat is left-associated and never coerces
+  let s = "hello" + " " + "world";
+  printf("{}\n", s);
+  printf("{}\n", len("hello"));
+  printf("{}\n", "abc"[0] as i32);
+  printf("{}\n", "abc" + "def");
+
+  // content ==: heap concat vs pooled literal must still match
+  printf("eq={}\n", ("ab" + "c") == "abc");
+  printf("ne={}\n", "abc" == "abd");
+  printf("empty={}\n", "" == "");
+
+  // slicing strings yields strings
+  printf("{}\n", "abcd"[1..3]);
+  printf("{}\n", "abcd"[..2]);
+  printf("{}\n", "abcd"[2..]);
+
+  // enum payloads compare by content
+  let o: ?string = Option.Some("ab");
+  printf("opt={}\n", o == wrap("a" + "b"));
+
+  // a struct field rides the walker at death (scope exit)
+  let b = new Box { s: "a" + "bc" };
+  printf("box={}\n", len(b.s));
+  printf("after\n");
+  return 0;
+}
