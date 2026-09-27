@@ -606,8 +606,87 @@ static void emit_call(Expr *e) {
 
   WFunc *t = map_get(&E.fn_of, (Sym)fn);
   if (!t) em_err(e->span, "internal: no wasm fn for '%s'", fn->name);
-  if (fn->variadic)
-    em_err(e->span, "variadic calls land in the B7.4 wave");
+  size_t fixed = fn->nparams;
+  if (fn->variadic) {
+    // rest args materialize into a fresh slice passed as the packed
+    // final parameter (spec: T... is []T in the body)
+    fixed = fn->nparams - 1;
+    size_t nrest = e->u.call.nargs > fixed ? e->u.call.nargs - fixed : 0;
+    Ty *et = fn->params[fn->nparams - 1];
+    wop_i32(f, OP_I32_CONST, (int32_t)nrest);
+    uint32_t nl = em_temp(ty_int(IW_USIZE));
+    wset_local(f, nl);
+    uint32_t blk = (uint32_t)(f->nparams + f->nlocals);
+    wlocal(f, VT_I32);
+    wget_local(f, nl);
+    wop_i32(f, OP_I32_CONST, (int32_t)em_elem_size(et));
+    wop(f, OP_I32_MUL);
+    wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+    wop(f, OP_I32_ADD);
+    wcall(f, E.k.alloc);
+    wset_local(f, blk);
+    wget_local(f, blk);
+    wop_i32(f, OP_I32_CONST, 1);
+    wmem(f, OP_I32_STORE, 2, 0);
+    wget_local(f, blk);
+    wop_i32(f, OP_I32_CONST, 0);
+    wmem(f, OP_I32_STORE, 2, 4);
+    wget_local(f, blk);
+    wop_i32(f, OP_I32_CONST,
+            (int32_t)em_drop_walker(ty_slice(et)));
+    wmem(f, OP_I32_STORE, 2, 8);
+    wget_local(f, blk);
+    wget_local(f, nl);
+    wmem(f, OP_I32_STORE, 2, 12);
+    for (size_t i = 0; i < nrest; i++) {
+      uint32_t a = em_temp(ty_int(IW_I32));
+      wget_local(f, blk);
+      wop_i32(f, OP_I32_CONST,
+              (int32_t)(K_DATA_HDR + i * em_elem_size(et)));
+      wop(f, OP_I32_ADD);
+      wset_local(f, a);
+      emit_expr(e->u.call.args[fixed + i].val);
+      em_store_elem_staged(et, a, em_stage_elem_staged(et));
+    }
+    // pass fixed args, then the packed pair
+    if (s->k == ES_METH && fn->is_method &&
+        e->u.call.callee->k == X_FIELD)
+      emit_arg_kept(e->u.call.callee->u.field.base);
+    for (size_t i = 0; i < fixed; i++)
+      emit_arg_kept(e->u.call.args[i].val);
+    if (ty_has_managed(ty_slice(et))) {
+      // the callee's slice param is kept by the call (arg law)
+      wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+      wget_local(f, blk);
+      wop(f, OP_I32_ADD);
+      wop(f, OP_I64_EXTEND_I32_U);
+      wop_i64(f, OP_I64_CONST, 32);
+      wop(f, OP_I64_SHL);
+      wget_local(f, nl);
+      wop(f, OP_I64_EXTEND_I32_U);
+      wop(f, OP_I64_OR);
+      uint32_t pk = em_temp(ty_slice(et));
+      wset_local(f, pk);
+      wget_local(f, pk);
+      wop_i64(f, OP_I64_CONST, 32);
+      wop(f, OP_I64_SHR_U);
+      wop(f, OP_I32_WRAP_I64);
+      wcall(f, E.k.dretain);
+      wget_local(f, pk);
+    } else {
+      wop_i32(f, OP_I32_CONST, K_DATA_HDR);
+      wget_local(f, blk);
+      wop(f, OP_I32_ADD);
+      wop(f, OP_I64_EXTEND_I32_U);
+      wop_i64(f, OP_I64_CONST, 32);
+      wop(f, OP_I64_SHL);
+      wget_local(f, nl);
+      wop(f, OP_I64_EXTEND_I32_U);
+      wop(f, OP_I64_OR);
+    }
+    wcall(f, t);
+    return;
+  }
   if (s->k == ES_METH && fn->is_method && e->u.call.callee->k == X_FIELD)
     emit_arg_kept(e->u.call.callee->u.field.base); // receiver first
   for (size_t i = 0; i < e->u.call.nargs; i++)
@@ -1312,6 +1391,15 @@ static void reach_expr(Reach *R, Expr *e) {
 
 // ------------------------------------------------------------ program
 
+// a parameter's slot expansion; the variadic rest param rides its
+// packed []T lane (one i64)
+static Ty *em_param_ty(FnSym *fn, size_t i) {
+  if (fn->variadic && i + 1 == fn->nparams) {
+    return ty_slice(fn->params[i]);
+  }
+  return fn->params[i];
+}
+
 uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
   E.ar = ar;
   E.g = g;
@@ -1350,12 +1438,11 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
         ValType *params = arena_alloc(ar, 32 * sizeof(ValType), 8);
         size_t np = 0;
         for (size_t i = 0; i < f->nparams; i++) {
-          size_t n = agg_is_aggregate(f->params[i])
-                         ? agg_slot_count(f->params[i]) : 1;
+          Ty *pt = em_param_ty(f, i);
+          size_t n = agg_is_aggregate(pt) ? agg_slot_count(pt) : 1;
           for (size_t k = 0; k < n && np < 32; k++)
-            params[np++] = agg_is_aggregate(f->params[i])
-                               ? agg_slot_lane(f->params[i], k)
-                               : lane_of(f->params[i]);
+            params[np++] = agg_is_aggregate(pt) ? agg_slot_lane(pt, k)
+                                               : lane_of(pt);
         }
         ValType *results = arena_alloc(ar, 4 * sizeof(ValType), 8);
         size_t nr = 0;
@@ -1420,8 +1507,8 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
         {
           uint32_t slot = 0;
           for (size_t i = 0; i < f->nparams; i++) {
-            size_t n = agg_is_aggregate(f->params[i])
-                           ? agg_slot_count(f->params[i]) : 1;
+            Ty *pt = em_param_ty(f, i);
+            size_t n = agg_is_aggregate(pt) ? agg_slot_count(pt) : 1;
             if (f->param_locals && f->param_locals[i])
               map_put(&E.cur.local_idx, (Sym)f->param_locals[i],
                       (void *)(uintptr_t)(slot + 1));
@@ -1448,8 +1535,8 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
         {
           uint32_t slot = 0;
           for (size_t i = 0; i < f->nparams; i++) {
-            size_t n = agg_is_aggregate(f->params[i])
-                           ? agg_slot_count(f->params[i]) : 1;
+            Ty *pt = em_param_ty(f, i);
+            size_t n = agg_is_aggregate(pt) ? agg_slot_count(pt) : 1;
             if (f->param_locals && f->param_locals[i])
               map_put(&E.cur.local_idx, (Sym)f->param_locals[i],
                       (void *)(uintptr_t)(slot + 1));

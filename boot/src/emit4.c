@@ -130,7 +130,7 @@ static uint32_t em_new_block(Ty *container, Ty *et, uint32_t n) {
 
 // stage the et-typed value riding the stack into temps (aggregates
 // stage their slot block); returns the base local
-static uint32_t stage_elem(Ty *et) {
+uint32_t em_stage_elem_staged(Ty *et) {
   WFunc *f = E.cur.wf;
   if (!agg_is_aggregate(et)) {
     uint32_t v = em_temp(et);
@@ -146,7 +146,7 @@ static uint32_t stage_elem(Ty *et) {
 
 // store the staged et-typed value at base into the element address
 // held by local a, retaining managed content
-static void store_elem_staged(Ty *et, uint32_t a, uint32_t base) {
+void em_store_elem_staged(Ty *et, uint32_t a, uint32_t base) {
   WFunc *f = E.cur.wf;
   if (!agg_is_aggregate(et)) {
     if (ty_is_managed(et)) em_keep_local(et, base, true);
@@ -236,7 +236,7 @@ static void emit_array_lit(Expr *e) {
     wop(f, OP_I32_ADD);
     wset_local(f, a);
     emit_expr(e->u.array.items[i]);
-    store_elem_staged(et, a, stage_elem(et));
+    em_store_elem_staged(et, a, em_stage_elem_staged(et));
   }
   uint32_t d = em_temp(ty_int(IW_I32));
   wget_local(f, blk);
@@ -353,7 +353,7 @@ static void emit_slice(Expr *e) {
       wmem(f, elem_stop(et), em_align(et), 0);
     } else {
       uint32_t b = load_elem_staged(et, src);
-      store_elem_staged(et, dst, b);
+      em_store_elem_staged(et, dst, b);
     }
     wget_local(f, ic);
     wop_i32(f, OP_I32_CONST, 1);
@@ -404,11 +404,11 @@ void emit_stmt_slice(Stmt *s) {
     if (ty_has_managed(et)) {
       uint32_t old = load_elem_staged(et, a);
       emit_expr(s->u.assign.val);
-      store_elem_staged(et, a, stage_elem(et)); // retains the new
+      em_store_elem_staged(et, a, em_stage_elem_staged(et)); // retains the new
       em_release_value_slots(et, old);          // then frees the old
     } else if (agg_is_aggregate(et)) {
       emit_expr(s->u.assign.val);
-      store_elem_staged(et, a, stage_elem(et));
+      em_store_elem_staged(et, a, em_stage_elem_staged(et));
     } else {
       wget_local(f, a);
       emit_expr(s->u.assign.val);

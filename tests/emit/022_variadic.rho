@@ -1,0 +1,46 @@
+// out: a=1
+// out: b=6
+// out: c=15
+// out: s=4
+// out: j=abc-def-
+// exit: 0
+
+fn sum(n: i32, rest: i32...) -> i32 {
+  let mut t = n;
+  let mut i = 0;
+  while (i as usize) < len(rest) {
+    t += rest[i as usize];
+    i += 1;
+  }
+  return t;
+}
+
+fn count(first: string, rest: string...) -> i32 {
+  let mut t = len(first) as i32;
+  let mut i = 0;
+  while (i as usize) < len(rest) {
+    t += len(rest[i as usize]) as i32;
+    i += 1;
+  }
+  return t;
+}
+
+fn join(sep: string, parts: string...) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while (i as usize) < len(parts) {
+    if (i as i32) > 0 { out = out + sep; }
+    out = out + parts[i as usize];
+    i += 1;
+  }
+  return out;
+}
+
+fn main() -> i32 {
+  printf("a={}\n", sum(1));
+  printf("b={}\n", sum(1, 2, 3));
+  printf("c={}\n", sum(1, 2, 3, 4, 5));
+  printf("s={}\n", count("ab", "c", "d"));
+  printf("j={}-\n", join("-", "abc", "def"));
+  return 0;
+}

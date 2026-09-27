@@ -240,6 +240,7 @@ void resolve_fnsym(Ck *ck, Module *m, FnSym *f) {
   f->ret = ret;
   f->is_method = is_method;
   f->self_mut = self_mut;
+  f->variadic = d->u.fn.variadic;
   f->sig = ty_fn(ck->ar, params, f->nparams, ret, d->u.fn.variadic);
 }
 

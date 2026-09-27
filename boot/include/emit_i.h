@@ -100,6 +100,8 @@ void emit_expr_slice(Expr *e);
 void emit_stmt_slice(Stmt *s);
 size_t em_elem_size(Ty *t);
 size_t em_lane_bytes(ValType l);
+uint32_t em_stage_elem_staged(Ty *et); // stage the stack value
+void em_store_elem_staged(Ty *et, uint32_t a, uint32_t base);
 
 // emit.c: scope-exit exactness
 void em_block_own(Local *l); // register a binding on the live block
