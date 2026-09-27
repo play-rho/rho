@@ -199,7 +199,10 @@ units), split so no file exceeds 2000 lines.
       indexing, string literals in a pooled data segment. Lands with
       the concat: close the current silent fall-through (string `+`
       walks the numeric i64 lane today — named error until this
-      TODO).
+      TODO). Left-spine `+` chains flatten at emission (no IR needed
+      — a local AST transform): one allocation + N copies,
+      intermediates never exist; all-literal chains fold into the
+      pool via constfold.
 - [ ] **B7.4** Emitter V — closures (capture boxes, fn values via
       table + trampolines), variadic calls (fresh slice
       materialization), labels (unique wasm labels, break/continue
@@ -400,8 +403,9 @@ boot retires to reference/trust-root when H is done.
       once.
 - [ ] **H1.14** `ir/passes`: pipeline framework + constant folding
       (under the pass-envelope law) + TCO as an IR pass (boot's
-      scope); `--dump-ir` / `--dump-ir-after=<pass>` debug verbs with
-      own goldens.
+      scope) + concat-chain flattening as a named pass (envelope-law
+      clean: no traps, rc-order unobservable); `--dump-ir` /
+      `--dump-ir-after=<pass>` debug verbs with own goldens.
 - [ ] **H1.15** wasm backend, lowering half — IR → wasm (B6.3
       behavior scope: main/_start, calls/ABI, literals, arithmetic
       with panic checks, comparisons, control flow, format
@@ -479,6 +483,11 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- 2026-09-27 — `+` chain cost pinned: B7.3 flattens left-spine
+  concat chains at emission (one allocation + N copies, intermediates
+  never exist; literal leaves fold via constfold); H1.14 carries the
+  same rewrite as a named IR pass. Cross-statement accumulation stays
+  StrBuf's territory by design.
 - 2026-09-27 — builder path pinned across the stack: B6.2 grows the
   `$w_copy`/`$w_grow` mechanism tails (the accumulation engine under
   format()/to_str), B7.3 builds concat on them and closes the
