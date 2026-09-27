@@ -229,13 +229,14 @@ units), split so no file exceeds 2000 lines.
       materialization), labels (unique wasm labels, break/continue
       with label), self tail calls → loops (TCO), if/match as
       expressions.
-- [ ] **B7.5** Emitter VI (a landed: generic FREE fns — call-site
-      inference with literal adaptation, bounds verified per
-      instantiation against name+signature satisfaction, instances
-      monomorphize in first-use order through a re-check-before-emit
-      protocol over the shared AST, self tail calls inside instances
-      ride TCO; remains: generic struct/enum instantiation, generic
-      methods, dyn, weak, intrinsics): generics (monomorphize per instantiation;
+- [ ] **B7.5** Emitter VI (a+b landed: generic FREE fns — call-site
+      inference, bounds per instantiation, first-use monomorphization
+      over the shared AST, TCO; generic STRUCTS/ENUMS instantiate at
+      use with explicit type args, generic fns unify aggregate type
+      args pairwise, tuple-payload variant ctors infer bindings or
+      take the annotation; remains: generic METHODS (the implicit
+      owner-generics form fn Pair.swap(self: *Pair)), new-without-
+      args inference, dyn, weak, intrinsics): generics (monomorphize per instantiation;
       struct/enum/method instantiation with substitution), trait
       bounds (static dispatch per instantiation), dyn objects
       (fat {vtable, obj}, coercion sites, virtual dispatch),
@@ -517,6 +518,27 @@ boot retires to reference/trust-root when H is done.
 ---
 
 ## Status log
+
+- B7.5b (green): generic structs and enums. Explicit type arguments
+  instantiate at use (new Pair[i32, string] { ... }, annotations,
+  fn params); generic fns unify AGGREGATE type args pairwise (same
+  decl -> args unify positionally) so first[A,B](p: *Pair[A,B])
+  works over any instantiation; tuple-payload variant ctors infer
+  what the payload binds and leave the rest as type variables (the
+  consumer unifies; annotation-driven ctors take the want instance).
+  Root-caused on the way: field_type shared ONE counter across two
+  APUSH arrays — the second array's growth memcpy'd from NULL with
+  size 8 (latent since the field-substitution code was written; the
+  generic path activated it first — segfault at any generic field
+  access); rewritten with direct arena allocation. var-arg unifier
+  semantics split: a still-generic argument no longer blocks
+  instantiation (the fn's own unbound variables do, and only inside
+  a generic body's check, which takes the type-level template
+  match). Fixture 032 (explicit-args structs across lanes, generic
+  accessors over instantiations, Either with payload inference +
+  annotation + match inside a generic, slotwise eq on generic
+  values); 32/32 fixtures + 52/52 selftests + validate + wasmtime
+  agreement + determinism.
 
 - B7.5a (green): generic functions, the free-fn half. Calls infer
   type arguments from argument types (literals adapt to a bound

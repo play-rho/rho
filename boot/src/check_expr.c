@@ -140,15 +140,15 @@ Ty *ck_subst(Ck *ck, Ty *t, Sym *names, Ty **tys, size_t n) {
 // resolve a struct field's type under an instantiation
 static Ty *field_type(Ck *ck, Decl *sd, Ty *agg, size_t fi) {
   FieldDef *f = &sd->u.str.fields[fi];
-  Sym *names = NULL;
-  Ty **tys = NULL;
-  size_t n = 0;
+  size_t n = sd->u.str.ngenerics;
+  Sym *names = arena_alloc(ck->ar, n ? n * sizeof(Sym) : 1, 8);
+  Ty **tys = arena_alloc(ck->ar, n ? n * sizeof(Ty *) : 1, 8);
   Module *home = ((Symbol *)sd->sem)->home;
   TVec tv = {0};
-  for (size_t i = 0; i < sd->u.str.ngenerics; i++) {
-    APUSH_AR(ck->ar, tv.names, tv.n, sd->u.str.generics[i]->name);
-    APUSH_AR(ck->ar, names, n, sd->u.str.generics[i]->name);
-    APUSH_AR(ck->ar, tys, n, i < agg->nargs ? agg->args[i] : ty_unit());
+  for (size_t i = 0; i < n; i++) {
+    names[i] = sd->u.str.generics[i]->name;
+    tys[i] = i < agg->nargs ? agg->args[i] : ty_unit();
+    APUSH_AR(ck->ar, tv.names, tv.n, names[i]);
   }
   Ty *raw = ck_resolve_type(ck, home, f->ty, &tv);
   return ck_subst(ck, raw, names, tys, n);
@@ -897,11 +897,10 @@ static bool unify_generic(Ty *at, Ty *pt, Sym *names, Ty **tys, size_t *nb,
     return true;
   }
   if (at->k == TY_VAR) {
-    // structural params with a var arg: match structurally only
-    if (pt->k == TY_PTR || pt->k == TY_SLICE || pt->k == TY_WEAK)
-      return at->k == pt->k;
-    if (pt->k == TY_FN) return at->k == TY_FN;
-    return ty_eq(at, pt);
+    // a still-generic argument type: type-level match, no
+    // instantiation (the surrounding generic supplies the binding)
+    *var_arg = true;
+    return true;
   }
   switch (pt->k) {
     case TY_PTR:
@@ -919,6 +918,16 @@ static bool unify_generic(Ty *at, Ty *pt, Sym *names, Ty **tys, size_t *nb,
         if (!unify_generic(at->params[i], pt->params[i], names, tys, nb, var_arg))
           return false;
       return unify_generic(at->ret, pt->ret, names, tys, nb, var_arg);
+    case TY_STRUCT: case TY_ENUM:
+      // same declaration: unify type arguments pairwise (the
+      // generic-aggregate parameter case)
+      if (at->k != pt->k || at->decl != pt->decl ||
+          at->nargs != pt->nargs || pt->nargs == 0)
+        return ty_eq(at, pt);
+      for (size_t i = 0; i < pt->nargs; i++)
+        if (!unify_generic(at->args[i], pt->args[i], names, tys, nb, var_arg))
+          return false;
+      return true;
     default:
       return ty_eq(at, pt);
   }
@@ -1054,15 +1063,11 @@ static FnSym *generic_candidate(Ck *ck, FnSym *f, Expr *e, CallArg *args,
       return NULL;
     }
   }
-  // a still-generic argument (checking a generic body): type-level
-  // match, no instantiation — the call types as the template's
-  // return; instances created later carry concrete types
-  if (var_arg) {
-    for (size_t i = 0; i < nargs; i++)
-      if (!expr_is_literal(args[i].val))
-        ck_expr(ck, args[i].val, f->params[i]);
-    return f;
-  }
+  // still-generic arguments don't block instantiation when the fn's
+  // own variables bound from other positions; a variable left free
+  // inside a generic body's check takes the type-level match (the
+  // template's return; instances bind it concretely later)
+  (void)var_arg;
   // pass 2: literals adapt to their variable's inferred type (or the
   // literal default when the variable stays free)
   for (size_t i = 0; i < nargs; i++) {
@@ -1110,6 +1115,13 @@ static FnSym *generic_candidate(Ck *ck, FnSym *f, Expr *e, CallArg *args,
       for (size_t k = 0; k < nb; k++)
         if (names[k] == d->u.fn.generics[i]->name) bound = true;
       if (!bound) {
+        // checking a generic template's body: type-level match
+        if (ck->fn && ck->fn->decl && ck->fn->decl->u.fn.ngenerics > 0) {
+          for (size_t a = 0; a < nargs; a++)
+            if (!expr_is_literal(args[a].val))
+              ck_expr(ck, args[a].val, f->params[a]);
+          return f;
+        }
         snprintf(why, whyn, "cannot infer '%s' from the arguments",
                  d->u.fn.generics[i]->name);
         return NULL;
@@ -1218,6 +1230,25 @@ Ty *check_variant_ctor_args(Ck *ck, Expr *e, Ty *want) {
       ck_err_at(e->span, "unit variant '%s' takes no values", v->name);
   }
   (void)nn;
+  if (!inst && ed->u.enu.ngenerics > 0 && v->npayload > 0 &&
+      nargs == v->npayload) {
+    // no consumer: infer what the tuple payload binds; the rest ride
+    // as type variables (the consumer unifies them)
+    size_t ng = ed->u.enu.ngenerics;
+    Ty **gargs = arena_alloc(ck->ar, ng * sizeof(Ty *), 8);
+    for (size_t i = 0; i < ng; i++)
+      gargs[i] = ty_var(ed->u.enu.generics[i]->name);
+    for (size_t i = 0; i < nargs; i++) {
+      Ty *raw = ck_resolve_type(ck, ehome, v->payload[i], &tv);
+      if (raw->k != TY_VAR) continue;
+      Ty *at = args[i].val->ty;
+      if (!at || at->k == TY_VAR) continue;
+      for (size_t g = 0; g < ng; g++)
+        if (ed->u.enu.generics[g]->name == raw->name) gargs[g] = at;
+    }
+    e->ty = ty_aggregate(ed, gargs, ng);
+    return e->ty;
+  }
   e->ty = inst ? inst : ty_aggregate(ed, NULL, 0);
   return e->ty;
 }

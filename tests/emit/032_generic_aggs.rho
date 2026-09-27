@@ -1,0 +1,37 @@
+// out: 7 x
+// out: 7 x
+// out: 2.5 7
+// out: 7 x7
+// out: L3 Rgo
+// out: eq=true eqs=false
+// exit: 0
+// spec: type-system.md §8/§11 — generic structs/enums instantiate at
+// use (explicit type arguments; variant ctors infer from payloads or
+// take the annotation); separate instantiations are distinct types;
+// generic fns over them unify the aggregate's type arguments pairwise
+struct Pair[A, B] { a: A, b: B }
+enum Either[L, R] { Left(L), Right(R) }
+fn first[A, B](p: *Pair[A, B]) -> A { return p.a; }
+fn second[A, B](p: *Pair[A, B]) -> B { return p.b; }
+fn swap_str(p: *Pair[i32, string]) -> string { return format("{}{}", p.b, p.a); }
+fn show_e[R: Show](e: Either[i32, R]) -> string {
+  let s = match e { Either.Left(l) => format("L{}", l), Either.Right(r) => format("R{}", r) };
+  return s;
+}
+fn main() -> i32 {
+  let p = new Pair[i32, string] { a: 7, b: "x" };
+  printf("{} {}\n", first(p), second(p));
+  printf("{} {}\n", p.a, p.b);
+  let q = *new Pair[f64, i32] { a: 2.5, b: 7 };
+  printf("{} {}\n", q.a, q.b);
+  printf("{} {}\n", first(new Pair[i32, string] { a: 7, b: "x" }),
+         swap_str(new Pair[i32, string] { a: 7, b: "x" }));
+  let e1: Either[i32, string] = Either.Left(3);
+  let e2 = Either.Right("go");
+  printf("{} {}\n", show_e(e1), show_e(e2));
+  let v1 = *new Pair[i32, i32] { a: 1, b: 2 };
+  let v2 = *new Pair[i32, i32] { a: 1, b: 2 };
+  let v3 = *new Pair[i32, i32] { a: 1, b: 9 };
+  printf("eq={} eqs={}\n", v1 == v2, v1 == v3);
+  return 0;
+}
