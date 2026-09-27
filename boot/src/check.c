@@ -17,29 +17,31 @@ static void ty_init(void) {
   if (done) return;
   done = true;
   Arena *a = arena_new();
+  // names must be interned Syms: they travel as map keys and compare
+  // by identity against parser-interned names everywhere
   g_ty_unit_v = arena_zalloc(a, sizeof(Ty), 8);
   g_ty_unit_v->k = TY_UNIT;
-  g_ty_unit_v->name = "()";
+  g_ty_unit_v->name = sym_cstr(a, "()");
   g_ty_bool_v = arena_zalloc(a, sizeof(Ty), 8);
   g_ty_bool_v->k = TY_BOOL;
-  g_ty_bool_v->name = "bool";
+  g_ty_bool_v->name = sym_cstr(a, "bool");
   g_ty_string_v = arena_zalloc(a, sizeof(Ty), 8);
   g_ty_string_v->k = TY_STRING;
-  g_ty_string_v->name = "string";
+  g_ty_string_v->name = sym_cstr(a, "string");
   static const char *in[] = {"i8", "i16", "i32", "i64",
                              "u8", "u16", "u32", "u64", "usize"};
   for (int i = 0; i < 9; i++) {
     g_ty_ints[i] = arena_zalloc(a, sizeof(Ty), 8);
     g_ty_ints[i]->k = TY_INT;
     g_ty_ints[i]->w = (uint8_t)i;
-    g_ty_ints[i]->name = in[i];
+    g_ty_ints[i]->name = sym_cstr(a, in[i]);
   }
   static const char *fn[] = {"f32", "f64"};
   for (int i = 0; i < 2; i++) {
     g_ty_floats[i] = arena_zalloc(a, sizeof(Ty), 8);
     g_ty_floats[i]->k = TY_FLOAT;
     g_ty_floats[i]->w = (uint8_t)i;
-    g_ty_floats[i]->name = fn[i];
+    g_ty_floats[i]->name = sym_cstr(a, fn[i]);
   }
 }
 

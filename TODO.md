@@ -53,14 +53,14 @@ The delivery order is fixed:
 - [x] **T0.1** This TODO.md — the binding roadmap, correct order,
       complete feature coverage (boot → pkg → std → self-host →
       native → LSP), protocol laws recorded above.
-- [ ] **T0.2** README.md, LICENSE (MIT), .gitignore, Makefile
+- [x] **T0.2** README.md, LICENSE (MIT), .gitignore, Makefile
       (build + test targets), initial commit on `master`.
-- [ ] **T0.3** The spec — four fresh documents encoding the language
+- [x] **T0.3** The spec — four fresh documents encoding the language
       law: `spec/syntax.md`, `spec/type-system.md`,
       `spec/module-system.md`, `spec/spec.md` (memory, compilation,
       determinism, versions, panic catalog). Plus a conformance map:
       every rule → the suite that will hold it.
-- [ ] **T0.4** `docs/development.md` (commands, layout, testing law)
+- [x] **T0.4** `docs/development.md` (commands, layout, testing law)
       and `docs/ecosystem.md` (pkg, LSP, plugins — each with goal,
       dependencies, acceptance).
 
@@ -76,7 +76,7 @@ default path (`run`, `test` execute in process).
 Layout under `boot/`: `include/` (headers) and `src/` (compilation
 units), split so no file exceeds 2000 lines.
 
-- [ ] **B0.1** Skeleton: Makefile (clang, C11, `-Wall -Wextra -Werror`),
+- [x] **B0.1** Skeleton: Makefile (clang, C11, `-Wall -Wextra -Werror`),
       arena allocator, string interning, dynamic arrays, string→ptr
       hash map, diagnostics (source locations, error catalog, exit
       codes: 1 compile error, 2 usage/--set refusal), CLI verb
@@ -127,32 +127,37 @@ units), split so no file exceeds 2000 lines.
 - [x] **B3.2** use-closure computation, `pub use` re-export
       resolution (four forms), root-const prelude status (visible
       everywhere, shadowing = error).
-- [ ] **B4.1** Checker I — symbols: locals → module items → root
+- [x] **B4.1** Checker I — symbols: locals → module items → root
       build params → prelude; overloads share a name (exact-match-
       unique resolution); method candidate sets (native methods +
       extension methods from the use closure); same-signature
       collisions name both modules; visibility tiers enforced.
-- [ ] **B4.2** Checker II — types: consumer-typed literals (i32/f64
+- [x] **B4.2** Checker II — types: consumer-typed literals (i32/f64
       defaults, fit law incl. float range), const inference + builtin
       annotation pinning, `as`-only conversions (unified truncation),
       operator typing (same-type law, no mixed width), `==`
       comparability law + never-list, `?T` = Option sugar, non-null
       pointers, everything-is-a-value.
-- [ ] **B4.3** Checker III — the mut view law (§18: stores through
+- [x] **B4.3** Checker III — the mut view law (§18: stores through
       handles, mut receivers, marker pairing both directions, `let
       mut p = p;` rebind idiom), closure capture law (mut value-type
       capture refused, mut handle capture legal), `?` channel law
       (Option/Result mixing refused), match exhaustiveness + binder
       laws + or-pattern binder sets + guards never close
       exhaustiveness, pattern form law (braces vs parens vs unit).
-- [ ] **B4.4** Checker IV — traits: satisfaction = name + signature
-      match (impl blocks and bare methods coexist, any module);
+- [ ] **B4.4** Checker IV — traits (bare-self law pinned + impl
+      Eq/Ord value-receiver satisfaction landed; remains: bounds
+      verified per instantiation — rides the B7.5a inference work,
+      dyn coercion, Hash default/impl emission): satisfaction =
+      name + signature match (impl blocks and bare methods coexist,
+      any module);
       operator traits Eq/Ord/Hash (Self in trait/impl scopes; `==`
       default slotwise, `impl Eq` replaces; `<` impl-Ord-only with
       the three derivations; Hash FNV-1a byte law); bounds verified
       per instantiation; dyn coercion at expected-type sites;
       generic monomorphization keys.
-- [ ] **B5.1** Comptime: const/static folding fixpoint (cross-module
+- [ ] **B5.1** Comptime (folding fixpoint landed; remains: --set
+      overrides + dead-branch pruning): const/static folding fixpoint (cross-module
       through use bindings; cycles and non-comptime initializers are
       errors), `--set name=value` with the widened type face (bool,
       all integer widths, f32/f64, string; range-checked; refusal =
@@ -164,7 +169,9 @@ units), split so no file exceeds 2000 lines.
       defined `panic: stack overflow`; host wasi: fd_write,
       proc_exit; deterministic). First target: a hand-written tiny
       module round-trips through writer → interpreter.
-- [ ] **B6.2** Kernel runtime (emitted into every program): arena
+- [ ] **B6.2** Kernel runtime (core landed — arena, rc/weak glue,
+      panic, printers, cat/streq; remains: $w_copy/$w_grow tails):
+      (emitted into every program): arena
       allocator (zeroed, page-growing), rc/weak glue (24-byte
       header `{rc, wrc, drop}`, retain/release, drop walkers,
       immortal statics), panic (exit 101, one stderr line), decimal
@@ -182,25 +189,29 @@ units), split so no file exceeds 2000 lines.
       `memory.grow` failure is the defined `panic: out of memory`.
       Prelude source (rho) embedded
       in the binary and compiled like user code.
-- [ ] **B6.3** Emitter I — the scalar core: main/_start, fn calls
+- [ ] **B6.3** Emitter I (scalar core landed; remains: the format
+      intrinsic's to_str routing): main/_start, fn calls
       (ABI: scalarized slots; pairs for string/slice; sret for
       large aggregates), literals, arithmetic (wrap, MIN/-1,
       shift-mask, /0 %0 panic checks), comparisons, bool/&&/||,
       locals, if/while/loop, printf/eprintf/format desugaring
       (compile-time `{}` counting, to_str routing). hello-world →
       build → interpreter run green.
-- [ ] **B7.1** Emitter II — aggregates: structs (inline value
+- [x] **B7.1** Emitter II — aggregates: structs (inline value
       layout, field access, copy semantics), `*T` boxing (`new`,
       zeroed law, pointer-field init requirement), methods +
       associated fns, assignment (simple/compound/through-pointer),
       rc insertion per the pure-local counting law (retain on copy
       into longer-lived places, release on destruction, container
       walk at the rc==1 death check), defer LIFO on every exit path.
-- [ ] **B7.2** Emitter III — enums: tag dispatch, all three variant
+- [x] **B7.2** Emitter III — enums: tag dispatch, all three variant
       forms, match lowering (binders, guards, or-patterns,
       exhaustiveness), Option/Result + `?` propagation, enum `==`
       and `as i32` (tag).
-- [ ] **B7.3** Emitter IV — slices & strings: `make`, len, indexing
+- [ ] **B7.3** Emitter IV (core + riders landed; remains: the
+      amortized append — capacity slot, headroom, kernel append for
+      the single-tail shapes, spine flattening, literal-chain fold,
+      30K linearity): slices & strings: `make`, len, indexing
       (bounds panic), slicing (open ends), `[]T` element stores,
       string concat `+` (over `$w_copy`), content `==`, byte
       indexing, string literals in a pooled data segment. Lands with
@@ -220,7 +231,9 @@ units), split so no file exceeds 2000 lines.
       ref's release. The loop idiom `s = s + piece` is O(total)
       through plain `+` — floor case: a 30K-append loop stays linear
       and time-capped under both runtimes.
-- [ ] **B7.4** Emitter V — closures (capture boxes, fn values via
+- [ ] **B7.4** Emitter V (labels/variadics/TCO/if-match
+      expressions/closures all landed; remains: aggregate captures):
+      closures (capture boxes, fn values via
       table + trampolines), variadic calls (fresh slice
       materialization), labels (unique wasm labels, break/continue
       with label), self tail calls → loops (TCO), if/match as
@@ -507,6 +520,30 @@ boot retires to reference/trust-root when H is done.
 ---
 
 ## Status log
+
+- 2026-09-27 (audit + operator-trait fixes, green): TODO checkboxes
+  reconciled with reality (T0.x, B0.1, B4.1-B4.3, B6.1, B7.1/B7.2
+  were long done; partial waves now carry remains-notes). Two
+  root-caused bugs fixed: (1) builtin Ty names were raw string
+  literals, not interned Syms — any name traveling through
+  t->name (impl targets, builtin method owners) failed pointer
+  identity against parser-interned names (`impl T for i32` was
+  "unknown type"; method buckets missed); (2) bare `self` on
+  struct targets typed as *T (the reference's law) left impl
+  Eq uncallable on values — `==` through a signature-mismatched
+  eq returned garbage (false for equal values). Law pinned per
+  our spec/syntax §4.1: bare self = the header type exactly as
+  written (value for struct/enum/builtin targets, handle for
+  `impl ... for *T`); mut self needs a handle; trait sigs anchor
+  on value receivers. Eq/Ord resolution now requires the
+  satisfying signature (eq/lt(self: T, other: T) -> bool) —
+  non-satisfying methods fall to the default (Eq) or a named
+  diagnostic (Ord). Emitter derives >,<=,>= from lt per §15
+  (was: all four called lt(l,r) raw). impls may target builtins
+  and pointer types (pointer methods register under the pointee
+  bucket; exact receiver matching disambiguates). Fixture 025 +
+  7 new checker cases; 25/25 fixtures + 50/50 selftests +
+  validate + wasmtime/interpreter agreement + determinism.
 
 - B7.4e substrate (green): the wasm writer grows the fn-value
   machinery — funcref table + element sections, call_indirect

@@ -1,0 +1,39 @@
+// out: eq=true
+// out: ne=false
+// out: lt=true
+// out: gt=true
+// out: le=true
+// out: ge=false
+// out: def=true
+// out: i32m=4
+// out: boxed
+// exit: 0
+// spec: type-system.md §15 — an impl Eq/Ord replaces the default; lt
+// is the only implementable ordering (a>b = lt(b,a), a<=b = !lt(b,a),
+// a>=b = !lt(a,b)); impls may target builtins and pointer types
+struct P { x: i32, y: i32 }
+impl Eq for P { fn eq(self, other: Self) -> bool { return self.x == other.x; } }
+impl Ord for P { fn lt(self, other: Self) -> bool { return self.x < other.x; } }
+trait T { fn f(self) -> i32 }
+impl T for i32 { fn f(self) -> i32 { return self + 1; } }
+trait Tag { fn tag(self) -> string }
+struct Q { a: i32, b: i32 }
+impl Tag for *Q { fn tag(self) -> string { return "boxed"; } }
+fn main() -> i32 {
+  let a = *new P { x: 1, y: 2 };
+  let b = *new P { x: 1, y: 9 };
+  printf("eq={}\n", a == b);
+  printf("ne={}\n", a != b);
+  let c = *new P { x: 5, y: 0 };
+  printf("lt={}\n", a < c);
+  printf("gt={}\n", c > a);
+  printf("le={}\n", a <= b);
+  printf("ge={}\n", b >= c);
+  let q1 = *new Q { a: 3, b: 4 };
+  let q2 = *new Q { a: 3, b: 4 };
+  printf("def={}\n", q1 == q2);
+  printf("i32m={}\n", (3).f());
+  let qb = new Q { a: 3, b: 4 };
+  printf("{}\n", qb.tag());
+  return 0;
+}

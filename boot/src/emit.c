@@ -270,9 +270,17 @@ static void emit_binop(Expr *e) {
       em_err(e->span, "internal: ordering without the impl Ord resolution");
     WFunc *impl = map_get(&E.fn_of, (Sym)s->p);
     if (!impl) em_err(e->span, "internal: no wasm fn for impl lt");
-    emit_expr(e->u.bin.l);
-    emit_expr(e->u.bin.r);
+    // lt is the only implementable ordering: a<b calls lt(a,b);
+    // a>b is lt(b,a); a<=b is !lt(b,a); a>=b is !lt(a,b) (§15)
+    if (op == OP_LT || op == OP_GE) {
+      emit_expr(e->u.bin.l);
+      emit_expr(e->u.bin.r);
+    } else {
+      emit_expr(e->u.bin.r);
+      emit_expr(e->u.bin.l);
+    }
     wcall(f, impl);
+    if (op == OP_LE || op == OP_GE) wop(f, OP_I32_EQZ);
     return;
   }
 

@@ -302,13 +302,17 @@ void ck_check_eq_operands(Ck *ck, Expr *e) {
         ck_err_at(e->span,
                   "Result values never compare (err payloads are locked out "
                   "of ==)");
-      // the element-wise default holds until an impl Eq exists; the
-      // impl replaces it entirely
+      // the element-wise default holds until a satisfying impl Eq
+      // exists (name + signature: eq(self: T, other: T) -> bool);
+      // the impl replaces it entirely
       Sym owner = ((Decl *)t->decl)->name;
       Module *home = ((Symbol *)((Decl *)t->decl)->sem)->home;
       FnSym *impl = NULL;
       for (Meth *m = meth_lookup(home, owner); m; m = m->next) {
-        if (m->fn->name == sym_cstr(ck->ar, "eq")) {
+        if (m->fn->name == sym_cstr(ck->ar, "eq") &&
+            m->fn->nparams == 2 && ty_eq(m->fn->params[0], t) &&
+            ty_eq(m->fn->params[1], t) &&
+            m->fn->ret->k == TY_BOOL) {
           if (impl) ck_err_at(e->span, "ambiguous 'eq' for %s", ty_str(t));
           impl = m->fn;
         }
@@ -318,7 +322,10 @@ void ck_check_eq_operands(Ck *ck, Expr *e) {
       for (size_t i = 0; i < ncl; i++) {
         if (cl[i] == home) continue;
         for (Meth *m = meth_lookup(cl[i], owner); m; m = m->next) {
-          if (m->fn->name == sym_cstr(ck->ar, "eq")) {
+          if (m->fn->name == sym_cstr(ck->ar, "eq") &&
+              m->fn->nparams == 2 && ty_eq(m->fn->params[0], t) &&
+              ty_eq(m->fn->params[1], t) &&
+              m->fn->ret->k == TY_BOOL) {
             if (impl)
               ck_err_at(e->span,
                         "ambiguous 'eq' for %s (declared in '%s' and '%s')",
@@ -669,7 +676,7 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
                 // Self in the sig resolves to the variable itself
                 for (size_t pi = 0; pi < sg->nparams; pi++) {
                   Ty *pt = sg->params[pi].bare_self
-                               ? ty_ptr(t)
+                               ? t
                                : ck_self_subst(ck, ck_resolve_type(
                                          ck, tr->home, sg->params[pi].ty, NULL),
                                                t);
@@ -1328,18 +1335,28 @@ static Ty *check_binop(Ck *ck, Expr *e, Ty *want) {
         Sym owner = ((Decl *)lt->decl)->name;
         Module *home = ((Symbol *)((Decl *)lt->decl)->sem)->home;
         FnSym *impl = NULL;
+        bool lt_named = false;
         size_t ncl;
         Module **cl = ck_use_closure(ck, ck->mod, &ncl);
         for (size_t i = 0; i < ncl + 1; i++) {
           Module *mo = i == ncl ? home : cl[i];
           for (Meth *m = meth_lookup(mo, owner); m; m = m->next) {
-            if (m->fn->name == sym_cstr(ck->ar, "lt")) {
+            if (m->fn->name != sym_cstr(ck->ar, "lt")) continue;
+            lt_named = true;
+            if (m->fn->nparams == 2 && ty_eq(m->fn->params[0], lt) &&
+                ty_eq(m->fn->params[1], lt) &&
+                m->fn->ret->k == TY_BOOL) {
               if (impl)
                 ck_err_at(e->span, "ambiguous 'lt' for %s", ty_str(lt));
               impl = m->fn;
             }
           }
         }
+        if (!impl && lt_named)
+          ck_err_at(e->span,
+                    "method 'lt' for %s does not satisfy Ord — the signature "
+                    "must be lt(self: %s, other: %s) -> bool",
+                    ty_str(lt), ty_str(lt), ty_str(lt));
         if (!impl)
           ck_err_at(e->span,
                     "ordering on %s needs an explicit impl Ord (no "

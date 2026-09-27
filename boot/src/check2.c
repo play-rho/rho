@@ -188,25 +188,32 @@ void resolve_fnsym(Ck *ck, Module *m, FnSym *f) {
     Param *p = &d->u.fn.params[i];
     Ty *pt;
     if (p->bare_self) {
-      // bare receiver: *Target for structs/enums (or the value for
-      // builtin targets — the prelude's to_str family)
-      Sym owner_name = d->owner ? d->owner : f->owner;
-      if (owner_name) {
-        Symbol *ts = symtab_get(m->sem, owner_name);
-        if (!ts) ts = symtab_get(ck->g->prelude->sem, owner_name);
-        if (ts && (ts->k == SY_STRUCT || ts->k == SY_ENUM)) {
-          pt = ty_ptr(ty_aggregate(ts->decl, NULL, 0));
-        } else {
-          // builtin target (i32.to_str) or unknown — resolve by name
+      // bare receiver: the header type exactly as written — the value
+      // form for struct/enum/builtin targets, the handle for handle
+      // targets (impl Show for *Pt). 'mut self' demands a handle.
+      if (f->owner_ty) {
+        pt = f->owner_ty;
+      } else if (d->owner) {
+        // dotted method: the owner names the type — its value form
+        Symbol *ts = symtab_get(m->sem, d->owner);
+        if (!ts) ts = symtab_get(ck->g->prelude->sem, d->owner);
+        if (ts && (ts->k == SY_STRUCT || ts->k == SY_ENUM))
+          pt = ty_aggregate(ts->decl, NULL, 0);
+        else
           pt = ck_resolve_type(ck, m,
-                               &(TypeNode){.k = TN_APP, .name = owner_name,
+                               &(TypeNode){.k = TN_APP, .name = d->owner,
                                            .span = d->span},
                                NULL);
-        }
       } else {
         pt = NULL;
         ck_err_at(p->span, "a bare 'self' needs a method home (fn T.name)");
       }
+      if (pt && p->is_mut && !ty_is_handle(pt))
+        ck_err_at(p->span,
+                  "'mut self' needs a handle receiver (*T, []T, string, dyn) "
+                  "— value receivers are immutable (rebind with "
+                  "'let mut self = self;')");
+      f->owner_ty = pt;
       is_method = true;
       self_mut = p->is_mut;
     } else {
@@ -280,10 +287,13 @@ void check_rest(Ck *ck) {
           f->owner = fd->owner;
           fd->sem = f;
         }
-        // impl methods carry the impl's target as owner
+        // impl methods carry the impl's target as owner; pointer
+        // targets register under the pointee's bucket (exact receiver
+        // matching disambiguates value vs pointer methods)
         if (!f->owner) {
           Ty *t = ck_resolve_type(ck, m, d->u.impl_.target, NULL);
-          f->owner = t->name;
+          f->owner_ty = t;
+          f->owner = t->k == TY_PTR ? t->elem->name : t->name;
         }
         resolve_fnsym(ck, m, f);
         meth_register(m, f);

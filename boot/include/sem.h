@@ -80,6 +80,7 @@ typedef struct FnSym {
   Decl *decl;        // NULL for compiler intrinsics
   Sym name;          // bare name
   Sym owner;         // method home type name (NULL = free fn)
+  Ty *owner_ty;      // the receiver type a bare 'self' derives from
   Ty *sig;           // resolved fn Ty
   Ty *ret;
   Ty **params;       // resolved parameter types (bare self derived)

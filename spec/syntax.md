@@ -155,8 +155,15 @@ parameter with two bounds; `[A: Show, B]` = one parameter with bounds
   called `T.name(args)`.
 - In impl methods (both homes — impl blocks and dotted names) the
   receiver may be written bare: `self` (read-only) or `mut self`
-  (writable); the type comes from the header (`impl Show for Pt`) or
-  the name (`fn Pt.to_str(self)`). The fully-typed form stays legal.
+  (writable); the receiver's type is **the header type exactly as
+  written** — `impl Show for Pt` gives `self: Pt` (the value),
+  `impl Show for *Pt` gives `self: *Pt`, `fn Pt.to_str(self)` gives
+  `self: Pt`. `mut self` is legal only when that type is a handle
+  (`*T`, `[]T`, `string`, `dyn`); value receivers are immutable (the
+  body rebinds with `let mut self = self;`). The fully-typed form
+  stays legal. In a **trait declaration** a bare `self` names the
+  satisfying type itself (`Self`), so the operator traits anchor on
+  value receivers: `trait Eq { fn eq(self, other: Self) -> bool }`.
 - Overloads: several functions may share one name in a module (and
   across modules). Resolution is exact-match-unique
   (`type-system.md` §5).

@@ -216,6 +216,45 @@ static void test_check_traits(void) {
                "  let b = new V { n: 1 };\n"
                "  return a == b;\n"
                "}\n"));
+  // bare self = the header type exactly as written: value receivers
+  // satisfy the operator traits on struct values
+  CHECK(passes("struct P { x: i32, y: i32 }\n"
+               "impl Eq for P { fn eq(self, other: Self) -> bool {\n"
+               "  return self.x == other.x;\n"
+               "} }\n"
+               "impl Ord for P { fn lt(self, other: Self) -> bool {\n"
+               "  return self.x < other.x;\n"
+               "} }\n"
+               "fn main() -> bool {\n"
+               "  let a = *new P { x: 1, y: 2 };\n"
+               "  let b = *new P { x: 1, y: 9 };\n"
+               "  return a == b && a < b || a >= b;\n"
+               "}\n"));
+  // impls may target builtin and pointer types (pointer targets
+  // register under the pointee; the receiver is the handle)
+  CHECK(passes("trait Bump { fn bump(mut self) -> i32 }\n"
+               "struct P { x: i32 }\n"
+               "impl Bump for *P { fn bump(mut self) -> i32 {\n"
+               "  self.x += 1; return self.x;\n"
+               "} }\n"
+               "fn main() -> i32 {\n"
+               "  let mut p = new P { x: 1 };\n"
+               "  return p.bump();\n"
+               "}\n"));
+  CHECK(passes("trait F { fn f(self) -> i32 }\n"
+               "impl F for i32 { fn f(self) -> i32 { return self + 1; } }\n"
+               "fn main() -> i32 { return (3).f(); }\n"));
+  CHECK(refuses("trait B { fn bump(mut self) -> i32 }\n"
+                "struct P { x: i32 }\n"
+                "impl B for P { fn bump(mut self) -> i32 { return 1; } }\n"
+                "fn main() -> i32 { return 0; }\n",
+                "'mut self' needs a handle receiver"));
+  CHECK(refuses("struct P { x: i32 }\n"
+                "impl Ord for P { fn lt(self, other: *Self) -> bool {\n"
+                "  return self.x < other.x;\n"
+                "} }\n"
+                "fn main() -> bool { return *new P { x: 1 } < *new P { x: 2 }; }\n",
+                "does not satisfy Ord"));
 }
 
 // ---------------------------------------------------------- refusals
