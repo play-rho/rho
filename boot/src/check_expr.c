@@ -183,6 +183,28 @@ static Symbol *module_item(Ck *ck, Module *m, Sym item, Span at) {
 
 // printable: builtins, or a type with a to_str method in scope
 bool ck_printable(Ck *ck, Ty *t, Span at) {
+  // a type variable prints when a bound guarantees to_str -> string
+  // (instances re-check against the concrete type)
+  if (t->k == TY_VAR && ck->fn && ck->fn->decl) {
+    Decl *fd = ck->fn->decl;
+    for (size_t gi = 0; gi < fd->u.fn.ngenerics; gi++) {
+      Bound *b = fd->u.fn.generics[gi];
+      if (b->name != t->name) continue;
+      for (size_t bi = 0; bi < b->nbounds; bi++) {
+        Symbol *tr = ck_lookup_sym(ck, b->bounds[bi]);
+        if (!tr || tr->k != SY_TRAIT) continue;
+        Decl *td = tr->decl;
+        for (size_t si = 0; si < td->u.trait.nsigs; si++) {
+          TraitSig *sg = &td->u.trait.sigs[si];
+          Ty *rt = sg->ret ? ck_resolve_type(ck, tr->home, sg->ret, NULL)
+                           : NULL;
+          if (sg->name == sym_cstr(ck->ar, "to_str") && rt &&
+              rt->k == TY_STRING)
+            return true;
+        }
+      }
+    }
+  }
   switch (t->k) {
     case TY_BOOL: case TY_INT: case TY_FLOAT: case TY_STRING:
       return true;
@@ -399,6 +421,8 @@ static bool fn_args_match(Ck *ck, FnSym *f, Expr *callee, CallArg *args,
 }
 
 // Resolve a free-function call over a symbol's overload chain.
+static FnSym *generic_candidate(Ck *ck, FnSym *f, Expr *e, CallArg *args,
+                                size_t nargs, char *why, size_t whyn);
 static FnSym *resolve_overload(Ck *ck, Symbol *sym, Expr *e, CallArg *args,
                                size_t nargs) {
   char why[256] = "";
@@ -411,8 +435,15 @@ static FnSym *resolve_overload(Ck *ck, Symbol *sym, Expr *e, CallArg *args,
     bool ok = false;
     Span saved_cur_err = NOSPAN;
     (void)saved_cur_err;
+    FnSym *as_generic = NULL;
     if (setjmp(g_diag->quiet_jb) == 0) {
-      ok = fn_args_match(ck, f, e->u.call.callee, args, nargs, why, sizeof why);
+      if (f->decl && f->decl->u.fn.ngenerics > 0) {
+        as_generic = generic_candidate(ck, f, e, args, nargs, why, sizeof why);
+        ok = as_generic != NULL;
+      } else {
+        ok = fn_args_match(ck, f, e->u.call.callee, args, nargs, why,
+                           sizeof why);
+      }
     } else {
       snprintf(why, sizeof why, "%s", g_diag->quiet_msg);
       ok = false;
@@ -426,7 +457,7 @@ static FnSym *resolve_overload(Ck *ck, Symbol *sym, Expr *e, CallArg *args,
                   "(candidates in '%s' and '%s')",
                   sym->name, hit_home ? hit_home->name : "?", sym->home->name);
       }
-      hit = f;
+      hit = as_generic ? as_generic : f;
       hit_home = sym->home;
     }
   }
@@ -840,6 +871,266 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
 
 variant_ctor:
   return check_variant_ctor_args(ck, e, want);
+}
+
+// ------------------------------------------------------------ generics
+
+Inst *g_insts;
+size_t g_ninsts;
+
+// unify a concrete arg type against a (possibly generic) param type;
+// binds type variables. Returns false on conflict; *var_arg marks
+// that an argument was itself still generic (the caller falls back
+// to a type-level match without instantiating).
+static bool unify_generic(Ty *at, Ty *pt, Sym *names, Ty **tys, size_t *nb,
+                          bool *var_arg) {
+  if (pt->k == TY_VAR) {
+    for (size_t i = 0; i < *nb; i++)
+      if (names[i] == pt->name) return ty_eq(tys[i], at);
+    if (at->k == TY_VAR) {
+      *var_arg = true;
+      return true; // type-level match; no instance yet
+    }
+    names[*nb] = pt->name;
+    tys[*nb] = at;
+    (*nb)++;
+    return true;
+  }
+  if (at->k == TY_VAR) {
+    // structural params with a var arg: match structurally only
+    if (pt->k == TY_PTR || pt->k == TY_SLICE || pt->k == TY_WEAK)
+      return at->k == pt->k;
+    if (pt->k == TY_FN) return at->k == TY_FN;
+    return ty_eq(at, pt);
+  }
+  switch (pt->k) {
+    case TY_PTR:
+      return at->k == TY_PTR &&
+             unify_generic(at->elem, pt->elem, names, tys, nb, var_arg);
+    case TY_SLICE:
+      return at->k == TY_SLICE &&
+             unify_generic(at->elem, pt->elem, names, tys, nb, var_arg);
+    case TY_WEAK:
+      return at->k == TY_WEAK &&
+             unify_generic(at->elem, pt->elem, names, tys, nb, var_arg);
+    case TY_FN:
+      if (at->k != TY_FN || at->nparams != pt->nparams) return false;
+      for (size_t i = 0; i < pt->nparams; i++)
+        if (!unify_generic(at->params[i], pt->params[i], names, tys, nb, var_arg))
+          return false;
+      return unify_generic(at->ret, pt->ret, names, tys, nb, var_arg);
+    default:
+      return ty_eq(at, pt);
+  }
+}
+
+// does type t satisfy the named trait (name + signature, §4)?
+static bool satisfies_trait(Ck *ck, Ty *t, Sym trait_name, Span at) {
+  Symbol *tr = ck_lookup_sym(ck, trait_name);
+  if (!tr || tr->k != SY_TRAIT) {
+    ck_err_at(at, "'%s' is not a trait", trait_name);
+    return false;
+  }
+  Decl *td = tr->decl;
+  Sym owner = t->k == TY_STRUCT || t->k == TY_ENUM
+                  ? ((Decl *)t->decl)->name
+                  : t->name;
+  for (size_t si = 0; si < td->u.trait.nsigs; si++) {
+    TraitSig *sg = &td->u.trait.sigs[si];
+    // candidates: the type's home + this module + the prelude + the
+    // use closure (same set as method resolution)
+    Module *mods[80];
+    size_t nmods = 0;
+    if (t->k == TY_STRUCT || t->k == TY_ENUM)
+      mods[nmods++] = ((Symbol *)((Decl *)t->decl)->sem)->home;
+    mods[nmods++] = ck->mod;
+    mods[nmods++] = ck->g->prelude;
+    size_t ncl;
+    Module **cl = ck_use_closure(ck, ck->mod, &ncl);
+    for (size_t i = 0; i < ncl && nmods < 80; i++) {
+      bool dup = false;
+      for (size_t j = 0; j < nmods; j++)
+        if (mods[j] == cl[i]) dup = true;
+      if (!dup) mods[nmods++] = cl[i];
+    }
+    bool found = false;
+    for (size_t i = 0; i < nmods && !found; i++) {
+      Module *mo = mods[i];
+      for (Meth *m = meth_lookup(mo, owner); m && !found; m = m->next) {
+        FnSym *f = m->fn;
+        if (f->name != sg->name || f->nparams != sg->nparams) continue;
+        // Self in the sig binds to t
+        found = true;
+        for (size_t pi = 0; pi < sg->nparams && found; pi++) {
+          Ty *want = sg->params[pi].bare_self
+                         ? t
+                         : ck_self_subst(ck, ck_resolve_type(ck, tr->home,
+                                                             sg->params[pi].ty,
+                                                             NULL),
+                                         t);
+          if (f->nparams <= pi || !ty_eq(f->params[pi], want)) found = false;
+        }
+      }
+    }
+    if (!found) {
+      ck_err_at(at, "%s does not satisfy '%s': no method '%s' with a "
+                    "matching signature",
+                ty_str(t), trait_name, sg->name);
+      return false;
+    }
+  }
+  return true;
+}
+
+// find-or-create the instantiation (creation order is deterministic)
+static Inst *inst_of(Ck *ck, FnSym *f, Sym *names, Ty **tys, size_t n) {
+  for (size_t i = 0; i < g_ninsts; i++) {
+    Inst *in = &g_insts[i];
+    if (in->orig != f || in->n != n) continue;
+    bool same = true;
+    for (size_t k = 0; k < n && same; k++)
+      same = in->tys[k] == tys[k] || ty_eq(in->tys[k], tys[k]);
+    if (same) return in;
+  }
+  // the bind arrays live in the candidate's stack frame — copy them
+  Sym *names_c = arena_alloc(ck->ar, n * sizeof(Sym), 8);
+  Ty **tys_c = arena_alloc(ck->ar, n * sizeof(Ty *), 8);
+  for (size_t i = 0; i < n; i++) {
+    names_c[i] = names[i];
+    tys_c[i] = tys[i];
+  }
+  Inst in = {.orig = f, .names = names_c, .tys = tys_c, .n = n};
+  FnSym *syn = arena_zalloc(ck->ar, sizeof(FnSym), 8);
+  syn->decl = f->decl;
+  syn->name = f->name;
+  syn->owner = f->owner;
+  syn->is_method = f->is_method;
+  syn->self_mut = f->self_mut;
+  Ty **ps = NULL;
+  size_t np = 0;
+  for (size_t i = 0; i < f->nparams; i++) {
+    Ty *pt = ck_subst(ck, f->params[i], names, tys, n);
+    if (pt->k == TY_VAR) return NULL; // still generic — not an instance
+    APUSH_AR(ck->ar, ps, np, pt);
+  }
+  syn->params = ps;
+  syn->nparams = np;
+  syn->ret = ck_subst(ck, f->ret, names, tys, n);
+  syn->sig = ty_fn(ck->ar, ps, np, syn->ret, false);
+  in.syn = syn;
+  APUSH_AR(ck->ar, g_insts, g_ninsts, in);
+  return &g_insts[g_ninsts - 1];
+}
+
+// Try a generic candidate: infer the type arguments from the call,
+// verify bounds, and return the instance's synthetic FnSym (NULL +
+// why on mismatch).
+static FnSym *generic_candidate(Ck *ck, FnSym *f, Expr *e, CallArg *args,
+                                size_t nargs, char *why, size_t whyn) {
+  Decl *d = f->decl;
+  size_t ng = d->u.fn.ngenerics;
+  if (f->variadic) {
+    snprintf(why, whyn, "variadic generics land in a later wave");
+    return NULL;
+  }
+  if (nargs != f->nparams) {
+    snprintf(why, whyn, "wants %zu argument%s", f->nparams,
+             f->nparams == 1 ? "" : "s");
+    return NULL;
+  }
+  Sym names[8];
+  Ty *tys[8];
+  size_t nb = 0;
+  // pass 1: non-literal args bind their type variables
+  bool var_arg = false;
+  for (size_t i = 0; i < nargs; i++) {
+    Expr *a = args[i].val;
+    Ty *pt = f->params[i];
+    if (pt->k == TY_VAR && expr_is_literal(a)) continue; // deferred
+    Ty *at = ck_expr(ck, a, NULL);
+    if (!unify_generic(at, pt, names, tys, &nb, &var_arg)) {
+      snprintf(why, whyn, "argument %zu: %s vs %s", i + 1, ty_str(pt),
+               ty_str(at));
+      return NULL;
+    }
+  }
+  // a still-generic argument (checking a generic body): type-level
+  // match, no instantiation — the call types as the template's
+  // return; instances created later carry concrete types
+  if (var_arg) {
+    for (size_t i = 0; i < nargs; i++)
+      if (!expr_is_literal(args[i].val))
+        ck_expr(ck, args[i].val, f->params[i]);
+    return f;
+  }
+  // pass 2: literals adapt to their variable's inferred type (or the
+  // literal default when the variable stays free)
+  for (size_t i = 0; i < nargs; i++) {
+    Expr *a = args[i].val;
+    Ty *pt = f->params[i];
+    if (pt->k != TY_VAR || !expr_is_literal(a)) continue;
+    Ty *b = NULL;
+    for (size_t k = 0; k < nb; k++)
+      if (names[k] == pt->name) b = tys[k];
+    jmp_buf saved;
+    memcpy(&saved, &g_diag->quiet_jb, sizeof(jmp_buf));
+    g_diag->quiet++;
+    bool ok = false;
+    if (setjmp(g_diag->quiet_jb) == 0) {
+      ck_expr(ck, a, b); // fit check (quiet): errors refuse the match
+      ok = true;
+      if (b) {
+        Ty *at = a->ty;
+        ok = ty_eq(b, at);
+      }
+    }
+    g_diag->quiet--;
+    memcpy(&g_diag->quiet_jb, &saved, sizeof(jmp_buf));
+    if (!ok) {
+      snprintf(why, whyn, "argument %zu: literal cannot take %s", i + 1,
+               b ? ty_str(b) : ty_str(pt));
+      return NULL;
+    }
+    if (!b) {
+      // free variable: the literal's default type binds it
+      Ty *at = a->ty;
+      if (at->k == TY_VAR || at->k == TY_UNIT) {
+        snprintf(why, whyn, "cannot infer '%s' from argument %zu", pt->name,
+                 i + 1);
+        return NULL;
+      }
+      names[nb] = pt->name;
+      tys[nb] = at;
+      nb++;
+    }
+  }
+  if (nb != ng) {
+    for (size_t i = 0; i < ng; i++) {
+      bool bound = false;
+      for (size_t k = 0; k < nb; k++)
+        if (names[k] == d->u.fn.generics[i]->name) bound = true;
+      if (!bound) {
+        snprintf(why, whyn, "cannot infer '%s' from the arguments",
+                 d->u.fn.generics[i]->name);
+        return NULL;
+      }
+    }
+  }
+  // bounds verified per instantiation (§8)
+  for (size_t i = 0; i < ng; i++) {
+    Bound *g = d->u.fn.generics[i];
+    Ty *t = NULL;
+    for (size_t k = 0; k < nb; k++)
+      if (names[k] == g->name) t = tys[k];
+    for (size_t bi = 0; bi < g->nbounds; bi++)
+      if (!satisfies_trait(ck, t, g->bounds[bi], e->span)) return NULL;
+  }
+  Inst *inst = inst_of(ck, f, names, tys, ng);
+  if (!inst) {
+    snprintf(why, whyn, "the instantiation stays generic");
+    return NULL;
+  }
+  return inst->syn;
 }
 
 // Variant constructor argument typing (tuple/struct/unit forms).

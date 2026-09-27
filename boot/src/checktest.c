@@ -375,6 +375,36 @@ static void test_check_setparams(void) {
   (void)err;
 }
 
+// --------------------------------------------- generics (B7.5a)
+
+static void test_check_generics(void) {
+  CHECK(passes("fn id[T](v: T) -> T { return v; }\n"
+               "fn main() -> i32 { return id(1) + id(2); }\n"));
+  CHECK(passes("trait S { fn t(self) -> i32 }\n"
+               "impl S for i32 { fn t(self) -> i32 { return 1; } }\n"
+               "fn f[T: S](v: T) -> i32 { return v.t(); }\n"
+               "fn main() -> i32 { return f(3); }\n"));
+  // literals adapt to the inferred variable (300 fits i32)
+  CHECK(passes("fn f[T](v: T) -> T { return v; }\n"
+               "fn main() -> i32 { return f(300); }\n"));
+  CHECK(refuses("fn f[T, U](x: T, y: U) -> i32 { return 0; }\n"
+                "fn main() -> i32 { return f(1); }\n",
+                "wants 2 arguments"));
+  CHECK(refuses("trait Nope { fn z(self) -> i32 }\n"
+                "fn f[T: Nope](x: T) -> i32 { return 0; }\n"
+                "fn main() -> i32 { return f(1); }\n",
+                "does not satisfy 'Nope'"));
+  // [A: Show, B] is ONE parameter with bounds Show and B (the bounds
+  // grammar swallows to ']') — B used as a trait is the named error
+  CHECK(refuses("fn f[A: Show, B](a: A, b: B) -> i32 { return 0; }\n"
+                "fn main() -> i32 { return 0; }\n",
+                "unknown type 'B'"));
+  // printing an unbounded type variable refuses
+  CHECK(refuses("fn w[T](v: T) -> string { return format(\"{}\", v); }\n"
+                "fn main() -> i32 { return 0; }\n",
+                "not printable"));
+}
+
 // ---------------------------------------------------------- refusals
 
 static void test_check_refusals_types(void) {
@@ -474,6 +504,7 @@ REGISTER_TEST(test_check_consts)
 REGISTER_TEST(test_check_q)
 REGISTER_TEST(test_check_traits)
 REGISTER_TEST(test_check_setparams)
+REGISTER_TEST(test_check_generics)
 REGISTER_TEST(test_check_refusals_types)
 REGISTER_TEST(test_check_refusals_mut)
 REGISTER_TEST(test_check_refusals_match)

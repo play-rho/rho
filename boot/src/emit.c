@@ -1679,7 +1679,9 @@ static void reach_expr(Reach *R, Expr *e) {
   if (es && (es->k == ES_FNSYM || es->k == ES_METH || es->k == ES_EQ_IMPL ||
              es->k == ES_ORD_IMPL)) {
     FnSym *f = es->p;
-    if (f && f->decl && !map_has(&R->keep, (Sym)f)) {
+    // generic templates are never emitted — only their instances are
+    if (f && f->decl && f->decl->u.fn.ngenerics == 0 &&
+        !map_has(&R->keep, (Sym)f)) {
       map_put(&R->keep, (Sym)f, (void *)1);
       APUSH_AR(E.ar, R->work, R->nwork, f);
     }
@@ -1793,6 +1795,43 @@ static bool tail_scan_stmt(FnSym *fn, Stmt *s) {
   }
 }
 
+// emit one fn body into its WFunc (param mapping, TCO wrap, defers);
+// shared by module fns, impl fns, and generic instances
+static void em_emit_fn_body(FnSym *f) {
+  Arena *ar = E.ar;
+  E.cur.fn = f;
+  E.cur.wf = map_get(&E.fn_of, (Sym)f);
+  map_init(&E.cur.local_idx, ar);
+  // the checker's param Locals map onto the slot-expanded wasm
+  // params (aggregates span their slot counts)
+  {
+    uint32_t slot = 0;
+    for (size_t i = 0; i < f->nparams; i++) {
+      Ty *pt = em_param_ty(f, i);
+      size_t n = agg_is_aggregate(pt) ? agg_slot_count(pt) : 1;
+      if (f->param_locals && f->param_locals[i])
+        map_put(&E.cur.local_idx, (Sym)f->param_locals[i],
+                (void *)(uintptr_t)(slot + 1));
+      slot += n;
+    }
+  }
+  E.tco_anchor = -1;
+  if (tail_scan_block(f, f->decl->u.fn.body)) {
+    wblock(E.cur.wf, 0x40);
+    wloop(E.cur.wf);
+    E.tco_anchor = (int32_t)E.cur.wf->nctrl;
+  }
+  emit_block(f->decl->u.fn.body);
+  em_release_params(); // fallthrough exit (returns unwind above)
+  if (E.tco_anchor >= 0) {
+    wend(E.cur.wf);
+    wend(E.cur.wf);
+    wunreachable(E.cur.wf); // every exit is a return
+    E.tco_anchor = -1;
+  }
+  wend(E.cur.wf);
+}
+
 uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
   E.ar = ar;
   E.g = g;
@@ -1819,6 +1858,21 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
     }
   }
 
+  // generic instances, prep pass (creation order — deterministic,
+  // first use): re-check each body under its substitution and fold
+  // its reachability into the keep set. Instantiating may create
+  // nested instances — loop to the fixpoint. Bodies re-instantiate
+  // right before their own emission (the shared AST carries one
+  // live checking at a time).
+  {
+    Ck *ck = em_ck();
+    for (size_t i = 0; i < g_ninsts; i++) {
+      ck_instantiate(ck, &g_insts[i]);
+      if (g_insts[i].syn->decl && g_insts[i].syn->decl->u.fn.body)
+        reach_block(&R, g_insts[i].syn->decl->u.fn.body);
+    }
+  }
+
   // declare every reachable user fn (calls may be forward)
   for (size_t mi = 0; mi < g->nloaded; mi++) {
     Module *m = g->loaded[mi];
@@ -1828,6 +1882,7 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
       if (sym->k != SY_FN || sym->home != m) continue;
       for (FnSym *f = sym->fns; f; f = f->next_same_name) {
         if (f->intrinsic || !map_has(&R.keep, (Sym)f)) continue;
+        if (f->decl && f->decl->u.fn.ngenerics > 0) continue; // template
         ValType *params = arena_alloc(ar, 32 * sizeof(ValType), 8);
         size_t np = 0;
         for (size_t i = 0; i < f->nparams; i++) {
@@ -1882,6 +1937,33 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
     }
   }
 
+  // instance WFuncs (after module fns; creation order)
+  for (size_t i = 0; i < g_ninsts; i++) {
+    FnSym *f = g_insts[i].syn;
+    if (map_has(&E.fn_of, (Sym)f)) continue;
+    ValType params[32];
+    size_t np = 0;
+    for (size_t i2 = 0; i2 < f->nparams; i2++) {
+      size_t n = agg_is_aggregate(f->params[i2]) ? agg_slot_count(f->params[i2])
+                                                 : 1;
+      for (size_t k = 0; k < n && np < 32; k++)
+        params[np++] = agg_is_aggregate(f->params[i2])
+                           ? agg_slot_lane(f->params[i2], k)
+                           : lane_of(f->params[i2]);
+    }
+    ValType results[4];
+    size_t nr = 0;
+    if (!ty_eq(f->ret, ty_unit())) {
+      size_t n = agg_is_aggregate(f->ret) ? agg_slot_count(f->ret) : 1;
+      for (size_t k = 0; k < n && nr < 4; k++)
+        results[nr++] = agg_is_aggregate(f->ret) ? agg_slot_lane(f->ret, k)
+                                                 : lane_of(f->ret);
+    }
+    WFunc *wf = wfunc_new(E.m, sym_fmt(ar, "%s$%zu", f->name, i), params, np,
+                          nr ? results : NULL, nr);
+    map_put(&E.fn_of, (Sym)f, wf);
+  }
+
   // emit bodies (module order, decl order — deterministic)
   for (size_t mi = 0; mi < g->nloaded; mi++) {
     Module *m = g->loaded[mi];
@@ -1891,38 +1973,9 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
       if (sym->k != SY_FN || sym->home != m) continue;
       for (FnSym *f = sym->fns; f; f = f->next_same_name) {
         if (f->intrinsic || !f->decl || !f->decl->u.fn.body) continue;
+        if (f->decl->u.fn.ngenerics > 0) continue; // template
         if (!map_has(&R.keep, (Sym)f)) continue;
-        E.cur.fn = f;
-        E.cur.wf = map_get(&E.fn_of, (Sym)f);
-        map_init(&E.cur.local_idx, ar);
-        // the checker's param Locals map onto the slot-expanded
-        // wasm params (aggregates span their slot counts)
-        {
-          uint32_t slot = 0;
-          for (size_t i = 0; i < f->nparams; i++) {
-            Ty *pt = em_param_ty(f, i);
-            size_t n = agg_is_aggregate(pt) ? agg_slot_count(pt) : 1;
-            if (f->param_locals && f->param_locals[i])
-              map_put(&E.cur.local_idx, (Sym)f->param_locals[i],
-                      (void *)(uintptr_t)(slot + 1));
-            slot += n;
-          }
-        }
-        E.tco_anchor = -1;
-        if (tail_scan_block(f, f->decl->u.fn.body)) {
-          wblock(E.cur.wf, 0x40);
-          wloop(E.cur.wf);
-          E.tco_anchor = (int32_t)E.cur.wf->nctrl;
-        }
-        emit_block(f->decl->u.fn.body);
-        em_release_params(); // fallthrough exit (returns unwind above)
-        if (E.tco_anchor >= 0) {
-          wend(E.cur.wf);
-          wend(E.cur.wf);
-          wunreachable(E.cur.wf); // every exit is a return
-          E.tco_anchor = -1;
-        }
-        wend(E.cur.wf);
+        em_emit_fn_body(f);
       }
     }
     for (size_t i = 0; i < m->ndecls; i++) {
@@ -1934,38 +1987,23 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
         if (!map_has(&R.keep, (Sym)f)) continue;
         WFunc *wf = map_get(&E.fn_of, (Sym)f);
         if (!wf) continue;
-        E.cur.fn = f;
-        E.cur.wf = wf;
-        map_init(&E.cur.local_idx, ar);
-        {
-          uint32_t slot = 0;
-          for (size_t i = 0; i < f->nparams; i++) {
-            Ty *pt = em_param_ty(f, i);
-            size_t n = agg_is_aggregate(pt) ? agg_slot_count(pt) : 1;
-            if (f->param_locals && f->param_locals[i])
-              map_put(&E.cur.local_idx, (Sym)f->param_locals[i],
-                      (void *)(uintptr_t)(slot + 1));
-            slot += n;
-          }
-        }
-        E.tco_anchor = -1;
-        if (tail_scan_block(f, f->decl->u.fn.body)) {
-          wblock(E.cur.wf, 0x40);
-          wloop(E.cur.wf);
-          E.tco_anchor = (int32_t)E.cur.wf->nctrl;
-        }
-        emit_block(f->decl->u.fn.body);
-        em_release_params(); // fallthrough exit
-        if (E.tco_anchor >= 0) {
-          wend(E.cur.wf);
-          wend(E.cur.wf);
-          wunreachable(E.cur.wf); // every exit is a return
-          E.tco_anchor = -1;
-        }
-        wend(E.cur.wf);
+        em_emit_fn_body(f);
       }
     }
   }
+
+  // instance bodies: re-instantiate (fresh sem for THIS instance)
+  // then emit immediately — the shared AST carries one live checking
+  // at a time
+  {
+    Ck *ck = em_ck();
+    for (size_t i = 0; i < g_ninsts; i++) {
+      ck_instantiate(ck, &g_insts[i]);
+      em_emit_fn_body(g_insts[i].syn);
+    }
+  }
+
+
 
   // _start: main() -> exit(code)
   {

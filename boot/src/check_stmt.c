@@ -598,6 +598,49 @@ static void check_one_fn(Ck *ck, Module *m, FnSym *f) {
   scope_pop(ck);
 }
 
+// Re-check a generic fn's body under an instantiation's concrete
+// substitution: sem/ty on the SHARED AST is overwritten in place
+// (the emitter re-instantiates each instance right before emitting
+// its body — one live checking at a time).
+void ck_instantiate(Ck *ck, Inst *inst) {
+  FnSym *orig = inst->orig;
+  Decl *d = orig->decl;
+  Module *m0 = ck->mod;
+  FnSym *f0 = ck->fn;
+  Ty *r0 = ck->ret_ty;
+  void *scope0 = ck->scope;
+  ck->mod = orig->sym ? orig->sym->home : ck->g->root;
+  ck->vsub.on = true;
+  ck->vsub.names = inst->names;
+  ck->vsub.tys = inst->tys;
+  ck->vsub.n = inst->n;
+  ck->fn = inst->syn;
+  ck->ret_ty = inst->syn->ret;
+  ck->level = 1;
+  ck->caps = NULL;
+  scope_push(ck);
+  Local **plocs = NULL;
+  size_t nploc = 0;
+  for (size_t i = 0; i < d->u.fn.nparams; i++) {
+    Param *p = &d->u.fn.params[i];
+    Ty *pt = inst->syn->params[i];
+    Local *loc = scope_bind(ck, p->name, pt, p->is_mut, p->span);
+    APUSH_AR(ck->ar, plocs, nploc, loc);
+  }
+  inst->syn->param_locals = (void **)plocs;
+  Sym *labels = NULL;
+  size_t nlabels = 0;
+  collect_labels(d->u.fn.body, &labels, &nlabels, ck);
+  check_break_labels(ck, d->u.fn.body, labels, nlabels);
+  ck_block(ck, d->u.fn.body, inst->syn->ret);
+  scope_pop(ck);
+  ck->vsub.on = false;
+  ck->mod = m0;
+  ck->fn = f0;
+  ck->ret_ty = r0;
+  ck->scope = scope0;
+}
+
 void ck_fn_bodies_module(Ck *ck, Module *m) {
   SymTab *st = m->sem;
   for (MapEnt *e = st->by_name.first; e; e = e->next) {

@@ -11,6 +11,8 @@ void em_emit_star_new(Expr *e);
 
 static Ck g_emck; // arena-bearing context for ck_field_type_at
 
+Ck *em_ck(void) { return &g_emck; }
+
 void em_init_ck(Arena *ar, ModGraph *g) {
   extern Ck g_any_ck;
   memset(&g_emck, 0, sizeof g_emck);
@@ -19,6 +21,9 @@ void em_init_ck(Arena *ar, ModGraph *g) {
   memset((void *)&g_any_ck, 0, sizeof g_any_ck);
   g_any_ck.ar = ty_composite_arena();
   g_any_ck.g = g;
+  extern void ck_init_intrinsics(Ck * ck, Arena * ar);
+  ck_init_intrinsics(&g_emck, ar);
+  ck_init_intrinsics(&g_any_ck, ar);
 }
 
 // ------------------------------------------------------------ layout

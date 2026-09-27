@@ -1,0 +1,44 @@
+// out: 42 1 bb
+// out: i32! hey? true W3
+// out: [7] [s] deep
+// out: 12 ab 3
+// out: 2 1
+// out: deep
+// out: ok1 ok2
+// exit: 0
+// spec: type-system.md §8 — bounds verified per instantiation; calls
+// through a bound dispatch statically. Inference binds type variables
+// from argument types (literals adapt); instances monomorphize in
+// first-use order and self tail calls inside instances ride TCO
+trait Show2 { fn tag(self) -> string }
+impl Show2 for i32 { fn tag(self) -> string { return "i32!"; } }
+impl Show2 for string { fn tag(self) -> string { return self + "?"; } }
+struct Wrap { v: i32 }
+impl Show2 for Wrap { fn tag(self) -> string { return format("W{}", self.v); } }
+
+fn id[T](v: T) -> T { return v; }
+fn pick[T](c: bool, a: T, b: T) -> T { if c { return a; } return b; }
+fn show[T: Show2](v: T) -> string { return v.tag(); }
+fn wrap[T: Show](v: T) -> string { return format("[{}]", id(v)); }
+fn id2[T](v: T) -> T { return v; }
+fn count[T](v: T, n: i32) -> T {
+  if n <= 0 { return v; }
+  return count(v, n - 1);
+}
+fn pair_str[A: Show](a: A, b: A) -> string { return format("{}{}", a, b); }
+fn tail_str[T: Show](s: []string, v: T) -> string { return format("{}{}", s[0], v); }
+fn nitems[T](s: []T) -> i32 { return len(s) as i32; }
+
+fn main() -> i32 {
+  printf("{} {} {}\n", id(41) + 1, pick(true, 1, 2), pick(false, "aa", "bb"));
+  printf("{} {} {} {}\n", show(7), show("hey"), pick(true, true, false), show(*new Wrap { v: 3 }));
+  printf("{} {} {}\n", wrap(7), wrap("s"), count("deep", 3));
+  printf("{} {} {}\n", pair_str(1, 2), tail_str(["a"], "b"), nitems([1, 2, 3]));
+  printf("{} {}\n", nitems(["a", "b"]), nitems([true]));
+  printf("{}\n", count("deep", 1000000)); // self tail call: TCO
+  assert_eq(3, 3);
+  printf("ok{} ", 1);
+  assert_eq("ab", "ab");
+  printf("ok{}\n", 2);
+  return 0;
+}

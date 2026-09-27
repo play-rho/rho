@@ -376,6 +376,21 @@ static void resolve_use_bindings(Ck *ck, Module *m) {
 
 // ---------------------------------------------------------------- pipeline
 
+// the intrinsic name set (shared by the checking Ck and the
+// emitter-side g_emck used during instantiation)
+void ck_init_intrinsics(Ck *ck, Arena *ar) {
+  ck->s_printf = sym_cstr(ar, "printf");
+  ck->s_eprintf = sym_cstr(ar, "eprintf");
+  ck->s_format = sym_cstr(ar, "format");
+  ck->s_len = sym_cstr(ar, "len");
+  ck->s_panic = sym_cstr(ar, "panic");
+  ck->s_assert = sym_cstr(ar, "assert");
+  ck->s_exit = sym_cstr(ar, "exit");
+  ck->s_f32_text = sym_cstr(ar, "__f32_text");
+  ck->s_f64_text = sym_cstr(ar, "__f64_text");
+  ck->s_self = sym_cstr(ar, "self");
+}
+
 void check_program(Arena *ar, ModGraph *g, SetArg *sets, size_t nsets,
                    char *set_err_out) {
   Ck ck = {0};
@@ -397,18 +412,9 @@ void check_program(Arena *ar, ModGraph *g, SetArg *sets, size_t nsets,
     if (owned) g_diag = NULL; // first error reported; one-shot law
     return;
   }
-  ck.s_printf = sym_cstr(ar, "printf");
-  ck.s_eprintf = sym_cstr(ar, "eprintf");
-  ck.s_format = sym_cstr(ar, "format");
-  ck.s_len = sym_cstr(ar, "len");
-  ck.s_panic = sym_cstr(ar, "panic");
-  ck.s_assert = sym_cstr(ar, "assert");
-  ck.s_exit = sym_cstr(ar, "exit");
-  ck.s_f32_text = sym_cstr(ar, "__f32_text");
-  ck.s_f64_text = sym_cstr(ar, "__f64_text");
-  ck.s_self = sym_cstr(ar, "self");
 
   ty_init();
+  ck_init_intrinsics(&ck, ar);
 
   // pass 1: symbol tables for every module (BFS order)
   for (size_t i = 0; i < g->nloaded; i++) declare_module_syms(&ck, g->loaded[i]);

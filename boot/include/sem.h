@@ -130,6 +130,19 @@ typedef struct {
   bool consumed;
 } SetArg;
 
+// one generic instantiation: the original generic FnSym plus the
+// concrete type arguments; syn is the instance's synthetic FnSym
+// (decl points at the original body; params/ret substituted)
+typedef struct Inst {
+  FnSym *orig;
+  Sym *names;
+  Ty **tys;
+  size_t n;
+  FnSym *syn;
+} Inst;
+extern Inst *g_insts;
+extern size_t g_ninsts;
+
 typedef struct Ck {
   Arena *ar;
   ModGraph *g;
@@ -147,6 +160,13 @@ typedef struct Ck {
   SetArg *sets;     // --set overrides (root consts), driver-parsed
   size_t nsets;
   char set_err[256]; // first --set refusal (empty = none)
+  // the active generic substitution while instantiating a body
+  struct {
+    Sym *names;
+    Ty **tys;
+    size_t n;
+    bool on;
+  } vsub;
 } Ck;
 
 // Drives the whole checking pipeline over the graph. sets/nsets carry
@@ -154,5 +174,6 @@ typedef struct Ck {
 // bytes) receives the first refusal message.
 void check_program(Arena *ar, ModGraph *g, SetArg *sets, size_t nsets,
                    char *set_err_out);
+void ck_instantiate(Ck *ck, Inst *inst);
 
 #endif // SEM_H

@@ -60,6 +60,11 @@ Ty *ck_resolve_type(Ck *ck, Module *m, TypeNode *tn, TVec *tvars) {
   switch (tn->k) {
     case TN_APP: {
       Sym name = tn->name;
+      // an active instantiation substitutes its type variables
+      // concretely (the body re-checks under the instance)
+      if (ck->vsub.on)
+        for (size_t i = 0; i < ck->vsub.n; i++)
+          if (ck->vsub.names[i] == name) return ck->vsub.tys[i];
       if (tvars)
         for (size_t i = 0; i < tvars->n; i++)
           if (tvars->names[i] == name) return ty_var(name);

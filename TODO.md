@@ -229,7 +229,13 @@ units), split so no file exceeds 2000 lines.
       materialization), labels (unique wasm labels, break/continue
       with label), self tail calls → loops (TCO), if/match as
       expressions.
-- [ ] **B7.5** Emitter VI — generics (monomorphize per instantiation;
+- [ ] **B7.5** Emitter VI (a landed: generic FREE fns — call-site
+      inference with literal adaptation, bounds verified per
+      instantiation against name+signature satisfaction, instances
+      monomorphize in first-use order through a re-check-before-emit
+      protocol over the shared AST, self tail calls inside instances
+      ride TCO; remains: generic struct/enum instantiation, generic
+      methods, dyn, weak, intrinsics): generics (monomorphize per instantiation;
       struct/enum/method instantiation with substitution), trait
       bounds (static dispatch per instantiation), dyn objects
       (fat {vtable, obj}, coercion sites, virtual dispatch),
@@ -511,6 +517,35 @@ boot retires to reference/trust-root when H is done.
 ---
 
 ## Status log
+
+- B7.5a (green): generic functions, the free-fn half. Calls infer
+  type arguments from argument types (literals adapt to a bound
+  variable or bind their default; a still-generic argument inside a
+  generic body falls back to a type-level match without
+  instantiating — nested generics and generic recursion work);
+  bounds verify per instantiation through trait satisfaction
+  (name + signature over the home/this-module/prelude/use-closure
+  candidate set — the same shape as method resolution). Instances:
+  a global registry keyed (orig fn, type args — binds copied into
+  the arena: the registry briefly dangled stack arrays and deduped
+  everything into one instance), synthetic FnSyms with substituted
+  signatures, bodies emitted by re-instantiating the SHARED AST
+  right before each emission (prep pass folds instance
+  reachability; emission re-checks then emits one instance at a
+  time). Generic templates never emit: reach/creation/body guards
+  (the original template leaked into emission with the last
+  instance's sem — sig/body lane mismatches). Printing a type
+  variable requires a to_str-bearing bound (checked at the var,
+  re-checked concrete per instance). ck_init_intrinsics extracted —
+  the emitter-side g_emck/g_any_ck never had the intrinsic name set
+  (instantiate-time format/printf/len fell into overload
+  resolution). Self tail calls inside instances ride TCO
+  (count(v, 1_000_000) in 60ms). Fixture 031 (inference, pick
+  branches, per-instance trait dispatch, nested generics, slice
+  params, 1M TCO, assert_eq over Show) + a generics checktest
+  battery (satisfaction, arity, cannot-infer, the bounds grammar's
+  swallow law, printable-var refusals); 31/31 fixtures + 52/52
+  selftests + validate + wasmtime agreement + determinism.
 
 - B7.4r complete (green): aggregate captures. Closures capture
   struct/enum VALUES by copy (spec/syntax 6.8): the env box lays
