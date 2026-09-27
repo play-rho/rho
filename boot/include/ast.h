@@ -112,7 +112,8 @@ typedef struct Expr {
     struct { Expr *e; TypeNode *to; } as_;
     struct { TypeNode *ty; FieldInit *fields; size_t nfields; bool deref; } new_;
     struct { TypeNode *elem; Expr *count; } make_;
-    struct { Param *params; size_t nparams; TypeNode *ret; Block *body; } closure;
+    struct { Param *params; size_t nparams; TypeNode *ret; Block *body;
+             struct Local **param_locals; } closure; // checker bindings
     struct { Expr *e; } q;
     struct { Expr *cond; Expr *then; Expr *els; } if_;
     struct { Expr *scrut; struct MatchArm *arms; size_t narms; } match;

@@ -1,0 +1,44 @@
+// out: a=15
+// out: b=cdab
+// out: c=17
+// out: d=5
+// out: e=8
+// out: f=8
+// exit: 0
+
+fn main() -> i32 {
+  // scalar capture by value
+  let base = 10;
+  let add = fn (x: i32) -> i32 { return x + base; };
+  printf("a={}\n", add(5));
+
+  // managed capture (string): the box owns it
+  let s = "ab";
+  let dot = fn (t: string) -> string { return t + s; };
+  printf("b={}\n", dot("cd"));
+
+  // fn-typed parameter + indirect call
+  let apply = fn (f: fn (i32) -> i32, v: i32) -> i32 { return f(v); };
+  printf("c={}\n", apply(add, 7));
+
+  // no captures
+  let id = fn (x: i32) -> i32 { return x; };
+  printf("d={}\n", id(5));
+
+  // two closures sharing the outer scope, called in a loop
+  let n = 4;
+  let inc = fn (x: i32) -> i32 { return x + n; };
+  let mul = fn (x: i32) -> i32 { return x * 2; };
+  let mut acc = 0;
+  let mut i = 0;
+  while i < 1 {
+    acc = apply(inc, mul(2));
+    i += 1;
+  }
+  printf("e={}\n", acc);
+
+  // closure stored and re-called through a let
+  let g = apply;
+  printf("f={}\n", g(id, 8));
+  return 0;
+}

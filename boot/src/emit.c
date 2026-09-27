@@ -9,6 +9,10 @@
 
 #include "emit_i.h"
 
+void emit_closure(Expr *e);
+extern Local **E_cur_caps_pub;
+extern size_t E_ncur_caps_pub;
+
 // ------------------------------------------------------------ lanes
 
 ValType lane_of(Ty *t) {
@@ -19,8 +23,8 @@ ValType lane_of(Ty *t) {
       return (t->w == IW_I64 || t->w == IW_U64) ? VT_I64 : VT_I32;
     case TY_FLOAT:
       return t->w == FW_F32 ? VT_F32 : VT_F64;
-    case TY_STRING: case TY_SLICE:
-      return VT_I64;
+    case TY_STRING: case TY_SLICE: case TY_FN:
+      return VT_I64; // fn values ride packed (idx, env) pairs
     case TY_DYN:
       return VT_I64; // fat pair
     default:
@@ -60,6 +64,11 @@ void em_err(Span at, const char *fmt, ...) {
 
 uint32_t local_of(Local *l) {
   void *hit = map_get(&E.cur.local_idx, (Sym)l);
+  if (!hit && E_ncur_caps_pub) {
+    extern uint32_t em_cap_load(Local * l);
+    uint32_t cap = em_cap_load(l);
+    if (cap != UINT32_MAX) return cap;
+  }
   if (hit) return (uint32_t)(uintptr_t)hit - 1;
   uint32_t idx = (uint32_t)(E.cur.wf->nparams + E.cur.wf->nlocals);
   wlocal(E.cur.wf, lane_of(l->ty));
@@ -520,6 +529,9 @@ static void emit_arg_kept(Expr *v) {
   wget_local(f, tmp);
 }
 
+static void emit_arg_kept(Expr *v);
+void emit_arg_kept_pub(Expr *v) { emit_arg_kept(v); }
+
 static void emit_call(Expr *e) {
   ESem *s = e->sem;
   WFunc *f = E.cur.wf;
@@ -877,6 +889,15 @@ void emit_expr(Expr *e) {
         emit_enum_ctor(e);
         break;
       }
+      // a call through a fn-typed VALUE (closure or fn local)
+      if ((!cs || (cs->k != ES_FNSYM && cs->k != ES_METH &&
+                   cs->k != ES_INTRIN && cs->k != ES_EQ_IMPL &&
+                   cs->k != ES_ORD_IMPL)) &&
+          e->u.call.callee->ty && e->u.call.callee->ty->k == TY_FN) {
+        extern void emit_indirect_call(Expr * e);
+        emit_indirect_call(e);
+        break;
+      }
       emit_call(e);
       break;
     }
@@ -941,6 +962,9 @@ void emit_expr(Expr *e) {
       wend(f);
       break;
     }
+    case X_CLOSURE:
+      emit_closure(e);
+      break;
     default:
       emit_expr_agg(e); // aggregates/rc/slices/match (emit2.c)
   }
@@ -1660,6 +1684,9 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
     wmod_set_start(E.m, start);
   }
 
+  // closure bodies + the cap-walker dispatch + the fn table
+  extern void em_finalize_closures(void);
+  em_finalize_closures();
   // the registered drop walkers bake into the dispatch table
   em_finalize_drop_dispatch(&E.k);
 

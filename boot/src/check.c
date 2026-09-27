@@ -177,13 +177,14 @@ const char *ty_str(Ty *t) { return t ? t->name : "<null>"; }
 
 bool ty_is_handle(Ty *t) {
   return t && (t->k == TY_PTR || t->k == TY_SLICE || t->k == TY_STRING ||
-               t->k == TY_DYN || t->k == TY_WEAK);
+               t->k == TY_DYN || t->k == TY_WEAK || t->k == TY_FN);
 }
 
 bool ty_is_managed(const Ty *t) {
   if (!t) return false;
   switch (t->k) {
     case TY_PTR: case TY_STRING: case TY_SLICE: case TY_DYN:
+    case TY_FN: // closure values own their env boxes
       return true;
     case TY_WEAK:
       return false; // the weak handle itself is uncounted

@@ -240,6 +240,10 @@ static bool enum_has_managed_payload(Ty *t) {
   return false;
 }
 
+// the raw pointer-release kernel fn (capture walkers in emit5.c)
+WFunc *em_release_fn(void) { return k_release; }
+WFunc *em_retain_fn(void) { return k_retain; }
+
 // does a type carry managed values needing release?
 bool ty_has_managed(Ty *t) {
   if (!t) return false;
@@ -265,6 +269,10 @@ void em_keep_local(Ty *t, uint32_t v, bool retain) {
     // packed pair: keep the pointer half (header at ptr-16)
     wop_i64(f, OP_I64_CONST, 32);
     wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wcall(f, retain ? E.k.dretain : E.k.drelease);
+  } else if (t->k == TY_FN) {
+    // packed (idx, env): the env box is a data block (low half)
     wop(f, OP_I32_WRAP_I64);
     wcall(f, retain ? E.k.dretain : E.k.drelease);
   } else {

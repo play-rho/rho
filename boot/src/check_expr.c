@@ -1466,9 +1466,12 @@ static Ty *check_closure(Ck *ck, Expr *e) {
   ck_set_capture_ctx(ck, caps);
   ck->level++;
   scope_push(ck);
+  e->u.closure.param_locals =
+      arena_zalloc(ck->ar, e->u.closure.nparams * sizeof(Local *), 8);
   for (size_t i = 0; i < e->u.closure.nparams; i++) {
     Param *p = &e->u.closure.params[i];
-    scope_bind(ck, p->name, params[i], p->is_mut, p->span);
+    e->u.closure.param_locals[i] =
+        scope_bind(ck, p->name, params[i], p->is_mut, p->span);
   }
   ck->fn = ck->fn; // stay in the enclosing fn for returns? no: closures
                    // cannot return-for the fn

@@ -95,6 +95,16 @@ void em_store_field_staged(Ty *ft, uint32_t a, Ty *agg, size_t fi);
 uint32_t em_load_field_staged(Ty *ft, uint32_t a, Ty *agg, size_t fi);
 uint32_t em_drop_walker(Ty *t);
 void em_finalize_drop_dispatch(Kfns *k);
+WFunc *em_release_fn(void); // $w_release (ptr-header blocks)
+WFunc *em_retain_fn(void);
+void emit_arg_kept_pub(Expr *v); // emit + keep for a call
+
+// emit5.c: closures
+void emit_closure(Expr *e);
+void emit_indirect_call(Expr *e);
+void em_finalize_closures(void);
+extern Local **E_cur_caps_pub;
+extern size_t E_ncur_caps_pub;
 
 // emit4.c: slices & strings
 void emit_expr_slice(Expr *e);

@@ -20,9 +20,12 @@ WFunc *wfunc_new(WModule *m, const char *name, ValType *params, size_t np,
                  ValType *results, size_t nr) {
   WFunc *f = arena_zalloc(m->ar, sizeof(WFunc), 8);
   f->name = name;
-  f->params = params;
+  // copy: callers legitimately pass stack arrays
+  f->params = arena_alloc(m->ar, (np ? np : 1) * sizeof(ValType), 4);
+  for (size_t i = 0; i < np; i++) f->params[i] = params[i];
   f->nparams = np;
-  f->results = results;
+  f->results = arena_alloc(m->ar, (nr ? nr : 1) * sizeof(ValType), 4);
+  for (size_t i = 0; i < nr; i++) f->results[i] = results[i];
   f->nresults = nr;
   buf_init(&f->body);
   // the function index is the creation order — callers emit `call`
@@ -186,20 +189,26 @@ typedef struct TypeEnt {
   size_t nr;
 } TypeEnt;
 
-static bool type_eq(TypeEnt *a, TypeEnt *b) {
-  if (a->np != b->np || a->nr != b->nr) return false;
-  for (size_t i = 0; i < a->np; i++)
-    if (a->params[i] != b->params[i]) return false;
-  for (size_t i = 0; i < a->nr; i++)
-    if (a->results[i] != b->results[i]) return false;
-  return true;
-}
 
 uint32_t wmod_intern_type(WModule *m, ValType *params, size_t np,
                           ValType *results, size_t nr) {
-  TypeEnt te = {params, np, results, nr};
-  for (size_t t = 0; t < m->ntypes; t++)
-    if (type_eq((TypeEnt *)&m->types[t], &te)) return (uint32_t)t;
+  for (size_t t = 0; t < m->ntypes; t++) {
+    TypeEnt *cur = (TypeEnt *)&m->types[t];
+    if (cur->np == np && cur->nr == nr) {
+      bool same = true;
+      for (size_t i = 0; i < np; i++)
+        if (cur->params[i] != params[i]) same = false;
+      for (size_t i = 0; i < nr; i++)
+        if (cur->results[i] != results[i]) same = false;
+      if (same) return (uint32_t)t;
+    }
+  }
+  // the arrays are caller stack memory: copy into the arena
+  ValType *ps = arena_alloc(m->ar, (np ? np : 1) * sizeof(ValType), 4);
+  for (size_t i = 0; i < np; i++) ps[i] = params[i];
+  ValType *rs = arena_alloc(m->ar, (nr ? nr : 1) * sizeof(ValType), 4);
+  for (size_t i = 0; i < nr; i++) rs[i] = results[i];
+  TypeEnt te = {ps, np, rs, nr};
   APUSH_AR(m->ar, m->types, m->ntypes, te);
   return (uint32_t)(m->ntypes - 1);
 }
