@@ -442,7 +442,26 @@ static void emit_print_value(Expr *v, int fd) {
     wend(f);
     return;
   }
-  em_err(v->span, "printing %s lands in the float/kernel wave", ty_str(t));
+  if (t->k == TY_FLOAT) {
+    // %.17g / %.9g text via the kernel printer; f32 promotes exact
+    uint32_t fv = em_stage(v);
+    wget_local(f, fv);
+    if (t->w == FW_F32) wop(f, OP_F64_PROMOTE_F32);
+    wop_i32(f, OP_I32_CONST, t->w == FW_F32 ? 9 : 17);
+    wcall(f, E.k.ftoa);
+    uint32_t fp = em_temp(&(Ty){.k = TY_STRING});
+    wset_local(f, fp);
+    wop_i32(f, OP_I32_CONST, fd);
+    wget_local(f, fp);
+    wop_i64(f, OP_I64_CONST, 32);
+    wop(f, OP_I64_SHR_U);
+    wop(f, OP_I32_WRAP_I64);
+    wget_local(f, fp);
+    wop(f, OP_I32_WRAP_I64);
+    wcall(f, E.k.write);
+    return;
+  }
+  em_err(v->span, "printing %s lands in a later wave", ty_str(t));
 }
 
 static void emit_printf(Expr *e, int fd) {
@@ -1386,7 +1405,7 @@ uint8_t *emit_program(Arena *ar, ModGraph *g, size_t *out_len) {
   }
 
   // the registered drop walkers bake into the dispatch table
-  em_finalize_drop_dispatch();
+  em_finalize_drop_dispatch(&E.k);
 
   Buf out;
   buf_init(&out);

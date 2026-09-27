@@ -499,4 +499,8 @@ void kernel_emit(WModule *m, Kfns *k) {
     wend(f);
     wend(f);
   }
+
+  // the float text printer (kernel_float.c)
+  extern void kernel_float_emit(WModule * m, Kfns * k);
+  kernel_float_emit(m, k);
 }

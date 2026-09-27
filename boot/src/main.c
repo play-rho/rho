@@ -9,6 +9,7 @@ int cmd_fmt(int argc, char **argv);
 int cmd_run(int argc, char **argv);
 int cmd_test(int argc, char **argv);
 int cmd_dump_ast(int argc, char **argv);
+int cmd_debug_ftoa(int argc, char **argv);
 int cmd_pkg(int argc, char **argv);
 
 static void usage(FILE *out) {
@@ -46,6 +47,7 @@ int main(int argc, char **argv) {
   else if (strcmp(verb, "test") == 0) rc = cmd_test(argc - 2, argv + 2);
   else if (strcmp(verb, "pkg") == 0) rc = cmd_pkg(argc - 2, argv + 2);
   else if (strcmp(verb, "dump-ast") == 0) rc = cmd_dump_ast(argc - 2, argv + 2);
+  else if (strcmp(verb, "debug-ftoa") == 0) rc = cmd_debug_ftoa(argc - 2, argv + 2);
   else {
     fprintf(stderr, "error: unknown verb '%s'\n", verb);
     usage(stderr);

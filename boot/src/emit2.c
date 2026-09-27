@@ -746,8 +746,8 @@ uint32_t em_drop_walker(Ty *t) {
 
 // bake the registered walker cases into $w_drop_dispatch (call after
 // all emission; registration order is deterministic)
-void em_finalize_drop_dispatch(void) {
-  WFunc *f = E.k.drop_dispatch;
+void em_finalize_drop_dispatch(Kfns *k) {
+  WFunc *f = k->drop_dispatch;
   for (size_t i = 0; i < g_nwalkers; i++) {
     wget_local(f, 0);
     wop_i32(f, OP_I32_CONST, (int32_t)g_walkers[i].idx);

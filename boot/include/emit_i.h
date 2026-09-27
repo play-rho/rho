@@ -87,7 +87,7 @@ void em_release_value_slots(Ty *t, uint32_t base);
 void em_store_field_staged(Ty *ft, uint32_t a, Ty *agg, size_t fi);
 uint32_t em_load_field_staged(Ty *ft, uint32_t a, Ty *agg, size_t fi);
 uint32_t em_drop_walker(Ty *t);
-void em_finalize_drop_dispatch(void);
+void em_finalize_drop_dispatch(Kfns *k);
 
 // emit4.c: slices & strings
 void emit_expr_slice(Expr *e);

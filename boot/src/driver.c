@@ -105,6 +105,67 @@ int cmd_check_real(int argc, char **argv) {
 #include "sem.h"
 #include "emit.h"
 #include "interp.h"
+// debug verb: run $w_ftoa over an f64 given as 16 hex digits; dumps
+// the result plus the digits cells and string for debugging
+#include "wasm.h"
+#include "kernel.h"
+int cmd_debug_ftoa(int argc, char **argv) {
+  if (argc < 1) {
+    fprintf(stderr, "usage: debug-ftoa <16-hex-bits> [sig]\n");
+    return 2;
+  }
+  uint64_t bits = strtoull(argv[0], NULL, 16);
+  int sig = argc > 1 ? atoi(argv[1]) : 17;
+  Arena *ar = arena_new();
+  WModule *m = wmod_new(ar);
+  Kfns k;
+  kernel_emit(m, &k);
+  extern void em_finalize_drop_dispatch(Kfns * kf);
+  em_finalize_drop_dispatch(&k);
+  static ValType no_params[1];
+  WFunc *t = wfunc_new(m, "$t", no_params, 0, NULL, 0);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop(t, OP_F64_CONST);
+  uint8_t fb[8];
+  memcpy(fb, &bits, 8);
+  for (int i = 0; i < 8; i++) buf_putc(&t->body, (char)fb[i]);
+  wop_i32(t, OP_I32_CONST, sig);
+  wcall(t, k.ftoa);
+  uint32_t p = (uint32_t)(t->nparams + t->nlocals);
+  wlocal(t, VT_I64);
+  wset_local(t, p);
+  wop_i32(t, OP_I32_CONST, 1);
+  wget_local(t, p);
+  wop_i64(t, OP_I64_CONST, 32);
+  wop(t, OP_I64_SHR_U);
+  wop(t, OP_I32_WRAP_I64);
+  wget_local(t, p);
+  wop(t, OP_I32_WRAP_I64);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x2A0);
+  wop_i32(t, OP_I32_CONST, 16);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 1);
+  wop_i32(t, OP_I32_CONST, 0x600);
+  wop_i32(t, OP_I32_CONST, 25);
+  wcall(t, k.write);
+  wop_i32(t, OP_I32_CONST, 0);
+  wcall(t, k.exit);
+  wunreachable(t);
+  wend(t);
+  wmod_set_start(m, t);
+  Buf out;
+  buf_init(&out);
+  size_t len = wmod_serialize(m, &out);
+  uint8_t *img = malloc(len ? len : 1);
+  if (len) memcpy(img, out.p, len);
+  buf_free(&out);
+  FILE *dbg = fopen("/tmp/ftoa.wasm", "wb");
+  if (dbg) { fwrite(img, 1, len, dbg); fclose(dbg); }
+  return interp_run(img, len);
+}
+
 
 static uint8_t *compile_file(Arena *ar, const char *path, size_t *out_len,
                              int *rc) {

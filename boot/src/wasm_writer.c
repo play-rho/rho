@@ -394,6 +394,12 @@ size_t wmod_serialize(WModule *m, Buf *out) {
         put_leb_u32(&fb, groups_n[g]);
         put_vt(&fb, groups_v[g]);
       }
+      if (f->nctrl != 0) {
+        fprintf(stderr,
+                "internal: unbalanced control flow in '%s' (%u open)\n",
+                f->name ? f->name : "?", f->nctrl);
+        exit(1);
+      }
       buf_write(&fb, f->body.p, f->body.len);
       put_leb_u32(&s, (uint32_t)fb.len);
       buf_write(&s, fb.p, fb.len);
