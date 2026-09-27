@@ -174,6 +174,12 @@ units), split so no file exceeds 2000 lines.
       in-place `$w_grow` (extend at the heap top, else copy) — the
       accumulation engine under `format()`/`to_str` and the string
       append (B7.3; O(total) per call, never per-piece concat).
+      `$w_grow` policy (one policy, both kernels): extend in place
+      when the block rides the heap top — zero copy, zero garbage;
+      the copy path **tapers its increment** as blocks grow (copies
+      are cheap memmoves, abandoned buffers are permanent in the
+      no-reuse arena, so large sizes trade copies for memory).
+      `memory.grow` failure is the defined `panic: out of memory`.
       Prelude source (rho) embedded
       in the binary and compiled like user code.
 - [ ] **B6.3** Emitter I — the scalar core: main/_start, fn calls
@@ -283,9 +289,13 @@ units), split so no file exceeds 2000 lines.
 - [ ] **S1.2** `std.collections`: Vec[T], Map[K: Eq+Hash] — real
       packages; deterministic, documented iteration order. No
       dedicated builder type: incremental assembly is `Vec[u8]`
-      (doubling growth) plus one O(n) `[]u8 → string` conversion;
-      the loop idiom is owned by the amortized `+` (B7.3) — the
-      reference project shipped no builder either.
+      (growing accumulator) plus one O(n) `[]u8 → string`
+      conversion; the loop idiom is owned by the amortized `+`
+      (B7.3) — the reference project shipped no builder either.
+      Vec growth **tapers at large sizes** (same no-reuse-arena
+      economics as `$w_grow`, B6.2): the old Vec doubled
+      unconditionally, permanently burning linear memory on big
+      buffers.
 - [ ] **S1.3** `std.utf8`: code-point iteration and friends (a
       package, never the kernel).
 - [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
@@ -498,6 +508,13 @@ boot retires to reference/trust-root when H is done.
 
 ## Status log
 
+- 2026-09-27 — growth policy pinned: `$w_grow` extends in place at
+  the heap top, its copy path tapers the increment at large sizes,
+  and `memory.grow` failure is the defined `panic: out of memory`
+  (one policy, both kernels — OOM observability makes the constants
+  behavior-relevant). Vec growth tapers too (S1.2): the reference
+  Vec doubled unconditionally, which permanently burns arena memory
+  on big buffers.
 - 2026-09-27 — StrBuf dropped (S1.2): with the amortized `+` owning
   the loop idiom and `Vec[u8]` + one O(n) `[]u8 → string` conversion
   covering incremental assembly, a dedicated builder type has no
