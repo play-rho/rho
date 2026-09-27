@@ -80,6 +80,7 @@ typedef struct FnSym {
   Decl *decl;        // NULL for compiler intrinsics
   Sym name;          // bare name
   Sym owner;         // method home type name (NULL = free fn)
+  Decl *owner_decl;  // the owner's Decl when it is a generic struct/enum
   Ty *owner_ty;      // the receiver type a bare 'self' derives from
   Ty *sig;           // resolved fn Ty
   Ty *ret;
@@ -167,6 +168,15 @@ typedef struct Ck {
     size_t n;
     bool on;
   } vsub;
+  void *meth_owner; // inside a generic-owner method: its Decl
+  // ambient type-parameter names while checking a generic body (the
+  // fn's own generics + its generic owner's); the resolver falls
+  // back to these when a site carries no tvars (new Pair[B, A] in a
+  // method body)
+  struct {
+    Sym *names;
+    size_t n;
+  } ambient;
 } Ck;
 
 // Drives the whole checking pipeline over the graph. sets/nsets carry

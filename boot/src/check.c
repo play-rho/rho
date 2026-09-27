@@ -165,10 +165,12 @@ bool ty_eq(const Ty *a, const Ty *b) {
     }
     case TY_DYN:
       return a->decl == b->decl;
-    case TY_STRUCT: case TY_ENUM:
-      return a->decl == b->decl && a->nargs == b->nargs &&
-             (a->nargs == 0 ||
-              (a->args && b->args && memcmp(a->args, b->args, a->nargs * sizeof(Ty *)) == 0));
+    case TY_STRUCT: case TY_ENUM: {
+      if (a->decl != b->decl || a->nargs != b->nargs) return false;
+      for (size_t i = 0; i < a->nargs; i++)
+        if (!ty_eq(a->args[i], b->args[i])) return false;
+      return true;
+    }
     case TY_VAR:
       return a->name == b->name;
   }

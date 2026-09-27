@@ -184,23 +184,42 @@ static Symbol *module_item(Ck *ck, Module *m, Sym item, Span at) {
 // printable: builtins, or a type with a to_str method in scope
 bool ck_printable(Ck *ck, Ty *t, Span at) {
   // a type variable prints when a bound guarantees to_str -> string
-  // (instances re-check against the concrete type)
+  // (instances re-check against the concrete type); the bounds come
+  // from the fn's own generics or its generic owner's
   if (t->k == TY_VAR && ck->fn && ck->fn->decl) {
-    Decl *fd = ck->fn->decl;
-    for (size_t gi = 0; gi < fd->u.fn.ngenerics; gi++) {
-      Bound *b = fd->u.fn.generics[gi];
-      if (b->name != t->name) continue;
-      for (size_t bi = 0; bi < b->nbounds; bi++) {
-        Symbol *tr = ck_lookup_sym(ck, b->bounds[bi]);
-        if (!tr || tr->k != SY_TRAIT) continue;
-        Decl *td = tr->decl;
-        for (size_t si = 0; si < td->u.trait.nsigs; si++) {
-          TraitSig *sg = &td->u.trait.sigs[si];
-          Ty *rt = sg->ret ? ck_resolve_type(ck, tr->home, sg->ret, NULL)
-                           : NULL;
-          if (sg->name == sym_cstr(ck->ar, "to_str") && rt &&
-              rt->k == TY_STRING)
-            return true;
+    Decl *owners[2] = {ck->fn->decl, (Decl *)ck->meth_owner};
+    for (size_t oi = 0; oi < 2; oi++) {
+      Decl *od = owners[oi];
+      if (!od) continue;
+      size_t ng;
+      Bound **gs;
+      if (od->k == D_FN) {
+        ng = od->u.fn.ngenerics;
+        gs = od->u.fn.generics;
+      } else if (od->k == D_STRUCT) {
+        ng = od->u.str.ngenerics;
+        gs = od->u.str.generics;
+      } else if (od->k == D_ENUM) {
+        ng = od->u.enu.ngenerics;
+        gs = od->u.enu.generics;
+      } else {
+        continue;
+      }
+      for (size_t gi = 0; gi < ng; gi++) {
+        Bound *b = gs[gi];
+        if (b->name != t->name) continue;
+        for (size_t bi = 0; bi < b->nbounds; bi++) {
+          Symbol *tr = ck_lookup_sym(ck, b->bounds[bi]);
+          if (!tr || tr->k != SY_TRAIT) continue;
+          Decl *td = tr->decl;
+          for (size_t si = 0; si < td->u.trait.nsigs; si++) {
+            TraitSig *sg = &td->u.trait.sigs[si];
+            Ty *rt = sg->ret ? ck_resolve_type(ck, tr->home, sg->ret, NULL)
+                             : NULL;
+            if (sg->name == sym_cstr(ck->ar, "to_str") && rt &&
+                rt->k == TY_STRING)
+              return true;
+          }
         }
       }
     }
@@ -423,6 +442,7 @@ static bool fn_args_match(Ck *ck, FnSym *f, Expr *callee, CallArg *args,
 // Resolve a free-function call over a symbol's overload chain.
 static FnSym *generic_candidate(Ck *ck, FnSym *f, Expr *e, CallArg *args,
                                 size_t nargs, char *why, size_t whyn);
+static Inst *inst_of(Ck *ck, FnSym *f, Sym *names, Ty **tys, size_t n);
 static FnSym *resolve_overload(Ck *ck, Symbol *sym, Expr *e, CallArg *args,
                                size_t nargs) {
   char why[256] = "";
@@ -782,6 +802,30 @@ static Ty *check_call(Ck *ck, Expr *e, Ty *want) {
       Cand *hit = NULL;
       for (size_t i = 0; i < ncands; i++) {
         FnSym *c = cands[i].fn;
+        // a generic-owner method instantiates from the receiver's
+        // type arguments (fn Pair.swap(self: *Pair) over
+        // *Pair[i32,string] -> Pair.swap[i32,string])
+        if (recv && c->is_method && c->owner_decl) {
+          Decl *od = c->owner_decl;
+          size_t ng = od->k == D_STRUCT ? od->u.str.ngenerics
+                                        : od->u.enu.ngenerics;
+          if (ng > 0 && recv->k == TY_PTR &&
+              (recv->elem->k == TY_STRUCT || recv->elem->k == TY_ENUM) &&
+              recv->elem->decl == (void *)od && recv->elem->nargs == ng) {
+            Sym names[8];
+            Ty *tys[8];
+            for (size_t g = 0; g < ng && g < 8; g++) {
+              names[g] = od->k == D_STRUCT ? od->u.str.generics[g]->name
+                                           : od->u.enu.generics[g]->name;
+              tys[g] = recv->elem->args[g];
+            }
+            Inst *minst = inst_of(ck, c, names, tys, ng);
+            if (minst) {
+              cands[i].fn = minst->syn;
+              c = minst->syn;
+            }
+          }
+        }
         bool ok = false;
         jmp_buf saved;
         memcpy(&saved, &g_diag->quiet_jb, sizeof(jmp_buf));
@@ -1177,7 +1221,10 @@ Ty *check_variant_ctor_args(Ck *ck, Expr *e, Ty *want) {
         if (!fd)
           ck_err_at(args[i].span, "variant '%s' has no field '%s'", v->name,
                     args[i].name);
+        bool vs_v = ck->vsub.on;
+        ck->vsub.on = false;
         Ty *raw = ck_resolve_type(ck, ehome, fd->ty, &tv);
+        ck->vsub.on = vs_v;
         Ty *pt = raw;
         if (inst) {
           size_t nn2 = 0;
@@ -1193,7 +1240,10 @@ Ty *check_variant_ctor_args(Ck *ck, Expr *e, Ty *want) {
         bool found = false;
         for (size_t i = 0; i < nargs; i++)
           if (args[i].named && args[i].name == v->fields[k].name) found = true;
+        bool vs_v = ck->vsub.on;
+        ck->vsub.on = false;
         Ty *raw = ck_resolve_type(ck, ehome, v->fields[k].ty, &tv);
+        ck->vsub.on = vs_v;
         if (!found && (raw->k == TY_PTR || raw->k == TY_STRING ||
                        raw->k == TY_SLICE || raw->k == TY_DYN))
           ck_err_at(e->span,
@@ -1209,7 +1259,10 @@ Ty *check_variant_ctor_args(Ck *ck, Expr *e, Ty *want) {
       for (size_t i = 0; i < nargs; i++) {
         if (args[i].named)
           ck_err_at(args[i].span, "tuple variants take positional values");
+        bool vs_v = ck->vsub.on;
+        ck->vsub.on = false;
         Ty *raw = ck_resolve_type(ck, ehome, v->payload[i], &tv);
+        ck->vsub.on = vs_v;
         Ty *pt = raw;
         if (inst) {
           size_t nn2 = 0;
@@ -1219,10 +1272,15 @@ Ty *check_variant_ctor_args(Ck *ck, Expr *e, Ty *want) {
         }
         // an unbound payload type variable takes the literal's
         // default lane (the surrounding law reports the real misuse)
+        Ty *at;
         if (pt->k == TY_VAR && expr_is_literal(args[i].val))
-          ck_expr(ck, args[i].val, NULL);
+          at = ck_expr(ck, args[i].val, NULL);
         else
-          ck_expr(ck, args[i].val, pt);
+          at = ck_expr(ck, args[i].val, pt);
+        if (pt->k != TY_VAR && !ty_eq(pt, at))
+          ck_err_at(args[i].val->span,
+                    "payload %zu takes %s (got %s)", i + 1, ty_str(pt),
+                    ty_str(at));
       }
     }
   } else {
@@ -1239,7 +1297,10 @@ Ty *check_variant_ctor_args(Ck *ck, Expr *e, Ty *want) {
     for (size_t i = 0; i < ng; i++)
       gargs[i] = ty_var(ed->u.enu.generics[i]->name);
     for (size_t i = 0; i < nargs; i++) {
+      bool vs_v = ck->vsub.on;
+      ck->vsub.on = false;
       Ty *raw = ck_resolve_type(ck, ehome, v->payload[i], &tv);
+      ck->vsub.on = vs_v;
       if (raw->k != TY_VAR) continue;
       Ty *at = args[i].val->ty;
       if (!at || at->k == TY_VAR) continue;
@@ -1741,6 +1802,8 @@ static Ty *check_cast(Ck *ck, Expr *e) {
 
 static Ty *check_new(Ck *ck, Expr *e, Ty *want) {
   Ty *t = ck_resolve_type(ck, ck->mod, e->u.new_.ty, NULL);
+  if (getenv("RHO_PROBE"))
+    fprintf(stderr, "PROBE new %s vsub=%d\n", ty_str(t), (int)ck->vsub.on);
   if (t->k != TY_STRUCT)
     ck_err_at(e->span, "new constructs structs (%s is not)", ty_str(t));
   Decl *sd = t->decl;
@@ -1759,9 +1822,17 @@ static Ty *check_new(Ck *ck, Expr *e, Ty *want) {
         ck_err_at(e->span, "field '%s' initialized twice", fn);
       seen[fi] = true;
     }
+    bool vs = ck->vsub.on;
+    ck->vsub.on = false;
     Ty *raw = ck_resolve_type(ck, shome, sd->u.str.fields[fi].ty, &tv);
+    ck->vsub.on = vs;
     Ty *ft = ck_subst_generic(ck, raw, sd, t);
-    ck_expr(ck, e->u.new_.fields[i].val, ft);
+    Ty *at = ck_expr(ck, e->u.new_.fields[i].val, ft);
+    // a template's variables check structurally; instances re-check
+    // concretely (the instantiation's fields are the real law)
+    if (ft->k != TY_VAR && !ty_eq(ft, at))
+      ck_err_at(e->u.new_.fields[i].val->span,
+                "field '%s' takes %s (got %s)", fn, ty_str(ft), ty_str(at));
   }
   // pointer fields must be initialized (the non-null law)
   for (size_t fi = 0; fi < sd->u.str.nfields; fi++) {

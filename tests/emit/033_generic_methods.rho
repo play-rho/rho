@@ -1,0 +1,27 @@
+// out: x 7
+// out: <x> <7> len=6
+// out: <5> k
+// out: swap-chain k 5
+// exit: 0
+// spec: type-system.md §8 — methods of generic structs carry the
+// owner's type parameters implicitly (fn Pair.swap(self: *Pair));
+// the bare owner name self-references the owner's instance (type
+// variables at template checking, the substitution per
+// instantiation); calls instantiate from the receiver's type
+// arguments; the flipped form new Pair[B, A] builds the transposed
+// instance
+struct Pair[A, B: Show] { a: A, b: B }
+fn Pair.swap(self: *Pair) -> *Pair[B, A] { return new Pair[B, A] { a: self.b, b: self.a }; }
+fn Pair.tag(self: *Pair) -> string { return format("<{}>", self.b); }
+fn main() -> i32 {
+  let p = new Pair[i32, string] { a: 7, b: "x" };
+  let q = p.swap();
+  printf("{} {}\n", q.a, q.b);
+  printf("{} {} len={}\n", p.tag(), q.tag(), len(p.tag()) + len(q.tag()));
+  let n = new Pair[string, i32] { a: "k", b: 5 };
+  printf("{} {}\n", n.tag(), n.swap().b);
+  // a method calling methods: the template's own calls instantiate
+  let round = n.swap().swap();
+  printf("swap-chain {} {}\n", round.a, round.b);
+  return 0;
+}

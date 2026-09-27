@@ -68,6 +68,9 @@ Ty *ck_resolve_type(Ck *ck, Module *m, TypeNode *tn, TVec *tvars) {
       if (tvars)
         for (size_t i = 0; i < tvars->n; i++)
           if (tvars->names[i] == name) return ty_var(name);
+      if (ck->ambient.n)
+        for (size_t i = 0; i < ck->ambient.n; i++)
+          if (ck->ambient.names[i] == name) return ty_var(name);
       // builtin type words
       if (name == sym_cstr(ck->ar, "bool")) return ty_bool();
       if (name == sym_cstr(ck->ar, "string")) return ty_string();
@@ -89,6 +92,22 @@ Ty *ck_resolve_type(Ck *ck, Module *m, TypeNode *tn, TVec *tvars) {
       if (s->k == SY_STRUCT || s->k == SY_ENUM) {
         Decl *d = s->decl;
         size_t want = d->k == D_STRUCT ? d->u.str.ngenerics : d->u.enu.ngenerics;
+        // inside one of the owner's own methods the bare owner name
+        // self-references the owner's instance: type variables during
+        // template checking, the substitution while instantiating
+        if (tn->nargs == 0 && want > 0 && ck->meth_owner == (void *)d) {
+          Ty **vars = arena_alloc(ck->ar, want * sizeof(Ty *), 8);
+          for (size_t i = 0; i < want; i++) {
+            Sym gn = d->k == D_STRUCT ? d->u.str.generics[i]->name
+                                      : d->u.enu.generics[i]->name;
+            Ty *vt = ty_var(gn);
+            if (ck->vsub.on)
+              for (size_t k = 0; k < ck->vsub.n; k++)
+                if (ck->vsub.names[k] == gn) vt = ck->vsub.tys[k];
+            vars[i] = vt;
+          }
+          return ty_aggregate(d, vars, want);
+        }
         if (tn->nargs != want)
           ck_err_at(tn->span, "type '%s' takes %zu generic argument%s", name,
                     want, want == 1 ? "" : "s");
@@ -168,6 +187,25 @@ void resolve_fnsym(Ck *ck, Module *m, FnSym *f) {
   Decl *d = f->decl;
   if (f->sig) return; // already resolved
   TVec tv = {0};
+  // a method of a GENERIC struct/enum carries the owner's type
+  // parameters implicitly (fn Pair.swap(self: *Pair)); the bare
+  // owner name self-references the owner's instance
+  if (f->owner) {
+    Symbol *os = symtab_get(m->sem, f->owner);
+    if (!os) os = symtab_get(ck->g->prelude->sem, f->owner);
+    if (os && (os->k == SY_STRUCT || os->k == SY_ENUM) &&
+        (os->decl->k == D_STRUCT ? os->decl->u.str.ngenerics
+                                 : os->decl->u.enu.ngenerics) > 0) {
+      f->owner_decl = os->decl;
+      ck->meth_owner = os->decl;
+      size_t ng = os->decl->k == D_STRUCT ? os->decl->u.str.ngenerics
+                                          : os->decl->u.enu.ngenerics;
+      for (size_t i = 0; i < ng; i++)
+        APUSH_AR(ck->ar, tv.names, tv.n,
+                 (os->decl->k == D_STRUCT ? os->decl->u.str.generics[i]->name
+                                          : os->decl->u.enu.generics[i]->name));
+    }
+  }
   for (size_t i = 0; i < d->u.fn.ngenerics; i++)
     APUSH_AR(ck->ar, tv.names, tv.n, d->u.fn.generics[i]->name);
   // Self inside an impl member binds to the impl's target type
@@ -254,6 +292,7 @@ void resolve_fnsym(Ck *ck, Module *m, FnSym *f) {
   f->self_mut = self_mut;
   f->variadic = d->u.fn.variadic;
   f->sig = ty_fn(ck->ar, params, f->nparams, ret, d->u.fn.variadic);
+  ck->meth_owner = NULL;
 }
 
 // ------------------------------------------------------- rest of check

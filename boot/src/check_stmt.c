@@ -571,10 +571,30 @@ static void check_break_labels(Ck *ck, Block *b, Sym *labels, size_t nlabels) {
 
 // ------------------------------------------------------------ fn bodies
 
+static void ck_set_ambient(Ck *ck, FnSym *f) {
+  Sym *names = NULL;
+  size_t n = 0;
+  if (f->owner_decl) {
+    Decl *od = f->owner_decl;
+    size_t ng = od->k == D_STRUCT ? od->u.str.ngenerics : od->u.enu.ngenerics;
+    for (size_t i = 0; i < ng; i++)
+      APUSH_AR(ck->ar, names, n,
+               od->k == D_STRUCT ? od->u.str.generics[i]->name
+                                 : od->u.enu.generics[i]->name);
+  }
+  if (f->decl)
+    for (size_t i = 0; i < f->decl->u.fn.ngenerics; i++)
+      APUSH_AR(ck->ar, names, n, f->decl->u.fn.generics[i]->name);
+  ck->ambient.names = names;
+  ck->ambient.n = n;
+}
+
 static void check_one_fn(Ck *ck, Module *m, FnSym *f) {
   Decl *d = f->decl;
   if (!d || !d->u.fn.body) return;
   ck->mod = m;
+  ck->meth_owner = f->owner_decl;
+  ck_set_ambient(ck, f);
   ck->fn = f;
   ck->ret_ty = f->ret;
   ck->level = 1;
@@ -596,6 +616,7 @@ static void check_one_fn(Ck *ck, Module *m, FnSym *f) {
   check_break_labels(ck, d->u.fn.body, labels, nlabels);
   ck_block(ck, d->u.fn.body, f->ret);
   scope_pop(ck);
+  ck->ambient.n = 0;
 }
 
 // Re-check a generic fn's body under an instantiation's concrete
@@ -617,6 +638,7 @@ void ck_instantiate(Ck *ck, Inst *inst) {
   ck->fn = inst->syn;
   ck->ret_ty = inst->syn->ret;
   ck->level = 1;
+  ck->meth_owner = orig->owner_decl;
   ck->caps = NULL;
   scope_push(ck);
   Local **plocs = NULL;
@@ -634,6 +656,7 @@ void ck_instantiate(Ck *ck, Inst *inst) {
   check_break_labels(ck, d->u.fn.body, labels, nlabels);
   ck_block(ck, d->u.fn.body, inst->syn->ret);
   scope_pop(ck);
+  ck->ambient.n = 0;
   ck->vsub.on = false;
   ck->mod = m0;
   ck->fn = f0;
