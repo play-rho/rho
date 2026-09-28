@@ -1,0 +1,847 @@
+# rho — the roadmap
+
+Work started 2026-09-27. This file is the binding plan for the rho
+language toolchain in this repository. The previous project
+(`~/Developer/ningh-o/monorepo/rho`) is **reference only**: its specs
+may be consulted for the language law, its corpus programs may be
+adapted as test data, but **no implementation code is ever copied** —
+every line here is written from scratch.
+
+## The mission
+
+rho is a small, hand-forged systems language whose core promise is
+**zero undefined behavior**: every violation is a defined panic, every
+corner is specified. One binary toolchain, reference-counted memory,
+deterministic compilation (same input → byte-identical output).
+
+The language's shape — the binding law of `spec/` — in brief:
+struct types are **non-null references** (there is no `new`, no
+pointer type former, no dereference); equality is **Eq everywhere**
+(slotwise defaults, home-module impls replace them) with **no
+identity comparison** — addresses are never observable; `mut` is a
+**declaration-site view** on handle bindings; there is **no `dyn`**
+in 0.1.0 (the keyword stays reserved); the allocator **reclaims**
+(zeroed on reuse, weak-count-gated).
+
+The version ladder (spec §10): **0.1.0** tags when boot is done and
+freezes the language surface; **0.1.x** is standard-library
+completion only — additive, boot takes bug fixes and std's
+kernel-mechanism surface, never language law; **0.2.0** is
+self-hosting — the compiler rewritten in rho, in strictly 0.1.0
+rho, compiled by boot to **one wasm module**, with `rho-boot`
+released prebuilt for darwin/aarch64, linux/arm64, and linux/amd64;
+later evolution happens only on the self-hosted compiler.
+
+The delivery order is fixed:
+
+1. **boot** — a complete rho → wasm compiler in C supporting the verbs
+   `build` / `check` / `fmt` / `run` / `test`, with exactly one
+   backend: **wasm32-wasi**. Nothing else starts before boot is done.
+   Boot done = tag **0.1.0**; the language surface freezes there.
+2. **standard library** (0.1.x) — the basic packages first (io,
+   collections), then the rest (utf8, json, wasm). Additive only;
+   nothing else rides the 0.1.x line.
+3. **self-hosting + releases** (0.2.0) — the compiler rewritten in
+   rho (strictly 0.1.0 rho), compiled by boot to one wasm module,
+   graded behaviorally against boot; `rho-boot` released prebuilt
+   for darwin/aarch64, linux/arm64, linux/amd64.
+4. **rho-pkg** (0.2.x) — the package manager; 0.1.x is stdlib-only,
+   so this is post-self-host work.
+5. **native backend** (0.2.x+) — self-hosted side only (std-library
+   components; the language never changes).
+6. **LSP and editor plugins** (0.2.x+) — on the frozen grammar.
+
+## Reset — the from-zero restart
+
+The plan and the tree both restart; only the history is preserved,
+elsewhere. A first implementation pass (2026-09-27, waves B0 →
+B7.5d; the wave-by-wave log lives on the backup branch) ran under
+an earlier, retired spec — the value/box model with `new`, `*T`,
+unary dereference, and dyn — and was green under its own law (52/52
+selftests, 39/39 fixtures, wasm-validate clean, wasmtime +
+in-process agreement, determinism). The language has since been
+re-constituted on the current spec; the first pass implements the
+retired law and **none of it rides `master`**.
+
+- **The backup branch.** The complete first pass — sources, tests,
+  tools, history — is preserved on `backup/first-pass`. It is
+  in-repo reference of exactly the standing of the external
+  reference project: its design lessons inform the waves, its
+  corpus programs and fixtures adapt as test data, but no
+  implementation code is copied onto `master` — every wave is
+  written fresh against `spec/`.
+- **`master` starts from 0.** The first commit is the documentation
+  alone (roadmap, spec, README, docs). Every toolchain file lands
+  with the wave that builds it, tested in the same commit — so no
+  two laws ever coexist in the tree and no green tick ever refers
+  to the retired law.
+
+## Working protocol (every phase, no exceptions)
+
+- Expand each phase into small TODOs **in this file** before starting
+  it. Each small TODO is one commit, message in English prefixed with
+  the TODO id (`B4.2: checker — overload resolution`).
+- **Every commit carries its tests, and they pass.** A red test blocks
+  the commit. No skipped / ignored / known-failure markers anywhere,
+  ever. A problem is fixed in the commit that triggers it or the
+  commit does not happen — **no leftovers drift into later steps.**
+- Mark a TODO `[x]` only in the commit that completes it (or the next
+  one at the latest). Never mark ahead of the work.
+- Every test run is time-capped; no unbounded waits.
+- Any path that overwrites an executable writes to a temp file and
+  renames.
+- Determinism is checked continuously, not audited once at the end.
+- **File size law**: no source file exceeds 2000 lines. When one
+  approaches the limit, split it along a real architectural seam.
+- Commit messages, code comments, and documentation are in English.
+- Default branch is `master`.
+
+## Phase 0 — fresh start
+
+- [x] **T0.1** This TODO.md — the binding roadmap, correct order,
+      complete feature coverage (boot → pkg → std → self-host →
+      native → LSP), protocol laws recorded above.
+- [x] **T0.2** README.md, LICENSE (MIT), .gitignore, Makefile
+      (build + test targets), initial commit on `master`.
+- [x] **T0.3** The spec — four fresh documents encoding the language
+      law: `spec/syntax.md`, `spec/type-system.md`,
+      `spec/module-system.md`, `spec/spec.md` (memory, compilation,
+      determinism, versions, panic catalog). Plus a conformance map:
+      every rule → the suite that will hold it.
+- [x] **T0.4** `docs/development.md` (commands, layout, testing law)
+      and `docs/ecosystem.md` (pkg, LSP, plugins — each with goal,
+      dependencies, acceptance).
+
+## Phase B — boot: the complete rho → wasm compiler (C11)
+
+boot is arena-allocated, one-shot (one process, one compile), depends
+on nothing outside libc, and implements **every** rule in the spec —
+no placeholder stages. It emits wasm32-wasi binaries directly (own
+serializer; WAT text available as a debug dump) and **runs them in
+its own in-process wasm interpreter** — no external runtime on any
+default path (`run`, `test` execute in process).
+
+Layout under `boot/`: `include/` (headers) and `src/` (compilation
+units), split so no file exceeds 2000 lines.
+
+- [ ] **B0.1** Skeleton: Makefile (clang, C11, `-Wall -Wextra
+      -Werror`), arena allocator, string interning, dynamic arrays,
+      string→ptr hash map, diagnostics (source locations, error
+      catalog, exit codes: 1 compile error, 2 usage/--set refusal —
+      **unknown flags and malformed invocations refuse with exit 2,
+      never silently swallowed**), CLI verb dispatch (build/check/
+      fmt/run/test), selftest harness (`boot --selftest` runs unit
+      tests; `make test` wires them).
+- [ ] **B0.2** Value model of the compiler itself: types (Ty), AST
+      node kinds, span discipline — decided and documented in
+      `boot/include/rho.h` before the parser grows.
+- [ ] **B1.1** Lexer: the complete keyword set (`weak`, `make`,
+      `panic` included; no
+      `new`), identifiers, integer literals (dec/hex/bin, `_`
+      separators), float literals (incl. exponent forms), booleans,
+      single-line strings with the exact escape set
+      (`\n \r \t \\ \0 \" \xHH \u{…}`), **fully verbatim
+      triple-quoted strings**, all operators/punctuation, `?T`
+      postfix, labels (`ident:`), line comments recorded in a
+      side-table (never tokens — fmt's comment law). Normalizes
+      `\r\n` → `\n`. Spans = byte offsets. Unit tests over a token
+      fixture battery.
+- [ ] **B1.2** Lexer diagnostics: illegal escape, unterminated
+      string, raw newline in single-line string, bad `\x`/`\u`
+      digits, stray characters — each a named diagnostic with a test.
+- [ ] **B2.1** Parser — declarations: fn (generics, bounds, variadic,
+      `mut` params, methods `fn T.name(self…)` / associated fns),
+      struct, enum (unit/tuple/struct variants), trait (comma-
+      separated members — signatures and default-bodied methods,
+      trailing comma legal), impl (`impl Trait for Type`, generic
+      targets `impl[T: Eq, Hash] Eq for Vec[T]`, bare-`self`
+      receivers), const (inferred
+      + annotated), static mut, extern, use (dotted + brace sugar +
+      `as`), pub use (four forms), test blocks. AST dump verb
+      (`--dump-ast`) for tests.
+- [ ] **B2.2** Parser — statements & expressions: let (annotated /
+      inferred), assignment + all compound forms, if/while/loop with
+      labels, match (patterns: literals, binders, `_`, variants
+      tuple/struct-form, struct patterns through references,
+      or-patterns, guards), return, defer, break/continue (+label),
+      the full precedence ladder (11 levels + postfix; `as` at
+      level 9), calls with `mut` argument markers, method/associated
+      calls, field access, indexing, slicing (`a..b`, open ends),
+      **struct literals `T { … }` (+explicit generics)**, `make`
+      (both forms: zeroed and filled), unary `- ! ~`, closures
+      (`fn (…) …`), `?`, path expressions, `weak.from(…)`,
+      `panic(e)` (the divergence expression — never a call),
+      **block tail expressions** (`block := '{' stmt* [expr] '}'`
+      — one-token lookahead: `;` continues the statement list,
+      `}` makes the tail).
+      Parse-error battery tests (each malformed construct → named
+      diagnostic).
+- [ ] **B2.3** Comment/end-line stamping for fmt (comment side-table
+      + per-construct end_line), verified by round-trip tests once
+      fmt exists; the parser records what fmt needs from day one.
+- [ ] **B3.1** Module loader: one file = one module; two lookup
+      bases (user's dir, then entry's dir); `std` reserved segment;
+      directory packages behind `lib.rho` facades; interior files
+      package-private; subpackages closed; module-vs-item final
+      segment (item imports); ambiguity errors naming both paths;
+      `main` only in the root module. BFS load, cycle detection.
+- [ ] **B3.2** use-closure computation, `pub use` re-export
+      resolution (four forms), root-const prelude status (visible
+      everywhere, shadowing = error).
+- [ ] **B4.1** Checker I — symbols: locals → module items → root
+      build params → prelude; overloads share a name (exact-match-
+      unique resolution); method candidate sets (native methods +
+      extension methods from the use closure); same-signature
+      collisions name both modules; visibility tiers enforced.
+- [ ] **B4.2** Checker II — types: consumer-typed literals (i32/f64
+      defaults, fit law incl. float range), const inference + builtin
+      annotation pinning, `as`-only conversions (unified truncation),
+      operator typing (same-type law, no mixed width), the `==` law
+      (Eq everywhere, slotwise defaults, never-list, no identity —
+      addresses unobservable; struct slot law — slice/fn/Result
+      slots retire the default, weak slots invisible), references
+      non-null, values-vs-
+      references sharing law, **expression-oriented typing** per
+      type-system §17 (block tail values, the unit law — unnameable,
+      unbindable, always discardable; arm/branch unification with
+      diverging arms exempt; the definite-exit law: `return`,
+      always-evaluated `panic(e)`, both-branch ifs, exhaustive
+      matches, break-free loops).
+- [ ] **B4.3** Checker III — the mut view law (§14: stores through
+      handles — struct references, slices, strings; mut receivers;
+      marker pairing both directions; `let mut p = p;` rebind
+      idiom), closure capture law (any binding captureable: value
+      locals by copy — `mut` value capture refused; managed locals
+      — all five kinds incl. `weak[T]` and fn values — as shared
+      views; mut params/receivers are handles-only per the two
+      axes, spec §1.1), `?` channel law (Option/Result
+      mixing refused), match exhaustiveness by scrutinee kind
+      (syntax §7: enum — all variants or `_`; struct — `_` or an
+      irrefutable struct-pattern arm; scalars/strings — `_`;
+      refutable arms never close) + binder laws +
+      or-pattern binder sets + guards never close exhaustiveness,
+      pattern form law (braces vs parens vs unit).
+- [ ] **B4.4** Checker IV — traits: satisfaction is the impl block
+      (checked at declaration; bare methods never satisfy;
+      (trait, type) uniqueness per module; ambiguity naming both;
+      default-body members resolve to the trait's default when the
+      impl omits them; generic impls carry their own bounds prefix
+      with per-instantiation verification) +
+      native satisfaction for builtins (Show text kinds, Eq/Ord/Hash
+      per operator; builtin-targeting impls refused); Show (§16);
+      operator-trait laws (struct/enum targets only; home module
+      only; sealed operator signature shapes; impl Ord requires
+      impl Eq; impl Eq retires the default hash); bounds verified
+      per instantiation (rides the B7.5 inference work); generic
+      monomorphization keys.
+- [ ] **B5.1** Comptime: const/static folding fixpoint (cross-module
+      through use bindings; cycles and non-comptime initializers are
+      errors), `--set name=value` with the widened type face (bool,
+      all integer widths, f32/f64, string; range-checked; refusal =
+      exit 2), dead-branch pruning (only the live branch is checked
+      and emitted; `use` in dead branches pruned).
+- [ ] **B6.1** wasm layer: binary module writer (sections, LEB128,
+      deterministic ordering), WAT debug serializer, and the
+      in-process interpreter (validate-and-execute; call-depth cap →
+      defined `panic: stack overflow`; frames live in a flat frame
+      arena, **never host-C recursion per frame** — the first pass
+      segfaulted the native stack before its cap fired, do not
+      inherit that; host wasi: fd_write,
+      proc_exit; deterministic). First target: a hand-written tiny
+      module round-trips through writer → interpreter.
+- [ ] **B6.2** Kernel runtime (emitted into every program):
+      **allocating with reclamation** — size-class free lists; a
+      block is reusable exactly when `rc` and `wrc` have both reached
+      0 (while `wrc > 0` a dead block stays in place for weak
+      observation); zeroed on reuse (§1.3); `memory.grow` failure is
+      the defined `panic: out of memory`; tapered growth increments
+      at large sizes. rc/weak glue (retain/release on both counts
+      — weak views are managed values: every copy retains `wrc`,
+      every destruction releases it, drop walkers walk weak fields;
+      immortal statics), panic (exit 101, one stderr line), decimal
+      + float text printers, string primitives (concat, content eq),
+      the accumulation tails under `format()`/`to_str`
+      (`$w_copy`/`$w_grow`-style: in-place extension at the heap
+      top, tapered copy path), fd_write/proc_exit tails. Prelude
+      source (rho) embedded in the binary and compiled like user
+      code (Option/Result, the operator traits, Show, printf-family
+      anchors; the `get()`-family is ordinary source over the
+      divergence expression — no intrinsic anchors; **the embedded
+      prelude grows with the emitter waves**: exactly what each
+      wave can compile, the generic accessors landing with B7.5's
+      value receivers, the full set from B7.5 on). Plus the
+      **comparison walker engine**: the iterative `==`/`hash`
+      service — pair-memoized eq, node-memoized hash, gray-revisit
+      cycle check → `eq cycle` / `hash cycle` panics; memo/mark
+      state is **per comparison** (fresh at each top-level
+      `==`/`hash`, discarded at its end — the walker is reentrant
+      through user `eq` impls, nested comparisons get fresh
+      state); per-type slot walkers are codegened and registered
+      alongside the drop walkers (type-system §10).
+- [ ] **B6.3** Emitter I — the scalar core: main/_start, fn calls
+      (ABI: scalarized slots; pairs for string/slice; sret for
+      large aggregates), literals, arithmetic (wrap, MIN/-1,
+      shift-mask, /0 %0 panic checks; float→int `as` saturates —
+      trapping convert instructions are forbidden), comparisons,
+      bool/&&/||,
+      locals, if/while/loop, printf/eprintf/format desugaring
+      (compile-time `{}` counting, to_str routing). hello-world →
+      build → interpreter run green.
+- [ ] **B7.1** Emitter II — references & structs: struct literals
+      (zero-fresh objects; the **zero-safe field law** of spec
+      §1.3 — non-zero-safe fields (struct, string, slice, weak,
+      fn, and enums whose first variant is not zero-safe) must be
+      initialized, zero-safe fields may be omitted and read
+      zero), field access + stores through references
+      (plain + compound + overwrite retain-new/release-old),
+      methods + associated fns, assignment, rc insertion per the
+      pure-local counting law (retain on copy into longer-lived
+      places, release on destruction, container walk at the death
+      check), defer LIFO on every exit path.
+- [ ] **B7.2** Emitter III — enums: tag dispatch, all three variant
+      forms, match lowering (binders, guards, or-patterns,
+      exhaustiveness), Option/Result + `?` propagation, enum `==`
+      (Eq dispatch through payload slots) and `as i32` (tag); the
+      prelude `get()`-family as ordinary source (`panic: unwrap on
+      empty` via the §17 divergence expression; rides B7.5's
+      value-receiver unification).
+- [ ] **B7.3** Emitter IV — slices & strings: `make` (both forms;
+      the zeroed form requires a **zero-safe element type**, the
+      filled form takes any `T` — shared, not cloned — spec
+      §1.3), len, indexing (bounds panic), slicing (open ends), `[]T`
+      element stores, string concat `+` (over the copy tail),
+      content `==`, byte indexing, string literals in a pooled data
+      segment. Left-spine `+` chains flatten at emission (one
+      allocation + N copies); all-literal chains fold into the pool.
+      The amortized append: managed buffer blocks carry a capacity
+      slot; cat results allocate half-again headroom; the two
+      single-tail statement shapes — `s += e` and `s = s + e` — emit
+      a kernel append that writes in place when the block is
+      heap-resident, rc==1 (the counting law proves unaliased), and
+      the tail fits the slack. The loop idiom `s = s + piece` is
+      O(total).
+- [ ] **B7.4** Emitter V — closures: **counted capture boxes** —
+      fn values are managed values (spec §1.1: copy retains,
+      death releases every capture through the drop walkers;
+      capture is an escape, captured objects never frame-sit,
+      spec §8; capture-free fn values count nothing); fn values
+      via table + trampolines, variadic calls (fresh slice
+      materialization), labels (unique wasm labels, break/continue
+      with label), self tail calls → loops (TCO), if/match/block
+      values as expressions (unit rides the existing void ABI —
+      no new ABI surface).
+- [ ] **B7.5** Emitter VI — generics & traits: generic free fns
+      (call-site inference, bounds per instantiation, first-use
+      monomorphization over the shared AST, TCO), generic
+      structs/enums (explicit type args at use, pairwise unification
+      in generic fns, tuple-payload ctor inference), generic methods
+      (implicit owner-generics; **value-receiver unification on
+      generic enums** — the prelude's Option methods need it);
+      operator-trait + Show emission (impl Eq replaces the default
+      `==`; `<` and its three derivations through lt; structural
+      FNV-1a hash with the float normalization and the retire law;
+      `{}` to_str routing incl. impl-Show user types); weak views
+      (`weak.from`, `get() -> ?T` with the masked-death None;
+      weak copies are managed — `wrc` retain/release per §1.1,
+      exact counts); **comparison emission**: per-type slot walkers
+      registered alongside the drop walkers over the kernel's
+      walker engine (`==` and default `hash`, enum payload slots
+      included — acyclic totality at any depth + the cycle panics
+      per type-system §10; scalar-only structs may compare
+      inline); the `intrinsics.` window gated prelude-only.
+- [ ] **B7.6** Emitter VII — statics: `static mut` as module-private
+      globals — reads and writes inside the module's fns, comptime-
+      folded initializers emitted as global inits; module privacy
+      per module-system §5 (outsiders reach the state through fns).
+- [ ] **B8.1** `rho fmt`: canonical printer (2-space indent, one
+      stmt per line, trailing commas, the block-tail law — a
+      block's tail expression prints on its own line without a
+      semicolon — normalized spacing per
+      spec/syntax §8), the comment law (comments never dropped or
+      edited; headers like `// out:` replay verbatim), fixpoint law
+      (fmt ∘ fmt = fmt), round-trip parse identity. Format battery
+      over every fixture in the tree at this wave; the battery
+      re-runs over corpus and suites as B9.1/B9.2 land them, and
+      every corpus program is fmt-fixpoint-clean by law.
+- [ ] **B8.2** `rho test`: the full protocol — file tests
+      (`*_test.rho`, headers `// out:` `// exit:` `// set:`
+      `// expect:` `// err:`), test blocks (`test "name" { … }`,
+      white-box, emitted only under the verb), per-test isolation
+      (fresh program instance), name-sorted collection, filter,
+      honest zero-match exit 1, time caps.
+- [ ] **B8.3** Determinism + symbols: byte-identical rebuild law
+      (compiler output hash pinned in tests), symbol policy (lib
+      artifacts keep public names; cli/app minify all but
+      `main`/`_start`; diagnostics never reference mangled names;
+      `-g` keeps full names), `--emit-wat` debug dump (write the WAT
+      beside the output).
+- [ ] **B9.1** Corpus: behavioral programs (adapted from the
+      reference project's corpus — programs are test data) with
+      goldens **regenerated by the new seed** and judged
+      stdout+exit. Coverage checklist mirrors the conformance map:
+      literals, arithmetic/overflow, control, references/rc, enums,
+      slices, strings, weak, defer, closures, generics, traits
+      (incl. generic impls + default bodies), eq/hash cycles and
+      DAG-sharing equality, modules/packages, params/--set, panics,
+      floats.
+- [ ] **B9.2** Suites in `tests/`: lang, modsys, eq (operator
+      traits), print (Show), params (--set + folding), strops,
+      multiline, diag (must-fail with `// expect:` substrings),
+      robust (hostile inputs, time-capped). Every spec rule anchored
+      `// spec: <doc> §<n>`; the §11 conformance map generates from
+      the anchors.
+- [ ] **B9.3** Gate: `tools/gate.sh` — selftest, suites, corpus,
+      determinism canary (rebuild → byte-compare), fmt fixpoint,
+      and the **external legs: wasm-validate over every emitted
+      binary plus a wasmtime run of the corpus** (the in-process
+      interpreter is lenient by design — the first pass's invalid-
+      wasm bugs were caught only by these legs; they are permanent
+      gate members), all legs time-capped. `make test` = the gate.
+      **boot is done
+      when the gate is green and the conformance map has no empty
+      rows.**
+
+## Phase F — freeze and 0.1.0 (after B9.3; before Phase S)
+
+- [ ] **F1.1** The gate (B9.3) green with no empty conformance rows —
+      boot is done.
+- [ ] **F1.2** Tag `v0.1.0` — the boot-era language, complete and
+      frozen: grammar, type system, prelude, and panic catalog never
+      change on boot's side again (spec §10).
+- [ ] **F1.3** Freeze audit: a written pass of the four spec documents
+      against the implementation — every law lands in 0.1.0 or is
+      listed as 0.2.0 work on the self-hosted side; nothing is
+      silently deferred.
+
+## Phase S — the standard library (0.1.x; after the 0.1.0 freeze; basics first)
+
+Addition law (spec §10): std grows additively — no grammar,
+type-system, or prelude change, and no addition may capture a call
+that already resolves; the conformance suites are the guard. std
+designs within 0.1.0 traits: trait type parameters are future work
+(syntax §4.2), so collections expose per-collection traversal
+methods rather than an `Iterator` trait — Iterator-class
+abstraction is 0.2 language work on the self-hosted side.
+
+- [ ] **S1.1** `std.io`: read_line, file read/write wrappers over the
+      raw syscall tails (fd_read/path_open grow with it); kernel
+      grows **only** when a mechanism grows (audit test).
+- [ ] **S1.2** `std.collections`: Vec[T], Map[K: Eq+Hash] — real
+      packages; deterministic, documented iteration order. No
+      dedicated builder type: incremental assembly is `Vec[u8]`
+      (growing accumulator) plus one O(n) `[]u8 → string`
+      conversion; the loop idiom is owned by the amortized `+`
+      (B7.3). Vec growth **tapers at large sizes** (same
+      reclaimed-arena economics as the kernel growth tails).
+- [ ] **S1.3** `std.utf8`: code-point iteration and friends (a
+      package, never the kernel).
+- [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
+- [ ] **S1.5** `std.wasm`: wasm binary encoder/decoder package (the
+      self-hosted side's foundation; byte-pinned against boot's own
+      serializer).
+
+## Phase H — the self-hosted compiler (0.2.0; rewrite; boot as the oracle)
+
+Strategy: the self-hosted side is a **complete compiler**: front-end
+packages (lex, parse, check, comptime) → **SSA IR with a pass
+pipeline** (fold, TCO, …) → **pluggable backends, one subdirectory
+each**. wasm32-wasi is the first backend, not the shape of the
+compiler. boot keeps its flat C layout — the restructure is self-side
+only. boot retires to reference/trust-root when H is done.
+
+Two 0.2.0 laws up front:
+
+- **Strictly 0.1.0 rho.** The self-hosted compiler is written in the
+  frozen dialect — rho-boot must compile it. Language growth (0.2
+  surface) happens only after self can compile itself, and only in
+  self.
+- **One artifact, and it is wasm.** boot compiles the self-hosted
+  compiler to a single wasm module (`rho.wasm`); no native backend
+  is built for self-hosting. The module runs under rho-boot's
+  in-process interpreter — the gate's default leg stays
+  external-runtime-free — and under any wasm runtime.
+
+- **Port the tests, not the code.** Every case in boot's suites
+  (lextest, parsetest, checktest, modtest) gets exactly one rho
+  counterpart — white-box `test` blocks and `*_test.rho` fixtures —
+  expectations transcribed verbatim. Porting is selective, driven by
+  the port map: boot-internal assertions do not transfer; cases the
+  corpus already covers are marked and skipped.
+- **Parity ladder.** Byte-parity to the checked AST (`--dump-tokens`,
+  `--dump-ast`, `--dump-types`); below that the IR's own goldens;
+  across compilers and across backends, §8's law only: bytes differ,
+  behavior must match.
+- **The corpus floor.** The differential runner (H0.2) runs every
+  floor program through boot and through self: identical stdout +
+  exit, same `// expect:` substrings. The floor starts when the
+  pipeline closes (H1.15) and only grows; no regression ships.
+- **The pass-envelope law.** Every IR pass preserves observable
+  behavior exactly — **including defined panics**. A pass may never
+  delete a trap (div/0, MIN/-1, shift-mask, OOB): it folds to an
+  explicit trap op or does not fold. TCO keeps boot's exact scope
+  (direct self tail calls → loops): stack-overflow panic is spec'd
+  observable behavior, so generalizing TCO is a post-0.1.0 language
+  change, not a compiler change.
+- **Targets & deliverables.** A target = OS × arch, or wasm. The
+  0.1.0 language has exactly one backend (spec §7); the self-hosted
+  compiler still ships the whole architecture: backend interface,
+  per-target run/test story, target-parameterized differential
+  (`--target` from day one).
+  Queue after H: darwin/arm64, linux/amd64, linux/arm64 — and
+  windows/* (PE + DLL-import kernel tails, no raw-syscall story; its
+  mechanism is its own Phase-N design task). Deliverables differ per
+  target: wasm → module; native → executable; run/test is the
+  in-process interpreter for wasm, a spawned binary for native
+  (defined in Phase N). Backend internals split n+m: per-arch
+  (instruction selection + encoding: `arm64/`, `amd64/`), per-OS
+  (object format, launch + syscall tails: `darwin/`, `linux/`,
+  `windows/`), shared machinery (linear-scan regalloc over a
+  target-described register file, calling convention as data tables,
+  frame policy, fixup/label/asm emission infra). Do not generalize
+  beyond the two live targets — except the ABI tables, which are
+  data from day one (win64 is structurally different: shadow space,
+  rcx/rdx/r8/r9 args).
+- **String-building law.** The self-hosted compiler assembles
+  diagnostics and dumps through `format()` or a `Vec[u8]`
+  accumulator; plain `+` is reserved for the single-tail accumulate
+  idiom and flattened chains (both O(total) by B7.3) — an
+  interpreter-run compiler lives on this budget. The floor carries
+  an O(n) string-building battery, time-capped, graded through both
+  compilers.
+- **Disciplines ride over:** determinism canary from the first stage
+  that emits byte-comparable output; every suite time-capped; the
+  2000-line file law in rho too.
+
+### H0 — enablers (boot side, small, may land during Phase B)
+
+- [ ] **H0.1** Dump verbs: `--dump-tokens`, `--dump-types` (post-
+      check) — deterministic text, stable over fixtures + corpus;
+      with `--dump-ast` they define the formats self must byte-match.
+- [ ] **H0.2** Differential runner `tools/diffself.sh`: for a floor
+      manifest, compile+run each program through boot and through
+      self; compare stdout + exit (and `// expect:` substrings);
+      `--target` parameter from day one (wasm only for now);
+      time-capped; exit 1 on divergence; prints the green floor.
+- [ ] **H0.3** Port-map tool: counts test functions per boot suite
+      file, emits `tests/self/portmap.md` (suite → case → rho
+      counterpart); the gate refuses empty rows or count drift.
+
+### H1 — the rewrite, package by package
+
+- [ ] **H1.1** Skeleton & layout: `libs/compiler/{lex,parse,check,
+      comptime,ir,backends,driver,fmt,test}` as rho packages; backend
+      interface trait + pass-pipeline skeleton declared up front;
+      verb dispatch (build/check/fmt/run/test), exit codes 1/2
+      exactly as boot; diag catalog with spans, deterministic order;
+      value model (Ty, AST kinds) documented; first white-box test
+      blocks green under the boot-built binary.
+- [ ] **H1.2** `lex` (B1.1/B1.2 behavior scope): ported token-fixture
+      + diag batteries; `--dump-tokens` byte-parity vs boot.
+- [ ] **H1.3** `parse` — declarations (B2.1 scope), ported battery,
+      `--dump-ast` byte-parity.
+- [ ] **H1.4** `parse` — statements & expressions (B2.2 scope),
+      ported battery, parity; comment/end-line stamping for fmt
+      (B2.3 law).
+- [ ] **H1.5** Module loader (B3.1/B3.2 scope: two bases, std
+      segment, lib.rho facades, privacy, ambiguity naming, prelude,
+      four pub-use forms), ported mod suites.
+- [ ] **H1.6** `check` I — symbols (B4.1 scope), ported cases.
+- [ ] **H1.7** `check` II — types (B4.2 scope), ported cases,
+      `--dump-types` parity.
+- [ ] **H1.8** `check` III — mut view, captures, `?`, match laws
+      (B4.3 scope), ported cases.
+- [ ] **H1.9** `check` IV — traits (B4.4 scope), ported cases.
+- [ ] **H1.10** `comptime` (B5.1 scope: folding fixpoint, `--set`,
+      dead-branch pruning), ported folding + params cases.
+- [ ] **H1.11** `backends/wasm` — binary writer + in-process
+      interpreter (B6.1 scope); hand-written module round-trips
+      writer → interpreter; ported round-trip cases.
+- [ ] **H1.12** Kernel runtime (B6.2 scope) emitted into every
+      program: the reclaiming allocator, rc/weak glue, panic,
+      printers, string primitives, accumulation tails, syscall
+      tails; same embedded prelude source (so `format`/`to_str`
+      accumulation parity is inherited, not re-implemented).
+- [ ] **H1.13** `ir` core: op set, **SSA via block parameters**
+      (structured control flow lowers directly; no phi/dominance
+      machinery), virtual registers, deterministic text printer with
+      goldens. Lowering from checked AST decides rc insertion, defer
+      LIFO, match lowering, closure boxes, monomorphization — here,
+      once.
+- [ ] **H1.14** `ir/passes`: pipeline framework + constant folding
+      (under the pass-envelope law) + TCO as an IR pass (boot's
+      scope) + concat-chain flattening as a named pass (envelope-law
+      clean: no traps, rc-order unobservable); `--dump-ir` /
+      `--dump-ir-after=<pass>` debug verbs with own goldens.
+- [ ] **H1.15** wasm backend, lowering half — IR → wasm (B6.3
+      behavior scope: main/_start, calls/ABI, literals, arithmetic
+      with panic checks, comparisons, control flow, format
+      desugaring). **The pipeline closes:** hello world through self
+      (compile → own interpreter → run) behaves identically to boot;
+      the floor starts and enters the gate.
+- [ ] **H1.16** Emitter II — references, rc, defer (B7.1 scope),
+      through the IR; construct battery graded through both
+      compilers; floor growth.
+- [ ] **H1.17** Emitter III — enums & match (B7.2 scope), same laws.
+- [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same
+      laws; format/accumulator battery in the floor, including the
+      loop-accumulate idiom `s = s + piece` at scale.
+- [ ] **H1.19** Emitter V — closures, variadics, labels, TCO,
+      if/match as expressions (B7.4 scope), same laws.
+- [ ] **H1.20** Emitter VI–VII — generics, trait dispatch, weak,
+      statics, intrinsics (B7.5/B7.6 scope), same laws.
+- [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
+      fixpoint, round-trip identity; the mirror formats its own
+      source.
+- [ ] **H1.22** `test` package (B8.2 scope): file tests + white-box
+      blocks, isolation, name-sorted collection, filter, honest
+      zero-match exit 1; self re-hosts its own suites under its own
+      runner.
+- [ ] **H1.23** Determinism + symbols (B8.3 scope): byte-identical
+      rebuild canary, symbol policy, `--emit-wat`.
+
+### H2 — exit gates
+
+- [ ] **H2.1** Full floor: the differential runner over every suite —
+      lang, modsys, eq, print, params, strops, multiline, diag,
+      robust — plus the corpus; identical stdout + exit everywhere;
+      the conformance map covered by both compilers, no empty rows.
+- [ ] **H2.2** Self chain: mirror → child → grandchild, graded
+      behaviorally; the ring (boot → self → hello → run) pinned and
+      time-capped; boot retires to reference/trust root.
+- [ ] **H2.3** The 0.2.0 release: prebuilt `rho-boot` binaries for
+      **darwin/aarch64** (Apple Silicon — macOS is aarch64-only; no
+      darwin/amd64 artifact), **linux/arm64**, and **linux/amd64**,
+      plus the compiler as one wasm module. Release gate: the full
+      suite green on every platform and the determinism canary
+      byte-compared across all three; SHA256SUMS; English
+      RELEASE.md.
+
+## Phase P — rho-pkg (0.2.x; nothing starts before Phase H is green — 0.1.x is standard-library completion only)
+
+- [ ] **P1.1** `rho pkg` verbs: `init` (create rho.toml manifest),
+      `add <path|git-url>` (record dep), `install` (materialize),
+      `lock` (resolve + write deterministic lockfile), `vendor`
+      (in-tree layout under `vendor/`), `build` (compile through the
+      existing module system — the verb fetches and pins, `rho
+      build` consumes). Packages are directories behind `lib.rho`
+      facades; `std` stays reserved; the tree never touches the
+      network during a gate run (vendored sources only).
+- [ ] **P1.2** rho-pkg acceptance: add/install/lock/vendor round-trip
+      on a two-package fixture tree; lockfile determinism (same
+      input → byte-identical lock); refusal paths (unknown dep,
+      cycle, std collision) are named diagnostics with exit 2.
+
+## Phase N — native backends (0.2.x+; self-hosted side only; the language never changes)
+
+- [ ] **N1.0** Backend internals land per the H1.1 interface: shared
+      regalloc + ABI tables + asm infra extracted from the wasm
+      backend's shape; darwin/arm64 = arm64 codegen + darwin tails;
+      linux/amd64 = amd64 codegen + linux tails; linux/arm64 is then
+      the matrix combination, nearly free. The differential runner
+      grows a native leg: same corpus → same stdout + exit, binary
+      spawned instead of interpreted.
+- [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign), amd64-linux +
+      arm64-linux (static ELF, raw syscalls), own assemblers —
+      std-library components (`std.native…`), consumed through rho-pkg.
+      Ring: self build → native hello → ring child rebuilds corpus,
+      as a time-capped CI step.
+
+## Phase E — LSP and plugins (0.2.x+; on the frozen grammar — 0.1.x is standard-library completion only)
+
+- [ ] **E1.1** Language server wrapping the compiler's check layer:
+      diagnostics, hover, go-to-definition, completion, format —
+      byte-identical diagnostics with `rho check`; time-capped
+      requests; a hung server degrades to no-LSP, never wrong
+      answers. Style hints (never-written `mut`) are hints, never
+      errors.
+- [ ] **E1.2** Editor/site plugins per docs/ecosystem.md (prettier
+      plugin embedding the fmt wasm; vite plugin for .rho → wasm),
+      each pinned byte-identical to the CLI.
+
+---
+
+## Status log
+
+- 2026-09-29 (from-zero restart): `master` restarted from scratch —
+  the first pass (B0 → B7.5d, retired law) is preserved complete
+  on `backup/first-pass` (in-repo reference: lessons and test data
+  only, no code copied); `master`'s first commit is the
+  documentation alone and every wave lands as fresh code written
+  against `spec/`. TODO order re-audited for the restart: the wave
+  ladder B0.1 → B9.3 is dependency-sound; B8.1's format battery
+  scoped to the fixtures present (corpus battery rides B9.1/B9.2).
+  Next: **B0.1** — the skeleton, written from zero.
+
+- 2026-09-29 (capture axes closed): the two classification axes
+  are now explicit and total — **managed** (retain/release):
+  struct refs, string, []T, weak, fn; **handle**
+  (store-through/mut params & receivers): struct refs, []T,
+  string only. managed ⊋ handle; weak and fn are managed but
+  not handles. Closures may capture ANY binding: value locals by
+  copy (mut value capture refused), managed locals of all five
+  kinds as shared views (drop-walker released — type-system §9's
+  presupposition now has a backing law). `let mut` exists for any
+  type (rebinding); `mut` parameters/receivers are handles-only.
+  Also fixed self-inflicted terminology: fn values were called
+  "managed handles" in spec §1.1 + syntax §6.4 — renamed "managed
+  values" (a handle is store-through-able; fn is not). Changed:
+  spec §1.1 (axes paragraph), syntax §6.4 (capture completeness +
+  weak/fn note), type-system §14 (third mut category), B4.3.
+
+- 2026-09-29 (review round five): fn values' ownership DECIDED —
+  **fn values are managed handles** (isomorphic to the weak fix):
+  a closure's capture environment is a counted block holding the
+  captured values; copying the closure value retains it,
+  destruction releases, and at the death check its drop walker
+  releases every captured managed value; capture-free fn values
+  (plain functions) count nothing. spec §1.1 (managed list + the
+  fn-values bullet), §1.4 (closure capture joins the retain-site
+  list; closure environments join the container walk), §8
+  (capturing a handle is an escape — captured objects never
+  frame-sit), syntax §6.4 (capture-is-a-retain); B7.4 carries
+  counted capture boxes. Every value kind now has a management
+  attribution — the §1.1 boundary is total. Decorative: panic
+  promoted to its own syntax §6.6 (was a §6.2 bullet; refs in
+  §2.1/type-system §17/spec §2 updated), closing the subsection
+  numbering. The reviewer's verdict this round: spec self-
+  consistent, implementable, decidable — this was the last gap.
+
+- 2026-09-29 (review round four): wrc semantics DECIDED (B′,
+  cell-free): a weak view is a managed value — every copy
+  retains (`wrc` += 1), every destruction releases, riding the
+  §1.4 counting law and ordinary drop walkers; reclamation
+  (rc==0 && wrc==0) is real, nothing leaks by observation (the
+  A′ monotone-leak variant rejected — it neuters the reclaiming
+  allocator). spec §1.1 + type-system §9 rewritten ("copies never
+  count" deleted); B6.2/B7.5 re-annotated. §17's loop rule: the
+  predicate renamed **never continues** (the old "definitely
+  exits" read backwards for break-free loops) and the
+  conservative law spelled out — only a break-free loop never
+  continues; any break, even conditional (`loop { if c { break; }
+  }`), is conservatively treated as continuing; completed
+  loop/while have unit value. §10: struct and enum slot law
+  UNIFIED (slice/fn/Result slots disable the default in both —
+  compile error until home-module impl Eq/Hash, permanent for
+  prelude homes; weak slots never participate and never disable);
+  the never-list lock clarified to bind the slot types
+  themselves; §15's derivation cross-lined. §7 exhaustiveness
+  rewritten by scrutinee kind (enum: all variants or `_`; struct:
+  `_` or one irrefutable struct-pattern arm; scalars/strings:
+  `_`; refutable arms never close) — the "full coverage"
+  non-law deleted; B4.3 aligned. B7.1 carries the zero-safe field
+  law and B7.3 the make element law (spec §1.3 finally homes in
+  the waves). spec §9 growth sentence admits std-driven growth
+  (0.1.x). No §6.6 reference exists anywhere — subsection
+  numbering is complete, nothing to fix.
+
+- 2026-09-29 (expression-oriented blocks — reverses R1's
+  statement-only fix): every block has a value — the optional
+  final expression without a semicolon is the block's value, no
+  tail = unit. Unit is unnameable and unbindable (a let/param/
+  field/argument of unit type is an error), always discardable;
+  `->`-less fns and closures return unit (a value-carrying
+  closure declares `-> T`). Assignment/let/defer/return/break/
+  continue remain statements; divergence is still exactly
+  `panic(e)` (+ derived: all-diverging arms, unary-of-diverging,
+  break-free loop — now a diverging expression — and
+  unreachable-end blocks). The definite-exit law keeps its R2
+  rules verbatim with a new criterion: a body is well-typed when
+  its tail has the return type or the body diverges. Motivation:
+  the statement-only fix had left a latent hole — `if` branches
+  are blocks in the grammar, so with valueless blocks an
+  if-expression could never carry a value (`{ 1 }` did not
+  parse); tail values dissolve that seam and the R1 corner rule
+  (block arms are now legal in every position, value = block
+  value). Closures gain tail values. ABI/kernel untouched (unit
+  rides the void ABI). Changed: syntax §5/§6.2/§6.4/§7/§8,
+  type-system §17 (retitled), conformance row T17, waves
+  B2.2/B4.2/B7.4/B8.1.
+
+- 2026-09-28 (review R1–R9): spec review round three, all nine
+  fixed. R1: no tail expressions — blocks never yield (C-style,
+  explicit `return`); the §17 example is now `return match …;`;
+  §5 gained the missing `if`/`ret`/`defer` productions and the
+  block law. R2: the definite-return law is now stated (§17:
+  the definitely-exits rules — return, always-evaluated
+  `panic(e)`, both-branch if/else, exhaustive match, break-free
+  loop; while never; `?` never — conditional). R3: `return` is a
+  statement only; the diverging-expression set is exactly
+  `panic(e)` (§6.2 primary). R4: struct slot law pinned — slice/
+  fn/Result slots retire the default (compile error until
+  impl Eq/Hash), weak slots are invisible to == and hash (two
+  objects differing only in weak slots are equal). R5: walker
+  mechanism pinned — kernel provides the ENGINE (iterative
+  traversal, memo/cycle state **per comparison**, reentrant
+  through user eq impls); per-type slot walkers are codegened and
+  registered alongside the drop walkers (no runtime type
+  descriptors). R6: operator shapes sealed everywhere except the
+  prelude's own trait declarations and the matching home-module
+  impl — a user trait declaring an `eq`-shaped member is now an
+  error at declaration. R7: `s[a:b]` → `s[a..b]`; the sharing-law
+  reference now names `type-system.md` §11. R8: B9.3 gate keeps
+  the external legs (wasm-validate on every binary + wasmtime on
+  the corpus; development.md records both as required dev deps).
+  R9: `make` reserved (none may be named `make`); the hot-string
+  advice rewritten to what the law actually provides (amortized
+  `s = s + piece`; buffers arrive with std.collections); B6.2
+  pins the staged prelude (embedded surface = what each wave can
+  compile, full set from B7.5); B6.1 pins flat-frame interpreter
+  (no host-C recursion per frame); B6.3 adds saturating float→int
+  `as`; development.md `-g` annotated B8.3 + tools/ marked
+  planned; `panic(e)` name unified across §2/§6.2.
+
+- 2026-09-28 (design fixes): two open design problems closed in the
+  spec. (1) `==`/`hash` on cyclic data: the defaults are now
+  **total over acyclic instances** (iterative memoized walkers —
+  any depth, any sharing, no stack use; sharing never affects
+  results, `x == x` is true) and strong reference cycles meet
+  named panics `eq cycle`/`hash cycle` (catalog rows; the stack-
+  overflow row drops "cyclic =="); weak back-edges are never
+  traversed so the blessed cyclic shape compares without an impl;
+  "builtins never cycle" corrected — a cycle reaches comparison
+  only through user struct references (slices/Result/weak are
+  never compared). (2) trait definitions made strong enough to
+  write prelude and std in rho: the `panic(e)` divergence
+  expression + new type-system §17 (if/match arm unification,
+  diverging arms exempt, definite-return satisfied by divergence —
+  `Option.get` is ordinary source, the intrinsic anchors deleted),
+  trait **default method bodies**, and **generic impls**
+  (`impl[T: Eq, Hash] Eq for Vec[T]`, bounds verified per
+  instantiation — std needs them: slices are never-comparable, so
+  Vec's `==` must be an explicit impl). Trait type parameters stay
+  future work (Iterator-class = 0.2). Waves B2.1/B2.2/B4.2/B4.4/
+  B6.2/B7.2/B7.5/B9.1 re-annotated.
+
+- 2026-09-28 (version ladder): self-hosting moves out of 0.1.0.
+  0.1.0 tags when boot's gate is green (language surface frozen);
+  0.1.x is standard-library completion only (additive; boot takes
+  bug fixes and std's kernel-mechanism surface, never language
+  law); 0.2.0 is self-hosting — the compiler rewritten in strictly
+  0.1.0 rho, compiled by boot to one wasm module, with `rho-boot`
+  released prebuilt for darwin/aarch64, linux/arm64, linux/amd64
+  (macOS is aarch64-only). rho-pkg and LSP shift to 0.2.x; Phase F
+  moved ahead of Phase S. spec §10, TODO, README, docs/ecosystem
+  synced.
+
+- 2026-09-27 (reset): the language re-constituted on the current
+  spec — all references (no `new`/`*T`/deref), `==` is Eq
+  everywhere with no built-in identity comparison, addresses
+  unobservable, mut a declaration-site view, no `dyn` in 0.1.0,
+  reclaiming zero-on-reuse allocator, boot frozen at 0.1.0 with
+  later evolution only on the self-hosted compiler. spec/ rewritten
+  as the law; TODO reset (see the Reset section for the tree
+  disposition); README/docs synced. Next: **B0.1** — audit the
+  existing skeleton against the fresh waves and start the rework.
+
+- 2026-09-27 (first pass, B0 → B7.5d — summary; the wave-by-wave
+  log lives in git history): under the earlier value/box spec, the
+  compiler was built and green — lexer/parser/module loader/
+  checker/comptime, wasm writer + in-process interpreter, kernel,
+  emitters through generics, dyn, and weak; 52/52 selftests, 39/39
+  fixtures, wasm-validate clean, wasmtime + in-process agreement,
+  determinism. It implements the retired law (`new`/`*T`/deref/
+  dyn) and is superseded by the reset above.
+
+- 2026-09-27 — project started: TODO.md (T0.1), the four spec
+  documents (T0.3), README/LICENSE/Makefile (T0.2), and
+  docs/development + docs/ecosystem (T0.4).

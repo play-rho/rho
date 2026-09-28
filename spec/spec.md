@@ -1,0 +1,357 @@
+# rho specification — memory, compilation, determinism, versions
+
+The four documents together are the law: `syntax.md`,
+`type-system.md`, `module-system.md`, and this one.
+
+## 1. Memory model
+
+### 1.1 References and counting
+
+Reference counting with weak views. Struct objects and managed
+buffers (strings, slices) are reference-counted; every block carries
+a header — the strong count `rc`, the weak count `wrc`, the drop
+walker, and for data blocks the element count and capacity. The
+exact header layout is the implementation's, not law.
+
+- `rc` — strong count. `rc → 0` runs the block's drop walker, which
+  releases every managed field and element; the block is then dead.
+- `wrc` — weak count: the number of live weak views. A weak view
+  is a **managed value** — every copy of it retains (`wrc` += 1)
+  and every destruction of it releases (`wrc` -= 1), the same
+  pure-local counting law as `rc` (§1.4). While `wrc > 0` a dead
+  block stays in place so weak views can observe death
+  (`weak.get()` returns `?T`). A block's memory becomes reusable
+  when `rc` and `wrc` have both reached 0 — the allocator
+  reclaims; §1.3. Nothing is ever leaked by observation: the last
+  view's release lets a dead block die.
+- Managed values: struct references, `string`, `[]T`, weak
+  views `weak[T]`, and fn values. Unmanaged: integers, floats,
+  bools, inline enums.
+- **fn values are managed values.** A closure's capture
+  environment is a block carrying the counting header: it holds
+  the captured values; copying the closure value retains the
+  environment, destroying it releases, and at the death check
+  the environment's drop walker releases every captured managed
+  value (§1.4). A capture-free fn value (a plain function) owns
+  nothing — its retains and releases are no-ops. Being managed
+  changes no capability: fn values stay never-comparable, never-
+  hashable, never-printable (type-system §10/§15/§16) — but they
+  hold and keep their captures alive.
+- **Two axes meet here and must not be conflated.** *Managed*
+  (ownership — retain/release): struct references, `string`,
+  `[]T`, `weak[T]`, fn values. *Handle* (the mut law's
+  store-through notion, `type-system.md` §14): struct references,
+  `[]T`, `string` only. Every handle is managed; `weak[T]` and
+  fn values are managed but not handles — owned and released,
+  never written through. A `let mut` binding exists for any type
+  (rebinding); `mut` *parameters and receivers* exist only for
+  handles.
+
+No garbage collector is ever promised; no borrow checking is ever
+promised.
+
+### 1.2 Zero UB is law
+
+On the safe subset there is **no undefined behavior**. Every
+violation is a defined panic: out-of-bounds index, arithmetic panic
+(`/0`, `%0`), out of memory, stack overflow, comparison cycles; `?`
+misuse is caught at
+compile time. The only unsafe window is the `intrinsics.`
+namespace — reserved for the prelude's own bit-level needs, never
+part of the public surface. Identifiers prefixed `__` are likewise
+reserved to the prelude: user code never defines or calls them.
+
+### 1.3 Zeroed allocations
+
+Construction, `make`, and buffer growth yield **zeroed** memory:
+every byte reads as 0 before it is written — including blocks
+**reused** by the allocator (reclamation per §1.1 makes reuse the
+norm; zeroing is what keeps it safe).
+
+A type is **zero-safe** when zeroed memory is a legal value of it:
+the scalars, bool, and enums whose first-declared variant's payload
+is zero-safe (no payload qualifies — the prelude declares `None`
+first, so `?T` of any `T` is zero-safe and reads `None`). Struct
+types, `string`, slices, `weak`, and `fn` types are not zero-safe:
+zero would violate non-null. A struct literal may leave fields of
+zero-safe type unwritten (they read zero); fields of non-zero-safe
+type must be initialized. `make([]T, n)` requires a zero-safe `T`;
+`make([]T, n, fill)` accepts any `T` and fills every slot with
+`fill` — **shared, not cloned**: each slot receives a reference to
+the same object (one retain per slot); clone explicitly when
+distinct objects are wanted.
+
+### 1.4 Counting = pure-local syntax insertion
+
+Retains/releases are inserted mechanically:
+
+- one **retain** per copy of a managed value into a longer-lived
+  place (assignment, argument passing, field init, collection
+  insert, closure capture);
+- one **release** per destruction of a managed value (scope exit,
+  overwrite, container drop).
+
+Objects are born **zero-fresh** (`rc` 0) — the consumer's retain is
+the only owner, so every keep/release pair balances and `rc` reaches
+exactly 0 at the last owner's exit; exact counts are law because
+weak death is observable. A container (a struct, slice, or
+closure environment owning managed fields) walks its elements
+only at the **death check** —
+the release that takes `rc` to 0. Redundant retain/release pairs may
+be eliminated later by the optimizer, but only where no weak
+observation can intervene; the baseline semantics are exact.
+
+### 1.5 References
+
+A struct type is a **non-null reference**. Assignment and argument
+passing share the object (a retain); copies never duplicate the
+object. There is no `null`, no address-of, no dereference operator,
+and no pointer arithmetic. `?T` is `Option[T]`. Whether an object
+lives in a frame slot or a heap block is unobservable — §8.
+
+## 2. Errors
+
+- **panic = a programmer bug, process-fatal.** No catch, no recover,
+  no unwinding machinery — ever. A panic prints one line to stderr
+  (`panic: <message>`) and exits with code **101**. Panic messages
+  are deterministic. User code reaches a panic through the
+  `panic(e)` divergence expression (`syntax.md` §6.6), the
+  prelude's `assert`/`assert_eq`, and the runtime checks of this
+  catalog.
+- **defer** runs on every scope exit path **except panic**.
+- `Result[T, E]` / `Option[T]` + `?` are the only error channel. `?`
+  propagates; `match` consumes.
+
+## 3. Panic catalog (complete)
+
+| panic                 | when                                        |
+| --------------------- | ------------------------------------------- |
+| `index out of bounds` | `s[i]` with `i >= len(s)`                   |
+| `division by zero`    | `/0`, `%0` on integers                      |
+| `out of memory`       | allocator growth failure                    |
+| `stack overflow`      | unbounded user recursion                   |
+| `eq cycle`            | default `==` met a strong reference cycle  |
+| `hash cycle`          | default `hash` met a strong reference cycle |
+| `unwrap on empty`     | prelude `Option.get` / `Result.unwrap` on None |
+
+Stack overflow is a **defined panic** (exit 101, message `panic:
+stack overflow`), detected by the executing **rho runtime's** own
+stack-exhaustion check — boot's in-process interpreter caps call
+depth and reports the panic. External wasm engines used as
+development harnesses surface the same event as their native
+call-stack-exhausted trap; the differential harness compares the
+event class for this one panic, not the exit code. The safe subset
+never traps with a raw wasm `unreachable`.
+
+The cycle panics are the comparison walkers' own checks
+(`type-system.md` §10): acyclic data — any depth, any sharing —
+always compares and hashes (the walkers are iterative and never
+consume the call stack); a cycle through compared struct references
+is the defined stop. `weak` slots are never traversed, so the
+weak back-edge pattern never meets these panics.
+
+## 4. Operators and numbers
+
+- Integers are two's complement and **wrap** on overflow.
+  `MIN / -1 = MIN` (no trap); `/0` and `%0` panic. Shifts mask the
+  shift count by the left operand's width (`1 << 33` on i32 shifts
+  by 1).
+- Floats are IEEE-754: `/0.0` = ±inf, `NaN != NaN`, no trapping.
+  Float *literals* are held to the fit law — out of range is a
+  compile error, never a silent inf.
+- `&&`/`||` short-circuit; assignment is a statement.
+- Comparisons on user types resolve through the operator traits
+  (`type-system.md` §15); the never-compare list is locked.
+
+## 5. Strings
+
+- `string` is an immutable UTF-8 **byte slice**. `len`, indexing
+  (`s[i]` yields `u8`), and slicing (`s[a..b]`) are byte-based; no
+  built-in char abstraction (a utf-8 **package** may add code-point
+  iteration). Slicing yields a **fresh owning slice** (the elements
+  are copied; managed elements are retained per §1.4) — the source
+  is never aliased, matching the value/sharing law
+  (`type-system.md` §11).
+- `+` concatenates strings and never coerces (no `string + int`).
+- `printf`/`eprintf`/`format`: literal format string, `{}`
+  placeholders counted at **compile time** (mismatch = compile
+  error); every value prints via its `to_str` — the text kinds
+  natively, user types through a visible `impl Show`
+  (`type-system.md` §16); `Option`/`Result`, slices, and `fn`
+  values are not printable — passing one is a compile error.
+- Triple-quoted strings are fully verbatim (`syntax.md` §2.5).
+- Within pure 0.1.0 the loop idiom `s = s + piece` is already
+  O(total) (the kernel's amortized append, §9); byte-buffer
+  accumulators supersede it as `std.collections` lands (0.1.x).
+
+## 6. Build parameters
+
+- Root-file consts are ordinary consts with **prelude status**:
+  visible in every module; shadowing them is an error
+  (`module-system.md` §9).
+- `--set name=value` overrides any root const whose type has a text
+  form: `bool`, all integer widths (`i8`…`u64`, `usize`), `f32`/
+  `f64`, `string`. Values are range-checked; a refusal (unknown
+  name, malformed value, out of range) exits with code **2** and a
+  diagnostic.
+- **Comptime folding**: conditions over comptime-known values (root
+  consts, literals, folded expressions) fold at compile time. Only
+  the live branch is checked and emitted; dead branches are skipped
+  whole (parsed, not checked). `use` statements in dead branches are
+  pruned (reachability prunes modules).
+
+## 7. Compilation model
+
+- **0.1.0 has exactly one backend: wasm32-wasi.** No native targets.
+- **boot** — the seed compiler written in C. Arena-allocated,
+  one-shot, implements every rule in these documents, emits wasm,
+  and executes it in its own in-process interpreter (`rho run`,
+  `rho test` never shell out). boot implements exactly the 0.1.0
+  language; its language surface never grows (§10). It is the
+  reference compiler.
+- **The self-hosted compiler** (`libs/compiler`) is written in
+  strictly 0.1.0 rho, built by boot into one wasm module, graded
+  **behaviorally** against boot across the
+  whole corpus: same program → same stdout + exit.
+- **Trust root = pure-source rebuild.** Every gate run rebuilds the
+  seed from boot's C sources on the spot; a pinned `seed.wasm`
+  canary must match byte-for-byte — inequality is a determinism
+  alarm.
+- Symbol policy: lib artifacts keep public names and minify
+  internals; cli/app artifacts minify everything but `main`/
+  `_start`; diagnostics never reference mangled names; `-g` keeps
+  full names.
+
+## 8. Determinism
+
+- Same compiler + same version + same target + same input →
+  **byte-identical output**: the wasm module, diagnostics, symbol
+  order, folded constants — all of it. No timestamps, no hash-seed
+  order, no environment-dependent behavior.
+- Different backends / different compilers (boot vs self-hosted):
+  bytes differ, **behavior must match** — stdout + exit code.
+- **Object placement is unobservable**: addresses are never values,
+  never hashed, never compared. Compilers may place non-escaping
+  objects in frame slots or heap blocks freely — placement may
+  differ across compilers and versions with no behavioral
+  consequence; escape analysis is an optimization, never pinned
+  semantics. The freedom is bounded by observation: an object that
+  is or could be under weak observation never frame-sits —
+  `weak.from` is an escape — so exact counts and death timing are
+  uniform wherever they are observable. Capturing a handle is an
+  escape of the same kind: the capture environment holds the
+  reference beyond the frame, so a captured object never
+  frame-sits either.
+- Library containers have a deterministic, documented iteration
+  order (std.collections).
+
+## 9. Kernel boundary
+
+The prelude holds **exactly the mechanism-required kernel**:
+
+- `Option`/`Result` + `?` machinery — the `get()`-family is
+  ordinary rho source over the divergence expression
+  (`type-system.md` §17), not intrinsics,
+- the operator traits `Eq`/`Ord`/`Hash` (+ `Self`) and `Show` +
+  the `to_str` family + variadic format sinks (printf/eprintf/
+  format desugaring),
+- panic/assert + hooks, and the **comparison walker engine** —
+  the iterative `==`/`hash` service with per-comparison memo and
+  cycle state; the per-type slot walkers are codegened and
+  registered alongside the drop walkers (`type-system.md` §10 —
+  no runtime type descriptors, the walker table is the only type
+  channel),
+- allocator + rc/weak glue,
+- string primitives (concat, content equality),
+- raw per-target syscall tails (fd_write/proc_exit; file io and args
+  grow with std.io / the CLI, per the kernel-grows-only-with-a-
+  mechanism law).
+
+**The kernel grows only when a mechanism grows** — a language
+mechanism, or (through 0.1.x) a std mechanism (spec §10).
+Everything else — collections, io (read_line lives in std.io, not
+the kernel), json, utf-8 — is a package in `std/`.
+
+## 10. Version policy
+
+**0.1.0 — the boot-era language, frozen.** Tagged when boot's gate
+is green and the conformance map holds every rule. From that point
+the language surface — grammar, type system, prelude, panic catalog
+— never changes on boot's side again.
+
+**0.1.x — standard-library completion only.** `std/` packages grow
+additively; a std addition may not change the meaning of any program
+that compiled before (no capture of a call that already resolves —
+the conformance suites are the guard). boot itself takes bug fixes
+and the runtime-kernel mechanism surface std needs (new intrinsics
+ride the prelude-only window, §9) — never grammar, types, or
+semantics.
+
+**0.2.0 — self-hosting.** The compiler is rewritten in rho, in
+strictly 0.1.0 rho — the dialect the frozen boot compiles — and boot
+compiles it to a single artifact: one wasm module (runnable under
+rho-boot's in-process interpreter and under any wasm runtime; no
+native backend exists just to self-host). `rho-boot` is released
+prebuilt for darwin/aarch64, linux/arm64, and linux/amd64. Further
+language evolution (0.2+) happens **only on the self-hosted
+compiler**, and only after it can compile itself; the differential
+floor keeps boot and the self-hosted compiler in agreement on every
+0.1.0 program. Words reserved but unused in 0.1.0 (`dyn`) mark
+planned future surface.
+
+## 11. Conformance map — every rule → the suite that holds it
+
+Suites live in `tests/` (directories of `.rho` cases with expected
+stdout+exit, run through the full compiler; diagnostic cases carry
+`// expect:` substrings and must fail). Every case names its law in a
+`// spec: <doc> §<n>` anchor; a rule whose test does not exist is a
+rule not implemented. The map fills in as the suites land (B9.x);
+
+| rule | suite area |
+| ---- | ---------- |
+| S2.2 int literals, defaults | lang/literals |
+| S2.3 float literal fit (refusals) | diag |
+| S2.5 verbatim triple-quoted; exact escape set | multiline, lang/escapes |
+| S4.1 bounds grammar; variadic placement | lang/generics, diag |
+| S4.4 use one form / pub use four | modsys |
+| S5 inner shadowing legal; same-scope rebind error | lang/shadow, diag |
+| S5 labels; compound bitwise | lang/labels, lang/compound |
+| S6.1 precedence table | lang/precedence |
+| S7 pattern forms + exhaustiveness + guards | lang/match, diag |
+| T1 consumer-typed literals | lang/literals |
+| T2 const inference/pin; cross-module fold | lang/const, modsys |
+| T3 `as` unified truncation | lang/as |
+| T5 overload exact-match-unique | lang/overload, diag |
+| T6 method visibility import-scoped | modsys |
+| T8 bounds per instantiation | lang/generics |
+| T9 `?T` sugar, non-null; no `null` | lang/option, diag |
+| T10/§15 `==` law, Eq/Ord/Hash, never-list, cycle panics | eq, corpus |
+| T12 `?` channel law | lang/qmark, diag |
+| T14 mut view (stores, receivers, markers) | lang/mut, diag |
+| T16/§16 Show printable law | lang/print |
+| T17 block/unit values, arm typing, divergence, definite-exit | lang/expr, lang/panic |
+| §1 memory: rc/weak/zeroed/counting/reclaim | corpus + lang/rc |
+| §2/§3 panic catalog + exit codes | corpus + lang/panic |
+| §4 wrap/MIN/shift-mask/IEEE | corpus + lang/arith |
+| §5 strings byte semantics + printable law | strops |
+| §6 --set face + folding/pruning | params |
+| §7 wasm32-wasi only; in-process run | gate |
+| §8 determinism + placement unobservable | gate (canary) |
+| §9 kernel exact set | kernel audit test |
+| §12 test protocol | the verb itself (self-hosted fixtures) |
+
+## 12. The test protocol
+
+Two test forms, one verb. **File tests** — a `*_test.rho` file is a
+program: `fn main` runs, exit 0 passes; `// out:` lines pin stdout
+byte-for-byte, `// exit:` pins the exit code, `// set:` feeds build
+parameters. **Test blocks** — a top-level `test "name" { … }` is a
+synthesized void fn in its own module (white-box), judged by panic
+versus clean return. The verb `rho test <path>… [filter]` takes
+files or directories (a directory picks up `*_test.rho` files and
+files carrying test blocks, name sorted); every test compiles as its
+own program instance (per-test isolation), runs under a hard time
+cap, and the verb exits 1 on any failure **including when nothing
+matched**. Test blocks are checked in every mode, emitted only under
+the verb. No kernel growth, no new mechanisms: the protocol lowers
+through build parameters and the existing panic law.

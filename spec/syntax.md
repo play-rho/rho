@@ -1,0 +1,496 @@
+# rho syntax — the law
+
+This document is the complete syntactic law of rho 0.1.0. Together
+with `type-system.md`, `module-system.md`, and `spec.md` it defines
+the whole language surface. Where wording and intent disagree, the
+more restrictive reading wins; implementation gaps are bugs, not
+license.
+
+## 1. Source files
+
+- A source file is UTF-8 text. The compiler accepts any mix of `\n`
+  and `\r\n` line endings and normalizes to `\n` internally. A file
+  ends with an optional final newline.
+- One file is one module (`module-system.md`). The file stem is the
+  module name; `main.rho` is a program's entry file.
+- Comments: `//` runs to end of line. There are no block comments.
+  Comments never form tokens; the compiler records them in a
+  side-table keyed by line so the formatter can replay them
+  verbatim.
+
+## 2. Lexical grammar
+
+### 2.1 Identifiers and keywords
+
+```
+ident := [a-zA-Z_][a-zA-Z0-9_]*
+```
+
+Reserved words (final for 0.1.0):
+
+```
+fn let mut const static extern struct enum trait impl for dyn test
+use pub as if else while loop match return defer break continue
+panic make null true false Self weak
+i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 bool string
+```
+
+- `null` is reserved **and removed**: it never parses (references
+  are non-null; absence is `?T`).
+- `dyn` is reserved for a future existential mechanism; it has no
+  syntax in 0.1.0.
+- `weak` introduces the weak-view type (§3).
+- `panic(e)` is the divergence expression (§6.6,
+  `type-system.md` §17): not a function — none may be named
+  `panic`.
+- `make` introduces the slice-allocation forms (§6.2); it is
+  syntax, not a function — none may be named `make`.
+- `Self` is a type expression, legal only inside trait declarations
+  and impl blocks (`type-system.md` §15).
+- Identifiers beginning with `__` are reserved to the prelude: user
+  code never defines or calls them (`spec.md` §1.2).
+
+### 2.2 Integer literals
+
+```
+int_lit := dec | hex | bin
+dec     := [0-9][0-9_]*
+hex     := 0x[0-9a-fA-F_]+
+bin     := 0b[01_]+
+```
+
+Underscores separate digits and carry no value. The value is a
+non-negative mathematical integer; negation is the unary `-`
+operator. A literal that does not fit its consumer type is a compile
+error; with no consumer an integer defaults to `i32` (and must fit
+`i32`).
+
+### 2.3 Float literals
+
+```
+float_lit := digits '.' digits [exponent] | digits exponent
+exponent  := [eE] [+-]? digits
+digits    := [0-9][0-9_]*
+```
+
+With no consumer a float defaults to `f64` and must be finite in
+`f64`. A float literal that rounds to ±inf, or to zero from a
+nonzero literal, is out of range for its consumer: a compile error,
+never a silent `inf`. `1.` and `.5` are not float literals.
+
+### 2.4 Boolean literals
+
+`true` and `false`, of type `bool`.
+
+### 2.5 String literals
+
+**Single-line** `"…"` with exactly this escape set:
+
+| escape  | value                              |
+| ------- | ---------------------------------- |
+| `\n`    | 0x0A                               |
+| `\r`    | 0x0D                               |
+| `\t`    | 0x09                               |
+| `\\`    | 0x5C                               |
+| `\0`    | 0x00                               |
+| `\"`    | 0x22                               |
+| `\xHH`  | one byte, HH hex                   |
+| `\u{…}` | UTF-8 encoding of one code point   |
+
+Any other escape is a compile error. A raw newline inside a
+single-line string is a compile error. Strings are immutable UTF-8
+byte slices.
+
+**Triple-quoted** `"""…"""` are fully verbatim: every byte between
+the opening `"""` and the first subsequent `"""` is the value exactly
+as written — no escape decoding, no indentation stripping, the
+newline right after the opening `"""` included, content may run up to
+the closing `"""` mid-line. `\""` and `""` inside are literal text.
+An unterminated triple-quoted string is a compile error.
+
+## 3. Types
+
+```
+type    := builtin | opt | slice | fn_type | app | weak | 'Self'
+builtin := i8|i16|i32|i64|u8|u16|u32|u64|usize|f32|f64|bool|string
+opt     := '?' type
+slice   := '[' ']' type
+fn_type := 'fn' '(' [types] ')' ['->' type]
+app     := ident ['[' types ']']
+weak    := 'weak' '[' type ']'
+types   := type (',' type)* ','?
+```
+
+- Struct types are **non-null references** to reference-counted
+  objects (`spec.md` §1); enum types and the built-in scalars are
+  inline values. There is no pointer type former and no dereference
+  operator — field access, method calls, and stores go through the
+  reference directly.
+- `?T` parses as `Option[T]` — one absence mechanism.
+- `usize` is the unsigned word type of the target (u32 on wasm32).
+- `weak[T]` is the non-owning view over a struct reference; `T` must
+  be a struct type (`type-system.md` §9).
+- `Self` parses as a type only in trait/impl contexts (§4.2);
+  elsewhere it is an unknown type.
+
+## 4. Declarations
+
+A module is a sequence of declarations; order within a module is
+free.
+
+```
+decl := fndecl | struct | enum | trait | impl | const | static
+      | extern | use | pub_use | test
+```
+
+### 4.1 Functions
+
+```
+fndecl   := 'fn' name generics? '(' params ')' ['->' type] block
+generics := '[' gparam (',' gparam)* ']'
+gparam   := ident [':' bound (',' bound)*]
+bound    := ident
+params   := param (',' param)*
+param    := 'mut'? ident ':' type '...'?
+```
+
+(No trailing comma in parameter lists; struct fields, enum variants,
+variant payload type lists, and trait member lists may carry one.)
+
+**Bounds grammar**: once a `:` introduces a bound list inside the
+generics bracket, every comma-separated identifier up to `]` is a
+bound of that parameter — a comma never returns to parameter
+position. `[A, B: Eq]` = two parameters; `[T: Show, Eq]` = one
+parameter with two bounds; `[A: Show, B]` = one parameter with bounds
+`Show` and `B` (a checker error when `B` is not a trait).
+
+- The last parameter may be variadic: `rest: T...` — a concrete
+  element type, seen as `[]T` in the body. At most one per function,
+  must be last; variadic functions are not first-class values.
+- A function whose first parameter is `self` (typed or bare) is a
+  **method** of that parameter's type and must be named
+  `fn Owner.name(...)`. A `fn T.name` whose first parameter is not
+  `self` is an **associated function**, called `T.name(args)`.
+- Receivers: the receiver's type is the annotated type, or for the
+  bare forms the owner type itself — `self` (read-only view) or
+  `mut self` (writable). For **struct** owners the receiver is a
+  reference: bare `self` reads through it, `mut self` also stores
+  through it. For **enum** and builtin owners the receiver is the
+  value; `mut self` is refused (not a handle — the body rebinds with
+  `let mut self = self;`). The fully-typed form stays legal. In a
+  **trait declaration** a bare `self` names the satisfying type
+  (`Self`); `mut self` in a signature is legal and every satisfying
+  impl must match it — only handle-kinded targets (struct types)
+  can.
+- Overloads: several functions may share one name in a module (and
+  across modules). Resolution is exact-match-unique
+  (`type-system.md` §5).
+- `mut` before a parameter name is legal only on handle-typed
+  parameters (struct references, `[]T`, `string`); it grants write
+  access to the shared view. Value parameters are immutable; the
+  body rebinds with `let mut p = p;`.
+- Closures are anonymous function expressions (§6.4).
+
+### 4.2 Structs, enums, traits, impls
+
+```
+struct  := 'struct' name generics? '{' fields '}'
+fields  := field (',' field)* ','?
+field   := ident ':' type
+enum    := 'enum' name generics? '{' variants '}'
+variant := name | name '(' types ')' | name '{' fields '}'
+trait    := 'trait' name '{' sigs '}'
+sigs     := member (',' member)* ','?
+member   := sig | fndecl
+sig      := 'fn' name '(' params ')' ['->' type]
+impl     := 'impl' generics? path 'for' impltype '{' fndecl* '}'
+impltype := ident ['[' ident (',' ident)* ']']
+```
+
+- Trait signatures use the method form: `fn to_str(self) -> string`.
+  Signatures may name `Self` where a type is expected. A member
+  with a body (`fndecl`) is a **default**: impls may omit it
+  (`type-system.md` §4). The prelude's
+  operator traits (`Eq`, `Ord`, `Hash`) and `Show` are ordinary
+  trait declarations of this shape and declare no defaults. Trait
+  type parameters are future work; `Self` is a trait's only
+  parameter.
+- An impl block must provide **every** signature of the trait that
+  lacks a default body, checked at declaration; a (trait, type)
+  pair is the unit of satisfaction and has exactly one impl block
+  per module (`type-system.md` §4). Extra methods in the block are
+  ordinary methods of the target.
+- **Generic impls**: the target may be a generic type — the impl
+  carries the parameters as its own generics prefix and repeats
+  them on the target, bounds included: `impl[T: Eq, Hash] Eq for
+  Vec[T]`. Arity must match exactly, and the bracket contents bind
+  fresh type variables — concrete type arguments in an impl target
+  are not 0.1.0. Per-instantiation bound verification:
+  `type-system.md` §4.
+- Impls of user traits may live in any module and may target any
+  type — structs, enums, and builtins. Impls of the **operator
+  traits** may target only structs and enums and must live in the
+  target's home module; the operator signature shapes are sealed to
+  those impls (`type-system.md` §15). Impls of `Show` may target
+  user structs and enums in any module (`type-system.md` §16).
+  Inside impl methods `Self` = the target type.
+
+### 4.3 Constants, statics, externs
+
+```
+const  := 'const' name ':' type '=' expr ';'
+        | 'const' name '=' expr ';'
+static := 'static' 'mut' name ':' type '=' expr ';'
+extern := 'extern' name ':' fn_type ';'
+```
+
+- `const` is immutable and folded at compile time. The annotation may
+  pin any builtin type; without it the type is inferred.
+- `static mut` is the only global state: module lifetime, mutable.
+  Initializers must be acyclic and comptime-evaluable.
+- Root-file consts are build parameters (`spec.md` §6).
+
+### 4.4 use and pub use
+
+```
+use     := 'use' segs ['as' ident] ';'
+        | 'use' segs '.' '{' items '}' ';'
+items   := item (',' item)* ','?
+item    := ident ['as' ident]
+pub_use := 'pub' 'use' useform ';'
+useform := segs | segs '.' ident | segs '.' ident 'as' ident
+        | segs '.' '*'
+segs    := ident ('.' ident)*
+```
+
+A plain `use` binds one name: module (if the final segment resolves
+to a file/directory — access stays qualified) or public item (used
+unqualified, under its own or the `as` name). The brace form is pure
+sugar expanding to one plain `use` per item. Resolution order,
+package boundary, and collisions: `module-system.md` §2/§4. `pub use`
+is legal only in a facade (`lib.rho`) and keeps the re-export
+monopoly (four forms exactly).
+
+### 4.5 Test blocks
+
+```
+test := 'test' string block
+```
+
+A top-level `test "name" { … }` declares one test: a synthesized void
+fn in its own module, white-box (sees the module's private items),
+judged by panic versus clean return. Test blocks are checked in every
+mode and emitted only under `rho test`. The full protocol (file
+tests, golden headers, the runner's law) is `spec.md` §12.
+
+## 5. Statements
+
+```
+block  := '{' stmt* [expr] '}'
+stmt   := letstmt | assign | if | while | loop | match | ret
+        | defer | 'break' [ident] ';' | 'continue' [ident] ';'
+        | expr ';'
+letstmt := 'let' ['mut'] ident ':' type '=' expr ';'
+        | 'let' ['mut'] ident '=' expr ';'
+assign := lvalue ('=' | '+=' | '-=' | '*=' | '/=' | '%='
+        | '&=' | '|=' | '^=' | '<<=' | '>>=') expr ';'
+lvalue := ident | lvalue '.' ident | lvalue '[' expr ']'
+if     := 'if' expr block ('else' (if | block))?
+ret    := 'return' [expr] ';'
+defer  := 'defer' expr ';'
+while  := [ident ':'] 'while' expr block
+loop   := [ident ':'] 'loop' block
+```
+
+- **Every block has a value**: the optional final expression,
+  written without a semicolon, is the block's value; a block with
+  no final expression has the **unit** value. The semicolon is the
+  discard — `expr ;` is a statement whose value is thrown away.
+  With one token of lookahead the parser always knows which it is
+  reading: `;` continues the statement list, `}` ends the block
+  and makes the expression its tail. Statements carry no value of
+  their own: `let`, assignments, `defer`, `return`,
+  `break`/`continue`. The typing law — unit's rules, divergence,
+  the definite-exit law — is `type-system.md` §17.
+
+- `let` requires an initializer; the annotation may be omitted when
+  the initializer's type is determined (an annotation is a
+  consumer for literals).
+- **Inner shadowing is allowed**; two `let`s of one name in the same
+  scope are an error. A `let` may not shadow a root build parameter.
+- Assignment is a statement, not an expression.
+- Labels: plain identifier + `:` on `while`/`loop`; `break L;` /
+  `continue L;`. Labels are function-unique, live in their own
+  namespace (may share a name with a variable). No goto.
+- `defer expr;` or `defer lvalue op= expr;` runs when the enclosing
+  scope exits — LIFO across defers, every exit path except panic.
+- Compound assignment is defined for every arithmetic/bitwise
+  operator (`<<`/`>>` included) on mutable lvalues; both sides same
+  type.
+
+## 6. Expressions
+
+### 6.1 Precedence (C-style, 11 levels + postfix)
+
+Highest to lowest; all binary levels left-associative:
+
+| level | operators                       |
+| ----- | ------------------------------- |
+| 11    | postfix: call, field, index, slice, `?` |
+| 10    | unary `-` `!` `~`               |
+| 9     | `as`                            |
+| 8     | `*` `/` `%`                     |
+| 7     | `+` `-`                         |
+| 6     | `<<` `>>`                       |
+| 5     | `<` `<=` `>` `>=`               |
+| 4     | `==` `!=`                       |
+| 3     | `&`                             |
+| 2     | `^`                             |
+| 1     | `\|`                            |
+| 0     | `&&` then `\|\|` (&& tighter)   |
+
+`&&`/`||` short-circuit. Conditions of `if`/`while` are `bool`; there
+is no truthiness.
+
+### 6.2 Primary expressions
+
+- literals (§2); paths (`a`, `a.b` — module items and enum
+  constructors); calls `f(args)` — an argument may be prefixed `mut`
+  exactly when the callee's parameter is a `mut` view, and the
+  argument's own binding must be `mut`; method calls `x.m(args)`;
+  associated calls `T.m(args)`
+- field access `p.x` (loads through the reference); indexing `s[i]`
+  (index type `usize`)
+- slicing `s[a..b]`, either end open (`s[..n]`, `s[n..]`)
+- parenthesized `(e)`
+- **struct literals** `Pt { x: 1, y: 2 }`, with optional explicit
+  generics (`Pair[i32, i64] { … }`). The literal's type is the
+  struct type — a fresh reference to a new object. Fields of
+  non-zero-safe type (struct, string, slice, weak, fn — and enums
+  whose first variant is not zero-safe) must be present;
+  zero-safe fields (scalars, bool, zero-safe enums — `?T` of any
+  `T` qualifies) may be omitted and read zero (`spec.md` §1.3). In
+  the condition of `if`/`while` and the scrutinee of `match`, a
+  struct literal must be parenthesized — the literal's braces are
+  otherwise indistinguishable from the following block's
+  (`if c == Pt { x: 1 } { … }` does not parse; write
+  `if c == (Pt { x: 1 }) { … }`)
+- `make([]T, n)` and `make([]T, n, fill)` — builtin slice allocation:
+  zeroed (legal only for zero-safe element types) or filled with
+  `fill` (any element type, shared — one retain per slot); `make`
+  is syntax, not a function — the word is reserved (§2.1), none
+  may be named `make` (`spec.md` §1.3)
+- enum variant constructors by path: `Shape.Circle(r)`,
+  `Shape.Rect(w: 7, h: 3)` — tuple or named form
+- slice literals `[a, b, c]` (type `[]T`); empty `[]` with a consumer
+- `weak.from(p)` — the weak view of a reference (`type-system.md` §9)
+- `if`/`match` expressions (same-type arms — branch and arm values
+  are block values, §5; `if` as an expression requires `else`)
+- unary `-`, `!`, `~`
+- closures (§6.4), `?` (§6.5), `as` casts (§6.3), `panic(e)` (§6.6)
+
+### 6.3 `as`
+
+`e as T` — the only conversion (`type-system.md` §3 for the matrix).
+Level 9 exactly: `(-x) as T`, but tighter than every binary operator.
+
+### 6.4 Closures and function values
+
+```
+closure := 'fn' '(' params ')' ['->' type] block
+```
+
+Non-variadic functions and closures are first-class values of `fn`
+type. A closure without `-> T` returns unit; a value-carrying
+closure declares its return type — the annotation is its tail
+expression's consumer. Closures capture locals **by copy**.
+Capturing is a retain: a closure value is a managed value
+(`spec.md` §1.1) — its capture environment holds the captured
+values and releases them at its death, so a captured binding
+stays alive as long as any copy of the closure lives.
+
+A closure may capture any binding: value locals by copy (a `mut`
+value capture is refused, below), and managed locals — struct
+references, `[]T`, `string`, `weak[T]`, and fn values
+(`spec.md` §1.1) — as shared views, each retained into the
+environment and released by its drop walker. `weak[T]` and fn
+values are managed but not handles: a `mut` binding of either
+captures legally (the copy is the shared view), and neither ever
+appears as a `mut` parameter or receiver — there is nothing to
+store through a weak view or an fn value (the two axes:
+`spec.md` §1.1).
+
+Capturing a `mut` local
+of **value type** (scalars, enums) is a compile error (two live
+paths to one mutable value could diverge after a rebind). Capturing
+a `mut` **handle** binding (struct references, `[]T`, `string`) is
+legal: the copy is the shared view; the object holds the state.
+
+### 6.5 `?`
+
+`e?` where `e: Option[T]` or `e: Result[T, E]` — propagates absence
+out of the enclosing function; the expression's value is `T`. The
+enclosing return type must be a compatible `Option`/`Result`
+(`type-system.md` §12).
+
+### 6.6 `panic` — the divergence expression
+
+`panic(e)` — `e` a `string`. It is an expression, never a call:
+no function named `panic` exists or may be defined (the word is
+reserved, §2.1). It may appear wherever an expression is expected
+and never yields a value: it prints `panic: ` + `e` to stderr and
+exits 101 (`spec.md` §2). In arm and tail position it does not
+constrain the unified type — the divergence law is
+`type-system.md` §17.
+
+## 7. Patterns
+
+```
+pattern   := literal | ident | '_' | variant | struct_pat
+variant   := path '(' patterns? ')' | path '{' binders? '}'
+binders   := ident (',' ident)* ','?
+struct_pat := path '{' ident ':' pattern (',' …)* ','? '}'
+literal   := int | float | bool | string (single-line)
+match     := 'match' expr '{' arm (',' arm)* ','? '}'
+arm       := arm_pat ['if' expr] '=>' (expr | block)
+arm_pat   := pattern ('|' pattern)*
+```
+
+- `ident` binds; the same binder twice in one pattern is an error;
+  `_` matches anything.
+- Enum variants appear by full path (`Shape.Circle(r)`) or bare by
+  the scrutinee's type (`Some(v)` — resolution against the matched
+  enum first, no scope fallback). The binder form must match the
+  declared payload form: braces bind struct-form payloads by field
+  name, parens bind positional payloads, unit payloads take neither;
+  mismatches are compile errors.
+- Struct patterns `Pt { x: pat, … }` match the referenced object's
+  fields. A struct pattern is **irrefutable** when every field
+  sub-pattern is irrefutable (a binder, `_`, or a nested
+  irrefutable struct pattern); any other field sub-pattern (a
+  literal, a variant) makes the arm refutable. Refutable arms
+  never open coverage and never close exhaustiveness — a match on
+  a struct scrutinee is exhaustive only through `_` or an
+  irrefutable struct-pattern arm.
+- Match arms: `arm_pat => expr` or `=> block`; or-pattern alternatives
+  bind the identical name set. An optional guard evaluates after the
+  pattern matches, in scope of its bindings. An arm's value is the
+  expression's value, or its block's value (§5) — every arm form is
+  legal in every position; a consumed `match` unifies its arms to
+  one type with diverging arms exempt (`type-system.md` §17).
+- Exhaustiveness is judged by the scrutinee's kind: an **enum**
+  scrutinee (bool included — its two variants) is covered when
+  every variant is matched or `_` is present; a **struct**
+  scrutinee is covered by `_` or one irrefutable struct-pattern
+  arm; every other scrutinee (integers, floats, strings)
+  requires `_` — no set of literal arms is exhaustive. Guarded
+  arms never close exhaustiveness.
+
+## 8. Formatting (fmt)
+
+`rho fmt` prints the canonical form: 2-space indent, one statement per
+line, trailing struct/enum commas, a block's tail expression on its
+own line without a semicolon, normalized spacing per this
+document. `rho fmt` then re-parse is byte-for-byte identity — fmt's
+output is a fixed point, and **comments survive verbatim** (never
+dropped, never edited, replayed per the side-table law of §1).
