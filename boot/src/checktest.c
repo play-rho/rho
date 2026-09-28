@@ -167,6 +167,194 @@ static void overloads_share_name(void) {
     T_CHECK(fs && ALEN(fs->overs) == 2);
 }
 
+
+// ---- B4.2: the type law battery -----------------------------------------------
+
+static void literal_fit(void) {
+    Ck *ck = build_inner("fit",
+        "fn main() {\n"
+        "  let a: i8 = 100;\n"
+        "  let b: i8 = -128;\n"
+        "  let c: u8 = 255;\n"
+        "  let d = 5;\n"
+        "  let e = 1.5;\n"
+        "  let f: f32 = 1.5;\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("fit-bad", "fn main() { let a: i8 = 200; return; }\n",
+                "does not fit 'i8'");
+    expect_fail("fit-min", "fn main() { let a: i8 = -129; return; }\n",
+                "does not fit 'i8'");
+    expect_fail("fit-u8", "fn main() { let a: u8 = 256; return; }\n",
+                "does not fit 'u8'");
+    expect_fail("fit-f32", "fn main() { let a: f32 = 1e40; return; }\n",
+                "out of range for 'f32'");
+}
+
+static void same_type_law(void) {
+    expect_fail("mixed", "fn main() { let x = 1 + 2.5; return; }\n",
+                "both sides the same type");
+    // the literal adapts to the determined other side (consumer law)
+    Ck *ck = build_inner("sametypes",
+        "fn main() { let x: i64 = 1; let y = x + 1; return; }\n");
+    T_CHECK(ck != NULL);
+}
+
+static void as_matrix(void) {
+    Ck *ck = build_inner("asok",
+        "fn main() { let a = 1 as f64; let b = 1.5 as i32; let c = 7 as u8; return; }\n");
+    T_CHECK(ck != NULL);
+    expect_fail("as-str", "fn main() { let a = \"s\" as i32; return; }\n",
+                "'as' cannot convert");
+    expect_fail("as-bool", "fn main() { let a = true as i32; return; }\n",
+                "'as' cannot convert");
+}
+
+static void eq_law(void) {
+    Ck *ck = build_inner("eqok",
+        "struct Pt { x: i32, y: i32 }\n"
+        "fn main() { let a = Pt { x: 1, y: 2 }; let b = Pt { x: 1, y: 2 };\n"
+        "  if a == b { return; } return; }\n");
+    T_CHECK(ck != NULL);
+    expect_fail("eq-slice-slot",
+        "struct Bad { s: []i32 }\n"
+        "fn main() { let a = Bad { s: [1] }; if a == a { return; } return; }\n",
+                "never-comparable slot");
+    expect_fail("eq-slices",
+        "fn main() { if [1] == [1] { return; } return; }\n",
+                "slices are never comparable");
+    expect_fail("eq-order-slice",
+        "fn main() { if [1] < [1] { return; } return; }\n",
+                "requires impl Ord");
+    expect_fail("eq-order-bool",
+        "fn main() { if true < false { return; } return; }\n",
+                "bools are not ordered");
+}
+
+static void expr17(void) {
+    Ck *ck = build_inner("blocks",
+        "fn f() -> i32 { { 1 } }\n"
+        "fn g() -> i32 { let x = 1; x + 1 }\n"
+        "fn h(c: bool) -> i32 { if c { 1 } else { panic(\"no\") } }\n"
+        "fn main() { return; }\n");
+    T_CHECK(ck != NULL);
+    expect_fail("arm-mismatch",
+        "fn h(c: bool) -> i32 { if c { 1 } else { \"s\" } }\nfn main() { return; }\n",
+                "arms must unify");
+    expect_fail("missing-return",
+        "fn f(c: bool) -> i32 { if c { return 1; } }\nfn main() { return; }\n",
+                "must return 'i32'");
+    Ck *ck2 = build_inner("breakfree",
+        "fn f() -> i32 { loop { return 5; } }\nfn main() { return; }\n");
+    T_CHECK(ck2 != NULL);
+    expect_fail("unit-bind",
+        "fn u() { return; }\nfn main() { let x = u(); return; }\n",
+                "unit cannot be bound");
+}
+
+static void calls_and_variants(void) {
+    Ck *ck = build_inner("calls",
+        "enum E { A, B(i32), C { x: u32 } }\n"
+        "fn f(x: i32) -> i32 { return x; }\n"
+        "fn f(x: string) -> string { return x; }\n"
+        "fn main() {\n"
+        "  let a = f(1);\n"
+        "  let b = f(\"s\");\n"
+        "  let c = E.B(5);\n"
+        "  let d = E.C(x: 7);\n"
+        "  let e = E.A;\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("no-overload",
+        "fn f(x: i32) -> i32 { return x; }\n"
+        "fn main() { let a = f(true); return; }\n",
+                "no overload of 'f' matches");
+    expect_fail("variant-arity",
+        "enum E { B(i32) }\nfn main() { let c = E.B(1, 2); return; }\n",
+                "takes 1 payload");
+    expect_fail("variant-field",
+        "enum E { C { x: u32 } }\nfn main() { let c = E.C(z: 1); return; }\n",
+                "no payload field");
+    expect_fail("variant-field-type",
+        "enum E { C { x: u32 } }\nfn main() { let c = E.C(x: \"s\"); return; }\n",
+                "must be 'u32', got 'string'");
+}
+
+static void methods_fields(void) {
+    Ck *ck = build_inner("meth2",
+        "struct Pt { x: i32, y: i32 }\n"
+        "fn Pt.get(self) -> i32 { return self.x; }\n"
+        "fn Pt.sum(self, z: i32) -> i32 { return self.x + self.y + z; }\n"
+        "fn main() {\n"
+        "  let p = Pt { x: 1, y: 2 };\n"
+        "  let a = p.get();\n"
+        "  let b = p.sum(3);\n"
+        "  let c = p.x + p.y;\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("no-field",
+        "struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; let c = p.z; return; }\n",
+                "no field 'z'");
+    expect_fail("no-method",
+        "struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; p.zap(); return; }\n",
+                "no method 'zap'");
+    expect_fail("self-free",
+        "fn f(self) { return; }\nfn main() { return; }\n",
+                "'self' is legal only in methods");
+}
+
+static void scopes_and_patterns(void) {
+    Ck *ck = build_inner("scopes",
+        "enum E { A, B(i32) }\n"
+        "fn main() {\n"
+        "  let x = 1;\n"
+        "  { let x = \"s\"; };\n"      // inner shadowing: legal
+        "  let e = E.B(5);\n"
+        "  let r = match e { E.B(v) => v, E.A => 0, };\n"
+        "  let r2 = r + 1;\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("dup-let",
+        "fn main() { let x = 1; let x = 2; return; }\n",
+                "declared twice in this scope");
+    expect_fail("bad-pat-variant",
+        "enum E { A }\nfn main() { let e = E.A; let r = match e { E.Z => 0, }; return; }\n",
+                "has no variant 'Z'");
+}
+
+static void misc_laws(void) {
+    Ck *ck = build_inner("miscok",
+        "struct P { a: u32 }\n"
+        "fn main() {\n"
+        "  let s = \"ab\";\n"
+        "  let c = s[0];\n"
+        "  let t = s[0..1];\n"
+        "  let v = [1, 2, 3];\n"
+        "  let m = make([]i32, 4);\n"
+        "  let n = make([]P, 4, P { a: 1 });\n"
+        "  let p = P { a: 1 };\n"
+        "  let w = weak.from(p);\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("make-nonzero",
+        "struct P { a: u32 }\nfn main() { let m = make([]P, 4); return; }\n",
+                "needs a zero-safe element");
+    expect_fail("q-channel",
+        "fn f(o: Option[i32]) -> i32 { let x = o?; return x; }\nfn main() { return; }\n",
+                "same channel");
+    expect_fail("bad-label",
+        "fn main() { loop { break nope; } return; }\n",
+                "unknown label 'nope'");
+    expect_fail("unknown-type",
+        "fn main() { let x: Wat = 1; return; }\n",
+                "unknown type 'Wat'");
+}
+
 static Test tests[] = {
     { "prelude_identity", prelude_identity },
     { "duplicate_type_refused", duplicate_type_refused },
@@ -174,6 +362,15 @@ static Test tests[] = {
     { "method_candidates_extension_scoped", method_candidates_extension_scoped },
     { "resolution_ladder", resolution_ladder },
     { "overloads_share_name", overloads_share_name },
+    { "literal_fit", literal_fit },
+    { "same_type_law", same_type_law },
+    { "as_matrix", as_matrix },
+    { "eq_law", eq_law },
+    { "expr17", expr17 },
+    { "calls_and_variants", calls_and_variants },
+    { "methods_fields", methods_fields },
+    { "scopes_and_patterns", scopes_and_patterns },
+    { "misc_laws", misc_laws },
     { 0, 0 },
 };
 

@@ -357,6 +357,143 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
 
 // ---- entry ---------------------------------------------------------------------------
 
+bool module_visible(Ck *c, Module *m) {
+    if (m == c->cur_mod) return true;
+    if (m == c->prelude) return true;
+    if (!c->cur_mod) return false;
+    for (usize i = 0; i < ALEN(c->cur_mod->closure); i++)
+        if (c->cur_mod->closure[i] == m) return true;
+    return false;
+}
+
+// Annotation validation: every named type resolves; Self is not yet
+// legal outside trait/impl contexts (impls ride B4.4).
+static void check_annotation(Ck *c, Node *at, Ty *t) {
+    if (!t) return;
+    if (t->kind == TY_APP) {
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+        if (!ts && !c->cur) {
+            diag_err(at->span, "unknown type '%s'", ty_fmt(t));
+            c->ok = false;
+            return;
+        }
+        if (!ts && c->cur) {
+            // inside a fn: unresolved types are errors too
+            diag_err(at->span, "unknown type '%s'", ty_fmt(t));
+            c->ok = false;
+            return;
+        }
+        for (usize i = 0; i < ALEN(t->u.app.args); i++)
+            check_annotation(c, at, t->u.app.args[i]);
+        return;
+    }
+    if (t->kind == TY_SLICE || t->kind == TY_WEAK) {
+        check_annotation(c, at, t->u.elem);
+        return;
+    }
+    if (t->kind == TY_FN) {
+        for (usize i = 0; i < ALEN(t->u.fn.params); i++)
+            check_annotation(c, at, t->u.fn.params[i]);
+        check_annotation(c, at, t->u.fn.ret);
+        return;
+    }
+    if (t->kind == TY_SELF) {
+        // legal inside trait members and impl methods only
+        if (!c->in_decl_self) {
+            diag_err(at->span, "'Self' is legal only in trait and impl context");
+            c->ok = false;
+        }
+    }
+}
+
+static void check_local_annotations(Ck *c, Node *s);
+
+// Walk every declared type annotation in the module.
+static void check_module_annotations(Ck *c, Module *m) {
+    c->cur_mod = m;
+    for (usize i = 0; i < ALEN(m->pf->decls); i++) {
+        Node *d = m->pf->decls[i];
+        switch (d->kind) {
+        case ND_FN:
+            for (usize p = 0; p < ALEN(d->u.fn.params); p++)
+                check_annotation(c, d, d->u.fn.params[p].ty);
+            check_annotation(c, d, d->u.fn.ret);
+            if (d->u.fn.body)
+                for (usize s = 0; s < ALEN(d->u.fn.body->u.block.stmts); s++)
+                    check_local_annotations(c, d->u.fn.body->u.block.stmts[s]);
+            break;
+        case ND_STRUCT:
+            for (usize f = 0; f < ALEN(d->u.struct_.fields); f++)
+                check_annotation(c, d, d->u.struct_.fields[f].ty);
+            break;
+        case ND_ENUM:
+            for (usize v = 0; v < ALEN(d->u.enum_.variants); v++) {
+                VariantDef *vd = &d->u.enum_.variants[v];
+                for (usize k = 0; k < ALEN(vd->tuple_tys); k++)
+                    check_annotation(c, d, vd->tuple_tys[k]);
+                for (usize k = 0; k < ALEN(vd->fields); k++)
+                    check_annotation(c, d, vd->fields[k].ty);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+static void check_local_annotations(Ck *c, Node *s) {
+    if (!s) return;
+    if (s->kind == ND_LET) check_annotation(c, s, s->u.let_.ty);
+    if (s->kind == ND_BLOCK) {
+        for (usize i = 0; i < ALEN(s->u.block.stmts); i++)
+            check_local_annotations(c, s->u.block.stmts[i]);
+    }
+    if (s->kind == ND_IF) {
+        check_local_annotations(c, s->u.if_.then_blk);
+        check_local_annotations(c, s->u.if_.else_blk);
+    }
+    if (s->kind == ND_WHILE || s->kind == ND_LOOP)
+        check_local_annotations(c, s->u.loop_.body);
+    if (s->kind == ND_MATCH)
+        for (usize i = 0; i < ALEN(s->u.match_.arms); i++)
+            check_local_annotations(c, s->u.match_.arms[i]->u.arm.body);
+}
+
+// Free-fn and test-block bodies (generic fns and impls ride B4.4).
+static void check_module_bodies(Ck *c, Module *m) {
+    c->cur_mod = m;
+    for (usize i = 0; i < ALEN(m->pf->decls); i++) {
+        Node *d = m->pf->decls[i];
+        if (d->kind == ND_FN) {
+            if (ALEN(d->u.fn.gparams)) continue;   // B4.4 template check
+            // self receivers are method-only
+            if (ALEN(d->u.fn.params) && !d->u.fn.owner.id
+                && sym_eq(d->u.fn.params[0].name, intern("self"))) {
+                diag_err(d->span, "'self' is legal only in methods");
+                c->ok = false;
+                continue;
+            }
+            Ty **ps = NULL;
+            for (usize p = 0; p < ALEN(d->u.fn.params); p++) {
+                Ty *t = d->u.fn.params[p].ty;
+                if (!t) t = ty_err();
+                APUSH(ps, t);
+            }
+            Ty *ret = d->u.fn.ret ? d->u.fn.ret : ty_unit();
+            ck_fn_body(c, d, ps, ret, d->u.fn.params);
+        } else if (d->kind == ND_TEST) {
+            CkFn cf;
+            memset(&cf, 0, sizeof cf);
+            cf.fn = d;
+            cf.ret = ty_unit();
+            CkFn *saved = c->cur;
+            c->cur = &cf;
+            ck_block(c, d->u.test_.body, ty_unit());
+            c->cur = saved;
+        }
+    }
+}
+
 bool check_graph(ModGraph *g) {
     // arena-lived so g_ck stays valid after the pass (tests, driver)
     Ck *ck = arena_alloc(g_ar, sizeof *ck, 16);
@@ -378,7 +515,10 @@ bool check_graph(ModGraph *g) {
     for (usize i = 0; i < ALEN(g->modules); i++)
         collect_module_syms(ck, g->modules[i]);
 
-    // body checking lands with B4.2+; this wave delivers the symbol
-    // layer: tables, prelude identity, resolution ladder, candidates.
+    for (usize i = 0; i < ALEN(g->modules); i++)
+        check_module_annotations(ck, g->modules[i]);
+    for (usize i = 0; i < ALEN(g->modules); i++)
+        check_module_bodies(ck, g->modules[i]);
+
     return ck->ok && diag_errors() == 0;
 }

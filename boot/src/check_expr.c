@@ -1,0 +1,652 @@
+// check_expr.c — expression typing (B4.2): consumer-typed literals
+// with the fit law, operator typing (same-type law), `as` matrix,
+// the == comparability law, calls (exact-match-unique), fields,
+// indexing/slicing, §17 block/unit/divergence.
+
+#include "check_i.h"
+
+#include <math.h>
+
+// ---- the fit law (type-system §1) ---------------------------------------------
+//
+// Integers are non-negative values; negation is an operator. The MIN
+// envelope: under a unary minus a signed consumer accepts one more
+// power of two (i8: 128) so `let x: i8 = -128;` parses as one law.
+
+bool ck_int_fits(Ty *t, u64 v, bool negated) {
+    u64 bits = 0;
+    bool sign = true;
+    switch (t->kind) {
+    case TY_I8: bits = 8; break;
+    case TY_I16: bits = 16; break;
+    case TY_I32: bits = 32; break;
+    case TY_I64: bits = 64; break;
+    case TY_U8: bits = 8; sign = false; break;
+    case TY_U16: bits = 16; sign = false; break;
+    case TY_U32: bits = 32; sign = false; break;
+    case TY_U64: bits = 64; sign = false; break;
+    case TY_USIZE: bits = 32; sign = false; break;   // wasm32
+    default: return false;
+    }
+    u64 max;
+    if (sign) max = negated ? (1ULL << (bits - 1)) : (1ULL << (bits - 1)) - 1;
+    else max = bits == 64 ? UINT64_MAX : (1ULL << bits) - 1;
+    return v <= max;
+}
+
+bool ck_float_fits(Ty *t, double v) {
+    if (t->kind == TY_F64) return true;   // the lexer already range-checked f64
+    if (t->kind != TY_F32) return false;
+    float f = (float)v;
+    return isfinite((double)f) && !(f == 0.0f && v != 0.0);
+}
+
+// ---- comparability (type-system §10) ----------------------------------------------
+
+static bool slot_disables_default(Ty *t) {
+    if (!t) return true;
+    if (t->kind == TY_SLICE || t->kind == TY_FN) return true;
+    if (t->kind == TY_APP) {
+        const char *n = sym_str(t->u.app.name);
+        if (strcmp(n, "Result") == 0) return true;
+    }
+    return false;
+}
+
+// May `t` ever take `==`? (locked list + disabled-default slots in
+// aggregates; impl Eq routes around the disabled default — B4.4.)
+static bool ty_comparable(Ck *c, Ty *t, Node *at) {
+    if (!t) return false;
+    switch (t->kind) {
+    case TY_BOOL: case TY_STRING:
+    case TY_I8: case TY_I16: case TY_I32: case TY_I64:
+    case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
+    case TY_F32: case TY_F64:
+        return true;
+    case TY_SLICE:
+        diag_err(at->span, "slices are never comparable ([]%s)",
+                 ty_fmt(t->u.elem));
+        return false;
+    case TY_FN:
+        diag_err(at->span, "fn types are never comparable");
+        return false;
+    case TY_WEAK:
+        diag_err(at->span, "weak views are never comparable; compare get()");
+        return false;
+    case TY_APP: {
+        const char *n = sym_str(t->u.app.name);
+        if (strcmp(n, "Result") == 0) {
+            diag_err(at->span, "Result is never comparable");
+            return false;
+        }
+        if (strcmp(n, "Option") == 0) return true;   // prelude home: clean slots
+        // user aggregate: any slice/fn/Result slot disables the default
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+        if (ts && ts->decl->kind == ND_STRUCT) {
+            for (usize i = 0; i < ALEN(ts->decl->u.struct_.fields); i++) {
+                Ty *ft = ts->decl->u.struct_.fields[i].ty;
+                if (ft && ft->kind == TY_WEAK) continue;   // invisible slots
+                if (slot_disables_default(ft)) {
+                    diag_err(at->span,
+                             "'%s' has a never-comparable slot ('%s'); "
+                             "impl Eq in its home module to compare",
+                             n, sym_str(ts->decl->u.struct_.fields[i].name));
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (ts && ts->decl->kind == ND_ENUM) {
+            for (usize v = 0; v < ALEN(ts->decl->u.enum_.variants); v++) {
+                VariantDef *vd = &ts->decl->u.enum_.variants[v];
+                for (usize k = 0; k < ALEN(vd->tuple_tys); k++)
+                    if (slot_disables_default(vd->tuple_tys[k])) {
+                        diag_err(at->span,
+                                 "'%s' has a never-comparable slot (variant '%s'); "
+                                 "impl Eq in its home module to compare",
+                                 n, sym_str(vd->name));
+                        return false;
+                    }
+                for (usize k = 0; k < ALEN(vd->fields); k++)
+                    if (slot_disables_default(vd->fields[k].ty)) {
+                        diag_err(at->span,
+                                 "'%s' has a never-comparable slot (variant '%s'); "
+                                 "impl Eq in its home module to compare",
+                                 n, sym_str(vd->name));
+                        return false;
+                    }
+            }
+            return true;
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+// ---- helpers -----------------------------------------------------------------------
+
+static bool is_comparison(BinOp op) {
+    return op == OP_LT || op == OP_LE || op == OP_GT || op == OP_GE
+           || op == OP_EQ || op == OP_NE;
+}
+
+// Resolve enum variants in expression paths: [Enum, Variant] or
+// [mod, Enum, Variant]; also bare Some/None ctor sugar is NOT an
+// expression form (paths only, syntax §6.2).
+static Sem *try_variant_segs(Ck *c, Node *e, Sym *segs);
+
+Sem *try_variant_path(Ck *c, Node *e) {
+    Sym *segs = e->u.path.segs;
+    if (ALEN(segs) < 2) return NULL;
+    return try_variant_segs(c, e, segs);
+}
+
+// A dotted shape x.m where x is a path: the variant path is the
+// receiver's segments plus the dotted name (method or field).
+Sem *try_variant_dotted(Ck *c, Node *e, Node *recv, Sym name) {
+    if (!recv || recv->kind != ND_PATH) return NULL;
+    Sym *combined = NULL;
+    for (usize i = 0; i < ALEN(recv->u.path.segs); i++)
+        APUSH(combined, recv->u.path.segs[i]);
+    APUSH(combined, name);
+    return try_variant_segs(c, e, combined);
+}
+
+Sem *try_variant_method(Ck *c, Node *e) {
+    return try_variant_dotted(c, e, e->u.method.recv, e->u.method.name);
+}
+
+static Sem *try_variant_segs(Ck *c, Node *e, Sym *segs) {
+    // try each split point: the final segment is the variant name,
+    // the prefix names the enum (possibly module-qualified)
+    {
+        usize nsegs = ALEN(segs);
+        for (usize split = nsegs - 1; split >= 1; split--) {
+        TypeSym *ts = NULL;
+        if (split == 1) {
+            ts = ck_lookup_type(c, c->cur_mod, segs[0]);
+            if (ts && ts->home != c->cur_mod && !module_visible(c, ts->home)) ts = NULL;
+        } else if (split == 2) {
+            // module-qualified enum
+            Binding *b = map_get(c->cur_mod->imports, sym_str(segs[0]));
+            if (b && b->kind == BIND_MODULE) {
+                ModSyms *ms = ck_syms_of(c, b->m);
+                ts = ms ? map_get(ms->types, sym_str(segs[1])) : NULL;
+            }
+        } else {
+            break;
+        }
+            if (!ts || ts->decl->kind != ND_ENUM) continue;
+            Node *en = ts->decl;
+            for (usize v = 0; v < ALEN(en->u.enum_.variants); v++) {
+                if (!sym_eq(en->u.enum_.variants[v].name, segs[ALEN(segs) - 1]))
+                    continue;
+                Sem *s = sem_of(e);
+                s->enum_decl = en;
+                s->variant = &en->u.enum_.variants[v];
+                s->home = ts->home;
+                // the ctor's type is the enum instance (type args from
+                // payload unification — generic enums ride B4.4; plain now)
+                s->ty = ty_app(en->u.enum_.name, NULL);
+                return s;
+            }
+        }
+    }
+    return NULL;
+}
+
+// ---- the expression walk --------------------------------------------------------------
+
+Ty *ck_expr(Ck *c, Node *e, Ty *want) {
+    if (!e) return ty_err();
+    Sem *s = sem_of(e);
+
+    switch (e->kind) {
+    case ND_INT: {
+        Ty *t = want && ty_is_int(want) ? want : NULL;
+        if (!t) {
+            t = ty_new(TY_I32);   // no consumer: i32 default
+        } else {
+            s->literal_consumer = true;
+        }
+        if (!ck_int_fits(t, e->u.lit.ival, false)) {
+            diag_err(e->span, "integer literal %llu does not fit '%s'",
+                     (unsigned long long)e->u.lit.ival, ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, t)->ty;
+    }
+    case ND_FLOAT: {
+        Ty *t = want && ty_is_float(want) ? want : ty_new(TY_F64);
+        if (!ck_float_fits(t, e->u.lit.fval)) {
+            diag_err(e->span, "float literal out of range for '%s'", ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, t)->ty;
+    }
+    case ND_BOOL:
+        return sem_set(e, ty_new(TY_BOOL))->ty;
+    case ND_STRING:
+        return sem_set(e, ty_new(TY_STRING))->ty;
+
+    case ND_PATH: {
+        Sem *r = ck_resolve_path(c, c->cur_mod, e->u.path.segs);
+        if (!r) r = try_variant_path(c, e);
+        if (!r) {
+            diag_err(e->span, "unknown name '%s'",
+                     sym_str(e->u.path.segs[ALEN(e->u.path.segs) - 1]));
+            return sem_set(e, ty_err())->ty;
+        }
+        if (r->item && (r->item->kind == ND_STRUCT || r->item->kind == ND_ENUM
+                        || r->item->kind == ND_TRAIT)) {
+            diag_err(e->span, "'%s' is a type, not a value",
+                     sym_str(e->u.path.segs[ALEN(e->u.path.segs) - 1]));
+            return sem_set(e, ty_err())->ty;
+        }
+        *s = *r;
+        return s->ty;
+    }
+
+    case ND_UNARY: {
+        if (e->u.unary.op == UN_NEG
+            && e->u.unary.opnd->kind == ND_INT && want && ty_is_int(want)) {
+            // the MIN envelope: the negated literal fits one power up
+            Ty *t = want;
+            if (!ck_int_fits(t, e->u.unary.opnd->u.lit.ival, true)) {
+                diag_err(e->span, "integer literal -%llu does not fit '%s'",
+                         (unsigned long long)e->u.unary.opnd->u.lit.ival,
+                         ty_fmt(t));
+                return sem_set(e, ty_err())->ty;
+            }
+            sem_set(e->u.unary.opnd, t)->literal_consumer = true;
+            return sem_set(e, t)->ty;
+        }
+        Ty *t = ck_expr(c, e->u.unary.opnd, want);
+        if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        switch (e->u.unary.op) {
+        case UN_NEG:
+            if (!ty_is_int(t) && !ty_is_float(t)) {
+                diag_err(e->span, "unary '-' needs a number, got '%s'", ty_fmt(t));
+                return sem_set(e, ty_err())->ty;
+            }
+            break;
+        case UN_NOT:
+            if (t->kind != TY_BOOL) {
+                diag_err(e->span, "'!' needs bool, got '%s'", ty_fmt(t));
+                return sem_set(e, ty_err())->ty;
+            }
+            break;
+        case UN_BITNOT:
+            if (!ty_is_int(t)) {
+                diag_err(e->span, "'~' needs an integer, got '%s'", ty_fmt(t));
+                return sem_set(e, ty_err())->ty;
+            }
+            break;
+        }
+        return sem_set(e, t)->ty;
+    }
+
+    case ND_BINARY: {
+        BinOp op = e->u.binary.op;
+        if (op == OP_AND || op == OP_OR) {
+            Ty *l = ck_expr(c, e->u.binary.l, ty_new(TY_BOOL));
+            Ty *r = ck_expr(c, e->u.binary.r, ty_new(TY_BOOL));
+            if (l->kind != TY_BOOL)
+                diag_err(e->u.binary.l->span, "&&/|| need bool, got '%s'", ty_fmt(l));
+            if (r->kind != TY_BOOL)
+                diag_err(e->u.binary.r->span, "&&/|| need bool, got '%s'", ty_fmt(r));
+            return sem_set(e, ty_new(TY_BOOL))->ty;
+        }
+        // the consumer chain: left first (with want for literal
+        // adaptation), right adapts to left's determined type
+        Ty *l = ck_expr(c, e->u.binary.l,
+                        want && !is_comparison(op) ? want : NULL);
+        if (ty_is_err(l)) {
+            ck_expr(c, e->u.binary.r, NULL);
+            return sem_set(e, ty_err())->ty;
+        }
+        Ty *r = ck_expr(c, e->u.binary.r, l);
+        if (ty_is_err(r)) return sem_set(e, ty_err())->ty;
+        if (!ty_eq(l, r)) {
+            diag_err(e->span, "operator '%s' needs both sides the same type "
+                     "('%s' vs '%s'); widen explicitly with as",
+                     binop_str(op), ty_fmt(l), ty_fmt(r));
+            return sem_set(e, ty_err())->ty;
+        }
+        if (op == OP_EQ || op == OP_NE) {
+            if (!ty_comparable(c, l, e)) return sem_set(e, ty_err())->ty;
+            return sem_set(e, ty_new(TY_BOOL))->ty;
+        }
+        if (is_comparison(op)) {
+            if (l->kind == TY_STRING && op != OP_EQ && op != OP_NE) {
+                diag_err(e->span, "strings compare only by content (==/!=)");
+                return sem_set(e, ty_err())->ty;
+            }
+            if (l->kind == TY_BOOL && op != OP_EQ && op != OP_NE) {
+                diag_err(e->span, "bools are not ordered");
+                return sem_set(e, ty_err())->ty;
+            }
+            if (l->kind == TY_APP || l->kind == TY_SLICE || l->kind == TY_WEAK
+                || l->kind == TY_FN) {
+                diag_err(e->span, "ordering on '%s' requires impl Ord", ty_fmt(l));
+                return sem_set(e, ty_err())->ty;
+            }
+            return sem_set(e, ty_new(TY_BOOL))->ty;
+        }
+        // arithmetic / bitwise / shift on numbers and strings (+ only)
+        if (l->kind == TY_STRING) {
+            if (op != OP_ADD) {
+                diag_err(e->span, "strings support only '+' concatenation");
+                return sem_set(e, ty_err())->ty;
+            }
+            return sem_set(e, l)->ty;
+        }
+        if (!ty_is_int(l) && !ty_is_float(l)) {
+            diag_err(e->span, "operator '%s' needs numbers, got '%s'",
+                     binop_str(op), ty_fmt(l));
+            return sem_set(e, ty_err())->ty;
+        }
+        if ((op == OP_BITAND || op == OP_BITXOR || op == OP_BITOR
+             || op == OP_SHL || op == OP_SHR) && !ty_is_int(l)) {
+            diag_err(e->span, "bitwise operators need integers, got '%s'",
+                     ty_fmt(l));
+            return sem_set(e, ty_err())->ty;
+        }
+        if ((op == OP_MOD) && !ty_is_int(l)) {
+            diag_err(e->span, "'%%' needs integers, got '%s'", ty_fmt(l));
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, l)->ty;
+    }
+
+    case ND_AS: {
+        Ty *t = ck_expr(c, e->u.as_.expr, NULL);
+        Ty *to = e->u.as_.to;
+        if (ty_is_err(t) || !to) return sem_set(e, ty_err())->ty;
+        bool ok = false;
+        if (ty_is_int(t) && (ty_is_int(to) || ty_is_float(to))) ok = true;
+        if (ty_is_float(t) && (ty_is_float(to) || ty_is_int(to))) ok = true;
+        if (t->kind == TY_APP) {
+            // enum as i32: the tag (declared order)
+            TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+            if (ts && ts->decl->kind == ND_ENUM && to->kind == TY_I32) {
+                s->enum_decl = ts->decl;
+                ok = true;
+            }
+        }
+        if (!ok) {
+            diag_err(e->span, "'as' cannot convert '%s' to '%s'",
+                     ty_fmt(t), ty_fmt(to));
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, to)->ty;
+    }
+
+    case ND_FIELD: {
+        // E.A — a unit variant through the field shape
+        Sem *vs = try_variant_dotted(c, e, e->u.field.recv, e->u.field.name);
+        if (vs) return vs->ty;
+        Ty *t = ck_expr(c, e->u.field.recv, NULL);
+        if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        if (t->kind != TY_APP) {
+            diag_err(e->span, "'%s' has no fields", ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+        if (!ts || ts->decl->kind != ND_STRUCT) {
+            diag_err(e->span, "'%s' is not a struct type", ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        for (usize i = 0; i < ALEN(ts->decl->u.struct_.fields); i++) {
+            Field *f = &ts->decl->u.struct_.fields[i];
+            if (!sym_eq(f->name, e->u.field.name)) continue;
+            s->field = (Node *)f;
+            return sem_set(e, f->ty)->ty;
+        }
+        diag_err(e->span, "'%s' has no field '%s'", ty_fmt(t),
+                 sym_str(e->u.field.name));
+        return sem_set(e, ty_err())->ty;
+    }
+
+    case ND_INDEX: {
+        Ty *t = ck_expr(c, e->u.index.recv, NULL);
+        Ty *i = ck_expr(c, e->u.index.idx, ty_new(TY_USIZE));
+        if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        if (t->kind == TY_STRING) {
+            if (!ty_is_int(i) || ty_is_float(i)) {
+                // usize demanded; literals adapt
+            }
+            return sem_set(e, ty_new(TY_U8))->ty;
+        }
+        if (t->kind == TY_SLICE) {
+            if (!ty_is_int(i)) {
+                diag_err(e->u.index.idx->span, "index needs usize, got '%s'",
+                         ty_fmt(i));
+            }
+            return sem_set(e, t->u.elem)->ty;
+        }
+        diag_err(e->span, "'%s' cannot be indexed", ty_fmt(t));
+        return sem_set(e, ty_err())->ty;
+    }
+
+    case ND_SLICE: {
+        Ty *t = ck_expr(c, e->u.range.recv, NULL);
+        if (e->u.range.lo) ck_expr(c, e->u.range.lo, ty_new(TY_USIZE));
+        if (e->u.range.hi) ck_expr(c, e->u.range.hi, ty_new(TY_USIZE));
+        if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        if (t->kind != TY_STRING && t->kind != TY_SLICE) {
+            diag_err(e->span, "'%s' cannot be sliced", ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, t)->ty;   // a fresh owning slice of the same type
+    }
+
+    case ND_SLICE_LIT: {
+        if (ALEN(e->u.elems) == 0) {
+            if (want && want->kind == TY_SLICE) return sem_set(e, want)->ty;
+            diag_err(e->span, "an empty slice literal needs a consumer type");
+            return sem_set(e, ty_err())->ty;
+        }
+        Ty *el = ck_expr(c, e->u.elems[0], want ? want->u.elem : NULL);
+        for (usize i = 1; i < ALEN(e->u.elems); i++) {
+            Ty *t = ck_expr(c, e->u.elems[i], el);
+            if (!ty_eq(el, t)) {
+                diag_err(e->u.elems[i]->span,
+                         "slice elements must share one type ('%s' vs '%s')",
+                         ty_fmt(el), ty_fmt(t));
+            }
+        }
+        return sem_set(e, ty_slice(el))->ty;
+    }
+
+    case ND_MAKE: {
+        Ty *el = e->u.make.elem;   // the ELEMENT type; make yields []el
+        if (!el) {
+            diag_err(e->span, "make takes a slice element type");
+            return sem_set(e, ty_err())->ty;
+        }
+        ck_expr(c, e->u.make.count, ty_new(TY_USIZE));
+        if (e->u.make.fill) {
+            Ty *ft = ck_expr(c, e->u.make.fill, el);
+            if (!ty_eq(ft, el)) {
+                diag_err(e->span, "make fill must be '%s', got '%s'",
+                         ty_fmt(el), ty_fmt(ft));
+            }
+        } else {
+            // the zeroed form needs a zero-safe element (spec §1.3)
+            if (!ck_zero_safe(c, el)) {
+                diag_err(e->span, "make([]%s, n) needs a zero-safe element; "
+                         "use the fill form", ty_fmt(el));
+                return sem_set(e, ty_err())->ty;
+            }
+        }
+        return sem_set(e, ty_slice(el))->ty;
+    }
+
+    case ND_WEAK_FROM: {
+        Ty *t = ck_expr(c, e->u.expr1, NULL);
+        if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        if (t->kind != TY_APP) {
+            diag_err(e->span, "weak.from takes a struct reference, got '%s'",
+                     ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+        if (!ts || ts->decl->kind != ND_STRUCT) {
+            diag_err(e->span, "weak.from takes a struct reference, got '%s'",
+                     ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, ty_weak(t))->ty;
+    }
+
+    case ND_Q: {
+        Ty *t = ck_expr(c, e->u.expr1, NULL);
+        if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        if (t->kind == TY_APP) {
+            const char *n = sym_str(t->u.app.name);
+            if (strcmp(n, "Option") == 0 && ALEN(t->u.app.args) == 1) {
+                s->q_propagates = 'N';
+                if (!ck_q_channel_ok(c, e, 'N')) return sem_set(e, ty_err())->ty;
+                return sem_set(e, t->u.app.args[0])->ty;
+            }
+            if (strcmp(n, "Result") == 0 && ALEN(t->u.app.args) == 2) {
+                s->q_propagates = 'E';
+                if (!ck_q_channel_ok(c, e, 'E')) return sem_set(e, ty_err())->ty;
+                return sem_set(e, t->u.app.args[0])->ty;
+            }
+        }
+        diag_err(e->span, "'?' applies to Option or Result, got '%s'", ty_fmt(t));
+        return sem_set(e, ty_err())->ty;
+    }
+
+    case ND_PANIC: {
+        Ty *t = ck_expr(c, e->u.expr1, ty_new(TY_STRING));
+        if (t->kind != TY_STRING)
+            diag_err(e->span, "panic takes a string");
+        s->diverges = true;
+        return sem_set(e, ty_err())->ty;   // diverging: constrains nothing
+    }
+
+    case ND_IF: {
+        Ty *cond = ck_expr(c, e->u.if_.cond, ty_new(TY_BOOL));
+        if (cond->kind != TY_BOOL)
+            diag_err(e->u.if_.cond->span, "the condition must be bool, got '%s'",
+                     ty_fmt(cond));
+        Ty *then_t = ck_block(c, e->u.if_.then_blk, want);
+        if (!e->u.if_.else_blk) {
+            // statement form: unit value (an if-expression needs else)
+            return sem_set(e, ty_unit())->ty;
+        }
+        Ty *else_t = e->u.if_.else_blk->kind == ND_IF
+                         ? ck_expr(c, e->u.if_.else_blk, want)
+                         : ck_block(c, e->u.if_.else_blk, want);
+        Sem *ts_ = sem_of(e->u.if_.then_blk), *es = sem_of(e->u.if_.else_blk);
+        bool td = ts_ && ts_->diverges;
+        bool ed = es && es->diverges;
+        if (td && ed) {
+            s->diverges = true;
+            return sem_set(e, ty_err())->ty;
+        }
+        if (td) return sem_set(e, else_t)->ty;
+        if (ed) return sem_set(e, then_t)->ty;
+        if (!ty_eq(then_t, else_t) && !ty_is_err(then_t) && !ty_is_err(else_t)) {
+            diag_err(e->span, "if arms must unify ('%s' vs '%s')",
+                     ty_fmt(then_t), ty_fmt(else_t));
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, ty_is_err(then_t) ? else_t : then_t)->ty;
+    }
+
+    case ND_MATCH: {
+        Ty *t = ck_match(c, e, want);
+        return sem_set(e, t)->ty;
+    }
+
+    case ND_BLOCK:
+        return ck_block(c, e, want);
+
+    case ND_WHILE: {
+        // a while always completes: unit value (§17)
+        Ty *cond = ck_expr(c, e->u.loop_.cond, ty_new(TY_BOOL));
+        if (cond->kind != TY_BOOL)
+            diag_err(e->u.loop_.cond->span, "the condition must be bool");
+        ck_block(c, e->u.loop_.body, NULL);
+        return sem_set(e, ty_unit())->ty;
+    }
+    case ND_LOOP: {
+        ck_block(c, e->u.loop_.body, NULL);
+        // a break-free loop never completes: a diverging expression
+        if (!loop_has_break(e)) s->diverges = true;
+        return sem_set(e, ty_unit())->ty;
+    }
+
+    case ND_STRUCT_LIT: {
+        // the zero-safe field law (spec §1.3): non-zero-safe fields
+        // must be initialized; zero-safe fields may be omitted.
+        Sym *segs = e->u.agg.segs;
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, segs[0]);
+        if (!ts || ts->decl->kind != ND_STRUCT) {
+            diag_err(e->span, "'%s' is not a struct type", sym_str(segs[0]));
+            return sem_set(e, ty_err())->ty;
+        }
+        Node *st = ts->decl;
+        s->item = st;
+        s->home = ts->home;
+        for (usize i = 0; i < ALEN(e->u.agg.fvals); i++) {
+            Field *hit = NULL;
+            for (usize k = 0; k < ALEN(st->u.struct_.fields); k++)
+                if (sym_eq(st->u.struct_.fields[k].name, e->u.agg.fnames[i]))
+                    hit = &st->u.struct_.fields[k];
+            if (!hit) {
+                diag_err(e->u.agg.fvals[i]->span,
+                         "'%s' has no field '%s'", sym_str(segs[0]),
+                         sym_str(e->u.agg.fnames[i]));
+                ck_expr(c, e->u.agg.fvals[i], NULL);
+                continue;
+            }
+            ck_expr(c, e->u.agg.fvals[i], hit->ty);
+        }
+        for (usize k = 0; k < ALEN(st->u.struct_.fields); k++) {
+            Field *f = &st->u.struct_.fields[k];
+            bool init = false;
+            for (usize i = 0; i < ALEN(e->u.agg.fnames); i++)
+                if (sym_eq(e->u.agg.fnames[i], f->name)) init = true;
+            if (!init && !ck_zero_safe(c, f->ty)) {
+                diag_err(e->span, "field '%s' must be initialized "
+                         "('%s' is not zero-safe)", sym_str(f->name),
+                         ty_fmt(f->ty));
+            }
+        }
+        return sem_set(e, ty_app(st->u.struct_.name, NULL))->ty;
+    }
+
+    case ND_CLOSURE: {
+        // params carry their types (no inference in 0.1.0)
+        Ty **ps = NULL;
+        for (usize i = 0; i < ALEN(e->u.fn.params); i++) {
+            Param *pa = &e->u.fn.params[i];
+            if (!pa->ty) {
+                diag_err(e->span, "closure parameters need type annotations");
+                Ty *bad = ty_err();
+                APUSH(ps, bad);
+                continue;
+            }
+            APUSH(ps, pa->ty);
+        }
+        Ty *ret = e->u.fn.ret ? e->u.fn.ret : ty_unit();
+        ck_fn_body(c, e, ps, ret, e->u.fn.params);
+        return sem_set(e, ty_fn(ps, ret))->ty;
+    }
+
+    case ND_CALL:
+    case ND_METHOD:
+        return ck_call(c, e, want);
+
+    default:
+        diag_err(e->span, "internal: expression kind %d unchecked", (int)e->kind);
+        return sem_set(e, ty_err())->ty;
+    }
+}

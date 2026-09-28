@@ -14,6 +14,8 @@
 typedef struct Sem {
     Ty *ty;             // the expression's type (TY_ERR when poisoned)
     bool diverges;      // the expression never yields (§17)
+    bool literal_consumer;   // a literal adapted to its consumer here
+    char q_propagates;  // '?' channel: 'N' Option, 'E' Result
     // resolution targets (whichever apply):
     Node *fn;           // resolved callee (calls / associated / methods)
     Node *item;         // resolved module item (consts, variants, fields)
@@ -60,32 +62,37 @@ typedef struct ModSyms {
 
 // ---- the checker state ----------------------------------------------------------
 
-typedef struct Local {
-    Sym name;
-    Ty *ty;
-    bool is_mut;
-    Node *let;          // ND_LET (NULL for params)
-    struct Local *up;   // scope chain
-} Local;
+typedef struct Local Local;
 
 typedef struct CkFn {
     Node *fn;           // the function being checked
     Ty *ret;            // declared return (TY_UNIT when none)
-    Local *locals;      // innermost-first chain
+    Local *locals;      // innermost-first chain (scope_marker frames)
+    Sym *labels;        // this fn's loop labels
     Ty **tvars;         // the fn's own generic parameters as TY_VARs
     Sym *tvar_names;
-    bool in_defer;      // defer bodies: no ?/return (checked later waves)
+    bool in_defer;
 } CkFn;
 
 struct Ck {
     ModGraph *g;
     Module *prelude;         // the loaded prelude module
     ModSyms *pre;            // prelude symbols
-    ModSyms **symtab;        // parallel to g->modules
-    Map *syms_by_mod;        // Module* -> ModSyms*
+    Map *syms_by_mod;        // Module* (decimal) -> ModSyms*
+    Module *cur_mod;         // module whose decls are under check
     CkFn *cur;               // function under check
+    bool in_decl_self;       // inside a trait member / impl method (Self legal)
     bool ok;
     // --set overrides ride B5.1
+};
+
+struct Local {
+    Sym name;
+    Ty *ty;
+    bool is_mut;
+    Node *let;
+    int scope_marker;        // 1 = block frame marker (not a binding)
+    struct Local *up;
 };
 
 typedef struct Ck Ck;
@@ -98,11 +105,20 @@ TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name);   // module → root con
 Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs);      // qualified/unqualified value+type paths
 Overload *ck_method_candidates(Ck *c, Module *from, Sym owner, Sym name, usize *n_out);
 
-// check_expr.c / check_stmt.c — the body walk (later waves)
+// check_expr.c / check_stmt.c — the body walk
 Ty *ck_expr(Ck *c, Node *e, Ty *want);   // want = consumer type or NULL
 Ty *ck_block(Ck *c, Node *b, Ty *want);
+Ty *ck_call(Ck *c, Node *e, Ty *want);
+Ty *ck_match(Ck *c, Node *e, Ty *want);
 bool ck_never_continues(Ck *c, Node *stmt);   // §17 definite-exit
-bool ck_expr_diverges(Ck *c, Node *e);
+bool ck_zero_safe(Ck *c, Ty *t);              // spec §1.3
+bool ck_q_channel_ok(Ck *c, Node *e, char kind);
+void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params);
+Sem *try_variant_path(Ck *c, Node *e);        // enum-ctor path resolution
+Sem *try_variant_method(Ck *c, Node *e);      // enum-ctor x.m(args) shape
+const char *fn_display_name(Node *fn);
+bool loop_has_break(Node *loop);
+bool module_visible(Ck *c, Module *m);
 
 // check2.c — traits, satisfaction, bounds (B4.4)
 

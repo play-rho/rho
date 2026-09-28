@@ -193,7 +193,7 @@ units), split so no file exceeds 2000 lines.
       unique resolution); method candidate sets (native methods +
       extension methods from the use closure); same-signature
       collisions name both modules; visibility tiers enforced.
-- [ ] **B4.2** Checker II — types: consumer-typed literals (i32/f64
+- [x] **B4.2** Checker II — types: consumer-typed literals (i32/f64
       defaults, fit law incl. float range), const inference + builtin
       annotation pinning, `as`-only conversions (unified truncation),
       operator typing (same-type law, no mixed width), the `==` law
