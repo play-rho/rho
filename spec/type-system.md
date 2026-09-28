@@ -1,8 +1,8 @@
 # rho type system — the law
 
 The type rules of rho 0.1.0, made concrete. §1–§11 number the core
-rules; §12–§15 make the named mechanisms (`?`, operator typing, the
-mut view, the operator traits) law of their own.
+rules; §12–§16 make the named mechanisms (`?`, operator typing, the
+mut view, the operator traits, Show) law of their own.
 
 ## 1. Literals adapt to their consumer
 
@@ -11,7 +11,9 @@ its context demands. **Consumers**, exhaustively:
 
 - the annotated type of a `let`/`const`/`static`/field/parameter/
   return type the literal flows into directly,
-- the element type of a slice literal or `new` constructor field,
+- the tail expression of a function or closure body (its declared
+  return type — `fn f() -> i64 { 5 }` pins `5` to `i64`),
+- the element type of a slice literal or struct-literal field,
 - the operand position of a binary operator whose other side has a
   determined type (same type must result),
 - a function argument whose parameter type is determined,
@@ -51,38 +53,61 @@ like variables.
 | enum      | its tag (declared order, `i32`)       | —                      |
 
 `enum_value as i32` yields the tag. There is no integer → enum
-conversion. `bool` and `string` do not participate in `as` in either
-direction. Pointer types do not convert via `as`.
+conversion. `bool`, `string`, slices, struct references, and `fn`
+types do not participate in `as` in either direction.
 
 ## 4. traits: satisfaction is the impl block
 
-A trait is a set of method signatures. A type **satisfies** a trait
-when an `impl Trait for T` block exists and is visible (§6) — never
+A trait is a set of method signatures, any of which may carry a
+**default body**. A user struct or enum **satisfies** a trait when
+an `impl Trait for T` block exists and is visible (§6) — never
 through a coincidentally matching method. Bare methods and dotted
 names are ordinary methods: callable, but they never constitute
-satisfaction. An impl block is checked at declaration: its path
-must resolve to a trait declaration, and the block must provide
-every signature of the trait (name + signature, with `Self`
-substituted by the target). Extra methods in the block are ordinary methods of the
-target. Since coverage is total, a (trait, type) pair has exactly
-one impl block per module — a second one duplicates every method
-and is a collision error. Impls may be defined in any module; when
-two visible impls both satisfy the same (trait, type), the use is
-an ambiguity error naming both. Coherence is enforced at call sites
+satisfaction. An impl block is checked at declaration: its path must
+resolve to a trait declaration, and the block must provide every
+signature of the trait **that lacks a default body** (name +
+signature, with `Self` substituted by the target); an omitted
+member with a default resolves to that body instantiated for the
+target — its calls to the trait's other members dispatch statically
+to the target's satisfying methods. Extra methods in the block are
+ordinary methods of the target. The prelude's operator traits and
+`Show` declare no default bodies: their members are the law. Since
+coverage is total, a (trait, type) pair has exactly one impl block
+per module — a second one duplicates every method and is a
+collision error. Impls may be defined in any module; when two
+visible impls both satisfy the same (trait, type), the use is an
+ambiguity error naming both. Coherence is enforced at call sites
 (§5, §6), not by ownership.
+
+**Generic impls.** The target of an impl may be a generic type: the
+impl carries the parameters as its own generics prefix and repeats
+them on the target — `impl[T: Eq, Hash] Eq for Vec[T]` (arity must
+match exactly; the bracket contents bind fresh variables, never
+concrete types). The body is checked once under those bounds; at
+every instantiation the bounds are verified like any §8 bound.
+This is how std types carry their operator and `Show` impls: the
+default slotwise `==` cannot see through a container's buffer
+slice (slices are never comparable), so collections implement
+`Eq`/`Hash` explicitly.
+
+**Native satisfaction.** Builtins satisfy the prelude's `Show` (the
+text kinds) and the operator traits `Eq`/`Ord`/`Hash` wherever the
+corresponding operator exists — without impl blocks; the prelude's
+own method declarations anchor them (§15, §16). An impl of such a
+prelude trait targeting a builtin is an error: the operators and
+format routing never consult it (a dead door the law closes).
 
 ## 5. Function overloading — exact match unique
 
-Several functions may share a name. A call resolves by **exact
+Several functions may share one name. A call resolves by **exact
 match**: parameter types + count + receiver equal to the argument
 types. Exactly one match resolves; zero or more than one → compile
 error naming the candidates (module + name + signature each).
 Literal arguments use the consumer rule against each candidate: if
 two distinct signatures both exact-match after literal adaptation,
 it is ambiguous. Trait satisfaction is not this rule — it is the
-impl-block lookup of §4. Receiver
-`mut`-ness is not a resolution axis: two candidates differing only in
-`mut self` are an ambiguity.
+impl-block lookup of §4. Receiver `mut`-ness is not a resolution
+axis: two candidates differing only in `mut self` are an ambiguity.
 
 ## 6. Method visibility is import-scoped
 
@@ -107,66 +132,121 @@ item; the brace sugar and collision law live in `module-system.md`
 
 Generic functions and types may carry bounds: `fn show[T: Show](x: T)`.
 At every instantiation the bound is verified: the type argument must
-satisfy the trait (§4). Bounds stack
-(`[T: Show, Eq]`); a struct's bounds are checked at each
-instantiation site. Calls through a bound dispatch statically to the
-satisfying method for that instantiation (bounds are not `dyn`).
-A bound licenses exactly its own trait's operators (§15); builtins
-and `*T` satisfy the operator-trait bounds natively (§15).
+satisfy the trait (§4). Bounds stack (`[T: Show, Eq]`); a struct's
+bounds are checked at each instantiation site. Calls through a bound
+dispatch statically to the satisfying method for that instantiation
+(bounds dispatch is always static). A bound licenses exactly its own
+trait's operators (§15); builtins satisfy the operator-trait bounds
+natively (§4).
 
-## 9. Pointers non-null; `?T` is Option sugar
+## 9. References non-null; `?T` is Option sugar; weak
 
-`*T` is a non-null pointer; there is no `null` value. Absence is
-expressed once: `?T` parses as `Option[T]`. `weak.get()` returns
-`?*T` — dead-or-alive. There are **no smart casts**: an `if` that
+A struct type is a **non-null reference** to a reference-counted
+object. There is no `null` value, no address-of, and no dereference
+operator — none is needed: field access, method calls, and stores go
+through the reference directly. Absence is expressed once: `?T`
+parses as `Option[T]`. There are **no smart casts**: an `if` that
 checked an Option does not refine the branch's types; unwrap via
-`match` or methods (`Option.get_or`, `Result.unwrap_or`, … per the
-prelude). `Option[T]` and `Result[T, E]` are ordinary generic enums
-of the prelude; user code matches on them; `?` (§12) is the
-propagation sugar.
+`match` or the prelude's methods (`Option.get`, `Option.get_or`,
+`Result.unwrap`, `Result.unwrap_or`). `Option[T]` and
+`Result[T, E]` are ordinary generic enums of the prelude; user code
+matches on them; `?` (§12) is the propagation sugar.
 
-`dyn Trait` is the existential: a value of some type satisfying the
-trait plus its vtable. Coercion `*T → dyn Trait` happens at
-expected-type sites (annotation, argument, field initializer,
-return) when `T` satisfies the trait. Method calls through `dyn`
-dispatch virtually. `dyn` values are not comparable (§10) and not
-printable.
+`weak[T]` — `T` a struct type — is the non-owning view of a
+reference: `weak.from(p)` takes the view (bumps the weak count),
+and `w.get()` yields `?T` — `Some` is a peek the consumer's
+keep owns, `None` once the object has died. A weak view is a
+**managed value** (`spec.md` §1.1): every copy retains the view
+(`wrc` += 1), every destruction releases it — struct fields and
+captures of view type ride the ordinary drop walkers — so
+reclamation (rc and wrc both 0) is real: no block is ever
+leaked by having been observed. weak values are not
+comparable; compare the results of `get()`. weak views are never
+comparable, never hashable, never printable, and accept no impls —
+locked (§10, §15, §16).
 
 ## 10. The `==` comparability law
 
-`==`/`!=` require both sides the same type, and that type comparable:
+`==`/`!=` require both sides the same type, and that type
+comparable:
 
 | type            | compares by                     |
 | --------------- | ------------------------------- |
 | bool, integers, floats | value (`NaN != NaN`)      |
 | string          | content (bytes)                 |
-| `*T`            | identity (same object)          |
-| enums           | tag, then payload element-wise (the Eq default) |
-| structs         | element-wise (the Eq default)   |
-| `Option[T]`     | constructor, then payload       |
+| enums           | tag, then payload slots as if by `==` (the Eq default) |
+| structs         | slotwise, each slot as if by `==` (the Eq default) |
 
-On user structs and enums the element-wise default holds until an
-`impl Eq for T` exists in the type's home module — then the trait's
-`eq` **replaces** the default entirely (§15). Cyclic data (through user `eq` impls as much
-as the defaults) recurses and ends in a **stack-overflow panic** —
-documented, not detected.
+Every comparison is Eq: reference-typed slots dispatch that slot
+type's `eq` — the default recurses structurally; a home-module
+`impl Eq for T` **replaces** the default entirely (§15). `!=` is
+always `!(==)` — never independently implementable.
+
+**Aggregates compare slot by slot under one law, struct and enum
+alike.** A slot (field or payload) of slice, `fn`, or `Result`
+type **disables the default entirely**: `==`/`hash` on the
+aggregate is a compile error naming the slot until the type's
+home module supplies `impl Eq`/`impl Hash` — a prelude type's
+home is the prelude, so the error is permanent there (std
+containers live on the user side of this rule — a buffer slice
+is never comparable, so `Vec` implements its own). A `weak[T]`
+slot **never participates and never disables**: weak is
+invisible to the default equality and hash — two objects
+differing only in their weak slots are equal and hash
+identically (the byte law folds exactly what `==` compares).
+
+On user structs and enums the element-wise default holds until the
+impl exists.
+
+**The defaults are total over acyclic data.** `==` and `hash`
+terminate on every acyclic instance, at any depth and with any
+amount of sharing: a copy equals its original and hashes
+identically — sharing never influences a result. The walkers are
+iterative — comparison depth never consumes the call stack — and
+may key internal memo tables on placement, but addresses never
+enter a result (`spec.md` §8). `x == x` is `true` on acyclic data.
+
+**Strong cycles are a named panic.** A reference cycle reachable
+through compared slots — only user struct references qualify; no
+builtin cycles on its own, and slice, `Result`, and `weak` slots
+are never traversed — meets a defined panic at the walker's cycle
+check: `eq cycle`, `hash cycle` (`spec.md` §3). The blessed cyclic
+shape needs no impl: break the back-edge with `weak` and the
+comparison never traverses the cycle at all. When a cyclic
+structure must compare equal to itself, carry a unique-id field
+and `impl Eq`/`impl Hash` on it. Recursion inside a **user**
+`eq`/`hash` impl is the impl's own law — unbounded user recursion
+meets the general stack-overflow panic (`spec.md` §3), and `lt` is
+always user-written (§15: no default ordering).
+
+The language defines **no built-in identity comparison**, and no
+address values: addresses never participate in `==`, hash, or any
+observable behavior (`spec.md` §8). What is forbidden is the
+address, not the semantics — programs needing object identity
+attach a unique-id field and implement `Eq`/`Hash` on it.
 
 Never comparable — **locked, no impl can unlock them**: `fn` types,
-`dyn`, slices `[]T`, `Result[T, E]`.
+slices `[]T`, `weak[T]`, `Result[T, E]`. The lock binds those
+types themselves; an aggregate containing one is not locked — its
+default is disabled (above) until its own home-module impl
+exists.
 
-## 11. Everything is a value type
+## 11. Values and references
 
-No moves, no borrows, no address-of (`&x` does not exist; `new` is
-the only heap operator). Assignment and argument passing copy the
-value; copies of managed values (pointers, strings, slices, dyn)
-retain per the memory law (`spec.md` §1). Structs and enums are
-values (inline storage); `*T` boxes them.
+Scalars, bools, and enums are values: assignment and argument
+passing copy them. Struct objects are shared references: assignment
+and argument passing hand over the reference and retain (`spec.md`
+§1) — copies never duplicate the object. Strings and slices are
+handles — copied as references to the same data. There is no
+deep-copy operator: cloning a struct is a user-written constructor
+or method (a fresh `T { … }` built from its fields).
 
 Value semantics pin observable behavior, not the calling
-convention. Value parameters are immutable (§14) and `&x` does not
-exist, so no callee can observe whether it received a copy: an
-implementation may pass large aggregates by reference and
-materialize the copy only at a `mut` rebind.
+convention. Value parameters are immutable (§14), so no callee can
+observe whether it received a copy: an implementation may pass
+values by reference and materialize the copy only at a `mut`
+rebind; likewise it may place a non-escaping object in a frame slot
+or a heap block — placement is unobservable (`spec.md` §8).
 
 ## 12. `?` on Result/Option
 
@@ -186,8 +266,8 @@ sides the **same** type; the result is that type (comparisons yield
 (integer or float); `!` is bool-not; `~` is integer bitwise-not —
 one operator, one meaning, no conversions.
 
-Comparisons on user types resolve through the operator traits (§15):
-`==`/`!=` through `Eq` (slotwise default, impl overrides);
+Comparisons on user types resolve through the operator traits (§10,
+§15): `==`/`!=` through `Eq` (slotwise default, impl overrides);
 `<`/`<=`/`>`/`>=` through `Ord` (explicit impl only). Integer
 semantics (wrap, `MIN / -1 = MIN`, `/0 %0` panic, shifts mask by the
 left width) and float semantics (IEEE-754, `/0.0` = inf) are
@@ -195,14 +275,20 @@ left width) and float semantics (IEEE-754, `/0.0` = inf) are
 
 ## 14. The mut view
 
-Assignment through a handle binding — field stores, slice-element
-stores, `mut`-receiver method calls — requires the binding to be
-`mut`; a call-site argument marker pairs with a `mut` parameter in
-both directions. `mut` is permission, never representation: copying,
-retain/release, and layout are unchanged. The view is shallow: a
-handle copied out of a non-`mut` binding is governed by its own
-binding's `mut`. Value parameters carry no `mut`; the body rebinds
-with `let mut p = p;` to mutate its copy.
+Assignment through a handle binding — field stores through struct
+references, slice-element stores, `mut`-receiver method calls —
+requires the binding to be `mut`; a call-site argument marker pairs
+with a `mut` parameter in both directions. Handles: struct
+references, `[]T`, `string`; values (scalars, enums) carry no
+`mut`; `weak[T]` and fn values are managed but not handles
+(`spec.md` §1.1's two axes) — they carry no `mut` parameters or
+receivers either (nothing to store through), while a `let mut`
+binding of either is as legal as any rebindable binding.
+`mut` is permission, never representation: copying, retain/release,
+and layout are unchanged. The view is shallow: a handle copied out
+of a non-`mut` binding is governed by its own binding's `mut`. Value
+parameters are immutable; the body rebinds with `let mut p = p;` to
+mutate its copy.
 
 ## 15. The operator traits — Eq, Ord, Hash
 
@@ -226,27 +312,30 @@ the operators. On top of the §4 satisfaction law they carry four
 pinned rules, all checked at declaration:
 
 - **Struct/enum targets only.** An impl of an operator trait may
-  target only a user struct or enum. Builtins and pointer types
-  compare by direct emission and never consult the traits, so such
-  an impl could never be observed by the operators while still
-  satisfying bounds — a dead door the law closes.
-- **Home module only.** The impl must live in the target type's
-  home module. `==` semantics are a property of the type, identical
-  in every module, independent of imports.
+  target only a user struct or enum. Builtins satisfy the operator
+  traits natively (§4) and their operators are locked to direct
+  emission, so a builtin-targeting impl could never be observed by
+  the operators while still satisfying bounds — a dead door the law
+  closes.
+- **Home module only.** The impl must live in the target type's home
+  module. `==` semantics are a property of the type, identical in
+  every module, independent of imports.
 - **Sealed signatures.** `eq`, `lt`, and `hash` with the operator
-  shapes (`(T, T) -> bool`, `(T) -> u64`) may be declared only as
-  members of the matching operator-trait impl in the type's home
-  module. As a result `a == b`, `a.eq(b)`, bound dispatch, and
-  `dyn Eq` all name the same function — there is no second `eq`
-  they could diverge to.
+  shapes (`(T, T) -> bool`, `(T) -> u64`) may be declared in
+  exactly two places: the prelude's own operator-trait
+  declarations (which anchor the shapes) and, as members, the
+  matching operator-trait impl in the target's home module.
+  Nowhere else — in particular a user trait may not declare a
+  member with an operator shape, with or without a default body:
+  the trait could never be satisfied, since its impl's `eq` would
+  violate the seal — a dead door the law closes at the
+  declaration. As a result `a == b`, `a.eq(b)`, and bound dispatch
+  all name the same function — there is no second `eq` they could
+  diverge to.
 - **Ord requires Eq.** `impl Ord for T` requires `impl Eq for T`
   in the same module: the derived orderings (below) are sound only
   when `lt` and `eq` agree. The language pins this single edge
   rather than growing a supertrait mechanism.
-
-Builtins and `*T` satisfy the operator-trait bounds **natively**
-wherever the corresponding operator exists (the never-list below
-excluded) — no impl blocks exist for them and none are needed.
 
 ### The contract
 
@@ -259,7 +348,10 @@ The compiler enforces shapes; the meanings are law:
 - `hash` must agree with `eq`: `a == b` implies
   `hash(a) == hash(b)`. An `impl Eq` **retires the default hash**:
   while the impl exists without an `impl Hash`, hashing `T` is a
-  compile error — the default folds every slot, the impl need not.
+  compile error. The retire law is this congruence guarded: the
+  default hash folds exactly the values the default `==` compares,
+  so an `eq` that redefines equality would silently break
+  hash-based containers while the default hash lives on.
 
 Violating the contract is a programming error the compiler does not
 detect. **IEEE exception**: builtin float `==` is IEEE-754
@@ -272,8 +364,9 @@ the exception.
 - `==`/`!=` on user structs and enums resolve to the slotwise
   element-wise default until the home module's `impl Eq for T`
   exists; the impl's `eq` then replaces the default entirely
-  (never merges). `!=` is always `!(==)` — never independently
-  implementable.
+  (never merges) — and where §10 has disabled the default (a
+  never-comparable slot), the impl is the only route to `==`.
+  `!=` is always `!(==)` — never independently implementable.
 - `<`/`<=`/`>`/`>=` exist on a user type **only** through
   `impl Ord for T` — no lexicographic auto-derive. `a < b` calls
   `lt(a, b)`; the rest derive: `a > b` is `lt(b, a)`, `a <= b` is
@@ -281,22 +374,141 @@ the exception.
 - The default `hash` folds the same values the `==` law compares:
   64-bit FNV-1a (offset basis `0xcbf29ce484222325`,
   prime `0x100000001b3`) over the slots in declaration order —
-  string = content bytes; `*T` = the 32-bit address little-endian;
   integers = little-endian bit patterns; **floats are normalized
   (`-0.0` folds as `+0.0`) then taken as little-endian bit
-  patterns** (`f32` 4 bytes, `f64` 8); bool = one byte; enums = tag
-  (`i32` little-endian) then payload slots; `Option[T]` =
-  constructor then payload. The byte law is pinned because hash
-  values are behavior, and behavior must be identical across
-  compilers.
+  patterns** (`f32` 4 bytes, `f64` 8); bool = one byte; string =
+  content bytes; a struct-reference slot folds the referenced
+  object's hash — recursively, the same values its `Eq` compares;
+  enums = tag (`i32` little-endian) then payload slots; `Option[T]` =
+  constructor then payload. Addresses are never hashed. Cyclic data
+  meets the same defined `hash cycle` panic as `==` does `eq cycle`
+  — the §10 cycle law covers both; node-memoized recomputation is
+  invisible (a shared slot folds the same subhash it would
+  recompute). The byte law
+  is pinned because hash values are behavior, and behavior must be
+  identical across compilers.
 
-**The never-list is locked**: `fn` types, `dyn`, slices `[]T`,
-`Result[T, E]` are never comparable and never hashable, and no impl
-can unlock them. The `==` operator never applies to `dyn` — though a
-`dyn Eq` value dispatches `.eq(...)` virtually like any trait method;
-there is no separate dyn mechanism for operators.
+**The never-list is locked**: `fn` types, slices `[]T`, `weak[T]`,
+and `Result[T, E]` are never comparable and never hashable, and no
+impl can unlock them.
 
-Coherence and bounds follow §4–§8 unchanged: impls of user traits
-in any module, ambiguity of two visible satisfying impls named at
-the use site, `[T: Eq]`/`[T: Ord]`/`[T: Hash]` as ordinary §8
-bounds with static dispatch.
+Bounds follow §4–§8 unchanged: `[T: Eq]`/`[T: Ord]`/`[T: Hash]` as
+ordinary §8 bounds with static dispatch.
+
+## 16. Show — the printing trait
+
+```
+trait Show { fn to_str(self) -> string }
+```
+
+A prelude trait, addressed by identity against the prelude like the
+operator traits.
+
+- **Builtins satisfy `Show` natively** (§4): integers, floats,
+  bools, and string print directly (`string.to_str` is the value
+  itself); no impl blocks exist for them and none are allowed.
+- **User structs and enums** satisfy `Show` via `impl Show for T` —
+  any module; collisions and ambiguity per §4/§6. The impl's
+  receiver follows the target's kind: a reference for structs, the
+  value for enums. Unlike the operator traits, Show impls are not
+  home-module-bound: `to_str` is presentation, not semantics. A
+  program sees exactly one impl per site (collisions are §4/§6
+  errors), so output is deterministic per program — but a type's
+  printed form is not a universal property, whereas its `==`
+  semantics are (§15 pins those in the home module because equality
+  feeds hashing and program logic in every module).
+- `printf`/`eprintf`/`format` placeholders accept exactly: the text
+  kinds, and types with a visible `impl Show` — routed through the
+  impl's `to_str`. `Option`/`Result`, slices, `weak`, and `fn`
+  types are **never printable** — locked, no impl unlocks them.
+- `to_str` may also be called directly as an ordinary method
+  wherever the trait is visible.
+
+## 17. Expression and block values; the definite-exit law
+
+**Every block has a value** (`syntax.md` §5): the optional final
+expression is the block's value; without one it is **unit**.
+
+**Unit** is the type of nothing-at-all. It has no name and no
+syntax — it is the return type of every function and closure
+declared without `-> T` ("void" in these documents means unit);
+it cannot be bound, passed, stored, or used as a type argument (a
+`let`, parameter, field, or argument position of unit type is a
+compile error); and it is always discardable — an expression
+statement throws any value away.
+
+Values compose:
+
+- `if`/`match` in expression position unify their arms; an arm's
+  value is the expression's value or its block's value (literals
+  adapt per §1); an `if` expression requires `else`.
+- A `loop`/`while` that completes has unit value; `break`/
+  `continue` carry no value in 0.1.0. A `loop` with no `break`
+  targeting it never completes — it is a **diverging expression**;
+  a loop containing any break may complete, and is conservatively
+  treated as completing.
+- A block that never reaches its end never yields: it is a
+  diverging expression usable as any type.
+
+**Divergence.** The primitive diverging expression is `panic(e)`
+(`syntax.md` §6.6): it never yields, is legal wherever an
+expression is expected, and does not constrain unification.
+Derived divergence: an if/match whose arms all diverge, a unary
+expression over a diverging operand, a break-free `loop`, a block
+whose tail diverges or whose end is unreachable. `e?` is not
+divergence: it yields `T` or propagates (§12). Note what is *not*
+an expression: `return`, `break`, `continue`, `let`, assignments,
+and `defer` are statements.
+
+**The definite-exit law.** The end of a function body must not
+complete without a value. Define **never continues** over
+statements — a statement never continues when execution cannot
+proceed past it:
+
+- `return e;` / `return;` never continues.
+- A statement that always evaluates a diverging expression
+  never continues: the expression statement `panic(e);`, a `let`
+  or assignment whose right side is `panic(e)`.
+- `if`/`else` never continues iff both branches never continue;
+  an `if` without `else` always continues. (A branch is a block —
+  the block predicate is defined below.)
+- `match` never continues iff it is exhaustive and every arm
+  never continues: an expression arm does when it is a diverging
+  expression, a block arm when its block never continues.
+- `loop` never continues iff no `break` targeting it is lexically
+  inside it — a break-free loop never completes, and any break,
+  even a conditional one (`loop { if c { break; } }`), makes the
+  loop conservatively continue (it may spin forever and yet be
+  escaped; reachability of the break is not analyzed). `while`
+  always continues — its condition may be false on the first
+  check.
+- Every other statement — `defer`, plain assignments, `let` with
+  `?` (propagation is conditional), expression statements —
+  continues.
+
+A block **never continues** when its end is unreachable or its
+tail expression diverges; its end is unreachable iff some
+statement in it never continues (verified recursively through
+nested blocks and arms; statements after such a statement are
+still checked, though unreachable). A function body is well-typed
+when its tail expression has the declared return type, or the body
+diverges (divergent tail, or unreachable end). Falling off the end
+of a non-unit function is a compile error; a unit function falls
+off normally.
+
+This — plus value receivers on generic enums (§4's generic impls
+over the prelude's enums) — is what lets the prelude define its
+accessors as ordinary rho source:
+
+```
+fn get(self) -> T {
+  match self {
+    Some(v) => v,
+    None    => panic("unwrap on empty"),
+  }
+}
+```
+
+That is `Option[T].get`; `get_or`, `Result.unwrap`, and
+`unwrap_or` are the same shape. No intrinsic anchors exist for
+them: the `intrinsics.` window stays closed to control flow.

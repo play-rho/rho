@@ -6,11 +6,19 @@ manager, the LSP, the editor/site plugins — each with goal,
 dependencies, shape, and acceptance law. Nothing here starts before
 its dependencies close.
 
-**Version policy.** The language and toolchain freeze at 0.1.0 — one
-version, no evolution. Published artifacts *of* the toolchain carry
-their own independent semver; a package release never retags the
-compiler, and every artifact pins the exact compiler generation it
-was built from.
+**Version policy.** 0.1.0 tags when boot is complete and freezes
+the language surface. 0.1.x is standard-library completion only —
+additive; boot takes bug fixes and std's kernel-mechanism surface,
+never language law. 0.2.0 is self-hosting: the compiler rewritten in
+strictly 0.1.0 rho, compiled by boot to one wasm module, with
+`rho-boot` released prebuilt for darwin/aarch64, linux/arm64, and
+linux/amd64 (macOS is aarch64-only). boot then retires to the
+reference compiler and trust root; language evolution (0.2+) happens
+only on the self-hosted compiler, and the differential floor keeps
+every 0.1.0 program behaving identically under both. Published
+artifacts *of* the toolchain carry their own independent semver; a
+package release never retags the compiler, and every artifact pins
+the exact compiler generation it was built from.
 
 ## 1. rho-pkg
 
@@ -18,8 +26,9 @@ was built from.
 law: a package is a directory behind a `lib.rho` facade; `std` stays
 reserved.
 
-**Depends on.** boot complete (TODO Phase B) — the verbs fetch, pin,
-and lay out trees that `rho build` already consumes.
+**Depends on.** Phase H green (0.2.x) — 0.1.x is standard-library
+completion only (spec §10). The verbs fetch, pin, and lay out trees
+that `rho build` already consumes.
 
 **Shape.** `rho pkg init|add|install|lock|vendor|build` (+ the
 `rho-pkg` binary alias): a `rho.toml` manifest, a deterministic
@@ -38,7 +47,8 @@ diagnostics with exit 2.
 one language service, many editors — plus style hints (a `mut` view
 never written through is a hint, never an error).
 
-**Depends on.** The 0.1.0 freeze: an LSP on a moving grammar is
+**Depends on.** The frozen grammar (0.1.0) and the 0.2.x window
+(0.1.x is stdlib-only, spec §10): an LSP on a moving grammar is
 rework as a service.
 
 **Shape.** A server wrapping the compiler's check layer (the same

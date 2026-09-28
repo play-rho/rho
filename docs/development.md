@@ -8,21 +8,25 @@ Commands, layout, and pipelines for working on rho itself.
 make                # build boot (build/rho) — clang, C11, -Wall -Wextra -Werror
 make test           # selftest + suites + corpus (the gate, once wired)
 
-./build/rho build <file.rho> -o out.wasm [--set name=value] [-g] [--emit-wat]
+./build/rho build <file.rho> -o out.wasm [--set name=value] [-g (B8.3)] [--emit-wat (B8.3)]
 ./build/rho run   <file.rho> [--set name=value]
-./build/rho check <file.rho> [--set name=value]
-./build/rho fmt   <file.rho>
-./build/rho test  <path>… [filter]
-./build/rho dump-ast <file.rho>
+./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens (H0.1)] [--dump-types (H0.1)]
+./build/rho fmt   <file.rho>                     # B8.1
+./build/rho test  <path>… [filter]               # B8.2
 ```
 
 `build` writes the wasm binary directly (boot's own serializer); with
-`--emit-wat` it also writes the WAT text form beside the output.
-`run` and `test` execute the produced module **in boot's own
+`--emit-wat` it also writes the WAT text form beside the output
+(B8.3). `run` and `test` execute the produced module **in boot's own
 in-process wasm interpreter** — no external runtime on any default
-path. Executable outputs go through a temp file + rename.
+path. Executable outputs go through a temp file + rename. Unknown
+flags and malformed invocations refuse with exit 2 — nothing is
+silently swallowed.
 
 ## Layout
+
+The restarted `master` carries documentation first; each directory
+below arrives with the wave that builds it.
 
 | path             | what                                              |
 | ---------------- | ------------------------------------------------- |
@@ -30,11 +34,11 @@ path. Executable outputs go through a temp file + rename.
 | `boot/include/`  | headers: rho.h (shared), ast.h, …                 |
 | `boot/src/`      | compilation units, split under the 2000-line law  |
 | `spec/`          | the language law                                  |
-| `corpus/`        | behavioral corpus (programs + goldens)            |
 | `std/`           | standard packages (reserved directory)            |
-| `libs/`          | the self-hosted compiler (rho source)             |
 | `tests/`         | suites + runners                                  |
-| `tools/`         | gate.sh and helpers                               |
+| `tools/`         | gate.sh and helpers (planned: B9.3)                |
+| `corpus/`        | behavioral corpus (programs + goldens; B9.x)      |
+| `libs/`          | the self-hosted compiler (rho source; Phase H)    |
 
 ## Testing law
 
@@ -44,6 +48,11 @@ path. Executable outputs go through a temp file + rename.
 - Diagnostic fixtures carry `// expect:` substrings; the harness
   checks both the failure and the message.
 - Every runner is time-capped; no unbounded waits.
+- The gate keeps two **external legs** once B9.3 wires it:
+  `wasm-validate` over every emitted binary and a `wasmtime` run
+  of the corpus — the in-process interpreter is lenient by design,
+  and these legs are what catches illegal wasm. Both tools are
+  required development dependencies.
 - Determinism: rebuilding the same input twice must produce
   byte-identical output — the gate pins it.
 

@@ -1,32 +1,15 @@
 # rho — top-level build
 #
-# boot is the C seed compiler. Everything else is built by boot.
+# boot is the C seed compiler. Its sources land with B0.1 (see
+# TODO.md); until then this tree is documentation + spec only and
+# `make` refuses (exit 2) rather than pretending to build something.
 
-CC      := clang
-CFLAGS  := -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter
-BUILD   := build
+.PHONY: all test clean
 
-BOOT_SRC := $(wildcard boot/src/*.c)
-BOOT_OBJ := $(patsubst boot/src/%.c,$(BUILD)/%.o,$(BOOT_SRC))
-BOOT_HDR := $(wildcard boot/include/*.h)
+all:
+	@echo "make: nothing to build yet -- boot sources land with B0.1 (TODO.md)" >&2; exit 2
 
-.PHONY: all test selftest clean
-
-all: $(BUILD)/rho
-
-$(BUILD)/rho: $(BOOT_OBJ)
-	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -o $@ $(BOOT_OBJ)
-
-$(BUILD)/%.o: boot/src/%.c $(BOOT_HDR)
-	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -Iboot/include -c -o $@ $<
-
-selftest: $(BUILD)/rho
-	./$(BUILD)/rho --selftest
-
-test: selftest
-	./tests/run-tests.sh
+test: all
 
 clean:
-	rm -rf $(BUILD)
+	@true
