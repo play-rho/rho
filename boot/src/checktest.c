@@ -355,6 +355,138 @@ static void misc_laws(void) {
                 "unknown type 'Wat'");
 }
 
+
+// ---- B4.3: the mut view, captures, exhaustiveness, binder laws ------------------
+
+static void mut_view_law(void) {
+    Ck *ck = build_inner("mutok",
+        "struct Pt { x: i32 }\n"
+        "fn Pt.set(mut self, v: i32) { self.x = v; return; }\n"
+        "fn app(mut s: []i32) { s[0] = 1; return; }\n"
+        "fn main() {\n"
+        "  let mut p = Pt { x: 1 };\n"
+        "  p.x = 2;\n"
+        "  p.set(3);\n"
+        "  let mut v = [1, 2];\n"
+        "  v[1] = 9;\n"
+        "  let mut q = p;\n"
+        "  q = p;\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("mut-imm",
+        "struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; p.x = 2; return; }\n",
+                "requires a mut binding");
+    expect_fail("mut-recv",
+        "struct Pt { x: i32 }\n"
+        "fn Pt.set(mut self) { return; }\n"
+        "fn main() { let p = Pt { x: 1 }; p.set(); return; }\n",
+                "takes a mut receiver");
+    expect_fail("mut-let-rebind",
+        "fn main() { let x = 1; x = 2; return; }\n",
+                "requires a mut binding");
+    expect_fail("mut-param-scalar",
+        "fn f(mut x: i32) { return; }\nfn main() { return; }\n",
+                "handles-only");
+    expect_fail("mut-param-enum",
+        "enum E { A }\nfn f(mut x: E) { return; }\nfn main() { return; }\n",
+                "handles-only");
+    expect_fail("mut-self-enum",
+        "enum E { A }\nfn E.bump(mut self) { return; }\nfn main() { return; }\n",
+                "needs a handle owner");
+}
+
+static void mut_markers_pair(void) {
+    Ck *ck = build_inner("markok",
+        "struct Pt { x: i32 }\n"
+        "fn Pt.set(mut self, v: i32) { self.x = v; return; }\n"
+        "fn take(mut s: []i32) { s[0] = 1; return; }\n"
+        "fn main() {\n"
+        "  let mut p = Pt { x: 1 };\n"
+        "  p.set(2);\n"
+        "  let mut v = [1];\n"
+        "  take(mut v);\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("mark-missing",
+        "fn take(mut s: []i32) { s[0] = 1; return; }\n"
+        "fn main() { let mut v = [1]; take(v); return; }\n",
+                "no overload of 'take' matches");
+    expect_fail("mark-extra",
+        "fn take(s: []i32) { return; }\n"
+        "fn main() { let mut v = [1]; take(mut v); return; }\n",
+                "no overload of 'take' matches");
+}
+
+static void captures_law(void) {
+    Ck *ck = build_inner("capok",
+        "struct Pt { x: i32 }\n"
+        "fn main() {\n"
+        "  let a = 1;\n"
+        "  let s = \"txt\";\n"
+        "  let mut p = Pt { x: 1 };\n"
+        "  let f = fn() -> i32 { p.x };\n"       // managed capture: legal
+        "  let g = fn() -> i32 { a };\n"          // value copy: legal
+        "  let h = fn() -> string { s };\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("cap-mut-value",
+        "fn main() { let mut n = 1; let f = fn() -> i32 { n }; return; }\n",
+                "cannot capture the mut value binding");
+}
+
+static void exhaustiveness_law(void) {
+    Ck *ck = build_inner("exh-ok",
+        "enum E { A, B(i32), C { x: u32 } }\n"
+        "struct Pt { x: i32, s: string }\n"
+        "fn f(e: E, p: Pt, n: i32, b: bool) -> i32 {\n"
+        "  let a = match e { E.A => 0, E.B(v) => v, E.C { x } => x as i32, };\n"
+        "  let b2 = match b { true => 1, false => 0, };\n"
+        "  let c = match n { 0 => a, _ => b2, };\n"
+        "  let d = match p { _ => c, };\n"
+        "  return d;\n"
+        "}\n"
+        "fn g(p: Pt) -> i32 { return match p { Pt { x: x, s: _ } => x, }; }\n"
+        "fn main() { return; }\n");
+    T_CHECK(ck != NULL);
+    expect_fail("exh-miss-variant",
+        "enum E { A, B }\nfn f(e: E) -> i32 { return match e { E.A => 0, }; }\n"
+        "fn main() { return; }\n",
+                "variant 'B' uncovered");
+    expect_fail("exh-int",
+        "fn f(n: i32) -> i32 { return match n { 0 => 0, 1 => 1, }; }\n"
+        "fn main() { return; }\n",
+                "needs a '_' arm");
+    // a guarded wildcard alone never closes; an unguarded one does
+    Ck *ck3 = build_inner("exh-guard-ok",
+        "fn f(n: i32) -> i32 { return match n { _ if n > 0 => 0, _ => 1, }; }\n"
+        "fn main() { return; }\n");
+    T_CHECK(ck3 != NULL);
+    expect_fail("exh-bool",
+        "fn f(b: bool) -> i32 { return match b { true => 0, }; }\n"
+        "fn main() { return; }\n",
+                "both 'true' and 'false'");
+}
+
+static void binder_laws(void) {
+    expect_fail("dup-binder",
+        "struct Pt { x: i32, y: i32 }\n"
+        "fn f(p: Pt) -> i32 { return match p { Pt { x: a, y: a } => a, }; }\n"
+        "fn main() { return; }\n",
+                "appears twice");
+    expect_fail("or-set",
+        "enum E { A(i32), B(i32, i32) }\n"
+        "fn f(e: E) -> i32 { return match e { E.A(v) | E.B(v, w) => v, }; }\n"
+        "fn main() { return; }\n",
+                "same names");
+    expect_fail("pat-form",
+        "enum E { A }\nfn f(e: E) -> i32 { return match e { E.A() => 0, }; }\n"
+        "fn main() { return; }\n",
+                "the pattern gives");
+}
+
 static Test tests[] = {
     { "prelude_identity", prelude_identity },
     { "duplicate_type_refused", duplicate_type_refused },
@@ -371,6 +503,11 @@ static Test tests[] = {
     { "methods_fields", methods_fields },
     { "scopes_and_patterns", scopes_and_patterns },
     { "misc_laws", misc_laws },
+    { "mut_view_law", mut_view_law },
+    { "mut_markers_pair", mut_markers_pair },
+    { "captures_law", captures_law },
+    { "exhaustiveness_law", exhaustiveness_law },
+    { "binder_laws", binder_laws },
     { 0, 0 },
 };
 

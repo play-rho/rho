@@ -207,7 +207,7 @@ units), split so no file exceeds 2000 lines.
       diverging arms exempt; the definite-exit law: `return`,
       always-evaluated `panic(e)`, both-branch ifs, exhaustive
       matches, break-free loops).
-- [ ] **B4.3** Checker III — the mut view law (§14: stores through
+- [x] **B4.3** Checker III — the mut view law (§14: stores through
       handles — struct references, slices, strings; mut receivers;
       marker pairing both directions; `let mut p = p;` rebind
       idiom), closure capture law (any binding captureable: value

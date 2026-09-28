@@ -91,10 +91,12 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
         bool ok = true;
         for (usize a = 0; a < nargs && ok; a++) {
             Ty *t = NULL;
-            // self is not in the call's argument list
             Param *pa = &fn->u.fn.params[a];
             Ty *want = pa->ty;
             if (!arg_matches(c, args[a], want ? want : ty_err(), &t)) ok = false;
+            // mut markers pair in both directions (§14)
+            bool marked = arg_mut && arg_mut[a];
+            if (marked != pa->is_mut) ok = false;
         }
         if (ok) {
             hit = &cands[i];
@@ -342,10 +344,15 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     }
     s->fn = hit->fn;
     s->home = hit->home;
+    ck_recv_mut_law(c, e->u.method.recv, e, hit->fn);
     return sem_set(e, hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit())->ty;
 }
 
-// ---- patterns: bindings (exhaustiveness and form laws ride B4.3) --------------------
+// ---- patterns: bindings + the B4.3 laws ---------------------------------------------
+
+static void check_binder_laws(Ck *c, Node *p);
+static void check_pattern_form(Ck *c, Node *p, VariantDef *v);
+static void check_exhaustive(Ck *c, Node *e, Ty *sc);
 
 static void bind_pattern(Ck *c, Node *p, Ty *t) {
     if (!p) return;
@@ -389,6 +396,7 @@ static void bind_pattern(Ck *c, Node *p, Ty *t) {
         Sem *s = sem_of(p);
         s->variant = v;
         s->enum_decl = en;
+        check_pattern_form(c, p, v);
         if (v->form == 1 && p->u.pat_var.form == 1) {
             if (ALEN(p->u.pat_var.pats) != ALEN(v->tuple_tys)) {
                 diag_err(p->span, "variant '%s' takes %zu payload(s), pattern "
@@ -453,6 +461,8 @@ static void bind_pattern(Ck *c, Node *p, Ty *t) {
 Ty *ck_match(Ck *c, Node *e, Ty *want) {
     Sem *s = sem_of(e);
     Ty *sc = ck_expr(c, e->u.match_.scrutinee, NULL);
+    for (usize i = 0; i < ALEN(e->u.match_.arms); i++)
+        check_binder_laws(c, e->u.match_.arms[i]->u.arm.pat);
     for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
         Node *arm = e->u.match_.arms[i];
         Local *saved = c->cur->locals;
@@ -490,6 +500,7 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
         s->diverges = true;
         return ty_err();
     }
+    check_exhaustive(c, e, sc);
     return u ? u : ty_unit();
 }
 
@@ -523,6 +534,7 @@ static void ck_stmt(Ck *c, Node *s) {
         return;
     }
     case ND_ASSIGN: {
+        ck_assign_mut_law(c, s);
         // lvalue type
         Node *lhs = s->u.assign.lhs;
         Ty *lt = ck_expr(c, lhs, NULL);
@@ -724,15 +736,23 @@ bool loop_has_break(Node *loop) {
 
 static void collect_labels_walk(Node *n, Sym **labels);
 
-void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params) {
+void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
+                bool inherit_locals) {
     CkFn cf;
     memset(&cf, 0, sizeof cf);
     cf.fn = fn;
     cf.ret = ret;
     CkFn *saved = c->cur;
     c->cur = &cf;
-    c->cur->labels = NULL;
-    collect_labels_walk(fn->u.fn.body, &c->cur->labels);
+    if (inherit_locals) {
+        // closures see the enclosing chain (through the capture frame)
+        cf.locals = saved->locals;
+        cf.labels = saved->labels;
+        cf.closure = fn;
+    } else {
+        c->cur->labels = NULL;
+        collect_labels_walk(fn->u.fn.body, &c->cur->labels);
+    }
 
     for (usize i = 0; i < ALEN(params); i++) {
         Ty *t = param_tys ? param_tys[i] : params[i].ty;
@@ -777,4 +797,300 @@ static void collect_labels_walk(Node *n, Sym **labels) {
             collect_labels_walk(n->u.match_.arms[i]->u.arm.body, labels);
         return;
     }
+}
+
+// ---- B4.3: the mut view law (§14) ----------------------------------------------
+//
+// Stores go through handles (struct references, slices, strings) and
+// require the ROOT binding to be mut; the view is shallow per binding.
+
+static Local *lvalue_root_local(Ck *c, Node *lhs, bool *through_handle) {
+    Node *n = lhs;
+    *through_handle = false;
+    while (n) {
+        switch (n->kind) {
+        case ND_PATH: {
+            if (ALEN(n->u.path.segs) != 1) return NULL;
+            Sem *r = ck_resolve_path(c, c->cur_mod, n->u.path.segs);
+            if (r && r->local) return r->loc;
+            return NULL;
+        }
+        case ND_FIELD:
+        case ND_INDEX:
+            *through_handle = true;
+            n = n->kind == ND_FIELD ? n->u.field.recv : n->u.index.recv;
+            continue;
+        default:
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+void ck_assign_mut_law(Ck *c, Node *s) {
+    bool through = false;
+    Local *root = lvalue_root_local(c, s->u.assign.lhs, &through);
+    if (root && !root->is_mut) {
+        diag_err(s->u.assign.lhs->span,
+                 "storing through '%s' requires a mut binding "
+                 "('let mut' or a mut parameter)", sym_str(root->name));
+    }
+}
+
+// A receiver used for a mut-self method must itself be mut.
+void ck_recv_mut_law(Ck *c, Node *recv, Node *method_call, Node *fn) {
+    if (!ALEN(fn->u.fn.params)) return;
+    Param *self = &fn->u.fn.params[0];
+    if (!self->is_mut) return;
+    bool through = false;
+    Local *root = lvalue_root_local(c, recv, &through);
+    (void)through;
+    if (root && !root->is_mut) {
+        diag_err(method_call->span,
+                 "'%s' takes a mut receiver; the binding '%s' is not mut",
+                 fn_display_name(fn), sym_str(root->name));
+    }
+}
+
+bool ck_is_handle_ty(Ty *t) {
+    if (!t) return false;
+    if (t->kind == TY_SLICE || t->kind == TY_STRING) return true;
+    if (t->kind == TY_APP) {
+        // struct references only — enum types are values
+        return true;   // refined by the caller against the decl kind
+    }
+    return false;
+}
+
+bool ck_handle_ty(Ck *c, Ty *t) {
+    if (!t) return true;   // bare self: the owner decides (struct -> handle)
+    if (t->kind == TY_SLICE || t->kind == TY_STRING) return true;
+    if (t->kind == TY_APP) {
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+        return ts && ts->decl->kind == ND_STRUCT;
+    }
+    return false;
+}
+
+
+// ---- B4.3: closure captures (§6.4) --------------------------------------------
+//
+// Any binding may be captured. Value locals capture by copy — a mut
+// value capture is refused (two live paths to one mutable value);
+// managed locals of all five kinds capture as shared views.
+
+void ck_note_capture(Ck *c, Local *loc, Span sp) {
+    if (!c->cur || !c->cur->closure) return;
+    Sem *cs = sem_of(c->cur->closure);
+    for (usize i = 0; i < ALEN(cs->captures); i++)
+        if (cs->captures[i] == loc) return;   // already recorded
+    bool managed = loc->ty && (loc->ty->kind == TY_STRING
+                               || loc->ty->kind == TY_SLICE
+                               || loc->ty->kind == TY_WEAK
+                               || loc->ty->kind == TY_FN);
+    if (!managed && loc->ty && loc->ty->kind == TY_APP) {
+        // struct references are managed; enums are values
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, loc->ty->u.app.name);
+        managed = ts && ts->decl->kind == ND_STRUCT;
+    }
+    if (!managed && loc->is_mut) {
+        diag_err(sp, "cannot capture the mut value binding '%s' — "
+                 "rebind with a fresh 'let' first", sym_str(loc->name));
+        return;
+    }
+    APUSH(cs->captures, loc);
+}
+
+
+// ---- B4.3: binder laws and exhaustiveness (§7) -----------------------------------
+
+typedef struct { Sym name; u32 count; } BindCount;
+
+static void count_binders(Node *p, BindCount **acc) {
+    if (!p) return;
+    switch (p->kind) {
+    case ND_PAT_BIND: {
+        for (usize i = 0; i < ALEN(*acc); i++)
+            if (sym_eq((*acc)[i].name, p->u.name)) {
+                (*acc)[i].count++;
+                return;
+            }
+        BindCount bc = { .name = p->u.name, .count = 1 };
+        APUSH(*acc, bc);
+        return;
+    }
+    case ND_PAT_VARIANT:
+        for (usize i = 0; i < ALEN(p->u.pat_var.pats); i++)
+            count_binders(p->u.pat_var.pats[i], acc);
+        return;
+    case ND_PAT_STRUCT:
+        for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++)
+            count_binders(p->u.pat_struct.fpats[i], acc);
+        return;
+    case ND_PAT_OR:
+        for (usize i = 0; i < ALEN(p->u.elems); i++)
+            count_binders(p->u.elems[i], acc);
+        return;
+    default:
+        return;
+    }
+}
+
+// The binder-name set of one pattern (duplicates collapsed).
+static Sym *binder_set(Node *p) {
+    BindCount *acc = NULL;
+    count_binders(p, &acc);
+    Sym *out = NULL;
+    for (usize i = 0; i < ALEN(acc); i++)
+        if (acc[i].count == 1) {
+            APUSH(out, acc[i].name);
+        }
+    return out;
+}
+
+static bool same_binder_set(Sym *a, Sym *b) {
+    if (ALEN(a) != ALEN(b)) return false;
+    for (usize i = 0; i < ALEN(a); i++) {
+        bool hit = false;
+        for (usize k = 0; k < ALEN(b); k++)
+            if (sym_eq(a[i], b[k])) hit = true;
+        if (!hit) return false;
+    }
+    return true;
+}
+
+static void check_binder_laws(Ck *c, Node *p) {
+    if (!p) return;
+    if (p->kind == ND_PAT_OR) {
+        Sym *ref = binder_set(p->u.elems[0]);
+        for (usize i = 1; i < ALEN(p->u.elems); i++) {
+            Sym *alt = binder_set(p->u.elems[i]);
+            if (!same_binder_set(ref, alt)) {
+                diag_err(p->u.elems[i]->span,
+                         "or-pattern alternatives must bind the same names");
+                c->ok = false;
+            }
+        }
+        return;
+    }
+    // duplicate binder within one alternative
+    BindCount *acc = NULL;
+    count_binders(p, &acc);
+    for (usize i = 0; i < ALEN(acc); i++)
+        if (acc[i].count > 1) {
+            diag_err(p->span, "binder '%s' appears twice in one pattern",
+                     sym_str(acc[i].name));
+            c->ok = false;
+        }
+}
+
+// Pattern-form law against the declared variant.
+static void check_pattern_form(Ck *c, Node *p, VariantDef *v) {
+    u8 got = p->u.pat_var.form;
+    if (got == 1 && ALEN(p->u.pat_var.pats) == 0) got = 3;   // `Name()` shape
+    bool ok = (got == v->form)
+              || (got == 3 && v->form == 0)   // `A()` tolerated once? NO — refuse
+              || false;
+    if (got == 3) ok = false;
+    if (!ok) {
+        const char *want = v->form == 0 ? "no payload"
+                          : v->form == 1 ? "tuple payload" : "named payload";
+        const char *have = got == 0 ? "no payload"
+                          : got == 1 ? "tuple payload"
+                          : got == 2 ? "named payload" : "empty parentheses";
+        diag_err(p->span, "variant '%s' declares %s; the pattern gives %s",
+                 sym_str(v->name), want, have);
+        c->ok = false;
+    }
+}
+
+// Exhaustiveness by scrutinee kind. Guards never close; refutable
+// arms never open coverage.
+static bool pattern_is_irrefutable_struct(Ck *c, Node *p, Ty *t);
+
+static bool field_pat_irrefutable(Ck *c, Node *sub) {
+    if (!sub) return false;
+    if (sub->kind == ND_PAT_WILD || sub->kind == ND_PAT_BIND) return true;
+    if (sub->kind == ND_PAT_STRUCT) return pattern_is_irrefutable_struct(c, sub, NULL);
+    return false;
+}
+
+static bool pattern_is_irrefutable_struct(Ck *c, Node *p, Ty *t) {
+    (void)c; (void)t;
+    if (!p || p->kind != ND_PAT_STRUCT) return false;
+    for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++)
+        if (!field_pat_irrefutable(c, p->u.pat_struct.fpats[i])) return false;
+    return true;
+}
+
+static void check_exhaustive(Ck *c, Node *e, Ty *sc) {
+    bool has_wild = false;
+    for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+        Node *arm = e->u.match_.arms[i];
+        if (arm->u.arm.pat->kind == ND_PAT_WILD && !arm->u.arm.guard)
+            has_wild = true;
+    }
+    if (has_wild) return;
+
+    if (sc->kind == TY_APP) {
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, sc->u.app.name);
+        if (ts && ts->decl->kind == ND_ENUM) {
+            Node *en = ts->decl;
+            for (usize v = 0; v < ALEN(en->u.enum_.variants); v++) {
+                Sym vname = en->u.enum_.variants[v].name;
+                bool covered = false;
+                for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+                    Node *arm = e->u.match_.arms[i];
+                    if (arm->u.arm.guard) continue;   // guards never close
+                    Node *p = arm->u.arm.pat;
+                    if (p->kind == ND_PAT_WILD) { covered = true; break; }
+                    if (p->kind != ND_PAT_VARIANT) continue;
+                    if (sym_eq(p->u.pat_var.segs[ALEN(p->u.pat_var.segs) - 1], vname))
+                        covered = true;
+                }
+                if (!covered) {
+                    diag_err(e->u.match_.scrutinee->span,
+                             "match is not exhaustive: variant '%s' uncovered "
+                             "(add it or '_')", sym_str(vname));
+                    c->ok = false;
+                }
+            }
+            return;
+        }
+        if (ts && ts->decl->kind == ND_STRUCT) {
+            // '_' (handled above) or one irrefutable struct-pattern arm
+            for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+                Node *arm = e->u.match_.arms[i];
+                if (arm->u.arm.guard) continue;
+                if (pattern_is_irrefutable_struct(c, arm->u.arm.pat, sc)) return;
+            }
+            diag_err(e->u.match_.scrutinee->span,
+                     "match on a struct needs '_' or an irrefutable "
+                     "struct-pattern arm");
+            c->ok = false;
+            return;
+        }
+    }
+    if (sc->kind == TY_BOOL) {
+        bool t = false, f = false;
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *arm = e->u.match_.arms[i];
+            if (arm->u.arm.guard || arm->u.arm.pat->kind != ND_PAT_LIT) continue;
+            Node *lit = arm->u.arm.pat->u.expr1;
+            if (lit->kind == ND_BOOL) {
+                if (lit->u.lit.bval) t = true;
+                else f = true;
+            }
+        }
+        if (!(t && f)) {
+            diag_err(e->u.match_.scrutinee->span,
+                     "match on bool needs both 'true' and 'false' (or '_')");
+            c->ok = false;
+        }
+        return;
+    }
+    // scalars and strings: no set of literal arms is exhaustive
+    diag_err(e->u.match_.scrutinee->span,
+             "match on '%s' needs a '_' arm", ty_fmt(sc));
+    c->ok = false;
 }

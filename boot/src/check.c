@@ -473,6 +473,41 @@ static void check_module_bodies(Ck *c, Module *m) {
                 c->ok = false;
                 continue;
             }
+            // §14: mut parameters and receivers are handles-only; an
+            // enum/builtin owner's bare `mut self` is refused (values)
+            TypeSym *owner_ts = NULL;
+            if (d->u.fn.owner.id)
+                owner_ts = ck_lookup_type(c, m, d->u.fn.owner);
+            for (usize p = 0; p < ALEN(d->u.fn.params); p++) {
+                Param *pa = &d->u.fn.params[p];
+                if (!pa->is_mut) continue;
+                if (!pa->ty) {
+                    // bare mut self: owner must be a struct
+                    if (owner_ts && owner_ts->decl->kind != ND_STRUCT) {
+                        diag_err(d->span, "a mut receiver needs a handle "
+                                 "owner; '%s' is a value type",
+                                 sym_str(d->u.fn.owner));
+                        c->ok = false;
+                    }
+                    continue;
+                }
+                if (pa->ty->kind == TY_APP) {
+                    TypeSym *ts = ck_lookup_type(c, m, pa->ty->u.app.name);
+                    if (ts && ts->decl->kind == ND_ENUM) {
+                        diag_err(d->span, "mut parameter '%s' is handles-only; "
+                                 "'%s' is a value — rebind with 'let mut'",
+                                 sym_str(pa->name), ty_fmt(pa->ty));
+                        c->ok = false;
+                    }
+                    continue;
+                }
+                if (!ck_handle_ty(c, pa->ty)) {
+                    diag_err(d->span, "mut parameter '%s' is handles-only "
+                             "('%s' carries no store-through view)",
+                             sym_str(pa->name), ty_fmt(pa->ty));
+                    c->ok = false;
+                }
+            }
             Ty **ps = NULL;
             for (usize p = 0; p < ALEN(d->u.fn.params); p++) {
                 Ty *t = d->u.fn.params[p].ty;
@@ -480,7 +515,7 @@ static void check_module_bodies(Ck *c, Module *m) {
                 APUSH(ps, t);
             }
             Ty *ret = d->u.fn.ret ? d->u.fn.ret : ty_unit();
-            ck_fn_body(c, d, ps, ret, d->u.fn.params);
+            ck_fn_body(c, d, ps, ret, d->u.fn.params, false);
         } else if (d->kind == ND_TEST) {
             CkFn cf;
             memset(&cf, 0, sizeof cf);

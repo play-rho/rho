@@ -16,6 +16,7 @@ typedef struct Sem {
     bool diverges;      // the expression never yields (§17)
     bool literal_consumer;   // a literal adapted to its consumer here
     char q_propagates;  // '?' channel: 'N' Option, 'E' Result
+    struct Local **captures;   // closure captures (outer bindings, in order)
     // resolution targets (whichever apply):
     Node *fn;           // resolved callee (calls / associated / methods)
     Node *item;         // resolved module item (consts, variants, fields)
@@ -69,6 +70,7 @@ typedef struct CkFn {
     Ty *ret;            // declared return (TY_UNIT when none)
     Local *locals;      // innermost-first chain (scope_marker frames)
     Sym *labels;        // this fn's loop labels
+    Node *closure;      // the closure whose body is under check (captures)
     Ty **tvars;         // the fn's own generic parameters as TY_VARs
     Sym *tvar_names;
     bool in_defer;
@@ -113,7 +115,11 @@ Ty *ck_match(Ck *c, Node *e, Ty *want);
 bool ck_never_continues(Ck *c, Node *stmt);   // §17 definite-exit
 bool ck_zero_safe(Ck *c, Ty *t);              // spec §1.3
 bool ck_q_channel_ok(Ck *c, Node *e, char kind);
-void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params);
+void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params, bool inherit_locals);
+void ck_assign_mut_law(Ck *c, Node *s);
+void ck_recv_mut_law(Ck *c, Node *recv, Node *call, Node *fn);
+bool ck_handle_ty(Ck *c, Ty *t);
+void ck_note_capture(Ck *c, struct Local *loc, Span sp);
 Sem *try_variant_path(Ck *c, Node *e);        // enum-ctor path resolution
 Sem *try_variant_method(Ck *c, Node *e);      // enum-ctor x.m(args) shape
 const char *fn_display_name(Node *fn);
