@@ -1,0 +1,65 @@
+// mods.h — the module system (B3.1/B3.2): one file = one module,
+// two lookup bases, std reserved, packages behind lib.rho facades,
+// use closures for the checker.
+//
+// Law (spec module-system): `use a.b.c` resolves against the user's
+// directory then the entry's; the final segment binds a module first
+// (file or package facade) and only then a public item; ambiguity
+// errors name both paths; interior files of a package are private to
+// it; subpackages are closed; `pub use` (facades only) is the
+// re-export monopoly; root consts have prelude status; `main` lives
+// only in the root module; BFS load with cycle detection.
+
+#ifndef MODS_H
+#define MODS_H
+
+#include "parse.h"
+
+typedef struct Module Module;
+typedef struct ModGraph ModGraph;
+
+typedef enum {
+    BIND_MODULE,   // a module binding (access stays qualified)
+    BIND_ITEM,     // a public item (used unqualified)
+} BindKind;
+
+typedef struct Binding {
+    BindKind kind;
+    Sym name;          // the binding name (as-name applied)
+    Module *m;         // BIND_MODULE: the target module
+    Node *item;        // BIND_ITEM: the declaration node
+    Module *home;      // BIND_ITEM: the item's home module
+} Binding;
+
+struct Module {
+    const char *path;      // file path as opened
+    const char *dir;       // containing directory
+    const char *pkg_dir;   // package directory (lib.rho owner); NULL if none
+    Sym name;              // file stem ("lib" for facades)
+    bool is_facade;
+    bool is_root;
+    ParsedFile *pf;
+    Map *items;            // own declarations: name string -> Node*
+    Map *imports;          // use bindings: name -> Binding*
+    Map *reexports;        // pub use bindings (facades): name -> Binding*
+    Module **closure;      // B3.2: transitive use closure (incl. self)
+    int load_state;        // 0 new, 1 visiting, 2 done
+};
+
+struct ModGraph {
+    Module *root;
+    Module **modules;      // BFS load order
+    Map *by_path;
+    bool ok;
+};
+
+// Load the module graph from an entry .rho file. Diagnostics record
+// refusals (ambiguity, privacy, cycles, missing files, main misuse);
+// `ok` is false when any did.
+ModGraph *mods_load(const char *entry_path);
+
+// The reserved std/ directory, resolved against the compiler
+// executable (deterministic — never the environment).
+const char *mods_std_dir(void);
+
+#endif // MODS_H

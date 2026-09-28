@@ -538,7 +538,7 @@ static void parse_errors(void) {
     parse_fail("fn f(x: i32) { let y: = x; }", "expected a type");
     parse_fail("fn f() { return }", "expected ';' after return");
     parse_fail("fn f() { x + ; }", "expected an expression");
-    parse_fail("pub impl Eq for X { }", "expected 'pub use'");
+    parse_fail("pub impl Eq for X { }", "'pub' does not apply to impl");
     parse_fail("use a..b;", "expected ';' after use");
 }
 

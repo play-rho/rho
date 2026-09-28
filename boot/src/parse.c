@@ -705,10 +705,8 @@ static void parse_decl(P *p, Node ***decls) {
     if (p_at(p, T_PUB)) {
         pub = true;
         p->pos++;
-        if (!p_at(p, T_USE)) {
-            p_err(p, "expected 'pub use' (only use declarations take 'pub' before the keyword)");
-            p->pos--;   // re-read as the declaration itself, unpubbed
-            pub = false;
+        if (p_at(p, T_IMPL) || p_at(p, T_EXTERN) || p_at(p, T_TEST)) {
+            p_err(p, "'pub' does not apply to %s", tok_str(p_kind(p)));
         }
     }
     switch (p_kind(p)) {
@@ -737,7 +735,6 @@ static void parse_decl(P *p, Node ***decls) {
         return;
     }
     case T_IMPL: {
-        if (pub) p_err(p, "impls are never pub");
         Node *n = parse_impl(p);
         APUSH(*decls, n);
         return;
@@ -755,7 +752,6 @@ static void parse_decl(P *p, Node ***decls) {
         return;
     }
     case T_EXTERN: {
-        if (pub) p_err(p, "externs are never pub");
         Node *n = parse_const_static_extern(p, false);
         APUSH(*decls, n);
         return;
@@ -764,7 +760,6 @@ static void parse_decl(P *p, Node ***decls) {
         parse_use_decl(p, pub, decls);
         return;
     case T_TEST: {
-        if (pub) p_err(p, "test blocks are never pub");
         Node *n = parse_test(p);
         APUSH(*decls, n);
         return;
