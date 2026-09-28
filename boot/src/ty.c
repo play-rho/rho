@@ -1,0 +1,147 @@
+// ty.c — the value model: constructors, structural equality, printing.
+
+#include "rho.h"
+
+Ty *ty_new(TyKind kind) {
+    Ty *t = arena_alloc(g_ar, sizeof *t, 16);
+    memset(t, 0, sizeof *t);
+    t->kind = kind;
+    return t;
+}
+
+Ty *ty_slice(Ty *elem) { Ty *t = ty_new(TY_SLICE); t->u.elem = elem; return t; }
+Ty *ty_weak(Ty *elem)  { Ty *t = ty_new(TY_WEAK);  t->u.elem = elem; return t; }
+Ty *ty_var(Sym name)   { Ty *t = ty_new(TY_VAR);   t->u.var = name; return t; }
+
+Ty *ty_fn(Ty **params, Ty *ret) {
+    Ty *t = ty_new(TY_FN);
+    t->u.fn.params = params;
+    t->u.fn.ret = ret ? ret : ty_unit();
+    return t;
+}
+
+Ty *ty_app(Sym name, Ty **args) {
+    Ty *t = ty_new(TY_APP);
+    t->u.app.name = name;
+    t->u.app.args = args;
+    return t;
+}
+
+Ty *ty_unit(void) {
+    static Ty unit = { .kind = TY_UNIT };
+    return &unit;
+}
+
+Ty *ty_err(void) {
+    static Ty err = { .kind = TY_ERR };
+    return &err;
+}
+
+bool ty_is_err(Ty *t) { return t && t->kind == TY_ERR; }
+
+bool ty_is_int(Ty *t) {
+    if (!t) return false;
+    switch (t->kind) {
+    case TY_I8: case TY_I16: case TY_I32: case TY_I64:
+    case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool ty_is_float(Ty *t) {
+    return t && (t->kind == TY_F32 || t->kind == TY_F64);
+}
+
+bool ty_is_scalar(Ty *t) {
+    return ty_is_int(t) || ty_is_float(t) || (t && t->kind == TY_BOOL);
+}
+
+bool ty_eq(Ty *a, Ty *b) {
+    if (a == b) return true;
+    if (!a || !b) return false;
+    if (a->kind != b->kind) return false;
+    switch (a->kind) {
+    case TY_SLICE:
+    case TY_WEAK:
+        return ty_eq(a->u.elem, b->u.elem);
+    case TY_FN: {
+        usize na = ALEN(a->u.fn.params), nb = ALEN(b->u.fn.params);
+        if (na != nb) return false;
+        for (usize i = 0; i < na; i++)
+            if (!ty_eq(a->u.fn.params[i], b->u.fn.params[i])) return false;
+        return ty_eq(a->u.fn.ret, b->u.fn.ret);
+    }
+    case TY_APP: {
+        if (!sym_eq(a->u.app.name, b->u.app.name)) return false;
+        usize na = ALEN(a->u.app.args), nb = ALEN(b->u.app.args);
+        if (na != nb) return false;
+        for (usize i = 0; i < na; i++)
+            if (!ty_eq(a->u.app.args[i], b->u.app.args[i])) return false;
+        return true;
+    }
+    case TY_VAR:
+        return sym_eq(a->u.var, b->u.var);
+    default:
+        return true;   // scalars, unit, err, self: kind equality suffices
+    }
+}
+
+static const char *ty_kind_name(TyKind k) {
+    switch (k) {
+    case TY_ERR:    return "<error>";
+    case TY_UNIT:   return "unit";
+    case TY_BOOL:   return "bool";
+    case TY_STRING: return "string";
+    case TY_I8:     return "i8";
+    case TY_I16:    return "i16";
+    case TY_I32:    return "i32";
+    case TY_I64:    return "i64";
+    case TY_U8:     return "u8";
+    case TY_U16:    return "u16";
+    case TY_U32:    return "u32";
+    case TY_U64:    return "u64";
+    case TY_USIZE:  return "usize";
+    case TY_F32:    return "f32";
+    case TY_F64:    return "f64";
+    case TY_SELF:   return "Self";
+    default:        return NULL;
+    }
+}
+
+// Comma-joined rendering of a Ty* array.
+static const char *ty_join(Ty **tys) {
+    usize n = ALEN(tys);
+    if (n == 0) return "";
+    const char *acc = ty_fmt(tys[0]);
+    for (usize i = 1; i < n; i++)
+        acc = arena_sprintf(g_ar, "%s, %s", acc, ty_fmt(tys[i]));
+    return acc;
+}
+
+const char *ty_fmt(Ty *t) {
+    if (!t) return "<null>";
+    const char *simple = ty_kind_name(t->kind);
+    if (simple) return simple;
+    switch (t->kind) {
+    case TY_SLICE:
+        return arena_sprintf(g_ar, "[]%s", ty_fmt(t->u.elem));
+    case TY_WEAK:
+        return arena_sprintf(g_ar, "weak[%s]", ty_fmt(t->u.elem));
+    case TY_FN:
+        if (t->u.fn.ret->kind == TY_UNIT)
+            return arena_sprintf(g_ar, "fn(%s)", ty_join(t->u.fn.params));
+        return arena_sprintf(g_ar, "fn(%s) -> %s",
+                             ty_join(t->u.fn.params), ty_fmt(t->u.fn.ret));
+    case TY_APP:
+        if (!t->u.app.args || ALEN(t->u.app.args) == 0)
+            return sym_str(t->u.app.name);
+        return arena_sprintf(g_ar, "%s[%s]",
+                             sym_str(t->u.app.name), ty_join(t->u.app.args));
+    case TY_VAR:
+        return sym_str(t->u.var);
+    default:
+        return "?";
+    }
+}

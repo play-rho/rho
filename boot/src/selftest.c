@@ -33,6 +33,7 @@ void t_eq_str(const char *got, const char *want) {
 
 static Suite (*const ctors[])(void) = {
     util_suite,
+    ty_suite,
     diag_suite,
     cli_suite,
 };

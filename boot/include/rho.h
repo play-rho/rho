@@ -101,4 +101,73 @@ usize  map_len(const Map *m);
 const char *map_key(const Map *m, usize i);
 void  *map_val(const Map *m, usize i);
 
+// ---- Types — the compiler's value model (decided here, B0.2) --------
+//
+// Law: Ty is immutable once built and compared STRUCTURALLY — ty_eq
+// walks kind then payload pairwise (two builds of Pair[A,B] are
+// equal; memcmp of pointers is the bug the first pass taught us to
+// fear). Rendering is deterministic (ty_fmt prints the canonical
+// form; Option/Result print literally, never as ?T).
+//
+//   scalars  TY_BOOL..TY_USIZE, TY_F32/F64 — inline values
+//   TY_STRING, TY_SLICE (elem), TY_WEAK (elem) — managed values
+//   TY_FN     params + ret (ret TY_UNIT for `->`-less fns)
+//   TY_APP    named aggregate (struct/enum, prelude included) + type
+//             args (`?T` parses straight to Option[T]; args may be
+//             NULL for non-generic aggregates)
+//   TY_VAR    a generic parameter during checking (named)
+//   TY_UNIT   the unnameable unit — block/`->`-less return type
+//   TY_ERR    poisoned subtree: absorbs further errors, reports once
+
+typedef struct Decl Decl;   // defined in ast.h
+
+typedef enum {
+    TY_ERR, TY_UNIT,
+    TY_BOOL, TY_STRING,
+    TY_I8, TY_I16, TY_I32, TY_I64,
+    TY_U8, TY_U16, TY_U32, TY_U64, TY_USIZE,
+    TY_F32, TY_F64,
+    TY_SLICE, TY_WEAK, TY_FN, TY_APP, TY_VAR, TY_SELF,
+} TyKind;
+
+typedef struct Ty Ty;
+struct Ty {
+    TyKind kind;
+    union {
+        Ty *elem;                                // TY_SLICE, TY_WEAK
+        struct { Ty **params; Ty *ret; } fn;     // TY_FN
+        struct { Sym name; Ty **args; Decl *decl; } app;  // TY_APP
+        Sym var;                                 // TY_VAR
+    } u;
+};
+
+Ty *ty_new(TyKind kind);                  // arena'd, zeroed payload
+Ty *ty_slice(Ty *elem);
+Ty *ty_weak(Ty *elem);
+Ty *ty_fn(Ty **params, Ty *ret);
+Ty *ty_app(Sym name, Ty **args);          // args NULL for non-generic
+Ty *ty_var(Sym name);
+Ty *ty_unit(void);                        // the shared TY_UNIT
+Ty *ty_err(void);                         // the shared TY_ERR
+
+bool ty_eq(Ty *a, Ty *b);                 // structural, recursive
+bool ty_is_err(Ty *t);
+bool ty_is_int(Ty *t);                    // integer kinds only
+bool ty_is_float(Ty *t);                  // f32/f64
+bool ty_is_scalar(Ty *t);                 // ints, floats, bool
+const char *ty_fmt(Ty *t);                // deterministic; arena buffer
+
+// ---- declaration-level shards shared by ast.h ---------------------
+//
+// (Lives here so Ty can reference them and ast.h stays the node model.)
+
+typedef struct {
+    Sym name;             // plain names; `self` receivers detected structurally
+    Ty *ty;               // NULL for the bare `self` receiver forms
+    bool is_mut;          // `mut` before the name (handles only, syntax §4.1)
+    bool variadic;        // `T...` — last parameter only
+} Param;
+
+typedef struct { Sym name; Ty *ty; } Field;   // struct fields, named payloads
+
 #endif // RHO_H

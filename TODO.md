@@ -132,7 +132,7 @@ units), split so no file exceeds 2000 lines.
       never silently swallowed**), CLI verb dispatch (build/check/
       fmt/run/test), selftest harness (`boot --selftest` runs unit
       tests; `make test` wires them).
-- [ ] **B0.2** Value model of the compiler itself: types (Ty), AST
+- [x] **B0.2** Value model of the compiler itself: types (Ty), AST
       node kinds, span discipline — decided and documented in
       `boot/include/rho.h` before the parser grows.
 - [ ] **B1.1** Lexer: the complete keyword set (`weak`, `make`,

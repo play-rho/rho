@@ -31,6 +31,7 @@ int selftest_main(void);   // process exit code: 0 all green, 1 failure
 
 // Suite constructors — one per test file; selftest.c registers them.
 Suite util_suite(void);
+Suite ty_suite(void);
 Suite diag_suite(void);
 Suite cli_suite(void);
 

@@ -1,0 +1,336 @@
+// ast.h — the AST node model (decided here, B0.2; grown by the parser
+// waves only as the grammar requires — the 0.1.0 grammar is final).
+//
+// Span discipline: every node carries a Span — byte offsets into the
+// file's normalized (\n-only) text (syntax §1). Nodes the compiler
+// synthesizes carry SPAN_NONE and never reach user-facing
+// diagnostics. The AST is not mutated after the parse; checker
+// knowledge lives in the sem layer.
+//
+// Representation decisions (B0.2):
+//   - type annotations parse straight into Ty (rho.h); named types
+//     are TY_APP(name) — the checker binds TY_VAR/Self in context
+//   - enum constructors are paths (`Shape.Circle`), so variant
+//     constructors and patterns carry full segment lists; struct
+//     literals are single-identifier types
+//   - `?T` is Option[T] from the parse on
+//   - the brace form of `use` expands at parse into one ND_USE per
+//     item; `pub use` keeps its four-form shape
+//   - strings carry (bytes, len) — never rely on NUL termination
+
+#ifndef AST_H
+#define AST_H
+
+#include "rho.h"
+
+// ---- operators (syntax §6.1; one set for binary and compound-assign)
+
+typedef enum {
+    OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD,
+    OP_SHL, OP_SHR,
+    OP_LT, OP_LE, OP_GT, OP_GE, OP_EQ, OP_NE,
+    OP_BITAND, OP_BITXOR, OP_BITOR,
+    OP_AND, OP_OR,           // && / || — short-circuit
+} BinOp;
+
+typedef enum { UN_NEG, UN_NOT, UN_BITNOT } UnOp;
+
+const char *binop_str(BinOp op);
+const char *unop_str(UnOp op);
+
+// ---- node kinds — declarations, statements, expressions, patterns
+
+typedef enum {
+    // declarations (syntax §4)
+    ND_FN,          // u.fn
+    ND_STRUCT,      // u.struct_
+    ND_ENUM,        // u.enum_
+    ND_TRAIT,       // u.trait_
+    ND_IMPL,        // u.impl_
+    ND_CONST,       // u.konst
+    ND_STATIC,      // u.konst
+    ND_EXTERN,      // u.konst
+    ND_USE,         // u.use_
+    ND_TEST,        // u.test_
+
+    // statements (syntax §5) — blocks are also expressions
+    ND_BLOCK,       // u.block
+    ND_LET,         // u.let_
+    ND_ASSIGN,      // u.assign
+    ND_IF,          // u.if_
+    ND_WHILE,       // u.loop_
+    ND_LOOP,        // u.loop_
+    ND_MATCH,       // u.match_
+    ND_ARM,         // u.arm         (lives inside ND_MATCH)
+    ND_RETURN,      // u.expr1
+    ND_DEFER,       // u.expr1
+    ND_BREAK,       // u.label
+    ND_CONTINUE,    // u.label
+
+    // expressions (syntax §6)
+    ND_EXPR_STMT,   // u.expr1      (the `expr ;` discard)
+    ND_INT,         // u.lit
+    ND_FLOAT,       // u.lit
+    ND_BOOL,        // u.lit
+    ND_STRING,      // u.lit
+    ND_PATH,        // u.path       (a, a.b — items and enum ctors)
+    ND_CALL,        // u.call
+    ND_METHOD,      // u.method     (x.m(args) and T.m(args))
+    ND_FIELD,       // u.field
+    ND_INDEX,       // u.index
+    ND_SLICE,       // u.range      (s[a..b], open ends)
+    ND_STRUCT_LIT,  // u.agg        (Pt { x: 1, ... })
+    ND_VARIANT,     // u.agg        (Shape.Circle(r) | Rect(w: 7) | unit)
+    ND_MAKE,        // u.make       (make([]T, n[, fill]))
+    ND_SLICE_LIT,   // u.elems      ([a, b, c]; empty needs a consumer)
+    ND_WEAK_FROM,   // u.expr1      (weak.from(p))
+    ND_UNARY,       // u.unary
+    ND_BINARY,      // u.binary
+    ND_CLOSURE,     // u.fn
+    ND_Q,           // u.expr1      (e?)
+    ND_AS,          // u.as_
+    ND_PANIC,       // u.expr1      (panic(e) — the divergence expression)
+
+    // patterns (syntax §7)
+    ND_PAT_WILD,    // —
+    ND_PAT_BIND,    // u.name
+    ND_PAT_LIT,     // u.expr1      (an ND_INT/ND_FLOAT/ND_BOOL/ND_STRING)
+    ND_PAT_VARIANT, // u.pat_var
+    ND_PAT_STRUCT,  // u.pat_struct
+    ND_PAT_OR,      // u.elems
+} NodeKind;
+
+// ---- payloads
+
+typedef struct Node Node;
+
+typedef struct { Sym name; Sym *bounds; } GParam;   // [T : Eq, Hash]
+
+typedef struct {
+    Sym name;            // SYM_NONE for closures
+    Sym owner;           // `fn Owner.name`: the owner; SYM_NONE otherwise
+    GParam *gparams;
+    Param *params;       // rho.h: name/ty/is_mut/variadic (bare self: ty NULL)
+    Ty *ret;             // NULL = unit (the checker installs TY_UNIT)
+    Node *body;          // ND_BLOCK
+} FnNode;
+
+typedef struct {
+    GParam *gparams;
+    Field *fields;       // rho.h: name/ty
+} StructNode;
+
+typedef struct {
+    Sym name;
+    u8 form;             // 0 unit, 1 tuple, 2 struct
+    Ty **tuple_tys;      // form 1: positional payload types
+    Field *fields;       // form 2: named payload fields
+} VariantDef;
+
+typedef struct {
+    GParam *gparams;
+    VariantDef *variants;
+} EnumNode;
+
+typedef struct {
+    Sym name;
+    Node **members;      // ND_FN: body-less = signature, with body = default
+} TraitNode;
+
+typedef struct {
+    GParam *gparams;     // the impl's own generics prefix
+    Node *trait_path;    // ND_PATH
+    Sym target;          // impltype: ident ['[' ident, ... ']']
+    Sym *targs;          // target bracket contents (fresh variable names)
+    Node **methods;      // ND_FN
+} ImplNode;
+
+typedef struct {
+    Sym name;            // const/static/extern name
+    Ty *ty;              // annotation; NULL = infer (const without `:`)
+    Node *init;          // initializer; NULL for extern
+} Konst;
+
+typedef struct {
+    Sym *segs;           // dotted segments (≥1)
+    Sym as;              // SYM_NONE unless `as`
+    bool star;           // `pub use sub.*;`
+} UseNode;
+
+typedef struct {
+    const char *name;    // decoded test name bytes
+    usize len;
+    Node *body;
+} TestNode;
+
+typedef struct {
+    Node **stmts;
+    Node *tail;          // optional tail expression — the block's value
+} BlockNode;
+
+typedef struct {
+    bool is_mut;
+    Sym name;
+    Ty *ty;              // NULL = inferred
+    Node *init;          // required (syntax §5)
+} LetNode;
+
+typedef struct {
+    Node *lhs;           // ND_PATH | ND_FIELD | ND_INDEX
+    bool plain;          // `=` vs a compound operator
+    BinOp op;            // meaningful when !plain
+    Node *rhs;
+} AssignNode;
+
+typedef struct {
+    Node *cond;
+    Node *then_blk;      // ND_BLOCK
+    Node *else_blk;      // ND_BLOCK | ND_IF; NULL = no else
+} IfNode;
+
+typedef struct {
+    Sym label;           // SYM_NONE when unlabeled
+    Node *cond;          // NULL for ND_LOOP
+    Node *body;
+} LoopNode;
+
+typedef struct {
+    Node *scrutinee;
+    Node **arms;         // ND_ARM
+} MatchNode;
+
+typedef struct {
+    Node *pat;           // ND_PAT_OR spans the or-pattern
+    Node *guard;         // NULL when absent
+    Node *body;          // expression or ND_BLOCK — both legal everywhere
+} ArmNode;
+
+typedef struct {
+    u64 ival;            // non-negative mathematical integer; `-` is unary
+    double fval;
+    bool bval;
+    const char *sval;    // decoded bytes (arena)
+    usize slen;
+    bool triple;         // verbatim triple-quoted source (fmt replay only)
+} LitNode;
+
+typedef struct {
+    Sym *segs;           // ≥1 segments
+} PathNode;
+
+typedef struct {
+    Node *callee;
+    Node **args;
+    bool *arg_mut;       // per-argument `mut` markers
+} CallNode;
+
+typedef struct {
+    Node *recv;          // ND_PATH for associated calls; checker resolves
+    Sym name;
+    Node **args;
+    bool *arg_mut;
+} MethodNode;
+
+typedef struct {
+    Node *recv;
+    Sym name;
+} FieldNode;
+
+typedef struct {
+    Node *recv;
+    Node *idx;
+} IndexNode;
+
+typedef struct {
+    Node *recv;
+    Node *lo;            // NULL = open (..n)
+    Node *hi;            // NULL = open (n..)
+} RangeNode;
+
+typedef struct {
+    Sym *segs;           // variant ctors: full path; struct lits: 1 segment
+    Ty **targs;          // explicit generics (Pair[i32, i64] { ... })
+    Sym *fnames;         // named form: field names (NULL in tuple form)
+    Node **fvals;        // initializers / positional payload exprs
+} AggNode;
+
+typedef struct {
+    Ty *elem;            // []T
+    Node *count;
+    Node *fill;          // NULL = the zeroed (zero-safe-only) form
+} MakeNode;
+
+typedef struct {
+    Node *opnd;
+    UnOp op;
+} UnaryNode;
+
+typedef struct {
+    Node *l, *r;
+    BinOp op;
+} BinaryNode;
+
+typedef struct {
+    Node *expr;
+    Ty *to;
+} AsNode;
+
+typedef struct {
+    Sym *segs;           // full path (bare = 1 segment)
+    u8 form;             // 0 unit, 1 tuple, 2 struct
+    Node **pats;         // form 1: positional subpatterns
+    Sym *fnames;         // form 2: field names
+    Node **fpats;        // form 2: field subpatterns
+} PatVariantNode;
+
+typedef struct {
+    Sym *segs;           // the struct's path (1 segment in practice)
+    Sym *fnames;
+    Node **fpats;
+} PatStructNode;
+
+struct Node {
+    NodeKind kind;
+    Span span;
+    bool pub;
+    union {
+        FnNode fn;
+        StructNode struct_;
+        EnumNode enum_;
+        TraitNode trait_;
+        ImplNode impl_;
+        Konst konst;
+        UseNode use_;
+        TestNode test_;
+        BlockNode block;
+        LetNode let_;
+        AssignNode assign;
+        IfNode if_;
+        LoopNode loop_;
+        MatchNode match_;
+        ArmNode arm;
+        Node *expr1;     // RETURN (NULL = bare), DEFER, EXPR_STMT, WEAK_FROM,
+                         // Q, PANIC (the message expr), PAT_LIT
+        Sym label;       // BREAK / CONTINUE target; SYM_NONE = innermost
+        LitNode lit;
+        PathNode path;
+        CallNode call;
+        MethodNode method;
+        FieldNode field;
+        IndexNode index;
+        RangeNode range;
+        AggNode agg;
+        MakeNode make;
+        Node **elems;    // SLICE_LIT elements, PAT_OR alternatives
+        UnaryNode unary;
+        BinaryNode binary;
+        AsNode as_;
+        PatVariantNode pat_var;
+        PatStructNode pat_struct;
+        Sym name;        // PAT_BIND binder
+    } u;
+};
+
+Node *node_new(NodeKind kind, Span span);   // arena'd, zeroed
+
+#endif // AST_H
