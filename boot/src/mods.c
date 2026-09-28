@@ -47,7 +47,7 @@ const char *mods_std_dir(void) {
 }
 
 // dir of a path (no trailing slash; "." for bare names)
-static const char *dir_of(const char *p) {
+const char *mod_dir_of(const char *p) {
     const char *slash = strrchr(p, '/');
     if (!slash) return ".";
     if (slash == p) return "/";
@@ -68,7 +68,7 @@ static const char *find_pkg_dir(const char *dir) {
     const char *d = dir;
     for (;;) {
         if (file_exists(path_join(d, "lib.rho"))) return d;
-        const char *up = dir_of(d);
+        const char *up = mod_dir_of(d);
         if (strcmp(up, d) == 0) return NULL;
         d = up;
     }
@@ -80,7 +80,7 @@ static Module *module_new(ModGraph *g, const char *path, bool is_root) {
     Module *m = arena_alloc(g_ar, sizeof *m, 16);
     memset(m, 0, sizeof *m);
     m->path = arena_strdup(g_ar, path);
-    m->dir = dir_of(m->path);
+    m->dir = mod_dir_of(m->path);
     m->name = intern(stem_of(path));
     m->is_facade = sym_eq(m->name, intern("lib"));
     m->is_root = is_root;
@@ -95,7 +95,7 @@ static Module *module_new(ModGraph *g, const char *path, bool is_root) {
 
 // Load and parse a module's file; register its own items and its
 // package directory. Returns false on diagnostic.
-static bool module_load_file(Module *m) {
+bool mod_load_file_into(Module *m) {
     FILE *f = fopen(m->path, "rb");
     if (!f) {
         diag_err(SPAN_NONE, "cannot read module '%s'", m->path);
@@ -134,12 +134,16 @@ static bool module_load_file(Module *m) {
         default: continue;   // use/test carry no item name
         }
         const char *key = sym_str(name);
-        if (map_get(m->items, key)) {
-            diag_err(d->span, "'%s' is declared twice in module '%s'",
-                     key, m->path);
-            return false;
+        // Functions may share a name (overloads; methods live in their
+        // owner's namespace) — duplicate law binds types and consts.
+        if (d->kind != ND_FN) {
+            if (map_get(m->items, key)) {
+                diag_err(d->span, "'%s' is declared twice in module '%s'",
+                         key, m->path);
+                return false;
+            }
         }
-        map_put(m->items, key, d);
+        if (!map_get(m->items, key)) map_put(m->items, key, d);
         // `main` lives only in the root module (module-system §5)
         if (strcmp(key, "main") == 0 && d->kind == ND_FN && !m->is_root) {
             diag_err(d->span, "'main' exists only in the root module");
@@ -493,7 +497,7 @@ static Module *load_module(Res *r, const char *path, Node *use_site) {
     }
     Module *m = module_new(g, path, false);
     m->load_state = 1;
-    if (!module_load_file(m)) {
+    if (!mod_load_file_into(m)) {
         r->ok = false;
         m->load_state = 2;
         return NULL;
@@ -565,7 +569,7 @@ ModGraph *mods_load(const char *entry_path) {
     Module *root = module_new(g, entry_path, true);
     root->load_state = 1;
     g->root = root;
-    if (!module_load_file(root)) {
+    if (!mod_load_file_into(root)) {
         g->ok = false;
         return g;
     }

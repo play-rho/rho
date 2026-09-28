@@ -188,7 +188,7 @@ units), split so no file exceeds 2000 lines.
 - [x] **B3.2** use-closure computation, `pub use` re-export
       resolution (four forms), root-const prelude status (visible
       everywhere, shadowing = error).
-- [ ] **B4.1** Checker I — symbols: locals → module items → root
+- [x] **B4.1** Checker I — symbols: locals → module items → root
       build params → prelude; overloads share a name (exact-match-
       unique resolution); method candidate sets (native methods +
       extension methods from the use closure); same-signature

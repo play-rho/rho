@@ -39,6 +39,7 @@ static Suite (*const ctors[])(void) = {
     lex_suite,
     parse_suite,
     mod_suite,
+    check_suite,
 };
 
 int selftest_main(void) {

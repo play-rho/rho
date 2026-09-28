@@ -62,4 +62,8 @@ ModGraph *mods_load(const char *entry_path);
 // executable (deterministic — never the environment).
 const char *mods_std_dir(void);
 
+// Shared loader pieces (the checker's prelude reuse).
+bool mod_load_file_into(Module *m);
+const char *mod_dir_of(const char *path);
+
 #endif // MODS_H

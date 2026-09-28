@@ -1,0 +1,36 @@
+// The rho prelude — ordinary rho source, compiled like user code.
+// Staged by the waves (TODO B6.2): the type and trait surface is
+// here from B4.1; the accessor methods arrive with B7.5's value
+// receivers on generic enums.
+
+enum Option[T] { None, Some(T) }
+
+enum Result[T, E] { Ok(T), Err(E) }
+
+trait Eq {
+  fn eq(self, other: Self) -> bool,
+}
+
+trait Ord {
+  fn lt(self, other: Self) -> bool,
+}
+
+trait Hash {
+  fn hash(self) -> u64,
+}
+
+trait Show {
+  fn to_str(self) -> string,
+}
+
+fn assert(c: bool) {
+  if !c {
+    panic("assertion failed");
+  }
+}
+
+fn assert_eq[T: Eq](a: T, b: T) {
+  if !(a == b) {
+    panic("assert_eq failed");
+  }
+}
