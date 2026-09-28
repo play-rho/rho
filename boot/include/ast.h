@@ -116,6 +116,7 @@ typedef struct {
 } FnNode;
 
 typedef struct {
+    Sym name;
     GParam *gparams;
     Field *fields;       // rho.h: name/ty
 } StructNode;
@@ -128,6 +129,7 @@ typedef struct {
 } VariantDef;
 
 typedef struct {
+    Sym name;
     GParam *gparams;
     VariantDef *variants;
 } EnumNode;
@@ -222,6 +224,7 @@ typedef struct {
     Node *callee;
     Node **args;
     bool *arg_mut;       // per-argument `mut` markers
+    Sym *arg_names;      // per-argument names (variant ctors only; SYM_NONE)
 } CallNode;
 
 typedef struct {
@@ -229,6 +232,7 @@ typedef struct {
     Sym name;
     Node **args;
     bool *arg_mut;
+    Sym *arg_names;
 } MethodNode;
 
 typedef struct {
@@ -292,6 +296,8 @@ typedef struct {
 struct Node {
     NodeKind kind;
     Span span;
+    u32 end_line;         // fmt stamping (B2.3): 1-based line of the
+                          // construct's last token; 0 = un-stamped
     bool pub;
     union {
         FnNode fn;
@@ -332,5 +338,9 @@ struct Node {
 };
 
 Node *node_new(NodeKind kind, Span span);   // arena'd, zeroed
+
+// True when the node can carry a value — expression kinds plus the
+// control forms usable as expressions (blocks, if/match/loop/while).
+bool node_is_expr(Node *n);
 
 #endif // AST_H

@@ -35,5 +35,6 @@ Suite ty_suite(void);
 Suite diag_suite(void);
 Suite cli_suite(void);
 Suite lex_suite(void);
+Suite parse_suite(void);
 
 #endif // SELFTEST_H

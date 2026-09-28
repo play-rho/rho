@@ -1,0 +1,821 @@
+// parse.c — types, declarations, statements, and the module entry.
+
+#include "parse_i.h"
+
+#include <stdarg.h>
+
+// ---- token plumbing ---------------------------------------------------------
+
+Token *p_cur(P *p) { return &p->toks[p->pos]; }
+TokenKind p_kind(P *p) { return p_cur(p)->kind; }
+bool p_at(P *p, TokenKind k) { return p_kind(p) == k; }
+
+bool p_eat(P *p, TokenKind k) {
+    if (p_kind(p) == k) {
+        p->pos++;
+        return true;
+    }
+    return false;
+}
+
+Token *p_expect(P *p, TokenKind k, const char *what) {
+    if (p_kind(p) == k) return p->toks + p->pos++;
+    p_err(p, "expected %s, found '%s'", what, tok_str(p_kind(p)));
+    return NULL;
+}
+
+Sym p_expect_ident(P *p, const char *what) {
+    if (p_kind(p) == T_IDENT) return (p->toks + p->pos++)->ident;
+    p_err(p, "expected %s, found '%s'", what, tok_str(p_kind(p)));
+    return SYM_NONE;
+}
+
+Node *p_new(P *p, NodeKind kind) {
+    return node_new(kind, p_cur(p)->span);
+}
+
+void p_stamp_end(P *p, Node *n) {
+    usize i = p->pos == 0 ? 0 : p->pos - 1;
+    Span sp = p->toks[i].span;
+    u32 line = 1;
+    for (u32 i2 = 0; i2 < sp.off + sp.len && p->text[i2]; i2++)
+        if (p->text[i2] == '\n') line++;
+    n->end_line = line;
+}
+
+void p_err(P *p, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    char buf[512];
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    p->ok = false;
+    diag_err(p_cur(p)->span, "%s", buf);
+}
+
+void p_err_at(P *p, Token *t, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    char buf[512];
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    p->ok = false;
+    diag_err(t->span, "%s", buf);
+}
+
+// ---- assignment operator helpers ---------------------------------------------
+
+bool is_compound_assign(TokenKind k) {
+    switch (k) {
+    case T_PLUSEQ: case T_MINUSEQ: case T_STAREQ: case T_SLASHEQ:
+    case T_MODEQ: case T_ANDEQ: case T_OREQ: case T_XOREQ:
+    case T_SHLEQ: case T_SHREQ:
+        return true;
+    default:
+        return false;
+    }
+}
+
+BinOp assign_op_of(TokenKind k) {
+    switch (k) {
+    case T_PLUSEQ: return OP_ADD;
+    case T_MINUSEQ: return OP_SUB;
+    case T_STAREQ: return OP_MUL;
+    case T_SLASHEQ: return OP_DIV;
+    case T_MODEQ: return OP_MOD;
+    case T_ANDEQ: return OP_BITAND;
+    case T_OREQ: return OP_BITOR;
+    case T_XOREQ: return OP_BITXOR;
+    case T_SHLEQ: return OP_SHL;
+    case T_SHREQ: return OP_SHR;
+    default: return OP_ADD;
+    }
+}
+
+// ---- types ---------------------------------------------------------------------
+
+static Ty *ty_of_type_keyword(TokenKind k) {
+    switch (k) {
+    case T_BOOLTY: return ty_new(TY_BOOL);
+    case T_STRINGTY: return ty_new(TY_STRING);
+    case T_I8: return ty_new(TY_I8);
+    case T_I16: return ty_new(TY_I16);
+    case T_I32: return ty_new(TY_I32);
+    case T_I64: return ty_new(TY_I64);
+    case T_U8: return ty_new(TY_U8);
+    case T_U16: return ty_new(TY_U16);
+    case T_U32: return ty_new(TY_U32);
+    case T_U64: return ty_new(TY_U64);
+    case T_USIZE: return ty_new(TY_USIZE);
+    case T_F32: return ty_new(TY_F32);
+    case T_F64: return ty_new(TY_F64);
+    default: return NULL;
+    }
+}
+
+Ty *parse_type(P *p) {
+    TokenKind k = p_kind(p);
+    if (k == T_QUESTION) {
+        p->pos++;
+        Ty *inner = parse_type(p);
+        if (!inner) return NULL;
+        Ty **args = NULL;
+        APUSH(args, inner);
+        return ty_app(intern("Option"), args);
+    }
+    if (k == T_LBRACK) {
+        p->pos++;   // '['
+        p_expect(p, T_RBRACK, "']' (slice type)");
+        Ty *elem = parse_type(p);
+        if (!elem) return NULL;
+        return ty_slice(elem);
+    }
+    if (k == T_WEAK) {
+        p->pos++;
+        p_expect(p, T_LBRACK, "'[' in weak type");
+        Ty *elem = parse_type(p);
+        if (!elem) return NULL;
+        p_expect(p, T_RBRACK, "']' in weak type");
+        return ty_weak(elem);
+    }
+    if (k == T_FN) {
+        p->pos++;
+        p_expect(p, T_LP, "'(' in fn type");
+        Ty **params = NULL;
+        if (!p_at(p, T_RP)) {
+            for (;;) {
+                Ty *t = parse_type(p);
+                if (!t) return NULL;
+                APUSH(params, t);
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_RP)) break;   // trailing comma legal in type lists
+            }
+        }
+        p_expect(p, T_RP, "')' in fn type");
+        Ty *ret = NULL;
+        if (p_eat(p, T_ARROW)) {
+            ret = parse_type(p);
+            if (!ret) return NULL;
+        }
+        return ty_fn(params, ret);
+    }
+    if (k == T_SELFTY) {
+        p->pos++;
+        return ty_new(TY_SELF);
+    }
+    Ty *builtin = ty_of_type_keyword(k);
+    if (builtin) {
+        p->pos++;
+        return builtin;
+    }
+    if (k == T_IDENT) {
+        Sym name = (p->toks + p->pos++)->ident;
+        Ty **args = NULL;
+        if (p_at(p, T_LBRACK)) {
+            p->pos++;
+            for (;;) {
+                Ty *t = parse_type(p);
+                if (!t) return NULL;
+                APUSH(args, t);
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_RBRACK)) break;
+            }
+            p_expect(p, T_RBRACK, "']' in type arguments");
+        }
+        return ty_app(name, args);
+    }
+    p_err(p, "expected a type, found '%s'", tok_str(k));
+    return NULL;
+}
+
+// ---- generics -------------------------------------------------------------------
+//
+// Bounds grammar (syntax §4.1): once a ':' introduces a bound list,
+// every comma-separated identifier up to ']' is a bound of that
+// parameter — a comma never returns to parameter position. So
+// [A, B: Eq] = two parameters; [T: Show, Eq] and [A: Show, B] = one
+// parameter, the tail identifiers being bounds.
+
+static bool parse_generics(P *p, GParam **out) {
+    *out = NULL;
+    if (!p_eat(p, T_LBRACK)) return true;
+    for (;;) {
+        Sym name = p_expect_ident(p, "a generic parameter name");
+        if (name.id == 0) return false;
+        GParam gp = { .name = name };
+        if (p_eat(p, T_COLON)) {
+            for (;;) {
+                Sym b = p_expect_ident(p, "a trait bound");
+                if (b.id == 0) return false;
+                APUSH(gp.bounds, b);
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_RBRACK)) break;
+            }
+        }
+        APUSH(*out, gp);
+        if (!p_eat(p, T_COMMA)) break;
+        if (p_at(p, T_RBRACK)) break;
+    }
+    p_expect(p, T_RBRACK, "']' in generics");
+    return true;
+}
+
+// ---- parameters -----------------------------------------------------------------
+//
+// param := 'mut'? 'self' | 'mut'? ident ':' type '...'?
+// No trailing comma in parameter lists (syntax §4.1).
+
+bool parse_params(P *p, Param **out, bool *variadic) {
+    *out = NULL;
+    *variadic = false;
+    p_expect(p, T_LP, "'('");
+    if (p_eat(p, T_RP)) return true;
+    for (;;) {
+        Param pa;
+        memset(&pa, 0, sizeof pa);
+        pa.is_mut = p_eat(p, T_MUT);
+        Token *name_tok = p_cur(p);
+        if (p_at(p, T_IDENT) && sym_eq(name_tok->ident, intern("self"))
+            && (p->toks[p->pos + 1].kind == T_COMMA
+                || p->toks[p->pos + 1].kind == T_RP)) {
+            p->pos++;   // bare `self` / `mut self` receiver
+            pa.name = name_tok->ident;
+        } else {
+            pa.name = p_expect_ident(p, "a parameter name");
+            if (pa.name.id == 0) return false;
+            p_expect(p, T_COLON, "':' in parameter");
+            pa.ty = parse_type(p);
+            if (!pa.ty) return false;
+            if (p_at(p, T_ELLIPSIS)) {
+                p->pos++;
+                pa.variadic = true;
+                *variadic = true;
+            }
+        }
+        APUSH(*out, pa);
+        if (!p_eat(p, T_COMMA)) break;
+        if (p_at(p, T_RP)) {
+            p_err(p, "trailing comma in parameter list");
+            break;
+        }
+    }
+    p_expect(p, T_RP, "')' in parameters");
+    return true;
+}
+
+// ---- declarations -----------------------------------------------------------------
+
+static Node *parse_fn(P *p) {
+    Node *n = p_new(p, ND_FN);
+    p->pos++;   // 'fn'
+    Sym name = p_expect_ident(p, "a function name");
+    n->u.fn.name = name;
+    if (p_eat(p, T_DOT)) {
+        n->u.fn.owner = name;
+        n->u.fn.name = p_expect_ident(p, "a method name");
+    }
+    parse_generics(p, &n->u.fn.gparams);
+    bool variadic = false;
+    parse_params(p, &n->u.fn.params, &variadic);
+    if (p_eat(p, T_ARROW)) {
+        n->u.fn.ret = parse_type(p);
+    }
+    n->u.fn.body = parse_block(p);
+    p_stamp_end(p, n);
+    return n;
+}
+
+static Node *parse_struct(P *p) {
+    Node *n = p_new(p, ND_STRUCT);
+    p->pos++;
+    n->u.struct_.name = p_expect_ident(p, "a struct name");
+    parse_generics(p, &n->u.struct_.gparams);
+    p_expect(p, T_LBRACE, "'{' in struct");
+    if (!p_at(p, T_RBRACE)) {
+        for (;;) {
+            Sym fname = p_expect_ident(p, "a field name");
+            if (fname.id == 0) return n;
+            p_expect(p, T_COLON, "':' in field");
+            Ty *t = parse_type(p);
+            if (!t) return n;
+            Field f = { .name = fname, .ty = t };
+            APUSH(n->u.struct_.fields, f);
+            if (!p_eat(p, T_COMMA)) break;
+            if (p_at(p, T_RBRACE)) break;   // trailing comma legal
+        }
+    }
+    p_expect(p, T_RBRACE, "'}' in struct");
+    p_stamp_end(p, n);
+    return n;
+}
+
+static Node *parse_enum(P *p) {
+    Node *n = p_new(p, ND_ENUM);
+    p->pos++;
+    n->u.enum_.name = p_expect_ident(p, "an enum name");
+    parse_generics(p, &n->u.enum_.gparams);
+    p_expect(p, T_LBRACE, "'{' in enum");
+    if (!p_at(p, T_RBRACE)) {
+        for (;;) {
+            VariantDef v;
+            memset(&v, 0, sizeof v);
+            v.name = p_expect_ident(p, "a variant name");
+            if (v.name.id == 0) return n;
+            if (p_eat(p, T_LP)) {
+                v.form = 1;
+                if (!p_at(p, T_RP)) {
+                    for (;;) {
+                        Ty *t = parse_type(p);
+                        if (!t) return n;
+                        APUSH(v.tuple_tys, t);
+                        if (!p_eat(p, T_COMMA)) break;
+                        if (p_at(p, T_RP)) break;
+                    }
+                }
+                p_expect(p, T_RP, "')' in variant payload");
+            } else if (p_eat(p, T_LBRACE)) {
+                v.form = 2;
+                if (!p_at(p, T_RBRACE)) {
+                    for (;;) {
+                        Sym fname = p_expect_ident(p, "a payload field name");
+                        if (fname.id == 0) return n;
+                        p_expect(p, T_COLON, "':' in payload field");
+                        Ty *t = parse_type(p);
+                        if (!t) return n;
+                        Field f = { .name = fname, .ty = t };
+                        APUSH(v.fields, f);
+                        if (!p_eat(p, T_COMMA)) break;
+                        if (p_at(p, T_RBRACE)) break;
+                    }
+                }
+                p_expect(p, T_RBRACE, "'}' in variant payload");
+            }
+            APUSH(n->u.enum_.variants, v);
+            if (!p_eat(p, T_COMMA)) break;
+            if (p_at(p, T_RBRACE)) break;
+        }
+    }
+    p_expect(p, T_RBRACE, "'}' in enum");
+    p_stamp_end(p, n);
+    return n;
+}
+
+static Node *parse_trait_member(P *p) {
+    Node *n = p_new(p, ND_FN);
+    p->pos++;   // 'fn'
+    n->u.fn.name = p_expect_ident(p, "a member name");
+    bool variadic = false;
+    parse_params(p, &n->u.fn.params, &variadic);
+    if (p_eat(p, T_ARROW)) {
+        n->u.fn.ret = parse_type(p);
+    }
+    if (p_at(p, T_LBRACE)) {
+        n->u.fn.body = parse_block(p);   // default body
+    }
+    p_stamp_end(p, n);
+    return n;
+}
+
+static Node *parse_trait(P *p) {
+    Node *n = p_new(p, ND_TRAIT);
+    p->pos++;
+    n->u.trait_.name = p_expect_ident(p, "a trait name");
+    p_expect(p, T_LBRACE, "'{' in trait");
+    if (!p_at(p, T_RBRACE)) {
+        for (;;) {
+            Node *m = parse_trait_member(p);
+            APUSH(n->u.trait_.members, m);
+            if (!p_eat(p, T_COMMA)) break;
+            if (p_at(p, T_RBRACE)) break;   // trailing comma legal
+        }
+    }
+    p_expect(p, T_RBRACE, "'}' in trait");
+    p_stamp_end(p, n);
+    return n;
+}
+
+static Node *parse_impl(P *p) {
+    Node *n = p_new(p, ND_IMPL);
+    p->pos++;
+    parse_generics(p, &n->u.impl_.gparams);
+    Node *tpath = p_new(p, ND_PATH);
+    Sym tname = p_expect_ident(p, "a trait name");
+    if (tname.id == 0) return n;
+    APUSH(tpath->u.path.segs, tname);
+    while (p_eat(p, T_DOT)) {
+        Sym s = p_expect_ident(p, "a trait path segment");
+        if (s.id) APUSH(tpath->u.path.segs, s);
+    }
+    n->u.impl_.trait_path = tpath;
+    p_expect(p, T_FOR, "'for' in impl");
+    n->u.impl_.target = p_expect_ident(p, "an impl target type");
+    if (p_eat(p, T_LBRACK)) {
+        for (;;) {
+            Sym s = p_expect_ident(p, "a target type variable");
+            if (s.id == 0) break;
+            APUSH(n->u.impl_.targs, s);
+            if (!p_eat(p, T_COMMA)) break;
+            if (p_at(p, T_RBRACK)) break;
+        }
+        p_expect(p, T_RBRACK, "']' in impl target");
+    }
+    p_expect(p, T_LBRACE, "'{' in impl");
+    while (!p_at(p, T_RBRACE) && !p_at(p, T_EOF)) {
+        Node *m = parse_fn(p);
+        APUSH(n->u.impl_.methods, m);
+    }
+    p_expect(p, T_RBRACE, "'}' in impl");
+    p_stamp_end(p, n);
+    return n;
+}
+
+static Node *parse_const_static_extern(P *p, bool is_static) {
+    NodeKind k = is_static ? ND_STATIC
+               : (p_kind(p) == T_EXTERN ? ND_EXTERN : ND_CONST);
+    Node *n = p_new(p, k);
+    p->pos++;
+    if (k == ND_STATIC) p_expect(p, T_MUT, "'mut' (statics are 'static mut')");
+    n->u.konst.name = p_expect_ident(p, "a name");
+    if (p_eat(p, T_COLON)) {
+        n->u.konst.ty = parse_type(p);
+    }
+    if (k == ND_EXTERN) {
+        p_expect(p, T_SEMI, "';' after extern");
+    } else {
+        p_expect(p, T_EQ, "'=' and an initializer");
+        n->u.konst.init = parse_expr(p);
+        p_expect(p, T_SEMI, "';'");
+    }
+    p_stamp_end(p, n);
+    return n;
+}
+
+// use / pub use. The brace sugar expands to one ND_USE per item —
+// pushed into `decls` alongside the (single) plain form.
+static void parse_use_decl(P *p, bool pub, Node ***decls) {
+    Span start = p_cur(p)->span;
+    p->pos++;   // 'use'
+    Sym *segs = NULL;
+    Sym first = p_expect_ident(p, "a use path segment");
+    if (first.id == 0) return;
+    APUSH(segs, first);
+
+    if (p_at(p, T_DOT) && p->toks[p->pos + 1].kind == T_LBRACE) {
+        p->pos += 2;   // '.' '{'
+        if (!p_at(p, T_RBRACE)) {
+            for (;;) {
+                Node *one = node_new(ND_USE, start);
+                one->pub = pub;
+                Sym item = p_expect_ident(p, "an item name");
+                if (item.id == 0) return;
+                for (usize i = 0; i < ALEN(segs); i++)
+                    APUSH(one->u.use_.segs, segs[i]);
+                APUSH(one->u.use_.segs, item);
+                if (p_eat(p, T_AS)) one->u.use_.as = p_expect_ident(p, "a binding name");
+                p_stamp_end(p, one);
+                APUSH(*decls, one);
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_RBRACE)) break;
+            }
+        }
+        p_expect(p, T_RBRACE, "'}' in use items");
+        p_expect(p, T_SEMI, "';' after use");
+        return;
+    }
+
+    while (p_eat(p, T_DOT)) {
+        if (p_at(p, T_STAR)) {
+            p->pos++;
+            Node *one = node_new(ND_USE, start);
+            one->pub = pub;
+            for (usize i = 0; i < ALEN(segs); i++)
+                APUSH(one->u.use_.segs, segs[i]);
+            one->u.use_.star = true;
+            p_expect(p, T_SEMI, "';' after use");
+            p_stamp_end(p, one);
+            APUSH(*decls, one);
+            return;
+        }
+        Sym s = p_expect_ident(p, "a use path segment");
+        if (s.id == 0) return;
+        APUSH(segs, s);
+    }
+    Node *one = node_new(ND_USE, start);
+    one->pub = pub;
+    one->u.use_.segs = segs;
+    if (p_eat(p, T_AS)) one->u.use_.as = p_expect_ident(p, "a binding name");
+    p_expect(p, T_SEMI, "';' after use");
+    p_stamp_end(p, one);
+    APUSH(*decls, one);
+}
+
+static Node *parse_test(P *p) {
+    Node *n = p_new(p, ND_TEST);
+    p->pos++;
+    Token *t = p_expect(p, T_STRING, "a test name string");
+    if (!t) return n;
+    n->u.test_.name = t->sval;
+    n->u.test_.len = t->slen;
+    n->u.test_.body = parse_block(p);
+    p_stamp_end(p, n);
+    return n;
+}
+
+// ---- statements ---------------------------------------------------------------------
+
+Node *parse_block(P *p) {
+    Node *n = p_new(p, ND_BLOCK);
+    if (!p_expect(p, T_LBRACE, "'{'")) return n;
+    while (!p_at(p, T_RBRACE) && !p_at(p, T_EOF)) {
+        Node *s = parse_stmt(p);
+        if (!s) break;
+        if (p_at(p, T_RBRACE) && node_is_expr(s)) {
+            n->u.block.tail = s;   // the block's value (syntax §5)
+            break;
+        }
+        APUSH(n->u.block.stmts, s);
+    }
+    p_expect(p, T_RBRACE, "'}'");
+    p_stamp_end(p, n);
+    return n;
+}
+
+Node *parse_stmt(P *p) {
+    switch (p_kind(p)) {
+    case T_LET: {
+        Node *n = p_new(p, ND_LET);
+        p->pos++;
+        n->u.let_.is_mut = p_eat(p, T_MUT);
+        n->u.let_.name = p_expect_ident(p, "a binding name");
+        if (p_eat(p, T_COLON)) n->u.let_.ty = parse_type(p);
+        p_expect(p, T_EQ, "'=' and an initializer (let requires one)");
+        n->u.let_.init = parse_expr(p);
+        p_expect(p, T_SEMI, "';' after let");
+        p_stamp_end(p, n);
+        return n;
+    }
+    case T_IF: {
+        Node *n = p_new(p, ND_IF);
+        p->pos++;
+        bool save = p->no_struct_lit;
+        p->no_struct_lit = true;
+        n->u.if_.cond = parse_expr(p);
+        p->no_struct_lit = save;
+        n->u.if_.then_blk = parse_block(p);
+        if (p_eat(p, T_ELSE)) {
+            if (p_at(p, T_IF)) n->u.if_.else_blk = parse_stmt(p);
+            else n->u.if_.else_blk = parse_block(p);
+        }
+        p_stamp_end(p, n);
+        return n;
+    }
+    case T_WHILE:
+    case T_LOOP: {
+        bool is_while = p_kind(p) == T_WHILE;
+        Node *n = p_new(p, is_while ? ND_WHILE : ND_LOOP);
+        p->pos++;
+        if (is_while) {
+            bool save = p->no_struct_lit;
+            p->no_struct_lit = true;
+            n->u.loop_.cond = parse_expr(p);
+            p->no_struct_lit = save;
+        }
+        n->u.loop_.body = parse_block(p);
+        p_stamp_end(p, n);
+        return n;
+    }
+    case T_MATCH: {
+        Node *n = p_new(p, ND_MATCH);
+        p->pos++;
+        bool save = p->no_struct_lit;
+        p->no_struct_lit = true;
+        n->u.match_.scrutinee = parse_expr(p);
+        p->no_struct_lit = save;
+        p_expect(p, T_LBRACE, "'{' in match");
+        while (!p_at(p, T_RBRACE) && !p_at(p, T_EOF)) {
+            Node *arm = p_new(p, ND_ARM);
+            arm->u.arm.pat = parse_or_pattern(p);
+            if (p_eat(p, T_IF)) arm->u.arm.guard = parse_expr(p);
+            p_expect(p, T_FATARROW, "'=>' in match arm");
+            if (p_at(p, T_LBRACE)) arm->u.arm.body = parse_block(p);
+            else arm->u.arm.body = parse_expr(p);
+            p_stamp_end(p, arm);
+            APUSH(n->u.match_.arms, arm);
+            if (!p_eat(p, T_COMMA)) break;
+            if (p_at(p, T_RBRACE)) break;
+        }
+        p_expect(p, T_RBRACE, "'}' in match");
+        p_stamp_end(p, n);
+        return n;
+    }
+    case T_RETURN: {
+        Node *n = p_new(p, ND_RETURN);
+        p->pos++;
+        if (!p_at(p, T_SEMI)) n->u.expr1 = parse_expr(p);
+        p_expect(p, T_SEMI, "';' after return");
+        p_stamp_end(p, n);
+        return n;
+    }
+    case T_DEFER: {
+        Node *n = p_new(p, ND_DEFER);
+        p->pos++;
+        n->u.expr1 = parse_expr(p);
+        p_expect(p, T_SEMI, "';' after defer");
+        p_stamp_end(p, n);
+        return n;
+    }
+    case T_BREAK:
+    case T_CONTINUE: {
+        Node *n = p_new(p, p_kind(p) == T_BREAK ? ND_BREAK : ND_CONTINUE);
+        p->pos++;
+        if (p_at(p, T_IDENT)) n->u.label = (p->toks + p->pos++)->ident;
+        p_expect(p, T_SEMI, "';'");
+        p_stamp_end(p, n);
+        return n;
+    }
+    default: {
+        // labeled loop?
+        if (p_kind(p) == T_IDENT && p->toks[p->pos + 1].kind == T_COLON) {
+            if (p->toks[p->pos + 2].kind != T_WHILE
+                && p->toks[p->pos + 2].kind != T_LOOP) {
+                p_err(p, "a label may only prefix 'while' or 'loop' "
+                         "(or a struct literal in the condition above "
+                         "must be parenthesized)");
+                return NULL;
+            }
+            Sym label = (p->toks + p->pos)->ident;
+            p->pos += 2;
+            bool is_while = p_kind(p) == T_WHILE;
+            Node *n = p_new(p, is_while ? ND_WHILE : ND_LOOP);
+            n->u.loop_.label = label;
+            p->pos++;
+            if (is_while) {
+                bool save = p->no_struct_lit;
+                p->no_struct_lit = true;
+                n->u.loop_.cond = parse_expr(p);
+                p->no_struct_lit = save;
+            }
+            n->u.loop_.body = parse_block(p);
+            p_stamp_end(p, n);
+            return n;
+        }
+        if (p_kind(p) == T_LBRACE) {
+            // a block expression in statement position
+            Node *n = parse_block(p);
+            if (p_at(p, T_SEMI)) p->pos++;
+            else if (!p_at(p, T_RBRACE))
+                p_err(p, "expected ';' after a block statement");
+            return n;
+        }
+        Node *e = parse_expr(p);
+        if (!e) return NULL;
+        if (p_at(p, T_EQ) || is_compound_assign(p_kind(p))) {
+            if (e->kind != ND_PATH && e->kind != ND_FIELD && e->kind != ND_INDEX)
+                p_err(p, "invalid assignment target");
+            Node *n = p_new(p, ND_ASSIGN);
+            n->span = e->span;
+            n->u.assign.lhs = e;
+            n->u.assign.plain = p_kind(p) == T_EQ;
+            n->u.assign.op = assign_op_of(p_kind(p));
+            p->pos++;
+            n->u.assign.rhs = parse_expr(p);
+            p_expect(p, T_SEMI, "';' after assignment");
+            p_stamp_end(p, n);
+            return n;
+        }
+        if (p_at(p, T_SEMI)) {
+            p->pos++;
+            Node *n = p_new(p, ND_EXPR_STMT);
+            n->span = e->span;
+            n->u.expr1 = e;
+            p_stamp_end(p, n);
+            return n;
+        }
+        if (p_at(p, T_RBRACE)) return e;   // the block's tail expression
+        p_err(p, "expected ';' (or '}' to make this the block's value)");
+        return e;
+    }
+    }
+}
+
+// ---- module ----------------------------------------------------------------------------
+
+static void parse_decl(P *p, Node ***decls) {
+    bool pub = false;
+    if (p_at(p, T_PUB)) {
+        pub = true;
+        p->pos++;
+        if (!p_at(p, T_USE)) {
+            p_err(p, "expected 'pub use' (only use declarations take 'pub' before the keyword)");
+            p->pos--;   // re-read as the declaration itself, unpubbed
+            pub = false;
+        }
+    }
+    switch (p_kind(p)) {
+    case T_FN: {
+        Node *n = parse_fn(p);
+        n->pub = pub;
+        APUSH(*decls, n);
+        return;
+    }
+    case T_STRUCT: {
+        Node *n = parse_struct(p);
+        n->pub = pub;
+        APUSH(*decls, n);
+        return;
+    }
+    case T_ENUM: {
+        Node *n = parse_enum(p);
+        n->pub = pub;
+        APUSH(*decls, n);
+        return;
+    }
+    case T_TRAIT: {
+        Node *n = parse_trait(p);
+        n->pub = pub;
+        APUSH(*decls, n);
+        return;
+    }
+    case T_IMPL: {
+        if (pub) p_err(p, "impls are never pub");
+        Node *n = parse_impl(p);
+        APUSH(*decls, n);
+        return;
+    }
+    case T_CONST: {
+        Node *n = parse_const_static_extern(p, false);
+        n->pub = pub;
+        APUSH(*decls, n);
+        return;
+    }
+    case T_STATIC: {
+        Node *n = parse_const_static_extern(p, true);
+        n->pub = pub;
+        APUSH(*decls, n);
+        return;
+    }
+    case T_EXTERN: {
+        if (pub) p_err(p, "externs are never pub");
+        Node *n = parse_const_static_extern(p, false);
+        APUSH(*decls, n);
+        return;
+    }
+    case T_USE:
+        parse_use_decl(p, pub, decls);
+        return;
+    case T_TEST: {
+        if (pub) p_err(p, "test blocks are never pub");
+        Node *n = parse_test(p);
+        APUSH(*decls, n);
+        return;
+    }
+    default:
+        p_err(p, "expected a declaration, found '%s'", tok_str(p_kind(p)));
+        return;
+    }
+}
+
+ParsedFile *parse_file(const char *fname, const char *norm_text) {
+    Token *toks = NULL;
+    Comment *comments = NULL;
+    ParsedFile *pf = arena_alloc(g_ar, sizeof *pf, 16);
+    memset(pf, 0, sizeof *pf);
+    pf->fname = fname;
+    bool lex_ok = lex(fname, norm_text, &toks, &comments);
+    pf->comments = comments;
+
+    P p;
+    memset(&p, 0, sizeof p);
+    p.toks = toks;
+    p.fname = fname;
+    p.text = norm_text;
+    p.comments = comments;
+    p.ok = true;
+
+    while (!p_at(&p, T_EOF)) {
+        usize before = p.pos;
+        parse_decl(&p, &pf->decls);
+        if (p.pos == before) {
+            // no progress: skip a token to guarantee termination
+            p.pos++;
+        }
+    }
+    pf->ok = lex_ok && p.ok;
+    return pf;
+}
+
+Node *parse_expr_string(const char *fname, const char *norm_text, bool *ok) {
+    Token *toks = NULL;
+    lex(fname, norm_text, &toks, NULL);
+    P p;
+    memset(&p, 0, sizeof p);
+    p.toks = toks;
+    p.fname = fname;
+    p.text = norm_text;
+    Node *e = parse_expr(&p);
+    if (!p_at(&p, T_EOF)) {
+        p_err(&p, "unexpected '%s' after expression", tok_str(p_kind(&p)));
+    }
+    if (ok) *ok = p.ok;
+    return e;
+}

@@ -61,6 +61,12 @@ static void file_line_col(const char *file, u32 off, int *line, int *col) {
 }
 
 void diag_register_file(const char *name, const char *text) {
+    for (usize e = 0; e < ALEN(files); e++) {
+        if (strcmp(files[e].name, name) == 0) {
+            files[e].text = text;   // re-registration replaces (tests, replays)
+            return;
+        }
+    }
     DiagFile f = { .name = arena_strdup(g_ar, name),
                    .text = text };
     APUSH(files, f);

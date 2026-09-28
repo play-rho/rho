@@ -10,6 +10,20 @@ Node *node_new(NodeKind kind, Span span) {
     return n;
 }
 
+bool node_is_expr(Node *n) {
+    switch (n->kind) {
+    case ND_BLOCK: case ND_IF: case ND_WHILE: case ND_LOOP: case ND_MATCH:
+    case ND_INT: case ND_FLOAT: case ND_BOOL: case ND_STRING: case ND_PATH:
+    case ND_CALL: case ND_METHOD: case ND_FIELD: case ND_INDEX: case ND_SLICE:
+    case ND_STRUCT_LIT: case ND_VARIANT: case ND_MAKE: case ND_SLICE_LIT:
+    case ND_WEAK_FROM: case ND_UNARY: case ND_BINARY: case ND_CLOSURE:
+    case ND_Q: case ND_AS: case ND_PANIC:
+        return true;
+    default:
+        return false;
+    }
+}
+
 const char *binop_str(BinOp op) {
     switch (op) {
     case OP_ADD:    return "+";

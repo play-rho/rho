@@ -37,6 +37,7 @@ static Suite (*const ctors[])(void) = {
     diag_suite,
     cli_suite,
     lex_suite,
+    parse_suite,
 };
 
 int selftest_main(void) {

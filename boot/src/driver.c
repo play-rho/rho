@@ -3,9 +3,52 @@
 // The pipeline arrives with the waves; until its wave lands a verb
 // refuses honestly with exit 1 (a usage-shaped problem would be a
 // lie — the invocation is valid, the compiler is not done).
+// Exception: --dump-ast is a debug verb over the parse alone and is
+// green from B2.1 on.
 
 #include "driver.h"
 #include "diag.h"
+#include "parse.h"
+
+#include <errno.h>
+
+// Read a source file: raw bytes, NUL-free (a NUL in source is a
+// named diagnostic, not a silent truncation).
+static char *load_source(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        diag_usage("cannot read '%s': %s", path, strerror(errno));
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0) {
+        fclose(f);
+        diag_usage("cannot read '%s'", path);
+        return NULL;
+    }
+    char *buf = arena_alloc(g_ar, (usize)n + 1, 1);
+    usize got = fread(buf, 1, (usize)n, f);
+    fclose(f);
+    buf[got] = 0;
+    if (strlen(buf) != got) {
+        diag_err(SPAN_NONE, "source file '%s' contains a NUL byte", path);
+        return NULL;
+    }
+    return buf;
+}
+
+static ParsedFile *parse_path(const Cli *c) {
+    const char *path = c->paths[0];
+    char *raw = load_source(path);
+    if (!raw) return NULL;
+    char *norm = lex_normalize(raw);
+    if (!norm) return NULL;
+    diag_register_file(path, norm);
+    ParsedFile *pf = parse_file(path, norm);
+    return pf;
+}
 
 static int not_yet(const char *verb, const char *wave) {
     diag_say("rho: %s is not implemented yet (%s)", verb, wave);
@@ -14,6 +57,15 @@ static int not_yet(const char *verb, const char *wave) {
 
 int drv_build(const Cli *c) { (void)c; return not_yet("build", "the pipeline lands with B6.3"); }
 int drv_run(const Cli *c)   { (void)c; return not_yet("run",   "the pipeline lands with B6.3"); }
-int drv_check(const Cli *c) { (void)c; return not_yet("check", "the checker lands with B4"); }
+
+int drv_check(const Cli *c) {
+    if (!c->flag_ast) return not_yet("check", "the checker lands with B4");
+    ParsedFile *pf = parse_path(c);
+    if (!pf) return diag_usage_hit() ? 2 : 1;
+    const char *dump = dump_file(pf);
+    fputs(dump, stdout);
+    return pf->ok && diag_errors() == 0 ? 0 : 1;
+}
+
 int drv_fmt(const Cli *c)   { (void)c; return not_yet("fmt",   "the printer lands with B8.1"); }
 int drv_test(const Cli *c)  { (void)c; return not_yet("test",  "the runner lands with B8.2"); }

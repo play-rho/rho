@@ -149,7 +149,7 @@ units), split so no file exceeds 2000 lines.
 - [x] **B1.2** Lexer diagnostics: illegal escape, unterminated
       string, raw newline in single-line string, bad `\x`/`\u`
       digits, stray characters — each a named diagnostic with a test.
-- [ ] **B2.1** Parser — declarations: fn (generics, bounds, variadic,
+- [x] **B2.1** Parser — declarations: fn (generics, bounds, variadic,
       `mut` params, methods `fn T.name(self…)` / associated fns),
       struct, enum (unit/tuple/struct variants), trait (comma-
       separated members — signatures and default-bodied methods,
@@ -159,7 +159,7 @@ units), split so no file exceeds 2000 lines.
       + annotated), static mut, extern, use (dotted + brace sugar +
       `as`), pub use (four forms), test blocks. AST dump verb
       (`--dump-ast`) for tests.
-- [ ] **B2.2** Parser — statements & expressions: let (annotated /
+- [x] **B2.2** Parser — statements & expressions: let (annotated /
       inferred), assignment + all compound forms, if/while/loop with
       labels, match (patterns: literals, binders, `_`, variants
       tuple/struct-form, struct patterns through references,
@@ -176,7 +176,7 @@ units), split so no file exceeds 2000 lines.
       `}` makes the tail).
       Parse-error battery tests (each malformed construct → named
       diagnostic).
-- [ ] **B2.3** Comment/end-line stamping for fmt (comment side-table
+- [x] **B2.3** Comment/end-line stamping for fmt (comment side-table
       + per-construct end_line), verified by round-trip tests once
       fmt exists; the parser records what fmt needs from day one.
 - [ ] **B3.1** Module loader: one file = one module; two lookup
