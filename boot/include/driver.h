@@ -1,0 +1,37 @@
+// driver.h — the CLI grammar and verb entry points.
+//
+// The documented surface (docs/development.md):
+//   rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat]
+//   rho run   <file.rho> [--set k=v]
+//   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+//   rho fmt   <file.rho>
+//   rho test  <path>... [filter]
+//   rho --selftest
+// Everything outside this surface refuses with exit 2.
+
+#ifndef DRIVER_H
+#define DRIVER_H
+
+#include "rho.h"
+
+typedef struct {
+    const char *key, *val;
+} SetArg;
+
+typedef struct {
+    const char *verb;
+    const char **paths;      // positional inputs (files/dirs); ALEN(paths)
+    const char *out;         // -o (build only)
+    SetArg *sets;            // --set pairs, in command-line order; ALEN(sets)
+    bool flag_g, flag_wat, flag_ast, flag_tokens, flag_types;
+} Cli;
+
+int cli_run(int argc, char **argv);   // returns the process exit code
+
+int drv_build(const Cli *c);
+int drv_run(const Cli *c);
+int drv_check(const Cli *c);
+int drv_fmt(const Cli *c);
+int drv_test(const Cli *c);
+
+#endif // DRIVER_H

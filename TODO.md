@@ -124,7 +124,7 @@ default path (`run`, `test` execute in process).
 Layout under `boot/`: `include/` (headers) and `src/` (compilation
 units), split so no file exceeds 2000 lines.
 
-- [ ] **B0.1** Skeleton: Makefile (clang, C11, `-Wall -Wextra
+- [x] **B0.1** Skeleton: Makefile (clang, C11, `-Wall -Wextra
       -Werror`), arena allocator, string interning, dynamic arrays,
       string→ptr hash map, diagnostics (source locations, error
       catalog, exit codes: 1 compile error, 2 usage/--set refusal —

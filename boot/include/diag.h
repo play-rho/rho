@@ -1,0 +1,46 @@
+// diag.h — diagnostics: source locations, the error catalog, exit codes.
+//
+// Law (TODO B0.1, docs/development.md): exit code 1 = compile error,
+// exit code 2 = usage / --set refusal. Unknown flags and malformed
+// invocations refuse with exit 2 — never silently swallowed. Nothing
+// in the compiler exits on its own: diagnostics are recorded, the
+// driver turns them into the process exit code.
+//
+// Rendered form (what `// expect:` substrings anchor on):
+//     <file>:<line>:<col>: error: <message>
+//
+// The catalog: every diagnostic message is written once — in the wave
+// that introduces it — and stays stable; the suites anchor on
+// substrings of it.
+
+#ifndef DIAG_H
+#define DIAG_H
+
+#include "rho.h"
+
+// Register a source file's normalized text so spans can render
+// line/column (byte columns, 1-based).
+void diag_register_file(const char *name, const char *text);
+
+void diag_err(Span sp, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+int  diag_errors(void);        // compile errors recorded so far
+bool diag_usage_hit(void);     // a usage refusal was recorded
+
+// Record a usage refusal, rendered "rho: <message>". The driver
+// turns it into exit 2.
+void diag_usage(const char *fmt, ...)
+    __attribute__((format(printf, 1, 2)));
+
+// One line to the current sink, no error counted — informational
+// output on the diagnostics channel.
+void diag_say(const char *fmt, ...)
+    __attribute__((format(printf, 1, 2)));
+
+// Capture mode for tests and in-process reuse: rendering goes to a
+// buffer instead of stderr. diag_reset restores stderr and clears
+// all state (registered files, counts, sink).
+void diag_set_sink(char *buf, usize cap);
+void diag_reset(void);
+
+#endif // DIAG_H

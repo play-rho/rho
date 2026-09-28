@@ -1,0 +1,96 @@
+// clitest.c — CLI grammar tests: refusals land with exit 2, the
+// documented surface parses, and the verbs refuse honestly (exit 1)
+// until their waves land.
+
+#include "selftest.h"
+#include "driver.h"
+#include "diag.h"
+
+static char cap[4096];
+
+static int runv(const char **argv, int n) {
+    diag_reset();
+    diag_set_sink(cap, sizeof cap);
+    return cli_run(n, (char **)argv);
+}
+
+// RUN("run", "f.rho") — arguments after the program name
+#define RUN(...) \
+    runv((const char *[]){"rho", __VA_ARGS__}, \
+         (int)(1 + sizeof((const char *[]){__VA_ARGS__}) / sizeof(const char *)))
+
+static void no_args(void) {
+    t_eq_i64(runv((const char *[]){"rho"}, 1), 2);
+    T_CHECK(strstr(cap, "missing verb") != NULL);
+}
+
+static void unknown_verb(void) {
+    t_eq_i64(RUN("teleport"), 2);
+    T_CHECK(strstr(cap, "unknown verb 'teleport'") != NULL);
+}
+
+static void selftest_extra_arg(void) {
+    t_eq_i64(RUN("--selftest", "x"), 2);
+}
+
+static void unknown_flag(void) {
+    t_eq_i64(RUN("run", "f.rho", "--fast"), 2);
+    T_CHECK(strstr(cap, "unknown flag '--fast'") != NULL);
+}
+
+static void flag_missing_value(void) {
+    t_eq_i64(RUN("build", "-o"), 2);
+    T_CHECK(strstr(cap, "expects a path") != NULL);
+    t_eq_i64(RUN("run", "--set"), 2);
+}
+
+static void o_outside_build(void) {
+    t_eq_i64(RUN("run", "f.rho", "-o", "x"), 2);
+    T_CHECK(strstr(cap, "'-o' is a build flag") != NULL);
+}
+
+static void set_form(void) {
+    t_eq_i64(RUN("run", "f.rho", "--set", "noeq"), 2);
+    T_CHECK(strstr(cap, "--set expects name=value") != NULL);
+    t_eq_i64(RUN("run", "f.rho", "--set", "=v"), 2);
+}
+
+static void arity(void) {
+    t_eq_i64(RUN("check"), 2);
+    T_CHECK(strstr(cap, "'check' needs an input path") != NULL);
+    t_eq_i64(RUN("run", "a.rho", "b.rho"), 2);
+    T_CHECK(strstr(cap, "takes exactly one input path") != NULL);
+}
+
+static void verbs_refuse_honestly(void) {
+    t_eq_i64(RUN("build", "f.rho", "-o", "out.wasm", "--set", "k=1"), 1);
+    T_CHECK(strstr(cap, "build is not implemented yet") != NULL);
+    t_eq_i64(RUN("check", "f.rho"), 1);
+    t_eq_i64(RUN("fmt", "f.rho"), 1);
+    t_eq_i64(RUN("test", "a.rho", "filter"), 1);
+    T_CHECK(diag_errors() == 0);   // not a compile error — the verb is unfinished
+}
+
+static void bare_dash_is_a_path(void) {
+    // "-" alone is a positional (a file named '-'), not a flag
+    t_eq_i64(RUN("run", "-"), 1);
+}
+
+static Test tests[] = {
+    { "no_args", no_args },
+    { "unknown_verb", unknown_verb },
+    { "selftest_extra_arg", selftest_extra_arg },
+    { "unknown_flag", unknown_flag },
+    { "flag_missing_value", flag_missing_value },
+    { "o_outside_build", o_outside_build },
+    { "set_form", set_form },
+    { "arity", arity },
+    { "verbs_refuse_honestly", verbs_refuse_honestly },
+    { "bare_dash_is_a_path", bare_dash_is_a_path },
+    { 0, 0 },
+};
+
+Suite cli_suite(void) {
+    Suite s = { "cli", tests };
+    return s;
+}
