@@ -135,7 +135,7 @@ units), split so no file exceeds 2000 lines.
 - [x] **B0.2** Value model of the compiler itself: types (Ty), AST
       node kinds, span discipline — decided and documented in
       `boot/include/rho.h` before the parser grows.
-- [ ] **B1.1** Lexer: the complete keyword set (`weak`, `make`,
+- [x] **B1.1** Lexer: the complete keyword set (`weak`, `make`,
       `panic` included; no
       `new`), identifiers, integer literals (dec/hex/bin, `_`
       separators), float literals (incl. exponent forms), booleans,
@@ -146,7 +146,7 @@ units), split so no file exceeds 2000 lines.
       side-table (never tokens — fmt's comment law). Normalizes
       `\r\n` → `\n`. Spans = byte offsets. Unit tests over a token
       fixture battery.
-- [ ] **B1.2** Lexer diagnostics: illegal escape, unterminated
+- [x] **B1.2** Lexer diagnostics: illegal escape, unterminated
       string, raw newline in single-line string, bad `\x`/`\u`
       digits, stray characters — each a named diagnostic with a test.
 - [ ] **B2.1** Parser — declarations: fn (generics, bounds, variadic,
