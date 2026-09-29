@@ -422,6 +422,8 @@ static Node *parse_impl(P *p) {
     p_expect(p, T_LBRACE, "'{' in impl");
     while (!p_at(p, T_RBRACE) && !p_at(p, T_EOF)) {
         Node *m = parse_fn(p);
+        // impl methods are ordinary methods of the target
+        m->u.fn.owner = n->u.impl_.target;
         APUSH(n->u.impl_.methods, m);
     }
     p_expect(p, T_RBRACE, "'}' in impl");

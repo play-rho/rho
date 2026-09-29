@@ -157,6 +157,8 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at);   // §16: the printable law
 bool ck_hashable(Ck *c, Ty *t, Node *at);       // §15: the hash law
 bool ck_default_eq_ok(Ck *c, Ty *t);            // pure: default == applies
 bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from);
+Node *ck_impl_method(Ck *c, const char *trait, Ty *t, Module *from,
+                     const char *mname);
 void ck_record_struct_inst(Ck *c, Node *decl, Ty *inst);
 // generic-struct instance records (check_expr.c)
 typedef struct { Ty **args; } InstArgs;

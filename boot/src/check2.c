@@ -85,6 +85,29 @@ static ImplSym **impls_for(Ck *c, Node *trait, Sym target) {
 
 // Does `t` satisfy `trait` here (impl visible, or natively for
 // builtins against the prelude's operator/Show traits)?
+// The named method of a VISIBLE USER impl of `trait` for `t` —
+// the operator dispatch target (== -> eq, < -> lt, .hash(), to_str).
+Node *ck_impl_method(Ck *c, const char *trait, Ty *t, Module *from,
+                     const char *mname) {
+    if (!t || t->kind != TY_APP) return NULL;
+    TypeSym *trs = map_get(c->pre->types, trait);
+    if (!trs) return NULL;
+    if (!ck_impl_visible(c, trs->decl, t, from)) return NULL;
+    ImplSym **hits = impls_for(c, trs->decl, t->u.app.name);
+    for (usize i = 0; i < ALEN(hits); i++) {
+        Module *home = hits[i]->home;
+        bool vis = home == from;
+        for (usize k = 0; !vis && k < ALEN(from->closure); k++)
+            if (from->closure[k] == home) vis = true;
+        if (!vis) continue;
+        for (usize m = 0; m < ALEN(hits[i]->impl->u.impl_.methods); m++) {
+            Node *f = hits[i]->impl->u.impl_.methods[m];
+            if (sym_eq(f->u.fn.name, intern(mname))) return f;
+        }
+    }
+    return NULL;
+}
+
 // A VISIBLE USER impl of `trait` for `t` (the native-default
 // satisfaction of the operator traits answers through
 // ck_satisfies, not here).
@@ -537,7 +560,10 @@ typedef struct Inst {
     Node *fn;
     Ty **targs;
     Node *clone;    // the monomorphized declaration (the emitter's fn)
-    Module *home;
+    Module *home;   // the generic fn's home module
+    Module *ctx;    // the instantiation site's module — the context
+                    // the type arguments resolve in (the emitter and
+                    // the re-check both work from here)
     struct Inst *next;
 } Inst;
 
@@ -560,6 +586,7 @@ Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs) {
     i->fn = fn;
     i->targs = targs;
     i->home = home;
+    i->ctx = c->cur_mod;
     i->next = insts;
     insts = i;
 
@@ -594,9 +621,10 @@ Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs) {
     i->clone = cl;
 
     // re-check as a plain fn: fresh sems carry concrete types, and
-    // generic calls inside record their own instantiations
+    // generic calls inside record their own instantiations. The
+    // context stays at the instantiation site — the substituted
+    // types resolve there, not in the generic fn's home.
     Module *saved = c->cur_mod;
-    c->cur_mod = home;
     Ty **ps = NULL;
     for (usize k = 0; k < ALEN(cl->u.fn.params); k++) {
         Ty *pt = cl->u.fn.params[k].ty;
@@ -610,17 +638,18 @@ Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs) {
 
 // the instantiation registry in creation order (the emitter's
 // monomorphization walk)
-usize ck_inst_list(Node ***clones, Module ***homes) {
+usize ck_inst_list(Node ***clones, Module ***ctxs) {
     usize n = 0;
     for (Inst *i = insts; i; i = i->next) n++;
     Node **cs = NULL;
-    Module **hs = NULL;
+    Module **xs = NULL;
     for (Inst *i = insts; i; i = i->next) {
         APUSH(cs, i->clone);
-        APUSH(hs, i->home);
+        Module *xm = i->ctx;
+        APUSH(xs, xm);
     }
     *clones = cs;
-    *homes = hs;
+    *ctxs = xs;
     return n;
 }
 

@@ -110,7 +110,7 @@ static void aggregate_decls(void) {
     t_eq_str(dump_of("impl[T: Eq, Hash] Eq for Vec[T] { fn eq(self, o: Self) -> bool { return true; } }"),
 "file t.rho\n"
 "  impl [T: Eq Hash] Eq for Vec[T]\n"
-"    fn eq [] (self: _bare o: Self) -> bool\n"
+"    fn Vec.eq [] (self: _bare o: Self) -> bool\n"
 "      block\n"
 "        return\n"
 "          bool true\n");

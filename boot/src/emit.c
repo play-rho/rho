@@ -674,6 +674,39 @@ static void emit_printf(Em *em, Node *call, bool err) {
                 e(em, OP_F64_PROMOTE_F32, 0);
                 e(em, OP_CALL, k_ids.print_f64);
                 break;
+            case TY_APP: {
+                // a visible impl Show routes through its to_str (§16)
+                Sem *as2 = sem_of(arg);
+                Ty *at = as2 ? as2->ty : NULL;
+                Node *ts = at ? ck_impl_method(g_ck, "Show", at,
+                                               em->cur_mod, "to_str")
+                              : NULL;
+                if (!ts) {
+                    diag_err(arg->span, "a '{}' argument must be printable "
+                             "(a text kind or a type with a Show impl)");
+                    em->bad = true;
+                    break;
+                }
+                void *idx = map_get(em->fn_idx, ptr_key(ts));
+                if (!idx) {
+                    diag_err(arg->span, "emit: callee '%s' was not "
+                             "emitted", fn_display_name(ts));
+                    em->bad = true;
+                    break;
+                }
+                emit_expr(em, arg);   // the receiver's +1
+                e(em, OP_CALL, (u32)(uintptr_t)idx);
+                u32 sp2 = new_slot(em, ty_new(TY_I32));
+                u32 sl2 = new_slot(em, ty_new(TY_I32));
+                e(em, OP_LOCAL_SET, sl2);
+                e(em, OP_LOCAL_SET, sp2);
+                e(em, OP_LOCAL_GET, sp2);
+                e(em, OP_LOCAL_GET, sl2);
+                emit_fd_write_pair(em, fd, iov, 1820);
+                e(em, OP_LOCAL_GET, sp2);
+                e(em, OP_CALL, k_ids.srelease);
+                break;
+            }
             default:
                 diag_err(arg->span, "a '{}' argument must be printable "
                          "(a text kind or a type with a Show impl)");
@@ -692,6 +725,24 @@ static void emit_printf(Em *em, Node *call, bool err) {
         e(em, OP_I32_CONST, seg - start);
         emit_fd_write_pair(em, fd, iov, 1820);
     }
+}
+
+// an operator-trait method call over a binary node: the receiver
+// (operand l, or r when swapped) consumes its +1 as argument 0, the
+// other operand is argument 1 — both callee-owned
+static void emit_impl_method_call2(Em *em, Node *n, Node *fn, bool swap) {
+    void *idx = map_get(em->fn_idx, ptr_key(fn));
+    if (!idx) {
+        diag_err(n->span, "emit: callee '%s' was not emitted",
+                 fn_display_name(fn));
+        em->bad = true;
+        return;
+    }
+    Node *recv = swap ? n->u.binary.r : n->u.binary.l;
+    Node *arg = swap ? n->u.binary.l : n->u.binary.r;
+    emit_expr(em, recv);
+    emit_expr(em, arg);
+    e(em, OP_CALL, (u32)(uintptr_t)idx);
 }
 
 static void emit_call(Em *em, Node *n) {
@@ -868,6 +919,13 @@ void emit_expr(Em *em, Node *n) {
             e(em, OP_END, 0);
             return;
         }
+        // a visible impl Eq replaces the default entirely (§15):
+        // a == b is a.eq(b); != is its negation
+        if ((op == OP_EQ || op == OP_NE) && s->fn) {
+            emit_impl_method_call2(em, n, s->fn, false);
+            if (op == OP_NE) e(em, OP_I32_EQZ, 0);
+            return;
+        }
         // enum == / !=: slotwise through the payload lanes (emit_enum)
         if (op == OP_EQ || op == OP_NE) {
             Sem *ls2 = sem_of(n->u.binary.l);
@@ -878,6 +936,15 @@ void emit_expr(Em *em, Node *n) {
             }
         }
         Ty *lt = sem_of(n->u.binary.l) ? sem_of(n->u.binary.l)->ty : NULL;
+        // a visible impl Ord carries <: a<b is a.lt(b), a>b is
+        // b.lt(a), a<=b is !(b.lt(a)), a>=b is !(a.lt(b)) (§15)
+        if ((op == OP_LT || op == OP_LE || op == OP_GT || op == OP_GE)
+            && s->fn && lt && lt->kind == TY_APP) {
+            bool swap = op == OP_GT || op == OP_LE;
+            emit_impl_method_call2(em, n, s->fn, swap);
+            if (op == OP_LE || op == OP_GE) e(em, OP_I32_EQZ, 0);
+            return;
+        }
         // buffers: + concatenates (a fresh counted block)
         if (op == OP_ADD && ty_is_buf(lt)) {
             emit_concat(em, n);
@@ -1697,6 +1764,14 @@ WModule *emit_program(ModGraph *g) {
             Module *mod = g->modules[mi];
             for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
                 Node *d = mod->pf->decls[di];
+                if (d->kind == ND_IMPL) {
+                    for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
+                        Node *m = d->u.impl_.methods[k];
+                        if (ALEN(m->u.fn.gparams)) continue;
+                        emit_closure_scan_into(&em, m);
+                    }
+                    continue;
+                }
                 if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
                 if (ALEN(d->u.fn.gparams)) continue;
                 emit_closure_scan_into(&em, d);
@@ -1778,9 +1853,28 @@ WModule *emit_program(ModGraph *g) {
         }
     }
 
-    // user functions in deterministic order: modules BFS, decls
-    // source — free fns, then methods+associated (impl blocks in
-    // decl order)
+    // methods and impl methods FIRST — free fns dispatch to them
+    // (operator impls above all); modules BFS, decls source
+    for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+        Module *mod = g->modules[mi];
+        em.cur_mod = mod;
+        for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+            Node *d = mod->pf->decls[di];
+            if (d->kind == ND_IMPL) {
+                // impl methods are ordinary methods of the target
+                for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
+                    Node *m = d->u.impl_.methods[k];
+                    if (ALEN(m->u.fn.gparams)) continue;
+                    emit_fn(&em, m);
+                }
+                continue;
+            }
+            if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
+            if (ALEN(d->u.fn.gparams)) continue;   // generic: B7.5
+            emit_fn(&em, d);
+        }
+    }
+    // user free fns in deterministic order: modules BFS, decls source
     for (usize mi = 0; mi < ALEN(g->modules); mi++) {
         Module *mod = g->modules[mi];
         em.cur_mod = mod;
@@ -1793,21 +1887,19 @@ WModule *emit_program(ModGraph *g) {
             emit_fn(&em, d);
         }
     }
-    for (usize mi = 0; mi < ALEN(g->modules); mi++) {
-        Module *mod = g->modules[mi];
-        em.cur_mod = mod;
-        for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
-            Node *d = mod->pf->decls[di];
-            if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
-            if (ALEN(d->u.fn.gparams)) continue;   // generic: B7.5
-            emit_fn(&em, d);
-        }
-    }
     // the prelude's methods (impl blocks), if any
     if (pre) {
         em.cur_mod = pre;
         for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
             Node *d = pre->pf->decls[di];
+            if (d->kind == ND_IMPL) {
+                for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
+                    Node *m = d->u.impl_.methods[k];
+                    if (ALEN(m->u.fn.gparams)) continue;
+                    emit_fn(&em, m);
+                }
+                continue;
+            }
             if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
             if (ALEN(d->u.fn.gparams)) continue;
             emit_fn(&em, d);

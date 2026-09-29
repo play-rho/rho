@@ -617,6 +617,12 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         }
         if (op == OP_EQ || op == OP_NE) {
             if (!ty_comparable(c, l, e)) return sem_set(e, ty_err())->ty;
+            // a visible impl Eq replaces the default entirely (§15):
+            // mark the node so the emitter dispatches to eq
+            if (l->kind == TY_APP) {
+                Node *eqf = ck_impl_method(c, "Eq", l, c->cur_mod, "eq");
+                if (eqf) sem_of(e)->fn = eqf;
+            }
             return sem_set(e, ty_new(TY_BOOL))->ty;
         }
         if (is_comparison(op)) {
@@ -627,6 +633,15 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             if (l->kind == TY_BOOL && op != OP_EQ && op != OP_NE) {
                 diag_err(e->span, "bools are not ordered");
                 return sem_set(e, ty_err())->ty;
+            }
+            if (l->kind == TY_APP) {
+                // a visible impl Ord carries <; the derivations ride it
+                Node *lt = ck_impl_method(c, "Ord", l, c->cur_mod, "lt");
+                if (lt) {
+                    Sem *bs = sem_of(e);
+                    bs->fn = lt;
+                    return sem_set(e, ty_new(TY_BOOL))->ty;
+                }
             }
             if (l->kind == TY_APP || l->kind == TY_SLICE || l->kind == TY_WEAK
                 || l->kind == TY_FN) {

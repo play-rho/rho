@@ -1667,6 +1667,91 @@ static void generic_methods(void) {
     t_eq_i64(code, 11);
 }
 
+// B7.5 part 4: operator-trait dispatch — impl Eq replaces the
+// default ==, < and its three derivations through impl Ord's lt,
+// impl Hash replaces the default hash (retire law), and {} routes
+// through a visible impl Show's to_str
+static void operator_traits(void) {
+    char out[128];
+    usize len = 0;
+    // impl Eq replaces the default: an always-true eq makes unequal
+    // values compare equal through the IMPL, not the default
+    int code = run_prog(
+        "struct P { x: i32 }\n"
+        "impl Eq for P {\n"
+        "  fn eq(self, o: P) -> bool { return true; }\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  if (P{ x: 1 }) == (P{ x: 2 }) { return 42; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    // a real eq + the four orderings through lt
+    code = run_prog(
+        "struct V { n: i32 }\n"
+        "impl Eq for V {\n"
+        "  fn eq(self, o: V) -> bool { return self.n == o.n; }\n"
+        "}\n"
+        "impl Ord for V {\n"
+        "  fn lt(self, o: V) -> bool { return self.n < o.n; }\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let a = V{ n: 1 };\n"
+        "  let b = V{ n: 2 };\n"
+        "  let mut r = 0;\n"
+        "  if a < b { r += 1; }\n"
+        "  if b > a { r += 10; }\n"
+        "  if a <= b { r += 100; }\n"
+        "  if b >= a { r += 1000; }\n"
+        "  if !(b < a) { r += 10000; }\n"
+        "  return r % 100;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 11);
+    // impl Hash replaces the default fold (h is the impl's constant)
+    code = run_prog(
+        "struct P { x: i32 }\n"
+        "impl Eq for P {\n"
+        "  fn eq(self, o: P) -> bool { return self.x == o.x; }\n"
+        "}\n"
+        "impl Hash for P {\n"
+        "  fn hash(self) -> u64 { return 7; }\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let a = P{ x: 1 };\n"
+        "  printf(\"{}\\n\", a.hash());\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "7\n");
+    // {} routes through impl Show (struct and enum targets)
+    code = run_prog(
+        "struct P { x: i32 }\n"
+        "impl Show for P {\n"
+        "  fn to_str(self) -> string { return \"P!\"; }\n"
+        "}\n"
+        "enum E { A, B }\n"
+        "impl Show for E {\n"
+        "  fn to_str(self) -> string { return \"E!\"; }\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}{}\\n\", P{ x: 1 }, E.B);\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "P!E!\n");
+    // assert_eq rides the satisfaction law over a user impl
+    code = run_prog(
+        "struct P { x: i32 }\n"
+        "impl Eq for P {\n"
+        "  fn eq(self, o: P) -> bool { return self.x == o.x; }\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  assert_eq(P{ x: 1 }, P{ x: 1 });\n"
+        "  return 3;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 3);
+}
+
 static Test tests[] = {
     { "hello", hello },
     { "exit_codes", exit_codes },
@@ -1680,6 +1765,7 @@ static Test tests[] = {
     { "hash_surface", hash_surface },
     { "generics_fns", generics_fns },
     { "generic_methods", generic_methods },
+    { "operator_traits", operator_traits },
     { "int_width_law", int_width_law },
     { "strings_and_slices", strings_and_slices },
     { "closures_and_calls", closures_and_calls },
