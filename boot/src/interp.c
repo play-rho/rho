@@ -80,9 +80,9 @@ static WOp op_from_code(u8 prefix, u8 code) {
     if (prefix == 0xFC) {
         switch (code) {
         case 0x00: return OP_I32_TRUNC_SAT_F32;
-        case 0x01: return OP_I32_TRUNC_SAT_F64;
-        case 0x02: return OP_I64_TRUNC_SAT_F32;
-        case 0x03: return OP_I64_TRUNC_SAT_F64;
+        case 0x02: return OP_I32_TRUNC_SAT_F64;
+        case 0x04: return OP_I64_TRUNC_SAT_F32;
+        case 0x06: return OP_I64_TRUNC_SAT_F64;
         }
         return OP_NOP;
     }
@@ -154,6 +154,8 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0x6C: return OP_I32_MUL;
     case 0x6D: return OP_I32_DIV_S;
     case 0x6F: return OP_I32_REM_S;
+    case 0x79: return OP_I32_DIV_U;
+    case 0x7B: return OP_I32_REM_U;
     case 0x71: return OP_I32_AND;
     case 0x72: return OP_I32_OR;
     case 0x73: return OP_I32_XOR;
@@ -163,7 +165,9 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0x7D: return OP_I64_SUB;
     case 0x7E: return OP_I64_MUL;
     case 0x7F: return OP_I64_DIV_S;
+    case 0x80: return OP_I64_DIV_U;
     case 0x81: return OP_I64_REM_S;
+    case 0x82: return OP_I64_REM_U;
     case 0x83: return OP_I64_AND;
     case 0x84: return OP_I64_OR;
     case 0x85: return OP_I64_XOR;
@@ -179,11 +183,14 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0xA3: return OP_F64_DIV;
     case 0xA7: return OP_I32_WRAP_I64;
     case 0xAC: return OP_I64_EXTEND_I32_S;
+    case 0xAD: return OP_I64_EXTEND_I32_U;
     case 0xB2: return OP_F32_CONVERT_S_I32;
     case 0xB6: return OP_F32_DEMOTE_F64;
     case 0xB7: return OP_F64_CONVERT_S_I32;
+    case 0xB9: return OP_F64_CONVERT_S_I64;
     case 0xBB: return OP_F64_PROMOTE_F32;
-    case 0xBD: return OP_F64_CONVERT_S_I64;
+    case 0xBC: return OP_I32_REINTERPRET_F32;
+    case 0xBD: return OP_I64_REINTERPRET_F64;
     }
     return OP_NOP;
 }
@@ -650,22 +657,23 @@ static void trap(Exe *x, const char *why) {
     }
 }
 
-// wasi host: fd_write(iovs, iovs_len, nwritten_ptr) -> errno
-static u32 host_fd_write(Exe *x, u64 a0, u64 a1, u64 a2) {
+// wasi host: fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno
+static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
     u64 written = 0;
-    for (u64 i = 0; i < a1; i++) {
-        u64 iovec = a0 + i * 8;
-        u64 total = iovec + 8;
-        if (total > x->mem_pages * 65536ULL) return 8;
+    FILE *out = fd == 2 ? stderr : stdout;
+    for (u64 i = 0; i < iovs_len; i++) {
+        u64 iovec = iovs + i * 8;
+        if (iovec + 8 > x->mem_pages * 65536ULL) return 8;
         u32 ptr, len;
         memcpy(&ptr, x->mem + iovec, 4);
         memcpy(&len, x->mem + iovec + 4, 4);
         if ((u64)ptr + len > x->mem_pages * 65536ULL) return 8;
-        fwrite(x->mem + ptr, 1, len, stdout);
+        fwrite(x->mem + ptr, 1, len, out);
         written += len;
     }
-    if (a2 + 4 <= x->mem_pages * 65536ULL)
-        memcpy(x->mem + a2, &(u32){ (u32)written }, 4);
+    if (nwr + 4 <= (u64)x->mem_pages * 65536ULL)
+        memcpy(x->mem + nwr, &(u32){ (u32)written }, 4);
+    fflush(out);
     return 0;
 }
 
@@ -674,7 +682,7 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
     WImport *imp = &x->m->imports[imp_idx];
     if (strcmp(imp->module, "wasi_snapshot_preview1") == 0) {
         if (strcmp(imp->name, "fd_write") == 0 && nargs == 4) {
-            *result = host_fd_write(x, args[0], args[1], args[2]);
+            *result = host_fd_write(x, args[0], args[1], args[2], args[3]);
             *has_result = true;
             return true;
         }
@@ -1007,6 +1015,18 @@ static bool step(Exe *x) {
         push(x, (u32)(va % vb2));
         return true;
     }
+    case OP_I32_DIV_U: {
+        b = pop(x); a = pop(x);
+        if (!b) { trap(x, "integer divide by zero"); return false; }
+        push(x, (u32)a / (u32)b);
+        return true;
+    }
+    case OP_I32_REM_U: {
+        b = pop(x); a = pop(x);
+        if (!b) { trap(x, "integer divide by zero"); return false; }
+        push(x, (u32)a % (u32)b);
+        return true;
+    }
     case OP_I32_AND: I32_BIN(a & b);
     case OP_I32_OR: I32_BIN(a | b);
     case OP_I32_XOR: I32_BIN(a ^ b);
@@ -1041,8 +1061,19 @@ static bool step(Exe *x) {
         push(x, (u64)((i64)a % (i64)b));
         return true;
     }
-    case OP_I64_AND: { b = pop(x); a = pop(x); push(x, a & b); return true; }
-    case OP_I64_OR: { b = pop(x); a = pop(x); push(x, a | b); return true; }
+    case OP_I64_DIV_U: {
+        b = pop(x); a = pop(x);
+        if (!b) { trap(x, "integer divide by zero"); return false; }
+        push(x, a / b);
+        return true;
+    }
+    case OP_I64_REM_U: {
+        b = pop(x); a = pop(x);
+        if (!b) { trap(x, "integer divide by zero"); return false; }
+        push(x, a % b);
+        return true;
+    }
+    case OP_I64_AND: { b = pop(x); a = pop(x); push(x, a & b); return true; }    case OP_I64_OR: { b = pop(x); a = pop(x); push(x, a | b); return true; }
     case OP_I64_XOR: { b = pop(x); a = pop(x); push(x, a ^ b); return true; }
     case OP_I64_SHL: { b = pop(x); a = pop(x); push(x, a << (b & 63)); return true; }
     case OP_I64_SHR_S: { b = pop(x); a = pop(x); push(x, (u64)((i64)a >> (b & 63))); return true; }
@@ -1068,6 +1099,21 @@ static bool step(Exe *x) {
     // conversions
     case OP_I32_WRAP_I64: push(x, pop(x) & 0xFFFFFFFF); return true;
     case OP_I64_EXTEND_I32_S: push(x, (u64)(i64)(i32)(u32)pop(x)); return true;
+    case OP_I64_EXTEND_I32_U: push(x, (u64)(u32)pop(x)); return true;
+    case OP_I32_REINTERPRET_F32: {
+        float f = f32_of(pop(x));
+        u32 bits;
+        memcpy(&bits, &f, 4);
+        push(x, bits);
+        return true;
+    }
+    case OP_I64_REINTERPRET_F64: {
+        double d = f64_of(pop(x));
+        u64 bits;
+        memcpy(&bits, &d, 8);
+        push(x, bits);
+        return true;
+    }
     case OP_F64_CONVERT_S_I32: push_f64(x, (double)(i32)(u32)pop(x)); return true;
     case OP_F64_CONVERT_S_I64: push_f64(x, (double)(i64)pop(x)); return true;
     case OP_F32_CONVERT_S_I32: { float fr = (float)(i32)(u32)pop(x); push_f32(x, fr); return true; }
@@ -1276,7 +1322,7 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
     if (x.exited) {
         out->exit_code = x.exit_code;
         if (x.exit_code == 101) out->overflow = true;
-        return x.exit_code == 0 || x.exit_code == 101;
+        return true;   // proc_exit is a defined stop, any code
     }
     if (x.trapped) return false;
     return true;

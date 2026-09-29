@@ -41,4 +41,6 @@ const char PRELUDE_SRC[] =
     "    panic(\"assert_eq failed\");\n"
     "  }\n"
     "}\n"
+    "\n"
+    "fn printf(s: string, rest: string...) { }\n"
    ;

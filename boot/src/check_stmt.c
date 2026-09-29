@@ -6,7 +6,7 @@
 
 // ---- scopes ------------------------------------------------------------------
 
-static void push_local(Ck *c, Sym name, Ty *ty, bool is_mut, Node *let) {
+static Local *push_local(Ck *c, Sym name, Ty *ty, bool is_mut, Node *let) {
     Local *l = arena_alloc(g_ar, sizeof *l, 16);
     memset(l, 0, sizeof *l);
     l->name = name;
@@ -15,6 +15,8 @@ static void push_local(Ck *c, Sym name, Ty *ty, bool is_mut, Node *let) {
     l->let = let;
     l->up = c->cur->locals;
     c->cur->locals = l;
+    if (let) sem_of(let)->loc = l;   // the emitter binds slots per Local
+    return l;
 }
 
 // ---- zero-safety (spec §1.3) ---------------------------------------------------
@@ -75,6 +77,19 @@ static bool arg_matches(Ck *c, Node *arg, Ty *param, Ty **out) {
     return ty_eq(t, param);
 }
 
+// The printf family are prelude anchors (B6.3): the fmt must be a
+// string literal, the '{}' placeholders are counted at compile time,
+// and every further argument must be printable (§16). They never
+// type as ordinary variadic string sinks.
+static bool is_printf_anchor(Ck *c, Overload *ov) {
+    Node *fn = ov->fn;
+    usize np = ALEN(fn->u.fn.params);
+    return ov->home == c->prelude && !fn->u.fn.owner.id && np > 0
+        && fn->u.fn.params[np - 1].variadic
+        && (sym_eq(fn->u.fn.name, intern("printf"))
+            || sym_eq(fn->u.fn.name, intern("eprintf")));
+}
+
 // Exact-match-unique over candidates; zero or many is the error.
 static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                                bool *arg_mut, usize nargs) {
@@ -84,7 +99,40 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
     usize hits = 0;
     for (usize i = 0; i < ALEN(cands); i++) {
         Node *fn = cands[i].fn;
-        if (ALEN(fn->u.fn.params) != nargs) continue;
+        if (is_printf_anchor(c, &cands[i])) {
+            if (nargs < 1) continue;
+            bool ok = true;
+            Node *fmt = args[0];
+            if (fmt->kind != ND_STRING) {
+                diag_err(fmt->span, "the format string must be a string "
+                         "literal");
+                ok = false;
+            } else {
+                u32 holes = 0;
+                for (usize k = 0; k + 1 < fmt->u.lit.slen; k++)
+                    if (fmt->u.lit.sval[k] == '{'
+                        && fmt->u.lit.sval[k + 1] == '}') holes++;
+                if (holes != nargs - 1) {
+                    diag_err(e->span, "the format string has %u '{}' "
+                             "placeholder(s) but %zu argument(s) follow",
+                             holes, nargs - 1);
+                    ok = false;
+                }
+            }
+            for (usize a = 1; a < nargs; a++) {
+                Ty *t = ck_expr(c, args[a], NULL);
+                if (!ck_ty_printable(c, t, args[a])) ok = false;
+            }
+            if (ok) {
+                hit = &cands[i];
+                hit_subs = NULL;
+                hits++;
+            }
+            continue;
+        }
+        usize np = ALEN(fn->u.fn.params);
+        bool variadic = np > 0 && fn->u.fn.params[np - 1].variadic;
+        if (variadic ? (nargs + 1 < np) : (np != nargs)) continue;
         Subst *subs = ck_tvar_subst(c, fn->u.fn.gparams);
         if (fn->u.fn.owner.id && ALEN(fn->u.fn.params) > 0
             && sym_eq(fn->u.fn.params[0].name, intern("self"))) {
@@ -93,7 +141,7 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
         bool ok = true;
         for (usize a = 0; a < nargs && ok; a++) {
             Ty *t = NULL;
-            Param *pa = &fn->u.fn.params[a];
+            Param *pa = &fn->u.fn.params[a < np ? a : np - 1];   // rest rides the last
             Ty *want = ck_subst_ty(c, pa->ty, subs);
             if (!want) want = ty_err();
             arg_matches(c, args[a], want, &t);
@@ -366,6 +414,8 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
 }
 
 // ---- patterns: bindings + the B4.3 laws ---------------------------------------------
+
+void ck_record_param_locals(Node *fn, Local **locals);
 
 static void check_binder_laws(Ck *c, Node *p);
 static void check_pattern_form(Ck *c, Node *p, VariantDef *v);
@@ -775,7 +825,8 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
     for (usize i = 0; i < ALEN(params); i++) {
         Ty *t = param_tys ? param_tys[i] : params[i].ty;
         if (!t) t = ty_err();
-        push_local(c, params[i].name, t, params[i].is_mut, NULL);
+        Local *pl = push_local(c, params[i].name, t, params[i].is_mut, NULL);
+        APUSH(cf.param_locals, pl);
     }
 
     Ty *tail = ck_block(c, fn->u.fn.body, ret);
@@ -785,6 +836,7 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
         diag_err(fn->u.fn.body->span, "the body must return '%s' but its tail "
                  "has type '%s'", ty_fmt(ret), ty_fmt(tail));
     }
+    ck_record_param_locals(fn, cf.param_locals);
     c->cur = saved;
 }
 
@@ -1151,4 +1203,22 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t) {
             return;
         }
     }
+}
+
+
+// The emitter binds param slots through these (CkFn frames die with
+// the pass; the registry outlives it in the arena).
+static Map *param_local_registry;
+
+Local **ck_param_locals_of(Node *fn) {
+    if (!param_local_registry) return NULL;
+    return map_get(param_local_registry, arena_sprintf(g_ar, "f%llx",
+                (unsigned long long)(uintptr_t)fn));
+}
+
+void ck_record_param_locals(Node *fn, Local **locals) {
+    if (!param_local_registry) param_local_registry = map_new();
+    map_put(param_local_registry,
+            arena_sprintf(g_ar, "f%llx", (unsigned long long)(uintptr_t)fn),
+            locals);
 }

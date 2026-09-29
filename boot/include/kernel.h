@@ -48,7 +48,7 @@ u32 kernel_install(WModule *m);
 // kernel_install; read these, not hardcoded numbers).
 typedef struct KernelIds {
     u32 alloc, retain, release, wretain, wrelease;
-    u32 panic, print_i64, print_f64;
+    u32 panic, print_i64, print_u64, print_f64;
     u32 strequal, strcat;
     u32 n;
 } KernelIds;

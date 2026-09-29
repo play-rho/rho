@@ -123,12 +123,61 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
         }
         return true;
     }
+    case TY_VAR: {
+        // a tvar compares only through an Eq bound on its generic
+        // parameter (the fn's own [T: Eq, ...] prefix)
+        Node *fn = c->cur ? c->cur->fn : NULL;
+        if (fn) {
+            for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++) {
+                if (!sym_eq(fn->u.fn.gparams[i].name, t->u.var)) continue;
+                const Sym *bs = fn->u.fn.gparams[i].bounds;
+                for (usize b = 0; b < ALEN(bs); b++)
+                    if (sym_eq(bs[b], intern("Eq"))) return true;
+            }
+        }
+        diag_err(at->span, "comparing '%s' requires an Eq bound "
+                 "([%s: Eq, ...])", sym_str(t->u.var), sym_str(t->u.var));
+        return false;
+    }
     default:
         return false;
     }
 }
 
-// ---- helpers -----------------------------------------------------------------------
+// The §16 printable law: text kinds natively; aggregates through a
+// visible impl Show; slices/fn/weak/Option/Result are locked out.
+bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
+    if (!t) return false;
+    switch (t->kind) {
+    case TY_BOOL: case TY_STRING:
+    case TY_I8: case TY_I16: case TY_I32: case TY_I64:
+    case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
+    case TY_F32: case TY_F64:
+        return true;
+    case TY_SLICE:
+        diag_err(at->span, "slices are never printable");
+        return false;
+    case TY_FN:
+        diag_err(at->span, "fn values are never printable");
+        return false;
+    case TY_WEAK:
+        diag_err(at->span, "weak views are never printable");
+        return false;
+    case TY_APP: {
+        const char *n = sym_str(t->u.app.name);
+        if (strcmp(n, "Option") == 0 || strcmp(n, "Result") == 0) {
+            diag_err(at->span, "%s is never printable", n);
+            return false;
+        }
+        TypeSym *sts = map_get(c->pre->types, "Show");
+        if (sts && ck_satisfies(c, sts->decl, t, c->cur_mod)) return true;
+        diag_err(at->span, "'%s' is not printable (no visible Show impl)", n);
+        return false;
+    }
+    default:
+        return false;
+    }
+}
 
 static bool is_comparison(BinOp op) {
     return op == OP_LT || op == OP_LE || op == OP_GT || op == OP_GE
@@ -374,8 +423,11 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     }
 
     case ND_AS: {
-        Ty *t = ck_expr(c, e->u.as_.expr, NULL);
         Ty *to = e->u.as_.to;
+        // the target adapts literals: `3000000000 as i64` types the
+        // literal at i64, not at the i32 default
+        Ty *want_l = to && (ty_is_int(to) || ty_is_float(to)) ? to : NULL;
+        Ty *t = ck_expr(c, e->u.as_.expr, want_l);
         if (ty_is_err(t) || !to) return sem_set(e, ty_err())->ty;
         bool ok = false;
         if (ty_is_int(t) && (ty_is_int(to) || ty_is_float(to))) ok = true;

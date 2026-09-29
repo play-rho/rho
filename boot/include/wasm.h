@@ -31,8 +31,10 @@ typedef enum {
     OP_MEMORY_SIZE, OP_MEMORY_GROW,
     OP_I32_EQZ, OP_I32_EQ, OP_I32_NE, OP_I32_LT_S, OP_I32_GT_S,
     OP_I32_LE_S, OP_I32_GE_S,
+    OP_I32_DIV_U, OP_I32_REM_U,
     OP_I64_EQZ, OP_I64_EQ, OP_I64_NE, OP_I64_LT_S, OP_I64_GT_S,
     OP_I64_LE_S, OP_I64_GE_S,
+    OP_I64_DIV_U, OP_I64_REM_U,
     OP_F32_EQ, OP_F32_NE, OP_F32_LT, OP_F32_GT, OP_F32_LE, OP_F32_GE,
     OP_F64_EQ, OP_F64_NE, OP_F64_LT, OP_F64_GT, OP_F64_LE, OP_F64_GE,
     OP_I32_ADD, OP_I32_SUB, OP_I32_MUL, OP_I32_DIV_S, OP_I32_REM_S,
@@ -45,7 +47,8 @@ typedef enum {
     OP_I32_TRUNC_SAT_F32, OP_I32_TRUNC_SAT_F64,
     OP_I64_TRUNC_SAT_F32, OP_I64_TRUNC_SAT_F64,
     OP_F32_DEMOTE_F64, OP_F64_PROMOTE_F32,
-    OP_I32_WRAP_I64, OP_I64_EXTEND_I32_S,
+    OP_I32_WRAP_I64, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U,
+    OP_I32_REINTERPRET_F32, OP_I64_REINTERPRET_F64,
 } WOp;
 
 typedef struct WInstr {
@@ -125,6 +128,9 @@ void wbuf_str(WBuf *b, const char *s);
 // Serialize (deterministic order: type, func, memory, global, export,
 // code, data). Returns the buffer (arena'd).
 WBuf *wasm_write(WModule *m);
+
+// The spec bytes of one opcode (test hook; prefix 0 = single byte).
+bool wasm_op_bytes(WOp op, u8 *prefix, u8 *code);
 
 // The WAT text form (debug dump; --emit-wat).
 const char *wasm_wat(WModule *m);

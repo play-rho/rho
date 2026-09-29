@@ -219,12 +219,6 @@ static void build_alloc(KFn *f, KCtx ctx) {
     k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
     k(f, OP_I32_SUB, 0);
     k(f, OP_I32_CONST, 65535); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_CONST, 65536 - 1);   // divide by 65536 via shr 16 after add
-    k(f, OP_DROP, 0);
-    k(f, OP_LOCAL_GET, 3);
-    k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
-    k(f, OP_I32_SUB, 0);
-    k(f, OP_I32_CONST, 65535); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_CONST, 16); k(f, OP_I32_SHR_S, 0);
     k(f, OP_MEMORY_GROW, 0);
     k(f, OP_I32_CONST, 0); k(f, OP_I32_LT_S, 0);
@@ -423,51 +417,101 @@ static void build_panic(KFn *f, KCtx ctx) {
 
 // ---- decimal printer -------------------------------------------------------------------
 
-// print_i64(v): decimal text into the number buffer, then fd_write 1.
+// print_i64(fd, v): signed decimal text of v into the number buffer,
+// then one fd_write. Total on MIN: after the (wrapping) negation MIN
+// stays negative, and the digit loop works on the negative value —
+// digits come out as |v % 10| while v /= 10 truncates toward zero.
 static void build_print_i64(KFn *f, KCtx ctx) {
-    f->nparams = 1;
-    f->params[0] = VT_I64;
+    (void)ctx;
+    f->nparams = 2;
+    f->params[0] = VT_I32;   // fd
+    f->params[1] = VT_I64;   // v
     f->n = 0;
-    f->nlocals = 6;
-    for (int i = 0; i < 6; i++) f->locals[i] = VT_I64;
-    // 1: v (mutable copy)  2: neg flag (i64)  3: cursor (i64)
-    // 4: digit  5: start
-    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_SET, 1);
-    k(f, OP_I64_CONST, 0); k(f, OP_LOCAL_SET, 2);
-    k(f, OP_I64_CONST, 1280 + 20); k(f, OP_LOCAL_SET, 3);   // cursor at buffer end
-    // if v < 0: neg = 1; v = -v (MIN handled: i64.neg of MIN is MIN;
-    // the digit loop treats it unsigned — write digits of |v| via
-    // unsigned div/rem on the absolute bit pattern)
-    k(f, OP_LOCAL_GET, 1); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+    f->nlocals = 5;
+    f->locals[0] = VT_I64;   // local 2: v (stays <= 0 once negated)
+    f->locals[1] = VT_I32;   // local 3: neg flag
+    f->locals[2] = VT_I64;   // local 4: cursor
+    f->locals[3] = VT_I64;   // local 5: digit
+    f->locals[4] = VT_I64;   // local 6: start
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_SET, 2);
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 3);
+    k(f, OP_I64_CONST, 1280 + 20); k(f, OP_LOCAL_SET, 4);
+    // if v < 0: neg = 1; v = 0 - v
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
     k_v(f, OP_IF);
-    k(f, OP_I64_CONST, 1); k(f, OP_LOCAL_SET, 2);
-    k(f, OP_I64_CONST, 0); k(f, OP_LOCAL_GET, 1); k(f, OP_I64_SUB, 0);
-    k(f, OP_LOCAL_SET, 1);   // v = 0 - v
+    k(f, OP_I32_CONST, 1); k(f, OP_LOCAL_SET, 3);
+    k(f, OP_I64_CONST, 0); k(f, OP_LOCAL_GET, 2); k(f, OP_I64_SUB, 0);
+    k(f, OP_LOCAL_SET, 2);
     k(f, OP_END, 0);
-    // do { digit = v % 10; v /= 10; buf[--cursor] = '0'+digit } while v
+    // do { d = |v % 10|; v /= 10; buf[--cursor] = '0'+d } while (v)
     k_v(f, OP_LOOP);
-    k(f, OP_LOCAL_GET, 1); k(f, OP_I64_CONST, 10); k(f, OP_I64_REM_S, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 10); k(f, OP_I64_REM_S, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I64_CONST, 0); k(f, OP_LOCAL_GET, 5); k(f, OP_I64_SUB, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 10); k(f, OP_I64_DIV_S, 0);
+    k(f, OP_LOCAL_SET, 2);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I64_CONST, 1); k(f, OP_I64_SUB, 0);
     k(f, OP_LOCAL_SET, 4);
-    k(f, OP_LOCAL_GET, 1); k(f, OP_I64_CONST, 10); k(f, OP_I64_DIV_S, 0);
-    k(f, OP_LOCAL_SET, 1);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_I32_CONST, 48); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_NE, 0);
+    k(f, OP_BR_IF, 0);
+    k(f, OP_END, 0);
+    // if neg: buf[--cursor] = '-'
+    k(f, OP_LOCAL_GET, 3);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I64_CONST, 1); k(f, OP_I64_SUB, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_I32_CONST, 45); k(f, OP_I32_STORE8, 0);
+    k(f, OP_END, 0);
+    // iovec at 1792 = (cursor, 1300-cursor); one write
+    k(f, OP_LOCAL_GET, 4); k(f, OP_LOCAL_SET, 6);
+    k(f, OP_I32_CONST, 1792);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_WRAP_I64, 0); k(f, OP_I32_STORE, 0);
+    k(f, OP_I32_CONST, 1796);
+    k(f, OP_I32_CONST, 1280 + 20);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_I32_SUB, 0);
+    k(f, OP_I32_STORE, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1);
+    k(f, OP_I32_CONST, 1800); k(f, OP_CALL, ctx.fd_write); k(f, OP_DROP, 0);
+}
+
+// print_u64(fd, bits): unsigned decimal — the same loop over div_u.
+static void build_print_u64(KFn *f, KCtx ctx) {
+    (void)ctx;
+    f->nparams = 2;
+    f->params[0] = VT_I32;
+    f->params[1] = VT_I64;
+    f->n = 0;
+    f->nlocals = 4;
+    f->locals[0] = VT_I64;   // local 2: v
+    f->locals[1] = VT_I64;   // local 3: cursor
+    f->locals[2] = VT_I64;   // local 4: digit
+    f->locals[3] = VT_I64;   // local 5: start
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_SET, 2);
+    k(f, OP_I64_CONST, 1280 + 20); k(f, OP_LOCAL_SET, 3);
+    k_v(f, OP_LOOP);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 10); k(f, OP_I64_REM_U, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 10); k(f, OP_I64_DIV_U, 0);
+    k(f, OP_LOCAL_SET, 2);
     k(f, OP_LOCAL_GET, 3); k(f, OP_I64_CONST, 1); k(f, OP_I64_SUB, 0);
     k(f, OP_LOCAL_SET, 3);
     k(f, OP_LOCAL_GET, 3); k(f, OP_I32_WRAP_I64, 0);
     k(f, OP_LOCAL_GET, 4); k(f, OP_I32_WRAP_I64, 0);
     k(f, OP_I32_CONST, 48); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_STORE8, 0);
-    k(f, OP_LOCAL_GET, 1); k(f, OP_I64_CONST, 0); k(f, OP_I64_GT_S, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_NE, 0);
     k(f, OP_BR_IF, 0);
     k(f, OP_END, 0);
-    // if neg: buf[--cursor] = '-'
-    k(f, OP_LOCAL_GET, 2);
-    k_v(f, OP_IF);
-    k(f, OP_LOCAL_GET, 3); k(f, OP_I64_CONST, 1); k(f, OP_I64_SUB, 0);
-    k(f, OP_LOCAL_SET, 3);
-    k(f, OP_LOCAL_GET, 3); k(f, OP_I32_WRAP_I64, 0);
-    k(f, OP_I32_CONST, 45); k(f, OP_I32_STORE8, 0);
-    k(f, OP_END, 0);
-    // iovec at 1792 = (cursor, 1280+20-cursor)
     k(f, OP_LOCAL_GET, 3); k(f, OP_LOCAL_SET, 5);
     k(f, OP_I32_CONST, 1792);
     k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0); k(f, OP_I32_STORE, 0);
@@ -476,7 +520,7 @@ static void build_print_i64(KFn *f, KCtx ctx) {
     k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
     k(f, OP_I32_SUB, 0);
     k(f, OP_I32_STORE, 0);
-    k(f, OP_I32_CONST, 1); k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1);
     k(f, OP_I32_CONST, 1800); k(f, OP_CALL, ctx.fd_write); k(f, OP_DROP, 0);
 }
 
@@ -671,6 +715,10 @@ u32 kernel_install(WModule *m) {
     u32 print_i64 = k_emit(m, &f, "k.print_i64");
 
     memset(&f, 0, sizeof f);
+    build_print_u64(&f, ctx);
+    u32 print_u64 = k_emit(m, &f, "k.print_u64");
+
+    memset(&f, 0, sizeof f);
     build_strequal(&f);
     u32 strequal = k_emit(m, &f, "k.strequal");
 
@@ -682,17 +730,22 @@ u32 kernel_install(WModule *m) {
     build_print_f64(&f);
     u32 print_f64 = k_emit(m, &f, "k.print_f64");
 
-    // exports for testing (the program's own exports join later)
+    // exports for testing (the program's own exports join later);
+    // the memory export is a WASI command requirement (runtimes
+    // refuse a module whose memory is not exported)
     struct { const char *name; u32 idx; } exps[] = {
         { "alloc", alloc }, { "retain", retain }, { "release", release },
         { "wretain", wretain }, { "wrelease", wrelease }, { "panic", panic },
-        { "print_i64", print_i64 }, { "print_f64", print_f64 },
+        { "print_i64", print_i64 }, { "print_u64", print_u64 },
+        { "print_f64", print_f64 },
         { "strequal", strequal }, { "strcat", strcat },
     };
     for (usize i = 0; i < sizeof exps / sizeof exps[0]; i++) {
         WExport e = { .kind = EXP_FUNC, .name = exps[i].name, .idx = exps[i].idx };
         APUSH(m->exports, e);
     }
+    WExport mem = { .kind = EXP_MEM, .name = "memory", .idx = 0 };
+    APUSH(m->exports, mem);
 
     k_ids.alloc = alloc;
     k_ids.retain = retain;
@@ -701,6 +754,7 @@ u32 kernel_install(WModule *m) {
     k_ids.wrelease = wrelease;
     k_ids.panic = panic;
     k_ids.print_i64 = print_i64;
+    k_ids.print_u64 = print_u64;
     k_ids.print_f64 = print_f64;
     k_ids.strequal = strequal;
     k_ids.strcat = strcat;

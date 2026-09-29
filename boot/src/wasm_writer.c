@@ -134,7 +134,9 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_I32_SUB: return 0x6B;
     case OP_I32_MUL: return 0x6C;
     case OP_I32_DIV_S: return 0x6D;
+    case OP_I32_DIV_U: return 0x79;
     case OP_I32_REM_S: return 0x6F;
+    case OP_I32_REM_U: return 0x7B;
     case OP_I32_AND: return 0x71;
     case OP_I32_OR: return 0x72;
     case OP_I32_XOR: return 0x73;
@@ -144,7 +146,9 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_I64_SUB: return 0x7D;
     case OP_I64_MUL: return 0x7E;
     case OP_I64_DIV_S: return 0x7F;
+    case OP_I64_DIV_U: return 0x80;
     case OP_I64_REM_S: return 0x81;
+    case OP_I64_REM_U: return 0x82;
     case OP_I64_AND: return 0x83;
     case OP_I64_OR: return 0x84;
     case OP_I64_XOR: return 0x85;
@@ -160,15 +164,18 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_F64_DIV: return 0xA3;
     case OP_I32_WRAP_I64: return 0xA7;
     case OP_I64_EXTEND_I32_S: return 0xAC;
+    case OP_I64_EXTEND_I32_U: return 0xAD;
     case OP_F32_DEMOTE_F64: return 0xB6;
     case OP_F32_CONVERT_S_I32: return 0xB2;
     case OP_F64_CONVERT_S_I32: return 0xB7;
     case OP_F64_PROMOTE_F32: return 0xBB;
-    case OP_F64_CONVERT_S_I64: return 0xBD;
+    case OP_F64_CONVERT_S_I64: return 0xB9;
+    case OP_I32_REINTERPRET_F32: return 0xBC;
+    case OP_I64_REINTERPRET_F64: return 0xBD;
     case OP_I32_TRUNC_SAT_F32: *prefix = 0xFC; return 0x00;
-    case OP_I32_TRUNC_SAT_F64: *prefix = 0xFC; return 0x01;
-    case OP_I64_TRUNC_SAT_F32: *prefix = 0xFC; return 0x02;
-    case OP_I64_TRUNC_SAT_F64: *prefix = 0xFC; return 0x03;
+    case OP_I32_TRUNC_SAT_F64: *prefix = 0xFC; return 0x02;
+    case OP_I64_TRUNC_SAT_F32: *prefix = 0xFC; return 0x04;
+    case OP_I64_TRUNC_SAT_F64: *prefix = 0xFC; return 0x06;
     }
     return 0xFF;
 }
@@ -245,6 +252,14 @@ static void write_section(WBuf *out, u8 id, WBuf *sec) {
     wbuf_u8(out, id);
     wbuf_leb(out, sec->len);
     wbuf_bytes(out, sec->buf, sec->len);
+}
+
+// Test hook: the spec bytes of one opcode (prefix 0 = single byte).
+// Pinned by the wasmtest opcode table against the wasm spec.
+bool wasm_op_bytes(WOp op, u8 *prefix, u8 *code) {
+    *prefix = 0;
+    *code = opcode_of(op, prefix);
+    return *code != 0xFF;
 }
 
 WBuf *wasm_write(WModule *m) {
@@ -427,26 +442,19 @@ static const char *wat_op(WOp op) {
     switch (op) {
     case OP_UNREACHABLE: return "unreachable";
     case OP_NOP: return "nop";
-    case OP_I32_ADD: return "i32.add";
-    case OP_I32_SUB: return "i32.sub";
-    case OP_I32_MUL: return "i32.mul";
-    case OP_I32_DIV_S: return "i32.div_s";
-    case OP_I32_REM_S: return "i32.rem_s";
-    case OP_I64_ADD: return "i64.add";
-    case OP_I64_SUB: return "i64.sub";
-    case OP_I64_MUL: return "i64.mul";
-    case OP_F64_ADD: return "f64.add";
-    case OP_F64_SUB: return "f64.sub";
-    case OP_F64_MUL: return "f64.mul";
-    case OP_F64_DIV: return "f64.div";
-    case OP_F32_ADD: return "f32.add";
-    case OP_F32_SUB: return "f32.sub";
-    case OP_F32_MUL: return "f32.mul";
-    case OP_F32_DIV: return "f32.div";
-    case OP_I32_EQ: return "i32.eq";
-    case OP_I32_NE: return "i32.ne";
-    case OP_I32_LT_S: return "i32.lt_s";
+    case OP_BLOCK: return "block";
+    case OP_LOOP: return "loop";
+    case OP_IF: return "if";
+    case OP_ELSE: return "else";
+    case OP_END: return "end";
+    case OP_BR: return "br";
+    case OP_BR_IF: return "br_if";
+    case OP_BR_TABLE: return "br_table";
+    case OP_RETURN: return "return";
     case OP_CALL: return "call";
+    case OP_CALL_INDIRECT: return "call_indirect";
+    case OP_DROP: return "drop";
+    case OP_SELECT: return "select";
     case OP_LOCAL_GET: return "local.get";
     case OP_LOCAL_SET: return "local.set";
     case OP_LOCAL_TEE: return "local.tee";
@@ -456,11 +464,90 @@ static const char *wat_op(WOp op) {
     case OP_I64_CONST: return "i64.const";
     case OP_F32_CONST: return "f32.const";
     case OP_F64_CONST: return "f64.const";
-    case OP_DROP: return "drop";
-    case OP_SELECT: return "select";
-    case OP_RETURN: return "return";
-    case OP_BR: return "br";
-    case OP_BR_IF: return "br_if";
+    case OP_I32_LOAD8_U: return "i32.load8_u";
+    case OP_I32_LOAD: return "i32.load";
+    case OP_I64_LOAD: return "i64.load";
+    case OP_F32_LOAD: return "f32.load";
+    case OP_F64_LOAD: return "f64.load";
+    case OP_I32_STORE8: return "i32.store8";
+    case OP_I32_STORE: return "i32.store";
+    case OP_I64_STORE: return "i64.store";
+    case OP_F32_STORE: return "f32.store";
+    case OP_F64_STORE: return "f64.store";
+    case OP_MEMORY_SIZE: return "memory.size";
+    case OP_MEMORY_GROW: return "memory.grow";
+    case OP_I32_EQZ: return "i32.eqz";
+    case OP_I32_EQ: return "i32.eq";
+    case OP_I32_NE: return "i32.ne";
+    case OP_I32_LT_S: return "i32.lt_s";
+    case OP_I32_GT_S: return "i32.gt_s";
+    case OP_I32_LE_S: return "i32.le_s";
+    case OP_I32_GE_S: return "i32.ge_s";
+    case OP_I64_EQZ: return "i64.eqz";
+    case OP_I64_EQ: return "i64.eq";
+    case OP_I64_NE: return "i64.ne";
+    case OP_I64_LT_S: return "i64.lt_s";
+    case OP_I64_GT_S: return "i64.gt_s";
+    case OP_I64_LE_S: return "i64.le_s";
+    case OP_I64_GE_S: return "i64.ge_s";
+    case OP_F32_EQ: return "f32.eq";
+    case OP_F32_NE: return "f32.ne";
+    case OP_F32_LT: return "f32.lt";
+    case OP_F32_GT: return "f32.gt";
+    case OP_F32_LE: return "f32.le";
+    case OP_F32_GE: return "f32.ge";
+    case OP_F64_EQ: return "f64.eq";
+    case OP_F64_NE: return "f64.ne";
+    case OP_F64_LT: return "f64.lt";
+    case OP_F64_GT: return "f64.gt";
+    case OP_F64_LE: return "f64.le";
+    case OP_F64_GE: return "f64.ge";
+    case OP_I32_ADD: return "i32.add";
+    case OP_I32_SUB: return "i32.sub";
+    case OP_I32_MUL: return "i32.mul";
+    case OP_I32_DIV_S: return "i32.div_s";
+    case OP_I32_REM_S: return "i32.rem_s";
+    case OP_I32_AND: return "i32.and";
+    case OP_I32_OR: return "i32.or";
+    case OP_I32_XOR: return "i32.xor";
+    case OP_I32_SHL: return "i32.shl";
+    case OP_I32_SHR_S: return "i32.shr_s";
+    case OP_I64_ADD: return "i64.add";
+    case OP_I64_SUB: return "i64.sub";
+    case OP_I64_MUL: return "i64.mul";
+    case OP_I64_DIV_S: return "i64.div_s";
+    case OP_I64_REM_S: return "i64.rem_s";
+    case OP_I64_AND: return "i64.and";
+    case OP_I64_OR: return "i64.or";
+    case OP_I64_XOR: return "i64.xor";
+    case OP_I64_SHL: return "i64.shl";
+    case OP_I64_SHR_S: return "i64.shr_s";
+    case OP_F32_ADD: return "f32.add";
+    case OP_F32_SUB: return "f32.sub";
+    case OP_F32_MUL: return "f32.mul";
+    case OP_F32_DIV: return "f32.div";
+    case OP_F64_ADD: return "f64.add";
+    case OP_F64_SUB: return "f64.sub";
+    case OP_F64_MUL: return "f64.mul";
+    case OP_F64_DIV: return "f64.div";
+    case OP_F32_CONVERT_S_I32: return "f32.convert_i32_s";
+    case OP_F64_CONVERT_S_I32: return "f64.convert_i32_s";
+    case OP_F64_CONVERT_S_I64: return "f64.convert_i64_s";
+    case OP_I32_TRUNC_SAT_F32: return "i32.trunc_sat_f32_s";
+    case OP_I32_TRUNC_SAT_F64: return "i32.trunc_sat_f64_s";
+    case OP_I64_TRUNC_SAT_F32: return "i64.trunc_sat_f32_s";
+    case OP_I64_TRUNC_SAT_F64: return "i64.trunc_sat_f64_s";
+    case OP_F32_DEMOTE_F64: return "f32.demote_f64";
+    case OP_F64_PROMOTE_F32: return "f64.promote_f32";
+    case OP_I32_WRAP_I64: return "i32.wrap_i64";
+    case OP_I64_EXTEND_I32_S: return "i64.extend_i32_s";
+    case OP_I64_EXTEND_I32_U: return "i64.extend_i32_u";
+    case OP_I32_REINTERPRET_F32: return "i32.reinterpret_f32";
+    case OP_I64_REINTERPRET_F64: return "i64.reinterpret_f64";
+    case OP_I32_DIV_U: return "i32.div_u";
+    case OP_I32_REM_U: return "i32.rem_u";
+    case OP_I64_DIV_U: return "i64.div_u";
+    case OP_I64_REM_U: return "i64.rem_u";
     default: return "?op";
     }
 }

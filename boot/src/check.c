@@ -642,28 +642,35 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
     ck_fold_all(ck);
 
     ck_reset_registry();
-    for (usize i = 0; i < ALEN(g->modules); i++)
-        check_module_annotations(ck, g->modules[i]);
+    // the prelude rides every checking pass from B6.3 on: its bodies
+    // are emitted into programs, so they check like user code
+    Module *pass_mods[32];
+    usize npass = 0;
+    pass_mods[npass++] = ck->prelude;
+    for (usize i = 0; i < ALEN(g->modules) && npass < 32; i++)
+        pass_mods[npass++] = g->modules[i];
+    for (usize i = 0; i < npass; i++)
+        check_module_annotations(ck, pass_mods[i]);
     // trait declarations, then the impl registry, then impl laws
-    for (usize i = 0; i < ALEN(g->modules); i++) {
-        ck->cur_mod = g->modules[i];
-        for (usize d = 0; d < ALEN(g->modules[i]->pf->decls); d++) {
-            Node *n = g->modules[i]->pf->decls[d];
+    for (usize i = 0; i < npass; i++) {
+        ck->cur_mod = pass_mods[i];
+        for (usize d = 0; d < ALEN(pass_mods[i]->pf->decls); d++) {
+            Node *n = pass_mods[i]->pf->decls[d];
             if (n->kind == ND_TRAIT) ck_check_trait_decl(ck, n);
-            if (n->kind == ND_IMPL) ck_register_impl(ck, n, g->modules[i]);
+            if (n->kind == ND_IMPL) ck_register_impl(ck, n, pass_mods[i]);
         }
     }
-    for (usize i = 0; i < ALEN(g->modules); i++) {
-        ck->cur_mod = g->modules[i];
-        for (usize d = 0; d < ALEN(g->modules[i]->pf->decls); d++) {
-            Node *n = g->modules[i]->pf->decls[d];
-            if (n->kind == ND_IMPL) ck_check_impl_decl(ck, n, g->modules[i]);
+    for (usize i = 0; i < npass; i++) {
+        ck->cur_mod = pass_mods[i];
+        for (usize d = 0; d < ALEN(pass_mods[i]->pf->decls); d++) {
+            Node *n = pass_mods[i]->pf->decls[d];
+            if (n->kind == ND_IMPL) ck_check_impl_decl(ck, n, pass_mods[i]);
         }
     }
-    for (usize i = 0; i < ALEN(g->modules); i++)
-        check_impl_bodies(ck, g->modules[i]);
-    for (usize i = 0; i < ALEN(g->modules); i++)
-        check_module_bodies(ck, g->modules[i]);
+    for (usize i = 0; i < npass; i++)
+        check_impl_bodies(ck, pass_mods[i]);
+    for (usize i = 0; i < npass; i++)
+        check_module_bodies(ck, pass_mods[i]);
 
     return ck->ok && diag_errors() == 0;
 }

@@ -11,6 +11,7 @@
 #include "parse.h"
 #include "mods.h"
 #include "check.h"
+#include "emit.h"
 
 #include <errno.h>
 
@@ -57,8 +58,69 @@ static int not_yet(const char *verb, const char *wave) {
     return 1;
 }
 
-int drv_build(const Cli *c) { (void)c; return not_yet("build", "the pipeline lands with B6.3"); }
-int drv_run(const Cli *c)   { (void)c; return not_yet("run",   "the pipeline lands with B6.3"); }
+// The shared pipeline: load, check (with --set), emit.
+static WModule *compile_path(const Cli *c) {
+    const char *path = c->paths[0];
+    ModGraph *g = mods_load(path);
+    if (!g->ok) return NULL;
+    const char **names = NULL, **values = NULL;
+    for (usize i = 0; i < ALEN(c->sets); i++) {
+        const char *n = c->sets[i].key;
+        const char *v = c->sets[i].val;
+        APUSH(names, n);
+        APUSH(values, v);
+    }
+    if (!check_graph_set(g, names, values, ALEN(c->sets))) return NULL;
+    WModule *m = emit_program(g);
+    return m;
+}
+
+int drv_build(const Cli *c) {
+    WModule *m = compile_path(c);
+    if (!m) return diag_usage_hit() ? 2 : 1;
+    WBuf *bin = wasm_write(m);
+    const char *out = c->out ? c->out
+        : arena_sprintf(g_ar, "%s", c->paths[0]);
+    // default: beside the source with .wasm
+    if (!c->out) {
+        usize n = strlen(c->paths[0]);
+        char *base = arena_strndup(g_ar, c->paths[0], n);
+        char *dot = strrchr(base, '.');
+        if (dot) *dot = 0;
+        out = arena_sprintf(g_ar, "%s.wasm", base);
+    }
+    FILE *f = fopen(out, "wb");
+    if (!f) {
+        diag_usage("cannot write '%s'", out);
+        return 2;
+    }
+    fwrite(bin->buf, 1, bin->len, f);
+    fclose(f);
+    // the debug dump: write the WAT beside the output (temp + rename)
+    if (c->flag_wat) {
+        char *wat_path = arena_sprintf(g_ar, "%s.wat", out);
+        char *tmp = arena_sprintf(g_ar, "%s.tmp", wat_path);
+        FILE *w = fopen(tmp, "w");
+        if (w) {
+            fputs(wasm_wat(m), w);
+            fclose(w);
+            rename(tmp, wat_path);
+        }
+    }
+    return 0;
+}
+
+int drv_run(const Cli *c) {
+    WModule *m = compile_path(c);
+    if (!m) return diag_usage_hit() ? 2 : 1;
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    if (!ld) return 1;
+    WRun run;
+    if (!wasm_run(ld, "_start", NULL, 0, (u64)1 << 32, &run)) return 1;
+    if (run.exit_code >= 0) return run.exit_code;
+    return 0;
+}
 
 int drv_check(const Cli *c) {
     if (c->flag_ast) {

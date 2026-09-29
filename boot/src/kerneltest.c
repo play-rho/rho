@@ -178,27 +178,81 @@ static void panic_exit(void) {
     t_eq_i64((i64)run.exit_code, 101);
 }
 
+// like add_test_fn but the FIRST param is the given lane (i64 tests)
+static u32 add_test_fn_pt(WModule *m, const char *name, Seq *q, u32 nparams,
+                          u32 nlocals, ValType p0) {
+    WType t;
+    memset(&t, 0, sizeof t);
+    ValType *ps = NULL, *rs = NULL;
+    for (u32 i = 0; i < nparams; i++) {
+        ValType v = i == 0 ? p0 : VT_I32;
+        APUSH(ps, v);
+    }
+    ValType vr = VT_I32;
+    APUSH(rs, vr);
+    t.params = ps;
+    t.results = rs;
+    APUSH(m->types, t);
+    WFunc f;
+    memset(&f, 0, sizeof f);
+    f.typeidx = ALEN(m->types) - 1;
+    f.name = name;
+    f.idx = (u32)ALEN(m->imports) + (u32)ALEN(m->funcs);
+    for (u32 i = 0; i < nlocals; i++) {
+        ValType v = VT_I32;
+        APUSH(f.locals, v);
+    }
+    for (usize i = 0; i < q->n; i++) {
+        WInstr w = q->code[i];
+        APUSH(f.code, w);
+    }
+    WInstr end = ki(OP_END, 0);
+    APUSH(f.code, end);
+    APUSH(m->funcs, f);
+    WExport e = { .kind = EXP_FUNC, .name = name, .idx = f.idx };
+    APUSH(m->exports, e);
+    return f.idx;
+}
+
 static void decimal_printer(void) {
     diag_reset();
     WModule *m = wmod_new();
     kernel_install(m);
-    // t_len(v): print_i64(v); return iovec length at 1796
+    // t_len(v: i64): print_i64(1, v); return iovec length at 1796
     {
         Seq q = {0};
-        s(&q, OP_LOCAL_GET, 0); s(&q, OP_I64_EXTEND_I32_S, 0);
+        s(&q, OP_I32_CONST, 1); s(&q, OP_LOCAL_GET, 0);
         s(&q, OP_CALL, k_ids.print_i64);
         s(&q, OP_I32_CONST, 1796); s(&q, OP_I32_LOAD, 0);
-        add_test_fn(m, "t_len", &q, 1, 0);
+        add_test_fn_pt(m, "t_len", &q, 1, 0, VT_I64);
     }
-    // t_dig(v, idx): print_i64(v); return byte at 1792-ptr + idx
+    // t_dig(v: i64, idx): print_i64(1, v); return byte at ptr + idx
     {
         Seq q = {0};
-        s(&q, OP_LOCAL_GET, 0); s(&q, OP_I64_EXTEND_I32_S, 0);
+        s(&q, OP_I32_CONST, 1); s(&q, OP_LOCAL_GET, 0);
         s(&q, OP_CALL, k_ids.print_i64);
         s(&q, OP_I32_CONST, 1792); s(&q, OP_I32_LOAD, 0);
         s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_ADD, 0);
         s(&q, OP_I32_LOAD8_U, 0);
-        add_test_fn(m, "t_dig", &q, 2, 0);
+        add_test_fn_pt(m, "t_dig", &q, 2, 0, VT_I64);
+    }
+    // u_len(u64bits): print_u64(1, v); return iovec length at 1796
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 1); s(&q, OP_LOCAL_GET, 0);
+        s(&q, OP_CALL, k_ids.print_u64);
+        s(&q, OP_I32_CONST, 1796); s(&q, OP_I32_LOAD, 0);
+        add_test_fn_pt(m, "u_len", &q, 1, 0, VT_I64);
+    }
+    // u_dig(v, idx): print_u64(1, v); byte at ptr + idx
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 1); s(&q, OP_LOCAL_GET, 0);
+        s(&q, OP_CALL, k_ids.print_u64);
+        s(&q, OP_I32_CONST, 1792); s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD8_U, 0);
+        add_test_fn_pt(m, "u_dig", &q, 2, 0, VT_I64);
     }
     WBuf *bin = wasm_write(m);
     WModule *ld = wasm_load(bin->buf, bin->len);
@@ -218,6 +272,22 @@ static void decimal_printer(void) {
     t_eq_i64((i64)(i32)(u32)run_one(ld, "t_len", a6, 1), 1);
     u64 a7[2] = { 0, 0 };
     t_eq_i64((i64)(i32)(u32)run_one(ld, "t_dig", a7, 2), '0');
+    // MIN: -9223372036854775808 — 20 chars, first '-', digits exact
+    u64 a8[1] = { (u64)INT64_MIN };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_len", a8, 1), 20);
+    u64 a9[2] = { (u64)INT64_MIN, 1 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_dig", a9, 2), '9');
+    u64 a10[2] = { (u64)INT64_MIN, 19 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_dig", a10, 2), '8');
+    // u64: 18446744073709551615 — 20 chars, unsigned
+    u64 b1[1] = { UINT64_MAX };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "u_len", b1, 1), 20);
+    u64 b2[2] = { UINT64_MAX, 0 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "u_dig", b2, 2), '1');
+    u64 b3[2] = { UINT64_MAX, 19 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "u_dig", b3, 2), '5');
+    u64 b4[1] = { 4294967296ULL };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "u_len", b4, 1), 10);
 }
 
 

@@ -291,6 +291,17 @@ units), split so no file exceeds 2000 lines.
       locals, if/while/loop, printf/eprintf/format desugaring
       (compile-time `{}` counting, to_str routing). hello-world →
       build → interpreter run green.
+      [landed part 1: calls + literals + arithmetic with panic
+      checks + comparisons + control flow incl. labeled break/
+      continue + the divergence expression + prelude fn emission
+      (prelude bodies now check like user code) + printf/eprintf
+      desugaring over the non-float text kinds (fmt-literal law,
+      compile-time counting in the checker) + WASI memory export +
+      the wasm-opcode byte pins + external legs (wasm-validate +
+      wasmtime vs in-process) — remaining: the kernel float text
+      printer (exact, deterministic) + f32/f64 `to_str` routing;
+      `format()` rides B7.3 where string values exist; pairs/sret
+      ABI rows ride their owning waves]
 - [ ] **B7.1** Emitter II — references & structs: struct literals
       (zero-fresh objects; the **zero-safe field law** of spec
       §1.3 — non-zero-safe fields (struct, string, slice, weak,

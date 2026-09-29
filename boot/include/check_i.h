@@ -74,6 +74,7 @@ typedef struct CkFn {
     Ty *ret;            // declared return (TY_UNIT when none)
     Local *locals;      // innermost-first chain (scope_marker frames)
     Sym *labels;        // this fn's loop labels
+    struct Local **param_locals;   // per-param Local (emitter slot binding)
     Node *closure;      // the closure whose body is under check (captures)
     Ty **tvars;         // the fn's own generic parameters as TY_VARs
     Sym *tvar_names;
@@ -137,11 +138,13 @@ bool ck_apply_set(Ck *c, const char *name, const char *value, Node **out);
 bool ck_comptime_bool(Ck *c, Node *e, bool *val);
 Ty *ck_const_ty(Node *k);
 void check_annotation_pub(Ck *c, Node *at, Ty *t);
+struct Local **ck_param_locals_of(Node *fn);
 
 // check2.c — traits, satisfaction, bounds (B4.4)
 typedef struct Subst { Sym name; Ty *to; } Subst;
 Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs);
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from);
+bool ck_ty_printable(Ck *c, Ty *t, Node *at);   // §16: the printable law
 void ck_check_trait_decl(Ck *c, Node *tr);
 void ck_check_impl_decl(Ck *c, Node *im, Module *home);
 void ck_register_impl(Ck *c, Node *im, Module *home);

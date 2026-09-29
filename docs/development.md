@@ -8,7 +8,7 @@ Commands, layout, and pipelines for working on rho itself.
 make                # build boot (build/rho) — clang, C11, -Wall -Wextra -Werror
 make test           # selftest + suites + corpus (the gate, once wired)
 
-./build/rho build <file.rho> -o out.wasm [--set name=value] [-g (B8.3)] [--emit-wat (B8.3)]
+./build/rho build <file.rho> -o out.wasm [--set name=value] [-g (B8.3)] [--emit-wat]
 ./build/rho run   <file.rho> [--set name=value]
 ./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens (H0.1)] [--dump-types (H0.1)]
 ./build/rho fmt   <file.rho>                     # B8.1
@@ -16,8 +16,7 @@ make test           # selftest + suites + corpus (the gate, once wired)
 ```
 
 `build` writes the wasm binary directly (boot's own serializer); with
-`--emit-wat` it also writes the WAT text form beside the output
-(B8.3). `run` and `test` execute the produced module **in boot's own
+`--emit-wat` it also writes the WAT text form beside the output. `run` and `test` execute the produced module **in boot's own
 in-process wasm interpreter** — no external runtime on any default
 path. Executable outputs go through a temp file + rename. Unknown
 flags and malformed invocations refuse with exit 2 — nothing is

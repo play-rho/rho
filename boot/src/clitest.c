@@ -63,8 +63,10 @@ static void arity(void) {
 }
 
 static void verbs_refuse_honestly(void) {
-    t_eq_i64(RUN("build", "f.rho", "-o", "out.wasm", "--set", "k=1"), 1);
-    T_CHECK(strstr(cap, "build is not implemented yet") != NULL);
+    // build/run are real from B6.3 on: a missing file is a usage
+    // refusal (2), not a compile error
+    t_eq_i64(RUN("build", "f.rho", "-o", "out.wasm", "--set", "k=1"), 2);
+    t_eq_i64(RUN("run", "f.rho"), 2);
     // check is real from B4 on: a missing file is a usage refusal (2)
     t_eq_i64(RUN("check", "f.rho"), 2);
     t_eq_i64(RUN("fmt", "f.rho"), 1);
@@ -73,8 +75,9 @@ static void verbs_refuse_honestly(void) {
 }
 
 static void bare_dash_is_a_path(void) {
-    // "-" alone is a positional (a file named '-'), not a flag
-    t_eq_i64(RUN("run", "-"), 1);
+    // "-" alone is a positional (a file named '-'), not a flag: it is
+    // a missing file, so a usage refusal (2)
+    t_eq_i64(RUN("run", "-"), 2);
 }
 
 static Test tests[] = {

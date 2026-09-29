@@ -42,6 +42,7 @@ static Suite (*const ctors[])(void) = {
     check_suite,
     wasm_suite,
     kernel_suite,
+    emit_suite,
 };
 
 int selftest_main(void) {

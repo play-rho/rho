@@ -34,3 +34,5 @@ fn assert_eq[T: Eq](a: T, b: T) {
     panic("assert_eq failed");
   }
 }
+
+fn printf(s: string, rest: string...) { }

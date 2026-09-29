@@ -315,6 +315,50 @@ static void indirect_call(void) {
         t_eq_i64((i64)(i32)(u32)run.results[0], 42);   // triple
 }
 
+// The bytes of the opcodes the emitter/kernel actually use, pinned
+// against the wasm spec. The writer and the loader agree by
+// construction — only an external validator (or this table) catches a
+// pair that agrees on the WRONG byte. (History: f64.convert_i64_s and
+// three sat-trunc codes were exactly such a pair.)
+static void opcode_pins(void) {
+    struct { WOp op; u8 prefix, code; } pins[] = {
+        { OP_I32_ADD, 0x00, 0x6A }, { OP_I32_SUB, 0x00, 0x6B },
+        { OP_I32_MUL, 0x00, 0x6C }, { OP_I32_DIV_S, 0x00, 0x6D },
+        { OP_I32_DIV_U, 0x00, 0x79 }, { OP_I32_REM_S, 0x00, 0x6F },
+        { OP_I32_REM_U, 0x00, 0x7B },
+        { OP_I64_ADD, 0x00, 0x7C }, { OP_I64_DIV_S, 0x00, 0x7F },
+        { OP_I64_DIV_U, 0x00, 0x80 }, { OP_I64_REM_U, 0x00, 0x82 },
+        { OP_I64_SHL, 0x00, 0x86 },
+        { OP_F64_ADD, 0x00, 0xA0 }, { OP_F64_MUL, 0x00, 0xA2 },
+        { OP_I32_EQ, 0x00, 0x46 }, { OP_I32_EQZ, 0x00, 0x45 },
+        { OP_I64_EQ, 0x00, 0x51 },
+        { OP_I32_LT_S, 0x00, 0x48 }, { OP_I64_GE_S, 0x00, 0x59 },
+        { OP_F64_LT, 0x00, 0x63 },
+        { OP_I32_WRAP_I64, 0x00, 0xA7 },
+        { OP_I64_EXTEND_I32_S, 0x00, 0xAC },
+        { OP_I64_EXTEND_I32_U, 0x00, 0xAD },
+        { OP_F32_CONVERT_S_I32, 0x00, 0xB2 },
+        { OP_F32_DEMOTE_F64, 0x00, 0xB6 },
+        { OP_F64_CONVERT_S_I32, 0x00, 0xB7 },
+        { OP_F64_CONVERT_S_I64, 0x00, 0xB9 },
+        { OP_F64_PROMOTE_F32, 0x00, 0xBB },
+        { OP_I32_REINTERPRET_F32, 0x00, 0xBC },
+        { OP_I64_REINTERPRET_F64, 0x00, 0xBD },
+        { OP_I32_TRUNC_SAT_F32, 0xFC, 0x00 },
+        { OP_I32_TRUNC_SAT_F64, 0xFC, 0x02 },
+        { OP_I64_TRUNC_SAT_F32, 0xFC, 0x04 },
+        { OP_I64_TRUNC_SAT_F64, 0xFC, 0x06 },
+        { OP_MEMORY_GROW, 0x00, 0x40 },
+        { OP_CALL_INDIRECT, 0x00, 0x11 },
+    };
+    for (usize i = 0; i < sizeof pins / sizeof pins[0]; i++) {
+        u8 prefix = 0xFF, code = 0xFF;
+        T_CHECK(wasm_op_bytes(pins[i].op, &prefix, &code));
+        t_eq_i64(prefix, pins[i].prefix);
+        t_eq_i64(code, pins[i].code);
+    }
+}
+
 static Test tests[] = {
     { "roundtrip_add", roundtrip_add },
     { "loop_factorial", loop_factorial },
@@ -322,6 +366,7 @@ static Test tests[] = {
     { "depth_cap", depth_cap },
     { "malformed_refused", malformed_refused },
     { "indirect_call", indirect_call },
+    { "opcode_pins", opcode_pins },
     { 0, 0 },
 };
 
