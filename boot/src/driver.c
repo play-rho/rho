@@ -150,5 +150,46 @@ int drv_check(const Cli *c) {
     return 0;
 }
 
-int drv_fmt(const Cli *c)   { (void)c; return not_yet("fmt",   "the printer lands with B8.1"); }
+int drv_fmt(const Cli *c) {
+    const char *path = c->paths[0];
+    char *raw = load_source(path);
+    if (!raw) return 1;
+    char *norm = lex_normalize(raw);
+    if (!norm) return 2;
+    diag_register_file(path, norm);
+    ParsedFile *pf = parse_file(path, norm);
+    if (!pf->ok) return 2;
+    char *out = fmt_parsed_file(pf, norm);
+    if (!out) return 1;
+    // the fixpoint law: fmt(fmt(x)) == fmt(x) — verify once here so
+    // a violation is a hard error, never a shipped format
+    ParsedFile *pf2 = parse_file(path, out);
+    diag_reset();
+    if (!pf2->ok) {
+        diag_say("rho: fmt output does not re-parse for '%s'", path);
+        free(out);
+        return 1;
+    }
+    char *out2 = fmt_parsed_file(pf2, out);
+    if (out2 && strcmp(out, out2) != 0) {
+        diag_say("rho: fmt is not at a fixed point for '%s'", path);
+        free(out2);
+        free(out);
+        return 1;
+    }
+    free(out2);
+    FILE *to = stdout;
+    if (c->out) {
+        to = fopen(c->out, "w");
+        if (!to) {
+            diag_say("rho: cannot write '%s'", c->out);
+            free(out);
+            return 1;
+        }
+    }
+    fputs(out, to);
+    if (to != stdout) fclose(to);
+    free(out);
+    return 0;
+}
 int drv_test(const Cli *c)  { (void)c; return not_yet("test",  "the runner lands with B8.2"); }

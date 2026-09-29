@@ -384,7 +384,7 @@ units), split so no file exceeds 2000 lines.
       globals — reads and writes inside the module's fns, comptime-
       folded initializers emitted as global inits; module privacy
       per module-system §5 (outsiders reach the state through fns).
-- [ ] **B8.1** `rho fmt`: canonical printer (2-space indent, one
+- [x] **B8.1** `rho fmt`: canonical printer (2-space indent, one
       stmt per line, trailing commas, the block-tail law — a
       block's tail expression prints on its own line without a
       semicolon — normalized spacing per
@@ -459,6 +459,19 @@ units), split so no file exceeds 2000 lines.
   inits (the comptime law refuses the rest), consts fold inline at
   their reads (a gap dead-branch pruning had hidden), root-const
   fallback excludes statics (module privacy). Selftest 1411.
+
+- 2026-09-30: **B8.1 DONE** — the canonical printer (fmt.c):
+  2-space indent, one stmt/line, trailing aggregate commas, the
+  block-tail law (match/if tails multi-line, bare), precedence-aware
+  parens with the struct-literal-in-condition parenthesis law (the
+  label ambiguity), comment replay from the side-table (leading
+  blocks, exact-line trailing, field claims capped at the decl's
+  end_line, EOF tail), Self/ty printing, and the fixpoint enforced
+  IN the verb (re-parse + re-fmt must match or exit 1). Battery:
+  fmt over every session fixture (105/105), behavioral round-trips
+  (fmt'd programs compile and behave identically), the prelude at a
+  fixed point, fmttest (fixpoint/comment/canonical/tail/paren laws).
+  Selftest 1426.
 
 ## Phase F — freeze and 0.1.0 (after B9.3; before Phase S)
 

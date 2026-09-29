@@ -28,3 +28,7 @@ const char *dump_file(ParsedFile *pf);
 Node *parse_expr_string(const char *fname, const char *norm_text, bool *ok);
 
 #endif // PARSE_H
+
+// fmt.c — the canonical printer (B8.1). Returns arena-free malloc'd
+// bytes (caller frees); NULL only on internal overflow paths.
+char *fmt_parsed_file(ParsedFile *pf, const char *norm_text);
