@@ -945,12 +945,33 @@ static void strings_and_slices(void) {
         "  return 0;\n"
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 0);
-    // managed slice elements refuse cleanly until B7.5
+    // managed slice elements ride the family walkers (B7.5):
+    // literals own their cells' +1s, indexing peeks with +1, stores
+    // follow the overwrite law, fills share with per-cell +1s,
+    // slicing retains per element, and the block's death releases
+    // all through the kind's family walker
     code = run_prog(
         "struct P { x: i32 }\n"
-        "fn main() -> i32 { let xs = [P { x: 1 }]; return 0; }\n",
-        NULL, out, sizeof out, &len);
-    t_eq_i64(code, 1);
+        "fn main() -> i32 {\n"
+        "  let seed = P{x: 9};\n"
+        "  let mut a = make([]P, 3, seed);\n"
+        "  if a[2].x != 9 { return 1; }\n"
+        "  let b = P{x: 5};\n"
+        "  a[1] = b;\n"
+        "  if a[1].x != 5 { return 2; }\n"
+        "  let sub = a[0..2];\n"
+        "  if len(sub) != 2 || sub[0].x != 9 { return 3; }\n"
+        "  let xs = [P{x: 1}, P{x: 2}];\n"
+        "  if xs[1].x != 2 { return 4; }\n"
+        "  let mut n = 0;\n"
+        "  while n < 3000 {\n"
+        "    let ys = [P{x: n}];\n"
+        "    if ys[0].x != n { return 5; }\n"
+        "    n += 1;\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
     // printf over a concatenated value (the +1 releases after write)
     code = run_prog(
         "fn main() {\n"

@@ -264,7 +264,7 @@ static WOp row_store_op(ValType lane) {
 }
 
 // store the row parked in locals v..v+n-1 into obj ptr p at byte off
-static void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft) {
+void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft) {
     u32 ln;
     ValType *fl = lanes_of_ty(em, ft, &ln);
     for (u32 k = 0; k < ln; k++) {
@@ -1850,11 +1850,14 @@ WModule *emit_program(ModGraph *g) {
     {
         u32 tbl = 0;
         // nclosure_walkers counts the slicebuf walker too (it is
-        // nstruct-relative), so the segment is dummy + walkers +
-        // closure walkers + closure bodies
-        if (ALEN(em.walkers) || em.nclosure_walkers || em.nclosures)
+        // nstruct-relative); the slice family follows it, so the
+        // segment is dummy + walkers + closure walkers + slice
+        // family + closure bodies
+        if (ALEN(em.walkers) || em.nclosure_walkers || em.nclosures
+            || em.nslice_walkers)
             tbl = 1 + (u32)ALEN(em.walkers)
-                  + (u32)em.nclosure_walkers + (u32)em.nclosures;
+                  + (u32)em.nclosure_walkers
+                  + (u32)em.nslice_walkers + (u32)em.nclosures;
         emit_cmp_assign_ids(&em, tbl);
     }
 
@@ -2093,6 +2096,17 @@ WModule *emit_program(ModGraph *g) {
             u32 fi = (u32)ALEN(em.m->imports) + (u32)ALEN(em.m->funcs) - 1;
             APUSH(el.func_idxs, fi);
         }
+
+        // the managed-element slice walker family (B7.5), in the
+        // same first-use order the ids were assigned
+        if (g_ck && g_ck->slice_elem_list)
+            for (usize i = 0; i < ALEN(g_ck->slice_elem_list); i++) {
+                emit_slice_elem_walker(&em,
+                                       g_ck->slice_elem_list[i]);
+                u32 fi = (u32)ALEN(em.m->imports)
+                         + (u32)ALEN(em.m->funcs) - 1;
+                APUSH(el.func_idxs, fi);
+            }
 
         // closures (B7.4): bodies in pre-scan order; managed-capture
         // walker fns join this same segment (ids continue); closure

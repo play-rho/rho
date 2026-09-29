@@ -88,12 +88,32 @@ void emit_discard_value(Em *em, Ty *t) {
 
 // ---- element access ------------------------------------------------------------------
 
+static u32 elem_size(Ty *t);
+
+// the byte width of a slice cell: scalars by kind, a struct ref one
+// i32 lane (4), an enum its lane row
+static u32 elem_width(Em *em, Ty *t) {
+    if (!t) return 4;
+    if (t->kind == TY_APP) {
+        if (enum_decl_of(em, t)) {
+            u32 ln;
+            ValType *ls = lanes_of_ty(em, t, &ln);
+            u32 w = 0;
+            for (u32 k = 0; k < ln; k++)
+                w += (u32)emit_lane_bytes(ls[k]);
+            return w;
+        }
+        return 4;   // a struct reference
+    }
+    return elem_size(t);
+}
+
 static u32 elem_size(Ty *t) {
     switch (t->kind) {
     case TY_I8: case TY_U8: return 1;
     case TY_I16: case TY_U16: return 2;
     case TY_I32: case TY_U32: case TY_F32: return 4;
-    default: return 8;   // i64/u64/f64, refs
+    default: return 8;   // i64/u64/f64
     }
 }
 
@@ -189,19 +209,69 @@ void emit_index(Em *em, Node *n) {
         e(em, OP_I32_ADD, 0);
         e(em, OP_I32_LOAD, 0);
     } else if (el->kind == TY_APP && enum_decl_of(em, el)) {
-        diag_err(n->span, "indexing enum-element slices rides B7.5");
-        em->bad = true;
-        return;
+        // an enum element: the row loads with the lanes converted
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, el, &ln);
+        u32 r = new_slots_for(em, el);
+        u32 stride = 0;
+        for (u32 k = 0; k < ln; k++)
+            stride += (u32)emit_lane_bytes(ls[k]);
+        u32 bo = 0;
+        for (u32 k = ln; k > 0; k--) {
+            e(em, OP_LOCAL_GET, b);
+            e(em, OP_LOCAL_GET, i);
+            e(em, OP_I32_CONST, stride);
+            e(em, OP_I32_MUL, 0);
+            e(em, OP_I32_ADD, 0);
+            e(em, OP_I32_CONST, bo);
+            e(em, OP_I32_ADD, 0);
+            if (ls[k - 1] == VT_I64) e(em, OP_I64_LOAD, 0);
+            else if (ls[k - 1] == VT_F64) e(em, OP_F64_LOAD, 0);
+            else if (ls[k - 1] == VT_F32) e(em, OP_F32_LOAD, 0);
+            else e(em, OP_I32_LOAD, 0);
+            e(em, OP_LOCAL_SET, r + k - 1);
+            bo += (u32)emit_lane_bytes(ls[k - 1]);
+        }
+        for (u32 k = 0; k < ln; k++)
+            e(em, OP_LOCAL_GET, r + k);
     } else if (ty_is_rc(em, el)) {
-        diag_err(n->span, "indexing managed-element slices rides B7.5");
-        em->bad = true;
-        return;
+        // a managed element: the +1 retain rides the load
+        e(em, OP_LOCAL_GET, b);
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_I32_CONST, 2);
+        e(em, OP_I32_SHL, 0);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, k_ids.retain);
     } else {
-        emit_elem_addr(em, b, i, elem_size(el));
+        emit_elem_addr(em, b, i, elem_width(em, el));
         e(em, elem_load(el), 0);
         emit_narrow_wrap(em, el);
     }
     emit_value_release(em, st, b);
+}
+
+
+// the managed-element family walker id for an element kind (0 none)
+u32 slice_walker_of(Em *em, Ty *el) {
+    if (!el || el->kind != TY_APP) return 0;
+    void *hit = em->slice_walker_ids
+                ? map_get(em->slice_walker_ids, ty_fmt(el)) : NULL;
+    return hit ? (u32)(uintptr_t)hit : 0;
+}
+
+// stamp the block's walker header (walker@data-24+8) for a managed
+// element kind; the fresh block rides the family's per-element walk
+static void stamp_slice_walker(Em *em, u32 d, Ty *el) {
+    u32 w = slice_walker_of(em, el);
+    if (!w) return;
+    e(em, OP_LOCAL_GET, d);
+    e(em, OP_I32_CONST, 24);
+    e(em, OP_I32_SUB, 0);
+    e(em, OP_I32_CONST, 8);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_CONST, w);
+    e(em, OP_I32_STORE, 0);
 }
 
 // s[a..b] — a fresh OWNING copy (spec §5): a byte-range copy through
@@ -209,14 +279,8 @@ void emit_index(Em *em, Node *n) {
 void emit_slice(Em *em, Node *n) {
     Sem *ss = sem_of(n->u.range.recv);
     Ty *st = ss ? ss->ty : NULL;
-    if (st && st->kind == TY_SLICE && ty_is_rc(em, st->u.elem)) {
-        diag_err(n->span, "slicing managed elements rides B7.5 "
-                 "(per-element retains)");
-        em->bad = true;
-        return;
-    }
     u32 b = park_pair(em, n->u.range.recv);
-    u32 sz = st->kind == TY_STRING ? 1 : elem_size(st->u.elem);
+    u32 sz = st->kind == TY_STRING ? 1 : elem_width(em, st->u.elem);
     u32 lo = new_slot(em, ty_new(TY_I32));
     u32 hi = new_slot(em, ty_new(TY_I32));
     if (n->u.range.lo) {
@@ -259,6 +323,69 @@ void emit_slice(Em *em, Node *n) {
         e(em, OP_I32_SHL, 0);
     }
     e(em, OP_CALL, k_ids.slice_copy);
+    {
+        // managed elements: each copied cell owns its own +1 —
+        // retain per element into the fresh block, and stamp the
+        // family walker
+        Ty *el2 = st && st->kind == TY_SLICE ? st->u.elem : NULL;
+        bool enum_el = el2 && el2->kind == TY_APP
+                       && enum_decl_of(em, el2);
+        if (el2 && (ty_is_rc(em, el2) || enum_el)) {
+            u32 d2 = new_slot(em, ty_new(TY_I32));
+            e(em, OP_LOCAL_SET, d2);
+            stamp_slice_walker(em, d2, el2);
+            u32 k2 = new_slot(em, ty_new(TY_I32));
+            e(em, OP_I32_CONST, 0);
+            e(em, OP_LOCAL_SET, k2);
+            ebtv(em, OP_BLOCK);
+            frame_open(em, 0, SYM_NONE);
+            ebtv(em, OP_LOOP);
+            frame_open(em, 1, SYM_NONE);
+            e(em, OP_LOCAL_GET, k2);
+            e(em, OP_LOCAL_GET, hi);
+            e(em, OP_LOCAL_GET, lo);
+            e(em, OP_I32_SUB, 0);
+            e(em, OP_I32_GE_U, 0);
+            e(em, OP_BR_IF, 1);
+            if (enum_el) {
+                // retain each managed lane of the row (ref lanes)
+                u32 ln2;
+                ValType *ls2 = lanes_of_ty(em, el2, &ln2);
+                Ty **tys2 = NULL;
+                (void)tys2;
+                // rows carry refs in payload lanes; retain by kind
+                // via the elem ty's variant walk is over-precise —
+                // managed rows retain every lane that is a struct
+                // ref in ANY variant (conservative but exact enough
+                // only when all variants agree; mixed rows refuse)
+                // For 0.1.0: enum-element slicing refuses.
+                diag_err(n->span, "slicing enum-element rows rides a "
+                         "later wave");
+                em->bad = true;
+                return;
+                (void)ls2;
+            } else {
+                e(em, OP_LOCAL_GET, d2);
+                e(em, OP_LOCAL_GET, k2);
+                e(em, OP_I32_CONST, 2);
+                e(em, OP_I32_SHL, 0);
+                e(em, OP_I32_ADD, 0);
+                e(em, OP_I32_LOAD, 0);
+                e(em, OP_CALL, k_ids.retain);
+                e(em, OP_DROP, 0);
+            }
+            e(em, OP_LOCAL_GET, k2);
+            e(em, OP_I32_CONST, 1);
+            e(em, OP_I32_ADD, 0);
+            e(em, OP_LOCAL_SET, k2);
+            e(em, OP_BR, 0);
+            e(em, OP_END, 0);
+            frame_close(em);
+            e(em, OP_END, 0);
+            frame_close(em);
+            e(em, OP_LOCAL_GET, d2);
+        }
+    }
     e(em, OP_LOCAL_GET, hi);
     e(em, OP_LOCAL_GET, lo);
     e(em, OP_I32_SUB, 0);
@@ -280,9 +407,9 @@ void emit_make(Em *em, Node *n) {
         e(em, OP_LOCAL_GET, cnt);
         return;
     }
-    if (ty_is_rc(em, el) || (el->kind == TY_APP
-                             && enum_decl_of(em, el))) {
-        diag_err(n->span, "make with managed fills rides B7.5");
+    bool el_enum = el->kind == TY_APP && enum_decl_of(em, el);
+    if (el_enum) {
+        diag_err(n->span, "make with enum fills rides a later wave");
         em->bad = true;
         return;
     }
@@ -291,6 +418,7 @@ void emit_make(Em *em, Node *n) {
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 d = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, d);
+    stamp_slice_walker(em, d, el);
     emit_expr(em, n->u.make.fill);
     u32 v = new_slot(em, el);
     e(em, OP_LOCAL_SET, v);
@@ -306,9 +434,21 @@ void emit_make(Em *em, Node *n) {
     e(em, OP_LOCAL_GET, cnt);
     e(em, OP_I32_GE_U, 0);
     e(em, OP_BR_IF, 1);
-    emit_elem_addr(em, d, i, elem_size(el));
+    emit_elem_addr(em, d, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);
     e(em, elem_store(el), 0);
+    if (ty_is_rc(em, el)) {
+        // the fill's +1 covers cell 0; every further cell owns its
+        // own (a shared value, per-cell release at death)
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_I32_GT_U, 0);
+        ebtv(em, OP_IF);
+        e(em, OP_LOCAL_GET, v);
+        e(em, OP_CALL, k_ids.retain);
+        e(em, OP_DROP, 0);
+        e(em, OP_END, 0);
+    }
     e(em, OP_LOCAL_GET, i);
     e(em, OP_I32_CONST, 1);
     e(em, OP_I32_ADD, 0);
@@ -328,28 +468,27 @@ void emit_slice_lit(Em *em, Node *n) {
     Sem *ss = sem_of(n);
     Ty *res = ss ? ss->ty : NULL;
     Ty *el = res ? res->u.elem : NULL;
-    if (el && (ty_is_rc(em, el)
-               || (el->kind == TY_APP && enum_decl_of(em, el)))) {
-        diag_err(n->span, "slice literals of managed elements ride B7.5");
-        em->bad = true;
-        return;
-    }
     u32 cnt = (u32)ALEN(n->u.elems);
-    u32 sz = el ? elem_size(el) : 4;
+    u32 sz = el ? elem_width(em, el) : 4;
     e(em, OP_I32_CONST, cnt);
     e(em, OP_I32_CONST, cnt);
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 d = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, d);
+    stamp_slice_walker(em, d, el);
     for (u32 k = 0; k < cnt; k++) {
-        emit_expr(em, n->u.elems[k]);
-        u32 v = new_slot(em, el);
-        e(em, OP_LOCAL_SET, v);
-        e(em, OP_LOCAL_GET, d);
-        e(em, OP_I32_CONST, k * sz);
-        e(em, OP_I32_ADD, 0);
-        e(em, OP_LOCAL_GET, v);
-        e(em, elem_store(el), 0);
+        emit_expr(em, n->u.elems[k]);   // +1 moves into the cell
+        u32 v = new_slots_for(em, el);
+        emit_store_local(em, v, el);
+        if (slots_of_ty(em, el) > 1) {
+            emit_row_store(em, d, k * sz, v, el);
+        } else {
+            e(em, OP_LOCAL_GET, d);
+            e(em, OP_I32_CONST, k * sz);
+            e(em, OP_I32_ADD, 0);
+            e(em, OP_LOCAL_GET, v);
+            e(em, elem_store(el), 0);
+        }
     }
     e(em, OP_LOCAL_GET, d);
     e(em, OP_I32_CONST, cnt);
@@ -537,9 +676,8 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
         em->bad = true;
         return;
     }
-    if (ty_is_rc(em, el) || ty_is_buf(el)
-        || (el->kind == TY_APP && enum_decl_of(em, el))) {
-        diag_err(lhs->span, "storing managed elements rides B7.5");
+    if (el->kind == TY_APP && enum_decl_of(em, el)) {
+        diag_err(lhs->span, "storing enum elements rides a later wave");
         em->bad = true;
         return;
     }
@@ -551,7 +689,14 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     emit_expr(em, rhs);
     u32 v = new_slot(em, el);
     e(em, OP_LOCAL_SET, v);
-    emit_elem_addr(em, b, i, elem_size(el));
+    if (ty_is_rc(em, el)) {
+        // the overwrite law: the cell's old +1 dies, the new +1
+        // moves in
+        emit_elem_addr(em, b, i, 4);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, k_ids.release);
+    }
+    emit_elem_addr(em, b, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);
     e(em, elem_store(el), 0);
     emit_value_release(em, st, b);
@@ -567,9 +712,8 @@ void emit_index_store_target(Em *em, Node *lhs) {
         em->bad = true;
         return;
     }
-    if (ty_is_rc(em, el) || ty_is_buf(el)
-        || (el->kind == TY_APP && enum_decl_of(em, el))) {
-        diag_err(lhs->span, "storing managed elements rides B7.5");
+    if (el->kind == TY_APP && enum_decl_of(em, el)) {
+        diag_err(lhs->span, "storing enum elements rides a later wave");
         em->bad = true;
         return;
     }
@@ -580,7 +724,12 @@ void emit_index_store_target(Em *em, Node *lhs) {
     u32 i = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, i);
     emit_bounds_check(em, b + 1, i);
-    emit_elem_addr(em, b, i, elem_size(el));
+    if (ty_is_rc(em, el)) {
+        emit_elem_addr(em, b, i, 4);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, k_ids.release);
+    }
+    emit_elem_addr(em, b, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);
     e(em, elem_store(el), 0);
     emit_value_release(em, st, b);

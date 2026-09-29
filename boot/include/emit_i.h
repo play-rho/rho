@@ -54,6 +54,8 @@ typedef struct Em {
     Node **cmp_decls;   // comparison-step structs (B7.5, emit_eq.c)
     Module **cmp_homes; // their home modules
     Ty **cmp_insts;     // their instances (NULL = the decl itself)
+    Map *slice_walker_ids;   // managed elem fmt -> walker table id
+    u32 nslice_walkers;      // the family size (base math)
     Map *eq_step_of;    // struct decl -> table id (emit_eq.c)
     Map *hash_step_of;
     usize n_cmp_steps;
@@ -150,6 +152,7 @@ void emit_closure_prescan(Em *em);
 void emit_all_closures(Em *em);
 void emit_closure_scan_into(Em *em, Node *fn);
 void emit_slicebuf_walker(Em *em);
+void emit_slice_elem_walker(Em *em, Ty *el);
 void emit_pack_variadic(Em *em, Node *call, usize from, Ty *elem);
 bool emit_capture_info(Em *em, Local *loc, u32 *off, u32 *idx);
 void emit_capture_read(Em *em, Local *loc, u32 off);
@@ -201,5 +204,8 @@ u32 enum_variant_count(Em *em, Ty *inst);
 u32 enum_row_nfields(Em *em, Ty *inst, usize vi);
 void emit_slot_load_conv(Em *em, u32 slot, ValType have, ValType want);
 void emit_lane_conv(Em *em, ValType from, ValType to);
+void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft);
+u32 slice_walker_of(Em *em, Ty *el);
+int emit_lane_bytes(ValType v);
 
 #endif

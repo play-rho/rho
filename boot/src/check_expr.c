@@ -114,13 +114,15 @@ Map *ck_slice_elems(Ck *c) {
 }
 
 // record a managed slice element kind (the emitter's per-kind
-// slice walker family)
+// slice walker family); struct refs and enums need per-element
+// release at the block's death
 void ck_record_slice_elem(Ck *c, Ty *elem) {
-    if (!elem) return;
-    if (!(ty_is_rc(c, elem) || (elem->kind == TY_APP
-                                && map_get(c->pre->types, "Show"))))
-        return;
-    map_put(c->slice_elems, ty_fmt(elem), elem);
+    if (!elem || elem->kind != TY_APP) return;
+    const char *key = ty_fmt(elem);
+    if (map_get(c->slice_elems, key)) return;
+    map_put(c->slice_elems, key, elem);
+    Ty *keep = elem;
+    APUSH(c->slice_elem_list, keep);
 }
 
 // Pure (diagnostic-free) probes of the default laws — satisfaction
@@ -799,6 +801,8 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             diag_err(e->span, "'%s' cannot be sliced", ty_fmt(t));
             return sem_set(e, ty_err())->ty;
         }
+        if (t->kind == TY_SLICE)
+            ck_record_slice_elem(c, t->u.elem);
         return sem_set(e, t)->ty;   // a fresh owning slice of the same type
     }
 
@@ -817,6 +821,7 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                          ty_fmt(el), ty_fmt(t));
             }
         }
+        ck_record_slice_elem(c, el);
         return sem_set(e, ty_slice(el))->ty;
     }
 
@@ -841,6 +846,7 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 return sem_set(e, ty_err())->ty;
             }
         }
+        ck_record_slice_elem(c, el);
         return sem_set(e, ty_slice(el))->ty;
     }
 

@@ -101,6 +101,8 @@ struct Ck {
     Map *slice_elems;        // B7.5: fmt(Ty*) -> Ty* for every managed
                              // element kind used in a slice (the
                              // emitter's per-kind slice walker family)
+    Ty **slice_elem_list;    // the same in first-use order (walker ids
+                             // are deterministic)
     bool in_decl_self;       // inside a trait member / impl method (Self legal)
     bool ok;
     // --set overrides ride B5.1
