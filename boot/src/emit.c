@@ -334,7 +334,7 @@ Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
         u32 o = off;
         APUSH(L->offs, o);
         off += sz;
-        if (ty_is_rc(em, ft) || ty_is_buf(ft)
+        if (ty_is_rc(em, ft) || ty_is_buf(ft) || ft->kind == TY_WEAK
             || (ft->kind == TY_APP && enum_decl_of(em, ft)
                 && enum_has_managed(em, ft)))
             L->walker = 1;   // needs a walker (id assigned later)
@@ -373,7 +373,8 @@ void scope_track(Em *em, Local *loc, u32 slot, bool rc) {
     // rc callers (struct refs) track; buffer and enum-row locals
     // track too — release is kind-aware at cleanup time
     if (!rc && !ty_is_buf(loc->ty)
-        && !(loc->ty && loc->ty->kind == TY_APP)) return;
+        && !(loc->ty && loc->ty->kind == TY_APP)
+        && !(loc->ty && loc->ty->kind == TY_WEAK)) return;
     if (!rc && loc->ty && loc->ty->kind == TY_APP
         && !enum_decl_of(em, loc->ty)) return;   // plain struct refs
     ScopeEnt se = { .loc = loc, .slot = slot, .ty = loc->ty };
@@ -762,6 +763,17 @@ static void emit_call(Em *em, Node *n) {
         emit_value_release(em, sem_of(recv)->ty, b);
         return;
     }
+    if (s && s->builtin_weak_get) {
+        // w.get(): the read's wrc +1 dies after the probe
+        u32 p2 = new_slot(em, ty_new(TY_I32));
+        emit_expr(em, n->u.method.recv);
+        e(em, OP_LOCAL_SET, p2);
+        e(em, OP_LOCAL_GET, p2);
+        e(em, OP_CALL, k_ids.weak_get);
+        e(em, OP_LOCAL_GET, p2);
+        e(em, OP_CALL, k_ids.wrelease);
+        return;
+    }
     if (s && s->builtin_hash) {
         // the default hash: fold by receiver kind (§15 byte law)
         emit_builtin_hash(em, n);
@@ -896,6 +908,13 @@ void emit_expr(Em *em, Node *n) {
             e(em, OP_LOCAL_GET, base);
             e(em, OP_CALL, k_ids.sretain);
             e(em, OP_LOCAL_GET, base + 1);
+            return;
+        }
+        // a weak binding: one lane, and wretain replaces the push
+        // (it preserves its argument — the copy owns a wrc +1)
+        if (t && t->kind == TY_WEAK) {
+            e(em, OP_LOCAL_GET, base);
+            e(em, OP_CALL, k_ids.wretain);
             return;
         }
         e(em, OP_LOCAL_GET, base);
@@ -1185,6 +1204,17 @@ void emit_expr(Em *em, Node *n) {
     case ND_MATCH:
         emit_match(em, n, true);
         return;
+    case ND_WEAK_FROM: {
+        // the view owns a wrc +1; the operand's rc +1 returns
+        u32 p2 = new_slot(em, ty_new(TY_I32));
+        emit_expr(em, n->u.expr1);
+        e(em, OP_LOCAL_SET, p2);
+        e(em, OP_LOCAL_GET, p2);
+        e(em, OP_CALL, k_ids.wretain);   // preserves the view ptr
+        e(em, OP_LOCAL_GET, p2);
+        e(em, OP_CALL, k_ids.release);   // the operand's rc +1 back
+        return;
+    }
     case ND_Q:
         emit_q(em, n);
         return;
@@ -2031,6 +2061,14 @@ WModule *emit_program(ModGraph *g) {
                         bo += (u32)emit_lane_bytes(fl[k]);
                     }
                     emit_enum_row_release(&em, ft, b);
+                    continue;
+                }
+                if (ft->kind == TY_WEAK) {
+                    e(&em, OP_LOCAL_GET, 0);
+                    e(&em, OP_I32_CONST, L->offs[fi]);
+                    e(&em, OP_I32_ADD, 0);
+                    e(&em, OP_I32_LOAD, 0);
+                    e(&em, OP_CALL, k_ids.wrelease);
                     continue;
                 }
                 if (!ty_is_rc(&em, ft) && !ty_is_buf(ft)) continue;

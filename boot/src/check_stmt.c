@@ -368,6 +368,20 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             return sem_set(e, ty_new(TY_USIZE))->ty;
         }
     }
+    // w.get(): the masked-death probe — ?T over the view's element
+    if (e->kind == ND_METHOD && sym_eq(e->u.method.name, intern("get"))
+        && ALEN(e->u.method.args) == 0) {
+        Ty *rt2 = ck_expr(c, e->u.method.recv, NULL);
+        if (ty_is_err(rt2)) return sem_set(e, ty_err())->ty;
+        if (rt2->kind == TY_WEAK) {
+            Ty **args = NULL;
+            Ty *elem = rt2->u.elem;
+            APUSH(args, elem);
+            s->builtin_weak_get = true;
+            return sem_set(e, ty_app(intern("Option"), args))->ty;
+        }
+        // a non-weak receiver falls through to method resolution
+    }
     // the default hash: x.hash() with no arguments routes natively
     // when no user impl Hash is visible for the receiver's type (an
     // impl Hash satisfies the trait and resolves as a method below)

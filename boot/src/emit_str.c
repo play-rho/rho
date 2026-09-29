@@ -40,6 +40,11 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
         e(em, OP_CALL, k_ids.release);
         return;
     }
+    if (t && t->kind == TY_WEAK) {
+        e(em, OP_LOCAL_GET, slot);
+        e(em, OP_CALL, k_ids.wrelease);
+        return;
+    }
     // enums with buffer payloads: tag-dispatched release of the
     // payload slots (the inline mini-walker; the full walker engine
     // rides B7.5)
@@ -63,6 +68,10 @@ void emit_discard_value(Em *em, Ty *t) {
     }
     if (ty_is_rc(em, t)) {
         e(em, OP_CALL, k_ids.release);
+        return;
+    }
+    if (t->kind == TY_WEAK) {
+        e(em, OP_CALL, k_ids.wrelease);
         return;
     }
     if (t->kind == TY_APP && enum_decl_of(em, t)

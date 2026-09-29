@@ -96,7 +96,7 @@ u32 kernel_install(WModule *m, u32 nwalkers);
 // Kernel function indices within an installed module (filled by
 // kernel_install; read these, not hardcoded numbers).
 typedef struct KernelIds {
-    u32 alloc, retain, release, wretain, wrelease;
+    u32 alloc, retain, release, wretain, wrelease, weak_get;
     u32 panic, print_i64, print_u64, print_f64;
     u32 strequal, strcat2;
     u32 buf_alloc, buf_fill, append, slice_copy, sretain, srelease;

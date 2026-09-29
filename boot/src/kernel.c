@@ -348,11 +348,38 @@ static void build_release(KFn *f, KCtx ctx) {
 static void build_wretain(KFn *f) {
     f->nparams = 1;
     f->params[0] = VT_I32;
+    f->nresults = 1;   // preserves its argument (the read's lane)
+    f->results[0] = VT_I32;
     f->n = 0;
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
     K_MEM_LOAD(); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
     K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 0);
+}
+
+// weak_get(p) -> (tag, ref): None once the object died (rc == 0 —
+// masked death, the block stays pinned while wrc > 0); Some carries
+// a peek the consumer's keep owns (an rc retain under it).
+static void build_weak_get(KFn *f, u32 retain) {
+    f->nparams = 1;
+    f->params[0] = VT_I32;
+    f->nresults = 2;
+    f->results[0] = VT_I32;
+    f->results[1] = VT_I32;
+    f->n = 0;
+    k(f, OP_LOCAL_GET, 0);
+    K_MEM_LOAD();               // rc at +0
+    k(f, OP_I32_EQZ, 0);
+    k_t(f, OP_IF, VT_I32);
+    k(f, OP_I32_CONST, 0);      // None
+    k(f, OP_ELSE, 0);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_CALL, retain);
+    k(f, OP_DROP, 0);           // retain preserves its arg; the tag only
+    k(f, OP_I32_CONST, 1);      // Some
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 0);      // the ref lane (0 under None)
 }
 
 // wrelease(p): wrc--; when wrc reaches 0 and rc is already 0 the
@@ -1686,6 +1713,10 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     u32 wretain = k_emit(m, &f, "k.wretain");
 
     memset(&f, 0, sizeof f);
+    build_weak_get(&f, ctx.retain);
+    u32 weak_get = k_emit(m, &f, "k.weak_get");
+
+    memset(&f, 0, sizeof f);
     build_wrelease(&f, ctx);
     u32 wrelease = k_emit(m, &f, "k.wrelease");
 
@@ -1795,6 +1826,7 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     k_ids.retain = retain;
     k_ids.release = release;
     k_ids.wretain = wretain;
+    k_ids.weak_get = weak_get;
     k_ids.wrelease = wrelease;
     k_ids.panic = panic;
     k_ids.bn_set64 = ctx.bn_set64;

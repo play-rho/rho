@@ -29,6 +29,7 @@ typedef struct Sem {
     bool local;         // resolved to a local binding
     bool builtin_len;   // the len() builtin (a buffer operand)
     bool builtin_hash;  // the default hash (Hash native satisfaction)
+    bool builtin_weak_get;   // w.get() — the masked-death probe
     bool fn_value_call; // callee is a fn-typed value (table dispatch)
     struct Local *loc;  // the local (locals + captures)
 } Sem;
@@ -97,6 +98,9 @@ struct Ck {
     Map *struct_insts;       // B7.5: decl-ptr key -> Ty** arg list per
                              // recorded generic-struct instance (the
                              // emitter's layout/walker/step registry)
+    Map *slice_elems;        // B7.5: fmt(Ty*) -> Ty* for every managed
+                             // element kind used in a slice (the
+                             // emitter's per-kind slice walker family)
     bool in_decl_self;       // inside a trait member / impl method (Self legal)
     bool ok;
     // --set overrides ride B5.1
@@ -164,6 +168,8 @@ void ck_record_struct_inst(Ck *c, Node *decl, Ty *inst);
 typedef struct { Ty **args; } InstArgs;
 typedef struct { InstArgs *items; } InstList;
 InstList *ck_struct_insts_of(Ck *c, Node *decl);
+void ck_record_slice_elem(Ck *c, Ty *elem);
+Map *ck_slice_elems(Ck *c);      // fmt(Ty*) -> Ty*
 bool ck_default_hash_ok(Ck *c, Ty *t);          // pure: default hash applies
                                                // (locked list + disabling
                                                // slots + the Eq retire law)

@@ -652,6 +652,7 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
     memset(ck, 0, sizeof *ck);
     ck->cmp_demand = map_new();   // B7.5 comparison-step demand
     ck->struct_insts = map_new(); // B7.5 generic-struct instances
+    ck->slice_elems = map_new(); // B7.5 managed slice element kinds
     ck->g = g;
     ck->ok = true;
     g_ck = ck;

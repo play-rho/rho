@@ -109,6 +109,20 @@ void ck_record_struct_inst(Ck *c, Node *decl, Ty *inst) {
     APUSH(il->items, ia);
 }
 
+Map *ck_slice_elems(Ck *c) {
+    return c->slice_elems;
+}
+
+// record a managed slice element kind (the emitter's per-kind
+// slice walker family)
+void ck_record_slice_elem(Ck *c, Ty *elem) {
+    if (!elem) return;
+    if (!(ty_is_rc(c, elem) || (elem->kind == TY_APP
+                                && map_get(c->pre->types, "Show"))))
+        return;
+    map_put(c->slice_elems, ty_fmt(elem), elem);
+}
+
 // Pure (diagnostic-free) probes of the default laws — satisfaction
 // asks "can the default ever apply", the reported errors live in
 // ty_comparable/ck_hashable at the use site.
