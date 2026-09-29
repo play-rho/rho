@@ -194,6 +194,8 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0xBB: return OP_F64_PROMOTE_F32;
     case 0xBC: return OP_I32_REINTERPRET_F32;
     case 0xBD: return OP_I64_REINTERPRET_F64;
+    case 0xBE: return OP_F32_REINTERPRET_I32;
+    case 0xBF: return OP_F64_REINTERPRET_I64;
     }
     return OP_NOP;
 }
@@ -1123,6 +1125,20 @@ static bool step(Exe *x) {
         u64 bits;
         memcpy(&bits, &d, 8);
         push(x, bits);
+        return true;
+    }
+    case OP_F32_REINTERPRET_I32: {
+        u32 bits = (u32)pop(x);
+        float f;
+        memcpy(&f, &bits, 4);
+        push_f32(x, f);
+        return true;
+    }
+    case OP_F64_REINTERPRET_I64: {
+        u64 bits = pop(x);
+        double d;
+        memcpy(&d, &bits, 8);
+        push_f64(x, d);
         return true;
     }
     case OP_F64_CONVERT_S_I32: push_f64(x, (double)(i32)(u32)pop(x)); return true;

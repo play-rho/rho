@@ -345,6 +345,8 @@ static void opcode_pins(void) {
         { OP_F64_PROMOTE_F32, 0x00, 0xBB },
         { OP_I32_REINTERPRET_F32, 0x00, 0xBC },
         { OP_I64_REINTERPRET_F64, 0x00, 0xBD },
+        { OP_F32_REINTERPRET_I32, 0x00, 0xBE },
+        { OP_F64_REINTERPRET_I64, 0x00, 0xBF },
         { OP_I32_TRUNC_SAT_F32, 0xFC, 0x00 },
         { OP_I32_TRUNC_SAT_F64, 0xFC, 0x02 },
         { OP_I64_TRUNC_SAT_F32, 0xFC, 0x04 },

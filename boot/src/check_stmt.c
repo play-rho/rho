@@ -187,31 +187,58 @@ const char *fn_display_name(Node *fn) {
     return sym_str(fn->u.fn.name);
 }
 
-// Variant constructor through a call shape: Shape.Circle(r), Rect(w: 7, h: 3)
-static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs) {
+// Variant constructor through a call shape: Shape.Circle(r), Rect(w: 7, h: 3).
+// Generic enums (the prelude's Option/Result) instantiate this wave only
+// through the consumer's annotated type — `let o: ?i32 = Some(3)` —
+// payload tys substitute from it and the ctor's type IS the instance.
+// Free inference rides B7.5.
+static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs, Ty *want) {
     VariantDef *v = vs->variant;
+    Node *en = vs->enum_decl;
     Node **args = e->kind == ND_CALL ? e->u.call.args : e->u.method.args;
     Sym *names = e->kind == ND_CALL ? e->u.call.arg_names
                                     : e->u.method.arg_names;
     usize nargs = ALEN(args);
+    Subst *subs = NULL;
+    Ty *retty = vs->ty;
+    GParam *gps = en->u.enum_.gparams;
+    if (ALEN(gps)) {
+        bool ok = want && want->kind == TY_APP
+                  && sym_eq(want->u.app.name, en->u.enum_.name)
+                  && ALEN(want->u.app.args) == ALEN(gps);
+        if (!ok) {
+            diag_err(e->span, "constructing '%s' needs an explicit instance "
+                     "(annotate the consumer: `let x: %s[..] = ..`); free "
+                     "inference rides B7.5",
+                     sym_str(en->u.enum_.name), sym_str(en->u.enum_.name));
+            return sem_set(e, ty_err())->ty;
+        }
+        for (usize i = 0; i < ALEN(gps); i++) {
+            Subst sb = { gps[i].name, want->u.app.args[i] };
+            APUSH(subs, sb);
+        }
+        retty = want;
+    }
     if (v->form == 0) {
         if (nargs != 0)
             diag_err(e->span, "variant '%s' carries no payload",
                      sym_str(v->name));
-        return vs->ty;
+        return retty;
     }
     if (v->form == 1) {
         if (nargs != ALEN(v->tuple_tys))
             diag_err(e->span, "variant '%s' takes %zu payload(s), got %zu",
                      sym_str(v->name), ALEN(v->tuple_tys), nargs);
         for (usize i = 0; i < nargs && i < ALEN(v->tuple_tys); i++) {
-            Ty *t = ck_expr(c, args[i], v->tuple_tys[i]);
-            if (!ty_eq(t, v->tuple_tys[i]) && !ty_is_err(t))
+            Ty *pt = subs ? ck_subst_ty(c, v->tuple_tys[i], subs)
+                          : v->tuple_tys[i];
+            Ty *t = ck_expr(c, args[i], pt);
+            if (!ty_eq(t, pt) && !ty_is_err(t))
                 diag_err(args[i]->span, "payload %zu of '%s' must be '%s', "
                          "got '%s'", i + 1, sym_str(v->name),
-                         ty_fmt(v->tuple_tys[i]), ty_fmt(t));
+                         ty_fmt(pt), ty_fmt(t));
         }
-        return vs->ty;
+        return retty;
     }
     // struct-form: named fields
     for (usize i = 0; i < nargs; i++) {
@@ -229,13 +256,14 @@ static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs) {
                      sym_str(v->name), sym_str(names[i]));
             continue;
         }
-        Ty *t = ck_expr(c, args[i], hit->ty);
-        if (!ty_eq(t, hit->ty) && !ty_is_err(t))
+        Ty *pt = subs ? ck_subst_ty(c, hit->ty, subs) : hit->ty;
+        Ty *t = ck_expr(c, args[i], pt);
+        if (!ty_eq(t, pt) && !ty_is_err(t))
             diag_err(args[i]->span, "payload '%s' of '%s' must be '%s', "
                      "got '%s'", sym_str(names[i]), sym_str(v->name),
-                     ty_fmt(hit->ty), ty_fmt(t));
+                     ty_fmt(pt), ty_fmt(t));
     }
-    return vs->ty;
+    return retty;
 }
 
 Ty *ck_call(Ck *c, Node *e, Ty *want) {
@@ -248,7 +276,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             Sem *vs = try_variant_path(c, callee);
             if (vs) {
                 *sem_of(callee) = *vs;
-                return sem_set(e, check_variant_ctor(c, e, vs))->ty;
+                return sem_set(e, check_variant_ctor(c, e, vs, want))->ty;
             }
             Sem *r = ck_resolve_path(c, c->cur_mod, callee->u.path.segs);
             if (r && r->item && r->item->kind == ND_ENUM) {
@@ -310,7 +338,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         Sem *vs = try_variant_method(c, e);
         if (vs) {
             *sem_of(recv) = *vs;
-            return sem_set(e, check_variant_ctor(c, e, vs))->ty;
+            return sem_set(e, check_variant_ctor(c, e, vs, want))->ty;
         }
         Sem *r = ck_resolve_path(c, c->cur_mod, recv->u.path.segs);
         if (!r || !r->item) {
@@ -436,22 +464,70 @@ static void check_binder_laws(Ck *c, Node *p);
 static void check_pattern_form(Ck *c, Node *p, VariantDef *v);
 static void check_exhaustive(Ck *c, Node *e, Ty *sc);
 
-static void bind_pattern(Ck *c, Node *p, Ty *t) {
+static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse);
+
+// collect a pattern's binder names -> the Local bound for them
+static void collect_binders(Ck *c, Node *p, Map *into) {
+    if (!p) return;
+    switch (p->kind) {
+    case ND_PAT_BIND: {
+        Local *loc = sem_of(p)->loc;
+        if (loc) map_put(into, sym_str(p->u.name), loc);
+        return;
+    }
+    case ND_PAT_OR:
+        for (usize i = 0; i < ALEN(p->u.elems); i++)
+            collect_binders(c, p->u.elems[i], into);
+        return;
+    case ND_PAT_VARIANT:
+        for (usize i = 0; i < ALEN(p->u.pat_var.pats); i++)
+            collect_binders(c, p->u.pat_var.pats[i], into);
+        return;
+    case ND_PAT_STRUCT:
+        for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++)
+            collect_binders(c, p->u.pat_struct.fpats[i], into);
+        return;
+    default:
+        return;
+    }
+}
+
+static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
     if (!p) return;
     sem_of(p)->ty = t;
     switch (p->kind) {
     case ND_PAT_WILD:
         return;
     case ND_PAT_BIND:
-        push_local(c, p->u.name, t, false, NULL);
+        if (reuse) {
+            // an or-alternative re-binding: same name, same slot as
+            // the first alternative's binder
+            Local *hit = map_get(reuse, sym_str(p->u.name));
+            if (hit) {
+                sem_of(p)->loc = hit;
+                sem_of(p)->local = true;
+                return;
+            }
+        }
+        sem_of(p)->loc = push_local(c, p->u.name, t, false, NULL);
+        sem_of(p)->local = true;
         return;
     case ND_PAT_LIT:
         ck_expr(c, p->u.expr1, t);
         return;
-    case ND_PAT_OR:
-        for (usize i = 0; i < ALEN(p->u.elems); i++)
-            bind_pattern(c, p->u.elems[i], t);
+    case ND_PAT_OR: {
+        if (ALEN(p->u.elems) == 0) return;
+        bind_pattern(c, p->u.elems[0], t, reuse);
+        // alternatives bind the identical name set (the law): they
+        // reuse alternative 0's locals — one slot per name, so the
+        // guard and body read whichever alternative matched
+        Map *first = map_new();
+        collect_binders(c, p->u.elems[0], first);
+        Map *overlay = reuse ? reuse : first;
+        for (usize i = 1; i < ALEN(p->u.elems); i++)
+            bind_pattern(c, p->u.elems[i], t, overlay);
         return;
+    }
     case ND_PAT_VARIANT: {
         // resolve the variant against the scrutinee's enum
         if (t->kind != TY_APP) {
@@ -478,6 +554,16 @@ static void bind_pattern(Ck *c, Node *p, Ty *t) {
         Sem *s = sem_of(p);
         s->variant = v;
         s->enum_decl = en;
+        // a generic enum instance: payload tys substitute from the
+        // scrutinee's type arguments (Option[i32] binds Some(v): i32)
+        Subst *subs = NULL;
+        GParam *gps = en->u.enum_.gparams;
+        if (ALEN(gps) && ALEN(t->u.app.args) == ALEN(gps)) {
+            for (usize i = 0; i < ALEN(gps); i++) {
+                Subst sb = { gps[i].name, t->u.app.args[i] };
+                APUSH(subs, sb);
+            }
+        }
         check_pattern_form(c, p, v);
         if (v->form == 1 && p->u.pat_var.form == 1) {
             if (ALEN(p->u.pat_var.pats) != ALEN(v->tuple_tys)) {
@@ -486,8 +572,11 @@ static void bind_pattern(Ck *c, Node *p, Ty *t) {
                          ALEN(p->u.pat_var.pats));
             }
             for (usize i = 0; i < ALEN(p->u.pat_var.pats)
-                             && i < ALEN(v->tuple_tys); i++)
-                bind_pattern(c, p->u.pat_var.pats[i], v->tuple_tys[i]);
+                             && i < ALEN(v->tuple_tys); i++) {
+                Ty *pt = subs ? ck_subst_ty(c, v->tuple_tys[i], subs)
+                              : v->tuple_tys[i];
+                bind_pattern(c, p->u.pat_var.pats[i], pt, reuse);
+            }
         } else if (v->form == 2 && p->u.pat_var.form == 2) {
             for (usize i = 0; i < ALEN(p->u.pat_var.pats); i++) {
                 Node *b = p->u.pat_var.pats[i];
@@ -499,7 +588,17 @@ static void bind_pattern(Ck *c, Node *p, Ty *t) {
                              sym_str(v->name), sym_str(b->u.name));
                     continue;
                 }
-                push_local(c, b->u.name, hit->ty, false, NULL);
+                Ty *pt = subs ? ck_subst_ty(c, hit->ty, subs) : hit->ty;
+                if (reuse) {
+                    Local *hit2 = map_get(reuse, sym_str(b->u.name));
+                    if (hit2) {
+                        sem_of(b)->loc = hit2;
+                        sem_of(b)->local = true;
+                        continue;
+                    }
+                }
+                sem_of(b)->loc = push_local(c, b->u.name, pt, false, NULL);
+                sem_of(b)->local = true;
             }
         } else if (v->form == 0 && p->u.pat_var.form == 0) {
             // bare binder of the variant name — resolved as a variant here
@@ -529,7 +628,7 @@ static void bind_pattern(Ck *c, Node *p, Ty *t) {
                          sym_str(p->u.pat_struct.fnames[i]));
                 continue;
             }
-            bind_pattern(c, p->u.pat_struct.fpats[i], hit->ty);
+            bind_pattern(c, p->u.pat_struct.fpats[i], hit->ty, reuse);
         }
         return;
     }
@@ -553,7 +652,7 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
         marker.scope_marker = 1;
         marker.up = c->cur->locals;
         c->cur->locals = &marker;
-        bind_pattern(c, arm->u.arm.pat, sc);
+        bind_pattern(c, arm->u.arm.pat, sc, NULL);
         if (arm->u.arm.guard) {
             Ty *gt = ck_expr(c, arm->u.arm.guard, ty_new(TY_BOOL));
             if (gt->kind != TY_BOOL)
@@ -1133,9 +1232,18 @@ static void check_exhaustive(Ck *c, Node *e, Ty *sc) {
                     if (arm->u.arm.guard) continue;   // guards never close
                     Node *p = arm->u.arm.pat;
                     if (p->kind == ND_PAT_WILD) { covered = true; break; }
-                    if (p->kind != ND_PAT_VARIANT) continue;
-                    if (sym_eq(p->u.pat_var.segs[ALEN(p->u.pat_var.segs) - 1], vname))
-                        covered = true;
+                    if (p->kind == ND_PAT_VARIANT) {
+                        if (sym_eq(p->u.pat_var.segs[ALEN(p->u.pat_var.segs) - 1], vname))
+                            covered = true;
+                    } else if (p->kind == ND_PAT_OR) {
+                        for (usize a = 0; a < ALEN(p->u.elems); a++) {
+                            Node *alt = p->u.elems[a];
+                            if (alt->kind == ND_PAT_WILD) covered = true;
+                            if (alt->kind == ND_PAT_VARIANT
+                                && sym_eq(alt->u.pat_var.segs[ALEN(alt->u.pat_var.segs) - 1], vname))
+                                covered = true;
+                        }
+                    }
                 }
                 if (!covered) {
                     diag_err(e->u.match_.scrutinee->span,

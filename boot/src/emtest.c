@@ -508,6 +508,196 @@ static void structs_and_rc(void) {
     t_eq_str(out, "42 2.5 hey\n");
 }
 
+// B7.2: enums — all three variant forms, tag dispatch, match with
+// binders/guards/or-patterns, match and if as multi-slot values,
+// Option/Result + '?', enum == and as i32, 8-byte payloads, nested
+// enums, struct fields of enum type.
+static void enums_and_match(void) {
+    char out[128];
+    usize len = 0;
+    // dispatch over the three forms; first-match order
+    int code = run_prog(
+        "enum Shape { Dot, Circle(i32), Rect(i32, i32) }\n"
+        "fn main() -> i32 {\n"
+        "  match Shape.Circle(5) {\n"
+        "    Shape.Dot => { return 1; },\n"
+        "    Shape.Circle(r) => { return r; },\n"
+        "    Shape.Rect(w, h) => { return w * h; },\n"
+        "  }\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 5);
+    code = run_prog(
+        "enum Shape { Dot, Circle(i32), Rect(i32, i32) }\n"
+        "fn main() -> i32 {\n"
+        "  match Shape.Rect(3, 6) {\n"
+        "    Shape.Dot => { return 1; },\n"
+        "    Shape.Circle(r) => { return r; },\n"
+        "    Shape.Rect(w, h) => { return w * h; },\n"
+        "  }\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 18);
+    // unit variants as values, == / != with payloads, as i32 tag
+    code = run_prog(
+        "enum Shape { Dot, Circle(i32) }\n"
+        "fn main() -> i32 {\n"
+        "  let a = Shape.Dot;\n"
+        "  let b = Shape.Circle(3);\n"
+        "  let mut n = 0;\n"
+        "  match b { Shape.Circle(r) => { n = r; }, Shape.Dot => { n = 0; }, }\n"
+        "  if a == Shape.Dot && b != Shape.Dot { n += 10; }\n"
+        "  if b == Shape.Circle(3) { n += 100; }\n"
+        "  if (b as i32) == 1 && (a as i32) == 0 { n += 7; }\n"
+        "  return n;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 120);
+    // guards see or-pattern binders; failing guards fall to later arms
+    code = run_prog(
+        "enum Shape { Dot, Circle(i32), Rect(i32, i32) }\n"
+        "fn main() -> i32 {\n"
+        "  match Shape.Circle(4) {\n"
+        "    Shape.Circle(r) | Shape.Rect(r, 0) if r > 2 && r < 10 => { return 40 + r; },\n"
+        "    Shape.Dot | Shape.Rect(1, 1) => { return 2; },\n"
+        "    _ => { return 3; },\n"
+        "  }\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 44);
+    // or-pattern alternatives that match through their own binder
+    code = run_prog(
+        "enum Shape { Dot, Circle(i32), Rect(i32, i32) }\n"
+        "fn main() -> i32 {\n"
+        "  match Shape.Rect(3, 0) {\n"
+        "    Shape.Circle(r) | Shape.Rect(r, 0) if r == 3 => { return 100 + r; },\n"
+        "    _ => { return 3; },\n"
+        "  }\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 103);
+    // match as an expression (multi-slot arms) + if over enum values
+    code = run_prog(
+        "enum Op { Add(i32, i32), Const(i32) }\n"
+        "fn eval(o: Op) -> i32 {\n"
+        "  return match o { Op.Add(a, b) => { a + b }, Op.Const(v) => { v }, };\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let mut n = eval(Op.Add(20, 22));\n"
+        "  let picked = if n == 42 { Op.Const(5) } else { Op.Add(1, 1) };\n"
+        "  n += eval(picked);\n"
+        "  return n;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 47);
+    // 8-byte payloads: i64/f64 lanes, zero-fill, exact round-trips
+    code = run_prog(
+        "enum Mixed { Small(i32), Big(i64), Exact(f64), Word(string) }\n"
+        "fn main() -> i32 {\n"
+        "  let b = Mixed.Big(5000000000);\n"
+        "  let e = Mixed.Exact(2.5);\n"
+        "  let mut n = 0;\n"
+        "  match b { Mixed.Big(v) => { n = (v / 1000000000) as i32; }, _ => { n = -1; }, }\n"
+        "  match e { Mixed.Exact(x) => { if x == 2.5 { n += 10; } }, _ => { n = -2; }, }\n"
+        "  return n;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 15);
+    // a string payload (borrowed pair slots) flows through match
+    code = run_prog(
+        "enum Word { Nothing, Str(string) }\n"
+        "fn main() {\n"
+        "  match Word.Str(\"hey\") {\n"
+        "    Word.Str(s) => { printf(\"s={}\\n\", s); },\n"
+        "    Word.Nothing => { printf(\"none\\n\"); },\n"
+        "  }\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "s=hey\n");
+    // nested enums as payloads
+    code = run_prog(
+        "enum Inner { IA(i32), IB }\n"
+        "enum Outer { X(Inner, i32), Y }\n"
+        "fn main() -> i32 {\n"
+        "  match Outer.X(Inner.IA(9), 2) {\n"
+        "    Outer.X(Inner.IA(v), k) => { return v * k; },\n"
+        "    Outer.X(Inner.IB, k) => { return k; },\n"
+        "    Outer.Y => { return -1; },\n"
+        "  }\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 18);
+    // struct fields of enum type: init, match, reassignment, zero-safe
+    code = run_prog(
+        "enum State { Idle, Running(i32), Failed(string) }\n"
+        "struct Job { id: i32, state: State }\n"
+        "fn main() -> i32 {\n"
+        "  let mut j = Job { id: 1, state: State.Running(7) };\n"
+        "  match j.state {\n"
+        "    State.Idle => { return 0; },\n"
+        "    State.Running(n) => { if n != 7 { return 1; } },\n"
+        "    State.Failed(msg) => { return 2; },\n"
+        "  }\n"
+        "  j.state = State.Idle;\n"
+        "  if j.state == State.Idle { return 100; }\n"
+        "  return 5;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 100);
+    // Option/Result + '?' on both channels (generic instantiation via
+    // the annotated consumer)
+    code = run_prog(
+        "fn half(t: i32) -> ?i32 {\n"
+        "  if t % 2 == 1 { return Option.None; }\n"
+        "  return Option.Some(t / 2);\n"
+        "}\n"
+        "fn total(a: i32, b: i32) -> ?i32 {\n"
+        "  let x = half(a)?;\n"
+        "  let y = half(b)?;\n"
+        "  return Option.Some(x + y);\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  match total(10, 4) { Option.Some(v) => { return v; }, Option.None => { return 0; }, }\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 7);
+    code = run_prog(
+        "fn parse(k: i32) -> Result[i32, string] {\n"
+        "  if k == 1 { return Result.Ok(7); }\n"
+        "  return Result.Err(\"bad\");\n"
+        "}\n"
+        "fn run(k: i32) -> Result[i32, string] {\n"
+        "  let v = parse(k)?;\n"
+        "  return Result.Ok(v * 10);\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  match run(1) { Result.Ok(n) => { printf(\"ok {}\\n\", n); }, "
+        "Result.Err(e) => { printf(\"{}\\n\", e); }, }\n"
+        "  match run(9) { Result.Ok(n) => { printf(\"ok {}\\n\", n); }, "
+        "Result.Err(e) => { printf(\"{}\\n\", e); }, }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "ok 70\nbad\n");
+    // multi-slot if values (the pair-if B7.1 latent bug)
+    code = run_prog(
+        "fn main() {\n"
+        "  let s = if true { \"a\" } else { \"b\" };\n"
+        "  printf(\"{}\\n\", s);\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "a\n");
+    // negative laws: mixed float/int slot refuses ==; generic ctors
+    // need the annotated instance; managed payloads refuse this wave
+    code = run_prog(
+        "enum Mix { I(i64), F(f64) }\n"
+        "fn main() -> i32 { if Mix.I(1) == Mix.F(1.0) { return 1; } return 0; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+    code = run_prog(
+        "fn main() -> i32 { let o = Option.Some(3); return 0; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+    code = run_prog(
+        "struct P { x: i32 }\n"
+        "enum Bad { Ref(P) }\n"
+        "fn main() -> i32 { let b = Bad.Ref(P { x: 1 }); return 0; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+}
+
 static void build_determinism(void) {
     // the same program builds byte-identically twice
     static char dir[64];
@@ -568,12 +758,34 @@ static void external_legs(void) {
         " 0.0 / 0.0, 5e-324 as f64);\n"
         "  return;\n"
         "}\n",
+        // B7.2: enum shapes — dispatch, 8-byte mixed lanes, or+guards
+        "enum M { S(i32), B(i64), F(f64), W(string) }\n"
+        "fn main() -> i32 {\n"
+        "  match M.B(5000000000) { M.B(v) => { printf(\"b={}\\n\", v); },"
+        " _ => { printf(\"x\\n\"); }, }\n"
+        "  match M.F(0.5) { M.F(x) => { printf(\"f={}\\n\", x); },"
+        " _ => { printf(\"x\\n\"); }, }\n"
+        "  match M.W(\"hi\") { M.W(s) => { printf(\"w={}\\n\", s); },"
+        " _ => { printf(\"x\\n\"); }, }\n"
+        "  return 0;\n"
+        "}\n",
+        "enum R { A, B(i32), C(i32, i32) }\n"
+        "fn pick(n: i32) -> R { return if n < 0 { R.A } else if n == 0 { R.B(1) } else { R.C(n, n) }; }\n"
+        "fn main() -> i32 {\n"
+        "  let mut t = 0;\n"
+        "  match pick(4) { R.C(a, 4) | R.B(a) if a == 4 => { t += a; }, _ => { t += 100; }, }\n"
+        "  match pick(0) { R.B(v) => { t += v; }, R.A | R.C(1, 1) => { t += 9; }, _ => { t += 100; }, }\n"
+        "  printf(\"t={}\\n\", t);\n"
+        "  return 0;\n"
+        "}\n",
     };
-    int want_exits[] = { 0, 55, 21, 0, 101, 0, 0 };
+    int want_exits[] = { 0, 55, 21, 0, 101, 0, 0, 0, 0 };
     const char *want_outs[] = {
         "Hello, world!\n", "sum=55\n", "i=21\n", "fib=610\n", "x",
         "a=true n=10\n",
         "|2.5|0.10000000000000001|inf|nan|4.9406564584124654e-324\n",
+        "b=5000000000\nf=0.5\nw=hi\n",
+        "t=5\n",
     };
     system("rm -rf /tmp/rho-emtest-ext && mkdir -p /tmp/rho-emtest-ext");
     bool have_validate
@@ -625,6 +837,7 @@ static Test tests[] = {
     { "calls_and_set", calls_and_set },
     { "control_shapes", control_shapes },
     { "structs_and_rc", structs_and_rc },
+    { "enums_and_match", enums_and_match },
     { "printf_routing", printf_routing },
     { "as_conversions", as_conversions },
     { "build_determinism", build_determinism },

@@ -315,13 +315,27 @@ units), split so no file exceeds 2000 lines.
       pure-local counting law (retain on copy into longer-lived
       places, release on destruction, container walk at the death
       check), defer LIFO on every exit path.
-- [ ] **B7.2** Emitter III — enums: tag dispatch, all three variant
+- [x] **B7.2** Emitter III — enums: tag dispatch, all three variant
       forms, match lowering (binders, guards, or-patterns,
       exhaustiveness), Option/Result + `?` propagation, enum `==`
       (Eq dispatch through payload slots) and `as i32` (tag); the
       prelude `get()`-family as ordinary source (`panic: unwrap on
       empty` via the §17 divergence expression; rides B7.5's
-      value-receiver unification).
+      value-receiver unification). Landed as emit.c + the new
+      emit_enum.c/emit_i.h split (the 2000-line law): uniform
+      [tag|payload-slot] rows per enum instance with lane unification
+      (an 8-byte payload widens its slot; losing kinds bit-park via
+      the exact reinterpret pairs, opcodes 0xBE/0xBF added and
+      pinned), generic enums instantiate from the consumer's
+      annotated type (checker-side want threading; free inference
+      rides B7.5), or-pattern alternatives share one binder set
+      (first alternative's locals, name-keyed reuse), multi-slot
+      if/match values route through result temps (fixes the B7.1
+      pair-if invalid wasm), struct fields of enum type sized/stored
+      by their slot rows, `?` resolves its fail variant by channel
+      and converts payload slots to the payload's own lanes on the
+      success path. Mixed float/int payload slots refuse `==` (B7.5
+      dispatch); managed payloads refuse cleanly until walkers.
 - [ ] **B7.3** Emitter IV — slices & strings: `make` (both forms;
       the zeroed form requires a **zero-safe element type**, the
       filled form takes any `T` — shared, not cloned — spec
@@ -678,6 +692,21 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-29 (B7.2 done — the enum layer): 1248 selftest checks
+  green; emtest carries the enums_and_match battery + enum programs
+  on the wasm-validate/wasmtime external legs. A corpus differential
+  smoke (110 programs, exit-code + stdout, old-project oracle) now
+  runs clean modulo three follow-ups recorded for the next commits:
+  B5.1 constfold folds int compares UNSIGNED (`(-51) >= 24` folded
+  true — real bug, corpus 104), string `+` emits i32-add garbage
+  instead of refusing until B7.3 (corpus t01), and the B6.3
+  narrow-lane law is unenforced — `as` to i8/i16/u8/u16 neither
+  wraps nor truncates and narrow arithmetic/shifts run at 32-bit
+  width (corpus 040/048/051/t11). Float-text diffs vs the old
+  corpus (025) are law divergences, not bugs: spec/ does not pin
+  digit forms; the %.17g-with-trim + f32-promotes-exactly law is
+  B6.3's and is pinned in emtest.
 
 - 2026-09-29 (from-zero restart): `master` restarted from scratch —
   the first pass (B0 → B7.5d, retired law) is preserved complete

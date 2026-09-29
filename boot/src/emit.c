@@ -12,55 +12,14 @@
 //     depths are exact
 //   - printf/eprintf desugar to fd_write over pooled literals
 
-#include "emit.h"
-#include "check_i.h"
-#include "kernel.h"
+#include "emit_i.h"
 #include "diag.h"
 
-typedef struct Frame {
-    u8 kind;        // 0 block, 1 loop, 2 if
-    Sym label;      // loops only; SYM_NONE = innermost
-    u32 depth;      // frames open at entry (for labeled breaks)
-    usize scope_base;   // scopes open at entry (break/continue unwind)
-} Frame;
-
-typedef struct ScopeEnt { Local *loc; u32 slot; bool rc; } ScopeEnt;
-typedef struct Scope { ScopeEnt *ents; Node **defers; } Scope;
-
-typedef struct Layout {
-    Node *decl;         // the struct declaration
-    u32 *offs;          // per-field byte offsets (data at +K_HDR_BYTES)
-    u32 size;           // total block bytes
-    u32 walker;         // walker id (0 = no rc fields)
-} Layout;
-
-typedef struct Em {
-    ModGraph *g;
-    WModule *m;
-    Module *cur_mod;    // the module whose decls are being emitted
-    Map *fn_idx;        // Node* -> u32 index
-    Map *anchors;       // prelude fns desugared at call sites (printf family)
-    Map *layouts;       // decl Node* -> Layout
-    Layout **walkers;   // walker-id order (id 1..n)
-    Scope *scopes;      // lexical scope stack (rc cleanups + defers)
-    usize nscopes;
-    Map *pool_by_key;   // bytes+len -> offset
-    WData *pool_segs;   // one segment per pooled string
-    usize pool_top;
-    u32 nkernel;
-    // current function
-    WInstr *code;
-    ValType *locals;
-    Map *slots;         // Local* -> slot base
-    u32 nlocals_alloc;
-    Frame frames[64];
-    u32 nframes;
-    bool bad;
-} Em;
+int emit_lane_bytes(ValType v);   // emit_enum.c
 
 // ---- emit helpers ------------------------------------------------------------------
 
-static void e(Em *em, WOp op, u64 imm) {
+void e(Em *em, WOp op, u64 imm) {
     WInstr in;
     memset(&in, 0, sizeof in);
     in.op = op;
@@ -68,7 +27,7 @@ static void e(Em *em, WOp op, u64 imm) {
     APUSH(em->code, in);
 }
 
-static void ebt(Em *em, WOp op, ValType bt) {
+void ebt(Em *em, WOp op, ValType bt) {
     WInstr in;
     memset(&in, 0, sizeof in);
     in.op = op;
@@ -76,7 +35,7 @@ static void ebt(Em *em, WOp op, ValType bt) {
     APUSH(em->code, in);
 }
 
-static void ebtv(Em *em, WOp op) {   // void-block control instruction
+void ebtv(Em *em, WOp op) {   // void-block control instruction
     WInstr in;
     memset(&in, 0, sizeof in);
     in.op = op;
@@ -84,7 +43,7 @@ static void ebtv(Em *em, WOp op) {   // void-block control instruction
     APUSH(em->code, in);
 }
 
-static void ef(Em *em, WOp op, double v) {
+void ef(Em *em, WOp op, double v) {
     WInstr in;
     memset(&in, 0, sizeof in);
     in.op = op;
@@ -105,17 +64,17 @@ static const char *ptr_key(void *p) {
     return k;
 }
 
-static ValType lane_of(Ty *t) {
+ValType lane_of(Ty *t) {
     if (!t) return VT_I32;
     switch (t->kind) {
     case TY_I64: case TY_U64: return VT_I64;
     case TY_F32: return VT_F32;
     case TY_F64: return VT_F64;
-    default: return VT_I32;   // ints, bool, pairs ride i32
+    default: return VT_I32;   // ints, bool, pairs, enum rows ride i32
     }
 }
 
-static bool ty_is_pair(Ty *t) {
+bool ty_is_pair(Ty *t) {
     return t && (t->kind == TY_STRING || t->kind == TY_SLICE);
 }
 
@@ -123,7 +82,7 @@ static bool ty_is_pair(Ty *t) {
 // borrowed until B7.3 mints counted blocks). TY_APP resolves by
 // name in the module being emitted — the checker's own resolution
 // context for these very expressions.
-static bool ty_is_rc(Em *em, Ty *t) {
+bool ty_is_rc(Em *em, Ty *t) {
     if (!t || t->kind != TY_APP || !t->u.app.name.id) return false;
     TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod, t->u.app.name);
     return ts && ts->decl->kind == ND_STRUCT;
@@ -133,7 +92,7 @@ static int slots_of(Ty *t) {
     return ty_is_pair(t) ? 2 : 1;
 }
 
-static u32 new_slot(Em *em, Ty *t) {
+u32 new_slot(Em *em, Ty *t) {
     u32 base = em->nlocals_alloc;
     for (int i = 0; i < slots_of(t); i++) {
         ValType v = i == 0 ? lane_of(t) : VT_I32;
@@ -143,11 +102,11 @@ static u32 new_slot(Em *em, Ty *t) {
     return base;
 }
 
-static u32 slot_of(Em *em, Local *loc) {
+u32 slot_of(Em *em, Local *loc) {
     // values store slot+1: slot 0 must not read as absent
     void *cur = map_get(em->slots, ptr_key(loc));
     if (cur) return (u32)(uintptr_t)cur - 1;
-    u32 base = new_slot(em, loc->ty);
+    u32 base = new_slots_for(em, loc->ty);
     map_put(em->slots, ptr_key(loc), (void *)(uintptr_t)(base + 1));
     return base;
 }
@@ -158,7 +117,7 @@ static u32 slot_of(Em *em, Local *loc) {
 
 // Key by a full-content FNV-1a hash (hex) + length: two pooled strings
 // sharing a 40-byte prefix must never collide into one entry.
-static u32 pool_add(Em *em, const char *bytes, usize len) {
+u32 pool_add(Em *em, const char *bytes, usize len) {
     u64 h = 1469598103934665603ULL;
     for (usize i = 0; i < len; i++) {
         h ^= (u8)bytes[i];
@@ -213,7 +172,7 @@ static void emit_panic(Em *em, const char *msg) {
 
 // ---- frames ---------------------------------------------------------------------------
 
-static void frame_open(Em *em, u8 kind, Sym label) {
+void frame_open(Em *em, u8 kind, Sym label) {
     if (em->nframes >= 64) return;
     em->frames[em->nframes].kind = kind;
     em->frames[em->nframes].label = label;
@@ -222,7 +181,7 @@ static void frame_open(Em *em, u8 kind, Sym label) {
     em->nframes++;
 }
 
-static void frame_close(Em *em) {
+void frame_close(Em *em) {
     if (em->nframes) em->nframes--;
 }
 
@@ -264,7 +223,6 @@ static Frame *target_frame(Em *em, Sym label) {
 // exist until B7.3's concat); rc values are struct references.
 
 static Layout *layout_of(Em *em, Node *decl, Module *home);
-static bool ty_is_rc(Em *em, Ty *t);   // a struct reference
 
 static u32 ty_field_align(Ty *t) {
     switch (t->kind) {
@@ -275,7 +233,46 @@ static u32 ty_field_align(Ty *t) {
     }
 }
 
-static u32 ty_field_size(Ty *t) { return ty_field_align(t); }
+// ---- multi-slot rows: a pair or an enum value in memory/locals -----------------------
+
+// byte offset of slot k within a row laid out in lane order
+static u32 row_byte_offset(ValType *lanes, u32 n, u32 k) {
+    u32 bo = 0;
+    for (u32 i = 0; i < k && i < n; i++)
+        bo += (u32)emit_lane_bytes(lanes[i]);
+    return bo;
+}
+
+static WOp row_load_op(ValType lane) {
+    switch (lane) {
+    case VT_I64: return OP_I64_LOAD;
+    case VT_F64: return OP_F64_LOAD;
+    case VT_F32: return OP_F32_LOAD;
+    default: return OP_I32_LOAD;
+    }
+}
+
+static WOp row_store_op(ValType lane) {
+    switch (lane) {
+    case VT_I64: return OP_I64_STORE;
+    case VT_F64: return OP_F64_STORE;
+    case VT_F32: return OP_F32_STORE;
+    default: return OP_I32_STORE;
+    }
+}
+
+// store the row parked in locals v..v+n-1 into obj ptr p at byte off
+static void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft) {
+    u32 ln;
+    ValType *fl = lanes_of_ty(em, ft, &ln);
+    for (u32 k = 0; k < ln; k++) {
+        e(em, OP_LOCAL_GET, p);
+        e(em, OP_I32_CONST, off + row_byte_offset(fl, ln, k));
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_LOCAL_GET, v + k);
+        e(em, row_store_op(fl[k]), 0);
+    }
+}
 
 static Layout *layout_of(Em *em, Node *decl, Module *home) {
     void *hit = map_get(em->layouts, ptr_key(decl));
@@ -289,11 +286,28 @@ static Layout *layout_of(Em *em, Node *decl, Module *home) {
     usize nf = ALEN(decl->u.struct_.fields);
     for (usize i = 0; i < nf; i++) {
         Ty *ft = decl->u.struct_.fields[i].ty;
-        u32 a = ty_field_align(ft);
+        // enum-typed fields size by their uniform slot row (an 8-byte
+        // slot widens both the field's size and its alignment)
+        u32 ln = 0;
+        ValType *fl = NULL;
+        if (ft->kind == TY_APP && ft->u.app.name.id
+            && enum_decl_of(em, ft)) {
+            fl = lanes_of_ty(em, ft, &ln);
+        }
+        u32 a = ty_field_align(ft), sz = a;
+        if (fl) {
+            a = 4;
+            sz = 0;
+            for (u32 k = 0; k < ln; k++) {
+                u32 w = (u32)emit_lane_bytes(fl[k]);
+                if (w > a) a = w;
+                sz += w;
+            }
+        }
         off = (off + a - 1) & ~(a - 1);
         u32 o = off;
         APUSH(L->offs, o);
-        off += ty_field_size(ft);
+        off += sz;
         if (ty_is_rc(em, ft)) L->walker = 1;   // needs a walker (id assigned later)
     }
     L->size = (off + 7) & ~(u32)7;
@@ -310,22 +324,20 @@ static u32 field_index(Node *decl, Field *f) {
 
 // ---- scopes -----------------------------------------------------------------------------
 
-static void emit_stmt(Em *em, Node *n);
-
-static void scope_push(Em *em) {
+void scope_push(Em *em) {
     Scope sc;
     memset(&sc, 0, sizeof sc);
     APUSH(em->scopes, sc);
     em->nscopes++;
 }
 
-static void scope_track(Em *em, Local *loc, u32 slot, bool rc) {
+void scope_track(Em *em, Local *loc, u32 slot, bool rc) {
     if (!rc) return;
     ScopeEnt se = { .loc = loc, .slot = slot, .rc = rc };
     APUSH(em->scopes[em->nscopes - 1].ents, se);
 }
 
-static void scope_defer(Em *em, Node *d) {
+void scope_defer(Em *em, Node *d) {
     APUSH(em->scopes[em->nscopes - 1].defers, d);
 }
 
@@ -340,7 +352,7 @@ static void emit_release_slot(Em *em, u32 slot) {
 // return/break paths are one EMIT-time walk among several (the
 // fall-through path still needs the same scopes emitted later); the
 // caller that truly finishes a scope resets em->nscopes itself.
-static void emit_cleanup(Em *em, usize down_to) {
+void emit_cleanup(Em *em, usize down_to) {
     usize saved = em->nscopes;
     while (em->nscopes > down_to) {
         Scope *sc = &em->scopes[em->nscopes - 1];
@@ -359,9 +371,7 @@ static void emit_cleanup(Em *em, usize down_to) {
 
 // ---- expressions ------------------------------------------------------------------------
 
-static void emit_expr(Em *em, Node *n);
-static void emit_stmt(Em *em, Node *n);
-static void emit_block(Em *em, Node *b);
+static void emit_if_value(Em *em, Node *n);
 
 // while: block $exit { loop $top { cond; eqz; br_if $exit; body; br $top } }
 static void emit_while(Em *em, Node *n) {
@@ -372,7 +382,7 @@ static void emit_while(Em *em, Node *n) {
     emit_expr(em, n->u.loop_.cond);
     e(em, OP_I32_EQZ, 0);
     e(em, OP_BR_IF, 1);
-    emit_block(em, n->u.loop_.body);
+    emit_block_res(em, n->u.loop_.body, EM_NO_RES, NULL);
     e(em, OP_BR, 0);
     e(em, OP_END, 0);
     frame_close(em);
@@ -387,7 +397,7 @@ static void emit_loop(Em *em, Node *n) {
     frame_open(em, 0, SYM_NONE);
     ebtv(em, OP_LOOP);
     frame_open(em, 1, n->u.loop_.label);
-    emit_block(em, n->u.loop_.body);
+    emit_block_res(em, n->u.loop_.body, EM_NO_RES, NULL);
     e(em, OP_BR, 0);
     e(em, OP_END, 0);
     frame_close(em);
@@ -568,6 +578,10 @@ static void emit_printf(Em *em, Node *call, bool err) {
 
 static void emit_call(Em *em, Node *n) {
     Sem *s = sem_of(n);
+    if (s && s->variant) {   // variant ctor: tag + payload, not a call
+        emit_variant_ctor(em, n, s);
+        return;
+    }
     Node *fn = s ? s->fn : NULL;
     if (!fn) {
         diag_err(n->span, "emit: call without resolution");
@@ -603,7 +617,35 @@ static void emit_call(Em *em, Node *n) {
     e(em, OP_CALL, (u64)(uintptr_t)idx);
 }
 
-static void emit_expr(Em *em, Node *n) {
+// A multi-slot if value: both arms park into a result temp inside a
+// void if (else-if chains recurse); the value loads after the end.
+// Arms unify to one type (the checker), so every park uses the row's
+// own lane shape.
+static void emit_if_into(Em *em, Node *n, u32 res) {
+    Ty *t = sem_of(n)->ty;
+    emit_expr(em, n->u.if_.cond);
+    ebtv(em, OP_IF);
+    frame_open(em, 2, SYM_NONE);
+    emit_block_res(em, n->u.if_.then_blk, res, t);
+    e(em, OP_ELSE, 0);
+    if (n->u.if_.else_blk->kind == ND_IF)
+        emit_if_into(em, n->u.if_.else_blk, res);
+    else
+        emit_block_res(em, n->u.if_.else_blk, res, t);
+    e(em, OP_END, 0);
+    frame_close(em);
+}
+
+static void emit_if_value(Em *em, Node *n) {
+    Ty *t = sem_of(n)->ty;
+    u32 res = new_slots_for(em, t);
+    emit_if_into(em, n, res);
+    u32 rn;
+    (void)lanes_of_ty(em, t, &rn);
+    for (u32 k = 0; k < rn; k++) e(em, OP_LOCAL_GET, res + k);
+}
+
+void emit_expr(Em *em, Node *n) {
     Sem *s = sem_of(n);
     Ty *t = s ? s->ty : NULL;
     ValType lane = lane_of(t);
@@ -626,6 +668,11 @@ static void emit_expr(Em *em, Node *n) {
         return;
     }
     case ND_PATH: {
+        if (s && s->variant && s->enum_decl) {
+            // a unit variant value: its tag + the zeroed row
+            emit_unit_variant(em, s);
+            return;
+        }
         if (!s || !s->local || !s->loc) {
             diag_err(n->span, "emit: unresolvable name");
             em->bad = true;
@@ -633,7 +680,8 @@ static void emit_expr(Em *em, Node *n) {
         }
         u32 base = slot_of(em, s->loc);
         e(em, OP_LOCAL_GET, base);
-        if (ty_is_pair(s->loc->ty)) e(em, OP_LOCAL_GET, base + 1);
+        int nsl = slots_of_ty(em, s->loc->ty);
+        for (int k = 1; k < nsl; k++) e(em, OP_LOCAL_GET, base + k);
         // reading an rc binding copies: the expression owns +1
         if (t && ty_is_rc(em, t)) e(em, OP_CALL, k_ids.retain);
         return;
@@ -651,6 +699,15 @@ static void emit_expr(Em *em, Node *n) {
             else emit_expr(em, n->u.binary.r);
             e(em, OP_END, 0);
             return;
+        }
+        // enum == / !=: slotwise through the payload lanes (emit_enum)
+        if (op == OP_EQ || op == OP_NE) {
+            Sem *ls2 = sem_of(n->u.binary.l);
+            Ty *et = ls2 ? ls2->ty : NULL;
+            if (et && ty_is_enum_inst(em, et)) {
+                emit_enum_eq(em, n, op == OP_NE);
+                return;
+            }
         }
         emit_expr(em, n->u.binary.l);
         emit_expr(em, n->u.binary.r);
@@ -696,16 +753,22 @@ static void emit_expr(Em *em, Node *n) {
         emit_call(em, n);
         return;
     case ND_IF: {
-        emit_expr(em, n->u.if_.cond);
         bool unit = !t || t->kind == TY_UNIT || t->kind == TY_ERR;
+        // multi-slot values (pairs, enum rows) route through a result
+        // temp: wasm blocks carry at most one inline result lane
+        if (!unit && slots_of_ty(em, t) > 1) {
+            emit_if_value(em, n);
+            return;
+        }
+        emit_expr(em, n->u.if_.cond);
         if (unit) ebtv(em, OP_IF);
         else ebt(em, OP_IF, lane_of(t));
         frame_open(em, 2, SYM_NONE);   // a label level: break counts it
-        emit_block(em, n->u.if_.then_blk);
+        emit_block_res(em, n->u.if_.then_blk, EM_NO_RES, NULL);
         if (n->u.if_.else_blk) {
             e(em, OP_ELSE, 0);
             if (n->u.if_.else_blk->kind == ND_IF) emit_expr(em, n->u.if_.else_blk);
-            else emit_block(em, n->u.if_.else_blk);
+            else emit_block_res(em, n->u.if_.else_blk, EM_NO_RES, NULL);
         }
         e(em, OP_END, 0);
         frame_close(em);
@@ -718,7 +781,7 @@ static void emit_expr(Em *em, Node *n) {
         emit_loop(em, n);
         return;
     case ND_BLOCK:
-        emit_block(em, n);
+        emit_block_res(em, n, EM_NO_RES, NULL);
         return;
     case ND_STRUCT_LIT: {
         Sem *ls = sem_of(n);
@@ -750,28 +813,28 @@ static void emit_expr(Em *em, Node *n) {
             u32 p = new_slot(em, ty_new(TY_I32));
             e(em, OP_LOCAL_SET, p);
             emit_expr(em, n->u.agg.fvals[i]);   // +1 if rc
-            u32 v = new_slot(em, hit->ty);
-            if (ty_is_pair(hit->ty)) e(em, OP_LOCAL_SET, v + 1);
-            e(em, OP_LOCAL_SET, v);
+            u32 v = new_slots_for(em, hit->ty);
+            emit_store_local(em, v, hit->ty);
             // addr, then the value, width-correct store
-            e(em, OP_LOCAL_GET, p);
-            e(em, OP_I32_CONST, off);
-            e(em, OP_I32_ADD, 0);
-            if (hit->ty->kind == TY_I64 || hit->ty->kind == TY_U64
-                || hit->ty->kind == TY_F64) {
+            if (slots_of_ty(em, hit->ty) > 1) {
+                emit_row_store(em, p, off, v, hit->ty);
+            } else if (hit->ty->kind == TY_I64 || hit->ty->kind == TY_U64
+                       || hit->ty->kind == TY_F64) {
+                e(em, OP_LOCAL_GET, p);
+                e(em, OP_I32_CONST, off);
+                e(em, OP_I32_ADD, 0);
                 e(em, OP_LOCAL_GET, v);
                 e(em, OP_I64_STORE, 0);
             } else if (hit->ty->kind == TY_F32) {
+                e(em, OP_LOCAL_GET, p);
+                e(em, OP_I32_CONST, off);
+                e(em, OP_I32_ADD, 0);
                 e(em, OP_LOCAL_GET, v);
                 e(em, OP_F32_STORE, 0);
-            } else if (ty_is_pair(hit->ty)) {
-                e(em, OP_LOCAL_GET, v);
-                e(em, OP_I32_STORE, 0);
-                e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off + 4);
-                e(em, OP_I32_ADD, 0);
-                e(em, OP_LOCAL_GET, v + 1);
-                e(em, OP_I32_STORE, 0);
             } else {
+                e(em, OP_LOCAL_GET, p);
+                e(em, OP_I32_CONST, off);
+                e(em, OP_I32_ADD, 0);
                 e(em, OP_LOCAL_GET, v);
                 e(em, OP_I32_STORE, 0);
             }
@@ -784,6 +847,11 @@ static void emit_expr(Em *em, Node *n) {
     }
     case ND_FIELD: {
         Sem *fs = sem_of(n);
+        if (fs && fs->variant && fs->enum_decl) {
+            // Enum.Unit through the dotted shape — a unit variant value
+            emit_unit_variant(em, fs);
+            return;
+        }
         if (!fs || !fs->field || !fs->ty) {
             diag_err(n->span, "emit: field access without resolution");
             em->bad = true;
@@ -807,25 +875,29 @@ static void emit_expr(Em *em, Node *n) {
         u32 off = L->offs[fi];   // layouts already include the header
         u32 p = new_slot(em, ty_new(TY_I32));
         e(em, OP_LOCAL_SET, p);
-        e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off); e(em, OP_I32_ADD, 0);
-        switch (fs->ty->kind) {
-        case TY_I64: case TY_U64: e(em, OP_I64_LOAD, 0); break;
-        case TY_F64: e(em, OP_F64_LOAD, 0); break;
-        case TY_F32: e(em, OP_F32_LOAD, 0); break;
-        default:
-            if (ty_is_pair(fs->ty)) {
-                // len into a slot, then ptr, then len on top
-                u32 lv = new_slot(em, ty_new(TY_I32));
-                e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off + 4);
-                e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
-                e(em, OP_LOCAL_SET, lv);
-                e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
-                e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
-                e(em, OP_LOCAL_GET, lv);
-            } else {
-                e(em, OP_I32_LOAD, 0);
+        if (slots_of_ty(em, fs->ty) > 1) {
+            // a multi-slot row (pair or enum): load slots parked, then
+            // pushed in order
+            u32 ln;
+            ValType *fl = lanes_of_ty(em, fs->ty, &ln);
+            u32 b = new_slots_for(em, fs->ty);
+            for (u32 k = ln; k > 0; k--) {
+                u32 bo = row_byte_offset(fl, ln, k - 1);
+                e(em, OP_LOCAL_GET, p);
+                e(em, OP_I32_CONST, off + bo);
+                e(em, OP_I32_ADD, 0);
+                e(em, row_load_op(fl[k - 1]), 0);
+                e(em, OP_LOCAL_SET, b + k - 1);
             }
-            break;
+            for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b + k);
+        } else {
+            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off); e(em, OP_I32_ADD, 0);
+            switch (fs->ty->kind) {
+            case TY_I64: case TY_U64: e(em, OP_I64_LOAD, 0); break;
+            case TY_F64: e(em, OP_F64_LOAD, 0); break;
+            case TY_F32: e(em, OP_F32_LOAD, 0); break;
+            default: e(em, OP_I32_LOAD, 0); break;
+            }
         }
         // the receiver's +1 was a temporary borrow for this load
         if (rs && rs->ty && ty_is_rc(em, rs->ty))
@@ -834,6 +906,12 @@ static void emit_expr(Em *em, Node *n) {
             e(em, OP_CALL, k_ids.retain);
         return;
     }
+    case ND_MATCH:
+        emit_match(em, n, true);
+        return;
+    case ND_Q:
+        emit_q(em, n);
+        return;
     case ND_PANIC: {
         // the divergence expression: message (string pair) then the
         // kernel panic (one stderr line, exit 101) — never returns
@@ -843,6 +921,7 @@ static void emit_expr(Em *em, Node *n) {
         return;
     }
     case ND_AS: {
+        if (emit_enum_as_tag(em, n)) return;   // enum as i32: the tag
         emit_expr(em, n->u.as_.expr);
         Ty *from = sem_of(n->u.as_.expr) ? sem_of(n->u.as_.expr)->ty : NULL;
         Ty *to = n->u.as_.to;
@@ -870,9 +949,11 @@ static void emit_expr(Em *em, Node *n) {
 
 // ---- statements ------------------------------------------------------------------------
 
-static void emit_store_local(Em *em, u32 base, Ty *ty) {
-    e(em, OP_LOCAL_SET, base);
-    if (ty_is_pair(ty)) e(em, OP_LOCAL_SET, base + 1);
+void emit_store_local(Em *em, u32 base, Ty *ty) {
+    // the stack holds slot values in order [v0, v1, ...] — set pops
+    // the TOP first, so store the LAST slot first
+    int n = slots_of_ty(em, ty);
+    for (int k = n - 1; k >= 0; k--) e(em, OP_LOCAL_SET, base + k);
 }
 
 // compound assigns read the lhs first: paths and fields ride the
@@ -920,9 +1001,8 @@ static void emit_assign_target(Em *em, Node *lhs) {
         u32 fi = field_index(decl, (Field *)fs->field);
         u32 off = L->offs[fi];   // layouts already include the header
         // park the value
-        u32 v = new_slot(em, ft ? ft : ty_new(TY_I32));
-        if (ft && ty_is_pair(ft)) e(em, OP_LOCAL_SET, v + 1);
-        e(em, OP_LOCAL_SET, v);
+        u32 v = new_slots_for(em, ft ? ft : ty_new(TY_I32));
+        emit_store_local(em, v, ft ? ft : ty_new(TY_I32));
         // receiver reference
         emit_expr(em, lhs->u.field.recv);
         u32 p = new_slot(em, ty_new(TY_I32));
@@ -934,8 +1014,10 @@ static void emit_assign_target(Em *em, Node *lhs) {
             e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
             e(em, OP_CALL, k_ids.release);
         }
-        if (ft && (ft->kind == TY_I64 || ft->kind == TY_U64
-                   || ft->kind == TY_F64)) {
+        if (ft && slots_of_ty(em, ft) > 1) {
+            emit_row_store(em, p, off, v, ft);
+        } else if (ft && (ft->kind == TY_I64 || ft->kind == TY_U64
+                          || ft->kind == TY_F64)) {
             e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
             e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
             e(em, OP_I64_STORE, 0);
@@ -943,13 +1025,6 @@ static void emit_assign_target(Em *em, Node *lhs) {
             e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
             e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
             e(em, OP_F32_STORE, 0);
-        } else if (ft && ty_is_pair(ft)) {
-            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
-            e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
-            e(em, OP_I32_STORE, 0);
-            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off + 4);
-            e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v + 1);
-            e(em, OP_I32_STORE, 0);
         } else {
             e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
             e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
@@ -966,7 +1041,7 @@ static void emit_assign_target(Em *em, Node *lhs) {
     em->bad = true;
 }
 
-static void emit_stmt(Em *em, Node *n) {
+void emit_stmt(Em *em, Node *n) {
     switch (n->kind) {
     case ND_LET: {
         Sem *s = sem_of(n);
@@ -1021,8 +1096,8 @@ static void emit_stmt(Em *em, Node *n) {
                 if (ty_is_rc(em, t)) {
                     e(em, OP_CALL, k_ids.release);
                 } else {
-                    e(em, OP_DROP, 0);
-                    if (ty_is_pair(t)) e(em, OP_DROP, 0);
+                    int nsl2 = slots_of_ty(em, t);
+                    for (int k = 0; k < nsl2; k++) e(em, OP_DROP, 0);
                 }
             }
         }
@@ -1031,24 +1106,24 @@ static void emit_stmt(Em *em, Node *n) {
         // comptime pruning rides the checker's liveness mark
         Sem *s = sem_of(n);
         if (s && s->comptime_live == 1) {
-            emit_block(em, n->u.if_.then_blk);
+            emit_block_res(em, n->u.if_.then_blk, EM_NO_RES, NULL);
             return;
         }
         if (s && s->comptime_live == -1) {
             if (n->u.if_.else_blk) {
                 if (n->u.if_.else_blk->kind == ND_IF) emit_stmt(em, n->u.if_.else_blk);
-                else emit_block(em, n->u.if_.else_blk);
+                else emit_block_res(em, n->u.if_.else_blk, EM_NO_RES, NULL);
             }
             return;
         }
         emit_expr(em, n->u.if_.cond);
         ebtv(em, OP_IF);   // statement position: void blocks
         frame_open(em, 2, SYM_NONE);
-        emit_block(em, n->u.if_.then_blk);
+        emit_block_res(em, n->u.if_.then_blk, EM_NO_RES, NULL);
         if (n->u.if_.else_blk) {
             e(em, OP_ELSE, 0);
             if (n->u.if_.else_blk->kind == ND_IF) emit_stmt(em, n->u.if_.else_blk);
-            else emit_block(em, n->u.if_.else_blk);
+            else emit_block_res(em, n->u.if_.else_blk, EM_NO_RES, NULL);
         }
         e(em, OP_END, 0);
         frame_close(em);
@@ -1075,7 +1150,10 @@ static void emit_stmt(Em *em, Node *n) {
         return;
     }
     case ND_BLOCK:
-        emit_block(em, n);
+        emit_block_res(em, n, EM_NO_RES, NULL);
+        return;
+    case ND_MATCH:
+        emit_match(em, n, false);
         return;
     case ND_DEFER:
         // runs at scope exit, LIFO (emit_cleanup)
@@ -1088,12 +1166,15 @@ static void emit_stmt(Em *em, Node *n) {
     }
 }
 
-static void emit_block(Em *em, Node *b) {
+void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty) {
     usize mark = em->nscopes;
     scope_push(em);
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++)
         emit_stmt(em, b->u.block.stmts[i]);
-    if (b->u.block.tail) emit_expr(em, b->u.block.tail);
+    if (b->u.block.tail) {
+        emit_expr(em, b->u.block.tail);
+        if (res != EM_NO_RES) emit_store_local(em, res, res_ty);
+    }
     // tail values sit below the cleanup traffic — net stack zero
     emit_cleanup(em, mark);
     em->nscopes = mark;
@@ -1107,25 +1188,15 @@ static u32 emit_fn(Em *em, Node *fn) {
     ValType *ps = NULL, *rs = NULL;
     for (usize i = 0; i < ALEN(fn->u.fn.params); i++) {
         Ty *pt = fn->u.fn.params[i].ty;
-        if (ty_is_pair(pt)) {
-            ValType v1 = VT_I32, v2 = VT_I32;
-            APUSH(ps, v1);
-            APUSH(ps, v2);
-        } else {
-            ValType v = lane_of(pt);
-            APUSH(ps, v);
-        }
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, pt, &ln);
+        for (u32 k = 0; k < ln; k++) APUSH(ps, ls[k]);
     }
     Ty *ret = fn->u.fn.ret;
     if (ret && ret->kind != TY_UNIT) {
-        if (ty_is_pair(ret)) {
-            ValType v1 = VT_I32, v2 = VT_I32;
-            APUSH(rs, v1);
-            APUSH(rs, v2);
-        } else {
-            ValType v = lane_of(ret);
-            APUSH(rs, v);
-        }
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, ret, &ln);
+        for (u32 k = 0; k < ln; k++) APUSH(rs, ls[k]);
     }
     t.params = ps;
     t.results = rs;
@@ -1164,11 +1235,11 @@ static u32 emit_fn(Em *em, Node *fn) {
                     (void *)(uintptr_t)(pslot + 1));
             scope_track(em, pl[i], pslot, ty_is_rc(em, pt));
         }
-        pslot += ty_is_pair(pt) ? 2 : 1;
+        pslot += slots_of_ty(em, pt);
     }
     em->nlocals_alloc = pslot;
 
-    emit_block(em, fn->u.fn.body);
+    emit_block_res(em, fn->u.fn.body, EM_NO_RES, NULL);
     // fallthrough exit: param releases (body scopes already cleaned)
     emit_cleanup(em, 0);
     em->nscopes = 0;
@@ -1189,6 +1260,7 @@ WModule *emit_program(ModGraph *g) {
     em.fn_idx = map_new();
     em.anchors = map_new();
     em.layouts = map_new();
+    em.elayouts = map_new();
     em.pool_by_key = map_new();
 
     // walker pre-pass: every struct in prelude-then-BFS module order

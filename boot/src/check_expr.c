@@ -452,7 +452,23 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     case ND_FIELD: {
         // E.A — a unit variant through the field shape
         Sem *vs = try_variant_dotted(c, e, e->u.field.recv, e->u.field.name);
-        if (vs) return vs->ty;
+        if (vs) {
+            GParam *gps = vs->enum_decl->u.enum_.gparams;
+            if (ALEN(gps)) {
+                // a generic enum's unit variant: the instance comes
+                // from the consumer's annotation (free inference B7.5)
+                if (want && want->kind == TY_APP
+                    && sym_eq(want->u.app.name, vs->enum_decl->u.enum_.name)
+                    && ALEN(want->u.app.args) == ALEN(gps))
+                    return sem_set(e, want)->ty;
+                diag_err(e->span, "constructing '%s' needs an explicit "
+                         "instance (annotate the consumer); free inference "
+                         "rides B7.5",
+                         sym_str(vs->enum_decl->u.enum_.name));
+                return sem_set(e, ty_err())->ty;
+            }
+            return vs->ty;
+        }
         Ty *t = ck_expr(c, e->u.field.recv, NULL);
         if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
         if (t->kind != TY_APP) {

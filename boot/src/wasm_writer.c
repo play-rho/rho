@@ -175,6 +175,8 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_F64_CONVERT_S_I64: return 0xB9;
     case OP_I32_REINTERPRET_F32: return 0xBC;
     case OP_I64_REINTERPRET_F64: return 0xBD;
+    case OP_F32_REINTERPRET_I32: return 0xBE;
+    case OP_F64_REINTERPRET_I64: return 0xBF;
     case OP_I32_TRUNC_SAT_F32: *prefix = 0xFC; return 0x00;
     case OP_I32_TRUNC_SAT_F64: *prefix = 0xFC; return 0x02;
     case OP_I64_TRUNC_SAT_F32: *prefix = 0xFC; return 0x04;
@@ -550,6 +552,8 @@ static const char *wat_op(WOp op) {
     case OP_I64_EXTEND_I32_U: return "i64.extend_i32_u";
     case OP_I32_REINTERPRET_F32: return "i32.reinterpret_f32";
     case OP_I64_REINTERPRET_F64: return "i64.reinterpret_f64";
+    case OP_F32_REINTERPRET_I32: return "f32.reinterpret_i32";
+    case OP_F64_REINTERPRET_I64: return "f64.reinterpret_i64";
     case OP_I32_DIV_U: return "i32.div_u";
     case OP_I32_REM_U: return "i32.rem_u";
     case OP_I64_DIV_U: return "i64.div_u";

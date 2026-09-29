@@ -1,0 +1,122 @@
+// emit_i.h — internals shared between emit.c (the scalar/struct core)
+// and emit_enum.c (the enum layer, B7.2). Not for anything else.
+
+#ifndef RHO_EMIT_I_H
+#define RHO_EMIT_I_H
+
+#include "wasm.h"
+#include "check_i.h"
+#include "ast.h"
+#include "kernel.h"
+
+typedef struct Frame {
+    u8 kind;        // 0 block, 1 loop, 2 if
+    Sym label;      // loops only; SYM_NONE = innermost
+    u32 depth;      // frames open at entry (for labeled breaks)
+    usize scope_base;   // scopes open at entry (break/continue unwind)
+} Frame;
+
+typedef struct ScopeEnt { Local *loc; u32 slot; bool rc; } ScopeEnt;
+typedef struct Scope { ScopeEnt *ents; Node **defers; } Scope;
+
+typedef struct Layout {
+    Node *decl;         // the struct declaration
+    u32 *offs;          // per-field byte offsets (data at +K_HDR_BYTES)
+    u32 size;           // total block bytes
+    u32 walker;         // walker id (0 = no rc fields)
+} Layout;
+
+#define EM_NO_RES 0xFFFFFFFFu   // emit_block_res: tail stays on the stack
+
+typedef struct Em {
+    ModGraph *g;
+    WModule *m;
+    Module *cur_mod;    // the module whose decls are being emitted
+    Map *fn_idx;        // Node* -> u32 index
+    Map *anchors;       // prelude fns desugared at call sites (printf family)
+    Map *layouts;       // struct decl Node* -> Layout
+    Map *elayouts;      // enum instance ty_fmt -> ELayout (emit_enum.c)
+    Layout **walkers;   // walker-id order (id 1..n)
+    Scope *scopes;      // lexical scope stack (rc cleanups + defers)
+    usize nscopes;
+    Map *pool_by_key;   // bytes+len -> offset
+    WData *pool_segs;   // one segment per pooled string
+    usize pool_top;
+    u32 nkernel;
+    // current function
+    WInstr *code;
+    ValType *locals;
+    Map *slots;         // Local* -> slot base
+    u32 nlocals_alloc;
+    Frame frames[64];
+    u32 nframes;
+    bool bad;
+} Em;
+
+// ---- instructions (emit.c) --------------------------------------------------------
+
+void e(Em *em, WOp op, u64 imm);
+void ebt(Em *em, WOp op, ValType bt);
+void ebtv(Em *em, WOp op);               // void-block control instruction
+void ef(Em *em, WOp op, double v);
+
+// ---- frames & scopes (emit.c) -----------------------------------------------------
+
+void frame_open(Em *em, u8 kind, Sym label);
+void frame_close(Em *em);
+void scope_push(Em *em);
+void scope_track(Em *em, Local *loc, u32 slot, bool rc);
+void scope_defer(Em *em, Node *d);
+void emit_cleanup(Em *em, usize down_to);
+
+// ---- slots (emit.c / emit_enum.c) -------------------------------------------------
+
+ValType lane_of(Ty *t);                  // emit.c
+bool ty_is_pair(Ty *t);                  // emit.c
+bool ty_is_rc(Em *em, Ty *t);            // emit.c: a struct reference
+u32 new_slot(Em *em, Ty *t);             // emit.c
+u32 slot_of(Em *em, Local *loc);         // emit.c
+
+// enum-aware slot count: pairs 2, an enum instance its uniform slot
+// count, scalars 1 (emit_enum.c)
+int slots_of_ty(Em *em, Ty *t);
+// the value lanes a ty occupies on the stack/locals (emit_enum.c);
+// the array is arena-owned, *n its length
+ValType *lanes_of_ty(Em *em, Ty *t, u32 *n);
+// multi-slot lane-typed temp sized for t (emit_enum.c)
+u32 new_slots_for(Em *em, Ty *t);
+// store a type's pending stack slots into base..base+n-1 (top first)
+void emit_store_local(Em *em, u32 base, Ty *ty);
+
+// ---- walk (emit.c) ----------------------------------------------------------------
+
+void emit_expr(Em *em, Node *n);
+void emit_stmt(Em *em, Node *n);
+// emit_block with an optional result target: res != EM_NO_RES parks
+// the block's tail value into the res slots before the scope cleanup
+void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty);
+
+// ---- the string pool (emit.c) -----------------------------------------------------
+
+u32 pool_add(Em *em, const char *bytes, usize len);
+
+// ---- the enum layer (emit_enum.c) -------------------------------------------------
+//
+// Enum values are uniform slot rows [tag: i32, payload slots...] in
+// the widest variant's shape; 8-byte payloads widen their slot's lane
+// (i64 preferred over f64, i32 over f32 — the losing kind bit-parks
+// via reinterpret, which is exact in both directions). Payloads this
+// wave: scalars, pairs (borrowed), nested enums. Struct-ref payloads
+// need walkers + Eq dispatch — B7.5.
+
+Node *enum_decl_of(Em *em, Ty *t);       // TY_APP resolving to an ND_ENUM
+bool ty_is_enum_inst(Em *em, Ty *t);     // enum_decl_of(t) != NULL
+
+void emit_variant_ctor(Em *em, Node *n, Sem *vs);   // Shape.Circle(r)
+void emit_unit_variant(Em *em, Sem *vs);            // Shape.Dot value
+void emit_match(Em *em, Node *n, bool want_value);
+void emit_q(Em *em, Node *n);                       // e? propagation
+void emit_enum_eq(Em *em, Node *n, bool ne);        // == / != slotwise
+bool emit_enum_as_tag(Em *em, Node *n);             // enum as i32 (tag)
+
+#endif
