@@ -526,6 +526,7 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
 static void ck_stmt(Ck *c, Node *s) {
     switch (s->kind) {
     case ND_LET: {
+        if (s->u.let_.ty) check_annotation_pub(c, s, s->u.let_.ty);
         Ty *ann = s->u.let_.ty;
         Ty *t = ck_expr(c, s->u.let_.init, ann);
         if (ann && !ty_eq(ann, t) && !ty_is_err(t)) {
@@ -1129,4 +1130,25 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at) {
         if (want) ck_unify(want, as->ty, &subs);
     }
     return ck_subst_ty(c, ret, subs);
+}
+
+
+// Let annotations validate in the walk (the pre-pass could not see
+// comptime-dead branches).
+void check_annotation_pub(Ck *c, Node *at, Ty *t) {
+    if (!t) return;
+    if (t->kind == TY_APP) {
+        // generic-context tvars pass through untouched at body level
+        if (c->cur && c->cur->fn && ALEN(c->cur->fn->u.fn.gparams)) {
+            for (usize g = 0; g < ALEN(c->cur->fn->u.fn.gparams); g++)
+                if (sym_eq(c->cur->fn->u.fn.gparams[g].name, t->u.app.name))
+                    return;
+        }
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+        if (!ts) {
+            diag_err(at->span, "unknown type '%s'", ty_fmt(t));
+            c->ok = false;
+            return;
+        }
+    }
 }

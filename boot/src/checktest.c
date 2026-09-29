@@ -594,6 +594,94 @@ static void generics_basic(void) {
                 "does not satisfy 'Show'");
 }
 
+
+// ---- B5.1: comptime ------------------------------------------------------------------
+
+static void folding_basics(void) {
+    Ck *ck = build_inner("fold-ok",
+        "const A = 4;\n"
+        "const B: i64 = A * 2;\n"
+        "const C = B as i32 + 1;\n"
+        "const S = \"hi\";\n"
+        "const EQ = S == \"hi\";\n"
+        "const WRAP: i8 = 127 + 1;\n"      // wraps to -128
+        "const MINUS: i8 = -128;\n"
+        "fn main() { return; }\n");
+    T_CHECK(ck != NULL);
+    expect_fail("fold-cycle",
+        "const A = B;\nconst B = A;\nfn main() { return; }\n",
+                "not comptime");
+    expect_fail("fold-noncomptime",
+        "fn f() -> i32 { return 1; }\nconst A = f();\nfn main() { return; }\n",
+                "not comptime");
+    expect_fail("fold-div0",
+        "const A = 1 / 0;\nfn main() { return; }\n",
+                "division by zero is not comptime");
+}
+
+static void set_overrides(void) {
+    // via the CLI surface: check with --set
+    snprintf(tree, sizeof tree, "/tmp/rho-checktest-setov");
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
+    system(cmd);
+    wf("main.rho",
+       "const DEBUG: bool = false;\n"
+       "const N: i32 = 3;\n"
+       "fn main() {\n"
+       "  if DEBUG { let x = \"dead\"; }\n"
+       "  let m = N * 2;\n"
+       "  return;\n"
+       "}\n");
+    {
+        static char cap[4096];
+        diag_reset();
+        diag_set_sink(cap, sizeof cap);
+        char path[256];
+        snprintf(path, sizeof path, "%s/main.rho", tree);
+        ModGraph *g = mods_load(path);
+        T_CHECK(g->ok);
+        const char *names[1] = { "DEBUG" };
+        const char *vals[1] = { "true" };
+        T_CHECK(check_graph_set(g, names, vals, 1));
+        // range refusal and unknown-name refusal
+        diag_reset();
+        diag_set_sink(cap, sizeof cap);
+        g = mods_load(path);
+        const char *bn[1] = { "N" };
+        const char *bv[1] = { "99999999999" };
+        T_CHECK(!check_graph_set(g, bn, bv, 1));
+        t_ok(strstr(cap, "out of range") != NULL, "range refusal missing:\n%s", cap);
+        diag_reset();
+        diag_set_sink(cap, sizeof cap);
+        g = mods_load(path);
+        const char *un[1] = { "NOPE" };
+        const char *uv[1] = { "1" };
+        T_CHECK(!check_graph_set(g, un, uv, 1));
+        t_ok(strstr(cap, "not a root const") != NULL, "unknown refusal missing");
+        diag_reset();
+    }
+}
+
+static void dead_branch_pruning(void) {
+    // the dead branch is parsed but never checked — its errors vanish
+    Ck *ck = build_inner("prune-ok",
+        "const OFF: bool = false;\n"
+        "fn main() {\n"
+        "  if OFF { let x: Wat = nope(); x.zzz; }\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    // the live branch is checked normally
+    expect_fail("prune-live",
+        "const ON: bool = true;\n"
+        "fn main() {\n"
+        "  if ON { let x: Wat = 1; }\n"
+        "  return;\n"
+        "}\n",
+                "unknown type 'Wat'");
+}
+
 static Test tests[] = {
     { "prelude_identity", prelude_identity },
     { "duplicate_type_refused", duplicate_type_refused },
@@ -618,6 +706,9 @@ static Test tests[] = {
     { "satisfaction_law", satisfaction_law },
     { "operator_trait_laws", operator_trait_laws },
     { "generics_basic", generics_basic },
+    { "folding_basics", folding_basics },
+    { "set_overrides", set_overrides },
+    { "dead_branch_pruning", dead_branch_pruning },
     { 0, 0 },
 };
 

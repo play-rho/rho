@@ -17,6 +17,8 @@ typedef struct Sem {
     bool literal_consumer;   // a literal adapted to its consumer here
     char q_propagates;  // '?' channel: 'N' Option, 'E' Result
     struct Local **captures;   // closure captures (outer bindings, in order)
+    int comptime_live;         // comptime if: 1 live-then, -1 live-else, 0 n/a
+    void *ck_val;              // comptime constant value (constfold)
     // resolution targets (whichever apply):
     Node *fn;           // resolved callee (calls / associated / methods)
     Node *item;         // resolved module item (consts, variants, fields)
@@ -127,6 +129,14 @@ Sem *try_variant_method(Ck *c, Node *e);      // enum-ctor x.m(args) shape
 const char *fn_display_name(Node *fn);
 bool loop_has_break(Node *loop);
 bool module_visible(Ck *c, Module *m);
+
+// constfold.c — comptime (B5.1)
+bool ck_int_fits(Ty *t, u64 v, bool negated);
+void ck_fold_all(Ck *c);
+bool ck_apply_set(Ck *c, const char *name, const char *value, Node **out);
+bool ck_comptime_bool(Ck *c, Node *e, bool *val);
+Ty *ck_const_ty(Node *k);
+void check_annotation_pub(Ck *c, Node *at, Ty *t);
 
 // check2.c — traits, satisfaction, bounds (B4.4)
 typedef struct Subst { Sym name; Ty *to; } Subst;

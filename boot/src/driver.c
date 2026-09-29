@@ -75,7 +75,16 @@ int drv_check(const Cli *c) {
     (void)raw;
     ModGraph *g = mods_load(path);
     if (!g->ok) return diag_usage_hit() ? 2 : 1;
-    if (!check_graph(g)) return 1;
+    const char **names = NULL, **values = NULL;
+    for (usize i = 0; i < ALEN(c->sets); i++) {
+        const char *n = c->sets[i].key;
+        const char *v = c->sets[i].val;
+        APUSH(names, n);
+        APUSH(values, v);
+    }
+    if (!check_graph_set(g, names, values, ALEN(c->sets))) {
+        return diag_usage_hit() ? 2 : 1;
+    }
     return 0;
 }
 

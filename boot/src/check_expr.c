@@ -543,6 +543,26 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     }
 
     case ND_IF: {
+        // comptime pruning (B5.1): only the live branch is checked
+        bool live = false;
+        if (ck_comptime_bool(c, e->u.if_.cond, &live)) {
+            sem_of(e)->comptime_live = live ? 1 : -1;
+            Ty *bt;
+            if (live) {
+                bt = ck_block(c, e->u.if_.then_blk, want);
+                if (e->u.if_.else_blk) {
+                    Sem *es2 = sem_of(e->u.if_.else_blk);
+                    (void)es2;
+                }
+            } else if (e->u.if_.else_blk) {
+                bt = e->u.if_.else_blk->kind == ND_IF
+                         ? ck_expr(c, e->u.if_.else_blk, want)
+                         : ck_block(c, e->u.if_.else_blk, want);
+            } else {
+                return sem_set(e, ty_unit())->ty;
+            }
+            return sem_set(e, bt)->ty;
+        }
         Ty *cond = ck_expr(c, e->u.if_.cond, ty_new(TY_BOOL));
         if (cond->kind != TY_BOOL)
             diag_err(e->u.if_.cond->span, "the condition must be bool, got '%s'",

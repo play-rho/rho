@@ -234,7 +234,7 @@ units), split so no file exceeds 2000 lines.
       impl Eq; impl Eq retires the default hash); bounds verified
       per instantiation (rides the B7.5 inference work); generic
       monomorphization keys.
-- [ ] **B5.1** Comptime: const/static folding fixpoint (cross-module
+- [x] **B5.1** Comptime: const/static folding fixpoint (cross-module
       through use bindings; cycles and non-comptime initializers are
       errors), `--set name=value` with the widened type face (bool,
       all integer widths, f32/f64, string; range-checked; refusal =

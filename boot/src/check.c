@@ -288,7 +288,7 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
                 memset(s, 0, sizeof *s);
                 s->item = k;
                 s->home = from;
-                s->ty = k->u.konst.ty ? k->u.konst.ty : ty_err();
+                s->ty = k->u.konst.ty ? k->u.konst.ty : ck_const_ty(k);
                 return s;
             }
         }
@@ -300,7 +300,7 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
                 memset(s, 0, sizeof *s);
                 s->item = k;
                 s->home = c->g->root;
-                s->ty = k->u.konst.ty ? k->u.konst.ty : ty_err();
+                s->ty = k->u.konst.ty ? k->u.konst.ty : ck_const_ty(k);
                 return s;
             }
         }
@@ -437,8 +437,6 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
     }
 }
 
-static void check_local_annotations(Ck *c, Node *s);
-
 // Walk every declared type annotation in the module.
 static void check_module_annotations(Ck *c, Module *m) {
     c->cur_mod = m;
@@ -451,9 +449,6 @@ static void check_module_annotations(Ck *c, Module *m) {
                 check_annotation(c, d, d->u.fn.params[p].ty);
             check_annotation(c, d, d->u.fn.ret);
             g_tvars_for = NULL;
-            if (d->u.fn.body)
-                for (usize s = 0; s < ALEN(d->u.fn.body->u.block.stmts); s++)
-                    check_local_annotations(c, d->u.fn.body->u.block.stmts[s]);
             break;
         case ND_STRUCT:
             g_tvars_for = d->u.struct_.gparams;
@@ -478,23 +473,6 @@ static void check_module_annotations(Ck *c, Module *m) {
     }
 }
 
-static void check_local_annotations(Ck *c, Node *s) {
-    if (!s) return;
-    if (s->kind == ND_LET) check_annotation(c, s, s->u.let_.ty);
-    if (s->kind == ND_BLOCK) {
-        for (usize i = 0; i < ALEN(s->u.block.stmts); i++)
-            check_local_annotations(c, s->u.block.stmts[i]);
-    }
-    if (s->kind == ND_IF) {
-        check_local_annotations(c, s->u.if_.then_blk);
-        check_local_annotations(c, s->u.if_.else_blk);
-    }
-    if (s->kind == ND_WHILE || s->kind == ND_LOOP)
-        check_local_annotations(c, s->u.loop_.body);
-    if (s->kind == ND_MATCH)
-        for (usize i = 0; i < ALEN(s->u.match_.arms); i++)
-            check_local_annotations(c, s->u.match_.arms[i]->u.arm.body);
-}
 
 // Impl method bodies: Self binds the target; a generic impl's
 // bracket idents bind fresh tvars over the target's arguments.
@@ -603,7 +581,8 @@ static void check_module_bodies(Ck *c, Module *m) {
     }
 }
 
-bool check_graph(ModGraph *g) {
+bool check_graph_set(ModGraph *g, const char **names, const char **values,
+                     usize nsets) {
     // arena-lived so g_ck stays valid after the pass (tests, driver)
     Ck *ck = arena_alloc(g_ar, sizeof *ck, 16);
     memset(ck, 0, sizeof *ck);
@@ -623,6 +602,16 @@ bool check_graph(ModGraph *g) {
 
     for (usize i = 0; i < ALEN(g->modules); i++)
         collect_module_syms(ck, g->modules[i]);
+
+    // build parameters first, then the fold fixpoint (B5.1)
+    for (usize i = 0; i < nsets; i++) {
+        Node *k;
+        if (!ck_apply_set(ck, names[i], values[i], &k)) {
+            ck->ok = false;
+            return false;
+        }
+    }
+    ck_fold_all(ck);
 
     ck_reset_registry();
     for (usize i = 0; i < ALEN(g->modules); i++)
@@ -649,4 +638,24 @@ bool check_graph(ModGraph *g) {
         check_module_bodies(ck, g->modules[i]);
 
     return ck->ok && diag_errors() == 0;
+}
+
+bool check_graph(ModGraph *g) {
+    return check_graph_set(g, NULL, NULL, 0);
+}
+
+
+// An unannotated const's inferred type from its folded value (§2:
+// integers default i32, floats f64 — strings and bools carry their own).
+Ty *ck_const_ty(Node *k) {
+    if (k->u.konst.ty) return k->u.konst.ty;
+    extern void *ck_const_val_public(Node *d);
+    void *v = ck_const_val_public(k);
+    if (!v) return ty_err();
+    u8 kind = *(u8 *)ck_const_val_public(k);
+    if (kind == 1) return ty_new(TY_I32);   // CV_INT
+    if (kind == 2) return ty_new(TY_F64);   // CV_FLOAT
+    if (kind == 3) return ty_new(TY_BOOL);  // CV_BOOL
+    if (kind == 4) return ty_new(TY_STRING);
+    return ty_err();
 }

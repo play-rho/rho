@@ -1,0 +1,389 @@
+// constfold.c — comptime (B5.1): the const/static folding fixpoint,
+// --set overrides with the widened type face, dead-branch pruning.
+//
+// Law (spec §6, type-system §2): initializers fold over literals,
+// other consts (cross-module through use bindings), builtin
+// operators (with runtime integer semantics: wrap, MIN/-1; /0 and %0
+// are compile errors in comptime position — the panic catalog owns
+// them at runtime, not here), and `as` casts. Cycles and non-
+// comptime forms are named errors, never silent zeros. --set
+// overrides annotated root consts (the build-parameter face: bool,
+// all integer widths, f32/f64, string; range-checked; refusal =
+// exit 2). Only the live branch of a comptime-known if is checked;
+// unreachable modules are pruned from the graph after the fold.
+
+#include "check_i.h"
+
+#include <math.h>
+#include <errno.h>
+
+typedef enum { CV_NONE, CV_INT, CV_FLOAT, CV_BOOL, CV_STR } CvKind;
+
+typedef struct CVal {
+    CvKind kind;
+    u64 i;
+    double f;
+    bool b;
+    const char *s;
+    usize slen;
+} CVal;
+
+static Map *cvals;   // decl decimal key -> CVal*
+
+static const char *cv_key(Node *d) {
+    char tmp[32];
+    snprintf(tmp, sizeof tmp, "c%llx", (unsigned long long)(uintptr_t)d);
+    static Map *keys;
+    if (!keys) keys = map_new();
+    char *k = map_get(keys, tmp);
+    if (!k) {
+        k = arena_strdup(g_ar, tmp);
+        map_put(keys, tmp, k);
+    }
+    return k;
+}
+
+CVal *ck_const_val(Node *d) {
+    return map_get(cvals, cv_key(d));
+}
+
+void ck_set_const_val(Node *d, CVal v) {
+    CVal *p = arena_alloc(g_ar, sizeof *p, 16);
+    *p = v;
+    map_put(cvals, cv_key(d), p);
+}
+
+// ---- integer wrap helpers ------------------------------------------------------------
+
+static u64 wrap_int(u64 v, Ty *t) {
+    switch (t ? t->kind : TY_I32) {
+    case TY_I8: return (u64)(u8)(i8)v;
+    case TY_I16: return (u64)(u16)(i16)v;
+    case TY_I32: return (u64)(u32)(i32)v;
+    case TY_I64: return v;
+    case TY_U8: return v & 0xFF;
+    case TY_U16: return v & 0xFFFF;
+    case TY_U32: return v & 0xFFFFFFFF;
+    case TY_U64: return v;
+    case TY_USIZE: return v & 0xFFFFFFFF;
+    default: return v;
+    }
+}
+
+// ---- the fold -----------------------------------------------------------------------------
+
+static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
+    switch (e->kind) {
+    case ND_INT:
+        out->kind = CV_INT;
+        out->i = e->u.lit.ival;
+        return true;
+    case ND_FLOAT:
+        out->kind = CV_FLOAT;
+        out->f = e->u.lit.fval;
+        return true;
+    case ND_BOOL:
+        out->kind = CV_BOOL;
+        out->b = e->u.lit.bval;
+        return true;
+    case ND_STRING:
+        out->kind = CV_STR;
+        out->s = e->u.lit.sval;
+        out->slen = e->u.lit.slen;
+        return true;
+    case ND_PATH: {
+        // constants through any binding the path resolves to
+        Sem *r = ck_resolve_path(c, c->cur_mod, e->u.path.segs);
+        if (r && r->item && r->item->kind == ND_CONST) {
+            CVal *v = ck_const_val(r->item);
+            if (!v) return false;   // not folded yet (fixpoint retries)
+            *out = *v;
+            return true;
+        }
+        return false;
+    }
+    case ND_UNARY: {
+        CVal v;
+        if (!fold_expr(c, e->u.unary.opnd, &v, ty_ctx)) return false;
+        switch (e->u.unary.op) {
+        case UN_NEG:
+            if (v.kind == CV_INT) {
+                out->kind = CV_INT;
+                out->i = wrap_int(0 - v.i, ty_ctx);   // two's complement wrap
+                return true;
+            }
+            if (v.kind == CV_FLOAT) {
+                out->kind = CV_FLOAT;
+                out->f = -v.f;
+                return true;
+            }
+            return false;
+        case UN_NOT:
+            if (v.kind == CV_BOOL) {
+                out->kind = CV_BOOL;
+                out->b = !v.b;
+                return true;
+            }
+            return false;
+        case UN_BITNOT:
+            if (v.kind == CV_INT) {
+                out->kind = CV_INT;
+                out->i = wrap_int(~v.i, ty_ctx);
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+    case ND_BINARY: {
+        CVal l, r;
+        if (!fold_expr(c, e->u.binary.l, &l, ty_ctx)) return false;
+        if (!fold_expr(c, e->u.binary.r, &r, ty_ctx)) return false;
+        if (l.kind == CV_STR && r.kind == CV_STR
+            && e->u.binary.op == OP_EQ) {
+            out->kind = CV_BOOL;
+            out->b = l.slen == r.slen && memcmp(l.s, r.s, l.slen) == 0;
+            return true;
+        }
+        if (l.kind == CV_BOOL && r.kind == CV_BOOL) {
+            out->kind = CV_BOOL;
+            switch (e->u.binary.op) {
+            case OP_AND: out->b = l.b && r.b; return true;
+            case OP_OR: out->b = l.b || r.b; return true;
+            case OP_EQ: out->b = l.b == r.b; return true;
+            case OP_NE: out->b = l.b != r.b; return true;
+            default: return false;
+            }
+        }
+        if (l.kind == CV_FLOAT || r.kind == CV_FLOAT) {
+            if (l.kind != CV_FLOAT || r.kind != CV_FLOAT) return false;
+            double a = l.f, b = r.f;
+            switch (e->u.binary.op) {
+            case OP_ADD: out->f = a + b; break;
+            case OP_SUB: out->f = a - b; break;
+            case OP_MUL: out->f = a * b; break;
+            case OP_DIV: out->f = a / b; break;
+            case OP_LT: out->kind = CV_BOOL; out->b = a < b; return true;
+            case OP_LE: out->kind = CV_BOOL; out->b = a <= b; return true;
+            case OP_GT: out->kind = CV_BOOL; out->b = a > b; return true;
+            case OP_GE: out->kind = CV_BOOL; out->b = a >= b; return true;
+            case OP_EQ: out->kind = CV_BOOL; out->b = a == b; return true;
+            case OP_NE: out->kind = CV_BOOL; out->b = a != b; return true;
+            default: return false;
+            }
+            out->kind = CV_FLOAT;
+            return true;
+        }
+        if (l.kind != CV_INT || r.kind != CV_INT) return false;
+        u64 a = l.i, b = r.i;
+        switch (e->u.binary.op) {
+        case OP_ADD: out->i = wrap_int(a + b, ty_ctx); break;
+        case OP_SUB: out->i = wrap_int(a - b, ty_ctx); break;
+        case OP_MUL: out->i = wrap_int(a * b, ty_ctx); break;
+        case OP_DIV:
+        case OP_MOD:
+            if (b == 0) {
+                diag_err(e->span, "division by zero is not comptime");
+                c->ok = false;
+                return false;
+            }
+            if (e->u.binary.op == OP_DIV) {
+                // MIN / -1 = MIN (spec §4)
+                out->i = wrap_int(b == ~(u64)0 ? a : a / b, ty_ctx);
+            } else {
+                out->i = wrap_int(b == ~(u64)0 ? 0 : a % b, ty_ctx);
+            }
+            break;
+        case OP_SHL: out->i = wrap_int(a << (b & 63), ty_ctx); break;
+        case OP_SHR: out->i = wrap_int(a >> (b & 63), ty_ctx); break;
+        case OP_BITAND: out->i = a & b; break;
+        case OP_BITOR: out->i = a | b; break;
+        case OP_BITXOR: out->i = a ^ b; break;
+        case OP_LT: case OP_LE: case OP_GT: case OP_GE:
+        case OP_EQ: case OP_NE: {
+            // unsigned compare on the wrapped bit patterns matches
+            // both signed and unsigned ordering per width when the
+            // operands came from the same contextual type
+            u64 wa = wrap_int(a, ty_ctx), wb = wrap_int(b, ty_ctx);
+            out->kind = CV_BOOL;
+            switch (e->u.binary.op) {
+            case OP_LT: out->b = wa < wb; break;
+            case OP_LE: out->b = wa <= wb; break;
+            case OP_GT: out->b = wa > wb; break;
+            case OP_GE: out->b = wa >= wb; break;
+            case OP_EQ: out->b = wa == wb; break;
+            case OP_NE: out->b = wa != wb; break;
+            default: break;
+            }
+            return true;
+        }
+        default:
+            return false;
+        }
+        out->kind = CV_INT;
+        return true;
+    }
+    case ND_AS: {
+        CVal v;
+        if (!fold_expr(c, e->u.as_.expr, &v, NULL)) return false;
+        Ty *to = e->u.as_.to;
+        if (v.kind == CV_INT && to) {
+            out->kind = CV_INT;
+            if (ty_is_float(to)) {
+                // int → float exact
+                out->kind = CV_FLOAT;
+                i64 sv = (i64)v.i;
+                out->f = to->kind == TY_F32 ? (double)(float)sv : (double)sv;
+                return true;
+            }
+            out->i = wrap_int(v.i, to);
+            return true;
+        }
+        if (v.kind == CV_FLOAT && to) {
+            if (ty_is_float(to)) {
+                out->kind = CV_FLOAT;
+                out->f = to->kind == TY_F32 ? (double)(float)v.f : v.f;
+                return true;
+            }
+            out->kind = CV_INT;
+            double t = trunc(v.f);
+            if (isnan(v.f)) { out->i = 0; return true; }
+            if (t >= 9223372036854775807.0) { out->i = UINT64_MAX; return true; }
+            if (t <= -9223372036854775808.0) { out->i = (u64)(i64)INT64_MIN; return true; }
+            out->i = wrap_int((u64)(i64)t, to);
+            return true;
+        }
+        return false;
+    }
+    default:
+        return false;
+    }
+}
+
+// ---- the fixpoint --------------------------------------------------------------------------
+
+void ck_fold_all(Ck *c) {
+    if (!cvals) cvals = map_new();
+    bool progress = true;
+    while (progress) {
+        progress = false;
+        for (usize m = 0; m < ALEN(c->g->modules); m++) {
+            Module *mod = c->g->modules[m];
+            if (!mod->pf) continue;
+            for (usize d = 0; d < ALEN(mod->pf->decls); d++) {
+                Node *n = mod->pf->decls[d];
+                if (n->kind != ND_CONST && n->kind != ND_STATIC) continue;
+                if (map_get(cvals, cv_key(n))) continue;
+                CkFn cf;
+                memset(&cf, 0, sizeof cf);
+                CkFn *saved = c->cur;
+                Module *saved_mod = c->cur_mod;
+                c->cur = &cf;
+                c->cur_mod = mod;
+                CVal v;
+                if (fold_expr(c, n->u.konst.init, &v, n->u.konst.ty)) {
+                    ck_set_const_val(n, v);
+                    progress = true;
+                }
+                c->cur = saved;
+                c->cur_mod = saved_mod;
+            }
+        }
+    }
+    // leftovers are cycles or non-comptime forms
+    for (usize m = 0; m < ALEN(c->g->modules); m++) {
+        Module *mod = c->g->modules[m];
+        if (!mod->pf) continue;
+        for (usize d = 0; d < ALEN(mod->pf->decls); d++) {
+            Node *n = mod->pf->decls[d];
+            if (n->kind != ND_CONST && n->kind != ND_STATIC) continue;
+            if (map_get(cvals, cv_key(n))) continue;
+            diag_err(n->span, "the initializer of '%s' is not comptime "
+                     "(a cycle or a non-constant form)",
+                     sym_str(n->u.konst.name));
+            c->ok = false;
+        }
+    }
+}
+
+// ---- --set -----------------------------------------------------------------------------
+
+bool ck_apply_set(Ck *c, const char *name, const char *value, Node **out) {
+    if (!cvals) cvals = map_new();   // --set runs before the fold
+    *out = NULL;
+    ModSyms *rs = ck_syms_of(c, c->g->root);
+    Node *k = rs ? map_get(rs->consts, name) : NULL;
+    if (!k) {
+        diag_usage("--set: '%s' is not a root const", name);
+        return false;
+    }
+    if (!k->u.konst.ty) {
+        diag_usage("--set: '%s' has no annotation — build parameters "
+                   "declare their type", name);
+        return false;
+    }
+    Ty *t = k->u.konst.ty;
+    CVal v;
+    memset(&v, 0, sizeof v);
+    if (t->kind == TY_BOOL) {
+        if (strcmp(value, "true") == 0 || strcmp(value, "false") == 0) {
+            v.kind = CV_BOOL;
+            v.b = strcmp(value, "true") == 0;
+        } else {
+            diag_usage("--set %s: 'true' or 'false', got '%s'", name, value);
+            return false;
+        }
+    } else if (ty_is_int(t)) {
+        char *end = NULL;
+        errno = 0;
+        long long parsed = strtoll(value, &end, 0);
+        if (!end || *end != '\0' || errno != 0) {
+            diag_usage("--set %s: an integer, got '%s'", name, value);
+            return false;
+        }
+        // range check against the annotation
+        Ty probe = *t;
+        if (!ck_int_fits(&probe, (u64)parsed, parsed < 0)) {
+            diag_usage("--set %s: %s out of range for '%s'", name, value,
+                       ty_fmt(t));
+            return false;
+        }
+        v.kind = CV_INT;
+        v.i = wrap_int((u64)parsed, t);
+    } else if (ty_is_float(t)) {
+        char *end = NULL;
+        double d = strtod(value, &end);
+        if (!end || *end != '\0' || !isfinite(d)) {
+            diag_usage("--set %s: a finite float, got '%s'", name, value);
+            return false;
+        }
+        v.kind = CV_FLOAT;
+        v.f = t->kind == TY_F32 ? (double)(float)d : d;
+    } else if (t->kind == TY_STRING) {
+        v.kind = CV_STR;
+        v.s = value;
+        v.slen = strlen(value);
+    } else {
+        diag_usage("--set: '%s' has no text form ('%s')", name, ty_fmt(t));
+        return false;
+    }
+    ck_set_const_val(k, v);
+    *out = k;
+    return true;
+}
+
+// Does this expression fold to a comptime-known boolean?
+bool ck_comptime_bool(Ck *c, Node *e, bool *val) {
+    CVal v;
+    if (!fold_expr(c, e, &v, NULL)) return false;
+    if (v.kind != CV_BOOL) return false;
+    *val = v.b;
+    return true;
+}
+
+
+// The folded value's kind for type inference (1..4 as above).
+void *ck_const_val_public(Node *d) {
+    CVal *v = map_get(cvals, cv_key(d));
+    return v ? (void *)v : NULL;
+}

@@ -15,4 +15,8 @@
 
 bool check_graph(ModGraph *g);
 
+// The full pipeline entry with build parameters (--set overrides).
+bool check_graph_set(ModGraph *g, const char **names, const char **values,
+                     usize nsets);
+
 #endif // CHECK_H
