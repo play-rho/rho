@@ -336,7 +336,7 @@ units), split so no file exceeds 2000 lines.
       and converts payload slots to the payload's own lanes on the
       success path. Mixed float/int payload slots refuse `==` (B7.5
       dispatch); managed payloads refuse cleanly until walkers.
-- [~] **B7.3** Emitter IV — slices & strings: `make` (both forms;
+- [x] **B7.3** Emitter IV — slices & strings: `make` (both forms;
       the zeroed form requires a **zero-safe element type**, the
       filled form takes any `T` — shared, not cloned — spec
       §1.3), len, indexing (bounds panic), slicing (open ends), `[]T`
