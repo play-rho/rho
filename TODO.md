@@ -361,7 +361,7 @@ units), split so no file exceeds 2000 lines.
       with label), self tail calls → loops (TCO), if/match/block
       values as expressions (unit rides the existing void ABI —
       no new ABI surface).
-- [ ] **B7.5** Emitter VI — generics & traits: generic free fns
+- [x] **B7.5** Emitter VI — generics & traits: generic free fns
       (call-site inference, bounds per instantiation, first-use
       monomorphization over the shared AST, TCO), generic
       structs/enums (explicit type args at use, pairwise unification
@@ -431,6 +431,26 @@ units), split so no file exceeds 2000 lines.
       **boot is done
       when the gate is green and the conformance map has no empty
       rows.**
+
+- 2026-09-30: **B7.5 DONE** in six commits (1a the comparison
+  layer — tag-dispatched enum ==, the eq/hash engines with sentinel
+  black-marking, sbase-relative run bottoms, the memo-grow skip bug;
+  1b the .hash() surface with byte-law goldens; 2 generic fns via
+  check-time clone+recheck monomorphization — plus the scope-stack
+  aliasing fix the clones exposed; 3 implicit owner-generics and
+  value receivers, the prelude accessors as ordinary source,
+  instance-keyed generic structs (layouts/walkers/steps); 4
+  operator-trait dispatch (impl Eq/Ord/Hash, Show {} routing,
+  instantiation-site contexts); 5a weak views (masked death, wrc
+  counting); 5b managed slice elements over a per-kind walker
+  family). Enum == with mixed slots, float/int-mixed slots, and
+  managed enum payloads are all legal now (tag dispatch on the live
+  variant); bare payload ctors infer free; Option[args] check the
+  arg graph. Selftest 1406; wasm-validate + wasmtime legs over
+  every battery. Known gaps parked: enum-element slicing/fills
+  (per-variant retain walks), the WAT serializer truncates user
+  fns, spaced struct literals inside slice literals hit the label
+  ambiguity silently.
 
 ## Phase F — freeze and 0.1.0 (after B9.3; before Phase S)
 
