@@ -178,6 +178,162 @@ static void panic_exit(void) {
     t_eq_i64((i64)run.exit_code, 101);
 }
 
+// Direct bignum probes: cmp, mul10, shl over the scratch bignums.
+static u32 add_test_fn_pt(WModule *m, const char *name, Seq *q, u32 nparams,
+                          u32 nlocals, ValType p0);
+
+static void bn_probes(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    kernel_install(m);
+    // t_cmp(a, b): set64(R,a); set64(S,b); return bn_cmp(R,S)
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_LOCAL_GET, 0);
+        s(&q, OP_CALL, k_ids.bn_set64);
+        s(&q, OP_I32_CONST, 4480); s(&q, OP_LOCAL_GET, 1);
+        s(&q, OP_CALL, k_ids.bn_set64);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 4480);
+        s(&q, OP_CALL, k_ids.bn_cmp);
+        add_test_fn_pt(m, "t_cmp", &q, 2, 0, VT_I64);
+    }
+    // t_mul10(v, times): set64(R,v); mul10 xN; return limb0+limb1<<32
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_LOCAL_GET, 0);
+        s(&q, OP_CALL, k_ids.bn_set64);
+        s(&q, OP_LOCAL_GET, 1);
+        s(&q, OP_IF, 0);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_CALL, k_ids.bn_mul10);
+        s(&q, OP_END, 0);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 4); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_I64_EXTEND_I32_U, 0);
+        s(&q, OP_I64_CONST, 32); s(&q, OP_I64_SHL, 0);
+        s(&q, OP_I64_EXTEND_I32_U, 0);
+        s(&q, OP_I64_OR, 0);
+        add_test_fn_pt(m, "t_mul10", &q, 2, 0, VT_I64);
+    }
+    // t_after(v): print_f64(0,v); return S limb0 (post-mortem probe)
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 0); s(&q, OP_LOCAL_GET, 0);
+        s(&q, OP_CALL, k_ids.print_f64);
+        s(&q, OP_I32_CONST, 4480); s(&q, OP_I32_LOAD, 0);
+        add_test_fn_pt(m, "t_after", &q, 1, 0, VT_F64);
+    }
+    // t_after_r(v): same but R limb0
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 0); s(&q, OP_LOCAL_GET, 0);
+        s(&q, OP_CALL, k_ids.print_f64);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_LOAD, 0);
+        add_test_fn_pt(m, "t_after_r", &q, 1, 0, VT_F64);
+    }
+    // t_shl(v, bits): set64(R,v); shl(R,bits); return limb1
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_LOCAL_GET, 0);
+        s(&q, OP_CALL, k_ids.bn_set64);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_LOCAL_GET, 1);
+        s(&q, OP_CALL, k_ids.bn_shl);
+        s(&q, OP_I32_CONST, 4100); s(&q, OP_I32_LOAD, 0);
+        add_test_fn_pt(m, "t_shl", &q, 2, 0, VT_I64);
+    }
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    T_CHECK(ld != NULL);
+    if (!ld) return;
+    u64 c1[2] = { 342, 8 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_cmp", c1, 2), 1);   // 342 > 8
+    u64 c2[2] = { 10, 4 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_cmp", c2, 2), 1);   // 10 > 4
+    u64 c3[2] = { 2, 4 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_cmp", c3, 2), -1);  // 2 < 4
+    u64 c4[2] = { 7, 7 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_cmp", c4, 2), 0);
+    u64 m1[2] = { 8, 0 };
+    t_eq_i64((i64)run_one(ld, "t_mul10", m1, 2), 8);
+    u64 m2[2] = { 8, 1 };
+    t_eq_i64((i64)run_one(ld, "t_mul10", m2, 2), 80);
+    u64 m3[2] = { 429496729, 2 };
+    t_eq_i64((i64)run_one(ld, "t_mul10", m3, 2), 4294967290ULL);
+    u64 s1[2] = { 48, 0 };   // no shift: high limb stays 0
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_shl", s1, 2), 0);
+    // 123456789.0: S should end at 2e9, R remainder in [0, 2e9)
+    double dv = 123456789.0;
+    u64 av[1];
+    memcpy(&av[0], &dv, 8);
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_after", av, 1), 2000000000);
+    u64 s2[2] = { 1, 40 };
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_shl", s2, 2), 256); // limb1 = 1<<8
+}
+
+// f_text: print_f64(0, v) — read the text at 1280 back byte-wise.
+static void float_printer(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    kernel_install(m);
+    u32 t_b = 0;
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 0); s(&q, OP_LOCAL_GET, 0);
+        s(&q, OP_CALL, k_ids.print_f64);
+        s(&q, OP_I32_CONST, 1280); s(&q, OP_LOCAL_GET, 1);
+        s(&q, OP_I32_ADD, 0); s(&q, OP_I32_LOAD8_U, 0);
+        WType t;
+        memset(&t, 0, sizeof t);
+        ValType pf = VT_F64, pi = VT_I32, r0 = VT_I32;
+        APUSH(t.params, pf);
+        APUSH(t.params, pi);
+        APUSH(t.results, r0);
+        APUSH(m->types, t);
+        WFunc f;
+        memset(&f, 0, sizeof f);
+        f.typeidx = ALEN(m->types) - 1;
+        f.name = "t_b";
+        f.idx = (u32)ALEN(m->imports) + (u32)ALEN(m->funcs);
+        for (usize i = 0; i < q.n; i++) APUSH(f.code, q.code[i]);
+        WInstr end2 = ki(OP_END, 0);
+        APUSH(f.code, end2);
+        APUSH(m->funcs, f);
+        t_b = f.idx;
+    }
+    WExport e2 = { .kind = EXP_FUNC, .name = "t_b", .idx = t_b };
+    APUSH(m->exports, e2);
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    T_CHECK(ld != NULL);
+    if (!ld) return;
+    struct { double v; const char *want; } exp[] = {
+        { 2.5, "2.5" }, { 0.5, "0.5" }, { 1.0, "1.0" },
+        { 42.75, "42.75" }, { 100.0, "100.0" },
+        { 0.1, "0.10000000000000001" }, { 0.0, "0" }, { -0.0, "-0" },
+        { 1.0 / 3.0, "0.33333333333333331" },
+        { 123456789.0, "123456789.0" },
+        { -1.5, "-1.5" }, { 2.0, "2.0" }, { -1.0, "-1.0" },
+        { 99999.5, "99999.5" },
+        { 123456789012345680.0, "123456789012345680.0" },
+    };
+    for (usize i = 0; i < sizeof exp / sizeof exp[0]; i++) {
+        static char got[32];
+        usize n = strlen(exp[i].want);
+        if (n > 30) n = 30;
+        u64 a[1] = { 0 };
+        double d = exp[i].v;
+        memcpy(&a[0], &d, 8);
+        for (usize b = 0; b < n; b++) {
+            u64 ab[2] = { a[0], b };
+            got[b] = (char)(u8)(u32)run_one(ld, "t_b", ab, 2);
+        }
+        got[n] = 0;
+        got[n + 1] = 0;
+        // compare through the NUL (length pin) in two steps
+        t_eq_str(got, exp[i].want);
+    }
+}
+
 // like add_test_fn but the FIRST param is the given lane (i64 tests)
 static u32 add_test_fn_pt(WModule *m, const char *name, Seq *q, u32 nparams,
                           u32 nlocals, ValType p0) {
@@ -346,12 +502,64 @@ static void string_prims(void) {
     t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 15);
 }
 
+// Every kernel function's code must end with the function END —
+// a builder that dropped it (KMAX truncation included) produces a
+// body wasm-validate refuses.
+extern usize k_dropped;   // kernel.c: KMAX overflow counter
+
+static void bodies_end_cleanly(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    kernel_install(m);
+    t_eq_i64((i64)k_dropped, 0);
+    usize bad = 0;
+    for (usize i = 0; i < ALEN(m->funcs); i++) {
+        WFunc *f = &m->funcs[i];
+        if (!ALEN(f->code) || f->code[ALEN(f->code) - 1].op != OP_END) {
+            bad++;
+            t_eq_str(f->name ? f->name : "?", "ends with OP_END");
+        }
+        usize opens = 0, ends = 0;
+        for (usize j = 0; j < ALEN(f->code); j++) {
+            WOp o = f->code[j].op;
+            if (o == OP_BLOCK || o == OP_LOOP || o == OP_IF) opens++;
+            if (o == OP_END) ends++;
+        }
+        if (opens + 1 != ends) {
+            bad++;
+            t_eq_str(f->name ? f->name : "?", "balanced ends");
+        }
+    }
+    t_eq_i64((i64)bad, 0);
+    // bisect: a module of the first k kernel fns must load
+    for (usize k = 1; k <= ALEN(m->funcs); k++) {
+        WModule *part = wmod_new();
+        for (usize i = 0; i < ALEN(m->types); i++) APUSH(part->types, m->types[i]);
+        for (usize i = 0; i < 2; i++) APUSH(part->imports, m->imports[i]);
+        for (usize i = 0; i < k; i++) {
+            WFunc f = m->funcs[i];
+            f.idx = (u32)i;
+            APUSH(part->funcs, f);
+        }
+        part->mem_min = m->mem_min;
+        WBuf *bin = wasm_write(part);
+        WModule *ld = wasm_load(bin->buf, bin->len);
+        if (!ld) {
+            t_eq_str(m->funcs[k - 1].name, "loads");
+            return;
+        }
+    }
+}
+
 static Test tests[] = {
     { "alloc_basics", alloc_basics },
+    { "bodies_end_cleanly", bodies_end_cleanly },
     { "retain_release_reuse", retain_release_reuse },
     { "weak_pinning", weak_pinning },
     { "panic_exit", panic_exit },
     { "decimal_printer", decimal_printer },
+    { "float_printer", float_printer },
+    { "bn_probes", bn_probes },
     { "string_prims", string_prims },
     { 0, 0 },
 };

@@ -58,6 +58,48 @@ static int run_prog(const char *src, const char *extra_arg,
     return code;
 }
 
+// Run capturing stderr instead (panic lines ride fd 2).
+static int run_prog_err(const char *src, char *out_buf, usize out_cap,
+                        usize *out_len) {
+    static int seq;
+    static char dir[64];
+    snprintf(dir, sizeof dir, "/tmp/rho-emtest-e%d", ++seq);
+    char cmd[128];
+    snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
+    system(cmd);
+    char path[128], pcap[128], full[384];
+    snprintf(path, sizeof path, "%s/main.rho", dir);
+    FILE *f = fopen(path, "w");
+    if (!f) return -1;
+    fputs(src, f);
+    fclose(f);
+    snprintf(pcap, sizeof pcap, "%s/err.txt", dir);
+    snprintf(full, sizeof full,
+             "./build/rho run %s 2>%s >/dev/null; echo $? >%s/code",
+             path, pcap, dir);
+    (void)system(full);
+    if (out_buf && out_cap) {
+        FILE *o = fopen(pcap, "rb");
+        if (o) {
+            *out_len = fread(out_buf, 1, out_cap - 1, o);
+            out_buf[*out_len] = 0;
+            fclose(o);
+        } else {
+            out_buf[0] = 0;
+            *out_len = 0;
+        }
+    }
+    int code = -1;
+    char cpath[160];
+    snprintf(cpath, sizeof cpath, "%s/code", dir);
+    FILE *cf = fopen(cpath, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code) != 1) code = -1;
+        fclose(cf);
+    }
+    return code;
+}
+
 static void hello(void) {
     char out[256];
     usize len = 0;
@@ -299,6 +341,39 @@ static void printf_routing(void) {
         "  return 0;\n"
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 101);
+    // the panic line survives a prior number print (the prefix no
+    // longer shares the number buffer)
+    char err[128];
+    usize elen = 0;
+    code = run_prog_err(
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\", 42);\n"
+        "  panic(\"boom\");\n"
+        "}\n", err, sizeof err, &elen);
+    t_eq_i64(code, 101);
+    t_eq_str(err, "panic: boom\n");
+    // float text: exact, round-tripping, deterministic
+    code = run_prog(
+        "fn main() {\n"
+        "  printf(\"|{}|{}|{}|{}|{}|{}|{}|{}|\\n\", 2.5, 0.1, 1.0, -42.75,"
+        " 100.0, 0.5, 1e30 as f64, 5e-324 as f64);\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out,
+             "|2.5|0.10000000000000001|1.0|-42.75|100.0|0.5|"
+             "1e30|4.9406564584124654e-324|\n");
+    // f32 promotes; inf/nan via computation (IEEE semantics)
+    code = run_prog(
+        "fn main() {\n"
+        "  let f: f32 = 1.5;\n"
+        "  let big: f64 = 1e308;\n"
+        "  let z: f64 = 0.0;\n"
+        "  printf(\"{} {} {} {}\\n\", f, big * 10.0, z / z, -big * 10.0);\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "1.5 inf nan -inf\n");
 }
 
 // The as-matrix over lanes (truncating ints, saturating float->int).
@@ -383,18 +458,23 @@ static void external_legs(void) {
         "return fib(n - 1) + fib(n - 2); }\n"
         "fn main() -> i32 { printf(\"fib={}\\n\", fib(15)); return 0; }\n",
         "fn main() -> i32 { let d = 0; printf(\"x\"); return 5 / d; }\n",
-        // float text lands with the kernel float printer (the B6.3
-        // follow-up); this row stays int-only until then
         "fn main() {\n"
         "  let a = 3 > 2 && 2 > 1;\n"
         "  printf(\"a={} n={}\\n\", a, 5 * 2);\n"
         "  return;\n"
         "}\n",
+        // float text: exact rational digits, wasmtime must agree
+        "fn main() {\n"
+        "  printf(\"|{}|{}|{}|{}|{}\\n\", 2.5, 0.1, 1e308 * 10.0,"
+        " 0.0 / 0.0, 5e-324 as f64);\n"
+        "  return;\n"
+        "}\n",
     };
-    int want_exits[] = { 0, 55, 21, 0, 101, 0 };
+    int want_exits[] = { 0, 55, 21, 0, 101, 0, 0 };
     const char *want_outs[] = {
         "Hello, world!\n", "sum=55\n", "i=21\n", "fib=610\n", "x",
         "a=true n=10\n",
+        "|2.5|0.10000000000000001|inf|nan|4.9406564584124654e-324\n",
     };
     system("rm -rf /tmp/rho-emtest-ext && mkdir -p /tmp/rho-emtest-ext");
     bool have_validate

@@ -127,6 +127,7 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0x46: return OP_I32_EQ;
     case 0x47: return OP_I32_NE;
     case 0x48: return OP_I32_LT_S;
+    case 0x49: return OP_I32_LT_U;
     case 0x4A: return OP_I32_GT_S;
     case 0x4C: return OP_I32_LE_S;
     case 0x4E: return OP_I32_GE_S;
@@ -154,13 +155,14 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0x6C: return OP_I32_MUL;
     case 0x6D: return OP_I32_DIV_S;
     case 0x6F: return OP_I32_REM_S;
-    case 0x79: return OP_I32_DIV_U;
-    case 0x7B: return OP_I32_REM_U;
+    case 0x6E: return OP_I32_DIV_U;
+    case 0x70: return OP_I32_REM_U;
     case 0x71: return OP_I32_AND;
     case 0x72: return OP_I32_OR;
     case 0x73: return OP_I32_XOR;
     case 0x74: return OP_I32_SHL;
     case 0x75: return OP_I32_SHR_S;
+    case 0x76: return OP_I32_SHR_U;
     case 0x7C: return OP_I64_ADD;
     case 0x7D: return OP_I64_SUB;
     case 0x7E: return OP_I64_MUL;
@@ -173,6 +175,7 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0x85: return OP_I64_XOR;
     case 0x86: return OP_I64_SHL;
     case 0x87: return OP_I64_SHR_S;
+    case 0x88: return OP_I64_SHR_U;
     case 0x92: return OP_F32_ADD;
     case 0x93: return OP_F32_SUB;
     case 0x94: return OP_F32_MUL;
@@ -660,6 +663,7 @@ static void trap(Exe *x, const char *why) {
 // wasi host: fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno
 static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
     u64 written = 0;
+    if (fd != 1 && fd != 2) return 8;   // bad fd: discarded (tests write to fd 0)
     FILE *out = fd == 2 ? stderr : stdout;
     for (u64 i = 0; i < iovs_len; i++) {
         u64 iovec = iovs + i * 8;
@@ -1036,10 +1040,16 @@ static bool step(Exe *x) {
         push(x, (u32)((i32)(u32)a >> (b & 31)));
         return true;
     }
+    case OP_I32_SHR_U: {
+        b = pop(x); a = pop(x);
+        push(x, (u32)a >> (b & 31));
+        return true;
+    }
     case OP_I32_EQZ: push(x, (u32)(u32)pop(x) == 0 ? 1 : 0); return true;
     case OP_I32_EQ: { b = pop(x); a = pop(x); push(x, (u32)a == (u32)b ? 1 : 0); return true; }
     case OP_I32_NE: { b = pop(x); a = pop(x); push(x, (u32)a != (u32)b ? 1 : 0); return true; }
     case OP_I32_LT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a < (i32)(u32)b ? 1 : 0); return true; }
+    case OP_I32_LT_U: { b = pop(x); a = pop(x); push(x, (u32)a < (u32)b ? 1 : 0); return true; }
     case OP_I32_GT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a > (i32)(u32)b ? 1 : 0); return true; }
     case OP_I32_LE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a <= (i32)(u32)b ? 1 : 0); return true; }
     case OP_I32_GE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a >= (i32)(u32)b ? 1 : 0); return true; }
@@ -1077,6 +1087,7 @@ static bool step(Exe *x) {
     case OP_I64_XOR: { b = pop(x); a = pop(x); push(x, a ^ b); return true; }
     case OP_I64_SHL: { b = pop(x); a = pop(x); push(x, a << (b & 63)); return true; }
     case OP_I64_SHR_S: { b = pop(x); a = pop(x); push(x, (u64)((i64)a >> (b & 63))); return true; }
+    case OP_I64_SHR_U: { b = pop(x); a = pop(x); push(x, a >> (b & 63)); return true; }
     case OP_I64_EQZ: push(x, pop(x) == 0 ? 1 : 0); return true;
     case OP_I64_EQ: { b = pop(x); a = pop(x); push(x, a == b ? 1 : 0); return true; }
     case OP_I64_NE: { b = pop(x); a = pop(x); push(x, a != b ? 1 : 0); return true; }

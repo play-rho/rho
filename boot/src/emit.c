@@ -128,7 +128,7 @@ static u32 slot_of(Em *em, Local *loc) {
 
 // ---- the string pool ------------------------------------------------------------------
 
-#define POOL_BASE 4096
+#define POOL_BASE K_POOL_BASE   // 8192: after the kernel state block
 
 // Key by a full-content FNV-1a hash (hex) + length: two pooled strings
 // sharing a 40-byte prefix must never collide into one entry.
@@ -388,10 +388,16 @@ static void emit_printf(Em *em, Node *call, bool err) {
                 emit_expr(em, arg);
                 emit_fd_write_pair(em, fd, iov, 1820);
                 break;
-            case TY_F32: case TY_F64:
-                diag_err(arg->span, "printing a float lands with the "
-                         "kernel float printer (B6.3, in progress)");
-                em->bad = true;
+            case TY_F64:
+                e(em, OP_I32_CONST, (u64)fd);
+                emit_expr(em, arg);
+                e(em, OP_CALL, k_ids.print_f64);
+                break;
+            case TY_F32:
+                e(em, OP_I32_CONST, (u64)fd);
+                emit_expr(em, arg);
+                e(em, OP_F64_PROMOTE_F32, 0);
+                e(em, OP_CALL, k_ids.print_f64);
                 break;
             default:
                 diag_err(arg->span, "a '{}' argument must be printable "

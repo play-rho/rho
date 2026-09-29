@@ -108,6 +108,7 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_I32_EQ: return 0x46;
     case OP_I32_NE: return 0x47;
     case OP_I32_LT_S: return 0x48;
+    case OP_I32_LT_U: return 0x49;
     case OP_I32_GT_S: return 0x4A;
     case OP_I32_LE_S: return 0x4C;
     case OP_I32_GE_S: return 0x4E;
@@ -134,14 +135,15 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_I32_SUB: return 0x6B;
     case OP_I32_MUL: return 0x6C;
     case OP_I32_DIV_S: return 0x6D;
-    case OP_I32_DIV_U: return 0x79;
+    case OP_I32_DIV_U: return 0x6E;
     case OP_I32_REM_S: return 0x6F;
-    case OP_I32_REM_U: return 0x7B;
+    case OP_I32_REM_U: return 0x70;
     case OP_I32_AND: return 0x71;
     case OP_I32_OR: return 0x72;
     case OP_I32_XOR: return 0x73;
     case OP_I32_SHL: return 0x74;
     case OP_I32_SHR_S: return 0x75;
+    case OP_I32_SHR_U: return 0x76;
     case OP_I64_ADD: return 0x7C;
     case OP_I64_SUB: return 0x7D;
     case OP_I64_MUL: return 0x7E;
@@ -154,6 +156,7 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_I64_XOR: return 0x85;
     case OP_I64_SHL: return 0x86;
     case OP_I64_SHR_S: return 0x87;
+    case OP_I64_SHR_U: return 0x88;
     case OP_F32_ADD: return 0x92;
     case OP_F32_SUB: return 0x93;
     case OP_F32_MUL: return 0x94;
@@ -480,6 +483,7 @@ static const char *wat_op(WOp op) {
     case OP_I32_EQ: return "i32.eq";
     case OP_I32_NE: return "i32.ne";
     case OP_I32_LT_S: return "i32.lt_s";
+    case OP_I32_LT_U: return "i32.lt_u";
     case OP_I32_GT_S: return "i32.gt_s";
     case OP_I32_LE_S: return "i32.le_s";
     case OP_I32_GE_S: return "i32.ge_s";
@@ -521,7 +525,9 @@ static const char *wat_op(WOp op) {
     case OP_I64_OR: return "i64.or";
     case OP_I64_XOR: return "i64.xor";
     case OP_I64_SHL: return "i64.shl";
+    case OP_I32_SHR_U: return "i32.shr_u";
     case OP_I64_SHR_S: return "i64.shr_s";
+    case OP_I64_SHR_U: return "i64.shr_u";
     case OP_F32_ADD: return "f32.add";
     case OP_F32_SUB: return "f32.sub";
     case OP_F32_MUL: return "f32.mul";

@@ -24,8 +24,10 @@
 //    76..   free-list heads: K_NCLASS × u32
 //    1024   panic message buffer (256 bytes)
 //    1280   number text buffer (512 bytes)
+//    1792   iovec/nwritten scratch (64 bytes)
 //    2048   eq/hash walker state lands with B7.5
-//    4096   string pool begins (data segments)
+//    4096   float text scratch: bignum R,S (384 bytes each) + digits
+//    8192   string pool begins (data segments)
 //    65536  heap blocks begin (page 1)
 #define K_OFF_BUMP     0
 #define K_OFF_END      4
@@ -38,6 +40,11 @@
 #define K_HDR_BYTES    16
 
 #define K_HEAP_BASE    65536
+#define K_POOL_BASE    8192
+#define K_FLT_R        4096        // float bignums (96 u32 limbs each)
+#define K_FLT_S        (K_FLT_R + 384)
+#define K_FLT_DIG      (K_FLT_S + 384)   // 24 digit bytes
+#define K_FLT_LIMBS    96
 
 // Append the kernel's functions and state to a module being built.
 // Returns the number of kernel functions (indices 0..n-1 of the
@@ -50,6 +57,7 @@ typedef struct KernelIds {
     u32 alloc, retain, release, wretain, wrelease;
     u32 panic, print_i64, print_u64, print_f64;
     u32 strequal, strcat;
+    u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero;
     u32 n;
 } KernelIds;
 

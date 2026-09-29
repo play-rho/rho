@@ -282,7 +282,7 @@ units), split so no file exceeds 2000 lines.
       through user `eq` impls, nested comparisons get fresh
       state); per-type slot walkers are codegened and registered
       alongside the drop walkers (type-system §10).
-- [ ] **B6.3** Emitter I — the scalar core: main/_start, fn calls
+- [x] **B6.3** Emitter I — the scalar core: main/_start, fn calls
       (ABI: scalarized slots; pairs for string/slice; sret for
       large aggregates), literals, arithmetic (wrap, MIN/-1,
       shift-mask, /0 %0 panic checks; float→int `as` saturates —
@@ -295,13 +295,15 @@ units), split so no file exceeds 2000 lines.
       checks + comparisons + control flow incl. labeled break/
       continue + the divergence expression + prelude fn emission
       (prelude bodies now check like user code) + printf/eprintf
-      desugaring over the non-float text kinds (fmt-literal law,
-      compile-time counting in the checker) + WASI memory export +
-      the wasm-opcode byte pins + external legs (wasm-validate +
-      wasmtime vs in-process) — remaining: the kernel float text
-      printer (exact, deterministic) + f32/f64 `to_str` routing;
-      `format()` rides B7.3 where string values exist; pairs/sret
-      ABI rows ride their owning waves]
+      desugaring over the text kinds (fmt-literal law, compile-time
+      counting in the checker) + WASI memory export + the wasm-opcode
+      byte pins + external legs (wasm-validate + wasmtime vs
+      in-process) — landed part 2: the kernel float text printer
+      (exact rational long division: bignum R/S, 17 significant
+      digits + guard, half-even, trailing-zero trim; inf/nan/-0
+      special paths) + f32/f64 to_str routing; `format()` rides
+      B7.3 where string values exist; pairs/sret ABI rows ride their
+      owning waves. B6.3 DONE]
 - [ ] **B7.1** Emitter II — references & structs: struct literals
       (zero-fresh objects; the **zero-safe field law** of spec
       §1.3 — non-zero-safe fields (struct, string, slice, weak,
