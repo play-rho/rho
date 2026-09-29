@@ -77,6 +77,56 @@ static bool slot_disables_default(Ty *t) {
     return false;
 }
 
+
+// Pure (diagnostic-free) probes of the default laws — satisfaction
+// asks "can the default ever apply", the reported errors live in
+// ty_comparable/ck_hashable at the use site.
+static bool slot_disables_pure(Ty *t) {
+    if (!t) return true;
+    if (t->kind == TY_SLICE || t->kind == TY_FN) return true;
+    if (t->kind == TY_APP) {
+        const char *n = sym_str(t->u.app.name);
+        if (strcmp(n, "Result") == 0) return true;
+    }
+    return false;
+}
+
+bool ck_default_eq_ok(Ck *c, Ty *t) {
+    (void)c;
+    if (!t || t->kind != TY_APP) return false;
+    const char *n = sym_str(t->u.app.name);
+    if (strcmp(n, "Result") == 0) return false;
+    if (strcmp(n, "Option") == 0) {
+        for (usize i = 0; i < ALEN(t->u.app.args); i++)
+            if (slot_disables_pure(t->u.app.args[i])) return false;
+        return true;
+    }
+    TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+    if (ts && ts->decl->kind == ND_STRUCT) {
+        for (usize i = 0; i < ALEN(ts->decl->u.struct_.fields); i++) {
+            Ty *ft = ts->decl->u.struct_.fields[i].ty;
+            if (ft && ft->kind == TY_WEAK) continue;
+            if (slot_disables_pure(ft)) return false;
+        }
+        return true;
+    }
+    if (ts && ts->decl->kind == ND_ENUM) {
+        for (usize v = 0; v < ALEN(ts->decl->u.enum_.variants); v++) {
+            VariantDef *vd = &ts->decl->u.enum_.variants[v];
+            for (usize k = 0; k < ALEN(vd->tuple_tys); k++)
+                if (slot_disables_pure(vd->tuple_tys[k])) return false;
+            for (usize k = 0; k < ALEN(vd->fields); k++)
+                if (slot_disables_pure(vd->fields[k].ty)) return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool ck_default_hash_ok(Ck *c, Ty *t) {
+    return ck_default_eq_ok(c, t);
+}
+
 // May `t` ever take `==`? (locked list + disabled-default slots in
 // aggregates; impl Eq routes around the disabled default — B4.4.)
 static bool ty_comparable(Ck *c, Ty *t, Node *at) {
@@ -118,9 +168,12 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
             }
             return true;
         }
-        // a visible impl Eq replaces the default entirely (§15)
+        // a visible impl Eq replaces the default entirely (§15) —
+        // admission-wise the default already said yes; this documents
+        // where part 4's dispatch hooks in
         TypeSym *eqts = map_get(c->pre->types, "Eq");
-        if (eqts && ck_satisfies(c, eqts->decl, t, c->cur_mod)) return true;
+        if (eqts && ck_impl_visible(c, eqts->decl, t, c->cur_mod))
+            return true;
         // user aggregate: any slice/fn/Result slot disables the default
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
         if (ts && ts->decl->kind == ND_STRUCT) {
@@ -214,9 +267,10 @@ bool ck_hashable(Ck *c, Ty *t, Node *at) {
             diag_err(at->span, "Result is never hashable");
             return false;
         }
-        // an impl Eq retires the default hash (§15)
+        // an impl Eq retires the default hash (§15) — a USER impl,
+        // not the native default satisfaction
         TypeSym *eqts = map_get(c->pre->types, "Eq");
-        if (eqts && ck_satisfies(c, eqts->decl, t, c->cur_mod)) {
+        if (eqts && ck_impl_visible(c, eqts->decl, t, c->cur_mod)) {
             diag_err(at->span, "'%s' has an impl Eq without an impl "
                      "Hash — the default hash is retired", n);
             return false;
@@ -637,6 +691,17 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             Field *f = &ts->decl->u.struct_.fields[i];
             if (!sym_eq(f->name, e->u.field.name)) continue;
             s->field = (Node *)f;
+            // a generic instance substitutes its args into the
+            // field's declared type (Box[T].v : T — the receiver's T)
+            GParam *gps = ts->decl->u.struct_.gparams;
+            if (gps && ALEN(t->u.app.args) == ALEN(gps)) {
+                Subst *subs = NULL;
+                for (usize g = 0; g < ALEN(gps); g++) {
+                    Subst sb = { gps[g].name, t->u.app.args[g] };
+                    APUSH(subs, sb);
+                }
+                return sem_set(e, ck_subst_ty(c, f->ty, subs))->ty;
+            }
             return sem_set(e, f->ty)->ty;
         }
         diag_err(e->span, "'%s' has no field '%s'", ty_fmt(t),

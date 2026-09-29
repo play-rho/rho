@@ -85,6 +85,21 @@ static ImplSym **impls_for(Ck *c, Node *trait, Sym target) {
 
 // Does `t` satisfy `trait` here (impl visible, or natively for
 // builtins against the prelude's operator/Show traits)?
+// A VISIBLE USER impl of `trait` for `t` (the native-default
+// satisfaction of the operator traits answers through
+// ck_satisfies, not here).
+bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from) {
+    if (!trait || !t || t->kind != TY_APP) return false;
+    ImplSym **hits = impls_for(c, trait, t->u.app.name);
+    for (usize i = 0; i < ALEN(hits); i++) {
+        Module *home = hits[i]->home;
+        if (home == from) return true;
+        for (usize k = 0; k < ALEN(from->closure); k++)
+            if (from->closure[k] == home) return true;
+    }
+    return false;
+}
+
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from) {
     if (!trait || !t) return false;
     // native: builtins against the prelude's own
@@ -93,14 +108,15 @@ bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from) {
         if (ty_is_scalar(t) || t->kind == TY_STRING) return true;
     }
     if (t->kind != TY_APP) return false;
-    ImplSym **hits = impls_for(c, trait, t->u.app.name);
-    for (usize i = 0; i < ALEN(hits); i++) {
-        // visible: home module in the use closure (or same module)
-        Module *home = hits[i]->home;
-        if (home == from) return true;
-        for (usize k = 0; k < ALEN(from->closure); k++)
-            if (from->closure[k] == home) return true;
-    }
+    if (ck_impl_visible(c, trait, t, from)) return true;
+    // the operator traits' defaults ARE the satisfaction (§10/§15):
+    // an aggregate comparable by the default == satisfies Eq, one
+    // hashable by the default hash satisfies Hash. Ord has no
+    // default — lt is always user-written, so Ord needs the impl.
+    if (trait == prelude_trait(c, "Eq")
+        && ck_default_eq_ok(c, t)) return true;
+    if (trait == prelude_trait(c, "Hash")
+        && ck_default_hash_ok(c, t)) return true;
     return false;
 }
 
@@ -291,35 +307,321 @@ void ck_check_generic_fn(Ck *c, Node *fn) {
     ck_fn_body(c, fn, ps, ret, fn->u.fn.params, false);
 }
 
+
+// ---- the monomorphizer (B7.5 part 2) --------------------------------------
+//
+// A generic fn's instantiation is a deep clone of its declaration
+// with every type annotation substituted through the tvar bindings;
+// the clone is re-checked as a plain (non-generic) fn — fresh sems
+// carry concrete types, and any generic call inside the body records
+// its own instantiation, so the registry is closed by check time.
+// Cross-item references are by name and re-resolve at the re-check;
+// nothing outside the fn's own tree is copied.
+
+static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
+    if (!n) return NULL;
+    Node *m = node_new(n->kind, n->span);
+    m->pub = n->pub;
+    m->end_line = n->end_line;
+    switch (n->kind) {
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(n->u.block.stmts); i++) {
+            Node *t = clone_subst(c, n->u.block.stmts[i], subs);
+            APUSH(m->u.block.stmts, t);
+        }
+        m->u.block.tail = clone_subst(c, n->u.block.tail, subs);
+        return m;
+    case ND_LET:
+        m->u.let_.is_mut = n->u.let_.is_mut;
+        m->u.let_.name = n->u.let_.name;
+        m->u.let_.ty = ck_subst_ty(c, n->u.let_.ty, subs);
+        m->u.let_.init = clone_subst(c, n->u.let_.init, subs);
+        return m;
+    case ND_ASSIGN:
+        m->u.assign.lhs = clone_subst(c, n->u.assign.lhs, subs);
+        m->u.assign.plain = n->u.assign.plain;
+        m->u.assign.op = n->u.assign.op;
+        m->u.assign.rhs = clone_subst(c, n->u.assign.rhs, subs);
+        return m;
+    case ND_IF:
+        m->u.if_.cond = clone_subst(c, n->u.if_.cond, subs);
+        m->u.if_.then_blk = clone_subst(c, n->u.if_.then_blk, subs);
+        m->u.if_.else_blk = clone_subst(c, n->u.if_.else_blk, subs);
+        return m;
+    case ND_WHILE: case ND_LOOP:
+        m->u.loop_.label = n->u.loop_.label;
+        m->u.loop_.cond = clone_subst(c, n->u.loop_.cond, subs);
+        m->u.loop_.body = clone_subst(c, n->u.loop_.body, subs);
+        return m;
+    case ND_MATCH:
+        m->u.match_.scrutinee = clone_subst(c, n->u.match_.scrutinee, subs);
+        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+            Node *t = clone_subst(c, n->u.match_.arms[i], subs);
+            APUSH(m->u.match_.arms, t);
+        }
+        return m;
+    case ND_ARM:
+        m->u.arm.pat = clone_subst(c, n->u.arm.pat, subs);
+        m->u.arm.guard = clone_subst(c, n->u.arm.guard, subs);
+        m->u.arm.body = clone_subst(c, n->u.arm.body, subs);
+        return m;
+    case ND_RETURN: case ND_DEFER: case ND_EXPR_STMT: case ND_WEAK_FROM:
+    case ND_Q: case ND_PANIC:
+        m->u.expr1 = clone_subst(c, n->u.expr1, subs);
+        return m;
+    case ND_BREAK: case ND_CONTINUE:
+        m->u.label = n->u.label;
+        return m;
+    case ND_INT: case ND_FLOAT: case ND_BOOL: case ND_STRING:
+    case ND_PAT_LIT:
+        m->u.lit = n->u.lit;
+        return m;
+    case ND_PATH:
+        for (usize i = 0; i < ALEN(n->u.path.segs); i++) {
+            Sym t = n->u.path.segs[i];
+            APUSH(m->u.path.segs, t);
+        }
+        return m;
+    case ND_CALL:
+        m->u.call.callee = clone_subst(c, n->u.call.callee, subs);
+        for (usize i = 0; i < ALEN(n->u.call.args); i++) {
+            Node *t = clone_subst(c, n->u.call.args[i], subs);
+            APUSH(m->u.call.args, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.call.arg_mut); i++) {
+            bool b = n->u.call.arg_mut[i];
+            APUSH(m->u.call.arg_mut, b);
+        }
+        for (usize i = 0; i < ALEN(n->u.call.arg_names); i++) {
+            Sym t = n->u.call.arg_names[i];
+            APUSH(m->u.call.arg_names, t);
+        }
+        return m;
+    case ND_METHOD:
+        m->u.method.recv = clone_subst(c, n->u.method.recv, subs);
+        m->u.method.name = n->u.method.name;
+        for (usize i = 0; i < ALEN(n->u.method.args); i++) {
+            Node *t = clone_subst(c, n->u.method.args[i], subs);
+            APUSH(m->u.method.args, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.method.arg_mut); i++) {
+            bool b = n->u.method.arg_mut[i];
+            APUSH(m->u.method.arg_mut, b);
+        }
+        for (usize i = 0; i < ALEN(n->u.method.arg_names); i++) {
+            Sym t = n->u.method.arg_names[i];
+            APUSH(m->u.method.arg_names, t);
+        }
+        return m;
+    case ND_FIELD:
+        m->u.field.recv = clone_subst(c, n->u.field.recv, subs);
+        m->u.field.name = n->u.field.name;
+        return m;
+    case ND_INDEX:
+        m->u.index.recv = clone_subst(c, n->u.index.recv, subs);
+        m->u.index.idx = clone_subst(c, n->u.index.idx, subs);
+        return m;
+    case ND_SLICE:
+        m->u.range.recv = clone_subst(c, n->u.range.recv, subs);
+        m->u.range.lo = clone_subst(c, n->u.range.lo, subs);
+        m->u.range.hi = clone_subst(c, n->u.range.hi, subs);
+        return m;
+    case ND_STRUCT_LIT: case ND_VARIANT:
+        for (usize i = 0; i < ALEN(n->u.agg.segs); i++) {
+            Sym t = n->u.agg.segs[i];
+            APUSH(m->u.agg.segs, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.agg.targs); i++) {
+            Ty *t = ck_subst_ty(c, n->u.agg.targs[i], subs);
+            APUSH(m->u.agg.targs, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.agg.fnames); i++) {
+            Sym t = n->u.agg.fnames[i];
+            APUSH(m->u.agg.fnames, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.agg.fvals); i++) {
+            Node *t = clone_subst(c, n->u.agg.fvals[i], subs);
+            APUSH(m->u.agg.fvals, t);
+        }
+        return m;
+    case ND_MAKE:
+        m->u.make.elem = ck_subst_ty(c, n->u.make.elem, subs);
+        m->u.make.count = clone_subst(c, n->u.make.count, subs);
+        m->u.make.fill = clone_subst(c, n->u.make.fill, subs);
+        return m;
+    case ND_SLICE_LIT: case ND_PAT_OR:
+        for (usize i = 0; i < ALEN(n->u.elems); i++) {
+            Node *t = clone_subst(c, n->u.elems[i], subs);
+            APUSH(m->u.elems, t);
+        }
+        return m;
+    case ND_UNARY:
+        m->u.unary.opnd = clone_subst(c, n->u.unary.opnd, subs);
+        m->u.unary.op = n->u.unary.op;
+        return m;
+    case ND_BINARY:
+        m->u.binary.l = clone_subst(c, n->u.binary.l, subs);
+        m->u.binary.r = clone_subst(c, n->u.binary.r, subs);
+        m->u.binary.op = n->u.binary.op;
+        return m;
+    case ND_AS:
+        m->u.as_.expr = clone_subst(c, n->u.as_.expr, subs);
+        m->u.as_.to = ck_subst_ty(c, n->u.as_.to, subs);
+        return m;
+    case ND_PAT_WILD:
+        return m;
+    case ND_PAT_BIND:
+        m->u.name = n->u.name;
+        return m;
+    case ND_PAT_VARIANT:
+        for (usize i = 0; i < ALEN(n->u.pat_var.segs); i++) {
+            Sym t = n->u.pat_var.segs[i];
+            APUSH(m->u.pat_var.segs, t);
+        }
+        m->u.pat_var.form = n->u.pat_var.form;
+        for (usize i = 0; i < ALEN(n->u.pat_var.pats); i++) {
+            Node *t = clone_subst(c, n->u.pat_var.pats[i], subs);
+            APUSH(m->u.pat_var.pats, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.pat_var.fnames); i++) {
+            Sym t = n->u.pat_var.fnames[i];
+            APUSH(m->u.pat_var.fnames, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.pat_var.fpats); i++) {
+            Node *t = clone_subst(c, n->u.pat_var.fpats[i], subs);
+            APUSH(m->u.pat_var.fpats, t);
+        }
+        return m;
+    case ND_PAT_STRUCT:
+        for (usize i = 0; i < ALEN(n->u.pat_struct.segs); i++) {
+            Sym t = n->u.pat_struct.segs[i];
+            APUSH(m->u.pat_struct.segs, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.pat_struct.fnames); i++) {
+            Sym t = n->u.pat_struct.fnames[i];
+            APUSH(m->u.pat_struct.fnames, t);
+        }
+        for (usize i = 0; i < ALEN(n->u.pat_struct.fpats); i++) {
+            Node *t = clone_subst(c, n->u.pat_struct.fpats[i], subs);
+            APUSH(m->u.pat_struct.fpats, t);
+        }
+        return m;
+    case ND_CLOSURE: {
+        // a closure inside a generic body: clone the inner fn too
+        m->u.fn.name = n->u.fn.name;
+        m->u.fn.owner = n->u.fn.owner;
+        for (usize i = 0; i < ALEN(n->u.fn.params); i++) {
+            Param q;
+            memset(&q, 0, sizeof q);
+            q.name = n->u.fn.params[i].name;
+            q.ty = ck_subst_ty(c, n->u.fn.params[i].ty, subs);
+            q.is_mut = n->u.fn.params[i].is_mut;
+            q.variadic = n->u.fn.params[i].variadic;
+            APUSH(m->u.fn.params, q);
+        }
+        m->u.fn.ret = ck_subst_ty(c, n->u.fn.ret, subs);
+        m->u.fn.body = clone_subst(c, n->u.fn.body, subs);
+        return m;
+    }
+    default:
+        // declarations never appear inside a fn body; anything else
+        // is a clone bug — surface it loudly at the re-check
+        diag_err(n->span, "internal: clone of node kind %d", (int)n->kind);
+        return m;
+    }
+}
+
 // ---- instantiation registry -------------------------------------------------------------
 
 typedef struct Inst {
     Node *fn;
     Ty **targs;
+    Node *clone;    // the monomorphized declaration (the emitter's fn)
+    Module *home;
     struct Inst *next;
 } Inst;
 
 static Inst *insts;
 
-// Find or record an instantiation of `fn` at `targs` (creation order
-// is the emitter's monomorphization key).
-Node *ck_instantiate(Ck *c, Node *fn, Ty **targs) {
-    (void)c;
+// Find or create the monomorphized instantiation of `fn` at `targs`
+// (creation order is the emitter's monomorphization key; the dedupe
+// also terminates recursive generic calls).
+Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs) {
     for (Inst *i = insts; i; i = i->next) {
         if (i->fn != fn) continue;
         if (ALEN(i->targs) != ALEN(targs)) continue;
         bool same = true;
         for (usize k = 0; k < ALEN(targs); k++)
             if (!ty_eq(i->targs[k], targs[k])) same = false;
-        if (same) return fn;
+        if (same) return i->clone;
     }
     Inst *i = arena_alloc(g_ar, sizeof *i, 16);
     memset(i, 0, sizeof *i);
     i->fn = fn;
     i->targs = targs;
+    i->home = home;
     i->next = insts;
     insts = i;
-    return fn;
+
+    // an unbound inference leaves an error type: the call site has
+    // already reported; clone nothing
+    for (usize k = 0; k < ALEN(targs); k++)
+        if (!targs[k] || targs[k]->kind == TY_ERR) {
+            i->clone = fn;
+            return fn;
+        }
+
+    Subst *subs = NULL;
+    for (usize g = 0; g < ALEN(fn->u.fn.gparams); g++) {
+        Subst e = { fn->u.fn.gparams[g].name, targs[g] };
+        APUSH(subs, e);
+    }
+    Node *cl = node_new(ND_FN, fn->span);
+    cl->u.fn.name = fn->u.fn.name;
+    cl->u.fn.owner = fn->u.fn.owner;
+    // no gparams: the clone is concrete
+    for (usize k = 0; k < ALEN(fn->u.fn.params); k++) {
+        Param q;
+        memset(&q, 0, sizeof q);
+        q.name = fn->u.fn.params[k].name;
+        q.ty = ck_subst_ty(c, fn->u.fn.params[k].ty, subs);
+        q.is_mut = fn->u.fn.params[k].is_mut;
+        q.variadic = fn->u.fn.params[k].variadic;
+        APUSH(cl->u.fn.params, q);
+    }
+    cl->u.fn.ret = ck_subst_ty(c, fn->u.fn.ret, subs);
+    cl->u.fn.body = clone_subst(c, fn->u.fn.body, subs);
+    i->clone = cl;
+
+    // re-check as a plain fn: fresh sems carry concrete types, and
+    // generic calls inside record their own instantiations
+    Module *saved = c->cur_mod;
+    c->cur_mod = home;
+    Ty **ps = NULL;
+    for (usize k = 0; k < ALEN(cl->u.fn.params); k++) {
+        Ty *pt = cl->u.fn.params[k].ty;
+        APUSH(ps, pt);
+    }
+    Ty *ret = cl->u.fn.ret ? cl->u.fn.ret : ty_unit();
+    ck_fn_body(c, cl, ps, ret, cl->u.fn.params, false);
+    c->cur_mod = saved;
+    return cl;
+}
+
+// the instantiation registry in creation order (the emitter's
+// monomorphization walk)
+usize ck_inst_list(Node ***clones, Module ***homes) {
+    usize n = 0;
+    for (Inst *i = insts; i; i = i->next) n++;
+    Node **cs = NULL;
+    Module **hs = NULL;
+    for (Inst *i = insts; i; i = i->next) {
+        APUSH(cs, i->clone);
+        APUSH(hs, i->home);
+    }
+    *clones = cs;
+    *homes = hs;
+    return n;
 }
 
 // Unify a parameter type with an argument type, collecting tvar
@@ -354,6 +656,15 @@ bool ck_unify(Ty *param, Ty *arg, Subst **subs) {
         return ck_unify(param->u.elem, arg->u.elem, subs);
     if (param->kind == TY_WEAK && arg->kind == TY_WEAK)
         return ck_unify(param->u.elem, arg->u.elem, subs);
+    if (param->kind == TY_FN && arg->kind == TY_FN) {
+        usize np = ALEN(param->u.fn.params), na = ALEN(arg->u.fn.params);
+        if (np != na) return false;
+        for (usize i = 0; i < np; i++)
+            if (!ck_unify(param->u.fn.params[i], arg->u.fn.params[i],
+                          subs))
+                return false;
+        return ck_unify(param->u.fn.ret, arg->u.fn.ret, subs);
+    }
     return ty_eq(param, arg);
 }
 

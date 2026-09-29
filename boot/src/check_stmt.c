@@ -92,6 +92,9 @@ static bool is_printf_anchor(Ck *c, Overload *ov) {
 }
 
 // Exact-match-unique over candidates; zero or many is the error.
+// The hit returns BY POINTER into the caller's candidate array (the
+// module's registry) — callers copy before mutating (the generic
+// instantiation rebinds the call to a clone).
 static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                                bool *arg_mut, usize nargs) {
     (void)arg_mut;   // marker pairing is B4.3's law
@@ -160,8 +163,31 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
     }
     if (hits == 1) {
         if (ALEN(hit->fn->u.fn.gparams)) {
+            Ty **tgs = subst_targets(c, hit->fn, hit_subs);
+            // inside another generic's template body a tvar target
+            // passes through (the clone's re-check binds concrete
+            // types); from a concrete context it is inference failure
+            bool generic_ctx = c->cur && c->cur->fn
+                               && ALEN(c->cur->fn->u.fn.gparams);
+            bool bound = true;
+            for (usize g = 0; g < ALEN(tgs); g++)
+                if (!tgs[g] || tgs[g]->kind == TY_VAR
+                    || tgs[g]->kind == TY_ERR)
+                    bound = false;
+            if (!bound && !generic_ctx) {
+                diag_err(e->span, "cannot infer the type "
+                         "argument(s) of '%s'",
+                         fn_display_name(hit->fn));
+                return NULL;
+            }
             if (!ck_verify_bounds(c, hit->fn, hit_subs, e)) return NULL;
-            ck_instantiate(c, hit->fn, subst_targets(c, hit->fn, hit_subs));
+            if (!bound) return hit;   // template ctx: no clone
+            // the call binds to the monomorphized instantiation — a
+            // local copy; the registry's entry stays the generic fn
+            static Overload inst;
+            inst = *hit;
+            inst.fn = ck_instantiate(c, hit->fn, hit->home, tgs);
+            return &inst;
         }
         return hit;
     }
@@ -208,17 +234,58 @@ static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs, Ty *want) {
                   && sym_eq(want->u.app.name, en->u.enum_.name)
                   && ALEN(want->u.app.args) == ALEN(gps);
         if (!ok) {
-            diag_err(e->span, "constructing '%s' needs an explicit instance "
-                     "(annotate the consumer: `let x: %s[..] = ..`); free "
-                     "inference rides B7.5",
-                     sym_str(en->u.enum_.name), sym_str(en->u.enum_.name));
-            return sem_set(e, ty_err())->ty;
+            // free inference (B7.5): the payload args bind the tvars
+            // — W(3) is Wrap[i32].W(3); a payload-less variant has
+            // nothing to bind and still needs the annotation
+            if (v->form == 0 || nargs == 0) {
+                diag_err(e->span, "constructing '%s' needs an explicit "
+                         "instance (annotate the consumer: "
+                         "`let x: %s[..] = ..` or give a payload to "
+                         "infer from)",
+                         sym_str(en->u.enum_.name),
+                         sym_str(en->u.enum_.name));
+                return sem_set(e, ty_err())->ty;
+            }
+            subs = ck_tvar_subst(c, gps);
+            bool bound_all = true;
+            for (usize i = 0; i < nargs; i++) {
+                Ty *pt = v->form == 1 ? v->tuple_tys[i] : NULL;
+                if (v->form == 2) {
+                    Field *hit = NULL;
+                    if (names && names[i].id)
+                        for (usize k = 0; k < ALEN(v->fields); k++)
+                            if (sym_eq(v->fields[k].name, names[i]))
+                                hit = &v->fields[k];
+                    if (!hit) continue;
+                    pt = hit->ty;
+                }
+                Ty *pt_sub = ck_subst_ty(c, pt, subs);
+                Ty *t = ck_expr(c, args[i], NULL);
+                if (!ck_unify(pt_sub, t, &subs)) bound_all = false;
+            }
+            for (usize g = 0; g < ALEN(gps); g++) {
+                bool bound = false;
+                for (usize k = 0; k < ALEN(subs); k++)
+                    if (sym_eq(subs[k].name, gps[g].name)
+                        && subs[k].to->kind != TY_VAR)
+                        bound = true;
+                if (!bound) bound_all = false;
+            }
+            if (!bound_all) {
+                diag_err(e->span, "cannot infer the type argument(s) of "
+                         "'%s' from the payload(s)",
+                         sym_str(en->u.enum_.name));
+                return sem_set(e, ty_err())->ty;
+            }
+            Ty **targs = subst_targets2(c, gps, subs);
+            retty = ty_app(en->u.enum_.name, targs);
+        } else {
+            for (usize i = 0; i < ALEN(gps); i++) {
+                Subst sb = { gps[i].name, want->u.app.args[i] };
+                APUSH(subs, sb);
+            }
+            retty = want;
         }
-        for (usize i = 0; i < ALEN(gps); i++) {
-            Subst sb = { gps[i].name, want->u.app.args[i] };
-            APUSH(subs, sb);
-        }
-        retty = want;
     }
     if (v->form == 0) {
         if (nargs != 0)
@@ -315,7 +382,8 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         if (impl_visible) {
             TypeSym *hts = map_get(c->pre->types, "Hash");
             impl_visible = hts
-                           && ck_satisfies(c, hts->decl, rt, c->cur_mod);
+                           && ck_impl_visible(c, hts->decl, rt,
+                                              c->cur_mod);
         }
         if (!impl_visible) {
             if (!ck_hashable(c, rt, e))

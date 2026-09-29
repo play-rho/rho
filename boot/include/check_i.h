@@ -152,6 +152,9 @@ Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs);
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from);
 bool ck_ty_printable(Ck *c, Ty *t, Node *at);   // §16: the printable law
 bool ck_hashable(Ck *c, Ty *t, Node *at);       // §15: the hash law
+bool ck_default_eq_ok(Ck *c, Ty *t);            // pure: default == applies
+bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from);
+bool ck_default_hash_ok(Ck *c, Ty *t);          // pure: default hash applies
                                                // (locked list + disabling
                                                // slots + the Eq retire law)
 void ck_check_trait_decl(Ck *c, Node *tr);
@@ -165,7 +168,8 @@ void ck_reset_registry(void);
 Ty **subst_targets(Ck *c, Node *fn, Subst *subs);
 Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs);
 Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at);
-Node *ck_instantiate(Ck *c, Node *fn, Ty **targs);
+Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs);
+usize ck_inst_list(Node ***clones, Module ***homes);
 
 extern Ck *g_ck;   // the active checker (diagnostic helpers)
 

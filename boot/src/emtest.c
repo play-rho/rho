@@ -703,10 +703,15 @@ static void enums_and_match(void) {
         "}\n",
         NULL, out, sizeof out, &len);
     t_eq_i64(code, 7);
-    // still negative: bare generic ctors need the annotated instance
-    // (inference rides the generics part of B7.5)
+    // free inference landed (B7.5 part 2): a payload-bearing bare
+    // ctor infers its instance; only payload-less variants still
+    // need the annotation
     code = run_prog(
         "fn main() -> i32 { let o = Option.Some(3); return 0; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    code = run_prog(
+        "fn main() -> i32 { let o = Option.None; return 0; }\n",
         NULL, out, sizeof out, &len);
     t_eq_i64(code, 1);
 }
@@ -1476,6 +1481,115 @@ static void hash_surface(void) {
     t_eq_i64(code, 101);
 }
 
+// B7.5 part 2: generic fns — call-site inference, first-use
+// monomorphization (the emitter walks the checker's instantiation
+// registry), pairwise unification, nested/recursive instantiations,
+// TCO through generics, fn-type unification, generic struct field
+// substitution, and free variant-ctor inference
+static void generics_fns(void) {
+    char out[128];
+    usize len = 0;
+    int code = run_prog(
+        "fn id[T](x: T) -> T { return x; }\n"
+        "fn pick[T](c: bool, a: T, b: T) -> T {\n"
+        "  return if c { a } else { b };\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let a = id(3);\n"
+        "  let b = id(\"s\");\n"
+        "  let c = pick(false, 1, 2);\n"
+        "  if a == 3 && b == \"s\" && c == 2 { return 42; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    // same fn, two instantiations, plus nesting: twice[T] calls
+    // id2[T] twice; each (fn, targs) pair emits exactly once
+    code = run_prog(
+        "fn id2[T](v: T) -> T { return v; }\n"
+        "fn twice[T](v: T) -> T { return id2(id2(v)); }\n"
+        "fn main() -> i32 {\n"
+        "  if twice(5) == 5 && twice(\"x\") == \"x\" { return 7; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 7);
+    // TCO through a generic body: 10000 self tail calls
+    code = run_prog(
+        "fn drop_to[T](n: i32, acc: T) -> T {\n"
+        "  if n <= 0 { return acc; }\n"
+        "  return drop_to(n - 1, acc);\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let s = drop_to(10000, \"deep\");\n"
+        "  printf(\"{}\\n\", s);\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "deep\n");
+    // fn-typed params unify through generics
+    code = run_prog(
+        "fn apply[T, U](x: T, g: fn(T) -> U) -> U { return g(x); }\n"
+        "fn main() -> i32 {\n"
+        "  let f = fn(x: i32) -> i32 { return x * 2; };\n"
+        "  if apply(2, f) == 4 { return 9; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 9);
+    // generic structs: instance args substitute into field types
+    code = run_prog(
+        "struct Box[T] { v: T }\n"
+        "fn unbox[T](b: Box[T]) -> T { return b.v; }\n"
+        "fn main() -> i32 {\n"
+        "  let bi: Box[i32] = Box{ v: 7 };\n"
+        "  let bs: Box[string] = Box{ v: \"w\" };\n"
+        "  if unbox(bi) == 7 && unbox(bs) == \"w\" { return 21; }\n"
+        "  if bi.hash() != bs.hash() { return 21; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 21);
+    // free variant-ctor inference: the payload binds the tvars
+    code = run_prog(
+        "enum Wrap[T] { W(T), No }\n"
+        "fn main() -> i32 {\n"
+        "  let a = Wrap.W(3);\n"
+        "  let b = Wrap.W(\"s\");\n"
+        "  let mut n = 0;\n"
+        "  match a {\n"
+        "    Wrap.W(v) => { n = v; },\n"
+        "    Wrap.No => { n = -1; },\n"
+        "  }\n"
+        "  match b {\n"
+        "    Wrap.W(w) => { if w == \"s\" { n += 10; } },\n"
+        "    Wrap.No => { n = -2; },\n"
+        "  }\n"
+        "  return n;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 13);
+    // bounds verified per instantiation: [T: Eq] admits i32
+    code = run_prog(
+        "fn same[T: Eq](a: T, b: T) -> bool { return a == b; }\n"
+        "fn main() -> i32 {\n"
+        "  if same(3, 3) && !same(3, 4) && same(\"a\", \"a\") {\n"
+        "    return 5;\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 5);
+    // a generic fn over the comparison layer: == and hash ride the
+    // instantiations' own laws
+    code = run_prog(
+        "struct Pt { x: i32, y: i32 }\n"
+        "fn eqhash[T: Eq, Hash](a: T, b: T) -> i32 {\n"
+        "  if a == b && a.hash() == b.hash() { return 1; }\n"
+        "  return 0;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let p = Pt{ x: 1, y: 2 };\n"
+        "  let q = Pt{ x: 1, y: 2 };\n"
+        "  return eqhash(p, q) * 6;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 6);
+}
+
 static Test tests[] = {
     { "hello", hello },
     { "exit_codes", exit_codes },
@@ -1487,6 +1601,7 @@ static Test tests[] = {
     { "enums_and_match", enums_and_match },
     { "comparison_layer", comparison_layer },
     { "hash_surface", hash_surface },
+    { "generics_fns", generics_fns },
     { "int_width_law", int_width_law },
     { "strings_and_slices", strings_and_slices },
     { "closures_and_calls", closures_and_calls },

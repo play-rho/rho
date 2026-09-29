@@ -264,6 +264,18 @@ static void eq_law(void) {
         "fn f(s: S) { let h = s.hash(); return; }\n"
         "fn main() { return; }\n",
                 "never-hashable slot");
+    // B7.5 part 2: free ctor inference laws
+    expect_fail("ctor-infer-unit",
+        "enum W[T] { No }\n"
+        "fn main() { let w = W.No; return; }\n",
+                "needs an explicit instance");
+    expect_fail("ctor-infer-empty",
+        "fn main() { let o = Option.None; return; }\n",
+                "needs an explicit instance");
+    expect_fail("fn-infer-unbound",
+        "fn f[T]() -> T { panic(\"unreachable\"); }\n"
+        "fn main() { let v = f(); return; }\n",
+                "cannot infer the type argument");
     expect_fail("hash-retired-by-eq",
         "struct P { x: i32 }\n"
         "impl Eq for P {\n"

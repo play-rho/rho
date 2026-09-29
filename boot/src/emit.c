@@ -330,6 +330,15 @@ static u32 field_index(Node *decl, Field *f) {
 // ---- scopes -----------------------------------------------------------------------------
 
 void scope_push(Em *em) {
+    // Reuse the slot at this depth when it exists: em->nscopes resets
+    // per fn while the array never shrinks, and a previous fn's
+    // leftover ents/defers must never leak into this fn's cleanup.
+    if (em->nscopes < ALEN(em->scopes)) {
+        em->scopes[em->nscopes].ents = NULL;
+        em->scopes[em->nscopes].defers = NULL;
+        em->nscopes++;
+        return;
+    }
     Scope sc;
     memset(&sc, 0, sizeof sc);
     APUSH(em->scopes, sc);
@@ -1668,6 +1677,17 @@ WModule *emit_program(ModGraph *g) {
             }
         }
         if (main_fn2) emit_closure_scan_into(&em, main_fn2);
+        // monomorphized generic fns (B7.5): their closures join the
+        // same region, in instantiation order
+        {
+            Node **iclones;
+            Module **ihomes;
+            usize ninst = ck_inst_list(&iclones, &ihomes);
+            for (usize i = 0; i < ninst; i++) {
+                em.cur_mod = ihomes[i];
+                emit_closure_scan_into(&em, iclones[i]);
+            }
+        }
         emit_closure_prescan(&em);
     }
 
@@ -1747,6 +1767,18 @@ WModule *emit_program(ModGraph *g) {
             if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
             if (ALEN(d->u.fn.gparams)) continue;
             emit_fn(&em, d);
+        }
+    }
+
+    // monomorphized generic fns (B7.5 part 2): first-use
+    // instantiations recorded by the checker, in creation order
+    {
+        Node **iclones;
+        Module **ihomes;
+        usize ninst = ck_inst_list(&iclones, &ihomes);
+        for (usize i = 0; i < ninst; i++) {
+            em.cur_mod = ihomes[i];
+            emit_fn(&em, iclones[i]);
         }
     }
 
