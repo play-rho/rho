@@ -698,6 +698,103 @@ static void enums_and_match(void) {
     t_eq_i64(code, 1);
 }
 
+// The integer width/signedness law (corpus 040/042/043/048/051/052/
+// 054/t11): narrow lanes wrap at their width, unsigned ints compare/
+// divide/shift logically, `as` truncates two's complement, unsigned
+// -> float converts read their bits unsigned, and comptime folds
+// compare signed (never as u64 bit patterns).
+static void int_width_law(void) {
+    char out[128];
+    usize len = 0;
+    // narrow arithmetic wraps at the operand's width
+    int code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut a: i8 = 127;\n"
+        "  a += 1;\n"
+        "  let mut b: u8 = 255;\n"
+        "  b += 1;\n"
+        "  let mut c: i16 = 32767;\n"
+        "  c = c + 1;\n"
+        "  if a == -128 && b == 0 && c == -32768 { return 1; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+    // MIN / -1 = MIN at every width (the mul path wraps back)
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let d: i8 = -128;\n"
+        "  let m1: i8 = -1;\n"
+        "  let q = d / m1;\n"
+        "  let r = d % m1;\n"
+        "  if q == -128 && r == 0 { return 2; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 2);
+    // as truncates/extends two's complement, both signednesses
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let x: i32 = 300;\n"
+        "  if x as i8 == 44 && x as u8 == 44 && x as i16 == 300 {\n"
+        "    let neg: i32 = -1;\n"
+        "    if neg as u32 == 4294967295 {\n"
+        "      let big: u64 = 18446744073709551615;\n"
+        "      if big as i64 == -1 { return 3; }\n"
+        "    }\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 3);
+    // unsigned compares, div, shifts are logical
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let a: u32 = 4000000000;\n"
+        "  let b: u64 = 18446744073709551615;\n"
+        "  let mut ok = 0;\n"
+        "  if a > 1 { ok += 1; }\n"
+        "  if b > 1 { ok += 2; }\n"
+        "  if a / 1000000000 == 4 { ok += 4; }\n"
+        "  let s: u32 = 2147483648;\n"
+        "  if s >> 31 == 1 { ok += 8; }\n"
+        "  let t: i32 = -2147483648;\n"
+        "  if t >> 31 == -1 { ok += 16; }\n"
+        "  return ok;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 31);
+    // unsigned -> float reads the bits unsigned
+    code = run_prog(
+        "fn main() {\n"
+        "  let big: u64 = 18446744073709551615;\n"
+        "  let w: u32 = 4000000000;\n"
+        "  printf(\"{} {}\\n\", big as f64, w as f64);\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "18446744073709552000.0 4000000000.0\n");
+    // narrow shift counts mask by the left width
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let one: i8 = 1;\n"
+        "  let s: i8 = one << 9;\n"
+        "  if s == 2 { return 4; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 4);
+    // comptime folds compare signed: the classic (-51) >= 24 trap
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  if ((-51) >= 24) { return 0; }\n"
+        "  if ((-3) < (-51)) { return 0; }\n"
+        "  if ((-1) == (0 - 1)) { return 5; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 5);
+    // string + refuses cleanly until B7.3 (no silent i32 garbage)
+    code = run_prog(
+        "fn main() -> i32 { let s = \"a\" + \"b\"; return 0; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+}
+
 static void build_determinism(void) {
     // the same program builds byte-identically twice
     static char dir[64];
@@ -838,6 +935,7 @@ static Test tests[] = {
     { "control_shapes", control_shapes },
     { "structs_and_rc", structs_and_rc },
     { "enums_and_match", enums_and_match },
+    { "int_width_law", int_width_law },
     { "printf_routing", printf_routing },
     { "as_conversions", as_conversions },
     { "build_determinism", build_determinism },

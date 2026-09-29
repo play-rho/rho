@@ -55,6 +55,35 @@ void ck_set_const_val(Node *d, CVal v) {
 
 // ---- integer wrap helpers ------------------------------------------------------------
 
+// The signed reading of a width-truncated raw value (CV_INT stores
+// zero-extended width bits), and the type's width in bits.
+static i64 cv_sext(u64 v, Ty *t) {
+    switch (t ? t->kind : TY_I32) {
+    case TY_I8: return (i64)(i8)(u8)v;
+    case TY_I16: return (i64)(i16)(u16)v;
+    case TY_I32: return (i64)(i32)(u32)v;
+    default: return (i64)v;
+    }
+}
+
+static bool cv_unsigned(Ty *t) {
+    switch (t ? t->kind : TY_I32) {
+    case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static u32 cv_bits(Ty *t) {
+    switch (t ? t->kind : TY_I32) {
+    case TY_I8: case TY_U8: return 8;
+    case TY_I16: case TY_U16: return 16;
+    case TY_I32: case TY_U32: return 32;
+    default: return 64;
+    }
+}
+
 static u64 wrap_int(u64 v, Ty *t) {
     switch (t ? t->kind : TY_I32) {
     case TY_I8: return (u64)(u8)(i8)v;
@@ -176,44 +205,95 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
         }
         if (l.kind != CV_INT || r.kind != CV_INT) return false;
         u64 a = l.i, b = r.i;
+        bool uns = cv_unsigned(ty_ctx);
+        u32 bits = cv_bits(ty_ctx);
+        u64 count_mask = bits - 1;   // shifts mask by the LEFT width
         switch (e->u.binary.op) {
         case OP_ADD: out->i = wrap_int(a + b, ty_ctx); break;
         case OP_SUB: out->i = wrap_int(a - b, ty_ctx); break;
         case OP_MUL: out->i = wrap_int(a * b, ty_ctx); break;
         case OP_DIV:
-        case OP_MOD:
-            if (b == 0) {
+        case OP_MOD: {
+            u64 bz = uns ? (b == 0) : (wrap_int(b, ty_ctx) == 0);
+            if (bz) {
                 diag_err(e->span, "division by zero is not comptime");
                 c->ok = false;
                 return false;
             }
-            if (e->u.binary.op == OP_DIV) {
+            if (uns) {
+                // unsigned: plain width division, no MIN/-1 case
+                u64 wa = wrap_int(a, ty_ctx), wb = wrap_int(b, ty_ctx);
+                out->i = wrap_int(e->u.binary.op == OP_DIV ? wa / wb
+                                                           : wa % wb,
+                                  ty_ctx);
+            } else if (e->u.binary.op == OP_DIV) {
+                i64 sa = cv_sext(a, ty_ctx), sb = cv_sext(b, ty_ctx);
                 // MIN / -1 = MIN (spec §4)
-                out->i = wrap_int(b == ~(u64)0 ? a : a / b, ty_ctx);
+                u64 q = (sa == (i64)1 << 63 && sb == -1)
+                        ? (u64)(i64)((u64)1 << 63) : (u64)(sa / sb);
+                out->i = wrap_int(q, ty_ctx);
             } else {
-                out->i = wrap_int(b == ~(u64)0 ? 0 : a % b, ty_ctx);
+                i64 sa = cv_sext(a, ty_ctx), sb = cv_sext(b, ty_ctx);
+                u64 r2 = (sa == (i64)((u64)1 << 63) && sb == -1)
+                         ? 0 : (u64)(sa % sb);
+                out->i = wrap_int(r2, ty_ctx);
             }
             break;
-        case OP_SHL: out->i = wrap_int(a << (b & 63), ty_ctx); break;
-        case OP_SHR: out->i = wrap_int(a >> (b & 63), ty_ctx); break;
+        }
+        case OP_SHL: out->i = wrap_int(a << (b & count_mask), ty_ctx); break;
+        case OP_SHR:
+            if (uns) {
+                out->i = wrap_int(wrap_int(a, ty_ctx) >> (b & count_mask),
+                                  ty_ctx);
+            } else {
+                // arithmetic: sign-extend first, wrap back
+                i64 sa = cv_sext(a, ty_ctx);
+                out->i = wrap_int((u64)(sa >> (b & count_mask)), ty_ctx);
+            }
+            break;
         case OP_BITAND: out->i = a & b; break;
         case OP_BITOR: out->i = a | b; break;
         case OP_BITXOR: out->i = a ^ b; break;
         case OP_LT: case OP_LE: case OP_GT: case OP_GE:
         case OP_EQ: case OP_NE: {
-            // unsigned compare on the wrapped bit patterns matches
-            // both signed and unsigned ordering per width when the
-            // operands came from the same contextual type
-            u64 wa = wrap_int(a, ty_ctx), wb = wrap_int(b, ty_ctx);
+            // ordering follows the type's signedness: signed types
+            // compare their sign-extended readings, unsigned types
+            // their width-truncated bit patterns (fuzz seed 153:
+            // (-51) >= 24 once folded true as a u64 compare)
+            if (getenv("RHO_CF_DBG"))
+                fprintf(stderr, "CF cmp: a=%llx b=%llx uns=%d\n",
+                        (unsigned long long)a, (unsigned long long)b,
+                        (int)uns);
+            u64 wa, wb;
+            if (uns) {
+                wa = wrap_int(a, ty_ctx);
+                wb = wrap_int(b, ty_ctx);
+            } else {
+                wa = (u64)cv_sext(a, ty_ctx);
+                wb = (u64)cv_sext(b, ty_ctx);
+            }
             out->kind = CV_BOOL;
-            switch (e->u.binary.op) {
-            case OP_LT: out->b = wa < wb; break;
-            case OP_LE: out->b = wa <= wb; break;
-            case OP_GT: out->b = wa > wb; break;
-            case OP_GE: out->b = wa >= wb; break;
-            case OP_EQ: out->b = wa == wb; break;
-            case OP_NE: out->b = wa != wb; break;
-            default: break;
+            if (uns) {
+                switch (e->u.binary.op) {
+                case OP_LT: out->b = wa < wb; break;
+                case OP_LE: out->b = wa <= wb; break;
+                case OP_GT: out->b = wa > wb; break;
+                case OP_GE: out->b = wa >= wb; break;
+                case OP_EQ: out->b = wa == wb; break;
+                case OP_NE: out->b = wa != wb; break;
+                default: break;
+                }
+            } else {
+                i64 sa = (i64)wa, sb = (i64)wb;
+                switch (e->u.binary.op) {
+                case OP_LT: out->b = sa < sb; break;
+                case OP_LE: out->b = sa <= sb; break;
+                case OP_GT: out->b = sa > sb; break;
+                case OP_GE: out->b = sa >= sb; break;
+                case OP_EQ: out->b = sa == sb; break;
+                case OP_NE: out->b = sa != sb; break;
+                default: break;
+                }
             }
             return true;
         }

@@ -693,6 +693,24 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-09-29 (integer width/signedness law — corpus-driven fixup
+  over B5.1/B6.3): narrow lanes (i8/i16/u8/u16) now wrap at their
+  width after every widening op (arith, neg, compound assigns,
+  divmod's MIN/-1 mul, `as` into narrow targets — truncating two's
+  complement per spec §3); unsigned ints compare, divide and
+  shift-right logically (new opcodes i32/i64 .gt_u/.le_u/.ge_u and
+  the unsigned → float converts, all pinned); shift counts mask by
+  the LEFT operand's width at emission and in the fold; constfold
+  compares/div/rem read their operands through the type's
+  signedness — the u64-bit-pattern compare folded `(-51) >= 24`
+  true (corpus 104, the old mirror's fuzz seed 153); string `+`
+  now refuses with a B7.3 diagnostic instead of emitting i32-add
+  garbage. Corpus differential: 29 pass / 78 later-wave / 3
+  explained (006 lacks an .out oracle; 025 and 054's tails are the
+  float-text law divergence — spec pins no digit form, the
+  %.17g-with-trim law is B6.3's and emtest-pinned). 1287 checks
+  green.
+
 - 2026-09-29 (B7.2 done — the enum layer): 1248 selftest checks
   green; emtest carries the enums_and_match battery + enum programs
   on the wasm-validate/wasmtime external legs. A corpus differential

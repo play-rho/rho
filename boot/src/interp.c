@@ -129,8 +129,15 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0x48: return OP_I32_LT_S;
     case 0x49: return OP_I32_LT_U;
     case 0x4A: return OP_I32_GT_S;
+    case 0x4B: return OP_I32_GT_U;
     case 0x4C: return OP_I32_LE_S;
+    case 0x4D: return OP_I32_LE_U;
     case 0x4E: return OP_I32_GE_S;
+    case 0x4F: return OP_I32_GE_U;
+    case 0x54: return OP_I64_LT_U;
+    case 0x56: return OP_I64_GT_U;
+    case 0x58: return OP_I64_LE_U;
+    case 0x5A: return OP_I64_GE_U;
     case 0x50: return OP_I64_EQZ;
     case 0x51: return OP_I64_EQ;
     case 0x52: return OP_I64_NE;
@@ -188,6 +195,9 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0xAC: return OP_I64_EXTEND_I32_S;
     case 0xAD: return OP_I64_EXTEND_I32_U;
     case 0xB2: return OP_F32_CONVERT_S_I32;
+    case 0xB3: return OP_F32_CONVERT_U_I32;
+    case 0xB8: return OP_F64_CONVERT_U_I32;
+    case 0xBA: return OP_F64_CONVERT_U_I64;
     case 0xB6: return OP_F32_DEMOTE_F64;
     case 0xB7: return OP_F64_CONVERT_S_I32;
     case 0xB9: return OP_F64_CONVERT_S_I64;
@@ -1052,6 +1062,9 @@ static bool step(Exe *x) {
     case OP_I32_NE: { b = pop(x); a = pop(x); push(x, (u32)a != (u32)b ? 1 : 0); return true; }
     case OP_I32_LT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a < (i32)(u32)b ? 1 : 0); return true; }
     case OP_I32_LT_U: { b = pop(x); a = pop(x); push(x, (u32)a < (u32)b ? 1 : 0); return true; }
+    case OP_I32_GT_U: { b = pop(x); a = pop(x); push(x, (u32)a > (u32)b ? 1 : 0); return true; }
+    case OP_I32_LE_U: { b = pop(x); a = pop(x); push(x, (u32)a <= (u32)b ? 1 : 0); return true; }
+    case OP_I32_GE_U: { b = pop(x); a = pop(x); push(x, (u32)a >= (u32)b ? 1 : 0); return true; }
     case OP_I32_GT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a > (i32)(u32)b ? 1 : 0); return true; }
     case OP_I32_LE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a <= (i32)(u32)b ? 1 : 0); return true; }
     case OP_I32_GE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a >= (i32)(u32)b ? 1 : 0); return true; }
@@ -1097,6 +1110,10 @@ static bool step(Exe *x) {
     case OP_I64_GT_S: { b = pop(x); a = pop(x); push(x, (i64)a > (i64)b ? 1 : 0); return true; }
     case OP_I64_LE_S: { b = pop(x); a = pop(x); push(x, (i64)a <= (i64)b ? 1 : 0); return true; }
     case OP_I64_GE_S: { b = pop(x); a = pop(x); push(x, (i64)a >= (i64)b ? 1 : 0); return true; }
+    case OP_I64_LT_U: { b = pop(x); a = pop(x); push(x, a < b ? 1 : 0); return true; }
+    case OP_I64_GT_U: { b = pop(x); a = pop(x); push(x, a > b ? 1 : 0); return true; }
+    case OP_I64_LE_U: { b = pop(x); a = pop(x); push(x, a <= b ? 1 : 0); return true; }
+    case OP_I64_GE_U: { b = pop(x); a = pop(x); push(x, a >= b ? 1 : 0); return true; }
     // floats (bit patterns in the lanes; convert on entry)
     #define F64_OF(v) f64_of(v)
     case OP_F64_ADD: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) + f64_of(b)); return true; }
@@ -1144,6 +1161,9 @@ static bool step(Exe *x) {
     case OP_F64_CONVERT_S_I32: push_f64(x, (double)(i32)(u32)pop(x)); return true;
     case OP_F64_CONVERT_S_I64: push_f64(x, (double)(i64)pop(x)); return true;
     case OP_F32_CONVERT_S_I32: { float fr = (float)(i32)(u32)pop(x); push_f32(x, fr); return true; }
+    case OP_F32_CONVERT_U_I32: { float fr = (float)(u32)pop(x); push_f32(x, fr); return true; }
+    case OP_F64_CONVERT_U_I32: push_f64(x, (double)(u32)pop(x)); return true;
+    case OP_F64_CONVERT_U_I64: push_f64(x, (double)pop(x)); return true;
     case OP_F32_DEMOTE_F64: { float fr = (float)f64_of(pop(x)); push_f32(x, fr); return true; }
     case OP_F64_PROMOTE_F32: push_f64(x, (double)f32_of(pop(x))); return true;
     case OP_I32_TRUNC_SAT_F32: case OP_I32_TRUNC_SAT_F64: {

@@ -410,7 +410,10 @@ static bool bin_is_cmp(BinOp op) {
            || op == OP_EQ || op == OP_NE;
 }
 
-static WOp bin_wop(BinOp op, ValType lane) {
+// The operand type's signedness picks the operator family: unsigned
+// ints compare, divide and shift right logically (spec §4 — no
+// conversions means both operands carry the same type).
+static WOp bin_wop(BinOp op, ValType lane, bool uns) {
     bool f32 = lane == VT_F32, f64 = lane == VT_F64;
     bool i64 = lane == VT_I64;
     switch (op) {
@@ -423,15 +426,82 @@ static WOp bin_wop(BinOp op, ValType lane) {
     case OP_BITOR: return i64 ? OP_I64_OR : OP_I32_OR;
     case OP_BITXOR: return i64 ? OP_I64_XOR : OP_I32_XOR;
     case OP_SHL: return i64 ? OP_I64_SHL : OP_I32_SHL;
-    case OP_SHR: return i64 ? OP_I64_SHR_S : OP_I32_SHR_S;
-    case OP_LT: return f32 ? OP_F32_LT : f64 ? OP_F64_LT : i64 ? OP_I64_LT_S : OP_I32_LT_S;
-    case OP_LE: return f32 ? OP_F32_LE : f64 ? OP_F64_LE : i64 ? OP_I64_LE_S : OP_I32_LE_S;
-    case OP_GT: return f32 ? OP_F32_GT : f64 ? OP_F64_GT : i64 ? OP_I64_GT_S : OP_I32_GT_S;
-    case OP_GE: return f32 ? OP_F32_GE : f64 ? OP_F64_GE : i64 ? OP_I64_GE_S : OP_I32_GE_S;
+    case OP_SHR: return i64 ? (uns ? OP_I64_SHR_U : OP_I64_SHR_S)
+                            : (uns ? OP_I32_SHR_U : OP_I32_SHR_S);
+    case OP_LT: return f32 ? OP_F32_LT : f64 ? OP_F64_LT
+                    : i64 ? (uns ? OP_I64_LT_U : OP_I64_LT_S)
+                          : (uns ? OP_I32_LT_U : OP_I32_LT_S);
+    case OP_LE: return f32 ? OP_F32_LE : f64 ? OP_F64_LE
+                    : i64 ? (uns ? OP_I64_LE_U : OP_I64_LE_S)
+                          : (uns ? OP_I32_LE_U : OP_I32_LE_S);
+    case OP_GT: return f32 ? OP_F32_GT : f64 ? OP_F64_GT
+                    : i64 ? (uns ? OP_I64_GT_U : OP_I64_GT_S)
+                          : (uns ? OP_I32_GT_U : OP_I32_GT_S);
+    case OP_GE: return f32 ? OP_F32_GE : f64 ? OP_F64_GE
+                    : i64 ? (uns ? OP_I64_GE_U : OP_I64_GE_S)
+                          : (uns ? OP_I32_GE_U : OP_I32_GE_S);
     case OP_EQ: return f32 ? OP_F32_EQ : f64 ? OP_F64_EQ : i64 ? OP_I64_EQ : OP_I32_EQ;
     case OP_NE: return f32 ? OP_F32_NE : f64 ? OP_F64_NE : i64 ? OP_I64_NE : OP_I32_NE;
     default: return OP_NOP;
     }
+}
+
+// the operand type's integer width in bits (0 = not a narrow int)
+static u32 ty_int_bits(Ty *t) {
+    if (!t) return 0;
+    switch (t->kind) {
+    case TY_I8: case TY_U8: return 8;
+    case TY_I16: case TY_U16: return 16;
+    default: return 0;
+    }
+}
+
+static bool ty_is_unsigned(Ty *t) {
+    if (!t) return false;
+    switch (t->kind) {
+    case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Narrow lanes hold width-truncated values: wrap the 32-bit lane back
+// into range after any widening op (idempotent for in-range values).
+// Signed kinds sign-extend into the lane; unsigned kinds zero-extend.
+static void emit_narrow_wrap(Em *em, Ty *t) {
+    u32 bits = ty_int_bits(t);
+    if (!bits) return;
+    if (ty_is_unsigned(t)) {
+        e(em, OP_I32_CONST, (1u << bits) - 1);
+        e(em, OP_I32_AND, 0);
+    } else {
+        e(em, OP_I32_CONST, 32 - bits);
+        e(em, OP_I32_SHL, 0);
+        e(em, OP_I32_CONST, 32 - bits);
+        e(em, OP_I32_SHR_S, 0);
+    }
+}
+
+// unsigned integer div/mod: /0 %0 panic; no MIN/-1 case exists
+static void emit_divmod_uns(Em *em, Node *n, BinOp op, ValType lane) {
+    (void)n;
+    bool i64 = lane == VT_I64;
+    u32 s_lhs = new_slot(em, i64 ? ty_new(TY_I64) : ty_new(TY_I32));
+    u32 s_rhs = new_slot(em, i64 ? ty_new(TY_I64) : ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, s_rhs);
+    e(em, OP_LOCAL_SET, s_lhs);
+    // rhs == 0 -> the panic
+    e(em, OP_LOCAL_GET, s_rhs);
+    e(em, i64 ? OP_I64_EQZ : OP_I32_EQZ, 0);
+    ebtv(em, OP_IF);
+    emit_panic(em, op == OP_DIV ? "division by zero"
+                                : "remainder by zero");
+    e(em, OP_END, 0);
+    e(em, OP_LOCAL_GET, s_lhs);
+    e(em, OP_LOCAL_GET, s_rhs);
+    e(em, i64 ? (op == OP_DIV ? OP_I64_DIV_U : OP_I64_REM_U)
+              : (op == OP_DIV ? OP_I32_DIV_U : OP_I32_REM_U), 0);
 }
 
 // integer div/mod with the panic catalog: /0 %0 panic, MIN/-1 defined
@@ -467,11 +537,12 @@ static void emit_divmod(Em *em, Node *n, BinOp op, ValType lane) {
     e(em, OP_ELSE, 0);
     e(em, OP_LOCAL_GET, s_lhs);
     e(em, OP_LOCAL_GET, s_rhs);
-    e(em, bin_wop(op, lane), 0);
+    e(em, bin_wop(op, lane, false), 0);
     e(em, OP_LOCAL_SET, s_res);
     e(em, OP_END, 0);
     e(em, OP_LOCAL_GET, s_res);
-    (void)n;
+    // the MIN/-1 mul leaves 2^w in the lane: wrap narrow types back
+    emit_narrow_wrap(em, sem_of(n) ? sem_of(n)->ty : NULL);
 }
 
 // printf/eprintf desugar: literal fmt, {} counted at compile time,
@@ -709,27 +780,46 @@ void emit_expr(Em *em, Node *n) {
                 return;
             }
         }
+        Ty *lt = sem_of(n->u.binary.l) ? sem_of(n->u.binary.l)->ty : NULL;
+        // strings/slices: + is concat — B7.3 mints the counted blocks
+        if (op == OP_ADD && ty_is_pair(lt)) {
+            diag_err(n->span, "string/slice concatenation rides B7.3");
+            em->bad = true;
+            return;
+        }
         emit_expr(em, n->u.binary.l);
         emit_expr(em, n->u.binary.r);
         // comparisons produce bool (i32) — the OPERAND lane picks
         // the instruction; arithmetic lanes equal the result's
-        ValType lane2 = bin_is_cmp(op)
-                        ? lane_of(sem_of(n->u.binary.l)
-                                  ? sem_of(n->u.binary.l)->ty : NULL)
-                        : lane;
+        ValType lane2 = bin_is_cmp(op) ? lane_of(lt) : lane;
         bool int_lane = lane2 == VT_I32 || lane2 == VT_I64;
+        bool uns = ty_is_unsigned(lt);
         if (int_lane && (op == OP_DIV || op == OP_MOD)) {
+            if (uns) {
+                emit_divmod_uns(em, n, op, lane2);
+                return;
+            }
             emit_divmod(em, n, op, lane2);
             return;
         }
-        e(em, bin_wop(op, lane2), 0);
+        if (int_lane && (op == OP_SHL || op == OP_SHR)
+            && ty_int_bits(lt)) {
+            // the shift count masks by the LEFT operand's width
+            e(em, OP_I32_CONST, ty_int_bits(lt) - 1);
+            e(em, OP_I32_AND, 0);
+        }
+        e(em, bin_wop(op, lane2, uns), 0);
+        emit_narrow_wrap(em, int_lane ? t : NULL);
         return;
     }
     case ND_UNARY: {
+        Ty *ot = sem_of(n->u.unary.opnd)
+                 ? sem_of(n->u.unary.opnd)->ty : NULL;
         emit_expr(em, n->u.unary.opnd);
         switch (n->u.unary.op) {
         case UN_NEG:
-            // multiply by -1: two's-complement total (MIN safe)
+            // multiply by -1: two's-complement total (MIN safe; the
+            // narrow wrap folds MIN*-1 back into range)
             if (lane == VT_F32) ef(em, OP_F32_CONST, -1.0f);
             else if (lane == VT_F64) ef(em, OP_F64_CONST, -1.0);
             else if (lane == VT_I64) e(em, OP_I64_CONST, (u64)(i64)-1);
@@ -738,12 +828,16 @@ void emit_expr(Em *em, Node *n) {
             else if (lane == VT_F64) e(em, OP_F64_MUL, 0);
             else if (lane == VT_I64) e(em, OP_I64_MUL, 0);
             else e(em, OP_I32_MUL, 0);
+            emit_narrow_wrap(em, ot);
             return;
         case UN_NOT: e(em, OP_I32_EQZ, 0); return;
         case UN_BITNOT:
             e(em, lane == VT_I64 ? OP_I64_CONST : OP_I32_CONST,
               lane == VT_I64 ? (u64)(i64)-1 : (u64)(u32)(i32)-1);
             e(em, lane == VT_I64 ? OP_I64_XOR : OP_I32_XOR, 0);
+            // signed lanes stay sign-extended through ^-1; unsigned
+            // narrow lanes need the zero mask back
+            if (ty_is_unsigned(ot)) emit_narrow_wrap(em, ot);
             return;
         }
         return;
@@ -926,18 +1020,35 @@ void emit_expr(Em *em, Node *n) {
         Ty *from = sem_of(n->u.as_.expr) ? sem_of(n->u.as_.expr)->ty : NULL;
         Ty *to = n->u.as_.to;
         ValType fl = lane_of(from), tl = lane_of(to);
-        if (fl == tl) return;   // same lane: bits pass
-        if (fl == VT_I32 && tl == VT_I64) { e(em, OP_I64_EXTEND_I32_S, 0); return; }
-        if (fl == VT_I64 && tl == VT_I32) { e(em, OP_I32_WRAP_I64, 0); return; }
-        if (fl == VT_I32 && tl == VT_F32) { e(em, OP_F32_CONVERT_S_I32, 0); return; }
-        if (fl == VT_I32 && tl == VT_F64) { e(em, OP_F64_CONVERT_S_I32, 0); return; }
-        if (fl == VT_I64 && tl == VT_F64) { e(em, OP_F64_CONVERT_S_I64, 0); return; }
-        if (fl == VT_F32 && tl == VT_I32) { e(em, OP_I32_TRUNC_SAT_F32, 0); return; }
-        if (fl == VT_F64 && tl == VT_I32) { e(em, OP_I32_TRUNC_SAT_F64, 0); return; }
-        if (fl == VT_F32 && tl == VT_F64) { e(em, OP_F64_PROMOTE_F32, 0); return; }
-        if (fl == VT_F64 && tl == VT_F32) { e(em, OP_F32_DEMOTE_F64, 0); return; }
-        if (fl == VT_F32 && tl == VT_I64) { e(em, OP_I64_TRUNC_SAT_F32, 0); return; }
-        if (fl == VT_F64 && tl == VT_I64) { e(em, OP_I64_TRUNC_SAT_F64, 0); return; }
+        bool to_float = tl == VT_F32 || tl == VT_F64;
+        // int -> int first: land on the target lane, then wrap into
+        // the target width (truncating two's complement, spec §3)
+        if (fl == VT_I64 && tl == VT_I32) e(em, OP_I32_WRAP_I64, 0);
+        else if (fl == VT_I32 && tl == VT_I64)
+            e(em, ty_is_unsigned(from) ? OP_I64_EXTEND_I32_U
+                                       : OP_I64_EXTEND_I32_S, 0);
+        else if (fl == tl && !to_float) {
+            // same lane: bits pass, then narrow-wrap below
+        } else {
+            // the float crossings
+            if (fl == VT_I32 && tl == VT_F32)
+                e(em, ty_is_unsigned(from) ? OP_F32_CONVERT_U_I32
+                                           : OP_F32_CONVERT_S_I32, 0);
+            else if (fl == VT_I32 && tl == VT_F64)
+                e(em, ty_is_unsigned(from) ? OP_F64_CONVERT_U_I32
+                                           : OP_F64_CONVERT_S_I32, 0);
+            else if (fl == VT_I64 && tl == VT_F64)
+                e(em, ty_is_unsigned(from) ? OP_F64_CONVERT_U_I64
+                                           : OP_F64_CONVERT_S_I64, 0);
+            else if (fl == VT_F32 && tl == VT_I32) e(em, OP_I32_TRUNC_SAT_F32, 0);
+            else if (fl == VT_F64 && tl == VT_I32) e(em, OP_I32_TRUNC_SAT_F64, 0);
+            else if (fl == VT_F32 && tl == VT_F64) e(em, OP_F64_PROMOTE_F32, 0);
+            else if (fl == VT_F64 && tl == VT_F32) e(em, OP_F32_DEMOTE_F64, 0);
+            else if (fl == VT_F32 && tl == VT_I64) e(em, OP_I64_TRUNC_SAT_F32, 0);
+            else if (fl == VT_F64 && tl == VT_I64) e(em, OP_I64_TRUNC_SAT_F64, 0);
+            return;   // float targets carry no width wrap
+        }
+        emit_narrow_wrap(em, to);
         return;
     }
     default:
@@ -1064,15 +1175,30 @@ void emit_stmt(Em *em, Node *n) {
         } else {
             // compound: lhs = lhs <op> rhs (checker typed both sides)
             Sem *ls = sem_of(n->u.assign.lhs);
-            ValType lane = lane_of(ls ? ls->ty : NULL);
+            Ty *lty = ls ? ls->ty : NULL;
+            ValType lane = lane_of(lty);
+            if (n->u.assign.op == OP_ADD && ty_is_pair(lty)) {
+                diag_err(n->span, "string/slice concatenation rides B7.3");
+                em->bad = true;
+                return;
+            }
             emit_lhs_load(em, n->u.assign.lhs);
             emit_expr(em, n->u.assign.rhs);
             bool int_lane = lane == VT_I32 || lane == VT_I64;
+            bool uns = ty_is_unsigned(lty);
             if (int_lane && (n->u.assign.op == OP_DIV
                              || n->u.assign.op == OP_MOD)) {
-                emit_divmod(em, n, n->u.assign.op, lane);
+                if (uns) emit_divmod_uns(em, n, n->u.assign.op, lane);
+                else emit_divmod(em, n, n->u.assign.op, lane);
             } else {
-                e(em, bin_wop(n->u.assign.op, lane), 0);
+                if (int_lane && (n->u.assign.op == OP_SHL
+                                 || n->u.assign.op == OP_SHR)
+                    && ty_int_bits(lty)) {
+                    e(em, OP_I32_CONST, ty_int_bits(lty) - 1);
+                    e(em, OP_I32_AND, 0);
+                }
+                e(em, bin_wop(n->u.assign.op, lane, uns), 0);
+                if (int_lane) emit_narrow_wrap(em, lty);
             }
         }
         emit_assign_target(em, n->u.assign.lhs);

@@ -109,6 +109,9 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_I32_NE: return 0x47;
     case OP_I32_LT_S: return 0x48;
     case OP_I32_LT_U: return 0x49;
+    case OP_I32_GT_U: return 0x4B;
+    case OP_I32_LE_U: return 0x4D;
+    case OP_I32_GE_U: return 0x4F;
     case OP_I32_GT_S: return 0x4A;
     case OP_I32_LE_S: return 0x4C;
     case OP_I32_GE_S: return 0x4E;
@@ -118,6 +121,10 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_I64_LT_S: return 0x53;
     case OP_I64_GT_S: return 0x55;
     case OP_I64_LE_S: return 0x57;
+    case OP_I64_LT_U: return 0x54;
+    case OP_I64_GT_U: return 0x56;
+    case OP_I64_LE_U: return 0x58;
+    case OP_I64_GE_U: return 0x5A;
     case OP_I64_GE_S: return 0x59;
     case OP_F32_EQ: return 0x5B;
     case OP_F32_NE: return 0x5C;
@@ -170,6 +177,9 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_I64_EXTEND_I32_U: return 0xAD;
     case OP_F32_DEMOTE_F64: return 0xB6;
     case OP_F32_CONVERT_S_I32: return 0xB2;
+    case OP_F32_CONVERT_U_I32: return 0xB3;
+    case OP_F64_CONVERT_U_I32: return 0xB8;
+    case OP_F64_CONVERT_U_I64: return 0xBA;
     case OP_F64_CONVERT_S_I32: return 0xB7;
     case OP_F64_PROMOTE_F32: return 0xBB;
     case OP_F64_CONVERT_S_I64: return 0xB9;
@@ -486,6 +496,9 @@ static const char *wat_op(WOp op) {
     case OP_I32_NE: return "i32.ne";
     case OP_I32_LT_S: return "i32.lt_s";
     case OP_I32_LT_U: return "i32.lt_u";
+    case OP_I32_GT_U: return "i32.gt_u";
+    case OP_I32_LE_U: return "i32.le_u";
+    case OP_I32_GE_U: return "i32.ge_u";
     case OP_I32_GT_S: return "i32.gt_s";
     case OP_I32_LE_S: return "i32.le_s";
     case OP_I32_GE_S: return "i32.ge_s";
@@ -495,6 +508,10 @@ static const char *wat_op(WOp op) {
     case OP_I64_LT_S: return "i64.lt_s";
     case OP_I64_GT_S: return "i64.gt_s";
     case OP_I64_LE_S: return "i64.le_s";
+    case OP_I64_LT_U: return "i64.lt_u";
+    case OP_I64_GT_U: return "i64.gt_u";
+    case OP_I64_LE_U: return "i64.le_u";
+    case OP_I64_GE_U: return "i64.ge_u";
     case OP_I64_GE_S: return "i64.ge_s";
     case OP_F32_EQ: return "f32.eq";
     case OP_F32_NE: return "f32.ne";
@@ -539,6 +556,9 @@ static const char *wat_op(WOp op) {
     case OP_F64_MUL: return "f64.mul";
     case OP_F64_DIV: return "f64.div";
     case OP_F32_CONVERT_S_I32: return "f32.convert_i32_s";
+    case OP_F32_CONVERT_U_I32: return "f32.convert_i32_u";
+    case OP_F64_CONVERT_U_I32: return "f64.convert_i32_u";
+    case OP_F64_CONVERT_U_I64: return "f64.convert_i64_u";
     case OP_F64_CONVERT_S_I32: return "f64.convert_i32_s";
     case OP_F64_CONVERT_S_I64: return "f64.convert_i64_s";
     case OP_I32_TRUNC_SAT_F32: return "i32.trunc_sat_f32_s";
