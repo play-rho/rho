@@ -112,11 +112,15 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0x2A: return OP_F32_LOAD;
     case 0x2B: return OP_F64_LOAD;
     case 0x2D: return OP_I32_LOAD8_U;
+    case 0x2E: return OP_I32_LOAD16_S;
+    case 0x2F: return OP_I32_LOAD16_U;
+    case 0x3B: return OP_I32_STORE16;
     case 0x36: return OP_I32_STORE;
     case 0x37: return OP_I64_STORE;
     case 0x38: return OP_F32_STORE;
     case 0x39: return OP_F64_STORE;
     case 0x3A: return OP_I32_STORE8;
+    // 0x3B above
     case 0x3F: return OP_MEMORY_SIZE;
     case 0x40: return OP_MEMORY_GROW;
     case 0x41: return OP_I32_CONST;
@@ -923,6 +927,22 @@ static bool step(Exe *x) {
         push(x, x->mem[a]);
         return true;
     }
+    case OP_I32_LOAD16_S: {
+        a = pop(x);
+        if (a + 2 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        u16 v;
+        memcpy(&v, x->mem + a, 2);
+        push(x, (u64)(i64)(i16)v);
+        return true;
+    }
+    case OP_I32_LOAD16_U: {
+        a = pop(x);
+        if (a + 2 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        u16 v;
+        memcpy(&v, x->mem + a, 2);
+        push(x, v);
+        return true;
+    }
     case OP_I32_LOAD: {
         a = pop(x);
         if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
@@ -960,6 +980,13 @@ static bool step(Exe *x) {
         a = pop(x);
         if (a >= x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
         x->mem[a] = (u8)v;
+        return true;
+    }
+    case OP_I32_STORE16: {
+        u64 v = pop(x) & 0xFFFF;
+        a = pop(x);
+        if (a + 2 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        memcpy(x->mem + a, &v, 2);
         return true;
     }
     case OP_I32_STORE: {

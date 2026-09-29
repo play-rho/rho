@@ -17,7 +17,8 @@ KernelIds k_ids;
 #define KMAX 512
 
 typedef struct {
-    u32 class_of, panic, fd_write, proc_exit, alloc;
+    u32 class_of, panic, fd_write, proc_exit, alloc, retain, release;
+    u32 buf_alloc, buf_fill, strcat2;
     // float-text helpers (the k.f64 context)
     u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero, fmt_digits;
     // drop-walker dispatch (B7.1): the (i32)->() call_indirect type
@@ -130,8 +131,10 @@ static void build_class_of(KFn *f) {
     // if idx == NCLASS break
     k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, K_NCLASS);
     k(f, OP_I32_GE_S, 0); k(f, OP_BR_IF, 0);
-    // if class[idx] >= size + 16 { best = idx; break }
-    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 2); k(f, OP_I32_MUL, 0);
+    // if class[idx] >= size + 16 { best = idx; break }  (the table
+    // entries are u32: the address scales by 4 — a B6.2 bug where
+    // idx*2 read half-word garbage and every alloc took class 1)
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 4); k(f, OP_I32_MUL, 0);
     k(f, OP_I32_CONST, 16); k(f, OP_I32_ADD, 0);   // &classes[idx]
     K_MEM_LOAD();
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, K_HDR_BYTES);
@@ -271,6 +274,17 @@ static void build_retain(KFn *f) {
     f->nresults = 1;
     f->results[0] = VT_I32;
     f->n = 0;
+    f->nlocals = 1;
+    f->locals[0] = VT_I32;
+    // pool pointers carry no header: retain is a no-op (literals are
+    // immortal — data segments re-apply per run, never freed)
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_HEAP_BASE);
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
     // mem[p] += 1; return p
     k(f, OP_LOCAL_GET, 0);
     k(f, OP_LOCAL_GET, 0); K_MEM_LOAD(); k(f, OP_I32_CONST, 1);
@@ -289,6 +303,13 @@ static void build_release(KFn *f, KCtx ctx) {
     f->nlocals = 2;
     f->locals[0] = VT_I32;
     f->locals[1] = VT_I32;
+    // pool pointers carry no header: release is a no-op
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_HEAP_BASE);
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
     // rc = mem[p] - 1; mem[p] = rc
     k(f, OP_LOCAL_GET, 0); K_MEM_LOAD(); k(f, OP_I32_CONST, 1);
     k(f, OP_I32_SUB, 0); k(f, OP_LOCAL_SET, 1);
@@ -1295,61 +1316,203 @@ static void build_strequal(KFn *f) {
     k(f, OP_I32_CONST, 1);
 }
 
-// k_strcat(a_ptr, a_len, b_ptr, b_len, out_len_ptr) -> block ptr:
-// a fresh block [len: u32][bytes...].
-static void build_strcat(KFn *f, KCtx ctx) {
-    f->nparams = 5;
-    for (int i = 0; i < 5; i++) f->params[i] = VT_I32;
+// ---- counted buffers (B7.3) ---------------------------------------------------------
+//
+// A string/slice VALUE is (data_ptr, len). Literal data lives in the
+// pool (ptr < K_HEAP_BASE, immortal, header-less). Heap buffers
+// carry the standard block header at data-24: rc@-24, wrc@-20,
+// walker@-16, size@-12, len@-8, cap@-4. cat results allocate
+// half-again headroom; the append writes in place when the block is
+// heap-resident, rc==1 (unaliased by the counting law), and the tail
+// fits the slack.
+
+// k_buf_alloc(len, cap) -> data: a zeroed block of cap bytes, len
+// and cap stamped, rc = 1 (the +1 the producing expression owns).
+static void build_buf_alloc(KFn *f, KCtx ctx) {
+    f->nparams = 2;
+    f->params[0] = VT_I32;
+    f->params[1] = VT_I32;
     f->nresults = 1;
     f->results[0] = VT_I32;
     f->n = 0;
-    f->nlocals = 3;
-    for (int i = 0; i < 3; i++) f->locals[i] = VT_I32;
-    // local5: block, local6: i
-    // block = alloc(4 + alen + blen)
-    k(f, OP_I32_CONST, 4);
-    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
-    k(f, OP_CALL, ctx.alloc); k(f, OP_LOCAL_SET, 5);
-    // mem[block] = alen + blen; *out_len = same
-    k(f, OP_LOCAL_GET, 5);
+    f->nlocals = 1;
+    f->locals[0] = VT_I32;
+    // base = alloc(24 + cap)
+    k(f, OP_I32_CONST, 24);
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I32_ADD, 0);
+    k(f, OP_CALL, ctx.alloc);
+    k(f, OP_LOCAL_SET, 2);
+    // rc = 1 (alloc zeroes; this block's +1 is the expression's)
+    k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I32_CONST, 1);
+    K_MEM_STORE();
+    // len@16, cap@20, size@12 (allocator classing)
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 16); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 0); K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 20); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 1); K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 12); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, 24); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
+    K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I32_CONST, 24);
+    k(f, OP_I32_ADD, 0);
+}
+
+// k_buf_fill(dst_data, dst_off, src_data, n): n bytes src -> dst+off.
+static void build_buf_fill(KFn *f) {
+    f->nparams = 4;
+    for (int i = 0; i < 4; i++) f->params[i] = VT_I32;
+    f->nresults = 0;
+    f->n = 0;
+    f->nlocals = 1;
+    f->locals[0] = VT_I32;   // local4: i
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k_v(f, OP_LOOP);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_LT_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_BR, 1);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+}
+
+// k_strcat(a_data, a_len, b_data, b_len) -> data: a fresh counted
+// block with half-again headroom.
+static void build_strcat2(KFn *f, KCtx ctx) {
+    f->nparams = 4;
+    for (int i = 0; i < 4; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;   // local4: d
+    f->locals[1] = VT_I32;   // local5: len
+    // len = alen + blen; cap = len + len/2 + 1 (parked first —
+    // buf_alloc takes [len, cap])
     k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_STORE, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 2); k(f, OP_I32_DIV_S, 0);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_LOCAL_GET, 5);
     k(f, OP_LOCAL_GET, 4);
+    k(f, OP_CALL, ctx.buf_alloc);
+    k(f, OP_LOCAL_SET, 4);
+    // fill(a at 0), fill(b at alen), return d
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_CALL, ctx.buf_fill);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 3);
+    k(f, OP_CALL, ctx.buf_fill);
+    k(f, OP_LOCAL_GET, 4);
+}
+
+// k_append(s_data, s_len, t_data, t_len) -> data: in place when the
+// block is heap-resident, rc==1, and the tail fits the cap; a fresh
+// headroom block otherwise. The caller releases the old block only
+// when the returned pointer differs.
+static void build_append(KFn *f, KCtx ctx) {
+    f->nparams = 4;
+    for (int i = 0; i < 4; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    // if s >= HEAP && rc(s-24) == 1 && cap(s-4) >= s_len + t_len:
+    // len = s_len + t_len; fill at s_len; return s
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_HEAP_BASE);
+    k(f, OP_I32_GE_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD(); k(f, OP_I32_CONST, 1); k(f, OP_I32_EQ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 4); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD();
     k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_STORE, 0);
-    // copy a: i = 0
-    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 6);
-    k_v(f, OP_LOOP);
-    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_LT_S, 0);
+    k(f, OP_I32_GE_S, 0);
     k_v(f, OP_IF);
-    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_LOAD8_U, 0);
-    k(f, OP_I32_STORE8, 0);
-    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_SET, 6);
-    k(f, OP_BR, 1);
+    // len@-8 = s_len + t_len
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+    K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 3);
+    k(f, OP_CALL, ctx.buf_fill);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
     k(f, OP_END, 0);
-    // copy b at 4 + alen
-    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 6);
-    k_v(f, OP_LOOP);
-    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_LT_S, 0);
+    k(f, OP_END, 0);
+    // fresh with headroom
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 3);
+    k(f, OP_CALL, ctx.strcat2);
+}
+
+// k_slice_copy(src_data, a, b) -> data: a fresh counted block
+// holding the bytes src[a..b).
+static void build_slice_copy(KFn *f, KCtx ctx) {
+    f->nparams = 3;
+    for (int i = 0; i < 3; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;   // local3: d
+    f->locals[1] = VT_I32;   // local4: len
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_LOCAL_GET, 4);
+    k(f, OP_CALL, ctx.buf_alloc);
+    k(f, OP_LOCAL_SET, 3);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_I32_CONST, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 4);
+    k(f, OP_CALL, ctx.buf_fill);
+    k(f, OP_LOCAL_GET, 3);
+}
+
+// k_sretain(p) -> p / k_srelease(p): the data-pointer forms — pool
+// pointers no-op, block pointers shift to the header's base.
+static void build_sretain(KFn *f, KCtx ctx) {
+    f->nparams = 1;
+    f->params[0] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_HEAP_BASE);
+    k(f, OP_I32_GE_U, 0);
     k_v(f, OP_IF);
-    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_LOAD8_U, 0);
-    k(f, OP_I32_STORE8, 0);
-    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_SET, 6);
-    k(f, OP_BR, 1);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
+    k(f, OP_CALL, ctx.retain);
+    k(f, OP_DROP, 0);
     k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 0);
+}
+
+static void build_srelease(KFn *f, KCtx ctx) {
+    f->nparams = 1;
+    f->params[0] = VT_I32;
+    f->n = 0;
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_HEAP_BASE);
+    k(f, OP_I32_GE_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
+    k(f, OP_CALL, ctx.release);
     k(f, OP_END, 0);
-    k(f, OP_LOCAL_GET, 5);
 }
 
 // ---- install ------------------------------------------------------------------------------
@@ -1425,10 +1588,12 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     build_retain(&f);
     u32 retain = k_emit(m, &f, "k.retain");
     ctx.alloc = alloc;
+    ctx.retain = retain;
 
     memset(&f, 0, sizeof f);
     build_release(&f, ctx);
     u32 release = k_emit(m, &f, "k.release");
+    ctx.release = release;
 
     memset(&f, 0, sizeof f);
     build_wretain(&f);
@@ -1473,9 +1638,28 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     build_strequal(&f);
     u32 strequal = k_emit(m, &f, "k.strequal");
 
+    // the counted-buffer family (B7.3)
     memset(&f, 0, sizeof f);
-    build_strcat(&f, ctx);
-    u32 strcat = k_emit(m, &f, "k.strcat");
+    build_buf_alloc(&f, ctx);
+    ctx.buf_alloc = k_emit(m, &f, "k.buf_alloc");
+    memset(&f, 0, sizeof f);
+    build_buf_fill(&f);
+    ctx.buf_fill = k_emit(m, &f, "k.buf_fill");
+    memset(&f, 0, sizeof f);
+    build_strcat2(&f, ctx);
+    ctx.strcat2 = k_emit(m, &f, "k.strcat2");
+    memset(&f, 0, sizeof f);
+    build_append(&f, ctx);
+    u32 append = k_emit(m, &f, "k.append");
+    memset(&f, 0, sizeof f);
+    build_slice_copy(&f, ctx);
+    u32 slice_copy = k_emit(m, &f, "k.slice_copy");
+    memset(&f, 0, sizeof f);
+    build_sretain(&f, ctx);
+    u32 sretain = k_emit(m, &f, "k.sretain");
+    memset(&f, 0, sizeof f);
+    build_srelease(&f, ctx);
+    u32 srelease = k_emit(m, &f, "k.srelease");
 
     memset(&f, 0, sizeof f);
     build_print_f64(&f, ctx);
@@ -1489,7 +1673,9 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
         { "wretain", wretain }, { "wrelease", wrelease }, { "panic", panic },
         { "print_i64", print_i64 }, { "print_u64", print_u64 },
         { "print_f64", print_f64 },
-        { "strequal", strequal }, { "strcat", strcat },
+        { "strequal", strequal }, { "strcat2", ctx.strcat2 },
+        { "append", append }, { "slice_copy", slice_copy },
+        { "sretain", sretain }, { "srelease", srelease },
     };
     for (usize i = 0; i < sizeof exps / sizeof exps[0]; i++) {
         WExport e = { .kind = EXP_FUNC, .name = exps[i].name, .idx = exps[i].idx };
@@ -1514,7 +1700,13 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     k_ids.print_u64 = print_u64;
     k_ids.print_f64 = print_f64;
     k_ids.strequal = strequal;
-    k_ids.strcat = strcat;
+    k_ids.strcat2 = ctx.strcat2;
+    k_ids.buf_alloc = ctx.buf_alloc;
+    k_ids.buf_fill = ctx.buf_fill;
+    k_ids.append = append;
+    k_ids.slice_copy = slice_copy;
+    k_ids.sretain = sretain;
+    k_ids.srelease = srelease;
     k_ids.n = (u32)ALEN(m->funcs);
     return k_ids.n;
 }

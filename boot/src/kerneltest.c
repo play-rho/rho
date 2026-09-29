@@ -470,21 +470,52 @@ static void string_prims(void) {
         s(&q, OP_I32_EQZ, 0);
         s(&q, OP_I32_CONST, 1); s(&q, OP_I32_SHL, 0);
         s(&q, OP_I32_ADD, 0);
-        // strcat into local 1; len -> local 2
+        // strcat2 into local 1 (a counted block; data at base+24)
         s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 3);
         s(&q, OP_I32_CONST, 4104); s(&q, OP_I32_CONST, 1);
-        s(&q, OP_I32_CONST, 3000);
-        s(&q, OP_CALL, k_ids.strcat); s(&q, OP_LOCAL_SET, 1);
-        s(&q, OP_I32_CONST, 3000); s(&q, OP_I32_LOAD, 0); s(&q, OP_LOCAL_SET, 2);
-        // len == 4 -> bit 2
-        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_CONST, 4); s(&q, OP_I32_EQ, 0);
+        s(&q, OP_CALL, k_ids.strcat2); s(&q, OP_LOCAL_SET, 1);
+        // len@data-8 == 4 -> bit 2
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 8); s(&q, OP_I32_SUB, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_I32_CONST, 4); s(&q, OP_I32_EQ, 0);
         s(&q, OP_I32_CONST, 4); s(&q, OP_I32_MUL, 0); s(&q, OP_I32_ADD, 0);
-        // byte at block+4+3 == 'o' -> bit 3
-        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 7); s(&q, OP_I32_ADD, 0);
+        // byte at data+3 == 'o' -> bit 3
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 3); s(&q, OP_I32_ADD, 0);
         s(&q, OP_I32_LOAD8_U, 0);
         s(&q, OP_I32_CONST, 'o'); s(&q, OP_I32_EQ, 0);
         s(&q, OP_I32_CONST, 8); s(&q, OP_I32_MUL, 0); s(&q, OP_I32_ADD, 0);
-        add_test_fn(m, "scenario", &q, 0, 3);
+        // rc@data-24 == 1 (the expression's +1) -> bit 4
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 24); s(&q, OP_I32_SUB, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_I32_CONST, 1); s(&q, OP_I32_EQ, 0);
+        s(&q, OP_I32_CONST, 16); s(&q, OP_I32_MUL, 0); s(&q, OP_I32_ADD, 0);
+        // append "foo"+"fo" in place is impossible for the cat block?
+        // the cat block has headroom and rc==1: append must return
+        // the SAME data pointer with len 6 -> bit 5
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 4);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 2);
+        s(&q, OP_CALL, k_ids.append); s(&q, OP_LOCAL_SET, 2);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_EQ, 0);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_CONST, 8); s(&q, OP_I32_SUB, 0);
+        s(&q, OP_I32_LOAD, 0); s(&q, OP_I32_CONST, 6); s(&q, OP_I32_EQ, 0);
+        s(&q, OP_I32_AND, 0);
+        s(&q, OP_I32_CONST, 32); s(&q, OP_I32_MUL, 0); s(&q, OP_I32_ADD, 0);
+        // slice_copy "foo"[1..3] = "oo": len 2, first byte 'o' -> bit 6
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 1); s(&q, OP_I32_CONST, 3);
+        s(&q, OP_CALL, k_ids.slice_copy); s(&q, OP_LOCAL_SET, 3);
+        s(&q, OP_LOCAL_GET, 3); s(&q, OP_I32_CONST, 8); s(&q, OP_I32_SUB, 0);
+        s(&q, OP_I32_LOAD, 0); s(&q, OP_I32_CONST, 2); s(&q, OP_I32_EQ, 0);
+        s(&q, OP_LOCAL_GET, 3); s(&q, OP_I32_LOAD8_U, 0);
+        s(&q, OP_I32_CONST, 'o'); s(&q, OP_I32_EQ, 0);
+        s(&q, OP_I32_AND, 0);
+        s(&q, OP_I32_CONST, 64); s(&q, OP_I32_MUL, 0); s(&q, OP_I32_ADD, 0);
+        // srelease on the blocks (rc 1 -> 0; free-listed) -> bit 7
+        s(&q, OP_LOCAL_GET, 3); s(&q, OP_CALL, k_ids.srelease);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_CALL, k_ids.srelease);
+        // srelease on a pool pointer is a no-op (no trap) -> bit 7
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_CALL, k_ids.srelease);
+        s(&q, OP_I32_CONST, 128); s(&q, OP_I32_ADD, 0);
+        add_test_fn(m, "scenario", &q, 0, 4);
     }
     const char *foo = "foo";
     const char *fo = "fo";
@@ -499,7 +530,7 @@ static void string_prims(void) {
     WModule *ld = wasm_load(bin->buf, bin->len);
     T_CHECK(ld != NULL);
     if (!ld) return;
-    t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 15);
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 255);
 }
 
 // Every kernel function's code must end with the function END —

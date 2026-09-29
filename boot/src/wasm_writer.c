@@ -89,11 +89,14 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_GLOBAL_GET: return 0x23;
     case OP_GLOBAL_SET: return 0x24;
     case OP_I32_LOAD8_U: return 0x2D;
+    case OP_I32_LOAD16_S: return 0x2E;
+    case OP_I32_LOAD16_U: return 0x2F;
     case OP_I32_LOAD: return 0x28;
     case OP_I64_LOAD: return 0x29;
     case OP_F32_LOAD: return 0x2A;
     case OP_F64_LOAD: return 0x2B;
     case OP_I32_STORE8: return 0x3A;
+    case OP_I32_STORE16: return 0x3B;
     case OP_I32_STORE: return 0x36;
     case OP_I64_STORE: return 0x37;
     case OP_F32_STORE: return 0x38;
@@ -480,6 +483,9 @@ static const char *wat_op(WOp op) {
     case OP_F32_CONST: return "f32.const";
     case OP_F64_CONST: return "f64.const";
     case OP_I32_LOAD8_U: return "i32.load8_u";
+    case OP_I32_LOAD16_S: return "i32.load16_s";
+    case OP_I32_LOAD16_U: return "i32.load16_u";
+    case OP_I32_STORE16: return "i32.store16";
     case OP_I32_LOAD: return "i32.load";
     case OP_I64_LOAD: return "i64.load";
     case OP_F32_LOAD: return "f32.load";

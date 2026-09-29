@@ -358,6 +358,9 @@ static void opcode_pins(void) {
         { OP_I32_TRUNC_SAT_F64, 0xFC, 0x02 },
         { OP_I64_TRUNC_SAT_F32, 0xFC, 0x04 },
         { OP_I64_TRUNC_SAT_F64, 0xFC, 0x06 },
+        { OP_I32_LOAD16_S, 0x00, 0x2E },
+        { OP_I32_LOAD16_U, 0x00, 0x2F },
+        { OP_I32_STORE16, 0x00, 0x3B },
         { OP_MEMORY_GROW, 0x00, 0x40 },
         { OP_CALL_INDIRECT, 0x00, 0x11 },
     };

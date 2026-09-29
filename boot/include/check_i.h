@@ -27,6 +27,7 @@ typedef struct Sem {
     VariantDef *variant;// resolved enum variant (patterns, ctors)
     Node *enum_decl;    // the owning enum of a resolved variant
     bool local;         // resolved to a local binding
+    bool builtin_len;   // the len() builtin (a buffer operand)
     struct Local *loc;  // the local (locals + captures)
 } Sem;
 

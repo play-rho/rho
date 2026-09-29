@@ -16,7 +16,7 @@ typedef struct Frame {
     usize scope_base;   // scopes open at entry (break/continue unwind)
 } Frame;
 
-typedef struct ScopeEnt { Local *loc; u32 slot; bool rc; } ScopeEnt;
+typedef struct ScopeEnt { Local *loc; u32 slot; Ty *ty; } ScopeEnt;
 typedef struct Scope { ScopeEnt *ents; Node **defers; } Scope;
 
 typedef struct Layout {
@@ -100,6 +100,26 @@ void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty);
 
 u32 pool_add(Em *em, const char *bytes, usize len);
 
+// ---- shared low-level (emit.c) ------------------------------------------------------
+
+void emit_panic(Em *em, const char *msg);
+void emit_narrow_wrap(Em *em, Ty *t);   // narrow-lane wrap (int law)
+
+// ---- the string/slice layer (emit_str.c) --------------------------------------------
+
+bool ty_is_buf(Ty *t);                  // string or []T
+void emit_value_release(Em *em, Ty *t, u32 slot);
+void emit_discard_value(Em *em, Ty *t); // a stack-top value dies
+void emit_index(Em *em, Node *n);
+void emit_slice(Em *em, Node *n);
+void emit_make(Em *em, Node *n);
+void emit_slice_lit(Em *em, Node *n);
+void emit_pair_eq(Em *em, Node *n, bool ne);
+void emit_concat(Em *em, Node *n);
+void emit_append_stmt(Em *em, Local *loc, Node *tail);
+void emit_index_store(Em *em, Node *lhs, Node *rhs);
+void emit_index_store_target(Em *em, Node *lhs);
+
 // ---- the enum layer (emit_enum.c) -------------------------------------------------
 //
 // Enum values are uniform slot rows [tag: i32, payload slots...] in
@@ -118,5 +138,6 @@ void emit_match(Em *em, Node *n, bool want_value);
 void emit_q(Em *em, Node *n);                       // e? propagation
 void emit_enum_eq(Em *em, Node *n, bool ne);        // == / != slotwise
 bool emit_enum_as_tag(Em *em, Node *n);             // enum as i32 (tag)
+void emit_enum_row_release(Em *em, Ty *inst, u32 base);   // managed payload slots
 
 #endif

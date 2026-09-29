@@ -269,6 +269,37 @@ static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs, Ty *want) {
 Ty *ck_call(Ck *c, Node *e, Ty *want) {
     (void)want;
     Sem *s = sem_of(e);
+    // the len() builtin: one buffer operand, usize result
+    {
+        Node *recv0 = NULL;
+        bool is_len = false;
+        if (e->kind == ND_CALL && e->u.call.callee->kind == ND_PATH
+            && ALEN(e->u.call.callee->u.path.segs) == 1
+            && sym_eq(e->u.call.callee->u.path.segs[0], intern("len")))
+            is_len = true;
+        if (e->kind == ND_METHOD
+            && sym_eq(e->u.method.name, intern("len")))
+            is_len = true;
+        if (is_len) {
+            usize na = e->kind == ND_CALL ? ALEN(e->u.call.args)
+                                          : ALEN(e->u.method.args);
+            if (na != 1) {
+                diag_err(e->span, "len takes exactly one operand");
+                return sem_set(e, ty_err())->ty;
+            }
+            recv0 = e->kind == ND_CALL ? e->u.call.args[0]
+                                       : e->u.method.args[0];
+            Ty *t = ck_expr(c, recv0, NULL);
+            if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+            if (t->kind != TY_STRING && t->kind != TY_SLICE) {
+                diag_err(e->span, "len applies to string or slice, "
+                         "got '%s'", ty_fmt(t));
+                return sem_set(e, ty_err())->ty;
+            }
+            s->builtin_len = true;
+            return sem_set(e, ty_new(TY_USIZE))->ty;
+        }
+    }
     if (e->kind == ND_CALL) {
         Node *callee = e->u.call.callee;
         if (callee->kind == ND_PATH) {

@@ -169,6 +169,19 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
         if (!fold_expr(c, e->u.binary.l, &l, ty_ctx)) return false;
         if (!fold_expr(c, e->u.binary.r, &r, ty_ctx)) return false;
         if (l.kind == CV_STR && r.kind == CV_STR
+            && e->u.binary.op == OP_ADD) {
+            // literal + folds (the pool fold is emit-side; the fold
+            // here serves const initializers)
+            usize nl = l.slen + r.slen;
+            char *j = arena_alloc(g_ar, nl ? nl : 1, 8);
+            memcpy(j, l.s, l.slen);
+            memcpy(j + l.slen, r.s, r.slen);
+            out->kind = CV_STR;
+            out->s = j;
+            out->slen = nl;
+            return true;
+        }
+        if (l.kind == CV_STR && r.kind == CV_STR
             && e->u.binary.op == OP_EQ) {
             out->kind = CV_BOOL;
             out->b = l.slen == r.slen && memcmp(l.s, r.s, l.slen) == 0;

@@ -788,11 +788,159 @@ static void int_width_law(void) {
         "  return 0;\n"
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 5);
-    // string + refuses cleanly until B7.3 (no silent i32 garbage)
+    // string + concatenates (B7.3): fresh counted blocks
     code = run_prog(
-        "fn main() -> i32 { let s = \"a\" + \"b\"; return 0; }\n",
+        "fn main() -> i32 { let s = \"a\" + \"b\"; "
+        "if s == \"ab\" && len(s) == 2 { return 1; } return 0; }\n",
         NULL, out, sizeof out, &len);
     t_eq_i64(code, 1);
+}
+
+// B7.3: strings & slices — counted buffer values, concat chains,
+// the amortized append, len/indexing/slicing with bounds panics,
+// make (both forms), slice literals, content equality, and the
+// counting law over buffer-typed values (struct fields included).
+static void strings_and_slices(void) {
+    char out[160];
+    usize len = 0;
+    // concat: pairwise, chains, all-literal pool fold
+    int code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let a = \"a\" + \"b\";\n"
+        "  if a == \"ab\" && len(a) == 2 { return 1; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+    code = run_prog(
+        "fn mk() -> string { return \"b\"; }\n"
+        "fn main() -> i32 {\n"
+        "  let b = \"x\" + mk() + \"y\" + \"z\";\n"
+        "  if b == \"xbyz\" && len(b) == 4 { return 2; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 2);
+    // the amortized append: both statement shapes grow a buffer
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut s = \"\";\n"
+        "  let mut i = 0;\n"
+        "  while i < 100 { s += \"xy\"; i += 1; }\n"
+        "  if len(s) != 200 { return 1; }\n"
+        "  if s[0] != 120 || s[199] != 121 { return 2; }\n"
+        "  return 3;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 3);
+    code = run_prog(
+        "fn build(tag: string) -> string { return \"[\" + tag + \"]\"; }\n"
+        "fn main() -> i32 {\n"
+        "  let mut s = \"\";\n"
+        "  let mut i = 0;\n"
+        "  while i < 500 { s = s + build(\"mid\"); i += 1; }\n"
+        "  if len(s) != 2500 { return 1; }\n"
+        "  if s[0] != 91 || s[2499] != 93 { return 2; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    // byte indexing and slicing with the bounds panics
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let s = \"abcdef\";\n"
+        "  let sub = s[1..4];\n"
+        "  if s[0] == 97 && len(sub) == 3 && sub[2] == 100 { return 4; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 4);
+    code = run_prog(
+        "fn main() -> i32 { let s = \"abc\"; return s[3] as i32; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 101);
+    code = run_prog(
+        "fn main() -> i32 { let s = \"abc\"; let t = s[2..1]; return 0; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 101);
+    // open-ended slicing
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let s = \"abcdef\";\n"
+        "  if s[..2] == \"ab\" && s[4..] == \"ef\" && s[..] == s { return 5; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 5);
+    // make: the zeroed form (zero-safe) and the filled form (shared)
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let xs = make([]i32, 3, 7);\n"
+        "  let ys = make([]i32, 2);\n"
+        "  let zs = [1, 2, 3];\n"
+        "  let mut sum = 0;\n"
+        "  let mut i: usize = 0;\n"
+        "  while i < len(xs) { sum += xs[i]; i += 1; }\n"
+        "  if ys[0] != 0 || ys[1] != 0 { return 1; }\n"
+        "  if zs[0] + zs[1] + zs[2] != 6 { return 2; }\n"
+        "  if len(zs) != 3 { return 3; }\n"
+        "  return sum;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 21);
+    // element stores through indices; compound assigns
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut xs = make([]i32, 3, 7);\n"
+        "  xs[1] = 40;\n"
+        "  xs[2] += 2;\n"
+        "  return xs[0] + xs[1] + xs[2];\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 56);
+    // zeroed make over a non-zero-safe element refuses (spec 1.3)
+    code = run_prog(
+        "struct P { x: i32 }\n"
+        "fn main() -> i32 { let xs = make([]P, 2); return 0; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+    // slices of slices: contents and element widths
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let xs = [10, 20, 30, 40];\n"
+        "  let ys = xs[1..3];\n"
+        "  if len(ys) == 2 && ys[0] == 20 && ys[1] == 30 { return 6; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 6);
+    // content == across equal/different buffers and literals
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let a = \"ab\" + \"cd\";\n"
+        "  let b = \"abc\" + \"d\";\n"
+        "  if a == b && a == \"abcd\" && !(a != b) { return 7; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 7);
+    // struct fields of string type: walkers release them at death
+    code = run_prog(
+        "struct Named { name: string, n: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  while i < 5000 {\n"
+        "    let p = Named { name: \"hey\" + \"you\", n: i };\n"
+        "    if len(p.name) != 6 { return 1; }\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    // managed slice elements refuse cleanly until B7.5
+    code = run_prog(
+        "struct P { x: i32 }\n"
+        "fn main() -> i32 { let xs = [P { x: 1 }]; return 0; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+    // printf over a concatenated value (the +1 releases after write)
+    code = run_prog(
+        "fn main() {\n"
+        "  printf(\"{} {}\\n\", \"a\" + \"b\", len(\"abc\"));\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "ab 3\n");
 }
 
 static void build_determinism(void) {
@@ -936,6 +1084,7 @@ static Test tests[] = {
     { "structs_and_rc", structs_and_rc },
     { "enums_and_match", enums_and_match },
     { "int_width_law", int_width_law },
+    { "strings_and_slices", strings_and_slices },
     { "printf_routing", printf_routing },
     { "as_conversions", as_conversions },
     { "build_determinism", build_determinism },

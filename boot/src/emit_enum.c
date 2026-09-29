@@ -537,13 +537,9 @@ void emit_match(Em *em, Node *n, bool want_value) {
                 // statement match: arm values are discarded (unit is
                 // always discardable; other kinds drop per width)
                 emit_expr(em, arm->u.arm.body);
-                Ty *bt = sem_of(arm->u.arm.body)
-                         ? sem_of(arm->u.arm.body)->ty : NULL;
-                if (bt && bt->kind != TY_UNIT && bt->kind != TY_ERR) {
-                    if (ty_is_rc(em, bt)) e(em, OP_CALL, k_ids.release);
-                    else for (int k = 0; k < slots_of_ty(em, bt); k++)
-                        e(em, OP_DROP, 0);
-                }
+                emit_discard_value(em, sem_of(arm->u.arm.body)
+                                          ? sem_of(arm->u.arm.body)->ty
+                                          : NULL);
             }
         }
         emit_cleanup(em, arm_scope + 1);
@@ -556,6 +552,7 @@ void emit_match(Em *em, Node *n, bool want_value) {
     e(em, OP_UNREACHABLE, 0);            // exhaustiveness (the checker)
     e(em, OP_END, 0);
     frame_close(em);
+    emit_value_release(em, st, sb);      // the scrutinee's +1 dies here
     if (multi) {
         u32 rn;
         (void)payload_lanes(em, rt, &rn);
@@ -674,6 +671,56 @@ bool emit_enum_as_tag(Em *em, Node *n) {
     for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, b + k - 1);
     e(em, OP_LOCAL_GET, b);              // the tag slot (payload stays parked)
     return true;
+}
+
+// Release the managed payload slots of an enum row parked at base:
+// tag dispatch per variant carrying buffers (inline mini-walker; the
+// full engine rides B7.5). Values whose lanes are all unmanaged
+// release nothing.
+void emit_enum_row_release(Em *em, Ty *inst, u32 base) {
+    Node *decl = enum_decl_of(em, inst);
+    if (!decl) return;
+    ELayout *E = elayout_of(em, inst, NULL);
+    if (!E) return;
+    bool any = false;
+    for (usize vi = 0; vi < ALEN(decl->u.enum_.variants); vi++) {
+        VariantDef *v = &decl->u.enum_.variants[vi];
+        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                  : v->form == 2 ? ALEN(v->fields) : 0;
+        for (usize k = 0; k < nf; k++)
+            if (ty_is_buf(E->vtys[vi][k])) any = true;
+    }
+    if (!any) return;
+    for (usize vi = 0; vi < ALEN(decl->u.enum_.variants); vi++) {
+        VariantDef *v = &decl->u.enum_.variants[vi];
+        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                  : v->form == 2 ? ALEN(v->fields) : 0;
+        bool has = false;
+        for (usize k = 0; k < nf; k++)
+            if (ty_is_buf(E->vtys[vi][k])) has = true;
+        if (!has) continue;
+        e(em, OP_LOCAL_GET, base);
+        e(em, OP_I32_CONST, variant_index(decl, v));
+        e(em, OP_I32_EQ, 0);
+        ebtv(em, OP_IF);
+        frame_open(em, 2, SYM_NONE);
+        u32 off = 1;
+        for (usize k = 0; k < nf; k++) {
+            Ty *ft = E->vtys[vi][k];
+            if (ty_is_buf(ft)) {
+                // the row's slot lane may be wider than the payload's
+                // own (a unified i64 slot holding a parked ptr)
+                e(em, OP_LOCAL_GET, base + off);
+                emit_lane_conv(em, E->lanes[off], VT_I32);
+                e(em, OP_CALL, k_ids.srelease);
+            }
+            u32 ln;
+            (void)payload_lanes(em, ft, &ln);
+            off += ln;
+        }
+        e(em, OP_END, 0);
+        frame_close(em);
+    }
 }
 
 // lane byte width (struct-field sizing in emit.c)

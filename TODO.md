@@ -336,7 +336,7 @@ units), split so no file exceeds 2000 lines.
       and converts payload slots to the payload's own lanes on the
       success path. Mixed float/int payload slots refuse `==` (B7.5
       dispatch); managed payloads refuse cleanly until walkers.
-- [ ] **B7.3** Emitter IV — slices & strings: `make` (both forms;
+- [~] **B7.3** Emitter IV — slices & strings: `make` (both forms;
       the zeroed form requires a **zero-safe element type**, the
       filled form takes any `T` — shared, not cloned — spec
       §1.3), len, indexing (bounds panic), slicing (open ends), `[]T`
@@ -692,6 +692,36 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-29 (B7.3 part 1 — strings & slices as counted values):
+  string/slice values are (data_ptr, len) pairs over counted blocks
+  (header at data-24: rc/wrc/walker/size/len/cap); literals stay in
+  the pool and the kernel's retain/release guard no-ops below the
+  heap base; k.sretain/k.srelease shift data pointers to the header.
+  Landed: the kernel buffer family (buf_alloc/buf_fill/strcat2/
+  append/slice_copy, all kerneltest-pinned incl. the in-place
+  append), the counting law extended to buffers (path reads retain
+  between the pair's pushes, struct walkers release buf fields,
+  scope cleanup is kind-aware, match scrutinees and printf args
+  release their +1s, path assignment retires the old binding — a
+  B7.1-era leak), len/index/slice/make (both forms)/literals/content
+  == with bounds panics, byte semantics, element stores incl.
+  compound assigns, concat with left-spine flattening (one block +
+  N fills; all-literal chains fold into the pool; constfold joins
+  literal + for const inits), and the amortized append for both
+  statement shapes (s += e, s = s + e) writing in place when
+  heap-resident, rc==1, and within cap — the loop idiom is
+  O(total). ALSO FIXED: a B6.2 allocator bug — class_of indexed the
+  u32 size-class table by idx*2 (half-word reads), so every
+  allocation took class 1 (24 bytes) and neighboring blocks
+  collided; buffers made it visible (struct churn had survived by
+  luck). Managed slice/enum elements (make-fill, literals, slicing,
+  stores, ==) refuse cleanly until B7.5's walkers. format() and the
+  sprint float variants remain for B7.3 part 2. 1313 checks green;
+  corpus 37 pass / 68 later-wave / 5 explained (006 no oracle, 025 +
+  054 float-text law, 092 old-project SHARED-view slicing law vs
+  our spec's fresh owning copy, 094 partial-printf segments — our
+  law keeps them).
 
 - 2026-09-29 (integer width/signedness law — corpus-driven fixup
   over B5.1/B6.3): narrow lanes (i8/i16/u8/u16) now wrap at their

@@ -162,7 +162,7 @@ static void emit_fd_write_pair(Em *em, int fd, u32 iov, u32 nwr) {
 
 // ---- panic --------------------------------------------------------------------------
 
-static void emit_panic(Em *em, const char *msg) {
+void emit_panic(Em *em, const char *msg) {
     u32 off = pool_add(em, msg, strlen(msg));
     e(em, OP_I32_CONST, POOL_BASE + off);
     e(em, OP_I32_CONST, strlen(msg));
@@ -332,8 +332,13 @@ void scope_push(Em *em) {
 }
 
 void scope_track(Em *em, Local *loc, u32 slot, bool rc) {
-    if (!rc) return;
-    ScopeEnt se = { .loc = loc, .slot = slot, .rc = rc };
+    // rc callers (struct refs) track; buffer and enum-row locals
+    // track too — release is kind-aware at cleanup time
+    if (!rc && !ty_is_buf(loc->ty)
+        && !(loc->ty && loc->ty->kind == TY_APP)) return;
+    if (!rc && loc->ty && loc->ty->kind == TY_APP
+        && !enum_decl_of(em, loc->ty)) return;   // plain struct refs
+    ScopeEnt se = { .loc = loc, .slot = slot, .ty = loc->ty };
     APUSH(em->scopes[em->nscopes - 1].ents, se);
 }
 
@@ -342,11 +347,6 @@ void scope_defer(Em *em, Node *d) {
 }
 
 // release one tracked slot
-static void emit_release_slot(Em *em, u32 slot) {
-    e(em, OP_LOCAL_GET, slot);
-    e(em, OP_CALL, k_ids.release);
-}
-
 // unwind: defers LIFO + slot releases, innermost first, down to (and
 // including) scope index `down_to`. The scope stack is restored —
 // return/break paths are one EMIT-time walk among several (the
@@ -362,7 +362,7 @@ void emit_cleanup(Em *em, usize down_to) {
         }
         for (usize i = 0; i < ALEN(sc->ents); i++) {
             ScopeEnt *se = &sc->ents[ALEN(sc->ents) - 1 - i];
-            emit_release_slot(em, se->slot);
+            emit_value_release(em, se->ty, se->slot);
         }
         em->nscopes--;
     }
@@ -469,7 +469,7 @@ static bool ty_is_unsigned(Ty *t) {
 // Narrow lanes hold width-truncated values: wrap the 32-bit lane back
 // into range after any widening op (idempotent for in-range values).
 // Signed kinds sign-extend into the lane; unsigned kinds zero-extend.
-static void emit_narrow_wrap(Em *em, Ty *t) {
+void emit_narrow_wrap(Em *em, Ty *t) {
     u32 bits = ty_int_bits(t);
     if (!bits) return;
     if (ty_is_unsigned(t)) {
@@ -612,10 +612,19 @@ static void emit_printf(Em *em, Node *call, bool err) {
                 emit_expr(em, arg);
                 e(em, OP_CALL, k_ids.print_u64);
                 break;
-            case TY_STRING:
+            case TY_STRING: {
                 emit_expr(em, arg);
+                u32 lp = new_slot(em, ty_new(TY_I32));
+                u32 ll = new_slot(em, ty_new(TY_I32));
+                e(em, OP_LOCAL_SET, ll);
+                e(em, OP_LOCAL_SET, lp);
+                e(em, OP_LOCAL_GET, lp);
+                e(em, OP_LOCAL_GET, ll);
                 emit_fd_write_pair(em, fd, iov, 1820);
+                e(em, OP_LOCAL_GET, lp);
+                e(em, OP_CALL, k_ids.srelease);
                 break;
+            }
             case TY_F64:
                 e(em, OP_I32_CONST, (u64)fd);
                 emit_expr(em, arg);
@@ -649,6 +658,17 @@ static void emit_printf(Em *em, Node *call, bool err) {
 
 static void emit_call(Em *em, Node *n) {
     Sem *s = sem_of(n);
+    if (s && s->builtin_len) {
+        // len(e): the pair's len lane; the operand's +1 releases
+        Node *recv = n->kind == ND_CALL
+                     ? n->u.call.args[0] : n->u.method.args[0];
+        u32 b = new_slots_for(em, sem_of(recv)->ty);
+        emit_expr(em, recv);
+        emit_store_local(em, b, sem_of(recv)->ty);
+        e(em, OP_LOCAL_GET, b + 1);
+        emit_value_release(em, sem_of(recv)->ty, b);
+        return;
+    }
     if (s && s->variant) {   // variant ctor: tag + payload, not a call
         emit_variant_ctor(em, n, s);
         return;
@@ -750,6 +770,13 @@ void emit_expr(Em *em, Node *n) {
             return;
         }
         u32 base = slot_of(em, s->loc);
+        if (ty_is_buf(s->loc->ty)) {
+            // a buffer binding: retain runs between ptr and len
+            e(em, OP_LOCAL_GET, base);
+            e(em, OP_CALL, k_ids.sretain);
+            e(em, OP_LOCAL_GET, base + 1);
+            return;
+        }
         e(em, OP_LOCAL_GET, base);
         int nsl = slots_of_ty(em, s->loc->ty);
         for (int k = 1; k < nsl; k++) e(em, OP_LOCAL_GET, base + k);
@@ -781,10 +808,14 @@ void emit_expr(Em *em, Node *n) {
             }
         }
         Ty *lt = sem_of(n->u.binary.l) ? sem_of(n->u.binary.l)->ty : NULL;
-        // strings/slices: + is concat — B7.3 mints the counted blocks
-        if (op == OP_ADD && ty_is_pair(lt)) {
-            diag_err(n->span, "string/slice concatenation rides B7.3");
-            em->bad = true;
+        // buffers: + concatenates (a fresh counted block)
+        if (op == OP_ADD && ty_is_buf(lt)) {
+            emit_concat(em, n);
+            return;
+        }
+        // buffers: content equality through k.strequal
+        if ((op == OP_EQ || op == OP_NE) && ty_is_buf(lt)) {
+            emit_pair_eq(em, n, op == OP_NE);
             return;
         }
         emit_expr(em, n->u.binary.l);
@@ -983,7 +1014,14 @@ void emit_expr(Em *em, Node *n) {
                 e(em, row_load_op(fl[k - 1]), 0);
                 e(em, OP_LOCAL_SET, b + k - 1);
             }
-            for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b + k);
+            if (ty_is_buf(fs->ty) && ln == 2) {
+                // a buffer field: retain between the pair's pushes
+                e(em, OP_LOCAL_GET, b);
+                e(em, OP_CALL, k_ids.sretain);
+                e(em, OP_LOCAL_GET, b + 1);
+            } else {
+                for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b + k);
+            }
         } else {
             e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off); e(em, OP_I32_ADD, 0);
             switch (fs->ty->kind) {
@@ -1005,6 +1043,18 @@ void emit_expr(Em *em, Node *n) {
         return;
     case ND_Q:
         emit_q(em, n);
+        return;
+    case ND_INDEX:
+        emit_index(em, n);
+        return;
+    case ND_SLICE:
+        emit_slice(em, n);
+        return;
+    case ND_MAKE:
+        emit_make(em, n);
+        return;
+    case ND_SLICE_LIT:
+        emit_slice_lit(em, n);
         return;
     case ND_PANIC: {
         // the divergence expression: message (string pair) then the
@@ -1081,13 +1131,16 @@ static void emit_assign_target(Em *em, Node *lhs) {
         if (!s || !s->loc) return;
         u32 base = slot_of(em, s->loc);
         Ty *ty = s->loc->ty;
-        if (ty_is_pair(ty)) {
-            // value stack: [ptr, len]
-            e(em, OP_LOCAL_SET, base + 1);
-            e(em, OP_LOCAL_SET, base);
-        } else {
-            e(em, OP_LOCAL_SET, base);
-        }
+        // the old binding's +1 dies (before the new value parks; a
+        // self-assign's rhs already hold its own +1, so this is safe)
+        emit_value_release(em, ty, base);
+        int nsl = slots_of_ty(em, ty);
+        for (int k = nsl - 1; k >= 0; k--) e(em, OP_LOCAL_SET, base + k);
+        return;
+    }
+    if (lhs->kind == ND_INDEX) {
+        // s[i] = v rides the bounds-checked element store
+        emit_index_store_target(em, lhs);
         return;
     }
     if (lhs->kind == ND_FIELD) {
@@ -1118,12 +1171,13 @@ static void emit_assign_target(Em *em, Node *lhs) {
         emit_expr(em, lhs->u.field.recv);
         u32 p = new_slot(em, ty_new(TY_I32));
         e(em, OP_LOCAL_SET, p);
-        // rc overwrite: release the old, store the new (the +1
+        // managed overwrite: release the old, store the new (the +1
         // ownership moves into the field)
-        if (ft && ty_is_rc(em, ft)) {
+        if (ft && (ty_is_rc(em, ft) || ty_is_buf(ft))) {
             e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
             e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
-            e(em, OP_CALL, k_ids.release);
+            e(em, OP_CALL, ty_is_buf(ft) ? k_ids.srelease
+                                         : k_ids.release);
         }
         if (ft && slots_of_ty(em, ft) > 1) {
             emit_row_store(em, p, off, v, ft);
@@ -1170,6 +1224,36 @@ void emit_stmt(Em *em, Node *n) {
         return;
     }
     case ND_ASSIGN: {
+        // the append fast paths: `s += e` and the single-tail
+        // `s = s + e` (spec §8) write in place through k.append
+        {
+            Sem *ls = sem_of(n->u.assign.lhs);
+            Ty *lty = ls ? ls->ty : NULL;
+            bool shape_compound = !n->u.assign.plain
+                                  && n->u.assign.op == OP_ADD
+                                  && ty_is_buf(lty);
+            bool shape_plain = n->u.assign.plain
+                               && n->u.assign.rhs->kind == ND_BINARY
+                               && n->u.assign.rhs->u.binary.op == OP_ADD
+                               && ty_is_buf(lty);
+            if (shape_compound || shape_plain) {
+                Local *loc = ls && ls->local ? ls->loc : NULL;
+                Node *tail = shape_compound
+                             ? n->u.assign.rhs
+                             : NULL;
+                if (shape_plain) {
+                    Node *l2 = n->u.assign.rhs->u.binary.l;
+                    Sem *l2s = l2->kind == ND_PATH ? sem_of(l2) : NULL;
+                    if (l2s && l2s->local && l2s->loc == loc
+                        && ty_is_buf(sem_of(l2)->ty))
+                        tail = n->u.assign.rhs->u.binary.r;
+                }
+                if (loc && tail) {
+                    emit_append_stmt(em, loc, tail);
+                    return;
+                }
+            }
+        }
         if (n->u.assign.plain) {
             emit_expr(em, n->u.assign.rhs);
         } else {
@@ -1177,13 +1261,14 @@ void emit_stmt(Em *em, Node *n) {
             Sem *ls = sem_of(n->u.assign.lhs);
             Ty *lty = ls ? ls->ty : NULL;
             ValType lane = lane_of(lty);
-            if (n->u.assign.op == OP_ADD && ty_is_pair(lty)) {
-                diag_err(n->span, "string/slice concatenation rides B7.3");
+            emit_lhs_load(em, n->u.assign.lhs);
+            emit_expr(em, n->u.assign.rhs);
+            if (ty_is_pair(lty)) {   // buf compound non-ADD: refuse
+                diag_err(n->span, "this compound assignment does not "
+                         "apply to buffers");
                 em->bad = true;
                 return;
             }
-            emit_lhs_load(em, n->u.assign.lhs);
-            emit_expr(em, n->u.assign.rhs);
             bool int_lane = lane == VT_I32 || lane == VT_I64;
             bool uns = ty_is_unsigned(lty);
             if (int_lane && (n->u.assign.op == OP_DIV
@@ -1214,19 +1299,9 @@ void emit_stmt(Em *em, Node *n) {
     }
     case ND_EXPR_STMT:
         emit_expr(em, n->u.expr1);
-        // value discarded: drop per value width; rc temps release
-        {
-            Sem *s = sem_of(n->u.expr1);
-            Ty *t = s ? s->ty : NULL;
-            if (t && t->kind != TY_UNIT && t->kind != TY_ERR) {
-                if (ty_is_rc(em, t)) {
-                    e(em, OP_CALL, k_ids.release);
-                } else {
-                    int nsl2 = slots_of_ty(em, t);
-                    for (int k = 0; k < nsl2; k++) e(em, OP_DROP, 0);
-                }
-            }
-        }
+        // value discarded: drop per value width; managed release
+        emit_discard_value(em, sem_of(n->u.expr1)
+                                  ? sem_of(n->u.expr1)->ty : NULL);
         return;
     case ND_IF: {
         // comptime pruning rides the checker's liveness mark
@@ -1563,12 +1638,13 @@ WModule *emit_program(ModGraph *g) {
             // strings/slices join when B7.3 mints counted blocks)
             for (usize fi = 0; fi < ALEN(L->decl->u.struct_.fields); fi++) {
                 Ty *ft = L->decl->u.struct_.fields[fi].ty;
-                if (!ty_is_rc(&em, ft)) continue;
+                if (!ty_is_rc(&em, ft) && !ty_is_buf(ft)) continue;
                 e(&em, OP_LOCAL_GET, 0);
                 e(&em, OP_I32_CONST, L->offs[fi]);
                 e(&em, OP_I32_ADD, 0);
                 e(&em, OP_I32_LOAD, 0);
-                e(&em, OP_CALL, k_ids.release);
+                e(&em, OP_CALL, ty_is_buf(ft) ? k_ids.srelease
+                                              : k_ids.release);
             }
             e(&em, OP_END, 0);
             em.m->funcs[wf.idx - ALEN(em.m->imports)].code = em.code;
