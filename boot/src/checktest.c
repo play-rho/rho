@@ -487,6 +487,113 @@ static void binder_laws(void) {
                 "the pattern gives");
 }
 
+
+// ---- B4.4: traits, satisfaction, operator laws, generics -------------------------
+
+static void satisfaction_law(void) {
+    Ck *ck = build_inner("sat-ok",
+        "trait Speak {\n"
+        "  fn word(self) -> string,\n"
+        "  fn loud(self) -> string { return self.word(); },\n"
+        "}\n"
+        "struct Dog { n: u32 }\n"
+        "impl Speak for Dog {\n"
+        "  fn word(self) -> string { return \"woof\"; }\n"
+        "}\n"
+        "fn main() { return; }\n");
+    T_CHECK(ck != NULL);   // default body resolves; coverage total
+    expect_fail("sat-missing",
+        "trait T1 { fn a(self) -> i32, }\n"
+        "struct S { }\n"
+        "impl T1 for S { }\nfn main() { return; }\n",
+                "impl is missing 'a'");
+    expect_fail("sat-notrait",
+        "struct S { }\nstruct T1 { }\n"
+        "impl T1 for S { }\nfn main() { return; }\n",
+                "is not a visible trait");
+    expect_fail("sat-twice",
+        "trait T1 { fn a(self) -> i32, }\n"
+        "struct S { }\n"
+        "impl T1 for S { fn a(self) -> i32 { return 0; } }\n"
+        "impl T1 for S { fn a(self) -> i32 { return 1; } }\n"
+        "fn main() { return; }\n",
+                "second impl");
+    expect_fail("seal-user-trait",
+        "trait Fake { fn eq(self, other: Self) -> bool, }\n"
+        "fn main() { return; }\n",
+                "sealed to the prelude");
+}
+
+static void operator_trait_laws(void) {
+    Ck *ck = build_inner("op-ok",
+        "struct Bad { s: []i32 }\n"
+        "impl Eq for Bad { fn eq(self, o: Self) -> bool { return true; } }\n"
+        "fn main() {\n"
+        "  let a = Bad { s: [1] };\n"
+        "  let b = Bad { s: [1] };\n"
+        "  if a == b { return; }\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);   // the impl replaces the disabled default
+    // the home-module law: an impl of Eq for another module's type
+    snprintf(tree, sizeof tree, "/tmp/rho-checktest-op-home");
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
+    system(cmd);
+    wf("evil.rho",
+       "use other.Q;\n"
+       "impl Eq for Q { fn eq(self, o: Self) -> bool { return true; } }\n"
+       "fn main() { return; }\n");
+    wf("other.rho", "pub struct Q { v: u32 }\n");
+    {
+        static char cap[4096];
+        diag_reset();
+        diag_set_sink(cap, sizeof cap);
+        ModGraph *g = mods_load(arena_sprintf(g_ar, "%s/evil.rho", tree));
+        if (g->ok) check_graph(g);
+        t_ok(strstr(cap, "live in the target's home module") != NULL,
+             "home-module law missing in:\n%s", cap);
+    }
+    expect_fail("op-ord-needs-eq",
+        "struct S { v: u32 }\n"
+        "impl Ord for S { fn lt(self, o: Self) -> bool { return self.v < o.v; } }\n"
+        "fn main() { return; }\n",
+                "impl Ord requires impl Eq");
+    // builtin targets cannot even be written (impltype := ident) — the
+    // grammar itself is the dead door; the message names it
+    expect_fail("op-builtin",
+        "impl Eq for i32 { fn eq(self, o: Self) -> bool { return true; } }\n"
+        "fn main() { return; }\n",
+                "expected an impl target type");
+}
+
+static void generics_basic(void) {
+    Ck *ck = build_inner("gen-ok",
+        "fn id[T](x: T) -> T { return x; }\n"
+        "fn pick[T](c: bool, a: T, b: T) -> T {\n"
+        "  return if c { a } else { b };\n"
+        "}\n"
+        "struct Pair[A, B] { a: A, b: B }\n"
+        "fn main() {\n"
+        "  let x = id(5);\n"
+        "  let y = id(\"s\");\n"
+        "  let z = pick(true, 1, 2);\n"
+        "  let p = Pair { a: 1, b: \"two\" };\n"
+        "  let q = x + z;\n"
+        "  return;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    expect_fail("gen-arity",
+        "struct Pair[A, B] { a: A, b: B }\n"
+        "fn f(p: Pair[i32]) { return; }\nfn main() { return; }\n",
+                "takes 2 type argument(s)");
+    expect_fail("gen-bound",
+        "fn show[T: Show](x: T) -> string { return x.to_str(); }\n"
+        "struct Q { v: u32 }\n"
+        "fn main() { let s = show(Q { v: 1 }); return; }\n",
+                "does not satisfy 'Show'");
+}
+
 static Test tests[] = {
     { "prelude_identity", prelude_identity },
     { "duplicate_type_refused", duplicate_type_refused },
@@ -508,6 +615,9 @@ static Test tests[] = {
     { "captures_law", captures_law },
     { "exhaustiveness_law", exhaustiveness_law },
     { "binder_laws", binder_laws },
+    { "satisfaction_law", satisfaction_law },
+    { "operator_trait_laws", operator_trait_laws },
+    { "generics_basic", generics_basic },
     { 0, 0 },
 };
 

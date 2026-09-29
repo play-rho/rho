@@ -9,6 +9,8 @@
 #include "driver.h"
 #include "diag.h"
 #include "parse.h"
+#include "mods.h"
+#include "check.h"
 
 #include <errno.h>
 
@@ -59,12 +61,22 @@ int drv_build(const Cli *c) { (void)c; return not_yet("build", "the pipeline lan
 int drv_run(const Cli *c)   { (void)c; return not_yet("run",   "the pipeline lands with B6.3"); }
 
 int drv_check(const Cli *c) {
-    if (!c->flag_ast) return not_yet("check", "the checker lands with B4");
-    ParsedFile *pf = parse_path(c);
-    if (!pf) return diag_usage_hit() ? 2 : 1;
-    const char *dump = dump_file(pf);
-    fputs(dump, stdout);
-    return pf->ok && diag_errors() == 0 ? 0 : 1;
+    if (c->flag_ast) {
+        ParsedFile *pf = parse_path(c);
+        if (!pf) return diag_usage_hit() ? 2 : 1;
+        const char *dump = dump_file(pf);
+        fputs(dump, stdout);
+        return pf->ok && diag_errors() == 0 ? 0 : 1;
+    }
+    // the full check: load the module graph and run the checker
+    const char *path = c->paths[0];
+    char *raw = load_source(path);
+    if (!raw) return 2;
+    (void)raw;
+    ModGraph *g = mods_load(path);
+    if (!g->ok) return diag_usage_hit() ? 2 : 1;
+    if (!check_graph(g)) return 1;
+    return 0;
 }
 
 int drv_fmt(const Cli *c)   { (void)c; return not_yet("fmt",   "the printer lands with B8.1"); }

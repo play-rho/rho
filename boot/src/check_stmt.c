@@ -80,10 +80,12 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                                bool *arg_mut, usize nargs) {
     (void)arg_mut;   // marker pairing is B4.3's law
     Overload *hit = NULL;
+    Subst *hit_subs = NULL;
     usize hits = 0;
     for (usize i = 0; i < ALEN(cands); i++) {
         Node *fn = cands[i].fn;
         if (ALEN(fn->u.fn.params) != nargs) continue;
+        Subst *subs = ck_tvar_subst(c, fn->u.fn.gparams);
         if (fn->u.fn.owner.id && ALEN(fn->u.fn.params) > 0
             && sym_eq(fn->u.fn.params[0].name, intern("self"))) {
             // methods: first param is the receiver, matched by caller
@@ -92,18 +94,28 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
         for (usize a = 0; a < nargs && ok; a++) {
             Ty *t = NULL;
             Param *pa = &fn->u.fn.params[a];
-            Ty *want = pa->ty;
-            if (!arg_matches(c, args[a], want ? want : ty_err(), &t)) ok = false;
+            Ty *want = ck_subst_ty(c, pa->ty, subs);
+            if (!want) want = ty_err();
+            arg_matches(c, args[a], want, &t);
+            // exact equality or tvar unification (generics)
+            if (!ck_unify(want, t, &subs)) ok = false;
             // mut markers pair in both directions (§14)
             bool marked = arg_mut && arg_mut[a];
             if (marked != pa->is_mut) ok = false;
         }
         if (ok) {
             hit = &cands[i];
+            hit_subs = subs;
             hits++;
         }
     }
-    if (hits == 1) return hit;
+    if (hits == 1) {
+        if (ALEN(hit->fn->u.fn.gparams)) {
+            if (!ck_verify_bounds(c, hit->fn, hit_subs, e)) return NULL;
+            ck_instantiate(c, hit->fn, subst_targets(c, hit->fn, hit_subs));
+        }
+        return hit;
+    }
     if (hits == 0) {
         diag_err(e->span, "no overload of '%s' matches the argument types",
                  fn_display_name(cands[0].fn));
@@ -228,6 +240,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             s->fn = hit->fn;
             s->home = hit->home;
             Ty *rt = hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit();
+            rt = ck_subst_ret(c, hit->fn, rt, e);
             return sem_set(e, rt)->ty;
         }
         // any other callee shape: a fn-typed expression
@@ -289,7 +302,9 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             if (!hit) return sem_set(e, ty_err())->ty;
             s->fn = hit->fn;
             s->home = hit->home;
-            return sem_set(e, hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit())->ty;
+            return sem_set(e, ck_subst_ret(c, hit->fn,
+                             hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit(),
+                             e))->ty;
         }
     }
     Ty *rt = ck_expr(c, recv, NULL);
@@ -345,7 +360,9 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     s->fn = hit->fn;
     s->home = hit->home;
     ck_recv_mut_law(c, e->u.method.recv, e, hit->fn);
-    return sem_set(e, hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit())->ty;
+    return sem_set(e, ck_subst_ret(c, hit->fn,
+                     hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit(),
+                     e))->ty;
 }
 
 // ---- patterns: bindings + the B4.3 laws ---------------------------------------------
@@ -1093,4 +1110,23 @@ static void check_exhaustive(Ck *c, Node *e, Ty *sc) {
     diag_err(e->u.match_.scrutinee->span,
              "match on '%s' needs a '_' arm", ty_fmt(sc));
     c->ok = false;
+}
+
+
+// The call's return type with its generic substitutions applied. The
+// bindings ride the instantiation recorded for this call site.
+Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at) {
+    if (!ALEN(fn->u.fn.gparams)) return ret;
+    // recover the bindings by unifying the template params against
+    // the recorded argument types at this site
+    Subst *subs = ck_tvar_subst(c, fn->u.fn.gparams);
+    Node **args = at->kind == ND_CALL ? at->u.call.args : at->u.method.args;
+    usize skip = at->kind == ND_METHOD ? 1 : 0;   // the receiver param
+    for (usize a = 0; a < ALEN(args); a++) {
+        if (a + skip >= ALEN(fn->u.fn.params)) break;
+        Ty *want = ck_subst_ty(c, fn->u.fn.params[a + skip].ty, subs);
+        Sem *as = sem_of(args[a]);
+        if (want) ck_unify(want, as->ty, &subs);
+    }
+    return ck_subst_ty(c, ret, subs);
 }

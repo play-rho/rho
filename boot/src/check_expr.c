@@ -80,6 +80,9 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
             return false;
         }
         if (strcmp(n, "Option") == 0) return true;   // prelude home: clean slots
+        // a visible impl Eq replaces the default entirely (§15)
+        TypeSym *eqts = map_get(c->pre->types, "Eq");
+        if (eqts && ck_satisfies(c, eqts->decl, t, c->cur_mod)) return true;
         // user aggregate: any slice/fn/Result slot disables the default
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
         if (ts && ts->decl->kind == ND_STRUCT) {
@@ -628,6 +631,30 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                          "('%s' is not zero-safe)", sym_str(f->name),
                          ty_fmt(f->ty));
             }
+        }
+        // generic struct: type args from explicit generics or field
+        // unification (Pair { a: 1, b: "two" } is Pair[i32, string])
+        if (ALEN(st->u.struct_.gparams)) {
+            if (e->u.agg.targs) {
+                Ty **as = NULL;
+                for (usize i = 0; i < ALEN(e->u.agg.targs); i++)
+                    APUSH(as, e->u.agg.targs[i]);
+                return sem_set(e, ty_app(st->u.struct_.name, as))->ty;
+            }
+            Subst *subs = ck_tvar_subst(c, st->u.struct_.gparams);
+            for (usize i = 0; i < ALEN(e->u.agg.fvals); i++) {
+                Field *hit = NULL;
+                for (usize k = 0; k < ALEN(st->u.struct_.fields); k++)
+                    if (sym_eq(st->u.struct_.fields[k].name, e->u.agg.fnames[i]))
+                        hit = &st->u.struct_.fields[k];
+                if (!hit) continue;
+                Ty *want = ck_subst_ty(c, hit->ty, subs);
+                Sem *fs = sem_of(e->u.agg.fvals[i]);
+                if (want) ck_unify(want, fs->ty, &subs);
+            }
+            return sem_set(e, ty_app(st->u.struct_.name,
+                                     subst_targets2(c, st->u.struct_.gparams,
+                                                    subs)))->ty;
         }
         return sem_set(e, ty_app(st->u.struct_.name, NULL))->ty;
     }

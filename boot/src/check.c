@@ -190,6 +190,21 @@ TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
         TypeSym *ts = map_get(ms->types, key);
         if (ts) return ts;
     }
+    // item-imported types (use other.Q;)
+    if (from) {
+        Binding *b = map_get(from->imports, key);
+        if (b && b->kind == BIND_ITEM && b->item
+            && (b->item->kind == ND_STRUCT || b->item->kind == ND_ENUM
+                || b->item->kind == ND_TRAIT)) {
+            static TypeSym cache;   // stable storage for the wrapped view
+            TypeSym *ts = arena_alloc(g_ar, sizeof *ts, 16);
+            memset(ts, 0, sizeof *ts);
+            ts->decl = b->item;
+            ts->home = b->home;
+            (void)cache;
+            return ts;
+        }
+    }
     return map_get(c->pre->types, key);
 }
 
@@ -366,22 +381,38 @@ bool module_visible(Ck *c, Module *m) {
     return false;
 }
 
-// Annotation validation: every named type resolves; Self is not yet
-// legal outside trait/impl contexts (impls ride B4.4).
+// Annotation validation: every named type resolves (a generic
+// context's own type variables included); Self is legal only in
+// trait/impl contexts.
+static GParam *g_tvars_for;   // the decl's own generic parameters
+
+static bool is_tvar(Sym name) {
+    for (usize i = 0; i < ALEN(g_tvars_for); i++)
+        if (sym_eq(g_tvars_for[i].name, name)) return true;
+    return false;
+}
+
 static void check_annotation(Ck *c, Node *at, Ty *t) {
     if (!t) return;
     if (t->kind == TY_APP) {
+        if (is_tvar(t->u.app.name)) return;   // the template's own variable
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
-        if (!ts && !c->cur) {
+        if (!ts) {
             diag_err(at->span, "unknown type '%s'", ty_fmt(t));
             c->ok = false;
             return;
         }
-        if (!ts && c->cur) {
-            // inside a fn: unresolved types are errors too
-            diag_err(at->span, "unknown type '%s'", ty_fmt(t));
-            c->ok = false;
-            return;
+        // arity: type arguments match the declaration's parameters
+        GParam *gps = ts->decl->kind == ND_STRUCT ? ts->decl->u.struct_.gparams
+                    : ts->decl->kind == ND_ENUM ? ts->decl->u.enum_.gparams
+                    : NULL;
+        if (gps) {
+            usize want = ALEN(gps), got = ALEN(t->u.app.args);
+            if (want != got) {
+                diag_err(at->span, "'%s' takes %zu type argument(s), got %zu",
+                         sym_str(t->u.app.name), want, got);
+                c->ok = false;
+            }
         }
         for (usize i = 0; i < ALEN(t->u.app.args); i++)
             check_annotation(c, at, t->u.app.args[i]);
@@ -415,18 +446,23 @@ static void check_module_annotations(Ck *c, Module *m) {
         Node *d = m->pf->decls[i];
         switch (d->kind) {
         case ND_FN:
+            g_tvars_for = d->u.fn.gparams;
             for (usize p = 0; p < ALEN(d->u.fn.params); p++)
                 check_annotation(c, d, d->u.fn.params[p].ty);
             check_annotation(c, d, d->u.fn.ret);
+            g_tvars_for = NULL;
             if (d->u.fn.body)
                 for (usize s = 0; s < ALEN(d->u.fn.body->u.block.stmts); s++)
                     check_local_annotations(c, d->u.fn.body->u.block.stmts[s]);
             break;
         case ND_STRUCT:
+            g_tvars_for = d->u.struct_.gparams;
             for (usize f = 0; f < ALEN(d->u.struct_.fields); f++)
                 check_annotation(c, d, d->u.struct_.fields[f].ty);
+            g_tvars_for = NULL;
             break;
         case ND_ENUM:
+            g_tvars_for = d->u.enum_.gparams;
             for (usize v = 0; v < ALEN(d->u.enum_.variants); v++) {
                 VariantDef *vd = &d->u.enum_.variants[v];
                 for (usize k = 0; k < ALEN(vd->tuple_tys); k++)
@@ -434,6 +470,7 @@ static void check_module_annotations(Ck *c, Module *m) {
                 for (usize k = 0; k < ALEN(vd->fields); k++)
                     check_annotation(c, d, vd->fields[k].ty);
             }
+            g_tvars_for = NULL;
             break;
         default:
             break;
@@ -459,13 +496,46 @@ static void check_local_annotations(Ck *c, Node *s) {
             check_local_annotations(c, s->u.match_.arms[i]->u.arm.body);
 }
 
+// Impl method bodies: Self binds the target; a generic impl's
+// bracket idents bind fresh tvars over the target's arguments.
+static void check_impl_bodies(Ck *c, Module *m) {
+    c->cur_mod = m;
+    for (usize i = 0; i < ALEN(m->pf->decls); i++) {
+        Node *im = m->pf->decls[i];
+        if (im->kind != ND_IMPL) continue;
+        TypeSym *tts = ck_lookup_type(c, m, im->u.impl_.target);
+        Subst *subs = NULL;
+        // generic impl: bracket idents are fresh variables
+        for (usize t = 0; t < ALEN(im->u.impl_.targs); t++) {
+            Subst s = { .name = im->u.impl_.targs[t],
+                        .to = ty_var(im->u.impl_.targs[t]) };
+            APUSH(subs, s);
+        }
+        Ty *self_ty = tts ? ck_subst_ty(c,
+            ty_app(im->u.impl_.target, NULL), tts->decl->kind == ND_STRUCT ? subs : NULL) : NULL;
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            Node *f = im->u.impl_.methods[k];
+            Ty **ps = NULL;
+            for (usize p = 0; p < ALEN(f->u.fn.params); p++) {
+                Ty *t = f->u.fn.params[p].ty;
+                if (!t) t = self_ty;   // bare self binds the target
+                else t = ck_subst_ty(c, t, subs);
+                if (!t) t = ty_err();
+                APUSH(ps, t);
+            }
+            Ty *ret = ck_subst_ty(c, f->u.fn.ret, subs);
+            if (!ret) ret = ty_unit();
+            ck_fn_body(c, f, ps, ret, f->u.fn.params, false);
+        }
+    }
+}
+
 // Free-fn and test-block bodies (generic fns and impls ride B4.4).
 static void check_module_bodies(Ck *c, Module *m) {
     c->cur_mod = m;
     for (usize i = 0; i < ALEN(m->pf->decls); i++) {
         Node *d = m->pf->decls[i];
         if (d->kind == ND_FN) {
-            if (ALEN(d->u.fn.gparams)) continue;   // B4.4 template check
             // self receivers are method-only
             if (ALEN(d->u.fn.params) && !d->u.fn.owner.id
                 && sym_eq(d->u.fn.params[0].name, intern("self"))) {
@@ -507,6 +577,10 @@ static void check_module_bodies(Ck *c, Module *m) {
                              sym_str(pa->name), ty_fmt(pa->ty));
                     c->ok = false;
                 }
+            }
+            if (ALEN(d->u.fn.gparams)) {
+                ck_check_generic_fn(c, d);   // template check under tvars
+                continue;
             }
             Ty **ps = NULL;
             for (usize p = 0; p < ALEN(d->u.fn.params); p++) {
@@ -550,8 +624,27 @@ bool check_graph(ModGraph *g) {
     for (usize i = 0; i < ALEN(g->modules); i++)
         collect_module_syms(ck, g->modules[i]);
 
+    ck_reset_registry();
     for (usize i = 0; i < ALEN(g->modules); i++)
         check_module_annotations(ck, g->modules[i]);
+    // trait declarations, then the impl registry, then impl laws
+    for (usize i = 0; i < ALEN(g->modules); i++) {
+        ck->cur_mod = g->modules[i];
+        for (usize d = 0; d < ALEN(g->modules[i]->pf->decls); d++) {
+            Node *n = g->modules[i]->pf->decls[d];
+            if (n->kind == ND_TRAIT) ck_check_trait_decl(ck, n);
+            if (n->kind == ND_IMPL) ck_register_impl(ck, n, g->modules[i]);
+        }
+    }
+    for (usize i = 0; i < ALEN(g->modules); i++) {
+        ck->cur_mod = g->modules[i];
+        for (usize d = 0; d < ALEN(g->modules[i]->pf->decls); d++) {
+            Node *n = g->modules[i]->pf->decls[d];
+            if (n->kind == ND_IMPL) ck_check_impl_decl(ck, n, g->modules[i]);
+        }
+    }
+    for (usize i = 0; i < ALEN(g->modules); i++)
+        check_impl_bodies(ck, g->modules[i]);
     for (usize i = 0; i < ALEN(g->modules); i++)
         check_module_bodies(ck, g->modules[i]);
 

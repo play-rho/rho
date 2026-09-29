@@ -65,7 +65,8 @@ static void arity(void) {
 static void verbs_refuse_honestly(void) {
     t_eq_i64(RUN("build", "f.rho", "-o", "out.wasm", "--set", "k=1"), 1);
     T_CHECK(strstr(cap, "build is not implemented yet") != NULL);
-    t_eq_i64(RUN("check", "f.rho"), 1);
+    // check is real from B4 on: a missing file is a usage refusal (2)
+    t_eq_i64(RUN("check", "f.rho"), 2);
     t_eq_i64(RUN("fmt", "f.rho"), 1);
     t_eq_i64(RUN("test", "a.rho", "filter"), 1);
     T_CHECK(diag_errors() == 0);   // not a compile error — the verb is unfinished

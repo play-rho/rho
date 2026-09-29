@@ -221,7 +221,7 @@ units), split so no file exceeds 2000 lines.
       refutable arms never close) + binder laws +
       or-pattern binder sets + guards never close exhaustiveness,
       pattern form law (braces vs parens vs unit).
-- [ ] **B4.4** Checker IV — traits: satisfaction is the impl block
+- [x] **B4.4** Checker IV — traits: satisfaction is the impl block
       (checked at declaration; bare methods never satisfy;
       (trait, type) uniqueness per module; ambiguity naming both;
       default-body members resolve to the trait's default when the

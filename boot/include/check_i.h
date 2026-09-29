@@ -51,6 +51,8 @@ typedef struct ImplSym {
     Node *impl;         // ND_IMPL
     Module *home;
     Sym trait_name;
+    Sym target_name;
+    Node *trait_decl;   // resolved ND_TRAIT (identity key)
     TypeSym *target;    // resolved target type (when local)
 } ImplSym;
 
@@ -127,6 +129,21 @@ bool loop_has_break(Node *loop);
 bool module_visible(Ck *c, Module *m);
 
 // check2.c — traits, satisfaction, bounds (B4.4)
+typedef struct Subst { Sym name; Ty *to; } Subst;
+Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs);
+bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from);
+void ck_check_trait_decl(Ck *c, Node *tr);
+void ck_check_impl_decl(Ck *c, Node *im, Module *home);
+void ck_register_impl(Ck *c, Node *im, Module *home);
+Subst *ck_tvar_subst(Ck *c, GParam *gps);
+void ck_check_generic_fn(Ck *c, Node *fn);
+bool ck_unify(Ty *param, Ty *arg, Subst **subs);
+bool ck_verify_bounds(Ck *c, Node *fn, Subst *subs, Node *at);
+void ck_reset_registry(void);
+Ty **subst_targets(Ck *c, Node *fn, Subst *subs);
+Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs);
+Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at);
+Node *ck_instantiate(Ck *c, Node *fn, Ty **targs);
 
 extern Ck *g_ck;   // the active checker (diagnostic helpers)
 
