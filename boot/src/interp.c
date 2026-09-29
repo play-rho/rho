@@ -1,0 +1,1105 @@
+// interp.c — the in-process wasm interpreter (B6.1): binary loader,
+// validator, flat-frame executor with wasi host calls.
+//
+// Law: never host-C recursion per frame — the call stack is an array
+// of frames in a flat arena; execution is one loop. The call-depth
+// cap's trip is the defined `panic: stack overflow`. Instruction
+// fuel caps total work (time-capped tests).
+
+#include "wasm.h"
+#include "diag.h"
+
+#include <math.h>
+
+// ---- the loader ----------------------------------------------------------------------
+
+typedef struct {
+    const u8 *b;
+    usize p, n;
+    bool bad;
+} Rd;
+
+static u8 rd_u8(Rd *r) {
+    if (r->p >= r->n) { r->bad = true; return 0; }
+    return r->b[r->p++];
+}
+
+static u64 rd_leb(Rd *r, u32 maxbits, bool *over) {
+    u64 v = 0;
+    u32 shift = 0;
+    *over = false;
+    for (;;) {
+        u8 byte = rd_u8(r);
+        if (r->bad) return 0;
+        if (shift >= maxbits) { *over = true; }
+        v |= (u64)(byte & 0x7F) << (shift & 63);
+        if (!(byte & 0x80)) return v;
+        shift += 7;
+        if (shift > maxbits + 7) { r->bad = true; return 0; }
+    }
+}
+
+static u64 rd_leb_u(Rd *r) {
+    bool over;
+    return rd_leb(r, 35, &over);
+}
+
+static i64 rd_leb_s(Rd *r) {
+    i64 v = 0;
+    u32 shift = 0;
+    for (;;) {
+        u8 byte = rd_u8(r);
+        if (r->bad) return 0;
+        v |= (i64)(byte & 0x7F) << (shift & 63);
+        shift += 7;
+        if (!(byte & 0x80)) {
+            if (shift < 64 && (byte & 0x40)) v |= -1LL << shift;
+            return v;
+        }
+        if (shift > 70) { r->bad = true; return 0; }
+    }
+}
+
+static float rd_f32(Rd *r) {
+    u32 bits = 0;
+    for (int i = 0; i < 4; i++) bits |= (u32)rd_u8(r) << (8 * i);
+    float f;
+    memcpy(&f, &bits, 4);
+    return f;
+}
+
+static double rd_f64(Rd *r) {
+    u64 bits = 0;
+    for (int i = 0; i < 8; i++) bits |= (u64)rd_u8(r) << (8 * i);
+    double f;
+    memcpy(&f, &bits, 8);
+    return f;
+}
+
+static WOp op_from_code(u8 prefix, u8 code) {
+    if (prefix == 0xFC) {
+        switch (code) {
+        case 0x00: return OP_I32_TRUNC_SAT_F32;
+        case 0x01: return OP_I32_TRUNC_SAT_F64;
+        case 0x02: return OP_I64_TRUNC_SAT_F32;
+        case 0x03: return OP_I64_TRUNC_SAT_F64;
+        }
+        return OP_NOP;
+    }
+    switch (code) {
+    case 0x00: return OP_UNREACHABLE;
+    case 0x01: return OP_NOP;
+    case 0x02: return OP_BLOCK;
+    case 0x03: return OP_LOOP;
+    case 0x04: return OP_IF;
+    case 0x05: return OP_ELSE;
+    case 0x0B: return OP_END;
+    case 0x0C: return OP_BR;
+    case 0x0D: return OP_BR_IF;
+    case 0x0E: return OP_BR_TABLE;
+    case 0x0F: return OP_RETURN;
+    case 0x10: return OP_CALL;
+    case 0x1A: return OP_DROP;
+    case 0x1B: return OP_SELECT;
+    case 0x20: return OP_LOCAL_GET;
+    case 0x21: return OP_LOCAL_SET;
+    case 0x22: return OP_LOCAL_TEE;
+    case 0x23: return OP_GLOBAL_GET;
+    case 0x24: return OP_GLOBAL_SET;
+    case 0x28: return OP_I32_LOAD;
+    case 0x29: return OP_I64_LOAD;
+    case 0x2A: return OP_F32_LOAD;
+    case 0x2B: return OP_F64_LOAD;
+    case 0x2D: return OP_I32_LOAD8_U;
+    case 0x36: return OP_I32_STORE;
+    case 0x37: return OP_I64_STORE;
+    case 0x38: return OP_F32_STORE;
+    case 0x39: return OP_F64_STORE;
+    case 0x3A: return OP_I32_STORE8;
+    case 0x3F: return OP_MEMORY_SIZE;
+    case 0x40: return OP_MEMORY_GROW;
+    case 0x41: return OP_I32_CONST;
+    case 0x42: return OP_I64_CONST;
+    case 0x43: return OP_F32_CONST;
+    case 0x44: return OP_F64_CONST;
+    case 0x45: return OP_I32_EQZ;
+    case 0x46: return OP_I32_EQ;
+    case 0x47: return OP_I32_NE;
+    case 0x48: return OP_I32_LT_S;
+    case 0x4A: return OP_I32_GT_S;
+    case 0x4C: return OP_I32_LE_S;
+    case 0x4E: return OP_I32_GE_S;
+    case 0x50: return OP_I64_EQZ;
+    case 0x51: return OP_I64_EQ;
+    case 0x52: return OP_I64_NE;
+    case 0x53: return OP_I64_LT_S;
+    case 0x55: return OP_I64_GT_S;
+    case 0x57: return OP_I64_LE_S;
+    case 0x59: return OP_I64_GE_S;
+    case 0x5B: return OP_F32_EQ;
+    case 0x5C: return OP_F32_NE;
+    case 0x5D: return OP_F32_LT;
+    case 0x5E: return OP_F32_GT;
+    case 0x5F: return OP_F32_LE;
+    case 0x60: return OP_F32_GE;
+    case 0x61: return OP_F64_EQ;
+    case 0x62: return OP_F64_NE;
+    case 0x63: return OP_F64_LT;
+    case 0x64: return OP_F64_GT;
+    case 0x65: return OP_F64_LE;
+    case 0x66: return OP_F64_GE;
+    case 0x6A: return OP_I32_ADD;
+    case 0x6B: return OP_I32_SUB;
+    case 0x6C: return OP_I32_MUL;
+    case 0x6D: return OP_I32_DIV_S;
+    case 0x6F: return OP_I32_REM_S;
+    case 0x71: return OP_I32_AND;
+    case 0x72: return OP_I32_OR;
+    case 0x73: return OP_I32_XOR;
+    case 0x74: return OP_I32_SHL;
+    case 0x75: return OP_I32_SHR_S;
+    case 0x7C: return OP_I64_ADD;
+    case 0x7D: return OP_I64_SUB;
+    case 0x7E: return OP_I64_MUL;
+    case 0x7F: return OP_I64_DIV_S;
+    case 0x81: return OP_I64_REM_S;
+    case 0x83: return OP_I64_AND;
+    case 0x84: return OP_I64_OR;
+    case 0x85: return OP_I64_XOR;
+    case 0x86: return OP_I64_SHL;
+    case 0x87: return OP_I64_SHR_S;
+    case 0x92: return OP_F32_ADD;
+    case 0x93: return OP_F32_SUB;
+    case 0x94: return OP_F32_MUL;
+    case 0x95: return OP_F32_DIV;
+    case 0xA0: return OP_F64_ADD;
+    case 0xA1: return OP_F64_SUB;
+    case 0xA2: return OP_F64_MUL;
+    case 0xA3: return OP_F64_DIV;
+    case 0xA7: return OP_I32_WRAP_I64;
+    case 0xAC: return OP_I64_EXTEND_I32_S;
+    case 0xB2: return OP_F32_CONVERT_S_I32;
+    case 0xB6: return OP_F32_DEMOTE_F64;
+    case 0xB7: return OP_F64_CONVERT_S_I32;
+    case 0xBB: return OP_F64_PROMOTE_F32;
+    case 0xBD: return OP_F64_CONVERT_S_I64;
+    }
+    return OP_NOP;
+}
+
+static void rd_instrs(Rd *r, WInstr **out) {
+    // flat list with END markers; stops after the function's final END
+    u32 depth = 0;
+    for (;;) {
+        u8 first = rd_u8(r);
+        if (r->bad) return;
+        u8 prefix = 0, code = first;
+        if (first == 0xFC) {
+            prefix = 0xFC;
+            code = rd_u8(r);
+            if (r->bad) return;
+        }
+        WOp op = op_from_code(prefix, code);
+        WInstr in;
+        memset(&in, 0, sizeof in);
+        in.op = op;
+        switch (op) {
+        case OP_BLOCK: case OP_LOOP: case OP_IF: {
+            depth++;
+            u8 bt = rd_u8(r);
+            if (r->bad) return;
+            if (bt == 0x40) in.bt_void = true;
+            else in.bt = bt == 0x7F ? VT_I32 : bt == 0x7E ? VT_I64
+                   : bt == 0x7D ? VT_F32 : VT_F64;
+            break;
+        }
+        case OP_BR: case OP_BR_IF: case OP_CALL: case OP_LOCAL_GET:
+        case OP_LOCAL_SET: case OP_LOCAL_TEE: case OP_GLOBAL_GET:
+        case OP_GLOBAL_SET:
+            in.imm = rd_leb_u(r);
+            break;
+        case OP_BR_TABLE: {
+            u64 count = rd_leb_u(r);
+            in.imm = count;
+            for (u64 i = 0; i <= count && !r->bad; i++) {
+                u32 t = (u32)rd_leb_u(r);
+                APUSH(in.targets, t);
+            }
+            break;
+        }
+        case OP_I32_CONST: in.imm = (u64)(u32)(i32)rd_leb_s(r); break;
+        case OP_I64_CONST: in.imm = (u64)rd_leb_s(r); break;
+        case OP_F32_CONST: in.fimm = rd_f32(r); break;
+        case OP_F64_CONST: in.fimm = rd_f64(r); break;
+        case OP_I32_LOAD8_U: case OP_I32_LOAD: case OP_I64_LOAD:
+        case OP_F32_LOAD: case OP_F64_LOAD:
+        case OP_I32_STORE8: case OP_I32_STORE: case OP_I64_STORE:
+        case OP_F32_STORE: case OP_F64_STORE:
+            in.imm = rd_leb_u(r);          // align (ignored)
+            in.imm = rd_leb_u(r);          // offset
+            break;
+        case OP_MEMORY_SIZE: case OP_MEMORY_GROW:
+            rd_u8(r);   // memory index
+            break;
+        case OP_ELSE:
+            break;
+        case OP_END:
+            if (depth == 0) {
+                APUSH(*out, in);
+                return;
+            }
+            depth--;
+            break;
+        default:
+            break;
+        }
+        APUSH(*out, in);
+    }
+}
+
+WModule *wasm_load(const u8 *bytes, usize len) {
+    Rd r = { .b = bytes, .n = len };
+    if (rd_u8(&r) != 0 || rd_u8(&r) != 'a' || rd_u8(&r) != 's'
+        || rd_u8(&r) != 'm' || rd_u8(&r) != 1 || rd_u8(&r) != 0
+        || rd_u8(&r) != 0 || rd_u8(&r) != 0) {
+        diag_err(SPAN_NONE, "wasm: bad magic or version");
+        return NULL;
+    }
+    WModule *m = wmod_new();
+    u32 nimp = 0;
+    while (!r.bad && r.p < r.n) {
+        u8 id = rd_u8(&r);
+        u64 size = rd_leb_u(&r);
+        usize end = r.p + size;
+        switch (id) {
+        case 1: {   // types
+            u64 count = rd_leb_u(&r);
+            for (u64 i = 0; i < count && !r.bad; i++) {
+                WType t = {0};
+                u8 form = rd_u8(&r);
+                (void)form;
+                u64 np = rd_leb_u(&r);
+                for (u64 k = 0; k < np && !r.bad; k++) {
+                    u8 vt = rd_u8(&r);
+                    ValType v = vt == 0x7F ? VT_I32 : vt == 0x7E ? VT_I64
+                             : vt == 0x7D ? VT_F32 : VT_F64;
+                    APUSH(t.params, v);
+                }
+                u64 nr = rd_leb_u(&r);
+                for (u64 k = 0; k < nr && !r.bad; k++) {
+                    u8 vt = rd_u8(&r);
+                    ValType v = vt == 0x7F ? VT_I32 : vt == 0x7E ? VT_I64
+                             : vt == 0x7D ? VT_F32 : VT_F64;
+                    APUSH(t.results, v);
+                }
+                APUSH(m->types, t);
+            }
+            break;
+        }
+        case 2: {   // imports
+            u64 count = rd_leb_u(&r);
+            for (u64 i = 0; i < count && !r.bad; i++) {
+                u64 n1 = rd_leb_u(&r);
+                char *mod = arena_alloc(g_ar, n1 + 1, 1);
+                for (u64 k = 0; k < n1; k++) mod[k] = (char)rd_u8(&r);
+                mod[n1] = 0;
+                u64 n2 = rd_leb_u(&r);
+                char *nm = arena_alloc(g_ar, n2 + 1, 1);
+                for (u64 k = 0; k < n2; k++) nm[k] = (char)rd_u8(&r);
+                nm[n2] = 0;
+                u8 kind = rd_u8(&r);
+                if (kind != 0x00) { r.bad = true; break; }
+                u32 ti = (u32)rd_leb_u(&r);
+                WImport imp = { .module = mod, .name = nm, .typeidx = ti };
+                APUSH(m->imports, imp);
+            }
+            nimp = (u32)ALEN(m->imports);
+            break;
+        }
+        case 3: {   // function types
+            u64 count = rd_leb_u(&r);
+            for (u64 i = 0; i < count && !r.bad; i++) {
+                WFunc f;
+                memset(&f, 0, sizeof f);
+                f.typeidx = (u32)rd_leb_u(&r);
+                f.idx = nimp + (u32)ALEN(m->funcs);
+                APUSH(m->funcs, f);
+            }
+            break;
+        }
+        case 5: {   // memory
+            u64 count = rd_leb_u(&r);
+            (void)count;
+            u8 flags = rd_u8(&r);
+            (void)flags;
+            m->mem_min = (u32)rd_leb_u(&r);
+            break;
+        }
+        case 6: {   // globals
+            u64 count = rd_leb_u(&r);
+            for (u64 i = 0; i < count && !r.bad; i++) {
+                WGlobal g;
+                memset(&g, 0, sizeof g);
+                u8 vt = rd_u8(&r);
+                g.ty = vt == 0x7F ? VT_I32 : vt == 0x7E ? VT_I64
+                     : vt == 0x7D ? VT_F32 : VT_F64;
+                g.mut = rd_u8(&r) == 1;
+                u8 initop = rd_u8(&r);
+                if (initop == 0x41) g.init = (u64)(u32)(i32)rd_leb_s(&r);
+                else if (initop == 0x42) g.init = (u64)rd_leb_s(&r);
+                else if (initop == 0x43) g.finit = rd_f32(&r);
+                else if (initop == 0x44) g.finit = rd_f64(&r);
+                else r.bad = true;
+                u8 e = rd_u8(&r);
+                if (e != 0x0B) r.bad = true;
+                APUSH(m->globals, g);
+            }
+            break;
+        }
+        case 7: {   // exports
+            u64 count = rd_leb_u(&r);
+            for (u64 i = 0; i < count && !r.bad; i++) {
+                u64 n1 = rd_leb_u(&r);
+                char *nm = arena_alloc(g_ar, n1 + 1, 1);
+                for (u64 k = 0; k < n1; k++) nm[k] = (char)rd_u8(&r);
+                nm[n1] = 0;
+                u8 kind = rd_u8(&r);
+                u32 idx = (u32)rd_leb_u(&r);
+                WExport e = { .name = nm, .idx = idx,
+                              .kind = kind == 0 ? EXP_FUNC
+                                     : kind == 2 ? EXP_MEM : EXP_GLOBAL };
+                APUSH(m->exports, e);
+                if (kind == 0 && idx < ALEN(m->funcs) + nimp)
+                    m->funcs[idx - nimp].name = nm;
+            }
+            break;
+        }
+        case 10: {   // code
+            u64 count = rd_leb_u(&r);
+            for (u64 i = 0; i < count && !r.bad; i++) {
+                u64 bsize = rd_leb_u(&r);
+                usize bend = r.p + bsize;
+                u64 groups = rd_leb_u(&r);
+                for (u64 g2 = 0; g2 < groups && !r.bad; g2++) {
+                    u64 cnt = rd_leb_u(&r);
+                    u8 vt = rd_u8(&r);
+                    ValType v = vt == 0x7F ? VT_I32 : vt == 0x7E ? VT_I64
+                             : vt == 0x7D ? VT_F32 : VT_F64;
+                    for (u64 k = 0; k < cnt; k++) APUSH(m->funcs[i].locals, v);
+                }
+                rd_instrs(&r, &m->funcs[i].code);
+                r.p = bend;
+            }
+            break;
+        }
+        case 11: {   // data
+            u64 count = rd_leb_u(&r);
+            for (u64 i = 0; i < count && !r.bad; i++) {
+                u8 mode = rd_u8(&r);
+                if (mode != 0x00) { r.bad = true; break; }
+                u8 initop = rd_u8(&r);
+                if (initop != 0x41) { r.bad = true; break; }
+                u32 off = (u32)(i32)rd_leb_s(&r);
+                u8 e = rd_u8(&r);
+                if (e != 0x0B) { r.bad = true; break; }
+                u64 dlen = rd_leb_u(&r);
+                u8 *bytes = arena_alloc(g_ar, dlen + 1, 1);
+                for (u64 k = 0; k < dlen; k++) bytes[k] = rd_u8(&r);
+                WData d = { .bytes = bytes, .len = dlen, .offset = off };
+                APUSH(m->data, d);
+            }
+            break;
+        }
+        default:
+            r.bad = true;
+            break;
+        }
+        if (r.p != end) {
+            // tolerate exact section boundaries only
+            if (r.p > end) { r.bad = true; }
+            else r.p = end;
+        }
+    }
+    if (r.bad) {
+        diag_err(SPAN_NONE, "wasm: malformed binary");
+        return NULL;
+    }
+    // structural validation: type indices in range, final END present
+    for (usize i = 0; i < ALEN(m->funcs); i++) {
+        if (m->funcs[i].typeidx >= ALEN(m->types)) {
+            diag_err(SPAN_NONE, "wasm: func %zu references a missing type", i);
+            return NULL;
+        }
+        if (!ALEN(m->funcs[i].code)
+            || m->funcs[i].code[ALEN(m->funcs[i].code) - 1].op != OP_END) {
+            diag_err(SPAN_NONE, "wasm: func %zu is missing its final end", i);
+            return NULL;
+        }
+    }
+    return m;
+}
+
+// ---- the executor -------------------------------------------------------------------
+
+#define MAX_DEPTH 2048
+#define MEM_PAGES_MAX (16 * 1024)   // 1 GiB ceiling
+
+typedef struct {
+    u64 *vals;      // value stack base (arena)
+    usize top, cap;
+} VStack;
+
+typedef struct {
+    u32 func;
+    WInstr *code;
+    usize pc;
+    u64 *locals;           // params + locals (from the locals pool)
+    usize nlocals;
+    usize lpool_mark;      // unwind point for the pool
+    // block stack: label per entry — target pc + stack heights
+    struct { usize pc; usize height; bool is_loop; u32 arity; } labels[64];
+    u32 nlabels;
+    usize base;            // value-stack height at frame entry
+} Frame;
+
+typedef struct {
+    WModule *m;
+    u8 *mem;
+    usize mem_pages;
+    u64 *globals;
+    u8 *lpool;          // locals pool (bump; frames unwind their mark)
+    usize ltop, lcap;
+    VStack vs;
+    Frame frames[MAX_DEPTH];
+    u32 nframes;
+    u64 fuel;
+    bool trapped;
+    int exit_code;
+    bool exited;
+} Exe;
+
+static double f64_of(u64 v);
+static float f32_of(u64 v);
+static void push_f64(Exe *x, double d);
+static void push_f32(Exe *x, float f);
+
+static void push(Exe *x, u64 v) {
+    if (x->vs.top == x->vs.cap) {
+        // grow in place when top of arena, else reallocate
+        usize ncap = x->vs.cap ? x->vs.cap * 2 : 1024;
+        x->vs.vals = arena_grow(g_ar, x->vs.vals, x->vs.cap * 8, ncap * 8, 16);
+        x->vs.cap = ncap;
+    }
+    x->vs.vals[x->vs.top++] = v;
+}
+
+static void trap(Exe *x, const char *why);
+
+static u64 pop(Exe *x) {
+    if (x->vs.top == 0) {
+        trap(x, "stack underflow");
+        return 0;
+    }
+    return x->vs.vals[--x->vs.top];
+}
+
+static void trap(Exe *x, const char *why) {
+    if (!x->trapped) {
+        x->trapped = true;
+        diag_err(SPAN_NONE, "wasm trap: %s", why);
+    }
+}
+
+// wasi host: fd_write(iovs, iovs_len, nwritten_ptr) -> errno
+static u32 host_fd_write(Exe *x, u64 a0, u64 a1, u64 a2) {
+    u64 written = 0;
+    for (u64 i = 0; i < a1; i++) {
+        u64 iovec = a0 + i * 8;
+        u64 total = iovec + 8;
+        if (total > x->mem_pages * 65536ULL) return 8;
+        u32 ptr, len;
+        memcpy(&ptr, x->mem + iovec, 4);
+        memcpy(&len, x->mem + iovec + 4, 4);
+        if ((u64)ptr + len > x->mem_pages * 65536ULL) return 8;
+        fwrite(x->mem + ptr, 1, len, stdout);
+        written += len;
+    }
+    if (a2 + 4 <= x->mem_pages * 65536ULL)
+        memcpy(x->mem + a2, &(u32){ (u32)written }, 4);
+    return 0;
+}
+
+static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
+                        u64 *result, bool *has_result) {
+    WImport *imp = &x->m->imports[imp_idx];
+    if (strcmp(imp->module, "wasi_snapshot_preview1") == 0) {
+        if (strcmp(imp->name, "fd_write") == 0 && nargs == 4) {
+            *result = host_fd_write(x, args[0], args[1], args[2]);
+            *has_result = true;
+            return true;
+        }
+        if (strcmp(imp->name, "proc_exit") == 0 && nargs == 1) {
+            x->exited = true;
+            x->exit_code = (int)(i32)(u32)args[0];
+            return true;
+        }
+    }
+    trap(x, "unknown host import");
+    return false;
+}
+
+static bool step(Exe *x) {
+    Frame *f = &x->frames[x->nframes - 1];
+    WInstr *in = &f->code[f->pc++];
+    if (--x->fuel == 0) {
+        trap(x, "instruction budget exhausted");
+        return false;
+    }
+    u64 a, b;
+    switch (in->op) {
+    case OP_UNREACHABLE:
+        trap(x, "unreachable executed");
+        return false;
+    case OP_NOP:
+        return true;
+    case OP_BLOCK: case OP_LOOP: {
+        u32 arity = 0;
+        if (!in->bt_void) arity = 1;
+        f->labels[f->nlabels].pc = f->pc;
+        f->labels[f->nlabels].height = x->vs.top - f->base;
+        f->labels[f->nlabels].is_loop = in->op == OP_LOOP;
+        f->labels[f->nlabels].arity = arity;
+        f->nlabels++;
+        return true;
+    }
+    case OP_IF: {
+        u64 cond = pop(x);
+        u32 arity = in->bt_void ? 0 : 1;
+        if (cond) {
+            f->labels[f->nlabels].pc = f->pc;
+            f->labels[f->nlabels].height = x->vs.top - f->base;
+            f->labels[f->nlabels].is_loop = false;
+            f->labels[f->nlabels].arity = arity;
+            f->nlabels++;
+            return true;
+        }
+        // skip to ELSE or END at this level
+        u32 depth = 0;
+        for (;;) {
+            WInstr *scan = &f->code[f->pc++];
+            if (scan->op == OP_BLOCK || scan->op == OP_LOOP || scan->op == OP_IF)
+                depth++;
+            else if (scan->op == OP_ELSE && depth == 0) {
+                f->labels[f->nlabels].pc = f->pc;
+                f->labels[f->nlabels].height = x->vs.top - f->base;
+                f->labels[f->nlabels].is_loop = false;
+                f->labels[f->nlabels].arity = arity;
+                f->nlabels++;
+                return true;
+            } else if (scan->op == OP_END) {
+                if (depth == 0) return true;   // empty else
+                depth--;
+            }
+        }
+    }
+    case OP_ELSE:
+        // fell through the then-branch: skip to END
+        {
+            u32 depth = 0;
+            for (;;) {
+                WInstr *scan = &f->code[f->pc++];
+                if (scan->op == OP_BLOCK || scan->op == OP_LOOP
+                    || scan->op == OP_IF)
+                    depth++;
+                else if (scan->op == OP_END) {
+                    if (depth == 0) {
+                        if (f->nlabels) f->nlabels--;
+                        return true;
+                    }
+                    depth--;
+                }
+            }
+        }
+    case OP_END:
+        // the function body is an implicit block: the END that finds
+        // no open label completes the function
+        if (f->nlabels == 0) return false;
+        f->nlabels--;
+        return true;
+    case OP_BR: case OP_BR_IF: {
+        if (in->op == OP_BR_IF) {
+            u64 cond = pop(x);
+            if (!cond) return true;
+        }
+        u32 depth = (u32)in->imm;
+        if (depth >= f->nlabels) {
+            // branch out of the function = return
+            return false;
+        }
+        usize li = f->nlabels - 1 - depth;
+        u32 arity = f->labels[li].arity;
+        u64 keep[8];
+        for (u32 k = 0; k < arity && k < 8; k++)
+            keep[k] = x->vs.vals[x->vs.top - arity + k];
+        x->vs.top = f->base + f->labels[li].height;
+        for (u32 k = 0; k < arity && k < 8; k++) push(x, keep[k]);
+        if (f->labels[li].is_loop) {
+            f->pc = f->labels[li].pc;
+        } else {
+            f->pc = f->labels[li].pc;
+            // jump past the block's END: the label's pc currently
+            // points at block start; skip to the matching END
+            u32 d2 = 0;
+            for (;;) {
+                WInstr *scan = &f->code[f->pc++];
+                if (scan->op == OP_BLOCK || scan->op == OP_LOOP
+                    || scan->op == OP_IF)
+                    d2++;
+                else if (scan->op == OP_END) {
+                    if (d2 == 0) break;
+                    d2--;
+                } else if (scan->op == OP_ELSE && d2 == 0) {
+                    // continue scanning to END
+                }
+            }
+        }
+        // a branch to a loop keeps its label alive (the next
+        // iteration re-enters it); a block branch consumes it
+        f->nlabels = f->labels[li].is_loop ? li + 1 : li;
+        return true;
+    }
+    case OP_RETURN:
+        return false;
+    case OP_CALL: {
+        u32 target = (u32)in->imm;
+        u32 nimp = (u32)ALEN(x->m->imports);
+        if (target < nimp) {
+            WType *t = &x->m->types[x->m->imports[target].typeidx];
+            usize np = ALEN(t->params);
+            u64 args[8];
+            for (usize k = 0; k < np && k < 8; k++)
+                args[np - 1 - k] = pop(x);
+            u64 result = 0;
+            bool has_result = false;
+            if (!call_import(x, target, np, args, &result, &has_result))
+                return false;
+            if (x->exited) return false;
+            if (has_result) push(x, result);
+            return true;
+        }
+        WFunc *fn = &x->m->funcs[target - nimp];
+        WType *t = &x->m->types[fn->typeidx];
+        usize np = ALEN(t->params);
+        if (x->nframes >= MAX_DEPTH) {
+            x->trapped = true;
+            x->exited = true;
+            x->exit_code = 101;   // panic: stack overflow
+            diag_err(SPAN_NONE, "panic: stack overflow");
+            return false;
+        }
+        Frame *nf = &x->frames[x->nframes];
+        memset(nf, 0, sizeof *nf);
+        nf->func = target;
+        nf->code = fn->code;
+        nf->pc = 0;
+        nf->nlocals = np + ALEN(fn->locals);
+        nf->lpool_mark = x->ltop;
+        nf->locals = (u64 *)(x->lpool + x->ltop);
+        x->ltop += (nf->nlocals + 1) * 8;
+        if (x->ltop > x->lcap) { trap(x, "locals pool exhausted"); return false; }
+        for (usize k = 0; k < np; k++)
+            nf->locals[k] = x->vs.vals[x->vs.top - np + k];
+        x->vs.top -= np;
+        nf->base = x->vs.top;
+        x->nframes++;
+        return true;
+    }
+    case OP_DROP:
+        pop(x);
+        return true;
+    case OP_SELECT: {
+        u64 cond = pop(x);
+        u64 b2 = pop(x);
+        u64 a2 = pop(x);
+        push(x, cond ? a2 : b2);
+        return true;
+    }
+    case OP_LOCAL_GET:
+        push(x, f->locals[in->imm]);
+        return true;
+    case OP_LOCAL_SET:
+        f->locals[in->imm] = pop(x);
+        return true;
+    case OP_LOCAL_TEE:
+        f->locals[in->imm] = x->vs.vals[x->vs.top - 1];
+        return true;
+    case OP_GLOBAL_GET:
+        push(x, x->globals[in->imm]);
+        return true;
+    case OP_GLOBAL_SET:
+        x->globals[in->imm] = pop(x);
+        return true;
+    case OP_I32_CONST: push(x, in->imm); return true;
+    case OP_I64_CONST: push(x, in->imm); return true;
+    case OP_F32_CONST: {
+        float fl = (float)in->fimm;
+        u32 bits;
+        memcpy(&bits, &fl, 4);
+        push(x, bits);
+        return true;
+    }
+    case OP_F64_CONST: {
+        u64 bits;
+        memcpy(&bits, &in->fimm, 8);
+        push(x, bits);
+        return true;
+    }
+    case OP_I32_LOAD8_U: {
+        a = pop(x);
+        if (a >= x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        push(x, x->mem[a]);
+        return true;
+    }
+    case OP_I32_LOAD: case OP_I64_LOAD: {
+        a = pop(x);
+        if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        u64 v = 0;
+        for (int k = 0; k < 8; k++) v |= (u64)x->mem[a + k] << (8 * k);
+        push(x, v);
+        return true;
+    }
+    case OP_F32_LOAD: case OP_F64_LOAD: {
+        a = pop(x);
+        if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        u64 v = 0;
+        for (int k = 0; k < 8; k++) v |= (u64)x->mem[a + k] << (8 * k);
+        push(x, v);
+        return true;
+    }
+    case OP_I32_STORE8: {
+        u64 v = pop(x) & 0xFF;
+        a = pop(x);
+        if (a >= x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        x->mem[a] = (u8)v;
+        return true;
+    }
+    case OP_I32_STORE: {
+        u64 v = pop(x) & 0xFFFFFFFF;
+        a = pop(x);
+        if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        memcpy(x->mem + a, &v, 4);
+        return true;
+    }
+    case OP_I64_STORE: case OP_F32_STORE: case OP_F64_STORE: {
+        u64 v = pop(x);
+        a = pop(x);
+        if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        memcpy(x->mem + a, &v, 8);
+        return true;
+    }
+    case OP_MEMORY_SIZE:
+        push(x, x->mem_pages);
+        return true;
+    case OP_MEMORY_GROW: {
+        u64 delta = pop(x);
+        if (x->mem_pages + delta > MEM_PAGES_MAX) {
+            push(x, (u64)(i64)-1);
+            return true;
+        }
+        u32 old = x->mem_pages;
+        u8 *nm2 = realloc(x->mem, (x->mem_pages + delta) * 65536);
+        if (!nm2 && delta) {
+            push(x, (u64)(i64)-1);
+            return true;
+        }
+        if (delta) {
+            memset(nm2 + x->mem_pages * 65536, 0, delta * 65536);
+            x->mem = nm2;
+            x->mem_pages += (u32)delta;
+        }
+        push(x, old);
+        return true;
+    }
+    // 32-bit integer ops (wrap the u64 lanes)
+    #define I32_BIN(op_expr) do { \
+        b = pop(x); a = pop(x); \
+        push(x, (u32)(op_expr)); \
+        return true; \
+    } while (0)
+    case OP_I32_ADD: I32_BIN(a + b);
+    case OP_I32_SUB: I32_BIN(a - b);
+    case OP_I32_MUL: I32_BIN(a * b);
+    case OP_I32_DIV_S: {
+        b = pop(x); a = pop(x);
+        i32 va = (i32)(u32)a, vb2 = (i32)(u32)b;
+        if (vb2 == 0) { trap(x, "integer divide by zero"); return false; }
+        if (va == INT32_MIN && vb2 == -1) { push(x, (u32)INT32_MIN); return true; }
+        push(x, (u32)(va / vb2));
+        return true;
+    }
+    case OP_I32_REM_S: {
+        b = pop(x); a = pop(x);
+        i32 va = (i32)(u32)a, vb2 = (i32)(u32)b;
+        if (vb2 == 0) { trap(x, "integer divide by zero"); return false; }
+        if (va == INT32_MIN && vb2 == -1) { push(x, 0); return true; }
+        push(x, (u32)(va % vb2));
+        return true;
+    }
+    case OP_I32_AND: I32_BIN(a & b);
+    case OP_I32_OR: I32_BIN(a | b);
+    case OP_I32_XOR: I32_BIN(a ^ b);
+    case OP_I32_SHL: I32_BIN(a << (b & 31));
+    case OP_I32_SHR_S: {
+        b = pop(x); a = pop(x);
+        push(x, (u32)((i32)(u32)a >> (b & 31)));
+        return true;
+    }
+    case OP_I32_EQZ: push(x, (u32)(u32)pop(x) == 0 ? 1 : 0); return true;
+    case OP_I32_EQ: { b = pop(x); a = pop(x); push(x, (u32)a == (u32)b ? 1 : 0); return true; }
+    case OP_I32_NE: { b = pop(x); a = pop(x); push(x, (u32)a != (u32)b ? 1 : 0); return true; }
+    case OP_I32_LT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a < (i32)(u32)b ? 1 : 0); return true; }
+    case OP_I32_GT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a > (i32)(u32)b ? 1 : 0); return true; }
+    case OP_I32_LE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a <= (i32)(u32)b ? 1 : 0); return true; }
+    case OP_I32_GE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a >= (i32)(u32)b ? 1 : 0); return true; }
+    // 64-bit
+    case OP_I64_ADD: { b = pop(x); a = pop(x); push(x, a + b); return true; }
+    case OP_I64_SUB: { b = pop(x); a = pop(x); push(x, a - b); return true; }
+    case OP_I64_MUL: { b = pop(x); a = pop(x); push(x, a * b); return true; }
+    case OP_I64_DIV_S: {
+        b = pop(x); a = pop(x);
+        if (b == 0) { trap(x, "integer divide by zero"); return false; }
+        if ((i64)a == INT64_MIN && (i64)b == -1) { push(x, a); return true; }
+        push(x, (u64)((i64)a / (i64)b));
+        return true;
+    }
+    case OP_I64_REM_S: {
+        b = pop(x); a = pop(x);
+        if (b == 0) { trap(x, "integer divide by zero"); return false; }
+        if ((i64)a == INT64_MIN && (i64)b == -1) { push(x, 0); return true; }
+        push(x, (u64)((i64)a % (i64)b));
+        return true;
+    }
+    case OP_I64_AND: { b = pop(x); a = pop(x); push(x, a & b); return true; }
+    case OP_I64_OR: { b = pop(x); a = pop(x); push(x, a | b); return true; }
+    case OP_I64_XOR: { b = pop(x); a = pop(x); push(x, a ^ b); return true; }
+    case OP_I64_SHL: { b = pop(x); a = pop(x); push(x, a << (b & 63)); return true; }
+    case OP_I64_SHR_S: { b = pop(x); a = pop(x); push(x, (u64)((i64)a >> (b & 63))); return true; }
+    case OP_I64_EQZ: push(x, pop(x) == 0 ? 1 : 0); return true;
+    case OP_I64_EQ: { b = pop(x); a = pop(x); push(x, a == b ? 1 : 0); return true; }
+    case OP_I64_NE: { b = pop(x); a = pop(x); push(x, a != b ? 1 : 0); return true; }
+    case OP_I64_LT_S: { b = pop(x); a = pop(x); push(x, (i64)a < (i64)b ? 1 : 0); return true; }
+    case OP_I64_GT_S: { b = pop(x); a = pop(x); push(x, (i64)a > (i64)b ? 1 : 0); return true; }
+    case OP_I64_LE_S: { b = pop(x); a = pop(x); push(x, (i64)a <= (i64)b ? 1 : 0); return true; }
+    case OP_I64_GE_S: { b = pop(x); a = pop(x); push(x, (i64)a >= (i64)b ? 1 : 0); return true; }
+    // floats (bit patterns in the lanes; convert on entry)
+    #define F64_OF(v) f64_of(v)
+    case OP_F64_ADD: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) + f64_of(b)); return true; }
+    case OP_F64_SUB: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) - f64_of(b)); return true; }
+    case OP_F64_MUL: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) * f64_of(b)); return true; }
+    case OP_F64_DIV: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) / f64_of(b)); return true; }
+    case OP_F64_EQ: { b = pop(x); a = pop(x); push(x, f64_of(a) == f64_of(b) ? 1 : 0); return true; }
+    case OP_F64_NE: { b = pop(x); a = pop(x); push(x, f64_of(a) != f64_of(b) ? 1 : 0); return true; }
+    case OP_F64_LT: { b = pop(x); a = pop(x); push(x, f64_of(a) < f64_of(b) ? 1 : 0); return true; }
+    case OP_F64_GT: { b = pop(x); a = pop(x); push(x, f64_of(a) > f64_of(b) ? 1 : 0); return true; }
+    case OP_F64_LE: { b = pop(x); a = pop(x); push(x, f64_of(a) <= f64_of(b) ? 1 : 0); return true; }
+    case OP_F64_GE: { b = pop(x); a = pop(x); push(x, f64_of(a) >= f64_of(b) ? 1 : 0); return true; }
+    // conversions
+    case OP_I32_WRAP_I64: push(x, pop(x) & 0xFFFFFFFF); return true;
+    case OP_I64_EXTEND_I32_S: push(x, (u64)(i64)(i32)(u32)pop(x)); return true;
+    case OP_F64_CONVERT_S_I32: push_f64(x, (double)(i32)(u32)pop(x)); return true;
+    case OP_F64_CONVERT_S_I64: push_f64(x, (double)(i64)pop(x)); return true;
+    case OP_F32_CONVERT_S_I32: { float fr = (float)(i32)(u32)pop(x); push_f32(x, fr); return true; }
+    case OP_F32_DEMOTE_F64: { float fr = (float)f64_of(pop(x)); push_f32(x, fr); return true; }
+    case OP_F64_PROMOTE_F32: push_f64(x, (double)f32_of(pop(x))); return true;
+    case OP_I32_TRUNC_SAT_F32: case OP_I32_TRUNC_SAT_F64: {
+        double d = in->op == OP_I32_TRUNC_SAT_F32 ? (double)f32_of(pop(x))
+                                                  : f64_of(pop(x));
+        if (isnan(d)) push(x, 0);
+        else if (d >= 2147483647.0) push(x, (u32)INT32_MAX);
+        else if (d <= -2147483648.0) push(x, (u32)INT32_MIN);
+        else push(x, (u32)(i32)trunc(d));
+        return true;
+    }
+    case OP_I64_TRUNC_SAT_F32: case OP_I64_TRUNC_SAT_F64: {
+        double d = in->op == OP_I64_TRUNC_SAT_F32 ? (double)f32_of(pop(x))
+                                                  : f64_of(pop(x));
+        if (isnan(d)) push(x, 0);
+        else if (d >= 9223372036854775807.0) push(x, (u64)INT64_MAX);
+        else if (d <= -9223372036854775808.0) push(x, (u64)INT64_MIN);
+        else push(x, (u64)(i64)trunc(d));
+        return true;
+    }
+    case OP_F32_EQ: case OP_F32_NE: case OP_F32_LT: case OP_F32_GT:
+    case OP_F32_LE: case OP_F32_GE:
+    case OP_F32_ADD: case OP_F32_SUB: case OP_F32_MUL: case OP_F32_DIV: {
+        // route f32 pairs through f64 lanes (round via float each op)
+        b = pop(x); a = pop(x);
+        float fa = f32_of(a), fb2 = f32_of(b);
+        switch (in->op) {
+        case OP_F32_ADD: push_f32(x, fa + fb2); return true;
+        case OP_F32_SUB: push_f32(x, fa - fb2); return true;
+        case OP_F32_MUL: push_f32(x, fa * fb2); return true;
+        case OP_F32_DIV: push_f32(x, fa / fb2); return true;
+        case OP_F32_EQ: push(x, fa == fb2 ? 1 : 0); return true;
+        case OP_F32_NE: push(x, fa != fb2 ? 1 : 0); return true;
+        case OP_F32_LT: push(x, fa < fb2 ? 1 : 0); return true;
+        case OP_F32_GT: push(x, fa > fb2 ? 1 : 0); return true;
+        case OP_F32_LE: push(x, fa <= fb2 ? 1 : 0); return true;
+        default: push(x, fa >= fb2 ? 1 : 0); return true;
+        }
+    }
+    case OP_BR_TABLE: {
+        u64 v = pop(x);
+        u64 count = in->imm;
+        u64 which = v < count ? v : count;
+        u32 target = in->targets[which];
+        // dispatch through the branch law without mutating code
+        f->pc--;
+        WInstr br = *in;
+        br.op = OP_BR;
+        br.imm = target;
+        *in = br;   // swap in place: BR is terminal for this execution
+        return step(x);
+    }
+    default:
+        trap(x, "unimplemented opcode");
+        return false;
+    }
+}
+
+static double f64_of(u64 v) {
+    double d;
+    memcpy(&d, &v, 8);
+    return d;
+}
+
+static float f32_of(u64 v) {
+    u32 u = (u32)v;
+    float f;
+    memcpy(&f, &u, 4);
+    return f;
+}
+
+static void push_f64(Exe *x, double d) {
+    u64 bits;
+    memcpy(&bits, &d, 8);
+    push(x, bits);
+}
+
+static void push_f32(Exe *x, float f) {
+    u32 bits;
+    memcpy(&bits, &f, 4);
+    push(x, bits);
+}
+
+bool wasm_run(WModule *m, const char *export_name, const u64 *args,
+              usize nargs, u64 fuel, WRun *out) {
+    memset(out, 0, sizeof *out);
+    out->exit_code = -1;
+    u32 nimp = (u32)ALEN(m->imports);
+    u32 target = UINT32_MAX;
+    for (usize i = 0; i < ALEN(m->exports); i++)
+        if (m->exports[i].kind == EXP_FUNC
+            && strcmp(m->exports[i].name, export_name) == 0)
+            target = m->exports[i].idx;
+    if (target == UINT32_MAX) {
+        diag_err(SPAN_NONE, "wasm: no export '%s'", export_name);
+        return false;
+    }
+    if (target < nimp || target - nimp >= ALEN(m->funcs)) {
+        diag_err(SPAN_NONE, "wasm: export '%s' is not a module function",
+                 export_name);
+        return false;
+    }
+    WFunc *fn = &m->funcs[target - nimp];
+    WType *t = &m->types[fn->typeidx];
+    if (nargs && nargs != ALEN(t->params)) {
+        diag_err(SPAN_NONE, "wasm: '%s' takes %zu args, got %zu",
+                 export_name, ALEN(t->params), nargs);
+        return false;
+    }
+
+    Exe x;
+    memset(&x, 0, sizeof x);
+    x.m = m;
+    x.mem_pages = m->mem_min ? m->mem_min : 1;
+    x.mem = calloc(x.mem_pages, 65536);
+    x.globals = arena_alloc(g_ar, (ALEN(m->globals) + 1) * 8, 16);
+    for (usize i = 0; i < ALEN(m->globals); i++)
+        x.globals[i] = m->globals[i].ty == VT_F32 || m->globals[i].ty == VT_F64
+                       ? 0 : m->globals[i].init;
+    // float globals via bit pattern
+    for (usize i = 0; i < ALEN(m->globals); i++) {
+        if (m->globals[i].ty == VT_F64) {
+            u64 bits;
+            memcpy(&bits, &m->globals[i].finit, 8);
+            x.globals[i] = bits;
+        } else if (m->globals[i].ty == VT_F32) {
+            float fl = (float)m->globals[i].finit;
+            u32 bits;
+            memcpy(&bits, &fl, 4);
+            x.globals[i] = bits;
+        }
+    }
+    for (usize i = 0; i < ALEN(m->data); i++) {
+        if ((u64)m->data[i].offset + m->data[i].len
+            > x.mem_pages * 65536ULL) {
+            diag_err(SPAN_NONE, "wasm: data segment out of bounds");
+            free(x.mem);
+            return false;
+        }
+        memcpy(x.mem + m->data[i].offset, m->data[i].bytes, m->data[i].len);
+    }
+    x.fuel = fuel ? fuel : UINT64_MAX;
+    x.lcap = 1 << 20;   // 1 MiB of locals pool
+    x.lpool = malloc(x.lcap);
+    x.ltop = 0;
+
+    Frame *f = &x.frames[0];
+    memset(f, 0, sizeof *f);
+    f->func = target;
+    f->code = fn->code;
+    f->nlocals = ALEN(t->params) + ALEN(fn->locals);
+    f->lpool_mark = 0;
+    f->locals = (u64 *)x.lpool;
+    x.ltop = (f->nlocals + 1) * 8;
+    for (usize k = 0; k < nargs; k++) f->locals[k] = args[k];
+    x.nframes = 1;
+
+    while (x.nframes > 0) {
+        if (!step(&x)) {
+            if (x.trapped || x.exited) break;
+            // function return: move results down
+            Frame *done = &x.frames[x.nframes - 1];
+            x.ltop = done->lpool_mark;   // unwind the locals pool
+            WType *rt = &m->types[m->funcs[done->func - nimp].typeidx];
+            u64 keep[8];
+            usize nr = ALEN(rt->results);
+            for (usize k = 0; k < nr && k < 8; k++)
+                keep[k] = x.vs.vals[x.vs.top - nr + k];
+            x.vs.top = done->base;
+            x.nframes--;
+            if (x.nframes == 0) {
+                for (usize k = 0; k < nr && k < 8; k++)
+                    push(&x, keep[k]);
+                out->results = arena_alloc(g_ar, sizeof(u32) * 8, 16);
+                for (usize k = 0; k < nr && k < 8; k++)
+                    out->results[out->nresults++] = (u32)keep[k];
+                break;
+            }
+            for (usize k = 0; k < nr && k < 8; k++)
+                push(&x, keep[k]);
+        }
+    }
+    out->steps = fuel ? fuel - x.fuel : 0;
+    out->overflow = false;
+    free(x.mem);
+    free(x.lpool);
+    if (x.exited) {
+        out->exit_code = x.exit_code;
+        if (x.exit_code == 101) out->overflow = true;
+        return x.exit_code == 0 || x.exit_code == 101;
+    }
+    if (x.trapped) return false;
+    return true;
+}

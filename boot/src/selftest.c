@@ -40,6 +40,7 @@ static Suite (*const ctors[])(void) = {
     parse_suite,
     mod_suite,
     check_suite,
+    wasm_suite,
 };
 
 int selftest_main(void) {

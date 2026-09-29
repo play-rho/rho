@@ -240,7 +240,7 @@ units), split so no file exceeds 2000 lines.
       all integer widths, f32/f64, string; range-checked; refusal =
       exit 2), dead-branch pruning (only the live branch is checked
       and emitted; `use` in dead branches pruned).
-- [ ] **B6.1** wasm layer: binary module writer (sections, LEB128,
+- [x] **B6.1** wasm layer: binary module writer (sections, LEB128,
       deterministic ordering), WAT debug serializer, and the
       in-process interpreter (validate-and-execute; call-depth cap →
       defined `panic: stack overflow`; frames live in a flat frame

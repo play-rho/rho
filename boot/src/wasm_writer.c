@@ -1,0 +1,492 @@
+// wasm_writer.c — the module model, binary serializer, WAT printer.
+
+#include "wasm.h"
+
+WModule *wmod_new(void) {
+    WModule *m = arena_alloc(g_ar, sizeof *m, 16);
+    memset(m, 0, sizeof *m);
+    m->name = "module";
+    return m;
+}
+
+// ---- the buffer ------------------------------------------------------------------
+
+void wbuf_u8(WBuf *b, u8 v) {
+    if (b->len + 1 > b->cap) {
+        usize ncap = b->cap ? b->cap * 2 : 256;
+        while (ncap < b->len + 1) ncap *= 2;
+        b->buf = arena_grow(g_ar, b->buf, b->cap, ncap, 16);
+        b->cap = ncap;
+    }
+    b->buf[b->len++] = v;
+}
+
+void wbuf_leb(WBuf *b, u64 v) {
+    do {
+        u8 byte = v & 0x7F;
+        v >>= 7;
+        if (v) byte |= 0x80;
+        wbuf_u8(b, byte);
+    } while (v);
+}
+
+void wbuf_leb_s(WBuf *b, i64 v) {
+    bool more = true;
+    while (more) {
+        u8 byte = v & 0x7F;
+        v >>= 7;
+        if ((v == 0 && !(byte & 0x40)) || (v == -1 && (byte & 0x40))) more = false;
+        else byte |= 0x80;
+        wbuf_u8(b, byte);
+    }
+}
+
+void wbuf_bytes(WBuf *b, const void *p, usize n) {
+    for (usize i = 0; i < n; i++) wbuf_u8(b, ((const u8 *)p)[i]);
+}
+
+void wbuf_str(WBuf *b, const char *s) {
+    usize n = strlen(s);
+    wbuf_leb(b, n);
+    wbuf_bytes(b, s, n);
+}
+
+static void wbuf_f32(WBuf *b, float f) {
+    u32 bits;
+    memcpy(&bits, &f, 4);
+    for (int i = 0; i < 4; i++) wbuf_u8(b, (u8)(bits >> (8 * i)));
+}
+
+static void wbuf_f64(WBuf *b, double f) {
+    u64 bits;
+    memcpy(&bits, &f, 8);
+    for (int i = 0; i < 8; i++) wbuf_u8(b, (u8)(bits >> (8 * i)));
+}
+
+// ---- opcode encoding ---------------------------------------------------------------
+
+static u8 opcode_of(WOp op, u8 *prefix) {
+    *prefix = 0;
+    switch (op) {
+    case OP_UNREACHABLE: return 0x00;
+    case OP_NOP: return 0x01;
+    case OP_BLOCK: return 0x02;
+    case OP_LOOP: return 0x03;
+    case OP_IF: return 0x04;
+    case OP_ELSE: return 0x05;
+    case OP_END: return 0x0B;
+    case OP_BR: return 0x0C;
+    case OP_BR_IF: return 0x0D;
+    case OP_BR_TABLE: return 0x0E;
+    case OP_RETURN: return 0x0F;
+    case OP_CALL: return 0x10;
+    case OP_DROP: return 0x1A;
+    case OP_SELECT: return 0x1B;
+    case OP_LOCAL_GET: return 0x20;
+    case OP_LOCAL_SET: return 0x21;
+    case OP_LOCAL_TEE: return 0x22;
+    case OP_GLOBAL_GET: return 0x23;
+    case OP_GLOBAL_SET: return 0x24;
+    case OP_I32_LOAD8_U: return 0x2D;
+    case OP_I32_LOAD: return 0x28;
+    case OP_I64_LOAD: return 0x29;
+    case OP_F32_LOAD: return 0x2A;
+    case OP_F64_LOAD: return 0x2B;
+    case OP_I32_STORE8: return 0x3A;
+    case OP_I32_STORE: return 0x36;
+    case OP_I64_STORE: return 0x37;
+    case OP_F32_STORE: return 0x38;
+    case OP_F64_STORE: return 0x39;
+    case OP_MEMORY_SIZE: return 0x3F;
+    case OP_MEMORY_GROW: return 0x40;
+    case OP_I32_CONST: return 0x41;
+    case OP_I64_CONST: return 0x42;
+    case OP_F32_CONST: return 0x43;
+    case OP_F64_CONST: return 0x44;
+    case OP_I32_EQZ: return 0x45;
+    case OP_I32_EQ: return 0x46;
+    case OP_I32_NE: return 0x47;
+    case OP_I32_LT_S: return 0x48;
+    case OP_I32_GT_S: return 0x4A;
+    case OP_I32_LE_S: return 0x4C;
+    case OP_I32_GE_S: return 0x4E;
+    case OP_I64_EQZ: return 0x50;
+    case OP_I64_EQ: return 0x51;
+    case OP_I64_NE: return 0x52;
+    case OP_I64_LT_S: return 0x53;
+    case OP_I64_GT_S: return 0x55;
+    case OP_I64_LE_S: return 0x57;
+    case OP_I64_GE_S: return 0x59;
+    case OP_F32_EQ: return 0x5B;
+    case OP_F32_NE: return 0x5C;
+    case OP_F32_LT: return 0x5D;
+    case OP_F32_GT: return 0x5E;
+    case OP_F32_LE: return 0x5F;
+    case OP_F32_GE: return 0x60;
+    case OP_F64_EQ: return 0x61;
+    case OP_F64_NE: return 0x62;
+    case OP_F64_LT: return 0x63;
+    case OP_F64_GT: return 0x64;
+    case OP_F64_LE: return 0x65;
+    case OP_F64_GE: return 0x66;
+    case OP_I32_ADD: return 0x6A;
+    case OP_I32_SUB: return 0x6B;
+    case OP_I32_MUL: return 0x6C;
+    case OP_I32_DIV_S: return 0x6D;
+    case OP_I32_REM_S: return 0x6F;
+    case OP_I32_AND: return 0x71;
+    case OP_I32_OR: return 0x72;
+    case OP_I32_XOR: return 0x73;
+    case OP_I32_SHL: return 0x74;
+    case OP_I32_SHR_S: return 0x75;
+    case OP_I64_ADD: return 0x7C;
+    case OP_I64_SUB: return 0x7D;
+    case OP_I64_MUL: return 0x7E;
+    case OP_I64_DIV_S: return 0x7F;
+    case OP_I64_REM_S: return 0x81;
+    case OP_I64_AND: return 0x83;
+    case OP_I64_OR: return 0x84;
+    case OP_I64_XOR: return 0x85;
+    case OP_I64_SHL: return 0x86;
+    case OP_I64_SHR_S: return 0x87;
+    case OP_F32_ADD: return 0x92;
+    case OP_F32_SUB: return 0x93;
+    case OP_F32_MUL: return 0x94;
+    case OP_F32_DIV: return 0x95;
+    case OP_F64_ADD: return 0xA0;
+    case OP_F64_SUB: return 0xA1;
+    case OP_F64_MUL: return 0xA2;
+    case OP_F64_DIV: return 0xA3;
+    case OP_I32_WRAP_I64: return 0xA7;
+    case OP_I64_EXTEND_I32_S: return 0xAC;
+    case OP_F32_DEMOTE_F64: return 0xB6;
+    case OP_F32_CONVERT_S_I32: return 0xB2;
+    case OP_F64_CONVERT_S_I32: return 0xB7;
+    case OP_F64_PROMOTE_F32: return 0xBB;
+    case OP_F64_CONVERT_S_I64: return 0xBD;
+    case OP_I32_TRUNC_SAT_F32: *prefix = 0xFC; return 0x00;
+    case OP_I32_TRUNC_SAT_F64: *prefix = 0xFC; return 0x01;
+    case OP_I64_TRUNC_SAT_F32: *prefix = 0xFC; return 0x02;
+    case OP_I64_TRUNC_SAT_F64: *prefix = 0xFC; return 0x03;
+    }
+    return 0xFF;
+}
+
+static u8 valtype_code(ValType t) {
+    switch (t) {
+    case VT_I32: return 0x7F;
+    case VT_I64: return 0x7E;
+    case VT_F32: return 0x7D;
+    case VT_F64: return 0x7C;
+    }
+    return 0x7F;
+}
+
+static void write_instr(WBuf *b, WInstr *in) {
+    u8 prefix;
+    u8 op = opcode_of(in->op, &prefix);
+    if (prefix) wbuf_u8(b, prefix);
+    wbuf_u8(b, op);
+    switch (in->op) {
+    case OP_BLOCK: case OP_LOOP: case OP_IF:
+        wbuf_u8(b, in->bt_void ? 0x40 : valtype_code(in->bt));
+        break;
+    case OP_BR: case OP_BR_IF:
+        wbuf_leb(b, in->imm);
+        break;
+    case OP_BR_TABLE: {
+        wbuf_leb(b, in->imm);
+        for (usize i = 0; i <= in->imm; i++)
+            wbuf_leb(b, in->targets[i]);
+        break;
+    }
+    case OP_CALL:
+        wbuf_leb(b, in->imm);
+        break;
+    case OP_LOCAL_GET: case OP_LOCAL_SET: case OP_LOCAL_TEE:
+    case OP_GLOBAL_GET: case OP_GLOBAL_SET:
+        wbuf_leb(b, in->imm);
+        break;
+    case OP_I32_LOAD8_U: case OP_I32_LOAD: case OP_I64_LOAD:
+    case OP_F32_LOAD: case OP_F64_LOAD:
+    case OP_I32_STORE8: case OP_I32_STORE: case OP_I64_STORE:
+    case OP_F32_STORE: case OP_F64_STORE:
+        wbuf_leb(b, 0);   // align (natural)
+        wbuf_leb(b, 0);   // offset (emitter may bake offsets later)
+        break;
+    case OP_MEMORY_SIZE: case OP_MEMORY_GROW:
+        wbuf_u8(b, 0x00);   // memory index
+        break;
+    case OP_I32_CONST:
+        wbuf_leb_s(b, (i64)(i32)(u32)in->imm);
+        break;
+    case OP_I64_CONST:
+        wbuf_leb_s(b, (i64)in->imm);
+        break;
+    case OP_F32_CONST:
+        wbuf_f32(b, (float)in->fimm);
+        break;
+    case OP_F64_CONST:
+        wbuf_f64(b, in->fimm);
+        break;
+    default:
+        break;
+    }
+}
+
+// ---- section plumbing ----------------------------------------------------------------
+
+static void write_section(WBuf *out, u8 id, WBuf *sec) {
+    wbuf_u8(out, id);
+    wbuf_leb(out, sec->len);
+    wbuf_bytes(out, sec->buf, sec->len);
+}
+
+WBuf *wasm_write(WModule *m) {
+    WBuf *out = arena_alloc(g_ar, sizeof *out, 16);
+    memset(out, 0, sizeof *out);
+    wbuf_bytes(out, "\0asm", 4);
+    wbuf_u8(out, 1); wbuf_u8(out, 0); wbuf_u8(out, 0); wbuf_u8(out, 0);
+
+    // type section
+    if (ALEN(m->types)) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->types));
+        for (usize i = 0; i < ALEN(m->types); i++) {
+            wbuf_u8(&s, 0x60);
+            wbuf_leb(&s, ALEN(m->types[i].params));
+            for (usize k = 0; k < ALEN(m->types[i].params); k++)
+                wbuf_u8(&s, valtype_code(m->types[i].params[k]));
+            wbuf_leb(&s, ALEN(m->types[i].results));
+            for (usize k = 0; k < ALEN(m->types[i].results); k++)
+                wbuf_u8(&s, valtype_code(m->types[i].results[k]));
+        }
+        write_section(out, 1, &s);
+    }
+
+    // import section
+    if (ALEN(m->imports)) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->imports));
+        for (usize i = 0; i < ALEN(m->imports); i++) {
+            wbuf_str(&s, m->imports[i].module);
+            wbuf_str(&s, m->imports[i].name);
+            wbuf_u8(&s, 0x00);   // func import
+            wbuf_leb(&s, m->imports[i].typeidx);
+        }
+        write_section(out, 2, &s);
+    }
+
+    // function section
+    if (ALEN(m->funcs)) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->funcs));
+        for (usize i = 0; i < ALEN(m->funcs); i++)
+            wbuf_leb(&s, m->funcs[i].typeidx);
+        write_section(out, 3, &s);
+    }
+
+    // memory section (one memory, min pages)
+    if (m->mem_min) {
+        WBuf s = {0};
+        wbuf_leb(&s, 1);
+        wbuf_u8(&s, 0x00);   // no max
+        wbuf_leb(&s, m->mem_min);
+        write_section(out, 5, &s);
+    }
+
+    // global section
+    if (ALEN(m->globals)) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->globals));
+        for (usize i = 0; i < ALEN(m->globals); i++) {
+            wbuf_u8(&s, valtype_code(m->globals[i].ty));
+            wbuf_u8(&s, m->globals[i].mut ? 0x01 : 0x00);
+            if (m->globals[i].ty == VT_F32) wbuf_f32(&s, (float)m->globals[i].finit);
+            else if (m->globals[i].ty == VT_F64) wbuf_f64(&s, m->globals[i].finit);
+            else if (m->globals[i].ty == VT_I32)
+                wbuf_leb_s(&s, (i64)(i32)(u32)m->globals[i].init);
+            else wbuf_leb_s(&s, (i64)m->globals[i].init);
+            wbuf_u8(&s, 0x0B);   // end of init expr
+        }
+        write_section(out, 6, &s);
+    }
+
+    // export section
+    if (ALEN(m->exports)) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->exports));
+        for (usize i = 0; i < ALEN(m->exports); i++) {
+            wbuf_str(&s, m->exports[i].name);
+            wbuf_u8(&s, m->exports[i].kind == EXP_FUNC ? 0x00
+                       : m->exports[i].kind == EXP_MEM ? 0x02 : 0x03);
+            wbuf_leb(&s, m->exports[i].idx);
+        }
+        write_section(out, 7, &s);
+    }
+
+    // code section
+    if (ALEN(m->funcs)) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->funcs));
+        for (usize i = 0; i < ALEN(m->funcs); i++) {
+            WBuf body = {0};
+            // local declarations: vec of (count, type) runs — the
+            // group count prefixes the runs
+            ValType *ls = m->funcs[i].locals;
+            usize k = 0;
+            usize ngroups = 0;
+            for (; k < ALEN(ls); ngroups++) {
+                usize j = k;
+                while (j < ALEN(ls) && ls[j] == ls[k]) j++;
+                k = j;
+            }
+            wbuf_leb(&body, ngroups);
+            k = 0;
+            while (k < ALEN(ls)) {
+                usize j = k;
+                while (j < ALEN(ls) && ls[j] == ls[k]) j++;
+                wbuf_leb(&body, j - k);
+                wbuf_u8(&body, valtype_code(ls[k]));
+                k = j;
+            }
+            for (usize pc = 0; pc < ALEN(m->funcs[i].code); pc++)
+                write_instr(&body, &m->funcs[i].code[pc]);
+            wbuf_leb(&s, body.len);
+            wbuf_bytes(&s, body.buf, body.len);
+        }
+        write_section(out, 10, &s);
+    }
+
+    // data section
+    if (ALEN(m->data)) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->data));
+        for (usize i = 0; i < ALEN(m->data); i++) {
+            wbuf_u8(&s, 0x00);   // active, memory 0
+            wbuf_u8(&s, 0x41);   // i32.const
+            wbuf_leb_s(&s, (i64)(i32)m->data[i].offset);
+            wbuf_u8(&s, 0x0B);   // end
+            wbuf_leb(&s, m->data[i].len);
+            wbuf_bytes(&s, m->data[i].bytes, m->data[i].len);
+        }
+        write_section(out, 11, &s);
+    }
+    return out;
+}
+
+// ---- WAT -------------------------------------------------------------------------------
+
+static const char *vt_name(ValType t) {
+    switch (t) {
+    case VT_I32: return "i32";
+    case VT_I64: return "i64";
+    case VT_F32: return "f32";
+    case VT_F64: return "f64";
+    }
+    return "?";
+}
+
+static const char *wat_op(WOp op) {
+    switch (op) {
+    case OP_UNREACHABLE: return "unreachable";
+    case OP_NOP: return "nop";
+    case OP_I32_ADD: return "i32.add";
+    case OP_I32_SUB: return "i32.sub";
+    case OP_I32_MUL: return "i32.mul";
+    case OP_I32_DIV_S: return "i32.div_s";
+    case OP_I32_REM_S: return "i32.rem_s";
+    case OP_I64_ADD: return "i64.add";
+    case OP_I64_SUB: return "i64.sub";
+    case OP_I64_MUL: return "i64.mul";
+    case OP_F64_ADD: return "f64.add";
+    case OP_F64_SUB: return "f64.sub";
+    case OP_F64_MUL: return "f64.mul";
+    case OP_F64_DIV: return "f64.div";
+    case OP_F32_ADD: return "f32.add";
+    case OP_F32_SUB: return "f32.sub";
+    case OP_F32_MUL: return "f32.mul";
+    case OP_F32_DIV: return "f32.div";
+    case OP_I32_EQ: return "i32.eq";
+    case OP_I32_NE: return "i32.ne";
+    case OP_I32_LT_S: return "i32.lt_s";
+    case OP_CALL: return "call";
+    case OP_LOCAL_GET: return "local.get";
+    case OP_LOCAL_SET: return "local.set";
+    case OP_LOCAL_TEE: return "local.tee";
+    case OP_GLOBAL_GET: return "global.get";
+    case OP_GLOBAL_SET: return "global.set";
+    case OP_I32_CONST: return "i32.const";
+    case OP_I64_CONST: return "i64.const";
+    case OP_F32_CONST: return "f32.const";
+    case OP_F64_CONST: return "f64.const";
+    case OP_DROP: return "drop";
+    case OP_SELECT: return "select";
+    case OP_RETURN: return "return";
+    case OP_BR: return "br";
+    case OP_BR_IF: return "br_if";
+    default: return "?op";
+    }
+}
+
+const char *wasm_wat(WModule *m) {
+    char *buf = arena_alloc(g_ar, 1 << 16, 16);
+    usize p = 0;
+    #define WAT(...) p += snprintf(buf + p, (1 << 16) - p, __VA_ARGS__)
+    WAT("(module $%s\n", m->name);
+    for (usize i = 0; i < ALEN(m->types); i++) {
+        WAT("  (type $t%zu (func (param", i);
+        for (usize k = 0; k < ALEN(m->types[i].params); k++)
+            WAT(" %s", vt_name(m->types[i].params[k]));
+        WAT(") (result");
+        for (usize k = 0; k < ALEN(m->types[i].results); k++)
+            WAT(" %s", vt_name(m->types[i].results[k]));
+        WAT(")))\n");
+    }
+    for (usize i = 0; i < ALEN(m->imports); i++)
+        WAT("  (import \"%s\" \"%s\" (func $imp%zu (type $t%u)))\n",
+            m->imports[i].module, m->imports[i].name, i, m->imports[i].typeidx);
+    for (usize i = 0; i < ALEN(m->funcs); i++) {
+        WFunc *f = &m->funcs[i];
+        WAT("  (func $%s (type $t%u)", f->name ? f->name : "f", f->typeidx);
+        if (ALEN(f->locals)) {
+            WAT(" (local");
+            for (usize k = 0; k < ALEN(f->locals); k++)
+                WAT(" %s", vt_name(f->locals[k]));
+            WAT(")");
+        }
+        WAT("\n");
+        for (usize pc = 0; pc < ALEN(f->code); pc++) {
+            WInstr *in = &f->code[pc];
+            switch (in->op) {
+            case OP_I32_CONST: WAT("    i32.const %d\n", (i32)(u32)in->imm); break;
+            case OP_I64_CONST: WAT("    i64.const %lld\n", (long long)in->imm); break;
+            case OP_F64_CONST: WAT("    f64.const %.17g\n", in->fimm); break;
+            case OP_F32_CONST: WAT("    f32.const %.9g\n", (float)in->fimm); break;
+            case OP_LOCAL_GET: case OP_LOCAL_SET: case OP_LOCAL_TEE:
+            case OP_GLOBAL_GET: case OP_GLOBAL_SET: case OP_CALL:
+            case OP_BR: case OP_BR_IF:
+                WAT("    %s %llu\n", wat_op(in->op), (unsigned long long)in->imm);
+                break;
+            case OP_BLOCK: WAT("    block\n"); break;
+            case OP_LOOP: WAT("    loop\n"); break;
+            case OP_IF: WAT("    if\n"); break;
+            case OP_ELSE: WAT("    else\n"); break;
+            case OP_END: WAT("    end\n"); break;
+            default: WAT("    %s\n", wat_op(in->op)); break;
+            }
+        }
+        WAT("  )\n");
+    }
+    if (m->mem_min) WAT("  (memory %u)\n", m->mem_min);
+    for (usize i = 0; i < ALEN(m->exports); i++)
+        WAT("  (export \"%s\" (%s %u))\n", m->exports[i].name,
+            m->exports[i].kind == EXP_FUNC ? "func"
+            : m->exports[i].kind == EXP_MEM ? "memory" : "global",
+            m->exports[i].idx);
+    for (usize i = 0; i < ALEN(m->data); i++)
+        WAT("  (data (i32.const %u) \"…%zu bytes\")\n", m->data[i].offset,
+            m->data[i].len);
+    WAT(")\n");
+    return buf;
+}

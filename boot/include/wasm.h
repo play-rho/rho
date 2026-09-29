@@ -1,0 +1,144 @@
+// wasm.h — the wasm layer (B6.1): module model, binary writer, WAT
+// debug serializer, and the in-process interpreter's face.
+//
+// Law: one serializer, deterministic section order, LEB128 canonical
+// forms; the interpreter consumes the BINARY (fidelity to what any
+// engine would run), validates, and executes with a FLAT frame arena
+// — never host-C recursion per frame (the first pass's segfault,
+// recorded in the roadmap) — with a call-depth cap whose trip is the
+// defined `panic: stack overflow` (exit 101).
+
+#ifndef WASM_H
+#define WASM_H
+
+#include "rho.h"
+
+typedef enum { VT_I32, VT_I64, VT_F32, VT_F64 } ValType;
+
+typedef struct WType {
+    ValType *params;
+    ValType *results;
+} WType;
+
+typedef enum {
+    OP_UNREACHABLE, OP_NOP, OP_BLOCK, OP_LOOP, OP_IF, OP_ELSE, OP_END,
+    OP_BR, OP_BR_IF, OP_BR_TABLE, OP_RETURN, OP_CALL,
+    OP_DROP, OP_SELECT,
+    OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_GLOBAL_GET, OP_GLOBAL_SET,
+    OP_I32_CONST, OP_I64_CONST, OP_F32_CONST, OP_F64_CONST,
+    OP_I32_LOAD8_U, OP_I32_LOAD, OP_I64_LOAD, OP_F32_LOAD, OP_F64_LOAD,
+    OP_I32_STORE8, OP_I32_STORE, OP_I64_STORE, OP_F32_STORE, OP_F64_STORE,
+    OP_MEMORY_SIZE, OP_MEMORY_GROW,
+    OP_I32_EQZ, OP_I32_EQ, OP_I32_NE, OP_I32_LT_S, OP_I32_GT_S,
+    OP_I32_LE_S, OP_I32_GE_S,
+    OP_I64_EQZ, OP_I64_EQ, OP_I64_NE, OP_I64_LT_S, OP_I64_GT_S,
+    OP_I64_LE_S, OP_I64_GE_S,
+    OP_F32_EQ, OP_F32_NE, OP_F32_LT, OP_F32_GT, OP_F32_LE, OP_F32_GE,
+    OP_F64_EQ, OP_F64_NE, OP_F64_LT, OP_F64_GT, OP_F64_LE, OP_F64_GE,
+    OP_I32_ADD, OP_I32_SUB, OP_I32_MUL, OP_I32_DIV_S, OP_I32_REM_S,
+    OP_I32_AND, OP_I32_OR, OP_I32_XOR, OP_I32_SHL, OP_I32_SHR_S,
+    OP_I64_ADD, OP_I64_SUB, OP_I64_MUL, OP_I64_DIV_S, OP_I64_REM_S,
+    OP_I64_AND, OP_I64_OR, OP_I64_XOR, OP_I64_SHL, OP_I64_SHR_S,
+    OP_F32_ADD, OP_F32_SUB, OP_F32_MUL, OP_F32_DIV,
+    OP_F64_ADD, OP_F64_SUB, OP_F64_MUL, OP_F64_DIV,
+    OP_F32_CONVERT_S_I32, OP_F64_CONVERT_S_I32, OP_F64_CONVERT_S_I64,
+    OP_I32_TRUNC_SAT_F32, OP_I32_TRUNC_SAT_F64,
+    OP_I64_TRUNC_SAT_F32, OP_I64_TRUNC_SAT_F64,
+    OP_F32_DEMOTE_F64, OP_F64_PROMOTE_F32,
+    OP_I32_WRAP_I64, OP_I64_EXTEND_I32_S,
+} WOp;
+
+typedef struct WInstr {
+    WOp op;
+    u64 imm;          // indices, blocktype bits, const payloads (i32/i64)
+    double fimm;      // float consts
+    // br_table targets
+    u32 *targets;     // imm = count, targets[count] = default
+    ValType bt;       // block type for BLOCK/LOOP/IF (VT_I32 = -1 void? use flag)
+    bool bt_void;
+    struct WInstr *body;   // unused — flat lists with END markers
+} WInstr;
+
+typedef struct WGlobal {
+    ValType ty;
+    bool mut;
+    u64 init;
+    double finit;
+} WGlobal;
+
+typedef struct WFunc {
+    u32 typeidx;
+    ValType *locals;      // additional locals beyond params
+    WInstr *code;         // flat instruction list, END-terminated
+    const char *name;     // debug/export name (arena)
+    u32 idx;              // func index
+} WFunc;
+
+typedef enum { EXP_FUNC, EXP_MEM, EXP_GLOBAL } ExpKind;
+
+typedef struct WExport {
+    ExpKind kind;
+    const char *name;
+    u32 idx;
+} WExport;
+
+typedef struct WData {
+    u8 *bytes;
+    usize len;
+    u32 offset;           // active at offset in memory 0
+} WData;
+
+typedef struct WImport {
+    const char *module, *name;   // "wasi_snapshot_preview1", "fd_write"...
+    u32 typeidx;
+} WImport;
+
+typedef struct WModule {
+    WType *types;
+    WImport *imports;
+    WFunc *funcs;
+    WGlobal *globals;
+    WExport *exports;
+    WData *data;
+    u32 mem_min;          // pages (64 KiB each)
+    const char *name;     // module name for WAT
+} WModule;
+
+WModule *wmod_new(void);
+
+// ---- writer ----------------------------------------------------------------------
+
+typedef struct { u8 *buf; usize len, cap; } WBuf;
+
+void wbuf_u8(WBuf *b, u8 v);
+void wbuf_leb(WBuf *b, u64 v);
+void wbuf_leb_s(WBuf *b, i64 v);
+void wbuf_bytes(WBuf *b, const void *p, usize n);
+void wbuf_str(WBuf *b, const char *s);
+
+// Serialize (deterministic order: type, func, memory, global, export,
+// code, data). Returns the buffer (arena'd).
+WBuf *wasm_write(WModule *m);
+
+// The WAT text form (debug dump; --emit-wat).
+const char *wasm_wat(WModule *m);
+
+// ---- interpreter -------------------------------------------------------------------
+
+typedef struct {
+    u64 *results;        // bit patterns per result (up to 8)
+    usize nresults;
+    int exit_code;       // proc_exit hit: -1 when not
+    bool overflow;       // the call-depth cap tripped
+    u64 steps;           // executed instructions (time-cap fuel)
+} WRun;
+
+// Load (parse+validate) a binary module. NULL + diagnostic on failure.
+WModule *wasm_load(const u8 *bytes, usize len);
+
+// Execute an exported function. Returns false on a runtime trap
+// (named diagnostic recorded). `fuel` caps total instructions.
+bool wasm_run(WModule *m, const char *export_name, const u64 *args,
+              usize nargs, u64 fuel, WRun *out);
+
+#endif // WASM_H
