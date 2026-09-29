@@ -35,6 +35,12 @@ typedef struct CSlot {
     Ty *ty;     // CS_REF/CS_ENUM: the field type (instance)
 } CSlot;
 
+// the layout of a struct DECL at an INSTANCE (inst NULL = the decl
+// itself — non-generic); generic structs key by instance
+static Layout *layout_for(Em *em, Node *decl, Ty *inst) {
+    return layout_of(em, decl, NULL, inst);
+}
+
 extern int emit_lane_bytes(ValType v);          // emit_enum.c
 
 static u32 lane_off(ValType *lanes, u32 j) {
@@ -45,7 +51,7 @@ static u32 lane_off(ValType *lanes, u32 j) {
 }
 
 static Layout *layout_pub(Em *em, Node *decl);
-static CSlot *cmp_slots_of(Em *em, Node *decl);
+static CSlot *cmp_slots_of(Em *em, Node *decl, Ty *inst);
 
 static Node *struct_decl_of(Em *em, Ty *t) {
     if (!t || t->kind != TY_APP || !t->u.app.name.id) return NULL;
@@ -78,12 +84,13 @@ bool enum_has_managed(Em *em, Ty *t) {
 
 // ---- the slot list ------------------------------------------------------------------
 
-static CSlot *cmp_slots_of(Em *em, Node *decl) {
+static CSlot *cmp_slots_of(Em *em, Node *decl, Ty *inst) {
     CSlot *slots = NULL;
-    Layout *L = layout_pub(em, decl);
+    Layout *L = layout_for(em, decl, inst);
+    if (!L) return NULL;
     for (usize i = 0; i < ALEN(decl->u.struct_.fields); i++) {
         Field *f = &decl->u.struct_.fields[i];
-        Ty *ft = f->ty;
+        Ty *ft = L->ftys && L->ftys[i] ? L->ftys[i] : f->ty;
         if (!ft) continue;
         CSlot s;
         memset(&s, 0, sizeof s);
@@ -129,9 +136,12 @@ static CSlot *cmp_slots_of(Em *em, Node *decl) {
 // A fixpoint over the module graph, then ids in prelude-then-BFS
 // decl order (deterministic).
 
-static bool struct_has_nonscalar(Em *em, Node *d) {
+static bool struct_has_nonscalar(Em *em, Node *d, Ty *inst) {
+    Layout *L = layout_for(em, d, inst);
+    if (!L) return false;
     for (usize i = 0; i < ALEN(d->u.struct_.fields); i++) {
-        Ty *ft = d->u.struct_.fields[i].ty;
+        Ty *ft = L->ftys && L->ftys[i] ? L->ftys[i]
+                                        : d->u.struct_.fields[i].ty;
         if (!ft) continue;
         if (ft->kind == TY_WEAK) continue;
         if (ft->kind == TY_STRING || ft->kind == TY_SLICE
@@ -151,29 +161,66 @@ static bool decl_demanded(Node *decl) {
 }
 
 void emit_cmp_prescan(Em *em) {
-    // candidate decls (with their home modules) in deterministic order
+    // candidate decls (with their home modules and, for generic
+    // structs, one candidate per RECORDED INSTANCE) in deterministic
+    // order
     Node **cands = NULL;
     Module **homes = NULL;
+    Ty **insts = NULL;
     Module *pre = g_ck ? g_ck->prelude : NULL;
     if (pre)
-        for (usize i = 0; i < ALEN(pre->pf->decls); i++)
-            if (pre->pf->decls[i]->kind == ND_STRUCT) {
-                APUSH(cands, pre->pf->decls[i]);
-                APUSH(homes, pre);
+        for (usize i = 0; i < ALEN(pre->pf->decls); i++) {
+            Node *d = pre->pf->decls[i];
+            if (d->kind != ND_STRUCT) continue;
+            InstList *il = g_ck ? ck_struct_insts_of(g_ck, d) : NULL;
+            if (d->u.struct_.gparams && ALEN(d->u.struct_.gparams)) {
+                if (il)
+                    for (usize k = 0; k < ALEN(il->items); k++) {
+                        Ty *inst = ty_app(d->u.struct_.name,
+                                          il->items[k].args);
+                        APUSH(cands, d);
+                        APUSH(homes, pre);
+                        APUSH(insts, inst);
+                    }
+                continue;
             }
+            APUSH(cands, d);
+            APUSH(homes, pre);
+            {
+                Ty *nil = NULL;
+                APUSH(insts, nil);
+            }
+        }
     for (usize m = 0; m < ALEN(em->g->modules); m++)
-        for (usize i = 0; i < ALEN(em->g->modules[m]->pf->decls); i++)
-            if (em->g->modules[m]->pf->decls[i]->kind == ND_STRUCT) {
-                APUSH(cands, em->g->modules[m]->pf->decls[i]);
-                APUSH(homes, em->g->modules[m]);
+        for (usize i = 0; i < ALEN(em->g->modules[m]->pf->decls); i++) {
+            Node *d = em->g->modules[m]->pf->decls[i];
+            if (d->kind != ND_STRUCT) continue;
+            InstList *il = g_ck ? ck_struct_insts_of(g_ck, d) : NULL;
+            if (d->u.struct_.gparams && ALEN(d->u.struct_.gparams)) {
+                if (il)
+                    for (usize k = 0; k < ALEN(il->items); k++) {
+                        Ty *inst = ty_app(d->u.struct_.name,
+                                          il->items[k].args);
+                        APUSH(cands, d);
+                        APUSH(homes, em->g->modules[m]);
+                        APUSH(insts, inst);
+                    }
+                continue;
             }
+            APUSH(cands, d);
+            APUSH(homes, em->g->modules[m]);
+            {
+                Ty *nil = NULL;
+                APUSH(insts, nil);
+            }
+        }
 
     Module *saved = em->cur_mod;
     bool *in_set = arena_alloc(g_ar, ALEN(cands) * sizeof(bool), 8);
     memset(in_set, 0, ALEN(cands) * sizeof(bool));
     for (usize i = 0; i < ALEN(cands); i++) {
         em->cur_mod = homes[i];
-        in_set[i] = struct_has_nonscalar(em, cands[i])
+        in_set[i] = struct_has_nonscalar(em, cands[i], insts[i])
                     || decl_demanded(cands[i]);
     }
     // fixpoint: referenced children join — struct fields, and struct
@@ -185,8 +232,10 @@ void emit_cmp_prescan(Em *em) {
             if (!in_set[i]) continue;
             em->cur_mod = homes[i];
             Node *d = cands[i];
+            Layout *cl = layout_for(em, d, insts[i]);
             for (usize f = 0; f < ALEN(d->u.struct_.fields); f++) {
-                Ty *ft = d->u.struct_.fields[f].ty;
+                Ty *ft = cl && cl->ftys && cl->ftys[f] ? cl->ftys[f]
+                        : d->u.struct_.fields[f].ty;
                 if (!ft || ft->kind != TY_APP || !ft->u.app.name.id)
                     continue;
                 TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod,
@@ -194,7 +243,10 @@ void emit_cmp_prescan(Em *em) {
                 if (!ts) continue;
                 if (ts->decl->kind == ND_STRUCT) {
                     for (usize j = 0; j < ALEN(cands); j++)
-                        if (cands[j] == ts->decl && !in_set[j]) {
+                        if (cands[j] == ts->decl && !in_set[j]
+                            && (!ft->u.app.args
+                                || !insts[j]
+                                || ty_eq(ft, insts[j]))) {
                             in_set[j] = true;
                             changed = true;
                         }
@@ -212,7 +264,10 @@ void emit_cmp_prescan(Em *em) {
                             Node *pd = struct_decl_of(em, pt);
                             if (!pd) continue;
                             for (usize j = 0; j < ALEN(cands); j++)
-                                if (cands[j] == pd && !in_set[j]) {
+                                if (cands[j] == pd && !in_set[j]
+                                    && (!pt->u.app.args
+                                        || !insts[j]
+                                        || ty_eq(pt, insts[j]))) {
                                     in_set[j] = true;
                                     changed = true;
                                 }
@@ -224,10 +279,12 @@ void emit_cmp_prescan(Em *em) {
     }
     em->cmp_decls = NULL;
     em->cmp_homes = NULL;
+    em->cmp_insts = NULL;
     for (usize i = 0; i < ALEN(cands); i++)
         if (in_set[i]) {
             APUSH(em->cmp_decls, cands[i]);
             APUSH(em->cmp_homes, homes[i]);
+            APUSH(em->cmp_insts, insts[i]);
         }
     em->cur_mod = saved;
     em->n_cmp_steps = ALEN(em->cmp_decls);
@@ -264,12 +321,15 @@ static void emit_eq_fail_if(Em *em, WOp cmp) {
 
 static void emit_mem_enum_fail(Em *em, Ty *inst, u32 ab, u32 bb, u32 off);
 
-static u32 eq_step_id(Em *em, Node *decl) {
-    void *hit = map_get(em->eq_step_of, ptr_key(decl));
+// step ids live on the LAYOUT (per instance for generic structs)
+static u32 eq_step_id(Em *em, Node *decl, Ty *inst) {
+    Layout *L = layout_for(em, decl, inst);
+    void *hit = L ? map_get(em->eq_step_of, ptr_key(L)) : NULL;
     return hit ? (u32)(uintptr_t)hit : 0;
 }
-static u32 hash_step_id(Em *em, Node *decl) {
-    void *hit = map_get(em->hash_step_of, ptr_key(decl));
+static u32 hash_step_id(Em *em, Node *decl, Ty *inst) {
+    Layout *L = layout_for(em, decl, inst);
+    void *hit = L ? map_get(em->hash_step_of, ptr_key(L)) : NULL;
     return hit ? (u32)(uintptr_t)hit : 0;
 }
 
@@ -285,7 +345,7 @@ static void emit_mem_field_fail(Em *em, Ty *st, u32 ab, u32 bb, u32 off) {
         return;
     }
     if (ty_is_rc(em, st)) {
-        u32 step = eq_step_id(em, struct_decl_of(em, st));
+        u32 step = eq_step_id(em, struct_decl_of(em, st), st);
         if (!step) {
             diag_err(SPAN_NONE, "emit: no eq step for '%s'",
                      ty_fmt(st));
@@ -389,7 +449,7 @@ static void emit_mem_field_fold(Em *em, Ty *st, u32 base, u32 off,
     }
     if (ty_is_rc(em, st)) {
         Node *d = struct_decl_of(em, st);
-        u32 step = hash_step_id(em, d);
+        u32 step = hash_step_id(em, d, st);
         if (step) {
             e(em, OP_I32_CONST, step);
             emit_load(em, base, off, CS_INT4);
@@ -536,7 +596,7 @@ static void emit_field_eq_v(Em *em, Ty *st, CmpSide a, CmpSide b,
             em->bad = true;
             return;
         }
-        emit_struct_refs_eq(em, d, ra, rb);
+        emit_struct_refs_eq(em, d, ra, rb, st);
         return;
     }
     if (st->kind == TY_APP && enum_decl_of(em, st)) {
@@ -628,13 +688,14 @@ static bool decl_is_scalar_only(Em *em, Node *decl) {
 bool struct_is_scalar_only(Em *em, Ty *t) {
     if (!ty_is_rc(em, t)) return false;
     Node *d = struct_decl_of(em, t);
-    return d && decl_is_scalar_only(em, d);
+    if (!d) return false;
+    return decl_is_scalar_only(em, d);
 }
 
 // a == b on two struct references parked in locals ra/rb (borrowed —
 // their +1s, if any, are the caller's business): inline slotwise for
 // scalar-only structs, the iterative engine otherwise
-void emit_struct_refs_eq(Em *em, Node *decl, u32 ra, u32 rb) {
+void emit_struct_refs_eq(Em *em, Node *decl, u32 ra, u32 rb, Ty *inst) {
     if (!decl) {
         em->bad = true;
         return;
@@ -674,14 +735,14 @@ void emit_struct_refs_eq(Em *em, Node *decl, u32 ra, u32 rb) {
         return;
     }
     // the engine path
-    void *hit = map_get(em->eq_step_of, ptr_key(decl));
-    if (!hit) {
+    u32 step = eq_step_id(em, decl, inst);
+    if (!step) {
         diag_err(SPAN_NONE, "emit: no comparison step for '%s'",
                  sym_str(decl->u.struct_.name));
         em->bad = true;
         return;
     }
-    e(em, OP_I32_CONST, (u32)(uintptr_t)hit);
+    e(em, OP_I32_CONST, step);
     e(em, OP_LOCAL_GET, ra);
     e(em, OP_LOCAL_GET, rb);
     e(em, OP_CALL, k_ids.eq);
@@ -709,7 +770,7 @@ void emit_struct_eq(Em *em, Node *n, bool ne) {
     e(em, OP_LOCAL_SET, a);
     emit_expr(em, n->u.binary.r);
     e(em, OP_LOCAL_SET, b);
-    emit_struct_refs_eq(em, decl, a, b);
+    emit_struct_refs_eq(em, decl, a, b, t);
     e(em, OP_LOCAL_GET, a);
     e(em, OP_CALL, k_ids.release);
     e(em, OP_LOCAL_GET, b);
@@ -718,7 +779,7 @@ void emit_struct_eq(Em *em, Node *n, bool ne) {
 }
 
 static Layout *layout_pub(Em *em, Node *decl) {
-    return map_get(em->layouts, ptr_key(decl));
+    return layout_for(em, decl, NULL);
 }
 
 // ---- step emission --------------------------------------------------------------------
@@ -754,9 +815,9 @@ static WFunc *step_begin(Em *em, const char *pfx, Node *decl,
     return &em->m->funcs[wf.idx - ALEN(em->m->imports)];
 }
 
-// the eq step for one struct decl: (a_block, b_block) -> ()
-static void emit_eq_step(Em *em, Node *decl) {
-    CSlot *slots = cmp_slots_of(em, decl);
+// the eq step for one struct decl (at an instance): (a_block, b_block) -> ()
+static void emit_eq_step(Em *em, Node *decl, Ty *inst) {
+    CSlot *slots = cmp_slots_of(em, decl, inst);
     step_begin(em, "k.cmp", decl, false);
     for (usize i = 0; i < ALEN(slots); i++) {
         CSlot *s = &slots[i];
@@ -791,7 +852,7 @@ static void emit_eq_step(Em *em, Node *decl) {
             break;
         }
         case CS_REF: {
-            u32 child = eq_step_id(em, s->decl);
+            u32 child = eq_step_id(em, s->decl, s->ty);
             if (!child) {
                 diag_err(SPAN_NONE, "emit: no eq step for field of "
                          "'%s'", sym_str(decl->u.struct_.name));
@@ -817,9 +878,9 @@ static void emit_eq_step(Em *em, Node *decl) {
     wf->locals = em->locals;
 }
 
-// the hash step for one struct decl: (block, phase) -> i32
-static void emit_hash_step(Em *em, Node *decl) {
-    CSlot *slots = cmp_slots_of(em, decl);
+// the hash step for one struct decl (at an instance): (block, phase) -> i32
+static void emit_hash_step(Em *em, Node *decl, Ty *inst) {
+    CSlot *slots = cmp_slots_of(em, decl, inst);
     u32 nslots = (u32)ALEN(slots);
     step_begin(em, "k.hash", decl, true);
     u32 t_frame = new_slot(em, ty_new(TY_I32));
@@ -879,7 +940,7 @@ static void emit_hash_step(Em *em, Node *decl) {
             hash_acc_store(em, t_frame, t_acc);
             break;
         case CS_REF: {
-            u32 child = hash_step_id(em, s->decl);
+            u32 child = hash_step_id(em, s->decl, s->ty);
             if (!child) {
                 diag_err(SPAN_NONE, "emit: no hash step for field of "
                          "'%s'", sym_str(decl->u.struct_.name));
@@ -945,7 +1006,7 @@ static void emit_span_field_hash(Em *em, Ty *st, u32 a0,
         }
         if (decl_is_scalar_only(em, d)) {
             // fold the child's fields straight from its block
-            Layout *L = layout_pub(em, d);
+            Layout *L = layout_for(em, d, st);
             if (!L) {
                 em->bad = true;
                 return;
@@ -969,7 +1030,7 @@ static void emit_span_field_hash(Em *em, Ty *st, u32 a0,
             return;
         }
         // the engine: fold the child's subhash into acc
-        u32 step = hash_step_id(em, d);
+        u32 step = hash_step_id(em, d, st);
         if (!step) {
             diag_err(SPAN_NONE, "emit: no hash step for '%s'",
                      ty_fmt(st));
@@ -1070,7 +1131,7 @@ void emit_builtin_hash(Em *em, Node *n) {
     case TY_APP: {
         if (ty_is_rc(em, t)) {
             Node *d = struct_decl_of(em, t);
-            u32 step = d ? hash_step_id(em, d) : 0;
+            u32 step = d ? hash_step_id(em, d, t) : 0;
             if (!step) {
                 diag_err(n->span, "emit: no hash step for '%s'",
                          ty_fmt(t));
@@ -1132,11 +1193,11 @@ void emit_cmp_steps(Em *em) {
     Module *saved = em->cur_mod;
     for (usize i = 0; i < ALEN(em->cmp_decls); i++) {
         em->cur_mod = em->cmp_homes[i];
-        emit_eq_step(em, em->cmp_decls[i]);
+        emit_eq_step(em, em->cmp_decls[i], em->cmp_insts[i]);
     }
     for (usize i = 0; i < ALEN(em->cmp_decls); i++) {
         em->cur_mod = em->cmp_homes[i];
-        emit_hash_step(em, em->cmp_decls[i]);
+        emit_hash_step(em, em->cmp_decls[i], em->cmp_insts[i]);
     }
     em->cur_mod = saved;
 }
@@ -1147,11 +1208,17 @@ void emit_cmp_steps(Em *em) {
 void emit_cmp_assign_ids(Em *em, u32 base) {
     if (!em->eq_step_of) em->eq_step_of = map_new();
     if (!em->hash_step_of) em->hash_step_of = map_new();
-    for (usize i = 0; i < ALEN(em->cmp_decls); i++)
-        map_put(em->eq_step_of, ptr_key(em->cmp_decls[i]),
-                (void *)(uintptr_t)(base + (u32)i));
+    for (usize i = 0; i < ALEN(em->cmp_decls); i++) {
+        Layout *L = layout_for(em, em->cmp_decls[i],
+                               em->cmp_insts[i]);
+        if (L) map_put(em->eq_step_of, ptr_key(L),
+                       (void *)(uintptr_t)(base + (u32)i));
+    }
     u32 hbase = base + (u32)ALEN(em->cmp_decls);
-    for (usize i = 0; i < ALEN(em->cmp_decls); i++)
-        map_put(em->hash_step_of, ptr_key(em->cmp_decls[i]),
-                (void *)(uintptr_t)(hbase + (u32)i));
+    for (usize i = 0; i < ALEN(em->cmp_decls); i++) {
+        Layout *L = layout_for(em, em->cmp_decls[i],
+                               em->cmp_insts[i]);
+        if (L) map_put(em->hash_step_of, ptr_key(L),
+                       (void *)(uintptr_t)(hbase + (u32)i));
+    }
 }

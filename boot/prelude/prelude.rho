@@ -23,6 +23,37 @@ trait Show {
   fn to_str(self) -> string,
 }
 
+// The accessors ride B7.5's value receivers on generic enums: the
+// owner's variables are the method's own (implicit owner-generics),
+// bound at the call site by the receiver's instance.
+fn Option.get(self) -> T {
+    return match self {
+        Option.Some(v) => v,
+        Option.None => panic("unwrap on empty"),
+    };
+}
+
+fn Option.get_or(self, d: T) -> T {
+    return match self {
+        Option.Some(v) => v,
+        Option.None => d,
+    };
+}
+
+fn Result.unwrap(self) -> T {
+    return match self {
+        Result.Ok(v) => v,
+        Result.Err(m) => panic("unwrap on empty"),
+    };
+}
+
+fn Result.unwrap_or(self, d: T) -> T {
+    return match self {
+        Result.Ok(v) => v,
+        Result.Err(m) => d,
+    };
+}
+
 fn assert(c: bool) {
   if !c {
     panic("assertion failed");

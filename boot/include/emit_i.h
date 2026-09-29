@@ -21,6 +21,10 @@ typedef struct Scope { ScopeEnt *ents; Node **defers; } Scope;
 
 typedef struct Layout {
     Node *decl;         // the struct declaration
+    Ty *inst;           // the instance (NULL for non-generic decls) —
+                        // generic instances size and walk by their
+                        // substituted field types
+    Ty **ftys;          // per-field types (substituted when inst)
     u32 *offs;          // per-field byte offsets (data at +K_HDR_BYTES)
     u32 size;           // total block bytes
     u32 walker;         // walker id (0 = no rc fields)
@@ -49,6 +53,7 @@ typedef struct Em {
     Layout **walkers;   // walker-id order (id 1..n)
     Node **cmp_decls;   // comparison-step structs (B7.5, emit_eq.c)
     Module **cmp_homes; // their home modules
+    Ty **cmp_insts;     // their instances (NULL = the decl itself)
     Map *eq_step_of;    // struct decl -> table id (emit_eq.c)
     Map *hash_step_of;
     usize n_cmp_steps;
@@ -173,6 +178,7 @@ bool emit_enum_as_tag(Em *em, Node *n);             // enum as i32 (tag)
 void emit_enum_row_release(Em *em, Ty *inst, u32 base);   // managed payload slots
 
 bool enum_has_managed(Em *em, Ty *t);   // emit_eq.c: payloads ride walks
+Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst);
 
 // ---- the comparison layer (emit_eq.c) ----------------------------------------------
 
@@ -183,7 +189,8 @@ void emit_struct_eq(Em *em, Node *n, bool ne); // == on struct references
 bool struct_is_scalar_only(Em *em, Ty *t);     // inline-comparable
 void emit_enum_span_eq(Em *em, Ty *inst, u32 a0, u32 b0,
                        ValType *lanes);        // tag-dispatched enum ==
-void emit_struct_refs_eq(Em *em, Node *decl, u32 ra, u32 rb);
+void emit_struct_refs_eq(Em *em, Node *decl, u32 ra, u32 rb,
+                        Ty *inst);
 void emit_builtin_hash(Em *em, Node *n);       // x.hash() by receiver
 
 // emit_enum.c — comparison accessors over the enum layout

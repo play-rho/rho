@@ -472,6 +472,35 @@ static void check_module_annotations(Ck *c, Module *m) {
         Node *d = m->pf->decls[i];
         switch (d->kind) {
         case ND_FN:
+            // implicit owner-generics (B7.5): a method on a generic
+            // owner carries the owner's parameters — grafted before
+            // the signature resolves so the owner's variables name
+            // the method's own tvars; the bare receiver takes the
+            // owner instance over those variables
+            if (d->u.fn.owner.id && !ALEN(d->u.fn.gparams)) {
+                TypeSym *ots = ck_lookup_type(c, m, d->u.fn.owner);
+                GParam *ogps = ots && ots->decl->kind == ND_STRUCT
+                               ? ots->decl->u.struct_.gparams
+                               : ots && ots->decl->kind == ND_ENUM
+                               ? ots->decl->u.enum_.gparams : NULL;
+                if (ogps && ALEN(ogps)) {
+                    for (usize g = 0; g < ALEN(ogps); g++) {
+                        GParam gp = ogps[g];
+                        APUSH(d->u.fn.gparams, gp);
+                    }
+                    if (ALEN(d->u.fn.params)
+                        && sym_eq(d->u.fn.params[0].name, intern("self"))
+                        && !d->u.fn.params[0].ty) {
+                        Ty **args = NULL;
+                        for (usize g = 0; g < ALEN(ogps); g++) {
+                            Ty *tv = ty_app(ogps[g].name, NULL);
+                            APUSH(args, tv);
+                        }
+                        d->u.fn.params[0].ty =
+                            ty_app(d->u.fn.owner, args);
+                    }
+                }
+            }
             g_tvars_for = d->u.fn.gparams;
             for (usize p = 0; p < ALEN(d->u.fn.params); p++)
                 check_annotation(c, d, d->u.fn.params[p].ty);
@@ -622,6 +651,7 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
     Ck *ck = arena_alloc(g_ar, sizeof *ck, 16);
     memset(ck, 0, sizeof *ck);
     ck->cmp_demand = map_new();   // B7.5 comparison-step demand
+    ck->struct_insts = map_new(); // B7.5 generic-struct instances
     ck->g = g;
     ck->ok = true;
     g_ck = ck;

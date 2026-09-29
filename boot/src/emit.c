@@ -224,7 +224,7 @@ static Frame *target_frame(Em *em, Sym label) {
 // cross. Strings/slices are borrowed this wave (no counted blocks
 // exist until B7.3's concat); rc values are struct references.
 
-static Layout *layout_of(Em *em, Node *decl, Module *home);
+Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst);
 
 static u32 ty_field_align(Ty *t) {
     switch (t->kind) {
@@ -276,23 +276,47 @@ static void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft) {
     }
 }
 
-static Layout *layout_of(Em *em, Node *decl, Module *home) {
-    void *hit = map_get(em->layouts, ptr_key(decl));
+Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
+    // generic instances key by instance + decl: same-named instances
+    // with different args size and walk differently
+    const char *lkey;
+    if (inst && decl->u.struct_.gparams
+               && ALEN(inst->u.app.args) == ALEN(decl->u.struct_.gparams))
+        lkey = arena_sprintf(g_ar, "%s@%p", ty_fmt(inst), (void *)decl);
+    else
+        lkey = ptr_key(decl);
+    void *hit = map_get(em->layouts, lkey);
     if (hit) return hit;
     Layout *L = arena_alloc(g_ar, sizeof *L, 8);
     memset(L, 0, sizeof *L);
     L->decl = decl;
+    L->inst = inst;
     Module *saved = em->cur_mod;
     em->cur_mod = home;   // field types resolve in the struct's home
+    // the instance's substitution over the declaration's variables
+    Subst *fsubs = NULL;
+    if (inst && decl->u.struct_.gparams
+               && ALEN(inst->u.app.args) == ALEN(decl->u.struct_.gparams)) {
+        for (usize g = 0; g < ALEN(decl->u.struct_.gparams); g++) {
+            Subst sb = { decl->u.struct_.gparams[g].name,
+                         inst->u.app.args[g] };
+            APUSH(fsubs, sb);
+        }
+    }
     u32 off = K_HDR_BYTES;
     usize nf = ALEN(decl->u.struct_.fields);
     for (usize i = 0; i < nf; i++) {
         Ty *ft = decl->u.struct_.fields[i].ty;
+        if (ft && fsubs) ft = ck_subst_ty(g_ck, ft, fsubs);
+        {
+            Ty *t = ft;
+            APUSH(L->ftys, t);
+        }
         // enum-typed fields size by their uniform slot row (an 8-byte
         // slot widens both the field's size and its alignment)
         u32 ln = 0;
         ValType *fl = NULL;
-        if (ft->kind == TY_APP && ft->u.app.name.id
+        if (ft && ft->kind == TY_APP && ft->u.app.name.id
             && enum_decl_of(em, ft)) {
             fl = lanes_of_ty(em, ft, &ln);
         }
@@ -316,7 +340,7 @@ static Layout *layout_of(Em *em, Node *decl, Module *home) {
             L->walker = 1;   // needs a walker (id assigned later)
     }
     L->size = (off + 7) & ~(u32)7;
-    map_put(em->layouts, ptr_key(decl), L);
+    map_put(em->layouts, lkey, L);
     em->cur_mod = saved;
     return L;
 }
@@ -968,7 +992,7 @@ void emit_expr(Em *em, Node *n) {
             em->bad = true;
             return;
         }
-        Layout *L = layout_of(em, decl, ls->home);
+        Layout *L = layout_of(em, decl, ls->home, ls->ty);
         // alloc (zero-fresh: rc 0), stamp the walker id at +8
         e(em, OP_I32_CONST, L->size);
         e(em, OP_CALL, k_ids.alloc);
@@ -987,16 +1011,17 @@ void emit_expr(Em *em, Node *n) {
             if (!hit) continue;
             u32 fi = field_index(decl, hit);
             u32 off = L->offs[fi];   // layouts already include the header
+            Ty *hty = L->ftys ? L->ftys[fi] : hit->ty;
             u32 p = new_slot(em, ty_new(TY_I32));
             e(em, OP_LOCAL_SET, p);
             emit_expr(em, n->u.agg.fvals[i]);   // +1 if rc
-            u32 v = new_slots_for(em, hit->ty);
-            emit_store_local(em, v, hit->ty);
+            u32 v = new_slots_for(em, hty);
+            emit_store_local(em, v, hty);
             // addr, then the value, width-correct store
-            if (slots_of_ty(em, hit->ty) > 1) {
-                emit_row_store(em, p, off, v, hit->ty);
-            } else if (hit->ty->kind == TY_I64 || hit->ty->kind == TY_U64
-                       || hit->ty->kind == TY_F64) {
+            if (slots_of_ty(em, hty) > 1) {
+                emit_row_store(em, p, off, v, hty);
+            } else if (hty->kind == TY_I64 || hty->kind == TY_U64
+                       || hty->kind == TY_F64) {
                 e(em, OP_LOCAL_GET, p);
                 e(em, OP_I32_CONST, off);
                 e(em, OP_I32_ADD, 0);
@@ -1047,7 +1072,7 @@ void emit_expr(Em *em, Node *n) {
             em->bad = true;
             return;
         }
-        Layout *L = layout_of(em, decl, fs->home);
+        Layout *L = layout_of(em, decl, fs->home, rs ? rs->ty : NULL);
         u32 fi = field_index(decl, (Field *)fs->field);
         u32 off = L->offs[fi];   // layouts already include the header
         u32 p = new_slot(em, ty_new(TY_I32));
@@ -1216,7 +1241,7 @@ static void emit_assign_target(Em *em, Node *lhs) {
             em->bad = true;
             return;
         }
-        Layout *L = layout_of(em, decl, fs->home);
+        Layout *L = layout_of(em, decl, fs->home, rs ? rs->ty : NULL);
         u32 fi = field_index(decl, (Field *)fs->field);
         u32 off = L->offs[fi];   // layouts already include the header
         // park the value
@@ -1482,6 +1507,31 @@ void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty) {
 
 // ---- functions -----------------------------------------------------------------------------
 
+// walker ids for a struct decl: the decl itself when non-generic
+// (or generic with no recorded instances — never allocated, but a
+// bare decl layout keeps map lookups total), plus one per recorded
+// instance of a generic decl
+static void assign_walkers(Em *em, Node *d, Module *home) {
+    if (d->u.struct_.gparams && ALEN(d->u.struct_.gparams)) {
+        InstList *il = g_ck ? ck_struct_insts_of(g_ck, d) : NULL;
+        if (il)
+            for (usize i = 0; i < ALEN(il->items); i++) {
+                Ty *inst = ty_app(d->u.struct_.name, il->items[i].args);
+                Layout *L = layout_of(em, d, home, inst);
+                if (L->walker) {
+                    L->walker = (u32)ALEN(em->walkers) + 1;
+                    APUSH(em->walkers, L);
+                }
+            }
+        return;
+    }
+    Layout *L = layout_of(em, d, home, NULL);
+    if (L->walker) {
+        L->walker = (u32)ALEN(em->walkers) + 1;
+        APUSH(em->walkers, L);
+    }
+}
+
 static u32 emit_fn(Em *em, Node *fn) {
     WType t;
     memset(&t, 0, sizeof t);
@@ -1583,18 +1633,16 @@ WModule *emit_program(ModGraph *g) {
     em.pool_by_key = map_new();
 
     // walker pre-pass: every struct in prelude-then-BFS module order
-    // with rc fields gets the next walker id (0 = none)
+    // with rc fields gets the next walker id (0 = none). Generic
+    // structs walk per REGISTERED INSTANCE — instances size and
+    // release differently (layout_of keys them apart).
     Module *pre = g_ck ? g_ck->prelude : NULL;
     if (pre) {
         em.cur_mod = pre;
         for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
             Node *d = pre->pf->decls[di];
             if (d->kind != ND_STRUCT) continue;
-            Layout *L = layout_of(&em, d, pre);
-            if (L->walker) {
-                L->walker = (u32)ALEN(em.walkers) + 1;
-                APUSH(em.walkers, L);
-            }
+            assign_walkers(&em, d, pre);
         }
     }
     for (usize mi = 0; mi < ALEN(g->modules); mi++) {
@@ -1603,11 +1651,7 @@ WModule *emit_program(ModGraph *g) {
         for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
             Node *d = mod->pf->decls[di];
             if (d->kind != ND_STRUCT) continue;
-            Layout *L = layout_of(&em, d, mod);
-            if (L->walker) {
-                L->walker = (u32)ALEN(em.walkers) + 1;
-                APUSH(em.walkers, L);
-            }
+            assign_walkers(&em, d, mod);
         }
     }
     em.cur_mod = NULL;
@@ -1868,9 +1912,11 @@ WModule *emit_program(ModGraph *g) {
             APUSH(em.m->funcs, wf);
             // body: release each managed field — rc refs and bufs
             // directly; enum fields park their lane row then row-
-            // release the live variant's payloads
+            // release the live variant's payloads. The layout's
+            // field list is the INSTANCE's (substituted).
             for (usize fi = 0; fi < ALEN(L->decl->u.struct_.fields); fi++) {
-                Ty *ft = L->decl->u.struct_.fields[fi].ty;
+                Ty *ft = L->ftys ? L->ftys[fi]
+                                : L->decl->u.struct_.fields[fi].ty;
                 if (ft && ft->kind == TY_APP
                     && enum_decl_of(&em, ft)) {
                     if (!enum_has_managed(&em, ft)) continue;

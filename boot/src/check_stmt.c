@@ -558,26 +558,40 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                  ty_fmt(rt));
         return sem_set(e, ty_err())->ty;
     }
-    // methods: the receiver consumes the first parameter
+    // methods: the receiver consumes the first parameter; on a
+    // generic method (implicit owner-generics included) the receiver
+    // unifies — its instance args bind the owner's variables
     Overload *hit = NULL;
+    Subst *hit_subs = NULL;
     usize hits = 0;
     for (usize i = 0; i < n; i++) {
         Node *fn = cands[i].fn;
         if (!ALEN(fn->u.fn.params)) continue;
         Param *self = &fn->u.fn.params[0];
         if (!sym_eq(self->name, intern("self"))) continue;
-        if (self->ty && !ty_eq(self->ty, rt)) continue;
+        Subst *subs = ck_tvar_subst(c, fn->u.fn.gparams);
+        if (self->ty) {
+            Ty *want_self = ck_subst_ty(c, self->ty, subs);
+            if (ALEN(fn->u.fn.gparams)) {
+                if (!ck_unify(want_self, rt, &subs)) continue;
+            } else if (!ty_eq(self->ty, rt)) {
+                continue;
+            }
+        }
         usize np = ALEN(fn->u.fn.params) - 1;
         if (np != ALEN(e->u.method.args)) continue;
         bool ok = true;
         for (usize a = 0; a < np && ok; a++) {
             Ty *t = NULL;
-            Ty *want2 = fn->u.fn.params[a + 1].ty;
-            if (!arg_matches(c, e->u.method.args[a], want2 ? want2 : ty_err(), &t))
+            Ty *want2 = ck_subst_ty(c, fn->u.fn.params[a + 1].ty, subs);
+            if (!arg_matches(c, e->u.method.args[a],
+                             want2 ? want2 : ty_err(), &t))
                 ok = false;
+            if (ok && want2 && !ck_unify(want2, t, &subs)) ok = false;
         }
         if (ok) {
             hit = &cands[i];
+            hit_subs = subs;
             hits++;
         }
     }
@@ -590,11 +604,31 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                      sym_str(owner), sym_str(e->u.method.name));
         return sem_set(e, ty_err())->ty;
     }
-    s->fn = hit->fn;
+    Node *mfn = hit->fn;
+    if (ALEN(mfn->u.fn.gparams)) {
+        Ty **tgs = subst_targets(c, mfn, hit_subs);
+        bool generic_ctx = c->cur && c->cur->fn
+                           && ALEN(c->cur->fn->u.fn.gparams);
+        bool bound = true;
+        for (usize g = 0; g < ALEN(tgs); g++)
+            if (!tgs[g] || tgs[g]->kind == TY_VAR
+                || tgs[g]->kind == TY_ERR)
+                bound = false;
+        if (!bound && !generic_ctx) {
+            diag_err(e->span, "cannot infer the type argument(s) of "
+                     "'%s'", fn_display_name(mfn));
+            return sem_set(e, ty_err())->ty;
+        }
+        if (!ck_verify_bounds(c, mfn, hit_subs, e))
+            return sem_set(e, ty_err())->ty;
+        if (bound)
+            mfn = ck_instantiate(c, mfn, hit->home, tgs);
+    }
+    s->fn = mfn;
     s->home = hit->home;
     ck_recv_mut_law(c, e->u.method.recv, e, hit->fn);
-    return sem_set(e, ck_subst_ret(c, hit->fn,
-                     hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit(),
+    return sem_set(e, ck_subst_ret(c, mfn,
+                     mfn->u.fn.ret ? mfn->u.fn.ret : ty_unit(),
                      e))->ty;
 }
 

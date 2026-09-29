@@ -94,6 +94,9 @@ struct Ck {
     Map *cmp_demand;         // B7.5: struct decl -> present; types the
                              // comparison layer must give engine steps
                              // (== payload graphs; hash receivers)
+    Map *struct_insts;       // B7.5: decl-ptr key -> Ty** arg list per
+                             // recorded generic-struct instance (the
+                             // emitter's layout/walker/step registry)
     bool in_decl_self;       // inside a trait member / impl method (Self legal)
     bool ok;
     // --set overrides ride B5.1
@@ -154,6 +157,11 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at);   // §16: the printable law
 bool ck_hashable(Ck *c, Ty *t, Node *at);       // §15: the hash law
 bool ck_default_eq_ok(Ck *c, Ty *t);            // pure: default == applies
 bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from);
+void ck_record_struct_inst(Ck *c, Node *decl, Ty *inst);
+// generic-struct instance records (check_expr.c)
+typedef struct { Ty **args; } InstArgs;
+typedef struct { InstArgs *items; } InstList;
+InstList *ck_struct_insts_of(Ck *c, Node *decl);
 bool ck_default_hash_ok(Ck *c, Ty *t);          // pure: default hash applies
                                                // (locked list + disabling
                                                // slots + the Eq retire law)

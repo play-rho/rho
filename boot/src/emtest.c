@@ -1590,6 +1590,83 @@ static void generics_fns(void) {
     t_eq_i64(code, 6);
 }
 
+// B7.5 part 3: generic methods — implicit owner-generics (the
+// owner's variables are the method's own, bound at the call site by
+// the receiver's instance), value receivers on generic enums (the
+// prelude accessor family), and instance-keyed generic structs
+// (layouts, walkers, comparison steps per instance)
+static void generic_methods(void) {
+    char out[128];
+    usize len = 0;
+    // the prelude accessors over instances
+    int code = run_prog(
+        "fn maybe(v: i32) -> Result[i32, string] {\n"
+        "  if v > 0 { return Result.Ok(v); }\n"
+        "  return Result.Err(\"neg\");\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let o: Option[i32] = Option.Some(3);\n"
+        "  let n: Option[i32] = Option.None;\n"
+        "  if o.get() != 3 { return 1; }\n"
+        "  if n.get_or(9) != 9 { return 2; }\n"
+        "  if maybe(5).unwrap() != 5 { return 3; }\n"
+        "  if maybe(-1).unwrap_or(0) != 0 { return 4; }\n"
+        "  let s: Option[string] = Option.Some(\"word\");\n"
+        "  if len(s.get()) != 4 { return 5; }\n"
+        "  return 42;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    // unwrap on empty is the defined panic
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let n: Option[i32] = Option.None;\n"
+        "  let v = n.get();\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 101);
+    // user methods on generic structs and enums, instances by
+    // receiver and payload
+    code = run_prog(
+        "enum Wrap[T] { W(T), No }\n"
+        "fn Wrap.get_or(self, d: T) -> T {\n"
+        "  return match self { Wrap.W(v) => v, Wrap.No => d, };\n"
+        "}\n"
+        "struct Box2[T] { v: Option[T] }\n"
+        "fn Box2.get_or(self, d: T) -> T {\n"
+        "  return match self.v {\n"
+        "    Option.Some(x) => x,\n"
+        "    Option.None => d,\n"
+        "  };\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let a = Wrap.W(5);\n"
+        "  let b: Wrap[i32] = Wrap.No;\n"
+        "  if a.get_or(0) != 5 || b.get_or(9) != 9 { return 1; }\n"
+        "  let p: Box2[i32] = Box2{ v: Option.Some(2) };\n"
+        "  let q: Box2[i32] = Box2{ v: Option.None };\n"
+        "  let s: Box2[string] = Box2{ v: Option.Some(\"z\") };\n"
+        "  if p.get_or(0) != 2 || q.get_or(7) != 7 { return 2; }\n"
+        "  if s.get_or(\"q\") != \"z\" { return 3; }\n"
+        "  return 33;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 33);
+    // generic struct instances compare and hash by their instance
+    // layouts (Box[i32] vs Box[string] never collide)
+    code = run_prog(
+        "struct Box[T] { v: T }\n"
+        "fn main() -> i32 {\n"
+        "  let a: Box[i32] = Box{ v: 3 };\n"
+        "  let b: Box[i32] = Box{ v: 3 };\n"
+        "  let c: Box[i32] = Box{ v: 4 };\n"
+        "  let s: Box[string] = Box{ v: \"3\" };\n"
+        "  if !(a == b) || a == c { return 1; }\n"
+        "  if a.hash() != b.hash() { return 2; }\n"
+        "  if a.hash() == s.hash() { return 3; }\n"
+        "  return 11;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 11);
+}
+
 static Test tests[] = {
     { "hello", hello },
     { "exit_codes", exit_codes },
@@ -1602,6 +1679,7 @@ static Test tests[] = {
     { "comparison_layer", comparison_layer },
     { "hash_surface", hash_surface },
     { "generics_fns", generics_fns },
+    { "generic_methods", generic_methods },
     { "int_width_law", int_width_law },
     { "strings_and_slices", strings_and_slices },
     { "closures_and_calls", closures_and_calls },

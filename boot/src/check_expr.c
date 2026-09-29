@@ -78,6 +78,37 @@ static bool slot_disables_default(Ty *t) {
 }
 
 
+// record a generic-struct instance for the emitter (layouts,
+// walkers, and comparison steps key by instance)
+InstList *ck_struct_insts_of(Ck *c, Node *decl) {
+    return map_get(c->struct_insts, ptr_key(decl));
+}
+
+void ck_record_struct_inst(Ck *c, Node *decl, Ty *inst) {
+    if (!decl || !inst || !decl->u.struct_.gparams) return;
+    if (ALEN(inst->u.app.args) != ALEN(decl->u.struct_.gparams)) return;
+    InstList *il = map_get(c->struct_insts, ptr_key(decl));
+    if (!il) {
+        il = arena_alloc(g_ar, sizeof *il, 8);
+        il->items = NULL;
+        map_put(c->struct_insts, ptr_key(decl), il);
+    }
+    for (usize i = 0; i < ALEN(il->items); i++) {
+        bool same = ALEN(il->items[i].args) == ALEN(inst->u.app.args);
+        for (usize k = 0; same && k < ALEN(inst->u.app.args); k++)
+            if (!ty_eq(il->items[i].args[k], inst->u.app.args[k]))
+                same = false;
+        if (same) return;
+    }
+    InstArgs ia;
+    memset(&ia, 0, sizeof ia);
+    for (usize k = 0; k < ALEN(inst->u.app.args); k++) {
+        Ty *a = inst->u.app.args[k];
+        APUSH(ia.args, a);
+    }
+    APUSH(il->items, ia);
+}
+
 // Pure (diagnostic-free) probes of the default laws — satisfaction
 // asks "can the default ever apply", the reported errors live in
 // ty_comparable/ck_hashable at the use site.
@@ -914,6 +945,27 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         Node *st = ts->decl;
         s->item = st;
         s->home = ts->home;
+        // the instance's substitution, when the consumer's want or
+        // the literal's explicit generics name it
+        Subst *lit_subs = NULL;
+        if (ALEN(st->u.struct_.gparams)) {
+            Ty *inst = NULL;
+            if (want && want->kind == TY_APP
+                && sym_eq(want->u.app.name, st->u.struct_.name)
+                && ALEN(want->u.app.args) == ALEN(st->u.struct_.gparams))
+                inst = want;
+            if (!inst && e->u.agg.targs
+                && ALEN(e->u.agg.targs) == ALEN(st->u.struct_.gparams))
+                inst = ty_app(st->u.struct_.name, e->u.agg.targs);
+            if (inst) {
+                for (usize g = 0; g < ALEN(st->u.struct_.gparams); g++) {
+                    Subst sb = { st->u.struct_.gparams[g].name,
+                                 inst->u.app.args[g] };
+                    APUSH(lit_subs, sb);
+                }
+                s->ck_val = inst;   // the tail uses this instance
+            }
+        }
         for (usize i = 0; i < ALEN(e->u.agg.fvals); i++) {
             Field *hit = NULL;
             for (usize k = 0; k < ALEN(st->u.struct_.fields); k++)
@@ -926,7 +978,13 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 ck_expr(c, e->u.agg.fvals[i], NULL);
                 continue;
             }
-            ck_expr(c, e->u.agg.fvals[i], hit->ty);
+            // a known instance substitutes its args into the field's
+            // declared type (want or explicit generics); unknown yet —
+            // the fields check untyped and unify below
+            Ty *fwant = lit_subs ? ck_subst_ty(c, hit->ty, lit_subs)
+                                 : NULL;
+            if (!fwant) fwant = hit->ty;
+            ck_expr(c, e->u.agg.fvals[i], fwant);
         }
         for (usize k = 0; k < ALEN(st->u.struct_.fields); k++) {
             Field *f = &st->u.struct_.fields[k];
@@ -944,9 +1002,13 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         if (ALEN(st->u.struct_.gparams)) {
             if (e->u.agg.targs) {
                 Ty **as = NULL;
-                for (usize i = 0; i < ALEN(e->u.agg.targs); i++)
-                    APUSH(as, e->u.agg.targs[i]);
-                return sem_set(e, ty_app(st->u.struct_.name, as))->ty;
+                for (usize i = 0; i < ALEN(e->u.agg.targs); i++) {
+                    Ty *a = e->u.agg.targs[i];
+                    APUSH(as, a);
+                }
+                Ty *lit = ty_app(st->u.struct_.name, as);
+                ck_record_struct_inst(c, st, lit);
+                return sem_set(e, lit)->ty;
             }
             Subst *subs = ck_tvar_subst(c, st->u.struct_.gparams);
             for (usize i = 0; i < ALEN(e->u.agg.fvals); i++) {
@@ -959,9 +1021,11 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 Sem *fs = sem_of(e->u.agg.fvals[i]);
                 if (want) ck_unify(want, fs->ty, &subs);
             }
-            return sem_set(e, ty_app(st->u.struct_.name,
-                                     subst_targets2(c, st->u.struct_.gparams,
-                                                    subs)))->ty;
+            Ty *lit = ty_app(st->u.struct_.name,
+                             subst_targets2(c, st->u.struct_.gparams,
+                                            subs));
+            ck_record_struct_inst(c, st, lit);
+            return sem_set(e, lit)->ty;
         }
         return sem_set(e, ty_app(st->u.struct_.name, NULL))->ty;
     }
