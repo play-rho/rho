@@ -591,6 +591,13 @@ static void check_module_bodies(Ck *c, Module *m) {
             Ty **ps = NULL;
             for (usize p = 0; p < ALEN(d->u.fn.params); p++) {
                 Ty *t = d->u.fn.params[p].ty;
+                if (!t && p == 0 && d->u.fn.owner.id
+                    && sym_eq(d->u.fn.params[p].name, intern("self"))
+                    && owner_ts) {
+                    // bare self: the owner's type (structs only reach
+                    // here; enum owners type their methods B7.2)
+                    t = ty_app(owner_ts->decl->u.struct_.name, NULL);
+                }
                 if (!t) t = ty_err();
                 APUSH(ps, t);
             }

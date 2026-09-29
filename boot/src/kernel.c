@@ -20,6 +20,10 @@ typedef struct {
     u32 class_of, panic, fd_write, proc_exit, alloc;
     // float-text helpers (the k.f64 context)
     u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero, fmt_digits;
+    // drop-walker dispatch (B7.1): the (i32)->() call_indirect type
+    // and whether any walkers exist
+    u32 walker_type;
+    u32 nwalkers;
 } KCtx;
 
 typedef struct {
@@ -259,15 +263,20 @@ static void build_alloc(KFn *f, KCtx ctx) {
 
 // ---- rc/weak glue -----------------------------------------------------------------------
 
+// retain(p) -> p: the count bumps and the reference flows on
+// (expressions thread the +1 through the call)
 static void build_retain(KFn *f) {
     f->nparams = 1;
     f->params[0] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
     f->n = 0;
-    // mem[p] += 1
+    // mem[p] += 1; return p
     k(f, OP_LOCAL_GET, 0);
     k(f, OP_LOCAL_GET, 0); K_MEM_LOAD(); k(f, OP_I32_CONST, 1);
     k(f, OP_I32_ADD, 0);
     K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 0);
 }
 
 // release(p): rc--; at 0: walk drops (walker dispatch lands with the
@@ -289,9 +298,21 @@ static void build_release(KFn *f, KCtx ctx) {
     k_v(f, OP_IF);
     k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
-    // walker dispatch: walker_id = mem[p+8]; if != 0 call walkers[id]
-    // (registered with the emitters; B7 carries the table)
-    // if wrc == 0: free-list push
+    // drop walker: walker_id = mem[p+8]; != 0 -> walkers[id](p) via
+    // call_indirect on table 0 (the emitter registers per-type
+    // walkers; id 0 = no managed fields; no walkers = no table)
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    K_MEM_LOAD(); k(f, OP_LOCAL_SET, 1);
+    if (ctx.nwalkers) {
+        k(f, OP_LOCAL_GET, 1);
+        k_v(f, OP_IF);
+        k(f, OP_LOCAL_GET, 0);
+        k(f, OP_LOCAL_GET, 1);
+        k(f, OP_CALL_INDIRECT, ctx.walker_type);
+        k(f, OP_END, 0);
+    }
+    // if wrc == 0: free-list push (else the block lingers for weak
+    // observation — its fields are already dead above)
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
     K_MEM_LOAD();
     k_v(f, OP_IF);
@@ -1333,7 +1354,7 @@ static void build_strcat(KFn *f, KCtx ctx) {
 
 // ---- install ------------------------------------------------------------------------------
 
-u32 kernel_install(WModule *m) {
+u32 kernel_install(WModule *m, u32 nwalkers) {
     memset(&k_ids, 0, sizeof k_ids);
 
     // imports first (fd_write, proc_exit) at indices 0 and 1
@@ -1371,7 +1392,20 @@ u32 kernel_install(WModule *m) {
     APUSH(m->data, d);
     if (m->mem_min < 2) m->mem_min = 2;
 
-    KCtx ctx = { .fd_write = FD_WRITE, .proc_exit = PROC_EXIT };
+    KCtx ctx = { .fd_write = FD_WRITE, .proc_exit = PROC_EXIT,
+                 .nwalkers = nwalkers };
+    // the drop-walker signature (i32) -> (): type 2, before any
+    // kernel fn types — release dispatches through it
+    {
+        WType tw;
+        memset(&tw, 0, sizeof tw);
+        ValType *wp = NULL;
+        ValType w0 = VT_I32;
+        APUSH(wp, w0);
+        tw.params = wp;
+        APUSH(m->types, tw);
+        ctx.walker_type = 2;
+    }
 
     KFn f;
     memset(&f, 0, sizeof f);

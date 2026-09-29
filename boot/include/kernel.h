@@ -47,9 +47,12 @@
 #define K_FLT_LIMBS    96
 
 // Append the kernel's functions and state to a module being built.
-// Returns the number of kernel functions (indices 0..n-1 of the
-// final module's funcs, before user code).
-u32 kernel_install(WModule *m);
+// `nwalkers` pre-declares the drop-walker table size (B7.1): when
+// nonzero the kernel's release dispatches per-type walkers through
+// table 0 via call_indirect, and the caller appends one element
+// segment listing the walker functions in walker-id order (id 0 is
+// a never-called dummy). Returns the kernel function count.
+u32 kernel_install(WModule *m, u32 nwalkers);
 
 // Kernel function indices within an installed module (filled by
 // kernel_install; read these, not hardcoded numbers).

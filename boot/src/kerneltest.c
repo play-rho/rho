@@ -71,7 +71,7 @@ static u64 run_one(WModule *ld, const char *name, const u64 *args, usize n) {
 static void alloc_basics(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     // scenario: p = alloc; q = alloc; rc == 0 (zero-fresh); return mask
     //   bit0: p != q, bit1: rc(p) == 0, bit2: p >= 65536 and aligned
     {
@@ -99,7 +99,7 @@ static void alloc_basics(void) {
 static void retain_release_reuse(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     // scenario: p = alloc(16); p.data = 77; release(p); q = alloc(16);
     // return (q == p) + 2*(q.data == 0)   -> want 3
     {
@@ -131,7 +131,7 @@ static void retain_release_reuse(void) {
 static void weak_pinning(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     // scenario: p = alloc; wretain(p); release(p); q = alloc  (q != p);
     // wrelease(p); r = alloc  (r == p)  -> return (q!=p) + 2*(r==p)
     {
@@ -162,7 +162,7 @@ static void weak_pinning(void) {
 static void panic_exit(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     WBuf *bin = wasm_write(m);
     WModule *ld = wasm_load(bin->buf, bin->len);
     T_CHECK(ld != NULL);
@@ -185,7 +185,7 @@ static u32 add_test_fn_pt(WModule *m, const char *name, Seq *q, u32 nparams,
 static void bn_probes(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     // t_cmp(a, b): set64(R,a); set64(S,b); return bn_cmp(R,S)
     {
         Seq q = {0};
@@ -274,7 +274,7 @@ static void bn_probes(void) {
 static void float_printer(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     u32 t_b = 0;
     {
         Seq q = {0};
@@ -373,7 +373,7 @@ static u32 add_test_fn_pt(WModule *m, const char *name, Seq *q, u32 nparams,
 static void decimal_printer(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     // t_len(v: i64): print_i64(1, v); return iovec length at 1796
     {
         Seq q = {0};
@@ -452,7 +452,7 @@ static void decimal_printer(void) {
 static void string_prims(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     // peek/load helpers + a scenario:
     // data "foo" at 4096, "fo" at 4100, "o" at 4104
     // 1) strequal(4096,3,4096,3) == 1; strequal(4096,3,4100,2) == 0;
@@ -510,7 +510,7 @@ extern usize k_dropped;   // kernel.c: KMAX overflow counter
 static void bodies_end_cleanly(void) {
     diag_reset();
     WModule *m = wmod_new();
-    kernel_install(m);
+    kernel_install(m, 0);
     t_eq_i64((i64)k_dropped, 0);
     usize bad = 0;
     for (usize i = 0; i < ALEN(m->funcs); i++) {

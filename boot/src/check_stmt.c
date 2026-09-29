@@ -313,6 +313,19 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             return sem_set(e, check_variant_ctor(c, e, vs))->ty;
         }
         Sem *r = ck_resolve_path(c, c->cur_mod, recv->u.path.segs);
+        if (!r || !r->item) {
+            // the receiver may name a type: an associated call T.m
+            Sym name = recv->u.path.segs[ALEN(recv->u.path.segs) - 1];
+            TypeSym *ts = ck_lookup_type(c, c->cur_mod, name);
+            if (ts && (ts->decl->kind == ND_ENUM
+                       || ts->decl->kind == ND_STRUCT)) {
+                static Sem synth;
+                memset(&synth, 0, sizeof synth);
+                synth.item = ts->decl;
+                synth.home = ts->home;
+                r = &synth;
+            }
+        }
         if (r && r->item && (r->item->kind == ND_ENUM || r->item->kind == ND_STRUCT)) {
             // associated call: T.m — candidates with that owner, no self
             TypeSym *ts = ck_lookup_type(c, c->cur_mod,
@@ -335,10 +348,12 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             }
             // associated fns: first param is NOT self — filter
             Overload *assoc = NULL;
-            for (usize i = 0; i < n; i++)
-                if (cands[i].fn->u.fn.params
-                    && !sym_eq(cands[i].fn->u.fn.params[0].name, intern("self")))
-                    APUSH(assoc, cands[i]);
+            for (usize i = 0; i < n; i++) {
+                Node *cf = cands[i].fn;
+                bool self0 = ALEN(cf->u.fn.params) > 0
+                             && sym_eq(cf->u.fn.params[0].name, intern("self"));
+                if (!self0) APUSH(assoc, cands[i]);
+            }
             if (!assoc) {
                 diag_err(e->span, "no associated fn '%s' (methods need a "
                          "receiver value)", sym_str(e->u.method.name));
@@ -627,6 +642,10 @@ static void ck_stmt(Ck *c, Node *s) {
         return;
     }
     case ND_DEFER: {
+        if (s->u.expr1 && s->u.expr1->kind == ND_ASSIGN) {
+            ck_stmt(c, s->u.expr1);   // the defer lvalue op= form
+            return;
+        }
         ck_expr(c, s->u.expr1, NULL);
         return;
     }

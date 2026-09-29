@@ -21,13 +21,29 @@ typedef struct Frame {
     u8 kind;        // 0 block, 1 loop, 2 if
     Sym label;      // loops only; SYM_NONE = innermost
     u32 depth;      // frames open at entry (for labeled breaks)
+    usize scope_base;   // scopes open at entry (break/continue unwind)
 } Frame;
+
+typedef struct ScopeEnt { Local *loc; u32 slot; bool rc; } ScopeEnt;
+typedef struct Scope { ScopeEnt *ents; Node **defers; } Scope;
+
+typedef struct Layout {
+    Node *decl;         // the struct declaration
+    u32 *offs;          // per-field byte offsets (data at +K_HDR_BYTES)
+    u32 size;           // total block bytes
+    u32 walker;         // walker id (0 = no rc fields)
+} Layout;
 
 typedef struct Em {
     ModGraph *g;
     WModule *m;
+    Module *cur_mod;    // the module whose decls are being emitted
     Map *fn_idx;        // Node* -> u32 index
     Map *anchors;       // prelude fns desugared at call sites (printf family)
+    Map *layouts;       // decl Node* -> Layout
+    Layout **walkers;   // walker-id order (id 1..n)
+    Scope *scopes;      // lexical scope stack (rc cleanups + defers)
+    usize nscopes;
     Map *pool_by_key;   // bytes+len -> offset
     WData *pool_segs;   // one segment per pooled string
     usize pool_top;
@@ -101,6 +117,16 @@ static ValType lane_of(Ty *t) {
 
 static bool ty_is_pair(Ty *t) {
     return t && (t->kind == TY_STRING || t->kind == TY_SLICE);
+}
+
+// an rc value this wave: a struct reference (strings/slices are
+// borrowed until B7.3 mints counted blocks). TY_APP resolves by
+// name in the module being emitted — the checker's own resolution
+// context for these very expressions.
+static bool ty_is_rc(Em *em, Ty *t) {
+    if (!t || t->kind != TY_APP || !t->u.app.name.id) return false;
+    TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod, t->u.app.name);
+    return ts && ts->decl->kind == ND_STRUCT;
 }
 
 static int slots_of(Ty *t) {
@@ -192,6 +218,7 @@ static void frame_open(Em *em, u8 kind, Sym label) {
     em->frames[em->nframes].kind = kind;
     em->frames[em->nframes].label = label;
     em->frames[em->nframes].depth = em->nframes;
+    em->frames[em->nframes].scope_base = em->nscopes;
     em->nframes++;
 }
 
@@ -213,6 +240,121 @@ static u32 break_depth(Em *em, Sym label) {
 
 static u32 continue_depth(Em *em, Sym label) {
     return break_depth(em, label) - 1;   // the loop frame itself
+}
+
+// the frame a break/continue targets (for scope unwinding)
+static Frame *target_frame(Em *em, Sym label) {
+    for (usize i = em->nframes; i > 0; i--) {
+        Frame *f = &em->frames[i - 1];
+        if (f->kind != 1) continue;
+        if (label.id == 0 || sym_eq(f->label, label)) return f;
+    }
+    return NULL;
+}
+
+// ---- structs: layout, walkers, scopes (B7.1) --------------------------------------------
+//
+// Ownership law (spec 1.4 made mechanical): every rc-typed
+// expression evaluation yields a value with one retain owned by the
+// expression; every consumer (let slot, call argument, field store,
+// return transfer, statement discard) either moves that ownership or
+// releases it. Scope exits release their slots in reverse order,
+// defers run LIFO, return/break/continue unwind the scopes they
+// cross. Strings/slices are borrowed this wave (no counted blocks
+// exist until B7.3's concat); rc values are struct references.
+
+static Layout *layout_of(Em *em, Node *decl, Module *home);
+static bool ty_is_rc(Em *em, Ty *t);   // a struct reference
+
+static u32 ty_field_align(Ty *t) {
+    switch (t->kind) {
+    case TY_I64: case TY_U64: case TY_F64: case TY_STRING: case TY_SLICE:
+        return 8;
+    default:
+        return 4;
+    }
+}
+
+static u32 ty_field_size(Ty *t) { return ty_field_align(t); }
+
+static Layout *layout_of(Em *em, Node *decl, Module *home) {
+    void *hit = map_get(em->layouts, ptr_key(decl));
+    if (hit) return hit;
+    Layout *L = arena_alloc(g_ar, sizeof *L, 8);
+    memset(L, 0, sizeof *L);
+    L->decl = decl;
+    Module *saved = em->cur_mod;
+    em->cur_mod = home;   // field types resolve in the struct's home
+    u32 off = K_HDR_BYTES;
+    usize nf = ALEN(decl->u.struct_.fields);
+    for (usize i = 0; i < nf; i++) {
+        Ty *ft = decl->u.struct_.fields[i].ty;
+        u32 a = ty_field_align(ft);
+        off = (off + a - 1) & ~(a - 1);
+        u32 o = off;
+        APUSH(L->offs, o);
+        off += ty_field_size(ft);
+        if (ty_is_rc(em, ft)) L->walker = 1;   // needs a walker (id assigned later)
+    }
+    L->size = (off + 7) & ~(u32)7;
+    map_put(em->layouts, ptr_key(decl), L);
+    em->cur_mod = saved;
+    return L;
+}
+
+static u32 field_index(Node *decl, Field *f) {
+    for (usize i = 0; i < ALEN(decl->u.struct_.fields); i++)
+        if (&decl->u.struct_.fields[i] == f) return (u32)i;
+    return UINT32_MAX;
+}
+
+// ---- scopes -----------------------------------------------------------------------------
+
+static void emit_stmt(Em *em, Node *n);
+
+static void scope_push(Em *em) {
+    Scope sc;
+    memset(&sc, 0, sizeof sc);
+    APUSH(em->scopes, sc);
+    em->nscopes++;
+}
+
+static void scope_track(Em *em, Local *loc, u32 slot, bool rc) {
+    if (!rc) return;
+    ScopeEnt se = { .loc = loc, .slot = slot, .rc = rc };
+    APUSH(em->scopes[em->nscopes - 1].ents, se);
+}
+
+static void scope_defer(Em *em, Node *d) {
+    APUSH(em->scopes[em->nscopes - 1].defers, d);
+}
+
+// release one tracked slot
+static void emit_release_slot(Em *em, u32 slot) {
+    e(em, OP_LOCAL_GET, slot);
+    e(em, OP_CALL, k_ids.release);
+}
+
+// unwind: defers LIFO + slot releases, innermost first, down to (and
+// including) scope index `down_to`. The scope stack is restored —
+// return/break paths are one EMIT-time walk among several (the
+// fall-through path still needs the same scopes emitted later); the
+// caller that truly finishes a scope resets em->nscopes itself.
+static void emit_cleanup(Em *em, usize down_to) {
+    usize saved = em->nscopes;
+    while (em->nscopes > down_to) {
+        Scope *sc = &em->scopes[em->nscopes - 1];
+        for (usize i = 0; i < ALEN(sc->defers); i++) {
+            Node *d = sc->defers[ALEN(sc->defers) - 1 - i];
+            emit_stmt(em, d->u.expr1);
+        }
+        for (usize i = 0; i < ALEN(sc->ents); i++) {
+            ScopeEnt *se = &sc->ents[ALEN(sc->ents) - 1 - i];
+            emit_release_slot(em, se->slot);
+        }
+        em->nscopes--;
+    }
+    em->nscopes = saved;
 }
 
 // ---- expressions ------------------------------------------------------------------------
@@ -251,6 +393,11 @@ static void emit_loop(Em *em, Node *n) {
     frame_close(em);
     e(em, OP_END, 0);
     frame_close(em);
+}
+
+static bool bin_is_cmp(BinOp op) {
+    return op == OP_LT || op == OP_LE || op == OP_GT || op == OP_GE
+           || op == OP_EQ || op == OP_NE;
 }
 
 static WOp bin_wop(BinOp op, ValType lane) {
@@ -440,6 +587,17 @@ static void emit_call(Em *em, Node *n) {
         em->bad = true;
         return;
     }
+    if (n->kind == ND_METHOD) {
+        // methods take the receiver as argument 0; associated fns
+        // (no self param) take the plain args
+        bool has_self = ALEN(fn->u.fn.params) > 0
+                        && sym_eq(fn->u.fn.params[0].name, intern("self"));
+        if (has_self) emit_expr(em, n->u.method.recv);   // +1 arg move
+        for (usize i = 0; i < ALEN(n->u.method.args); i++)
+            emit_expr(em, n->u.method.args[i]);
+        e(em, OP_CALL, (u64)(uintptr_t)idx);
+        return;
+    }
     for (usize i = 0; i < ALEN(n->u.call.args); i++)
         emit_expr(em, n->u.call.args[i]);
     e(em, OP_CALL, (u64)(uintptr_t)idx);
@@ -476,27 +634,38 @@ static void emit_expr(Em *em, Node *n) {
         u32 base = slot_of(em, s->loc);
         e(em, OP_LOCAL_GET, base);
         if (ty_is_pair(s->loc->ty)) e(em, OP_LOCAL_GET, base + 1);
+        // reading an rc binding copies: the expression owns +1
+        if (t && ty_is_rc(em, t)) e(em, OP_CALL, k_ids.retain);
         return;
     }
     case ND_BINARY: {
         BinOp op = n->u.binary.op;
         if (op == OP_AND || op == OP_OR) {
+            // AND: lhs ? rhs : false    OR: lhs ? true : rhs
             emit_expr(em, n->u.binary.l);
             ebt(em, OP_IF, VT_I32);
-            emit_expr(em, n->u.binary.r);
+            if (op == OP_AND) emit_expr(em, n->u.binary.r);
+            else e(em, OP_I32_CONST, 1);
             e(em, OP_ELSE, 0);
-            e(em, OP_I32_CONST, op == OP_AND ? 0 : 1);
+            if (op == OP_AND) e(em, OP_I32_CONST, 0);
+            else emit_expr(em, n->u.binary.r);
             e(em, OP_END, 0);
             return;
         }
         emit_expr(em, n->u.binary.l);
         emit_expr(em, n->u.binary.r);
-        bool int_lane = lane == VT_I32 || lane == VT_I64;
+        // comparisons produce bool (i32) — the OPERAND lane picks
+        // the instruction; arithmetic lanes equal the result's
+        ValType lane2 = bin_is_cmp(op)
+                        ? lane_of(sem_of(n->u.binary.l)
+                                  ? sem_of(n->u.binary.l)->ty : NULL)
+                        : lane;
+        bool int_lane = lane2 == VT_I32 || lane2 == VT_I64;
         if (int_lane && (op == OP_DIV || op == OP_MOD)) {
-            emit_divmod(em, n, op, lane);
+            emit_divmod(em, n, op, lane2);
             return;
         }
-        e(em, bin_wop(op, lane), 0);
+        e(em, bin_wop(op, lane2), 0);
         return;
     }
     case ND_UNARY: {
@@ -551,6 +720,120 @@ static void emit_expr(Em *em, Node *n) {
     case ND_BLOCK:
         emit_block(em, n);
         return;
+    case ND_STRUCT_LIT: {
+        Sem *ls = sem_of(n);
+        Node *decl = ls ? ls->item : NULL;
+        if (!decl || decl->kind != ND_STRUCT) {
+            diag_err(n->span, "emit: struct literal without resolution");
+            em->bad = true;
+            return;
+        }
+        Layout *L = layout_of(em, decl, ls->home);
+        // alloc (zero-fresh: rc 0), stamp the walker id at +8
+        e(em, OP_I32_CONST, L->size);
+        e(em, OP_CALL, k_ids.alloc);
+        u32 p = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, p);
+        e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, 8); e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_CONST, L->walker);
+        e(em, OP_I32_STORE, 0);
+        e(em, OP_LOCAL_GET, p);   // the reference flows to the fields
+        // fields: eval (+1 owned), store, keep ptr on top
+        for (usize i = 0; i < ALEN(n->u.agg.fvals); i++) {
+            Field *hit = NULL;
+            for (usize k = 0; k < ALEN(decl->u.struct_.fields); k++)
+                if (sym_eq(decl->u.struct_.fields[k].name, n->u.agg.fnames[i]))
+                    hit = &decl->u.struct_.fields[k];
+            if (!hit) continue;
+            u32 fi = field_index(decl, hit);
+            u32 off = L->offs[fi];   // layouts already include the header
+            u32 p = new_slot(em, ty_new(TY_I32));
+            e(em, OP_LOCAL_SET, p);
+            emit_expr(em, n->u.agg.fvals[i]);   // +1 if rc
+            u32 v = new_slot(em, hit->ty);
+            if (ty_is_pair(hit->ty)) e(em, OP_LOCAL_SET, v + 1);
+            e(em, OP_LOCAL_SET, v);
+            // addr, then the value, width-correct store
+            e(em, OP_LOCAL_GET, p);
+            e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0);
+            if (hit->ty->kind == TY_I64 || hit->ty->kind == TY_U64
+                || hit->ty->kind == TY_F64) {
+                e(em, OP_LOCAL_GET, v);
+                e(em, OP_I64_STORE, 0);
+            } else if (hit->ty->kind == TY_F32) {
+                e(em, OP_LOCAL_GET, v);
+                e(em, OP_F32_STORE, 0);
+            } else if (ty_is_pair(hit->ty)) {
+                e(em, OP_LOCAL_GET, v);
+                e(em, OP_I32_STORE, 0);
+                e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off + 4);
+                e(em, OP_I32_ADD, 0);
+                e(em, OP_LOCAL_GET, v + 1);
+                e(em, OP_I32_STORE, 0);
+            } else {
+                e(em, OP_LOCAL_GET, v);
+                e(em, OP_I32_STORE, 0);
+            }
+            e(em, OP_LOCAL_GET, p);   // the reference again for the next field
+        }
+        // zero-safe omitted fields read zero (the kernel zero-fills)
+        if (t && ty_is_rc(em, t))
+            e(em, OP_CALL, k_ids.retain);   // expressions yield +1
+        return;
+    }
+    case ND_FIELD: {
+        Sem *fs = sem_of(n);
+        if (!fs || !fs->field || !fs->ty) {
+            diag_err(n->span, "emit: field access without resolution");
+            em->bad = true;
+            return;
+        }
+        // the receiver is a reference; the field loads inline
+        emit_expr(em, n->u.field.recv);
+        Sem *rs = sem_of(n->u.field.recv);
+        Node *decl = NULL;
+        if (rs && rs->ty && rs->ty->kind == TY_APP) {
+            TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod, rs->ty->u.app.name);
+            decl = ts ? ts->decl : NULL;
+        }
+        if (!decl || decl->kind != ND_STRUCT) {
+            diag_err(n->span, "emit: field on a non-struct");
+            em->bad = true;
+            return;
+        }
+        Layout *L = layout_of(em, decl, fs->home);
+        u32 fi = field_index(decl, (Field *)fs->field);
+        u32 off = L->offs[fi];   // layouts already include the header
+        u32 p = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, p);
+        e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off); e(em, OP_I32_ADD, 0);
+        switch (fs->ty->kind) {
+        case TY_I64: case TY_U64: e(em, OP_I64_LOAD, 0); break;
+        case TY_F64: e(em, OP_F64_LOAD, 0); break;
+        case TY_F32: e(em, OP_F32_LOAD, 0); break;
+        default:
+            if (ty_is_pair(fs->ty)) {
+                // len into a slot, then ptr, then len on top
+                u32 lv = new_slot(em, ty_new(TY_I32));
+                e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off + 4);
+                e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
+                e(em, OP_LOCAL_SET, lv);
+                e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
+                e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
+                e(em, OP_LOCAL_GET, lv);
+            } else {
+                e(em, OP_I32_LOAD, 0);
+            }
+            break;
+        }
+        // the receiver's +1 was a temporary borrow for this load
+        if (rs && rs->ty && ty_is_rc(em, rs->ty))
+            e(em, OP_LOCAL_GET, p), e(em, OP_CALL, k_ids.release);
+        if (t && ty_is_rc(em, t))
+            e(em, OP_CALL, k_ids.retain);
+        return;
+    }
     case ND_PANIC: {
         // the divergence expression: message (string pair) then the
         // kernel panic (one stderr line, exit 101) — never returns
@@ -592,14 +875,10 @@ static void emit_store_local(Em *em, u32 base, Ty *ty) {
     if (ty_is_pair(ty)) e(em, OP_LOCAL_SET, base + 1);
 }
 
+// compound assigns read the lhs first: paths and fields ride the
+// ordinary expression reader (receiver borrows included)
 static void emit_lhs_load(Em *em, Node *lhs) {
-    Sem *s = sem_of(lhs);
-    if (lhs->kind == ND_PATH) {
-        if (!s || !s->loc) return;
-        u32 base = slot_of(em, s->loc);
-        e(em, OP_LOCAL_GET, base);
-        if (ty_is_pair(s->loc->ty)) e(em, OP_LOCAL_GET, base + 1);
-    }
+    emit_expr(em, lhs);
 }
 
 static void emit_assign_target(Em *em, Node *lhs) {
@@ -619,6 +898,70 @@ static void emit_assign_target(Em *em, Node *lhs) {
         }
         return;
     }
+    if (lhs->kind == ND_FIELD) {
+        // p.f = v: the value is on the stack (+1 owned if rc).
+        // retain-new-then-release-old per the overwrite law; the
+        // field stores through the receiver's reference.
+        Sem *fs = sem_of(lhs);
+        Ty *ft = fs ? fs->ty : NULL;
+        Sem *rs = sem_of(lhs->u.field.recv);
+        Node *decl = NULL;
+        if (rs && rs->ty && rs->ty->kind == TY_APP) {
+            TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod,
+                                         rs->ty->u.app.name);
+            decl = ts ? ts->decl : NULL;
+        }
+        if (!decl || decl->kind != ND_STRUCT || !fs->field) {
+            diag_err(lhs->span, "emit: field store without resolution");
+            em->bad = true;
+            return;
+        }
+        Layout *L = layout_of(em, decl, fs->home);
+        u32 fi = field_index(decl, (Field *)fs->field);
+        u32 off = L->offs[fi];   // layouts already include the header
+        // park the value
+        u32 v = new_slot(em, ft ? ft : ty_new(TY_I32));
+        if (ft && ty_is_pair(ft)) e(em, OP_LOCAL_SET, v + 1);
+        e(em, OP_LOCAL_SET, v);
+        // receiver reference
+        emit_expr(em, lhs->u.field.recv);
+        u32 p = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, p);
+        // rc overwrite: release the old, store the new (the +1
+        // ownership moves into the field)
+        if (ft && ty_is_rc(em, ft)) {
+            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
+            e(em, OP_CALL, k_ids.release);
+        }
+        if (ft && (ft->kind == TY_I64 || ft->kind == TY_U64
+                   || ft->kind == TY_F64)) {
+            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
+            e(em, OP_I64_STORE, 0);
+        } else if (ft && ft->kind == TY_F32) {
+            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
+            e(em, OP_F32_STORE, 0);
+        } else if (ft && ty_is_pair(ft)) {
+            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
+            e(em, OP_I32_STORE, 0);
+            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off + 4);
+            e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v + 1);
+            e(em, OP_I32_STORE, 0);
+        } else {
+            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
+            e(em, OP_I32_STORE, 0);
+        }
+        // the receiver's +1 was a temporary borrow
+        if (rs && rs->ty && ty_is_rc(em, rs->ty)) {
+            e(em, OP_LOCAL_GET, p);
+            e(em, OP_CALL, k_ids.release);
+        }
+        return;
+    }
     diag_err(lhs->span, "emit: assignment form lands with a later wave");
     em->bad = true;
 }
@@ -627,7 +970,7 @@ static void emit_stmt(Em *em, Node *n) {
     switch (n->kind) {
     case ND_LET: {
         Sem *s = sem_of(n);
-        emit_expr(em, n->u.let_.init);
+        emit_expr(em, n->u.let_.init);   // +1 owned if rc
         // bind the checker's Local to a fresh slot and store
         Local *loc = s ? s->loc : NULL;
         if (!loc) {
@@ -637,6 +980,7 @@ static void emit_stmt(Em *em, Node *n) {
         }
         u32 base = slot_of(em, loc);
         emit_store_local(em, base, loc->ty);
+        scope_track(em, loc, base, ty_is_rc(em, loc->ty));
         return;
     }
     case ND_ASSIGN: {
@@ -660,21 +1004,26 @@ static void emit_stmt(Em *em, Node *n) {
         return;
     }
     case ND_RETURN: {
-        Sem *fs = sem_of(n);   // value emitted below
-        if (n->u.expr1) emit_expr(em, n->u.expr1);
-        (void)fs;
+        if (n->u.expr1) emit_expr(em, n->u.expr1);   // +1 if rc, moved out
+        // unwind every scope: defers LIFO + rc releases, innermost
+        // first (the return value rides the value stack untouched)
+        emit_cleanup(em, 0);
         e(em, OP_RETURN, 0);
         return;
     }
     case ND_EXPR_STMT:
         emit_expr(em, n->u.expr1);
-        // value discarded: drop per value width
+        // value discarded: drop per value width; rc temps release
         {
             Sem *s = sem_of(n->u.expr1);
             Ty *t = s ? s->ty : NULL;
             if (t && t->kind != TY_UNIT && t->kind != TY_ERR) {
-                e(em, OP_DROP, 0);
-                if (ty_is_pair(t)) e(em, OP_DROP, 0);
+                if (ty_is_rc(em, t)) {
+                    e(em, OP_CALL, k_ids.release);
+                } else {
+                    e(em, OP_DROP, 0);
+                    if (ty_is_pair(t)) e(em, OP_DROP, 0);
+                }
             }
         }
         return;
@@ -712,11 +1061,15 @@ static void emit_stmt(Em *em, Node *n) {
         emit_loop(em, n);
         return;
     case ND_BREAK: {
+        Frame *tf = target_frame(em, n->u.label);
+        if (tf) emit_cleanup(em, tf->scope_base);
         u32 d = break_depth(em, n->u.label);
         if (d) e(em, OP_BR, d);
         return;
     }
     case ND_CONTINUE: {
+        Frame *tf = target_frame(em, n->u.label);
+        if (tf) emit_cleanup(em, tf->scope_base);
         u32 d = continue_depth(em, n->u.label);
         if (d) e(em, OP_BR, d);
         return;
@@ -725,10 +1078,8 @@ static void emit_stmt(Em *em, Node *n) {
         emit_block(em, n);
         return;
     case ND_DEFER:
-        // defer LIFO emission lands with the reference wave (B7.1);
-        // silently dropping a validated defer would misbehave — refuse
-        diag_err(n->span, "emit: defer lands with the reference wave (B7.1)");
-        em->bad = true;
+        // runs at scope exit, LIFO (emit_cleanup)
+        scope_defer(em, n);
         return;
     default:
         diag_err(n->span, "emit: statement form lands with a later wave");
@@ -738,9 +1089,14 @@ static void emit_stmt(Em *em, Node *n) {
 }
 
 static void emit_block(Em *em, Node *b) {
+    usize mark = em->nscopes;
+    scope_push(em);
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++)
         emit_stmt(em, b->u.block.stmts[i]);
     if (b->u.block.tail) emit_expr(em, b->u.block.tail);
+    // tail values sit below the cleanup traffic — net stack zero
+    emit_cleanup(em, mark);
+    em->nscopes = mark;
 }
 
 // ---- functions -----------------------------------------------------------------------------
@@ -788,27 +1144,34 @@ static u32 emit_fn(Em *em, Node *fn) {
     em->locals = NULL;
     em->nlocals_alloc = 0;
     em->nframes = 0;
+    em->nscopes = 0;
     if (em->slots) map_put(em->slots, "#next", NULL);
     em->slots = map_new();
     // register BEFORE the body: recursive calls resolve to this same
     // index while the body is in flight
     APUSH(em->m->funcs, wf);
     map_put(em->fn_idx, ptr_key(fn), (void *)(uintptr_t)wf.idx);
-    // params occupy the leading wasm locals; bind their checker
-    // Locals so ND_PATH reads resolve to those slots
+    // the parameter scope: callee-owned copies (arg reads moved
+    // their +1 in), released at every exit
+    scope_push(em);
     extern Local **ck_param_locals_of(Node *fn);
     Local **pl = ck_param_locals_of(fn);
     u32 pslot = 0;
     for (usize i = 0; i < ALEN(fn->u.fn.params); i++) {
         Ty *pt = fn->u.fn.params[i].ty;
-        if (pl && ALEN(pl) > i && pl[i])
+        if (pl && ALEN(pl) > i && pl[i]) {
             map_put(em->slots, ptr_key(pl[i]),
                     (void *)(uintptr_t)(pslot + 1));
+            scope_track(em, pl[i], pslot, ty_is_rc(em, pt));
+        }
         pslot += ty_is_pair(pt) ? 2 : 1;
     }
     em->nlocals_alloc = pslot;
 
     emit_block(em, fn->u.fn.body);
+    // fallthrough exit: param releases (body scopes already cleaned)
+    emit_cleanup(em, 0);
+    em->nscopes = 0;
     // tail-less unit fns: explicit end; value returns came via RETURN
     e(em, OP_END, 0);
     em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;
@@ -825,18 +1188,50 @@ WModule *emit_program(ModGraph *g) {
     em.m = wmod_new();
     em.fn_idx = map_new();
     em.anchors = map_new();
+    em.layouts = map_new();
     em.pool_by_key = map_new();
-    em.nkernel = kernel_install(em.m);
+
+    // walker pre-pass: every struct in prelude-then-BFS module order
+    // with rc fields gets the next walker id (0 = none)
+    Module *pre = g_ck ? g_ck->prelude : NULL;
+    if (pre) {
+        em.cur_mod = pre;
+        for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
+            Node *d = pre->pf->decls[di];
+            if (d->kind != ND_STRUCT) continue;
+            Layout *L = layout_of(&em, d, pre);
+            if (L->walker) {
+                L->walker = (u32)ALEN(em.walkers) + 1;
+                APUSH(em.walkers, L);
+            }
+        }
+    }
+    for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+        Module *mod = g->modules[mi];
+        em.cur_mod = mod;
+        for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+            Node *d = mod->pf->decls[di];
+            if (d->kind != ND_STRUCT) continue;
+            Layout *L = layout_of(&em, d, mod);
+            if (L->walker) {
+                L->walker = (u32)ALEN(em.walkers) + 1;
+                APUSH(em.walkers, L);
+            }
+        }
+    }
+    em.cur_mod = NULL;
+
+    em.nkernel = kernel_install(em.m, (u32)ALEN(em.walkers));
 
     // the prelude module first (its fns precede user code; the
     // printf-family anchors desugar at call sites and never emit)
-    Module *pre = g_ck ? g_ck->prelude : NULL;
     if (pre) {
+        em.cur_mod = pre;
         for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
             Node *d = pre->pf->decls[di];
             if (d->kind != ND_FN) continue;
             if (ALEN(d->u.fn.gparams)) continue;   // generic: B7.5
-            if (d->u.fn.owner.id) continue;        // methods: B7 waves
+            if (d->u.fn.owner.id) continue;        // methods: below
             usize np = ALEN(d->u.fn.params);
             if (np > 0 && d->u.fn.params[np - 1].variadic
                 && (sym_eq(d->u.fn.name, intern("printf"))
@@ -848,15 +1243,38 @@ WModule *emit_program(ModGraph *g) {
         }
     }
 
-    // user functions in deterministic order: modules BFS, decls source
+    // user functions in deterministic order: modules BFS, decls
+    // source — free fns, then methods+associated (impl blocks in
+    // decl order)
     for (usize mi = 0; mi < ALEN(g->modules); mi++) {
         Module *mod = g->modules[mi];
+        em.cur_mod = mod;
         for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
             Node *d = mod->pf->decls[di];
             if (d->kind != ND_FN) continue;
-            if (ALEN(d->u.fn.gparams)) continue;   // generic: instantiated copies
-            if (d->u.fn.owner.id) continue;        // methods: B7 waves
+            if (d->kind == ND_FN && ALEN(d->u.fn.gparams)) continue;
+            if (d->u.fn.owner.id) continue;
             if (sym_eq(d->u.fn.name, intern("main"))) continue;
+            emit_fn(&em, d);
+        }
+    }
+    for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+        Module *mod = g->modules[mi];
+        em.cur_mod = mod;
+        for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+            Node *d = mod->pf->decls[di];
+            if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
+            if (ALEN(d->u.fn.gparams)) continue;   // generic: B7.5
+            emit_fn(&em, d);
+        }
+    }
+    // the prelude's methods (impl blocks), if any
+    if (pre) {
+        em.cur_mod = pre;
+        for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
+            Node *d = pre->pf->decls[di];
+            if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
+            if (ALEN(d->u.fn.gparams)) continue;
             emit_fn(&em, d);
         }
     }
@@ -870,7 +1288,10 @@ WModule *emit_program(ModGraph *g) {
             main_fn = d;
     }
     u32 main_idx = UINT32_MAX;
-    if (main_fn) main_idx = emit_fn(&em, main_fn);
+    if (main_fn) {
+        em.cur_mod = g->root;
+        main_idx = emit_fn(&em, main_fn);
+    }
 
     // _start: call main; proc_exit(main() or 0)
     {
@@ -886,6 +1307,8 @@ WModule *emit_program(ModGraph *g) {
         em.locals = NULL;
         em.nlocals_alloc = 0;
         em.nframes = 0;
+        em.nscopes = 0;
+        em.cur_mod = g->root;
         em.slots = map_new();
         if (main_idx != UINT32_MAX) {
             bool exits = main_fn->u.fn.ret
@@ -907,6 +1330,56 @@ WModule *emit_program(ModGraph *g) {
         APUSH(em.m->funcs, wf);
         WExport ex = { .kind = EXP_FUNC, .name = "_start", .idx = wf.idx };
         APUSH(em.m->exports, ex);
+    }
+
+    // drop walkers: one fn per walker id; the table lists a dummy at
+    // slot 0 (id 0 = no managed fields, never called) then the
+    // walkers in id order — k.release dispatches through table 0
+    if (ALEN(em.walkers)) {
+        WElem el;
+        memset(&el, 0, sizeof el);
+        u32 dummy0 = 0;
+        APUSH(el.func_idxs, dummy0);   // patched to a real fn below
+        for (usize i = 0; i < ALEN(em.walkers); i++) {
+            Layout *L = em.walkers[i];
+            WType wt;
+            memset(&wt, 0, sizeof wt);
+            ValType *wp = NULL;
+            ValType w0 = VT_I32;
+            APUSH(wp, w0);
+            wt.params = wp;
+            APUSH(em.m->types, wt);
+            WFunc wf;
+            memset(&wf, 0, sizeof wf);
+            wf.typeidx = ALEN(em.m->types) - 1;
+            wf.name = arena_sprintf(g_ar, "k.walk.%s",
+                                    sym_str(L->decl->u.struct_.name));
+            wf.idx = (u32)ALEN(em.m->imports) + (u32)ALEN(em.m->funcs);
+            em.code = NULL;
+            em.locals = NULL;
+            em.nlocals_alloc = 0;
+            em.nframes = 0;
+            em.slots = map_new();
+            APUSH(em.m->funcs, wf);
+            // body: release each rc field (this wave: struct refs;
+            // strings/slices join when B7.3 mints counted blocks)
+            for (usize fi = 0; fi < ALEN(L->decl->u.struct_.fields); fi++) {
+                Ty *ft = L->decl->u.struct_.fields[fi].ty;
+                if (!ty_is_rc(&em, ft)) continue;
+                e(&em, OP_LOCAL_GET, 0);
+                e(&em, OP_I32_CONST, L->offs[fi]);
+                e(&em, OP_I32_ADD, 0);
+                e(&em, OP_I32_LOAD, 0);
+                e(&em, OP_CALL, k_ids.release);
+            }
+            e(&em, OP_END, 0);
+            em.m->funcs[wf.idx - ALEN(em.m->imports)].code = em.code;
+            em.m->funcs[wf.idx - ALEN(em.m->imports)].locals = em.locals;
+            u32 widx = wf.idx;
+            APUSH(el.func_idxs, widx);
+        }
+        el.func_idxs[0] = (u32)ALEN(em.m->imports);   // dummy: any fn (kernel's)
+        APUSH(em.m->elems, el);
     }
 
     // the string pool rides the data segments (kernel state first)

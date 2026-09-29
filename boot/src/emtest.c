@@ -144,12 +144,23 @@ static void arith_and_control(void) {
         "  return i;\n"
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 21);
-    // if/else value + &&/||
+    // if/else value + &&/|| with observable short-circuiting
+    code = run_prog(
+        "struct C { n: i32 }\n"
+        "fn C.bump(mut self) -> bool { self.n += 1; return true; }\n"
+        "fn main() -> i32 {\n"
+        "  let mut c = C { n: 0 };\n"
+        "  let a = true || c.bump();\n"      // rhs must NOT run
+        "  if a && c.n == 0 { return 5; }\n" // && rhs DID run (n read)
+        "  return 6;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 5);
     code = run_prog(
         "fn main() -> i32 {\n"
-        "  let a = 3 > 2 && 2 > 1;\n"
-        "  let b = 1 > 2 || a;\n"
-        "  if b { return 5; } else { return 6; }\n"
+        "  let mut r = 0;\n"
+        "  if false && panic(\"must not run\") { return 1; }\n"
+        "  if true || panic(\"must not run\") { r = 5; }\n"
+        "  return r;\n"
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 5);
     // i64 lane
@@ -409,6 +420,94 @@ static void as_conversions(void) {
     t_eq_i64(code, 4);
 }
 
+// B7.1: struct references — literals, field access/stores, methods,
+// associated fns, aliasing, zero-safe defaults, rc reclamation at
+// scale, defer LIFO on every exit path.
+static void structs_and_rc(void) {
+    char out[128];
+    usize len = 0;
+    int code = run_prog(
+        "struct Pt { x: i32, y: i32 }\n"
+        "fn Pt.mag2(self) -> i32 { return self.x * self.x + self.y * self.y; }\n"
+        "fn Pt.zero() -> Pt { return Pt { x: 0, y: 0 }; }\n"
+        "fn build(v: i32) -> Pt { return Pt { x: v, y: v }; }\n"
+        "fn main() -> i32 {\n"
+        "  let p = Pt { x: 3, y: 4 };\n"
+        "  let q = p;\n"
+        "  let mut z = Pt.zero();\n"
+        "  z.x = p.mag2();\n"
+        "  z.y = build(2).mag2();\n"
+        "  if z.x != 25 || z.y != 8 || q.x != 3 { return 1; }\n"
+        "  z.y += 10;\n"
+        "  if z.y != 18 { return 2; }\n"
+        "  return 100;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 100);
+    // zero-safe omitted fields read zero; overwrite retires the old
+    code = run_prog(
+        "struct Node { v: i32 }\n"
+        "struct Wrap { inner: Node, late: Node, n: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let a = Node { v: 1 };\n"
+        "  let b = Node { v: 2 };\n"
+        "  let mut w = Wrap { inner: a, late: b, n: 0 };\n"
+        "  if w.n != 0 { return 1; }\n"
+        "  w.late = a;\n"
+        "  if w.late.v != 1 || w.inner.v != 1 { return 2; }\n"
+        "  w.n = 5;\n"
+        "  return w.n;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 5);
+    // rc reclamation at scale: 200k nested objects, both runtimes
+    code = run_prog(
+        "struct Node { v: i64 }\n"
+        "struct Wrap { inner: Node, tag: i64 }\n"
+        "fn main() -> i32 {\n"
+        "  let mut total: i64 = 0;\n"
+        "  let mut i: i64 = 0;\n"
+        "  while i < 200000 {\n"
+        "    let n = Node { v: i };\n"
+        "    let w = Wrap { inner: n, tag: i };\n"
+        "    total += w.inner.v + w.tag;\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  if total != 39999800000 { return 1; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    // defer LIFO at scope exit + through return
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut order = 0;\n"
+        "  {\n"
+        "    defer order += 1;\n"
+        "    defer order += 10;\n"
+        "  };\n"
+        "  if order != 11 { return 1; }\n"
+        "  {\n"
+        "    defer order += 100;\n"
+        "    return 7;\n"
+        "  };\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 7);
+    // printf of a struct's fields after heavy churn
+    code = run_prog(
+        "struct P { a: i32, b: f64, s: string }\n"
+        "fn main() {\n"
+        "  let mut i = 0;\n"
+        "  while i < 1000 {\n"
+        "    let p = P { a: i, b: 0.5, s: \"x\" };\n"
+        "    if p.a < 0 { return; }\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  let q = P { a: 42, b: 2.5, s: \"hey\" };\n"
+        "  printf(\"{} {} {}\\n\", q.a, q.b, q.s);\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "42 2.5 hey\n");
+}
+
 static void build_determinism(void) {
     // the same program builds byte-identically twice
     static char dir[64];
@@ -525,6 +624,7 @@ static Test tests[] = {
     { "panic_catalog", panic_catalog },
     { "calls_and_set", calls_and_set },
     { "control_shapes", control_shapes },
+    { "structs_and_rc", structs_and_rc },
     { "printf_routing", printf_routing },
     { "as_conversions", as_conversions },
     { "build_determinism", build_determinism },

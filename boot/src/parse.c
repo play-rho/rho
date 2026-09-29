@@ -617,9 +617,27 @@ Node *parse_stmt(P *p) {
         return n;
     }
     case T_DEFER: {
+        // defer expr; or defer lvalue op= expr; (syntax 6.5) — the
+        // assignment form rides ND_ASSIGN as the defer body
         Node *n = p_new(p, ND_DEFER);
         p->pos++;
-        n->u.expr1 = parse_expr(p);
+        Node *e = parse_expr(p);
+        if (e && (p_at(p, T_EQ) || is_compound_assign(p_kind(p)))) {
+            if (e->kind != ND_PATH && e->kind != ND_FIELD
+                && e->kind != ND_INDEX)
+                p_err(p, "invalid assignment target");
+            Node *a = p_new(p, ND_ASSIGN);
+            a->span = e->span;
+            a->u.assign.lhs = e;
+            a->u.assign.plain = p_kind(p) == T_EQ;
+            a->u.assign.op = assign_op_of(p_kind(p));
+            p->pos++;
+            a->u.assign.rhs = parse_expr(p);
+            p_stamp_end(p, a);
+            n->u.expr1 = a;
+        } else {
+            n->u.expr1 = e;
+        }
         p_expect(p, T_SEMI, "';' after defer");
         p_stamp_end(p, n);
         return n;

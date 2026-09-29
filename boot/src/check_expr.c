@@ -354,9 +354,10 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         if (op == OP_AND || op == OP_OR) {
             Ty *l = ck_expr(c, e->u.binary.l, ty_new(TY_BOOL));
             Ty *r = ck_expr(c, e->u.binary.r, ty_new(TY_BOOL));
-            if (l->kind != TY_BOOL)
+            // poisoned/diverging operands absorb silently (§17)
+            if (l->kind != TY_BOOL && !ty_is_err(l))
                 diag_err(e->u.binary.l->span, "&&/|| need bool, got '%s'", ty_fmt(l));
-            if (r->kind != TY_BOOL)
+            if (r->kind != TY_BOOL && !ty_is_err(r))
                 diag_err(e->u.binary.r->span, "&&/|| need bool, got '%s'", ty_fmt(r));
             return sem_set(e, ty_new(TY_BOOL))->ty;
         }

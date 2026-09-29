@@ -304,7 +304,7 @@ units), split so no file exceeds 2000 lines.
       special paths) + f32/f64 to_str routing; `format()` rides
       B7.3 where string values exist; pairs/sret ABI rows ride their
       owning waves. B6.3 DONE]
-- [ ] **B7.1** Emitter II — references & structs: struct literals
+- [x] **B7.1** Emitter II — references & structs: struct literals
       (zero-fresh objects; the **zero-safe field law** of spec
       §1.3 — non-zero-safe fields (struct, string, slice, weak,
       fn, and enums whose first variant is not zero-safe) must be
