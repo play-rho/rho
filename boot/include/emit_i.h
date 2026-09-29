@@ -54,6 +54,7 @@ typedef struct Em {
     Node **cmp_decls;   // comparison-step structs (B7.5, emit_eq.c)
     Module **cmp_homes; // their home modules
     Ty **cmp_insts;     // their instances (NULL = the decl itself)
+    Map *static_globals;     // static decl ptr -> first global idx
     Map *slice_walker_ids;   // managed elem fmt -> walker table id
     u32 nslice_walkers;      // the family size (base math)
     Map *eq_step_of;    // struct decl -> table id (emit_eq.c)
@@ -206,6 +207,7 @@ void emit_slot_load_conv(Em *em, u32 slot, ValType have, ValType want);
 void emit_lane_conv(Em *em, ValType from, ValType to);
 void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft);
 u32 slice_walker_of(Em *em, Ty *el);
+void emit_static_read(Em *em, Node *n, Sem *s);
 int emit_lane_bytes(ValType v);
 
 #endif

@@ -380,7 +380,7 @@ units), split so no file exceeds 2000 lines.
       included — acyclic totality at any depth + the cycle panics
       per type-system §10; scalar-only structs may compare
       inline); the `intrinsics.` window gated prelude-only.
-- [ ] **B7.6** Emitter VII — statics: `static mut` as module-private
+- [x] **B7.6** Emitter VII — statics: `static mut` as module-private
       globals — reads and writes inside the module's fns, comptime-
       folded initializers emitted as global inits; module privacy
       per module-system §5 (outsiders reach the state through fns).
@@ -451,6 +451,14 @@ units), split so no file exceeds 2000 lines.
   (per-variant retain walks), the WAT serializer truncates user
   fns, spaced struct literals inside slice literals hit the label
   ambiguity silently.
+
+- 2026-09-30: **B7.6 DONE** — statics as mutable wasm globals
+  (scalars one lane, strings a ptr/len pair; the writer's global
+  initializers gained their const opcodes), reads/writes through
+  global.get/set with the string-overwrite release, comptime-folded
+  inits (the comptime law refuses the rest), consts fold inline at
+  their reads (a gap dead-branch pruning had hidden), root-const
+  fallback excludes statics (module privacy). Selftest 1411.
 
 ## Phase F — freeze and 0.1.0 (after B9.3; before Phase S)
 

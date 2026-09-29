@@ -475,6 +475,21 @@ bool ck_comptime_bool(Ck *c, Node *e, bool *val) {
 }
 
 
+// the public shape of a folded value (the emitter's statics/consts)
+bool ck_const_value(Node *decl, CkCv *out) {
+    CVal *v = ck_const_val(decl);
+    if (!v || !out) return false;
+    memset(out, 0, sizeof *out);
+    switch (v->kind) {
+    case CV_INT: out->kind = 0; out->i = v->i; return true;
+    case CV_FLOAT: out->kind = 1; out->f = v->f; return true;
+    case CV_BOOL: out->kind = 2; out->b = v->b; return true;
+    case CV_STR: out->kind = 3; out->s = v->s; out->slen = v->slen;
+        return true;
+    default: return false;
+    }
+}
+
 // The folded value's kind for type inference (1..4 as above).
 void *ck_const_val_public(Node *d) {
     CVal *v = map_get(cvals, cv_key(d));

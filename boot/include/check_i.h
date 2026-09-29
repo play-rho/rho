@@ -24,6 +24,7 @@ typedef struct Sem {
     Node *item;         // resolved module item (consts, variants, fields)
     Module *home;       // the item's home module
     Node *field;        // resolved field declaration (field access)
+    Node *konst;        // a const/static declaration (module item)
     VariantDef *variant;// resolved enum variant (patterns, ctors)
     Node *enum_decl;    // the owning enum of a resolved variant
     bool local;         // resolved to a local binding
@@ -172,6 +173,17 @@ typedef struct { InstArgs *items; } InstList;
 InstList *ck_struct_insts_of(Ck *c, Node *decl);
 void ck_record_slice_elem(Ck *c, Ty *elem);
 Map *ck_slice_elems(Ck *c);      // fmt(Ty*) -> Ty*
+
+// a folded comptime value (constfold), public shape for the emitter
+typedef struct {
+    int kind;          // 0 int, 1 float, 2 bool, 3 string
+    u64 i;
+    double f;
+    bool b;
+    const char *s;
+    usize slen;
+} CkCv;
+bool ck_const_value(Node *decl, CkCv *out);
 bool ck_default_hash_ok(Ck *c, Ty *t);          // pure: default hash applies
                                                // (locked list + disabling
                                                // slots + the Eq retire law)

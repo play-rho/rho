@@ -861,6 +861,106 @@ static void emit_if_value(Em *em, Node *n) {
     for (u32 k = 0; k < rn; k++) e(em, OP_LOCAL_GET, res + k);
 }
 
+
+// ---- statics (B7.6) -------------------------------------------------------------------
+//
+// `static mut` is module state: one mutable wasm global per scalar
+// lane (a string is a ptr/len pair of globals), initialized from the
+// comptime-folded value. Consts fold inline at their reads instead —
+// no storage.
+
+// fold a static's initializer into globals; the base index recorded
+// on the decl. Returns false with a diagnostic when the initializer
+// is not comptime-evaluable (the checker's fixpoint should have
+// flagged it already).
+static bool emit_static_global(Em *em, Node *d, Module *home) {
+    CkCv v;
+    Ty *t = d->u.konst.ty;
+    if (!ck_const_value(d, &v)) {
+        diag_err(d->span, "static '%s' needs a comptime-evaluable "
+                 "initializer", sym_str(d->u.konst.name));
+        return false;
+    }
+    Module *saved = em->cur_mod;
+    em->cur_mod = home;
+    if (t && t->kind == TY_STRING) {
+        u32 off = pool_add(em, v.s, v.slen);
+        for (int k = 0; k < 2; k++) {
+            WGlobal g;
+            memset(&g, 0, sizeof g);
+            g.ty = VT_I32;
+            g.mut = true;
+            g.init = k == 0 ? (u64)(POOL_BASE + off) : (u64)v.slen;
+            APUSH(em->m->globals, g);
+        }
+        // +1: index 0 must not read as absent
+        map_put(em->static_globals, ptr_key(d),
+                (void *)(uintptr_t)(ALEN(em->m->globals) - 1));
+    } else {
+        WGlobal g;
+        memset(&g, 0, sizeof g);
+        ValType lane = lane_of(t);
+        g.ty = lane;
+        g.mut = true;
+        if (v.kind == 1) g.finit = v.f;
+        else g.init = v.i;
+        APUSH(em->m->globals, g);
+        map_put(em->static_globals, ptr_key(d),
+                (void *)(uintptr_t)ALEN(em->m->globals));
+    }
+    em->cur_mod = saved;
+    return true;
+}
+
+// a const folds inline; a static reads its global(s)
+void emit_static_read(Em *em, Node *n, Sem *s) {
+    Node *d = s->konst;
+    if (d->kind == ND_CONST) {
+        CkCv v;
+        if (!ck_const_value(d, &v)) {
+            diag_err(n->span, "emit: const '%s' did not fold",
+                     sym_str(d->u.konst.name));
+            em->bad = true;
+            return;
+        }
+        Ty *t = d->u.konst.ty;
+        if (v.kind == 3) {
+            u32 off = pool_add(em, v.s, v.slen);
+            e(em, OP_I32_CONST, POOL_BASE + off);
+            e(em, OP_I32_CONST, v.slen);
+            return;
+        }
+        if (v.kind == 1) {
+            if (t && t->kind == TY_F32) ef(em, OP_F32_CONST, (float)v.f);
+            else ef(em, OP_F64_CONST, v.f);
+            return;
+        }
+        // ints/bools: the lane picks the const width
+        if (lane_of(t) == VT_I64)
+            e(em, OP_I64_CONST, v.kind == 2 ? (u64)(v.b ? 1 : 0) : v.i);
+        else
+            e(em, OP_I32_CONST, v.kind == 2 ? (u32)(v.b ? 1 : 0)
+                                          : (u32)v.i);
+        return;
+    }
+    // a static: global.get per lane
+    void *hit = map_get(em->static_globals, ptr_key(d));
+    if (!hit) {
+        diag_err(n->span, "emit: static '%s' has no storage",
+                 sym_str(d->u.konst.name));
+        em->bad = true;
+        return;
+    }
+    u32 base = (u32)(uintptr_t)hit - 1;
+    Ty *t = d->u.konst.ty;
+    if (t && t->kind == TY_STRING) {
+        e(em, OP_GLOBAL_GET, base);
+        e(em, OP_GLOBAL_GET, base + 1);
+        return;
+    }
+    e(em, OP_GLOBAL_GET, base);
+}
+
 void emit_expr(Em *em, Node *n) {
     Sem *s = sem_of(n);
     Ty *t = s ? s->ty : NULL;
@@ -887,6 +987,10 @@ void emit_expr(Em *em, Node *n) {
         if (s && s->variant && s->enum_decl) {
             // a unit variant value: its tag + the zeroed row
             emit_unit_variant(em, s);
+            return;
+        }
+        if (s && s->konst) {
+            emit_static_read(em, n, s);
             return;
         }
         if (!s || !s->local || !s->loc) {
@@ -1305,6 +1409,44 @@ static void emit_assign_target(Em *em, Node *lhs) {
     // pairs: set both slots in reverse (len pushed last)
     Sem *s = sem_of(lhs);
     if (lhs->kind == ND_PATH) {
+        if (s && s->konst && s->konst->kind == ND_STATIC) {
+            // S = v: the lanes park, the old string releases, the
+            // globals set (scalars: the value converts to the lane)
+            Node *d = s->konst;
+            void *hit = map_get(em->static_globals, ptr_key(d));
+            if (!hit) {
+                diag_err(lhs->span, "emit: static '%s' has no storage",
+                         sym_str(d->u.konst.name));
+                em->bad = true;
+                return;
+            }
+            u32 base = (u32)(uintptr_t)hit - 1;
+            Ty *t = s->konst->u.konst.ty;
+            if (t && t->kind == TY_STRING) {
+                u32 p2 = new_slot(em, ty_new(TY_I32));
+                u32 l2 = new_slot(em, ty_new(TY_I32));
+                e(em, OP_LOCAL_SET, l2);
+                e(em, OP_LOCAL_SET, p2);
+                e(em, OP_GLOBAL_GET, base);
+                e(em, OP_CALL, k_ids.srelease);   // pool guard inside
+                e(em, OP_LOCAL_GET, p2);
+                e(em, OP_GLOBAL_SET, base);
+                e(em, OP_LOCAL_GET, l2);
+                e(em, OP_GLOBAL_SET, base + 1);
+            } else {
+                ValType lane = lane_of(t);
+                if (lane == VT_I64) {
+                    e(em, OP_LOCAL_SET, new_slot(em, ty_new(TY_I64)));
+                    e(em, OP_LOCAL_GET, em->nlocals_alloc - 1);
+                    e(em, OP_GLOBAL_SET, base);
+                } else {
+                    e(em, OP_LOCAL_SET, new_slot(em, ty_new(TY_I32)));
+                    e(em, OP_LOCAL_GET, em->nlocals_alloc - 1);
+                    e(em, OP_GLOBAL_SET, base);
+                }
+            }
+            return;
+        }
         if (!s || !s->loc) return;
         u32 base = slot_of(em, s->loc);
         Ty *ty = s->loc->ty;
@@ -1728,6 +1870,26 @@ WModule *emit_program(ModGraph *g) {
     em.closure_walker = map_new();
     em.closure_fnidx = map_new();
     em.pool_by_key = map_new();
+    em.static_globals = map_new();
+
+    // statics (B7.6): module state as mutable globals with
+    // comptime-folded initializers (module privacy held at check)
+    {
+        Module *pre = g_ck ? g_ck->prelude : NULL;
+        if (pre)
+            for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
+                Node *d = pre->pf->decls[di];
+                if (d->kind != ND_STATIC) continue;
+                if (!emit_static_global(&em, d, pre)) return NULL;
+            }
+        for (usize mi = 0; mi < ALEN(g->modules); mi++)
+            for (usize di = 0; di < ALEN(g->modules[mi]->pf->decls); di++) {
+                Node *d = g->modules[mi]->pf->decls[di];
+                if (d->kind != ND_STATIC) continue;
+                if (!emit_static_global(&em, d, g->modules[mi]))
+                    return NULL;
+            }
+    }
 
     // walker pre-pass: every struct in prelude-then-BFS module order
     // with rc fields gets the next walker id (0 = none). Generic

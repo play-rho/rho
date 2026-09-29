@@ -353,11 +353,24 @@ WBuf *wasm_write(WModule *m) {
         for (usize i = 0; i < ALEN(m->globals); i++) {
             wbuf_u8(&s, valtype_code(m->globals[i].ty));
             wbuf_u8(&s, m->globals[i].mut ? 0x01 : 0x00);
-            if (m->globals[i].ty == VT_F32) wbuf_f32(&s, (float)m->globals[i].finit);
-            else if (m->globals[i].ty == VT_F64) wbuf_f64(&s, m->globals[i].finit);
-            else if (m->globals[i].ty == VT_I32)
+            switch (m->globals[i].ty) {
+            case VT_F32:
+                wbuf_u8(&s, 0x43);
+                wbuf_f32(&s, (float)m->globals[i].finit);
+                break;
+            case VT_F64:
+                wbuf_u8(&s, 0x44);
+                wbuf_f64(&s, m->globals[i].finit);
+                break;
+            case VT_I32:
+                wbuf_u8(&s, 0x41);
                 wbuf_leb_s(&s, (i64)(i32)(u32)m->globals[i].init);
-            else wbuf_leb_s(&s, (i64)m->globals[i].init);
+                break;
+            default:
+                wbuf_u8(&s, 0x42);
+                wbuf_leb_s(&s, (i64)m->globals[i].init);
+                break;
+            }
             wbuf_u8(&s, 0x0B);   // end of init expr
         }
         write_section(out, 6, &s);

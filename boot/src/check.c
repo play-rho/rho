@@ -316,18 +316,23 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
                 memset(s, 0, sizeof *s);
                 s->item = k;
                 s->home = from;
+                s->konst = k;
                 s->ty = k->u.konst.ty ? k->u.konst.ty : ck_const_ty(k);
                 return s;
             }
         }
         if (from != c->g->root) {
+            // build params reach every module; statics stay private
+            // to their home (module-system §5 — outsiders reach the
+            // state through fns)
             ModSyms *rs = ck_syms_of(c, c->g->root);
             Node *k = rs ? map_get(rs->consts, key) : NULL;
-            if (k) {
+            if (k && k->kind == ND_CONST) {
                 Sem *s = arena_alloc(g_ar, sizeof *s, 16);
                 memset(s, 0, sizeof *s);
                 s->item = k;
                 s->home = c->g->root;
+                s->konst = k;
                 s->ty = k->u.konst.ty ? k->u.konst.ty : ck_const_ty(k);
                 return s;
             }

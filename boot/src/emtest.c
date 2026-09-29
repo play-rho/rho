@@ -1773,6 +1773,59 @@ static void operator_traits(void) {
     t_eq_i64(code, 3);
 }
 
+// B7.6: statics — module state as mutable globals with comptime
+// initializers; consts fold inline at their reads
+static void statics_state(void) {
+    char out[128];
+    usize len = 0;
+    int code = run_prog(
+        "static mut COUNTER: i32 = 0;\n"
+        "fn bump() -> i32 {\n"
+        "  COUNTER = COUNTER + 1;\n"
+        "  return COUNTER;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  bump();\n"
+        "  if bump() != 2 { return 1; }\n"
+        "  printf(\"counter={}\\n\", COUNTER);\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "counter=2\n");
+    // string/f64/i64 statics: mutation over concat, exact float and
+    // wide-int lanes
+    code = run_prog(
+        "static mut GREET: string = \"hello\";\n"
+        "static mut RATE: f64 = 0.5;\n"
+        "static mut TOTAL: i64 = 1000000000;\n"
+        "fn add_excl() { GREET = GREET + \"!\"; }\n"
+        "fn main() -> i32 {\n"
+        "  add_excl();\n"
+        "  add_excl();\n"
+        "  if GREET != \"hello!!\" { return 1; }\n"
+        "  TOTAL = TOTAL + 5;\n"
+        "  if TOTAL != 1000000005 || RATE != 0.5 { return 2; }\n"
+        "  return 7;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 7);
+    // consts fold inline at reads (no storage)
+    code = run_prog(
+        "const K: i32 = 40;\n"
+        "const NAME: string = \"rho\";\n"
+        "fn main() -> i32 {\n"
+        "  if K + 2 == 42 && NAME == \"rho\" { return 5; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 5);
+    // a non-comptime initializer is the comptime law's error
+    code = run_prog(
+        "fn mk() -> i32 { return 3; }\n"
+        "static mut S: i32 = mk();\n"
+        "fn main() -> i32 { return 0; }\n", NULL, out, sizeof out,
+        &len);
+    t_eq_i64(code, 1);
+}
+
 static Test tests[] = {
     { "hello", hello },
     { "exit_codes", exit_codes },
@@ -1787,6 +1840,7 @@ static Test tests[] = {
     { "generics_fns", generics_fns },
     { "generic_methods", generic_methods },
     { "operator_traits", operator_traits },
+    { "statics_state", statics_state },
     { "int_width_law", int_width_law },
     { "strings_and_slices", strings_and_slices },
     { "closures_and_calls", closures_and_calls },
