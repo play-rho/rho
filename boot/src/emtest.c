@@ -970,6 +970,96 @@ static void strings_and_slices(void) {
     t_eq_str(out, "|0.10000000000000001|1e30|nan|\n");
 }
 
+// B7.4: closures and fn values — counted capture boxes, table
+// dispatch, variadic calls (fresh rest slices), and self tail calls
+// (TCO: deep recursion at O(1) frames).
+static void closures_and_calls(void) {
+    char out[64];
+    usize len = 0;
+    // capture-free fn value through a param
+    int code = run_prog(
+        "fn apply(f: fn(i32) -> i32, v: i32) -> i32 { return f(v); }\n"
+        "fn main() -> i32 {\n"
+        "  let inc = fn(a: i32) -> i32 { return a + 1; };\n"
+        "  return apply(inc, 41);\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    // captures: scalars and buffers, by value (+1 per managed)
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let k = 10;\n"
+        "  let addk = fn(a: i32) -> i32 { return a + k; };\n"
+        "  let s = \"hey\";\n"
+        "  let cat = fn(t: string) -> string { return s + t; };\n"
+        "  if addk(5) == 15 && cat(\"!\") == \"hey!\" { return 1; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 1);
+    // closures returned from functions (the box outlives the frame)
+    code = run_prog(
+        "fn make_adder(k: i32) -> fn(i32) -> i32 {\n"
+        "  return fn(a: i32) -> i32 { return a + k; };\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let f = make_adder(7);\n"
+        "  let g = make_adder(100);\n"
+        "  if f(1) == 8 && g(1) == 101 { return 2; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 2);
+    // variadic calls: the rest rides a fresh counted slice
+    code = run_prog(
+        "fn join(sep: string, parts: string...) -> string {\n"
+        "  let mut s = \"\";\n"
+        "  let mut i: usize = 0;\n"
+        "  while i < len(parts) {\n"
+        "    if i > 0 { s += sep; }\n"
+        "    s += parts[i];\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return s;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let t = join(\"-\", \"a\", \"bb\", \"ccc\");\n"
+        "  if t == \"a-bb-ccc\" { return 3; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 3);
+    // self tail calls run at O(1) frames: 100k deep, no overflow
+    code = run_prog(
+        "fn count(n: i32, acc: i32) -> i32 {\n"
+        "  if n == 0 { return acc; }\n"
+        "  return count(n - 1, acc + n);\n"
+        "}\n"
+        "fn main() -> i32 { return count(100000, 0); }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 80);   // 5000050000 truncated to 8 bits
+    // a tail call through an accumulator the interpreter survives
+    code = run_prog(
+        "fn sum(n: i32, acc: i64) -> i64 {\n"
+        "  if n == 0 { return acc; }\n"
+        "  return sum(n - 1, acc + n as i64);\n"
+        "}\n"
+        "fn main() -> i32 { return (sum(30000, 0) % 251) as i32; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, (450015000 % 251));
+    // managed captures die with the box (walker churn, no leak-trap)
+    code = run_prog(
+        "fn mktag(tag: string) -> fn() -> string {\n"
+        "  return fn() -> string { return \"[\" + tag + \"]\"; };\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  while i < 3000 {\n"
+        "    let f = mktag(\"x\");\n"
+        "    if len(f()) != 3 { return 1; }\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+}
+
 static void build_determinism(void) {
     // the same program builds byte-identically twice
     static char dir[64];
@@ -1112,6 +1202,7 @@ static Test tests[] = {
     { "enums_and_match", enums_and_match },
     { "int_width_law", int_width_law },
     { "strings_and_slices", strings_and_slices },
+    { "closures_and_calls", closures_and_calls },
     { "printf_routing", printf_routing },
     { "as_conversions", as_conversions },
     { "build_determinism", build_determinism },

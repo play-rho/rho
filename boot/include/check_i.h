@@ -28,6 +28,7 @@ typedef struct Sem {
     Node *enum_decl;    // the owning enum of a resolved variant
     bool local;         // resolved to a local binding
     bool builtin_len;   // the len() builtin (a buffer operand)
+    bool fn_value_call; // callee is a fn-typed value (table dispatch)
     struct Local *loc;  // the local (locals + captures)
 } Sem;
 

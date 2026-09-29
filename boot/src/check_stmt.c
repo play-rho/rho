@@ -316,6 +316,24 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                          sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]));
                 return sem_set(e, ty_err())->ty;
             }
+            // a fn-typed local/field callee: call through the value
+            if (r && r->local && r->loc && r->loc->ty
+                && r->loc->ty->kind == TY_FN) {
+                *sem_of(callee) = *r;
+                Ty *ct = r->loc->ty;
+                for (usize i = 0; i < ALEN(e->u.call.args); i++)
+                    ck_expr(c, e->u.call.args[i],
+                            i < ALEN(ct->u.fn.params) ? ct->u.fn.params[i]
+                                                      : NULL);
+                if (ct->u.fn.ret->kind != TY_UNIT
+                    && ALEN(e->u.call.args) != ALEN(ct->u.fn.params)) {
+                    diag_err(e->span, "'%s' takes %zu argument(s), got %zu",
+                             sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]),
+                             ALEN(ct->u.fn.params), ALEN(e->u.call.args));
+                }
+                s->fn_value_call = true;
+                return sem_set(e, ct->u.fn.ret)->ty;
+            }
             if (!r) {
                 diag_err(callee->span, "unknown function '%s'",
                          sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]));
@@ -975,6 +993,9 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
     for (usize i = 0; i < ALEN(params); i++) {
         Ty *t = param_tys ? param_tys[i] : params[i].ty;
         if (!t) t = ty_err();
+        // the variadic rest rides its callee side as a slice
+        if (params[i].variadic && i + 1 == ALEN(params))
+            t = ty_slice(t);
         Local *pl = push_local(c, params[i].name, t, params[i].is_mut, NULL);
         APUSH(cf.param_locals, pl);
     }

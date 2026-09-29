@@ -29,6 +29,12 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
         e(em, OP_CALL, k_ids.srelease);
         return;
     }
+    if (t && t->kind == TY_FN) {
+        // the box rides the pair's second slot (0 = capture-free)
+        e(em, OP_LOCAL_GET, slot + 1);
+        e(em, OP_CALL, k_ids.release);
+        return;
+    }
     if (ty_is_rc(em, t)) {
         e(em, OP_LOCAL_GET, slot);
         e(em, OP_CALL, k_ids.release);
@@ -46,8 +52,13 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
 void emit_discard_value(Em *em, Ty *t) {
     if (!t || t->kind == TY_UNIT || t->kind == TY_ERR) return;
     if (ty_is_buf(t)) {
-        e(em, OP_DROP, 0);   // len under the ptr? top is len: drop it
+        e(em, OP_DROP, 0);   // top is len: drop it, release the ptr
         e(em, OP_CALL, k_ids.srelease);
+        return;
+    }
+    if (t->kind == TY_FN) {
+        e(em, OP_CALL, k_ids.release);   // the box (top)
+        e(em, OP_DROP, 0);               // the fnidx
         return;
     }
     if (ty_is_rc(em, t)) {
@@ -151,6 +162,31 @@ void emit_index(Em *em, Node *n) {
         e(em, OP_LOCAL_GET, i);
         e(em, OP_I32_ADD, 0);
         e(em, OP_I32_LOAD8_U, 0);   // a u8 lane value
+    } else if (ty_is_buf(el)) {
+        // a buffer element: the (ptr, len) pair with the ptr's +1
+        e(em, OP_LOCAL_GET, b);
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_I32_CONST, 3);
+        e(em, OP_I32_SHL, 0);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, k_ids.sretain);
+        e(em, OP_LOCAL_GET, b);
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_I32_CONST, 3);
+        e(em, OP_I32_SHL, 0);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_CONST, 4);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+    } else if (el->kind == TY_APP && enum_decl_of(em, el)) {
+        diag_err(n->span, "indexing enum-element slices rides B7.5");
+        em->bad = true;
+        return;
+    } else if (ty_is_rc(em, el)) {
+        diag_err(n->span, "indexing managed-element slices rides B7.5");
+        em->bad = true;
+        return;
     } else {
         emit_elem_addr(em, b, i, elem_size(el));
         e(em, elem_load(el), 0);
@@ -492,8 +528,8 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
         em->bad = true;
         return;
     }
-    if (ty_is_rc(em, el) || (el->kind == TY_APP
-                             && enum_decl_of(em, el))) {
+    if (ty_is_rc(em, el) || ty_is_buf(el)
+        || (el->kind == TY_APP && enum_decl_of(em, el))) {
         diag_err(lhs->span, "storing managed elements rides B7.5");
         em->bad = true;
         return;
@@ -522,8 +558,8 @@ void emit_index_store_target(Em *em, Node *lhs) {
         em->bad = true;
         return;
     }
-    if (ty_is_rc(em, el) || (el->kind == TY_APP
-                             && enum_decl_of(em, el))) {
+    if (ty_is_rc(em, el) || ty_is_buf(el)
+        || (el->kind == TY_APP && enum_decl_of(em, el))) {
         diag_err(lhs->span, "storing managed elements rides B7.5");
         em->bad = true;
         return;

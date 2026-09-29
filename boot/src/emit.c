@@ -51,7 +51,7 @@ void ef(Em *em, WOp op, double v) {
     APUSH(em->code, in);
 }
 
-static const char *ptr_key(void *p) {
+const char *ptr_key(void *p) {
     char tmp[32];
     snprintf(tmp, sizeof tmp, "p%llx", (unsigned long long)(uintptr_t)p);
     static Map *keys;
@@ -83,7 +83,9 @@ bool ty_is_pair(Ty *t) {
 // name in the module being emitted — the checker's own resolution
 // context for these very expressions.
 bool ty_is_rc(Em *em, Ty *t) {
-    if (!t || t->kind != TY_APP || !t->u.app.name.id) return false;
+    if (!t) return false;
+    if (t->kind == TY_FN) return true;   // fn values are managed
+    if (t->kind != TY_APP || !t->u.app.name.id) return false;
     TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod, t->u.app.name);
     return ts && ts->decl->kind == ND_STRUCT;
 }
@@ -658,6 +660,10 @@ static void emit_printf(Em *em, Node *call, bool err) {
 
 static void emit_call(Em *em, Node *n) {
     Sem *s = sem_of(n);
+    if (s && s->fn_value_call) {
+        emit_fn_value_call(em, n);
+        return;
+    }
     if (s && s->builtin_len) {
         // len(e): the pair's len lane; the operand's +1 releases
         Node *recv = n->kind == ND_CALL
@@ -697,14 +703,24 @@ static void emit_call(Em *em, Node *n) {
         em->bad = true;
         return;
     }
+    usize np = ALEN(fn->u.fn.params);
+    bool variadic = np > 0 && fn->u.fn.params[np - 1].variadic;
     if (n->kind == ND_METHOD) {
         // methods take the receiver as argument 0; associated fns
         // (no self param) take the plain args
-        bool has_self = ALEN(fn->u.fn.params) > 0
+        bool has_self = np > 0
                         && sym_eq(fn->u.fn.params[0].name, intern("self"));
         if (has_self) emit_expr(em, n->u.method.recv);   // +1 arg move
         for (usize i = 0; i < ALEN(n->u.method.args); i++)
             emit_expr(em, n->u.method.args[i]);
+        e(em, OP_CALL, (u64)(uintptr_t)idx);
+        return;
+    }
+    if (variadic && ALEN(n->u.call.args) + 1 > np) {
+        // pack the extras into the rest slice
+        for (usize i = 0; i + 1 < np; i++)
+            emit_expr(em, n->u.call.args[i]);
+        emit_pack_variadic(em, n, np - 1, fn->u.fn.params[np - 1].ty);
         e(em, OP_CALL, (u64)(uintptr_t)idx);
         return;
     }
@@ -773,6 +789,14 @@ void emit_expr(Em *em, Node *n) {
             diag_err(n->span, "emit: unresolvable name");
             em->bad = true;
             return;
+        }
+        {
+            // inside a closure, captured bindings load from the box
+            u32 cap_off, cap_idx;
+            if (emit_capture_info(em, s->loc, &cap_off, &cap_idx)) {
+                emit_capture_read(em, s->loc, cap_off);
+                return;
+            }
         }
         u32 base = slot_of(em, s->loc);
         if (ty_is_buf(s->loc->ty)) {
@@ -1061,6 +1085,9 @@ void emit_expr(Em *em, Node *n) {
     case ND_SLICE_LIT:
         emit_slice_lit(em, n);
         return;
+    case ND_CLOSURE:
+        emit_closure_value(em, n);
+        return;
     case ND_PANIC: {
         // the divergence expression: message (string pair) then the
         // kernel panic (one stderr line, exit 101) — never returns
@@ -1177,9 +1204,12 @@ static void emit_assign_target(Em *em, Node *lhs) {
         u32 p = new_slot(em, ty_new(TY_I32));
         e(em, OP_LOCAL_SET, p);
         // managed overwrite: release the old, store the new (the +1
-        // ownership moves into the field)
+        // ownership moves into the field); fn-typed fields keep the
+        // box at the pair's second slot
         if (ft && (ty_is_rc(em, ft) || ty_is_buf(ft))) {
-            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
+            e(em, OP_LOCAL_GET, p);
+            e(em, OP_I32_CONST,
+              off + (ft->kind == TY_FN && !ty_is_buf(ft) ? 4 : 0));
             e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
             e(em, OP_CALL, ty_is_buf(ft) ? k_ids.srelease
                                          : k_ids.release);
@@ -1295,6 +1325,47 @@ void emit_stmt(Em *em, Node *n) {
         return;
     }
     case ND_RETURN: {
+        // self tail call (TCO): park the args, unwind, rebind the
+        // params, branch to the fn's loop head — the call consumes
+        // no stack (spec: the loop idiom is O(1) frames)
+        if (n->u.expr1 && n->u.expr1->kind == ND_CALL
+            && sem_of(n->u.expr1) && sem_of(n->u.expr1)->fn
+            && sem_of(n->u.expr1)->fn == em->cur_fn) {
+            Node *call = n->u.expr1;
+            usize na = ALEN(call->u.call.args);
+            u32 *ab = NULL;
+            for (usize i = 0; i < na; i++) {
+                Ty *at = sem_of(call->u.call.args[i])
+                         ? sem_of(call->u.call.args[i])->ty : NULL;
+                emit_expr(em, call->u.call.args[i]);   // +1 moved in
+                u32 b = new_slots_for(em, at);
+                emit_store_local(em, b, at);
+                u32 bb = b;
+                APUSH(ab, bb);
+            }
+            emit_cleanup(em, 0);   // releases the old params
+            // rebind: param slot regions in order
+            u32 pslot = 0;
+            for (usize i = 0; i < ALEN(em->cur_fn->u.fn.params); i++) {
+                Ty *pt = em->cur_fn->u.fn.params[i].ty;
+                if (em->cur_fn->u.fn.params[i].variadic
+                    && i + 1 == ALEN(em->cur_fn->u.fn.params)) {
+                    pslot += 2;
+                    continue;
+                }
+                u32 ln;
+                (void)lanes_of_ty(em, pt, &ln);
+                if (i < na) {
+                    for (u32 k = 0; k < ln; k++) {
+                        e(em, OP_LOCAL_GET, ab[i] + k);
+                        e(em, OP_LOCAL_SET, pslot + k);
+                    }
+                }
+                pslot += ln;
+            }
+            e(em, OP_BR, em->nframes - 1);   // the TCO loop (frame 0)
+            return;
+        }
         if (n->u.expr1) emit_expr(em, n->u.expr1);   // +1 if rc, moved out
         // unwind every scope: defers LIFO + rc releases, innermost
         // first (the return value rides the value stack untouched)
@@ -1436,20 +1507,36 @@ static u32 emit_fn(Em *em, Node *fn) {
     u32 pslot = 0;
     for (usize i = 0; i < ALEN(fn->u.fn.params); i++) {
         Ty *pt = fn->u.fn.params[i].ty;
+        if (fn->u.fn.params[i].variadic
+            && i + 1 == ALEN(fn->u.fn.params))
+            pt = ty_slice(pt);
         if (pl && ALEN(pl) > i && pl[i]) {
             map_put(em->slots, ptr_key(pl[i]),
                     (void *)(uintptr_t)(pslot + 1));
-            scope_track(em, pl[i], pslot, ty_is_rc(em, pt));
+            scope_track(em, pl[i], pslot,
+                        ty_is_rc(em, pt) || ty_is_buf(pt));
         }
         pslot += slots_of_ty(em, pt);
     }
     em->nlocals_alloc = pslot;
 
+    // the TCO loop: a self tail call in return position rebinds the
+    // params and branches here (a bare fall-through exits normally)
+    Node *saved_fn = em->cur_fn;
+    em->cur_fn = fn;
+    ebtv(em, OP_LOOP);
+    frame_open(em, 1, SYM_NONE);
     emit_block_res(em, fn->u.fn.body, EM_NO_RES, NULL);
     // fallthrough exit: param releases (body scopes already cleaned)
     emit_cleanup(em, 0);
     em->nscopes = 0;
-    // tail-less unit fns: explicit end; value returns came via RETURN
+    frame_close(em);
+    e(em, OP_END, 0);
+    em->cur_fn = saved_fn;
+    // the fall-through past the TCO loop: unit fns just end; value
+    // fns never reach here (the definite-exit law) — say so
+    if (fn->u.fn.ret && fn->u.fn.ret->kind != TY_UNIT)
+        e(em, OP_UNREACHABLE, 0);
     e(em, OP_END, 0);
     em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;
     em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
@@ -1467,6 +1554,9 @@ WModule *emit_program(ModGraph *g) {
     em.anchors = map_new();
     em.layouts = map_new();
     em.elayouts = map_new();
+    em.closure_idx = map_new();
+    em.closure_walker = map_new();
+    em.closure_fnidx = map_new();
     em.pool_by_key = map_new();
 
     // walker pre-pass: every struct in prelude-then-BFS module order
@@ -1499,7 +1589,77 @@ WModule *emit_program(ModGraph *g) {
     }
     em.cur_mod = NULL;
 
-    em.nkernel = kernel_install(em.m, (u32)ALEN(em.walkers));
+    // closure pre-scan (B7.4): collect closures in emission order,
+    // then assign walker ids (after the struct walkers) and table
+    // slots (after the walker region)
+    {
+        em.closures = NULL;
+        {
+            Node *nil = NULL;
+            for (usize i = 0; i < 512; i++) APUSH(em.closures, nil);
+        }
+        em.nclosures = 0;
+        if (pre) {
+            for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
+                Node *d = pre->pf->decls[di];
+                if (d->kind != ND_FN) continue;
+                if (ALEN(d->u.fn.gparams)) continue;
+                if (d->u.fn.owner.id) continue;
+                usize np = ALEN(d->u.fn.params);
+                if (np > 0 && d->u.fn.params[np - 1].variadic
+                    && sym_eq(d->u.fn.name, intern("printf"))) continue;
+                if (np > 0 && d->u.fn.params[np - 1].variadic
+                    && sym_eq(d->u.fn.name, intern("eprintf"))) continue;
+                if (np > 0 && d->u.fn.params[np - 1].variadic
+                    && sym_eq(d->u.fn.name, intern("format"))) continue;
+                emit_closure_scan_into(&em, d);
+            }
+        }
+        for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+            Module *mod = g->modules[mi];
+            for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+                Node *d = mod->pf->decls[di];
+                if (d->kind != ND_FN) continue;
+                if (ALEN(d->u.fn.gparams)) continue;
+                if (d->u.fn.owner.id) continue;
+                if (sym_eq(d->u.fn.name, intern("main"))) continue;
+                emit_closure_scan_into(&em, d);
+            }
+        }
+        for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+            Module *mod = g->modules[mi];
+            for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+                Node *d = mod->pf->decls[di];
+                if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
+                if (ALEN(d->u.fn.gparams)) continue;
+                emit_closure_scan_into(&em, d);
+            }
+        }
+        if (pre) {
+            for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
+                Node *d = pre->pf->decls[di];
+                if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
+                if (ALEN(d->u.fn.gparams)) continue;
+                emit_closure_scan_into(&em, d);
+            }
+        }
+        Node *main_fn2 = NULL;
+        for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+            Module *mod = g->modules[mi];
+            for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+                Node *d = mod->pf->decls[di];
+                if (d->kind == ND_FN && !d->u.fn.owner.id
+                    && sym_eq(d->u.fn.name, intern("main")))
+                    main_fn2 = d;
+            }
+        }
+        if (main_fn2) emit_closure_scan_into(&em, main_fn2);
+        emit_closure_prescan(&em);
+    }
+
+    em.nkernel = kernel_install(em.m,
+                                (u32)ALEN(em.walkers)
+                                + (u32)em.nclosure_walkers);
 
     // the prelude module first (its fns precede user code; the
     // printf-family anchors desugar at call sites and never emit)
@@ -1613,8 +1773,10 @@ WModule *emit_program(ModGraph *g) {
 
     // drop walkers: one fn per walker id; the table lists a dummy at
     // slot 0 (id 0 = no managed fields, never called) then the
-    // walkers in id order — k.release dispatches through table 0
-    if (ALEN(em.walkers)) {
+    // walkers in id order — k.release dispatches through table 0.
+    // Closure walkers (B7.4) append after the struct walkers, and
+    // the segment always carries the dummy so id alignment holds.
+    if (ALEN(em.walkers) || em.nclosure_walkers || em.nclosures) {
         WElem el;
         memset(&el, 0, sizeof el);
         u32 dummy0 = 0;
@@ -1658,8 +1820,42 @@ WModule *emit_program(ModGraph *g) {
             u32 widx = wf.idx;
             APUSH(el.func_idxs, widx);
         }
+
+        // the []string rest-buffer walker (variadics) rides the
+        // table right after the struct walkers
+        emit_slicebuf_walker(&em);
+        {
+            u32 fi = (u32)ALEN(em.m->imports) + (u32)ALEN(em.m->funcs) - 1;
+            APUSH(el.func_idxs, fi);
+        }
+
+        // closures (B7.4): bodies in pre-scan order; managed-capture
+        // walker fns join this same segment (ids continue); closure
+        // table slots form the second segment after the walkers
+        emit_all_closures(&em);
+        for (usize i = 0; i < em.nclosures; i++) {
+            if (!map_get(em.closure_walker, ptr_key(em.closures[i])))
+                continue;
+            emit_closure_walker(&em, em.closures[i]);
+            u32 fi = (u32)ALEN(em.m->imports)
+                     + (u32)ALEN(em.m->funcs) - 1;
+            APUSH(el.func_idxs, fi);
+        }
         el.func_idxs[0] = (u32)ALEN(em.m->imports);   // dummy: any fn (kernel's)
         APUSH(em.m->elems, el);
+        if (em.nclosures) {
+            WElem cf;
+            memset(&cf, 0, sizeof cf);
+            for (usize i = 0; i < em.nclosures; i++) {
+                void *hit = map_get(em.closure_fnidx,
+                                    ptr_key(em.closures[i]));
+                u32 fi = hit ? (u32)(uintptr_t)hit - 1 : 0;
+                APUSH(cf.func_idxs, fi);
+            }
+            APUSH(em.m->elems, cf);
+        }
+    } else if (em.nclosures) {
+        emit_all_closures(&em);
     }
 
     // the string pool rides the data segments (kernel state first)

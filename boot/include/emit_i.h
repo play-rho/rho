@@ -36,6 +36,16 @@ typedef struct Em {
     Map *anchors;       // prelude fns desugared at call sites (printf family)
     Map *layouts;       // struct decl Node* -> Layout
     Map *elayouts;      // enum instance ty_fmt -> ELayout (emit_enum.c)
+    Map *closure_idx;   // closure Node* -> table slot + 1 (emit_fn.c)
+    Map *closure_walker;// managed-capture closure Node* -> walker id
+    Map *closure_fnidx; // closure Node* -> its wasm fn idx + 1
+    Node **closures;    // pre-scan order (the table slot order)
+    Node *cur_closure;  // the closure whose body is being emitted
+    Node *cur_fn;       // the function being emitted (TCO detection)
+    u32 slicebuf_walker;    // the []string rest-buffer walker id
+    bool need_slicebuf_walker;
+    usize nclosures;
+    usize nclosure_walkers;
     Layout **walkers;   // walker-id order (id 1..n)
     Scope *scopes;      // lexical scope stack (rc cleanups + defers)
     usize nscopes;
@@ -103,6 +113,7 @@ u32 pool_add(Em *em, const char *bytes, usize len);
 // ---- shared low-level (emit.c) ------------------------------------------------------
 
 void emit_panic(Em *em, const char *msg);
+const char *ptr_key(void *p);
 void emit_narrow_wrap(Em *em, Ty *t);   // narrow-lane wrap (int law)
 
 // ---- the string/slice layer (emit_str.c) --------------------------------------------
@@ -117,6 +128,21 @@ void emit_slice_lit(Em *em, Node *n);
 void emit_pair_eq(Em *em, Node *n, bool ne);
 void emit_concat(Em *em, Node *n);
 void emit_format(Em *em, Node *call);
+
+// ---- the fn-value layer (emit_fn.c) -------------------------------------------------
+
+void emit_closure_fn(Em *em, Node *closure);
+void emit_closure_walker(Em *em, Node *closure);
+void emit_closure_value(Em *em, Node *n);
+void emit_fn_value_call(Em *em, Node *n);
+u32 emit_closure_slot(Em *em, Node *closure);
+void emit_closure_prescan(Em *em);
+void emit_all_closures(Em *em);
+void emit_closure_scan_into(Em *em, Node *fn);
+void emit_slicebuf_walker(Em *em);
+void emit_pack_variadic(Em *em, Node *call, usize from, Ty *elem);
+bool emit_capture_info(Em *em, Local *loc, u32 *off, u32 *idx);
+void emit_capture_read(Em *em, Local *loc, u32 off);
 void emit_append_stmt(Em *em, Local *loc, Node *tail);
 void emit_index_store(Em *em, Node *lhs, Node *rhs);
 void emit_index_store_target(Em *em, Node *lhs);

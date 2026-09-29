@@ -163,6 +163,11 @@ static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
         ValType a = VT_I32, b = VT_I32;
         APUSH(ls, a);
         APUSH(ls, b);
+    } else if (t->kind == TY_FN) {
+        // a fn value: [fnidx, capture box]
+        ValType a = VT_I32, b = VT_I32;
+        APUSH(ls, a);
+        APUSH(ls, b);
     } else if (t->kind == TY_APP && t->u.app.name.id) {
         ELayout *E = elayout_of(em, t, NULL);
         if (!E) { ValType a = VT_I32; APUSH(ls, a); }
@@ -182,6 +187,7 @@ static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
 int slots_of_ty(Em *em, Ty *t) {
     u32 n;
     if (ty_is_pair(t)) return 2;
+    if (t && t->kind == TY_FN) return 2;   // [fnidx, box]
     if (t && t->kind == TY_APP && t->u.app.name.id
         && enum_decl_of(em, t)) {
         payload_lanes(em, t, &n);

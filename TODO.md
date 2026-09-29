@@ -351,7 +351,7 @@ units), split so no file exceeds 2000 lines.
       heap-resident, rc==1 (the counting law proves unaliased), and
       the tail fits the slack. The loop idiom `s = s + piece` is
       O(total).
-- [ ] **B7.4** Emitter V — closures: **counted capture boxes** —
+- [x] **B7.4** Emitter V — closures: **counted capture boxes** —
       fn values are managed values (spec §1.1: copy retains,
       death releases every capture through the drop walkers;
       capture is an escape, captured objects never frame-sit,
@@ -692,6 +692,26 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-30 (B7.4 done — closures, variadics, TCO): fn values
+  are [fnidx, box] pairs; closure bodies emit as wasm fns with the
+  capture box as param 0, dispatched through the funcref table after
+  the walker region (slot alignment: dummy, struct walkers, the
+  []string rest walker, closure walkers, closure bodies — element
+  segments carry the offsets). Capture boxes are k.alloc blocks;
+  managed captures (+1 per the counting law) release through
+  per-closure walkers; box 0 marks capture-free values (kernel pool
+  guard makes their counts no-ops). Reads inside a closure body load
+  captures from the box (emit_capture_info redirects the path).
+  Calls through fn-typed values park [box, args..., fnidx] and
+  call_indirect a deduped signature type. Variadic calls pack the
+  extras into a fresh counted []string buffer (elements' +1s move
+  in; a shared walker releases them at death); the rest param rides
+  its callee as a slice. Self tail calls in return position rebind
+  the params and branch to a TCO loop wrapped around every fn body
+  (100k-deep recursion at O(1) frames; the fall-through of value
+  fns is unreachable per the definite-exit law). 1325 checks green;
+  corpus stable at 38/67/5 explained.
 
 - 2026-09-29 (B7.3 part 2 — format()): the prelude `format` anchor
   joins printf/eprintf (declared in the prelude with a literal body;
