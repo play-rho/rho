@@ -250,6 +250,9 @@ units), split so no file exceeds 2000 lines.
       proc_exit; deterministic). First target: a hand-written tiny
       module round-trips through writer → interpreter.
 - [ ] **B6.2** Kernel runtime (emitted into every program):
+      [core landed: reclaiming allocator, rc/weak glue, panic,
+      decimal printer — walker engine, string primitives,
+      accumulation tails, embedded prelude remain]:
       **allocating with reclamation** — size-class free lists; a
       block is reusable exactly when `rc` and `wrc` have both reached
       0 (while `wrc > 0` a dead block stays in place for weak

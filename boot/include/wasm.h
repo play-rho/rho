@@ -52,6 +52,7 @@ typedef struct WInstr {
     WOp op;
     u64 imm;          // indices, blocktype bits, const payloads (i32/i64)
     double fimm;      // float consts
+    u32 t1, t2;       // resolved targets (loader): BR/BLOCK t1, IF t2
     // br_table targets
     u32 *targets;     // imm = count, targets[count] = default
     ValType bt;       // block type for BLOCK/LOOP/IF (VT_I32 = -1 void? use flag)

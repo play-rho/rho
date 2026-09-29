@@ -39,5 +39,6 @@ Suite parse_suite(void);
 Suite mod_suite(void);
 Suite check_suite(void);
 Suite wasm_suite(void);
+Suite kernel_suite(void);
 
 #endif // SELFTEST_H

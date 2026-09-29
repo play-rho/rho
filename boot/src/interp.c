@@ -257,6 +257,8 @@ static void rd_instrs(Rd *r, WInstr **out) {
     }
 }
 
+static void resolve_targets(WInstr *code);
+
 WModule *wasm_load(const u8 *bytes, usize len) {
     Rd r = { .b = bytes, .n = len };
     if (rd_u8(&r) != 0 || rd_u8(&r) != 'a' || rd_u8(&r) != 's'
@@ -271,6 +273,9 @@ WModule *wasm_load(const u8 *bytes, usize len) {
         u8 id = rd_u8(&r);
         u64 size = rd_leb_u(&r);
         usize end = r.p + size;
+        if (getenv("RHO_TRACE_LOAD"))
+            fprintf(stderr, "[load] section %u size=%llu\n", id,
+                    (unsigned long long)size);
         switch (id) {
         case 1: {   // types
             u64 count = rd_leb_u(&r);
@@ -369,7 +374,7 @@ WModule *wasm_load(const u8 *bytes, usize len) {
                               .kind = kind == 0 ? EXP_FUNC
                                      : kind == 2 ? EXP_MEM : EXP_GLOBAL };
                 APUSH(m->exports, e);
-                if (kind == 0 && idx < ALEN(m->funcs) + nimp)
+                if (kind == 0 && idx >= nimp && idx < nimp + ALEN(m->funcs))
                     m->funcs[idx - nimp].name = nm;
             }
             break;
@@ -424,6 +429,8 @@ WModule *wasm_load(const u8 *bytes, usize len) {
         diag_err(SPAN_NONE, "wasm: malformed binary");
         return NULL;
     }
+    for (usize i = 0; i < ALEN(m->funcs); i++)
+        resolve_targets(m->funcs[i].code);
     // structural validation: type indices in range, final END present
     for (usize i = 0; i < ALEN(m->funcs); i++) {
         if (m->funcs[i].typeidx >= ALEN(m->types)) {
@@ -437,6 +444,89 @@ WModule *wasm_load(const u8 *bytes, usize len) {
         }
     }
     return m;
+}
+
+// ---- control-target resolution (load time) ------------------------------------------
+//
+// One pass with an open-block stack. Each open block records the BR
+// pcs bound to it; closing patches them: loops jump to their own pc,
+// blocks/ifs to after the END. IF.t2 = the false landing (else body,
+// or after END when there is no else).
+
+typedef struct {
+    usize open_pc;
+    bool is_loop;
+    bool is_if;
+    bool saw_else;
+    usize else_pc;
+    usize brs[64];
+    u32 nbrs;
+} OpenBlock;
+
+static void resolve_targets(WInstr *code) {
+    OpenBlock stack[128];
+    u32 sp = 0;
+    usize n = ALEN(code);
+    for (usize pc = 0; pc < n; pc++) {
+        WInstr *in = &code[pc];
+        switch (in->op) {
+        case OP_BLOCK:
+        case OP_LOOP:
+        case OP_IF: {
+            OpenBlock ob;
+            memset(&ob, 0, sizeof ob);
+            ob.open_pc = pc;
+            ob.is_loop = in->op == OP_LOOP;
+            ob.is_if = in->op == OP_IF;
+            stack[sp++] = ob;
+            break;
+        }
+        case OP_ELSE: {
+            // the enclosing IF jumps here on false; the else body
+            // continues the same open block
+            if (sp) {
+                OpenBlock *enc = &stack[sp - 1];
+                if (enc->is_if && !enc->saw_else) {
+                    enc->saw_else = true;
+                    enc->else_pc = pc;
+                    code[enc->open_pc].t2 = (u32)(pc + 1);
+                }
+            }
+            break;
+        }
+        case OP_END: {
+            if (!sp) break;   // the function's own END
+            OpenBlock ob = stack[--sp];
+            u32 after = (u32)(pc + 1);
+            if (ob.is_if && !ob.saw_else) code[ob.open_pc].t2 = (u32)pc;
+            code[ob.open_pc].t1 = ob.is_loop ? (u32)ob.open_pc : after;
+            if (ob.else_pc) code[ob.else_pc].t1 = after;
+            for (u32 i = 0; i < ob.nbrs; i++) {
+                WInstr *br = &code[ob.brs[i]];
+                br->t1 = ob.is_loop ? (u32)ob.open_pc : after;
+            }
+            break;
+        }
+        case OP_BR:
+        case OP_BR_IF: {
+            u64 depth = in->imm;
+            if (depth >= sp) {
+                in->t1 = UINT32_MAX;   // branch out of the function
+            } else {
+                OpenBlock *target = &stack[sp - 1 - depth];
+                if (target->is_loop) {
+                    in->t1 = (u32)target->open_pc;
+                } else {
+                    // bound to a block/if: patched when it closes
+                    if (target->nbrs < 64) target->brs[target->nbrs++] = (u32)pc;
+                }
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
 }
 
 // ---- the executor -------------------------------------------------------------------
@@ -548,9 +638,16 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
     return false;
 }
 
+static int trace_on = -1;
+
 static bool step(Exe *x) {
     Frame *f = &x->frames[x->nframes - 1];
     WInstr *in = &f->code[f->pc++];
+    if (trace_on < 0) trace_on = getenv("RHO_TRACE_WASM") ? 1 : 0;
+    if (trace_on && x->vs.top < 900)
+        fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%llu top=%zu labels=%u\n",
+                f->func, f->pc - 1, (int)in->op,
+                (unsigned long long)in->imm, x->vs.top, f->nlabels);
     if (--x->fuel == 0) {
         trap(x, "instruction budget exhausted");
         return false;
@@ -563,9 +660,8 @@ static bool step(Exe *x) {
     case OP_NOP:
         return true;
     case OP_BLOCK: case OP_LOOP: {
-        u32 arity = 0;
-        if (!in->bt_void) arity = 1;
-        f->labels[f->nlabels].pc = f->pc;
+        u32 arity = in->bt_void ? 0 : 1;
+        f->labels[f->nlabels].pc = in->t1;   // branch target (loop: itself)
         f->labels[f->nlabels].height = x->vs.top - f->base;
         f->labels[f->nlabels].is_loop = in->op == OP_LOOP;
         f->labels[f->nlabels].arity = arity;
@@ -575,51 +671,21 @@ static bool step(Exe *x) {
     case OP_IF: {
         u64 cond = pop(x);
         u32 arity = in->bt_void ? 0 : 1;
-        if (cond) {
-            f->labels[f->nlabels].pc = f->pc;
-            f->labels[f->nlabels].height = x->vs.top - f->base;
-            f->labels[f->nlabels].is_loop = false;
-            f->labels[f->nlabels].arity = arity;
-            f->nlabels++;
-            return true;
-        }
-        // skip to ELSE or END at this level
-        u32 depth = 0;
-        for (;;) {
-            WInstr *scan = &f->code[f->pc++];
-            if (scan->op == OP_BLOCK || scan->op == OP_LOOP || scan->op == OP_IF)
-                depth++;
-            else if (scan->op == OP_ELSE && depth == 0) {
-                f->labels[f->nlabels].pc = f->pc;
-                f->labels[f->nlabels].height = x->vs.top - f->base;
-                f->labels[f->nlabels].is_loop = false;
-                f->labels[f->nlabels].arity = arity;
-                f->nlabels++;
-                return true;
-            } else if (scan->op == OP_END) {
-                if (depth == 0) return true;   // empty else
-                depth--;
-            }
-        }
+        // both arms share the after-END branch target; the false arm
+        // jumps to t2 (else body or after END) and opens the label too
+        f->labels[f->nlabels].pc = in->t1;
+        f->labels[f->nlabels].height = x->vs.top - f->base;
+        f->labels[f->nlabels].is_loop = false;
+        f->labels[f->nlabels].arity = arity;
+        f->nlabels++;
+        if (!cond) f->pc = in->t2;
+        return true;
     }
     case OP_ELSE:
-        // fell through the then-branch: skip to END
-        {
-            u32 depth = 0;
-            for (;;) {
-                WInstr *scan = &f->code[f->pc++];
-                if (scan->op == OP_BLOCK || scan->op == OP_LOOP
-                    || scan->op == OP_IF)
-                    depth++;
-                else if (scan->op == OP_END) {
-                    if (depth == 0) {
-                        if (f->nlabels) f->nlabels--;
-                        return true;
-                    }
-                    depth--;
-                }
-            }
-        }
+        // the then-arm completed: leave the block (past END)
+        if (f->nlabels) f->nlabels--;
+        f->pc = in->t1;
+        return true;
     case OP_END:
         // the function body is an implicit block: the END that finds
         // no open label completes the function
@@ -631,11 +697,9 @@ static bool step(Exe *x) {
             u64 cond = pop(x);
             if (!cond) return true;
         }
+        if (in->t1 == UINT32_MAX) return false;   // branch = return
         u32 depth = (u32)in->imm;
-        if (depth >= f->nlabels) {
-            // branch out of the function = return
-            return false;
-        }
+        if (depth >= f->nlabels) return false;
         usize li = f->nlabels - 1 - depth;
         u32 arity = f->labels[li].arity;
         u64 keep[8];
@@ -643,29 +707,8 @@ static bool step(Exe *x) {
             keep[k] = x->vs.vals[x->vs.top - arity + k];
         x->vs.top = f->base + f->labels[li].height;
         for (u32 k = 0; k < arity && k < 8; k++) push(x, keep[k]);
-        if (f->labels[li].is_loop) {
-            f->pc = f->labels[li].pc;
-        } else {
-            f->pc = f->labels[li].pc;
-            // jump past the block's END: the label's pc currently
-            // points at block start; skip to the matching END
-            u32 d2 = 0;
-            for (;;) {
-                WInstr *scan = &f->code[f->pc++];
-                if (scan->op == OP_BLOCK || scan->op == OP_LOOP
-                    || scan->op == OP_IF)
-                    d2++;
-                else if (scan->op == OP_END) {
-                    if (d2 == 0) break;
-                    d2--;
-                } else if (scan->op == OP_ELSE && d2 == 0) {
-                    // continue scanning to END
-                }
-            }
-        }
-        // a branch to a loop keeps its label alive (the next
-        // iteration re-enters it); a block branch consumes it
-        f->nlabels = f->labels[li].is_loop ? li + 1 : li;
+        f->pc = f->labels[li].pc;
+        f->nlabels = li;   // the target re-opens itself (loop instr)
         return true;
     }
     case OP_RETURN:
@@ -725,10 +768,18 @@ static bool step(Exe *x) {
         return true;
     }
     case OP_LOCAL_GET:
+        if (trace_on > 0)
+            fprintf(stderr, "[lget] fn=%u idx=%llu =%llu\n", f->func,
+                    (unsigned long long)in->imm,
+                    (unsigned long long)f->locals[in->imm]);
         push(x, f->locals[in->imm]);
         return true;
     case OP_LOCAL_SET:
         f->locals[in->imm] = pop(x);
+        if (trace_on > 0)
+            fprintf(stderr, "[lset] fn=%u idx=%llu =%llu\n", f->func,
+                    (unsigned long long)in->imm,
+                    (unsigned long long)f->locals[in->imm]);
         return true;
     case OP_LOCAL_TEE:
         f->locals[in->imm] = x->vs.vals[x->vs.top - 1];
@@ -760,7 +811,15 @@ static bool step(Exe *x) {
         push(x, x->mem[a]);
         return true;
     }
-    case OP_I32_LOAD: case OP_I64_LOAD: {
+    case OP_I32_LOAD: {
+        a = pop(x);
+        if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        u32 v = 0;
+        for (int k = 0; k < 4; k++) v |= (u32)x->mem[a + k] << (8 * k);
+        push(x, v);
+        return true;
+    }
+    case OP_I64_LOAD: {
         a = pop(x);
         if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
         u64 v = 0;
@@ -768,7 +827,15 @@ static bool step(Exe *x) {
         push(x, v);
         return true;
     }
-    case OP_F32_LOAD: case OP_F64_LOAD: {
+    case OP_F32_LOAD: {
+        a = pop(x);
+        if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        u32 v = 0;
+        for (int k = 0; k < 4; k++) v |= (u32)x->mem[a + k] << (8 * k);
+        push(x, v);
+        return true;
+    }
+    case OP_F64_LOAD: {
         a = pop(x);
         if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
         u64 v = 0;
@@ -790,7 +857,14 @@ static bool step(Exe *x) {
         memcpy(x->mem + a, &v, 4);
         return true;
     }
-    case OP_I64_STORE: case OP_F32_STORE: case OP_F64_STORE: {
+    case OP_F32_STORE: {
+        u64 v = pop(x);
+        a = pop(x);
+        if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        memcpy(x->mem + a, &v, 4);
+        return true;
+    }
+    case OP_I64_STORE: case OP_F64_STORE: {
         u64 v = pop(x);
         a = pop(x);
         if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
@@ -1073,6 +1147,9 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
             Frame *done = &x.frames[x.nframes - 1];
             x.ltop = done->lpool_mark;   // unwind the locals pool
             WType *rt = &m->types[m->funcs[done->func - nimp].typeidx];
+            if (getenv("RHO_CHECK_STACK"))
+                fprintf(stderr, "[ret] fn=%u top=%zu base=%zu nr=%zu\n",
+                        done->func, x.vs.top, done->base, ALEN(rt->results));
             u64 keep[8];
             usize nr = ALEN(rt->results);
             for (usize k = 0; k < nr && k < 8; k++)
@@ -1090,6 +1167,15 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
             for (usize k = 0; k < nr && k < 8; k++)
                 push(&x, keep[k]);
         }
+    }
+    if (getenv("RHO_DUMP_MEM")) {
+        fprintf(stderr, "[mem 1280..1308]");
+        for (int i = 1280; i < 1308; i++)
+            fprintf(stderr, "%c", x.mem[i] >= 32 && x.mem[i] < 127 ? x.mem[i] : '.');
+        fprintf(stderr, "| [1792..1800]");
+        for (int i = 1792; i < 1800; i++)
+            fprintf(stderr, "%02x", x.mem[i]);
+        fprintf(stderr, "\n");
     }
     out->steps = fuel ? fuel - x.fuel : 0;
     out->overflow = false;
