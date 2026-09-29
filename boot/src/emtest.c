@@ -1329,6 +1329,153 @@ static void comparison_layer(void) {
     t_eq_i64(code, 5);
 }
 
+// B7.5 part 1b: the .hash() surface — the byte law pinned end-to-end
+// (goldens replicated C-side), equal values hash equal, float
+// normalization, and the hash cycle panic
+static u64 fnv_bytes(const u8 *d, usize n, u64 acc) {
+    for (usize i = 0; i < n; i++)
+        acc = (acc ^ (u64)d[i]) * 0x100000001b3ULL;
+    return acc;
+}
+static u64 fnv_u32(u32 v, u64 acc) {
+    u8 d[4];
+    memcpy(d, &v, 4);
+    return fnv_bytes(d, 4, acc);
+}
+static u64 fnv_u64(u64 v, u64 acc) {
+    u8 d[8];
+    memcpy(d, &v, 8);
+    return fnv_bytes(d, 8, acc);
+}
+
+static void hash_surface(void) {
+    char out[128];
+    usize len = 0;
+    // scalar goldens: i32, u64, bool, string, f64 (little-endian bit
+    // patterns), f32 — printed as u64
+    u64 g_i32 = fnv_u32(1, 0xcbf29ce484222325ULL);
+    u64 g_bool = fnv_bytes((const u8 *)"\x01", 1,
+                            0xcbf29ce484222325ULL);
+    u64 g_str = fnv_bytes((const u8 *)"rho", 3,
+                          0xcbf29ce484222325ULL);
+    double d25 = 2.5;
+    u64 bits;
+    memcpy(&bits, &d25, 8);
+    u64 g_f64 = fnv_u64(bits, 0xcbf29ce484222325ULL);
+    u64 g_z = fnv_u64(0, 0xcbf29ce484222325ULL);  // -0.0 normalized
+    int code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let v: i32 = 1;\n"
+        "  let t = true;\n"
+        "  let s = \"rho\";\n"
+        "  let d = 2.5;\n"
+        "  let z = -0.0;\n"
+        "  printf(\"{}\\n\", v.hash());\n"
+        "  printf(\"{}\\n\", t.hash());\n"
+        "  printf(\"{}\\n\", s.hash());\n"
+        "  printf(\"{}\\n\", d.hash());\n"
+        "  printf(\"{}\\n\", z.hash());\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    char want[256];
+    snprintf(want, sizeof want, "%llu\n%llu\n%llu\n%llu\n%llu\n",
+             (unsigned long long)g_i32, (unsigned long long)g_bool,
+             (unsigned long long)g_str, (unsigned long long)g_f64,
+             (unsigned long long)g_z);
+    t_eq_i64(code, 0);
+    t_eq_str(out, want);
+    // -0.0 f64 hashes as +0.0 (already pinned above; the equality
+    // law made explicit)
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let z = -0.0;\n"
+        "  let p = 0.0;\n"
+        "  if z.hash() == p.hash() { return 42; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    (void)g_z;
+    // struct hash through the engine: fields in declaration order
+    u64 g_pt = fnv_u32(2, fnv_u32(1, 0xcbf29ce484222325ULL));
+    code = run_prog(
+        "struct Pt { x: i32, y: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let a = Pt{ x: 1, y: 2 };\n"
+        "  printf(\"{}\\n\", a.hash());\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    snprintf(want, sizeof want, "%llu\n", (unsigned long long)g_pt);
+    t_eq_i64(code, 0);
+    t_eq_str(out, want);
+    // enum hash: tag then the live variant's payload — and a
+    // scalar-only struct payload folds inline field by field
+    u64 g_enum = fnv_u32(7, fnv_u32(1, 0xcbf29ce484222325ULL));
+    u64 g_wrap = fnv_u32(2, fnv_u32(1, fnv_u32(1,
+                        0xcbf29ce484222325ULL)));
+    code = run_prog(
+        "struct Pt { x: i32, y: i32 }\n"
+        "enum M { S(string), I(i32) }\n"
+        "enum E { A(i32), B(Pt) }\n"
+        "fn main() -> i32 {\n"
+        "  let m = M.I(7);\n"
+        "  let w = E.B(Pt{ x: 1, y: 2 });\n"
+        "  printf(\"{}\\n\", m.hash());\n"
+        "  printf(\"{}\\n\", w.hash());\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    snprintf(want, sizeof want, "%llu\n%llu\n",
+             (unsigned long long)g_enum, (unsigned long long)g_wrap);
+    t_eq_i64(code, 0);
+    t_eq_str(out, want);
+    // Option: constructor then payload; equal values hash equal
+    u64 g_some = fnv_u32(3, fnv_u32(1, 0xcbf29ce484222325ULL));
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let a: Option[i32] = Option.Some(3);\n"
+        "  let b: Option[i32] = Option.Some(3);\n"
+        "  printf(\"{}\\n\", a.hash());\n"
+        "  if a.hash() != b.hash() { return 1; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    snprintf(want, sizeof want, "%llu\n", (unsigned long long)g_some);
+    t_eq_i64(code, 0);
+    t_eq_str(out, want);
+    // deep hash through the engine: 300-deep chain, two builds equal
+    code = run_prog(
+        "struct Node { v: i32, next: Next }\n"
+        "enum Next { More(Node), End }\n"
+        "fn main() -> i32 {\n"
+        "  let mut head = Node{ v: 0, next: Next.End };\n"
+        "  let mut i: i32 = 0;\n"
+        "  while i < 300 {\n"
+        "    head = Node{ v: i, next: Next.More(head) };\n"
+        "    i = i + 1;\n"
+        "  }\n"
+        "  let mut head2 = Node{ v: 0, next: Next.End };\n"
+        "  let mut j: i32 = 0;\n"
+        "  while j < 300 {\n"
+        "    head2 = Node{ v: j, next: Next.More(head2) };\n"
+        "    j = j + 1;\n"
+        "  }\n"
+        "  if head.hash() == head2.hash() { return 42; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    // strong cycles: the hash cycle panic (exit 101)
+    code = run_prog(
+        "struct Node { v: i32, next: Next }\n"
+        "enum Next { More(Node), End }\n"
+        "fn main() -> i32 {\n"
+        "  let mut a = Node{ v: 9, next: Next.End };\n"
+        "  let mut b = Node{ v: 9, next: Next.End };\n"
+        "  a.next = Next.More(b);\n"
+        "  b.next = Next.More(a);\n"
+        "  let h = a.hash();\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 101);
+}
+
 static Test tests[] = {
     { "hello", hello },
     { "exit_codes", exit_codes },
@@ -1339,6 +1486,7 @@ static Test tests[] = {
     { "structs_and_rc", structs_and_rc },
     { "enums_and_match", enums_and_match },
     { "comparison_layer", comparison_layer },
+    { "hash_surface", hash_surface },
     { "int_width_law", int_width_law },
     { "strings_and_slices", strings_and_slices },
     { "closures_and_calls", closures_and_calls },

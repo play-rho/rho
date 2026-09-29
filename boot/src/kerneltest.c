@@ -698,6 +698,107 @@ static void eq_engine(void) {
     t_eq_i64((i64)(i32)(u32)run_one(ld, "chain", NULL, 0), 1);
 }
 
+// B7.5: the hash engine — a synthetic step folding one i32 at +16
+// (phase 255 = count) drives k.hash
+static void hash_engine(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    kernel_install(m, 0);
+    u32 step_fn;
+    {
+        WType t;
+        memset(&t, 0, sizeof t);
+        ValType *ps = NULL, *rs = NULL;
+        ValType v = VT_I32;
+        APUSH(ps, v); APUSH(ps, v);
+        t.params = ps;
+        APUSH(rs, v);
+        t.results = rs;
+        APUSH(m->types, t);
+        WFunc f;
+        memset(&f, 0, sizeof f);
+        f.typeidx = ALEN(m->types) - 1;
+        f.name = "test.hstep";
+        f.idx = (u32)ALEN(m->imports) + (u32)ALEN(m->funcs);
+        Seq q = {0};
+        // phase 255: one slot
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 255);
+        s(&q, OP_I32_EQ, 0); s(&q, OP_IF, 0x40);
+        s(&q, OP_I32_CONST, 1); s(&q, OP_RETURN, 0);
+        s(&q, OP_END, 0);
+        // phase 0: fold mem[base+16] into the top frame acc
+        s(&q, OP_I32_CONST, K_HASH_SP); s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_LOCAL_SET, 2);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_CONST, 24); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I64_LOAD, 0);
+        s(&q, OP_LOCAL_GET, 0); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_CALL, k_ids.fnv_i32);
+        s(&q, OP_LOCAL_SET, 3);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_CONST, 24); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_LOCAL_GET, 3); s(&q, OP_I64_STORE, 0);
+        s(&q, OP_I32_CONST, 0);
+        for (usize i = 0; i < q.n; i++) APUSH(f.code, q.code[i]);
+        WInstr end = ki(OP_END, 0);
+        APUSH(f.code, end);
+        APUSH(m->funcs, f);
+        step_fn = f.idx;
+    }
+    {
+        WElem el;
+        memset(&el, 0, sizeof el);
+        u32 dummy = 0;
+        APUSH(el.func_idxs, dummy);
+        APUSH(el.func_idxs, step_fn);
+        APUSH(m->elems, el);
+    }
+    // the scenario parks the u64 hash at a scratch cell (test fns
+    // return i32); two probes assert the full value
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 16); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 1);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_CONST, 7); s(&q, OP_I32_STORE, 0);
+        // the store wants [addr, value]: the address rides below
+        s(&q, OP_I32_CONST, 3000);
+        s(&q, OP_I32_CONST, 1);
+        s(&q, OP_LOCAL_GET, 1);
+        s(&q, OP_CALL, k_ids.hash);
+        s(&q, OP_I64_STORE, 0);
+        s(&q, OP_I32_CONST, 3000); s(&q, OP_I32_LOAD, 0);
+        add_test_fn(m, "scenario", &q, 0, 4);
+    }
+    {
+        // memory resets per run: the hi probe recomputes the hash
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 16); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 1);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_CONST, 7); s(&q, OP_I32_STORE, 0);
+        s(&q, OP_I32_CONST, 3000);
+        s(&q, OP_I32_CONST, 1);
+        s(&q, OP_LOCAL_GET, 1);
+        s(&q, OP_CALL, k_ids.hash);
+        s(&q, OP_I64_STORE, 0);
+        s(&q, OP_I32_CONST, 3004); s(&q, OP_I32_LOAD, 0);
+        add_test_fn(m, "hi", &q, 0, 2);
+    }
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    T_CHECK(ld != NULL);
+    if (!ld) return;
+    // FNV-1a(offset, 07 00 00 00)
+    u64 acc = 0xcbf29ce484222325ULL;
+    for (int i = 0; i < 4; i++) {
+        acc = (acc ^ (u64)(((u64)7 >> (8 * i)) & 0xFF))
+              * 0x100000001b3ULL;
+    }
+    u32 lo = (u32)run_one(ld, "scenario", NULL, 0);
+    u32 hi = (u32)run_one(ld, "hi", NULL, 0);
+    t_eq_i64((i64)(((u64)hi << 32) | lo), (i64)acc);
+}
+
 static void bodies_end_cleanly(void) {
     diag_reset();
     WModule *m = wmod_new();
@@ -745,6 +846,7 @@ static void bodies_end_cleanly(void) {
 static Test tests[] = {
     { "alloc_basics", alloc_basics },
     { "eq_engine", eq_engine },
+    { "hash_engine", hash_engine },
     { "bodies_end_cleanly", bodies_end_cleanly },
     { "retain_release_reuse", retain_release_reuse },
     { "weak_pinning", weak_pinning },

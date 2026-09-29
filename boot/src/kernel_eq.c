@@ -692,8 +692,12 @@ static void build_hash(KFn *f, KCtx *ctx, u32 scratch_fn, u32 find_fn,
     K_MEM_LOAD(); k(f, OP_I32_CONST, 255);
     k(f, OP_LOCAL_GET, 10); K_MEM_LOAD();
     k(f, OP_CALL_INDIRECT, ctx->hash_step_type);
+    // store [addr, value]: the result parks first (a value computed
+    // before the address cannot ride the stack through the addr push)
+    loc(f, 12, VT_I32, 2);
+    k(f, OP_LOCAL_SET, 12);
     k(f, OP_LOCAL_GET, 10); k(f, OP_I32_CONST, 16); k(f, OP_I32_ADD, 0);
-    K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 12); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 10); k(f, OP_I32_CONST, 20); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_CONST, 0); K_MEM_STORE();
     k(f, OP_END, 0);
@@ -713,7 +717,9 @@ static void build_hash(KFn *f, KCtx *ctx, u32 scratch_fn, u32 find_fn,
     k(f, OP_LOCAL_GET, 8); k(f, OP_I64_STORE, 0);
     k_ld(f, K_OFF_HASH, ES_SP); k(f, OP_I32_CONST, HASH_FR); k(f, OP_I32_SUB, 0);
     k_pop_st(f, K_OFF_HASH, ES_SP, 11, 2);
-    k_ld(f, K_OFF_HASH, ES_SP); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_LT_U, 0);
+    k_ld(f, K_OFF_HASH, ES_SP);
+    k_ld(f, K_OFF_HASH, ES_SBASE); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LT_U, 0);
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 8); k(f, OP_LOCAL_SET, 9);
     k(f, OP_BR, 3);   // done: out of if, loop, block (to restore)

@@ -241,6 +241,37 @@ static void eq_law(void) {
         "fn f(o: Option[fn() -> i32]) { if o == o { return; } return; }\n"
         "fn main() { return; }\n",
                 "never-comparable payload");
+    // B7.5: the hash law — locked types, disabling slots, and the
+    // impl-Eq retire law
+    expect_fail("hash-slice",
+        "fn f(s: []i32) { let h = s.hash(); return; }\n"
+        "fn main() { return; }\n",
+                "slices are never hashable");
+    expect_fail("hash-fn",
+        "fn f(g: fn() -> i32) { let h = g.hash(); return; }\n"
+        "fn main() { return; }\n",
+                "fn types are never hashable");
+    expect_fail("hash-weak",
+        "fn f(w: weak[i32]) { let h = w.hash(); return; }\n"
+        "fn main() { return; }\n",
+                "weak views are never hashable");
+    expect_fail("hash-option-slice",
+        "fn f(o: Option[[]i32]) { let h = o.hash(); return; }\n"
+        "fn main() { return; }\n",
+                "never-hashable payload");
+    expect_fail("hash-struct-slice-slot",
+        "struct S { d: []i32, k: i32 }\n"
+        "fn f(s: S) { let h = s.hash(); return; }\n"
+        "fn main() { return; }\n",
+                "never-hashable slot");
+    expect_fail("hash-retired-by-eq",
+        "struct P { x: i32 }\n"
+        "impl Eq for P {\n"
+        "  fn eq(self, other: P) -> bool { return self.x == other.x; }\n"
+        "}\n"
+        "fn f(p: P) { let h = p.hash(); return; }\n"
+        "fn main() { return; }\n",
+                "the default hash is retired");
 }
 
 static void expr17(void) {

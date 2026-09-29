@@ -184,6 +184,7 @@ bool struct_is_scalar_only(Em *em, Ty *t);     // inline-comparable
 void emit_enum_span_eq(Em *em, Ty *inst, u32 a0, u32 b0,
                        ValType *lanes);        // tag-dispatched enum ==
 void emit_struct_refs_eq(Em *em, Node *decl, u32 ra, u32 rb);
+void emit_builtin_hash(Em *em, Node *n);       // x.hash() by receiver
 
 // emit_enum.c — comparison accessors over the enum layout
 ValType *enum_lanes(Em *em, Ty *inst, u32 *n);

@@ -28,6 +28,7 @@ typedef struct Sem {
     Node *enum_decl;    // the owning enum of a resolved variant
     bool local;         // resolved to a local binding
     bool builtin_len;   // the len() builtin (a buffer operand)
+    bool builtin_hash;  // the default hash (Hash native satisfaction)
     bool fn_value_call; // callee is a fn-typed value (table dispatch)
     struct Local *loc;  // the local (locals + captures)
 } Sem;
@@ -150,6 +151,9 @@ typedef struct Subst { Sym name; Ty *to; } Subst;
 Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs);
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from);
 bool ck_ty_printable(Ck *c, Ty *t, Node *at);   // §16: the printable law
+bool ck_hashable(Ck *c, Ty *t, Node *at);       // §15: the hash law
+                                               // (locked list + disabling
+                                               // slots + the Eq retire law)
 void ck_check_trait_decl(Ck *c, Node *tr);
 void ck_check_impl_decl(Ck *c, Node *im, Module *home);
 void ck_register_impl(Ck *c, Node *im, Module *home);

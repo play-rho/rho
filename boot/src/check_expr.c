@@ -187,6 +187,116 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
     }
 }
 
+
+// May `t` take the default hash? (§15: the never-list, disabling
+// slots, and the retire law — an impl Eq without an impl Hash kills
+// the default; the caller has ruled a visible impl Hash out)
+bool ck_hashable(Ck *c, Ty *t, Node *at) {
+    if (!t) return false;
+    switch (t->kind) {
+    case TY_BOOL: case TY_STRING:
+    case TY_I8: case TY_I16: case TY_I32: case TY_I64:
+    case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
+    case TY_F32: case TY_F64:
+        return true;
+    case TY_SLICE:
+        diag_err(at->span, "slices are never hashable");
+        return false;
+    case TY_FN:
+        diag_err(at->span, "fn types are never hashable");
+        return false;
+    case TY_WEAK:
+        diag_err(at->span, "weak views are never hashable");
+        return false;
+    case TY_APP: {
+        const char *n = sym_str(t->u.app.name);
+        if (strcmp(n, "Result") == 0) {
+            diag_err(at->span, "Result is never hashable");
+            return false;
+        }
+        // an impl Eq retires the default hash (§15)
+        TypeSym *eqts = map_get(c->pre->types, "Eq");
+        if (eqts && ck_satisfies(c, eqts->decl, t, c->cur_mod)) {
+            diag_err(at->span, "'%s' has an impl Eq without an impl "
+                     "Hash — the default hash is retired", n);
+            return false;
+        }
+        if (strcmp(n, "Option") == 0) {
+            for (usize i = 0; i < ALEN(t->u.app.args); i++) {
+                if (slot_disables_default(t->u.app.args[i])) {
+                    diag_err(at->span, "Option[%s] has a "
+                             "never-hashable payload",
+                             ty_fmt(t->u.app.args[i]));
+                    return false;
+                }
+                record_cmp_refs(c, t->u.app.args[i]);
+            }
+            return true;
+        }
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+        if (ts && ts->decl->kind == ND_STRUCT) {
+            for (usize i = 0; i < ALEN(ts->decl->u.struct_.fields); i++) {
+                Ty *ft = ts->decl->u.struct_.fields[i].ty;
+                if (ft && ft->kind == TY_WEAK) continue;   // invisible
+                if (slot_disables_default(ft)) {
+                    diag_err(at->span,
+                             "'%s' has a never-hashable slot ('%s'); "
+                             "impl Hash in its home module to hash",
+                             n, sym_str(ts->decl->u.struct_.fields[i].name));
+                    return false;
+                }
+            }
+            // the engine hashes through a step even when the struct
+            // is scalar-only
+            map_put(c->cmp_demand, ptr_key(ts->decl), (void *)1);
+            return true;
+        }
+        if (ts && ts->decl->kind == ND_ENUM) {
+            for (usize v = 0; v < ALEN(ts->decl->u.enum_.variants); v++) {
+                VariantDef *vd = &ts->decl->u.enum_.variants[v];
+                for (usize k = 0; k < ALEN(vd->tuple_tys); k++)
+                    if (slot_disables_default(vd->tuple_tys[k])) {
+                        diag_err(at->span,
+                                 "'%s' has a never-hashable slot "
+                                 "(variant '%s')",
+                                 n, sym_str(vd->name));
+                        return false;
+                    }
+                for (usize k = 0; k < ALEN(vd->fields); k++)
+                    if (slot_disables_default(vd->fields[k].ty)) {
+                        diag_err(at->span,
+                                 "'%s' has a never-hashable slot "
+                                 "(variant '%s')",
+                                 n, sym_str(vd->name));
+                        return false;
+                    }
+            }
+            record_cmp_refs(c, t);
+            for (usize i = 0; i < ALEN(t->u.app.args); i++)
+                record_cmp_refs(c, t->u.app.args[i]);
+            return true;
+        }
+        return true;
+    }
+    case TY_VAR: {
+        Node *fn = c->cur ? c->cur->fn : NULL;
+        if (fn) {
+            for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++) {
+                if (!sym_eq(fn->u.fn.gparams[i].name, t->u.var)) continue;
+                const Sym *bs = fn->u.fn.gparams[i].bounds;
+                for (usize b = 0; b < ALEN(bs); b++)
+                    if (sym_eq(bs[b], intern("Hash"))) return true;
+            }
+        }
+        diag_err(at->span, "hashing '%s' requires a Hash bound "
+                 "([%s: Hash, ...])", sym_str(t->u.var), sym_str(t->u.var));
+        return false;
+    }
+    default:
+        return false;
+    }
+}
+
 // The §16 printable law: text kinds natively; aggregates through a
 // visible impl Show; slices/fn/weak/Option/Result are locked out.
 bool ck_ty_printable(Ck *c, Ty *t, Node *at) {

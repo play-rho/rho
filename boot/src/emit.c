@@ -678,6 +678,11 @@ static void emit_call(Em *em, Node *n) {
         emit_value_release(em, sem_of(recv)->ty, b);
         return;
     }
+    if (s && s->builtin_hash) {
+        // the default hash: fold by receiver kind (§15 byte law)
+        emit_builtin_hash(em, n);
+        return;
+    }
     if (s && s->variant) {   // variant ctor: tag + payload, not a call
         emit_variant_ctor(em, n, s);
         return;

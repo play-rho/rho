@@ -301,6 +301,30 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             return sem_set(e, ty_new(TY_USIZE))->ty;
         }
     }
+    // the default hash: x.hash() with no arguments routes natively
+    // when no user impl Hash is visible for the receiver's type (an
+    // impl Hash satisfies the trait and resolves as a method below)
+    if (e->kind == ND_METHOD && sym_eq(e->u.method.name, intern("hash"))
+        && ALEN(e->u.method.args) == 0) {
+        Ty *rt = ck_expr(c, e->u.method.recv, NULL);
+        if (ty_is_err(rt)) return sem_set(e, ty_err())->ty;
+        // builtins satisfy Hash natively (their operator dispatch IS
+        // the default fold); only aggregates can have a user impl
+        // whose method resolves below
+        bool impl_visible = rt->kind == TY_APP;
+        if (impl_visible) {
+            TypeSym *hts = map_get(c->pre->types, "Hash");
+            impl_visible = hts
+                           && ck_satisfies(c, hts->decl, rt, c->cur_mod);
+        }
+        if (!impl_visible) {
+            if (!ck_hashable(c, rt, e))
+                return sem_set(e, ty_err())->ty;
+            s->builtin_hash = true;
+            return sem_set(e, ty_new(TY_U64))->ty;
+        }
+        // visible impl Hash: fall through to method resolution
+    }
     if (e->kind == ND_CALL) {
         Node *callee = e->u.call.callee;
         if (callee->kind == ND_PATH) {

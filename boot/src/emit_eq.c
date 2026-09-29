@@ -908,6 +908,222 @@ static void emit_hash_step(Em *em, Node *decl) {
     wf->locals = em->locals;
 }
 
+
+// ---- the .hash() sites (locals mode) ---------------------------------------------
+//
+// x.hash() by receiver type: scalars/bool/string fold inline through
+// the pure kernel helpers; struct references run the iterative
+// engine (k.hash with the type's step); enums fold tag then the live
+// variant's payload fields in that variant's own lanes — the same
+// dispatch law as ==.
+
+static void emit_enum_span_hash(Em *em, Ty *inst, u32 a0,
+                                ValType *lanes, u32 acc);
+
+// fold one payload field of type st whose first storage lane is j0
+static void emit_span_field_hash(Em *em, Ty *st, u32 a0,
+                                 ValType *lanes, u32 j0, u32 acc) {
+    if (st->kind == TY_STRING) {
+        e(em, OP_LOCAL_GET, acc);
+        e(em, OP_LOCAL_GET, a0 + j0);
+        emit_lane_conv(em, lanes[j0], VT_I32);
+        e(em, OP_LOCAL_GET, a0 + j0 + 1);
+        emit_lane_conv(em, lanes[j0 + 1], VT_I32);
+        e(em, OP_CALL, k_ids.fnv_str);
+        e(em, OP_LOCAL_SET, acc);
+        return;
+    }
+    if (ty_is_rc(em, st)) {
+        u32 ra = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_GET, a0 + j0);
+        emit_lane_conv(em, lanes[j0], VT_I32);
+        e(em, OP_LOCAL_SET, ra);
+        Node *d = struct_decl_of(em, st);
+        if (!d) {
+            em->bad = true;
+            return;
+        }
+        if (decl_is_scalar_only(em, d)) {
+            // fold the child's fields straight from its block
+            Layout *L = layout_pub(em, d);
+            if (!L) {
+                em->bad = true;
+                return;
+            }
+            for (usize i = 0; i < ALEN(d->u.struct_.fields); i++) {
+                Ty *ft = d->u.struct_.fields[i].ty;
+                if (!ft || ft->kind == TY_WEAK) continue;
+                e(em, OP_LOCAL_GET, acc);
+                u8 k = ft->kind == TY_I64 || ft->kind == TY_U64 ? CS_INT8
+                     : ft->kind == TY_F64 ? CS_F64
+                     : ft->kind == TY_F32 ? CS_F32 : CS_INT4;
+                emit_load(em, ra, L->offs[i], k);
+                if (k == CS_INT8) e(em, OP_CALL, k_ids.fnv_i64);
+                else if (k == CS_F64) e(em, OP_CALL, k_ids.fnv_f64);
+                else if (k == CS_F32) e(em, OP_CALL, k_ids.fnv_f32);
+                else if (ft->kind == TY_BOOL)
+                    e(em, OP_CALL, k_ids.fnv_bool);
+                else e(em, OP_CALL, k_ids.fnv_i32);
+                e(em, OP_LOCAL_SET, acc);
+            }
+            return;
+        }
+        // the engine: fold the child's subhash into acc
+        u32 step = hash_step_id(em, d);
+        if (!step) {
+            diag_err(SPAN_NONE, "emit: no hash step for '%s'",
+                     ty_fmt(st));
+            em->bad = true;
+            return;
+        }
+        u32 tmp = new_slot(em, ty_new(TY_I64));
+        e(em, OP_I32_CONST, step);
+        e(em, OP_LOCAL_GET, ra);
+        e(em, OP_CALL, k_ids.hash);
+        e(em, OP_LOCAL_SET, tmp);
+        e(em, OP_LOCAL_GET, acc);
+        e(em, OP_LOCAL_GET, tmp);
+        e(em, OP_CALL, k_ids.fnv_i64);
+        e(em, OP_LOCAL_SET, acc);
+        return;
+    }
+    if (st->kind == TY_APP && enum_decl_of(em, st)) {
+        emit_enum_span_hash(em, st, a0 + j0, lanes + j0, acc);
+        return;
+    }
+    // scalar: fold by the field's own width
+    e(em, OP_LOCAL_GET, acc);
+    e(em, OP_LOCAL_GET, a0 + j0);
+    emit_lane_conv(em, lanes[j0], lane_of(st));
+    if (st->kind == TY_I64 || st->kind == TY_U64)
+        e(em, OP_CALL, k_ids.fnv_i64);
+    else if (st->kind == TY_F64) e(em, OP_CALL, k_ids.fnv_f64);
+    else if (st->kind == TY_F32) e(em, OP_CALL, k_ids.fnv_f32);
+    else if (st->kind == TY_BOOL) e(em, OP_CALL, k_ids.fnv_bool);
+    else e(em, OP_CALL, k_ids.fnv_i32);
+    e(em, OP_LOCAL_SET, acc);
+}
+
+static void emit_enum_span_hash(Em *em, Ty *inst, u32 a0,
+                                ValType *lanes, u32 acc) {
+    // the tag bytes first
+    e(em, OP_LOCAL_GET, acc);
+    e(em, OP_LOCAL_GET, a0);
+    e(em, OP_CALL, k_ids.fnv_i32);
+    e(em, OP_LOCAL_SET, acc);
+    // the live variant's fields
+    u32 nv = enum_variant_count(em, inst);
+    for (u32 vi = 0; vi < nv; vi++) {
+        u32 nf = enum_row_nfields(em, inst, vi);
+        if (!nf) continue;
+        Ty **tys = enum_row_tys(em, inst, vi);
+        e(em, OP_LOCAL_GET, a0);
+        e(em, OP_I32_CONST, vi);
+        e(em, OP_I32_EQ, 0);
+        ebtv(em, OP_IF);
+        u32 j = 1;
+        for (u32 k = 0; k < nf; k++) {
+            Ty *st = tys[k];
+            u32 ln;
+            (void)lanes_of_ty(em, st, &ln);
+            if (st->kind == TY_WEAK) { j += ln; continue; }
+            emit_span_field_hash(em, st, a0, lanes, j, acc);
+            j += ln;
+        }
+        e(em, OP_END, 0);
+    }
+}
+
+void emit_builtin_hash(Em *em, Node *n) {
+    Node *recv = n->u.method.recv;
+    Ty *t = sem_of(recv) ? sem_of(recv)->ty : NULL;
+    if (!t) {
+        em->bad = true;
+        return;
+    }
+    switch (t->kind) {
+    case TY_I64: case TY_U64:
+        e(em, OP_I64_CONST, K_FNV_OFFSET);
+        emit_expr(em, recv);
+        e(em, OP_CALL, k_ids.fnv_i64);
+        return;
+    case TY_F64:
+        e(em, OP_I64_CONST, K_FNV_OFFSET);
+        emit_expr(em, recv);
+        e(em, OP_CALL, k_ids.fnv_f64);
+        return;
+    case TY_F32:
+        e(em, OP_I64_CONST, K_FNV_OFFSET);
+        emit_expr(em, recv);
+        e(em, OP_CALL, k_ids.fnv_f32);
+        return;
+    case TY_BOOL:
+        e(em, OP_I64_CONST, K_FNV_OFFSET);
+        emit_expr(em, recv);
+        e(em, OP_CALL, k_ids.fnv_bool);
+        return;
+    case TY_STRING:
+        e(em, OP_I64_CONST, K_FNV_OFFSET);
+        emit_expr(em, recv);
+        e(em, OP_CALL, k_ids.fnv_str);
+        return;
+    case TY_APP: {
+        if (ty_is_rc(em, t)) {
+            Node *d = struct_decl_of(em, t);
+            u32 step = d ? hash_step_id(em, d) : 0;
+            if (!step) {
+                diag_err(n->span, "emit: no hash step for '%s'",
+                         ty_fmt(t));
+                em->bad = true;
+                return;
+            }
+            u32 a = new_slot(em, ty_new(TY_I32));
+            emit_expr(em, recv);
+            e(em, OP_LOCAL_SET, a);
+            e(em, OP_I32_CONST, step);
+            e(em, OP_LOCAL_GET, a);
+            e(em, OP_CALL, k_ids.hash);
+            e(em, OP_LOCAL_GET, a);
+            e(em, OP_CALL, k_ids.release);
+            return;
+        }
+        if (enum_decl_of(em, t)) {
+            u32 ns;
+            ValType *ls = enum_lanes(em, t, &ns);
+            if (!ls) {
+                em->bad = true;
+                return;
+            }
+            emit_expr(em, recv);
+            u32 b = new_slots_for(em, t);
+            for (u32 k2 = ns; k2 > 0; k2--)
+                e(em, OP_LOCAL_SET, b + k2 - 1);
+            u32 acc = new_slot(em, ty_new(TY_I64));
+            e(em, OP_I64_CONST, K_FNV_OFFSET);
+            e(em, OP_LOCAL_SET, acc);
+            emit_enum_span_hash(em, t, b, ls, acc);
+            e(em, OP_LOCAL_GET, acc);
+            return;
+        }
+        diag_err(n->span, "emit: cannot hash '%s'", ty_fmt(t));
+        em->bad = true;
+        return;
+    }
+    default:
+        if (t->kind != TY_I8 && t->kind != TY_I16 && t->kind != TY_I32
+            && t->kind != TY_U8 && t->kind != TY_U16
+            && t->kind != TY_U32 && t->kind != TY_USIZE) {
+            diag_err(n->span, "emit: cannot hash '%s'", ty_fmt(t));
+            em->bad = true;
+            return;
+        }
+        e(em, OP_I64_CONST, K_FNV_OFFSET);
+        emit_expr(em, recv);
+        e(em, OP_CALL, k_ids.fnv_i32);
+        return;
+    }
+}
+
 // ---- step fn + table wiring -----------------------------------------------------------
 
 // emit every eq step then every hash step; ids were assigned by
