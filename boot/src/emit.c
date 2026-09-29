@@ -310,7 +310,10 @@ static Layout *layout_of(Em *em, Node *decl, Module *home) {
         u32 o = off;
         APUSH(L->offs, o);
         off += sz;
-        if (ty_is_rc(em, ft)) L->walker = 1;   // needs a walker (id assigned later)
+        if (ty_is_rc(em, ft) || ty_is_buf(ft)
+            || (ft->kind == TY_APP && enum_decl_of(em, ft)
+                && enum_has_managed(em, ft)))
+            L->walker = 1;   // needs a walker (id assigned later)
     }
     L->size = (off + 7) & ~(u32)7;
     map_put(em->layouts, ptr_key(decl), L);
@@ -845,6 +848,12 @@ void emit_expr(Em *em, Node *n) {
         // buffers: content equality through k.strequal
         if ((op == OP_EQ || op == OP_NE) && ty_is_buf(lt)) {
             emit_pair_eq(em, n, op == OP_NE);
+            return;
+        }
+        // struct references: slotwise — inline when scalar-only,
+        // the iterative engine otherwise (B7.5)
+        if ((op == OP_EQ || op == OP_NE) && lt && ty_is_rc(em, lt)) {
+            emit_struct_eq(em, n, op == OP_NE);
             return;
         }
         emit_expr(em, n->u.binary.l);
@@ -1657,6 +1666,24 @@ WModule *emit_program(ModGraph *g) {
         emit_closure_prescan(&em);
     }
 
+    // comparison steps (B7.5): the step set in deterministic order.
+    // Table ids are assigned NOW — the base is fully determined by
+    // the walker segment (dummy + walkers + slicebuf + closure
+    // walkers) plus the closure bodies — because == sites resolve
+    // their step ids while user fns emit, long before the segments
+    // are appended.
+    emit_cmp_prescan(&em);
+    {
+        u32 tbl = 0;
+        // nclosure_walkers counts the slicebuf walker too (it is
+        // nstruct-relative), so the segment is dummy + walkers +
+        // closure walkers + closure bodies
+        if (ALEN(em.walkers) || em.nclosure_walkers || em.nclosures)
+            tbl = 1 + (u32)ALEN(em.walkers)
+                  + (u32)em.nclosure_walkers + (u32)em.nclosures;
+        emit_cmp_assign_ids(&em, tbl);
+    }
+
     em.nkernel = kernel_install(em.m,
                                 (u32)ALEN(em.walkers)
                                 + (u32)em.nclosure_walkers);
@@ -1798,14 +1825,39 @@ WModule *emit_program(ModGraph *g) {
             wf.idx = (u32)ALEN(em.m->imports) + (u32)ALEN(em.m->funcs);
             em.code = NULL;
             em.locals = NULL;
-            em.nlocals_alloc = 0;
+            em.nlocals_alloc = 1;   // param 0: the block pointer
             em.nframes = 0;
             em.slots = map_new();
             APUSH(em.m->funcs, wf);
-            // body: release each rc field (this wave: struct refs;
-            // strings/slices join when B7.3 mints counted blocks)
+            // body: release each managed field — rc refs and bufs
+            // directly; enum fields park their lane row then row-
+            // release the live variant's payloads
             for (usize fi = 0; fi < ALEN(L->decl->u.struct_.fields); fi++) {
                 Ty *ft = L->decl->u.struct_.fields[fi].ty;
+                if (ft && ft->kind == TY_APP
+                    && enum_decl_of(&em, ft)) {
+                    if (!enum_has_managed(&em, ft)) continue;
+                    u32 ln = 0;
+                    ValType *fl = lanes_of_ty(&em, ft, &ln);
+                    u32 b = em.nlocals_alloc;
+                    for (u32 k = 0; k < ln; k++)
+                        APUSH(em.locals, fl[k]);
+                    em.nlocals_alloc += ln;
+                    u32 bo = 0;
+                    for (u32 k = 0; k < ln; k++) {
+                        e(&em, OP_LOCAL_GET, 0);
+                        e(&em, OP_I32_CONST, L->offs[fi] + bo);
+                        e(&em, OP_I32_ADD, 0);
+                        if (fl[k] == VT_I64) e(&em, OP_I64_LOAD, 0);
+                        else if (fl[k] == VT_F64) e(&em, OP_F64_LOAD, 0);
+                        else if (fl[k] == VT_F32) e(&em, OP_F32_LOAD, 0);
+                        else e(&em, OP_I32_LOAD, 0);
+                        e(&em, OP_LOCAL_SET, b + k);
+                        bo += (u32)emit_lane_bytes(fl[k]);
+                    }
+                    emit_enum_row_release(&em, ft, b);
+                    continue;
+                }
                 if (!ty_is_rc(&em, ft) && !ty_is_buf(ft)) continue;
                 e(&em, OP_LOCAL_GET, 0);
                 e(&em, OP_I32_CONST, L->offs[fi]);
@@ -1856,6 +1908,34 @@ WModule *emit_program(ModGraph *g) {
         }
     } else if (em.nclosures) {
         emit_all_closures(&em);
+    }
+
+    // comparison steps (B7.5): two more element segments after the
+    // walkers/closures — [eq steps][hash steps], ids continuing the
+    // table space
+    if (em.n_cmp_steps) {
+        // the steps emit contiguously: eq fns then hash fns
+        u32 eq0 = (u32)ALEN(em.m->imports) + (u32)ALEN(em.m->funcs);
+        emit_cmp_steps(&em);
+        {
+            WElem es;
+            memset(&es, 0, sizeof es);
+            for (usize i = 0; i < ALEN(em.cmp_decls); i++) {
+                u32 fi = eq0 + (u32)i;
+                APUSH(es.func_idxs, fi);
+            }
+            APUSH(em.m->elems, es);
+        }
+        {
+            WElem hs;
+            memset(&hs, 0, sizeof hs);
+            u32 h0 = eq0 + (u32)ALEN(em.cmp_decls);
+            for (usize i = 0; i < ALEN(em.cmp_decls); i++) {
+                u32 fi = h0 + (u32)i;
+                APUSH(hs.func_idxs, fi);
+            }
+            APUSH(em.m->elems, hs);
+        }
     }
 
     // the string pool rides the data segments (kernel state first)

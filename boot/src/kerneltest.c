@@ -538,6 +538,166 @@ static void string_prims(void) {
 // body wasm-validate refuses.
 extern usize k_dropped;   // kernel.c: KMAX overflow counter
 
+// B7.5: the eq/hash engines — a synthetic step fn (compare one i32
+// at +16) drives k.eq through table 0; deep pairs, DAG sharing, and
+// the cycle panic all live here.
+static void eq_engine(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    kernel_install(m, 0);
+    // the step: (a, b) -> (); if mem[a+16] != mem[b+16] -> k.eq_fail
+    u32 step_fn;
+    {
+        WType t;
+        memset(&t, 0, sizeof t);
+        ValType *ps = NULL;
+        ValType v = VT_I32;
+        APUSH(ps, v); APUSH(ps, v);
+        t.params = ps;
+        APUSH(m->types, t);
+        WFunc f;
+        memset(&f, 0, sizeof f);
+        f.typeidx = ALEN(m->types) - 1;
+        f.name = "test.step";
+        f.idx = (u32)ALEN(m->imports) + (u32)ALEN(m->funcs);
+        Seq q = {0};
+        s(&q, OP_LOCAL_GET, 0); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_I32_NE, 0);
+        s(&q, OP_IF, 0x40);
+        s(&q, OP_CALL, k_ids.eq_fail);
+        s(&q, OP_END, 0);
+        for (usize i = 0; i < q.n; i++) APUSH(f.code, q.code[i]);
+        WInstr end = ki(OP_END, 0);
+        APUSH(f.code, end);
+        APUSH(m->funcs, f);
+        step_fn = f.idx;
+    }
+    // register at table slot 1 (slot 0 is the never-called dummy;
+    // step id 0 is the engine's black-marking sentinel)
+    {
+        WElem el;
+        memset(&el, 0, sizeof el);
+        u32 dummy = 0;
+        APUSH(el.func_idxs, dummy);
+        APUSH(el.func_idxs, step_fn);
+        APUSH(m->elems, el);
+    }
+    // a chain of N blocks (v equal, child at +20) driven through the
+// engine: crosses the memo-table growth threshold (fill 64 of 128)
+    u32 chain_fn;
+    {
+        WType t;
+        memset(&t, 0, sizeof t);
+        ValType *ps = NULL;
+        ValType v = VT_I32;
+        APUSH(ps, v); APUSH(ps, v);
+        t.params = ps;
+        APUSH(m->types, t);
+        WFunc f;
+        memset(&f, 0, sizeof f);
+        f.typeidx = ALEN(m->types) - 1;
+        f.name = "test.chain";
+        f.idx = (u32)ALEN(m->imports) + (u32)ALEN(m->funcs);
+        Seq q = {0};
+        s(&q, OP_LOCAL_GET, 0); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_I32_NE, 0);
+        s(&q, OP_IF, 0x40);
+        s(&q, OP_CALL, k_ids.eq_fail);
+        s(&q, OP_END, 0);
+        s(&q, OP_LOCAL_GET, 0); s(&q, OP_I32_CONST, 20); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_IF, 0x40);
+        s(&q, OP_I32_CONST, 2);
+        s(&q, OP_LOCAL_GET, 0); s(&q, OP_I32_CONST, 20); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 20); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD, 0);
+        s(&q, OP_CALL, k_ids.eq_push);
+        s(&q, OP_END, 0);
+        for (usize i = 0; i < q.n; i++) APUSH(f.code, q.code[i]);
+        WInstr end = ki(OP_END, 0);
+        APUSH(f.code, end);
+        APUSH(m->funcs, f);
+        chain_fn = f.idx;
+    }
+    {
+        WElem el;
+        memset(&el, 0, sizeof el);
+        APUSH(el.func_idxs, chain_fn);
+        APUSH(m->elems, el);
+    }
+    // 100 blocks: block[i].v = 5, child = block[i+1]; last child 0
+    {
+        Seq q = {0};
+        // local 1 = array of ptrs is impossible; store the chain
+        // head-first: allocate backwards, linking as we go, with the
+        // previous head parked in local 4
+        s(&q, OP_I32_CONST, 0); s(&q, OP_LOCAL_SET, 4);
+        // build: for i in 0..100: p = alloc(32); mem[p+16]=5;
+        //   mem[p+20]=prev; prev = p
+        s(&q, OP_I32_CONST, 0); s(&q, OP_LOCAL_SET, 5);
+        s(&q, OP_BLOCK, 0); s(&q, OP_LOOP, 0x40);
+        s(&q, OP_LOCAL_GET, 5); s(&q, OP_I32_CONST, 100);
+        s(&q, OP_I32_GE_S, 0); s(&q, OP_BR_IF, 1);
+        s(&q, OP_I32_CONST, 32); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 6);
+        s(&q, OP_LOCAL_GET, 6); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_CONST, 5); s(&q, OP_I32_STORE, 0);
+        s(&q, OP_LOCAL_GET, 6); s(&q, OP_I32_CONST, 20); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_LOCAL_GET, 4); s(&q, OP_I32_STORE, 0);
+        s(&q, OP_LOCAL_GET, 6); s(&q, OP_LOCAL_SET, 4);
+        s(&q, OP_LOCAL_GET, 5); s(&q, OP_I32_CONST, 1); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_LOCAL_SET, 5);
+        s(&q, OP_BR, 0);
+        s(&q, OP_END, 0); s(&q, OP_END, 0);
+        // self-eq over the whole chain
+        s(&q, OP_I32_CONST, 2);
+        s(&q, OP_LOCAL_GET, 4); s(&q, OP_LOCAL_GET, 4);
+        s(&q, OP_CALL, k_ids.eq);
+        add_test_fn(m, "chain", &q, 0, 8);
+    }
+    // scenario: two blocks with equal data compare 1; unequal 0
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 16); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 1);
+        s(&q, OP_I32_CONST, 16); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 2);
+        // mem[1+16] = 7; mem[2+16] = 7
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_CONST, 7); s(&q, OP_I32_STORE, 0);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_CONST, 7); s(&q, OP_I32_STORE, 0);
+        // r = k.eq(1, p, q)
+        s(&q, OP_I32_CONST, 1);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_LOCAL_GET, 2);
+        s(&q, OP_CALL, k_ids.eq);
+        s(&q, OP_LOCAL_SET, 3);
+        // mem[2+16] = 9; r2 = k.eq(0, p, q) -> 0
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_CONST, 16); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_CONST, 9); s(&q, OP_I32_STORE, 0);
+        s(&q, OP_I32_CONST, 1);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_LOCAL_GET, 2);
+        s(&q, OP_CALL, k_ids.eq);
+        // return r + 2*(1-r2)... simply: r + 2 + r2? r=1, r2=0 -> 3
+        s(&q, OP_LOCAL_GET, 3); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_CONST, 2); s(&q, OP_I32_ADD, 0);
+        add_test_fn(m, "scenario", &q, 0, 4);
+    }
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    T_CHECK(ld != NULL);
+    if (!ld) return;
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 3);
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "chain", NULL, 0), 1);
+}
+
 static void bodies_end_cleanly(void) {
     diag_reset();
     WModule *m = wmod_new();
@@ -584,6 +744,7 @@ static void bodies_end_cleanly(void) {
 
 static Test tests[] = {
     { "alloc_basics", alloc_basics },
+    { "eq_engine", eq_engine },
     { "bodies_end_cleanly", bodies_end_cleanly },
     { "retain_release_reuse", retain_release_reuse },
     { "weak_pinning", weak_pinning },

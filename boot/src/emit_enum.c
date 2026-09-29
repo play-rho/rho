@@ -24,6 +24,11 @@ typedef struct ELayout {
     ValType *lanes;     // nslots lanes (slot 0 is the i32 tag)
     u8 *slot_kind;      // per slot: 0 int, 1 f32, 2 f64, 3 mixed
     Ty ***vtys;         // per variant: substituted payload field tys
+    Ty ***vrows;        // per variant: per payload-ROW slot, the ty
+                        // that produced it (B7.5 comparisons: pair
+                        // payloads span two adjacent i32 lanes)
+    u32 *rowlens;       // per variant: payload lane count
+    ValType **rows;     // per variant: the variant's own payload lanes
 } ELayout;
 
 // lane unify order: i64 > f64 > i32 > f32 (wider wins; equal widths
@@ -89,32 +94,37 @@ static ELayout *elayout_of(Em *em, Ty *inst, Module *home) {
     usize nv = ALEN(decl->u.enum_.variants);
     // per-variant lane rows first (payload only), then unify per slot
     ValType **rows = NULL;   // per variant
+    Ty ***vrows = NULL;      // per variant, per row slot: source ty
     u32 *rowlens = NULL;
     Ty ***vtys = NULL;
     for (usize i = 0; i < nv; i++) {
         VariantDef *v = &decl->u.enum_.variants[i];
         ValType *row = NULL;
+        Ty **vrow = NULL;
         Ty **tys = NULL;
         usize nf = v->form == 1 ? ALEN(v->tuple_tys)
                   : v->form == 2 ? ALEN(v->fields) : 0;
         for (usize k = 0; k < nf; k++) {
             Ty *ft = v->form == 1 ? v->tuple_tys[k] : v->fields[k].ty;
             Ty *st = emit_subst(em, ft, decl, inst);
-            if (ty_is_rc(em, st) || st->kind == TY_WEAK
-                || st->kind == TY_FN) {
+            if (st->kind == TY_WEAK || st->kind == TY_FN) {
                 diag_err(decl->span,
-                         "enum '%s': managed payloads (struct references, "
-                         "weak, fn) ride B7.5's walkers",
+                         "enum '%s': weak and fn payloads ride the "
+                         "weak-views wave (B7.5 part 3)",
                          sym_str(decl->u.enum_.name));
                 em->bad = true;
             }
             u32 ln;
             ValType *ls = payload_lanes(em, st, &ln);
-            for (u32 j = 0; j < ln; j++) APUSH(row, ls[j]);
+            for (u32 j = 0; j < ln; j++) {
+                APUSH(row, ls[j]);
+                APUSH(vrow, st);
+            }
             APUSH(tys, st);
         }
         u32 rowlen = (u32)ALEN(row);
         APUSH(rows, row);
+        APUSH(vrows, vrow);
         APUSH(rowlens, rowlen);
         APUSH(vtys, tys);
     }
@@ -146,6 +156,9 @@ static ELayout *elayout_of(Em *em, Ty *inst, Module *home) {
         APUSH(E->slot_kind, kind);
     }
     E->vtys = vtys;
+    E->vrows = vrows;
+    E->rowlens = rowlens;
+    E->rows = rows;
     map_put(em->elayouts, key, E);
     em->cur_mod = saved;
     return E;
@@ -184,6 +197,41 @@ static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
 
 // ---- shared slot services --------------------------------------------------------
 
+// ELayout accessors for the comparison layer (emit_eq.c): the lane
+// rows and payload tys the tag-dispatched comparisons walk.
+ValType *enum_lanes(Em *em, Ty *inst, u32 *n) {
+    ELayout *E = elayout_of(em, inst, NULL);
+    if (!E) { *n = 0; return NULL; }
+    *n = E->nslots;
+    return E->lanes;
+}
+
+ValType *enum_row_lanes(Em *em, Ty *inst, usize vi, u32 *n) {
+    ELayout *E = elayout_of(em, inst, NULL);
+    if (!E || !E->rows || vi >= ALEN(E->rows)) { *n = 0; return NULL; }
+    *n = E->rowlens[vi];
+    return E->rows[vi];
+}
+
+Ty **enum_row_tys(Em *em, Ty *inst, usize vi) {
+    ELayout *E = elayout_of(em, inst, NULL);
+    if (!E || vi >= ALEN(E->vtys)) return NULL;
+    return E->vtys[vi];
+}
+
+u32 enum_variant_count(Em *em, Ty *inst) {
+    Node *decl = enum_decl_of(em, inst);
+    return decl ? (u32)ALEN(decl->u.enum_.variants) : 0;
+}
+
+u32 enum_row_nfields(Em *em, Ty *inst, usize vi) {
+    Node *decl = enum_decl_of(em, inst);
+    if (!decl || vi >= ALEN(decl->u.enum_.variants)) return 0;
+    VariantDef *v = &decl->u.enum_.variants[vi];
+    return v->form == 1 ? (u32)ALEN(v->tuple_tys)
+         : v->form == 2 ? (u32)ALEN(v->fields) : 0;
+}
+
 int slots_of_ty(Em *em, Ty *t) {
     u32 n;
     if (ty_is_pair(t)) return 2;
@@ -214,7 +262,7 @@ u32 new_slots_for(Em *em, Ty *t) {
 // Convert the value on the stack from lane `from` to lane `to`. The
 // pairing is always bit-exact: integer↔integer by extend/wrap (the
 // low bits round-trip), float↔integer and f64↔i64 by reinterpret.
-static void emit_lane_conv(Em *em, ValType from, ValType to) {
+void emit_lane_conv(Em *em, ValType from, ValType to) {
     if (from == to) return;
     switch (from) {
     case VT_I32:
@@ -260,8 +308,8 @@ static void emit_lane_zero(Em *em, ValType lane) {
 }
 
 // local.get slot, converted to `want`
-static void emit_slot_load_conv(Em *em, u32 slot, ValType have,
-                                ValType want) {
+void emit_slot_load_conv(Em *em, u32 slot, ValType have,
+                         ValType want) {
     e(em, OP_LOCAL_GET, slot);
     emit_lane_conv(em, have, want);
 }
@@ -625,6 +673,11 @@ void emit_q(Em *em, Node *n) {
 
 // ---- enum == / != ---------------------------------------------------------------------
 
+// The == law (type-system §10): tag first, then the LIVE variant's
+// payload slots compared each as if by ==, in that variant's own
+// lanes — never the unified row (a mixed slot would compare raw
+// lanes, leaking addresses for parked string pairs). The span
+// compare lives in emit_eq.c over these accessors.
 void emit_enum_eq(Em *em, Node *n, bool ne) {
     Ty *et = sem_of(n->u.binary.l) ? sem_of(n->u.binary.l)->ty : NULL;
     Sem *hs = sem_of(n->u.binary.l);
@@ -633,15 +686,6 @@ void emit_enum_eq(Em *em, Node *n, bool ne) {
         em->bad = true;
         return;
     }
-    for (u32 k = 0; k < E->nslots; k++) {
-        if (E->slot_kind[k] == 3) {
-            diag_err(n->span, "'%s' mixes float and integer payloads in "
-                     "one slot — Eq dispatch rides B7.5",
-                     ty_fmt(et));
-            em->bad = true;
-            return;
-        }
-    }
     u32 ns = E->nslots;
     emit_expr(em, n->u.binary.l);
     u32 lb = new_slots_for(em, et);
@@ -649,18 +693,7 @@ void emit_enum_eq(Em *em, Node *n, bool ne) {
     emit_expr(em, n->u.binary.r);
     u32 rb = new_slots_for(em, et);
     for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, rb + k - 1);
-    e(em, OP_LOCAL_GET, lb);
-    e(em, OP_LOCAL_GET, rb);
-    e(em, OP_I32_EQ, 0);                 // tags
-    for (u32 k = 1; k < ns; k++) {
-        e(em, OP_LOCAL_GET, lb + k);
-        e(em, OP_LOCAL_GET, rb + k);
-        WOp eq = E->slot_kind[k] == 1 ? OP_F32_EQ
-               : E->slot_kind[k] == 2 ? OP_F64_EQ
-               : E->lanes[k] == VT_I64 ? OP_I64_EQ : OP_I32_EQ;
-        e(em, eq, 0);
-        e(em, OP_I32_AND, 0);
-    }
+    emit_enum_span_eq(em, et, lb, rb, E->lanes);
     if (ne) e(em, OP_I32_EQZ, 0);
 }
 
@@ -688,13 +721,21 @@ void emit_enum_row_release(Em *em, Ty *inst, u32 base) {
     if (!decl) return;
     ELayout *E = elayout_of(em, inst, NULL);
     if (!E) return;
+    // managed payloads: bufs (string data +1), struct references
+    // (rc +1), and nested enums carrying either — all die with the
+    // row, per the live variant
     bool any = false;
     for (usize vi = 0; vi < ALEN(decl->u.enum_.variants); vi++) {
         VariantDef *v = &decl->u.enum_.variants[vi];
         usize nf = v->form == 1 ? ALEN(v->tuple_tys)
                   : v->form == 2 ? ALEN(v->fields) : 0;
-        for (usize k = 0; k < nf; k++)
-            if (ty_is_buf(E->vtys[vi][k])) any = true;
+        for (usize k = 0; k < nf; k++) {
+            Ty *ft = E->vtys[vi][k];
+            if (ty_is_buf(ft) || ty_is_rc(em, ft)) any = true;
+            if (ft->kind == TY_APP && enum_decl_of(em, ft)
+                && enum_has_managed(em, ft))
+                any = true;
+        }
     }
     if (!any) return;
     for (usize vi = 0; vi < ALEN(decl->u.enum_.variants); vi++) {
@@ -702,8 +743,13 @@ void emit_enum_row_release(Em *em, Ty *inst, u32 base) {
         usize nf = v->form == 1 ? ALEN(v->tuple_tys)
                   : v->form == 2 ? ALEN(v->fields) : 0;
         bool has = false;
-        for (usize k = 0; k < nf; k++)
-            if (ty_is_buf(E->vtys[vi][k])) has = true;
+        for (usize k = 0; k < nf; k++) {
+            Ty *ft = E->vtys[vi][k];
+            if (ty_is_buf(ft) || ty_is_rc(em, ft)) has = true;
+            if (ft->kind == TY_APP && enum_decl_of(em, ft)
+                && enum_has_managed(em, ft))
+                has = true;
+        }
         if (!has) continue;
         e(em, OP_LOCAL_GET, base);
         e(em, OP_I32_CONST, variant_index(decl, v));
@@ -719,6 +765,14 @@ void emit_enum_row_release(Em *em, Ty *inst, u32 base) {
                 e(em, OP_LOCAL_GET, base + off);
                 emit_lane_conv(em, E->lanes[off], VT_I32);
                 e(em, OP_CALL, k_ids.srelease);
+            } else if (ty_is_rc(em, ft)) {
+                e(em, OP_LOCAL_GET, base + off);
+                emit_lane_conv(em, E->lanes[off], VT_I32);
+                e(em, OP_CALL, k_ids.release);
+            } else if (ft->kind == TY_APP && enum_decl_of(em, ft)
+                       && enum_has_managed(em, ft)) {
+                // the nested enum's own row rides at base+off
+                emit_enum_row_release(em, ft, base + off);
             }
             u32 ln;
             (void)payload_lanes(em, ft, &ln);

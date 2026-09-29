@@ -1,0 +1,941 @@
+// emit_eq.c — the comparison layer (B7.5): per-type eq/hash STEP fns
+// registered in table 0 after the closures, struct == through the
+// kernel's iterative engine (scalar-only structs compare inline at
+// the site), tag-dispatched enum == on the live variant's own lanes
+// (a unified row would compare raw parked lanes — addresses must
+// never enter ==), and the FNV byte-law folds shared by hash sites.
+//
+// Eq steps (a_block, b_block) compare inline slots themselves
+// (failing through k.eq_fail) and push managed pairs (k.eq_push).
+// Hash steps (block, phase) run ONE slot per phase call (phase 255 =
+// "how many slots?", phase i = fold slot i into the top engine
+// frame's FNV accumulator), so the kernel engine drives declaration
+// order without consuming the call stack. Enum fields are ONE slot
+// of each kind: tag first, then the live variant's payload fields,
+// each compared/folded by its own type.
+
+#include "emit_i.h"
+#include "diag.h"
+
+enum {
+    CS_INT4,    // i32-lane integer
+    CS_INT8,    // i64-lane integer
+    CS_BOOL,    // one byte
+    CS_F32,
+    CS_F64,
+    CS_STR,     // a (ptr, len) pair in memory
+    CS_REF,     // a struct reference: engine dispatch by child step
+    CS_ENUM,    // an enum field: tag + live-variant dispatch
+};
+
+typedef struct CSlot {
+    u8 k;
+    u32 off;    // byte offset from the struct block pointer
+    Node *decl; // CS_REF: the payload struct decl
+    Ty *ty;     // CS_REF/CS_ENUM: the field type (instance)
+} CSlot;
+
+extern int emit_lane_bytes(ValType v);          // emit_enum.c
+
+static u32 lane_off(ValType *lanes, u32 j) {
+    u32 bo = 0;
+    for (u32 i = 0; i < j; i++)
+        bo += (u32)emit_lane_bytes(lanes[i]);
+    return bo;
+}
+
+static Layout *layout_pub(Em *em, Node *decl);
+static CSlot *cmp_slots_of(Em *em, Node *decl);
+
+static Node *struct_decl_of(Em *em, Ty *t) {
+    if (!t || t->kind != TY_APP || !t->u.app.name.id) return NULL;
+    TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod, t->u.app.name);
+    return ts && ts->decl->kind == ND_STRUCT ? ts->decl : NULL;
+}
+
+// does any variant of this enum carry a managed payload (directly,
+// or through a nested enum)? Such fields make the owner's death a
+// row release and the owner's == an engine dispatch.
+bool enum_has_managed(Em *em, Ty *t) {
+    Node *decl = enum_decl_of(em, t);
+    if (!decl) return false;
+    for (usize vi = 0; vi < ALEN(decl->u.enum_.variants); vi++) {
+        VariantDef *v = &decl->u.enum_.variants[vi];
+        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                  : v->form == 2 ? ALEN(v->fields) : 0;
+        for (usize k = 0; k < nf; k++) {
+            Ty *ft = v->form == 1 ? v->tuple_tys[k] : v->fields[k].ty;
+            if (!ft) continue;
+            if (ft->kind == TY_WEAK) continue;   // invisible everywhere
+            if (ty_is_rc(em, ft) || ty_is_buf(ft)) return true;
+            if (ft->kind == TY_APP && enum_decl_of(em, ft)
+                && enum_has_managed(em, ft))
+                return true;
+        }
+    }
+    return false;
+}
+
+// ---- the slot list ------------------------------------------------------------------
+
+static CSlot *cmp_slots_of(Em *em, Node *decl) {
+    CSlot *slots = NULL;
+    Layout *L = layout_pub(em, decl);
+    for (usize i = 0; i < ALEN(decl->u.struct_.fields); i++) {
+        Field *f = &decl->u.struct_.fields[i];
+        Ty *ft = f->ty;
+        if (!ft) continue;
+        CSlot s;
+        memset(&s, 0, sizeof s);
+        s.off = L->offs[i];
+        s.ty = ft;
+        if (ft->kind == TY_WEAK) continue;   // invisible to == and hash
+        if (ty_is_rc(em, ft)) {
+            s.k = CS_REF;
+            s.decl = struct_decl_of(em, ft);
+            APUSH(slots, s);
+            continue;
+        }
+        if (ft->kind == TY_STRING) {
+            s.k = CS_STR;
+            APUSH(slots, s);
+            continue;
+        }
+        if (ft->kind == TY_APP && enum_decl_of(em, ft)) {
+            s.k = CS_ENUM;
+            APUSH(slots, s);
+            continue;
+        }
+        switch (ft->kind) {
+        case TY_I64: case TY_U64: s.k = CS_INT8; break;
+        case TY_F64: s.k = CS_F64; break;
+        case TY_F32: s.k = CS_F32; break;
+        case TY_BOOL: s.k = CS_BOOL; break;
+        default: s.k = CS_INT4; break;
+        }
+        APUSH(slots, s);
+    }
+    return slots;
+}
+
+// ---- the step pre-pass ---------------------------------------------------------------
+//
+// Step set: every struct with at least one nonscalar field (an enum
+// field counts — its payloads may need engine pushes), every struct
+// referenced (as a field, or through enum payloads) by a step member
+// — a pushed child needs a step even when it is scalar-only — and
+// every struct the checker marked as comparison demand (== on enums
+// with struct-ref payloads compares the child through the engine).
+// A fixpoint over the module graph, then ids in prelude-then-BFS
+// decl order (deterministic).
+
+static bool struct_has_nonscalar(Em *em, Node *d) {
+    for (usize i = 0; i < ALEN(d->u.struct_.fields); i++) {
+        Ty *ft = d->u.struct_.fields[i].ty;
+        if (!ft) continue;
+        if (ft->kind == TY_WEAK) continue;
+        if (ft->kind == TY_STRING || ft->kind == TY_SLICE
+            || ty_is_rc(em, ft))
+            return true;
+        if (ft->kind == TY_APP && enum_decl_of(em, ft))
+            return true;
+    }
+    return false;
+}
+
+// the checker's demand marks (== sites' payload graphs; hash
+// receivers join in part 2)
+static bool decl_demanded(Node *decl) {
+    return g_ck && g_ck->cmp_demand
+           && map_get(g_ck->cmp_demand, ptr_key(decl)) != NULL;
+}
+
+void emit_cmp_prescan(Em *em) {
+    // candidate decls (with their home modules) in deterministic order
+    Node **cands = NULL;
+    Module **homes = NULL;
+    Module *pre = g_ck ? g_ck->prelude : NULL;
+    if (pre)
+        for (usize i = 0; i < ALEN(pre->pf->decls); i++)
+            if (pre->pf->decls[i]->kind == ND_STRUCT) {
+                APUSH(cands, pre->pf->decls[i]);
+                APUSH(homes, pre);
+            }
+    for (usize m = 0; m < ALEN(em->g->modules); m++)
+        for (usize i = 0; i < ALEN(em->g->modules[m]->pf->decls); i++)
+            if (em->g->modules[m]->pf->decls[i]->kind == ND_STRUCT) {
+                APUSH(cands, em->g->modules[m]->pf->decls[i]);
+                APUSH(homes, em->g->modules[m]);
+            }
+
+    Module *saved = em->cur_mod;
+    bool *in_set = arena_alloc(g_ar, ALEN(cands) * sizeof(bool), 8);
+    memset(in_set, 0, ALEN(cands) * sizeof(bool));
+    for (usize i = 0; i < ALEN(cands); i++) {
+        em->cur_mod = homes[i];
+        in_set[i] = struct_has_nonscalar(em, cands[i])
+                    || decl_demanded(cands[i]);
+    }
+    // fixpoint: referenced children join — struct fields, and struct
+    // references reachable through enum payload graphs
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (usize i = 0; i < ALEN(cands); i++) {
+            if (!in_set[i]) continue;
+            em->cur_mod = homes[i];
+            Node *d = cands[i];
+            for (usize f = 0; f < ALEN(d->u.struct_.fields); f++) {
+                Ty *ft = d->u.struct_.fields[f].ty;
+                if (!ft || ft->kind != TY_APP || !ft->u.app.name.id)
+                    continue;
+                TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod,
+                                             ft->u.app.name);
+                if (!ts) continue;
+                if (ts->decl->kind == ND_STRUCT) {
+                    for (usize j = 0; j < ALEN(cands); j++)
+                        if (cands[j] == ts->decl && !in_set[j]) {
+                            in_set[j] = true;
+                            changed = true;
+                        }
+                } else if (ts->decl->kind == ND_ENUM) {
+                    // walk the enum's payload graph: every struct
+                    // reference joins the step set
+                    for (usize vi = 0;
+                         vi < ALEN(ts->decl->u.enum_.variants); vi++) {
+                        VariantDef *v = &ts->decl->u.enum_.variants[vi];
+                        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                                  : v->form == 2 ? ALEN(v->fields) : 0;
+                        for (usize k = 0; k < nf; k++) {
+                            Ty *pt = v->form == 1 ? v->tuple_tys[k]
+                                    : v->fields[k].ty;
+                            Node *pd = struct_decl_of(em, pt);
+                            if (!pd) continue;
+                            for (usize j = 0; j < ALEN(cands); j++)
+                                if (cands[j] == pd && !in_set[j]) {
+                                    in_set[j] = true;
+                                    changed = true;
+                                }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    em->cmp_decls = NULL;
+    em->cmp_homes = NULL;
+    for (usize i = 0; i < ALEN(cands); i++)
+        if (in_set[i]) {
+            APUSH(em->cmp_decls, cands[i]);
+            APUSH(em->cmp_homes, homes[i]);
+        }
+    em->cur_mod = saved;
+    em->n_cmp_steps = ALEN(em->cmp_decls);
+}
+
+// ---- step-local helpers ----------------------------------------------------------------
+
+// push mem[base+off] by cell kind
+static void emit_load(Em *em, u32 base, u32 off, u8 k) {
+    e(em, OP_LOCAL_GET, base);
+    e(em, OP_I32_CONST, off);
+    e(em, OP_I32_ADD, 0);
+    switch (k) {
+    case CS_INT8: e(em, OP_I64_LOAD, 0); break;
+    case CS_F64: e(em, OP_F64_LOAD, 0); break;
+    case CS_F32: e(em, OP_F32_LOAD, 0); break;
+    default: e(em, OP_I32_LOAD, 0); break;
+    }
+}
+
+static void emit_eq_fail_if(Em *em, WOp cmp) {
+    e(em, cmp, 0);
+    ebtv(em, OP_IF);
+    e(em, OP_CALL, k_ids.eq_fail);
+    e(em, OP_END, 0);
+}
+
+// ---- the mem-mode enum compare (steps) ---------------------------------------------
+//
+// Tag first, then the live variant's fields each by its own type,
+// from the two comparand blocks. Managed pairs go through the engine
+// (eq_push inside steps); nothing here produces a value — a mismatch
+// fails through k.eq_fail.
+
+static void emit_mem_enum_fail(Em *em, Ty *inst, u32 ab, u32 bb, u32 off);
+
+static u32 eq_step_id(Em *em, Node *decl) {
+    void *hit = map_get(em->eq_step_of, ptr_key(decl));
+    return hit ? (u32)(uintptr_t)hit : 0;
+}
+static u32 hash_step_id(Em *em, Node *decl) {
+    void *hit = map_get(em->hash_step_of, ptr_key(decl));
+    return hit ? (u32)(uintptr_t)hit : 0;
+}
+
+// compare one payload field of type st at byte offset off
+static void emit_mem_field_fail(Em *em, Ty *st, u32 ab, u32 bb, u32 off) {
+    if (st->kind == TY_STRING) {
+        emit_load(em, ab, off, CS_INT4);
+        emit_load(em, ab, off + 4, CS_INT4);
+        emit_load(em, bb, off, CS_INT4);
+        emit_load(em, bb, off + 4, CS_INT4);
+        e(em, OP_CALL, k_ids.strequal);
+        emit_eq_fail_if(em, OP_I32_EQZ);
+        return;
+    }
+    if (ty_is_rc(em, st)) {
+        u32 step = eq_step_id(em, struct_decl_of(em, st));
+        if (!step) {
+            diag_err(SPAN_NONE, "emit: no eq step for '%s'",
+                     ty_fmt(st));
+            em->bad = true;
+            return;
+        }
+        e(em, OP_I32_CONST, step);
+        emit_load(em, ab, off, CS_INT4);
+        emit_load(em, bb, off, CS_INT4);
+        e(em, OP_CALL, k_ids.eq_push);
+        return;
+    }
+    if (st->kind == TY_APP && enum_decl_of(em, st)) {
+        emit_mem_enum_fail(em, st, ab, bb, off);
+        return;
+    }
+    u8 k = st->kind == TY_I64 || st->kind == TY_U64 ? CS_INT8
+         : st->kind == TY_F64 ? CS_F64
+         : st->kind == TY_F32 ? CS_F32 : CS_INT4;
+    WOp ne = k == CS_INT8 ? OP_I64_NE
+           : k == CS_F64 ? OP_F64_NE
+           : k == CS_F32 ? OP_F32_NE : OP_I32_NE;
+    emit_load(em, ab, off, k);
+    emit_load(em, bb, off, k);
+    emit_eq_fail_if(em, ne);
+}
+
+static void emit_mem_enum_fail(Em *em, Ty *inst, u32 ab, u32 bb, u32 off) {
+    u32 nn;
+    ValType *ls = enum_lanes(em, inst, &nn);
+    if (!ls) {
+        em->bad = true;
+        return;
+    }
+    // tags
+    emit_load(em, ab, off, CS_INT4);
+    emit_load(em, bb, off, CS_INT4);
+    emit_eq_fail_if(em, OP_I32_NE);
+    // the live variant's fields
+    u32 nv = enum_variant_count(em, inst);
+    for (u32 vi = 0; vi < nv; vi++) {
+        u32 nf = enum_row_nfields(em, inst, vi);
+        if (!nf) continue;
+        Ty **tys = enum_row_tys(em, inst, vi);
+        emit_load(em, ab, off, CS_INT4);
+        e(em, OP_I32_CONST, vi);
+        e(em, OP_I32_EQ, 0);
+        ebtv(em, OP_IF);
+        u32 j = 1;
+        for (u32 k = 0; k < nf; k++) {
+            Ty *st = tys[k];
+            u32 ln;
+            (void)lanes_of_ty(em, st, &ln);
+            if (st->kind == TY_WEAK) { j += ln; continue; }
+            emit_mem_field_fail(em, st, ab, bb,
+                                off + lane_off(ls, j));
+            j += ln;
+        }
+        e(em, OP_END, 0);
+    }
+}
+
+// ---- the mem-mode enum fold (hash steps) --------------------------------------------
+//
+// Fold the tag bytes, then the live variant's fields into the top
+// engine frame's accumulator (one acc load/store cycle per fold;
+// managed children push frames through k.h_push — scalar-only
+// children fold inline from their blocks).
+
+static void emit_mem_enum_fold(Em *em, Ty *inst, u32 base, u32 off,
+                               u32 t_frame, u32 t_acc);
+
+static void hash_acc_load(Em *em, u32 t_frame) {
+    e(em, OP_I32_CONST, K_HASH_SP);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_LOCAL_SET, t_frame);
+    e(em, OP_LOCAL_GET, t_frame);
+    e(em, OP_I32_CONST, K_HASH_ACC_OFF);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I64_LOAD, 0);
+}
+
+static void hash_acc_store(Em *em, u32 t_frame, u32 t_acc) {
+    e(em, OP_LOCAL_SET, t_acc);
+    e(em, OP_LOCAL_GET, t_frame);
+    e(em, OP_I32_CONST, K_HASH_ACC_OFF);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_LOCAL_GET, t_acc);
+    e(em, OP_I64_STORE, 0);
+}
+
+static void emit_mem_field_fold(Em *em, Ty *st, u32 base, u32 off,
+                                u32 t_frame, u32 t_acc) {
+    if (st->kind == TY_STRING) {
+        hash_acc_load(em, t_frame);
+        emit_load(em, base, off, CS_INT4);
+        emit_load(em, base, off + 4, CS_INT4);
+        e(em, OP_CALL, k_ids.fnv_str);
+        hash_acc_store(em, t_frame, t_acc);
+        return;
+    }
+    if (ty_is_rc(em, st)) {
+        Node *d = struct_decl_of(em, st);
+        u32 step = hash_step_id(em, d);
+        if (step) {
+            e(em, OP_I32_CONST, step);
+            emit_load(em, base, off, CS_INT4);
+            e(em, OP_CALL, k_ids.h_push);
+            return;
+        }
+        // scalar-only child: fold its fields inline from its block
+        if (!d) return;
+        Layout *L = layout_pub(em, d);
+        if (!L) return;
+        u32 rb = new_slot(em, ty_new(TY_I32));
+        emit_load(em, base, off, CS_INT4);
+        e(em, OP_LOCAL_SET, rb);
+        for (usize i = 0; i < ALEN(d->u.struct_.fields); i++) {
+            Ty *ft = d->u.struct_.fields[i].ty;
+            if (!ft || ft->kind == TY_WEAK) continue;
+            emit_mem_field_fold(em, ft, rb, L->offs[i], t_frame, t_acc);
+        }
+        return;
+    }
+    if (st->kind == TY_APP && enum_decl_of(em, st)) {
+        emit_mem_enum_fold(em, st, base, off, t_frame, t_acc);
+        return;
+    }
+    hash_acc_load(em, t_frame);
+    if (st->kind == TY_I64 || st->kind == TY_U64) {
+        emit_load(em, base, off, CS_INT8);
+        e(em, OP_CALL, k_ids.fnv_i64);
+    } else if (st->kind == TY_F64) {
+        emit_load(em, base, off, CS_F64);
+        e(em, OP_CALL, k_ids.fnv_f64);
+    } else if (st->kind == TY_F32) {
+        emit_load(em, base, off, CS_F32);
+        e(em, OP_CALL, k_ids.fnv_f32);
+    } else if (st->kind == TY_BOOL) {
+        emit_load(em, base, off, CS_INT4);
+        e(em, OP_CALL, k_ids.fnv_bool);
+    } else {
+        emit_load(em, base, off, CS_INT4);
+        e(em, OP_CALL, k_ids.fnv_i32);
+    }
+    hash_acc_store(em, t_frame, t_acc);
+}
+
+static void emit_mem_enum_fold(Em *em, Ty *inst, u32 base, u32 off,
+                               u32 t_frame, u32 t_acc) {
+    u32 nn;
+    ValType *ls = enum_lanes(em, inst, &nn);
+    if (!ls) {
+        em->bad = true;
+        return;
+    }
+    // the tag bytes
+    hash_acc_load(em, t_frame);
+    emit_load(em, base, off, CS_INT4);
+    e(em, OP_CALL, k_ids.fnv_i32);
+    hash_acc_store(em, t_frame, t_acc);
+    // the live variant's fields
+    u32 nv = enum_variant_count(em, inst);
+    for (u32 vi = 0; vi < nv; vi++) {
+        u32 nf = enum_row_nfields(em, inst, vi);
+        if (!nf) continue;
+        Ty **tys = enum_row_tys(em, inst, vi);
+        emit_load(em, base, off, CS_INT4);
+        e(em, OP_I32_CONST, vi);
+        e(em, OP_I32_EQ, 0);
+        ebtv(em, OP_IF);
+        u32 j = 1;
+        for (u32 k = 0; k < nf; k++) {
+            Ty *st = tys[k];
+            u32 ln;
+            (void)lanes_of_ty(em, st, &ln);
+            if (st->kind == TY_WEAK) { j += ln; continue; }
+            emit_mem_field_fold(em, st, base, off + lane_off(ls, j),
+                                t_frame, t_acc);
+            j += ln;
+        }
+        e(em, OP_END, 0);
+    }
+}
+
+// ---- the span compare (value mode, locals or memory) -------------------------------
+//
+// The == law (type-system §10): tag first, then the LIVE variant's
+// payload slots, each as if by ==, in that variant's own lanes —
+// never the unified row (a mixed slot would compare raw parked
+// lanes, leaking addresses for parked string pairs). Produces a
+// bool; used by top-level enum == (operands parked in locals) and
+// by nested payloads (a span inside a wider span).
+
+typedef struct CmpSide {
+    bool mem;     // memory mode: lanes at block base+boff+lane bytes
+    u32 base;     // locals: first lane local; mem: block local
+    u32 boff;     // mem: byte offset of this span within the block
+} CmpSide;
+
+static CmpSide side_at(CmpSide s, ValType *lanes, u32 j) {
+    if (s.mem) s.boff += lane_off(lanes, j);
+    else s.base += j;
+    return s;
+}
+
+// push lane j of the span (the STORAGE lane type lanes[j])
+static void cmp_lane_get(Em *em, CmpSide s, ValType *lanes, u32 j) {
+    if (!s.mem) {
+        e(em, OP_LOCAL_GET, s.base + j);
+        return;
+    }
+    emit_load(em, s.base, s.boff + lane_off(lanes, j),
+              lanes[j] == VT_I64 ? CS_INT8
+              : lanes[j] == VT_F64 ? CS_F64
+              : lanes[j] == VT_F32 ? CS_F32 : CS_INT4);
+}
+
+// compare one payload field of type st whose first storage lane is j0
+static void emit_enum_span_eq_m(Em *em, Ty *inst, CmpSide a, CmpSide b,
+                                ValType *lanes);
+static void emit_field_eq_v(Em *em, Ty *st, CmpSide a, CmpSide b,
+                            ValType *lanes, u32 j0) {
+    if (st->kind == TY_STRING) {
+        // a (ptr, len) pair in lanes j0, j0+1
+        cmp_lane_get(em, a, lanes, j0);
+        emit_lane_conv(em, lanes[j0], VT_I32);
+        cmp_lane_get(em, a, lanes, j0 + 1);
+        emit_lane_conv(em, lanes[j0 + 1], VT_I32);
+        cmp_lane_get(em, b, lanes, j0);
+        emit_lane_conv(em, lanes[j0], VT_I32);
+        cmp_lane_get(em, b, lanes, j0 + 1);
+        emit_lane_conv(em, lanes[j0 + 1], VT_I32);
+        e(em, OP_CALL, k_ids.strequal);
+        return;
+    }
+    if (ty_is_rc(em, st)) {
+        u32 ra = new_slot(em, ty_new(TY_I32));
+        u32 rb = new_slot(em, ty_new(TY_I32));
+        cmp_lane_get(em, a, lanes, j0);
+        emit_lane_conv(em, lanes[j0], VT_I32);
+        e(em, OP_LOCAL_SET, ra);
+        cmp_lane_get(em, b, lanes, j0);
+        emit_lane_conv(em, lanes[j0], VT_I32);
+        e(em, OP_LOCAL_SET, rb);
+        Node *d = struct_decl_of(em, st);
+        if (!d) {
+            em->bad = true;
+            return;
+        }
+        emit_struct_refs_eq(em, d, ra, rb);
+        return;
+    }
+    if (st->kind == TY_APP && enum_decl_of(em, st)) {
+        emit_enum_span_eq_m(em, st, side_at(a, lanes, j0),
+                            side_at(b, lanes, j0), lanes + j0);
+        return;
+    }
+    ValType want = lane_of(st);
+    cmp_lane_get(em, a, lanes, j0);
+    emit_lane_conv(em, lanes[j0], want);
+    cmp_lane_get(em, b, lanes, j0);
+    emit_lane_conv(em, lanes[j0], want);
+    WOp eq = want == VT_I64 ? OP_I64_EQ
+           : want == VT_F64 ? OP_F64_EQ
+           : want == VT_F32 ? OP_F32_EQ : OP_I32_EQ;
+    e(em, eq, 0);
+}
+
+static void emit_enum_span_eq_m(Em *em, Ty *inst, CmpSide a, CmpSide b,
+                                ValType *lanes) {
+    // tags
+    cmp_lane_get(em, a, lanes, 0);
+    cmp_lane_get(em, b, lanes, 0);
+    e(em, OP_I32_EQ, 0);
+    ebt(em, OP_IF, VT_I32);
+    {
+        // the live variant's fields; variants without payload fields
+        // fall through to the innermost else (true). The chain nests:
+        // if v0 {..} else { if v1 {..} else {1} }
+        u32 nv = enum_variant_count(em, inst);
+        u32 *vs = NULL;
+        for (u32 vi = 0; vi < nv; vi++)
+            if (enum_row_nfields(em, inst, vi)) APUSH(vs, vi);
+        u32 t = new_slot(em, ty_new(TY_BOOL));
+        for (usize i = 0; i < ALEN(vs); i++) {
+            u32 vi = vs[i];
+            Ty **tys = enum_row_tys(em, inst, vi);
+            cmp_lane_get(em, a, lanes, 0);
+            e(em, OP_I32_CONST, vi);
+            e(em, OP_I32_EQ, 0);
+            ebt(em, OP_IF, VT_I32);
+            bool any = false;
+            u32 j = 1;
+            u32 nf = enum_row_nfields(em, inst, vi);
+            for (u32 k = 0; k < nf; k++) {
+                Ty *st = tys[k];
+                u32 ln;
+                (void)lanes_of_ty(em, st, &ln);
+                if (st->kind == TY_WEAK) { j += ln; continue; }
+                emit_field_eq_v(em, st, a, b, lanes, j);
+                if (!any) {
+                    e(em, OP_LOCAL_SET, t);
+                    any = true;
+                } else {
+                    e(em, OP_LOCAL_GET, t);
+                    e(em, OP_I32_AND, 0);
+                    e(em, OP_LOCAL_SET, t);
+                }
+                j += ln;
+            }
+            if (any) e(em, OP_LOCAL_GET, t);
+            else e(em, OP_I32_CONST, 1);
+            e(em, OP_ELSE, 0);
+        }
+        e(em, OP_I32_CONST, 1);   // the innermost else
+        for (usize i = 0; i < ALEN(vs); i++) e(em, OP_END, 0);
+    }
+    e(em, OP_ELSE, 0);
+    e(em, OP_I32_CONST, 0);   // tags differ: false
+    e(em, OP_END, 0);
+}
+
+// ---- struct references == ------------------------------------------------------------
+
+static bool decl_is_scalar_only(Em *em, Node *decl) {
+    for (usize i = 0; i < ALEN(decl->u.struct_.fields); i++) {
+        Ty *ft = decl->u.struct_.fields[i].ty;
+        if (!ft) continue;
+        if (ft->kind == TY_WEAK) continue;
+        if (ft->kind == TY_STRING || ft->kind == TY_SLICE
+            || ty_is_rc(em, ft))
+            return false;
+        if (ft->kind == TY_APP && enum_decl_of(em, ft))
+            return false;   // enum fields ride the engine dispatch
+    }
+    return true;
+}
+
+bool struct_is_scalar_only(Em *em, Ty *t) {
+    if (!ty_is_rc(em, t)) return false;
+    Node *d = struct_decl_of(em, t);
+    return d && decl_is_scalar_only(em, d);
+}
+
+// a == b on two struct references parked in locals ra/rb (borrowed —
+// their +1s, if any, are the caller's business): inline slotwise for
+// scalar-only structs, the iterative engine otherwise
+void emit_struct_refs_eq(Em *em, Node *decl, u32 ra, u32 rb) {
+    if (!decl) {
+        em->bad = true;
+        return;
+    }
+    if (decl_is_scalar_only(em, decl)) {
+        Layout *L = layout_pub(em, decl);
+        if (!L) {
+            em->bad = true;
+            return;
+        }
+        u32 t = new_slot(em, ty_new(TY_BOOL));
+        bool any = false;
+        for (usize i = 0; i < ALEN(decl->u.struct_.fields); i++) {
+            Ty *ft = decl->u.struct_.fields[i].ty;
+            if (!ft || ft->kind == TY_WEAK) continue;
+            u32 off = L->offs[i];
+            u8 k = ft->kind == TY_I64 || ft->kind == TY_U64 ? CS_INT8
+                 : ft->kind == TY_F64 ? CS_F64
+                 : ft->kind == TY_F32 ? CS_F32 : CS_INT4;
+            WOp eq = k == CS_INT8 ? OP_I64_EQ
+                   : k == CS_F64 ? OP_F64_EQ
+                   : k == CS_F32 ? OP_F32_EQ : OP_I32_EQ;
+            emit_load(em, ra, off, k);
+            emit_load(em, rb, off, k);
+            e(em, eq, 0);
+            if (!any) {
+                e(em, OP_LOCAL_SET, t);
+                any = true;
+            } else {
+                e(em, OP_LOCAL_GET, t);
+                e(em, OP_I32_AND, 0);
+                e(em, OP_LOCAL_SET, t);
+            }
+        }
+        if (any) e(em, OP_LOCAL_GET, t);
+        else e(em, OP_I32_CONST, 1);   // no fields: unit equality
+        return;
+    }
+    // the engine path
+    void *hit = map_get(em->eq_step_of, ptr_key(decl));
+    if (!hit) {
+        diag_err(SPAN_NONE, "emit: no comparison step for '%s'",
+                 sym_str(decl->u.struct_.name));
+        em->bad = true;
+        return;
+    }
+    e(em, OP_I32_CONST, (u32)(uintptr_t)hit);
+    e(em, OP_LOCAL_GET, ra);
+    e(em, OP_LOCAL_GET, rb);
+    e(em, OP_CALL, k_ids.eq);
+}
+
+// the top-level enum == entry (operands parked in lane locals)
+void emit_enum_span_eq(Em *em, Ty *inst, u32 a0, u32 b0,
+                       ValType *lanes) {
+    CmpSide a = { false, a0, 0 }, b = { false, b0, 0 };
+    emit_enum_span_eq_m(em, inst, a, b, lanes);
+}
+
+// a == b on struct references: both operands are +1 expressions;
+// their +1s die after the compare
+void emit_struct_eq(Em *em, Node *n, bool ne) {
+    Ty *t = sem_of(n->u.binary.l)->ty;
+    Node *decl = struct_decl_of(em, t);
+    if (!decl) {
+        em->bad = true;
+        return;
+    }
+    u32 a = new_slot(em, ty_new(TY_I32));
+    u32 b = new_slot(em, ty_new(TY_I32));
+    emit_expr(em, n->u.binary.l);
+    e(em, OP_LOCAL_SET, a);
+    emit_expr(em, n->u.binary.r);
+    e(em, OP_LOCAL_SET, b);
+    emit_struct_refs_eq(em, decl, a, b);
+    e(em, OP_LOCAL_GET, a);
+    e(em, OP_CALL, k_ids.release);
+    e(em, OP_LOCAL_GET, b);
+    e(em, OP_CALL, k_ids.release);
+    if (ne) e(em, OP_I32_EQZ, 0);
+}
+
+static Layout *layout_pub(Em *em, Node *decl) {
+    return map_get(em->layouts, ptr_key(decl));
+}
+
+// ---- step emission --------------------------------------------------------------------
+
+// step fn scaffolding: an (i32, i32) -> void eq step or an
+// (i32, i32) -> i32 hash step for one struct decl
+static WFunc *step_begin(Em *em, const char *pfx, Node *decl,
+                         bool hash) {
+    WType t;
+    memset(&t, 0, sizeof t);
+    ValType *ps = NULL, *rs = NULL;
+    ValType v = VT_I32;
+    APUSH(ps, v); APUSH(ps, v);
+    t.params = ps;
+    if (hash) {
+        APUSH(rs, v);
+        t.results = rs;
+    }
+    APUSH(em->m->types, t);
+    WFunc wf;
+    memset(&wf, 0, sizeof wf);
+    wf.typeidx = ALEN(em->m->types) - 1;
+    wf.name = arena_sprintf(g_ar, "%s.%s", pfx,
+                            sym_str(decl->u.struct_.name));
+    wf.idx = (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
+    em->code = NULL;
+    em->locals = NULL;
+    em->nlocals_alloc = 2;   // the two params (block, phase)
+    em->nframes = 0;
+    em->nscopes = 0;
+    em->slots = map_new();
+    APUSH(em->m->funcs, wf);
+    return &em->m->funcs[wf.idx - ALEN(em->m->imports)];
+}
+
+// the eq step for one struct decl: (a_block, b_block) -> ()
+static void emit_eq_step(Em *em, Node *decl) {
+    CSlot *slots = cmp_slots_of(em, decl);
+    step_begin(em, "k.cmp", decl, false);
+    for (usize i = 0; i < ALEN(slots); i++) {
+        CSlot *s = &slots[i];
+        switch (s->k) {
+        case CS_INT4: case CS_BOOL:
+            emit_load(em, 0, s->off, CS_INT4);
+            emit_load(em, 1, s->off, CS_INT4);
+            emit_eq_fail_if(em, OP_I32_NE);
+            break;
+        case CS_INT8:
+            emit_load(em, 0, s->off, CS_INT8);
+            emit_load(em, 1, s->off, CS_INT8);
+            emit_eq_fail_if(em, OP_I64_NE);
+            break;
+        case CS_F32:
+            emit_load(em, 0, s->off, CS_F32);
+            emit_load(em, 1, s->off, CS_F32);
+            emit_eq_fail_if(em, OP_F32_NE);
+            break;
+        case CS_F64:
+            emit_load(em, 0, s->off, CS_F64);
+            emit_load(em, 1, s->off, CS_F64);
+            emit_eq_fail_if(em, OP_F64_NE);
+            break;
+        case CS_STR: {
+            emit_load(em, 0, s->off, CS_INT4);
+            emit_load(em, 0, s->off + 4, CS_INT4);
+            emit_load(em, 1, s->off, CS_INT4);
+            emit_load(em, 1, s->off + 4, CS_INT4);
+            e(em, OP_CALL, k_ids.strequal);
+            emit_eq_fail_if(em, OP_I32_EQZ);
+            break;
+        }
+        case CS_REF: {
+            u32 child = eq_step_id(em, s->decl);
+            if (!child) {
+                diag_err(SPAN_NONE, "emit: no eq step for field of "
+                         "'%s'", sym_str(decl->u.struct_.name));
+                em->bad = true;
+                break;
+            }
+            e(em, OP_I32_CONST, child);
+            emit_load(em, 0, s->off, CS_INT4);
+            emit_load(em, 1, s->off, CS_INT4);
+            e(em, OP_CALL, k_ids.eq_push);
+            break;
+        }
+        case CS_ENUM:
+            emit_mem_enum_fail(em, s->ty, 0, 1, s->off);
+            break;
+        default:
+            break;
+        }
+    }
+    e(em, OP_END, 0);
+    WFunc *wf = &em->m->funcs[ALEN(em->m->funcs) - 1];
+    wf->code = em->code;
+    wf->locals = em->locals;
+}
+
+// the hash step for one struct decl: (block, phase) -> i32
+static void emit_hash_step(Em *em, Node *decl) {
+    CSlot *slots = cmp_slots_of(em, decl);
+    u32 nslots = (u32)ALEN(slots);
+    step_begin(em, "k.hash", decl, true);
+    u32 t_frame = new_slot(em, ty_new(TY_I32));
+    u32 t_acc = new_slot(em, ty_new(TY_I64));
+
+    // phase 255: the slot count
+    e(em, OP_LOCAL_GET, 1);
+    e(em, OP_I32_CONST, 255);
+    e(em, OP_I32_EQ, 0);
+    ebtv(em, OP_IF);
+    e(em, OP_I32_CONST, nslots);
+    e(em, OP_RETURN, 0);
+    e(em, OP_END, 0);
+
+    for (u32 i = 0; i < nslots; i++) {
+        CSlot *s = &slots[i];
+        e(em, OP_LOCAL_GET, 1);
+        e(em, OP_I32_CONST, i);
+        e(em, OP_I32_EQ, 0);
+        ebtv(em, OP_IF);
+        switch (s->k) {
+        case CS_BOOL:
+            hash_acc_load(em, t_frame);
+            emit_load(em, 0, s->off, CS_INT4);
+            e(em, OP_CALL, k_ids.fnv_bool);
+            hash_acc_store(em, t_frame, t_acc);
+            break;
+        case CS_INT4:
+            hash_acc_load(em, t_frame);
+            emit_load(em, 0, s->off, CS_INT4);
+            e(em, OP_CALL, k_ids.fnv_i32);
+            hash_acc_store(em, t_frame, t_acc);
+            break;
+        case CS_INT8:
+            hash_acc_load(em, t_frame);
+            emit_load(em, 0, s->off, CS_INT8);
+            e(em, OP_CALL, k_ids.fnv_i64);
+            hash_acc_store(em, t_frame, t_acc);
+            break;
+        case CS_F32:
+            hash_acc_load(em, t_frame);
+            emit_load(em, 0, s->off, CS_F32);
+            e(em, OP_CALL, k_ids.fnv_f32);
+            hash_acc_store(em, t_frame, t_acc);
+            break;
+        case CS_F64:
+            hash_acc_load(em, t_frame);
+            emit_load(em, 0, s->off, CS_F64);
+            e(em, OP_CALL, k_ids.fnv_f64);
+            hash_acc_store(em, t_frame, t_acc);
+            break;
+        case CS_STR:
+            hash_acc_load(em, t_frame);
+            emit_load(em, 0, s->off, CS_INT4);
+            emit_load(em, 0, s->off + 4, CS_INT4);
+            e(em, OP_CALL, k_ids.fnv_str);
+            hash_acc_store(em, t_frame, t_acc);
+            break;
+        case CS_REF: {
+            u32 child = hash_step_id(em, s->decl);
+            if (!child) {
+                diag_err(SPAN_NONE, "emit: no hash step for field of "
+                         "'%s'", sym_str(decl->u.struct_.name));
+                em->bad = true;
+                break;
+            }
+            e(em, OP_I32_CONST, child);
+            emit_load(em, 0, s->off, CS_INT4);
+            e(em, OP_CALL, k_ids.h_push);
+            break;
+        }
+        case CS_ENUM:
+            emit_mem_enum_fold(em, s->ty, 0, s->off, t_frame, t_acc);
+            break;
+        default:
+            break;
+        }
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_RETURN, 0);
+        e(em, OP_END, 0);
+    }
+    e(em, OP_I32_CONST, 0);
+    e(em, OP_END, 0);
+    WFunc *wf = &em->m->funcs[ALEN(em->m->funcs) - 1];
+    wf->code = em->code;
+    wf->locals = em->locals;
+}
+
+// ---- step fn + table wiring -----------------------------------------------------------
+
+// emit every eq step then every hash step; ids were assigned by
+// emit_cmp_assign_ids (the caller knows the table base).
+void emit_cmp_steps(Em *em) {
+    Module *saved = em->cur_mod;
+    for (usize i = 0; i < ALEN(em->cmp_decls); i++) {
+        em->cur_mod = em->cmp_homes[i];
+        emit_eq_step(em, em->cmp_decls[i]);
+    }
+    for (usize i = 0; i < ALEN(em->cmp_decls); i++) {
+        em->cur_mod = em->cmp_homes[i];
+        emit_hash_step(em, em->cmp_decls[i]);
+    }
+    em->cur_mod = saved;
+}
+
+// assign table ids for the steps (base = entries that will precede
+// them: the walker segment [dummy + walkers + slicebuf + closure
+// walkers] plus the closure bodies, when any of those exist)
+void emit_cmp_assign_ids(Em *em, u32 base) {
+    if (!em->eq_step_of) em->eq_step_of = map_new();
+    if (!em->hash_step_of) em->hash_step_of = map_new();
+    for (usize i = 0; i < ALEN(em->cmp_decls); i++)
+        map_put(em->eq_step_of, ptr_key(em->cmp_decls[i]),
+                (void *)(uintptr_t)(base + (u32)i));
+    u32 hbase = base + (u32)ALEN(em->cmp_decls);
+    for (usize i = 0; i < ALEN(em->cmp_decls); i++)
+        map_put(em->hash_step_of, ptr_key(em->cmp_decls[i]),
+                (void *)(uintptr_t)(hbase + (u32)i));
+}

@@ -47,6 +47,11 @@ typedef struct Em {
     usize nclosures;
     usize nclosure_walkers;
     Layout **walkers;   // walker-id order (id 1..n)
+    Node **cmp_decls;   // comparison-step structs (B7.5, emit_eq.c)
+    Module **cmp_homes; // their home modules
+    Map *eq_step_of;    // struct decl -> table id (emit_eq.c)
+    Map *hash_step_of;
+    usize n_cmp_steps;
     Scope *scopes;      // lexical scope stack (rc cleanups + defers)
     usize nscopes;
     Map *pool_by_key;   // bytes+len -> offset
@@ -166,5 +171,27 @@ void emit_q(Em *em, Node *n);                       // e? propagation
 void emit_enum_eq(Em *em, Node *n, bool ne);        // == / != slotwise
 bool emit_enum_as_tag(Em *em, Node *n);             // enum as i32 (tag)
 void emit_enum_row_release(Em *em, Ty *inst, u32 base);   // managed payload slots
+
+bool enum_has_managed(Em *em, Ty *t);   // emit_eq.c: payloads ride walks
+
+// ---- the comparison layer (emit_eq.c) ----------------------------------------------
+
+void emit_cmp_prescan(Em *em);        // the step set, deterministic order
+void emit_cmp_assign_ids(Em *em, u32 base);   // table ids after the base
+void emit_cmp_steps(Em *em);          // the eq then hash step fns
+void emit_struct_eq(Em *em, Node *n, bool ne); // == on struct references
+bool struct_is_scalar_only(Em *em, Ty *t);     // inline-comparable
+void emit_enum_span_eq(Em *em, Ty *inst, u32 a0, u32 b0,
+                       ValType *lanes);        // tag-dispatched enum ==
+void emit_struct_refs_eq(Em *em, Node *decl, u32 ra, u32 rb);
+
+// emit_enum.c — comparison accessors over the enum layout
+ValType *enum_lanes(Em *em, Ty *inst, u32 *n);
+ValType *enum_row_lanes(Em *em, Ty *inst, usize vi, u32 *n);
+Ty **enum_row_tys(Em *em, Ty *inst, usize vi);
+u32 enum_variant_count(Em *em, Ty *inst);
+u32 enum_row_nfields(Em *em, Ty *inst, usize vi);
+void emit_slot_load_conv(Em *em, u32 slot, ValType have, ValType want);
+void emit_lane_conv(Em *em, ValType from, ValType to);
 
 #endif

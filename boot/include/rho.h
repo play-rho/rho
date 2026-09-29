@@ -95,6 +95,7 @@ const char *sym_str(Sym s);      // NUL-terminated arena copy
 typedef struct Map Map;
 
 Map   *map_new(void);
+const char *ptr_key(void *p);        // stable pointer key for map_*
 void  *map_get(const Map *m, const char *key);       // NULL if absent
 void   map_put(Map *m, const char *key, void *val);  // insert/overwrite
 usize  map_len(const Map *m);

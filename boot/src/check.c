@@ -621,6 +621,7 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
     // arena-lived so g_ck stays valid after the pass (tests, driver)
     Ck *ck = arena_alloc(g_ar, sizeof *ck, 16);
     memset(ck, 0, sizeof *ck);
+    ck->cmp_demand = map_new();   // B7.5 comparison-step demand
     ck->g = g;
     ck->ok = true;
     g_ck = ck;

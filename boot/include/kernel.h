@@ -41,6 +41,45 @@
 
 #define K_HEAP_BASE    65536
 #define K_POOL_BASE    8192
+
+// ---- the comparison engines (B7.5, kernel_eq.c) -----------------------------------
+//
+// Eq and hash each keep a fixed state word block, a stack region,
+// and a pair/address memo table, all carved from over-class heap
+// blocks (grown geometrically; retired regions are leak-guarded
+// scratch, never rc-observable data). States are separate so a user
+// eq/hash impl may nest engine runs (save/restore per entry).
+//
+// eq state words (at K_OFF_EQ):   hash state words (at K_OFF_HASH):
+//   +0  sp (top entry addr)          +0  sp (top frame addr)
+//   +4  stack_base                   +4  stack_base
+//   +8  stack_top                    +8  stack_top
+//   +12 memo_base                    +12 memo_base
+//   +16 memo_cap (entries, pow2)     +16 memo_cap
+//   +20 memo_fill                    +20 memo_fill
+//   +24 run id (u64)                 +24 run id (u64)
+//   +32 result (0/1)                 (frame: {step,ptr,nslots,next,acc u64})
+// eq stack entry: {step,a,b} 16B     hash frame: 32B, acc at +24
+// eq memo entry: 24B {stamp u64, a, b, color}
+// hash memo entry: 24B {stamp u64, addr, color, subhash u64}
+// memo colors: 1 grey (in progress), 2 black (done). Stale stamps
+// (a different run) read as empty; grey entries of ANY live run are
+// never overwritten (cycle detection depends on them).
+#define K_OFF_EQ      2048
+#define K_OFF_HASH    2112
+#define K_MSG_EQCYCLE 2176          // "eq cycle\0"
+#define K_MSG_HASHCYCLE 2188        // "hash cycle\0"
+
+// FNV-1a over the value bytes (the byte law, type-system §15)
+#define K_FNV_OFFSET  0xcbf29ce484222325ULL
+#define K_FNV_PRIME   0x100000001b3ULL
+
+// hash-engine frame access from emitted step fns: the top frame's
+// address lives at K_HASH_SP (state +0); its FNV accumulator is the
+// u64 at frame+K_HASH_ACC_OFF (steps fold one slot per phase call)
+#define K_HASH_SP      (K_OFF_HASH + 0)
+#define K_HASH_ACC_OFF 24
+
 #define K_FLT_R        4096        // float bignums (96 u32 limbs each)
 #define K_FLT_S        (K_FLT_R + 384)
 #define K_FLT_DIG      (K_FLT_S + 384)   // 24 digit bytes
@@ -63,6 +102,10 @@ typedef struct KernelIds {
     u32 buf_alloc, buf_fill, append, slice_copy, sretain, srelease;
     u32 sprint_i64, sprint_u64, sprint_f64, sb_cat;
     u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero;
+    // comparison engines (B7.5)
+    u32 eq, eq_push, eq_fail;
+    u32 hash, h_push;
+    u32 fnv_bool, fnv_i32, fnv_i64, fnv_f32, fnv_f64, fnv_str;
     u32 n;
 } KernelIds;
 

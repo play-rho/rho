@@ -230,6 +230,17 @@ static void eq_law(void) {
     expect_fail("eq-order-bool",
         "fn main() { if true < false { return; } return; }\n",
                 "bools are not ordered");
+    // B7.5: an Option instance's args are its payload graph — a
+    // disabling arg disables the aggregate's default (the old law
+    // let Option[[]T] compare raw pair lanes)
+    expect_fail("eq-option-slice-arg",
+        "fn f(o: Option[[]i32]) { if o == o { return; } return; }\n"
+        "fn main() { return; }\n",
+                "never-comparable payload");
+    expect_fail("eq-option-fn-arg",
+        "fn f(o: Option[fn() -> i32]) { if o == o { return; } return; }\n"
+        "fn main() { return; }\n",
+                "never-comparable payload");
 }
 
 static void expr17(void) {

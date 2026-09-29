@@ -90,6 +90,9 @@ struct Ck {
     Map *syms_by_mod;        // Module* (decimal) -> ModSyms*
     Module *cur_mod;         // module whose decls are under check
     CkFn *cur;               // function under check
+    Map *cmp_demand;         // B7.5: struct decl -> present; types the
+                             // comparison layer must give engine steps
+                             // (== payload graphs; hash receivers)
     bool in_decl_self;       // inside a trait member / impl method (Self legal)
     bool ok;
     // --set overrides ride B5.1

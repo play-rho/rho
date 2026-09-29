@@ -43,6 +43,30 @@ bool ck_float_fits(Ty *t, double v) {
 
 // ---- comparability (type-system §10) ----------------------------------------------
 
+
+// B7.5: struct references reachable through an == operand's payload
+// graph need engine steps (enum payloads compare through the child's
+// step); record them for the emitter's comparison prescan
+static void record_cmp_refs(Ck *c, Ty *t) {
+    if (!t || t->kind != TY_APP || !t->u.app.name.id) return;
+    TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+    if (!ts) return;
+    if (ts->decl->kind == ND_STRUCT) {
+        map_put(c->cmp_demand, ptr_key(ts->decl), (void *)1);
+        return;
+    }
+    if (ts->decl->kind != ND_ENUM) return;
+    for (usize vi = 0; vi < ALEN(ts->decl->u.enum_.variants); vi++) {
+        VariantDef *v = &ts->decl->u.enum_.variants[vi];
+        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                  : v->form == 2 ? ALEN(v->fields) : 0;
+        for (usize k = 0; k < nf; k++) {
+            Ty *pt = v->form == 1 ? v->tuple_tys[k] : v->fields[k].ty;
+            if (pt && pt->kind != TY_WEAK) record_cmp_refs(c, pt);
+        }
+    }
+}
+
 static bool slot_disables_default(Ty *t) {
     if (!t) return true;
     if (t->kind == TY_SLICE || t->kind == TY_FN) return true;
@@ -79,7 +103,21 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
             diag_err(at->span, "Result is never comparable");
             return false;
         }
-        if (strcmp(n, "Option") == 0) return true;   // prelude home: clean slots
+        if (strcmp(n, "Option") == 0) {
+            // an instance's args are the payload graph: a disabling
+            // arg disables; struct-ref args need engine steps
+            for (usize i = 0; i < ALEN(t->u.app.args); i++) {
+                if (slot_disables_default(t->u.app.args[i])) {
+                    diag_err(at->span, "Option[%s] has a "
+                             "never-comparable payload; impl Eq in "
+                             "the home module to compare",
+                             ty_fmt(t->u.app.args[i]));
+                    return false;
+                }
+                record_cmp_refs(c, t->u.app.args[i]);
+            }
+            return true;
+        }
         // a visible impl Eq replaces the default entirely (§15)
         TypeSym *eqts = map_get(c->pre->types, "Eq");
         if (eqts && ck_satisfies(c, eqts->decl, t, c->cur_mod)) return true;
@@ -119,6 +157,11 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
                         return false;
                     }
             }
+            // payload struct references need engine steps, from the
+            // declaration's payload graph and the instance's args
+            record_cmp_refs(c, t);
+            for (usize i = 0; i < ALEN(t->u.app.args); i++)
+                record_cmp_refs(c, t->u.app.args[i]);
             return true;
         }
         return true;

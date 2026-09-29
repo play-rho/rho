@@ -7,38 +7,15 @@
 // on reuse (the fresh-zero law of spec §1.3). weak views count wrc
 // the same way; the last view's release lets a dead block die.
 
-#include "kernel.h"
+#include "kernel_i.h"
 #include "diag.h"
 
 KernelIds k_ids;
+usize k_dropped;   // instructions lost to the KMAX cap (must stay 0)
 
 // ---- builder -----------------------------------------------------------------------
 
-#define KMAX 512
-
-typedef struct {
-    u32 class_of, panic, fd_write, proc_exit, alloc, retain, release;
-    u32 buf_alloc, buf_fill, strcat2, append, srelease;
-    u32 fmt_digits_sprint;
-    // float-text helpers (the k.f64 context)
-    u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero, fmt_digits;
-    // drop-walker dispatch (B7.1): the (i32)->() call_indirect type
-    // and whether any walkers exist
-    u32 walker_type;
-    u32 nwalkers;
-} KCtx;
-
-typedef struct {
-    WInstr code[KMAX];
-    usize n;
-    ValType params[8], results[2], locals[16];
-    usize nparams, nresults, nlocals;
-    const char *name;
-} KFn;
-
-usize k_dropped;   // instructions lost to the KMAX cap (must stay 0)
-
-static void k(KFn *f, WOp op, u64 imm) {
+void k(KFn *f, WOp op, u64 imm) {
     if (f->n >= KMAX) { k_dropped++; return; }
     memset(&f->code[f->n], 0, sizeof(WInstr));
     f->code[f->n].op = op;
@@ -46,7 +23,7 @@ static void k(KFn *f, WOp op, u64 imm) {
     f->n++;
 }
 
-static void k_v(KFn *f, WOp op) {   // void-block control instruction
+void k_v(KFn *f, WOp op) {   // void-block control instruction
     if (f->n >= KMAX) return;
     memset(&f->code[f->n], 0, sizeof(WInstr));
     f->code[f->n].op = op;
@@ -55,7 +32,7 @@ static void k_v(KFn *f, WOp op) {   // void-block control instruction
 }
 
 // typed-if: both branches produce a bt value
-static void k_t(KFn *f, WOp op, ValType bt) {
+void k_t(KFn *f, WOp op, ValType bt) {
     if (f->n >= KMAX) return;
     memset(&f->code[f->n], 0, sizeof(WInstr));
     f->code[f->n].op = op;
@@ -73,7 +50,7 @@ static void k_t(KFn *f, WOp op, ValType bt) {
 #define K_MEM_LOAD()  k(f, OP_I32_LOAD, 0)
 #define K_GC(idx)     k(f, OP_GLOBAL_GET, idx)
 
-static u32 k_emit(WModule *m, KFn *f, const char *name) {
+u32 k_emit(WModule *m, KFn *f, const char *name) {
     k(f, OP_END, 0);
     WType t;
     memset(&t, 0, sizeof t);
@@ -158,6 +135,12 @@ static u8 k_state[8192];   // covers the pool base at 8192
 
 static void put_u32(u32 off, u32 v) {
     memcpy(k_state + off, &v, 4);
+}
+
+static void put_str(u32 off, const char *s) {
+    usize n = strlen(s);
+    memcpy(k_state + off, s, n);
+    k_state[off + n] = 0;
 }
 
 // ---- alloc: k_alloc(size) -> ptr -------------------------------------------------------
@@ -1652,6 +1635,8 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     put_u32(K_OFF_END, 65536);
     for (usize i = 0; i < K_NCLASS; i++)
         put_u32(16 + (u32)i * 4, K_CLASSES[i]);
+    put_str(K_MSG_EQCYCLE, "eq cycle");
+    put_str(K_MSG_HASHCYCLE, "hash cycle");
     WData d = { .bytes = k_state, .len = 8192, .offset = 0 };
     APUSH(m->data, d);
     if (m->mem_min < 2) m->mem_min = 2;
@@ -1833,6 +1818,9 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     k_ids.sprint_u64 = sprint_u64;
     k_ids.sprint_f64 = sprint_f64;
     k_ids.sb_cat = sb_cat;
+    // the comparison engines (B7.5): eq/hash with their step
+    // dispatch types; k_ids.eq/eq_push/eq_fail/hash/h_* fill there
+    kernel_eq_install(m, &ctx);
     k_ids.n = (u32)ALEN(m->funcs);
     return k_ids.n;
 }

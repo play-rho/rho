@@ -679,21 +679,34 @@ static void enums_and_match(void) {
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 0);
     t_eq_str(out, "a\n");
-    // negative laws: mixed float/int slot refuses ==; generic ctors
-    // need the annotated instance; managed payloads refuse this wave
+    // B7.5 lifted laws: mixed float/int payload slots compare by the
+    // LIVE variant's own lanes (tag first), and managed payloads
+    // (struct references) ride the engine steps
     code = run_prog(
         "enum Mix { I(i64), F(f64) }\n"
-        "fn main() -> i32 { if Mix.I(1) == Mix.F(1.0) { return 1; } return 0; }\n",
+        "fn main() -> i32 {\n"
+        "  if Mix.I(1) == Mix.F(1.0) { return 1; }\n"
+        "  if Mix.F(-0.0) == Mix.F(0.0) { return 42; }\n"
+        "  return 0;\n"
+        "}\n",
         NULL, out, sizeof out, &len);
-    t_eq_i64(code, 1);
-    code = run_prog(
-        "fn main() -> i32 { let o = Option.Some(3); return 0; }\n",
-        NULL, out, sizeof out, &len);
-    t_eq_i64(code, 1);
+    t_eq_i64(code, 42);
     code = run_prog(
         "struct P { x: i32 }\n"
-        "enum Bad { Ref(P) }\n"
-        "fn main() -> i32 { let b = Bad.Ref(P { x: 1 }); return 0; }\n",
+        "enum Bad { Ref(P), No }\n"
+        "fn main() -> i32 {\n"
+        "  let a = Bad.Ref(P { x: 1 });\n"
+        "  let b = Bad.Ref(P { x: 1 });\n"
+        "  let c = Bad.Ref(P { x: 2 });\n"
+        "  if a == b && a != c && a != Bad.No { return 7; }\n"
+        "  return 0;\n"
+        "}\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 7);
+    // still negative: bare generic ctors need the annotated instance
+    // (inference rides the generics part of B7.5)
+    code = run_prog(
+        "fn main() -> i32 { let o = Option.Some(3); return 0; }\n",
         NULL, out, sizeof out, &len);
     t_eq_i64(code, 1);
 }
@@ -1191,6 +1204,131 @@ static void external_legs(void) {
     }
 }
 
+// B7.5 part 1: the comparison layer — tag-dispatched enum ==, the
+// eq/hash engines over struct graphs, DAG sharing, deep iterative
+// comparison, and the eq cycle panic
+static void comparison_layer(void) {
+    char out[256];
+    usize len = 0;
+    // tag dispatch on the LIVE variant's lanes: dynamic strings in a
+    // mixed slot compare by CONTENT (a raw lane compare would leak
+    // the pooled/dynamic pointer difference)
+    int code = run_prog(
+        "enum M { S(string), I(i32) }\n"
+        "fn main() -> i32 {\n"
+        "  let mut s = \"x\";\n"
+        "  let mut i: i32 = 0;\n"
+        "  while i < 2 { s = s + \"y\"; i = i + 1; }\n"
+        "  if len(s) != 3 { return 90; }\n"
+        "  let a = M.S(s);\n"
+        "  let b = M.S(\"xyy\");\n"
+        "  if a == b { return 42; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    // managed enum payloads ride the engine: struct-ref payloads
+    // compare structurally, and nested enum payloads recurse
+    code = run_prog(
+        "struct Pt { x: i32, y: i32 }\n"
+        "enum E { A(i32), B(Pt) }\n"
+        "enum W { Wrap(E), No }\n"
+        "fn main() -> i32 {\n"
+        "  let a = E.B(Pt{ x: 1, y: 2 });\n"
+        "  let b = E.B(Pt{ x: 1, y: 2 });\n"
+        "  let c = E.B(Pt{ x: 1, y: 3 });\n"
+        "  if !(a == b) || !(a != c) { return 1; }\n"
+        "  let w1 = W.Wrap(a);\n"
+        "  let w2 = W.Wrap(b);\n"
+        "  let w3 = W.No;\n"
+        "  if !(w1 == w2) || !(w1 != w3) { return 2; }\n"
+        "  return 77;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 77);
+    // struct fields of enum type: the step dispatches on the tag and
+    // compares the live variant's payload slots from the blocks
+    code = run_prog(
+        "enum Shape { Dot, Circle(f64), Label(string) }\n"
+        "struct Tagged { s: Shape, k: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let mut d = \"la\";\n"
+        "  let mut i: i32 = 0;\n"
+        "  while i < 2 { d = d + \"b\"; i = i + 1; }\n"
+        "  let a = Tagged{ s: Shape.Label(d), k: 1 };\n"
+        "  let b = Tagged{ s: Shape.Label(\"lab\"), k: 1 };\n"
+        "  let c = Tagged{ s: Shape.Circle(2.0), k: 1 };\n"
+        "  let e = Tagged{ s: Shape.Dot, k: 1 };\n"
+        "  if a != b { return 1; }\n"
+        "  if a == c || a == e || c == e { return 2; }\n"
+        "  if c == (Tagged{ s: Shape.Circle(2.0), k: 1 }) { return 42; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    // DAG sharing: equal content through shared children, any shape
+    code = run_prog(
+        "struct Inner { v: i32, tag: string }\n"
+        "struct Outer { a: Inner, b: Inner, id: i64 }\n"
+        "fn main() -> i32 {\n"
+        "  let i1 = Inner{ v: 5, tag: \"x\" };\n"
+        "  let i2 = Inner{ v: 5, tag: \"x\" };\n"
+        "  let i3 = Inner{ v: 6, tag: \"x\" };\n"
+        "  let o1 = Outer{ a: i1, b: i2, id: 99 };\n"
+        "  let o2 = Outer{ a: i2, b: i1, id: 99 };\n"
+        "  let o3 = Outer{ a: i3, b: i1, id: 99 };\n"
+        "  if o1 != o2 { return 1; }\n"
+        "  if o1 == o3 { return 2; }\n"
+        "  return 40;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 40);
+    // deep iterative comparison: 500-deep chains built separately
+    // compare equal (comparison depth never consumes the call stack)
+    code = run_prog(
+        "struct Node { v: i32, next: Next }\n"
+        "enum Next { More(Node), End }\n"
+        "fn main() -> i32 {\n"
+        "  let mut head = Node{ v: 0, next: Next.End };\n"
+        "  let mut i: i32 = 0;\n"
+        "  while i < 500 {\n"
+        "    head = Node{ v: i, next: Next.More(head) };\n"
+        "    i = i + 1;\n"
+        "  }\n"
+        "  let mut head2 = Node{ v: 0, next: Next.End };\n"
+        "  let mut j: i32 = 0;\n"
+        "  while j < 500 {\n"
+        "    head2 = Node{ v: j, next: Next.More(head2) };\n"
+        "    j = j + 1;\n"
+        "  }\n"
+        "  if head != head2 { return 1; }\n"
+        "  head2 = Node{ v: -1, next: Next.End };\n"
+        "  if head == head2 { return 2; }\n"
+        "  return 33;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 33);
+    // strong cycles are the defined eq cycle panic (exit 101)
+    code = run_prog(
+        "struct Node { v: i32, next: Next }\n"
+        "enum Next { More(Node), End }\n"
+        "fn main() -> i32 {\n"
+        "  let mut a = Node{ v: 9, next: Next.End };\n"
+        "  let mut b = Node{ v: 9, next: Next.End };\n"
+        "  a.next = Next.More(b);\n"
+        "  b.next = Next.More(a);\n"
+        "  if a == b { return 1; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 101);
+    // scalar-only structs compare inline; unit structs are equal
+    code = run_prog(
+        "struct Pt { x: i32, y: i32 }\n"
+        "struct Unit { }\n"
+        "fn main() -> i32 {\n"
+        "  if (Pt{ x: 1, y: 2 }) != (Pt{ x: 1, y: 2 }) { return 1; }\n"
+        "  if (Pt{ x: 1, y: 2 }) == (Pt{ x: 2, y: 2 }) { return 2; }\n"
+        "  if (Unit{ }) != (Unit{ }) { return 3; }\n"
+        "  return 5;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 5);
+}
+
 static Test tests[] = {
     { "hello", hello },
     { "exit_codes", exit_codes },
@@ -1200,6 +1338,7 @@ static Test tests[] = {
     { "control_shapes", control_shapes },
     { "structs_and_rc", structs_and_rc },
     { "enums_and_match", enums_and_match },
+    { "comparison_layer", comparison_layer },
     { "int_width_law", int_width_law },
     { "strings_and_slices", strings_and_slices },
     { "closures_and_calls", closures_and_calls },
