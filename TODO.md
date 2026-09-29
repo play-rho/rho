@@ -693,6 +693,19 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-09-29 (B7.3 part 2 — format()): the prelude `format` anchor
+  joins printf/eprintf (declared in the prelude with a literal body;
+  regenerated through tools/embed_prelude.py). The kernel gained the
+  sprint twins of the text printers (print_i64/u64, fmt_digits,
+  print_f64 built twice — sprint mode swaps every fd_write tail for
+  a returned (ptr,len) scratch pair; the specials return their
+  scratch/pool pairs directly) and k.sb_cat, a string-builder append
+  that grows with headroom through k.append and retires the old
+  block when it moves. emit_str.c walks the fmt like printf but
+  cats each segment into the builder; the value is the block pair.
+  1318 checks green (format over every text kind, compose-into-
+  concat, the exact float digits through the builder).
+
 - 2026-09-29 (B7.3 part 1 — strings & slices as counted values):
   string/slice values are (data_ptr, len) pairs over counted blocks
   (header at data-24: rc/wrc/walker/size/len/cap); literals stay in

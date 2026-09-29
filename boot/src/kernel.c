@@ -18,7 +18,8 @@ KernelIds k_ids;
 
 typedef struct {
     u32 class_of, panic, fd_write, proc_exit, alloc, retain, release;
-    u32 buf_alloc, buf_fill, strcat2;
+    u32 buf_alloc, buf_fill, strcat2, append, srelease;
+    u32 fmt_digits_sprint;
     // float-text helpers (the k.f64 context)
     u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero, fmt_digits;
     // drop-walker dispatch (B7.1): the (i32)->() call_indirect type
@@ -474,11 +475,16 @@ static void build_panic(KFn *f, KCtx ctx) {
 // then one fd_write. Total on MIN: after the (wrapping) negation MIN
 // stays negative, and the digit loop works on the negative value —
 // digits come out as |v % 10| while v /= 10 truncates toward zero.
-static void build_print_i64(KFn *f, KCtx ctx) {
+static void build_print_i64(KFn *f, KCtx ctx, bool sprint) {
     (void)ctx;
     f->nparams = 2;
-    f->params[0] = VT_I32;   // fd
+    f->params[0] = VT_I32;   // fd (unused in sprint mode)
     f->params[1] = VT_I64;   // v
+    f->nresults = sprint ? 2 : 0;
+    if (sprint) {
+        f->results[0] = VT_I32;
+        f->results[1] = VT_I32;
+    }
     f->n = 0;
     f->nlocals = 5;
     f->locals[0] = VT_I64;   // local 2: v (stays <= 0 once negated)
@@ -524,8 +530,16 @@ static void build_print_i64(KFn *f, KCtx ctx) {
     k(f, OP_LOCAL_GET, 4); k(f, OP_I32_WRAP_I64, 0);
     k(f, OP_I32_CONST, 45); k(f, OP_I32_STORE8, 0);
     k(f, OP_END, 0);
-    // iovec at 1792 = (cursor, 1300-cursor); one write
+    // iovec at 1792 = (cursor, 1300-cursor); one write — or the
+    // sprint form returns the scratch (ptr, len) pair
     k(f, OP_LOCAL_GET, 4); k(f, OP_LOCAL_SET, 6);
+    if (sprint) {
+        k(f, OP_LOCAL_GET, 6); k(f, OP_I32_WRAP_I64, 0);
+        k(f, OP_I32_CONST, 1280 + 20);
+        k(f, OP_LOCAL_GET, 6); k(f, OP_I32_WRAP_I64, 0);
+        k(f, OP_I32_SUB, 0);
+        return;
+    }
     k(f, OP_I32_CONST, 1792);
     k(f, OP_LOCAL_GET, 6); k(f, OP_I32_WRAP_I64, 0); k(f, OP_I32_STORE, 0);
     k(f, OP_I32_CONST, 1796);
@@ -538,11 +552,16 @@ static void build_print_i64(KFn *f, KCtx ctx) {
 }
 
 // print_u64(fd, bits): unsigned decimal — the same loop over div_u.
-static void build_print_u64(KFn *f, KCtx ctx) {
+static void build_print_u64(KFn *f, KCtx ctx, bool sprint) {
     (void)ctx;
     f->nparams = 2;
-    f->params[0] = VT_I32;
+    f->params[0] = VT_I32;   // fd (unused in sprint mode)
     f->params[1] = VT_I64;
+    f->nresults = sprint ? 2 : 0;
+    if (sprint) {
+        f->results[0] = VT_I32;
+        f->results[1] = VT_I32;
+    }
     f->n = 0;
     f->nlocals = 4;
     f->locals[0] = VT_I64;   // local 2: v
@@ -566,6 +585,13 @@ static void build_print_u64(KFn *f, KCtx ctx) {
     k(f, OP_BR_IF, 0);
     k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, 3); k(f, OP_LOCAL_SET, 5);
+    if (sprint) {
+        k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
+        k(f, OP_I32_CONST, 1280 + 20);
+        k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
+        k(f, OP_I32_SUB, 0);
+        return;
+    }
     k(f, OP_I32_CONST, 1792);
     k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0); k(f, OP_I32_STORE, 0);
     k(f, OP_I32_CONST, 1796);
@@ -873,8 +899,13 @@ static void build_bn_is_zero(KFn *f) {
 // fmt_f64_digits(fd, n, X, sign): text from the digit scratch into the
 // number buffer; exp10 = X-1; fixed notation in [-4, 21), else
 // scientific. Integral values keep a trailing ".0".
-static void build_fmt_f64_digits(KFn *f, KCtx ctx) {
+static void build_fmt_f64_digits(KFn *f, KCtx ctx, bool sprint) {
     f->nparams = 4;
+    f->nresults = sprint ? 2 : 0;
+    if (sprint) {
+        f->results[0] = VT_I32;
+        f->results[1] = VT_I32;
+    }
     f->params[0] = VT_I32;   // fd
     f->params[1] = VT_I32;   // n (significant digits)
     f->params[2] = VT_I32;   // X (integer-part digit count)
@@ -1000,7 +1031,12 @@ static void build_fmt_f64_digits(KFn *f, KCtx ctx) {
     k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_SET, 4);
     k(f, OP_END, 0);   // IF(fixed) vs scientific
-    // iovec + one write
+    // iovec + one write — or the sprint form returns the (ptr, len)
+    if (sprint) {
+        k(f, OP_I32_CONST, 1280);
+        k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 1280); k(f, OP_I32_SUB, 0);
+        return;
+    }
     k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1280); k(f, OP_I32_STORE, 0);
     k(f, OP_I32_CONST, 1796);
     k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 1280); k(f, OP_I32_SUB, 0);
@@ -1033,10 +1069,15 @@ static void build_fmt_f64_digits(KFn *f, KCtx ctx) {
 } while (0)
 
 // print_f64(fd, v): exact text of v, one fd_write.
-static void build_print_f64(KFn *f, KCtx ctx) {
+static void build_print_f64(KFn *f, KCtx ctx, bool sprint) {
     f->nparams = 2;
-    f->params[0] = VT_I32;
+    f->params[0] = VT_I32;   // fd (unused in sprint mode)
     f->params[1] = VT_F64;
+    f->nresults = sprint ? 2 : 0;
+    if (sprint) {
+        f->results[0] = VT_I32;
+        f->results[1] = VT_I32;
+    }
     f->n = 0;
     f->nlocals = 11;
     f->locals[0] = VT_I64;   // 2: bits
@@ -1068,11 +1109,16 @@ static void build_print_f64(KFn *f, KCtx ctx) {
         k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, 'n'); k(f, OP_I32_STORE8, 0);
         k(f, OP_I32_CONST, 1281); k(f, OP_I32_CONST, 'a'); k(f, OP_I32_STORE8, 0);
         k(f, OP_I32_CONST, 1282); k(f, OP_I32_CONST, 'n'); k(f, OP_I32_STORE8, 0);
+        if (sprint) {
+            k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, 3);
+            k(f, OP_RETURN, 0);
+        } else {
         k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1280); k(f, OP_I32_STORE, 0);
         k(f, OP_I32_CONST, 1796); k(f, OP_I32_CONST, 3); k(f, OP_I32_STORE, 0);
         k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1);
         k(f, OP_I32_CONST, 1800); k(f, OP_CALL, ctx.fd_write); k(f, OP_DROP, 0);
         k(f, OP_RETURN, 0);
+        }
         k(f, OP_END, 0);
         // inf: "inf" at 1281..1283, '-' at 1280 when signed
         k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
@@ -1085,6 +1131,19 @@ static void build_print_f64(KFn *f, KCtx ctx) {
         k(f, OP_I32_CONST, 1283); k(f, OP_I32_CONST, 'f'); k(f, OP_I32_STORE8, 0);
         // ptr = signed ? 1280 : 1281; len = signed ? 4 : 3
         // (address first, then the value — i32.store pops [addr, value])
+        if (sprint) {
+            k(f, OP_I32_CONST, 1280);
+            k(f, OP_I32_CONST, 1281);
+            k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0);
+            k(f, OP_I64_LT_S, 0);
+            k(f, OP_SELECT, 0);
+            k(f, OP_I32_CONST, 4);
+            k(f, OP_I32_CONST, 3);
+            k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0);
+            k(f, OP_I64_LT_S, 0);
+            k(f, OP_SELECT, 0);
+            k(f, OP_RETURN, 0);
+        }
         k(f, OP_I32_CONST, 1792);
         k(f, OP_I32_CONST, 1280);
         k(f, OP_I32_CONST, 1281);
@@ -1111,14 +1170,28 @@ static void build_print_f64(KFn *f, KCtx ctx) {
     k_v(f, OP_IF);
     k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, '-'); k(f, OP_I32_STORE8, 0);
     k(f, OP_I32_CONST, 1281); k(f, OP_I32_CONST, '0'); k(f, OP_I32_STORE8, 0);
-    k(f, OP_I32_CONST, 1796); k(f, OP_I32_CONST, 2); k(f, OP_I32_STORE, 0);
     k(f, OP_ELSE, 0);
-    k(f, OP_I32_CONST, 1796); k(f, OP_I32_CONST, 1); k(f, OP_I32_STORE, 0);
+    k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, '0'); k(f, OP_I32_STORE8, 0);
     k(f, OP_END, 0);
+    if (sprint) {   // (1280, neg ? 2 : 1)
+        k(f, OP_I32_CONST, 1280);
+        k(f, OP_I32_CONST, 2);
+        k(f, OP_I32_CONST, 1);
+        k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+        k(f, OP_SELECT, 0);
+        k(f, OP_RETURN, 0);
+    } else {
     k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1280); k(f, OP_I32_STORE, 0);
+    k(f, OP_I32_CONST, 1796);
+    k(f, OP_I32_CONST, 2);
+    k(f, OP_I32_CONST, 1);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+    k(f, OP_SELECT, 0);
+    k(f, OP_I32_STORE, 0);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1);
     k(f, OP_I32_CONST, 1800); k(f, OP_CALL, ctx.fd_write); k(f, OP_DROP, 0);
     k(f, OP_RETURN, 0);
+    }
     k(f, OP_END, 0);
     // decompose: sign, m, E
     k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
@@ -1264,11 +1337,12 @@ static void build_print_f64(KFn *f, KCtx ctx) {
     k(f, OP_LOCAL_SET, 8);
     k(f, OP_BR, 0);
     K_END_BLOCK_LOOP(f);
-    // format + write
-    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 8);
+    // format + write (the sprint tail returns the digits fn's pair)
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_LOCAL_GET, 8);
     k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
     k(f, OP_LOCAL_GET, 9);
-    k(f, OP_CALL, ctx.fmt_digits);
+    k(f, OP_CALL, sprint ? ctx.fmt_digits_sprint : ctx.fmt_digits);
 }
 
 // ---- string primitives ------------------------------------------------------------------
@@ -1515,6 +1589,33 @@ static void build_srelease(KFn *f, KCtx ctx) {
     k(f, OP_END, 0);
 }
 
+// k_sb_cat(sb, p, l) -> sb: append bytes to a string-builder block;
+// when the append moved, the old block releases here (its rc was 1
+// — the caller's builder handle).
+static void build_sb_cat(KFn *f, KCtx ctx) {
+    f->nparams = 3;
+    for (int i = 0; i < 3; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    // r = append(sb, mem[sb-8], p, l)
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD();
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 2);
+    k(f, OP_CALL, ctx.append);
+    // if r != sb's block survived: r == sb keeps; else srelease(sb)
+    k(f, OP_LOCAL_TEE, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_EQ, 0);
+    k(f, OP_I32_EQZ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_CALL, ctx.srelease);
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 0);
+}
+
 // ---- install ------------------------------------------------------------------------------
 
 u32 kernel_install(WModule *m, u32 nwalkers) {
@@ -1604,11 +1705,11 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     u32 wrelease = k_emit(m, &f, "k.wrelease");
 
     memset(&f, 0, sizeof f);
-    build_print_i64(&f, ctx);
+    build_print_i64(&f, ctx, false);
     u32 print_i64 = k_emit(m, &f, "k.print_i64");
 
     memset(&f, 0, sizeof f);
-    build_print_u64(&f, ctx);
+    build_print_u64(&f, ctx, false);
     u32 print_u64 = k_emit(m, &f, "k.print_u64");
 
     // the float-text helpers, then the formatter, then print_f64
@@ -1631,7 +1732,7 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     build_bn_is_zero(&f);
     ctx.bn_is_zero = k_emit(m, &f, "k.bn_is_zero");
     memset(&f, 0, sizeof f);
-    build_fmt_f64_digits(&f, ctx);
+    build_fmt_f64_digits(&f, ctx, false);
     ctx.fmt_digits = k_emit(m, &f, "k.fmt_f64_digits");
 
     memset(&f, 0, sizeof f);
@@ -1651,6 +1752,7 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     memset(&f, 0, sizeof f);
     build_append(&f, ctx);
     u32 append = k_emit(m, &f, "k.append");
+    ctx.append = append;
     memset(&f, 0, sizeof f);
     build_slice_copy(&f, ctx);
     u32 slice_copy = k_emit(m, &f, "k.slice_copy");
@@ -1660,10 +1762,28 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     memset(&f, 0, sizeof f);
     build_srelease(&f, ctx);
     u32 srelease = k_emit(m, &f, "k.srelease");
+    ctx.srelease = srelease;
+    memset(&f, 0, sizeof f);
+    build_sb_cat(&f, ctx);
+    u32 sb_cat = k_emit(m, &f, "k.sb_cat");
 
     memset(&f, 0, sizeof f);
-    build_print_f64(&f, ctx);
+    build_print_f64(&f, ctx, false);
     u32 print_f64 = k_emit(m, &f, "k.print_f64");
+
+    // the sprint family (format's value-producing twins) + sb_cat
+    memset(&f, 0, sizeof f);
+    build_print_i64(&f, ctx, true);
+    u32 sprint_i64 = k_emit(m, &f, "k.sprint_i64");
+    memset(&f, 0, sizeof f);
+    build_print_u64(&f, ctx, true);
+    u32 sprint_u64 = k_emit(m, &f, "k.sprint_u64");
+    memset(&f, 0, sizeof f);
+    build_fmt_f64_digits(&f, ctx, true);
+    ctx.fmt_digits_sprint = k_emit(m, &f, "k.fmt_digits_sprint");
+    memset(&f, 0, sizeof f);
+    build_print_f64(&f, ctx, true);
+    u32 sprint_f64 = k_emit(m, &f, "k.sprint_f64");
 
     // exports for testing (the program's own exports join later);
     // the memory export is a WASI command requirement (runtimes
@@ -1676,6 +1796,8 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
         { "strequal", strequal }, { "strcat2", ctx.strcat2 },
         { "append", append }, { "slice_copy", slice_copy },
         { "sretain", sretain }, { "srelease", srelease },
+        { "sprint_i64", sprint_i64 }, { "sprint_u64", sprint_u64 },
+        { "sprint_f64", sprint_f64 }, { "sb_cat", sb_cat },
     };
     for (usize i = 0; i < sizeof exps / sizeof exps[0]; i++) {
         WExport e = { .kind = EXP_FUNC, .name = exps[i].name, .idx = exps[i].idx };
@@ -1707,6 +1829,10 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     k_ids.slice_copy = slice_copy;
     k_ids.sretain = sretain;
     k_ids.srelease = srelease;
+    k_ids.sprint_i64 = sprint_i64;
+    k_ids.sprint_u64 = sprint_u64;
+    k_ids.sprint_f64 = sprint_f64;
+    k_ids.sb_cat = sb_cat;
     k_ids.n = (u32)ALEN(m->funcs);
     return k_ids.n;
 }

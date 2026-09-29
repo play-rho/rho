@@ -36,3 +36,8 @@ fn assert_eq[T: Eq](a: T, b: T) {
 }
 
 fn printf(s: string, rest: string...) { }
+
+fn format(s: string, rest: string...) -> string {
+  // an anchor: call sites desugar to the builder walk (B7.3)
+  return "";
+}

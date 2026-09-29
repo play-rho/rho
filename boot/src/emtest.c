@@ -941,6 +941,33 @@ static void strings_and_slices(void) {
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 0);
     t_eq_str(out, "ab 3\n");
+    // format(): every text kind renders into a string VALUE
+    code = run_prog(
+        "fn main() {\n"
+        "  let s = format(\"{} and {} = {} plus {} {}\\n\", 1, -2, 3.5, \"str\", true);\n"
+        "  printf(\"{}\", s);\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "1 and -2 = 3.5 plus str true\n");
+    // format composes: builder results feed further concatenation
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let a = format(\"x{}y\", 7);\n"
+        "  let b = \"[\" + a + \"]\";\n"
+        "  if len(a) == 3 && a == \"x7y\" && b == \"[x7y]\" { return 8; }\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 8);
+    // format across the float surface (exact rational digits)
+    code = run_prog(
+        "fn main() {\n"
+        "  printf(\"|{}|{}|{}|\\n\", format(\"{}\", 0.1),"
+        " format(\"{}\", 1e30 as f64), format(\"{}\", 0.0 / 0.0));\n"
+        "  return;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out, "|0.10000000000000001|1e30|nan|\n");
 }
 
 static void build_determinism(void) {

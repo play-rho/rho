@@ -679,8 +679,13 @@ static void emit_call(Em *em, Node *n) {
         em->bad = true;
         return;
     }
-    // the printf family desugars (prelude anchors, never emitted)
+    // the printf family desugars (prelude anchors, never emitted);
+    // format builds a string value instead of writing
     if (map_get(em->anchors, ptr_key(fn))) {
+        if (sym_eq(fn->u.fn.name, intern("format"))) {
+            emit_format(em, n);
+            return;
+        }
         bool epr = sym_eq(fn->u.fn.name, intern("eprintf"));
         emit_printf(em, n, epr);
         return;
@@ -1508,7 +1513,8 @@ WModule *emit_program(ModGraph *g) {
             usize np = ALEN(d->u.fn.params);
             if (np > 0 && d->u.fn.params[np - 1].variadic
                 && (sym_eq(d->u.fn.name, intern("printf"))
-                    || sym_eq(d->u.fn.name, intern("eprintf")))) {
+                    || sym_eq(d->u.fn.name, intern("eprintf"))
+                    || sym_eq(d->u.fn.name, intern("format")))) {
                 map_put(em.anchors, ptr_key(d), (void *)(uintptr_t)1);
                 continue;
             }

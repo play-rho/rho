@@ -87,7 +87,8 @@ static bool is_printf_anchor(Ck *c, Overload *ov) {
     return ov->home == c->prelude && !fn->u.fn.owner.id && np > 0
         && fn->u.fn.params[np - 1].variadic
         && (sym_eq(fn->u.fn.name, intern("printf"))
-            || sym_eq(fn->u.fn.name, intern("eprintf")));
+            || sym_eq(fn->u.fn.name, intern("eprintf"))
+            || sym_eq(fn->u.fn.name, intern("format")));
 }
 
 // Exact-match-unique over candidates; zero or many is the error.

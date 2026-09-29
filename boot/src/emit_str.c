@@ -540,3 +540,136 @@ void emit_index_store_target(Em *em, Node *lhs) {
     e(em, elem_store(el), 0);
     emit_value_release(em, st, b);
 }
+
+// format(fmt, args...) -> string: the printf walk over a string
+// builder — literal runs and value text append through k.sb_cat
+// (in place when the builder block has slack, grown with headroom
+// otherwise); numbers and floats render through the sprint family.
+void emit_format(Em *em, Node *call) {
+    Node **args = call->kind == ND_CALL ? call->u.call.args
+                                        : call->u.method.args;
+    Node *fmt = args[0];
+    // sb = buf_alloc(0, 64): a builder block with slack to start
+    e(em, OP_I32_CONST, 0);
+    e(em, OP_I32_CONST, 64);
+    e(em, OP_CALL, k_ids.buf_alloc);
+    u32 sb = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, sb);
+
+    const char *s = fmt->u.lit.sval;
+    usize slen = fmt->u.lit.slen, seg = 0, ai = 1;
+    while (seg < slen) {
+        if (seg + 1 < slen && s[seg] == '{' && s[seg + 1] == '}') {
+            Node *arg = args[ai++];
+            Sem *as = sem_of(arg);
+            Ty *at = as ? as->ty : NULL;
+            switch (at ? at->kind : TY_ERR) {
+            case TY_BOOL: {
+                emit_expr(em, arg);   // the bool's value picks the text
+                ebtv(em, OP_IF);
+                frame_open(em, 2, SYM_NONE);
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST, POOL_BASE + pool_add(em, "true", 4));
+                e(em, OP_I32_CONST, 4);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                e(em, OP_ELSE, 0);
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST, POOL_BASE + pool_add(em, "false", 5));
+                e(em, OP_I32_CONST, 5);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                e(em, OP_END, 0);
+                frame_close(em);
+                break;
+            }
+            case TY_I8: case TY_I16: case TY_I32:
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST, 0);
+                emit_expr(em, arg);
+                e(em, OP_I64_EXTEND_I32_S, 0);
+                e(em, OP_CALL, k_ids.sprint_i64);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                break;
+            case TY_I64:
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST, 0);
+                emit_expr(em, arg);
+                e(em, OP_CALL, k_ids.sprint_i64);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                break;
+            case TY_U8: case TY_U16: case TY_U32: case TY_USIZE:
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST, 0);
+                emit_expr(em, arg);
+                e(em, OP_I64_EXTEND_I32_U, 0);
+                e(em, OP_CALL, k_ids.sprint_u64);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                break;
+            case TY_U64:
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST, 0);
+                emit_expr(em, arg);
+                e(em, OP_CALL, k_ids.sprint_u64);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                break;
+            case TY_F64:
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST, 0);
+                emit_expr(em, arg);
+                e(em, OP_CALL, k_ids.sprint_f64);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                break;
+            case TY_F32:
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST, 0);
+                emit_expr(em, arg);
+                e(em, OP_F64_PROMOTE_F32, 0);
+                e(em, OP_CALL, k_ids.sprint_f64);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                break;
+            case TY_STRING: {
+                emit_expr(em, arg);
+                u32 b = new_slots_for(em, at);
+                emit_store_local(em, b, at);
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_LOCAL_GET, b);
+                e(em, OP_LOCAL_GET, b + 1);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                e(em, OP_LOCAL_GET, b);
+                e(em, OP_CALL, k_ids.srelease);   // the arg's +1
+                break;
+            }
+            default:
+                diag_err(arg->span, "a '{}' argument must be printable");
+                em->bad = true;
+                break;
+            }
+            seg += 2;
+            continue;
+        }
+        // a literal run up to the next '{}'
+        usize start = seg;
+        while (seg < slen
+               && !(seg + 1 < slen && s[seg] == '{' && s[seg + 1] == '}'))
+            seg++;
+        e(em, OP_LOCAL_GET, sb);
+        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, s + start, seg - start));
+        e(em, OP_I32_CONST, seg - start);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sb);
+    }
+    // the value: (sb, len@sb-8) — one +1 held by the block
+    e(em, OP_LOCAL_GET, sb);
+    e(em, OP_LOCAL_GET, sb);
+    e(em, OP_I32_CONST, 8);
+    e(em, OP_I32_SUB, 0);
+    e(em, OP_I32_LOAD, 0);
+}

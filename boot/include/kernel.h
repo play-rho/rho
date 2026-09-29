@@ -61,6 +61,7 @@ typedef struct KernelIds {
     u32 panic, print_i64, print_u64, print_f64;
     u32 strequal, strcat2;
     u32 buf_alloc, buf_fill, append, slice_copy, sretain, srelease;
+    u32 sprint_i64, sprint_u64, sprint_f64, sb_cat;
     u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero;
     u32 n;
 } KernelIds;

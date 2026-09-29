@@ -116,6 +116,7 @@ void emit_make(Em *em, Node *n);
 void emit_slice_lit(Em *em, Node *n);
 void emit_pair_eq(Em *em, Node *n, bool ne);
 void emit_concat(Em *em, Node *n);
+void emit_format(Em *em, Node *call);
 void emit_append_stmt(Em *em, Local *loc, Node *tail);
 void emit_index_store(Em *em, Node *lhs, Node *rhs);
 void emit_index_store_target(Em *em, Node *lhs);

@@ -43,4 +43,9 @@ const char PRELUDE_SRC[] =
     "}\n"
     "\n"
     "fn printf(s: string, rest: string...) { }\n"
+    "\n"
+    "fn format(s: string, rest: string...) -> string {\n"
+    "  // an anchor: call sites desugar to the builder walk (B7.3)\n"
+    "  return \"\";\n"
+    "}\n"
    ;
