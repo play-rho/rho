@@ -17,7 +17,7 @@ KernelIds k_ids;
 #define KMAX 512
 
 typedef struct {
-    u32 class_of, panic, fd_write, proc_exit;
+    u32 class_of, panic, fd_write, proc_exit, alloc;
 } KCtx;
 
 typedef struct {
@@ -488,6 +488,109 @@ static void build_print_f64(KFn *f) {
     // shortest-round-trip float printer lands with B6.3's printf work
 }
 
+
+// ---- string primitives ------------------------------------------------------------------
+
+// k_strequal(a_ptr, a_len, b_ptr, b_len) -> i32: content equality.
+static void build_strequal(KFn *f) {
+    f->nparams = 4;
+    for (int i = 0; i < 4; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 4;
+    for (int i = 0; i < 4; i++) f->locals[i] = VT_I32;
+    // local4? indices: params 0-3; locals 4-7 (i, ca, cb)
+    // (params ARE locals 0..3; extra locals 4,5)
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;   // 4: i
+    f->locals[1] = VT_I32;   // 5: scratch
+    // lengths differ -> 0
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3);
+    k(f, OP_I32_NE, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, 0); k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    // i = 0
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 4);
+    // loop { block { if i >= len break; if a[i] != b[i] return 0; i++ ; continue } }
+    k_v(f, OP_LOOP);
+    k_v(f, OP_BLOCK);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I32_GE_S, 0); k(f, OP_BR_IF, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0);
+    k(f, OP_I32_NE, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, 0); k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_BR, 1);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    k(f, OP_I32_CONST, 1);
+}
+
+// k_strcat(a_ptr, a_len, b_ptr, b_len, out_len_ptr) -> block ptr:
+// a fresh block [len: u32][bytes...].
+static void build_strcat(KFn *f, KCtx ctx) {
+    f->nparams = 5;
+    for (int i = 0; i < 5; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 3;
+    for (int i = 0; i < 3; i++) f->locals[i] = VT_I32;
+    // local5: block, local6: i
+    // block = alloc(4 + alen + blen)
+    k(f, OP_I32_CONST, 4);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+    k(f, OP_CALL, ctx.alloc); k(f, OP_LOCAL_SET, 5);
+    // mem[block] = alen + blen; *out_len = same
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_STORE, 0);
+    k(f, OP_LOCAL_GET, 4);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_STORE, 0);
+    // copy a: i = 0
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 6);
+    k_v(f, OP_LOOP);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_LT_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 6);
+    k(f, OP_BR, 1);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    // copy b at 4 + alen
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 6);
+    k_v(f, OP_LOOP);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_LT_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 6);
+    k(f, OP_BR, 1);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 5);
+}
+
 // ---- install ------------------------------------------------------------------------------
 
 u32 kernel_install(WModule *m) {
@@ -549,6 +652,7 @@ u32 kernel_install(WModule *m) {
     memset(&f, 0, sizeof f);
     build_retain(&f);
     u32 retain = k_emit(m, &f, "k.retain");
+    ctx.alloc = alloc;
 
     memset(&f, 0, sizeof f);
     build_release(&f, ctx);
@@ -567,6 +671,14 @@ u32 kernel_install(WModule *m) {
     u32 print_i64 = k_emit(m, &f, "k.print_i64");
 
     memset(&f, 0, sizeof f);
+    build_strequal(&f);
+    u32 strequal = k_emit(m, &f, "k.strequal");
+
+    memset(&f, 0, sizeof f);
+    build_strcat(&f, ctx);
+    u32 strcat = k_emit(m, &f, "k.strcat");
+
+    memset(&f, 0, sizeof f);
     build_print_f64(&f);
     u32 print_f64 = k_emit(m, &f, "k.print_f64");
 
@@ -575,6 +687,7 @@ u32 kernel_install(WModule *m) {
         { "alloc", alloc }, { "retain", retain }, { "release", release },
         { "wretain", wretain }, { "wrelease", wrelease }, { "panic", panic },
         { "print_i64", print_i64 }, { "print_f64", print_f64 },
+        { "strequal", strequal }, { "strcat", strcat },
     };
     for (usize i = 0; i < sizeof exps / sizeof exps[0]; i++) {
         WExport e = { .kind = EXP_FUNC, .name = exps[i].name, .idx = exps[i].idx };
@@ -589,6 +702,8 @@ u32 kernel_install(WModule *m) {
     k_ids.panic = panic;
     k_ids.print_i64 = print_i64;
     k_ids.print_f64 = print_f64;
+    k_ids.strequal = strequal;
+    k_ids.strcat = strcat;
     k_ids.n = (u32)ALEN(m->funcs);
     return k_ids.n;
 }

@@ -80,6 +80,7 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_BR_TABLE: return 0x0E;
     case OP_RETURN: return 0x0F;
     case OP_CALL: return 0x10;
+    case OP_CALL_INDIRECT: return 0x11;
     case OP_DROP: return 0x1A;
     case OP_SELECT: return 0x1B;
     case OP_LOCAL_GET: return 0x20;
@@ -194,6 +195,10 @@ static void write_instr(WBuf *b, WInstr *in) {
     case OP_BR: case OP_BR_IF:
         wbuf_leb(b, in->imm);
         break;
+    case OP_CALL_INDIRECT:
+        wbuf_leb(b, in->imm);   // type index
+        wbuf_u8(b, 0x00);       // table 0
+        break;
     case OP_BR_TABLE: {
         wbuf_leb(b, in->imm);
         for (usize i = 0; i <= in->imm; i++)
@@ -286,6 +291,19 @@ WBuf *wasm_write(WModule *m) {
         write_section(out, 3, &s);
     }
 
+    // table section (one funcref table sized by the elem segments)
+    usize table_size = 0;
+    for (usize i = 0; i < ALEN(m->elems); i++)
+        table_size += ALEN(m->elems[i].func_idxs);
+    if (table_size) {
+        WBuf s = {0};
+        wbuf_leb(&s, 1);
+        wbuf_u8(&s, 0x70);   // funcref
+        wbuf_u8(&s, 0x00);   // no max
+        wbuf_leb(&s, table_size);
+        write_section(out, 4, &s);
+    }
+
     // memory section (one memory, min pages)
     if (m->mem_min) {
         WBuf s = {0};
@@ -323,6 +341,24 @@ WBuf *wasm_write(WModule *m) {
             wbuf_leb(&s, m->exports[i].idx);
         }
         write_section(out, 7, &s);
+    }
+
+    // elem section (active, table 0, offset 0, in order)
+    if (table_size) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->elems));
+        u32 elem_off = 0;
+        for (usize i = 0; i < ALEN(m->elems); i++) {
+            wbuf_u8(&s, 0x00);   // active
+            wbuf_u8(&s, 0x41);   // i32.const
+            wbuf_leb_s(&s, (i64)(i32)elem_off);
+            wbuf_u8(&s, 0x0B);
+            wbuf_leb(&s, ALEN(m->elems[i].func_idxs));
+            for (usize k = 0; k < ALEN(m->elems[i].func_idxs); k++)
+                wbuf_leb(&s, m->elems[i].func_idxs[k]);
+            elem_off += (u32)ALEN(m->elems[i].func_idxs);
+        }
+        write_section(out, 9, &s);
     }
 
     // code section

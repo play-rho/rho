@@ -157,21 +157,49 @@ ModSyms *ck_syms_of(Ck *c, Module *m) {
 // ---- the prelude -----------------------------------------------------------------
 
 static Module *load_prelude(Ck *c) {
-    const char *std = mods_std_dir();   // "<exe dir>/../std"
-    if (!std) return NULL;
-    const char *root = mod_dir_of(std); // the repo/build root
-    const char *path = arena_sprintf(g_ar, "%s/boot/prelude/prelude.rho", root);
+    // the prelude is embedded in the binary (B6.2): ordinary rho
+    // source, compiled like user code — never a disk dependency
+    extern const char PRELUDE_SRC[];
     Module *m = arena_alloc(g_ar, sizeof *m, 16);
     memset(m, 0, sizeof *m);
-    m->path = path;
-    m->dir = mod_dir_of(path);
+    m->path = "<prelude>";
+    m->dir = "<prelude>";
     m->name = intern("prelude");
     m->items = map_new();
     m->imports = map_new();
     m->reexports = map_new();
-    if (!mod_load_file_into(m)) {
+    char *norm = lex_normalize(PRELUDE_SRC);
+    if (!norm) {
         c->ok = false;
         return NULL;
+    }
+    diag_register_file("<prelude>", norm);
+    Token *toks = NULL;
+    if (!lex("<prelude>", norm, &toks, NULL)) {
+        c->ok = false;
+        return NULL;
+    }
+    // parse through the shared file walker: build a one-module ParsedFile
+    ParsedFile *pf = parse_file("<prelude>", norm);
+    m->pf = pf;
+    if (!pf->ok) {
+        c->ok = false;
+        return NULL;
+    }
+    for (usize i = 0; i < ALEN(pf->decls); i++) {
+        Node *d = pf->decls[i];
+        Sym name = SYM_NONE;
+        switch (d->kind) {
+        case ND_FN: name = d->u.fn.name; break;
+        case ND_STRUCT: name = d->u.struct_.name; break;
+        case ND_ENUM: name = d->u.enum_.name; break;
+        case ND_TRAIT: name = d->u.trait_.name; break;
+        case ND_CONST: case ND_STATIC: case ND_EXTERN:
+            name = d->u.konst.name; break;
+        default: continue;
+        }
+        const char *key = sym_str(name);
+        if (!map_get(m->items, key)) map_put(m->items, key, d);
     }
     m->load_state = 2;
     return m;

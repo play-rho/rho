@@ -220,12 +220,69 @@ static void decimal_printer(void) {
     t_eq_i64((i64)(i32)(u32)run_one(ld, "t_dig", a7, 2), '0');
 }
 
+
+// ---- string primitives ----------------------------------------------------------------
+
+static void string_prims(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    kernel_install(m);
+    // peek/load helpers + a scenario:
+    // data "foo" at 4096, "fo" at 4100, "o" at 4104
+    // 1) strequal(4096,3,4096,3) == 1; strequal(4096,3,4100,2) == 0;
+    //    strequal(4096,2,4100,2) == 1 (prefix equal, same len)
+    // 2) strcat(4096,3,4104,1,&len) -> block; read len == 4 and byte
+    //    at block+4+3 == 'o'
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 3);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 3);
+        s(&q, OP_CALL, k_ids.strequal);
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 3);
+        s(&q, OP_I32_CONST, 4100); s(&q, OP_I32_CONST, 2);
+        s(&q, OP_CALL, k_ids.strequal);
+        s(&q, OP_I32_EQZ, 0);
+        s(&q, OP_I32_CONST, 1); s(&q, OP_I32_SHL, 0);
+        s(&q, OP_I32_ADD, 0);
+        // strcat into local 1; len -> local 2
+        s(&q, OP_I32_CONST, 4096); s(&q, OP_I32_CONST, 3);
+        s(&q, OP_I32_CONST, 4104); s(&q, OP_I32_CONST, 1);
+        s(&q, OP_I32_CONST, 3000);
+        s(&q, OP_CALL, k_ids.strcat); s(&q, OP_LOCAL_SET, 1);
+        s(&q, OP_I32_CONST, 3000); s(&q, OP_I32_LOAD, 0); s(&q, OP_LOCAL_SET, 2);
+        // len == 4 -> bit 2
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_CONST, 4); s(&q, OP_I32_EQ, 0);
+        s(&q, OP_I32_CONST, 4); s(&q, OP_I32_MUL, 0); s(&q, OP_I32_ADD, 0);
+        // byte at block+4+3 == 'o' -> bit 3
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 7); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_LOAD8_U, 0);
+        s(&q, OP_I32_CONST, 'o'); s(&q, OP_I32_EQ, 0);
+        s(&q, OP_I32_CONST, 8); s(&q, OP_I32_MUL, 0); s(&q, OP_I32_ADD, 0);
+        add_test_fn(m, "scenario", &q, 0, 3);
+    }
+    const char *foo = "foo";
+    const char *fo = "fo";
+    WData d1 = { .bytes = (u8 *)foo, .len = 3, .offset = 4096 };
+    APUSH(m->data, d1);
+    WData d2 = { .bytes = (u8 *)fo, .len = 2, .offset = 4100 };
+    APUSH(m->data, d2);
+    WData d3 = { .bytes = (u8 *)(foo + 2), .len = 1, .offset = 4104 };
+    APUSH(m->data, d3);
+
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    T_CHECK(ld != NULL);
+    if (!ld) return;
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 15);
+}
+
 static Test tests[] = {
     { "alloc_basics", alloc_basics },
     { "retain_release_reuse", retain_release_reuse },
     { "weak_pinning", weak_pinning },
     { "panic_exit", panic_exit },
     { "decimal_printer", decimal_printer },
+    { "string_prims", string_prims },
     { 0, 0 },
 };
 

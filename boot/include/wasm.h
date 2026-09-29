@@ -22,7 +22,7 @@ typedef struct WType {
 
 typedef enum {
     OP_UNREACHABLE, OP_NOP, OP_BLOCK, OP_LOOP, OP_IF, OP_ELSE, OP_END,
-    OP_BR, OP_BR_IF, OP_BR_TABLE, OP_RETURN, OP_CALL,
+    OP_BR, OP_BR_IF, OP_BR_TABLE, OP_RETURN, OP_CALL, OP_CALL_INDIRECT,
     OP_DROP, OP_SELECT,
     OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_GLOBAL_GET, OP_GLOBAL_SET,
     OP_I32_CONST, OP_I64_CONST, OP_F32_CONST, OP_F64_CONST,
@@ -89,6 +89,10 @@ typedef struct WData {
     u32 offset;           // active at offset in memory 0
 } WData;
 
+typedef struct WElem {
+    u32 *func_idxs;       // table entries, in order
+} WElem;
+
 typedef struct WImport {
     const char *module, *name;   // "wasi_snapshot_preview1", "fd_write"...
     u32 typeidx;
@@ -101,6 +105,7 @@ typedef struct WModule {
     WGlobal *globals;
     WExport *exports;
     WData *data;
+    WElem *elems;         // element segments (table of func idxs)
     u32 mem_min;          // pages (64 KiB each)
     const char *name;     // module name for WAT
 } WModule;

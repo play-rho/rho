@@ -241,12 +241,87 @@ static void malformed_refused(void) {
     diag_reset();
 }
 
+// call_indirect through a table: a driver dispatches to dbl/tpl
+static void indirect_call(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    WType t;
+    memset(&t, 0, sizeof t);
+    vpush(&t.params, VT_I32);
+    vpush(&t.results, VT_I32);
+    APUSH(m->types, t);   // type 0: (i32) -> i32
+    WType t2;
+    memset(&t2, 0, sizeof t2);
+    vpush(&t2.params, VT_I32);
+    vpush(&t2.params, VT_I32);
+    vpush(&t2.results, VT_I32);
+    APUSH(m->types, t2);  // type 1: (i32, i32) -> i32  (driver)
+
+    WFunc dbl;
+    memset(&dbl, 0, sizeof dbl);
+    dbl.typeidx = 0; dbl.name = "dbl"; dbl.idx = 0;
+    {
+        WInstr xs[4] = { instr(OP_LOCAL_GET, 0), instr(OP_LOCAL_GET, 0),
+                         instr(OP_I32_ADD, 0), instr(OP_END, 0) };
+        for (usize k = 0; k < 4; k++) { WInstr w = xs[k]; APUSH(dbl.code, w); }
+    }
+    APUSH(m->funcs, dbl);   // func 0
+
+    WFunc tpl;
+    memset(&tpl, 0, sizeof tpl);
+    tpl.typeidx = 0; tpl.name = "tpl"; tpl.idx = 1;
+    {
+        WInstr xs[4] = { instr(OP_LOCAL_GET, 0), instr(OP_I32_CONST, 3),
+                         instr(OP_I32_MUL, 0), instr(OP_END, 0) };
+        for (usize k = 0; k < 4; k++) { WInstr w = xs[k]; APUSH(tpl.code, w); }
+    }
+    APUSH(m->funcs, tpl);   // func 1
+
+    // driver(value, which): value; which; call_indirect type 0
+    WFunc drv;
+    memset(&drv, 0, sizeof drv);
+    drv.typeidx = 1; drv.name = "dispatch"; drv.idx = 2;
+    {
+        WInstr xs[4] = { instr(OP_LOCAL_GET, 0), instr(OP_LOCAL_GET, 1),
+                         instr(OP_CALL_INDIRECT, 0), instr(OP_END, 0) };
+        for (usize k = 0; k < 4; k++) { WInstr w = xs[k]; APUSH(drv.code, w); }
+    }
+    APUSH(m->funcs, drv);   // func 2
+
+    WElem e;
+    memset(&e, 0, sizeof e);
+    {
+        u32 f1 = 0, f2 = 1;
+        APUSH(e.func_idxs, f1);
+        APUSH(e.func_idxs, f2);
+    }
+    APUSH(m->elems, e);
+
+    WExport ex = { .kind = EXP_FUNC, .name = "dispatch", .idx = 2 };
+    APUSH(m->exports, ex);
+
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    T_CHECK(ld != NULL);
+    if (!ld) return;
+    WRun run;
+    u64 a1[2] = { 21, 0 };
+    T_CHECK(wasm_run(ld, "dispatch", a1, 2, 1 << 20, &run));
+    if (run.nresults)
+        t_eq_i64((i64)(i32)(u32)run.results[0], 42);   // double
+    u64 a2[2] = { 14, 1 };
+    T_CHECK(wasm_run(ld, "dispatch", a2, 2, 1 << 20, &run));
+    if (run.nresults)
+        t_eq_i64((i64)(i32)(u32)run.results[0], 42);   // triple
+}
+
 static Test tests[] = {
     { "roundtrip_add", roundtrip_add },
     { "loop_factorial", loop_factorial },
     { "wasi_hello", wasi_hello },
     { "depth_cap", depth_cap },
     { "malformed_refused", malformed_refused },
+    { "indirect_call", indirect_call },
     { 0, 0 },
 };
 

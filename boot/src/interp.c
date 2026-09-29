@@ -99,6 +99,7 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0x0E: return OP_BR_TABLE;
     case 0x0F: return OP_RETURN;
     case 0x10: return OP_CALL;
+    case 0x11: return OP_CALL_INDIRECT;
     case 0x1A: return OP_DROP;
     case 0x1B: return OP_SELECT;
     case 0x20: return OP_LOCAL_GET;
@@ -218,6 +219,10 @@ static void rd_instrs(Rd *r, WInstr **out) {
         case OP_GLOBAL_SET:
             in.imm = rd_leb_u(r);
             break;
+        case OP_CALL_INDIRECT:
+            in.imm = rd_leb_u(r);   // type index
+            rd_u8(r);               // table byte
+            break;
         case OP_BR_TABLE: {
             u64 count = rd_leb_u(r);
             in.imm = count;
@@ -329,6 +334,49 @@ WModule *wasm_load(const u8 *bytes, usize len) {
                 f.typeidx = (u32)rd_leb_u(&r);
                 f.idx = nimp + (u32)ALEN(m->funcs);
                 APUSH(m->funcs, f);
+            }
+            break;
+        }
+        case 4: {   // table (funcref, min) — size checked against elems
+            u64 count = rd_leb_u(&r);
+            (void)count;
+            u8 reftype = rd_u8(&r);
+            (void)reftype;
+            u8 flags = rd_u8(&r);
+            (void)flags;
+            u32 tmin = (u32)rd_leb_u(&r);
+            // one WElem slot holds the table; funcs arrive with section 9
+            WElem e;
+            memset(&e, 0, sizeof e);
+            (void)tmin;
+            APUSH(m->elems, e);
+            break;
+        }
+        case 9: {   // elem segments: active at i32.const offsets
+            u64 count = rd_leb_u(&r);
+            u32 *all = NULL;
+            for (u64 i = 0; i < count && !r.bad; i++) {
+                u8 mode = rd_u8(&r);
+                if (mode != 0x00) { r.bad = true; break; }
+                u8 initop = rd_u8(&r);
+                if (initop != 0x41) { r.bad = true; break; }
+                i64 off = rd_leb_s(&r);
+                u8 e2 = rd_u8(&r);
+                if (e2 != 0x0B) { r.bad = true; break; }
+                u64 n = rd_leb_u(&r);
+                for (u64 k = 0; k < n && !r.bad; k++) {
+                    u32 fi = (u32)rd_leb_u(&r);
+                    APUSH(all, fi);
+                }
+                (void)off;
+            }
+            if (ALEN(m->elems)) {
+                m->elems[0].func_idxs = all;
+            } else {
+                WElem e;
+                memset(&e, 0, sizeof e);
+                e.func_idxs = all;
+                APUSH(m->elems, e);
             }
             break;
         }
@@ -557,6 +605,8 @@ typedef struct {
     u8 *mem;
     usize mem_pages;
     u64 *globals;
+    u32 *ftable;        // function index table (call_indirect)
+    usize nftable;
     u8 *lpool;          // locals pool (bump; frames unwind their mark)
     usize ltop, lcap;
     VStack vs;
@@ -745,6 +795,44 @@ static bool step(Exe *x) {
         nf->func = target;
         nf->code = fn->code;
         nf->pc = 0;
+        nf->nlocals = np + ALEN(fn->locals);
+        nf->lpool_mark = x->ltop;
+        nf->locals = (u64 *)(x->lpool + x->ltop);
+        x->ltop += (nf->nlocals + 1) * 8;
+        if (x->ltop > x->lcap) { trap(x, "locals pool exhausted"); return false; }
+        for (usize k = 0; k < np; k++)
+            nf->locals[k] = x->vs.vals[x->vs.top - np + k];
+        x->vs.top -= np;
+        nf->base = x->vs.top;
+        x->nframes++;
+        return true;
+    }
+    case OP_CALL_INDIRECT: {
+        u64 ti = pop(x);
+        if (ti >= x->nftable) {
+            trap(x, "undefined table element");
+            return false;
+        }
+        u32 target = x->ftable[ti];
+        u32 nimp2 = (u32)ALEN(x->m->imports);
+        if (target < nimp2 || target - nimp2 >= ALEN(x->m->funcs)) {
+            trap(x, "table element is not a module function");
+            return false;
+        }
+        WFunc *fn = &x->m->funcs[target - nimp2];
+        WType *t = &x->m->types[fn->typeidx];
+        usize np = ALEN(t->params);
+        if (x->nframes >= MAX_DEPTH) {
+            x->trapped = true;
+            x->exited = true;
+            x->exit_code = 101;
+            diag_err(SPAN_NONE, "panic: stack overflow");
+            return false;
+        }
+        Frame *nf = &x->frames[x->nframes];
+        memset(nf, 0, sizeof *nf);
+        nf->func = target;
+        nf->code = fn->code;
         nf->nlocals = np + ALEN(fn->locals);
         nf->lpool_mark = x->ltop;
         nf->locals = (u64 *)(x->lpool + x->ltop);
@@ -1114,6 +1202,10 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
             memcpy(&bits, &fl, 4);
             x.globals[i] = bits;
         }
+    }
+    if (ALEN(m->elems) && m->elems[0].func_idxs) {
+        x.ftable = m->elems[0].func_idxs;
+        x.nftable = ALEN(m->elems[0].func_idxs);
     }
     for (usize i = 0; i < ALEN(m->data); i++) {
         if ((u64)m->data[i].offset + m->data[i].len
