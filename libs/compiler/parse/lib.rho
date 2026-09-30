@@ -1,0 +1,1390 @@
+// compiler.parse — the AST model and the declaration parser (H1.3;
+// statements/expressions/patterns are H1.4). Byte-faithful to boot's
+// tree for the B2.1 surface: every declaration form, the type
+// grammar, generics bounds, parameters (mut, variadic, bare self),
+// use (dotted, brace sugar, as, star) and its four pub forms, and
+// test blocks. Bodies parse the minimal statement surface the B2.1
+// battery exercises (blocks, return, literal/path expressions);
+// every other statement or expression form refuses BY NAME until
+// its H1.4 slice lands — never a wrong parse.
+use lex;
+use lex.Span;
+use lex.TokKind;
+use lex.Token;
+use lex.ScanOut;
+use check.Ty;
+use std.collections.Vec;
+
+// ---- the model -------------------------------------------------------------------------
+
+pub enum NodeKind {
+  Fn,
+  StructDecl,
+  EnumDecl,
+  TraitDecl,
+  ImplDecl,
+  ConstDecl,
+  StaticDecl,
+  ExternDecl,
+  UseDecl,
+  TestDecl,
+  // statements (blocks are also expressions)
+  Block,
+  Let,
+  Assign,
+  If,
+  While,
+  Loop,
+  Match,
+  Arm,
+  Return,
+  Defer,
+  BreakK,
+  ContinueK,
+  ExprStmt,
+  // expressions
+  Int,
+  Float,
+  Bool,
+  Str,
+  Path,
+  Call,
+  Method,
+  Field,
+  Index,
+  Slice,
+  StructLit,
+  Make,
+  SliceLit,
+  WeakFrom,
+  Unary,
+  Binary,
+  Closure,
+  Q,
+  As,
+  Panic,
+  // patterns
+  PatWild,
+  PatBind,
+  PatLit,
+  PatVariant,
+  PatStruct,
+  PatOr,
+}
+
+// [T : Eq, Hash] — once a ':' introduces a bound list, every comma-
+// separated identifier up to ']' is a bound of that parameter
+// (syntax §4.1): [A, B: Eq] = two parameters; [T: Show, Eq] and
+// [A: Show, B] = one parameter plus tail bounds.
+pub struct GParam {
+  name: string,
+  bounds: Vec[string],
+}
+pub fn gparam(name: string) -> GParam {
+  return GParam { name: name, bounds: Vec[string] { buf: [], n: 0 } };
+}
+
+// a parameter: `mut` is a view on handle bindings; a bare `self`
+// receiver carries no type (None renders as _bare in the dump);
+// `...` marks the final variadic rest parameter
+pub struct Param {
+  name: string,
+  ty: Option[Ty],
+  is_mut: bool,
+  variadic: bool,
+}
+
+pub struct Field {
+  name: string,
+  ty: Ty,
+}
+
+// an enum variant: form 0 unit, 1 tuple, 2 struct
+pub struct VariantDef {
+  name: string,
+  form: i32,
+  tuple_tys: Vec[Ty],
+  fields: Vec[Field],
+}
+
+// One node for every grammar production, kind-tagged with optional
+// payloads per kind (partial literals fill the zero-safe defaults).
+// Spans are byte offsets into the normalized (\n-only) text; the
+// end_line stamp for fmt is H1.4 (B2.3) and stays 0 here.
+pub struct Node {
+  kind: NodeKind,
+  span: Span,
+  end_line: u32,
+  is_pub: bool,
+  // names — decl names, the method name, the binder
+  name: string,
+  // `fn Owner.name` — "" when the fn is free
+  owner: string,
+  // fn signatures, closures, trait members
+  gparams: Vec[GParam],
+  params: Vec[Param],
+  ret: Option[Ty],
+  body: Option[Node],
+  // struct declarations
+  fields: Vec[Field],
+  // enum declarations
+  variants: Vec[VariantDef],
+  // trait members (body-less = signature, with body = default)
+  members: Vec[Node],
+  // impl declarations
+  trait_segs: Vec[string],
+  target: string,
+  targs: Vec[string],
+  methods: Vec[Node],
+  // const / static / extern
+  ty_ann: Option[Ty],
+  init: Option[Node],
+  // use (the brace form expands to one node per item)
+  use_segs: Vec[string],
+  use_as: string,
+  use_star: bool,
+  // test blocks
+  test_name: string,
+  // statements
+  stmts: Vec[Node],
+  tail: Option[Node],
+  expr1: Option[Node],
+  is_mut: bool,
+  plain: bool,
+  assign_op: string,
+  lhs: Option[Node],
+  rhs: Option[Node],
+  cond: Option[Node],
+  then_blk: Option[Node],
+  else_blk: Option[Node],
+  label: string,
+  scrutinee: Option[Node],
+  arms: Vec[Node],
+  guard: Option[Node],
+  // expressions
+  ival: u64,
+  fval: f64,
+  bval: bool,
+  sval: string,
+  // verbatim triple-quoted source (fmt replay only)
+  triple: bool,
+  // path / variant / struct-lit type paths
+  segs: Vec[string],
+  // struct-lit explicit generics (Pair[i32, string] { ... })
+  texprs: Vec[Ty],
+  // aggregate field names / values
+  fnames: Vec[string],
+  fvals: Vec[Node],
+  callee: Option[Node],
+  args: Vec[Node],
+  arg_mut: Vec[bool],
+  arg_names: Vec[string],
+  idx: Option[Node],
+  lo: Option[Node],
+  hi: Option[Node],
+  // make([]T, count[, fill])
+  elem: Option[Ty],
+  count: Option[Node],
+  fill: Option[Node],
+  // operator spellings ("+", "<<", "-" for unary)
+  op: string,
+  // `as` target
+  to: Option[Ty],
+  // patterns: positional subpatterns / field subpatterns
+  pats: Vec[Node],
+  fpats: Vec[Node],
+}
+pub fn node(kind: NodeKind, sp: Span) -> Node {
+  return Node {
+    kind: kind,
+    span: sp,
+    end_line: 0,
+    is_pub: false,
+    name: "",
+    owner: "",
+    gparams: Vec[GParam] { buf: [], n: 0 },
+    params: Vec[Param] { buf: [], n: 0 },
+    ret: Option.None,
+    body: Option.None,
+    fields: Vec[Field] { buf: [], n: 0 },
+    variants: Vec[VariantDef] { buf: [], n: 0 },
+    members: Vec[Node] { buf: [], n: 0 },
+    trait_segs: Vec[string] { buf: [], n: 0 },
+    target: "",
+    targs: Vec[string] { buf: [], n: 0 },
+    methods: Vec[Node] { buf: [], n: 0 },
+    ty_ann: Option.None,
+    init: Option.None,
+    use_segs: Vec[string] { buf: [], n: 0 },
+    use_as: "",
+    use_star: false,
+    test_name: "",
+    stmts: Vec[Node] { buf: [], n: 0 },
+    tail: Option.None,
+    expr1: Option.None,
+    is_mut: false,
+    plain: false,
+    assign_op: "",
+    lhs: Option.None,
+    rhs: Option.None,
+    cond: Option.None,
+    then_blk: Option.None,
+    else_blk: Option.None,
+    label: "",
+    scrutinee: Option.None,
+    arms: Vec[Node] { buf: [], n: 0 },
+    guard: Option.None,
+    ival: 0,
+    fval: 0.0,
+    bval: false,
+    sval: "",
+    triple: false,
+    segs: Vec[string] { buf: [], n: 0 },
+    texprs: Vec[Ty] { buf: [], n: 0 },
+    fnames: Vec[string] { buf: [], n: 0 },
+    fvals: Vec[Node] { buf: [], n: 0 },
+    callee: Option.None,
+    args: Vec[Node] { buf: [], n: 0 },
+    arg_mut: Vec[bool] { buf: [], n: 0 },
+    arg_names: Vec[string] { buf: [], n: 0 },
+    idx: Option.None,
+    lo: Option.None,
+    hi: Option.None,
+    elem: Option.None,
+    count: Option.None,
+    fill: Option.None,
+    op: "",
+    to: Option.None,
+    pats: Vec[Node] { buf: [], n: 0 },
+    fpats: Vec[Node] { buf: [], n: 0 },
+  };
+}
+
+pub struct ParsedFile {
+  decls: Vec[Node],
+}
+
+// true when the node can carry a value — expression kinds plus the
+// control forms usable as expressions
+pub fn is_expr(n: Node) -> bool {
+  let k = n.kind as i32;
+  if k == NodeKind.Int as i32 || k == NodeKind.Float as i32
+      || k == NodeKind.Bool as i32 || k == NodeKind.Str as i32
+      || k == NodeKind.Path as i32 {
+    return true;
+  }
+  // H1.4 grows the expression set (calls, operators, blocks, ...)
+  return false;
+}
+
+// ---- token plumbing ---------------------------------------------------------------------
+
+pub struct P {
+  toks: Vec[Token],
+  pos: i32,
+}
+pub fn p_new(toks: Vec[Token]) -> P {
+  return P { toks: toks, pos: 0 };
+}
+// the kind at pos+off; the stream is Eof-terminated, so lookaheads
+// past the end read as Eof (boot's C array never answers that
+// question — this is the safe rendering of the same law)
+pub fn p_kind_at(p: P, off: i32) -> TokKind {
+  let i = p.pos + off;
+  if i < 0 || i >= p.toks.len() {
+    return TokKind.Eof;
+  }
+  return p.toks.get(i).get().kind;
+}
+pub fn p_kind(p: P) -> TokKind {
+  return p_kind_at(p, 0);
+}
+pub fn p_span(p: P) -> Span {
+  if p.pos >= 0 && p.pos < p.toks.len() {
+    return p.toks.get(p.pos).get().span;
+  }
+  return lex.span(0, 0);
+}
+pub fn p_at(p: P, k: TokKind) -> bool {
+  return p_kind(p) as i32 == k as i32;
+}
+pub fn p_eat(mut p: P, k: TokKind) -> bool {
+  if p_at(p, k) {
+    p.pos = p.pos + 1;
+    return true;
+  }
+  return false;
+}
+pub fn p_expect(mut p: P, k: TokKind, what: string) -> Result[Token, string] {
+  if p_kind(p) as i32 == k as i32 {
+    let t = p.toks.get(p.pos).get();
+    p.pos = p.pos + 1;
+    return Result.Ok(t);
+  }
+  return Result.Err("expected " + what + ", found '"
+                    + lex.tok_name(p_kind(p)) + "'");
+}
+pub fn p_expect_ident(mut p: P, what: string) -> Result[string, string] {
+  if p_at(p, TokKind.Ident) {
+    let name = p.toks.get(p.pos).get().text;
+    p.pos = p.pos + 1;
+    return Result.Ok(name);
+  }
+  return Result.Err("expected " + what + ", found '"
+                    + lex.tok_name(p_kind(p)) + "'");
+}
+pub fn p_text(p: P, off: i32) -> string {
+  let i = p.pos + off;
+  if i >= 0 && i < p.toks.len() {
+    return p.toks.get(i).get().text;
+  }
+  return "";
+}
+
+// ---- types -------------------------------------------------------------------------------
+
+fn ty_of_keyword(k: TokKind) -> Option[Ty] {
+  if k as i32 == TokKind.BoolTy as i32 {
+    return Option.Some(Ty.Bool);
+  }
+  if k as i32 == TokKind.StrTy as i32 {
+    return Option.Some(Ty.Str);
+  }
+  if k as i32 == TokKind.I8 as i32 {
+    return Option.Some(Ty.I8);
+  }
+  if k as i32 == TokKind.I16 as i32 {
+    return Option.Some(Ty.I16);
+  }
+  if k as i32 == TokKind.I32 as i32 {
+    return Option.Some(Ty.I32);
+  }
+  if k as i32 == TokKind.I64 as i32 {
+    return Option.Some(Ty.I64);
+  }
+  if k as i32 == TokKind.U8 as i32 {
+    return Option.Some(Ty.U8);
+  }
+  if k as i32 == TokKind.U16 as i32 {
+    return Option.Some(Ty.U16);
+  }
+  if k as i32 == TokKind.U32 as i32 {
+    return Option.Some(Ty.U32);
+  }
+  if k as i32 == TokKind.U64 as i32 {
+    return Option.Some(Ty.U64);
+  }
+  if k as i32 == TokKind.Usize as i32 {
+    return Option.Some(Ty.Usize);
+  }
+  if k as i32 == TokKind.F32 as i32 {
+    return Option.Some(Ty.F32);
+  }
+  if k as i32 == TokKind.F64 as i32 {
+    return Option.Some(Ty.F64);
+  }
+  return Option.None;
+}
+
+pub fn parse_type(mut p: P) -> Result[Ty, string] {
+  let k = p_kind(p);
+  if k as i32 == TokKind.Question as i32 {
+    p.pos = p.pos + 1;
+    let inner = match parse_type(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    let args = make([]Ty, 1, inner);
+    return Result.Ok(Ty.App("Option", args));
+  }
+  if k as i32 == TokKind.LBrack as i32 {
+    p.pos = p.pos + 1;
+    match p_expect(mut p, TokKind.RBrack, "']' (slice type)") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    let elem = match parse_type(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    let els = make([]Ty, 1, elem);
+    return Result.Ok(Ty.Slice(els));
+  }
+  if k as i32 == TokKind.Weak as i32 {
+    p.pos = p.pos + 1;
+    match p_expect(mut p, TokKind.LBrack, "'[' in weak type") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    let elem = match parse_type(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    match p_expect(mut p, TokKind.RBrack, "']' in weak type") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    let w = make([]Ty, 1, elem);
+    return Result.Ok(Ty.Weak(w));
+  }
+  if k as i32 == TokKind.Fn as i32 {
+    p.pos = p.pos + 1;
+    match p_expect(mut p, TokKind.LP, "'(' in fn type") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    let mut ps = Vec[Ty] { buf: [], n: 0 };
+    if !p_at(p, TokKind.RP) {
+      loop {
+        let t = match parse_type(mut p) {
+          Result.Ok(t) => t,
+          Result.Err(e) => { return Result.Err(e); },
+        };
+        ps.push(t);
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        // trailing comma legal in type lists
+        if p_at(p, TokKind.RP) {
+          break;
+        }
+      }
+    }
+    match p_expect(mut p, TokKind.RP, "')' in fn type") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    if p_eat(mut p, TokKind.Arrow) {
+      let ret = match parse_type(mut p) {
+        Result.Ok(t) => t,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      let r = make([]Ty, 1, ret);
+      return Result.Ok(Ty.Fn(ps.items(), r));
+    }
+    // `->`-less fn types carry the unit ret (boot's ty_fn law)
+    let r = make([]Ty, 1, Ty.Unit);
+    return Result.Ok(Ty.Fn(ps.items(), r));
+  }
+  if k as i32 == TokKind.SelfTy as i32 {
+    p.pos = p.pos + 1;
+    return Result.Ok(Ty.SelfT);
+  }
+  match ty_of_keyword(k) {
+    Option.Some(t) => {
+      p.pos = p.pos + 1;
+      return Result.Ok(t);
+    },
+    Option.None => {},
+  }
+  if k as i32 == TokKind.Ident as i32 {
+    let name = p.toks.get(p.pos).get().text;
+    p.pos = p.pos + 1;
+    let mut args = Vec[Ty] { buf: [], n: 0 };
+    if p_at(p, TokKind.LBrack) {
+      p.pos = p.pos + 1;
+      loop {
+        let t = match parse_type(mut p) {
+          Result.Ok(t) => t,
+          Result.Err(e) => { return Result.Err(e); },
+        };
+        args.push(t);
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        if p_at(p, TokKind.RBrack) {
+          break;
+        }
+      }
+      match p_expect(mut p, TokKind.RBrack, "']' in type arguments") {
+        Result.Ok(_) => {},
+        Result.Err(e) => { return Result.Err(e); },
+      }
+    }
+    return Result.Ok(Ty.App(name, args.items()));
+  }
+  return Result.Err("expected a type, found '" + lex.tok_name(k) + "'");
+}
+
+// ---- generics -----------------------------------------------------------------------------
+
+pub fn parse_generics(mut p: P) -> Result[Vec[GParam], string] {
+  let mut out = Vec[GParam] { buf: [], n: 0 };
+  if !p_eat(mut p, TokKind.LBrack) {
+    return Result.Ok(out);
+  }
+  loop {
+    let name = match p_expect_ident(mut p, "a generic parameter name") {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    let mut gp = gparam(name);
+    if p_eat(mut p, TokKind.Colon) {
+      loop {
+        let b = match p_expect_ident(mut p, "a trait bound") {
+          Result.Ok(n) => n,
+          Result.Err(e) => { return Result.Err(e); },
+        };
+        gp.bounds.push(b);
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        if p_at(p, TokKind.RBrack) {
+          break;
+        }
+      }
+    }
+    out.push(gp);
+    if !p_eat(mut p, TokKind.Comma) {
+      break;
+    }
+    if p_at(p, TokKind.RBrack) {
+      break;
+    }
+  }
+  match p_expect(mut p, TokKind.RBrack, "']' in generics") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  return Result.Ok(out);
+}
+
+// ---- parameters ----------------------------------------------------------------------------
+//
+// param := 'mut'? 'self' | 'mut'? ident ':' type '...'?
+// No trailing comma in parameter lists (syntax §4.1).
+
+pub fn parse_params(mut p: P) -> Result[Vec[Param], string] {
+  let mut out = Vec[Param] { buf: [], n: 0 };
+  match p_expect(mut p, TokKind.LP, "'('") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  if p_eat(mut p, TokKind.RP) {
+    return Result.Ok(out);
+  }
+  loop {
+    let mut pa = Param { name: "", ty: Option.None, is_mut: false, variadic: false };
+    pa.is_mut = p_eat(mut p, TokKind.Mut);
+    let nk = p_kind_at(p, 1);
+    if p_at(p, TokKind.Ident) && p_text(p, 0) == "self"
+        && (nk as i32 == TokKind.Comma as i32
+            || nk as i32 == TokKind.RP as i32) {
+      // a bare `self` / `mut self` receiver
+      pa.name = p_text(p, 0);
+      p.pos = p.pos + 1;
+    } else {
+      pa.name = match p_expect_ident(mut p, "a parameter name") {
+        Result.Ok(n) => n,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      match p_expect(mut p, TokKind.Colon, "':' in parameter") {
+        Result.Ok(_) => {},
+        Result.Err(e) => { return Result.Err(e); },
+      }
+
+      pa.ty = Option.Some(match parse_type(mut p) {
+        Result.Ok(t) => t,
+        Result.Err(e) => { return Result.Err(e); },
+      });
+      if p_at(p, TokKind.Ellipsis) {
+        p.pos = p.pos + 1;
+        pa.variadic = true;
+      }
+    }
+    out.push(pa);
+    if !p_eat(mut p, TokKind.Comma) {
+      break;
+    }
+    if p_at(p, TokKind.RP) {
+      return Result.Err("trailing comma in parameter list");
+    }
+  }
+  match p_expect(mut p, TokKind.RP, "')' in parameters") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  return Result.Ok(out);
+}
+
+// ---- declarations ----------------------------------------------------------------------------
+
+fn parse_fn(mut p: P) -> Result[Node, string] {
+  let mut n = node(NodeKind.Fn, p_span(p));
+  p.pos = p.pos + 1;
+  n.name = match p_expect_ident(mut p, "a function name") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  if p_eat(mut p, TokKind.Dot) {
+    n.owner = n.name;
+    n.name = match p_expect_ident(mut p, "a method name") {
+      Result.Ok(x) => x,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+  }
+  n.gparams = match parse_generics(mut p) {
+    Result.Ok(g) => g,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  n.params = match parse_params(mut p) {
+    Result.Ok(g) => g,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  if p_eat(mut p, TokKind.Arrow) {
+    n.ret = Option.Some(match parse_type(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    });
+  }
+  n.body = Option.Some(match parse_block(mut p) {
+    Result.Ok(b) => b,
+    Result.Err(e) => { return Result.Err(e); },
+  });
+  return Result.Ok(n);
+}
+
+fn parse_struct(mut p: P) -> Result[Node, string] {
+  let mut n = node(NodeKind.StructDecl, p_span(p));
+  p.pos = p.pos + 1;
+  n.name = match p_expect_ident(mut p, "a struct name") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  n.gparams = match parse_generics(mut p) {
+    Result.Ok(g) => g,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  match p_expect(mut p, TokKind.LBrace, "'{' in struct") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  if !p_at(p, TokKind.RBrace) {
+    loop {
+      let fname = match p_expect_ident(mut p, "a field name") {
+        Result.Ok(x) => x,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      match p_expect(mut p, TokKind.Colon, "':' in field") {
+        Result.Ok(_) => {},
+        Result.Err(e) => { return Result.Err(e); },
+      }
+
+      let t = match parse_type(mut p) {
+        Result.Ok(t) => t,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      n.fields.push(Field { name: fname, ty: t });
+      if !p_eat(mut p, TokKind.Comma) {
+        break;
+      }
+      // trailing comma legal
+      if p_at(p, TokKind.RBrace) {
+        break;
+      }
+    }
+  }
+  match p_expect(mut p, TokKind.RBrace, "'}' in struct") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  return Result.Ok(n);
+}
+
+fn parse_enum(mut p: P) -> Result[Node, string] {
+  let mut n = node(NodeKind.EnumDecl, p_span(p));
+  p.pos = p.pos + 1;
+  n.name = match p_expect_ident(mut p, "an enum name") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  n.gparams = match parse_generics(mut p) {
+    Result.Ok(g) => g,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  match p_expect(mut p, TokKind.LBrace, "'{' in enum") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  if !p_at(p, TokKind.RBrace) {
+    loop {
+      let mut v = VariantDef {
+        name: "",
+        form: 0,
+        tuple_tys: Vec[Ty] { buf: [], n: 0 },
+        fields: Vec[Field] { buf: [], n: 0 },
+      };
+      v.name = match p_expect_ident(mut p, "a variant name") {
+        Result.Ok(x) => x,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      if p_eat(mut p, TokKind.LP) {
+        v.form = 1;
+        if !p_at(p, TokKind.RP) {
+          loop {
+            let t = match parse_type(mut p) {
+              Result.Ok(t) => t,
+              Result.Err(e) => { return Result.Err(e); },
+            };
+            v.tuple_tys.push(t);
+            if !p_eat(mut p, TokKind.Comma) {
+              break;
+            }
+            if p_at(p, TokKind.RP) {
+              break;
+            }
+          }
+        }
+        match p_expect(mut p, TokKind.RP, "')' in variant payload") {
+          Result.Ok(_) => {},
+          Result.Err(e) => { return Result.Err(e); },
+        }
+      } else if p_eat(mut p, TokKind.LBrace) {
+        v.form = 2;
+        if !p_at(p, TokKind.RBrace) {
+          loop {
+            let fname = match p_expect_ident(mut p, "a payload field name") {
+              Result.Ok(x) => x,
+              Result.Err(e) => { return Result.Err(e); },
+            };
+            match p_expect(mut p, TokKind.Colon, "':' in payload field") {
+              Result.Ok(_) => {},
+              Result.Err(e) => { return Result.Err(e); },
+            }
+
+            let t = match parse_type(mut p) {
+              Result.Ok(t) => t,
+              Result.Err(e) => { return Result.Err(e); },
+            };
+            v.fields.push(Field { name: fname, ty: t });
+            if !p_eat(mut p, TokKind.Comma) {
+              break;
+            }
+            if p_at(p, TokKind.RBrace) {
+              break;
+            }
+          }
+        }
+        match p_expect(mut p, TokKind.RBrace, "'}' in variant payload") {
+          Result.Ok(_) => {},
+          Result.Err(e) => { return Result.Err(e); },
+        }
+      }
+      n.variants.push(v);
+      if !p_eat(mut p, TokKind.Comma) {
+        break;
+      }
+      if p_at(p, TokKind.RBrace) {
+        break;
+      }
+    }
+  }
+  match p_expect(mut p, TokKind.RBrace, "'}' in enum") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  return Result.Ok(n);
+}
+
+fn parse_trait_member(mut p: P) -> Result[Node, string] {
+  let mut n = node(NodeKind.Fn, p_span(p));
+  p.pos = p.pos + 1;
+  n.name = match p_expect_ident(mut p, "a member name") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  n.params = match parse_params(mut p) {
+    Result.Ok(g) => g,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  if p_eat(mut p, TokKind.Arrow) {
+    n.ret = Option.Some(match parse_type(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    });
+  }
+  if p_at(p, TokKind.LBrace) {
+    // a default body
+    n.body = Option.Some(match parse_block(mut p) {
+      Result.Ok(b) => b,
+      Result.Err(e) => { return Result.Err(e); },
+    });
+  }
+  return Result.Ok(n);
+}
+
+fn parse_trait(mut p: P) -> Result[Node, string] {
+  let mut n = node(NodeKind.TraitDecl, p_span(p));
+  p.pos = p.pos + 1;
+  n.name = match p_expect_ident(mut p, "a trait name") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  match p_expect(mut p, TokKind.LBrace, "'{' in trait") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  if !p_at(p, TokKind.RBrace) {
+    loop {
+      let m = match parse_trait_member(mut p) {
+        Result.Ok(m) => m,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      n.members.push(m);
+      if !p_eat(mut p, TokKind.Comma) {
+        break;
+      }
+      // trailing comma legal
+      if p_at(p, TokKind.RBrace) {
+        break;
+      }
+    }
+  }
+  match p_expect(mut p, TokKind.RBrace, "'}' in trait") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  return Result.Ok(n);
+}
+
+fn parse_impl(mut p: P) -> Result[Node, string] {
+  let mut n = node(NodeKind.ImplDecl, p_span(p));
+  p.pos = p.pos + 1;
+  n.gparams = match parse_generics(mut p) {
+    Result.Ok(g) => g,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  let mut segs = Vec[string] { buf: [], n: 0 };
+  let tname = match p_expect_ident(mut p, "a trait name") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  segs.push(tname);
+  while p_eat(mut p, TokKind.Dot) {
+    let s = match p_expect_ident(mut p, "a trait path segment") {
+      Result.Ok(x) => x,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    segs.push(s);
+  }
+  n.trait_segs = segs;
+  match p_expect(mut p, TokKind.For, "'for' in impl") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  n.target = match p_expect_ident(mut p, "an impl target type") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  if p_eat(mut p, TokKind.LBrack) {
+    loop {
+      let s = match p_expect_ident(mut p, "a target type variable") {
+        Result.Ok(x) => x,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      n.targs.push(s);
+      if !p_eat(mut p, TokKind.Comma) {
+        break;
+      }
+      if p_at(p, TokKind.RBrack) {
+        break;
+      }
+    }
+    match p_expect(mut p, TokKind.RBrack, "']' in impl target") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+  }
+  match p_expect(mut p, TokKind.LBrace, "'{' in impl") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  while !p_at(p, TokKind.RBrace) && !p_at(p, TokKind.Eof) {
+    let mut m = match parse_fn(mut p) {
+      Result.Ok(m) => m,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    // impl methods are ordinary methods of the target
+    m.owner = n.target;
+    n.methods.push(m);
+  }
+  match p_expect(mut p, TokKind.RBrace, "'}' in impl") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  return Result.Ok(n);
+}
+
+fn parse_const_static_extern(mut p: P) -> Result[Node, string] {
+  let k = p_kind(p);
+  let kind = if k as i32 == TokKind.Static as i32 {
+    NodeKind.StaticDecl
+  } else if k as i32 == TokKind.Extern as i32 {
+    NodeKind.ExternDecl
+  } else {
+    NodeKind.ConstDecl
+  };
+  let mut n = node(kind, p_span(p));
+  p.pos = p.pos + 1;
+  if kind as i32 == NodeKind.StaticDecl as i32 {
+    match p_expect(mut p, TokKind.Mut, "'mut' (statics are 'static mut')") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+  }
+  n.name = match p_expect_ident(mut p, "a name") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  if p_eat(mut p, TokKind.Colon) {
+    n.ty_ann = Option.Some(match parse_type(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    });
+  }
+  if kind as i32 == NodeKind.ExternDecl as i32 {
+    match p_expect(mut p, TokKind.Semi, "';' after extern") {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    }
+  } else {
+    match p_expect(mut p, TokKind.Eq, "'=' and an initializer") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    n.init = Option.Some(match parse_expr(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    });
+    match p_expect(mut p, TokKind.Semi, "';'") {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    }
+  }
+  return Result.Ok(n);
+}
+
+// use / pub use. The brace sugar expands to one use node per item —
+// so this parses into a LIST of declarations.
+fn parse_use_decl(mut p: P, pubf: bool) -> Result[Vec[Node], string] {
+  let start = p_span(p);
+  p.pos = p.pos + 1;
+  let mut out = Vec[Node] { buf: [], n: 0 };
+  let mut segs = Vec[string] { buf: [], n: 0 };
+  let first = match p_expect_ident(mut p, "a use path segment") {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  segs.push(first);
+
+  // the brace sugar: use mod.{a, b as c};
+  let nk = p_kind_at(p, 1);
+  if p_at(p, TokKind.Dot) && nk as i32 == TokKind.LBrace as i32 {
+    p.pos = p.pos + 2;
+    if !p_at(p, TokKind.RBrace) {
+      loop {
+        let item = match p_expect_ident(mut p, "an item name") {
+          Result.Ok(x) => x,
+          Result.Err(e) => { return Result.Err(e); },
+        };
+        let mut one = node(NodeKind.UseDecl, start);
+        one.is_pub = pubf;
+        let mut i = 0;
+        while i < segs.len() {
+          one.use_segs.push(segs.get(i).get());
+          i = i + 1;
+        }
+        one.use_segs.push(item);
+        if p_eat(mut p, TokKind.As) {
+          one.use_as = match p_expect_ident(mut p, "a binding name") {
+            Result.Ok(x) => x,
+            Result.Err(e) => { return Result.Err(e); },
+          };
+        }
+        out.push(one);
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        if p_at(p, TokKind.RBrace) {
+          break;
+        }
+      }
+    }
+    match p_expect(mut p, TokKind.RBrace, "'}' in use items") {
+      Result.Ok(_) => {},
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    match p_expect(mut p, TokKind.Semi, "';' after use") {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    return Result.Ok(out);
+  }
+
+  while p_eat(mut p, TokKind.Dot) {
+    if p_at(p, TokKind.Star) {
+      p.pos = p.pos + 1;
+      let mut one = node(NodeKind.UseDecl, start);
+      one.is_pub = pubf;
+      let mut i = 0;
+      while i < segs.len() {
+        one.use_segs.push(segs.get(i).get());
+        i = i + 1;
+      }
+      one.use_star = true;
+      match p_expect(mut p, TokKind.Semi, "';' after use") {
+        Result.Ok(t) => t,
+        Result.Err(e) => { return Result.Err(e); },
+      }
+      out.push(one);
+      return Result.Ok(out);
+    }
+    let s = match p_expect_ident(mut p, "a use path segment") {
+      Result.Ok(x) => x,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    segs.push(s);
+  }
+  let mut one = node(NodeKind.UseDecl, start);
+  one.is_pub = pubf;
+  one.use_segs = segs;
+  if p_eat(mut p, TokKind.As) {
+    one.use_as = match p_expect_ident(mut p, "a binding name") {
+      Result.Ok(x) => x,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+  }
+  match p_expect(mut p, TokKind.Semi, "';' after use") {
+    Result.Ok(t) => t,
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  out.push(one);
+  return Result.Ok(out);
+}
+
+fn parse_test(mut p: P) -> Result[Node, string] {
+  let mut n = node(NodeKind.TestDecl, p_span(p));
+  p.pos = p.pos + 1;
+  let t = match p_expect(mut p, TokKind.Str, "a test name string") {
+    Result.Ok(t) => t,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  n.test_name = t.text;
+  n.triple = t.triple;
+  n.body = Option.Some(match parse_block(mut p) {
+    Result.Ok(b) => b,
+    Result.Err(e) => { return Result.Err(e); },
+  });
+  return Result.Ok(n);
+}
+
+// ---- the minimal statement surface (H1.4 owns the rest) -------------------------------------
+//
+// Blocks, return, and the literal/path expression floor parse now
+// (the B2.1 battery's bodies); every other statement or expression
+// form refuses BY NAME with the wave that owns it.
+
+pub fn parse_block(mut p: P) -> Result[Node, string] {
+  let mut n = node(NodeKind.Block, p_span(p));
+  match p_expect(mut p, TokKind.LBrace, "'{'") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  while !p_at(p, TokKind.RBrace) && !p_at(p, TokKind.Eof) {
+    let s = match parse_stmt(mut p) {
+      Result.Ok(s) => s,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    if p_at(p, TokKind.RBrace) && is_expr(s) {
+      // the block's value (syntax §5)
+      n.tail = Option.Some(s);
+      break;
+    }
+    n.stmts.push(s);
+  }
+  match p_expect(mut p, TokKind.RBrace, "'}'") {
+    Result.Ok(_) => {},
+    Result.Err(e) => { return Result.Err(e); },
+  }
+  return Result.Ok(n);
+}
+
+fn stmt_wave_refusal(k: TokKind) -> Option[string] {
+  if k as i32 == TokKind.Let as i32 {
+    return Option.Some("let statements are parse wave H1.4");
+  }
+  if k as i32 == TokKind.If as i32 {
+    return Option.Some("if statements are parse wave H1.4");
+  }
+  if k as i32 == TokKind.While as i32 {
+    return Option.Some("while statements are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Loop as i32 {
+    return Option.Some("loop statements are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Match as i32 {
+    return Option.Some("match statements are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Defer as i32 {
+    return Option.Some("defer statements are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Break as i32 {
+    return Option.Some("break statements are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Continue as i32 {
+    return Option.Some("continue statements are parse wave H1.4");
+  }
+  return Option.None;
+}
+
+fn expr_wave_refusal(k: TokKind) -> Option[string] {
+  if k as i32 == TokKind.LP as i32 {
+    return Option.Some("parenthesized and call expressions are parse wave H1.4");
+  }
+  if k as i32 == TokKind.LBrack as i32 {
+    return Option.Some("slice literals are parse wave H1.4");
+  }
+  if k as i32 == TokKind.LBrace as i32 {
+    return Option.Some("block expressions are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Minus as i32 || k as i32 == TokKind.Bang as i32
+      || k as i32 == TokKind.Tilde as i32 {
+    return Option.Some("unary expressions are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Make as i32 {
+    return Option.Some("make expressions are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Weak as i32 {
+    return Option.Some("weak.from expressions are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Fn as i32 {
+    return Option.Some("closures are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Panic as i32 {
+    return Option.Some("panic expressions are parse wave H1.4");
+  }
+  if k as i32 == TokKind.Null as i32 {
+    return Option.Some("'null' never parses (there is no null in rho)");
+  }
+  return Option.None;
+}
+
+pub fn parse_stmt(mut p: P) -> Result[Node, string] {
+  let k = p_kind(p);
+  match stmt_wave_refusal(k) {
+    Option.Some(e) => { return Result.Err(e); },
+    Option.None => {},
+  }
+  if k as i32 == TokKind.Return as i32 {
+    let mut n = node(NodeKind.Return, p_span(p));
+    p.pos = p.pos + 1;
+    if !p_at(p, TokKind.Semi) {
+      n.expr1 = Option.Some(match parse_expr(mut p) {
+        Result.Ok(e) => e,
+        Result.Err(e) => { return Result.Err(e); },
+      });
+    }
+    match p_expect(mut p, TokKind.Semi, "';' after return") {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    return Result.Ok(n);
+  }
+  // an expression statement, or the block's tail expression
+  let e = match parse_expr(mut p) {
+    Result.Ok(e) => e,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  if p_at(p, TokKind.Semi) {
+    p.pos = p.pos + 1;
+    let mut n = node(NodeKind.ExprStmt, e.span);
+    n.expr1 = Option.Some(e);
+    return Result.Ok(n);
+  }
+  if p_at(p, TokKind.RBrace) {
+    return Result.Ok(e);
+  }
+  return Result.Err("expected ';' (or '}' to make this the block's value)");
+}
+
+pub fn parse_expr(mut p: P) -> Result[Node, string] {
+  let k = p_kind(p);
+  match expr_wave_refusal(k) {
+    Option.Some(e) => { return Result.Err(e); },
+    Option.None => {},
+  }
+  if k as i32 == TokKind.Int as i32 {
+    let t = p.toks.get(p.pos).get();
+    p.pos = p.pos + 1;
+    let mut n = node(NodeKind.Int, t.span);
+    n.ival = t.ival;
+    return Result.Ok(n);
+  }
+  if k as i32 == TokKind.Float as i32 {
+    let t = p.toks.get(p.pos).get();
+    p.pos = p.pos + 1;
+    let mut n = node(NodeKind.Float, t.span);
+    n.fval = t.fval;
+    return Result.Ok(n);
+  }
+  if k as i32 == TokKind.True as i32 || k as i32 == TokKind.False as i32 {
+    let t = p.toks.get(p.pos).get();
+    p.pos = p.pos + 1;
+    let mut n = node(NodeKind.Bool, t.span);
+    n.bval = k as i32 == TokKind.True as i32;
+    return Result.Ok(n);
+  }
+  if k as i32 == TokKind.Str as i32 {
+    let t = p.toks.get(p.pos).get();
+    p.pos = p.pos + 1;
+    let mut n = node(NodeKind.Str, t.span);
+    n.sval = t.text;
+    n.triple = t.triple;
+    return Result.Ok(n);
+  }
+  if k as i32 == TokKind.Ident as i32 {
+    let t = p.toks.get(p.pos).get();
+    p.pos = p.pos + 1;
+    let mut n = node(NodeKind.Path, t.span);
+    n.segs.push(t.text);
+    while p_eat(mut p, TokKind.Dot) {
+      let s = match p_expect_ident(mut p, "a path segment") {
+        Result.Ok(x) => x,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      n.segs.push(s);
+    }
+    // a path followed by '(' is a call shape — H1.4's surface
+    if p_at(p, TokKind.LP) {
+      return Result.Err("call expressions are parse wave H1.4");
+    }
+    return Result.Ok(n);
+  }
+  return Result.Err("expected an expression, found '" + lex.tok_name(k) + "'");
+}
+
+// ---- the module --------------------------------------------------------------------------------
+
+fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
+  let mut out = Vec[Node] { buf: [], n: 0 };
+  let mut pubf = false;
+  if p_at(p, TokKind.Pub) {
+    pubf = true;
+    p.pos = p.pos + 1;
+    let k = p_kind(p);
+    if k as i32 == TokKind.Impl as i32
+        || k as i32 == TokKind.Extern as i32
+        || k as i32 == TokKind.TestT as i32 {
+      return Result.Err("'pub' does not apply to " + lex.tok_name(k));
+    }
+  }
+  let k = p_kind(p);
+  if k as i32 == TokKind.Fn as i32 {
+    let mut n = match parse_fn(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    n.is_pub = pubf;
+    out.push(n);
+    return Result.Ok(out);
+  }
+  if k as i32 == TokKind.Struct as i32 {
+    let mut n = match parse_struct(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    n.is_pub = pubf;
+    out.push(n);
+    return Result.Ok(out);
+  }
+  if k as i32 == TokKind.Enum as i32 {
+    let mut n = match parse_enum(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    n.is_pub = pubf;
+    out.push(n);
+    return Result.Ok(out);
+  }
+  if k as i32 == TokKind.Trait as i32 {
+    let mut n = match parse_trait(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    n.is_pub = pubf;
+    out.push(n);
+    return Result.Ok(out);
+  }
+  if k as i32 == TokKind.Impl as i32 {
+    let n = match parse_impl(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    out.push(n);
+    return Result.Ok(out);
+  }
+  if k as i32 == TokKind.Const as i32 {
+    let mut n = match parse_const_static_extern(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    n.is_pub = pubf;
+    out.push(n);
+    return Result.Ok(out);
+  }
+  if k as i32 == TokKind.Static as i32 {
+    let mut n = match parse_const_static_extern(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    n.is_pub = pubf;
+    out.push(n);
+    return Result.Ok(out);
+  }
+  if k as i32 == TokKind.Extern as i32 {
+    let n = match parse_const_static_extern(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    out.push(n);
+    return Result.Ok(out);
+  }
+  if k as i32 == TokKind.Use as i32 {
+    return parse_use_decl(mut p, pubf);
+  }
+  if k as i32 == TokKind.TestT as i32 {
+    let n = match parse_test(mut p) {
+      Result.Ok(n) => n,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    out.push(n);
+    return Result.Ok(out);
+  }
+  return Result.Err("expected a declaration, found '" + lex.tok_name(k) + "'");
+}
+
+pub fn parse_file(src: string) -> Result[ParsedFile, string] {
+  let scan = match lex.scan_full(src) {
+    Result.Ok(o) => o,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  let mut p = p_new(scan.toks);
+  let mut out = Vec[Node] { buf: [], n: 0 };
+  while !p_at(p, TokKind.Eof) {
+    let before = p.pos;
+    let ds = match parse_decls(mut p) {
+      Result.Ok(ds) => ds,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    let mut i = 0;
+    while i < ds.len() {
+      out.push(ds.get(i).get());
+      i = i + 1;
+    }
+    if p.pos == before {
+      // no progress: skip a token to guarantee termination
+      p.pos = p.pos + 1;
+    }
+  }
+  return Result.Ok(ParsedFile { decls: out });
+}

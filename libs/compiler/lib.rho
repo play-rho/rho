@@ -7,6 +7,7 @@
 use lex;
 use diag;
 use check;
+use parse;
 use comptime;
 use ir;
 use backends;
@@ -19,6 +20,13 @@ use lex.Token;
 use lex.ScanOut;
 use lex.Comment;
 use check.Ty;
+use parse.Node;
+use parse.NodeKind;
+use parse.ParsedFile;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
 use ir.Val;
 use driver.Cli;
 // white-box blocks live HERE — the facade is its own root, so
@@ -648,4 +656,424 @@ test "the filter is exact; empty matches everything" {
   assert(runner.matches_filter("alpha", ""));
   assert(runner.matches_filter("alpha", "alpha"));
   assert(!runner.matches_filter("alpha", "alp"));
+}
+// ---- the parse battery (H1.3 — B2.1's declaration rows, ported) -----------------------
+
+test "fn forms parse into the model" {
+  match parse.parse_file("fn main() { return; }") {
+    Result.Ok(pf) => {
+      let d = pf.decls.get(0).get();
+      assert(d.kind == NodeKind.Fn);
+      assert(d.name == "main");
+      assert(d.owner == "");
+      assert(d.gparams.len() == 0);
+      assert(d.params.len() == 0);
+      assert(!d.is_pub);
+      assert(d.body.get().kind == NodeKind.Block);
+      let st = d.body.get().stmts.get(0).get();
+      assert(st.kind == NodeKind.Return);
+      match st.expr1 {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f(mut x: i32, rest: string...) -> i32 { return 0; }") {
+    Result.Ok(pf) => {
+      let d = pf.decls.get(0).get();
+      assert(d.params.len() == 2);
+      let p0 = d.params.get(0).get();
+      assert(p0.is_mut);
+      assert(p0.name == "x");
+      match p0.ty {
+        Option.Some(t) => { assert(check.render(t) == "i32"); },
+        Option.None => { assert(false); },
+      }
+      let p1 = d.params.get(1).get();
+      assert(!p1.is_mut);
+      assert(p1.variadic);
+      match p1.ty {
+        Option.Some(t) => { assert(check.render(t) == "string"); },
+        Option.None => { assert(false); },
+      }
+      match d.ret {
+        Option.Some(t) => { assert(check.render(t) == "i32"); },
+        Option.None => { assert(false); },
+      }
+      let st = d.body.get().stmts.get(0).get();
+      assert(st.kind == NodeKind.Return);
+      assert(st.expr1.get().kind == NodeKind.Int);
+      assert(st.expr1.get().ival == 0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // methods: bare `self` receivers carry no type
+  match parse.parse_file("fn Pt.scale(self, f: f64) { return; }") {
+    Result.Ok(pf) => {
+      let d = pf.decls.get(0).get();
+      assert(d.owner == "Pt");
+      assert(d.name == "scale");
+      let p0 = d.params.get(0).get();
+      assert(p0.name == "self");
+      match p0.ty {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+      assert(!p0.is_mut);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn Pt.set(mut self) { return; }") {
+    Result.Ok(pf) => {
+      let p0 = pf.decls.get(0).get().params.get(0).get();
+      assert(p0.is_mut);
+      assert(p0.name == "self");
+      match p0.ty {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // a TYPED self is not bare
+  match parse.parse_file("fn Pt.get(self: Option[i32]) -> i32 { return 0; }") {
+    Result.Ok(pf) => {
+      let p0 = pf.decls.get(0).get().params.get(0).get();
+      assert(p0.name == "self");
+      match p0.ty {
+        Option.Some(t) => { assert(check.render(t) == "Option[i32]"); },
+        Option.None => { assert(false); },
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "generics bounds grammar follows §4.1" {
+  // [A, B: Eq] = two parameters
+  match parse.parse_file("fn f[A, B: Eq](x: A, y: B) { return; }") {
+    Result.Ok(pf) => {
+      let gps = pf.decls.get(0).get().gparams;
+      assert(gps.len() == 2);
+      assert(gps.get(0).get().name == "A");
+      assert(gps.get(0).get().bounds.len() == 0);
+      assert(gps.get(1).get().name == "B");
+      assert(gps.get(1).get().bounds.len() == 1);
+      assert(gps.get(1).get().bounds.get(0).get() == "Eq");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // [T: Show, Eq] = one parameter, two bounds
+  match parse.parse_file("fn g[T: Show, Eq](x: T) { return; }") {
+    Result.Ok(pf) => {
+      let gps = pf.decls.get(0).get().gparams;
+      assert(gps.len() == 1);
+      assert(gps.get(0).get().name == "T");
+      assert(gps.get(0).get().bounds.len() == 2);
+      assert(gps.get(0).get().bounds.get(0).get() == "Show");
+      assert(gps.get(0).get().bounds.get(1).get() == "Eq");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // [A: Show, B] = one parameter with bounds Show and B
+  match parse.parse_file("fn h[A: Show, B](x: A) { return; }") {
+    Result.Ok(pf) => {
+      let gps = pf.decls.get(0).get().gparams;
+      assert(gps.len() == 1);
+      assert(gps.get(0).get().name == "A");
+      assert(gps.get(0).get().bounds.len() == 2);
+      assert(gps.get(0).get().bounds.get(0).get() == "Show");
+      assert(gps.get(0).get().bounds.get(1).get() == "B");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "aggregate declarations parse" {
+  let src = "struct Pair[A, B] { a: A, b: B, }\n"
+          + "enum Shape { Unit, Circle(f64), Rect { w: u32, h: u32 } }\n"
+          + "trait Show2 { fn to_str(self) -> string, fn d(self) { return; }, }\n"
+          + "impl[T: Eq, Hash] Eq for Vec[T] { fn eq(self, o: Self) -> bool { return true; } }";
+  match parse.parse_file(src) {
+    Result.Ok(pf) => {
+      assert(pf.decls.len() == 4);
+      let st = pf.decls.get(0).get();
+      assert(st.kind == NodeKind.StructDecl);
+      assert(st.name == "Pair");
+      assert(st.gparams.len() == 2);
+      assert(st.fields.len() == 2);
+      assert(st.fields.get(0).get().name == "a");
+      assert(check.render(st.fields.get(0).get().ty) == "A");
+      assert(st.fields.get(1).get().name == "b");
+      let en = pf.decls.get(1).get();
+      assert(en.kind == NodeKind.EnumDecl);
+      assert(en.name == "Shape");
+      assert(en.variants.len() == 3);
+      let v0 = en.variants.get(0).get();
+      assert(v0.name == "Unit");
+      assert(v0.form == 0);
+      let v1 = en.variants.get(1).get();
+      assert(v1.name == "Circle");
+      assert(v1.form == 1);
+      assert(check.render(v1.tuple_tys.get(0).get()) == "f64");
+      let v2 = en.variants.get(2).get();
+      assert(v2.name == "Rect");
+      assert(v2.form == 2);
+      assert(v2.fields.len() == 2);
+      assert(v2.fields.get(0).get().name == "w");
+      assert(check.render(v2.fields.get(0).get().ty) == "u32");
+      let tr = pf.decls.get(2).get();
+      assert(tr.kind == NodeKind.TraitDecl);
+      assert(tr.name == "Show2");
+      assert(tr.members.len() == 2);
+      assert(tr.members.get(0).get().name == "to_str");
+      match tr.members.get(0).get().body {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+      assert(tr.members.get(1).get().name == "d");
+      assert(tr.members.get(1).get().body.get().kind == NodeKind.Block);
+      let im = pf.decls.get(3).get();
+      assert(im.kind == NodeKind.ImplDecl);
+      assert(im.gparams.get(0).get().name == "T");
+      assert(im.gparams.get(0).get().bounds.len() == 2);
+      assert(im.trait_segs.get(0).get() == "Eq");
+      assert(im.target == "Vec");
+      assert(im.targs.get(0).get() == "T");
+      let m = im.methods.get(0).get();
+      assert(m.name == "eq");
+      assert(m.owner == "Vec");
+      assert(m.params.len() == 2);
+      match m.ret {
+        Option.Some(t) => { assert(check.render(t) == "bool"); },
+        Option.None => { assert(false); },
+      }
+      let body = m.body.get().stmts.get(0).get();
+      assert(body.kind == NodeKind.Return);
+      assert(body.expr1.get().kind == NodeKind.Bool);
+      assert(body.expr1.get().bval);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "const static extern use and test parse" {
+  let src = "const N = 4;\n"
+          + "const M: i64 = 8;\n"
+          + "static mut S: u32 = 0;\n"
+          + "extern putc: fn(u8);\n"
+          + "use geom.point;\n"
+          + "use geom.{a, b as c};\n"
+          + "pub use geom.*;\n"
+          + "pub use geom.Point as P;\n"
+          + "test \"demo\" { }";
+  match parse.parse_file(src) {
+    Result.Ok(pf) => {
+      // the use brace sugar expands: 4 value decls + 5 uses + 1 test
+      assert(pf.decls.len() == 10);
+      let c0 = pf.decls.get(0).get();
+      assert(c0.kind == NodeKind.ConstDecl);
+      assert(c0.name == "N");
+      match c0.ty_ann {
+        Option.Some(t) => { assert(false); },
+        Option.None => {},
+      }
+      assert(c0.init.get().ival == 4);
+      let c1 = pf.decls.get(1).get();
+      match c1.ty_ann {
+        Option.Some(t) => { assert(check.render(t) == "i64"); },
+        Option.None => { assert(false); },
+      }
+      assert(c1.init.get().ival == 8);
+      let s0 = pf.decls.get(2).get();
+      assert(s0.kind == NodeKind.StaticDecl);
+      match s0.ty_ann {
+        Option.Some(t) => { assert(check.render(t) == "u32"); },
+        Option.None => { assert(false); },
+      }
+      let x0 = pf.decls.get(3).get();
+      assert(x0.kind == NodeKind.ExternDecl);
+      assert(x0.name == "putc");
+      match x0.init {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+      match x0.ty_ann {
+        Option.Some(t) => { assert(check.render(t) == "fn(u8)"); },
+        Option.None => { assert(false); },
+      }
+      let u0 = pf.decls.get(4).get();
+      assert(u0.kind == NodeKind.UseDecl);
+      assert(u0.use_segs.len() == 2);
+      assert(u0.use_segs.get(0).get() == "geom");
+      assert(u0.use_segs.get(1).get() == "point");
+      assert(!u0.is_pub);
+      assert(u0.use_as == "");
+      let u1 = pf.decls.get(5).get();
+      assert(u1.use_segs.len() == 2);
+      assert(u1.use_segs.get(1).get() == "a");
+      assert(u1.use_as == "");
+      let u2 = pf.decls.get(6).get();
+      assert(u2.use_segs.get(1).get() == "b");
+      assert(u2.use_as == "c");
+      let u3 = pf.decls.get(7).get();
+      assert(u3.is_pub);
+      assert(u3.use_star);
+      assert(u3.use_segs.len() == 1);
+      let u4 = pf.decls.get(8).get();
+      assert(u4.kind == NodeKind.UseDecl);
+      assert(u4.is_pub);
+      assert(!u4.use_star);
+      assert(u4.use_segs.get(1).get() == "Point");
+      assert(u4.use_as == "P");
+      // the test declaration rides the same expansion (index 9)
+      let t = pf.decls.get(9).get();
+      assert(t.kind == NodeKind.TestDecl);
+      assert(t.test_name == "demo");
+      assert(t.body.get().kind == NodeKind.Block);
+      assert(t.body.get().stmts.len() == 0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "the type grammar covers the frozen forms" {
+  let src = "struct S { a: ?i32, b: []u8, c: weak[Pt], d: fn(u8), "
+          + "e: fn(i32) -> string, f: Map[i32, string], g: Self, h: []?f64 }";
+  match parse.parse_file(src) {
+    Result.Ok(pf) => {
+      let fs = pf.decls.get(0).get().fields;
+      assert(fs.len() == 8);
+      assert(check.render(fs.get(0).get().ty) == "Option[i32]");
+      assert(check.render(fs.get(1).get().ty) == "[u8]");
+      assert(check.render(fs.get(2).get().ty) == "weak[Pt]");
+      assert(check.render(fs.get(3).get().ty) == "fn(u8)");
+      assert(check.render(fs.get(4).get().ty) == "fn(i32) -> string");
+      assert(check.render(fs.get(5).get().ty) == "Map[i32, string]");
+      assert(check.render(fs.get(6).get().ty) == "Self");
+      assert(check.render(fs.get(7).get().ty) == "[Option[f64]]");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // the unit ret on an arrow-less fn type is structural; weak and
+  // fn ride the fix-19 slice indirection (one-element payloads)
+  let r = make([]Ty, 1, Ty.Unit);
+  let ps = make([]Ty, 1, Ty.U8);
+  assert(check.same(Ty.Fn(ps, r), Ty.Fn(ps, r)));
+  let w1 = make([]Ty, 1, Ty.I32);
+  let w2 = make([]Ty, 1, Ty.U32);
+  assert(!check.same(Ty.Weak(w1), Ty.Weak(w2)));
+  assert(check.same(Ty.Weak(w1), Ty.Weak(w1)));
+}
+test "blocks parse statements and tail expressions" {
+  match parse.parse_file("fn f() -> i32 { 1 }") {
+    Result.Ok(pf) => {
+      let b = pf.decls.get(0).get().body.get();
+      assert(b.stmts.len() == 0);
+      assert(b.tail.get().kind == NodeKind.Int);
+      assert(b.tail.get().ival == 1);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f() { return; }") {
+    Result.Ok(pf) => {
+      let b = pf.decls.get(0).get().body.get();
+      assert(b.stmts.len() == 1);
+      match b.tail {
+        Option.Some(_) => { assert(false); },
+        Option.None => {},
+      }    },
+    Result.Err(e) => { assert(false); },
+  }
+  // float, bool, string, and path bodies ride the expression floor
+  match parse.parse_file("fn f() { return 1.5; }") {
+    Result.Ok(pf) => {
+      let e0 = pf.decls.get(0).get().body.get().stmts.get(0).get().expr1.get();
+      assert(e0.kind == NodeKind.Float);
+      assert(e0.fval == 1.5);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f() -> bool { true }") {
+    Result.Ok(pf) => {
+      assert(pf.decls.get(0).get().body.get().tail.get().bval);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f() { return \"hi\\n\"; }") {
+    Result.Ok(pf) => {
+      let e0 = pf.decls.get(0).get().body.get().stmts.get(0).get().expr1.get();
+      assert(e0.kind == NodeKind.Str);
+      assert(e0.sval == "hi\n");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f() { return a.b.c; }") {
+    Result.Ok(pf) => {
+      let e0 = pf.decls.get(0).get().body.get().stmts.get(0).get().expr1.get();
+      assert(e0.kind == NodeKind.Path);
+      assert(e0.segs.len() == 3);
+      assert(e0.segs.get(2).get() == "c");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "declaration refusals are named" {
+  match parse.parse_file("fn f(x: i32,) { }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "trailing comma in parameter list"); },
+  }
+  match parse.parse_file("pub impl Eq for X { }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "'pub' does not apply to impl"); },
+  }
+  match parse.parse_file("use a..b;") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected ';' after use, found '..'"); },
+  }
+  match parse.parse_file("x") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected a declaration, found 'ident'"); },
+  }
+  match parse.parse_file("fn 3() { }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected a function name, found 'int'"); },
+  }
+  match parse.parse_file("fn f(x: ) { }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected a type, found ')'"); },
+  }
+  match parse.parse_file("static S: u32 = 0;") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => {
+      assert(e == "expected 'mut' (statics are 'static mut'), found 'ident'");
+    },
+  }
+}
+test "statement and expression forms refuse by name until H1.4" {
+  match parse.parse_file("fn f() { let x = 1; }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "let statements are parse wave H1.4"); },
+  }
+  match parse.parse_file("fn f() { if true { return; } }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "if statements are parse wave H1.4"); },
+  }
+  match parse.parse_file("fn f() { match x { _ => 1, } }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "match statements are parse wave H1.4"); },
+  }
+  match parse.parse_file("fn f() { loop { break; } }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "loop statements are parse wave H1.4"); },
+  }
+  match parse.parse_file("fn f() { g(); }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "call expressions are parse wave H1.4"); },
+  }
+  match parse.parse_file("fn f() { let y = -1; }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "let statements are parse wave H1.4"); },
+  }
+  match parse.parse_file("fn f() { null; }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "'null' never parses (there is no null in rho)"); },
+  }
 }
