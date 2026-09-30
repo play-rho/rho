@@ -132,15 +132,17 @@ pub fn token(kind: TokKind, sp: Span) -> Token {
 pub fn ident_token(name: string, sp: Span) -> Token {
   return Token { kind: TokKind.Ident, span: sp, text: name, ival: 0, fval: 0.0 };
 }
-// ---- the scanner (H1.2, slice 1) ------------------------------------------------------
+// ---- the scanner (H1.2) -------------------------------------------------------------
 //
 // Byte-exact to boot's stream for the classes it covers: skip
 // whitespace and line comments; identifiers resolve against the
 // keyword table; every punctuation/operator lexeme; integer
 // literals with underscores-between-digits, hex/bin forms, and
-// the u64 ceiling (values are non-negative — '-' is an operator).
-// Floats, strings (escape set), and triple-quoted strings are
-// slice 2 and refuse with a named message until they land.
+// the u64 ceiling (values are non-negative — '-' is an operator);
+// float literals (digits '.' digits and exponent forms, the
+// correctly-rounded value via f64_of_decimal, boot's fit law).
+// Strings (escape set) and triple-quoted strings are slice 3 and
+// refuse with a named message until they land.
 pub fn is_kw(word: string) -> Option[TokKind] {
   if word == "fn" {
     return Option.Some(TokKind.Fn);
@@ -287,18 +289,6 @@ fn is_ident_cont(c: u8) -> bool {
 }
 fn is_digit(c: u8) -> bool {
   return c >= 48 && c <= 57;
-}
-fn is_hex(c: u8) -> bool {
-  return is_digit(c) || c >= 97 && c <= 102 || c >= 65 && c <= 70;
-}
-fn hex_val(c: u8) -> u64 {
-  if c <= 57 {
-    return c as u64 - 48;
-  }
-  if c >= 97 {
-    return c as u64 - 87;
-  }
-  return c as u64 - 55;
 }
 pub struct Punct {
   kind: TokKind,
@@ -453,8 +443,455 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
   }
   return Option.None;
 }
-// scan the slice-1 classes; Refuses on anything else with the
-// byte offset (slice 2: floats, strings, escapes)
+// ---- bignum (little-endian base-2^32 limbs over Vec[u32]) ---------------
+//
+// The float value law (H1.2 slice 2): boot computes literal values
+// with libc strtod — correctly rounded — and parity demands the
+// same rounding from pure 0.1.0 arithmetic. The literal is the
+// exact rational mantissa × 10^exp; the classic route scales it by
+// a power of two into a ~55-bit quotient carrying guard/round/
+// sticky bits, then rounds half-even. Subnormals, the min-normal
+// boundary, and the inf/underflow refusals all fall out of the
+// same division.
+fn big_of_u64(v: u64) -> Vec[u32] {
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  if v == 0 {
+    return out;
+  }
+  out.push((v & 4294967295) as u32);
+  if v > 4294967295 {
+    out.push((v >> 32) as u32);
+  }
+  return out;
+}
+fn big_is_zero(a: Vec[u32]) -> bool {
+  return a.len() == 0;
+}
+fn limb_bitlen(v: u32) -> i32 {
+  let mut n = 0;
+  let mut x = v;
+  while x != 0 {
+    n = n + 1;
+    x = x >> 1;
+  }
+  return n;
+}
+fn big_bitlen(a: Vec[u32]) -> i32 {
+  let n = a.len();
+  if n == 0 {
+    return 0;
+  }
+  return (n - 1) * 32 + limb_bitlen(a.get(n - 1).get());
+}
+fn big_trim(a: Vec[u32]) -> Vec[u32] {
+  let mut n = a.len();
+  while n > 0 && a.get(n - 1).get() == 0 {
+    n = n - 1;
+  }
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < n {
+    out.push(a.get(i).get());
+    i = i + 1;
+  }
+  return out;
+}
+// a << bits, bits ≥ 0
+fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
+  if big_is_zero(a) {
+    return Vec[u32] { buf: [], n: 0 };
+  }
+  let limbs = bits / 32;
+  let shift = bits % 32;
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut li = 0;
+  while li < limbs {
+    out.push(0);
+    li = li + 1;
+  }
+  let n = a.len();
+  if shift == 0 {
+    let mut i0 = 0;
+    while i0 < n {
+      out.push(a.get(i0).get());
+      i0 = i0 + 1;
+    }
+    return out;
+  }
+  let back: i32 = 32 - shift;
+  let mut carry: u32 = 0;
+  let mut i1 = 0;
+  while i1 < n {
+    let v = a.get(i1).get();
+    out.push((v << (shift as u32)) | carry);
+    carry = v >> (back as u32);
+    i1 = i1 + 1;
+  }
+  if carry != 0 {
+    out.push(carry);
+  }
+  return out;
+}
+// a = a * m + add (m, add < 2^32); decimal accumulation
+fn big_mul_add(a: Vec[u32], m: u32, add: u32) -> Vec[u32] {
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut carry: u64 = add as u64;
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    let cur = (a.get(i).get() as u64) * (m as u64) + carry;
+    out.push((cur & 4294967295) as u32);
+    carry = cur >> 32;
+    i = i + 1;
+  }
+  while carry != 0 {
+    out.push((carry & 4294967295) as u32);
+    carry = carry >> 32;
+  }
+  return out;
+}
+// schoolbook product (u32 × u64-accumulate limbs)
+fn big_mul(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  let an = a.len();
+  let bn = b.len();
+  let mut i = 0;
+  while i < an {
+    let mut carry: u64 = 0;
+    let mut j = 0;
+    while j < bn || carry != 0 {
+      let mut cur = carry;
+      if j < bn {
+        cur = cur + (a.get(i).get() as u64) * (b.get(j).get() as u64);
+      }
+      let idx = i + j;
+      if idx < out.len() {
+        cur = cur + (out.get(idx).get() as u64);
+        out.set(idx, (cur & 4294967295) as u32);
+      } else {
+        out.push((cur & 4294967295) as u32);
+      }
+      carry = cur >> 32;
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return big_trim(out);
+}
+fn big_cmp(a: Vec[u32], b: Vec[u32]) -> i32 {
+  if a.len() != b.len() {
+    if a.len() > b.len() {
+      return 1;
+    }
+    return -1;
+  }
+  let mut i = a.len() - 1;
+  while i >= 0 {
+    let x = a.get(i).get();
+    let y = b.get(i).get();
+    if x != y {
+      if x > y {
+        return 1;
+      }
+      return -1;
+    }
+    i = i - 1;
+  }
+  return 0;
+}
+// a - b, requires a ≥ b
+fn big_sub(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut borrow: u64 = 0;
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    let av = a.get(i).get() as u64;
+    let bv: u64 = if i < b.len() { b.get(i).get() as u64 } else { 0 };
+    let take = bv + borrow;
+    if av >= take {
+      out.push((av - take) as u32);
+      borrow = 0;
+    } else {
+      out.push((av + 4294967296 - take) as u32);
+      borrow = 1;
+    }
+    i = i + 1;
+  }
+  return big_trim(out);
+}
+struct BigDiv {
+  q: Vec[u32],
+  r: Vec[u32],
+}
+// binary long division (shift-subtract); sizes here stay ≤ ~1700
+// bits, so the bit loop is the whole cost
+fn big_divmod(a: Vec[u32], b: Vec[u32]) -> BigDiv {
+  let mut r = Vec[u32] { buf: [], n: 0 };
+  let mut q = Vec[u32] { buf: [], n: 0 };
+  let total = big_bitlen(a);
+  let qlen = (total + 31) / 32;
+  let mut i = 0;
+  while i < qlen {
+    q.push(0);
+    i = i + 1;
+  }
+  let mut bit = total - 1;
+  while bit >= 0 {
+    // r = (r << 1) | a.bit(bit)
+    r = big_shl(r, 1);
+    if ((a.get(bit / 32).get() >> ((bit % 32) as u32)) & 1) == 1 {
+      if r.len() == 0 {
+        r.push(1);
+      } else {
+        r.set(0, r.get(0).get() | 1);
+      }
+    }
+    if big_cmp(r, b) >= 0 {
+      r = big_sub(r, b);
+      let li = bit / 32;
+      q.set(li, q.get(li).get() | (1 << ((bit % 32) as u32)));
+    }
+    bit = bit - 1;
+  }
+  return BigDiv { q: big_trim(q), r: big_trim(r) };
+}
+// 10^e (e ≥ 0) by chunks of nine digits — 10^9 < 2^32
+fn big_pow10(e: i32) -> Vec[u32] {
+  let mut out = big_of_u64(1);
+  let mut left = e;
+  while left >= 9 {
+    out = big_mul_add(out, 1000000000, 0);
+    left = left - 9;
+  }
+  let mut m: u32 = 1;
+  let mut i = 0;
+  while i < left {
+    m = m * 10;
+    i = i + 1;
+  }
+  return big_mul_add(out, m, 0);
+}
+// the whole bignum as u64 (caller guarantees ≤ 64 bits)
+fn big_as_u64(a: Vec[u32]) -> u64 {
+  let mut v: u64 = 0;
+  let mut i = a.len() - 1;
+  while i >= 0 {
+    v = (v << 32) | (a.get(i).get() as u64);
+    i = i - 1;
+  }
+  return v;
+}
+// m × 2^e2 for the 53-bit mantissa m — exact by construction:
+// stepping by single factors of two keeps every intermediate in
+// range (down-steps bottom out at the min normal, up-steps at the
+// 53-bit cap), and each step is a power-of-two scaling of an
+// exactly-representable value
+fn build_f64(m: u64, e2: i32) -> f64 {
+  let mut v = m as f64;
+  let mut k = e2 - 52;
+  while k > 0 {
+    v = v * 2.0;
+    k = k - 1;
+  }
+  while k < 0 {
+    v = v / 2.0;
+    k = k + 1;
+  }
+  return v;
+}
+// ms × 2^-1074 (a subnormal): (ms as f64)/2^52 is exact, and
+// multiplying by exactly 2^-1022 is exact whenever the product is
+// representable — which it is, being a subnormal by construction
+fn build_sub_f64(ms: u64) -> f64 {
+  let mut scale = 1.0;
+  let mut i = 0;
+  while i < 1022 {
+    scale = scale / 2.0;
+    i = i + 1;
+  }
+  return (ms as f64) / 4503599627370496.0 * scale;
+}
+// value = digits × 10^e10, correctly rounded to f64 (half-even on
+// the exact rational). digits may carry '_' separators; it has no
+// sign, dot, or exponent. Refusals mirror boot's strtod law: ±inf
+// and a nonzero literal rounding to zero are out of range.
+pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
+  let mut ex = e10;
+  let n = len(digits) as i32;
+  // strip leading zeros, then trailing zeros (the exponent
+  // absorbs the stripped zeros)
+  let mut s = 0;
+  while s < n && digits[s] == 48 {
+    s = s + 1;
+  }
+  let mut e = n - 1;
+  while e >= s && (digits[e] == 48 || digits[e] == 95) {
+    if digits[e] == 48 {
+      ex = ex + 1;
+    }
+    e = e - 1;
+  }
+  if e < s {
+    return Result.Ok(0.0);
+  }
+  // mantissa bignum from the remaining significant digits
+  let mut m = Vec[u32] { buf: [], n: 0 };
+  let mut i = s;
+  let mut dcount = 0;
+  while i <= e {
+    if digits[i] != 95 {
+      m = big_mul_add(m, 10, (digits[i] - 48) as u32);
+      dcount = dcount + 1;
+    }
+    i = i + 1;
+  }
+  // range early-outs keep the bignums bounded (~1700 bits) and
+  // decide the same refusals strtod would
+  if ex >= 310 {
+    return Result.Err("float literal out of range");
+  }
+  if ex <= -350 - (dcount as i64) {
+    return Result.Err("float literal out of range");
+  }
+  let mut num = m;
+  let mut den = big_of_u64(1);
+  if ex >= 0 {
+    num = big_mul(num, big_pow10(ex as i32));
+  } else {
+    den = big_pow10(-(ex as i32));
+  }
+  // scale so the quotient lands in (2^54, 2^56): with num, den ∈
+  // [2^{bl-1}, 2^{bl}) the ratio is within one power of two of
+  // 2^{bln-bld}, so the estimate cannot miss the window
+  let s2 = 55 + big_bitlen(den) - big_bitlen(num);
+  if s2 >= 0 {
+    num = big_shl(num, s2);
+  } else {
+    den = big_shl(den, -s2);
+  }
+  let dm = big_divmod(num, den);
+  let q = dm.q;
+  let l = big_bitlen(q);
+  // l is 55 or 56; e2 places the MSB. Normals round q ONCE into
+  // its 53-bit window; subnormals round q ONCE into the 2^-1074
+  // grid straight from the division (a two-step rounding would
+  // double-round ties at the boundary)
+  let qv = big_as_u64(q);
+  let rem_sticky = !big_is_zero(dm.r);
+  let e2 = (l - 1) - s2;
+  if e2 > 1023 {
+    return Result.Err("float literal out of range");
+  }
+  if e2 < -1022 {
+    // subnormal: k aligns q's quantum to 2^-1074 (k ≥ 3 here)
+    let k = s2 - 1074;
+    let mut ms: u64 = 0;
+    let mut g2: u64 = 0;
+    let mut st2 = rem_sticky;
+    if k < 64 {
+      ms = qv >> (k as u64);
+      g2 = (qv >> ((k - 1) as u64)) & 1;
+      if (qv & (((1 as u64) << ((k - 1) as u64)) - 1)) != 0 {
+        st2 = true;
+      }
+    }
+    if g2 == 1 && (st2 || (ms & 1) == 1) {
+      ms = ms + 1;
+    }
+    if ms == 0 {
+      return Result.Err("float literal out of range");
+    }
+    if ms == (1 << 52) {
+      // rounded up into the min normal
+      return Result.Ok(build_f64(1 << 52, -1022));
+    }
+    return Result.Ok(build_sub_f64(ms));
+  }
+  // normal: keep 53 bits with guard + sticky
+  let sft = l - 53;
+  let mut m53 = qv >> (sft as u64);
+  let guard = (qv >> ((sft - 1) as u64)) & 1;
+  let low = qv & (((1 as u64) << ((sft - 1) as u64)) - 1);
+  let sticky = rem_sticky || low != 0;
+  if guard == 1 && (sticky || (m53 & 1) == 1) {
+    m53 = m53 + 1;
+  }
+  let mut ne2 = e2;
+  if m53 == (1 << 53) {
+    m53 = m53 >> 1;
+    ne2 = ne2 + 1;
+  }
+  if ne2 > 1023 {
+    return Result.Err("float literal out of range");
+  }
+  return Result.Ok(build_f64(m53, ne2));
+}
+// digit of `base` at src[at], or -1 (positions past the end read
+// as no-digit, mirroring boot's NUL peek)
+fn digit_val(c: u8, base: u64) -> i32 {
+  let mut v: i32 = -1;
+  if c >= 48 && c <= 57 {
+    v = (c - 48) as i32;
+  } else if c >= 97 && c <= 102 {
+    v = (c - 87) as i32;
+  } else if c >= 65 && c <= 70 {
+    v = (c - 55) as i32;
+  }
+  if (v as u64) >= base {
+    return -1;
+  }
+  return v;
+}
+fn digit_next(src: string, at: i32, base: u64) -> bool {
+  if at >= len(src) as i32 {
+    return false;
+  }
+  return digit_val(src[at], base) >= 0;
+}
+// digit-consumption state shared by the int/frac/exp scans: the
+// between-digits '_' law, ≥1 digit, u64 accumulation with an
+// overflow flag (boot checks adjacency BEFORE range, so overflow
+// never returns early)
+struct NumEat {
+  at: i32,
+  any: bool,
+  err: string,
+  overflow: bool,
+  val: u64,
+}
+fn eat_digits(src: string, base: u64, st: NumEat) -> NumEat {
+  let mut s = st;
+  let n = len(src) as i32;
+  while s.at < n {
+    let c = src[s.at];
+    if c == 95 {
+      // legal only between two digits of this base
+      if (!s.any || !digit_next(src, s.at + 1, base)) && s.err == "" {
+        s.err = "misplaced '_' in number literal";
+      }
+      s.at = s.at + 1;
+      continue;
+    }
+    let dv = digit_val(c, base);
+    if dv < 0 {
+      break;
+    }
+    let d = dv as u64;
+    if s.val > (18446744073709551615 - d) / base {
+      s.overflow = true;
+    }
+    s.val = s.val * base + d;
+    s.any = true;
+    s.at = s.at + 1;
+  }
+  return s;
+}
+fn num_eat(at: i32) -> NumEat {
+  return NumEat { at: at, any: false, err: "", overflow: false, val: 0 };
+}
+// scan every class; Refuses with a named message and no partial
+// token stream (slice 3: strings, escapes — still refusing)
 pub fn scan(src: string) -> Result[Vec[Token], string] {
   let mut out = Vec[Token] { buf: [], n: 0 };
   let mut at = 0;
@@ -485,75 +922,155 @@ pub fn scan(src: string) -> Result[Vec[Token], string] {
     }
     if is_digit(ch) {
       let start = at;
-      let mut base: u64 = 10;
-      let mut at2 = at;
-      if ch == 48 && at + 1 < n && (src[at + 1] == 120 || src[at + 1] == 88) {
-        base = 16;
-        at2 = at + 2;
-      } else if ch == 48 && at + 1 < n && (src[at + 1] == 98 || src[at + 1] == 66) {
-        base = 2;
-        at2 = at + 2;
-      }
-      let mut val: u64 = 0;
-      let mut last_digit = false;
-      let mut digits = 0;
-      let mut err = "";
-      while at2 < n {
-        let c = src[at2];
-        if c == 95 {
-          if !last_digit {
-            err = "misplaced '_' in number literal";
+      // hex / binary are integer-only forms
+      if ch == 48 && at + 1 < n
+         && (src[at + 1] == 120 || src[at + 1] == 88
+             || src[at + 1] == 98 || src[at + 1] == 66) {
+        let base: u64 = if src[at + 1] == 98 || src[at + 1] == 66 { 2 } else { 16 };
+        let mut hx = eat_digits(src, base, num_eat(at + 2));
+        if hx.err != "" {
+          return Result.Err(hx.err);
+        }
+        if !hx.any {
+          if base == 16 {
+            return Result.Err("malformed hex literal");
           }
-          last_digit = false;
-          at2 = at2 + 1;
-          continue;
+          return Result.Err("malformed binary literal");
         }
-        let mut d: u64 = 0;
-        let is_d = is_digit(c);
-        if is_d {
-          d = c as u64 - 48;
-        } else if base == 16 && is_hex(c) {
-          d = hex_val(c);
-        } else {
-          break;
+        if hx.at < n && is_ident_cont(src[hx.at]) {
+          return Result.Err("malformed number literal");
         }
-        if base == 2 && d > 1 {
-          err = "malformed binary literal";
-        }
-        if base == 16 && !is_d && !is_hex(c) {
-          break;
-        }
-        if base == 10 && !is_d {
-          break;
-        }
-        if val > (18446744073709551615 - d) / base {
+        if hx.overflow {
           return Result.Err("integer literal out of range");
         }
-        val = val * base + d;
-        last_digit = true;
-        digits = digits + 1;
-        at2 = at2 + 1;
+        let mut t = token(TokKind.Int, span(start as u32, (hx.at - start) as u32));
+        t.ival = hx.val;
+        out.push(t);
+        at = hx.at;
+        continue;
       }
-      if err != "" {
-        return Result.Err(err);
+      // decimal: integer or float (digits '.' digit | digits exp)
+      let mut st = eat_digits(src, 10, num_eat(at));
+      let mut is_float = false;
+      let mut dot = -1;
+      if st.at + 1 < n && src[st.at] == 46 && is_digit(src[st.at + 1]) {
+        is_float = true;
+        dot = st.at;
+        st.at = st.at + 1;
+        st = eat_digits(src, 10, st);
       }
-      if digits == 0 {
+      if !is_float && st.at < n && (src[st.at] == 101 || src[st.at] == 69) {
+        let c1ok = st.at + 1 < n && is_digit(src[st.at + 1]);
+        let c2ok = st.at + 2 < n
+                   && (src[st.at + 1] == 43 || src[st.at + 1] == 45)
+                   && is_digit(src[st.at + 2]);
+        if c1ok || c2ok {
+          is_float = true;
+        }
+      }
+      if !is_float {
+        if st.err != "" {
+          return Result.Err(st.err);
+        }
+        if !st.any {
+          return Result.Err("malformed number literal");
+        }
+        if st.at < n && is_ident_cont(src[st.at]) {
+          return Result.Err("malformed number literal");
+        }
+        if st.overflow {
+          return Result.Err("integer literal out of range");
+        }
+        let mut t = token(TokKind.Int, span(start as u32, (st.at - start) as u32));
+        t.ival = st.val;
+        out.push(t);
+        at = st.at;
+        continue;
+      }
+      // exponent part; the mantissa ends here (the underflow law
+      // must not count exponent digits — "0e1" is a zero literal)
+      let mant_end = st.at;
+      let mut ev: i64 = 0;
+      let mut ev_neg = false;
+      if st.at < n && (src[st.at] == 101 || src[st.at] == 69) {
+        st.at = st.at + 1;
+        if st.at < n && (src[st.at] == 43 || src[st.at] == 45) {
+          ev_neg = src[st.at] == 45;
+          st.at = st.at + 1;
+        }
+        let dstart = st.at;
+        st = eat_digits(src, 10, st);
+        if st.err != "" {
+          return Result.Err(st.err);
+        }
+        if !st.any || dstart == st.at {
+          return Result.Err("malformed exponent");
+        }
+        // the exponent value, saturating far past every range
+        // window (boot's strtod sees the same refusals)
+        let mut ei = dstart;
+        while ei < st.at {
+          if src[ei] != 95 {
+            ev = ev * 10 + (src[ei] - 48) as i64;
+            if ev > 100000 {
+              ev = 100000;
+            }
+          }
+          ei = ei + 1;
+        }
+      }
+      if st.err != "" {
+        return Result.Err(st.err);
+      }
+      if st.at < n && is_ident_cont(src[st.at]) {
         return Result.Err("malformed number literal");
       }
-      if !last_digit {
-        return Result.Err("misplaced '_' in number literal");
+      // boot's strtod buffer is 128 bytes: the underscore-stripped
+      // literal must fit, else it is a named refusal
+      let mut plain = 0;
+      let mut pi = start;
+      while pi < st.at {
+        if src[pi] != 95 {
+          plain = plain + 1;
+        }
+        pi = pi + 1;
       }
-      if at2 < n && is_ident_cont(src[at2]) {
-        return Result.Err("number immediately followed by an identifier character");
+      if plain > 127 {
+        return Result.Err("float literal too long");
       }
-      if at2 + 1 < n && src[at2] == 46 && is_digit(src[at2 + 1]) {
-        return Result.Err("float literals are scan slice 2");
+      // mantissa digits + decimal exponent into the value law
+      let dstr = if dot >= 0 {
+        src[start..dot] + src[dot + 1..mant_end]
+      } else {
+        src[start..mant_end]
+      };
+      let mut fcount = 0;
+      if dot >= 0 {
+        let mut fi = dot + 1;
+        while fi < mant_end {
+          if src[fi] != 95 {
+            fcount = fcount + 1;
+          }
+          fi = fi + 1;
+        }
       }
-      let mut t = token(TokKind.Int, span(start as u32, (at2 - start) as u32));
-      t.ival = val;
-      out.push(t);
-      at = at2;
-      continue;
+      let mut e10: i64 = 0;
+      if ev_neg {
+        e10 = -ev;
+      } else {
+        e10 = ev;
+      }
+      e10 = e10 - (fcount as i64);
+      match f64_of_decimal(dstr, e10) {
+        Result.Ok(v) => {
+          let mut t = token(TokKind.Float, span(start as u32, (st.at - start) as u32));
+          t.fval = v;
+          out.push(t);
+          at = st.at;
+          continue;
+        },
+        Result.Err(e) => { return Result.Err(e); },
+      }
     }
     match punct_kind(src, at) {
       Option.Some(p) => {
@@ -561,7 +1078,7 @@ pub fn scan(src: string) -> Result[Vec[Token], string] {
         at = at + p.len;
         continue;
       },
-      Option.None => { return Result.Err("stray character (byte " + format("{}", at) + "; floats and strings are scan slice 2)"); },
+      Option.None => { return Result.Err("stray character (byte " + format("{}", at) + ")"); },
     }
   }
   return Result.Ok(out);

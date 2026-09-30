@@ -47,6 +47,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | lex | idents |  |  |
 | lex | ints |  |  |
 | lex | floats |  |  |
+| lex | float_rounding_anchors |  |  |
 | lex | not_floats |  |  |
 | lex | strings |  |  |
 | lex | triple_strings |  |  |

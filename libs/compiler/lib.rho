@@ -192,13 +192,115 @@ test "number refusals are named" {
     Result.Ok(ts) => { assert(false); },
     Result.Err(e) => { assert(e == "misplaced '_' in number literal"); },
   }
-  match lex.scan("0b12") {
+  // no digits of the base at all: the named base refusal; a valid
+  // digit followed by an out-of-base digit is adjacency instead
+  match lex.scan("0b2") {
     Result.Ok(ts) => { assert(false); },
     Result.Err(e) => { assert(e == "malformed binary literal"); },
   }
+  match lex.scan("0b12") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed number literal"); },
+  }
   match lex.scan("5x") {
     Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "number immediately followed by an identifier character"); },
+    Result.Err(e) => { assert(e == "malformed number literal"); },
+  }
+  match lex.scan("0x") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed hex literal"); },
+  }
+  // adjacency outranks range: boot checks the trailing identifier
+  // character before the u64 ceiling
+  match lex.scan("99999999999999999999999z") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed number literal"); },
+  }
+  match lex.scan("1e") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed number literal"); },
+  }
+  match lex.scan("1.5e") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed exponent"); },
+  }
+  match lex.scan("1e999") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "float literal out of range"); },
+  }
+  match lex.scan("1e-9999") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "float literal out of range"); },
+  }
+}
+test "floats scan with boot's shapes" {
+  // digits '.' digit | digits e[+-]digits; '.' without a digit
+  // after it is not a float (1. is Int Dot)
+  match lex.scan("1.5 1e5 2E+8 1.5e-3 1_0.5 3.0e0 1. .5") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 10);
+      assert(ts.get(0).get().kind == TokKind.Float);
+      assert(ts.get(1).get().kind == TokKind.Float);
+      assert(ts.get(2).get().kind == TokKind.Float);
+      assert(ts.get(3).get().kind == TokKind.Float);
+      assert(ts.get(4).get().kind == TokKind.Float);
+      assert(ts.get(5).get().kind == TokKind.Float);
+      assert(ts.get(6).get().kind == TokKind.Int);
+      assert(ts.get(7).get().kind == TokKind.Dot);
+      assert(ts.get(8).get().kind == TokKind.Dot);
+      assert(ts.get(9).get().kind == TokKind.Int);
+      assert(ts.get(0).get().fval == 1.5);
+      assert(ts.get(1).get().fval == 100000.0);
+      assert(ts.get(2).get().fval == 2e8);
+      assert(ts.get(3).get().fval == 1.5e-3);
+      assert(ts.get(4).get().fval == 10.5);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "float values round correctly (half-even on the exact value)" {
+  // the checker folds these literals through BOOT's strtod, so
+  // each == compares two independent rounding paths — a real law,
+  // not a tautology
+  match lex.scan("0.1 2.675 1e-3 2.5e-324 5e-324 2.6e-324") {
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().fval == 0.1);
+      assert(ts.get(1).get().fval == 2.675);
+      assert(ts.get(2).get().fval == 1e-3);
+      assert(ts.get(3).get().fval == 2.5e-324);
+      assert(ts.get(4).get().fval == 5e-324);
+      assert(ts.get(5).get().fval == 2.6e-324);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // the subnormal/normal boundary, one ulp apart; 2^53+1 rounds
+  // to 2^53 (the integer-exactness boundary); a 55-digit tie
+  match lex.scan("2.2250738585072011e-308 2.2250738585072013e-308 2.2250738585072014e-308 1.7976931348623157e308 9007199254740993.0") {
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().fval == 2.2250738585072011e-308);
+      assert(ts.get(1).get().fval == 2.2250738585072013e-308);
+      assert(ts.get(2).get().fval == 2.2250738585072014e-308);
+      assert(ts.get(3).get().fval == 1.7976931348623157e308);
+      assert(ts.get(4).get().fval == 9007199254740993.0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "zero mantissas never underflow (the exponent digits don't count)" {
+  match lex.scan("0e1 0.0e5 0e0 0e-1 0.000e999") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 5);
+      assert(ts.get(0).get().kind == TokKind.Float);
+      assert(ts.get(0).get().fval == 0.0);
+      assert(ts.get(4).get().fval == 0.0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "strings refuse until scan slice 3" {
+  match lex.scan("\"hi\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(true); },
   }
 }
 test "comments and whitespace never form tokens" {
@@ -210,16 +312,6 @@ test "comments and whitespace never form tokens" {
       assert(ts.get(6).get().kind == TokKind.Ident);
     },
     Result.Err(e) => { assert(false); },
-  }
-}
-test "strings and floats refuse until scan slice 2" {
-  match lex.scan("\"hi\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(true); },
-  }
-  match lex.scan("2.5") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(true); },
   }
 }
 test "the filter is exact; empty matches everything" {

@@ -275,7 +275,10 @@ static void lex_number(Lx *lx) {
         return;
     }
 
-    // exponent part
+    // exponent part (the mantissa ends here: the underflow check
+    // below must not count exponent digits — "0e1" is a zero
+    // literal, not an underflow, per spec §2)
+    usize mant_end = lx->pos;
     if (peek(lx, 0) == 'e' || peek(lx, 0) == 'E') {
         adv(lx);
         if (peek(lx, 0) == '+' || peek(lx, 0) == '-') adv(lx);
@@ -286,16 +289,23 @@ static void lex_number(Lx *lx) {
     }
     finish_number(lx, start);
 
-    // value: strip underscores, strtod
+    // value: strip underscores, strtod. A literal longer than the
+    // buffer is a named refusal, never a silently truncated value.
     char buf[128];
     usize bl = 0;
-    for (usize i = start; i < lx->pos && bl + 1 < sizeof buf; i++)
-        if (lx->src[i] != '_') buf[bl++] = lx->src[i];
+    for (usize i = start; i < lx->pos; i++) {
+        if (lx->src[i] == '_') continue;
+        if (bl + 1 >= sizeof buf) {
+            LEX_ERR(lx, start, "float literal too long");
+            return;
+        }
+        buf[bl++] = lx->src[i];
+    }
     buf[bl] = 0;
     double val = strtod(buf, NULL);
 
     bool mantissa_nonzero = false;
-    for (usize i = start; i < lx->pos; i++)
+    for (usize i = start; i < mant_end; i++)
         if (is_dec(lx->src[i]) && lx->src[i] != '0') mantissa_nonzero = true;
 
     if (!isfinite(val) || (val == 0.0 && mantissa_nonzero)) {

@@ -100,6 +100,52 @@ static void floats(void) {
     t_ok(toks[3].fval == 2e8, "2E+8");
     t_ok(toks[4].fval == 1.5e-3, "1.5e-3");
     t_ok(toks[5].fval == 10.5, "1_0.5");
+    toks = NULL;
+    // a zero MANTISSA never underflows: exponent digits must not
+    // feed the range check (spec §2 — "from a nonzero literal");
+    // "0e1" is the literal 0.0
+    T_CHECK(lexit("0e1 0.0e5 0e0 0e-1 0.000e999", &toks, NULL));
+    KINDS(T_FLOAT, T_FLOAT, T_FLOAT, T_FLOAT, T_FLOAT);
+    for (usize i = 0; i < ALEN(toks); i++)
+        t_ok(toks[i].fval == 0.0, "zero literal %u", (unsigned)i);
+}
+
+// strtod is the value law; pin the rounded BITS, not == against
+// itself (a double literal on both sides would be tautological)
+static u64 fbits(double d) {
+    u64 b;
+    memcpy(&b, &d, 8);
+    return b;
+}
+
+static void float_rounding_anchors(void) {
+    struct { const char *lit; u64 bits; } anchors[] = {
+        { "0.1", 0x3FB999999999999AULL },
+        { "2.675", 0x4005666666666666ULL },
+        { "1e-3", 0x3F50624DD2F1A9FCULL },
+        // the min subnormal window: ties round to even (down)
+        { "2.5e-324", 0x0000000000000001ULL },
+        { "5e-324", 0x0000000000000001ULL },
+        { "2.6e-324", 0x0000000000000001ULL },
+        // the subnormal/normal boundary, one ulp apart
+        { "2.2250738585072011e-308", 0x000FFFFFFFFFFFFFULL },
+        { "2.2250738585072013e-308", 0x0010000000000000ULL },
+        { "2.2250738585072014e-308", 0x0010000000000000ULL },
+        { "1.7976931348623157e308", 0x7FEFFFFFFFFFFFFFULL },
+        { "8.98846567431158e307", 0x7FE0000000000000ULL },
+        // 2^53+1 rounds to 2^53: the integer-exactness boundary
+        { "9007199254740993.0", 0x4340000000000000ULL },
+        // an exact half-way tie at the last bit, round-half-even
+        { "0.500000000000000166533453693773481063544750213623046875",
+          0x3FE0000000000002ULL },
+    };
+    for (usize i = 0; i < sizeof anchors / sizeof anchors[0]; i++) {
+        Token *toks = NULL;
+        T_CHECK(lexit(anchors[i].lit, &toks, NULL));
+        if (!toks) continue;
+        KINDS(T_FLOAT);
+        t_eq_i64((i64)fbits(toks[0].fval), (i64)anchors[i].bits);
+    }
 }
 
 static void not_floats(void) {
@@ -250,6 +296,17 @@ static void diag_numbers(void) {
     with_diag("99999999999999999999999", "integer literal out of range");
     with_diag("1e999", "float literal out of range");
     with_diag("1e-9999", "float literal out of range");
+    // exactly half the min subnormal: a nonzero literal rounding
+    // to zero (half-even takes the even neighbor, 0)
+    with_diag("2.47e-324", "float literal out of range");
+    // exactly half the min subnormal: a nonzero literal rounding
+    // to zero (half-even takes the even neighbor, 0)
+    with_diag("2.47e-324", "float literal out of range");
+    // a literal past the strtod buffer is refused, never truncated
+    with_diag("0.11111111111111111111111111111111111111111111111111"
+              "11111111111111111111111111111111111111111111111111"
+              "111111111111111111111111111111111111111111111111111",
+              "float literal too long");
 }
 
 static void diag_utf8(void) {
@@ -266,6 +323,7 @@ static Test tests[] = {
     { "idents", idents },
     { "ints", ints },
     { "floats", floats },
+    { "float rounding anchors", float_rounding_anchors },
     { "not_floats", not_floats },
     { "strings", strings },
     { "triple_strings", triple_strings },

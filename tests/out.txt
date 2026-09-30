@@ -44,6 +44,7 @@ ok   file:tests/diag/enum_recursion_test.rho
 ok   file:tests/diag/escape_bad_test.rho
 ok   file:tests/diag/exhaustive_test.rho
 ok   file:tests/diag/float_fit_test.rho
+ok   file:tests/diag/float_toolong_test.rho
 ok   file:tests/diag/fmt_dir_base_test.rho
 ok   file:tests/diag/fmt_dir_count_test.rho
 ok   file:tests/diag/fmt_dir_prec_test.rho
@@ -113,4 +114,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-115/115 passed
+116/116 passed
