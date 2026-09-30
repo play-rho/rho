@@ -213,6 +213,18 @@ pub fn Map.remove(mut self, k: K) -> bool {
   }
   return false;
 }
+pub fn Map.keys(self) -> Vec[K] {
+  let mut out = Vec[K] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < len(self.state) as i32 {
+    if self.state[i] == 1 {
+      out.push(self.keys[i].get());
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
 pub fn Map.each(self, f: fn(K, V)) {
   let mut i = 0;
   while i < len(self.state) as i32 {

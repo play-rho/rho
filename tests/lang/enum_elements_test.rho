@@ -1,7 +1,7 @@
 // spec: spec §1.3 — enum elements in slices: fills share (+1/cell),
 // literals, slicing copies, stores release the old row
 // exit: 0
-// out: true true true true false true true
+// out: true true true true true true true
 enum E {
   A,
   B(string),

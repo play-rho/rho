@@ -285,6 +285,21 @@ void emit_stamp_slice_walker(Em *em, u32 d, Ty *el) {
 
 // s[a..b] — a fresh OWNING copy (spec §5): a byte-range copy through
 // the kernel; managed elements ride B7.5's per-element retain walk
+// element strides: a shift when the width is a power of two, a
+// multiply otherwise (12-byte enum rows are legal elements)
+static void emit_elem_scale(Em *em, u32 sz) {
+    if (sz <= 1) return;
+    if ((sz & (sz - 1)) == 0) {
+        u32 sh = 0;
+        while ((1u << sh) < sz) sh++;
+        e(em, OP_I32_CONST, sh);
+        e(em, OP_I32_SHL, 0);
+    } else {
+        e(em, OP_I32_CONST, sz);
+        e(em, OP_I32_MUL, 0);
+    }
+}
+
 void emit_slice(Em *em, Node *n) {
     Sem *ss = sem_of(n->u.range.recv);
     Ty *st = ss ? ss->ty : NULL;
@@ -322,15 +337,9 @@ void emit_slice(Em *em, Node *n) {
     // slice_copy(src, lo*sz, hi*sz) -> data; the pair's len = hi-lo
     e(em, OP_LOCAL_GET, b);
     e(em, OP_LOCAL_GET, lo);
-    if (sz > 1) {
-        e(em, OP_I32_CONST, sz == 8 ? 3 : sz == 4 ? 2 : 1);
-        e(em, OP_I32_SHL, 0);
-    }
+    if (sz > 1) emit_elem_scale(em, sz);
     e(em, OP_LOCAL_GET, hi);
-    if (sz > 1) {
-        e(em, OP_I32_CONST, sz == 8 ? 3 : sz == 4 ? 2 : 1);
-        e(em, OP_I32_SHL, 0);
-    }
+    if (sz > 1) emit_elem_scale(em, sz);
     e(em, OP_CALL, k_ids.slice_copy);
     {
         // managed elements: each copied cell owns its own +1 —
@@ -367,8 +376,7 @@ void emit_slice(Em *em, Node *n) {
                 for (u32 j2 = 0; j2 < ln2; j2++) {
                     e(em, OP_LOCAL_GET, d2);
                     e(em, OP_LOCAL_GET, k2);
-                    e(em, OP_I32_CONST, sz == 8 ? 3 : sz == 4 ? 2 : 1);
-                    e(em, OP_I32_SHL, 0);
+                    emit_elem_scale(em, sz);
                     e(em, OP_I32_ADD, 0);
                     if (bo) {
                         e(em, OP_I32_CONST, bo);

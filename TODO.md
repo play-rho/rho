@@ -720,6 +720,28 @@ abstraction is 0.2 language work on the self-hosted side.
       Option[Step] trapped exactly there. selftest 1514, suites
       99/99.
 - [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
+      Part 1 landed 2026-09-30: the recursive `Json` enum (Null,
+      Bool, Num, Str, Arr([]Json), Obj(Map[Json, string]) —
+      value-first parameter order), a deterministic encoder
+      (object members in the map's slot order; strings escape
+      " \\ \n \t \r and control bytes as \uXXXX), and a
+      recursive-descent parser (literals, strings with \/ \b \f
+      escapes and \uXXXX incl. surrogate pairs, numbers with
+      sign/fraction/exponent, flat arrays; trailing garbage
+      refuses). PART 2 REMAINS, blocked on two emitter defects in
+      enum-in-enum lane machinery, precisely reproduced: (a) an
+      Arr-typed value stored into an Option[Json] cell (a Map
+      value slot) reads back with its pointer-slot payload
+      scrambled — `J.Arr(buf[0..1])` inside a ?J cell renders
+      garbage (jv3/jo2 repros); (b) nested arrays — an Arr whose
+      element is itself an Arr — trap unreachable in the encode
+      walk (jq4 repro). Both live in the unified-lane conversions
+      of 12/16-byte rows through slice cells; the walker-engine
+      work parked for 0.2 is the likely home. Two more
+      conformance fixes rode in (12, 13 — see the status log);
+      tests/lang/enum_elements' golden moved false→true (the old
+      expected value enshrined the reversed-lane reader bug).
+      selftest 1514, suites 100/100.
 - [ ] **S1.5** `std.wasm`: wasm binary encoder/decoder package (the
       self-hosted side's foundation; byte-pinned against boot's own
       serializer).
@@ -945,6 +967,22 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-30 (S1.4 part 1 — std.json, fixes 12-13): the json
+  package (recursive Json enum over []Json and Map; encoder with
+  slot-order objects and full string escaping; parser for
+  literals/strings/numbers/flat arrays with exact refusals).
+  (12) slice byte-math assumed power-of-two element widths
+  (shifts hard-coded for 1/4/8) — 12-byte enum rows sliced from
+  the wrong offsets; strides now shift only for powers of two and
+  multiply otherwise. (13) emit-side name resolution could not see
+  a value's type when the emit site never imported it (a
+  cross-module payload binder dropped to a 1-lane fallback and
+  emitted invalid wasm): ck_lookup_type_emit tries the site, the
+  clone home, then the graph. enum_elements' golden moved
+  false→true in-commit (it enshrined the S1.2 reversed-lane
+  reader). Part 2's two remaining defects are precisely filed in
+  the S1.4 entry. Canary re-stamped. selftest 1514, suites 100/100.
 
 - 2026-09-30 (S1.3 — std.utf8, two more conformance fixes): the
   utf8 package (step/cp_count/cp_to_str/chars/valid — decode is

@@ -1,0 +1,69 @@
+// spec: TODO S1.4 — std.json encode/parse laws (part 1: scalars,
+// strings, flat/nested arrays, round-trips, refusals; Obj values
+// and Arr values inside Map cells ride part 2)
+// exit: 0
+// out: enc=[1.5,"hi",true,null]
+// out: round=[1.5,"hi",true,null]
+// out: esc="a\"b\\c\nd"
+// out: nums=[0.25,-2.0,-3.0,250.0]
+// out: unicode="☃☃"
+// out: bad1=false bad2=false bad3=false bad4=false
+use std.json;
+use std.json.Json;
+fn main() -> i32 {
+  let arr = Json.Arr([Json.Num(1.5), Json.Str("hi"), Json.Bool(true), Json.Null]);
+  let text = json.encode(arr);
+  printf("enc={}\n", text);
+  match json.parse(text) {
+    Option.Some(back) => { printf("round={}\n", json.encode(back)); },
+    Option.None => { printf("round=none\n"); },
+  }
+  let esc = json.encode(Json.Str("a\"b\\c\nd"));
+  printf("esc={}\n", esc);
+  match json.parse("[0.25,-2,2.5e2,-3E0]") {
+    Option.Some(v) => {
+      match v {
+        Json.Arr(items) => {
+          printf("nums=[");
+          match items[0] {
+            Json.Num(a) => { printf("{},", a); },
+            _ => { printf("?,"); },
+          }
+          match items[1] {
+            Json.Num(b) => { printf("{},", b); },
+            _ => { printf("?,"); },
+          }
+          match items[3] {
+            Json.Num(d) => { printf("{},", d); },
+            _ => { printf("?,"); },
+          }
+          match items[2] {
+            Json.Num(c) => { printf("{}]\n", c); },
+            _ => { printf("?]\n"); },
+          }
+        },
+        _ => { printf("nums=not-arr\n"); },
+      }
+    },
+    Option.None => { printf("nums=none\n"); },
+  }
+  let uni = json.encode(Json.Str("☃☃"));
+  printf("unicode={}\n", uni);
+  match json.parse("[1,") {
+    Option.Some(v) => { printf("bad1=true "); },
+    Option.None => { printf("bad1=false "); },
+  }
+  match json.parse("{\"a\": }") {
+    Option.Some(v) => { printf("bad2=true "); },
+    Option.None => { printf("bad2=false "); },
+  }
+  match json.parse("[1] junk") {
+    Option.Some(v) => { printf("bad3=true "); },
+    Option.None => { printf("bad3=false "); },
+  }
+  match json.parse("[tru]") {
+    Option.Some(v) => { printf("bad4=true\n"); },
+    Option.None => { printf("bad4=false\n"); },
+  }
+  return 0;
+}

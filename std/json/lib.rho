@@ -1,0 +1,455 @@
+// std.json — encoder + decoder over std.collections (S1.4).
+//
+// The value enum is recursive: Arr rides []Json, Obj rides
+// Map[Json, string] (the VALUE-first parameter order — V=Json,
+// K=string). Encoding is deterministic: object members emit in
+// the map's physical slot order (std.collections' documented
+// iteration law). The decoder is a recursive-descent walk over a
+// mutable cursor; parse returns None on any malformed input with
+// the cursor left where the error was seen. Strings escape
+// " \\ \\n \\t \\r and control bytes as \\uXXXX on the way out and
+// accept \\" \\\\ \\/ \\b \\f \\n \\r \\t \\uXXXX on the way in
+// (surrogate PAIRS are accepted: a high surrogate followed by a
+// low surrogate combines; an unpaired one substitutes U+FFFD).
+use std.collections.Map;
+use std.collections.Vec;
+use std.utf8;
+use std.utf8.Step;
+pub enum Json {
+  Null,
+  Bool(bool),
+  Num(f64),
+  Str(string),
+  Arr([]Json),
+  Obj(Map[Json, string]),
+}
+fn hex4_str(v: i32) -> string {
+  let digits = "0123456789abcdef";
+  let mut out = "";
+  let mut shift = 12;
+  while shift >= 0 {
+    let d = v >> shift & 15;
+    out = out + digits[d..d + 1];
+    shift = shift - 4;
+  }
+  return out;
+}
+// ---- encoding -------------------------------------------------------------------------
+fn esc(s: string) -> string {
+  let mut out = "\"";
+  let mut at = 0;
+  let n = len(s) as i32;
+  while at < n {
+    match utf8.step(s, at) {
+      Option.Some(st) => {
+        let cp = st.cp;
+        if cp == 34 {
+          out = out + "\\\"";
+        } else {
+          if cp == 92 {
+            out = out + "\\\\";
+          } else {
+            if cp == 10 {
+              out = out + "\\n";
+            } else {
+              if cp == 9 {
+                out = out + "\\t";
+              } else {
+                if cp == 13 {
+                  out = out + "\\r";
+                } else {
+                  if cp < 32 {
+                    out = out + "\\u" + hex4_str(cp);
+                  } else {
+                    out = out + utf8.cp_to_str(cp);
+                  }
+                }
+              }
+            }
+          }
+        }
+        at = at + st.width;
+      },
+      Option.None => {
+        out = out + "�";
+        at = at + 1;
+      },
+    }
+  }
+  return out + "\"";
+}
+pub fn encode(j: Json) -> string {
+  match j {
+    Json.Null => { return "null"; },
+    Json.Bool(b) => {
+      if b {
+        return "true";
+      }
+      return "false";
+    },
+    Json.Num(v) => { return format("{}", v); },
+    Json.Str(s) => { return esc(s); },
+    Json.Arr(items) => {
+      let mut out = "[";
+      let mut i = 0;
+      while i < len(items) as i32 {
+        if i > 0 {
+          out = out + ",";
+        }
+        out = out + encode(items[i]);
+        i = i + 1;
+      }
+      return out + "]";
+    },
+    Json.Obj(m) => {
+      let mut out = "{";
+      let ks = m.keys();
+      let mut i = 0;
+      while i < ks.len() {
+        if i > 0 {
+          out = out + ",";
+        }
+        out = out + esc(ks.get(i).get()) + ":" + encode(m.get(ks.get(i).get()).get());
+        i = i + 1;
+      }
+      return out + "}";
+    },
+  }
+}
+// ---- decoding -------------------------------------------------------------------------
+pub struct Parser {
+  src: string,
+  at: i32,
+}
+fn Parser.eof(self) -> bool {
+  return self.at >= len(self.src) as i32;
+}
+fn Parser.peek(self) -> i32 {
+  if self.eof() {
+    return -1;
+  }
+  return self.src[self.at] as i32;
+}
+fn Parser.ws(mut self) {
+  while !self.eof() {
+    let c = self.peek();
+    if c == 32 || c == 9 || c == 10 || c == 13 {
+      self.at = self.at + 1;
+    } else {
+      return;
+    }
+  }
+}
+fn Parser.lit(mut self, word: string) -> bool {
+  self.ws();
+  if len(self.src) as i32 - self.at < len(word) as i32 {
+    return false;
+  }
+  let seg = self.src[self.at..self.at + len(word) as i32];
+  if seg == word {
+    self.at = self.at + len(word) as i32;
+    return true;
+  }
+  return false;
+}
+fn digit(c: i32) -> i32 {
+  return c - 48;
+}
+fn Parser.number(mut self) -> Option[Json] {
+  let start = self.at;
+  let mut neg = false;
+  if self.peek() == 45 {
+    neg = true;
+    self.at = self.at + 1;
+  }
+  let mut val = 0.0;
+  let mut any = false;
+  while self.peek() >= 48 && self.peek() <= 57 {
+    val = val * 10.0 + digit(self.peek()) as f64;
+    self.at = self.at + 1;
+    any = true;
+  }
+  if !any {
+    self.at = start;
+    return Option.None;
+  }
+  if self.peek() == 46 {
+    self.at = self.at + 1;
+    let mut scale = 0.1;
+    let mut frac_any = false;
+    while self.peek() >= 48 && self.peek() <= 57 {
+      val = val + digit(self.peek()) as f64 * scale;
+      scale = scale / 10.0;
+      self.at = self.at + 1;
+      frac_any = true;
+    }
+    if !frac_any {
+      self.at = start;
+      return Option.None;
+    }
+  }
+  let c = self.peek();
+  if c == 101 || c == 69 {
+    self.at = self.at + 1;
+    let mut eneg = false;
+    if self.peek() == 45 {
+      eneg = true;
+      self.at = self.at + 1;
+    } else {
+      if self.peek() == 43 {
+        self.at = self.at + 1;
+      }
+    }
+    let mut e = 0;
+    let mut e_any = false;
+    while self.peek() >= 48 && self.peek() <= 57 {
+      e = e * 10 + digit(self.peek());
+      self.at = self.at + 1;
+      e_any = true;
+    }
+    if !e_any {
+      self.at = start;
+      return Option.None;
+    }
+    let mut k = 0;
+    while k < e {
+      if eneg {
+        val = val / 10.0;
+      } else {
+        val = val * 10.0;
+      }
+      k = k + 1;
+    }
+  }
+  if neg {
+    val = -val;
+  }
+  return Option.Some(Json.Num(val));
+}
+fn Parser.hex4(mut self) -> Option[i32] {
+  let mut v = 0;
+  let mut k = 0;
+  while k < 4 {
+    let c = self.peek();
+    let mut d = 0;
+    if c >= 48 && c <= 57 {
+      d = c - 48;
+    } else {
+      if c >= 97 && c <= 102 {
+        d = c - 97 + 10;
+      } else {
+        if c >= 65 && c <= 70 {
+          d = c - 65 + 10;
+        } else {
+          return Option.None;
+        }
+      }
+    }
+    v = v * 16 + d;
+    self.at = self.at + 1;
+    k = k + 1;
+  }
+  return Option.Some(v);
+}
+fn Parser.str_lit(mut self) -> Option[string] {
+  self.ws();
+  if self.peek() != 34 {
+    return Option.None;
+  }
+  self.at = self.at + 1;
+  let mut out = "";
+  while !self.eof() {
+    let c = self.peek();
+    if c == 34 {
+      self.at = self.at + 1;
+      return Option.Some(out);
+    }
+    if c == 92 {
+      self.at = self.at + 1;
+      let e = self.peek();
+      self.at = self.at + 1;
+      if e == 34 {
+        out = out + "\"";
+      } else {
+        if e == 92 {
+          out = out + "\\";
+        } else {
+          if e == 47 {
+            out = out + "/";
+          } else {
+            if e == 98 {
+              out = out + "";
+            } else {
+              if e == 102 {
+                out = out + "";
+              } else {
+                if e == 110 {
+                  out = out + "\n";
+                } else {
+                  if e == 114 {
+                    out = out + "\r";
+                  } else {
+                    if e == 116 {
+                      out = out + "\t";
+                    } else {
+                      if e == 117 {
+                        match self.hex4() {
+                          Option.Some(cp) => {
+                            if cp >= 55296 && cp <= 56319 {
+                              // a high surrogate: combine with a
+                              // following \uDC00..DFFF low one
+                              if self.peek() == 92 {
+                                self.at = self.at + 1;
+                                if self.peek() == 117 {
+                                  self.at = self.at + 1;
+                                  match self.hex4() {
+                                    Option.Some(lo) => {
+                                      if lo >= 56320 && lo <= 57343 {
+                                        let combined = 65536 + (cp - 55296) * 1024 + (lo - 56320);
+                                        out = out + utf8.cp_to_str(combined);
+                                      } else {
+                                        out = out + "�" + utf8.cp_to_str(lo);
+                                      }
+                                    },
+                                    Option.None => { return Option.None; },
+                                  }
+                                } else {
+                                  out = out + "�\\";
+                                }
+                              } else {
+                                out = out + "�";
+                              }
+                            } else {
+                              out = out + utf8.cp_to_str(cp);
+                            }
+                          },
+                          Option.None => { return Option.None; },
+                        }
+                      } else {
+                        return Option.None;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      continue;
+    }
+    if c < 32 {
+      return Option.None;
+    }
+    // one UTF-8 scalar (malformed bytes substitute)
+    match utf8.step(self.src, self.at) {
+      Option.Some(st) => {
+        out = out + utf8.cp_to_str(st.cp);
+        self.at = self.at + st.width;
+      },
+      Option.None => {
+        out = out + "�";
+        self.at = self.at + 1;
+      },
+    }
+  }
+  return Option.None;
+}
+fn Parser.value(mut self) -> Option[Json] {
+  self.ws();
+  if self.lit("null") {
+    return Option.Some(Json.Null);
+  }
+  if self.lit("true") {
+    return Option.Some(Json.Bool(true));
+  }
+  if self.lit("false") {
+    return Option.Some(Json.Bool(false));
+  }
+  let save = self.at;
+  match self.str_lit() {
+    Option.Some(s) => { return Option.Some(Json.Str(s)); },
+    Option.None => { self.at = save; },
+  }
+  match self.number() {
+    Option.Some(v) => { return Option.Some(v); },
+    Option.None => { self.at = save; },
+  }
+  if self.peek() == 91 {
+    self.at = self.at + 1;
+    let mut items = Vec[Json] { buf: [], n: 0 };
+    self.ws();
+    if self.peek() == 93 {
+      self.at = self.at + 1;
+      return Option.Some(Json.Arr(items.items()));
+    }
+    while true {
+      match self.value() {
+        Option.Some(v) => { items.push(v); },
+        Option.None => { return Option.None; },
+      }
+      self.ws();
+      let c = self.peek();
+      if c == 44 {
+        self.at = self.at + 1;
+        continue;
+      }
+      if c == 93 {
+        self.at = self.at + 1;
+        return Option.Some(Json.Arr(items.items()));
+      }
+      return Option.None;
+    }
+  }
+  if self.peek() == 123 {
+    self.at = self.at + 1;
+    let mut m = Map[Json, string] { keys: [], vals: [], state: [], count: 0 };
+    self.ws();
+    if self.peek() == 125 {
+      self.at = self.at + 1;
+      return Option.Some(Json.Obj(m));
+    }
+    while true {
+      match self.str_lit() {
+        Option.Some(k) => {
+          self.ws();
+          if self.peek() != 58 {
+            return Option.None;
+          }
+          self.at = self.at + 1;
+          match self.value() {
+            Option.Some(v) => { m.put(k, v); },
+            Option.None => { return Option.None; },
+          }
+        },
+        Option.None => { return Option.None; },
+      }
+      self.ws();
+      let c = self.peek();
+      if c == 44 {
+        self.at = self.at + 1;
+        continue;
+      }
+      if c == 125 {
+        self.at = self.at + 1;
+        return Option.Some(Json.Obj(m));
+      }
+      return Option.None;
+    }
+  }
+  return Option.None;
+}
+// One complete document (trailing non-whitespace refuses).
+pub fn parse(src: string) -> Option[Json] {
+  let mut p = Parser { src: src, at: 0 };
+  match p.value() {
+    Option.Some(v) => {
+      p.ws();
+      if p.eof() {
+        return Option.Some(v);
+      }
+      return Option.None;
+    },
+    Option.None => { return Option.None; },
+  }
+}

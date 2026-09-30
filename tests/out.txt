@@ -93,8 +93,9 @@ ok   file:tests/robust/long_chain_test.rho
 ok   file:tests/robust/wide_call_test.rho
 ok   file:tests/std/collections_test.rho
 ok   file:tests/std/io_test.rho
+ok   file:tests/std/json_test.rho
 ok   file:tests/std/utf8_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-99/99 passed
+100/100 passed

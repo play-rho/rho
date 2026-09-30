@@ -129,7 +129,8 @@ typedef struct Ck Ck;
 Sym decl_name(Node *d);
 Ty *fn_type_of(Ck *c, Node *fn);
 ModSyms *ck_syms_of(Ck *c, Module *m);
-TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name);   // module → root consts n/a → prelude
+TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name);
+TypeSym *ck_lookup_type_emit(Ck *c, Module *from, Sym name);   // module → root consts n/a → prelude
 Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs);      // qualified/unqualified value+type paths
 Overload *ck_method_candidates(Ck *c, Module *from, Sym owner, Sym name, usize *n_out);
 

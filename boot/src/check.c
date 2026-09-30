@@ -238,6 +238,27 @@ static Module *load_prelude(Ck *c) {
 // Only root CONSTS have prelude status (module-system §9); types
 // and functions travel through `use`.
 
+// Emit-side name resolution: a value's type may be declared in a
+// module the emit site never imported (a cross-module call's payload
+// binder). The site's view first, then the clone home, then the
+// whole graph — the checker already enforced source-level
+// visibility; this only recovers layout declarations.
+TypeSym *ck_lookup_type_emit(Ck *c, Module *from, Sym name) {
+    TypeSym *ts = ck_lookup_type(c, from, name);
+    if (ts) return ts;
+    if (c->alt_home) {
+        ts = ck_lookup_type(c, c->alt_home, name);
+        if (ts) return ts;
+    }
+    if (c->g) {
+        for (usize i = 0; i < ALEN(c->g->modules); i++) {
+            ts = ck_lookup_type(c, c->g->modules[i], name);
+            if (ts) return ts;
+        }
+    }
+    return NULL;
+}
+
 TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
     const char *key = sym_str(name);
     ModSyms *ms = ck_syms_of(c, from);

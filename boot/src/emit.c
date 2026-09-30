@@ -91,7 +91,7 @@ bool ty_is_rc(Em *em, Ty *t) {
     if (!t) return false;
     if (t->kind == TY_FN) return true;   // fn values are managed
     if (t->kind != TY_APP || !t->u.app.name.id) return false;
-    TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod, t->u.app.name);
+    TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
     return ts && ts->decl->kind == ND_STRUCT;
 }
 
@@ -1345,7 +1345,7 @@ void emit_expr(Em *em, Node *n) {
         Sem *rs = sem_of(n->u.field.recv);
         Node *decl = NULL;
         if (rs && rs->ty && rs->ty->kind == TY_APP) {
-            TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod, rs->ty->u.app.name);
+            TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, rs->ty->u.app.name);
             decl = ts ? ts->decl : NULL;
         }
         if (!decl || decl->kind != ND_STRUCT) {

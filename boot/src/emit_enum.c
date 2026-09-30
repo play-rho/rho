@@ -49,7 +49,7 @@ static int lane_bytes(ValType v) {
 
 Node *enum_decl_of(Em *em, Ty *t) {
     if (!t || t->kind != TY_APP || !t->u.app.name.id) return NULL;
-    TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod, t->u.app.name);
+    TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
     return ts && ts->decl->kind == ND_ENUM ? ts->decl : NULL;
 }
 
