@@ -19,7 +19,7 @@ TESTS = os.path.join(ROOT, "tests")
 AREAS = [
     "lang/literals", "diag", "multiline", "lang/escapes", "modsys",
     "lang/shadow", "lang/labels", "lang/compound",
-    "lang/precedence", "lang/match", "lang/const", "lang/as",
+    "lang/precedence", "lang/match", "lang/bare_variants", "lang/const", "lang/as",
     "lang/overload", "lang/generics", "lang/option", "eq", "corpus",
     "lang/qmark", "lang/mut", "print", "lang/expr",
     "lang/panic", "lang/rc", "lang/arith", "strops", "params",

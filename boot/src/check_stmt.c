@@ -422,6 +422,19 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                          sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]));
                 return sem_set(e, ty_err())->ty;
             }
+            // a bare variant constructor by the consumer type
+            // (`Some(3)`, `Ok(1)`, `Red(..)`); functions still win
+            if (!r && ALEN(callee->u.path.segs) == 1) {
+                Sem *bv = try_bare_variant(c, callee,
+                                           callee->u.path.segs[0], want);
+                if (bv) {
+                    // the emitter reads the variant off the call node
+                    Sem *cs = sem_of(e);
+                    *cs = *bv;
+                    cs->ty = check_variant_ctor(c, e, bv, want);
+                    return cs->ty;
+                }
+            }
             // a fn-typed local/field callee: call through the value
             if (r && r->local && r->loc && r->loc->ty
                 && r->loc->ty->kind == TY_FN) {
@@ -441,8 +454,16 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 return sem_set(e, ct->u.fn.ret)->ty;
             }
             if (!r) {
-                diag_err(callee->span, "unknown function '%s'",
-                         sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]));
+                Sym nm = callee->u.path.segs[ALEN(callee->u.path.segs) - 1];
+                const char *owner = ALEN(callee->u.path.segs) == 1
+                                    ? prelude_variant_owner(c, nm) : NULL;
+                if (owner)
+                    diag_err(callee->span, "cannot infer the enum for bare "
+                             "variant '%s' (annotate the consumer, or write "
+                             "'%s.%s')", sym_str(nm), owner, sym_str(nm));
+                else
+                    diag_err(callee->span, "unknown function '%s'",
+                             sym_str(nm));
                 return sem_set(e, ty_err())->ty;
             }
             if (!r->fn) {

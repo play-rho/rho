@@ -1,8 +1,38 @@
 // spec: syntax §7 — bare variant names resolve against the
 // scrutinee's enum first (unit and payload forms)
+// spec: syntax §6.2 — bare variant constructors resolve by the
+// consumer type (unit and payload forms, prelude and user enums)
 // exit: 0
-// out: none 9
+// out: none 9 1 5 2 3
+enum Color { Red, Green, Blue }
+
+fn color_n(c: Color) -> i32 {
+  match c {
+    Red => { return 1; },
+    Green => { return 2; },
+    Blue => { return 3; },
+  }
+}
+
+fn take(o: ?i32) -> i32 {
+  match o {
+    Some(v) => { return v; },
+    None => { return -1; },
+  }
+}
+
+fn double(v: i32) -> ?i32 {
+  if v == 0 { return None; }
+  return Some(v * 2);
+}
+
+fn checked(v: i32) -> Result[i32, string] {
+  if v < 0 { return Err("neg"); }
+  return Ok(v);
+}
+
 fn main() -> i32 {
+  // pattern side: bare unit + payload forms
   let n: ?i32 = Option.None;
   match n {
     None => { printf("none "); },
@@ -10,8 +40,18 @@ fn main() -> i32 {
   }
   let o: ?i32 = Option.Some(9);
   match o {
-    None => { printf("no"); },
-    Some(v) => { printf("{}", v); },
+    None => { printf("no "); },
+    Some(v) => { printf("{} ", v); },
+  }
+  // expression side: bare ctors by the consumer type
+  let c: Color = Red;
+  printf("{} ", color_n(c));
+  let s: ?i32 = Some(5);
+  printf("{} ", take(s));
+  printf("{} ", take(double(1)));
+  match checked(3) {
+    Ok(v) => { printf("{}", v); },
+    Err(e) => { printf("{}", e); },
   }
   printf("\n");
   return 0;

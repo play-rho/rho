@@ -512,3 +512,29 @@ fn get(self) -> T {
 That is `Option[T].get`; `get_or`, `Result.unwrap`, and
 `unwrap_or` are the same shape. No intrinsic anchors exist for
 them: the `intrinsics.` window stays closed to control flow.
+
+## 18. Variant construction and inference
+
+A variant constructor — path form (`Result.Ok(e)`,
+`Shape.Rect { w: 7 }`) or bare form (`Ok(e)`, `None`) — produces a
+value of its enum instance. Type arguments are **inferred, never
+written at the constructor**:
+
+- a type parameter that occurs in the variant's payload is bound by
+  unifying the payload argument types against the declared payload
+  types;
+- a parameter not so bound comes from the **consumer** type — the
+  position the constructor flows into (§1's consumer list);
+- a parameter still undetermined is a compile error; a payload-less
+  variant always needs a consumer or an annotation.
+
+The bare form's **enum** is the consumer's as well: `Ok(1)` in a
+position of type `Result[i32, string]` means `Result.Ok(1)`, and
+`None` in a position of type `?i32` means `Option.None`. Bare
+resolution is consumer-directed — the name is tried as a variant of
+the consumer's enum, after ordinary name and function resolution
+(an explicit binding or function of the same name still wins).
+There is no variant scope to fall back on (`use` imports types and
+items, not variants, `module-system.md` §2), so a bare constructor
+in a position with no determining consumer type is a compile error
+(annotate the consumer, or use the path form).

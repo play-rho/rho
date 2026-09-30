@@ -608,6 +608,16 @@ units), split so no file exceeds 2000 lines.
       against the implementation — every law lands in 0.1.0 or is
       listed as 0.2.0 work on the self-hosted side; nothing is
       silently deferred (docs/freeze-audit.md).
+- [x] **F1.4** (re-opened surface, before the tag is re-cut) Bare
+      variant constructors in expression position (`Ok(1)`,
+      `Some(v)`, `None`, user-enum `Red(..)`): consumer-directed
+      resolution per `syntax.md` §6.2 / `type-system.md` §18,
+      reusing the B7.5 want-threading — the name is tried as a
+      variant of the consumer's enum after ordinary name/function
+      resolution, and a bare name with no determining consumer is
+      refused. spec §6.2/§7/§18 + the §11 map; tests
+      lang/bare_variants + diag/bare_ctor_infer. `v0.1.0` is re-cut
+      on this commit (spec §10: 0.1.0 freezes the surface).
 
 ## Phase S — the standard library (0.1.x; after the 0.1.0 freeze; basics first)
 
@@ -858,6 +868,26 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-09-30 (F1.4 — bare variant constructors): the freeze was
+  re-opened for one surface addition, because the self-hosted
+  compiler (written in rho) and std carry a lot of `Option.Some` /
+  `Result.Ok` noise. A variant constructor may now be written bare
+  and is resolved by its **consumer type** (`type-system.md` §18):
+  `return Ok(1)` in a `Result[..]` fn, `let o: ?i32 = None`,
+  `take(Some(5))`, `let c: Color = Red` — for any enum, prelude or
+  user. Resolution is consumer-directed and runs as a fallback
+  after ordinary name/function resolution (an explicit binding or
+  function of the same name still wins); with no determining
+  consumer the ctor is refused with a pointed diagnostic
+  ("cannot infer the enum for bare variant 'Ok' — annotate the
+  consumer, or write 'Result.Ok'"). Type arguments infer from the
+  payload(s) + the consumer (the B7.5 want-threading); a payload or
+  parameter left undetermined is the existing inference error. The
+  pattern side (bare unit/payload names, enum-first) landed in the
+  freeze hardening; its spec text is now tightened to match
+  (`syntax.md` §7). specs §6.2/§7/§18 + the §11 map; tests
+  lang/bare_variants (extended) + diag/bare_ctor_infer. selftest
+  1511, suites 93/93.
 - 2026-09-30 (B7.4 done — closures, variadics, TCO): fn values
   are [fnidx, box] pairs; closure bodies emit as wasm fns with the
   capture box as param 0, dispatched through the funcref table after

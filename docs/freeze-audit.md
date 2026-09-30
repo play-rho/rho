@@ -4,10 +4,16 @@ Written at the freeze: a section-by-section pass of the four law
 documents against the implementation. Every rule either **lands**
 (names its holding suite/corpus case) or is **listed as 0.2.0
 self-host work** — nothing is silently deferred. The gate
-(`tools/gate.sh`) holds all of it: 1511 selftest checks, 92/92
+(`tools/gate.sh`) holds all of it: 1511 selftest checks, 93/93
 suite file tests, wasm-validate over every emitted binary, a
 wasmtime corpus run, the determinism canary, the §11 conformance
 map with no empty rows.
+
+Re-opened for one surface addition before the tag is re-cut:
+**F1.4 — bare variant constructors in expression position**
+(`Ok(1)`, `Some(v)`, `None`, user-enum `Red`, resolved by the
+consumer type; `syntax.md` §6.2 / `type-system.md` §18). The §6
+bullet below reflects it.
 
 ## spec/syntax.md
 
@@ -47,7 +53,10 @@ map with no empty rows.
   forms (corpus/040; enum fills land with the freeze hardening),
   closures (corpus/051), `?` (lang/qmark), `weak.from`
   (corpus/032), `panic(e)` divergence (lang/panic),
-  block tails (lang/expr). *Known limitation, not a spec
+  block tails (lang/expr), and bare variant constructors resolved
+  by the consumer type (`Ok(1)`, `Some(v)`, `None`, user-enum
+  `Red(..)`; lang/bare_variants, diag/bare_ctor_infer — the F1.4
+  re-opened surface). *Known limitation, not a spec
   violation:* explicit type args on enum ctors in expression
   position (`Result[i32,string].Ok(1)`) — the grammar does not
   promise it; inference covers the surface (parked note for the

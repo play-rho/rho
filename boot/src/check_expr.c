@@ -454,14 +454,54 @@ static bool is_comparison(BinOp op) {
 }
 
 // Resolve enum variants in expression paths: [Enum, Variant] or
-// [mod, Enum, Variant]; also bare Some/None ctor sugar is NOT an
-// expression form (paths only, syntax §6.2).
+// [mod, Enum, Variant]. A bare name resolves by the consumer type
+// (try_bare_variant, syntax §6.2/type-system §18).
 static Sem *try_variant_segs(Ck *c, Node *e, Sym *segs);
 
 Sem *try_variant_path(Ck *c, Node *e) {
     Sym *segs = e->u.path.segs;
     if (ALEN(segs) < 2) return NULL;
     return try_variant_segs(c, e, segs);
+}
+
+// A bare variant constructor, resolved by its consumer type —
+// `Ok(1)` in a `Result[..]` position, `None` in an `Option[..]`
+// position, `Red` in a `Color` position. The matched enum is the
+// expected type's; there is no variant scope (`use` imports types,
+// not variants, module-system §2). Ordinary bindings and functions
+// still win, so callers try this only as a fallback.
+Sem *try_bare_variant(Ck *c, Node *e, Sym name, Ty *want) {
+    if (!want || want->kind != TY_APP) return NULL;
+    TypeSym *ts = ck_lookup_type(c, c->cur_mod, want->u.app.name);
+    if (!ts) return NULL;
+    if (ts->home != c->cur_mod && !module_visible(c, ts->home)) return NULL;
+    Node *en = ts->decl->kind == ND_ENUM ? ts->decl : NULL;
+    if (!en) return NULL;
+    for (usize v = 0; v < ALEN(en->u.enum_.variants); v++) {
+        if (!sym_eq(en->u.enum_.variants[v].name, name)) continue;
+        Sem *s = sem_of(e);
+        s->enum_decl = en;
+        s->variant = &en->u.enum_.variants[v];
+        s->home = ts->home;
+        s->ty = want;
+        return s;
+    }
+    return NULL;
+}
+
+// The enum a bare variant name belongs to, for the no-consumer
+// diagnostic: the prelude's Option/Result cover the common case.
+const char *prelude_variant_owner(Ck *c, Sym name) {
+    const char *owners[2] = { "Option", "Result" };
+    for (usize i = 0; i < 2; i++) {
+        TypeSym *ts = map_get(c->pre->types, owners[i]);
+        if (!ts || ts->decl->kind != ND_ENUM) continue;
+        Node *en = ts->decl;
+        for (usize v = 0; v < ALEN(en->u.enum_.variants); v++)
+            if (sym_eq(en->u.enum_.variants[v].name, name))
+                return owners[i];
+    }
+    return NULL;
 }
 
 // A dotted shape x.m where x is a path: the variant path is the
@@ -586,9 +626,19 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             if (crossed) ck_note_capture(c, r->loc, e->span);
         }
         if (!r) r = try_variant_path(c, e);
+        // a bare variant constructor by the consumer type (None, Red)
+        if (!r && ALEN(e->u.path.segs) == 1)
+            r = try_bare_variant(c, e, e->u.path.segs[0], want);
         if (!r) {
-            diag_err(e->span, "unknown name '%s'",
-                     sym_str(e->u.path.segs[ALEN(e->u.path.segs) - 1]));
+            Sym nm = e->u.path.segs[ALEN(e->u.path.segs) - 1];
+            const char *owner = ALEN(e->u.path.segs) == 1
+                                ? prelude_variant_owner(c, nm) : NULL;
+            if (owner)
+                diag_err(e->span, "cannot infer the enum for bare variant "
+                         "'%s' (annotate the consumer, or write '%s.%s')",
+                         sym_str(nm), owner, sym_str(nm));
+            else
+                diag_err(e->span, "unknown name '%s'", sym_str(nm));
             return sem_set(e, ty_err())->ty;
         }
         if (r->item && (r->item->kind == ND_STRUCT || r->item->kind == ND_ENUM

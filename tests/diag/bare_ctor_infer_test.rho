@@ -1,0 +1,7 @@
+// spec: syntax §6.2 — a bare variant constructor with no consumer
+// type cannot infer its enum
+// expect: cannot infer the enum for bare variant 'Some'
+fn main() -> i32 {
+  let x = Some(3);
+  return 0;
+}

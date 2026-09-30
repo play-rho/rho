@@ -317,7 +317,8 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | S5 inner shadowing legal; same-scope rebind error | lang/shadow, diag |
 | S5 labels; compound bitwise | lang/labels, lang/compound |
 | S6.1 precedence table | lang/precedence |
-| S7 pattern forms + exhaustiveness + guards | lang/match, diag |
+| S6.2/T18 bare variant constructors + construction inference | lang/bare_variants, diag |
+| S7 pattern forms + bare variant names + exhaustiveness + guards | lang/match, diag |
 | T1 consumer-typed literals | lang/literals |
 | T2 const inference/pin; cross-module fold | lang/const, modsys |
 | T3 `as` unified truncation | lang/as |

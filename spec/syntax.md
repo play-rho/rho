@@ -380,8 +380,12 @@ is no truthiness.
   `fill` (any element type, shared — one retain per slot); `make`
   is syntax, not a function — the word is reserved (§2.1), none
   may be named `make` (`spec.md` §1.3)
-- enum variant constructors by path: `Shape.Circle(r)`,
-  `Shape.Rect(w: 7, h: 3)` — tuple or named form
+- enum variant constructors: by path (`Shape.Circle(r)`,
+  `Shape.Rect(w: 7, h: 3)` — tuple or named form) or bare by the
+  consumer type (`Ok(1)`, `Some(v)`, `None`; `type-system.md`
+  §18). A bare name that is not a variant of the consumer's enum
+  falls back to ordinary name/function resolution; with no
+  determining consumer a bare constructor is an error.
 - slice literals `[a, b, c]` (type `[]T`); empty `[]` with a consumer
 - `weak.from(p)` — the weak view of a reference (`type-system.md` §9)
 - `if`/`match` expressions (same-type arms — branch and arm values
@@ -459,8 +463,16 @@ arm_pat   := pattern ('|' pattern)*
 - `ident` binds; the same binder twice in one pattern is an error;
   `_` matches anything.
 - Enum variants appear by full path (`Shape.Circle(r)`) or bare by
-  the scrutinee's type (`Some(v)` — resolution against the matched
-  enum first, no scope fallback). The binder form must match the
+  the scrutinee's type. A bare identifier whose name is a variant of
+  the scrutinee's enum is that variant, in every payload form —
+  `Some(v)` (tuple), `Shape.Rect { w, h }` (named), `None` / `Red`
+  (unit) — and the matched enum wins over any like-named binding:
+  under an enum scrutinee a variant name is never a binder (no
+  scope fallback). A bare identifier naming a payload-carrying
+  variant without its payload is an error (bind it, `Some(v)`). A
+  bare identifier that is not a variant of the scrutinee's enum
+  binds; when the scrutinee is not an enum — or is a type variable
+  — every bare identifier binds. The binder form must match the
   declared payload form: braces bind struct-form payloads by field
   name, parens bind positional payloads, unit payloads take neither;
   mismatches are compile errors.

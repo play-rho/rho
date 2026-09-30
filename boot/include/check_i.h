@@ -143,6 +143,8 @@ bool ck_handle_ty(Ck *c, Ty *t);
 void ck_note_capture(Ck *c, struct Local *loc, Span sp);
 Sem *try_variant_path(Ck *c, Node *e);        // enum-ctor path resolution
 Sem *try_variant_method(Ck *c, Node *e);      // enum-ctor x.m(args) shape
+Sem *try_bare_variant(Ck *c, Node *e, Sym name, Ty *want);   // bare ctor by consumer type
+const char *prelude_variant_owner(Ck *c, Sym name);           // diag: which enum owns a bare name
 const char *fn_display_name(Node *fn);
 bool loop_has_break(Node *loop);
 bool module_visible(Ck *c, Module *m);
