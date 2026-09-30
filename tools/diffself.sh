@@ -1,0 +1,94 @@
+#!/bin/sh
+# diffself.sh — the H0.2 differential runner: compile + run every
+# floor program through boot AND through the self-hosted compiler,
+# compare stdout + exit (+ the `// expect:` substrings). The floor
+# manifest is tests/self/floor.txt — one .rho path per line, '#'
+# comments allowed. `--target` parameterizes from day one (wasm is
+# the only backend until Phase N: native targets spawn the built
+# binary instead of interpreting).
+#
+# Usage:  tools/diffself.sh [--target wasm] [floor-file]
+#         (default floor: tests/self/floor.txt; default target wasm)
+#
+# Exit 0 = the floor is green (prints it); exit 1 on any divergence
+# or refusal. Every leg time-capped. The self side resolves to the
+# `rho-self` binary (PATH or ./build/rho-self) — until H1.15 closes
+# the pipeline the self side is EXPECTED to be missing: the runner
+# reports "self compiler not built yet" and exits 2 (distinguishable
+# from a real divergence) so the gate can skip the leg pre-H1.15
+# and grow it in after.
+
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+
+TARGET=wasm
+FLOOR=tests/self/floor.txt
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --target) TARGET="$2"; shift 2 ;;
+    --target=*) TARGET="${1#--target=}"; shift ;;
+    -h|--help)
+        echo "usage: tools/diffself.sh [--target wasm] [floor-file]"
+        exit 0 ;;
+    *) FLOOR="$1"; shift ;;
+    esac
+done
+
+fail() { echo "DIFFSELF FAIL: $*"; exit 1; }
+cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+
+[ -f "$FLOOR" ] || fail "floor manifest '$FLOOR' not found"
+[ "$TARGET" = "wasm" ] || fail "target '$TARGET' does not exist yet (wasm only until Phase N)"
+
+SELF=$(command -v rho-self 2>/dev/null || true)
+[ -n "$SELF" ] || [ -x ./build/rho-self ] && SELF=./build/rho-self
+if [ -z "$SELF" ]; then
+    echo "diffself: self compiler not built yet (expected until H1.15)"
+    exit 2
+fi
+
+prog_list() {
+    sed -e 's/#.*$//' "$FLOOR" | grep -v '^[[:space:]]*$'
+}
+
+n=0
+div=0
+for prog in $(prog_list); do
+    n=$((n + 1))
+    b_out=$(cap 30 ./build/rho run "$prog" 2>/dev/null)
+    b_rc=$?
+    s_out=$(cap 60 "$SELF" run "$prog" 2>/dev/null)
+    s_rc=$?
+    if [ "$b_out" != "$s_out" ] || [ "$b_rc" != "$s_rc" ]; then
+        echo "divergence: $prog"
+        echo "  boot: rc=$b_rc"
+        echo "  self: rc=$s_rc"
+        printf '%s\n' "$b_out" > /tmp/diffself-boot.out
+        printf '%s\n' "$s_out" > /tmp/diffself-self.out
+        diff /tmp/diffself-boot.out /tmp/diffself-self.out \
+            | sed 's/^/  /' | head -8
+        div=$((div + 1))
+        continue
+    fi
+    # the expect substrings (both sides already agreed; boot is the
+    # oracle, so checking once over its output suffices)
+    exp_n=0
+    miss_n=0
+    while IFS= read -r line; do
+        exp=$(printf '%s\n' "$line" | sed -n 's/.*\/\/ expect: //p')
+        [ -n "$exp" ] || continue
+        exp_n=$((exp_n + 1))
+        case "$b_out" in
+        *"$exp"*) ;;
+        *) echo "expect miss: $prog wants '$exp'"; miss_n=$((miss_n + 1)) ;;
+        esac
+    done < "$prog"
+    [ "$miss_n" -eq 0 ] || div=$((div + 1))
+done
+
+[ "$n" -gt 0 ] || fail "the floor manifest is empty"
+if [ "$div" -ne 0 ]; then
+    fail "$div divergence(s) over $n floor program(s)"
+fi
+echo "diffself: green floor — $n/$n agree (target: $TARGET)"

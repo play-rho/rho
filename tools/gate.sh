@@ -129,6 +129,10 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
 done
 exit $bad' || fail "dump determinism"
 
+# ---- 9: the port map (H0.3) ----------------------------------------------------------
+leg 9 "port map"
+cap 60 python3 tools/portmap.py --check || fail "port map drift"
+
 echo
 echo "GATE GREEN: selftest + suites + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map"

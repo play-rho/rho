@@ -830,17 +830,30 @@ Two 0.2.0 laws up front:
 
 ### H0 — enablers (boot side, small, may land during Phase B)
 
-- [ ] **H0.1** Dump verbs: `--dump-tokens`, `--dump-types` (post-
-      check) — deterministic text, stable over fixtures + corpus;
-      with `--dump-ast` they define the formats self must byte-match.
-- [ ] **H0.2** Differential runner `tools/diffself.sh`: for a floor
-      manifest, compile+run each program through boot and through
-      self; compare stdout + exit (and `// expect:` substrings);
-      `--target` parameter from day one (wasm only for now);
-      time-capped; exit 1 on divergence; prints the green floor.
-- [ ] **H0.3** Port-map tool: counts test functions per boot suite
-      file, emits `tests/self/portmap.md` (suite → case → rho
-      counterpart); the gate refuses empty rows or count drift.
+- [x] **H0.1** Dump verbs, landed 2026-09-30: `--dump-tokens`
+      (one token per line over the parse: VALUES not spellings —
+      0x10 prints as 16, floats as exact hex bit patterns, strings
+      escaped with lengths; the stream ends at eof) and
+      `--dump-types` (the post-check type map over the module
+      graph in BFS order: resolved signatures, aggregate shapes,
+      impl targets, and every param/let binder in source order).
+      dumptest pins determinism + content; gate leg 8 runs both
+      over every suite fixture twice, byte-compared.
+- [x] **H0.2** Differential runner `tools/diffself.sh`, landed
+      2026-09-30: floor manifest tests/self/floor.txt (seeded with
+      six corpus programs), stdout+exit comparison through boot
+      and the self binary, `// expect:` substring checks, `--target`
+      parameter (wasm only until Phase N), every leg time-capped,
+      exit 1 on divergence, exit 2 while the self compiler does
+      not exist (pre-H1.15, so the gate can grow the leg in).
+      Both the green path (boot as self: 6/6 agree) and the
+      divergence report path are exercised.
+- [x] **H0.3** Port-map tool `tools/portmap.py`, landed 2026-09-30:
+      counts every boot selftest case (161 rows over 15 suites),
+      emits tests/self/portmap.md deterministically; gate leg 9
+      refuses count drift, and once a suite's porting wave lands
+      (LANDED table) it refuses empty counterpart rows for that
+      suite. Counterpart marks land with the H1.x waves.
 
 ### H1 — the rewrite, package by package
 

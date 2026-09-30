@@ -1,0 +1,12 @@
+# tests/self/floor.txt — the H0.2 differential floor manifest.
+# One .rho program per line. The floor STARTS when the self-hosted
+# pipeline closes (H1.15) with the corpus programs below and only
+# grows; no regression ships (TODO Phase H). diffself.sh runs each
+# through boot and self and demands identical stdout + exit plus
+# every `// expect:` substring.
+tests/corpus/001_hello_test.rho
+tests/corpus/012_floats_test.rho
+tests/corpus/013_float_text_test.rho
+tests/corpus/020_control_test.rho
+tests/corpus/021_match_test.rho
+tests/corpus/030_structs_rc_test.rho
