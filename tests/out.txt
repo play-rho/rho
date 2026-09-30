@@ -110,8 +110,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-<<<<<<< HEAD
-104/104 passed
-=======
-111/111 passed
->>>>>>> a5b5924 (feat(fmt): F1.5 — format directives on the printf family)
+112/112 passed
