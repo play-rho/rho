@@ -1,0 +1,6 @@
+// spec: spec §5 — directed holes count under the same law as '{}'
+// expect: placeholder(s)
+fn main() -> i32 {
+  printf("{:x} {:x}\n", 255);
+  return 0;
+}

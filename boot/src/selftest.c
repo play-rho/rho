@@ -44,6 +44,7 @@ static Suite (*const ctors[])(void) = {
     kernel_suite,
     fmt_suite,
     dump_suite,
+    fmtdir_suite,
     emit_suite,
     testrun_suite,
     sym_suite,

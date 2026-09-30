@@ -1,0 +1,6 @@
+// spec: type-system §16 — a base directive needs an integer
+// expect: base directive
+fn main() -> i32 {
+  printf("{:x}\n", "not a number");
+  return 0;
+}

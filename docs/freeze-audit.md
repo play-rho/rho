@@ -109,7 +109,9 @@ bullet below reflects it.
   impl dispatch, the four orderings, the structural FNV-1a hash
   with float normalization and the retire law).
 - §16 Show: **lands** (print/*, corpus/063 — {} routing over text
-  kinds and impl-Show types in printf AND format, fixed at B9.1).
+  kinds and impl-Show types in printf AND format, fixed at B9.1;
+  F1.5 adds the directive grammar — print/directives,
+  print/format_directives, diag/fmt_dir_* — over the same routing).
 - §17 expression/block values, definite-exit: **lands**
   (lang/expr — nested block/arm values and a function body's own
   tail: scalar/aggregate/generic/string/unit, plus a tail

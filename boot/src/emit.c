@@ -598,148 +598,34 @@ static void emit_divmod(Em *em, Node *n, BinOp op, ValType lane) {
     emit_narrow_wrap(em, sem_of(n) ? sem_of(n)->ty : NULL);
 }
 
-// printf/eprintf desugar: literal fmt, {} counted at compile time,
-// every piece written in order (one fd_write per piece this wave;
-// the kernel accumulation tail merges them later).
+// printf/eprintf desugar (F1.5): the shared format walk over a
+// fresh string builder, then ONE fd_write of the whole line (the
+// accumulation tail the B6.3 comment promised), then the builder
+// retires. Bare '{}' renders exactly as before; directives ride
+// the F1.5 tails.
 static void emit_printf(Em *em, Node *call, bool err) {
-    Node *fmt = call->u.call.args[0];
-    if (fmt->kind != ND_STRING) {
-        diag_err(call->span, "the format string must be a string literal");
-        em->bad = true;
-        return;
-    }
-    usize nargs = ALEN(call->u.call.args) - 1;
-    // compile-time {} counting: mismatch is a compile error (spec §5)
-    u32 holes = 0;
-    for (usize i = 0; i + 1 < fmt->u.lit.slen; i++)
-        if (fmt->u.lit.sval[i] == '{' && fmt->u.lit.sval[i + 1] == '}') holes++;
-    if (holes != nargs) {
-        diag_err(call->span, "the format string has %u '{}' placeholder(s) "
-                 "but %zu argument(s) follow", holes, nargs);
-        em->bad = true;
-        return;
-    }
+    Node **args = call->kind == ND_CALL ? call->u.call.args
+                                        : call->u.method.args;
+    usize nargs = call->kind == ND_CALL ? ALEN(call->u.call.args)
+                                        : ALEN(call->u.method.args);
     int fd = err ? 2 : 1;
-    u32 iov = err ? 1824 : 1808;   // scratch iovec; nwritten at 1820
-
-    // walk segments and args in order
-    const char *s = fmt->u.lit.sval;
-    usize slen = fmt->u.lit.slen, seg = 0, ai = 1;
-    while (seg < slen) {
-        if (seg + 1 < slen && s[seg] == '{' && s[seg + 1] == '}') {
-            Node *arg = call->u.call.args[ai++];
-            Sem *as = sem_of(arg);
-            Ty *at = as ? as->ty : NULL;
-            switch (at ? at->kind : TY_ERR) {
-            case TY_BOOL:
-                emit_expr(em, arg);
-                ebtv(em, OP_IF);
-                e(em, OP_I32_CONST, POOL_BASE + pool_add(em, "true", 4));
-                e(em, OP_I32_CONST, 4);
-                emit_fd_write_pair(em, fd, iov, 1820);
-                e(em, OP_ELSE, 0);
-                e(em, OP_I32_CONST, POOL_BASE + pool_add(em, "false", 5));
-                e(em, OP_I32_CONST, 5);
-                emit_fd_write_pair(em, fd, iov, 1820);
-                e(em, OP_END, 0);
-                break;
-            case TY_I8: case TY_I16: case TY_I32:
-                e(em, OP_I32_CONST, (u64)fd);
-                emit_expr(em, arg);
-                e(em, OP_I64_EXTEND_I32_S, 0);
-                e(em, OP_CALL, k_ids.print_i64);
-                break;
-            case TY_I64:
-                e(em, OP_I32_CONST, (u64)fd);
-                emit_expr(em, arg);
-                e(em, OP_CALL, k_ids.print_i64);
-                break;
-            case TY_U8: case TY_U16: case TY_U32: case TY_USIZE:
-                e(em, OP_I32_CONST, (u64)fd);
-                emit_expr(em, arg);
-                e(em, OP_I64_EXTEND_I32_U, 0);
-                e(em, OP_CALL, k_ids.print_u64);
-                break;
-            case TY_U64:
-                e(em, OP_I32_CONST, (u64)fd);
-                emit_expr(em, arg);
-                e(em, OP_CALL, k_ids.print_u64);
-                break;
-            case TY_STRING: {
-                emit_expr(em, arg);
-                u32 lp = new_slot(em, ty_new(TY_I32));
-                u32 ll = new_slot(em, ty_new(TY_I32));
-                e(em, OP_LOCAL_SET, ll);
-                e(em, OP_LOCAL_SET, lp);
-                e(em, OP_LOCAL_GET, lp);
-                e(em, OP_LOCAL_GET, ll);
-                emit_fd_write_pair(em, fd, iov, 1820);
-                e(em, OP_LOCAL_GET, lp);
-                e(em, OP_CALL, k_ids.srelease);
-                break;
-            }
-            case TY_F64:
-                e(em, OP_I32_CONST, (u64)fd);
-                emit_expr(em, arg);
-                e(em, OP_CALL, k_ids.print_f64);
-                break;
-            case TY_F32:
-                e(em, OP_I32_CONST, (u64)fd);
-                emit_expr(em, arg);
-                e(em, OP_F64_PROMOTE_F32, 0);
-                e(em, OP_CALL, k_ids.print_f64);
-                break;
-            case TY_APP: {
-                // a visible impl Show routes through its to_str (§16)
-                Sem *as2 = sem_of(arg);
-                Ty *at = as2 ? as2->ty : NULL;
-                Node *ts = at ? ck_impl_method(g_ck, "Show", at,
-                                               em->cur_mod, "to_str")
-                              : NULL;
-                if (!ts) {
-                    diag_err(arg->span, "a '{}' argument must be printable "
-                             "(a text kind or a type with a Show impl)");
-                    em->bad = true;
-                    break;
-                }
-                void *idx = map_get(em->fn_idx, ptr_key(ts));
-                if (!idx) {
-                    diag_err(arg->span, "emit: callee '%s' was not "
-                             "emitted", fn_display_name(ts));
-                    em->bad = true;
-                    break;
-                }
-                emit_expr(em, arg);   // the receiver's +1
-                e(em, OP_CALL, (u32)(uintptr_t)idx);
-                u32 sp2 = new_slot(em, ty_new(TY_I32));
-                u32 sl2 = new_slot(em, ty_new(TY_I32));
-                e(em, OP_LOCAL_SET, sl2);
-                e(em, OP_LOCAL_SET, sp2);
-                e(em, OP_LOCAL_GET, sp2);
-                e(em, OP_LOCAL_GET, sl2);
-                emit_fd_write_pair(em, fd, iov, 1820);
-                e(em, OP_LOCAL_GET, sp2);
-                e(em, OP_CALL, k_ids.srelease);
-                break;
-            }
-            default:
-                diag_err(arg->span, "a '{}' argument must be printable "
-                         "(a text kind or a type with a Show impl)");
-                em->bad = true;
-                break;
-            }
-            seg += 2;
-            continue;
-        }
-        // a literal run up to the next '{}' (or the end)
-        usize start = seg;
-        while (seg < slen
-               && !(seg + 1 < slen && s[seg] == '{' && s[seg + 1] == '}'))
-            seg++;
-        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, s + start, seg - start));
-        e(em, OP_I32_CONST, seg - start);
-        emit_fd_write_pair(em, fd, iov, 1820);
-    }
+    // sb = buf_alloc(0, 64)
+    e(em, OP_I32_CONST, 0);
+    e(em, OP_I32_CONST, 64);
+    e(em, OP_CALL, k_ids.buf_alloc);
+    u32 sb = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, sb);
+    emit_fmt_walk(em, args, nargs, sb);
+    // the pair (sb, len@sb-8), one write
+    e(em, OP_LOCAL_GET, sb);
+    e(em, OP_LOCAL_GET, sb);
+    e(em, OP_I32_CONST, 8);
+    e(em, OP_I32_SUB, 0);
+    e(em, OP_I32_LOAD, 0);
+    emit_fd_write_pair(em, fd, 1808, 1820);
+    // the builder's +1 dies with the call
+    e(em, OP_LOCAL_GET, sb);
+    e(em, OP_CALL, k_ids.srelease);
 }
 
 // an operator-trait method call over a binary node: the receiver

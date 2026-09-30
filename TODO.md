@@ -640,6 +640,41 @@ units), split so no file exceeds 2000 lines.
       refused. spec §6.2/§7/§18 + the §11 map; tests
       lang/bare_variants + diag/bare_ctor_infer. `v0.1.0` is re-cut
       on this commit (spec §10: 0.1.0 freezes the surface).
+- [x] **F1.5** (re-opened surface, before the tag is re-cut) The
+      format-placeholder directive grammar — `printf`/`eprintf`/
+      `format` grow `{:spec}` on top of bare `{}`: alignment
+      `<`/`>`/`^` (numbers right, text left, center floors left),
+      `'0'`+width zero-fill (sign first), width 1..=1024
+      (space, never truncates), `.prec` 0..=99 (floats: fixed
+      notation, half-even on the exact value, `.0` no point),
+      bases `x`/`X`/`o`/`b` (integers: the declared width's
+      two's-complement bits, unsigned, no prefix), and the
+      `{{`/`}}` escapes with stray braces as compile errors —
+      every directive type-checked against its argument (§16).
+      WHY NOW: the self-hosted compiler (Phase H) is written in
+      strictly-0.1.0 rho and its whole diagnostic/dump layer is
+      print-dense (wasm byte dumps, LEB128 text, column carets —
+      std/wasm's tests already hand-forged to_hex); after Phase H
+      starts, boot-side surface changes would rewrite compiler
+      source instead of one wave. Mechanism: the shared scan law
+      in boot fmtdir.c/h (one law, checker and emitter); kernel
+      grows four render tails (k.sprint_bits, k.sprint_f64_fix,
+      k.sb_fill, k.sb_zfill) + the append fill twin k.append_ch —
+      audited in the same commit; printf becomes the builder walk
+      + ONE fd_write (the B6.3 accumulation promise); format()
+      rides the same walk. RIDERS (both latent, both caught by
+      F1.5 probes): print_f64's 17-digit round-up carry walked
+      with wrong br depths (if-frames count) — a 9-chain rounded
+      through one digit and exited (0.000101432204246521 printed
+      ...5209); sb_cat's move-retire compared r to itself after a
+      tee — every builder growth leaked its old block. spec §5
+      (grammar) + §9 (kernel growth) + type-system §16 (type
+      agreements); tests print/directives, print/format_directives,
+      diag/fmt_dir_base, diag/fmt_dir_prec, diag/fmt_dir_zero,
+      diag/fmt_stray_brace, diag/fmt_dir_syntax, diag/fmt_dir_count;
+      std/wasm's to_hex re-forged on {:02x} (the first consumer);
+      canary re-stamped (printf emission changed). `v0.1.0` re-cut
+      on the merge of f1.5-format-directives.
 
 ## Phase S — the standard library (0.1.x; after the 0.1.0 freeze; basics first)
 
@@ -1234,6 +1269,18 @@ Two 0.2.0 laws up front:
   lang/expr (scalar/aggregate/generic/string/unit tails + tail
   self-call), lang/defer (unwind-order parity); suite 96/96, gate
   green (canary unchanged — no seed fn has a tail or a defer).
+- 2026-09-30 (F1.5 — format directives): `{:…}` lands on the
+  printf family (bases/width/align/zero/precision + `{{`/`}}`
+  escapes, all compile-time-checked — spec §5/§16, freeze-audit
+  row). One scan law (boot fmtdir.c) shared by checker + emitter;
+  kernel +5 tails (sprint_bits, sprint_f64_fix, sb_fill, sb_zfill,
+  append_ch — audit updated); printf = builder walk + one fd_write;
+  format() rides the same walk; std/wasm to_hex re-forged on
+  {:02x}. Two latent kernel defects fixed with pinned probes:
+  print_f64's round-up carry used wrong br depths (9-chains
+  mis-rounded: 6807/2^26 printed ...5209 not ...521) and sb_cat
+  leaked the retired block on every builder growth (tee-then-
+  self-compare never released). selftest 1543, suites 111/111; gate green (90 binaries wasm-validate, wasmtime 36/36).
 - 2026-09-30 (F1.4-fix — bare-variant edges): the pattern side of
   bare variants had a hole the freeze hardening left: the binder
   law ran **before** pattern resolution, so an or-pattern of bare

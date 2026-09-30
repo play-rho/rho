@@ -143,6 +143,14 @@ void emit_pair_eq(Em *em, Node *n, bool ne);
 void emit_concat(Em *em, Node *n);
 void emit_format(Em *em, Node *call);
 
+// The shared format walk (F1.5): scan the literal, render every
+// placeholder (bare or directed) into the caller's string-builder
+// slot — literal runs through the pool, values through the sprint
+// family and to_str, directives through the pad/zfill tails.
+// printf/eprintf (one fd_write, then the builder retires) and
+// format (the builder IS the value) both ride it.
+void emit_fmt_walk(Em *em, Node **args, usize nargs, u32 sb);
+
 // ---- the fn-value layer (emit_fn.c) -------------------------------------------------
 
 void emit_closure_fn(Em *em, Node *closure);

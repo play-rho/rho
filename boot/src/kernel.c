@@ -1322,9 +1322,15 @@ static void build_print_f64(KFn *f, KCtx ctx, bool sprint) {
     k(f, OP_I32_STORE8, 0);   // dig[0] = 1, X += 1
     k(f, OP_LOCAL_GET, 5); k(f, OP_I64_CONST, 1); k(f, OP_I64_ADD, 0);
     k(f, OP_LOCAL_SET, 5);
-    k(f, OP_BR, 2);   // out of block
+    // depth from inside IF(j<0): 0 IF(j<0), 1 IF(==9), 2 LOOP,
+    // 3 BLOCK — the exit targets the BLOCK (if frames carry
+    // labels; BR 2 would re-enter the loop with j = -1)
+    k(f, OP_BR, 3);   // out of block
     k(f, OP_END, 0);   // IF(j < 0)
-    k(f, OP_BR, 0);   // next j
+    // depth here: 0 IF(==9), 1 LOOP — continue targets the LOOP
+    // (BR 0 would only merge the IF and fall out of the loop
+    // after zeroing one 9 — the F1.5 probe caught exactly that)
+    k(f, OP_BR, 1);   // next j
     // else: dig[j] += 1, done
     k(f, OP_ELSE, 0);
     k(f, OP_I32_CONST, K_FLT_DIG); k(f, OP_LOCAL_GET, 11); k(f, OP_I32_ADD, 0);
@@ -1544,6 +1550,81 @@ static void build_append(KFn *f, KCtx ctx) {
     k(f, OP_CALL, ctx.strcat2);
 }
 
+// k_append_ch(s_data, s_len, ch, n) -> data: the fill twin of
+// append — n copies of the byte ch under the same in-place/realloc
+// law (a store loop instead of buf_fill; the F1.5 pad tails ride
+// it — a (ptr, n) append would read a memory RANGE, not repeat
+// one byte).
+static void build_append_ch(KFn *f, KCtx ctx) {
+    f->nparams = 4;
+    for (int i = 0; i < 4; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 3;
+    f->locals[0] = VT_I32;   // 4: r
+    f->locals[1] = VT_I32;   // 5: total
+    f->locals[2] = VT_I32;   // 6: i
+    // in place: heap && rc==1 && cap >= len + n
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_HEAP_BASE);
+    k(f, OP_I32_GE_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD(); k(f, OP_I32_CONST, 1); k(f, OP_I32_EQ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 4); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD();
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_GE_S, 0);
+    k_v(f, OP_IF);
+    // len@-8 = len + n; store ch at [len, len+n)
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+    K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_SET, 6);
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 6);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_GE_S, 0);
+    k(f, OP_BR_IF, 1);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 6);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    // fresh with headroom: the old bytes, then the ch's
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_LOCAL_GET, 5);   // len
+    k(f, OP_LOCAL_GET, 5); k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 2);
+    k(f, OP_I32_DIV_S, 0);
+    k(f, OP_I32_ADD, 0); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_CALL, ctx.buf_alloc);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_CALL, ctx.buf_fill);
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 6);
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_GE_S, 0);
+    k(f, OP_BR_IF, 1);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 6);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 4);
+}
+
 // k_slice_copy(src_data, a, b) -> data: a fresh counted block
 // holding the bytes src[a..b).
 static void build_slice_copy(KFn *f, KCtx ctx) {
@@ -1607,6 +1688,8 @@ static void build_sb_cat(KFn *f, KCtx ctx) {
     for (int i = 0; i < 3; i++) f->params[i] = VT_I32;
     f->nresults = 1;
     f->results[0] = VT_I32;
+    f->nlocals = 1;
+    f->locals[0] = VT_I32;   // 3: r (the append result)
     f->n = 0;
     // r = append(sb, mem[sb-8], p, l)
     k(f, OP_LOCAL_GET, 0);
@@ -1615,14 +1698,589 @@ static void build_sb_cat(KFn *f, KCtx ctx) {
     k(f, OP_LOCAL_GET, 1);
     k(f, OP_LOCAL_GET, 2);
     k(f, OP_CALL, ctx.append);
-    // if r != sb's block survived: r == sb keeps; else srelease(sb)
-    k(f, OP_LOCAL_TEE, 0);
-    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_EQ, 0);
-    k(f, OP_I32_EQZ, 0);
+    // the append may move: park r, retire the old block when the
+    // pointers differ (its rc was 1 — the caller's handle), then
+    // adopt r into the sb local
+    k(f, OP_LOCAL_SET, 3);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_LOCAL_GET, 0); k(f, OP_I32_NE, 0);
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 0);
     k(f, OP_CALL, ctx.srelease);
     k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 3);
+    k(f, OP_LOCAL_SET, 0);
+    k(f, OP_LOCAL_GET, 0);
+}
+
+// ---- the F1.5 directive render tails ----------------------------------------------
+
+// k_sprint_bits(bits: i64, width: i32, base: i32, upper: i32) ->
+// (ptr, len): the two's-complement bit pattern of the value's
+// DECLARED width rendered unsigned in the base (2/8/16), no
+// prefix, no leading zeros (zero prints "0"). The caller pushes
+// the lane value zero-extended; the mask here normalizes any
+// sign-extension. Digits run backward from the top of the number
+// buffer (≤ 65 bytes, single-occupancy per render).
+static void build_sprint_bits(KFn *f) {
+    f->nparams = 4;
+    f->params[0] = VT_I64;   // bits (lane value, zext-extended)
+    f->params[1] = VT_I32;   // width in bits (8/16/32/64)
+    f->params[2] = VT_I32;   // base: 2, 8, 16
+    f->params[3] = VT_I32;   // uppercase hex letters
+    f->nresults = 2;
+    f->results[0] = VT_I32;
+    f->results[1] = VT_I32;
+    f->n = 0;
+    f->nlocals = 3;
+    f->locals[0] = VT_I64;   // 4: v (masked)
+    f->locals[1] = VT_I32;   // 5: cursor
+    f->locals[2] = VT_I64;   // 6: digit
+
+    // v = (width == 64) ? bits : bits & ((1 << width) - 1)
+    // (wasm masks shift counts to 63 bits, so width 64 must not
+    // go through the shift)
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 64); k(f, OP_I32_EQ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_SET, 4);
+    k(f, OP_ELSE, 0);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I64_CONST, 1); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I64_EXTEND_I32_S, 0); k(f, OP_I64_SHL, 0);
+    k(f, OP_I64_CONST, 1); k(f, OP_I64_SUB, 0);
+    k(f, OP_I64_AND, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_END, 0);
+
+    k(f, OP_I32_CONST, 1280 + 512); k(f, OP_LOCAL_SET, 5);
+
+    // zero -> "0"; else digits backward until v drains
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I64_EQZ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 48); k(f, OP_I32_STORE8, 0);
+    k(f, OP_ELSE, 0);
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_LOCAL_GET, 4);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_EXTEND_I32_U, 0);
+    k(f, OP_I64_REM_U, 0); k(f, OP_LOCAL_SET, 6);
+    k(f, OP_LOCAL_GET, 4);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_EXTEND_I32_U, 0);
+    k(f, OP_I64_DIV_U, 0); k(f, OP_LOCAL_SET, 4);
+    // '0'+d  vs  (upper?'A':'a') + d-10, picked by d < 10
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_I32_CONST, 48); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_I32_CONST, 10); k(f, OP_I32_SUB, 0);
+    k(f, OP_I32_CONST, 65); k(f, OP_I32_CONST, 97);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_SELECT, 0);
+    k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_I32_CONST, 10); k(f, OP_I32_LT_U, 0);
+    k(f, OP_SELECT, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I64_CONST, 0); k(f, OP_I64_NE, 0);
+    k(f, OP_BR_IF, 0);
+    K_END_BLOCK_LOOP(f);
+    k(f, OP_END, 0);
+
+    // (cursor, top - cursor)
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_CONST, 1280 + 512);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_SUB, 0);
+}
+
+// k_sprint_f64_fix(v: f64, prec: i32) -> (ptr, len): fixed-point
+// text with exactly prec fractional digits (checker-capped at
+// 99), rounded half-even on the value's EXACT decimal expansion —
+// the same R/S long-division machinery as print_f64, extended
+// past the significant window: the kept window (integer digits
+// then prec fractional digits, zeros where the exact digits ran
+// out) plus one guard digit decides the round; a full-window 9
+// chain carries into a leading '1'. prec 0 prints no point;
+// inf/-inf/nan print as-is (padding still applies at the call
+// site); -0.0 keeps its sign.
+static void build_sprint_f64_fix(KFn *f, KCtx ctx) {
+    f->nparams = 2;
+    f->params[0] = VT_F64;
+    f->params[1] = VT_I32;
+    f->nresults = 2;
+    f->results[0] = VT_I32;
+    f->results[1] = VT_I32;
+    f->n = 0;
+    f->nlocals = 19;
+    f->locals[0] = VT_I64;   // 2: bits
+    f->locals[1] = VT_I64;   // 3: m (odd mantissa)
+    f->locals[2] = VT_I64;   // 4: E (binary exponent)
+    f->locals[3] = VT_I64;   // 5: X (integer-digit count)
+    f->locals[4] = VT_I32;   // 6: i
+    f->locals[5] = VT_I32;   // 7: d (KF_NEXT_DIG)
+    f->locals[6] = VT_I32;   // 8: n (significant digits stored)
+    f->locals[7] = VT_I32;   // 9: sign
+    f->locals[8] = VT_I32;   // 10: round_up
+    f->locals[9] = VT_I32;   // 11: idx (guard digit index)
+    f->locals[10] = VT_I32;  // 12: expf (raw biased exponent)
+    f->locals[11] = VT_I32;  // 13: needed
+    f->locals[12] = VT_I32;  // 14: guard
+    f->locals[13] = VT_I32;  // 15: intc (text integer digits)
+    f->locals[14] = VT_I32;  // 16: total (intc + prec)
+    f->locals[15] = VT_I32;  // 17: carry (beyond the first digit)
+    f->locals[16] = VT_I32;  // 18: c (render cursor)
+    f->locals[17] = VT_I32;  // 19: t (fill index)
+    f->locals[18] = VT_I32;  // 20: j (carry walk)
+
+    // put: mem[c] = ch; c++   (cursor = local 18)
+    #define FX_PUT(f, ch) do { \
+        k(f, OP_LOCAL_GET, 18); k(f, OP_I32_CONST, (ch)); \
+        k(f, OP_I32_STORE8, 0); \
+        k(f, OP_LOCAL_GET, 18); k(f, OP_I32_CONST, 1); \
+        k(f, OP_I32_ADD, 0); k(f, OP_LOCAL_SET, 18); \
+    } while (0)
+
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I64_REINTERPRET_F64, 0);
+    k(f, OP_LOCAL_SET, 2);
+    // specials: exponent all ones -> nan / inf (prec ignored)
+    k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I64_CONST, (u64)0x7FF0000000000000ULL); k(f, OP_I64_AND, 0);
+    k(f, OP_I64_CONST, (u64)0x7FF0000000000000ULL); k(f, OP_I64_EQ, 0);
+    k_v(f, OP_IF);
+    {
+        // frac != 0 -> "nan"
+        k(f, OP_LOCAL_GET, 2);
+        k(f, OP_I64_CONST, (u64)0x000FFFFFFFFFFFFFULL); k(f, OP_I64_AND, 0);
+        k(f, OP_I64_EQZ, 0); k(f, OP_I32_EQZ, 0);
+        k_v(f, OP_IF);
+        k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, 'n'); k(f, OP_I32_STORE8, 0);
+        k(f, OP_I32_CONST, 1281); k(f, OP_I32_CONST, 'a'); k(f, OP_I32_STORE8, 0);
+        k(f, OP_I32_CONST, 1282); k(f, OP_I32_CONST, 'n'); k(f, OP_I32_STORE8, 0);
+        k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, 3); k(f, OP_RETURN, 0);
+        k(f, OP_END, 0);
+        // inf: sign at 1280, text at 1281..1283
+        k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+        k_v(f, OP_IF);
+        k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, '-'); k(f, OP_I32_STORE8, 0);
+        k(f, OP_ELSE, 0);
+        k(f, OP_END, 0);
+        k(f, OP_I32_CONST, 1281); k(f, OP_I32_CONST, 'i'); k(f, OP_I32_STORE8, 0);
+        k(f, OP_I32_CONST, 1282); k(f, OP_I32_CONST, 'n'); k(f, OP_I32_STORE8, 0);
+        k(f, OP_I32_CONST, 1283); k(f, OP_I32_CONST, 'f'); k(f, OP_I32_STORE8, 0);
+        k(f, OP_I32_CONST, 1280);
+        k(f, OP_I32_CONST, 1281);
+        k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+        k(f, OP_SELECT, 0);
+        k(f, OP_I32_CONST, 4);
+        k(f, OP_I32_CONST, 3);
+        k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+        k(f, OP_SELECT, 0);
+        k(f, OP_RETURN, 0);
+    }
+    k(f, OP_END, 0);
+    // zero -> [−]0[.000…] (the sign of -0.0 is kept)
+    k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I64_CONST, (u64)0x7FFFFFFFFFFFFFFFULL); k(f, OP_I64_AND, 0);
+    k(f, OP_I64_EQZ, 0);
+    k_v(f, OP_IF);
+    {
+        k(f, OP_I32_CONST, 1280); k(f, OP_LOCAL_SET, 18);
+        k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+        k_v(f, OP_IF);
+        FX_PUT(f, '-');
+        k(f, OP_ELSE, 0);
+        k(f, OP_END, 0);
+        FX_PUT(f, '0');
+        k(f, OP_LOCAL_GET, 1);
+        k_v(f, OP_IF);
+        FX_PUT(f, '.');
+        k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 6);
+        K_BLOCK_LOOP(f);
+        k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_GE_S, 0);
+        k(f, OP_BR_IF, 1);
+        FX_PUT(f, '0');
+        k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+        k(f, OP_LOCAL_SET, 6);
+        k(f, OP_BR, 0);
+        K_END_BLOCK_LOOP(f);
+        k(f, OP_ELSE, 0);
+        k(f, OP_END, 0);
+        k(f, OP_I32_CONST, 1280);
+        k(f, OP_LOCAL_GET, 18); k(f, OP_I32_CONST, 1280); k(f, OP_I32_SUB, 0);
+        k(f, OP_RETURN, 0);
+    }
+    k(f, OP_END, 0);
+    // decompose: sign, m, E (same shape as print_f64)
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+    k(f, OP_LOCAL_SET, 9);
+    k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I64_CONST, (u64)0x000FFFFFFFFFFFFFULL); k(f, OP_I64_AND, 0);
+    k(f, OP_LOCAL_SET, 3);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 52); k(f, OP_I64_SHR_U, 0);
+    k(f, OP_I32_WRAP_I64, 0); k(f, OP_I32_CONST, 0x7FF); k(f, OP_I32_AND, 0);
+    k(f, OP_LOCAL_SET, 12);
+    k(f, OP_LOCAL_GET, 12); k(f, OP_I32_EQZ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I64_CONST, (u64)(i64)-1074); k(f, OP_LOCAL_SET, 4);
+    k(f, OP_ELSE, 0);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_I64_CONST, (u64)1 << 52); k(f, OP_I64_OR, 0);
+    k(f, OP_LOCAL_SET, 3);
+    k(f, OP_LOCAL_GET, 12); k(f, OP_I64_EXTEND_I32_S, 0);
+    k(f, OP_I64_CONST, 1075); k(f, OP_I64_SUB, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_END, 0);
+    // normalize m odd
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_I64_CONST, 1); k(f, OP_I64_AND, 0);
+    k(f, OP_I64_EQZ, 0); k(f, OP_I32_EQZ, 0); k(f, OP_BR_IF, 1);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_I64_CONST, 1); k(f, OP_I64_SHR_U, 0);
+    k(f, OP_LOCAL_SET, 3);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I64_CONST, 1); k(f, OP_I64_ADD, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    // R, S
+    k(f, OP_I32_CONST, K_FLT_R); k(f, OP_LOCAL_GET, 3);
+    k(f, OP_CALL, ctx.bn_set64);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I64_CONST, 1); k(f, OP_I64_GE_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, K_FLT_R); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_CALL, ctx.bn_shl);
+    k(f, OP_I32_CONST, K_FLT_S); k(f, OP_I64_CONST, 1);
+    k(f, OP_CALL, ctx.bn_set64);
+    k(f, OP_ELSE, 0);
+    k(f, OP_I32_CONST, K_FLT_R); k(f, OP_I32_CONST, 1);
+    k(f, OP_CALL, ctx.bn_shl);
+    k(f, OP_I32_CONST, K_FLT_S); k(f, OP_I64_CONST, 1);
+    k(f, OP_CALL, ctx.bn_set64);
+    k(f, OP_I32_CONST, K_FLT_S);
+    k(f, OP_I64_CONST, 1); k(f, OP_LOCAL_GET, 4); k(f, OP_I64_SUB, 0);
+    k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_CALL, ctx.bn_shl);
+    k(f, OP_END, 0);
+    // X scaling: while R >= S: S×=10, X++
+    k(f, OP_I64_CONST, 0); k(f, OP_LOCAL_SET, 5);
+    K_BLOCK_LOOP(f);
+    k(f, OP_I32_CONST, K_FLT_R); k(f, OP_I32_CONST, K_FLT_S);
+    k(f, OP_CALL, ctx.bn_cmp); k(f, OP_I32_CONST, 0); k(f, OP_I32_LT_S, 0);
+    k(f, OP_BR_IF, 1);
+    k(f, OP_I32_CONST, K_FLT_S); k(f, OP_CALL, ctx.bn_mul10);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I64_CONST, 1); k(f, OP_I64_ADD, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    // skip leading zero fractional digits (X counts them down)
+    K_BLOCK_LOOP(f);
+    KF_NEXT_DIG(f, ctx);
+    k(f, OP_LOCAL_GET, 7);
+    k(f, OP_BR_IF, 1);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I64_CONST, 1); k(f, OP_I64_SUB, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    // dig[0] = first significant digit; n = 1
+    k(f, OP_I32_CONST, K_FLT_DIG); k(f, OP_LOCAL_GET, 7); k(f, OP_I32_STORE8, 0);
+    k(f, OP_I32_CONST, 1); k(f, OP_LOCAL_SET, 8);
+    // needed = (i32)X + prec + 1 — digits through the guard
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 13);
+    // if needed >= 2: dig[1..needed) (NEXT_DIG on a drained R
+    // yields zeros — the exact tail past exhaustion is all zero)
+    k(f, OP_LOCAL_GET, 13); k(f, OP_I32_CONST, 2); k(f, OP_I32_GE_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, 1); k(f, OP_LOCAL_SET, 6);
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 13); k(f, OP_I32_GE_S, 0);
+    k(f, OP_BR_IF, 1);
+    KF_NEXT_DIG(f, ctx);
+    KF_STORE_DIG(f, 6, (k(f, OP_LOCAL_GET, 7), (void)0));
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 6);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 13); k(f, OP_LOCAL_SET, 8);
+    k(f, OP_ELSE, 0);
+    k(f, OP_END, 0);
+    // idx = (i32)X + prec (the guard digit's index)
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 11);
+    // guard = (0 <= idx < n) ? dig[idx] : 0
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 14);
+    k(f, OP_LOCAL_GET, 11); k(f, OP_I32_CONST, 0); k(f, OP_I32_GE_S, 0);
+    k(f, OP_LOCAL_GET, 11); k(f, OP_LOCAL_GET, 8); k(f, OP_I32_LT_S, 0);
+    k(f, OP_I32_AND, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, K_FLT_DIG); k(f, OP_LOCAL_GET, 11); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0); k(f, OP_LOCAL_SET, 14);
+    k(f, OP_END, 0);
+    // round_up: g > 5, or g == 5 with a nonzero remainder or an
+    // odd last kept digit (half-even; idx == 0's implicit last
+    // kept digit is 0 — even)
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 10);
+    k(f, OP_LOCAL_GET, 14); k(f, OP_I32_CONST, 5); k(f, OP_I32_GT_S, 0);
+    k(f, OP_LOCAL_GET, 14); k(f, OP_I32_CONST, 5); k(f, OP_I32_EQ, 0);
+    k(f, OP_I32_OR, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 14); k(f, OP_I32_CONST, 5); k(f, OP_I32_GT_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, 1); k(f, OP_LOCAL_SET, 10);
+    k(f, OP_ELSE, 0);
+    k(f, OP_I32_CONST, K_FLT_R); k(f, OP_CALL, ctx.bn_is_zero);
+    k(f, OP_I32_EQZ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, 1); k(f, OP_LOCAL_SET, 10);
+    k(f, OP_ELSE, 0);
+    k(f, OP_LOCAL_GET, 11); k(f, OP_I32_CONST, 1); k(f, OP_I32_GE_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, K_FLT_DIG); k(f, OP_LOCAL_GET, 11);
+    k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0); k(f, OP_I32_CONST, 1); k(f, OP_I32_AND, 0);
+    k(f, OP_LOCAL_SET, 10);
+    k(f, OP_ELSE, 0);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    // intc = max(X, 1); total = intc + prec
+    k(f, OP_I32_CONST, 1); k(f, OP_LOCAL_SET, 15);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I64_CONST, 0); k(f, OP_I64_GT_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0); k(f, OP_LOCAL_SET, 15);
+    k(f, OP_ELSE, 0);
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 15); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 16);
+    // A[k] = dig[t], t = (i32)X - intc + k, zeros outside [0, n)
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 6);
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 16); k(f, OP_I32_GE_S, 0);
+    k(f, OP_BR_IF, 1);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
+    k(f, OP_LOCAL_GET, 15); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 19);
+    k(f, OP_LOCAL_GET, 19); k(f, OP_I32_CONST, 0); k(f, OP_I32_GE_S, 0);
+    k(f, OP_LOCAL_GET, 19); k(f, OP_LOCAL_GET, 8); k(f, OP_I32_LT_S, 0);
+    k(f, OP_I32_AND, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, K_FLT_A); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, K_FLT_DIG); k(f, OP_LOCAL_GET, 19); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_ELSE, 0);
+    k(f, OP_I32_CONST, K_FLT_A); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 6);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    // the round-up carry walk: A[j]==9 zeroes and walks left; a
+    // non-9 bumps; past the front a '1' grows the integer part.
+    // (Depths count if-frames: from inside IF(j<0) the loop is 2
+    // and the done-block 3 — the F1.5 print_f64 fix pins this.)
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 17);
+    k(f, OP_LOCAL_GET, 10);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 16); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 20);
+    k_v(f, OP_BLOCK);
+    k_v(f, OP_LOOP);
+    k(f, OP_I32_CONST, K_FLT_A); k(f, OP_LOCAL_GET, 20); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0); k(f, OP_I32_CONST, 9); k(f, OP_I32_EQ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, K_FLT_A); k(f, OP_LOCAL_GET, 20); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, 0); k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 20); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 20);
+    k(f, OP_LOCAL_GET, 20); k(f, OP_I32_CONST, 0); k(f, OP_I32_LT_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, 1); k(f, OP_LOCAL_SET, 17);
+    k(f, OP_BR, 3);   // out of the done-block
+    k(f, OP_END, 0);
+    k(f, OP_BR, 1);   // next j (the LOOP)
+    k(f, OP_ELSE, 0);
+    k(f, OP_I32_CONST, K_FLT_A); k(f, OP_LOCAL_GET, 20); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, K_FLT_A); k(f, OP_LOCAL_GET, 20); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    // render: [−][carry '1'] intc digits [. prec digits]
+    k(f, OP_I32_CONST, 1280); k(f, OP_LOCAL_SET, 18);
+    k(f, OP_LOCAL_GET, 9);
+    k_v(f, OP_IF);
+    FX_PUT(f, '-');
+    k(f, OP_ELSE, 0);
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 17);
+    k_v(f, OP_IF);
+    FX_PUT(f, '1');
+    k(f, OP_ELSE, 0);
+    k(f, OP_END, 0);
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 6);
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 15); k(f, OP_I32_GE_S, 0);
+    k(f, OP_BR_IF, 1);
+    k(f, OP_LOCAL_GET, 18);
+    k(f, OP_I32_CONST, K_FLT_A); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0); k(f, OP_I32_CONST, 48); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 18); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 18);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 6);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 1);
+    k_v(f, OP_IF);
+    FX_PUT(f, '.');
+    k(f, OP_LOCAL_GET, 15); k(f, OP_LOCAL_SET, 6);
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_LOCAL_GET, 16); k(f, OP_I32_GE_S, 0);
+    k(f, OP_BR_IF, 1);
+    k(f, OP_LOCAL_GET, 18);
+    k(f, OP_I32_CONST, K_FLT_A); k(f, OP_LOCAL_GET, 6); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_LOAD8_U, 0); k(f, OP_I32_CONST, 48); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_STORE8, 0);
+    k(f, OP_LOCAL_GET, 18); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 18);
+    k(f, OP_LOCAL_GET, 6); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 6);
+    k(f, OP_BR, 0);
+    K_END_BLOCK_LOOP(f);
+    k(f, OP_ELSE, 0);
+    k(f, OP_END, 0);
+    // (1280, c - 1280)
+    k(f, OP_I32_CONST, 1280);
+    k(f, OP_LOCAL_GET, 18); k(f, OP_I32_CONST, 1280); k(f, OP_I32_SUB, 0);
+    #undef FX_PUT
+}
+
+// k_sb_fill(sb, ch, n) -> sb: n copies of ch appended (n <= 0 is a
+// no-op) — the space-padding tail over append_ch; the move-retire
+// law matches sb_cat (r parked in a local, the old block released
+// only on a differing pointer).
+#define SB_APPEND_RETIRE(f, ctx, SB, R) do { \
+    k(f, OP_CALL, (ctx).append); \
+    k(f, OP_LOCAL_SET, (R)); \
+    k(f, OP_LOCAL_GET, (R)); k(f, OP_LOCAL_GET, (SB)); \
+    k(f, OP_I32_NE, 0); \
+    k_v(f, OP_IF); \
+    k(f, OP_LOCAL_GET, (SB)); \
+    k(f, OP_CALL, (ctx).srelease); \
+    k(f, OP_END, 0); \
+    k(f, OP_LOCAL_GET, (R)); \
+    k(f, OP_LOCAL_SET, (SB)); \
+} while (0)
+
+// append_ch + retire: same law, the fill twin
+#define SB_APPEND_CH_RETIRE(f, ctx, SB, R) do { \
+    k(f, OP_CALL, (ctx).append_ch); \
+    k(f, OP_LOCAL_SET, (R)); \
+    k(f, OP_LOCAL_GET, (R)); k(f, OP_LOCAL_GET, (SB)); \
+    k(f, OP_I32_NE, 0); \
+    k_v(f, OP_IF); \
+    k(f, OP_LOCAL_GET, (SB)); \
+    k(f, OP_CALL, (ctx).srelease); \
+    k(f, OP_END, 0); \
+    k(f, OP_LOCAL_GET, (R)); \
+    k(f, OP_LOCAL_SET, (SB)); \
+} while (0)
+
+static void build_sb_fill(KFn *f, KCtx ctx) {
+    f->nparams = 3;
+    for (int i = 0; i < 3; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->nlocals = 1;
+    f->locals[0] = VT_I32;   // 3: r
+    f->n = 0;
+    // n <= 0: no-op
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 0); k(f, OP_I32_LE_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD();
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 2);
+    SB_APPEND_CH_RETIRE(f, ctx, 0, 3);
+    k(f, OP_LOCAL_GET, 0);
+}
+
+// k_sb_zfill(sb, p, l, w) -> sb: the zero-flag render — when the
+// text (p, l) is shorter than w, a leading '-' stays first, then
+// '0' padding, then the rest of the text; at l >= w it is a plain
+// cat. Numbers only (the checker's law); the total text length
+// counts toward w.
+static void build_sb_zfill(KFn *f, KCtx ctx) {
+    f->nparams = 4;
+    for (int i = 0; i < 4; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->nlocals = 3;
+    f->locals[0] = VT_I32;   // 4: pad
+    f->locals[1] = VT_I32;   // 5: the '-' probe
+    f->locals[2] = VT_I32;   // 6: r
+    f->n = 0;
+    // pad = w - l; pad <= 0: plain cat
+    k(f, OP_LOCAL_GET, 3); k(f, OP_LOCAL_GET, 2); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 0); k(f, OP_I32_LE_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD();
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 2);
+    SB_APPEND_RETIRE(f, ctx, 0, 6);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    // sign = (l > 0 && mem[p] == '-')
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 0); k(f, OP_I32_GT_S, 0);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_LOAD8_U, 0); k(f, OP_I32_CONST, 45);
+    k(f, OP_I32_EQ, 0);
+    k(f, OP_I32_AND, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_LOCAL_GET, 5);
+    k_v(f, OP_IF);
+    // '-' first (a one-byte append_ch)
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD();
+    k(f, OP_I32_CONST, 45);
+    k(f, OP_I32_CONST, 1);
+    SB_APPEND_CH_RETIRE(f, ctx, 0, 6);
+    // p++, l--
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 1);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 2);
+    k(f, OP_ELSE, 0);
+    k(f, OP_END, 0);
+    // '0' × pad
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD();
+    k(f, OP_I32_CONST, 48);
+    k(f, OP_LOCAL_GET, 4);
+    SB_APPEND_CH_RETIRE(f, ctx, 0, 6);
+    // the remaining text
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD();
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 2);
+    SB_APPEND_RETIRE(f, ctx, 0, 6);
     k(f, OP_LOCAL_GET, 0);
 }
 
@@ -1816,6 +2474,9 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     u32 append = k_emit(m, &f, "k.append");
     ctx.append = append;
     memset(&f, 0, sizeof f);
+    build_append_ch(&f, ctx);
+    ctx.append_ch = k_emit(m, &f, "k.append_ch");
+    memset(&f, 0, sizeof f);
     build_slice_copy(&f, ctx);
     u32 slice_copy = k_emit(m, &f, "k.slice_copy");
     memset(&f, 0, sizeof f);
@@ -1828,6 +2489,21 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     memset(&f, 0, sizeof f);
     build_sb_cat(&f, ctx);
     u32 sb_cat = k_emit(m, &f, "k.sb_cat");
+
+    // the F1.5 directive render tails (the printf-family mechanism
+    // grows: bases, fixed precision, padding)
+    memset(&f, 0, sizeof f);
+    build_sprint_bits(&f);
+    u32 sprint_bits = k_emit(m, &f, "k.sprint_bits");
+    memset(&f, 0, sizeof f);
+    build_sprint_f64_fix(&f, ctx);
+    u32 sprint_f64_fix = k_emit(m, &f, "k.sprint_f64_fix");
+    memset(&f, 0, sizeof f);
+    build_sb_fill(&f, ctx);
+    u32 sb_fill = k_emit(m, &f, "k.sb_fill");
+    memset(&f, 0, sizeof f);
+    build_sb_zfill(&f, ctx);
+    u32 sb_zfill = k_emit(m, &f, "k.sb_zfill");
 
     memset(&f, 0, sizeof f);
     build_print_f64(&f, ctx, false);
@@ -1860,6 +2536,8 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
         { "sretain", sretain }, { "srelease", srelease },
         { "sprint_i64", sprint_i64 }, { "sprint_u64", sprint_u64 },
         { "sprint_f64", sprint_f64 }, { "sb_cat", sb_cat },
+        { "sprint_bits", sprint_bits }, { "sprint_f64_fix", sprint_f64_fix },
+        { "sb_fill", sb_fill }, { "sb_zfill", sb_zfill },
     };
     for (usize i = 0; i < sizeof exps / sizeof exps[0]; i++) {
         WExport e = { .kind = EXP_FUNC, .name = exps[i].name, .idx = exps[i].idx };
@@ -1896,6 +2574,10 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     k_ids.sprint_u64 = sprint_u64;
     k_ids.sprint_f64 = sprint_f64;
     k_ids.sb_cat = sb_cat;
+    k_ids.sprint_bits = sprint_bits;
+    k_ids.sprint_f64_fix = sprint_f64_fix;
+    k_ids.sb_fill = sb_fill;
+    k_ids.sb_zfill = sb_zfill;
     // ---- the std.io syscall tails (S1.1) --------------------------------------------
     // scratch: 1832 iov{ptr,len}, 1840 nread, 1844 fd out
     {

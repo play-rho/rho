@@ -421,6 +421,17 @@ operator traits.
   kinds, and types with a visible `impl Show` — routed through the
   impl's `to_str`. `Option`/`Result`, slices, `weak`, and `fn`
   types are **never printable** — locked, no impl unlocks them.
+- **Directives** (F1.5) refine a placeholder's rendering without
+  touching its routing — the grammar is spec §5's (`{:spec}`:
+  align, `'0'`, width, `.prec`, base). The type agreements are
+  compile-time laws: a base (`x`/`X`/`o`/`b`) requires an integer
+  argument; the `'0'` flag requires a number (integer or float)
+  and a width; a precision requires a float. Width and alignment
+  apply to any printable value — Show text pads around its
+  `to_str` output. A base renders the argument's two's-complement
+  declared-width bit pattern unsigned; a precision rounds
+  half-even on the value's exact decimal expansion (fixed
+  notation); `-0.0` keeps its sign; `inf`/`nan` print as-is.
 - `to_str` may also be called directly as an ordinary method
   wherever the trait is visible.
 

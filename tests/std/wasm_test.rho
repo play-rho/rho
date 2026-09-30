@@ -36,15 +36,12 @@ fn from_hex(s: string) -> Vec[u8] {
   return out;
 }
 fn to_hex(b: []u8) -> string {
-  let digits = "0123456789abcdef";
+  // F1.5: the directive grammar replaces the nibble table — two
+  // hex digits per byte, zero-filled to the byte's width
   let mut out = "";
   let mut i = 0;
   while i < len(b) as i32 {
-    let v = b[i];
-    let hi = v >> 4;
-    out = out + digits[hi..hi + 1];
-    let lo = v & 15;
-    out = out + digits[lo..lo + 1];
+    out = out + format("{:02x}", b[i]);
     i = i + 1;
   }
   return out;

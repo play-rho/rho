@@ -1,0 +1,51 @@
+// spec: spec §5 — the directed placeholder grammar (F1.5): bases,
+// width, alignment, zero-fill, float precision, brace escapes
+// exit: 0
+// out: 255 -1 ff FF 10 101
+// out: ff ffffffff ffffffff
+// out: [    42] [ab    ] [    ab] [  ab  ]
+// out: [-0042] [00ff] [00003.10]
+// out: [3.142] [0] [1] [-0.00] [1.00] [10.0]
+// out: {} {7} {:x}
+// out: [ true  ] [true   ] [   true]
+// out: [<pt 3>] [  <pt 3>]
+struct Pt {
+  x: i32,
+}
+
+impl Show for Pt {
+  fn to_str(self) -> string {
+    return format("<pt {}>", self.x);
+  }
+}
+
+fn main() -> i32 {
+  // bases: the two's-complement width bits, unsigned, no prefix
+  printf("{} {} {:x} {:X} {:o} {:b}\n", 255, -1, 255, 255, 8, 5);
+  // base of the DECLARED width: u8 lanes stay 8 bits, i32 fills 32
+  let b: u8 = 255;
+  let n: i32 = -1;
+  printf("{:x} {:x} {:x}\n", b, n, n);
+
+  // width + alignment: numbers right, text left; center floors left
+  printf("[{:6}] [{:<6}] [{:>6}] [{:^6}]\n", 42, "ab", "ab", "ab");
+
+  // zero-fill: sign first, then zeros; the total length counts
+  printf("[{:05}] [{:04x}] [{:08.2}]\n", -42, 255, 3.1);
+
+  // float precision: fixed, half-even on the exact value; .0 has
+  // no point; -0.0 keeps its sign; 9.999 carries into the integer
+  printf("[{:.3}] [{:.0}] [{:.0}] [{:.2}] [{:.2}] [{:.1}]\n",
+         3.14159, 0.5, 0.6, -0.0, 1.0, 9.99);
+
+  // escapes: '{{' and '}}'; any other stray brace is a compile error
+  printf("{{}} {{{}}} {{:x}}\n", 7);
+
+  // bools align as text (zero/base/precision refuse in the checker)
+  printf("[{:^7}] [{:<7}] [{:>7}]\n", true, true, true);
+
+  // Show types pad their to_str text; default align is left
+  printf("[{}] [{:>8}]\n", Pt { x: 3 }, Pt { x: 3 });
+  return 0;
+}
+

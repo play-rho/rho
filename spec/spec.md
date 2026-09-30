@@ -173,12 +173,26 @@ weak back-edge pattern never meets these panics.
   is never aliased, matching the value/sharing law
   (`type-system.md` §11).
 - `+` concatenates strings and never coerces (no `string + int`).
-- `printf`/`eprintf`/`format`: literal format string, `{}`
-  placeholders counted at **compile time** (mismatch = compile
-  error); every value prints via its `to_str` — the text kinds
-  natively, user types through a visible `impl Show`
-  (`type-system.md` §16); `Option`/`Result`, slices, and `fn`
-  values are not printable — passing one is a compile error.
+- `printf`/`eprintf`/`format`: a **literal** format string of
+  placeholders, counted at **compile time** (mismatch = compile
+  error). A placeholder is `{}` (default rendering) or directed,
+  `{:spec}` (F1.5): `[align] ['0'] [width] ['.' prec] [base]` —
+  alignment `<` `>` `^` (default: left for text, right for
+  numbers; `^` puts the floor half on the left), `'0'` + width
+  zero-fills a **number** (sign first, the total length counts),
+  width 1..=1024 space-pads without truncating, `.prec` (0..=99)
+  fixes a float's fractional digits in fixed notation, rounded
+  half-even on the exact value (`.0` prints no point; `inf`/
+  `nan` render as-is, width still pads), and `x`/`X`/`o`/`b`
+  render an integer's two's-complement **declared-width bits**
+  unsigned (no prefix, no leading zeros). `{{` and `}}` are
+  literal braces; any other stray brace is a compile error, as
+  is a directive disagreeing with its argument's type (base
+  needs an integer, `'0'` a number, precision a float —
+  `type-system.md` §16). Every value prints via its `to_str` —
+  the text kinds natively, user types through a visible `impl
+  Show`; `Option`/`Result`, slices, and `fn` values are not
+  printable — passing one is a compile error.
 - Triple-quoted strings are fully verbatim (`syntax.md` §2.5).
 - Within pure 0.1.0 the loop idiom `s = s + piece` is already
   O(total) (the kernel's amortized append, §9); byte-buffer
@@ -254,7 +268,8 @@ The prelude holds **exactly the mechanism-required kernel**:
   (`type-system.md` §17), not intrinsics,
 - the operator traits `Eq`/`Ord`/`Hash` (+ `Self`) and `Show` +
   the `to_str` family + variadic format sinks (printf/eprintf/
-  format desugaring),
+  format desugaring; F1.5 adds the directive render tails —
+  bases, fixed precision, padding — the mechanism's own growth),
 - panic/assert + hooks, and the **comparison walker engine** —
   the iterative `==`/`hash` service with per-comparison memo and
   cycle state; the per-type slot walkers are codegened and

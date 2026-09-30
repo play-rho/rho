@@ -85,6 +85,13 @@
 #define K_FLT_DIG      (K_FLT_S + 384)   // 24 digit bytes
 #define K_FLT_LIMBS    96
 
+// The F1.5 fixed-precision render tails: the significant-digit
+// scratch runs at K_FLT_DIG (up to 324+99+1 bytes), the laid-out
+// text digits at K_FLT_A; both live in the free span before the
+// pool (8192) — single-occupancy per render, like the number
+// buffer (the emitter copies each piece out before the next).
+#define K_FLT_A        (K_FLT_DIG + 2048)   // laid-out text digits
+
 // Append the kernel's functions and state to a module being built.
 // `nwalkers` pre-declares the drop-walker table size (B7.1): when
 // nonzero the kernel's release dispatches per-type walkers through
@@ -101,6 +108,7 @@ typedef struct KernelIds {
     u32 strequal, strcat2;
     u32 buf_alloc, buf_fill, append, slice_copy, sretain, srelease;
     u32 sprint_i64, sprint_u64, sprint_f64, sb_cat;
+    u32 sprint_bits, sprint_f64_fix, sb_fill, sb_zfill;   // F1.5
     u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero;
     // comparison engines (B7.5)
     u32 eq, eq_push, eq_fail;

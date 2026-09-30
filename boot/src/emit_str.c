@@ -12,6 +12,7 @@
 // through k.sretain.
 
 #include "emit_i.h"
+#include "fmtdir.h"
 #include "diag.h"
 
 #define POOL_BASE K_POOL_BASE   // 8192: after the kernel state block
@@ -856,166 +857,287 @@ void emit_index_store_target(Em *em, Node *lhs) {
     emit_value_release(em, st, b);
 }
 
-// format(fmt, args...) -> string: the printf walk over a string
-// builder — literal runs and value text append through k.sb_cat
-// (in place when the builder block has slack, grown with headroom
-// otherwise); numbers and floats render through the sprint family.
+// ---- the format walk (F1.5) ---------------------------------------------------------
+//
+// printf/eprintf/format share one scan law (fmtdir.c): literal
+// runs pool through sb_cat, every placeholder renders its value's
+// text then applies the directive — space pads via k.sb_fill
+// (runtime amounts, kernel-clamped), the zero flag via k.sb_zfill
+// (sign first), bases via k.sprint_bits, float precision via
+// k.sprint_f64_fix. Bare '{}' keeps the exact pre-F1.5 rendering.
+
+// one sb_fill(sb, ' ', n) with n = f(width, L); negative amounts
+// clamp inside the kernel
+typedef enum { PAD_AFTER, PAD_BEFORE, PAD_CENTER_L, PAD_CENTER_R } PadSide;
+
+static void emit_sb_fill(Em *em, u32 sb, PadSide side, u32 width, u32 L) {
+    e(em, OP_LOCAL_GET, sb);
+    e(em, OP_I32_CONST, ' ');
+    switch (side) {
+    case PAD_BEFORE:
+    case PAD_AFTER:
+        e(em, OP_I32_CONST, width);
+        e(em, OP_LOCAL_GET, L);
+        e(em, OP_I32_SUB, 0);
+        break;
+    case PAD_CENTER_L:
+        e(em, OP_I32_CONST, width);
+        e(em, OP_LOCAL_GET, L);
+        e(em, OP_I32_SUB, 0);
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_I32_SHR_S, 0);   // floor: negatives stay negative
+        break;
+    case PAD_CENTER_R: {
+        u32 t = new_slot(em, ty_new(TY_I32));
+        e(em, OP_I32_CONST, width);
+        e(em, OP_LOCAL_GET, L);
+        e(em, OP_I32_SUB, 0);
+        e(em, OP_LOCAL_SET, t);
+        e(em, OP_LOCAL_GET, t);
+        e(em, OP_LOCAL_GET, t);
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_I32_SHR_S, 0);
+        e(em, OP_I32_SUB, 0);
+        break;
+    }
+    }
+    e(em, OP_CALL, k_ids.sb_fill);
+    e(em, OP_LOCAL_SET, sb);
+}
+
+// the bool case: both branch lengths are compile-time — each arm
+// carries its own constant pads around the pooled text (only the
+// space alignment reaches here; '0'/base/precision are the
+// checker's refusals)
+static void emit_bool_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
+    char align = d->align ? d->align : '<';
+    for (int t = 0; t < 2; t++) {   // 0 = true, 1 = false
+        const char *txt = t ? "false" : "true";
+        u32 tl = t ? 5 : 4;
+        if (t == 0) {
+            emit_expr(em, arg);
+            ebtv(em, OP_IF);
+            frame_open(em, 2, SYM_NONE);
+        } else {
+            e(em, OP_ELSE, 0);
+        }
+        u32 pad = d->width > tl ? d->width - tl : 0;
+        u32 pl = pad / 2, pr = pad - pl;
+        if (pad && (align == '>' || (align == '^' && pl))) {
+            e(em, OP_LOCAL_GET, sb);
+            e(em, OP_I32_CONST, ' ');
+            e(em, OP_I32_CONST, align == '^' ? (u64)pl : (u64)pad);
+            e(em, OP_CALL, k_ids.sb_fill);
+            e(em, OP_LOCAL_SET, sb);
+        }
+        e(em, OP_LOCAL_GET, sb);
+        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, txt, tl));
+        e(em, OP_I32_CONST, tl);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sb);
+        if (pad && (align == '<' || (align == '^' && pr))) {
+            e(em, OP_LOCAL_GET, sb);
+            e(em, OP_I32_CONST, ' ');
+            e(em, OP_I32_CONST, align == '^' ? (u64)pr : (u64)pad);
+            e(em, OP_CALL, k_ids.sb_fill);
+            e(em, OP_LOCAL_SET, sb);
+        }
+        if (t == 1) {
+            e(em, OP_END, 0);
+            frame_close(em);
+        }
+    }
+}
+
+// one placeholder: render the value's text, then pad/cat per the
+// directive (the checker guarantees the type agreements)
+static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
+    Sem *as = sem_of(arg);
+    Ty *at = as ? as->ty : NULL;
+    int kind = at ? (int)at->kind : TY_ERR;
+    bool intg = kind == TY_I8 || kind == TY_I16 || kind == TY_I32
+                || kind == TY_I64 || kind == TY_U8 || kind == TY_U16
+                || kind == TY_U32 || kind == TY_U64 || kind == TY_USIZE;
+    bool num = intg || kind == TY_F32 || kind == TY_F64;
+    char align = d->align ? d->align : (num ? '>' : '<');
+
+    if (kind == TY_BOOL) {
+        emit_bool_hole(em, arg, d, sb);
+        return;
+    }
+
+    // render the value's text into (P, L)
+    u32 P = new_slot(em, ty_new(TY_I32));
+    u32 L = new_slot(em, ty_new(TY_I32));
+    bool pair_owned = false;   // string/Show: the pair holds a +1
+    if (intg && d->base) {
+        static const struct { char ch; u32 base; bool upper; } bases[] = {
+            { 'x', 16, false }, { 'X', 16, true },
+            { 'o', 8, false },  { 'b', 2, false },
+        };
+        u32 bsel = 0;
+        for (u32 i = 0; i < 4; i++)
+            if (bases[i].ch == d->base_ch) bsel = i;
+        u32 bits = (kind == TY_I8 || kind == TY_U8) ? 8
+                 : (kind == TY_I16 || kind == TY_U16) ? 16
+                 : (kind == TY_I64 || kind == TY_U64) ? 64 : 32;
+        emit_expr(em, arg);
+        if (kind != TY_I64 && kind != TY_U64)
+            e(em, OP_I64_EXTEND_I32_U, 0);   // the kernel mask normalizes
+        e(em, OP_I32_CONST, bits);
+        e(em, OP_I32_CONST, bases[bsel].base);
+        e(em, OP_I32_CONST, bases[bsel].upper ? 1 : 0);
+        e(em, OP_CALL, k_ids.sprint_bits);
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+    } else if (intg) {
+        bool sig = kind == TY_I8 || kind == TY_I16 || kind == TY_I32
+                   || kind == TY_I64;
+        e(em, OP_I32_CONST, 0);   // the sprint family's unused fd lane
+        emit_expr(em, arg);
+        if (kind == TY_I64 || kind == TY_U64) {
+            /* already i64 */
+        } else if (sig) {
+            e(em, OP_I64_EXTEND_I32_S, 0);
+        } else {
+            e(em, OP_I64_EXTEND_I32_U, 0);
+        }
+        e(em, OP_CALL, sig ? k_ids.sprint_i64 : k_ids.sprint_u64);
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+    } else if (kind == TY_F64 || kind == TY_F32) {
+        if (d->has_prec) {
+            emit_expr(em, arg);
+            if (kind == TY_F32) e(em, OP_F64_PROMOTE_F32, 0);
+            e(em, OP_I32_CONST, d->prec);
+            e(em, OP_CALL, k_ids.sprint_f64_fix);
+        } else {
+            e(em, OP_I32_CONST, 0);   // the fd lane precedes the value
+            emit_expr(em, arg);
+            if (kind == TY_F32) e(em, OP_F64_PROMOTE_F32, 0);
+            e(em, OP_CALL, k_ids.sprint_f64);
+        }
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+    } else if (kind == TY_STRING) {
+        emit_expr(em, arg);
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+        pair_owned = true;
+    } else if (kind == TY_APP) {
+        // a visible impl Show routes through its to_str (§16)
+        Node *ts = ck_impl_method(g_ck, "Show", at, em->cur_mod, "to_str");
+        if (!ts) {
+            diag_err(arg->span, "a '{}' argument must be printable "
+                     "(a text kind or a type with a Show impl)");
+            em->bad = true;
+            return;
+        }
+        void *idx = map_get(em->fn_idx, ptr_key(ts));
+        if (!idx) {
+            diag_err(arg->span, "emit: callee '%s' was not emitted",
+                     fn_display_name(ts));
+            em->bad = true;
+            return;
+        }
+        emit_expr(em, arg);   // the receiver's +1
+        e(em, OP_CALL, (u32)(uintptr_t)idx);
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+        pair_owned = true;
+    } else {
+        diag_err(arg->span, "a '{}' argument must be printable");
+        em->bad = true;
+        return;
+    }
+
+    if (d->zero) {
+        // numbers only (checker's law): '-' first, then zeros, text
+        e(em, OP_LOCAL_GET, sb);
+        e(em, OP_LOCAL_GET, P);
+        e(em, OP_LOCAL_GET, L);
+        e(em, OP_I32_CONST, d->width);
+        e(em, OP_CALL, k_ids.sb_zfill);
+        e(em, OP_LOCAL_SET, sb);
+    } else {
+        if (d->width && align == '>')
+            emit_sb_fill(em, sb, PAD_BEFORE, d->width, L);
+        else if (d->width && align == '^')
+            emit_sb_fill(em, sb, PAD_CENTER_L, d->width, L);
+        e(em, OP_LOCAL_GET, sb);
+        e(em, OP_LOCAL_GET, P);
+        e(em, OP_LOCAL_GET, L);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sb);
+        if (d->width && align == '<')
+            emit_sb_fill(em, sb, PAD_AFTER, d->width, L);
+        else if (d->width && align == '^')
+            emit_sb_fill(em, sb, PAD_CENTER_R, d->width, L);
+    }
+    if (pair_owned) {
+        e(em, OP_LOCAL_GET, P);
+        e(em, OP_CALL, k_ids.srelease);   // the arg's +1
+    }
+}
+
+// the shared walk: scan the literal (checker-validated), emit the
+// events in order — literal runs (escapes fold to one-byte runs)
+// and one hole per placeholder
+void emit_fmt_walk(Em *em, Node **args, usize nargs, u32 sb) {
+    (void)nargs;
+    Node *fmt = args[0];
+    if (fmt->kind != ND_STRING) {
+        diag_err(fmt->span, "emit: the format string must be a literal");
+        em->bad = true;
+        return;
+    }
+    FmtEv *evs = NULL;
+    u32 nev = 0;
+    const char *err = NULL;
+    u32 errpos = 0;
+    if (!fmt_scan(fmt->u.lit.sval, fmt->u.lit.slen, &evs, &nev,
+                  &err, &errpos)) {
+        diag_err(fmt->span, "emit: format string byte %u: %s", errpos, err);
+        em->bad = true;
+        return;
+    }
+    usize ai = 1;
+    for (u32 k = 0; k < nev; k++) {
+        if (!evs[k].is_hole) {
+            if (!evs[k].len) continue;
+            e(em, OP_LOCAL_GET, sb);
+            e(em, OP_I32_CONST,
+              POOL_BASE + pool_add(em, fmt->u.lit.sval + evs[k].pos,
+                                   evs[k].len));
+            e(em, OP_I32_CONST, evs[k].len);
+            e(em, OP_CALL, k_ids.sb_cat);
+            e(em, OP_LOCAL_SET, sb);
+            continue;
+        }
+        if (ai >= nargs) {
+            diag_err(fmt->span, "emit: placeholder/argument mismatch");
+            em->bad = true;
+            return;
+        }
+        emit_fmt_hole(em, args[ai++], &evs[k].dir, sb);
+    }
+}
+
+// format(fmt, args...) -> string: the walk over a fresh builder;
+// the value is (sb, len@sb-8) — one +1 held by the block
 void emit_format(Em *em, Node *call) {
     Node **args = call->kind == ND_CALL ? call->u.call.args
                                         : call->u.method.args;
-    Node *fmt = args[0];
+    usize nargs = call->kind == ND_CALL ? ALEN(call->u.call.args)
+                                        : ALEN(call->u.method.args);
     // sb = buf_alloc(0, 64): a builder block with slack to start
     e(em, OP_I32_CONST, 0);
     e(em, OP_I32_CONST, 64);
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 sb = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, sb);
-
-    const char *s = fmt->u.lit.sval;
-    usize slen = fmt->u.lit.slen, seg = 0, ai = 1;
-    while (seg < slen) {
-        if (seg + 1 < slen && s[seg] == '{' && s[seg + 1] == '}') {
-            Node *arg = args[ai++];
-            Sem *as = sem_of(arg);
-            Ty *at = as ? as->ty : NULL;
-            switch (at ? at->kind : TY_ERR) {
-            case TY_BOOL: {
-                emit_expr(em, arg);   // the bool's value picks the text
-                ebtv(em, OP_IF);
-                frame_open(em, 2, SYM_NONE);
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_I32_CONST, POOL_BASE + pool_add(em, "true", 4));
-                e(em, OP_I32_CONST, 4);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                e(em, OP_ELSE, 0);
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_I32_CONST, POOL_BASE + pool_add(em, "false", 5));
-                e(em, OP_I32_CONST, 5);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                e(em, OP_END, 0);
-                frame_close(em);
-                break;
-            }
-            case TY_I8: case TY_I16: case TY_I32:
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_I32_CONST, 0);
-                emit_expr(em, arg);
-                e(em, OP_I64_EXTEND_I32_S, 0);
-                e(em, OP_CALL, k_ids.sprint_i64);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                break;
-            case TY_I64:
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_I32_CONST, 0);
-                emit_expr(em, arg);
-                e(em, OP_CALL, k_ids.sprint_i64);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                break;
-            case TY_U8: case TY_U16: case TY_U32: case TY_USIZE:
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_I32_CONST, 0);
-                emit_expr(em, arg);
-                e(em, OP_I64_EXTEND_I32_U, 0);
-                e(em, OP_CALL, k_ids.sprint_u64);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                break;
-            case TY_U64:
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_I32_CONST, 0);
-                emit_expr(em, arg);
-                e(em, OP_CALL, k_ids.sprint_u64);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                break;
-            case TY_F64:
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_I32_CONST, 0);
-                emit_expr(em, arg);
-                e(em, OP_CALL, k_ids.sprint_f64);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                break;
-            case TY_F32:
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_I32_CONST, 0);
-                emit_expr(em, arg);
-                e(em, OP_F64_PROMOTE_F32, 0);
-                e(em, OP_CALL, k_ids.sprint_f64);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                break;
-            case TY_STRING: {
-                emit_expr(em, arg);
-                u32 b = new_slots_for(em, at);
-                emit_store_local(em, b, at);
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_LOCAL_GET, b);
-                e(em, OP_LOCAL_GET, b + 1);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                e(em, OP_LOCAL_GET, b);
-                e(em, OP_CALL, k_ids.srelease);   // the arg's +1
-                break;
-            }
-            case TY_APP: {
-                // a visible impl Show routes through its to_str
-                // (§16 — the format family prints like printf)
-                Node *ts = ck_impl_method(g_ck, "Show", at,
-                                          em->cur_mod, "to_str");
-                if (!ts) {
-                    diag_err(arg->span,
-                             "a '{}' argument must be printable "
-                             "(a text kind or a type with a Show impl)");
-                    em->bad = true;
-                    break;
-                }
-                void *idx = map_get(em->fn_idx, ptr_key(ts));
-                if (!idx) {
-                    diag_err(arg->span, "emit: callee '%s' was not "
-                             "emitted", fn_display_name(ts));
-                    em->bad = true;
-                    break;
-                }
-                emit_expr(em, arg);   // the receiver's +1
-                e(em, OP_CALL, (u32)(uintptr_t)idx);
-                u32 sp = new_slot(em, ty_new(TY_I32));
-                u32 sl = new_slot(em, ty_new(TY_I32));
-                e(em, OP_LOCAL_SET, sl);
-                e(em, OP_LOCAL_SET, sp);
-                e(em, OP_LOCAL_GET, sb);
-                e(em, OP_LOCAL_GET, sp);
-                e(em, OP_LOCAL_GET, sl);
-                e(em, OP_CALL, k_ids.sb_cat);
-                e(em, OP_LOCAL_SET, sb);
-                e(em, OP_LOCAL_GET, sp);
-                e(em, OP_CALL, k_ids.srelease);
-                break;
-            }
-            default:
-                diag_err(arg->span, "a '{}' argument must be printable");
-                em->bad = true;
-                break;
-            }
-            seg += 2;
-            continue;
-        }
-        // a literal run up to the next '{}'
-        usize start = seg;
-        while (seg < slen
-               && !(seg + 1 < slen && s[seg] == '{' && s[seg + 1] == '}'))
-            seg++;
-        e(em, OP_LOCAL_GET, sb);
-        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, s + start, seg - start));
-        e(em, OP_I32_CONST, seg - start);
-        e(em, OP_CALL, k_ids.sb_cat);
-        e(em, OP_LOCAL_SET, sb);
-    }
-    // the value: (sb, len@sb-8) — one +1 held by the block
+    emit_fmt_walk(em, args, nargs, sb);
+    // the value: (sb, len@sb-8)
     e(em, OP_LOCAL_GET, sb);
     e(em, OP_LOCAL_GET, sb);
     e(em, OP_I32_CONST, 8);

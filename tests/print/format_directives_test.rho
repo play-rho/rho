@@ -1,0 +1,40 @@
+// spec: type-system §16 — the directive grammar rides format() the
+// same as printf: one walk, one value, Show routing intact
+// exit: 0
+// out: ff|00ff|-0042|00003.10
+// out: [   3.142][3.100   ]
+// out: v=0.0000001500
+// out: <pt 3>
+// out: [   <pt 3>]
+fn main() -> i32 {
+  // format() returns the directed text as an ordinary string value
+  let a = format("{:x}|{:04x}|{:05}|{:08.2}", 255, 255, -42, 3.1);
+  printf("{}\n", a);
+
+  // precision aligns like any number (right by default)
+  let b = format("[{:>8.3}][{:<8.3}]", 3.14159, 3.1);
+  printf("{}\n", b);
+
+  // a tiny value under fixed precision: the exact expansion's
+  // leading zeros, rounded half-even at the cut
+  let v = 0.00000015;
+  printf("v={:.10}\n", v);
+
+  // a Show value renders through to_str, bare or directed
+  let p = Pt { x: 3 };
+  printf("{}\n", format("{}", p));
+
+  // a format() result is an ordinary string — alignable in turn
+  printf("[{:>9}]\n", format("{}", p));
+  return 0;
+}
+
+struct Pt {
+  x: i32,
+}
+
+impl Show for Pt {
+  fn to_str(self) -> string {
+    return format("<pt {}>", self.x);
+  }
+}

@@ -1,0 +1,6 @@
+// spec: type-system §16 — the '0' flag needs a number
+// expect: '0' flag
+fn main() -> i32 {
+  printf("{:05}\n", "text");
+  return 0;
+}

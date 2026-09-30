@@ -1,0 +1,6 @@
+// spec: spec §5 — the directive order is align, '0', width, .prec, base
+// expect: unknown directive
+fn main() -> i32 {
+  printf("{:x5}\n", 255);
+  return 0;
+}

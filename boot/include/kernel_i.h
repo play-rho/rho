@@ -9,11 +9,12 @@
 
 // ---- builder -----------------------------------------------------------------------
 
-#define KMAX 512
+#define KMAX 1024   // F1.5: the fixed-precision tail needs ~780
 
 typedef struct {
     u32 class_of, panic, fd_write, proc_exit, alloc, retain, release;
     u32 buf_alloc, buf_fill, strcat2, append, srelease;
+    u32 append_ch;   // F1.5: the fill twin of append
     u32 fmt_digits_sprint;
     // float-text helpers (the k.f64 context)
     u32 bn_set64, bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero, fmt_digits;
@@ -31,7 +32,7 @@ typedef struct {
 typedef struct {
     WInstr code[KMAX];
     usize n;
-    ValType params[8], results[2], locals[16];
+    ValType params[8], results[2], locals[24];   // F1.5: the fixed-precision tail needs 19
     usize nparams, nresults, nlocals;
     const char *name;
 } KFn;

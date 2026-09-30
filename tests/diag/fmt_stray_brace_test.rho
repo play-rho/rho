@@ -1,0 +1,6 @@
+// spec: spec §5 — stray braces are compile errors ({{ and }} escape)
+// expect: stray '{'
+fn main() -> i32 {
+  printf("100% {\n");
+  return 0;
+}

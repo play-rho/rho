@@ -3,6 +3,7 @@
 // (exact-match-unique over overload sets and method candidates).
 
 #include "check_i.h"
+#include "fmtdir.h"
 
 // ---- scopes ------------------------------------------------------------------
 
@@ -88,9 +89,11 @@ static bool arg_matches(Ck *c, Node *arg, Ty *param, Ty **out) {
 }
 
 // The printf family are prelude anchors (B6.3): the fmt must be a
-// string literal, the '{}' placeholders are counted at compile time,
-// and every further argument must be printable (§16). They never
-// type as ordinary variadic string sinks.
+// string literal, the placeholders (bare '{}' or directed '{:…}',
+// F1.5) are counted at compile time, every further argument must
+// be printable (§16), and every directive must agree with its
+// argument's type. They never type as ordinary variadic string
+// sinks.
 static bool is_printf_anchor(Ck *c, Overload *ov) {
     Node *fn = ov->fn;
     usize np = ALEN(fn->u.fn.params);
@@ -99,6 +102,34 @@ static bool is_printf_anchor(Ck *c, Overload *ov) {
         && (sym_eq(fn->u.fn.name, intern("printf"))
             || sym_eq(fn->u.fn.name, intern("eprintf"))
             || sym_eq(fn->u.fn.name, intern("format")));
+}
+
+// A directive's type agreement (§16): a base needs an integer, the
+// '0' flag a number, a precision a float. Width and alignment pad
+// any printable value's rendered text.
+static bool fmt_dir_type_ok(const FmtDir *d, Ty *t, Node *arg) {
+    if (!t) return false;
+    bool intg = t->kind == TY_I8 || t->kind == TY_I16
+                || t->kind == TY_I32 || t->kind == TY_I64
+                || t->kind == TY_U8 || t->kind == TY_U16
+                || t->kind == TY_U32 || t->kind == TY_U64
+                || t->kind == TY_USIZE;
+    bool num = intg || t->kind == TY_F32 || t->kind == TY_F64;
+    if (d->base && !intg) {
+        diag_err(arg->span, "a base directive ('%c') needs an integer "
+                 "argument", d->base_ch);
+        return false;
+    }
+    if (d->zero && !num) {
+        diag_err(arg->span, "the '0' flag needs a number argument");
+        return false;
+    }
+    if (d->has_prec && !(t->kind == TY_F32 || t->kind == TY_F64)) {
+        diag_err(arg->span, "a precision ('.%u') needs a float argument",
+                 d->prec);
+        return false;
+    }
+    return true;
 }
 
 // Exact-match-unique over candidates; zero or many is the error.
@@ -117,25 +148,42 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
             if (nargs < 1) continue;
             bool ok = true;
             Node *fmt = args[0];
+            FmtEv *evs = NULL;
+            u32 nev = 0;
             if (fmt->kind != ND_STRING) {
                 diag_err(fmt->span, "the format string must be a string "
                          "literal");
                 ok = false;
             } else {
+                const char *serr = NULL;
+                u32 serrpos = 0;
+                if (!fmt_scan(fmt->u.lit.sval, fmt->u.lit.slen, &evs,
+                              &nev, &serr, &serrpos)) {
+                    diag_err(fmt->span, "format string byte %u: %s",
+                             serrpos, serr);
+                    ok = false;
+                }
+            }
+            if (ok) {
                 u32 holes = 0;
-                for (usize k = 0; k + 1 < fmt->u.lit.slen; k++)
-                    if (fmt->u.lit.sval[k] == '{'
-                        && fmt->u.lit.sval[k + 1] == '}') holes++;
+                for (u32 k = 0; k < nev; k++) {
+                    if (!evs[k].is_hole) continue;
+                    holes++;
+                    if (holes > nargs - 1) continue;   // the count check reports
+                    Ty *t = ck_expr(c, args[holes], NULL);
+                    if (!ck_ty_printable(c, t, args[holes])) {
+                        ok = false;
+                        continue;
+                    }
+                    if (!fmt_dir_type_ok(&evs[k].dir, t, args[holes]))
+                        ok = false;
+                }
                 if (holes != nargs - 1) {
                     diag_err(e->span, "the format string has %u '{}' "
                              "placeholder(s) but %zu argument(s) follow",
                              holes, nargs - 1);
                     ok = false;
                 }
-            }
-            for (usize a = 1; a < nargs; a++) {
-                Ty *t = ck_expr(c, args[a], NULL);
-                if (!ck_ty_printable(c, t, args[a])) ok = false;
             }
             if (ok) {
                 hit = &cands[i];

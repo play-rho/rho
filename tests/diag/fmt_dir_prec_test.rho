@@ -1,0 +1,6 @@
+// spec: type-system §16 — a precision needs a float
+// expect: precision
+fn main() -> i32 {
+  printf("{:.3}\n", 42);
+  return 0;
+}
