@@ -58,6 +58,12 @@ below arrives with the wave that builds it.
   required development dependencies.
 - Determinism: rebuilding the same input twice must produce
   byte-identical output — the gate pins it.
+- Truncation fuzz (gate leg 12, `tools/fuzzleg.sh`): corpus
+  fixtures truncated at a ladder of byte offsets must stay defined
+  through `rho run` (exit 0/1/101, never a raw wasm trap or a
+  signal) and through the self-hosted parser (`driver.dump_ast`
+  returns for every input) — the sweep that caught defect 23,
+  made permanent.
 
 ## Reference project
 

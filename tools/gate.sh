@@ -16,6 +16,8 @@
 #         9 the self-test port map (count drift refusal)
 #        10 self lexer --dump-tokens byte-parity vs boot (H1.2)
 #        11 self parser --dump-ast byte-parity vs boot (H1.3)
+#        12 truncation fuzz: corpus truncations stay defined through
+#           boot run AND the self parser (defect 23's sweep)
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -160,6 +162,12 @@ cap 600 ./tools/astparity.sh > /tmp/gate-astparity.log 2>&1 \
     || { tail -4 /tmp/gate-astparity.log; fail "astparity"; }
 tail -1 /tmp/gate-astparity.log
 
+# ---- 12: truncation-fuzz robustness (defect 23's sweep, permanent) -------------------
+leg 12 "truncation fuzz (boot + self parser)"
+cap 300 ./tools/fuzzleg.sh > /tmp/gate-fuzz.log 2>&1 \
+    || { tail -4 /tmp/gate-fuzz.log; fail "fuzzleg"; }
+tail -1 /tmp/gate-fuzz.log
+
 echo
 echo "GATE GREEN: selftest + suites + self white-box + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz"

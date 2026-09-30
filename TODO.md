@@ -1101,6 +1101,17 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (fuzz leg — defect 23's truncation sweep, made
+  permanent): gate leg 12 (tools/fuzzleg.sh) truncates every corpus
+  fixture at a deterministic 12-rung byte ladder (407 truncations
+  today) and demands both compilers stay defined: `rho run` on each
+  truncation exits 0/1/101 with no raw interp-level wasm trap and
+  no signal (161 run clean, 286 refuse, at the current corpus), and
+  the self-hosted parser eats every truncation — driver.dump_ast
+  returns a string per input (a dump or a parseerror), the harness
+  printing one line per file so a death names its culprit. 11s
+  wall; docs/development.md records the leg.
+
 - 2026-10-01 (fix 23 — the managed-element slice walkers bounded
   their walk by BYTES, not cells): defect 23 closed, and the filed
   diagnosis corrected: nothing double-counted a header —
