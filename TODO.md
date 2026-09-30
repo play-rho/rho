@@ -1133,6 +1133,23 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (H1.7 slice 1 — scopes + the expression core): the
+  check package grows its checking state (cur_mod, the flat LIFO
+  scope stack with the no-shadowing law, first-error bailing) and
+  the consumer-typed expression typer: int/float literals with the
+  fit law (the MIN envelope for negated literals), the i32/f64
+  defaults, paths through locals then the H1.6 ladder, unary laws,
+  the binary same-type law with literal adaptation (left first
+  with want, right adapts to the left's determined type), the
+  never-comparable slots for ==, and the numeric `as` matrix. The
+  statement floor: let (annotated/inferred), return, expression
+  statements, if/while, blocks, assignments (loose — the mut view
+  law is H1.8). check.check_src checks an in-memory source over a
+  synthesized graph — the battery's entry. Three B4.2 rows ported
+  (literal_fit, same_type_law, as_matrix; 71/71 blocks first
+  run). Next slices: the §17 value laws, calls and overload
+  resolution, methods/fields/index.
+
 - 2026-10-01 (H1.6 DONE — the check package's symbol layer, B4.1):
       per-module tables over the modsys graph (overload sets by
       name, types, consts), the prelude installed from a generated

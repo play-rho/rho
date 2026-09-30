@@ -5,6 +5,8 @@
 // scopes, typing, the overload call law — is H1.7+.
 use ty;
 use ty.Ty;
+use ty.same;
+use ty.render;
 pub use ty.Ty;
 pub use ty.render;
 pub use ty.same;
@@ -84,6 +86,11 @@ pub struct Ck {
   pre: ModSyms,
   // per-module symbol tables, keyed by module path
   syms: Map[ModSyms, string],
+  // the checking state (H1.7): the module under check, the scope
+  // stack, and the first refusal
+  cur_mod: Module,
+  locals: Vec[Local],
+  err: string,
 }
 
 fn new_syms() -> ModSyms {
@@ -225,6 +232,9 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
       state: make([]u8, 8, 0),
       count: 0,
     },
+    cur_mod: g.root,
+    locals: Vec[Local] { buf: [], n: 0 },
+    err: "",
   };
   match install_prelude(mut ck) {
     Result.Ok(p) => { ck.prelude = p; },
@@ -525,4 +535,486 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string,
     Option.None => {},
   }
   return out;
+}
+
+// ---- scopes + the expression core (H1.7 slice 1) ---------------------------------------
+//
+// The scope stack (flat, LIFO — shadowing refuses even across
+// nested blocks), consumer-typed literals with the fit law, the
+// same-type operator law with literal adaptation, the `as`
+// conversion matrix, and the statement floor the battery needs:
+// let (annotated + inferred), return, expression statements, if
+// statements, blocks. The §17 value laws (tail unification, arm
+// unification, the definite-exit law) and call/method/field typing
+// are the next slices.
+
+pub struct Local {
+  name: string,
+  ty: Ty,
+  is_mut: bool,
+}
+
+fn bail(mut ck: Ck, msg: string) {
+  if ck.err == "" {
+    ck.err = msg;
+  }
+}
+
+fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
+  let mut i = ck.locals.len() - 1;
+  while i >= 0 {
+    if ck.locals.get(i).get().name == name {
+      return Option.Some(ck.locals.get(i).get().ty);
+    }
+    i = i - 1;
+  }
+  return Option.None;
+}
+
+fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
+  // no shadowing, not even in nested blocks (syntax §3)
+  match lookup_local(ck, name) {
+    Option.Some(t0) => {
+      bail(mut ck, "'" + name + "' is already bound in this function");
+      return;
+    },
+    Option.None => {},
+  }
+  ck.locals.push(Local { name: name, ty: t, is_mut: mutable });
+}
+
+// ---- the fit law ------------------------------------------------------------------------
+
+pub fn ty_is_int(t: Ty) -> bool {
+  return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32)
+         || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16)
+         || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
+}
+
+pub fn ty_is_float(t: Ty) -> bool {
+  return same(t, Ty.F32) || same(t, Ty.F64);
+}
+
+pub fn int_fits(t: Ty, v: u64, negated: bool) -> bool {
+  if negated {
+    // the MIN envelope: the negated literal fits one power up
+    if same(t, Ty.I8) { return v <= 128; }
+    if same(t, Ty.I16) { return v <= 32768; }
+    if same(t, Ty.I32) { return v <= 2147483648; }
+    if same(t, Ty.I64) { return v <= 9223372036854775808; }
+    return false;
+  }
+  if same(t, Ty.I8) { return v <= 127; }
+  if same(t, Ty.I16) { return v <= 32767; }
+  if same(t, Ty.I32) { return v <= 2147483647; }
+  if same(t, Ty.I64) { return true; }
+  if same(t, Ty.U8) { return v <= 255; }
+  if same(t, Ty.U16) { return v <= 65535; }
+  if same(t, Ty.U32) { return v <= 4294967295; }
+  if same(t, Ty.U64) { return true; }
+  if same(t, Ty.Usize) { return true; }
+  return false;
+}
+
+pub fn float_fits(t: Ty, v: f64) -> bool {
+  if same(t, Ty.F64) { return true; }
+  if same(t, Ty.F32) {
+    return v == 0.0 || (v >= -3.4028234663852886e38 && v <= 3.4028234663852886e38);
+  }
+  return false;
+}
+
+fn ty_is_err(t: Ty) -> bool {
+  return same(t, Ty.Err);
+}
+
+fn is_comparison(op: string) -> bool {
+  return op == "==" || op == "!=" || op == "<" || op == "<="
+         || op == ">" || op == ">=";
+}
+
+// ---- the expression typer (slice 1) ------------------------------------------------------
+
+pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
+  if ck.err != "" {
+    return Ty.Err;
+  }
+  let k = e.kind;
+  if k == NodeKind.Int {
+    let mut t = Ty.I32;
+    match want {
+      Option.Some(w) => {
+        if ty_is_int(w) {
+          t = w;
+        }
+      },
+      Option.None => {},
+    }
+    if !int_fits(t, e.ival, false) {
+      bail(mut ck, "integer literal " + format("{}", e.ival)
+           + " does not fit '" + render(t) + "'");
+      return Ty.Err;
+    }
+    return t;
+  }
+  if k == NodeKind.Float {
+    let mut t = Ty.F64;
+    match want {
+      Option.Some(w) => {
+        if ty_is_float(w) {
+          t = w;
+        }
+      },
+      Option.None => {},
+    }
+    if !float_fits(t, e.fval) {
+      bail(mut ck, "float literal out of range for '" + render(t) + "'");
+      return Ty.Err;
+    }
+    return t;
+  }
+  if k == NodeKind.Bool {
+    return Ty.Bool;
+  }
+  if k == NodeKind.Str {
+    return Ty.Str;
+  }
+  if k == NodeKind.Panic {
+    // the divergence expression: any consumer, never a value
+    return Ty.Err;
+  }
+  if k == NodeKind.Path {
+    let name = e.segs.get(e.segs.len() - 1).get();
+    match lookup_local(ck, name) {
+      Option.Some(t) => { return t; },
+      Option.None => {},
+    }
+    match resolve_path(ck, ck.cur_mod, e.segs) {
+      Option.Some(s) => { return s.ty; },
+      Option.None => {
+        bail(mut ck, "unknown name '" + name + "'");
+        return Ty.Err;
+      },
+    }
+  }
+  if k == NodeKind.Unary {
+    if e.op == "-" && e.expr1.get().kind == NodeKind.Int {
+      match want {
+        Option.Some(w) => {
+          if ty_is_int(w) {
+            if !int_fits(w, e.expr1.get().ival, true) {
+              bail(mut ck, "integer literal -" + format("{}", e.expr1.get().ival)
+                   + " does not fit '" + render(w) + "'");
+              return Ty.Err;
+            }
+            return w;
+          }
+        },
+        Option.None => {},
+      }
+    }
+    let t = expr_ty(mut ck, e.expr1.get(), want);
+    if ty_is_err(t) {
+      return Ty.Err;
+    }
+    if e.op == "-" {
+      if !ty_is_int(t) && !ty_is_float(t) {
+        bail(mut ck, "unary '-' needs a number, got '" + render(t) + "'");
+        return Ty.Err;
+      }
+      return t;
+    }
+    if e.op == "!" {
+      if !same(t, Ty.Bool) {
+        bail(mut ck, "'!' needs bool, got '" + render(t) + "'");
+        return Ty.Err;
+      }
+      return t;
+    }
+    if e.op == "~" {
+      if !ty_is_int(t) {
+        bail(mut ck, "'~' needs an integer, got '" + render(t) + "'");
+        return Ty.Err;
+      }
+      return t;
+    }
+    bail(mut ck, "unknown unary operator '" + e.op + "'");
+    return Ty.Err;
+  }
+  if k == NodeKind.Binary {
+    let op = e.op;
+    if op == "&&" || op == "||" {
+      let l = expr_ty(mut ck, e.lhs.get(), Option.Some(Ty.Bool));
+      let r = expr_ty(mut ck, e.rhs.get(), Option.Some(Ty.Bool));
+      if !same(l, Ty.Bool) && !ty_is_err(l) {
+        bail(mut ck, "&&/|| need bool, got '" + render(l) + "'");
+      }
+      if !same(r, Ty.Bool) && !ty_is_err(r) {
+        bail(mut ck, "&&/|| need bool, got '" + render(r) + "'");
+      }
+      return Ty.Bool;
+    }
+    // the consumer chain: left first (with want for literal
+    // adaptation), right adapts to left's determined type
+    let mut lw: Option[Ty] = Option.None;
+    match want {
+      Option.Some(w) => {
+        if !is_comparison(op) {
+          lw = Option.Some(w);
+        }
+      },
+      Option.None => {},
+    }
+    let l = expr_ty(mut ck, e.lhs.get(), lw);
+    if ty_is_err(l) {
+      expr_ty(mut ck, e.rhs.get(), Option.None);
+      return Ty.Err;
+    }
+    let r = expr_ty(mut ck, e.rhs.get(), Option.Some(l));
+    if ty_is_err(r) {
+      return Ty.Err;
+    }
+    if !same(l, r) {
+      bail(mut ck, "operator '" + op + "' needs both sides the same type ('"
+           + render(l) + "' vs '" + render(r) + "'); widen explicitly with as");
+      return Ty.Err;
+    }
+    if op == "==" || op == "!=" {
+      // slice/fn slots retire the default; the full Eq law (impl
+      // dispatch, the never-list) is the traits slice
+      match l {
+        Ty.Slice(els) => {
+          bail(mut ck, "slices are never comparable");
+          return Ty.Err;
+        },
+        Ty.Weak(els) => {
+          bail(mut ck, "weak views are never comparable");
+          return Ty.Err;
+        },
+        Ty.Fn(ps, rs) => {
+          bail(mut ck, "fn values are never comparable");
+          return Ty.Err;
+        },
+        _ => {},
+      }
+      return Ty.Bool;
+    }
+    if is_comparison(op) {
+      if same(l, Ty.Str) && op != "==" && op != "!=" {
+        bail(mut ck, "strings compare only by content (==/!=)");
+        return Ty.Err;
+      }
+      if same(l, Ty.Bool) && op != "==" && op != "!=" {
+        bail(mut ck, "bools are not ordered");
+        return Ty.Err;
+      }
+      return Ty.Bool;
+    }
+    if same(l, Ty.Str) {
+      if op != "+" {
+        bail(mut ck, "strings support only '+' concatenation");
+        return Ty.Err;
+      }
+      return l;
+    }
+    if !ty_is_int(l) && !ty_is_float(l) {
+      bail(mut ck, "operator '" + op + "' needs numbers, got '" + render(l) + "'");
+      return Ty.Err;
+    }
+    return l;
+  }
+  if k == NodeKind.As {
+    let mut to: Option[Ty] = Option.None;
+    match e.to {
+      Option.Some(t) => { to = Option.Some(t); },
+      Option.None => {},
+    }
+    let mut want_l: Option[Ty] = Option.None;
+    match to {
+      Option.Some(t) => {
+        if ty_is_int(t) || ty_is_float(t) {
+          want_l = Option.Some(t);
+        }
+      },
+      Option.None => {},
+    }
+    let t0 = expr_ty(mut ck, e.expr1.get(), want_l);
+    if ty_is_err(t0) {
+      return Ty.Err;
+    }
+    match to {
+      Option.Some(t) => {
+        let mut ok = false;
+        if ty_is_int(t0) && (ty_is_int(t) || ty_is_float(t)) {
+          ok = true;
+        }
+        if ty_is_float(t0) && (ty_is_float(t) || ty_is_int(t)) {
+          ok = true;
+        }
+        if !ok {
+          bail(mut ck, "'as' cannot convert '" + render(t0) + "' to '"
+               + render(t) + "'");
+          return Ty.Err;
+        }
+        return t;
+      },
+      Option.None => { return Ty.Err; },
+    }
+  }
+  // un-sliced forms report and poison onward
+  bail(mut ck, "the expression form is not checked yet (H1.7 slice)");
+  return Ty.Err;
+}
+
+// ---- the statement floor -----------------------------------------------------------------
+
+fn unify_assign(mut ck: Ck, want_t: Ty, got: Ty, what: string) -> bool {
+  if ty_is_err(got) {
+    return false;
+  }
+  if !same(want_t, got) {
+    bail(mut ck, what + " wants '" + render(want_t) + "', got '" + render(got) + "'");
+    return false;
+  }
+  return true;
+}
+
+pub fn stmt_check(mut ck: Ck, s: Node) {
+  if ck.err != "" {
+    return;
+  }
+  let k = s.kind;
+  if k == NodeKind.Let {
+    let mut t = Ty.Err;
+    match s.ty_ann {
+      Option.Some(a) => { t = a; },
+      Option.None => {
+        t = expr_ty(mut ck, s.init.get(), Option.None);
+      },
+    }
+    if ty_is_err(t) && s.ty_ann == Option.None {
+      return;
+    }
+    if s.ty_ann != Option.None {
+      let got = expr_ty(mut ck, s.init.get(), Option.Some(t));
+      unify_assign(mut ck, t, got, "the let annotation");
+    }
+    declare(mut ck, s.name, t, s.is_mut);
+    return;
+  }
+  if k == NodeKind.Return {
+    let mut rv: Option[Node] = Option.None;
+    match s.expr1 {
+      Option.Some(x) => { rv = Option.Some(x); },
+      Option.None => {},
+    }
+    match rv {
+      Option.Some(x) => {
+        expr_ty(mut ck, x, Option.None);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.ExprStmt {
+    expr_ty(mut ck, s.expr1.get(), Option.None);
+    return;
+  }
+  if k == NodeKind.If {
+    expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    stmt_check(mut ck, s.then_blk.get());
+    match s.else_blk {
+      Option.Some(b) => { stmt_check(mut ck, b); },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Block {
+    let mut i = 0;
+    while i < s.stmts.len() {
+      stmt_check(mut ck, s.stmts.get(i).get());
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.While {
+    expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    stmt_check(mut ck, s.body.get());
+    return;
+  }
+  if k == NodeKind.Assign {
+    expr_ty(mut ck, s.lhs.get(), Option.None);
+    expr_ty(mut ck, s.rhs.get(), Option.None);
+    return;
+  }
+}
+
+pub fn fn_check(mut ck: Ck, f: Node) {
+  let mark = ck.locals.len();
+  let mut i = 0;
+  while i < f.params.len() {
+    let pr = f.params.get(i).get();
+    let mut t = Ty.Err;
+    match pr.ty {
+      Option.Some(a) => { t = a; },
+      Option.None => {},
+    }
+    declare(mut ck, pr.name, t, pr.is_mut);
+    i = i + 1;
+  }
+  match f.body {
+    Option.Some(b) => { stmt_check(mut ck, b); },
+    Option.None => {},
+  }
+  let mut j = mark;
+  while j < ck.locals.len() {
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    j = j + 1;
+  }
+}
+
+// check one in-memory source: parse, build the graph, check every
+// fn body — the first refusal rides Result.Err
+pub fn check_src(src: string) -> Result[Ck, string] {
+  let pf = match parse.parse_file(src) {
+    Result.Ok(p) => p,
+    Result.Err(e) => { return Result.Err("parse: " + e); },
+  };
+  let mut root = modsys.pseudo_module("<src>");
+  root.pf = pf;
+  let mut i = 0;
+  while i < pf.decls.len() {
+    let d = pf.decls.get(i).get();
+    let mut key = "";
+    if d.kind == NodeKind.Fn || d.kind == NodeKind.StructDecl
+        || d.kind == NodeKind.EnumDecl || d.kind == NodeKind.TraitDecl
+        || d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl
+        || d.kind == NodeKind.ExternDecl {
+      key = d.name;
+    } else {
+      key = "";
+    }
+    if key != "" && !root.items.has(key) {
+      root.items.put(key, d);
+    }
+    i = i + 1;
+  }
+  let g = modsys.graph_of(root);
+  let mut ck = match check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  ck.cur_mod = root;
+  let mut j = 0;
+  while j < root.pf.decls.len() {
+    let d = root.pf.decls.get(j).get();
+    if d.kind == NodeKind.Fn {
+      fn_check(mut ck, d);
+    }
+    j = j + 1;
+  }
+  if ck.err != "" {
+    return Result.Err(ck.err);
+  }
+  return Result.Ok(ck);
 }

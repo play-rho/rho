@@ -186,6 +186,20 @@ fn std_base() -> Result[string, string] {
   return Result.Err("the reserved std/ directory does not exist");
 }
 
+// a one-module graph over a synthesized root (in-memory checking:
+// the white-box battery's check_src path)
+pub fn graph_of(mut root: Module) -> Graph {
+  let mut g = Graph {
+    root: root,
+    modules: Vec[Module] { buf: [], n: 0 },
+    by_path: new_map_module(),
+  };
+  g.modules.push(root);
+  g.by_path.put(root.path, root);
+  root.closure.push(root);
+  return g;
+}
+
 // a module-shaped shell for synthesized modules (the checker's
 // prelude): empty tables, the given path, load_state 2
 pub fn pseudo_module(path: string) -> Module {

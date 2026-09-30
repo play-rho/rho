@@ -1760,3 +1760,58 @@ test "overloads share a name as one candidate set" {
     Result.Err(e) => { assert(false); },
   }
 }
+
+// ---- H1.7 slice 1: literals, the same-type law, the as matrix ---------------------------
+
+test "consumer-typed literals fit their annotation" {
+  match check.check_src("fn main() { let a: i8 = 100; let b: i8 = -128; let c: u8 = 255; let d = 5; let e = 1.5; let f: f32 = 1.5; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn main() { let a: i8 = 200; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "does not fit 'i8'")); },
+  }
+  match check.check_src("fn main() { let a: i8 = -129; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "does not fit 'i8'")); },
+  }
+  match check.check_src("fn main() { let a: u8 = 256; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "does not fit 'u8'")); },
+  }
+  match check.check_src("fn main() { let a: f32 = 1e40; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "out of range for 'f32'")); },
+  }
+}
+
+test "operators need both sides the same type" {
+  match check.check_src("fn main() { let x = 1 + 2.5; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => {
+      assert(str_contains(e, "both sides the same type"));
+      assert(str_contains(e, "'i32' vs 'f64'"));
+    },
+  }
+  // the literal adapts to the determined other side (consumer law)
+  match check.check_src("fn main() { let x: i64 = 1; let y = x + 1; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "the as conversion matrix" {
+  match check.check_src("fn main() { let a = 1 as f64; let b = 1.5 as i32; let c = 7 as u8; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn main() { let a = \"s\" as i32; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "'as' cannot convert")); },
+  }
+  match check.check_src("fn main() { let a = true as i32; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "'as' cannot convert")); },
+  }
+}
