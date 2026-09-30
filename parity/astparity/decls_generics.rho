@@ -1,0 +1,6 @@
+// the §4.1 bounds grammar readings
+fn f[A, B: Eq](x: A, y: B) { return; }
+fn g[T: Show, Eq](x: T) { return; }
+fn h[A: Show, B](x: A) { return; }
+struct Two[A, B: Eq] { left: A, right: B, }
+enum Either[L, R] { Left(L), Right(R), Nothing }

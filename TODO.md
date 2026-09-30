@@ -938,8 +938,29 @@ Two 0.2.0 laws up front:
       and the two compilers' dumps are byte-compared over the
       77-fixture sweep: 77/77 identical. 30 white-box blocks
       green; H1.2 COMPLETE.
-- [ ] **H1.3** `parse` — declarations (B2.1 scope), ported battery,
+- [x] **H1.3** `parse` — declarations (B2.1 scope), ported battery,
       `--dump-ast` byte-parity.
+      Landed 2026-10-01, two slices. Slice 1 (bf2b5f9): the AST
+      model (one kind-tagged Node, zero-safe optional payloads) and
+      the full declaration surface — fn/struct/enum/trait/impl/
+      const/static/extern/use (all forms; brace sugar expands)/test,
+      the type grammar riding check.Ty grown to carry Weak and
+      full fn signatures (both behind the fix-19 slice
+      indirection), generics with the §4.1 bounds law, params with
+      mut/variadic/bare-self. Bodies parse the minimal statement
+      floor the battery exercises; every other form refuses BY NAME
+      with the owning wave. Two boot bugs found and fixed on the
+      way: fix 20 (fmt drifted member comments — fields/variants
+      now stamp real spans) and fix 21 (statement-position branch
+      blocks leaked their value tails — invalid wasm that still
+      ran; emit_block_void). Slice 2: driver.g17 — C's %.17g from
+      scratch (exact N*2^p*5^q decimal, half-even at 17 digits, the
+      %g shaping law), pinned against clang over the boundary zoo —
+      and driver.dump_ast, byte-identical to boot's dump_file.
+      tools/astparity.sh (gate leg 11) byte-compares the two
+      compilers' --dump-ast over tests/self/astparity: 5/5. The
+      corpus-wide sweep joins when H1.4's expression floor closes.
+      White-box 44/44.
 - [ ] **H1.4** `parse` — statements & expressions (B2.2 scope),
       ported battery, parity; comment/end-line stamping for fmt
       (B2.3 law).
@@ -1062,6 +1083,34 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.3 DONE — the self-hosted parser, declarations;
+  fixes 20 + 21 rode in): the parse package lands with the frozen
+  AST model and every B2.1 declaration form; bodies parse the
+  battery's minimal statement floor and every un-landed form
+  refuses by name. check.Ty carries Weak and full fn signatures
+  (slice-indirected per fix 19); lex.tok_name is the canonical
+  kind table the diagnostics render through. driver.g17 renders
+  C's %.17g exactly (the exact-decimal method: N*2^p*5^q with the
+  point q digits right, one half-even rounding at 17 digits, the
+  %g fixed/scientific window, trailing-zero trims, two-digit
+  exponents — every boundary anchor pinned against clang), and
+  driver.dump_ast is byte-identical to boot's dump_file; the new
+  astparity leg (11) holds 5/5 fixtures identical. Writing real
+  parser source flushed out two boot defects, both fixed with red
+  tests first: fix 20 — fmt's member-comment replay used
+  synthesized consecutive line numbers, so comments between
+  struct fields drifted a member per pass (fields and variants
+  now stamp their name-token spans; enum variants and trait
+  members drain at their real lines) — and fix 21 — a statement
+  if/loop/bare-block whose branch block ends in a value
+  expression emitted the tail and left it on the stack: the
+  module failed wasm-validation while running correctly under the
+  in-process interpreter (emit_block_void discards tails in every
+  void context; the if_tail_discard suite pins behavior and
+  validity, suites 117 → 118, selftest 1643). White-box 44/44;
+  gate green through leg 11 (94 validated binaries, tokparity
+  79/79, astparity 5/5).
 
 - 2026-10-01 (phase re-order): Phase E (LSP and plugins) moves
   ahead of Phase N (native backends) by directive — the delivery

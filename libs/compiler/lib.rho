@@ -65,7 +65,7 @@ test "diag errors are visible, warnings are not fatal" {
 test "ty renders canonically" {
   assert(check.render(Ty.Unit) == "()");
   assert(check.render(Ty.I32) == "i32");
-  assert(check.render(Ty.Slice(make([]Ty, 1, Ty.U8))) == "[u8]");
+  assert(check.render(Ty.Slice(make([]Ty, 1, Ty.U8))) == "[]u8");
   let mut v = make([]Ty, 1, Ty.I32);
   v[0] = Ty.I32;
   assert(check.render(Ty.App("Vec", v)) == "Vec[i32]");
@@ -942,13 +942,13 @@ test "the type grammar covers the frozen forms" {
       let fs = pf.decls.get(0).get().fields;
       assert(fs.len() == 8);
       assert(check.render(fs.get(0).get().ty) == "Option[i32]");
-      assert(check.render(fs.get(1).get().ty) == "[u8]");
+      assert(check.render(fs.get(1).get().ty) == "[]u8");
       assert(check.render(fs.get(2).get().ty) == "weak[Pt]");
       assert(check.render(fs.get(3).get().ty) == "fn(u8)");
       assert(check.render(fs.get(4).get().ty) == "fn(i32) -> string");
       assert(check.render(fs.get(5).get().ty) == "Map[i32, string]");
       assert(check.render(fs.get(6).get().ty) == "Self");
-      assert(check.render(fs.get(7).get().ty) == "[Option[f64]]");
+      assert(check.render(fs.get(7).get().ty) == "[]Option[f64]");
     },
     Result.Err(e) => { assert(false); },
   }
@@ -1076,4 +1076,65 @@ test "statement and expression forms refuse by name until H1.4" {
     Result.Ok(pf) => { assert(false); },
     Result.Err(e) => { assert(e == "'null' never parses (there is no null in rho)"); },
   }
+}
+
+// ---- the g17 + dump-ast battery (H1.3 slice 2) -----------------------------------------
+
+test "g17 renders C's %.17g byte for byte" {
+  // pinned against clang's printf over the boundary zoo: the
+  // subnormal/normal edge, 2^53, the e+300 tail, %g's fixed-form
+  // window [-4, 17), trailing-zero trims, two-digit exponents
+  assert(driver.g17(1.0) == "1");
+  assert(driver.g17(0.5) == "0.5");
+  assert(driver.g17(0.1) == "0.10000000000000001");
+  assert(driver.g17(2.675) == "2.6749999999999998");
+  assert(driver.g17(1e300) == "1.0000000000000001e+300");
+  assert(driver.g17(1.5e-3) == "0.0015");
+  assert(driver.g17(2.2250738585072011e-308) == "2.2250738585072009e-308");
+  assert(driver.g17(2.2250738585072014e-308) == "2.2250738585072014e-308");
+  assert(driver.g17(9007199254740993.0) == "9007199254740992");
+  assert(driver.g17(2.5e-324) == "4.9406564584124654e-324");
+  assert(driver.g17(1.7976931348623157e308) == "1.7976931348623157e+308");
+  assert(driver.g17(3.141592653589793) == "3.1415926535897931");
+  assert(driver.g17(1e-4) == "0.0001");
+  assert(driver.g17(1e-5) == "1.0000000000000001e-05");
+  assert(driver.g17(123456789012345678.0) == "1.2345678901234568e+17");
+  assert(driver.g17(0.30000000000000004) == "0.30000000000000004");
+  assert(driver.g17(1e16) == "10000000000000000");
+  assert(driver.g17(1e17) == "1e+17");
+  assert(driver.g17(99999999999999999.0) == "1e+17");
+  assert(driver.g17(0.0) == "0");
+}
+test "dump-ast renders boot's byte format" {
+  let d = driver.dump_ast("t.rho", "fn f(mut x: i32, rest: string...) -> i32 { return 0; }");
+  let want = "file t.rho\n"
+    + "  fn f [] (mut x: i32 rest: string...) -> i32\n"
+    + "    block\n"
+    + "      return\n"
+    + "        int 0\n";
+  assert(d == want);
+  let a = driver.dump_ast("t.rho", "fn Pt.set(mut self) { return; }");
+  let want2 = "file t.rho\n"
+    + "  fn Pt.set [] (mut self: _bare)\n"
+    + "    block\n"
+    + "      return\n";
+  assert(a == want2);
+  let b = driver.dump_ast("t.rho", "const N = 4;\nuse geom.{a, b as c};\npub use geom.*;\ntest \"demo\" { }");
+  let want3 = "file t.rho\n"
+    + "  const N\n"
+    + "    int 4\n"
+    + "  use.geom.a\n"
+    + "  use.geom.b as c\n"
+    + "  use pub.geom.*\n"
+    + "  test \"demo\"\n"
+    + "    block\n";
+  assert(b == want3);
+  // floats ride g17; strings ride the uppercase-hex escape law
+  let c = driver.dump_ast("t.rho", "const F = 0.1;\nconst S = \"a\\nb\";");
+  let want4 = "file t.rho\n"
+    + "  const F\n"
+    + "    float 0.10000000000000001\n"
+    + "  const S\n"
+    + "    string \"a\\x0Ab\"\n";
+  assert(c == want4);
 }

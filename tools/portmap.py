@@ -72,6 +72,12 @@ MARKS = {
     ("lex", "diag_numbers"): ('facade:"number refusals are named"', ""),
     ("lex", "diag_utf8"): ('facade:"stray characters refuse in boot\'s three forms"',
                            "the two-byte stray case"),
+    ("parse", "fn_forms"): ('facade:"fn forms parse into the model"', ""),
+    ("parse", "generics_bounds_grammar"): ('facade:"generics bounds grammar follows §4.1"', ""),
+    ("parse", "aggregate_decls"): ('facade:"aggregate declarations parse"', ""),
+    ("parse", "const_static_extern_use"): ('facade:"const static extern use and test parse"', ""),
+    ("parse", "parse_errors"): ('facade:"declaration refusals are named"',
+                                "declaration rows ported; the statement/expression error rows join with H1.4"),
 }
 
 SUITE_FILES = [

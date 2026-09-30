@@ -1,0 +1,13 @@
+// the type grammar zoo in every type position
+struct S {
+  a: ?i32,
+  b: []u8,
+  c: weak[Pt],
+  d: fn(u8),
+  e: fn(i32) -> string,
+  f: Map[i32, string],
+  g: Self,
+  h: []?f64,
+  i: Option[Option[bool]],
+}
+fn take(x: []weak[Pt], y: ?fn(i32) -> bool) { return; }

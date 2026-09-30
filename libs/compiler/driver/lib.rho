@@ -8,6 +8,16 @@ use lex;
 use lex.TokKind;
 use lex.ScanOut;
 use lex.Token;
+use parse;
+use parse.Node;
+use parse.NodeKind;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use parse.ParsedFile;
+use check;
+use check.Ty;
 use std.wasm;
 pub enum Verb {
   Build,
@@ -95,6 +105,15 @@ pub fn exit_code(c: Cli) -> i32 {
 pub fn kind_name(k: TokKind) -> string {
   return lex.tok_name(k);
 }
+fn take(s: string, off: i32, n: i32) -> string {
+  let mut bytes = make([]u8, n, 0);
+  let mut i = 0;
+  while i < n {
+    bytes[i] = s[off + i];
+    i = i + 1;
+  }
+  return str_from_bytes(bytes, n);
+}
 fn byte_str(b: u8) -> string {
   let buf = make([]u8, 1, b);
   return str_from_bytes(buf, 1);
@@ -145,5 +164,648 @@ pub fn dump_tokens(fname: string, src: string) -> string {
       return out;
     },
     Result.Err(e) => { return "lexerror " + e; },
+  }
+}
+
+// ---- %.17g (H1.3 slice 2) ---------------------------------------------------------------
+//
+// C's printf("%.17g") rendered from scratch — the dump-ast float
+// format. The f64's EXACT value (N * 2^k) becomes the exact decimal
+// integer N * 2^p * 5^q with the point q digits from the right, the
+// 17 significant digits round HALF-EVEN against the exact tail, and
+// the %g law shapes the text: fixed notation for decimal exponents
+// in [-4, 17), scientific otherwise; trailing zeros (and a bare
+// trailing '.') trimmed; exponents carry a sign and two-plus digits.
+
+fn big_mul_small(a: Vec[u32], m: u32) -> Vec[u32] {
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut carry: u64 = 0;
+  let mut i = 0;
+  while i < a.len() {
+    let prod = (a.get(i).get() as u64) * (m as u64) + carry;
+    out.push((prod & 0xffffffff) as u32);
+    carry = prod >> 32;
+    i = i + 1;
+  }
+  while carry > 0 {
+    out.push((carry & 0xffffffff) as u32);
+    carry = carry >> 32;
+  }
+  return out;
+}
+fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
+  // little-endian limbs: whole 32-bit shifts insert ZERO limbs at
+  // the FRONT (the least-significant end)
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut k = bits;
+  while k >= 32 {
+    out.push(0);
+    k = k - 32;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a.get(i).get());
+    i = i + 1;
+  }
+  if k == 0 {
+    return out;
+  }
+  let mut carry: u32 = 0;
+  let mut j = 0;
+  while j < out.len() {
+    let v = out.get(j).get();
+    let back = 32 - k;
+    out.set(j, (v << (k as u32)) | carry);
+    carry = v >> (back as u32);
+    j = j + 1;
+  }
+  if carry > 0 {
+    out.push(carry);
+  }
+  return out;
+}
+// the exact decimal digits of the big integer, most significant
+// first: repeated division by 10^9 peels nine digits at a time
+fn big_digits(a: Vec[u32]) -> string {
+  let mut cur = Vec[u32] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < a.len() {
+    cur.push(a.get(i).get());
+    i = i + 1;
+  }
+  let mut chunks = Vec[string] { buf: [], n: 0 };
+  while cur.len() > 1 || cur.get(0).get() > 0 {
+    let mut rem: u64 = 0;
+    let mut q = Vec[u32] { buf: [], n: 0 };
+    let mut j = cur.len() - 1;
+    while j >= 0 {
+      let acc = (rem << 32) | (cur.get(j).get() as u64);
+      q.push((acc / 1000000000) as u32);
+      rem = acc % 1000000000;
+      j = j - 1;
+    }
+    // q was built most-significant-first; trim and reverse
+    let mut trimmed = Vec[u32] { buf: [], n: 0 };
+    let mut lead = true;
+    let mut j2 = 0;
+    while j2 < q.len() {
+      let v = q.get(j2).get();
+      if lead && v == 0 {
+        j2 = j2 + 1;
+        continue;
+      }
+      lead = false;
+      trimmed.push(v);
+      j2 = j2 + 1;
+    }
+    let mut nq = Vec[u32] { buf: [], n: 0 };
+    let mut j3 = trimmed.len() - 1;
+    while j3 >= 0 {
+      nq.push(trimmed.get(j3).get());
+      j3 = j3 - 1;
+    }
+    if nq.len() == 0 {
+      nq.push(0);
+    }
+    let mut chunk = format("{:x}", 0);
+    chunk = format("{}", rem);
+    chunks.push(chunk);
+    cur = nq;
+  }
+  // assemble: the last chunk prints bare, earlier ones zero-padded
+  // to nine digits (they are the LOW chunks)
+  if chunks.len() == 0 {
+    return "0";
+  }
+  let mut out = chunks.get(chunks.len() - 1).get();
+  let mut c = chunks.len() - 2;
+  while c >= 0 {
+    let pad = 9 - len(chunks.get(c).get()) as i32;
+    let mut z = 0;
+    while z < pad {
+      out = out + "0";
+      z = z + 1;
+    }
+    out = out + chunks.get(c).get();
+    c = c - 1;
+  }
+  return out;
+}
+// round the 17-significant-digit prefix of an exact digit string,
+// half-even against the tail; returns the (possibly carried) digits
+// and the adjusted decimal exponent
+struct G17Rounded { digits: string, bumped: bool }
+fn g17_round(digits: string) -> G17Rounded {
+  let n = len(digits) as i32;
+  if n <= 17 {
+    return G17Rounded { digits: digits, bumped: false };
+  }
+  let hi = take(digits, 0, 17);
+  let lo = take(digits, 17, n - 17);
+  // the tail's first digit decides: >5 up, ==5 with more nonzero up,
+  // ==5 exactly zero tail is the half-even tie
+  let first = lo[0];
+  let bump = if first > 53 {
+    true
+  } else if first < 53 {
+    false
+  } else {
+    let mut rest_nonzero = false;
+    let mut i = 1;
+    while i < len(lo) as i32 {
+      if lo[i] != 48 {
+        rest_nonzero = true;
+      }
+      i = i + 1;
+    }
+    if rest_nonzero {
+      true
+    } else {
+      // exact half: to even
+      (hi[16] as i32 - 48) % 2 == 1
+    }
+  };
+  if !bump {
+    return G17Rounded { digits: hi, bumped: false };
+  }
+  // decimal increment of the 17-digit prefix
+  let mut bytes = make([]u8, 17, 48);
+  let mut i2 = 0;
+  while i2 < 17 {
+    bytes[i2] = hi[i2];
+    i2 = i2 + 1;
+  }
+  let mut k = 16;
+  while k >= 0 {
+    if bytes[k] == 57 {
+      bytes[k] = 48;
+      k = k - 1;
+    } else {
+      bytes[k] = bytes[k] + 1;
+      k = -1;
+    }
+  }
+  if k == -1 && bytes[0] == 48 {
+    // 999...9 rolled over: 10^17 renormalizes to 1 followed by zeros
+    let mut rollover = "1";
+    let mut z = 0;
+    while z < 16 {
+      rollover = rollover + "0";
+      z = z + 1;
+    }
+    return G17Rounded { digits: rollover, bumped: true };
+  }
+  return G17Rounded { digits: str_from_bytes(bytes, 17), bumped: false };
+}
+pub fn g17(x: f64) -> string {
+  let bits = wasm.f64_bits(x);
+  let neg = bits >> 63 == 1;
+  let eb = (bits >> 52) & 0x7ff;
+  let mant = bits & 0xfffffffffffff;
+  let mut out = "";
+  if neg {
+    out = "-";
+  }
+  if eb == 0 && mant == 0 {
+    return out + "0";
+  }
+  // inf/nan never ride literals (the lexer refuses); refuse named
+  if eb == 0x7ff {
+    return out + "special";
+  }
+  // value = N * 2^k, exactly
+  let n: u64 = if eb == 0 { mant } else { mant | 0x10000000000000 };
+  let k: i32 = if eb == 0 { -1074 } else { (eb as i32) - 1075 };
+  // D = N * 2^p * 5^q; value = D / 10^q
+  let mut d = Vec[u32] { buf: [], n: 0 };
+  d.push((n & 0xffffffff) as u32);
+  d.push((n >> 32) as u32);
+  if k > 0 {
+    d = big_shl(d, k);
+  }
+  let mut q = 0;
+  if k < 0 {
+    let mul = -k;
+    let mut i = 0;
+    while i < mul {
+      d = big_mul_small(d, 5);
+      i = i + 1;
+    }
+    q = mul;
+  }
+  let digits_all = big_digits(d);
+  let r = g17_round(digits_all);
+  let digs = r.digits;
+  // the decimal exponent rides the ORIGINAL digit count (rounding
+  // may drop trailing zeros — "1e52" rounds to a 17-digit string
+  // whose own length would lie about the magnitude); a rollover
+  // carry (999..9 -> 10^17) bumps it by one
+  let mut x10 = len(digits_all) as i32 - 1 - q;
+  if r.bumped {
+    x10 = x10 + 1;
+  }
+  // %g shaping with P = 17
+  if x10 >= -4 && x10 < 17 {
+    // fixed notation, precision 16 - x10, then trim
+    let mut fixed = "";
+    if x10 >= 0 {
+      let ip = x10 + 1;
+      if ip >= len(digs) as i32 {
+        fixed = digs;
+        let mut z = 0;
+        while z < ip - len(digs) as i32 {
+          fixed = fixed + "0";
+          z = z + 1;
+        }
+      } else {
+        fixed = take(digs, 0, ip) + "." + take(digs, ip, len(digs) as i32 - ip);
+      }
+    } else {
+      fixed = "0.";
+      let mut z = 0;
+      while z < -x10 - 1 {
+        fixed = fixed + "0";
+        z = z + 1;
+      }
+      fixed = fixed + digs;
+    }
+    return out + g17_trim(fixed);
+  }
+  // scientific: d.ddd e ±XX
+  let mut mant_str = take(digs, 0, 1);
+  if len(digs) > 1 {
+    mant_str = mant_str + "." + take(digs, 1, len(digs) as i32 - 1);
+  }
+  let mant_trimmed = g17_trim(mant_str);
+  let exp = format("{}", x10);
+  let exp_abs = if x10 < 0 { take(exp, 1, len(exp) as i32 - 1) } else { exp };
+  let sign_c = if x10 < 0 { "-" } else { "+" };
+  let padded = if len(exp_abs) < 2 { "0" + exp_abs } else { exp_abs };
+  return out + mant_trimmed + "e" + sign_c + padded;
+}
+// %g trims trailing zeros of the fraction, and a trailing '.'
+fn g17_trim(s: string) -> string {
+  if len(s) < 1 {
+    return s;
+  }
+  let mut end = len(s) as i32;
+  while end > 0 && s[end - 1] == 48 {
+    // only the FRACTION trims: stop at '.' or a nonzero
+    let mut has_dot = false;
+    let mut i = 0;
+    while i < end - 1 {
+      if s[i] == 46 {
+        has_dot = true;
+      }
+      i = i + 1;
+    }
+    if !has_dot {
+      break;
+    }
+    end = end - 1;
+  }
+  if end > 0 && s[end - 1] == 46 {
+    end = end - 1;
+  }
+  return take(s, 0, end);
+}
+
+// ---- --dump-ast rendering (H1.3 slice 2) -------------------------------------------------
+//
+// Byte-parity with boot's dump_file: one node per line, children
+// indented two spaces, spans and stamps stay out (semantics only).
+// String literals render with UPPERCASE \x hex escapes here (the
+// token dump folds to lowercase — boot's two tables, both mirrored);
+// floats render through g17 (C's %.17g).
+
+fn ind(d: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < d {
+    out = out + "  ";
+    i = i + 1;
+  }
+  return out;
+}
+fn ast_escape(s: string, triple: bool) -> string {
+  let mut out = "";
+  if triple {
+    out = "$";
+  }
+  out = out + "\"";
+  let n = len(s) as i32;
+  let mut i = 0;
+  while i < n {
+    let b = s[i];
+    if b == 34 {
+      out = out + "\\\"";
+    } else if b == 92 {
+      out = out + "\\\\";
+    } else if b >= 32 && b < 127 {
+      out = out + byte_str(b);
+    } else {
+      out = out + "\\x" + format("{:02X}", b);
+    }
+    i = i + 1;
+  }
+  return out + "\"";
+}
+fn render_gparams(gp: Vec[GParam]) -> string {
+  let mut out = "[";
+  let mut i = 0;
+  while i < gp.len() {
+    if i > 0 {
+      out = out + " ";
+    }
+    out = out + gp.get(i).get().name + ":";
+    let mut b = 0;
+    while b < gp.get(i).get().bounds.len() {
+      out = out + " " + gp.get(i).get().bounds.get(b).get();
+      b = b + 1;
+    }
+    i = i + 1;
+  }
+  return out + "]";
+}
+fn render_params(ps: Vec[Param]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < ps.len() {
+    if i > 0 {
+      out = out + " ";
+    }
+    if ps.get(i).get().is_mut {
+      out = out + "mut ";
+    }
+    out = out + ps.get(i).get().name + ": ";
+    match ps.get(i).get().ty {
+      Option.Some(t) => { out = out + check.render(t); },
+      Option.None => { out = out + "_bare"; },
+    }
+    if ps.get(i).get().variadic {
+      out = out + "...";
+    }
+    i = i + 1;
+  }
+  return out;
+}
+fn dump_node(n: Node, d: i32) -> string {
+  let k = n.kind;
+  let mut out = ind(d);
+  if k == NodeKind.Fn {
+    if n.owner != "" {
+      out = out + "fn " + n.owner + "." + n.name + " ";
+    } else {
+      out = out + "fn " + n.name + " ";
+    }
+    out = out + render_gparams(n.gparams);
+    out = out + " (" + render_params(n.params) + ")";
+    match n.ret {
+      Option.Some(t) => { out = out + " -> " + check.render(t); },
+      Option.None => {},
+    }
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    match n.body {
+      Option.Some(b) => { out = out + dump_node(b, d + 1); },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.StructDecl {
+    out = out + "struct " + n.name + " " + render_gparams(n.gparams);
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    let mut i = 0;
+    while i < n.fields.len() {
+      out = out + ind(d + 1) + "field " + n.fields.get(i).get().name + ": "
+           + check.render(n.fields.get(i).get().ty) + "\n";
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.EnumDecl {
+    out = out + "enum " + n.name + " " + render_gparams(n.gparams);
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    let mut i = 0;
+    while i < n.variants.len() {
+      let v = n.variants.get(i).get();
+      out = out + ind(d + 1) + "variant " + v.name + " form=" + format("{}", v.form);
+      if v.form == 1 {
+        out = out + " (";
+        let mut t = 0;
+        while t < v.tuple_tys.len() {
+          if t > 0 {
+            out = out + ", ";
+          }
+          out = out + check.render(v.tuple_tys.get(t).get());
+          t = t + 1;
+        }
+        out = out + ")";
+      } else if v.form == 2 {
+        out = out + " {";
+        let mut t = 0;
+        while t < v.fields.len() {
+          if t > 0 {
+            out = out + ", ";
+          }
+          out = out + v.fields.get(t).get().name + ": "
+               + check.render(v.fields.get(t).get().ty);
+          t = t + 1;
+        }
+        out = out + "}";
+      }
+      out = out + "\n";
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.TraitDecl {
+    out = out + "trait " + n.name;
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    let mut i = 0;
+    while i < n.members.len() {
+      out = out + dump_node(n.members.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.ImplDecl {
+    out = out + "impl " + render_gparams(n.gparams) + " ";
+    let mut i = 0;
+    while i < n.trait_segs.len() {
+      if i > 0 {
+        out = out + ".";
+      }
+      out = out + n.trait_segs.get(i).get();
+      i = i + 1;
+    }
+    out = out + " for " + n.target;
+    if n.targs.len() > 0 {
+      out = out + "[";
+      let mut t = 0;
+      while t < n.targs.len() {
+        if t > 0 {
+          out = out + ", ";
+        }
+        out = out + n.targs.get(t).get();
+        t = t + 1;
+      }
+      out = out + "]";
+    }
+    out = out + "\n";
+    let mut mi = 0;
+    while mi < n.methods.len() {
+      out = out + dump_node(n.methods.get(mi).get(), d + 1);
+      mi = mi + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.ConstDecl {
+    out = out + "const " + n.name;
+    match n.ty_ann {
+      Option.Some(t) => { out = out + " : " + check.render(t); },
+      Option.None => {},
+    }
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    match n.init {
+      Option.Some(e) => { out = out + dump_node(e, d + 1); },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.StaticDecl {
+    out = out + "static mut " + n.name + " : ";
+    match n.ty_ann {
+      Option.Some(t) => { out = out + check.render(t); },
+      Option.None => { out = out + "<null>"; },
+    }
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    match n.init {
+      Option.Some(e) => { out = out + dump_node(e, d + 1); },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.ExternDecl {
+    out = out + "extern " + n.name + " : ";
+    match n.ty_ann {
+      Option.Some(t) => { out = out + check.render(t); },
+      Option.None => { out = out + "?"; },
+    }
+    out = out + "\n";
+    return out;
+  }
+  if k == NodeKind.UseDecl {
+    out = out + "use";
+    if n.is_pub {
+      out = out + " pub";
+    }
+    let mut i = 0;
+    while i < n.use_segs.len() {
+      out = out + "." + n.use_segs.get(i).get();
+      i = i + 1;
+    }
+    if n.use_star {
+      out = out + ".*";
+    }
+    if n.use_as != "" {
+      out = out + " as " + n.use_as;
+    }
+    out = out + "\n";
+    return out;
+  }
+  if k == NodeKind.TestDecl {
+    out = out + "test " + ast_escape(n.test_name, false) + "\n";
+    match n.body {
+      Option.Some(b) => { out = out + dump_node(b, d + 1); },
+      Option.None => {},
+    }
+    return out;
+  }
+  // the minimal statement/expression floor (H1.4 grows this)
+  if k == NodeKind.Block {
+    out = out + "block\n";
+    let mut i = 0;
+    while i < n.stmts.len() {
+      out = out + dump_node(n.stmts.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    match n.tail {
+      Option.Some(t) => { out = out + ind(d + 1) + "tail\n" + dump_node(t, d + 2); },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Return {
+    out = out + "return\n";
+    match n.expr1 {
+      Option.Some(e) => { out = out + dump_node(e, d + 1); },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.ExprStmt {
+    out = out + "expr;\n";
+    match n.expr1 {
+      Option.Some(e) => { out = out + dump_node(e, d + 1); },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Int {
+    return out + "int " + format("{}", n.ival) + "\n";
+  }
+  if k == NodeKind.Float {
+    return out + "float " + g17(n.fval) + "\n";
+  }
+  if k == NodeKind.Bool {
+    if n.bval {
+      return out + "bool true\n";
+    }
+    return out + "bool false\n";
+  }
+  if k == NodeKind.Str {
+    return out + "string " + ast_escape(n.sval, n.triple) + "\n";
+  }
+  if k == NodeKind.Path {
+    out = out + "path";
+    let mut i = 0;
+    while i < n.segs.len() {
+      out = out + " " + n.segs.get(i).get();
+      i = i + 1;
+    }
+    return out + "\n";
+  }
+  return out + "?\n";
+}
+pub fn dump_ast(fname: string, src: string) -> string {
+  match parse.parse_file(src) {
+    Result.Ok(pf) => {
+      let mut out = "file " + fname + "\n";
+      let mut i = 0;
+      while i < pf.decls.len() {
+        out = out + dump_node(pf.decls.get(i).get(), 1);
+        i = i + 1;
+      }
+      return out;
+    },
+    Result.Err(e) => { return "parseerror " + e; },
   }
 }

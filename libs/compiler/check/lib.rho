@@ -44,10 +44,11 @@ pub fn render(t: Ty) -> string {
     Ty.Bool => { return "bool"; },
     Ty.Str => { return "string"; },
     Ty.Slice(els) => {
+      // boot's ty_fmt: []T (the empty pair then the element)
       if len(els) == 0 {
         return "[]";
       }
-      return "[" + render(els[0]) + "]";
+      return "[]" + render(els[0]);
     },
     Ty.Weak(e) => {
       if len(e) == 0 {

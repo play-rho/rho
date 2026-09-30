@@ -1,0 +1,13 @@
+// const/static/extern/use/test with every use form
+const N = 4;
+const M: i64 = 8;
+pub const P: f64 = 0.1;
+static mut S: u32 = 0;
+extern putc: fn(u8);
+use geom.point;
+use geom.{a, b as c};
+pub use geom.*;
+pub use geom.Point as P;
+pub use geom.{q as r, s};
+test "demo" { }
+test "with body" { return; }

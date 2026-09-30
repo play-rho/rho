@@ -15,6 +15,7 @@
 #         8 dump determinism (tokens + types, twice each)
 #         9 the self-test port map (count drift refusal)
 #        10 self lexer --dump-tokens byte-parity vs boot (H1.2)
+#        11 self parser --dump-ast byte-parity vs boot (H1.3)
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -153,6 +154,12 @@ cap 600 ./tools/tokparity.sh > /tmp/gate-tokparity.log 2>&1 \
     || { tail -4 /tmp/gate-tokparity.log; fail "tokparity"; }
 tail -1 /tmp/gate-tokparity.log
 
+# ---- 11: self parser --dump-ast byte-parity, boot vs self (H1.3) ----------------------
+leg 11 "self parser --dump-ast parity"
+cap 600 ./tools/astparity.sh > /tmp/gate-astparity.log 2>&1 \
+    || { tail -4 /tmp/gate-astparity.log; fail "astparity"; }
+tail -1 /tmp/gate-astparity.log
+
 echo
 echo "GATE GREEN: selftest + suites + self white-box + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity"
