@@ -1062,6 +1062,28 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-09-30 (fix 18 — fn values emit; 18b filed): the filed
+  defect is closed on its core surface — a named fn in value
+  position emits [trampoline slot, 0] (pre-scan dedup, table
+  region after the closures, its own element segment); fn values
+  ride lets, args, returns, struct-literal fields, and slice
+  cells (fill/read/store, both call shapes — the direct
+  fs[i](x, y) and the parenthesized (g)(x, y) — plus the x.f()
+  fn-field sugar, a checker fallback retyping the method node as
+  a field read + fn-value call). The probes also killed a
+  compiler CRASH: any struct with a fn-typed field segfaulted the
+  comparison prescan (a fn slot is never-comparable — it leaves
+  the eq-step set per the §16 law), and a wrong-code bug (fn
+  slice elements loaded one lane of the pair → stack underflow).
+  Anchors/generics/variadics-as-values refuse by name (emtest;
+  the file-test runner stops before emit). 18b REMAINS: the
+  fn-field call sugar on GENERIC structs, a []fn family walker
+  (closure boxes in slice cells leak their +1s at block death —
+  capture-free values leak nothing), and fn-typed enum payload
+  slots. Suites 117/117, selftest 1634, gate green (93 binaries,
+  tokparity 78/78 — fn_values joined the parity sweep).
+
+
 - 2026-09-30 (H1.2 DONE — the self-hosted lexer, five slices):
   slices 2-5 landed tonight after slice 1. The float value law
   is the heart: f64_of_decimal computes the literal as an exact
