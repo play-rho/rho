@@ -1118,7 +1118,18 @@ Two 0.2.0 laws up front:
   Repros recorded here; the fix wants a focused session with the
   emit_str.c element-store paths under lldb. The fuzz harness
   itself (truncations through parse) becomes a gate leg when 23
-  closes.
+  closes. DIAGNOSIS (same session, RHO_TRACE_WASM): the trap is
+  k.walk.slice.Tk releasing cells of the GROWN buffer — the slice
+  header says 8 cells (correct; reads of cells 0..n are correct),
+  but the walker over-iterates: the block carries 48 bytes for 32
+  bytes of payload — the monomorphized Vec[Tk].push's make call
+  double-counts the 16-byte block header (a direct make([]Tk, 8,
+  f) at the same shape allocates 32 and dies cleanly), so the
+  walker walks (48-0)/4 = 12 cells and releases 4 cells of
+  adjacent garbage. The fix sits in the clone's make/emit path
+  (the alt_home family again); window = log2(copied) explains the
+  trap counts (how many pushes land before the garbage cells
+  shift).
 
 - 2026-10-01 (H1.4 DONE — statements, expressions, patterns; the
   parse wave closes): the self-hosted parser now covers the whole
