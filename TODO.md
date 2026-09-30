@@ -981,9 +981,26 @@ Two 0.2.0 laws up front:
       widened to the full corpus: 84/84 fixtures byte-identical
       through --dump-ast (first run). White-box 51/51; portmap
       parse rows landed.
-- [ ] **H1.5** Module loader (B3.1/B3.2 scope: two bases, std
+- [x] **H1.5** Module loader (B3.1/B3.2 scope: two bases, std
       segment, lib.rho facades, privacy, ambiguity naming, prelude,
       four pub-use forms), ported mod suites.
+      Landed 2026-10-01: the modsys package (libs/compiler/modsys)
+      — Module/Binding/Graph over read_file readability probes
+      (intermediate segments descend virtually, in boot's priority
+      order; a directory reads as empty since fix 24 — the one
+      documented divergence from boot's stat-ordered walk: a
+      same-named dir+file at an intermediate segment where the
+      directory branch binds nothing). The \r\n normalizer landed
+      as lex.normalize (UTF-8 byte-exact + CRLF fold) and now
+      fronts the loader AND driver.dump_tokens/dump_ast (boot's
+      dump paths normalize; parity sweeps stay \n-only by law).
+      The reserved std/ base = the nearest cwd ancestor carrying
+      std/io/lib.rho (self has no argv). All ten mod battery cases
+      ported as white-box blocks over committed fixture trees
+      (tests/self/modfix, 45 files — static trees, no test-time
+      writes; run from the repo root), 62/62 blocks green first
+      run; portmap mod rows landed + the lex crlf row filled.
+      Riders on the way: fix 24 (fd_read host trap).
 - [ ] **H1.6** `check` I — symbols (B4.1 scope), ported cases.
 - [ ] **H1.7** `check` II — types (B4.2 scope), ported cases,
       `--dump-types` parity.
@@ -1100,6 +1117,28 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.5 DONE — the self-hosted module loader): the
+  modsys package ports B3.1/B3.2 whole: two-base resolution with
+  the user's directory shadowing the entry's, the reserved std/
+  segment, packages behind lib.rho facades with interior privacy
+  and closed subpackages, all four pub-use forms, ambiguity naming
+  both paths, main only in the root, cycle detection by
+  load-state, and the transitive use closure. Probing runs over
+  std.io.read_file readability (a directory reads as empty since
+  fix 24); intermediate segments descend VIRTUALLY with boot's
+  probe priority, so the one behavioral divergence is confined to
+  trees holding a same-named directory and file at an intermediate
+  segment while the directory branch binds nothing (documented in
+  the package header). lex.normalize landed with it — UTF-8
+  validation byte-exact against boot's law (overlongs, surrogates,
+  the U+10FFFF ceiling, truncated tails, offset-naming errors) plus
+  the \r\n fold — and now fronts driver.dump_tokens/dump_ast too.
+  The ported battery: ten white-box blocks over committed fixture
+  trees (tests/self/modfix/, 45 files) — every boot modtest case
+  including the repo-std resolution and the local-std refusal;
+  62/62 blocks green on the first run. Portmap: mod rows landed,
+  the lex crlf row filled. Gate green through leg 12.
 
 - 2026-10-01 (fix 24 — the fd_read host trapped instead of
   erroring): reading a DIRECTORY through std.io crashed with a raw

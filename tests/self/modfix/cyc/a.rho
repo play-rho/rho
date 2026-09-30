@@ -1,0 +1,2 @@
+use b;
+pub fn fa() -> i32 { return 1; }

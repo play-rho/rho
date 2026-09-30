@@ -140,7 +140,11 @@ fn dump_escape(s: string) -> string {
   return out;
 }
 pub fn dump_tokens(fname: string, src: string) -> string {
-  match lex.scan_full(src) {
+  let text = match lex.normalize(src) {
+    Result.Ok(t) => t,
+    Result.Err(e) => { return "lexerror " + e; },
+  };
+  match lex.scan_full(text) {
     Result.Ok(o) => {
       let mut out = "file " + fname + "\n";
       let toks = o.toks;
@@ -1204,7 +1208,11 @@ fn dump_pat(n: Node, d: i32) -> string {
   return out + "pat-?\n";
 }
 pub fn dump_ast(fname: string, src: string) -> string {
-  match parse.parse_file(src) {
+  let text = match lex.normalize(src) {
+    Result.Ok(t) => t,
+    Result.Err(e) => { return "parseerror " + e; },
+  };
+  match parse.parse_file(text) {
     Result.Ok(pf) => {
       let mut out = "file " + fname + "\n";
       let mut i = 0;

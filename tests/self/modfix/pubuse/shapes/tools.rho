@@ -1,0 +1,2 @@
+pub fn t1() -> i32 { return 4; }
+pub fn t2() -> i32 { return 5; }

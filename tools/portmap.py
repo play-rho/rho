@@ -31,7 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANDED = {
     "lex": (True, "H1.2"),
     "parse": (True, "H1.3/H1.4"),
-    # "mod": (False, "H1.5"),
+    "mod": (True, "H1.5"),
     # "check": (False, "H1.6-H1.9"),
 }
 
@@ -60,8 +60,8 @@ MARKS = {
     ("lex", "comments_side_table"): ('facade:"comments ride the side-table, never the stream"', ""),
     ("lex", "spans_are_bytes"): ('facade:"spans are byte offsets into the text"',
                                  "span.file is boot-internal (diag rendering); the self Span carries off/len"),
-    ("lex", "crlf_normalized"): ("skip",
-                                 "the \\r\\n normalizer lands with the H1.5 loader; parity sweeps are \\n-only by law (tools/tokparity.sh)"),
+    ("lex", "crlf_normalized"): ('facade:"normalize rewrites CRLF and validates UTF-8"',
+                                 "the loader and every dump verb run source through it; parity sweeps stay \\n-only by law (tools/tokparity.sh)"),
     ("lex", "diag_unknown_escape"): ('facade:"string refusals are named"', ""),
     ("lex", "diag_unterminated"): ('facade:"string refusals are named"', ""),
     ("lex", "diag_raw_newline"): ('facade:"string refusals are named"',
@@ -88,6 +88,18 @@ MARKS = {
                                             "the comment-count/line asserts"),
     ("parse", "parse_errors"): ('facade:"the B2.2 error battery is named"',
                                 "plus declaration refusals are named (H1.3)"),
+    ("mod", "module_vs_item"): ('facade:"the module loader binds modules and items"',
+                                "the CRLF load rides the same block (tests/self/modfix)"),
+    ("mod", "two_bases_user_shadows"): ("facade:\"the user's directory shadows the entry's\"", ""),
+    ("mod", "package_facade_and_privacy"): ('facade:"facades own packages; interiors stay private"', ""),
+    ("mod", "subpackages_closed"): ('facade:"subpackages bind, their interiors stay closed"', ""),
+    ("mod", "pub_use_forms"): ('facade:"pub use re-exports in its four forms"', ""),
+    ("mod", "ambiguity_names_both"): ('facade:"ambiguity names both matching paths"', ""),
+    ("mod", "main_only_in_root"): ('facade:"main exists only in the root module"', ""),
+    ("mod", "cycles_detected"): ('facade:"module cycles refuse by name"', ""),
+    ("mod", "std_reserved"): ('facade:"std is reserved for the std base"',
+                              "the self base is the nearest cwd ancestor with std/io/lib.rho"),
+    ("mod", "use_closure_transitive"): ('facade:"the use closure is transitive"', ""),
 }
 
 SUITE_FILES = [

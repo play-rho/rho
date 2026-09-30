@@ -55,7 +55,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | lex | qmark_postfix_and_labels | facade:"the punctuation inventory scans one-for-one" | the trailing ?i32/label case |
 | lex | comments_side_table | facade:"comments ride the side-table, never the stream" |  |
 | lex | spans_are_bytes | facade:"spans are byte offsets into the text" | span.file is boot-internal (diag rendering); the self Span carries off/len |
-| lex | crlf_normalized | skip | the \r\n normalizer lands with the H1.5 loader; parity sweeps are \n-only by law (tools/tokparity.sh) |
+| lex | crlf_normalized | facade:"normalize rewrites CRLF and validates UTF-8" | the loader and every dump verb run source through it; parity sweeps stay \n-only by law (tools/tokparity.sh) |
 | lex | diag_unknown_escape | facade:"string refusals are named" |  |
 | lex | diag_unterminated | facade:"string refusals are named" |  |
 | lex | diag_raw_newline | facade:"string refusals are named" | the raw-newline case |
@@ -76,16 +76,16 @@ carry the reason (boot-internal assertion, corpus-covered).
 | parse | end_line_stamps | facade:"end_line stamps ride the constructs (B2.3)" |  |
 | parse | comment_side_table_rides | facade:"end_line stamps ride the constructs (B2.3)" | the comment-count/line asserts |
 | parse | parse_errors | facade:"the B2.2 error battery is named" | plus declaration refusals are named (H1.3) |
-| mod | module_vs_item |  |  |
-| mod | two_bases_user_shadows |  |  |
-| mod | package_facade_and_privacy |  |  |
-| mod | subpackages_closed |  |  |
-| mod | pub_use_forms |  |  |
-| mod | ambiguity_names_both |  |  |
-| mod | main_only_in_root |  |  |
-| mod | cycles_detected |  |  |
-| mod | std_reserved |  |  |
-| mod | use_closure_transitive |  |  |
+| mod | module_vs_item | facade:"the module loader binds modules and items" | the CRLF load rides the same block (tests/self/modfix) |
+| mod | two_bases_user_shadows | facade:"the user's directory shadows the entry's" |  |
+| mod | package_facade_and_privacy | facade:"facades own packages; interiors stay private" |  |
+| mod | subpackages_closed | facade:"subpackages bind, their interiors stay closed" |  |
+| mod | pub_use_forms | facade:"pub use re-exports in its four forms" |  |
+| mod | ambiguity_names_both | facade:"ambiguity names both matching paths" |  |
+| mod | main_only_in_root | facade:"main exists only in the root module" |  |
+| mod | cycles_detected | facade:"module cycles refuse by name" |  |
+| mod | std_reserved | facade:"std is reserved for the std base" | the self base is the nearest cwd ancestor with std/io/lib.rho |
+| mod | use_closure_transitive | facade:"the use closure is transitive" |  |
 | check | prelude_identity |  |  |
 | check | duplicate_type_refused |  |  |
 | check | method_candidates_native |  |  |

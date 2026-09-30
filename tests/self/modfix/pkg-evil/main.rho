@@ -1,0 +1,2 @@
+use geom.inner;
+fn main() -> i32 { return 0; }

@@ -1,0 +1,2 @@
+use std.io;
+fn main() -> i32 { return 0; }

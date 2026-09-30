@@ -1,0 +1,4 @@
+pub fn area() -> i32 { return 3; }
+pub use geom.deep as deep2;
+use geom.inner;
+fn helper() -> i32 { return 0; }

@@ -1170,6 +1170,74 @@ pub struct ScanOut {
   toks: Vec[Token],
   comments: Vec[Comment],
 }
+
+// ---- normalization (B1.1's law; the H1.5 loader's front door) ------------------------
+//
+// Validate UTF-8 byte-exactly (overlong forms, surrogate halves,
+// scalars past U+10FFFF, and truncated tails refuse, naming the
+// offending byte offset) and rewrite \r\n → \n by dropping the \r.
+// A lone \r rides through for the scanner to refuse as stray.
+
+fn utf8_err(off: i32) -> string {
+  return format("source is not valid UTF-8 (byte offset {})", off);
+}
+
+pub fn normalize(src: string) -> Result[string, string] {
+  let n = len(src) as i32;
+  let mut out = Vec[u8] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < n {
+    let c = src[i];
+    if c < 128 {
+      if c == 13 && i + 1 < n && src[i + 1] == 10 {
+        i = i + 2;   // drop the \r of a \r\n pair
+        out.push(10);
+        continue;
+      }
+      out.push(c);
+      i = i + 1;
+      continue;
+    }
+    let mut size: i32 = 0;
+    let mut cp: u32 = 0;
+    if (c & 0xE0) == 0xC0 {
+      size = 2;
+      cp = (c & 0x1F) as u32;
+    } else if (c & 0xF0) == 0xE0 {
+      size = 3;
+      cp = (c & 0x0F) as u32;
+    } else if (c & 0xF8) == 0xF0 {
+      size = 4;
+      cp = (c & 0x07) as u32;
+    } else {
+      return Result.Err(utf8_err(i));
+    }
+    if i + size > n {
+      return Result.Err(utf8_err(i));
+    }
+    let mut k = 1;
+    while k < size {
+      let cc = src[i + k];
+      if (cc & 0xC0) != 0x80 {
+        return Result.Err(utf8_err(i));
+      }
+      cp = (cp << 6) | ((cc & 0x3F) as u32);
+      k = k + 1;
+    }
+    let overlong = (size == 2 && cp < 0x80) || (size == 3 && cp < 0x800)
+                   || (size == 4 && cp < 0x10000);
+    if overlong || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
+      return Result.Err(utf8_err(i));
+    }
+    let mut j = 0;
+    while j < size {
+      out.push(src[i + j]);
+      j = j + 1;
+    }
+    i = i + size;
+  }
+  return Result.Ok(str_from_bytes(out.items(), out.len()));
+}
 // the stream ends at eof: an Eof token terminates it (an embedded
 // NUL byte ends it early, exactly as boot's C-string peek does)
 pub fn scan_full(src: string) -> Result[ScanOut, string] {
