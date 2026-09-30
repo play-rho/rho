@@ -728,16 +728,13 @@ abstraction is 0.2 language work on the self-hosted side.
       recursive-descent parser (literals, strings with \/ \b \f
       escapes and \uXXXX incl. surrogate pairs, numbers with
       sign/fraction/exponent, flat arrays; trailing garbage
-      refuses). PART 2 REMAINS, blocked on two emitter defects in
-      enum-in-enum lane machinery, precisely reproduced: (a) an
+      refuses). PART 2 REMAINS, blocked on one emitter defect in
+      enum-in-enum lane machinery, precisely reproduced: an
       Arr-typed value stored into an Option[Json] cell (a Map
       value slot) reads back with its pointer-slot payload
-      scrambled — `J.Arr(buf[0..1])` inside a ?J cell renders
-      garbage (jv3/jo2 repros); (b) nested arrays — an Arr whose
-      element is itself an Arr — trap unreachable in the encode
-      walk (jq4 repro). Both live in the unified-lane conversions
-      of 12/16-byte rows through slice cells; the walker-engine
-      work parked for 0.2 is the likely home. Two more
+      scrambled (jo2); nested arrays pass standalone (jq4,
+      fixed with 12) but still trap when the parse+encode pair
+      rides one printf argument — the same family. Two more
       conformance fixes rode in (12, 13 — see the status log);
       tests/lang/enum_elements' golden moved false→true (the old
       expected value enshrined the reversed-lane reader bug).
