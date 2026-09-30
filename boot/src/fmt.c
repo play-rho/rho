@@ -30,6 +30,7 @@ static void f_ty(F *f, Ty *t);
 static void f_block_inline(F *f, Node *b);
 static void f_stmt_inline(F *f, Node *n);
 static void f_stmt(F *f, Node *n, int depth);
+static bool block_inline_ok(Node *b);
 
 // the 1-based line of a byte offset in the normalized text
 static u32 line_of(const char *text, u32 off) {
@@ -483,7 +484,18 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         f_str(f, ")");
         return;
     case ND_IF: {
-        // an if EXPRESSION: inline arms
+        // an if EXPRESSION. Arms that CAN sit on one line print
+        // inline; arms carrying multi-line statements (while, match,
+        // nested statement-ifs) print in the statement form — blocks
+        // are expressions, so the multi-line shape re-parses in any
+        // expression position and the fixpoint holds either way
+        if (!block_inline_ok(n->u.if_.then_blk)
+            || (n->u.if_.else_blk
+                && n->u.if_.else_blk->kind != ND_IF
+                && !block_inline_ok(n->u.if_.else_blk))) {
+            f_stmt(f, n, 0);
+            return;
+        }
         f_str(f, "if ");
         f_expr(f, n->u.if_.cond, 0);
         f_str(f, " { ");
@@ -502,6 +514,10 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         return;
     }
     case ND_BLOCK: {
+        if (!block_inline_ok(n)) {
+            f_stmt(f, n, 0);
+            return;
+        }
         f_str(f, "{ ");
         f_block_inline(f, n);
         f_str(f, " }");
@@ -599,6 +615,18 @@ static void f_pat(F *f, Node *n) {
 }
 
 // ---- statements ------------------------------------------------------------------------
+
+// can this block print on one line? The inline statement forms are
+// let/assign/expr-stmt/return/defer/break/continue; the multi-line
+// control statements (while/loop/if/match) have no inline shape.
+static bool block_inline_ok(Node *b) {
+    for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
+        NodeKind k = b->u.block.stmts[i]->kind;
+        if (k == ND_WHILE || k == ND_LOOP || k == ND_IF || k == ND_MATCH)
+            return false;
+    }
+    return true;
+}
 
 static void f_block_inline(F *f, Node *b) {
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {

@@ -538,6 +538,11 @@ static void parse_errors(void) {
     parse_fail("fn f(x: i32) { let y: = x; }", "expected a type");
     parse_fail("fn f() { return }", "expected ';' after return");
     parse_fail("fn f() { x + ; }", "expected an expression");
+    // a binary operator with NO left operand must refuse by name,
+    // never crash the parser (the folding levels used to deref the
+    // NULL left side)
+    parse_fail("fn f() { * 2; }", "expected an expression");
+    parse_fail("fn f() { return ; && true; }", "expected an expression");
     parse_fail("pub impl Eq for X { }", "'pub' does not apply to impl");
     parse_fail("use a..b;", "expected ';' after use");
 }

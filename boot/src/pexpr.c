@@ -215,6 +215,10 @@ static Node *parse_as_chain(P *p);
                 if (k == ks[i]) { hit = true; break; }                  \
             if (!hit) return e;                                         \
             p->pos++;                                                   \
+            if (!e) return NULL;   /* left side failed; the error is  \
+                                     already reported — never fold a  \
+                                     NULL operand (a stray operator   \
+                                     used to crash the span stamp) */  \
             Node *r = upper(p);                                         \
             Node *n = p_new(p, ND_BINARY);                              \
             n->u.binary.l = e;                                          \

@@ -63,10 +63,10 @@ carry the reason (boot-internal assertion, corpus-covered).
 | lex | diag_stray | facade:"stray characters refuse in boot's three forms" |  |
 | lex | diag_numbers | facade:"number refusals are named" |  |
 | lex | diag_utf8 | facade:"stray characters refuse in boot's three forms" | the two-byte stray case |
-| parse | fn_forms |  |  |
-| parse | generics_bounds_grammar |  |  |
-| parse | aggregate_decls |  |  |
-| parse | const_static_extern_use |  |  |
+| parse | fn_forms | facade:"fn forms parse into the model" |  |
+| parse | generics_bounds_grammar | facade:"generics bounds grammar follows §4.1" |  |
+| parse | aggregate_decls | facade:"aggregate declarations parse" |  |
+| parse | const_static_extern_use | facade:"const static extern use and test parse" |  |
 | parse | precedence |  |  |
 | parse | blocks_and_tails |  |  |
 | parse | if_match_loops |  |  |
@@ -75,7 +75,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | parse | assign_ops |  |  |
 | parse | end_line_stamps |  |  |
 | parse | comment_side_table_rides |  |  |
-| parse | parse_errors |  |  |
+| parse | parse_errors | facade:"declaration refusals are named" | declaration rows ported; the statement/expression error rows join with H1.4 |
 | mod | module_vs_item |  |  |
 | mod | two_bases_user_shadows |  |  |
 | mod | package_facade_and_privacy |  |  |
@@ -138,6 +138,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | fmt | paren_law |  |  |
 | fmt | float_literal_exactness |  |  |
 | fmt | member_comment_fixpoint |  |  |
+| fmt | if_expr_statement_arms |  |  |
 | dump | tokens_deterministic |  |  |
 | dump | types_over_fixture |  |  |
 | testrun | file_pass |  |  |

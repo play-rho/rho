@@ -215,10 +215,45 @@ static void member_comment_fixpoint(void) {
     free(b);
 }
 
+static void if_expr_statement_arms(void) {
+    // an if EXPRESSION whose arm blocks carry statements prints in
+    // the multi-line form (the inline arm form cannot hold them —
+    // it used to print the literal text <expr>, which then failed
+    // to re-parse)
+    const char *src =
+        "fn f(first: u8) -> bool {\n"
+        "  let bump = if first > 53 {\n"
+        "    true\n"
+        "  } else {\n"
+        "    let mut i = 1;\n"
+        "    while i < 3 {\n"
+        "      i = i + 1;\n"
+        "    }\n"
+        "    false\n"
+        "  };\n"
+        "  return bump;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (!b) {
+        free(a);
+        return;
+    }
+    t_eq_str(b, a);
+    T_CHECK(strstr(a, "<expr>") == NULL);
+    T_CHECK(strstr(a, "while i < 3 {") != NULL);
+    free(a);
+    free(b);
+}
+
 static Test tests[] = {
     { "fixpoint_law", fixpoint_law },
     { "comment_law", comment_law },
     { "member_comment_fixpoint", member_comment_fixpoint },
+    { "if_expr_statement_arms", if_expr_statement_arms },
     { "canonical_shapes", canonical_shapes },
     { "tail_expression_law", tail_expression_law },
     { "paren_law", paren_law },
