@@ -26,7 +26,8 @@ $(BUILD)/%.o: boot/src/%.c $(BOOT_HDR)
 selftest: $(BUILD)/rho
 	./$(BUILD)/rho --selftest
 
-test: selftest
+test: $(BUILD)/rho
+	./tools/gate.sh
 
 clean:
 	rm -rf $(BUILD)

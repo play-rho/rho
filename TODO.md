@@ -421,7 +421,7 @@ units), split so no file exceeds 2000 lines.
       robust (hostile inputs, time-capped). Every spec rule anchored
       `// spec: <doc> §<n>`; the §11 conformance map generates from
       the anchors.
-- [ ] **B9.3** Gate: `tools/gate.sh` — selftest, suites, corpus,
+- [x] **B9.3** Gate: `tools/gate.sh` — selftest, suites, corpus,
       determinism canary (rebuild → byte-compare), fmt fixpoint,
       and the **external legs: wasm-validate over every emitted
       binary plus a wasmtime run of the corpus** (the in-process
@@ -459,6 +459,19 @@ units), split so no file exceeds 2000 lines.
   inits (the comptime law refuses the rest), consts fold inline at
   their reads (a gap dead-branch pruning had hidden), root-const
   fallback excludes statics (module privacy). Selftest 1411.
+
+- 2026-09-30: **B9.3 DONE — THE GATE IS GREEN; BOOT IS DONE**
+  (F1.1). tools/gate.sh runs seven capped legs: the pure-source
+  rebuild + selftest (1511 checks), `rho test tests` (90/90), the
+  determinism canary (rebuild twice + byte-compare against the
+  committed seed.wasm + the sha256 pin), the fmt fixpoint over
+  every parseable tree fixture, wasm-validate over every emitted
+  binary (76 binaries: all nine suites + the canary), a wasmtime
+  run of the corpus (36/36 agree on stdout + exit; the // set:
+  cases rebuilt with their headers; stack overflow exempt — it is
+  detected by the executing rho runtime's own cap, spec §3), and
+  the §11 conformance map (no empty rows). `make test` IS the
+  gate. The wasmtime leg runs through tools/wasmtime_leg.py.
 
 - 2026-09-30: **B9.2 DONE** — the suites: 90 file tests over
   tests/{lang,modsys,eq,print,params,strops,multiline,diag,robust}

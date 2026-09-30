@@ -41,7 +41,11 @@ below arrives with the wave that builds it.
 
 ## Testing law
 
-- Every commit carries its tests, and they pass (`make test`).
+- Every commit carries its tests, and they pass (`make test` = the
+  full gate, `tools/gate.sh`: rebuild + selftest, the suites, the
+  determinism canary, the fmt fixpoint, wasm-validate over every
+  emitted binary, a wasmtime run of the corpus, the conformance
+  map).
 - Corpus goldens are **regenerated from the seed**, never
   hand-written; the runner judges stdout byte-exact + exit code.
 - Diagnostic fixtures carry `// expect:` substrings; the harness

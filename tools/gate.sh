@@ -1,0 +1,104 @@
+#!/bin/sh
+# gate.sh — boot's full gate (B9.3): every leg time-capped, any
+# red leg fails the gate. Boot is done when this is green and the
+# conformance map has no empty rows (spec §11).
+#
+#   legs: 1 pure-source rebuild + selftest (the trust root, spec §7)
+#         2 the suites + corpus through the test verb (90/90)
+#         3 determinism: the pinned seed canary, byte-compared
+#         4 fmt fixpoint over every parseable tree fixture
+#         5 wasm-validate over every emitted binary (external leg)
+#         6 wasmtime run of the corpus, stdout+exit vs goldens
+#         7 the §11 conformance map, no empty rows
+set -u
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+
+fail() { echo "GATE FAIL: $*"; exit 1; }
+cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+leg() { printf '== gate %s: %s\n' "$1" "$2"; }
+
+# ---- 1: pure-source rebuild + selftest -----------------------------------------------
+leg 1 "rebuild + selftest"
+cap 600 make clean >/dev/null || fail "clean"
+cap 600 make >/dev/null || fail "build"
+cap 600 ./build/rho --selftest > /tmp/gate-selftest.log 2>&1 \
+    || { tail -3 /tmp/gate-selftest.log; fail "selftest"; }
+grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
+
+# ---- 2: the suites + corpus ----------------------------------------------------------
+leg 2 "rho test tests"
+cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
+    || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
+grep -q "90/90 passed" /tmp/gate-tests.log || fail "expected 90/90"
+
+# ---- 3: determinism canary -----------------------------------------------------------
+leg 3 "determinism canary"
+mkdir -p /tmp/gate-det
+cap 120 ./build/rho build tests/canary/seed.rho -o /tmp/gate-det/a.wasm \
+    || fail "canary build a"
+cap 120 ./build/rho build tests/canary/seed.rho -o /tmp/gate-det/b.wasm \
+    || fail "canary build b"
+cmp -s /tmp/gate-det/a.wasm /tmp/gate-det/b.wasm || fail "rebuild drift"
+cmp -s /tmp/gate-det/a.wasm tests/canary/seed.wasm \
+    || fail "canary byte drift (deliberate emission change? refresh \
+tests/canary/seed.wasm + seed.sha256 in the same commit)"
+sha=$(shasum -a 256 tests/canary/seed.wasm | cut -d' ' -f1)
+want=$(cut -d' ' -f1 tests/canary/seed.sha256)
+[ "$sha" = "$want" ] || fail "canary digest drift"
+
+# ---- 4: fmt fixpoint -----------------------------------------------------------------
+leg 4 "fmt fixpoint"
+cap 300 sh -c '
+bad=0
+for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
+         tests/modsys/*_test.rho tests/eq/*_test.rho \
+         tests/print/*_test.rho tests/params/*_test.rho \
+         tests/strops/*_test.rho tests/multiline/*_test.rho \
+         tests/robust/*_test.rho; do
+    ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 || bad=1
+done
+exit $bad' || fail "fmt fixpoint"
+
+# ---- 5 + 6: the external legs --------------------------------------------------------
+mkdir -p /tmp/gate-bin
+count=0
+if command -v wasm-validate >/dev/null 2>&1; then
+    leg 5 "wasm-validate over every binary"
+    for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
+             tests/modsys/*_test.rho tests/eq/*_test.rho \
+             tests/print/*_test.rho tests/params/*_test.rho \
+             tests/strops/*_test.rho tests/multiline/*_test.rho \
+             tests/robust/*_test.rho tests/canary/seed.rho; do
+        b=/tmp/gate-bin/$(echo "$f" | tr / _).wasm
+        cap 60 ./build/rho build "$f" -o "$b" >/dev/null 2>&1 \
+            || fail "build $f"
+        count=$((count + 1))
+        cap 60 wasm-validate "$b" 2>/dev/null \
+            || fail "wasm-validate $f"
+    done
+    echo "   $count binaries validate"
+else
+    echo "GATE FAIL: wasm-validate missing (required dev dep)"
+    exit 1
+fi
+
+if command -v wasmtime >/dev/null 2>&1; then
+    leg 6 "wasmtime run of the corpus"
+    cap 600 python3 tools/wasmtime_leg.py /tmp/gate-bin \
+        || fail "wasmtime divergence (see above)"
+else
+    echo "GATE FAIL: wasmtime missing (required dev dep)"
+    exit 1
+fi
+
+# ---- 7: the conformance map ----------------------------------------------------------
+leg 7 "conformance map"
+cap 60 python3 tools/conformance.py > /tmp/gate-map.log \
+    || { tail -4 /tmp/gate-map.log; fail "empty conformance rows"; }
+grep -q "no empty rows" /tmp/gate-map.log || fail "map summary"
+
+echo
+echo "GATE GREEN: selftest + 90/90 suites + canary + fmt + \
+$count validated binaries + wasmtime corpus + full map"
