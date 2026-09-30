@@ -18,6 +18,7 @@ use parse.Param;
 use parse.ParsedFile;
 use parse.Field;
 use parse.VariantDef;
+use parse.GParam;
 use prelude_text;
 use prelude_text.prelude_text;
 use std.collections.Map;
@@ -75,10 +76,11 @@ pub struct Ck {
   // the innermost scope's floor on the locals stack
   scope_floor: i32,
   err: string,
-  // the fn under check: its return type (the ? channel law) and
-  // the live loop labels
+  // the fn under check: its return type (the ? channel law), the
+  // live loop labels, and its generic parameters (bounds dispatch)
   cur_ret: Ty,
   labels: Vec[string],
+  cur_gps: Vec[GParam],
 }
 
 fn new_syms() -> ModSyms {
@@ -226,6 +228,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     err: "",
     cur_ret: Ty.Unit,
     labels: Vec[string] { buf: [], n: 0 },
+    cur_gps: Vec[GParam] { buf: [], n: 0 },
   };
   match install_prelude(mut ck) {
     Result.Ok(p) => { ck.prelude = p; },

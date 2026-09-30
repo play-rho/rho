@@ -2095,3 +2095,73 @@ test "exhaustiveness messages name what is missing" {
     Result.Err(e) => { assert(str_contains(e, "same names")); },
   }
 }
+
+// ---- H1.9: satisfaction, operator laws, generics ----------------------------------------
+
+test "satisfaction is the impl block" {
+  match check.check_src("trait Speak {\n  fn word(self) -> string,\n  fn loud(self) -> string { return self.word(); },\n}\nstruct Dog { n: u32 }\nimpl Speak for Dog {\n  fn word(self) -> string { return \"woof\"; },\n}\nfn main() { return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("trait T1 { fn a(self) -> i32, }\nstruct S { }\nimpl T1 for S { }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "impl is missing 'a'")); },
+  }
+  match check.check_src("struct S { }\nstruct T1 { }\nimpl T1 for S { }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "is not a visible trait")); },
+  }
+  match check.check_src("trait T1 { fn a(self) -> i32, }\nstruct S { }\nimpl T1 for S { fn a(self) -> i32 { return 0; } }\nimpl T1 for S { fn a(self) -> i32 { return 1; } }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "second impl")); },
+  }
+  match check.check_src("trait Fake { fn eq(self, other: Self) -> bool, }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "sealed to the prelude")); },
+  }
+}
+
+test "operator trait laws: impls replace defaults, homes own impls" {
+  match check.check_src("struct Bad { s: []i32 }\nimpl Eq for Bad { fn eq(self, o: Self) -> bool { return true; } }\nfn main() { let a = Bad { s: [1] }; let b = Bad { s: [1] }; if a == b { return; } return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("struct S { v: u32 }\nimpl Ord for S { fn lt(self, o: Self) -> bool { return self.v < o.v; } }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "impl Ord requires impl Eq")); },
+  }
+  match check.check_src("struct P { x: i32 }\nimpl Eq for P { fn eq(self, other: P) -> bool { return self.x == other.x; } }\nfn f(p: P) { let h = p.hash(); return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "default hash is retired")); },
+  }
+  // the home-module law: an impl for another module's type refuses
+  match modsys.load("tests/self/checkfix/oth/main.rho") {
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Ok(ck) => {
+          match check.check_all(ck) {
+            Result.Ok(done) => { assert(false); },
+            Result.Err(e) => { assert(str_contains(e, "home module")); },
+          }
+        },
+        Result.Err(e) => { assert(false); },
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "generics infer at the call site and check bounds" {
+  match check.check_src("fn id[T](x: T) -> T { return x; }\nfn pick[T](c: bool, a: T, b: T) -> T {\n  return if c { a } else { b };\n}\nstruct Pair[A, B] { a: A, b: B }\nfn main() { let x = id(5); let y = id(\"s\"); let z = pick(true, 1, 2); let p = Pair { a: 1, b: \"two\" }; let q = x + z; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("struct Pair[A, B] { a: A, b: B }\nfn f(p: Pair[i32]) { return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "takes 2 type argument(s)")); },
+  }
+  match check.check_src("fn show[T: Show](x: T) -> string { return x.to_str(); }\nstruct Q { v: u32 }\nfn main() { let s = show(Q { v: 1 }); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "does not satisfy 'Show'")); },
+  }
+}

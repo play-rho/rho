@@ -350,6 +350,8 @@ fn parse_impl(mut p: P) -> Result[Node, string] {
     // impl methods are ordinary methods of the target
     m.owner = n.target;
     n.methods.push(m);
+    // a trailing comma after a member is legal (trait-member law)
+    p_eat(mut p, TokKind.Comma);
   }
   match p_expect(mut p, TokKind.RBrace, "'}' in impl") {
     Result.Ok(_) => {},

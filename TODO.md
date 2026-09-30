@@ -1019,9 +1019,36 @@ Two 0.2.0 laws up front:
       checker — the ladder here resolves module-level names.
 - [ ] **H1.7** `check` II — types (B4.2 scope), ported cases,
       `--dump-types` parity.
-- [ ] **H1.8** `check` III — mut view, captures, `?`, match laws
+- [x] **H1.8** `check` III — mut view, captures, `?`, match laws
       (B4.3 scope), ported cases.
-- [ ] **H1.9** `check` IV — traits (B4.4 scope), ported cases.
+      Landed 2026-10-01, two slices: (1) match/patterns/binders/
+      exhaustiveness — patterns type against the scrutinee (variant
+      paths name the enum, tuple/struct subpats recurse, or-patterns
+      share one binder set), exhaustiveness closes by scrutinee kind
+      with named missing-pieces and guards never close; the scope law
+      corrected en route (nested shadowing LEGAL — same-scope dups
+      refuse; scope_floor on Ck); (2) the mut view law — stores root
+      at a mut binding, mut receivers, handles-only mut params, no
+      mut self on enum owners, marker pairing inside overload
+      selection, closure capture scan (mut value locals refuse;
+      managed locals share).
+- [x] **H1.9** `check` IV — traits (B4.4 scope), ported cases.
+      Landed 2026-10-01: satisfaction is the impl block (missing
+      members refuse, defaults fill, (trait,target) unique per
+      module, non-traits refuse, operator shapes sealed to the
+      prelude); impl Eq replaces the disabled default ==, impl Ord
+      requires impl Eq, impl Eq retires the default hash (impl
+      Hash restores), the home-module law over the graph (the
+      checkfix/oth fixture); generics — call-site inference (T :=
+      the arg's type, substitution into params and ret), struct-
+      literal instance inference from field values, explicit-type-
+      arg arity checks on annotations and literals, bounds verified
+      at the site, bounded-tvar methods dispatch through the bound
+      trait's members (§8). check_all runs the whole-graph pass.
+      Parser rider: trailing commas after impl members (boot's
+      grammar; self refused them). White-box 86/86; portmap check
+      rows filled through B4.4 (LANDED flips when H1.10's comptime
+      rows land).
 - [ ] **H1.10** `comptime` (B5.1 scope: folding fixpoint, `--set`,
       dead-branch pruning), ported folding + params cases.
 - [ ] **H1.11** `backends/wasm` — binary writer + in-process
@@ -1132,6 +1159,23 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.8 DONE + H1.9 DONE — the checker's B4.3+B4.4):
+  H1.8 in two slices (match/patterns/exhaustiveness with named
+  missing-pieces and the corrected scope law; the mut view law,
+  marker pairing inside overload selection, captures). H1.9:
+  satisfaction, the operator laws (impl-dispatch on ==, the hash
+  retire law, the home-module law over loaded graphs), and
+  generics — call-site inference with substitution into params and
+  rets, struct-literal instance inference, arity checks, bounds at
+  the site, bounded-tvar methods through the bound trait. Found en
+  route and fixed: self's parser refused trailing commas after
+  impl members (boot's grammar allows them); instance arity was
+  only checked on literals, not annotations; the ret/field
+  substitution needed gparam-izing before ty_subst (bare names
+  parse as App, not Var). check_all = the whole-graph checking
+  pass (the dump-types entry). White-box 86/86; gate green through
+  leg 12. Still owed under H1.7: the --dump-types parity leg.
 
 - 2026-10-01 (H1.8 slice 2 — the mut view law, marker pairing,
   captures): stores root at a binding — plain rebinding and
