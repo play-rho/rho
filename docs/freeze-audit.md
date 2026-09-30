@@ -1,0 +1,178 @@
+# The 0.1.0 freeze audit (F1.3)
+
+Written at the freeze: a section-by-section pass of the four law
+documents against the implementation. Every rule either **lands**
+(names its holding suite/corpus case) or is **listed as 0.2.0
+self-host work** — nothing is silently deferred. The gate
+(`tools/gate.sh`) holds all of it: 1511 selftest checks, 92/92
+suite file tests, wasm-validate over every emitted binary, a
+wasmtime corpus run, the determinism canary, the §11 conformance
+map with no empty rows.
+
+## spec/syntax.md
+
+- §1 source files: **lands** (lexer fixtures; `\r\n` normalization
+  pinned in lextest).
+- §2 lexical grammar: **lands** — keywords incl. `weak`/`make`/
+  `panic` (lextest); int literals dec/hex/bin with `_`
+  (lang/literals); float literals incl. exponents (lang/literals,
+  corpus/012); the exact escape set `\n \r \t \\ \0 \" \xHH
+  \u{…}` (lang/escapes, multiline/escapes; diag/escape_bad);
+  verbatim triple-quoted strings (multiline/verbatim,
+  corpus/092); labels (lang/labels); comments in the side-table
+  (fmt's comment law, fmttest). `\u{1F600}` multi-byte content
+  verified.
+- §3 types: **lands** (annotation forms across the suites;
+  `?T` sugar in lang/option).
+- §4 declarations: **lands** — fn (generics, bounds, variadic,
+  mut params, methods, associated fns: lang/generics,
+  lang/compound, corpus/052/060), struct/enum (all three variant
+  forms: lang/match, corpus/021), trait (comma-separated members,
+  default bodies: corpus/061, tests/eq), impl (incl. generic impls
+  with Eq bounds: corpus/062), const/static mut (lang/const,
+  corpus/070), extern (reserved surface; kernel audit), use
+  (modsys), test blocks (the verb itself, testruntest).
+  *Deferred by the spec itself:* trait type parameters (§4.2 names
+  them future work — 0.2.0 on the self-hosted side).
+- §5 statements: **lands** — let/assign/all compound forms
+  (lang/compound), if/while/loop with labels (lang/labels), match
+  (lang/match), return/defer (corpus/050, lang/panic),
+  break/continue with labels (lang/labels), blocks with tail
+  values (lang/expr); inner shadowing legal (lang/shadow;
+  diag/rebind for the same-scope error).
+- §6 expressions: **lands** — the precedence ladder
+  (lang/precedence), `as` at its level (lang/as), calls with mut
+  markers (lang/mut), struct literals with explicit generics
+  (corpus/060; diag/bounds_arity refuses wrong arity), make both
+  forms (corpus/040; enum fills land with the freeze hardening),
+  closures (corpus/051), `?` (lang/qmark), `weak.from`
+  (corpus/032), `panic(e)` divergence (lang/panic),
+  block tails (lang/expr). *Known limitation, not a spec
+  violation:* explicit type args on enum ctors in expression
+  position (`Result[i32,string].Ok(1)`) — the grammar does not
+  promise it; inference covers the surface (parked note for the
+  self-host to consider in 0.2.0).
+- §7 patterns: **lands** — literals, binders, `_`, variant
+  tuple/struct forms, struct patterns, or-patterns, guards
+  (lang/match, corpus/021); full-path and bare variant names
+  (lang/bare_variants — bare unit names resolve against the
+  scrutinee's enum; the freeze hardening); exhaustiveness by
+  scrutinee kind (diag/exhaustive — including all-diverging
+  matches, fixed at the freeze); pattern form law
+  (diag/pattern_form).
+- §8 fmt: **lands** (B8.1; the fixpoint enforced in the verb,
+  re-verified over every parseable fixture by the gate; the
+  corpus is fmt-clean by law).
+
+## spec/type-system.md
+
+- §1 consumer-typed literals: **lands** (lang/literals;
+  diag/float_fit for the refusal).
+- §2 const inference/pinning: **lands** (lang/const,
+  corpus/071; --set params/).
+- §3 `as` unified truncation: **lands** (lang/as — truncating
+  two's complement; saturating float→int per spec §4).
+- §4 trait satisfaction is the impl block: **lands**
+  (corpus/061/062, diag/trait_satisfaction; default-body members
+  materialize for omitted impls — fixed at the freeze hardening).
+- §5 overload exact-match-unique: **lands** (lang/overload;
+  diag/arity).
+- §6 method visibility import-scoped: **lands**
+  (modsys/method_visibility).
+- §7 use one form: **lands** (modsys/use_forms).
+- §8 bounds per instantiation: **lands** (lang/generics,
+  corpus/062 — generic impls carry their own Eq bounds).
+- §9 non-null refs, ?T sugar, weak: **lands** (lang/option,
+  diag/null_keyword, corpus/032).
+- §10 the == law: **lands** — slotwise defaults (eq/slotwise),
+  never-list (struct slots retire defaults; verified in checktest
+  + corpus), cycle panics (corpus/084/085), DAG-sharing equality
+  and x == x (corpus/033).
+- §11 values and references: **lands** (the all-references model
+  across every suite).
+- §12 `?` channel law: **lands** (lang/qmark; diag/qmark_channel).
+- §13 operator typing: **lands** (lang/precedence,
+  diag/same_type_law).
+- §14 the mut view: **lands** (lang/mut; diag/mut_receiver).
+- §15 the operator traits: **lands** (eq/*, corpus/061/062/034 —
+  impl dispatch, the four orderings, the structural FNV-1a hash
+  with float normalization and the retire law).
+- §16 Show: **lands** (print/*, corpus/063 — {} routing over text
+  kinds and impl-Show types in printf AND format, fixed at B9.1).
+- §17 expression/block values, definite-exit: **lands**
+  (lang/expr; the definite-exit refusal probed at the freeze:
+  `fn f() -> i32 { let x = 1; }` refuses; diag/unit_bind).
+
+## spec/module-system.md
+
+- §1–§5 one file one module, two lookup bases, main only in root,
+  packages behind facades, privacy: **lands** (modtest, modsys/*;
+  diag/static_privacy).
+- §6 pub use four forms: **lands** (modtest, modsys/pub_use —
+  facade re-exports answer qualified calls and field reads,
+  fixed at B9.1).
+- §7 std reserved: **lands** (mods loader refuses; modtest).
+- §8 methods/impls anywhere: **lands** (corpus/061, modsys).
+- §9 root consts: **lands** (params/*; corpus/072).
+
+## spec/spec.md
+
+- §1 memory model: **lands** — rc/weak counting (kerneltest,
+  corpus/031/032), zero-fresh objects (B7.1 suites), the
+  zero-safe field law (checktest), the reclaiming allocator
+  (kerneltest, corpus/031 at 200k objects), weak-count-gated
+  reclamation (kerneltest). Implementation note: the object
+  header is {rc, wrc, walker-id} at data-12 with the block header
+  {rc, wrc, walker, size, len, cap} at data-24 — the walker-id
+  channel is the only type channel (§9), no runtime type
+  descriptors exist, as specified.
+- §2 errors + exit codes: **lands** (1/2/101 across clitest,
+  the runner, the panic suites).
+- §3 the panic catalog: **lands, complete** — out of bounds
+  (corpus/080), `/0` `%0` (corpus/082), out of memory
+  (kerneltest), stack overflow at the runtime's own cap with the
+  exact `panic: stack overflow` line (corpus/083 — the line was
+  made spec-exact at B9.1), eq/hash cycles (corpus/084/085),
+  unwrap on empty (corpus/081), slice out of bounds
+  (strops/slicing law), `?` on None in a non-channel fn
+  (the panic law of lang/qmark).
+- §4 operators/numbers: **lands** (lang/arith, corpus/011/012 —
+  wrap at width, MIN/-1 defined, shift-mask by left width,
+  unsigned logical ops, IEEE float behavior, saturating float→int
+  `as`, the float text law of B6.3 over every text kind).
+- §5 strings: **lands** (strops/*, corpus/013/041/042 — byte
+  semantics, pooled literals, concat with the amortized append,
+  fresh owning slices).
+- §6 build parameters: **lands** (params/*, corpus/072 — the
+  four-type face, range checks, dead-branch pruning, exit 2
+  refusals in clitest).
+- §7 compilation model: **lands** — wasm32-wasi only, in-process
+  run/test, the symbol policy as the name section (sym battery:
+  app artifacts minified, lib artifacts keep pub names, -g full),
+  the trust-root rebuild + pinned canary (the gate's leg 1/3).
+- §8 determinism: **lands** — byte-identical rebuilds (canary),
+  behavior-match across runtimes (the wasmtime leg, 36/36),
+  placement unobservable (no address values anywhere; weak
+  observation and capture are the bounded escapes, held by the
+  counting-law suites).
+- §9 kernel boundary: **lands** — the prelude carries exactly the
+  mechanism surface (Option/Result + accessors as source, the
+  operator traits, Show + the format family, panic/assert, the
+  walker engine, allocator + rc/weak glue, string primitives);
+  the kernel audit test pins the exact set; the `intrinsics.`
+  window is prelude-gated.
+- §10 version policy: **lands** — this audit freezes 0.1.0.
+- §11 conformance map: **lands** — generated from the `// spec:`
+  anchors by tools/conformance.py; the gate refuses empty rows.
+- §12 the test protocol: **lands** (B8.2; the runner is its own
+  battery).
+
+## Listed 0.2.0 work on the self-hosted side (nothing else deferred)
+
+1. Trait type parameters (syntax §4.2 names them future work).
+2. Iterator-class abstractions over std.collections (spec §9 note).
+3. `dyn` (the keyword stays reserved; the never-list holds).
+4. Native backends, rho-pkg, LSP (the TODO's later phases).
+5. Worth considering: explicit type args on enum ctors in
+  expression position (today inference-only; the grammar never
+   promised it).
