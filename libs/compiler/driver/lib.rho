@@ -4,6 +4,11 @@
 // with the H1.x waves. Boot's CLI grammar is the oracle (clitest
 // pins it; the corpus diffself floor pins the behavior).
 use std.collections.Vec;
+use lex;
+use lex.TokKind;
+use lex.ScanOut;
+use lex.Token;
+use std.wasm;
 pub enum Verb {
   Build,
   Check,
@@ -75,4 +80,164 @@ pub fn exit_code(c: Cli) -> i32 {
     return 2;
   }
   return 0;
+}
+
+// ---- --dump-tokens rendering (H1.2 slice 5) -------------------------------------------
+//
+// Byte-parity with boot's dump_tokens: `file <fname>` header, one
+// token per line — ident names as-is, ints in decimal, floats as
+// exact hex bit patterns (std.wasm.f64_bits), strings length-
+// prefixed with escaped bytes, keywords/punctuation by name, and
+// the eof tail. Values, not spellings: 0x10 and 16 print the same.
+pub fn kind_name(k: TokKind) -> string {
+  match k {
+    TokKind.Eof => { return "eof"; },
+    TokKind.Int => { return "int"; },
+    TokKind.Float => { return "float"; },
+    TokKind.Str => { return "string"; },
+    TokKind.True => { return "true"; },
+    TokKind.False => { return "false"; },
+    TokKind.Ident => { return "ident"; },
+    TokKind.Fn => { return "fn"; },
+    TokKind.Let => { return "let"; },
+    TokKind.Mut => { return "mut"; },
+    TokKind.Const => { return "const"; },
+    TokKind.Static => { return "static"; },
+    TokKind.Extern => { return "extern"; },
+    TokKind.Struct => { return "struct"; },
+    TokKind.Enum => { return "enum"; },
+    TokKind.Trait => { return "trait"; },
+    TokKind.Impl => { return "impl"; },
+    TokKind.For => { return "for"; },
+    TokKind.Dyn => { return "dyn"; },
+    TokKind.TestT => { return "test"; },
+    TokKind.Use => { return "use"; },
+    TokKind.Pub => { return "pub"; },
+    TokKind.As => { return "as"; },
+    TokKind.If => { return "if"; },
+    TokKind.Else => { return "else"; },
+    TokKind.While => { return "while"; },
+    TokKind.Loop => { return "loop"; },
+    TokKind.Match => { return "match"; },
+    TokKind.Return => { return "return"; },
+    TokKind.Defer => { return "defer"; },
+    TokKind.Break => { return "break"; },
+    TokKind.Continue => { return "continue"; },
+    TokKind.Panic => { return "panic"; },
+    TokKind.Make => { return "make"; },
+    TokKind.Null => { return "null"; },
+    TokKind.SelfTy => { return "Self"; },
+    TokKind.Weak => { return "weak"; },
+    TokKind.I8 => { return "i8"; },
+    TokKind.I16 => { return "i16"; },
+    TokKind.I32 => { return "i32"; },
+    TokKind.I64 => { return "i64"; },
+    TokKind.U8 => { return "u8"; },
+    TokKind.U16 => { return "u16"; },
+    TokKind.U32 => { return "u32"; },
+    TokKind.U64 => { return "u64"; },
+    TokKind.Usize => { return "usize"; },
+    TokKind.F32 => { return "f32"; },
+    TokKind.F64 => { return "f64"; },
+    TokKind.BoolTy => { return "bool"; },
+    TokKind.StrTy => { return "string"; },
+    TokKind.LP => { return "("; },
+    TokKind.RP => { return ")"; },
+    TokKind.LBrace => { return "{"; },
+    TokKind.RBrace => { return "}"; },
+    TokKind.LBrack => { return "["; },
+    TokKind.RBrack => { return "]"; },
+    TokKind.Comma => { return ","; },
+    TokKind.Semi => { return ";"; },
+    TokKind.Colon => { return ":"; },
+    TokKind.Dot => { return "."; },
+    TokKind.DotDot => { return ".."; },
+    TokKind.Ellipsis => { return "..."; },
+    TokKind.Arrow => { return "->"; },
+    TokKind.FatArrow => { return "=>"; },
+    TokKind.Plus => { return "+"; },
+    TokKind.Minus => { return "-"; },
+    TokKind.Star => { return "*"; },
+    TokKind.Slash => { return "/"; },
+    TokKind.Percent => { return "%"; },
+    TokKind.Amp => { return "&"; },
+    TokKind.Pipe => { return "|"; },
+    TokKind.Caret => { return "^"; },
+    TokKind.Tilde => { return "~"; },
+    TokKind.Bang => { return "!"; },
+    TokKind.Shl => { return "<<"; },
+    TokKind.Shr => { return ">>"; },
+    TokKind.Lt => { return "<"; },
+    TokKind.Gt => { return ">"; },
+    TokKind.Le => { return "<="; },
+    TokKind.Ge => { return ">="; },
+    TokKind.EqEq => { return "=="; },
+    TokKind.Ne => { return "!="; },
+    TokKind.Eq => { return "="; },
+    TokKind.PlusEq => { return "+="; },
+    TokKind.MinusEq => { return "-="; },
+    TokKind.StarEq => { return "*="; },
+    TokKind.SlashEq => { return "/="; },
+    TokKind.ModEq => { return "%="; },
+    TokKind.AndEq => { return "&="; },
+    TokKind.OrEq => { return "|="; },
+    TokKind.XorEq => { return "^="; },
+    TokKind.ShlEq => { return "<<="; },
+    TokKind.ShrEq => { return ">>="; },
+    TokKind.AmpAmp => { return "&&"; },
+    TokKind.PipePipe => { return "||"; },
+    TokKind.Question => { return "?"; },
+  }
+}
+fn byte_str(b: u8) -> string {
+  let buf = make([]u8, 1, b);
+  return str_from_bytes(buf, 1);
+}
+// dump-escaped string bytes: `"` and `\` backslash-escaped,
+// printables raw, everything else \x%02x (boot's dump law)
+fn dump_escape(s: string) -> string {
+  let mut out = "";
+  let n = len(s) as i32;
+  let mut i = 0;
+  while i < n {
+    let b = s[i];
+    if b == 34 {
+      out = out + "\\\"";
+    } else if b == 92 {
+      out = out + "\\\\";
+    } else if b >= 32 && b < 127 {
+      out = out + byte_str(b);
+    } else {
+      out = out + "\\x" + format("{:02x}", b);
+    }
+    i = i + 1;
+  }
+  return out;
+}
+pub fn dump_tokens(fname: string, src: string) -> string {
+  match lex.scan_full(src) {
+    Result.Ok(o) => {
+      let mut out = "file " + fname + "\n";
+      let toks = o.toks;
+      let mut i = 0;
+      while i < toks.len() {
+        let t = toks.get(i).get();
+        if t.kind == TokKind.Ident {
+          out = out + "ident " + t.text + "\n";
+        } else if t.kind == TokKind.Int {
+          out = out + "int " + format("{}", t.ival) + "\n";
+        } else if t.kind == TokKind.Float {
+          out = out + "float 0x" + format("{:016x}", wasm.f64_bits(t.fval)) + "\n";
+        } else if t.kind == TokKind.Str {
+          out = out + "string " + format("{}", len(t.text)) + " "
+                 + dump_escape(t.text) + "\n";
+        } else {
+          out = out + kind_name(t.kind) + "\n";
+        }
+        i = i + 1;
+      }
+      return out;
+    },
+    Result.Err(e) => { return "lexerror " + e; },
+  }
 }

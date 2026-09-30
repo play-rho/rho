@@ -905,7 +905,7 @@ Two 0.2.0 laws up front:
       Landed 2026-09-30 (commit 7a5c5d0): nine packages behind the
       facade, 18 white-box blocks green; rider fix 19 (the enum
       recursion law — see the status log).
-- [ ] **H1.2** `lex` (B1.1/B1.2 behavior scope): ported token-fixture
+- [x] **H1.2** `lex` (B1.1/B1.2 behavior scope): ported token-fixture
       + diag batteries; `--dump-tokens` byte-parity vs boot.
       SLICE 1 landed 2026-09-30 (commit 255867b): the scanner over
       the frozen model — keyword table + identifiers, every
@@ -923,10 +923,20 @@ Two 0.2.0 laws up front:
       ('0e1' refused — exponent digits fed the check) and the
       silent >127-char truncation, both fixed and pinned; slice-1
       divergences closed (bare '0x' message name, adjacency
-      outranks range). 26 white-box blocks green. REMAINS: the
-      string escape set and triple-quoted verbatim form, the
-      comment side-table (line + span, fmt's replay source), and
-      the --dump-tokens byte-parity harness over the fixtures.
+      outranks range). SLICE 3 (commit bb39d99): strings — the
+      escape set, \u scalars with the full validation law,
+      verbatim triples (Token.triple), every refusal named as
+      boot names it. SLICE 4 (commit c2e9503): the comment
+      side-table {line, off, len} behind scan_full, and the
+      stream law closed — Eof-terminated, embedded NUL ends
+      early, lone \r is stray, stray diagnostics in boot's
+      three forms. SLICE 5: the --dump-tokens byte-parity
+      harness (tools/tokparity.sh, gate leg 10) — driver renders
+      boot's exact dump format (kind names, decimal ints, hex
+      float bits via std.wasm, escaped length-prefixed strings)
+      and the two compilers' dumps are byte-compared over the
+      77-fixture sweep: 77/77 identical. 30 white-box blocks
+      green; H1.2 COMPLETE.
 - [ ] **H1.3** `parse` — declarations (B2.1 scope), ported battery,
       `--dump-ast` byte-parity.
 - [ ] **H1.4** `parse` — statements & expressions (B2.2 scope),
@@ -1051,6 +1061,30 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-30 (H1.2 DONE — the self-hosted lexer, five slices):
+  slices 2-5 landed tonight after slice 1. The float value law
+  is the heart: f64_of_decimal computes the literal as an exact
+  bignum rational and rounds ONCE half-even with guard/round/
+  sticky (subnormals straight into the 2^-1074 grid — the
+  two-step rounding double-rounded the 2.2250738585072011e-308
+  boundary tie, caught by the anchor battery). Two boot fit-law
+  bugs fixed with it: zero-mantissa literals with nonzero
+  exponents were refused ('0e1' — the underflow check counted
+  exponent digits, contra spec §2), and >127-char float
+  literals were silently truncated past the strtod buffer. The
+  stream law closed in slice 4 (Eof termination, embedded NUL,
+  lone \r, three stray-diag forms), strings in slice 3 (full
+  escape set, \u validation, verbatim triples, Token.triple).
+  Slice 5's parity harness (tools/tokparity.sh, gate leg 10)
+  byte-compares boot's --dump-tokens against the self render
+  over the 77-fixture sweep: 77/77 identical, first full run.
+  White-box 30/30; gate green through the new leg. Writing the
+  parity renderer flushed out two cross-package law notes: match
+  patterns take one-dot variant paths only (import the enum),
+  and field reads through another package's structs need the
+  struct type imported at the use site.
+
 
 - 2026-09-30 (F1.5 merged to master; v0.1.0 re-cut at c394e00): the
   f1.5-format-directives branch fast-forwarded onto master; two

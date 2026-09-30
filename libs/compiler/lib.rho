@@ -420,6 +420,19 @@ test "stray characters refuse in boot's three forms" {
     Result.Err(e) => { assert(e == "stray character '\xc3\xa9'"); },
   }
 }
+test "dump rendering is boot's byte format" {
+  // values not spellings: 0x10 and 16 print the same; floats are
+  // exact bit patterns; strings are length-prefixed escaped bytes
+  let d = driver.dump_tokens("t.rho", "let x = 0x10; let y = 16;\n");
+  let want = "file t.rho\nlet\nident x\n=\nint 16\n;\nlet\nident y\n=\nint 16\n;\neof\n";
+  assert(d == want);
+  let f = driver.dump_tokens("t.rho", "1.5");
+  assert(f == "file t.rho\nfloat 0x3ff8000000000000\neof\n");
+  let s = driver.dump_tokens("t.rho", "\"a\\\\b\"");
+  assert(s == "file t.rho\nstring 3 a\\\\b\neof\n");
+  assert(driver.kind_name(TokKind.ShlEq) == "<<=");
+  assert(driver.kind_name(TokKind.SelfTy) == "Self");
+}
 test "the filter is exact; empty matches everything" {
   assert(runner.matches_filter("alpha", ""));
   assert(runner.matches_filter("alpha", "alpha"));

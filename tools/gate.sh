@@ -11,6 +11,9 @@
 #         6 wasmtime run of the corpus, stdout+exit vs goldens
 #         6b std.io cross-runtime: rho run vs wasmtime --dir .
 #         7 the §11 conformance map, no empty rows
+#         8 dump determinism (tokens + types, twice each)
+#         9 the self-test port map (count drift refusal)
+#        10 self lexer --dump-tokens byte-parity vs boot (H1.2)
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -134,6 +137,12 @@ exit $bad' || fail "dump determinism"
 leg 9 "port map"
 cap 60 python3 tools/portmap.py --check || fail "port map drift"
 
+# ---- 10: --dump-tokens byte-parity, boot vs self (H1.2) ------------------------------
+leg 10 "self lexer --dump-tokens parity"
+cap 600 ./tools/tokparity.sh > /tmp/gate-tokparity.log 2>&1 \
+    || { tail -4 /tmp/gate-tokparity.log; fail "tokparity"; }
+tail -1 /tmp/gate-tokparity.log
+
 echo
 echo "GATE GREEN: selftest + suites + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism + port map"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity"
