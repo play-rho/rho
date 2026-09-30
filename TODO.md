@@ -1118,6 +1118,31 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (fix 25 + the parse package split): splitting
+  parse/lib.rho along the 2000-line law's seam (2371 lines after
+  H1.4) hit a real checker hole first: item-imported FUNCTIONS and
+  CONSTS never resolved unqualified — `use h.f; f()` died "unknown
+  function" although module-system §2 binds the item itself "used
+  unqualified" (types had their item-import branch; the value path
+  did not). ck_resolve_path's single-name ladder now consults the
+  module's import bindings: an ND_FN binding carries the home's
+  full overload set under the item's OWN name (an `as` rename
+  binds locally, the home never sees it), and ND_CONST/STATIC/
+  EXTERN bind like local consts. Calls, renamed imports, consts,
+  and fn values through item imports all pin in
+  tests/modsys/use_forms (an overload set as a VALUE stays refused
+  per the exact-match-unique law, import or not). The split then
+  landed: parse/pexpr.rho — the package's interior base (AST
+  model, token plumbing, type/generics/params grammar, and the
+  whole statement/expression/pattern parser, 1761 lines) — behind
+  the facade, which keeps the declaration parser and parse_file
+  (644 lines) and re-exports the model through `pub use` (the
+  first multi-file package in the tree: interior files are
+  package-private, so `pub` inside pexpr.rho is package-visible
+  only — exactly the facade law). Parity unaffected (astparity
+  85/85, tokparity 80/80, white-box 62/62); gate green through
+  leg 12.
+
 - 2026-10-01 (H1.5 DONE — the self-hosted module loader): the
   modsys package ports B3.1/B3.2 whole: two-base resolution with
   the user's directory shadowing the entry's, the reserved std/

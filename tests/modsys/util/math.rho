@@ -2,6 +2,10 @@
 pub fn double(x: i32) -> i32 {
   return x * 2;
 }
+pub fn triple(x: i32) -> i32 {
+  return x * 3;
+}
+pub const base: i32 = 100;
 pub const tag: string = "mm";
 fn secret() -> i32 {
   return 1;

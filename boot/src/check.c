@@ -431,6 +431,45 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
                 return s;
             }
         }
+        // item-imported values (use other.f;): the binding is the
+        // item itself, used unqualified under its own or the `as`
+        // name (module-system §2) — the home's full overload set
+        // rides the name
+        if (from) {
+            Binding *b = map_get(from->imports, key);
+            if (b && b->kind == BIND_ITEM && b->item && b->home) {
+                if (b->item->kind == ND_FN) {
+                    // the home knows the fn under its OWN name (the
+                    // import may bind an `as` rename)
+                    const char *hkey = sym_str(b->item->u.fn.name);
+                    ModSyms *hs = ck_syms_of(c, b->home);
+                    FnSym *fs2 = hs ? map_get(hs->fns, hkey) : NULL;
+                    if (fs2) {
+                        Sem *s = arena_alloc(g_ar, sizeof *s, 16);
+                        memset(s, 0, sizeof *s);
+                        s->fn = fs2->overs[0].fn;
+                        s->home = fs2->overs[0].home;
+                        if (ALEN(fs2->overs) == 1)
+                            s->ty = fn_type_of(c, s->fn);
+                        else
+                            s->ty = ty_err();   // the call site resolves
+                        return s;
+                    }
+                } else if (b->item->kind == ND_CONST
+                           || b->item->kind == ND_STATIC
+                           || b->item->kind == ND_EXTERN) {
+                    Sem *s = arena_alloc(g_ar, sizeof *s, 16);
+                    memset(s, 0, sizeof *s);
+                    s->item = b->item;
+                    s->home = b->home;
+                    s->konst = b->item;
+                    s->ty = b->item->u.konst.ty
+                                ? b->item->u.konst.ty
+                                : ck_const_ty(b->item);
+                    return s;
+                }
+            }
+        }
         // a monomorphized clone's re-check runs at the instantiation
         // site; names private to the generic's home still resolve
         // there (the home wrote the body)

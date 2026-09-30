@@ -1,8 +1,20 @@
-// spec: module-system §4 — dotted and brace-sugar use forms
+// spec: module-system §2/§4 — dotted and brace-sugar use forms;
+// item imports bind the item itself, used unqualified under its
+// own or the `as` name (fix 25)
 // exit: 0
 // out: 84 mm 12
+// out: item=21 as-item=6 const=105 value=12
 use util;
+use util.triple;
+use util.double as twice;
+use util.base;
+fn apply(f: fn(i32) -> i32, v: i32) -> i32 {
+  return f(v);
+}
 fn main() -> i32 {
   printf("{} {} {}\n", util.double(42), util.tag, util.double(6));
+  let g = triple;
+  printf("item={} as-item={} const={} value={}\n", triple(7), twice(3),
+         base + 5, apply(g, 4));
   return 0;
 }
