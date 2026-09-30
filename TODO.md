@@ -911,10 +911,19 @@ Two 0.2.0 laws up front:
       the frozen model — keyword table + identifiers, every
       punctuation lexeme longest-match-first, integer literals
       with hex/bin/underscore placement/u64 ceiling, comments and
-      whitespace skipping, named refusals (misplaced '_', binary
-      malformedness, identifier-adjacency, float shapes pending
-      slice 2). 23 white-box blocks green. REMAINS: float literal
-      scanning (digits '.' digits [exponent], the fit law), the
+      whitespace skipping, named refusals. SLICE 2 landed
+      2026-09-30 (commit 1afb639): float literals end to end —
+      trigger shapes, underscores across int/frac/exp, the
+      saturated exponent, the 127-byte cap, boot's refusal
+      precedence, and f64_of_decimal: correctly-rounded
+      decimal→f64 in pure 0.1.0 rho (bignum rational → one
+      half-even rounding; subnormals straight into the 2^-1074
+      grid), anchored bit-for-bit against strtod at every
+      boundary. Riders: boot's zero-mantissa underflow bug
+      ('0e1' refused — exponent digits fed the check) and the
+      silent >127-char truncation, both fixed and pinned; slice-1
+      divergences closed (bare '0x' message name, adjacency
+      outranks range). 26 white-box blocks green. REMAINS: the
       string escape set and triple-quoted verbatim form, the
       comment side-table (line + span, fmt's replay source), and
       the --dump-tokens byte-parity harness over the fixtures.

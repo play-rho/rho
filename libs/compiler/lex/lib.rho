@@ -125,6 +125,9 @@ pub struct Token {
   text: string,
   ival: u64,
   fval: f64,
+  // the literal was triple-quoted (fmt replays verbatim); a
+  // zero-safe field, so ordinary constructions read false
+  triple: bool,
 }
 pub fn token(kind: TokKind, sp: Span) -> Token {
   return Token { kind: kind, span: sp, text: "", ival: 0, fval: 0.0 };
@@ -890,6 +893,167 @@ fn eat_digits(src: string, base: u64, st: NumEat) -> NumEat {
 fn num_eat(at: i32) -> NumEat {
   return NumEat { at: at, any: false, err: "", overflow: false, val: 0 };
 }
+// ---- string literals (H1.2 slice 3) ------------------------------------
+//
+// Single-line: the exact escape set (\n \r \t \\ \0 \" \xHH
+// \u{…}) with raw newline/NUL refused as unterminated; triple-
+// quoted: verbatim bytes to the first subsequent """. The decoded
+// bytes ride the token's text; `triple` marks the verbatim form.
+struct StrTok {
+  tok: Token,
+  end: i32,
+}
+fn is_hex_byte(c: u8) -> bool {
+  return digit_val(c, 16) >= 0;
+}
+// one code point as 1..4 UTF-8 bytes (boot's encode_utf8)
+fn encode_utf8(mut out: Vec[u8], cp: i32) {
+  if cp < 128 {
+    out.push(cp as u8);
+  } else if cp < 2048 {
+    out.push(192 | ((cp >> 6) as u8));
+    out.push(128 | ((cp & 63) as u8));
+  } else if cp < 65536 {
+    out.push(224 | ((cp >> 12) as u8));
+    out.push(128 | (((cp >> 6) & 63) as u8));
+    out.push(128 | ((cp & 63) as u8));
+  } else {
+    out.push(240 | ((cp >> 18) as u8));
+    out.push(128 | (((cp >> 12) & 63) as u8));
+    out.push(128 | (((cp >> 6) & 63) as u8));
+    out.push(128 | ((cp & 63) as u8));
+  }
+}
+fn one_byte_str(b: u8) -> string {
+  let buf = make([]u8, 1, b);
+  return str_from_bytes(buf, 1);
+}
+// the escape after a backslash; `at` sits on the char after '\'
+fn scan_escape(src: string, at: i32, mut out: Vec[u8]) -> Result[i32, string] {
+  let n = len(src) as i32;
+  if at >= n {
+    return Result.Err("unknown escape (byte 0x00) in string literal");
+  }
+  let e = src[at];
+  if e == 110 {
+    out.push(10);
+    return Result.Ok(at + 1);
+  }
+  if e == 114 {
+    out.push(13);
+    return Result.Ok(at + 1);
+  }
+  if e == 116 {
+    out.push(9);
+    return Result.Ok(at + 1);
+  }
+  if e == 48 {
+    out.push(0);
+    return Result.Ok(at + 1);
+  }
+  if e == 92 || e == 34 {
+    out.push(e);
+    return Result.Ok(at + 1);
+  }
+  if e == 120 {
+    // \x: exactly two hex digits
+    if at + 1 < n && is_hex_byte(src[at + 1])
+       && at + 2 < n && is_hex_byte(src[at + 2]) {
+      let hi = digit_val(src[at + 1], 16);
+      let lo = digit_val(src[at + 2], 16);
+      out.push((hi * 16 + lo) as u8);
+      return Result.Ok(at + 3);
+    }
+    return Result.Err("malformed \\x escape");
+  }
+  if e == 117 {
+    // \u{hex}: 1..6 digits, a scalar value (surrogates refused)
+    if at + 1 >= n || src[at + 1] != 123 {
+      return Result.Err("malformed \\u escape");
+    }
+    let mut i = at + 2;
+    let mut cp: i32 = 0;
+    let mut any = false;
+    let mut bad = false;
+    while i < n && is_hex_byte(src[i]) {
+      any = true;
+      if cp <= 1114111 {
+        cp = cp * 16 + digit_val(src[i], 16);
+      } else {
+        bad = true;
+      }
+      i = i + 1;
+    }
+    if i >= n || src[i] != 125 || !any {
+      bad = true;
+    } else {
+      i = i + 1;
+    }
+    if bad || cp > 1114111 || (cp >= 55296 && cp <= 57343) {
+      if any {
+        return Result.Err("invalid code point in \\u escape");
+      }
+      return Result.Err("malformed \\u escape");
+    }
+    encode_utf8(mut out, cp);
+    return Result.Ok(i);
+  }
+  if e >= 32 && e < 127 {
+    return Result.Err("unknown escape '\\" + one_byte_str(e) + "' in string literal");
+  }
+  return Result.Err("unknown escape (byte 0x" + format("{:02x}", e) + ") in string literal");
+}
+fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
+  let n = len(src) as i32;
+  // triple-quoted: verbatim to the first subsequent """
+  if start + 2 < n && src[start + 1] == 34 && src[start + 2] == 34 {
+    let mut i = start + 3;
+    while i + 2 < n && !(src[i] == 34 && src[i + 1] == 34 && src[i + 2] == 34) {
+      i = i + 1;
+    }
+    if i + 2 >= n {
+      return Result.Err("unterminated triple-quoted string literal");
+    }
+    let mut bytes = Vec[u8] { buf: [], n: 0 };
+    let mut k = start + 3;
+    while k < i {
+      bytes.push(src[k]);
+      k = k + 1;
+    }
+    let mut t = token(TokKind.Str, span(start as u32, (i + 3 - start) as u32));
+    t.text = str_from_bytes(bytes.items(), bytes.len());
+    t.triple = true;
+    return Result.Ok(StrTok { tok: t, end: i + 3 });
+  }
+  // single-line: escapes decode, raw newline/NUL never ride
+  let mut bytes = Vec[u8] { buf: [], n: 0 };
+  let mut i = start + 1;
+  let mut closed = -1;
+  while i < n && closed < 0 {
+    let c = src[i];
+    if c == 34 {
+      closed = i;
+    } else if c == 10 {
+      return Result.Err("raw newline in single-line string literal");
+    } else if c == 0 {
+      break;
+    } else if c == 92 {
+      match scan_escape(src, i + 1, mut bytes) {
+        Result.Ok(next) => { i = next; },
+        Result.Err(e) => { return Result.Err(e); },
+      }
+    } else {
+      bytes.push(c);
+      i = i + 1;
+    }
+  }
+  if closed < 0 {
+    return Result.Err("unterminated string literal");
+  }
+  let mut t = token(TokKind.Str, span(start as u32, (closed + 1 - start) as u32));
+  t.text = str_from_bytes(bytes.items(), bytes.len());
+  return Result.Ok(StrTok { tok: t, end: closed + 1 });
+}
 // scan every class; Refuses with a named message and no partial
 // token stream (slice 3: strings, escapes — still refusing)
 pub fn scan(src: string) -> Result[Vec[Token], string] {
@@ -901,6 +1065,16 @@ pub fn scan(src: string) -> Result[Vec[Token], string] {
     if ch == 32 || ch == 9 || ch == 13 || ch == 10 {
       at = at + 1;
       continue;
+    }
+    if ch == 34 {
+      match scan_string(src, at) {
+        Result.Ok(pair) => {
+          out.push(pair.tok);
+          at = pair.end;
+          continue;
+        },
+        Result.Err(e) => { return Result.Err(e); },
+      }
     }
     if ch == 47 && at + 1 < n && src[at + 1] == 47 {
       while at < n && src[at] != 10 {

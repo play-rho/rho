@@ -297,10 +297,68 @@ test "zero mantissas never underflow (the exponent digits don't count)" {
     Result.Err(e) => { assert(false); },
   }
 }
-test "strings refuse until scan slice 3" {
-  match lex.scan("\"hi\"") {
+test "strings decode the escape set" {
+  match lex.scan("\"a\\nb\\tc\\\\d\\0e\\\"f\\x41g\"") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 1);
+      assert(ts.get(0).get().kind == TokKind.Str);
+      assert(ts.get(0).get().text == "a\nb\tc\\d\x00e\"fAg");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match lex.scan("\"\\u{48}\\u{e9}\\u{20ac}\\u{1F600}\"") {
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().text == "H\u{e9}\u{20ac}\u{1f600}");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // triple-quoted: verbatim, no escapes, marked for fmt replay
+  match lex.scan("\"\"\"a\\nb\"c \"\"\"") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 1);
+      assert(ts.get(0).get().triple);
+      assert(ts.get(0).get().text == "a\\nb\"c ");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // the empty string and the adjacent-quote pair
+  match lex.scan("\"\" \"\"") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 2);
+      assert(ts.get(0).get().text == "");
+      assert(ts.get(1).get().text == "");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "string refusals are named" {
+  match lex.scan("\"\\q\"") {
     Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(true); },
+    Result.Err(e) => { assert(e == "unknown escape '\\q' in string literal"); },
+  }
+  match lex.scan("\"\\xzz\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed \\x escape"); },
+  }
+  match lex.scan("\"\\u{d800}\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "invalid code point in \\u escape"); },
+  }
+  match lex.scan("\"\\u{}\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed \\u escape"); },
+  }
+  match lex.scan("\"\\u{110000}\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "invalid code point in \\u escape"); },
+  }
+  match lex.scan("\"open") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "unterminated string literal"); },
+  }
+  match lex.scan("\"\"\"open") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "unterminated triple-quoted string literal"); },
   }
 }
 test "comments and whitespace never form tokens" {
