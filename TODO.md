@@ -1101,6 +1101,25 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (defect 23 filed — Vec growth of struct-with-string
+  elements traps at scope death): a truncation-fuzz sweep over
+  corpus fixtures through the SELF parser flushed out an emit-side
+  bug that predates tonight's work (verified on the pre-fix-21
+  build): `Vec[T]` where T is a LOCAL struct with a string field,
+  grown past the initial capacity and then released at scope
+  exit, traps with an out-of-bounds memory access (`let mut v =
+  Vec[Tk] { buf: [], n: 0 }; v.push(Tk { kind: 0, text: "x" });
+  ... 5 pushes ...` — ≤4 elements clean, ≥5 traps; Vec[string]
+  and cross-module element structs leak instead of trapping,
+  which is why the corpus and the whole self-hosted front-end
+  never hit it). The make-fill law retains per cell correctly;
+  the corruption rides the growth copy / element-store / family
+  walker interplay — the same walker-engine family as 18b.
+  Repros recorded here; the fix wants a focused session with the
+  emit_str.c element-store paths under lldb. The fuzz harness
+  itself (truncations through parse) becomes a gate leg when 23
+  closes.
+
 - 2026-10-01 (H1.4 DONE — statements, expressions, patterns; the
   parse wave closes): the self-hosted parser now covers the whole
   frozen grammar — the precedence ladder, every postfix and

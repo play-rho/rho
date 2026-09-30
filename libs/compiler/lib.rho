@@ -1076,6 +1076,13 @@ test "g17 renders C's %.17g byte for byte" {
   assert(driver.g17(1e17) == "1e+17");
   assert(driver.g17(99999999999999999.0) == "1e+17");
   assert(driver.g17(0.0) == "0");
+  // the exact-tie and deep-rounding edges: a dyadic with 13 exact
+  // digits, a 55-digit half-even boundary, and 17/19-digit integers
+  assert(driver.g17(3.814697265625e-06) == "3.814697265625e-06");
+  assert(driver.g17(0.500000000000000166533453693773481063544750213623046875)
+         == "0.50000000000000022");
+  assert(driver.g17(12345678901234567.0) == "12345678901234568");
+  assert(driver.g17(1234567890123456789.0) == "1.2345678901234568e+18");
 }
 test "dump-ast renders boot's byte format" {
   let d = driver.dump_ast("t.rho", "fn f(mut x: i32, rest: string...) -> i32 { return 0; }");
