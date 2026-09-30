@@ -9,6 +9,14 @@
 // out: 0
 // out: -0
 // out: 0.33333333333333331
+// out: 4.9406564584124654e-324
+// out: 0.99999999999999989
+// out: 4503599627370495.5
+// out: 1.7976931348623157e308
+// out: 1e-300
+// out: 0.10000000149011612
+// out: 9.9999461011147596e-41
+// out: 16777216.0
 fn main() -> i32 {
   printf("{}\n", 0.1);
   printf("{}\n", 2.5);
@@ -19,5 +27,18 @@ fn main() -> i32 {
   let z = -0.0;
   printf("{}\n", z);
   printf("{}\n", 1.0 / 3.0);
+  // adversarial digits: denormal min, the 17th-digit round-up, the
+  // exact half at 2^52, max f64, deep negative exponents
+  printf("{}\n", 5e-324);
+  printf("{}\n", 0.9999999999999999);
+  printf("{}\n", 4503599627370495.5);
+  printf("{}\n", 1.7976931348623157e308);
+  printf("{}\n", 1e-300);
+  // f32 promotes exactly: the promoted value prints with the same
+  // 17-digit printer — the law that explains the old corpus's
+  // %.9g tails diverging
+  printf("{}\n", 0.1 as f32);
+  printf("{}\n", 1e-40 as f32);
+  printf("{}\n", 16777217.0 as f32);
   return 0;
 }

@@ -376,15 +376,29 @@ static void printf_routing(void) {
              "1e30|4.9406564584124654e-324|\n");
     // f32 promotes; inf/nan via computation (IEEE semantics)
     code = run_prog(
-        "fn main() {\n"
+        "fn main() -> i32 {\n"
         "  let f: f32 = 1.5;\n"
         "  let big: f64 = 1e308;\n"
         "  let z: f64 = 0.0;\n"
         "  printf(\"{} {} {} {}\\n\", f, big * 10.0, z / z, -big * 10.0);\n"
-        "  return;\n"
+        "  return 0;\n"
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 0);
     t_eq_str(out, "1.5 inf nan -inf\n");
+    // f32 promotes EXACTLY: the promoted value rides the 17-digit
+    // printer (not %.9g) — the digit law behind the old corpus's
+    // explained tails; compound /= stays IEEE (never a panic)
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut x = 1.0;\n"
+        "  x /= 0.0;\n"
+        "  printf(\"{}|{}|{}|{}\\n\", x, 0.1 as f32, 1e-40 as f32,\n"
+        "         16777217.0 as f32);\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_eq_str(out,
+             "inf|0.10000000149011612|9.9999461011147596e-41|16777216.0\n");
 }
 
 // The as-matrix over lanes (truncating ints, saturating float->int).

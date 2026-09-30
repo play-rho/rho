@@ -965,6 +965,28 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-09-30 (wip-ftoa audited and retired — nothing to merge): the
+  last unmerged branch from the retired first pass, `wip-ftoa`
+  (kernel float printer), was audited item-by-item against the
+  from-zero master; every fix it carried is either independently
+  re-landed here under the new law or superseded by it: IEEE `/0.0`
+  (incl. compound `/=`) is spec §4 + corpus 012, shift-count masks
+  are emtest-pinned (`1 << 33` = 2, i8/i16 widths), the printer
+  itself is the bignum R/S one (a 25-value adversarial battery —
+  denormal min, the 17th-digit round-ups, the exact half at 2^52,
+  max f64 — verified digit-identical to C %.17g), and its %.9g
+  f32 law is deliberately superseded by f32-promotes-exactly.
+  The audit exposed one genuine gap, now closed: the promote-
+  exactly DIGITS were pinned nowhere (corpus 012's `1.5 + 1.5`
+  cannot discriminate them from %.9g, and this law is the stated
+  reason the old corpus's float tails are "explained") — corpus
+  013 pins `0.1 as f32` → `0.10000000149011612` and friends,
+  corpus 012 pins compound `/=` IEEE, emtest pins both, gate's
+  stale "98/98" fail message fixed. Branch deleted: its tip is an
+  ancestor of backup/first-pass (merge-base = 58aabb3), so the
+  first pass stays preserved complete. selftest 1516, suites
+  100/100.
+
 - 2026-09-30 (S1.4 part 1 — std.json, fixes 12-13): the json
   package (recursive Json enum over []Json and Map; encoder with
   slot-order objects and full string escaping; parser for
