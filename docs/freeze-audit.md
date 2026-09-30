@@ -4,7 +4,7 @@ Written at the freeze: a section-by-section pass of the four law
 documents against the implementation. Every rule either **lands**
 (names its holding suite/corpus case) or is **listed as 0.2.0
 self-host work** — nothing is silently deferred. The gate
-(`tools/gate.sh`) holds all of it: 1511 selftest checks, 93/93
+(`tools/gate.sh`) holds all of it: 1511 selftest checks, 95/95
 suite file tests, wasm-validate over every emitted binary, a
 wasmtime corpus run, the determinism canary, the §11 conformance
 map with no empty rows.

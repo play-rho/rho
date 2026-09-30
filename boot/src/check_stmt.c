@@ -917,8 +917,6 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
 Ty *ck_match(Ck *c, Node *e, Ty *want) {
     Sem *s = sem_of(e);
     Ty *sc = ck_expr(c, e->u.match_.scrutinee, NULL);
-    for (usize i = 0; i < ALEN(e->u.match_.arms); i++)
-        check_binder_laws(c, e->u.match_.arms[i]->u.arm.pat);
     for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
         Node *arm = e->u.match_.arms[i];
         Local *saved = c->cur->locals;
@@ -928,6 +926,9 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
         marker.up = c->cur->locals;
         c->cur->locals = &marker;
         bind_pattern(c, arm->u.arm.pat, sc, NULL);
+        // after binding: a bare identifier naming a variant is now a
+        // variant, so the binder-name law sees the right name sets
+        check_binder_laws(c, arm->u.arm.pat);
         if (arm->u.arm.guard) {
             Ty *gt = ck_expr(c, arm->u.arm.guard, ty_new(TY_BOOL));
             if (gt->kind != TY_BOOL)

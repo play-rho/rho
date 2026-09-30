@@ -36,7 +36,9 @@ ok   file:tests/corpus/090_modules_test.rho
 ok   file:tests/corpus/091_compose_test.rho
 ok   file:tests/corpus/092_multiline_test.rho
 ok   file:tests/diag/arity_test.rho
+ok   file:tests/diag/bare_ctor_arity_test.rho
 ok   file:tests/diag/bare_ctor_infer_test.rho
+ok   file:tests/diag/bare_variant_payload_test.rho
 ok   file:tests/diag/bounds_arity_test.rho
 ok   file:tests/diag/escape_bad_test.rho
 ok   file:tests/diag/exhaustive_test.rho
@@ -91,4 +93,4 @@ ok   file:tests/robust/wide_call_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-93/93 passed
+95/95 passed

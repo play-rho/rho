@@ -31,7 +31,7 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "93/93 passed" /tmp/gate-tests.log || fail "expected 93/93"
+grep -q "95/95 passed" /tmp/gate-tests.log || fail "expected 95/95"
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"

@@ -1,0 +1,6 @@
+// spec: syntax §6.2 — a bare ctor's payload must match its variant
+// expect: variant 'Ok' takes 1 payload(s), got 2
+fn main() -> i32 {
+  let x: Result[i32, string] = Ok(1, 2);
+  return 0;
+}

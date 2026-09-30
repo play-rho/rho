@@ -1,0 +1,10 @@
+// spec: syntax §7 — a bare payload-carrying variant in a pattern
+// must bind its payload
+// expect: variant 'Some' carries a payload — bind it
+fn main() -> i32 {
+  let o: ?i32 = Option.Some(1);
+  match o {
+    Some => { return 1; },
+    None => { return 0; },
+  }
+}

@@ -431,6 +431,19 @@ units), split so no file exceeds 2000 lines.
       **boot is done
       when the gate is green and the conformance map has no empty
       rows.**
+- [ ] **B7.4-fix** Function-body tail values (`type-system.md`
+      §17). `emit_fn` wraps every body in the TCO loop and emits
+      `unreachable` past it on the assumption that "value fns never
+      fall through" — false since the expression-oriented block
+      law: the body's tail **is** the value. `fn f() -> i32 { 5 }`
+      and `fn f() -> Result[..] { Ok(1) }` both emit invalid wasm
+      (wasmtime rejects; the in-process interpreter traps); no
+      suite ends a fn body with a bare tail (all use `return`), so
+      the gate missed it. Fix: when the body has a tail, return it
+      (OP_RETURN after `emit_block_res`); a unit body discards it.
+      Tests: scalar + aggregate + generic + string tails, the unit
+      tail, and a tail bare ctor; wasmtime leg. Found while
+      widening the F1.4 suite.
 
 - 2026-09-30: **B7.5 DONE** in six commits (1a the comparison
   layer — tag-dispatched enum ==, the eq/hash engines with sentinel
@@ -868,6 +881,20 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-09-30 (F1.4-fix — bare-variant edges): the pattern side of
+  bare variants had a hole the freeze hardening left: the binder
+  law ran **before** pattern resolution, so an or-pattern of bare
+  unit variants (`Red | Blue`) was rejected as a name-set
+  mismatch. The law now runs after binding — the bare names are
+  variants by then (a real `Some(v) | None` still errors,
+  correctly). The suite grew to cover the bare-ctor consumer
+  positions (direct argument, struct-literal field), generic user
+  enums (unit + payload), and the refusals (no consumer, wrong
+  arity, payload-carrying variant used bare in a pattern); 95/95.
+  Separately **found and filed, not fixed** (pre-existing, §17): a
+  function body ending in a bare tail expression emits invalid
+  wasm — `fn f() -> i32 { 5 }`, `fn f() -> Result[..] { Result.Ok(1) }`
+  and every such tail trap (see **B7.4-fix**).
 - 2026-09-30 (F1.4 — bare variant constructors): the freeze was
   re-opened for one surface addition, because the self-hosted
   compiler (written in rho) and std carry a lot of `Option.Some` /
@@ -887,7 +914,7 @@ Two 0.2.0 laws up front:
   freeze hardening; its spec text is now tightened to match
   (`syntax.md` §7). specs §6.2/§7/§18 + the §11 map; tests
   lang/bare_variants (extended) + diag/bare_ctor_infer. selftest
-  1511, suites 93/93.
+  1511, suites 95/95.
 - 2026-09-30 (B7.4 done — closures, variadics, TCO): fn values
   are [fnidx, box] pairs; closure bodies emit as wasm fns with the
   capture box as param 0, dispatched through the funcref table after
