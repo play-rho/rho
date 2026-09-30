@@ -16,6 +16,8 @@ use runner;
 use lex.TokKind;
 use lex.Span;
 use lex.Token;
+use lex.ScanOut;
+use lex.Comment;
 use check.Ty;
 use ir.Val;
 use driver.Cli;
@@ -161,7 +163,8 @@ test "collection is name-sorted" {
 test "the scanner resolves keywords against identifiers" {
   match lex.scan("fn let main") {
     Result.Ok(ts) => {
-      assert(ts.len() == 3);
+      assert(ts.len() == 4);
+      assert(ts.get(3).get().kind == TokKind.Eof);
       assert(ts.get(0).get().kind == TokKind.Fn);
       assert(ts.get(1).get().kind == TokKind.Let);
       assert(ts.get(2).get().kind == TokKind.Ident);
@@ -173,7 +176,7 @@ test "the scanner resolves keywords against identifiers" {
 test "the scanner takes the longest punctuation match" {
   match lex.scan("<<= >>= .. ... == != => && |=") {
     Result.Ok(ts) => {
-      assert(ts.len() == 9);
+      assert(ts.len() == 10);
       assert(ts.get(0).get().kind == TokKind.ShlEq);
       assert(ts.get(1).get().kind == TokKind.ShrEq);
       assert(ts.get(2).get().kind == TokKind.DotDot);
@@ -238,7 +241,7 @@ test "floats scan with boot's shapes" {
   // after it is not a float (1. is Int Dot)
   match lex.scan("1.5 1e5 2E+8 1.5e-3 1_0.5 3.0e0 1. .5") {
     Result.Ok(ts) => {
-      assert(ts.len() == 10);
+      assert(ts.len() == 11);
       assert(ts.get(0).get().kind == TokKind.Float);
       assert(ts.get(1).get().kind == TokKind.Float);
       assert(ts.get(2).get().kind == TokKind.Float);
@@ -289,7 +292,7 @@ test "float values round correctly (half-even on the exact value)" {
 test "zero mantissas never underflow (the exponent digits don't count)" {
   match lex.scan("0e1 0.0e5 0e0 0e-1 0.000e999") {
     Result.Ok(ts) => {
-      assert(ts.len() == 5);
+      assert(ts.len() == 6);
       assert(ts.get(0).get().kind == TokKind.Float);
       assert(ts.get(0).get().fval == 0.0);
       assert(ts.get(4).get().fval == 0.0);
@@ -300,7 +303,7 @@ test "zero mantissas never underflow (the exponent digits don't count)" {
 test "strings decode the escape set" {
   match lex.scan("\"a\\nb\\tc\\\\d\\0e\\\"f\\x41g\"") {
     Result.Ok(ts) => {
-      assert(ts.len() == 1);
+      assert(ts.len() == 2);
       assert(ts.get(0).get().kind == TokKind.Str);
       assert(ts.get(0).get().text == "a\nb\tc\\d\x00e\"fAg");
     },
@@ -315,7 +318,7 @@ test "strings decode the escape set" {
   // triple-quoted: verbatim, no escapes, marked for fmt replay
   match lex.scan("\"\"\"a\\nb\"c \"\"\"") {
     Result.Ok(ts) => {
-      assert(ts.len() == 1);
+      assert(ts.len() == 2);
       assert(ts.get(0).get().triple);
       assert(ts.get(0).get().text == "a\\nb\"c ");
     },
@@ -324,7 +327,7 @@ test "strings decode the escape set" {
   // the empty string and the adjacent-quote pair
   match lex.scan("\"\" \"\"") {
     Result.Ok(ts) => {
-      assert(ts.len() == 2);
+      assert(ts.len() == 3);
       assert(ts.get(0).get().text == "");
       assert(ts.get(1).get().text == "");
     },
@@ -364,12 +367,57 @@ test "string refusals are named" {
 test "comments and whitespace never form tokens" {
   match lex.scan("let x = 1; // the binding\nreturn x") {
     Result.Ok(ts) => {
-      assert(ts.len() == 7);
+      assert(ts.len() == 8);
       assert(ts.get(0).get().kind == TokKind.Let);
       assert(ts.get(5).get().kind == TokKind.Return);
       assert(ts.get(6).get().kind == TokKind.Ident);
     },
     Result.Err(e) => { assert(false); },
+  }
+}
+test "comments ride the side-table, never the stream" {
+  match lex.scan_full("x // first\ny // second one\n\nz") {
+    Result.Ok(o) => {
+      assert(o.toks.len() == 4);
+      assert(o.comments.len() == 2);
+      assert(o.comments.get(0).get().line == 1);
+      assert(o.comments.get(0).get().off == 2);
+      assert(o.comments.get(0).get().len == 8);
+      assert(o.comments.get(1).get().line == 2);
+      assert(o.comments.get(1).get().off == 13);
+      assert(o.comments.get(1).get().len == 13);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // a multi-line triple advances the line counter under a comment
+  match lex.scan_full("\"\"\"a\nb\nc\"\"\" // tail") {
+    Result.Ok(o) => {
+      assert(o.comments.len() == 1);
+      assert(o.comments.get(0).get().line == 3);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // an embedded NUL ends the stream early (boot's peek reads 0)
+  match lex.scan_full("let a\x00let b") {
+    Result.Ok(o) => {
+      assert(o.toks.len() == 3);
+      assert(o.toks.get(2).get().kind == TokKind.Eof);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "stray characters refuse in boot's three forms" {
+  match lex.scan("$") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "stray character '$'"); },
+  }
+  match lex.scan("\r") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "stray character (byte 0x0d)"); },
+  }
+  match lex.scan("\xc3\xa9") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "stray character '\xc3\xa9'"); },
   }
 }
 test "the filter is exact; empty matches everything" {

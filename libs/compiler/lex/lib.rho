@@ -1054,15 +1054,36 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
   t.text = str_from_bytes(bytes.items(), bytes.len());
   return Result.Ok(StrTok { tok: t, end: closed + 1 });
 }
-// scan every class; Refuses with a named message and no partial
-// token stream (slice 3: strings, escapes — still refusing)
-pub fn scan(src: string) -> Result[Vec[Token], string] {
+// a comment: byte span [off, off+len) into the source text,
+// starting at '//', excluding the newline; line is 1-based.
+// Comments never form tokens — fmt replays them from this table.
+pub struct Comment {
+  line: u32,
+  off: u32,
+  len: u32,
+}
+pub struct ScanOut {
+  toks: Vec[Token],
+  comments: Vec[Comment],
+}
+// the stream ends at eof: an Eof token terminates it (an embedded
+// NUL byte ends it early, exactly as boot's C-string peek does)
+pub fn scan_full(src: string) -> Result[ScanOut, string] {
   let mut out = Vec[Token] { buf: [], n: 0 };
+  let mut cms = Vec[Comment] { buf: [], n: 0 };
   let mut at = 0;
+  let mut line: u32 = 1;
   let n = len(src) as i32;
   while at < n {
     let ch = src[at];
-    if ch == 32 || ch == 9 || ch == 13 || ch == 10 {
+    if ch == 0 {
+      out.push(token(TokKind.Eof, span(at as u32, 0)));
+      return Result.Ok(ScanOut { toks: out, comments: cms });
+    }
+    if ch == 32 || ch == 9 || ch == 10 {
+      if ch == 10 {
+        line = line + 1;
+      }
       at = at + 1;
       continue;
     }
@@ -1070,6 +1091,14 @@ pub fn scan(src: string) -> Result[Vec[Token], string] {
       match scan_string(src, at) {
         Result.Ok(pair) => {
           out.push(pair.tok);
+          // verbatim triples may ride newlines — count them
+          let mut si = at;
+          while si < pair.end {
+            if src[si] == 10 {
+              line = line + 1;
+            }
+            si = si + 1;
+          }
           at = pair.end;
           continue;
         },
@@ -1077,9 +1106,14 @@ pub fn scan(src: string) -> Result[Vec[Token], string] {
       }
     }
     if ch == 47 && at + 1 < n && src[at + 1] == 47 {
-      while at < n && src[at] != 10 {
+      // a comment: side-table entry, never a token (the trailing
+      // newline rides the whitespace step, which counts the line)
+      let coff = at;
+      let cline = line;
+      while at < n && src[at] != 10 && src[at] != 0 {
         at = at + 1;
       }
+      cms.push(Comment { line: cline, off: coff as u32, len: (at - coff) as u32 });
       continue;
     }
     if is_ident_start(ch) {
@@ -1252,8 +1286,27 @@ pub fn scan(src: string) -> Result[Vec[Token], string] {
         at = at + p.len;
         continue;
       },
-      Option.None => { return Result.Err("stray character (byte " + format("{}", at) + ")"); },
+      Option.None => {
+        if ch >= 128 {
+          let mut send = at + 1;
+          while send < n && src[send] >= 128 && src[send] < 192 {
+            send = send + 1;
+          }
+          return Result.Err("stray character '" + src[at..send] + "'");
+        }
+        if ch >= 32 && ch < 127 {
+          return Result.Err("stray character '" + one_byte_str(ch) + "'");
+        }
+        return Result.Err("stray character (byte 0x" + format("{:02x}", ch) + ")");
+      },
     }
   }
-  return Result.Ok(out);
+  out.push(token(TokKind.Eof, span(n as u32, 0)));
+  return Result.Ok(ScanOut { toks: out, comments: cms });
+}
+pub fn scan(src: string) -> Result[Vec[Token], string] {
+  match scan_full(src) {
+    Result.Ok(o) => { return Result.Ok(o.toks); },
+    Result.Err(e) => { return Result.Err(e); },
+  }
 }
