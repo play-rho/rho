@@ -777,23 +777,38 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
         // fd_read(fd, iovs, iovs_len, nread_ptr) -> errno (std.io)
         if (strcmp(imp->name, "fd_read") == 0 && nargs == 4) {
             u64 got = 0;
+            u32 err = 0;
             for (u64 i = 0; i < args[2]; i++) {
                 u64 iovec = args[1] + i * 8;
-                if (iovec + 8 > (u64)x->mem_pages * 65536ULL) return 8;
+                if (iovec + 8 > (u64)x->mem_pages * 65536ULL) {
+                    err = 8;
+                    break;
+                }
                 u32 ptr, len;
                 memcpy(&ptr, x->mem + iovec, 4);
                 memcpy(&len, x->mem + iovec + 4, 4);
-                if ((u64)ptr + len > (u64)x->mem_pages * 65536ULL)
-                    return 8;
+                if ((u64)ptr + len > (u64)x->mem_pages * 65536ULL) {
+                    err = 8;
+                    break;
+                }
                 ssize_t n = read((int)args[0], x->mem + ptr, len);
-                if (n < 0) return 8;
+                if (n < 0) {
+                    err = 8;   // e.g. EISDIR: read on a directory fd
+                    break;
+                }
                 memcpy(x->mem + iovec, &ptr, 4);   // iov update unused
                 got += (u64)n;
                 if ((usize)n < len) break;
             }
+            // nread is written even on error (got may be 0) — the
+            // kernel tail drops the errno and folds to n = 0, and a
+            // stale scratch cell would fake a count
             if (args[3] + 4 <= (u64)x->mem_pages * 65536ULL)
                 memcpy(x->mem + args[3], &got, 4);
-            *result = 0;
+            // every exit sets the errno result — a raw `return 8`
+            // leaves the import's result lane unset and the caller's
+            // stack underflows (defect 24)
+            *result = err;
             *has_result = true;
             return true;
         }

@@ -3,6 +3,7 @@
 // out: wrote 17
 // out: alpha beta gamma
 // out: missing
+// out: dir=0
 use std.io;
 fn main() -> i32 {
   let text = "alpha beta gamma";
@@ -20,6 +21,13 @@ fn main() -> i32 {
   match miss {
     Result.Ok(got) => { printf("unexpected\n"); },
     Result.Err(e) => { printf("missing\n"); },
+  }
+  // reading a directory is defined: the errno folds to n = 0, so
+  // the read yields an empty file — never a trap (defect 24)
+  let dir = io.read_file(".");
+  match dir {
+    Result.Ok(got) => { printf("dir={}\n", len(got) as i32); },
+    Result.Err(e) => { printf("dir failed\n"); return 1; },
   }
   return 0;
 }

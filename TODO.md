@@ -1101,6 +1101,21 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (fix 24 — the fd_read host trapped instead of
+  erroring): reading a DIRECTORY through std.io crashed with a raw
+  `wasm trap: stack underflow` — on macOS open(dir, O_RDONLY)
+  succeeds, read() then fails EISDIR, and the in-process host's
+  fd_read handler took its error paths with a bare `return 8`
+  that never set *result/*has_result: the import pushed no result
+  lane, and k.io_read's DROP after the call popped the wrong slot.
+  Every fd_read exit now sets the errno result, and nread is
+  written even on error (got stays 0) so the documented
+  errno-folds-to-n=0 law holds without reading a stale scratch
+  cell. read_file(dir) is therefore defined as Ok(empty) — same
+  fold wasmtime applies; tests/std/io pins it (read_file(".")
+  → len 0). Found while designing the self loader's path probes
+  (H1.5).
+
 - 2026-10-01 (fuzz leg — defect 23's truncation sweep, made
   permanent): gate leg 12 (tools/fuzzleg.sh) truncates every corpus
   fixture at a deterministic 12-rung byte ladder (407 truncations
