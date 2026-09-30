@@ -1019,6 +1019,12 @@ Two 0.2.0 laws up front:
       checker — the ladder here resolves module-level names.
 - [ ] **H1.7** `check` II — types (B4.2 scope), ported cases,
       `--dump-types` parity.
+      Slices 1-3 landed 2026-10-01 (the B4.2 battery ports whole —
+      literals/fit, same-type, as, §17 value laws, calls, methods/
+      fields, variant ctors, the Eq/hash walks, make/Q-channel —
+      86/86 with the B4.3/B4.4 waves); the ROW stays open for its
+      exit criterion: --dump-types byte-parity (driver.dump_types
+      over whole-graph checking + the parity leg).
 - [x] **H1.8** `check` III — mut view, captures, `?`, match laws
       (B4.3 scope), ported cases.
       Landed 2026-10-01, two slices: (1) match/patterns/binders/
