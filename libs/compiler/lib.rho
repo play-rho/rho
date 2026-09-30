@@ -1990,7 +1990,7 @@ test "patterns bind at the scrutinee's type; nested shadowing is legal" {
   }
   match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A => 0, }; return; }") {
     Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "not exhaustive")); },
+    Result.Err(e) => { assert(str_contains(e, "variant 'B' uncovered")); },
   }
   match check.check_src("fn main() { let n = 5; let r = match n { _ => 0, }; return; }") {
     Result.Ok(ck) => {},
@@ -2007,5 +2007,91 @@ test "patterns bind at the scrutinee's type; nested shadowing is legal" {
   match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A => 1, E.B => \"s\", }; return; }") {
     Result.Ok(ck) => { assert(false); },
     Result.Err(e) => { assert(str_contains(e, "arms must unify")); },
+  }
+}
+
+// ---- H1.8 slice 2: the mut view law, marker pairing, captures --------------------------
+
+test "stores go through mut handles" {
+  match check.check_src("struct Pt { x: i32 }\nfn Pt.set(mut self, v: i32) { self.x = v; return; }\nfn app(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut p = Pt { x: 1 }; p.x = 2; p.set(3); let mut v = [1, 2]; v[1] = 9; let mut q = p; q = p; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; p.x = 2; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "requires a mut binding")); },
+  }
+  match check.check_src("struct Pt { x: i32 }\nfn Pt.set(mut self) { return; }\nfn main() { let p = Pt { x: 1 }; p.set(); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "takes a mut receiver")); },
+  }
+  match check.check_src("fn main() { let x = 1; x = 2; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "requires a mut binding")); },
+  }
+  match check.check_src("fn f(mut x: i32) { return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "handles-only")); },
+  }
+  match check.check_src("enum E { A }\nfn E.bump(mut self) { return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "handle owner")); },
+  }
+}
+
+test "mut argument markers pair with mut params" {
+  match check.check_src("struct Pt { x: i32 }\nfn Pt.set(mut self, v: i32) { self.x = v; return; }\nfn take(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut p = Pt { x: 1 }; p.set(2); let mut v = [1]; take(mut v); return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn take(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut v = [1]; take(v); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "no overload of 'take' matches")); },
+  }
+  match check.check_src("fn take(s: []i32) { return; }\nfn main() { let mut v = [1]; take(mut v); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "no overload of 'take' matches")); },
+  }
+}
+
+test "closures capture anything but mut values" {
+  match check.check_src("struct Pt { x: i32 }\nfn main() { let a = 1; let s = \"txt\"; let mut p = Pt { x: 1 }; let f = fn() -> i32 { p.x }; let g = fn() -> i32 { a }; let h = fn() -> string { s }; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn main() { let mut n = 1; let f = fn() -> i32 { n }; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "cannot capture the mut value binding")); },
+  }
+}
+
+test "exhaustiveness messages name what is missing" {
+  match check.check_src("enum E { A, B(i32), C { x: u32 } }\nstruct Pt { x: i32, s: string }\nfn f(e: E, p: Pt, n: i32, b: bool) -> i32 { let a = match e { E.A => 0, E.B(v) => v, E.C { x } => x as i32, }; let b2 = match b { true => 1, false => 0, }; let c = match n { 0 => a, _ => b2, }; let d = match p { _ => c, }; return d; }\nfn g(p: Pt) -> i32 { return match p { Pt { x: x, s: _ } => x, }; }\nfn main() { return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("enum E { A, B }\nfn f(e: E) -> i32 { return match e { E.A => 0, }; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "variant 'B' uncovered")); },
+  }
+  match check.check_src("fn f(n: i32) -> i32 { return match n { 0 => 0, 1 => 1, }; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "needs a '_' arm")); },
+  }
+  match check.check_src("fn f(n: i32) -> i32 { return match n { _ if n > 0 => 0, _ => 1, }; }\nfn main() { return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn f(b: bool) -> i32 { return match b { true => 0, }; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "both 'true' and 'false'")); },
+  }
+  match check.check_src("struct Pt { x: i32, y: i32 }\nfn f(p: Pt) -> i32 { return match p { Pt { x: a, y: a } => a, }; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "declared twice in this scope")); },
+  }
+  match check.check_src("enum E { A(i32), B(i32, i32) }\nfn f(e: E) -> i32 { return match e { E.A(v) | E.B(v, w) => v, }; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "same names")); },
   }
 }

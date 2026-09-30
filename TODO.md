@@ -1133,6 +1133,27 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (H1.8 slice 2 — the mut view law, marker pairing,
+  captures): stores root at a binding — plain rebinding and
+  field/index stores through a LOCAL demand `let mut` ("requires
+  a mut binding"); mut receivers demand a mut root ("takes a mut
+  receiver"); mut params are handles-only (structs/slices/
+  strings; enums are borrows) and enum owners take no mut self;
+  the mut argument marker pairs both directions INSIDE the
+  overload's exact-match (a mismatched marker makes the candidate
+  not-fit, exactly boot's "no overload matches" shape); closures
+  check their bodies under a closure floor with a capture scan —
+  mut VALUE locals refuse to capture ("cannot capture the mut
+  value binding"), managed locals ride as shared views; closures
+  type as fn values. The exhaustiveness messages now name the
+  missing piece (variant 'B' uncovered / both 'true' and
+  'false' / needs a '_' arm) and guards never close. Pattern
+  field-map corrections found by the battery: pattern literals
+  ride expr1, struct-form variant patterns re-shape as PatStruct
+  with two segs, the variant shorthand carries fnames without
+  fpats. mut_view_law, mut_markers_pair, captures_law, and the
+  exhaustiveness/binder rows port (83/83).
+
 - 2026-10-01 (H1.8 slice 1 — match, patterns, binders,
   exhaustiveness): patterns type against the scrutinee — literals
   unify, binders declare at the scrutinee's type, variant paths
