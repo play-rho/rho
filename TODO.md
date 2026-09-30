@@ -866,6 +866,17 @@ Two 0.2.0 laws up front:
       blocks green under the boot-built binary.
 - [ ] **H1.2** `lex` (B1.1/B1.2 behavior scope): ported token-fixture
       + diag batteries; `--dump-tokens` byte-parity vs boot.
+      SLICE 1 landed 2026-09-30 (commit 255867b): the scanner over
+      the frozen model — keyword table + identifiers, every
+      punctuation lexeme longest-match-first, integer literals
+      with hex/bin/underscore placement/u64 ceiling, comments and
+      whitespace skipping, named refusals (misplaced '_', binary
+      malformedness, identifier-adjacency, float shapes pending
+      slice 2). 23 white-box blocks green. REMAINS: float literal
+      scanning (digits '.' digits [exponent], the fit law), the
+      string escape set and triple-quoted verbatim form, the
+      comment side-table (line + span, fmt's replay source), and
+      the --dump-tokens byte-parity harness over the fixtures.
 - [ ] **H1.3** `parse` — declarations (B2.1 scope), ported battery,
       `--dump-ast` byte-parity.
 - [ ] **H1.4** `parse` — statements & expressions (B2.2 scope),
