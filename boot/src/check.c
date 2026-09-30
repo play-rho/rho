@@ -42,6 +42,60 @@ Sem *sem_set(Node *n, Ty *ty) {
     return s;
 }
 
+// The enum recursion law: a variant payload may not embed its own
+// enum (transitively, through other enums' payloads) WITHOUT an
+// indirection — slices, weak views, and struct references box the
+// recursion; a direct payload would need an unbounded flat lane
+// row, and the layout fixpoint diverges. Refused here with the
+// cycle named; the emitter keeps its own in-progress guard so a
+// check-order escape can never segfault.
+static bool enum_payload_cycles(Ck *c, Node *decl, Node **stack,
+                                usize nstack, Ty *t, Span sp) {
+    if (!t) return false;
+    if (t->kind == TY_SLICE || t->kind == TY_WEAK) return false;
+    if (t->kind != TY_APP || !t->u.app.name.id) return false;
+    TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+    if (!ts) return false;
+    if (ts->decl->kind == ND_STRUCT) return false;   // a reference
+    if (ts->decl->kind != ND_ENUM) return false;
+    for (usize i = 0; i < nstack; i++)
+        if (stack[i] == ts->decl) {
+            diag_err(sp, "enum '%s' embeds itself without "
+                     "indirection (ride a slice, a weak view, or a "
+                     "struct reference)",
+                     sym_str(ts->decl->u.enum_.name));
+            return true;
+        }
+    Node **next = NULL;
+    for (usize i = 0; i < nstack; i++) APUSH(next, stack[i]);
+    APUSH(next, ts->decl);
+    bool bad = false;
+    for (usize v = 0; v < ALEN(ts->decl->u.enum_.variants); v++) {
+        VariantDef *vd = &ts->decl->u.enum_.variants[v];
+        for (usize k = 0; k < ALEN(vd->tuple_tys); k++)
+            bad |= enum_payload_cycles(c, decl, next, ALEN(next),
+                                       vd->tuple_tys[k], sp);
+        for (usize k = 0; k < ALEN(vd->fields); k++)
+            bad |= enum_payload_cycles(c, decl, next, ALEN(next),
+                                       vd->fields[k].ty, sp);
+    }
+    return bad;
+}
+
+void ck_enum_cycles(Ck *c, Node *d) {
+    Node **stack = NULL;
+    APUSH(stack, d);
+    for (usize v = 0; v < ALEN(d->u.enum_.variants); v++) {
+        VariantDef *vd = &d->u.enum_.variants[v];
+        for (usize k = 0; k < ALEN(vd->tuple_tys); k++)
+            enum_payload_cycles(c, d, stack, ALEN(stack),
+                                vd->tuple_tys[k], d->span);
+        for (usize k = 0; k < ALEN(vd->fields); k++)
+            enum_payload_cycles(c, d, stack, ALEN(stack),
+                                vd->fields[k].ty, d->span);
+    }
+}
+
 // ---- test wrappers (B8.2) -------------------------------------------------------
 //
 // One synthesized unit FnNode per test decl: the body's checking
@@ -619,6 +673,7 @@ static void check_module_annotations(Ck *c, Module *m) {
                     check_annotation(c, d, vd->fields[k].ty);
             }
             g_tvars_for = NULL;
+            ck_enum_cycles(c, d);
             break;
         default:
             break;

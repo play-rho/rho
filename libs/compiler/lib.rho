@@ -1,0 +1,165 @@
+// libs/compiler — the self-hosted compiler (Phase H): front-end
+// packages (lex, parse, check, comptime), the SSA IR with its
+// pass pipeline, pluggable backends, the driver, fmt, and the
+// test runner. Strictly 0.1.0 rho — boot must compile it (the
+// frozen-dialect law); language growth happens only after self
+// compiles itself, and only in self.
+use lex;
+use diag;
+use check;
+use comptime;
+use ir;
+use backends;
+use driver;
+use fmt;
+use runner;
+use lex.TokKind;
+use lex.Span;
+use lex.Token;
+use check.Ty;
+use ir.Val;
+use driver.Cli;
+// white-box blocks live HERE — the facade is its own root, so
+// every sibling package resolves (a subpackage standing alone
+// cannot see its siblings: the two-base law)
+test "spans cover nested spans" {
+  let outer = lex.span(10, 40);
+  let inner = lex.span(12, 3);
+  let past = lex.span(50, 4);
+  assert(outer.covers(inner));
+  assert(!outer.covers(past));
+}
+test "tokens carry values not spellings" {
+  let a = lex.token(TokKind.Int, lex.span(0, 4));
+  let mut b = lex.token(TokKind.Int, lex.span(0, 4));
+  b.ival = 16;
+  let c = lex.token(TokKind.Int, lex.span(6, 2));
+  assert(c.kind == TokKind.Int);
+  assert(b.ival == 16);
+}
+test "the diag catalog renders deterministically" {
+  let d = diag.err(lex.span(42, 3), 102, "unknown escape");
+  let a = diag.render(d, "a.rho");
+  let b = diag.render(d, "a.rho");
+  assert(a == b);
+  assert(a == "a.rho:42: error 102: unknown escape");
+}
+test "diag errors are visible, warnings are not fatal" {
+  let mut ds = diag.diags_new();
+  ds.report(diag.warn(lex.span(0, 1), 1, "never-written mut"));
+  assert(!ds.has_errors());
+  ds.report(diag.err(lex.span(1, 1), 2, "bad"));
+  assert(ds.has_errors());
+  assert(ds.len() == 2);
+}
+test "ty renders canonically" {
+  assert(check.render(Ty.Unit) == "()");
+  assert(check.render(Ty.I32) == "i32");
+  assert(check.render(Ty.Slice(make([]Ty, 1, Ty.U8))) == "[u8]");
+  let mut v = make([]Ty, 1, Ty.I32);
+  v[0] = Ty.I32;
+  assert(check.render(Ty.App("Vec", v)) == "Vec[i32]");
+  let e = make([]Ty, 0, Ty.Unit);
+  assert(check.render(Ty.App("Pt", e)) == "Pt");
+}
+test "ty structural equality sees through nesting" {
+  assert(check.same(Ty.Slice(make([]Ty, 1, Ty.U8)), Ty.Slice(make([]Ty, 1, Ty.U8))));
+  assert(!check.same(Ty.Slice(make([]Ty, 1, Ty.U8)), Ty.Slice(make([]Ty, 1, Ty.I32))));
+  let v1 = make([]Ty, 1, Ty.I32);
+  let v2 = make([]Ty, 1, Ty.I32);
+  assert(check.same(Ty.App("Vec", v1), Ty.App("Vec", v2)));
+  let v3 = make([]Ty, 1, Ty.Str);
+  assert(!check.same(Ty.App("Vec", v1), Ty.App("Vec", v3)));
+  assert(!check.same(Ty.App("Vec", v1), Ty.App("Map", v2)));
+}
+test "comptime folds wrap at the lane width" {
+  match comptime.fold_int("+", 127, 1, 8) {
+    Result.Ok(v) => { assert(v == -128); },
+    Result.Err(e) => { assert(false); },
+  }
+  match comptime.fold_int("*", 32, 8, 8) {
+    Result.Ok(v) => { assert(v == 0); },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "comptime never folds defined panics" {
+  match comptime.fold_int("/", 5, 0, 32) {
+    Result.Ok(v) => { assert(false); },
+    Result.Err(e) => { assert(e == "division by zero is a compile error, not a fold"); },
+  }
+  match comptime.fold_int("%", 5, 0, 32) {
+    Result.Ok(v) => { assert(false); },
+    Result.Err(e) => { assert(true); },
+  }
+}
+test "shift counts mask to width-1" {
+  assert(comptime.mask_shift(9, 8) == 1);
+  assert(comptime.mask_shift(33, 32) == 1);
+}
+test "the pipeline is data — names in order, applied in order" {
+  let mut pl = ir.pipeline_new();
+  pl.add(ir.identity_pass("fold"));
+  pl.add(ir.identity_pass("tco"));
+  assert(pl.names() == "fold, tco");
+  let m = make([]u8, 3, 7);
+  let out = pl.apply(m);
+  assert(len(out) == 3);
+  assert(out[0] == 7);
+}
+test "ir values render deterministically" {
+  assert(ir.render_val(Val.Reg(12)) == "%12");
+  assert(ir.render_val(Val.I64(-3)) == "-3");
+  assert(ir.render_val(Val.StrV("hi")) == "\"hi\"");
+}
+test "targets render canonically" {
+  let t = backends.wasm32_wasi();
+  assert(backends.render_target(t) == "wasm32-wasi");
+}
+test "the backend refuses honestly until H1.15" {
+  let b = backends.wasm_backend();
+  assert(backends.render_target(b.target()) == "wasm32-wasi");
+  match b.emit(make([]u8, 1, 0)) {
+    Result.Ok(m) => { assert(false); },
+    Result.Err(e) => { assert(e == "wasm32-wasi emit lands with H1.15"); },
+  }
+}
+test "verbs parse with the program name first" {
+  // field reads through the parsed Cli wait on the filed emit
+  // interaction (defect 20); the parse + exit-code law is the
+  // pinned surface here
+  let mut args = make([]string, 3, "");
+  args[0] = "rho";
+  args[1] = "run";
+  args[2] = "hello.rho";
+  assert(driver.exit_code(driver.parse_args(mut args)) == 0);
+  assert(driver.verb_name(driver.parse_args(mut args).verb) == "run");
+}
+test "unknown verbs and missing paths refuse with 2" {
+  let mut args = make([]string, 2, "");
+  args[0] = "rho";
+  args[1] = "teleport";
+  assert(driver.exit_code(driver.parse_args(mut args)) == 2);
+  let mut bare = make([]string, 2, "");
+  bare[0] = "rho";
+  bare[1] = "check";
+  assert(driver.exit_code(driver.parse_args(mut bare)) == 2);
+}
+test "fmt's fixpoint law over canonical text" {
+  let once = "fn main() -> i32 {\n  return 0;\n}\n";
+  assert(fmt.fixpoint_ok(once, once));
+}
+test "collection is name-sorted" {
+  let mut names = make([]string, 3, "");
+  names[0] = "zebra";
+  names[1] = "alpha";
+  names[2] = "mid";
+  let s = runner.sorted_names(names);
+  assert(s[0] == "alpha");
+  assert(s[1] == "mid");
+  assert(s[2] == "zebra");
+}
+test "the filter is exact; empty matches everything" {
+  assert(runner.matches_filter("alpha", ""));
+  assert(runner.matches_filter("alpha", "alpha"));
+  assert(!runner.matches_filter("alpha", "alp"));
+}

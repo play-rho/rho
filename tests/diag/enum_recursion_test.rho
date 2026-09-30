@@ -1,0 +1,11 @@
+// spec: type-system §3 — an enum variant payload may not embed its
+// own enum without indirection (a slice, a weak view, or a struct
+// reference); the flat lane row would be unbounded
+// expect: embeds itself without indirection
+enum T {
+  A,
+  Sl(T),
+}
+fn main() -> i32 {
+  return 0;
+}

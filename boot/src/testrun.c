@@ -512,7 +512,34 @@ static double now_s(void) {
 
 // Run one case in a forked child under the wall cap. Returns 0 on
 // pass; fills `why` on failure.
+// debug path: run the child's logic in-process (RHO_TEST_NOFORK)
+// so a crash lands under the debugger
+static void run_case_child(const TCase *tc, int vfd);
+
+static int run_case_inproc(const TCase *tc, char *why, usize cap) {
+    int scratch[2];
+    if (pipe(scratch) != 0) return 1;
+    run_case_child(tc, scratch[1]);
+    char line[REASON_CAP + 8];
+    ssize_t got = read(scratch[0], line, sizeof line - 1);
+    close(scratch[0]);
+    close(scratch[1]);
+    line[got > 0 ? got : 0] = 0;
+    if (got <= 0 || line[0] != 'O' || line[1] != 'K') {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        const char *reason = line[0] == 'N' && line[1] == 'O'
+                             ? line + 3 : line;
+        if (!reason[0]) reason = "no verdict from the case";
+        snprintf(why, cap, "%s", reason);
+        return 1;
+    }
+    return 0;
+}
+
 static int run_case_forked(const TCase *tc, char *why, usize cap) {
+    if (getenv("RHO_TEST_NOFORK"))
+        return run_case_inproc(tc, why, cap);
     fflush(stdout);
     fflush(stderr);
     int pfd[2];

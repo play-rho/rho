@@ -2012,6 +2012,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     em.anchors = map_new();
     em.layouts = map_new();
     em.elayouts = map_new();
+    em.elayouts_inflight = map_new();
     em.closure_idx = map_new();
     em.closure_walker = map_new();
     em.closure_fnidx = map_new();

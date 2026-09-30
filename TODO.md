@@ -991,6 +991,31 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-09-30 (H1.1 — the self-hosted skeleton, fix 19): the
+  libs/compiler package tree (nine packages behind the facade,
+  strictly 0.1.0 rho) with the token/type/diag/comptime/pipeline/
+  backend/verb/runner models and 18 green white-box blocks.
+  Writing it found (19): a variant payload embedding its own enum
+  DIRECTLY (`enum T { Sl(T) }` — not through a slice/weak/struct
+  ref) sent the emitter's layout fixpoint into infinite recursion
+  (elayout_of re-entered itself before caching; a stack overflow
+  inside printf's locale machinery was the visible crash, and it
+  took the whole test child down). The checker now enforces the
+  recursion law — "embeds itself without indirection (ride a
+  slice, a weak view, or a struct reference)" — as a named
+  diagnostic (transitive, across enums), and elayout_of carries an
+  in-progress guard so no check-order escape can ever segfault the
+  emitter; tests/diag/enum_recursion_test.rho pins the refusal.
+  Also filed while landing the skeleton: (18) named fn references
+  as VALUES do not emit (`let f = idf; f(x)`, fn-typed args, and
+  fn-typed struct fields all die "emit: unresolvable name" —
+  capture-free fn values should push [fnidx, 0]; load-bearing for
+  H1.13/H1.14's pass functions). The test runner gained a
+  RHO_TEST_NOFORK env escape (in-process case execution for
+  debugger work). Gate grows the libs tree into legs 4/5 (fmt
+  fixpoint over every package file; wasm-validate over the facade
+  build). selftest 1543, suites 104/104, gate green.
+
 - 2026-09-30 (S1.5 — std.wasm, fixes 15-17): the wasm binary
   package (LEB128, section skeleton, module round-trips pinned
   byte-identical against a committed boot module with -g names;

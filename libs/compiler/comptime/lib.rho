@@ -1,0 +1,58 @@
+// compiler.comptime — compile-time folding (H1.1 skeleton; the
+// fixpoint engine and --set ride H1.10). The fold laws here are
+// the ones the pass-envelope law pins: a fold that would delete a
+// DEFINED panic refuses — div-by-zero and MIN/-1 at comptime are
+// compile errors, never folded traps. Integer wrap keeps the
+// lane's width (passed in by the caller; the parser owns widths).
+pub fn fold_int(op: string, a: i64, b: i64, width_bits: i32) -> Result[i64, string] {
+  if op == "+" {
+    return Result.Ok(wrap(a + b, width_bits));
+  }
+  if op == "-" {
+    return Result.Ok(wrap(a - b, width_bits));
+  }
+  if op == "*" {
+    return Result.Ok(wrap(a * b, width_bits));
+  }
+  if op == "/" {
+    if b == 0 {
+      return Result.Err("division by zero is a compile error, not a fold");
+    }
+    if a == -9223372036854775808 && b == -1 {
+      return Result.Err("MIN / -1 is a compile error, not a fold");
+    }
+    return Result.Ok(a / b);
+  }
+  if op == "%" {
+    if b == 0 {
+      return Result.Err("modulo by zero is a compile error, not a fold");
+    }
+    if a == -9223372036854775808 && b == -1 {
+      return Result.Err("MIN % -1 is a compile error, not a fold");
+    }
+    return Result.Ok(a % b);
+  }
+  return Result.Err("unknown integer fold '" + op + "'");
+}
+// two's-complement wrap at the lane width (the caller masks shifts
+// before folding: counts live in 0..width-1)
+fn wrap(v: i64, width_bits: i32) -> i64 {
+  if width_bits >= 64 {
+    return v;
+  }
+  let bits: u64 = width_bits as u64;
+  let one: u64 = 1;
+  let um = one << bits;
+  let uv = v as u64 & um - one;
+  // sign-extend from bit width_bits-1
+  let sign = one << bits - one;
+  if (uv & sign) != 0 {
+    let back = uv | 0 - um;
+    return back as i64;
+  }
+  return uv as i64;
+}
+pub fn mask_shift(count: i64, width_bits: i32) -> i64 {
+  let m = width_bits as i64 - 1;
+  return count & m;
+}

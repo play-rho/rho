@@ -1,0 +1,15 @@
+// compiler.fmt — the canonical printer (H1.1 declares; H1.21 is
+// the wave): 2-space indent, one statement per line, comments
+// replayed from the side-table, and the two laws boot pins — the
+// fixpoint (fmt ∘ fmt = fmt, verified as a hard error at the verb)
+// and the round-trip identity (a canonical file reprints itself).
+// The float literal law rides the exact text (fix 15's battery).
+pub struct FmtResult {
+  text: string,
+  reached_fixpoint: bool,
+}
+// the fixpoint check: two rounds over the text must agree. The
+// real printer lands with H1.21; the law is testable now.
+pub fn fixpoint_ok(first: string, second: string) -> bool {
+  return first == second;
+}

@@ -4,7 +4,7 @@
 # conformance map has no empty rows (spec §11).
 #
 #   legs: 1 pure-source rebuild + selftest (the trust root, spec §7)
-#         2 the suites + corpus through the test verb (103/103)
+#         2 the suites + corpus through the test verb (104/104)
 #         3 determinism: the pinned seed canary, byte-compared
 #         4 fmt fixpoint over every parseable tree fixture
 #         5 wasm-validate over every emitted binary (external leg)
@@ -32,7 +32,7 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "103/103 passed" /tmp/gate-tests.log || fail "expected 103/103"
+grep -q "104/104 passed" /tmp/gate-tests.log || fail "expected 104/104"
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"
@@ -57,7 +57,8 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/modsys/*_test.rho tests/eq/*_test.rho \
          tests/print/*_test.rho tests/params/*_test.rho \
          tests/std/*_test.rho \
-         std/*/lib.rho \
+         std/*/lib.rho libs/compiler/lib.rho \
+         libs/compiler/*/lib.rho \
          tests/strops/*_test.rho tests/multiline/*_test.rho \
          tests/robust/*_test.rho; do
     ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 || bad=1
@@ -73,7 +74,7 @@ if command -v wasm-validate >/dev/null 2>&1; then
              tests/modsys/*_test.rho tests/eq/*_test.rho \
              tests/print/*_test.rho tests/params/*_test.rho \
              tests/std/*_test.rho \
-             std/*/lib.rho \
+             std/*/lib.rho libs/compiler/lib.rho \
              tests/strops/*_test.rho tests/multiline/*_test.rho \
              tests/robust/*_test.rho tests/canary/seed.rho; do
         b=/tmp/gate-bin/$(echo "$f" | tr / _).wasm

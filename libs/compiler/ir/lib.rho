@@ -1,0 +1,74 @@
+// compiler.ir — the SSA IR's skeleton (H1.1; the op set, block
+// parameters, and lowering are H1.13, the passes H1.14). Declared
+// up front per the architecture law: the pass pipeline is DATA —
+// a named, ordered list of pass functions over the module — so a
+// backend or driver never special-cases a pass. The pass-envelope
+// law lives at the pass's door: a pass may never delete a defined
+// panic (comptime refuses those folds; IR folding traps into an
+// explicit trap op instead).
+use std.collections.Vec;
+pub struct Pass {
+  name: string,
+}
+pub struct Pipeline {
+  passes: Vec[Pass],
+}
+pub fn pipeline_new() -> Pipeline {
+  return Pipeline { passes: Vec[Pass] { buf: [], n: 0 } };
+}
+pub fn Pipeline.add(mut self, p: Pass) {
+  self.passes.push(p);
+}
+pub fn Pipeline.names(self) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < self.passes.len() {
+    if i > 0 {
+      out = out + ", ";
+    }
+    out = out + self.passes.get(i).get().name;
+    i = i + 1;
+  }
+  return out;
+}
+// run the module through every pass in order — the pipeline IS
+// the list, nothing else
+pub fn run_pass(name: string, m: []u8) -> []u8 {
+  if name == "fold" {
+    return m;
+  }
+  if name == "tco" {
+    return m;
+  }
+  panic("unknown pass '" + name + "'");
+}
+pub fn Pipeline.apply(self, module: []u8) -> []u8 {
+  let mut m = module;
+  let mut i = 0;
+  while i < self.passes.len() {
+    let p = self.passes.get(i).get();
+    m = run_pass(p.name, m);
+    i = i + 1;
+  }
+  return m;
+}
+// an IR value: constants and virtual register references (block
+// parameters are registers; SSA is by construction of the
+// lowering, H1.13)
+pub enum Val {
+  Reg(u32),
+  I64(i64),
+  F64v(f64),
+  StrV(string),
+}
+pub fn render_val(v: Val) -> string {
+  match v {
+    Val.Reg(r) => { return format("%{}", r); },
+    Val.I64(x) => { return format("{}", x); },
+    Val.F64v(x) => { return format("{}", x); },
+    Val.StrV(s) => { return "\"" + s + "\""; },
+  }
+}
+pub fn identity_pass(name: string) -> Pass {
+  return Pass { name: name };
+}

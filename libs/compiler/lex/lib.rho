@@ -1,0 +1,133 @@
+// compiler.lex — the token model (H1.1; the lexer itself is H1.2).
+//
+// The stream is byte-faithful to boot's: one Token per lexeme,
+// spans are byte offsets into the file's normalized (\n-only)
+// text, and values — not spellings — ride the token (0x10 and 16
+// are the same Int; --dump-tokens pins the exact stream). The
+// kind set is the frozen 0.1.0 keyword/punctuation inventory.
+pub enum TokKind {
+  Eof,
+  Int,
+  Float,
+  Str,
+  True,
+  False,
+  Ident,
+  Fn,
+  Let,
+  Mut,
+  Const,
+  Static,
+  Extern,
+  Struct,
+  Enum,
+  Trait,
+  Impl,
+  For,
+  Dyn,
+  TestT,
+  Use,
+  Pub,
+  As,
+  If,
+  Else,
+  While,
+  Loop,
+  Match,
+  Return,
+  Defer,
+  Break,
+  Continue,
+  Panic,
+  Make,
+  Null,
+  SelfTy,
+  Weak,
+  I8,
+  I16,
+  I32,
+  I64,
+  U8,
+  U16,
+  U32,
+  U64,
+  Usize,
+  F32,
+  F64,
+  BoolTy,
+  StrTy,
+  LP,
+  RP,
+  LBrace,
+  RBrace,
+  LBrack,
+  RBrack,
+  Comma,
+  Semi,
+  Colon,
+  Dot,
+  DotDot,
+  Ellipsis,
+  Arrow,
+  FatArrow,
+  Plus,
+  Minus,
+  Star,
+  Slash,
+  Percent,
+  Amp,
+  Pipe,
+  Caret,
+  Tilde,
+  Bang,
+  Shl,
+  Shr,
+  Lt,
+  Gt,
+  Le,
+  Ge,
+  EqEq,
+  Ne,
+  Eq,
+  PlusEq,
+  MinusEq,
+  StarEq,
+  SlashEq,
+  ModEq,
+  AndEq,
+  OrEq,
+  XorEq,
+  ShlEq,
+  ShrEq,
+  AmpAmp,
+  PipePipe,
+  Question,
+}
+// a byte span into the normalized source text
+pub struct Span {
+  off: u32,
+  len: u32,
+}
+pub fn span(off: u32, len: u32) -> Span {
+  return Span { off: off, len: len };
+}
+// does self cover b? (b lies inside self)
+pub fn Span.covers(self, b: Span) -> bool {
+  return b.off >= self.off && b.off + b.len <= self.off + self.len;
+}
+// one lexeme: the kind, its span, and the VALUE — text for
+// identifiers, the decimal value for ints, the exact double for
+// floats (bits travel via std.wasm when a backend needs them)
+pub struct Token {
+  kind: TokKind,
+  span: Span,
+  text: string,
+  ival: u64,
+  fval: f64,
+}
+pub fn token(kind: TokKind, sp: Span) -> Token {
+  return Token { kind: kind, span: sp, text: "", ival: 0, fval: 0.0 };
+}
+pub fn ident_token(name: string, sp: Span) -> Token {
+  return Token { kind: TokKind.Ident, span: sp, text: name, ival: 0, fval: 0.0 };
+}

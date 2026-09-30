@@ -1,0 +1,54 @@
+// compiler.runner — the test runner's laws (H1.1 declares; H1.22 is
+// the wave): name-sorted collection, the filter, isolation per
+// block, and the honest zero-match exit 1. Sortedness is testable
+// now (boot's runner pins the same law).
+pub fn sorted_names(names: []string) -> []string {
+  let mut out = make([]string, len(names), "");
+  let mut i = 0;
+  while i < len(names) as i32 {
+    out[i] = names[i];
+    i = i + 1;
+  }
+  let mut gap = len(out) as i32;
+  let mut swapped = true;
+  while swapped || gap > 1 {
+    gap = gap * 10 / 13;
+    if gap < 1 {
+      gap = 1;
+    }
+    swapped = false;
+    let mut k = 0;
+    while k + gap < len(out) as i32 {
+      if str_gt(out[k], out[k + gap]) {
+        let t = out[k];
+        out[k] = out[k + gap];
+        out[k + gap] = t;
+        swapped = true;
+      }
+      k = k + 1;
+    }
+  }
+  return out;
+}
+// lexicographic byte compare (strings compare by content only
+// through ==/!=; ordering is this walk)
+pub fn str_gt(a: string, b: string) -> bool {
+  let mut n = len(a);
+  if len(b) < n {
+    n = len(b);
+  }
+  let mut i = 0;
+  while i < n as i32 {
+    if a[i] != b[i] {
+      return a[i] > b[i];
+    }
+    i = i + 1;
+  }
+  return len(a) > len(b);
+}
+pub fn matches_filter(name: string, filter: string) -> bool {
+  if len(filter) == 0 {
+    return true;
+  }
+  return name == filter;
+}

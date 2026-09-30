@@ -40,6 +40,7 @@ ok   file:tests/diag/bare_ctor_arity_test.rho
 ok   file:tests/diag/bare_ctor_infer_test.rho
 ok   file:tests/diag/bare_variant_payload_test.rho
 ok   file:tests/diag/bounds_arity_test.rho
+ok   file:tests/diag/enum_recursion_test.rho
 ok   file:tests/diag/escape_bad_test.rho
 ok   file:tests/diag/exhaustive_test.rho
 ok   file:tests/diag/float_fit_test.rho
@@ -101,4 +102,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-103/103 passed
+104/104 passed

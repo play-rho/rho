@@ -40,6 +40,7 @@ typedef struct Em {
     Map *anchors;       // prelude fns desugared at call sites (printf family)
     Map *layouts;       // struct decl Node* -> Layout
     Map *elayouts;      // enum instance ty_fmt -> ELayout (emit_enum.c)
+    Map *elayouts_inflight;   // recursion guard: layout under construction
     Map *closure_idx;   // closure Node* -> table slot + 1 (emit_fn.c)
     Map *closure_walker;// managed-capture closure Node* -> walker id
     Map *closure_fnidx; // closure Node* -> its wasm fn idx + 1

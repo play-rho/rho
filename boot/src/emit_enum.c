@@ -85,6 +85,16 @@ static ELayout *elayout_of(Em *em, Ty *inst, Module *home) {
                                     (void *)decl);
     void *hit = map_get(em->elayouts, key);
     if (hit) return hit;
+    // the in-progress guard: a direct self-payload (the checker's
+    // recursion law refuses it, but check order must never be able
+    // to segfault the emitter)
+    if (map_get(em->elayouts_inflight, key)) {
+        diag_err(decl->span, "enum '%s' embeds itself without "
+                 "indirection", sym_str(decl->u.enum_.name));
+        em->bad = true;
+        return NULL;
+    }
+    map_put(em->elayouts_inflight, (char *)key, (void *)1);
     ELayout *E = arena_alloc(g_ar, sizeof *E, 8);
     memset(E, 0, sizeof *E);
     E->decl = decl;

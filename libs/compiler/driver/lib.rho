@@ -1,0 +1,78 @@
+// compiler.driver — the verb surface (H1.1): build/check/fmt/
+// run/test, exit codes 1 (compile refusal) and 2 (usage refusal)
+// exactly as boot. Argument parsing here; the verbs' bodies grow
+// with the H1.x waves. Boot's CLI grammar is the oracle (clitest
+// pins it; the corpus diffself floor pins the behavior).
+use std.collections.Vec;
+pub enum Verb {
+  Build,
+  Check,
+  Fmt,
+  Run,
+  Test,
+}
+pub fn verb_name(v: Verb) -> string {
+  match v {
+    Verb.Build => { return "build"; },
+    Verb.Check => { return "check"; },
+    Verb.Fmt => { return "fmt"; },
+    Verb.Run => { return "run"; },
+    Verb.Test => { return "test"; },
+  }
+}
+pub struct Cli {
+  verb: Verb,
+  paths: Vec[string],
+  usage_error: bool,
+}
+pub fn cli_new() -> Cli {
+  return Cli { verb: Verb.Check, paths: Vec[string] { buf: [], n: 0 }, usage_error: false };
+}
+// boot's argument grammar: the verb is args[1] (after the program
+// name), unknown verbs are USAGE refusals (exit 2), paths collect
+// positionals. Flags are per-verb in boot; the self driver grows
+// them per wave (dump-ir rides H1.14).
+pub fn parse_args(mut args: []string) -> Cli {
+  let mut c = cli_new();
+  if len(args) < 2 {
+    c.usage_error = true;
+    return c;
+  }
+  if args[1] == "build" {
+    c.verb = Verb.Build;
+  } else if args[1] == "check" {
+    c.verb = Verb.Check;
+  } else if args[1] == "fmt" {
+    c.verb = Verb.Fmt;
+  } else if args[1] == "run" {
+    c.verb = Verb.Run;
+  } else if args[1] == "test" {
+    c.verb = Verb.Test;
+  } else {
+    c.usage_error = true;
+    return c;
+  }
+  let mut i = 2;
+  while i < len(args) as i32 {
+    c.paths.push(args[i]);
+    i = i + 1;
+  }
+  if c.paths.len() == 0 {
+    c.usage_error = true;
+  }
+  return c;
+}
+pub fn Cli.path_count(self) -> i32 {
+  return self.paths.len();
+}
+pub fn Cli.first_path(self) -> string {
+  return self.paths.get(0).get();
+}
+// the exit-code law: usage refusals are 2, compile refusals 1,
+// success 0 — exactly boot's (the corpus differentials pin it)
+pub fn exit_code(c: Cli) -> i32 {
+  if c.usage_error {
+    return 2;
+  }
+  return 0;
+}
