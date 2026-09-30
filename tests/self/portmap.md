@@ -67,15 +67,15 @@ carry the reason (boot-internal assertion, corpus-covered).
 | parse | generics_bounds_grammar | facade:"generics bounds grammar follows §4.1" |  |
 | parse | aggregate_decls | facade:"aggregate declarations parse" |  |
 | parse | const_static_extern_use | facade:"const static extern use and test parse" |  |
-| parse | precedence |  |  |
-| parse | blocks_and_tails |  |  |
-| parse | if_match_loops |  |  |
-| parse | patterns_full |  |  |
-| parse | expr_misc |  |  |
-| parse | assign_ops |  |  |
-| parse | end_line_stamps |  |  |
-| parse | comment_side_table_rides |  |  |
-| parse | parse_errors | facade:"declaration refusals are named" | declaration rows ported; the statement/expression error rows join with H1.4 |
+| parse | precedence | facade:"the precedence ladder parses level by level" |  |
+| parse | blocks_and_tails | facade:"blocks parse statements and tail expressions (full)" | the H1.3-floor block of the same family rides alongside |
+| parse | if_match_loops | facade:"if chains, match arms, loops, labels, and defer parse" |  |
+| parse | patterns_full | facade:"the full pattern grammar parses" |  |
+| parse | expr_misc | facade:"the aggregate expressions parse" |  |
+| parse | assign_ops | facade:"every compound assignment parses" |  |
+| parse | end_line_stamps | facade:"end_line stamps ride the constructs (B2.3)" |  |
+| parse | comment_side_table_rides | facade:"end_line stamps ride the constructs (B2.3)" | the comment-count/line asserts |
+| parse | parse_errors | facade:"the B2.2 error battery is named" | plus declaration refusals are named (H1.3) |
 | mod | module_vs_item |  |  |
 | mod | two_bases_user_shadows |  |  |
 | mod | package_facade_and_privacy |  |  |

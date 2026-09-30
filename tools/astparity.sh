@@ -1,9 +1,9 @@
 #!/bin/sh
-# astparity.sh — --dump-ast byte-parity (H1.3 slice 2): boot's dump
-# vs the self-hosted parser's render over the declaration-fixture
-# set (parity/astparity — B2.1 surface; the corpus-wide sweep
-# joins when H1.4's statement/expression floor closes). Fixtures are
-# \n-only (the self normalize lands with H1.5's loader).
+# astparity.sh — --dump-ast byte-parity (H1.3 slice 2, widened to
+# the corpus by H1.4): boot's dump vs the self-hosted parser's
+# render over the repo's \n-only fixture sweep plus the committed
+# parity/astparity declaration fixtures. (The self normalize lands
+# with H1.5's loader.)
 set -u
 cd "$(dirname "$0")/.."
 
@@ -12,7 +12,10 @@ cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 GEN=libs/compiler/zz_astparity.rho
 FILES=""
-for f in parity/astparity/*.rho; do
+for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
+         tests/modsys/*_test.rho tests/eq/*_test.rho \
+         tests/print/*_test.rho tests/params/*_test.rho \
+         tests/std/*_test.rho parity/astparity/*.rho; do
     FILES="$FILES $f"
 done
 

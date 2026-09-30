@@ -1005,15 +1005,17 @@ test "blocks parse statements and tail expressions" {
     },
     Result.Err(e) => { assert(false); },
   }
-  match parse.parse_file("fn f() { return a.b.c; }") {
-    Result.Ok(pf) => {
-      let e0 = pf.decls.get(0).get().body.get().stmts.get(0).get().expr1.get();
-      assert(e0.kind == NodeKind.Path);
-      assert(e0.segs.len() == 3);
-      assert(e0.segs.get(2).get() == "c");
-    },
-    Result.Err(e) => { assert(false); },
-  }
+  // dotted access is a field chain in the full grammar: a.b.c =
+  // Field(c, Field(b, Path(a))) — postfix owns the dots
+  let d = driver.dump_ast("t.rho", "fn f() { return a.b.c; }");
+  let want = "file t.rho\n"
+    + "  fn f [] ()\n"
+    + "    block\n"
+    + "      return\n"
+    + "        field c\n"
+    + "          field b\n"
+    + "            path a\n";
+  assert(d == want);
 }
 test "declaration refusals are named" {
   match parse.parse_file("fn f(x: i32,) { }") {
@@ -1045,36 +1047,6 @@ test "declaration refusals are named" {
     Result.Err(e) => {
       assert(e == "expected 'mut' (statics are 'static mut'), found 'ident'");
     },
-  }
-}
-test "statement and expression forms refuse by name until H1.4" {
-  match parse.parse_file("fn f() { let x = 1; }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "let statements are parse wave H1.4"); },
-  }
-  match parse.parse_file("fn f() { if true { return; } }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "if statements are parse wave H1.4"); },
-  }
-  match parse.parse_file("fn f() { match x { _ => 1, } }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "match statements are parse wave H1.4"); },
-  }
-  match parse.parse_file("fn f() { loop { break; } }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "loop statements are parse wave H1.4"); },
-  }
-  match parse.parse_file("fn f() { g(); }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "call expressions are parse wave H1.4"); },
-  }
-  match parse.parse_file("fn f() { let y = -1; }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "let statements are parse wave H1.4"); },
-  }
-  match parse.parse_file("fn f() { null; }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "'null' never parses (there is no null in rho)"); },
   }
 }
 
@@ -1137,4 +1109,274 @@ test "dump-ast renders boot's byte format" {
     + "  const S\n"
     + "    string \"a\\x0Ab\"\n";
   assert(c == want4);
+}
+
+// ---- the B2.2/B2.3 battery (H1.4 — statements, expressions, patterns, stamps) ----------
+
+test "the precedence ladder parses level by level" {
+  let d = driver.dump_ast("t.rho", "fn f() -> i32 { return 1 + 2 * 3; }");
+  let want = "file t.rho\n"
+    + "  fn f [] () -> i32\n"
+    + "    block\n"
+    + "      return\n"
+    + "        binary +\n"
+    + "          int 1\n"
+    + "          binary *\n"
+    + "            int 2\n"
+    + "            int 3\n";
+  assert(d == want);
+  let d2 = driver.dump_ast("t.rho", "fn f(x: i32) -> i32 { return -x as u8 as i64; }");
+  let want2 = "file t.rho\n"
+    + "  fn f [] (x: i32) -> i32\n"
+    + "    block\n"
+    + "      return\n"
+    + "        as i64\n"
+    + "          as u8\n"
+    + "            unary -\n"
+    + "              path x\n";
+  assert(d2 == want2);
+  let d3 = driver.dump_ast("t.rho", "fn f() -> bool { return !(1 << 2 >= 3) != true; }");
+  let want3 = "file t.rho\n"
+    + "  fn f [] () -> bool\n"
+    + "    block\n"
+    + "      return\n"
+    + "        binary !=\n"
+    + "          unary !\n"
+    + "            binary >=\n"
+    + "              binary <<\n"
+    + "                int 1\n"
+    + "                int 2\n"
+    + "              int 3\n"
+    + "          bool true\n";
+  assert(d3 == want3);
+}
+test "blocks parse statements and tail expressions (full)" {
+  let d = driver.dump_ast("t.rho", "fn f() -> i32 { let x = 1; x + 1 }");
+  let want = "file t.rho\n"
+    + "  fn f [] () -> i32\n"
+    + "    block\n"
+    + "      let x : _\n"
+    + "        int 1\n"
+    + "      tail\n"
+    + "        binary +\n"
+    + "          path x\n"
+    + "          int 1\n";
+  assert(d == want);
+  let d2 = driver.dump_ast("t.rho", "fn f() { g(); }");
+  let want2 = "file t.rho\n"
+    + "  fn f [] ()\n"
+    + "    block\n"
+    + "      expr;\n"
+    + "        call\n"
+    + "          path g\n";
+  assert(d2 == want2);
+  let d3 = driver.dump_ast("t.rho", "fn f() -> i32 { let x = { 1 + 2 }; return x; }");
+  let want3 = "file t.rho\n"
+    + "  fn f [] () -> i32\n"
+    + "    block\n"
+    + "      let x : _\n"
+    + "        block\n"
+    + "          tail\n"
+    + "            binary +\n"
+    + "              int 1\n"
+    + "              int 2\n"
+    + "      return\n"
+    + "        path x\n";
+  assert(d3 == want3);
+}
+test "if chains, match arms, loops, labels, and defer parse" {
+  let d = driver.dump_ast("t.rho", "fn f(n: i32) -> i32 {\n  if n == 0 { return 1; } else if n < 0 { return 2; } else { n }\n}");
+  let want = "file t.rho\n"
+    + "  fn f [] (n: i32) -> i32\n"
+    + "    block\n"
+    + "      tail\n"
+    + "        if\n"
+    + "          binary ==\n"
+    + "            path n\n"
+    + "            int 0\n"
+    + "          block\n"
+    + "            return\n"
+    + "              int 1\n"
+    + "          if\n"
+    + "            binary <\n"
+    + "              path n\n"
+    + "              int 0\n"
+    + "            block\n"
+    + "              return\n"
+    + "                int 2\n"
+    + "            block\n"
+    + "              tail\n"
+    + "                path n\n";
+  assert(d == want);
+  let d2 = driver.dump_ast("t.rho", "fn f(x: Option[i32]) -> i32 {\n  return match x { Some(v) => v, None => 0, };\n}");
+  let want2 = "file t.rho\n"
+    + "  fn f [] (x: Option[i32]) -> i32\n"
+    + "    block\n"
+    + "      return\n"
+    + "        match\n"
+    + "          path x\n"
+    + "          arm\n"
+    + "            pat-variant Some form=1\n"
+    + "              pat-bind v\n"
+    + "            body\n"
+    + "              path v\n"
+    + "          arm\n"
+    + "            pat-bind None\n"
+    + "            body\n"
+    + "              int 0\n";
+  assert(d2 == want2);
+  let d3 = driver.dump_ast("t.rho", "fn f() {\n  outer: loop {\n    while true { continue outer; }\n    break outer;\n  }\n  defer cleanup();\n}");
+  let want3 = "file t.rho\n"
+    + "  fn f [] ()\n"
+    + "    block\n"
+    + "      loop label\n"
+    + "        block\n"
+    + "          while\n"
+    + "            bool true\n"
+    + "            block\n"
+    + "              continue outer\n"
+    + "          break outer\n"
+    + "      defer\n"
+    + "        call\n"
+    + "          path cleanup\n";
+  assert(d3 == want3);
+}
+test "the full pattern grammar parses" {
+  let d = driver.dump_ast("t.rho", "fn f(s: Shape) -> i32 {\n  return match s {\n    Shape.Unit | _ if g => 0,\n    Shape.Circle(r) => r as i32,\n    Rect { w, h } => w,\n    Pt { x: 1, y: b } => b,\n  };\n}");
+  let want = "file t.rho\n"
+    + "  fn f [] (s: Shape) -> i32\n"
+    + "    block\n"
+    + "      return\n"
+    + "        match\n"
+    + "          path s\n"
+    + "          arm\n"
+    + "            pat-or\n"
+    + "              pat-variant Shape.Unit form=0\n"
+    + "              pat-wild\n"
+    + "            guard\n"
+    + "              path g\n"
+    + "            body\n"
+    + "              int 0\n"
+    + "          arm\n"
+    + "            pat-variant Shape.Circle form=1\n"
+    + "              pat-bind r\n"
+    + "            body\n"
+    + "              as i32\n"
+    + "                path r\n"
+    + "          arm\n"
+    + "            pat-variant Rect form=2 :w :h\n"
+    + "            body\n"
+    + "              path w\n"
+    + "          arm\n"
+    + "            pat-struct Pt\n"
+    + "              field x\n"
+    + "                pat-lit\n"
+    + "                  int 1\n"
+    + "              field y\n"
+    + "                pat-bind b\n"
+    + "            body\n"
+    + "              path b\n";
+  assert(d == want);
+}
+test "the aggregate expressions parse" {
+  let d = driver.dump_ast("t.rho", "fn f(p: Pt, s: string, w: []u8) {\n  let a = p.x;\n  let b = s[0];\n  let c = s[1..];\n  let d = s[..2];\n  let e = w[i?];\n  let g = Pt { x: 1, y: 2, };\n  let h = Pair[i32, string] { a: 1, b: \"s\", };\n  let k = make([]i32, n);\n  let m = make([]Pt, n, p);\n  let q = [1, 2, 3];\n  let v = weak.from(p);\n  let z = fn(x: i32) -> i32 { x };\n  let u = fn() { };\n  x += 1;\n  p.y <<= 2;\n  w[0] = 3;\n  panic(\"boom\");\n  Shape.Circle(1.0);\n  Rect(w: 1, h: 2);\n}");
+  let want = "file t.rho\n"
+    + "  fn f [] (p: Pt s: string w: []u8)\n"
+    + "    block\n"
+    + "      let a : _\n        field x\n          path p\n"
+    + "      let b : _\n        index\n          path s\n          int 0\n"
+    + "      let c : _\n        slice\n          path s\n          int 1\n          hi-open\n"
+    + "      let d : _\n        slice\n          path s\n          lo-open\n          int 2\n"
+    + "      let e : _\n        index\n          path w\n          q\n            path i\n"
+    + "      let g : _\n        struct-lit Pt\n          field x\n            int 1\n          field y\n            int 2\n"
+    + "      let h : _\n        struct-lit Pair [i32, string]\n          field a\n            int 1\n          field b\n            string \"s\"\n"
+    + "      let k : _\n        make []i32\n          path n\n"
+    + "      let m : _\n        make []Pt\n          path n\n          path p\n"
+    + "      let q : _\n        slice-lit\n          int 1\n          int 2\n          int 3\n"
+    + "      let v : _\n        weak.from\n          path p\n"
+    + "      let z : _\n        closure (x: i32) -> i32\n          block\n            tail\n              path x\n"
+    + "      let u : _\n        closure ()\n          block\n"
+    + "      assign +=\n        path x\n        int 1\n"
+    + "      assign <<=\n        field y\n          path p\n        int 2\n"
+    + "      assign =\n        index\n          path w\n          int 0\n        int 3\n"
+    + "      expr;\n        panic\n          string \"boom\"\n"
+    + "      expr;\n        method Circle\n          path Shape\n          arg\n            float 1\n"
+    + "      expr;\n        call\n          path Rect\n          arg w=\n            int 1\n          arg h=\n            int 2\n";
+  assert(d == want);
+}
+test "every compound assignment parses" {
+  let d = driver.dump_ast("t.rho", "fn f() { x = 1; x += 1; x -= 1; x *= 1; x /= 1; x %= 1; x &= 1; x |= 1; x ^= 1; x <<= 1; x >>= 1; }");
+  let head = "file t.rho\n  fn f [] ()\n    block\n";
+  let one = "      assign OP\n        path x\n        int 1\n";
+  let mut want = head + "      assign =\n        path x\n        int 1\n";
+  let mut ops = make([]string, 10, "");
+  ops[0] = "+=";
+  ops[1] = "-=";
+  ops[2] = "*=";
+  ops[3] = "/=";
+  ops[4] = "%=";
+  ops[5] = "&=";
+  ops[6] = "|=";
+  ops[7] = "^=";
+  ops[8] = "<<=";
+  ops[9] = ">>=";
+  let mut i = 0;
+  while i < 10 {
+    want = want + "      assign " + ops[i] + "\n        path x\n        int 1\n";
+    i = i + 1;
+  }
+  assert(d == want);
+}
+test "end_line stamps ride the constructs (B2.3)" {
+  match parse.parse_file("fn f() {\n  let x = 1;\n}\nstruct P { a: u32 }\n") {
+    Result.Ok(pf) => {
+      assert(pf.decls.get(0).get().end_line == 3);
+      assert(pf.decls.get(1).get().end_line == 4);
+      let b = pf.decls.get(0).get().body.get();
+      assert(b.stmts.get(0).get().end_line == 2);
+      assert(pf.comments.len() == 0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("// header\nfn f() {\n  // inner\n  let x = 1; // trailing\n}\n") {
+    Result.Ok(pf) => {
+      assert(pf.comments.len() == 3);
+      assert(pf.comments.get(0).get().line == 1);
+      assert(pf.comments.get(1).get().line == 3);
+      assert(pf.comments.get(2).get().line == 4);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "the B2.2 error battery is named" {
+  match parse.parse_file("fn f() { g(1,); }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "trailing comma in call arguments"); },
+  }
+  match parse.parse_file("fn f() { let x = [1,]; }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "trailing comma in slice literal"); },
+  }
+  match parse.parse_file("fn f() { null; }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "'null' never parses: references are non-null and absence is ?T"); },
+  }
+  match parse.parse_file("fn f() { bad: x = 1; }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => {
+      assert(e == "a label may only prefix 'while' or 'loop' (or a struct literal in the condition above must be parenthesized)");
+    },
+  }
+  match parse.parse_file("fn f(x: i32) { let y: = x; }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected a type, found '='"); },
+  }
+  match parse.parse_file("fn f() { return }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected ';' after return, found '}'"); },
+  }
+  match parse.parse_file("fn f() { x + ; }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected an expression, found ';'"); },
+  }
 }

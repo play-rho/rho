@@ -961,9 +961,26 @@ Two 0.2.0 laws up front:
       compilers' --dump-ast over tests/self/astparity: 5/5. The
       corpus-wide sweep joins when H1.4's expression floor closes.
       White-box 44/44.
-- [ ] **H1.4** `parse` — statements & expressions (B2.2 scope),
+- [x] **H1.4** `parse` — statements & expressions (B2.2 scope),
       ported battery, parity; comment/end-line stamping for fmt
       (B2.3 law).
+      Landed 2026-10-01: the full §6.1 precedence ladder as a
+      table-driven rung climb (bin_level_of maps each operator to
+      its rung; `as` chains between mul and unary exactly as
+      boot's parse_as_chain), postfix (call/method/field/index/
+      slice with open ends/?), unary, every primary (panic, make,
+      weak.from, closures, parens, slice literals, blocks,
+      if/match-as-expression, struct literals with explicit
+      generics and the no_struct_lit condition law), the complete
+      statement set (let, if/else-if chains, while/loop + labels,
+      match with or-patterns/guards/variant/struct patterns,
+      return, defer both forms, break/continue + labels, block
+      statements, assignments, tail expressions), and the B2.3
+      stamps — every construct carries its end_line and the
+      comment side-table rides ParsedFile. The astparity leg
+      widened to the full corpus: 84/84 fixtures byte-identical
+      through --dump-ast (first run). White-box 51/51; portmap
+      parse rows landed.
 - [ ] **H1.5** Module loader (B3.1/B3.2 scope: two bases, std
       segment, lib.rho facades, privacy, ambiguity naming, prelude,
       four pub-use forms), ported mod suites.
@@ -1083,6 +1100,24 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.4 DONE — statements, expressions, patterns; the
+  parse wave closes): the self-hosted parser now covers the whole
+  frozen grammar — the precedence ladder, every postfix and
+  primary form, the full statement set with labels and tails, and
+  the §7 pattern grammar (literals, binders, wildcards, variant
+  tuple/struct/shorthand forms, or-patterns, guards, the dotted
+  path law where any dotted pattern path is a variant). B2.3
+  stamps ride every construct (end_line mirrors boot's values to
+  the digit) and the comment side-table rides ParsedFile for
+  H1.21's fmt. The --dump-ast parity leg widened from the five
+  declaration fixtures to the full corpus sweep: 84/84 byte-
+  identical on the first run, boot vs self. Facade battery 51/51
+  (the B2.2 rows ported as byte-exact dump asserts; the stale
+  H1.3 wave-refusal block retired with its forms). Fix 22 rode in
+  just before (fmt's if-expression statement arms + the binop
+  NULL-left crash — both found printing the parser's own source
+  shape). Gate green through leg 11.
 
 - 2026-10-01 (H1.3 DONE — the self-hosted parser, declarations;
   fixes 20 + 21 rode in): the parse package lands with the frozen

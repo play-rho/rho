@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # counterpart rows in that suite are legal scaffolding
 LANDED = {
     "lex": (True, "H1.2"),
-    # "parse": (False, "H1.3/H1.4"),
+    "parse": (True, "H1.3/H1.4"),
     # "mod": (False, "H1.5"),
     # "check": (False, "H1.6-H1.9"),
 }
@@ -76,8 +76,18 @@ MARKS = {
     ("parse", "generics_bounds_grammar"): ('facade:"generics bounds grammar follows §4.1"', ""),
     ("parse", "aggregate_decls"): ('facade:"aggregate declarations parse"', ""),
     ("parse", "const_static_extern_use"): ('facade:"const static extern use and test parse"', ""),
-    ("parse", "parse_errors"): ('facade:"declaration refusals are named"',
-                                "declaration rows ported; the statement/expression error rows join with H1.4"),
+    ("parse", "precedence"): ('facade:"the precedence ladder parses level by level"', ""),
+    ("parse", "blocks_and_tails"): ('facade:"blocks parse statements and tail expressions (full)"',
+                                    "the H1.3-floor block of the same family rides alongside"),
+    ("parse", "if_match_loops"): ('facade:"if chains, match arms, loops, labels, and defer parse"', ""),
+    ("parse", "patterns_full"): ('facade:"the full pattern grammar parses"', ""),
+    ("parse", "expr_misc"): ('facade:"the aggregate expressions parse"', ""),
+    ("parse", "assign_ops"): ('facade:"every compound assignment parses"', ""),
+    ("parse", "end_line_stamps"): ('facade:"end_line stamps ride the constructs (B2.3)"', ""),
+    ("parse", "comment_side_table_rides"): ('facade:"end_line stamps ride the constructs (B2.3)"',
+                                            "the comment-count/line asserts"),
+    ("parse", "parse_errors"): ('facade:"the B2.2 error battery is named"',
+                                "plus declaration refusals are named (H1.3)"),
 }
 
 SUITE_FILES = [
