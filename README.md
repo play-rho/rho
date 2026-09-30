@@ -18,8 +18,8 @@ freezes at 0.1.0; 0.1.x grows only the standard library; 0.2.0
 self-hosts — the compiler rewritten in rho and compiled by boot to
 one wasm module — and releases `rho-boot` prebuilt for
 darwin/aarch64, linux/arm64, and linux/amd64. Later, the package
-manager `rho-pkg` lands and native backends join as std-library
-components.
+manager `rho-pkg` lands, then the LSP and editor/site plugins, and
+then native backends join as std-library components.
 
 **Status: pre-0.1.0.** The plan — and the phased roadmap that binds
 every implementation decision — lives in [TODO.md](TODO.md). The

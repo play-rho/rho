@@ -47,9 +47,10 @@ The delivery order is fixed:
    for darwin/aarch64, linux/arm64, linux/amd64.
 4. **rho-pkg** (0.2.x) — the package manager; 0.1.x is stdlib-only,
    so this is post-self-host work.
-5. **native backend** (0.2.x+) — self-hosted side only (std-library
+5. **LSP and editor plugins** (0.2.x+) — on the frozen grammar;
+   lands before the native backends (re-ordered 2026-10-01).
+6. **native backend** (0.2.x+) — self-hosted side only (std-library
    components; the language never changes).
-6. **LSP and editor plugins** (0.2.x+) — on the frozen grammar.
 
 ## Reset — the from-zero restart
 
@@ -1031,7 +1032,19 @@ Two 0.2.0 laws up front:
       input → byte-identical lock); refusal paths (unknown dep,
       cycle, std collision) are named diagnostics with exit 2.
 
-## Phase N — native backends (0.2.x+; self-hosted side only; the language never changes)
+## Phase E — LSP and plugins (0.2.x+; after Phase P, BEFORE the native backends — priority order set 2026-10-01; on the frozen grammar — 0.1.x is standard-library completion only)
+
+- [ ] **E1.1** Language server wrapping the compiler's check layer:
+      diagnostics, hover, go-to-definition, completion, format —
+      byte-identical diagnostics with `rho check`; time-capped
+      requests; a hung server degrades to no-LSP, never wrong
+      answers. Style hints (never-written `mut`) are hints, never
+      errors.
+- [ ] **E1.2** Editor/site plugins per docs/ecosystem.md (prettier
+      plugin embedding the fmt wasm; vite plugin for .rho → wasm),
+      each pinned byte-identical to the CLI.
+
+## Phase N — native backends (0.2.x+; after Phase E; self-hosted side only; the language never changes)
 
 - [ ] **N1.0** Backend internals land per the H1.1 interface: shared
       regalloc + ABI tables + asm infra extracted from the wasm
@@ -1046,21 +1059,19 @@ Two 0.2.0 laws up front:
       Ring: self build → native hello → ring child rebuilds corpus,
       as a time-capped CI step.
 
-## Phase E — LSP and plugins (0.2.x+; on the frozen grammar — 0.1.x is standard-library completion only)
-
-- [ ] **E1.1** Language server wrapping the compiler's check layer:
-      diagnostics, hover, go-to-definition, completion, format —
-      byte-identical diagnostics with `rho check`; time-capped
-      requests; a hung server degrades to no-LSP, never wrong
-      answers. Style hints (never-written `mut`) are hints, never
-      errors.
-- [ ] **E1.2** Editor/site plugins per docs/ecosystem.md (prettier
-      plugin embedding the fmt wasm; vite plugin for .rho → wasm),
-      each pinned byte-identical to the CLI.
-
 ---
 
 ## Status log
+
+- 2026-10-01 (phase re-order): Phase E (LSP and plugins) moves
+  ahead of Phase N (native backends) by directive — the delivery
+  order is now boot → std → self-host → rho-pkg → **LSP/plugins**
+  → native backends. The mission list, this file's section order,
+  and README were re-cut together; docs/ecosystem.md already had
+  no native-backend dependency on the LSP path, so it stands. The
+  two Phase-H references to "wasm only until Phase N" (H0/H1
+  interface notes) are unaffected — they speak to when native
+  targets arrive, not to E/N order.
 
 - 2026-09-30 (fix 18 — fn values emit; 18b filed): the filed
   defect is closed on its core surface — a named fn in value
