@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # waves flip these to True as H1.x lands them; until then empty
 # counterpart rows in that suite are legal scaffolding
 LANDED = {
-    # "lex": (False, "H1.2"),
+    "lex": (True, "H1.2"),
     # "parse": (False, "H1.3/H1.4"),
     # "mod": (False, "H1.5"),
     # "check": (False, "H1.6-H1.9"),
@@ -38,8 +38,40 @@ LANDED = {
 # committed hand-marks: case -> (counterpart, note). The tool never
 # invents counterparts; humans (or the porting waves) fill these in
 # by editing this table — the map regenerates deterministically.
+# Facade white-box blocks are named `facade:"<block title>"`.
 MARKS = {
-    # ("lex", "int_literals"): ("self/lex/int_literals_test.rho", ""),
+    ("lex", "keywords"): ('facade:"the keyword table is total"', ""),
+    ("lex", "type_keywords"): ('facade:"the keyword table is total"',
+                               "the 15 type words ride the same sweep"),
+    ("lex", "idents"): ('facade:"the scanner resolves keywords against identifiers"', ""),
+    ("lex", "ints"): ("facade:\"int literals scan with boot's bases\"", ""),
+    ("lex", "floats"): ("facade:\"floats scan with boot's shapes\"",
+                        "zero-mantissa law in \"zero mantissas never underflow\""),
+    ("lex", "float_rounding_anchors"): ("facade:\"float values round correctly (half-even on the exact value)\"",
+                                        "self pins value == against boot-strtod literals (two rounding paths); boot pins raw bits"),
+    ("lex", "not_floats"): ("facade:\"int literals scan with boot's bases\"",
+                            "the 1. .5 1..5 tail"),
+    ("lex", "strings"): ('facade:"strings decode the escape set"', ""),
+    ("lex", "triple_strings"): ('facade:"strings decode the escape set"',
+                                "the triple-quoted case"),
+    ("lex", "operators"): ('facade:"the punctuation inventory scans one-for-one"', ""),
+    ("lex", "qmark_postfix_and_labels"): ('facade:"the punctuation inventory scans one-for-one"',
+                                          "the trailing ?i32/label case"),
+    ("lex", "comments_side_table"): ('facade:"comments ride the side-table, never the stream"', ""),
+    ("lex", "spans_are_bytes"): ('facade:"spans are byte offsets into the text"',
+                                 "span.file is boot-internal (diag rendering); the self Span carries off/len"),
+    ("lex", "crlf_normalized"): ("skip",
+                                 "the \\r\\n normalizer lands with the H1.5 loader; parity sweeps are \\n-only by law (tools/tokparity.sh)"),
+    ("lex", "diag_unknown_escape"): ('facade:"string refusals are named"', ""),
+    ("lex", "diag_unterminated"): ('facade:"string refusals are named"', ""),
+    ("lex", "diag_raw_newline"): ('facade:"string refusals are named"',
+                                  "the raw-newline case"),
+    ("lex", "diag_bad_x_u"): ('facade:"string refusals are named"',
+                              "\\x4/\\u41/\\u{}/\\u{110000} cases"),
+    ("lex", "diag_stray"): ('facade:"stray characters refuse in boot\'s three forms"', ""),
+    ("lex", "diag_numbers"): ('facade:"number refusals are named"', ""),
+    ("lex", "diag_utf8"): ('facade:"stray characters refuse in boot\'s three forms"',
+                           "the two-byte stray case"),
 }
 
 SUITE_FILES = [

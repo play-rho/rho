@@ -173,6 +173,112 @@ test "the scanner resolves keywords against identifiers" {
     Result.Err(e) => { assert(false); },
   }
 }
+test "the keyword table is total" {
+  // every reserved word, one sweep: 30 words + 15 type words
+  let src = "fn let mut const static extern struct enum trait impl "
+          + "for dyn test use pub as if else while loop match return "
+          + "defer break continue panic make null Self weak "
+          + "true false i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 "
+          + "bool string";
+  match lex.scan(src) {
+    Result.Ok(ts) => {
+      assert(ts.len() == 46);
+      let mut kinds = make([]TokKind, 45, TokKind.Eof);
+      kinds[0] = TokKind.Fn;
+      kinds[1] = TokKind.Let;
+      kinds[2] = TokKind.Mut;
+      kinds[3] = TokKind.Const;
+      kinds[4] = TokKind.Static;
+      kinds[5] = TokKind.Extern;
+      kinds[6] = TokKind.Struct;
+      kinds[7] = TokKind.Enum;
+      kinds[8] = TokKind.Trait;
+      kinds[9] = TokKind.Impl;
+      kinds[10] = TokKind.For;
+      kinds[11] = TokKind.Dyn;
+      kinds[12] = TokKind.TestT;
+      kinds[13] = TokKind.Use;
+      kinds[14] = TokKind.Pub;
+      kinds[15] = TokKind.As;
+      kinds[16] = TokKind.If;
+      kinds[17] = TokKind.Else;
+      kinds[18] = TokKind.While;
+      kinds[19] = TokKind.Loop;
+      kinds[20] = TokKind.Match;
+      kinds[21] = TokKind.Return;
+      kinds[22] = TokKind.Defer;
+      kinds[23] = TokKind.Break;
+      kinds[24] = TokKind.Continue;
+      kinds[25] = TokKind.Panic;
+      kinds[26] = TokKind.Make;
+      kinds[27] = TokKind.Null;
+      kinds[28] = TokKind.SelfTy;
+      kinds[29] = TokKind.Weak;
+      kinds[30] = TokKind.True;
+      kinds[31] = TokKind.False;
+      kinds[32] = TokKind.I8;
+      kinds[33] = TokKind.I16;
+      kinds[34] = TokKind.I32;
+      kinds[35] = TokKind.I64;
+      kinds[36] = TokKind.U8;
+      kinds[37] = TokKind.U16;
+      kinds[38] = TokKind.U32;
+      kinds[39] = TokKind.U64;
+      kinds[40] = TokKind.Usize;
+      kinds[41] = TokKind.F32;
+      kinds[42] = TokKind.F64;
+      kinds[43] = TokKind.BoolTy;
+      kinds[44] = TokKind.StrTy;
+      let mut i = 0;
+      while i < 45 {
+        assert(ts.get(i).get().kind == kinds[i]);
+        i = i + 1;
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "int literals scan with boot's bases" {
+  match lex.scan("0 42 1_000 0x1F 0xff 0b1010 18446744073709551615") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 8);
+      assert(ts.get(0).get().kind == TokKind.Int);
+      assert(ts.get(0).get().ival == 0);
+      assert(ts.get(1).get().ival == 42);
+      assert(ts.get(2).get().ival == 1000);
+      assert(ts.get(3).get().ival == 31);
+      assert(ts.get(4).get().ival == 255);
+      assert(ts.get(5).get().ival == 10);
+      assert(ts.get(6).get().ival == 18446744073709551615);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // "1." and ".5" are not float literals; ".." between ints is DotDot
+  match lex.scan("1. .5 1..5") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 8);
+      assert(ts.get(0).get().kind == TokKind.Int);
+      assert(ts.get(1).get().kind == TokKind.Dot);
+      assert(ts.get(2).get().kind == TokKind.Dot);
+      assert(ts.get(3).get().kind == TokKind.Int);
+      assert(ts.get(4).get().kind == TokKind.Int);
+      assert(ts.get(5).get().kind == TokKind.DotDot);
+      assert(ts.get(6).get().kind == TokKind.Int);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "spans are byte offsets into the text" {
+  match lex.scan("let x") {
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().span.off == 0);
+      assert(ts.get(0).get().span.len == 3);
+      assert(ts.get(1).get().span.off == 4);
+      assert(ts.get(1).get().span.len == 1);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
 test "the scanner takes the longest punctuation match" {
   match lex.scan("<<= >>= .. ... == != => && |=") {
     Result.Ok(ts) => {
@@ -186,6 +292,86 @@ test "the scanner takes the longest punctuation match" {
       assert(ts.get(6).get().kind == TokKind.FatArrow);
       assert(ts.get(7).get().kind == TokKind.AmpAmp);
       assert(ts.get(8).get().kind == TokKind.OrEq);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "the punctuation inventory scans one-for-one" {
+  // every lexeme the grammar spells, in boot's own order; the
+  // adjacency (": . .. ..." then "-> =>") also re-proves longest
+  // match across the table
+  let src = "( ) { } [ ] , ; : . .. ... -> => + - * / % & | ^ ~ "
+          + "< > ! << >> < <= > >= == != = += -= *= /= %= &= |= ^= "
+          + "<<= >>= && || ?";
+  match lex.scan(src) {
+    Result.Ok(ts) => {
+      assert(ts.len() == 49);
+      let mut kinds = make([]TokKind, 48, TokKind.Eof);
+      kinds[0] = TokKind.LP;
+      kinds[1] = TokKind.RP;
+      kinds[2] = TokKind.LBrace;
+      kinds[3] = TokKind.RBrace;
+      kinds[4] = TokKind.LBrack;
+      kinds[5] = TokKind.RBrack;
+      kinds[6] = TokKind.Comma;
+      kinds[7] = TokKind.Semi;
+      kinds[8] = TokKind.Colon;
+      kinds[9] = TokKind.Dot;
+      kinds[10] = TokKind.DotDot;
+      kinds[11] = TokKind.Ellipsis;
+      kinds[12] = TokKind.Arrow;
+      kinds[13] = TokKind.FatArrow;
+      kinds[14] = TokKind.Plus;
+      kinds[15] = TokKind.Minus;
+      kinds[16] = TokKind.Star;
+      kinds[17] = TokKind.Slash;
+      kinds[18] = TokKind.Percent;
+      kinds[19] = TokKind.Amp;
+      kinds[20] = TokKind.Pipe;
+      kinds[21] = TokKind.Caret;
+      kinds[22] = TokKind.Tilde;
+      kinds[23] = TokKind.Lt;
+      kinds[24] = TokKind.Gt;
+      kinds[25] = TokKind.Bang;
+      kinds[26] = TokKind.Shl;
+      kinds[27] = TokKind.Shr;
+      kinds[28] = TokKind.Lt;
+      kinds[29] = TokKind.Le;
+      kinds[30] = TokKind.Gt;
+      kinds[31] = TokKind.Ge;
+      kinds[32] = TokKind.EqEq;
+      kinds[33] = TokKind.Ne;
+      kinds[34] = TokKind.Eq;
+      kinds[35] = TokKind.PlusEq;
+      kinds[36] = TokKind.MinusEq;
+      kinds[37] = TokKind.StarEq;
+      kinds[38] = TokKind.SlashEq;
+      kinds[39] = TokKind.ModEq;
+      kinds[40] = TokKind.AndEq;
+      kinds[41] = TokKind.OrEq;
+      kinds[42] = TokKind.XorEq;
+      kinds[43] = TokKind.ShlEq;
+      kinds[44] = TokKind.ShrEq;
+      kinds[45] = TokKind.AmpAmp;
+      kinds[46] = TokKind.PipePipe;
+      kinds[47] = TokKind.Question;
+      let mut i = 0;
+      while i < 48 {
+        assert(ts.get(i).get().kind == kinds[i]);
+        i = i + 1;
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // postfix ? and a label colon scan as their own kinds
+  match lex.scan("?i32 outer: loop") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 6);
+      assert(ts.get(0).get().kind == TokKind.Question);
+      assert(ts.get(1).get().kind == TokKind.I32);
+      assert(ts.get(2).get().kind == TokKind.Ident);
+      assert(ts.get(3).get().kind == TokKind.Colon);
+      assert(ts.get(4).get().kind == TokKind.Loop);
     },
     Result.Err(e) => { assert(false); },
   }
@@ -232,6 +418,17 @@ test "number refusals are named" {
     Result.Err(e) => { assert(e == "float literal out of range"); },
   }
   match lex.scan("1e-9999") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "float literal out of range"); },
+  }
+  // the u64 ceiling on its own (no trailing ident char to mask it)
+  match lex.scan("99999999999999999999999") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "integer literal out of range"); },
+  }
+  // exactly half the min subnormal: half-even rounds a nonzero
+  // literal to zero, and zero-from-nonzero refuses
+  match lex.scan("2.47e-324") {
     Result.Ok(ts) => { assert(false); },
     Result.Err(e) => { assert(e == "float literal out of range"); },
   }
@@ -354,6 +551,20 @@ test "string refusals are named" {
   match lex.scan("\"\\u{110000}\"") {
     Result.Ok(ts) => { assert(false); },
     Result.Err(e) => { assert(e == "invalid code point in \\u escape"); },
+  }
+  // one hex digit is not an \x; \u without braces is malformed
+  match lex.scan("\"\\x4\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed \\x escape"); },
+  }
+  match lex.scan("\"\\u41\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed \\u escape"); },
+  }
+  // a raw newline never rides a single-line string
+  match lex.scan("\"a\nb\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "raw newline in single-line string literal"); },
   }
   match lex.scan("\"open") {
     Result.Ok(ts) => { assert(false); },

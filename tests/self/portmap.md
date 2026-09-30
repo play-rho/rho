@@ -42,27 +42,27 @@ carry the reason (boot-internal assertion, corpus-covered).
 | cli | verbs_refuse_honestly |  |  |
 | cli | build_flags_are_build_only |  |  |
 | cli | bare_dash_is_a_path |  |  |
-| lex | keywords |  |  |
-| lex | type_keywords |  |  |
-| lex | idents |  |  |
-| lex | ints |  |  |
-| lex | floats |  |  |
-| lex | float_rounding_anchors |  |  |
-| lex | not_floats |  |  |
-| lex | strings |  |  |
-| lex | triple_strings |  |  |
-| lex | operators |  |  |
-| lex | qmark_postfix_and_labels |  |  |
-| lex | comments_side_table |  |  |
-| lex | spans_are_bytes |  |  |
-| lex | crlf_normalized |  |  |
-| lex | diag_unknown_escape |  |  |
-| lex | diag_unterminated |  |  |
-| lex | diag_raw_newline |  |  |
-| lex | diag_bad_x_u |  |  |
-| lex | diag_stray |  |  |
-| lex | diag_numbers |  |  |
-| lex | diag_utf8 |  |  |
+| lex | keywords | facade:"the keyword table is total" |  |
+| lex | type_keywords | facade:"the keyword table is total" | the 15 type words ride the same sweep |
+| lex | idents | facade:"the scanner resolves keywords against identifiers" |  |
+| lex | ints | facade:"int literals scan with boot's bases" |  |
+| lex | floats | facade:"floats scan with boot's shapes" | zero-mantissa law in "zero mantissas never underflow" |
+| lex | float_rounding_anchors | facade:"float values round correctly (half-even on the exact value)" | self pins value == against boot-strtod literals (two rounding paths); boot pins raw bits |
+| lex | not_floats | facade:"int literals scan with boot's bases" | the 1. .5 1..5 tail |
+| lex | strings | facade:"strings decode the escape set" |  |
+| lex | triple_strings | facade:"strings decode the escape set" | the triple-quoted case |
+| lex | operators | facade:"the punctuation inventory scans one-for-one" |  |
+| lex | qmark_postfix_and_labels | facade:"the punctuation inventory scans one-for-one" | the trailing ?i32/label case |
+| lex | comments_side_table | facade:"comments ride the side-table, never the stream" |  |
+| lex | spans_are_bytes | facade:"spans are byte offsets into the text" | span.file is boot-internal (diag rendering); the self Span carries off/len |
+| lex | crlf_normalized | skip | the \r\n normalizer lands with the H1.5 loader; parity sweeps are \n-only by law (tools/tokparity.sh) |
+| lex | diag_unknown_escape | facade:"string refusals are named" |  |
+| lex | diag_unterminated | facade:"string refusals are named" |  |
+| lex | diag_raw_newline | facade:"string refusals are named" | the raw-newline case |
+| lex | diag_bad_x_u | facade:"string refusals are named" | \x4/\u41/\u{}/\u{110000} cases |
+| lex | diag_stray | facade:"stray characters refuse in boot's three forms" |  |
+| lex | diag_numbers | facade:"number refusals are named" |  |
+| lex | diag_utf8 | facade:"stray characters refuse in boot's three forms" | the two-byte stray case |
 | parse | fn_forms |  |  |
 | parse | generics_bounds_grammar |  |  |
 | parse | aggregate_decls |  |  |

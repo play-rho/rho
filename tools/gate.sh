@@ -5,6 +5,7 @@
 #
 #   legs: 1 pure-source rebuild + selftest (the trust root, spec §7)
 #         2 the suites + corpus through the test verb (117/117)
+#         2b the self compiler's white-box blocks (RUNS them; H1.1+)
 #         3 determinism: the pinned seed canary, byte-compared
 #         4 fmt fixpoint over every parseable tree fixture
 #         5 wasm-validate over every emitted binary (external leg)
@@ -36,6 +37,15 @@ leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
 grep -q "117/117 passed" /tmp/gate-tests.log || fail "expected 117/117"
+
+# ---- 2b: the self compiler's white-box blocks (H1.1+) ---------------------------------
+# the ported battery lives in the facade; legs 4/5 only COMPILE the
+# libs — this leg is the one that RUNS them
+leg "2b" "self white-box blocks"
+cap 300 ./build/rho test libs/compiler > /tmp/gate-selftest-blocks.log 2>&1 \
+    || { tail -3 /tmp/gate-selftest-blocks.log; fail "rho test libs/compiler"; }
+tail -1 /tmp/gate-selftest-blocks.log
+
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"
@@ -144,5 +154,5 @@ cap 600 ./tools/tokparity.sh > /tmp/gate-tokparity.log 2>&1 \
 tail -1 /tmp/gate-tokparity.log
 
 echo
-echo "GATE GREEN: selftest + suites + canary + fmt + \
+echo "GATE GREEN: selftest + suites + self white-box + canary + fmt + \
 $count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity"
