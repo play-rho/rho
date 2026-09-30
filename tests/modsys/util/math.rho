@@ -1,0 +1,9 @@
+// a plain file module: pub surface + private helper
+pub fn double(x: i32) -> i32 {
+  return x * 2;
+}
+pub const tag: string = "mm";
+fn secret() -> i32 {
+  return 1;
+}
+static mut hidden_state: i32 = 5;

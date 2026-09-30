@@ -476,21 +476,31 @@ static void entry_wasm_validates(void) {
     t_eq_i64((i64)bad, 0);
 }
 
-// B9.1: the corpus — every behavioral program green under the
-// verb, every one fmt-fixpoint-clean (the verb enforces the
-// fixpoint; a failure exits 1)
-static void corpus_green_and_fmt_clean(void) {
-    static char out[8192];
-    int code = run_test("tests/corpus", NULL, out, sizeof out);
+// B9.1/B9.2: every suite (corpus, lang, modsys, eq, print,
+// params, strops, multiline, diag, robust) green under the verb;
+// every PARSEABLE fixture fmt-fixpoint-clean (the verb enforces
+// the fixpoint; malformed diag sources cannot round-trip fmt);
+// the §11 conformance map carries no empty rows.
+static void suites_green_fmt_clean_map_full(void) {
+    static char out[16384];
+    int code = run_test("tests", NULL, out, sizeof out);
     t_eq_i64((i64)code, 0);
-    t_ok(strstr(out, "37/37 passed") != NULL,
-         "the corpus must be 37/37: %.200s", out);
+    t_ok(strstr(out, "90/90 passed") != NULL,
+         "the suites must be 90/90: %.200s", out);
 
-    static char cmd[512];
+    static char cmd[768];
     snprintf(cmd, sizeof cmd,
-             "for f in tests/corpus/*_test.rho; do "
+             "bad=0; for f in tests/corpus/*_test.rho "
+             "tests/lang/*_test.rho tests/modsys/*_test.rho "
+             "tests/eq/*_test.rho tests/print/*_test.rho "
+             "tests/params/*_test.rho tests/strops/*_test.rho "
+             "tests/multiline/*_test.rho tests/robust/*_test.rho; do "
              "./build/rho fmt \"$f\" -o /dev/null >/dev/null 2>&1 "
-             "|| exit 1; done");
+             "|| bad=1; done; exit $bad");
+    t_eq_i64((i64)system(cmd), 0);
+
+    snprintf(cmd, sizeof cmd,
+             "python3 tools/conformance.py >/dev/null 2>&1");
     t_eq_i64((i64)system(cmd), 0);
 }
 
@@ -515,7 +525,7 @@ static Test tests[] = {
     { "blocks not run under run", blocks_not_run_under_run },
     { "main and blocks coexist", main_and_blocks_coexist },
     { "entry wasm validates", entry_wasm_validates },
-    { "corpus green + fmt-clean", corpus_green_and_fmt_clean },
+    { "suites green, fmt-clean, map full", suites_green_fmt_clean_map_full },
     { NULL, NULL },
 };
 

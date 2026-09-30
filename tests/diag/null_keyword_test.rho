@@ -1,0 +1,6 @@
+// spec: type-system §9 — references are non-null; there is no null
+// expect: 'null'
+fn main() -> i32 {
+  let x = null;
+  return 0;
+}

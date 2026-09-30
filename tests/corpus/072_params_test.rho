@@ -1,6 +1,10 @@
 // spec: spec §6 — the --set face through the file-test protocol
+// set: width=9
+// set: name=seed
+// set: scale=2.5
+// set: flag=true
 // exit: 0
-// out: x 1 1.0 false
+// out: seed 9 2.5 true
 const width: i32 = 1;
 const name: string = "x";
 const scale: f64 = 1.0;

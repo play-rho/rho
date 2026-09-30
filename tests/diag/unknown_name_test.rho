@@ -1,0 +1,5 @@
+// spec: type-system §5 — unknown names refuse at check
+// expect: unknown name
+fn main() -> i32 {
+  return nowhere;
+}

@@ -1,0 +1,6 @@
+// spec: syntax §2.5 — the escape set is exact
+// expect: escape
+fn main() -> i32 {
+  let s = "\q";
+  return 0;
+}

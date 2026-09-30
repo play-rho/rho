@@ -1097,6 +1097,15 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         // unification (Pair { a: 1, b: "two" } is Pair[i32, string])
         if (ALEN(st->u.struct_.gparams)) {
             if (e->u.agg.targs) {
+                if (ALEN(e->u.agg.targs)
+                    != ALEN(st->u.struct_.gparams)) {
+                    diag_err(e->span, "'%s' expects %zu type "
+                             "argument(s), got %zu",
+                             sym_str(st->u.struct_.name),
+                             ALEN(st->u.struct_.gparams),
+                             ALEN(e->u.agg.targs));
+                    return sem_set(e, ty_err())->ty;
+                }
                 Ty **as = NULL;
                 for (usize i = 0; i < ALEN(e->u.agg.targs); i++) {
                     Ty *a = ck_resolve_targ(c, e->u.agg.targs[i]);

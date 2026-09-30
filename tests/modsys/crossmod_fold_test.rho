@@ -1,0 +1,9 @@
+// spec: type-system §2 — the const fold crosses modules through use
+// exit: 0
+// out: 120
+use util;
+fn main() -> i32 {
+  let v = util.double(60);
+  printf("{}\n", v);
+  return 0;
+}

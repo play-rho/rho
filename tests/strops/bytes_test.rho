@@ -1,0 +1,8 @@
+// spec: spec §5 — strings are byte sequences: index and len in bytes
+// exit: 0
+// out: 104 2 2
+fn main() -> i32 {
+  let s = "hi";
+  printf("{} {} {}\n", s[0], len(s), len("ab"));
+  return 0;
+}

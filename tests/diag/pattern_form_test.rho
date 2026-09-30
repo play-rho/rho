@@ -1,0 +1,12 @@
+// spec: syntax §7 — the binder form must match the payload form
+// expect: form
+enum Shape {
+  Circle(i32),
+}
+fn main() -> i32 {
+  let s = Shape.Circle(1);
+  match s {
+    Shape.Circle => { return 0; },
+  }
+  return 0;
+}

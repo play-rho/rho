@@ -1,0 +1,8 @@
+// spec: type-system §4 — operators need both sides the same type
+// expect: same type
+fn main() -> i32 {
+  let a = 1;
+  let b = 2.5;
+  let c = a + b;
+  return 0;
+}

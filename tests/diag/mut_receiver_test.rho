@@ -1,0 +1,13 @@
+// spec: type-system §14 — a mut receiver needs a mut binding
+// expect: mut receiver
+struct S {
+  v: i32,
+}
+fn S.bump(mut self) {
+  self.v = self.v + 1;
+}
+fn main() -> i32 {
+  let s = S { v: 0 };
+  s.bump();
+  return 0;
+}

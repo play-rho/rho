@@ -1,0 +1,9 @@
+// spec: spec §2 — panic(e) diverges; one stderr line, exit 101
+// exit: 101
+// out: before
+// err: panic: deliberate
+fn main() -> i32 {
+  printf("before\n");
+  panic("deliberate");
+  return 0;
+}

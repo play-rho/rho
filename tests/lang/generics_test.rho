@@ -1,0 +1,23 @@
+// spec: syntax §4.1 — bounds grammar; spec: type-system §8 —
+// bounds verified per instantiation
+// exit: 0
+// out: 3 2
+// out: abcabcabc
+fn dup[T](x: T, n: i32) -> T {
+  if n == 3 {
+    return x;
+  }
+  return x;
+}
+fn pick[T: Eq](a: T, b: T) -> i32 {
+  if a == b {
+    return 3;
+  }
+  return 2;
+}
+fn main() -> i32 {
+  printf("{} {}\n", pick(5, 5), pick(5, 6));
+  let s = dup("abc", 3);
+  printf("{}{}{}\n", s, s, s);
+  return 0;
+}

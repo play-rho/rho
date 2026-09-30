@@ -1,0 +1,14 @@
+// spec: spec §7 — deep call towers and wide slices hold
+// exit: 0
+// out: 2000 5000 3
+fn depth(n: i32) -> i32 {
+  if n == 0 {
+    return 0;
+  }
+  return 1 + depth(n - 1);
+}
+fn main() -> i32 {
+  let big = make([]i32, 5000, 3);
+  printf("{} {} {}\n", depth(2000), len(big), big[4999]);
+  return 0;
+}

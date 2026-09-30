@@ -1,0 +1,7 @@
+// spec: syntax §5 — same-scope rebinding is an error
+// expect: rebind
+fn main() -> i32 {
+  let x = 1;
+  let x = 2;
+  return 0;
+}

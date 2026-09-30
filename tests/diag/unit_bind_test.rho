@@ -1,0 +1,9 @@
+// spec: type-system §17 — unit is unnameable and unbindable
+// expect: unit
+fn nothing() {
+  return;
+}
+fn main() -> i32 {
+  let u = nothing();
+  return 0;
+}

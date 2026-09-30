@@ -1,0 +1,4 @@
+// interior: private to the package, published by the facade
+pub fn area(r: i32) -> i32 {
+  return 3 * r * r;
+}

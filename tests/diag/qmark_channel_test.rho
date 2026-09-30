@@ -1,0 +1,12 @@
+// spec: type-system §12 — ? never crosses channels
+// expect: channel
+fn f(n: i32) -> Result[i32, string] {
+  let v = maybe(n)?;
+  return Result.Ok(v);
+}
+fn maybe(n: i32) -> Option[i32] {
+  return Option.Some(n);
+}
+fn main() -> i32 {
+  return 0;
+}

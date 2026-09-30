@@ -1,0 +1,9 @@
+// spec: syntax §5 — inner scopes may shadow outer bindings
+// exit: 0
+// out: 2 1 1
+fn main() -> i32 {
+  let x = 1;
+  { let x = 2; printf("{} ", x); };
+  printf("{} {}\n", x, x);
+  return 0;
+}

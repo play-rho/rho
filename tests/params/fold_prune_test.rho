@@ -1,0 +1,13 @@
+// spec: spec §6 — dead branches prune; only the live arm checks
+// set: mode=2
+// exit: 0
+// out: two
+const mode: i32 = 1;
+fn main() -> i32 {
+  if mode == 1 {
+    printf("one\n");
+  } else {
+    printf("two\n");
+  }
+  return 0;
+}

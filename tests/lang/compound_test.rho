@@ -1,0 +1,24 @@
+// spec: syntax §5 — every compound assignment, including bitwise
+// exit: 0
+// out: 7 3 12 6 2 10 14 56
+fn main() -> i32 {
+  let mut x = 5;
+  x += 2;
+  printf("{} ", x);
+  x -= 4;
+  printf("{} ", x);
+  x *= 4;
+  printf("{} ", x);
+  x /= 2;
+  printf("{} ", x);
+  x %= 4;
+  printf("{} ", x);
+  x = 10;
+  x &= 14;
+  printf("{} ", x);
+  x |= 6;
+  printf("{} ", x);
+  x <<= 2;
+  printf("{}\n", x);
+  return 0;
+}

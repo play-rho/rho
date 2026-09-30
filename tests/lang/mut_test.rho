@@ -1,0 +1,21 @@
+// spec: type-system §14 — the mut view: stores through handles,
+// mut receivers, let-mut rebinding
+// exit: 0
+// out: 30 4 11
+struct Acc {
+  n: i32,
+}
+fn Acc.add(mut self, k: i32) {
+  self.n = self.n + k;
+}
+fn main() -> i32 {
+  let mut a = Acc { n: 10 };
+  a.add(20);
+  printf("{} ", a.n);
+  let mut s = 1;
+  s = s + 3;
+  printf("{} ", s);
+  let mut b = 5;
+  { let mut b = 11; b = b; printf("{}\n", b); };
+  return 0;
+}

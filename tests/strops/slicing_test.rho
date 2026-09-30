@@ -1,0 +1,11 @@
+// spec: spec §5 — slicing makes a fresh owning copy; open ends
+// exit: 0
+// out: cd abcd ef
+fn main() -> i32 {
+  let s = "abcdef";
+  let mid = s[2..4];
+  let head = s[..4];
+  let tail = s[4..];
+  printf("{} {} {}\n", mid, head, tail);
+  return 0;
+}

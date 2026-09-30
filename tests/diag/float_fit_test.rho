@@ -1,0 +1,6 @@
+// spec: type-system §2 — float literals must fit the consumer face
+// expect: out of range
+fn main() -> i32 {
+  let x: f32 = 1e+300;
+  return 0;
+}

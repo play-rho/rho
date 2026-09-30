@@ -1,0 +1,23 @@
+// spec: spec §4 — wrap at width, MIN edges, shift mask, IEEE
+// exit: 0
+// out: -128 127 0 inf 1
+fn main() -> i32 {
+  let x: i8 = 127;
+  let over = x + 1;
+  printf("{} ", over);
+  let y: i8 = -128;
+  let under = y - 1;
+  printf("{} ", under);
+  let min: i32 = -2147483648;
+  let minmod = min % -1;
+  printf("{} ", minmod);
+  let inf = 1.0 / 0.0;
+  printf("{} ", inf);
+  let nan = 0.0 / 0.0;
+  if nan != nan {
+    printf("1\n");
+  } else {
+    printf("0\n");
+  }
+  return 0;
+}

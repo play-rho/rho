@@ -1,0 +1,20 @@
+// spec: syntax §5 — labels prefix while/loop; break/continue take them
+// exit: 0
+// out: 3 false
+fn main() -> i32 {
+  let mut hits = 0;
+  outer: while true {
+    let mut i = 0;
+    inner: loop {
+      i = i + 1;
+      if i == 3 {
+        break inner;
+      }
+      continue inner;
+    }
+    hits = hits + i;
+    break outer;
+  }
+  printf("{} {}\n", hits, hits == 5);
+  return 0;
+}

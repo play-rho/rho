@@ -1,0 +1,11 @@
+// spec: syntax §6.1 — the 11-level precedence ladder
+// exit: 0
+// out: 14 7 28 3 true
+fn main() -> i32 {
+  printf("{} ", 2 + 3 * 4);
+  printf("{} ", (2 + 3) * 7 / 5);
+  printf("{} ", 1 + 2 << 3 | 4);
+  printf("{} ", 7 & 3 | 8 ^ 10);
+  printf("{}\n", 1 == 1 && 2 < 3 || false);
+  return 0;
+}

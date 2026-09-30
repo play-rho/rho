@@ -1,0 +1,20 @@
+// spec: type-system §15 — a home-module impl Eq replaces the default
+// exit: 0
+// out: true false
+struct Mod2 {
+  v: i32,
+}
+impl Eq for Mod2 {
+  fn eq(self, o: Mod2) -> bool {
+    let l = self.v % 2;
+    let r = o.v % 2;
+    return l == r;
+  }
+}
+fn main() -> i32 {
+  let a = Mod2 { v: 2 };
+  let b = Mod2 { v: 4 };
+  let c = Mod2 { v: 5 };
+  printf("{} {}\n", a == b, a == c);
+  return 0;
+}

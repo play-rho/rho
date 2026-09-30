@@ -1,0 +1,21 @@
+// spec: type-system §10 — the default == is slotwise; enums by tag
+// exit: 0
+// out: true true false false
+struct P {
+  x: i32,
+  y: i32,
+}
+enum E {
+  A,
+  B(i32),
+}
+fn main() -> i32 {
+  let a = P { x: 1, y: 2 };
+  let b = P { x: 1, y: 2 };
+  let c = P { x: 2, y: 2 };
+  printf("{} ", a == b);
+  printf("{} ", E.A == E.A);
+  printf("{} ", E.B(1) == E.B(2));
+  printf("{}\n", a == c);
+  return 0;
+}

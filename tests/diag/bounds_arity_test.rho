@@ -1,0 +1,10 @@
+// spec: syntax §4.1 — generic arity must match exactly
+// expect: arity
+struct Pair[T, U] {
+  a: T,
+  b: U,
+}
+fn main() -> i32 {
+  let p = Pair[i32] { a: 1, b: 2 };
+  return 0;
+}

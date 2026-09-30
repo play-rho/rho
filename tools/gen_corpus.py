@@ -32,6 +32,7 @@ def gen(path):
     for ln in lines:
         if ln.startswith("// set:"):
             sets.append(ln[len("// set:"):].strip())
+            kept.append(ln)   # set: lines live in the file
         elif ln.startswith(STAMPS):
             continue   # old stamps drop; regenerated below
         else:

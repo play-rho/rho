@@ -1,0 +1,8 @@
+// spec: module-system §4 — dotted and brace-sugar use forms
+// exit: 0
+// out: 84 mm 12
+use util;
+fn main() -> i32 {
+  printf("{} {} {}\n", util.double(42), util.tag, util.double(6));
+  return 0;
+}

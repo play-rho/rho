@@ -1,0 +1,7 @@
+// spec: syntax §2.5 — the exact escape set in single-line strings
+// exit: 0
+// out: ["] [\] [A] [B] [C]
+fn main() -> i32 {
+  printf("[\"] [\\] [A] [B] [C]\n");
+  return 0;
+}

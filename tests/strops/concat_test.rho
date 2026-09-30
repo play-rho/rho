@@ -1,0 +1,14 @@
+// spec: spec §5 — + concatenates; the loop idiom is O(total)
+// exit: 0
+// out: abc- 25
+fn main() -> i32 {
+  let mut s = "";
+  let mut i = 0;
+  while i < 4 {
+    s = s + "abc";
+    i = i + 1;
+  }
+  let t = s + "-" + s;
+  printf("{} {}\n", "abc" + "-", len(t));
+  return 0;
+}

@@ -1,0 +1,15 @@
+// spec: type-system §6 — extension methods are import-scoped
+// exit: 0
+// out: 5
+use util;
+struct N {
+  v: i32,
+}
+fn N.scaled(self) -> i32 {
+  return util.double(self.v) + 1;
+}
+fn main() -> i32 {
+  let n = N { v: 2 };
+  printf("{}\n", n.scaled());
+  return 0;
+}

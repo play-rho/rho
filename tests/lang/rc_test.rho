@@ -1,0 +1,15 @@
+// spec: spec §1 — rc counting: copies retain, scope death releases
+// exit: 0
+// out: true
+struct T {
+  v: i32,
+}
+fn probe() -> bool {
+  let t = T { v: 1 };
+  let w = weak.from(t);
+  return w.get() != Option.None;
+}
+fn main() -> i32 {
+  printf("{}\n", probe());
+  return 0;
+}

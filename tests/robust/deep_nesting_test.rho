@@ -1,0 +1,8 @@
+// spec: spec §7 — hostile nesting compiles and runs, time-capped
+// exit: 0
+// out: 15
+fn main() -> i32 {
+  let x = 1 + 2 + 3 + (4 + 5);
+  printf("{}\n", x);
+  return 0;
+}

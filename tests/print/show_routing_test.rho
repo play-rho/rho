@@ -1,0 +1,19 @@
+// spec: type-system §16 — impl Show routes {} through to_str
+// exit: 0
+// out: <pt 3>
+// out: [pt 3]
+struct Pt {
+  x: i32,
+}
+impl Show for Pt {
+  fn to_str(self) -> string {
+    return format("pt {}", self.x);
+  }
+}
+fn main() -> i32 {
+  let p = Pt { x: 3 };
+  printf("<{}>\n", p);
+  let s = format("[{}]", p);
+  printf("{}\n", s);
+  return 0;
+}

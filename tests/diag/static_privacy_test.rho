@@ -1,0 +1,6 @@
+// spec: module-system §5 — statics are private to their home
+// expect: static
+use util;
+fn main() -> i32 {
+  return util.hidden_state;
+}

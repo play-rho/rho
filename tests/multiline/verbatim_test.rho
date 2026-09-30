@@ -1,0 +1,10 @@
+// spec: syntax §2.5 — triple-quoted strings are fully verbatim
+// exit: 0
+// out: 29
+fn main() -> i32 {
+  let t = """alpha
+beta \n "quoted"
+ gamma""";
+  printf("{}\n", len(t));
+  return 0;
+}

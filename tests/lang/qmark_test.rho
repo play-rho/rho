@@ -1,0 +1,38 @@
+// spec: type-system §12 — ? propagates within the same channel
+// exit: 0
+// out: 100 -1 bad
+fn half_even(t: i32) -> Option[i32] {
+  if t % 2 == 1 {
+    return Option.None;
+  }
+  return Option.Some(t / 2);
+}
+fn via_qmark(t: i32) -> Option[i32] {
+  let h = half_even(t)?;
+  return Option.Some(h * 10);
+}
+fn parse_tag(s: string) -> Result[i32, string] {
+  if len(s) == 0 {
+    return Result.Err("bad");
+  }
+  return Result.Ok(len(s) as i32);
+}
+fn via_result(s: string) -> Result[i32, string] {
+  let v = parse_tag(s)?;
+  return Result.Ok(v * 10);
+}
+fn main() -> i32 {
+  match via_qmark(20) {
+    Option.Some(v) => { printf("{} ", v); },
+    Option.None => { printf("none "); },
+  }
+  match via_qmark(3) {
+    Option.Some(v) => { printf("{} ", v); },
+    Option.None => { printf("-1 "); },
+  }
+  match via_result("") {
+    Result.Ok(v) => { printf("{}\n", v); },
+    Result.Err(e) => { printf("{}\n", e); },
+  }
+  return 0;
+}

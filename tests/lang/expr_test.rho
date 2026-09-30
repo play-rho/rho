@@ -1,0 +1,10 @@
+// spec: type-system §17 — block tail values, arm unification
+// exit: 0
+// out: 7 5 12
+fn main() -> i32 {
+  let a = { 7 };
+  let b = if a > 5 { 5 } else { 0 };
+  let c = match b { 5 => { 12 }, _ => { 0 }, };
+  printf("{} {} {}\n", a, b, c);
+  return 0;
+}

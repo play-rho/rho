@@ -1,0 +1,8 @@
+// spec: module-system §6 — facade re-exports through qualified calls
+// exit: 0
+// out: 12
+use geom;
+fn main() -> i32 {
+  printf("{}\n", geom.area(2));
+  return 0;
+}

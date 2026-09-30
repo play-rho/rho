@@ -1,0 +1,13 @@
+// spec: spec §5 — a 2000-piece string chain builds in bounded time
+// exit: 0
+// out: 4000
+fn main() -> i32 {
+  let mut s = "";
+  let mut i = 0;
+  while i < 2000 {
+    s = s + "ab";
+    i = i + 1;
+  }
+  printf("{}\n", len(s));
+  return 0;
+}

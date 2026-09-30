@@ -1,0 +1,15 @@
+// spec: spec §6 — the --set face: bool, ints, floats, strings
+// set: n=7
+// set: name=beta
+// set: ratio=0.5
+// set: on=true
+// exit: 0
+// out: beta 7 0.5 true
+const n: i32 = 1;
+const name: string = "alpha";
+const ratio: f64 = 1.0;
+const on: bool = false;
+fn main() -> i32 {
+  printf("{} {} {} {}\n", name, n, ratio, on);
+  return 0;
+}

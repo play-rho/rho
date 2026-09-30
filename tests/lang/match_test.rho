@@ -1,0 +1,15 @@
+// spec: syntax §7 — pattern forms, exhaustiveness, guards, or-pats
+// exit: 0
+// out: 1 6 5 99 0
+fn classify(n: i32) -> i32 {
+  match n {
+    0 => { return 1; },
+    1 | 2 => { return 6; },
+    x if x < 10 => { return 5; },
+    _ => { return 99; },
+  }
+}
+fn main() -> i32 {
+  printf("{} {} {} {} {}\n", classify(0), classify(2), classify(7), classify(50), 0);
+  return 0;
+}

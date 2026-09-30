@@ -1,0 +1,15 @@
+// spec: type-system §15 — equal data hashes equal (FNV-1a over the
+// normalized bytes); impl Eq retires the default hash
+// exit: 0
+// out: true true
+struct K {
+  a: i32,
+  b: string,
+}
+fn main() -> i32 {
+  let k1 = K { a: 1, b: "x" };
+  let k2 = K { a: 1, b: "x" };
+  printf("{} ", k1.hash() == k2.hash());
+  printf("{}\n", 1.hash() == 1.hash());
+  return 0;
+}

@@ -415,7 +415,7 @@ units), split so no file exceeds 2000 lines.
       (incl. generic impls + default bodies), eq/hash cycles and
       DAG-sharing equality, modules/packages, params/--set, panics,
       floats.
-- [ ] **B9.2** Suites in `tests/`: lang, modsys, eq (operator
+- [x] **B9.2** Suites in `tests/`: lang, modsys, eq (operator
       traits), print (Show), params (--set + folding), strops,
       multiline, diag (must-fail with `// expect:` substrings),
       robust (hostile inputs, time-capped). Every spec rule anchored
@@ -459,6 +459,25 @@ units), split so no file exceeds 2000 lines.
   inits (the comptime law refuses the rest), consts fold inline at
   their reads (a gap dead-branch pruning had hidden), root-const
   fallback excludes statics (module privacy). Selftest 1411.
+
+- 2026-09-30: **B9.2 DONE** — the suites: 90 file tests over
+  tests/{lang,modsys,eq,print,params,strops,multiline,diag,robust}
+  (the corpus's 37 ride inside the same 90 under `rho test tests`),
+  every rule anchored `// spec: <doc> §<n>`; tools/conformance.py
+  generates the §11 map from the anchors and refuses empty rows
+  (28/28 areas covered). diag carries 15 must-fail fixtures
+  (`// expect:` substrings); robust holds hostile nesting, a
+  2000-piece string chain, deep call towers, and wide slices under
+  the runner's time caps. Two more checker gaps surfaced and
+  fixed: all-diverging match arms skipped the exhaustiveness check
+  (a statement match over a partial variant set compiled), and
+  explicit struct-literal type args with wrong arity were silently
+  ignored (Pair[i32] against Pair[T, U]). gen_corpus.py no longer
+  drops `// set:` lines when stamping (the params corpus golden had
+  stamped the UNSET behavior — self-consistent, testing nothing).
+  The battery runs the whole tree: suites green (90/90), every
+  parseable fixture fmt-fixpoint-clean, the conformance map full.
+  Selftest 1511.
 
 - 2026-09-30: **B9.1 DONE** — the corpus: 37 behavioral programs
   under tests/corpus/ (file tests through the B8.2 verb, `rho test

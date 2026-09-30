@@ -1,0 +1,13 @@
+// spec: type-system §3 — `as` is the only conversion, truncating
+// exit: 0
+// out: 3 -3 44 3 3.5
+fn main() -> i32 {
+  let a = 3.99 as i32;
+  let b = -3.99 as i32;
+  let big = 300;
+  let c = big as u8;
+  let f: f32 = 3.5;
+  let d = f as i32;
+  printf("{} {} {} {} {}\n", a, b, c, d, f as f64);
+  return 0;
+}

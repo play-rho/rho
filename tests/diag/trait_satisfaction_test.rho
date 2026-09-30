@@ -1,0 +1,15 @@
+// spec: type-system §4 — satisfaction is the impl block, verified
+// per instantiation: no impl, no pass
+// expect: satisfy
+trait Loud {
+  fn boom(self) -> i32,
+}
+struct Quiet {
+  v: i32,
+}
+fn blast[T: Loud](x: T) -> i32 {
+  return x.boom();
+}
+fn main() -> i32 {
+  return blast(Quiet { v: 1 });
+}

@@ -1,0 +1,15 @@
+// spec: type-system §5 — overloads share a name; exact-match-unique
+// exit: 0
+// out: i32 10
+// out: f64 7.5
+fn go(x: i32) -> i32 {
+  return x * 10;
+}
+fn go(x: f64) -> f64 {
+  return x * 2.5;
+}
+fn main() -> i32 {
+  printf("i32 {}\n", go(1));
+  printf("f64 {}\n", go(3.0));
+  return 0;
+}

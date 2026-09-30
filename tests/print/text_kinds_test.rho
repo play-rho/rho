@@ -1,0 +1,11 @@
+// spec: type-system §16 — every text kind prints through {}
+// exit: 0
+// out: 1 2 3 4 x 1.5
+fn main() -> i32 {
+  let i8v: i8 = 1;
+  let i16v: i16 = 2;
+  let u8v: u8 = 3;
+  let u16v: u16 = 4;
+  printf("{} {} {} {} {} {}\n", i8v, i16v, u8v, u16v, "x", 1.5);
+  return 0;
+}

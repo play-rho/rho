@@ -900,11 +900,13 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
             diag_err(e->u.match_.arms[i]->span,
                      "match arms must unify ('%s' vs '%s')", ty_fmt(u), ty_fmt(bt));
     }
+    // exhaustiveness holds even when every arm diverges (the
+    // all-diverging early return used to skip it)
+    check_exhaustive(c, e, sc);
     if (all_div) {
         s->diverges = true;
         return ty_err();
     }
-    check_exhaustive(c, e, sc);
     return u ? u : ty_unit();
 }
 

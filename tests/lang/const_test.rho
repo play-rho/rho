@@ -1,0 +1,10 @@
+// spec: type-system §2 — const inference and annotation pinning
+// exit: 0
+// out: 84 3.5 true
+const wide = 42 * 2;
+const pinned: f64 = 3.5;
+const flag = true;
+fn main() -> i32 {
+  printf("{} {} {}\n", wide, pinned, flag);
+  return 0;
+}

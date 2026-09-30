@@ -1,0 +1,34 @@
+// spec: type-system §15 — the four orderings derive through lt
+// exit: 0
+// out: 1111
+struct V {
+  n: i32,
+}
+impl Eq for V {
+  fn eq(self, o: V) -> bool {
+    return self.n == o.n;
+  }
+}
+impl Ord for V {
+  fn lt(self, o: V) -> bool {
+    return self.n < o.n;
+  }
+}
+fn main() -> i32 {
+  let a = V { n: 1 };
+  let b = V { n: 2 };
+  if a < b {
+    printf("1");
+  }
+  if b > a {
+    printf("1");
+  }
+  if a <= b {
+    printf("1");
+  }
+  if b >= a {
+    printf("1");
+  }
+  printf("\n");
+  return 0;
+}

@@ -1,0 +1,2 @@
+// the facade: pub use is the re-export monopoly (module-system §6)
+pub use pkgim.*;
