@@ -1,0 +1,31 @@
+// spec: TODO S1.3 — std.utf8 decode/encode/walk laws
+// exit: 0
+// out: ascii=5 first=104 last=111
+// out: cn=2 cps=35821|35328|
+// out: emoji=1 cp=128512
+// out: enc=异 enc4=240 159 152 128
+// out: valid: true true false false
+// out: mixed=5
+use std.utf8;
+use std.utf8.Step;
+fn main() -> i32 {
+  let a = "hello";
+  printf("ascii={} first={} last={}\n", utf8.cp_count(a),
+    utf8.step(a, 0).get().cp, utf8.step(a, 4).get().cp);
+  let cn = "语言";
+  let cps = utf8.chars(cn);
+  printf("cn={} cps={}|{}|\n", utf8.cp_count(cn), cps.get(0).get(), cps.get(1).get());
+  let e = utf8.cp_to_str(128512);
+  let st = utf8.step(e, 0).get();
+  printf("emoji={} cp={}\n", utf8.cp_count(e), st.cp);
+  printf("enc={} ", utf8.cp_to_str(0x5F02));
+  let b4 = utf8.cp_to_str(128512);
+  printf("enc4={} {} {} {}\n", b4[0] as i32, b4[1] as i32, b4[2] as i32, b4[3] as i32);
+  let bad1 = "ab\xFFcd";
+  let bad2 = "\xE0\x80\x80";
+  printf("valid: {} {} {} {}\n", utf8.valid("ok"), utf8.valid("语言ok"),
+    utf8.valid(bad1), utf8.valid(bad2));
+  let mixed = "a语b\u{1F600}c";
+  printf("mixed={}\n", utf8.cp_count(mixed));
+  return 0;
+}

@@ -606,7 +606,16 @@ void emit_match(Em *em, Node *n, bool want_value) {
     e(em, OP_UNREACHABLE, 0);            // exhaustiveness (the checker)
     e(em, OP_END, 0);
     frame_close(em);
-    emit_value_release(em, st, sb);      // the scrutinee's +1 dies here
+    // the scrutinee's +1 dies here — for the kinds that READ with a
+    // +1 (buffers retain between the pair's pushes; struct refs
+    // retain on read). Enum values ride borrows in 0.1.0 (their
+    // payload ownership is the parked walker-engine work): the
+    // scrutinee carries no +1, so releasing its payload would take
+    // an unowned reference — the freed payload then corrupts the
+    // next allocation (chained .get() over an enum with a struct
+    // payload trapped exactly there)
+    if (st && (ty_is_buf(st) || ty_is_rc(em, st)))
+        emit_value_release(em, st, sb);
     if (multi) {
         u32 rn;
         (void)payload_lanes(em, rt, &rn);

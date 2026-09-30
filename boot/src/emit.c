@@ -2146,11 +2146,14 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         // same region, in instantiation order
         {
             Node **iclones;
+            Module **ictxs;
             Module **ihomes;
-            usize ninst = ck_inst_list(&iclones, &ihomes);
+            usize ninst = ck_inst_list(&iclones, &ictxs, &ihomes);
             for (usize i = 0; i < ninst; i++) {
-                em.cur_mod = ihomes[i];
+                em.cur_mod = ictxs[i];
+                g_ck->alt_home = ihomes[i];
                 emit_closure_scan_into(&em, iclones[i]);
+                g_ck->alt_home = NULL;
             }
         }
         emit_closure_prescan(&em);
@@ -2270,8 +2273,9 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         }
         {
             Node **iclones;
+            Module **ictxs;
             Module **ihomes;
-            usize ninst = ck_inst_list(&iclones, &ihomes);
+            usize ninst = ck_inst_list(&iclones, &ictxs, &ihomes);
             for (usize i = 0; i < ninst; i++) RESERVE(iclones[i]);
         }
         // the tail: main, then the test entry when under the verb
@@ -2374,14 +2378,19 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     }
 
     // monomorphized generic fns (B7.5 part 2): first-use
-    // instantiations recorded by the checker, in creation order
+    // instantiations recorded by the checker, in creation order.
+    // The emit context mirrors the re-check: types resolve at the
+    // instantiation site, declarations at the generic's home
     {
         Node **iclones;
+        Module **ictxs;
         Module **ihomes;
-        usize ninst = ck_inst_list(&iclones, &ihomes);
+        usize ninst = ck_inst_list(&iclones, &ictxs, &ihomes);
         for (usize i = 0; i < ninst; i++) {
-            em.cur_mod = ihomes[i];
+            em.cur_mod = ictxs[i];
+            g_ck->alt_home = ihomes[i];
             emit_fn(&em, iclones[i]);
+            g_ck->alt_home = NULL;
         }
     }
 

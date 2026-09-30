@@ -245,6 +245,14 @@ TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
         TypeSym *ts = map_get(ms->types, key);
         if (ts) return ts;
     }
+    // a monomorphized clone re-checks at the instantiation site,
+    // which may not import the struct the clone's types name — the
+    // generic's home module (alt_home) still declares it
+    if (c->alt_home && c->alt_home != from) {
+        ModSyms *hs = ck_syms_of(c, c->alt_home);
+        TypeSym *hts = hs ? map_get(hs->types, key) : NULL;
+        if (hts) return hts;
+    }
     // item-imported types (use other.Q;)
     if (from) {
         Binding *b = map_get(from->imports, key);

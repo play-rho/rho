@@ -685,19 +685,24 @@ Node *ck_clone_default_member(Ck *c, Node *mem, Sym target,
 }
 
 // the instantiation registry in creation order (the emitter's
-// monomorphization walk)
-usize ck_inst_list(Node ***clones, Module ***ctxs) {
+// monomorphization walk): each entry carries its clone, the
+// instantiation-site module (types resolve there), and the
+// generic's home module (its declarations stay reachable — the
+// emitter mirrors the checker's alt_home law)
+usize ck_inst_list(Node ***clones, Module ***ctxs, Module ***homes) {
     usize n = 0;
     for (Inst *i = insts; i; i = i->next) n++;
     Node **cs = NULL;
     Module **xs = NULL;
+    Module **hs = NULL;
     for (Inst *i = insts; i; i = i->next) {
         APUSH(cs, i->clone);
-        Module *xm = i->ctx;
-        APUSH(xs, xm);
+        APUSH(xs, i->ctx);
+        APUSH(hs, i->home);
     }
     *clones = cs;
     *ctxs = xs;
+    if (homes) *homes = hs;
     return n;
 }
 

@@ -206,7 +206,7 @@ Ty **subst_targets(Ck *c, Node *fn, Subst *subs);
 Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs);
 Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at);
 Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs);
-usize ck_inst_list(Node ***clones, Module ***homes);
+usize ck_inst_list(Node ***clones, Module ***ctxs, Module ***homes);
 
 extern Ck *g_ck;   // the active checker (diagnostic helpers)
 

@@ -32,7 +32,7 @@ language law lives in `spec/`.
 | `spec/`   | the language law: syntax, types, modules, spec |
 | `docs/`   | development guide, ecosystem plan             |
 | `boot/`   | the C seed compiler (lands with B0.1)         |
-| `std/`    | standard packages (std.io, std.collections) |
+| `std/`    | standard packages (io, collections, utf8) |
 | `tests/`  | suites (lang/modsys/eq/print/…) + runners     |
 | `tools/`  | gate, embed helpers (planned: B9.3)           |
 | `corpus/` | behavioral golden corpus (planned: B9.x)     |

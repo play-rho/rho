@@ -701,8 +701,24 @@ abstraction is 0.2 language work on the self-hosted side.
       spec-conformance bug fixes in boot (see the status log);
       corpus/091's golden moved words=9 → words=8 (the 9 was the
       len-lane bug's artifact). selftest 1514, suites 98/98.
-- [ ] **S1.3** `std.utf8`: code-point iteration and friends (a
-      package, never the kernel).
+- [x] **S1.3** `std.utf8`: code-point iteration and friends (a
+      package, never the kernel). Landed 2026-09-30: step (decode
+      one scalar at a byte offset into a ?Step { cp, width },
+      refusing malformed sequences byte-exactly — surrogates,
+      overlongs, >U+10FFFF, lone continuations, truncated tails),
+      cp_count, cp_to_str (1..4-byte encode; U+FFFD for
+      non-scalars), chars (a Vec[i32] walk substituting U+FFFD per
+      malformed byte), valid. Two more conformance fixes rode in:
+      monomorphized clones now resolve TYPES through the generic's
+      home module as well (the emitter mirrors the checker's
+      alt_home — a Vec[i32] clone's self.buf field died as "not a
+      struct type" at a site that never imported Vec), and the
+      match scrutinee release no longer fires for enum values:
+      enums ride borrows in 0.1.0 (payload ownership is the parked
+      walker-engine work), and releasing a borrowed struct payload
+      corrupted the next allocation — chained .get() over an
+      Option[Step] trapped exactly there. selftest 1514, suites
+      99/99.
 - [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
 - [ ] **S1.5** `std.wasm`: wasm binary encoder/decoder package (the
       self-hosted side's foundation; byte-pinned against boot's own
@@ -929,6 +945,22 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-30 (S1.3 — std.utf8, two more conformance fixes): the
+  utf8 package (step/cp_count/cp_to_str/chars/valid — decode is
+  byte-exact about surrogates, overlongs, the U+10FFFF ceiling,
+  lone continuations, truncated tails; encode yields U+FFFD for
+  non-scalars). Cross-package generics needed (10) clone TYPE
+  resolution through alt_home at both the checker and the emitter
+  (ck_inst_list now carries home alongside ctx; a Vec[i32]
+  clone's field access previously died "not a struct type" at any
+  site that had not imported Vec), and (11) the match scrutinee
+  release is now restricted to the kinds that read with a +1
+  (buffers, struct refs): enum values are borrows in 0.1.0, and
+  the old unconditional release took an unowned struct payload —
+  chained .get() over an Option[Step] corrupted the next
+  allocation. Canary re-stamped. selftest 1514, suites 99/99,
+  gate green.
 
 - 2026-09-30 (S1.2 — std.collections, and the nine bug fixes std
   forced): writing the first generic std packages drove the
