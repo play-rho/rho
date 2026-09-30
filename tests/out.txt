@@ -79,6 +79,7 @@ ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
+ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/labels_test.rho
 ok   file:tests/lang/literals_test.rho
@@ -114,4 +115,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-116/116 passed
+117/117 passed

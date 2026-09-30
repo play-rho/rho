@@ -45,6 +45,11 @@ typedef struct Em {
     Map *closure_walker;// managed-capture closure Node* -> walker id
     Map *closure_fnidx; // closure Node* -> its wasm fn idx + 1
     Node **closures;    // pre-scan order (the table slot order)
+    Map *fnref_slot;    // fn Node* -> table slot + 1 (a named fn
+                        // referenced in VALUE position — defect 18)
+    Map *fnref_fnidx;   // fn Node* -> its trampoline's idx + 1
+    Node **fnrefs;      // pre-scan order (first-reference order)
+    usize nfnrefs;
     Node *cur_closure;  // the closure whose body is being emitted
     Node *cur_fn;       // the function being emitted (TCO detection)
     u32 slicebuf_walker;    // the []string rest-buffer walker id
@@ -161,6 +166,11 @@ u32 emit_closure_slot(Em *em, Node *closure);
 void emit_closure_prescan(Em *em);
 void emit_all_closures(Em *em);
 void emit_closure_scan_into(Em *em, Node *fn);
+// a named fn referenced as a VALUE (defect 18): one forwarding
+// trampoline per referenced fn, table slots after the closures
+bool emit_fn_is_valueable(Em *em, Node *fn);
+u32 emit_fnref_slot(Em *em, Node *fn);
+void emit_all_fnrefs(Em *em);
 void emit_slicebuf_walker(Em *em);
 void emit_slice_elem_walker(Em *em, Ty *el);
 void emit_pack_variadic(Em *em, Node *call, usize from, Ty *elem);

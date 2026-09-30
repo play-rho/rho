@@ -100,6 +100,30 @@ static int run_prog_err(const char *src, char *out_buf, usize out_cap,
     return code;
 }
 
+// defect 18: only PLAIN fns ride as values — anchors, generics,
+// and variadics refuse with the named diagnostic (emit stage)
+static void fn_value_refusals(void) {
+    char err[512];
+    usize len = 0;
+    (void)run_prog_err(
+        "fn ident[T](x: T) -> T { return x; }\n"
+        "fn main() -> i32 { let f = ident; return 0; }\n",
+        err, sizeof err, &len);
+    t_ok(strstr(err, "cannot be taken as a value") != NULL,
+         "generic as value refuses: %.200s", err);
+    (void)run_prog_err(
+        "fn main() -> i32 { let p = printf; return 0; }\n",
+        err, sizeof err, &len);
+    t_ok(strstr(err, "cannot be taken as a value") != NULL,
+         "anchor as value refuses: %.200s", err);
+    (void)run_prog_err(
+        "fn sum(rest: i32...) -> i32 { return 0; }\n"
+        "fn main() -> i32 { let f = sum; return 0; }\n",
+        err, sizeof err, &len);
+    t_ok(strstr(err, "cannot be taken as a value") != NULL,
+         "variadic as value refuses: %.200s", err);
+}
+
 static void hello(void) {
     char out[256];
     usize len = 0;
@@ -1842,6 +1866,7 @@ static void statics_state(void) {
 
 static Test tests[] = {
     { "hello", hello },
+    { "fn value refusals", fn_value_refusals },
     { "exit_codes", exit_codes },
     { "arith_and_control", arith_and_control },
     { "panic_catalog", panic_catalog },

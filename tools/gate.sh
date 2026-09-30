@@ -4,7 +4,7 @@
 # conformance map has no empty rows (spec §11).
 #
 #   legs: 1 pure-source rebuild + selftest (the trust root, spec §7)
-#         2 the suites + corpus through the test verb (116/116)
+#         2 the suites + corpus through the test verb (117/117)
 #         3 determinism: the pinned seed canary, byte-compared
 #         4 fmt fixpoint over every parseable tree fixture
 #         5 wasm-validate over every emitted binary (external leg)
@@ -35,7 +35,7 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "116/116 passed" /tmp/gate-tests.log || fail "expected 116/116"
+grep -q "117/117 passed" /tmp/gate-tests.log || fail "expected 117/117"
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"

@@ -953,6 +953,28 @@ void emit_expr(Em *em, Node *n) {
             emit_static_read(em, n, s);
             return;
         }
+        // a named fn in VALUE position (defect 18): the trampoline's
+        // table slot with the capture-free box 0
+        if (s && s->fn && !s->local && s->ty && s->ty->kind == TY_FN) {
+            if (!emit_fn_is_valueable(em, s->fn)) {
+                diag_err(n->span, "emit: '%s' cannot be taken as a value "
+                         "(anchors desugar at call sites; generics and "
+                         "variadics land with H1.20)",
+                         fn_display_name(s->fn));
+                em->bad = true;
+                return;
+            }
+            u32 fslot = emit_fnref_slot(em, s->fn);
+            if (!fslot) {
+                diag_err(n->span, "emit: fn value without a slot "
+                         "(pre-scan miss: '%s')", fn_display_name(s->fn));
+                em->bad = true;
+                return;
+            }
+            e(em, OP_I32_CONST, fslot);
+            e(em, OP_I32_CONST, 0);
+            return;
+        }
         if (!s || !s->local || !s->loc) {
             diag_err(n->span, "emit: unresolvable name");
             em->bad = true;
@@ -1902,6 +1924,10 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     em.closure_idx = map_new();
     em.closure_walker = map_new();
     em.closure_fnidx = map_new();
+    em.fnref_slot = map_new();
+    em.fnref_fnidx = map_new();
+    em.fnrefs = NULL;
+    em.nfnrefs = 0;
     em.pool_by_key = map_new();
     em.static_globals = map_new();
 
@@ -1953,11 +1979,14 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     // slots (after the walker region)
     {
         em.closures = NULL;
+        em.fnrefs = NULL;
         {
             Node *nil = NULL;
             for (usize i = 0; i < 512; i++) APUSH(em.closures, nil);
+            for (usize i = 0; i < 512; i++) APUSH(em.fnrefs, nil);
         }
         em.nclosures = 0;
+        em.nfnrefs = 0;
         if (pre) {
             for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
                 Node *d = pre->pf->decls[di];
@@ -2451,8 +2480,21 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
             }
             APUSH(em.m->elems, cf);
         }
-    } else if (em.nclosures) {
+    } else if (em.nclosures || em.nfnrefs) {
         emit_all_closures(&em);
+    }
+    // named-fn-reference trampolines (defect 18): the table region
+    // after the closure slots, element segment in pre-scan order
+    if (em.nfnrefs) {
+        emit_all_fnrefs(&em);
+        WElem fe;
+        memset(&fe, 0, sizeof fe);
+        for (usize i = 0; i < em.nfnrefs; i++) {
+            void *hit = map_get(em.fnref_fnidx, ptr_key(em.fnrefs[i]));
+            u32 fi = hit ? (u32)(uintptr_t)hit - 1 : 0;
+            APUSH(fe.func_idxs, fi);
+        }
+        APUSH(em.m->elems, fe);
     }
 
     // comparison steps (B7.5): two more element segments after the

@@ -535,10 +535,12 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 }
             }
             // a fn-typed local/field callee: call through the value
-            if (r && r->local && r->loc && r->loc->ty
-                && r->loc->ty->kind == TY_FN) {
+            if (r && ((r->local && r->loc && r->loc->ty
+                       && r->loc->ty->kind == TY_FN)
+                      || (r->field && r->ty
+                          && r->ty->kind == TY_FN))) {
                 *sem_of(callee) = *r;
-                Ty *ct = r->loc->ty;
+                Ty *ct = r->local && r->loc ? r->loc->ty : r->ty;
                 for (usize i = 0; i < ALEN(e->u.call.args); i++)
                     ck_expr(c, e->u.call.args[i],
                             i < ALEN(ct->u.fn.params) ? ct->u.fn.params[i]
@@ -601,6 +603,9 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             for (usize i = 0; i < ALEN(e->u.call.args); i++)
                 ck_expr(c, e->u.call.args[i],
                         i < ALEN(ct->u.fn.params) ? ct->u.fn.params[i] : NULL);
+            // a call through any fn-typed EXPRESSION (a paren call,
+            // an indexed element, a field read): table dispatch
+            s->fn_value_call = true;
             return sem_set(e, ct->u.fn.ret)->ty;
         }
         diag_err(callee->span, "'%s' is not callable", ty_fmt(ct));
@@ -736,6 +741,32 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     Overload *cands = ck_method_candidates(c, c->cur_mod, owner,
                                            e->u.method.name, &n);
     if (!cands) {
+        // call-through-field sugar (defect 18): x.f(args) where f is
+        // a FIELD of fn type — retype as a field read + fn-value
+        // call (the receiver expression rides unchanged)
+        if (rt->kind == TY_APP) {
+            TypeSym *ts = ck_lookup_type(c, c->cur_mod, rt->u.app.name);
+            if (ts && ts->decl->kind == ND_STRUCT)
+                for (usize fi = 0; fi < ALEN(ts->decl->u.struct_.fields);
+                     fi++) {
+                    Field *fd = &ts->decl->u.struct_.fields[fi];
+                    if (!sym_eq(fd->name, e->u.method.name)) continue;
+                    Ty *ft = fd->ty;   // generic instances: 18b
+                    if (!ft || ft->kind != TY_FN) break;
+                    Node *fl = arena_alloc(g_ar, sizeof(Node), 8);
+                    memset(fl, 0, sizeof *fl);
+                    fl->kind = ND_FIELD;
+                    fl->span = e->span;
+                    fl->u.field.recv = e->u.method.recv;
+                    fl->u.field.name = e->u.method.name;
+                    e->kind = ND_CALL;
+                    e->u.call.callee = fl;
+                    e->u.call.args = e->u.method.args;
+                    e->u.call.arg_mut = e->u.method.arg_mut;
+                    e->u.call.arg_names = NULL;
+                    return ck_expr(c, e, want);
+                }
+        }
         diag_err(e->span, "no method '%s' for '%s'", sym_str(e->u.method.name),
                  ty_fmt(rt));
         return sem_set(e, ty_err())->ty;

@@ -121,6 +121,10 @@ static bool struct_has_nonscalar(Em *em, Node *d, Ty *inst) {
                                         : d->u.struct_.fields[i].ty;
         if (!ft) continue;
         if (ft->kind == TY_WEAK) continue;
+        // a fn slot is never-comparable (the checker refuses == on
+        // the struct); it never joins the engine's step set — the
+        // fn pair [slot, box] is not a struct reference
+        if (ft->kind == TY_FN) continue;
         if (ft->kind == TY_STRING || ft->kind == TY_SLICE
             || ty_is_rc(em, ft))
             return true;

@@ -237,6 +237,24 @@ void emit_index(Em *em, Node *n) {
         }
         for (u32 k = 0; k < ln; k++)
             e(em, OP_LOCAL_GET, r + k);
+    } else if (el->kind == TY_FN) {
+        // a fn element: the [slot, box] pair cell (8 bytes), the
+        // box's +1 riding the load (capture-free values carry 0)
+        e(em, OP_LOCAL_GET, b);
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_I32_CONST, 3);
+        e(em, OP_I32_SHL, 0);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_LOCAL_GET, b);
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_I32_CONST, 3);
+        e(em, OP_I32_SHL, 0);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_CONST, 4);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, k_ids.retain);
     } else if (ty_is_rc(em, el)) {
         // a managed element: the +1 retain rides the load
         e(em, OP_LOCAL_GET, b);

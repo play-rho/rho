@@ -1,0 +1,54 @@
+// spec: type-system §1.1 — fn values are managed values: a named
+// fn referenced in value position pushes [table slot, 0] (defect 18)
+// exit: 0
+// out: 3 7
+// out: 14 5 5
+// out: 42 9
+// out: 100
+// out: 10 6 12 4
+fn idf(x: i32) -> i32 {
+  return x;
+}
+fn add(a: i32, b: i32) -> i32 {
+  return a + b;
+}
+fn sub(a: i32, b: i32) -> i32 {
+  return a - b;
+}
+// a fn-typed parameter consumes the value
+fn apply2(g: fn(i32, i32) -> i32, x: i32, y: i32) -> i32 {
+  return g(x, y);
+}
+// a fn-typed return: the branch arms unify on the fn type
+fn pick(which: bool) -> fn(i32, i32) -> i32 {
+  if which {
+    return add;
+  }
+  return sub;
+}
+struct Runner {
+  cb: fn(i32) -> i32,
+  times: i32,
+}
+fn main() -> i32 {
+  // let-bound, called through the binding
+  let f = idf;
+  printf("{} {}\n", f(3), apply2(add, 3, 4));
+  // returned and immediately let-bound; both branches agree
+  let g = pick(true);
+  let h = pick(false);
+  printf("{} {} {}\n", g(10, 4), h(10, 5), g(2, 3));
+  // a fn field in a struct literal, read and called
+  let r = Runner { cb: idf, times: 2 };
+  printf("{} {}\n", r.cb(42), (r.cb)(9));
+  // the same fn through many hops: one trampoline, many boxes (0)
+  let chain = apply2(pick(true), 50, 50);
+  printf("{}\n", chain);
+  // fn elements in slices: fill, read, call, overwrite, and the
+  // direct index call form
+  let mut fs = make([]fn(i32, i32) -> i32, 2, add);
+  fs[1] = sub;
+  printf("{} {} {} {}\n", fs[0](8, 2), fs[1](8, 2),
+         (fs[0])(9, 3), fs[1](9, 5));
+  return 0;
+}

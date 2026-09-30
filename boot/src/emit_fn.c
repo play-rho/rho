@@ -635,138 +635,174 @@ void emit_pack_variadic(Em *em, Node *call, usize from, Ty *elem) {
 // takes a table slot after the walker region. Deterministic: the
 // same AST order as emission.
 
-static void scan_closures(Node *n, Node **out, usize *cnt);
+static void scan_closures(Em *em, Node *n);
 
-static void scan_expr(Node *n, Node **out, usize *cnt) {
+// may this fn ride as a VALUE (defect 18)? Plain fns only: anchors
+// desugar at call sites, generics clone per instantiation, and a
+// variadic's value type has no single trampoline signature.
+bool emit_fn_is_valueable(Em *em, Node *fn) {
+    if (map_get(em->anchors, ptr_key(fn))) return false;
+    if (ALEN(fn->u.fn.gparams)) return false;
+    for (usize i = 0; i < ALEN(fn->u.fn.params); i++)
+        if (fn->u.fn.params[i].variadic) return false;
+    return true;
+}
+
+// a name in VALUE position resolving to a fn (not a call callee)
+static void scan_fnref(Em *em, Node *n) {
+    Sem *s = sem_of(n);
+    if (!s || !s->fn || s->local || s->variant || s->konst) return;
+    if (!s->ty || s->ty->kind != TY_FN) return;
+    if (!emit_fn_is_valueable(em, s->fn)) return;
+    if (map_get(em->fnref_slot, ptr_key(s->fn))) return;   // dedup
+    if (em->nfnrefs >= 512) return;
+    map_put(em->fnref_slot, ptr_key(s->fn), (void *)(uintptr_t)-1);
+    em->fnrefs[em->nfnrefs++] = s->fn;
+}
+
+static void scan_expr(Em *em, Node *n) {
     if (!n) return;
     switch (n->kind) {
     case ND_CLOSURE:
-        if (*cnt < 512) out[(*cnt)++] = n;
-        scan_closures(n->u.fn.body, out, cnt);
+        if (em->nclosures < 512) em->closures[em->nclosures++] = n;
+        scan_closures(em, n->u.fn.body);
+        return;
+    case ND_PATH:
+        scan_fnref(em, n);
         return;
     case ND_BINARY:
-        scan_expr(n->u.binary.l, out, cnt);
-        scan_expr(n->u.binary.r, out, cnt);
+        scan_expr(em, n->u.binary.l);
+        scan_expr(em, n->u.binary.r);
         return;
     case ND_UNARY:
-        scan_expr(n->u.unary.opnd, out, cnt);
+        scan_expr(em, n->u.unary.opnd);
         return;
-    case ND_CALL:
-        scan_expr(n->u.call.callee, out, cnt);
+    case ND_CALL: {
+        // a bare name callee is the DIRECT call form — not a value
+        Node *callee = n->u.call.callee;
+        bool direct = callee && callee->kind == ND_PATH;
+        if (direct) {
+            Sem *cs = sem_of(callee);
+            direct = cs && cs->fn && !cs->local && !cs->variant
+                     && !cs->konst;
+        }
+        if (!direct) scan_expr(em, callee);
         for (usize i = 0; i < ALEN(n->u.call.args); i++)
-            scan_expr(n->u.call.args[i], out, cnt);
+            scan_expr(em, n->u.call.args[i]);
         return;
+    }
     case ND_METHOD:
-        scan_expr(n->u.method.recv, out, cnt);
+        scan_expr(em, n->u.method.recv);
         for (usize i = 0; i < ALEN(n->u.method.args); i++)
-            scan_expr(n->u.method.args[i], out, cnt);
+            scan_expr(em, n->u.method.args[i]);
         return;
     case ND_FIELD:
-        scan_expr(n->u.field.recv, out, cnt);
+        scan_expr(em, n->u.field.recv);
         return;
     case ND_INDEX:
-        scan_expr(n->u.index.recv, out, cnt);
-        scan_expr(n->u.index.idx, out, cnt);
+        scan_expr(em, n->u.index.recv);
+        scan_expr(em, n->u.index.idx);
         return;
     case ND_SLICE:
-        scan_expr(n->u.range.recv, out, cnt);
-        scan_expr(n->u.range.lo, out, cnt);
-        scan_expr(n->u.range.hi, out, cnt);
+        scan_expr(em, n->u.range.recv);
+        scan_expr(em, n->u.range.lo);
+        scan_expr(em, n->u.range.hi);
         return;
     case ND_SLICE_LIT:
         for (usize i = 0; i < ALEN(n->u.elems); i++)
-            scan_expr(n->u.elems[i], out, cnt);
+            scan_expr(em, n->u.elems[i]);
+        return;
+    case ND_MAKE:
+        scan_expr(em, n->u.make.count);
+        if (n->u.make.fill) scan_expr(em, n->u.make.fill);
         return;
     case ND_STRUCT_LIT:
         for (usize i = 0; i < ALEN(n->u.agg.fvals); i++)
-            scan_expr(n->u.agg.fvals[i], out, cnt);
+            scan_expr(em, n->u.agg.fvals[i]);
         return;
     case ND_IF:
-        scan_expr(n->u.if_.cond, out, cnt);
-        scan_closures(n->u.if_.then_blk, out, cnt);
-        scan_closures(n->u.if_.else_blk, out, cnt);
+        scan_expr(em, n->u.if_.cond);
+        scan_closures(em, n->u.if_.then_blk);
+        scan_closures(em, n->u.if_.else_blk);
         return;
     case ND_MATCH:
-        scan_expr(n->u.match_.scrutinee, out, cnt);
+        scan_expr(em, n->u.match_.scrutinee);
         for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
-            scan_expr(n->u.match_.arms[i]->u.arm.guard, out, cnt);
-            scan_closures(n->u.match_.arms[i]->u.arm.body, out, cnt);
+            scan_expr(em, n->u.match_.arms[i]->u.arm.guard);
+            scan_closures(em, n->u.match_.arms[i]->u.arm.body);
         }
         return;
     case ND_Q:
     case ND_AS:
     case ND_PANIC:
-        scan_expr(n->kind == ND_Q || n->kind == ND_AS
-                  ? n->u.expr1 : n->u.expr1, out, cnt);
-        if (n->kind == ND_AS) scan_expr(n->u.as_.expr, out, cnt);
+        scan_expr(em, n->u.expr1);
+        if (n->kind == ND_AS) scan_expr(em, n->u.as_.expr);
         return;
     default:
         return;
     }
 }
 
-static void scan_closures(Node *n, Node **out, usize *cnt) {
+static void scan_closures(Em *em, Node *n) {
     if (!n) return;
     switch (n->kind) {
     case ND_BLOCK:
         for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
-            scan_closures(n->u.block.stmts[i], out, cnt);
-        scan_expr(n->u.block.tail, out, cnt);
+            scan_closures(em, n->u.block.stmts[i]);
+        scan_expr(em, n->u.block.tail);
         return;
     case ND_LET:
-        scan_expr(n->u.let_.init, out, cnt);
+        scan_expr(em, n->u.let_.init);
         return;
     case ND_ASSIGN:
         if (n->u.assign.lhs)
             switch (n->u.assign.lhs->kind) {
             case ND_INDEX:
-                scan_expr(n->u.assign.lhs->u.index.recv, out, cnt);
-                scan_expr(n->u.assign.lhs->u.index.idx, out, cnt);
+                scan_expr(em, n->u.assign.lhs->u.index.recv);
+                scan_expr(em, n->u.assign.lhs->u.index.idx);
                 break;
             case ND_FIELD:
-                scan_expr(n->u.assign.lhs->u.field.recv, out, cnt);
+                scan_expr(em, n->u.assign.lhs->u.field.recv);
                 break;
             default:
                 break;
             }
-        scan_expr(n->u.assign.rhs, out, cnt);
+        scan_expr(em, n->u.assign.rhs);
         return;
     case ND_EXPR_STMT:
     case ND_RETURN:
     case ND_DEFER:
-        scan_expr(n->u.expr1, out, cnt);
+        scan_expr(em, n->u.expr1);
         return;
     case ND_IF:
-        scan_expr(n->u.if_.cond, out, cnt);
-        scan_closures(n->u.if_.then_blk, out, cnt);
-        scan_closures(n->u.if_.else_blk, out, cnt);
+        scan_expr(em, n->u.if_.cond);
+        scan_closures(em, n->u.if_.then_blk);
+        scan_closures(em, n->u.if_.else_blk);
         return;
     case ND_WHILE:
     case ND_LOOP:
-        scan_expr(n->u.loop_.cond, out, cnt);
-        scan_closures(n->u.loop_.body, out, cnt);
+        scan_expr(em, n->u.loop_.cond);
+        scan_closures(em, n->u.loop_.body);
         return;
     case ND_MATCH:
-        scan_expr(n->u.match_.scrutinee, out, cnt);
+        scan_expr(em, n->u.match_.scrutinee);
         for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
-            scan_expr(n->u.match_.arms[i]->u.arm.guard, out, cnt);
-            scan_closures(n->u.match_.arms[i]->u.arm.body, out, cnt);
+            scan_expr(em, n->u.match_.arms[i]->u.arm.guard);
+            scan_closures(em, n->u.match_.arms[i]->u.arm.body);
         }
         return;
     case ND_BREAK:
     case ND_CONTINUE:
         return;
     default:
-        scan_expr(n, out, cnt);
+        scan_expr(em, n);
         return;
     }
 }
 
-// scan one function's body into em->closures
+// scan one function's body into em->closures / em->fnrefs
 void emit_closure_scan_into(Em *em, Node *fn) {
-    usize cnt = em->nclosures;
-    scan_closures(fn->u.fn.body, em->closures, &cnt);
-    em->nclosures = cnt;
+    scan_closures(em, fn->u.fn.body);
 }
 
 // assign walker ids and table slots over the scanned list; the
@@ -798,12 +834,90 @@ void emit_closure_prescan(Em *em) {
                     (void *)(uintptr_t)next_walker);
         }
     }
-    // table slots follow the walker region (slot 0 is the dummy)
+    // table slots follow the walker region (slot 0 is the dummy):
+    // closures first, then the named-fn-reference trampolines
     u32 base = next_walker + 1;
     for (usize i = 0; i < em->nclosures; i++)
         map_put(em->closure_idx, ptr_key(em->closures[i]),
                 (void *)(uintptr_t)(base + i));
+    for (usize i = 0; i < em->nfnrefs; i++)
+        map_put(em->fnref_slot, ptr_key(em->fnrefs[i]),
+                (void *)(uintptr_t)(base + em->nclosures + i));
     em->nclosure_walkers = next_walker - (u32)nstruct;
+}
+
+// the table slot of a fn referenced as a value (defect 18)
+u32 emit_fnref_slot(Em *em, Node *fn) {
+    void *hit = map_get(em->fnref_slot, ptr_key(fn));
+    if (!hit || (uintptr_t)hit == (uintptr_t)-1) return 0;
+    return (u32)(uintptr_t)hit;
+}
+
+// one trampoline per referenced fn: (box, params...) -> ret that
+// forwards to the fn — the fn-value call convention passes the box
+// as parameter 0 (capture-free values carry 0)
+static void emit_fnref_tramp(Em *em, Node *fn) {
+    ValType *ps = NULL, *rs = NULL;
+    ValType b = VT_I32;
+    APUSH(ps, b);   // the box
+    u32 pslot = 1;
+    for (usize i = 0; i < ALEN(fn->u.fn.params); i++) {
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, fn->u.fn.params[i].ty, &ln);
+        for (u32 k = 0; k < ln; k++) APUSH(ps, ls[k]);
+        pslot += ln;
+    }
+    (void)pslot;
+    if (fn->u.fn.ret && fn->u.fn.ret->kind != TY_UNIT) {
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, fn->u.fn.ret, &ln);
+        for (u32 k = 0; k < ln; k++) APUSH(rs, ls[k]);
+    }
+    WType wt;
+    memset(&wt, 0, sizeof wt);
+    wt.params = ps;
+    wt.results = rs;
+    APUSH(em->m->types, wt);
+    WFunc wf;
+    memset(&wf, 0, sizeof wf);
+    wf.typeidx = ALEN(em->m->types) - 1;
+    wf.name = "k.fnref";
+    wf.idx = (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
+    em->code = NULL;
+    em->locals = NULL;
+    em->nlocals_alloc = 0;
+    APUSH(em->m->funcs, wf);
+    // forward: params (skipping the box), call, return
+    u32 slot = 1;
+    for (usize i = 0; i < ALEN(fn->u.fn.params); i++) {
+        u32 ln;
+        (void)lanes_of_ty(em, fn->u.fn.params[i].ty, &ln);
+        for (u32 k = 0; k < ln; k++) {
+            e(em, OP_LOCAL_GET, slot + k);
+        }
+        u32 l2;
+        (void)lanes_of_ty(em, fn->u.fn.params[i].ty, &l2);
+        slot += l2;
+    }
+    void *idx = map_get(em->fn_idx, ptr_key(fn));
+    if (!idx) {
+        diag_err(fn->span, "emit: fn-value target '%s' was not emitted",
+                 fn_display_name(fn));
+        em->bad = true;
+    } else {
+        e(em, OP_CALL, (u64)(u32)(uintptr_t)idx);
+    }
+    e(em, OP_END, 0);
+    em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;
+    em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
+    map_put(em->fnref_fnidx, ptr_key(fn),
+            (void *)(uintptr_t)(wf.idx + 1));
+}
+
+// emit every fnref trampoline in pre-scan order
+void emit_all_fnrefs(Em *em) {
+    for (usize i = 0; i < em->nfnrefs; i++)
+        emit_fnref_tramp(em, em->fnrefs[i]);
 }
 
 // emit every closure body and walker in pre-scan order; the element
