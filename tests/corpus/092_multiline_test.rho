@@ -1,0 +1,14 @@
+// spec: syntax §2.5 — verbatim triple-quoted strings
+// exit: 0
+// out: 39
+// out: line one
+// out:   line two "quoted"
+// out: line three
+fn main() -> i32 {
+  let t = """line one
+  line two "quoted"
+line three""";
+  printf("{}\n", len(t));
+  printf("{}\n", t);
+  return 0;
+}

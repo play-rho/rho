@@ -1,0 +1,15 @@
+// spec: type-system §2 — module state as statics, read via fns
+// exit: 0
+// out: 1 2 3
+// out: static
+static mut calls: i64 = 0;
+fn bump() -> i64 {
+  calls = calls + 1;
+  return calls;
+}
+const label: string = "static";
+fn main() -> i32 {
+  printf("{} {} {}\n", bump(), bump(), bump());
+  printf("{}\n", label);
+  return 0;
+}

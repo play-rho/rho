@@ -654,13 +654,13 @@ static void f_stmt(F *f, Node *n, int depth) {
     }
     case ND_WHILE:
     case ND_LOOP: {
+        if (n->u.loop_.label.id)
+            f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
         if (n->kind == ND_WHILE) {
             f_str(f, "while ");
-            if (n->u.loop_.label.id) f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
             f_expr(f, n->u.loop_.cond, 1);
         } else {
-            f_str(f, "loop ");
-            if (n->u.loop_.label.id) f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
+            f_str(f, "loop");
         }
         f_str(f, " {");
         f_on_line(f, span_line(f, n->span));
@@ -718,11 +718,21 @@ static void f_stmt(F *f, Node *n, int depth) {
 
 // ---- declarations ----------------------------------------------------------------------
 
+// `bare`: inside an impl — the member prints without the owner
+// prefix (the impl carries the target; `fn T.m` there would
+// re-parse as a struct method and change the meaning)
+static void f_fn_decl_bare(F *f, Node *n, int depth, bool bare);
+
 static void f_fn_decl(F *f, Node *n, int depth) {
+    f_fn_decl_bare(f, n, depth, false);
+}
+
+static void f_fn_decl_bare(F *f, Node *n, int depth, bool bare) {
     f_indent(f, depth);
     if (n->pub) f_str(f, "pub ");
     f_str(f, "fn ");
-    if (n->u.fn.owner.id) f_fmt(f, "%s.", sym_str(n->u.fn.owner));
+    if (n->u.fn.owner.id && !bare)
+        f_fmt(f, "%s.", sym_str(n->u.fn.owner));
     f_str(f, sym_str(n->u.fn.name));
     f_gparams(f, n->u.fn.gparams);
     f_params(f, n->u.fn.params);
@@ -865,7 +875,7 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             }
             f_str(&f, " {\n");
             for (usize k = 0; k < ALEN(d->u.impl_.methods); k++)
-                f_fn_decl(&f, d->u.impl_.methods[k], 1);
+                f_fn_decl_bare(&f, d->u.impl_.methods[k], 1, true);
             f_str(&f, "}\n");
             break;
         }
@@ -897,6 +907,7 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
                 if (k) f_str(&f, ".");
                 f_str(&f, sym_str(d->u.use_.segs[k]));
             }
+            if (d->u.use_.star) f_str(&f, ".*");
             if (d->u.use_.as.id) f_fmt(&f, " as %s", sym_str(d->u.use_.as));
             f_str(&f, ";\n");
             break;

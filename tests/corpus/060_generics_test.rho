@@ -1,0 +1,32 @@
+// spec: type-system §8 — generic fns, structs, enums at use
+// exit: 0
+// out: 3 1.5
+// out: one 1
+// out: 5
+fn pick[T](a: T, b: T, first: bool) -> T {
+  if first {
+    return a;
+  }
+  return b;
+}
+struct Pair[T, U] {
+  first: T,
+  second: U,
+}
+fn swapped[T, U](p: Pair[T, U]) -> Pair[U, T] {
+  return Pair[U, T] { first: p.second, second: p.first };
+}
+fn main() -> i32 {
+  let a = pick(3, 9, true);
+  let b = pick(3.5, 1.5, false);
+  printf("{} {}\n", a, b);
+  let p = Pair[i32, string] { first: 1, second: "one" };
+  let q = swapped(p);
+  printf("{} {}\n", q.first, q.second);
+  let e: Result[i32, string] = Result.Ok(5);
+  match e {
+    Result.Ok(v) => { printf("{}\n", v); },
+    Result.Err(m) => { printf("{}\n", m); },
+  }
+  return 0;
+}

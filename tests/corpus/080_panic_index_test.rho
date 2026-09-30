@@ -1,0 +1,7 @@
+// spec: spec §3 — the panic catalog: index out of bounds
+// exit: 101
+// err: panic: index out of bounds
+fn main() -> i32 {
+  let a = make([]i32, 3, 0);
+  return a[3];
+}

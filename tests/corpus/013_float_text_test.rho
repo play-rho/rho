@@ -1,0 +1,23 @@
+// spec: spec §5 — the float text law (17 significant digits,
+// guard digit, half-even, trailing-zero trim)
+// exit: 0
+// out: 0.10000000000000001
+// out: 2.5
+// out: 1.0
+// out: 3.1415899999999999
+// out: 1e21
+// out: 0
+// out: -0
+// out: 0.33333333333333331
+fn main() -> i32 {
+  printf("{}\n", 0.1);
+  printf("{}\n", 2.5);
+  printf("{}\n", 1.0);
+  printf("{}\n", 3.14159);
+  printf("{}\n", 1e+21);
+  printf("{}\n", 0.0);
+  let z = -0.0;
+  printf("{}\n", z);
+  printf("{}\n", 1.0 / 3.0);
+  return 0;
+}

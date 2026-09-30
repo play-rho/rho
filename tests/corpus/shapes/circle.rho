@@ -1,0 +1,5 @@
+// interior: private to the package, re-exported by the facade
+pub const pi_text: string = "3.14";
+pub fn area(r: i32) -> i32 {
+  return 3 * r * r;
+}

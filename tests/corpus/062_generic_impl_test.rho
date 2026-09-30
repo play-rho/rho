@@ -1,0 +1,24 @@
+// spec: type-system §6 — generic impls with their own bounds
+// exit: 0
+// out: eq
+// out: ne
+struct Cell[T] {
+  v: T,
+}
+impl[T: Eq] Eq for Cell[T] {
+  fn eq(self, other: Cell[T]) -> bool {
+    return self.v == other.v;
+  }
+}
+fn main() -> i32 {
+  let a = Cell[i32] { v: 4 };
+  let b = Cell[i32] { v: 4 };
+  let c = Cell[i32] { v: 5 };
+  if a == b {
+    printf("eq\n");
+  }
+  if a != c {
+    printf("ne\n");
+  }
+  return 0;
+}

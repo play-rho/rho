@@ -52,8 +52,9 @@ int cli_run(int argc, char **argv) {
         const char *a = argv[i];
         if (strcmp(a, "-o") == 0) {
             if (i + 1 >= argc) return refuse0("flag '-o' expects a path");
-            if (strcmp(verb, "build") != 0)
-                return refuse1("'-o' is a build flag, not a '%s' flag", verb);
+            if (strcmp(verb, "build") != 0 && strcmp(verb, "fmt") != 0)
+                return refuse1("'-o' is a build/fmt flag, not a '%s' flag",
+                               verb);
             c.out = argv[++i];
         } else if (strcmp(a, "--set") == 0) {
             if (i + 1 >= argc) return refuse0("flag '--set' expects name=value");

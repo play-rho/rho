@@ -695,6 +695,16 @@ static void cap_append(u64 fd, const u8 *p, usize len) {
     cap_buf[i][cap_len[i]] = 0;
 }
 
+// the defined panic line (spec §3): exactly `panic: <message>` on
+// fd 2 — capture-aware so the test runner's goldens see it too
+static void panic_line(const char *msg) {
+    char line[128];
+    int n = snprintf(line, sizeof line, "panic: %s\n", msg);
+    if (n < 0) return;
+    if (cap_on) cap_append(2, (const u8 *)line, (usize)n);
+    else fwrite(line, 1, (usize)n, stderr);
+}
+
 // wasi host: fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno
 static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
     u64 written = 0;
@@ -838,7 +848,7 @@ static bool step(Exe *x) {
             x->trapped = true;
             x->exited = true;
             x->exit_code = 101;   // panic: stack overflow
-            diag_err(SPAN_NONE, "panic: stack overflow");
+            panic_line("stack overflow");
             return false;
         }
         Frame *nf = &x->frames[x->nframes];
@@ -877,7 +887,7 @@ static bool step(Exe *x) {
             x->trapped = true;
             x->exited = true;
             x->exit_code = 101;
-            diag_err(SPAN_NONE, "panic: stack overflow");
+            panic_line("stack overflow");
             return false;
         }
         Frame *nf = &x->frames[x->nframes];

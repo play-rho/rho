@@ -1,0 +1,20 @@
+// spec: syntax §4.1 — variadic placement, the rest slice
+// exit: 0
+// out: 1
+// out: 6
+// out: 15
+fn tally(first: i32, rest: i32...) -> i32 {
+  let mut t = first;
+  let mut i = 0;
+  while i < len(rest) as i32 {
+    t = t + rest[i];
+    i = i + 1;
+  }
+  return t;
+}
+fn main() -> i32 {
+  printf("{}\n", tally(1));
+  printf("{}\n", tally(1, 2, 3));
+  printf("{}\n", tally(1, 2, 3, 4, 5));
+  return 0;
+}

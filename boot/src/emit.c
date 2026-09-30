@@ -834,11 +834,18 @@ static void emit_call(Em *em, Node *n) {
         e(em, OP_CALL, (u64)(uintptr_t)idx);
         return;
     }
-    if (variadic && ALEN(n->u.call.args) + 1 > np) {
-        // pack the extras into the rest slice
-        for (usize i = 0; i + 1 < np; i++)
+    if (variadic) {
+        // pack the extras into the rest slice; zero extras still
+        // pass the pair — (0, 0), the pool guard no-ops its counts
+        for (usize i = 0; i + 1 < np && i < ALEN(n->u.call.args); i++)
             emit_expr(em, n->u.call.args[i]);
-        emit_pack_variadic(em, n, np - 1, fn->u.fn.params[np - 1].ty);
+        if (ALEN(n->u.call.args) + 1 > np)
+            emit_pack_variadic(em, n, np - 1,
+                               fn->u.fn.params[np - 1].ty);
+        else {
+            e(em, OP_I32_CONST, 0);
+            e(em, OP_I32_CONST, 0);
+        }
         e(em, OP_CALL, (u64)(uintptr_t)idx);
         return;
     }
@@ -1224,14 +1231,24 @@ void emit_expr(Em *em, Node *n) {
             // addr, then the value, width-correct store
             if (slots_of_ty(em, hty) > 1) {
                 emit_row_store(em, p, off, v, hty);
-            } else if (hty->kind == TY_I64 || hty->kind == TY_U64
-                       || hty->kind == TY_F64) {
+            } else if (hty->kind == TY_F64) {
+                // an f64 lane parks in an 8-byte slot: store the
+                // BIT PATTERN (i64.reinterpret_f64) — a raw f64
+                // through i64.store is invalid wasm (the lenient
+                // interpreter hid this until the validate leg)
+                e(em, OP_LOCAL_GET, p);
+                e(em, OP_I32_CONST, off);
+                e(em, OP_I32_ADD, 0);
+                e(em, OP_LOCAL_GET, v);
+                e(em, OP_I64_REINTERPRET_F64, 0);
+                e(em, OP_I64_STORE, 0);
+            } else if (hty->kind == TY_I64 || hty->kind == TY_U64) {
                 e(em, OP_LOCAL_GET, p);
                 e(em, OP_I32_CONST, off);
                 e(em, OP_I32_ADD, 0);
                 e(em, OP_LOCAL_GET, v);
                 e(em, OP_I64_STORE, 0);
-            } else if (hit->ty->kind == TY_F32) {
+            } else if (hty->kind == TY_F32) {
                 e(em, OP_LOCAL_GET, p);
                 e(em, OP_I32_CONST, off);
                 e(em, OP_I32_ADD, 0);
@@ -1256,6 +1273,13 @@ void emit_expr(Em *em, Node *n) {
         if (fs && fs->variant && fs->enum_decl) {
             // Enum.Unit through the dotted shape — a unit variant value
             emit_unit_variant(em, fs);
+            return;
+        }
+        if (fs && fs->konst) {
+            // a module binding's const through the field shape:
+            // `use m;` then m.const — reads like any const (folds
+            // at its read)
+            emit_static_read(em, n, fs);
             return;
         }
         if (!fs || !fs->field || !fs->ty) {
@@ -1517,8 +1541,13 @@ static void emit_assign_target(Em *em, Node *lhs) {
         }
         if (ft && slots_of_ty(em, ft) > 1) {
             emit_row_store(em, p, off, v, ft);
-        } else if (ft && (ft->kind == TY_I64 || ft->kind == TY_U64
-                          || ft->kind == TY_F64)) {
+        } else if (ft && ft->kind == TY_F64) {
+            // the bit pattern, never a raw f64 through i64.store
+            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
+            e(em, OP_I64_REINTERPRET_F64, 0);
+            e(em, OP_I64_STORE, 0);
+        } else if (ft && (ft->kind == TY_I64 || ft->kind == TY_U64)) {
             e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off);
             e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
             e(em, OP_I64_STORE, 0);
@@ -1791,6 +1820,9 @@ static u32 emit_fn(Em *em, Node *fn) {
     ValType *ps = NULL, *rs = NULL;
     for (usize i = 0; i < ALEN(fn->u.fn.params); i++) {
         Ty *pt = fn->u.fn.params[i].ty;
+        if (fn->u.fn.params[i].variadic
+            && i + 1 == ALEN(fn->u.fn.params))
+            pt = ty_slice(pt);   // the rest rides as a (ptr, len) pair
         u32 ln;
         ValType *ls = lanes_of_ty(em, pt, &ln);
         for (u32 k = 0; k < ln; k++) APUSH(ps, ls[k]);

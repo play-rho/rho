@@ -1,0 +1,9 @@
+// spec: type-system §12 — unwrap on empty is a defined panic
+// exit: 101
+// err: panic: unwrap on empty
+fn main() -> i32 {
+  let n: Option[i32] = Option.None;
+  let v = n.get();
+  printf("{}\n", v);
+  return 0;
+}

@@ -1,0 +1,14 @@
+// spec: syntax §2.2 — int literals (dec/hex/bin, _ separators),
+// consumer-typed defaults
+// exit: 0
+// out: 42 255 10 1000000 9007199254740993 3.5
+fn main() -> i32 {
+  let a = 42;
+  let b = 255;
+  let c = 10;
+  let d = 1000000;
+  let e: i64 = 9007199254740993;
+  let f = 3.5;
+  printf("{} {} {} {} {} {}\n", a, b, c, d, e, f);
+  return 0;
+}

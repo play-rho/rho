@@ -1,0 +1,7 @@
+// spec: spec §7 — the whole pipeline: build + in-process run
+// exit: 0
+// out: hello, rho
+fn main() -> i32 {
+  printf("hello, rho\n");
+  return 0;
+}

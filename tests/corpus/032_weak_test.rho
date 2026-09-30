@@ -1,0 +1,18 @@
+// spec: type-system §9 — weak views: masked death, exact counts
+// exit: 0
+// out: 7
+// out: true
+struct T {
+  v: i32,
+}
+fn main() -> i32 {
+  let t = T { v: 7 };
+  let w = weak.from(t);
+  match w.get() {
+    Option.Some(got) => { printf("{}\n", got.v); },
+    Option.None => { return 1; },
+  }
+  let w2 = w;
+  printf("{}\n", w2.get() != Option.None);
+  return 0;
+}

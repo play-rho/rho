@@ -289,6 +289,17 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
         }
 }
 
+// The impl that carries `method` (its own generics prefix holds a
+// generic impl's bounds), or NULL — the tvar Eq law reads it.
+Node *ck_impl_of_method(Node *method) {
+    for (usize i = 0; i < ALEN(all_impls); i++) {
+        Node *im = all_impls[i]->impl;
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
+            if (im->u.impl_.methods[k] == method) return im;
+    }
+    return NULL;
+}
+
 void ck_register_impl(Ck *c, Node *im, Module *home) {
     ImplSym *is = arena_alloc(g_ar, sizeof *is, 16);
     memset(is, 0, sizeof *is);
@@ -633,6 +644,30 @@ Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs) {
     Ty *ret = cl->u.fn.ret ? cl->u.fn.ret : ty_unit();
     ck_fn_body(c, cl, ps, ret, cl->u.fn.params, false);
     c->cur_mod = saved;
+    return cl;
+}
+
+// A default-body trait member materialized for one target
+// (check_impl_bodies, type-system §4): the clone carries the
+// target as its owner and Self substituted through `dsubs`. The
+// caller checks it (the impl's home scope) — calls inside the body
+// resolve statically to the satisfying methods from there.
+Node *ck_clone_default_member(Ck *c, Node *mem, Sym target,
+                              Subst *dsubs) {
+    Node *cl = node_new(ND_FN, mem->span);
+    cl->u.fn.name = mem->u.fn.name;
+    cl->u.fn.owner = target;
+    for (usize k = 0; k < ALEN(mem->u.fn.params); k++) {
+        Param q;
+        memset(&q, 0, sizeof q);
+        q.name = mem->u.fn.params[k].name;
+        q.ty = ck_subst_ty(c, mem->u.fn.params[k].ty, dsubs);
+        q.is_mut = mem->u.fn.params[k].is_mut;
+        q.variadic = mem->u.fn.params[k].variadic;
+        APUSH(cl->u.fn.params, q);
+    }
+    cl->u.fn.ret = ck_subst_ty(c, mem->u.fn.ret, dsubs);
+    cl->u.fn.body = clone_subst(c, mem->u.fn.body, dsubs);
     return cl;
 }
 

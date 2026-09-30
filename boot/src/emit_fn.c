@@ -619,44 +619,40 @@ void emit_pack_variadic(Em *em, Node *call, usize from, Ty *elem) {
                                         : call->u.method.args;
     usize nargs = call->kind == ND_CALL ? ALEN(call->u.call.args)
                                         : ALEN(call->u.method.args);
-    if (elem->kind != TY_STRING) {
-        diag_err(call->span, "variadic rests of '%s' ride a later "
-                 "wave (string this wave)", ty_fmt(elem));
-        em->bad = true;
-        e(em, OP_I32_CONST, 0);
-        e(em, OP_I32_CONST, 0);
-        return;
-    }
     u32 n = (u32)(nargs - from);
-    // buf_alloc(n, n) then per-element pair stores
+    // buf_alloc(n, n), the per-kind element walker, then per-
+    // element lane stores at k*sz (the make-fill shape: scalars
+    // store plainly, managed elements move their +1s in)
     e(em, OP_I32_CONST, n);
     e(em, OP_I32_CONST, n);
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 d = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, d);
-    // stamp the element walker
-    e(em, OP_LOCAL_GET, d);
-    e(em, OP_I32_CONST, 24);
-    e(em, OP_I32_SUB, 0);
-    e(em, OP_I32_CONST, 8);
-    e(em, OP_I32_ADD, 0);
-    e(em, OP_I32_CONST, em->slicebuf_walker);
-    e(em, OP_I32_STORE, 0);
+    extern void emit_stamp_slice_walker(Em *em, u32 d, Ty *el);
+    emit_stamp_slice_walker(em, d, elem);
+    u32 ln;
+    ValType *ls = lanes_of_ty(em, elem, &ln);
+    u32 sz = 0;
+    for (u32 k = 0; k < ln; k++) sz += (u32)emit_lane_bytes(ls[k]);
     for (u32 k = 0; k < n; k++) {
-        emit_expr(em, args[from + k]);   // the string's +1 moves in
-        u32 v = new_slots_for(em, args[from + k]
-                              ? sem_of(args[from + k])->ty : NULL);
-        emit_store_local(em, v, sem_of(args[from + k])->ty);
-        e(em, OP_LOCAL_GET, d);
-        e(em, OP_I32_CONST, k * 8);
-        e(em, OP_I32_ADD, 0);
-        e(em, OP_LOCAL_GET, v);
-        e(em, OP_I32_STORE, 0);
-        e(em, OP_LOCAL_GET, d);
-        e(em, OP_I32_CONST, k * 8 + 4);
-        e(em, OP_I32_ADD, 0);
-        e(em, OP_LOCAL_GET, v + 1);
-        e(em, OP_I32_STORE, 0);
+        emit_expr(em, args[from + k]);   // managed +1s move into cells
+        Ty *at = args[from + k] ? sem_of(args[from + k])->ty : NULL;
+        u32 v = new_slots_for(em, at ? at : elem);
+        emit_store_local(em, v, at ? at : elem);
+        u32 bo = 0;
+        for (u32 j = 0; j < ln; j++) {
+            e(em, OP_LOCAL_GET, d);
+            e(em, OP_I32_CONST, k * sz + bo);
+            e(em, OP_I32_ADD, 0);
+            e(em, OP_LOCAL_GET, v + j);
+            switch (ls[j]) {
+            case VT_I64: e(em, OP_I64_STORE, 0); break;
+            case VT_F64: e(em, OP_F64_STORE, 0); break;
+            case VT_F32: e(em, OP_F32_STORE, 0); break;
+            default: e(em, OP_I32_STORE, 0); break;
+            }
+            bo += (u32)emit_lane_bytes(ls[j]);
+        }
     }
     e(em, OP_LOCAL_GET, d);
     e(em, OP_I32_CONST, n);

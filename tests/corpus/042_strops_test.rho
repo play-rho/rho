@@ -1,0 +1,19 @@
+// spec: spec §5 — format composition and slicing interplay
+// exit: 0
+// out: n0n1n2n3
+// out: 0n1n 4
+fn name(i: i32) -> string {
+  return format("n{}", i);
+}
+fn main() -> i32 {
+  let mut s = "";
+  let mut i = 0;
+  while i < 4 {
+    s = s + name(i);
+    i = i + 1;
+  }
+  printf("{}\n", s);
+  let t = s[1..5];
+  printf("{} {}\n", t, len(t));
+  return 0;
+}

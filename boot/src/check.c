@@ -399,7 +399,27 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
         ModSyms *ms = ck_syms_of(c, m);
         Sem *s = arena_alloc(g_ar, sizeof *s, 16);
         memset(s, 0, sizeof *s);
-        if (ms) {
+        Binding *rx = NULL;
+        if (m->reexports) rx = map_get(m->reexports, key);
+        if (rx && rx->kind == BIND_ITEM && rx->item) {
+            // a facade's pub use: the re-exported item answers in
+            // its home's shape (module-system §6)
+            if (rx->item->kind == ND_FN) {
+                s->fn = rx->item;
+                s->home = rx->home;
+                s->ty = fn_type_of(c, rx->item);
+            } else if (rx->item->kind == ND_CONST) {
+                s->item = rx->item;
+                s->home = rx->home;
+                s->konst = rx->item;
+                s->ty = rx->item->u.konst.ty
+                        ? rx->item->u.konst.ty : ty_err();
+            } else {
+                s->item = rx->item;
+                s->home = rx->home;
+                s->ty = ty_err();
+            }
+        } else if (ms) {
             FnSym *fs = map_get(ms->fns, key);
             Node *k = fs ? NULL : map_get(ms->consts, key);
             TypeSym *ts = (fs || k) ? NULL : map_get(ms->types, key);
@@ -565,6 +585,13 @@ static void check_module_annotations(Ck *c, Module *m) {
 
 // Impl method bodies: Self binds the target; a generic impl's
 // bracket idents bind fresh tvars over the target's arguments.
+// Default-body members the impl omits MATERIALIZE here as real
+// methods of the target (type-system §4): the trait member clones
+// with Self substituted, checks in the impl's home scope (its
+// calls to the trait's other members resolve statically to the
+// satisfying methods), and appends to the impl's method list —
+// candidate collection, satisfaction lookup, and the emitter all
+// walk that list, so nothing downstream distinguishes it.
 static void check_impl_bodies(Ck *c, Module *m) {
     c->cur_mod = m;
     for (usize i = 0; i < ALEN(m->pf->decls); i++) {
@@ -578,8 +605,83 @@ static void check_impl_bodies(Ck *c, Module *m) {
                         .to = ty_var(im->u.impl_.targs[t]) };
             APUSH(subs, s);
         }
-        Ty *self_ty = tts ? ck_subst_ty(c,
-            ty_app(im->u.impl_.target, NULL), tts->decl->kind == ND_STRUCT ? subs : NULL) : NULL;
+        // the receiver instance: a generic impl's bracket idents
+        // ARE the target's type arguments (Cell[T], never Cell[])
+        Ty *self_ty = NULL;
+        if (tts) {
+            if (ALEN(im->u.impl_.targs)) {
+                Ty **tinst = NULL;
+                for (usize t = 0; t < ALEN(im->u.impl_.targs); t++) {
+                    Ty *tv = ty_var(im->u.impl_.targs[t]);
+                    APUSH(tinst, tv);
+                }
+                self_ty = ty_app(im->u.impl_.target, tinst);
+            } else {
+                self_ty = ck_subst_ty(c, ty_app(im->u.impl_.target, NULL),
+                                      tts->decl->kind == ND_STRUCT ? subs
+                                                                   : NULL);
+            }
+        }
+        // the trait decl (for default bodies)
+        Node *trait = NULL;
+        {
+            Sym *tsegs = im->u.impl_.trait_path->u.path.segs;
+            if (ALEN(tsegs) == 1) {
+                TypeSym *trs = ck_lookup_type(c, m, tsegs[0]);
+                trait = trs && trs->decl->kind == ND_TRAIT ? trs->decl : NULL;
+            } else {
+                Binding *b = map_get(m->imports, sym_str(tsegs[0]));
+                if (b && b->kind == BIND_MODULE) {
+                    ModSyms *tms = ck_syms_of(c, b->m);
+                    TypeSym *trs = tms
+                        ? map_get(tms->types, sym_str(tsegs[1])) : NULL;
+                    trait = trs && trs->decl->kind == ND_TRAIT
+                            ? trs->decl : NULL;
+                }
+            }
+        }
+        if (trait && self_ty) {
+            for (usize mm = 0; mm < ALEN(trait->u.trait_.members); mm++) {
+                Node *mem = trait->u.trait_.members[mm];
+                if (!mem->u.fn.body) continue;
+                bool provided = false;
+                for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
+                    if (sym_eq(im->u.impl_.methods[k]->u.fn.name,
+                               mem->u.fn.name))
+                        provided = true;
+                if (provided) continue;
+                // Self -> the target over the clone substitution
+                Subst *dsubs = NULL;
+                for (usize t = 0; t < ALEN(subs); t++) {
+                    Subst s = subs[t];
+                    APUSH(dsubs, s);
+                }
+                Subst sf = { .name = intern("Self"), .to = self_ty };
+                APUSH(dsubs, sf);
+                extern Node *ck_clone_default_member(Ck *c, Node *mem,
+                                                     Sym target,
+                                                     Subst *dsubs);
+                Node *clone = ck_clone_default_member(c, mem,
+                                                      im->u.impl_.target,
+                                                      dsubs);
+                if (!clone) continue;
+                APUSH(im->u.impl_.methods, clone);
+                // register like a declared method (collection ran
+                // before this pass)
+                ModSyms *ms = ck_syms_of(c, m);
+                if (ms) {
+                    const char *mk = sym_str(clone->u.fn.name);
+                    FnSym *mfs = map_get(ms->fns, mk);
+                    if (!mfs) {
+                        mfs = arena_alloc(g_ar, sizeof *mfs, 16);
+                        memset(mfs, 0, sizeof *mfs);
+                        map_put(ms->fns, mk, mfs);
+                    }
+                    Overload ov = { .fn = clone, .home = m };
+                    APUSH(mfs->overs, ov);
+                }
+            }
+        }
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
             Node *f = im->u.impl_.methods[k];
             Ty **ps = NULL;

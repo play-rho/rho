@@ -278,6 +278,21 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
                     if (sym_eq(bs[b], intern("Eq"))) return true;
             }
         }
+        // a generic impl's methods carry the impl's own bounds
+        // (impl[T: Eq] ... — the method declares no gparams)
+        if (fn && fn->u.fn.owner.id) {
+            extern Node *ck_impl_of_method(Node *method);
+            Node *im = ck_impl_of_method(fn);
+            if (im) {
+                for (usize i = 0; i < ALEN(im->u.impl_.gparams); i++) {
+                    if (!sym_eq(im->u.impl_.gparams[i].name, t->u.var))
+                        continue;
+                    const Sym *bs = im->u.impl_.gparams[i].bounds;
+                    for (usize b = 0; b < ALEN(bs); b++)
+                        if (sym_eq(bs[b], intern("Eq"))) return true;
+                }
+            }
+        }
         diag_err(at->span, "comparing '%s' requires an Eq bound "
                  "([%s: Eq, ...])", sym_str(t->u.var), sym_str(t->u.var));
         return false;
@@ -505,6 +520,28 @@ static Sem *try_variant_segs(Ck *c, Node *e, Sym *segs) {
 
 // ---- the expression walk --------------------------------------------------------------
 
+// An explicit type argument resolves through the enclosing generic
+// context: a bracket ident naming a gparam of the fn (or of the
+// enclosing generic impl) is that tvar — a bare name would
+// otherwise read as a nullary type path and never unify.
+Ty *ck_resolve_targ(Ck *c, Ty *raw) {
+    if (!raw || raw->kind != TY_APP || ALEN(raw->u.app.args)) return raw;
+    Node *fn = c->cur ? c->cur->fn : NULL;
+    if (fn)
+        for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++)
+            if (sym_eq(fn->u.fn.gparams[i].name, raw->u.app.name))
+                return ty_var(raw->u.app.name);
+    if (fn && fn->u.fn.owner.id) {
+        extern Node *ck_impl_of_method(Node *method);
+        Node *im = ck_impl_of_method(fn);
+        if (im)
+            for (usize i = 0; i < ALEN(im->u.impl_.targs); i++)
+                if (sym_eq(im->u.impl_.targs[i], raw->u.app.name))
+                    return ty_var(raw->u.app.name);
+    }
+    return raw;
+}
+
 Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     if (!e) return ty_err();
     Sem *s = sem_of(e);
@@ -719,6 +756,24 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     }
 
     case ND_FIELD: {
+        // a module binding's item through the field shape:
+        // `use m;` then m.const — the combined path resolves
+        // (module-system: access stays qualified)
+        if (e->u.field.recv->kind == ND_PATH) {
+            Sym *combined = NULL;
+            for (usize i = 0; i < ALEN(e->u.field.recv->u.path.segs); i++) {
+                Sym s2 = e->u.field.recv->u.path.segs[i];
+                APUSH(combined, s2);
+            }
+            Sym s3 = e->u.field.name;
+            APUSH(combined, s3);
+            Sem *q = ck_resolve_path(c, c->cur_mod, combined);
+            if (q && (q->fn || q->konst)) {
+                Sem *s = sem_of(e);
+                *s = *q;
+                return s->ty;
+            }
+        }
         // E.A — a unit variant through the field shape
         Sem *vs = try_variant_dotted(c, e, e->u.field.recv, e->u.field.name);
         if (vs) {
@@ -990,8 +1045,14 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 && ALEN(want->u.app.args) == ALEN(st->u.struct_.gparams))
                 inst = want;
             if (!inst && e->u.agg.targs
-                && ALEN(e->u.agg.targs) == ALEN(st->u.struct_.gparams))
-                inst = ty_app(st->u.struct_.name, e->u.agg.targs);
+                && ALEN(e->u.agg.targs) == ALEN(st->u.struct_.gparams)) {
+                Ty **rs = NULL;
+                for (usize g = 0; g < ALEN(e->u.agg.targs); g++) {
+                    Ty *r = ck_resolve_targ(c, e->u.agg.targs[g]);
+                    APUSH(rs, r);
+                }
+                inst = ty_app(st->u.struct_.name, rs);
+            }
             if (inst) {
                 for (usize g = 0; g < ALEN(st->u.struct_.gparams); g++) {
                     Subst sb = { st->u.struct_.gparams[g].name,
@@ -1038,7 +1099,7 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             if (e->u.agg.targs) {
                 Ty **as = NULL;
                 for (usize i = 0; i < ALEN(e->u.agg.targs); i++) {
-                    Ty *a = e->u.agg.targs[i];
+                    Ty *a = ck_resolve_targ(c, e->u.agg.targs[i]);
                     APUSH(as, a);
                 }
                 Ty *lit = ty_app(st->u.struct_.name, as);

@@ -1,0 +1,45 @@
+// spec: type-system §6 — traits: impl blocks, default bodies,
+// operator dispatch (Eq, Ord, Show)
+// exit: 0
+// out: eq
+// out: lt
+// out: gt
+// out: ne
+// out: generic
+struct Temp {
+  c: i32,
+}
+impl Eq for Temp {
+  fn eq(self, other: Temp) -> bool {
+    return self.c == other.c;
+  }
+}
+impl Ord for Temp {
+  fn lt(self, other: Temp) -> bool {
+    return self.c < other.c;
+  }
+}
+trait Label {
+  fn label(self) -> string { return "generic"; },
+}
+impl Label for Temp {
+}
+fn main() -> i32 {
+  let a = Temp { c: 10 };
+  let b = Temp { c: 10 };
+  let c = Temp { c: 20 };
+  if a == b {
+    printf("eq\n");
+  }
+  if a < c {
+    printf("lt\n");
+  }
+  if c > a {
+    printf("gt\n");
+  }
+  if a != c {
+    printf("ne\n");
+  }
+  printf("{}\n", a.label());
+  return 0;
+}

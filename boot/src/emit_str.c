@@ -262,7 +262,7 @@ u32 slice_walker_of(Em *em, Ty *el) {
 
 // stamp the block's walker header (walker@data-24+8) for a managed
 // element kind; the fresh block rides the family's per-element walk
-static void stamp_slice_walker(Em *em, u32 d, Ty *el) {
+void emit_stamp_slice_walker(Em *em, u32 d, Ty *el) {
     u32 w = slice_walker_of(em, el);
     if (!w) return;
     e(em, OP_LOCAL_GET, d);
@@ -333,7 +333,7 @@ void emit_slice(Em *em, Node *n) {
         if (el2 && (ty_is_rc(em, el2) || enum_el)) {
             u32 d2 = new_slot(em, ty_new(TY_I32));
             e(em, OP_LOCAL_SET, d2);
-            stamp_slice_walker(em, d2, el2);
+            emit_stamp_slice_walker(em, d2, el2);
             u32 k2 = new_slot(em, ty_new(TY_I32));
             e(em, OP_I32_CONST, 0);
             e(em, OP_LOCAL_SET, k2);
@@ -418,7 +418,7 @@ void emit_make(Em *em, Node *n) {
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 d = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, d);
-    stamp_slice_walker(em, d, el);
+    emit_stamp_slice_walker(em, d, el);
     emit_expr(em, n->u.make.fill);
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
@@ -516,7 +516,7 @@ void emit_slice_lit(Em *em, Node *n) {
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 d = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, d);
-    stamp_slice_walker(em, d, el);
+    emit_stamp_slice_walker(em, d, el);
     for (u32 k = 0; k < cnt; k++) {
         emit_expr(em, n->u.elems[k]);   // +1 moves into the cell
         u32 v = new_slots_for(em, el);
@@ -880,6 +880,40 @@ void emit_format(Em *em, Node *call) {
                 e(em, OP_LOCAL_SET, sb);
                 e(em, OP_LOCAL_GET, b);
                 e(em, OP_CALL, k_ids.srelease);   // the arg's +1
+                break;
+            }
+            case TY_APP: {
+                // a visible impl Show routes through its to_str
+                // (§16 — the format family prints like printf)
+                Node *ts = ck_impl_method(g_ck, "Show", at,
+                                          em->cur_mod, "to_str");
+                if (!ts) {
+                    diag_err(arg->span,
+                             "a '{}' argument must be printable "
+                             "(a text kind or a type with a Show impl)");
+                    em->bad = true;
+                    break;
+                }
+                void *idx = map_get(em->fn_idx, ptr_key(ts));
+                if (!idx) {
+                    diag_err(arg->span, "emit: callee '%s' was not "
+                             "emitted", fn_display_name(ts));
+                    em->bad = true;
+                    break;
+                }
+                emit_expr(em, arg);   // the receiver's +1
+                e(em, OP_CALL, (u32)(uintptr_t)idx);
+                u32 sp = new_slot(em, ty_new(TY_I32));
+                u32 sl = new_slot(em, ty_new(TY_I32));
+                e(em, OP_LOCAL_SET, sl);
+                e(em, OP_LOCAL_SET, sp);
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_LOCAL_GET, sp);
+                e(em, OP_LOCAL_GET, sl);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sb);
+                e(em, OP_LOCAL_GET, sp);
+                e(em, OP_CALL, k_ids.srelease);
                 break;
             }
             default:

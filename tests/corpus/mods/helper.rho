@@ -1,0 +1,8 @@
+// an interior module: pub surface + private helpers
+pub fn twice(x: i32) -> i32 {
+  return x * detail();
+}
+fn detail() -> i32 {
+  return 2;
+}
+pub const label: string = "helper";

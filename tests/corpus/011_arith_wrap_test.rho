@@ -1,0 +1,24 @@
+// spec: spec §4 — wrapping at width, shift masking, MIN edge
+// exit: 0
+// out: -128
+// out: 0
+// out: -2147483648 1
+// out: -2147483648
+// out: 3 -1
+fn main() -> i32 {
+  let x: i8 = 127;
+  let over = x + 1;
+  printf("{}\n", over);
+  let big: u32 = 4294967295;
+  let wrap = big + 1;
+  printf("{}\n", wrap);
+  let sh: i32 = 1;
+  printf("{} {}\n", sh << 31, sh << 32);
+  let min: i32 = -2147483648;
+  let neg = -min;
+  printf("{}\n", neg);
+  let d: i32 = 7 / 2;
+  let r: i32 = -7 % 2;
+  printf("{} {}\n", d, r);
+  return 0;
+}

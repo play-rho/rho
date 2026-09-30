@@ -1,0 +1,11 @@
+// spec: spec §2 — deep non-tail recursion meets the defined
+// stack-overflow panic (exit 101)
+// exit: 101
+// err: panic: stack overflow
+fn spin(n: i32) -> i32 {
+  return 1 + spin(n + 1);
+}
+fn main() -> i32 {
+  printf("{}\n", spin(0));
+  return 0;
+}

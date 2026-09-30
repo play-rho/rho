@@ -476,6 +476,24 @@ static void entry_wasm_validates(void) {
     t_eq_i64((i64)bad, 0);
 }
 
+// B9.1: the corpus — every behavioral program green under the
+// verb, every one fmt-fixpoint-clean (the verb enforces the
+// fixpoint; a failure exits 1)
+static void corpus_green_and_fmt_clean(void) {
+    static char out[8192];
+    int code = run_test("tests/corpus", NULL, out, sizeof out);
+    t_eq_i64((i64)code, 0);
+    t_ok(strstr(out, "37/37 passed") != NULL,
+         "the corpus must be 37/37: %.200s", out);
+
+    static char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "for f in tests/corpus/*_test.rho; do "
+             "./build/rho fmt \"$f\" -o /dev/null >/dev/null 2>&1 "
+             "|| exit 1; done");
+    t_eq_i64((i64)system(cmd), 0);
+}
+
 static Test tests[] = {
     { "file pass with out/set", file_pass },
     { "file golden byte-exact", file_golden_byte_exact },
@@ -497,6 +515,7 @@ static Test tests[] = {
     { "blocks not run under run", blocks_not_run_under_run },
     { "main and blocks coexist", main_and_blocks_coexist },
     { "entry wasm validates", entry_wasm_validates },
+    { "corpus green + fmt-clean", corpus_green_and_fmt_clean },
     { NULL, NULL },
 };
 

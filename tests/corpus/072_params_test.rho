@@ -1,0 +1,11 @@
+// spec: spec §6 — the --set face through the file-test protocol
+// exit: 0
+// out: x 1 1.0 false
+const width: i32 = 1;
+const name: string = "x";
+const scale: f64 = 1.0;
+const flag: bool = false;
+fn main() -> i32 {
+  printf("{} {} {} {}\n", name, width, scale, flag);
+  return 0;
+}

@@ -46,7 +46,7 @@ static void flag_missing_value(void) {
 
 static void o_outside_build(void) {
     t_eq_i64(RUN("run", "f.rho", "-o", "x"), 2);
-    T_CHECK(strstr(cap, "'-o' is a build flag") != NULL);
+    T_CHECK(strstr(cap, "'-o' is a build/fmt flag") != NULL);
 }
 
 static void set_form(void) {

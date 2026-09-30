@@ -1,0 +1,31 @@
+// spec: spec §1 — struct references, methods, associated fns, rc
+// exit: 0
+// out: 25 0 Pt(3, 4)
+// out: true
+struct Pt {
+  x: i32,
+  y: i32,
+}
+fn Pt.mag2(self) -> i32 {
+  return self.x * self.x + self.y * self.y;
+}
+fn Pt.origin() -> Pt {
+  return Pt { x: 0, y: 0 };
+}
+impl Show for Pt {
+  fn to_str(self) -> string {
+    return format("Pt({}, {})", self.x, self.y);
+  }
+}
+fn main() -> i32 {
+  let p = Pt { x: 3, y: 4 };
+  let q = p;
+  if q.x != 3 {
+    return 1;
+  }
+  let z = Pt.origin();
+  printf("{} {} {}\n", p.mag2(), z.mag2(), p.to_str());
+  let w = weak.from(p);
+  printf("{}\n", w.get() != Option.None);
+  return 0;
+}

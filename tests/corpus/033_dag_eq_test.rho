@@ -1,0 +1,34 @@
+// spec: spec §1 — DAG sharing: memoized == is exact, x == x true
+// exit: 0
+// out: eq
+// out: self
+// out: ne2
+struct L {
+  head: i32,
+  tail: List,
+}
+enum List {
+  Nil,
+  Cons(L),
+}
+fn main() -> i32 {
+  let leaf = L { head: 1, tail: List.Nil };
+  let mid = L { head: 2, tail: List.Cons(leaf) };
+  let a = L { head: 3, tail: List.Cons(mid) };
+  let b = L { head: 3, tail: List.Cons(mid) };
+  if a == b {
+    printf("eq\n");
+  } else {
+    printf("ne\n");
+  }
+  if a == a {
+    printf("self\n");
+  }
+  let other = L { head: 3, tail: List.Nil };
+  if a == other {
+    printf("bad\n");
+  } else {
+    printf("ne2\n");
+  }
+  return 0;
+}

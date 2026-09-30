@@ -1,0 +1,14 @@
+// spec: type-system §10 — hashing a strong cycle panics
+// exit: 101
+// err: panic: hash cycle
+struct N {
+  v: i32,
+  next: Option[N],
+}
+fn main() -> i32 {
+  let mut a = N { v: 1, next: Option.None };
+  let b = N { v: 2, next: Option.Some(a) };
+  a.next = Option.Some(b);
+  printf("{}\n", a.hash());
+  return 0;
+}

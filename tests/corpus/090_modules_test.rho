@@ -1,0 +1,11 @@
+// spec: module-system §4/§5 — use forms, pub, facades via pub use
+// exit: 0
+// out: 42 helper
+// out: 12 3.14
+use mods;
+use shapes;
+fn main() -> i32 {
+  printf("{} {}\n", mods.twice(21), mods.label);
+  printf("{} {}\n", shapes.area(2), shapes.pi_text);
+  return 0;
+}

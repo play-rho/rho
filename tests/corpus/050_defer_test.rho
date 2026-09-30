@@ -1,0 +1,18 @@
+// spec: syntax §5 — defer LIFO at scope exit and through return
+// exit: 0
+// out: inner
+// out: exit 0
+// out: 0
+// out: inner
+// out: exit 2
+// out: 20
+fn work(n: i32) -> i32 {
+  defer printf("exit {}\n", n);
+  { defer printf("inner\n"); if n > 1 { return n * 10; } };
+  return n;
+}
+fn main() -> i32 {
+  printf("{}\n", work(0));
+  printf("{}\n", work(2));
+  return 0;
+}

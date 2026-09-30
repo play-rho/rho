@@ -1,0 +1,50 @@
+// spec: spec §7 — a composed program over the whole surface
+// exit: 0
+// out: words=9;lines=2
+// out: 11
+// out: end
+struct Stat {
+  name: string,
+  count: i32,
+}
+impl Show for Stat {
+  fn to_str(self) -> string {
+    return format("{}={}", self.name, self.count);
+  }
+}
+static mut reports: i64 = 0;
+fn tally(words: []string) -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < len(words) as i32 {
+    total = total + len(words[i]) as i32;
+    i = i + 1;
+  }
+  return total;
+}
+fn render(stats: []Stat) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < len(stats) as i32 {
+    out = out + stats[i].to_str();
+    if i + 1 < len(stats) as i32 {
+      out = out + ";";
+    }
+    i = i + 1;
+  }
+  return out;
+}
+fn main() -> i32 {
+  let mut words = make([]string, 3, "abc");
+  words[1] = "de";
+  let s1 = Stat { name: "words", count: tally(words) };
+  let s2 = Stat { name: "lines", count: 2 };
+  let mut all = make([]Stat, 2, s1);
+  all[1] = s2;
+  printf("{}\n", render(all));
+  reports = reports + 1;
+  let bump = fn(x: i64) -> i64 { return x + reports; };
+  printf("{}\n", bump(10));
+  defer printf("end\n");
+  return 0;
+}

@@ -1,0 +1,25 @@
+// spec: type-system §15 — the structural FNV-1a hash law: equal
+// data hashes equal, distinct data (usually) differs, floats
+// normalize
+// exit: 0
+// out: same
+// out: true
+// out: 12478008331234465636
+// out: 16654208175385433931
+struct Key {
+  a: i32,
+  b: f64,
+}
+fn main() -> i32 {
+  let k1 = Key { a: 1, b: 2.0 };
+  let k2 = Key { a: 1, b: 2.0 };
+  let h1 = k1.hash();
+  let h2 = k2.hash();
+  if h1 == h2 {
+    printf("same\n");
+  }
+  printf("{}\n", h1 == k1.hash());
+  printf("{}\n", 1.hash());
+  printf("{}\n", "abc".hash());
+  return 0;
+}

@@ -1,0 +1,25 @@
+// spec: spec §4 — IEEE arithmetic, comparisons, saturating as
+// exit: 0
+// out: ge
+// out: inf
+// out: 9223372036854775807
+// out: -2
+// out: 3.0
+fn main() -> i32 {
+  let a = 0.1 + 0.2;
+  let b = 0.3;
+  if a < b {
+    printf("lt\n");
+  } else {
+    printf("ge\n");
+  }
+  let big = 1e+300 * 1e+300;
+  printf("{}\n", big);
+  let sat = big as i64;
+  printf("{}\n", sat);
+  let neg = -2.7 as i32;
+  printf("{}\n", neg);
+  let f: f32 = 1.5;
+  printf("{}\n", f + f);
+  return 0;
+}

@@ -1,0 +1,39 @@
+// spec: type-system §12 — the ? channel, Option/Result accessors
+// exit: 0
+// out: 5
+// out: 0
+// out: 3
+// out: empty
+fn half(t: i32) -> Option[i32] {
+  if t % 2 == 1 {
+    return Option.None;
+  }
+  return Option.Some(t / 2);
+}
+fn parse_pos(s: string) -> Result[i32, string] {
+  if len(s) == 0 {
+    return Result.Err("empty");
+  }
+  return Result.Ok(len(s) as i32);
+}
+fn main() -> i32 {
+  let got = half(10);
+  match got {
+    Option.Some(v) => { printf("{}\n", v); },
+    Option.None => { return 1; },
+  }
+  let none: Option[i32] = half(3);
+  let d = none.get_or(0);
+  printf("{}\n", d);
+  let r = parse_pos("abc");
+  match r {
+    Result.Ok(v) => { printf("{}\n", v); },
+    Result.Err(e) => { printf("{}\n", e); },
+  }
+  let bad = parse_pos("");
+  match bad {
+    Result.Err(e) => { printf("{}\n", e); },
+    Result.Ok(v) => { printf("{}\n", v); },
+  }
+  return 0;
+}

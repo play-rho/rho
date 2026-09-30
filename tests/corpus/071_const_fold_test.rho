@@ -1,0 +1,16 @@
+// spec: spec §6 — comptime folding of consts, dead-branch pruning
+// exit: 0
+// out: value: 127
+// out: live
+const base: i32 = 6;
+const doubled = base * 2;
+const text = "value: ";
+fn main() -> i32 {
+  printf("{}{}{}\n", text, doubled, base + 1);
+  if doubled > 100 {
+    printf("dead\n");
+  } else {
+    printf("live\n");
+  }
+  return 0;
+}

@@ -1,0 +1,9 @@
+// spec: spec §4 — integer divide by zero panics
+// exit: 101
+// err: panic: division by zero
+fn main() -> i32 {
+  let a = 10;
+  let b = 0;
+  printf("{}\n", a / b);
+  return 0;
+}

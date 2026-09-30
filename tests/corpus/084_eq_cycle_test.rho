@@ -1,0 +1,20 @@
+// spec: type-system §10 — two distinct strong cycles compare into
+// the eq-cycle panic (x == x is memo-true and never traverses)
+// exit: 101
+// err: panic: eq cycle
+struct N {
+  v: i32,
+  next: Option[N],
+}
+fn main() -> i32 {
+  let mut a = N { v: 1, next: Option.None };
+  let b = N { v: 2, next: Option.Some(a) };
+  a.next = Option.Some(b);
+  if a == a {
+    printf("self-eq\n");
+  }
+  if a == b {
+    printf("bad\n");
+  }
+  return 0;
+}

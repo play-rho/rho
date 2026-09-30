@@ -496,6 +496,39 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             *sem_of(recv) = *vs;
             return sem_set(e, check_variant_ctor(c, e, vs, want))->ty;
         }
+        // module-qualified call: `use m;` then m.f(args) — the
+        // receiver names an imported module binding, the combined
+        // path resolves to its fn (module-system: access stays
+        // qualified)
+        {
+            Sym *combined = NULL;
+            for (usize i = 0; i < ALEN(recv->u.path.segs); i++) {
+                Sym s2 = recv->u.path.segs[i];
+                APUSH(combined, s2);
+            }
+            Sym s3 = e->u.method.name;
+            APUSH(combined, s3);
+            Sem *q = ck_resolve_path(c, c->cur_mod, combined);
+            if (q && q->fn) {
+                s->fn = q->fn;
+                s->home = q->home;
+                Ty *ft = fn_type_of(c, q->fn);
+                for (usize i = 0; i < ALEN(e->u.method.args); i++)
+                    ck_expr(c, e->u.method.args[i],
+                            i < ALEN(ft->u.fn.params)
+                                ? ft->u.fn.params[i] : NULL);
+                if (ALEN(e->u.method.args) != ALEN(q->fn->u.fn.params)) {
+                    diag_err(e->span, "'%s' expects %zu argument(s), got %zu",
+                             sym_str(e->u.method.name),
+                             ALEN(q->fn->u.fn.params),
+                             ALEN(e->u.method.args));
+                    return sem_set(e, ty_err())->ty;
+                }
+                return sem_set(e, ck_subst_ret(c, q->fn,
+                                 q->fn->u.fn.ret ? q->fn->u.fn.ret
+                                                 : ty_unit(), e))->ty;
+            }
+        }
         Sem *r = ck_resolve_path(c, c->cur_mod, recv->u.path.segs);
         if (!r || !r->item) {
             // the receiver may name a type: an associated call T.m
