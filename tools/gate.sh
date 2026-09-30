@@ -32,7 +32,7 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "97/97 passed" /tmp/gate-tests.log || fail "expected 97/97"
+grep -q "98/98 passed" /tmp/gate-tests.log || fail "expected 98/98"
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"
@@ -57,6 +57,7 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/modsys/*_test.rho tests/eq/*_test.rho \
          tests/print/*_test.rho tests/params/*_test.rho \
          tests/std/*_test.rho \
+         std/*/lib.rho \
          tests/strops/*_test.rho tests/multiline/*_test.rho \
          tests/robust/*_test.rho; do
     ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 || bad=1
@@ -72,6 +73,7 @@ if command -v wasm-validate >/dev/null 2>&1; then
              tests/modsys/*_test.rho tests/eq/*_test.rho \
              tests/print/*_test.rho tests/params/*_test.rho \
              tests/std/*_test.rho \
+             std/*/lib.rho \
              tests/strops/*_test.rho tests/multiline/*_test.rho \
              tests/robust/*_test.rho tests/canary/seed.rho; do
         b=/tmp/gate-bin/$(echo "$f" | tr / _).wasm

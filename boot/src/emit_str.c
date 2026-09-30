@@ -213,7 +213,10 @@ void emit_index(Em *em, Node *n) {
         e(em, OP_I32_ADD, 0);
         e(em, OP_I32_LOAD, 0);
     } else if (el->kind == TY_APP && enum_decl_of(em, el)) {
-        // an enum element: the row loads with the lanes converted
+        // an enum element: the row loads with the lanes converted.
+        // The row's memory order IS the value's lane order (tag
+        // first, payload lanes after — the ctor and the element
+        // store both write it that way); fill the temps forward.
         u32 ln;
         ValType *ls = lanes_of_ty(em, el, &ln);
         u32 r = new_slots_for(em, el);
@@ -221,20 +224,22 @@ void emit_index(Em *em, Node *n) {
         for (u32 k = 0; k < ln; k++)
             stride += (u32)emit_lane_bytes(ls[k]);
         u32 bo = 0;
-        for (u32 k = ln; k > 0; k--) {
+        for (u32 k = 0; k < ln; k++) {
             e(em, OP_LOCAL_GET, b);
             e(em, OP_LOCAL_GET, i);
             e(em, OP_I32_CONST, stride);
             e(em, OP_I32_MUL, 0);
             e(em, OP_I32_ADD, 0);
-            e(em, OP_I32_CONST, bo);
-            e(em, OP_I32_ADD, 0);
-            if (ls[k - 1] == VT_I64) e(em, OP_I64_LOAD, 0);
-            else if (ls[k - 1] == VT_F64) e(em, OP_F64_LOAD, 0);
-            else if (ls[k - 1] == VT_F32) e(em, OP_F32_LOAD, 0);
+            if (bo) {
+                e(em, OP_I32_CONST, bo);
+                e(em, OP_I32_ADD, 0);
+            }
+            if (ls[k] == VT_I64) e(em, OP_I64_LOAD, 0);
+            else if (ls[k] == VT_F64) e(em, OP_F64_LOAD, 0);
+            else if (ls[k] == VT_F32) e(em, OP_F32_LOAD, 0);
             else e(em, OP_I32_LOAD, 0);
-            e(em, OP_LOCAL_SET, r + k - 1);
-            bo += (u32)emit_lane_bytes(ls[k - 1]);
+            e(em, OP_LOCAL_SET, r + k);
+            bo += (u32)emit_lane_bytes(ls[k]);
         }
         for (u32 k = 0; k < ln; k++)
             e(em, OP_LOCAL_GET, r + k);
@@ -415,16 +420,26 @@ void emit_make(Em *em, Node *n) {
     emit_expr(em, n->u.make.count);
     u32 cnt = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, cnt);
+    // buf_alloc takes BYTES: the count scales by the element width
+    // (k.buf_alloc(len, cap) stamps a byte block; passing the raw
+    // count under-allocates 4x/8x for wide elements and the fill
+    // loop scribbles past the block)
+    u32 sz = elem_width(em, el);
+    u32 bytes = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_GET, cnt);
+    e(em, OP_I32_CONST, sz);
+    e(em, OP_I32_MUL, 0);
+    e(em, OP_LOCAL_SET, bytes);
     if (!n->u.make.fill) {
-        e(em, OP_LOCAL_GET, cnt);
-        e(em, OP_LOCAL_GET, cnt);
+        e(em, OP_LOCAL_GET, bytes);
+        e(em, OP_LOCAL_GET, bytes);
         e(em, OP_CALL, k_ids.buf_alloc);
         e(em, OP_LOCAL_GET, cnt);
         return;
     }
     bool el_enum = el->kind == TY_APP && enum_decl_of(em, el);
-    e(em, OP_LOCAL_GET, cnt);
-    e(em, OP_LOCAL_GET, cnt);
+    e(em, OP_LOCAL_GET, bytes);
+    e(em, OP_LOCAL_GET, bytes);
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 d = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, d);
@@ -434,7 +449,6 @@ void emit_make(Em *em, Node *n) {
     emit_store_local(em, v, el);
     u32 ln;
     ValType *ls = lanes_of_ty(em, el, &ln);
-    u32 sz = elem_width(em, el);
     // loop i in 0..cnt: store v at d + i*sz
     u32 i = new_slot(em, ty_new(TY_I32));
     e(em, OP_I32_CONST, 0);
@@ -525,8 +539,10 @@ void emit_slice_lit(Em *em, Node *n) {
     Ty *el = res ? res->u.elem : NULL;
     u32 cnt = (u32)ALEN(n->u.elems);
     u32 sz = el ? elem_width(em, el) : 4;
-    e(em, OP_I32_CONST, cnt);
-    e(em, OP_I32_CONST, cnt);
+    // byte-sized allocation (buf_alloc takes bytes, not elements)
+    u32 nbytes = cnt * sz;
+    e(em, OP_I32_CONST, nbytes);
+    e(em, OP_I32_CONST, nbytes);
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 d = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, d);
@@ -611,13 +627,18 @@ void emit_concat(Em *em, Node *n) {
         e(em, OP_LOCAL_GET, rp);
         e(em, OP_LOCAL_GET, rp + 1);
         e(em, OP_CALL, k_ids.strcat2);
-        e(em, OP_LOCAL_SET, lp);   // reuse lp's base for the result ptr
+        // the result parks in its OWN slot: strcat2 borrows both
+        // pieces (each park still owns its +1), so releasing lp
+        // after clobbering it with the result would free the result
+        // and leak the lhs read — the counted-value law (B7.3)
+        u32 resp = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, resp);
         e(em, OP_LOCAL_GET, rp);
         e(em, OP_CALL, k_ids.srelease);
         e(em, OP_LOCAL_GET, lp);
         e(em, OP_CALL, k_ids.srelease);
-        e(em, OP_LOCAL_GET, lp);
-        e(em, OP_LOCAL_GET, lp);
+        e(em, OP_LOCAL_GET, resp);
+        e(em, OP_LOCAL_GET, resp);
         e(em, OP_I32_CONST, 8);
         e(em, OP_I32_SUB, 0);
         e(em, OP_I32_LOAD, 0);
@@ -860,6 +881,37 @@ void emit_index_store_target(Em *em, Node *lhs) {
         emit_elem_addr(em, b, i, 4);
         e(em, OP_I32_LOAD, 0);
         e(em, OP_CALL, k_ids.release);
+    }
+    if (slots_of_ty(em, el) > 1) {
+        // a pair element (string/slice/fn): retire the old pair's +1
+        // FIRST (it may be a shared fill value), then every lane
+        // stores — a ptr-only store would leave the len lane at the
+        // fill's value
+        if (ty_is_buf(el)) {
+            emit_elem_addr(em, b, i, elem_width(em, el));
+            e(em, OP_I32_LOAD, 0);
+            e(em, OP_CALL, k_ids.srelease);
+        }
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, el, &ln);
+        u32 bo = 0;
+        for (u32 j = 0; j < ln; j++) {
+            emit_elem_addr(em, b, i, elem_width(em, el));
+            if (bo) {
+                e(em, OP_I32_CONST, bo);
+                e(em, OP_I32_ADD, 0);
+            }
+            e(em, OP_LOCAL_GET, v + j);
+            switch (ls[j]) {
+            case VT_I64: e(em, OP_I64_STORE, 0); break;
+            case VT_F64: e(em, OP_F64_STORE, 0); break;
+            case VT_F32: e(em, OP_F32_STORE, 0); break;
+            default: e(em, OP_I32_STORE, 0); break;
+            }
+            bo += (u32)emit_lane_bytes(ls[j]);
+        }
+        emit_value_release(em, st, b);
+        return;
     }
     emit_elem_addr(em, b, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);

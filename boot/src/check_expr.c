@@ -439,8 +439,45 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
             return false;
         }
         TypeSym *sts = map_get(c->pre->types, "Show");
-        if (sts && ck_satisfies(c, sts->decl, t, c->cur_mod)) return true;
+        if (sts && ck_satisfies(c, sts->decl, t, c->cur_mod)) {
+            // pre-instantiate the routing fn now: the emitter's {}
+            // walk resolves to_str per arg at emit time, after the
+            // reserve pass — the clone must already be registered
+            ck_impl_method(c, "Show", t, c->cur_mod, "to_str");
+            return true;
+        }
         diag_err(at->span, "'%s' is not printable (no visible Show impl)", n);
+        return false;
+    }
+    case TY_VAR: {
+        // a bound licenses its own trait's operators (§8): a Show
+        // bound on the fn's (or its impl's) generic parameter makes
+        // the variable printable in the abstract body; the
+        // monomorphized clone re-checks against the concrete type
+        Node *fn = c->cur ? c->cur->fn : NULL;
+        if (fn) {
+            for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++) {
+                if (!sym_eq(fn->u.fn.gparams[i].name, t->u.var)) continue;
+                const Sym *bs = fn->u.fn.gparams[i].bounds;
+                for (usize b = 0; b < ALEN(bs); b++)
+                    if (sym_eq(bs[b], intern("Show"))) return true;
+            }
+        }
+        if (fn && fn->u.fn.owner.id) {
+            extern Node *ck_impl_of_method(Node *method);
+            Node *im = ck_impl_of_method(fn);
+            if (im) {
+                for (usize i = 0; i < ALEN(im->u.impl_.gparams); i++) {
+                    if (!sym_eq(im->u.impl_.gparams[i].name, t->u.var))
+                        continue;
+                    const Sym *bs = im->u.impl_.gparams[i].bounds;
+                    for (usize b = 0; b < ALEN(bs); b++)
+                        if (sym_eq(bs[b], intern("Show"))) return true;
+                }
+            }
+        }
+        diag_err(at->span, "'%s' is not printable ([%s: Show, ...] "
+                 "licenses printing)", sym_str(t->u.var), sym_str(t->u.var));
         return false;
     }
     default:
@@ -580,6 +617,42 @@ Ty *ck_resolve_targ(Ck *c, Ty *raw) {
                     return ty_var(raw->u.app.name);
     }
     return raw;
+}
+
+// A make element type resolves like an annotation: bare generic
+// names (fn params, grafted owner params, impl targs) are type
+// variables, not nullary type paths — the raw parse leaves TY_APP
+// nodes that never unify against the variables ('T' vs 'T').
+static Ty *ck_resolve_make_elem(Ck *c, Ty *t) {
+    if (!t) return t;
+    if (t->kind == TY_APP && !ALEN(t->u.app.args)) {
+        Ty *r = ck_resolve_targ(c, t);
+        if (r != t) return r;
+        return t;
+    }
+    switch (t->kind) {
+    case TY_SLICE: {
+        Ty *e = ck_resolve_make_elem(c, t->u.elem);
+        return e == t->u.elem ? t : ty_slice(e);
+    }
+    case TY_WEAK: {
+        Ty *e = ck_resolve_make_elem(c, t->u.elem);
+        return e == t->u.elem ? t : ty_weak(e);
+    }
+    case TY_APP: {
+        if (!t->u.app.args) return t;
+        bool changed = false;
+        Ty **as = NULL;
+        for (usize i = 0; i < ALEN(t->u.app.args); i++) {
+            Ty *a = ck_resolve_make_elem(c, t->u.app.args[i]);
+            if (a != t->u.app.args[i]) changed = true;
+            APUSH(as, a);
+        }
+        return changed ? ty_app(t->u.app.name, as) : t;
+    }
+    default:
+        return t;
+    }
 }
 
 Ty *ck_expr(Ck *c, Node *e, Ty *want) {
@@ -931,6 +1004,9 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     }
 
     case ND_MAKE: {
+        // the element type resolves through the generic context
+        // (bare gparam names are type variables, not type paths)
+        e->u.make.elem = ck_resolve_make_elem(c, e->u.make.elem);
         Ty *el = e->u.make.elem;   // the ELEMENT type; make yields []el
         if (!el) {
             diag_err(e->span, "make takes a slice element type");

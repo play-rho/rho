@@ -489,8 +489,8 @@ static void suites_green_fmt_clean_map_full(void) {
     static char out[16384];
     int code = run_test("tests", NULL, out, sizeof out);
     t_eq_i64((i64)code, 0);
-    t_ok(strstr(out, "97/97 passed") != NULL,
-         "the suites must be 97/97: %.200s", out);
+    t_ok(strstr(out, "98/98 passed") != NULL,
+         "the suites must be 98/98: %.200s", out);
 
     static char cmd[768];
     snprintf(cmd, sizeof cmd,
@@ -498,7 +498,7 @@ static void suites_green_fmt_clean_map_full(void) {
              "tests/lang/*_test.rho tests/modsys/*_test.rho "
              "tests/eq/*_test.rho tests/print/*_test.rho "
              "tests/params/*_test.rho tests/std/*_test.rho "
-             "tests/strops/*_test.rho "
+             "std/*/lib.rho tests/strops/*_test.rho "
              "tests/multiline/*_test.rho tests/robust/*_test.rho; do "
              "./build/rho fmt \"$f\" -o /dev/null >/dev/null 2>&1 "
              "|| bad=1; done; exit $bad");

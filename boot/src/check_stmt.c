@@ -334,6 +334,41 @@ static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs, Ty *want) {
     return retty;
 }
 
+// Bounds dispatch (type-system §8): resolve `x.m(args)` where x's
+// type is a bounded type variable — the member comes from a bound
+// trait's declaration, with Self substituted by the variable. The
+// abstract body never emits; the monomorphized clone re-checks the
+// call against the concrete type and its satisfying impl.
+static Ty *ck_bound_method(Ck *c, Node *e, Ty *rt, GParam *gps) {
+    for (usize g = 0; g < ALEN(gps); g++) {
+        if (!sym_eq(gps[g].name, rt->u.var)) continue;
+        const Sym *bs = gps[g].bounds;
+        for (usize b = 0; b < ALEN(bs); b++) {
+            TypeSym *ts = ck_lookup_type(c, c->cur_mod, bs[b]);
+            Node *tr = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+            if (!tr) continue;
+            for (usize m = 0; m < ALEN(tr->u.trait_.members); m++) {
+                Node *mem = tr->u.trait_.members[m];
+                if (!sym_eq(mem->u.fn.name, e->u.method.name)) continue;
+                if (ALEN(mem->u.fn.params) != ALEN(e->u.method.args) + 1)
+                    continue;
+                // Self -> the variable (the member's self param too)
+                Subst *ss = NULL;
+                Subst s0 = { .name = SYM_NONE, .to = rt };   // TY_SELF
+                APUSH(ss, s0);
+                for (usize a = 0; a < ALEN(e->u.method.args); a++) {
+                    Ty *want = ck_subst_ty(c, mem->u.fn.params[a + 1].ty,
+                                            ss);
+                    ck_expr(c, e->u.method.args[a], want);
+                }
+                return ck_subst_ty(c, mem->u.fn.ret
+                                           ? mem->u.fn.ret : ty_unit(), ss);
+            }
+        }
+    }
+    return NULL;
+}
+
 Ty *ck_call(Ck *c, Node *e, Ty *want) {
     (void)want;
     Sem *s = sem_of(e);
@@ -346,8 +381,14 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             && sym_eq(e->u.call.callee->u.path.segs[0], intern("len")))
             is_len = true;
         if (e->kind == ND_METHOD
-            && sym_eq(e->u.method.name, intern("len")))
-            is_len = true;
+            && sym_eq(e->u.method.name, intern("len"))) {
+            // a receiver with its own methods (an aggregate) wins
+            // over the builtin — v.len() calls Vec.len, not len(v)
+            Ty *rt0 = ck_expr(c, e->u.method.recv, NULL);
+            if (ty_is_err(rt0) || rt0->kind == TY_STRING
+                || rt0->kind == TY_SLICE)
+                is_len = true;
+        }
         if (is_len) {
             usize na = e->kind == ND_CALL ? ALEN(e->u.call.args)
                                           : ALEN(e->u.method.args);
@@ -610,6 +651,21 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     }
     Ty *rt = ck_expr(c, recv, NULL);
     if (ty_is_err(rt) || rt->kind != TY_APP) {
+        if (rt->kind == TY_VAR) {
+            // bounds dispatch (§8): try the caller's own generics,
+            // then the enclosing impl's
+            Node *cfn = c->cur ? c->cur->fn : NULL;
+            Ty *bret = NULL;
+            if (cfn)
+                bret = ck_bound_method(c, e, rt, cfn->u.fn.gparams);
+            if (!bret && cfn && cfn->u.fn.owner.id) {
+                extern Node *ck_impl_of_method(Node *method);
+                Node *im = ck_impl_of_method(cfn);
+                if (im) bret = ck_bound_method(c, e, rt,
+                                               im->u.impl_.gparams);
+            }
+            if (bret) return sem_set(e, bret)->ty;
+        }
         if (!ty_is_err(rt))
             diag_err(e->span, "'%s' has no methods", ty_fmt(rt));
         // still check the args for their own errors
@@ -1581,6 +1637,13 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at) {
     // recover the bindings by unifying the template params against
     // the recorded argument types at this site
     Subst *subs = ck_tvar_subst(c, fn->u.fn.gparams);
+    if (at->kind == ND_METHOD && ALEN(fn->u.fn.params)) {
+        // the receiver carries the owner's bindings — an arity-zero
+        // method like Option.get binds T through the receiver alone
+        Ty *w0 = ck_subst_ty(c, fn->u.fn.params[0].ty, subs);
+        Sem *rs = sem_of(at->u.method.recv);
+        if (w0 && rs && rs->ty) ck_unify(w0, rs->ty, &subs);
+    }
     Node **args = at->kind == ND_CALL ? at->u.call.args : at->u.method.args;
     usize skip = at->kind == ND_METHOD ? 1 : 0;   // the receiver param
     for (usize a = 0; a < ALEN(args); a++) {

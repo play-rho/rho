@@ -225,8 +225,15 @@ static void f_ty(F *f, Ty *t) {
             if (i) f_str(f, ", ");
             f_ty(f, t->u.fn.params[i]);
         }
-        f_str(f, ") -> ");
-        f_ty(f, t->u.fn.ret);
+        // a unit-return fn type IS the arrow-less form ('()' is not
+        // a type literal the parser accepts); anything else prints
+        // its arrow
+        if (t->u.fn.ret && t->u.fn.ret->kind != TY_UNIT) {
+            f_str(f, ") -> ");
+            f_ty(f, t->u.fn.ret);
+        } else {
+            f_str(f, ")");
+        }
         return;
     }
     default:
@@ -608,7 +615,8 @@ static void f_block(F *f, Node *b, int depth) {
         Node *t = b->u.block.tail;
         f_leading(f, span_line(f, t->span), depth + 1);
         f_indent(f, depth + 1);
-        if (t->kind == ND_MATCH || t->kind == ND_IF)
+        if (t->kind == ND_MATCH || t->kind == ND_IF
+            || t->kind == ND_WHILE || t->kind == ND_LOOP)
             f_stmt(f, t, depth + 1);
         else
             f_expr(f, t, 0);

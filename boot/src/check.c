@@ -348,6 +348,21 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
                 return s;
             }
         }
+        // a monomorphized clone's re-check runs at the instantiation
+        // site; names private to the generic's home still resolve
+        // there (the home wrote the body)
+        if (c->alt_home && c->alt_home != from) {
+            ModSyms *hs = ck_syms_of(c, c->alt_home);
+            FnSym *hfs = hs ? map_get(hs->fns, key) : NULL;
+            if (hfs && ALEN(hfs->overs) == 1) {
+                Sem *s = arena_alloc(g_ar, sizeof *s, 16);
+                memset(s, 0, sizeof *s);
+                s->fn = hfs->overs[0].fn;
+                s->home = hfs->overs[0].home;
+                s->ty = fn_type_of(c, s->fn);
+                return s;
+            }
+        }
         if (from != c->g->root) {
             // build params reach every module; statics stay private
             // to their home (module-system §5 — outsiders reach the
@@ -680,6 +695,31 @@ static void check_impl_bodies(Ck *c, Module *m) {
                     Overload ov = { .fn = clone, .home = m };
                     APUSH(mfs->overs, ov);
                 }
+            }
+        }
+        // a generic impl's methods carry the impl's own generics —
+        // the same implicit owner-generics law as struct methods —
+        // so call sites unify the receiver and instantiate per
+        // concrete type (Bounds ride from the impl's [T: ...] by
+        // name; the bare receiver takes the target instance)
+        if (ALEN(im->u.impl_.targs)) {
+            for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+                Node *f = im->u.impl_.methods[k];
+                if (ALEN(f->u.fn.gparams)) continue;
+                for (usize t = 0; t < ALEN(im->u.impl_.targs); t++) {
+                    GParam gp;
+                    memset(&gp, 0, sizeof gp);
+                    gp.name = im->u.impl_.targs[t];
+                    for (usize g = 0; g < ALEN(im->u.impl_.gparams); g++)
+                        if (sym_eq(im->u.impl_.gparams[g].name,
+                                   im->u.impl_.targs[t]))
+                            gp.bounds = im->u.impl_.gparams[g].bounds;
+                    APUSH(f->u.fn.gparams, gp);
+                }
+                if (ALEN(f->u.fn.params)
+                    && sym_eq(f->u.fn.params[0].name, intern("self"))
+                    && !f->u.fn.params[0].ty)
+                    f->u.fn.params[0].ty = self_ty;
             }
         }
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {

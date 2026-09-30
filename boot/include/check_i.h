@@ -92,6 +92,11 @@ struct Ck {
     ModSyms *pre;            // prelude symbols
     Map *syms_by_mod;        // Module* (decimal) -> ModSyms*
     Module *cur_mod;         // module whose decls are under check
+    Module *alt_home;        // monomorphized clones: the generic's
+                             // home module, consulted for names the
+                             // instantiation site cannot see (the
+                             // re-check runs at the site so caller
+                             // types resolve)
     CkFn *cur;               // function under check
     Map *cmp_demand;         // B7.5: struct decl -> present; types the
                              // comparison layer must give engine steps

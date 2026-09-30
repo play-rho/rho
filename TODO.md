@@ -677,13 +677,30 @@ abstraction is 0.2 language work on the self-hosted side.
       refused); canary re-stamped in the same commit (the prelude
       anchors are a deliberate emission change). selftest 1514,
       suites 97/97.
-- [ ] **S1.2** `std.collections`: Vec[T], Map[K: Eq+Hash] — real
+- [x] **S1.2** `std.collections`: Vec[T], Map[K: Eq+Hash] — real
       packages; deterministic, documented iteration order. No
       dedicated builder type: incremental assembly is `Vec[u8]`
       (growing accumulator) plus one O(n) `[]u8 → string`
       conversion; the loop idiom is owned by the amortized `+`
       (B7.3). Vec growth **tapers at large sizes** (same
       reclaimed-arena economics as the kernel growth tails).
+      Landed 2026-09-30 (part 1): Vec[T] full surface (push with
+      4→…→8192 doubling then +50% taper, len/get/set/each/items,
+      impl[T: Eq] Eq, impl[T: Show] Show via format — the {} walk
+      IS the Show operator); Map[V, K: Eq, Hash] (VALUE-FIRST
+      parameter order: the 0.1.0 bounds grammar places unbounded
+      parameters before bounded ones, so `Map[i32, string]` is
+      V=i32, K=string) — open-addressed linear probing, power-of-two
+      capacity, load ≤ 1/2, tombstoned removal, slot-order iteration
+      (a documented deterministic function of the operation
+      sequence); put/get/has/remove/len/each(f: fn(K, V)).
+      Map == and Map Show are listed as 0.2 follow-ups in the
+      package header: an impl may carry only one bounded parameter
+      under the frozen grammar, which cannot express
+      [V: Eq, K: Eq, Hash] at once. Writing std forced NINE
+      spec-conformance bug fixes in boot (see the status log);
+      corpus/091's golden moved words=9 → words=8 (the 9 was the
+      len-lane bug's artifact). selftest 1514, suites 98/98.
 - [ ] **S1.3** `std.utf8`: code-point iteration and friends (a
       package, never the kernel).
 - [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
@@ -912,6 +929,50 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-30 (S1.2 — std.collections, and the nine bug fixes std
+  forced): writing the first generic std packages drove the
+  frozen checker and emitter through never-exercised corners; all
+  nine are spec-conformance bugs (the law existed, the
+  implementation did not), fixed on boot's side per the 0.1.x
+  addition law. (1) ND_MAKE's element type never resolved through
+  the generic context — bare gparam names stayed TY_APP paths and
+  never unified ('T' vs 'T'). (2) ck_subst_ret skipped the
+  receiver param, so an arity-zero generic method (Option.get)
+  returned the raw T in generic callers. (3) §8 bounds dispatch
+  was unimplemented: methods and {} printing on bounded type
+  variables now resolve through the bound trait's member (the
+  monomorphized clone re-checks against the concrete type). (4)
+  generic impls grafted nothing onto their methods: bodies
+  emitted RAW with abstract T (the latent horror:
+  impl[T: Eq] Eq compared string payloads by raw pointer lanes —
+  pooled literals masked it; dynamic same-content strings now
+  compare true); impl methods carry the impl's generics and
+  dispatch instantiates per concrete type. (5) bound verification
+  refused transitive bounds (a tvar argument carrying the same
+  bound from the caller). (6) the pairwise concat (s + lit)
+  overwrote its lhs park with the result BEFORE releasing the
+  lhs — returning a freed block (the y-family double-call traps).
+  (7) the enum slice-element READER loaded lanes into reversed
+  slots (payload where the tag belongs — matched Some arms read
+  the payload as the tag; the ?string case passed only because
+  len==Some-index==1). (8) buf_alloc takes BYTES but make/slice
+  literals/variadic packs passed element COUNTS — 4x/8x
+  under-allocation, the fill loop scribbled past every block (the
+  corpus survived on fresh-bump luck). (9) pair-element stores
+  (string/slice elements) stored only the ptr lane — the len lane
+  stayed at the fill's value forever (corpus/091's golden
+  "words=9" was this bug's artifact; the correct tally is 8, and
+  the golden moved in-commit). Plus fmt two: a unit-return fn
+  type printed "-> ()" which does not re-parse (now arrow-less),
+  and a while/loop in block-tail position printed as <expr>.
+  Monomorphized clones re-check at the instantiation site but now
+  carry alt_home so the generic's home-module helpers still
+  resolve. The .len() builtin intercept no longer hijacks
+  aggregate receivers' own len methods. canary re-stamped
+  (deliberate emission changes); selftest 1514, suites 98/98,
+  gate green (83 validated binaries, wasmtime 36/36, io
+  cross-runtime agree).
 
 - 2026-09-30 (S1.1 — std.io over the syscall tails): the frozen
   surface took its first std growth. Prelude anchors

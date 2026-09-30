@@ -620,20 +620,21 @@ void emit_pack_variadic(Em *em, Node *call, usize from, Ty *elem) {
     usize nargs = call->kind == ND_CALL ? ALEN(call->u.call.args)
                                         : ALEN(call->u.method.args);
     u32 n = (u32)(nargs - from);
-    // buf_alloc(n, n), the per-kind element walker, then per-
-    // element lane stores at k*sz (the make-fill shape: scalars
-    // store plainly, managed elements move their +1s in)
-    e(em, OP_I32_CONST, n);
-    e(em, OP_I32_CONST, n);
+    // the byte count first (buf_alloc takes bytes, not elements),
+    // then the per-kind element walker, then per-element lane stores
+    // at k*sz (the make-fill shape: scalars store plainly, managed
+    // elements move their +1s in)
+    u32 ln;
+    ValType *ls = lanes_of_ty(em, elem, &ln);
+    u32 sz = 0;
+    for (u32 k = 0; k < ln; k++) sz += (u32)emit_lane_bytes(ls[k]);
+    e(em, OP_I32_CONST, n * sz);
+    e(em, OP_I32_CONST, n * sz);
     e(em, OP_CALL, k_ids.buf_alloc);
     u32 d = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, d);
     extern void emit_stamp_slice_walker(Em *em, u32 d, Ty *el);
     emit_stamp_slice_walker(em, d, elem);
-    u32 ln;
-    ValType *ls = lanes_of_ty(em, elem, &ln);
-    u32 sz = 0;
-    for (u32 k = 0; k < ln; k++) sz += (u32)emit_lane_bytes(ls[k]);
     for (u32 k = 0; k < n; k++) {
         emit_expr(em, args[from + k]);   // managed +1s move into cells
         Ty *at = args[from + k] ? sem_of(args[from + k])->ty : NULL;

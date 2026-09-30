@@ -3,9 +3,7 @@
 // anchors (io_read/io_write/io_open/io_close, str_ptr/slice_ptr/
 // str_from_bytes) carry them into rho. No new kernel surface beyond
 // the mechanism (the audit test pins it).
-
 const chunk: i32 = 512;
-
 // Read a whole file as a string. Err on any failure.
 pub fn read_file(path: string) -> Result[string, string] {
   let fd = io_open(path, false);
@@ -22,7 +20,6 @@ pub fn read_file(path: string) -> Result[string, string] {
   io_close(fd);
   return Result.Ok(out);
 }
-
 // Write a whole file (create|trunc). Err on any failure.
 pub fn write_file(path: string, data: string) -> Result[bool, string] {
   let fd = io_open(path, true);
@@ -36,9 +33,8 @@ pub fn write_file(path: string, data: string) -> Result[bool, string] {
   }
   return Result.Ok(true);
 }
-
 // One line from stdin (without the newline); None at eof.
-pub fn read_line() -> ?string {
+pub fn read_line() -> Option[string] {
   let buf = make([]u8, 1, 0);
   let mut out = "";
   let mut n = io_read(0, slice_ptr(buf), 1);

@@ -1,6 +1,6 @@
 // spec: spec §7 — a composed program over the whole surface
 // exit: 0
-// out: words=9;lines=2
+// out: words=8;lines=2
 // out: 11
 // out: end
 struct Stat {

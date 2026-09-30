@@ -102,7 +102,15 @@ Node *ck_impl_method(Ck *c, const char *trait, Ty *t, Module *from,
         if (!vis) continue;
         for (usize m = 0; m < ALEN(hits[i]->impl->u.impl_.methods); m++) {
             Node *f = hits[i]->impl->u.impl_.methods[m];
-            if (sym_eq(f->u.fn.name, intern(mname))) return f;
+            if (!sym_eq(f->u.fn.name, intern(mname))) continue;
+            // a generic impl's methods carry the impl's generics
+            // (grafted): dispatch at a concrete type instantiates —
+            // the raw body never emits, so payloads compare by
+            // content law, never by raw lanes
+            if (ALEN(f->u.fn.gparams)
+                && ALEN(t->u.app.args) == ALEN(f->u.fn.gparams))
+                return ck_instantiate(c, f, home, t->u.app.args);
+            return f;
         }
     }
     return NULL;
@@ -634,8 +642,12 @@ Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs) {
     // re-check as a plain fn: fresh sems carry concrete types, and
     // generic calls inside record their own instantiations. The
     // context stays at the instantiation site — the substituted
-    // types resolve there, not in the generic fn's home.
+    // types resolve there, not in the generic fn's home — while
+    // alt_home keeps the home's own names reachable (a clone's body
+    // was written there; its private helpers must still resolve)
     Module *saved = c->cur_mod;
+    Module *saved_home = c->alt_home;
+    c->alt_home = home;
     Ty **ps = NULL;
     for (usize k = 0; k < ALEN(cl->u.fn.params); k++) {
         Ty *pt = cl->u.fn.params[k].ty;
@@ -644,6 +656,7 @@ Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs) {
     Ty *ret = cl->u.fn.ret ? cl->u.fn.ret : ty_unit();
     ck_fn_body(c, cl, ps, ret, cl->u.fn.params, false);
     c->cur_mod = saved;
+    c->alt_home = saved_home;
     return cl;
 }
 
@@ -733,6 +746,7 @@ bool ck_unify(Ty *param, Ty *arg, Subst **subs) {
 }
 
 // Bounds verification at an instantiation (§8).
+bool ck_tvar_has_bound(Ck *c, Sym name, Sym bound);
 bool ck_verify_bounds(Ck *c, Node *fn, Subst *subs, Node *at) {
     for (usize g = 0; g < ALEN(fn->u.fn.gparams); g++) {
         GParam *gp = &fn->u.fn.gparams[g];
@@ -748,6 +762,18 @@ bool ck_verify_bounds(Ck *c, Node *fn, Subst *subs, Node *at) {
                          sym_str(gp->bounds[b]));
                 return false;
             }
+            // a generic type argument satisfies a bound transitively:
+            // the caller's own generic parameter carries it (§8 —
+            // the real instantiation verifies against the concrete
+            // type). The argument may be a tvar or its unresolved
+            // nullary-path form.
+            Sym bn = SYM_NONE;
+            if (bound_ty->kind == TY_VAR) bn = bound_ty->u.var;
+            else if (bound_ty->kind == TY_APP
+                     && !ALEN(bound_ty->u.app.args))
+                bn = bound_ty->u.app.name;
+            if (bn.id && ck_tvar_has_bound(c, bn, gp->bounds[b]))
+                continue;
             if (!ck_satisfies(c, trait, bound_ty, c->cur_mod)) {
                 diag_err(at->span, "'%s' does not satisfy '%s' (required by "
                          "the bound on '%s')", ty_fmt(bound_ty),
@@ -757,6 +783,34 @@ bool ck_verify_bounds(Ck *c, Node *fn, Subst *subs, Node *at) {
         }
     }
     return true;
+}
+
+// Does the caller's own generics (its fn's, or its enclosing impl's)
+// declare the parameter `name` with the bound `bound`? (§8
+// transitive bounds.)
+bool ck_tvar_has_bound(Ck *c, Sym name, Sym bound) {
+    Node *fn = c->cur ? c->cur->fn : NULL;
+    if (fn) {
+        for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++) {
+            if (!sym_eq(fn->u.fn.gparams[i].name, name)) continue;
+            const Sym *bs = fn->u.fn.gparams[i].bounds;
+            for (usize b = 0; b < ALEN(bs); b++)
+                if (sym_eq(bs[b], bound)) return true;
+        }
+    }
+    if (fn && fn->u.fn.owner.id) {
+        Node *im = ck_impl_of_method(fn);
+        if (im) {
+            for (usize i = 0; i < ALEN(im->u.impl_.gparams); i++) {
+                if (!sym_eq(im->u.impl_.gparams[i].name, name))
+                    continue;
+                const Sym *bs = im->u.impl_.gparams[i].bounds;
+                for (usize b = 0; b < ALEN(bs); b++)
+                    if (sym_eq(bs[b], bound)) return true;
+            }
+        }
+    }
+    return false;
 }
 
 void ck_reset_registry(void) {
