@@ -74,6 +74,15 @@ static void verbs_refuse_honestly(void) {
     T_CHECK(diag_errors() == 0);   // not a compile error — the verb is unfinished
 }
 
+static void build_flags_are_build_only(void) {
+    t_eq_i64(RUN("run", "f.rho", "-g"), 2);
+    T_CHECK(strstr(cap, "'-g' is a build flag") != NULL);
+    t_eq_i64(RUN("check", "f.rho", "--emit-wat"), 2);
+    T_CHECK(strstr(cap, "'--emit-wat' is a build flag") != NULL);
+    t_eq_i64(RUN("test", "f.rho", "--set", "k=1"), 2);
+    T_CHECK(strstr(cap, "'--set' is not a test flag") != NULL);
+}
+
 static void bare_dash_is_a_path(void) {
     // "-" alone is a positional (a file named '-'), not a flag: it is
     // a missing file, so a usage refusal (2)
@@ -90,6 +99,7 @@ static Test tests[] = {
     { "set_form", set_form },
     { "arity", arity },
     { "verbs_refuse_honestly", verbs_refuse_honestly },
+    { "build_flags_are_build_only", build_flags_are_build_only },
     { "bare_dash_is_a_path", bare_dash_is_a_path },
     { 0, 0 },
 };

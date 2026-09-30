@@ -420,8 +420,11 @@ void emit_make(Em *em, Node *n) {
     e(em, OP_LOCAL_SET, d);
     stamp_slice_walker(em, d, el);
     emit_expr(em, n->u.make.fill);
-    u32 v = new_slot(em, el);
-    e(em, OP_LOCAL_SET, v);
+    u32 v = new_slots_for(em, el);
+    emit_store_local(em, v, el);
+    u32 ln;
+    ValType *ls = lanes_of_ty(em, el, &ln);
+    u32 sz = elem_width(em, el);
     // loop i in 0..cnt: store v at d + i*sz
     u32 i = new_slot(em, ty_new(TY_I32));
     e(em, OP_I32_CONST, 0);
@@ -434,19 +437,57 @@ void emit_make(Em *em, Node *n) {
     e(em, OP_LOCAL_GET, cnt);
     e(em, OP_I32_GE_U, 0);
     e(em, OP_BR_IF, 1);
-    emit_elem_addr(em, d, i, elem_width(em, el));
-    e(em, OP_LOCAL_GET, v);
-    e(em, elem_store(el), 0);
-    if (ty_is_rc(em, el)) {
-        // the fill's +1 covers cell 0; every further cell owns its
-        // own (a shared value, per-cell release at death)
+    // the cell: multi-slot elements (string/slice pairs, fn pairs,
+    // enum rows) store lane by lane at the computed address;
+    // scalars take one elem_store
+    if (ln > 1) {
+        u32 bo = 0;
+        for (u32 j = 0; j < ln; j++) {
+            emit_elem_addr(em, d, i, sz);
+            if (bo) {
+                e(em, OP_I32_CONST, bo);
+                e(em, OP_I32_ADD, 0);
+            }
+            e(em, OP_LOCAL_GET, v + j);
+            switch (ls[j]) {
+            case VT_I64: e(em, OP_I64_STORE, 0); break;
+            case VT_F64: e(em, OP_F64_STORE, 0); break;
+            case VT_F32: e(em, OP_F32_STORE, 0); break;
+            default: e(em, OP_I32_STORE, 0); break;
+            }
+            bo += (u32)emit_lane_bytes(ls[j]);
+        }
+    } else {
+        emit_elem_addr(em, d, i, sz);
+        e(em, OP_LOCAL_GET, v);
+        e(em, elem_store(el), 0);
+    }
+    // the fill's +1 covers cell 0; every further cell owns its own
+    // (a shared value, per-cell release at death) — kind-aware:
+    // struct refs retain the base, buffers sretain the data ptr,
+    // fn values retain the box (slot 1), weak wretains
+    if (ty_is_rc(em, el) || ty_is_buf(el) || el->kind == TY_WEAK) {
         e(em, OP_LOCAL_GET, i);
         e(em, OP_I32_CONST, 0);
         e(em, OP_I32_GT_U, 0);
         ebtv(em, OP_IF);
-        e(em, OP_LOCAL_GET, v);
-        e(em, OP_CALL, k_ids.retain);
-        e(em, OP_DROP, 0);
+        if (el->kind == TY_WEAK) {
+            e(em, OP_LOCAL_GET, v);
+            e(em, OP_CALL, k_ids.wretain);
+            e(em, OP_DROP, 0);
+        } else if (ty_is_buf(el)) {
+            e(em, OP_LOCAL_GET, v);
+            e(em, OP_CALL, k_ids.sretain);
+            e(em, OP_DROP, 0);
+        } else if (el->kind == TY_FN) {
+            e(em, OP_LOCAL_GET, v + 1);
+            e(em, OP_CALL, k_ids.retain);
+            e(em, OP_DROP, 0);
+        } else {
+            e(em, OP_LOCAL_GET, v);
+            e(em, OP_CALL, k_ids.retain);
+            e(em, OP_DROP, 0);
+        }
         e(em, OP_END, 0);
     }
     e(em, OP_LOCAL_GET, i);

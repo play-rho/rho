@@ -43,5 +43,6 @@ Suite kernel_suite(void);
 Suite fmt_suite(void);
 Suite emit_suite(void);
 Suite testrun_suite(void);
+Suite sym_suite(void);
 
 #endif // SELFTEST_H

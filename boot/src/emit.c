@@ -17,6 +17,9 @@
 
 WModule *emit_program_with_entry(ModGraph *g, Node *entry);
 
+// the -g switch (spec §7): keep every fn name in the name section
+bool g_emit_debug_names = false;
+
 int emit_lane_bytes(ValType v);   // emit_enum.c
 
 // ---- emit helpers ------------------------------------------------------------------
@@ -399,7 +402,16 @@ void emit_cleanup(Em *em, usize down_to) {
         Scope *sc = &em->scopes[em->nscopes - 1];
         for (usize i = 0; i < ALEN(sc->defers); i++) {
             Node *d = sc->defers[ALEN(sc->defers) - 1 - i];
-            emit_stmt(em, d->u.expr1);
+            // `defer` carries either a raw expression (a call) or
+            // an assignment: replay the assign as a statement, the
+            // expression as a discarded value (the ND_EXPR_STMT law)
+            Node *x = d->u.expr1;
+            if (x->kind == ND_ASSIGN) emit_stmt(em, x);
+            else {
+                emit_expr(em, x);
+                emit_discard_value(em, sem_of(x)
+                                          ? sem_of(x)->ty : NULL);
+            }
         }
         for (usize i = 0; i < ALEN(sc->ents); i++) {
             ScopeEnt *se = &sc->ents[ALEN(sc->ents) - 1 - i];
@@ -1797,7 +1809,18 @@ static u32 emit_fn(Em *em, Node *fn) {
     memset(&wf, 0, sizeof wf);
     wf.typeidx = ALEN(em->m->types) - 1;
     wf.name = fn_display_name(fn);
-    wf.idx = (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
+    // pub top-level user fns (not the prelude's): the lib symbol
+    // surface — the name section keeps exactly these (spec §7)
+    wf.pub_name = fn->pub && !fn->u.fn.owner.id
+                  && em->cur_mod && g_ck
+                  && em->cur_mod != g_ck->prelude;
+    // the pre-pass reserved user-fn indexes (forward calls resolve
+    // before bodies emit); everything else — closures, walkers —
+    // takes the next array position
+    void *reserved = map_get(em->fn_idx, ptr_key(fn));
+    wf.idx = reserved
+        ? (u32)(uintptr_t)reserved
+        : (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
     wf.code = NULL;
     wf.locals = NULL;
 
@@ -2037,6 +2060,104 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                                 (u32)ALEN(em.walkers)
                                 + (u32)em.nclosure_walkers);
 
+    // fn-index pre-pass (B8.3): reserve every non-generic fn's
+    // index in emission order BEFORE any body emits, so forward
+    // calls between free fns and calls into monomorphized
+    // instances resolve regardless of source order (the one-pass
+    // form only worked when callers emitted after callees —
+    // helpers after publics, generic calls outside main, all
+    // failed "callee was not emitted"). The loops below MUST
+    // mirror the body-emission order exactly.
+    {
+        // kernel fns are already in the array — reservations start
+        // after them
+        u32 next = (u32)ALEN(em.m->imports) + (u32)ALEN(em.m->funcs);
+        #define RESERVE(f) do { \
+            if (!map_get(em.fn_idx, ptr_key(f))) \
+                map_put(em.fn_idx, ptr_key(f), \
+                        (void *)(uintptr_t)next); \
+            next++; \
+        } while (0)
+        if (pre) {
+            for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
+                Node *d = pre->pf->decls[di];
+                if (d->kind != ND_FN) continue;
+                if (ALEN(d->u.fn.gparams)) continue;
+                if (d->u.fn.owner.id) continue;
+                usize np = ALEN(d->u.fn.params);
+                if (np > 0 && d->u.fn.params[np - 1].variadic
+                    && (sym_eq(d->u.fn.name, intern("printf"))
+                        || sym_eq(d->u.fn.name, intern("eprintf"))
+                        || sym_eq(d->u.fn.name, intern("format"))))
+                    continue;
+                RESERVE(d);
+            }
+        }
+        for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+            Module *mod = g->modules[mi];
+            for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+                Node *d = mod->pf->decls[di];
+                if (d->kind == ND_IMPL) {
+                    for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
+                        Node *m = d->u.impl_.methods[k];
+                        if (ALEN(m->u.fn.gparams)) continue;
+                        RESERVE(m);
+                    }
+                    continue;
+                }
+                if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
+                if (ALEN(d->u.fn.gparams)) continue;
+                RESERVE(d);
+            }
+        }
+        for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+            Module *mod = g->modules[mi];
+            for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+                Node *d = mod->pf->decls[di];
+                if (d->kind != ND_FN) continue;
+                if (ALEN(d->u.fn.gparams)) continue;
+                if (d->u.fn.owner.id) continue;
+                if (sym_eq(d->u.fn.name, intern("main"))) continue;
+                RESERVE(d);
+            }
+        }
+        if (pre) {
+            for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
+                Node *d = pre->pf->decls[di];
+                if (d->kind == ND_IMPL) {
+                    for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
+                        Node *m = d->u.impl_.methods[k];
+                        if (ALEN(m->u.fn.gparams)) continue;
+                        RESERVE(m);
+                    }
+                    continue;
+                }
+                if (d->kind != ND_FN || !d->u.fn.owner.id) continue;
+                if (ALEN(d->u.fn.gparams)) continue;
+                RESERVE(d);
+            }
+        }
+        {
+            Node **iclones;
+            Module **ihomes;
+            usize ninst = ck_inst_list(&iclones, &ihomes);
+            for (usize i = 0; i < ninst; i++) RESERVE(iclones[i]);
+        }
+        // the tail: main, then the test entry when under the verb
+        {
+            Node *tail_main = NULL;
+            for (usize di = 0; di < ALEN(g->root->pf->decls); di++) {
+                Node *d = g->root->pf->decls[di];
+                if (d->kind == ND_FN && sym_eq(d->u.fn.name, intern("main"))
+                    && !d->u.fn.owner.id)
+                    tail_main = d;
+            }
+            if (tail_main) RESERVE(tail_main);
+            if (entry) RESERVE(entry);
+        }
+        #undef RESERVE
+    }
+
     // the prelude module first (its fns precede user code; the
     // printf-family anchors desugar at call sites and never emit)
     if (pre) {
@@ -2144,6 +2265,10 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         em.cur_mod = g->root;
         main_idx = emit_fn(&em, main_fn);
     }
+    // the artifact shape (the symbol policy, spec §7): an entry
+    // without main (and not under the test verb) is a lib artifact
+    em.m->lib_artifact = !main_fn && !entry;
+    em.m->debug_names = g_emit_debug_names;
 
     // _start: call main; proc_exit(main() or 0)
     {

@@ -69,8 +69,13 @@ int cli_run(int argc, char **argv) {
             sa.val = eq + 1;
             APUSH(c.sets, sa);
         } else if (strcmp(a, "-g") == 0) {
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'-g' is a build flag, not a '%s' flag", verb);
             c.flag_g = true;
         } else if (strcmp(a, "--emit-wat") == 0) {
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--emit-wat' is a build flag, not a '%s' flag",
+                               verb);
             c.flag_wat = true;
         } else if (strcmp(a, "--dump-ast") == 0) {
             c.flag_ast = true;

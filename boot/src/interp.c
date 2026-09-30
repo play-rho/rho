@@ -490,7 +490,7 @@ WModule *wasm_load(const u8 *bytes, usize len) {
             break;
         }
         default:
-            r.bad = true;
+            if (id != 0) r.bad = true;   // 0 = custom (e.g. names)
             break;
         }
         if (r.p != end) {

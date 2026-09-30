@@ -2,6 +2,9 @@
 
 #include "wasm.h"
 
+#include <stdarg.h>
+#include <string.h>
+
 WModule *wmod_new(void) {
     WModule *m = arena_alloc(g_ar, sizeof *m, 16);
     memset(m, 0, sizeof *m);
@@ -454,6 +457,41 @@ WBuf *wasm_write(WModule *m) {
         }
         write_section(out, 11, &s);
     }
+
+    // name section — the symbol policy (spec §7) as a custom
+    // section (id 0) at the end: `-g` keeps every fn name; a lib
+    // artifact (main-less entry) keeps pub top-level fn names and
+    // minifies internals; cli/app artifacts carry none. Function
+    // indexes are absolute (imports included).
+    {
+        WFunc *named = NULL;
+        usize nnames = 0;
+        for (usize i = 0; i < ALEN(m->funcs); i++) {
+            WFunc *f = &m->funcs[i];
+            if (!f->name) continue;
+            if (m->debug_names || (m->lib_artifact && f->pub_name)) {
+                APUSH(named, *f);
+                nnames++;
+            }
+        }
+        if (nnames) {
+            WBuf content = {0};
+            wbuf_leb(&content, nnames);
+            for (usize i = 0; i < nnames; i++) {
+                wbuf_leb(&content, named[i].idx);
+                wbuf_str(&content, named[i].name);
+            }
+            WBuf sub = {0};
+            wbuf_u8(&sub, 1);   // subsection: function names
+            wbuf_leb(&sub, content.len);
+            wbuf_bytes(&sub, content.buf, content.len);
+            WBuf s = {0};
+            wbuf_str(&s, "name");
+            wbuf_bytes(&s, sub.buf, sub.len);   // no outer count —
+            // subsections concatenate (wasm binary spec, "name")
+            write_section(out, 0, &s);
+        }
+    }
     return out;
 }
 
@@ -601,64 +639,161 @@ static const char *wat_op(WOp op) {
     }
 }
 
+// A debug dump of the whole module (--emit-wat): every binary
+// section is represented — types, imports, table + elements, funcs
+// with sanitized unique ids ($f<idx>_<name>), globals, memory,
+// exports, data — with no size cap (the arena grows; the old fixed
+// 64 KiB buffer truncated real programs mid-fn).
+static void wat_cat(WBuf *b, const char *fmt, ...) {
+    va_list ap, ap2;
+    va_start(ap, fmt);
+    va_copy(ap2, ap);
+    int n = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        char *tmp = malloc((usize)n + 1);
+        vsnprintf(tmp, (usize)n + 1, fmt, ap2);
+        wbuf_bytes(b, tmp, (usize)n);
+        free(tmp);
+    }
+    va_end(ap2);
+}
+
+// legal id characters past alnum: !#$%&'*+-./:<=>?@\^_`|~ —
+// anything else (a method's '.', impl prefixes, spaces) maps to '_'
+static const char *wat_fn_id(usize i, const char *name) {
+    if (!name) name = "f";
+    usize n = strlen(name);
+    char *out = arena_alloc(g_ar, n + 24, 1);
+    int w = snprintf(out, n + 24, "f%zu_", i);
+    for (usize k = 0; k < n && (usize)w < n + 23; k++) {
+        char c = name[k];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                  || (c >= '0' && c <= '9') || c == '_'
+                  || strchr("!#$%&'*+-./:<=>?@\\^`|~", c);
+        out[w++] = ok ? c : '_';
+    }
+    out[w] = 0;
+    return out;
+}
+
 const char *wasm_wat(WModule *m) {
-    char *buf = arena_alloc(g_ar, 1 << 16, 16);
-    usize p = 0;
-    #define WAT(...) p += snprintf(buf + p, (1 << 16) - p, __VA_ARGS__)
-    WAT("(module $%s\n", m->name);
+    WBuf b = {0};
+
+    // the fn ids resolve table indexes for the elem dump
+    usize table_size = 0;
+    for (usize i = 0; i < ALEN(m->elems); i++)
+        table_size += ALEN(m->elems[i].func_idxs);
+
+    wat_cat(&b, "(module $%s\n", m->name);
     for (usize i = 0; i < ALEN(m->types); i++) {
-        WAT("  (type $t%zu (func (param", i);
+        wat_cat(&b, "  (type $t%zu (func (param", i);
         for (usize k = 0; k < ALEN(m->types[i].params); k++)
-            WAT(" %s", vt_name(m->types[i].params[k]));
-        WAT(") (result");
+            wat_cat(&b, " %s", vt_name(m->types[i].params[k]));
+        wat_cat(&b, ") (result");
         for (usize k = 0; k < ALEN(m->types[i].results); k++)
-            WAT(" %s", vt_name(m->types[i].results[k]));
-        WAT(")))\n");
+            wat_cat(&b, " %s", vt_name(m->types[i].results[k]));
+        wat_cat(&b, ")))\n");
     }
     for (usize i = 0; i < ALEN(m->imports); i++)
-        WAT("  (import \"%s\" \"%s\" (func $imp%zu (type $t%u)))\n",
-            m->imports[i].module, m->imports[i].name, i, m->imports[i].typeidx);
+        wat_cat(&b, "  (import \"%s\" \"%s\" (func $imp%zu "
+                "(type $t%u)))\n",
+                m->imports[i].module, m->imports[i].name, i,
+                m->imports[i].typeidx);
+    if (table_size) wat_cat(&b, "  (table %zu funcref)\n", table_size);
     for (usize i = 0; i < ALEN(m->funcs); i++) {
         WFunc *f = &m->funcs[i];
-        WAT("  (func $%s (type $t%u)", f->name ? f->name : "f", f->typeidx);
+        wat_cat(&b, "  (func $%s (type $t%u)",
+                wat_fn_id(i + ALEN(m->imports), f->name), f->typeidx);
         if (ALEN(f->locals)) {
-            WAT(" (local");
+            wat_cat(&b, " (local");
             for (usize k = 0; k < ALEN(f->locals); k++)
-                WAT(" %s", vt_name(f->locals[k]));
-            WAT(")");
+                wat_cat(&b, " %s", vt_name(f->locals[k]));
+            wat_cat(&b, ")");
         }
-        WAT("\n");
+        wat_cat(&b, "\n");
         for (usize pc = 0; pc < ALEN(f->code); pc++) {
             WInstr *in = &f->code[pc];
             switch (in->op) {
-            case OP_I32_CONST: WAT("    i32.const %d\n", (i32)(u32)in->imm); break;
-            case OP_I64_CONST: WAT("    i64.const %lld\n", (long long)in->imm); break;
-            case OP_F64_CONST: WAT("    f64.const %.17g\n", in->fimm); break;
-            case OP_F32_CONST: WAT("    f32.const %.9g\n", (float)in->fimm); break;
+            case OP_I32_CONST:
+                wat_cat(&b, "    i32.const %d\n", (i32)(u32)in->imm);
+                break;
+            case OP_I64_CONST:
+                wat_cat(&b, "    i64.const %lld\n",
+                        (long long)in->imm);
+                break;
+            case OP_F64_CONST:
+                wat_cat(&b, "    f64.const %.17g\n", in->fimm);
+                break;
+            case OP_F32_CONST:
+                wat_cat(&b, "    f32.const %.9g\n",
+                        (float)in->fimm);
+                break;
             case OP_LOCAL_GET: case OP_LOCAL_SET: case OP_LOCAL_TEE:
             case OP_GLOBAL_GET: case OP_GLOBAL_SET: case OP_CALL:
             case OP_BR: case OP_BR_IF:
-                WAT("    %s %llu\n", wat_op(in->op), (unsigned long long)in->imm);
+                wat_cat(&b, "    %s %llu\n", wat_op(in->op),
+                        (unsigned long long)in->imm);
                 break;
-            case OP_BLOCK: WAT("    block\n"); break;
-            case OP_LOOP: WAT("    loop\n"); break;
-            case OP_IF: WAT("    if\n"); break;
-            case OP_ELSE: WAT("    else\n"); break;
-            case OP_END: WAT("    end\n"); break;
-            default: WAT("    %s\n", wat_op(in->op)); break;
+            case OP_CALL_INDIRECT:
+                wat_cat(&b, "    call_indirect (type $t%llu)\n",
+                        (unsigned long long)in->imm);
+                break;
+            case OP_BR_TABLE:
+                wat_cat(&b, "    br_table");
+                for (usize t = 0; t <= in->imm; t++)
+                    wat_cat(&b, " %u", in->targets[t]);
+                wat_cat(&b, " %u\n", in->targets[in->imm]);
+                break;
+            case OP_BLOCK: wat_cat(&b, "    block\n"); break;
+            case OP_LOOP: wat_cat(&b, "    loop\n"); break;
+            case OP_IF: wat_cat(&b, "    if\n"); break;
+            case OP_ELSE: wat_cat(&b, "    else\n"); break;
+            case OP_END: wat_cat(&b, "    end\n"); break;
+            default: wat_cat(&b, "    %s\n", wat_op(in->op)); break;
             }
         }
-        WAT("  )\n");
+        wat_cat(&b, "  )\n");
     }
-    if (m->mem_min) WAT("  (memory %u)\n", m->mem_min);
+    for (usize i = 0; i < ALEN(m->elems); i++) {
+        u32 off = 0;
+        for (usize k = 0; k < i; k++)
+            off += (u32)ALEN(m->elems[k].func_idxs);
+        wat_cat(&b, "  (elem (i32.const %u) func", off);
+        for (usize k = 0; k < ALEN(m->elems[i].func_idxs); k++)
+            wat_cat(&b, " %u", m->elems[i].func_idxs[k]);
+        wat_cat(&b, ")\n");
+    }
+    for (usize i = 0; i < ALEN(m->globals); i++) {
+        WGlobal *g = &m->globals[i];
+        wat_cat(&b, "  (global (;%zu;) (%s %s) (", i,
+                g->mut ? "mut" : "const", vt_name(g->ty));
+        switch (g->ty) {
+        case VT_F32:
+            wat_cat(&b, "f32.const %.9g", (float)g->finit);
+            break;
+        case VT_F64:
+            wat_cat(&b, "f64.const %.17g", g->finit);
+            break;
+        case VT_I32:
+            wat_cat(&b, "i32.const %d", (i32)(u32)g->init);
+            break;
+        default:
+            wat_cat(&b, "i64.const %lld", (long long)g->init);
+            break;
+        }
+        wat_cat(&b, "))\n");
+    }
+    if (m->mem_min) wat_cat(&b, "  (memory %u)\n", m->mem_min);
     for (usize i = 0; i < ALEN(m->exports); i++)
-        WAT("  (export \"%s\" (%s %u))\n", m->exports[i].name,
-            m->exports[i].kind == EXP_FUNC ? "func"
-            : m->exports[i].kind == EXP_MEM ? "memory" : "global",
-            m->exports[i].idx);
+        wat_cat(&b, "  (export \"%s\" (%s %u))\n",
+                m->exports[i].name,
+                m->exports[i].kind == EXP_FUNC ? "func"
+                : m->exports[i].kind == EXP_MEM ? "memory" : "global",
+                m->exports[i].idx);
     for (usize i = 0; i < ALEN(m->data); i++)
-        WAT("  (data (i32.const %u) \"…%zu bytes\")\n", m->data[i].offset,
-            m->data[i].len);
-    WAT(")\n");
-    return buf;
+        wat_cat(&b, "  (data (i32.const %u) \"…%zu bytes\")\n",
+                m->data[i].offset, m->data[i].len);
+    wat_cat(&b, ")\n");
+    return (const char *)b.buf;
 }

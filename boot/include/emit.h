@@ -22,4 +22,7 @@ WModule *emit_program(ModGraph *g);
 // callee instead of main. main still emits when present.
 WModule *emit_program_with_entry(ModGraph *g, Node *entry);
 
+// The -g switch (B8.3, spec §7): full names in the name section.
+extern bool g_emit_debug_names;
+
 #endif // EMIT_H

@@ -83,6 +83,7 @@ typedef struct WFunc {
     ValType *locals;      // additional locals beyond params
     WInstr *code;         // flat instruction list, END-terminated
     const char *name;     // debug/export name (arena)
+    bool pub_name;        // the symbol policy: a pub top-level fn
     u32 idx;              // func index
 } WFunc;
 
@@ -119,6 +120,10 @@ typedef struct WModule {
     WElem *elems;         // element segments (table of func idxs)
     u32 mem_min;          // pages (64 KiB each)
     const char *name;     // module name for WAT
+    // The symbol policy (spec §7): cli/app artifacts carry no name
+    // section (minified); lib artifacts (main-less entries) keep
+    // pub top-level fn names; -g keeps every name.
+    bool lib_artifact, debug_names;
 } WModule;
 
 WModule *wmod_new(void);

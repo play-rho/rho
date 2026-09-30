@@ -400,7 +400,7 @@ units), split so no file exceeds 2000 lines.
       white-box, emitted only under the verb), per-test isolation
       (fresh program instance), name-sorted collection, filter,
       honest zero-match exit 1, time caps.
-- [ ] **B8.3** Determinism + symbols: byte-identical rebuild law
+- [x] **B8.3** Determinism + symbols: byte-identical rebuild law
       (compiler output hash pinned in tests), symbol policy (lib
       artifacts keep public names; cli/app minify all but
       `main`/`_start`; diagnostics never reference mangled names;
@@ -459,6 +459,31 @@ units), split so no file exceeds 2000 lines.
   inits (the comptime law refuses the rest), consts fold inline at
   their reads (a gap dead-branch pruning had hidden), root-const
   fallback excludes statics (module privacy). Selftest 1411.
+
+- 2026-09-30: **B8.3 DONE** — determinism + symbols. The symbol
+  policy (spec §7) lands as the wasm name custom section: cli/app
+  artifacts carry none, lib artifacts (main-less entries) keep pub
+  top-level fn names and minify internals, `-g` keeps every name;
+  the loader skips custom sections (id 0) so run/test reload their
+  own output. The determinism canary: tests/canary/seed.rho (a
+  program over the whole emission surface) with its committed
+  seed.wasm + sha256 — the sym battery rebuilds and byte-compares
+  both; a deliberate emission change refreshes the canary in the
+  same commit. The WAT serializer was rewritten (it truncated at a
+  fixed 64 KiB — the parked bug): arena-grown, every binary section
+  represented (tables, element segments, globals, call_indirect
+  types, br_table vectors), sanitized unique fn ids. Three real
+  emitter bugs the lib-artifact probe exposed, all fixed and
+  pinned: forward calls between free fns and generic calls from
+  any non-main fn failed "callee was not emitted" (fixed by an
+  fn-index pre-pass reserving indexes in emission order before any
+  body emits), `defer f(...)` (a raw-expression defer) hit the
+  statement-form refusal (the battery only ever deferred
+  assignments), and make-fill with managed elements stored only
+  the ptr half — the (ptr,len) cell's len stayed zero (now lane-
+  stored with kind-aware per-cell +1s: retain/sretain/box-retain/
+  wretain). Build-only flags (-g, --emit-wat, -o) now refuse with
+  exit 2 under other verbs. Selftest 1507.
 
 - 2026-09-30: **B8.2 DONE** — the test runner (testrun.c): file
   tests judged by exit + byte-exact `// out:`/`// err:` goldens with

@@ -71,6 +71,7 @@ static WModule *compile_path(const Cli *c) {
 }
 
 int drv_build(const Cli *c) {
+    g_emit_debug_names = c->flag_g;
     WModule *m = compile_path(c);
     if (!m) return diag_usage_hit() ? 2 : 1;
     WBuf *bin = wasm_write(m);

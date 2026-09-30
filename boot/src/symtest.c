@@ -1,0 +1,334 @@
+// symtest.c — the symbols + determinism battery (B8.3): the
+// byte-identical rebuild canary (tests/canary), the symbol policy
+// (spec §7 — cli/app artifacts carry no names, lib artifacts keep
+// pub top-level fn names, -g keeps every name), --emit-wat
+// completeness, and the emission fixes this wave rode (forward
+// calls, defer of calls, managed make-fills).
+
+#include "selftest.h"
+
+#include <sys/wait.h>
+#include <unistd.h>
+
+static int seq;
+
+// Run a shell command, return its status (0 = success).
+static int sh(const char *cmd) {
+    int st = system(cmd);
+    (void)st;
+    return st;
+}
+
+static const char *freshdir(void) {
+    static char dir[64];
+    snprintf(dir, sizeof dir, "/tmp/rho-sym-%d-%d", (int)getpid(), ++seq);
+    char cmd[80];
+    snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
+    (void)sh(cmd);
+    return dir;
+}
+
+static void put(const char *dir, const char *rel, const char *src) {
+    char p[256];
+    snprintf(p, sizeof p, "%s/%s", dir, rel);
+    FILE *f = fopen(p, "w");
+    if (f) {
+        fputs(src, f);
+        fclose(f);
+    }
+}
+
+// build twice into a/b and compare against the pinned canary
+static void canary_byte_identical(void) {
+    const char *d = freshdir();
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build tests/canary/seed.rho -o %s/a.wasm "
+             "&& ./build/rho build tests/canary/seed.rho -o %s/b.wasm "
+             ">%s/out 2>&1", d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "cmp -s %s/a.wasm %s/b.wasm", d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    // the committed canary: a fresh build must match byte-for-byte
+    snprintf(cmd, sizeof cmd, "cmp -s %s/a.wasm tests/canary/seed.wasm",
+             d);
+    t_eq_i64((i64)sh(cmd), 0);
+    // and the pinned digest
+    snprintf(cmd, sizeof cmd,
+             "shasum -a 256 tests/canary/seed.wasm | cut -d' ' -f1 "
+             ">%s/got.sha", d);
+    t_eq_i64((i64)sh(cmd), 0);
+    char p[128], got[128] = "", want[128] = "";
+    snprintf(p, sizeof p, "%s/got.sha", d);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%127s", got) != 1) got[0] = 0;
+        fclose(f);
+    }
+    f = fopen("tests/canary/seed.sha256", "r");
+    if (f) {
+        if (fscanf(f, "%127s", want) != 1) want[0] = 0;
+        fclose(f);
+    }
+    t_ok(got[0] && want[0] && strcmp(got, want) == 0,
+         "digest drift: got %s want %s", got, want);
+}
+
+// does the wasm carry <len><name> for fn `nm`? (name-section form)
+static bool wasm_has_fn_name(const char *path, const char *nm) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    static u8 buf[1 << 20];
+    usize n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    usize l = strlen(nm);
+    for (usize i = 0; i + 1 + l <= n; i++)
+        if (buf[i] == (u8)l && memcmp(buf + i + 1, nm, l) == 0)
+            return true;
+    return false;
+}
+
+static void symbol_policy(void) {
+    const char *d = freshdir();
+    // a lib: pub fn + private helper, no main
+    put(d, "mylib.rho",
+        "pub fn alpha_export(x: i32) -> i32 { return hidden_helper(x) * 2; }\n"
+        "fn hidden_helper(x: i32) -> i32 { return x + 1; }\n");
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s/mylib.rho -o %s/lib.wasm >%s/out 2>&1",
+             d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    char p[160];
+    snprintf(p, sizeof p, "%s/lib.wasm", d);
+    t_ok(wasm_has_fn_name(p, "alpha_export"),
+         "the lib keeps the pub fn name");
+    t_ok(!wasm_has_fn_name(p, "hidden_helper"),
+         "the lib minifies internals");
+
+    // an app (with main): everything minified — no fn names at all
+    put(d, "app.rho",
+        "fn apphelper(x: i32) -> i32 { return x + 1; }\n"
+        "fn main() -> i32 { return apphelper(6); }\n");
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s/app.rho -o %s/app.wasm >%s/out 2>&1",
+             d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(p, sizeof p, "%s/app.wasm", d);
+    t_ok(!wasm_has_fn_name(p, "apphelper"),
+         "the app artifact minifies everything");
+
+    // -g keeps full names, and the artifact still validates/runs
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s/app.rho -o %s/g.wasm -g "
+             ">%s/out 2>&1", d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(p, sizeof p, "%s/g.wasm", d);
+    t_ok(wasm_has_fn_name(p, "apphelper"), "-g keeps full names");
+    if (sh("command -v wasm-validate >/dev/null 2>&1") == 0) {
+        // wasm-validate takes one file at a time
+        const char *arts[3] = { "lib.wasm", "app.wasm", "g.wasm" };
+        for (int k = 0; k < 3; k++) {
+            snprintf(cmd, sizeof cmd,
+                     "wasm-validate %s/%s 2>/dev/null", d, arts[k]);
+            t_eq_i64((i64)sh(cmd), 0);
+        }
+    }
+}
+
+static void emit_wat_complete(void) {
+    // the WAT dump covers whole programs: the last fn is present
+    // (no 64 KiB truncation), tables/elems/globals render
+    const char *d = freshdir();
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build tests/canary/seed.rho -o %s/s.wasm "
+             "--emit-wat >%s/out 2>&1", d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    char p[160];
+    snprintf(p, sizeof p, "%s/s.wasm.wat", d);
+    FILE *f = fopen(p, "rb");
+    t_ok(f != NULL, "the WAT lands beside the output");
+    static char wat[1 << 21];
+    usize n = 0;
+    if (f) {
+        n = fread(wat, 1, sizeof wat - 1, f);
+        fclose(f);
+    }
+    wat[n] = 0;
+    t_ok(n > 50000, "the dump is whole (%zu bytes)", n);
+    t_ok(strstr(wat, "(func $f") != NULL, "funcs render");
+    t_ok(strstr(wat, "describe") != NULL, "user fn names survive");
+    t_ok(strstr(wat, "(table ") != NULL, "the table renders");
+    t_ok(strstr(wat, "(elem ") != NULL, "the element segments render");
+    t_ok(strstr(wat, "(global ") != NULL, "statics render as globals");
+    t_ok(strstr(wat, "call_indirect (type ") != NULL,
+         "call_indirect carries its type");
+    // the module's LAST line is the closing paren (not a truncation)
+    t_ok(n >= 2 && wat[n - 2] == ')', "the dump closes itself");
+}
+
+static void forward_calls_emit(void) {
+    // helpers declared after their callers, and generic calls from
+    // free fns (not only main) — the one-pass emitter failed both
+    const char *d = freshdir();
+    char cmd[512];
+    put(d, "fwd.rho",
+        "fn main() -> i32 { return later(); }\n"
+        "fn later() -> i32 { return 3; }\n");
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s/fwd.rho >%s/out 2>&1; "
+             "echo $? >%s/code", d, d, d);
+    (void)sh(cmd);
+    int code = -1;
+    char p[128];
+    snprintf(p, sizeof p, "%s/code", d);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%d", &code) != 1) code = -1;
+        fclose(f);
+    }
+    t_eq_i64((i64)code, 3);
+
+    put(d, "gen.rho",
+        "fn id[T](x: T) -> T { return x; }\n"
+        "fn callid() -> i32 { return id(7); }\n"
+        "fn main() -> i32 { printf(\"{}\\n\", callid()); return 0; }\n");
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s/gen.rho >%s/out 2>&1", d, d);
+    (void)sh(cmd);
+    snprintf(p, sizeof p, "%s/out", d);
+    char out[64] = "";
+    f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%63s", out) != 1) out[0] = 0;
+        fclose(f);
+    }
+    t_eq_str(out, "7");
+
+    // a pub entry calling a later-declared private helper (the lib
+    // shape that exposed the gap)
+    put(d, "lib2.rho",
+        "pub fn visible(x: i32) -> i32 { return helper(x) * 2; }\n"
+        "fn helper(x: i32) -> i32 { return x + 1; }\n");
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s/lib2.rho -o %s/lib2.wasm "
+             ">%s/out 2>&1", d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+}
+
+static void defer_call_and_assign(void) {
+    // `defer f(...)` (a raw expression) and `defer x += e` (an
+    // assignment) both replay — the expression form was a latent
+    // B7.1 gap until B8.3
+    const char *d = freshdir();
+    put(d, "df.rho",
+        "fn main() -> i32 {\n"
+        "  let mut order = 0;\n"
+        "  {\n"
+        "    defer order += 1;\n"
+        "    defer order += 10;\n"
+        "  };\n"
+        "  if order != 11 { return 1; }\n"
+        "  defer printf(\"bye\\n\");\n"
+        "  return 7;\n"
+        "}\n");
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s/df.rho >%s/out 2>&1; "
+             "echo $? >%s/code", d, d, d);
+    (void)sh(cmd);
+    int code = -1;
+    char p[128];
+    snprintf(p, sizeof p, "%s/code", d);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%d", &code) != 1) code = -1;
+        fclose(f);
+    }
+    t_eq_i64((i64)code, 7);
+    snprintf(p, sizeof p, "%s/out", d);
+    char out[64] = "";
+    f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%63s", out) != 1) out[0] = 0;
+        fclose(f);
+    }
+    t_eq_str(out, "bye");
+}
+
+static void make_fill_managed_elements(void) {
+    // make-fill with string elements stores the whole (ptr, len)
+    // cell and shares +1s — the len half was zeroed until B8.3
+    const char *d = freshdir();
+    put(d, "mk.rho",
+        "fn main() -> i32 {\n"
+        "  let buf = make([]string, 2, \"ab\");\n"
+        "  let e = buf[0];\n"
+        "  printf(\"{} {}\\n\", len(e), len(buf[1]));\n"
+        "  if e == \"ab\" { printf(\"eq\\n\"); } else { return 1; }\n"
+        "  return 0;\n"
+        "}\n");
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s/mk.rho >%s/out 2>&1; "
+             "echo $? >%s/code", d, d, d);
+    (void)sh(cmd);
+    int code = -1;
+    char p[128];
+    snprintf(p, sizeof p, "%s/code", d);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%d", &code) != 1) code = -1;
+        fclose(f);
+    }
+    t_eq_i64((i64)code, 0);
+    snprintf(p, sizeof p, "%s/out", d);
+    char out[128] = "";
+    f = fopen(p, "r");
+    if (f) {
+        usize got = fread(out, 1, sizeof out - 1, f);
+        out[got] = 0;
+        fclose(f);
+    }
+    t_ok(strstr(out, "2 2") != NULL && strstr(out, "eq") != NULL,
+         "managed fill cells: %s", out);
+}
+
+static void run_tolerates_name_section(void) {
+    // the loader skips the custom section: a lib artifact (pub
+    // names present) loads and runs in-process
+    const char *d = freshdir();
+    put(d, "lib3.rho",
+        "pub fn pfn(x: i32) -> i32 { return x; }\n");
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s/lib3.rho >%s/out 2>&1; "
+             "echo $? >%s/code", d, d, d);
+    (void)sh(cmd);
+    int code = -1;
+    char p[128];
+    snprintf(p, sizeof p, "%s/code", d);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%d", &code) != 1) code = -1;
+        fclose(f);
+    }
+    t_eq_i64((i64)code, 0);
+}
+
+static Test tests[] = {
+    { "canary byte-identical", canary_byte_identical },
+    { "symbol policy", symbol_policy },
+    { "emit-wat completeness", emit_wat_complete },
+    { "forward calls emit", forward_calls_emit },
+    { "defer call + assign", defer_call_and_assign },
+    { "make-fill managed elements", make_fill_managed_elements },
+    { "run tolerates name section", run_tolerates_name_section },
+    { NULL, NULL },
+};
+
+Suite sym_suite(void) {
+    Suite s = { "sym", tests };
+    return s;
+}
