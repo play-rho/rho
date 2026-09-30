@@ -109,9 +109,9 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | satisfaction_law | facade:"satisfaction is the impl block" |  |
 | check | operator_trait_laws | facade:"operator trait laws: impls replace defaults, homes own impls" | the home-module case runs over tests/self/checkfix/oth |
 | check | generics_basic | facade:"generics infer at the call site and check bounds" |  |
-| check | folding_basics |  |  |
-| check | set_overrides |  |  |
-| check | dead_branch_pruning |  |  |
+| check | folding_basics | facade:"consts fold: literals, references, wrapping, content ==" |  |
+| check | set_overrides | facade:"--set overrides root consts, range-checked" | check_src_set over the same in-memory surface |
+| check | dead_branch_pruning | facade:"dead branches prune before checking" |  |
 | wasm | roundtrip_add |  |  |
 | wasm | loop_factorial |  |  |
 | wasm | wasi_hello |  |  |

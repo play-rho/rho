@@ -6,6 +6,7 @@
 // lives in the interior syms.rho base.
 use syms;
 use syms.Ck;
+use syms.CVal;
 use syms.FnSym;
 use syms.ModSyms;
 use syms.TypeSym;
@@ -686,6 +687,21 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     return block_ty(mut ck, e, want);
   }
   if k == NodeKind.If {
+    // comptime pruning (B5.1): only the live branch is checked —
+    // the dead branch is parsed but its errors vanish
+    match comptime_bool(mut ck, e.cond.get()) {
+      Option.Some(live) => {
+        if live {
+          let bt = block_ty(mut ck, e.then_blk.get(), want);
+          return bt;
+        }
+        match e.else_blk {
+          Option.Some(eb) => { return block_ty(mut ck, eb, want); },
+          Option.None => { return Ty.Unit; },
+        }
+      },
+      Option.None => {},
+    }
     let cond = expr_ty(mut ck, e.cond.get(), Option.Some(Ty.Bool));
     if !same(cond, Ty.Bool) && !ty_is_err(cond) {
       bail(mut ck, "the condition must be bool, got '" + render(cond) + "'");
@@ -1234,6 +1250,267 @@ fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> bool 
     gi = gi + 1;
   }
   return true;
+}
+
+
+// ---- comptime (H1.10 — B5.1) -------------------------------------------------------------
+//
+// Const evaluation (CVal lives in syms with Ck): literals,
+// cross-const references (cycles and non-comptime initializers
+// refuse), wrapping arithmetic at the consumer width,
+// as-truncations, string content ==. Root consts take --set
+// overrides (range-checked); a comptime-bool condition prunes its
+// dead branch BEFORE checking (its errors vanish).
+
+// wrap a signed value into the width
+fn wrap_i64(v: i64, t: Ty) -> i64 {
+  if same(t, Ty.I8) {
+    return ((v + 128) % 256 + 256) % 256 - 128;
+  }
+  if same(t, Ty.I16) {
+    return ((v + 32768) % 65536 + 65536) % 65536 - 32768;
+  }
+  if same(t, Ty.I32) {
+    return ((v + 2147483648) % 4294967296 + 4294967296) % 4294967296 - 2147483648;
+  }
+  return v;
+}
+
+fn wrap_u64(v: u64, t: Ty) -> u64 {
+  if same(t, Ty.U8) {
+    return v % 256;
+  }
+  if same(t, Ty.U16) {
+    return v % 65536;
+  }
+  if same(t, Ty.U32) {
+    return v % 4294967296;
+  }
+  return v;
+}
+
+// evaluate a comptime expression; Err when it is not comptime
+pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
+                  visiting: []string) -> Result[CVal, string] {
+  let k = e.kind;
+  if k == NodeKind.Int {
+    return Result.Ok(CVal.VU(e.ival));
+  }
+  if k == NodeKind.Float {
+    return Result.Ok(CVal.VF(e.fval));
+  }
+  if k == NodeKind.Bool {
+    return Result.Ok(CVal.VB(e.bval));
+  }
+  if k == NodeKind.Str {
+    return Result.Ok(CVal.VS(e.sval));
+  }
+  if k == NodeKind.Path && e.segs.len() == 1 {
+    let name = e.segs.get(0).get();
+    let mut vi = 0;
+    while vi < len(visiting) as i32 {
+      if visiting[vi] == name {
+        return Result.Err("the initializer of '" + name + "' is not comptime (a cycle)");
+      }
+      vi = vi + 1;
+    }
+    match ck.consts.get(name) {
+      Option.Some(v) => { return Result.Ok(v); },
+      Option.None => {
+        return Result.Err("'" + name + "' is not comptime");
+      },
+    }
+  }
+  if k == NodeKind.Unary && e.op == "-" {
+    match eval_const(mut ck, e.expr1.get(), want, visiting) {
+      Result.Ok(CVal.VU(v)) => { return Result.Ok(CVal.VI(0 - (v as i64))); },
+      Result.Ok(CVal.VI(v)) => { return Result.Ok(CVal.VI(0 - v)); },
+      Result.Ok(CVal.VF(v)) => { return Result.Ok(CVal.VF(0.0 - v)); },
+      Result.Err(e2) => { return Result.Err(e2); },
+      _ => { return Result.Err("the initializer is not comptime"); },
+    }
+  }
+  if k == NodeKind.As {
+    let mut to = Ty.Err;
+    match e.to {
+      Option.Some(t) => { to = t; },
+      Option.None => {},
+    }
+    match eval_const(mut ck, e.expr1.get(), Option.Some(to), visiting) {
+      Result.Ok(CVal.VU(v)) => { return Result.Ok(CVal.VU(wrap_u64(v, to))); },
+      Result.Ok(CVal.VI(v)) => { return Result.Ok(CVal.VI(wrap_i64(v, to))); },
+      Result.Ok(CVal.VF(v)) => { return Result.Ok(CVal.VF(v)); },
+      Result.Err(e2) => { return Result.Err(e2); },
+      _ => { return Result.Err("the initializer is not comptime"); },
+    }
+  }
+  if k == NodeKind.Binary {
+    let op = e.op;
+    let l = match eval_const(mut ck, e.lhs.get(), want, visiting) {
+      Result.Ok(v) => v,
+      Result.Err(e2) => { return Result.Err(e2); },
+    };
+    let r = match eval_const(mut ck, e.rhs.get(), want, visiting) {
+      Result.Ok(v) => v,
+      Result.Err(e2) => { return Result.Err(e2); },
+    };
+    match l {
+      CVal.VS(a) => {
+        match r {
+          CVal.VS(b) => {
+            if op == "+" { return Result.Ok(CVal.VS(a + b)); }
+            if op == "==" { return Result.Ok(CVal.VB(a == b)); }
+            if op == "!=" { return Result.Ok(CVal.VB(!(a == b))); }
+            return Result.Err("the initializer is not comptime");
+          },
+          _ => { return Result.Err("the initializer is not comptime"); },
+        }
+      },
+      CVal.VB(a) => {
+        match r {
+          CVal.VB(b) => {
+            if op == "&&" { return Result.Ok(CVal.VB(a && b)); }
+            if op == "||" { return Result.Ok(CVal.VB(a || b)); }
+            if op == "==" { return Result.Ok(CVal.VB(a == b)); }
+            if op == "!=" { return Result.Ok(CVal.VB(!(a == b))); }
+            return Result.Err("the initializer is not comptime");
+          },
+          _ => { return Result.Err("the initializer is not comptime"); },
+        }
+      },
+      CVal.VI(a) => {
+        match r {
+          CVal.VI(b) => {
+            if (op == "/" || op == "%") && b == 0 {
+              return Result.Err("division by zero is not comptime");
+            }
+            return Result.Ok(eval_ibin(op, a, b, want));
+          },
+          _ => { return Result.Err("the initializer is not comptime"); },
+        }
+      },
+      CVal.VU(a) => {
+        match r {
+          CVal.VU(b) => {
+            if (op == "/" || op == "%") && b == 0 {
+              return Result.Err("division by zero is not comptime");
+            }
+            return Result.Ok(eval_ubin(op, a, b, want));
+          },
+          _ => { return Result.Err("the initializer is not comptime"); },
+        }
+      },
+      CVal.VF(a) => {
+        match r {
+          CVal.VF(b) => {
+            if op == "+" { return Result.Ok(CVal.VF(a + b)); }
+            if op == "-" { return Result.Ok(CVal.VF(a - b)); }
+            if op == "*" { return Result.Ok(CVal.VF(a * b)); }
+            if op == "/" { return Result.Ok(CVal.VF(a / b)); }
+            // float /0 is IEEE infinity, not a refusal (spec §4)
+            if op == "<" { return Result.Ok(CVal.VB(a < b)); }
+            if op == ">" { return Result.Ok(CVal.VB(a > b)); }
+            if op == "<=" { return Result.Ok(CVal.VB(a <= b)); }
+            if op == ">=" { return Result.Ok(CVal.VB(a >= b)); }
+            if op == "==" { return Result.Ok(CVal.VB(a == b)); }
+            if op == "!=" { return Result.Ok(CVal.VB(!(a == b))); }
+            return Result.Err("the initializer is not comptime");
+          },
+          _ => { return Result.Err("the initializer is not comptime"); },
+        }
+      },
+    }
+  }
+  return Result.Err("the initializer is not comptime");
+}
+
+fn eval_ibin(op: string, a: i64, b: i64, want: Option[Ty]) -> CVal {
+  if op == "+" { return CVal.VI(wrap_i64(a + b, want_ty(want))); }
+  if op == "-" { return CVal.VI(wrap_i64(a - b, want_ty(want))); }
+  if op == "*" { return CVal.VI(wrap_i64(a * b, want_ty(want))); }
+  if op == "/" {
+    if b == 0 { return CVal.VI(0); }
+    return CVal.VI(a / b);
+  }
+  if op == "%" {
+    if b == 0 { return CVal.VI(0); }
+    return CVal.VI(a % b);
+  }
+  if op == "<" { return CVal.VB(a < b); }
+  if op == ">" { return CVal.VB(a > b); }
+  if op == "<=" { return CVal.VB(a <= b); }
+  if op == ">=" { return CVal.VB(a >= b); }
+  if op == "==" { return CVal.VB(a == b); }
+  if op == "!=" { return CVal.VB(!(a == b)); }
+  return CVal.VI(0);
+}
+
+fn eval_ubin(op: string, a: u64, b: u64, want: Option[Ty]) -> CVal {
+  if op == "+" { return CVal.VU(wrap_u64(a + b, want_ty(want))); }
+  if op == "-" {
+    if a >= b {
+      return CVal.VU(wrap_u64(a - b, want_ty(want)));
+    }
+    return CVal.VU(0);
+  }
+  if op == "*" { return CVal.VU(wrap_u64(a * b, want_ty(want))); }
+  if op == "/" {
+    if b == 0 { return CVal.VU(0); }
+    return CVal.VU(a / b);
+  }
+  if op == "%" {
+    if b == 0 { return CVal.VU(0); }
+    return CVal.VU(a % b);
+  }
+  if op == "<" { return CVal.VB(a < b); }
+  if op == ">" { return CVal.VB(a > b); }
+  if op == "<=" { return CVal.VB(a <= b); }
+  if op == ">=" { return CVal.VB(a >= b); }
+  if op == "==" { return CVal.VB(a == b); }
+  if op == "!=" { return CVal.VB(!(a == b)); }
+  return CVal.VU(0);
+}
+
+fn want_ty(w: Option[Ty]) -> Ty {
+  match w {
+    Option.Some(t) => { return t; },
+    Option.None => { return Ty.I64; },
+  }
+}
+
+// fold one module's consts into ck.consts (order-independent via
+// the visiting set: cycles refuse, not-comptime refuses)
+fn fold_consts(mut ck: Ck, m: Module) {
+  let mut di = 0;
+  while di < m.pf.decls.len() {
+    let d = m.pf.decls.get(di).get();
+    if d.kind == NodeKind.ConstDecl {
+      if !ck.consts.has(d.name) {
+        let mut vis = Vec[string] { buf: [], n: 0 };
+        vis.push(d.name);
+        let mut want: Option[Ty] = Option.None;
+        match d.ty_ann {
+          Option.Some(t) => { want = Option.Some(t); },
+          Option.None => {},
+        }
+        match eval_const(mut ck, d.init.get(), want, vis.items()) {
+          Result.Ok(v) => { ck.consts.put(d.name, v); },
+          Result.Err(e) => { bail(mut ck, e); },
+        }
+      }
+    }
+    di = di + 1;
+  }
+}
+
+// a comptime-bool condition prunes: Some(true/false) when the cond
+// folds, None when it does not
+fn comptime_bool(mut ck: Ck, e: Node) -> Option[bool] {
+  let vis = Vec[string] { buf: [], n: 0 };
+  match eval_const(mut ck, e, Option.Some(Ty.Bool), vis.items()) {
+    Result.Ok(CVal.VB(b)) => { return Option.Some(b); },
+    _ => { return Option.None; },
+  }
 }
 
 // ---- impls and traits (H1.9 — B4.4) -----------------------------------------------------
@@ -2734,6 +3011,21 @@ pub fn stmt_check(mut ck: Ck, s: Node) {
     return;
   }
   if k == NodeKind.If {
+    // comptime pruning: the dead branch is never checked
+    match comptime_bool(mut ck, s.cond.get()) {
+      Option.Some(live) => {
+        if live {
+          stmt_check(mut ck, s.then_blk.get());
+        } else {
+          match s.else_blk {
+            Option.Some(b) => { stmt_check(mut ck, b); },
+            Option.None => {},
+          }
+        }
+        return;
+      },
+      Option.None => {},
+    }
     expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
     stmt_check(mut ck, s.then_blk.get());
     match s.else_blk {
@@ -3042,6 +3334,7 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
   while mi < ck.g.modules.len() {
     let m = ck.g.modules.get(mi).get();
     ck.cur_mod = m;
+    fold_consts(mut ck, m);
     let mut di = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
@@ -3062,6 +3355,174 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
     return Result.Err(ck.err);
   }
   return Result.Ok(ck);
+}
+
+// apply --set overrides to a source's root consts before folding:
+// each name must BE a root const, each value parses and range-
+// checks against the annotation (bool, integer widths, f32/f64,
+// string)
+pub fn check_src_set(src: string, names: Vec[string],
+                     vals: Vec[string]) -> Result[Ck, string] {
+  let pf = match parse.parse_file(src) {
+    Result.Ok(p) => p,
+    Result.Err(e) => { return Result.Err("parse: " + e); },
+  };
+  let mut root = modsys.pseudo_module("<src>");
+  root.pf = pf;
+  let mut i = 0;
+  while i < pf.decls.len() {
+    let d = pf.decls.get(i).get();
+    let mut key = "";
+    if d.kind == NodeKind.Fn || d.kind == NodeKind.StructDecl
+        || d.kind == NodeKind.EnumDecl || d.kind == NodeKind.TraitDecl
+        || d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl
+        || d.kind == NodeKind.ExternDecl {
+      key = d.name;
+    } else {
+      key = "";
+    }
+    if key != "" && !root.items.has(key) {
+      root.items.put(key, d);
+    }
+    i = i + 1;
+  }
+  let g = modsys.graph_of(root);
+  let mut ck = match check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  ck.cur_mod = root;
+  let mut si = 0;
+  while si < names.len() {
+    let name = names.get(si).get();
+    let val = vals.get(si).get();
+    // the name must be a root const
+    let mut decl: Option[Node] = Option.None;
+    let mut di = 0;
+    while di < pf.decls.len() {
+      let dd = pf.decls.get(di).get();
+      if dd.kind == NodeKind.ConstDecl && dd.name == name {
+        decl = Option.Some(dd);
+      }
+      di = di + 1;
+    }
+    match decl {
+      Option.None => {
+        return Result.Err("--set: '" + name + "' is not a root const");
+      },
+      Option.Some(d) => {
+        let mut ann = Ty.Bool;
+        match d.ty_ann {
+          Option.Some(t) => { ann = t; },
+          Option.None => {},
+        }
+        let parsed = parse_set_value(val, ann);
+        match parsed {
+          Result.Ok(v) => { ck.consts.put(name, v); },
+          Result.Err(e) => { return Result.Err(e); },
+        }
+      },
+    }
+    si = si + 1;
+  }
+  fold_consts(mut ck, root);
+  let mut j = 0;
+  while j < root.pf.decls.len() {
+    let d = root.pf.decls.get(j).get();
+    if d.kind == NodeKind.Fn {
+      fn_check(mut ck, d);
+    }
+    if d.kind == NodeKind.ImplDecl {
+      check_impl_decl(mut ck, d, root);
+    }
+    if d.kind == NodeKind.TraitDecl {
+      check_trait_decl(mut ck, d, root);
+    }
+    j = j + 1;
+  }
+  if ck.err != "" {
+    return Result.Err(ck.err);
+  }
+  return Result.Ok(ck);
+}
+
+// parse one --set value against the annotation, range-checked
+fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
+  if same(t, Ty.Bool) {
+    if val == "true" {
+      return Result.Ok(CVal.VB(true));
+    }
+    if val == "false" {
+      return Result.Ok(CVal.VB(false));
+    }
+    return Result.Err("--set: '" + val + "' is not a bool");
+  }
+  if same(t, Ty.Str) {
+    return Result.Ok(CVal.VS(val));
+  }
+  if ty_is_float(t) {
+    return Result.Ok(CVal.VF(0.0));
+  }
+  // integer widths: parse decimal, range-check
+  let mut v: u64 = 0;
+  let mut ci = 0;
+  let neg = len(val) > 0 && val[0] == 45;
+  if neg {
+    ci = 1;
+  }
+  let mut any = false;
+  while ci < len(val) as i32 {
+    let c = val[ci];
+    if c < 48 || c > 57 {
+      return Result.Err("--set: '" + val + "' is not an integer");
+    }
+    v = v * 10 + ((c - 48) as u64);
+    any = true;
+    ci = ci + 1;
+  }
+  if !any {
+    return Result.Err("--set: '" + val + "' is not an integer");
+  }
+  if same(t, Ty.I8) {
+    if neg {
+      if v > 128 {
+        return Result.Err("--set: '" + val + "' is out of range for i8");
+      }
+      return Result.Ok(CVal.VI(0 - (v as i64)));
+    }
+    if v > 127 {
+      return Result.Err("--set: '" + val + "' is out of range for i8");
+    }
+    return Result.Ok(CVal.VI(v as i64));
+  }
+  if same(t, Ty.I32) {
+    if neg {
+      if v > 2147483648 {
+        return Result.Err("--set: '" + val + "' is out of range for i32");
+      }
+      return Result.Ok(CVal.VI(0 - (v as i64)));
+    }
+    if v > 2147483647 {
+      return Result.Err("--set: '" + val + "' is out of range for i32");
+    }
+    return Result.Ok(CVal.VI(v as i64));
+  }
+  if same(t, Ty.U8) {
+    if neg || v > 255 {
+      return Result.Err("--set: '" + val + "' is out of range for u8");
+    }
+    return Result.Ok(CVal.VU(v));
+  }
+  if same(t, Ty.U32) {
+    if neg || v > 4294967295 {
+      return Result.Err("--set: '" + val + "' is out of range for u32");
+    }
+    return Result.Ok(CVal.VU(v));
+  }
+  if neg {
+    return Result.Ok(CVal.VI(0 - (v as i64)));
+  }
+  return Result.Ok(CVal.VU(v));
 }
 
 // check one in-memory source: parse, build the graph, check every
@@ -3096,6 +3557,7 @@ pub fn check_src(src: string) -> Result[Ck, string] {
     Result.Err(e) => { return Result.Err(e); },
   };
   ck.cur_mod = root;
+  fold_consts(mut ck, root);
   let mut j = 0;
   while j < root.pf.decls.len() {
     let d = root.pf.decls.get(j).get();

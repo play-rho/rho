@@ -2165,3 +2165,62 @@ test "generics infer at the call site and check bounds" {
     Result.Err(e) => { assert(str_contains(e, "does not satisfy 'Show'")); },
   }
 }
+
+// ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
+
+test "consts fold: literals, references, wrapping, content ==" {
+  match check.check_src("const A = 4;\nconst B: i64 = A * 2;\nconst C = B as i32 + 1;\nconst S = \"hi\";\nconst EQ = S == \"hi\";\nconst WRAP: i8 = 127 + 1;\nconst MINUS: i8 = -128;\nfn main() { return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("const A = B;\nconst B = A;\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "not comptime")); },
+  }
+  match check.check_src("fn f() -> i32 { return 1; }\nconst A = f();\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "not comptime")); },
+  }
+  match check.check_src("const A = 1 / 0;\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "division by zero is not comptime")); },
+  }
+}
+
+test "--set overrides root consts, range-checked" {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  names.push("DEBUG");
+  let mut vals = Vec[string] { buf: [], n: 0 };
+  vals.push("true");
+  match check.check_src_set("const DEBUG: bool = false;\nconst N: i32 = 3;\nfn main() {\n  if DEBUG { let x = \"dead\"; }\n  let m = N * 2;\n  return;\n}\n", names, vals) {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  let mut bn = Vec[string] { buf: [], n: 0 };
+  bn.push("N");
+  let mut bv = Vec[string] { buf: [], n: 0 };
+  bv.push("99999999999");
+  match check.check_src_set("const N: i32 = 3;\nfn main() { return; }\n", bn, bv) {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "out of range")); },
+  }
+  let mut un = Vec[string] { buf: [], n: 0 };
+  un.push("NOPE");
+  let mut uv = Vec[string] { buf: [], n: 0 };
+  uv.push("1");
+  match check.check_src_set("const N: i32 = 3;\nfn main() { return; }\n", un, uv) {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "not a root const")); },
+  }
+}
+
+test "dead branches prune before checking" {
+  match check.check_src("const OFF: bool = false;\nfn main() {\n  if OFF { let x: Wat = nope(); x.zzz; }\n  return;\n}\n") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("const ON: bool = true;\nfn main() {\n  if ON { let x: Wat = 1; }\n  return;\n}\n") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "unknown type 'Wat'")); },
+  }
+}

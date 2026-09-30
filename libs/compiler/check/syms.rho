@@ -57,6 +57,15 @@ pub struct Sem {
   overloaded: bool,
 }
 
+// a folded const value (comptime)
+pub enum CVal {
+  VI(i64),
+  VU(u64),
+  VF(f64),
+  VB(bool),
+  VS(string),
+}
+
 pub struct Local {
   name: string,
   ty: Ty,
@@ -81,6 +90,8 @@ pub struct Ck {
   cur_ret: Ty,
   labels: Vec[string],
   cur_gps: Vec[GParam],
+  // the folded const values (comptime)
+  consts: Map[CVal, string],
 }
 
 fn new_syms() -> ModSyms {
@@ -229,6 +240,12 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     cur_ret: Ty.Unit,
     labels: Vec[string] { buf: [], n: 0 },
     cur_gps: Vec[GParam] { buf: [], n: 0 },
+    consts: Map[CVal, string] {
+      keys: make([]Option[string], 8, Option.None),
+      vals: make([]Option[CVal], 8, Option.None),
+      state: make([]u8, 8, 0),
+      count: 0,
+    },
   };
   match install_prelude(mut ck) {
     Result.Ok(p) => { ck.prelude = p; },

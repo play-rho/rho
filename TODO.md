@@ -1055,8 +1055,18 @@ Two 0.2.0 laws up front:
       grammar; self refused them). White-box 86/86; portmap check
       rows filled through B4.4 (LANDED flips when H1.10's comptime
       rows land).
-- [ ] **H1.10** `comptime` (B5.1 scope: folding fixpoint, `--set`,
+- [x] **H1.10** `comptime` (B5.1 scope: folding fixpoint, `--set`,
       dead-branch pruning), ported folding + params cases.
+      Landed 2026-10-01 in the check package: CVal-typed const
+      evaluation (literals, cross-const references with the
+      visiting-set cycle refusal, wrapping arithmetic at the
+      consumer width, as-truncations, string content ==, named
+      div-by-zero refusal), --set through check_src_set (root-const
+      name law, per-width range checks, bool/int/float/string
+      parsing), and comptime-bool pruning in BOTH the expression
+      and statement if paths (the dead branch parses but never
+      checks). White-box 89/89; the check suite flips LANDED in
+      the port map (H1.6-H1.10 complete).
 - [ ] **H1.11** `backends/wasm` — binary writer + in-process
       interpreter (B6.1 scope); hand-written module round-trips
       writer → interpreter; ported round-trip cases.
@@ -1165,6 +1175,23 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.10 DONE — comptime in the check package): const
+  evaluation over a CVal enum — literals, cross-references (the
+  visiting set refuses cycles as "not comptime"), wrapping
+  arithmetic at the consumer's annotated width (127+1 folds to
+  -128 at i8), as-truncations, string content ==, and the named
+  division-by-zero refusal; check_src_set applies --set overrides
+  (root-const-only names, per-width range checks); a comptime-bool
+  condition prunes its dead branch before checking in both the
+  expression and statement if paths — found via the battery: the
+  pruning first landed only in expr_ty while statement ifs ride
+  stmt_check. folding_basics, set_overrides, dead_branch_pruning
+  port (89/89); portmap LANDED["check"] flips — every boot
+  checktest row now has its self counterpart. Gate green through
+  leg 12. The self checker's remaining known gap vs boot: whole-
+  graph --dump-types parity (H1.7's open leg) and the emit-side
+  monomorphization machinery (H1.13+'s lowering).
 
 - 2026-10-01 (H1.8 DONE + H1.9 DONE — the checker's B4.3+B4.4):
   H1.8 in two slices (match/patterns/exhaustiveness with named

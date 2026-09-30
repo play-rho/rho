@@ -32,7 +32,7 @@ LANDED = {
     "lex": (True, "H1.2"),
     "parse": (True, "H1.3/H1.4"),
     "mod": (True, "H1.5"),
-    # "check": (False, "H1.6-H1.9"),
+    "check": (True, "H1.6-H1.10"),
 }
 
 # committed hand-marks: case -> (counterpart, note). The tool never
@@ -130,6 +130,10 @@ MARKS = {
     ("check", "operator_trait_laws"): ('facade:"operator trait laws: impls replace defaults, homes own impls"',
                                        "the home-module case runs over tests/self/checkfix/oth"),
     ("check", "generics_basic"): ('facade:"generics infer at the call site and check bounds"', ""),
+    ("check", "folding_basics"): ('facade:"consts fold: literals, references, wrapping, content =="', ""),
+    ("check", "set_overrides"): ('facade:"--set overrides root consts, range-checked"',
+                                 "check_src_set over the same in-memory surface"),
+    ("check", "dead_branch_pruning"): ('facade:"dead branches prune before checking"', ""),
 }
 
 SUITE_FILES = [
