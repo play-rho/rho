@@ -59,6 +59,10 @@ static int run_test(const char *dir, const char *filter,
         if (fscanf(cf, "%d", &code) != 1) code = -1;
         fclose(cf);
     }
+    // the code side-file is scaffolding, never a record: drop it so
+    // a dir-mode caller (the suites leg runs run_test("tests", …))
+    // leaves no stray tests/code behind
+    remove(cpath);
     return code;
 }
 
@@ -485,15 +489,16 @@ static void suites_green_fmt_clean_map_full(void) {
     static char out[16384];
     int code = run_test("tests", NULL, out, sizeof out);
     t_eq_i64((i64)code, 0);
-    t_ok(strstr(out, "96/96 passed") != NULL,
-         "the suites must be 96/96: %.200s", out);
+    t_ok(strstr(out, "97/97 passed") != NULL,
+         "the suites must be 97/97: %.200s", out);
 
     static char cmd[768];
     snprintf(cmd, sizeof cmd,
              "bad=0; for f in tests/corpus/*_test.rho "
              "tests/lang/*_test.rho tests/modsys/*_test.rho "
              "tests/eq/*_test.rho tests/print/*_test.rho "
-             "tests/params/*_test.rho tests/strops/*_test.rho "
+             "tests/params/*_test.rho tests/std/*_test.rho "
+             "tests/strops/*_test.rho "
              "tests/multiline/*_test.rho tests/robust/*_test.rho; do "
              "./build/rho fmt \"$f\" -o /dev/null >/dev/null 2>&1 "
              "|| bad=1; done; exit $bad");

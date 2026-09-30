@@ -68,6 +68,36 @@ fn assert_eq[T: Eq](a: T, b: T) {
 
 fn printf(s: string, rest: string...) { }
 
+// the std.io syscall anchors (S1.1): call sites desugar to the
+// kernel tails — never emitted as fns
+fn io_read(fd: i32, buf: i32, cap: i32) -> i32 {
+  return 0;
+}
+
+fn io_write(fd: i32, buf: i32, len: i32) -> i32 {
+  return 0;
+}
+
+fn io_open(path: string, write: bool) -> i32 {
+  return -1;
+}
+
+fn io_close(fd: i32) -> i32 {
+  return 0;
+}
+
+fn str_ptr(s: string) -> i32 {
+  return 0;
+}
+
+fn slice_ptr(s: []u8) -> i32 {
+  return 0;
+}
+
+fn str_from_bytes(buf: []u8, n: i32) -> string {
+  return "";
+}
+
 fn format(s: string, rest: string...) -> string {
   // an anchor: call sites desugar to the builder walk (B7.3)
   return "";

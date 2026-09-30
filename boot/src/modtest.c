@@ -163,9 +163,17 @@ static void cycles_detected(void) {
 
 static void std_reserved(void) {
     mk("stdres");
+    // the in-repo std/ base: the reserved segment resolves to it
+    // from any entry (S1.1)
     wf("main.rho", "use std.io;\nfn main() { return; }\n");
-    // no in-repo std/ reachable from the fixture — named refusal
-    load_fail("main.rho", "std");
+    ModGraph *g = load_ok("main.rho");
+    if (g) {
+        bool io_landed = false;
+        for (usize i = 0; i < ALEN(g->root->closure); i++)
+            if (strstr(g->root->closure[i]->path, "/std/io/"))
+                io_landed = true;
+        T_CHECK(io_landed);
+    }
     // a local module named std is refused outright
     wf("main2.rho", "use std.io;\nfn main() { return; }\n");
     wf("std.rho", "pub fn s() -> i32 { return 1; }\n");

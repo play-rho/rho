@@ -9,6 +9,7 @@
 #         4 fmt fixpoint over every parseable tree fixture
 #         5 wasm-validate over every emitted binary (external leg)
 #         6 wasmtime run of the corpus, stdout+exit vs goldens
+#         6b std.io cross-runtime: rho run vs wasmtime --dir .
 #         7 the §11 conformance map, no empty rows
 set -u
 
@@ -31,7 +32,7 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "96/96 passed" /tmp/gate-tests.log || fail "expected 96/96"
+grep -q "97/97 passed" /tmp/gate-tests.log || fail "expected 97/97"
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"
@@ -55,6 +56,7 @@ bad=0
 for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/modsys/*_test.rho tests/eq/*_test.rho \
          tests/print/*_test.rho tests/params/*_test.rho \
+         tests/std/*_test.rho \
          tests/strops/*_test.rho tests/multiline/*_test.rho \
          tests/robust/*_test.rho; do
     ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 || bad=1
@@ -69,6 +71,7 @@ if command -v wasm-validate >/dev/null 2>&1; then
     for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
              tests/modsys/*_test.rho tests/eq/*_test.rho \
              tests/print/*_test.rho tests/params/*_test.rho \
+             tests/std/*_test.rho \
              tests/strops/*_test.rho tests/multiline/*_test.rho \
              tests/robust/*_test.rho tests/canary/seed.rho; do
         b=/tmp/gate-bin/$(echo "$f" | tr / _).wasm
@@ -92,6 +95,10 @@ else
     echo "GATE FAIL: wasmtime missing (required dev dep)"
     exit 1
 fi
+
+# ---- 6b: std.io across both runtimes --------------------------------------------------
+leg "6b" "std.io cross-runtime"
+cap 120 sh tools/io_crossrt.sh || fail "std.io cross-runtime divergence"
 
 # ---- 7: the conformance map ----------------------------------------------------------
 leg 7 "conformance map"

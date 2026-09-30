@@ -651,9 +651,32 @@ designs within 0.1.0 traits: trait type parameters are future work
 methods rather than an `Iterator` trait — Iterator-class
 abstraction is 0.2 language work on the self-hosted side.
 
-- [ ] **S1.1** `std.io`: read_line, file read/write wrappers over the
+- [x] **S1.1** `std.io`: read_line, file read/write wrappers over the
       raw syscall tails (fd_read/path_open grow with it); kernel
-      grows **only** when a mechanism grows (audit test).
+      grows **only** when a mechanism grows (audit test). Landed
+      2026-09-30: prelude anchors (io_read/io_write/io_open/
+      io_close, str_ptr/slice_ptr/str_from_bytes) desugar at the
+      call site — never emitted as fns; the kernel tails
+      k.io_read/k.io_write/k.io_open/k.io_close over the preview1
+      imports; `use std…` resolves against the repo's std/ base
+      (a user module named std still refuses); the kernel-exact-set
+      audit test pins the installed surface. The wasmtime-40
+      preview1 linkage was pinned empirically: path_open carries
+      NINE lanes (fd, dirflags, path, len, oflags, rights_base:i64,
+      rights_inh:i64, fdflags:i32, fd_out:i32) — an 8-lane import
+      is refused at instantiation; rights must be a legal bit set
+      (0x26 read / 0x66 write) and fdflags plain 0. The in-process
+      host maps any dirfd to the host cwd (raw paths); strict
+      preview1 hosts resolve against the preopen — the cross-leg
+      (tools/io_crossrt.sh, gate 6b) runs the same program under
+      `rho run` and `wasmtime run --dir .` with piped stdin and
+      demands byte-identical stdout + exit + file content (the
+      only read_line coverage — the suite runner never redirects
+      stdin). Tests: std/io (write/read round-trip, missing file),
+      mod/std_reserved re-lawed (std resolves; local std still
+      refused); canary re-stamped in the same commit (the prelude
+      anchors are a deliberate emission change). selftest 1514,
+      suites 97/97.
 - [ ] **S1.2** `std.collections`: Vec[T], Map[K: Eq+Hash] — real
       packages; deterministic, documented iteration order. No
       dedicated builder type: incremental assembly is `Vec[u8]`
@@ -889,6 +912,38 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-30 (S1.1 — std.io over the syscall tails): the frozen
+  surface took its first std growth. Prelude anchors
+  (io_read/io_write/io_open/io_close, str_ptr/slice_ptr/
+  str_from_bytes) desugar at the call site and never emit as fns
+  (emit reserves them out of every index-bearing pass); the kernel
+  grew exactly four tails over the preview1 imports, pinned by the
+  kernel-exact-set audit; `use std…` resolves against the repo's
+  std/ base from any entry while a user std still refuses
+  (mod/std_reserved re-lawed around the resolution, not the old
+  blanket refusal). Two C bugs from the interrupted first cut were
+  found and fixed: the interp's import-arg buffer was 8 lanes wide
+  while path_open carries nine (args[8] out-of-bounds write — the
+  silent signal-6), and the handler pinned nargs == 8. The
+  wasmtime-40 preview1 path_open linkage was pinned empirically
+  (probe modules, wasmtime as its own oracle): nine lanes
+  (fd, dirflags, path, len, oflags, rights:i64 ×2, fdflags:i32,
+  fd_out:i32) — the fd-out pointer is the LAST lane, rights must
+  be a legal bit set (0x26 read / 0x66 write), fdflags 0; the
+  8-lane canonical form is REFUSED at instantiation. Cross-runtime
+  law: the in-process host maps any dirfd to the host cwd (raw
+  paths), strict hosts resolve against the preopen — gate leg 6b
+  (tools/io_crossrt.sh) runs one program under `rho run` and
+  `wasmtime run --dir .` with piped stdin and demands identical
+  stdout + exit + on-disk file; it is also the only read_line
+  coverage (the suite runner never redirects stdin — a suite
+  read_line would read the terminal). tests/code (a stray B9.2
+  artifact nothing reads or writes deliberately) untracked; canary
+  re-stamped in-commit (the anchors are a deliberate emission
+  change). Merge note: feat/bare-variant-ctors (F1.4 + F1.4-fix +
+  B7.4-fix) landed by fast-forward and v0.1.0 re-cut on its tip
+  BEFORE this commit. selftest 1514, suites 97/97, gate green.
 
 - 2026-09-30 (B7.4-fix + B7.4-fix2 — the TCO/tail gaps): two
   pre-existing emitter bugs the widened suites exposed, both in

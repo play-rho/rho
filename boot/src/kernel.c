@@ -1654,7 +1654,10 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     WImport iex = { .module = "wasi_snapshot_preview1",
                     .name = "proc_exit", .typeidx = 1 };
     APUSH(m->imports, iex);
-    const u32 FD_WRITE = 0, PROC_EXIT = 1;
+    WImport ird = { .module = "wasi_snapshot_preview1",
+                    .name = "fd_read", .typeidx = 0 };
+    APUSH(m->imports, ird);
+    const u32 FD_WRITE = 0, PROC_EXIT = 1, FD_READ = 2;
 
     // state: bump/end init + classes table in a data segment
     memset(k_state, 0, sizeof k_state);
@@ -1669,7 +1672,10 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     if (m->mem_min < 2) m->mem_min = 2;
 
     KCtx ctx = { .fd_write = FD_WRITE, .proc_exit = PROC_EXIT,
+                 .fd_read = FD_READ, .path_open = 3, .fd_close = 4,
                  .nwalkers = nwalkers };
+    // (import indexes: fd_write 0, proc_exit 1, fd_read 2,
+    //  path_open 3, fd_close 4)
     // the drop-walker signature (i32) -> (): type 2, before any
     // kernel fn types — release dispatches through it
     {
@@ -1681,6 +1687,46 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
         tw.params = wp;
         APUSH(m->types, tw);
         ctx.walker_type = 2;
+    }
+
+    // the std.io syscall imports (S1.1): path_open (8 args) and
+    // fd_close (1 arg), typed after the walker type
+    u32 PATH_OPEN, FD_CLOSE;
+    {
+        WType tpo;
+        memset(&tpo, 0, sizeof tpo);
+        ValType *pp = NULL;
+        for (int i = 0; i < 5; i++) APUSH(pp, v1);
+        ValType v8 = VT_I64;
+        APUSH(pp, v8); APUSH(pp, v8);
+        APUSH(pp, v1);
+        // the trailing i32: wasmtime 40's preview1 linkage carries a
+        // ninth lane (verified empirically: 8-lane path_open is
+        // refused at instantiation, 9-lane links and runs); the
+        // in-process host shim ignores it
+        APUSH(pp, v1);
+        ValType *pr = NULL;
+        APUSH(pr, v1);
+        tpo.params = pp;
+        tpo.results = pr;
+        APUSH(m->types, tpo);
+        PATH_OPEN = (u32)ALEN(m->types) - 1;
+        WType tcl;
+        memset(&tcl, 0, sizeof tcl);
+        ValType *cp = NULL;
+        APUSH(cp, v1);
+        ValType *cr = NULL;
+        APUSH(cr, v1);
+        tcl.params = cp;
+        tcl.results = cr;
+        APUSH(m->types, tcl);
+        FD_CLOSE = (u32)ALEN(m->types) - 1;
+        WImport ipo = { .module = "wasi_snapshot_preview1",
+                        .name = "path_open", .typeidx = PATH_OPEN };
+        APUSH(m->imports, ipo);
+        WImport icl = { .module = "wasi_snapshot_preview1",
+                        .name = "fd_close", .typeidx = FD_CLOSE };
+        APUSH(m->imports, icl);
     }
 
     KFn f;
@@ -1850,6 +1896,99 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     k_ids.sprint_u64 = sprint_u64;
     k_ids.sprint_f64 = sprint_f64;
     k_ids.sb_cat = sb_cat;
+    // ---- the std.io syscall tails (S1.1) --------------------------------------------
+    // scratch: 1832 iov{ptr,len}, 1840 nread, 1844 fd out
+    {
+        KFn g;
+        memset(&g, 0, sizeof g);
+        g.nparams = 3;
+        g.params[0] = VT_I32; g.params[1] = VT_I32;
+        g.params[2] = VT_I32;
+        g.nresults = 1; g.results[0] = VT_I32;
+        // k.io_read(fd, buf, cap) -> n (an errno folds to n = 0)
+        k(&g, OP_I32_CONST, 1832); k(&g, OP_LOCAL_GET, 1);
+        k(&g, OP_I32_STORE, 0);
+        k(&g, OP_I32_CONST, 1836); k(&g, OP_LOCAL_GET, 2);
+        k(&g, OP_I32_STORE, 0);
+        k(&g, OP_LOCAL_GET, 0);
+        k(&g, OP_I32_CONST, 1832);
+        k(&g, OP_I32_CONST, 1);
+        k(&g, OP_I32_CONST, 1840);
+        k(&g, OP_CALL, ctx.fd_read); k(&g, OP_DROP, 0);
+        k(&g, OP_I32_CONST, 1840); k(&g, OP_I32_LOAD, 0);
+        k_ids.io_read = k_emit(m, &g, "k.io_read");
+
+        memset(&g, 0, sizeof g);
+        g.nparams = 3;
+        g.params[0] = VT_I32; g.params[1] = VT_I32;
+        g.params[2] = VT_I32;
+        g.nresults = 1; g.results[0] = VT_I32;
+        // k.io_open(path, len, write) -> fd (-1 on failure); the
+        // preopen dirfd 3 (cwd), oflags creat|trunc when writing
+        k(&g, OP_I32_CONST, 3);
+        k(&g, OP_I32_CONST, 0);
+        k(&g, OP_LOCAL_GET, 0);
+        k(&g, OP_LOCAL_GET, 1);
+        k(&g, OP_LOCAL_GET, 2);
+        k_t(&g, OP_IF, VT_I32);
+        k(&g, OP_I32_CONST, 9);
+        k(&g, OP_ELSE, 0);
+        k(&g, OP_I32_CONST, 0);
+        k(&g, OP_END, 0);
+        // fs_rights_base by mode (preview1 bit law: FD_READ 1<<1,
+        // FD_SEEK 1<<2, FD_TELL 1<<5, FD_WRITE 1<<6) — hosts
+        // validate the bit set and enforce the granted rights
+        k(&g, OP_LOCAL_GET, 2);
+        k_t(&g, OP_IF, VT_I64);
+        k(&g, OP_I64_CONST, 0x66);
+        k(&g, OP_ELSE, 0);
+        k(&g, OP_I64_CONST, 0x26);
+        k(&g, OP_END, 0);
+        k(&g, OP_I64_CONST, 0);
+        // wasmtime 40's linkage (verified against the host): the
+        // ninth lane splits fdflags (plain 0) from the fd-out
+        // pointer, which moves to the LAST lane
+        k(&g, OP_I32_CONST, 0);
+        k(&g, OP_I32_CONST, 1844);
+        k(&g, OP_CALL, ctx.path_open);
+        // errno == 0 (success) yields the opened fd, else -1
+        k(&g, OP_I32_EQZ, 0);
+        k_t(&g, OP_IF, VT_I32);
+        k(&g, OP_I32_CONST, 1844); k(&g, OP_I32_LOAD, 0);
+        k(&g, OP_ELSE, 0);
+        k(&g, OP_I32_CONST, 0xFFFFFFFFu);
+        k(&g, OP_END, 0);
+        k_ids.io_open = k_emit(m, &g, "k.io_open");
+
+        memset(&g, 0, sizeof g);
+        g.nparams = 1;
+        g.params[0] = VT_I32;
+        g.nresults = 1; g.results[0] = VT_I32;
+        // k.io_close(fd) -> 0
+        k(&g, OP_LOCAL_GET, 0);
+        k(&g, OP_CALL, ctx.fd_close); k(&g, OP_DROP, 0);
+        k(&g, OP_I32_CONST, 0);
+        k_ids.io_close = k_emit(m, &g, "k.io_close");
+
+        memset(&g, 0, sizeof g);
+        g.nparams = 3;
+        g.params[0] = VT_I32; g.params[1] = VT_I32;
+        g.params[2] = VT_I32;
+        g.nresults = 1; g.results[0] = VT_I32;
+        // k.io_write(fd, ptr, len) -> n (one iov at 1832)
+        k(&g, OP_I32_CONST, 1832); k(&g, OP_LOCAL_GET, 1);
+        k(&g, OP_I32_STORE, 0);
+        k(&g, OP_I32_CONST, 1836); k(&g, OP_LOCAL_GET, 2);
+        k(&g, OP_I32_STORE, 0);
+        k(&g, OP_LOCAL_GET, 0);
+        k(&g, OP_I32_CONST, 1832);
+        k(&g, OP_I32_CONST, 1);
+        k(&g, OP_I32_CONST, 1840);
+        k(&g, OP_CALL, ctx.fd_write); k(&g, OP_DROP, 0);
+        k(&g, OP_I32_CONST, 1840); k(&g, OP_I32_LOAD, 0);
+        k_ids.io_write = k_emit(m, &g, "k.io_write");
+    }
+
     // the comparison engines (B7.5): eq/hash with their step
     // dispatch types; k_ids.eq/eq_push/eq_fail/hash/h_* fill there
     kernel_eq_install(m, &ctx);

@@ -24,6 +24,8 @@ typedef struct {
     // comparison-engine dispatch (B7.5, kernel_eq.c): the eq step
     // (i32,i32)->() and hash step (i32,i32)->i32 call_indirect types
     u32 eq_step_type, hash_step_type;
+    // std.io imports (S1.1)
+    u32 fd_read, path_open, fd_close;
 } KCtx;
 
 typedef struct {

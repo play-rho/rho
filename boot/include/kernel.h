@@ -106,6 +106,8 @@ typedef struct KernelIds {
     u32 eq, eq_push, eq_fail;
     u32 hash, h_push;
     u32 fnv_bool, fnv_i32, fnv_i64, fnv_f32, fnv_f64, fnv_str;
+    // the std.io syscall tails (S1.1): mechanism growth, audited
+    u32 io_read, io_open, io_close, io_write;
     u32 n;
 } KernelIds;
 

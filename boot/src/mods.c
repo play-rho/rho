@@ -222,7 +222,8 @@ static void resolve_use(Res *r, Module *m, Node *u) {
         const char *cur = bases[b];
         Module *landed = NULL;   // set when the prefix ended on a file module
 
-        usize i = 0;
+        // the reserved base already consumed segs[0]
+        usize i = sym_eq(segs[0], intern("std")) ? 1 : 0;
         for (; i + 1 < nsegs; i++) {
             const char *name = sym_str(segs[i]);
             if (is_dir(path_join(cur, name))) {

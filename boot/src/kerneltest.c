@@ -843,11 +843,102 @@ static void bodies_end_cleanly(void) {
     }
 }
 
+// The kernel audit (S1.1): the exact installed surface. The kernel
+// grows ONLY when a mechanism grows — this pins the fn set; a new
+// tail without a mechanism fails here (update this list in the
+// same commit as the mechanism, with the spec reference).
+static void kernel_exact_set(void) {
+    WModule *m = wmod_new();
+    u32 n = kernel_install(m, 0);
+    t_eq_i64((i64)n, (i64)ALEN(m->funcs));
+    static const char *const want[] = {
+        "k.class_of",
+        "k.panic",
+        "k.alloc",
+        "k.retain",
+        "k.release",
+        "k.wretain",
+        "k.weak_get",
+        "k.wrelease",
+        "k.print_i64",
+        "k.print_u64",
+        "k.bn_set64",
+        "k.bn_shl",
+        "k.bn_mul10",
+        "k.bn_cmp",
+        "k.bn_sub",
+        "k.bn_is_zero",
+        "k.fmt_f64_digits",
+        "k.strequal",
+        "k.buf_alloc",
+        "k.buf_fill",
+        "k.strcat2",
+        "k.append",
+        "k.slice_copy",
+        "k.sretain",
+        "k.srelease",
+        "k.sb_cat",
+        "k.print_f64",
+        "k.sprint_i64",
+        "k.sprint_u64",
+        "k.fmt_digits_sprint",
+        "k.sprint_f64",
+        "k.io_read",
+        "k.io_open",
+        "k.io_close",
+        "k.io_write",
+        "k.eq_scratch",
+        "k.eq_memo_find",
+        "k.eq_memo_grow",
+        "k.eq_memo_grey",
+        "k.eq_fail",
+        "k.fnv_i64",
+        "k.eq_push",
+        "k.hash_scratch",
+        "k.hash_memo_find",
+        "k.hash_memo_grow",
+        "k.hash_memo_grey",
+        "k.fnv_bool",
+        "k.fnv_i32",
+        "k.fnv_f32",
+        "k.fnv_f64",
+        "k.fnv_str",
+        "k.h_push",
+        "k.eq",
+        "k.hash",
+    };
+    usize nw = sizeof want / sizeof want[0];
+    if ((usize)ALEN(m->funcs) != nw) {
+        t_ok(false, "kernel surface drifted: %zu fns, audit lists %zu "
+             "(a mechanism grew — update the audit list in the same "
+             "commit)", ALEN(m->funcs), nw);
+        return;
+    }
+    for (usize i = 0; i < nw; i++) {
+        bool hit = false;
+        for (usize k = 0; k < ALEN(m->funcs); k++)
+            if (m->funcs[k].name && strcmp(m->funcs[k].name, want[i]) == 0)
+                hit = true;
+        if (!hit)
+            t_ok(false, "kernel fn '%s' missing from the install",
+                 want[i]);
+    }
+    // imports: the five wasi tails
+    t_eq_i64((i64)ALEN(m->imports), 5);
+    t_ok(strcmp(m->imports[0].name, "fd_write") == 0
+         && strcmp(m->imports[1].name, "proc_exit") == 0
+         && strcmp(m->imports[2].name, "fd_read") == 0
+         && strcmp(m->imports[3].name, "path_open") == 0
+         && strcmp(m->imports[4].name, "fd_close") == 0,
+         "the wasi import set changed (mechanism?)");
+}
+
 static Test tests[] = {
     { "alloc_basics", alloc_basics },
     { "eq_engine", eq_engine },
     { "hash_engine", hash_engine },
     { "bodies_end_cleanly", bodies_end_cleanly },
+    { "kernel_exact_set", kernel_exact_set },
     { "retain_release_reuse", retain_release_reuse },
     { "weak_pinning", weak_pinning },
     { "panic_exit", panic_exit },

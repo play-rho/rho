@@ -810,6 +810,59 @@ static void emit_call(Em *em, Node *n) {
             emit_format(em, n);
             return;
         }
+        // the std.io syscall anchors (S1.1): straight kernel tails
+        if (sym_eq(fn->u.fn.name, intern("io_read"))
+            || sym_eq(fn->u.fn.name, intern("io_write"))) {
+            bool wr = sym_eq(fn->u.fn.name, intern("io_write"));
+            emit_expr(em, n->u.call.args[0]);
+            emit_expr(em, n->u.call.args[1]);
+            emit_expr(em, n->u.call.args[2]);
+            e(em, OP_CALL, wr ? k_ids.io_write : k_ids.io_read);
+            return;
+        }
+        if (sym_eq(fn->u.fn.name, intern("io_open"))) {
+            emit_expr(em, n->u.call.args[0]);
+            u32 pp = new_slot(em, ty_new(TY_I32));
+            u32 pl = new_slot(em, ty_new(TY_I32));
+            e(em, OP_LOCAL_SET, pl);
+            e(em, OP_LOCAL_SET, pp);
+            e(em, OP_LOCAL_GET, pp);
+            e(em, OP_LOCAL_GET, pl);
+            emit_expr(em, n->u.call.args[1]);
+            e(em, OP_CALL, k_ids.io_open);
+            return;
+        }
+        if (sym_eq(fn->u.fn.name, intern("io_close"))) {
+            emit_expr(em, n->u.call.args[0]);
+            e(em, OP_CALL, k_ids.io_close);
+            return;
+        }
+        if (sym_eq(fn->u.fn.name, intern("str_ptr"))
+            || sym_eq(fn->u.fn.name, intern("slice_ptr"))) {
+            // the raw data-pointer view of a counted block
+            emit_expr(em, n->u.call.args[0]);
+            u32 pp = new_slot(em, ty_new(TY_I32));
+            u32 pl = new_slot(em, ty_new(TY_I32));
+            e(em, OP_LOCAL_SET, pl);
+            e(em, OP_LOCAL_SET, pp);
+            e(em, OP_LOCAL_GET, pp);
+            return;
+        }
+        if (sym_eq(fn->u.fn.name, intern("str_from_bytes"))) {
+            // the O(n) []u8 -> string conversion: a fresh counted
+            // copy of the first n bytes (slice_copy), len = n
+            emit_expr(em, n->u.call.args[0]);
+            u32 bp = new_slot(em, ty_new(TY_I32));
+            u32 bl = new_slot(em, ty_new(TY_I32));
+            e(em, OP_LOCAL_SET, bl);
+            e(em, OP_LOCAL_SET, bp);
+            e(em, OP_LOCAL_GET, bp);
+            e(em, OP_I32_CONST, 0);
+            emit_expr(em, n->u.call.args[1]);
+            e(em, OP_CALL, k_ids.slice_copy);
+            emit_expr(em, n->u.call.args[1]);
+            return;
+        }
         bool epr = sym_eq(fn->u.fn.name, intern("eprintf"));
         emit_printf(em, n, epr);
         return;
@@ -2031,6 +2084,13 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                     && sym_eq(d->u.fn.name, intern("eprintf"))) continue;
                 if (np > 0 && d->u.fn.params[np - 1].variadic
                     && sym_eq(d->u.fn.name, intern("format"))) continue;
+                if (sym_eq(d->u.fn.name, intern("io_read"))
+                    || sym_eq(d->u.fn.name, intern("io_write"))
+                    || sym_eq(d->u.fn.name, intern("io_open"))
+                    || sym_eq(d->u.fn.name, intern("io_close"))
+                    || sym_eq(d->u.fn.name, intern("str_ptr"))
+                    || sym_eq(d->u.fn.name, intern("slice_ptr"))
+                    || sym_eq(d->u.fn.name, intern("str_from_bytes"))) continue;
                 emit_closure_scan_into(&em, d);
             }
         }
@@ -2151,6 +2211,16 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                         || sym_eq(d->u.fn.name, intern("eprintf"))
                         || sym_eq(d->u.fn.name, intern("format"))))
                     continue;
+                // the syscall anchors desugar and never emit —
+                // reserving them would skew every later index
+                if (sym_eq(d->u.fn.name, intern("io_read"))
+                    || sym_eq(d->u.fn.name, intern("io_write"))
+                    || sym_eq(d->u.fn.name, intern("io_open"))
+                    || sym_eq(d->u.fn.name, intern("io_close"))
+                    || sym_eq(d->u.fn.name, intern("str_ptr"))
+                    || sym_eq(d->u.fn.name, intern("slice_ptr"))
+                    || sym_eq(d->u.fn.name, intern("str_from_bytes")))
+                    continue;
                 RESERVE(d);
             }
         }
@@ -2233,6 +2303,16 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                 && (sym_eq(d->u.fn.name, intern("printf"))
                     || sym_eq(d->u.fn.name, intern("eprintf"))
                     || sym_eq(d->u.fn.name, intern("format")))) {
+                map_put(em.anchors, ptr_key(d), (void *)(uintptr_t)1);
+                continue;
+            }
+            if (sym_eq(d->u.fn.name, intern("io_read"))
+                    || sym_eq(d->u.fn.name, intern("io_write"))
+                    || sym_eq(d->u.fn.name, intern("io_open"))
+                    || sym_eq(d->u.fn.name, intern("io_close"))
+                    || sym_eq(d->u.fn.name, intern("str_ptr"))
+                    || sym_eq(d->u.fn.name, intern("slice_ptr"))
+                    || sym_eq(d->u.fn.name, intern("str_from_bytes"))) {
                 map_put(em.anchors, ptr_key(d), (void *)(uintptr_t)1);
                 continue;
             }

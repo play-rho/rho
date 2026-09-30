@@ -1,0 +1,56 @@
+// std.io — the io surface over the raw syscall tails (S1.1).
+// The kernel owns fd_read/path_open/fd_write/fd_close; the prelude
+// anchors (io_read/io_write/io_open/io_close, str_ptr/slice_ptr/
+// str_from_bytes) carry them into rho. No new kernel surface beyond
+// the mechanism (the audit test pins it).
+
+const chunk: i32 = 512;
+
+// Read a whole file as a string. Err on any failure.
+pub fn read_file(path: string) -> Result[string, string] {
+  let fd = io_open(path, false);
+  if fd < 0 {
+    return Result.Err("open failed");
+  }
+  let mut out = "";
+  let buf = make([]u8, chunk, 0);
+  let mut n = io_read(fd, slice_ptr(buf), chunk);
+  while n > 0 {
+    out = out + str_from_bytes(buf, n);
+    n = io_read(fd, slice_ptr(buf), chunk);
+  }
+  io_close(fd);
+  return Result.Ok(out);
+}
+
+// Write a whole file (create|trunc). Err on any failure.
+pub fn write_file(path: string, data: string) -> Result[bool, string] {
+  let fd = io_open(path, true);
+  if fd < 0 {
+    return Result.Err("open failed");
+  }
+  let n = io_write(fd, str_ptr(data), len(data) as i32);
+  io_close(fd);
+  if n != len(data) as i32 {
+    return Result.Err("short write");
+  }
+  return Result.Ok(true);
+}
+
+// One line from stdin (without the newline); None at eof.
+pub fn read_line() -> ?string {
+  let buf = make([]u8, 1, 0);
+  let mut out = "";
+  let mut n = io_read(0, slice_ptr(buf), 1);
+  while n == 1 {
+    if buf[0] == 10 {
+      return Option.Some(out);
+    }
+    out = out + str_from_bytes(buf, 1);
+    n = io_read(0, slice_ptr(buf), 1);
+  }
+  if len(out) == 0 {
+    return Option.None;
+  }
+  return Option.Some(out);
+}

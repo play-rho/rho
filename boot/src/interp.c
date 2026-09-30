@@ -6,6 +6,9 @@
 // cap's trip is the defined `panic: stack overflow`. Instruction
 // fuel caps total work (time-capped tests).
 
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
 #include "wasm.h"
 #include "diag.h"
 
@@ -708,7 +711,28 @@ static void panic_line(const char *msg) {
 // wasi host: fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno
 static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
     u64 written = 0;
-    if (fd != 1 && fd != 2) return 8;   // bad fd: discarded (tests write to fd 0)
+    if (fd != 1 && fd != 2) {
+        // a real descriptor (std.io files): plain write(2)
+        for (u64 i = 0; i < iovs_len; i++) {
+            u64 iovec = iovs + i * 8;
+            if (iovec + 8 > (u64)x->mem_pages * 65536ULL) return 8;
+            u32 ptr, len;
+            memcpy(&ptr, x->mem + iovec, 4);
+            memcpy(&len, x->mem + iovec + 4, 4);
+            if ((u64)ptr + len > (u64)x->mem_pages * 65536ULL) return 8;
+            ssize_t n = write((int)fd, x->mem + ptr, len);
+            if (n < 0) {
+                if (getenv("RHO_TRACE_HOST"))
+                    fprintf(stderr, "[host] write(%llu) failed: %s\n",
+                            fd, strerror(errno));
+                return 8;
+            }
+            written += (u64)n;
+        }
+        if (nwr + 4 <= (u64)x->mem_pages * 65536ULL)
+            memcpy(x->mem + nwr, &written, 4);
+        return 0;
+    }
     FILE *out = fd == 2 ? stderr : stdout;
     for (u64 i = 0; i < iovs_len; i++) {
         u64 iovec = iovs + i * 8;
@@ -733,6 +757,12 @@ static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
 static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
                         u64 *result, bool *has_result) {
     WImport *imp = &x->m->imports[imp_idx];
+    if (getenv("RHO_TRACE_HOST")) {
+        fprintf(stderr, "[host] %s.%s(%llu, %llu, %llu, %llu)\n",
+                imp->module, imp->name,
+                nargs > 0 ? args[0] : 0, nargs > 1 ? args[1] : 0,
+                nargs > 2 ? args[2] : 0, nargs > 3 ? args[3] : 0);
+    }
     if (strcmp(imp->module, "wasi_snapshot_preview1") == 0) {
         if (strcmp(imp->name, "fd_write") == 0 && nargs == 4) {
             *result = host_fd_write(x, args[0], args[1], args[2], args[3]);
@@ -742,6 +772,67 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
         if (strcmp(imp->name, "proc_exit") == 0 && nargs == 1) {
             x->exited = true;
             x->exit_code = (int)(i32)(u32)args[0];
+            return true;
+        }
+        // fd_read(fd, iovs, iovs_len, nread_ptr) -> errno (std.io)
+        if (strcmp(imp->name, "fd_read") == 0 && nargs == 4) {
+            u64 got = 0;
+            for (u64 i = 0; i < args[2]; i++) {
+                u64 iovec = args[1] + i * 8;
+                if (iovec + 8 > (u64)x->mem_pages * 65536ULL) return 8;
+                u32 ptr, len;
+                memcpy(&ptr, x->mem + iovec, 4);
+                memcpy(&len, x->mem + iovec + 4, 4);
+                if ((u64)ptr + len > (u64)x->mem_pages * 65536ULL)
+                    return 8;
+                ssize_t n = read((int)args[0], x->mem + ptr, len);
+                if (n < 0) return 8;
+                memcpy(x->mem + iovec, &ptr, 4);   // iov update unused
+                got += (u64)n;
+                if ((usize)n < len) break;
+            }
+            if (args[3] + 4 <= (u64)x->mem_pages * 65536ULL)
+                memcpy(x->mem + args[3], &got, 4);
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
+        // path_open(dirfd, dirflags, path, path_len, oflags,
+        //           rights_base, rights_inh, fdflags, fd_ptr)
+        //     -> errno (std.io; the preopen dirfd 3 maps to the
+        //     host cwd; wasmtime 40's nine-lane linkage verified
+        //     empirically — the fd-out pointer is the LAST lane)
+        if (strcmp(imp->name, "path_open") == 0 && (nargs == 8 || nargs == 9)) {
+            u64 fd_out = nargs == 9 ? args[8] : args[7];
+            u32 fd = (u32)~0u;
+            if (args[3] > 4096
+                || args[2] + args[3] > (u64)x->mem_pages * 65536ULL) {
+                *result = 8;
+                *has_result = true;
+                return true;
+            }
+            char path[4097];
+            memcpy(path, x->mem + args[2], args[3]);
+            path[args[3]] = 0;
+            int flags = (args[4] & 1) ? (O_CREAT | O_TRUNC | O_WRONLY)
+                                      : O_RDONLY;
+            int host = open(path, flags, 0644);
+            if (host < 0) {
+                *result = 44;   // errno-ish: no such file
+            } else {
+                fd = (u32)host;
+                *result = 0;
+                if (fd_out + 4 <= (u64)x->mem_pages * 65536ULL)
+                    memcpy(x->mem + fd_out, &fd, 4);
+            }
+            *has_result = true;
+            return true;
+        }
+        // fd_close(fd) -> errno
+        if (strcmp(imp->name, "fd_close") == 0 && nargs == 1) {
+            close((int)args[0]);
+            *result = 0;
+            *has_result = true;
             return true;
         }
     }
@@ -830,8 +921,10 @@ static bool step(Exe *x) {
         if (target < nimp) {
             WType *t = &x->m->types[x->m->imports[target].typeidx];
             usize np = ALEN(t->params);
-            u64 args[8];
-            for (usize k = 0; k < np && k < 8; k++)
+            // sized for the widest import signature (preview1
+            // path_open carries nine lanes)
+            u64 args[16];
+            for (usize k = 0; k < np && k < 16; k++)
                 args[np - 1 - k] = pop(x);
             u64 result = 0;
             bool has_result = false;
@@ -1044,7 +1137,7 @@ static bool step(Exe *x) {
         return true;
     }
     case OP_MEMORY_SIZE:
-        push(x, x->mem_pages);
+        push(x, (unsigned)x->mem_pages);
         return true;
     case OP_MEMORY_GROW: {
         u64 delta = pop(x);
