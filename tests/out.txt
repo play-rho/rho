@@ -81,6 +81,7 @@ ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/generics_test.rho
+ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/labels_test.rho
 ok   file:tests/lang/literals_test.rho
 ok   file:tests/lang/match_test.rho
@@ -115,4 +116,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-117/117 passed
+118/118 passed

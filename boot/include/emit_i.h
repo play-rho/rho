@@ -140,6 +140,7 @@ void emit_narrow_wrap(Em *em, Ty *t);   // narrow-lane wrap (int law)
 bool ty_is_buf(Ty *t);                  // string or []T
 void emit_value_release(Em *em, Ty *t, u32 slot);
 void emit_discard_value(Em *em, Ty *t); // a stack-top value dies
+void emit_block_void(Em *em, Node *b); // a block in statement position
 void emit_index(Em *em, Node *n);
 void emit_slice(Em *em, Node *n);
 void emit_make(Em *em, Node *n);

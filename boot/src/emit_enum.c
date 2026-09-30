@@ -591,7 +591,11 @@ void emit_match(Em *em, Node *n, bool want_value) {
         if (arm->u.arm.body) {
             if (arm->u.arm.body->kind == ND_BLOCK) {
                 if (multi) emit_block_res(em, arm->u.arm.body, res, rt);
-                else emit_block_res(em, arm->u.arm.body, EM_NO_RES, NULL);
+                // a single-lane match value rides the block result;
+                // a VOID match's block arm discards its tail here
+                else if (has_value)
+                    emit_block_res(em, arm->u.arm.body, EM_NO_RES, NULL);
+                else emit_block_void(em, arm->u.arm.body);
             } else if (multi) {
                 emit_expr(em, arm->u.arm.body);
                 emit_store_local(em, res, rt);

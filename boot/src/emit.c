@@ -435,7 +435,7 @@ static void emit_while(Em *em, Node *n) {
     emit_expr(em, n->u.loop_.cond);
     e(em, OP_I32_EQZ, 0);
     e(em, OP_BR_IF, 1);
-    emit_block_res(em, n->u.loop_.body, EM_NO_RES, NULL);
+    emit_block_void(em, n->u.loop_.body);
     e(em, OP_BR, 0);
     e(em, OP_END, 0);
     frame_close(em);
@@ -450,7 +450,7 @@ static void emit_loop(Em *em, Node *n) {
     frame_open(em, 0, SYM_NONE);
     ebtv(em, OP_LOOP);
     frame_open(em, 1, n->u.loop_.label);
-    emit_block_res(em, n->u.loop_.body, EM_NO_RES, NULL);
+    emit_block_void(em, n->u.loop_.body);
     e(em, OP_BR, 0);
     e(em, OP_END, 0);
     frame_close(em);
@@ -1137,10 +1137,12 @@ void emit_expr(Em *em, Node *n) {
         if (unit) ebtv(em, OP_IF);
         else ebt(em, OP_IF, lane_of(t));
         frame_open(em, 2, SYM_NONE);   // a label level: break counts it
-        emit_block_res(em, n->u.if_.then_blk, EM_NO_RES, NULL);
+        if (unit) emit_block_void(em, n->u.if_.then_blk);
+        else emit_block_res(em, n->u.if_.then_blk, EM_NO_RES, NULL);
         if (n->u.if_.else_blk) {
             e(em, OP_ELSE, 0);
             if (n->u.if_.else_blk->kind == ND_IF) emit_expr(em, n->u.if_.else_blk);
+            else if (unit) emit_block_void(em, n->u.if_.else_blk);
             else emit_block_res(em, n->u.if_.else_blk, EM_NO_RES, NULL);
         }
         e(em, OP_END, 0);
@@ -1689,24 +1691,24 @@ void emit_stmt(Em *em, Node *n) {
         // comptime pruning rides the checker's liveness mark
         Sem *s = sem_of(n);
         if (s && s->comptime_live == 1) {
-            emit_block_res(em, n->u.if_.then_blk, EM_NO_RES, NULL);
+            emit_block_void(em, n->u.if_.then_blk);
             return;
         }
         if (s && s->comptime_live == -1) {
             if (n->u.if_.else_blk) {
                 if (n->u.if_.else_blk->kind == ND_IF) emit_stmt(em, n->u.if_.else_blk);
-                else emit_block_res(em, n->u.if_.else_blk, EM_NO_RES, NULL);
+                else emit_block_void(em, n->u.if_.else_blk);
             }
             return;
         }
         emit_expr(em, n->u.if_.cond);
         ebtv(em, OP_IF);   // statement position: void blocks
         frame_open(em, 2, SYM_NONE);
-        emit_block_res(em, n->u.if_.then_blk, EM_NO_RES, NULL);
+        emit_block_void(em, n->u.if_.then_blk);
         if (n->u.if_.else_blk) {
             e(em, OP_ELSE, 0);
             if (n->u.if_.else_blk->kind == ND_IF) emit_stmt(em, n->u.if_.else_blk);
-            else emit_block_res(em, n->u.if_.else_blk, EM_NO_RES, NULL);
+            else emit_block_void(em, n->u.if_.else_blk);
         }
         e(em, OP_END, 0);
         frame_close(em);
@@ -1733,7 +1735,7 @@ void emit_stmt(Em *em, Node *n) {
         return;
     }
     case ND_BLOCK:
-        emit_block_res(em, n, EM_NO_RES, NULL);
+        emit_block_void(em, n);
         return;
     case ND_MATCH:
         emit_match(em, n, false);
@@ -1759,6 +1761,26 @@ void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty) {
         if (res != EM_NO_RES) emit_store_local(em, res, res_ty);
     }
     // tail values sit below the cleanup traffic — net stack zero
+    emit_cleanup(em, mark);
+    em->nscopes = mark;
+}
+
+// a block in statement position (if branches, loop bodies, bare
+// block statements, void match arms): the tail's VALUE dies here.
+// emit_block_res with NO_RES leaves it for the caller's context —
+// right when the context consumes it (expression blocks), wrong in
+// void contexts, where it rode the stack out of the branch and
+// failed wasm-validation (the if_tail_discard suite).
+void emit_block_void(Em *em, Node *b) {
+    usize mark = em->nscopes;
+    scope_push(em);
+    for (usize i = 0; i < ALEN(b->u.block.stmts); i++)
+        emit_stmt(em, b->u.block.stmts[i]);
+    if (b->u.block.tail) {
+        emit_expr(em, b->u.block.tail);
+        emit_discard_value(em, sem_of(b->u.block.tail)
+                                  ? sem_of(b->u.block.tail)->ty : NULL);
+    }
     emit_cleanup(em, mark);
     em->nscopes = mark;
 }
