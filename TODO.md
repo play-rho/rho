@@ -1133,6 +1133,31 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (H1.7 slice 3 — the Eq/hash laws, variant ctors, make,
+  the ? channel): the == slot law over App types (a disabling
+  slot — slice/fn, Result by construction — retires the default
+  with boot's wording; weak slots invisible; an instance's args
+  are its payload graph, so Option[[]T] refuses as a
+  never-comparable payload); ordering on aggregates refuses until
+  impl Ord; the .hash() intercept with the never-hashable walks;
+  variant constructors in all three shapes (Enum.V(payload) calls,
+  E.A fields, bare-by-consumer F1.4) with payload typing, the
+  zero-safe payload law, and the generic-instance refusal
+  (undetermined gparams demand a consumer); make (zero-safe
+  element law + fill unification), weak.from, the ? channel law
+  (§12, exact error types), loop labels with unknown-label
+  refusals, and annotation validation (unknown types refuse).
+  eq_law (minus the impl-retire case, which rides the traits
+  slice), the hash half of eq_law, the variant half of
+  calls_and_variants, and misc_laws port — 78/78 blocks. The
+  check package split along the 2000-line seam: syms.rho (the
+  H1.6 base — tables, prelude, ladder, candidates) behind the
+  facade, which now carries the expression checker and re-exports
+  the base's surface. Field-map corrections found by the battery:
+  slice-literal elements ride pats (fvals is struct-literal
+  fields), plain-index operands ride idx (lo/hi are the slice
+  range), variant ctor payloads ride args/arg_names.
+
 - 2026-10-01 (H1.7 slice 2 — the §17 value laws + calls/methods/
   fields): blocks carry their tail's type (statements discard
   tails, the unit law — unit is unbindable); if-expressions unify

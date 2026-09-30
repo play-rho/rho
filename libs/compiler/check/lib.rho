@@ -1,15 +1,26 @@
-// compiler.check — the symbol layer (H1.6 — B4.1) over the type
-// model in ty: module symbol tables, the parsed prelude, the
-// name-resolution ladder, qualified paths through facade
-// re-exports, and method candidate sets. Expression checking —
-// scopes, typing, the overload call law — is H1.7+.
+// compiler.check — the expression checker (H1.7): scopes, the
+// consumer-typed literal/fit laws, the same-type operator law, the
+// as matrix, the §17 value laws, calls and overload resolution,
+// methods/fields, variant constructors, the Eq/hash walks, make
+// and the ? channel. The symbol layer (tables, prelude, ladder)
+// lives in the interior syms.rho base.
+use syms;
+use syms.Ck;
+use syms.FnSym;
+use syms.ModSyms;
+use syms.TypeSym;
+use syms.Sem;
+use syms.Local;
+use syms.resolve_path;
+use syms.lookup_type;
+use syms.method_candidates;
+use syms.syms_of;
+use syms.fn_type_of;
+use syms.check_graph;
 use ty;
 use ty.Ty;
 use ty.same;
 use ty.render;
-pub use ty.Ty;
-pub use ty.render;
-pub use ty.same;
 use modsys;
 use modsys.Module;
 use modsys.Binding;
@@ -20,524 +31,26 @@ use parse.NodeKind;
 use parse.Param;
 use parse.ParsedFile;
 use parse.Field;
+use parse.VariantDef;
 use prelude_text;
 use prelude_text.prelude_text;
 use std.collections.Map;
 use std.collections.Vec;
-
-// Ty carries a never-comparable slot, defect 19's note)
-
-// ---- the symbol layer (H1.6 — B4.1) ----------------------------------------------------
-//
-// Module symbol tables over the modsys graph, the parsed prelude,
-// the name-resolution ladder (module items → item imports → root
-// consts → prelude), qualified paths through import bindings and
-// facade re-exports, and the method candidate sets (native plus
-// extension methods from the use closure). Expression checking —
-// scopes, typing, the overload call law — is H1.7+; the ladder
-// here resolves module-level names only.
-use modsys;
-use modsys.Module;
-use modsys.Binding;
-use modsys.Graph;
-use parse;
-use parse.Node;
-use parse.NodeKind;
-use parse.Param;
-use parse.ParsedFile;
-use parse.Field;
-use prelude_text;
-use prelude_text.prelude_text;
-
-pub struct FnSym {
-  // the overload node and its home module
-  f: Node,
-  home: Module,
-}
-
-pub struct TypeSym {
-  decl: Node,
-  home: Module,
-}
-
-pub struct ModSyms {
-  // name -> the overload set (free fns and methods together;
-  // methods carry their owner on the node)
-  fns: Map[Vec[FnSym], string],
-  types: Map[TypeSym, string],
-  consts: Map[Node, string],
-}
-
-// one resolved name: what it binds and where it lives
-pub struct Sem {
-  // a function binding (one overload, or the representative of a
-  // set the call site must resolve)
-  f: Option[Node],
-  // a value binding (const/static/extern)
-  item: Option[Node],
-  home: Option[Module],
-  // the bound type — a fn's signature, a const's annotation
-  ty: Ty,
-  // true when the name carries more than one overload
-  overloaded: bool,
-}
-
-pub struct Ck {
-  g: Graph,
-  prelude: Module,
-  pre: ModSyms,
-  // per-module symbol tables, keyed by module path
-  syms: Map[ModSyms, string],
-  // the checking state (H1.7): the module under check, the scope
-  // stack, and the first refusal
-  cur_mod: Module,
-  locals: Vec[Local],
-  err: string,
-}
-
-fn new_syms() -> ModSyms {
-  return ModSyms {
-    fns: Map[Vec[FnSym], string] {
-      keys: make([]Option[string], 8, Option.None),
-      vals: make([]Option[Vec[FnSym]], 8, Option.None),
-      state: make([]u8, 8, 0),
-      count: 0,
-    },
-    types: Map[TypeSym, string] {
-      keys: make([]Option[string], 8, Option.None),
-      vals: make([]Option[TypeSym], 8, Option.None),
-      state: make([]u8, 8, 0),
-      count: 0,
-    },
-    consts: Map[Node, string] {
-      keys: make([]Option[string], 8, Option.None),
-      vals: make([]Option[Node], 8, Option.None),
-      state: make([]u8, 8, 0),
-      count: 0,
-    },
-  };
-}
-
-// build one module's tables from its parsed declarations; the
-// loader already refused duplicate types and non-fn items
-fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
-  let mut ms = new_syms();
-  let mut i = 0;
-  while i < m.pf.decls.len() {
-    let d = m.pf.decls.get(i).get();
-    if d.kind == NodeKind.Fn {
-      let mut overs = Vec[FnSym] { buf: [], n: 0 };
-      match ms.fns.get(d.name) {
-        Option.Some(existing) => {
-          let mut j = 0;
-          while j < existing.len() {
-            overs.push(existing.get(j).get());
-            j = j + 1;
-          }
-        },
-        Option.None => {},
-      }
-      overs.push(FnSym { f: d, home: m });
-      ms.fns.put(d.name, overs);
-    } else if d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl
-        || d.kind == NodeKind.TraitDecl {
-      ms.types.put(d.name, TypeSym { decl: d, home: m });
-    } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl
-        || d.kind == NodeKind.ExternDecl {
-      ms.consts.put(d.name, d);
-    }
-    i = i + 1;
-  }
-  ck.syms.put(m.path, ms);
-  return Result.Ok(ms);
-}
-
-pub fn syms_of(ck: Ck, m: Module) -> Option[ModSyms] {
-  return ck.syms.get(m.path);
-}
-
-// a fn's type: the param annotations plus the ret (a one-element
-// slice, unit when unannotated — the fix-19 lane law)
-pub fn fn_type_of(f: Node) -> Ty {
-  let mut ps = Vec[Ty] { buf: [], n: 0 };
-  let mut i = 0;
-  while i < f.params.len() {
-    match f.params.get(i).get().ty {
-      Option.Some(t) => { ps.push(t); },
-      Option.None => { ps.push(Ty.Err); },
-    }
-    i = i + 1;
-  }
-  let mut rs = Vec[Ty] { buf: [], n: 0 };
-  match f.ret {
-    Option.Some(t) => { rs.push(t); },
-    Option.None => { rs.push(Ty.Unit); },
-  }
-  return Ty.Fn(ps.items(), rs.items());
-}
-
-fn const_ty_of(k: Node) -> Ty {
-  match k.ty_ann {
-    Option.Some(t) => { return t; },
-    Option.None => { return Ty.Err; },
-  }
-}
-
-// the prelude module: parsed from the embedded source, its tables
-// installed like any module's
-fn install_prelude(mut ck: Ck) -> Result[Module, string] {
-  let mut m = modsys.pseudo_module("<prelude>");
-  let pf = match parse.parse_file(prelude_text()) {
-    Result.Ok(p) => p,
-    Result.Err(e) => {
-      return Result.Err("the embedded prelude does not parse: " + e);
-    },
-  };
-  m.pf = pf;
-  let mut i = 0;
-  while i < pf.decls.len() {
-    let d = pf.decls.get(i).get();
-    if d.kind == NodeKind.Fn {
-      let mut overs = Vec[FnSym] { buf: [], n: 0 };
-      match ck.pre.fns.get(d.name) {
-        Option.Some(existing) => {
-          let mut j = 0;
-          while j < existing.len() {
-            overs.push(existing.get(j).get());
-            j = j + 1;
-          }
-        },
-        Option.None => {},
-      }
-      overs.push(FnSym { f: d, home: m });
-      ck.pre.fns.put(d.name, overs);
-    } else if d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl
-        || d.kind == NodeKind.TraitDecl {
-      ck.pre.types.put(d.name, TypeSym { decl: d, home: m });
-    } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl
-        || d.kind == NodeKind.ExternDecl {
-      ck.pre.consts.put(d.name, d);
-    }
-    i = i + 1;
-  }
-  return Result.Ok(m);
-}
-
-pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck {
-    g: g,
-    prelude: modsys.pseudo_module("<prelude>"),
-    pre: new_syms(),
-    syms: Map[ModSyms, string] {
-      keys: make([]Option[string], 8, Option.None),
-      vals: make([]Option[ModSyms], 8, Option.None),
-      state: make([]u8, 8, 0),
-      count: 0,
-    },
-    cur_mod: g.root,
-    locals: Vec[Local] { buf: [], n: 0 },
-    err: "",
-  };
-  match install_prelude(mut ck) {
-    Result.Ok(p) => { ck.prelude = p; },
-    Result.Err(e) => { return Result.Err(e); },
-  }
-  let mut i = 0;
-  while i < g.modules.len() {
-    let m = g.modules.get(i).get();
-    match syms_of_module(mut ck, m) {
-      Result.Ok(v) => {},
-      Result.Err(e) => { return Result.Err(e); },
-    }
-    i = i + 1;
-  }
-  return Result.Ok(ck);
-}
-
-// ---- type lookup ------------------------------------------------------------------------
-
-pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
-  match syms_of(ck, m) {
-    Option.Some(ms) => {
-      match ms.types.get(name) {
-        Option.Some(t) => { return Option.Some(t); },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
-  }
-  // item-imported types (use other.Q;)
-  match m.imports.get(name) {
-    Option.Some(b) => {
-      if !b.is_module {
-        let it = b.item.get();
-        if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl
-            || it.kind == NodeKind.TraitDecl {
-          return Option.Some(TypeSym { decl: it, home: b.home.get() });
-        }
-      }
-    },
-    Option.None => {},
-  }
-  // root build params reach every module as root-const prelude
-  match ck.pre.types.get(name) {
-    Option.Some(t) => { return Option.Some(t); },
-    Option.None => { return Option.None; },
-  }
-}
-
-// ---- value lookup ----------------------------------------------------------------------
-
-fn sem_fn(f: Node, home: Module, overloaded: bool) -> Sem {
-  return Sem {
-    f: Option.Some(f),
-    item: Option.None,
-    home: Option.Some(home),
-    ty: fn_type_of(f),
-    overloaded: overloaded,
-  };
-}
-
-fn sem_item(it: Node, home: Module) -> Sem {
-  return Sem {
-    f: Option.None,
-    item: Option.Some(it),
-    home: Option.Some(home),
-    ty: const_ty_of(it),
-    overloaded: false,
-  };
-}
-
-// the module-level name ladder: module fns → consts → item
-// imports → root consts → prelude. (Locals and scopes ride the
-// H1.7 expression checker.)
-pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
-  if segs.len() == 1 {
-    let name = segs.get(0).get();
-    match syms_of(ck, m) {
-      Option.Some(ms) => {
-        match ms.fns.get(name) {
-          Option.Some(overs) => {
-            if overs.len() == 1 {
-              let o = overs.get(0).get();
-              return Option.Some(sem_fn(o.f, o.home, false));
-            }
-            // an overload set: the representative binds; the call
-            // site resolves (exact-match-unique)
-            let r = overs.get(0).get();
-            return Option.Some(sem_fn(r.f, r.home, true));
-          },
-          Option.None => {},
-        }
-        match ms.consts.get(name) {
-          Option.Some(k) => { return Option.Some(sem_item(k, m)); },
-          Option.None => {},
-        }
-      },
-      Option.None => {},
-    }
-    // item-imported values (use other.f;): the binding is the item
-    // itself, used unqualified under its own or the `as` name —
-    // the home's full overload set under the item's OWN name
-    match m.imports.get(name) {
-      Option.Some(b) => {
-        if !b.is_module {
-          let it = b.item.get();
-          let home = b.home.get();
-          if it.kind == NodeKind.Fn {
-            match syms_of(ck, home) {
-              Option.Some(hs) => {
-                match hs.fns.get(it.name) {
-                  Option.Some(overs) => {
-                    let r = overs.get(0).get();
-                    return Option.Some(sem_fn(r.f, r.home, overs.len() > 1));
-                  },
-                  Option.None => {},
-                }
-              },
-              Option.None => {},
-            }
-          } else if it.kind == NodeKind.ConstDecl
-              || it.kind == NodeKind.StaticDecl
-              || it.kind == NodeKind.ExternDecl {
-            return Option.Some(sem_item(it, home));
-          }
-        }
-      },
-      Option.None => {},
-    }
-    // root consts are prelude-visible from every module; statics
-    // stay private to their home
-    if m.path != ck.g.root.path {
-      match syms_of(ck, ck.g.root) {
-        Option.Some(rs) => {
-          match rs.consts.get(name) {
-            Option.Some(k) => {
-              if k.kind == NodeKind.ConstDecl {
-                return Option.Some(sem_item(k, ck.g.root));
-              }
-            },
-            Option.None => {},
-          }
-        },
-        Option.None => {},
-      }
-    }
-    // prelude fns and consts resolve from anywhere
-    match ck.pre.fns.get(name) {
-      Option.Some(overs) => {
-        let r = overs.get(0).get();
-        return Option.Some(sem_fn(r.f, r.home, overs.len() > 1));
-      },
-      Option.None => {},
-    }
-    match ck.pre.consts.get(name) {
-      Option.Some(k) => { return Option.Some(sem_item(k, ck.prelude)); },
-      Option.None => {},
-    }
-    return Option.None;
-  }
-
-  // qualified: through import bindings, one hop (deeper
-  // qualification rides the expression checker)
-  let head = segs.get(0).get();
-  let mut tm: Option[Module] = Option.None;
-  match m.imports.get(head) {
-    Option.Some(b) => {
-      if b.is_module {
-        tm = Option.Some(b.m.get());
-      }
-    },
-    Option.None => {},
-  }
-  match tm {
-    Option.Some(t) => {
-      let key = segs.get(1).get();
-      // a facade's pub use answers in the re-exported item's shape
-      match t.reexports.get(key) {
-        Option.Some(rx) => {
-          if !rx.is_module {
-            let it = rx.item.get();
-            if it.kind == NodeKind.Fn {
-              return Option.Some(sem_fn(it, rx.home.get(), false));
-            }
-            if it.kind == NodeKind.ConstDecl || it.kind == NodeKind.StaticDecl
-                || it.kind == NodeKind.ExternDecl {
-              return Option.Some(sem_item(it, rx.home.get()));
-            }
-            return Option.Some(Sem {
-              f: Option.None,
-              item: Option.Some(it),
-              home: Option.Some(rx.home.get()),
-              ty: Ty.Err,
-              overloaded: false,
-            });
-          }
-          return Option.None;
-        },
-        Option.None => {},
-      }
-      match syms_of(ck, t) {
-        Option.Some(ms) => {
-          match ms.fns.get(key) {
-            Option.Some(overs) => {
-              if overs.len() == 1 {
-                let o = overs.get(0).get();
-                return Option.Some(sem_fn(o.f, t, false));
-              }
-              let r = overs.get(0).get();
-              return Option.Some(sem_fn(r.f, t, true));
-            },
-            Option.None => {},
-          }
-          match ms.consts.get(key) {
-            Option.Some(k) => { return Option.Some(sem_item(k, t)); },
-            Option.None => {},
-          }
-          match ms.types.get(key) {
-            Option.Some(ts) => {
-              return Option.Some(Sem {
-                f: Option.None,
-                item: Option.Some(ts.decl),
-                home: Option.Some(t),
-                ty: Ty.Err,
-                overloaded: false,
-              });
-            },
-            Option.None => {},
-          }
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
-  }
-  return Option.None;
-}
-
-// ---- method candidates -------------------------------------------------------------------
-//
-// Owner-named fns across the use closure (native methods of the
-// owner's module plus extension methods from every module the
-// user actually imported), then the prelude's.
-
-fn closure_has(m: Module, of: Module) -> bool {
-  let mut i = 0;
-  while i < of.closure.len() {
-    if of.closure.get(i).get().path == m.path {
-      return true;
-    }
-    i = i + 1;
-  }
-  return false;
-}
-
-pub fn method_candidates(ck: Ck, from: Module, owner: string,
-                         name: string) -> Vec[FnSym] {
-  let mut out = Vec[FnSym] { buf: [], n: 0 };
-  let mut i = 0;
-  while i < ck.g.modules.len() {
-    let m = ck.g.modules.get(i).get();
-    let inside = m.path == from.path || closure_has(m, from);
-    if !inside {
-      i = i + 1;
-      continue;
-    }
-    match syms_of(ck, m) {
-      Option.Some(ms) => {
-        match ms.fns.get(name) {
-          Option.Some(overs) => {
-            let mut j = 0;
-            while j < overs.len() {
-              let o = overs.get(j).get();
-              if o.f.owner == owner {
-                out.push(o);
-              }
-              j = j + 1;
-            }
-          },
-          Option.None => {},
-        }
-      },
-      Option.None => {},
-    }
-    i = i + 1;
-  }
-  match ck.pre.fns.get(name) {
-    Option.Some(overs) => {
-      let mut j = 0;
-      while j < overs.len() {
-        let o = overs.get(j).get();
-        if o.f.owner == owner {
-          out.push(o);
-        }
-        j = j + 1;
-      }
-    },
-    Option.None => {},
-  }
-  return out;
-}
+pub use ty.Ty;
+pub use ty.render;
+pub use ty.same;
+pub use syms.FnSym;
+pub use syms.TypeSym;
+pub use syms.ModSyms;
+pub use syms.Sem;
+use syms.Local;
+pub use syms.Ck;
+pub use syms.check_graph;
+pub use syms.Local;
+pub use syms.lookup_type;
+pub use syms.resolve_path;
+pub use syms.method_candidates;
+pub use syms.syms_of;
 
 // ---- scopes + the expression core (H1.7 slice 1) ---------------------------------------
 //
@@ -550,10 +63,233 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string,
 // unification, the definite-exit law) and call/method/field typing
 // are the next slices.
 
-pub struct Local {
-  name: string,
-  ty: Ty,
-  is_mut: bool,
+// an annotation's named aggregates must resolve (App names; the
+// generic args ride the same check)
+pub fn ty_validate(mut ck: Ck, t: Ty) {
+  match t {
+    Ty.App(name, args) => {
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {},
+        Option.None => {
+          bail(mut ck, "unknown type '" + name + "'");
+        },
+      }
+      let mut i = 0;
+      while i < len(args) as i32 {
+        ty_validate(mut ck, args[i]);
+        i = i + 1;
+      }
+    },
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        ty_validate(mut ck, els[0]);
+      }
+    },
+    Ty.Weak(els) => {
+      if len(els) > 0 {
+        ty_validate(mut ck, els[0]);
+      }
+    },
+    _ => {},
+  }
+}
+
+
+// ---- the Eq/hash walks ------------------------------------------------------------------
+//
+// The default == / hash walk a type's slots: a slice or fn slot
+// (or a Result, whose variants carry them) retires the default;
+// weak slots are invisible; enum payloads are their arg graph.
+
+fn slot_disables_default(ck: Ck, t: Ty) -> bool {
+  match t {
+    Ty.Slice(els) => { return true; },
+    Ty.Fn(ps, rs) => { return true; },
+    Ty.Weak(els) => { return false; },
+    Ty.App(name, args) => {
+      if name == "Result" {
+        return true;
+      }
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.StructDecl {
+            let mut i = 0;
+            while i < ts.decl.fields.len() {
+              if slot_disables_default(ck, ts.decl.fields.get(i).get().ty) {
+                return true;
+              }
+              i = i + 1;
+            }
+            return false;
+          }
+          if ts.decl.kind == NodeKind.EnumDecl {
+            let mut i = 0;
+            while i < ts.decl.variants.len() {
+              let v = ts.decl.variants.get(i).get();
+              let mut j = 0;
+              while j < v.tuple_tys.len() {
+                if slot_disables_default(ck, v.tuple_tys.get(j).get()) {
+                  return true;
+                }
+                j = j + 1;
+              }
+              let mut j2 = 0;
+              while j2 < v.fields.len() {
+                if slot_disables_default(ck, v.fields.get(j2).get().ty) {
+                  return true;
+                }
+                j2 = j2 + 1;
+              }
+              i = i + 1;
+            }
+            return false;
+          }
+          return false;
+        },
+        Option.None => { return false; },
+      }
+    },
+    _ => { return false; },
+  }
+}
+
+// `word` is "slot" (struct fields) or "payload" (enum args)
+fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
+  match t {
+    Ty.App(name, args) => {
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.StructDecl {
+            let mut i = 0;
+            while i < ts.decl.fields.len() {
+              let f = ts.decl.fields.get(i).get();
+              match f.ty {
+                Ty.Slice(els) => {
+                  return Result.Err("the " + word + " '" + f.name
+                                    + "' is a never-comparable " + word);
+                },
+                Ty.Fn(ps, rs) => {
+                  return Result.Err("the " + word + " '" + f.name
+                                    + "' is a never-comparable " + word);
+                },
+                Ty.App(n2, a2) => {
+                  match default_eq_ok(ck, f.ty, word) {
+                    Result.Ok(v) => {},
+                    Result.Err(e2) => { return Result.Err(e2); },
+                  }
+                },
+                _ => {},
+              }
+              i = i + 1;
+            }
+            return Result.Ok(true);
+          }
+          if ts.decl.kind == NodeKind.EnumDecl {
+            // an instance's args are its payload graph: a disabling
+            // arg disables the aggregate's default
+            let mut i = 0;
+            while i < len(args) as i32 {
+              match args[i] {
+                Ty.Slice(els) => {
+                  return Result.Err("never-comparable payload");
+                },
+                Ty.Fn(ps, rs) => {
+                  return Result.Err("never-comparable payload");
+                },
+                _ => {},
+              }
+              i = i + 1;
+            }
+            return Result.Ok(true);
+          }
+          return Result.Ok(true);
+        },
+        Option.None => { return Result.Ok(true); },
+      }
+    },
+    _ => { return Result.Ok(true); },
+  }
+}
+
+fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
+  match t {
+    Ty.Slice(els) => {
+      return Result.Err("slices are never hashable");
+    },
+    Ty.Fn(ps, rs) => {
+      return Result.Err("fn types are never hashable");
+    },
+    Ty.Weak(els) => {
+      return Result.Err("weak views are never hashable");
+    },
+    Ty.App(name, args) => {
+      let mut i = 0;
+      while i < len(args) as i32 {
+        match args[i] {
+          Ty.Slice(els) => {
+            return Result.Err("never-hashable payload");
+          },
+          Ty.Fn(ps, rs) => {
+            return Result.Err("never-hashable payload");
+          },
+          _ => {},
+        }
+        i = i + 1;
+      }
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.StructDecl {
+            let mut fi = 0;
+            while fi < ts.decl.fields.len() {
+              let f = ts.decl.fields.get(fi).get();
+              match f.ty {
+                Ty.Slice(els) => {
+                  return Result.Err("never-hashable slot");
+                },
+                Ty.Fn(ps, rs) => {
+                  return Result.Err("never-hashable slot");
+                },
+                _ => {},
+              }
+              fi = fi + 1;
+            }
+          }
+        },
+        Option.None => {},
+      }
+      return Result.Ok(true);
+    },
+    _ => { return Result.Ok(true); },
+  }
+}
+
+// the ? channel law (§12): '?' propagates out of a fn returning
+// the same channel; a Result's error payload is exactly the
+// propagated type
+fn q_channel_ok(mut ck: Ck, chan: string, op: Ty) -> bool {
+  match ck.cur_ret {
+    Ty.App(name, args) => {
+      if name == chan {
+        if chan == "Result" && len(args) == 2 {
+          match op {
+            Ty.App(n2, a2) => {
+              if len(a2) == 2 && !same(a2[1], args[1]) {
+                bail(mut ck, "'?' on " + render(op) + " propagates out of a "
+                     + "function whose error type is '" + render(args[1]) + "'");
+                return false;
+              }
+            },
+            _ => {},
+          }
+        }
+        return true;
+      }
+    },
+    _ => {},
+  }
+  bail(mut ck, "'?' on " + chan + " propagates out of a function returning "
+       + "the same channel");
+  return false;
 }
 
 fn bail(mut ck: Ck, msg: string) {
@@ -711,6 +447,34 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     match resolve_path(ck, ck.cur_mod, e.segs) {
       Option.Some(s) => { return s.ty; },
       Option.None => {
+        // a bare variant constructor by the consumer type (F1.4):
+        // the consumer's enum owns the name
+        if e.segs.len() == 1 {
+          match want {
+            Option.Some(w) => {
+              match w {
+                Ty.App(wn, wa) => {
+                  match lookup_type(ck, ck.cur_mod, wn) {
+                    Option.Some(ts) => {
+                      if ts.decl.kind == NodeKind.EnumDecl {
+                        let mut i = 0;
+                        while i < ts.decl.variants.len() {
+                          if ts.decl.variants.get(i).get().name == name {
+                            return variant_ctor_ty(mut ck, e, ts.decl, name, want);
+                          }
+                          i = i + 1;
+                        }
+                      }
+                    },
+                    Option.None => {},
+                  }
+                },
+                _ => {},
+              }
+            },
+            Option.None => {},
+          }
+        }
         bail(mut ck, "unknown name '" + name + "'");
         return Ty.Err;
       },
@@ -799,8 +563,9 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       return Ty.Err;
     }
     if op == "==" || op == "!=" {
-      // slice/fn slots retire the default; the full Eq law (impl
-      // dispatch, the never-list) is the traits slice
+      // the Eq law: the default is slotwise; slice/fn slots (and
+      // Result, whose variants carry them) retire it; weak slots
+      // are invisible
       match l {
         Ty.Slice(els) => {
           bail(mut ck, "slices are never comparable");
@@ -814,6 +579,15 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           bail(mut ck, "fn values are never comparable");
           return Ty.Err;
         },
+        Ty.App(name, args) => {
+          match default_eq_ok(ck, l, "slot") {
+            Result.Ok(v) => {},
+            Result.Err(e) => {
+              bail(mut ck, e);
+              return Ty.Err;
+            },
+          }
+        },
         _ => {},
       }
       return Ty.Bool;
@@ -826,6 +600,17 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       if same(l, Ty.Bool) && op != "==" && op != "!=" {
         bail(mut ck, "bools are not ordered");
         return Ty.Err;
+      }
+      match l {
+        Ty.App(name, args) => {
+          bail(mut ck, "ordering on '" + render(l) + "' requires impl Ord");
+          return Ty.Err;
+        },
+        Ty.Slice(els) => {
+          bail(mut ck, "ordering on '[]" + render(els[0]) + "' requires impl Ord");
+          return Ty.Err;
+        },
+        _ => {},
       }
       return Ty.Bool;
     }
@@ -930,7 +715,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
   if k == NodeKind.Index {
     let rt = expr_ty(mut ck, e.lhs.get(), Option.None);
-    let it = expr_ty(mut ck, e.init.get(), Option.Some(Ty.I32));
+    let it = expr_ty(mut ck, e.idx.get(), Option.Some(Ty.I32));
     if !ty_is_err(it) && !same(it, Ty.I32) && !same(it, Ty.Usize) {
       bail(mut ck, "an index needs i32, got '" + render(it) + "'");
     }
@@ -963,11 +748,11 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         },
       }
     }
-    match e.lhs {
+    match e.lo {
       Option.Some(lo) => { expr_ty(mut ck, lo, Option.Some(Ty.I32)); },
       Option.None => {},
     }
-    match e.rhs {
+    match e.hi {
       Option.Some(hi) => { expr_ty(mut ck, hi, Option.Some(Ty.I32)); },
       Option.None => {},
     }
@@ -981,8 +766,8 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         match w {
           Ty.Slice(els) => {
             let mut i = 0;
-            while i < e.fvals.len() {
-              let et = expr_ty(mut ck, e.fvals.get(i).get(),
+            while i < e.pats.len() {
+              let et = expr_ty(mut ck, e.pats.get(i).get(),
                                Option.Some(els[0]));
               unify_assign(mut ck, els[0], et, "the slice element");
               i = i + 1;
@@ -994,14 +779,14 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       },
       Option.None => {},
     }
-    if e.fvals.len() == 0 {
+    if e.pats.len() == 0 {
       bail(mut ck, "an empty slice literal needs a consumer type");
       return Ty.Err;
     }
-    let t0 = expr_ty(mut ck, e.fvals.get(0).get(), Option.None);
+    let t0 = expr_ty(mut ck, e.pats.get(0).get(), Option.None);
     let mut i = 1;
-    while i < e.fvals.len() {
-      let et = expr_ty(mut ck, e.fvals.get(i).get(), Option.Some(t0));
+    while i < e.pats.len() {
+      let et = expr_ty(mut ck, e.pats.get(i).get(), Option.Some(t0));
       unify_assign(mut ck, t0, et, "the slice element");
       i = i + 1;
     }
@@ -1072,9 +857,15 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     match rt {
       Ty.App(name, args) => {
         if name == "Option" && len(args) == 1 {
+          if !q_channel_ok(mut ck, "Option", rt) {
+            return Ty.Err;
+          }
           return args[0];
         }
         if name == "Result" && len(args) == 2 {
+          if !q_channel_ok(mut ck, "Result", rt) {
+            return Ty.Err;
+          }
           return args[0];
         }
       },
@@ -1084,6 +875,35 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       bail(mut ck, "'?' applies to Option or Result, got '" + render(rt) + "'");
     }
     return Ty.Err;
+  }
+  if k == NodeKind.Make {
+    let mut elem = Ty.Err;
+    match e.elem {
+      Option.Some(t) => { elem = t; },
+      Option.None => {},
+    }
+    ty_validate(mut ck, elem);
+    let ct = expr_ty(mut ck, e.count.get(), Option.Some(Ty.I32));
+    if !ty_is_err(ct) && !same(ct, Ty.I32) && !same(ct, Ty.Usize) {
+      bail(mut ck, "the make count needs i32, got '" + render(ct) + "'");
+    }
+    match e.fill {
+      Option.None => {
+        // the zeroed form requires a zero-safe element (spec §1.3)
+        if !ty_zero_safe(elem) && !ty_is_err(elem) {
+          bail(mut ck, "make of '" + render(elem) + "' needs a zero-safe element");
+        }
+      },
+      Option.Some(f) => {
+        let ft = expr_ty(mut ck, f, Option.Some(elem));
+        unify_assign(mut ck, elem, ft, "the make fill");
+      },
+    }
+    return Ty.Slice(make([]Ty, 1, elem));
+  }
+  if k == NodeKind.WeakFrom {
+    let it = expr_ty(mut ck, e.expr1.get(), Option.None);
+    return Ty.Weak(make([]Ty, 1, it));
   }
   if k == NodeKind.While {
     let cond = expr_ty(mut ck, e.cond.get(), Option.Some(Ty.Bool));
@@ -1219,6 +1039,33 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             }
           },
         }
+      } else if c.segs.len() == 2 {
+        // Enum.Variant(payload) — a variant constructor
+        let ename = c.segs.get(0).get();
+        match lookup_type(ck, ck.cur_mod, ename) {
+          Option.Some(ts) => {
+            if ts.decl.kind == NodeKind.EnumDecl {
+              return variant_ctor_ty(mut ck, e, ts.decl, c.segs.get(1).get(),
+                                     Option.None);
+            }
+          },
+          Option.None => {},
+        }
+        match resolve_path(ck, ck.cur_mod, c.segs) {
+          Option.Some(sm) => {
+            match sm.f {
+              Option.Some(f) => { cands.push(f); },
+              Option.None => {
+                bail(mut ck, "'" + name + "' is not callable");
+                return Ty.Err;
+              },
+            }
+          },
+          Option.None => {
+            bail(mut ck, "unknown function '" + name + "'");
+            return Ty.Err;
+          },
+        }
       } else {
         match resolve_path(ck, ck.cur_mod, c.segs) {
           Option.Some(s) => {
@@ -1289,10 +1136,165 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
 }
 
+// a variant constructor: tuple payloads unify positionally,
+// struct payloads by name; the enum's type args come from the
+// consumer (want) or stay free — an undetermined generic refuses
+fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string,
+                   want: Option[Ty]) -> Ty {
+  let mut v: Option[VariantDef] = Option.None;
+  let mut i = 0;
+  while i < decl.variants.len() {
+    if decl.variants.get(i).get().name == vname {
+      v = Option.Some(decl.variants.get(i).get());
+    }
+    i = i + 1;
+  }
+  match v {
+    Option.None => {
+      bail(mut ck, "'" + decl.name + "' has no variant '" + vname + "'");
+      return Ty.Err;
+    },
+    Option.Some(vd) => {
+      // the instance: from the consumer when it names this enum
+      let mut args = Vec[Ty] { buf: [], n: 0 };
+      match want {
+        Option.Some(w) => {
+          match w {
+            Ty.App(wn, wa) => {
+              if wn == decl.name {
+                let mut qi = 0;
+                while qi < len(wa) as i32 {
+                  args.push(wa[qi]);
+                  qi = qi + 1;
+                }
+              }
+            },
+            _ => {},
+          }
+        },
+        Option.None => {},
+      }
+      if vd.form == 0 {
+        if decl.gparams.len() > 0 && args.len() == 0 {
+          bail(mut ck, "'" + decl.name + "." + vname
+               + "' needs an explicit instance (annotate the consumer)");
+          return Ty.Err;
+        }
+        let out = Ty.App(decl.name, args.items());
+        return out;
+      }
+      if vd.form == 1 {
+        if e.args.len() != vd.tuple_tys.len() {
+          bail(mut ck, "'" + decl.name + "." + vname + "' takes "
+               + format("{}", vd.tuple_tys.len() as i64) + " payload(s), got "
+               + format("{}", e.args.len() as i64));
+          return Ty.Err;
+        }
+        let mut pi = 0;
+        while pi < vd.tuple_tys.len() {
+          let pt = vd.tuple_tys.get(pi).get();
+          let at = expr_ty(mut ck, e.args.get(pi).get(), Option.Some(pt));
+          unify_assign(mut ck, pt, at, "the payload");
+          pi = pi + 1;
+        }
+        if decl.gparams.len() > 0 && args.len() == 0 {
+          // generic tuple ctors infer from the payloads
+          let mut inferred = Vec[Ty] { buf: [], n: 0 };
+          let mut gi = 0;
+          while gi < vd.tuple_tys.len() {
+            inferred.push(vd.tuple_tys.get(gi).get());
+            gi = gi + 1;
+          }
+          let mut qi = 0;
+          while qi < decl.gparams.len() {
+            if qi < inferred.len() {
+              args.push(inferred.get(qi).get());
+            }
+            qi = qi + 1;
+          }
+          if args.len() < decl.gparams.len() {
+            bail(mut ck, "'" + decl.name + "." + vname
+                 + "' needs an explicit instance (annotate the consumer)");
+            return Ty.Err;
+          }
+        }
+        return Ty.App(decl.name, args.items());
+      }
+      // struct-form payload: named args (arg_names parallel args)
+      let mut fi = 0;
+      while fi < e.arg_names.len() {
+        let fname = e.arg_names.get(fi).get();
+        let mut found = false;
+        let mut want_f = Ty.Err;
+        let mut di = 0;
+        while di < vd.fields.len() {
+          let df = vd.fields.get(di).get();
+          if df.name == fname {
+            found = true;
+            want_f = df.ty;
+          }
+          di = di + 1;
+        }
+        if !found {
+          bail(mut ck, "no payload field '" + fname + "' in '"
+               + decl.name + "." + vname + "'");
+          return Ty.Err;
+        }
+        let got = expr_ty(mut ck, e.args.get(fi).get(), Option.Some(want_f));
+        unify_assign(mut ck, want_f, got, "the payload field '" + fname + "'");
+        fi = fi + 1;
+      }
+      let mut di2 = 0;
+      while di2 < vd.fields.len() {
+        let df = vd.fields.get(di2).get();
+        let mut given = false;
+        let mut fi = 0;
+        while fi < e.arg_names.len() {
+          if e.arg_names.get(fi).get() == df.name {
+            given = true;
+          }
+          fi = fi + 1;
+        }
+        if !given && !ty_zero_safe(df.ty) {
+          bail(mut ck, "the payload field '" + df.name + "' is not zero-safe; "
+               + "it must be initialized");
+          return Ty.Err;
+        }
+        di2 = di2 + 1;
+      }
+      if decl.gparams.len() > 0 && args.len() == 0 {
+        bail(mut ck, "'" + decl.name + "." + vname
+             + "' needs an explicit instance (annotate the consumer)");
+        return Ty.Err;
+      }
+      return Ty.App(decl.name, args.items());
+    },
+  }
+}
+
 // ---- methods ------------------------------------------------------------------------------
 
 fn method_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   let recv = e.lhs.get();
+  // Enum.Variant(payload) — a variant constructor through the
+  // method shape
+  if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
+    let ename = recv.segs.get(0).get();
+    match lookup_type(ck, ck.cur_mod, ename) {
+      Option.Some(ts) => {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          let mut i = 0;
+          while i < ts.decl.variants.len() {
+            if ts.decl.variants.get(i).get().name == e.name {
+              return variant_ctor_ty(mut ck, e, ts.decl, e.name, want);
+            }
+            i = i + 1;
+          }
+        }
+      },
+      Option.None => {},
+    }
+  }
   let rt = expr_ty(mut ck, recv, Option.None);
   // the builtin intercepts: len over slices and strings
   if e.name == "len" {
@@ -1301,6 +1303,18 @@ fn method_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       Ty.Str => { return Ty.Usize; },
       _ => {},
     }
+  }
+  // the hash intercept: never-hashable kinds refuse (impl Eq
+  // retiring the default hash rides the traits slice)
+  if e.name == "hash" {
+    match ty_hashable(ck, rt, "slot") {
+      Result.Ok(v) => {},
+      Result.Err(he) => {
+        bail(mut ck, he);
+        return Ty.Err;
+      },
+    }
+    return Ty.U64;
   }
   let mut owner = "";
   match rt {
@@ -1385,6 +1399,24 @@ fn field_ty(mut ck: Ck, e: Node) -> Ty {
       Option.None => {},
     }
   }
+  // E.A — a unit variant through the field shape
+  if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
+    let ename = recv.segs.get(0).get();
+    match lookup_type(ck, ck.cur_mod, ename) {
+      Option.Some(ts) => {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          let mut i = 0;
+          while i < ts.decl.variants.len() {
+            if ts.decl.variants.get(i).get().name == e.name {
+              return variant_ctor_ty(mut ck, e, ts.decl, e.name, Option.None);
+            }
+            i = i + 1;
+          }
+        }
+      },
+      Option.None => {},
+    }
+  }
   let rt = expr_ty(mut ck, recv, Option.None);
   match rt {
     Ty.App(name, args) => {
@@ -1442,7 +1474,10 @@ pub fn stmt_check(mut ck: Ck, s: Node) {
   if k == NodeKind.Let {
     let mut t = Ty.Err;
     match s.ty_ann {
-      Option.Some(a) => { t = a; },
+      Option.Some(a) => {
+        t = a;
+        ty_validate(mut ck, a);
+      },
       Option.None => {
         t = expr_ty(mut ck, s.init.get(), Option.None);
       },
@@ -1498,7 +1533,36 @@ pub fn stmt_check(mut ck: Ck, s: Node) {
   }
   if k == NodeKind.While {
     expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    if s.label != "" {
+      ck.labels.push(s.label);
+    }
     stmt_check(mut ck, s.body.get());
+    if s.label != "" {
+      ck.labels.set(ck.labels.len() - 1, "");
+    }
+    return;
+  }
+  if k == NodeKind.Loop {
+    if s.label != "" {
+      ck.labels.push(s.label);
+    }
+    stmt_check(mut ck, s.body.get());
+    if s.label != "" {
+      ck.labels.set(ck.labels.len() - 1, "");
+    }
+    return;
+  }
+  if k == NodeKind.BreakK || k == NodeKind.ContinueK {
+    if s.label != "" {
+      let mut i = 0;
+      while i < ck.labels.len() {
+        if ck.labels.get(i).get() == s.label {
+          return;
+        }
+        i = i + 1;
+      }
+      bail(mut ck, "unknown label '" + s.label + "'");
+    }
     return;
   }
   if k == NodeKind.Assign {
@@ -1515,11 +1579,18 @@ pub fn fn_check(mut ck: Ck, f: Node) {
     let pr = f.params.get(i).get();
     let mut t = Ty.Err;
     match pr.ty {
-      Option.Some(a) => { t = a; },
+      Option.Some(a) => {
+        t = a;
+        ty_validate(mut ck, a);
+      },
       Option.None => {},
     }
     declare(mut ck, pr.name, t, pr.is_mut);
     i = i + 1;
+  }
+  match f.ret {
+    Option.Some(r) => { ck.cur_ret = r; },
+    Option.None => { ck.cur_ret = Ty.Unit; },
   }
   let mut ret_t = Ty.Unit;
   match f.ret {

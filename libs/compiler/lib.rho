@@ -1866,3 +1866,109 @@ test "methods and fields type through struct references" {
     Result.Err(e) => { assert(str_contains(e, "no method 'zap'")); },
   }
 }
+
+// ---- H1.7 slice 3: the Eq law, variant ctors, make, the ? channel ----------------------
+
+test "the eq law: defaults, never-comparable slots, ordering" {
+  match check.check_src("struct Pt { x: i32, y: i32 }\nfn main() { let a = Pt { x: 1, y: 2 }; let b = Pt { x: 1, y: 2 }; if a == b { return; } return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("struct Bad { s: []i32 }\nfn main() { let a = Bad { s: [1] }; if a == a { return; } return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "never-comparable")); },
+  }
+  match check.check_src("fn main() { if [1] == [1] { return; } return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "slices are never comparable")); },
+  }
+  match check.check_src("fn main() { if [1] < [1] { return; } return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "requires impl Ord")); },
+  }
+  match check.check_src("fn main() { if true < false { return; } return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "bools are not ordered")); },
+  }
+  match check.check_src("fn f(o: Option[[]i32]) { if o == o { return; } return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "never-comparable payload")); },
+  }
+  match check.check_src("fn f(o: Option[fn() -> i32]) { if o == o { return; } return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "never-comparable payload")); },
+  }
+}
+
+test "the hash law refuses the never-hashable kinds" {
+  match check.check_src("fn f(s: []i32) { let h = s.hash(); return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "slices are never hashable")); },
+  }
+  match check.check_src("fn f(g: fn() -> i32) { let h = g.hash(); return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "fn types are never hashable")); },
+  }
+  match check.check_src("fn f(w: weak[i32]) { let h = w.hash(); return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "weak views are never hashable")); },
+  }
+  match check.check_src("fn f(o: Option[[]i32]) { let h = o.hash(); return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "never-hashable payload")); },
+  }
+  match check.check_src("struct S { d: []i32, k: i32 }\nfn f(s: S) { let h = s.hash(); return; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "never-hashable slot")); },
+  }
+}
+
+test "variant constructors type their payloads" {
+  match check.check_src("enum E { A, B(i32), C { x: u32 } }\nfn main() { let a = E.A; let c = E.B(5); let d = E.C(x: 7); return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("enum E { B(i32) }\nfn main() { let c = E.B(1, 2); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "takes 1 payload")); },
+  }
+  match check.check_src("enum E { C { x: u32 } }\nfn main() { let c = E.C(z: 1); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "no payload field")); },
+  }
+  match check.check_src("enum E { C { x: u32 } }\nfn main() { let c = E.C(x: \"s\"); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "wants 'u32', got 'string'")); },
+  }
+  match check.check_src("enum W[T] { No }\nfn main() { let w = W.No; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "needs an explicit instance")); },
+  }
+  match check.check_src("fn main() { let o = Option.None; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "needs an explicit instance")); },
+  }
+}
+
+test "make, the ? channel, labels, and unknown types refuse by name" {
+  match check.check_src("struct P { a: u32 }\nfn main() { let s = \"ab\"; let c = s[0]; let t = s[0..1]; let v = [1, 2, 3]; let m = make([]i32, 4); let n = make([]P, 4, P { a: 1 }); let p = P { a: 1 }; let w = weak.from(p); return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("struct P { a: u32 }\nfn main() { let m = make([]P, 4); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "needs a zero-safe element")); },
+  }
+  match check.check_src("fn f(o: Option[i32]) -> i32 { let x = o?; return x; }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "the same channel")); },
+  }
+  match check.check_src("fn main() { loop { break nope; } return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "unknown label 'nope'")); },
+  }
+  match check.check_src("fn main() { let x: Wat = 1; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "unknown type 'Wat'")); },
+  }
+}
