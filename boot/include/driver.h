@@ -23,6 +23,7 @@ typedef struct {
     const char **paths;      // positional inputs (files/dirs); ALEN(paths)
     const char *out;         // -o (build only)
     SetArg *sets;            // --set pairs, in command-line order; ALEN(sets)
+    const char *filter;      // test only: the trailing [filter] word
     bool flag_g, flag_wat, flag_ast, flag_tokens, flag_types;
 } Cli;
 

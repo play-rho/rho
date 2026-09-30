@@ -42,6 +42,33 @@ Sem *sem_set(Node *n, Ty *ty) {
     return s;
 }
 
+// ---- test wrappers (B8.2) -------------------------------------------------------
+//
+// One synthesized unit FnNode per test decl: the body's checking
+// context (cf.fn) and the test verb's emission entry share it. The
+// wrapper keeps every u.fn reader off the ND_TEST union arm; '$'
+// cannot appear in a user identifier, so the name never collides.
+
+static Map *test_wrappers;
+
+Node *ck_test_wrapper(Node *t) {
+    if (!test_wrappers) test_wrappers = map_new();
+    Node *w = map_get(test_wrappers, node_key(t));
+    if (w) return w;
+    w = arena_alloc(g_ar, sizeof *w, 16);
+    memset(w, 0, sizeof *w);
+    w->kind = ND_FN;
+    w->span = t->span;
+    w->u.fn.name = intern("$test");
+    w->u.fn.body = t->u.test_.body;
+    map_put(test_wrappers, node_key(t), w);
+    return w;
+}
+
+Node *ck_test_fn_of(Node *t) {
+    return test_wrappers ? map_get(test_wrappers, node_key(t)) : NULL;
+}
+
 // ---- names ----------------------------------------------------------------------
 
 Sym decl_name(Node *d) {
@@ -638,9 +665,13 @@ static void check_module_bodies(Ck *c, Module *m) {
             Ty *ret = d->u.fn.ret ? d->u.fn.ret : ty_unit();
             ck_fn_body(c, d, ps, ret, d->u.fn.params, false);
         } else if (d->kind == ND_TEST) {
+            // the body checks as a real (synthesized) unit fn —
+            // c->cur->fn must always be an ND_FN node so reads of
+            // u.fn fields never union-pun the ND_TEST arm
+            Node *wrap = ck_test_wrapper(d);
             CkFn cf;
             memset(&cf, 0, sizeof cf);
-            cf.fn = d;
+            cf.fn = wrap;
             cf.ret = ty_unit();
             CkFn *saved = c->cur;
             c->cur = &cf;

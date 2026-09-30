@@ -12,7 +12,7 @@ make test           # selftest + suites + corpus (the gate, once wired)
 ./build/rho run   <file.rho> [--set name=value]
 ./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens (H0.1)] [--dump-types (H0.1)]
 ./build/rho fmt   <file.rho>                     # B8.1
-./build/rho test  <path>… [filter]               # B8.2
+./build/rho test  <path>… [filter]
 ```
 
 `build` writes the wasm binary directly (boot's own serializer); with

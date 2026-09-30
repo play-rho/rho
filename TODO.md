@@ -394,7 +394,7 @@ units), split so no file exceeds 2000 lines.
       over every fixture in the tree at this wave; the battery
       re-runs over corpus and suites as B9.1/B9.2 land them, and
       every corpus program is fmt-fixpoint-clean by law.
-- [ ] **B8.2** `rho test`: the full protocol — file tests
+- [x] **B8.2** `rho test`: the full protocol — file tests
       (`*_test.rho`, headers `// out:` `// exit:` `// set:`
       `// expect:` `// err:`), test blocks (`test "name" { … }`,
       white-box, emitted only under the verb), per-test isolation
@@ -459,6 +459,28 @@ units), split so no file exceeds 2000 lines.
   inits (the comptime law refuses the rest), consts fold inline at
   their reads (a gap dead-branch pruning had hidden), root-const
   fallback excludes statics (module privacy). Selftest 1411.
+
+- 2026-09-30: **B8.2 DONE** — the test runner (testrun.c): file
+  tests judged by exit + byte-exact `// out:`/`// err:` goldens with
+  `// set:` build params and `// expect:` must-fail substrings
+  (rendered diagnostics, anchored through the diag sink); test
+  blocks run through the checker's new synthesized wrapper fn
+  (ck_test_wrapper — a real FnNode, so no consumer union-puns the
+  ND_TEST arm; the latent generic-context pun this fixed) and the
+  emitter's emit_program_with_entry (_start calls the wrapper;
+  main still emits; closures/statics/comparison demand all prime
+  through the normal check pass). Every case runs in its own forked
+  child (fresh compile + program instance; fds 1/2 captured by the
+  interpreter's capture mode, so stdout and the panic line compare
+  instead of leaking) under a 20s wall watchdog plus the 2^31-step
+  fuel budget — a trap (fuel, unreachable) is never a clean return,
+  it fails the case. Collection: name-sorted, directories recurse
+  (`*_test.rho` files + block-carrying files), the trailing
+  non-path word is the substring filter, zero matches exit 1
+  honestly; `--set` under test refuses with exit 2 (the headers own
+  the params). RHO_TEST_DUMP_WASM exposes the entry binary (no
+  build verb for it) and the battery's wasm-validate leg pins it.
+  Selftest 1468.
 
 - 2026-09-30: **B8.1 DONE** — the canonical printer (fmt.c):
   2-space indent, one stmt/line, trailing aggregate commas, the

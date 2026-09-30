@@ -53,11 +53,6 @@ static ParsedFile *parse_path(const Cli *c) {
     return pf;
 }
 
-static int not_yet(const char *verb, const char *wave) {
-    diag_say("rho: %s is not implemented yet (%s)", verb, wave);
-    return 1;
-}
-
 // The shared pipeline: load, check (with --set), emit.
 static WModule *compile_path(const Cli *c) {
     const char *path = c->paths[0];
@@ -192,4 +187,4 @@ int drv_fmt(const Cli *c) {
     free(out);
     return 0;
 }
-int drv_test(const Cli *c)  { (void)c; return not_yet("test",  "the runner lands with B8.2"); }
+int drv_test(const Cli *c);   // testrun.c (B8.2)

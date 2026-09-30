@@ -17,4 +17,9 @@
 // waves was reached.
 WModule *emit_program(ModGraph *g);
 
+// The test verb's program (B8.2): same pipeline, but `entry` (a
+// checked unit fn — the wrapper of one test block) is _start's
+// callee instead of main. main still emits when present.
+WModule *emit_program_with_entry(ModGraph *g, Node *entry);
+
 #endif // EMIT_H

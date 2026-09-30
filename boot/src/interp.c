@@ -676,6 +676,25 @@ static void trap(Exe *x, const char *why) {
     }
 }
 
+// capture mode (the test runner): fds 1 and 2 append into growable
+// buffers instead of the process streams, so a test's stdout and
+// its panic line are compared, never leaked
+static bool cap_on = false;
+static char *cap_buf[2];
+static usize cap_len[2], cap_cap[2];
+
+static void cap_append(u64 fd, const u8 *p, usize len) {
+    if (fd != 1 && fd != 2) return;
+    usize i = (usize)fd - 1;
+    if (cap_len[i] + len + 1 > cap_cap[i]) {
+        cap_cap[i] = (cap_len[i] + len + 1) * 2 + 64;
+        cap_buf[i] = realloc(cap_buf[i], cap_cap[i]);
+    }
+    memcpy(cap_buf[i] + cap_len[i], p, len);
+    cap_len[i] += len;
+    cap_buf[i][cap_len[i]] = 0;
+}
+
 // wasi host: fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno
 static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
     u64 written = 0;
@@ -688,7 +707,11 @@ static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
         memcpy(&ptr, x->mem + iovec, 4);
         memcpy(&len, x->mem + iovec + 4, 4);
         if ((u64)ptr + len > x->mem_pages * 65536ULL) return 8;
-        fwrite(x->mem + ptr, 1, len, out);
+        if (cap_on && (fd == 1 || fd == 2)) {
+            cap_append(fd, x->mem + ptr, len);
+        } else {
+            fwrite(x->mem + ptr, 1, len, out);
+        }
         written += len;
     }
     if (nwr + 4 <= (u64)x->mem_pages * 65536ULL)
@@ -1272,6 +1295,32 @@ static void push_f32(Exe *x, float f) {
     u32 bits;
     memcpy(&bits, &f, 4);
     push(x, bits);
+}
+
+// run an export with fds 1/2 captured (the test runner's
+// isolation: nothing leaks to the process streams; the goldens and
+// the panic line compare the buffers). exit -1 normalizes to 0.
+bool wasm_run_capture(WModule *m, const char *export_name, u64 fuel,
+                      char **out1, usize *len1,
+                      char **out2, usize *len2, int *exit_code) {
+    cap_on = true;
+    cap_len[0] = cap_len[1] = 0;
+    if (cap_buf[0]) cap_buf[0][0] = 0;
+    if (cap_buf[1]) cap_buf[1][0] = 0;
+    WRun run;
+    bool ok = wasm_run(m, export_name, NULL, 0, fuel, &run);
+    cap_on = false;
+    static char empty[] = "";
+    if (out1) {
+        *out1 = strdup(cap_buf[0] ? cap_buf[0] : empty);
+        if (len1) *len1 = cap_len[0];
+    }
+    if (out2) {
+        *out2 = strdup(cap_buf[1] ? cap_buf[1] : empty);
+        if (len2) *len2 = cap_len[1];
+    }
+    if (exit_code) *exit_code = run.exit_code < 0 ? 0 : run.exit_code;
+    return ok;
 }
 
 bool wasm_run(WModule *m, const char *export_name, const u64 *args,

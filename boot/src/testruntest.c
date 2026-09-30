@@ -1,0 +1,506 @@
+// testruntest.c — the `rho test` battery (B8.2): the protocol law
+// (spec §12) driven through the real binary — file tests (out/exit/
+// set/expect/err headers, byte-exact goldens), test blocks
+// (white-box, panic-judged, isolated program instances), the
+// filter, name-sorted collection, honest zero-match, and the time
+// caps (fuel exhaustion fails a spin honestly).
+
+#include "selftest.h"
+
+#include <sys/wait.h>
+#include <unistd.h>
+
+static int seq;
+
+// Write one fixture file under a fresh dir; returns the dir.
+static const char *fixture(const char *name, const char *src) {
+    static char dir[64];
+    snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d", ++seq);
+    char cmd[96];
+    snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
+    (void)system(cmd);
+    char path[160];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "w");
+    if (!f) return dir;
+    fputs(src, f);
+    fclose(f);
+    return dir;
+}
+
+// Run `./build/rho test <dir> [filter]`, capturing stdout + exit.
+static int run_test(const char *dir, const char *filter,
+                    char *out_buf, usize out_cap) {
+    static char pcap[128], cpath[160], full[384];
+    snprintf(pcap, sizeof pcap, "%s/out.txt", dir);
+    snprintf(cpath, sizeof cpath, "%s/code", dir);
+    if (filter)
+        snprintf(full, sizeof full,
+                 "./build/rho test %s '%s' >%s 2>&1; echo $? >%s",
+                 dir, filter, pcap, cpath);
+    else
+        snprintf(full, sizeof full,
+                 "./build/rho test %s >%s 2>&1; echo $? >%s",
+                 dir, pcap, cpath);
+    (void)system(full);
+    if (out_buf && out_cap) {
+        FILE *o = fopen(pcap, "rb");
+        if (o) {
+            usize got = fread(out_buf, 1, out_cap - 1, o);
+            out_buf[got] = 0;
+            fclose(o);
+        } else {
+            out_buf[0] = 0;
+        }
+    }
+    int code = -1;
+    FILE *cf = fopen(cpath, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code) != 1) code = -1;
+        fclose(cf);
+    }
+    return code;
+}
+
+// ---- file tests ---------------------------------------------------------------------
+
+static void file_pass(void) {
+    const char *d = fixture("basic_test.rho",
+        "// out: hello\n"
+        "// out: 42\n"
+        "// set: n=42\n"
+        "const n: i32 = 0;\n"
+        "fn main() -> i32 {\n"
+        "    printf(\"hello\\n\");\n"
+        "    printf(\"{}\\n\", n);\n"
+        "    return 0;\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "ok   file:") != NULL
+         && strstr(out, "1/1 passed") != NULL, "expected one ok: %s",
+         out);
+}
+
+static void file_golden_byte_exact(void) {
+    const char *d = fixture("golden_test.rho",
+        "// out: only-line\n"
+        "fn main() -> i32 {\n"
+        "    printf(\"only-line\\n\");\n"
+        "    printf(\"extra\\n\");\n"
+        "    return 0;\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "FAIL file:") != NULL
+         && strstr(out, "stdout golden mismatch") != NULL,
+         "expected the golden mismatch: %s", out);
+}
+
+static void file_exit_pinned(void) {
+    const char *d = fixture("exit_test.rho",
+        "// exit: 7\n"
+        "fn main() -> i32 { return 7; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+
+    const char *d2 = fixture("exit_wrong_test.rho",
+        "// exit: 3\n"
+        "fn main() -> i32 { return 7; }\n");
+    char out2[256];
+    code = run_test(d2, NULL, out2, sizeof out2);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out2, "exit 7 want 3") != NULL,
+         "expected the exit mismatch: %s", out2);
+}
+
+static void file_err_golden(void) {
+    // the panic line pins stderr; exit 101 pins the code
+    const char *d = fixture("panic_test.rho",
+        "// err: panic: kaboom\n"
+        "// exit: 101\n"
+        "fn main() -> i32 {\n"
+        "    panic(\"kaboom\");\n"
+        "    return 0;\n"
+        "}\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "1/1 passed") != NULL, "expected a pass: %s",
+         out);
+}
+
+static void file_compile_fail_reports_diag(void) {
+    const char *d = fixture("broken_test.rho",
+        "fn main() -> i32 { let x: i32 = \"str\"; return 0; }\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "FAIL file:") != NULL
+         && strstr(out, "error:") != NULL,
+         "expected the compile failure surfaced: %s", out);
+}
+
+// ---- must-fail fixtures --------------------------------------------------------------
+
+static void expect_ok(void) {
+    const char *d = fixture("mf_test.rho",
+        "// expect: is annotated 'i32' but the initializer\n"
+        "fn main() -> i32 { let x: i32 = \"str\"; return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "1/1 passed") != NULL,
+         "must-fail fixture should pass: %s", out);
+}
+
+static void expect_compiles_fails(void) {
+    const char *d = fixture("mf2_test.rho",
+        "// expect: never appears\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "compiled but `// expect:`") != NULL,
+         "expected the compiled-but-must-fail report: %s", out);
+}
+
+static void expect_missing_substring(void) {
+    const char *d = fixture("mf3_test.rho",
+        "// expect: is annotated 'i32' but the initializer\n"
+        "// expect: a substring that never renders\n"
+        "fn main() -> i32 { let x: i32 = \"str\"; return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "expected substring missing") != NULL,
+         "expected the missing-substring report: %s", out);
+}
+
+// ---- test blocks --------------------------------------------------------------------
+
+static void blocks_pass_and_whitebox(void) {
+    // helper is module-private: the block sees it (white-box)
+    const char *d = fixture("blocks.rho",
+        "fn helper() -> i32 { return 7; }\n"
+        "\n"
+        "test \"uses helper\" {\n"
+        "    let x = helper();\n"
+        "    if x != 7 { panic(\"bad helper\"); }\n"
+        "}\n"
+        "\n"
+        "test \"arith\" {\n"
+        "    let mut s = 0;\n"
+        "    let mut i = 0;\n"
+        "    while i < 10 { i = i + 1; s = s + i; }\n"
+        "    if s != 55 { panic(\"bad sum\"); }\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "2/2 passed") != NULL, "expected both ok: %s",
+         out);
+}
+
+static void block_panic_fails(void) {
+    const char *d = fixture("panics.rho",
+        "test \"diverges\" {\n"
+        "    panic(\"boom\");\n"
+        "}\n"
+        "\n"
+        "test \"clean\" {\n"
+        "    let x = 1;\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "FAIL block:") != NULL
+         && strstr(out, "panic: boom") != NULL
+         && strstr(out, "1/2 passed") != NULL,
+         "expected the panic verdict: %s", out);
+}
+
+static void block_isolation(void) {
+    // each block runs in its own program instance: statics reset
+    const char *d = fixture("isolation.rho",
+        "static mut count: i32 = 0;\n"
+        "\n"
+        "fn bump() -> i32 { count = count + 1; return count; }\n"
+        "\n"
+        "test \"first bumps\" {\n"
+        "    if bump() != 1 { panic(\"first call must see 0\"); }\n"
+        "}\n"
+        "\n"
+        "test \"second sees fresh\" {\n"
+        "    if bump() != 1 { panic(\"static leaked across tests\"); }\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "2/2 passed") != NULL, "expected isolation: %s",
+         out);
+}
+
+static void block_checked_in_every_mode(void) {
+    // a broken test block fails rho check too (spec §12)
+    const char *d = fixture("brokenblock.rho",
+        "fn main() -> i32 { return 0; }\n"
+        "\n"
+        "test \"bad\" {\n"
+        "    let x: i32 = \"str\";\n"
+        "}\n");
+    static char pcap[128], full[320];
+    snprintf(pcap, sizeof pcap, "%s/out.txt", d);
+    snprintf(full, sizeof full,
+             "./build/rho check %s/brokenblock.rho >%s 2>&1; "
+             "echo $? >%s/code", d, pcap, d);
+    (void)system(full);
+    char out[512] = "";
+    FILE *o = fopen(pcap, "rb");
+    if (o) {
+        usize got = fread(out, 1, sizeof out - 1, o);
+        out[got] = 0;
+        fclose(o);
+    }
+    int code = -1;
+    char cpath[160];
+    snprintf(cpath, sizeof cpath, "%s/code", d);
+    FILE *cf = fopen(cpath, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code) != 1) code = -1;
+        fclose(cf);
+    }
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "error:") != NULL,
+         "check must refuse the broken block: %s", out);
+}
+
+// ---- collection, filter, zero-match ---------------------------------------------------
+
+static void sorted_and_filter(void) {
+    const char *d = fixture("zblocks.rho",
+        "test \"alpha\" { let a = 1; }\n"
+        "test \"beta\" { let b = 2; }\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    const char *a = strstr(out, "alpha");
+    const char *b = strstr(out, "beta");
+    t_ok(a && b && a < b, "expected name-sorted order: %s", out);
+
+    char out2[512];
+    code = run_test(d, "beta", out2, sizeof out2);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out2, "beta") != NULL && strstr(out2, "alpha") == NULL,
+         "filter must narrow to beta: %s", out2);
+}
+
+static void zero_match_is_honest(void) {
+    const char *d = fixture("zblocks.rho",
+        "test \"alpha\" { let a = 1; }\n");
+    char out[512];
+    int code = run_test(d, "nomatch", out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "no tests matched") != NULL,
+         "expected the honest zero-match: %s", out);
+}
+
+static void dir_pickup_rules(void) {
+    // nested dirs: *_test.rho files and block-carrying files;
+    // a plain program with neither matches nothing
+    static char dir[64];
+    snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d", ++seq);
+    char cmd[128];
+    snprintf(cmd, sizeof cmd, "mkdir -p %s/lang %s/deep", dir, dir);
+    (void)system(cmd);
+
+    FILE *f;
+    char p[256];
+
+    snprintf(p, sizeof p, "%s/lang/plain_test.rho", dir);
+    f = fopen(p, "w");
+    if (f) { fputs("// out: plain\nfn main() -> i32 { printf(\"plain\\n\"); return 0; }\n", f); fclose(f); }
+
+    snprintf(p, sizeof p, "%s/deep/carry.rho", dir);
+    f = fopen(p, "w");
+    if (f) { fputs("test \"deep block\" { let q = 3; }\n", f); fclose(f); }
+
+    snprintf(p, sizeof p, "%s/plain_prog.rho", dir);
+    f = fopen(p, "w");
+    if (f) { fputs("fn main() -> i32 { return 0; }\n", f); fclose(f); }
+
+    char out[512];
+    int code = run_test(dir, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "file:") != NULL
+         && strstr(out, "plain_test.rho") != NULL
+         && strstr(out, "block:") != NULL
+         && strstr(out, "deep block") != NULL
+         && strstr(out, "2/2 passed") != NULL,
+         "expected the nested pickup: %s", out);
+}
+
+// ---- the caps ------------------------------------------------------------------------
+
+static void spin_fails_on_fuel(void) {
+    // an honest nonterminating test fails via the fuel budget (the
+    // wall-clock watchdog backs it up)
+    const char *d = fixture("spin.rho",
+        "test \"spins\" {\n"
+        "    let mut i = 0;\n"
+        "    while true { i = i + 1; }\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "FAIL block:") != NULL
+         && strstr(out, "instruction budget exhausted") != NULL,
+         "expected the fuel verdict: %s", out);
+}
+
+static void set_flag_refused_under_test(void) {
+    // --set is not a test flag: the headers own the parameters
+    static char dir[64], full[320];
+    snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d", ++seq);
+    char cmd[96];
+    snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
+    (void)system(cmd);
+    snprintf(full, sizeof full,
+             "./build/rho test %s --set k=v >%s/out.txt 2>&1; "
+             "echo $? >%s/code", dir, dir, dir);
+    (void)system(full);
+    int code = -1;
+    char cpath[160];
+    snprintf(cpath, sizeof cpath, "%s/code", dir);
+    FILE *cf = fopen(cpath, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code) != 1) code = -1;
+        fclose(cf);
+    }
+    t_eq_i64(code, 2);
+}
+
+static void blocks_not_run_under_run(void) {
+    // test blocks are checked in every mode but emitted only under
+    // the verb: `rho run` runs main alone; the failing block sleeps
+    static char dir[64], full[320];
+    snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d", ++seq);
+    char cmd[96];
+    snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
+    (void)system(cmd);
+    char p[160];
+    snprintf(p, sizeof p, "%s/prog.rho", dir);
+    FILE *f = fopen(p, "w");
+    if (f) {
+        fputs("fn main() -> i32 { return 5; }\n"
+              "\n"
+              "test \"would panic\" {\n"
+              "    panic(\"never under run\");\n"
+              "}\n", f);
+        fclose(f);
+    }
+    snprintf(full, sizeof full,
+             "./build/rho run %s/prog.rho >%s/out.txt 2>&1; "
+             "echo $? >%s/code", dir, dir, dir);
+    (void)system(full);
+    int code = -1;
+    char cpath[160];
+    snprintf(cpath, sizeof cpath, "%s/code", dir);
+    FILE *cf = fopen(cpath, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code) != 1) code = -1;
+        fclose(cf);
+    }
+    t_eq_i64(code, 5);   // main's own exit; the block never ran
+
+    // under the verb the same block fails honestly
+    char out[512];
+    code = run_test(dir, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "FAIL block:") != NULL
+         && strstr(out, "panic: never under run") != NULL,
+         "expected the block verdict under the verb: %s", out);
+}
+
+static void main_and_blocks_coexist(void) {
+    // a *_test.rho file with both fn main and blocks: one file case
+    // plus one block case, each its own program instance
+    const char *d = fixture("both_test.rho",
+        "// out: from main\n"
+        "fn main() -> i32 { printf(\"from main\\n\"); return 0; }\n"
+        "\n"
+        "test \"block\" { let z = 9; }\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "file:") != NULL && strstr(out, "both_test.rho") != NULL
+         && strstr(out, "block:") != NULL && strstr(out, "2/2 passed") != NULL,
+         "expected file+block cases: %s", out);
+}
+
+static void entry_wasm_validates(void) {
+    // the entry emission (emit_program_with_entry) has no build
+    // verb: dump it via RHO_TEST_DUMP_WASM and wasm-validate the
+    // binary (best-effort leg — the dev dep may be absent)
+    static char dir[64], full[512];
+    snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d", ++seq);
+    char cmd[128];
+    snprintf(cmd, sizeof cmd, "mkdir -p %s/wasm", dir);
+    (void)system(cmd);
+    char p[160];
+    snprintf(p, sizeof p, "%s/carry.rho", dir);
+    FILE *f = fopen(p, "w");
+    if (f) {
+        fputs("fn helper() -> i32 { return 3; }\n"
+              "static mut st: i32 = 0;\n"
+              "test \"validated\" {\n"
+              "    let mut g = fn (x: i32) -> i32 { return x * helper(); };\n"
+              "    st = g(4);\n"
+              "    if st != 12 { panic(\"bad\"); }\n"
+              "}\n", f);
+        fclose(f);
+    }
+    if (system("command -v wasm-validate >/dev/null 2>&1") != 0)
+        return;
+    snprintf(full, sizeof full,
+             "RHO_TEST_DUMP_WASM=%s/wasm ./build/rho test %s/carry.rho "
+             ">%s/out.txt 2>&1",
+             dir, dir, dir);
+    (void)system(full);
+    snprintf(full, sizeof full, "wasm-validate %s/wasm/*.wasm 2>/dev/null",
+             dir);
+    int bad = system(full);
+    t_eq_i64((i64)bad, 0);
+}
+
+static Test tests[] = {
+    { "file pass with out/set", file_pass },
+    { "file golden byte-exact", file_golden_byte_exact },
+    { "file exit pinned", file_exit_pinned },
+    { "file err golden (panic)", file_err_golden },
+    { "file compile fail reports diag", file_compile_fail_reports_diag },
+    { "expect fixture passes", expect_ok },
+    { "expect-but-compiles fails", expect_compiles_fails },
+    { "expect missing substring", expect_missing_substring },
+    { "blocks pass, white-box", blocks_pass_and_whitebox },
+    { "block panic fails", block_panic_fails },
+    { "block isolation (statics reset)", block_isolation },
+    { "blocks checked in every mode", block_checked_in_every_mode },
+    { "name-sorted + filter", sorted_and_filter },
+    { "zero match is honest", zero_match_is_honest },
+    { "directory pickup rules", dir_pickup_rules },
+    { "spin fails on fuel", spin_fails_on_fuel },
+    { "--set refused under test", set_flag_refused_under_test },
+    { "blocks not run under run", blocks_not_run_under_run },
+    { "main and blocks coexist", main_and_blocks_coexist },
+    { "entry wasm validates", entry_wasm_validates },
+    { NULL, NULL },
+};
+
+Suite testrun_suite(void) {
+    Suite su = { "testrun", tests };
+    return su;
+}

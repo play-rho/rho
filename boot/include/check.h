@@ -19,4 +19,9 @@ bool check_graph(ModGraph *g);
 bool check_graph_set(ModGraph *g, const char **names, const char **values,
                      usize nsets);
 
+// Test blocks (B8.2): the wrapper fn of a checked test decl — the
+// test verb's emission entry (NULL before the pass runs). The
+// wrapper is a synthesized unit fn over the test's body.
+Node *ck_test_fn_of(Node *test_decl);
+
 #endif // CHECK_H

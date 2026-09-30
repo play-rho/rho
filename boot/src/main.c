@@ -57,6 +57,9 @@ int cli_run(int argc, char **argv) {
             c.out = argv[++i];
         } else if (strcmp(a, "--set") == 0) {
             if (i + 1 >= argc) return refuse0("flag '--set' expects name=value");
+            if (strcmp(verb, "test") == 0)
+                return refuse0("'--set' is not a test flag "
+                               "(file-test headers carry their own // set:)");
             const char *v = argv[++i];
             const char *eq = strchr(v, '=');
             if (!eq || eq == v)

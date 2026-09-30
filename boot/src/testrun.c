@@ -1,0 +1,617 @@
+// testrun.c — the test runner (B8.2, spec §12): file tests and test
+// blocks under one verb.
+//
+//   file test  — a *_test.rho file is a program: fn main runs, exit
+//                0 passes; `// out:` lines pin stdout byte-for-byte,
+//                `// err:` lines pin stderr, `// exit:` pins the
+//                exit code, `// set:` feeds build parameters, and
+//                `// expect:` substrings make it a must-fail fixture
+//                (the compile fails and every substring renders).
+//   block test — a top-level `test "name" { … }`: its synthesized
+//                unit fn (the checker's wrapper) is the program's
+//                entry, judged by panic versus clean return.
+//
+// Every case runs in its own forked child (per-test isolation: a
+// fresh compile, fresh program instance, nothing leaks into the
+// process streams) under a hard wall-clock cap — the parent kills
+// the child on overrun. Collection is name-sorted; the trailing
+// [filter] word narrows by substring; zero matches exit 1 honestly.
+
+#include "driver.h"
+#include "diag.h"
+#include "rho.h"
+#include "wasm.h"
+#include "mods.h"
+#include "check.h"
+#include "emit.h"
+
+#include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dirent.h>
+#include <errno.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+
+#define CASE_CAP_S   20   // wall-clock seconds per case
+#define RUN_FUEL     ((u64)1 << 31)
+#define SINK_CAP     (256 * 1024)
+#define REASON_CAP   512
+
+typedef struct {
+    char *path;          // the file under test
+    char *name;          // display "file:<path>" / "block:<path>:<test>"
+    char *test_name;     // block cases: the raw quoted test name
+    char **sets;         // // set: pairs, flat key,value,key,value
+    usize nsets;
+    char **out_lines;    // // out: goldens (stdout, byte-for-byte)
+    usize nout;
+    char **err_lines;    // // err: goldens (stderr, byte-for-byte)
+    usize nerr;
+    char **expects;      // // expect: substrings (must-fail fixture)
+    usize nexpect;
+    long exit_code;      // // exit: (default 0)
+    bool is_block;
+} TCase;
+
+// ---- small helpers ----------------------------------------------------------------
+
+static char *dupn(const char *s, usize n) {
+    char *c = malloc(n + 1);
+    memcpy(c, s, n);
+    c[n] = 0;
+    return c;
+}
+
+static char *read_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0) {
+        fclose(f);
+        return NULL;
+    }
+    char *buf = malloc((usize)n + 1);
+    usize got = fread(buf, 1, (usize)n, f);
+    fclose(f);
+    buf[got] = 0;
+    return buf;
+}
+
+static void push_str(char ***arr, usize *n, const char *s, usize len) {
+    char *copy = dupn(s, len);
+    APUSH(*arr, copy);
+    (*n)++;
+}
+
+// The golden laws: `// out:` and `// err:` lines each end with a
+// newline in the real stream, so the goldens compare as the
+// concatenation of lines + '\n' each, byte-for-byte.
+static bool lines_match(const char *stream, char **lines, usize n) {
+    const char *p = stream;
+    for (usize i = 0; i < n; i++) {
+        usize want = strlen(lines[i]);
+        if (strncmp(p, lines[i], want) != 0) return false;
+        p += want;
+        if (*p != '\n') return false;
+        p++;
+    }
+    return *p == 0;
+}
+
+static void first_diag_line(const char *sink, char *out, usize cap) {
+    out[0] = 0;
+    if (!sink || !sink[0]) return;
+    snprintf(out, cap, "%s", sink);
+    char *nl = strchr(out, '\n');
+    if (nl) *nl = 0;
+}
+
+// ---- header parsing -----------------------------------------------------------------
+//
+// Headers are recognized on any line: `// out:`, `// exit:`,
+// `// set:`, `// expect:`, `// err:`; one optional space after the
+// colon is stripped (so `// out:` alone pins an empty line).
+
+static void parse_headers(const char *src, TCase *tc) {
+    const char *p = src;
+    while (*p) {
+        const char *eol = strchr(p, '\n');
+        if (!eol) eol = p + strlen(p);
+        usize len = (usize)(eol - p);
+        const char *body = NULL;
+        usize blen = 0;
+        static const struct {
+            const char *tag;
+            char which;
+        } tags[] = {
+            { "// out:",    'o' },
+            { "// exit:",   'x' },
+            { "// set:",    's' },
+            { "// expect:", 'e' },
+            { "// err:",    'r' },
+        };
+        for (usize t = 0; t < 5 && !body; t++) {
+            usize tl = strlen(tags[t].tag);
+            if (len >= tl && memcmp(p, tags[t].tag, tl) == 0) {
+                body = p + tl;
+                blen = len - tl;
+                if (blen > 0 && body[0] == ' ') {
+                    body++;
+                    blen--;
+                }
+                // tolerate a trailing \r (normalized sources are \n)
+                while (blen > 0 && body[blen - 1] == '\r') blen--;
+                if (tags[t].which == 'x') {
+                    tc->exit_code = strtol(body, NULL, 10);
+                } else if (tags[t].which == 's') {
+                    const char *eq = memchr(body, '=', blen);
+                    if (eq) {
+                        char *k = dupn(body, (usize)(eq - body));
+                        char *v = dupn(eq + 1,
+                                       blen - (usize)(eq - body) - 1);
+                        APUSH(tc->sets, k);
+                        APUSH(tc->sets, v);
+                        tc->nsets++;   // pairs, not strings
+                    }
+                } else if (tags[t].which == 'e') {
+                    push_str(&tc->expects, &tc->nexpect, body, blen);
+                }
+                // 'o' / 'r' handled below (need the line kept)
+                if (tags[t].which == 'o') {
+                    push_str(&tc->out_lines, &tc->nout, body, blen);
+                } else if (tags[t].which == 'r') {
+                    push_str(&tc->err_lines, &tc->nerr, body, blen);
+                }
+            }
+        }
+        (void)body; (void)blen;
+        if (!*eol) break;
+        p = eol + 1;
+    }
+}
+
+// ---- collection ---------------------------------------------------------------------
+
+// A cheap textual pre-scan for block tests; the parser is the
+// authority in the child (an unknown name fails honestly).
+static bool has_test_blocks(const char *src) {
+    const char *p = src;
+    while ((p = strstr(p, "test \"")) != NULL) {
+        bool boundary = p == src || p[-1] == '\n' || p[-1] == ' '
+                        || p[-1] == '\t';
+        if (boundary) return true;
+        p += 6;
+    }
+    return false;
+}
+
+static void collect_file(const char *path, TCase **cases, usize *n,
+                         const char *filter) {
+    char *src = read_file(path);
+    if (!src) return;
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    usize bl = strlen(base);
+
+    bool is_test_file = bl > 9
+                        && memcmp(base + bl - 9, "_test.rho", 9) == 0;
+    if (is_test_file) {
+        TCase tc;
+        memset(&tc, 0, sizeof tc);
+        tc.path = strdup(path);
+        tc.exit_code = 0;
+        tc.name = malloc(6 + strlen(path) + 1);
+        sprintf(tc.name, "file:%s", path);
+        parse_headers(src, &tc);
+        if (!filter || strstr(tc.name, filter)) {
+            APUSH(*cases, tc);
+            (*n)++;
+        }
+    }
+
+    if (has_test_blocks(src)) {
+        const char *p = src;
+        while ((p = strstr(p, "test \"")) != NULL) {
+            bool boundary = p == src || p[-1] == '\n' || p[-1] == ' '
+                            || p[-1] == '\t';
+            if (!boundary) {
+                p += 6;
+                continue;
+            }
+            const char *nm = p + 6;
+            const char *end = strchr(nm, '"');
+            if (!end) break;
+            usize tl = (usize)(end - nm);
+            TCase tc;
+            memset(&tc, 0, sizeof tc);
+            tc.path = strdup(path);
+            tc.is_block = true;
+            tc.exit_code = 0;
+            tc.test_name = dupn(nm, tl);
+            tc.name = malloc(7 + strlen(path) + 1 + tl + 2);
+            sprintf(tc.name, "block:%s:%.*s", path, (int)tl, nm);
+            if (!filter || strstr(tc.name, filter)) {
+                APUSH(*cases, tc);
+                (*n)++;
+            }
+            p = end;
+        }
+    }
+    free(src);
+}
+
+static void collect_path(const char *path, TCase **cases, usize *n,
+                         const char *filter) {
+    struct stat st;
+    if (lstat(path, &st) != 0) {
+        diag_say("rho test: cannot read '%s': %s", path,
+                 strerror(errno));
+        return;
+    }
+    if (S_ISDIR(st.st_mode)) {
+        DIR *d = opendir(path);
+        if (!d) return;
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (e->d_name[0] == '.') continue;
+            usize plen = strlen(path) + strlen(e->d_name) + 2;
+            char *sub = malloc(plen);
+            snprintf(sub, plen, "%s/%s", path, e->d_name);
+            collect_path(sub, cases, n, filter);
+            free(sub);
+        }
+        closedir(d);
+        return;
+    }
+    if (!S_ISREG(st.st_mode)) return;
+    usize l = strlen(path);
+    if (l > 4 && memcmp(path + l - 4, ".rho", 4) == 0)
+        collect_file(path, cases, n, filter);
+}
+
+static int case_cmp(const void *a, const void *b) {
+    const TCase *x = a, *y = b;
+    return strcmp(x->name, y->name);
+}
+
+// ---- case execution (the child side) -------------------------------------------------
+
+// Verdict wire: one line "OK" or "NO <reason>" to the pipe.
+static void verdict_write(int fd, bool ok, const char *reason) {
+    char line[REASON_CAP + 8];
+    int n;
+    if (ok) {
+        n = snprintf(line, sizeof line, "OK\n");
+    } else {
+        // the verdict stays one line: newlines render as \n
+        char flat[REASON_CAP];
+        usize w = 0;
+        const char *r = reason ? reason : "failed";
+        for (; *r && w + 2 < sizeof flat; r++) {
+            if (*r == '\n') {
+                flat[w++] = '\\';
+                flat[w++] = 'n';
+            } else if (*r == '\r') {
+                continue;
+            } else {
+                flat[w++] = *r;
+            }
+        }
+        flat[w] = 0;
+        n = snprintf(line, sizeof line, "NO %s\n", flat);
+    }
+    (void)write(fd, line, (usize)n);
+}
+
+// The compile shared by every case kind. `sink` captures the
+// rendered diagnostics (the must-fail substrings anchor on them).
+static WModule *compile_case(const char *path, char **sets, usize nsets,
+                             char *sink) {
+    diag_reset();
+    diag_set_sink(sink, SINK_CAP);
+    ModGraph *g = mods_load(path);
+    if (!g->ok) return NULL;
+    const char **names = NULL, **values = NULL;
+    for (usize i = 0; i < nsets; i++) {
+        const char *kv[2];
+        kv[0] = sets[i * 2];
+        kv[1] = sets[i * 2 + 1];
+        APUSH(names, kv[0]);
+        APUSH(values, kv[1]);
+    }
+    if (!check_graph_set(g, names, values, nsets)) return NULL;
+    return emit_program(g);
+}
+
+static void run_case_child(const TCase *tc, int vfd) {
+    char *sink = malloc(SINK_CAP);
+    sink[0] = 0;
+
+    // must-fail fixtures: the compile fails and every substring
+    // renders. Nothing runs.
+    if (tc->nexpect > 0) {
+        WModule *m = compile_case(tc->path, tc->sets, tc->nsets, sink);
+        if (m) {
+            verdict_write(vfd, false, "compiled but `// expect:` "
+                                    "marks a must-fail fixture");
+            _exit(1);
+        }
+        for (usize i = 0; i < tc->nexpect; i++) {
+            if (!strstr(sink, tc->expects[i])) {
+                char why[REASON_CAP];
+                snprintf(why, sizeof why,
+                         "expected substring missing: '%s'",
+                         tc->expects[i]);
+                verdict_write(vfd, false, why);
+                _exit(1);
+            }
+        }
+        verdict_write(vfd, true, NULL);
+        _exit(0);
+    }
+
+    // block cases: the test's wrapper fn is the program entry
+    if (tc->is_block) {
+        diag_reset();
+        diag_set_sink(sink, SINK_CAP);
+        ModGraph *g = mods_load(tc->path);
+        Node *test_decl = NULL;
+        if (g->ok) {
+            for (usize di = 0; di < ALEN(g->root->pf->decls); di++) {
+                Node *d = g->root->pf->decls[di];
+                if (d->kind != ND_TEST) continue;
+                if (d->u.test_.len == strlen(tc->test_name)
+                    && memcmp(d->u.test_.name, tc->test_name,
+                              d->u.test_.len) == 0)
+                    test_decl = d;
+            }
+        }
+        if (!test_decl) {
+            char why[REASON_CAP];
+            snprintf(why, sizeof why,
+                     "test block '%s' not found", tc->test_name);
+            verdict_write(vfd, false, why);
+            _exit(1);
+        }
+        if (!check_graph_set(g, NULL, NULL, 0)) {
+            char why[REASON_CAP];
+            first_diag_line(sink, why, sizeof why);
+            verdict_write(vfd, false,
+                          why[0] ? why : "check failed");
+            _exit(1);
+        }
+        Node *wrap = ck_test_fn_of(test_decl);
+        if (!wrap) {
+            verdict_write(vfd, false, "no wrapper for the test block");
+            _exit(1);
+        }
+        WModule *m = emit_program_with_entry(g, wrap);
+        if (!m) {
+            char why[REASON_CAP];
+            first_diag_line(sink, why, sizeof why);
+            verdict_write(vfd, false,
+                          why[0] ? why : "emit failed");
+            _exit(1);
+        }
+        WBuf *bin = wasm_write(m);
+        // debug leg: RHO_TEST_DUMP_WASM=<dir> writes the entry
+        // program's binary (the battery's wasm-validate run needs
+        // it — this emission path has no build verb)
+        const char *dumpd = getenv("RHO_TEST_DUMP_WASM");
+        if (dumpd) {
+            char dp[512];
+            snprintf(dp, sizeof dp, "%s/%d.wasm", dumpd,
+                     (int)getpid());
+            FILE *df = fopen(dp, "wb");
+            if (df) {
+                fwrite(bin->buf, 1, bin->len, df);
+                fclose(df);
+            }
+        }
+        WModule *ld = wasm_load(bin->buf, bin->len);
+        if (!ld) {
+            char why[REASON_CAP];
+            first_diag_line(sink, why, sizeof why);
+            verdict_write(vfd, false,
+                          why[0] ? why : "module reload failed");
+            _exit(1);
+        }
+        char *o1, *o2;
+        usize l1, l2;
+        int code;
+        bool ok = wasm_run_capture(ld, "_start", RUN_FUEL, &o1, &l1,
+                                   &o2, &l2, &code);
+        if (!ok) {
+            // a trap never reaches a defined stop (fuel cap,
+            // unreachable): the trap diag renders into the sink
+            char why[REASON_CAP];
+            first_diag_line(sink, why, sizeof why);
+            verdict_write(vfd, false,
+                          why[0] ? why : "trapped (no defined stop)");
+            _exit(1);
+        }
+        if (code != 0) {
+            char why[REASON_CAP];
+            first_diag_line(o2, why, sizeof why);
+            if (!why[0])
+                snprintf(why, sizeof why,
+                         "panicked (exit %d)", code);
+            verdict_write(vfd, false, why);
+            _exit(1);
+        }
+        verdict_write(vfd, true, NULL);
+        _exit(0);
+    }
+
+    // file cases: compile, run, judge exit + goldens
+    {
+        WModule *m = compile_case(tc->path, tc->sets, tc->nsets, sink);
+        if (!m) {
+            char why[REASON_CAP];
+            first_diag_line(sink, why, sizeof why);
+            verdict_write(vfd, false,
+                          why[0] ? why : "compile failed");
+            _exit(1);
+        }
+        WBuf *bin = wasm_write(m);
+        WModule *ld = wasm_load(bin->buf, bin->len);
+        if (!ld) {
+            verdict_write(vfd, false, "module reload failed");
+            _exit(1);
+        }
+        char *o1 = NULL, *o2 = NULL;
+        usize l1 = 0, l2 = 0;
+        int code = -1;
+        bool ok = wasm_run_capture(ld, "_start", RUN_FUEL, &o1, &l1,
+                                   &o2, &l2, &code);
+        char why[REASON_CAP];
+        if (!ok) {
+            first_diag_line(sink, why, sizeof why);
+            verdict_write(vfd, false,
+                          why[0] ? why : "trapped (no defined stop)");
+            _exit(1);
+        }
+        if (code != tc->exit_code) {
+            snprintf(why, sizeof why, "exit %d want %ld", code,
+                     tc->exit_code);
+            verdict_write(vfd, false, why);
+            _exit(1);
+        }
+        if (tc->nout > 0 && !lines_match(o1, tc->out_lines, tc->nout)) {
+            snprintf(why, sizeof why,
+                     "stdout golden mismatch: got '%.*s'",
+                     (int)(l1 > 120 ? 120 : l1), o1);
+            verdict_write(vfd, false, why);
+            _exit(1);
+        }
+        if (tc->nerr > 0 && !lines_match(o2, tc->err_lines, tc->nerr)) {
+            snprintf(why, sizeof why,
+                     "stderr golden mismatch: got '%.*s'",
+                     (int)(l2 > 120 ? 120 : l2), o2);
+            verdict_write(vfd, false, why);
+            _exit(1);
+        }
+        verdict_write(vfd, true, NULL);
+        _exit(0);
+    }
+}
+
+// ---- the parent side ------------------------------------------------------------------
+
+static double now_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+// Run one case in a forked child under the wall cap. Returns 0 on
+// pass; fills `why` on failure.
+static int run_case_forked(const TCase *tc, char *why, usize cap) {
+    fflush(stdout);
+    fflush(stderr);
+    int pfd[2];
+    if (pipe(pfd) != 0) {
+        snprintf(why, cap, "pipe failed");
+        return 1;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        snprintf(why, cap, "fork failed");
+        return 1;
+    }
+    if (pid == 0) {
+        close(pfd[0]);
+        run_case_child(tc, pfd[1]);
+        _exit(1);   // unreachable
+    }
+    close(pfd[1]);
+
+    double deadline = now_s() + CASE_CAP_S;
+    int st = 0;
+    bool timed_out = false;
+    for (;;) {
+        pid_t w = waitpid(pid, &st, WNOHANG);
+        if (w == pid) break;
+        if (w < 0) break;
+        if (now_s() > deadline) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &st, 0);
+            timed_out = true;
+            break;
+        }
+        usleep(10000);
+    }
+
+    char line[REASON_CAP + 8];
+    ssize_t got = read(pfd[0], line, sizeof line - 1);
+    close(pfd[0]);
+    line[got > 0 ? got : 0] = 0;
+    if (timed_out) {
+        snprintf(why, cap, "time cap exceeded (%ds)", CASE_CAP_S);
+        return 1;
+    }
+    if (WIFSIGNALED(st)) {
+        snprintf(why, cap, "crashed (signal %d)", WTERMSIG(st));
+        return 1;
+    }
+    if (got <= 0 || line[0] != 'O' || line[1] != 'K') {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        const char *reason = line[0] == 'N' && line[1] == 'O'
+                             ? line + 3 : line;
+        if (!reason[0]) reason = "no verdict from the case";
+        snprintf(why, cap, "%s", reason);
+        return 1;
+    }
+    return 0;
+}
+
+// ---- the verb -------------------------------------------------------------------------
+
+int drv_test(const Cli *c) {
+    TCase *cases = NULL;
+    usize n = 0;
+    const char *filter = NULL;
+    usize npaths = ALEN(c->paths);
+    if (npaths > 1) {
+        // the trailing [filter] word: not a path shape (no '/',
+        // not a .rho file). A lone input is always a path.
+        const char *last = c->paths[npaths - 1];
+        usize ll = strlen(last);
+        if (!strchr(last, '/')
+            && !(ll > 4 && memcmp(last + ll - 4, ".rho", 4) == 0)) {
+            filter = last;
+            npaths--;
+        }
+    }
+    for (usize i = 0; i < npaths; i++)
+        collect_path(c->paths[i], &cases, &n, filter);
+    if (n > 1) qsort(cases, n, sizeof *cases, case_cmp);
+
+    if (n == 0) {
+        diag_say("rho test: no tests matched");
+        return 1;
+    }
+
+    usize failed = 0;
+    for (usize i = 0; i < n; i++) {
+        char why[REASON_CAP + 8];
+        if (run_case_forked(&cases[i], why, sizeof why) == 0) {
+            printf("ok   %s\n", cases[i].name);
+        } else {
+            failed++;
+            printf("FAIL %s: %s\n", cases[i].name, why);
+            fflush(stdout);
+        }
+    }
+    printf("%zu/%zu passed\n", n - failed, n);
+    return failed ? 1 : 0;
+}

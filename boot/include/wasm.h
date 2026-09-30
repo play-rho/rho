@@ -160,5 +160,10 @@ WModule *wasm_load(const u8 *bytes, usize len);
 // (named diagnostic recorded). `fuel` caps total instructions.
 bool wasm_run(WModule *m, const char *export_name, const u64 *args,
               usize nargs, u64 fuel, WRun *out);
+// The test runner's isolation: fds 1/2 append to returned buffers
+// (caller frees) instead of the process streams; exit -1 -> 0.
+bool wasm_run_capture(WModule *m, const char *export_name, u64 fuel,
+                      char **out1, usize *len1,
+                      char **out2, usize *len2, int *exit_code);
 
 #endif // WASM_H

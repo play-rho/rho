@@ -15,6 +15,8 @@
 #include "emit_i.h"
 #include "diag.h"
 
+WModule *emit_program_with_entry(ModGraph *g, Node *entry);
+
 int emit_lane_bytes(ValType v);   // emit_enum.c
 
 // ---- emit helpers ------------------------------------------------------------------
@@ -1858,6 +1860,13 @@ static u32 emit_fn(Em *em, Node *fn) {
 // ---- the program ------------------------------------------------------------------------------
 
 WModule *emit_program(ModGraph *g) {
+    return emit_program_with_entry(g, NULL);
+}
+
+// `entry` (the test verb, B8.2): a checked unit fn — the test
+// wrapper — that becomes _start's callee instead of main. main (if
+// present) still emits (a test may call it); nothing else differs.
+WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     Em em;
     memset(&em, 0, sizeof em);
     em.g = g;
@@ -1988,6 +1997,7 @@ WModule *emit_program(ModGraph *g) {
             }
         }
         if (main_fn2) emit_closure_scan_into(&em, main_fn2);
+        if (entry) emit_closure_scan_into(&em, entry);
         // monomorphized generic fns (B7.5): their closures join the
         // same region, in instantiation order
         {
@@ -2122,7 +2132,15 @@ WModule *emit_program(ModGraph *g) {
             main_fn = d;
     }
     u32 main_idx = UINT32_MAX;
-    if (main_fn) {
+    if (entry) {
+        if (main_fn) {
+            em.cur_mod = g->root;
+            emit_fn(&em, main_fn);
+        }
+        em.cur_mod = g->root;
+        main_idx = emit_fn(&em, entry);
+        main_fn = entry;   // _start's shape: unit callee, exit 0
+    } else if (main_fn) {
         em.cur_mod = g->root;
         main_idx = emit_fn(&em, main_fn);
     }
