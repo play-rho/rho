@@ -108,6 +108,27 @@ cap 60 python3 tools/conformance.py > /tmp/gate-map.log \
     || { tail -4 /tmp/gate-map.log; fail "empty conformance rows"; }
 grep -q "no empty rows" /tmp/gate-map.log || fail "map summary"
 
+# ---- 8: dump determinism (H0.1) ------------------------------------------------------
+leg 8 "dump determinism (tokens + types)"
+cap 300 sh -c '
+bad=0
+for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
+         tests/modsys/*_test.rho tests/eq/*_test.rho \
+         tests/print/*_test.rho tests/params/*_test.rho \
+         tests/std/*_test.rho; do
+    ./build/rho check "$f" --dump-tokens > /tmp/gate-d1.tok 2>/dev/null \
+        || { echo "tokens refuse: $f"; bad=1; continue; }
+    ./build/rho check "$f" --dump-tokens > /tmp/gate-d2.tok 2>/dev/null
+    cmp -s /tmp/gate-d1.tok /tmp/gate-d2.tok \
+        || { echo "tokens drift: $f"; bad=1; }
+    ./build/rho check "$f" --dump-types > /tmp/gate-d1.ty 2>/dev/null \
+        || { echo "types refuse: $f"; bad=1; continue; }
+    ./build/rho check "$f" --dump-types > /tmp/gate-d2.ty 2>/dev/null
+    cmp -s /tmp/gate-d1.ty /tmp/gate-d2.ty \
+        || { echo "types drift: $f"; bad=1; }
+done
+exit $bad' || fail "dump determinism"
+
 echo
 echo "GATE GREEN: selftest + suites + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map"
+$count validated binaries + wasmtime corpus + full map + dump determinism"

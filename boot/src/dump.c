@@ -4,6 +4,8 @@
 // format is stable under formatting-only changes.
 
 #include "parse.h"
+#include "mods.h"
+#include "check_i.h"
 
 #include <stdarg.h>
 
@@ -457,5 +459,234 @@ const char *dump_file(ParsedFile *pf) {
     o_fmt(&o, "file %s\n", pf->fname);
     for (usize i = 0; i < ALEN(pf->decls); i++)
         dump_node(&o, pf->decls[i], 1);
+    return o.buf ? o.buf : "";
+}
+
+// ---- --dump-tokens (H0.1) --------------------------------------------------------------
+
+// one token per line: the kind name (tok_str), then the payload —
+// ident names as-is, ints in decimal, floats as exact hex bit
+// patterns, strings length-prefixed with escaped bytes. Bytes, not
+// spellings: 0x10 and 16 print the same, as the parity target is
+// the VALUE stream.
+const char *dump_tokens(const char *fname, const char *norm) {
+    Token *toks = NULL;
+    Comment *comments = NULL;
+    if (!lex(fname, norm, &toks, &comments)) return NULL;
+    Out o = {0};
+    o_fmt(&o, "file %s\n", fname);
+    for (usize i = 0; toks[i].kind != T_EOF; i++) {
+        Token *t = &toks[i];
+        switch (t->kind) {
+        case T_IDENT:
+            o_fmt(&o, "ident %s\n", sym_str(t->ident));
+            break;
+        case T_INT:
+            o_fmt(&o, "int %llu\n", (unsigned long long)t->ival);
+            break;
+        case T_FLOAT: {
+            u64 bits;
+            memcpy(&bits, &t->fval, 8);
+            o_fmt(&o, "float 0x%016llx\n", (unsigned long long)bits);
+            break;
+        }
+        case T_STRING: {
+            o_fmt(&o, "string %zu ", t->slen);
+            for (usize k = 0; k < t->slen; k++) {
+                u8 c = (u8)t->sval[k];
+                if (c == '"' || c == '\\')
+                    o_fmt(&o, "\\%c", c);
+                else if (c >= 0x20 && c < 0x7F)
+                    o_put(&o, (const char *)&c, 1);
+                else
+                    o_fmt(&o, "\\x%02x", c);
+            }
+            o_str(&o, "\n");
+            break;
+        }
+        default:
+            o_fmt(&o, "%s\n", tok_str(t->kind));
+            break;
+        }
+    }
+    o_str(&o, "eof\n");
+    return o.buf ? o.buf : "";
+}
+
+// ---- --dump-types (H0.1) ---------------------------------------------------------------
+
+// The post-check type map, one line per declaration and binder in
+// source order: resolved signatures, aggregate shapes, impl
+// targets, and every param/let inside bodies (closures included).
+// The checker must have run over the graph first; sems carry the
+// types. Byte-parity target for the self-hosted checker (H1.7).
+static void types_binder(Out *o, const char *kind, Sym name, Ty *t, int d) {
+    o_fmt(o, "%*s%s %s: %s\n", d * 2, "", kind, sym_str(name),
+          t ? ty_fmt(t) : "<inferred>");
+}
+
+static void types_stmts(Out *o, Node *n, int d);
+
+static void types_fn_body(Out *o, Node *fn, int d) {
+    for (usize i = 0; i < ALEN(fn->u.fn.params); i++)
+        types_binder(o, "param", fn->u.fn.params[i].name,
+                     fn->u.fn.params[i].ty, d);
+    if (fn->u.fn.body) types_stmts(o, fn->u.fn.body, d);
+}
+
+static void types_stmts(Out *o, Node *n, int d) {
+    if (!n) return;
+    switch (n->kind) {
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
+            types_stmts(o, n->u.block.stmts[i], d);
+        break;
+    case ND_LET:
+        types_binder(o, "let", n->u.let_.name,
+                     n->u.let_.ty ? n->u.let_.ty
+                     : sem_of(n) ? sem_of(n)->ty : NULL, d);
+        break;
+    case ND_IF:
+        types_stmts(o, n->u.if_.then_blk, d);
+        types_stmts(o, n->u.if_.else_blk, d);
+        break;
+    case ND_WHILE:
+    case ND_LOOP:
+        types_stmts(o, n->u.loop_.body, d);
+        break;
+    case ND_MATCH:
+        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+            Node *a = n->u.match_.arms[i];
+            types_stmts(o, a->u.arm.body, d);
+        }
+        break;
+    case ND_DEFER:
+        types_stmts(o, n->u.expr1, d);
+        break;
+    case ND_CLOSURE:
+        types_fn_body(o, n, d);
+        break;
+    default:
+        break;
+    }
+}
+
+static void types_decl(Out *o, Node *n) {
+    switch (n->kind) {
+    case ND_FN: {
+        o_str(o, "fn ");
+        if (n->u.fn.owner.id) o_fmt(o, "%s.", sym_str(n->u.fn.owner));
+        o_fmt(o, "%s", sym_str(n->u.fn.name));
+        if (ALEN(n->u.fn.gparams)) {
+            o_str(o, " [");
+            for (usize i = 0; i < ALEN(n->u.fn.gparams); i++)
+                o_fmt(o, "%s%s", i ? ", " : "",
+                      sym_str(n->u.fn.gparams[i].name));
+            o_str(o, "]");
+        }
+        o_str(o, " (");
+        for (usize i = 0; i < ALEN(n->u.fn.params); i++)
+            o_fmt(o, "%s%s: %s", i ? ", " : "",
+                  sym_str(n->u.fn.params[i].name),
+                  n->u.fn.params[i].ty
+                  ? ty_fmt(n->u.fn.params[i].ty) : "self");
+        o_fmt(o, ") -> %s\n", n->u.fn.ret ? ty_fmt(n->u.fn.ret) : "()");
+        types_fn_body(o, n, 1);
+        break;
+    }
+    case ND_STRUCT: {
+        o_fmt(o, "struct %s", sym_str(n->u.struct_.name));
+        if (ALEN(n->u.struct_.gparams)) {
+            o_str(o, " [");
+            for (usize i = 0; i < ALEN(n->u.struct_.gparams); i++)
+                o_fmt(o, "%s%s", i ? ", " : "",
+                      sym_str(n->u.struct_.gparams[i].name));
+            o_str(o, "]");
+        }
+        o_str(o, " { ");
+        for (usize i = 0; i < ALEN(n->u.struct_.fields); i++)
+            o_fmt(o, "%s%s: %s", i ? ", " : "",
+                  sym_str(n->u.struct_.fields[i].name),
+                  ty_fmt(n->u.struct_.fields[i].ty));
+        o_str(o, " }\n");
+        break;
+    }
+    case ND_ENUM: {
+        o_fmt(o, "enum %s { ", sym_str(n->u.enum_.name));
+        for (usize i = 0; i < ALEN(n->u.enum_.variants); i++) {
+            VariantDef *v = &n->u.enum_.variants[i];
+            if (i) o_str(o, ", ");
+            o_fmt(o, "%s", sym_str(v->name));
+            if (v->form == 1) {
+                o_str(o, "(");
+                for (usize k = 0; k < ALEN(v->tuple_tys); k++)
+                    o_fmt(o, "%s%s", k ? ", " : "",
+                          ty_fmt(v->tuple_tys[k]));
+                o_str(o, ")");
+            } else if (v->form == 2) {
+                o_str(o, " { ");
+                for (usize k = 0; k < ALEN(v->fields); k++)
+                    o_fmt(o, "%s%s: %s", k ? ", " : "",
+                          sym_str(v->fields[k].name),
+                          ty_fmt(v->fields[k].ty));
+                o_str(o, " }");
+            }
+        }
+        o_str(o, " }\n");
+        break;
+    }
+    case ND_TRAIT: {
+        o_fmt(o, "trait %s { ", sym_str(n->u.trait_.name));
+        for (usize i = 0; i < ALEN(n->u.trait_.members); i++)
+            o_fmt(o, "%s%s", i ? " " : "",
+                  sym_str(n->u.trait_.members[i]->u.fn.name));
+        o_str(o, " }\n");
+        break;
+    }
+    case ND_IMPL: {
+        o_fmt(o, "impl for %s", sym_str(n->u.impl_.target));
+        if (ALEN(n->u.impl_.targs)) {
+            o_str(o, " [");
+            for (usize i = 0; i < ALEN(n->u.impl_.targs); i++)
+                o_fmt(o, "%s%s", i ? ", " : "",
+                      sym_str(n->u.impl_.targs[i]));
+            o_str(o, "]");
+        }
+        o_str(o, "\n");
+        for (usize i = 0; i < ALEN(n->u.impl_.methods); i++) {
+            o_str(o, "  ");
+            types_decl(o, n->u.impl_.methods[i]);
+        }
+        break;
+    }
+    case ND_CONST:
+    case ND_STATIC:
+        o_fmt(o, "%s %s: %s\n", n->kind == ND_CONST ? "const" : "static",
+              sym_str(n->u.konst.name),
+              n->u.konst.ty ? ty_fmt(n->u.konst.ty) : "<inferred>");
+        break;
+    case ND_TEST:
+        o_fmt(o, "test \"%.*s\"\n", (int)n->u.test_.len,
+              n->u.test_.name);
+        break;
+    case ND_USE:
+        o_str(o, "use ");
+        for (usize i = 0; i < ALEN(n->u.use_.segs); i++)
+            o_fmt(o, "%s%s", i ? "." : "", sym_str(n->u.use_.segs[i]));
+        o_str(o, "\n");
+        break;
+    default:
+        break;
+    }
+}
+
+const char *dump_types(ModGraph *g) {
+    Out o = {0};
+    for (usize m = 0; m < ALEN(g->modules); m++) {
+        Module *mod = g->modules[m];
+        o_fmt(&o, "module %s\n", mod->path);
+        for (usize i = 0; i < ALEN(mod->pf->decls); i++)
+            types_decl(&o, mod->pf->decls[i]);
+    }
     return o.buf ? o.buf : "";
 }

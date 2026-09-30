@@ -58,6 +58,11 @@ struct ModGraph {
 // `ok` is false when any did.
 ModGraph *mods_load(const char *entry_path);
 
+// The --dump-types post-check type map over a loaded, checked
+// graph (dump.c, H0.1): modules in BFS order, declarations and
+// binders in source order.
+const char *dump_types(ModGraph *g);
+
 // The reserved std/ directory, resolved against the compiler
 // executable (deterministic — never the environment).
 const char *mods_std_dir(void);

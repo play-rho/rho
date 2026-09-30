@@ -119,6 +119,18 @@ int drv_run(const Cli *c) {
 }
 
 int drv_check(const Cli *c) {
+    if (c->flag_tokens) {
+        const char *path = c->paths[0];
+        char *raw = load_source(path);
+        if (!raw) return 2;
+        char *norm = lex_normalize(raw);
+        if (!norm) return 2;
+        diag_register_file(path, norm);
+        const char *dump = dump_tokens(path, norm);
+        if (!dump) return 1;
+        fputs(dump, stdout);
+        return diag_errors() == 0 ? 0 : 1;
+    }
     if (c->flag_ast) {
         ParsedFile *pf = parse_path(c);
         if (!pf) return diag_usage_hit() ? 2 : 1;
@@ -142,6 +154,10 @@ int drv_check(const Cli *c) {
     }
     if (!check_graph_set(g, names, values, ALEN(c->sets))) {
         return diag_usage_hit() ? 2 : 1;
+    }
+    if (c->flag_types) {
+        const char *dump = dump_types(g);
+        fputs(dump, stdout);
     }
     return 0;
 }

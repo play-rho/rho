@@ -23,6 +23,9 @@ ParsedFile *parse_file(const char *fname, const char *norm_text);
 
 // The deterministic --dump-ast text for a parsed file (dump.c).
 const char *dump_file(ParsedFile *pf);
+// The --dump-tokens token stream (H0.1): one token per line over
+// normalized text. NULL when the lexer refused.
+const char *dump_tokens(const char *fname, const char *norm);
 
 // Expression entry points exposed for tests and the checker.
 Node *parse_expr_string(const char *fname, const char *norm_text, bool *ok);
