@@ -1133,6 +1133,25 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (H1.7 slice 2 — the §17 value laws + calls/methods/
+  fields): blocks carry their tail's type (statements discard
+  tails, the unit law — unit is unbindable); if-expressions unify
+  their arms with diverging arms exempt (both-diverging yields the
+  never type); the fn ret law via the conservative definite-exit
+  walker (return, both-branch ifs, break-free loops; while never);
+  calls resolve exact-match-unique over the module + prelude
+  overload sets with per-candidate literal adaptation (fn-value
+  and local-fn calls typed from their fn type; variadic rests
+  pass through); methods dispatch owner-named candidates with the
+  len() builtin intercept; fields type through struct declarations
+  (module.const through the field shape rides the H1.6 qualified
+  ladder); index/slice/slice-literals; ? unwraps Option/Result;
+  struct literals enforce the zero-safe field law. Receiver nodes
+  ride lhs (Method/Field/Index/Slice), the operand expr1 (Unary/Q/
+  As/Panic) — the field map now pinned by use. expr17,
+  calls_and_variants (its variant-ctor half rides the patterns
+  slice), methods_fields rows all green (74/74).
+
 - 2026-10-01 (H1.7 slice 1 — scopes + the expression core): the
   check package grows its checking state (cur_mod, the flat LIFO
   scope stack with the no-shadowing law, first-error bailing) and

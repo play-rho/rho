@@ -1815,3 +1815,54 @@ test "the as conversion matrix" {
     Result.Err(e) => { assert(str_contains(e, "'as' cannot convert")); },
   }
 }
+
+// ---- H1.7 slice 2: the §17 value laws, calls, methods, fields ---------------------------
+
+test "blocks carry values; arms unify; bodies return or diverge" {
+  match check.check_src("fn f() -> i32 { { 1 } }\nfn g() -> i32 { let x = 1; x + 1 }\nfn h(c: bool) -> i32 { if c { 1 } else { panic(\"no\") } }\nfn main() { return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn h(c: bool) -> i32 { if c { 1 } else { \"s\" } }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "arms must unify")); },
+  }
+  match check.check_src("fn f(c: bool) -> i32 { if c { return 1; } }\nfn main() { return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "must return 'i32'")); },
+  }
+  match check.check_src("fn f() -> i32 { loop { return 5; } }\nfn main() { return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn u() { return; }\nfn main() { let x = u(); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "unit cannot be bound")); },
+  }
+}
+
+test "calls resolve overloads exactly and uniquely" {
+  match check.check_src("fn f(x: i32) -> i32 { return x; }\nfn f(x: string) -> string { return x; }\nfn main() { let a = f(1); let b = f(\"s\"); return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn f(x: i32) -> i32 { return x; }\nfn main() { let a = f(true); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "no overload of 'f' matches")); },
+  }
+}
+
+test "methods and fields type through struct references" {
+  match check.check_src("struct Pt { x: i32, y: i32 }\nfn Pt.get(self) -> i32 { return self.x; }\nfn Pt.sum(self, z: i32) -> i32 { return self.x + self.y + z; }\nfn main() { let p = Pt { x: 1, y: 2 }; let a = p.get(); let b = p.sum(3); let c = p.x + p.y; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; let c = p.z; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "no field 'z'")); },
+  }
+  match check.check_src("struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; p.zap(); return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "no method 'zap'")); },
+  }
+}
