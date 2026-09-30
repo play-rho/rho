@@ -1,0 +1,273 @@
+// spec: TODO S1.5 — std.wasm: LEB128 laws, exact float bit
+// patterns, module encode/decode round-trips (byte-identical),
+// and the boot-serializer fixture (decode(re-encode) == the
+// boot bytes)
+// exit: 0
+// out: uleb=true sleb=true rd=true
+// out: bits=true
+// out: self=true
+// out: boot=true nfuncs=60 mem=2 imports=5 names=true
+// out: refuse=true
+use std.collections.Vec;
+use std.io;
+use std.wasm;
+use std.wasm.Data;
+use std.wasm.Elem;
+use std.wasm.Export;
+use std.wasm.Func;
+use std.wasm.FuncType;
+use std.wasm.Global;
+use std.wasm.Import;
+use std.wasm.Module;
+use std.wasm.NameEnt;
+fn nib(c: u8) -> u8 {
+  if c >= 48 && c <= 57 {
+    return c - 48;
+  }
+  return c - 97 + 10;
+}
+fn from_hex(s: string) -> Vec[u8] {
+  let mut out = Vec[u8] { buf: [], n: 0 };
+  let mut i = 0;
+  while i + 1 < len(s) as i32 {
+    out.push(nib(s[i]) << 4 | nib(s[i + 1]));
+    i = i + 2;
+  }
+  return out;
+}
+fn to_hex(b: []u8) -> string {
+  let digits = "0123456789abcdef";
+  let mut out = "";
+  let mut i = 0;
+  while i < len(b) as i32 {
+    let v = b[i];
+    let hi = v >> 4;
+    out = out + digits[hi..hi + 1];
+    let lo = v & 15;
+    out = out + digits[lo..lo + 1];
+    i = i + 1;
+  }
+  return out;
+}
+fn uleb_hex(v: u64) -> string {
+  let out = Vec[u8] { buf: [], n: 0 };
+  wasm.put_uleb(mut out, v);
+  return to_hex(out.items());
+}
+fn sleb_hex(v: i64) -> string {
+  let out = Vec[u8] { buf: [], n: 0 };
+  wasm.put_sleb(mut out, v);
+  return to_hex(out.items());
+}
+fn check_uleb() -> bool {
+  return uleb_hex(0) == "00" && uleb_hex(127) == "7f" && uleb_hex(128) == "8001" && uleb_hex(624485) == "e58e26" && uleb_hex(18446744073709551615) == "ffffffffffffffffff01";
+}
+fn check_sleb() -> bool {
+  return sleb_hex(0) == "00" && sleb_hex(1) == "01" && sleb_hex(-1) == "7f" && sleb_hex(63) == "3f" && sleb_hex(64) == "c000" && sleb_hex(-64) == "40" && sleb_hex(-65) == "bf7f" && sleb_hex(-9223372036854775808) == "8080808080808080807f";
+}
+fn check_read() -> bool {
+  let mut rd = wasm.rd_new(from_hex("e58e26").items());
+  let a = rd.uleb();
+  let mut rd2 = wasm.rd_new(from_hex("8080808080808080807f").items());
+  let b = rd2.sleb();
+  match a {
+    Result.Ok(v) => {
+      if v != 624485 {
+        return false;
+      }
+    },
+    Result.Err(e) => { return false; },
+  }
+  match b {
+    Result.Ok(v) => {
+      if v != -9223372036854775808 {
+        return false;
+      }
+    },
+    Result.Err(e) => { return false; },
+  }
+  return true;
+}
+fn check_bits() -> bool {
+  if wasm.f64_bits(0.10000000000000001) != 4591870180066957722 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(1.5) != 4609434218613702656 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(-2.0) != 13835058055282163712 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(4.9406564584124654e-324) != 1 {
+    return false;
+  }
+  if wasm.f64_bits(1.0) != 4607182418800017408 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(-0.0) != 9223372036854775808 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(0.25) != 4598175219545276416 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(1.0000000000000001e300) != 9094988921128908188 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(2.2250738585072014e-308) != 4503599627370496 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(123.456) != 4638387860618067575 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(3.1415926535897931) != 4614256656552045848 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(6.0221407599999999e23) != 4962933279127225623 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(-1.7976931348623157e308) != 18442240474082181119 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(1.0 / 0.0) != 9218868437227405312 as u64 {
+    return false;
+  }
+  if wasm.f64_bits(0.0 / 0.0) != 9221120237041090560 as u64 {
+    return false;
+  }
+  if wasm.f32_bits(0.10000000000000001 as f32) != 1036831949 as u32 {
+    return false;
+  }
+  if wasm.f32_bits(1.5 as f32) != 1069547520 as u32 {
+    return false;
+  }
+  if wasm.f32_bits(-2.0 as f32) != 3221225472 as u32 {
+    return false;
+  }
+  if wasm.f32_bits(9.9999999999999993e-41 as f32) != 71362 {
+    return false;
+  }
+  if wasm.f32_bits(16777217.0 as f32) != 1266679808 as u32 {
+    return false;
+  }
+  if wasm.f32_bits(3.1415899999999999 as f32) != 1078530000 as u32 {
+    return false;
+  }
+  return true;
+}
+fn sample_module() -> Module {
+  let mut m = wasm.new_module();
+  let mut p1 = Vec[u8] { buf: [], n: 0 };
+  p1.push(127);
+  p1.push(127);
+  let mut r1 = Vec[u8] { buf: [], n: 0 };
+  r1.push(127);
+  let mut p2 = Vec[u8] { buf: [], n: 0 };
+  let mut r2 = Vec[u8] { buf: [], n: 0 };
+  r2.push(126);
+  m.types.push(FuncType { params: p1, results: r1 });
+  m.types.push(FuncType { params: p2, results: r2 });
+  m.imports.push(Import { module: "wasi_snapshot_preview1", field: "fd_write", tyidx: 0 });
+  m.funcs.push(1);
+  m.funcs.push(0);
+  m.table_min = 2;
+  m.mem_min = 1;
+  let mut init = Vec[u8] { buf: [], n: 0 };
+  init.push(65);
+  init.push(0);
+  init.push(11);
+  m.globals.push(Global { ty: 127, mutability: 1, init: init });
+  m.exports.push(Export { name: "run", kind: 0, idx: 0 });
+  m.exports.push(Export { name: "memory", kind: 2, idx: 0 });
+  let mut ef = Vec[i32] { buf: [], n: 0 };
+  ef.push(0);
+  ef.push(1);
+  m.elems.push(Elem { offset: 0, funcs: ef });
+  let mut l1 = Vec[u8] { buf: [], n: 0 };
+  l1.push(1);
+  l1.push(2);
+  l1.push(127);
+  let body = make([]u8, 1, 11);
+  m.codes.push(Func { locals: l1, body: body });
+  m.codes.push(Func { locals: Vec[u8] { buf: [], n: 0 }, body: body });
+  let mut db = Vec[u8] { buf: [], n: 0 };
+  db.push(104);
+  db.push(105);
+  m.datas.push(Data { offset: 1024, bytes: db });
+  m.names.push(NameEnt { idx: 0, name: "run" });
+  return m;
+}
+fn check_self() -> bool {
+  let m = sample_module();
+  let once = m.encode();
+  match wasm.decode(once.items()) {
+    Result.Ok(back) => {
+      let twice = back.encode();
+      return once == twice;
+    },
+    Result.Err(e) => { return false; },
+  }
+}
+fn check_boot() -> bool {
+  match io.read_file("tests/std/wasm_boot.hex") {
+    Result.Err(e) => { return false; },
+    Result.Ok(hex) => {
+      let bytes = from_hex(hex);
+      match wasm.decode(bytes.items()) {
+        Result.Err(e) => { return false; },
+        Result.Ok(m) => {
+          let again = m.encode();
+          let ok = again == bytes;
+          let mem_ok = m.mem_min >= 1;
+          let imp_ok = m.imports.len() >= 1 && m.funcs.len() == m.codes.len();
+          let named = m.names.len() > 0;
+          printf("boot={} nfuncs={} mem={} imports={} names={}\n", ok, m.funcs.len(), m.mem_min, m.imports.len(), named);
+          return ok && mem_ok && imp_ok && named;
+        },
+      }
+    },
+  }
+}
+fn check_refuse() -> bool {
+  // bad magic
+  match wasm.decode(from_hex("0061736e01000000").items()) {
+    Result.Ok(m) => { return false; },
+    Result.Err(e) => {  },
+  }
+  // truncated past the header
+  match wasm.decode(from_hex("0061736d0100").items()) {
+    Result.Ok(m) => { return false; },
+    Result.Err(e) => {  },
+  }
+  // duplicate type sections
+  match wasm.decode(from_hex("0061736d01000000010401600000010401600000").items()) {
+    Result.Ok(m) => { return false; },
+    Result.Err(e) => {  },
+  }
+  // a non-func import
+  match wasm.decode(from_hex("0061736d0100000002060101610162 01").items()) {
+    Result.Ok(m) => { return false; },
+    Result.Err(e) => {  },
+  }
+  // the start section
+  match wasm.decode(from_hex("0061736d01000000080100").items()) {
+    Result.Ok(m) => { return false; },
+    Result.Err(e) => {  },
+  }
+  // trailing bytes inside a section
+  match wasm.decode(from_hex("0061736d0100000001050160000000").items()) {
+    Result.Ok(m) => { return false; },
+    Result.Err(e) => {  },
+  }
+  return true;
+}
+fn main() -> i32 {
+  printf("uleb={} sleb={} rd={}\n", check_uleb(), check_sleb(), check_read());
+  printf("bits={}\n", check_bits());
+  printf("self={}\n", check_self());
+  let boot = check_boot();
+  printf("refuse={}\n", check_refuse());
+  if !boot {
+    return 1;
+  }
+  return 0;
+}

@@ -1,0 +1,708 @@
+// std.wasm — the wasm binary format, byte-faithful to boot's
+// serializer (S1.5): LEB128, the section skeleton, and a module
+// model whose ENCODE is exactly what boot writes and whose DECODE
+// reads those bytes back — round-trips are byte-identical. Code
+// bodies stay opaque: entries are length-delimited, so the decoder
+// slices instruction streams verbatim; semantic instruction
+// modeling belongs to the self-hosted backend (H1.11). The float
+// const bytes ride f32_bits/f64_bits — exact normalization
+// arithmetic, no intrinsic (an intrinsic anchor arrives only if a
+// later wave needs from_bits).
+//
+// Restrictions (documented, byte-pinned to boot's surface): func
+// imports only; one funcref table (min, no max); one memory
+// (min, no max); active elem/data segments at i32.const offsets;
+// const init exprs in globals; the one custom section is the
+// "name" section with the function-names subsection. Anything
+// else refuses with a message.
+use std.collections.Vec;
+// bit-pattern constants: the quiet-nan payloads, the float
+// exponent masks, and the significand scales (2^52, 2^23)
+const NAN64: u64 = 9221120237041090560;
+const INF64: u64 = 9218868437227405312;
+const TWO52: u64 = 4503599627370496;
+const NAN32: u32 = 2143289344;
+const INF32: u32 = 2139095040;
+const TWO23: u64 = 8388608;
+// ---- LEB128 and primitives ------------------------------------------------------------
+pub fn put_uleb(mut out: Vec[u8], v: u64) {
+  let mut rest = v;
+  loop {
+    let mut byte = (rest & 127) as u8;
+    rest = rest >> 7;
+    if rest != 0 {
+      byte = byte | 128;
+    }
+    out.push(byte);
+    if rest == 0 {
+      break;
+    }
+  }
+}
+pub fn put_sleb(mut out: Vec[u8], v: i64) {
+  let mut rest = v;
+  let mut more = true;
+  while more {
+    let mut byte = (rest & 127) as u8;
+    rest = rest >> 7;
+    if rest == 0 && (byte & 64) == 0 || rest == -1 && (byte & 64) != 0 {
+      more = false;
+    } else {
+      byte = byte | 128;
+    }
+    out.push(byte);
+  }
+}
+pub fn put_name(mut out: Vec[u8], s: string) {
+  put_uleb(mut out, len(s) as u64);
+  let mut i = 0;
+  while i < len(s) as i32 {
+    out.push(s[i]);
+    i = i + 1;
+  }
+}
+pub fn put_f32(mut out: Vec[u8], v: f32) {
+  let bits = f32_bits(v);
+  let mut k: u32 = 0;
+  while k < 4 {
+    out.push((bits >> k as u32 * 8 & 255) as u8);
+    k = k + 1;
+  }
+}
+pub fn put_f64(mut out: Vec[u8], v: f64) {
+  let bits = f64_bits(v);
+  let mut k: u64 = 0;
+  while k < 8 {
+    out.push((bits >> k as u64 * 8 & 255) as u8);
+    k = k + 1;
+  }
+}
+// ---- exact float bit patterns ----------------------------------------------------------
+// Normalize into [1, 2) by exact power-of-two multiplies, scale
+// the significand to an exact integer (a value in [1,2) times
+// 2^52 is exactly representable), and assemble. Subnormals scale
+// the same integer down; the shifted-out bits are zero by
+// construction. Works for every finite value, both zeros, and
+// inf; nan maps to the canonical quiet pattern.
+pub fn f64_bits(v: f64) -> u64 {
+  if v != v {
+    return NAN64;
+  }
+  let mut sign: u64 = 0;
+  let mut a = v;
+  if a < 0.0 || a == 0.0 && 1.0 / a < 0.0 {
+    sign = 1;
+    a = -a;
+  }
+  if a == 0.0 {
+    return sign << 63;
+  }
+  if a > 1.7976931348623157e308 {
+    return sign << 63 | INF64;
+  }
+  let mut e: i32 = 0;
+  while a >= 2.0 {
+    a = a * 0.5;
+    e = e + 1;
+  }
+  while a < 1.0 {
+    a = a * 2.0;
+    e = e - 1;
+  }
+  let sig = (a * 4503599627370496.0) as u64;
+  if e >= -1022 {
+    let biased = (e + 1023) as u64;
+    return sign << 63 | biased << 52 | sig - TWO52;
+  }
+  let sh: i32 = -1022 - e;
+  let shift = sh as u64;
+  return sign << 63 | sig >> shift;
+}
+// The same walk in f64 space (f32 -> f64 is exact); the f32
+// significand scaled by 2^23 is an exact integer below 2^24.
+pub fn f32_bits(v: f32) -> u32 {
+  if v != v {
+    return NAN32;
+  }
+  let mut sign: u32 = 0;
+  let mut d = v as f64;
+  if d < 0.0 || d == 0.0 && 1.0 / d < 0.0 {
+    sign = 1;
+    d = -d;
+  }
+  if d == 0.0 {
+    return sign << 31;
+  }
+  if d > 3.4028234663852886e38 {
+    return sign << 31 | INF32;
+  }
+  let mut e: i32 = 0;
+  while d >= 2.0 {
+    d = d * 0.5;
+    e = e + 1;
+  }
+  while d < 1.0 {
+    d = d * 2.0;
+    e = e - 1;
+  }
+  let sig = (d * 8388608.0) as u64;
+  if e >= -126 {
+    let biased = (e + 127) as u32;
+    return sign << 31 | biased << 23 | (sig - TWO23) as u32;
+  }
+  let sh: i32 = -126 - e;
+  let shift = sh as u64;
+  return sign << 31 | (sig >> shift) as u32;
+}
+// ---- the module model ------------------------------------------------------------------
+pub struct FuncType {
+  params: Vec[u8],
+  results: Vec[u8],
+}
+pub struct Import {
+  module: string,
+  field: string,
+  tyidx: i32,
+}
+pub struct Export {
+  name: string,
+  kind: u8,
+  idx: i32,
+}
+pub struct Global {
+  ty: u8,
+  mutability: u8,
+  init: Vec[u8],
+}
+// locals: the already-encoded run list (group count + runs);
+// body: the instruction stream verbatim, final end included
+pub struct Func {
+  locals: Vec[u8],
+  body: []u8,
+}
+pub struct Elem {
+  offset: i32,
+  funcs: Vec[i32],
+}
+pub struct Data {
+  offset: i32,
+  bytes: Vec[u8],
+}
+pub struct NameEnt {
+  idx: i32,
+  name: string,
+}
+pub struct Module {
+  types: Vec[FuncType],
+  imports: Vec[Import],
+  funcs: Vec[i32],
+  table_min: i32,
+  mem_min: i32,
+  globals: Vec[Global],
+  exports: Vec[Export],
+  elems: Vec[Elem],
+  codes: Vec[Func],
+  datas: Vec[Data],
+  names: Vec[NameEnt],
+}
+pub fn new_module() -> Module {
+  return Module { types: Vec[FuncType] { buf: [], n: 0 }, imports: Vec[Import] { buf: [], n: 0 }, funcs: Vec[i32] { buf: [], n: 0 }, table_min: -1, mem_min: -1, globals: Vec[Global] { buf: [], n: 0 }, exports: Vec[Export] { buf: [], n: 0 }, elems: Vec[Elem] { buf: [], n: 0 }, codes: Vec[Func] { buf: [], n: 0 }, datas: Vec[Data] { buf: [], n: 0 }, names: Vec[NameEnt] { buf: [], n: 0 } };
+}
+// ---- encoding --------------------------------------------------------------------------
+fn sec(mut out: Vec[u8], id: u8, payload: Vec[u8]) {
+  out.push(id);
+  put_uleb(mut out, payload.len() as u64);
+  let mut i = 0;
+  while i < payload.len() {
+    out.push(payload.get(i).get());
+    i = i + 1;
+  }
+}
+fn vput(mut v: Vec[u8], b: []u8) {
+  let mut i = 0;
+  while i < len(b) as i32 {
+    v.push(b[i]);
+    i = i + 1;
+  }
+}
+pub fn Module.encode(self) -> Vec[u8] {
+  let mut out = Vec[u8] { buf: [], n: 0 };
+  out.push(0);
+  out.push(97);
+  out.push(115);
+  out.push(109);
+  out.push(1);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  if self.types.len() > 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, self.types.len() as u64);
+    let mut i = 0;
+    while i < self.types.len() {
+      let ft = self.types.get(i).get();
+      s.push(96);
+      put_uleb(mut s, ft.params.len() as u64);
+      vput(mut s, ft.params.items());
+      put_uleb(mut s, ft.results.len() as u64);
+      vput(mut s, ft.results.items());
+      i = i + 1;
+    }
+    sec(mut out, 1, s);
+  }
+  if self.imports.len() > 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, self.imports.len() as u64);
+    let mut i = 0;
+    while i < self.imports.len() {
+      let im = self.imports.get(i).get();
+      put_name(mut s, im.module);
+      put_name(mut s, im.field);
+      s.push(0);
+      put_uleb(mut s, im.tyidx as u64);
+      i = i + 1;
+    }
+    sec(mut out, 2, s);
+  }
+  if self.funcs.len() > 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, self.funcs.len() as u64);
+    let mut i = 0;
+    while i < self.funcs.len() {
+      put_uleb(mut s, self.funcs.get(i).get() as u64);
+      i = i + 1;
+    }
+    sec(mut out, 3, s);
+  }
+  if self.table_min >= 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, 1);
+    s.push(112);
+    s.push(0);
+    put_uleb(mut s, self.table_min as u64);
+    sec(mut out, 4, s);
+  }
+  if self.mem_min >= 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, 1);
+    s.push(0);
+    put_uleb(mut s, self.mem_min as u64);
+    sec(mut out, 5, s);
+  }
+  if self.globals.len() > 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, self.globals.len() as u64);
+    let mut i = 0;
+    while i < self.globals.len() {
+      let g = self.globals.get(i).get();
+      s.push(g.ty);
+      s.push(g.mutability);
+      vput(mut s, g.init.items());
+      i = i + 1;
+    }
+    sec(mut out, 6, s);
+  }
+  if self.exports.len() > 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, self.exports.len() as u64);
+    let mut i = 0;
+    while i < self.exports.len() {
+      let ex = self.exports.get(i).get();
+      put_name(mut s, ex.name);
+      s.push(ex.kind);
+      put_uleb(mut s, ex.idx as u64);
+      i = i + 1;
+    }
+    sec(mut out, 7, s);
+  }
+  if self.elems.len() > 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, self.elems.len() as u64);
+    let mut i = 0;
+    while i < self.elems.len() {
+      let el = self.elems.get(i).get();
+      s.push(0);
+      s.push(65);
+      put_sleb(mut s, el.offset as i64);
+      s.push(11);
+      put_uleb(mut s, el.funcs.len() as u64);
+      let mut k = 0;
+      while k < el.funcs.len() {
+        put_uleb(mut s, el.funcs.get(k).get() as u64);
+        k = k + 1;
+      }
+      i = i + 1;
+    }
+    sec(mut out, 9, s);
+  }
+  if self.codes.len() > 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, self.codes.len() as u64);
+    let mut i = 0;
+    while i < self.codes.len() {
+      let f = self.codes.get(i).get();
+      let mut entry = Vec[u8] { buf: [], n: 0 };
+      if f.locals.len() == 0 {
+        entry.push(0);
+      }
+      vput(mut entry, f.locals.items());
+      vput(mut entry, f.body);
+      put_uleb(mut s, entry.len() as u64);
+      vput(mut s, entry.items());
+      i = i + 1;
+    }
+    sec(mut out, 10, s);
+  }
+  if self.datas.len() > 0 {
+    let mut s = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut s, self.datas.len() as u64);
+    let mut i = 0;
+    while i < self.datas.len() {
+      let d = self.datas.get(i).get();
+      s.push(0);
+      s.push(65);
+      put_sleb(mut s, d.offset as i64);
+      s.push(11);
+      put_uleb(mut s, d.bytes.len() as u64);
+      vput(mut s, d.bytes.items());
+      i = i + 1;
+    }
+    sec(mut out, 11, s);
+  }
+  if self.names.len() > 0 {
+    let content = Vec[u8] { buf: [], n: 0 };
+    put_uleb(mut content, self.names.len() as u64);
+    let mut i = 0;
+    while i < self.names.len() {
+      let ne = self.names.get(i).get();
+      put_uleb(mut content, ne.idx as u64);
+      put_name(mut content, ne.name);
+      i = i + 1;
+    }
+    let mut sub = Vec[u8] { buf: [], n: 0 };
+    sub.push(1);
+    put_uleb(mut sub, content.len() as u64);
+    vput(mut sub, content.items());
+    let s = Vec[u8] { buf: [], n: 0 };
+    put_name(mut s, "name");
+    vput(mut s, sub.items());
+    sec(mut out, 0, s);
+  }
+  return out;
+}
+// ---- decoding --------------------------------------------------------------------------
+pub struct Rd {
+  b: []u8,
+  pos: i32,
+}
+pub fn rd_new(b: []u8) -> Rd {
+  return Rd { b: b, pos: 0 };
+}
+pub fn Rd.byte(mut self) -> Result[u8, string] {
+  if self.pos >= len(self.b) as i32 {
+    return Result.Err("eof");
+  }
+  let v = self.b[self.pos];
+  self.pos = self.pos + 1;
+  return Result.Ok(v);
+}
+pub fn Rd.uleb(mut self) -> Result[u64, string] {
+  let mut out: u64 = 0;
+  let mut shift: u64 = 0;
+  let mut more = true;
+  while more {
+    let b = self.byte()?;
+    if shift >= 64 {
+      return Result.Err("uleb too long");
+    }
+    if shift == 63 && b > 1 {
+      return Result.Err("uleb overflow");
+    }
+    out = out | (b & 127) as u64 << shift;
+    shift = shift + 7;
+    if (b & 128) == 0 {
+      more = false;
+    }
+  }
+  return Result.Ok(out);
+}
+pub fn Rd.sleb(mut self) -> Result[i64, string] {
+  let mut out: i64 = 0;
+  let mut shift: i64 = 0;
+  let mut more = true;
+  while more {
+    let b = self.byte()?;
+    if shift > 63 {
+      return Result.Err("sleb too long");
+    }
+    if shift == 63 {
+      // the tenth byte: only payload bit 0 fits the word; a set
+      // sign bit fills the whole high side
+      out = out | (b & 1) as i64 << 63;
+      if (b & 64) != 0 {
+        out = out | 1 as i64 << 63;
+      }
+    } else {
+      out = out | (b & 127) as i64 << shift;
+      if (b & 128) == 0 && (b & 64) != 0 {
+        out = out | -1 as i64 << shift + 7;
+      }
+    }
+    if (b & 128) == 0 {
+      more = false;
+    }
+    shift = shift + 7;
+  }
+  return Result.Ok(out);
+}
+pub fn Rd.take(mut self, n: i32) -> Result[[]u8, string] {
+  if n < 0 || self.pos + n > len(self.b) as i32 {
+    return Result.Err("slice out of range");
+  }
+  let out = self.b[self.pos..self.pos + n];
+  self.pos = self.pos + n;
+  return Result.Ok(out);
+}
+pub fn Rd.name(mut self) -> Result[string, string] {
+  let n = self.uleb()? as i32;
+  let raw = self.take(n)?;
+  return Result.Ok(str_from_bytes(raw, n));
+}
+// one byte, asserting a value — section-shape checks read tight
+fn Rd.want(mut self, v: u8) -> Result[bool, string] {
+  let b = self.byte()?;
+  if b != v {
+    return Result.Err("unexpected byte");
+  }
+  return Result.Ok(true);
+}
+// the bytes of one sleb (already read): append verbatim into blob
+fn Rd.scan_sleb(mut self, mut blob: Vec[u8]) -> Result[bool, string] {
+  let mut steps = 0;
+  let mut more = true;
+  while more {
+    let b = self.byte()?;
+    blob.push(b);
+    steps = steps + 1;
+    if steps > 10 {
+      return Result.Err("sleb too long");
+    }
+    if (b & 128) == 0 {
+      more = false;
+    }
+  }
+  return Result.Ok(true);
+}
+fn rd_count(mut rd: Rd) -> Result[i32, string] {
+  let n = rd.uleb()?;
+  if n > 16777215 {
+    return Result.Err("count too large");
+  }
+  return Result.Ok(n as i32);
+}
+fn parse_type_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
+  let n = rd_count(mut rd)?;
+  let mut i = 0;
+  while i < n {
+    rd.want(96)?;
+    let np = rd_count(mut rd)?;
+    let params = rd.take(np)?;
+    let nr = rd_count(mut rd)?;
+    let results = rd.take(nr)?;
+    let pv = Vec[u8] { buf: [], n: 0 };
+    vput(mut pv, params);
+    let rv = Vec[u8] { buf: [], n: 0 };
+    vput(mut rv, results);
+    m.types.push(FuncType { params: pv, results: rv });
+    i = i + 1;
+  }
+  return Result.Ok(true);
+}
+fn parse_import_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
+  let n = rd_count(mut rd)?;
+  let mut i = 0;
+  while i < n {
+    let module = rd.name()?;
+    let field = rd.name()?;
+    let kind = rd.byte()?;
+    if kind != 0 {
+      return Result.Err("only func imports");
+    }
+    let tyidx = rd.uleb()? as i32;
+    m.imports.push(Import { module: module, field: field, tyidx: tyidx });
+    i = i + 1;
+  }
+  return Result.Ok(true);
+}
+fn parse_global_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
+  let n = rd_count(mut rd)?;
+  let mut i = 0;
+  while i < n {
+    let ty = rd.byte()?;
+    let mutability = rd.byte()?;
+    let mut init = Vec[u8] { buf: [], n: 0 };
+    let op = rd.byte()?;
+    init.push(op);
+    if op == 65 || op == 66 {
+      rd.scan_sleb(mut init)?;
+    } else if op == 67 {
+      let b = rd.take(4)?;
+      vput(mut init, b);
+    } else if op == 68 {
+      let b = rd.take(8)?;
+      vput(mut init, b);
+    } else {
+      return Result.Err("global init must be a const");
+    }
+    rd.want(11)?;
+    init.push(11);
+    m.globals.push(Global { ty: ty, mutability: mutability, init: init });
+    i = i + 1;
+  }
+  return Result.Ok(true);
+}
+pub fn decode(b: []u8) -> Result[Module, string] {
+  let mut rd = rd_new(b);
+  rd.want(0)?;
+  rd.want(97)?;
+  rd.want(115)?;
+  rd.want(109)?;
+  rd.want(1)?;
+  rd.want(0)?;
+  rd.want(0)?;
+  rd.want(0)?;
+  let mut m = new_module();
+  let mut last_id: u8 = 0;
+  while rd.pos < len(b) as i32 {
+    let id = rd.byte()?;
+    let size = rd.uleb()? as i32;
+    let payload = rd.take(size)?;
+    let mut srd = rd_new(payload);
+    if id > 11 {
+      return Result.Err("section id out of range");
+    }
+    if id != 0 {
+      if id <= last_id {
+        return Result.Err("section out of order");
+      }
+      last_id = id;
+    }
+    if id == 1 {
+      parse_type_sec(mut srd, mut m)?;
+    } else if id == 2 {
+      parse_import_sec(mut srd, mut m)?;
+    } else if id == 3 {
+      let n = rd_count(mut srd)?;
+      let mut i = 0;
+      while i < n {
+        m.funcs.push(srd.uleb()? as i32);
+        i = i + 1;
+      }
+    } else if id == 4 {
+      rd_count(mut srd)?;
+      srd.want(112)?;
+      srd.want(0)?;
+      m.table_min = srd.uleb()? as i32;
+    } else if id == 5 {
+      rd_count(mut srd)?;
+      srd.want(0)?;
+      m.mem_min = srd.uleb()? as i32;
+    } else if id == 6 {
+      parse_global_sec(mut srd, mut m)?;
+    } else if id == 7 {
+      let n = rd_count(mut srd)?;
+      let mut i = 0;
+      while i < n {
+        let name = srd.name()?;
+        let kind = srd.byte()?;
+        if kind != 0 && kind != 2 && kind != 3 {
+          return Result.Err("export kind");
+        }
+        let idx = srd.uleb()? as i32;
+        m.exports.push(Export { name: name, kind: kind, idx: idx });
+        i = i + 1;
+      }
+    } else if id == 8 {
+      return Result.Err("start section unsupported");
+    } else if id == 9 {
+      let n = rd_count(mut srd)?;
+      let mut i = 0;
+      while i < n {
+        srd.want(0)?;
+        srd.want(65)?;
+        let off = srd.sleb()? as i32;
+        srd.want(11)?;
+        let nf = rd_count(mut srd)?;
+        let mut fv = Vec[i32] { buf: [], n: 0 };
+        let mut k = 0;
+        while k < nf {
+          fv.push(srd.uleb()? as i32);
+          k = k + 1;
+        }
+        m.elems.push(Elem { offset: off, funcs: fv });
+        i = i + 1;
+      }
+    } else if id == 10 {
+      let n = rd_count(mut srd)?;
+      let mut i = 0;
+      while i < n {
+        let esize = srd.uleb()? as i32;
+        let mut body_rd = rd_new(srd.take(esize)?);
+        let ngroups = body_rd.uleb()? as i32;
+        let mut locals = Vec[u8] { buf: [], n: 0 };
+        put_uleb(mut locals, ngroups as u64);
+        let mut g = 0;
+        while g < ngroups {
+          body_rd.scan_sleb(mut locals)?;
+          locals.push(body_rd.byte()?);
+          g = g + 1;
+        }
+        let body = body_rd.take(esize - body_rd.pos)?;
+        m.codes.push(Func { locals: locals, body: body });
+        i = i + 1;
+      }
+    } else if id == 11 {
+      let n = rd_count(mut srd)?;
+      let mut i = 0;
+      while i < n {
+        srd.want(0)?;
+        srd.want(65)?;
+        let off = srd.sleb()? as i32;
+        srd.want(11)?;
+        let nb = rd_count(mut srd)?;
+        let bytes = srd.take(nb)?;
+        let bv = Vec[u8] { buf: [], n: 0 };
+        vput(mut bv, bytes);
+        m.datas.push(Data { offset: off, bytes: bv });
+        i = i + 1;
+      }
+    } else {
+      // the custom section: the "name" section, function names
+      let nm = srd.name()?;
+      if nm != "name" {
+        return Result.Err("unknown custom section");
+      }
+      srd.want(1)?;
+      let csize = srd.uleb()? as i32;
+      let mut content = rd_new(srd.take(csize)?);
+      let n = rd_count(mut content)?;
+      let mut i = 0;
+      while i < n {
+        let idx = content.uleb()? as i32;
+        let name = content.name()?;
+        m.names.push(NameEnt { idx: idx, name: name });
+        i = i + 1;
+      }
+      if content.pos != csize {
+        return Result.Err("name section trailing bytes");
+      }
+    }
+    if srd.pos != size {
+      return Result.Err("section trailing bytes");
+    }
+  }
+  if m.funcs.len() != m.codes.len() {
+    return Result.Err("code count mismatch");
+  }
+  return Result.Ok(m);
+}

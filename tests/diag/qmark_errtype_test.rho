@@ -1,0 +1,14 @@
+// spec: type-system §12 — ? on Result[T, E] propagates out of a
+// fn returning Result[U, F] with F EXACTLY the propagated error
+// type (the channel name alone is not enough)
+// expect: error type is 'i32'
+fn inner() -> Result[i32, string] {
+  return Result.Err("bad");
+}
+fn outer() -> Result[i32, i32] {
+  let v = inner()?;
+  return Result.Ok(v);
+}
+fn main() -> i32 {
+  return 0;
+}

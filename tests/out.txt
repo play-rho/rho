@@ -47,9 +47,11 @@ ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/null_keyword_test.rho
 ok   file:tests/diag/pattern_form_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
+ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/rebind_test.rho
 ok   file:tests/diag/same_type_law_test.rho
 ok   file:tests/diag/static_privacy_test.rho
+ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_satisfaction_test.rho
 ok   file:tests/diag/unit_bind_test.rho
 ok   file:tests/diag/unknown_name_test.rho
@@ -95,7 +97,8 @@ ok   file:tests/std/collections_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/utf8_test.rho
+ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-100/100 passed
+103/103 passed

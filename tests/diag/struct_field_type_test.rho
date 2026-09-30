@@ -1,0 +1,10 @@
+// spec: type-system §10 — a struct literal's field initializer must
+// have the field's declared type (the same unification a let
+// annotation enforces; found by std.wasm: a []u8 silently took a
+// Vec[u8] field and the emitter laid the lanes wrong)
+// expect: field 's' is 'string' but the initializer has type 'i32'
+struct R { s: string }
+fn main() -> i32 {
+  let r = R { s: 5 };
+  return 0;
+}

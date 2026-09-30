@@ -127,12 +127,55 @@ static void paren_law(void) {
     free(b);
 }
 
+// float literals print with the EXACT 17-digit text (the runtime
+// law): the old %g printer silently changed values (1e308-class
+// literals lost 11 digits; 2^52 became 4.5036e+15)
+static void float_literal_exactness(void) {
+    const char *src =
+        "fn main() -> i32 {\n"
+        "  let a = 0.1;\n"
+        "  let b = 1e16;\n"
+        "  let c = 1.7976931348623157e308;\n"
+        "  let d = 4503599627370496.0;\n"
+        "  let e = 1.5e-5;\n"
+        "  let f = 0.05;\n"
+        "  let g = 1.23e21;\n"
+        "  let h = 123.456;\n"
+        "  let i = 3.14159;\n"
+        "  let j = 5e-324;\n"
+        "  let k = 1e21;\n"
+        "  let m = 0.0;\n"
+        "  let n = 2.5;\n"
+        "  return 0;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    // canonical text (one line per binding; 0.1 expands to its
+    // 17-digit form, 3.14159 to the true double's digits)
+    const char *want[] = {
+        "0.10000000000000001", "10000000000000000.0",
+        "1.7976931348623157e308", "4503599627370496.0",
+        "1.5e-5", "0.050000000000000003", "1.23e21", "123.456",
+        "3.1415899999999999", "4.9406564584124654e-324", "1e21",
+        "0.0", "2.5",
+    };
+    for (usize k = 0; k < sizeof want / sizeof want[0]; k++) {
+        char pat[64];
+        snprintf(pat, sizeof pat, "= %s;", want[k]);
+        t_ok(strstr(a, pat) != NULL,
+             "float literal must print exactly: %s", pat + 2);
+    }
+    free(a);
+}
+
 static Test tests[] = {
     { "fixpoint_law", fixpoint_law },
     { "comment_law", comment_law },
     { "canonical_shapes", canonical_shapes },
     { "tail_expression_law", tail_expression_law },
     { "paren_law", paren_law },
+    { "float_literal_exactness", float_literal_exactness },
     { 0, 0 },
 };
 

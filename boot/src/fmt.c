@@ -253,6 +253,76 @@ static void f_call_args(F *f, Node **args, bool *arg_mut, Sym *names) {
     f_str(f, ")");
 }
 
+// the canonical float text (the runtime law of spec §5 / corpus
+// 013): 17 significant digits, correctly rounded (half-even —
+// %.16e of the exact binary value), trailing zeros trimmed, fixed
+// notation for decimal exponents in [-4, 21), otherwise
+// scientific without '+' and without zero padding. Integral values
+// keep ".0". The input is a "%.16e" string.
+static void f_float_text(F *f, const char *sci) {
+    char digits[32];
+    usize nd = 0;
+    int exp10 = 0;
+    const char *p = sci;
+    if (*p == '-') {
+        f_str(f, "-");
+        p++;
+    }
+    if (p[0] == 'i' || p[0] == 'n') {   // inf / nan (defensive)
+        f_str(f, p);
+        return;
+    }
+    // mantissa: one digit, '.', up to 16 more
+    digits[nd++] = *p++;
+    if (*p == '.') {
+        p++;
+        while (*p && *p != 'e') {
+            if (nd < sizeof digits) digits[nd] = *p;
+            nd++;
+            p++;
+        }
+    }
+    // exponent: e[+-]dd — already the decimal exponent of the
+    // leading digit (keep the sign)
+    if (*p == 'e') {
+        bool eneg = p[1] == '-';
+        p += 1 + (p[1] == '+' || p[1] == '-');
+        exp10 = (int)strtol(p, NULL, 10);
+        if (eneg) exp10 = -exp10;
+    }
+    // trim trailing zeros (never below one digit)
+    while (nd > 1 && digits[nd - 1] == '0') nd--;
+    if (exp10 >= -4 && exp10 <= 20) {
+        if (exp10 < 0) {
+            f_str(f, "0.");
+            for (int i = -exp10 - 1; i > 0; i--) f_str(f, "0");
+            for (usize i = 0; i < nd; i++)
+                f_fmt(f, "%c", digits[i]);
+        } else if (exp10 >= (int)nd - 1) {
+            for (usize i = 0; i < nd; i++)
+                f_fmt(f, "%c", digits[i]);
+            for (int i = exp10 - (int)nd + 1; i > 0; i--)
+                f_str(f, "0");
+            f_str(f, ".0");
+        } else {
+            for (int i = 0; i <= exp10; i++)
+                f_fmt(f, "%c", digits[i]);
+            f_str(f, ".");
+            for (usize i = (usize)exp10 + 1; i < nd; i++)
+                f_fmt(f, "%c", digits[i]);
+        }
+        return;
+    }
+    f_fmt(f, "%c", digits[0]);
+    if (nd > 1) {
+        f_str(f, ".");
+        for (usize i = 1; i < nd; i++) f_fmt(f, "%c", digits[i]);
+    }
+    f_str(f, "e");
+    if (exp10 < 0) f_str(f, "-");
+    f_fmt(f, "%d", exp10 < 0 ? -exp10 : exp10);
+}
+
 static void f_expr(F *f, Node *n, int parent_prec) {
     if (!n) return;
     switch (n->kind) {
@@ -261,11 +331,8 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         return;
     case ND_FLOAT: {
         char tmp[64];
-        snprintf(tmp, sizeof tmp, "%g", n->u.lit.fval);
-        f_str(f, tmp);
-        if (!strchr(tmp, '.') && !strchr(tmp, 'e')
-            && !strchr(tmp, 'n') && !strchr(tmp, 'i'))
-            f_str(f, ".0");
+        snprintf(tmp, sizeof tmp, "%.16e", n->u.lit.fval);
+        f_float_text(f, tmp);
         return;
     }
     case ND_BOOL:

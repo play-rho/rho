@@ -668,9 +668,26 @@ void emit_q(Em *em, Node *n) {
     e(em, OP_I32_EQ, 0);
     ebtv(em, OP_IF);
     frame_open(em, 2, SYM_NONE);
-    // propagate: the failure value returns through the same channel
+    // propagate: the failure value returns through the same channel,
+    // CONVERTED into the fn's own row lanes — the inner and outer
+    // instances can lay the payload at different widths (a u8
+    // inner slot against a u64 outer slot), and slot counts can
+    // differ (the failure variant carries no payload of its own:
+    // missing outer slots push zero)
+    Ty *rt = em->cur_fn && em->cur_fn->u.fn.ret
+             ? em->cur_fn->u.fn.ret : NULL;
+    ELayout *RE = rt && rt->kind == TY_APP
+                  ? elayout_of(em, rt, NULL) : NULL;
+    u32 rn = RE ? RE->nslots : ns;
     e(em, OP_I32_CONST, fail_tag);
-    for (u32 k = 1; k < ns; k++) e(em, OP_LOCAL_GET, qb + k);
+    for (u32 k = 1; k < rn; k++) {
+        if (k < ns && RE)
+            emit_slot_load_conv(em, qb + k, E->lanes[k], RE->lanes[k]);
+        else if (k < ns)
+            e(em, OP_LOCAL_GET, qb + k);
+        else
+            emit_lane_zero(em, RE ? RE->lanes[k] : VT_I32);
+    }
     emit_cleanup(em, 0);
     e(em, OP_RETURN, 0);
     e(em, OP_END, 0);

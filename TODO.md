@@ -744,9 +744,17 @@ abstraction is 0.2 language work on the self-hosted side.
       the status log); tests/lang/enum_elements' golden moved
       false→true (the old expected value enshrined the
       reversed-lane reader bug). selftest 1516, suites 100/100.
-- [ ] **S1.5** `std.wasm`: wasm binary encoder/decoder package (the
-      self-hosted side's foundation; byte-pinned against boot's own
-      serializer).
+- [x] **S1.5** `std.wasm`: the wasm binary format package, landed
+      2026-09-30: LEB128 (uleb/sleb with exact 64-bit edge handling
+      — the tenth byte's sign fill), module encode/decode byte-
+      faithful to boot's serializer (all sections boot emits plus
+      the name custom section; code bodies stay opaque length-
+      delimited streams, re-emitted verbatim), exact float bit
+      patterns (f64_bits/f32_bits by normalization arithmetic —
+      no intrinsic), and the boot fixture: decode(re-encode) ==
+      the boot bytes, byte-compared over a committed -g module.
+      Writing it forced three more conformance fixes (15-17 — see
+      the status log). selftest 1530, suites 103/103.
 
 ## Phase H — the self-hosted compiler (0.2.0; rewrite; boot as the oracle)
 
@@ -969,6 +977,36 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-30 (S1.5 — std.wasm, fixes 15-17): the wasm binary
+  package (LEB128, section skeleton, module round-trips pinned
+  byte-identical against a committed boot module with -g names;
+  exact float bit patterns via normalization arithmetic). Three
+  conformance fixes rode in. (15) fmt printed float LITERALS with
+  %g — six significant digits — silently changing values through
+  a fixpoint-stable rewrite (1.7976931348623157e308 became
+  1.79769e+308, 2^52 became 4.5036e+15); literals now print with
+  the runtime's exact 17-digit law (%.16e + the kernel's
+  notation thresholds, fixed in [-4,21), no '+'/zero-pad, .0 on
+  integrals) and fmttest pins a 13-literal battery. (16) struct
+  literal field initializers were never type-unified with their
+  field's declared type (R { s: 5 } checked clean) — a []u8
+  silently took a Vec[u8] field and the emitter laid the value's
+  lanes against the field's shape, panicking at runtime; fields
+  now enforce the let-annotation unification (generic structs
+  without a known instance still infer, per the original design),
+  pinned by tests/diag/struct_field_type_test.rho. (17) the '?'
+  failure branch re-pushed the inner enum's row slots RAW as the
+  fn's return row — wrong whenever the two instances lay payload
+  lanes at different widths (Result[u8, string] inside a fn
+  returning Result[u64, string]: [i32,i32,i32] returned as
+  [i32,i64,i32]; the interpreter read it benignly, wasm-validate
+  refused); the propagate now converts slot-by-slot into the fn's
+  own row lanes (zero-filling a wider outer row), and §12's
+  "exactly the propagated error type" is now CHECKED (the channel
+  name alone used to pass), pinned by qmark's widening cases and
+  tests/diag/qmark_errtype_test.rho. selftest 1530, suites
+  103/103, gate green.
 
 - 2026-09-30 (S1.4 part 2 — fix 14, the enum-borrow lane law): the
   two filed part-2 defects were one root. The emitter counted enum

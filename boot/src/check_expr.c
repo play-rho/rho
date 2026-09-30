@@ -1057,12 +1057,12 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             const char *n = sym_str(t->u.app.name);
             if (strcmp(n, "Option") == 0 && ALEN(t->u.app.args) == 1) {
                 s->q_propagates = 'N';
-                if (!ck_q_channel_ok(c, e, 'N')) return sem_set(e, ty_err())->ty;
+                if (!ck_q_channel_ok(c, e, 'N', t)) return sem_set(e, ty_err())->ty;
                 return sem_set(e, t->u.app.args[0])->ty;
             }
             if (strcmp(n, "Result") == 0 && ALEN(t->u.app.args) == 2) {
                 s->q_propagates = 'E';
-                if (!ck_q_channel_ok(c, e, 'E')) return sem_set(e, ty_err())->ty;
+                if (!ck_q_channel_ok(c, e, 'E', t)) return sem_set(e, ty_err())->ty;
                 return sem_set(e, t->u.app.args[0])->ty;
             }
         }
@@ -1208,7 +1208,18 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             Ty *fwant = lit_subs ? ck_subst_ty(c, hit->ty, lit_subs)
                                  : NULL;
             if (!fwant) fwant = hit->ty;
-            ck_expr(c, e->u.agg.fvals[i], fwant);
+            Ty *ft = ck_expr(c, e->u.agg.fvals[i], fwant);
+            // the initializer must HAVE the field's type — the
+            // same unification a let annotation enforces. Generic
+            // structs without a known instance infer their args
+            // from these values, so only closed wants check here.
+            if ((lit_subs || !ALEN(st->u.struct_.gparams))
+                && !ty_eq(fwant, ft) && !ty_is_err(ft)) {
+                diag_err(e->u.agg.fvals[i]->span,
+                         "field '%s' is '%s' but the initializer has "
+                         "type '%s'", sym_str(hit->name),
+                         ty_fmt(fwant), ty_fmt(ft));
+            }
         }
         for (usize k = 0; k < ALEN(st->u.struct_.fields); k++) {
             Field *f = &st->u.struct_.fields[k];

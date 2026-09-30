@@ -141,7 +141,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want);
 Ty *ck_match(Ck *c, Node *e, Ty *want);
 bool ck_never_continues(Ck *c, Node *stmt);   // §17 definite-exit
 bool ck_zero_safe(Ck *c, Ty *t);              // spec §1.3
-bool ck_q_channel_ok(Ck *c, Node *e, char kind);
+bool ck_q_channel_ok(Ck *c, Node *e, char kind, Ty *op);
 void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params, bool inherit_locals);
 void ck_assign_mut_law(Ck *c, Node *s);
 void ck_recv_mut_law(Ck *c, Node *recv, Node *call, Node *fn);

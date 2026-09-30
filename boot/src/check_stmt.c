@@ -54,7 +54,9 @@ bool ck_zero_safe(Ck *c, Ty *t) {
 
 // ---- the ? channel law (§12) ------------------------------------------------------
 
-bool ck_q_channel_ok(Ck *c, Node *e, char kind) {
+// kind: 'N' Option, 'E' Result; op is the ?-operand's type (the
+// Result's error payload must be EXACTLY the propagated type)
+bool ck_q_channel_ok(Ck *c, Node *e, char kind, Ty *op) {
     Ty *ret = c->cur ? c->cur->ret : NULL;
     if (!ret || ret->kind != TY_APP) goto bad;
     if (kind == 'N') {
@@ -62,6 +64,14 @@ bool ck_q_channel_ok(Ck *c, Node *e, char kind) {
         return true;
     }
     if (strcmp(sym_str(ret->u.app.name), "Result") != 0) goto bad;
+    if (op && ALEN(op->u.app.args) == 2 && ALEN(ret->u.app.args) == 2
+        && !ty_eq(op->u.app.args[1], ret->u.app.args[1])) {
+        diag_err(e->span, "'?' on Result[%s, %s] propagates out of a "
+                 "function whose error type is '%s' (§12: exactly the "
+                 "propagated error type)", ty_fmt(op->u.app.args[0]),
+                 ty_fmt(op->u.app.args[1]), ty_fmt(ret->u.app.args[1]));
+        return false;
+    }
     return true;
 bad:
     diag_err(e->span, "'?' on %s propagates out of a function returning "
