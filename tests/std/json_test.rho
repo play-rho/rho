@@ -1,6 +1,7 @@
 // spec: TODO S1.4 — std.json encode/parse laws (part 1: scalars,
-// strings, flat/nested arrays, round-trips, refusals; Obj values
-// and Arr values inside Map cells ride part 2)
+// strings, flat/nested arrays, round-trips, refusals; part 2: Obj
+// values and Arr values inside Map cells, and parse+encode pairs
+// riding one printf argument — the enum-borrow lane law)
 // exit: 0
 // out: enc=[1.5,"hi",true,null]
 // out: round=[1.5,"hi",true,null]
@@ -8,6 +9,10 @@
 // out: nums=[0.25,-2.0,-3.0,250.0]
 // out: unicode="☃☃"
 // out: bad1=false bad2=false bad3=false bad4=false
+// out: b=[2.0,3.0]
+// out: obj={"a":1.0,"b":[2.0,3.0]}
+// out: ok=[[1.5]]
+use std.collections.Map;
 use std.json;
 use std.json.Json;
 fn main() -> i32 {
@@ -65,5 +70,20 @@ fn main() -> i32 {
     Option.Some(v) => { printf("bad4=true\n"); },
     Option.None => { printf("bad4=false\n"); },
   }
+  // part 2: an Arr-typed value stored into an Option[Json] cell (a
+  // Map value slot) reads back exact — borrows, not owners
+  let mut m = Map[Json, string] { keys: [], vals: [], state: [], count: 0 };
+  m.put("a", Json.Num(1.0));
+  let mut buf = make([]Json, 2, Json.Null);
+  buf[0] = Json.Num(2.0);
+  buf[1] = Json.Num(3.0);
+  m.put("b", Json.Arr(buf[0..2]));
+  match m.get("b") {
+    Option.Some(v) => { printf("b={}\n", json.encode(v)); },
+    Option.None => { printf("b=none\n"); },
+  }
+  printf("obj={}\n", json.encode(Json.Obj(m)));
+  // the parse+encode pair riding one printf argument
+  printf("ok={}\n", json.encode(json.parse("[[1.5]]").get()));
   return 0;
 }

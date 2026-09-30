@@ -179,10 +179,7 @@ void emit_match(Em *em, Node *n, bool want_value);
 void emit_q(Em *em, Node *n);                       // e? propagation
 void emit_enum_eq(Em *em, Node *n, bool ne);        // == / != slotwise
 bool emit_enum_as_tag(Em *em, Node *n);             // enum as i32 (tag)
-void emit_enum_row_release(Em *em, Ty *inst, u32 base);   // managed payload slots
-void emit_enum_row_retain(Em *em, Ty *inst, u32 base);    // the mirror (shared rows)
 
-bool enum_has_managed(Em *em, Ty *t);   // emit_eq.c: payloads ride walks
 Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst);
 
 // ---- the comparison layer (emit_eq.c) ----------------------------------------------

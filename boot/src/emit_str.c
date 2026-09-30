@@ -22,7 +22,11 @@ bool ty_is_buf(Ty *t) {
 
 // ---- the counting law for buffer values ---------------------------------------------
 
-// release the +1 of a whole value parked at slots — kind-aware
+// release the +1 of a whole value parked at slots — kind-aware.
+// Enum rows are BORROWS in 0.1.0 (S1.3 law): no read ever takes a
+// payload +1, so no death site may release one — payload ownership
+// is the 0.2 walker-engine's work. Cells and bindings just leak
+// their ctor-absorbed +1s.
 void emit_value_release(Em *em, Ty *t, u32 slot) {
     if (ty_is_buf(t)) {
         e(em, OP_LOCAL_GET, slot);
@@ -45,11 +49,6 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
         e(em, OP_CALL, k_ids.wrelease);
         return;
     }
-    // enums with buffer payloads: tag-dispatched release of the
-    // payload slots (the inline mini-walker; the full walker engine
-    // rides B7.5)
-    if (t && t->kind == TY_APP && enum_decl_of(em, t))
-        emit_enum_row_release(em, t, slot);
 }
 
 // discard a value sitting on the stack (statement position, arm
@@ -74,14 +73,8 @@ void emit_discard_value(Em *em, Ty *t) {
         e(em, OP_CALL, k_ids.wrelease);
         return;
     }
-    if (t->kind == TY_APP && enum_decl_of(em, t)
-        && slots_of_ty(em, t) > 1) {
-        // a multi-slot enum row: park it, then release managed slots
-        u32 b = new_slots_for(em, t);
-        emit_store_local(em, b, t);
-        emit_enum_row_release(em, t, b);
-        return;
-    }
+    // everything else (enums included — borrows in 0.1.0) drops
+    // its lanes
     int n = slots_of_ty(em, t);
     for (int k = 0; k < n; k++) e(em, OP_DROP, 0);
 }
@@ -344,11 +337,10 @@ void emit_slice(Em *em, Node *n) {
     {
         // managed elements: each copied cell owns its own +1 —
         // retain per element into the fresh block, and stamp the
-        // family walker
+        // family walker. Enum rows are borrows (0.1.0): no retain,
+        // no walker — the fresh cells just share the payload
         Ty *el2 = st && st->kind == TY_SLICE ? st->u.elem : NULL;
-        bool enum_el = el2 && el2->kind == TY_APP
-                       && enum_decl_of(em, el2);
-        if (el2 && (ty_is_rc(em, el2) || enum_el)) {
+        if (el2 && ty_is_rc(em, el2)) {
             u32 d2 = new_slot(em, ty_new(TY_I32));
             e(em, OP_LOCAL_SET, d2);
             emit_stamp_slice_walker(em, d2, el2);
@@ -365,34 +357,7 @@ void emit_slice(Em *em, Node *n) {
             e(em, OP_I32_SUB, 0);
             e(em, OP_I32_GE_U, 0);
             e(em, OP_BR_IF, 1);
-            if (enum_el) {
-                // each copied cell owns its +1 over the row's
-                // managed payload lanes: load the row's lanes into
-                // temps, then the variant-dispatched retain walk
-                u32 ln2;
-                ValType *ls2 = lanes_of_ty(em, el2, &ln2);
-                u32 row = new_slots_for(em, el2);
-                u32 bo = 0;
-                for (u32 j2 = 0; j2 < ln2; j2++) {
-                    e(em, OP_LOCAL_GET, d2);
-                    e(em, OP_LOCAL_GET, k2);
-                    emit_elem_scale(em, sz);
-                    e(em, OP_I32_ADD, 0);
-                    if (bo) {
-                        e(em, OP_I32_CONST, bo);
-                        e(em, OP_I32_ADD, 0);
-                    }
-                    switch (ls2[j2]) {
-                    case VT_I64: e(em, OP_I64_LOAD, 0); break;
-                    case VT_F64: e(em, OP_F64_LOAD, 0); break;
-                    case VT_F32: e(em, OP_F32_LOAD, 0); break;
-                    default: e(em, OP_I32_LOAD, 0); break;
-                    }
-                    e(em, OP_LOCAL_SET, row + j2);
-                    bo += (u32)emit_lane_bytes(ls2[j2]);
-                }
-                emit_enum_row_retain(em, el2, row);
-            } else {
+            {
                 e(em, OP_LOCAL_GET, d2);
                 e(em, OP_LOCAL_GET, k2);
                 e(em, OP_I32_CONST, 2);
@@ -445,7 +410,6 @@ void emit_make(Em *em, Node *n) {
         e(em, OP_LOCAL_GET, cnt);
         return;
     }
-    bool el_enum = el->kind == TY_APP && enum_decl_of(em, el);
     e(em, OP_LOCAL_GET, bytes);
     e(em, OP_LOCAL_GET, bytes);
     e(em, OP_CALL, k_ids.buf_alloc);
@@ -497,7 +461,9 @@ void emit_make(Em *em, Node *n) {
     // the fill's +1 covers cell 0; every further cell owns its own
     // (a shared value, per-cell release at death) — kind-aware:
     // struct refs retain the base, buffers sretain the data ptr,
-    // fn values retain the box (slot 1), weak wretains
+    // fn values retain the box (slot 1), weak wretains. Enum rows
+    // are borrows (0.1.0): no per-cell retain — their ctor's +1
+    // just leaks (walker engine, 0.2)
     if (ty_is_rc(em, el) || ty_is_buf(el) || el->kind == TY_WEAK) {
         e(em, OP_LOCAL_GET, i);
         e(em, OP_I32_CONST, 0);
@@ -515,10 +481,6 @@ void emit_make(Em *em, Node *n) {
             e(em, OP_LOCAL_GET, v + 1);
             e(em, OP_CALL, k_ids.retain);
             e(em, OP_DROP, 0);
-        } else if (el_enum && enum_has_managed(em, el)) {
-            // a shared enum row: further cells retain the live
-            // variant's managed payload lanes
-            emit_enum_row_retain(em, el, v);
         } else {
             e(em, OP_LOCAL_GET, v);
             e(em, OP_CALL, k_ids.retain);
@@ -770,31 +732,14 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
     if (st_enum) {
-        // the overwrite law over rows: the old cell's managed
-        // payload lanes die by the live variant; the new row's +1
-        // (already owned by the rhs) moves into the cell
+        // the row overwrite: enum rows are borrows (0.1.0) — the
+        // old cell's payload +1 was never the cell's to release,
+        // and the new row's lanes just move in (the rhs ctor's +1
+        // leaks; walker engine, 0.2)
         u32 sz = elem_width(em, el);
         u32 ln;
         ValType *ls = lanes_of_ty(em, el, &ln);
-        u32 old = new_slots_for(em, el);
         u32 bo = 0;
-        for (u32 j = 0; j < ln; j++) {
-            emit_elem_addr(em, b, i, sz);
-            if (bo) {
-                e(em, OP_I32_CONST, bo);
-                e(em, OP_I32_ADD, 0);
-            }
-            switch (ls[j]) {
-            case VT_I64: e(em, OP_I64_LOAD, 0); break;
-            case VT_F64: e(em, OP_F64_LOAD, 0); break;
-            case VT_F32: e(em, OP_F32_LOAD, 0); break;
-            default: e(em, OP_I32_LOAD, 0); break;
-            }
-            e(em, OP_LOCAL_SET, old + j);
-            bo += (u32)emit_lane_bytes(ls[j]);
-        }
-        emit_enum_row_release(em, el, old);
-        bo = 0;
         for (u32 j = 0; j < ln; j++) {
             emit_elem_addr(em, b, i, sz);
             if (bo) {
@@ -845,28 +790,12 @@ void emit_index_store_target(Em *em, Node *lhs) {
     e(em, OP_LOCAL_SET, i);
     emit_bounds_check(em, b + 1, i);
     if (st_enum) {
+        // the row overwrite: a borrow moves in (0.1.0 law) — no
+        // old-cell release, lanes only
         u32 sz = elem_width(em, el);
         u32 ln;
         ValType *ls = lanes_of_ty(em, el, &ln);
-        u32 old = new_slots_for(em, el);
         u32 bo = 0;
-        for (u32 j = 0; j < ln; j++) {
-            emit_elem_addr(em, b, i, sz);
-            if (bo) {
-                e(em, OP_I32_CONST, bo);
-                e(em, OP_I32_ADD, 0);
-            }
-            switch (ls[j]) {
-            case VT_I64: e(em, OP_I64_LOAD, 0); break;
-            case VT_F64: e(em, OP_F64_LOAD, 0); break;
-            case VT_F32: e(em, OP_F32_LOAD, 0); break;
-            default: e(em, OP_I32_LOAD, 0); break;
-            }
-            e(em, OP_LOCAL_SET, old + j);
-            bo += (u32)emit_lane_bytes(ls[j]);
-        }
-        emit_enum_row_release(em, el, old);
-        bo = 0;
         for (u32 j = 0; j < ln; j++) {
             emit_elem_addr(em, b, i, sz);
             if (bo) {

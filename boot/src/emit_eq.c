@@ -59,29 +59,6 @@ static Node *struct_decl_of(Em *em, Ty *t) {
     return ts && ts->decl->kind == ND_STRUCT ? ts->decl : NULL;
 }
 
-// does any variant of this enum carry a managed payload (directly,
-// or through a nested enum)? Such fields make the owner's death a
-// row release and the owner's == an engine dispatch.
-bool enum_has_managed(Em *em, Ty *t) {
-    Node *decl = enum_decl_of(em, t);
-    if (!decl) return false;
-    for (usize vi = 0; vi < ALEN(decl->u.enum_.variants); vi++) {
-        VariantDef *v = &decl->u.enum_.variants[vi];
-        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
-                  : v->form == 2 ? ALEN(v->fields) : 0;
-        for (usize k = 0; k < nf; k++) {
-            Ty *ft = v->form == 1 ? v->tuple_tys[k] : v->fields[k].ty;
-            if (!ft) continue;
-            if (ft->kind == TY_WEAK) continue;   // invisible everywhere
-            if (ty_is_rc(em, ft) || ty_is_buf(ft)) return true;
-            if (ft->kind == TY_APP && enum_decl_of(em, ft)
-                && enum_has_managed(em, ft))
-                return true;
-        }
-    }
-    return false;
-}
-
 // ---- the slot list ------------------------------------------------------------------
 
 static CSlot *cmp_slots_of(Em *em, Node *decl, Ty *inst) {

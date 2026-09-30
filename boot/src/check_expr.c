@@ -114,10 +114,12 @@ Map *ck_slice_elems(Ck *c) {
 }
 
 // record a managed slice element kind (the emitter's per-kind
-// slice walker family); struct refs and enums need per-element
-// release at the block's death
+// slice walker family); struct refs need per-element release at the
+// block's death. Enum rows are borrows (0.1.0) and register none.
 void ck_record_slice_elem(Ck *c, Ty *elem) {
     if (!elem || elem->kind != TY_APP) return;
+    TypeSym *ts = ck_lookup_type(c, c->cur_mod, elem->u.app.name);
+    if (ts && ts->decl->kind == ND_ENUM) return;
     const char *key = ty_fmt(elem);
     if (map_get(c->slice_elems, key)) return;
     map_put(c->slice_elems, key, elem);

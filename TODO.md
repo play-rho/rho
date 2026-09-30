@@ -719,7 +719,7 @@ abstraction is 0.2 language work on the self-hosted side.
       corrupted the next allocation — chained .get() over an
       Option[Step] trapped exactly there. selftest 1514, suites
       99/99.
-- [ ] **S1.4** `std.json`: encoder + decoder over std.collections.
+- [x] **S1.4** `std.json`: encoder + decoder over std.collections.
       Part 1 landed 2026-09-30: the recursive `Json` enum (Null,
       Bool, Num, Str, Arr([]Json), Obj(Map[Json, string]) —
       value-first parameter order), a deterministic encoder
@@ -728,17 +728,22 @@ abstraction is 0.2 language work on the self-hosted side.
       recursive-descent parser (literals, strings with \/ \b \f
       escapes and \uXXXX incl. surrogate pairs, numbers with
       sign/fraction/exponent, flat arrays; trailing garbage
-      refuses). PART 2 REMAINS, blocked on one emitter defect in
-      enum-in-enum lane machinery, precisely reproduced: an
-      Arr-typed value stored into an Option[Json] cell (a Map
-      value slot) reads back with its pointer-slot payload
-      scrambled (jo2); nested arrays pass standalone (jq4,
-      fixed with 12) but still trap when the parse+encode pair
-      rides one printf argument — the same family. Two more
-      conformance fixes rode in (12, 13 — see the status log);
-      tests/lang/enum_elements' golden moved false→true (the old
-      expected value enshrined the reversed-lane reader bug).
-      selftest 1514, suites 100/100.
+      refuses). Part 2 landed 2026-09-30 (fix 14): the two filed
+      defects (an Arr-typed value scrambled through a Map value
+      slot, jo2; the parse+encode pair trapping under one printf
+      argument, jq4) shared one root — the emitter released enum
+      payload slots at sites where no +1 was ever taken (param
+      exits, scope exits, discards, element-store release-old,
+      container/struct walkers, make-fill's mirror retain), while
+      0.1.0's law (S1.3, fix 11) makes enum rows borrows. All
+      unowned retains/releases are gone: enum rows now never
+      participate in the counting law — the ctor-absorbed payload
+      +1s leak by design until the 0.2 walker engine owns them;
+      enum-element slices register no family walker and free
+      directly. Two more conformance fixes rode in (12, 13 — see
+      the status log); tests/lang/enum_elements' golden moved
+      false→true (the old expected value enshrined the
+      reversed-lane reader bug). selftest 1516, suites 100/100.
 - [ ] **S1.5** `std.wasm`: wasm binary encoder/decoder package (the
       self-hosted side's foundation; byte-pinned against boot's own
       serializer).
@@ -964,6 +969,32 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-09-30 (S1.4 part 2 — fix 14, the enum-borrow lane law): the
+  two filed part-2 defects were one root. The emitter counted enum
+  rows as owners at every death site — param exits, scope exits,
+  discards, the element-store release-old, the per-kind slice
+  walkers, struct-field walkers — while every enum READ is a
+  borrow (S1.3's fix 11 had corrected only the match scrutinee).
+  A Json.Arr through a fn param (the minimal repro: `fn id(v: Json)
+  -> Json`) or a Map value slot took an unowned srelease; the
+  block died under live readers and the next allocation returned
+  garbage (jo2's scrambled cell, jq4's printf-riding trap).
+  Pool literals masked the string-payload case (the guard no-ops),
+  which is why Json.Str params "worked". The law now uniform:
+  enum rows never retain and never release — emit_value_release/
+  emit_discard_value skip them, element stores overwrite lanes
+  only, make-fill and slice literals no longer per-cell retain
+  enum rows, ck_record_slice_elem registers no family walker for
+  enum elements (their blocks free directly), and struct layouts
+  don't flag walkers for enum fields. emit_enum_row_retain/
+  release and enum_has_managed are deleted outright. Ctor-absorbed
+  payload +1s leak by design — the documented 0.2 walker-engine
+  work. Canary re-stamped (emission change). json_test grows the
+  Map-cell and printf-riding regressions; enum_elements grows the
+  param-hop battery and drops its "stores release the old row"
+  comment (they overwrite now). selftest 1516, suites 100/100,
+  gate green, wasmtime corpus 36/36.
 
 - 2026-09-30 (wip-ftoa audited and retired — nothing to merge): the
   last unmerged branch from the retired first pass, `wip-ftoa`

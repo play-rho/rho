@@ -524,8 +524,9 @@ void emit_slicebuf_walker(Em *em) {
 
 // A managed-element slice walker: the block's data (param 0) with
 // len@+16, elements from +24 — rc refs release per element (stride
-// 4); enum elements park their lane row then row-release (stride =
-// the row's byte width).
+// 4). Enum elements are borrows (0.1.0) and never register a
+// walker: their blocks free directly, payload +1s leak until the
+// 0.2 walker engine.
 void emit_slice_elem_walker(Em *em, Ty *el) {
     WType wt;
     memset(&wt, 0, sizeof wt);
@@ -544,17 +545,7 @@ void emit_slice_elem_walker(Em *em, Ty *el) {
     em->nlocals_alloc = 1;   // param 0: the block data ptr
     em->nframes = 0;
     APUSH(em->m->funcs, wf);
-    bool is_enum = el->kind == TY_APP && enum_decl_of(em, el) != NULL;
-    u32 ln = 0;
-    ValType *ls = NULL;
-    if (is_enum) ls = lanes_of_ty(em, el, &ln);
-    u32 stride = is_enum ? 0 : 4;
-    if (is_enum)
-        for (u32 k = 0; k < ln; k++)
-            stride += (u32)emit_lane_bytes(ls[k]);
     u32 i = new_slot(em, ty_new(TY_I32));
-    u32 eb = UINT32_MAX;
-    if (is_enum) eb = new_slots_for(em, el);
     ebtv(em, OP_BLOCK);
     frame_open(em, 0, SYM_NONE);
     ebtv(em, OP_LOOP);
@@ -566,38 +557,15 @@ void emit_slice_elem_walker(Em *em, Ty *el) {
     e(em, OP_I32_LOAD, 0);
     e(em, OP_I32_GE_U, 0);
     e(em, OP_BR_IF, 1);
-    if (is_enum) {
-        // park the element's lanes, then the tag-dispatched release
-        u32 bo = 0;
-        for (u32 k = 0; k < ln; k++) {
-            e(em, OP_LOCAL_GET, 0);
-            e(em, OP_I32_CONST, 24);
-            e(em, OP_I32_ADD, 0);
-            e(em, OP_LOCAL_GET, i);
-            e(em, OP_I32_CONST, stride);
-            e(em, OP_I32_MUL, 0);
-            e(em, OP_I32_ADD, 0);
-            e(em, OP_I32_CONST, bo);
-            e(em, OP_I32_ADD, 0);
-            if (ls[k] == VT_I64) e(em, OP_I64_LOAD, 0);
-            else if (ls[k] == VT_F64) e(em, OP_F64_LOAD, 0);
-            else if (ls[k] == VT_F32) e(em, OP_F32_LOAD, 0);
-            else e(em, OP_I32_LOAD, 0);
-            e(em, OP_LOCAL_SET, eb + k);
-            bo += (u32)emit_lane_bytes(ls[k]);
-        }
-        emit_enum_row_release(em, el, eb);
-    } else {
-        e(em, OP_LOCAL_GET, 0);
-        e(em, OP_I32_CONST, 24);
-        e(em, OP_I32_ADD, 0);
-        e(em, OP_LOCAL_GET, i);
-        e(em, OP_I32_CONST, stride);
-        e(em, OP_I32_MUL, 0);
-        e(em, OP_I32_ADD, 0);
-        e(em, OP_I32_LOAD, 0);
-        e(em, OP_CALL, k_ids.release);
-    }
+    e(em, OP_LOCAL_GET, 0);
+    e(em, OP_I32_CONST, 24);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_LOCAL_GET, i);
+    e(em, OP_I32_CONST, 2);
+    e(em, OP_I32_SHL, 0);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_CALL, k_ids.release);
     e(em, OP_LOCAL_GET, i);
     e(em, OP_I32_CONST, 1);
     e(em, OP_I32_ADD, 0);

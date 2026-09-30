@@ -339,9 +339,9 @@ Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
         u32 o = off;
         APUSH(L->offs, o);
         off += sz;
-        if (ty_is_rc(em, ft) || ty_is_buf(ft) || ft->kind == TY_WEAK
-            || (ft->kind == TY_APP && enum_decl_of(em, ft)
-                && enum_has_managed(em, ft)))
+        // enum fields are borrows (0.1.0): they contribute no
+        // walker work — only rc refs, buffers, and weak do
+        if (ty_is_rc(em, ft) || ty_is_buf(ft) || ft->kind == TY_WEAK)
             L->walker = 1;   // needs a walker (id assigned later)
     }
     L->size = (off + 7) & ~(u32)7;
@@ -2491,36 +2491,12 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
             em.slots = map_new();
             APUSH(em.m->funcs, wf);
             // body: release each managed field — rc refs and bufs
-            // directly; enum fields park their lane row then row-
-            // release the live variant's payloads. The layout's
-            // field list is the INSTANCE's (substituted).
+            // directly; weak wreleases. Enum fields are borrows
+            // (0.1.0) and release nothing. The layout's field list
+            // is the INSTANCE's (substituted).
             for (usize fi = 0; fi < ALEN(L->decl->u.struct_.fields); fi++) {
                 Ty *ft = L->ftys ? L->ftys[fi]
                                 : L->decl->u.struct_.fields[fi].ty;
-                if (ft && ft->kind == TY_APP
-                    && enum_decl_of(&em, ft)) {
-                    if (!enum_has_managed(&em, ft)) continue;
-                    u32 ln = 0;
-                    ValType *fl = lanes_of_ty(&em, ft, &ln);
-                    u32 b = em.nlocals_alloc;
-                    for (u32 k = 0; k < ln; k++)
-                        APUSH(em.locals, fl[k]);
-                    em.nlocals_alloc += ln;
-                    u32 bo = 0;
-                    for (u32 k = 0; k < ln; k++) {
-                        e(&em, OP_LOCAL_GET, 0);
-                        e(&em, OP_I32_CONST, L->offs[fi] + bo);
-                        e(&em, OP_I32_ADD, 0);
-                        if (fl[k] == VT_I64) e(&em, OP_I64_LOAD, 0);
-                        else if (fl[k] == VT_F64) e(&em, OP_F64_LOAD, 0);
-                        else if (fl[k] == VT_F32) e(&em, OP_F32_LOAD, 0);
-                        else e(&em, OP_I32_LOAD, 0);
-                        e(&em, OP_LOCAL_SET, b + k);
-                        bo += (u32)emit_lane_bytes(fl[k]);
-                    }
-                    emit_enum_row_release(&em, ft, b);
-                    continue;
-                }
                 if (ft->kind == TY_WEAK) {
                     e(&em, OP_LOCAL_GET, 0);
                     e(&em, OP_I32_CONST, L->offs[fi]);
