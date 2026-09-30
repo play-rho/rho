@@ -112,8 +112,9 @@ ok   file:tests/std/collections_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/utf8_test.rho
+ok   file:tests/std/vec_growth_struct_test.rho
 ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-118/118 passed
+119/119 passed

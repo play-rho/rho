@@ -468,7 +468,9 @@ void emit_fn_value_call(Em *em, Node *n) {
 // FRESH counted buffer of element pairs ([ptr, len] for strings);
 // the block stamps a walker releasing the elements at death.
 
-// the []string buffer walker: n = len@base+16; release each pair
+// the []string buffer walker: n = len@base+16 is the block's BYTE
+// length; cells = len >> 3 (each [ptr, len] pair is 8 bytes) — the
+// loop bounds itself by the cell count, never the raw byte length
 void emit_slicebuf_walker(Em *em) {
     WType wt;
     memset(&wt, 0, sizeof wt);
@@ -484,19 +486,24 @@ void emit_slicebuf_walker(Em *em) {
     wf.idx = (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
     em->code = NULL;
     em->locals = NULL;
-    em->nlocals_alloc = 0;
+    em->nlocals_alloc = 1;   // param 0: the block base
     APUSH(em->m->funcs, wf);
     u32 i = new_slot(em, ty_new(TY_I32));
+    u32 n = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_GET, 0);
+    e(em, OP_I32_CONST, 16);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_I32_CONST, 3);
+    e(em, OP_I32_SHR_U, 0);
+    e(em, OP_LOCAL_SET, n);
     // loop: while i < n: srelease(mem[base + 24 + i*8])
     ebtv(em, OP_BLOCK);
     frame_open(em, 0, SYM_NONE);
     ebtv(em, OP_LOOP);
     frame_open(em, 1, SYM_NONE);
     e(em, OP_LOCAL_GET, i);
-    e(em, OP_LOCAL_GET, 0);
-    e(em, OP_I32_CONST, 16);
-    e(em, OP_I32_ADD, 0);
-    e(em, OP_I32_LOAD, 0);
+    e(em, OP_LOCAL_GET, n);
     e(em, OP_I32_GE_U, 0);
     e(em, OP_BR_IF, 1);
     e(em, OP_LOCAL_GET, 0);
@@ -546,15 +553,23 @@ void emit_slice_elem_walker(Em *em, Ty *el) {
     em->nframes = 0;
     APUSH(em->m->funcs, wf);
     u32 i = new_slot(em, ty_new(TY_I32));
+    u32 n = new_slot(em, ty_new(TY_I32));
+    // len@+16 is the block's BYTE length; cells = len >> 2 (rc
+    // refs are one i32 lane each) — bounding the walk by the raw
+    // byte length releases 4x the cells the buffer owns (defect 23)
+    e(em, OP_LOCAL_GET, 0);
+    e(em, OP_I32_CONST, 16);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_I32_CONST, 2);
+    e(em, OP_I32_SHR_U, 0);
+    e(em, OP_LOCAL_SET, n);
     ebtv(em, OP_BLOCK);
     frame_open(em, 0, SYM_NONE);
     ebtv(em, OP_LOOP);
     frame_open(em, 1, SYM_NONE);
     e(em, OP_LOCAL_GET, i);
-    e(em, OP_LOCAL_GET, 0);
-    e(em, OP_I32_CONST, 16);
-    e(em, OP_I32_ADD, 0);
-    e(em, OP_I32_LOAD, 0);
+    e(em, OP_LOCAL_GET, n);
     e(em, OP_I32_GE_U, 0);
     e(em, OP_BR_IF, 1);
     e(em, OP_LOCAL_GET, 0);

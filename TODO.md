@@ -1101,6 +1101,34 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (fix 23 — the managed-element slice walkers bounded
+  their walk by BYTES, not cells): defect 23 closed, and the filed
+  diagnosis corrected: nothing double-counted a header —
+  k.buf_alloc(len, cap) takes BYTES and stamps len@+16 with the
+  byte length, but emit_slice_elem_walker looped `i < len@+16` with
+  stride-4 addressing, so a []struct-ref buffer walked `bytes`
+  CELLS — 4x the cells it owns (a []string pair walker of the same
+  family: 8x). The walker released cells of whatever sat past the
+  payload — benign while the neighbors read as zeros, pool
+  pointers, or small ints, and a delayed trap once heap reuse put
+  live pointers in the window; the stable repro is Vec[Tk] growth
+  (a local struct with a string field, 40 pushes: every element
+  prints correctly, then `wasm trap: out of bounds memory access`
+  at scope death, 5/5 deterministic). Fix: both walkers precompute
+  n = len@+16 >> shift (2 for rc refs, 3 for string pairs) and
+  bound the walk by the cell count. RIDER in k.walk.slicebuf (the
+  18b leak family): its cursor local collided with param 0 —
+  nlocals_alloc was never reset to 1 — so the "walker" compared
+  the block base against the byte length and exited immediately:
+  every []string variadic rest leaked its per-element +1s. With the
+  slot fixed the rests release exactly their cells (a 2000-iteration
+  heap-string variadic stress runs clean; 18b's []fn-family leak
+  remains filed). tests/std/vec_growth_struct_test.rho pins the
+  trap red-first (suites 118 → 119, all three count sites); canary
+  re-stamped (the walker bodies changed). selftest 1654; gate green
+  (95 validated binaries, wasmtime 36/36, tokparity 80/80,
+  astparity 85/85 — the new suite file joined both parity sweeps).
+
 - 2026-10-01 (defect 23 filed — Vec growth of struct-with-string
   elements traps at scope death): a truncation-fuzz sweep over
   corpus fixtures through the SELF parser flushed out an emit-side

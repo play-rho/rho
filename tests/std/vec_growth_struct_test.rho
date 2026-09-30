@@ -1,0 +1,38 @@
+// spec: TODO S1.2 — Vec[T] growth with managed element kinds: the
+// grown buffer's family walker releases exactly len cells (defect 23)
+// exit: 0
+// out: small=4 k4=d
+// out: grown=40 sum=780 last=39
+// out: survived
+use std.collections.Vec;
+
+struct Tk { kind: i32, text: string }
+
+fn main() -> i32 {
+  // under the initial capacity: the walker window must stay clean
+  let mut v = Vec[Tk] { buf: [], n: 0 };
+  v.push(Tk { kind: 1, text: "a" });
+  v.push(Tk { kind: 2, text: "b" });
+  v.push(Tk { kind: 3, text: "c" });
+  v.push(Tk { kind: 4, text: "d" });
+  printf("small={} k4={}\n", v.len(), v.get(3).get().text);
+  // past the initial capacity: growth copies into a fresh buffer
+  // that replaces the old one, and the dead one's walker may only
+  // release the cells it owns
+  let mut g = Vec[Tk] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < 40 {
+    g.push(Tk { kind: i, text: "t" });
+    i = i + 1;
+  }
+  let mut sum = 0;
+  let mut j = 0;
+  while j < g.len() {
+    sum = sum + g.get(j).get().kind;
+    j = j + 1;
+  }
+  printf("grown={} sum={} last={}\n", g.len(), sum, g.get(39).get().kind);
+  // both die here: the grown buffers' walkers run at scope exit
+  printf("survived\n");
+  return 0;
+}
