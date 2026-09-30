@@ -460,6 +460,21 @@ units), split so no file exceeds 2000 lines.
   their reads (a gap dead-branch pruning had hidden), root-const
   fallback excludes statics (module privacy). Selftest 1411.
 
+- 2026-09-30: **PHASE F DONE — v0.1.0 TAGGED. THE LANGUAGE IS
+  FROZEN.** The freeze hardening probed the audit's candidate gaps
+  into existence: bare unit-variant patterns (syntax §7 — the enum
+  wins over like-named binders; the prelude None/Some idiom now
+  parses) and enum elements in slices (fills share per-cell +1s
+  through the variant-dispatched emit_enum_row_retain, literals,
+  slicing, and stores all land; emit_elem_addr now scales arbitrary
+  row widths — enum rows past a power of two multiplied nothing and
+  cells overlapped). The canary refreshed with the deliberate
+  emission change. docs/freeze-audit.md records the full pass: 43
+  landed laws, five listed 0.2.0 items, no silent deferrals. Gate
+  green at tag time: 1511 selftest checks, 92/92 suite file tests,
+  78 wasm-validated binaries, wasmtime 36/36, no empty conformance
+  rows. Next: Phase S (the standard library, additive only).
+
 - 2026-09-30: **B9.3 DONE — THE GATE IS GREEN; BOOT IS DONE**
   (F1.1). tools/gate.sh runs seven capped legs: the pure-source
   rebuild + selftest (1511 checks), `rho test tests` (90/90), the
@@ -584,15 +599,15 @@ units), split so no file exceeds 2000 lines.
 
 ## Phase F — freeze and 0.1.0 (after B9.3; before Phase S)
 
-- [ ] **F1.1** The gate (B9.3) green with no empty conformance rows —
+- [x] **F1.1** The gate (B9.3) green with no empty conformance rows —
       boot is done.
-- [ ] **F1.2** Tag `v0.1.0` — the boot-era language, complete and
+- [x] **F1.2** Tag `v0.1.0` — the boot-era language, complete and
       frozen: grammar, type system, prelude, and panic catalog never
       change on boot's side again (spec §10).
-- [ ] **F1.3** Freeze audit: a written pass of the four spec documents
+- [x] **F1.3** Freeze audit: a written pass of the four spec documents
       against the implementation — every law lands in 0.1.0 or is
       listed as 0.2.0 work on the self-hosted side; nothing is
-      silently deferred.
+      silently deferred (docs/freeze-audit.md).
 
 ## Phase S — the standard library (0.1.x; after the 0.1.0 freeze; basics first)
 
