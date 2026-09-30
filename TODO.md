@@ -1133,6 +1133,23 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (H1.8 slice 1 — match, patterns, binders,
+  exhaustiveness): patterns type against the scrutinee — literals
+  unify, binders declare at the scrutinee's type, variant paths
+  must name the scrutinee's enum (tuple and struct payload
+  subpats recurse), struct patterns walk the declaration, and
+  or-patterns share one binder set under a scoped floor. Arm
+  bodies may be bare expressions or blocks; arm values unify with
+  diverging arms exempt. Exhaustiveness closes by scrutinee kind
+  (enum: all variants or `_`/an irrefutable arm; struct: `_` or
+  an irrefutable struct-pattern; scalars/strings: `_`), checked
+  AFTER the arms type so a bad variant names itself first. The
+  scope law corrected en route: nested blocks shadow LEGALLY —
+  only same-scope duplicates refuse (the old declare refused all
+  shadowing, contra the scopes_and_patterns row); Ck carries a
+  scope_floor and blocks push/pop it. scopes_and_patterns and the
+  exhaustiveness/binder shapes of the B4.3 rows port (79/79).
+
 - 2026-10-01 (H1.7 slice 3 — the Eq/hash laws, variant ctors, make,
   the ? channel): the == slot law over App types (a disabling
   slot — slice/fn, Result by construction — retires the default

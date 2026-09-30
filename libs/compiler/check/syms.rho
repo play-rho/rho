@@ -72,6 +72,8 @@ pub struct Ck {
   // stack, and the first refusal
   cur_mod: Module,
   locals: Vec[Local],
+  // the innermost scope's floor on the locals stack
+  scope_floor: i32,
   err: string,
   // the fn under check: its return type (the ? channel law) and
   // the live loop labels
@@ -220,6 +222,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     },
     cur_mod: g.root,
     locals: Vec[Local] { buf: [], n: 0 },
+    scope_floor: 0,
     err: "",
     cur_ret: Ty.Unit,
     labels: Vec[string] { buf: [], n: 0 },

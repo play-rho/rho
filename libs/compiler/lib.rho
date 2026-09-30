@@ -1972,3 +1972,40 @@ test "make, the ? channel, labels, and unknown types refuse by name" {
     Result.Err(e) => { assert(str_contains(e, "unknown type 'Wat'")); },
   }
 }
+
+// ---- H1.8 slice 1: match, patterns, binders, exhaustiveness -----------------------------
+
+test "patterns bind at the scrutinee's type; nested shadowing is legal" {
+  match check.check_src("enum E { A, B(i32) }\nfn main() { let x = 1; { let x = \"s\"; }; let e = E.B(5); let r = match e { E.B(v) => v, E.A => 0, }; let r2 = r + 1; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("fn main() { let x = 1; let x = 2; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "declared twice in this scope")); },
+  }
+  match check.check_src("enum E { A }\nfn main() { let e = E.A; let r = match e { E.Z => 0, }; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "has no variant 'Z'")); },
+  }
+  match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A => 0, }; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "not exhaustive")); },
+  }
+  match check.check_src("fn main() { let n = 5; let r = match n { _ => 0, }; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A | E.B => 1, }; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("struct Pt { x: i32, y: i32 }\nfn main() { let p = Pt { x: 1, y: 2 }; let r = match p { Pt { x: a, y: b } => a + b, _ => 0, }; return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A => 1, E.B => \"s\", }; return; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "arms must unify")); },
+  }
+}

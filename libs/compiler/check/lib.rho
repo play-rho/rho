@@ -310,13 +310,15 @@ fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
 }
 
 fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
-  // no shadowing, not even in nested blocks (syntax §3)
-  match lookup_local(ck, name) {
-    Option.Some(t0) => {
-      bail(mut ck, "'" + name + "' is already bound in this function");
+  // same-scope duplicates refuse; nested blocks shadow legally
+  // (syntax §3)
+  let mut i = ck.locals.len() - 1;
+  while i >= ck.scope_floor {
+    if ck.locals.get(i).get().name == name {
+      bail(mut ck, "'" + name + "' is declared twice in this scope");
       return;
-    },
-    Option.None => {},
+    }
+    i = i - 1;
   }
   ck.locals.push(Local { name: name, ty: t, is_mut: mutable });
 }
@@ -704,6 +706,9 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       },
     }
   }
+  if k == NodeKind.Match {
+    return match_ty(mut ck, e, want);
+  }
   if k == NodeKind.Call {
     return call_ty(mut ck, e, want);
   }
@@ -920,6 +925,369 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   // un-sliced forms report and poison onward
   bail(mut ck, "the expression form is not checked yet (H1.7 slice)");
   return Ty.Err;
+}
+
+
+// ---- match and patterns (H1.8 slice 1) ---------------------------------------------------
+//
+// Patterns type against the scrutinee: literals unify, binders
+// declare at the scrutinee's type, variant paths must name the
+// scrutinee's enum, or-patterns share one binder set (name-keyed
+// reuse across alternatives). Exhaustiveness closes by scrutinee
+// kind: enum — all variants or `_`; struct — `_` or an irrefutable
+// struct-pattern arm; scalars/strings — `_`. Guards and refutable
+// arms never close.
+
+fn pat_binders(mut ck: Ck, pat: Node, t: Ty) {
+  let k = pat.kind;
+  if k == NodeKind.PatWild {
+    return;
+  }
+  if k == NodeKind.PatBind {
+    declare(mut ck, pat.name, t, false);
+    return;
+  }
+  if k == NodeKind.PatLit {
+    let mut lt = Ty.Err;
+    if pat.sval != "" {
+      lt = Ty.Str;
+    } else if pat.bval {
+      lt = Ty.Bool;
+    } else {
+      lt = Ty.I32;
+    }
+    unify_assign(mut ck, t, lt, "the literal pattern");
+    return;
+  }
+  if k == NodeKind.PatVariant {
+    // any dotted pattern path is a variant (syntax §7): the final
+    // segment names it, the prefix its enum
+    let vname = pat.segs.get(pat.segs.len() - 1).get();
+    match t {
+      Ty.App(name, args) => {
+        match lookup_type(ck, ck.cur_mod, name) {
+          Option.Some(ts) => {
+            if ts.decl.kind != NodeKind.EnumDecl {
+              bail(mut ck, "the scrutinee '" + name + "' is not an enum");
+              return;
+            }
+            let mut vd: Option[VariantDef] = Option.None;
+            let mut i = 0;
+            while i < ts.decl.variants.len() {
+              if ts.decl.variants.get(i).get().name == vname {
+                vd = Option.Some(ts.decl.variants.get(i).get());
+              }
+              i = i + 1;
+            }
+            match vd {
+              Option.None => {
+                bail(mut ck, "'" + name + "' has no variant '" + vname + "'");
+              },
+              Option.Some(v) => {
+                if v.form == 1 {
+                  if pat.pats.len() != v.tuple_tys.len() {
+                    bail(mut ck, "'" + vname + "' takes "
+                         + format("{}", v.tuple_tys.len() as i64) + " binder(s)");
+                    return;
+                  }
+                  let mut j = 0;
+                  while j < v.tuple_tys.len() {
+                    pat_binders(mut ck, pat.pats.get(j).get(),
+                                v.tuple_tys.get(j).get());
+                    j = j + 1;
+                  }
+                }
+                if v.form == 2 {
+                  let mut j = 0;
+                  while j < pat.fnames.len() {
+                    let fname = pat.fnames.get(j).get();
+                    let mut found = false;
+                    let mut ft = Ty.Err;
+                    let mut di = 0;
+                    while di < v.fields.len() {
+                      if v.fields.get(di).get().name == fname {
+                        found = true;
+                        ft = v.fields.get(di).get().ty;
+                      }
+                      di = di + 1;
+                    }
+                    if !found {
+                      bail(mut ck, "no payload field '" + fname + "' in '"
+                           + name + "." + vname + "'");
+                      return;
+                    }
+                    pat_binders(mut ck, pat.fpats.get(j).get(), ft);
+                    j = j + 1;
+                  }
+                }
+              },
+            }
+          },
+          Option.None => {
+            bail(mut ck, "unknown enum '" + name + "'");
+          },
+        }
+      },
+      _ => {
+        if !ty_is_err(t) {
+          bail(mut ck, "a variant pattern needs an enum scrutinee, got '"
+               + render(t) + "'");
+        }
+      },
+    }
+    return;
+  }
+  if k == NodeKind.PatStruct {
+    match t {
+      Ty.App(name, args) => {
+        match lookup_type(ck, ck.cur_mod, name) {
+          Option.Some(ts) => {
+            if ts.decl.kind != NodeKind.StructDecl {
+              bail(mut ck, "a struct pattern needs a struct scrutinee");
+              return;
+            }
+            let mut j = 0;
+            while j < pat.fnames.len() {
+              let fname = pat.fnames.get(j).get();
+              let mut found = false;
+              let mut ft = Ty.Err;
+              let mut di = 0;
+              while di < ts.decl.fields.len() {
+                if ts.decl.fields.get(di).get().name == fname {
+                  found = true;
+                  ft = ts.decl.fields.get(di).get().ty;
+                }
+                di = di + 1;
+              }
+              if !found {
+                bail(mut ck, "no field '" + fname + "' in '" + name + "'");
+                return;
+              }
+              pat_binders(mut ck, pat.fpats.get(j).get(), ft);
+              j = j + 1;
+            }
+          },
+          Option.None => {
+            bail(mut ck, "unknown type '" + name + "'");
+          },
+        }
+      },
+      _ => {
+        if !ty_is_err(t) {
+          bail(mut ck, "a struct pattern needs a struct scrutinee, got '"
+               + render(t) + "'");
+        }
+      },
+    }
+    return;
+  }
+  if k == NodeKind.PatOr {
+    // alternatives share one binder set: the first alternative
+    // declares, later ones reuse by name (the binder law)
+    let outer = ck.scope_floor;
+    ck.scope_floor = ck.locals.len();
+    let mut ai = 0;
+    while ai < pat.pats.len() {
+      pat_binders(mut ck, pat.pats.get(ai).get(), t);
+      ai = ai + 1;
+    }
+    ck.scope_floor = outer;
+    return;
+  }
+}
+
+// does this arm's pattern cover everything (an irrefutable arm)?
+fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
+  if pat.kind == NodeKind.PatWild {
+    return true;
+  }
+  if pat.kind == NodeKind.PatBind {
+    return true;
+  }
+  if pat.kind == NodeKind.PatStruct {
+    match t {
+      Ty.App(name, args) => {
+        // a struct-pattern arm is irrefutable when every subpattern
+        // is (fields may be omitted)
+        match lookup_type(ck, ck.cur_mod, name) {
+          Option.Some(ts) => {
+            if ts.decl.kind != NodeKind.StructDecl {
+              return false;
+            }
+            let mut j = 0;
+            while j < pat.fpats.len() {
+              let mut ft = Ty.Err;
+              let mut di = 0;
+              while di < ts.decl.fields.len() {
+                if ts.decl.fields.get(di).get().name == pat.fnames.get(j).get() {
+                  ft = ts.decl.fields.get(di).get().ty;
+                }
+                di = di + 1;
+              }
+              if !pat_irrefutable(pat.fpats.get(j).get(), ft, ck) {
+                return false;
+              }
+              j = j + 1;
+            }
+            return true;
+          },
+          Option.None => { return false; },
+        }
+      },
+      _ => { return false; },
+    }
+  }
+  return false;
+}
+
+fn pat_is_wild(pat: Node) -> bool {
+  if pat.kind == NodeKind.PatWild {
+    return true;
+  }
+  if pat.kind == NodeKind.PatOr {
+    let mut i = 0;
+    while i < pat.pats.len() {
+      if pat_is_wild(pat.pats.get(i).get()) {
+        return true;
+      }
+      i = i + 1;
+    }
+  }
+  return false;
+}
+
+// the exhaustiveness law by scrutinee kind (syntax §7)
+fn match_exhaustive(ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
+  let mut i = 0;
+  while i < arms.len() {
+    let pat = arms.get(i).get().lhs.get();
+    if pat_is_wild(pat) {
+      return true;
+    }
+    if pat_irrefutable(pat, scrut_t, ck) {
+      return true;
+    }
+    i = i + 1;
+  }
+  // enum scrutinee: all variants listed closes the match
+  match scrut_t {
+    Ty.App(name, args) => {
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            let mut seen = Vec[string] { buf: [], n: 0 };
+            let mut ai = 0;
+            while ai < arms.len() {
+              let pat = arms.get(ai).get().lhs.get();
+              collect_variant_names(pat, mut seen);
+              ai = ai + 1;
+            }
+            let mut vi = 0;
+            while vi < ts.decl.variants.len() {
+              let vn = ts.decl.variants.get(vi).get().name;
+              let mut found = false;
+              let mut si = 0;
+              while si < seen.len() {
+                if seen.get(si).get() == vn {
+                  found = true;
+                }
+                si = si + 1;
+              }
+              if !found {
+                return false;
+              }
+              vi = vi + 1;
+            }
+            return true;
+          }
+          return false;
+        },
+        Option.None => { return false; },
+      }
+    },
+    _ => { return false; },
+  }
+}
+
+fn collect_variant_names(pat: Node, mut seen: Vec[string]) {
+  if pat.kind == NodeKind.PatVariant {
+    seen.push(pat.segs.get(pat.segs.len() - 1).get());
+    return;
+  }
+  if pat.kind == NodeKind.PatOr {
+    let mut i = 0;
+    while i < pat.pats.len() {
+      collect_variant_names(pat.pats.get(i).get(), mut seen);
+      i = i + 1;
+    }
+  }
+}
+
+// an arm body is a block or a bare expression
+fn arm_body_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
+  if b.kind == NodeKind.Block {
+    return block_ty(mut ck, b, want);
+  }
+  return expr_ty(mut ck, b, want);
+}
+
+pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
+  let scrut_t = expr_ty(mut ck, e.scrutinee.get(), Option.None);
+  let mut out = Ty.Err;
+  let mut have = false;
+  let mut all_div = true;
+  let mut ai = 0;
+  while ai < e.arms.len() {
+    let arm = e.arms.get(ai).get();
+    let outer_floor = ck.scope_floor;
+    let outer_locals = ck.locals.len();
+    ck.scope_floor = ck.locals.len();
+    pat_binders(mut ck, arm.lhs.get(), scrut_t);
+    match arm.guard {
+      Option.Some(g) => {
+        let gt = expr_ty(mut ck, g, Option.Some(Ty.Bool));
+        if !same(gt, Ty.Bool) && !ty_is_err(gt) {
+          bail(mut ck, "a guard must be bool, got '" + render(gt) + "'");
+        }
+      },
+      Option.None => {},
+    }
+    let bt = arm_body_ty(mut ck, arm.body.get(), want);
+    if node_diverges(arm.body.get()) {
+      // a diverging arm is exempt from unification
+    } else {
+      all_div = false;
+      if !have {
+        out = bt;
+        have = true;
+      } else {
+        if !same(out, bt) && !ty_is_err(bt) && !ty_is_err(out) {
+          bail(mut ck, "match arms must unify ('" + render(out) + "' vs '"
+               + render(bt) + "')");
+        }
+        if ty_is_err(out) && !ty_is_err(bt) {
+          out = bt;
+        }
+      }
+    }
+    // pop the arm's binders
+    let mut j = outer_locals;
+    while j < ck.locals.len() {
+      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+      j = j + 1;
+    }
+    ck.scope_floor = outer_floor;
+    ai = ai + 1;
+  }
+  // exhaustiveness runs after the arms type (a bad variant names
+  // itself before the missing-set does)
+  if ck.err == "" && !match_exhaustive(ck, scrut_t, e.arms) {
+    bail(mut ck, "the match is not exhaustive (add the missing variants or '_')");
+  }
+  if all_div {
+    return Ty.Err;
+  }
+  return out;
 }
 
 // ---- calls -------------------------------------------------------------------------------
@@ -1524,11 +1892,7 @@ pub fn stmt_check(mut ck: Ck, s: Node) {
     return;
   }
   if k == NodeKind.Block {
-    let mut i = 0;
-    while i < s.stmts.len() {
-      stmt_check(mut ck, s.stmts.get(i).get());
-      i = i + 1;
-    }
+    check_block_scope(mut ck, s);
     return;
   }
   if k == NodeKind.While {
@@ -1550,6 +1914,10 @@ pub fn stmt_check(mut ck: Ck, s: Node) {
     if s.label != "" {
       ck.labels.set(ck.labels.len() - 1, "");
     }
+    return;
+  }
+  if k == NodeKind.Match {
+    match_ty(mut ck, s, Option.None);
     return;
   }
   if k == NodeKind.BreakK || k == NodeKind.ContinueK {
@@ -1623,16 +1991,36 @@ pub fn fn_check(mut ck: Ck, f: Node) {
 
 // a block's value: the tail expression's type, unit when bare.
 // Statement tails are discarded (the unit law: always discardable)
-pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
+fn check_block_scope(mut ck: Ck, b: Node) {
+  let outer = ck.scope_floor;
+  ck.scope_floor = ck.locals.len();
   let mut i = 0;
   while i < b.stmts.len() {
     stmt_check(mut ck, b.stmts.get(i).get());
     i = i + 1;
   }
   match b.tail {
-    Option.Some(t) => { return expr_ty(mut ck, t, want); },
-    Option.None => { return Ty.Unit; },
+    Option.Some(t) => { expr_ty(mut ck, t, Option.None); },
+    Option.None => {},
   }
+  ck.scope_floor = outer;
+}
+
+pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
+  let outer = ck.scope_floor;
+  ck.scope_floor = ck.locals.len();
+  let mut i = 0;
+  while i < b.stmts.len() {
+    stmt_check(mut ck, b.stmts.get(i).get());
+    i = i + 1;
+  }
+  let mut out = Ty.Unit;
+  match b.tail {
+    Option.Some(t) => { out = expr_ty(mut ck, t, want); },
+    Option.None => {},
+  }
+  ck.scope_floor = outer;
+  return out;
 }
 
 // the conservative definite-exit walker (§17): return, an
