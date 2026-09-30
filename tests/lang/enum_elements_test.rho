@@ -1,0 +1,21 @@
+// spec: spec §1.3 — enum elements in slices: fills share (+1/cell),
+// literals, slicing copies, stores release the old row
+// exit: 0
+// out: true true true true false true true
+enum E {
+  A,
+  B(string),
+}
+fn main() -> i32 {
+  let mut a = make([]E, 2, E.B("x"));
+  printf("{} {} ", a[0] == E.B("x"), a[1] == E.B("x"));
+  let l: []E = [E.A, E.B("y")];
+  printf("{} {} ", l[0] == E.A, l[1] == E.B("y"));
+  let cut = a[..1];
+  printf("{} ", cut[0] == E.B("x"));
+  a[0] = E.A;
+  printf("{} ", a[0] == E.A);
+  a[1] = E.B("z");
+  printf("{}\n", a[1] == E.B("z"));
+  return 0;
+}

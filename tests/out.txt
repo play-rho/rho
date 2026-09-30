@@ -56,8 +56,10 @@ ok   file:tests/eq/ord_test.rho
 ok   file:tests/eq/slotwise_test.rho
 ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/as_test.rho
+ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/compound_test.rho
 ok   file:tests/lang/const_test.rho
+ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/generics_test.rho
@@ -88,4 +90,4 @@ ok   file:tests/robust/wide_call_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-90/90 passed
+92/92 passed

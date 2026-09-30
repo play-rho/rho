@@ -721,7 +721,37 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
     switch (p->kind) {
     case ND_PAT_WILD:
         return;
-    case ND_PAT_BIND:
+    case ND_PAT_BIND: {
+        // syntax §7: bare by the scrutinee's type — a single-seg
+        // name that matches one of the scrutinee enum's variants IS
+        // that variant (unit form), never a binder; the enum wins
+        // over any like-named binding
+        if (t && t->kind == TY_APP) {
+            TypeSym *bts = ck_lookup_type(c, c->cur_mod,
+                                          t->u.app.name);
+            Node *ben = bts && bts->decl->kind == ND_ENUM
+                        ? bts->decl : NULL;
+            if (ben)
+                for (usize i = 0; i < ALEN(ben->u.enum_.variants); i++)
+                    if (sym_eq(ben->u.enum_.variants[i].name,
+                               p->u.name)) {
+                        if (ben->u.enum_.variants[i].form != 0) {
+                            diag_err(p->span, "variant '%s' carries a "
+                                     "payload — bind it ('%s(...)')",
+                                     sym_str(p->u.name),
+                                     sym_str(p->u.name));
+                            return;
+                        }
+                        p->kind = ND_PAT_VARIANT;
+                        Sym vs = p->u.name;
+                        // the union arms alias: clear before building
+                        // the variant's segs array
+                        memset(&p->u, 0, sizeof p->u);
+                        APUSH(p->u.pat_var.segs, vs);
+                        bind_pattern(c, p, t, reuse);
+                        return;
+                    }
+        }
         if (reuse) {
             // an or-alternative re-binding: same name, same slot as
             // the first alternative's binder
@@ -735,6 +765,7 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
         sem_of(p)->loc = push_local(c, p->u.name, t, false, NULL);
         sem_of(p)->local = true;
         return;
+    }
     case ND_PAT_LIT:
         ck_expr(c, p->u.expr1, t);
         return;

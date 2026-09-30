@@ -149,6 +149,10 @@ static void emit_elem_addr(Em *em, u32 base, u32 idx, u32 scale) {
     } else if (scale == 2) {
         e(em, OP_I32_CONST, 1);
         e(em, OP_I32_SHL, 0);
+    } else if (scale != 1) {
+        // wider rows (enum lanes beyond a power of two) multiply
+        e(em, OP_I32_CONST, scale);
+        e(em, OP_I32_MUL, 0);
     }
     e(em, OP_I32_ADD, 0);
 }
@@ -348,22 +352,33 @@ void emit_slice(Em *em, Node *n) {
             e(em, OP_I32_GE_U, 0);
             e(em, OP_BR_IF, 1);
             if (enum_el) {
-                // retain each managed lane of the row (ref lanes)
+                // each copied cell owns its +1 over the row's
+                // managed payload lanes: load the row's lanes into
+                // temps, then the variant-dispatched retain walk
                 u32 ln2;
                 ValType *ls2 = lanes_of_ty(em, el2, &ln2);
-                Ty **tys2 = NULL;
-                (void)tys2;
-                // rows carry refs in payload lanes; retain by kind
-                // via the elem ty's variant walk is over-precise —
-                // managed rows retain every lane that is a struct
-                // ref in ANY variant (conservative but exact enough
-                // only when all variants agree; mixed rows refuse)
-                // For 0.1.0: enum-element slicing refuses.
-                diag_err(n->span, "slicing enum-element rows rides a "
-                         "later wave");
-                em->bad = true;
-                return;
-                (void)ls2;
+                u32 row = new_slots_for(em, el2);
+                u32 bo = 0;
+                for (u32 j2 = 0; j2 < ln2; j2++) {
+                    e(em, OP_LOCAL_GET, d2);
+                    e(em, OP_LOCAL_GET, k2);
+                    e(em, OP_I32_CONST, sz == 8 ? 3 : sz == 4 ? 2 : 1);
+                    e(em, OP_I32_SHL, 0);
+                    e(em, OP_I32_ADD, 0);
+                    if (bo) {
+                        e(em, OP_I32_CONST, bo);
+                        e(em, OP_I32_ADD, 0);
+                    }
+                    switch (ls2[j2]) {
+                    case VT_I64: e(em, OP_I64_LOAD, 0); break;
+                    case VT_F64: e(em, OP_F64_LOAD, 0); break;
+                    case VT_F32: e(em, OP_F32_LOAD, 0); break;
+                    default: e(em, OP_I32_LOAD, 0); break;
+                    }
+                    e(em, OP_LOCAL_SET, row + j2);
+                    bo += (u32)emit_lane_bytes(ls2[j2]);
+                }
+                emit_enum_row_retain(em, el2, row);
             } else {
                 e(em, OP_LOCAL_GET, d2);
                 e(em, OP_LOCAL_GET, k2);
@@ -408,11 +423,6 @@ void emit_make(Em *em, Node *n) {
         return;
     }
     bool el_enum = el->kind == TY_APP && enum_decl_of(em, el);
-    if (el_enum) {
-        diag_err(n->span, "make with enum fills rides a later wave");
-        em->bad = true;
-        return;
-    }
     e(em, OP_LOCAL_GET, cnt);
     e(em, OP_LOCAL_GET, cnt);
     e(em, OP_CALL, k_ids.buf_alloc);
@@ -483,6 +493,10 @@ void emit_make(Em *em, Node *n) {
             e(em, OP_LOCAL_GET, v + 1);
             e(em, OP_CALL, k_ids.retain);
             e(em, OP_DROP, 0);
+        } else if (el_enum && enum_has_managed(em, el)) {
+            // a shared enum row: further cells retain the live
+            // variant's managed payload lanes
+            emit_enum_row_retain(em, el, v);
         } else {
             e(em, OP_LOCAL_GET, v);
             e(em, OP_CALL, k_ids.retain);
@@ -717,19 +731,59 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
         em->bad = true;
         return;
     }
-    if (el->kind == TY_APP && enum_decl_of(em, el)) {
-        diag_err(lhs->span, "storing enum elements rides a later wave");
-        em->bad = true;
-        return;
-    }
+    bool st_enum = el->kind == TY_APP && enum_decl_of(em, el);
     u32 b = park_pair(em, lhs->u.index.recv);
     emit_expr(em, lhs->u.index.idx);
     u32 i = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, i);
     emit_bounds_check(em, b + 1, i);
     emit_expr(em, rhs);
-    u32 v = new_slot(em, el);
-    e(em, OP_LOCAL_SET, v);
+    u32 v = new_slots_for(em, el);
+    emit_store_local(em, v, el);
+    if (st_enum) {
+        // the overwrite law over rows: the old cell's managed
+        // payload lanes die by the live variant; the new row's +1
+        // (already owned by the rhs) moves into the cell
+        u32 sz = elem_width(em, el);
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, el, &ln);
+        u32 old = new_slots_for(em, el);
+        u32 bo = 0;
+        for (u32 j = 0; j < ln; j++) {
+            emit_elem_addr(em, b, i, sz);
+            if (bo) {
+                e(em, OP_I32_CONST, bo);
+                e(em, OP_I32_ADD, 0);
+            }
+            switch (ls[j]) {
+            case VT_I64: e(em, OP_I64_LOAD, 0); break;
+            case VT_F64: e(em, OP_F64_LOAD, 0); break;
+            case VT_F32: e(em, OP_F32_LOAD, 0); break;
+            default: e(em, OP_I32_LOAD, 0); break;
+            }
+            e(em, OP_LOCAL_SET, old + j);
+            bo += (u32)emit_lane_bytes(ls[j]);
+        }
+        emit_enum_row_release(em, el, old);
+        bo = 0;
+        for (u32 j = 0; j < ln; j++) {
+            emit_elem_addr(em, b, i, sz);
+            if (bo) {
+                e(em, OP_I32_CONST, bo);
+                e(em, OP_I32_ADD, 0);
+            }
+            e(em, OP_LOCAL_GET, v + j);
+            switch (ls[j]) {
+            case VT_I64: e(em, OP_I64_STORE, 0); break;
+            case VT_F64: e(em, OP_F64_STORE, 0); break;
+            case VT_F32: e(em, OP_F32_STORE, 0); break;
+            default: e(em, OP_I32_STORE, 0); break;
+            }
+            bo += (u32)emit_lane_bytes(ls[j]);
+        }
+        emit_value_release(em, st, b);
+        return;
+    }
     if (ty_is_rc(em, el)) {
         // the overwrite law: the cell's old +1 dies, the new +1
         // moves in
@@ -753,18 +807,55 @@ void emit_index_store_target(Em *em, Node *lhs) {
         em->bad = true;
         return;
     }
-    if (el->kind == TY_APP && enum_decl_of(em, el)) {
-        diag_err(lhs->span, "storing enum elements rides a later wave");
-        em->bad = true;
-        return;
-    }
-    u32 v = new_slot(em, el);
-    e(em, OP_LOCAL_SET, v);
+    bool st_enum = el->kind == TY_APP && enum_decl_of(em, el);
+    u32 v = new_slots_for(em, el);
+    emit_store_local(em, v, el);
     u32 b = park_pair(em, lhs->u.index.recv);
     emit_expr(em, lhs->u.index.idx);
     u32 i = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, i);
     emit_bounds_check(em, b + 1, i);
+    if (st_enum) {
+        u32 sz = elem_width(em, el);
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, el, &ln);
+        u32 old = new_slots_for(em, el);
+        u32 bo = 0;
+        for (u32 j = 0; j < ln; j++) {
+            emit_elem_addr(em, b, i, sz);
+            if (bo) {
+                e(em, OP_I32_CONST, bo);
+                e(em, OP_I32_ADD, 0);
+            }
+            switch (ls[j]) {
+            case VT_I64: e(em, OP_I64_LOAD, 0); break;
+            case VT_F64: e(em, OP_F64_LOAD, 0); break;
+            case VT_F32: e(em, OP_F32_LOAD, 0); break;
+            default: e(em, OP_I32_LOAD, 0); break;
+            }
+            e(em, OP_LOCAL_SET, old + j);
+            bo += (u32)emit_lane_bytes(ls[j]);
+        }
+        emit_enum_row_release(em, el, old);
+        bo = 0;
+        for (u32 j = 0; j < ln; j++) {
+            emit_elem_addr(em, b, i, sz);
+            if (bo) {
+                e(em, OP_I32_CONST, bo);
+                e(em, OP_I32_ADD, 0);
+            }
+            e(em, OP_LOCAL_GET, v + j);
+            switch (ls[j]) {
+            case VT_I64: e(em, OP_I64_STORE, 0); break;
+            case VT_F64: e(em, OP_F64_STORE, 0); break;
+            case VT_F32: e(em, OP_F32_STORE, 0); break;
+            default: e(em, OP_I32_STORE, 0); break;
+            }
+            bo += (u32)emit_lane_bytes(ls[j]);
+        }
+        emit_value_release(em, st, b);
+        return;
+    }
     if (ty_is_rc(em, el)) {
         emit_elem_addr(em, b, i, 4);
         e(em, OP_I32_LOAD, 0);

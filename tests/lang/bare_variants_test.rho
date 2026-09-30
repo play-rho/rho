@@ -1,0 +1,18 @@
+// spec: syntax §7 — bare variant names resolve against the
+// scrutinee's enum first (unit and payload forms)
+// exit: 0
+// out: none 9
+fn main() -> i32 {
+  let n: ?i32 = Option.None;
+  match n {
+    None => { printf("none "); },
+    Some(v) => { printf("{} ", v); },
+  }
+  let o: ?i32 = Option.Some(9);
+  match o {
+    None => { printf("no"); },
+    Some(v) => { printf("{}", v); },
+  }
+  printf("\n");
+  return 0;
+}

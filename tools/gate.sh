@@ -31,7 +31,7 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "90/90 passed" /tmp/gate-tests.log || fail "expected 90/90"
+grep -q "92/92 passed" /tmp/gate-tests.log || fail "expected 92/92"
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"
@@ -100,5 +100,5 @@ cap 60 python3 tools/conformance.py > /tmp/gate-map.log \
 grep -q "no empty rows" /tmp/gate-map.log || fail "map summary"
 
 echo
-echo "GATE GREEN: selftest + 90/90 suites + canary + fmt + \
+echo "GATE GREEN: selftest + suites + canary + fmt + \
 $count validated binaries + wasmtime corpus + full map"
