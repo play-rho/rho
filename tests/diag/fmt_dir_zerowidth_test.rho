@@ -1,0 +1,6 @@
+// spec: spec §5 — the '0' flag is zero-fill of a width, not a width
+// expect: the '0' flag needs a width
+fn main() -> i32 {
+  printf("[{:0}]\n", 1);
+  return 0;
+}

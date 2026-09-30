@@ -1,0 +1,6 @@
+// spec: spec §5 — the '0' flag and an explicit alignment are exclusive
+// expect: explicit alignment are exclusive
+fn main() -> i32 {
+  printf("[{:<05}]\n", 1);
+  return 0;
+}

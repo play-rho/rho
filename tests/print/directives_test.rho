@@ -9,6 +9,13 @@
 // out: {} {7} {:x}
 // out: [ true  ] [true   ] [   true]
 // out: [<pt 3>] [  <pt 3>]
+// out: ff ffff ffffffff ffffffffffffffff
+// out: ff ffff ffffffff ffffffffffffffff ffffffff 37777777777
+// out: 1777777777777777777777 1111111111111111
+// out: [abcd] [12345]
+// out: [ffffffff]
+// out: [-0003.10] [   -3.10]
+// out: [2.67] [0.12] [0.14] [3.14]
 struct Pt {
   x: i32,
 }
@@ -46,6 +53,38 @@ fn main() -> i32 {
 
   // Show types pad their to_str text; default align is left
   printf("[{}] [{:>8}]\n", Pt { x: 3 }, Pt { x: 3 });
+
+  // bases over EVERY declared width: negatives render the width's
+  // two's-complement bits (i8 -1 is ff, not ffffffff)
+  let i8v: i8 = -1;
+  let i16v: i16 = -1;
+  let i64v: i64 = -1;
+  let u8v: u8 = 255;
+  let u16v: u16 = 65535;
+  let u32v: u32 = 4294967295;
+  let u64v: u64 = 18446744073709551615;
+  let sz: usize = 4294967295;
+  printf("{:x} {:x} {:x} {:x}\n", i8v, i16v, n, i64v);
+  printf("{:x} {:x} {:x} {:x} {:x} {:o}\n",
+         u8v, u16v, u32v, u64v, sz, sz);
+  printf("{:o} {:b}\n", i64v, i16v);
+
+  // never truncates: a width below the content renders in full
+  printf("[{:2}] [{:2}]\n", "abcd", 12345);
+  let m1: i32 = -1;
+  printf("[{:04x}]\n", m1);
+
+  // negative floats zero-fill with the sign first; width+prec with
+  // spaces pads the rendered digits right-aligned
+  printf("[{:08.2}] [{:8.2}]\n", -3.1, -3.1);
+
+  // half-even on the EXACT binary value: 2.675 is 2.674999…, so .2
+  // floors to 2.67 (decimal-string rounding would say 2.68);
+  // 0.125 at .2 is a true tie — half-even takes the even neighbor;
+  // f32 args take precision through their exact promoted value
+  let f: f32 = 3.14159;
+  printf("[{:.2}] [{:.2}] [{:.2}] [{:.2}]\n",
+         2.675, 0.125, 0.135, f);
   return 0;
 }
 
