@@ -17,7 +17,7 @@ use parse.Field;
 use parse.VariantDef;
 use parse.ParsedFile;
 use check;
-use check.Ty;
+use ty.Ty;
 use std.wasm;
 pub enum Verb {
   Build,

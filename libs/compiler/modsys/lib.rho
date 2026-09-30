@@ -186,6 +186,26 @@ fn std_base() -> Result[string, string] {
   return Result.Err("the reserved std/ directory does not exist");
 }
 
+// a module-shaped shell for synthesized modules (the checker's
+// prelude): empty tables, the given path, load_state 2
+pub fn pseudo_module(path: string) -> Module {
+  let mut m = Module {
+    path: path,
+    dir: dir_of(path),
+    name: stem_of(path),
+    is_facade: false,
+    is_root: false,
+    pkg_dir: "",
+    load_state: 2,
+    pf: blank_file(),
+    items: new_map_node(),
+    imports: new_map_binding(),
+    reexports: new_map_binding(),
+    closure: Vec[Module] { buf: [], n: 0 },
+  };
+  return m;
+}
+
 fn blank_file() -> ParsedFile {
   return ParsedFile {
     decls: Vec[Node] { buf: [], n: 0 },

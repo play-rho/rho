@@ -1001,7 +1001,22 @@ Two 0.2.0 laws up front:
       writes; run from the repo root), 62/62 blocks green first
       run; portmap mod rows landed + the lex crlf row filled.
       Riders on the way: fix 24 (fd_read host trap).
-- [ ] **H1.6** `check` I — symbols (B4.1 scope), ported cases.
+- [x] **H1.6** `check` I — symbols (B4.1 scope), ported cases.
+      Landed 2026-10-01: the check package's symbol layer — per-
+      module tables (overload sets by name, types, consts), the
+      prelude installed from check/prelude_text.rho (the embed tool
+      now writes both embeddings from one source), the module-level
+      resolution ladder (module fns → consts → item imports → root
+      consts → prelude fns/consts), qualified paths through import
+      bindings and facade re-exports, and method candidate sets
+      (owner-named fns across the use closure + prelude). The Ty
+      model lifted into the new ty package (boot's ty.c precedent)
+      so parse and check never import each other. Six B4.1 rows
+      ported as white-box blocks over tests/self/checkfix fixtures
+      (68/68 first run); portmap marks filled (the check suite
+      flips LANDED when H1.6-H1.9 all land). Scope note: scopes/
+      locals and the call-typing overload law are H1.7's expression
+      checker — the ladder here resolves module-level names.
 - [ ] **H1.7** `check` II — types (B4.2 scope), ported cases,
       `--dump-types` parity.
 - [ ] **H1.8** `check` III — mut view, captures, `?`, match laws
@@ -1117,6 +1132,24 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.6 DONE — the check package's symbol layer, B4.1):
+      per-module tables over the modsys graph (overload sets by
+      name, types, consts), the prelude installed from a generated
+      check/prelude_text.rho (tools/embed_prelude.py now writes
+      boot's C embedding AND the self verbatim-triple embedding
+      from the one source), the module-level name ladder (module
+      fns → consts → item imports → root consts → prelude),
+      qualified resolution through import bindings and facade
+      pub-use re-exports, and method candidate sets — owner-named
+      fns across the use closure plus the prelude's. The Ty model
+      lifted into a new ty package (boot's ty.c layout precedent):
+      check imports parse, parse imports ty — no cycle. Six B4.1
+      rows ported as white-box blocks over static fixtures
+      (tests/self/checkfix; 68/68 blocks first run); portmap check
+      marks filled. Scope note recorded in the TODO row: locals/
+      scopes and the exact-match-unique call law are the H1.7
+      expression checker's.
 
 - 2026-10-01 (fix 25 + the parse package split): splitting
   parse/lib.rho along the 2000-line law's seam (2371 lines after

@@ -1,0 +1,195 @@
+// compiler.ty — the type model, lifted beneath parse and check
+// (parse produces annotated types; check consumes them — the model
+// lives here so neither imports the other; boot's ty.c is the
+// layout precedent). Rendering is the canonical ty_fmt: App prints
+// "Name[arg, ...]", everything else its name.
+// compiler.check — the type model (H1.1; checking itself is
+// H1.6–H1.9). The Ty enum mirrors boot's: builtins by kind, named
+// aggregates as App(name, args), slices and weak by element, type
+// variables for generics in flight. Rendering is the canonical
+// ty_fmt: App prints "Name[arg, ...]", everything else its name.
+pub enum Ty {
+  Unit,
+  Err,
+  I8,
+  I16,
+  I32,
+  I64,
+  U8,
+  U16,
+  U32,
+  U64,
+  Usize,
+  F32,
+  F64,
+  Bool,
+  Str,
+  Slice([]Ty),
+  Weak([]Ty),
+  Fn([]Ty, []Ty),
+  App(string, []Ty),
+  Var(string),
+  SelfT,
+}
+pub fn render(t: Ty) -> string {
+  match t {
+    Ty.Unit => { return "()"; },
+    Ty.Err => { return "<err>"; },
+    Ty.I8 => { return "i8"; },
+    Ty.I16 => { return "i16"; },
+    Ty.I32 => { return "i32"; },
+    Ty.I64 => { return "i64"; },
+    Ty.U8 => { return "u8"; },
+    Ty.U16 => { return "u16"; },
+    Ty.U32 => { return "u32"; },
+    Ty.U64 => { return "u64"; },
+    Ty.Usize => { return "usize"; },
+    Ty.F32 => { return "f32"; },
+    Ty.F64 => { return "f64"; },
+    Ty.Bool => { return "bool"; },
+    Ty.Str => { return "string"; },
+    Ty.Slice(els) => {
+      // boot's ty_fmt: []T (the empty pair then the element)
+      if len(els) == 0 {
+        return "[]";
+      }
+      return "[]" + render(els[0]);
+    },
+    Ty.Weak(e) => {
+      if len(e) == 0 {
+        return "weak[]";
+      }
+      return "weak[" + render(e[0]) + "]";
+    },
+    Ty.Fn(ps, ret) => {
+      let mut out = "fn(";
+      let mut i = 0;
+      while i < len(ps) as i32 {
+        if i > 0 {
+          out = out + ", ";
+        }
+        out = out + render(ps[i]);
+        i = i + 1;
+      }
+      // the ret rides a one-element slice; a unit ret renders as no
+      // ret at all (boot's ty_fmt law — the slice is the fix-19
+      // indirection, not a semantic change)
+      if len(ret) > 0 && ret[0] as i32 == Ty.Unit as i32 {
+        return out + ")";
+      }
+      if len(ret) > 0 {
+        return out + ") -> " + render(ret[0]);
+      }
+      return out + ")";
+    },
+    Ty.App(name, args) => {
+      if len(args) == 0 {
+        return name;
+      }
+      let mut out = name + "[";
+      let mut i = 0;
+      while i < len(args) as i32 {
+        if i > 0 {
+          out = out + ", ";
+        }
+        out = out + render(args[i]);
+        i = i + 1;
+      }
+      return out + "]";
+    },
+    Ty.Var(n) => { return n; },
+    Ty.SelfT => { return "Self"; },
+  }
+}
+// Weak rides H1.6 (weak views over struct references need the
+// checker's weak law first; the payload will be weak-of-a-struct-
+// ref, not weak[Ty] — the model lands with the checking wave)
+//
+// NOTE: == on Ty waits for the filed boot defect 19 — the emit
+// side's compare-step builder loops on a RECURSIVE enum's impl
+// Eq (App carries []Ty). same() below IS the structural kernel;
+// H1.7 binds == to it once the emitter handles recursive Eq.
+// structural equality — the unification kernel's base (H1.7 grows
+// this into the real unify)
+pub fn same(a: Ty, b: Ty) -> bool {
+  match a {
+    Ty.Slice(x) => {
+      match b {
+        Ty.Slice(y) => {
+          if len(x) != len(y) {
+            return false;
+          }
+          let mut i = 0;
+          while i < len(x) as i32 {
+            if !same(x[i], y[i]) {
+              return false;
+            }
+            i = i + 1;
+          }
+          return true;
+        },
+        _ => { return false; },
+      }
+    },
+    Ty.Weak(x) => {
+      match b {
+        Ty.Weak(y) => {
+          if len(x) != len(y) {
+            return false;
+          }
+          if len(x) == 0 {
+            return true;
+          }
+          return same(x[0], y[0]);
+        },
+        _ => { return false; },
+      }
+    },
+    Ty.Fn(p1, r1) => {
+      match b {
+        Ty.Fn(p2, r2) => {
+          if len(p1) != len(p2) {
+            return false;
+          }
+          let mut i = 0;
+          while i < len(p1) as i32 {
+            if !same(p1[i], p2[i]) {
+              return false;
+            }
+            i = i + 1;
+          }
+          if len(r1) != len(r2) {
+            return false;
+          }
+          if len(r1) == 0 {
+            return true;
+          }
+          return same(r1[0], r2[0]);
+        },
+        _ => { return false; },
+      }
+    },
+    Ty.App(n1, a1) => {
+      match b {
+        Ty.App(n2, a2) => {
+          if n1 != n2 {
+            return false;
+          }
+          if len(a1) != len(a2) {
+            return false;
+          }
+          let mut i = 0;
+          while i < len(a1) as i32 {
+            if !same(a1[i], a2[i]) {
+              return false;
+            }
+            i = i + 1;
+          }
+          return true;
+        },
+        _ => { return false; },
+      }
+    },
+    _ => { return a as i32 == b as i32; },
+  }
+}

@@ -7,7 +7,7 @@ use lex.Span;
 use lex.TokKind;
 use lex.Token;
 use lex.ScanOut;
-use check.Ty;
+use ty.Ty;
 use std.collections.Vec;
 use pexpr;
 use pexpr.Node;

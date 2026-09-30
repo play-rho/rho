@@ -20,7 +20,7 @@ use lex.Span;
 use lex.Token;
 use lex.ScanOut;
 use lex.Comment;
-use check.Ty;
+use ty.Ty;
 use parse.Node;
 use parse.NodeKind;
 use parse.ParsedFile;
@@ -33,6 +33,12 @@ use driver.Cli;
 use modsys.Module;
 use modsys.Binding;
 use modsys.Graph;
+use check.Ck;
+use check.FnSym;
+use check.ModSyms;
+use check.Sem;
+use check.TypeSym;
+use std.collections.Vec;
 // white-box blocks live HERE — the facade is its own root, so
 // every sibling package resolves (a subpackage standing alone
 // cannot see its siblings: the two-base law)
@@ -1630,6 +1636,126 @@ test "the use closure is transitive" {
       }
       assert(has_deep);
       assert(has_direct);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+// ---- H1.6: the symbol layer (B4.1) -----------------------------------------------------
+
+fn load_check(path: string) -> Result[Ck, string] {
+  match modsys.load(path) {
+    Result.Ok(g) => { return check.check_graph(g); },
+    Result.Err(e) => { return Result.Err(e); },
+  }
+}
+
+fn vec1(a: string) -> Vec[string] {
+  let mut v = Vec[string] { buf: [], n: 0 };
+  v.push(a);
+  return v;
+}
+
+test "the prelude installs and its types resolve from user modules" {
+  match load_check("tests/self/modfix/mvi/main.rho") {
+    Result.Ok(ck) => {
+      let opt = check.lookup_type(ck, ck.g.root, "Option");
+      let res = check.lookup_type(ck, ck.g.root, "Result");
+      let eq = check.lookup_type(ck, ck.g.root, "Eq");
+      let sh = check.lookup_type(ck, ck.g.root, "Show");
+      assert(opt.get().decl.kind == NodeKind.EnumDecl);
+      assert(res.get().decl.kind == NodeKind.EnumDecl);
+      assert(eq.get().decl.kind == NodeKind.TraitDecl);
+      assert(sh.get().decl.kind == NodeKind.TraitDecl);
+      assert(check.lookup_type(ck, ck.g.root, "Hash").get().decl.kind == NodeKind.TraitDecl);
+      assert(opt.get().home.path == "<prelude>");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "duplicate types refuse by name" {
+  match modsys.load("tests/self/checkfix/dup/main.rho") {
+    Result.Ok(g) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "'S' is declared twice")); },
+  }
+}
+
+test "method candidates: native methods, not free fns" {
+  match load_check("tests/self/checkfix/meth/main.rho") {
+    Result.Ok(ck) => {
+      let gets = check.method_candidates(ck, ck.g.root, "S", "get");
+      assert(gets.len() == 1);
+      let g0 = gets.get(0).get();
+      assert(g0.f.params.get(0).get().ty == Option.None);
+      let sets = check.method_candidates(ck, ck.g.root, "S", "set");
+      assert(sets.len() == 1);
+      assert(sets.get(0).get().f.params.get(0).get().is_mut);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "extension methods participate only through the use closure" {
+  match load_check("tests/self/checkfix/ext/main.rho") {
+    Result.Ok(ck) => {
+      let cands = check.method_candidates(ck, ck.g.root, "S", "ext");
+      assert(cands.len() == 1);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match load_check("tests/self/checkfix/ext2/main.rho") {
+    Result.Ok(ck) => {
+      let cands = check.method_candidates(ck, ck.g.root, "S", "ext");
+      assert(cands.len() == 0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "the resolution ladder: items, root consts, prelude" {
+  match load_check("tests/self/checkfix/ladder/main.rho") {
+    Result.Ok(ck) => {
+      let side = ck.g.by_path.get("tests/self/checkfix/ladder/side.rho").get();
+      // root consts are prelude-visible from other modules
+      let top = check.resolve_path(ck, side, vec1("TOP"));
+      assert(top.get().item.get().kind == NodeKind.ConstDecl);
+      assert(check.same(top.get().ty, Ty.I32));
+      // side's consts need a use — never global
+      assert(check.resolve_path(ck, ck.g.root, vec1("SIDE")) == Option.None);
+      // qualified through the module binding
+      let mut segs = Vec[string] { buf: [], n: 0 };
+      segs.push("side");
+      segs.push("sf");
+      let sf = check.resolve_path(ck, ck.g.root, segs);
+      match sf.get().ty {
+        Ty.Fn(ps, rs) => { assert(len(ps) == 0); },
+        _ => { assert(false); },
+      }
+      assert(sf.get().f.get().kind == NodeKind.Fn);
+      // prelude fns resolve from anywhere, homed at the prelude
+      let asr = check.resolve_path(ck, side, vec1("assert"));
+      assert(asr.get().f.get().kind == NodeKind.Fn);
+      assert(asr.get().home.get().path == "<prelude>");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "overloads share a name as one candidate set" {
+  match load_check("tests/self/checkfix/ovl/main.rho") {
+    Result.Ok(ck) => {
+      match check.syms_of(ck, ck.g.root) {
+        Option.Some(ms) => {
+          match ms.fns.get("f") {
+            Option.Some(overs) => { assert(overs.len() == 2); },
+            Option.None => { assert(false); },
+          }
+        },
+        Option.None => { assert(false); },
+      }
+      let r = check.resolve_path(ck, ck.g.root, vec1("f"));
+      assert(r.get().overloaded);
     },
     Result.Err(e) => { assert(false); },
   }

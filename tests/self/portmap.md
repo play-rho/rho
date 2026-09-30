@@ -86,12 +86,12 @@ carry the reason (boot-internal assertion, corpus-covered).
 | mod | cycles_detected | facade:"module cycles refuse by name" |  |
 | mod | std_reserved | facade:"std is reserved for the std base" | the self base is the nearest cwd ancestor with std/io/lib.rho |
 | mod | use_closure_transitive | facade:"the use closure is transitive" |  |
-| check | prelude_identity |  |  |
-| check | duplicate_type_refused |  |  |
-| check | method_candidates_native |  |  |
-| check | method_candidates_extension_scoped |  |  |
-| check | resolution_ladder |  |  |
-| check | overloads_share_name |  |  |
+| check | prelude_identity | facade:"the prelude installs and its types resolve from user modules" | the embedded prelude rides check/prelude_text.rho (one source, two embeddings) |
+| check | duplicate_type_refused | facade:"duplicate types refuse by name" |  |
+| check | method_candidates_native | facade:"method candidates: native methods, not free fns" |  |
+| check | method_candidates_extension_scoped | facade:"extension methods participate only through the use closure" |  |
+| check | resolution_ladder | facade:"the resolution ladder: items, root consts, prelude" |  |
+| check | overloads_share_name | facade:"overloads share a name as one candidate set" |  |
 | check | literal_fit |  |  |
 | check | same_type_law |  |  |
 | check | as_matrix |  |  |

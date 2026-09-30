@@ -9,7 +9,7 @@ use lex.TokKind;
 use lex.Token;
 use lex.ScanOut;
 use lex.Comment;
-use check.Ty;
+use ty.Ty;
 use std.collections.Vec;
 
 // ---- the model -------------------------------------------------------------------------
