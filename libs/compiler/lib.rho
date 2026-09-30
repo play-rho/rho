@@ -158,6 +158,70 @@ test "collection is name-sorted" {
   assert(s[1] == "mid");
   assert(s[2] == "zebra");
 }
+test "the scanner resolves keywords against identifiers" {
+  match lex.scan("fn let main") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 3);
+      assert(ts.get(0).get().kind == TokKind.Fn);
+      assert(ts.get(1).get().kind == TokKind.Let);
+      assert(ts.get(2).get().kind == TokKind.Ident);
+      assert(ts.get(2).get().text == "main");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "the scanner takes the longest punctuation match" {
+  match lex.scan("<<= >>= .. ... == != => && |=") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 9);
+      assert(ts.get(0).get().kind == TokKind.ShlEq);
+      assert(ts.get(1).get().kind == TokKind.ShrEq);
+      assert(ts.get(2).get().kind == TokKind.DotDot);
+      assert(ts.get(3).get().kind == TokKind.Ellipsis);
+      assert(ts.get(4).get().kind == TokKind.EqEq);
+      assert(ts.get(5).get().kind == TokKind.Ne);
+      assert(ts.get(6).get().kind == TokKind.FatArrow);
+      assert(ts.get(7).get().kind == TokKind.AmpAmp);
+      assert(ts.get(8).get().kind == TokKind.OrEq);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "number refusals are named" {
+  match lex.scan("1__0") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "misplaced '_' in number literal"); },
+  }
+  match lex.scan("0b12") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed binary literal"); },
+  }
+  match lex.scan("5x") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "number immediately followed by an identifier character"); },
+  }
+}
+test "comments and whitespace never form tokens" {
+  match lex.scan("let x = 1; // the binding\nreturn x") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 7);
+      assert(ts.get(0).get().kind == TokKind.Let);
+      assert(ts.get(5).get().kind == TokKind.Return);
+      assert(ts.get(6).get().kind == TokKind.Ident);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "strings and floats refuse until scan slice 2" {
+  match lex.scan("\"hi\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(true); },
+  }
+  match lex.scan("2.5") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(true); },
+  }
+}
 test "the filter is exact; empty matches everything" {
   assert(runner.matches_filter("alpha", ""));
   assert(runner.matches_filter("alpha", "alpha"));

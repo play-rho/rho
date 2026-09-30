@@ -5,6 +5,7 @@
 // text, and values — not spellings — ride the token (0x10 and 16
 // are the same Int; --dump-tokens pins the exact stream). The
 // kind set is the frozen 0.1.0 keyword/punctuation inventory.
+use std.collections.Vec;
 pub enum TokKind {
   Eof,
   Int,
@@ -130,4 +131,438 @@ pub fn token(kind: TokKind, sp: Span) -> Token {
 }
 pub fn ident_token(name: string, sp: Span) -> Token {
   return Token { kind: TokKind.Ident, span: sp, text: name, ival: 0, fval: 0.0 };
+}
+// ---- the scanner (H1.2, slice 1) ------------------------------------------------------
+//
+// Byte-exact to boot's stream for the classes it covers: skip
+// whitespace and line comments; identifiers resolve against the
+// keyword table; every punctuation/operator lexeme; integer
+// literals with underscores-between-digits, hex/bin forms, and
+// the u64 ceiling (values are non-negative — '-' is an operator).
+// Floats, strings (escape set), and triple-quoted strings are
+// slice 2 and refuse with a named message until they land.
+pub fn is_kw(word: string) -> Option[TokKind] {
+  if word == "fn" {
+    return Option.Some(TokKind.Fn);
+  }
+  if word == "let" {
+    return Option.Some(TokKind.Let);
+  }
+  if word == "mut" {
+    return Option.Some(TokKind.Mut);
+  }
+  if word == "const" {
+    return Option.Some(TokKind.Const);
+  }
+  if word == "static" {
+    return Option.Some(TokKind.Static);
+  }
+  if word == "extern" {
+    return Option.Some(TokKind.Extern);
+  }
+  if word == "struct" {
+    return Option.Some(TokKind.Struct);
+  }
+  if word == "enum" {
+    return Option.Some(TokKind.Enum);
+  }
+  if word == "trait" {
+    return Option.Some(TokKind.Trait);
+  }
+  if word == "impl" {
+    return Option.Some(TokKind.Impl);
+  }
+  if word == "for" {
+    return Option.Some(TokKind.For);
+  }
+  if word == "dyn" {
+    return Option.Some(TokKind.Dyn);
+  }
+  if word == "test" {
+    return Option.Some(TokKind.TestT);
+  }
+  if word == "use" {
+    return Option.Some(TokKind.Use);
+  }
+  if word == "pub" {
+    return Option.Some(TokKind.Pub);
+  }
+  if word == "as" {
+    return Option.Some(TokKind.As);
+  }
+  if word == "if" {
+    return Option.Some(TokKind.If);
+  }
+  if word == "else" {
+    return Option.Some(TokKind.Else);
+  }
+  if word == "while" {
+    return Option.Some(TokKind.While);
+  }
+  if word == "loop" {
+    return Option.Some(TokKind.Loop);
+  }
+  if word == "match" {
+    return Option.Some(TokKind.Match);
+  }
+  if word == "return" {
+    return Option.Some(TokKind.Return);
+  }
+  if word == "defer" {
+    return Option.Some(TokKind.Defer);
+  }
+  if word == "break" {
+    return Option.Some(TokKind.Break);
+  }
+  if word == "continue" {
+    return Option.Some(TokKind.Continue);
+  }
+  if word == "panic" {
+    return Option.Some(TokKind.Panic);
+  }
+  if word == "make" {
+    return Option.Some(TokKind.Make);
+  }
+  if word == "null" {
+    return Option.Some(TokKind.Null);
+  }
+  if word == "Self" {
+    return Option.Some(TokKind.SelfTy);
+  }
+  if word == "weak" {
+    return Option.Some(TokKind.Weak);
+  }
+  if word == "true" {
+    return Option.Some(TokKind.True);
+  }
+  if word == "false" {
+    return Option.Some(TokKind.False);
+  }
+  if word == "i8" {
+    return Option.Some(TokKind.I8);
+  }
+  if word == "i16" {
+    return Option.Some(TokKind.I16);
+  }
+  if word == "i32" {
+    return Option.Some(TokKind.I32);
+  }
+  if word == "i64" {
+    return Option.Some(TokKind.I64);
+  }
+  if word == "u8" {
+    return Option.Some(TokKind.U8);
+  }
+  if word == "u16" {
+    return Option.Some(TokKind.U16);
+  }
+  if word == "u32" {
+    return Option.Some(TokKind.U32);
+  }
+  if word == "u64" {
+    return Option.Some(TokKind.U64);
+  }
+  if word == "usize" {
+    return Option.Some(TokKind.Usize);
+  }
+  if word == "f32" {
+    return Option.Some(TokKind.F32);
+  }
+  if word == "f64" {
+    return Option.Some(TokKind.F64);
+  }
+  if word == "bool" {
+    return Option.Some(TokKind.BoolTy);
+  }
+  if word == "string" {
+    return Option.Some(TokKind.StrTy);
+  }
+  return Option.None;
+}
+fn is_ident_start(c: u8) -> bool {
+  return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c == 95;
+}
+fn is_ident_cont(c: u8) -> bool {
+  return is_ident_start(c) || c >= 48 && c <= 57;
+}
+fn is_digit(c: u8) -> bool {
+  return c >= 48 && c <= 57;
+}
+fn is_hex(c: u8) -> bool {
+  return is_digit(c) || c >= 97 && c <= 102 || c >= 65 && c <= 70;
+}
+fn hex_val(c: u8) -> u64 {
+  if c <= 57 {
+    return c as u64 - 48;
+  }
+  if c >= 97 {
+    return c as u64 - 87;
+  }
+  return c as u64 - 55;
+}
+pub struct Punct {
+  kind: TokKind,
+  len: i32,
+}
+fn punct(kind: TokKind, len: i32) -> Punct {
+  return Punct { kind: kind, len: len };
+}
+// one punctuation lexeme: the kind and its length, longest match
+// first; None when the byte starts no punctuation
+fn punct_kind(src: string, at: i32) -> Option[Punct] {
+  let a = src[at];
+  let b = at + 1 < len(src) as i32;
+  let c2 = at + 2 < len(src) as i32;
+  if a == 38 {
+    if b && src[at + 1] == 38 {
+      return Option.Some(punct(TokKind.AmpAmp, 2));
+    }
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.AndEq, 2));
+    }
+    return Option.Some(punct(TokKind.Amp, 1));
+  }
+  if a == 124 {
+    if b && src[at + 1] == 124 {
+      return Option.Some(punct(TokKind.PipePipe, 2));
+    }
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.OrEq, 2));
+    }
+    return Option.Some(punct(TokKind.Pipe, 1));
+  }
+  if a == 60 {
+    if b && src[at + 1] == 60 {
+      if c2 && src[at + 2] == 61 {
+        return Option.Some(punct(TokKind.ShlEq, 3));
+      }
+      return Option.Some(punct(TokKind.Shl, 2));
+    }
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.Le, 2));
+    }
+    return Option.Some(punct(TokKind.Lt, 1));
+  }
+  if a == 62 {
+    if b && src[at + 1] == 62 {
+      if c2 && src[at + 2] == 61 {
+        return Option.Some(punct(TokKind.ShrEq, 3));
+      }
+      return Option.Some(punct(TokKind.Shr, 2));
+    }
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.Ge, 2));
+    }
+    return Option.Some(punct(TokKind.Gt, 1));
+  }
+  if a == 61 {
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.EqEq, 2));
+    }
+    if b && src[at + 1] == 62 {
+      return Option.Some(punct(TokKind.FatArrow, 2));
+    }
+    return Option.Some(punct(TokKind.Eq, 1));
+  }
+  if a == 33 {
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.Ne, 2));
+    }
+    return Option.Some(punct(TokKind.Bang, 1));
+  }
+  if a == 46 {
+    if b && src[at + 1] == 46 {
+      if c2 && src[at + 2] == 46 {
+        return Option.Some(punct(TokKind.Ellipsis, 3));
+      }
+      return Option.Some(punct(TokKind.DotDot, 2));
+    }
+    return Option.Some(punct(TokKind.Dot, 1));
+  }
+  if a == 45 {
+    if b && src[at + 1] == 62 {
+      return Option.Some(punct(TokKind.Arrow, 2));
+    }
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.MinusEq, 2));
+    }
+    return Option.Some(punct(TokKind.Minus, 1));
+  }
+  if a == 43 {
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.PlusEq, 2));
+    }
+    return Option.Some(punct(TokKind.Plus, 1));
+  }
+  if a == 42 {
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.StarEq, 2));
+    }
+    return Option.Some(punct(TokKind.Star, 1));
+  }
+  if a == 47 {
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.SlashEq, 2));
+    }
+    return Option.Some(punct(TokKind.Slash, 1));
+  }
+  if a == 37 {
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.ModEq, 2));
+    }
+    return Option.Some(punct(TokKind.Percent, 1));
+  }
+  if a == 94 {
+    if b && src[at + 1] == 61 {
+      return Option.Some(punct(TokKind.XorEq, 2));
+    }
+    return Option.Some(punct(TokKind.Caret, 1));
+  }
+  if a == 40 {
+    return Option.Some(punct(TokKind.LP, 1));
+  }
+  if a == 41 {
+    return Option.Some(punct(TokKind.RP, 1));
+  }
+  if a == 123 {
+    return Option.Some(punct(TokKind.LBrace, 1));
+  }
+  if a == 125 {
+    return Option.Some(punct(TokKind.RBrace, 1));
+  }
+  if a == 91 {
+    return Option.Some(punct(TokKind.LBrack, 1));
+  }
+  if a == 93 {
+    return Option.Some(punct(TokKind.RBrack, 1));
+  }
+  if a == 44 {
+    return Option.Some(punct(TokKind.Comma, 1));
+  }
+  if a == 59 {
+    return Option.Some(punct(TokKind.Semi, 1));
+  }
+  if a == 58 {
+    return Option.Some(punct(TokKind.Colon, 1));
+  }
+  if a == 63 {
+    return Option.Some(punct(TokKind.Question, 1));
+  }
+  if a == 126 {
+    return Option.Some(punct(TokKind.Tilde, 1));
+  }
+  return Option.None;
+}
+// scan the slice-1 classes; Refuses on anything else with the
+// byte offset (slice 2: floats, strings, escapes)
+pub fn scan(src: string) -> Result[Vec[Token], string] {
+  let mut out = Vec[Token] { buf: [], n: 0 };
+  let mut at = 0;
+  let n = len(src) as i32;
+  while at < n {
+    let ch = src[at];
+    if ch == 32 || ch == 9 || ch == 13 || ch == 10 {
+      at = at + 1;
+      continue;
+    }
+    if ch == 47 && at + 1 < n && src[at + 1] == 47 {
+      while at < n && src[at] != 10 {
+        at = at + 1;
+      }
+      continue;
+    }
+    if is_ident_start(ch) {
+      let start = at;
+      while at < n && is_ident_cont(src[at]) {
+        at = at + 1;
+      }
+      let word = src[start..at];
+      match is_kw(word) {
+        Option.Some(k) => { out.push(token(k, span(start as u32, (at - start) as u32))); },
+        Option.None => { out.push(ident_token(word, span(start as u32, (at - start) as u32))); },
+      }
+      continue;
+    }
+    if is_digit(ch) {
+      let start = at;
+      let mut base: u64 = 10;
+      let mut at2 = at;
+      if ch == 48 && at + 1 < n && (src[at + 1] == 120 || src[at + 1] == 88) {
+        base = 16;
+        at2 = at + 2;
+      } else if ch == 48 && at + 1 < n && (src[at + 1] == 98 || src[at + 1] == 66) {
+        base = 2;
+        at2 = at + 2;
+      }
+      let mut val: u64 = 0;
+      let mut last_digit = false;
+      let mut digits = 0;
+      let mut err = "";
+      while at2 < n {
+        let c = src[at2];
+        if c == 95 {
+          if !last_digit {
+            err = "misplaced '_' in number literal";
+          }
+          last_digit = false;
+          at2 = at2 + 1;
+          continue;
+        }
+        let mut d: u64 = 0;
+        let is_d = is_digit(c);
+        if is_d {
+          d = c as u64 - 48;
+        } else if base == 16 && is_hex(c) {
+          d = hex_val(c);
+        } else {
+          break;
+        }
+        if base == 2 && d > 1 {
+          err = "malformed binary literal";
+        }
+        if base == 16 && !is_d && !is_hex(c) {
+          break;
+        }
+        if base == 10 && !is_d {
+          break;
+        }
+        if val > (18446744073709551615 - d) / base {
+          return Result.Err("integer literal out of range");
+        }
+        val = val * base + d;
+        last_digit = true;
+        digits = digits + 1;
+        at2 = at2 + 1;
+      }
+      if err != "" {
+        return Result.Err(err);
+      }
+      if digits == 0 {
+        return Result.Err("malformed number literal");
+      }
+      if !last_digit {
+        return Result.Err("misplaced '_' in number literal");
+      }
+      if at2 < n && is_ident_cont(src[at2]) {
+        return Result.Err("number immediately followed by an identifier character");
+      }
+      if at2 + 1 < n && src[at2] == 46 && is_digit(src[at2 + 1]) {
+        return Result.Err("float literals are scan slice 2");
+      }
+      let mut t = token(TokKind.Int, span(start as u32, (at2 - start) as u32));
+      t.ival = val;
+      out.push(t);
+      at = at2;
+      continue;
+    }
+    match punct_kind(src, at) {
+      Option.Some(p) => {
+        out.push(token(p.kind, span(at as u32, p.len as u32)));
+        at = at + p.len;
+        continue;
+      },
+      Option.None => { return Result.Err("stray character (byte " + format("{}", at) + "; floats and strings are scan slice 2)"); },
+    }
+  }
+  return Result.Ok(out);
 }
