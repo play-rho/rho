@@ -1571,6 +1571,19 @@ static void emit_assign_target(Em *em, Node *lhs) {
     em->bad = true;
 }
 
+// A self tail call may reuse the frame only when the frame's scope
+// exit leaves nothing observable behind. A live `defer` must run in
+// unwind order — after the callee returns (syntax §5: defer runs on
+// scope exit). Frame reuse would fire it before the callee, so any
+// pending defer disables TCO for that return (the call then runs on
+// its own frame, defers unwind correctly, and deep recursion meets
+// the spec'd stack-overflow panic).
+static bool frame_has_pending_defer(Em *em) {
+    for (usize i = 0; i < em->nscopes; i++)
+        if (ALEN(em->scopes[i].defers)) return true;
+    return false;
+}
+
 void emit_stmt(Em *em, Node *n) {
     switch (n->kind) {
     case ND_LET: {
@@ -1657,10 +1670,12 @@ void emit_stmt(Em *em, Node *n) {
     case ND_RETURN: {
         // self tail call (TCO): park the args, unwind, rebind the
         // params, branch to the fn's loop head — the call consumes
-        // no stack (spec: the loop idiom is O(1) frames)
+        // no stack (spec: the loop idiom is O(1) frames). Only when
+        // no `defer` is live: frame reuse would reorder it.
         if (n->u.expr1 && n->u.expr1->kind == ND_CALL
             && sem_of(n->u.expr1) && sem_of(n->u.expr1)->fn
-            && sem_of(n->u.expr1)->fn == em->cur_fn) {
+            && sem_of(n->u.expr1)->fn == em->cur_fn
+            && !frame_has_pending_defer(em)) {
             Node *call = n->u.expr1;
             usize na = ALEN(call->u.call.args);
             u32 *ab = NULL;
@@ -1896,15 +1911,29 @@ static u32 emit_fn(Em *em, Node *fn) {
     ebtv(em, OP_LOOP);
     frame_open(em, 1, SYM_NONE);
     emit_block_res(em, fn->u.fn.body, EM_NO_RES, NULL);
+    // The body's normal completion (block-tail law, §17): a value fn
+    // returns its tail expression; a unit fn discards a non-unit tail
+    // and falls off; a body that always returns or diverges leaves
+    // nothing here. (An earlier cut assumed value fns never fell
+    // through — false once blocks gained tail values, so the tail
+    // value sat on the void loop's stack as invalid wasm.)
+    Node *tail = fn->u.fn.body->kind == ND_BLOCK
+                 ? fn->u.fn.body->u.block.tail : NULL;
+    bool value_fn = fn->u.fn.ret && fn->u.fn.ret->kind != TY_UNIT;
+    bool tail_yields = tail && !sem_of(tail)->diverges;
     // fallthrough exit: param releases (body scopes already cleaned)
     emit_cleanup(em, 0);
+    if (value_fn && tail_yields)
+        e(em, OP_RETURN, 0);              // the tail IS the result
+    else if (!value_fn && tail_yields)
+        emit_discard_value(em, sem_of(tail)->ty);
     em->nscopes = 0;
     frame_close(em);
     e(em, OP_END, 0);
     em->cur_fn = saved_fn;
-    // the fall-through past the TCO loop: unit fns just end; value
-    // fns never reach here (the definite-exit law) — say so
-    if (fn->u.fn.ret && fn->u.fn.ret->kind != TY_UNIT)
+    // the fall-through past the TCO loop: unit fns just end; a value
+    // fn that reached here returned above, so this is unreachable
+    if (value_fn)
         e(em, OP_UNREACHABLE, 0);
     e(em, OP_END, 0);
     em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;

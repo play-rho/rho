@@ -324,6 +324,11 @@ loop   := [ident ':'] 'loop' block
   namespace (may share a name with a variable). No goto.
 - `defer expr;` or `defer lvalue op= expr;` runs when the enclosing
   scope exits — LIFO across defers, every exit path except panic.
+  The exit order holds across a tail-position `return f(…)` too:
+  when the returning frame still has a live defer, the call runs on
+  its own frame and the defer unwinds **after** it returns — the
+  frame is never reused for the call (so a defer-bearing tail
+  recursion may reach the stack-overflow panic rather than loop).
 - Compound assignment is defined for every arithmetic/bitwise
   operator (`<<`/`>>` included) on mutable lvalues; both sides same
   type.

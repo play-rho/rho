@@ -431,19 +431,28 @@ units), split so no file exceeds 2000 lines.
       **boot is done
       when the gate is green and the conformance map has no empty
       rows.**
-- [ ] **B7.4-fix** Function-body tail values (`type-system.md`
-      §17). `emit_fn` wraps every body in the TCO loop and emits
-      `unreachable` past it on the assumption that "value fns never
-      fall through" — false since the expression-oriented block
-      law: the body's tail **is** the value. `fn f() -> i32 { 5 }`
-      and `fn f() -> Result[..] { Ok(1) }` both emit invalid wasm
-      (wasmtime rejects; the in-process interpreter traps); no
-      suite ends a fn body with a bare tail (all use `return`), so
-      the gate missed it. Fix: when the body has a tail, return it
-      (OP_RETURN after `emit_block_res`); a unit body discards it.
-      Tests: scalar + aggregate + generic + string tails, the unit
-      tail, and a tail bare ctor; wasmtime leg. Found while
-      widening the F1.4 suite.
+- [x] **B7.4-fix** The TCO/tail gaps (`type-system.md` §17,
+      `syntax.md` §5): two pre-existing emitter bugs in B7.4's tail
+      machinery, exposed by the widened suites. (a) **Function-body
+      tail values**: `emit_fn` wrapped every body in the TCO loop
+      and emitted `unreachable` past it, assuming value fns never
+      fall through — false once blocks gained tail values, so
+      `fn f() -> i32 { 5 }` (and every tail ctor) left its value on
+      the void loop's stack → invalid wasm (wasmtime rejects; the
+      in-process interpreter traps for value tails and passes unit
+      ones). The body's normal completion now returns its tail; a
+      unit body discards it; `unreachable` is only for a body that
+      always returns/diverges. (b) **defer vs TCO**: a live `defer`
+      ran before a self tail call (frame reuse), giving `3210`
+      where a plain recursion gives `0123` — TCO was not
+      semantics-preserving. A self tail call is now TCO'd only when
+      no scope has a pending defer (defer wins; the call runs on its
+      own frame and the defers unwind after it), so a deep
+      defer-bearing tail recursion reaches the spec'd stack-overflow
+      panic instead of looping. Tests: lang/expr (scalar/aggregate/
+      generic/string/unit tails + tail self-call), lang/defer
+      (unwind-order parity); suite 96/96. Found while widening the
+      F1.4 suite.
 
 - 2026-09-30: **B7.5 DONE** in six commits (1a the comparison
   layer — tag-dispatched enum ==, the eq/hash engines with sentinel
@@ -881,6 +890,27 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-09-30 (B7.4-fix + B7.4-fix2 — the TCO/tail gaps): two
+  pre-existing emitter bugs the widened suites exposed, both in
+  B7.4's tail machinery. (1) **Function-body tail values**:
+  `emit_fn` wrapped every body in the TCO loop and emitted
+  `unreachable` past it, assuming value fns never fall through —
+  false once blocks gained tail values, so `fn f() -> i32 { 5 }`
+  (and every tail ctor) left its value on the void loop's stack →
+  invalid wasm (wasmtime rejects; the in-process interpreter traps
+  for value tails, and passes unit ones). The body's normal
+  completion now returns its tail; a unit body discards it; the
+  old `unreachable` is only for a body that always
+  returns/diverges. (2) **defer vs TCO**: a live `defer` was run
+  before a self tail call (frame reuse), so `defer print(n); return
+  f(n-1)` gave `3210` where a plain recursion gives `0123` — TCO
+  was not semantics-preserving. A self tail call is now TCO'd only
+  when no scope has a pending defer — defer wins, the call runs on
+  its own frame, unwind order is kept, and a deep defer-bearing
+  tail recursion reaches the spec'd stack-overflow panic. Tests:
+  lang/expr (scalar/aggregate/generic/string/unit tails + tail
+  self-call), lang/defer (unwind-order parity); suite 96/96, gate
+  green (canary unchanged — no seed fn has a tail or a defer).
 - 2026-09-30 (F1.4-fix — bare-variant edges): the pattern side of
   bare variants had a hole the freeze hardening left: the binder
   law ran **before** pattern resolution, so an or-pattern of bare

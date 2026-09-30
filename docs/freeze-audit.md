@@ -4,7 +4,7 @@ Written at the freeze: a section-by-section pass of the four law
 documents against the implementation. Every rule either **lands**
 (names its holding suite/corpus case) or is **listed as 0.2.0
 self-host work** — nothing is silently deferred. The gate
-(`tools/gate.sh`) holds all of it: 1511 selftest checks, 95/95
+(`tools/gate.sh`) holds all of it: 1511 selftest checks, 96/96
 suite file tests, wasm-validate over every emitted binary, a
 wasmtime corpus run, the determinism canary, the §11 conformance
 map with no empty rows.
@@ -42,10 +42,12 @@ bullet below reflects it.
   them future work — 0.2.0 on the self-hosted side).
 - §5 statements: **lands** — let/assign/all compound forms
   (lang/compound), if/while/loop with labels (lang/labels), match
-  (lang/match), return/defer (corpus/050, lang/panic),
-  break/continue with labels (lang/labels), blocks with tail
-  values (lang/expr); inner shadowing legal (lang/shadow;
-  diag/rebind for the same-scope error).
+  (lang/match), return/defer (corpus/050, lang/panic, lang/defer —
+  defer LIFO on every scope exit, unwind order kept across a tail
+  `return f(…)` whose frame still has a live defer: that call is
+  not frame-reused), break/continue with labels (lang/labels),
+  blocks with tail values (lang/expr); inner shadowing legal
+  (lang/shadow; diag/rebind for the same-scope error).
 - §6 expressions: **lands** — the precedence ladder
   (lang/precedence), `as` at its level (lang/as), calls with mut
   markers (lang/mut), struct literals with explicit generics
@@ -109,7 +111,9 @@ bullet below reflects it.
 - §16 Show: **lands** (print/*, corpus/063 — {} routing over text
   kinds and impl-Show types in printf AND format, fixed at B9.1).
 - §17 expression/block values, definite-exit: **lands**
-  (lang/expr; the definite-exit refusal probed at the freeze:
+  (lang/expr — nested block/arm values and a function body's own
+  tail: scalar/aggregate/generic/string/unit, plus a tail
+  self-call; the definite-exit refusal probed at the freeze:
   `fn f() -> i32 { let x = 1; }` refuses; diag/unit_bind).
 
 ## spec/module-system.md

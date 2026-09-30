@@ -62,6 +62,7 @@ ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/compound_test.rho
 ok   file:tests/lang/const_test.rho
+ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
@@ -93,4 +94,4 @@ ok   file:tests/robust/wide_call_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-95/95 passed
+96/96 passed

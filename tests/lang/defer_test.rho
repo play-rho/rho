@@ -1,0 +1,24 @@
+// spec: syntax §5 — defer runs LIFO on every scope exit; a self tail
+// call whose frame still has a live defer keeps unwind order (the
+// frame is not reused, so it matches a plain recursion)
+// exit: 0
+// out: 012 012
+fn tail(n: i32) -> i32 {
+  defer printf("{}", n);
+  if n == 0 { return 0; }
+  return tail(n - 1);
+}
+
+fn plain(n: i32) -> i32 {
+  defer printf("{}", n);
+  if n == 0 { return 0; }
+  return plain(n - 1) + 0;
+}
+
+fn main() -> i32 {
+  let a = tail(2);
+  printf(" ");
+  let b = plain(2);
+  printf("\n");
+  return a + b;
+}
