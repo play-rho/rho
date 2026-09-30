@@ -137,6 +137,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | fmt | tail_expression_law |  |  |
 | fmt | paren_law |  |  |
 | fmt | float_literal_exactness |  |  |
+| fmt | member_comment_fixpoint |  |  |
 | dump | tokens_deterministic |  |  |
 | dump | types_over_fixture |  |  |
 | testrun | file_pass |  |  |

@@ -293,12 +293,13 @@ static Node *parse_struct(P *p) {
     p_expect(p, T_LBRACE, "'{' in struct");
     if (!p_at(p, T_RBRACE)) {
         for (;;) {
+            Span fsp = p_cur(p)->span;
             Sym fname = p_expect_ident(p, "a field name");
             if (fname.id == 0) return n;
             p_expect(p, T_COLON, "':' in field");
             Ty *t = parse_type(p);
             if (!t) return n;
-            Field f = { .name = fname, .ty = t };
+            Field f = { .name = fname, .ty = t, .span = fsp };
             APUSH(n->u.struct_.fields, f);
             if (!p_eat(p, T_COMMA)) break;
             if (p_at(p, T_RBRACE)) break;   // trailing comma legal
@@ -319,6 +320,7 @@ static Node *parse_enum(P *p) {
         for (;;) {
             VariantDef v;
             memset(&v, 0, sizeof v);
+            v.span = p_cur(p)->span;
             v.name = p_expect_ident(p, "a variant name");
             if (v.name.id == 0) return n;
             if (p_eat(p, T_LP)) {
@@ -337,12 +339,13 @@ static Node *parse_enum(P *p) {
                 v.form = 2;
                 if (!p_at(p, T_RBRACE)) {
                     for (;;) {
+                        Span fsp = p_cur(p)->span;
                         Sym fname = p_expect_ident(p, "a payload field name");
                         if (fname.id == 0) return n;
                         p_expect(p, T_COLON, "':' in payload field");
                         Ty *t = parse_type(p);
                         if (!t) return n;
-                        Field f = { .name = fname, .ty = t };
+                        Field f = { .name = fname, .ty = t, .span = fsp };
                         APUSH(v.fields, f);
                         if (!p_eat(p, T_COMMA)) break;
                         if (p_at(p, T_RBRACE)) break;

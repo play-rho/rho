@@ -169,6 +169,9 @@ typedef struct {
     bool variadic;        // `T...` — last parameter only
 } Param;
 
-typedef struct { Sym name; Ty *ty; } Field;   // struct fields, named payloads
+typedef struct { Sym name; Ty *ty; Span span; } Field;   // struct fields,
+                                        // named payloads; span = the field
+                                        // name token (0,0 = unstamped)
+
 
 #endif // RHO_H

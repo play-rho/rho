@@ -169,9 +169,56 @@ static void float_literal_exactness(void) {
     free(a);
 }
 
+static void member_comment_fixpoint(void) {
+    // comments (and blank lines) between aggregate members hold
+    // their places: fields, enum variants, and trait members all
+    // stamp real spans, so the replay never drifts a comment off
+    // its member across passes
+    const char *src =
+        "struct Node {\n"
+        "  // one\n"
+        "  a: i32,\n"
+        "  // two\n"
+        "  b: i32,\n"
+        "  // three\n"
+        "  c: i32,\n"
+        "}\n"
+        "enum Color {\n"
+        "  // red\n"
+        "  Red,\n"
+        "  // green\n"
+        "  Green(u8),\n"
+        "}\n"
+        "trait Show {\n"
+        "  // render\n"
+        "  fn s(self) -> string,\n"
+        "}\n"
+        "fn main() -> i32 { return 0; }\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (!b) {
+        free(a);
+        return;
+    }
+    t_eq_str(b, a);
+    // each comment sits directly above its member, not the next one
+    T_CHECK(strstr(a, "  // one\n  a: i32,") != NULL);
+    T_CHECK(strstr(a, "  // two\n  b: i32,") != NULL);
+    T_CHECK(strstr(a, "  // three\n  c: i32,") != NULL);
+    T_CHECK(strstr(a, "  // red\n  Red,") != NULL);
+    T_CHECK(strstr(a, "  // green\n  Green(u8),") != NULL);
+    T_CHECK(strstr(a, "  // render\n  fn s(self) -> string,") != NULL);
+    free(a);
+    free(b);
+}
+
 static Test tests[] = {
     { "fixpoint_law", fixpoint_law },
     { "comment_law", comment_law },
+    { "member_comment_fixpoint", member_comment_fixpoint },
     { "canonical_shapes", canonical_shapes },
     { "tail_expression_law", tail_expression_law },
     { "paren_law", paren_law },

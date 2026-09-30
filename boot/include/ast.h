@@ -126,6 +126,7 @@ typedef struct {
     u8 form;             // 0 unit, 1 tuple, 2 struct
     Ty **tuple_tys;      // form 1: positional payload types
     Field *fields;       // form 2: named payload fields
+    Span span;           // the variant name token (0,0 = unstamped)
 } VariantDef;
 
 typedef struct {

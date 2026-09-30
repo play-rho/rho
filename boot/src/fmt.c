@@ -855,6 +855,12 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             for (usize k = 0; k < ALEN(d->u.struct_.fields); k++) {
                 Field *fd = &d->u.struct_.fields[k];
                 u32 fl = field_line;
+                // a stamped field carries its real source line —
+                // comments (and blank lines) between fields hold
+                // their places; unstamped fields (synthesized by
+                // the checker) keep the consecutive-line model
+                if (fd->span.off || fd->span.len)
+                    fl = span_line(&f, fd->span);
                 if (fl > last_field_line) fl = 0;   // never claim past
                 f_leading(&f, fl, 1);
                 f_indent(&f, 1);
@@ -879,8 +885,14 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             f_str(&f, sym_str(d->u.enum_.name));
             f_gparams(&f, d->u.enum_.gparams);
             f_str(&f, " {\n");
+            u32 variant_line = span_line(&f, d->span) + 1;
             for (usize k = 0; k < ALEN(d->u.enum_.variants); k++) {
                 VariantDef *v = &d->u.enum_.variants[k];
+                u32 vl = variant_line;
+                if (v->span.off || v->span.len)
+                    vl = span_line(&f, v->span);
+                f_leading(&f, vl, 1);
+                variant_line = vl + 1;
                 f_indent(&f, 1);
                 f_str(&f, sym_str(v->name));
                 if (v->form == 1) {
@@ -912,6 +924,7 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             f_str(&f, " {\n");
             for (usize k = 0; k < ALEN(d->u.trait_.members); k++) {
                 Node *m = d->u.trait_.members[k];
+                f_leading(&f, span_line(&f, m->span), 1);
                 f_indent(&f, 1);
                 f_str(&f, "fn ");
                 f_str(&f, sym_str(m->u.fn.name));
