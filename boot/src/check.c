@@ -984,10 +984,14 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
     ck_reset_registry();
     // the prelude rides every checking pass from B6.3 on: its bodies
     // are emitted into programs, so they check like user code
-    Module *pass_mods[32];
-    usize npass = 0;
+    // (defect 29: this pass list once lived in a fixed [32] array —
+    // a 32-module graph silently skipped its last module's check
+    // and the failure only surfaced at emit)
+    usize npass = 1 + ALEN(g->modules);
+    Module **pass_mods = arena_alloc(g_ar, npass * sizeof *pass_mods, 16);
+    npass = 0;
     pass_mods[npass++] = ck->prelude;
-    for (usize i = 0; i < ALEN(g->modules) && npass < 32; i++)
+    for (usize i = 0; i < ALEN(g->modules); i++)
         pass_mods[npass++] = g->modules[i];
     for (usize i = 0; i < npass; i++)
         check_module_annotations(ck, pass_mods[i]);

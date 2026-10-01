@@ -1225,6 +1225,52 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (H1.13 slice 2 — the lowering skeleton + defects
+  28/29): libs/compiler/ir/lower.rho — lower_fn walks a checked
+  fn with expr_ty as its type oracle (types from check, values
+  from the builders, always want-driven so consumer-typed
+  literals follow the checker's decision). SSA by construction:
+  lets declare, assignments REBIND, loop-carried variables ride
+  the loop header's block parameters (entry edge passes the
+  pre-loop registers, the back edge the current ones, the exit's
+  params are the after-loop values — a break feeds its own row,
+  the cond-false edge the header's). Scope discipline mirrors
+  the checker exactly: blanked slots at block death (defect 28's
+  law), ck.locals pushed in lockstep. Coverage: scalars (literals
+  at the want, int/float binops with the div/rem trap law,
+  unsigned division/shifts by operand type, float comparisons
+  after the operand-type routing fix, casts, neg/not), control
+  (if statements + expressions over a join param, while/loop
+  with carried sets collected conservatively, labeled and bare
+  break/continue, panic → trap terminator with dead-block
+  skipping), short-circuit &&/|| as diamonds, direct calls
+  (arity-unique then exact-type resolution, home-qualified
+  module names with overload suffixes). Deferred with named
+  refusals: match (slice 4), defer/rc (slice 3), len/strings/
+  slices (slice 3), generic + qualified calls (slice 4).
+  White-box goldens: 11 lowered shapes byte-pinned. Model grew
+  per-register types (reg_tys, vreg(ty), emit(id, ty, op),
+  block_param) and the float comparison kinds.
+- 2026-10-01 (defect 29 — boot's module-pass list was a fixed
+  [32] array): with the graph at exactly 32 modules (lower.rho
+  was the 32nd), check_graph_set's pass_mods[32] silently
+  skipped the last module's body check — the failure surfaced
+  only at emit as "call without resolution"/"let without a bound
+  local" pointing at the skipped module (runner), and only when
+  the new file happened to check clean, which made the first
+  bisects chase ghosts. Fixed: the pass list is arena-allocated
+  at 1 + module count, no cap. Red-first pinned by the lowering
+  tests' tree build itself.
+- 2026-10-01 (defect 28 — block scope death leaked dead binders):
+  check_block_scope/block_ty never popped a block's locals, so
+  after a shadowing block died, lookup_local still found the
+  DEAD inner binding — a legal program (`let x: i32 = 1; { let
+  x: i64 = 2; }; x + 1`) refused with "the body must return
+  'i32', it completes with 'i64'", and dead names resolved after
+  their block. Fixed with the checker's own blank-pop idiom
+  (arm binders, closure params already did this); red-first
+  white-box test pins both directions.
+
 - 2026-10-01 (H1.13 slice 1 — the ir core's model + printer): the
   block-parameter SSA data model in libs/compiler/ir/model.rho —
   IrTy (the scalar kinds + Ref), BinKind/CmpKind (the checked

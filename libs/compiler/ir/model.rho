@@ -125,6 +125,12 @@ pub enum CmpKind {
   LeU,
   GeS,
   GeU,
+  FEq,
+  FNe,
+  FLt,
+  FGt,
+  FLe,
+  FGe,
 }
 
 pub fn cmp_name(k: CmpKind) -> string {
@@ -139,6 +145,12 @@ pub fn cmp_name(k: CmpKind) -> string {
     CmpKind.LeU => { return "le_u"; },
     CmpKind.GeS => { return "ge_s"; },
     CmpKind.GeU => { return "ge_u"; },
+    CmpKind.FEq => { return "f_eq"; },
+    CmpKind.FNe => { return "f_ne"; },
+    CmpKind.FLt => { return "f_lt"; },
+    CmpKind.FGt => { return "f_gt"; },
+    CmpKind.FLe => { return "f_le"; },
+    CmpKind.FGe => { return "f_ge"; },
   }
   return "?";
 }
@@ -193,25 +205,35 @@ pub struct IrFunc {
   ret_void: bool,
   blocks: Vec[IrBlock],
   next_reg: u32,
+  // every register's type, indexed by register number (block
+  // params, instruction dsts — the backend's lane mapping)
+  reg_tys: Vec[IrTy],
 }
 
 pub fn func_new(name: string, ret: IrTy, ret_void: bool) -> IrFunc {
   return IrFunc { name: name, params: Vec[IrParam] { buf: [], n: 0 },
                   ret: ret, ret_void: ret_void,
                   blocks: Vec[IrBlock] { buf: [], n: 0 },
-                  next_reg: 0 };
+                  next_reg: 0,
+                  reg_tys: Vec[IrTy] { buf: [], n: 0 } };
 }
 
-// allocate the next virtual register
-pub fn IrFunc.vreg(mut self) -> u32 {
+// allocate the next virtual register, recording its type
+pub fn IrFunc.vreg(mut self, ty: IrTy) -> u32 {
   let r = self.next_reg;
   self.next_reg = self.next_reg + 1;
+  self.reg_tys.push(ty);
   return r;
+}
+
+// a register's type (params and dsts are always recorded)
+pub fn IrFunc.ty_of(self, reg: u32) -> IrTy {
+  return self.reg_tys.get(reg as i32).get();
 }
 
 // append a parameter (assigning its register) and return it
 pub fn IrFunc.param(mut self, ty: IrTy) -> u32 {
-  let r = self.vreg();
+  let r = self.vreg(ty);
   self.params.push(IrParam { reg: r, ty: ty });
   return r;
 }
@@ -232,10 +254,18 @@ pub fn IrFunc.block(self, id: u32) -> IrBlock {
   return self.blocks.get(id as i32).get();
 }
 
+// append a block parameter to a block, assigning its register
+// from the function's counter; returns the register
+pub fn IrFunc.block_param(mut self, id: u32, ty: IrTy) -> u32 {
+  let r = self.vreg(ty);
+  self.blocks.get(id as i32).get().params.push(IrParam { reg: r, ty: ty });
+  return r;
+}
+
 // append an instruction to a block, assigning its destination
-// register from the function's counter; returns the register
-pub fn IrFunc.emit(mut self, id: u32, op: IrOp) -> u32 {
-  let d = self.vreg();
+// register (with its type) from the function's counter
+pub fn IrFunc.emit(mut self, id: u32, ty: IrTy, op: IrOp) -> u32 {
+  let d = self.vreg(ty);
   self.blocks.get(id as i32).get().insts.push(Inst { dst: d, op: op });
   return d;
 }

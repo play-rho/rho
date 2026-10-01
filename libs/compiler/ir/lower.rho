@@ -1,0 +1,1345 @@
+// lower.rho — the checked-AST → SSA lowering (H1.13 slices 2+).
+// One lowering, decided here once: rc insertion, defer LIFO, match,
+// closure boxes, monomorphization all live in this file's family.
+//
+// The contract: the tree under the door already checked clean; the
+// lowering re-walks it with expr_ty as its type oracle (types come
+// from check, values from the builders), so a clean tree can never
+// surprise it. Anything the walk meets that a later slice owns
+// refuses with a named diagnostic, never silently miscompiles.
+//
+// SSA by construction: every binding is a fresh register; a `let`
+// declares, an assignment REBINDS (value rebinds ride the checker's
+// law), and loop-carried variables ride the loop header's block
+// parameters — the entry edge passes the pre-loop registers, the
+// back edge the current ones. A block that has ended (return,
+// break, trap) is dead: everything after it in the same block is
+// skipped, and a join is only reachable from the arms that live.
+//
+// Scope discipline mirrors the checker exactly (the defect-28 law):
+// a block's binders die with the block — blanked slots, never
+// lookup hits — and ck.locals is pushed in lockstep so expr_ty
+// resolves paths the same way the checker did.
+use model;
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.Term;
+use model.IrFunc;
+use model.func_new;
+use model.block_new;
+use check;
+use check.Ck;
+use check.CVal;
+use check.Local;
+use check.Ty;
+use check.same;
+use check.render;
+use check.ty_gparamize;
+use check.ty_is_int;
+use check.ty_is_float;
+use check.expr_ty;
+use check.lookup_type;
+use check.syms_of;
+use check.ModSyms;
+use check.FnSym;
+use modsys;
+use modsys.Module;
+use parse;
+use parse.Node;
+use parse.NodeKind;
+use parse.GParam;
+use parse.ParsedFile;
+use parse.Param;
+use std.collections.Vec;
+
+// ---- Ty → IrTy ---------------------------------------------------------------------------
+
+pub fn ir_ty(t: Ty) -> IrTy {
+  match t {
+    Ty.I8 => { return IrTy.I8; },
+    Ty.I16 => { return IrTy.I16; },
+    Ty.I32 => { return IrTy.I32; },
+    Ty.I64 => { return IrTy.I64; },
+    Ty.U8 => { return IrTy.U8; },
+    Ty.U16 => { return IrTy.U16; },
+    Ty.U32 => { return IrTy.U32; },
+    Ty.U64 => { return IrTy.U64; },
+    // the wasm32 word: usize rides the u32 lane, unsigned
+    Ty.Usize => { return IrTy.U32; },
+    Ty.F32 => { return IrTy.F32; },
+    Ty.F64 => { return IrTy.F64; },
+    Ty.Bool => { return IrTy.Bool; },
+    _ => { return IrTy.Ref; },
+  }
+  return IrTy.Ref;
+}
+
+// ---- the naming law ----------------------------------------------------------------------
+
+// the IR-level fn name: home-qualified; when the home declares an
+// overload set, the arity and the rendered param types pin the
+// overload (same-arity same-types duplicates refuse at load)
+pub fn ir_fn_name(m: Module, f: Node) -> string {
+  let base = m.path + "." + f.name;
+  let mut overs = 0;
+  let mut i = 0;
+  while i < m.pf.decls.len() {
+    let d = m.pf.decls.get(i).get();
+    if d.kind == NodeKind.Fn && d.name == f.name {
+      overs = overs + 1;
+    }
+    if d.kind == NodeKind.ImplDecl {
+      let mut k = 0;
+      while k < d.methods.len() {
+        if d.methods.get(k).get().name == f.name {
+          overs = overs + 1;
+        }
+        k = k + 1;
+      }
+    }
+    i = i + 1;
+  }
+  if overs <= 1 {
+    return base;
+  }
+  let mut sig = "#" + format("{}", f.params.len() as i64);
+  let mut pi = 0;
+  while pi < f.params.len() {
+    sig = sig + ".";
+    match f.params.get(pi).get().ty {
+      Option.Some(t) => { sig = sig + render(t); },
+      Option.None => { sig = sig + "_"; },
+    }
+    pi = pi + 1;
+  }
+  return base + sig;
+}
+
+// ---- the lowering state ------------------------------------------------------------------
+
+pub struct Bind {
+  // "" marks a blanked (dead) slot — the checker's pop idiom
+  name: string,
+  reg: u32,
+  ty: Ty,
+}
+
+pub struct LoopCtx {
+  header: u32,
+  exit: u32,
+  carried: Vec[string],
+  // the exit's param registers, aligned with carried (the
+  // after-loop values; a break feeds its own, the cond-false
+  // edge the header's)
+  exit_regs: Vec[u32],
+  label: string,
+}
+
+pub struct Lower {
+  ck: Ck,
+  f: IrFunc,
+  // the block under construction
+  cur: u32,
+  // true when cur has ended (its term is set): skip everything
+  dead: bool,
+  binds: Vec[Bind],
+  // the innermost scope's floor on binds
+  floor: i32,
+  // the live loop stack, sp-indexed (no Vec pop in the std)
+  loops: Vec[LoopCtx],
+  nloops: i32,
+  err: string,
+}
+
+// ---- the entry ---------------------------------------------------------------------------
+
+pub fn lower_fn(mut ck: Ck, m: Module, f: Node) -> Result[IrFunc, string] {
+  ck.cur_mod = m;
+  ck.labels = Vec[string] { buf: [], n: 0 };
+  ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
+  let mut gnames = Vec[string] { buf: [], n: 0 };
+  let mut gi = 0;
+  while gi < f.gparams.len() {
+    gnames.push(f.gparams.get(gi).get().name);
+    gi = gi + 1;
+  }
+  // the return type (the ? channel rides cur_ret)
+  let mut ret_t = Ty.Unit;
+  match f.ret {
+    Option.Some(r) => { ret_t = ty_gparamize(r, gnames); },
+    Option.None => {},
+  }
+  ck.cur_ret = ret_t;
+  let void_ret = same(ret_t, Ty.Unit);
+  let mut lw = Lower {
+    ck: ck,
+    f: func_new(ir_fn_name(m, f), ir_ty(ret_t), void_ret),
+    cur: 0,
+    dead: false,
+    binds: Vec[Bind] { buf: [], n: 0 },
+    floor: 0,
+    loops: Vec[LoopCtx] { buf: [], n: 0 },
+    nloops: 0,
+    err: "",
+  };
+  // the params live in the fn's own scope (blanked at the end,
+  // exactly fn_check's pop)
+  let mark = lw.ck.locals.len();
+  // block 0 exists first so the params take %0.., then the body
+  // emits into block 0
+  lw.f.push_block(block_new(0));
+  let mut pi = 0;
+  while pi < f.params.len() {
+    let pr = f.params.get(pi).get();
+    let mut t = Ty.Err;
+    match pr.ty {
+      Option.Some(a) => { t = ty_gparamize(a, gnames); },
+      Option.None => { t = Ty.Err; },
+    }
+    let r = lw.f.param(ir_ty(t));
+    lw.binds.push(Bind { name: pr.name, reg: r, ty: t });
+    lw.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut });
+    pi = pi + 1;
+  }
+  // the body: statements then the value tail
+  match f.body {
+    Option.Some(b) => {
+      let mut want: Option[Ty] = Option.None;
+      if !void_ret {
+        want = Option.Some(ret_t);
+      }
+      let tail = low_block_value(mut lw, b, want);
+      if lw.err == "" && !lw.dead {
+        if void_ret {
+          lw.f.set_term(lw.cur, Term.Ret(Val.I64(0)));
+        } else {
+          lw.f.set_term(lw.cur, Term.Ret(tail));
+        }
+      }
+    },
+    Option.None => {
+      lw.err = "lowering: a body-less fn reaches the lowering";
+    },
+  }
+  let mut j = mark;
+  while j < lw.ck.locals.len() {
+    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    j = j + 1;
+  }
+  if lw.err != "" {
+    return Result.Err(lw.err);
+  }
+  return Result.Ok(lw.f);
+}
+
+// a fresh block appended after the current ones
+fn new_block(mut lw: Lower) -> u32 {
+  let id = lw.f.blocks.len() as u32;
+  lw.f.push_block(block_new(id));
+  return id;
+}
+
+// ---- bindings ----------------------------------------------------------------------------
+
+// the innermost live binding for a name (blanked slots never match)
+fn lookup_bind(lw: Lower, name: string) -> Option[Bind] {
+  let mut i = lw.binds.len() - 1;
+  while i >= 0 {
+    let b = lw.binds.get(i).get();
+    if b.name == name {
+      return Option.Some(b);
+    }
+    i = i - 1;
+  }
+  return Option.None;
+}
+
+// rebind: replace the innermost live binding's register (an
+// assignment); the binding's type is unchanged
+fn rebind(mut lw: Lower, name: string, reg: u32) {
+  let mut i = lw.binds.len() - 1;
+  while i >= 0 {
+    if lw.binds.get(i).get().name == name {
+      lw.binds.get(i).get().reg = reg;
+      return;
+    }
+    i = i - 1;
+  }
+}
+
+// materialize a value into a register (binds and block args need
+// registers; immediates ride a Const instruction)
+fn materialize(mut lw: Lower, v: Val, t: IrTy) -> u32 {
+  match v {
+    Val.Reg(r) => { return r; },
+    _ => {
+      return lw.f.emit(lw.cur, t, IrOp.Const(v));
+    },
+  }
+  return 0;
+}
+
+// ---- statements --------------------------------------------------------------------------
+
+// lower a block for its VALUE (the tail rides the want); returns
+// the tail's Val (I64(0) when the tail is unit or the block dies)
+fn low_block_value(mut lw: Lower, b: Node, want: Option[Ty]) -> Val {
+  let floor = lw.binds.len();
+  let outer = lw.floor;
+  lw.floor = floor;
+  let mut i = 0;
+  while i < b.stmts.len() {
+    low_stmt(mut lw, b.stmts.get(i).get());
+    if lw.err != "" || lw.dead {
+      // dead: the rest is unreachable (the checker's diverging
+      // tail law already blessed this shape)
+      let mut j = floor;
+      while j < lw.binds.len() {
+        lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+        j = j + 1;
+      }
+      lw.floor = outer;
+      return Val.I64(0);
+    }
+    i = i + 1;
+  }
+  let mut out = Val.I64(0);
+  match b.tail {
+    Option.Some(t) => {
+      out = low_expr(mut lw, t, want);
+    },
+    Option.None => {},
+  }
+  let mut j = floor;
+  while j < lw.binds.len() {
+    lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+    j = j + 1;
+  }
+  lw.floor = outer;
+  return out;
+}
+
+// a statement-position block: the tail's value is discarded (the
+// fix-21 law), its effects still lower
+fn low_block_stmt(mut lw: Lower, b: Node) {
+  let floor = lw.binds.len();
+  let outer = lw.floor;
+  lw.floor = floor;
+  let mut i = 0;
+  while i < b.stmts.len() {
+    low_stmt(mut lw, b.stmts.get(i).get());
+    if lw.err != "" || lw.dead {
+      let mut j = floor;
+      while j < lw.binds.len() {
+        lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+        j = j + 1;
+      }
+      lw.floor = outer;
+      return;
+    }
+    i = i + 1;
+  }
+  match b.tail {
+    Option.Some(t) => {
+      let _ = low_expr(mut lw, t, Option.None);
+    },
+    Option.None => {},
+  }
+  let mut j = floor;
+  while j < lw.binds.len() {
+    lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+    j = j + 1;
+  }
+  lw.floor = outer;
+}
+
+fn low_stmt(mut lw: Lower, s: Node) {
+  let k = s.kind;
+  if k == NodeKind.ExprStmt {
+    match s.expr1 {
+      Option.Some(e) => {
+        let _ = low_expr(mut lw, e, Option.None);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Block {
+    low_block_stmt(mut lw, s);
+    return;
+  }
+  if k == NodeKind.Let {
+    low_let(mut lw, s);
+    return;
+  }
+  if k == NodeKind.Assign {
+    low_assign(mut lw, s);
+    return;
+  }
+  if k == NodeKind.Return {
+    let mut rv = Val.I64(0);
+    match s.expr1 {
+      Option.Some(e) => {
+        let mut want: Option[Ty] = Option.None;
+        if !same(lw.ck.cur_ret, Ty.Unit) {
+          want = Option.Some(lw.ck.cur_ret);
+        }
+        rv = low_expr(mut lw, e, want);
+      },
+      Option.None => {},
+    }
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    lw.f.set_term(lw.cur, Term.Ret(rv));
+    lw.dead = true;
+    return;
+  }
+  if k == NodeKind.If {
+    let _ = low_if(mut lw, s, Option.None);
+    return;
+  }
+  if k == NodeKind.While {
+    low_while(mut lw, s);
+    return;
+  }
+  if k == NodeKind.Loop {
+    low_loop(mut lw, s);
+    return;
+  }
+  if k == NodeKind.BreakK || k == NodeKind.ContinueK {
+    let to_header = k == NodeKind.ContinueK;
+    let target = loop_target(lw, s.label);
+    match target {
+      Option.Some(lc) => {
+        let mut args = Vec[Val] { buf: [], n: 0 };
+        let mut i = 0;
+        while i < lc.carried.len() {
+          match lookup_bind(lw, lc.carried.get(i).get()) {
+            Option.Some(b) => { args.push(Val.Reg(b.reg)); },
+            Option.None => { args.push(Val.I64(0)); },
+          }
+          i = i + 1;
+        }
+        if to_header {
+          lw.f.set_term(lw.cur, Term.Br(lc.header, args));
+        } else {
+          lw.f.set_term(lw.cur, Term.Br(lc.exit, args));
+        }
+        lw.dead = true;
+      },
+      Option.None => {
+        lw.err = "lowering: break/continue outside a loop";
+      },
+    }
+    return;
+  }
+  if k == NodeKind.Match {
+    lw.err = "lowering: match rides slice 4 (enums)";
+    return;
+  }
+  if k == NodeKind.Defer {
+    lw.err = "lowering: defer rides slice 3 (rc)";
+    return;
+  }
+  lw.err = "lowering: this statement kind rides a later slice";
+}
+
+// ---- let / assign ------------------------------------------------------------------------
+
+fn low_let(mut lw: Lower, s: Node) {
+  let mut want: Option[Ty] = Option.None;
+  match s.ty_ann {
+    Option.Some(a) => { want = Option.Some(a); },
+    Option.None => {},
+  }
+  match s.init {
+    Option.Some(init) => {
+      // the type first (the oracle decides; literals adapt)
+      let t = expr_ty(mut lw.ck, init, want);
+      if lw.ck.err != "" {
+        lw.err = "lowering: " + lw.ck.err;
+        return;
+      }
+      let v = low_expr(mut lw, init, Option.Some(t));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let r = materialize(mut lw, v, ir_ty(t));
+      lw.binds.push(Bind { name: s.name, reg: r, ty: t });
+      lw.ck.locals.push(Local { name: s.name, ty: t, is_mut: s.is_mut });
+    },
+    Option.None => {
+      lw.err = "lowering: a let without an init";
+    },
+  }
+}
+
+fn low_assign(mut lw: Lower, s: Node) {
+  if s.assign_op != "" {
+    lw.err = "lowering: compound assignment is not the language";
+    return;
+  }
+  let lhs = s.lhs.get();
+  if lhs.kind != NodeKind.Path {
+    lw.err = "lowering: storing through handles rides slice 3 (rc)";
+    return;
+  }
+  let name = lhs.segs.get(lhs.segs.len() - 1).get();
+  match lookup_bind(lw, name) {
+    Option.None => {
+      lw.err = "lowering: assignment to '" + name + "' finds no binding";
+    },
+    Option.Some(b) => {
+      let v = low_expr(mut lw, s.rhs.get(), Option.Some(b.ty));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let r = materialize(mut lw, v, ir_ty(b.ty));
+      rebind(mut lw, name, r);
+    },
+  }
+}
+
+// ---- if -----------------------------------------------------------------------------------
+
+// an if in statement position (want None: arms' tails discarded)
+// or expression position (a join block param carries the value —
+// the returned Val). Arms that die (return/panic/break) simply
+// don't reach the join.
+fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
+  let c = low_expr(mut lw, s.cond.get(), Option.Some(Ty.Bool));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let cr = materialize(mut lw, c, IrTy.Bool);
+  let then_b = new_block(mut lw);
+  let else_b = new_block(mut lw);
+  let join = new_block(mut lw);
+  let mut vreg: Option[u32] = Option.None;
+  match want {
+    Option.Some(w) => {
+      vreg = Option.Some(lw.f.block_param(join, ir_ty(w)));
+    },
+    Option.None => {},
+  }
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), then_b,
+                  Vec[Val] { buf: [], n: 0 },
+                  else_b, Vec[Val] { buf: [], n: 0 }));
+  // then arm
+  lw.cur = then_b;
+  lw.dead = false;
+  let then_dead = low_arm(mut lw, s.then_blk.get(), want, join, vreg);
+  // else arm (a missing else falls straight to the join)
+  lw.cur = else_b;
+  lw.dead = false;
+  let else_dead = match s.else_blk {
+    Option.Some(eb) => low_arm(mut lw, eb, want, join, vreg),
+    Option.None => {
+      lw.f.set_term(else_b, Term.Br(join, Vec[Val] { buf: [], n: 0 }));
+      false
+    },
+  };
+  if then_dead && else_dead {
+    // the join is unreachable; its param is never fed and the
+    // value is never used (the definite-exit law owns this shape)
+    lw.cur = join;
+    lw.dead = true;
+    return Val.I64(0);
+  }
+  lw.cur = join;
+  lw.dead = false;
+  match vreg {
+    Option.Some(r) => { return Val.Reg(r); },
+    Option.None => { return Val.I64(0); },
+  }
+}
+
+// lower one arm's block-or-expr; when it lives, branch to the join
+// (with the value when the if is an expression). Returns deadness.
+fn low_arm(mut lw: Lower, body: Node, want: Option[Ty],
+           join: u32, vreg: Option[u32]) -> bool {
+  let floor = lw.binds.len();
+  let outer = lw.floor;
+  lw.floor = floor;
+  let v = low_block_value(mut lw, body, want);
+  let ended = lw.dead;
+  let bad = lw.err != "";
+  if !bad && !ended {
+    match vreg {
+      Option.Some(_) => {
+        let t = match want {
+          Option.Some(w) => w,
+          Option.None => Ty.Bool,
+        };
+        let r = materialize(mut lw, v, ir_ty(t));
+        let mut args = Vec[Val] { buf: [], n: 0 };
+        args.push(Val.Reg(r));
+        lw.f.set_term(lw.cur, Term.Br(join, args));
+      },
+      Option.None => {
+        lw.f.set_term(lw.cur, Term.Br(join, Vec[Val] { buf: [], n: 0 }));
+      },
+    }
+    lw.dead = true;
+  }
+  let mut j = floor;
+  while j < lw.binds.len() {
+    lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+    j = j + 1;
+  }
+  lw.floor = outer;
+  if bad {
+    return true;
+  }
+  return ended;
+}
+
+// ---- loops --------------------------------------------------------------------------------
+
+// names assigned anywhere in a loop body that bind right now (the
+// conservative set: shadowing lets can only ADD a carried name,
+// never lose one — an extra header param is harmless)
+fn collect_assigned(mut names: Vec[string], n: Node) {
+  if n.kind == NodeKind.Closure {
+    // a closure body captures by copy; its assigns are its own
+    return;
+  }
+  if n.kind == NodeKind.Assign {
+    let lhs = n.lhs.get();
+    if lhs.kind == NodeKind.Path {
+      let name = lhs.segs.get(lhs.segs.len() - 1).get();
+      let mut hit = false;
+      let mut i = 0;
+      while i < names.len() {
+        if names.get(i).get() == name {
+          hit = true;
+        }
+        i = i + 1;
+      }
+      if !hit {
+        names.push(name);
+      }
+    }
+  }
+  // walk the children
+  let mut i = 0;
+  while i < n.stmts.len() {
+    collect_assigned(mut names, n.stmts.get(i).get());
+    i = i + 1;
+  }
+  walk_opt_child(mut names, n.tail);
+  walk_opt_child(mut names, n.init);
+  walk_opt_child(mut names, n.expr1);
+  walk_opt_child(mut names, n.cond);
+  walk_opt_child(mut names, n.then_blk);
+  walk_opt_child(mut names, n.else_blk);
+  walk_opt_child(mut names, n.rhs);
+  walk_opt_child(mut names, n.body);
+  walk_opt_child(mut names, n.scrutinee);
+  walk_opt_child(mut names, n.callee);
+  walk_opt_child(mut names, n.idx);
+  walk_opt_child(mut names, n.lo);
+  walk_opt_child(mut names, n.hi);
+  if n.kind != NodeKind.Assign {
+    walk_opt_child(mut names, n.lhs);
+  }
+  let mut ci = 0;
+  while ci < n.args.len() {
+    collect_assigned(mut names, n.args.get(ci).get());
+    ci = ci + 1;
+  }
+  let mut fi = 0;
+  while fi < n.fvals.len() {
+    collect_assigned(mut names, n.fvals.get(fi).get());
+    fi = fi + 1;
+  }
+  let mut pi = 0;
+  while pi < n.pats.len() {
+    collect_assigned(mut names, n.pats.get(pi).get());
+    pi = pi + 1;
+  }
+  let mut fpi = 0;
+  while fpi < n.fpats.len() {
+    collect_assigned(mut names, n.fpats.get(fpi).get());
+    fpi = fpi + 1;
+  }
+  let mut ai = 0;
+  while ai < n.arms.len() {
+    let arm = n.arms.get(ai).get();
+    walk_opt_child(mut names, arm.lhs);
+    walk_opt_child(mut names, arm.guard);
+    walk_opt_child(mut names, arm.body);
+    ai = ai + 1;
+  }
+}
+
+fn walk_opt_child(mut names: Vec[string], o: Option[Node]) {
+  match o {
+    Option.Some(t) => { collect_assigned(mut names, t); },
+    Option.None => {},
+  }
+}
+
+// the carried set: assigned names that bind at loop entry
+fn carried_names(lw: Lower, body: Node) -> Vec[string] {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  collect_assigned(mut names, body);
+  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < names.len() {
+    let name = names.get(i).get();
+    match lookup_bind(lw, name) {
+      Option.Some(_) => { out.push(name); },
+      Option.None => {},
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
+// build the loop skeleton: a header carrying the assigned names,
+// an exit fed by the cond-false edge and every break. After this,
+// env entries for carried names point at the header params (the
+// body's view); rebind_after_loop moves them to the exit params.
+fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
+  let carried = carried_names(lw, body);
+  let header = new_block(mut lw);
+  let exit = new_block(mut lw);
+  // entry edge with the pre-loop registers
+  let mut entry = Vec[Val] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < carried.len() {
+    match lookup_bind(lw, carried.get(i).get()) {
+      Option.Some(b) => { entry.push(Val.Reg(b.reg)); },
+      Option.None => { entry.push(Val.I64(0)); },
+    }
+    i = i + 1;
+  }
+  lw.f.set_term(lw.cur, Term.Br(header, entry));
+  // header params rebind the carried names for the body; the exit
+  // params wait in the ctx for the loop's end
+  let mut exit_regs = Vec[u32] { buf: [], n: 0 };
+  let mut bi = 0;
+  while bi < carried.len() {
+    let name = carried.get(bi).get();
+    match lookup_bind(lw, name) {
+      Option.Some(b) => {
+        let hp = lw.f.block_param(header, ir_ty(b.ty));
+        rebind(mut lw, name, hp);
+        let ep = lw.f.block_param(exit, ir_ty(b.ty));
+        exit_regs.push(ep);
+      },
+      Option.None => {},
+    }
+    bi = bi + 1;
+  }
+  return LoopCtx { header: header, exit: exit, carried: carried,
+                   exit_regs: exit_regs, label: label };
+}
+
+// after the loop: the carried names become the exit's params
+fn rebind_after_loop(mut lw: Lower, lc: LoopCtx) {
+  let mut i = 0;
+  while i < lc.carried.len() {
+    rebind(mut lw, lc.carried.get(i).get(), lc.exit_regs.get(i).get());
+    i = i + 1;
+  }
+}
+
+// the block-argument rows: current env registers in carried order
+fn now_args(lw: Lower, lc: LoopCtx) -> Vec[Val] {
+  let mut args = Vec[Val] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < lc.carried.len() {
+    match lookup_bind(lw, lc.carried.get(i).get()) {
+      Option.Some(b) => { args.push(Val.Reg(b.reg)); },
+      Option.None => { args.push(Val.I64(0)); },
+    }
+    i = i + 1;
+  }
+  return args;
+}
+
+fn push_loop(mut lw: Lower, lc: LoopCtx) {
+  if lw.nloops < lw.loops.len() {
+    lw.loops.set(lw.nloops, lc);
+  } else {
+    lw.loops.push(lc);
+  }
+  lw.nloops = lw.nloops + 1;
+}
+
+fn pop_loop(mut lw: Lower) {
+  lw.nloops = lw.nloops - 1;
+}
+
+// the loop a break/continue targets: labeled by name, else the
+// innermost live one
+fn loop_target(lw: Lower, label: string) -> Option[LoopCtx] {
+  let mut i = lw.nloops - 1;
+  while i >= 0 {
+    let lc = lw.loops.get(i).get();
+    if label == "" || lc.label == label {
+      return Option.Some(lc);
+    }
+    i = i - 1;
+  }
+  return Option.None;
+}
+
+fn low_while(mut lw: Lower, s: Node) {
+  let lc = loop_skeleton(mut lw, s.body.get(), s.label);
+  lw.cur = lc.header;
+  lw.dead = false;
+  // the cond evaluates in the header, over the params
+  let c = low_expr(mut lw, s.cond.get(), Option.Some(Ty.Bool));
+  if lw.err != "" {
+    return;
+  }
+  let cr = materialize(mut lw, c, IrTy.Bool);
+  let body_b = new_block(mut lw);
+  // the cond-false edge passes the header's own params (what the
+  // cond just saw); the body block takes no arguments
+  lw.f.set_term(lc.header, Term.BrIf(Val.Reg(cr), body_b,
+                  Vec[Val] { buf: [], n: 0 },
+                  lc.exit, now_args(lw, lc)));
+  lw.cur = body_b;
+  lw.dead = false;
+  push_loop(mut lw, lc);
+  low_block_stmt(mut lw, s.body.get());
+  pop_loop(mut lw);
+  if lw.err != "" {
+    return;
+  }
+  if !lw.dead {
+    lw.f.set_term(lw.cur, Term.Br(lc.header, now_args(lw, lc)));
+    lw.dead = true;
+  }
+  lw.cur = lc.exit;
+  lw.dead = false;
+  rebind_after_loop(mut lw, lc);
+}
+
+fn low_loop(mut lw: Lower, s: Node) {
+  let lc = loop_skeleton(mut lw, s.body.get(), s.label);
+  let body_b = new_block(mut lw);
+  // an unconditional header: straight into the body (the body
+  // block has no params — the env rebinding carries the values)
+  lw.f.set_term(lc.header, Term.Br(body_b, Vec[Val] { buf: [], n: 0 }));
+  lw.cur = body_b;
+  lw.dead = false;
+  push_loop(mut lw, lc);
+  low_block_stmt(mut lw, s.body.get());
+  pop_loop(mut lw);
+  if lw.err != "" {
+    return;
+  }
+  if !lw.dead {
+    lw.f.set_term(lw.cur, Term.Br(lc.header, now_args(lw, lc)));
+    lw.dead = true;
+  }
+  lw.cur = lc.exit;
+  lw.dead = false;
+  rebind_after_loop(mut lw, lc);
+}
+
+// ---- expressions -------------------------------------------------------------------------
+
+fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  if lw.dead {
+    return Val.I64(0);
+  }
+  let k = e.kind;
+  if k == NodeKind.Int {
+    return Val.I64(e.ival as i64);
+  }
+  if k == NodeKind.Float {
+    return Val.F64v(e.fval);
+  }
+  if k == NodeKind.Bool {
+    if e.bval {
+      return Val.I64(1);
+    }
+    return Val.I64(0);
+  }
+  if k == NodeKind.Str {
+    return Val.StrV(e.sval);
+  }
+  if k == NodeKind.Block {
+    return low_block_value(mut lw, e, want);
+  }
+  if k == NodeKind.Path {
+    return low_path(mut lw, e);
+  }
+  if k == NodeKind.Binary {
+    return low_binary(mut lw, e, want);
+  }
+  if k == NodeKind.Unary {
+    return low_unary(mut lw, e, want);
+  }
+  if k == NodeKind.As {
+    return low_as(mut lw, e, want);
+  }
+  if k == NodeKind.If {
+    return low_if(mut lw, e, want);
+  }
+  if k == NodeKind.Call {
+    return low_call(mut lw, e, want);
+  }
+  if k == NodeKind.Panic {
+    // the divergence: trap and die (the message is the string
+    // literal expression — panic's argument is always literal)
+    let mut msg = "?";
+    match e.expr1 {
+      Option.Some(m) => {
+        if m.kind == NodeKind.Str {
+          msg = m.sval;
+        }
+      },
+      Option.None => {},
+    }
+    lw.f.set_term(lw.cur, Term.Trap(msg));
+    lw.dead = true;
+    return Val.I64(0);
+  }
+  lw.err = "lowering: this expression kind rides a later slice";
+  return Val.I64(0);
+}
+
+// a name: a local's register, a folded const, or a refusal
+fn low_path(mut lw: Lower, e: Node) -> Val {
+  let name = e.segs.get(e.segs.len() - 1).get();
+  if e.segs.len() == 1 {
+    match lookup_bind(lw, name) {
+      Option.Some(b) => { return Val.Reg(b.reg); },
+      Option.None => {},
+    }
+    // a folded const (comptime): its value IS the immediate
+    match lw.ck.consts.get(name) {
+      Option.Some(v) => { return cval_of(v); },
+      Option.None => {},
+    }
+    lw.err = "lowering: '" + name + "' is not a local or a const here";
+    return Val.I64(0);
+  }
+  lw.err = "lowering: qualified paths ride slice 4 (monomorphization)";
+  return Val.I64(0);
+}
+
+fn cval_of(v: CVal) -> Val {
+  match v {
+    CVal.VI(x) => { return Val.I64(x); },
+    CVal.VU(x) => { return Val.I64(x as i64); },
+    CVal.VF(x) => { return Val.F64v(x); },
+    CVal.VB(x) => {
+      if x {
+        return Val.I64(1);
+      }
+      return Val.I64(0);
+    },
+    CVal.VS(x) => { return Val.StrV(x); },
+  }
+  return Val.I64(0);
+}
+
+// the binop law: same type both sides (the checker unified them);
+// the operands lower at the binop's own decided type
+fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let op = e.op;
+  // short-circuit booleans: lhs ? rhs : false (&&), lhs ? true :
+  // rhs (||) — boot's law, a diamond with a join param
+  if op == "&&" || op == "||" {
+    let l = low_expr(mut lw, e.lhs.get(), Option.Some(Ty.Bool));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let lr = materialize(mut lw, l, IrTy.Bool);
+    let rhs_b = new_block(mut lw);
+    let const_b = new_block(mut lw);
+    let join = new_block(mut lw);
+    let jreg = lw.f.block_param(join, IrTy.Bool);
+    let no_args = Vec[Val] { buf: [], n: 0 };
+    if op == "&&" {
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(lr), rhs_b, no_args,
+                                      const_b,
+                                      Vec[Val] { buf: [], n: 0 }));
+    } else {
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(lr), const_b,
+                                      Vec[Val] { buf: [], n: 0 },
+                                      rhs_b, no_args));
+    }
+    // the rhs edge
+    lw.cur = rhs_b;
+    lw.dead = false;
+    let r = low_expr(mut lw, e.rhs.get(), Option.Some(Ty.Bool));
+    if lw.err != "" {
+      return Val.I64(0);
+    }
+    if !lw.dead {
+      let rr = materialize(mut lw, r, IrTy.Bool);
+      let mut a1 = Vec[Val] { buf: [], n: 0 };
+      a1.push(Val.Reg(rr));
+      lw.f.set_term(rhs_b, Term.Br(join, a1));
+    }
+    // the const edge: && yields false, || yields true
+    lw.cur = const_b;
+    lw.dead = false;
+    let cv: i64 = if op == "&&" { 0 } else { 1 };
+    let cr = lw.f.emit(const_b, IrTy.Bool, IrOp.Const(Val.I64(cv)));
+    let mut a2 = Vec[Val] { buf: [], n: 0 };
+    a2.push(Val.Reg(cr));
+    lw.f.set_term(const_b, Term.Br(join, a2));
+    lw.cur = join;
+    lw.dead = false;
+    return Val.Reg(jreg);
+  }
+  // the type: the oracle's decision for this binop. For the
+  // comparisons that is the RESULT (bool) — the OPERANDS carry the
+  // real kind, so the left operand's type routes the op
+  let t = expr_ty(mut lw.ck, e, want);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let mut ot = t;
+  if is_cmp_op(op) {
+    ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
+    if lw.ck.err != "" {
+      lw.err = "lowering: " + lw.ck.err;
+      return Val.I64(0);
+    }
+  }
+  let l = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
+  let r = low_expr(mut lw, e.rhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  if ty_is_int(ot) || same(ot, Ty.Bool) {
+    let uns = is_unsigned(ot);
+    if op == "+" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.Add, l, r)));
+    }
+    if op == "-" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.Sub, l, r)));
+    }
+    if op == "*" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.Mul, l, r)));
+    }
+    if op == "/" {
+      if uns {
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot),
+          IrOp.Bin(BinKind.DivU, l, r)));
+      }
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot),
+        IrOp.Bin(BinKind.DivS, l, r)));
+    }
+    if op == "%" {
+      if uns {
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot),
+          IrOp.Bin(BinKind.RemU, l, r)));
+      }
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot),
+        IrOp.Bin(BinKind.RemS, l, r)));
+    }
+    if op == "<<" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.Shl, l, r)));
+    }
+    if op == ">>" {
+      if uns {
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot),
+          IrOp.Bin(BinKind.ShrU, l, r)));
+      }
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot),
+        IrOp.Bin(BinKind.ShrS, l, r)));
+    }
+    if op == "&" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.And, l, r)));
+    }
+    if op == "|" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.Or, l, r)));
+    }
+    if op == "^" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.Xor, l, r)));
+    }
+    if op == "==" || op == "!=" || op == "<" || op == ">"
+        || op == "<=" || op == ">=" {
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(cmp_kind(op, uns), l, r)));
+    }
+    lw.err = "lowering: operator '" + op + "' on '" + render(ot) + "'";
+    return Val.I64(0);
+  }
+  if ty_is_float(ot) {
+    if op == "+" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.FAdd, l, r)));
+    }
+    if op == "-" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.FSub, l, r)));
+    }
+    if op == "*" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.FMul, l, r)));
+    }
+    if op == "/" {
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.FDiv, l, r)));
+    }
+    if op == "==" {
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(CmpKind.FEq, l, r)));
+    }
+    if op == "!=" {
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(CmpKind.FNe, l, r)));
+    }
+    if op == "<" {
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(CmpKind.FLt, l, r)));
+    }
+    if op == ">" {
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(CmpKind.FGt, l, r)));
+    }
+    if op == "<=" {
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(CmpKind.FLe, l, r)));
+    }
+    if op == ">=" {
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(CmpKind.FGe, l, r)));
+    }
+    lw.err = "lowering: operator '" + op + "' on '" + render(ot) + "'";
+    return Val.I64(0);
+  }
+  lw.err = "lowering: operator '" + op + "' on '" + render(ot)
+           + "' rides a later slice";
+  return Val.I64(0);
+}
+
+fn is_cmp_op(op: string) -> bool {
+  return op == "==" || op == "!=" || op == "<" || op == ">"
+         || op == "<=" || op == ">=";
+}
+
+fn is_unsigned(t: Ty) -> bool {
+  return same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32)
+         || same(t, Ty.U64) || same(t, Ty.Usize);
+}
+
+fn cmp_kind(op: string, uns: bool) -> CmpKind {
+  if op == "==" {
+    return CmpKind.Eq;
+  }
+  if op == "!=" {
+    return CmpKind.Ne;
+  }
+  if op == "<" {
+    if uns {
+      return CmpKind.LtU;
+    }
+    return CmpKind.LtS;
+  }
+  if op == ">" {
+    if uns {
+      return CmpKind.GtU;
+    }
+    return CmpKind.GtS;
+  }
+  if op == "<=" {
+    if uns {
+      return CmpKind.LeU;
+    }
+    return CmpKind.LeS;
+  }
+  if op == ">=" {
+    if uns {
+      return CmpKind.GeU;
+    }
+    return CmpKind.GeS;
+  }
+  return CmpKind.Eq;
+}
+
+fn low_unary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let t = expr_ty(mut lw.ck, e, want);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let v = low_expr(mut lw, e.expr1.get(), Option.Some(t));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  if e.op == "-" {
+    if ty_is_float(t) {
+      // -0.0 is a value: plain 0-x negation is owed a dedicated
+      // model op (slice 3 with the float text family)
+      lw.err = "lowering: float negation rides slice 3";
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, ir_ty(t), IrOp.Neg(v)));
+  }
+  if e.op == "~" {
+    return Val.Reg(lw.f.emit(lw.cur, ir_ty(t), IrOp.Not(v)));
+  }
+  if e.op == "!" {
+    // bool not: == 0
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+      IrOp.Cmp(CmpKind.Eq, v, Val.I64(0))));
+  }
+  lw.err = "lowering: unary '" + e.op + "'";
+  return Val.I64(0);
+}
+
+fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let t = expr_ty(mut lw.ck, e, want);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  // the operand lowers at its own type (the as matrix converted)
+  let st = expr_ty(mut lw.ck, e.expr1.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let v = low_expr(mut lw, e.expr1.get(), Option.Some(st));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  return Val.Reg(lw.f.emit(lw.cur, ir_ty(t), IrOp.Cast(ir_ty(t), v)));
+}
+
+// ---- calls ---------------------------------------------------------------------------------
+
+// a direct call: a free fn by simple name, resolved unique by
+// arity (then by exact param types)
+fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let callee = e.callee.get();
+  if callee.kind != NodeKind.Path || callee.segs.len() != 1 {
+    lw.err = "lowering: this call shape rides slice 4";
+    return Val.I64(0);
+  }
+  let name = callee.segs.get(0).get();
+  if name == "len" {
+    lw.err = "lowering: len rides slice 3 (slices and strings)";
+    return Val.I64(0);
+  }
+  // the candidates: this module's overload set, then the prelude's
+  let mut cands = Vec[Node] { buf: [], n: 0 };
+  let mut homes = Vec[Module] { buf: [], n: 0 };
+  match syms_of(lw.ck, lw.ck.cur_mod) {
+    Option.Some(ms) => {
+      match ms.fns.get(name) {
+        Option.Some(overs) => {
+          let mut i = 0;
+          while i < overs.len() {
+            cands.push(overs.get(i).get().f);
+            homes.push(overs.get(i).get().home);
+            i = i + 1;
+          }
+        },
+        Option.None => {},
+      }
+    },
+    Option.None => {},
+  }
+  match lw.ck.pre.fns.get(name) {
+    Option.Some(overs) => {
+      let mut i = 0;
+      while i < overs.len() {
+        cands.push(overs.get(i).get().f);
+        homes.push(overs.get(i).get().home);
+        i = i + 1;
+      }
+    },
+    Option.None => {},
+  }
+  // arity filter, then exact param types when the arity ties
+  let mut picked = -1;
+  let mut hits = 0;
+  let mut i = 0;
+  while i < cands.len() {
+    let c = cands.get(i).get();
+    if c.params.len() == e.args.len() {
+      picked = i;
+      hits = hits + 1;
+    }
+    i = i + 1;
+  }
+  if hits > 1 {
+    picked = -1;
+    hits = 0;
+    let mut ci = 0;
+    while ci < cands.len() {
+      let c = cands.get(ci).get();
+      if c.params.len() != e.args.len() {
+        ci = ci + 1;
+        continue;
+      }
+      let mut ok = true;
+      let mut ai = 0;
+      while ai < e.args.len() {
+        let at = expr_ty(mut lw.ck, e.args.get(ai).get(), Option.None);
+        let pt = match c.params.get(ai).get().ty {
+          Option.Some(pt0) => pt0,
+          Option.None => Ty.Err,
+        };
+        if !same(at, pt) && !same(at, Ty.Err) {
+          ok = false;
+        }
+        ai = ai + 1;
+      }
+      if ok {
+        picked = ci;
+        hits = hits + 1;
+      }
+      ci = ci + 1;
+    }
+  }
+  if hits == 0 {
+    lw.err = "lowering: no '" + name + "' takes "
+             + format("{}", e.args.len() as i64) + " argument(s)";
+    return Val.I64(0);
+  }
+  if hits > 1 || picked < 0 {
+    lw.err = "lowering: '" + name + "' does not resolve uniquely here";
+    return Val.I64(0);
+  }
+  let target = cands.get(picked).get();
+  if target.gparams.len() > 0 {
+    lw.err = "lowering: generic '" + name
+             + "' rides slice 4 (monomorphization)";
+    return Val.I64(0);
+  }
+  // the args at the param types
+  let mut args = Vec[Val] { buf: [], n: 0 };
+  let mut ai = 0;
+  while ai < e.args.len() {
+    let pt = match target.params.get(ai).get().ty {
+      Option.Some(pt0) => pt0,
+      Option.None => Ty.Err,
+    };
+    let v = low_expr(mut lw, e.args.get(ai).get(), Option.Some(pt));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    args.push(v);
+    ai = ai + 1;
+  }
+  let mut ret_t = Ty.Unit;
+  match target.ret {
+    Option.Some(r) => { ret_t = r; },
+    Option.None => {},
+  }
+  let ir_name = ir_fn_name(homes.get(picked).get(), target);
+  if same(ret_t, Ty.Unit) {
+    // a unit call's dst is dead weight the model still assigns
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(ir_name, args));
+    return Val.I64(0);
+  }
+  return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t),
+    IrOp.Call(ir_name, args)));
+}

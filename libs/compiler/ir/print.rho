@@ -104,8 +104,7 @@ fn term_text(t: Term) -> string {
   match t {
     Term.Ret(v) => {
       return "ret " + render_val(v);
-    },
-    Term.Br(b, args) => {
+    },    Term.Br(b, args) => {
       if args.len() == 0 {
         return "br b" + format("{}", b as i64);
       }
@@ -175,7 +174,19 @@ pub fn print_func(f: IrFunc) -> string {
              + op_text(ins.op) + "\n";
       ii = ii + 1;
     }
-    out = out + "  " + term_text(b.term) + "\n";
+    // a void function's ret carries a placeholder value that never
+    // prints (the unit law)
+    let line = match b.term {
+      Term.Ret(_) => {
+        if f.ret_void {
+          "  ret\n"
+        } else {
+          "  " + term_text(b.term) + "\n"
+        }
+      },
+      _ => { "  " + term_text(b.term) + "\n" },
+    };
+    out = out + line;
     bi = bi + 1;
   }
   out = out + "}\n";

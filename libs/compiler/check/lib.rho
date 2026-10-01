@@ -49,6 +49,7 @@ use syms.Local;
 pub use syms.Ck;
 pub use syms.check_graph;
 pub use syms.Local;
+pub use syms.CVal;
 pub use syms.lookup_type;
 pub use syms.resolve_path;
 pub use syms.method_candidates;
@@ -4095,7 +4096,8 @@ pub fn fn_check(mut ck: Ck, f: Node) {
 // Statement tails are discarded (the unit law: always discardable)
 fn check_block_scope(mut ck: Ck, mut b: Node) {
   let outer = ck.scope_floor;
-  ck.scope_floor = ck.locals.len();
+  let floor = ck.locals.len();
+  ck.scope_floor = floor;
   let mut i = 0;
   while i < b.stmts.len() {
     stmt_check(mut ck, mut b.stmts.get(i).get());
@@ -4105,12 +4107,19 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
     Option.Some(t) => { expr_ty(mut ck, t, Option.None); },
     Option.None => {},
   }
+  // the block's binders die with it (blank-pop, the arm idiom)
+  let mut j = floor;
+  while j < ck.locals.len() {
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    j = j + 1;
+  }
   ck.scope_floor = outer;
 }
 
 pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   let outer = ck.scope_floor;
-  ck.scope_floor = ck.locals.len();
+  let floor = ck.locals.len();
+  ck.scope_floor = floor;
   let mut i = 0;
   while i < b.stmts.len() {
     stmt_check(mut ck, mut b.stmts.get(i).get());
@@ -4120,6 +4129,12 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   match b.tail {
     Option.Some(t) => { out = expr_ty(mut ck, t, want); },
     Option.None => {},
+  }
+  // the block's binders die with it (blank-pop, the arm idiom)
+  let mut j = floor;
+  while j < ck.locals.len() {
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    j = j + 1;
   }
   ck.scope_floor = outer;
   return out;

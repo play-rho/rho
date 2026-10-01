@@ -23,6 +23,10 @@ pub use model.bin_name;
 pub use model.cmp_name;
 use print;
 pub use print.print_func;
+use lower;
+pub use lower.lower_fn;
+pub use lower.ir_fn_name;
+pub use lower.ir_ty;
 
 pub struct Pass {
   name: string,
