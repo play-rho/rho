@@ -32,6 +32,26 @@ use model.WModule;
 use model.instr;
 use model.ExpKind;
 use std.collections.Vec;
+use kernel_base;
+use kernel_base.k;
+use kernel_base.k_v;
+use kernel_base.k_t;
+use kernel_base.knew;
+use kernel_base.k_emit;
+use kernel_base.KIds;
+use kernel_base.new_kids;
+use kernel_base.KCtx;
+use kernel_base.K_HEAP_BASE;
+use kernel_buf;
+use kernel_buf.build_buf_alloc;
+use kernel_buf.build_buf_fill;
+use kernel_buf.build_strcat2;
+use kernel_buf.build_append;
+use kernel_buf.build_append_ch;
+use kernel_buf.build_slice_copy;
+use kernel_buf.build_sretain;
+use kernel_buf.build_srelease;
+use kernel_buf.build_sb_cat;
 
 // ---- the linear-memory layout (kernel.h) -------------------------------------------
 
@@ -77,13 +97,24 @@ pub struct KIds {
   print_i64: i32,
   print_u64: i32,
   strequal: i32,
+  strcat2: i32,
+  buf_alloc: i32,
+  append: i32,
+  append_ch: i32,
+  slice_copy: i32,
+  sretain: i32,
+  srelease: i32,
+  sb_cat: i32,
   n: i32,
 }
 
 pub fn new_kids() -> KIds {
   return KIds { class_of: -1, panic_fn: -1, alloc: -1, retain: -1,
                 release: -1, wretain: -1, weak_get: -1, wrelease: -1,
-                print_i64: -1, print_u64: -1, strequal: -1, n: 0 };
+                print_i64: -1, print_u64: -1, strequal: -1,
+                strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1,
+                slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1,
+                n: 0 };
 }
 
 // ---- the builder --------------------------------------------------------------------
@@ -216,16 +247,6 @@ fn build_class_of(mut f: KFn) {
 // ---- alloc: k_alloc(size) -> ptr ----------------------------------------------------
 //
 // locals: 1 class idx, 2 ptr, 3 need, 4 class size, 5 delta pages
-pub struct KCtx {
-  fd_write: i32,
-  proc_exit: i32,
-  fd_read: i32,
-  class_of: i32,
-  panic_fn: i32,
-  nwalkers: i32,
-  walker_type: i32,
-}
-
 fn build_alloc(mut f: KFn, ctx: KCtx) {
   f.params.push(I32);
   f.results.push(I32);
@@ -956,8 +977,11 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   }
 
   let ctx = KCtx { fd_write: 0, proc_exit: 1, fd_read: 2,
-                   class_of: -1, panic_fn: -1, nwalkers: nwalkers,
-                   walker_type: -1 };
+                   class_of: -1, panic_fn: -1, alloc: -1,
+                   retain: -1, release: -1, nwalkers: nwalkers,
+                   walker_type: -1, buf_alloc: -1, buf_fill: -1,
+                   strcat2: -1, append: -1, append_ch: -1,
+                   srelease: -1 };
   // the drop-walker signature (i32) -> (): type 2, before any
   // kernel fn types — release dispatches through it
   let mut wp = Vec[ValT] { buf: [], n: 0 };
@@ -978,15 +1002,18 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
 
   f = knew();
   build_alloc(mut f, ctx2);
-  ids.alloc = k_emit(mut m, mut f, "k.alloc");
+  ctx2.alloc = k_emit(mut m, mut f, "k.alloc");
+  ids.alloc = ctx2.alloc;
 
   f = knew();
   build_retain(mut f);
-  ids.retain = k_emit(mut m, mut f, "k.retain");
+  ctx2.retain = k_emit(mut m, mut f, "k.retain");
+  ids.retain = ctx2.retain;
 
   f = knew();
   build_release(mut f, ctx2);
-  ids.release = k_emit(mut m, mut f, "k.release");
+  ctx2.release = k_emit(mut m, mut f, "k.release");
+  ids.release = ctx2.release;
 
   f = knew();
   build_wretain(mut f);
@@ -1012,6 +1039,47 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   build_strequal(mut f);
   ids.strequal = k_emit(mut m, mut f, "k.strequal");
 
+  // the counted-buffer family (B7.3)
+  f = knew();
+  build_buf_alloc(mut f, ctx2);
+  ctx2.buf_alloc = k_emit(mut m, mut f, "k.buf_alloc");
+
+  f = knew();
+  build_buf_fill(mut f);
+  ctx2.buf_fill = k_emit(mut m, mut f, "k.buf_fill");
+
+  f = knew();
+  build_strcat2(mut f, ctx2);
+  ctx2.strcat2 = k_emit(mut m, mut f, "k.strcat2");
+  ids.strcat2 = ctx2.strcat2;
+
+  f = knew();
+  build_append(mut f, ctx2);
+  ctx2.append = k_emit(mut m, mut f, "k.append");
+  ids.append = ctx2.append;
+
+  f = knew();
+  build_append_ch(mut f, ctx2);
+  ctx2.append_ch = k_emit(mut m, mut f, "k.append_ch");
+  ids.append_ch = ctx2.append_ch;
+
+  f = knew();
+  build_slice_copy(mut f, ctx2);
+  ids.slice_copy = k_emit(mut m, mut f, "k.slice_copy");
+
+  f = knew();
+  build_sretain(mut f, ctx2);
+  ids.sretain = k_emit(mut m, mut f, "k.sretain");
+
+  f = knew();
+  build_srelease(mut f, ctx2);
+  ctx2.srelease = k_emit(mut m, mut f, "k.srelease");
+  ids.srelease = ctx2.srelease;
+
+  f = knew();
+  build_sb_cat(mut f, ctx2);
+  ids.sb_cat = k_emit(mut m, mut f, "k.sb_cat");
+
   // exports for testing (the program's own exports join later);
   // the memory export is a WASI command requirement
   let mut names = Vec[string] { buf: [], n: 0 };
@@ -1025,6 +1093,12 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   names.push("print_i64"); idxs.push(ids.print_i64);
   names.push("print_u64"); idxs.push(ids.print_u64);
   names.push("strequal"); idxs.push(ids.strequal);
+  names.push("strcat2"); idxs.push(ids.strcat2);
+  names.push("append"); idxs.push(ids.append);
+  names.push("slice_copy"); idxs.push(ids.slice_copy);
+  names.push("sretain"); idxs.push(ids.sretain);
+  names.push("srelease"); idxs.push(ids.srelease);
+  names.push("sb_cat"); idxs.push(ids.sb_cat);
   let mut ei = 0;
   while ei < names.len() {
     let e = WExport { kind: ExpKind.Func, name: names.get(ei).get(),

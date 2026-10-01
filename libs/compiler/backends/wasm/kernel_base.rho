@@ -1,0 +1,184 @@
+// kernel_base.rho — the kernel builder's shared base (H1.12): the
+// memory-layout constants, the size classes, KIds/KCtx/KFn, the
+// k/k_v/k_t instruction emitters, k_emit, and the state-segment
+// writers. kernel_core and kernel_buf both build over this base —
+// neither imports the other (no cycles).
+//
+// Strictly 0.1.0 rho.
+
+use ops;
+use ops.WOp;
+use model;
+use model.ValT;
+use model.WType;
+use model.WInstr;
+use model.WFunc;
+use model.WModule;
+use model.instr;
+use std.collections.Vec;
+
+// ---- the linear-memory layout (kernel.h) -------------------------------------------
+
+pub const K_OFF_BUMP = 0;
+pub const K_OFF_END = 4;
+pub const K_OFF_SCRATCH = 8;
+pub const K_NCLASS = 15;
+pub const K_OFF_HEADS = 76;             // 16 + K_NCLASS * 4
+pub const K_HDR_BYTES = 16;
+pub const K_HEAP_BASE = 65536;
+pub const K_POOL_BASE = 8192;
+pub const K_MSG_EQCYCLE = 2176;
+pub const K_MSG_HASHCYCLE = 2188;
+
+// the size classes (total block bytes)
+const C0 = 16;
+const C1 = 24;
+const C2 = 32;
+const C3 = 48;
+const C4 = 64;
+const C5 = 96;
+const C6 = 128;
+const C7 = 192;
+const C8 = 256;
+const C9 = 384;
+const C10 = 512;
+const C11 = 768;
+const C12 = 1024;
+const C13 = 1536;
+const C14 = 2048;
+
+// the filled kernel ids (grows with the slices)
+pub struct KIds {
+  class_of: i32,
+  // (panic the FIELD would collide with the divergence keyword)
+  panic_fn: i32,
+  alloc: i32,
+  retain: i32,
+  release: i32,
+  wretain: i32,
+  weak_get: i32,
+  wrelease: i32,
+  print_i64: i32,
+  print_u64: i32,
+  strequal: i32,
+  strcat2: i32,
+  buf_alloc: i32,
+  append: i32,
+  append_ch: i32,
+  slice_copy: i32,
+  sretain: i32,
+  srelease: i32,
+  sb_cat: i32,
+  n: i32,
+}
+
+pub fn new_kids() -> KIds {
+  return KIds { class_of: -1, panic_fn: -1, alloc: -1, retain: -1,
+                release: -1, wretain: -1, weak_get: -1, wrelease: -1,
+                print_i64: -1, print_u64: -1, strequal: -1,
+                strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1,
+                slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1,
+                n: 0 };
+}
+
+// ---- the builder --------------------------------------------------------------------
+
+pub struct KFn {
+  code: Vec[WInstr],
+  params: Vec[ValT],
+  results: Vec[ValT],
+  locals: Vec[ValT],
+}
+
+pub fn knew() -> KFn {
+  return KFn { code: Vec[WInstr] { buf: [], n: 0 },
+               params: Vec[ValT] { buf: [], n: 0 },
+               results: Vec[ValT] { buf: [], n: 0 },
+               locals: Vec[ValT] { buf: [], n: 0 } };
+}
+
+pub fn k(mut f: KFn, op: WOp, imm: u64) {
+  f.code.push(instr(op, imm));
+}
+
+// a void-block control instruction
+pub fn k_v(mut f: KFn, op: WOp) {
+  let mut i = instr(op, 0);
+  i.bt_void = true;
+  f.code.push(i);
+}
+
+// a typed-if: both branches produce a bt value
+pub fn k_t(mut f: KFn, op: WOp, bt: ValT) {
+  let mut i = instr(op, 0);
+  i.bt = bt;
+  f.code.push(i);
+}
+
+fn k_end(mut f: KFn) {
+  f.code.push(instr(WOp.End, 0));
+}
+
+// append the fn to the module under construction; the import
+// section precedes, so the fn's index is imports + existing funcs
+pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
+  k_end(mut f);
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < f.params.len() {
+    ps.push(f.params.get(i).get());
+    i = i + 1;
+  }
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  i = 0;
+  while i < f.results.len() {
+    rs.push(f.results.get(i).get());
+    i = i + 1;
+  }
+  let t = WType { params: ps, results: rs };
+  m.types.push(t);
+  let idx = m.imports.len() + m.funcs.len();
+  let wf = WFunc { tyidx: m.types.len() - 1, locals: f.locals,
+                   code: f.code, name: name };
+  m.funcs.push(wf);
+  return idx;
+}
+
+// ---- the state data segment ----------------------------------------------------------
+
+fn put_u32(mut state: Vec[u8], off: i32, v: u32) {
+  state.set(off, (v & 255) as u8);
+  state.set(off + 1, (v >> 8 & 255) as u8);
+  state.set(off + 2, (v >> 16 & 255) as u8);
+  state.set(off + 3, (v >> 24 & 255) as u8);
+}
+
+fn put_str(mut state: Vec[u8], off: i32, s: string) {
+  let mut i = 0;
+  while i < len(s) as i32 {
+    state.set(off + i, s[i]);
+    i = i + 1;
+  }
+  state.set(off + len(s) as i32, 0);
+}
+
+// the install context: fn indices the builders call each other by
+pub struct KCtx {
+  fd_write: i32,
+  proc_exit: i32,
+  fd_read: i32,
+  class_of: i32,
+  panic_fn: i32,
+  alloc: i32,
+  retain: i32,
+  release: i32,
+  nwalkers: i32,
+  walker_type: i32,
+  // the counted-buffer family
+  buf_alloc: i32,
+  buf_fill: i32,
+  strcat2: i32,
+  append: i32,
+  append_ch: i32,
+  srelease: i32,
+}

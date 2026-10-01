@@ -1,0 +1,408 @@
+// kernel_buf.rho — the counted-buffer family (H1.12 slice 2b,
+// B7.3 scope): a string/slice VALUE is (data_ptr, len). Literal
+// data lives in the pool (ptr < K_HEAP_BASE, immortal,
+// header-less). Heap buffers carry the standard block header at
+// data-24: rc@-24, wrc@-20, walker@-16, size@-12, len@-8, cap@-4.
+// Cat results allocate half-again headroom; the append twins write
+// in place when the block is heap-resident, rc==1 (unaliased by
+// the counting law), and the tail fits the slack.
+//
+// Strictly 0.1.0 rho.
+
+use ops;
+use ops.WOp;
+use model;
+use model.ValT;
+use model.WInstr;
+use model.instr;
+use kernel_base;
+use kernel_base.KFn;
+use kernel_base.k;
+use kernel_base.k_v;
+use kernel_base.K_HEAP_BASE;
+use kernel_base.KCtx;
+
+fn k_end(mut f: KFn) {
+  f.code.push(instr(WOp.End, 0));
+}
+
+// ---- buf_alloc(len, cap) -> data ------------------------------------------------------
+
+pub fn build_buf_alloc(mut f: KFn, ctx: KCtx) {
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I32);
+  // base = alloc(24 + cap)
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.Call, ctx.alloc as u64);
+  k(mut f, WOp.LocalSet, 2);
+  // rc = 1 (alloc zeroes; the +1 is the expression's)
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Store, 0);
+  // len@16, cap@20, size@12 (allocator classing)
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 12);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Add, 0);
+}
+
+// ---- buf_fill(dst_data, dst_off, src_data, n) ------------------------------------------
+
+pub fn build_buf_fill(mut f: KFn) {
+  let mut i = 0;
+  while i < 4 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.locals.push(ValT.I32);   // local 4: i
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32LtS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.Br, 1);
+  k_end(mut f);
+  k_end(mut f);
+}
+
+// ---- strcat2(a_data, a_len, b_data, b_len) -> data --------------------------------------
+
+pub fn build_strcat2(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 4 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I32);   // local 4: d
+  f.locals.push(ValT.I32);   // local 5: len
+  // len = alen + blen; cap = len + len/2 + 1 (parked first)
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32DivS, 0);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.Call, ctx.buf_alloc as u64);
+  k(mut f, WOp.LocalSet, 4);
+  // fill(a at 0), fill(b at alen), return d
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.Call, ctx.buf_fill as u64);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.Call, ctx.buf_fill as u64);
+  k(mut f, WOp.LocalGet, 4);
+}
+
+// ---- append(s_data, s_len, t_data, t_len) -> data ----------------------------------------
+
+pub fn build_append(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 4 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  // in place: heap-resident, rc==1, cap fits
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  k(mut f, WOp.I32GeU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32GeS, 0);
+  k_v(mut f, WOp.If);
+  // len@-8 = s_len + t_len; fill at s_len; return s
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.Call, ctx.buf_fill as u64);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  k_end(mut f);
+  k_end(mut f);
+  // fresh with headroom
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.Call, ctx.strcat2 as u64);
+}
+
+// ---- append_ch(s_data, s_len, ch, n) -> data ---------------------------------------------
+
+pub fn build_append_ch(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 4 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I32);   // local 4: r
+  f.locals.push(ValT.I32);   // local 5: total
+  f.locals.push(ValT.I32);   // local 6: i
+  // in place: heap && rc==1 && cap >= len + n
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  k(mut f, WOp.I32GeU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32GeS, 0);
+  k_v(mut f, WOp.If);
+  // len@-8 = len + n; store ch at [len, len+n)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalSet, 6);
+  // block { loop { ... br_if 1 exits ... br 0 } }
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  k_end(mut f);
+  k_end(mut f);
+  // fresh with headroom: the old bytes, then the ch's
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32DivS, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.Call, ctx.buf_alloc as u64);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.Call, ctx.buf_fill as u64);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 4);
+}
+
+// ---- slice_copy(src_data, a, b) -> data ---------------------------------------------------
+
+pub fn build_slice_copy(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 3 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I32);   // local 3: d
+  f.locals.push(ValT.I32);   // local 4: len
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.Call, ctx.buf_alloc as u64);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.Call, ctx.buf_fill as u64);
+  k(mut f, WOp.LocalGet, 3);
+}
+
+// ---- sretain(p) -> p / srelease(p) --------------------------------------------------------
+
+pub fn build_sretain(mut f: KFn, ctx: KCtx) {
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  k(mut f, WOp.I32GeU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.Call, ctx.retain as u64);
+  k(mut f, WOp.Drop, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 0);
+}
+
+pub fn build_srelease(mut f: KFn, ctx: KCtx) {
+  f.params.push(ValT.I32);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  k(mut f, WOp.I32GeU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.Call, ctx.release as u64);
+  k_end(mut f);
+}
+
+// ---- sb_cat(sb, p, l) -> sb ---------------------------------------------------------------
+
+pub fn build_sb_cat(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 3 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I32);   // local 3: r
+  // r = append(sb, mem[sb-8], p, l)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.Call, ctx.append as u64);
+  // the append may move: park r, retire the old block when the
+  // pointers differ, then adopt r into the sb local
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.srelease as u64);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalSet, 0);
+  k(mut f, WOp.LocalGet, 0);
+}

@@ -3130,6 +3130,132 @@ test "kernel bodies end cleanly and stay bisectable" {
   }
 }
 
+test "kernel string prims: eq, cat, in-place append, slice, release" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  // strequal bits: eq, len-differ, prefix+same-len
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4100));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Eqz, 0));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Shl, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // strcat2 into local 1 (a counted block; data at base+24)
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4104));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.Call, ids.strcat2 as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  // len@data-8 == 4 -> bit 2
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // byte at data+3 == 'o' -> bit 3
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Add, 0));
+  body.push(instr(WOp.I32Load8U, 0));
+  body.push(instr(WOp.I32Const, 111));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // rc@data-24 == 1 (the expression's +1) -> bit 4
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 24));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // append "foo"+"fo" in place: same pointer, len 6 -> bit 5
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.append as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Const, 6));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32And, 0));
+  body.push(instr(WOp.I32Const, 32));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // slice_copy "foo"[1..3] = "oo" -> bit 6
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.Call, ids.slice_copy as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Load8U, 0));
+  body.push(instr(WOp.I32Const, 111));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32And, 0));
+  body.push(instr(WOp.I32Const, 64));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // srelease frees the blocks; on a pool pointer it no-ops -> bit 7
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.Call, ids.srelease as u64));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.Call, ids.srelease as u64));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.Call, ids.srelease as u64));
+  body.push(instr(WOp.I32Const, 128));
+  body.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  // the pool: "foo" 4096, "fo" 4100, "o" 4104
+  let mut b1 = Vec[u8] { buf: [], n: 0 };
+  b1.push(102);
+  b1.push(111);
+  b1.push(111);
+  let d1 = WData { offset: 4096, bytes: b1 };
+  m.datas.push(d1);
+  let mut b2 = Vec[u8] { buf: [], n: 0 };
+  b2.push(102);
+  b2.push(111);
+  let d2 = WData { offset: 4100, bytes: b2 };
+  m.datas.push(d2);
+  let mut b3 = Vec[u8] { buf: [], n: 0 };
+  b3.push(111);
+  let d3 = WData { offset: 4104, bytes: b3 };
+  m.datas.push(d3);
+  let ld = wkld(m);
+  assert(wrun_one(ld, "scenario", Vec[u64] { buf: [], n: 0 }) as u32 as i32 == 255);
+}
+
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
 
 test "consts fold: literals, references, wrapping, content ==" {
