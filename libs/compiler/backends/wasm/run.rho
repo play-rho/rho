@@ -323,6 +323,7 @@ struct Exe {
   cap2: Vec[u8],
   trace: bool,
   tcount: i32,
+  files: Vec[FileEnt],
 }
 
 fn push(mut x: Exe, v: u64) {
@@ -388,7 +389,11 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   let iovs = a1;
   let iovs_len = a2;
   let nwr = a3;
-  if fd != 1 && fd != 2 {
+  if fd != 1 && fd != 2 && fd < 4 {
+    return 8;
+  }
+  let fidx = (fd - 4) as i32;
+  if fd >= 4 && (fidx >= x.files.len() || !x.files.get(fidx).get().open) {
     return 8;
   }
   let mut written: u64 = 0;
@@ -408,8 +413,10 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       let b = x.mem[ptr as i32 + k];
       if fd == 1 {
         x.cap1.push(b);
-      } else {
+      } else if fd == 2 {
         x.cap2.push(b);
+      } else {
+        x.files.get(fidx).get().data.push(b);
       }
       k = k + 1;
     }
@@ -432,6 +439,19 @@ fn call_import(mut x: Exe, imp_idx: i32, args: []u64) -> Result[u64, string] {
     return Result.Ok(host_fd_write(mut x, args[0], args[1],
                                    args[2], args[3]));
   }
+  if im.field == "fd_read" {
+    return Result.Ok(host_fd_read(mut x, args[0], args[1],
+                                  args[2], args[3]));
+  }
+  if im.field == "path_open" {
+    return Result.Ok(host_path_open(mut x, args[0], args[1],
+                                    args[2], args[3], args[4],
+                                    args[5], args[6], args[7],
+                                    args[8]));
+  }
+  if im.field == "fd_close" {
+    return Result.Ok(host_fd_close(mut x, args[0]));
+  }
   if im.field == "proc_exit" {
     x.exited = true;
     x.exit_code = args[0] as u32 as i32;
@@ -440,7 +460,130 @@ fn call_import(mut x: Exe, imp_idx: i32, args: []u64) -> Result[u64, string] {
   return Result.Err("unknown host import");
 }
 
-// ---- little-endian memory lanes --------------------------------------------------------
+// ---- the virtual filesystem (the syscall-tail host) --------------------------------------
+//
+// The in-process host virtualizes path_open/io over a per-run
+// file table: deterministic, isolated (no host-fs escape), and
+// pinned by the kernel io tests. fds 0/1/2 keep their capture
+// semantics, 3 is the preopen dir; opened files take fds from 4.
+
+struct FileEnt {
+  path: string,
+  data: Vec[u8],
+  cur: i32,
+  open: bool,
+}
+
+// path_open: (dirfd, dirflags, path, path_len, oflags,
+//             rights_base, rights_inh, fdflags, fd_ptr) -> errno
+fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64,
+                  a4: u64, a5: u64, a6: u64, a7: u64, a8: u64) -> u64 {
+  let plen = a3;
+  if plen > 4096 || a2 + plen > mem_size(x) as u64 {
+    return 8;
+  }
+  let mut pb = make([]u8, plen as i32, 0);
+  let mut i: u64 = 0;
+  while i < plen {
+    pb[i as i32] = x.mem[(a2 + i) as i32];
+    i = i + 1;
+  }
+  let path = str_from_bytes(pb, plen as i32);
+  let writing = (a4 & 1) != 0;
+  // existing entry?
+  let mut found = -1;
+  let mut fi = 0;
+  while fi < x.files.len() {
+    if x.files.get(fi).get().path == path {
+      found = fi;
+    }
+    fi = fi + 1;
+  }
+  if !writing && found < 0 {
+    return 44;   // errno-ish: no such file
+  }
+  if found < 0 {
+    let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 },
+                        cur: 0, open: true };
+    x.files.push(ent);
+    found = x.files.len() - 1;
+  } else {
+    let mut ent = x.files.get(found).get();
+    ent.open = true;
+    ent.cur = 0;
+    if writing {
+      ent.data = Vec[u8] { buf: [], n: 0 };
+    }
+  }
+  let fd = (found + 4) as u32;
+  if a8 + 4 <= mem_size(x) as u64 {
+    wr_u32(mut x.mem, a8, fd);
+  }
+  return 0;
+}
+
+// fd_close(fd) -> errno (a no-op on the std fds)
+fn host_fd_close(mut x: Exe, a0: u64) -> u64 {
+  if a0 >= 4 {
+    let idx = (a0 - 4) as i32;
+    if idx < x.files.len() {
+      let mut ent = x.files.get(idx).get();
+      ent.open = false;
+      ent.cur = 0;
+    }
+  }
+  return 0;
+}
+
+// fd_read(fd, iovs, iovs_len, nread) -> errno; fds 0-3 carry no
+// stdin in the harness — nread 0 with errno 8 (the fold law makes
+// that an empty read)
+fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+  let mut got: u64 = 0;
+  let mut err: u64 = 0;
+  if a0 < 4 {
+    err = 8;
+  }
+  let idx = (a0 - 4) as i32;
+  if err == 0 && (a0 < 4 || idx >= x.files.len()
+                  || !x.files.get(idx).get().open) {
+    err = 8;
+  }
+  let mut i: u64 = 0;
+  while err == 0 && i < a2 {
+    let iovec = a1 + i * 8;
+    if iovec + 8 > mem_size(x) as u64 {
+      err = 8;
+      break;
+    }
+    let ptr = rd_u32(x.mem, iovec);
+    let ln = rd_u32(x.mem, iovec + 4);
+    if ptr as u64 + ln as u64 > mem_size(x) as u64 {
+      err = 8;
+      break;
+    }
+    let mut ent = x.files.get(idx).get();
+    let avail = ent.data.len() - ent.cur;
+    let n: u32 = if ln as i32 > avail { avail as u32 } else { ln };
+    let mut k = 0;
+    while k < n as i32 {
+      x.mem[ptr as i32 + k] = ent.data.get(ent.cur + k).get();
+      k = k + 1;
+    }
+    ent.cur = ent.cur + n as i32;
+    got = got + n as u64;
+    if n < ln {
+      break;
+    }
+    i = i + 1;
+  }
+  if a3 + 4 <= mem_size(x) as u64 {
+    wr_u32(mut x.mem, a3, got as u32);
+  }
+  return err;
+}
+
+
 
 fn rd_u32(mem: []u8, at: u64) -> u32 {
   let mut v: u32 = 0;
@@ -1397,8 +1540,8 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
       return 2;
     }
     let np = x.m.types.get(tyidx).get().params.len();
-    // the widest import signature rides four lanes (fd_write)
-    let mut lanes = make([]u64, 4, 0);
+    // the widest import signature rides nine lanes (path_open)
+    let mut lanes = make([]u64, np, 0);
     let mut k = np - 1;
     while k >= 0 {
       lanes[k] = pop(mut x);
@@ -1524,6 +1667,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
     cap2: Vec[u8] { buf: [], n: 0 },
     trace: wtrace,
     tcount: 0,
+    files: Vec[FileEnt] { buf: [], n: 0 },
   };
   if x.mem_pages < 0 {
     x.mem_pages = 0;

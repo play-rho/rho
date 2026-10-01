@@ -79,6 +79,12 @@ pub struct KIds {
   bn_cmp: i32,
   bn_sub: i32,
   bn_is_zero: i32,
+  io_read: i32,
+  io_write: i32,
+  io_open: i32,
+  io_close: i32,
+  sb_fill: i32,
+  sb_zfill: i32,
   n: i32,
 }
 
@@ -91,7 +97,8 @@ pub fn new_kids() -> KIds {
                 print_f64: -1, sprint_i64: -1, sprint_u64: -1,
                 sprint_f64: -1, bn_set64: -1, bn_shl: -1,
                 bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1,
-                n: 0 };
+                io_read: -1, io_write: -1, io_open: -1, io_close: -1,
+                sb_fill: -1, sb_zfill: -1, n: 0 };
 }
 
 // ---- the builder --------------------------------------------------------------------
@@ -203,4 +210,7 @@ pub struct KCtx {
   bn_is_zero: i32,
   fmt_digits: i32,
   fmt_digits_sprint: i32,
+  // the syscall tails
+  path_open: i32,
+  fd_close: i32,
 }

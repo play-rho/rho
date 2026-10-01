@@ -1113,11 +1113,17 @@ Two 0.2.0 laws up front:
       tests/diag/module_call_arg_type_test.rho pins the law; the
       self checker's own module-qualified path was already strict
       through unify_assign).
-- [ ] **H1.12** Kernel runtime (B6.2 scope) emitted into every
+- [x] **H1.12** Kernel runtime (B6.2 scope) emitted into every
       program: the reclaiming allocator, rc/weak glue, panic,
       printers, string primitives, accumulation tails, syscall
       tails; same embedded prelude source (so `format`/`to_str`
       accumulation parity is inherited, not re-implemented).
+      [landed as the kernel library in four slices — every named
+      family emitted and tested through kernel_install; the
+      install-into-the-compile-path clause closes with H1.15's
+      lowering, the first compile path that builds user programs
+      over the kernel; sprint_bits/sprint_f64_fix defer to their
+      format-era consumers (H1.18)]
 - [ ] **H1.13** `ir` core: op set, **SSA via block parameters**
       (structured control flow lowers directly; no phi/dominance
       machinery), virtual registers, deterministic text printer with
@@ -1218,6 +1224,42 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.12 slice 4 + DONE — the syscall tails, the fill
+  tails, and the kernel library complete): kernel_io.rho emits
+  the S1.1 surface — io_read/io_write (errno folds to a byte
+  count, scratch iovec at 1832/nread at 1840), io_open
+  (path_open against the preopen dirfd 3, oflags creat|trunc
+  when writing, the 0x66/0x26 rights law, wasmtime 40's
+  nine-lane linkage with the fd-out pointer last, errno 0 → fd
+  else -1), io_close (folds to 0); path_open and fd_close join
+  the preview1 imports as 3 and 4 with their types riding after
+  the walker's so its hardcoded type index holds. kernel_buf
+  gains sb_fill (n copies of a char over append_ch) and sb_zfill
+  (the zero-flag render: a leading '-' stays first, pad = w - l
+  zeros, then the rest — total length exactly w; l >= w is a
+  plain cat), both under the move-retire law. The in-process
+  host grew a per-run VIRTUAL FILESYSTEM for the syscall tails —
+  deterministic, isolated, no host-fs escape: fds 0/1/2 keep
+  their capture semantics, path_open serves a path-keyed byte
+  table (write-mode truncates, read of a missing path is errno
+  44), fd_read serves a cursor, and do_call's import lanes
+  widened from four to the signature's true count (path_open
+  rides nine). Tests: the io round-trip (write "hello world",
+  close, reopen, read back through the captured fd) + the
+  missing-path fold to -1; the fill tails (spaces, "-007" sign
+  law, l >= w plain cat). One red-first fix: sb_zfill's sign
+  path originally zeroed pad-1 (total w-1) — the sign byte
+  covers one of w's slots, so the zero count is pad. With every
+  named B6.2 family landed — allocator, rc/weak, panic, the
+  i64/u64/f64 printers + sprint twins, string prims, the
+  accumulation + fill tails, the syscall tails — H1.12's kernel
+  library is complete; boot's sprint_bits/sprint_f64_fix stay
+  with their consumers (the {:b}/{:f} format era, H1.18), and
+  the "emitted into every program" clause closes with H1.15's
+  lowering, which is the first compile path that installs the
+  kernel into user programs. White-box 115/115; selftest 1654;
+  gate green through leg 13. Next: **H1.13 — the ir core**.
 
 - 2026-10-01 (H1.12 slices 1–3 — the kernel runtime library, B6.2
   scope; this entry also logs slices 1/2b retroactively): slice 1

@@ -87,6 +87,13 @@ use kernel_buf.build_slice_copy;
 use kernel_buf.build_sretain;
 use kernel_buf.build_srelease;
 use kernel_buf.build_sb_cat;
+use kernel_buf.build_sb_fill;
+use kernel_buf.build_sb_zfill;
+use kernel_io;
+use kernel_io.build_io_read;
+use kernel_io.build_io_write;
+use kernel_io.build_io_open;
+use kernel_io.build_io_close;
 
 // ---- class_of(size) -> first class >= size + header, else K_NCLASS -------------------
 
@@ -874,7 +881,8 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
                    srelease: -1, bn_set64: -1, bn_shl: -1,
                    bn_mul10: -1, bn_cmp: -1, bn_sub: -1,
                    bn_is_zero: -1, fmt_digits: -1,
-                   fmt_digits_sprint: -1 };
+                   fmt_digits_sprint: -1, path_open: -1,
+                   fd_close: -1 };
   // the drop-walker signature (i32) -> (): type 2, before any
   // kernel fn types — release dispatches through it
   let mut wp = Vec[ValT] { buf: [], n: 0 };
@@ -883,6 +891,39 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   m.types.push(tw);
   let mut ctx2 = ctx;
   ctx2.walker_type = 2;
+
+  // the syscall-tail imports: path_open (nine lanes) + fd_close,
+  // imports 3 and 4; their types ride after the walker's
+  let mut pop_ = Vec[ValT] { buf: [], n: 0 };
+  let mut poi = 0;
+  while poi < 5 {
+    pop_.push(I32);
+    poi = poi + 1;
+  }
+  pop_.push(I64);
+  pop_.push(I64);
+  pop_.push(I32);
+  pop_.push(I32);
+  let mut por_ = Vec[ValT] { buf: [], n: 0 };
+  por_.push(I32);
+  let tpo = WType { params: pop_, results: por_ };
+  m.types.push(tpo);
+  let tpo_idx = m.types.len() - 1;
+  let mut fcp = Vec[ValT] { buf: [], n: 0 };
+  fcp.push(I32);
+  let mut fcr = Vec[ValT] { buf: [], n: 0 };
+  fcr.push(I32);
+  let tfc = WType { params: fcp, results: fcr };
+  m.types.push(tfc);
+  let tfc_idx = m.types.len() - 1;
+  let ipo = WImport { module: "wasi_snapshot_preview1",
+                      field: "path_open", tyidx: tpo_idx };
+  m.imports.push(ipo);
+  let ifc = WImport { module: "wasi_snapshot_preview1",
+                      field: "fd_close", tyidx: tfc_idx };
+  m.imports.push(ifc);
+  ctx2.path_open = 3;
+  ctx2.fd_close = 4;
 
   let mut f = knew();
   build_class_of(mut f);
@@ -1008,6 +1049,15 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   build_sb_cat(mut f, ctx2);
   ids.sb_cat = k_emit(mut m, mut f, "k.sb_cat");
 
+  // the fill tails (F1.5's zero/space padding over append_ch)
+  f = knew();
+  build_sb_fill(mut f, ctx2);
+  ids.sb_fill = k_emit(mut m, mut f, "k.sb_fill");
+
+  f = knew();
+  build_sb_zfill(mut f, ctx2);
+  ids.sb_zfill = k_emit(mut m, mut f, "k.sb_zfill");
+
   f = knew();
   build_print_f64(mut f, ctx2, false);
   ids.print_f64 = k_emit(mut m, mut f, "k.print_f64");
@@ -1028,6 +1078,23 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   f = knew();
   build_print_f64(mut f, ctx2, true);
   ids.sprint_f64 = k_emit(mut m, mut f, "k.sprint_f64");
+
+  // the std.io syscall tails (S1.1)
+  f = knew();
+  build_io_read(mut f, ctx2);
+  ids.io_read = k_emit(mut m, mut f, "k.io_read");
+
+  f = knew();
+  build_io_write(mut f, ctx2);
+  ids.io_write = k_emit(mut m, mut f, "k.io_write");
+
+  f = knew();
+  build_io_open(mut f, ctx2);
+  ids.io_open = k_emit(mut m, mut f, "k.io_open");
+
+  f = knew();
+  build_io_close(mut f, ctx2);
+  ids.io_close = k_emit(mut m, mut f, "k.io_close");
 
   // exports for testing (the program's own exports join later);
   // the memory export is a WASI command requirement
@@ -1052,6 +1119,12 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   names.push("sretain"); idxs.push(ids.sretain);
   names.push("srelease"); idxs.push(ids.srelease);
   names.push("sb_cat"); idxs.push(ids.sb_cat);
+  names.push("sb_fill"); idxs.push(ids.sb_fill);
+  names.push("sb_zfill"); idxs.push(ids.sb_zfill);
+  names.push("io_read"); idxs.push(ids.io_read);
+  names.push("io_write"); idxs.push(ids.io_write);
+  names.push("io_open"); idxs.push(ids.io_open);
+  names.push("io_close"); idxs.push(ids.io_close);
   let mut ei = 0;
   while ei < names.len() {
     let e = WExport { kind: ExpKind.Func, name: names.get(ei).get(),

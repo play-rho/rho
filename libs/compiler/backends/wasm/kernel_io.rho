@@ -1,0 +1,133 @@
+// kernel_io.rho — the std.io syscall tails (H1.12 slice 4), the
+// S1.1 surface: io_read/io_write fold their errno to a byte count
+// (an error reads as 0), io_open returns the fd or -1 (path_open
+// against the preopen dirfd 3 = cwd, oflags creat|trunc when
+// writing, the rights law 0x66/0x26, wasmtime 40's nine-lane
+// linkage with the fd-out pointer LAST), io_close folds to 0.
+//
+// Scratch: iovec at 1832, nread/nwritten at 1840, fd-out at 1844.
+//
+// Strictly 0.1.0 rho.
+
+use ops;
+use ops.WOp;
+use model;
+use model.ValT;
+use model.instr;
+use kernel_base;
+use kernel_base.KFn;
+use kernel_base.k;
+use kernel_base.k_v;
+use kernel_base.k_t;
+use kernel_base.KCtx;
+
+pub const K_IO_IOV = 1832;
+pub const K_IO_N = 1840;
+pub const K_IO_FDOUT = 1844;
+
+fn io_end(mut f: KFn) {
+  f.code.push(instr(WOp.End, 0));
+}
+
+// io_read(fd, buf, cap) -> n (an errno folds to n = 0)
+pub fn build_io_read(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 3 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  k(mut f, WOp.I32Const, K_IO_IOV as u64);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.I32Const, K_IO_IOV as u64 + 4);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_IO_IOV as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Const, K_IO_N as u64);
+  k(mut f, WOp.Call, ctx.fd_read as u64);
+  k(mut f, WOp.Drop, 0);
+  k(mut f, WOp.I32Const, K_IO_N as u64);
+  k(mut f, WOp.I32Load, 0);
+}
+
+// io_write(fd, ptr, len) -> n (one iov at 1832)
+pub fn build_io_write(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 3 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  k(mut f, WOp.I32Const, K_IO_IOV as u64);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.I32Const, K_IO_IOV as u64 + 4);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_IO_IOV as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Const, K_IO_N as u64);
+  k(mut f, WOp.Call, ctx.fd_write as u64);
+  k(mut f, WOp.Drop, 0);
+  k(mut f, WOp.I32Const, K_IO_N as u64);
+  k(mut f, WOp.I32Load, 0);
+}
+
+// io_open(path, len, write) -> fd (-1 on failure); the preopen
+// dirfd 3 (cwd), oflags creat|trunc when writing
+pub fn build_io_open(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 3 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  k(mut f, WOp.I32Const, 3);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k_t(mut f, WOp.If, ValT.I32);
+  k(mut f, WOp.I32Const, 9);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.I32Const, 0);
+  io_end(mut f);
+  // fs_rights_base by mode (preview1 bit law: FD_READ 1<<1,
+  // FD_SEEK 1<<2, FD_TELL 1<<5, FD_WRITE 1<<6) — hosts validate
+  // the bit set and enforce the granted rights
+  k(mut f, WOp.LocalGet, 2);
+  k_t(mut f, WOp.If, ValT.I64);
+  k(mut f, WOp.I64Const, 102);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.I64Const, 38);
+  io_end(mut f);
+  k(mut f, WOp.I64Const, 0);
+  // wasmtime 40's linkage (verified against the host): the ninth
+  // lane splits fdflags (plain 0) from the fd-out pointer, which
+  // moves to the LAST lane
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Const, K_IO_FDOUT as u64);
+  k(mut f, WOp.Call, ctx.path_open as u64);
+  // errno == 0 (success) yields the opened fd, else -1
+  k(mut f, WOp.I32Eqz, 0);
+  k_t(mut f, WOp.If, ValT.I32);
+  k(mut f, WOp.I32Const, K_IO_FDOUT as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.I32Const, 4294967295);
+  io_end(mut f);
+}
+
+// io_close(fd) -> 0
+pub fn build_io_close(mut f: KFn, ctx: KCtx) {
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.fd_close as u64);
+  k(mut f, WOp.Drop, 0);
+  k(mut f, WOp.I32Const, 0);
+}

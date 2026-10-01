@@ -406,3 +406,202 @@ pub fn build_sb_cat(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalSet, 0);
   k(mut f, WOp.LocalGet, 0);
 }
+
+// sb_fill(sb, ch, n) -> sb: n copies of ch appended (n <= 0 is a
+// no-op) — the space-padding tail over append_ch; the move-retire
+// law matches sb_cat
+pub fn build_sb_fill(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 3 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I32);   // local 3: r
+  // n <= 0: no-op
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32LeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.Call, ctx.append_ch as u64);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.srelease as u64);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalSet, 0);
+  k(mut f, WOp.LocalGet, 0);
+}
+
+// sb_zfill(sb, p, l, w) -> sb: the zero-flag render — when the
+// text (p, l) is shorter than w, a leading '-' stays first, then
+// '0' padding, then the rest of the text; at l >= w it is a plain
+// cat. Numbers only (the checker's law); the total text length
+// counts toward w.
+pub fn build_sb_zfill(mut f: KFn, ctx: KCtx) {
+  let mut i = 0;
+  while i < 4 {
+    f.params.push(ValT.I32);
+    i = i + 1;
+  }
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I32);   // local 4: pad
+  f.locals.push(ValT.I32);   // local 5: sign
+  f.locals.push(ValT.I32);   // local 6: r
+  // pad = w - l; pad <= 0: plain cat, the sb_cat shape
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32LeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.Call, ctx.append as u64);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.srelease as u64);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  // sign = (l > 0 && mem[p] == '-')
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32GtS, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I32Const, 45);
+  k(mut f, WOp.I32Eq, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.LocalGet, 5);
+  k_v(mut f, WOp.If);
+  // '-' first (a one-byte append_ch)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 45);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.Call, ctx.append_ch as u64);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.srelease as u64);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalSet, 0);
+  // pad zeros (the sign byte already covers one of w's slots:
+  // total = 1 + pad + (l - 1) = w)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 48);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.Call, ctx.append_ch as u64);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.srelease as u64);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalSet, 0);
+  // the rest of the text after the sign
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.Call, ctx.append as u64);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.srelease as u64);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalSet, 0);
+  k(mut f, WOp.Else, 0);
+  // no sign: pad zeros then the whole text
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 48);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.Call, ctx.append_ch as u64);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.srelease as u64);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalSet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.Call, ctx.append as u64);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.srelease as u64);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalSet, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 0);
+}

@@ -3560,6 +3560,204 @@ test "kernel sprint twins: i64, u64, f64 value forms match the printers" {
   }
 }
 
+test "kernel syscall tails: open, write, close, read back through the virtual fs" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // scenario(): write "hello world" to t0.txt, close, reopen, read
+  // into 2100, then io_write(1, ...) the read-back — captured
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  body.push(instr(WOp.I32Const, 2048));
+  body.push(instr(WOp.I32Const, 6));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.Call, ids.io_open as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 2056));
+  body.push(instr(WOp.I32Const, 11));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.io_close as u64));
+  body.push(instr(WOp.Drop, 0));
+  body.push(instr(WOp.I32Const, 2048));
+  body.push(instr(WOp.I32Const, 6));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Call, ids.io_open as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 2100));
+  body.push(instr(WOp.I32Const, 64));
+  body.push(instr(WOp.Call, ids.io_read as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.io_close as u64));
+  body.push(instr(WOp.Drop, 0));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Const, 2100));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  body.push(instr(WOp.LocalGet, 2));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  // missing: io_open on a read of a file that was never written
+  let mut body2 = Vec[WInstr] { buf: [], n: 0 };
+  body2.push(instr(WOp.I32Const, 2070));
+  body2.push(instr(WOp.I32Const, 6));
+  body2.push(instr(WOp.I32Const, 0));
+  body2.push(instr(WOp.Call, ids.io_open as u64));
+  ktest_fn(mut m, "missing", mut body2, 0, 4);
+  // data: "t0.txt" at 2048, "hello world" at 2056, "no.txt" at 2070
+  let mut b1 = Vec[u8] { buf: [], n: 0 };
+  b1.push(116);
+  b1.push(48);
+  b1.push(46);
+  b1.push(116);
+  b1.push(120);
+  b1.push(116);
+  let d1 = WData { offset: 2048, bytes: b1 };
+  m.datas.push(d1);
+  let mut b2 = Vec[u8] { buf: [], n: 0 };
+  b2.push(104);
+  b2.push(101);
+  b2.push(108);
+  b2.push(108);
+  b2.push(111);
+  b2.push(32);
+  b2.push(119);
+  b2.push(111);
+  b2.push(114);
+  b2.push(108);
+  b2.push(100);
+  let d2 = WData { offset: 2056, bytes: b2 };
+  m.datas.push(d2);
+  let mut b3 = Vec[u8] { buf: [], n: 0 };
+  b3.push(110);
+  b3.push(111);
+  b3.push(46);
+  b3.push(116);
+  b3.push(120);
+  b3.push(116);
+  let d3 = WData { offset: 2070, bytes: b3 };
+  m.datas.push(d3);
+  let ld = wkld(m);
+
+  let mut args = Vec[u64] { buf: [], n: 0 };
+  let r = wasm_run(ld, "scenario", args, 1 << 22);
+  assert(r.ok);
+  assert(r.out1 == "hello world");
+  assert(r.results.len() == 1);
+  assert(r.results.get(0).get() == 11);
+  // the missing read folds to fd = -1
+  assert(wrun_one(ld, "missing", args) as u32 == 4294967295);
+}
+
+test "kernel fill tails: sb_fill pads spaces, sb_zfill pads zeros around a sign" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // scenario(): three builder chains, each written to fd 1 —
+  //   "" + 3 spaces + zfill("7", 4)   = "   0007"
+  //   "" + zfill("-7", 4)             = "-007"
+  //   "" + zfill("abc", 2)            = "abc"   (l >= w: plain cat)
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  // chain 1
+  body.push(instr(WOp.I32Const, 2056));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.I32Const, 2056));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Call, ids.strcat2 as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 32));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.Call, ids.sb_fill as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.I32Const, 2056));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.Call, ids.sb_zfill as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  // chain 2: the signed zfill
+  body.push(instr(WOp.I32Const, 2058));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.I32Const, 2058));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Call, ids.strcat2 as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 2058));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.Call, ids.sb_zfill as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  // chain 3: l >= w is a plain cat
+  body.push(instr(WOp.I32Const, 2062));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.I32Const, 2062));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Call, ids.strcat2 as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 2062));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.sb_zfill as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  // return the last chain's length ("abc" -> 3)
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  // data: "7" at 2056, "-7" at 2058, "abc" at 2062
+  let mut b1 = Vec[u8] { buf: [], n: 0 };
+  b1.push(55);
+  let d1 = WData { offset: 2056, bytes: b1 };
+  m.datas.push(d1);
+  let mut b2 = Vec[u8] { buf: [], n: 0 };
+  b2.push(45);
+  b2.push(55);
+  let d2 = WData { offset: 2058, bytes: b2 };
+  m.datas.push(d2);
+  let mut b3 = Vec[u8] { buf: [], n: 0 };
+  b3.push(97);
+  b3.push(98);
+  b3.push(99);
+  let d3 = WData { offset: 2062, bytes: b3 };
+  m.datas.push(d3);
+  let ld = wkld(m);
+
+  let mut args = Vec[u64] { buf: [], n: 0 };
+  let r = wasm_run(ld, "scenario", args, 1 << 22);
+  assert(r.ok);
+  assert(r.out1 == "   0007-007abc");
+  assert(r.results.get(0).get() == 3);
+}
+
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
 
 test "consts fold: literals, references, wrapping, content ==" {
