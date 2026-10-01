@@ -1219,6 +1219,47 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (H1.12 slices 1–3 — the kernel runtime library, B6.2
+  scope; this entry also logs slices 1/2b retroactively): slice 1
+  landed kernel_core (the reclaiming size-class allocator with
+  zero-on-reuse and the wrc-death law, rc/weak glue, panic with
+  its defined exit-101 line, print_i64/print_u64 decimal
+  printers); slice 2b landed kernel_base + kernel_buf (the
+  counted-buffer family: buf_alloc/buf_fill, strcat2, append/
+  append_ch, slice_copy, sretain/srelease, sb_cat) with KIds/KCtx/
+  KFn factored to kernel_base so later slices import without a
+  cycle. Slice 3 lands kernel_flt: the exact float text — R/S long
+  division over little-endian u32-limb bignums (17 significant
+  digits + one guard, round-half-even with the exact-tie digit
+  parity, trailing-zero trim, fixed notation in [-4,21) else
+  scientific d.ddd±X, ".0" on integrals, the nan/inf/±0 specials)
+  plus the bignum helpers and the sprint twins (sprint_i64/
+  sprint_u64/sprint_f64 value forms returning (start, len)
+  pairs for format accumulation). Performance law learned the
+  hard way: fixed full-width limb loops (96 limbs) made every
+  print_f64 cost ~600k interpreter steps and the whole float
+  battery blew boot's outer instruction budget — the bounds
+  (R ≤ 2^1024, S ≤ 2^1075) fit 34 limbs, K_FLT_LIMBS is 40, and
+  every slot carries its effective top in the u32 below its base
+  so set64/shl/mul10/cmp/sub/is_zero iterate only [0, top]
+  (set64 clears the stale range, shl's move guards reads above
+  old_top, sub reads b as zero above b's top); a 15-value
+  round-trip row now costs ~20k steps. Bugs fixed red-first on
+  the way: the round-up carry loop's else branch missed its exit
+  Br out of the block (all-nines rippled every rounding); the
+  float test table's hand-converted bit patterns were wrong for 7
+  of 15 rows (regenerated from the exact decimal expansions —
+  the printer had been right all along on those); the float
+  battery now reads the captured fd 1 text in ONE run per row
+  instead of re-running print_f64 per byte. The interpreter
+  gained a windowed step trace (set_trace/set_trace_from, first
+  3000 steps from a chosen step index — the debugging
+  instrument that found all of the above). White-box 113/113;
+  selftest 1654; gate green through leg 13. Still owed for H1.12:
+  the io_read/io_write/io_open/io_close syscall tails and
+  sb_fill/sb_zfill (slice 4), then the install-into-every-program
+  wiring rides H1.15's lowering.
+
 - 2026-10-01 (H1.11 DONE — backends/wasm, B6.1 scope; defects 26
   + 27 closed on the way): the self-hosted wasm semantic layer as a
   five-file package under libs/compiler/backends/wasm — ops (byte

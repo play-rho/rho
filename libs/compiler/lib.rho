@@ -2341,6 +2341,32 @@ fn ktest_fn_i64(mut m: WModule, name: string, mut body: Vec[WInstr],
   return idx;
 }
 
+
+// the f64-param-0 twin (the float probes)
+fn ktest_fn_f64(mut m: WModule, name: string, mut body: Vec[WInstr],
+                nparams: i32) -> i32 {
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.F64);
+  let mut i = 1;
+  while i < nparams {
+    ps.push(ValT.I32);
+    i = i + 1;
+  }
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I32);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  let ls = Vec[ValT] { buf: [], n: 0 };
+  body.push(instr(WOp.End, 0));
+  let idx = m.imports.len() + m.funcs.len();
+  let f = WFunc { tyidx: m.types.len() - 1, locals: ls,
+                  code: body, name: name };
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  m.exports.push(e);
+  return idx;
+}
+
 fn wkld(m: WModule) -> WModule {
   let bin = write(m);
   match load(bin.items()) {
@@ -3254,6 +3280,284 @@ test "kernel string prims: eq, cat, in-place append, slice, release" {
   m.datas.push(d3);
   let ld = wkld(m);
   assert(wrun_one(ld, "scenario", Vec[u64] { buf: [], n: 0 }) as u32 as i32 == 255);
+}
+
+
+test "kernel bignum probes: cmp, mul10, shl, post-mortem" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // t_cmp(a, b): set64(R,a); set64(S,b); bn_cmp(R,S)
+  let mut c1 = Vec[WInstr] { buf: [], n: 0 };
+  c1.push(instr(WOp.I32Const, 4096));
+  c1.push(instr(WOp.LocalGet, 0));
+  c1.push(instr(WOp.Call, ids.bn_set64 as u64));
+  c1.push(instr(WOp.I32Const, 4256));
+  c1.push(instr(WOp.LocalGet, 1));
+  c1.push(instr(WOp.Call, ids.bn_set64 as u64));
+  c1.push(instr(WOp.I32Const, 4096));
+  c1.push(instr(WOp.I32Const, 4256));
+  c1.push(instr(WOp.Call, ids.bn_cmp as u64));
+  ktest_fn_i64(mut m, "t_cmp", mut c1, 2);
+  // t_mul10(v, times): set64(R,v); mul10 xN; limb0 + limb1<<32
+  let mut c2 = Vec[WInstr] { buf: [], n: 0 };
+  c2.push(instr(WOp.I32Const, 4096));
+  c2.push(instr(WOp.LocalGet, 0));
+  c2.push(instr(WOp.Call, ids.bn_set64 as u64));
+  c2.push(instr(WOp.LocalGet, 1));
+  c2.push(instr(WOp.If, 0));
+  c2.push(instr(WOp.I32Const, 4096));
+  c2.push(instr(WOp.Call, ids.bn_mul10 as u64));
+  c2.push(instr(WOp.End, 0));
+  c2.push(instr(WOp.I32Const, 4096));
+  c2.push(instr(WOp.I32Load, 0));
+  c2.push(instr(WOp.I32Const, 4096));
+  c2.push(instr(WOp.I32Const, 4));
+  c2.push(instr(WOp.I32Add, 0));
+  c2.push(instr(WOp.I32Load, 0));
+  c2.push(instr(WOp.I64ExtendI32U, 0));
+  c2.push(instr(WOp.I64Const, 32));
+  c2.push(instr(WOp.I64Shl, 0));
+  c2.push(instr(WOp.I64ExtendI32U, 0));
+  c2.push(instr(WOp.I64Or, 0));
+  ktest_fn_i64(mut m, "t_mul10", mut c2, 2);
+  // t_shl(v, bits): set64(R,v); shl(R,bits); limb1
+  let mut c3 = Vec[WInstr] { buf: [], n: 0 };
+  c3.push(instr(WOp.I32Const, 4096));
+  c3.push(instr(WOp.LocalGet, 0));
+  c3.push(instr(WOp.Call, ids.bn_set64 as u64));
+  c3.push(instr(WOp.I32Const, 4096));
+  c3.push(instr(WOp.LocalGet, 1));
+  c3.push(instr(WOp.Call, ids.bn_shl as u64));
+  c3.push(instr(WOp.I32Const, 4100));
+  c3.push(instr(WOp.I32Load, 0));
+  ktest_fn_i64(mut m, "t_shl", mut c3, 2);
+  // t_after(v): print_f64(0,v); S limb0 (post-mortem)
+  let mut c4 = Vec[WInstr] { buf: [], n: 0 };
+  c4.push(instr(WOp.I32Const, 0));
+  c4.push(instr(WOp.LocalGet, 0));
+  c4.push(instr(WOp.Call, ids.print_f64 as u64));
+  c4.push(instr(WOp.I32Const, 4256));
+  c4.push(instr(WOp.I32Load, 0));
+  ktest_fn_f64(mut m, "t_after", mut c4, 1);
+  let ld = wkld(m);
+
+  let mut a1 = Vec[u64] { buf: [], n: 0 };
+  a1.push(342);
+  a1.push(8);
+  assert(wrun_one(ld, "t_cmp", a1) as u32 as i32 == 1);
+  let mut a2 = Vec[u64] { buf: [], n: 0 };
+  a2.push(10);
+  a2.push(4);
+  assert(wrun_one(ld, "t_cmp", a2) as u32 as i32 == 1);
+  let mut a3 = Vec[u64] { buf: [], n: 0 };
+  a3.push(2);
+  a3.push(4);
+  assert(wrun_one(ld, "t_cmp", a3) as u32 as i32 == -1);
+  let mut a4 = Vec[u64] { buf: [], n: 0 };
+  a4.push(7);
+  a4.push(7);
+  assert(wrun_one(ld, "t_cmp", a4) as u32 as i32 == 0);
+  let mut m1 = Vec[u64] { buf: [], n: 0 };
+  m1.push(8);
+  m1.push(0);
+  assert(wrun_one(ld, "t_mul10", m1) == 8);
+  let mut m2 = Vec[u64] { buf: [], n: 0 };
+  m2.push(8);
+  m2.push(1);
+  assert(wrun_one(ld, "t_mul10", m2) == 80);
+  let mut m3 = Vec[u64] { buf: [], n: 0 };
+  m3.push(429496729);
+  m3.push(2);
+  assert(wrun_one(ld, "t_mul10", m3) == 4294967290);
+  let mut s1 = Vec[u64] { buf: [], n: 0 };
+  s1.push(48);
+  s1.push(0);
+  assert(wrun_one(ld, "t_shl", s1) as u32 as i32 == 0);
+  // 123456789.0: S ends at 2e9, R remainder in [0, 2e9)
+  let mut av = Vec[u64] { buf: [], n: 0 };
+  av.push(4728057454347157504);
+  assert(wrun_one(ld, "t_after", av) as u32 as i32 == 2000000000);
+  let mut s2 = Vec[u64] { buf: [], n: 0 };
+  s2.push(1);
+  s2.push(40);
+  assert(wrun_one(ld, "t_shl", s2) as u32 as i32 == 256);
+}
+
+test "kernel float printer: exact round-trip text of 15 values" {
+  let mut m = wmod_new();
+  kernel_install(mut m, 0);
+  let ld = wkld(m);
+
+  // (bits, expected text) — the exact round-trip law
+  let mut bits = make([]u64, 15, 0);
+  bits[0] = 4612811918334230528;   // 2.5
+  bits[1] = 4602678819172646912;   // 0.5
+  bits[2] = 4607182418800017408;   // 1.0
+  bits[3] = 4631213344936689664;   // 42.75
+  bits[4] = 4636737291354636288;   // 100.0
+  bits[5] = 4591870180066957722;   // 0.1
+  bits[6] = 0;                     // 0.0
+  bits[7] = 9223372036854775808;   // -0.0
+  bits[8] = 4599676419421066581;   // 1/3
+  bits[9] = 4728057454347157504;   // 123456789.0
+  bits[10] = 13832806255468478464; // -1.5
+  bits[11] = 4611686018427387904;  // 2.0
+  bits[12] = 13830554455654793216; // -1.0
+  bits[13] = 4681608326524436480;  // 99999.5
+  bits[14] = 4862596447618666293;  // 123456789012345680.0
+  let mut wants = Vec[string] { buf: [], n: 0 };
+  wants.push("2.5");
+  wants.push("0.5");
+  wants.push("1.0");
+  wants.push("42.75");
+  wants.push("100.0");
+  wants.push("0.10000000000000001");
+  wants.push("0");
+  wants.push("-0");
+  wants.push("0.33333333333333331");
+  wants.push("123456789.0");
+  wants.push("-1.5");
+  wants.push("2.0");
+  wants.push("-1.0");
+  wants.push("99999.5");
+  wants.push("123456789012345680.0");
+
+  let mut i = 0;
+  while i < 15 {
+    let want = wants.get(i).get();
+    let mut args = Vec[u64] { buf: [], n: 0 };
+    args.push(1);            // fd 1 — captured, asserted below
+    args.push(bits[i]);
+    let r = wasm_run(ld, "print_f64", args, 1 << 22);
+    let got = r.out1;
+    if !r.ok || got != want {
+      printf("float row {} got [{}] want [{}] ok={}\n", i, got, want, r.ok);
+    }
+    assert(r.ok);
+    assert(got == want);
+    i = i + 1;
+  }
+}
+
+// the sprint wrappers: call the twin, park the (start, len) pair
+// into the iovec, one fd_write to the captured fd — every family's
+// first result is the text's start pointer
+fn ktest_sprint_wrap(mut m: WModule, name: string, sprint_id: i32,
+                     f64_param: bool) {
+  let mut b = Vec[WInstr] { buf: [], n: 0 };
+  b.push(instr(WOp.I32Const, 0));
+  b.push(instr(WOp.LocalGet, 0));
+  b.push(instr(WOp.Call, sprint_id as u64));
+  // stack: [start, len]
+  b.push(instr(WOp.LocalSet, 1));
+  b.push(instr(WOp.LocalSet, 2));
+  b.push(instr(WOp.I32Const, 1792));
+  b.push(instr(WOp.LocalGet, 2));
+  b.push(instr(WOp.I32Store, 0));
+  b.push(instr(WOp.I32Const, 1796));
+  b.push(instr(WOp.LocalGet, 1));
+  b.push(instr(WOp.I32Store, 0));
+  b.push(instr(WOp.I32Const, 1));
+  b.push(instr(WOp.I32Const, 1792));
+  b.push(instr(WOp.I32Const, 1));
+  b.push(instr(WOp.I32Const, 1800));
+  // fd_write is import 0 by the kernel install contract
+  b.push(instr(WOp.Call, 0));
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  if f64_param {
+    ps.push(ValT.F64);
+  } else {
+    ps.push(ValT.I64);
+  }
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I32);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  b.push(instr(WOp.End, 0));
+  let mut ls = Vec[ValT] { buf: [], n: 0 };
+  ls.push(ValT.I32);
+  ls.push(ValT.I32);
+  let idx = m.imports.len() + m.funcs.len();
+  let f = WFunc { tyidx: m.types.len() - 1, locals: ls, code: b, name: name };
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  m.exports.push(e);
+}
+
+test "kernel sprint twins: i64, u64, f64 value forms match the printers" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  ktest_sprint_wrap(mut m, "sp_i", ids.sprint_i64, false);
+  ktest_sprint_wrap(mut m, "sp_u", ids.sprint_u64, false);
+  ktest_sprint_wrap(mut m, "sp_f", ids.sprint_f64, true);
+  let ld = wkld(m);
+
+  let mut ivals = make([]i64, 4, 0);
+  ivals[0] = 0;
+  ivals[1] = -42;
+  ivals[2] = 9223372036854775807;
+  ivals[3] = -9223372036854775807 - 1;
+  let mut iwants = Vec[string] { buf: [], n: 0 };
+  iwants.push("0");
+  iwants.push("-42");
+  iwants.push("9223372036854775807");
+  iwants.push("-9223372036854775808");
+  let mut i = 0;
+  while i < 4 {
+    let mut args = Vec[u64] { buf: [], n: 0 };
+    args.push(ivals[i] as u64);
+    let r = wasm_run(ld, "sp_i", args, 1 << 22);
+    if !r.ok || r.out1 != iwants.get(i).get() {
+      printf("sprint_i64 row {} got [{}] want [{}] ok={}\n", i, r.out1,
+             iwants.get(i).get(), r.ok);
+    }
+    assert(r.ok);
+    assert(r.out1 == iwants.get(i).get());
+    i = i + 1;
+  }
+
+  let mut uvals = make([]u64, 3, 0);
+  uvals[0] = 0;
+  uvals[1] = 18446744073709551615;
+  uvals[2] = 4294967296;
+  let mut uwants = Vec[string] { buf: [], n: 0 };
+  uwants.push("0");
+  uwants.push("18446744073709551615");
+  uwants.push("4294967296");
+  i = 0;
+  while i < 3 {
+    let mut args = Vec[u64] { buf: [], n: 0 };
+    args.push(uvals[i]);
+    let r = wasm_run(ld, "sp_u", args, 1 << 22);
+    if !r.ok || r.out1 != uwants.get(i).get() {
+      printf("sprint_u64 row {} got [{}] want [{}] ok={}\n", i, r.out1,
+             uwants.get(i).get(), r.ok);
+    }
+    assert(r.ok);
+    assert(r.out1 == uwants.get(i).get());
+    i = i + 1;
+  }
+
+  // the f64 twin: two shapes of the float table — plain and round-up
+  let mut fbits = make([]u64, 2, 0);
+  fbits[0] = 4612811918334230528;   // 2.5
+  fbits[1] = 4591870180066957722;   // 0.1
+  let mut fwants = Vec[string] { buf: [], n: 0 };
+  fwants.push("2.5");
+  fwants.push("0.10000000000000001");
+  i = 0;
+  while i < 2 {
+    let mut args = Vec[u64] { buf: [], n: 0 };
+    args.push(fbits[i]);
+    let r = wasm_run(ld, "sp_f", args, 1 << 22);
+    if !r.ok || r.out1 != fwants.get(i).get() {
+      printf("sprint_f64 row {} got [{}] want [{}] ok={}\n", i, r.out1,
+             fwants.get(i).get(), r.ok);
+    }
+    assert(r.ok);
+    assert(r.out1 == fwants.get(i).get());
+    i = i + 1;
+  }
 }
 
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------

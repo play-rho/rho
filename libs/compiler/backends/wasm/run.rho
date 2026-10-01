@@ -13,6 +13,8 @@
 
 use ops;
 use ops.WOp;
+use ops.op_bytes;
+use ops.OpBytes;
 use code;
 use code.read_code;
 use code.resolve_targets;
@@ -43,6 +45,18 @@ use std.wasm.Elem;
 use std.wasm.Data;
 use std.wasm.Func;
 use std.collections.Vec;
+
+static mut wtrace: bool = false;
+static mut wtrace_from: i64 = 0;
+
+pub fn set_trace(on: bool) {
+  wtrace = on;
+}
+
+// trace a window of 3000 steps starting at step `from` (0 = from the start)
+pub fn set_trace_from(from: i64) {
+  wtrace_from = from;
+}
 
 const MAX_DEPTH = 2048;
 const MEM_PAGES_MAX = 16384;
@@ -307,6 +321,8 @@ struct Exe {
   exited: bool,
   cap1: Vec[u8],
   cap2: Vec[u8],
+  trace: bool,
+  tcount: i32,
 }
 
 fn push(mut x: Exe, v: u64) {
@@ -468,6 +484,25 @@ fn wr_u64(mut mem: []u8, at: u64, v: u64) {
 fn step(mut x: Exe) -> i32 {
   let mut f = x.frames.get(x.nframes - 1).get();
   let in2 = f.code.get(f.pc).get();
+  if x.trace {
+    if x.tcount as i64 >= wtrace_from && x.tcount as i64 < wtrace_from + 3000 {
+      let ob = op_bytes(in2.op);
+      let mut v0: u64 = 0;
+      let mut v1: u64 = 0;
+      let mut v2: u64 = 0;
+      if x.top >= 1 {
+        v0 = x.vs.get(x.top - 1).get();
+      }
+      if x.top >= 2 {
+        v1 = x.vs.get(x.top - 2).get();
+      }
+      if x.top >= 3 {
+        v2 = x.vs.get(x.top - 3).get();
+      }
+      printf("t{} fn={} pc={} op={}.{} imm={} top={} nl={} v=[{},{},{}]\n", x.tcount, f.func, f.pc, ob.prefix, ob.code, in2.imm, x.top, f.nl, v0, v1, v2);
+    }
+    x.tcount = x.tcount + 1;
+  }
   f.pc = f.pc + 1;
   if x.fuel == 0 {
     trap(mut x, "instruction budget exhausted");
@@ -1430,6 +1465,13 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
 
 // ---- the run loop -----------------------------------------------------------------------
 
+pub fn wasm_run_trace(m: WModule, export_name: string, args: Vec[u64],
+                      fuel: u64) -> WRun {
+  // the debug face: same run, tracing the first steps
+  let r = wasm_run(m, export_name, args, fuel);
+  return r;
+}
+
 pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
                 fuel: u64) -> WRun {
   let mut out = WRun { ok: false, results: Vec[u64] { buf: [], n: 0 },
@@ -1480,6 +1522,8 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
     exited: false,
     cap1: Vec[u8] { buf: [], n: 0 },
     cap2: Vec[u8] { buf: [], n: 0 },
+    trace: wtrace,
+    tcount: 0,
   };
   if x.mem_pages < 0 {
     x.mem_pages = 0;

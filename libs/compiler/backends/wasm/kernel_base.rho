@@ -31,21 +31,21 @@ pub const K_MSG_EQCYCLE = 2176;
 pub const K_MSG_HASHCYCLE = 2188;
 
 // the size classes (total block bytes)
-const C0 = 16;
-const C1 = 24;
-const C2 = 32;
-const C3 = 48;
-const C4 = 64;
-const C5 = 96;
-const C6 = 128;
-const C7 = 192;
-const C8 = 256;
-const C9 = 384;
-const C10 = 512;
-const C11 = 768;
-const C12 = 1024;
-const C13 = 1536;
-const C14 = 2048;
+pub const C0 = 16;
+pub const C1 = 24;
+pub const C2 = 32;
+pub const C3 = 48;
+pub const C4 = 64;
+pub const C5 = 96;
+pub const C6 = 128;
+pub const C7 = 192;
+pub const C8 = 256;
+pub const C9 = 384;
+pub const C10 = 512;
+pub const C11 = 768;
+pub const C12 = 1024;
+pub const C13 = 1536;
+pub const C14 = 2048;
 
 // the filled kernel ids (grows with the slices)
 pub struct KIds {
@@ -69,6 +69,16 @@ pub struct KIds {
   sretain: i32,
   srelease: i32,
   sb_cat: i32,
+  print_f64: i32,
+  sprint_i64: i32,
+  sprint_u64: i32,
+  sprint_f64: i32,
+  bn_set64: i32,
+  bn_shl: i32,
+  bn_mul10: i32,
+  bn_cmp: i32,
+  bn_sub: i32,
+  bn_is_zero: i32,
   n: i32,
 }
 
@@ -78,6 +88,9 @@ pub fn new_kids() -> KIds {
                 print_i64: -1, print_u64: -1, strequal: -1,
                 strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1,
                 slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1,
+                print_f64: -1, sprint_i64: -1, sprint_u64: -1,
+                sprint_f64: -1, bn_set64: -1, bn_shl: -1,
+                bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1,
                 n: 0 };
 }
 
@@ -115,10 +128,6 @@ pub fn k_t(mut f: KFn, op: WOp, bt: ValT) {
   f.code.push(i);
 }
 
-fn k_end(mut f: KFn) {
-  f.code.push(instr(WOp.End, 0));
-}
-
 // append the fn to the module under construction; the import
 // section precedes, so the fn's index is imports + existing funcs
 pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
@@ -146,20 +155,24 @@ pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
 
 // ---- the state data segment ----------------------------------------------------------
 
-fn put_u32(mut state: Vec[u8], off: i32, v: u32) {
+pub fn put_u32(mut state: Vec[u8], off: i32, v: u32) {
   state.set(off, (v & 255) as u8);
   state.set(off + 1, (v >> 8 & 255) as u8);
   state.set(off + 2, (v >> 16 & 255) as u8);
   state.set(off + 3, (v >> 24 & 255) as u8);
 }
 
-fn put_str(mut state: Vec[u8], off: i32, s: string) {
+pub fn put_str(mut state: Vec[u8], off: i32, s: string) {
   let mut i = 0;
   while i < len(s) as i32 {
     state.set(off + i, s[i]);
     i = i + 1;
   }
   state.set(off + len(s) as i32, 0);
+}
+
+pub fn k_end(mut f: KFn) {
+  f.code.push(instr(WOp.End, 0));
 }
 
 // the install context: fn indices the builders call each other by
@@ -181,4 +194,13 @@ pub struct KCtx {
   append: i32,
   append_ch: i32,
   srelease: i32,
+  // the float-text helpers
+  bn_set64: i32,
+  bn_shl: i32,
+  bn_mul10: i32,
+  bn_cmp: i32,
+  bn_sub: i32,
+  bn_is_zero: i32,
+  fmt_digits: i32,
+  fmt_digits_sprint: i32,
 }
