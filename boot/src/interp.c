@@ -269,6 +269,7 @@ static void rd_instrs(Rd *r, WInstr **out) {
         case OP_F32_LOAD: case OP_F64_LOAD:
         case OP_I32_STORE8: case OP_I32_STORE: case OP_I64_STORE:
         case OP_F32_STORE: case OP_F64_STORE:
+        case OP_I32_LOAD16_S: case OP_I32_LOAD16_U: case OP_I32_STORE16:
             in.imm = rd_leb_u(r);          // align (ignored)
             in.imm = rd_leb_u(r);          // offset
             break;

@@ -244,6 +244,7 @@ static void write_instr(WBuf *b, WInstr *in) {
     case OP_F32_LOAD: case OP_F64_LOAD:
     case OP_I32_STORE8: case OP_I32_STORE: case OP_I64_STORE:
     case OP_F32_STORE: case OP_F64_STORE:
+    case OP_I32_LOAD16_S: case OP_I32_LOAD16_U: case OP_I32_STORE16:
         wbuf_leb(b, 0);   // align (natural)
         wbuf_leb(b, 0);   // offset (emitter may bake offsets later)
         break;

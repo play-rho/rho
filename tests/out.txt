@@ -93,6 +93,7 @@ ok   file:tests/lang/precedence_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
+ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/pub_use_test.rho
@@ -117,4 +118,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-119/119 passed
+120/120 passed
