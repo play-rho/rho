@@ -1233,6 +1233,35 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: len rides slice 3 (slices and strings)";
     return Val.I64(0);
   }
+  // the print anchors (B6.3 floor): a literal-only printf/eprintf
+  // desugars to the kernel builder tail — sb_cat pools the run,
+  // io_write prints it, srelease drops the builder's +1. The
+  // directive walk (H1.18) grows this from the same shape.
+  if (name == "printf" || name == "eprintf") && e.args.len() == 1 {
+    let a0 = e.args.get(0).get();
+    if a0.kind == NodeKind.Str {
+      let fd: i64 = if name == "eprintf" { 2 } else { 1 };
+      let sb0 = lw.f.emit(lw.cur, IrTy.Ref,
+        IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(64))));
+      let sb1 = lw.f.emit(lw.cur, IrTy.Ref,
+        IrOp.Call("k.sb_cat", vec2(Val.Reg(sb0), Val.StrV(a0.sval))));
+      let lenp = lw.f.emit(lw.cur, IrTy.Ref,
+        IrOp.Bin(model_bin_sub(), Val.Reg(sb1), Val.I64(8)));
+      let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp)));
+      let mut wargs = Vec[Val] { buf: [], n: 0 };
+      wargs.push(Val.I64(fd));
+      wargs.push(Val.Reg(sb1));
+      wargs.push(Val.Reg(lv));
+      let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.io_write", wargs));
+      let _w = lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Call("k.srelease", vec1(Val.Reg(sb1))));
+      return Val.I64(0);
+    }
+  }
+  if name == "printf" || name == "eprintf" || name == "format" {
+    lw.err = "lowering: the format directive walk rides H1.18";
+    return Val.I64(0);
+  }
   // the candidates: this module's overload set, then the prelude's
   let mut cands = Vec[Node] { buf: [], n: 0 };
   let mut homes = Vec[Module] { buf: [], n: 0 };
@@ -1348,4 +1377,21 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t),
     IrOp.Call(ir_name, args)));
+}
+
+fn vec1(a: Val) -> Vec[Val] {
+  let mut v = Vec[Val] { buf: [], n: 0 };
+  v.push(a);
+  return v;
+}
+
+fn vec2(a: Val, b: Val) -> Vec[Val] {
+  let mut v = Vec[Val] { buf: [], n: 0 };
+  v.push(a);
+  v.push(b);
+  return v;
+}
+
+fn model_bin_sub() -> BinKind {
+  return BinKind.Sub;
 }

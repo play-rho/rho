@@ -84,6 +84,8 @@ pub use kernel_base.k_v;
 pub use kernel_base.k_emit;
 pub use kernel_base.K_HEAP_BASE;
 pub use run.wasm_run;
+use irgen;
+pub use irgen.gen_module;
 pub use run.set_trace;
 pub use run.set_trace_from;
 pub use run.load;

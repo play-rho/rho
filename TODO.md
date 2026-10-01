@@ -1135,7 +1135,7 @@ Two 0.2.0 laws up front:
       scope) + concat-chain flattening as a named pass (envelope-law
       clean: no traps, rc-order unobservable); `--dump-ir` /
       `--dump-ir-after=<pass>` debug verbs with own goldens.
-- [ ] **H1.15** wasm backend, lowering half — IR → wasm (B6.3
+- [x] **H1.15** wasm backend, lowering half — IR → wasm (B6.3
       behavior scope: main/_start, calls/ABI, literals, arithmetic
       with panic checks, comparisons, control flow, format
       desugaring). **The pipeline closes:** hello world through self
@@ -1222,6 +1222,38 @@ Two 0.2.0 laws up front:
       as a time-capped CI step.
 
 ---
+
+## Status log
+
+- 2026-10-01 (H1.15 — the wasm backend's lowering half; the
+  pipeline CLOSES): backends/wasm/irgen.rho generates one WFunc
+  per IrFunc into a kernel-installed WModule; driver.build_wasm
+  runs the whole self pipeline (load → check → lower every fn →
+  fold/tco/concat → gen → write bytes). SSA → wasm: one local per
+  vreg at its lane (narrow ints ride i32 width-truncated — the
+  wrap law re-truncates after arithmetic); block parameters are
+  plain locals set before each edge. The CFG rides a DISPATCH
+  LOOP: a tower of wasm blocks (innermost = block 0) with a
+  br_table on the current-block local; every body ends by setting
+  the next id and branching to the loop head — correct for any
+  CFG the lowering builds, structured emission is a later
+  optimization. Calls resolve through one name→index map (kernel
+  fns registered with the import offset — the map once forgot it
+  and called the wrong kernel); results store or drop by the
+  callee's REAL arity (srelease is void). Traps pool their message
+  and call k.panic (exit 101, "panic: <msg>" on fd 2). Literal
+  printf/eprintf desugar in the lowering to the builder tail
+  (buf_alloc → sb_cat → io_write → srelease); the directive walk
+  rides H1.18. THE FLOOR: hello world through self ==
+  boot byte-for-byte (tests/ir/hello.rho), plus behavior rows
+  (loops with carried state, direct calls, guarded division,
+  the fold's trap law observable end-to-end: exit 101 +
+  the panic line on fd 2) — tests/ir/behaviors.rho,
+  tests/ir/trapdiv.rho. Two irgen defects found by the trace
+  window: raw-register LocalGets bypassing the local map, and a
+  br-depth formula counting closed wrappers (br $L = n - bi).
+  White-box 127/127 (the suite grew past earlier truncated runs);
+  selftest 1654; gate green.
 
 ## Status log
 

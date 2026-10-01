@@ -1,0 +1,8 @@
+// trapdiv.rho — the fold's trap law made observable: the constant
+// zero divisor materializes the panic through the whole pipeline.
+fn quot(a: i32) -> i32 {
+  return a / (3 - 3);
+}
+fn main() -> i32 {
+  return quot(12);
+}

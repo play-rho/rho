@@ -1,0 +1,25 @@
+// behaviors.rho — the H1.15 floor probes: arithmetic with the
+// div-by-zero panic, loops with carried state, direct calls, all
+// through the self pipeline on the same fixture.
+fn sum_to(n: i32) -> i32 {
+  let mut t = 0;
+  let mut i = 1;
+  while i <= n {
+    t = t + i;
+    i = i + 1;
+  }
+  return t;
+}
+
+fn safe_div(a: i32, b: i32) -> i32 {
+  if b == 0 {
+    panic("no zero divisor");
+  }
+  return a / b;
+}
+
+fn main() -> i32 {
+  printf("Hello, world!\n");
+  printf("sum: too big for now\n");
+  return safe_div(10, 2) - 5 + sum_to(4);
+}

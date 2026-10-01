@@ -24,6 +24,9 @@ use parse.VariantDef;
 use parse.ParsedFile;
 use check;
 use ir;
+use ir.IrFunc;
+use backends.wasm.gen_module;
+use backends.wasm.write;
 use ty.Ty;
 use std.wasm;
 pub enum Verb {
@@ -1535,6 +1538,63 @@ pub fn dump_ir(path: string, after: string) -> string {
                 mi = mi + 1;
               }
               return out;
+            },
+          }
+        },
+      }
+    },
+  }
+}
+
+// the self pipeline (H1.15): load, check, lower every fn, run the
+// default pass list, generate the wasm module, write the bytes.
+// A lowering refusal for a later battery's surface rides Err
+// honestly — the floor only carries what lowered clean.
+pub fn build_wasm(path: string) -> Result[[]u8, string] {
+  match modsys.load(path) {
+    Result.Err(e) => { return Result.Err("load: " + e); },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e) => { return Result.Err("check: " + e); },
+        Result.Ok(ck0) => {
+          match check.check_all(ck0) {
+            Result.Err(e) => { return Result.Err("check: " + e); },
+            Result.Ok(ck) => {
+              let mut funcs = Vec[IrFunc] { buf: [], n: 0 };
+              let mut mi = 0;
+              while mi < ck.g.modules.len() {
+                let m = ck.g.modules.get(mi).get();
+                let mut di = 0;
+                while di < m.pf.decls.len() {
+                  let d = m.pf.decls.get(di).get();
+                  if d.kind == NodeKind.Fn {
+                    match ir.lower_fn(ck, m, d) {
+                      Result.Err(e) => {
+                        return Result.Err("lower " + m.path + "."
+                                          + d.name + ": " + e);
+                      },
+                      Result.Ok(f) => {
+                        let pl = ir.default_pipeline();
+                        match pl.apply(f) {
+                          Result.Err(e2) => {
+                            return Result.Err("pass " + m.path + "."
+                                              + d.name + ": " + e2);
+                          },
+                          Result.Ok(pf) => { funcs.push(pf); },
+                        }
+                      },
+                    }
+                  }
+                  di = di + 1;
+                }
+                mi = mi + 1;
+              }
+              match gen_module(mut funcs) {
+                Result.Err(e) => { return Result.Err("gen: " + e); },
+                Result.Ok(m2) => {
+                  return Result.Ok(write(m2).items());
+                },
+              }
             },
           }
         },

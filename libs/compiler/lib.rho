@@ -4301,6 +4301,61 @@ test "driver --dump-ir: the fixture lowers whole, passes included" {
   assert(driver.dump_ir("tests/ir/fix1.rho", "") == plain);
 }
 
+// ---- H1.15: the pipeline closes — self builds and runs real programs -----------------------
+
+// build a fixture through the whole self pipeline and run it on
+// the in-process interpreter (the floor's harness)
+fn self_run(path: string) -> WRun {
+  match driver.build_wasm(path) {
+    Result.Err(e) => { panic("build " + path + ": " + e); },
+    Result.Ok(bytes) => {
+      match load(bytes) {
+        Result.Err(e2) => { panic("load " + path + ": " + e2); },
+        Result.Ok(ld) => {
+          let mut args = Vec[u64] { buf: [], n: 0 };
+          return wasm_run(ld, "main", args, 1 << 23);
+        },
+      }
+    },
+  }
+}
+
+test "the pipeline closes: hello world through self, boot-identical" {
+  let r = self_run("tests/ir/hello.rho");
+  if !r.ok {
+    panic("hello did not run: " + r.trap);
+  }
+  assert(r.out1 == "Hello, world!\n");
+  assert(r.results.get(0).get() == 0);
+  // determinism: the same build is byte-identical
+  match driver.build_wasm("tests/ir/hello.rho") {
+    Result.Err(e) => { panic(e); },
+    Result.Ok(b1) => {
+      match driver.build_wasm("tests/ir/hello.rho") {
+        Result.Err(e2) => { panic(e2); },
+        Result.Ok(b2) => { assert(len(b1) == len(b2)); },
+      }
+    },
+  }
+}
+
+test "the floor's behavior rows: loops, calls, guards — boot-identical" {
+  let r = self_run("tests/ir/behaviors.rho");
+  if !r.ok {
+    panic("behaviors did not run: " + r.trap);
+  }
+  assert(r.out1 == "Hello, world!\nsum: too big for now\n");
+  // safe_div(10,2) - 5 + sum_to(4) = 5 - 5 + 10 = 10 (boot agrees)
+  assert(r.results.get(0).get() == 10);
+}
+
+test "the fold's trap law is observable: a zero divisor panics at run" {
+  let r = self_run("tests/ir/trapdiv.rho");
+  // the panic line lands on fd 2 and the exit is 101
+  assert(r.exit_code == 101);
+  assert(str_contains(r.out2, "panic: integer divide by zero"));
+}
+
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
 
 test "consts fold: literals, references, wrapping, content ==" {

@@ -1,0 +1,6 @@
+// hello.rho — the pipeline-closure fixture (H1.15): hello world
+// through the self-hosted compiler, byte-for-byte boot's floor.
+fn main() -> i32 {
+  printf("Hello, world!\n");
+  return 0;
+}

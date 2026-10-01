@@ -55,6 +55,9 @@ typedef struct {
     usize nexpect;
     long exit_code;      // // exit: (default 0)
     bool is_block;
+    // block cases: the parent's loaded+checked graph, inherited
+    // through fork (NULL = this case loads and checks itself)
+    ModGraph *shared_g;
 } TCase;
 
 // ---- small helpers ----------------------------------------------------------------
@@ -358,11 +361,15 @@ static void run_case_child(const TCase *tc, int vfd) {
 
     // block cases: the test's wrapper fn is the program entry
     if (tc->is_block) {
-        diag_reset();
+        // a shared graph keeps the parent's registered diag files
+        // (emit-time diagnostics render with their source lines);
+        // a self-loaded case resets and re-registers via its load
+        if (!tc->shared_g) diag_reset();
         diag_set_sink(sink, SINK_CAP);
-        ModGraph *g = mods_load(tc->path);
+        ModGraph *g = tc->shared_g;
+        if (!g) g = mods_load(tc->path);
         Node *test_decl = NULL;
-        if (g->ok) {
+        if (g && g->ok) {
             for (usize di = 0; di < ALEN(g->root->pf->decls); di++) {
                 Node *d = g->root->pf->decls[di];
                 if (d->kind != ND_TEST) continue;
@@ -379,7 +386,9 @@ static void run_case_child(const TCase *tc, int vfd) {
             verdict_write(vfd, false, why);
             _exit(1);
         }
-        if (!check_graph_set(g, NULL, NULL, 0)) {
+        // a shared graph already checked clean in the parent; a
+        // self-loaded one checks here exactly as before
+        if (!tc->shared_g && !check_graph_set(g, NULL, NULL, 0)) {
             char why[REASON_CAP];
             first_diag_line(sink, why, sizeof why);
             verdict_write(vfd, false,
@@ -510,6 +519,41 @@ static double now_s(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+// ---- the parent-side graph cache (block cases) ------------------------------------------
+//
+// The block battery of one file repeats the same load+check per
+// case — with the self tree past ~30 modules that replay was the
+// battery's whole cost (127 blocks x ~1.9s). The compile is
+// deterministic, so the parent checks the tree once per path and
+// every forked child inherits the checked graph (copy-on-write).
+// Per-case isolation keeps its meaning: each child still emits its
+// own entry module and runs a fresh program instance. Cases that
+// load+check differently (sets, must-fail) never touch the cache,
+// and a failing check is not cached — each child reports it exactly
+// as the un-cached path did.
+static struct {
+    char path[512];
+    ModGraph *g;
+} blk_graph;
+
+static void prime_block_graph(TCase *tc) {
+    tc->shared_g = NULL;
+    if (!tc->is_block || tc->nsets || tc->nexpect) return;
+    if (blk_graph.g && strcmp(blk_graph.path, tc->path) == 0) {
+        tc->shared_g = blk_graph.g;
+        return;
+    }
+    static char sink[SINK_CAP];   // swallow the parent-side render
+    diag_set_sink(sink, SINK_CAP);
+    ModGraph *g = mods_load(tc->path);
+    bool ok = g && g->ok && check_graph_set(g, NULL, NULL, 0);
+    diag_set_sink(NULL, 0);   // keep the registered files (fork)
+    if (!ok) return;
+    snprintf(blk_graph.path, sizeof blk_graph.path, "%s", tc->path);
+    blk_graph.g = g;
+    tc->shared_g = g;
+}
+
 // Run one case in a forked child under the wall cap. Returns 0 on
 // pass; fills `why` on failure.
 // debug path: run the child's logic in-process (RHO_TEST_NOFORK)
@@ -537,7 +581,8 @@ static int run_case_inproc(const TCase *tc, char *why, usize cap) {
     return 0;
 }
 
-static int run_case_forked(const TCase *tc, char *why, usize cap) {
+static int run_case_forked(TCase *tc, char *why, usize cap) {
+    prime_block_graph(tc);
     if (getenv("RHO_TEST_NOFORK"))
         return run_case_inproc(tc, why, cap);
     fflush(stdout);
