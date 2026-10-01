@@ -73,6 +73,15 @@ pub use code.f64_of_f32_bits;
 pub use code.pow2;
 use run;
 pub use run.WRun;
+use kernel_core;
+pub use kernel_core.kernel_install;
+pub use kernel_core.KIds;
+pub use kernel_core.new_kids;
+pub use kernel_core.knew;
+pub use kernel_core.k;
+pub use kernel_core.k_v;
+pub use kernel_core.k_emit;
+pub use kernel_core.K_HEAP_BASE;
 pub use run.wasm_run;
 pub use run.load;
 

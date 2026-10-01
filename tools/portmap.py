@@ -41,6 +41,12 @@ LANDED = {
 # by editing this table — the map regenerates deterministically.
 # Facade white-box blocks are named `facade:"<block title>"`.
 MARKS = {
+    ("kernel", "alloc_basics"): ('facade:"kernel alloc: distinct, zero-fresh, heap-based, aligned"', ""),
+    ("kernel", "retain_release_reuse"): ('facade:"kernel release: the freed block is reused and zeroed"', ""),
+    ("kernel", "weak_pinning"): ('facade:"kernel weak: a view pins a dead block until the last view dies"', ""),
+    ("kernel", "panic_exit"): ('facade:"kernel panic: one stderr line, exit 101"', ""),
+    ("kernel", "decimal_printer"): ('facade:"kernel decimal printer: digits, sign, zero, MIN, u64 max"', ""),
+    ("kernel", "bodies_end_cleanly"): ('facade:"kernel bodies end cleanly and stay bisectable"', "slice 1: over the core fn set"),
     ("wasm", "roundtrip_add"): ('facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor"', ""),
     ("wasm", "loop_factorial"): ('facade:"wasm roundtrip: an iterative factorial through a loop"', ""),
     ("wasm", "wasi_hello"): ('facade:"wasm wasi: fd_write captures, proc_exit stops"', ""),

@@ -119,17 +119,17 @@ carry the reason (boot-internal assertion, corpus-covered).
 | wasm | malformed_refused | facade:"wasm loader: bad magic, truncated section, empty module" |  |
 | wasm | indirect_call | facade:"wasm call_indirect dispatches through the table" |  |
 | wasm | opcode_pins | facade:"wasm opcode bytes pinned against the spec" |  |
-| kernel | alloc_basics |  |  |
-| kernel | retain_release_reuse |  |  |
-| kernel | weak_pinning |  |  |
-| kernel | panic_exit |  |  |
+| kernel | alloc_basics | facade:"kernel alloc: distinct, zero-fresh, heap-based, aligned" |  |
+| kernel | retain_release_reuse | facade:"kernel release: the freed block is reused and zeroed" |  |
+| kernel | weak_pinning | facade:"kernel weak: a view pins a dead block until the last view dies" |  |
+| kernel | panic_exit | facade:"kernel panic: one stderr line, exit 101" |  |
 | kernel | bn_probes |  |  |
 | kernel | float_printer |  |  |
-| kernel | decimal_printer |  |  |
+| kernel | decimal_printer | facade:"kernel decimal printer: digits, sign, zero, MIN, u64 max" |  |
 | kernel | string_prims |  |  |
 | kernel | eq_engine |  |  |
 | kernel | hash_engine |  |  |
-| kernel | bodies_end_cleanly |  |  |
+| kernel | bodies_end_cleanly | facade:"kernel bodies end cleanly and stay bisectable" | slice 1: over the core fn set |
 | kernel | kernel_exact_set |  |  |
 | fmt | fixpoint_law |  |  |
 | fmt | comment_law |  |  |

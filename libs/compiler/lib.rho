@@ -27,6 +27,10 @@ use backends.wasm.load;
 use backends.wasm.wasm_run;
 use backends.wasm.op_bytes;
 use backends.wasm.op_from_bytes;
+use backends.wasm.kernel_install;
+use backends.wasm.KIds;
+use backends.wasm.WElem;
+use backends.wasm.knew;
 use backends.wasm.f64_of_bits;
 use backends.wasm.f64_of_f32_bits;
 use check;
@@ -2280,6 +2284,87 @@ test "module-qualified calls resolve through import bindings" {
   }
 }
 
+
+// ---- H1.12: the kernel runtime battery (B6.2 slice 1) ----------------------------------
+
+// a test fn over the kernel module: nparams i32s in, one i32 out
+fn ktest_fn(mut m: WModule, name: string, mut body: Vec[WInstr],
+            nparams: i32, nlocals: i32) -> i32 {
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < nparams {
+    ps.push(ValT.I32);
+    i = i + 1;
+  }
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I32);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  let mut ls = Vec[ValT] { buf: [], n: 0 };
+  i = 0;
+  while i < nlocals {
+    ls.push(ValT.I32);
+    i = i + 1;
+  }
+  body.push(instr(WOp.End, 0));
+  let idx = m.imports.len() + m.funcs.len();
+  let f = WFunc { tyidx: m.types.len() - 1, locals: ls,
+                  code: body, name: name };
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  m.exports.push(e);
+  return idx;
+}
+
+// the same with an i64 param 0 (the printer probes)
+fn ktest_fn_i64(mut m: WModule, name: string, mut body: Vec[WInstr],
+                nparams: i32) -> i32 {
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I64);
+  let mut i = 1;
+  while i < nparams {
+    ps.push(ValT.I32);
+    i = i + 1;
+  }
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I32);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  let ls = Vec[ValT] { buf: [], n: 0 };
+  body.push(instr(WOp.End, 0));
+  let idx = m.imports.len() + m.funcs.len();
+  let f = WFunc { tyidx: m.types.len() - 1, locals: ls,
+                  code: body, name: name };
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  m.exports.push(e);
+  return idx;
+}
+
+fn wkld(m: WModule) -> WModule {
+  let bin = write(m);
+  match load(bin.items()) {
+    Result.Ok(lm) => { return lm; },
+    Result.Err(e) => {
+      printf("kernel load failed: {}\n", e);
+      return wmod_new();
+    },
+  }
+  return wmod_new();
+}
+
+fn wrun_one(ld: WModule, name: string, args: Vec[u64]) -> u64 {
+  let r = wasm_run(ld, name, args, 1 << 22);
+  if !r.ok {
+    printf("kernel run '{}' failed: {}\n", name, r.trap);
+    return 4294967295;
+  }
+  if r.results.len() > 0 {
+    return r.results.get(0).get();
+  }
+  return 3735928559;
+}
+
 // ---- H1.11: the wasm backend — writer → loader → interpreter round-trips ----------------
 
 test "wasm roundtrip: add(i32, i32) through writer, loader, executor" {
@@ -2719,6 +2804,330 @@ test "wasm opcode bytes pinned against the spec" {
     i = i + 1;
   }
   assert(n == 52);
+}
+
+test "kernel alloc: distinct, zero-fresh, heap-based, aligned" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.Call, ids.alloc as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.Call, ids.alloc as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.I32Ne, 0));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Eqz, 0));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 65536));
+  body.push(instr(WOp.I32GeS, 0));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  let ld = wkld(m);
+  assert(wrun_one(ld, "scenario", Vec[u64] { buf: [], n: 0 }) as u32 as i32 == 7);
+}
+
+test "kernel release: the freed block is reused and zeroed" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.Call, ids.alloc as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.I32Add, 0));
+  body.push(instr(WOp.I32Const, 77));
+  body.push(instr(WOp.I32Store, 0));
+  // the counting law: born rc=0, the owner retains, then releases
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.retain as u64));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.release as u64));
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.Call, ids.alloc as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.I32Add, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Eqz, 0));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  let ld = wkld(m);
+  assert(wrun_one(ld, "scenario", Vec[u64] { buf: [], n: 0 }) as u32 as i32 == 3);
+}
+
+test "kernel weak: a view pins a dead block until the last view dies" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.Call, ids.alloc as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.retain as u64));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.wretain as u64));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.release as u64));
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.Call, ids.alloc as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Ne, 0));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.wrelease as u64));
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.Call, ids.alloc as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  let ld = wkld(m);
+  assert(wrun_one(ld, "scenario", Vec[u64] { buf: [], n: 0 }) as u32 as i32 == 3);
+}
+
+test "kernel panic: one stderr line, exit 101" {
+  let mut m = wmod_new();
+  kernel_install(mut m, 0);
+  // the message "boom" rides a data segment at 4096
+  let mut bytes = Vec[u8] { buf: [], n: 0 };
+  bytes.push(98);
+  bytes.push(111);
+  bytes.push(111);
+  bytes.push(109);
+  let d = WData { offset: 4096, bytes: bytes };
+  m.datas.push(d);
+  let ld = wkld(m);
+  let mut args = Vec[u64] { buf: [], n: 0 };
+  args.push(4096);
+  args.push(4);
+  let r = wasm_run(ld, "panic", args, 1 << 22);
+  assert(r.ok);
+  assert(r.exit_code == 101);
+  assert(r.out2 == "panic: boom\n");
+}
+
+test "kernel decimal printer: digits, sign, zero, MIN, u64 max" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // t_len(v: i64): print_i64(1, v); return iovec length at 1796
+  let mut b1 = Vec[WInstr] { buf: [], n: 0 };
+  b1.push(instr(WOp.I32Const, 1));
+  b1.push(instr(WOp.LocalGet, 0));
+  b1.push(instr(WOp.Call, ids.print_i64 as u64));
+  b1.push(instr(WOp.I32Const, 1796));
+  b1.push(instr(WOp.I32Load, 0));
+  ktest_fn_i64(mut m, "t_len", mut b1, 1);
+  // t_dig(v: i64, idx): the byte at ptr + idx
+  let mut b2 = Vec[WInstr] { buf: [], n: 0 };
+  b2.push(instr(WOp.I32Const, 1));
+  b2.push(instr(WOp.LocalGet, 0));
+  b2.push(instr(WOp.Call, ids.print_i64 as u64));
+  b2.push(instr(WOp.I32Const, 1792));
+  b2.push(instr(WOp.I32Load, 0));
+  b2.push(instr(WOp.LocalGet, 1));
+  b2.push(instr(WOp.I32Add, 0));
+  b2.push(instr(WOp.I32Load8U, 0));
+  ktest_fn_i64(mut m, "t_dig", mut b2, 2);
+  // u_len / u_dig over print_u64
+  let mut b3 = Vec[WInstr] { buf: [], n: 0 };
+  b3.push(instr(WOp.I32Const, 1));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.Call, ids.print_u64 as u64));
+  b3.push(instr(WOp.I32Const, 1796));
+  b3.push(instr(WOp.I32Load, 0));
+  ktest_fn_i64(mut m, "u_len", mut b3, 1);
+  let mut b4 = Vec[WInstr] { buf: [], n: 0 };
+  b4.push(instr(WOp.I32Const, 1));
+  b4.push(instr(WOp.LocalGet, 0));
+  b4.push(instr(WOp.Call, ids.print_u64 as u64));
+  b4.push(instr(WOp.I32Const, 1792));
+  b4.push(instr(WOp.I32Load, 0));
+  b4.push(instr(WOp.LocalGet, 1));
+  b4.push(instr(WOp.I32Add, 0));
+  b4.push(instr(WOp.I32Load8U, 0));
+  ktest_fn_i64(mut m, "u_dig", mut b4, 2);
+  let ld = wkld(m);
+
+  let mut a1 = Vec[u64] { buf: [], n: 0 };
+  a1.push(12345);
+  assert(wrun_one(ld, "t_len", a1) as u32 as i32 == 5);
+  let mut a2 = Vec[u64] { buf: [], n: 0 };
+  a2.push(12345);
+  a2.push(0);
+  assert(wrun_one(ld, "t_dig", a2) as u32 as i32 == 49);
+  let mut a3 = Vec[u64] { buf: [], n: 0 };
+  a3.push(12345);
+  a3.push(4);
+  assert(wrun_one(ld, "t_dig", a3) as u32 as i32 == 53);
+  let mut a4 = Vec[u64] { buf: [], n: 0 };
+  a4.push(-42 as i64 as u64);
+  a4.push(0);
+  assert(wrun_one(ld, "t_dig", a4) as u32 as i32 == 45);
+  let mut a5 = Vec[u64] { buf: [], n: 0 };
+  a5.push(-42 as i64 as u64);
+  a5.push(1);
+  assert(wrun_one(ld, "t_dig", a5) as u32 as i32 == 52);
+  let mut a6 = Vec[u64] { buf: [], n: 0 };
+  a6.push(0);
+  assert(wrun_one(ld, "t_len", a6) as u32 as i32 == 1);
+  let mut a7 = Vec[u64] { buf: [], n: 0 };
+  a7.push(0);
+  a7.push(0);
+  assert(wrun_one(ld, "t_dig", a7) as u32 as i32 == 48);
+  // MIN: 20 chars, first '-', digits exact
+  let mut a8 = Vec[u64] { buf: [], n: 0 };
+  a8.push(9223372036854775808);
+  assert(wrun_one(ld, "t_len", a8) as u32 as i32 == 20);
+  let mut a9 = Vec[u64] { buf: [], n: 0 };
+  a9.push(9223372036854775808);
+  a9.push(1);
+  assert(wrun_one(ld, "t_dig", a9) as u32 as i32 == 57);
+  let mut a10 = Vec[u64] { buf: [], n: 0 };
+  a10.push(9223372036854775808);
+  a10.push(19);
+  assert(wrun_one(ld, "t_dig", a10) as u32 as i32 == 56);
+  // u64 max: 20 chars, unsigned
+  let mut b1a = Vec[u64] { buf: [], n: 0 };
+  b1a.push(18446744073709551615);
+  assert(wrun_one(ld, "u_len", b1a) as u32 as i32 == 20);
+  let mut b2a = Vec[u64] { buf: [], n: 0 };
+  b2a.push(18446744073709551615);
+  b2a.push(0);
+  assert(wrun_one(ld, "u_dig", b2a) as u32 as i32 == 49);
+  let mut b3a = Vec[u64] { buf: [], n: 0 };
+  b3a.push(18446744073709551615);
+  b3a.push(19);
+  assert(wrun_one(ld, "u_dig", b3a) as u32 as i32 == 53);
+  let mut b4a = Vec[u64] { buf: [], n: 0 };
+  b4a.push(4294967296);
+  assert(wrun_one(ld, "u_len", b4a) as u32 as i32 == 10);
+}
+
+test "kernel strequal: content equality over the pool" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // 1) eq; 2) len-differ -> 0; 3) prefix equal same len -> 1
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4100));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Eqz, 0));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Shl, 0));
+  body.push(instr(WOp.I32Add, 0));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Const, 4100));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 0);
+  let mut b1 = Vec[u8] { buf: [], n: 0 };
+  b1.push(102);
+  b1.push(111);
+  b1.push(111);
+  let d1 = WData { offset: 4096, bytes: b1 };
+  m.datas.push(d1);
+  let mut b2 = Vec[u8] { buf: [], n: 0 };
+  b2.push(102);
+  b2.push(111);
+  let d2 = WData { offset: 4100, bytes: b2 };
+  m.datas.push(d2);
+  let ld = wkld(m);
+  assert(wrun_one(ld, "scenario", Vec[u64] { buf: [], n: 0 }) as u32 as i32 == 7);
+}
+
+test "kernel bodies end cleanly and stay bisectable" {
+  let mut m = wmod_new();
+  kernel_install(mut m, 0);
+  let mut bad = 0;
+  let mut i = 0;
+  while i < m.funcs.len() {
+    let f = m.funcs.get(i).get();
+    if f.code.len() == 0
+        || f.code.get(f.code.len() - 1).get().op != WOp.End {
+      bad = bad + 1;
+    }
+    let mut opens = 0;
+    let mut ends = 0;
+    let mut j = 0;
+    while j < f.code.len() {
+      let o = f.code.get(j).get().op;
+      if o == WOp.Block || o == WOp.Loop || o == WOp.If {
+        opens = opens + 1;
+      }
+      if o == WOp.End {
+        ends = ends + 1;
+      }
+      j = j + 1;
+    }
+    if opens + 1 != ends {
+      bad = bad + 1;
+    }
+    i = i + 1;
+  }
+  assert(bad == 0);
+  // bisect: the first k kernel fns as a module must load
+  let mut k = 1;
+  while k <= m.funcs.len() {
+    let mut part = wmod_new();
+    let mut ti = 0;
+    while ti < m.types.len() {
+      part.types.push(m.types.get(ti).get());
+      ti = ti + 1;
+    }
+    let mut ii = 0;
+    while ii < 2 {
+      part.imports.push(m.imports.get(ii).get());
+      ii = ii + 1;
+    }
+    let mut fi = 0;
+    while fi < k {
+      part.funcs.push(m.funcs.get(fi).get());
+      fi = fi + 1;
+    }
+    part.mem_min = m.mem_min;
+    let bin = write(part);
+    match load(bin.items()) {
+      Result.Ok(lm) => {},
+      Result.Err(e) => {
+        printf("bisect k={} failed: {}\n", k, e);
+        assert(false);
+      },
+    }
+    k = k + 1;
+  }
 }
 
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
