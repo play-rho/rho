@@ -349,8 +349,22 @@ fn build_release(mut f: KFn, ctx: KCtx) {
   k_v(mut f, WOp.If);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
-  // drop walker dispatch (walker_id = mem[p+8]; lands with the
-  // emitter waves — slice 1 installs no walkers)
+  // drop walker: walker_id = mem[p+8]; != 0 -> walkers[id](p) via
+  // call_indirect on table 0 (the lowering registers per-type
+  // walkers; id 0 = no managed fields; no walkers = no table)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalSet, 1);
+  if ctx.nwalkers > 0 {
+    k(mut f, WOp.LocalGet, 1);
+    k_v(mut f, WOp.If);
+    k(mut f, WOp.LocalGet, 0);
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.CallIndirect, ctx.walker_type as u64);
+    k_end(mut f);
+  }
   // if wrc == 0: free-list push (else linger for weak observation)
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Const, 4);

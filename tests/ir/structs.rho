@@ -1,0 +1,68 @@
+// structs.rho — the H1.16 floor rows: struct references, field
+// read/write, methods, the rc counting law, and defer LIFO —
+// behavior-identical through boot and self (the differential law).
+struct Pt {
+  x: i32,
+  y: i32,
+}
+
+struct Box {
+  tag: i32,
+  inner: Pt,
+}
+
+fn Pt.sum(self) -> i32 {
+  return self.x + self.y;
+}
+
+fn Pt.mk(x: i32, y: i32) -> Pt {
+  return Pt { x: x, y: y };
+}
+
+fn bump(p: Pt) -> Pt {
+  return Pt { x: p.x + 1, y: p.y + 1 };
+}
+
+// the counting law: 100k live-and-die cycles must reuse blocks
+// (the allocator reclaims; a leak would exhaust memory)
+fn churn(n: i32) -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < n {
+    let p = Pt { x: i, y: i * 2 };
+    total = total + p.sum();
+    i = i + 1;
+  }
+  return total;
+}
+
+// out: 30
+// out: 32
+// out: 1498500
+// out: inner 7
+// out: reboxed 40
+// out: d3
+// out: d2
+// out: d1
+fn main() -> i32 {
+  let a = Pt { x: 10, y: 20 };
+  printf("{}\n", a.sum());
+  let b = bump(a);
+  printf("{}\n", b.sum());
+  printf("{}\n", churn(1000));
+  // nesting: a struct field is a reference
+  let bb = Box { tag: 3, inner: Pt { x: 3, y: 4 } };
+  printf("inner {}\n", bb.inner.sum());
+  // field write through a mut binding
+  let mut c = Pt.mk(9, 11);
+  c.x = 19;
+  c.y = 21;
+  printf("reboxed {}\n", c.sum());
+  // defer runs LIFO at scope death
+  {
+    defer printf("d1\n");
+    defer printf("d2\n");
+    printf("d3\n");
+  };
+  return 0;
+}

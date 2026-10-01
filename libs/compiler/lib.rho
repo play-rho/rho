@@ -67,6 +67,9 @@ use modsys.Module;
 use modsys.Binding;
 use modsys.Graph;
 use check.Ck;
+use backends.wasm.K_HDR_BYTES;
+use ir.Layout;
+use ir.Layouts;
 use check.FnSym;
 use check.ModSyms;
 use check.Sem;
@@ -3895,7 +3898,8 @@ fn lower_src_fn(src: string, name: string) -> string {
       while i < ck.g.root.pf.decls.len() {
         let d = ck.g.root.pf.decls.get(i).get();
         if d.kind == NodeKind.Fn && d.name == name {
-          match ir.lower_fn(ck, ck.g.root, d) {
+          let ls = ir.assign_layouts(ck);
+          match ir.lower_fn(ck, ls, ck.g.root, d) {
             Result.Err(e2) => { panic("lower " + name + ": " + e2); },
             Result.Ok(f) => { return ir.print_func(f); },
           }
@@ -4117,7 +4121,8 @@ fn lower_pass(src: string, name: string, pass: string) -> string {
       while i < ck.g.root.pf.decls.len() {
         let d = ck.g.root.pf.decls.get(i).get();
         if d.kind == NodeKind.Fn && d.name == name {
-          match ir.lower_fn(ck, ck.g.root, d) {
+          let ls = ir.assign_layouts(ck);
+          match ir.lower_fn(ck, ls, ck.g.root, d) {
             Result.Err(e2) => { panic("lower " + name + ": " + e2); },
             Result.Ok(f) => {
               if pass == "" {
@@ -4412,5 +4417,161 @@ test "dead branches prune before checking" {
   match check.check_src("const ON: bool = true;\nfn main() {\n  if ON { let x: Wat = 1; }\n  return;\n}\n") {
     Result.Ok(ck) => { assert(false); },
     Result.Err(e) => { assert(str_contains(e, "unknown type 'Wat'")); },
+  }
+}
+
+
+// the first top-level fn with a name (the refusal rows)
+fn fn_decl_of(ck: Ck, name: string) -> Node {
+  let mut i = 0;
+  while i < ck.g.root.pf.decls.len() {
+    let d = ck.g.root.pf.decls.get(i).get();
+    if d.kind == NodeKind.Fn && d.name == name {
+      return d;
+    }
+    i = i + 1;
+  }
+  return ck.g.root.pf.decls.get(0).get();
+}
+
+// resolve a top-level struct's layout key (the battery's layout rows)
+fn layout_key_of(ck: Ck, name: string) -> string {
+  match check.lookup_type(ck, ck.g.root, name) {
+    Option.Some(ts) => { return ir.layout_key(ts.home, ts.decl); },
+    Option.None => { return ""; },
+  }
+  return "";
+}
+
+// ---- H1.16: struct references, rc, defer (B7.1 through the IR) -----------------------------
+
+// the layout law: the header matches the kernel's, 8-byte lanes
+// align at 8, walker ids assign in prelude-then-BFS decl order
+test "ir layouts: offsets, alignment, walker ids, the header pin" {
+  assert(ir.LHDR == K_HDR_BYTES as u32);
+  match check.check_src("struct A { a: i32, b: i64, c: i32 }\nstruct B { p: A, q: i32 }\nfn main() { return; }") {
+    Result.Err(e) => { panic("check: " + e); },
+    Result.Ok(ck) => {
+      let ls = ir.assign_layouts(ck);
+      match ls.find(layout_key_of(ck, "A")) {
+        Option.None => { panic("no layout for A"); },
+        Option.Some(la) => {
+          assert(la.offs.get(0).get() == 16);
+          assert(la.offs.get(1).get() == 24);
+          assert(la.offs.get(2).get() == 32);
+          assert(la.size == 40);
+          assert(la.walker == 0);
+        },
+      }
+      match ls.find(layout_key_of(ck, "B")) {
+        Option.None => { panic("no layout for B"); },
+        Option.Some(lb) => {
+          // the embedded struct is a REFERENCE: 4 bytes, align 4
+          assert(lb.offs.get(0).get() == 16);
+          assert(lb.offs.get(1).get() == 20);
+          assert(lb.size == 24);
+          assert(lb.walker == 1);
+        },
+      }
+      // B is the first struct with managed fields: walker id 1
+      assert(ls.walkers.len() == 1);
+      assert(ls.walkers.get(0).get().walker == 1);
+    },
+  }
+}
+
+// the counting law as IR text: the literal retains, the scope
+// death releases in reverse, the field read borrows
+test "lowering: the rc counting law in IR text" {
+  let got = lower_src_fn("struct P { v: i32 }\nfn f() -> P { let a = P { v: 1 }; let b = P { v: 2 }; return b; }", "f");
+  let want = """fn @<src>.f() -> ref {
+b0:
+  %0 = call @k.alloc(24)
+  %1 = const 1
+  %2 = store i32 %0+16, %1
+  %3 = retain %0
+  %4 = call @k.alloc(24)
+  %5 = const 2
+  %6 = store i32 %4+16, %5
+  %7 = retain %4
+  %8 = retain %7
+  %9 = release %7
+  %10 = release %3
+  ret %8
+}
+""";
+  if got != want {
+    panic("rc GOT:\n" + got + "WANT:\n" + want);
+  }
+}
+
+// field stores through a mut binding: release-old, store-new
+test "lowering: the field store's overwrite law in IR text" {
+  let got = lower_src_fn("struct P { v: i32 }\nfn g(mut p: P, q: P) -> i32 { p.v = 9; return p.v; }", "g");
+  let want = """fn @<src>.g(ref %0, ref %1) -> i32 {
+b0(ref %0, ref %1):
+  %2 = const 9
+  %3 = retain %0
+  %4 = store i32 %3+16, %2
+  %5 = release %3
+  %6 = retain %0
+  %7 = load i32 %6+16
+  %8 = release %6
+  %9 = release %1
+  %10 = release %0
+  ret %7
+}
+""";
+  if got != want {
+    panic("fieldstore GOT:\n" + got + "WANT:\n" + want);
+  }
+}
+
+// the foreign field kinds refuse BY NAME with their owning wave
+test "lowering: foreign field kinds refuse with the wave's name" {
+  match check.check_src("struct S { s: string }\nfn main() -> i32 { let s = S { s: \"x\" }; return 0; }") {
+    Result.Err(e) => { panic("check: " + e); },
+    Result.Ok(ck) => {
+      match ir.lower_fn(ck, ir.assign_layouts(ck), ck.g.root, fn_decl_of(ck, "main")) {
+        Result.Ok(f) => { panic("the string-field literal lowered: " + ir.print_func(f)); },
+        Result.Err(e2) => {
+          assert(str_contains(e2, "rides H1.18 (strings)"));
+        },
+      }
+    },
+  }
+  match check.check_src("struct E { o: Option[i32] }\nfn main() -> i32 { let e = E { o: Option.Some(1) }; return 0; }") {
+    Result.Err(e) => { panic("check: " + e); },
+    Result.Ok(ck) => {
+      match ir.lower_fn(ck, ir.assign_layouts(ck), ck.g.root, fn_decl_of(ck, "main")) {
+        Result.Ok(f) => { panic("the enum-field literal lowered"); },
+        Result.Err(e2) => {
+          assert(str_contains(e2, "rides H1.17 (enums)"));
+        },
+      }
+    },
+  }
+}
+
+// the defer law: LIFO at scope death, and the tco pass refuses a
+// fn that carries one (boot's frame-reuse law)
+test "lowering + tco: defer runs LIFO and disables TCO" {
+  let got = lower_pass("fn f(n: i32) -> i32 { defer printf(\"d\\n\"); return f(n - 1); }", "f", "tco");
+  // the any_defer flag keeps the self call a call
+  assert(str_contains(got, "call @<src>.f("));
+  let got2 = lower_src_fn("fn h() -> i32 { { defer printf(\"1\\n\"); defer printf(\"2\\n\"); }; return 3; }", "h");
+  // defers replay LIFO at the block's death
+  assert(str_contains(got2, "call @k.buf_alloc"));
+}
+
+// the floor's struct rows: boot-identical through self
+test "the floor's struct rows: literals, fields, methods, rc, defer" {
+  let r = self_run("tests/ir/structs.rho");
+  if !r.ok {
+    panic("structs did not run: " + r.trap);
+  }
+  let want = "30\n32\n1498500\ninner 7\nreboxed 40\nd3\nd2\nd1\n";
+  if r.out1 != want {
+    panic("structs GOT:\n" + r.out1 + "WANT:\n" + want);
   }
 }

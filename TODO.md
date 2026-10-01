@@ -1141,9 +1141,58 @@ Two 0.2.0 laws up front:
       desugaring). **The pipeline closes:** hello world through self
       (compile → own interpreter → run) behaves identically to boot;
       the floor starts and enters the gate.
-- [ ] **H1.16** Emitter II — references, rc, defer (B7.1 scope),
+- [x] **H1.16** Emitter II — references, rc, defer (B7.1 scope),
       through the IR; construct battery graded through both
       compilers; floor growth.
+      Landed 2026-10-02: struct references end to end through the
+      self pipeline. The layout pre-pass (ir/lay.rho — the file
+      renamed away from "Layout" so the module-vs-item ladder
+      can't shadow the type): header = the kernel's 16 bytes (the
+      battery pins LHDR == K_HDR_BYTES), 8-byte lanes align at 8,
+      struct-typed fields are 4-byte references (embedding never
+      inlines), size rounds to 8, walker ids assign prelude-then-
+      BFS decl order (id 0 = the table's dummy). The IR's Load/
+      Store carry static byte offsets (field access bakes the
+      layout offset); Retain/Release lower to the kernel rc glue;
+      k.release grew its walker dispatch (call_indirect on table
+      0, nwalkers-gated) and irgen emits the walker fns + the
+      dummy-headed elem segment. THE COUNTING LAW in the lowering:
+      every rc-typed expression owns exactly one count (a path/
+      field read retains; a literal's alloc self-retains; a call
+      result arrives with the callee's moved +1); consumers move
+      it (let slot, call argument, field store, return transfer)
+      or release it (discard); scope death runs defers LIFO then
+      the owned slots in reverse bind order; return/break/
+      continue EMIT the unwound scopes' effects without
+      destroying the emit-time binding state (boot's saved-
+      nscopes law — the paths that flow on still resolve through
+      the same binds); rebinds release the old +1 first; field
+      stores release-old-then-store-new with the receiver's read
+      as a temporary borrow. Methods lower as owner-qualified
+      plain calls (self binds the owner instance; T.f associated
+      calls take the args directly); ir_fn_name rides the owner.
+      The tco pass keeps the epilogue release run between the
+      self call and the ret and refuses any_defer fns (boot's
+      frame-reuse law). printf grew the minimal directive floor:
+      literal pieces through the builder tail, each bare {} slot
+      with an integer argument one k.print_i64/print_u64 call
+      (the directive grammar beyond {} rides H1.18). Foreign
+      field kinds refuse BY NAME: enums H1.17, strings/slices
+      H1.18, fn values H1.19, weak + generic instances H1.20.
+      Defect 30 found red-first (an interpreter bug boot's own
+      corpus could never hit): the fn-return and branch-value
+      transfers capped their keep buffers at 8 lanes — any enum
+      whose uniform slot row exceeded 8 (IrOp's widened Store row
+      = 9) silently dropped lanes and the caller parked garbage;
+      the buffers now size to the arity (tests/lang/
+      wide_enum_row_test.rho pins an 11-lane row; suites 122/122
+      in the three count places). Rider: the test runner shares
+      the load+check per block file (landed with H1.15's commit).
+      Floor: tests/ir/structs.rho — literals, field read/write,
+      methods, associated fns, 1000-iteration live-and-die churn
+      (the allocator reclaims), nested struct fields, defer LIFO
+      — byte-identical stdout through boot and self. White-box
+      133/133; selftest 1654; gate green.
 - [ ] **H1.17** Emitter III — enums & match (B7.2 scope), same laws.
 - [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same
       laws; format/accumulator battery in the floor, including the
@@ -1225,6 +1274,40 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-02 (H1.16 DONE — references, rc, defer through the IR;
+  defect 30): the counting law is the wave. Every rc-typed
+  expression owns exactly one count; consumers move or release
+  it; scope death runs defers LIFO then owned releases in reverse
+  bind order; divergence paths (return/break/continue) EMIT the
+  crossed scopes' effects but keep the binding state (boot's
+  saved-nscopes law — one emit-time walk among several CFG paths).
+  ir/lay.rho computes the layouts + walker ids; k.release
+  dispatches through the walker table (nwalkers-gated
+  call_indirect); irgen emits the dummy-headed elem segment.
+  Methods = owner-qualified calls with self bound to the owner
+  instance; T.f associated calls pass plain args. printf's minimal
+  directive floor: {} slots with integer args through
+  k.print_i64/print_u64 between builder pieces. Defect 30 (boot
+  interpreter): fn-return and branch transfers kept values in
+  fixed u64 keep[8] buffers — enum rows past 8 lanes dropped
+  silently (IrOp's widened Store row = 9 lanes); buffers now size
+  to the arity, pinned by an 11-lane row in the suites. Floor:
+  tests/ir/structs.rho boot-identical through self. White-box
+  133/133; selftest 1654; gate green.
+
+- 2026-10-02 (defect 30 — boot's interpreter dropped wide result
+  rows): wasm_run's function-return transfer and the br/br_if
+  value transfer both carried the kept values in fixed keep[8]
+  arrays with `k < 8` guards — an aggregate result row wider than
+  8 lanes (an enum's uniform slot row; H1.16's IrOp.Store
+  widened IrOp to 9) lost lane 9+ at every return, and the caller
+  parked garbage: a stack underflow at the last local.set. Found
+  via lldb (fn index → the -g wat name → fold_func) plus
+  RHO_CHECK_STACK after a minimal cross-boundary ctor repro; the
+  keep buffers now allocate to the arity. Red-first pinned by
+  tests/lang/wide_enum_row_test.rho (11-lane row through a fn
+  boundary + a match read).
+
 - 2026-10-01 (H1.15 — the wasm backend's lowering half; the
   pipeline CLOSES): backends/wasm/irgen.rho generates one WFunc
   per IrFunc into a kernel-installed WModule; driver.build_wasm
@@ -1253,7 +1336,10 @@ Two 0.2.0 laws up front:
   window: raw-register LocalGets bypassing the local map, and a
   br-depth formula counting closed wrappers (br $L = n - bi).
   White-box 127/127 (the suite grew past earlier truncated runs);
-  selftest 1654; gate green.
+  selftest 1654; gate green (the test-run graph cache landed in
+  the same commit: block cases share the parent's loaded+checked
+  graph, 127 blocks 311.8s → 68.6s — the H1.15 battery had
+  outgrown the gate's leg-2b cap).
 
 ## Status log
 

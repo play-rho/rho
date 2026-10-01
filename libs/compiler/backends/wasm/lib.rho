@@ -65,6 +65,7 @@ pub use model.WData;
 pub use model.WModule;
 use model.ExpKind;
 pub use model.wmod_new;
+pub use kernel_base.K_HDR_BYTES;
 use code;
 pub use code.read_code;
 pub use code.resolve_targets;

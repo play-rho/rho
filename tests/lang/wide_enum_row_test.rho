@@ -1,0 +1,33 @@
+// spec: spec.md §3 (the in-process interpreter executes what the
+// writer emits); pins defect 30: a fn's result row wider than 8
+// lanes (this enum's uniform row is 1 + 10 = 11 slots) crossed a
+// fn return through a fixed keep[8] in the interpreter — lane 9+
+// silently dropped and the caller parked garbage (a stack
+// underflow at the last park). The row now transfers whole.
+enum Wide {
+  Big(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32),
+  Empty,
+}
+
+fn mk(a: i32) -> Wide {
+  return Wide.Big(a, a + 1, a + 2, a + 3, a + 4, a + 5, a + 6, a + 7,
+                  a + 8, a + 9);
+}
+
+fn ninth(w: Wide) -> i32 {
+  match w {
+    Wide.Big(a, b, c, d, e, f, g, h, i, j) => { return i; },
+    Wide.Empty => { return -1; },
+  }
+  return -2;
+}
+
+// out: 9
+// out: 19
+fn main() -> i32 {
+  let w = mk(1);
+  printf("{}\n", ninth(w));
+  let w2 = mk(11);
+  printf("{}\n", ninth(w2));
+  return 0;
+}

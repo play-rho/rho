@@ -156,7 +156,9 @@ pub fn cmp_name(k: CmpKind) -> string {
 }
 
 // one instruction: %dst = op operands...; every op names its
-// operand Vals inline, so an Inst is (dst, op) and nothing else
+// operand Vals inline, so an Inst is (dst, op) and nothing else.
+// Load/Store carry a static byte offset (field access bakes the
+// layout offset; runtime addresses stay base pointers)
 pub enum IrOp {
   Const(Val),
   Bin(BinKind, Val, Val),
@@ -165,8 +167,8 @@ pub enum IrOp {
   Neg(Val),
   Not(Val),
   Call(string, Vec[Val]),
-  Load(IrTy, Val),
-  Store(IrTy, Val, Val),
+  Load(IrTy, Val, u32),
+  Store(IrTy, Val, Val, u32),
   Retain(Val),
   Release(Val),
 }
@@ -208,6 +210,10 @@ pub struct IrFunc {
   // every register's type, indexed by register number (block
   // params, instruction dsts — the backend's lane mapping)
   reg_tys: Vec[IrTy],
+  // true when the body lowered any defer: the tco pass refuses
+  // (boot's law — frame reuse would reorder the defer past the
+  // callee's return)
+  any_defer: bool,
 }
 
 pub fn func_new(name: string, ret: IrTy, ret_void: bool) -> IrFunc {
@@ -215,7 +221,8 @@ pub fn func_new(name: string, ret: IrTy, ret_void: bool) -> IrFunc {
                   ret: ret, ret_void: ret_void,
                   blocks: Vec[IrBlock] { buf: [], n: 0 },
                   next_reg: 0,
-                  reg_tys: Vec[IrTy] { buf: [], n: 0 } };
+                  reg_tys: Vec[IrTy] { buf: [], n: 0 },
+                  any_defer: false };
 }
 
 // allocate the next virtual register, recording its type

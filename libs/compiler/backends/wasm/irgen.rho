@@ -26,7 +26,10 @@ use model.WExport;
 use model.WData;
 use model.WModule;
 use model.WImport;
+use model.WElem;
 use model.ExpKind;
+use check.Ty;
+use parse.Node;
 use ops;
 use ops.WOp;
 use kernel_base;
@@ -37,6 +40,8 @@ use ir.IrParam;
 use ir.IrBlock;
 use kernel_core;
 use ir;
+use ir.Layouts;
+use ir.Layout;
 use ir.IrFunc;
 use ir.Inst;
 use ir.IrTy;
@@ -121,9 +126,11 @@ fn reg(mut g: Gen, name: string, idx: i32) {
   g.fidx.put(name, idx);
 }
 
-pub fn gen_module(mut funcs: Vec[IrFunc]) -> Result[WModule, string] {
+pub fn gen_module(mut funcs: Vec[IrFunc],
+                  ls: Layouts) -> Result[WModule, string] {
+  let nwalkers = ls.walkers.len() as i32;
   let mut m = model.wmod_new();
-  let kids = kernel_install(mut m, 0);
+  let kids = kernel_install(mut m, nwalkers);
   let mut g = Gen {
     m: m,
     ids: kids,
@@ -143,6 +150,27 @@ pub fn gen_module(mut funcs: Vec[IrFunc]) -> Result[WModule, string] {
   while ki < g.m.funcs.len() {
     reg(mut g, g.m.funcs.get(ki).get().name, base + ki);
     ki = ki + 1;
+  }
+  // the drop-walker table (k.release dispatches through slot id):
+  // a dummy at 0 (id 0 = no managed fields), then one fn per
+  // walker id — body: release each rc field of the layout
+  if nwalkers > 0 {
+    let dummy = gen_walker_dummy();
+    let mut widx = g.m.imports.len() + g.m.funcs.len();
+    g.m.funcs.push(dummy);
+    let mut seg = Vec[i32] { buf: [], n: 0 };
+    seg.push(widx);
+    let mut wi = 0;
+    while wi < nwalkers {
+      let wl = ls.walkers.get(wi).get();
+      let wf = gen_walker_fn(mut g, wl);
+      widx = g.m.imports.len() + g.m.funcs.len();
+      g.m.funcs.push(wf);
+      seg.push(widx);
+      wi = wi + 1;
+    }
+    g.m.table_min = 1 + nwalkers;
+    g.m.elems.push(WElem { offset: 0, funcs: seg });
   }
   // every IrFunc becomes a WFunc
   let mut fi = 0;
@@ -196,6 +224,45 @@ fn ends_with(s: string, suf: string) -> bool {
     i = i + 1;
   }
   return true;
+}
+
+// ---- the drop-walker fns (H1.16) ------------------------------------------------------------
+//
+// One fn per walker id over the kernel's walker type (i32) -> ():
+// release each rc field (string/slice/weak fields refuse in the
+// layout — their release kinds land with their waves).
+
+fn gen_walker_dummy() -> WFunc {
+  let mut code = Vec[WInstr] { buf: [], n: 0 };
+  code.push(instr(WOp.End, 0));
+  return WFunc { tyidx: 2,
+                 locals: Vec[ValT] { buf: [], n: 0 },
+                 code: code, name: "k.walk.0" };
+}
+
+fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
+  let mut code = Vec[WInstr] { buf: [], n: 0 };
+  // is the field rc? replay the layout's resolution
+  let mut fi = 0;
+  while fi < l.decl.fields.len() {
+    let ft = l.ftys.get(fi).get();
+    let off = l.offs.get(fi).get();
+    match ft {
+      Ty.App(nm, targs) => {
+        code.push(instr(WOp.LocalGet, 0));
+        code.push(instr(WOp.I32Const, off as u64));
+        code.push(instr(WOp.I32Add, 0));
+        code.push(instr(WOp.I32Load, 0));
+        code.push(instr(WOp.Call, g.ids.release as u64));
+      },
+      _ => {},
+    }
+    fi = fi + 1;
+  }
+  code.push(instr(WOp.End, 0));
+  return WFunc { tyidx: 2,
+                 locals: Vec[ValT] { buf: [], n: 0 },
+                 code: code, name: "k.walk." + l.key };
 }
 
 // ---- one function ---------------------------------------------------------------------------
@@ -523,33 +590,39 @@ fn gen_inst(mut g: Gen, ins: Inst) {
     IrOp.Call(name, args) => {
       gen_call(mut g, name, args, ins.dst);
     },
-    IrOp.Load(t, addr) => {
-      // runtime address, static offset 0 (the natural alignment)
+    IrOp.Load(t, addr, off) => {
+      // runtime address, static offset (the natural alignment)
       load_val(mut g, addr, t);
       match lane_of(t) {
-        ValT.I64 => { g.code.push(instr(WOp.I64Load, 0)); },
-        ValT.F32 => { g.code.push(instr(WOp.F32Load, 0)); },
-        ValT.F64 => { g.code.push(instr(WOp.F64Load, 0)); },
-        _ => { g.code.push(instr(WOp.I32Load, 0)); },
+        ValT.I64 => { g.code.push(instr(WOp.I64Load, off as u64)); },
+        ValT.F32 => { g.code.push(instr(WOp.F32Load, off as u64)); },
+        ValT.F64 => { g.code.push(instr(WOp.F64Load, off as u64)); },
+        _ => { g.code.push(instr(WOp.I32Load, off as u64)); },
       }
       let dli = g.locs.get(ins.dst as i32).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
-    IrOp.Store(t, addr, v) => {
+    IrOp.Store(t, addr, v, off) => {
       load_val(mut g, addr, t);
       load_val(mut g, v, t);
       match lane_of(t) {
-        ValT.I64 => { g.code.push(instr(WOp.I64Store, 0)); },
-        ValT.F32 => { g.code.push(instr(WOp.F32Store, 0)); },
-        ValT.F64 => { g.code.push(instr(WOp.F64Store, 0)); },
-        _ => { g.code.push(instr(WOp.I32Store, 0)); },
+        ValT.I64 => { g.code.push(instr(WOp.I64Store, off as u64)); },
+        ValT.F32 => { g.code.push(instr(WOp.F32Store, off as u64)); },
+        ValT.F64 => { g.code.push(instr(WOp.F64Store, off as u64)); },
+        _ => { g.code.push(instr(WOp.I32Store, off as u64)); },
       }
     },
-    IrOp.Retain(_) => {
-      g.err = "irgen: retain rides the reference battery (H1.16)";
+    IrOp.Retain(v) => {
+      // k.retain(p) -> p: the count bumps, the reference flows on
+      load_val(mut g, v, IrTy.Ref);
+      g.code.push(instr(WOp.Call, g.ids.retain as u64));
+      let dli = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.LocalSet, dli as u64));
     },
-    IrOp.Release(_) => {
-      g.err = "irgen: release rides the reference battery (H1.16)";
+    IrOp.Release(v) => {
+      // k.release(p): void — rc drops, the walker frees at 0
+      load_val(mut g, v, IrTy.Ref);
+      g.code.push(instr(WOp.Call, g.ids.release as u64));
     },
   }
 }

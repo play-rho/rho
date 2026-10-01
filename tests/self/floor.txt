@@ -10,3 +10,4 @@ tests/corpus/013_float_text_test.rho
 tests/corpus/020_control_test.rho
 tests/corpus/021_match_test.rho
 tests/corpus/030_structs_rc_test.rho
+tests/ir/structs.rho

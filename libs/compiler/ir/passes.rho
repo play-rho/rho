@@ -351,11 +351,11 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
       }
       return IrOp.Call(name, out);
     },
-    IrOp.Load(t, a) => {
-      return IrOp.Load(t, subst_val(a, sub));
+    IrOp.Load(t, a, off) => {
+      return IrOp.Load(t, subst_val(a, sub), off);
     },
-    IrOp.Store(t, a, v) => {
-      return IrOp.Store(t, subst_val(a, sub), subst_val(v, sub));
+    IrOp.Store(t, a, v, off) => {
+      return IrOp.Store(t, subst_val(a, sub), subst_val(v, sub), off);
     },
     IrOp.Retain(v) => {
       return IrOp.Retain(subst_val(v, sub));
@@ -559,8 +559,8 @@ fn op_uses(op: IrOp, r: u32) -> bool {
     IrOp.Neg(v) => { return val_uses(v, r); },
     IrOp.Not(v) => { return val_uses(v, r); },
     IrOp.Call(name, args) => { return vals_use(args, r); },
-    IrOp.Load(t, a) => { return val_uses(a, r); },
-    IrOp.Store(t, a, v) => { return val_uses(a, r) || val_uses(v, r); },
+    IrOp.Load(t, a, off) => { return val_uses(a, r); },
+    IrOp.Store(t, a, v, off) => { return val_uses(a, r) || val_uses(v, r); },
     IrOp.Retain(v) => { return val_uses(v, r); },
     IrOp.Release(v) => { return val_uses(v, r); },
     _ => { return false; },
@@ -581,11 +581,18 @@ fn term_uses(t: Term, r: u32) -> bool {
 }
 
 // the TCO pass, boot's exact scope: a SELF call as the block's
-// last instruction whose result flows straight to ret becomes a
-// branch to the entry block with the call's arguments. A void
-// self-call as the last instruction (dead dst) qualifies too.
+// last EFFECTFUL instruction whose result flows straight to ret
+// becomes a branch to the entry block with the call's arguments.
+// The lowering's epilogue (the scope-death releases) may trail
+// between the call and the ret — those survive the rewrite and
+// run before the jump, exactly boot's cleanup-then-rebind order.
+// A fn that lowered any defer refuses: frame reuse would reorder
+// the defer past the callee's return (boot's law).
 pub fn tco_func(f: IrFunc) -> IrFunc {
   let mut nf = f;
+  if nf.any_defer {
+    return nf;
+  }
   let mut bi = 0;
   while bi < nf.blocks.len() {
     let b = nf.blocks.get(bi).get();
@@ -593,24 +600,40 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
       bi = bi + 1;
       continue;
     }
-    let last = b.insts.get(b.insts.len() - 1).get();
+    // the trailing release run (the epilogue), then the call
+    let mut ci = b.insts.len() - 1;
+    while ci > 0 {
+      let probe = b.insts.get(ci).get();
+      let is_rel = match probe.op {
+        IrOp.Release(_) => { true },
+        _ => { false },
+      };
+      if !is_rel {
+        break;
+      }
+      ci = ci - 1;
+    }
+    let last = b.insts.get(ci).get();
     let mut tail: Option[Vec[Val]] = Option.None;
+    let mut call_idx = -1;
     match last.op {
       IrOp.Call(name, args) => {
         if name == nf.name && args.len() == nf.params.len() {
           // non-void: the ret carries the call's dst; void: the
-          // dst must be otherwise unused
-          // tail position: the block ends in ret, carrying the
-          // call's result (or, when void, not using it at all)
+          // dst must be otherwise unused (the release run reads
+          // other registers — the args' +1s moved at the call)
           match b.term {
             Term.Ret(v) => {
               if !nf.ret_void {
                 if val_uses(v, last.dst) {
                   tail = Option.Some(args);
+                  call_idx = ci;
                 }
               } else {
-                if !reg_used(nf, last.dst, bi as u32, b.insts.len() - 1) {
+                if !reg_used(nf, last.dst, bi as u32,
+                             b.insts.len() - 1) {
                   tail = Option.Some(args);
+                  call_idx = ci;
                 }
               }
             },
@@ -622,10 +645,16 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
     }
     match tail {
       Option.Some(args) => {
-        // drop the call, branch to the entry with the new row
+        // drop the call, keep the epilogue releases, branch to
+        // the entry with the new row
         let mut kept = Vec[Inst] { buf: [], n: 0 };
         let mut k = 0;
-        while k < b.insts.len() - 1 {
+        while k < call_idx {
+          kept.push(b.insts.get(k).get());
+          k = k + 1;
+        }
+        k = call_idx + 1;
+        while k < b.insts.len() {
           kept.push(b.insts.get(k).get());
           k = k + 1;
         }

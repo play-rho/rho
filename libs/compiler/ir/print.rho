@@ -83,12 +83,13 @@ fn op_text(op: IrOp) -> string {
     IrOp.Call(name, args) => {
       return "call @" + esc(name) + "(" + args_text(args) + ")";
     },
-    IrOp.Load(t, addr) => {
-      return "load " + ty_name(t) + " " + render_val(addr);
+    IrOp.Load(t, addr, off) => {
+      return "load " + ty_name(t) + " " + render_val(addr) + "+"
+             + format("{}", off as i64);
     },
-    IrOp.Store(t, addr, v) => {
-      return "store " + ty_name(t) + " " + render_val(addr) + ", "
-             + render_val(v);
+    IrOp.Store(t, addr, v, off) => {
+      return "store " + ty_name(t) + " " + render_val(addr) + "+"
+             + format("{}", off as i64) + ", " + render_val(v);
     },
     IrOp.Retain(v) => {
       return "retain " + render_val(v);

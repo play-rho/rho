@@ -920,11 +920,18 @@ static bool step(Exe *x) {
         if (depth >= f->nlabels) return false;
         usize li = f->nlabels - 1 - depth;
         u32 arity = f->labels[li].arity;
-        u64 keep[8];
-        for (u32 k = 0; k < arity && k < 8; k++)
+        // the branch's carried values may be an aggregate row of
+        // any width (an enum's uniform slot row) — keep is sized
+        // to the arity, never capped
+        u64 *keep = arity > 8
+                    ? arena_alloc(g_ar, sizeof(u64) * arity, 8)
+                    : NULL;
+        u64 inline_keep[8];
+        if (!keep) keep = inline_keep;
+        for (u32 k = 0; k < arity; k++)
             keep[k] = x->vs.vals[x->vs.top - arity + k];
         x->vs.top = f->base + f->labels[li].height;
-        for (u32 k = 0; k < arity && k < 8; k++) push(x, keep[k]);
+        for (u32 k = 0; k < arity; k++) push(x, keep[k]);
         f->pc = f->labels[li].pc;
         f->nlabels = li;   // the target re-opens itself (loop instr)
         return true;
@@ -1530,21 +1537,29 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
             if (getenv("RHO_CHECK_STACK"))
                 fprintf(stderr, "[ret] fn=%u top=%zu base=%zu nr=%zu\n",
                         done->func, x.vs.top, done->base, ALEN(rt->results));
-            u64 keep[8];
+            // a fn's result row may carry any width (an enum's
+            // uniform slot row — defect 30: the fixed keep[8]
+            // silently dropped lane 9 of IrOp's widened row)
             usize nr = ALEN(rt->results);
-            for (usize k = 0; k < nr && k < 8; k++)
+            u64 *keep = nr > 8
+                        ? arena_alloc(g_ar, sizeof(u64) * nr, 8)
+                        : NULL;
+            u64 inline_keep[8];
+            if (!keep) keep = inline_keep;
+            usize nr_kept = nr;
+            for (u32 k = 0; k < nr_kept; k++)
                 keep[k] = x.vs.vals[x.vs.top - nr + k];
             x.vs.top = done->base;
             x.nframes--;
             if (x.nframes == 0) {
-                for (usize k = 0; k < nr && k < 8; k++)
+                for (u32 k = 0; k < nr_kept; k++)
                     push(&x, keep[k]);
                 out->results = arena_alloc(g_ar, sizeof(u32) * 8, 16);
-                for (usize k = 0; k < nr && k < 8; k++)
+                for (u32 k = 0; k < nr_kept && k < 8; k++)
                     out->results[out->nresults++] = (u32)keep[k];
                 break;
             }
-            for (usize k = 0; k < nr && k < 8; k++)
+            for (u32 k = 0; k < nr_kept; k++)
                 push(&x, keep[k]);
         }
     }

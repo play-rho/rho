@@ -1,0 +1,215 @@
+// layout.rho — struct layouts for the lowering (H1.16, B7.1's law).
+// Every struct instance is one kernel block: [rc][wrc][walker_id]
+// [size] then the fields — the header is the kernel's K_HDR_BYTES
+// (16; the battery pins the two constants equal). Field offsets
+// follow boot's law: 8-byte alignment for i64/u64/f64 (and the
+// buffer lanes when they land), 4 for everything else, size
+// rounded up to 8. Struct-typed fields are REFERENCES (4 bytes) —
+// embedding never inlines, so no recursion can size-loop.
+//
+// Walker ids: prelude-then-BFS module order, decls in source
+// order, non-generic structs only (generic instances are H1.20's
+// monomorphization keying); id 0 means "no managed fields" and is
+// the table's dummy slot.
+use check;
+use check.Ck;
+use check.Ty;
+use check.same;
+use check.lookup_type;
+use check.TypeSym;
+use parse;
+use parse.Node;
+use parse.Field;
+use parse.ParsedFile;
+use parse.NodeKind;
+use modsys;
+use modsys.Module;
+use modsys.Graph;
+use std.collections.Vec;
+
+// the block header width — must equal the kernel's K_HDR_BYTES
+// (backends/wasm/kernel_base.rho); the white-box battery pins it
+pub const LHDR: u32 = 16;
+
+pub struct Layout {
+  // home.path + "." + decl.name (unique per graph)
+  key: string,
+  decl: Node,
+  home: Module,
+  // per-field byte offsets (the header included)
+  offs: Vec[u32],
+  // per-field types
+  ftys: Vec[Ty],
+  size: u32,
+  // 0 = no managed fields; else the walker-table id
+  walker: u32,
+}
+
+pub struct Layouts {
+  entries: Vec[Layout],
+  // the layouts that carry managed fields, in id order (id = i+1)
+  walkers: Vec[Layout],
+}
+
+pub fn new_layouts() -> Layouts {
+  return Layouts {
+    entries: Vec[Layout] { buf: [], n: 0 },
+    walkers: Vec[Layout] { buf: [], n: 0 },
+  };
+}
+
+// entries are references; find returns the live object
+pub fn Layouts.find(self: Layouts, key: string) -> Option[Layout] {
+  let mut i = 0;
+  while i < self.entries.len() {
+    if self.entries.get(i).get().key == key {
+      return Option.Some(self.entries.get(i).get());
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+
+pub fn layout_key(home: Module, decl: Node) -> string {
+  return home.path + "." + decl.name;
+}
+
+// the H1.16 field law: scalars, bools, floats, and struct refs.
+// Every other field kind refuses BY NAME (the wave that owns it):
+// enums H1.17, strings/slices H1.18, fn values H1.19, weak and
+// generic instances H1.20.
+fn field_refusal(t: Ty) -> string {
+  match t {
+    Ty.Str => { return "rides H1.18 (strings)"; },
+    Ty.Slice(els) => { return "rides H1.18 (slices)"; },
+    Ty.Fn(ps, rs) => { return "rides H1.19 (fn values)"; },
+    Ty.Weak(wt) => { return "rides H1.20 (weak)"; },
+    Ty.Var(vn) => { return "is a type variable here"; },
+    Ty.SelfT => { return "is a type variable here"; },
+    _ => { return ""; },
+  }
+  return "";
+}
+
+fn field_align(t: Ty) -> u32 {
+  match t {
+    Ty.I64 => { return 8; },
+    Ty.U64 => { return 8; },
+    Ty.F64 => { return 8; },
+    Ty.Str => { return 8; },
+    Ty.Slice(els) => { return 8; },
+    _ => { return 4; },
+  }
+  return 4;
+}
+
+fn field_size(t: Ty) -> u32 {
+  match t {
+    Ty.I64 | Ty.U64 | Ty.F64 => { return 8; },
+    _ => { return 4; },
+  }
+  return 4;
+}
+
+// compute (or return the cached) layout of a non-generic struct
+// decl in its home module; on refusal the message names the field
+// and the wave that owns it
+pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module,
+                 decl: Node) -> Result[Layout, string] {
+  let key = layout_key(home, decl);
+  match ls.find(key) {
+    Option.Some(hit) => { return Result.Ok(hit); },
+    Option.None => {},
+  }
+  if decl.kind != NodeKind.StructDecl {
+    return Result.Err("layout: '" + decl.name + "' is not a struct");
+  }
+  if decl.gparams.len() > 0 {
+    return Result.Err("layout: generic '" + decl.name
+                      + "' rides H1.20 (monomorphization)");
+  }
+  let mut offs = Vec[u32] { buf: [], n: 0 };
+  let mut ftys = Vec[Ty] { buf: [], n: 0 };
+  let mut walker: u32 = 0;
+  let mut off: u32 = LHDR;
+  let mut i = 0;
+  while i < decl.fields.len() {
+    let f = decl.fields.get(i).get();
+    let ft = f.ty;
+    let bad = field_refusal(ft);
+    if bad != "" {
+      return Result.Err("layout: the field '" + f.name + "' of '"
+                        + decl.name + "' " + bad);
+    }
+    let mut sz = field_size(ft);
+    match ft {
+      Ty.App(name, targs) => {
+        match lookup_type(ck, home, name) {
+          Option.Some(ts) => {
+            if ts.decl.kind != NodeKind.StructDecl {
+              return Result.Err("layout: the field '" + f.name
+                                + "' of '" + decl.name
+                                + "' rides H1.17 (enums)");
+            }
+            sz = 4;
+            walker = 1;
+          },
+          Option.None => {
+            return Result.Err("layout: the type of field '" + f.name
+                              + "' of '" + decl.name + "' resolves nowhere");
+          },
+        }
+      },
+      _ => {},
+    }
+    let a = field_align(ft);
+    off = (off + a - 1) / a * a;
+    offs.push(off);
+    ftys.push(ft);
+    off = off + sz;
+    i = i + 1;
+  }
+  let size = (off + 7) / 8 * 8;
+  let out = Layout { key: key, decl: decl, home: home,
+                     offs: offs, ftys: ftys, size: size,
+                     walker: walker };
+  ls.entries.push(out);
+  return Result.Ok(out);
+}
+
+// the pre-pass: every non-generic struct in prelude-then-BFS
+// module order, decls in source order. Layouts that carry managed
+// fields take walker ids (1..) in this order — the elem segment
+// and k.release dispatch rely on the alignment. A decl whose
+// fields this wave refuses gets no entry; its USE SITE refuses
+// with the same message when the lowering touches it.
+pub fn assign_layouts(ck: Ck) -> Layouts {
+  let mut ls = new_layouts();
+  let mut mi = -1;
+  while mi < ck.g.modules.len() as i32 {
+    let m = if mi < 0 { ck.prelude } else {
+      ck.g.modules.get(mi).get()
+    };
+    let mut di = 0;
+    while di < m.pf.decls.len() {
+      let d = m.pf.decls.get(di).get();
+      if d.kind == NodeKind.StructDecl && d.gparams.len() == 0 {
+        let _ = layout_of(ck, mut ls, m, d);
+      }
+      di = di + 1;
+    }
+    mi = mi + 1;
+  }
+  // assign walker ids in entry order (entries are references —
+  // the walkers vec and the table stay one object)
+  let mut ei = 0;
+  while ei < ls.entries.len() {
+    let mut e = ls.entries.get(ei).get();
+    if e.walker > 0 {
+      e.walker = ls.walkers.len() as u32 + 1;
+      ls.walkers.push(e);
+    }
+    ei = ei + 1;
+  }
+  return ls;
+}
