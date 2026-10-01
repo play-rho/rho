@@ -1,0 +1,2 @@
+# parked 2026-10-01: foreign draft found in libs/compiler mid-session
+# (a dump_ast perf probe over /tmp/rhotest/big.rho, not mine, not specd)

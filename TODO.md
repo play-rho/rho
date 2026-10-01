@@ -1017,14 +1017,31 @@ Two 0.2.0 laws up front:
       flips LANDED when H1.6-H1.9 all land). Scope note: scopes/
       locals and the call-typing overload law are H1.7's expression
       checker — the ladder here resolves module-level names.
-- [ ] **H1.7** `check` II — types (B4.2 scope), ported cases,
+- [x] **H1.7** `check` II — types (B4.2 scope), ported cases,
       `--dump-types` parity.
       Slices 1-3 landed 2026-10-01 (the B4.2 battery ports whole —
       literals/fit, same-type, as, §17 value laws, calls, methods/
       fields, variant ctors, the Eq/hash walks, make/Q-channel —
-      86/86 with the B4.3/B4.4 waves); the ROW stays open for its
-      exit criterion: --dump-types byte-parity (driver.dump_types
-      over whole-graph checking + the parity leg).
+      86/86 with the B4.3/B4.4 waves). Closed 2026-10-01 by the
+      parity leg: driver.dump_types (whole-graph check_all + the
+      node-pinned type map) is byte-identical with boot over the
+      std-free fixture sweep — tools/typarity.sh, gate leg 13
+      (77/77). The leg surfaced and fixed seven checker holes:
+      generic free-fn calls substituted their vars before unifying
+      (Pair[T,U] params erased to Err), impl methods never entered
+      the module fn tables (they only "resolved" inside unchecked
+      variadic args), trait-default members did not materialize
+      (clone with Self bound, appended to the impl's list, boot's
+      §4 law — clone_subst_node + ty_self_subst in check), method
+      receivers bound Ty.Err instead of the owner instance (fields
+      on self poisoned lets), bare pattern names never refined
+      against the scrutinee enum (Red|Blue read as binders), pattern
+      payloads rode the enum's raw T instead of the scrutinee's
+      instance, and module-qualified calls (m.f(args)) had no
+      resolution path. Plus the bare-ctor CALL fallback by consumer
+      with boot's "cannot infer the enum" diagnostic, and
+      pub use re-exports of parse.node/gparam (plain use kept for
+      the facade's own calls — pub use does not bind locally).
 - [x] **H1.8** `check` III — mut view, captures, `?`, match laws
       (B4.3 scope), ported cases.
       Landed 2026-10-01, two slices: (1) match/patterns/binders/
@@ -1175,6 +1192,43 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.7 DONE — the --dump-types parity leg, gate leg 13):
+  driver.dump_types renders the post-check type map (whole-graph
+  check_all; inferred types pinned on the nodes during checking;
+  consts stay <inferred> — boot's law) and tools/typarity.sh
+  byte-compares boot vs self over the std-free fixture sweep:
+  77/77 identical, now gate leg 13. The sweep was the first
+  whole-corpus pass through the self checker and surfaced seven
+  real holes, all fixed red-first with battery rows (white-box
+  95/95): (1) call_ty substituted a generic param's vars into Err
+  placeholders BEFORE unifying, so Pair[T,U]-typed args could never
+  bind T/U — unify against the gparamized param instead;
+  (2) impl methods never registered into the modules' fn tables —
+  they only appeared to work inside variadic printf args, which
+  ride unchecked; syms_of_module now registers them and the
+  materialized clones register like declared methods; (3) trait
+  defaults materialize per un-provided member (boot check.c's §4
+  law): deep clone with Self→receiver-instance substitution
+  (clone_subst_node/ty_self_subst — uniform field copy, per-
+  element vec copy, SelfT replaced in ty_ann/to/elem/texprs),
+  appended to the impl's method list so candidates, satisfaction,
+  and the dump all walk one list; generic impls push their targs
+  as method gparams and pin the bare receiver's instance;
+  (4) method receivers bound Ty.Err (bare self) — now the owner
+  instance with the owner's generics as free vars, and SelfT in
+  annotations/ret substitutes too; (5) bare pattern names refine
+  against the scrutinee enum (Red in Color position IS the unit
+  variant, rewritten to PatVariant; a payload variant refuses
+  with boot's message); (6) pattern payloads substitute the
+  scrutinee's instance (Some(v) binds v:i32, not the enum's raw
+  T); (7) module-qualified calls m.f(args) resolve through import
+  bindings (combined-path resolve in method_ty). Plus the
+  bare-variant ctor CALL fallback by consumer want, boot's
+  "cannot infer the enum for bare variant" diagnostic, and the
+  parse facade pub-uses node/gparam (pub use does NOT bind the
+  name locally — both forms live side by side, boot's law, tested
+  by hand). Gate green through leg 13.
 
 - 2026-10-01 (H1.10 DONE — comptime in the check package): const
   evaluation over a CVal enum — literals, cross-references (the

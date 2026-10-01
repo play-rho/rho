@@ -138,6 +138,27 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
       }
       overs.push(FnSym { f: d, home: m });
       ms.fns.put(d.name, overs);
+    } else if d.kind == NodeKind.ImplDecl {
+      // impl methods are ordinary methods of the target (the owner
+      // rides the node from the parse)
+      let mut k = 0;
+      while k < d.methods.len() {
+        let f = d.methods.get(k).get();
+        let mut overs = Vec[FnSym] { buf: [], n: 0 };
+        match ms.fns.get(f.name) {
+          Option.Some(existing) => {
+            let mut j = 0;
+            while j < existing.len() {
+              overs.push(existing.get(j).get());
+              j = j + 1;
+            }
+          },
+          Option.None => {},
+        }
+        overs.push(FnSym { f: f, home: m });
+        ms.fns.put(f.name, overs);
+        k = k + 1;
+      }
     } else if d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl
         || d.kind == NodeKind.TraitDecl {
       ms.types.put(d.name, TypeSym { decl: d, home: m });

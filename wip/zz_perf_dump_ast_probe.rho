@@ -1,0 +1,9 @@
+use driver;
+use std.io;
+fn main() -> i32 {
+  match io.read_file("/tmp/rhotest/big.rho") {
+    Result.Ok(text) => { printf("{}", driver.dump_ast("/tmp/rhotest/big.rho", text)); },
+    Result.Err(e) => { printf("read failed: {}\n", e); return 1; },
+  }
+  return 0;
+}

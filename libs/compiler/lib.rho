@@ -2166,6 +2166,97 @@ test "generics infer at the call site and check bounds" {
   }
 }
 
+// ---- H1.7's parity leg: the checker holes --dump-types surfaced -------------------------
+
+test "generic free fns unify struct args (vars bind before substitution)" {
+  match check.check_src("struct Pair[T, U] { first: T, second: U }\nfn swapped[T, U](p: Pair[T, U]) -> Pair[U, T] { return Pair[U, T] { first: p.second, second: p.first }; }\nfn main() { let p = Pair[i32, string] { first: 1, second: \"one\" }; let q = swapped(p); return; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "impl methods resolve as calls and defaults materialize" {
+  // an impl method through the dot syntax (a let-init, not a
+  // variadic printf arg — those ride unchecked)
+  match check.check_src("struct T { c: i32 }\nimpl Show for T { fn to_str(self) -> string { return \"x\"; } }\nfn render() -> string { let a = T { c: 1 }; let out = a.to_str(); return out; }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  // a trait default the impl omits: it materializes as a real method
+  match check.check_src("struct T { c: i32 }\ntrait L { fn lab(self) -> string { return \"g\"; } }\nimpl L for T { }\nfn render() -> string { let mut a = T { c: 1 }; let mut out = a.lab(); return out; }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  // a default materializes per target with Self substituted
+  match check.check_src("struct A { v: i32 }\nstruct B { w: i32 }\ntrait M { fn m(self) -> i32 { return selfSelfNever; } }\nimpl M for A { }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "unknown name")); },
+  }
+}
+
+test "method receivers bind the owner instance" {
+  // a bare self in an impl method types as the target (fields read)
+  match check.check_src("struct M { v: i32 }\nimpl Eq for M { fn eq(self, o: M) -> bool { let l = self.v % 2; let r = o.v % 2; return l == r; } }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  // a bare self in a top-level method
+  match check.check_src("struct N { v: i32 }\nfn N.scaled(self) -> i32 { return self.v; }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "bare variants refine by the scrutinee and the consumer" {
+  // or-pattern over bare unit variants: they are not binders
+  match check.check_src("enum Color { Red, Green, Blue }\nfn color_n(c: Color) -> i32 {\n  match c {\n    Red | Blue => { return 1; },\n    Green => { return 2; },\n  }\n}\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  // a bare payload variant in a pattern refuses
+  match check.check_src("enum E { A, B(i32) }\nfn f(e: E) -> i32 {\n  match e {\n    B => { return 0; },\n    A => { return 1; },\n  }\n}\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "carries a payload")); },
+  }
+  // a bare ctor CALL by the consumer (Some/Ok)
+  match check.check_src("fn double(v: i32) -> Option[i32] { if v == 0 { return None; } return Some(v * 2); }\nfn checked(v: i32) -> Result[i32, string] { if v < 0 { return Err(\"neg\"); } return Ok(v); }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+  // no consumer: the named diagnostic
+  match check.check_src("fn f() { let x = Some(3); return; }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => { assert(false); },
+    Result.Err(e) => {
+      assert(str_contains(e, "cannot infer the enum for bare variant 'Some'"));
+      assert(str_contains(e, "'Option.Some'"));
+    },
+  }
+}
+
+test "pattern payloads substitute the scrutinee's instance" {
+  match check.check_src("fn pick(o: Option[i32]) -> i32 {\n  match o {\n    Some(v) => { return v; },\n    None => { return 0; },\n  }\n}\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "module-qualified calls resolve through import bindings" {
+  match modsys.load("tests/self/checkfix/mqc/main.rho") {
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Ok(ck) => {
+          match check.check_all(ck) {
+            Result.Ok(done) => {},
+            Result.Err(e) => { assert(false); },
+          }
+        },
+        Result.Err(e) => { assert(false); },
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
 
 test "consts fold: literals, references, wrapping, content ==" {

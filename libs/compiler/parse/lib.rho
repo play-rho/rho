@@ -19,6 +19,8 @@ use pexpr.Field;
 use pexpr.VariantDef;
 use pexpr.node;
 use pexpr.gparam;
+pub use pexpr.node;
+pub use pexpr.gparam;
 use pexpr.is_expr;
 use pexpr.P;
 use pexpr.p_new;

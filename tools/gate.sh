@@ -18,6 +18,7 @@
 #        11 self parser --dump-ast byte-parity vs boot (H1.3)
 #        12 truncation fuzz: corpus truncations stay defined through
 #           boot run AND the self parser (defect 23's sweep)
+#        13 self checker --dump-types byte-parity vs boot (H1.7)
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -168,6 +169,12 @@ cap 300 ./tools/fuzzleg.sh > /tmp/gate-fuzz.log 2>&1 \
     || { tail -4 /tmp/gate-fuzz.log; fail "fuzzleg"; }
 tail -1 /tmp/gate-fuzz.log
 
+# ---- 13: self checker --dump-types byte-parity (H1.7) --------------------------------
+leg 13 "self checker --dump-types parity"
+cap 600 ./tools/typarity.sh > /tmp/gate-typarity.log 2>&1 \
+    || { tail -4 /tmp/gate-typarity.log; fail "typarity"; }
+tail -1 /tmp/gate-typarity.log
+
 echo
 echo "GATE GREEN: selftest + suites + self white-box + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity"

@@ -1,0 +1,5 @@
+use util;
+fn main() -> i32 {
+  let v = util.double(60);
+  return v;
+}
