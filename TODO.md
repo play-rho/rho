@@ -1130,7 +1130,7 @@ Two 0.2.0 laws up front:
       goldens. Lowering from checked AST decides rc insertion, defer
       LIFO, match lowering, closure boxes, monomorphization — here,
       once.
-- [ ] **H1.14** `ir/passes`: pipeline framework + constant folding
+- [x] **H1.14** `ir/passes`: pipeline framework + constant folding
       (under the pass-envelope law) + TCO as an IR pass (boot's
       scope) + concat-chain flattening as a named pass (envelope-law
       clean: no traps, rc-order unobservable); `--dump-ir` /
@@ -1224,6 +1224,33 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.14 — the ir pass family): ir/passes.rho with the
+  three named passes over IrFunc, the Pipeline reshaped from its
+  []u8 stub to the real domain (apply returns Result; an unknown
+  pass refuses honestly; default_pipeline = fold, tco, concat).
+  fold: one forward walk per block, substituting folded constants
+  into every later operand — bare Const materializations ride the
+  substitution too. The envelope law at the fold's door: a CONSTANT
+  zero divisor materializes the panic whatever the lhs is (the
+  block truncates at the trap and ends in trap "integer divide by
+  zero"); MIN/-1 division never folds (runtime-law ambiguous);
+  casts off untyped immediates never fold; narrow lanes wrap
+  sign/zero-extended back; shift counts mask to the LANE width
+  (boot's runtime law). tco: boot's exact scope — a SELF call as
+  the block's last instruction whose result flows straight to ret
+  becomes br b0(new row); relies on the new block law: block 0's
+  params mirror the fn params (the lowering records them). concat:
+  an outer k.strcat2 whose left operand is a single-use
+  strcat2/append result becomes k.append (capacity reuse); a left
+  with any other reader stays. Driver: dump_ir(path, after) runs
+  the pipeline through the named pass and prints every fn;
+  refusals print as named notes (the corpus sweep stays honest
+  about the lowered subset). tests/ir/fix1.rho is the committed
+  fixture (slice-2 surface). White-box 83/83: substitution chains,
+  the trap law, u8 wrapping, MIN/-1 non-fold, TCO positive and
+  negative, concat positive and shared-left negative, dump
+  determinism.
 
 - 2026-10-01 (H1.13 slice 2 — the lowering skeleton + defects
   28/29): libs/compiler/ir/lower.rho — lower_fn walks a checked

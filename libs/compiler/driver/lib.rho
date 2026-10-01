@@ -23,6 +23,7 @@ use parse.Field;
 use parse.VariantDef;
 use parse.ParsedFile;
 use check;
+use ir;
 use ty.Ty;
 use std.wasm;
 pub enum Verb {
@@ -1470,6 +1471,76 @@ fn dump_types_decl(out: string, n: Node) -> string {
     return o + "\n";
   }
   return out;
+}
+
+// --dump-ir: lower every fn of every module and print the SSA
+// text; after = the pass to stop at ("fold" prints post-fold) —
+// the debug verbs H1.14 owes. Refusals print as named notes so a
+// sweep over the corpus stays honest about the lowered subset.
+pub fn dump_ir(path: string, after: string) -> string {
+  match modsys.load(path) {
+    Result.Err(e) => { return "loaderror " + e; },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e) => { return "checkerror " + e; },
+        Result.Ok(ck0) => {
+          match check.check_all(ck0) {
+            Result.Err(e) => { return "checkerror " + e; },
+            Result.Ok(ck) => {
+              let mut out = "";
+              let mut mi = 0;
+              while mi < ck.g.modules.len() {
+                let m = ck.g.modules.get(mi).get();
+                let mut di = 0;
+                while di < m.pf.decls.len() {
+                  let d = m.pf.decls.get(di).get();
+                  if d.kind == NodeKind.Fn {
+                    match ir.lower_fn(ck, m, d) {
+                      Result.Err(e) => {
+                        out = out + "; " + m.path + "." + d.name
+                              + ": " + e + "\n";
+                      },
+                      Result.Ok(f) => {
+                        let mut cur = f;
+                        if after != "" {
+                          // run the pipeline THROUGH the named pass
+                          let mut pi = 0;
+                          let names = ir.pass_names();
+                          let mut stop = false;
+                          while pi < names.len() {
+                            let pn = names.get(pi).get();
+                            cur = match ir.run_pass(pn, cur) {
+                              Result.Ok(g2) => g2,
+                              Result.Err(e2) => {
+                                out = out + "; pass " + pn + ": "
+                                      + e2 + "\n";
+                                cur
+                              },
+                            };
+                            if pn == after {
+                              stop = true;
+                            }
+                            if stop {
+                              pi = names.len();
+                            }
+                            pi = pi + 1;
+                          }
+                        }
+                        out = out + ir.print_func(cur);
+                      },
+                    }
+                  }
+                  di = di + 1;
+                }
+                mi = mi + 1;
+              }
+              return out;
+            },
+          }
+        },
+      }
+    },
+  }
 }
 
 pub fn dump_types(path: string) -> string {

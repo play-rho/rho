@@ -28,6 +28,8 @@ use model.CmpKind;
 use model.IrOp;
 use model.Term;
 use model.IrFunc;
+use model.IrParam;
+use model.IrBlock;
 use model.func_new;
 use model.block_new;
 use check;
@@ -200,6 +202,10 @@ pub fn lower_fn(mut ck: Ck, m: Module, f: Node) -> Result[IrFunc, string] {
       Option.None => { t = Ty.Err; },
     }
     let r = lw.f.param(ir_ty(t));
+    // the block law: block 0's params mirror the fn params (a
+    // TCO branch to the entry feeds them the new row)
+    let bp = IrParam { reg: r, ty: ir_ty(t) };
+    lw.f.blocks.get(0).get().params.push(bp);
     lw.binds.push(Bind { name: pr.name, reg: r, ty: t });
     lw.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut });
     pi = pi + 1;

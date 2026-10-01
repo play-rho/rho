@@ -16,6 +16,7 @@ pub use model.Term;
 pub use model.IrParam;
 pub use model.IrBlock;
 pub use model.IrFunc;
+use model.IrFunc;
 pub use model.func_new;
 pub use model.block_new;
 pub use model.ty_name;
@@ -24,6 +25,7 @@ pub use model.cmp_name;
 use print;
 pub use print.print_func;
 use lower;
+use passes;
 pub use lower.lower_fn;
 pub use lower.ir_fn_name;
 pub use lower.ir_ty;
@@ -36,6 +38,15 @@ pub struct Pipeline {
 }
 pub fn pipeline_new() -> Pipeline {
   return Pipeline { passes: Vec[Pass] { buf: [], n: 0 } };
+}
+// the default pipeline (H1.14): fold, then TCO, then concat
+// flattening — the order boot's phases run in
+pub fn default_pipeline() -> Pipeline {
+  let mut p = pipeline_new();
+  p.add(Pass { name: "fold" });
+  p.add(Pass { name: "tco" });
+  p.add(Pass { name: "concat" });
+  return p;
 }
 pub fn Pipeline.add(mut self, p: Pass) {
   self.passes.push(p);
@@ -52,27 +63,26 @@ pub fn Pipeline.names(self) -> string {
   }
   return out;
 }
-// run the module through every pass in order — the pipeline IS
-// the list, nothing else
-pub fn run_pass(name: string, m: []u8) -> []u8 {
-  if name == "fold" {
-    return m;
-  }
-  if name == "tco" {
-    return m;
-  }
-  panic("unknown pass '" + name + "'");
-}
-pub fn Pipeline.apply(self, module: []u8) -> []u8 {
-  let mut m = module;
+// run the fn through every pass in order — the pipeline IS the
+// list, nothing else. A pass refusal rides Result.Err.
+pub fn Pipeline.apply(self, f: IrFunc) -> Result[IrFunc, string] {
+  let mut cur = f;
   let mut i = 0;
   while i < self.passes.len() {
     let p = self.passes.get(i).get();
-    m = run_pass(p.name, m);
+    cur = match passes.run_pass(p.name, cur) {
+      Result.Ok(g) => g,
+      Result.Err(e) => { return Result.Err(e); },
+    };
     i = i + 1;
   }
-  return m;
+  return Result.Ok(cur);
 }
 pub fn identity_pass(name: string) -> Pass {
   return Pass { name: name };
 }
+pub use passes.run_pass;
+pub use passes.fold_func;
+pub use passes.tco_func;
+pub use passes.concat_flat;
+pub use passes.pass_names;

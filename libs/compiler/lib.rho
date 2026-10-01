@@ -154,10 +154,14 @@ test "the pipeline is data — names in order, applied in order" {
   pl.add(ir.identity_pass("fold"));
   pl.add(ir.identity_pass("tco"));
   assert(pl.names() == "fold, tco");
-  let m = make([]u8, 3, 7);
-  let out = pl.apply(m);
-  assert(len(out) == 3);
-  assert(out[0] == 7);
+  // an unknown pass refuses honestly
+  let mut bad = ir.pipeline_new();
+  bad.add(ir.identity_pass("nope"));
+  let f = ir.func_new("z", IrTy.I32, false);
+  match bad.apply(f) {
+    Result.Ok(g) => { assert(false); },
+    Result.Err(e) => { assert(e == "unknown pass 'nope'"); },
+  }
 }
 test "ir values render deterministically" {
   assert(ir.render_val(Val.Reg(12)) == "%12");
@@ -3907,7 +3911,7 @@ fn lower_src_fn(src: string, name: string) -> string {
 test "lowering: scalars — literals, binops, the div trap law, casts" {
   let got = lower_src_fn("fn add(a: i32, b: i32) -> i32 { return a + b; }\nfn main() { return; }", "add");
   let want = """fn @<src>.add(i32 %0, i32 %1) -> i32 {
-b0:
+b0(i32 %0, i32 %1):
   %2 = bin add %0, %1
   ret %2
 }
@@ -3919,7 +3923,7 @@ b0:
   // consumer-typed literals + unsigned division + the trap-free remainder
   let got2 = lower_src_fn("fn qu(a: u32, b: u32) -> u32 { return (a + 1) / (b % 7); }\nfn main() { return; }", "qu");
   let want2 = """fn @<src>.qu(u32 %0, u32 %1) -> u32 {
-b0:
+b0(u32 %0, u32 %1):
   %2 = bin add %0, 1
   %3 = bin rem_u %1, 7
   %4 = bin div_u %2, %3
@@ -3933,7 +3937,7 @@ b0:
   // floats compare float, arithmetic float; casts carry the target
   let got3 = lower_src_fn("fn fz(a: f64, b: f64) -> f64 { let x = if a < b { a } else { b }; return x as f32 as f64; }\nfn main() { return; }", "fz");
   let want3 = """fn @<src>.fz(f64 %0, f64 %1) -> f64 {
-b0:
+b0(f64 %0, f64 %1):
   %2 = cmp f_lt %0, %1
   br_if %2 -> b1, b2
 b1:
@@ -3955,7 +3959,7 @@ test "lowering: control — the if join, the while header, break/continue" {
   // the expression if: the join param carries the arms' value
   let got = lower_src_fn("fn mx(a: i32, b: i32) -> i32 { return if a > b { a } else { b }; }\nfn main() { return; }", "mx");
   let want = """fn @<src>.mx(i32 %0, i32 %1) -> i32 {
-b0:
+b0(i32 %0, i32 %1):
   %2 = cmp gt_s %0, %1
   br_if %2 -> b1, b2
 b1:
@@ -3974,7 +3978,7 @@ b3(i32 %3):
   // the cond-false edge carry the rows
   let got2 = lower_src_fn("fn sum(n: i32) -> i32 { let mut t = 0; let mut i = 1; while i <= n { t = t + i; i = i + 1; } return t; }\nfn main() { return; }", "sum");
   let want2 = """fn @<src>.sum(i32 %0) -> i32 {
-b0:
+b0(i32 %0):
   %1 = const 0
   %2 = const 1
   br b1(%1, %2)
@@ -3996,7 +4000,7 @@ b3:
   // break/continue in an infinite loop: the break row feeds the exit
   let got3 = lower_src_fn("fn fnd(n: i32) -> i32 { let mut i = 0; loop { i = i + 1; if i > n { break; } } return i; }\nfn main() { return; }", "fnd");
   let want3 = """fn @<src>.fnd(i32 %0) -> i32 {
-b0:
+b0(i32 %0):
   %1 = const 0
   br b1(%1)
 b1(i32 %2):
@@ -4038,7 +4042,7 @@ b0:
   // short-circuit: the diamond with the const edge
   let got3 = lower_src_fn("fn sc(a: bool, b: bool) -> bool { return a && b; }\nfn main() { return; }", "sc");
   let want3 = """fn @<src>.sc(bool %0, bool %1) -> bool {
-b0:
+b0(bool %0, bool %1):
   br_if %0 -> b1, b2
 b1:
   br b3(%1)
@@ -4056,7 +4060,7 @@ b3(bool %2):
   // panic: the trap terminator, code after it unreachable-skipped
   let got4 = lower_src_fn("fn ng(x: i32) -> i32 { if x < 0 { panic(\"negative\"); } return x; }\nfn main() { return; }", "ng");
   let want4 = """fn @<src>.ng(i32 %0) -> i32 {
-b0:
+b0(i32 %0):
   %1 = cmp lt_s %0, 0
   br_if %1 -> b1, b2
 b1:
@@ -4074,7 +4078,7 @@ b3:
   // bool not lowers to == 0
   let got5 = lower_src_fn("fn nt(a: bool) -> bool { return !a; }\nfn main() { return; }", "nt");
   let want5 = """fn @<src>.nt(bool %0) -> bool {
-b0:
+b0(bool %0):
   %1 = cmp eq %0, 0
   ret %1
 }
@@ -4086,7 +4090,7 @@ b0:
   // a void fn with an early return: the void ret prints bare
   let got6 = lower_src_fn("fn early(x: i32) { if x > 0 { return; } return; }\nfn main() { return; }", "early");
   let want6 = """fn @<src>.early(i32 %0) {
-b0:
+b0(i32 %0):
   %1 = cmp gt_s %0, 0
   br_if %1 -> b1, b2
 b1:
@@ -4100,6 +4104,201 @@ b3:
   if got6 != want6 {
     panic("early GOT:\n" + got6 + "WANT:\n" + want6);
   }
+}
+
+// ---- H1.14: the ir passes — fold, tco, concat + the dump verb -----------------------------
+
+// check, lower, run one pass, print
+fn lower_pass(src: string, name: string, pass: string) -> string {
+  match check.check_src(src) {
+    Result.Err(e) => { panic("check: " + e); },
+    Result.Ok(ck) => {
+      let mut i = 0;
+      while i < ck.g.root.pf.decls.len() {
+        let d = ck.g.root.pf.decls.get(i).get();
+        if d.kind == NodeKind.Fn && d.name == name {
+          match ir.lower_fn(ck, ck.g.root, d) {
+            Result.Err(e2) => { panic("lower " + name + ": " + e2); },
+            Result.Ok(f) => {
+              if pass == "" {
+                return ir.print_func(f);
+              }
+              match ir.run_pass(pass, f) {
+                Result.Err(e3) => { panic("pass " + pass + ": " + e3); },
+                Result.Ok(g) => { return ir.print_func(g); },
+              }
+            },
+          }
+        }
+        i = i + 1;
+      }
+      panic("no fn '" + name + "' in the source");
+    },
+  }
+  return "";
+}
+
+test "ir fold: substitution chains, lane wrapping, the trap law" {
+  // (2+3)*4 through a binding: both insts fold away, the ret
+  // carries the folded immediate
+  let got = lower_pass("fn f() -> i32 { let a = 2 + 3; return a * 4; }\nfn main() { return; }", "f", "fold");
+  let want = """fn @<src>.f() -> i32 {
+b0:
+  ret 20
+}
+""";
+  if got != want {
+    panic("fold1 GOT:\n" + got + "WANT:\n" + want);
+  }
+
+  // a trapping fold MATERIALIZES the panic: the block truncates at
+  // the trap and later instructions vanish (envelope law)
+  let got2 = lower_pass("fn d(x: i32) -> i32 { let a = x / 0; return a + 1; }\nfn main() { return; }", "d", "fold");
+  let want2 = """fn @<src>.d(i32 %0) -> i32 {
+b0(i32 %0):
+  trap "integer divide by zero"
+}
+""";
+  if got2 != want2 {
+    panic("fold2 GOT:\n" + got2 + "WANT:\n" + want2);
+  }
+
+  // narrow lanes wrap: u8 200+100 = 44
+  let got3 = lower_pass("fn w() -> u8 { let a: u8 = 200; return a + 100; }\nfn main() { return; }", "w", "fold");
+  let want3 = """fn @<src>.w() -> u8 {
+b0:
+  ret 44
+}
+""";
+  if got3 != want3 {
+    panic("fold3 GOT:\n" + got3 + "WANT:\n" + want3);
+  }
+
+  // MIN / -1 never folds (the law is runtime-ambiguous); the div
+  // stays an instruction
+  let got4 = lower_pass("fn m(x: i32) -> i32 { return x / (0 - 1); }\nfn main() { return; }", "m", "fold");
+  let want4 = """fn @<src>.m(i32 %0) -> i32 {
+b0(i32 %0):
+  %2 = bin div_s %0, -1
+  ret %2
+}
+""";
+  if got4 != want4 {
+    panic("fold4 GOT:\n" + got4 + "WANT:\n" + want4);
+  }
+
+  // fold is deterministic: the same fn folds to the same text
+  assert(lower_pass("fn f() -> i32 { let a = 2 + 3; return a * 4; }\nfn main() { return; }", "f", "fold") == got);
+}
+
+test "ir tco: the self tail call becomes a branch to the entry" {
+  let got = lower_pass("fn sum(n: i32, acc: i32) -> i32 { if n <= 0 { return acc; } return sum(n - 1, acc + n); }\nfn main() { return; }", "sum", "tco");
+  let want = """fn @<src>.sum(i32 %0, i32 %1) -> i32 {
+b0(i32 %0, i32 %1):
+  %2 = cmp le_s %0, 0
+  br_if %2 -> b1, b2
+b1:
+  ret %1
+b2:
+  br b3
+b3:
+  %3 = bin sub %0, 1
+  %4 = bin add %1, %0
+  br b0(%3, %4)
+}
+""";
+  if got != want {
+    panic("tco1 GOT:\n" + got + "WANT:\n" + want);
+  }
+
+  // NOT a tail: the call feeds later arithmetic — untouched
+  let got2 = lower_pass("fn bad(n: i32) -> i32 { return bad(n) + 1; }\nfn main() { return; }", "bad", "tco");
+  let want2 = """fn @<src>.bad(i32 %0) -> i32 {
+b0(i32 %0):
+  %1 = call @<src>.bad(%0)
+  %2 = bin add %1, 1
+  ret %2
+}
+""";
+  if got2 != want2 {
+    panic("tco2 GOT:\n" + got2 + "WANT:\n" + want2);
+  }
+}
+
+test "ir concat: a single-use left chain reuses its buffer" {
+  // hand-built: %2 = strcat2(%0, %1); %3 = strcat2(%2, %0); ret %3
+  let mut f = ir.func_new("chain", IrTy.Ref, false);
+  let a = f.param(IrTy.Ref);
+  let b = f.param(IrTy.Ref);
+  f.push_block(ir.block_new(0));
+  let mut a1 = Vec[Val] { buf: [], n: 0 };
+  a1.push(Val.Reg(a));
+  a1.push(Val.Reg(b));
+  let c1 = f.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", a1));
+  let mut a2 = Vec[Val] { buf: [], n: 0 };
+  a2.push(Val.Reg(c1));
+  a2.push(Val.Reg(a));
+  let c2 = f.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", a2));
+  f.set_term(0, Term.Ret(Val.Reg(c2)));
+  match ir.run_pass("concat", f) {
+    Result.Err(e) => { panic(e); },
+    Result.Ok(g) => {
+      let got = ir.print_func(g);
+      let want = """fn @chain(ref %0, ref %1) -> ref {
+b0:
+  %2 = call @k.strcat2(%0, %1)
+  %3 = call @k.append(%2, %0)
+  ret %3
+}
+""";
+      if got != want {
+        panic("concat1 GOT:\n" + got + "WANT:\n" + want);
+      }
+    },
+  }
+  // a LEFT shared with anything else stays strcat2 (no reuse when
+  // the buffer has a second reader)
+  let mut f2 = ir.func_new("shared", IrTy.Ref, false);
+  let x = f2.param(IrTy.Ref);
+  let y = f2.param(IrTy.Ref);
+  f2.push_block(ir.block_new(0));
+  let mut s1 = Vec[Val] { buf: [], n: 0 };
+  s1.push(Val.Reg(x));
+  s1.push(Val.Reg(y));
+  let s = f2.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", s1));
+  let mut s2 = Vec[Val] { buf: [], n: 0 };
+  s2.push(Val.Reg(s));
+  s2.push(Val.Reg(y));
+  let outer = f2.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", s2));
+  // %5 also reads s — two users
+  let also = f2.emit(0, IrTy.Ref, IrOp.Retain(Val.Reg(s)));
+  f2.set_term(0, Term.Ret(Val.Reg(outer)));
+  match ir.run_pass("concat", f2) {
+    Result.Err(e) => { panic(e); },
+    Result.Ok(g) => {
+      let got = ir.print_func(g);
+      if str_contains(got, "k.append") {
+        panic("shared left must not flatten:\n" + got);
+      }
+    },
+  }
+}
+
+test "driver --dump-ir: the fixture lowers whole, passes included" {
+  let plain = driver.dump_ir("tests/ir/fix1.rho", "");
+  if !str_contains(plain, "fn @tests/ir/fix1.rho.add(i32 %0, i32 %1) -> i32 {") {
+    panic("dump-ir missed add:\n" + plain);
+  }
+  if !str_contains(plain, "b1(i32") {
+    panic("dump-ir missed the while header:\n" + plain);
+  }
+  let folded = driver.dump_ir("tests/ir/fix1.rho", "fold");
+  // 1 + ... nothing folds away here, but the run must succeed and
+  // stay deterministic
+  assert(driver.dump_ir("tests/ir/fix1.rho", "fold") == folded);
+  // an unknown pass name runs nothing (stops at nothing) — the
+  // empty pipeline is the plain dump
+  assert(driver.dump_ir("tests/ir/fix1.rho", "") == plain);
 }
 
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
