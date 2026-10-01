@@ -1193,7 +1193,58 @@ Two 0.2.0 laws up front:
       (the allocator reclaims), nested struct fields, defer LIFO
       — byte-identical stdout through boot and self. White-box
       133/133; selftest 1654; gate green.
-- [ ] **H1.17** Emitter III — enums & match (B7.2 scope), same laws.
+- [x] **H1.17** Emitter III — enums & match (B7.2 scope), same
+      laws.
+      Landed 2026-10-02: enums end to end through the self
+      pipeline. An enum value is a uniform slot row [tag: i32,
+      payload slots...] shaped by the widest variant (ir/lay.rho's
+      ELay table; lane unify i64 > f64 > i32 > f32 with bit-exact
+      parking both directions — boot's exact conversion pairing).
+      The row travels as ONE value: the base register spans nslots
+      adjacent vregs whose backend locals carry each slot's
+      unified lane (IrFunc.reg_lanes + ret_lanes; params, rets,
+      block params, and call args/Results all expand rows
+      slot-by-slot — wasm multi-value). Lowering: variant ctors
+      through every call shape (Enum.V(args), bare Variant(args)
+      by consumer want, named struct-form args, nested enum
+      sub-rows copied slot-by-slot, zeroed tails); match with
+      binders/wild/literal/nested-variant subpatterns, or-patterns
+      (one ok join param set, each alternative feeding its own
+      registers — the checker's same-names law), guards that
+      never close the dispatch, match as expression (row join
+      params), scalar scrutinees by literal patterns, and the
+      refutable last-arm fallthrough trapped (boot's
+      OP_UNREACHABLE). Enum ==/!= by the span law: tags first,
+      then the LIVE variant's payload slots in that variant's own
+      lanes (never the unified row); nested enum payloads recurse;
+      struct-ref payloads ride H1.20, strings H1.18. `e as i32`
+      reads the tag (the checker's as-matrix grew the enum row).
+      '?' through non-generic channels converts rows lane-exact
+      (generic Option/Result ride H1.20's monomorphization).
+      Rows are borrows in 0.1.0 — no counts move (boot's law).
+      THREE LATENT DEFECTS found red-first and fixed: (31) the
+      fold pass substituted per-block, deleting Consts whose
+      registers later blocks still read — now a def-block/
+      ext-used pre-pass keeps them materialized; (32) irgen's
+      tower put the trailing unreachable INSIDE the loop —
+      invalid wasm (the loop's fallthrough edge stays reachable;
+      lenient interpreters then misrun towers of 11+ blocks) —
+      it now sits after the loop and self-built modules validate
+      past the kernel templates; (33) statement if/match with
+      assignments inside arms lost the rebound register (boot
+      writes locals; the IR now carries assigned names through
+      the join as params, each arm snapshotting the entry state
+      so later arms never read earlier arms' rebinds). Defect
+      30's rho-side twin: run.rho's in-process interpreter still
+      kept branch/return transfers in fixed keep[8] buffers —
+      sized to the arity now (12-lane rows through fn returns
+      pinned in the floor). Floor: tests/ir/enums.rho — ctors,
+      guards, or-patterns, literal patterns, struct-form,
+      nested enums, mixed-lane bit-parking (f64-in-i64,
+      u8-in-i64), 12-lane rows, enum ==/!=, as i32, match as
+      expression, loop-carried reassignment — byte-identical
+      stdout through boot and self. White-box 137/137; suites
+      122/122; selftest 1654; gate green.
 - [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same
       laws; format/accumulator battery in the floor, including the
       loop-accumulate idiom `s = s + piece` at scale.
@@ -1273,6 +1324,22 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-02 (H1.17 DONE — enums & match through the IR; defects
+  31/32/33): the row is the value. ELay shapes [tag, payload...]
+  with unified lanes; reg_lanes/ret_lanes carry per-slot lanes
+  into the backend (wasm multi-value params/results); ctor/match/
+  span-eq/as-i32/'?' per boot's B7.2 laws; or-patterns join one
+  binder set. Or-pattern ok-joins take params by the FIRST
+  alternative's binders, each alternative feeding its own temps
+  as branch args. Defects: (31) fold's per-block substitution
+  starved later blocks of their Consts; (32) the tower's trailing
+  unreachable sat inside the loop (invalid wasm, misrun towers);
+  (33) arm-assigned names lost their rebinds at if/match joins
+  (now carried as join params with per-arm entry snapshots).
+  Also: run.rho's keeps sized to arity (defect 30's rho twin).
+  Floor tests/ir/enums.rho boot-identical through self; white-box
+  137/137; suites 122/122; selftest 1654; gate green.
 
 - 2026-10-02 (H1.16 DONE — references, rc, defer through the IR;
   defect 30): the counting law is the wave. Every rc-typed

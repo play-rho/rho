@@ -718,15 +718,18 @@ fn step(mut x: Exe) -> i32 {
       let li = f.nl - 1 - depth;
       let lab = f.labels.get(li).get();
       let arity = lab.arity;
-      let mut keep = make([]u64, 8, 0);
+      // the branch's carried values may be an aggregate row of any
+      // width (an enum's uniform slot row) — keep sizes to the
+      // arity, never capped (defect 30's law, now on this host too)
+      let mut keep = make([]u64, arity, 0);
       let mut k = 0;
-      while k < arity && k < 8 {
+      while k < arity {
         keep[k] = x.vs.get(x.top - arity + k).get();
         k = k + 1;
       }
       x.top = f.base + lab.height;
       k = 0;
-      while k < arity && k < 8 {
+      while k < arity {
         push(mut x, keep[k]);
         k = k + 1;
       }
@@ -1498,15 +1501,18 @@ fn step(mut x: Exe) -> i32 {
       let li = f.nl - 1 - depth;
       let lab = f.labels.get(li).get();
       let arity = lab.arity;
-      let mut keep = make([]u64, 8, 0);
+      // the branch's carried values may be an aggregate row of any
+      // width (an enum's uniform slot row) — keep sizes to the
+      // arity, never capped (defect 30's law, now on this host too)
+      let mut keep = make([]u64, arity, 0);
       let mut k = 0;
-      while k < arity && k < 8 {
+      while k < arity {
         keep[k] = x.vs.get(x.top - arity + k).get();
         k = k + 1;
       }
       x.top = f.base + lab.height;
       k = 0;
-      while k < arity && k < 8 {
+      while k < arity {
         push(mut x, keep[k]);
         k = k + 1;
       }
@@ -1745,9 +1751,11 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
       let done = x.frames.get(x.nframes - 1).get();
       let rty = x.m.types.get(x.m.funcs.get(done.func - nimp).get().tyidx).get();
       let nr = rty.results.len();
-      let mut keep = make([]u64, 8, 0);
+      // a fn's result row may carry any width — keep sizes to nr,
+      // never capped (defect 30's law, now on this host too)
+      let mut keep = make([]u64, nr, 0);
       let mut k2 = 0;
-      while k2 < nr && k2 < 8 {
+      while k2 < nr {
         keep[k2] = x.vs.get(x.top - nr + k2).get();
         k2 = k2 + 1;
       }
@@ -1755,14 +1763,14 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
       x.nframes = x.nframes - 1;
       if x.nframes == 0 {
         k2 = 0;
-        while k2 < nr && k2 < 8 {
+        while k2 < nr {
           out.results.push(keep[k2]);
           k2 = k2 + 1;
         }
         break;
       }
       k2 = 0;
-      while k2 < nr && k2 < 8 {
+      while k2 < nr {
         push(mut x, keep[k2]);
         k2 = k2 + 1;
       }

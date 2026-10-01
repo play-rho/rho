@@ -37,6 +37,7 @@ use parse;
 use modsys;
 use comptime;
 use ir;
+use ir.assign_es;
 use backends;
 use driver;
 use fmt;
@@ -3899,7 +3900,8 @@ fn lower_src_fn(src: string, name: string) -> string {
         let d = ck.g.root.pf.decls.get(i).get();
         if d.kind == NodeKind.Fn && d.name == name {
           let ls = ir.assign_layouts(ck);
-          match ir.lower_fn(ck, ls, ck.g.root, d) {
+          let es = ir.assign_es(ck);
+          match ir.lower_fn(ck, ls, es, ck.g.root, d) {
             Result.Err(e2) => { panic("lower " + name + ": " + e2); },
             Result.Ok(f) => { return ir.print_func(f); },
           }
@@ -4122,7 +4124,8 @@ fn lower_pass(src: string, name: string, pass: string) -> string {
         let d = ck.g.root.pf.decls.get(i).get();
         if d.kind == NodeKind.Fn && d.name == name {
           let ls = ir.assign_layouts(ck);
-          match ir.lower_fn(ck, ls, ck.g.root, d) {
+          let es = ir.assign_es(ck);
+          match ir.lower_fn(ck, ls, es, ck.g.root, d) {
             Result.Err(e2) => { panic("lower " + name + ": " + e2); },
             Result.Ok(f) => {
               if pass == "" {
@@ -4527,12 +4530,168 @@ b0(ref %0, ref %1):
   }
 }
 
+// H1.17 — enums & match: the row ctor, the dispatch, the span-eq,
+// the tag read, or-patterns, and the wave's refusals
+test "lowering: enum rows — ctor parking and the match dispatch" {
+  let got = lower_src_fn("enum Maybe { Nothing, Just(i32) }\nfn f(v: i32) -> Maybe { if v > 0 { return Maybe.Just(v * 2); } return Maybe.Nothing; }", "f");
+  let want = """fn @<src>.f(i32 %0) -> enum2 {
+b0(i32 %0):
+  %1 = cmp gt_s %0, 0
+  br_if %1 -> b1, b2
+b1:
+  %4 = slot_set 0 %2[0], 1
+  %5 = bin mul %0, 2
+  %6 = slot_set 0 %2[1], %5
+  ret %2
+b2:
+  br b3
+b3:
+  %9 = slot_set 0 %7[0], 0
+  %10 = const 0
+  %11 = slot_set 0 %7[1], %10
+  ret %7
+}
+""";
+  if got != want {
+    panic("enumrow GOT:\n" + got + "WANT:\n" + want);
+  }
+}
+
+test "lowering: the span-eq law and the as-i32 tag read" {
+  let got = lower_src_fn("enum Op { A(i32), B(i32) }\nfn g(a: Op, b: Op) -> i32 { if a == b { return a as i32; } return -1; }", "g");
+  let want = """fn @<src>.g(enum2 %0, enum2 %2) -> i32 {
+b0(enum2 %0, enum2 %2):
+  %4 = slot_get 0 %0[0]
+  %5 = slot_get 0 %2[0]
+  %6 = cmp eq %4, %5
+  br_if %6 -> b2, b1
+b1:
+  %8 = const 0
+  br b3(%8)
+b2:
+  %9 = slot_get 0 %0[0]
+  %10 = cmp eq %9, 0
+  br_if %10 -> b4, b5
+b3(bool %7):
+  br_if %7 -> b8, b9
+b4:
+  %11 = slot_get 0 %0[1]
+  %12 = slot_get 0 %2[1]
+  %13 = cmp eq %11, %12
+  br b3(%13)
+b5:
+  %14 = slot_get 0 %0[0]
+  %15 = cmp eq %14, 1
+  br_if %15 -> b6, b7
+b6:
+  %16 = slot_get 0 %0[1]
+  %17 = slot_get 0 %2[1]
+  %18 = cmp eq %16, %17
+  br b3(%18)
+b7:
+  unreachable
+b8:
+  %19 = tag_of %0
+  ret %19
+b9:
+  br b10
+b10:
+  %20 = neg 1
+  ret %20
+}
+""";
+  if got != want {
+    panic("spaneq GOT:\n" + got + "WANT:\n" + want);
+  }
+}
+
+test "lowering: or-patterns bind one name set through the ok join" {
+  let got = lower_src_fn("enum Sh { C(i64), R(i64, i64) }\nfn h(s: Sh) -> i64 { match s { Sh.R(w, x) | Sh.R(x, w) if w * x > 100 => { return w * x; }, Sh.R(w, x) => { return w + x; }, Sh.C(r) => { return r; }, } return 0; }", "h");
+  let want = """fn @<src>.h(enum3 %0) -> i64 {
+b0(enum3 %0):
+  br b1
+b1:
+  %5 = slot_get 0 %0[0]
+  %6 = cmp eq %5, 1
+  br_if %6 -> b8, b7
+b2:
+  %16 = slot_get 0 %0[0]
+  %17 = cmp eq %16, 1
+  br_if %17 -> b11, b3
+b3:
+  %21 = slot_get 0 %0[0]
+  %22 = cmp eq %21, 0
+  br_if %22 -> b12, b5
+b4:
+  ret 0
+b5:
+  trap "match: unreachable fallthrough"
+b6(i64 %3, i64 %4):
+  %13 = bin mul %3, %4
+  %14 = cmp gt_s %13, 100
+  br_if %14 -> b10, b2
+b7:
+  %9 = slot_get 0 %0[0]
+  %10 = cmp eq %9, 1
+  br_if %10 -> b9, b2
+b8:
+  %7 = slot_get 1 %0[1]
+  %8 = slot_get 1 %0[2]
+  br b6(%7, %8)
+b9:
+  %11 = slot_get 1 %0[1]
+  %12 = slot_get 1 %0[2]
+  br b6(%12, %11)
+b10:
+  %15 = bin mul %3, %4
+  ret %15
+b11:
+  %18 = slot_get 1 %0[1]
+  %19 = slot_get 1 %0[2]
+  %20 = bin add %18, %19
+  ret %20
+b12:
+  %23 = slot_get 1 %0[1]
+  ret %23
+}
+""";
+  if got != want {
+    panic("orpat GOT:\n" + got + "WANT:\n" + want);
+  }
+}
+
+// the enum wave's foreign payloads refuse BY NAME
+test "lowering: enum payload kinds refuse with the wave's name" {
+  match check.check_src("enum E { S(string) }\nfn main() -> i32 { let e = E.S(\"x\"); return 0; }") {
+    Result.Err(e) => { panic("check: " + e); },
+    Result.Ok(ck) => {
+      match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
+        Result.Ok(f) => { panic("the string-payload ctor lowered"); },
+        Result.Err(e2) => {
+          assert(str_contains(e2, "string payloads ride H1.18"));
+        },
+      }
+    },
+  }
+  match check.check_src("struct B { b: i32 }\nenum E { R(B) }\nfn main() -> i32 { let a = E.R(B { b: 1 }); let c = E.R(B { b: 1 }); if a == c { return 1; } return 0; }") {
+    Result.Err(e) => { panic("check3: " + e); },
+    Result.Ok(ck) => {
+      match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
+        Result.Ok(f) => { panic("the struct-payload == lowered"); },
+        Result.Err(e2) => {
+          assert(str_contains(e2, "ride H1.20"));
+        },
+      }
+    },
+  }
+}
+
 // the foreign field kinds refuse BY NAME with their owning wave
 test "lowering: foreign field kinds refuse with the wave's name" {
   match check.check_src("struct S { s: string }\nfn main() -> i32 { let s = S { s: \"x\" }; return 0; }") {
     Result.Err(e) => { panic("check: " + e); },
     Result.Ok(ck) => {
-      match ir.lower_fn(ck, ir.assign_layouts(ck), ck.g.root, fn_decl_of(ck, "main")) {
+      match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
         Result.Ok(f) => { panic("the string-field literal lowered: " + ir.print_func(f)); },
         Result.Err(e2) => {
           assert(str_contains(e2, "rides H1.18 (strings)"));
@@ -4543,10 +4702,10 @@ test "lowering: foreign field kinds refuse with the wave's name" {
   match check.check_src("struct E { o: Option[i32] }\nfn main() -> i32 { let e = E { o: Option.Some(1) }; return 0; }") {
     Result.Err(e) => { panic("check: " + e); },
     Result.Ok(ck) => {
-      match ir.lower_fn(ck, ir.assign_layouts(ck), ck.g.root, fn_decl_of(ck, "main")) {
+      match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
         Result.Ok(f) => { panic("the enum-field literal lowered"); },
         Result.Err(e2) => {
-          assert(str_contains(e2, "rides H1.17 (enums)"));
+          assert(str_contains(e2, "rides H1.20 (value receivers)"));
         },
       }
     },

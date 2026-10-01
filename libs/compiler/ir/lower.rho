@@ -31,6 +31,8 @@ use model.IrFunc;
 use model.IrParam;
 use model.IrBlock;
 use model.func_new;
+use model.lane_count;
+use model.lane_k;
 use model.block_new;
 use check;
 use check.Ck;
@@ -53,6 +55,10 @@ use lay;
 use lay.Layouts;
 use lay.Layout;
 use lay.assign_layouts;
+use lay.ELay;
+use lay.elayout_of;
+use lay.new_es;
+use lay.assign_es;
 use modsys;
 use modsys.Module;
 use parse;
@@ -61,10 +67,42 @@ use parse.NodeKind;
 use parse.GParam;
 use parse.ParsedFile;
 use parse.Param;
+use parse.VariantDef;
 use parse.Field;
 use std.collections.Vec;
 
 // ---- Ty → IrTy ---------------------------------------------------------------------------
+
+// the ELay of a Ty at this site: Some for a non-generic enum (the
+// row shape), None for every scalar/struct-ref kind. Generic
+// instances refuse BY WAVE (H1.20's monomorphization).
+pub fn elay_of_ty(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty)
+                  -> Result[Option[ELay], string] {
+  match t {
+    Ty.App(name, args) => {
+      if len(args) > 0 {
+        return Result.Err("generic '" + name
+                          + "' rides H1.20 (monomorphization)");
+      }
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
+              Result.Ok(e) => { return Result.Ok(Option.Some(e)); },
+              Result.Err(msg) => { return Result.Err(msg); },
+            }
+          }
+          return Result.Ok(Option.None);
+        },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
+      }
+    },
+    _ => { return Result.Ok(Option.None); },
+  }
+  return Result.Ok(Option.None);
+}
 
 pub fn ir_ty(t: Ty) -> IrTy {
   match t {
@@ -180,12 +218,15 @@ pub struct Lower {
   nscopes: i32,
   // the graph's struct layouts (walker ids + field offsets)
   ls: Layouts,
+  // the graph's precomputed enum row layouts
+  es: Vec[ELay],
   err: string,
 }
 
 // ---- the entry ---------------------------------------------------------------------------
 
-pub fn lower_fn(mut ck: Ck, ls: Layouts, m: Module, f: Node) -> Result[IrFunc, string] {
+pub fn lower_fn(mut ck: Ck, ls: Layouts, es: Vec[ELay],
+                m: Module, f: Node) -> Result[IrFunc, string] {
   ck.cur_mod = m;
   ck.labels = Vec[string] { buf: [], n: 0 };
   ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
@@ -203,9 +244,21 @@ pub fn lower_fn(mut ck: Ck, ls: Layouts, m: Module, f: Node) -> Result[IrFunc, s
   }
   ck.cur_ret = ret_t;
   let void_ret = same(ret_t, Ty.Unit);
+  // the fn's ret lane: an enum ret is a ROW (n adjacent slots —
+  // irgen maps the params and ret through the same law)
+  let ret_e = match elay_of_ty(ck, ls, mut es, ret_t) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      return Result.Err("lower " + m.path + "." + f.name + ": " + msg);
+    },
+  };
+  let ret_lane = match ret_e {
+    Option.Some(e) => { IrTy.EnumAs(e.nslots) },
+    Option.None => { ir_ty(ret_t) },
+  };
   let mut lw = Lower {
     ck: ck,
-    f: func_new(ir_fn_name(m, f), ir_ty(ret_t), void_ret),
+    f: func_new(ir_fn_name(m, f), ret_lane, void_ret),
     cur: 0,
     dead: false,
     binds: Vec[Bind] { buf: [], n: 0 },
@@ -215,8 +268,13 @@ pub fn lower_fn(mut ck: Ck, ls: Layouts, m: Module, f: Node) -> Result[IrFunc, s
     scopes: Vec[LScope] { buf: [], n: 0 },
     nscopes: 0,
     ls: ls,
+    es: es,
     err: "",
   };
+  match ret_e {
+    Option.Some(e) => { lw.f.set_ret_lanes(e.lanes); },
+    Option.None => {},
+  }
   // the params live in the fn's own scope (blanked at the end,
   // exactly fn_check's pop); the fn scope dies at every exit —
   // the params arrive with the caller's moved +1 (the counting
@@ -244,12 +302,33 @@ pub fn lower_fn(mut ck: Ck, ls: Layouts, m: Module, f: Node) -> Result[IrFunc, s
         }
       },
     }
-    let r = lw.f.param(ir_ty(t));
-    // the block law: block 0's params mirror the fn params (a
-    // TCO branch to the entry feeds them the new row)
-    let bp = IrParam { reg: r, ty: ir_ty(t) };
-    lw.f.blocks.get(0).get().params.push(bp);
-    lw.binds.push(Bind { name: pr.name, reg: r, ty: t });
+    // an enum-typed param is a ROW of adjacent registers (one
+    // param carrying the base; the slot lanes ride the layout)
+    let pe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+      Result.Ok(o) => o,
+      Result.Err(msg) => {
+        return Result.Err("lower " + m.path + "." + f.name + ": "
+                          + msg);
+      },
+    };
+    match pe {
+      Option.Some(el) => {
+        let pt = IrTy.EnumAs(el.nslots);
+        let r = lw.f.param_row(pt, el.lanes);
+        // the block law: block 0's params mirror the fn params (a
+        // TCO branch to the entry feeds them the new row) — the
+        // SAME registers, so the wasm fn params' locals are the
+        // entry's slots
+        lw.f.blocks.get(0).get().params.push(IrParam { reg: r, ty: pt });
+        lw.binds.push(Bind { name: pr.name, reg: r, ty: t });
+      },
+      Option.None => {
+        let r = lw.f.param(ir_ty(t));
+        let bp = IrParam { reg: r, ty: ir_ty(t) };
+        lw.f.blocks.get(0).get().params.push(bp);
+        lw.binds.push(Bind { name: pr.name, reg: r, ty: t });
+      },
+    }
     lw.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut });
     pi = pi + 1;
   }
@@ -636,7 +715,7 @@ fn low_stmt(mut lw: Lower, s: Node) {
     return;
   }
   if k == NodeKind.Match {
-    lw.err = "lowering: match rides slice 4 (enums)";
+    let _ = low_match(mut lw, s, Option.None);
     return;
   }
   if k == NodeKind.Defer {
@@ -778,6 +857,83 @@ fn low_field_store(mut lw: Lower, s: Node) {
 
 // ---- if -----------------------------------------------------------------------------------
 
+// the names ASSIGNED inside arms that bind right now: boot writes
+// locals, so an assign inside an arm survives the join by itself;
+// the IR carries each through a join param instead
+fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
+  let mut all = Vec[string] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < bodies.len() {
+    collect_assigned(mut all, bodies.get(i).get());
+    i = i + 1;
+  }
+  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut j = 0;
+  while j < all.len() {
+    let nm = all.get(j).get();
+    match lookup_bind(lw, nm) {
+      Option.Some(b) => {
+        if b.name != "" {
+          out.push(nm);
+        }
+      },
+      Option.None => {},
+    }
+    j = j + 1;
+  }
+  return out;
+}
+
+// one join param per carried name (rows for enums), regs returned
+fn carry_params(mut lw: Lower, join: u32, carried: Vec[string])
+                -> Vec[u32] {
+  let mut regs = Vec[u32] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < carried.len() {
+    let nm = carried.get(i).get();
+    match lookup_bind(lw, nm) {
+      Option.Some(b) => {
+        match elay_of_ty(lw.ck, lw.ls, mut lw.es, b.ty) {
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return regs;
+          },
+          Result.Ok(ce) => {
+            match ce {
+              Option.Some(el) => {
+                let pr = lw.f.block_param_row(join,
+                  IrTy.EnumAs(el.nslots), el.lanes);
+                regs.push(pr);
+              },
+              Option.None => {
+                let pr = lw.f.block_param(join, ir_ty(b.ty));
+                regs.push(pr);
+              },
+            }
+          },
+        }
+      },
+      Option.None => { regs.push(0); },
+    }
+    i = i + 1;
+  }
+  return regs;
+}
+
+// the carried names' current registers as branch args
+fn carry_args(lw: Lower, carried: Vec[string]) -> Vec[Val] {
+  let mut out = Vec[Val] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < carried.len() {
+    match lookup_bind(lw, carried.get(i).get()) {
+      Option.Some(b) => { out.push(Val.Reg(b.reg)); },
+      Option.None => { out.push(Val.I64(0)); },
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
 // an if in statement position (want None: arms' tails discarded)
 // or expression position (a join block param carries the value —
 // the returned Val). Arms that die (return/panic/break) simply
@@ -791,10 +947,39 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
   let then_b = new_block(mut lw);
   let else_b = new_block(mut lw);
   let join = new_block(mut lw);
+  // names assigned inside the arms ride the join (boot's locals)
+  let mut abodies = Vec[Node] { buf: [], n: 0 };
+  abodies.push(s.then_blk.get());
+  match s.else_blk {
+    Option.Some(eb0) => { abodies.push(eb0); },
+    Option.None => {},
+  }
+  let carried = carried_names2(lw, abodies);
+  let cpregs = carry_params(mut lw, join, carried);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
   let mut vreg: Option[u32] = Option.None;
   match want {
     Option.Some(w) => {
-      vreg = Option.Some(lw.f.block_param(join, ir_ty(w)));
+      // an enum-valued if joins through a ROW param
+      match elay_of_ty(lw.ck, lw.ls, mut lw.es, w) {
+        Result.Err(msg) => {
+          lw.err = "lowering: " + msg;
+          return Val.I64(0);
+        },
+        Result.Ok(we) => {
+          match we {
+            Option.Some(wel) => {
+              vreg = Option.Some(lw.f.block_param_row(
+                join, IrTy.EnumAs(wel.nslots), wel.lanes));
+            },
+            Option.None => {
+              vreg = Option.Some(lw.f.block_param(join, ir_ty(w)));
+            },
+          }
+        },
+      }
     },
     Option.None => {},
   }
@@ -804,17 +989,34 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
   // then arm
   lw.cur = then_b;
   lw.dead = false;
-  let then_dead = low_arm(mut lw, s.then_blk.get(), want, join, vreg);
-  // else arm (a missing else falls straight to the join)
+  let then_dead = low_arm(mut lw, s.then_blk.get(), want, join, vreg,
+                          carried);
+  // else arm (a missing else falls straight to the join with the
+  // names as they were)
   lw.cur = else_b;
   lw.dead = false;
   let else_dead = match s.else_blk {
-    Option.Some(eb) => low_arm(mut lw, eb, want, join, vreg),
+    Option.Some(eb) => low_arm(mut lw, eb, want, join, vreg, carried),
     Option.None => {
-      lw.f.set_term(else_b, Term.Br(join, Vec[Val] { buf: [], n: 0 }));
+      let mut eargs = Vec[Val] { buf: [], n: 0 };
+      let mut ci = 0;
+      while ci < carried.len() {
+        match lookup_bind(lw, carried.get(ci).get()) {
+          Option.Some(b) => { eargs.push(Val.Reg(b.reg)); },
+          Option.None => { eargs.push(Val.I64(0)); },
+        }
+        ci = ci + 1;
+      }
+      lw.f.set_term(else_b, Term.Br(join, eargs));
       false
     },
   };
+  // the carried names become the join's params
+  let mut ci2 = 0;
+  while ci2 < carried.len() {
+    rebind(mut lw, carried.get(ci2).get(), cpregs.get(ci2).get());
+    ci2 = ci2 + 1;
+  }
   if then_dead && else_dead {
     // the join is unreachable; its param is never fed and the
     // value is never used (the definite-exit law owns this shape)
@@ -833,14 +1035,20 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
 // lower one arm's block-or-expr; when it lives, branch to the join
 // (with the value when the if is an expression). Returns deadness.
 fn low_arm(mut lw: Lower, body: Node, want: Option[Ty],
-           join: u32, vreg: Option[u32]) -> bool {
+           join: u32, vreg: Option[u32],
+           carried: Vec[string]) -> bool {
   let floor = lw.binds.len();
   let outer = lw.floor;
   lw.floor = floor;
+  // the carried names' entry registers: arms lower in sequence
+  // and a rebind mutates the SHARED bind — later arms must still
+  // see the entry state (their path never ran the earlier arm)
+  let saved = carry_args(lw, carried);
   let v = low_block_value(mut lw, body, want);
   let ended = lw.dead;
   let bad = lw.err != "";
   if !bad && !ended {
+    let mut args = Vec[Val] { buf: [], n: 0 };
     match vreg {
       Option.Some(_) => {
         let t = match want {
@@ -848,14 +1056,20 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty],
           Option.None => Ty.Bool,
         };
         let r = materialize(mut lw, v, ir_ty(t));
-        let mut args = Vec[Val] { buf: [], n: 0 };
         args.push(Val.Reg(r));
-        lw.f.set_term(lw.cur, Term.Br(join, args));
       },
-      Option.None => {
-        lw.f.set_term(lw.cur, Term.Br(join, Vec[Val] { buf: [], n: 0 }));
-      },
+      Option.None => {},
     }
+    // the carried names' current registers follow the value
+    let mut ci = 0;
+    while ci < carried.len() {
+      match lookup_bind(lw, carried.get(ci).get()) {
+        Option.Some(b) => { args.push(Val.Reg(b.reg)); },
+        Option.None => { args.push(Val.I64(0)); },
+      }
+      ci = ci + 1;
+    }
+    lw.f.set_term(lw.cur, Term.Br(join, args));
     lw.dead = true;
   }
   let mut j = floor;
@@ -864,6 +1078,15 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty],
     j = j + 1;
   }
   lw.floor = outer;
+  // restore the entry state for the arms that follow
+  let mut si = 0;
+  while si < carried.len() {
+    match saved.get(si).get() {
+      Val.Reg(sr) => { rebind(mut lw, carried.get(si).get(), sr); },
+      _ => {},
+    }
+    si = si + 1;
+  }
   if bad {
     return true;
   }
@@ -1000,10 +1223,33 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
     let name = carried.get(bi).get();
     match lookup_bind(lw, name) {
       Option.Some(b) => {
-        let hp = lw.f.block_param(header, ir_ty(b.ty));
-        rebind(mut lw, name, hp);
-        let ep = lw.f.block_param(exit, ir_ty(b.ty));
-        exit_regs.push(ep);
+        // an enum-typed carried var rides as a ROW param
+        let ce = match elay_of_ty(lw.ck, lw.ls, mut lw.es, b.ty) {
+          Result.Ok(o) => o,
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return LoopCtx { header: header, exit: exit,
+                             carried: Vec[string] { buf: [], n: 0 },
+                             exit_regs: Vec[u32] { buf: [], n: 0 },
+                             label: label, scope_idx: -1 };
+          },
+        };
+        match ce {
+          Option.Some(el) => {
+            let hp = lw.f.block_param_row(header,
+              IrTy.EnumAs(el.nslots), el.lanes);
+            rebind(mut lw, name, hp);
+            let ep = lw.f.block_param_row(exit,
+              IrTy.EnumAs(el.nslots), el.lanes);
+            exit_regs.push(ep);
+          },
+          Option.None => {
+            let hp = lw.f.block_param(header, ir_ty(b.ty));
+            rebind(mut lw, name, hp);
+            let ep = lw.f.block_param(exit, ir_ty(b.ty));
+            exit_regs.push(ep);
+          },
+        }
       },
       Option.None => {},
     }
@@ -1150,7 +1396,7 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     return low_block_value(mut lw, e, want);
   }
   if k == NodeKind.Path {
-    return low_path(mut lw, e);
+    return low_path(mut lw, e, want);
   }
   if k == NodeKind.Binary {
     return low_binary(mut lw, e, want);
@@ -1176,6 +1422,12 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if k == NodeKind.Method {
     return low_method(mut lw, e, want);
   }
+  if k == NodeKind.Match {
+    return low_match(mut lw, e, want);
+  }
+  if k == NodeKind.Q {
+    return low_q(mut lw, e, want);
+  }
   if k == NodeKind.Panic {
     // the divergence: trap and die (the message is the string
     // literal expression — panic's argument is always literal)
@@ -1199,7 +1451,7 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // a name: a local's register (an rc-typed read retains — every
 // rc expression value owns one count), a folded const, or a
 // refusal
-fn low_path(mut lw: Lower, e: Node) -> Val {
+fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let name = e.segs.get(e.segs.len() - 1).get();
   if e.segs.len() == 1 {
     match lookup_bind(lw, name) {
@@ -1218,11 +1470,26 @@ fn low_path(mut lw: Lower, e: Node) -> Val {
       Option.Some(v) => { return cval_of(v); },
       Option.None => {},
     }
+    // a BARE unit variant by consumer want (Nothing, Red): the
+    // checker resolved it through inference — the want carries
+    // the enum
+    match bare_ctor_enum(mut lw, name, want) {
+      Option.Some(el) => {
+        let mut nargs = Vec[Node] { buf: [], n: 0 };
+        return low_variant_ctor(mut lw, el.decl, el, name,
+                                nargs, empty_names());
+      },
+      Option.None => {},
+    }
     lw.err = "lowering: '" + name + "' is not a local or a const here";
     return Val.I64(0);
   }
   lw.err = "lowering: qualified paths ride slice 4 (monomorphization)";
   return Val.I64(0);
+}
+
+fn empty_names() -> Vec[string] {
+  return Vec[string] { buf: [], n: 0 };
 }
 
 fn cval_of(v: CVal) -> Val {
@@ -1306,6 +1573,24 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     if lw.ck.err != "" {
       lw.err = "lowering: " + lw.ck.err;
       return Val.I64(0);
+    }
+  }
+  // enums: == / != by the span law (tag first, then the LIVE
+  // variant's payload slots in that variant's own lanes)
+  if op == "==" || op == "!=" {
+    match elay_of_ty(lw.ck, lw.ls, mut lw.es, ot) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return Val.I64(0);
+      },
+      Result.Ok(oe) => {
+        match oe {
+          Option.Some(el) => {
+            return low_enum_eq(mut lw, e, el, op == "!=");
+          },
+          Option.None => {},
+        }
+      },
     }
   }
   let l = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
@@ -1500,6 +1785,36 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
+  // an enum operand casts by TAG (the i32 slot; the payload
+  // stays parked)
+  match elay_of_ty(lw.ck, lw.ls, mut lw.es, st) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(oe) => {
+      match oe {
+        Option.Some(el) => {
+          let v = low_expr(mut lw, e.expr1.get(), Option.Some(st));
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
+          match v {
+            Val.Reg(b) => {
+              let tag = lw.f.emit(lw.cur, IrTy.I32,
+                                  IrOp.TagOf(Val.Reg(b)));
+              return Val.Reg(tag);
+            },
+            _ => {
+              lw.err = "lowering: 'as' on an enum needs a row value";
+              return Val.I64(0);
+            },
+          }
+        },
+        Option.None => {},
+      }
+    },
+  }
   let v = low_expr(mut lw, e.expr1.get(), Option.Some(st));
   if lw.err != "" || lw.dead {
     return Val.I64(0);
@@ -1544,7 +1859,7 @@ fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
         Option.Some(ts) => {
           if ts.decl.kind != NodeKind.StructDecl {
             return Result.Err("type '" + name
-                              + "' rides H1.17 (enums)");
+                              + "' rides H1.20 (value receivers)");
           }
           return lay.layout_of(lw.ck, mut lw.ls, ts.home, ts.decl);
         },
@@ -1622,6 +1937,30 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // p.f: the receiver borrow loads the field (retaining it when
 // rc); the receiver's own +1 was a temporary borrow
 fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  // Enum.Unit through the dotted shape: the receiver names an
+  // enum type and the field a unit variant — build the row (the
+  // checker's variant sem; boot's emit_unit_variant)
+  let recv0 = e.lhs.get();
+  if recv0.kind == NodeKind.Path && recv0.segs.len() == 1 {
+    let ename = recv0.segs.get(0).get();
+    match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
+      Option.Some(ts) => {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          match elay_for(mut lw, Ty.App(ename, ls_empty())) {
+            Result.Ok(el) => {
+              if variant_index_of(el.decl, e.name) >= 0 {
+                let mut nargs = Vec[Node] { buf: [], n: 0 };
+                return low_variant_ctor(mut lw, ts.decl, el, e.name,
+                                        nargs, empty_names());
+              }
+            },
+            Result.Err(_) => {},
+          }
+        }
+      },
+      Option.None => {},
+    }
+  }
   let rt = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
   if lw.ck.err != "" {
     lw.err = "lowering: " + lw.ck.err;
@@ -1685,8 +2024,17 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
       Option.Some(ts) => {
         if ts.decl.kind == NodeKind.EnumDecl {
-          lw.err = "lowering: variant ctors ride H1.17 (enums)";
-          return Val.I64(0);
+          // Enum.Variant(payload): the ctor through the method shape
+          match elay_for(mut lw, Ty.App(ename, ls_empty())) {
+            Result.Ok(el) => {
+              return low_variant_ctor(mut lw, ts.decl, el, e.name,
+                                      e.args, e.arg_names);
+            },
+            Result.Err(msg) => {
+              lw.err = "lowering: " + msg;
+              return Val.I64(0);
+            },
+          }
         }
         owner = ename;
         assoc = true;
@@ -1815,12 +2163,1237 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                            IrOp.Call(ir_name, args)));
 }
 
+
+// ---- enums & match (H1.17) ------------------------------------------------------------------
+//
+// An enum value is a uniform slot row [tag: i32, payload slots...]
+// shaped by the widest variant (the ELay table); the row travels
+// as ONE value — the base register — and spans nslots adjacent
+// registers whose backend locals carry each slot's unified lane.
+// Rows are borrows in 0.1.0: no counts move (payload rc ownership
+// is the parked walker-engine work, boot's law).
+
+// the ELay of a Ty that must be an enum (the row shape)
+fn elay_for(mut lw: Lower, t: Ty) -> Result[ELay, string] {
+  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(o) => {
+      match o {
+        Option.Some(e) => { return Result.Ok(e); },
+        Option.None => { return Result.Err("type is not an enum"); },
+      }
+    },
+    Result.Err(msg) => { return Result.Err(msg); },
+  }
+  return Result.Err("type is not an enum");
+}
+
+// elay_of_ty with the error folded away (refusals read as
+// not-an-enum; the strict errors flow through the other callers)
+fn elay_opt(mut lw: Lower, t: Ty) -> Option[ELay] {
+  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(o) => { return o; },
+    Result.Err(msg3) => { return Option.None; },
+  }
+  return Option.None;
+}
+
+// the IrTy of a row-lane int (0 i32 / 1 i64 / 2 f32 / 3 f64)
+fn ty_of_lane(k: u32) -> IrTy {
+  if k == 1 { return IrTy.I64; }
+  if k == 2 { return IrTy.F32; }
+  if k == 3 { return IrTy.F64; }
+  return IrTy.I32;
+}
+
+fn variant_index_of(decl: Node, vname: string) -> i32 {
+  let mut i = 0;
+  while i < decl.variants.len() {
+    if decl.variants.get(i).get().name == vname {
+      return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+// a payload ty's slot span: nested enums their full row, every
+// other kind one slot (the layout's own law)
+fn span_of(mut lw: Lower, t: Ty) -> u32 {
+  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(Option.Some(sub)) => { return sub.nslots; },
+    _ => { return 1; },
+  }
+  return 1;
+}
+
+// copy n slots between rows with lane conversion on every hop
+// (SlotGet converts out of the source lane, SlotSet into the
+// target lane — bit-exact parking both directions)
+fn copy_row(mut lw: Lower, src: u32, slanes: Vec[u32], soff: u32,
+            dst: u32, dlans: Vec[u32], doff: u32, n: u32) {
+  let mut q: u32 = 0;
+  while q < n {
+    let kf = slanes.get((soff + q) as i32).get();
+    let kt = dlans.get((doff + q) as i32).get();
+    let gv = lw.f.emit(lw.cur, ty_of_lane(kf),
+      IrOp.SlotGet(kf, Val.Reg(src), soff + q));
+    let _ = lw.f.emit(lw.cur, ty_of_lane(kt),
+      IrOp.SlotSet(kt, Val.Reg(dst), Val.Reg(gv), doff + q));
+    q = q + 1;
+  }
+}
+
+// park a lane-typed zero into one row slot
+fn zero_row_slot(mut lw: Lower, base: u32, lanes: Vec[u32], slot: u32) {
+  let k = lanes.get(slot as i32).get();
+  let lt = ty_of_lane(k);
+  let z = lw.f.emit(lw.cur, lt, IrOp.Const(Val.I64(0)));
+  let _ = lw.f.emit(lw.cur, lt,
+    IrOp.SlotSet(k, Val.Reg(base), Val.Reg(z), slot));
+}
+
+fn zero_row_span(mut lw: Lower, base: u32, lanes: Vec[u32],
+                 slot: u32, n: u32) {
+  let mut q: u32 = 0;
+  while q < n {
+    zero_row_slot(mut lw, base, lanes, slot + q);
+    q = q + 1;
+  }
+}
+
+// the argument index for declaration field k (positional for
+// tuple forms; named for struct forms — no name, no argument,
+// mirroring boot's zero-fill)
+fn field_arg_index(v: VariantDef, k: i32, nargs: i32,
+                   arg_names: Vec[string]) -> i32 {
+  if v.form == 1 {
+    if k < nargs {
+      return k;
+    }
+    return -1;
+  }
+  let want = v.fields.get(k).get().name;
+  let mut j = 0;
+  while j < nargs {
+    if j < arg_names.len() && arg_names.get(j).get() == want {
+      return j;
+    }
+    j = j + 1;
+  }
+  return -1;
+}
+
+// a variant ctor through EITHER call shape: Enum.Variant(args) or
+// a bare Variant(args) by consumer want. The row: tag into slot
+// 0, payload fields in declaration order converted into the
+// unified lanes (nested enums copy their whole sub-row), zeroed
+// tail.
+fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay,
+                    vname: string, args: Vec[Node],
+                    arg_names: Vec[string]) -> Val {
+  let vi = variant_index_of(decl, vname);
+  if vi < 0 {
+    lw.err = "lowering: '" + decl.name + "' has no variant '"
+             + vname + "'";
+    return Val.I64(0);
+  }
+  let v = decl.variants.get(vi).get();
+  let np = lay.variant_payload_len(v);
+  if v.form == 1 && args.len() != np {
+    lw.err = "lowering: '" + vname + "' takes "
+             + format("{}", np) + " payload(s), got "
+             + format("{}", args.len() as i64);
+    return Val.I64(0);
+  }
+  let base = lw.f.vregs_row(e.lanes);
+  let _ = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotSet(0, Val.Reg(base), Val.I64(vi as i64), 0));
+  let mut slot: u32 = 1;
+  let mut k2 = 0;
+  while k2 < np {
+    let ft = lay.variant_payload_ty(v, k2);
+    let ai = field_arg_index(v, k2, args.len(), arg_names);
+    match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return Val.I64(0);
+      },
+      Result.Ok(fe) => {
+        match fe {
+          Option.Some(sub) => {
+            if ai >= 0 {
+              let pv = low_expr(mut lw, args.get(ai).get(),
+                                Option.Some(ft));
+              if lw.err != "" || lw.dead {
+                return Val.I64(0);
+              }
+              match pv {
+                Val.Reg(pb) => {
+                  copy_row(mut lw, pb, sub.lanes, 0,
+                           base, e.lanes, slot, sub.nslots);
+                },
+                _ => {
+                  lw.err = "lowering: the payload did not lower to a row";
+                  return Val.I64(0);
+                },
+              }
+            } else {
+              zero_row_span(mut lw, base, e.lanes, slot, sub.nslots);
+            }
+            slot = slot + sub.nslots;
+          },
+          Option.None => {
+            let kk = e.lanes.get(slot as i32).get();
+            if ai >= 0 {
+              let v2 = low_expr(mut lw, args.get(ai).get(),
+                                Option.Some(ft));
+              if lw.err != "" || lw.dead {
+                return Val.I64(0);
+              }
+              // the value keeps its own lane; the store converts
+              // into the slot's unified lane (bit-exact parking)
+              let rv = materialize(mut lw, v2, ir_ty(ft));
+              let _ = lw.f.emit(lw.cur, ty_of_lane(kk),
+                IrOp.SlotSet(kk, Val.Reg(base), Val.Reg(rv), slot));
+            } else {
+              zero_row_slot(mut lw, base, e.lanes, slot);
+            }
+            slot = slot + 1;
+          },
+        }
+      },
+    }
+    k2 = k2 + 1;
+  }
+  while slot < e.nslots {
+    zero_row_slot(mut lw, base, e.lanes, slot);
+    slot = slot + 1;
+  }
+  return Val.Reg(base);
+}
+
+// enum-typed want resolution for BARE variant names in call or
+// value position: Some(1), Ok(2), Red(3), Nothing
+fn bare_ctor_enum(mut lw: Lower, name: string,
+                  want: Option[Ty]) -> Option[ELay] {
+  match want {
+    Option.Some(w) => {
+      match elay_for(mut lw, w) {
+        Result.Ok(e) => {
+          if variant_index_of(e.decl, name) >= 0 {
+            return Option.Some(e);
+          }
+        },
+        Result.Err(_) => {},
+      }
+    },
+    Option.None => {},
+  }
+  return Option.None;
+}
+
+// match lowering: the scrutinee parks as a row; each arm tests
+// its pattern (binding payload slots as borrows) with a fail edge
+// to the next arm; the join carries the value. Guards never close
+// the dispatch — a guard-fail falls to the next arm; the last
+// arm's refutable fallthrough is unreachable (the checker proved
+// exhaustiveness) and traps like boot's OP_UNREACHABLE.
+fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let st = expr_ty(mut lw.ck, e.scrutinee.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let sopt = match elay_of_ty(lw.ck, lw.ls, mut lw.es, st) {
+    Result.Err(msg) => {
+      lw.err = "lowering: the scrutinee " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(o) => o,
+  };
+  // park the scrutinee: a row reg for enums (the regs are frozen
+  // SSA — a later rebind of the source can't disturb the tests),
+  // one plain reg for scalars
+  let sv = low_expr(mut lw, e.scrutinee.get(), Option.Some(st));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let sbase = match sv {
+    Val.Reg(r0) => { r0 },
+    _ => {
+      match sopt {
+        Option.Some(_) => {
+          lw.err = "lowering: the scrutinee did not lower to a row";
+          return Val.I64(0);
+        },
+        Option.None => { materialize(mut lw, sv, ir_ty(st)) },
+      }
+    },
+  };
+  let mut slanes = Vec[u32] { buf: [], n: 0 };
+  match sopt {
+    Option.Some(el) => { slanes = el.lanes; },
+    Option.None => { slanes.push(lane_k(ir_ty(st))); },
+  }
+  // the arm blocks, the join, the unreachable tail
+  let mut arm_bs = Vec[u32] { buf: [], n: 0 };
+  let mut ai = 0;
+  while ai < e.arms.len() {
+    arm_bs.push(new_block(mut lw));
+    ai = ai + 1;
+  }
+  let join = new_block(mut lw);
+  let unreach_b = new_block(mut lw);
+  lw.f.set_term(unreach_b, Term.Trap("match: unreachable fallthrough"));
+  // the join's value param (a ROW when the arms produce an enum)
+  let mut want_t = Ty.Unit;
+  let mut is_value = false;
+  match want {
+    Option.Some(w) => {
+      if !same(w, Ty.Unit) && !same(w, Ty.Err) {
+        is_value = true;
+        want_t = w;
+      }
+    },
+    Option.None => {},
+  }
+  let mut jreg: u32 = 0;
+  let mut jis_row = false;
+  if is_value {
+    match elay_of_ty(lw.ck, lw.ls, mut lw.es, want_t) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return Val.I64(0);
+      },
+      Result.Ok(we) => {
+        match we {
+          Option.Some(wel) => {
+            jis_row = true;
+            jreg = lw.f.block_param_row(join, IrTy.EnumAs(wel.nslots),
+                                        wel.lanes);
+          },
+          Option.None => {
+            jreg = lw.f.block_param(join, ir_ty(want_t));
+          },
+        }
+      },
+    }
+  }
+  // names assigned inside arm bodies ride the join (boot's locals)
+  let mut abodies = Vec[Node] { buf: [], n: 0 };
+  let mut ai3 = 0;
+  while ai3 < e.arms.len() {
+    match e.arms.get(ai3).get().body {
+      Option.Some(bd) => { abodies.push(bd); },
+      Option.None => {},
+    }
+    ai3 = ai3 + 1;
+  }
+  let carried = carried_names2(lw, abodies);
+  let cpregs = carry_params(mut lw, join, carried);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  // dispatch: straight into arm 0 (each arm's own fail edges
+  // chain to the next)
+  lw.f.set_term(lw.cur,
+    Term.Br(arm_bs.get(0).get(), Vec[Val] { buf: [], n: 0 }));
+  // arms
+  let mut i2 = 0;
+  while i2 < e.arms.len() {
+    let arm = e.arms.get(i2).get();
+    let ab = arm_bs.get(i2).get();
+    lw.cur = ab;
+    lw.dead = false;
+    let floor = lw.binds.len();
+    let outer = lw.floor;
+    lw.floor = floor;
+    // this arm's entry registers (arms lower in sequence; the
+    // later arms must see the entry state, not this arm's own
+    // rebinds)
+    let saved = carry_args(lw, carried);
+    let fail_b = if i2 + 1 < arm_bs.len() {
+      arm_bs.get(i2 + 1).get()
+    } else {
+      unreach_b
+    };
+    let pat = match arm.lhs {
+      Option.Some(p0) => p0,
+      Option.None => {
+        lw.err = "lowering: an arm without a pattern";
+        return Val.I64(0);
+      },
+    };
+    low_pattern(mut lw, pat, sbase, sopt, slanes, st, fail_b);
+    if lw.err != "" {
+      return Val.I64(0);
+    }
+    // the guard: fail falls to the next arm; the pass edge
+    // continues in a FRESH block (the body's own)
+    match arm.guard {
+      Option.Some(g) => {
+        let c = low_expr(mut lw, g, Option.Some(Ty.Bool));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let cr = materialize(mut lw, c, IrTy.Bool);
+        let pass_b = new_block(mut lw);
+        lw.f.set_term(lw.cur,
+          Term.BrIf(Val.Reg(cr), pass_b, Vec[Val] { buf: [], n: 0 },
+                    fail_b, Vec[Val] { buf: [], n: 0 }));
+        lw.cur = pass_b;
+        lw.dead = false;
+      },
+      Option.None => {},
+    }
+    let body = match arm.body {
+      Option.Some(b0) => b0,
+      Option.None => {
+        lw.err = "lowering: an arm without a body";
+        return Val.I64(0);
+      },
+    };
+    if !lw.dead {
+      // block bodies lower for their value; a bare expression IS
+      // the value (boot's arm law)
+      let v = if body.kind == NodeKind.Block {
+        low_block_value(mut lw, body, want)
+      } else {
+        low_expr(mut lw, body, want)
+      };
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      if !lw.dead {
+        let mut args = Vec[Val] { buf: [], n: 0 };
+        if is_value {
+          if jis_row {
+            match v {
+              Val.Reg(r2) => {
+                args.push(Val.Reg(r2));
+              },
+              _ => {
+                lw.err = "lowering: the arm value did not lower to a row";
+                return Val.I64(0);
+              },
+            }
+          } else {
+            let r = materialize(mut lw, v, ir_ty(want_t));
+            args.push(Val.Reg(r));
+          }
+        }
+        // the carried names' current registers follow the value
+        let mut ci = 0;
+        while ci < carried.len() {
+          match lookup_bind(lw, carried.get(ci).get()) {
+            Option.Some(b) => { args.push(Val.Reg(b.reg)); },
+            Option.None => { args.push(Val.I64(0)); },
+          }
+          ci = ci + 1;
+        }
+        lw.f.set_term(lw.cur, Term.Br(join, args));
+        lw.dead = true;
+      }
+    }
+    // the arm floor: pattern binders blank (borrows — no counts)
+    let mut j = floor;
+    while j < lw.binds.len() {
+      lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+      j = j + 1;
+    }
+    lw.floor = outer;
+    // restore the entry state for the arms that follow
+    let mut si = 0;
+    while si < carried.len() {
+      match saved.get(si).get() {
+        Val.Reg(sr) => { rebind(mut lw, carried.get(si).get(), sr); },
+        _ => {},
+      }
+      si = si + 1;
+    }
+    i2 = i2 + 1;
+  }
+  lw.cur = join;
+  lw.dead = false;
+  // the carried names become the join's params
+  let mut ci2 = 0;
+  while ci2 < carried.len() {
+    rebind(mut lw, carried.get(ci2).get(), cpregs.get(ci2).get());
+    ci2 = ci2 + 1;
+  }
+  if is_value {
+    return Val.Reg(jreg);
+  }
+  return Val.I64(0);
+}
+
+// one pattern test against the parked row: mismatches branch to
+// fail_b, matches continue in a fresh block. Binders alias the
+// payload slots (rows are borrows).
+fn low_pattern(mut lw: Lower, pat: Node, sbase: u32,
+               sopt: Option[ELay], slanes: Vec[u32], st: Ty,
+               fail_b: u32) {
+  let k = pat.kind;
+  if k == NodeKind.PatWild {
+    return;
+  }
+  if k == NodeKind.PatBind {
+    lw.binds.push(Bind { name: pat.name, reg: sbase, ty: st });
+    lw.ck.locals.push(Local { name: pat.name, ty: st, is_mut: false });
+    return;
+  }
+  if k == NodeKind.PatLit {
+    let ok_b = new_block(mut lw);
+    low_pat_lit(mut lw, pat, sbase, slanes, 0, fail_b, ok_b,
+                ir_ty(st));
+    return;
+  }
+  if k == NodeKind.PatVariant {
+    low_pat_variant(mut lw, pat, sbase, sopt, slanes, fail_b,
+                    Option.None);
+    return;
+  }
+  if k == NodeKind.PatOr {
+    low_pat_or(mut lw, pat, sbase, sopt, slanes, st, fail_b);
+    return;
+  }
+  lw.err = "lowering: this pattern kind rides a later slice";
+}
+
+// a literal against one slot: read the slot, compare, branch.
+// The continuation is ok_b (a fresh block for a lone pattern, the
+// shared ok block for an or-alternative).
+fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32,
+               slanes: Vec[u32], slot: u32, fail_b: u32,
+               ok_b: u32, cty: IrTy) {
+  let lit = match pat.expr1 {
+    Option.Some(l0) => l0,
+    Option.None => {
+      lw.err = "lowering: a literal pattern without its literal";
+      return;
+    },
+  };
+  // the compare runs in the VALUE's own kind (cty); the slot lane
+  // only parks the bits (a float field in an i64 slot reads back
+  // through reinterpret)
+  let k = slanes.get(slot as i32).get();
+  let sv = lw.f.emit(lw.cur, cty,
+    IrOp.SlotGet(k, Val.Reg(sbase), slot));
+  let lv: Val = match lit.kind {
+    NodeKind.Int => { Val.I64(lit.ival as i64) },
+    NodeKind.Bool => {
+      if lit.bval {
+        Val.I64(1)
+      } else {
+        Val.I64(0)
+      }
+    },
+    NodeKind.Float => { Val.F64v(lit.fval) },
+    _ => {
+      lw.err = "lowering: this literal pattern kind rides H1.18 (strings)";
+      return;
+    },
+  };
+  let lr = lw.f.emit(lw.cur, cty, IrOp.Const(lv));
+  let ck2 = if cty == IrTy.F64 || cty == IrTy.F32 {
+    CmpKind.FEq
+  } else {
+    CmpKind.Eq
+  };
+  let eqr = lw.f.emit(lw.cur, IrTy.Bool,
+    IrOp.Cmp(ck2, Val.Reg(sv), Val.Reg(lr)));
+  lw.f.set_term(lw.cur,
+    Term.BrIf(Val.Reg(eqr), ok_b, Vec[Val] { buf: [], n: 0 },
+              fail_b, Vec[Val] { buf: [], n: 0 }));
+  lw.cur = ok_b;
+  lw.dead = false;
+}
+
+// the or-alternative join: every alternative binds the same names
+// (the checker's law), so the shared ok block takes one param per
+// name and each alternative feeds its own binder registers as the
+// branch args.
+struct OrJoin {
+  ok_b: u32,
+  // alt0's binder names — the ok params' order
+  names: Vec[string],
+  // THIS alternative's binder regs and their names
+  temps: Vec[u32],
+  tnames: Vec[string],
+}
+
+// a variant pattern: tag compare, then the subpatterns against
+// the payload slots (positional for tuple forms, by name for
+// struct forms — the shorthand binds the field name). Lone
+// patterns bind straight into the emit state; or-alternatives
+// park their binders as temps and branch to the shared ok.
+fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32,
+                   sopt: Option[ELay], slanes: Vec[u32],
+                   fail_b: u32, oj: Option[OrJoin]) {
+  let e0 = match sopt {
+    Option.Some(x) => x,
+    Option.None => {
+      lw.err = "lowering: a variant pattern on a scalar scrutinee";
+      return;
+    },
+  };
+  let vname = pat.segs.get(pat.segs.len() - 1).get();
+  let vi = variant_index_of(e0.decl, vname);
+  if vi < 0 {
+    lw.err = "lowering: '" + e0.decl.name + "' has no variant '"
+             + vname + "'";
+    return;
+  }
+  let tagv = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotGet(0, Val.Reg(sbase), 0));
+  let eqr = lw.f.emit(lw.cur, IrTy.Bool,
+    IrOp.Cmp(CmpKind.Eq, Val.Reg(tagv), Val.I64(vi as i64)));
+  let sub_b = new_block(mut lw);
+  lw.f.set_term(lw.cur,
+    Term.BrIf(Val.Reg(eqr), sub_b, Vec[Val] { buf: [], n: 0 },
+              fail_b, Vec[Val] { buf: [], n: 0 }));
+  lw.cur = sub_b;
+  lw.dead = false;
+  let v = e0.decl.variants.get(vi).get();
+  let np = lay.variant_payload_len(v);
+  // positional subpatterns (tuple form)
+  let mut slot: u32 = 1;
+  let mut pi = 0;
+  while pi < pat.pats.len() && pi < np {
+    let ft = lay.variant_payload_ty(v, pi);
+    low_subpat(mut lw, pat.pats.get(pi).get(), sbase, e0.lanes,
+               slot, ft, fail_b, oj);
+    if lw.err != "" {
+      return;
+    }
+    slot = slot + span_of(mut lw, ft);
+    pi = pi + 1;
+  }
+  // named subpatterns (struct form): declaration order lays the
+  // slots, so field di sits at 1 + the spans before it
+  let mut fi2 = 0;
+  while fi2 < pat.fnames.len() {
+    let fname = pat.fnames.get(fi2).get();
+    let mut di = 0;
+    while di < v.fields.len() {
+      if v.fields.get(di).get().name == fname {
+        let ft = v.fields.get(di).get().ty;
+        let mut ds: u32 = 1;
+        let mut pre = 0;
+        while pre < di {
+          ds = ds + span_of(mut lw, v.fields.get(pre).get().ty);
+          pre = pre + 1;
+        }
+        if fi2 < pat.fpats.len() {
+          low_subpat(mut lw, pat.fpats.get(fi2).get(), sbase,
+                     e0.lanes, ds, ft, fail_b, oj);
+        } else {
+          // the shorthand: the field name IS the binder
+          bind_or_temp(mut lw, fname, sbase, e0.lanes, ds, ft, oj);
+        }
+        if lw.err != "" {
+          return;
+        }
+      }
+      di = di + 1;
+    }
+    fi2 = fi2 + 1;
+  }
+  // the or-alternative's binders ride to the shared ok
+  match oj {
+    Option.Some(o) => {
+      let mut args = Vec[Val] { buf: [], n: 0 };
+      let mut ni = 0;
+      while ni < o.names.len() {
+        let nm = o.names.get(ni).get();
+        let mut ti = 0;
+        let mut found = -1;
+        while ti < o.tnames.len() {
+          if o.tnames.get(ti).get() == nm {
+            found = ti;
+          }
+          ti = ti + 1;
+        }
+        if found >= 0 {
+          args.push(Val.Reg(o.temps.get(found).get()));
+        } else {
+          args.push(Val.I64(0));
+        }
+        ni = ni + 1;
+      }
+      lw.f.set_term(lw.cur, Term.Br(o.ok_b, args));
+      lw.dead = true;
+    },
+    Option.None => {},
+  }
+}
+
+// one payload subpattern at (row base, slot)
+fn low_subpat(mut lw: Lower, sub: Node, sbase: u32,
+              slanes: Vec[u32], slot: u32, ft: Ty, fail_b: u32,
+              oj: Option[OrJoin]) {
+  let k = sub.kind;
+  if k == NodeKind.PatWild {
+    return;
+  }
+  if k == NodeKind.PatBind {
+    bind_or_temp(mut lw, sub.name, sbase, slanes, slot, ft, oj);
+    return;
+  }
+  if k == NodeKind.PatLit {
+    let ok_b = new_block(mut lw);
+    low_pat_lit(mut lw, sub, sbase, slanes, slot, fail_b, ok_b,
+                ir_ty(ft));
+    return;
+  }
+  if k == NodeKind.PatVariant {
+    // a nested enum payload: copy the sub-row out, then test it
+    let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+      Result.Ok(o) => o,
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return;
+      },
+    };
+    match fe {
+      Option.Some(sub_el) => {
+        let nb = lw.f.vregs_row(sub_el.lanes);
+        copy_row(mut lw, sbase, slanes, slot, nb, sub_el.lanes, 0,
+                 sub_el.nslots);
+        low_pattern(mut lw, sub, nb, Option.Some(sub_el),
+                    sub_el.lanes, ft, fail_b);
+      },
+      Option.None => {
+        lw.err = "lowering: a variant subpattern on a scalar payload";
+      },
+    }
+    return;
+  }
+  lw.err = "lowering: this payload pattern rides a later slice";
+}
+
+// bind a name to one payload slot (scalar lanes read out through
+// the slot's unified lane; nested enums bind a copied sub-row) —
+// or park the register as an or-alternative temp
+fn bind_or_temp(mut lw: Lower, name: string, sbase: u32,
+                slanes: Vec[u32], slot: u32, ft: Ty,
+                oj: Option[OrJoin]) {
+  match oj {
+    Option.None => {
+      match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+        Result.Ok(Option.Some(sub)) => {
+          let nb = lw.f.vregs_row(sub.lanes);
+          copy_row(mut lw, sbase, slanes, slot, nb, sub_el_lanes(sub),
+                   0, sub.nslots);
+          lw.binds.push(Bind { name: name, reg: nb, ty: ft });
+          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
+        },
+        _ => {
+          let kk = slanes.get(slot as i32).get();
+          let pv = lw.f.emit(lw.cur, ir_ty(ft),
+            IrOp.SlotGet(kk, Val.Reg(sbase), slot));
+          lw.binds.push(Bind { name: name, reg: pv, ty: ft });
+          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
+        },
+      }
+    },
+    Option.Some(o0) => {
+      let mut o = o0;
+      match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+        Result.Ok(Option.Some(sub)) => {
+          let nb = lw.f.vregs_row(sub.lanes);
+          copy_row(mut lw, sbase, slanes, slot, nb, sub.lanes, 0,
+                   sub.nslots);
+          o.temps.push(nb);
+          o.tnames.push(name);
+        },
+        _ => {
+          let kk = slanes.get(slot as i32).get();
+          let pv = lw.f.emit(lw.cur, ir_ty(ft),
+            IrOp.SlotGet(kk, Val.Reg(sbase), slot));
+          o.temps.push(pv);
+          o.tnames.push(name);
+        },
+      }
+    },
+  }
+}
+
+fn sub_el_lanes(sub: ELay) -> Vec[u32] {
+  return sub.lanes;
+}
+
+// walk a pattern collecting its binder names and types (the
+// or-join's params mirror the FIRST alternative)
+fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay],
+                   st: Ty, mut names: Vec[string],
+                   mut tys: Vec[Ty]) {
+  let k = pat.kind;
+  if k == NodeKind.PatBind {
+    names.push(pat.name);
+    tys.push(st);
+    return;
+  }
+  if k == NodeKind.PatVariant {
+    let e0 = match sopt {
+      Option.Some(x) => x,
+      Option.None => { return; },
+    };
+    let vname = pat.segs.get(pat.segs.len() - 1).get();
+    let vi = variant_index_of(e0.decl, vname);
+    if vi < 0 {
+      return;
+    }
+    let v = e0.decl.variants.get(vi).get();
+    let np = lay.variant_payload_len(v);
+    let mut pi = 0;
+    while pi < pat.pats.len() && pi < np {
+      let ft = lay.variant_payload_ty(v, pi);
+      let fe = elay_opt(mut lw, ft);
+      collect_binders(mut lw, pat.pats.get(pi).get(), fe, ft,
+                      mut names, mut tys);
+      pi = pi + 1;
+    }
+    let mut fi2 = 0;
+    while fi2 < pat.fnames.len() {
+      let fname = pat.fnames.get(fi2).get();
+      let mut di = 0;
+      while di < v.fields.len() {
+        if v.fields.get(di).get().name == fname {
+          let ft = v.fields.get(di).get().ty;
+          let fe = elay_opt(mut lw, ft);
+          if fi2 < pat.fpats.len() {
+            collect_binders(mut lw, pat.fpats.get(fi2).get(), fe,
+                            ft, mut names, mut tys);
+          } else {
+            names.push(fname);
+            tys.push(ft);
+          }
+        }
+        di = di + 1;
+      }
+      fi2 = fi2 + 1;
+    }
+    return;
+  }
+}
+
+// or-patterns: try each alternative; all bind one name set — the
+// FIRST alternative's binders name the shared ok block's params,
+// each alternative feeding its own registers as the branch args.
+fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32,
+              sopt: Option[ELay], slanes: Vec[u32], st: Ty,
+              fail_b: u32) {
+  let na = pat.pats.len();
+  if na == 0 {
+    return;
+  }
+  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut tys = Vec[Ty] { buf: [], n: 0 };
+  collect_binders(mut lw, pat.pats.get(0).get(), sopt, st,
+                  mut names, mut tys);
+  let ok_b = new_block(mut lw);
+  let mut pregs = Vec[u32] { buf: [], n: 0 };
+  let mut ni = 0;
+  while ni < names.len() {
+    let bt = tys.get(ni).get();
+    match elay_of_ty(lw.ck, lw.ls, mut lw.es, bt) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return;
+      },
+      Result.Ok(be) => {
+        match be {
+          Option.Some(bel) => {
+            let pr = lw.f.block_param_row(ok_b,
+              IrTy.EnumAs(bel.nslots), bel.lanes);
+            pregs.push(pr);
+          },
+          Option.None => {
+            let pr = lw.f.block_param(ok_b, ir_ty(bt));
+            pregs.push(pr);
+          },
+        }
+      },
+    }
+    ni = ni + 1;
+  }
+  // the alternatives, one block each; a fail lands on the next
+  let mut ai = 0;
+  while ai < na {
+    let alt = pat.pats.get(ai).get();
+    let next_b = if ai + 1 < na {
+      new_block(mut lw)
+    } else {
+      fail_b
+    };
+    if alt.kind == NodeKind.PatVariant {
+      let oj = OrJoin { ok_b: ok_b, names: names,
+                        temps: Vec[u32] { buf: [], n: 0 },
+                        tnames: Vec[string] { buf: [], n: 0 } };
+      low_pat_variant(mut lw, alt, sbase, sopt, slanes, next_b,
+                      Option.Some(oj));
+    } else {
+      if alt.kind == NodeKind.PatLit {
+        low_pat_lit(mut lw, alt, sbase, slanes, 0, next_b, ok_b,
+                    ir_ty(st));
+      } else {
+        lw.err = "lowering: this or-alternative rides a later slice";
+        return;
+      }
+    }
+    if lw.err != "" {
+      return;
+    }
+    lw.cur = next_b;
+    lw.dead = false;
+    ai = ai + 1;
+  }
+  lw.cur = ok_b;
+  lw.dead = false;
+  // the ok params bind under their names (alt0's order)
+  ni = 0;
+  while ni < names.len() {
+    lw.binds.push(Bind { name: names.get(ni).get(),
+                         reg: pregs.get(ni).get(),
+                         ty: tys.get(ni).get() });
+    lw.ck.locals.push(Local { name: names.get(ni).get(),
+                              ty: tys.get(ni).get(),
+                              is_mut: false });
+    ni = ni + 1;
+  }
+}
+
+// the '?' propagation: the fail variant returns through the fn's
+// own channel (row-CONVERTED — the inner and outer rows may lay
+// the payload at different widths), the success payload flows out
+// in the payload's own lanes.
+fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let st = expr_ty(mut lw.ck, e.expr1.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let el = match elay_for(mut lw, st) {
+    Result.Ok(x) => x,
+    Result.Err(msg) => {
+      lw.err = "lowering: '?' operand " + msg;
+      return Val.I64(0);
+    },
+  };
+  let fname = if st_name(st) == "Result" { "Err" } else { "None" };
+  let fvi = variant_index_of(el.decl, fname);
+  if fvi < 0 {
+    lw.err = "lowering: '?' channel variant '" + fname + "' not found";
+    return Val.I64(0);
+  }
+  let sv = low_expr(mut lw, e.expr1.get(), Option.Some(st));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let sbase = match sv {
+    Val.Reg(r0) => r0,
+    _ => {
+      lw.err = "lowering: the '?' operand did not lower to a row";
+      return Val.I64(0);
+    },
+  };
+  let tagv = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotGet(0, Val.Reg(sbase), 0));
+  let eqr = lw.f.emit(lw.cur, IrTy.Bool,
+    IrOp.Cmp(CmpKind.Eq, Val.Reg(tagv), Val.I64(fvi as i64)));
+  let fail_b = new_block(mut lw);
+  let ok_b = new_block(mut lw);
+  lw.f.set_term(lw.cur,
+    Term.BrIf(Val.Reg(eqr), fail_b, Vec[Val] { buf: [], n: 0 },
+              ok_b, Vec[Val] { buf: [], n: 0 }));
+  // fail: build the fn-channel fail row (lane-converted) and
+  // return it through the fn's own unwind
+  lw.cur = fail_b;
+  lw.dead = false;
+  let ret_t = lw.ck.cur_ret;
+  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ret_t) {
+    Result.Ok(Option.Some(x)) => x,
+    _ => el,
+  };
+  let fbase = lw.f.vregs_row(re.lanes);
+  let _ = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotSet(0, Val.Reg(fbase), Val.I64(fvi as i64), 0));
+  let mut k2: u32 = 1;
+  while k2 < re.nslots {
+    if k2 < el.nslots {
+      copy_row(mut lw, sbase, el.lanes, k2, fbase, re.lanes, k2, 1);
+    } else {
+      zero_row_slot(mut lw, fbase, re.lanes, k2);
+    }
+    k2 = k2 + 1;
+  }
+  unwind_to(mut lw, -1);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  lw.f.set_term(lw.cur, Term.Ret(Val.Reg(fbase)));
+  lw.dead = true;
+  // ok: the payload flows out in its own lanes (scalars read
+  // slot 1; nested enums copy their sub-row)
+  lw.cur = ok_b;
+  lw.dead = false;
+  let okname = if st_name(st) == "Result" { "Ok" } else { "Some" };
+  let ovi = variant_index_of(el.decl, okname);
+  if ovi < 0 {
+    lw.err = "lowering: '?' success variant '" + okname + "' not found";
+    return Val.I64(0);
+  }
+  let ov = el.decl.variants.get(ovi).get();
+  if lay.variant_payload_len(ov) == 0 {
+    return Val.I64(0);
+  }
+  let pt = lay.variant_payload_ty(ov, 0);
+  match elay_of_ty(lw.ck, lw.ls, mut lw.es, pt) {
+    Result.Ok(Option.Some(pe)) => {
+      let pbase = lw.f.vregs_row(pe.lanes);
+      copy_row(mut lw, sbase, el.lanes, 1, pbase, pe.lanes, 0,
+               pe.nslots);
+      return Val.Reg(pbase);
+    },
+    _ => {
+      let kk = el.lanes.get(1).get();
+      let pv = lw.f.emit(lw.cur, ir_ty(pt),
+        IrOp.SlotGet(kk, Val.Reg(sbase), 1));
+      return Val.Reg(pv);
+    },
+  }
+  return Val.I64(0);
+}
+
+fn st_name(t: Ty) -> string {
+  match t {
+    Ty.App(nm, args) => { return nm; },
+    _ => { return ""; },
+  }
+  return "";
+}
+
+// ---- enum == / != -------------------------------------------------------------------------
+
+// The span law (boot's): tags first; when they match, the LIVE
+// variant's payload slots compare each as if by == — in that
+// variant's own lanes, never the unified row (a mixed slot would
+// compare raw lanes). Struct-ref payloads ride H1.20's derived
+// eq; string payloads H1.18.
+fn low_enum_eq(mut lw: Lower, e: Node, el: ELay, ne: bool) -> Val {
+  let ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let l = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let r = low_expr(mut lw, e.rhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let lb = match l {
+    Val.Reg(b0) => b0,
+    _ => {
+      lw.err = "lowering: '==' on an enum needs row operands";
+      return Val.I64(0);
+    },
+  };
+  let rb = match r {
+    Val.Reg(b1) => b1,
+    _ => {
+      lw.err = "lowering: '==' on an enum needs row operands";
+      return Val.I64(0);
+    },
+  };
+  let b = enum_row_eq(mut lw, lb, rb, el);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  if ne {
+    // NOT b: eq-to-zero (ne-of-zero would be the identity on a
+    // boolean — join values are 0/1)
+    let nr = lw.f.emit(lw.cur, IrTy.Bool,
+      IrOp.Cmp(CmpKind.Eq, Val.Reg(b), Val.I64(0)));
+    return Val.Reg(nr);
+  }
+  return Val.Reg(b);
+}
+
+// rows lb/rb of one layout → a bool register
+fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
+  let tl = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotGet(0, Val.Reg(lb), 0));
+  let tr = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotGet(0, Val.Reg(rb), 0));
+  let teq = lw.f.emit(lw.cur, IrTy.Bool,
+    IrOp.Cmp(CmpKind.Eq, Val.Reg(tl), Val.Reg(tr)));
+  let neq_b = new_block(mut lw);
+  let eq_b = new_block(mut lw);
+  let join = new_block(mut lw);
+  let jb = lw.f.block_param(join, IrTy.Bool);
+  lw.f.set_term(lw.cur,
+    Term.BrIf(Val.Reg(teq), eq_b, Vec[Val] { buf: [], n: 0 },
+              neq_b, Vec[Val] { buf: [], n: 0 }));
+  // tags differ: false
+  lw.cur = neq_b;
+  lw.dead = false;
+  let f0 = lw.f.emit(neq_b, IrTy.Bool, IrOp.Const(Val.I64(0)));
+  let mut fargs = Vec[Val] { buf: [], n: 0 };
+  fargs.push(Val.Reg(f0));
+  lw.f.set_term(neq_b, Term.Br(join, fargs));
+  // tags equal: the live variant's slots (only payload-carrying
+  // variants test; no payload anywhere compares true)
+  lw.cur = eq_b;
+  lw.dead = false;
+  let mut any = false;
+  let mut vi = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    if lay.variant_payload_len(v) > 0 {
+      any = true;
+      let tv = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.SlotGet(0, Val.Reg(lb), 0));
+      let hit = lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(CmpKind.Eq, Val.Reg(tv), Val.I64(vi as i64)));
+      let body_b = new_block(mut lw);
+      let nxt = new_block(mut lw);
+      lw.f.set_term(lw.cur,
+        Term.BrIf(Val.Reg(hit), body_b,
+                  Vec[Val] { buf: [], n: 0 },
+                  nxt, Vec[Val] { buf: [], n: 0 }));
+      // the variant's fields, anded
+      lw.cur = body_b;
+      lw.dead = false;
+      let mut acc: Option[u32] = Option.None;
+      let mut slot: u32 = 1;
+      let mut fi = 0;
+      let np = lay.variant_payload_len(v);
+      while fi < np {
+        let ft = lay.variant_payload_ty(v, fi);
+        match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return 0;
+          },
+          Result.Ok(fe) => {
+            match fe {
+              Option.Some(sub) => {
+                let lsub = lw.f.vregs_row(sub.lanes);
+                copy_row(mut lw, lb, el.lanes, slot, lsub,
+                         sub.lanes, 0, sub.nslots);
+                let rsub = lw.f.vregs_row(sub.lanes);
+                copy_row(mut lw, rb, el.lanes, slot, rsub,
+                         sub.lanes, 0, sub.nslots);
+                let se = enum_row_eq(mut lw, lsub, rsub, sub);
+                if lw.err != "" {
+                  return 0;
+                }
+                acc = and_acc(mut lw, acc, se);
+                slot = slot + sub.nslots;
+              },
+              Option.None => {
+                if same(ft, Ty.Str) {
+                  lw.err = "lowering: string payloads ride H1.18";
+                  return 0;
+                }
+                if is_rc(lw, ft) {
+                  lw.err = "lowering: struct payloads in '==' ride H1.20 (trait dispatch)";
+                  return 0;
+                }
+                let kk = el.lanes.get(slot as i32).get();
+                let lt2 = ir_ty(ft);
+                let lgv = lw.f.emit(lw.cur, lt2,
+                  IrOp.SlotGet(kk, Val.Reg(lb), slot));
+                let rgv = lw.f.emit(lw.cur, lt2,
+                  IrOp.SlotGet(kk, Val.Reg(rb), slot));
+                // the comparison runs in the FIELD's own kind (the
+                // slot lane only parks the bits)
+                let ck3 = if ty_is_float(ft) {
+                  CmpKind.FEq
+                } else {
+                  CmpKind.Eq
+                };
+                let eq2 = lw.f.emit(lw.cur, IrTy.Bool,
+                  IrOp.Cmp(ck3, Val.Reg(lgv), Val.Reg(rgv)));
+                acc = and_acc(mut lw, acc, eq2);
+                slot = slot + 1;
+              },
+            }
+          },
+        }
+        fi = fi + 1;
+      }
+      let mut bargs = Vec[Val] { buf: [], n: 0 };
+      match acc {
+        Option.Some(a) => { bargs.push(Val.Reg(a)); },
+        Option.None => {
+          let t0 = lw.f.emit(lw.cur, IrTy.Bool,
+            IrOp.Const(Val.I64(1)));
+          bargs.push(Val.Reg(t0));
+        },
+      }
+      lw.f.set_term(lw.cur, Term.Br(join, bargs));
+      lw.cur = nxt;
+      lw.dead = false;
+    }
+    vi = vi + 1;
+  }
+  if !any {
+    let t1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Const(Val.I64(1)));
+    let mut targs = Vec[Val] { buf: [], n: 0 };
+    targs.push(Val.Reg(t1));
+    lw.f.set_term(lw.cur, Term.Br(join, targs));
+  }
+  lw.cur = join;
+  lw.dead = false;
+  return jb;
+}
+
+fn and_acc(mut lw: Lower, acc: Option[u32], v: u32) -> Option[u32] {
+  match acc {
+    Option.None => { return Option.Some(v); },
+    Option.Some(a) => {
+      let m = lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Bin(BinKind.And, Val.Reg(a), Val.Reg(v)));
+      return Option.Some(m);
+    },
+  }
+  return Option.None;
+}
+
 // ---- calls ---------------------------------------------------------------------------------
 
 // a direct call: a free fn by simple name, resolved unique by
 // arity (then by exact param types)
 fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let callee = e.callee.get();
+  // Enum.Variant(payload) through the CALL shape: a two-segment
+  // path whose first segment resolves to an enum
+  if callee.kind == NodeKind.Path && callee.segs.len() == 2 {
+    let ename = callee.segs.get(0).get();
+    let vname = callee.segs.get(1).get();
+    match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
+      Option.Some(ts) => {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          match elay_for(mut lw, Ty.App(ename, ls_empty())) {
+            Result.Ok(el) => {
+              return low_variant_ctor(mut lw, ts.decl, el, vname,
+                                      e.args, e.arg_names);
+            },
+            Result.Err(msg) => {
+              lw.err = "lowering: " + msg;
+              return Val.I64(0);
+            },
+          }
+        }
+      },
+      Option.None => {},
+    }
+  }
   if callee.kind != NodeKind.Path || callee.segs.len() != 1 {
     lw.err = "lowering: this call shape rides slice 4";
     return Val.I64(0);
@@ -1902,6 +3475,14 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if name == "printf" || name == "eprintf" || name == "format" {
     lw.err = "lowering: the format directive walk rides H1.18";
     return Val.I64(0);
+  }
+  // a BARE variant ctor by consumer want (Some(1), Ok(2), Red(3))
+  match bare_ctor_enum(mut lw, name, want) {
+    Option.Some(el) => {
+      return low_variant_ctor(mut lw, el.decl, el, name, e.args,
+                              e.arg_names);
+    },
+    Option.None => {},
   }
   // the candidates: this module's overload set, then the prelude's
   let mut cands = Vec[Node] { buf: [], n: 0 };
@@ -2016,8 +3597,29 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(ir_name, args));
     return Val.I64(0);
   }
-  return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t),
-    IrOp.Call(ir_name, args)));
+  // an enum ret arrives as a ROW: the dst registers come from the
+  // layout (one per slot, each in its unified lane)
+  match elay_of_ty(lw.ck, lw.ls, mut lw.es, ret_t) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(re) => {
+      match re {
+        Option.Some(rel) => {
+          let base = lw.f.vregs_row(rel.lanes);
+          lw.f.emit_at(lw.cur, base,
+            IrOp.Call(ir_name, args));
+          return Val.Reg(base);
+        },
+        Option.None => {
+          return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t),
+            IrOp.Call(ir_name, args)));
+        },
+      }
+    },
+  }
+  return Val.I64(0);
 }
 
 fn ls_empty() -> []Ty {

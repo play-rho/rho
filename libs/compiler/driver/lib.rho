@@ -1491,6 +1491,7 @@ pub fn dump_ir(path: string, after: string) -> string {
             Result.Err(e) => { return "checkerror " + e; },
             Result.Ok(ck) => {
               let ls = ir.assign_layouts(ck);
+              let es = ir.assign_es(ck);
               let mut out = "";
               let mut mi = 0;
               while mi < ck.g.modules.len() {
@@ -1499,7 +1500,7 @@ pub fn dump_ir(path: string, after: string) -> string {
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
-                    match ir.lower_fn(ck, ls, m, d) {
+                    match ir.lower_fn(ck, ls, es, m, d) {
                       Result.Err(e) => {
                         out = out + "; " + m.path + "." + d.name
                               + ": " + e + "\n";
@@ -1561,9 +1562,11 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
           match check.check_all(ck0) {
             Result.Err(e) => { return Result.Err("check: " + e); },
             Result.Ok(ck) => {
-              // the layout pre-pass (walker ids + field offsets),
-              // then every fn — impl methods included — lowers
+              // the layout pre-passes (walker ids + field
+              // offsets; the enum row table), then every fn —
+              // impl methods included — lowers
               let ls = ir.assign_layouts(ck);
+              let es = ir.assign_es(ck);
               let mut funcs = Vec[IrFunc] { buf: [], n: 0 };
               let mut mi = 0;
               while mi < ck.g.modules.len() {
@@ -1572,7 +1575,7 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
-                    match ir.lower_fn(ck, ls, m, d) {
+                    match ir.lower_fn(ck, ls, es, m, d) {
                       Result.Err(e) => {
                         return Result.Err("lower " + m.path + "."
                                           + d.name + ": " + e);
@@ -1594,7 +1597,7 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
-                        match ir.lower_fn(ck, ls, m, mm) {
+                        match ir.lower_fn(ck, ls, es, m, mm) {
                           Result.Err(e) => {
                             return Result.Err("lower " + m.path + "."
                                               + mm.owner + "." + mm.name

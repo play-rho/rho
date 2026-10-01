@@ -20,6 +20,7 @@ use check.TypeSym;
 use parse;
 use parse.Node;
 use parse.Field;
+use parse.VariantDef;
 use parse.ParsedFile;
 use parse.NodeKind;
 use modsys;
@@ -149,7 +150,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module,
             if ts.decl.kind != NodeKind.StructDecl {
               return Result.Err("layout: the field '" + f.name
                                 + "' of '" + decl.name
-                                + "' rides H1.17 (enums)");
+                                + "' rides H1.20 (value receivers)");
             }
             sz = 4;
             walker = 1;
@@ -212,4 +213,261 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
     ei = ei + 1;
   }
   return ls;
+}
+
+// ---- the enum rows (H1.17) -----------------------------------------------------------------
+//
+// An enum value is a uniform slot row [tag: i32, payload slots...]
+// shaped by the widest variant; every ctor zero-fills unused
+// slots. Lane unify order: i64 > f64 > i32 > f32 (equal widths
+// prefer the integer kind so float bits park, never the
+// converse). Non-generic enums only this wave (the prelude's
+// Option/Result instantiate with H1.20's monomorphization).
+
+pub fn new_es() -> Vec[ELay] {
+  return Vec[ELay] { buf: [], n: 0 };
+}
+
+pub struct ELay {
+  key: string,
+  decl: Node,
+  home: Module,
+  nslots: u32,
+  // per slot: the unify lane 0 i32 / 1 i64 / 2 f32 / 3 f64
+  lanes: Vec[u32],
+  // per variant: the payload field types (scalar or struct-ref
+  // fields this wave; nested enums take their FULL row width)
+  vtys: Vec[Vec[Ty]],
+  // per variant: the payload slot count (each field's width in
+  // SLOTS: scalars/refs 1, nested enums their row width)
+  vslots: Vec[u32],
+}
+
+pub fn ELay.slot_lane(self: ELay, idx: u32) -> u32 {
+  return self.lanes.get(idx as i32).get();
+}
+
+// a payload type's slot count and unify-lane contribution: a
+// nested enum widens by its own row
+fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module,
+                 t: Ty) -> Result[u32, string] {
+  match t {
+    Ty.I64 | Ty.U64 | Ty.F64 => { return Result.Ok(1); },
+    Ty.F32 => { return Result.Ok(1); },
+    Ty.App(name, args) => {
+      if len(args) > 0 {
+        return Result.Err("generic '" + name
+                          + "' rides H1.20 (monomorphization)");
+      }
+      match lookup_type(ck, home, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.StructDecl {
+            return Result.Ok(1);
+          }
+          if ts.decl.kind == NodeKind.EnumDecl {
+            match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
+              Result.Ok(e) => { return Result.Ok(e.nslots); },
+              Result.Err(msg) => { return Result.Err(msg); },
+            }
+          }
+          return Result.Err("type '" + name + "' is not a value type");
+        },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
+      }
+    },
+    Ty.Str => { return Result.Err("string payloads ride H1.18"); },
+    Ty.Slice(_) => { return Result.Err("slice payloads ride H1.18"); },
+    Ty.Fn(_, _) => { return Result.Err("fn payloads ride H1.19"); },
+    Ty.Weak(_) => { return Result.Err("weak payloads ride H1.20"); },
+    Ty.Var(_) | Ty.SelfT => {
+      return Result.Err("a type variable rides H1.20 (generics)");
+    },
+    _ => { return Result.Ok(1); },
+  }
+  return Result.Ok(1);
+}
+
+// a payload type's unify lane at one slot (rank pairs as ints)
+fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module,
+                t: Ty, slot: u32) -> Result[u32, string] {
+  match t {
+    Ty.I64 | Ty.U64 => { return Result.Ok(1); },
+    Ty.F64 => { return Result.Ok(3); },
+    Ty.F32 => { return Result.Ok(2); },
+    Ty.App(name, args) => {
+      if len(args) > 0 {
+        return Result.Err("generic '" + name
+                          + "' rides H1.20 (monomorphization)");
+      }
+      match lookup_type(ck, home, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
+              Result.Ok(e) => {
+                if slot < e.nslots {
+                  return Result.Ok(e.lanes.get(slot as i32).get());
+                }
+                return Result.Ok(0);
+              },
+              Result.Err(msg) => { return Result.Err(msg); },
+            }
+          }
+          return Result.Ok(0);
+        },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
+      }
+    },
+    _ => { return Result.Ok(0); },
+  }
+  return Result.Ok(0);
+}
+
+fn lane_rank(l: u32) -> u32 {
+  // i64(1) > f64(3) > i32(0) > f32(2) by boot's order expressed
+  // on the kind ints: 1 beats 3 beats 0 beats 2
+  if l == 1 { return 4; }
+  if l == 3 { return 3; }
+  if l == 0 { return 2; }
+  return 1;
+}
+
+pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module,
+                  decl: Node) -> Result[ELay, string] {
+  let key = layout_key(home, decl);
+  let mut i = 0;
+  while i < es.len() {
+    if es.get(i).get().key == key {
+      return Result.Ok(es.get(i).get());
+    }
+    i = i + 1;
+  }
+  if decl.kind != NodeKind.EnumDecl {
+    return Result.Err("layout: '" + decl.name + "' is not an enum");
+  }
+  if decl.gparams.len() > 0 {
+    return Result.Err("layout: generic '" + decl.name
+                      + "' rides H1.20 (monomorphization)");
+  }
+  // per-variant rows
+  let mut vtys = Vec[Vec[Ty]] { buf: [], n: 0 };
+  let mut vslots = Vec[u32] { buf: [], n: 0 };
+  let mut maxs: u32 = 0;
+  let mut vi = 0;
+  while vi < decl.variants.len() {
+    let v = decl.variants.get(vi).get();
+    let mut row = Vec[Ty] { buf: [], n: 0 };
+    let mut n: u32 = 0;
+    let mut fi = 0;
+    while fi < variant_payload_len(v) {
+      let ft = variant_payload_ty(v, fi);
+      let w = payload_slots(ck, ls, mut es, home, ft);
+      match w {
+        Result.Err(msg) => {
+          return Result.Err("layout: the payload of " + decl.name + "."
+                            + v.name + " " + msg);
+        },
+        Result.Ok(wn) => {
+          row.push(ft);
+          n = n + wn;
+        },
+      }
+      fi = fi + 1;
+    }
+    if n > maxs {
+      maxs = n;
+    }
+    vtys.push(row);
+    vslots.push(n);
+    vi = vi + 1;
+  }
+  // unify per slot
+  let nslots: u32 = 1 + maxs;
+  let mut lanes = Vec[u32] { buf: [], n: 0 };
+  lanes.push(0);
+  let mut si: u32 = 1;
+  while si < nslots {
+    let mut best: u32 = 0;
+    let mut vi2 = 0;
+    while vi2 < decl.variants.len() {
+      let v = decl.variants.get(vi2).get();
+      // walk this variant's payload slots (tuples ride
+      // tuple_tys, structs ride fields)
+      let mut off: u32 = 0;
+      let mut fi2 = 0;
+      while fi2 < variant_payload_len(v) {
+        let ft = variant_payload_ty(v, fi2);
+        match payload_slots(ck, ls, mut es, home, ft) {
+          Result.Ok(wn) => {
+            if si > off && si <= off + wn {
+              let within = si - off - 1;
+              match payload_lane(ck, ls, mut es, home, ft, within) {
+                Result.Ok(l) => {
+                  if lane_rank(l) > lane_rank(best) {
+                    best = l;
+                  }
+                },
+                Result.Err(_) => {},
+              }
+            }
+            off = off + wn;
+          },
+          Result.Err(_) => { fi2 = fields_len(v); },
+        }
+        fi2 = fi2 + 1;
+      }
+      vi2 = vi2 + 1;
+    }
+    lanes.push(best);
+    si = si + 1;
+  }
+  let out = ELay { key: key, decl: decl, home: home, nslots: nslots,
+                   lanes: lanes, vtys: vtys, vslots: vslots };
+  es.push(out);
+  return Result.Ok(out);
+}
+
+fn fields_len(v: VariantDef) -> i32 {
+  return v.fields.len() as i32;
+}
+
+// a variant's payload count/types across both forms
+pub fn variant_payload_len(v: VariantDef) -> i32 {
+  if v.form == 1 {
+    return v.tuple_tys.len() as i32;
+  }
+  return v.fields.len() as i32;
+}
+
+pub fn variant_payload_ty(v: VariantDef, i: i32) -> Ty {
+  if v.form == 1 {
+    return v.tuple_tys.get(i).get();
+  }
+  return v.fields.get(i).get().ty;
+}
+
+// the pre-pass for the enum table: every non-generic enum in
+// prelude-then-BFS module order (mirrors assign_layouts)
+pub fn assign_es(ck: Ck) -> Vec[ELay] {
+  let mut ls = new_layouts();
+  let mut es = new_es();
+  let mut mi = -1;
+  while mi < ck.g.modules.len() as i32 {
+    let m = if mi < 0 { ck.prelude } else {
+      ck.g.modules.get(mi).get()
+    };
+    let mut di = 0;
+    while di < m.pf.decls.len() {
+      let d = m.pf.decls.get(di).get();
+      if d.kind == NodeKind.EnumDecl && d.gparams.len() == 0 {
+        let _ = elayout_of(ck, ls, mut es, m, d);
+      }
+      di = di + 1;
+    }
+    mi = mi + 1;
+  }
+  return es;
 }

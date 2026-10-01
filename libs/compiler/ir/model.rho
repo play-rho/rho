@@ -34,7 +34,10 @@ pub fn render_val(v: Val) -> string {
   return "?";
 }
 
-// the value kinds a register may carry
+// the value kinds a register may carry; EnumAs(n, lanes) models an
+// enum's uniform slot row as n ADJACENT registers with per-register
+// lanes (slot 0 = the i32 tag) — block params, rets, and calls
+// carry whole rows (H1.17)
 pub enum IrTy {
   I8,
   I16,
@@ -48,6 +51,7 @@ pub enum IrTy {
   F64,
   Bool,
   Ref,
+  EnumAs(u32),
 }
 
 pub fn ty_name(t: IrTy) -> string {
@@ -64,6 +68,9 @@ pub fn ty_name(t: IrTy) -> string {
     IrTy.F64 => { return "f64"; },
     IrTy.Bool => { return "bool"; },
     IrTy.Ref => { return "ref"; },
+    IrTy.EnumAs(n) => {
+      return "enum" + format("{}", n as i64);
+    },
   }
   return "?";
 }
@@ -171,6 +178,15 @@ pub enum IrOp {
   Store(IrTy, Val, Val, u32),
   Retain(Val),
   Release(Val),
+  // the enum row ops (H1.17): a row value is N adjacent registers
+  // (slot 0 = tag). TagOf reads slot 0; SlotGet/SlotSet move one
+  // lane with the row's bit-exact parking conversions; EnumCtor
+  // builds a row from the tag + the payload values (converting
+  // each into the row's unified lane), zero-filling the tail.
+  TagOf(Val),
+  SlotGet(u32, Val, u32),
+  SlotSet(u32, Val, Val, u32),
+  EnumCtor(Vec[Val], u32),
 }
 
 pub struct Inst {
@@ -210,10 +226,41 @@ pub struct IrFunc {
   // every register's type, indexed by register number (block
   // params, instruction dsts — the backend's lane mapping)
   reg_tys: Vec[IrTy],
+  // every register's ROW LANE (0 i32 / 1 i64 / 2 f32 / 3 f64):
+  // row registers park one slot each and their backend local
+  // carries the SLOT's unified lane, not a row-wide type — the
+  // lowering records the layout's per-slot lanes here
+  reg_lanes: Vec[u32],
+  // the ret row's lanes when the ret is an enum row (empty = a
+  // scalar ret; the backend maps results through this table)
+  ret_lanes: Vec[u32],
   // true when the body lowered any defer: the tco pass refuses
   // (boot's law — frame reuse would reorder the defer past the
   // callee's return)
   any_defer: bool,
+}
+
+// the row-lane int of a scalar IrTy (0 i32, 1 i64, 2 f32, 3 f64;
+// EnumAs answers 0 — row registers take their lanes from reg_lanes)
+pub fn lane_k(t: IrTy) -> u32 {
+  match t {
+    IrTy.I64 => { return 1; },
+    IrTy.U64 => { return 1; },
+    IrTy.F32 => { return 2; },
+    IrTy.F64 => { return 3; },
+    _ => { return 0; },
+  }
+  return 0;
+}
+
+// how many adjacent registers a value of lane type t occupies
+// (an enum row spans its slots; everything else is one)
+pub fn lane_count(t: IrTy) -> u32 {
+  match t {
+    IrTy.EnumAs(n) => { return n; },
+    _ => { return 1; },
+  }
+  return 1;
 }
 
 pub fn func_new(name: string, ret: IrTy, ret_void: bool) -> IrFunc {
@@ -222,7 +269,15 @@ pub fn func_new(name: string, ret: IrTy, ret_void: bool) -> IrFunc {
                   blocks: Vec[IrBlock] { buf: [], n: 0 },
                   next_reg: 0,
                   reg_tys: Vec[IrTy] { buf: [], n: 0 },
+                  reg_lanes: Vec[u32] { buf: [], n: 0 },
+                  ret_lanes: Vec[u32] { buf: [], n: 0 },
                   any_defer: false };
+}
+
+// record the ret row's lanes (called when the fn's ret is an enum
+// row; empty leaves the scalar mapping)
+pub fn IrFunc.set_ret_lanes(mut self, lanes: Vec[u32]) {
+  self.ret_lanes = lanes;
 }
 
 // allocate the next virtual register, recording its type
@@ -230,7 +285,25 @@ pub fn IrFunc.vreg(mut self, ty: IrTy) -> u32 {
   let r = self.next_reg;
   self.next_reg = self.next_reg + 1;
   self.reg_tys.push(ty);
+  self.reg_lanes.push(lane_k(ty));
   return r;
+}
+
+// allocate an enum ROW: lanes.len() adjacent registers all typed
+// EnumAs(n), register k parking slot k whose unified lane is
+// lanes[k] — the base is returned and the whole row travels as ONE
+// value (params, block params, call args, rets)
+pub fn IrFunc.vregs_row(mut self, lanes: Vec[u32]) -> u32 {
+  let n = lanes.len() as u32;
+  let base = self.next_reg;
+  let mut i: u32 = 0;
+  while i < n {
+    self.next_reg = self.next_reg + 1;
+    self.reg_tys.push(IrTy.EnumAs(n));
+    self.reg_lanes.push(lanes.get(i as i32).get());
+    i = i + 1;
+  }
+  return base;
 }
 
 // a register's type (params and dsts are always recorded)
@@ -238,11 +311,24 @@ pub fn IrFunc.ty_of(self, reg: u32) -> IrTy {
   return self.reg_tys.get(reg as i32).get();
 }
 
+// a register's row lane (every register has one recorded)
+pub fn IrFunc.lane_of(self, reg: u32) -> u32 {
+  return self.reg_lanes.get(reg as i32).get();
+}
+
 // append a parameter (assigning its register) and return it
 pub fn IrFunc.param(mut self, ty: IrTy) -> u32 {
   let r = self.vreg(ty);
   self.params.push(IrParam { reg: r, ty: ty });
   return r;
+}
+
+// append a parameter ROW (one IrParam carrying the base register;
+// the slot registers ride reg_lanes)
+pub fn IrFunc.param_row(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
+  let base = self.vregs_row(lanes);
+  self.params.push(IrParam { reg: base, ty: ty });
+  return base;
 }
 
 pub fn block_new(id: u32) -> IrBlock {
@@ -267,6 +353,22 @@ pub fn IrFunc.block_param(mut self, id: u32, ty: IrTy) -> u32 {
   let r = self.vreg(ty);
   self.blocks.get(id as i32).get().params.push(IrParam { reg: r, ty: ty });
   return r;
+}
+
+// append a block-parameter ROW (one IrParam carrying the base)
+pub fn IrFunc.block_param_row(mut self, id: u32, ty: IrTy,
+                              lanes: Vec[u32]) -> u32 {
+  let base = self.vregs_row(lanes);
+  self.blocks.get(id as i32).get().params.push(
+    IrParam { reg: base, ty: ty });
+  return base;
+}
+
+// emit with a PRE-ALLOCATED dst (row dsts: the caller parked the
+// row's registers through vregs_row — emit would allocate one)
+pub fn IrFunc.emit_at(mut self, id: u32, dst: u32, op: IrOp) {
+  self.blocks.get(id as i32).get().insts.push(
+    Inst { dst: dst, op: op });
 }
 
 // append an instruction to a block, assigning its destination
