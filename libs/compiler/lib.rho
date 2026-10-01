@@ -6,6 +6,29 @@
 // compiles itself, and only in self.
 use lex;
 use diag;
+use backends.wasm;
+use backends.wasm.WOp;
+use backends.wasm.OpBytes;
+use backends.wasm.instr;
+use backends.wasm.ValT;
+use backends.wasm.WType;
+use backends.wasm.WInstr;
+use backends.wasm.WImport;
+use backends.wasm.WFunc;
+use backends.wasm.WExport;
+use backends.wasm.WElem;
+use backends.wasm.WData;
+use backends.wasm.WModule;
+use backends.wasm.WRun;
+use backends.wasm.ExpKind;
+use backends.wasm.wmod_new;
+use backends.wasm.write;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use backends.wasm.op_bytes;
+use backends.wasm.op_from_bytes;
+use backends.wasm.f64_of_bits;
+use backends.wasm.f64_of_f32_bits;
 use check;
 use parse;
 use modsys;
@@ -2255,6 +2278,447 @@ test "module-qualified calls resolve through import bindings" {
     },
     Result.Err(e) => { assert(false); },
   }
+}
+
+// ---- H1.11: the wasm backend — writer → loader → interpreter round-trips ----------------
+
+test "wasm roundtrip: add(i32, i32) through writer, loader, executor" {
+  let mut m = wmod_new();
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I32);
+  ps.push(ValT.I32);
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I32);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  let mut f = WFunc { tyidx: 0,
+                              locals: Vec[ValT] { buf: [], n: 0 },
+                              code: Vec[WInstr] { buf: [], n: 0 },
+                              name: "add" };
+  f.code.push(instr(WOp.LocalGet, 0));
+  f.code.push(instr(WOp.LocalGet, 1));
+  f.code.push(instr(WOp.I32Add, 0));
+  f.code.push(instr(WOp.End, 0));
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: "add", idx: 0 };
+  m.exports.push(e);
+
+  let bin = write(m);
+  assert(bin.len() > 8);
+  // determinism: a second serialization is byte-identical
+  let bin2 = write(m);
+  assert(bin.len() == bin2.len());
+
+  match load(bin.items()) {
+    Result.Ok(lm) => {
+      let mut args = Vec[u64] { buf: [], n: 0 };
+      args.push(3);
+      args.push(4);
+      let r = wasm_run(lm, "add", args, 1 << 20);
+      assert(r.ok);
+      assert(r.results.get(0).get() as u32 as i32 == 7);
+    },
+    Result.Err(err) => { assert(false); },
+  }
+}
+
+test "wasm roundtrip: an iterative factorial through a loop" {
+  let mut m = wmod_new();
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I32);
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I32);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  let mut ls = Vec[ValT] { buf: [], n: 0 };
+  ls.push(ValT.I32);
+  let mut f = WFunc { tyidx: 0, locals: ls,
+                              code: Vec[WInstr] { buf: [], n: 0 },
+                              name: "fact" };
+  // acc = 1; loop { block { if n==0 break; acc*=n; n-=1; continue } }; acc
+  f.code.push(instr(WOp.I32Const, 1));
+  f.code.push(instr(WOp.LocalSet, 1));
+  let mut l0 = instr(WOp.Loop, 0);
+  l0.bt_void = true;
+  f.code.push(l0);
+  let mut b0 = instr(WOp.Block, 0);
+  b0.bt_void = true;
+  f.code.push(b0);
+  f.code.push(instr(WOp.LocalGet, 0));
+  f.code.push(instr(WOp.I32Eqz, 0));
+  f.code.push(instr(WOp.BrIf, 0));
+  f.code.push(instr(WOp.LocalGet, 1));
+  f.code.push(instr(WOp.LocalGet, 0));
+  f.code.push(instr(WOp.I32Mul, 0));
+  f.code.push(instr(WOp.LocalSet, 1));
+  f.code.push(instr(WOp.LocalGet, 0));
+  f.code.push(instr(WOp.I32Const, 1));
+  f.code.push(instr(WOp.I32Sub, 0));
+  f.code.push(instr(WOp.LocalSet, 0));
+  f.code.push(instr(WOp.Br, 1));
+  f.code.push(instr(WOp.End, 0));
+  f.code.push(instr(WOp.End, 0));
+  f.code.push(instr(WOp.LocalGet, 1));
+  f.code.push(instr(WOp.End, 0));
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: "fact", idx: 0 };
+  m.exports.push(e);
+
+  let bin = write(m);
+  match load(bin.items()) {
+    Result.Ok(lm) => {
+      let mut args = Vec[u64] { buf: [], n: 0 };
+      args.push(5);
+      let r = wasm_run(lm, "fact", args, 1 << 20);
+      assert(r.ok);
+      assert(r.results.get(0).get() as u32 as i32 == 120);
+    },
+    Result.Err(err) => { assert(false); },
+  }
+}
+
+test "wasm wasi: fd_write captures, proc_exit stops" {
+  let mut m = wmod_new();
+  m.mem_min = 1;
+  let tv = WType { params: Vec[ValT] { buf: [], n: 0 },
+                           results: Vec[ValT] { buf: [], n: 0 } };
+  m.types.push(tv);
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I32);
+  ps.push(ValT.I32);
+  ps.push(ValT.I32);
+  ps.push(ValT.I32);
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I32);
+  let tf = WType { params: ps, results: rs };
+  m.types.push(tf);
+  let mut pe = Vec[ValT] { buf: [], n: 0 };
+  pe.push(ValT.I32);
+  let te = WType { params: pe,
+                           results: Vec[ValT] { buf: [], n: 0 } };
+  m.types.push(te);
+  let i1 = WImport { module: "wasi_snapshot_preview1",
+                             field: "fd_write", tyidx: 1 };
+  m.imports.push(i1);
+  let i2 = WImport { module: "wasi_snapshot_preview1",
+                             field: "proc_exit", tyidx: 2 };
+  m.imports.push(i2);
+  let mut f = WFunc { tyidx: 0,
+                              locals: Vec[ValT] { buf: [], n: 0 },
+                              code: Vec[WInstr] { buf: [], n: 0 },
+                              name: "_start" };
+  // memory: 100 iov ptr, 104 iov len, 200 "hello\n", 300 nwritten
+  f.code.push(instr(WOp.I32Const, 100));
+  f.code.push(instr(WOp.I32Const, 200));
+  f.code.push(instr(WOp.I32Store, 0));
+  f.code.push(instr(WOp.I32Const, 104));
+  f.code.push(instr(WOp.I32Const, 6));
+  f.code.push(instr(WOp.I32Store, 0));
+  // fd_write(fd=1, iovs=100, iovs_len=1, nwritten=300)
+  f.code.push(instr(WOp.I32Const, 1));
+  f.code.push(instr(WOp.I32Const, 100));
+  f.code.push(instr(WOp.I32Const, 1));
+  f.code.push(instr(WOp.I32Const, 300));
+  f.code.push(instr(WOp.Call, 0));
+  f.code.push(instr(WOp.Drop, 0));
+  f.code.push(instr(WOp.I32Const, 0));
+  f.code.push(instr(WOp.Call, 1));
+  f.code.push(instr(WOp.End, 0));
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: "_start", idx: 2 };
+  m.exports.push(e);
+  let em = WExport { kind: ExpKind.Mem, name: "memory", idx: 0 };
+  m.exports.push(em);
+  let mut bytes = Vec[u8] { buf: [], n: 0 };
+  bytes.push(104);
+  bytes.push(101);
+  bytes.push(108);
+  bytes.push(108);
+  bytes.push(111);
+  bytes.push(10);
+  let d = WData { offset: 200, bytes: bytes };
+  m.datas.push(d);
+
+  let bin = write(m);
+  match load(bin.items()) {
+    Result.Ok(lm) => {
+      let args = Vec[u64] { buf: [], n: 0 };
+      let r = wasm_run(lm, "_start", args, 1 << 20);
+      assert(r.ok);
+      assert(r.exit_code == 0);
+      assert(r.out1 == "hello\n");
+    },
+    Result.Err(err) => { assert(false); },
+  }
+}
+
+test "wasm depth cap: the trip is panic: stack overflow (exit 101)" {
+  let mut m = wmod_new();
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I32);
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I32);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  let mut f = WFunc { tyidx: 0,
+                              locals: Vec[ValT] { buf: [], n: 0 },
+                              code: Vec[WInstr] { buf: [], n: 0 },
+                              name: "spin" };
+  // (func $spin (param i32) (result i32) local.get 0 call 0)
+  f.code.push(instr(WOp.LocalGet, 0));
+  f.code.push(instr(WOp.Call, 0));
+  f.code.push(instr(WOp.End, 0));
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: "spin", idx: 0 };
+  m.exports.push(e);
+
+  let bin = write(m);
+  match load(bin.items()) {
+    Result.Ok(lm) => {
+      let mut args = Vec[u64] { buf: [], n: 0 };
+      args.push(0);
+      let r = wasm_run(lm, "spin", args, 1 << 24);
+      assert(r.ok);
+      assert(r.exit_code == 101);
+      assert(r.overflow);
+      assert(r.out2 == "panic: stack overflow\n");
+    },
+    Result.Err(err) => { assert(false); },
+  }
+}
+
+test "wasm loader: bad magic, truncated section, empty module" {
+  let mut notwasm = Vec[u8] { buf: [], n: 0 };
+  notwasm.push(110);
+  notwasm.push(111);
+  notwasm.push(116);
+  match load(notwasm.items()) {
+    Result.Ok(lm) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "bad magic")); },
+  }
+  let mut trunc = Vec[u8] { buf: [], n: 0 };
+  trunc.push(0);
+  trunc.push(97);
+  trunc.push(115);
+  trunc.push(109);
+  trunc.push(1);
+  trunc.push(0);
+  trunc.push(0);
+  trunc.push(0);
+  trunc.push(1);
+  trunc.push(200);
+  match load(trunc.items()) {
+    Result.Ok(lm) => { assert(false); },
+    Result.Err(e) => { assert(str_contains(e, "malformed")); },
+  }
+  let mut empty = Vec[u8] { buf: [], n: 0 };
+  empty.push(0);
+  empty.push(97);
+  empty.push(115);
+  empty.push(109);
+  empty.push(1);
+  empty.push(0);
+  empty.push(0);
+  empty.push(0);
+  match load(empty.items()) {
+    Result.Ok(lm) => {},
+    Result.Err(e) => { assert(false); },
+  }
+}
+
+test "wasm call_indirect dispatches through the table" {
+  let mut m = wmod_new();
+  let mut ps1 = Vec[ValT] { buf: [], n: 0 };
+  ps1.push(ValT.I32);
+  let mut rs1 = Vec[ValT] { buf: [], n: 0 };
+  rs1.push(ValT.I32);
+  let t0 = WType { params: ps1, results: rs1 };
+  m.types.push(t0);
+  let mut ps2 = Vec[ValT] { buf: [], n: 0 };
+  ps2.push(ValT.I32);
+  ps2.push(ValT.I32);
+  let mut rs2 = Vec[ValT] { buf: [], n: 0 };
+  rs2.push(ValT.I32);
+  let t1 = WType { params: ps2, results: rs2 };
+  m.types.push(t1);
+
+  let mut dbl = WFunc { tyidx: 0,
+                                locals: Vec[ValT] { buf: [], n: 0 },
+                                code: Vec[WInstr] { buf: [], n: 0 },
+                                name: "dbl" };
+  dbl.code.push(instr(WOp.LocalGet, 0));
+  dbl.code.push(instr(WOp.LocalGet, 0));
+  dbl.code.push(instr(WOp.I32Add, 0));
+  dbl.code.push(instr(WOp.End, 0));
+  m.funcs.push(dbl);
+  let mut tpl = WFunc { tyidx: 0,
+                                locals: Vec[ValT] { buf: [], n: 0 },
+                                code: Vec[WInstr] { buf: [], n: 0 },
+                                name: "tpl" };
+  tpl.code.push(instr(WOp.LocalGet, 0));
+  tpl.code.push(instr(WOp.I32Const, 3));
+  tpl.code.push(instr(WOp.I32Mul, 0));
+  tpl.code.push(instr(WOp.End, 0));
+  m.funcs.push(tpl);
+  let mut drv = WFunc { tyidx: 1,
+                                locals: Vec[ValT] { buf: [], n: 0 },
+                                code: Vec[WInstr] { buf: [], n: 0 },
+                                name: "dispatch" };
+  drv.code.push(instr(WOp.LocalGet, 0));
+  drv.code.push(instr(WOp.LocalGet, 1));
+  drv.code.push(instr(WOp.CallIndirect, 0));
+  drv.code.push(instr(WOp.End, 0));
+  m.funcs.push(drv);
+
+  let mut fs = Vec[i32] { buf: [], n: 0 };
+  fs.push(0);
+  fs.push(1);
+  let el = WElem { offset: 0, funcs: fs };
+  m.elems.push(el);
+  let ex = WExport { kind: ExpKind.Func, name: "dispatch", idx: 2 };
+  m.exports.push(ex);
+
+  let bin = write(m);
+  match load(bin.items()) {
+    Result.Ok(lm) => {
+      let mut a1 = Vec[u64] { buf: [], n: 0 };
+      a1.push(21);
+      a1.push(0);
+      let r1 = wasm_run(lm, "dispatch", a1, 1 << 20);
+      assert(r1.ok);
+      assert(r1.results.get(0).get() as u32 as i32 == 42);
+      let mut a2 = Vec[u64] { buf: [], n: 0 };
+      a2.push(14);
+      a2.push(1);
+      let r2 = wasm_run(lm, "dispatch", a2, 1 << 20);
+      assert(r2.ok);
+      assert(r2.results.get(0).get() as u32 as i32 == 42);
+    },
+    Result.Err(err) => { assert(false); },
+  }
+}
+
+test "wasm opcode bytes pinned against the spec" {
+  // a writer and loader that agree on the WRONG byte would
+  // round-trip happily (defect 26's lesson) — only this table
+  // catches the pair
+  let mut n = 0;
+  let mut ops = Vec[WOp] { buf: [], n: 0 };
+  ops.push(WOp.I32Add);
+  ops.push(WOp.I32Sub);
+  ops.push(WOp.I32Mul);
+  ops.push(WOp.I32DivS);
+  ops.push(WOp.I32DivU);
+  ops.push(WOp.I32RemS);
+  ops.push(WOp.I32RemU);
+  ops.push(WOp.I64Add);
+  ops.push(WOp.I64DivS);
+  ops.push(WOp.I64DivU);
+  ops.push(WOp.I64RemU);
+  ops.push(WOp.I64Shl);
+  ops.push(WOp.F64Add);
+  ops.push(WOp.F64Mul);
+  ops.push(WOp.I32Eq);
+  ops.push(WOp.I32Eqz);
+  ops.push(WOp.I64Eq);
+  ops.push(WOp.I32LtS);
+  ops.push(WOp.I32LtU);
+  ops.push(WOp.I32GtU);
+  ops.push(WOp.I32LeU);
+  ops.push(WOp.I32GeU);
+  ops.push(WOp.I64LtU);
+  ops.push(WOp.I64GtU);
+  ops.push(WOp.I64LeU);
+  ops.push(WOp.I64GeU);
+  ops.push(WOp.I64GeS);
+  ops.push(WOp.F64Lt);
+  ops.push(WOp.I32WrapI64);
+  ops.push(WOp.I64ExtendI32S);
+  ops.push(WOp.I64ExtendI32U);
+  ops.push(WOp.F32ConvertSI32);
+  ops.push(WOp.F32ConvertUI32);
+  ops.push(WOp.F64ConvertUI32);
+  ops.push(WOp.F64ConvertUI64);
+  ops.push(WOp.F32DemoteF64);
+  ops.push(WOp.F64ConvertSI32);
+  ops.push(WOp.F64ConvertSI64);
+  ops.push(WOp.F64PromoteF32);
+  ops.push(WOp.I32ReinterpretF32);
+  ops.push(WOp.I64ReinterpretF64);
+  ops.push(WOp.F32ReinterpretI32);
+  ops.push(WOp.F64ReinterpretI64);
+  ops.push(WOp.I32TruncSatF32);
+  ops.push(WOp.I32TruncSatF64);
+  ops.push(WOp.I64TruncSatF32);
+  ops.push(WOp.I64TruncSatF64);
+  ops.push(WOp.I32Load16S);
+  ops.push(WOp.I32Load16U);
+  ops.push(WOp.I32Store16);
+  ops.push(WOp.MemoryGrow);
+  ops.push(WOp.CallIndirect);
+  // prefix, code per row (the spec bytes, not our own opinion)
+  let mut pins = Vec[u8] { buf: [], n: 0 };
+  pins.push(0x00); pins.push(0x6A);
+  pins.push(0x00); pins.push(0x6B);
+  pins.push(0x00); pins.push(0x6C);
+  pins.push(0x00); pins.push(0x6D);
+  pins.push(0x00); pins.push(0x6E);
+  pins.push(0x00); pins.push(0x6F);
+  pins.push(0x00); pins.push(0x70);
+  pins.push(0x00); pins.push(0x7C);
+  pins.push(0x00); pins.push(0x7F);
+  pins.push(0x00); pins.push(0x80);
+  pins.push(0x00); pins.push(0x82);
+  pins.push(0x00); pins.push(0x86);
+  pins.push(0x00); pins.push(0xA0);
+  pins.push(0x00); pins.push(0xA2);
+  pins.push(0x00); pins.push(0x46);
+  pins.push(0x00); pins.push(0x45);
+  pins.push(0x00); pins.push(0x51);
+  pins.push(0x00); pins.push(0x48);
+  pins.push(0x00); pins.push(0x49);
+  pins.push(0x00); pins.push(0x4B);
+  pins.push(0x00); pins.push(0x4D);
+  pins.push(0x00); pins.push(0x4F);
+  pins.push(0x00); pins.push(0x54);
+  pins.push(0x00); pins.push(0x56);
+  pins.push(0x00); pins.push(0x58);
+  pins.push(0x00); pins.push(0x5A);
+  pins.push(0x00); pins.push(0x59);
+  pins.push(0x00); pins.push(0x63);
+  pins.push(0x00); pins.push(0xA7);
+  pins.push(0x00); pins.push(0xAC);
+  pins.push(0x00); pins.push(0xAD);
+  pins.push(0x00); pins.push(0xB2);
+  pins.push(0x00); pins.push(0xB3);
+  pins.push(0x00); pins.push(0xB8);
+  pins.push(0x00); pins.push(0xBA);
+  pins.push(0x00); pins.push(0xB6);
+  pins.push(0x00); pins.push(0xB7);
+  pins.push(0x00); pins.push(0xB9);
+  pins.push(0x00); pins.push(0xBB);
+  pins.push(0x00); pins.push(0xBC);
+  pins.push(0x00); pins.push(0xBD);
+  pins.push(0x00); pins.push(0xBE);
+  pins.push(0x00); pins.push(0xBF);
+  pins.push(0xFC); pins.push(0x00);
+  pins.push(0xFC); pins.push(0x02);
+  pins.push(0xFC); pins.push(0x04);
+  pins.push(0xFC); pins.push(0x06);
+  pins.push(0x00); pins.push(0x2E);
+  pins.push(0x00); pins.push(0x2F);
+  pins.push(0x00); pins.push(0x3B);
+  pins.push(0x00); pins.push(0x40);
+  pins.push(0x00); pins.push(0x11);
+  let mut i = 0;
+  while i < ops.len() {
+    let b = op_bytes(ops.get(i).get());
+    assert(b.prefix == pins.get(i * 2).get());
+    assert(b.code == pins.get(i * 2 + 1).get());
+    n = n + 1;
+    i = i + 1;
+  }
+  assert(n == 52);
 }
 
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------

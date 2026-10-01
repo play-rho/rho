@@ -489,8 +489,8 @@ static void suites_green_fmt_clean_map_full(void) {
     static char out[16384];
     int code = run_test("tests", NULL, out, sizeof out);
     t_eq_i64((i64)code, 0);
-    t_ok(strstr(out, "120/120 passed") != NULL,
-         "the suites must be 120/120: %.200s", out);
+    t_ok(strstr(out, "121/121 passed") != NULL,
+         "the suites must be 121/121: %.200s", out);
 
     static char cmd[768];
     snprintf(cmd, sizeof cmd,

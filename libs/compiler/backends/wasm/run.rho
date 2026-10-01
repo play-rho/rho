@@ -1,0 +1,1600 @@
+// run.rho — the in-process interpreter (H1.11, B6.1): loader
+// (decode + code parse + control-target resolution + structural
+// validation) and the flat-frame executor.
+//
+// Law: NEVER host recursion per frame — the call stack is a Vec of
+// frames in one flat arena; execution is one loop. The call-depth
+// cap's trip is the defined `panic: stack overflow` (exit 101, the
+// panic line on fd 2). Instruction fuel caps total work. fds 1/2
+// always append into capture buffers (the test runner's isolation:
+// nothing leaks to the process streams).
+//
+// Strictly 0.1.0 rho.
+
+use ops;
+use ops.WOp;
+use code;
+use code.read_code;
+use code.resolve_targets;
+use code.f64_of_bits;
+use code.f64_of_f32_bits;
+use code.pow2;
+use model;
+use model.ValT;
+use model.WType;
+use model.WFunc;
+use model.WImport;
+use model.WGlobal;
+use model.WExport;
+use model.WElem;
+use model.WData;
+use model.WModule;
+use model.WInstr;
+use model.wmod_new;
+use model.valt_of;
+use model.ExpKind;
+use std.wasm;
+use std.wasm.Module;
+use std.wasm.FuncType;
+use std.wasm.Import;
+use std.wasm.Global;
+use std.wasm.Export;
+use std.wasm.Elem;
+use std.wasm.Data;
+use std.wasm.Func;
+use std.collections.Vec;
+
+const MAX_DEPTH = 2048;
+const MEM_PAGES_MAX = 16384;
+const PAGE = 65536;
+
+// ---- the loader -----------------------------------------------------------------------
+
+pub fn load(bytes: []u8) -> Result[WModule, string] {
+  if len(bytes) < 8 || bytes[0] != 0 || bytes[1] != 97
+      || bytes[2] != 115 || bytes[3] != 109 || bytes[4] != 1
+      || bytes[5] != 0 || bytes[6] != 0 || bytes[7] != 0 {
+    return Result.Err("wasm: bad magic or version");
+  }
+  let sm = match wasm.decode(bytes) {
+    Result.Ok(m) => m,
+    Result.Err(_) => {
+      return Result.Err("wasm: malformed binary");
+    },
+  };
+  let mut m = wmod_new();
+  let mut ti = 0;
+  while ti < sm.types.len() {
+    let t = sm.types.get(ti).get();
+    let mut ps = Vec[ValT] { buf: [], n: 0 };
+    let mut pi = 0;
+    while pi < t.params.len() {
+      ps.push(valt_of(t.params.get(pi).get()));
+      pi = pi + 1;
+    }
+    let mut rs = Vec[ValT] { buf: [], n: 0 };
+    let mut ri = 0;
+    while ri < t.results.len() {
+      rs.push(valt_of(t.results.get(ri).get()));
+      ri = ri + 1;
+    }
+    m.types.push(WType { params: ps, results: rs });
+    ti = ti + 1;
+  }
+  let mut ii = 0;
+  while ii < sm.imports.len() {
+    let im = sm.imports.get(ii).get();
+    m.imports.push(WImport { module: im.module, field: im.field,
+                             tyidx: im.tyidx });
+    ii = ii + 1;
+  }
+  m.table_min = sm.table_min;
+  m.mem_min = sm.mem_min;
+  let mut gi = 0;
+  while gi < sm.globals.len() {
+    let g = sm.globals.get(gi).get();
+    let ty = valt_of(g.ty);
+    // the init bytes: opcode, payload, end
+    let mut init: u64 = 0;
+    let mut finit = 0.0;
+    if g.init.len() > 0 && g.init.get(0).get() == 0x41 {
+      init = sleb_of(g.init, 1) as u32 as u64;
+    } else if g.init.len() > 0 && g.init.get(0).get() == 0x42 {
+      init = sleb_of(g.init, 1) as u64;
+    } else if g.init.len() > 0 && g.init.get(0).get() == 0x43 {
+      let mut bits = 0.0;
+      let mut k = 0;
+      while k < 4 {
+        bits = bits + g.init.get(k + 1).get() as f64 * pow2(k as i64 * 8);
+        k = k + 1;
+      }
+      finit = f64_of_f32_bits(bits as u32);
+    } else if g.init.len() > 0 && g.init.get(0).get() == 0x44 {
+      let mut bits: u64 = 0;
+      let mut k = 0;
+      while k < 8 {
+        bits = bits | g.init.get(k + 1).get() as u64 << k as u64 * 8;
+        k = k + 1;
+      }
+      finit = f64_of_bits(bits);
+    }
+    m.globals.push(WGlobal { ty: ty, mutability: g.mutability,
+                             init: init, finit: finit });
+    gi = gi + 1;
+  }
+  let mut ei = 0;
+  while ei < sm.exports.len() {
+    let ex = sm.exports.get(ei).get();
+    let kind = expkind_of(ex.kind);
+    m.exports.push(WExport { kind: kind, name: ex.name, idx: ex.idx });
+    ei = ei + 1;
+  }
+  let mut li = 0;
+  while li < sm.elems.len() {
+    let el = sm.elems.get(li).get();
+    m.elems.push(WElem { offset: el.offset, funcs: el.funcs });
+    li = li + 1;
+  }
+  let mut di = 0;
+  while di < sm.datas.len() {
+    let d = sm.datas.get(di).get();
+    m.datas.push(WData { offset: d.offset, bytes: d.bytes });
+    di = di + 1;
+  }
+  let mut fi = 0;
+  while fi < sm.funcs.len() {
+    let tyidx = sm.funcs.get(fi).get();
+    m.funcs.push(WFunc { tyidx: tyidx,
+                         locals: Vec[ValT] { buf: [], n: 0 },
+                         code: Vec[WInstr] { buf: [], n: 0 },
+                         name: "" });
+    fi = fi + 1;
+  }
+  // the code section pairs with the func section by position
+  let mut ci = 0;
+  while ci < sm.codes.len() && ci < m.funcs.len() {
+    let mut f = m.funcs.get(ci).get();
+    f.locals = decode_locals(sm.codes.get(ci).get().locals);
+    f.code = read_code(sm.codes.get(ci).get().body);
+    resolve_targets(f.code);
+    ci = ci + 1;
+  }
+  // structural validation: type indices in range, final END present
+  let mut vi = 0;
+  while vi < m.funcs.len() {
+    let f = m.funcs.get(vi).get();
+    if f.tyidx < 0 || f.tyidx as i32 >= m.types.len() {
+      return Result.Err("wasm: func " + format("{}", vi as i64)
+                        + " references a missing type");
+    }
+    if f.code.len() == 0
+        || f.code.get(f.code.len() - 1).get().op != WOp.End {
+      return Result.Err("wasm: func " + format("{}", vi as i64)
+                        + " is missing its final end");
+    }
+    vi = vi + 1;
+  }
+  // exported names land on their funcs (the debug face)
+  let mut xi = 0;
+  while xi < m.exports.len() {
+    let ex = m.exports.get(xi).get();
+    let nimp = m.imports.len();
+    let idx = ex.idx - nimp;
+    if ex.idx >= nimp && idx >= 0 && idx < m.funcs.len() {
+      m.funcs.get(idx).get().name = ex.name;
+    }
+    xi = xi + 1;
+  }
+  return Result.Ok(m);
+}
+
+fn expkind_of(kind: u8) -> ExpKind {
+  if kind == 2 {
+    return ExpKind.Mem;
+  }
+  if kind == 3 {
+    return ExpKind.Global;
+  }
+  return ExpKind.Func;
+}
+
+// the already-encoded run list back to a ValT list
+fn decode_locals(raw: Vec[u8]) -> Vec[ValT] {
+  let mut out = Vec[ValT] { buf: [], n: 0 };
+  let mut rd = wasm.rd_new(raw.items());
+  let groups = match rd.uleb() {
+    Result.Ok(v) => v,
+    Result.Err(_) => { return out; },
+  };
+  let mut g = 0;
+  while g < groups as i32 {
+    let cnt = match rd.uleb() {
+      Result.Ok(v) => v,
+      Result.Err(_) => { return out; },
+    };
+    let vt = match rd.byte() {
+      Result.Ok(v) => v,
+      Result.Err(_) => { return out; },
+    };
+    let mut k = 0;
+    while k < cnt as i32 {
+      out.push(valt_of(vt));
+      k = k + 1;
+    }
+    g = g + 1;
+  }
+  return out;
+}
+
+// a sleb at an offset in the init bytes (payload of the const op)
+fn sleb_of(b: Vec[u8], at: i32) -> i64 {
+  let mut out: i64 = 0;
+  let mut shift: i64 = 0;
+  let mut i = at;
+  while i < b.len() {
+    let byte = b.get(i).get();
+    if shift < 64 {
+      out = out | (byte & 127) as i64 << shift as i64;
+    }
+    shift = shift + 7;
+    if (byte & 128) == 0 {
+      if shift < 64 && (byte & 64) != 0 {
+        out = out | -1 as i64 << shift as i64;
+      }
+      return out;
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
+// ---- the executor ---------------------------------------------------------------------
+
+pub struct WRun {
+  ok: bool,
+  results: Vec[u64],
+  // proc_exit's code, -1 when not hit
+  exit_code: i32,
+  overflow: bool,
+  steps: u64,
+  // fds 1/2 captured (the isolation law: nothing leaks)
+  out1: string,
+  out2: string,
+  trap: string,
+}
+
+struct Label {
+  pc: i32,
+  height: i32,
+  is_loop: bool,
+  arity: i32,
+}
+
+struct Frame {
+  func: i32,
+  code: Vec[WInstr],
+  pc: i32,
+  locals: Vec[u64],
+  // the label stack, nl-indexed: entries above nl are stale
+  labels: Vec[Label],
+  nl: i32,
+  base: i32,
+}
+
+fn lab_push(mut f: Frame, lab: Label) {
+  if f.nl < f.labels.len() {
+    f.labels.set(f.nl, lab);
+  } else {
+    f.labels.push(lab);
+  }
+  f.nl = f.nl + 1;
+}
+
+struct Exe {
+  m: WModule,
+  mem: []u8,
+  mem_pages: i32,
+  globals: Vec[u64],
+  ftable: Vec[i32],
+  vs: Vec[u64],
+  top: i32,
+  frames: Vec[Frame],
+  nframes: i32,
+  fuel: u64,
+  trapped: bool,
+  trap: string,
+  exit_code: i32,
+  exited: bool,
+  cap1: Vec[u8],
+  cap2: Vec[u8],
+}
+
+fn push(mut x: Exe, v: u64) {
+  if x.top < x.vs.len() {
+    x.vs.set(x.top, v);
+  } else {
+    x.vs.push(v);
+  }
+  x.top = x.top + 1;
+}
+
+fn pop(mut x: Exe) -> u64 {
+  if x.top == 0 {
+    trap(mut x, "stack underflow");
+    return 0;
+  }
+  x.top = x.top - 1;
+  return x.vs.get(x.top).get();
+}
+
+fn trap(mut x: Exe, why: string) {
+  if !x.trapped {
+    x.trapped = true;
+    x.trap = "wasm trap: " + why;
+  }
+}
+
+// the defined panic line (spec §3): exactly `panic: <message>`
+fn panic_line(mut x: Exe, msg: string) {
+  let line = "panic: " + msg + "\n";
+  let mut i = 0;
+  while i < len(line) as i32 {
+    x.cap2.push(line[i]);
+    i = i + 1;
+  }
+}
+
+fn push_f64(mut x: Exe, d: f64) {
+  push(mut x, wasm.f64_bits(d));
+}
+
+// an f32 result computed exactly in the f64 lane rounds once to
+// its single-precision bits
+fn push_f32(mut x: Exe, d: f64) {
+  push(mut x, wasm.f32_bits(d as f32) as u64);
+}
+
+fn mem_size(x: Exe) -> i32 {
+  return x.mem_pages * PAGE;
+}
+
+// i32 lanes mask to their low 32 bits
+fn m32(v: u64) -> u64 {
+  return v & 0xFFFFFFFF;
+}
+
+// ---- wasi hosts -----------------------------------------------------------------------
+
+// fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno; fds 1/2
+// append into the capture buffers
+fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+  let fd = a0;
+  let iovs = a1;
+  let iovs_len = a2;
+  let nwr = a3;
+  if fd != 1 && fd != 2 {
+    return 8;
+  }
+  let mut written: u64 = 0;
+  let mut i: u64 = 0;
+  while i < iovs_len {
+    let iovec = iovs + i * 8;
+    if iovec + 8 > mem_size(x) as u64 {
+      return 8;
+    }
+    let ptr = rd_u32(x.mem, iovec);
+    let ln = rd_u32(x.mem, iovec + 4);
+    if ptr as u64 + ln as u64 > mem_size(x) as u64 {
+      return 8;
+    }
+    let mut k = 0;
+    while k < ln as i32 {
+      let b = x.mem[ptr as i32 + k];
+      if fd == 1 {
+        x.cap1.push(b);
+      } else {
+        x.cap2.push(b);
+      }
+      k = k + 1;
+    }
+    written = written + ln as u64;
+    i = i + 1;
+  }
+  if nwr + 4 as u64 <= mem_size(x) as u64 {
+    wr_u32(mut x.mem, nwr, written as u32);
+  }
+  return 0;
+}
+
+// a host call; false = unknown import (a trap)
+fn call_import(mut x: Exe, imp_idx: i32, args: []u64) -> Result[u64, string] {
+  let im = x.m.imports.get(imp_idx).get();
+  if im.module != "wasi_snapshot_preview1" {
+    return Result.Err("unknown host import");
+  }
+  if im.field == "fd_write" {
+    return Result.Ok(host_fd_write(mut x, args[0], args[1],
+                                   args[2], args[3]));
+  }
+  if im.field == "proc_exit" {
+    x.exited = true;
+    x.exit_code = args[0] as u32 as i32;
+    return Result.Ok(0);
+  }
+  return Result.Err("unknown host import");
+}
+
+// ---- little-endian memory lanes --------------------------------------------------------
+
+fn rd_u32(mem: []u8, at: u64) -> u32 {
+  let mut v: u32 = 0;
+  let mut k = 0;
+  while k < 4 {
+    v = v | mem[at as i32 + k] as u32 << k as u32 * 8;
+    k = k + 1;
+  }
+  return v;
+}
+
+fn rd_u64(mem: []u8, at: u64) -> u64 {
+  let mut v: u64 = 0;
+  let mut k = 0;
+  while k < 8 {
+    v = v | mem[at as i32 + k] as u64 << k as u64 * 8;
+    k = k + 1;
+  }
+  return v;
+}
+
+fn wr_u32(mut mem: []u8, at: u64, v: u32) {
+  let mut k = 0;
+  while k < 4 {
+    mem[at as i32 + k] = (v >> k as u32 * 8 & 255) as u8;
+    k = k + 1;
+  }
+}
+
+fn wr_u64(mut mem: []u8, at: u64, v: u64) {
+  let mut k = 0;
+  while k < 8 {
+    mem[at as i32 + k] = (v >> k as u64 * 8 & 255) as u8;
+    k = k + 1;
+  }
+}
+
+// ---- one step --------------------------------------------------------------------------
+
+// 0 = keep going, 1 = the frame returned, 2 = terminal (trap/exit)
+fn step(mut x: Exe) -> i32 {
+  let mut f = x.frames.get(x.nframes - 1).get();
+  let in2 = f.code.get(f.pc).get();
+  f.pc = f.pc + 1;
+  if x.fuel == 0 {
+    trap(mut x, "instruction budget exhausted");
+    return 2;
+  }
+  x.fuel = x.fuel - 1;
+  match in2.op {
+    WOp.Unreachable => {
+      trap(mut x, "unreachable executed");
+      return 2;
+    },
+    WOp.Nop => { return 0; },
+    WOp.Block | WOp.Loop => {
+      let mut arity = 0;
+      if !in2.bt_void {
+        arity = 1;
+      }
+      lab_push(mut f, Label { pc: in2.t1,
+                              height: x.top - f.base,
+                              is_loop: in2.op == WOp.Loop,
+                              arity: arity });
+      return 0;
+    },
+    WOp.If => {
+      let cond = pop(mut x);
+      let mut arity = 0;
+      if !in2.bt_void {
+        arity = 1;
+      }
+      lab_push(mut f, Label { pc: in2.t1,
+                              height: x.top - f.base,
+                              is_loop: false,
+                              arity: arity });
+      if cond == 0 {
+        f.pc = in2.t2;
+      }
+      return 0;
+    },
+    WOp.Else => {
+      // the then-arm completed: leave the block (past END)
+      if f.nl > 0 {
+        f.nl = f.nl - 1;
+      }
+      f.pc = in2.t1;
+      return 0;
+    },
+    WOp.End => {
+      // the function body is an implicit block: the END that finds
+      // no open label completes the function
+      if f.nl == 0 {
+        return 1;
+      }
+      f.nl = f.nl - 1;
+      return 0;
+    },
+    WOp.Br | WOp.BrIf => {
+      if in2.op == WOp.BrIf {
+        let cond = pop(mut x);
+        if cond == 0 {
+          return 0;
+        }
+      }
+      if in2.t1 < 0 {
+        return 1;
+      }
+      let depth = in2.imm as i32;
+      if depth >= f.nl {
+        return 1;
+      }
+      let li = f.nl - 1 - depth;
+      let lab = f.labels.get(li).get();
+      let arity = lab.arity;
+      let mut keep = make([]u64, 8, 0);
+      let mut k = 0;
+      while k < arity && k < 8 {
+        keep[k] = x.vs.get(x.top - arity + k).get();
+        k = k + 1;
+      }
+      x.top = f.base + lab.height;
+      k = 0;
+      while k < arity && k < 8 {
+        push(mut x, keep[k]);
+        k = k + 1;
+      }
+      f.pc = lab.pc;
+      f.nl = li;
+      return 0;
+    },
+    WOp.Return => { return 1; },
+    WOp.Call => {
+      return do_call(mut x, in2.imm as i32);
+    },
+    WOp.CallIndirect => {
+      let ti = pop(mut x);
+      if ti >= x.ftable.len() as u64 {
+        trap(mut x, "undefined table element");
+        return 2;
+      }
+      let target = x.ftable.get(ti as i32).get();
+      let nimp = x.m.imports.len();
+      if target < nimp || target - nimp >= x.m.funcs.len() {
+        trap(mut x, "table element is not a module function");
+        return 2;
+      }
+      return do_call(mut x, target);
+    },
+    WOp.Drop => {
+      pop(mut x);
+      return 0;
+    },
+    WOp.Select => {
+      let cond = pop(mut x);
+      let b = pop(mut x);
+      let a = pop(mut x);
+      if cond != 0 {
+        push(mut x, a);
+      } else {
+        push(mut x, b);
+      }
+      return 0;
+    },
+    WOp.LocalGet => {
+      push(mut x, f.locals.get(in2.imm as i32).get());
+      return 0;
+    },
+    WOp.LocalSet => {
+      f.locals.set(in2.imm as i32, pop(mut x));
+      return 0;
+    },
+    WOp.LocalTee => {
+      f.locals.set(in2.imm as i32, x.vs.get(x.top - 1).get());
+      return 0;
+    },
+    WOp.GlobalGet => {
+      push(mut x, x.globals.get(in2.imm as i32).get());
+      return 0;
+    },
+    WOp.GlobalSet => {
+      x.globals.set(in2.imm as i32, pop(mut x));
+      return 0;
+    },
+    WOp.I32Const => {
+      push(mut x, in2.imm);
+      return 0;
+    },
+    WOp.I64Const => {
+      push(mut x, in2.imm);
+      return 0;
+    },
+    WOp.F32Const => {
+      push(mut x, wasm.f32_bits(in2.fimm as f32) as u64);
+      return 0;
+    },
+    WOp.F64Const => {
+      push(mut x, wasm.f64_bits(in2.fimm));
+      return 0;
+    },
+    WOp.I32Load8U => {
+      let a = pop(mut x) + in2.imm;
+      if a >= mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      push(mut x, x.mem[a as i32] as u64);
+      return 0;
+    },
+    WOp.I32Load16S => {
+      let a = pop(mut x) + in2.imm;
+      if a + 2 > mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      let v = x.mem[a as i32] as u64 | x.mem[a as i32 + 1] as u64 << 8;
+      push(mut x, (v as u16 as i16 as i64) as u64);
+      return 0;
+    },
+    WOp.I32Load16U => {
+      let a = pop(mut x) + in2.imm;
+      if a + 2 > mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      let v = x.mem[a as i32] as u64 | x.mem[a as i32 + 1] as u64 << 8;
+      push(mut x, v & 0xFFFF);
+      return 0;
+    },
+    WOp.I32Load | WOp.F32Load => {
+      let a = pop(mut x) + in2.imm;
+      if a + 4 > mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      push(mut x, rd_u32(x.mem, a) as u64);
+      return 0;
+    },
+    WOp.I64Load | WOp.F64Load => {
+      let a = pop(mut x) + in2.imm;
+      if a + 8 > mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      push(mut x, rd_u64(x.mem, a));
+      return 0;
+    },
+    WOp.I32Store8 => {
+      let v = pop(mut x) & 0xFF;
+      let a = pop(mut x) + in2.imm;
+      if a >= mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      x.mem[a as i32] = v as u8;
+      return 0;
+    },
+    WOp.I32Store16 => {
+      let v = pop(mut x) & 0xFFFF;
+      let a = pop(mut x) + in2.imm;
+      if a + 2 > mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      x.mem[a as i32] = (v & 255) as u8;
+      x.mem[a as i32 + 1] = (v >> 8 & 255) as u8;
+      return 0;
+    },
+    WOp.I32Store | WOp.F32Store => {
+      let v = m32(pop(mut x));
+      let a = pop(mut x) + in2.imm;
+      if a + 4 > mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      wr_u32(mut x.mem, a, v as u32);
+      return 0;
+    },
+    WOp.I64Store | WOp.F64Store => {
+      let v = pop(mut x);
+      let a = pop(mut x) + in2.imm;
+      if a + 8 > mem_size(x) as u64 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      wr_u64(mut x.mem, a, v);
+      return 0;
+    },
+    WOp.MemorySize => {
+      push(mut x, x.mem_pages as u64);
+      return 0;
+    },
+    WOp.MemoryGrow => {
+      let delta = pop(mut x);
+      if x.mem_pages as u64 + delta > MEM_PAGES_MAX as u64 {
+        push(mut x, -1 as i64 as u64);
+        return 0;
+      }
+      let old = x.mem_pages;
+      let mut nm = make([]u8, (old as u64 + delta) as i32 * PAGE, 0);
+      let mut i = 0;
+      while i < old as i32 * PAGE {
+        nm[i] = x.mem[i];
+        i = i + 1;
+      }
+      x.mem = nm;
+      x.mem_pages = old + delta as i32;
+      push(mut x, old as u64);
+      return 0;
+    },
+    WOp.I32Eqz => {
+      push(mut x, bool2(m32(pop(mut x)) == 0));
+      return 0;
+    },
+    WOp.I32Eq => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(m32(a) == m32(b)));
+      return 0;
+    },
+    WOp.I32Ne => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(m32(a) != m32(b)));
+      return 0;
+    },
+    WOp.I32LtS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a as u32 as i32 < b as u32 as i32));
+      return 0;
+    },
+    WOp.I32LtU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(m32(a) < m32(b)));
+      return 0;
+    },
+    WOp.I32GtS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a as u32 as i32 > b as u32 as i32));
+      return 0;
+    },
+    WOp.I32GtU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(m32(a) > m32(b)));
+      return 0;
+    },
+    WOp.I32LeS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a as u32 as i32 <= b as u32 as i32));
+      return 0;
+    },
+    WOp.I32LeU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(m32(a) <= m32(b)));
+      return 0;
+    },
+    WOp.I32GeS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a as u32 as i32 >= b as u32 as i32));
+      return 0;
+    },
+    WOp.I32GeU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(m32(a) >= m32(b)));
+      return 0;
+    },
+    WOp.I64Eqz => {
+      push(mut x, bool2(pop(mut x) == 0));
+      return 0;
+    },
+    WOp.I64Eq => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a == b));
+      return 0;
+    },
+    WOp.I64Ne => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a != b));
+      return 0;
+    },
+    WOp.I64LtS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a as i64 < b as i64));
+      return 0;
+    },
+    WOp.I64LtU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a < b));
+      return 0;
+    },
+    WOp.I64GtS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a as i64 > b as i64));
+      return 0;
+    },
+    WOp.I64GtU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a > b));
+      return 0;
+    },
+    WOp.I64LeS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a as i64 <= b as i64));
+      return 0;
+    },
+    WOp.I64LeU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a <= b));
+      return 0;
+    },
+    WOp.I64GeS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a as i64 >= b as i64));
+      return 0;
+    },
+    WOp.I64GeU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(a >= b));
+      return 0;
+    },
+    WOp.I32Add => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32(a + b));
+      return 0;
+    },
+    WOp.I32Sub => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32(a - b));
+      return 0;
+    },
+    WOp.I32Mul => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32(a * b));
+      return 0;
+    },
+    WOp.I32DivS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      let va = a as u32 as i32;
+      let vb = b as u32 as i32;
+      if vb == 0 {
+        trap(mut x, "integer divide by zero");
+        return 2;
+      }
+      if va as u32 == 2147483648 && vb == -1 {
+        push(mut x, 2147483648);
+        return 0;
+      }
+      push(mut x, m32((va / vb) as u64));
+      return 0;
+    },
+    WOp.I32RemS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      let va = a as u32 as i32;
+      let vb = b as u32 as i32;
+      if vb == 0 {
+        trap(mut x, "integer divide by zero");
+        return 2;
+      }
+      if va as u32 == 2147483648 && vb == -1 {
+        push(mut x, 0);
+        return 0;
+      }
+      push(mut x, m32((va % vb) as u64));
+      return 0;
+    },
+    WOp.I32DivU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      if m32(b) == 0 {
+        trap(mut x, "integer divide by zero");
+        return 2;
+      }
+      push(mut x, m32(m32(a) / m32(b)));
+      return 0;
+    },
+    WOp.I32RemU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      if m32(b) == 0 {
+        trap(mut x, "integer divide by zero");
+        return 2;
+      }
+      push(mut x, m32(m32(a) % m32(b)));
+      return 0;
+    },
+    WOp.I32And => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32(a & b));
+      return 0;
+    },
+    WOp.I32Or => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32(a | b));
+      return 0;
+    },
+    WOp.I32Xor => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32(a ^ b));
+      return 0;
+    },
+    WOp.I32Shl => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32(a << (b & 31)));
+      return 0;
+    },
+    WOp.I32ShrS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32((a as u32 as i32 >> (b & 31) as i32) as u64));
+      return 0;
+    },
+    WOp.I32ShrU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, m32(m32(a) >> (b & 31)));
+      return 0;
+    },
+    WOp.I64Add => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, a + b);
+      return 0;
+    },
+    WOp.I64Sub => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, a - b);
+      return 0;
+    },
+    WOp.I64Mul => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, a * b);
+      return 0;
+    },
+    WOp.I64DivS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      if b == 0 {
+        trap(mut x, "integer divide by zero");
+        return 2;
+      }
+      if a == 9223372036854775808 && b + 1 == 0 {
+        push(mut x, a);
+        return 0;
+      }
+      push(mut x, (a as i64 / b as i64) as u64);
+      return 0;
+    },
+    WOp.I64RemS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      if b == 0 {
+        trap(mut x, "integer divide by zero");
+        return 2;
+      }
+      if a == 9223372036854775808 && b + 1 == 0 {
+        push(mut x, 0);
+        return 0;
+      }
+      push(mut x, (a as i64 % b as i64) as u64);
+      return 0;
+    },
+    WOp.I64DivU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      if b == 0 {
+        trap(mut x, "integer divide by zero");
+        return 2;
+      }
+      push(mut x, a / b);
+      return 0;
+    },
+    WOp.I64RemU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      if b == 0 {
+        trap(mut x, "integer divide by zero");
+        return 2;
+      }
+      push(mut x, a % b);
+      return 0;
+    },
+    WOp.I64And => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, a & b);
+      return 0;
+    },
+    WOp.I64Or => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, a | b);
+      return 0;
+    },
+    WOp.I64Xor => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, a ^ b);
+      return 0;
+    },
+    WOp.I64Shl => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, a << (b & 63));
+      return 0;
+    },
+    WOp.I64ShrS => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, (a as i64 >> (b & 63) as i64) as u64);
+      return 0;
+    },
+    WOp.I64ShrU => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, a >> (b & 63));
+      return 0;
+    },
+    WOp.F32Eq => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
+                        == f64_of_f32_bits(m32(b) as u32)));
+      return 0;
+    },
+    WOp.F32Ne => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
+                        != f64_of_f32_bits(m32(b) as u32)));
+      return 0;
+    },
+    WOp.F32Lt => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
+                        < f64_of_f32_bits(m32(b) as u32)));
+      return 0;
+    },
+    WOp.F32Gt => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
+                        > f64_of_f32_bits(m32(b) as u32)));
+      return 0;
+    },
+    WOp.F32Le => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
+                        <= f64_of_f32_bits(m32(b) as u32)));
+      return 0;
+    },
+    WOp.F32Ge => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
+                        >= f64_of_f32_bits(m32(b) as u32)));
+      return 0;
+    },
+    WOp.F64Eq => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_bits(a) == f64_of_bits(b)));
+      return 0;
+    },
+    WOp.F64Ne => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_bits(a) != f64_of_bits(b)));
+      return 0;
+    },
+    WOp.F64Lt => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_bits(a) < f64_of_bits(b)));
+      return 0;
+    },
+    WOp.F64Gt => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_bits(a) > f64_of_bits(b)));
+      return 0;
+    },
+    WOp.F64Le => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_bits(a) <= f64_of_bits(b)));
+      return 0;
+    },
+    WOp.F64Ge => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push(mut x, bool2(f64_of_bits(a) >= f64_of_bits(b)));
+      return 0;
+    },
+    WOp.F32Add => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push_f32(mut x, f64_of_f32_bits(m32(a) as u32)
+               + f64_of_f32_bits(m32(b) as u32));
+      return 0;
+    },
+    WOp.F32Sub => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push_f32(mut x, f64_of_f32_bits(m32(a) as u32)
+               - f64_of_f32_bits(m32(b) as u32));
+      return 0;
+    },
+    WOp.F32Mul => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push_f32(mut x, f64_of_f32_bits(m32(a) as u32)
+               * f64_of_f32_bits(m32(b) as u32));
+      return 0;
+    },
+    WOp.F32Div => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push_f32(mut x, f64_of_f32_bits(m32(a) as u32)
+               / f64_of_f32_bits(m32(b) as u32));
+      return 0;
+    },
+    WOp.F64Add => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push_f64(mut x, f64_of_bits(a) + f64_of_bits(b));
+      return 0;
+    },
+    WOp.F64Sub => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push_f64(mut x, f64_of_bits(a) - f64_of_bits(b));
+      return 0;
+    },
+    WOp.F64Mul => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push_f64(mut x, f64_of_bits(a) * f64_of_bits(b));
+      return 0;
+    },
+    WOp.F64Div => {
+      let b = pop(mut x);
+      let a = pop(mut x);
+      push_f64(mut x, f64_of_bits(a) / f64_of_bits(b));
+      return 0;
+    },
+    WOp.I32WrapI64 => {
+      push(mut x, m32(pop(mut x)));
+      return 0;
+    },
+    WOp.I64ExtendI32S => {
+      push(mut x, (m32(pop(mut x)) as u32 as i32) as i64 as u64);
+      return 0;
+    },
+    WOp.I64ExtendI32U => {
+      push(mut x, m32(pop(mut x)));
+      return 0;
+    },
+    WOp.I32ReinterpretF32 => {
+      // lanes already carry bit patterns: identity
+      return 0;
+    },
+    WOp.I64ReinterpretF64 => {
+      return 0;
+    },
+    WOp.F32ReinterpretI32 => {
+      return 0;
+    },
+    WOp.F64ReinterpretI64 => {
+      return 0;
+    },
+    WOp.F32ConvertSI32 => {
+      let v = pop(mut x) as u32 as i32;
+      push_f32(mut x, v as f64);
+      return 0;
+    },
+    WOp.F32ConvertUI32 => {
+      let v = m32(pop(mut x));
+      push_f32(mut x, v as f64);
+      return 0;
+    },
+    WOp.F64ConvertSI32 => {
+      let v = pop(mut x) as u32 as i32;
+      push_f64(mut x, v as f64);
+      return 0;
+    },
+    WOp.F64ConvertUI32 => {
+      let v = m32(pop(mut x));
+      push_f64(mut x, v as f64);
+      return 0;
+    },
+    WOp.F64ConvertSI64 => {
+      let v = pop(mut x) as i64;
+      push_f64(mut x, v as f64);
+      return 0;
+    },
+    WOp.F64ConvertUI64 => {
+      let v = pop(mut x);
+      push_f64(mut x, v as f64);
+      return 0;
+    },
+    WOp.F32DemoteF64 => {
+      push_f32(mut x, f64_of_bits(pop(mut x)));
+      return 0;
+    },
+    WOp.F64PromoteF32 => {
+      push_f64(mut x, f64_of_f32_bits(m32(pop(mut x)) as u32));
+      return 0;
+    },
+    WOp.I32TruncSatF32 | WOp.I32TruncSatF64 => {
+      let mut d = 0.0;
+      if in2.op == WOp.I32TruncSatF32 {
+        d = f64_of_f32_bits(m32(pop(mut x)) as u32);
+      } else {
+        d = f64_of_bits(pop(mut x));
+      }
+      if d != d {
+        push(mut x, 0);
+      } else if d >= 2147483647.0 {
+        push(mut x, 2147483647);
+      } else if d <= -2147483648.0 {
+        push(mut x, 2147483648);
+      } else {
+        push(mut x, m32(d as i32 as i64 as u64));
+      }
+      return 0;
+    },
+    WOp.I64TruncSatF32 | WOp.I64TruncSatF64 => {
+      let mut d = 0.0;
+      if in2.op == WOp.I64TruncSatF32 {
+        d = f64_of_f32_bits(m32(pop(mut x)) as u32);
+      } else {
+        d = f64_of_bits(pop(mut x));
+      }
+      if d != d {
+        push(mut x, 0);
+      } else if d >= 9223372036854775807.0 {
+        push(mut x, 9223372036854775807);
+      } else if d <= -9223372036854775808.0 {
+        push(mut x, 9223372036854775808);
+      } else {
+        push(mut x, d as i64 as u64);
+      }
+      return 0;
+    },
+    WOp.BrTable => {
+      let v = pop(mut x);
+      let count = in2.imm;
+      let mut which = count;
+      if v < count {
+        which = v;
+      }
+      if which >= in2.targets.len() as u64 {
+        trap(mut x, "br_table without its default");
+        return 2;
+      }
+      let depth = in2.targets.get(which as i32).get();
+      // dispatch through the branch law: same keep/truncate
+      // discipline as Br, at the chosen depth
+      if depth >= f.nl {
+        return 1;
+      }
+      let li = f.nl - 1 - depth;
+      let lab = f.labels.get(li).get();
+      let arity = lab.arity;
+      let mut keep = make([]u64, 8, 0);
+      let mut k = 0;
+      while k < arity && k < 8 {
+        keep[k] = x.vs.get(x.top - arity + k).get();
+        k = k + 1;
+      }
+      x.top = f.base + lab.height;
+      k = 0;
+      while k < arity && k < 8 {
+        push(mut x, keep[k]);
+        k = k + 1;
+      }
+      f.pc = lab.pc;
+      f.nl = li;
+      return 0;
+    },
+    _ => {
+      trap(mut x, "unimplemented opcode");
+      return 2;
+    },
+  }
+  return 0;
+}
+
+fn bool2(b: bool) -> u64 {
+  if b {
+    return 1;
+  }
+  return 0;
+}
+
+// push a frame for target func idx (import or module fn); the
+// args come off the value stack; 0 = keep going, 2 = terminal
+fn do_call(mut x: Exe, target: i32) -> i32 {
+  let nimp = x.m.imports.len();
+  if target < nimp {
+    let tyidx = x.m.imports.get(target).get().tyidx;
+    if tyidx < 0 || tyidx as i32 >= x.m.types.len() {
+      trap(mut x, "unknown host import");
+      return 2;
+    }
+    let np = x.m.types.get(tyidx).get().params.len();
+    // the widest import signature rides four lanes (fd_write)
+    let mut lanes = make([]u64, 4, 0);
+    let mut k = np - 1;
+    while k >= 0 {
+      lanes[k] = pop(mut x);
+      k = k - 1;
+    }
+    match call_import(mut x, target, lanes) {
+      Result.Ok(v) => {
+        if x.exited {
+          return 2;
+        }
+        let nr = x.m.types.get(tyidx).get().results.len();
+        if nr > 0 {
+          push(mut x, v);
+        }
+        return 0;
+      },
+      Result.Err(e) => {
+        trap(mut x, e);
+        return 2;
+      },
+    }
+  }
+  let idx = target - nimp;
+  if idx < 0 || idx >= x.m.funcs.len() {
+    trap(mut x, "undefined function");
+    return 2;
+  }
+  let fn2 = x.m.funcs.get(idx).get();
+  let ty = x.m.types.get(fn2.tyidx).get();
+  let np = ty.params.len();
+  if x.nframes >= MAX_DEPTH {
+    x.trapped = true;
+    x.exited = true;
+    x.exit_code = 101;
+    panic_line(mut x, "stack overflow");
+    return 2;
+  }
+  let mut locals = Vec[u64] { buf: [], n: 0 };
+  let total = np + fn2.locals.len();
+  let mut k = 0;
+  while k < total {
+    locals.push(0);
+    k = k + 1;
+  }
+  k = 0;
+  while k < np {
+    locals.set(k, x.vs.get(x.top - np + k).get());
+    k = k + 1;
+  }
+  x.top = x.top - np;
+  let frame = Frame { func: target, code: fn2.code, pc: 0,
+                      locals: locals,
+                      labels: Vec[Label] { buf: [], n: 0 },
+                      nl: 0,
+                      base: x.top };
+  if x.nframes < x.frames.len() {
+    x.frames.set(x.nframes, frame);
+  } else {
+    x.frames.push(frame);
+  }
+  x.nframes = x.nframes + 1;
+  return 0;
+}
+
+// ---- the run loop -----------------------------------------------------------------------
+
+pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
+                fuel: u64) -> WRun {
+  let mut out = WRun { ok: false, results: Vec[u64] { buf: [], n: 0 },
+                   exit_code: -1, overflow: false, steps: 0,
+                   out1: "", out2: "", trap: "" };
+  let nimp = m.imports.len();
+  let mut target = -1;
+  let mut ei = 0;
+  while ei < m.exports.len() {
+    let ex = m.exports.get(ei).get();
+    if ex.name == export_name && ex.kind == ExpKind.Func {
+      target = ex.idx;
+    }
+    ei = ei + 1;
+  }
+  if target < 0 {
+    out.trap = "wasm: no export '" + export_name + "'";
+    return out;
+  }
+  if target < nimp || target - nimp >= m.funcs.len() {
+    out.trap = "wasm: export '" + export_name
+               + "' is not a module function";
+    return out;
+  }
+  let fn2 = m.funcs.get(target - nimp).get();
+  let ty = m.types.get(fn2.tyidx).get();
+  if args.len() > 0 && args.len() != ty.params.len() {
+    out.trap = "wasm: '" + export_name + "' takes "
+               + format("{}", ty.params.len() as i64) + " args, got "
+               + format("{}", args.len() as i64);
+    return out;
+  }
+
+  let mut x = Exe {
+    m: m,
+    mem: make([]u8, 0, 0),
+    mem_pages: m.mem_min,
+    globals: Vec[u64] { buf: [], n: 0 },
+    ftable: Vec[i32] { buf: [], n: 0 },
+    vs: Vec[u64] { buf: [], n: 0 },
+    top: 0,
+    frames: Vec[Frame] { buf: [], n: 0 },
+    nframes: 0,
+    fuel: fuel,
+    trapped: false,
+    trap: "",
+    exit_code: -1,
+    exited: false,
+    cap1: Vec[u8] { buf: [], n: 0 },
+    cap2: Vec[u8] { buf: [], n: 0 },
+  };
+  if x.mem_pages < 0 {
+    x.mem_pages = 0;
+  }
+  if x.mem_pages == 0 {
+    x.mem_pages = 1;
+  }
+  x.mem = make([]u8, x.mem_pages * PAGE, 0);
+  let mut gi = 0;
+  while gi < m.globals.len() {
+    let g = m.globals.get(gi).get();
+    match g.ty {
+      ValT.F64 => { x.globals.push(wasm.f64_bits(g.finit)); },
+      ValT.F32 => {
+        x.globals.push(wasm.f32_bits(g.finit as f32) as u64);
+      },
+      _ => { x.globals.push(g.init); },
+    }
+    gi = gi + 1;
+  }
+  // one table: every element segment's funcs, in order
+  let mut li = 0;
+  while li < m.elems.len() {
+    let el = m.elems.get(li).get();
+    let mut k = 0;
+    while k < el.funcs.len() {
+      x.ftable.push(el.funcs.get(k).get());
+      k = k + 1;
+    }
+    li = li + 1;
+  }
+  let mut di = 0;
+  while di < m.datas.len() {
+    let d = m.datas.get(di).get();
+    if d.offset < 0 || d.offset + d.bytes.len() > mem_size(x) {
+      out.trap = "wasm: data segment out of bounds";
+      return out;
+    }
+    let mut k = 0;
+    while k < d.bytes.len() {
+      x.mem[d.offset + k] = d.bytes.get(k).get();
+      k = k + 1;
+    }
+    di = di + 1;
+  }
+
+  // the entry frame
+  let total = ty.params.len() + fn2.locals.len();
+  let mut locals = Vec[u64] { buf: [], n: 0 };
+  let mut k = 0;
+  while k < total {
+    locals.push(0);
+    k = k + 1;
+  }
+  k = 0;
+  while k < args.len() {
+    locals.set(k, args.get(k).get());
+    k = k + 1;
+  }
+  x.frames.push(Frame { func: target, code: fn2.code, pc: 0,
+                        locals: locals,
+                        labels: Vec[Label] { buf: [], n: 0 },
+                        nl: 0,
+                        base: 0 });
+  x.nframes = 1;
+  let fuel0 = fuel;
+
+  while x.nframes > 0 {
+    let r = step(mut x);
+    if r == 2 {
+      break;
+    }
+    if r == 1 {
+      // function return: move the results down to the caller
+      let done = x.frames.get(x.nframes - 1).get();
+      let rty = x.m.types.get(x.m.funcs.get(done.func - nimp).get().tyidx).get();
+      let nr = rty.results.len();
+      let mut keep = make([]u64, 8, 0);
+      let mut k2 = 0;
+      while k2 < nr && k2 < 8 {
+        keep[k2] = x.vs.get(x.top - nr + k2).get();
+        k2 = k2 + 1;
+      }
+      x.top = done.base;
+      x.nframes = x.nframes - 1;
+      if x.nframes == 0 {
+        k2 = 0;
+        while k2 < nr && k2 < 8 {
+          out.results.push(keep[k2]);
+          k2 = k2 + 1;
+        }
+        break;
+      }
+      k2 = 0;
+      while k2 < nr && k2 < 8 {
+        push(mut x, keep[k2]);
+        k2 = k2 + 1;
+      }
+    }
+  }
+  out.steps = fuel0 - x.fuel;
+  out.out1 = str_from_bytes(x.cap1.items(), x.cap1.len());
+  out.out2 = str_from_bytes(x.cap2.items(), x.cap2.len());
+  if x.exited {
+    out.exit_code = x.exit_code;
+    if x.exit_code == 101 {
+      out.overflow = true;
+    }
+    out.ok = true;
+    return out;
+  }
+  if x.trapped {
+    out.trap = x.trap;
+    return out;
+  }
+  out.ok = true;
+  return out;
+}

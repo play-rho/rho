@@ -54,6 +54,7 @@ ok   file:tests/diag/fmt_dir_zero_test.rho
 ok   file:tests/diag/fmt_dir_zeroalign_test.rho
 ok   file:tests/diag/fmt_dir_zerowidth_test.rho
 ok   file:tests/diag/fmt_stray_brace_test.rho
+ok   file:tests/diag/module_call_arg_type_test.rho
 ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/null_keyword_test.rho
 ok   file:tests/diag/pattern_form_test.rho
@@ -118,4 +119,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-120/120 passed
+121/121 passed

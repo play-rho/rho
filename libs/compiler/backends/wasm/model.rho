@@ -1,0 +1,149 @@
+// model.rho — the semantic module model (H1.11): value types,
+// signatures, funcs (with their instruction lists), globals,
+// exports, element/data segments, the module. The byte-level
+// shapes live in std.wasm (S1.5); this is what the backend's
+// writer/loader/interpreter share among themselves and what the
+// facade re-exports.
+//
+// Strictly 0.1.0 rho.
+
+use ops;
+use ops.WOp;
+use std.collections.Vec;
+
+pub enum ValT {
+  I32,
+  I64,
+  F32,
+  F64,
+}
+
+pub fn valt_code(t: ValT) -> u8 {
+  match t {
+    ValT.I32 => { return 0x7F; },
+    ValT.I64 => { return 0x7E; },
+    ValT.F32 => { return 0x7D; },
+    ValT.F64 => { return 0x7C; },
+  }
+  return 0x7F;
+}
+
+pub fn valt_of(code: u8) -> ValT {
+  if code == 0x7E {
+    return ValT.I64;
+  }
+  if code == 0x7D {
+    return ValT.F32;
+  }
+  if code == 0x7C {
+    return ValT.F64;
+  }
+  return ValT.I32;
+}
+
+pub struct WType {
+  params: Vec[ValT],
+  results: Vec[ValT],
+}
+
+pub struct WInstr {
+  op: WOp,
+  // indices, blocktype bits, const payloads, branch depths
+  imm: u64,
+  // float const payloads
+  fimm: f64,
+  // resolved targets (load time): BR/BLOCK/LOOP t1, IF t2;
+  // -1 = the branch leaves the function
+  t1: i32,
+  t2: i32,
+  // br_table targets (imm = count, targets[count] = default)
+  targets: Vec[i32],
+  // block type for BLOCK/LOOP/IF
+  bt: ValT,
+  bt_void: bool,
+}
+
+pub fn instr(op: WOp, imm: u64) -> WInstr {
+  return WInstr {
+    op: op,
+    imm: imm,
+    fimm: 0.0,
+    t1: 0,
+    t2: 0,
+    targets: Vec[i32] { buf: [], n: 0 },
+    bt: ValT.I32,
+    bt_void: false,
+  };
+}
+
+pub struct WImport {
+  module: string,
+  field: string,
+  tyidx: i32,
+}
+
+pub struct WFunc {
+  tyidx: i32,
+  // additional locals beyond the params, in order
+  locals: Vec[ValT],
+  // the flat instruction list, END-terminated
+  code: Vec[WInstr],
+  name: string,
+}
+
+pub struct WGlobal {
+  ty: ValT,
+  mutability: u8,
+  init: u64,
+  finit: f64,
+}
+
+pub enum ExpKind {
+  Func,
+  Mem,
+  Global,
+}
+
+pub struct WExport {
+  kind: ExpKind,
+  name: string,
+  idx: i32,
+}
+
+pub struct WElem {
+  // active at the i32.const offset, funcs in table order
+  offset: i32,
+  funcs: Vec[i32],
+}
+
+pub struct WData {
+  offset: i32,
+  bytes: Vec[u8],
+}
+
+pub struct WModule {
+  types: Vec[WType],
+  imports: Vec[WImport],
+  funcs: Vec[WFunc],
+  globals: Vec[WGlobal],
+  exports: Vec[WExport],
+  elems: Vec[WElem],
+  datas: Vec[WData],
+  // -1 = no table/memory section
+  table_min: i32,
+  mem_min: i32,
+}
+
+pub fn wmod_new() -> WModule {
+  return WModule {
+    types: Vec[WType] { buf: [], n: 0 },
+    imports: Vec[WImport] { buf: [], n: 0 },
+    funcs: Vec[WFunc] { buf: [], n: 0 },
+    globals: Vec[WGlobal] { buf: [], n: 0 },
+    exports: Vec[WExport] { buf: [], n: 0 },
+    elems: Vec[WElem] { buf: [], n: 0 },
+    datas: Vec[WData] { buf: [], n: 0 },
+    table_min: -1,
+    mem_min: -1,
+  };
+}

@@ -1,0 +1,217 @@
+// compiler.backends.wasm — the wasm32-wasi backend's semantic layer
+// (H1.11, B6.1 scope): the instruction model over std.wasm's byte
+// discipline (S1.5), the binary writer (a semantic module encodes
+// through std.wasm's section skeleton), the loader (decode + code
+// parsing + control-target resolution + structural validation),
+// and the in-process interpreter (a flat frame arena — never host
+// recursion per frame; the call-depth cap's trip is the defined
+// `panic: stack overflow`, exit 101; host wasi: fd_write,
+// proc_exit; deterministic).
+//
+// Byte-level LEB128/sections live in std.wasm — one serializer,
+// round-trips byte-identical. This package owns SEMANTICS. The
+// interiors: ops.rho (the opcode tables), model.rho (the module
+// model), code.rho (instruction encode/decode + target
+// resolution), run.rho (loader + executor).
+//
+// Strictly 0.1.0 rho.
+
+use std.wasm;
+use std.wasm.FuncType;
+use std.wasm.Module;
+use std.wasm.Import;
+use std.wasm.Func;
+use std.wasm.Global;
+use std.wasm.Export;
+use std.wasm.Elem;
+use std.wasm.Data;
+use std.collections.Vec;
+use ops;
+use ops.WOp;
+pub use ops.WOp;
+pub use ops.op_bytes;
+pub use ops.op_from_bytes;
+pub use ops.OpBytes;
+use model;
+use model.instr;
+use model.valt_code;
+use model.ValT;
+use model.WType;
+use model.WInstr;
+use model.WFunc;
+use model.WImport;
+use model.WGlobal;
+use model.WExport;
+use model.WElem;
+use model.WData;
+use model.WModule;
+use model.ExpKind;
+use model.WInstr;
+use model.WModule;
+use model.ExpKind;
+pub use model.ValT;
+pub use model.valt_code;
+pub use model.valt_of;
+pub use model.WType;
+pub use model.WInstr;
+pub use model.instr;
+pub use model.WImport;
+pub use model.WFunc;
+pub use model.WGlobal;
+pub use model.ExpKind;
+pub use model.WExport;
+pub use model.WElem;
+pub use model.WData;
+pub use model.WModule;
+use model.ExpKind;
+pub use model.wmod_new;
+use code;
+pub use code.read_code;
+pub use code.resolve_targets;
+pub use code.f64_of_bits;
+pub use code.f64_of_f32_bits;
+pub use code.pow2;
+use run;
+pub use run.WRun;
+pub use run.wasm_run;
+pub use run.load;
+
+// a fresh instruction with just its op (imm/fimm zeroed)
+pub fn wi(op: WOp) -> WInstr {
+  return instr(op, 0);
+}
+
+// ---- the writer -----------------------------------------------------------------------
+
+// one function's locals as the run-list bytes (consecutive equal
+// valtypes collapse into one run — the deterministic form)
+fn encode_locals(ls: Vec[ValT]) -> Vec[u8] {
+  let mut out = Vec[u8] { buf: [], n: 0 };
+  let mut runs = Vec[u8] { buf: [], n: 0 };
+  let mut ngroups = 0;
+  let mut i = 0;
+  while i < ls.len() {
+    let vt = valt_code(ls.get(i).get());
+    let mut n = 1;
+    let mut j = i + 1;
+    while j < ls.len() && valt_code(ls.get(j).get()) == vt {
+      n = n + 1;
+      j = j + 1;
+    }
+    wasm.put_uleb(mut runs, n as u64);
+    runs.push(vt);
+    ngroups = ngroups + 1;
+    i = j;
+  }
+  wasm.put_uleb(mut out, ngroups as u64);
+  let mut k = 0;
+  while k < runs.len() {
+    out.push(runs.get(k).get());
+    k = k + 1;
+  }
+  return out;
+}
+
+// serialize: the semantic module through std.wasm's skeleton, one
+// deterministic byte sequence (sections in id order, canonical
+// LEB128)
+pub fn write(m: WModule) -> Vec[u8] {
+  let mut sm = wasm.new_module();
+  let mut ti = 0;
+  while ti < m.types.len() {
+    let t = m.types.get(ti).get();
+    let mut ps = Vec[u8] { buf: [], n: 0 };
+    let mut pi = 0;
+    while pi < t.params.len() {
+      ps.push(valt_code(t.params.get(pi).get()));
+      pi = pi + 1;
+    }
+    let mut rs = Vec[u8] { buf: [], n: 0 };
+    let mut ri = 0;
+    while ri < t.results.len() {
+      rs.push(valt_code(t.results.get(ri).get()));
+      ri = ri + 1;
+    }
+    let ft = FuncType { params: ps, results: rs };
+    sm.types.push(ft);
+    ti = ti + 1;
+  }
+  let mut ii = 0;
+  while ii < m.imports.len() {
+    let im = m.imports.get(ii).get();
+    let w = Import { module: im.module, field: im.field,
+                          tyidx: im.tyidx };
+    sm.imports.push(w);
+    ii = ii + 1;
+  }
+  let mut fi = 0;
+  while fi < m.funcs.len() {
+    let f = m.funcs.get(fi).get();
+    sm.funcs.push(f.tyidx);
+    let body = code.encode_code(f.code);
+    let cf = Func { locals: encode_locals(f.locals), body: body };
+    sm.codes.push(cf);
+    fi = fi + 1;
+  }
+  sm.table_min = m.table_min;
+  sm.mem_min = m.mem_min;
+  let mut gi = 0;
+  while gi < m.globals.len() {
+    let g = m.globals.get(gi).get();
+    let mut init = Vec[u8] { buf: [], n: 0 };
+    match g.ty {
+      ValT.I32 => {
+        init.push(0x41);
+        wasm.put_sleb(mut init, g.init as u32 as i32 as i64);
+        init.push(0x0B);
+      },
+      ValT.I64 => {
+        init.push(0x42);
+        wasm.put_sleb(mut init, g.init as i64);
+        init.push(0x0B);
+      },
+      ValT.F32 => {
+        init.push(0x43);
+        wasm.put_f32(mut init, g.finit as f32);
+        init.push(0x0B);
+      },
+      ValT.F64 => {
+        init.push(0x44);
+        wasm.put_f64(mut init, g.finit);
+        init.push(0x0B);
+      },
+    }
+    let wg = Global { ty: valt_code(g.ty),
+                           mutability: g.mutability, init: init };
+    sm.globals.push(wg);
+    gi = gi + 1;
+  }
+  let mut ei = 0;
+  while ei < m.exports.len() {
+    let ex = m.exports.get(ei).get();
+    let mut kind: u8 = 0;
+    match ex.kind {
+      ExpKind.Func => { kind = 0; },
+      ExpKind.Mem => { kind = 2; },
+      ExpKind.Global => { kind = 3; },
+    }
+    let we = Export { name: ex.name, kind: kind, idx: ex.idx };
+    sm.exports.push(we);
+    ei = ei + 1;
+  }
+  let mut li = 0;
+  while li < m.elems.len() {
+    let el = m.elems.get(li).get();
+    let wEl = Elem { offset: el.offset, funcs: el.funcs };
+    sm.elems.push(wEl);
+    li = li + 1;
+  }
+  let mut di = 0;
+  while di < m.datas.len() {
+    let d = m.datas.get(di).get();
+    let wD = Data { offset: d.offset, bytes: d.bytes };
+    sm.datas.push(wD);
+    di = di + 1;
+  }
+  return sm.encode();
+}

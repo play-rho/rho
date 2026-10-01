@@ -649,6 +649,26 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                              ALEN(e->u.method.args));
                     return sem_set(e, ty_err())->ty;
                 }
+                // the args type-check like a plain call (defect 27:
+                // this path once checked only arity, so a mismatched
+                // argument — f64 into an f32 param — emitted invalid
+                // wasm that only external validators caught). A
+                // fitting literal already adapted to the want during
+                // the ck_expr pass above; a mismatch here is real.
+                for (usize i = 0; i < ALEN(e->u.method.args); i++) {
+                    Ty *want = ft->u.fn.params[i];
+                    Ty *got = sem_of(e->u.method.args[i])->ty;
+                    if (!got || !want || ty_is_err(got) || ty_is_err(want))
+                        continue;
+                    if (!ty_eq(want, got)) {
+                        diag_err(e->u.method.args[i]->span,
+                                 "argument %zu of '%s' has type '%s', "
+                                 "expected '%s'",
+                                 i + 1, sym_str(e->u.method.name),
+                                 ty_fmt(got), ty_fmt(want));
+                        return sem_set(e, ty_err())->ty;
+                    }
+                }
                 return sem_set(e, ck_subst_ret(c, q->fn,
                                  q->fn->u.fn.ret ? q->fn->u.fn.ret
                                                  : ty_unit(), e))->ty;

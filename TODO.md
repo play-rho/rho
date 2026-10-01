@@ -1084,9 +1084,35 @@ Two 0.2.0 laws up front:
       and statement if paths (the dead branch parses but never
       checks). White-box 89/89; the check suite flips LANDED in
       the port map (H1.6-H1.10 complete).
-- [ ] **H1.11** `backends/wasm` — binary writer + in-process
+- [x] **H1.11** `backends/wasm` — binary writer + in-process
       interpreter (B6.1 scope); hand-written module round-trips
       writer → interpreter; ported round-trip cases.
+      Landed 2026-10-01: the package interiors are ops.rho (the
+      opcode enum + spec-byte tables both directions, 51-row pin
+      table in the battery), model.rho (the semantic module model),
+      code.rho (instruction encode/decode + load-time control-
+      target resolution + the exact-arithmetic f64/f32 bit
+      reinterpretation — pow2 stepping, no intrinsic), run.rho
+      (the loader + the flat-frame executor: never host recursion
+      per frame, depth cap 2048 trips as `panic: stack overflow`
+      exit 101 on captured fd 2, fuel cap, wasi fd_write (captured
+      fds 1/2) + proc_exit), and the facade writer (semantic module
+      → std.wasm's byte skeleton, deterministic; locals as runs).
+      All seven boot wasm rows ported to the white-box battery
+      (102/102): roundtrip_add, loop_factorial, wasi_hello (fd
+      capture asserted, stronger than boot's row), depth_cap,
+      malformed_refused, indirect_call, opcode_pins (boot's 53-row
+      table incl. its harmless dup, name-keyed to 52). portmap
+      LANDED["wasm"] flips. Found and fixed red-first along the
+      way: defect 26 (boot's 16-bit memory ops omitted their memop
+      immediates in writer AND loader — spec-invalid binaries only
+      external validators caught; tests/lang/u16_slice_test.rho
+      pins it) and defect 27 (boot's module-qualified calls
+      m.f(args) checked only arity, so a mismatched argument — f64
+      into an f32 param — emitted invalid wasm;
+      tests/diag/module_call_arg_type_test.rho pins the law; the
+      self checker's own module-qualified path was already strict
+      through unify_assign).
 - [ ] **H1.12** Kernel runtime (B6.2 scope) emitted into every
       program: the reclaiming allocator, rc/weak glue, panic,
       printers, string primitives, accumulation tails, syscall
@@ -1192,6 +1218,42 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-01 (H1.11 DONE — backends/wasm, B6.1 scope; defects 26
+  + 27 closed on the way): the self-hosted wasm semantic layer as a
+  five-file package under libs/compiler/backends/wasm — ops (byte
+  tables both directions), model (the module), code (WInstr
+  encode/decode, control-target resolution, exact-arithmetic float
+  bit reinterpretation with no intrinsic: f64_of_bits decomposes
+  sign/exponent/mantissa over pow2 stepping), run (loader with
+  structural validation; the flat-frame executor — one loop, a Vec
+  of frames, never host recursion per frame; call-depth cap 2048
+  trips as the defined `panic: stack overflow`, exit 101, the
+  panic line captured on fd 2; instruction fuel; wasi hosts
+  fd_write into captured fd 1/2 buffers and proc_exit), and the
+  facade (the writer over std.wasm's skeleton — S1.5's byte
+  discipline stays the one serializer; locals encode as
+  deterministic runs). White-box battery ports all seven boot
+  wasm rows (102/102; wasi_hello asserts the captured fd-1 bytes,
+  stronger than boot's exit-only row; opcode_pins name-keys boot's
+  53-row table to 52 — its I32_DIV_S row appeared twice).
+  portmap LANDED["wasm"] = True with counterparts. Defect 26:
+  boot's writer and loader both omitted the align+offset
+  immediate pair for i32.load16_s/u and i32.store16 — a
+  consistent pair agreeing on the wrong shape, invisible to
+  boot's own run verb, caught by wasmtime ("invalid memop
+  alignment") the moment a u16/i16 slice store emitted; fixed in
+  boot both sides, tests/lang/u16_slice_test.rho pins it
+  red-first (suites 121/121, counts bumped in the three places).
+  Defect 27: boot's module-qualified call path (m.f(args)) checked
+  only argument COUNT — an f64 argument into an f32 param emitted
+  a type-mismatched call that only external validators caught
+  (gate leg 5 found it compiling the new package); now every arg
+  compares against its param after the want-threaded pass (a
+  fitting literal already adapted), tests/diag/
+  module_call_arg_type_test.rho pins the law. Gate green through
+  leg 13 (96 binaries validate; typarity sweeps 78 fixtures with
+  u16_slice in; tokparity 81; astparity 86).
 
 - 2026-10-01 (H1.7 DONE — the --dump-types parity leg, gate leg 13):
   driver.dump_types renders the post-check type map (whole-graph

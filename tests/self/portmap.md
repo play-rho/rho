@@ -112,13 +112,13 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | folding_basics | facade:"consts fold: literals, references, wrapping, content ==" |  |
 | check | set_overrides | facade:"--set overrides root consts, range-checked" | check_src_set over the same in-memory surface |
 | check | dead_branch_pruning | facade:"dead branches prune before checking" |  |
-| wasm | roundtrip_add |  |  |
-| wasm | loop_factorial |  |  |
-| wasm | wasi_hello |  |  |
-| wasm | depth_cap |  |  |
-| wasm | malformed_refused |  |  |
-| wasm | indirect_call |  |  |
-| wasm | opcode_pins |  |  |
+| wasm | roundtrip_add | facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor" |  |
+| wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
+| wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |
+| wasm | depth_cap | facade:"wasm depth cap: the trip is panic: stack overflow (exit 101)" |  |
+| wasm | malformed_refused | facade:"wasm loader: bad magic, truncated section, empty module" |  |
+| wasm | indirect_call | facade:"wasm call_indirect dispatches through the table" |  |
+| wasm | opcode_pins | facade:"wasm opcode bytes pinned against the spec" |  |
 | kernel | alloc_basics |  |  |
 | kernel | retain_release_reuse |  |  |
 | kernel | weak_pinning |  |  |

@@ -1,0 +1,419 @@
+// code.rho — the instruction layer (H1.11): the flat WInstr model,
+// its byte encode (through ops + std.wasm primitives), the byte
+// decode back, and load-time control-target resolution.
+//
+// The instruction list is flat with END markers; BR depths bind at
+// resolution time (one pass with an open-block stack) so execution
+// never re-walks structure: loops jump to their own pc, blocks and
+// ifs to after their END, IF.t2 is the false landing (the else
+// body, or after END when there is no else).
+//
+// Strictly 0.1.0 rho.
+
+use ops;
+use ops.WOp;
+use ops.op_bytes;
+use ops.op_from_bytes;
+use ops.OpBytes;
+use std.wasm;
+use std.wasm.Rd;
+use model;
+use model.ValT;
+use model.valt_code;
+use model.valt_of;
+use model.WInstr;
+use model.instr;
+use std.collections.Vec;
+
+// ---- encode ---------------------------------------------------------------------------
+
+pub fn encode_code(code: Vec[WInstr]) -> []u8 {
+  let out = Vec[u8] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < code.len() {
+    encode_instr(mut out, code.get(i).get());
+    i = i + 1;
+  }
+  return out.items();
+}
+
+pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
+  let b = op_bytes(in2.op);
+  if b.prefix != 0 {
+    out.push(b.prefix);
+  }
+  out.push(b.code);
+  match in2.op {
+    WOp.Block | WOp.Loop | WOp.If => {
+      if in2.bt_void {
+        out.push(0x40);
+      } else {
+        out.push(valt_code(in2.bt));
+      }
+    },
+    WOp.Br | WOp.BrIf => {
+      wasm.put_uleb(mut out, in2.imm);
+    },
+    WOp.BrTable => {
+      wasm.put_uleb(mut out, in2.imm);
+      let mut i = 0;
+      while i <= in2.imm as i32 && i < in2.targets.len() {
+        wasm.put_uleb(mut out, in2.targets.get(i).get() as u64);
+        i = i + 1;
+      }
+    },
+    WOp.Call => {
+      wasm.put_uleb(mut out, in2.imm);
+    },
+    WOp.CallIndirect => {
+      // the type index, then table 0
+      wasm.put_uleb(mut out, in2.imm);
+      out.push(0);
+    },
+    WOp.LocalGet | WOp.LocalSet | WOp.LocalTee
+    | WOp.GlobalGet | WOp.GlobalSet => {
+      wasm.put_uleb(mut out, in2.imm);
+    },
+    WOp.I32Load8U | WOp.I32Load16S | WOp.I32Load16U | WOp.I32Load
+    | WOp.I64Load | WOp.F32Load | WOp.F64Load
+    | WOp.I32Store8 | WOp.I32Store16 | WOp.I32Store | WOp.I64Store
+    | WOp.F32Store | WOp.F64Store => {
+      // align 0 (natural), then the offset (the emitter bakes
+      // static offsets here; defect 26 pinned the immediates'
+      // presence for EVERY memory op, the 16-bit family included)
+      wasm.put_uleb(mut out, 0);
+      wasm.put_uleb(mut out, in2.imm);
+    },
+    WOp.MemorySize | WOp.MemoryGrow => {
+      out.push(0);
+    },
+    WOp.I32Const => {
+      wasm.put_sleb(mut out, in2.imm as u32 as i32 as i64);
+    },
+    WOp.I64Const => {
+      wasm.put_sleb(mut out, in2.imm as i64);
+    },
+    WOp.F32Const => {
+      wasm.put_f32(mut out, in2.fimm as f32);
+    },
+    WOp.F64Const => {
+      wasm.put_f64(mut out, in2.fimm);
+    },
+    _ => {},
+  }
+}
+
+// ---- decode ---------------------------------------------------------------------------
+
+// one byte or -1 at eof
+fn rdb(mut rd: Rd) -> i32 {
+  match rd.byte() {
+    Result.Ok(v) => { return v as i32; },
+    Result.Err(_) => { return -1; },
+  }
+  return -1;
+}
+
+// the flat instruction list off a body slice; stops after the
+// function's final END
+pub fn read_code(body: []u8) -> Vec[WInstr] {
+  let mut out = Vec[WInstr] { buf: [], n: 0 };
+  let mut rd = wasm.rd_new(body);
+  let mut depth = 0;
+  let mut alive = true;
+  while alive {
+    let first = match rd.byte() {
+      Result.Ok(b) => b,
+      Result.Err(_) => { return out; },
+    };
+    let mut prefix: u8 = 0;
+    let mut code = first;
+    if first == 0xFC {
+      prefix = 0xFC;
+      code = match rd.byte() {
+        Result.Ok(b) => b,
+        Result.Err(_) => { return out; },
+      };
+    }
+    let op = op_from_bytes(prefix, code);
+    let mut in2 = instr(op, 0);
+    match op {
+      WOp.Block | WOp.Loop | WOp.If => {
+        depth = depth + 1;
+        let bt = match rd.byte() {
+          Result.Ok(b) => b,
+          Result.Err(_) => { return out; },
+        };
+        if bt == 0x40 {
+          in2.bt_void = true;
+        } else {
+          in2.bt = valt_of(bt);
+        }
+      },
+      WOp.Br | WOp.BrIf | WOp.Call | WOp.LocalGet
+      | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet => {
+        in2.imm = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => { return out; },
+        };
+      },
+      WOp.CallIndirect => {
+        // the type index, then the table byte
+        in2.imm = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => { return out; },
+        };
+        let _ = rd.byte();
+      },
+      WOp.BrTable => {
+        let count = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => { return out; },
+        };
+        in2.imm = count;
+        let mut i = 0;
+        while i <= count as i64 as i32 {
+          let t = match rd.uleb() {
+            Result.Ok(v) => v as i32,
+            Result.Err(_) => { return out; },
+          };
+          in2.targets.push(t);
+          i = i + 1;
+        }
+      },
+      WOp.I32Const => {
+        in2.imm = match rd.sleb() {
+          Result.Ok(v) => v as u32 as u64,
+          Result.Err(_) => { return out; },
+        };
+      },
+      WOp.I64Const => {
+        in2.imm = match rd.sleb() {
+          Result.Ok(v) => v as u64,
+          Result.Err(_) => { return out; },
+        };
+      },
+      WOp.F32Const => {
+        // four little-endian bytes assemble the bit pattern; the
+        // exact value rides the f64 lane (f32 values are f64-exact)
+        let mut bits = 0.0;
+        let mut k = 0;
+        while k < 4 {
+          let b = rdb(mut rd);
+          if b < 0 {
+            return out;
+          }
+          bits = bits + b as f64 * pow2(k as i64 * 8);
+          k = k + 1;
+        }
+        in2.fimm = f64_of_f32_bits(bits as u32);
+      },
+      WOp.F64Const => {
+        let mut bits: u64 = 0;
+        let mut k = 0;
+        while k < 8 {
+          let b = rdb(mut rd);
+          if b < 0 {
+            return out;
+          }
+          bits = bits | b as u64 << k as u64 * 8;
+          k = k + 1;
+        }
+        in2.fimm = f64_of_bits(bits);
+      },
+      WOp.I32Load8U | WOp.I32Load16S | WOp.I32Load16U | WOp.I32Load
+      | WOp.I64Load | WOp.F32Load | WOp.F64Load
+      | WOp.I32Store8 | WOp.I32Store16 | WOp.I32Store | WOp.I64Store
+      | WOp.F32Store | WOp.F64Store => {
+        let _ = rd.uleb();
+        in2.imm = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => { return out; },
+        };
+      },
+      WOp.MemorySize | WOp.MemoryGrow => {
+        let _ = rd.byte();
+      },
+      WOp.End => {
+        if depth == 0 {
+          out.push(in2);
+          return out;
+        }
+        depth = depth - 1;
+      },
+      _ => {},
+    }
+    out.push(in2);
+  }
+  return out;
+}
+
+// 2^n by exact doubling/halving (f64 steps are exact; subnormal
+// results included)
+pub fn pow2(n: i64) -> f64 {
+  let mut out = 1.0;
+  if n >= 0 {
+    let mut i: i64 = 0;
+    while i < n {
+      out = out * 2.0;
+      i = i + 1;
+    }
+    return out;
+  }
+  let mut i = n;
+  while i < 0 {
+    out = out / 2.0;
+    i = i + 1;
+  }
+  return out;
+}
+
+// a u64 bit pattern back to its f64 value, by exact arithmetic:
+// normals (2^52+mantissa) * 2^(E-52), subnormals mantissa*2^-1074,
+// infinities and NaNs by IEEE division semantics
+pub fn f64_of_bits(bits: u64) -> f64 {
+  let sign = bits >> 63;
+  let exp = (bits >> 52) & 2047;
+  let mant = bits & 4503599627370495;
+  let mut v = 0.0;
+  if exp == 2047 {
+    if mant == 0 {
+      v = 1.0 / 0.0;
+    } else {
+      v = 0.0 / 0.0;
+    }
+  } else if exp == 0 {
+    v = mant as f64 * pow2(-1074);
+  } else {
+    let sig = 4503599627370496.0 + mant as f64;
+    v = sig * pow2(exp as i64 - 1075);
+  }
+  if sign == 1 {
+    return 0.0 - v;
+  }
+  return v;
+}
+
+// a u32 bit pattern to its f32 VALUE carried as an exact f64
+pub fn f64_of_f32_bits(bits: u32) -> f64 {
+  let sign = bits >> 31;
+  let exp = (bits >> 23) & 255;
+  let mant = bits & 8388607;
+  let mut v = 0.0;
+  if exp == 255 {
+    if mant == 0 {
+      v = 1.0 / 0.0;
+    } else {
+      v = 0.0 / 0.0;
+    }
+  } else if exp == 0 {
+    v = mant as f64 * pow2(-149);
+  } else {
+    let sig = 8388608.0 + mant as f64;
+    v = sig * pow2(exp as i64 - 127 - 23);
+  }
+  if sign == 1 {
+    return 0.0 - v;
+  }
+  return v;
+}
+
+// ---- control-target resolution (load time) --------------------------------------------
+
+struct OpenBlock {
+  open_pc: i32,
+  is_loop: bool,
+  is_if: bool,
+  saw_else: bool,
+  else_pc: i32,
+  brs: Vec[i32],
+}
+
+pub fn resolve_targets(code: Vec[WInstr]) {
+  // the open-block stack, sp-indexed (Vec carries no pop); entries
+  // above sp are stale and never read
+  let mut stack = Vec[OpenBlock] { buf: [], n: 0 };
+  let mut sp = 0;
+  let n = code.len();
+  let mut pc = 0;
+  while pc < n {
+    let op = code.get(pc).get().op;
+    match op {
+      WOp.Block | WOp.Loop | WOp.If => {
+        let ob = OpenBlock {
+          open_pc: pc,
+          is_loop: op == WOp.Loop,
+          is_if: op == WOp.If,
+          saw_else: false,
+          else_pc: 0,
+          brs: Vec[i32] { buf: [], n: 0 },
+        };
+        if sp == stack.len() {
+          stack.push(ob);
+        } else {
+          stack.set(sp, ob);
+        }
+        sp = sp + 1;
+      },
+      WOp.Else => {
+        // the enclosing IF jumps here on false; the else body
+        // continues the same open block
+        if sp > 0 {
+          let mut enc = stack.get(sp - 1).get();
+          if enc.is_if && !enc.saw_else {
+            enc.saw_else = true;
+            enc.else_pc = pc;
+            code.get(enc.open_pc).get().t2 = pc + 1;
+          }
+        }
+      },
+      WOp.End => {
+        if sp == 0 {
+          // the function's own END: nothing above it
+        } else {
+          sp = sp - 1;
+          let ob = stack.get(sp).get();
+          let after = pc + 1;
+          if ob.is_if && !ob.saw_else {
+            code.get(ob.open_pc).get().t2 = pc;
+          }
+          if ob.is_loop {
+            code.get(ob.open_pc).get().t1 = ob.open_pc;
+          } else {
+            code.get(ob.open_pc).get().t1 = after;
+          }
+          if ob.else_pc > 0 {
+            code.get(ob.else_pc).get().t1 = after;
+          }
+          let mut i = 0;
+          while i < ob.brs.len() {
+            let brpc = ob.brs.get(i).get();
+            if ob.is_loop {
+              code.get(brpc).get().t1 = ob.open_pc;
+            } else {
+              code.get(brpc).get().t1 = after;
+            }
+            i = i + 1;
+          }
+        }
+      },
+      WOp.Br | WOp.BrIf => {
+        let depth = code.get(pc).get().imm;
+        if depth as i32 >= sp {
+          // the branch leaves the function
+          code.get(pc).get().t1 = -1;
+        } else {
+          let mut target = stack.get(sp - 1 - depth as i32).get();
+          if target.is_loop {
+            code.get(pc).get().t1 = target.open_pc;
+          } else {
+            // patched when the block closes
+            target.brs.push(pc);
+          }
+        }
+      },
+      _ => {},
+    }
+    pc = pc + 1;
+  }
+}

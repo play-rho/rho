@@ -33,6 +33,7 @@ LANDED = {
     "parse": (True, "H1.3/H1.4"),
     "mod": (True, "H1.5"),
     "check": (True, "H1.6-H1.10"),
+    "wasm": (True, "H1.11"),
 }
 
 # committed hand-marks: case -> (counterpart, note). The tool never
@@ -40,6 +41,13 @@ LANDED = {
 # by editing this table — the map regenerates deterministically.
 # Facade white-box blocks are named `facade:"<block title>"`.
 MARKS = {
+    ("wasm", "roundtrip_add"): ('facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor"', ""),
+    ("wasm", "loop_factorial"): ('facade:"wasm roundtrip: an iterative factorial through a loop"', ""),
+    ("wasm", "wasi_hello"): ('facade:"wasm wasi: fd_write captures, proc_exit stops"', ""),
+    ("wasm", "depth_cap"): ('facade:"wasm depth cap: the trip is panic: stack overflow (exit 101)"', ""),
+    ("wasm", "malformed_refused"): ('facade:"wasm loader: bad magic, truncated section, empty module"', ""),
+    ("wasm", "indirect_call"): ('facade:"wasm call_indirect dispatches through the table"', ""),
+    ("wasm", "opcode_pins"): ('facade:"wasm opcode bytes pinned against the spec"', ""),
     ("lex", "keywords"): ('facade:"the keyword table is total"', ""),
     ("lex", "type_keywords"): ('facade:"the keyword table is total"',
                                "the 15 type words ride the same sweep"),
