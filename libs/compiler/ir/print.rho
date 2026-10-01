@@ -1,0 +1,183 @@
+// print.rho — the IR's deterministic text printer (H1.13 slice
+// 1). One function prints to exactly one text; the goldens pin
+// it byte for byte. Shape:
+//
+//   fn @max(i32 %0, i32 %1) -> i32 {
+//   b0:
+//     %2 = cmp gt_s %0, %1
+//     br_if %2 -> b1, b2
+//   b1:
+//     ret %0
+//   b2:
+//     ret %1
+//   }
+//
+// Block arguments (when a Br carries them):
+//   br b2(%3, 7)
+//   br_if %9 -> b4(%5), b2(%6, %3)
+//
+// Strictly 0.1.0 rho.
+
+use std.collections.Vec;
+use model;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.Term;
+use model.Val;
+use model.render_val;
+use model.IrFunc;
+use model.IrBlock;
+use model.IrParam;
+use model.Inst;
+use model.ty_name;
+use model.bin_name;
+use model.cmp_name;
+
+fn esc(s: string) -> string {
+  // verbatim strings in IR text carry no escapes yet; the law
+  // stays simple so goldens stay readable
+  return s;
+}
+
+fn val_or_none(v: Val) -> string {
+  return render_val(v);
+}
+
+fn args_text(args: Vec[Val]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < args.len() {
+    if i > 0 {
+      out = out + ", ";
+    }
+    out = out + render_val(args.get(i).get());
+    i = i + 1;
+  }
+  return out;
+}
+
+fn op_text(op: IrOp) -> string {
+  match op {
+    IrOp.Const(v) => {
+      return "const " + val_or_none(v);
+    },
+    IrOp.Bin(k, a, b) => {
+      return "bin " + bin_name(k) + " " + render_val(a) + ", "
+             + render_val(b);
+    },
+    IrOp.Cmp(k, a, b) => {
+      return "cmp " + cmp_name(k) + " " + render_val(a) + ", "
+             + render_val(b);
+    },
+    IrOp.Cast(t, v) => {
+      return "cast " + ty_name(t) + " " + render_val(v);
+    },
+    IrOp.Neg(v) => {
+      return "neg " + render_val(v);
+    },
+    IrOp.Not(v) => {
+      return "not " + render_val(v);
+    },
+    IrOp.Call(name, args) => {
+      return "call @" + esc(name) + "(" + args_text(args) + ")";
+    },
+    IrOp.Load(t, addr) => {
+      return "load " + ty_name(t) + " " + render_val(addr);
+    },
+    IrOp.Store(t, addr, v) => {
+      return "store " + ty_name(t) + " " + render_val(addr) + ", "
+             + render_val(v);
+    },
+    IrOp.Retain(v) => {
+      return "retain " + render_val(v);
+    },
+    IrOp.Release(v) => {
+      return "release " + render_val(v);
+    },
+  }
+  return "?";
+}
+
+fn term_text(t: Term) -> string {
+  match t {
+    Term.Ret(v) => {
+      return "ret " + render_val(v);
+    },
+    Term.Br(b, args) => {
+      if args.len() == 0 {
+        return "br b" + format("{}", b as i64);
+      }
+      return "br b" + format("{}", b as i64) + "(" + args_text(args)
+             + ")";
+    },
+    Term.BrIf(c, bt, at, be, ae) => {
+      let mut out = "br_if " + render_val(c) + " -> b"
+                    + format("{}", bt as i64);
+      if at.len() > 0 {
+        out = out + "(" + args_text(at) + ")";
+      }
+      out = out + ", b" + format("{}", be as i64);
+      if ae.len() > 0 {
+        out = out + "(" + args_text(ae) + ")";
+      }
+      return out;
+    },
+    Term.Trap(msg) => {
+      return "trap \"" + esc(msg) + "\"";
+    },
+    Term.Unreachable => {
+      return "unreachable";
+    },
+  }
+  return "?";
+}
+
+pub fn print_func(f: IrFunc) -> string {
+  let mut out = "fn @" + esc(f.name) + "(";
+  let mut i = 0;
+  while i < f.params.len() {
+    if i > 0 {
+      out = out + ", ";
+    }
+    let p = f.params.get(i).get();
+    out = out + ty_name(p.ty) + " %" + format("{}", p.reg as i64);
+    i = i + 1;
+  }
+  out = out + ")";
+  if !f.ret_void {
+    out = out + " -> " + ty_name(f.ret);
+  }
+  out = out + " {\n";
+  let mut bi = 0;
+  while bi < f.blocks.len() {
+    let b = f.blocks.get(bi).get();
+    out = out + "b" + format("{}", b.id as i64);
+    if b.params.len() > 0 {
+      out = out + "(";
+      let mut pi = 0;
+      while pi < b.params.len() {
+        if pi > 0 {
+          out = out + ", ";
+        }
+        let p = b.params.get(pi).get();
+        out = out + ty_name(p.ty) + " %" + format("{}", p.reg as i64);
+        pi = pi + 1;
+      }
+      out = out + ")";
+    }
+    out = out + ":\n";
+    let mut ii = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      out = out + "  %" + format("{}", ins.dst as i64) + " = "
+             + op_text(ins.op) + "\n";
+      ii = ii + 1;
+    }
+    out = out + "  " + term_text(b.term) + "\n";
+    bi = bi + 1;
+  }
+  out = out + "}\n";
+  return out;
+}

@@ -1225,6 +1225,28 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-01 (H1.13 slice 1 — the ir core's model + printer): the
+  block-parameter SSA data model in libs/compiler/ir/model.rho —
+  IrTy (the scalar kinds + Ref), BinKind/CmpKind (the checked
+  binops carry their traps as part of the op; folding routes
+  through Trap per the pass-envelope law), Val (registers or
+  immediates, moved in from the H1.1 skeleton), Inst/Term
+  (Ret/Br/BrIf carry block ARGUMENTS — no phi, no dominance,
+  ever), IrBlock with entry parameters, IrFunc with the vreg
+  counter and emit/param/block/set_term builders (block id ==
+  index is the invariant the printer and passes rely on) — plus
+  print.rho, the deterministic text printer (one function, one
+  text, goldens byte-identical): `fn @name(ty %n, ...) -> ty {`
+  blocks as `bN(params):` with two-space instructions
+  `%r = <op> operands` and terminators `ret`/`br bN(args)`/
+  `br_if v -> bT(args), bE(args)`/`trap "msg"`/`unreachable`.
+  Goldens pin three hand-built shapes: the max diamond, the
+  sum_to loop (the accumulator rides the block arguments), and a
+  div guard with the explicit trap terminator. White-box 116/116;
+  selftest 1654; gate green. Next: the lowering from checked AST
+  (rc insertion, defer LIFO, match, closure boxes,
+  monomorphization — decided here, once).
+
 - 2026-10-01 (H1.12 slice 4 + DONE — the syscall tails, the fill
   tails, and the kernel library complete): kernel_io.rho emits
   the S1.1 surface — io_read/io_write (errno folds to a byte

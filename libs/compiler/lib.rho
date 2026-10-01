@@ -56,6 +56,13 @@ use parse.GParam;
 use parse.Field;
 use parse.VariantDef;
 use ir.Val;
+use ir.IrParam;
+use ir.IrBlock;
+use ir.IrTy;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrOp;
+use ir.Term;
 use driver.Cli;
 use modsys.Module;
 use modsys.Binding;
@@ -3756,6 +3763,108 @@ test "kernel fill tails: sb_fill pads spaces, sb_zfill pads zeros around a sign"
   assert(r.ok);
   assert(r.out1 == "   0007-007abc");
   assert(r.results.get(0).get() == 3);
+}
+
+// ---- H1.13: the ir core — model + deterministic printer -----------------------------------
+
+test "ir printer: block-parameter SSA goldens (max, a loop, a trap guard)" {
+  // @max(a, b): the two-arm diamond
+  let mut f = ir.func_new("max", IrTy.I32, false);
+  let a = f.param(IrTy.I32);
+  let b = f.param(IrTy.I32);
+  f.push_block(ir.block_new(0));
+  f.push_block(ir.block_new(1));
+  f.push_block(ir.block_new(2));
+  let c = f.emit(0, IrOp.Cmp(CmpKind.GtS, Val.Reg(a), Val.Reg(b)));
+  f.set_term(0, Term.BrIf(Val.Reg(c), 1, Vec[Val] { buf: [], n: 0 },
+                             2, Vec[Val] { buf: [], n: 0 }));
+  f.set_term(1, Term.Ret(Val.Reg(a)));
+  f.set_term(2, Term.Ret(Val.Reg(b)));
+  let want_max = """fn @max(i32 %0, i32 %1) -> i32 {
+b0:
+  %2 = cmp gt_s %0, %1
+  br_if %2 -> b1, b2
+b1:
+  ret %0
+b2:
+  ret %1
+}
+""";
+  let got = ir.print_func(f);
+  if got != want_max {
+    panic("max GOT:\n" + got + "WANT:\n" + want_max);
+  }
+  // determinism: the same function prints the same text again
+  assert(ir.print_func(f) == got);
+
+  // @sum_to(n): the parameter loop — acc rides the block args
+  let mut s = ir.func_new("sum_to", IrTy.I32, false);
+  let n = s.param(IrTy.I32);
+  s.push_block(ir.block_new(0));
+  s.push_block(ir.block_new(1));
+  s.push_block(ir.block_new(2));
+  let n1 = s.vreg();
+  let acc = s.vreg();
+  s.block(1).params.push(IrParam { reg: n1, ty: IrTy.I32 });
+  s.block(1).params.push(IrParam { reg: acc, ty: IrTy.I32 });
+  let mut a0 = Vec[Val] { buf: [], n: 0 };
+  a0.push(Val.Reg(n));
+  a0.push(Val.I64(0));
+  s.set_term(0, Term.Br(1, a0));
+  let sum = s.emit(1, IrOp.Bin(BinKind.Add, Val.Reg(acc), Val.Reg(n1)));
+  let n2 = s.emit(1, IrOp.Bin(BinKind.Sub, Val.Reg(n1), Val.I64(1)));
+  let more = s.emit(1, IrOp.Cmp(CmpKind.GtS, Val.Reg(n2), Val.I64(0)));
+  let mut a1 = Vec[Val] { buf: [], n: 0 };
+  a1.push(Val.Reg(n2));
+  a1.push(Val.Reg(sum));
+  s.set_term(1, Term.BrIf(Val.Reg(more), 1, a1,
+                             2, Vec[Val] { buf: [], n: 0 }));
+  s.set_term(2, Term.Ret(Val.Reg(acc)));
+  let want_sum = """fn @sum_to(i32 %0) -> i32 {
+b0:
+  br b1(%0, 0)
+b1(i32 %1, i32 %2):
+  %3 = bin add %2, %1
+  %4 = bin sub %1, 1
+  %5 = cmp gt_s %4, 0
+  br_if %5 -> b1(%4, %3), b2
+b2:
+  ret %2
+}
+""";
+  let got2 = ir.print_func(s);
+  if got2 != want_sum {
+    panic("sum GOT:\n" + got2 + "WANT:\n" + want_sum);
+  }
+
+  // @div_guard(a, b): the explicit trap terminator
+  let mut d = ir.func_new("div_guard", IrTy.I64, false);
+  let x = d.param(IrTy.I64);
+  let y = d.param(IrTy.I64);
+  d.push_block(ir.block_new(0));
+  d.push_block(ir.block_new(1));
+  d.push_block(ir.block_new(2));
+  let zero = d.emit(0, IrOp.Cmp(CmpKind.Eq, Val.Reg(y), Val.I64(0)));
+  d.set_term(0, Term.BrIf(Val.Reg(zero), 2, Vec[Val] { buf: [], n: 0 },
+                             1, Vec[Val] { buf: [], n: 0 }));
+  let q = d.emit(1, IrOp.Bin(BinKind.DivS, Val.Reg(x), Val.Reg(y)));
+  d.set_term(1, Term.Ret(Val.Reg(q)));
+  d.set_term(2, Term.Trap("division by zero"));
+  let want_div = """fn @div_guard(i64 %0, i64 %1) -> i64 {
+b0:
+  %2 = cmp eq %1, 0
+  br_if %2 -> b2, b1
+b1:
+  %3 = bin div_s %0, %1
+  ret %3
+b2:
+  trap "division by zero"
+}
+""";
+  let got3 = ir.print_func(d);
+  if got3 != want_div {
+    panic("div GOT:\n" + got3 + "WANT:\n" + want_div);
+  }
 }
 
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
