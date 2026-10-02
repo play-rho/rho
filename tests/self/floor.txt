@@ -15,3 +15,5 @@ tests/ir/strings.rho
 tests/lang/compound_test.rho
 tests/ir/compound.rho
 tests/ir/exprs.rho
+tests/corpus/051_closures_test.rho
+tests/ir/closures.rho

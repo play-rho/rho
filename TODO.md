@@ -1273,6 +1273,22 @@ Two 0.2.0 laws up front:
       every lvalue shape — boot's load/op/store ladder with the
       shift-amount mask; tests/lang/compound_test.rho +
       tests/lang/labels_test.rho join the differential floor).
+      Slices: (1) S5 + value-position if/match/block + named fn
+      values [landed 2026-10-02, b7b1fc1]; (2) closure literals
+      — the counted capture box: scoped capture scan at the
+      lowering door (first-use order, shadowing-exact), box
+      alloc + width-aware lane stores (managed captures retain),
+      one synthetic walker Layout per managed box (rides
+      ls.walkers; gen_walker_fn loops ftys), the closure body as
+      an IrFunc with box param 0 and capture reads as box loads
+      (+1 per read — the counting law), IrOp.CloRef(name, box),
+      table entries direct for box-carrying targets (no
+      trampoline), 051_closures_test.rho boot-identical through
+      self [landed 2026-10-02 — see the status log: defects
+      34-38, the nested-capture chain, tests/ir/closures.rho];
+      (3) variadic packing (fresh counted slice of pairs,
+      its walker) + the labels floor row
+      (tests/lang/labels_test.rho in, tests/ir/labels.rho pinned).
 - [ ] **H1.20** Emitter VI–VII — generics, trait dispatch, weak,
       statics, intrinsics (B7.5/B7.6 scope), same laws.
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
@@ -1347,6 +1363,43 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-02 (H1.19 slice 2 — closure literals through the IR;
+  defects 34-38): a closure value is the (table slot, capture
+  box) pair — the box a kernel block [rc][wrc][walker][size]
+  with captures lane-packed in first-use order, managed kinds
+  (rc structs, buffers, fn values) retaining their +1 in and a
+  synthetic walker Layout releasing at death; the body lowers as
+  its own IrFunc (takes_box: param 0 is the box, captures read
+  as box loads, +1 per read), IrOp.CloRef seats the value, and
+  the fn-value table seats box-carrying targets directly (no
+  trampoline). NESTED closures capture through the chain: the
+  enclosing scan walks nested bodies through (each box carries
+  the grandparent names the inner needs), the inner scan/fill
+  falls back to the enclosing capture table (raw box-to-box
+  loads move the count), and a captured fn value called in call
+  position routes through low_fn_value_call. Five defects found
+  red-first on the way: 34 = fold's substitution/uses tables
+  lacked IrOp.CallFn (const call-args vanished, the arg vreg
+  read an unwritten local); 35 = irgen's fn-value region based
+  its slots on table_min while no walker region exists (-1 =
+  "no table yet" stored as the slot); 36 = boot's nested
+  captures broke twice over — ND_CLOSURE aliased the enclosing
+  frame's closure pointer while nested bodies checked, captures
+  never chained to enclosing closures, and the inner box fill
+  read frame slots that don't exist (now: CkFn.parent chains
+  the note, the fill relays through the enclosing box); 37 =
+  boot's call-position fn-value callee resolved without noting
+  captures (the shared ck_note_path_capture now covers both
+  read shapes); 38 = boot fmt printed multi-statement closure
+  bodies and match arm blocks through the inline statement
+  printer, emitting literal `<expr>` (both now fall back to the
+  multi-line statement shape — blocks are expressions, the form
+  re-parses anywhere). Floor: tests/ir/closures.rho (every
+  capture kind, first-use order, shadowing, capture-free box 0,
+  nested literals, fn-typed fields and captures, shared
+  bindings) + 051 join the differential floor; white-box
+  142 → 144; suites 122/122; selftest 1654.
 
 - 2026-10-02 (H1.19 slice 1 — the S5 family, value-position
   control, named fn values): compound assignment desugars in

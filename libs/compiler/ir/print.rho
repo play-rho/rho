@@ -123,6 +123,9 @@ fn op_text(op: IrOp) -> string {
       return "call_fn " + render_val(pair) + "(" + args_text(args)
              + ") :" + format("{}", n as i64);
     },
+    IrOp.CloRef(name, b) => {
+      return "cloref @" + esc(name) + " " + render_val(b);
+    },
   }
   return "?";
 }

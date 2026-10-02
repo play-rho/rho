@@ -454,19 +454,40 @@ static void f_expr(F *f, Node *n, int parent_prec) {
             f_str(f, " -> ");
             f_ty(f, n->u.fn.ret);
         }
-        f_str(f, " ");
-        // a closure body prints inline (a block expression)
-        f_str(f, "{ ");
         Node *b = n->u.fn.body;
+        if (block_inline_ok(b)) {
+            // a closure body prints inline (a block expression)
+            f_str(f, " { ");
+            f_block_inline(f, b);
+            f_str(f, " }");
+            return;
+        }
+        // a body carrying multi-line statements (while/loop/if/
+        // match) prints in the statement shape — blocks are
+        // expressions, the form re-parses in any expression
+        // position (the if law)
+        f_str(f, " {\n");
         for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
-            if (i) f_str(f, " ");
-            f_stmt_inline(f, b->u.block.stmts[i]);
+            Node *st = b->u.block.stmts[i];
+            f_leading(f, span_line(f, st->span), 1);
+            f_indent(f, 1);
+            f_stmt(f, st, 1);
+            f_on_line(f, node_end_line(f, st));
+            f_str(f, "\n");
         }
         if (b->u.block.tail) {
-            if (ALEN(b->u.block.stmts)) f_str(f, " ");
-            f_expr(f, b->u.block.tail, 0);
+            Node *t = b->u.block.tail;
+            f_leading(f, span_line(f, t->span), 1);
+            f_indent(f, 1);
+            if (t->kind == ND_MATCH || t->kind == ND_IF
+                || t->kind == ND_WHILE || t->kind == ND_LOOP)
+                f_stmt(f, t, 1);
+            else
+                f_expr(f, t, 0);
+            f_on_line(f, node_end_line(f, t));
+            f_str(f, "\n");
         }
-        f_str(f, " }");
+        f_str(f, "}");
         return;
     }
     case ND_Q:
@@ -524,6 +545,18 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         return;
     }
     case ND_MATCH: {
+        // an arm block carrying multi-line statements forces the
+        // statement shape (the closure/if law)
+        bool arms_inline = true;
+        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+            Node *ab = n->u.match_.arms[i]->u.arm.body;
+            if (ab->kind == ND_BLOCK && !block_inline_ok(ab))
+                arms_inline = false;
+        }
+        if (!arms_inline) {
+            f_stmt(f, n, 0);
+            return;
+        }
         f_str(f, "match ");
         f_expr(f, n->u.match_.scrutinee, 0);
         f_str(f, " { ");

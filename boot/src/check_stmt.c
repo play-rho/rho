@@ -540,6 +540,9 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                       || (r->field && r->ty
                           && r->ty->kind == TY_FN))) {
                 *sem_of(callee) = *r;
+                // the callee read crosses the capture boundary like
+                // any path read (the value rides the box)
+                ck_note_path_capture(c, r, callee);
                 Ty *ct = r->local && r->loc ? r->loc->ty : r->ty;
                 for (usize i = 0; i < ALEN(e->u.call.args); i++)
                     ck_expr(c, e->u.call.args[i],
@@ -1372,6 +1375,7 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
     cf.fn = fn;
     cf.ret = ret;
     CkFn *saved = c->cur;
+    cf.parent = saved;
     c->cur = &cf;
     if (inherit_locals) {
         // closures see the enclosing chain (through the capture frame)
@@ -1513,11 +1517,19 @@ bool ck_handle_ty(Ck *c, Ty *t) {
 // value capture is refused (two live paths to one mutable value);
 // managed locals of all five kinds capture as shared views.
 
+void ck_note_path_capture(Ck *c, Sem *r, Node *at) {
+    if (!(r && r->local && r->loc && c->cur && c->cur->closure)) return;
+    for (Local *l = c->cur->locals; l; l = l->up) {
+        if (l == r->loc) return;   // same frame: no boundary crossed
+        if (l->scope_marker == 2) {
+            ck_note_capture(c, r->loc, at->span);
+            return;
+        }
+    }
+}
+
 void ck_note_capture(Ck *c, Local *loc, Span sp) {
     if (!c->cur || !c->cur->closure) return;
-    Sem *cs = sem_of(c->cur->closure);
-    for (usize i = 0; i < ALEN(cs->captures); i++)
-        if (cs->captures[i] == loc) return;   // already recorded
     bool managed = loc->ty && (loc->ty->kind == TY_STRING
                                || loc->ty->kind == TY_SLICE
                                || loc->ty->kind == TY_WEAK
@@ -1532,7 +1544,26 @@ void ck_note_capture(Ck *c, Local *loc, Span sp) {
                  "rebind with a fresh 'let' first", sym_str(loc->name));
         return;
     }
-    APUSH(cs->captures, loc);
+    // every closure boundary between the use and the binding's home
+    // frame must carry the value: the innermost reads it, each
+    // enclosing one relays it into the next box out (marker 2 per
+    // nested literal; blocks mark 1 and never count)
+    usize crossed = 0;
+    for (Local *l = c->cur->locals; l; l = l->up) {
+        if (l == loc) break;
+        if (l->scope_marker == 2) crossed++;
+    }
+    if (crossed == 0) return;
+    CkFn *cf = c->cur;
+    for (usize i = 0; i < crossed; i++) {
+        if (!cf || !cf->closure) break;
+        Sem *cs = sem_of(cf->closure);
+        bool have = false;
+        for (usize k = 0; k < ALEN(cs->captures); k++)
+            if (cs->captures[k] == loc) { have = true; break; }
+        if (!have) APUSH(cs->captures, loc);
+        cf = cf->parent;
+    }
 }
 
 

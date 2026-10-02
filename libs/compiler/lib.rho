@@ -4828,3 +4828,27 @@ test "the floor's lang compound battery: syntax §5 through self" {
   assert(r.out1 == "7 3 12 6 2 10 14 56\n");
   assert(r.results.get(0).get() == 0);
 }
+
+// H1.19 slice 2: closure literals — the counted capture box through
+// every kind, boot-identical through the self pipeline
+test "the floor's closure battery: capture boxes through self" {
+  let r = self_run("tests/ir/closures.rho");
+  if !r.ok {
+    panic("closures did not run: " + r.trap);
+  }
+  let want = "13 34\n10\nhi-hi-hi-\n10\n7.5 7.5\n24\n5 100\n3\n55\n7\n18 9\n-9\n";
+  if r.out1 != want {
+    panic("closures GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.results.get(0).get() == 0);
+}
+
+// the corpus row: make_adder's returned closures, boot-identical
+test "the floor's closure corpus row: 051 through self" {
+  let r = self_run("tests/corpus/051_closures_test.rho");
+  if !r.ok {
+    panic("051 did not run: " + r.trap);
+  }
+  assert(r.out1 == "15 17\n101\n102\n");
+  assert(r.results.get(0).get() == 0);
+}

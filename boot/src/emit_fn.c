@@ -331,8 +331,44 @@ void emit_closure_value(Em *em, Node *n) {
     for (usize i = 0; i < cl.n; i++) {
         Local *loc = cl.caps[i];
         Ty *ct = loc->ty;
-        u32 src = slot_of(em, loc);
         u32 off = K_HDR_BYTES + cl.offs[i];
+        u32 coff = 0, cidx = 0;
+        if (emit_capture_info(em, loc, &coff, &cidx)) {
+            // the relay: the binding is itself a capture of the
+            // closure being emitted (a nested literal) — read it
+            // from THIS box (the read's +1 is the inner box's own)
+            // and store the lanes back-to-front as popped
+            emit_capture_read(em, loc, coff);
+            u32 ln;
+            ValType *ls = lanes_of_ty(em, ct, &ln);
+            u32 bo = 0;
+            for (u32 k = 0; k < ln; k++)
+                bo += (u32)emit_lane_bytes(ls[k]);
+            for (usize k = ln; k-- > 0;) {
+                bo -= (u32)emit_lane_bytes(ls[k]);
+                if (ls[k] == VT_I64 || ls[k] == VT_F64) {
+                    u32 wide = new_slot(em, ty_new(ls[k] == VT_I64
+                                                   ? TY_I64 : TY_F64));
+                    e(em, OP_LOCAL_SET, wide);
+                    e(em, OP_LOCAL_GET, box);
+                    e(em, OP_I32_CONST, off + bo);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, wide);
+                    e(em, ls[k] == VT_I64 ? OP_I64_STORE : OP_F64_STORE, 0);
+                } else {
+                    u32 t = new_slot(em, ty_new(ls[k] == VT_F32
+                                                ? TY_F32 : TY_I32));
+                    e(em, OP_LOCAL_SET, t);
+                    e(em, OP_LOCAL_GET, box);
+                    e(em, OP_I32_CONST, off + bo);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, t);
+                    e(em, ls[k] == VT_F32 ? OP_F32_STORE : OP_I32_STORE, 0);
+                }
+            }
+            continue;
+        }
+        u32 src = slot_of(em, loc);
         u32 t1 = new_slot(em, ty_new(TY_I32));
         u32 t2 = new_slot(em, ty_new(TY_I32));
         (void)t2;

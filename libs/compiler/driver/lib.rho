@@ -25,6 +25,8 @@ use parse.ParsedFile;
 use check;
 use ir;
 use ir.IrFunc;
+use ir.Layouts;
+use ir.ELay;
 use backends.wasm.gen_module;
 use backends.wasm.write;
 use ty.Ty;
@@ -1548,6 +1550,33 @@ pub fn dump_ir(path: string, after: string) -> string {
   }
 }
 
+// lower one fn (and the closures its body discovers) through the
+// default pipeline into funcs; "" on success, the refusal else
+fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts,
+              es: Vec[ELay], m: Module, d: Node,
+              who: string) -> string {
+  match ir.lower_fn_all(ck, ls, es, m, d) {
+    Result.Err(e) => {
+      return "lower " + m.path + "." + who + ": " + e;
+    },
+    Result.Ok(all) => {
+      let mut i = 0;
+      while i < all.len() {
+        let pl = ir.default_pipeline();
+        match pl.apply(all.get(i).get()) {
+          Result.Err(e2) => {
+            return "pass " + m.path + "." + who + ": " + e2;
+          },
+          Result.Ok(pf) => { funcs.push(pf); },
+        }
+        i = i + 1;
+      }
+      return "";
+    },
+  }
+  return "";
+}
+
 // the self pipeline (H1.15): load, check, lower every fn, run the
 // default pass list, generate the wasm module, write the bytes.
 // A lowering refusal for a later battery's surface rides Err
@@ -1575,21 +1604,10 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
-                    match ir.lower_fn(ck, ls, es, m, d) {
-                      Result.Err(e) => {
-                        return Result.Err("lower " + m.path + "."
-                                          + d.name + ": " + e);
-                      },
-                      Result.Ok(f) => {
-                        let pl = ir.default_pipeline();
-                        match pl.apply(f) {
-                          Result.Err(e2) => {
-                            return Result.Err("pass " + m.path + "."
-                                              + d.name + ": " + e2);
-                          },
-                          Result.Ok(pf) => { funcs.push(pf); },
-                        }
-                      },
+                    let le = lower_into(mut funcs, ck, ls, es, m, d,
+                                        d.name);
+                    if le != "" {
+                      return Result.Err(le);
                     }
                   }
                   if d.kind == NodeKind.ImplDecl {
@@ -1597,23 +1615,10 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
-                        match ir.lower_fn(ck, ls, es, m, mm) {
-                          Result.Err(e) => {
-                            return Result.Err("lower " + m.path + "."
-                                              + mm.owner + "." + mm.name
-                                              + ": " + e);
-                          },
-                          Result.Ok(f) => {
-                            let pl = ir.default_pipeline();
-                            match pl.apply(f) {
-                              Result.Err(e2) => {
-                                return Result.Err("pass " + m.path + "."
-                                                  + mm.owner + "." + mm.name
-                                                  + ": " + e2);
-                              },
-                              Result.Ok(pf) => { funcs.push(pf); },
-                            }
-                          },
+                        let le2 = lower_into(mut funcs, ck, ls, es,
+                          m, mm, mm.owner + "." + mm.name);
+                        if le2 != "" {
+                          return Result.Err(le2);
                         }
                       }
                       ki = ki + 1;

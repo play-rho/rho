@@ -209,6 +209,12 @@ pub enum IrOp {
   // the RESULT lane count (0 = unit — call_indirect demands the
   // exact table-entry type, so the count rides the op) (H1.19)
   CallFn(Val, Vec[Val], u32),
+  // a closure literal's value (H1.19 slice 2): the dst pair
+  // receives (table slot, the capture box) — the box arrives
+  // owning its +1 (the enclosing scope filled it; death routes
+  // through the box's walker); a capture-free closure carries
+  // box 0 exactly like a named fn
+  CloRef(string, Val),
 }
 
 pub struct Inst {
@@ -260,6 +266,10 @@ pub struct IrFunc {
   // (boot's law — frame reuse would reorder the defer past the
   // callee's return)
   any_defer: bool,
+  // true when param 0 is the capture box (a closure body —
+  // H1.19): the fn-value table seats the fn DIRECTLY (its
+  // signature already is the call convention; no trampoline)
+  takes_box: bool,
 }
 
 // the row-lane int of a scalar IrTy (0 i32, 1 i64, 2 f32, 3 f64;
@@ -295,7 +305,7 @@ pub fn func_new(name: string, ret: IrTy, ret_void: bool) -> IrFunc {
                   reg_tys: Vec[IrTy] { buf: [], n: 0 },
                   reg_lanes: Vec[u32] { buf: [], n: 0 },
                   ret_lanes: Vec[u32] { buf: [], n: 0 },
-                  any_defer: false };
+                  any_defer: false, takes_box: false };
 }
 
 // record the ret row's lanes (called when the fn's ret is an enum

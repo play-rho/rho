@@ -359,6 +359,15 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
       }
       return IrOp.Call(name, out);
     },
+    IrOp.CallFn(pair, args, nret) => {
+      let mut out = Vec[Val] { buf: [], n: 0 };
+      let mut i = 0;
+      while i < args.len() {
+        out.push(subst_val(args.get(i).get(), sub));
+        i = i + 1;
+      }
+      return IrOp.CallFn(subst_val(pair, sub), out, nret);
+    },
     IrOp.Load(t, a, off) => {
       return IrOp.Load(t, subst_val(a, sub), off);
     },
@@ -388,6 +397,9 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
     },
     IrOp.BufLit(s) => {
       return IrOp.BufLit(s);
+    },
+    IrOp.CloRef(n, b) => {
+      return IrOp.CloRef(n, subst_val(b, sub));
     },
     IrOp.Release(v) => {
       return IrOp.Release(subst_val(v, sub));
@@ -646,6 +658,10 @@ fn op_uses(op: IrOp, r: u32) -> bool {
     IrOp.Neg(v) => { return val_uses(v, r); },
     IrOp.Not(v) => { return val_uses(v, r); },
     IrOp.Call(name, args) => { return vals_use(args, r); },
+    IrOp.CallFn(pair, args, nret) => {
+      let n2 = nret;
+      return val_uses(pair, r) || vals_use(args, r);
+    },
     IrOp.Load(t, a, off) => { return val_uses(a, r); },
     IrOp.Store(t, a, v, off) => { return val_uses(a, r) || val_uses(v, r); },
     IrOp.Retain(v) => { return val_uses(v, r); },
@@ -657,6 +673,7 @@ fn op_uses(op: IrOp, r: u32) -> bool {
     },
     IrOp.EnumCtor(args, n) => { return vals_use(args, r); },
     IrOp.BufLit(s) => { let s2 = s; return false; },
+    IrOp.CloRef(n, b) => { let n2 = n; return val_uses(b, r); },
     _ => { return false; },
   }
   return false;

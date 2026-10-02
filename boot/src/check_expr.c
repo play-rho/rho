@@ -693,12 +693,7 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         Sem *r = ck_resolve_path(c, c->cur_mod, e->u.path.segs);
         if (r && r->local && c->cur && c->cur->closure) {
             // capture: the binding lives beyond the closure frame
-            bool crossed = false;
-            for (Local *l = c->cur->locals; l; l = l->up) {
-                if (l == r->loc) break;
-                if (l->scope_marker == 2) { crossed = true; break; }
-            }
-            if (crossed) ck_note_capture(c, r->loc, e->span);
+            ck_note_path_capture(c, r, e);
         }
         if (!r) r = try_variant_path(c, e);
         // a bare variant constructor by the consumer type (None, Red)
@@ -1275,14 +1270,17 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     }
 
     case ND_CLOSURE: {
-        // params carry their types (no inference in 0.1.0)
-        Node *saved_closure = c->cur->closure;
+        // params carry their types (no inference in 0.1.0).
+        // The closure pointer is NOT touched here: ck_fn_body's
+        // inherit branch seats it on the body's own frame — mutating
+        // the ENCLOSING frame's pointer would alias every ancestor
+        // to this literal while nested bodies check (the capture
+        // chain records through those ancestors' closure nodes)
         Local frame;
         memset(&frame, 0, sizeof frame);
         frame.scope_marker = 2;   // capture boundary
         frame.up = c->cur->locals;
         c->cur->locals = &frame;
-        c->cur->closure = e;
         Ty **ps = NULL;
         for (usize i = 0; i < ALEN(e->u.fn.params); i++) {
             Param *pa = &e->u.fn.params[i];
@@ -1297,7 +1295,6 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         Ty *ret = e->u.fn.ret ? e->u.fn.ret : ty_unit();
         ck_fn_body(c, e, ps, ret, e->u.fn.params, true);
         c->cur->locals = frame.up;
-        c->cur->closure = saved_closure;
         return sem_set(e, ty_fn(ps, ret))->ty;
     }
 

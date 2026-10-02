@@ -81,6 +81,8 @@ typedef struct CkFn {
     Sym *labels;        // this fn's loop labels
     struct Local **param_locals;   // per-param Local (emitter slot binding)
     Node *closure;      // the closure whose body is under check (captures)
+    struct CkFn *parent;   // the frame this body was checked inside
+                           // (nested closures chain their captures up)
     Ty **tvars;         // the fn's own generic parameters as TY_VARs
     Sym *tvar_names;
     bool in_defer;
@@ -147,6 +149,10 @@ void ck_assign_mut_law(Ck *c, Node *s);
 void ck_recv_mut_law(Ck *c, Node *recv, Node *call, Node *fn);
 bool ck_handle_ty(Ck *c, Ty *t);
 void ck_note_capture(Ck *c, struct Local *loc, Span sp);
+// note the capture when a resolved binding lives beyond the current
+// closure frame (every READ site shares this: plain paths and
+// call-position callees alike)
+void ck_note_path_capture(Ck *c, struct Sem *r, struct Node *at);
 Sem *try_variant_path(Ck *c, Node *e);        // enum-ctor path resolution
 Sem *try_variant_method(Ck *c, Node *e);      // enum-ctor x.m(args) shape
 Sem *try_bare_variant(Ck *c, Node *e, Sym name, Ty *want);   // bare ctor by consumer type
