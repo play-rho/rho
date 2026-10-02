@@ -19,6 +19,7 @@ pub use model.Inst;
 pub use model.IrFunc;
 use model.IrFunc;
 pub use model.func_new;
+pub use lay.CmpSlot;
 pub use model.lane_count;
 pub use model.lane_k;
 pub use model.block_new;

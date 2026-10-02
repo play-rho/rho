@@ -27,3 +27,5 @@ tests/ir/gmethods.rho
 tests/ir/weak.rho
 tests/ir/statics.rho
 tests/corpus/070_statics_test.rho
+tests/ir/eqengine.rho
+tests/ir/eqcycle.rho

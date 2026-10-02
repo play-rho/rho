@@ -161,16 +161,23 @@ pub fn build_bn_shl(mut f: KFn) {
   kf_top_addr(mut f);
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.LocalSet, 7);
-  // new_top = old_top + q + (r != 0 ? 1 : 0)
+  // new_top = old_top + q + (r != 0 ? 1 : 0). The branch stack
+  // starts empty at an if — a typed if PRODUCES the increment
+  // (1 or 0) and the add rides after the end (the old void-if
+  // form left the then-value on a void branch — the standing
+  // wasm-validate quirk, now fixed)
   k(mut f, WOp.LocalGet, 7);
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 8);
   k(mut f, WOp.LocalGet, 3);
-  k_v(mut f, WOp.If);
+  k_t(mut f, WOp.If, ValT.I32);
   k(mut f, WOp.I32Const, 1);
-  k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.Else, 0);
+  k(mut f, WOp.I32Const, 0);
   k_end(mut f);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalSet, 8);
   // cap at LIMBS - 1
   k(mut f, WOp.LocalGet, 8);
@@ -316,8 +323,11 @@ pub fn build_bn_mul10(mut f: KFn) {
   k(mut f, WOp.LocalSet, 1);
   k(mut f, WOp.Br, 0);
   ebl(mut f);
-  // carry out: dst[top + 1] = carry, top++
+  // carry out: dst[top + 1] = carry, top++ (the carry rides i64
+  // — the condition narrows it; the void-if on the raw i64 was
+  // the standing wasm-validate quirk, now fixed)
   k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32WrapI64, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.LocalGet, 4);
@@ -1082,7 +1092,7 @@ pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
   k(mut f, WOp.I64Const, 1);
   k(mut f, WOp.Call, ctx.bn_set64 as u64);
   k(mut f, WOp.I32Const, K_FLT_S as u64);
-  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I64Const, 1);
   k(mut f, WOp.LocalGet, 4);
   k(mut f, WOp.I64Sub, 0);
   k(mut f, WOp.I32WrapI64, 0);

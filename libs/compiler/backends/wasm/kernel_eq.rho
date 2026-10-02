@@ -1,0 +1,1406 @@
+// kernel_eq.rho — the eq/hash comparison engines (H1.20, the
+// B7.5/kernel_eq.c port): iterative slot-walker dispatch so
+// comparison depth never consumes the call stack (type-system
+// §10), with grey/black memo tables for DAG sharing and the
+// defined cycle panics ("eq cycle", "hash cycle").
+//
+// CONTROL-FLOW NOTE: this file keeps kernel_eq.c's nesting
+// convention — Block OUTER, Loop INNER (br 0 = the loop head =
+// continue, br 1 = out of the block = break). The other kernel
+// files use the flipped order; the depths here must stay
+// arithmetic-identical to the C or the port misroutes.
+//
+// LOCAL-NUMBERING NOTE: locals carry the C's ABSOLUTE indices via
+// decl_local (holes pad i32) — the engine fns renumber scratch
+// locals per helper and the C's indices are the port's contract.
+//
+// Eq and hash each keep a fixed state word block, a stack region,
+// and a pair/address memo table, all carved from over-class heap
+// blocks. States are separate so a user eq/hash impl may nest
+// engine runs (save/restore per entry).
+//
+//   eq state words (at K_OFF_EQ):      hash state words (K_OFF_HASH):
+//     +0  sp (top entry addr)            +0  sp (top frame addr)
+//     +4  stack_base                     +4  stack_base
+//     +8  stack_top                      +8  stack_top
+//     +12 memo_base                      +12 memo_base
+//     +16 memo_cap (entries, pow2)       +16 memo_cap
+//     +20 memo_fill                      +20 memo_fill
+//     +24 run id (u64)                   +24 run id (u64)
+//     +32 result (0/1)
+//   eq stack entry: {step, a, b} 16B; hash frame: 32B, acc at +24.
+//   memo entries 24B; colors 1 grey (in progress), 2 black (done).
+//   Stale stamps read as empty; grey entries of ANY live run are
+//   never overwritten (cycle detection depends on them).
+//
+// Strictly 0.1.0 rho.
+
+use ops;
+use ops.WOp;
+use model;
+use model.ValT;
+use model.WType;
+use model.WInstr;
+use model.WFunc;
+use model.WImport;
+use model.WModule;
+use model.instr;
+use std.collections.Vec;
+use kernel_base;
+use kernel_base.k;
+use kernel_base.k_v;
+use kernel_base.k_t;
+use kernel_base.knew;
+use kernel_base.k_emit;
+use kernel_base.k_end;
+use kernel_base.K_OFF_EQ;
+use kernel_base.K_OFF_HASH;
+use kernel_base.K_MSG_EQCYCLE;
+use kernel_base.K_MSG_HASHCYCLE;
+use kernel_base.K_FNV_OFFSET;
+use kernel_base.K_FNV_PRIME;
+use kernel_base.K_HDR_BYTES;
+use kernel_base.KFn;
+use kernel_base.KIds;
+use kernel_base.KCtx;
+
+// state word offsets within each engine's block
+const ES_SP: i32 = 0;
+const ES_SBASE: i32 = 4;
+const ES_STOP: i32 = 8;
+const ES_MBASE: i32 = 12;
+const ES_MCAP: i32 = 16;
+const ES_MFILL: i32 = 20;
+const ES_RUN: i32 = 24;    // u64
+const ES_RESULT: i32 = 32; // eq only
+
+const EQ_ENT: i32 = 16;    // {step, a, b}
+const HASH_FR: i32 = 32;   // step@0 ptr@4 memoent@8 nslots@16 next@20 acc@24
+const MEMO_ENT: i32 = 24;
+// eq memo:   {stamp u64@0, a@8, b@12, color@16}
+// hash memo: {stamp u64@0, addr@8, color@12, subhash u64@16}
+
+
+
+
+
+
+// declare the local at ABSOLUTE wasm index abs (params occupy
+// 0..np-1; the locals list index is abs - np). Holes pad i32 —
+// the C loc() law
+fn decl_local(mut f: KFn, abs: i32, ty: ValT) {
+  let li = abs - f.params.len() as i32;
+  while f.locals.len() <= li {
+    f.locals.push(ValT.I32);
+  }
+  f.locals.set(li, ty);
+}
+
+// dst = mix(la, lb) — the two-key memo hash
+fn k_mix2(mut f: KFn, dst: i32, la: i32, lb: i32) {
+  k(mut f, WOp.LocalGet, la as u64);
+  k(mut f, WOp.I32Const, 0x9E3779B1);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.LocalGet, lb as u64);
+  k(mut f, WOp.I32Const, 0x85EBCA77);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.I32Xor, 0);
+  k(mut f, WOp.LocalSet, dst as u64);
+}
+
+// push mem[off+word]
+fn k_ld(mut f: KFn, off: i32, word: i32) {
+  k(mut f, WOp.I32Const, (off + word) as u64);
+  k(mut f, WOp.I32Load, 0);
+}
+
+// push a state-word address (stores take [addr, value])
+fn k_sa(mut f: KFn, off: i32, word: i32) {
+  k(mut f, WOp.I32Const, (off + word) as u64);
+}
+
+// store the stack-top into a state word via a scratch local
+fn k_pop_st(mut f: KFn, off: i32, word: i32, ltmp: i32) {
+  k(mut f, WOp.LocalSet, ltmp as u64);
+  k_sa(mut f, off, word);
+  k(mut f, WOp.LocalGet, ltmp as u64);
+  k(mut f, WOp.I32Store, 0);
+}
+
+// ---- scratch init -----------------------------------------------------------------------
+// local 0 = the block ptr (np = 0)
+fn build_scratch(mut f: KFn, off: i32, stack_bytes: i32, ent: i32,
+                 alloc: i32) {
+  decl_local(mut f, 0, ValT.I32);
+  k_ld(mut f, off, ES_SBASE);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  k(mut f, WOp.I32Const, stack_bytes as u64);
+  k(mut f, WOp.Call, alloc as u64);
+  k(mut f, WOp.I32Const, K_HDR_BYTES as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 0);
+  k_sa(mut f, off, ES_SBASE);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_sa(mut f, off, ES_STOP);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, stack_bytes as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_sa(mut f, off, ES_SP);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, ent as u64);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.I32Const, 3072);
+  k(mut f, WOp.Call, alloc as u64);
+  k(mut f, WOp.I32Const, K_HDR_BYTES as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 0);
+  k_sa(mut f, off, ES_MBASE);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_sa(mut f, off, ES_MCAP);
+  k(mut f, WOp.I32Const, 128);
+  k(mut f, WOp.I32Store, 0);
+  k_sa(mut f, off, ES_MFILL);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Store, 0);
+}
+
+// ---- memo probe ------------------------------------------------------------------------
+// eq: params (a,b); hash: params (addr). Result: entry addr or 0.
+// locals: np+0=h np+1=idx np+2=entry np+3=cap np+4=stamp(i64) np+5=run(i64)
+fn build_memo_find(mut f: KFn, off: i32, two_keys: bool, np: i32) {
+  let l_h = np;
+  let l_idx = np + 1;
+  let l_ent = np + 2;
+  let l_cap = np + 3;
+  let l_stamp = np + 4;
+  let l_run = np + 5;
+  decl_local(mut f, l_h, ValT.I32);
+  decl_local(mut f, l_idx, ValT.I32);
+  decl_local(mut f, l_ent, ValT.I32);
+  decl_local(mut f, l_cap, ValT.I32);
+  decl_local(mut f, l_stamp, ValT.I64);
+  decl_local(mut f, l_run, ValT.I64);
+  if two_keys {
+    k_mix2(mut f, l_h, 0, 1);
+  } else {
+    k(mut f, WOp.LocalGet, 0);
+    k(mut f, WOp.I32Const, 0x9E3779B1);
+    k(mut f, WOp.I32Mul, 0);
+    k(mut f, WOp.LocalSet, l_h as u64);
+  }
+  k_ld(mut f, off, ES_MCAP);
+  k(mut f, WOp.LocalSet, l_cap as u64);
+  k(mut f, WOp.LocalGet, l_h as u64);
+  k(mut f, WOp.LocalGet, l_h as u64);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32ShrU, 0);
+  k(mut f, WOp.I32Xor, 0);
+  k(mut f, WOp.LocalGet, l_cap as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, l_idx as u64);
+  k_v(mut f, WOp.Loop);
+  k_ld(mut f, off, ES_MBASE);
+  k(mut f, WOp.LocalGet, l_idx as u64);
+  k(mut f, WOp.I32Const, MEMO_ENT as u64);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, l_ent as u64);
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalSet, l_stamp as u64);
+  k(mut f, WOp.LocalGet, l_stamp as u64);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  k(mut f, WOp.I32Const, (off + ES_RUN) as u64);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalSet, l_run as u64);
+  k(mut f, WOp.LocalGet, l_stamp as u64);
+  k(mut f, WOp.LocalGet, l_run as u64);
+  k(mut f, WOp.I64Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  if two_keys {
+    k(mut f, WOp.LocalGet, l_ent as u64);
+    k(mut f, WOp.I32Const, 12);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I32Load, 0);
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.I32Eq, 0);
+    k_v(mut f, WOp.If);
+  }
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.Return, 0);
+  if two_keys {
+    // close IF(b), IF(a), IF(stamp==run)
+    k_end(mut f);
+    k_end(mut f);
+    k_end(mut f);
+  } else {
+    // close IF(a), IF(stamp==run)
+    k_end(mut f);
+    k_end(mut f);
+  }
+  k(mut f, WOp.LocalGet, l_idx as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, l_cap as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, l_idx as u64);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  // the probe loop only exits by return
+  k(mut f, WOp.Unreachable, 0);
+}
+
+// ---- memo grow ------------------------------------------------------------------------
+// Double the table; keep entries whose stamp is the current run or
+// whose color is grey (pending in a suspended outer run — dropping
+// grey would break that run's cycle detection).
+// locals (np=0): 0=old_base 1=old_cap 2=new_base 3=i 4=src 5=idx
+//                6=h 7=dst 8=run(i64) 9=stamp(i64) 10=ka 11=kb
+fn build_memo_grow(mut f: KFn, off: i32, two_keys: bool, alloc: i32) {
+  let mut i = 0;
+  while i <= 11 {
+    if i == 8 || i == 9 {
+      decl_local(mut f, i, ValT.I64);
+    } else {
+      decl_local(mut f, i, ValT.I32);
+    }
+    i = i + 1;
+  }
+  let color_off: i32 = if two_keys { 16 } else { 12 };
+  k_ld(mut f, off, ES_MBASE);
+  k(mut f, WOp.LocalSet, 0);
+  k_ld(mut f, off, ES_MCAP);
+  k(mut f, WOp.LocalSet, 1);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.I32Const, MEMO_ENT as u64);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.Call, alloc as u64);
+  k(mut f, WOp.I32Const, K_HDR_BYTES as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 2);
+  k_sa(mut f, off, ES_MBASE);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Store, 0);
+  k_sa(mut f, off, ES_MCAP);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_sa(mut f, off, ES_MFILL);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.I32Const, (off + ES_RUN) as u64);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalSet, 8);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 3);
+  // block { loop {
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Const, MEMO_ENT as u64);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalSet, 9);
+  // keep = stamp != 0 && (stamp == run || color == grey(1))
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.I64Eqz, 0);
+  k_t(mut f, WOp.If, ValT.I32);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I64Eq, 0);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Const, color_off as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Eq, 0);
+  k(mut f, WOp.I32Or, 0);
+  k_end(mut f);
+  k_v(mut f, WOp.If);
+  // hash the key(s) into the new table
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalSet, 10);
+  if two_keys {
+    k(mut f, WOp.LocalGet, 4);
+    k(mut f, WOp.I32Const, 12);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I32Load, 0);
+    k(mut f, WOp.LocalSet, 11);
+    k_mix2(mut f, 6, 10, 11);
+  } else {
+    k(mut f, WOp.LocalGet, 10);
+    k(mut f, WOp.I32Const, 0x9E3779B1);
+    k(mut f, WOp.I32Mul, 0);
+    k(mut f, WOp.LocalSet, 6);
+  }
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32ShrU, 0);
+  k(mut f, WOp.I32Xor, 0);
+  k_ld(mut f, off, ES_MCAP);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, 5);
+  // block { loop {
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, MEMO_ENT as u64);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 7);
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.I64Eqz, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k_ld(mut f, off, ES_MCAP);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  k_end(mut f);
+  // copy the entry
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.I64Store, 0);
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 10);
+  k(mut f, WOp.I32Store, 0);
+  if two_keys {
+    k(mut f, WOp.LocalGet, 7);
+    k(mut f, WOp.I32Const, 12);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 11);
+    k(mut f, WOp.I32Store, 0);
+    k(mut f, WOp.LocalGet, 7);
+    k(mut f, WOp.I32Const, 16);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 4);
+    k(mut f, WOp.I32Const, 16);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I32Load, 0);
+    k(mut f, WOp.I32Store, 0);
+  } else {
+    k(mut f, WOp.LocalGet, 7);
+    k(mut f, WOp.I32Const, 12);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 4);
+    k(mut f, WOp.I32Const, 12);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I32Load, 0);
+    k(mut f, WOp.I32Store, 0);
+    k(mut f, WOp.LocalGet, 7);
+    k(mut f, WOp.I32Const, 16);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 4);
+    k(mut f, WOp.I32Const, 16);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I64Load, 0);
+    k(mut f, WOp.I64Store, 0);
+  }
+  k_ld(mut f, off, ES_MFILL);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k_pop_st(mut f, off, ES_MFILL, 11);
+  k_end(mut f);   // keep-if
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  k_end(mut f);
+}
+
+// ---- memo grey insert -------------------------------------------------------------------
+// Claim a slot for the key (any empty or stale non-grey slot),
+// coloring it grey. Result: the entry addr.
+// locals: np+0=h np+1=idx np+2=entry np+3=cap np+4=run(i64) np+5=stamp(i64)
+fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
+                   grow_fn: i32) {
+  let l_h = np;
+  let l_idx = np + 1;
+  let l_ent = np + 2;
+  let l_cap = np + 3;
+  let l_run = np + 4;
+  let l_stamp = np + 5;
+  decl_local(mut f, l_h, ValT.I32);
+  decl_local(mut f, l_idx, ValT.I32);
+  decl_local(mut f, l_ent, ValT.I32);
+  decl_local(mut f, l_cap, ValT.I32);
+  decl_local(mut f, l_run, ValT.I64);
+  decl_local(mut f, l_stamp, ValT.I64);
+  decl_local(mut f, np + 6, ValT.I32);
+  let color_off: i32 = if two_keys { 16 } else { 12 };
+  k_ld(mut f, off, ES_MFILL);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32Mul, 0);
+  k_ld(mut f, off, ES_MCAP);
+  k(mut f, WOp.I32GeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Call, grow_fn as u64);
+  k_end(mut f);
+  if two_keys {
+    k_mix2(mut f, l_h, 0, 1);
+  } else {
+    k(mut f, WOp.LocalGet, 0);
+    k(mut f, WOp.I32Const, 0x9E3779B1);
+    k(mut f, WOp.I32Mul, 0);
+    k(mut f, WOp.LocalSet, l_h as u64);
+  }
+  k_ld(mut f, off, ES_MCAP);
+  k(mut f, WOp.LocalSet, l_cap as u64);
+  k(mut f, WOp.LocalGet, l_h as u64);
+  k(mut f, WOp.LocalGet, l_h as u64);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32ShrU, 0);
+  k(mut f, WOp.I32Xor, 0);
+  k(mut f, WOp.LocalGet, l_cap as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, l_idx as u64);
+  k(mut f, WOp.I32Const, (off + ES_RUN) as u64);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalSet, l_run as u64);
+  k_v(mut f, WOp.Loop);
+  k_ld(mut f, off, ES_MBASE);
+  k(mut f, WOp.LocalGet, l_idx as u64);
+  k(mut f, WOp.I32Const, MEMO_ENT as u64);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, l_ent as u64);
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalSet, l_stamp as u64);
+  // claimable: stamp == 0, or stale (stamp != run) and not grey
+  k(mut f, WOp.LocalGet, l_stamp as u64);
+  k(mut f, WOp.I64Eqz, 0);
+  k(mut f, WOp.LocalGet, l_stamp as u64);
+  k(mut f, WOp.LocalGet, l_run as u64);
+  k(mut f, WOp.I64Ne, 0);
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.I32Const, color_off as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Ne, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.I32Or, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.LocalGet, l_run as u64);
+  k(mut f, WOp.I64Store, 0);
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Store, 0);
+  if two_keys {
+    k(mut f, WOp.LocalGet, l_ent as u64);
+    k(mut f, WOp.I32Const, 12);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.I32Store, 0);
+  }
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.I32Const, color_off as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Store, 0);
+  k_ld(mut f, off, ES_MFILL);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k_pop_st(mut f, off, ES_MFILL, np + 6);
+  k(mut f, WOp.LocalGet, l_ent as u64);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, l_idx as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, l_cap as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, l_idx as u64);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  // the probe loop only exits by return
+  k(mut f, WOp.Unreachable, 0);
+}
+
+// ---- stack growth ----------------------------------------------------------------------
+// Ensure room for one more entry of esz bytes; copies the live
+// region into a double-size block when full and adjusts state sp.
+fn emit_stack_grow(mut f: KFn, off: i32, esz: i32, alloc: i32,
+                   l0: i32, l1: i32, l2: i32, ltmp: i32) {
+  decl_local(mut f, l0, ValT.I32);
+  decl_local(mut f, l1, ValT.I32);
+  decl_local(mut f, l2, ValT.I32);
+  decl_local(mut f, ltmp, ValT.I32);
+  k_ld(mut f, off, ES_SP);
+  k(mut f, WOp.I32Const, esz as u64);
+  k(mut f, WOp.I32Add, 0);
+  k_ld(mut f, off, ES_STOP);
+  k(mut f, WOp.I32GtU, 0);
+  k_v(mut f, WOp.If);
+  k_ld(mut f, off, ES_SBASE);
+  k(mut f, WOp.LocalSet, l0 as u64);
+  // new = alloc((top-base)*2) + HDR
+  k_ld(mut f, off, ES_STOP);
+  k(mut f, WOp.LocalGet, l0 as u64);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.Call, alloc as u64);
+  k(mut f, WOp.I32Const, K_HDR_BYTES as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, l2 as u64);
+  k_sa(mut f, off, ES_SBASE);
+  k(mut f, WOp.LocalGet, l2 as u64);
+  k(mut f, WOp.I32Store, 0);
+  k_sa(mut f, off, ES_STOP);
+  k(mut f, WOp.LocalGet, l2 as u64);
+  k_ld(mut f, off, ES_STOP);
+  k(mut f, WOp.LocalGet, l0 as u64);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32Mul, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store, 0);
+  // copy words [base .. sp+esz-4], high to low (dest > src)
+  k_ld(mut f, off, ES_SP);
+  k(mut f, WOp.I32Const, (esz - 4) as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, l1 as u64);
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, l1 as u64);
+  k(mut f, WOp.LocalGet, l0 as u64);
+  k(mut f, WOp.I32LtU, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, l2 as u64);
+  k(mut f, WOp.LocalGet, l1 as u64);
+  k(mut f, WOp.LocalGet, l0 as u64);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, l1 as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, l1 as u64);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, l1 as u64);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  k_end(mut f);
+  // sp += (new_base - old_base)
+  k_ld(mut f, off, ES_SP);
+  k(mut f, WOp.LocalGet, l2 as u64);
+  k(mut f, WOp.LocalGet, l0 as u64);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Add, 0);
+  k_pop_st(mut f, off, ES_SP, ltmp);
+  k_end(mut f);
+}
+
+// ---- the pure fold helpers ----------------------------------------------------------------
+// Each folds one value's bytes into an accumulator: (acc, v) -> acc'.
+// The byte law (type-system §15): integers/floats little-endian bit
+// patterns, floats normalized (-0.0 folds as +0.0), bool one byte,
+// string content bytes. Steps and top-level sites share them.
+
+fn emit_fold_i64(mut f: KFn, lv: i32, nbytes: i32, l_acc: i32) {
+  let mut i = 0;
+  while i < nbytes {
+    k(mut f, WOp.LocalGet, l_acc as u64);
+    k(mut f, WOp.LocalGet, lv as u64);
+    k(mut f, WOp.I64Const, i as u64 * 8);
+    k(mut f, WOp.I64ShrU, 0);
+    k(mut f, WOp.I64Const, 0xFF);
+    k(mut f, WOp.I64And, 0);
+    k(mut f, WOp.I64Xor, 0);
+    k(mut f, WOp.I64Const, K_FNV_PRIME);
+    k(mut f, WOp.I64Mul, 0);
+    k(mut f, WOp.LocalSet, l_acc as u64);
+    i = i + 1;
+  }
+}
+
+// k.fnv_i32(acc, v) — locals: 2 tmp(i64)
+fn build_fnv_i32(mut f: KFn) {
+  f.params.push(ValT.I64);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I64);
+  decl_local(mut f, 2, ValT.I64);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I64ExtendI32U, 0);
+  k(mut f, WOp.LocalSet, 2);
+  emit_fold_i64(mut f, 2, 4, 0);
+  k(mut f, WOp.LocalGet, 0);
+}
+
+// k.fnv_bool(acc, v) — one byte
+fn build_fnv_bool(mut f: KFn) {
+  f.params.push(ValT.I64);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I64);
+  decl_local(mut f, 2, ValT.I64);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I64ExtendI32U, 0);
+  k(mut f, WOp.LocalSet, 2);
+  emit_fold_i64(mut f, 2, 1, 0);
+  k(mut f, WOp.LocalGet, 0);
+}
+
+// k.fnv_i64(acc, v)
+fn build_fnv_i64(mut f: KFn) {
+  f.params.push(ValT.I64);
+  f.params.push(ValT.I64);
+  f.results.push(ValT.I64);
+  emit_fold_i64(mut f, 1, 8, 0);
+  k(mut f, WOp.LocalGet, 0);
+}
+
+// k.fnv_f32(acc, v) — normalize -0.0 to +0.0, then the 4 pattern bytes
+fn build_fnv_f32(mut f: KFn) {
+  f.params.push(ValT.I64);
+  f.params.push(ValT.F32);
+  f.results.push(ValT.I64);
+  decl_local(mut f, 2, ValT.I64);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.F32Const, 0);
+  k(mut f, WOp.F32Eq, 0);
+  k_t(mut f, WOp.If, ValT.I32);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32ReinterpretF32, 0);
+  k_end(mut f);
+  k(mut f, WOp.I64ExtendI32U, 0);
+  k(mut f, WOp.LocalSet, 2);
+  emit_fold_i64(mut f, 2, 4, 0);
+  k(mut f, WOp.LocalGet, 0);
+}
+
+// k.fnv_f64(acc, v) — normalize, then the 8 pattern bytes
+fn build_fnv_f64(mut f: KFn) {
+  f.params.push(ValT.I64);
+  f.params.push(ValT.F64);
+  f.results.push(ValT.I64);
+  decl_local(mut f, 2, ValT.I64);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.F64Const, 0);
+  k(mut f, WOp.F64Eq, 0);
+  k_t(mut f, WOp.If, ValT.I64);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I64ReinterpretF64, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalSet, 2);
+  emit_fold_i64(mut f, 2, 8, 0);
+  k(mut f, WOp.LocalGet, 0);
+}
+
+// k.fnv_str(acc, ptr, len) — fold content bytes. locals: 3 i
+fn build_fnv_str(mut f: KFn) {
+  f.params.push(ValT.I64);
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I64);
+  decl_local(mut f, 3, ValT.I32);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 3);
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  // acc = (acc ^ byte) * PRIME
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I64ExtendI32U, 0);
+  k(mut f, WOp.I64Xor, 0);
+  k(mut f, WOp.I64Const, K_FNV_PRIME);
+  k(mut f, WOp.I64Mul, 0);
+  k(mut f, WOp.LocalSet, 0);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 0);
+}
+
+// ---- eq: fail / push / engine -------------------------------------------------------------
+
+// k.eq_fail()
+fn build_eq_fail(mut f: KFn) {
+  k_sa(mut f, K_OFF_EQ, ES_RESULT);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Store, 0);
+}
+
+// k.eq_push(step, a, b) — locals: 3=old_base 4=src 5=new_base
+fn build_eq_push(mut f: KFn, scratch_fn: i32, alloc: i32) {
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  k_ld(mut f, K_OFF_EQ, ES_SBASE);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Call, scratch_fn as u64);
+  k_end(mut f);
+  emit_stack_grow(mut f, K_OFF_EQ, EQ_ENT, alloc, 3, 4, 5, 6);
+  // sp += 16; write the entry
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.I32Const, EQ_ENT as u64);
+  k(mut f, WOp.I32Add, 0);
+  k_pop_st(mut f, K_OFF_EQ, ES_SP, 6);
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Store, 0);
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Store, 0);
+}
+
+// k.eq(step, a, b) -> i32 — the eq engine.
+// params: step,a,b; locals: 3=saved_sp 4=saved_base 5=nested_base
+// 6=saved_run(i64, unused by the loop but declared for the C's
+// numbering) 7=saved_res 8=estep 9=ea 10=eb 11=entry 12=res 13=scratch
+fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
+            grey_fn: i32, push_fn: i32, eq_step_ty: i32) {
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  let mut i = 3;
+  while i <= 13 {
+    if i == 6 {
+      decl_local(mut f, i, ValT.I64);
+    } else {
+      decl_local(mut f, i, ValT.I32);
+    }
+    i = i + 1;
+  }
+  k_ld(mut f, K_OFF_EQ, ES_SBASE);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Call, scratch_fn as u64);
+  k_end(mut f);
+  // save the outer run's state
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.LocalSet, 3);
+  k_ld(mut f, K_OFF_EQ, ES_SBASE);
+  k(mut f, WOp.LocalSet, 4);
+  k_ld(mut f, K_OFF_EQ, ES_RESULT);
+  k(mut f, WOp.LocalSet, 7);
+  // fresh run: the counter is global and monotonic (never restored)
+  // so a finished run's stamps can never alias a later run's
+  k(mut f, WOp.I32Const, (K_OFF_EQ + ES_RUN) as u64);
+  k(mut f, WOp.I32Const, (K_OFF_EQ + ES_RUN) as u64);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64Add, 0);
+  k(mut f, WOp.I64Store, 0);
+  k_sa(mut f, K_OFF_EQ, ES_RESULT);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Store, 0);
+  // this run's bottom marker as an OFFSET above sbase — the stack
+  // region may move (grow) mid-run, so an absolute nested_base
+  // would go stale
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Const, EQ_ENT as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 5);
+  // initial push (state sp still == saved_sp = the bottom - 16)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.Call, push_fn as u64);
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  // fail fast
+  k_ld(mut f, K_OFF_EQ, ES_RESULT);
+  k(mut f, WOp.I32Eqz, 0);
+  k(mut f, WOp.BrIf, 1);
+  // empty for this run: sp < sbase + bottom-offset
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k_ld(mut f, K_OFF_EQ, ES_SBASE);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k(mut f, WOp.BrIf, 1);
+  // pop (estep, ea, eb)
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalSet, 8);
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalSet, 9);
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalSet, 10);
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.I32Const, EQ_ENT as u64);
+  k(mut f, WOp.I32Sub, 0);
+  k_pop_st(mut f, K_OFF_EQ, ES_SP, 13);
+  // a sentinel entry (step 0) black-marks the pair whose children
+  // have all settled — the pair stays grey while any descendant
+  // may still re-probe it, which is exactly the cycle window
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.Br, 1);   // the loop (br 0 would only leave this IF)
+  k_end(mut f);
+  // memo: grey -> cycle panic; black -> skip
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.LocalGet, 10);
+  k(mut f, WOp.Call, find_fn as u64);
+  k(mut f, WOp.LocalSet, 11);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, K_MSG_EQCYCLE as u64);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.Call, ctx.panic_fn as u64);
+  k(mut f, WOp.Unreachable, 0);
+  k_end(mut f);
+  k(mut f, WOp.Br, 1);   // black: next entry (loop label)
+  k_end(mut f);
+  // fresh pair: grey-mark, push the black-marking sentinel, THEN
+  // run the step — the step's pairs land above the sentinel, so it
+  // pops only after every descendant of this pair has settled, and
+  // the pair stays grey through that whole window (the cycle check)
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.LocalGet, 10);
+  k(mut f, WOp.Call, grey_fn as u64);
+  k(mut f, WOp.LocalSet, 11);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.Call, push_fn as u64);
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.LocalGet, 10);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.CallIndirect, eq_step_ty as u64);
+  k(mut f, WOp.Br, 0);   // next entry
+  k_end(mut f);
+  k_end(mut f);
+  // restore the outer state (sp adjusts if the region grew)
+  k_ld(mut f, K_OFF_EQ, ES_RESULT);
+  k(mut f, WOp.LocalSet, 12);
+  k(mut f, WOp.LocalGet, 3);
+  k_ld(mut f, K_OFF_EQ, ES_SBASE);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Add, 0);
+  k_pop_st(mut f, K_OFF_EQ, ES_SP, 13);
+  k_sa(mut f, K_OFF_EQ, ES_RESULT);
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 12);
+}
+
+// ---- hash: push / engine -------------------------------------------------------------------
+
+// k.h_push(step, ptr) — locals: 2=entry 3=old_base 4=src 5=new_base
+// 6=grow scratch 7=sub(i64)
+fn build_h_push(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
+                grey_fn: i32, h_i64_fn: i32) {
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  decl_local(mut f, 2, ValT.I32);
+  decl_local(mut f, 3, ValT.I32);
+  decl_local(mut f, 4, ValT.I32);
+  decl_local(mut f, 5, ValT.I32);
+  decl_local(mut f, 6, ValT.I32);
+  decl_local(mut f, 7, ValT.I64);
+  k_ld(mut f, K_OFF_HASH, ES_SBASE);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Call, scratch_fn as u64);
+  k_end(mut f);
+  // memo: black -> fold the cached subhash into the pusher frame
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.Call, find_fn as u64);
+  k(mut f, WOp.LocalSet, 2);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 12);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, K_MSG_HASHCYCLE as u64);
+  k(mut f, WOp.I32Const, 10);
+  k(mut f, WOp.Call, ctx.panic_fn as u64);
+  k(mut f, WOp.Unreachable, 0);
+  k_end(mut f);
+  // fold the cached subhash into the pusher frame's accumulator
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.Call, h_i64_fn as u64);
+  k(mut f, WOp.LocalSet, 7);
+  k_sa(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.I64Store, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  // fresh node: grey-mark, push the frame
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.Call, grey_fn as u64);
+  k(mut f, WOp.LocalSet, 2);
+  emit_stack_grow(mut f, K_OFF_HASH, HASH_FR, ctx.alloc, 3, 4, 5, 6);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, HASH_FR as u64);
+  k(mut f, WOp.I32Add, 0);
+  k_pop_st(mut f, K_OFF_HASH, ES_SP, 6);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Store, 0);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Store, 0);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 255);
+  k(mut f, WOp.I32Store, 0);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I64Const, K_FNV_OFFSET);
+  k(mut f, WOp.I64Store, 0);
+}
+
+// k.hash(step, ptr) -> i64 — the hash engine.
+// params: step,ptr; locals: 2=saved_sp 3=saved_base 4=nested_base
+// 5=entry 6=frame 7=phase 8=sub(i64) 9=res(i64) 11=scratch 12=tmp
+fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
+              push_fn: i32, h_i64_fn: i32, hash_step_ty: i32) {
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I64);
+  let mut i = 2;
+  while i <= 12 {
+    if i == 8 || i == 9 {
+      decl_local(mut f, i, ValT.I64);
+    } else {
+      decl_local(mut f, i, ValT.I32);
+    }
+    i = i + 1;
+  }
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.LocalSet, 9);
+  k_ld(mut f, K_OFF_HASH, ES_SBASE);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Call, scratch_fn as u64);
+  k_end(mut f);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.LocalSet, 2);
+  k_ld(mut f, K_OFF_HASH, ES_SBASE);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.I32Const, (K_OFF_HASH + ES_RUN) as u64);
+  k(mut f, WOp.I32Const, (K_OFF_HASH + ES_RUN) as u64);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64Add, 0);
+  k(mut f, WOp.I64Store, 0);
+  // root memo: black -> the cached subhash; grey -> cycle
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.Call, find_fn as u64);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.LocalGet, 5);   // nonzero = memo hit
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 12);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, K_MSG_HASHCYCLE as u64);
+  k(mut f, WOp.I32Const, 10);
+  k(mut f, WOp.Call, ctx.panic_fn as u64);
+  k(mut f, WOp.Unreachable, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalSet, 9);
+  k(mut f, WOp.Else, 0);
+  // fresh root: the run's bottom as an OFFSET above sbase (the
+  // stack region may move mid-run)
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Const, HASH_FR as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.Call, push_fn as u64);
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k_ld(mut f, K_OFF_HASH, ES_SBASE);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k(mut f, WOp.BrIf, 1);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.LocalSet, 6);
+  // phase 255 = INIT: ask the step for its slot count
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 255);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 255);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.CallIndirect, hash_step_ty as u64);
+  // store [addr, value]: the result parks first (a value computed
+  // before the address cannot ride the stack through the addr push)
+  k(mut f, WOp.LocalSet, 12);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 12);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_end(mut f);
+  // all slots done: black-mark, fold into the parent (or finish)
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32GeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalSet, 8);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalSet, 5);   // memo entry
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 12);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I64Store, 0);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, HASH_FR as u64);
+  k(mut f, WOp.I32Sub, 0);
+  k_pop_st(mut f, K_OFF_HASH, ES_SP, 11);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k_ld(mut f, K_OFF_HASH, ES_SBASE);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.LocalSet, 9);
+  k(mut f, WOp.Br, 3);   // done: out of if, loop, block (to restore)
+  k_end(mut f);
+  // fold the child's subhash into the (now-top) parent frame
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.Call, h_i64_fn as u64);
+  k(mut f, WOp.LocalSet, 8);
+  k_ld(mut f, K_OFF_HASH, ES_SP);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I64Store, 0);
+  k(mut f, WOp.Else, 0);
+  // run slot i (increment first; the step folds or pushes)
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalSet, 7);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.CallIndirect, hash_step_ty as u64);
+  k(mut f, WOp.Drop, 0);
+  k_end(mut f);
+  k(mut f, WOp.Br, 0);   // next frame
+  k_end(mut f);
+  k_end(mut f);
+  k_end(mut f);   // close the root-memo if (both branches)
+  // restore (all exits converge here)
+  k(mut f, WOp.LocalGet, 2);
+  k_ld(mut f, K_OFF_HASH, ES_SBASE);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Add, 0);
+  k_pop_st(mut f, K_OFF_HASH, ES_SP, 11);
+  k(mut f, WOp.LocalGet, 9);
+}
+
+// ---- install -------------------------------------------------------------------------------
+
+pub struct EqInstall {
+  kids_fill: KIds,
+  eq_step_type: i32,
+  hash_step_type: i32,
+}
+
+pub fn kernel_eq_install(mut m: WModule, ctx: KCtx,
+                         mut kids: KIds) -> EqInstall {
+  // the step dispatch types
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I32);
+  ps.push(ValT.I32);
+  let t_eq = WType { params: ps, results: Vec[ValT] { buf: [], n: 0 } };
+  m.types.push(t_eq);
+  let eq_step_type = m.types.len() as i32 - 1;
+
+  let mut ps2 = Vec[ValT] { buf: [], n: 0 };
+  ps2.push(ValT.I32);
+  ps2.push(ValT.I32);
+  let mut rs2 = Vec[ValT] { buf: [], n: 0 };
+  rs2.push(ValT.I32);
+  let t_hash = WType { params: ps2, results: rs2 };
+  m.types.push(t_hash);
+  let hash_step_type = m.types.len() as i32 - 1;
+
+  let mut f = knew();
+  build_scratch(mut f, K_OFF_EQ, 2048, EQ_ENT, ctx.alloc);
+  let eq_scratch = k_emit(mut m, mut f, "k.eq_scratch");
+
+  f = knew();
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  build_memo_find(mut f, K_OFF_EQ, true, 2);
+  let eq_find = k_emit(mut m, mut f, "k.eq_memo_find");
+
+  f = knew();
+  build_memo_grow(mut f, K_OFF_EQ, true, ctx.alloc);
+  let eq_grow = k_emit(mut m, mut f, "k.eq_memo_grow");
+
+  f = knew();
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  build_memo_grey(mut f, K_OFF_EQ, true, 2, eq_grow);
+  let eq_grey = k_emit(mut m, mut f, "k.eq_memo_grey");
+
+  f = knew();
+  build_eq_fail(mut f);
+  kids.eq_fail = k_emit(mut m, mut f, "k.eq_fail");
+
+  f = knew();
+  build_fnv_i64(mut f);
+  let fnv_i64 = k_emit(mut m, mut f, "k.fnv_i64");
+  kids.fnv_i64 = fnv_i64;
+
+  f = knew();
+  build_eq_push(mut f, eq_scratch, ctx.alloc);
+  let eq_push = k_emit(mut m, mut f, "k.eq_push");
+  kids.eq_push = eq_push;
+
+  f = knew();
+  build_scratch(mut f, K_OFF_HASH, 2048, HASH_FR, ctx.alloc);
+  let hash_scratch = k_emit(mut m, mut f, "k.hash_scratch");
+
+  f = knew();
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  build_memo_find(mut f, K_OFF_HASH, false, 1);
+  let hash_find = k_emit(mut m, mut f, "k.hash_memo_find");
+
+  f = knew();
+  build_memo_grow(mut f, K_OFF_HASH, false, ctx.alloc);
+  let hash_grow = k_emit(mut m, mut f, "k.hash_memo_grow");
+
+  f = knew();
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  build_memo_grey(mut f, K_OFF_HASH, false, 1, hash_grow);
+  let hash_grey = k_emit(mut m, mut f, "k.hash_memo_grey");
+
+  f = knew();
+  build_fnv_bool(mut f);
+  kids.fnv_bool = k_emit(mut m, mut f, "k.fnv_bool");
+
+  f = knew();
+  build_fnv_i32(mut f);
+  kids.fnv_i32 = k_emit(mut m, mut f, "k.fnv_i32");
+
+  f = knew();
+  build_fnv_f32(mut f);
+  kids.fnv_f32 = k_emit(mut m, mut f, "k.fnv_f32");
+
+  f = knew();
+  build_fnv_f64(mut f);
+  kids.fnv_f64 = k_emit(mut m, mut f, "k.fnv_f64");
+
+  f = knew();
+  build_fnv_str(mut f);
+  kids.fnv_str = k_emit(mut m, mut f, "k.fnv_str");
+
+  f = knew();
+  build_h_push(mut f, ctx, hash_scratch, hash_find, hash_grey, fnv_i64);
+  let h_push = k_emit(mut m, mut f, "k.h_push");
+  kids.h_push = h_push;
+
+  f = knew();
+  build_eq(mut f, ctx, eq_scratch, eq_find, eq_grey, eq_push,
+           eq_step_type);
+  kids.eq = k_emit(mut m, mut f, "k.eq");
+
+  f = knew();
+  build_hash(mut f, ctx, hash_scratch, hash_find, h_push, fnv_i64,
+             hash_step_type);
+  kids.hash = k_emit(mut m, mut f, "k.hash");
+
+  return EqInstall { kids_fill: kids, eq_step_type: eq_step_type,
+                     hash_step_type: hash_step_type };
+}

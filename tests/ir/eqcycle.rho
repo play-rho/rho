@@ -1,0 +1,15 @@
+// eqcycle.rho — the defined eq-cycle panic through the engine.
+// exit: 101
+// err: panic: eq cycle
+enum Next { End, More(L) }
+struct L { v: i32, next: Next }
+fn main() -> i32 {
+  let mut l1 = L { v: 1, next: Next.End };
+  let mut l2 = L { v: 1, next: Next.End };
+  l1.next = Next.More(l2);
+  l2.next = Next.More(l1);
+  if l1 == l2 {
+    return 1;
+  }
+  return 0;
+}

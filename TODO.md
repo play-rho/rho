@@ -1389,6 +1389,42 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-03 (H1.20 slice 5a — the eq engine through the IR;
+  defects 43-44; the four kernel-validate quirks fixed): struct
+  == lands whole on the self side. kernel_eq.rho ports the B7.5
+  engine (the iterative slot-walker dispatch, grey/black pair
+  memo, the sentinel black-marking window, the run-id stamp law,
+  "eq cycle" panic) over the kernel builder; the lowering
+  registers comparison STEPS as pure plans (CmpSlot: scalars,
+  strings, child refs, enum rows with their per-variant packed
+  offsets — weak fields invisible), gen walks the plans after
+  the kernel ids exist, and the IR references steps by registry
+  INDEX (IrOp.EqStep materializes the table id at gen time —
+  ids never bake into the IR because the lazy walker growth
+  would shift them). The table grows a step region between the
+  walkers and the trampolines; slot 0 stays the engine's
+  black-marking sentinel. Enum-typed STRUCT fields land with the
+  same slice (packed row parking in the block, row copy in/out
+  at literals/reads/writes — rows are borrows, no counts move),
+  and enum VALUE == over struct-ref payloads routes through the
+  engine off borrowed row slots. Defect 43 (self): a unit
+  variant in == fell through an unterminated nxt chain (an
+  invalid CFG — E.U == E.U trapped); the chain now closes with
+  the true edge. Defect 44 (self): the fn-field READ wrote its
+  lanes swapped (the slot lane carried the box — a called
+  closure dispatched a heap address through call_indirect).
+  ALSO FIXED: the four standing wasm-validate quirks in the
+  self kernel's hand-written templates (bn_shl's void-if with a
+  value branch — branch stacks start empty at an if, the typed
+  if now PRODUCES the increment; bn_mul10's i64 condition
+  narrowed; the print_f64/sprint_f64 i32/i64 shift operands) —
+  self-built modules now VALIDATE, and gate leg 2c pins one
+  against the external validator every run. Floor:
+  tests/ir/eqengine.rho (scalars/strings/refs/enum fields/DAG
+  sharing/unit variants/self-referential types — acc=101010017
+  boot-identical) + tests/ir/eqcycle.rho (exit 101, "panic: eq
+  cycle"). Battery 154 -> 157; gate green.
+
 - 2026-10-03 (fix 42 + the floor-manifest catch-up): fmt refused
   a statement-position bare block whose trailing statement is a
   control statement — the while parses as the block's unit-typed

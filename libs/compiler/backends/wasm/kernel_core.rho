@@ -96,6 +96,8 @@ use kernel_io.build_io_read;
 use kernel_io.build_io_write;
 use kernel_io.build_io_open;
 use kernel_io.build_io_close;
+use kernel_eq;
+use kernel_eq.EqInstall;
 
 // ---- class_of(size) -> first class >= size + header, else K_NCLASS -------------------
 
@@ -1120,6 +1122,15 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   f = knew();
   build_io_close(mut f, ctx2);
   ids.io_close = k_emit(mut m, mut f, "k.io_close");
+
+  // the comparison engines (H1.20's B7.5 port): k.eq/k.hash with
+  // their step dispatch types and the fnv fold family
+  // the comparison engines (H1.20's B7.5 port): k.eq/k.hash with
+  // their step dispatch types and the fnv fold family
+  let eqres = kernel_eq.kernel_eq_install(mut m, ctx2, ids);
+  ids = eqres.kids_fill;
+  ids.eq_step_type = eqres.eq_step_type;
+  ids.hash_step_type = eqres.hash_step_type;
 
   // exports for testing (the program's own exports join later);
   // the memory export is a WASI command requirement

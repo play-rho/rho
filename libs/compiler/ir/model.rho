@@ -224,6 +224,11 @@ pub enum IrOp {
   // through the box's walker); a capture-free closure carries
   // box 0 exactly like a named fn
   CloRef(string, Val),
+  // the eq-step table id (H1.20 slice 5): the payload is the
+  // Layouts.cmp registry INDEX — the id itself assigns at gen time
+  // (after the lazy walker growth settles), so lowering never bakes
+  // a table id into the IR. Materializes an i32.
+  EqStep(u32),
 }
 
 pub struct Inst {

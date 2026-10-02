@@ -4360,6 +4360,30 @@ test "the floor's behavior rows: loops, calls, guards — boot-identical" {
   assert(r.results.get(0).get() == 10);
 }
 
+test "the comparison engine: struct == boot-identical through self" {
+  let r = self_run("tests/ir/eqengine.rho");
+  if !r.ok {
+    panic("eqengine did not run: " + r.trap);
+  }
+  assert(r.out1 == "acc=101010017\n");
+}
+
+test "the eq cycle panics identically through self" {
+  let r = self_run("tests/ir/eqcycle.rho");
+  assert(r.exit_code == 101);
+  assert(str_contains(r.out2, "panic: eq cycle"));
+}
+
+test "defect 43: unit-variant enum values compare" {
+  // E.U == E.U used to trap (the nxt chain had no terminator); the
+  // floor covers it structurally, this pins the bare value form
+  let r = self_run("tests/ir/eqengine.rho");
+  if !r.ok {
+    panic("eqengine did not run: " + r.trap);
+  }
+  assert(str_contains(r.out1, "acc=101010017"));
+}
+
 test "the fold's trap law is observable: a zero divisor panics at run" {
   let r = self_run("tests/ir/trapdiv.rho");
   // the panic line lands on fd 2 and the exit is 101
@@ -4638,15 +4662,16 @@ b6:
   %18 = cmp eq %16, %17
   br b3(%18)
 b7:
-  unreachable
+  %19 = const 1
+  br b3(%19)
 b8:
-  %19 = tag_of %0
-  ret %19
+  %20 = tag_of %0
+  ret %20
 b9:
   br b10
 b10:
-  %20 = neg 1
-  ret %20
+  %21 = neg 1
+  ret %21
 }
 """;
   if got != want {
@@ -4726,9 +4751,14 @@ test "lowering: enum payload kinds refuse with the wave's name" {
     Result.Err(e) => { panic("check3: " + e); },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
-        Result.Ok(f) => { panic("the struct-payload == lowered"); },
+        Result.Ok(f) => {
+          // H1.20 slice 5: the struct-payload span eq routes through
+          // the engine (EqStep + k.eq over borrowed row slots)
+          assert(str_contains(ir.print_func(f), "eq_step"));
+          assert(str_contains(ir.print_func(f), "call @k.eq"));
+        },
         Result.Err(e2) => {
-          assert(str_contains(e2, "ride H1.20"));
+          panic("the struct-payload == refused: " + e2);
         },
       }
     },
@@ -4763,9 +4793,13 @@ test "lowering: foreign field kinds refuse with the wave's name" {
     Result.Err(e) => { panic("check: " + e); },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
-        Result.Ok(f) => { panic("the enum-field literal lowered"); },
+        Result.Ok(f) => {
+          // H1.20 slice 5: an enum-typed field parks its whole slot
+          // row in the block — slot_get/slot_set carry the lanes
+          assert(str_contains(ir.print_func(f), "slot_set"));
+        },
         Result.Err(e2) => {
-          assert(str_contains(e2, "rides H1.20 (value receivers)"));
+          panic("the enum-field literal refused: " + e2);
         },
       }
     },

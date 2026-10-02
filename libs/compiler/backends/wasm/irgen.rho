@@ -44,6 +44,7 @@ use kernel_core;
 use ir;
 use ir.Layouts;
 use ir.Layout;
+use ir.CmpSlot;
 use ir.IrFunc;
 use ir.Inst;
 use ir.IrTy;
@@ -84,6 +85,10 @@ pub struct Gen {
   // static spans two)
   gidx: Map[i32, string],
   err: string,
+  // the eq-step table id base (H1.20 slice 5): ids continue the
+  // walker region — 1 + nwalkers + nsteps*0... assigned in
+  // gen_module_g when the step segment is laid
+  eq_base: i32,
 }
 
 fn void_ctrl(op: WOp) -> WInstr {
@@ -180,6 +185,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
     nres_of: new_iidx(),
     gidx: new_iidx(),
     err: "",
+    eq_base: 0,
   };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
@@ -219,10 +225,12 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
     reg(mut g, g.m.funcs.get(ki).get().name, base + ki);
     ki = ki + 1;
   }
-  // the drop-walker table (k.release dispatches through slot id):
-  // a dummy at 0 (id 0 = no managed fields), then one fn per
-  // walker id — body: release each rc field of the layout
-  if nwalkers > 0 {
+  // the dispatch table: [0 = dummy (also the eq engine's step-0
+  // black-marking sentinel)][drop walkers — k.release dispatches
+  // through slot id][eq steps — k.eq's first arg, ids from
+  // IrOp.EqStep]. Trampolines join after (the fn-value pre-scan).
+  let nsteps = ls.cmp_lays.len() as i32;
+  if nwalkers > 0 || nsteps > 0 {
     let dummy = gen_walker_dummy();
     let mut widx = g.m.imports.len() + g.m.funcs.len();
     g.m.funcs.push(dummy);
@@ -237,7 +245,19 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
       seg.push(widx);
       wi = wi + 1;
     }
-    g.m.table_min = 1 + nwalkers;
+    // the eq steps continue the id space (H1.20 slice 5)
+    g.eq_base = seg.len() as i32;
+    let mut ei = 0;
+    while ei < nsteps {
+      let plan = ls.cmp_plans.get(ei).get();
+      let key = ls.cmp_lays.get(ei).get().key;
+      let sf = gen_eq_step_fn(mut g, plan, key);
+      widx = g.m.imports.len() + g.m.funcs.len();
+      g.m.funcs.push(sf);
+      seg.push(widx);
+      ei = ei + 1;
+    }
+    g.m.table_min = seg.len();
     g.m.elems.push(WElem { offset: 0, funcs: seg });
   }
   // the fn-value pre-scan (defect 18's law): every FnRef in
@@ -564,6 +584,140 @@ fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
   return WFunc { tyidx: 2,
                  locals: Vec[ValT] { buf: [], n: 0 },
                  code: code, name: "k.walk." + l.key };
+}
+
+// ---- the eq steps (H1.20 slice 5) ------------------------------------------------------
+//
+// One fn per registered layout: (a_block, b_block) -> (). Scalar
+// and string slots compare inline (a mismatch fails through
+// k.eq_fail); struct-reference pairs push through k.eq_push with
+// the child's table id; enum rows compare tag first, then the
+// live variant's payload slots at their packed offsets.
+
+fn push_slot_addr(mut code: Vec[WInstr], base: u32, off: u32) {
+  code.push(instr(WOp.LocalGet, base as u64));
+  code.push(instr(WOp.I32Const, off as u64));
+  code.push(instr(WOp.I32Add, 0));
+}
+
+fn load_slot(mut code: Vec[WInstr], base: u32, off: u32, wide: bool) {
+  push_slot_addr(mut code, base, off);
+  if wide {
+    code.push(instr(WOp.I64Load, 0));
+  } else {
+    code.push(instr(WOp.I32Load, 0));
+  }
+}
+
+fn gen_eq_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
+  let mut code = Vec[WInstr] { buf: [], n: 0 };
+  emit_plan_steps(mut g, mut code, plan);
+  code.push(instr(WOp.End, 0));
+  return WFunc { tyidx: g.ids.eq_step_type,
+                 locals: Vec[ValT] { buf: [], n: 0 },
+                 code: code, name: "k.cmp." + key };
+}
+
+fn emit_plan_steps(mut g: Gen, mut code: Vec[WInstr],
+                   plan: Vec[CmpSlot]) {
+  let mut i = 0;
+  while i < plan.len() {
+    emit_one_slot(mut g, mut code, plan.get(i).get());
+    i = i + 1;
+  }
+}
+
+fn emit_one_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
+  match cs {
+    CmpSlot.CI32(off) => {
+      load_slot(mut code, 0, off, false);
+      load_slot(mut code, 1, off, false);
+      code.push(instr(WOp.I32Ne, 0));
+      code.push(void_ctrl(WOp.If));
+      code.push(instr(WOp.Call, g.ids.eq_fail as u64));
+      code.push(void_ctrl(WOp.End));
+    },
+    CmpSlot.CBool(off) => {
+      load_slot(mut code, 0, off, false);
+      load_slot(mut code, 1, off, false);
+      code.push(instr(WOp.I32Ne, 0));
+      code.push(void_ctrl(WOp.If));
+      code.push(instr(WOp.Call, g.ids.eq_fail as u64));
+      code.push(void_ctrl(WOp.End));
+    },
+    CmpSlot.CI64(off) => {
+      load_slot(mut code, 0, off, true);
+      load_slot(mut code, 1, off, true);
+      code.push(instr(WOp.I64Ne, 0));
+      code.push(void_ctrl(WOp.If));
+      code.push(instr(WOp.Call, g.ids.eq_fail as u64));
+      code.push(void_ctrl(WOp.End));
+    },
+    CmpSlot.CF32(off) => {
+      push_slot_addr(mut code, 0, off);
+      code.push(instr(WOp.F32Load, 0));
+      push_slot_addr(mut code, 1, off);
+      code.push(instr(WOp.F32Load, 0));
+      code.push(instr(WOp.F32Ne, 0));
+      code.push(void_ctrl(WOp.If));
+      code.push(instr(WOp.Call, g.ids.eq_fail as u64));
+      code.push(void_ctrl(WOp.End));
+    },
+    CmpSlot.CF64(off) => {
+      push_slot_addr(mut code, 0, off);
+      code.push(instr(WOp.F64Load, 0));
+      push_slot_addr(mut code, 1, off);
+      code.push(instr(WOp.F64Load, 0));
+      code.push(instr(WOp.F64Ne, 0));
+      code.push(void_ctrl(WOp.If));
+      code.push(instr(WOp.Call, g.ids.eq_fail as u64));
+      code.push(void_ctrl(WOp.End));
+    },
+    CmpSlot.CStr(off) => {
+      load_slot(mut code, 0, off, false);
+      load_slot(mut code, 0, off + 4, false);
+      load_slot(mut code, 1, off, false);
+      load_slot(mut code, 1, off + 4, false);
+      code.push(instr(WOp.Call, g.ids.strequal as u64));
+      code.push(instr(WOp.I32Eqz, 0));
+      code.push(void_ctrl(WOp.If));
+      code.push(instr(WOp.Call, g.ids.eq_fail as u64));
+      code.push(void_ctrl(WOp.End));
+    },
+    CmpSlot.CRef(off, child) => {
+      code.push(instr(WOp.I32Const, (g.eq_base + child) as u64));
+      load_slot(mut code, 0, off, false);
+      load_slot(mut code, 1, off, false);
+      code.push(instr(WOp.Call, g.ids.eq_push as u64));
+    },
+    CmpSlot.CEnum(base, variants) => {
+      // the tag first
+      load_slot(mut code, 0, base, false);
+      load_slot(mut code, 1, base, false);
+      code.push(instr(WOp.I32Ne, 0));
+      code.push(void_ctrl(WOp.If));
+      code.push(instr(WOp.Call, g.ids.eq_fail as u64));
+      code.push(void_ctrl(WOp.End));
+      // the live variant's payload slots
+      let mut vi = 0;
+      while vi < variants.len() {
+        let vp = variants.get(vi).get();
+        if vp.len() > 0 {
+          load_slot(mut code, 0, base, false);
+          code.push(instr(WOp.I32Const, vi as u64));
+          code.push(instr(WOp.I32Eq, 0));
+          code.push(void_ctrl(WOp.If));
+          let mut si = 0;
+          while si < vp.len() {
+            emit_one_slot(mut g, mut code, vp.get(si).get());
+            si = si + 1;
+          }
+          code.push(void_ctrl(WOp.End));
+        }
+        vi = vi + 1;
+      }
+    },
+  }
 }
 
 // ---- one function ---------------------------------------------------------------------------
@@ -1214,6 +1368,13 @@ fn gen_inst(mut g: Gen, ins: Inst) {
       load_val(mut g, bv, IrTy.I32);
       let d1 = g.locs.get((ins.dst + 1) as i32).get();
       g.code.push(instr(WOp.LocalSet, d1 as u64));
+    },
+    IrOp.EqStep(idx2) => {
+      // the registry index resolves to the table id at gen time
+      // (eq_base assigned when the step segment was laid)
+      let d = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.I32Const, (g.eq_base + idx2 as i32) as u64));
+      g.code.push(instr(WOp.LocalSet, d as u64));
     },
     IrOp.CallFn(pair, args, nret) => {
       gen_call_fn(mut g, pair, args, ins.dst, nret);

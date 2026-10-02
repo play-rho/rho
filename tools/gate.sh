@@ -50,6 +50,38 @@ cap 300 ./build/rho test libs/compiler > /tmp/gate-selftest-blocks.log 2>&1 \
     || { tail -3 /tmp/gate-selftest-blocks.log; fail "rho test libs/compiler"; }
 tail -1 /tmp/gate-selftest-blocks.log
 
+# ---- 2c: self-built modules validate (the kernel-template law) --------------------------
+# the self kernel's hand-written templates had four standing
+# wasm-validate quirks (bn_shl's void-if, bn_mul10's i64 cond, the
+# print_f64/sprint_f64 shift operands) — fixed with H1.20 slice 5;
+# this leg pins every self-built module against the external
+# validator (the self interpreter is lenient by design)
+leg "2c" "wasm-validate over self-built modules"
+cat > libs/compiler/zz_gate.rho <<'DRV'
+use driver;
+use std.io;
+fn main() -> i32 {
+  match driver.build_wasm("tests/ir/eqengine.rho") {
+    Result.Err(e) => { printf("build err: {}\n", e); return 1; },
+    Result.Ok(b) => {
+      match io.write_file("/tmp/gate-self.wasm", str_from_bytes(b, len(b) as i32)) {
+        Result.Ok(_) => { return 0; },
+        Result.Err(e2) => { printf("io err: {}\n", e2); return 1; },
+      }
+    },
+  }
+  return 0;
+}
+DRV
+cap 120 ./build/rho run libs/compiler/zz_gate.rho > /tmp/gate-selfdump.log 2>&1 \
+    || { cat /tmp/gate-selfdump.log; rm -f libs/compiler/zz_gate.rho; fail "self module dump"; }
+rm -f libs/compiler/zz_gate.rho
+if command -v wasm-validate >/dev/null 2>&1; then
+    wasm-validate /tmp/gate-self.wasm || fail "self-built module does not validate"
+else
+    echo "  (wasm-validate absent — skipped)"
+fi
+
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"

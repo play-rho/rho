@@ -59,6 +59,7 @@ use lay.Layouts;
 use lay.Layout;
 use lay.assign_layouts;
 use lay.ELay;
+use lay.CmpSlot;
 use lay.elayout_of;
 use lay.layout_of_inst;
 use lay.elayout_of_inst;
@@ -1122,12 +1123,45 @@ fn low_field_store(mut lw: Lower, s: Node) {
       if lw.err != "" || lw.dead {
         return;
       }
-      let rv = materialize(mut lw, v, ir_ty(ft));
+      // an enum-typed field overwrites its whole row (a borrow —
+      // no counts move); every other kind materializes BEFORE the
+      // receiver lowers (the emission order is golden-pinned)
+      let mut fe: Option[ELay] = Option.None;
+      if !same(ft, Ty.Str) && !is_fn_ty(ft) {
+        match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return;
+          },
+          Result.Ok(o) => { fe = o; },
+        }
+      }
+      let rv: u32 = match fe {
+        Option.Some(_) => 0,
+        Option.None => materialize(mut lw, v, ir_ty(ft)),
+      };
       let r = low_expr(mut lw, lhs.lhs.get(), Option.Some(rt));
       if lw.err != "" || lw.dead {
         return;
       }
       let rr = materialize(mut lw, r, IrTy.Ref);
+      match fe {
+        Option.Some(sub) => {
+          let b = row_base_of(v);
+          if b == 0 {
+            lw.err = "lowering: the field store's value did not "
+                     + "lower to a row";
+            return;
+          }
+          enum_row_store(mut lw, b, sub, Val.Reg(rr), off);
+          if is_rc(lw, rt) {
+            let _rb3 = lw.f.emit(lw.cur, IrTy.Ref,
+                                 IrOp.Release(Val.Reg(rr)));
+          }
+          return;
+        },
+        Option.None => {},
+      }
       if same(ft, Ty.Str) {
         // a buffer field's overwrite: the old data pointer's +1
         // dies, both lanes of the new pair move in
@@ -2868,6 +2902,42 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         }
       },
     }
+    // structs: == / != through the comparison engine — every
+    // rc-typed operand owns its +1; the engine borrows both and
+    // the compare releases both (boot's emit_struct_eq)
+    match layout_for(mut lw, ot) {
+      Result.Ok(l) => {
+        let idx = cmp_register_for(mut lw, l);
+        if lw.err != "" {
+          return Val.I64(0);
+        }
+        let a = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let b = low_expr(mut lw, e.rhs.get(), Option.Some(ot));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let ar = materialize(mut lw, a, IrTy.Ref);
+        let br = materialize(mut lw, b, IrTy.Ref);
+        let step = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.EqStep(idx as u32));
+        let eq = lw.f.emit(lw.cur, IrTy.Bool,
+          IrOp.Call("k.eq", vec3(Val.Reg(step), Val.Reg(ar),
+                                 Val.Reg(br))));
+        let _ra = lw.f.emit(lw.cur, IrTy.Ref,
+                            IrOp.Release(Val.Reg(ar)));
+        let _rb = lw.f.emit(lw.cur, IrTy.Ref,
+                            IrOp.Release(Val.Reg(br)));
+        if op == "!=" {
+          return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+            IrOp.Cmp(CmpKind.Eq, Val.Reg(eq), Val.I64(0))));
+        }
+        return Val.Reg(eq);
+      },
+      Result.Err(_) => {},
+    }
   }
   let l = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
   let r = low_expr(mut lw, e.rhs.get(), Option.Some(ot));
@@ -3170,6 +3240,192 @@ fn field_index_of(decl: Node, name: string) -> i32 {
   return -1;
 }
 
+// ---- enum-typed struct fields (H1.20) -------------------------------------------------------
+//
+// An enum field parks its whole slot row in the block: slots packed
+// by lane width (8 for i64/f64 lanes, 4 otherwise — the slice-cell
+// law). Rows are borrows in 0.1.0: no counts move in or out.
+
+fn enum_row_store(mut lw: Lower, row: u32, el: ELay, p: Val, off: u32) {
+  let mut bo: u32 = 0;
+  let mut li = 0;
+  while li < el.lanes.len() {
+    let lk = el.lanes.get(li).get();
+    let lt = ty_of_lane(lk);
+    let lv = lw.f.emit(lw.cur, lt,
+      IrOp.SlotGet(lk, Val.Reg(row), li as u32));
+    let w = lw.f.emit(lw.cur, lt,
+      IrOp.Store(lt, p, Val.Reg(lv), off + bo));
+    if lk == 1 || lk == 3 {
+      bo = bo + 8;
+    } else {
+      bo = bo + 4;
+    }
+    li = li + 1;
+  }
+}
+
+fn enum_row_load(mut lw: Lower, el: ELay, p: Val, off: u32) -> Val {
+  let out = lw.f.vregs_row(el.lanes);
+  let mut bo: u32 = 0;
+  let mut li = 0;
+  while li < el.lanes.len() {
+    let lk = el.lanes.get(li).get();
+    let lt = ty_of_lane(lk);
+    let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, p, off + bo));
+    let w = lw.f.emit(lw.cur, lt,
+      IrOp.SlotSet(lk, Val.Reg(out), Val.Reg(lv), li as u32));
+    if lk == 1 || lk == 3 {
+      bo = bo + 8;
+    } else {
+      bo = bo + 4;
+    }
+    li = li + 1;
+  }
+  return Val.Reg(out);
+}
+
+// ---- struct == through the comparison engine (H1.20 slice 5) ------------------------------
+
+// one scalar slot by field type (the layout's own widths)
+fn cmp_scalar_slot(t: Ty, off: u32) -> CmpSlot {
+  match t {
+    Ty.I64 | Ty.U64 => { return CmpSlot.CI64(off); },
+    Ty.F64 => { return CmpSlot.CF64(off); },
+    Ty.F32 => { return CmpSlot.CF32(off); },
+    Ty.Bool => { return CmpSlot.CBool(off); },
+    _ => { return CmpSlot.CI32(off); },
+  }
+  return CmpSlot.CI32(off);
+}
+
+// the plan for one enum row at base: per variant, the payload
+// slots at their packed absolute offsets
+fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] {
+  let mut variants = Vec[Vec[CmpSlot]] { buf: [], n: 0 };
+  let mut vi = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    let mut vp = Vec[CmpSlot] { buf: [], n: 0 };
+    let mut slot: u32 = 1;
+    let mut fi = 0;
+    let np = lay.variant_payload_len(v);
+    while fi < np {
+      let ft = lay.variant_payload_ty(v, fi);
+      let off = base + el.packed_off(slot);
+      match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+        Result.Err(msg) => { return Result.Err(msg); },
+        Result.Ok(fe) => {
+          match fe {
+            Option.Some(sub) => {
+              match cmp_enum_plan(mut lw, sub, off) {
+                Result.Ok(cs) => { vp.push(cs); },
+                Result.Err(e2) => { return Result.Err(e2); },
+              }
+              slot = slot + sub.nslots;
+            },
+            Option.None => {
+              if is_rc(lw, ft) {
+                // a struct-reference payload: push the child's step
+                match layout_for(mut lw, ft) {
+                  Result.Err(msg2) => { return Result.Err(msg2); },
+                  Result.Ok(cl) => {
+                    let ci = cmp_register_for(mut lw, cl);
+                    if lw.err != "" {
+                      return Result.Err(lw.err);
+                    }
+                    vp.push(CmpSlot.CRef(off, ci));
+                  },
+                }
+              } else {
+                vp.push(cmp_scalar_slot(ft, off));
+              }
+              slot = slot + 1;
+            },
+          }
+        },
+      }
+      fi = fi + 1;
+    }
+    variants.push(vp);
+    vi = vi + 1;
+  }
+  return Result.Ok(CmpSlot.CEnum(base, variants));
+}
+
+// the plan for one layout's fields (weak fields invisible; the
+// checker's never-list refused slice/fn fields already)
+fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
+  let mut plan = Vec[CmpSlot] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < l.ftys.len() {
+    let ft = l.ftys.get(i).get();
+    let off = l.offs.get(i).get();
+    match ft {
+      Ty.Str => { plan.push(CmpSlot.CStr(off)); },
+      Ty.Weak(_) => {},
+      _ => {
+        match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+          Result.Err(msg) => { return Result.Err(msg); },
+          Result.Ok(fe) => {
+            match fe {
+              Option.Some(el) => {
+                match cmp_enum_plan(mut lw, el, off) {
+                  Result.Ok(cs) => { plan.push(cs); },
+                  Result.Err(e2) => { return Result.Err(e2); },
+                }
+              },
+              Option.None => {
+                if is_rc(lw, ft) {
+                  match layout_for(mut lw, ft) {
+                    Result.Err(msg2) => { return Result.Err(msg2); },
+                    Result.Ok(cl) => {
+                      let ci = cmp_register_for(mut lw, cl);
+                      if lw.err != "" {
+                        return Result.Err(lw.err);
+                      }
+                      plan.push(CmpSlot.CRef(off, ci));
+                    },
+                  }
+                } else {
+                  plan.push(cmp_scalar_slot(ft, off));
+                }
+              },
+            }
+          },
+        }
+      },
+    }
+    i = i + 1;
+  }
+  return Result.Ok(plan);
+}
+
+// register a layout (and its referenced children, transitively)
+// for comparison steps; idempotent, cycle-safe (the key reserves
+// before the plan walks; a non-empty plan marks either done or
+// in-progress — a cycle lands on the reserved index and reads the
+// real plan when the outer walk completes)
+fn cmp_register_for(mut lw: Lower, l: Layout) -> i32 {
+  let idx = lw.ls.cmp_register(l);
+  let planned = idx < lw.ls.cmp_plans.len() as i32
+                && lw.ls.cmp_plans.get(idx).get().len() > 0;
+  if planned {
+    return idx;
+  }
+  let mut marker = Vec[CmpSlot] { buf: [], n: 0 };
+  marker.push(CmpSlot.CI32(0));
+  lw.ls.cmp_set_plan(idx, marker);
+  match cmp_plan_of(mut lw, l) {
+    Result.Ok(plan) => { lw.ls.cmp_set_plan(idx, plan); },
+    Result.Err(msg) => {
+      lw.err = "lowering: comparison step for '" + l.key + "': "
+               + msg;
+    },
+  }
+  return idx;
+}
+
 // T { f: v, ... }: alloc zero-fresh, stamp the walker id, store
 // the fields (their +1s move in), retain the expression's own
 fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
@@ -3216,9 +3472,31 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           let w1 = lw.f.emit(lw.cur, IrTy.I32,
             IrOp.Store(IrTy.I32, Val.Reg(p), Val.Reg(b1), off + 4));
         } else {
-          let rv = materialize(mut lw, v, ir_ty(ft));
-          let _ = lw.f.emit(lw.cur, ir_ty(ft),
-            IrOp.Store(ir_ty(ft), Val.Reg(p), Val.Reg(rv), off));
+          // an enum-typed field copies its whole row in
+          let mut fe: Option[ELay] = Option.None;
+          match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+            Result.Err(msg) => {
+              lw.err = "lowering: " + msg;
+              return Val.I64(0);
+            },
+            Result.Ok(o) => { fe = o; },
+          }
+          match fe {
+            Option.Some(sub) => {
+              let b = row_base_of(v);
+              if b == 0 {
+                lw.err = "lowering: the field '" + fname
+                         + "' did not lower to a row";
+                return Val.I64(0);
+              }
+              enum_row_store(mut lw, b, sub, Val.Reg(p), off);
+            },
+            Option.None => {
+              let rv = materialize(mut lw, v, ir_ty(ft));
+              let _ = lw.f.emit(lw.cur, ir_ty(ft),
+                IrOp.Store(ir_ty(ft), Val.Reg(p), Val.Reg(rv), off));
+            },
+          }
         }
         i = i + 1;
       }
@@ -3349,6 +3627,26 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                               IrOp.Release(Val.Reg(rr)));
         }
         return Val.Reg(out);
+      }
+      // an enum-typed field loads its whole row out
+      match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+        Result.Err(msg) => {
+          lw.err = "lowering: " + msg;
+          return Val.I64(0);
+        },
+        Result.Ok(fe) => {
+          match fe {
+            Option.Some(sub) => {
+              let out = enum_row_load(mut lw, sub, Val.Reg(rr), off);
+              if is_rc(lw, rt) {
+                let _rb2 = lw.f.emit(lw.cur, IrTy.Ref,
+                                     IrOp.Release(Val.Reg(rr)));
+              }
+              return out;
+            },
+            Option.None => {},
+          }
+        },
       }
       let v = lw.f.emit(lw.cur, ir_ty(ft),
                         IrOp.Load(ir_ty(ft), Val.Reg(rr), off));
@@ -6143,13 +6441,39 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
               },
               Option.None => {
                 if same(ft, Ty.Str) {
-                  lw.err = "lowering: string payloads ride H1.18";
+                  lw.err = "lowering: string payloads ride the "
+                         + "walker family (managed payloads)";
                   return 0;
                 }
                 if is_rc(lw, ft) {
-                  lw.err = "lowering: struct payloads in '==' ride H1.20 (trait dispatch)";
-                  return 0;
-                }
+                  // a struct-reference payload compares through the
+                  // engine (borrowed reads off the two rows — no
+                  // counts move; boot's span law)
+                  match layout_for(mut lw, ft) {
+                    Result.Err(msg2) => {
+                      lw.err = "lowering: " + msg2;
+                      return 0;
+                    },
+                    Result.Ok(cl) => {
+                      let ci2 = cmp_register_for(mut lw, cl);
+                      if lw.err != "" {
+                        return 0;
+                      }
+                      let st2 = lw.f.emit(lw.cur, IrTy.I32,
+                        IrOp.EqStep(ci2 as u32));
+                      let al = lw.f.emit(lw.cur, IrTy.I32,
+                        IrOp.SlotGet(0, Val.Reg(lb), slot));
+                      let bl = lw.f.emit(lw.cur, IrTy.I32,
+                        IrOp.SlotGet(0, Val.Reg(rb), slot));
+                      let ceq = lw.f.emit(lw.cur, IrTy.Bool,
+                        IrOp.Call("k.eq", vec3(Val.Reg(st2),
+                                               Val.Reg(al),
+                                               Val.Reg(bl))));
+                      acc = and_acc(mut lw, acc, ceq);
+                    },
+                  }
+                  slot = slot + 1;
+                } else {
                 let kk = el.lanes.get(slot as i32).get();
                 let lt2 = ir_ty(ft);
                 let lgv = lw.f.emit(lw.cur, lt2,
@@ -6167,6 +6491,7 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                   IrOp.Cmp(ck3, Val.Reg(lgv), Val.Reg(rgv)));
                 acc = and_acc(mut lw, acc, eq2);
                 slot = slot + 1;
+                }
               },
             }
           },
@@ -6193,6 +6518,16 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
     let mut targs = Vec[Val] { buf: [], n: 0 };
     targs.push(Val.Reg(t1));
     lw.f.set_term(lw.cur, Term.Br(join, targs));
+  } else {
+    // defect 43: the live variant may be a UNIT variant — no
+    // payload arm matched, and the nxt chain fell through with no
+    // terminator (an invalid CFG; the trap surfaced as `E.U ==
+    // E.U` unreachable). Equal tags over a payload-less variant
+    // compare true.
+    let t2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Const(Val.I64(1)));
+    let mut uargs = Vec[Val] { buf: [], n: 0 };
+    uargs.push(Val.Reg(t2));
+    lw.f.set_term(lw.cur, Term.Br(join, uargs));
   }
   lw.cur = join;
   lw.dead = false;

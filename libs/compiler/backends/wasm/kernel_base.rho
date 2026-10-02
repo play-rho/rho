@@ -30,6 +30,15 @@ pub const K_POOL_BASE = 8192;
 pub const K_MSG_EQCYCLE = 2176;
 pub const K_MSG_HASHCYCLE = 2188;
 
+// the comparison engines' state blocks (kernel.h): separate so a
+// user eq/hash impl may nest engine runs (save/restore per entry)
+pub const K_OFF_EQ = 2048;
+pub const K_OFF_HASH = 2112;
+
+// FNV-1a over the value bytes (the byte law, type-system §15)
+pub const K_FNV_OFFSET: u64 = 0xcbf29ce484222325;
+pub const K_FNV_PRIME: u64 = 0x100000001b3;
+
 // the size classes (total block bytes)
 pub const C0 = 16;
 pub const C1 = 24;
@@ -87,6 +96,22 @@ pub struct KIds {
   io_close: i32,
   sb_fill: i32,
   sb_zfill: i32,
+  // the comparison engines (H1.20's B7.5 port)
+  eq: i32,
+  eq_push: i32,
+  eq_fail: i32,
+  hash: i32,
+  h_push: i32,
+  fnv_bool: i32,
+  fnv_i32: i32,
+  fnv_i64: i32,
+  fnv_f32: i32,
+  fnv_f64: i32,
+  fnv_str: i32,
+  // the step dispatch type indices (the engine's own
+  // call_indirect types; the generated steps share them)
+  eq_step_type: i32,
+  hash_step_type: i32,
   n: i32,
 }
 
@@ -101,7 +126,11 @@ pub fn new_kids() -> KIds {
                 bn_set64: -1, bn_shl: -1,
                 bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1,
                 io_read: -1, io_write: -1, io_open: -1, io_close: -1,
-                sb_fill: -1, sb_zfill: -1, n: 0 };
+                sb_fill: -1, sb_zfill: -1,
+                eq: -1, eq_push: -1, eq_fail: -1, hash: -1,
+                h_push: -1, fnv_bool: -1, fnv_i32: -1, fnv_i64: -1,
+                fnv_f32: -1, fnv_f64: -1, fnv_str: -1,
+                eq_step_type: -1, hash_step_type: -1, n: 0 };
 }
 
 // ---- the builder --------------------------------------------------------------------
