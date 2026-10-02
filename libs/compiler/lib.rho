@@ -4936,3 +4936,52 @@ test "the ginsts registry: first-use order, targs-keyed names, dedupe" {
     },
   }
 }
+
+// the generic struct/enum/method battery (H1.20 slices 2-3):
+// instance literals, field projection through the substitution,
+// want-driven ctors, scalar-payload matches, generic fns over
+// generic instances, and the prelude's accessors (implicit
+// owner-generics) — boot-identical output
+test "the floor's generic-type battery: instances through self" {
+  let r = self_run("tests/ir/generic_types.rho");
+  if !r.ok {
+    panic("generic_types did not run: " + r.trap);
+  }
+  let want = "3\n";
+  if r.out1 != want {
+    panic("generic_types GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.results.get(0).get() == 0);
+}
+
+// the method-instance registry (white-box): the prelude's
+// get/get_or/unwrap/unwrap_or at their first-use receiver
+// instances land in ginsts with targs-keyed clone names under
+// the original owner
+test "the ginsts registry: method instances at owner args" {
+  match modsys.load("tests/ir/gmethods.rho") {
+    Result.Err(e) => { panic("load: " + e); },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e2) => { panic("graph: " + e2); },
+        Result.Ok(ck0) => {
+          match check.check_all(ck0) {
+            Result.Err(e3) => { panic("all: " + e3); },
+            Result.Ok(ck) => {
+              assert(ck.ginsts.len() == 3);
+              assert(ck.ginsts.get(0).get().clone.owner == "Option");
+              assert(ck.ginsts.get(0).get().clone.name == "get$i32");
+              assert(ck.ginsts.get(1).get().clone.owner == "Option");
+              assert(ck.ginsts.get(1).get().clone.name
+                     == "get_or$i32");
+              assert(ck.ginsts.get(2).get().clone.owner == "Result");
+              assert(ck.ginsts.get(2).get().clone.name
+                     == "unwrap$i32,i64");
+              assert(ck.ginsts.get(0).get().home.path == "<prelude>");
+            },
+          }
+        },
+      }
+    },
+  }
+}

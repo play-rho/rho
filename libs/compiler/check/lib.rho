@@ -1241,6 +1241,25 @@ pub fn targs_key(args: []Ty) -> string {
 // there — with the home's names still reachable through the use
 // closure when the site pulls the module in.
 pub fn instantiate(mut ck: Ck, f: Node, home: Module, targs: []Ty) -> Node {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut g = 0;
+  while g < f.gparams.len() {
+    names.push(f.gparams.get(g).get().name);
+    g = g + 1;
+  }
+  return instantiate_with(mut ck, f, home, names, targs);
+}
+
+// a GENERIC-OWNER method instantiates per receiver (H1.20: the
+// implicit owner-generics — Option.get at Option[i32] is a
+// concrete clone named get$i32 under the same owner)
+pub fn instantiate_method(mut ck: Ck, f: Node, home: Module,
+                          onames: Vec[string], targs: []Ty) -> Node {
+  return instantiate_with(mut ck, f, home, onames, targs);
+}
+
+fn instantiate_with(mut ck: Ck, f: Node, home: Module,
+                    names: Vec[string], targs: []Ty) -> Node {
   let mut i = 0;
   while i < ck.ginsts.len() {
     let gi = ck.ginsts.get(i).get();
@@ -1258,20 +1277,34 @@ pub fn instantiate(mut ck: Ck, f: Node, home: Module, targs: []Ty) -> Node {
     }
     k = k + 1;
   }
-  let mut names = Vec[string] { buf: [], n: 0 };
-  let mut g = 0;
-  while g < f.gparams.len() {
-    names.push(f.gparams.get(g).get().name);
-    g = g + 1;
-  }
   let mut cl = parse.node(NodeKind.Fn, f.span);
   cl.name = f.name + "$" + targs_key(targs);
   cl.owner = f.owner;
+  // a generic-owner method's bare SELF carries no annotation: its
+  // type IS the owner instance (the receiver's args, H1.20) — the
+  // clone's re-check binds self at the concrete instance
+  let mut self_inst: Option[Ty] = Option.None;
+  if f.owner != "" && f.params.len() > 0
+      && f.params.get(0).get().ty == Option.None {
+    let mut tvec = Vec[Ty] { buf: [], n: 0 };
+    let mut ti = 0;
+    while ti < len(targs) as i32 {
+      tvec.push(targs[ti]);
+      ti = ti + 1;
+    }
+    self_inst = Option.Some(Ty.App(f.owner, tvec.items()));
+  }
   let mut pi = 0;
   while pi < f.params.len() {
     let pr = f.params.get(pi).get();
     let mut q = Param { name: pr.name, ty: Option.None,
                         is_mut: pr.is_mut, variadic: pr.variadic };
+    if pi == 0 {
+      match self_inst {
+        Option.Some(st) => { q.ty = Option.Some(st); },
+        Option.None => {},
+      }
+    }
     match pr.ty {
       Option.Some(t) => {
         q.ty = Option.Some(ty_gsub(ty_gparamize(t, names), names, targs));
@@ -3890,6 +3923,14 @@ fn method_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   if picks.len() == 1 {
     let picked = picks.get(0).get().f;
     let _ = rets.get(0).get();
+    // a GENERIC OWNER instantiates the method at this receiver
+    // (H1.20: implicit owner-generics — first-use registry order
+    // is the driver's lowering order, exactly the free-fn law)
+    if gnames.len() > 0 && len(gargs) as i32 == gnames.len() {
+      let mhome = picks.get(0).get().home;
+      let _mcl = instantiate_method(mut ck, picked, mhome, gnames,
+                                    gargs);
+    }
     // a mut receiver demands a mut root binding (§14)
     if picked.params.len() > 0 && picked.params.get(0).get().is_mut {
       if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
@@ -3970,10 +4011,24 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             bail(mut ck, "'" + name + "' is not a struct type");
             return Ty.Err;
           }
+          // a generic instance projects its fields through the
+          // substitution (H1.20: Pair[i32, i64].first is i32,
+          // never the bare T)
+          let mut gnames = Vec[string] { buf: [], n: 0 };
+          if len(args) > 0 {
+            let mut gi = 0;
+            while gi < ts.decl.gparams.len() {
+              gnames.push(ts.decl.gparams.get(gi).get().name);
+              gi = gi + 1;
+            }
+          }
           let mut i = 0;
           while i < ts.decl.fields.len() {
             let f = ts.decl.fields.get(i).get();
             if f.name == e.name {
+              if len(args) > 0 {
+                return ty_gsub(f.ty, gnames, args);
+              }
               return f.ty;
             }
             i = i + 1;

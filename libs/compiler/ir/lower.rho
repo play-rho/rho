@@ -1839,6 +1839,46 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: '" + name + "' is not a local or a const here";
     return Val.I64(0);
   }
+  // Enum.Unit through a two-segment path (Choice.No): the first
+  // segment names an enum — the instance rides the call's own
+  // type (want-driven, H1.20), the plain decl otherwise
+  if e.segs.len() == 2 {
+    let ename = e.segs.get(0).get();
+    let uname = e.segs.get(1).get();
+    match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
+      Option.Some(ts) => {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          let mut iargs: []Ty = ls_empty();
+          let et = expr_ty(mut lw.ck, e, want);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          match et {
+            Ty.App(n2, ia) => {
+              if n2 == ename {
+                iargs = ia;
+              }
+            },
+            _ => {},
+          }
+          if len(iargs) == 0 {
+            iargs = ls_empty();
+          }
+          match elay_for(mut lw, Ty.App(ename, iargs)) {
+            Result.Ok(el) => {
+              if variant_index_of(el.decl, uname) >= 0 {
+                let mut nargs = Vec[Node] { buf: [], n: 0 };
+                return low_variant_ctor(mut lw, ts.decl, el, uname,
+                                        nargs, empty_names());
+              }
+            },
+            Result.Err(_) => {},
+          }
+        }
+      },
+      Option.None => {},
+    }
+  }
   lw.err = "lowering: qualified paths ride slice 4 (monomorphization)";
   return Val.I64(0);
 }
@@ -3123,6 +3163,30 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
       Option.Some(ts) => {
         if ts.decl.kind == NodeKind.EnumDecl {
+          // a generic enum's UNIT variant builds at the call's
+          // own instance (the annotation-driven type, H1.20)
+          let ut = expr_ty(mut lw.ck, e, want);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          match ut {
+            Ty.App(n2, iargs) => {
+              if n2 == ename && len(iargs) > 0 {
+                match elay_for(mut lw, Ty.App(ename, iargs)) {
+                  Result.Ok(el) => {
+                    if variant_index_of(el.decl, e.name) >= 0 {
+                      let mut nargs = Vec[Node] { buf: [], n: 0 };
+                      return low_variant_ctor(mut lw, ts.decl, el,
+                                              e.name, nargs,
+                                              empty_names());
+                    }
+                  },
+                  Result.Err(_) => {},
+                }
+              }
+            },
+            _ => {},
+          }
           match elay_for(mut lw, Ty.App(ename, ls_empty())) {
             Result.Ok(el) => {
               if variant_index_of(el.decl, e.name) >= 0 {
@@ -3242,7 +3306,32 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
       Option.Some(ts) => {
         if ts.decl.kind == NodeKind.EnumDecl {
-          // Enum.Variant(payload): the ctor through the method shape
+          // Enum.Variant(payload): the ctor through the method
+          // shape — a GENERIC enum constructs at the call's own
+          // instance (H1.20: the checker's annotation-driven or
+          // payload-inferred type)
+          let et = expr_ty(mut lw.ck, e, want);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          match et {
+            Ty.App(n2, iargs) => {
+              if n2 == ename && len(iargs) > 0 {
+                match elay_for(mut lw, Ty.App(ename, iargs)) {
+                  Result.Ok(el) => {
+                    return low_variant_ctor(mut lw, ts.decl, el,
+                                            e.name, e.args,
+                                            e.arg_names);
+                  },
+                  Result.Err(msg) => {
+                    lw.err = "lowering: " + msg;
+                    return Val.I64(0);
+                  },
+                }
+              }
+            },
+            _ => {},
+          }
           match elay_for(mut lw, Ty.App(ename, ls_empty())) {
             Result.Ok(el) => {
               return low_variant_ctor(mut lw, ts.decl, el, e.name,
@@ -3331,11 +3420,65 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
              + "' does not resolve uniquely here";
     return Val.I64(0);
   }
-  let target = cands.get(picked).get();
+  let mut target = cands.get(picked).get();
+  let mut mhome = target.home;
   if target.f.gparams.len() > 0 {
     lw.err = "lowering: generic method '" + e.name
              + "' rides H1.20 (monomorphization)";
     return Val.I64(0);
+  }
+  // a GENERIC-OWNER method routes to its instance clone (H1.20:
+  // the registry entry keyed by the method decl + the receiver's
+  // owner args — the checker registered it at the pick)
+  if target.f.owner != "" {
+    match lookup_type(lw.ck, lw.ck.cur_mod, target.f.owner) {
+      Option.Some(ots) => {
+        if ots.decl.gparams.len() > 0 {
+          let rty = expr_ty(mut lw.ck, recv, Option.None);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          let mut found = false;
+          match rty {
+            Ty.App(rn, ra) => {
+              if rn == target.f.owner {
+                let mut gi = 0;
+                while gi < lw.ck.ginsts.len() && !found {
+                  let inst = lw.ck.ginsts.get(gi).get();
+                  if inst.f == target.f && len(inst.targs) == len(ra) {
+                    let mut ok3 = true;
+                    let mut k3 = 0;
+                    while k3 < len(ra) as i32 {
+                      if !same(inst.targs[k3], ra[k3]) {
+                        ok3 = false;
+                      }
+                      k3 = k3 + 1;
+                    }
+                    if ok3 {
+                      target = FnSym { f: inst.clone,
+                                       home: inst.home };
+                      mhome = inst.home;
+                      found = true;
+                    }
+                  }
+                  gi = gi + 1;
+                }
+              }
+            },
+            _ => {},
+          }
+          if !found {
+            // the registry missed (checker/lowering drift): the
+            // raw decl's variables cannot lower
+            lw.err = "lowering: the method instance of '"
+                     + target.f.owner + "." + e.name
+                     + "' was not registered";
+            return Val.I64(0);
+          }
+        }
+      },
+      Option.None => {},
+    }
   }
   // the receiver's +1 moves into param 0 (an associated call
   // passes plain args), then the args at their param types
@@ -3372,7 +3515,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Option.Some(r2) => { ret_t = r2; },
     Option.None => {},
   }
-  let ir_name = ir_fn_name(target.home, target.f);
+  let ir_name = ir_fn_name(mhome, target.f);
   if same(ret_t, Ty.Unit) {
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(ir_name, args));
     return Val.I64(0);
@@ -4800,13 +4943,17 @@ fn field_arg_index(v: VariantDef, k: i32, nargs: i32,
 fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay,
                     vname: string, args: Vec[Node],
                     arg_names: Vec[string]) -> Val {
-  let vi = variant_index_of(decl, vname);
+  // a GENERIC enum's payloads read off the INSTANCE's clone (the
+  // ELay's decl carries the substituted variant types, H1.20) —
+  // the raw decl's variables never reach a layout
+  let vdecl = e.decl;
+  let vi = variant_index_of(vdecl, vname);
   if vi < 0 {
     lw.err = "lowering: '" + decl.name + "' has no variant '"
              + vname + "'";
     return Val.I64(0);
   }
-  let v = decl.variants.get(vi).get();
+  let v = vdecl.variants.get(vi).get();
   let np = lay.variant_payload_len(v);
   if v.form == 1 && args.len() != np {
     lw.err = "lowering: '" + vname + "' takes "
@@ -5981,6 +6128,32 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
       Option.Some(ts) => {
         if ts.decl.kind == NodeKind.EnumDecl {
+          // a GENERIC enum constructs per INSTANCE: the call's
+          // own type carries the instance (annotation-driven or
+          // payload-inferred at the checker) — App args route
+          // through elayout_of_inst (H1.20)
+          let et = expr_ty(mut lw.ck, e, want);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          match et {
+            Ty.App(n2, iargs) => {
+              if n2 == ename && len(iargs) > 0 {
+                match elay_for(mut lw, Ty.App(ename, iargs)) {
+                  Result.Ok(el) => {
+                    return low_variant_ctor(mut lw, ts.decl, el,
+                                            vname, e.args,
+                                            e.arg_names);
+                  },
+                  Result.Err(msg) => {
+                    lw.err = "lowering: " + msg;
+                    return Val.I64(0);
+                  },
+                }
+              }
+            },
+            _ => {},
+          }
           match elay_for(mut lw, Ty.App(ename, ls_empty())) {
             Result.Ok(el) => {
               return low_variant_ctor(mut lw, ts.decl, el, vname,
@@ -6151,6 +6324,15 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         ci = ci + 1;
         continue;
       }
+      // a GENERIC candidate never exact-matches: its param types
+      // carry variables — the inference replay (the registry
+      // lookup below) is its disambiguator (H1.20)
+      if c.gparams.len() > 0 {
+        picked = ci;
+        hits = hits + 1;
+        ci = ci + 1;
+        continue;
+      }
       let mut ok = true;
       let mut ai = 0;
       while ai < e.args.len() {
@@ -6173,7 +6355,8 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   if hits == 0 {
     lw.err = "lowering: no '" + name + "' takes "
-             + format("{}", e.args.len() as i64) + " argument(s)";
+             + format("{}", e.args.len() as i64)
+             + " argument(s)";
     return Val.I64(0);
   }
   if hits > 1 || picked < 0 {

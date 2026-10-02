@@ -13,6 +13,8 @@ use modsys;
 use ty;
 use ty.Ty;
 use check.Ck;
+use check.lookup_type;
+use check.TypeSym;
 use check.GInst;
 use modsys.Graph;
 use modsys.Module;
@@ -1606,10 +1608,23 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
                     // a generic decl lowers only as its instances
-                    // (the registry walk below, first-use order)
+                    // (the registry walk below, first-use order);
+                    // a GENERIC-OWNER method is the same law — its
+                    // variables ride the owner (H1.20)
                     if d.gparams.len() > 0 {
                       di = di + 1;
                       continue;
+                    }
+                    if d.owner != "" {
+                      match lookup_type(ck, m, d.owner) {
+                        Option.Some(ots) => {
+                          if ots.decl.gparams.len() > 0 {
+                            di = di + 1;
+                            continue;
+                          }
+                        },
+                        Option.None => {},
+                      }
                     }
                     let le = lower_into(mut funcs, ck, ls, es, m, d,
                                         d.name);

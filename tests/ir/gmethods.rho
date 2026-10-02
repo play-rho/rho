@@ -1,0 +1,8 @@
+fn main() -> i32 {
+  let o1: Option[i32] = Option.Some(7);
+  if o1.get() != 7 { return 1; }
+  if o1.get_or(0) != 7 { return 2; }
+  let r1: Result[i32, i64] = Result.Ok(5);
+  if r1.unwrap() != 5 { return 3; }
+  return 0;
+}

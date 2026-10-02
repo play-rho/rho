@@ -1298,9 +1298,18 @@ Two 0.2.0 laws up front:
       module walk (nested instantiations grow it mid-walk), the
       lowering replays the inference to route calls to clones,
       and gen_module pre-reserves every fn index + result count
-      (forward calls — the registry trails its callers). The
-      struct/enum instance layouts (lay.rho's lazy clones) ride
-      slice 2.
+      (forward calls — the registry trails its callers). Slices
+      2-3 (generic structs/enums at use + generic-owner methods)
+      DONE: field projection substitutes the receiver's instance,
+      enum ctors route per-instance at every ctor shape (call,
+      method, field, path — the instance from the checker's
+      want-driven type), low_variant_ctor reads payloads off the
+      instance clone, and a generic-owner method (the prelude's
+      Option.get family) instantiates per receiver into the same
+      registry (the bare self binds at the owner instance); the
+      driver skips generic-owner decls. Managed payloads (string,
+      rc refs in enum rows) still refuse — they ride the slice-7
+      walker family.
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
       fixpoint, round-trip identity; the mirror formats its own
       source.
@@ -1373,6 +1382,21 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-03 (H1.20 slices 2-3 — generic structs/enums at use +
+  generic-owner methods): instance field projection (the checker
+  substitutes the receiver's args — Pair[i32, i64].first is i32),
+  per-instance enum ctors at every shape (call/method/field/path
+  route through the checker's want-driven instance type into
+  elayout_of_inst), variant payloads read off the instance clone,
+  and the prelude's accessor family (Option.get/get_or,
+  Result.unwrap/unwrap_or — implicit owner-generics) instantiates
+  per receiver into the same GInst registry: the bare `self`
+  param binds at the owner instance App(Owner, args) inside the
+  clone, method_ty registers at its single pick, low_method
+  routes by receiver args, and the driver skips generic-owner
+  decls (they lower only as instances). Floor:
+  tests/ir/generic_types.rho + gmethods.rho; battery 149 → 151.
 
 - 2026-10-03 (H1.20 slice 1 + defect 39 — generic free fns
   through the IR; the eq-step table base): monomorphization
