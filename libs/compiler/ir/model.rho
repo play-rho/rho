@@ -56,6 +56,10 @@ pub enum IrTy {
   // adjacent i32 registers — the same row discipline as enum rows,
   // but managed: retain/release route to sretain/srelease (H1.18)
   Buf2,
+  // a fn-value pair (H1.19): (table slot, capture-box ptr) as two
+  // adjacent i32 registers — managed through the BOX lane (a named
+  // fn carries box 0; k.retain guards it)
+  Fn2,
 }
 
 pub fn ty_name(t: IrTy) -> string {
@@ -76,6 +80,7 @@ pub fn ty_name(t: IrTy) -> string {
       return "enum" + format("{}", n as i64);
     },
     IrTy.Buf2 => { return "buf2"; },
+    IrTy.Fn2 => { return "fn2"; },
   }
   return "?";
 }
@@ -195,6 +200,15 @@ pub enum IrOp {
   // a pooled string literal: the dst pair receives (pool ptr,
   // len) — the +1 rides sretain's pool guard (H1.18)
   BufLit(string),
+  // a named fn referenced as a VALUE: the dst pair receives
+  // (trampoline slot, 0) — capture-free, nothing counts (H1.19)
+  FnRef(string),
+  // an indirect call through a fn-value pair: the pair's box lane
+  // rides as param 0 (boot's fn-value ABI), the args follow, and
+  // the pair's slot lane indexes the trampoline table; the u32 is
+  // the RESULT lane count (0 = unit — call_indirect demands the
+  // exact table-entry type, so the count rides the op) (H1.19)
+  CallFn(Val, Vec[Val], u32),
 }
 
 pub struct Inst {
@@ -267,6 +281,7 @@ pub fn lane_count(t: IrTy) -> u32 {
   match t {
     IrTy.EnumAs(n) => { return n; },
     IrTy.Buf2 => { return 2; },
+    IrTy.Fn2 => { return 2; },
     _ => { return 1; },
   }
   return 1;

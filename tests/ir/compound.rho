@@ -1,0 +1,60 @@
+// compound.rho — the H1.19 floor rows for the S5 compound
+// family: every op over every lvalue shape (bindings, struct
+// fields, slice cells), floats, the div-trap law, narrow-lane
+// shift masking — behavior-identical through boot and self.
+// exit: 101
+// err: panic: division by zero
+// out: 112
+// out: 35 2.750
+// out: 6 18 512 3
+// out: 32 201
+// out: 12000000003
+struct Acc {
+  total: i32,
+  scale: f64,
+}
+
+fn main() -> i32 {
+  // every op over a mut binding (the lang/compound battery)
+  let mut x = 5;
+  x += 2;
+  x -= 4;
+  x *= 6;
+  x /= 2;
+  x %= 4;
+  x = 10;
+  x &= 14;
+  x |= 6;
+  x <<= 3;
+  printf("{}\n", x);
+  // fields as compound lvalues: load/op/store through the ref
+  let mut a = Acc { total: 100, scale: 2.0 };
+  a.total += 7;
+  a.total /= 3;
+  a.scale *= 1.5;
+  a.scale -= 0.25;
+  printf("{} {:.3}\n", a.total, a.scale);
+  // slice cells as compound lvalues (double bounds walk)
+  let mut v = make([]i32, 4, 1);
+  v[0] += 5;
+  v[1] = 3;
+  v[1] *= v[0];
+  v[2] <<= 9;
+  v[3] -= -2;
+  printf("{} {} {} {}\n", v[0], v[1], v[2], v[3]);
+  // narrow lanes: u8 compound shifts mask to the lane width
+  let mut b = make([]u8, 2, 1);
+  b[0] <<= 5;
+  b[1] |= 200;
+  printf("{} {}\n", b[0], b[1]);
+  // i64 lanes ride their own width
+  let mut big: i64 = 1;
+  big += 4000000000;
+  big *= 3;
+  printf("{}\n", big);
+  // the compound div-trap law: a zero divisor panics at run
+  let mut d = 4;
+  d /= 0;
+  printf("unreachable {}\n", d);
+  return 0;
+}

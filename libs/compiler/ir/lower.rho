@@ -92,6 +92,13 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty)
       ls2.push(0);
       return Result.Ok(Option.Some(ls2));
     },
+    Ty.Fn(_, _) => {
+      // the fn-value pair: (slot, box), both i32 lanes
+      let mut ls2 = Vec[u32] { buf: [], n: 0 };
+      ls2.push(0);
+      ls2.push(0);
+      return Result.Ok(Option.Some(ls2));
+    },
     _ => {},
   }
   match elay_of_ty(ck, ls, mut es, t) {
@@ -152,6 +159,7 @@ pub fn ir_ty(t: Ty) -> IrTy {
     Ty.F32 => { return IrTy.F32; },
     Ty.F64 => { return IrTy.F64; },
     Ty.Bool => { return IrTy.Bool; },
+    Ty.Fn(_, _) => { return IrTy.Fn2; },
     _ => { return IrTy.Ref; },
   }
   return IrTy.Ref;
@@ -463,7 +471,7 @@ fn pop_scope_effects(mut lw: Lower) {
         // assignment: replay the assign as a statement, the
         // expression as a discarded value (boot's law)
         if x.kind == NodeKind.Assign {
-          low_assign(mut lw, x);
+          low_assign(mut lw, mut x);
         } else {
           let _ = low_expr(mut lw, x, Option.None);
         }
@@ -516,7 +524,7 @@ fn unwind_to(mut lw: Lower, to: i32) {
       match d.expr1 {
         Option.Some(x) => {
           if x.kind == NodeKind.Assign {
-            low_assign(mut lw, x);
+            low_assign(mut lw, mut x);
           } else {
             let _ = low_expr(mut lw, x, Option.None);
           }
@@ -678,7 +686,7 @@ fn low_stmt(mut lw: Lower, s: Node) {
     return;
   }
   if k == NodeKind.Assign {
-    low_assign(mut lw, s);
+    low_assign(mut lw, mut s);
     return;
   }
   if k == NodeKind.Return {
@@ -802,16 +810,62 @@ fn low_let(mut lw: Lower, s: Node) {
   }
 }
 
-fn low_assign(mut lw: Lower, s: Node) {
-  // compound assignment: `s += tail` on a buffer binding is the
-  // second append shape (boot's law — the same in-place fast
-  // path); the numeric S5 family rides H1.19
+// the binop spelling under a compound assign token ("+=" -> "+")
+fn compound_op(op: string) -> string {
+  if op == "+=" { return "+"; }
+  if op == "-=" { return "-"; }
+  if op == "*=" { return "*"; }
+  if op == "/=" { return "/"; }
+  if op == "%=" { return "%"; }
+  if op == "&=" { return "&"; }
+  if op == "|=" { return "|"; }
+  if op == "^=" { return "^"; }
+  if op == "<<=" { return "<<"; }
+  if op == ">>=" { return ">>"; }
+  return op;
+}
+
+fn low_assign(mut lw: Lower, mut s: Node) {
+  // compound assignment (the S5 family): `s += tail` on a buffer
+  // binding is the second append shape (boot's law — the same
+  // in-place fast path); a non-ADD compound on a buffer refuses;
+  // everything else desugars in place to `lv = lv <op> rhs`
+  // (boot's law) and rides the plain paths below
   if s.assign_op != "" {
     let lhs0 = s.lhs.get();
-    if !(s.assign_op == "+=" && lhs0.kind == NodeKind.Path) {
-      lw.err = "lowering: compound assignment rides H1.19 (the S5 family)";
+    let lty = expr_ty(mut lw.ck, lhs0, Option.None);
+    if lw.ck.err != "" {
+      lw.err = "lowering: " + lw.ck.err;
       return;
     }
+    if is_buf_ty(lty) {
+      if s.assign_op != "+=" {
+        lw.err =
+          "lowering: this compound assignment does not apply to buffers";
+        return;
+      }
+      if lhs0.kind != NodeKind.Path {
+        lw.err = "lowering: this append target is not a binding";
+        return;
+      }
+      let n0 = lhs0.segs.get(lhs0.segs.len() - 1).get();
+      match lookup_bind(lw, n0) {
+        Option.Some(b0) => {
+          low_append_stmt(mut lw, n0, b0, s.rhs.get(), b0.ty);
+        },
+        Option.None => {
+          lw.err = "lowering: assignment to '" + n0 + "' finds no binding";
+        },
+      }
+      return;
+    }
+    let mut b = parse.node(NodeKind.Binary, s.span);
+    b.op = compound_op(s.assign_op);
+    b.lhs = Option.Some(lhs0);
+    b.rhs = s.rhs;
+    s.plain = true;
+    s.assign_op = "";
+    s.rhs = Option.Some(b);
   }
   let lhs = s.lhs.get();
   if lhs.kind == NodeKind.Path {
@@ -822,19 +876,6 @@ fn low_assign(mut lw: Lower, s: Node) {
       },
       Option.Some(b) => {
         let t = b.ty;
-        if s.assign_op != "" {
-          if s.assign_op == "+=" && is_buf_ty(t) {
-            low_append_stmt(mut lw, name, b, s.rhs.get(), t);
-            return;
-          }
-          if is_buf_ty(t) {
-            lw.err =
-              "lowering: this compound assignment does not apply to buffers";
-            return;
-          }
-          lw.err = "lowering: compound assignment rides H1.19 (the S5 family)";
-          return;
-        }
         // the amortized append (boot's law): `s = s + tail` with
         // the lhs read being THIS binding writes in place when the
         // block is heap-resident, rc==1, and the tail fits the
@@ -998,6 +1039,25 @@ fn low_field_store(mut lw: Lower, s: Node) {
           IrOp.Load(IrTy.I32, Val.Reg(rr), off));
         let _ro = lw.f.emit(lw.cur, IrTy.Bool,
           IrOp.Call("k.srelease", vec1(Val.Reg(oldp))));
+        let np0 = buf_lane(mut lw, rv, 0, IrTy.I32);
+        let np1 = buf_lane(mut lw, rv, 1, IrTy.I32);
+        let w0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Store(IrTy.I32, Val.Reg(rr), Val.Reg(np0), off));
+        let w1 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Store(IrTy.I32, Val.Reg(rr), Val.Reg(np1), off + 4));
+        if is_rc(lw, rt) {
+          let _rb = lw.f.emit(lw.cur, IrTy.Ref,
+                              IrOp.Release(Val.Reg(rr)));
+        }
+        return;
+      }
+      if is_fn_ty(ft) {
+        // a fn field's overwrite: the old capture box's +1 dies,
+        // both lanes of the new pair move in
+        let oldb = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Load(IrTy.I32, Val.Reg(rr), off + 4));
+        let _ro2 = lw.f.emit(lw.cur, IrTy.Bool,
+          IrOp.Call("k.release", vec1(Val.Reg(oldb))));
         let np0 = buf_lane(mut lw, rv, 0, IrTy.I32);
         let np1 = buf_lane(mut lw, rv, 1, IrTy.I32);
         let w0 = lw.f.emit(lw.cur, IrTy.I32,
@@ -1218,7 +1278,13 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty],
   // and a rebind mutates the SHARED bind — later arms must still
   // see the entry state (their path never ran the earlier arm)
   let saved = carry_args(lw, carried);
-  let v = low_block_value(mut lw, body, want);
+  // block bodies lower for their value; a bare `else if` chain IS
+  // the value (boot's arm law — the chain recurses as an expr)
+  let v = if body.kind == NodeKind.Block {
+    low_block_value(mut lw, body, want)
+  } else {
+    low_expr(mut lw, body, want)
+  };
   let ended = lw.dead;
   let bad = lw.err != "";
   if !bad && !ended {
@@ -1632,6 +1698,17 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.dead = true;
     return Val.I64(0);
   }
+  // statement-form tails: a block's last line may be a while/loop
+  // without a semicolon (the parser's block-tail law) — it lowers
+  // as the statement and yields unit (the checker's law)
+  if k == NodeKind.While || k == NodeKind.Loop {
+    if k == NodeKind.While {
+      low_while(mut lw, e);
+    } else {
+      low_loop(mut lw, e);
+    }
+    return Val.I64(0);
+  }
   lw.err = "lowering: this expression kind rides a later slice";
   return Val.I64(0);
 }
@@ -1650,6 +1727,12 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           lw.f.emit_at(lw.cur, base, IrOp.Retain(Val.Reg(b.reg)));
           return Val.Reg(base);
         }
+        if is_fn_ty(b.ty) {
+          // the retained fn pair: k.retain on the box, copy the slot
+          let base = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+          lw.f.emit_at(lw.cur, base, IrOp.Retain(Val.Reg(b.reg)));
+          return Val.Reg(base);
+        }
         if is_rc(lw, b.ty) {
           let r = lw.f.emit(lw.cur, IrTy.Ref,
                             IrOp.Retain(Val.Reg(b.reg)));
@@ -1662,6 +1745,17 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // a folded const (comptime): its value IS the immediate
     match lw.ck.consts.get(name) {
       Option.Some(v) => { return cval_of(v); },
+      Option.None => {},
+    }
+    // a NAMED fn in value position (defect 18's law): [trampoline
+    // slot, 0] — plain fns only; anchors, generics, and variadics
+    // refuse by name (their value form has no single target)
+    match fn_value_ref(lw, name) {
+      Option.Some(irname) => {
+        let base = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+        lw.f.emit_at(lw.cur, base, IrOp.FnRef(irname));
+        return Val.Reg(base);
+      },
       Option.None => {},
     }
     // a BARE unit variant by consumer want (Nothing, Red): the
@@ -1682,6 +1776,55 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   return Val.I64(0);
 }
 
+// resolve a name as a fn VALUE (unique overload, plain fn): the
+// IR fn name it references, or None when this is not one
+fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
+  let mut cands = Vec[Node] { buf: [], n: 0 };
+  let mut homes = Vec[Module] { buf: [], n: 0 };
+  match syms_of(lw.ck, lw.ck.cur_mod) {
+    Option.Some(ms) => {
+      match ms.fns.get(name) {
+        Option.Some(overs) => {
+          let mut i = 0;
+          while i < overs.len() {
+            cands.push(overs.get(i).get().f);
+            homes.push(overs.get(i).get().home);
+            i = i + 1;
+          }
+        },
+        Option.None => {},
+      }
+    },
+    Option.None => {},
+  }
+  match lw.ck.pre.fns.get(name) {
+    Option.Some(overs) => {
+      let mut i = 0;
+      while i < overs.len() {
+        cands.push(overs.get(i).get().f);
+        homes.push(overs.get(i).get().home);
+        i = i + 1;
+      }
+    },
+    Option.None => {},
+  }
+  if cands.len() != 1 {
+    return Option.None;
+  }
+  let d = cands.get(0).get();
+  if d.gparams.len() > 0 {
+    return Option.None;
+  }
+  let mut vi = 0;
+  while vi < d.params.len() {
+    if d.params.get(vi).get().variadic {
+      return Option.None;
+    }
+    vi = vi + 1;
+  }
+  return Option.Some(ir_fn_name(homes.get(0).get(), d));
+}
+
 fn empty_names() -> Vec[string] {
   return Vec[string] { buf: [], n: 0 };
 }
@@ -1698,11 +1841,23 @@ fn is_buf_ty(t: Ty) -> bool {
   return same(t, Ty.Str) || is_slice_ty(t);
 }
 
+fn is_fn_ty(t: Ty) -> bool {
+  match t {
+    Ty.Fn(_, _) => { return true; },
+    _ => { return false; },
+  }
+  return false;
+}
+
 // the row IrTy of a Ty (Buf2 for pairs, EnumAs for enum rows);
 // scalars/refs take ir_ty
 fn row_ir_ty_of(t: Ty, lanes: Vec[u32]) -> IrTy {
   if same(t, Ty.Str) || is_slice_ty(t) {
     return IrTy.Buf2;
+  }
+  match t {
+    Ty.Fn(_, _) => { return IrTy.Fn2; },
+    _ => {},
   }
   return IrTy.EnumAs(lanes.len() as u32);
 }
@@ -2050,9 +2205,14 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 
 fn is_rc(lw: Lower, t: Ty) -> bool {
   // buffers are managed too (sretain/srelease through the same
-  // Retain/Release ops — irgen routes by the Buf2 lane type)
+  // Retain/Release ops — irgen routes by the Buf2 lane type); a
+  // fn value manages its capture box (k.retain guards 0)
   if same(t, Ty.Str) || is_slice_ty(t) {
     return true;
+  }
+  match t {
+    Ty.Fn(_, _) => { return true; },
+    _ => {},
   }
   match t {
     Ty.App(name, targs) => {
@@ -2144,9 +2304,9 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if lw.err != "" || lw.dead {
           return Val.I64(0);
         }
-        if same(ft, Ty.Str) {
-          // the pair parks lane by lane; the +1 moves into the
-          // field (no extra retain)
+        if same(ft, Ty.Str) || is_fn_ty(ft) {
+          // a pair field ((ptr, len) or (slot, box)) parks lane
+          // by lane; the +1 moves into the field (no extra retain)
           let b = row_base_of(v);
           let b0 = buf_lane(mut lw, b, 0, IrTy.I32);
           let b1 = buf_lane(mut lw, b, 1, IrTy.I32);
@@ -2239,6 +2399,26 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           IrOp.SlotSet(0, Val.Reg(out), Val.Reg(keep), 0));
         let w1 = lw.f.emit(lw.cur, IrTy.I32,
           IrOp.SlotSet(0, Val.Reg(out), Val.Reg(p1), 1));
+        if is_rc(lw, rt) {
+          let _rb = lw.f.emit(lw.cur, IrTy.Ref,
+                              IrOp.Release(Val.Reg(rr)));
+        }
+        return Val.Reg(out);
+      }
+      if is_fn_ty(ft) {
+        // a fn field: the (slot, box) pair loads lane by lane; the
+        // read retains the BOX (k.retain guards 0 — named fns)
+        let f0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Load(IrTy.I32, Val.Reg(rr), off));
+        let f1 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Load(IrTy.I32, Val.Reg(rr), off + 4));
+        let keepb = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Call("k.retain", vec1(Val.Reg(f1))));
+        let out = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+        let w0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotSet(0, Val.Reg(out), Val.Reg(f0), 0));
+        let w1 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotSet(0, Val.Reg(out), Val.Reg(keepb), 1));
         if is_rc(lw, rt) {
           let _rb = lw.f.emit(lw.cur, IrTy.Ref,
                               IrOp.Release(Val.Reg(rr)));
@@ -3259,7 +3439,7 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
       return Result.Err("slice elements ride H1.20 (the walker waves)");
     },
     Ty.Fn(a, b2) => {
-      return Result.Err("fn elements ride H1.19 (closures)");
+      return Result.Err("fn elements ride H1.20 (the walker waves)");
     },
     _ => {
       return Result.Err("this element kind rides a later wave");
@@ -4867,11 +5047,39 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       Option.None => {},
     }
   }
+  // a call through a FN VALUE: the callee is an expression of fn
+  // type (a binding, a parenthesized value, a field or index
+  // read) — the pair's box rides as param 0, the slot indexes
+  // the trampoline table (boot's fn-value ABI). A bare one-segment
+  // path skips the probe here: a fn-typed LOCAL binding routes
+  // through the shadow check below, and the named anchors
+  // (len/printf/format — variadic, value-less) must reach their
+  // own rows first
+  if !(callee.kind == NodeKind.Path && callee.segs.len() == 1) {
+    let ct = expr_ty(mut lw.ck, callee, Option.None);
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    if is_fn_ty(ct) {
+      return low_fn_value_call(mut lw, e, want);
+    }
+  }
   if callee.kind != NodeKind.Path || callee.segs.len() != 1 {
     lw.err = "lowering: this call shape rides slice 4";
     return Val.I64(0);
   }
   let name = callee.segs.get(0).get();
+  // a LOCAL binding shadowing any fn symbol: the value call
+  {
+    match lookup_bind(lw, name) {
+      Option.Some(b) => {
+        if is_fn_ty(b.ty) {
+          return low_fn_value_call(mut lw, e, want);
+        }
+      },
+      Option.None => {},
+    }
+  };
   if name == "len" {
     // len(s): the pair's second lane (zero for the checker's
     // other len domains — those ride their owners)
@@ -5094,6 +5302,83 @@ fn emit_piece(mut lw: Lower, fd: i64, piece: string) -> i32 {
 fn char_str(ch: u8) -> string {
   let b: []u8 = make([]u8, 1, ch);
   return str_from_bytes(b, 1);
+}
+
+// g(x, y) through a fn value: evaluate the callee pair, the args
+// at their param types, then CallFn — the box rides param 0 and
+// the slot indexes the table; multi-lane rets arrive as rows
+fn low_fn_value_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let callee = e.callee.get();
+  let ct = expr_ty(mut lw.ck, callee, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  // the param types from the fn type
+  let mut pts = Vec[Ty] { buf: [], n: 0 };
+  match ct {
+    Ty.Fn(ps, rs) => {
+      let mut i = 0;
+      while i < len(ps) as i32 {
+        pts.push(ps[i]);
+        i = i + 1;
+      }
+    },
+    _ => {},
+  }
+  let pair = low_expr(mut lw, callee, Option.Some(ct));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let mut args = Vec[Val] { buf: [], n: 0 };
+  let mut ai = 0;
+  while ai < e.args.len() {
+    let pt = pts.get(ai).get();
+    let v = low_expr(mut lw, e.args.get(ai).get(), Option.Some(pt));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    // call_indirect types off the arg lanes — park every arg in
+    // its own reg (an immediate's lane would be ambiguous)
+    let rv = materialize(mut lw, v, ir_ty(pt));
+    args.push(Val.Reg(rv));
+    ai = ai + 1;
+  }
+  let mut ret_t = Ty.Unit;
+  match ct {
+    Ty.Fn(ps, rs) => {
+      if len(rs) > 0 {
+        ret_t = rs[0];
+      }
+    },
+    _ => {},
+  }
+  if same(ret_t, Ty.Unit) {
+    let _ = lw.f.emit(lw.cur, IrTy.Bool,
+                      IrOp.CallFn(pair, args, 0));
+    return Val.I64(0);
+  }
+  match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(re) => {
+      match re {
+        Option.Some(rel) => {
+          let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
+          lw.f.emit_at(lw.cur, base,
+            IrOp.CallFn(pair, args, rel.len() as u32));
+          return Val.Reg(base);
+        },
+        Option.None => {
+          return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t),
+            IrOp.CallFn(pair, args, 1)));
+        },
+      }
+    },
+  }
+  return Val.I64(0);
 }
 
 fn vec1(a: Val) -> Vec[Val] {

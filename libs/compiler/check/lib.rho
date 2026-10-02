@@ -740,7 +740,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           return bt;
         }
         match e.else_blk {
-          Option.Some(eb) => { return block_ty(mut ck, eb, want); },
+          Option.Some(eb) => { return else_arm_ty(mut ck, eb, want); },
           Option.None => { return Ty.Unit; },
         }
       },
@@ -757,7 +757,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         return Ty.Unit;
       },
       Option.Some(eb) => {
-        let else_t = block_ty(mut ck, eb, want);
+        let else_t = else_arm_ty(mut ck, eb, want);
         let td = node_diverges(e.then_blk.get());
         let ed = node_diverges(eb);
         if td && ed {
@@ -4130,6 +4130,15 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
     j = j + 1;
   }
   ck.scope_floor = outer;
+}
+
+// an if's else arm: a block, or a bare `else if` chain (boot's
+// law — the chain recurses through the expression typer)
+fn else_arm_ty(mut ck: Ck, eb: Node, want: Option[Ty]) -> Ty {
+  if eb.kind == NodeKind.If {
+    return expr_ty(mut ck, eb, want);
+  }
+  return block_ty(mut ck, eb, want);
 }
 
 pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {

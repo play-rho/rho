@@ -4558,18 +4558,21 @@ test "lowering: the two append shapes hit k.append" {
   }
 }
 
-// the numeric S5 family refuses with the wave's name
-test "lowering: numeric compound assignment rides H1.19" {
-  match check.check_src("fn g() -> i32 { let mut x = 1; x += 1; return x; }") {
-    Result.Err(e) => { panic("check: " + e); },
-    Result.Ok(ck) => {
-      match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "g")) {
-        Result.Ok(f) => { panic("the compound assign lowered: " + ir.print_func(f)); },
-        Result.Err(e2) => {
-          assert(str_contains(e2, "rides H1.19 (the S5 family)"));
-        },
-      }
-    },
+// the numeric S5 family desugars in place: `x op= v` lowers as
+// the same ladder a handwritten `x = x op v` takes
+test "lowering: the S5 compound family desugars through Binary" {
+  let got = lower_src_fn(
+    "fn g() -> i32 { let mut x = 10; x += 5; x <<= 2; return x; }", "g");
+  let want = """fn @<src>.g() -> i32 {
+b0:
+  %0 = const 10
+  %1 = bin add %0, 5
+  %2 = bin shl %1, 2
+  ret %2
+}
+""";
+  if got != want {
+    panic("compound GOT:\n" + got + "WANT:\n" + want);
   }
 }
 
@@ -4787,4 +4790,41 @@ test "the floor's struct rows: literals, fields, methods, rc, defer" {
   if r.out1 != want {
     panic("structs GOT:\n" + r.out1 + "WANT:\n" + want);
   }
+}
+
+// the H1.19 S5 family over every lvalue shape — and the compound
+// div-trap law — boot-identical through the self pipeline
+test "the floor's compound rows: every op, every lvalue, the div trap" {
+  let r = self_run("tests/ir/compound.rho");
+  let want = "112\n35 2.750\n6 18 512 3\n32 201\n12000000003\n";
+  if r.out1 != want {
+    panic("compound GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  // the zero divisor panics at run: exit 101, the line on fd 2
+  assert(r.exit_code == 101);
+  assert(str_contains(r.out2, "panic: division by zero"));
+}
+
+// if/match/block as value-position expressions — over scalars,
+// enum rows, and buffers — boot-identical through the self pipeline
+test "the floor's value-expression rows: if/match/block joins" {
+  let r = self_run("tests/ir/exprs.rho");
+  if !r.ok {
+    panic("exprs did not run: " + r.trap);
+  }
+  let want = "1 -1 0 11\n9\n100 7\n6\nbig small\n30 4\n19\n8\n";
+  if r.out1 != want {
+    panic("exprs GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.results.get(0).get() == 0);
+}
+
+// the lang suite's S5 battery rides the floor too — boot-identical
+test "the floor's lang compound battery: syntax §5 through self" {
+  let r = self_run("tests/lang/compound_test.rho");
+  if !r.ok {
+    panic("compound_test did not run: " + r.trap);
+  }
+  assert(r.out1 == "7 3 12 6 2 10 14 56\n");
+  assert(r.results.get(0).get() == 0);
 }

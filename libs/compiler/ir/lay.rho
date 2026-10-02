@@ -79,6 +79,8 @@ pub fn layout_key(home: Module, decl: Node) -> string {
 // Every other field kind refuses BY NAME (the wave that owns it):
 // enums H1.17, strings/slices H1.18, fn values H1.19, weak and
 // generic instances H1.20.
+// fn-typed fields are pairs (slot, box): 8 bytes, managed through
+// the box lane (H1.19)
 fn field_refusal(t: Ty) -> string {
   match t {
     Ty.Slice(els) => {
@@ -86,7 +88,7 @@ fn field_refusal(t: Ty) -> string {
       // fields ride the walker waves)
       return "rides H1.20 (the walker waves)";
     },
-    Ty.Fn(ps, rs) => { return "rides H1.19 (fn values)"; },
+    // Ty.Fn fields are pairs (slot, box) — H1.19 landed them
     Ty.Weak(wt) => { return "rides H1.20 (weak)"; },
     Ty.Var(vn) => { return "is a type variable here"; },
     Ty.SelfT => { return "is a type variable here"; },
@@ -102,6 +104,7 @@ fn field_align(t: Ty) -> u32 {
     Ty.F64 => { return 8; },
     Ty.Str => { return 8; },
     Ty.Slice(els) => { return 8; },
+    Ty.Fn(_, _) => { return 8; },
     _ => { return 4; },
   }
   return 4;
@@ -111,6 +114,7 @@ fn field_size(t: Ty) -> u32 {
   match t {
     Ty.I64 | Ty.U64 | Ty.F64 => { return 8; },
     Ty.Str => { return 8; },
+    Ty.Fn(_, _) => { return 8; },
     _ => { return 4; },
   }
   return 4;
@@ -149,6 +153,10 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module,
     let mut sz = field_size(ft);
     if same(ft, Ty.Str) {
       walker = 1;
+    }
+    match ft {
+      Ty.Fn(_, _) => { walker = 1; },
+      _ => {},
     }
     match ft {
       Ty.App(name, targs) => {

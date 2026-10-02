@@ -12,3 +12,6 @@ tests/corpus/021_match_test.rho
 tests/corpus/030_structs_rc_test.rho
 tests/ir/structs.rho
 tests/ir/strings.rho
+tests/lang/compound_test.rho
+tests/ir/compound.rho
+tests/ir/exprs.rho

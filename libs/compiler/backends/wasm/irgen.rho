@@ -71,6 +71,9 @@ pub struct Gen {
   blocal: i32,
   // data-pool bump (offsets from K_POOL_BASE)
   pool: i32,
+  // fn-value name -> trampoline table slot (assigned by the
+  // module pre-scan, in first-seen order)
+  fnslots: Map[i32, string],
   err: string,
 }
 
@@ -142,6 +145,7 @@ pub fn gen_module(mut funcs: Vec[IrFunc],
     lanes: Vec[ValT] { buf: [], n: 0 },
     blocal: 0,
     pool: 0,
+    fnslots: new_fnslots(),
     err: "",
   };
   // the kernel fns are already in the module — index them by name
@@ -173,6 +177,52 @@ pub fn gen_module(mut funcs: Vec[IrFunc],
     g.m.table_min = 1 + nwalkers;
     g.m.elems.push(WElem { offset: 0, funcs: seg });
   }
+  // the fn-value pre-scan (defect 18's law): every FnRef in
+  // first-seen order takes a trampoline slot after the walker
+  // region — one trampoline per referenced fn, (box, params) ->
+  // ret forwarding to the real fn (the fn-value call convention
+  // passes the capture box as param 0)
+  let mut fnrefs = Vec[string] { buf: [], n: 0 };
+  {
+    let mut fi0 = 0;
+    while fi0 < funcs.len() {
+      let f0 = funcs.get(fi0).get();
+      let mut bi0: u32 = 0;
+      while bi0 < f0.blocks.len() as u32 {
+        let b0 = f0.blocks.get(bi0 as i32).get();
+        let mut ii0 = 0;
+        while ii0 < b0.insts.len() {
+          match b0.insts.get(ii0).get().op {
+            IrOp.FnRef(nm) => {
+              let mut seen = false;
+              let mut si = 0;
+              while si < fnrefs.len() {
+                if fnrefs.get(si).get() == nm {
+                  seen = true;
+                }
+                si = si + 1;
+              }
+              if !seen {
+                fnrefs.push(nm);
+              }
+            },
+            _ => {},
+          }
+          ii0 = ii0 + 1;
+        }
+        bi0 = bi0 + 1;
+      }
+      fi0 = fi0 + 1;
+    }
+  };
+  {
+    let base_slot = g.m.table_min;
+    let mut si = 0;
+    while si < fnrefs.len() {
+      g.fnslots.put(fnrefs.get(si).get(), base_slot + si as i32);
+      si = si + 1;
+    }
+  };
   // every IrFunc becomes a WFunc
   let mut fi = 0;
   while fi < funcs.len() {
@@ -186,6 +236,37 @@ pub fn gen_module(mut funcs: Vec[IrFunc],
     g.m.funcs.push(body);
     reg(mut g, f.name, idx);
     fi = fi + 1;
+  }
+  // the trampolines ride after every user fn (their targets are
+  // registered); the table grows and the elem segment extends
+  if fnrefs.len() > 0 {
+    let mut seg2 = Vec[i32] { buf: [], n: 0 };
+    if g.m.elems.len() > 0 {
+      seg2 = g.m.elems.get(0).get().funcs;
+    }
+    let mut ti = 0;
+    while ti < fnrefs.len() {
+      let target = fn_target(funcs, fnrefs.get(ti).get());
+      match target {
+        Option.Some(tf) => {
+          let tr = gen_fnref_tramp(mut g, tf);
+          let widx = g.m.imports.len() + g.m.funcs.len();
+          g.m.funcs.push(tr);
+          seg2.push(widx);
+        },
+        Option.None => {
+          return Result.Err("irgen: fn-value target '"
+                            + fnrefs.get(ti).get() + "' was not lowered");
+        },
+      }
+      ti = ti + 1;
+    }
+    if g.m.elems.len() > 0 {
+      g.m.elems.set(0, WElem { offset: 0, funcs: seg2 });
+    } else {
+      g.m.elems.push(WElem { offset: 0, funcs: seg2 });
+    }
+    g.m.table_min = g.m.table_min + fnrefs.len() as i32;
   }
   // export the root main as "main" (the runner's entry name)
   let mut mi = 0;
@@ -202,6 +283,77 @@ pub fn gen_module(mut funcs: Vec[IrFunc],
     mi = mi + 1;
   }
   return Result.Ok(g.m);
+}
+
+fn new_fnslots() -> Map[i32, string] {
+  return Map[i32, string] {
+    keys: make([]Option[string], 16, Option.None),
+    vals: make([]Option[i32], 16, Option.None),
+    state: make([]u8, 16, 0),
+    count: 0,
+  };
+}
+
+// find the IrFunc a fn-value name references
+fn fn_target(funcs: Vec[IrFunc], name: string) -> Option[IrFunc] {
+  let mut i = 0;
+  while i < funcs.len() {
+    let f = funcs.get(i).get();
+    if f.name == name {
+      return Option.Some(f);
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+
+// one trampoline per referenced fn: (box, params...) -> ret that
+// forwards to the fn (the box skips — capture-free values carry
+// 0 and the callee never sees it)
+fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I32);
+  let mut code = Vec[WInstr] { buf: [], n: 0 };
+  let mut slot: i32 = 1;
+  let mut pi = 0;
+  while pi < target.params.len() {
+    let pr = target.params.get(pi).get();
+    let lc = lane_count(pr.ty);
+    let mut q: u32 = 0;
+    while q < lc {
+      let vt = vt_of_k(target.lane_of(pr.reg + q));
+      ps.push(vt);
+      code.push(instr(WOp.LocalGet, slot as u64));
+      slot = slot + 1;
+      q = q + 1;
+    }
+    pi = pi + 1;
+  }
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  if !target.ret_void {
+    if target.ret_lanes.len() > 0 {
+      let mut q2: u32 = 0;
+      while q2 < target.ret_lanes.len() as u32 {
+        rs.push(vt_of_k(target.ret_lanes.get(q2 as i32).get()));
+        q2 = q2 + 1;
+      }
+    } else {
+      rs.push(lane_of(target.ret));
+    }
+  }
+  match g.fidx.get(target.name) {
+    Option.Some(idx) => {
+      code.push(instr(WOp.Call, idx as u64));
+    },
+    Option.None => {
+      g.err = "irgen: fn-value target '" + target.name + "' unregistered";
+    },
+  }
+  code.push(instr(WOp.End, 0));
+  g.m.types.push(WType { params: ps, results: rs });
+  return WFunc { tyidx: g.m.types.len() - 1,
+                 locals: Vec[ValT] { buf: [], n: 0 },
+                 code: code, name: "k.fnref" };
 }
 
 fn new_iidx() -> Map[i32, string] {
@@ -264,6 +416,15 @@ fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
         code.push(instr(WOp.I32Add, 0));
         code.push(instr(WOp.I32Load, 0));
         code.push(instr(WOp.Call, g.ids.srelease as u64));
+      },
+      Ty.Fn(_, _) => {
+        // a fn field: the capture box's +1 dies with the block
+        // (named fns carry box 0; k.release guards it)
+        code.push(instr(WOp.LocalGet, 0));
+        code.push(instr(WOp.I32Const, (off + 4) as u64));
+        code.push(instr(WOp.I32Add, 0));
+        code.push(instr(WOp.I32Load, 0));
+        code.push(instr(WOp.Call, g.ids.release as u64));
       },
       _ => {},
     }
@@ -722,7 +883,29 @@ fn gen_inst(mut g: Gen, ins: Inst) {
     IrOp.Retain(v) => {
       // k.retain(p) -> p; a BUF operand retains its data ptr
       // (k.sretain — pool literals ride the pool guard) and the
-      // dst pair also receives the length lane
+      // dst pair also receives the length lane; an FN pair
+      // retains its capture BOX (lane 1 — named fns carry 0 and
+      // k.retain guards it)
+      let fn_op = match v {
+        Val.Reg(r4f) => { g.f.ty_of(r4f) == IrTy.Fn2 },
+        _ => { false },
+      };
+      if fn_op {
+        let mut r4b: u32 = 0;
+        match v {
+          Val.Reg(x) => { r4b = x; },
+          _ => { r4b = 0; },
+        }
+        let boxi = g.locs.get((r4b + 1) as i32).get();
+        g.code.push(instr(WOp.LocalGet, boxi as u64));
+        g.code.push(instr(WOp.Call, g.ids.retain as u64));
+        let d1 = g.locs.get((ins.dst + 1) as i32).get();
+        g.code.push(instr(WOp.LocalSet, d1 as u64));
+        let sli = g.locs.get(r4b as i32).get();
+        g.code.push(instr(WOp.LocalGet, sli as u64));
+        let d0 = g.locs.get(ins.dst as i32).get();
+        g.code.push(instr(WOp.LocalSet, d0 as u64));
+      } else {
       let buf_op = match v {
         Val.Reg(r4) => { g.f.ty_of(r4) == IrTy.Buf2 },
         _ => { false },
@@ -748,22 +931,52 @@ fn gen_inst(mut g: Gen, ins: Inst) {
         let dli = g.locs.get(ins.dst as i32).get();
         g.code.push(instr(WOp.LocalSet, dli as u64));
       }
+      }
     },
     IrOp.Release(v) => {
       // k.release(p): void — rc drops, the walker frees at 0
-      // (buffers: k.srelease on the data ptr)
-      let kid2 = match v {
+      // (buffers: k.srelease on the data ptr; fn pairs: k.release
+      // on the capture box, lane 1)
+      match v {
         Val.Reg(r5) => {
           if g.f.ty_of(r5) == IrTy.Buf2 {
-            g.ids.srelease
+            load_val(mut g, v, IrTy.Ref);
+            g.code.push(instr(WOp.Call, g.ids.srelease as u64));
           } else {
-            g.ids.release
+            if g.f.ty_of(r5) == IrTy.Fn2 {
+              let boxi = g.locs.get((r5 + 1) as i32).get();
+              g.code.push(instr(WOp.LocalGet, boxi as u64));
+              g.code.push(instr(WOp.Call, g.ids.release as u64));
+            } else {
+              load_val(mut g, v, IrTy.Ref);
+              g.code.push(instr(WOp.Call, g.ids.release as u64));
+            }
           }
         },
-        _ => { g.ids.release },
+        _ => {
+          load_val(mut g, v, IrTy.Ref);
+          g.code.push(instr(WOp.Call, g.ids.release as u64));
+        },
+      }
+    },
+    IrOp.FnRef(nm) => {
+      // (trampoline slot, 0) into the dst pair
+      let slot = match g.fnslots.get(nm) {
+        Option.Some(s) => s,
+        Option.None => -1,
       };
-      load_val(mut g, v, IrTy.Ref);
-      g.code.push(instr(WOp.Call, kid2 as u64));
+      if slot < 0 {
+        g.err = "irgen: fn value '" + nm + "' has no trampoline slot";
+      }
+      let d0 = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.I32Const, slot as u64));
+      g.code.push(instr(WOp.LocalSet, d0 as u64));
+      let d1 = g.locs.get((ins.dst + 1) as i32).get();
+      g.code.push(instr(WOp.I32Const, 0));
+      g.code.push(instr(WOp.LocalSet, d1 as u64));
+    },
+    IrOp.CallFn(pair, args, nret) => {
+      gen_call_fn(mut g, pair, args, ins.dst, nret);
     },
     IrOp.BufLit(s) => {
       // a pooled literal: (pool ptr, len) into the dst pair
@@ -1121,6 +1334,98 @@ fn emit_lane_conv_w(mut g: Gen, from: ValT, to: ValT) {
     return;
   }
   g.err = "irgen: no lane conversion";
+}
+
+// the indirect call through a fn-value pair: [box, args...,
+// slot] then call_indirect over the trampoline type — the box
+// rides param 0 (boot's fn-value ABI), the slot indexes the
+// table; results park into the dst lanes (reverse sets)
+fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32,
+               nret: u32) {
+  let mut pr: u32 = 0;
+  match pair {
+    Val.Reg(r) => { pr = r; },
+    _ => {
+      g.err = "irgen: call_fn on an immediate pair";
+    },
+  }
+  // the signature: (box i32, arg lanes...) -> the TARGET's ret
+  // lanes (call_indirect demands the exact type of the table
+  // entry; a unit call parks a dead bool dst but takes no result)
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I32);
+  let nres = nret;
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  {
+    let mut dq: u32 = 0;
+    while dq < nres {
+      rs.push(vt_of_k(g.f.lane_of(dst + dq)));
+      dq = dq + 1;
+    }
+  };
+  let mut ai = 0;
+  while ai < args.len() {
+    match args.get(ai).get() {
+      Val.Reg(r) => {
+        let lc = lane_count(g.f.ty_of(r));
+        let mut q: u32 = 0;
+        while q < lc {
+          ps.push(vt_of_k(g.f.lane_of(r + q)));
+          q = q + 1;
+        }
+      },
+      _ => {
+        ps.push(ValT.I32);
+      },
+    }
+    ai = ai + 1;
+  }
+  g.m.types.push(WType { params: ps, results: rs });
+  let tidx = g.m.types.len() - 1;
+  // [box, args..., slot]
+  let boxi = g.locs.get((pr + 1) as i32).get();
+  g.code.push(instr(WOp.LocalGet, boxi as u64));
+  ai = 0;
+  while ai < args.len() {
+    match args.get(ai).get() {
+      Val.Reg(r) => {
+        if lane_count(g.f.ty_of(r)) > 1 {
+          load_row(mut g, r);
+        } else {
+          let li = g.locs.get(r as i32).get();
+          g.code.push(instr(WOp.LocalGet, li as u64));
+        }
+      },
+      Val.I64(x) => {
+        g.code.push(instr(WOp.I32Const, x as u64));
+      },
+      Val.F64v(x) => {
+        g.code.push(instr(WOp.F64Const, 0));
+        g.code.get(g.code.len() - 1).get().fimm = x;
+      },
+      _ => {
+        g.err = "irgen: call_fn argument shape";
+      },
+    }
+    ai = ai + 1;
+  }
+  let sli = g.locs.get(pr as i32).get();
+  g.code.push(instr(WOp.LocalGet, sli as u64));
+  g.code.push(instr(WOp.CallIndirect, tidx as u64));
+  // park the results (reverse sets for multi-value)
+  if nres > 1 {
+    let mut d2: u32 = nres;
+    while d2 > 0 {
+      d2 = d2 - 1;
+      let li = g.locs.get((dst + d2) as i32).get();
+      g.code.push(instr(WOp.LocalSet, li as u64));
+    }
+  } else {
+    if nres == 1 {
+      let li = g.locs.get(dst as i32).get();
+      g.code.push(instr(WOp.LocalSet, li as u64));
+    }
+  }
 }
 
 fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {

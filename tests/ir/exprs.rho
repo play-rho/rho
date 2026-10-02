@@ -1,0 +1,66 @@
+// exprs.rho — the H1.19 floor rows for value-position control:
+// if/else-if chains, match (block and bare-expr arms), block
+// values — as let inits, call args, return tails, binop operands,
+// over scalars, enums (row joins), and strings (Buf2 joins) —
+// behavior-identical through boot and self.
+// out: 1 -1 0 11
+// out: 9
+// out: 100 7
+// out: 6
+// out: big small
+// out: 30 4
+// out: 19
+// out: 8
+fn cls(n: i32) -> i32 {
+  // if as the returned tail expression, else-if chains recurse
+  return if n > 0 { 1 } else if n < 0 { -1 } else { 0 };
+}
+
+fn pick(a: i32, b: i32) -> i32 {
+  // match as a let init and as a binop operand
+  let m = match a { 0 => { b }, _ => { a } };
+  return m + (match b { 1 => { 10 }, _ => { 20 } });
+}
+
+enum Size {
+  Big(i32),
+  Small,
+}
+
+fn label(s: Size) -> string {
+  // match with bare-expr arms returning strings (Buf2 joins)
+  return match s {
+    Size.Big(_) => { "big" },
+    Size.Small => "small",
+  };
+}
+
+fn scale(s: Size) -> i32 {
+  // if-as-expression over enum scrutinee + row payloads
+  return if label(s) == "big" { 30 } else { 4 };
+}
+
+fn main() -> i32 {
+  let blk = { let t = 3; t * t };
+  printf("{} {} {} {}\n", cls(5), cls(-5), cls(0), pick(0, 1));
+  printf("{}\n", blk);
+  printf("{} {}\n", if blk > 8 { 100 } else { 200 },
+         match blk { 9 => { 7 }, _ => { 8 } });
+  // enum rows through value-position joins
+  let s = if blk == 9 { Size.Big(6) } else { Size.Small };
+  match s {
+    Size.Big(n) => { printf("{}\n", n); },
+    Size.Small => { printf("small\n"); },
+  }
+  printf("{} {}\n", label(Size.Big(1)), label(Size.Small));
+  printf("{} {}\n", scale(Size.Big(2)), scale(Size.Small));
+  // nested chains: else-if feeding a match feeding a binop
+  let deep = match if blk > 8 { 1 } else { 0 } {
+    1 => { 10 },
+    _ => { 4 },
+  } + blk;
+  printf("{}\n", deep);
+  // block value with statements and shadowing, as a call arg
+  printf("{}\n", { let a = 2; let b = a * 3; a + b });
+  return 0;
+}

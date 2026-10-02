@@ -1348,6 +1348,35 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-02 (H1.19 slice 1 — the S5 family, value-position
+  control, named fn values): compound assignment desugars in
+  place to `lv = lv <op> rhs` at the lowering door and rides the
+  plain paths (buffers keep their two append shapes; a non-ADD
+  compound on a buffer refuses by name) — the floor's
+  compound.rho pins every op over bindings, struct fields, slice
+  cells, floats, the narrow-lane shift mask, the i64 lane, and
+  the compound div-trap law (exit 101) boot-identical through
+  self; tests/lang/compound_test.rho rides the floor with it.
+  if/match/block as value-position expressions land through the
+  join-param law (enum ROW and Buf2 joins included; the else-if
+  chain types through else_arm_ty — check/lib.rho's fix),
+  floor-pinned by tests/ir/exprs.rho. Named fns are VALUES:
+  IrTy.Fn2 carries the (table slot, capture box) pair as two
+  adjacent i32 vregs (the same row discipline as Buf2, managed
+  through the box lane — k.retain/release guard 0), IrOp.FnRef
+  parks (slot, 0), IrOp.CallFn calls through the pair
+  (call_indirect over the exact (box, lanes...) -> ret-lanes
+  type); irgen's pre-scan assigns trampoline slots after the
+  walker region in first-seen order and one (box, params) -> ret
+  forwarder per referenced fn. A WIP regression class found and
+  fixed: the fn-value probe in low_call pre-empted the variadic
+  anchors (printf/len/format type as Ty.Fn through the prelude)
+  — a bare one-segment callee path now skips the probe and lets
+  the anchors and named-fn resolution win. Closure literals
+  (capture boxes), variadic packing, and the labels floor row
+  remain inside H1.19. White-box 139 → 142 (compound, exprs,
+  the lang compound battery); selftest 1654; gate green.
+
 - 2026-10-02 (H1.18 DONE — slices & strings through the IR): the
   (ptr, len) pair rides as ONE value — IrTy.Buf2, two adjacent
   i32 vregs through vregs_typed, the same row discipline as enum
