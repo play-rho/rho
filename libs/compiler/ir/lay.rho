@@ -414,16 +414,26 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module,
     Ty.I64 | Ty.U64 | Ty.F64 => { return Result.Ok(1); },
     Ty.F32 => { return Result.Ok(1); },
     Ty.App(name, args) => {
-      if len(args) > 0 {
-        return Result.Err("generic '" + name
-                          + "' rides H1.20 (monomorphization)");
+      // an instance clone's payloads may name types foreign to
+      // the enum's home (the targs came from the use site) — the
+      // current module resolves them (H1.20)
+      let mut ts2: Option[TypeSym] = lookup_type(ck, home, name);
+      if ts2 == Option.None {
+        ts2 = lookup_type(ck, ck.cur_mod, name);
       }
-      match lookup_type(ck, home, name) {
+      match ts2 {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.StructDecl {
             return Result.Ok(1);
           }
           if ts.decl.kind == NodeKind.EnumDecl {
+            if len(args) > 0 {
+              match elayout_of_inst(ck, ls, mut es, ts.home,
+                                    ts.decl, args) {
+                Result.Ok(e) => { return Result.Ok(e.nslots); },
+                Result.Err(msg) => { return Result.Err(msg); },
+              }
+            }
             match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
               Result.Ok(e) => { return Result.Ok(e.nslots); },
               Result.Err(msg) => { return Result.Err(msg); },

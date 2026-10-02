@@ -4985,3 +4985,19 @@ test "the ginsts registry: method instances at owner args" {
     },
   }
 }
+
+// the weak battery (H1.20 slice 4): views, probes, copies, exact
+// wrc counts, and the masked death through the self pipeline —
+// boot-identical output (row equality on Option rides the
+// comparison-engine slice)
+test "the floor's weak battery: views and masked death through self" {
+  let r = self_run("tests/ir/weak.rho");
+  if !r.ok {
+    panic("weak did not run: " + r.trap);
+  }
+  let want = "7\n-1\n";
+  if r.out1 != want {
+    panic("weak GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.results.get(0).get() == 0);
+}

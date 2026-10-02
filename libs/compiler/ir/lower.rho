@@ -169,6 +169,7 @@ pub fn ir_ty(t: Ty) -> IrTy {
     Ty.F64 => { return IrTy.F64; },
     Ty.Bool => { return IrTy.Bool; },
     Ty.Fn(_, _) => { return IrTy.Fn2; },
+    Ty.Weak(_) => { return IrTy.Weak; },
     _ => { return IrTy.Ref; },
   }
   return IrTy.Ref;
@@ -545,7 +546,9 @@ fn pop_scope_effects(mut lw: Lower) {
     let mut i = lw.binds.len() - 1;
     while i >= floor {
       let b = lw.binds.get(i).get();
-      if b.name != "" && is_rc(lw, b.ty) {
+      if b.name != "" && (is_rc(lw, b.ty) || is_weak_ty(b.ty)) {
+        // a weak bind's wrc +1 dies with the scope (irgen routes
+        // the Weak-lane release to k.wrelease)
         let _ = lw.f.emit(lw.cur, IrTy.Ref,
                           IrOp.Release(Val.Reg(b.reg)));
       }
@@ -602,7 +605,9 @@ fn unwind_to(mut lw: Lower, to: i32) {
     let mut i = hi - 1;
     while i >= lo {
       let b = lw.binds.get(i).get();
-      if b.name != "" && is_rc(lw, b.ty) {
+      if b.name != "" && (is_rc(lw, b.ty) || is_weak_ty(b.ty)) {
+        // a weak bind's wrc +1 dies with the scope (irgen routes
+        // the Weak-lane release to k.wrelease)
         let _ = lw.f.emit(lw.cur, IrTy.Ref,
                           IrOp.Release(Val.Reg(b.reg)));
       }
@@ -953,8 +958,9 @@ fn low_assign(mut lw: Lower, mut s: Node) {
         }
         let r = materialize(mut lw, v, ir_ty(t));
         // the old binding's +1 dies (the rhs holds its own — a
-        // self-assign is safe, boot's law)
-        if is_rc(lw, t) {
+        // self-assign is safe, boot's law); a weak rebind's old
+        // wrc dies the same way
+        if is_rc(lw, t) || is_weak_ty(t) {
           let _ = lw.f.emit(lw.cur, IrTy.Ref,
                             IrOp.Release(Val.Reg(b.reg)));
         }
@@ -1758,6 +1764,23 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.dead = true;
     return Val.I64(0);
   }
+  if k == NodeKind.WeakFrom {
+    // the view owns a wrc +1; the operand's rc +1 dies at the
+    // handoff (boot's law: wretain preserves the view ptr, then
+    // the operand's own +1 returns)
+    let pv = low_expr(mut lw, e.expr1.get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let p = materialize(mut lw, pv, IrTy.Ref);
+    let w = lw.f.emit(lw.cur, IrTy.Weak,
+                      IrOp.Call("k.wretain",
+                                Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
+    let _ = lw.f.emit(lw.cur, IrTy.Ref,
+                      IrOp.Call("k.release",
+                                Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
+    return Val.Reg(w);
+  }
   // statement-form tails: a block's last line may be a while/loop
   // without a semicolon (the parser's block-tail law) — it lowers
   // as the statement and yields unit (the checker's law)
@@ -1790,6 +1813,13 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if is_fn_ty(b.ty) {
           // the retained fn pair: k.retain on the box, copy the slot
           let base = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+          lw.f.emit_at(lw.cur, base, IrOp.Retain(Val.Reg(b.reg)));
+          return Val.Reg(base);
+        }
+        if is_weak_ty(b.ty) {
+          // a weak read yields +1 wrc (the counting law): the
+          // view ptr wretains into a fresh Weak lane
+          let base = lw.f.vregs_typed(IrTy.Weak, lanes0());
           lw.f.emit_at(lw.cur, base, IrOp.Retain(Val.Reg(b.reg)));
           return Val.Reg(base);
         }
@@ -3293,8 +3323,60 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // the args (its +1 moves in; the callee's exit releases it). The
 // method resolves by owner over the use closure, arity-unique
 // then exact-typed, exactly the free-fn law.
+// the weak probe: k.weak_get(p) rows (tag, elem) — the Option
+// instance's own lanes; the parked receiver's +1 wrc dies after
+fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty)
+                -> Val {
+  let rv = low_expr(mut lw, recv, Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let p = materialize(mut lw, rv, IrTy.Weak);
+  let oty = Ty.App("Option", make([]Ty, 1, elem));
+  match elay_of_ty(lw.ck, lw.ls, mut lw.es, oty) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(oe) => {
+      match oe {
+        Option.Some(oel) => {
+          let base = lw.f.vregs_typed(row_ir_ty_of(oty, oel.lanes),
+                                      oel.lanes);
+          lw.f.emit_at(lw.cur, base,
+            IrOp.Call("k.weak_get",
+                      Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
+          let _ = lw.f.emit(lw.cur, IrTy.Ref,
+                            IrOp.Call("k.wrelease",
+                              Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
+          return Val.Reg(base);
+        },
+        Option.None => {
+          lw.err = "lowering: weak get needs the Option row";
+          return Val.I64(0);
+        },
+      }
+    },
+  }
+  return Val.I64(0);
+}
+
 fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let recv = e.lhs.get();
+  // w.get(): the masked-death probe — the read's wrc +1 dies
+  // after the probe; the result rows as Option[elem] (H1.20)
+  if e.name == "get" && e.args.len() == 0 {
+    let wty = expr_ty(mut lw.ck, recv, Option.None);
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    match wty {
+      Ty.Weak(wels) => {
+        return low_weak_get(mut lw, e, recv, wels[0]);
+      },
+      _ => {},
+    }
+  }
   // Enum.Variant(payload) rides H1.17. T.name(args) — the type
   // name as receiver — is an associated call: no self, the args
   // pair with the params directly. Otherwise the receiver is a
@@ -3552,6 +3634,20 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // rows, but managed (sretain/srelease). Literals point into the
 // pool (immortal); heap blocks carry the 24-byte header. Every
 // buffer-typed expression yields +1 (boot's B7.3 law).
+
+fn lanes0() -> Vec[u32] {
+  let mut ls1 = Vec[u32] { buf: [], n: 0 };
+  ls1.push(0);
+  return ls1;
+}
+
+fn is_weak_ty(t: Ty) -> bool {
+  match t {
+    Ty.Weak(_) => { return true; },
+    _ => { return false; },
+  }
+  return false;
+}
 
 fn lanes00() -> Vec[u32] {
   let mut ls2 = Vec[u32] { buf: [], n: 0 };

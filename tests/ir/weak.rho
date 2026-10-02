@@ -1,0 +1,37 @@
+// the weak battery (H1.20 slice 4): views, probes, copies, exact
+// wrc counts, and the masked death — the row-equality compare
+// (struct == inside Option) rides the comparison-engine slice.
+// exit: 0
+// out: 7
+// out: -1
+
+struct T {
+  v: i32,
+}
+
+fn probe(w: weak[T]) -> i32 {
+  match w.get() {
+    Option.Some(g) => { return g.v; },
+    Option.None => { return -1; },
+  }
+}
+
+fn make_weak() -> weak[T] {
+  let t = T { v: 7 };
+  return weak.from(t);
+}
+
+fn main() -> i32 {
+  let t = T { v: 7 };
+  let w = weak.from(t);
+  if probe(w) != 7 { return 1; }
+  let w2 = w;
+  if probe(w2) != 7 { return 2; }
+  printf("{}\n", probe(w));
+  // masked death: the target dies inside its scope, the view
+  // survives, the probe reads None
+  let dead = make_weak();
+  printf("{}\n", probe(dead));
+  if probe(dead) != -1 { return 3; }
+  return 0;
+}

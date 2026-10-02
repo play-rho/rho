@@ -60,6 +60,10 @@ pub enum IrTy {
   // adjacent i32 registers — managed through the BOX lane (a named
   // fn carries box 0; k.retain guards it)
   Fn2,
+  // a weak view (H1.20): one i32 lane — the target block's pointer
+  // with the masked-death count in its header; retain/release route
+  // to k.wretain/k.wrelease
+  Weak,
 }
 
 pub fn ty_name(t: IrTy) -> string {
@@ -81,6 +85,7 @@ pub fn ty_name(t: IrTy) -> string {
     },
     IrTy.Buf2 => { return "buf2"; },
     IrTy.Fn2 => { return "fn2"; },
+    IrTy.Weak => { return "weak"; },
   }
   return "?";
 }

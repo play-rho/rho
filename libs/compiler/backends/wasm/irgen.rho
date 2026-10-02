@@ -978,6 +978,16 @@ fn gen_inst(mut g: Gen, ins: Inst) {
         let d0 = g.locs.get(ins.dst as i32).get();
         g.code.push(instr(WOp.LocalSet, d0 as u64));
       } else {
+      let weak_op = match v {
+        Val.Reg(r4w) => { g.f.ty_of(r4w) == IrTy.Weak },
+        _ => { false },
+      };
+      if weak_op {
+        load_val(mut g, v, IrTy.Ref);
+        g.code.push(instr(WOp.Call, g.ids.wretain as u64));
+        let dw = g.locs.get(ins.dst as i32).get();
+        g.code.push(instr(WOp.LocalSet, dw as u64));
+      } else {
       let buf_op = match v {
         Val.Reg(r4) => { g.f.ty_of(r4) == IrTy.Buf2 },
         _ => { false },
@@ -1004,6 +1014,7 @@ fn gen_inst(mut g: Gen, ins: Inst) {
         g.code.push(instr(WOp.LocalSet, dli as u64));
       }
       }
+      }
     },
     IrOp.Release(v) => {
       // k.release(p): void — rc drops, the walker frees at 0
@@ -1015,6 +1026,10 @@ fn gen_inst(mut g: Gen, ins: Inst) {
             load_val(mut g, v, IrTy.Ref);
             g.code.push(instr(WOp.Call, g.ids.srelease as u64));
           } else {
+          if g.f.ty_of(r5) == IrTy.Weak {
+            load_val(mut g, v, IrTy.Ref);
+            g.code.push(instr(WOp.Call, g.ids.wrelease as u64));
+          } else {
             if g.f.ty_of(r5) == IrTy.Fn2 {
               let boxi = g.locs.get((r5 + 1) as i32).get();
               g.code.push(instr(WOp.LocalGet, boxi as u64));
@@ -1023,6 +1038,7 @@ fn gen_inst(mut g: Gen, ins: Inst) {
               load_val(mut g, v, IrTy.Ref);
               g.code.push(instr(WOp.Call, g.ids.release as u64));
             }
+          }
           }
         },
         _ => {
