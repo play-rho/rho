@@ -649,15 +649,54 @@ static void f_pat(F *f, Node *n) {
 
 // ---- statements ------------------------------------------------------------------------
 
+static bool block_inline_ok(Node *b);
+
+// can this control expression print on one line inside a block
+// tail? while/loop have no inline shape at all; if/match fold
+// exactly when their arm blocks do (mirrors the f_expr inline
+// paths, so a one-line context never embeds a multi-line shape).
+static bool ctrl_inline_ok(Node *n) {
+    if (!n) return true;
+    switch (n->kind) {
+    case ND_WHILE:
+    case ND_LOOP:
+        return false;
+    case ND_IF:
+        if (!block_inline_ok(n->u.if_.then_blk)) return false;
+        if (n->u.if_.else_blk) {
+            if (n->u.if_.else_blk->kind == ND_IF)
+                return ctrl_inline_ok(n->u.if_.else_blk);
+            return block_inline_ok(n->u.if_.else_blk);
+        }
+        return true;
+    case ND_MATCH:
+        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+            Node *ab = n->u.match_.arms[i]->u.arm.body;
+            if (ab->kind == ND_BLOCK) {
+                if (!block_inline_ok(ab)) return false;
+            } else if (!ctrl_inline_ok(ab)) {
+                return false;
+            }
+        }
+        return true;
+    default:
+        return true;
+    }
+}
+
 // can this block print on one line? The inline statement forms are
 // let/assign/expr-stmt/return/defer/break/continue; the multi-line
 // control statements (while/loop/if/match) have no inline shape.
+// The TAIL is checked too: a trailing control statement parses as
+// the block's unit-typed tail expression (blocks are expressions),
+// and printing it through the inline path would emit `<expr>`.
 static bool block_inline_ok(Node *b) {
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
         NodeKind k = b->u.block.stmts[i]->kind;
         if (k == ND_WHILE || k == ND_LOOP || k == ND_IF || k == ND_MATCH)
             return false;
     }
+    if (!ctrl_inline_ok(b->u.block.tail)) return false;
     return true;
 }
 
@@ -804,6 +843,21 @@ static void f_stmt(F *f, Node *n, int depth) {
         f_block(f, n->u.loop_.body, depth);
         f_indent(f, depth);
         f_str(f, "}");
+        return;
+    }
+    case ND_BLOCK: {
+        // a statement-position bare block that cannot fold onto one
+        // line: the braces own their lines exactly like a loop body
+        // (f_stmt has no other shape for it, and f_expr would bounce
+        // straight back here through its own not-inline path). The
+        // trailing `;` terminates the statement — the parser cannot
+        // know the block ends without it.
+        f_str(f, "{");
+        f_on_line(f, span_line(f, n->span));
+        f_str(f, "\n");
+        f_block(f, n, depth);
+        f_indent(f, depth);
+        f_str(f, "};");
         return;
     }
     case ND_MATCH: {

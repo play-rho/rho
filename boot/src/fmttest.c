@@ -249,11 +249,49 @@ static void if_expr_statement_arms(void) {
     free(b);
 }
 
+static void bare_block_control_tail(void) {
+    // a statement-position bare block whose trailing statement is a
+    // control statement: the while parses as the block's unit-typed
+    // TAIL expression, and block_inline_ok used to miss it — the
+    // inline path printed <expr> for the loop and the output never
+    // re-parsed
+    const char *src =
+        "fn f() -> i32 {\n"
+        "  let mut a = 0;\n"
+        "  {\n"
+        "    let mut i = 0;\n"
+        "    while i < 3 {\n"
+        "      a = a + i;\n"
+        "      i = i + 1;\n"
+        "    }\n"
+        "  };\n"
+        "  return a;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (!b) {
+        free(a);
+        return;
+    }
+    t_eq_str(b, a);
+    T_CHECK(strstr(a, "<expr>") == NULL);
+    T_CHECK(strstr(a, "while i < 3 {") != NULL);
+    // the statement block terminates with `;` — without it the
+    // re-parse glues the next statement onto the block expression
+    T_CHECK(strstr(a, "  };") != NULL);
+    free(a);
+    free(b);
+}
+
 static Test tests[] = {
     { "fixpoint_law", fixpoint_law },
     { "comment_law", comment_law },
     { "member_comment_fixpoint", member_comment_fixpoint },
     { "if_expr_statement_arms", if_expr_statement_arms },
+    { "bare_block_control_tail", bare_block_control_tail },
     { "canonical_shapes", canonical_shapes },
     { "tail_expression_law", tail_expression_law },
     { "paren_law", paren_law },
