@@ -4852,3 +4852,42 @@ test "the floor's closure corpus row: 051 through self" {
   assert(r.out1 == "15 17\n101\n102\n");
   assert(r.results.get(0).get() == 0);
 }
+
+// H1.19 slice 3: labeled control — the labels floor row,
+// boot-identical through the self pipeline
+test "the floor's labels battery: labeled break/continue through self" {
+  let r = self_run("tests/ir/labels.rho");
+  if !r.ok {
+    panic("labels did not run: " + r.trap);
+  }
+  let want = "30\n3\n21\n40\n5\n3 false\n";
+  if r.out1 != want {
+    panic("labels GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.results.get(0).get() == 0);
+}
+
+// H1.19 slice 3: variadic packing — value-element rest slices,
+// boot-identical through the self pipeline
+test "the floor's variadic corpus row: 052 through self" {
+  let r = self_run("tests/corpus/052_variadic_test.rho");
+  if !r.ok {
+    panic("052 did not run: " + r.trap);
+  }
+  assert(r.out1 == "1\n6\n15\n");
+  assert(r.results.get(0).get() == 0);
+}
+
+// every VALUE element kind, zero extras through many, the rest
+// read lengthwise and cellwise — boot-identical
+test "the floor's variadic battery: value-element rest slices through self" {
+  let r = self_run("tests/ir/variadics.rho");
+  if !r.ok {
+    panic("variadics did not run: " + r.trap);
+  }
+  let want = "1\n6\n15\n60\n2.5\n2\n12\n9\n";
+  if r.out1 != want {
+    panic("variadics GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.results.get(0).get() == 0);
+}

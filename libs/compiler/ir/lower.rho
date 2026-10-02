@@ -374,6 +374,11 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay],
         }
       },
     }
+    // a variadic rest parameter IS a slice in the body (the
+    // checker's callee-side law; the caller packs the extras)
+    if pr.variadic {
+      t = Ty.Slice(make([]Ty, 1, t));
+    }
     // an enum-typed or buffer-typed param is a ROW of adjacent
     // registers (one param carrying the base; the slot lanes ride
     // the layout)
@@ -3717,6 +3722,80 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   return Val.Reg(out);
 }
 
+// pack the extra args [from..n) of a variadic call into a fresh
+// counted rest slice; the elements' +1s move into the cells (the
+// counting law). Managed ELEMENT kinds (rc struct references) ride
+// the H1.20 walker family and refuse here — deterministically, in
+// place of a silent leak. Returns the (data, count) pair.
+fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
+  if is_rc(lw, el) {
+    lw.err = "lowering: a managed rest element ('" + render(el)
+           + "') rides H1.20 (the slice walker family)";
+    return Val.I64(0);
+  }
+  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(oe) => { oe },
+  };
+  let sz = match elem_width_of(mut lw, el) {
+    Result.Ok(w) => { w },
+    Result.Err(msg2) => {
+      lw.err = "lowering: " + msg2;
+      return Val.I64(0);
+    },
+  };
+  let n: i64 = (e.args.len() - from) as i64;
+  let bytes = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.Const(Val.I64(n * sz as i64)));
+  let d = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
+  let mut i = from;
+  while i < e.args.len() {
+    let fv = low_expr(mut lw, e.args.get(i).get(), Option.Some(el));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let off = lw.f.emit(lw.cur, IrTy.I32,
+      IrOp.Const(Val.I64((i - from) as i64 * sz as i64)));
+    let addr = lw.f.emit(lw.cur, IrTy.I32,
+      IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
+    match el_lanes {
+      Option.Some(sub) => {
+        let mut bo: u32 = 0;
+        let mut li = 0;
+        while li < sub.lanes.len() {
+          let lk = sub.lanes.get(li).get();
+          let lt = ty_of_lane(lk);
+          let lv = lw.f.emit(lw.cur, lt,
+            IrOp.SlotGet(lk, Val.Reg(row_base_of(fv)), li as u32));
+          let a2 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+          let w2 = lw.f.emit(lw.cur, lt,
+            IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
+          if lk == 1 || lk == 3 { bo = bo + 8; } else { bo = bo + 4; }
+          li = li + 1;
+        }
+      },
+      Option.None => {
+        let vv = materialize(mut lw, fv, ir_ty(el));
+        let w3 = lw.f.emit(lw.cur, ir_ty(el),
+          IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+      },
+    }
+    i = i + 1;
+  }
+  let cnt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n)));
+  let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+  let w4 = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotSet(0, Val.Reg(out), Val.Reg(d), 0));
+  let w5 = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotSet(0, Val.Reg(out), Val.Reg(cnt), 1));
+  return Val.Reg(out);
+}
+
 // ---- the format directive walk (H1.18) -----------------------------------------------------
 //
 // The grammar (boot's fmtdir): a hole is {} or {:align? 0?
@@ -5941,13 +6020,19 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     },
     Option.None => {},
   }
-  // arity filter, then exact param types when the arity ties
+  // arity filter (the checker's law: a variadic's extras pack into
+  // the rest slice, so a call past the fixed params matches), then
+  // exact param types when the arity ties
   let mut picked = -1;
   let mut hits = 0;
   let mut i = 0;
   while i < cands.len() {
     let c = cands.get(i).get();
-    if c.params.len() == e.args.len() {
+    let fixed = c.params.len();
+    let variadic = fixed > 0 && c.params.get(fixed - 1).get().variadic;
+    let okc = (!variadic && e.args.len() == fixed)
+      || (variadic && e.args.len() >= fixed - 1);
+    if okc {
       picked = i;
       hits = hits + 1;
     }
@@ -5998,10 +6083,17 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
              + "' rides slice 4 (monomorphization)";
     return Val.I64(0);
   }
-  // the args at the param types
+  // the args at the param types; a variadic target's extras (always
+  // possibly none) pack into a fresh counted rest slice — boot's
+  // law: buf_alloc of n*sz bytes, the elements' +1s move in;
+  // managed ELEMENT kinds ride the H1.20 walker family and refuse
+  // for now
+  let tfixed = target.params.len();
+  let tvar = tfixed > 0 && target.params.get(tfixed - 1).get().variadic;
+  let nfixed = if tvar { tfixed - 1 } else { tfixed };
   let mut args = Vec[Val] { buf: [], n: 0 };
   let mut ai = 0;
-  while ai < e.args.len() {
+  while ai < nfixed {
     let pt = match target.params.get(ai).get().ty {
       Option.Some(pt0) => pt0,
       Option.None => Ty.Err,
@@ -6012,6 +6104,17 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     }
     args.push(v);
     ai = ai + 1;
+  }
+  if tvar {
+    let el = match target.params.get(tfixed - 1).get().ty {
+      Option.Some(et) => et,
+      Option.None => Ty.Err,
+    };
+    let rv = low_pack_variadic(mut lw, e, nfixed, el);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    args.push(rv);
   }
   let mut ret_t = Ty.Unit;
   match target.ret {

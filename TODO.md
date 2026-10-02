@@ -1266,7 +1266,7 @@ Two 0.2.0 laws up front:
       name. Floor: tests/ir/strings.rho (boot-identical; the
       floor manifest grew). White-box 139/139; selftest 1654;
       gate green.
-- [ ] **H1.19** Emitter V — closures, variadics, labels, TCO,
+- [x] **H1.19** Emitter V — closures, variadics, labels, TCO,
       if/match as expressions (B7.4 scope), same laws; plus the
       S5 numeric compound-assign family (`+=` beyond buffers,
       `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=` on
@@ -1286,9 +1286,10 @@ Two 0.2.0 laws up front:
       trampoline), 051_closures_test.rho boot-identical through
       self [landed 2026-10-02 — see the status log: defects
       34-38, the nested-capture chain, tests/ir/closures.rho];
-      (3) variadic packing (fresh counted slice of pairs,
-      its walker) + the labels floor row
-      (tests/lang/labels_test.rho in, tests/ir/labels.rho pinned).
+      (3) variadic packing + the labels floor row
+      (tests/lang/labels_test.rho in, tests/ir/labels.rho
+      pinned) [landed 2026-10-02 — value-element rest slices;
+      managed ELEMENT kinds ride H1.20's walker family]. DONE.
 - [ ] **H1.20** Emitter VI–VII — generics, trait dispatch, weak,
       statics, intrinsics (B7.5/B7.6 scope), same laws.
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
@@ -1363,6 +1364,26 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-02 (H1.19 DONE — slice 3: variadic packing + the
+  labels floor row): the variadic rest parameter lowers as a
+  slice on the callee side (the checker's callee-side law now
+  rides the lowering's param binding too) and a call past the
+  fixed params packs its extras — always, possibly none — into a
+  fresh counted rest slice: buf_alloc of n*sz bytes, per-element
+  lane stores, the (data, count) pair as one call arg; the
+  candidate filter mirrors the checker's variadic arity law
+  (args >= fixed-1). Managed ELEMENT kinds (strings, rc refs)
+  refuse deterministically — they ride H1.20's slice walker
+  family, exactly as H1.18's slice literals already do. Floor:
+  tests/corpus/052_variadic_test.rho + tests/ir/variadics.rho
+  (every VALUE element kind, zero extras through many, the rest
+  read lengthwise and cellwise) + tests/ir/labels.rho (labeled
+  break/continue across nesting towers — boot-identical
+  through self, riding the earlier slices' control machinery).
+  White-box 144 → 147; suites 122/122; selftest 1654. H1.19
+  complete: S5, value-position control, named fn values,
+  closure literals, variadics, labels — all through the IR.
 
 - 2026-10-02 (H1.19 slice 2 — closure literals through the IR;
   defects 34-38): a closure value is the (table slot, capture

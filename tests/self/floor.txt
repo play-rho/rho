@@ -17,3 +17,6 @@ tests/ir/compound.rho
 tests/ir/exprs.rho
 tests/corpus/051_closures_test.rho
 tests/ir/closures.rho
+tests/ir/labels.rho
+tests/corpus/052_variadic_test.rho
+tests/ir/variadics.rho
