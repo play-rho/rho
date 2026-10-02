@@ -72,6 +72,15 @@ pub struct Local {
   is_mut: bool,
 }
 
+// one monomorphized generic-fn instance (the registry's dedupe
+// key: the decl pointer + the type-argument list)
+pub struct GInst {
+  f: Node,
+  home: Module,
+  targs: []Ty,
+  clone: Node,
+}
+
 pub struct Ck {
   g: Graph,
   prelude: Module,
@@ -92,6 +101,10 @@ pub struct Ck {
   cur_gps: Vec[GParam],
   // the folded const values (comptime)
   consts: Map[CVal, string],
+  // the generic-fn monomorphization registry (H1.20): first-use
+  // order is the driver's lowering order; the clones re-checked
+  // here carry concrete types for the lowering
+  ginsts: Vec[GInst],
 }
 
 fn new_syms() -> ModSyms {
@@ -267,6 +280,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
       state: make([]u8, 8, 0),
       count: 0,
     },
+    ginsts: Vec[GInst] { buf: [], n: 0 },
   };
   match install_prelude(mut ck) {
     Result.Ok(p) => { ck.prelude = p; },

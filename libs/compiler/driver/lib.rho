@@ -13,6 +13,7 @@ use modsys;
 use ty;
 use ty.Ty;
 use check.Ck;
+use check.GInst;
 use modsys.Graph;
 use modsys.Module;
 use parse.Node;
@@ -1604,6 +1605,12 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
+                    // a generic decl lowers only as its instances
+                    // (the registry walk below, first-use order)
+                    if d.gparams.len() > 0 {
+                      di = di + 1;
+                      continue;
+                    }
                     let le = lower_into(mut funcs, ck, ls, es, m, d,
                                         d.name);
                     if le != "" {
@@ -1627,6 +1634,19 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                   di = di + 1;
                 }
                 mi = mi + 1;
+              }
+              // the generic instances (H1.20): first-use order; the
+              // list can grow while a clone's body lowers (nested
+              // instantiations), so the walk is index-based
+              let mut ii = 0;
+              while ii < ck.ginsts.len() {
+                let inst = ck.ginsts.get(ii).get();
+                let le3 = lower_into(mut funcs, ck, ls, es, inst.home,
+                                     inst.clone, inst.clone.name);
+                if le3 != "" {
+                  return Result.Err(le3);
+                }
+                ii = ii + 1;
               }
               match gen_module(mut funcs, ls) {
                 Result.Err(e) => { return Result.Err("gen: " + e); },

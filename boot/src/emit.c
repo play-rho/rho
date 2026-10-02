@@ -2105,16 +2105,19 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     // are appended.
     emit_cmp_prescan(&em);
     {
+        // the eq/hash base must count the table EXACTLY as the
+        // segments emit it: dummy + struct walkers + the whole
+        // post-struct walker family (slicebuf + slice-elem walkers
+        // + closure walkers — nclosure_walkers already includes
+        // all of those, so nslice_walkers must NOT be added again:
+        // double-counting shifted every step id right, defect 39)
+        // + closure body slots + fnref trampolines
         u32 tbl = 0;
-        // nclosure_walkers counts the slicebuf walker too (it is
-        // nstruct-relative); the slice family follows it, so the
-        // segment is dummy + walkers + closure walkers + slice
-        // family + closure bodies
         if (ALEN(em.walkers) || em.nclosure_walkers || em.nclosures
             || em.nslice_walkers)
             tbl = 1 + (u32)ALEN(em.walkers)
                   + (u32)em.nclosure_walkers
-                  + (u32)em.nslice_walkers + (u32)em.nclosures;
+                  + (u32)em.nclosures + (u32)em.nfnrefs;
         emit_cmp_assign_ids(&em, tbl);
     }
 

@@ -6,6 +6,7 @@
 // lives in the interior syms.rho base.
 use syms;
 use syms.Ck;
+use syms.GInst;
 use syms.CVal;
 use syms.FnSym;
 use syms.ModSyms;
@@ -47,6 +48,7 @@ pub use syms.ModSyms;
 pub use syms.Sem;
 use syms.Local;
 pub use syms.Ck;
+pub use syms.GInst;
 pub use syms.check_graph;
 pub use syms.Local;
 pub use syms.CVal;
@@ -1174,6 +1176,152 @@ fn collect_children(n: Node, mut kids: Vec[Node]) {
 }
 
 
+// the module a fn decl calls home (pointer identity over the
+// prelude + the graph's modules; linear — instantiation is rare
+// and deduped)
+pub fn home_of_fn(ck: Ck, f: Node) -> Module {
+  let mut di = 0;
+  while di < ck.prelude.pf.decls.len() {
+    if ck.prelude.pf.decls.get(di).get() == f {
+      return ck.prelude;
+    }
+    di = di + 1;
+  }
+  let mut mi = 0;
+  while mi < ck.g.modules.len() {
+    let m = ck.g.modules.get(mi).get();
+    let mut dj = 0;
+    while dj < m.pf.decls.len() {
+      if m.pf.decls.get(dj).get() == f {
+        return m;
+      }
+      dj = dj + 1;
+    }
+    mi = mi + 1;
+  }
+  return ck.g.root;
+}
+
+// ---- generics (H1.20 — monomorphization) ----------------------------------------------
+
+// do two type-argument lists agree slotwise?
+fn targs_same(a: []Ty, b: []Ty) -> bool {
+  if len(a) != len(b) {
+    return false;
+  }
+  let mut i = 0;
+  while i < len(a) as i32 {
+    if !same(a[i], b[i]) {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+
+// the instance suffix of a type-argument list (the deterministic
+// clone-name discriminator)
+pub fn targs_key(args: []Ty) -> string {
+  let mut s = "";
+  let mut i = 0;
+  while i < len(args) as i32 {
+    if i > 0 {
+      s = s + ",";
+    }
+    s = s + render(args[i]);
+    i = i + 1;
+  }
+  return s;
+}
+
+// Find or create the monomorphized instantiation of `f` at `targs`
+// (creation order is the driver's lowering order; the dedupe also
+// terminates recursive generic calls). The clone re-checks as a
+// plain fn in the SITE's context — substituted types resolve
+// there — with the home's names still reachable through the use
+// closure when the site pulls the module in.
+pub fn instantiate(mut ck: Ck, f: Node, home: Module, targs: []Ty) -> Node {
+  let mut i = 0;
+  while i < ck.ginsts.len() {
+    let gi = ck.ginsts.get(i).get();
+    if gi.f == f && targs_same(gi.targs, targs) {
+      return gi.clone;
+    }
+    i = i + 1;
+  }
+  // an unbound inference leaves an error type: the call site has
+  // already reported; clone nothing
+  let mut k = 0;
+  while k < len(targs) as i32 {
+    if same(targs[k], Ty.Err) {
+      return f;
+    }
+    k = k + 1;
+  }
+  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut g = 0;
+  while g < f.gparams.len() {
+    names.push(f.gparams.get(g).get().name);
+    g = g + 1;
+  }
+  let mut cl = parse.node(NodeKind.Fn, f.span);
+  cl.name = f.name + "$" + targs_key(targs);
+  cl.owner = f.owner;
+  let mut pi = 0;
+  while pi < f.params.len() {
+    let pr = f.params.get(pi).get();
+    let mut q = Param { name: pr.name, ty: Option.None,
+                        is_mut: pr.is_mut, variadic: pr.variadic };
+    match pr.ty {
+      Option.Some(t) => {
+        q.ty = Option.Some(ty_gsub(ty_gparamize(t, names), names, targs));
+      },
+      Option.None => {},
+    }
+    cl.params.push(q);
+    pi = pi + 1;
+  }
+  match f.ret {
+    Option.Some(r) => {
+      cl.ret = Option.Some(ty_gsub(ty_gparamize(r, names), names, targs));
+    },
+    Option.None => {},
+  }
+  match f.body {
+    Option.Some(b) => {
+      cl.body = Option.Some(clone_mono_node(b, names, targs));
+    },
+    Option.None => {},
+  }
+  ck.ginsts.push(GInst { f: f, home: home, targs: targs, clone: cl });
+  // re-check as a plain fn on a CLEAN scope (the site's live
+  // locals must not collide with the clone's params): fresh sems
+  // carry concrete types, and generic calls inside record their
+  // own instances (the registry grows before the driver reads it)
+  let saved_locals = ck.locals;
+  let saved_floor = ck.scope_floor;
+  let saved_ret = ck.cur_ret;
+  let saved_labels = ck.labels;
+  let saved_gps = ck.cur_gps;
+  ck.locals = Vec[Local] { buf: [], n: 0 };
+  ck.scope_floor = 0;
+  ck.labels = Vec[string] { buf: [], n: 0 };
+  ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
+  fn_check(mut ck, cl);
+  ck.locals = saved_locals;
+  ck.scope_floor = saved_floor;
+  ck.cur_ret = saved_ret;
+  ck.labels = saved_labels;
+  ck.cur_gps = saved_gps;
+  if ck.err != "" {
+    let kept = ck.err;
+    ck.err = "";
+    bail(mut ck, "the instantiation of '" + f.name + "["
+         + targs_key(targs) + "]': " + kept);
+  }
+  return cl;
+}
+
 // ---- generics (H1.9 — call-site inference, arity, bounds) ---------------------------
 
 // substitute type variables by name
@@ -1236,7 +1384,7 @@ pub fn ty_subst(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
 
 // unify a param type with an arg type, binding type variables;
 // true when they are compatible
-fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string],
+pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string],
               mut tys: Vec[Ty]) -> bool {
   match param {
     Ty.Var(n) => {
@@ -1855,6 +2003,45 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   }
 }
 
+// a substitution table over every type position: variables by
+// name, SelfT through the same table when "Self" rides it (the
+// mono clone's engine — ty_subst plus the Self hole)
+pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
+  match t {
+    Ty.SelfT => {
+      let mut i = 0;
+      while i < names.len() {
+        if names.get(i).get() == "Self" {
+          if i < len(tys) as i32 {
+            return tys[i];
+          }
+        }
+        i = i + 1;
+      }
+      return t;
+    },
+    // a BARE name rides App(name, []) in the tree: a generic
+    // parameter shadows any same-named type (ty_gparamize's law)
+    Ty.App(name, args) => {
+      if len(args) == 0 {
+        let mut i = 0;
+        while i < names.len() {
+          if names.get(i).get() == name {
+            if i < len(tys) as i32 {
+              return tys[i];
+            }
+            return t;
+          }
+          i = i + 1;
+        }
+      }
+      return ty_subst(t, names, tys);
+    },
+    _ => { return ty_subst(t, names, tys); },
+  }
+  return t;
+}
+
 // Self binds away over a type: every SelfT position takes the
 // receiver instance, the rest of the tree rebuilds around it
 fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {
@@ -1900,10 +2087,16 @@ fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {
   }
 }
 
-// a body's deep clone with Self bound away: every node fresh, every
-// type position substituted (the all-references model means a
-// shared subtree would alias the trait's member across impls)
+// a body's deep clone with Self bound away (the trait-default
+// path's shape): every node fresh, every type position substituted
 fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  names.push("Self");
+  let tys = make([]Ty, 1, self_ty);
+  return clone_mono_node(n, names, tys);
+}
+
+fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
   let mut m = parse.node(n.kind, n.span);
   m.end_line = n.end_line;
   m.is_pub = n.is_pub;
@@ -1925,90 +2118,90 @@ fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
   m.use_star = n.use_star;
   // the type positions substitute
   match n.ty_ann {
-    Option.Some(t) => { m.ty_ann = Option.Some(ty_self_subst(t, self_ty)); },
+    Option.Some(t) => { m.ty_ann = Option.Some(ty_gsub(t, names, tys)); },
     Option.None => {},
   }
   match n.ret {
-    Option.Some(t) => { m.ret = Option.Some(ty_self_subst(t, self_ty)); },
+    Option.Some(t) => { m.ret = Option.Some(ty_gsub(t, names, tys)); },
     Option.None => {},
   }
   match n.to {
-    Option.Some(t) => { m.to = Option.Some(ty_self_subst(t, self_ty)); },
+    Option.Some(t) => { m.to = Option.Some(ty_gsub(t, names, tys)); },
     Option.None => {},
   }
   match n.elem {
-    Option.Some(t) => { m.elem = Option.Some(ty_self_subst(t, self_ty)); },
+    Option.Some(t) => { m.elem = Option.Some(ty_gsub(t, names, tys)); },
     Option.None => {},
   }
   // child nodes recurse
   match n.body {
-    Option.Some(x) => { m.body = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.body = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.init {
-    Option.Some(x) => { m.init = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.init = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.expr1 {
-    Option.Some(x) => { m.expr1 = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.expr1 = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.lhs {
-    Option.Some(x) => { m.lhs = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.lhs = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.rhs {
-    Option.Some(x) => { m.rhs = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.rhs = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.cond {
-    Option.Some(x) => { m.cond = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.cond = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.then_blk {
     Option.Some(x) => {
-      m.then_blk = Option.Some(clone_subst_node(x, self_ty));
+      m.then_blk = Option.Some(clone_mono_node(x, names, tys));
     },
     Option.None => {},
   }
   match n.else_blk {
     Option.Some(x) => {
-      m.else_blk = Option.Some(clone_subst_node(x, self_ty));
+      m.else_blk = Option.Some(clone_mono_node(x, names, tys));
     },
     Option.None => {},
   }
   match n.scrutinee {
     Option.Some(x) => {
-      m.scrutinee = Option.Some(clone_subst_node(x, self_ty));
+      m.scrutinee = Option.Some(clone_mono_node(x, names, tys));
     },
     Option.None => {},
   }
   match n.guard {
-    Option.Some(x) => { m.guard = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.guard = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.callee {
-    Option.Some(x) => { m.callee = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.callee = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.idx {
-    Option.Some(x) => { m.idx = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.idx = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.lo {
-    Option.Some(x) => { m.lo = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.lo = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.hi {
-    Option.Some(x) => { m.hi = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.hi = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.count {
-    Option.Some(x) => { m.count = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.count = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   match n.tail {
-    Option.Some(x) => { m.tail = Option.Some(clone_subst_node(x, self_ty)); },
+    Option.Some(x) => { m.tail = Option.Some(clone_mono_node(x, names, tys)); },
     Option.None => {},
   }
   // vectors copy per element (params substitute their types)
@@ -2031,7 +2224,7 @@ fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
     let mut q = Param { name: pr.name, ty: Option.None,
                               is_mut: pr.is_mut, variadic: pr.variadic };
     match pr.ty {
-      Option.Some(t) => { q.ty = Option.Some(ty_self_subst(t, self_ty)); },
+      Option.Some(t) => { q.ty = Option.Some(ty_gsub(t, names, tys)); },
       Option.None => {},
     }
     m.params.push(q);
@@ -2040,7 +2233,7 @@ fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
   let mut fi = 0;
   while fi < n.fields.len() {
     let fl = n.fields.get(fi).get();
-    let fq = Field { name: fl.name, ty: ty_self_subst(fl.ty, self_ty) };
+    let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys) };
     m.fields.push(fq);
     fi = fi + 1;
   }
@@ -2050,7 +2243,7 @@ fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
     let mut tt = Vec[Ty] { buf: [], n: 0 };
     let mut tk = 0;
     while tk < vd.tuple_tys.len() {
-      tt.push(ty_self_subst(vd.tuple_tys.get(tk).get(), self_ty));
+      tt.push(ty_gsub(vd.tuple_tys.get(tk).get(), names, tys));
       tk = tk + 1;
     }
     let mut fs = Vec[Field] { buf: [], n: 0 };
@@ -2058,7 +2251,7 @@ fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
     while fk < vd.fields.len() {
       let fl = vd.fields.get(fk).get();
       let fq = Field { name: fl.name,
-                             ty: ty_self_subst(fl.ty, self_ty) };
+                             ty: ty_gsub(fl.ty, names, tys) };
       fs.push(fq);
       fk = fk + 1;
     }
@@ -2069,42 +2262,42 @@ fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
   }
   let mut mi = 0;
   while mi < n.members.len() {
-    m.members.push(clone_subst_node(n.members.get(mi).get(), self_ty));
+    m.members.push(clone_mono_node(n.members.get(mi).get(), names, tys));
     mi = mi + 1;
   }
   let mut meth = 0;
   while meth < n.methods.len() {
-    m.methods.push(clone_subst_node(n.methods.get(meth).get(), self_ty));
+    m.methods.push(clone_mono_node(n.methods.get(meth).get(), names, tys));
     meth = meth + 1;
   }
   let mut si = 0;
   while si < n.stmts.len() {
-    m.stmts.push(clone_subst_node(n.stmts.get(si).get(), self_ty));
+    m.stmts.push(clone_mono_node(n.stmts.get(si).get(), names, tys));
     si = si + 1;
   }
   let mut ai = 0;
   while ai < n.arms.len() {
-    m.arms.push(clone_subst_node(n.arms.get(ai).get(), self_ty));
+    m.arms.push(clone_mono_node(n.arms.get(ai).get(), names, tys));
     ai = ai + 1;
   }
   let mut pai = 0;
   while pai < n.pats.len() {
-    m.pats.push(clone_subst_node(n.pats.get(pai).get(), self_ty));
+    m.pats.push(clone_mono_node(n.pats.get(pai).get(), names, tys));
     pai = pai + 1;
   }
   let mut fpi = 0;
   while fpi < n.fpats.len() {
-    m.fpats.push(clone_subst_node(n.fpats.get(fpi).get(), self_ty));
+    m.fpats.push(clone_mono_node(n.fpats.get(fpi).get(), names, tys));
     fpi = fpi + 1;
   }
   let mut ari = 0;
   while ari < n.args.len() {
-    m.args.push(clone_subst_node(n.args.get(ari).get(), self_ty));
+    m.args.push(clone_mono_node(n.args.get(ari).get(), names, tys));
     ari = ari + 1;
   }
   let mut fvi = 0;
   while fvi < n.fvals.len() {
-    m.fvals.push(clone_subst_node(n.fvals.get(fvi).get(), self_ty));
+    m.fvals.push(clone_mono_node(n.fvals.get(fvi).get(), names, tys));
     fvi = fvi + 1;
   }
   let mut segi = 0;
@@ -2139,7 +2332,7 @@ fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
   }
   let mut txi = 0;
   while txi < n.texprs.len() {
-    m.texprs.push(ty_self_subst(n.texprs.get(txi).get(), self_ty));
+    m.texprs.push(ty_gsub(n.texprs.get(txi).get(), names, tys));
     txi = txi + 1;
   }
   return m;
@@ -3131,6 +3324,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       // verify their bounds at the site.
       let mut picks = Vec[Node] { buf: [], n: 0 };
       let mut rets = Vec[Ty] { buf: [], n: 0 };
+      let mut ptys = Vec[[]Ty] { buf: [], n: 0 };
       let mut ci = 0;
       while ci < cands.len() {
         let f = cands.get(ci).get();
@@ -3207,10 +3401,30 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         if fits {
           picks.push(f);
           rets.push(fn_ret_of_subst(f, names, tys));
+          ptys.push(tys.items());
         }
         ci = ci + 1;
       }
       if picks.len() == 1 {
+        // a generic pick instantiates AT THE SITE (first-use
+        // order = the registry's order = the driver's lowering
+        // order); the call's own typing already flowed through
+        // the substituted ret
+        let pf = picks.get(0).get();
+        if pf.gparams.len() > 0 {
+          let its = ptys.get(0).get();
+          let mut bound = true;
+          let mut bi = 0;
+          while bi < len(its) as i32 {
+            if same(its[bi], Ty.Err) {
+              bound = false;
+            }
+            bi = bi + 1;
+          }
+          if bound {
+            let _ic = instantiate(mut ck, pf, home_of_fn(ck, pf), its);
+          }
+        }
         return rets.get(0).get();
       }
       if picks.len() > 1 {

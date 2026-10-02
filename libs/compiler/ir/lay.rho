@@ -17,10 +17,13 @@ use check.Ty;
 use check.same;
 use check.lookup_type;
 use check.TypeSym;
+use check.ty_gsub;
+use check.render;
 use parse;
 use parse.Node;
 use parse.Field;
 use parse.VariantDef;
+use parse.GParam;
 use parse.ParsedFile;
 use parse.NodeKind;
 use modsys;
@@ -190,6 +193,147 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module,
                      offs: offs, ftys: ftys, size: size,
                      walker: walker };
   ls.entries.push(out);
+  return Result.Ok(out);
+}
+
+// ---- generic instances (H1.20) ---------------------------------------------------------
+//
+// A generic decl's INSTANCE lays out through a concrete-decl clone:
+// the gparams substitute through the fields/payloads, the clone's
+// name carries the instance suffix (the layout key discriminates),
+// and the ordinary builders run unchanged. Instance entries are
+// created lazily at first use THROUGH THE LOWERING — walker ids
+// continue after the pre-pass's (the closure-box discipline).
+
+// the instance suffix of a type-argument list
+pub fn args_key(args: []Ty) -> string {
+  let mut s = "";
+  let mut i = 0;
+  while i < len(args) as i32 {
+    if i > 0 {
+      s = s + ",";
+    }
+    s = s + render(args[i]);
+    i = i + 1;
+  }
+  return s;
+}
+
+// the concrete-decl clone of a generic struct at args
+fn inst_struct_decl(decl: Node, names: Vec[string], args: []Ty,
+                    sfx: string) -> Node {
+  let mut cl = parse.node(NodeKind.StructDecl, decl.span);
+  cl.name = decl.name + "$" + sfx;
+  let mut fi = 0;
+  while fi < decl.fields.len() {
+    let f = decl.fields.get(fi).get();
+    cl.fields.push(Field { name: f.name,
+                           ty: ty_gsub(f.ty, names, args) });
+    fi = fi + 1;
+  }
+  return cl;
+}
+
+// the concrete-decl clone of a generic enum at args
+fn inst_enum_decl(decl: Node, names: Vec[string], args: []Ty,
+                  sfx: string) -> Node {
+  let mut cl = parse.node(NodeKind.EnumDecl, decl.span);
+  cl.name = decl.name + "$" + sfx;
+  let mut vi = 0;
+  while vi < decl.variants.len() {
+    let v = decl.variants.get(vi).get();
+    let mut tt = Vec[Ty] { buf: [], n: 0 };
+    let mut tk = 0;
+    while tk < v.tuple_tys.len() {
+      tt.push(ty_gsub(v.tuple_tys.get(tk).get(), names, args));
+      tk = tk + 1;
+    }
+    let mut fs = Vec[Field] { buf: [], n: 0 };
+    let mut fk = 0;
+    while fk < v.fields.len() {
+      let fl = v.fields.get(fk).get();
+      fs.push(Field { name: fl.name,
+                      ty: ty_gsub(fl.ty, names, args) });
+      fk = fk + 1;
+    }
+    cl.variants.push(VariantDef { name: v.name, form: v.form,
+                                  tuple_tys: tt, fields: fs });
+    vi = vi + 1;
+  }
+  return cl;
+}
+
+// the gparam names of a decl
+fn gparam_names(decl: Node) -> Vec[string] {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < decl.gparams.len() {
+    names.push(decl.gparams.get(i).get().name);
+    i = i + 1;
+  }
+  return names;
+}
+
+// a generic struct instance's layout (lazy; the walker id, when
+// the concrete fields are managed, continues the walker table)
+pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module,
+                      decl: Node, args: []Ty) -> Result[Layout, string] {
+  let sfx = args_key(args);
+  let key = layout_key(home, decl) + "$" + sfx;
+  match ls.find(key) {
+    Option.Some(hit) => { return Result.Ok(hit); },
+    Option.None => {},
+  }
+  if decl.kind != NodeKind.StructDecl {
+    return Result.Err("layout: '" + decl.name + "' is not a struct");
+  }
+  if decl.gparams.len() != len(args) as i32 {
+    return Result.Err("layout: '" + decl.name + "' takes "
+                      + format("{}", decl.gparams.len() as i64)
+                      + " type argument(s), got "
+                      + format("{}", len(args) as i64));
+  }
+  let cl = inst_struct_decl(decl, gparam_names(decl), args, sfx);
+  let mut out = match layout_of(ck, mut ls, home, cl) {
+    Result.Err(msg) => { return Result.Err(msg); },
+    Result.Ok(l) => { l },
+  };
+  if out.walker > 0 {
+    // the lazy id: assign now, in creation order (the pre-pass's
+    // renumbering already ran)
+    out.walker = ls.walkers.len() as u32 + 1;
+    ls.walkers.push(out);
+  }
+  return Result.Ok(out);
+}
+
+// a generic enum instance's row layout (lazy)
+pub fn elayout_of_inst(ck: Ck, ls: Layouts, mut es: Vec[ELay],
+                       home: Module, decl: Node,
+                       args: []Ty) -> Result[ELay, string] {
+  let sfx = args_key(args);
+  let key = layout_key(home, decl) + "$" + sfx;
+  let mut i = 0;
+  while i < es.len() {
+    if es.get(i).get().key == key {
+      return Result.Ok(es.get(i).get());
+    }
+    i = i + 1;
+  }
+  if decl.kind != NodeKind.EnumDecl {
+    return Result.Err("layout: '" + decl.name + "' is not an enum");
+  }
+  if decl.gparams.len() != len(args) as i32 {
+    return Result.Err("layout: '" + decl.name + "' takes "
+                      + format("{}", decl.gparams.len() as i64)
+                      + " type argument(s), got "
+                      + format("{}", len(args) as i64));
+  }
+  let cl = inst_enum_decl(decl, gparam_names(decl), args, sfx);
+  let out = match elayout_of(ck, ls, mut es, home, cl) {
+    Result.Err(msg) => { return Result.Err(msg); },
+    Result.Ok(e) => { e },
+  };
   return Result.Ok(out);
 }
 

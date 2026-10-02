@@ -42,6 +42,8 @@ use check.Ty;
 use check.same;
 use check.render;
 use check.ty_gparamize;
+use check.unify_into;
+use check.GInst;
 use check.ty_is_int;
 use check.ty_is_float;
 use check.expr_ty;
@@ -57,6 +59,8 @@ use lay.Layout;
 use lay.assign_layouts;
 use lay.ELay;
 use lay.elayout_of;
+use lay.layout_of_inst;
+use lay.elayout_of_inst;
 use lay.new_es;
 use lay.assign_es;
 use lay.LHDR;
@@ -121,13 +125,17 @@ pub fn elay_of_ty(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty)
                   -> Result[Option[ELay], string] {
   match t {
     Ty.App(name, args) => {
-      if len(args) > 0 {
-        return Result.Err("generic '" + name
-                          + "' rides H1.20 (monomorphization)");
-      }
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
+            // a generic enum rows per INSTANCE (H1.20)
+            if len(args) > 0 {
+              match elayout_of_inst(ck, ls, mut es, ts.home, ts.decl,
+                                    args) {
+                Result.Ok(e) => { return Result.Ok(Option.Some(e)); },
+                Result.Err(msg) => { return Result.Err(msg); },
+              }
+            }
             match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
               Result.Ok(e) => { return Result.Ok(Option.Some(e)); },
               Result.Err(msg) => { return Result.Err(msg); },
@@ -3006,15 +3014,17 @@ fn is_rc(lw: Lower, t: Ty) -> bool {
 fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
   match t {
     Ty.App(name, args) => {
-      if len(args) > 0 {
-        return Result.Err("generic instance '" + name
-                          + "' rides H1.20 (monomorphization)");
-      }
       match lookup_type(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind != NodeKind.StructDecl {
             return Result.Err("type '" + name
                               + "' rides H1.20 (value receivers)");
+          }
+          // a generic struct lays out per INSTANCE (H1.20: the
+          // concrete-decl clone, lazily)
+          if len(args) > 0 {
+            return layout_of_inst(lw.ck, mut lw.ls, ts.home, ts.decl,
+                                  args);
           }
           return lay.layout_of(lw.ck, mut lw.ls, ts.home, ts.decl);
         },
@@ -5868,6 +5878,99 @@ fn and_acc(mut lw: Lower, acc: Option[u32], v: u32) -> Option[u32] {
 
 // a direct call: a free fn by simple name, resolved unique by
 // arity (then by exact param types)
+// a plain named generic's inference replay: bind the vars from
+// the arg types (unification included), then the registry hit
+struct GTgt {
+  clone: Node,
+  home: Module,
+}
+
+fn is_tvar(t: Ty) -> bool {
+  match t {
+    Ty.Var(n) => { let n2 = n; return true; },
+    _ => { return false; },
+  }
+  return false;
+}
+
+fn tvar_name(t: Ty) -> string {
+  match t {
+    Ty.Var(n) => { return n; },
+    _ => { return ""; },
+  }
+  return "";
+}
+
+fn low_generic_target(mut lw: Lower, e: Node, target: Node)
+                      -> Result[GTgt, string] {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut g = 0;
+  while g < target.gparams.len() {
+    names.push(target.gparams.get(g).get().name);
+    g = g + 1;
+  }
+  let mut tvec = Vec[Ty] { buf: [], n: 0 };
+  let mut pre = 0;
+  while pre < names.len() {
+    tvec.push(Ty.Err);
+    pre = pre + 1;
+  }
+  let mut ti = 0;
+  while ti < target.params.len() && ti < e.args.len() {
+    let mut pt = Ty.Err;
+    match target.params.get(ti).get().ty {
+      Option.Some(t) => { pt = ty_gparamize(t, names); },
+      Option.None => {},
+    }
+    let at = expr_ty(mut lw.ck, e.args.get(ti).get(), Option.Some(pt));
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    if is_tvar(pt) {
+      let mut vi = 0;
+      while vi < names.len() {
+        if names.get(vi).get() == tvar_name(pt) {
+          tvec.set(vi, at);
+        }
+        vi = vi + 1;
+      }
+    } else {
+      let _u = unify_into(mut lw.ck, pt, at, names, mut tvec);
+      if lw.ck.err != "" {
+        lw.ck.err = "";
+      }
+    }
+    ti = ti + 1;
+  }
+  let tys = tvec.items();
+  let mut gi = 0;
+  while gi < lw.ck.ginsts.len() {
+    let inst = lw.ck.ginsts.get(gi).get();
+    if inst.f != target {
+      gi = gi + 1;
+      continue;
+    }
+    if len(inst.targs) != len(tys) {
+      gi = gi + 1;
+      continue;
+    }
+    let mut ok2 = true;
+    let mut k = 0;
+    while k < len(tys) as i32 {
+      if !same(inst.targs[k], tys[k]) {
+        ok2 = false;
+      }
+      k = k + 1;
+    }
+    if ok2 {
+      return Result.Ok(GTgt { clone: inst.clone, home: inst.home });
+    }
+    gi = gi + 1;
+  }
+  return Result.Err("the generic instance of '" + target.name
+                    + "' was not registered (checker/lowering drift)");
+}
+
 fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let callee = e.callee.get();
   // Enum.Variant(payload) through the CALL shape: a two-segment
@@ -6077,11 +6180,22 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: '" + name + "' does not resolve uniquely here";
     return Val.I64(0);
   }
-  let target = cands.get(picked).get();
+  let mut target = cands.get(picked).get();
+  let mut ihome = homes.get(picked).get();
   if target.gparams.len() > 0 {
-    lw.err = "lowering: generic '" + name
-             + "' rides slice 4 (monomorphization)";
-    return Val.I64(0);
+    // a generic call routes to its monomorphized clone: re-derive
+    // the type arguments from the arg types (the checker's own
+    // inference, replayed at the lowering), then the registry
+    match low_generic_target(mut lw, e, target) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return Val.I64(0);
+      },
+      Result.Ok(pair) => {
+        target = pair.clone;
+        ihome = pair.home;
+      },
+    }
   }
   // the args at the param types; a variadic target's extras (always
   // possibly none) pack into a fresh counted rest slice — boot's
@@ -6121,7 +6235,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Option.Some(r) => { ret_t = r; },
     Option.None => {},
   }
-  let ir_name = ir_fn_name(homes.get(picked).get(), target);
+  let ir_name = ir_fn_name(ihome, target);
   if same(ret_t, Ty.Unit) {
     // a unit call's dst is dead weight the model still assigns
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(ir_name, args));

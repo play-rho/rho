@@ -1,0 +1,80 @@
+// defect 39: a struct comparing across 8 distinct Vec instances
+// used to dispatch the WRONG eq step (the table base
+// double-counted the slice-elem walker family) — always-true
+// compares, spurious "eq cycle" panics, OOB traps. The registry
+// of instances must not shift the step ids.
+// exit: 0
+// out: false false false false true true
+use std.collections.Vec;
+
+struct Wide {
+  vs: Vec[string],
+  vi: Vec[i32],
+  vb: Vec[bool],
+  vf: Vec[f64],
+  vv: Vec[Vec[i32]],
+  vc: Vec[string],
+  vn: Vec[i32],
+  vl: Vec[i64],
+}
+
+enum Ek { X, Y(i32) }
+struct Mixed {
+  k: Ek,
+  w: Wide,
+}
+
+fn main() -> i32 {
+  let base = Wide {
+    vs: Vec[string] { buf: [], n: 0 },
+    vi: Vec[i32] { buf: [], n: 0 },
+    vb: Vec[bool] { buf: [], n: 0 },
+    vf: Vec[f64] { buf: [], n: 0 },
+    vv: Vec[Vec[i32]] { buf: [], n: 0 },
+    vc: Vec[string] { buf: [], n: 0 },
+    vn: Vec[i32] { buf: [], n: 0 },
+    vl: Vec[i64] { buf: [], n: 0 },
+  };
+  // one non-empty string slot: must differ from the all-empty base
+  let mut s1 = Vec[string] { buf: [], n: 0 };
+  s1.push("a");
+  let w1 = Wide {
+    vs: s1,
+    vi: Vec[i32] { buf: [], n: 0 },
+    vb: Vec[bool] { buf: [], n: 0 },
+    vf: Vec[f64] { buf: [], n: 0 },
+    vv: Vec[Vec[i32]] { buf: [], n: 0 },
+    vc: Vec[string] { buf: [], n: 0 },
+    vn: Vec[i32] { buf: [], n: 0 },
+    vl: Vec[i64] { buf: [], n: 0 },
+  };
+  printf("{} ", base == w1);
+  // one non-empty i32 slot
+  let mut i1 = Vec[i32] { buf: [], n: 0 };
+  i1.push(1);
+  let w2 = Wide {
+    vs: Vec[string] { buf: [], n: 0 },
+    vi: i1,
+    vb: Vec[bool] { buf: [], n: 0 },
+    vf: Vec[f64] { buf: [], n: 0 },
+    vv: Vec[Vec[i32]] { buf: [], n: 0 },
+    vc: Vec[string] { buf: [], n: 0 },
+    vn: Vec[i32] { buf: [], n: 0 },
+    vl: Vec[i64] { buf: [], n: 0 },
+  };
+  printf("{} ", base == w2);
+  // an enum payload difference inside a struct field
+  let m1 = Mixed { k: Ek.X, w: base };
+  let m2 = Mixed { k: Ek.Y(1), w: base };
+  printf("{} ", m1 == m2);
+  // a nested-struct slot difference through the same instance set
+  let m3 = Mixed { k: Ek.X, w: w1 };
+  printf("{} ", m1 == m3);
+  // self equality stays true and no "eq cycle" fires on the
+  // shared empty-slice sentinels (the acyclic sharing law)
+  printf("{} ", base == base);
+  // a struct-eq after a fresh copy still works (memo stamps)
+  let m4 = Mixed { k: Ek.X, w: base };
+  printf("{}\n", m1 == m4);
+  return 0;
+}

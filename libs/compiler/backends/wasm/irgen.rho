@@ -74,6 +74,10 @@ pub struct Gen {
   // fn-value name -> trampoline table slot (assigned by the
   // module pre-scan, in first-seen order)
   fnslots: Map[i32, string],
+  // fn-name -> result count (the IR's own ret shape — read at
+  // CALL SITES whose callee emits LATER; the module's WFunc list
+  // is still incomplete there, so the count cannot come from it)
+  nres_of: Map[i32, string],
   err: string,
 }
 
@@ -146,6 +150,7 @@ pub fn gen_module(mut funcs: Vec[IrFunc],
     blocal: 0,
     pool: 0,
     fnslots: new_fnslots(),
+    nres_of: new_iidx(),
     err: "",
   };
   // the kernel fns are already in the module — index them by name
@@ -244,7 +249,31 @@ pub fn gen_module(mut funcs: Vec[IrFunc],
     }
     g.m.table_min = base_slot + fnrefs.len() as i32;
   };
-  // every IrFunc becomes a WFunc
+  // every IrFunc becomes a WFunc. The index pre-pass first (boot
+  // B8.3's law): every fn's index is reserved BEFORE any body
+  // emits, so forward calls resolve regardless of source order —
+  // the generic instances in particular lower AFTER their callers
+  // (the registry walk trails the module walk). The same pass
+  // records every fn's RESULT COUNT from the IR: a forward
+  // callee's WFunc is not in the module yet when its caller asks.
+  {
+    let start = g.m.imports.len() + g.m.funcs.len();
+    let mut pi = 0;
+    while pi < funcs.len() {
+      let pf2 = funcs.get(pi).get();
+      reg(mut g, pf2.name, start + pi as i32);
+      let mut nres2 = 0;
+      if !pf2.ret_void {
+        if pf2.ret_lanes.len() > 0 {
+          nres2 = pf2.ret_lanes.len() as i32;
+        } else {
+          nres2 = 1;
+        }
+      }
+      g.nres_of.put(pf2.name, nres2);
+      pi = pi + 1;
+    }
+  };
   let mut fi = 0;
   while fi < funcs.len() {
     let f = funcs.get(fi).get();
@@ -1531,8 +1560,7 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       }
       // the ordinary form: one lane per arg (scalar surface); an
       // enum row arg pushes every slot local in order
-      let mut i = 0;
-      while i < args.len() {
+      let mut i = 0;      while i < args.len() {
         match args.get(i).get() {
           Val.Reg(r) => {
             if lane_count(g.f.ty_of(r)) > 1 {
@@ -1559,8 +1587,14 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       g.code.push(instr(WOp.Call, idx as u64));
       // a multi-value callee (an enum ret) parks its results into
       // the dst row's locals — the stack holds slot0 first, so
-      // the sets run in reverse
-      let nres = callee_results(g, idx);
+      // the sets run in reverse. The count comes from the IR
+      // pre-pass: a forward callee (generic instances lower after
+      // their callers) is not in the module's WFunc list yet.
+      let mut nres = callee_results(g, idx);
+      match g.nres_of.get(name) {
+        Option.Some(n2) => { nres = n2; },
+        Option.None => {},
+      }
       if nres > 1 {
         let mut d2: u32 = nres as u32;
         while d2 > 0 {

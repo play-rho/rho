@@ -1291,7 +1291,16 @@ Two 0.2.0 laws up front:
       pinned) [landed 2026-10-02 — value-element rest slices;
       managed ELEMENT kinds ride H1.20's walker family]. DONE.
 - [ ] **H1.20** Emitter VI–VII — generics, trait dispatch, weak,
-      statics, intrinsics (B7.5/B7.6 scope), same laws.
+      statics, intrinsics (B7.5/B7.6 scope), same laws. Slice 1
+      (generic free fns) DONE: the checker instantiates at the
+      call site (first-use order, targs-keyed clone names, dedupe
+      by decl+args), the driver lowers the registry after the
+      module walk (nested instantiations grow it mid-walk), the
+      lowering replays the inference to route calls to clones,
+      and gen_module pre-reserves every fn index + result count
+      (forward calls — the registry trails its callers). The
+      struct/enum instance layouts (lay.rho's lazy clones) ride
+      slice 2.
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
       fixpoint, round-trip identity; the mirror formats its own
       source.
@@ -1365,12 +1374,42 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-03 (H1.20 slice 1 + defect 39 — generic free fns
+  through the IR; the eq-step table base): monomorphization
+  lands whole: the checker instantiates at the call site (the
+  GInst registry — first-use order IS the driver's lowering
+  order; dedupe by decl + targs; clone names carry the targs
+  key; the clone re-checks on a clean scope and nested generic
+  calls grow the registry before the driver reads it), the
+  driver walks the registry after the modules (index-based —
+  the list grows mid-walk), low_call replays the checker's
+  inference to route a generic call to its clone, and the
+  generic decl itself lowers ONLY as its instances. Two
+  blockers found red-first and fixed: (1) defect 39, boot —
+  the eq/hash step table base double-counted the slice-elem
+  walker family (nslice_walkers already rides nclosure_walkers;
+  the formula also missed the fnref trampolines), shifting
+  every comparison step id right by the managed-element-kind
+  count: struct `==` with 8+ distinct Vec instances dispatched
+  the WRONG step — always-true compares, spurious "eq cycle"
+  panics on acyclic data, OOB traps. Repro locked in
+  tests/eq/…: a struct over 8 distinct Vec[X] fields + the
+  Node-shape minimal case. (2) self irgen had no forward-call
+  support at all (masked by the helpers-before-main source
+  convention): gen_module now pre-reserves every fn's index
+  AND result count before any body emits (boot B8.3's law) —
+  the generic registry trails its callers, so the old
+  register-after-emit order refused every generic call. Floor:
+  tests/ir/generics.rho (inference, multi-param, nested
+  instantiation, recursion, the self tail call under TCO,
+  dedupe) + the registry white-box row; battery 149/149.
+
 - 2026-10-02 (H1.19 DONE — slice 3: variadic packing + the
   labels floor row): the variadic rest parameter lowers as a
   slice on the callee side (the checker's callee-side law now
   rides the lowering's param binding too) and a call past the
-  fixed params packs its extras — always, possibly none — into a
-  fresh counted rest slice: buf_alloc of n*sz bytes, per-element
+  fixed params packs its extras — always, possibly none — into
+  a fresh counted rest slice: buf_alloc of n*sz bytes, per-element
   lane stores, the (data, count) pair as one call arg; the
   candidate filter mirrors the checker's variadic arity law
   (args >= fixed-1). Managed ELEMENT kinds (strings, rc refs)
