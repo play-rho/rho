@@ -1,0 +1,14 @@
+// defect 40: a bool static's init emitted 0 (the CkCv arm was
+// read as v.i) — true read back false
+// exit: 0
+// out: true false true
+static mut flag: bool = true;
+static mut other: bool = false;
+fn main() -> i32 {
+  printf("{} ", flag);
+  flag = false;
+  printf("{} ", flag);
+  other = true;
+  printf("{}\n", other);
+  return 0;
+}

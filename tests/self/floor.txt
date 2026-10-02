@@ -20,3 +20,10 @@ tests/ir/closures.rho
 tests/ir/labels.rho
 tests/corpus/052_variadic_test.rho
 tests/ir/variadics.rho
+tests/ir/enums.rho
+tests/ir/generics.rho
+tests/ir/generic_types.rho
+tests/ir/gmethods.rho
+tests/ir/weak.rho
+tests/ir/statics.rho
+tests/corpus/070_statics_test.rho

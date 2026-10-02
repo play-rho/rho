@@ -1307,7 +1307,13 @@ Two 0.2.0 laws up front:
       instance clone, and a generic-owner method (the prelude's
       Option.get family) instantiates per receiver into the same
       registry (the bare self binds at the owner instance); the
-      driver skips generic-owner decls. Managed payloads (string,
+      driver skips generic-owner decls. Slice 4 (weak views)
+      DONE: weak.from, exact wrc counting, w.get() through the
+      Option instance row, masked death (the 032 row's row-
+      equality compare rides the comparison slice). Slice 6
+      (statics + intrinsics) DONE: static mut as mutable globals
+      with comptime inits, module-private; the intrinsics window
+      gated (both checkers). Managed payloads (string,
       rc refs in enum rows) still refuse — they ride the slice-7
       walker family.
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
@@ -1382,6 +1388,47 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-03 (fix 42 + the floor-manifest catch-up): fmt refused
+  a statement-position bare block whose trailing statement is a
+  control statement — the while parses as the block's unit-typed
+  TAIL expression, and block_inline_ok only scanned stmts, so the
+  one-line path printed the literal `<expr>` and the output never
+  re-parsed (exposed by slice 6's driver source; latent since
+  B8.1). block_inline_ok now checks the tail through
+  ctrl_inline_ok (while/loop never fold; if/match fold exactly
+  when their arms do), and f_stmt gained the ND_BLOCK case — the
+  multi-line statement-block shape with the terminating `;` (the
+  parser cannot know the block ends without it). Regression:
+  fmttest bare_block_control_tail. Also: floor.txt had not grown
+  since H1.19 — the H1.17/H1.20 rows every slice's status log
+  claims (enums, generics, generic_types, gmethods, weak,
+  statics, corpus 070) are now in the manifest where the law
+  says they live.
+
+- 2026-10-03 (H1.20 slices 4+6 — weak views; statics + the
+  intrinsics window; defects 40-41): weak lands whole (the view's
+  wrc +1 at weak.from, weak reads yield +1 wrc, binds die at
+  scope death, w.get() probes through k.weak_get's (tag, elem)
+  row at the Option instance's lanes, the masked death holds) —
+  the 032 corpus row's row-equality compare rides the
+  comparison-engine slice. Statics: fold_statics registers every
+  static mut with its comptime init, IrOp.GGet/GSet address the
+  mutable globals (a string spans (ptr, len) with pooled bytes),
+  the driver passes GDefs into gen_module2, and reads/writes stay
+  module-private. The intrinsics window now GATES (spec §3): user
+  modules refuse `__`-prefixed decls, `intrinsics.`-prefixed
+  names, and the `intrinsics` fn owner (boot + self). Defect 40
+  (boot): a bool static's init emitted 0 — the CkCv bool arm was
+  read as v.i; regression tests/lang/statics_bool_test.rho.
+  Defect 41 (self, latent): a const string never printed right —
+  row-typed immediates materialized through emit (one lane
+  allocated), the fold pass propagated the string immediate into
+  slot_get rows, and fmt string holes rode row_base_of(0);
+  materialize pre-allocates Buf2/Fn2 rows, fold refuses string
+  consts, the fmt hole materializes, gen_inst parks (ptr, len).
+  Floor: tests/ir/weak.rho, tests/ir/statics.rho, the 070 corpus
+  row; battery 152 -> 154; suites 123 -> 124.
 
 - 2026-10-03 (H1.20 slices 2-3 — generic structs/enums at use +
   generic-owner methods): instance field projection (the checker

@@ -44,6 +44,7 @@ use check.render;
 use check.ty_gparamize;
 use check.unify_into;
 use check.GInst;
+use check.StaticSym;
 use check.ty_is_int;
 use check.ty_is_float;
 use check.expr_ty;
@@ -651,6 +652,14 @@ fn materialize(mut lw: Lower, v: Val, t: IrTy) -> u32 {
   match v {
     Val.Reg(r) => { return r; },
     _ => {
+      // a ROW-typed immediate (a string const into Buf2) parks
+      // into pre-allocated adjacent registers — emit alone
+      // allocates only the first lane
+      if t == IrTy.Buf2 || t == IrTy.Fn2 {
+        let base = lw.f.vregs_typed(t, lanes00());
+        lw.f.emit_at(lw.cur, base, IrOp.Const(v));
+        return base;
+      }
       return lw.f.emit(lw.cur, t, IrOp.Const(v));
     },
   }
@@ -934,7 +943,31 @@ fn low_assign(mut lw: Lower, mut s: Node) {
     let name = lhs.segs.get(lhs.segs.len() - 1).get();
     match lookup_bind(lw, name) {
       Option.None => {
-        lw.err = "lowering: assignment to '" + name + "' finds no binding";
+        // a static store (module state, H1.20 slice 6): the rhs
+        // materializes at the static's lanes into the global
+        match static_of(lw, name) {
+          Option.Some(key) => {
+            match static_ty_of(lw, name) {
+              Option.Some(sty) => {
+                let rv = low_expr(mut lw, s.rhs.get(),
+                                  Option.Some(sty));
+                if lw.err != "" || lw.dead {
+                  return;
+                }
+                let r = materialize(mut lw, rv, ir_ty(sty));
+                lw.f.emit_at(lw.cur, r, IrOp.GSet(key, Val.Reg(r)));
+              },
+              Option.None => {
+                lw.err = "lowering: assignment to '" + name
+                         + "' finds no binding";
+              },
+            }
+          },
+          Option.None => {
+            lw.err = "lowering: assignment to '" + name
+                     + "' finds no binding";
+          },
+        }
       },
       Option.Some(b) => {
         let t = b.ty;
@@ -1842,6 +1875,22 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // a folded const (comptime): its value IS the immediate
     match lw.ck.consts.get(name) {
       Option.Some(v) => { return cval_of(v); },
+      Option.None => {},
+    }
+    // a static read (module state): the global's lanes
+    match static_of(lw, name) {
+      Option.Some(key) => {
+        let sty = static_ty_of(lw, name);
+        match sty {
+          Option.Some(t2) => {
+            let base = lw.f.vregs_typed(ir_ty(t2),
+                                         row_lanes_simple(t2));
+            lw.f.emit_at(lw.cur, base, IrOp.GGet(key));
+            return Val.Reg(base);
+          },
+          Option.None => {},
+        }
+      },
       Option.None => {},
     }
     // a NAMED fn in value position (defect 18's law): [trampoline
@@ -3641,6 +3690,50 @@ fn lanes0() -> Vec[u32] {
   return ls1;
 }
 
+// a static visible from the current module (module-private state,
+// H1.20 slice 6): the ir key is home.name
+fn static_of(lw: Lower, name: string) -> Option[string] {
+  let mut i = 0;
+  while i < lw.ck.statics.len() {
+    let st = lw.ck.statics.get(i).get();
+    if st.name == name {
+      if st.home.path == lw.ck.cur_mod.path {
+        return Option.Some(st.home.path + "." + st.name);
+      }
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+
+// the static's declared type (for the read row / store lanes)
+fn static_ty_of(lw: Lower, name: string) -> Option[Ty] {
+  let mut i = 0;
+  while i < lw.ck.statics.len() {
+    let st = lw.ck.statics.get(i).get();
+    if st.name == name {
+      if st.home.path == lw.ck.cur_mod.path {
+        return Option.Some(st.ty);
+      }
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+
+// a static value's register lanes: a scalar's single lane, a
+// string's (ptr, len) pair
+fn row_lanes_simple(t: Ty) -> Vec[u32] {
+  let mut out = Vec[u32] { buf: [], n: 0 };
+  if same(t, Ty.Str) {
+    out.push(0);
+    out.push(0);
+    return out;
+  }
+  out.push(lane_k(ir_ty(t)));
+  return out;
+}
+
 fn is_weak_ty(t: Ty) -> bool {
   match t {
     Ty.Weak(_) => { return true; },
@@ -4304,13 +4397,14 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtD, sb0: u32,
         }
       } else {
         // a string arg: the pair rides as-is (its +1 releases
-        // after the cat)
+        // after the cat); an immediate (a const string) parks
+        // into a Buf2 row first
         let v = low_expr(mut lw, arg, Option.Some(at));
         if lw.err != "" || lw.dead {
           return sb;
         }
         owned = true;
-        row_base_of(v)
+        materialize(mut lw, v, IrTy.Buf2)
       }
     }
   };

@@ -359,6 +359,9 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
       }
       return IrOp.Call(name, out);
     },
+    IrOp.GSet(key, v) => {
+      return IrOp.GSet(key, subst_val(v, sub));
+    },
     IrOp.CallFn(pair, args, nret) => {
       let mut out = Vec[Val] { buf: [], n: 0 };
       let mut i = 0;
@@ -537,8 +540,14 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
       match op2 {
         IrOp.Const(v) => {
           // a bare materialization folds into its uses — unless a
-          // later block still reads the register
-          if !ext_used.get(ins.dst as i32).get() {
+          // later block still reads the register. A STRING const
+          // never folds: its Buf2 row is positional (slot_get
+          // reads the pair's lanes, not a scalar use)
+          let foldable = match v {
+            Val.StrV(_) => { false },
+            _ => { true },
+          };
+          if foldable && !ext_used.get(ins.dst as i32).get() {
             sub.set(ins.dst as i32, Option.Some(v));
             ii = ii + 1;
             continue;
@@ -658,6 +667,7 @@ fn op_uses(op: IrOp, r: u32) -> bool {
     IrOp.Neg(v) => { return val_uses(v, r); },
     IrOp.Not(v) => { return val_uses(v, r); },
     IrOp.Call(name, args) => { return vals_use(args, r); },
+    IrOp.GSet(_, v) => { return val_uses(v, r); },
     IrOp.CallFn(pair, args, nret) => {
       let n2 = nret;
       return val_uses(pair, r) || vals_use(args, r);

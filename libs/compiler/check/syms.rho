@@ -81,6 +81,19 @@ pub struct GInst {
   clone: Node,
 }
 
+// a `static mut` decl (H1.20 slice 6): module state — one mutable
+// global per scalar lane, the comptime-folded initializer emitted
+// as the global's init; reads and writes stay module-private
+pub struct StaticSym {
+  name: string,
+  home: Module,
+  ty: Ty,
+  // the folded initializer (VI for ints, VF for floats, VS for
+  // strings)
+  val: CVal,
+}
+
+
 pub struct Ck {
   g: Graph,
   prelude: Module,
@@ -105,6 +118,9 @@ pub struct Ck {
   // order is the driver's lowering order; the clones re-checked
   // here carry concrete types for the lowering
   ginsts: Vec[GInst],
+  // the statics registry (H1.20 slice 6): one entry per static
+  // mut decl, module-private
+  statics: Vec[StaticSym],
 }
 
 fn new_syms() -> ModSyms {
@@ -132,11 +148,51 @@ fn new_syms() -> ModSyms {
 
 // build one module's tables from its parsed declarations; the
 // loader already refused duplicate types and non-fn items
+// the reserved namespaces (spec §3): `intrinsics.` and `__` are
+// the prelude's own — user modules never declare them
+fn name_reserved(n: string) -> bool {
+  if len(n) as i32 >= 2 {
+    if n[0] == 95 && n[1] == 95 {
+      return true;
+    }
+  }
+  if len(n) as i32 >= 11 {
+    let mut k = 0;
+    let pre = "intrinsics.";
+    let mut hit = true;
+    while k < 11 {
+      if n[k] != pre[k] {
+        hit = false;
+      }
+      k = k + 1;
+    }
+    if hit {
+      return true;
+    }
+  }
+  return false;
+}
+
 fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
   let mut ms = new_syms();
+  let is_prelude = m.path == "<prelude>";
   let mut i = 0;
   while i < m.pf.decls.len() {
     let d = m.pf.decls.get(i).get();
+    if !is_prelude {
+      if d.kind == NodeKind.Fn || d.kind == NodeKind.ConstDecl
+          || d.kind == NodeKind.StaticDecl {
+        if name_reserved(d.name) {
+          return Result.Err("'" + d.name
+               + "' is reserved to the prelude "
+               + "(the intrinsics window)");
+        }
+      }
+      if d.kind == NodeKind.Fn && d.owner == "intrinsics" {
+        return Result.Err("the owner 'intrinsics' is reserved "
+             + "to the prelude");
+      }
+    }
     if d.kind == NodeKind.Fn {
       let mut overs = Vec[FnSym] { buf: [], n: 0 };
       match ms.fns.get(d.name) {
@@ -281,6 +337,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
       count: 0,
     },
     ginsts: Vec[GInst] { buf: [], n: 0 },
+    statics: Vec[StaticSym] { buf: [], n: 0 },
   };
   match install_prelude(mut ck) {
     Result.Ok(p) => { ck.prelude = p; },

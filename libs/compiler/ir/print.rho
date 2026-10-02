@@ -83,6 +83,12 @@ fn op_text(op: IrOp) -> string {
     IrOp.Call(name, args) => {
       return "call @" + esc(name) + "(" + args_text(args) + ")";
     },
+    IrOp.GGet(key) => {
+      return "gget @" + esc(key);
+    },
+    IrOp.GSet(key, v) => {
+      return "gset @" + esc(key) + " " + render_val(v);
+    },
     IrOp.Load(t, addr, off) => {
       return "load " + ty_name(t) + " " + render_val(addr) + "+"
              + format("{}", off as i64);

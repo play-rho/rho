@@ -69,6 +69,8 @@ use modsys.Binding;
 use modsys.Graph;
 use check.Ck;
 use check.GInst;
+use check.StaticSym;
+use check.CVal;
 use backends.wasm.K_HDR_BYTES;
 use ir.Layout;
 use ir.Layouts;
@@ -5000,4 +5002,52 @@ test "the floor's weak battery: views and masked death through self" {
     panic("weak GOT:\n" + r.out1 + "WANT:\n" + want);
   }
   assert(r.results.get(0).get() == 0);
+}
+
+// the statics battery (H1.20 slice 6): mutable module state at
+// every scalar kind with non-zero comptime inits, reads and
+// writes through module fns and main, plus the corpus row —
+// boot-identical output
+test "the floor's statics battery: module state through self" {
+  let r = self_run("tests/corpus/070_statics_test.rho");
+  if !r.ok {
+    panic("070 did not run: " + r.trap);
+  }
+  let want = "1 2 3\nstatic\n";
+  if r.out1 != want {
+    panic("070 GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.results.get(0).get() == 0);
+}
+
+// the statics' globals (white-box): the registry folds one GDef
+// per static with its comptime value; the key is home.name
+test "the statics registry: folded inits at module scope" {
+  match modsys.load("tests/ir/statics.rho") {
+    Result.Err(e) => { panic("load: " + e); },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e2) => { panic("graph: " + e2); },
+        Result.Ok(ck0) => {
+          match check.check_all(ck0) {
+            Result.Err(e3) => { panic("all: " + e3); },
+            Result.Ok(ck) => {
+              assert(ck.statics.len() == 3);
+              assert(ck.statics.get(0).get().name == "hits");
+              match ck.statics.get(0).get().val {
+                check.CVal.VU(v0) => { assert(v0 == 40); },
+                _ => { panic("hits not an int"); },
+              }
+              assert(ck.statics.get(1).get().name == "rate");
+              assert(ck.statics.get(2).get().name == "flag");
+              match ck.statics.get(2).get().val {
+                check.CVal.VB(v2) => { assert(v2); },
+                _ => { panic("flag not a bool"); },
+              }
+            },
+          }
+        },
+      }
+    },
+  }
 }

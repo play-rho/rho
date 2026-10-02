@@ -7,6 +7,7 @@
 use syms;
 use syms.Ck;
 use syms.GInst;
+use syms.StaticSym;
 use syms.CVal;
 use syms.FnSym;
 use syms.ModSyms;
@@ -49,6 +50,7 @@ pub use syms.Sem;
 use syms.Local;
 pub use syms.Ck;
 pub use syms.GInst;
+pub use syms.StaticSym;
 pub use syms.check_graph;
 pub use syms.Local;
 pub use syms.CVal;
@@ -1761,6 +1763,58 @@ fn fold_consts(mut ck: Ck, m: Module) {
           },
           Result.Err(e) => { bail(mut ck, e); },
         }
+      }
+    }
+    di = di + 1;
+  }
+}
+
+// fold one module's statics into ck.statics (H1.20 slice 6): the
+// initializer must be comptime-evaluable (boot's law — the global
+// emits its value as the init expr)
+fn fold_statics(mut ck: Ck, m: Module) {
+  let mut di = 0;
+  while di < m.pf.decls.len() {
+    let d = m.pf.decls.get(di).get();
+    if d.kind == NodeKind.StaticDecl {
+      let mut want: Option[Ty] = Option.None;
+      match d.ty_ann {
+        Option.Some(t) => { want = Option.Some(t); },
+        Option.None => {},
+      }
+      match d.init {
+        Option.Some(iv) => {
+          let mut vis = Vec[string] { buf: [], n: 0 };
+          vis.push(d.name);
+          match eval_const(mut ck, iv, want, vis.items()) {
+            Result.Ok(v) => {
+              let mut sty = Ty.Err;
+              match want {
+                Option.Some(w) => { sty = w; },
+                Option.None => {
+                  sty = match v {
+                    CVal.VI(_) => { Ty.I64 },
+                    CVal.VU(_) => { Ty.U64 },
+                    CVal.VF(_) => { Ty.F64 },
+                    CVal.VB(_) => { Ty.Bool },
+                    CVal.VS(_) => { Ty.Str },
+                  };
+                },
+              }
+              ck.statics.push(StaticSym { name: d.name,
+                                          home: m,
+                                          ty: sty,
+                                          val: v });
+            },
+            Result.Err(e) => {
+              bail(mut ck, "static '" + d.name
+                   + "' needs a comptime-evaluable initializer: " + e);
+            },
+          }
+        },
+        Option.None => {
+          bail(mut ck, "static '" + d.name + "' needs an initializer");
+        },
       }
     }
     di = di + 1;
@@ -4511,6 +4565,7 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
     let m = ck.g.modules.get(mi).get();
     ck.cur_mod = m;
     fold_consts(mut ck, m);
+    fold_statics(mut ck, m);
     let mut di = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();

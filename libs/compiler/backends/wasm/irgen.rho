@@ -22,6 +22,7 @@ use model.WType;
 use model.WInstr;
 use model.instr;
 use model.WFunc;
+use model.WGlobal;
 use model.WExport;
 use model.WData;
 use model.WModule;
@@ -46,6 +47,7 @@ use ir.Layout;
 use ir.IrFunc;
 use ir.Inst;
 use ir.IrTy;
+use ir.lane_k;
 use ir.IrOp;
 use ir.Term;
 use ir.BinKind;
@@ -78,6 +80,9 @@ pub struct Gen {
   // CALL SITES whose callee emits LATER; the module's WFunc list
   // is still incomplete there, so the count cannot come from it)
   nres_of: Map[i32, string],
+  // static key -> first global index (H1.20 slice 6; a string
+  // static spans two)
+  gidx: Map[i32, string],
   err: string,
 }
 
@@ -134,8 +139,30 @@ fn reg(mut g: Gen, name: string, idx: i32) {
   g.fidx.put(name, idx);
 }
 
+// one static's emitted shape: the key, the lane type, and the
+// comptime init (a string pools its bytes and spans two globals)
+pub struct GDef {
+  key: string,
+  ty: IrTy,
+  is_str: bool,
+  ival: i64,
+  fval: f64,
+  sval: string,
+}
+
+pub fn gen_module2(mut funcs: Vec[IrFunc], ls: Layouts,
+                   statics: Vec[GDef]) -> Result[WModule, string] {
+  return gen_module_g(mut funcs, ls, statics);
+}
+
 pub fn gen_module(mut funcs: Vec[IrFunc],
                   ls: Layouts) -> Result[WModule, string] {
+  let none = Vec[GDef] { buf: [], n: 0 };
+  return gen_module_g(mut funcs, ls, none);
+}
+
+fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
+                statics: Vec[GDef]) -> Result[WModule, string] {
   let nwalkers = ls.walkers.len() as i32;
   let mut m = model.wmod_new();
   let kids = kernel_install(mut m, nwalkers);
@@ -151,7 +178,38 @@ pub fn gen_module(mut funcs: Vec[IrFunc],
     pool: 0,
     fnslots: new_fnslots(),
     nres_of: new_iidx(),
+    gidx: new_iidx(),
     err: "",
+  };
+  // the statics' globals pre-create with their comptime inits
+  // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
+  // the pool
+  {
+    let mut si = 0;
+    while si < statics.len() {
+      let d = statics.get(si).get();
+      if d.is_str {
+        let off = pool_str(mut g, d.sval);
+        g.m.globals.push(WGlobal { ty: ValT.I32,
+                                   mutability: 1,
+                                   init: off as u64,
+                                   finit: 0.0 });
+        g.m.globals.push(WGlobal { ty: ValT.I32,
+                                   mutability: 1,
+                                   init: len(d.sval) as u64,
+                                   finit: 0.0 });
+        g.gidx.put(d.key,
+                   g.m.globals.len() as i32 - 2);
+      } else {
+        let vt = vt_of_k(lane_k(d.ty));
+        g.m.globals.push(WGlobal { ty: vt,
+                                   mutability: 1,
+                                   init: d.ival as u64,
+                                   finit: d.fval });
+        g.gidx.put(d.key, g.m.globals.len() as i32 - 1);
+      }
+      si = si + 1;
+    }
   };
   // the kernel fns are already in the module — index them by name
   // (func indices count the imports first)
@@ -797,10 +855,86 @@ fn pool_str(mut g: Gen, s: string) -> i32 {
 fn gen_inst(mut g: Gen, ins: Inst) {
   match ins.op {
     IrOp.Const(v) => {
-      let t = g.f.ty_of(ins.dst);
-      load_val(mut g, v, t);
-      let dli = g.locs.get(ins.dst as i32).get();
-      g.code.push(instr(WOp.LocalSet, dli as u64));
+      // a string const parks its (ptr, len) pair into the Buf2
+      // row — the immediate's pool offset plus the length lane
+      match v {
+        Val.StrV(sv) => {
+          let off = pool_str(mut g, sv);
+          let d0 = g.locs.get(ins.dst as i32).get();
+          g.code.push(instr(WOp.I32Const, off as u64));
+          g.code.push(instr(WOp.LocalSet, d0 as u64));
+          let d1 = g.locs.get((ins.dst + 1) as i32).get();
+          g.code.push(instr(WOp.I32Const, len(sv) as u64));
+          g.code.push(instr(WOp.LocalSet, d1 as u64));
+        },
+        _ => {
+          let t = g.f.ty_of(ins.dst);
+          load_val(mut g, v, t);
+          let dli = g.locs.get(ins.dst as i32).get();
+          g.code.push(instr(WOp.LocalSet, dli as u64));
+        },
+      }
+    },
+    IrOp.GGet(key) => {
+      // the static's lanes GlobalGet into the dst row (a string
+      // spans (ptr, len))
+      let base = match g.gidx.get(key) {
+        Option.Some(i) => { i },
+        Option.None => {
+          // an unregistered static read: a zero-init global (the
+          // driver's registry should have carried it)
+          g.m.globals.push(WGlobal { ty: ValT.I32,
+                                     mutability: 1,
+                                     init: 0, finit: 0.0 });
+          g.gidx.put(key, g.m.globals.len() as i32 - 1);
+          g.m.globals.len() as i32 - 1
+        },
+      };
+      let n = lane_count(g.f.ty_of(ins.dst));
+      let mut li: u32 = 0;
+      while li < n {
+        g.code.push(instr(WOp.GlobalGet, (base + li as i32) as u64));
+        let dli = g.locs.get((ins.dst + li) as i32).get();
+        g.code.push(instr(WOp.LocalSet, dli as u64));
+        li = li + 1;
+      }
+    },
+    IrOp.GSet(key, v) => {
+      let base = match g.gidx.get(key) {
+        Option.Some(i) => { i },
+        Option.None => { -1 },
+      };
+      if base < 0 {
+        g.err = "irgen: static '" + key + "' has no global";
+      } else {
+        match v {
+          Val.Reg(r) => {
+            let n = lane_count(g.f.ty_of(r));
+            let mut li: u32 = 0;
+            while li < n {
+              let sli = g.locs.get((r + li) as i32).get();
+              g.code.push(instr(WOp.LocalGet, sli as u64));
+              g.code.push(instr(WOp.GlobalSet,
+                                (base + li as i32) as u64));
+              li = li + 1;
+            }
+          },
+          Val.I64(x) => {
+            // a folded scalar immediate stores directly (the
+            // fold pass const-propagates the rhs)
+            g.code.push(instr(WOp.I32Const, x as u64));
+            g.code.push(instr(WOp.GlobalSet, base as u64));
+          },
+          Val.F64v(x) => {
+            g.code.push(instr(WOp.F64Const, 0));
+            g.code.get(g.code.len() - 1).get().fimm = x;
+            g.code.push(instr(WOp.GlobalSet, base as u64));
+          },
+          _ => {
+            g.err = "irgen: a static store needs a register value";
+          },
+        }
+      }
     },
     IrOp.Bin(k, a, b) => {
       let t = g.f.ty_of(ins.dst);

@@ -189,6 +189,10 @@ pub enum IrOp {
   Neg(Val),
   Not(Val),
   Call(string, Vec[Val]),
+  // module statics (H1.20 slice 6): a mutable global per scalar
+  // lane, keyed "home.name"; a string static is a (ptr, len) pair
+  GGet(string),
+  GSet(string, Val),
   Load(IrTy, Val, u32),
   Store(IrTy, Val, Val, u32),
   Retain(Val),

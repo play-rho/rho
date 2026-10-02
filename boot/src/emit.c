@@ -862,7 +862,10 @@ static bool emit_static_global(Em *em, Node *d, Module *home) {
         ValType lane = lane_of(t);
         g.ty = lane;
         g.mut = true;
+        // the value rides its own CkCv arm: a bool's bit lives in
+        // v.b (v.i was never set — defect 40's always-false init)
         if (v.kind == 1) g.finit = v.f;
+        else if (v.kind == 2) g.init = v.b ? 1 : 0;
         else g.init = v.i;
         APUSH(em->m->globals, g);
         map_put(em->static_globals, ptr_key(d),

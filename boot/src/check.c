@@ -158,14 +158,41 @@ static ModSyms *syms_new(void) {
     return ms;
 }
 
+// the reserved namespaces (spec §3): `intrinsics.` and `__` are
+// the prelude's own — user modules never declare them
+static bool name_reserved(const char *n) {
+    return (n[0] == '_' && n[1] == '_')
+           || strncmp(n, "intrinsics.", 11) == 0;
+}
+
 static void collect_module_syms(Ck *c, Module *m) {
     ModSyms *ms = syms_new();
     char mkey[40];
     snprintf(mkey, sizeof mkey, "m%llx", (unsigned long long)(uintptr_t)m);
     map_put(c->syms_by_mod, mkey, ms);
     if (!m->pf) return;
+    bool prelude = strcmp(m->path, "<prelude>") == 0;
     for (usize i = 0; i < ALEN(m->pf->decls); i++) {
         Node *d = m->pf->decls[i];
+        if (!prelude) {
+            const char *dn = d->kind == ND_FN
+                ? sym_str(d->u.fn.name)
+                : (d->kind == ND_CONST || d->kind == ND_STATIC
+                   || d->kind == ND_EXTERN)
+                ? sym_str(d->u.konst.name) : NULL;
+            if (dn && name_reserved(dn)) {
+                diag_err(d->span, "'%s' is reserved to the prelude "
+                         "(the intrinsics window)", dn);
+                c->ok = false;
+            }
+            if (d->kind == ND_FN && d->u.fn.owner.id
+                && sym_str(d->u.fn.owner)[0]
+                && strcmp(sym_str(d->u.fn.owner), "intrinsics") == 0) {
+                diag_err(d->span, "the owner 'intrinsics' is "
+                         "reserved to the prelude");
+                c->ok = false;
+            }
+        }
         switch (d->kind) {
         case ND_STRUCT:
         case ND_ENUM:

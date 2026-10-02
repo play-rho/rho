@@ -16,6 +16,8 @@ use check.Ck;
 use check.lookup_type;
 use check.TypeSym;
 use check.GInst;
+use check.StaticSym;
+use check.CVal;
 use modsys.Graph;
 use modsys.Module;
 use parse.Node;
@@ -31,6 +33,8 @@ use ir.IrFunc;
 use ir.Layouts;
 use ir.ELay;
 use backends.wasm.gen_module;
+use backends.wasm.gen_module2;
+use backends.wasm.GDef;
 use backends.wasm.write;
 use ty.Ty;
 use std.wasm;
@@ -1663,7 +1667,41 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                 }
                 ii = ii + 1;
               }
-              match gen_module(mut funcs, ls) {
+              // the statics' globals ride the module (H1.20
+              // slice 6): one GDef per folded static — a string
+              // spans (ptr, len) with its bytes in the pool
+              let mut gdefs = Vec[GDef] { buf: [], n: 0 };
+              {
+                let mut si = 0;
+                while si < ck.statics.len() {
+                  let st = ck.statics.get(si).get();
+                  let mut gd = GDef {
+                    key: st.home.path + "." + st.name,
+                    ty: ir.ir_ty(st.ty),
+                    is_str: false,
+                    ival: 0,
+                    fval: 0.0,
+                    sval: "",
+                  };
+                  match st.val {
+                    CVal.VS(sv) => {
+                      gd.is_str = true;
+                      gd.sval = sv;
+                    },
+                    CVal.VI(iv) => { gd.ival = iv; },
+                    CVal.VU(uv) => { gd.ival = uv as i64; },
+                    CVal.VF(fv) => { gd.fval = fv; },
+                    CVal.VB(bv) => {
+                      if bv {
+                        gd.ival = 1;
+                      }
+                    },
+                  }
+                  gdefs.push(gd);
+                  si = si + 1;
+                }
+              };
+              match gen_module2(mut funcs, ls, gdefs) {
                 Result.Err(e) => { return Result.Err("gen: " + e); },
                 Result.Ok(m2) => {
                   return Result.Ok(write(m2).items());
