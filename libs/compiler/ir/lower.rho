@@ -3285,6 +3285,215 @@ fn enum_row_load(mut lw: Lower, el: ELay, p: Val, off: u32) -> Val {
   return Val.Reg(out);
 }
 
+// ---- .hash() through the fnv walk (H1.20 slice 5b) ---------------------------------------
+
+// a scalar field's own lane (the inverse of ty_of_lane): ints
+// narrow to i32, i64/u64 to i64, f32/f64 to their float lanes
+fn field_lane_of(t: Ty) -> u32 {
+  if same(t, Ty.I64) || same(t, Ty.U64) {
+    return 1;
+  }
+  if same(t, Ty.F32) {
+    return 2;
+  }
+  if same(t, Ty.F64) {
+    return 3;
+  }
+  return 0;
+}
+
+// the fnv kernel fn for one scalar kind (by name — irgen
+// resolves kernel calls through the name map)
+fn fnv_fn_of(t: Ty) -> string {
+  if same(t, Ty.Bool) {
+    return "k.fnv_bool";
+  }
+  if same(t, Ty.I64) || same(t, Ty.U64) {
+    return "k.fnv_i64";
+  }
+  if same(t, Ty.F64) {
+    return "k.fnv_f64";
+  }
+  if same(t, Ty.F32) {
+    return "k.fnv_f32";
+  }
+  return "k.fnv_i32";
+}
+
+// fold one scalar lane value into acc (both i64 vregs)
+fn hash_fold_scalar(mut lw: Lower, acc: u32, v: u32, t: Ty) -> u32 {
+  return lw.f.emit(lw.cur, IrTy.I64,
+    IrOp.Call(fnv_fn_of(t), vec2(Val.Reg(acc), Val.Reg(v))));
+}
+
+// fold a whole enum ROW inline (the value form — boot's span
+// hash): the tag first, then the live variant's payload slots in
+// the payload's own lane (parking is bit-exact)
+fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
+  let tag = lw.f.emit(lw.cur, IrTy.I32,
+    IrOp.SlotGet(0, Val.Reg(row), 0));
+  let mut acc2 = hash_fold_scalar(mut lw, acc, tag, Ty.I32);
+  let a1 = acc2;
+  let mut vi = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    let np = lay.variant_payload_len(v);
+    if np > 0 {
+      // if tag == vi: fold this variant's slots into a2
+      let tv = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.SlotGet(0, Val.Reg(row), 0));
+      let hit = lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Cmp(CmpKind.Eq, Val.Reg(tv), Val.I64(vi as i64)));
+      let body_b = new_block(mut lw);
+      let nxt = new_block(mut lw);
+      let join = new_block(mut lw);
+      let jb = lw.f.block_param(join, IrTy.I64);
+      lw.f.set_term(lw.cur,
+        Term.BrIf(Val.Reg(hit), body_b,
+                  Vec[Val] { buf: [], n: 0 },
+                  nxt, Vec[Val] { buf: [], n: 0 }));
+      // the join's entry value: acc folds nothing when the tag
+      // misses — pass a1 through the nxt edge
+      lw.cur = nxt;
+      lw.dead = false;
+      let mut nargs = Vec[Val] { buf: [], n: 0 };
+      nargs.push(Val.Reg(a1));
+      lw.f.set_term(nxt, Term.Br(join, nargs));
+      // the body folds the payload slots
+      lw.cur = body_b;
+      lw.dead = false;
+      let mut accb = a1;
+      let mut slot: u32 = 1;
+      let mut fi = 0;
+      while fi < np {
+        let ft = lay.variant_payload_ty(v, fi);
+        match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return 0;
+          },
+          Result.Ok(fe) => {
+            match fe {
+              Option.Some(sub) => {
+                // a nested enum row: copy the sub-row out, fold it
+                let lsub = lw.f.vregs_row(sub.lanes);
+                copy_row(mut lw, row, el.lanes, slot, lsub,
+                         sub.lanes, 0, sub.nslots);
+                accb = hash_fold_row(mut lw, accb, lsub, sub);
+                slot = slot + sub.nslots;
+              },
+              Option.None => {
+                if same(ft, Ty.Str) {
+                  lw.err = "lowering: string payloads ride the "
+                         + "walker family (managed payloads)";
+                  return 0;
+                }
+                if is_rc(lw, ft) {
+                  // a struct-ref payload: through the engine
+                  match layout_for(mut lw, ft) {
+                    Result.Err(msg2) => {
+                      lw.err = "lowering: " + msg2;
+                      return 0;
+                    },
+                    Result.Ok(cl) => {
+                      let ci = cmp_register_for(mut lw, cl);
+                      if lw.err != "" {
+                        return 0;
+                      }
+                      let st = lw.f.emit(lw.cur, IrTy.I32,
+                        IrOp.HashStep(ci as u32));
+                      let pr = lw.f.emit(lw.cur, IrTy.I32,
+                        IrOp.SlotGet(0, Val.Reg(row), slot));
+                      accb = lw.f.emit(lw.cur, IrTy.I64,
+                        IrOp.Call("k.hash", vec2(Val.Reg(st),
+                                                 Val.Reg(pr))));
+                    },
+                  }
+                  slot = slot + 1;
+                } else {
+                  // the slot folds in the FIELD's own lane (the
+                  // row's unified lane only parks the bits)
+                  let kk = field_lane_of(ft);
+                  let lt = ir_ty(ft);
+                  let lv = lw.f.emit(lw.cur, lt,
+                    IrOp.SlotGet(kk, Val.Reg(row), slot));
+                  let widen = lw.f.emit(lw.cur, ir_ty(ft),
+                    IrOp.Cast(ir_ty(ft), Val.Reg(lv)));
+                  accb = hash_fold_scalar(mut lw, accb, widen, ft);
+                  slot = slot + 1;
+                }
+              },
+            }
+          },
+        }
+        fi = fi + 1;
+      }
+      let mut bargs = Vec[Val] { buf: [], n: 0 };
+      bargs.push(Val.Reg(accb));
+      lw.f.set_term(lw.cur, Term.Br(join, bargs));
+      lw.cur = join;
+      lw.dead = false;
+      acc2 = jb;
+    }
+    vi = vi + 1;
+  }
+  return acc2;
+}
+
+// a non-rc receiver's hash: scalars, strings, and enum rows
+fn low_scalar_hash(mut lw: Lower, e: Node, t: Ty) -> Val {
+  let recv = e.lhs.get();
+  if same(t, Ty.Str) {
+    let v = low_expr(mut lw, recv, Option.Some(t));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let b = row_base_of(v);
+    let p0 = buf_lane(mut lw, b, 0, IrTy.I32);
+    let p1 = buf_lane(mut lw, b, 1, IrTy.I32);
+    let off = lw.f.emit(lw.cur, IrTy.I64,
+      IrOp.Const(Val.I64(-3750763034362895579)));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I64,
+      IrOp.Call("k.fnv_str", vec3(Val.Reg(off), Val.Reg(p0),
+                                  Val.Reg(p1)))));
+  }
+  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(fe) => {
+      match fe {
+        Option.Some(el) => {
+          let v = low_expr(mut lw, recv, Option.Some(t));
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
+          let b = row_base_of(v);
+          let off = lw.f.emit(lw.cur, IrTy.I64,
+            IrOp.Const(Val.I64(-3750763034362895579)));
+          let h = hash_fold_row(mut lw, off, b, el);
+          if lw.err != "" {
+            return Val.I64(0);
+          }
+          return Val.Reg(h);
+        },
+        Option.None => {
+          let v = low_expr(mut lw, recv, Option.Some(t));
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
+          let rv = materialize(mut lw, v, ir_ty(t));
+          let off = lw.f.emit(lw.cur, IrTy.I64,
+            IrOp.Const(Val.I64(-3750763034362895579)));
+          return Val.Reg(hash_fold_scalar(mut lw, off, rv, t));
+        },
+      }
+    },
+  }
+  return Val.I64(0);
+}
+
 // ---- struct == through the comparison engine (H1.20 slice 5) ------------------------------
 
 // one scalar slot by field type (the layout's own widths)
@@ -3710,6 +3919,53 @@ fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty)
 
 fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let recv = e.lhs.get();
+  // x.hash(): the structural FNV-1a walk (H1.20 slice 5b).
+  // Scalars fold through the fnv family directly; strings fold
+  // content; structs go through the engine (the step's phase
+  // machine); enum values fold their row inline. The retire law
+  // (impl Eq without impl Hash) already refused at the checker.
+  if e.name == "hash" && e.args.len() == 0 {
+    let ht = expr_ty(mut lw.ck, recv, Option.None);
+    if lw.ck.err != "" {
+      lw.err = "lowering: " + lw.ck.err;
+      return Val.I64(0);
+    }
+    // a struct receiver: through the engine — the receiver's +1
+    // is a temporary borrow for the walk
+    match layout_for(mut lw, ht) {
+      Result.Ok(l) => {
+        let idx = cmp_register_for(mut lw, l);
+        if lw.err != "" {
+          return Val.I64(0);
+        }
+        let a = low_expr(mut lw, recv, Option.Some(ht));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let ar = materialize(mut lw, a, IrTy.Ref);
+        let st = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.HashStep(idx as u32));
+        let h = lw.f.emit(lw.cur, IrTy.I64,
+          IrOp.Call("k.hash", vec2(Val.Reg(st), Val.Reg(ar))));
+        let _ = lw.f.emit(lw.cur, IrTy.Ref,
+                          IrOp.Release(Val.Reg(ar)));
+        return Val.Reg(h);
+      },
+      Result.Err(_) => {
+        // not a struct: scalars, strings, and enum rows fold
+        // inline (slices and everything else fall through to the
+        // ordinary method path, which refuses by name)
+        let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ht) {
+          Result.Ok(Option.Some(_)) => true,
+          _ => false,
+        };
+        if is_row || same(ht, Ty.Str)
+            || (!is_rc(lw, ht) && !is_slice_ty(ht)) {
+          return low_scalar_hash(mut lw, e, ht);
+        }
+      },
+    }
+  }
   // w.get(): the masked-death probe — the read's wrc +1 dies
   // after the probe; the result rows as Option[elem] (H1.20)
   if e.name == "get" && e.args.len() == 0 {

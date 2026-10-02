@@ -1032,7 +1032,10 @@ fn build_h_push(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.I64Load, 0);
   k(mut f, WOp.Call, h_i64_fn as u64);
   k(mut f, WOp.LocalSet, 7);
-  k_sa(mut f, K_OFF_HASH, ES_SP);
+  // defect 46 (the boot port carried it verbatim): the store
+  // side wrote the fold into the STATE block's +24 word (the run
+  // id) — the frame pointer comes through the state load
+  k_ld(mut f, K_OFF_HASH, ES_SP);
   k(mut f, WOp.I32Const, 24);
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalGet, 7);

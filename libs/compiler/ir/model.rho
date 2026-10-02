@@ -229,6 +229,9 @@ pub enum IrOp {
   // (after the lazy walker growth settles), so lowering never bakes
   // a table id into the IR. Materializes an i32.
   EqStep(u32),
+  // the hash-step twin (H1.20 slice 5b): same registry, its ids
+  // continue the eq region
+  HashStep(u32),
 }
 
 pub struct Inst {

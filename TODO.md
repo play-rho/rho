@@ -1389,6 +1389,42 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+- 2026-10-03 (H1.20 slice 5b — the hash engine through the IR;
+  defects 45-47): .hash() lands whole on the self side. The
+  kernel's hash half was already ported with 5a (k.hash, h_push,
+  the fnv family); this slice wires it: gen_hash_step_fn walks
+  the SAME plans as the eq steps (the phase machine — 255 asks
+  the slot count, phase i folds slot i into the top frame's
+  accumulator at K_HASH_SP+24; enum rows fold the tag then the
+  live variant's payload inline), the hash table region
+  continues the eq ids (IrOp.HashStep), and the lowering
+  intercepts .hash() by receiver kind — scalars/strings fold
+  inline through the fnv family (the offset rides the signed
+  i64 literal), enum VALUE rows fold in registers at the
+  payload's own lane, structs borrow + k.hash + release.
+  Defect 45 (self, latent): gen_call pushed EVERY i64 immediate
+  arg as i32.const — the fold pass substitutes constants into
+  call args, and the .hash() offset was the first i64 immediate
+  to ride one (truncated to 0x84222325); the callee's param lane
+  now decides (with a forward-callee guard — clones materialize
+  after their callers). Defect 46 (BOOT, the big one): k.h_push's
+  black-memo fold stored through k_sa (the STATE ADDRESS) — the
+  fold landed in the state block's +24 word, clobbering the RUN
+  ID, so every shared-substructure black-hit lost its fold AND
+  corrupted later memo probes (stale stamps read empty): equal
+  structures hashed apart (t1 == t3 true, hashes different) —
+  the eq/hash contract Map depends on. The self port carried it
+  verbatim; both fixed (k_ld dereferences the frame). Boot-side
+  regression: tests/eq/hash_law_test.rho grew the sharing-law
+  rows; the canary re-stamped (the k.h_push bytes changed).
+  Defect 47 (self, latent): emit_cmp never emitted i64 compares
+  — i64 == i64 produced i32.eq over two i64 locals (invalid
+  wasm; the lenient interpreter ran it numerically); the operand
+  lane now selects, and gate leg 2c caught it the day it shipped.
+  Floor: eqengine.rho grew the hash rows (12 pinned values, the
+  -0.0/+0.0 normalization, the sharing law) + hashcycle.rho
+  (exit 101). Battery 157 -> 159; gate green.
+
 - 2026-10-03 (H1.20 slice 5a — the eq engine through the IR;
   defects 43-44; the four kernel-validate quirks fixed): struct
   == lands whole on the self side. kernel_eq.rho ports the B7.5

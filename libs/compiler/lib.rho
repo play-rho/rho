@@ -4365,7 +4365,27 @@ test "the comparison engine: struct == boot-identical through self" {
   if !r.ok {
     panic("eqengine did not run: " + r.trap);
   }
-  assert(r.out1 == "acc=101010017\n");
+  assert(str_contains(r.out1, "acc=101010017"));
+}
+
+test "the hash engine: every kind boot-identical through self" {
+  let r = self_run("tests/ir/eqengine.rho");
+  if !r.ok {
+    panic("eqengine did not run: " + r.trap);
+  }
+  // the byte-law goldens (FNV-1a, floats normalized)
+  assert(str_contains(r.out1,
+    "3260635086596433184 1000385178204227360"));
+  assert(str_contains(r.out1, "16654208175385433931"));
+  assert(str_contains(r.out1, "12161962213042174405 12161962213042174405"));
+  // defect 46's sharing law
+  assert(str_contains(r.out1, "true true true"));
+}
+
+test "the hash cycle panics identically through self" {
+  let r = self_run("tests/ir/hashcycle.rho");
+  assert(r.exit_code == 101);
+  assert(str_contains(r.out2, "panic: hash cycle"));
 }
 
 test "the eq cycle panics identically through self" {

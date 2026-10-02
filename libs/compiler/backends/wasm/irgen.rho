@@ -86,9 +86,11 @@ pub struct Gen {
   gidx: Map[i32, string],
   err: string,
   // the eq-step table id base (H1.20 slice 5): ids continue the
-  // walker region — 1 + nwalkers + nsteps*0... assigned in
-  // gen_module_g when the step segment is laid
+  // walker region — assigned in gen_module_g when the step
+  // segment is laid
   eq_base: i32,
+  // the hash-step base: continues the eq region (slice 5b)
+  hash_base: i32,
 }
 
 fn void_ctrl(op: WOp) -> WInstr {
@@ -186,6 +188,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
     gidx: new_iidx(),
     err: "",
     eq_base: 0,
+    hash_base: 0,
   };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
@@ -245,7 +248,8 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
       seg.push(widx);
       wi = wi + 1;
     }
-    // the eq steps continue the id space (H1.20 slice 5)
+    // the eq steps continue the id space, the hash steps continue
+    // the eq region (H1.20 slices 5a/5b)
     g.eq_base = seg.len() as i32;
     let mut ei = 0;
     while ei < nsteps {
@@ -256,6 +260,17 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
       g.m.funcs.push(sf);
       seg.push(widx);
       ei = ei + 1;
+    }
+    g.hash_base = seg.len() as i32;
+    let mut hi = 0;
+    while hi < nsteps {
+      let plan = ls.cmp_plans.get(hi).get();
+      let key = ls.cmp_lays.get(hi).get().key;
+      let hf = gen_hash_step_fn(mut g, plan, key);
+      widx = g.m.imports.len() + g.m.funcs.len();
+      g.m.funcs.push(hf);
+      seg.push(widx);
+      hi = hi + 1;
     }
     g.m.table_min = seg.len();
     g.m.elems.push(WElem { offset: 0, funcs: seg });
@@ -606,6 +621,146 @@ fn load_slot(mut code: Vec[WInstr], base: u32, off: u32, wide: bool) {
     code.push(instr(WOp.I64Load, 0));
   } else {
     code.push(instr(WOp.I32Load, 0));
+  }
+}
+
+// ---- the hash steps (H1.20 slice 5b) ------------------------------------------------------
+//
+// One fn per registered layout: (block, phase) -> i32. Phase 255
+// returns the slot count; phase i folds slot i into the top
+// engine frame's FNV accumulator (at K_HASH_SP's frame +24) —
+// scalars/strings through the fnv family, struct refs through
+// k.h_push (the subhash folds into the pusher frame on return),
+// enum rows folding the tag then the live variant's payload
+// slots inline within the one phase.
+
+const K_HASH_SP: i32 = 2112;          // K_OFF_HASH + ES_SP
+const K_HASH_ACC_OFF: i32 = 24;
+
+// the acc load/store cycle over locals 2 (frame) and 3 (acc) —
+// the step fns' two scratch locals; wasm stores want
+// [addr, value], so the rotation goes through the locals
+fn hash_acc_load(mut code: Vec[WInstr]) {
+  code.push(instr(WOp.I32Const, K_HASH_SP as u64));
+  code.push(instr(WOp.I32Load, 0));
+  code.push(instr(WOp.LocalSet, 2));
+  code.push(instr(WOp.LocalGet, 2));
+  code.push(instr(WOp.I32Const, K_HASH_ACC_OFF as u64));
+  code.push(instr(WOp.I32Add, 0));
+  code.push(instr(WOp.I64Load, 0));
+}
+
+fn hash_acc_store(mut code: Vec[WInstr]) {
+  code.push(instr(WOp.LocalSet, 3));
+  code.push(instr(WOp.LocalGet, 2));
+  code.push(instr(WOp.I32Const, K_HASH_ACC_OFF as u64));
+  code.push(instr(WOp.I32Add, 0));
+  code.push(instr(WOp.LocalGet, 3));
+  code.push(instr(WOp.I64Store, 0));
+}
+
+fn gen_hash_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
+  let mut code = Vec[WInstr] { buf: [], n: 0 };
+  // phase 255: the slot count
+  code.push(instr(WOp.LocalGet, 1));
+  code.push(instr(WOp.I32Const, 255));
+  code.push(instr(WOp.I32Eq, 0));
+  code.push(void_ctrl(WOp.If));
+  code.push(instr(WOp.I32Const, plan.len() as u64));
+  code.push(instr(WOp.Return, 0));
+  code.push(void_ctrl(WOp.End));
+  let mut i = 0;
+  while i < plan.len() {
+    code.push(instr(WOp.LocalGet, 1));
+    code.push(instr(WOp.I32Const, i as u64));
+    code.push(instr(WOp.I32Eq, 0));
+    code.push(void_ctrl(WOp.If));
+    emit_hash_slot(mut g, mut code, plan.get(i).get());
+    code.push(void_ctrl(WOp.End));
+    i = i + 1;
+  }
+  code.push(instr(WOp.I32Const, 0));
+  code.push(instr(WOp.End, 0));
+  let mut ls2 = Vec[ValT] { buf: [], n: 0 };
+  ls2.push(ValT.I32);
+  ls2.push(ValT.I64);
+  return WFunc { tyidx: g.ids.hash_step_type,
+                 locals: ls2,
+                 code: code, name: "k.hash." + key };
+}
+
+// fold one slot into the top frame's accumulator
+fn emit_hash_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
+  match cs {
+    CmpSlot.CI32(off) => {
+      hash_acc_load(mut code);
+      load_slot(mut code, 0, off, false);
+      code.push(instr(WOp.Call, g.ids.fnv_i32 as u64));
+      hash_acc_store(mut code);
+    },
+    CmpSlot.CBool(off) => {
+      hash_acc_load(mut code);
+      load_slot(mut code, 0, off, false);
+      code.push(instr(WOp.Call, g.ids.fnv_bool as u64));
+      hash_acc_store(mut code);
+    },
+    CmpSlot.CI64(off) => {
+      hash_acc_load(mut code);
+      load_slot(mut code, 0, off, true);
+      code.push(instr(WOp.Call, g.ids.fnv_i64 as u64));
+      hash_acc_store(mut code);
+    },
+    CmpSlot.CF32(off) => {
+      hash_acc_load(mut code);
+      push_slot_addr(mut code, 0, off);
+      code.push(instr(WOp.F32Load, 0));
+      code.push(instr(WOp.Call, g.ids.fnv_f32 as u64));
+      hash_acc_store(mut code);
+    },
+    CmpSlot.CF64(off) => {
+      hash_acc_load(mut code);
+      push_slot_addr(mut code, 0, off);
+      code.push(instr(WOp.F64Load, 0));
+      code.push(instr(WOp.Call, g.ids.fnv_f64 as u64));
+      hash_acc_store(mut code);
+    },
+    CmpSlot.CStr(off) => {
+      hash_acc_load(mut code);
+      load_slot(mut code, 0, off, false);
+      load_slot(mut code, 0, off + 4, false);
+      code.push(instr(WOp.Call, g.ids.fnv_str as u64));
+      hash_acc_store(mut code);
+    },
+    CmpSlot.CRef(off, child) => {
+      code.push(instr(WOp.I32Const, (g.hash_base + child) as u64));
+      load_slot(mut code, 0, off, false);
+      code.push(instr(WOp.Call, g.ids.h_push as u64));
+    },
+    CmpSlot.CEnum(base, variants) => {
+      // the tag bytes
+      hash_acc_load(mut code);
+      load_slot(mut code, 0, base, false);
+      code.push(instr(WOp.Call, g.ids.fnv_i32 as u64));
+      hash_acc_store(mut code);
+      // the live variant's payload slots, inline in this phase
+      let mut vi = 0;
+      while vi < variants.len() {
+        let vp = variants.get(vi).get();
+        if vp.len() > 0 {
+          load_slot(mut code, 0, base, false);
+          code.push(instr(WOp.I32Const, vi as u64));
+          code.push(instr(WOp.I32Eq, 0));
+          code.push(void_ctrl(WOp.If));
+          let mut si = 0;
+          while si < vp.len() {
+            emit_hash_slot(mut g, mut code, vp.get(si).get());
+            si = si + 1;
+          }
+          code.push(void_ctrl(WOp.End));
+        }
+        vi = vi + 1;
+      }
+    },
   }
 }
 
@@ -1127,7 +1282,7 @@ fn gen_inst(mut g: Gen, ins: Inst) {
       }
       load_val(mut g, a, ot);
       load_val(mut g, b, ot);
-      emit_cmp(mut g, k);
+      emit_cmp(mut g, k, ot);
       let dli = g.locs.get(ins.dst as i32).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
@@ -1376,6 +1531,11 @@ fn gen_inst(mut g: Gen, ins: Inst) {
       g.code.push(instr(WOp.I32Const, (g.eq_base + idx2 as i32) as u64));
       g.code.push(instr(WOp.LocalSet, d as u64));
     },
+    IrOp.HashStep(idx3) => {
+      let d2 = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.I32Const, (g.hash_base + idx3 as i32) as u64));
+      g.code.push(instr(WOp.LocalSet, d2 as u64));
+    },
     IrOp.CallFn(pair, args, nret) => {
       gen_call_fn(mut g, pair, args, ins.dst, nret);
     },
@@ -1555,18 +1715,83 @@ fn emit_bin(mut g: Gen, k: BinKind, t: IrTy) {
   }
 }
 
-fn emit_cmp(mut g: Gen, k: CmpKind) {
+// the integer compares take the OPERAND lane (defect 47: an i64
+// == i64 emitted i32.eq over two i64 locals — invalid wasm the
+// lenient interpreter still ran numerically); the float kinds
+// always compare the f64 lane
+fn emit_cmp(mut g: Gen, k: CmpKind, ot: IrTy) {
+  let wide = lane_of(ot) == ValT.I64;
   match k {
-    CmpKind.Eq => { g.code.push(instr(WOp.I32Eq, 0)); },
-    CmpKind.Ne => { g.code.push(instr(WOp.I32Ne, 0)); },
-    CmpKind.LtS => { g.code.push(instr(WOp.I32LtS, 0)); },
-    CmpKind.LtU => { g.code.push(instr(WOp.I32LtU, 0)); },
-    CmpKind.GtS => { g.code.push(instr(WOp.I32GtS, 0)); },
-    CmpKind.GtU => { g.code.push(instr(WOp.I32GtU, 0)); },
-    CmpKind.LeS => { g.code.push(instr(WOp.I32LeS, 0)); },
-    CmpKind.LeU => { g.code.push(instr(WOp.I32LeU, 0)); },
-    CmpKind.GeS => { g.code.push(instr(WOp.I32GeS, 0)); },
-    CmpKind.GeU => { g.code.push(instr(WOp.I32GeU, 0)); },
+    CmpKind.Eq => {
+      if wide {
+        g.code.push(instr(WOp.I64Eq, 0));
+      } else {
+        g.code.push(instr(WOp.I32Eq, 0));
+      }
+    },
+    CmpKind.Ne => {
+      if wide {
+        g.code.push(instr(WOp.I64Ne, 0));
+      } else {
+        g.code.push(instr(WOp.I32Ne, 0));
+      }
+    },
+    CmpKind.LtS => {
+      if wide {
+        g.code.push(instr(WOp.I64LtS, 0));
+      } else {
+        g.code.push(instr(WOp.I32LtS, 0));
+      }
+    },
+    CmpKind.LtU => {
+      if wide {
+        g.code.push(instr(WOp.I64LtU, 0));
+      } else {
+        g.code.push(instr(WOp.I32LtU, 0));
+      }
+    },
+    CmpKind.GtS => {
+      if wide {
+        g.code.push(instr(WOp.I64GtS, 0));
+      } else {
+        g.code.push(instr(WOp.I32GtS, 0));
+      }
+    },
+    CmpKind.GtU => {
+      if wide {
+        g.code.push(instr(WOp.I64GtU, 0));
+      } else {
+        g.code.push(instr(WOp.I32GtU, 0));
+      }
+    },
+    CmpKind.LeS => {
+      if wide {
+        g.code.push(instr(WOp.I64LeS, 0));
+      } else {
+        g.code.push(instr(WOp.I32LeS, 0));
+      }
+    },
+    CmpKind.LeU => {
+      if wide {
+        g.code.push(instr(WOp.I64LeU, 0));
+      } else {
+        g.code.push(instr(WOp.I32LeU, 0));
+      }
+    },
+    CmpKind.GeS => {
+      if wide {
+        g.code.push(instr(WOp.I64GeS, 0));
+      } else {
+        g.code.push(instr(WOp.I32GeS, 0));
+      }
+    },
+    CmpKind.GeU => {
+      if wide {
+        g.code.push(instr(WOp.I64GeU, 0));
+      } else {
+        g.code.push(instr(WOp.I32GeU, 0));
+      }
+    },
     CmpKind.FEq => { g.code.push(instr(WOp.F64Eq, 0)); },
     CmpKind.FNe => { g.code.push(instr(WOp.F64Ne, 0)); },
     CmpKind.FLt => { g.code.push(instr(WOp.F64Lt, 0)); },
@@ -1870,7 +2095,21 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         return;
       }
       // the ordinary form: one lane per arg (scalar surface); an
-      // enum row arg pushes every slot local in order
+      // enum row arg pushes every slot local in order. An i64
+      // immediate arg takes the CALLEE's param lane (defect 45:
+      // every i64 immediate truncated through i32.const — the
+      // fold pass substitutes constants into call args, and the
+      // .hash() offset was the first to ride one)
+      // a forward callee's WFunc may not be materialized yet
+      // (generic clones lower after their callers) — fall back to
+      // the pre-fix i32 form for those
+      let fi2 = idx - g.m.imports.len() as i32;
+      let cparams = if fi2 >= 0 && fi2 < g.m.funcs.len() as i32 {
+        let cty = g.m.funcs.get(fi2).get().tyidx;
+        g.m.types.get(cty).get().params
+      } else {
+        Vec[ValT] { buf: [], n: 0 }
+      };
       let mut i = 0;      while i < args.len() {
         match args.get(i).get() {
           Val.Reg(r) => {
@@ -1882,7 +2121,12 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
             }
           },
           Val.I64(x) => {
-            g.code.push(instr(WOp.I32Const, x as u64));
+            if i < cparams.len()
+                && cparams.get(i).get() == ValT.I64 {
+              g.code.push(instr(WOp.I64Const, x as u64));
+            } else {
+              g.code.push(instr(WOp.I32Const, x as u64));
+            }
           },
           Val.F64v(x) => {
             g.code.push(instr(WOp.F64Const, 0));

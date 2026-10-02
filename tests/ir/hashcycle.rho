@@ -1,0 +1,13 @@
+// hashcycle.rho — the defined hash-cycle panic through the engine.
+// exit: 101
+// err: panic: hash cycle
+enum Next { End, More(L) }
+struct L { v: i32, next: Next }
+fn main() -> i32 {
+  let mut l1 = L { v: 1, next: Next.End };
+  let mut l2 = L { v: 1, next: Next.End };
+  l1.next = Next.More(l2);
+  l2.next = Next.More(l1);
+  printf("{}\n", l1.hash());
+  return 0;
+}

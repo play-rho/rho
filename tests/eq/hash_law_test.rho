@@ -1,15 +1,40 @@
 // spec: type-system §15 — equal data hashes equal (FNV-1a over the
-// normalized bytes); impl Eq retires the default hash
+// normalized bytes); impl Eq retires the default hash; sharing
+// never influences a hash (defect 46: the black-memo fold wrote
+// the state's run-id word, so shared substructure lost folds and
+// equal structures hashed apart)
 // exit: 0
-// out: true true
+// out: true true true true true
 struct K {
   a: i32,
   b: string,
 }
+struct Leaf { v: i64 }
+struct Node2 { a: Leaf, b: Leaf, n: i32 }
+struct N3 { a: Leaf, b: Leaf, c: Leaf, n: i32 }
 fn main() -> i32 {
   let k1 = K { a: 1, b: "x" };
   let k2 = K { a: 1, b: "x" };
   printf("{} ", k1.hash() == k2.hash());
-  printf("{}\n", 1.hash() == 1.hash());
+  printf("{} ", 1.hash() == 1.hash());
+  // the sharing law: one object referenced twice vs two equal
+  // objects hash identically
+  let sh = Leaf { v: 42 };
+  let t1 = Node2 { a: sh, b: sh, n: 1 };
+  let u1 = Leaf { v: 42 };
+  let u2 = Leaf { v: 42 };
+  let t3 = Node2 { a: u1, b: u2, n: 1 };
+  printf("{} ", t1 == t3 && t1.hash() == t3.hash());
+  // three-wide sharing against three fresh leaves
+  let sh3 = Leaf { v: 42 };
+  let ta = N3 { a: sh3, b: sh3, c: sh3, n: 1 };
+  let f1 = Leaf { v: 42 };
+  let f2 = Leaf { v: 42 };
+  let f3 = Leaf { v: 42 };
+  let tn = N3 { a: f1, b: f2, c: f3, n: 1 };
+  printf("{} ", ta.hash() == tn.hash());
+  // a shared node mixed with fresh ones
+  let tm1 = N3 { a: f1, b: sh3, c: sh3, n: 1 };
+  printf("{}\n", tm1.hash() == tn.hash());
   return 0;
 }

@@ -51,5 +51,20 @@ fn main() -> i32 {
   if l1 == l2 { acc = acc + 4; }
   if l1 == l3 { acc = acc + 40; }
   printf("acc={}\n", acc);
+  // the hash surface (H1.20 slice 5b): every kind boot-identical
+  printf("{} {} {} {} {} {} {} {} {} {}\n",
+         (5 as i32).hash(), (5 as i64).hash(), (5 as u8).hash(),
+         true.hash(), (2.5 as f64).hash(), (2.5 as f32).hash(),
+         "abc".hash(), i1.hash(), o1.hash(), m1.hash());
+  printf("{} {}\n", W { u: Op.U }.hash(),
+         W { u: Op.Add(9) }.hash());
+  printf("{} {}\n", (-0.0 as f64).hash(), (0.0 as f64).hash());
+  // the sharing law (defect 46's regression): equal structures
+  // hash identically whatever their sharing shape
+  printf("{} {} {}\n", t1.hash() == t2.hash(),
+         t1.hash() == Node2 { a: Inner { v: 42, s: "x" },
+                              b: Inner { v: 42, s: "x" },
+                              n: 1 }.hash(),
+         l1.hash() == l2.hash());
   return 0;
 }

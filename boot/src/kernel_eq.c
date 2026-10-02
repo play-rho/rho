@@ -615,7 +615,13 @@ static void build_h_push(KFn *f, KCtx *ctx, u32 scratch_fn, u32 find_fn,
     k(f, OP_CALL, h_i64_fn);
     loc(f, 7, VT_I64, 2);   // 6 belongs to stack-grow's scratch
     k(f, OP_LOCAL_SET, 7);
-    k_sa(f, K_OFF_HASH, ES_SP);
+    // defect 46: the store side dereferenced nothing — k_sa wrote
+    // the fold into the state block's +24 word (the run id),
+    // clobbering it; the load side was right. Every shared-
+    // substructure black-hit lost its fold AND corrupted later
+    // memo probes (stale stamps read empty). The frame pointer
+    // comes through the state load, exactly like the load side.
+    k_ld(f, K_OFF_HASH, ES_SP);
     k(f, OP_I32_CONST, 24); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 7); k(f, OP_I64_STORE, 0);
     k(f, OP_RETURN, 0);
