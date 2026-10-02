@@ -1,0 +1,170 @@
+// strings.rho — the H1.18 floor rows: the (ptr, len) pair value
+// model through the self pipeline — literals, params/rets, len,
+// content ==, concat (pairs and chains, literal folding), the
+// amortized append idiom at scale, the full printf/format
+// directive walk (widths, aligns, zero, bases, precision,
+// escapes), indexing, slicing (open ends), make (both forms),
+// element stores, slice literals, string struct fields —
+// behavior-identical through boot and self.
+fn greet(name: string) -> string {
+  return "hi, " + name + "!";
+}
+
+fn both(a: string, b: string) -> string {
+  return a + b;
+}
+
+fn first_len(s: string) -> i32 {
+  return len(s) as i32;
+}
+
+// the accumulator at scale: the loop idiom stays O(total) —
+// k.append writes in place when the binding's +1 is the only
+// reference and the tail fits the slack
+fn build(n: i32) -> string {
+  let mut s = "";
+  let mut i = 0;
+  while i < n {
+    s = s + "ab";
+    i = i + 1;
+  }
+  return s;
+}
+
+// the += twin of the idiom: same O(total) law, same fast path
+fn build2(n: i32) -> string {
+  let mut s = "";
+  let mut i = 0;
+  while i < n {
+    s += "ab";
+    i = i + 1;
+  }
+  return s;
+}
+
+fn sum_bytes(s: string) -> i32 {
+  let mut t = 0;
+  let mut i = 0;
+  while i < len(s) as i32 {
+    t = t + s[i] as i32;
+    i = i + 1;
+  }
+  return t;
+}
+
+struct Named {
+  tag: i32,
+  name: string,
+}
+
+fn Named.show(self) -> string {
+  return self.name + "#" + "t";
+}
+
+// out: hi, rho! 8
+// out: xy
+// out: abc
+// out: eq
+// out: ne
+// out: 8 0
+// out: 104 114 33
+// out: [rho] [hi] [!]
+// out: 3 1
+// out: 7 9 7
+// out: 0 4
+// out: 1 3 3
+// out: 120 97 98
+// out: 120 97 98
+// out: 80 121
+// out: 586
+// out: [      42]
+// out: [42      ]
+// out: [   42   ]
+// out: [00000042]
+// out: [ff] [FF] [377] [11111111]
+// out: [    ff]
+// out: true false 3.5
+// out: 4 3.1 3.142
+// out: 10.00
+// out: {} { }
+// out: [a-7-1.50] 8
+// out: -3.5 -0.5
+// out: 1 bob 3
+// out: alice alice#t
+// out: 30
+
+fn main() -> i32 {
+  // values: literals, params, rets, chains
+  let s = greet("rho");
+  printf("{} {}\n", s, len(s) as i64);
+  printf("{}\n", both("x", "y"));
+  printf("{}\n", "a" + "b" + "c");
+  // content equality
+  if s == "hi, rho!" {
+    printf("eq\n");
+  }
+  if s != both("hi, ", "rho!") {
+    printf("bad\n");
+  } else {
+    printf("ne\n");
+  }
+  // len through a fn boundary
+  printf("{} {}\n", first_len(s), first_len(""));
+  // indexing and slicing (open ends)
+  printf("{} {} {}\n", s[0], s[4], s[7]);
+  printf("[{}] [{}] [{}]\n", s[4..7], s[..2], s[7..]);
+  printf("{} {}\n", len(s[4..7]) as i64, len(s[7..]) as i64);
+  // make (both forms), element stores, slice literals
+  let mut a = make([]i32, 3, 7);
+  a[1] = 9;
+  printf("{} {} {}\n", a[0], a[1], a[2]);
+  let z = make([]i32, 4);
+  printf("{} {}\n", z[0], len(z) as i64);
+  let lit = [1, 2, 3];
+  printf("{} {} {}\n", lit[0], lit[2], len(lit) as i64);
+  // slices of enums ride the same row law
+  // (enum element duty pinned in tests/ir/enums.rho's family)
+  // the append idiom at scale (the O(total) law)
+  let big = build(60);
+  printf("{} {} {}\n", len(big) as i64, big[0], big[119]);
+  // the += shape: same law, plus a non-literal tail
+  let big2 = build2(60);
+  printf("{} {} {}\n", len(big2) as i64, big2[0], big2[119]);
+  let piece = "xy";
+  let mut acc = "";
+  let mut k = 0;
+  while k < 40 {
+    acc += piece;
+    k = k + 1;
+  }
+  printf("{} {}\n", len(acc) as i64, acc[79]);
+  printf("{}\n", sum_bytes("abc") + sum_bytes(big[0..3]));
+  // the format directive walk: widths, aligns, zero, bases,
+  // precision, escapes; format() as a value
+  printf("[{:>8}]\n", 42);
+  printf("[{:<8}]\n", 42);
+  printf("[{:^8}]\n", 42);
+  printf("[{:08}]\n", 42);
+  printf("[{:x}] [{:X}] [{:o}] [{:b}]\n", 255, 255, 255, 255);
+  printf("[{:>6x}]\n", 255);
+  printf("{} {} {}\n", true, false, 3.5);
+  printf("{:.0} {:.1} {:.3}\n", 3.5, 3.14159, 3.14159);
+  printf("{:.2}\n", 9.999);
+  printf("{{}} {{ }}\n");
+  let f = format("{}-{}-{:.2}", "a", 7, 1.5);
+  printf("[{}] {}\n", f, len(f) as i64);
+  // negative floats through the same walk
+  printf("{:.1} {}\n", -3.45, -0.5);
+  // string struct fields: read, write, churn (the walker law)
+  let mut n = Named { tag: 1, name: "bob" };
+  printf("{} {} {}\n", n.tag, n.name, len(n.name) as i64);
+  n.name = "alice";
+  printf("{} {}\n", n.name, n.show());
+  let mut i = 0;
+  while i < 25 {
+    n.name = n.name + "x";
+    i = i + 1;
+  }
+  printf("{}\n", len(n.name) as i64);
+  return 0;
+}

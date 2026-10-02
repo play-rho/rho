@@ -113,6 +113,9 @@ fn op_text(op: IrOp) -> string {
       return "enum_ctor [" + args_text(args) + "]"
              + format("{}", n as i64);
     },
+    IrOp.BufLit(s) => {
+      return "buf_lit \"" + s + "\"";
+    },
   }
   return "?";
 }

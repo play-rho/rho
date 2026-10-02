@@ -52,6 +52,10 @@ pub enum IrTy {
   Bool,
   Ref,
   EnumAs(u32),
+  // a counted-buffer pair (string or []T): (data_ptr, len) as two
+  // adjacent i32 registers — the same row discipline as enum rows,
+  // but managed: retain/release route to sretain/srelease (H1.18)
+  Buf2,
 }
 
 pub fn ty_name(t: IrTy) -> string {
@@ -71,6 +75,7 @@ pub fn ty_name(t: IrTy) -> string {
     IrTy.EnumAs(n) => {
       return "enum" + format("{}", n as i64);
     },
+    IrTy.Buf2 => { return "buf2"; },
   }
   return "?";
 }
@@ -187,6 +192,9 @@ pub enum IrOp {
   SlotGet(u32, Val, u32),
   SlotSet(u32, Val, Val, u32),
   EnumCtor(Vec[Val], u32),
+  // a pooled string literal: the dst pair receives (pool ptr,
+  // len) — the +1 rides sretain's pool guard (H1.18)
+  BufLit(string),
 }
 
 pub struct Inst {
@@ -258,6 +266,7 @@ pub fn lane_k(t: IrTy) -> u32 {
 pub fn lane_count(t: IrTy) -> u32 {
   match t {
     IrTy.EnumAs(n) => { return n; },
+    IrTy.Buf2 => { return 2; },
     _ => { return 1; },
   }
   return 1;
@@ -294,12 +303,18 @@ pub fn IrFunc.vreg(mut self, ty: IrTy) -> u32 {
 // lanes[k] — the base is returned and the whole row travels as ONE
 // value (params, block params, call args, rets)
 pub fn IrFunc.vregs_row(mut self, lanes: Vec[u32]) -> u32 {
+  return self.vregs_typed(IrTy.EnumAs(lanes.len() as u32), lanes);
+}
+
+// a row whose registers carry an explicit type (Buf2 pairs; the
+// lanes still ride reg_lanes)
+pub fn IrFunc.vregs_typed(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
   let n = lanes.len() as u32;
   let base = self.next_reg;
   let mut i: u32 = 0;
   while i < n {
     self.next_reg = self.next_reg + 1;
-    self.reg_tys.push(IrTy.EnumAs(n));
+    self.reg_tys.push(ty);
     self.reg_lanes.push(lanes.get(i as i32).get());
     i = i + 1;
   }
@@ -326,7 +341,7 @@ pub fn IrFunc.param(mut self, ty: IrTy) -> u32 {
 // append a parameter ROW (one IrParam carrying the base register;
 // the slot registers ride reg_lanes)
 pub fn IrFunc.param_row(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
-  let base = self.vregs_row(lanes);
+  let base = self.vregs_typed(ty, lanes);
   self.params.push(IrParam { reg: base, ty: ty });
   return base;
 }
@@ -358,7 +373,7 @@ pub fn IrFunc.block_param(mut self, id: u32, ty: IrTy) -> u32 {
 // append a block-parameter ROW (one IrParam carrying the base)
 pub fn IrFunc.block_param_row(mut self, id: u32, ty: IrTy,
                               lanes: Vec[u32]) -> u32 {
-  let base = self.vregs_row(lanes);
+  let base = self.vregs_typed(ty, lanes);
   self.blocks.get(id as i32).get().params.push(
     IrParam { reg: base, ty: ty });
   return base;

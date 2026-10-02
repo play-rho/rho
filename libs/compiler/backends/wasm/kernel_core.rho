@@ -76,6 +76,8 @@ use kernel_flt.build_bn_sub;
 use kernel_flt.build_bn_is_zero;
 use kernel_flt.build_fmt_f64_digits;
 use kernel_flt.build_print_f64;
+use kernel_flt.build_sprint_bits;
+use kernel_flt.build_sprint_f64_fix;
 use kernel_base.K_HEAP_BASE;
 use kernel_buf;
 use kernel_buf.build_buf_alloc;
@@ -1093,6 +1095,15 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   build_print_f64(mut f, ctx2, true);
   ids.sprint_f64 = k_emit(mut m, mut f, "k.sprint_f64");
 
+  // the format twins (H1.18): base rendering + fixed-point text
+  f = knew();
+  build_sprint_bits(mut f);
+  ids.sprint_bits = k_emit(mut m, mut f, "k.sprint_bits");
+
+  f = knew();
+  build_sprint_f64_fix(mut f, ctx2);
+  ids.sprint_f64_fix = k_emit(mut m, mut f, "k.sprint_f64_fix");
+
   // the std.io syscall tails (S1.1)
   f = knew();
   build_io_read(mut f, ctx2);
@@ -1126,6 +1137,8 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   names.push("sprint_i64"); idxs.push(ids.sprint_i64);
   names.push("sprint_u64"); idxs.push(ids.sprint_u64);
   names.push("sprint_f64"); idxs.push(ids.sprint_f64);
+  names.push("sprint_bits"); idxs.push(ids.sprint_bits);
+  names.push("sprint_f64_fix"); idxs.push(ids.sprint_f64_fix);
   names.push("strequal"); idxs.push(ids.strequal);
   names.push("strcat2"); idxs.push(ids.strcat2);
   names.push("append"); idxs.push(ids.append);

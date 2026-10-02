@@ -73,6 +73,8 @@ pub struct KIds {
   sprint_i64: i32,
   sprint_u64: i32,
   sprint_f64: i32,
+  sprint_bits: i32,
+  sprint_f64_fix: i32,
   bn_set64: i32,
   bn_shl: i32,
   bn_mul10: i32,
@@ -95,7 +97,8 @@ pub fn new_kids() -> KIds {
                 strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1,
                 slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1,
                 print_f64: -1, sprint_i64: -1, sprint_u64: -1,
-                sprint_f64: -1, bn_set64: -1, bn_shl: -1,
+                sprint_f64: -1, sprint_bits: -1, sprint_f64_fix: -1,
+                bn_set64: -1, bn_shl: -1,
                 bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1,
                 io_read: -1, io_write: -1, io_open: -1, io_close: -1,
                 sb_fill: -1, sb_zfill: -1, n: 0 };

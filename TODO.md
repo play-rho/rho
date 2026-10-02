@@ -1245,11 +1245,34 @@ Two 0.2.0 laws up front:
       expression, loop-carried reassignment — byte-identical
       stdout through boot and self. White-box 137/137; suites
       122/122; selftest 1654; gate green.
-- [ ] **H1.18** Emitter IV — slices & strings (B7.3 scope), same
+- [x] **H1.18** Emitter IV — slices & strings (B7.3 scope), same
       laws; format/accumulator battery in the floor, including the
-      loop-accumulate idiom `s = s + piece` at scale.
+      loop-accumulate idiom `s = s + piece` at scale. DONE
+      2026-10-02: the Buf2 row model (data ptr, len as two
+      adjacent i32 vregs, sretain/srelease managed) — literals in
+      the pool, params/rets/call args as multi-value rows,
+      len/index (bounds panic)/open-end slicing, `+` concat
+      (left-spine flattening, all-literal pool folding, the
+      pairwise k.strcat2 shape), content ==/!=, `[]T` make both
+      forms + slice literals + element stores, string struct
+      fields through the walker; the format directive walk
+      (widths, aligns, zero-pad, x/X/o/b bases, float precision,
+      {{ }} escapes, format() as a value) in kernel_flt
+      (sprint_bits/sprint_f64_fix). BOTH append shapes — `s = s +
+      piece` and `s += piece` — route through k.append (in-place
+      when heap-resident rc==1 with slack; the O(total) law
+      pinned at 60- and 40-iteration scale in the floor). Numeric
+      compound assignment (the S5 family) refuses with H1.19's
+      name. Floor: tests/ir/strings.rho (boot-identical; the
+      floor manifest grew). White-box 139/139; selftest 1654;
+      gate green.
 - [ ] **H1.19** Emitter V — closures, variadics, labels, TCO,
-      if/match as expressions (B7.4 scope), same laws.
+      if/match as expressions (B7.4 scope), same laws; plus the
+      S5 numeric compound-assign family (`+=` beyond buffers,
+      `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=` on
+      every lvalue shape — boot's load/op/store ladder with the
+      shift-amount mask; tests/lang/compound_test.rho +
+      tests/lang/labels_test.rho join the differential floor).
 - [ ] **H1.20** Emitter VI–VII — generics, trait dispatch, weak,
       statics, intrinsics (B7.5/B7.6 scope), same laws.
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
@@ -1324,6 +1347,31 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-02 (H1.18 DONE — slices & strings through the IR): the
+  (ptr, len) pair rides as ONE value — IrTy.Buf2, two adjacent
+  i32 vregs through vregs_typed, the same row discipline as enum
+  rows but MANAGED: every read retains (sretain's pool guard
+  makes literal ptrs free), every death releases. Literals park
+  in the pool (BufLit; all-literal + chains fold at lowering);
+  concat flattens the left spine (one block, half-again
+  headroom, one fill per piece) with the pairwise k.strcat2
+  shape; BOTH append statement shapes — `s = s + piece` AND `s +=
+  piece` — route through k.append (in-place when heap-resident,
+  rc==1, slack fits; O(total) pinned at scale in the floor).
+  len/index (bounds panic)/open-end slicing/make both forms/
+  slice literals/element stores/string struct fields (the
+  walker flag) all through boot's B7.3 laws. The format
+  directive walk landed in kernel_flt: widths, aligns,
+  zero-pad, x/X/o/b bases, float precision via sprint_f64_fix,
+  {{ }} escapes, format() as a value. Numeric compound assign
+  (S5 family) refuses naming H1.19; slice-typed STRUCT fields
+  refuse naming H1.20 (the walker waves — managed element
+  fields). The old "compound assignment is not the language"
+  placeholder was wrong against spec §5 — corrected. Floor:
+  tests/ir/strings.rho byte-identical boot vs self (the
+  manifest's 8th row). White-box 137 → 139 (the two append
+  shapes; the H1.19 refusal); selftest 1654; gate green.
 
 - 2026-10-02 (H1.17 DONE — enums & match through the IR; defects
   31/32/33): the row is the value. ELay shapes [tag, payload...]

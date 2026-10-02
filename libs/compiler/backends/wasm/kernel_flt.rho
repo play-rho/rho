@@ -1250,3 +1250,665 @@ pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
     k(mut f, WOp.Call, ctx.fmt_digits as u64);
   }
 }
+
+// ---- sprint_bits: an integer's bit pattern in base 2/8/16 (H1.18) -------------------------
+//
+// (bits: i64 zext, width: i32, base: i32, upper: i32) -> (ptr, len):
+// the two's-complement pattern of the DECLARED width rendered
+// unsigned, no prefix, no leading zeros (zero prints "0"). Digits
+// run backward from the top of the scratch buffer at 1792.
+
+pub fn build_sprint_bits(mut f: KFn) {
+  f.params.push(ValT.I64);
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I64);   // 4: v (masked)
+  f.locals.push(ValT.I32);   // 5: cursor
+  f.locals.push(ValT.I64);   // 6: digit
+
+  // v = (width == 64) ? bits : bits & ((1 << width) - 1) — the
+  // shift masks to 63, so width 64 takes the direct path
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Const, 64);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I64ExtendI32S, 0);
+  k(mut f, WOp.I64Shl, 0);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64Sub, 0);
+  k(mut f, WOp.I64And, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k_end(mut f);
+
+  k(mut f, WOp.I32Const, 1792);
+  k(mut f, WOp.LocalSet, 5);
+
+  // zero -> "0"; else digits backward until v drains
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I64Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 48);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.Else, 0);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64ExtendI32U, 0);
+  k(mut f, WOp.I64RemU, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64ExtendI32U, 0);
+  k(mut f, WOp.I64DivU, 0);
+  k(mut f, WOp.LocalSet, 4);
+  // '0'+d  vs  (upper?'A':'a')+d-10, picked by d < 10
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.I32Const, 48);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.I32Const, 10);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Const, 65);
+  k(mut f, WOp.I32Const, 97);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.Select, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.I32Const, 10);
+  k(mut f, WOp.I32LtU, 0);
+  k(mut f, WOp.Select, 0);
+  k(mut f, WOp.I32Store8, 0);
+  // continue while v has digits left (the back edge; falling
+  // through the loop end exits)
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64Ne, 0);
+  k(mut f, WOp.BrIf, 0);
+  ebl(mut f);
+  k_end(mut f);
+
+  // (cursor, top - cursor)
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Const, 1792);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Sub, 0);
+}
+
+// ---- sprint_f64_fix: fixed-point text with a precision (H1.18) ----------------------------
+//
+// (v: f64, prec: i32) -> (ptr, len): exactly prec fractional
+// digits, rounded half-even on the value's EXACT decimal
+// expansion — the R/S long-division machinery extended past the
+// significant window: the kept window (integer digits then prec
+// fractional digits, zeros where the exact digits ran out) plus
+// one guard digit decides the round; a full-window 9 chain
+// carries into a leading '1'. prec 0 prints no point; inf/nan
+// print as-is; -0.0 keeps its sign. The laid-out text digits sit
+// at K_FLT_A (= K_FLT_DIG + 2048).
+
+pub const K_FLT_A = 6464;
+
+fn fx_put(mut f: KFn, ch: u64) {
+  // mem[c] = ch; c++   (cursor = local 18)
+  k(mut f, WOp.LocalGet, 18);
+  k(mut f, WOp.I32Const, ch);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.LocalGet, 18);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 18);
+}
+
+pub fn build_sprint_f64_fix(mut f: KFn, ctx: KCtx) {
+  f.params.push(ValT.F64);
+  f.params.push(ValT.I32);
+  f.results.push(ValT.I32);
+  f.results.push(ValT.I32);
+  f.locals.push(ValT.I64);   // 2: bits
+  f.locals.push(ValT.I64);   // 3: m (odd mantissa)
+  f.locals.push(ValT.I64);   // 4: E (binary exponent)
+  f.locals.push(ValT.I64);   // 5: X (integer-digit count)
+  f.locals.push(ValT.I32);   // 6: i
+  f.locals.push(ValT.I32);   // 7: d
+  f.locals.push(ValT.I32);   // 8: n (significant digits stored)
+  f.locals.push(ValT.I32);   // 9: sign
+  f.locals.push(ValT.I32);   // 10: round_up
+  f.locals.push(ValT.I32);   // 11: idx (guard digit index)
+  f.locals.push(ValT.I32);   // 12: expf
+  f.locals.push(ValT.I32);   // 13: needed
+  f.locals.push(ValT.I32);   // 14: guard
+  f.locals.push(ValT.I32);   // 15: intc (text integer digits)
+  f.locals.push(ValT.I32);   // 16: total (intc + prec)
+  f.locals.push(ValT.I32);   // 17: carry
+  f.locals.push(ValT.I32);   // 18: c (render cursor)
+  f.locals.push(ValT.I32);   // 19: t (fill index)
+  f.locals.push(ValT.I32);   // 20: j (carry walk)
+
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I64ReinterpretF64, 0);
+  k(mut f, WOp.LocalSet, 2);
+  // specials: exponent all ones -> nan / inf (prec ignored)
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 9218868437227405312);
+  k(mut f, WOp.I64And, 0);
+  k(mut f, WOp.I64Const, 9218868437227405312);
+  k(mut f, WOp.I64Eq, 0);
+  k_v(mut f, WOp.If);
+  // frac != 0 -> "nan"
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 4503599627370495);
+  k(mut f, WOp.I64And, 0);
+  k(mut f, WOp.I64Eqz, 0);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.I32Const, 110);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1281);
+  k(mut f, WOp.I32Const, 97);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1282);
+  k(mut f, WOp.I32Const, 110);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.I32Const, 3);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  // inf: sign at 1280, text at 1281..1283
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64LtS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.I32Const, 45);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  k(mut f, WOp.I32Const, 1281);
+  k(mut f, WOp.I32Const, 105);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1282);
+  k(mut f, WOp.I32Const, 110);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1283);
+  k(mut f, WOp.I32Const, 102);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.I32Const, 1281);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64LtS, 0);
+  k(mut f, WOp.Select, 0);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Const, 3);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64LtS, 0);
+  k(mut f, WOp.Select, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  // zero -> [-]0[.000...] (the sign of -0.0 kept)
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 9223372036854775807);
+  k(mut f, WOp.I64And, 0);
+  k(mut f, WOp.I64Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.LocalSet, 18);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64LtS, 0);
+  k_v(mut f, WOp.If);
+  fx_put(mut f, 45);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  fx_put(mut f, 48);
+  k(mut f, WOp.LocalGet, 1);
+  k_v(mut f, WOp.If);
+  fx_put(mut f, 46);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 6);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  fx_put(mut f, 48);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.LocalGet, 18);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  // decompose: sign, m, E (the print_f64 shape)
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64LtS, 0);
+  k(mut f, WOp.LocalSet, 9);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 4503599627370495);
+  k(mut f, WOp.I64And, 0);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 52);
+  k(mut f, WOp.I64ShrU, 0);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.I32Const, 2047);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, 12);
+  k(mut f, WOp.LocalGet, 12);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I64Const, 18446744073709550542);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I64Const, 4503599627370496);
+  k(mut f, WOp.I64Or, 0);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.LocalGet, 12);
+  k(mut f, WOp.I64ExtendI32S, 0);
+  k(mut f, WOp.I64Const, 1075);
+  k(mut f, WOp.I64Sub, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k_end(mut f);
+  // normalize m odd
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64And, 0);
+  k(mut f, WOp.I64Eqz, 0);
+  k(mut f, WOp.I32Eqz, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64ShrU, 0);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64Add, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  // R, S
+  k(mut f, WOp.I32Const, K_FLT_R as u64);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.Call, ctx.bn_set64 as u64);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64GeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, K_FLT_R as u64);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.Call, ctx.bn_shl as u64);
+  k(mut f, WOp.I32Const, K_FLT_S as u64);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.Call, ctx.bn_set64 as u64);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.I32Const, K_FLT_R as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.Call, ctx.bn_shl as u64);
+  k(mut f, WOp.I32Const, K_FLT_S as u64);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.Call, ctx.bn_set64 as u64);
+  k(mut f, WOp.I32Const, K_FLT_S as u64);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I64Sub, 0);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.Call, ctx.bn_shl as u64);
+  k_end(mut f);
+  // X scaling: while R >= S: S×=10, X++
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.LocalSet, 5);
+  bl(mut f);
+  k(mut f, WOp.I32Const, K_FLT_R as u64);
+  k(mut f, WOp.I32Const, K_FLT_S as u64);
+  k(mut f, WOp.Call, ctx.bn_cmp as u64);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32LtS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.I32Const, K_FLT_S as u64);
+  k(mut f, WOp.Call, ctx.bn_mul10 as u64);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64Add, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  // skip leading zero fractional digits (X counts them down)
+  bl(mut f);
+  kf_next_dig(mut f, ctx);
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I64Const, 1);
+  k(mut f, WOp.I64Sub, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  // dig[0] = first significant digit; n = 1 (constant index 0 —
+  // the local-indexed helper would read a value as the position)
+  k(mut f, WOp.I32Const, K_FLT_DIG as u64);
+  k(mut f, WOp.LocalGet, 7);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.LocalSet, 8);
+  // needed = (i32)X + prec + 1 — digits through the guard
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 13);
+  // if needed >= 2: dig[1..needed) (a drained R yields zeros)
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I32Const, 2);
+  k(mut f, WOp.I32GeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.LocalSet, 6);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  kf_next_dig(mut f, ctx);
+  kf_store_dig_l(mut f, 6, 7);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.LocalSet, 8);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  // idx = (i32)X + prec (the guard digit's index)
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 11);
+  // guard = (0 <= idx < n) ? dig[idx] : 0
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 14);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I32LtS, 0);
+  k(mut f, WOp.I32And, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, K_FLT_DIG as u64);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.LocalSet, 14);
+  k_end(mut f);
+  // round_up: g > 5, or g == 5 with a nonzero remainder or an
+  // odd last kept digit (half-even)
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 10);
+  k(mut f, WOp.LocalGet, 14);
+  k(mut f, WOp.I32Const, 5);
+  k(mut f, WOp.I32GtS, 0);
+  k(mut f, WOp.LocalGet, 14);
+  k(mut f, WOp.I32Const, 5);
+  k(mut f, WOp.I32Eq, 0);
+  k(mut f, WOp.I32Or, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 14);
+  k(mut f, WOp.I32Const, 5);
+  k(mut f, WOp.I32GtS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.LocalSet, 10);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.I32Const, K_FLT_R as u64);
+  k(mut f, WOp.Call, ctx.bn_is_zero as u64);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.LocalSet, 10);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32GeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, K_FLT_DIG as u64);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalSet, 10);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  k_end(mut f);
+  k_end(mut f);
+  k_end(mut f);
+  // intc = max(X, 1); total = intc + prec
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.LocalSet, 15);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64GtS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.LocalSet, 15);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 15);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 16);
+  // A[k] = dig[t], t = (i32)X - intc + k, zeros outside [0, n)
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 6);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 16);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.LocalGet, 15);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 19);
+  k(mut f, WOp.LocalGet, 19);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.LocalGet, 19);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I32LtS, 0);
+  k(mut f, WOp.I32And, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, K_FLT_A as u64);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, K_FLT_DIG as u64);
+  k(mut f, WOp.LocalGet, 19);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.I32Const, K_FLT_A as u64);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Store8, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  // the round-up carry walk: A[j]==9 zeroes and walks left; a
+  // non-9 bumps; past the front a '1' grows the integer part
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 17);
+  k(mut f, WOp.LocalGet, 10);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 16);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 20);
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.I32Const, K_FLT_A as u64);
+  k(mut f, WOp.LocalGet, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I32Const, 9);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, K_FLT_A as u64);
+  k(mut f, WOp.LocalGet, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.LocalGet, 20);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 20);
+  k(mut f, WOp.LocalGet, 20);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32LtS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.LocalSet, 17);
+  k(mut f, WOp.Br, 3);
+  k_end(mut f);
+  k(mut f, WOp.Br, 1);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.I32Const, K_FLT_A as u64);
+  k(mut f, WOp.LocalGet, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, K_FLT_A as u64);
+  k(mut f, WOp.LocalGet, 20);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store8, 0);
+  k_end(mut f);
+  k_end(mut f);
+  k_end(mut f);
+  k_end(mut f);
+  // render: [-][carry '1'] intc digits [. prec digits]
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.LocalSet, 18);
+  k(mut f, WOp.LocalGet, 9);
+  k_v(mut f, WOp.If);
+  fx_put(mut f, 45);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 17);
+  k_v(mut f, WOp.If);
+  fx_put(mut f, 49);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 6);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 15);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 18);
+  k(mut f, WOp.I32Const, K_FLT_A as u64);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I32Const, 48);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.LocalGet, 18);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 18);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  k(mut f, WOp.LocalGet, 1);
+  k_v(mut f, WOp.If);
+  fx_put(mut f, 46);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 6);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 18);
+  k(mut f, WOp.I32Const, K_FLT_A as u64);
+  k(mut f, WOp.LocalGet, 15);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.I32Const, 48);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.LocalGet, 18);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 18);
+  k(mut f, WOp.LocalGet, 6);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 6);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  k(mut f, WOp.Else, 0);
+  k_end(mut f);
+  // (start, len)
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.LocalGet, 18);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.I32Sub, 0);
+}

@@ -256,6 +256,15 @@ fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
         code.push(instr(WOp.I32Load, 0));
         code.push(instr(WOp.Call, g.ids.release as u64));
       },
+      Ty.Str => {
+        // a buffer field: the data pointer's +1 dies with the
+        // block (pool pointers ride the guard)
+        code.push(instr(WOp.LocalGet, 0));
+        code.push(instr(WOp.I32Const, off as u64));
+        code.push(instr(WOp.I32Add, 0));
+        code.push(instr(WOp.I32Load, 0));
+        code.push(instr(WOp.Call, g.ids.srelease as u64));
+      },
       _ => {},
     }
     fi = fi + 1;
@@ -625,7 +634,10 @@ fn gen_inst(mut g: Gen, ins: Inst) {
           g.code.push(instr(WOp.F64Mul, 0));
         },
         ValT.F32 => {
-          g.err = "irgen: f32 negation rides the float battery";
+          g.code.push(instr(WOp.F32Const, 0));
+          g.code.get(g.code.len() - 1).get().fimm = 0.0;
+          load_val(mut g, v, t);
+          g.code.push(instr(WOp.F32Sub, 0));
         },
         _ => {
           // 0 - x with the zero pushed first
@@ -663,13 +675,28 @@ fn gen_inst(mut g: Gen, ins: Inst) {
       gen_call(mut g, name, args, ins.dst);
     },
     IrOp.Load(t, addr, off) => {
-      // runtime address, static offset (the natural alignment)
+      // runtime address, static offset; narrow lanes load their
+      // width (i8 re-signs from the unsigned byte)
       load_val(mut g, addr, t);
-      match lane_of(t) {
-        ValT.I64 => { g.code.push(instr(WOp.I64Load, off as u64)); },
-        ValT.F32 => { g.code.push(instr(WOp.F32Load, off as u64)); },
-        ValT.F64 => { g.code.push(instr(WOp.F64Load, off as u64)); },
-        _ => { g.code.push(instr(WOp.I32Load, off as u64)); },
+      match t {
+        IrTy.U8 => { g.code.push(instr(WOp.I32Load8U, off as u64)); },
+        IrTy.I8 => {
+          g.code.push(instr(WOp.I32Load8U, off as u64));
+          g.code.push(instr(WOp.I32Const, 24));
+          g.code.push(instr(WOp.I32Shl, 0));
+          g.code.push(instr(WOp.I32Const, 24));
+          g.code.push(instr(WOp.I32ShrS, 0));
+        },
+        IrTy.U16 => { g.code.push(instr(WOp.I32Load16U, off as u64)); },
+        IrTy.I16 => { g.code.push(instr(WOp.I32Load16S, off as u64)); },
+        _ => {
+          match lane_of(t) {
+            ValT.I64 => { g.code.push(instr(WOp.I64Load, off as u64)); },
+            ValT.F32 => { g.code.push(instr(WOp.F32Load, off as u64)); },
+            ValT.F64 => { g.code.push(instr(WOp.F64Load, off as u64)); },
+            _ => { g.code.push(instr(WOp.I32Load, off as u64)); },
+          }
+        },
       }
       let dli = g.locs.get(ins.dst as i32).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
@@ -677,24 +704,76 @@ fn gen_inst(mut g: Gen, ins: Inst) {
     IrOp.Store(t, addr, v, off) => {
       load_val(mut g, addr, t);
       load_val(mut g, v, t);
-      match lane_of(t) {
-        ValT.I64 => { g.code.push(instr(WOp.I64Store, off as u64)); },
-        ValT.F32 => { g.code.push(instr(WOp.F32Store, off as u64)); },
-        ValT.F64 => { g.code.push(instr(WOp.F64Store, off as u64)); },
-        _ => { g.code.push(instr(WOp.I32Store, off as u64)); },
+      match t {
+        IrTy.U8 => { g.code.push(instr(WOp.I32Store8, off as u64)); },
+        IrTy.I8 => { g.code.push(instr(WOp.I32Store8, off as u64)); },
+        IrTy.U16 => { g.code.push(instr(WOp.I32Store16, off as u64)); },
+        IrTy.I16 => { g.code.push(instr(WOp.I32Store16, off as u64)); },
+        _ => {
+          match lane_of(t) {
+            ValT.I64 => { g.code.push(instr(WOp.I64Store, off as u64)); },
+            ValT.F32 => { g.code.push(instr(WOp.F32Store, off as u64)); },
+            ValT.F64 => { g.code.push(instr(WOp.F64Store, off as u64)); },
+            _ => { g.code.push(instr(WOp.I32Store, off as u64)); },
+          }
+        },
       }
     },
     IrOp.Retain(v) => {
-      // k.retain(p) -> p: the count bumps, the reference flows on
-      load_val(mut g, v, IrTy.Ref);
-      g.code.push(instr(WOp.Call, g.ids.retain as u64));
-      let dli = g.locs.get(ins.dst as i32).get();
-      g.code.push(instr(WOp.LocalSet, dli as u64));
+      // k.retain(p) -> p; a BUF operand retains its data ptr
+      // (k.sretain — pool literals ride the pool guard) and the
+      // dst pair also receives the length lane
+      let buf_op = match v {
+        Val.Reg(r4) => { g.f.ty_of(r4) == IrTy.Buf2 },
+        _ => { false },
+      };
+      if buf_op {
+        let mut r4b: u32 = 0;
+        match v {
+          Val.Reg(x) => { r4b = x; },
+          _ => { r4b = 0; },
+        }
+        let pli = g.locs.get(r4b as i32).get();
+        g.code.push(instr(WOp.LocalGet, pli as u64));
+        g.code.push(instr(WOp.Call, g.ids.sretain as u64));
+        let d0 = g.locs.get(ins.dst as i32).get();
+        g.code.push(instr(WOp.LocalSet, d0 as u64));
+        let lli = g.locs.get((r4b + 1) as i32).get();
+        g.code.push(instr(WOp.LocalGet, lli as u64));
+        let d1 = g.locs.get((ins.dst + 1) as i32).get();
+        g.code.push(instr(WOp.LocalSet, d1 as u64));
+      } else {
+        load_val(mut g, v, IrTy.Ref);
+        g.code.push(instr(WOp.Call, g.ids.retain as u64));
+        let dli = g.locs.get(ins.dst as i32).get();
+        g.code.push(instr(WOp.LocalSet, dli as u64));
+      }
     },
     IrOp.Release(v) => {
       // k.release(p): void — rc drops, the walker frees at 0
+      // (buffers: k.srelease on the data ptr)
+      let kid2 = match v {
+        Val.Reg(r5) => {
+          if g.f.ty_of(r5) == IrTy.Buf2 {
+            g.ids.srelease
+          } else {
+            g.ids.release
+          }
+        },
+        _ => { g.ids.release },
+      };
       load_val(mut g, v, IrTy.Ref);
-      g.code.push(instr(WOp.Call, g.ids.release as u64));
+      g.code.push(instr(WOp.Call, kid2 as u64));
+    },
+    IrOp.BufLit(s) => {
+      // a pooled literal: (pool ptr, len) into the dst pair
+      let off = pool_str(mut g, s);
+      let li0 = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.I32Const, off as u64));
+      g.code.push(instr(WOp.LocalSet, li0 as u64));
+      let li1 = g.locs.get((ins.dst + 1) as i32).get();
+      g.code.push(instr(WOp.I32Const, len(s) as u64));
+      g.code.push(instr(WOp.LocalSet, li1 as u64));
     },
     IrOp.TagOf(v) => {
       // the tag rides the row's FIRST register

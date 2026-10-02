@@ -189,7 +189,7 @@ fn try_fold(op: IrOp, dst_ty: IrTy) -> Result[Option[Val], string] {
         },
         BinKind.DivS => {
           if y == 0 {
-            return Result.Err("integer divide by zero");
+            return Result.Err("division by zero");
           }
           // MIN / -1 is law-ambiguous across runtimes — never fold
           if y == -1 && wrap_bits(x, dst_ty) == min_of(dst_ty) {
@@ -202,7 +202,7 @@ fn try_fold(op: IrOp, dst_ty: IrTy) -> Result[Option[Val], string] {
       // unsigned family (DivU/RemU) and RemS share the zero check
       if y == 0 {
         if k == BinKind.DivU || k == BinKind.RemU || k == BinKind.RemS {
-          return Result.Err("integer divide by zero");
+          return Result.Err("division by zero");
         }
       }
       if k == BinKind.DivU {
@@ -277,6 +277,14 @@ fn try_fold(op: IrOp, dst_ty: IrTy) -> Result[Option[Val], string] {
       return Result.Ok(Option.None);
     },
     IrOp.Neg(v) => {
+      // a float immediate negates in its own domain (bit-exact for
+      // -0.0; NaN sign flips like the emitter's 0-x)
+      match v {
+        Val.F64v(x) => {
+          return Result.Ok(Option.Some(Val.F64v(0.0 - x)));
+        },
+        _ => {},
+      }
       return Result.Ok(Option.Some(Val.I64(wrap_bits(0 - imm_i64(v), dst_ty))));
     },
     IrOp.Not(v) => {
@@ -377,6 +385,9 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
         i = i + 1;
       }
       return IrOp.EnumCtor(out, n);
+    },
+    IrOp.BufLit(s) => {
+      return IrOp.BufLit(s);
     },
     IrOp.Release(v) => {
       return IrOp.Release(subst_val(v, sub));
@@ -532,7 +543,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
                 || k == BinKind.RemS || k == BinKind.RemU {
               trapped = true;
               nf.blocks.get(bi).get().insts = kept;
-              nf.blocks.get(bi).get().term = Term.Trap("integer divide by zero");
+              nf.blocks.get(bi).get().term = Term.Trap("division by zero");
               ii = b.insts.len();
             }
           }
@@ -645,6 +656,7 @@ fn op_uses(op: IrOp, r: u32) -> bool {
       return val_uses(row, r) || val_uses(v, r);
     },
     IrOp.EnumCtor(args, n) => { return vals_use(args, r); },
+    IrOp.BufLit(s) => { let s2 = s; return false; },
     _ => { return false; },
   }
   return false;
