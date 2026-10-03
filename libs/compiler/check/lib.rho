@@ -5,6 +5,34 @@
 // and the ? channel. The symbol layer (tables, prelude, ladder)
 // lives in the interior syms.rho base.
 use syms;
+use tyutil;
+use tyutil.ty_is_int;
+use tyutil.ty_is_float;
+use tyutil.int_fits;
+use tyutil.float_fits;
+use tyutil.ty_is_err;
+use tyutil.ty_zero_safe;
+use tyutil.is_comparison;
+use tyutil.targs_same;
+use tyutil.targs_key;
+use tyutil.wrap_i64;
+use tyutil.wrap_u64;
+use tyutil.want_ty;
+use tyutil.ty_gsub;
+use tyutil.ty_self_subst;
+use tyutil.pt_is_var;
+use tyutil.var_name;
+use tyutil.fn_ret_of_subst;
+use tyutil.fn_ret_of;
+use tyutil.is_handle;
+use tyutil.ty_gparamize;
+pub use tyutil.ty_is_int;
+pub use tyutil.ty_is_float;
+pub use tyutil.int_fits;
+pub use tyutil.float_fits;
+pub use tyutil.ty_gsub;
+pub use tyutil.targs_key;
+pub use tyutil.ty_gparamize;
 use syms.Ck;
 use syms.GInst;
 use syms.StaticSym;
@@ -475,72 +503,6 @@ fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
   ck.locals.push(Local { name: name, ty: t, is_mut: mutable });
 }
 
-// ---- the fit law ------------------------------------------------------------------------
-
-pub fn ty_is_int(t: Ty) -> bool {
-  return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32)
-         || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16)
-         || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
-}
-
-pub fn ty_is_float(t: Ty) -> bool {
-  return same(t, Ty.F32) || same(t, Ty.F64);
-}
-
-pub fn int_fits(t: Ty, v: u64, negated: bool) -> bool {
-  if negated {
-    // the MIN envelope: the negated literal fits one power up
-    if same(t, Ty.I8) { return v <= 128; }
-    if same(t, Ty.I16) { return v <= 32768; }
-    if same(t, Ty.I32) { return v <= 2147483648; }
-    if same(t, Ty.I64) { return v <= 9223372036854775808; }
-    return false;
-  }
-  if same(t, Ty.I8) { return v <= 127; }
-  if same(t, Ty.I16) { return v <= 32767; }
-  if same(t, Ty.I32) { return v <= 2147483647; }
-  if same(t, Ty.I64) { return true; }
-  if same(t, Ty.U8) { return v <= 255; }
-  if same(t, Ty.U16) { return v <= 65535; }
-  if same(t, Ty.U32) { return v <= 4294967295; }
-  if same(t, Ty.U64) { return true; }
-  if same(t, Ty.Usize) { return true; }
-  return false;
-}
-
-pub fn float_fits(t: Ty, v: f64) -> bool {
-  if same(t, Ty.F64) { return true; }
-  if same(t, Ty.F32) {
-    return v == 0.0 || (v >= -3.4028234663852886e38 && v <= 3.4028234663852886e38);
-  }
-  return false;
-}
-
-fn ty_is_err(t: Ty) -> bool {
-  return same(t, Ty.Err);
-}
-
-// the zero-safe kinds (spec §1.3): scalars and bools read zero;
-// struct references, strings, slices, weak views, fn values, and
-// enums whose first variant is not zero-safe must be initialized
-fn ty_zero_safe(t: Ty) -> bool {
-  match t {
-    Ty.Unit => { return true; },
-    Ty.Err => { return true; },
-    Ty.Bool => { return true; },
-    Ty.Str => { return false; },
-    Ty.Slice(els) => { return false; },
-    Ty.Weak(els) => { return false; },
-    Ty.Fn(ps, rs) => { return false; },
-    Ty.App(name, args) => { return false; },
-    _ => { return true; },
-  }
-}
-
-fn is_comparison(op: string) -> bool {
-  return op == "==" || op == "!=" || op == "<" || op == "<="
-         || op == ">" || op == ">=";
-}
 
 // ---- the expression typer (slice 1) ------------------------------------------------------
 
@@ -1357,37 +1319,7 @@ pub fn home_of_fn(ck: Ck, f: Node) -> Module {
   return ck.g.root;
 }
 
-// ---- generics (H1.20 — monomorphization) ----------------------------------------------
 
-// do two type-argument lists agree slotwise?
-fn targs_same(a: []Ty, b: []Ty) -> bool {
-  if len(a) != len(b) {
-    return false;
-  }
-  let mut i = 0;
-  while i < len(a) as i32 {
-    if !same(a[i], b[i]) {
-      return false;
-    }
-    i = i + 1;
-  }
-  return true;
-}
-
-// the instance suffix of a type-argument list (the deterministic
-// clone-name discriminator)
-pub fn targs_key(args: []Ty) -> string {
-  let mut s = "";
-  let mut i = 0;
-  while i < len(args) as i32 {
-    if i > 0 {
-      s = s + ",";
-    }
-    s = s + render(args[i]);
-    i = i + 1;
-  }
-  return s;
-}
 
 // Find or create the monomorphized instantiation of `f` at `targs`
 // (creation order is the driver's lowering order; the dedupe also
@@ -1622,41 +1554,6 @@ fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> bool 
 }
 
 
-// ---- comptime (H1.10 — B5.1) -------------------------------------------------------------
-//
-// Const evaluation (CVal lives in syms with Ck): literals,
-// cross-const references (cycles and non-comptime initializers
-// refuse), wrapping arithmetic at the consumer width,
-// as-truncations, string content ==. Root consts take --set
-// overrides (range-checked); a comptime-bool condition prunes its
-// dead branch BEFORE checking (its errors vanish).
-
-// wrap a signed value into the width
-fn wrap_i64(v: i64, t: Ty) -> i64 {
-  if same(t, Ty.I8) {
-    return ((v + 128) % 256 + 256) % 256 - 128;
-  }
-  if same(t, Ty.I16) {
-    return ((v + 32768) % 65536 + 65536) % 65536 - 32768;
-  }
-  if same(t, Ty.I32) {
-    return ((v + 2147483648) % 4294967296 + 4294967296) % 4294967296 - 2147483648;
-  }
-  return v;
-}
-
-fn wrap_u64(v: u64, t: Ty) -> u64 {
-  if same(t, Ty.U8) {
-    return v % 256;
-  }
-  if same(t, Ty.U16) {
-    return v % 65536;
-  }
-  if same(t, Ty.U32) {
-    return v % 4294967296;
-  }
-  return v;
-}
 
 // evaluate a comptime expression; Err when it is not comptime
 pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
@@ -1862,12 +1759,6 @@ fn eval_ubin(op: string, a: u64, b: u64, want: Option[Ty]) -> CVal {
   return CVal.VU(0);
 }
 
-fn want_ty(w: Option[Ty]) -> Ty {
-  match w {
-    Option.Some(t) => { return t; },
-    Option.None => { return Ty.I64; },
-  }
-}
 
 // fold one module's consts into ck.consts (order-independent via
 // the visiting set: cycles refuse, not-comptime refuses)
@@ -2237,140 +2128,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   }
 }
 
-// a substitution table over every type position: variables by
-// name, bare Apps by name (the tree rides generic params as
-// App('T',[])), SelfT through the same table when "Self" rides
-// it — the mono clone's engine, mirroring boot's ck_subst_ty
-pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
-  match t {
-    Ty.Var(n) => {
-      let mut i = 0;
-      while i < names.len() {
-        if names.get(i).get() == n {
-          if i < len(tys) as i32 {
-            return tys[i];
-          }
-          return t;
-        }
-        i = i + 1;
-      }
-      return t;
-    },
-    Ty.SelfT => {
-      let mut i = 0;
-      while i < names.len() {
-        if names.get(i).get() == "Self" {
-          if i < len(tys) as i32 {
-            return tys[i];
-          }
-        }
-        i = i + 1;
-      }
-      return t;
-    },
-    // a BARE name rides App(name, []) in the tree: a generic
-    // parameter shadows any same-named type (ty_gparamize's law).
-    // The walk recurses gsub-aware at EVERY level — a nested bare
-    // App (buf: []T inside Vec[T], Option[T] in a return) rides
-    // here too
-    Ty.App(name, args) => {
-      if len(args) == 0 {
-        let mut i = 0;
-        while i < names.len() {
-          if names.get(i).get() == name {
-            if i < len(tys) as i32 {
-              return tys[i];
-            }
-            return t;
-          }
-          i = i + 1;
-        }
-        return t;
-      }
-      let mut out = make([]Ty, len(args), Ty.Err);
-      let mut k = 0;
-      while k < len(args) as i32 {
-        out[k] = ty_gsub(args[k], names, tys);
-        k = k + 1;
-      }
-      return Ty.App(name, out);
-    },
-    Ty.Slice(els) => {
-      if len(els) > 0 {
-        return Ty.Slice(make([]Ty, 1, ty_gsub(els[0], names, tys)));
-      }
-      return t;
-    },
-    Ty.Weak(els) => {
-      if len(els) > 0 {
-        return Ty.Weak(make([]Ty, 1, ty_gsub(els[0], names, tys)));
-      }
-      return t;
-    },
-    Ty.Fn(ps, rs) => {
-      let mut pos = make([]Ty, len(ps), Ty.Err);
-      let mut i = 0;
-      while i < len(ps) as i32 {
-        pos[i] = ty_gsub(ps[i], names, tys);
-        i = i + 1;
-      }
-      let mut outs = make([]Ty, len(rs), Ty.Err);
-      let mut j = 0;
-      while j < len(rs) as i32 {
-        outs[j] = ty_gsub(rs[j], names, tys);
-        j = j + 1;
-      }
-      return Ty.Fn(pos, outs);
-    },
-    _ => { return t; },
-  }
-  return t;
-}
 
-// Self binds away over a type: every SelfT position takes the
-// receiver instance, the rest of the tree rebuilds around it
-fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {
-  match t {
-    Ty.SelfT => { return self_ty; },
-    Ty.Slice(els) => {
-      if len(els) > 0 {
-        return Ty.Slice(make([]Ty, 1, ty_self_subst(els[0], self_ty)));
-      }
-      return t;
-    },
-    Ty.Weak(els) => {
-      if len(els) > 0 {
-        return Ty.Weak(make([]Ty, 1, ty_self_subst(els[0], self_ty)));
-      }
-      return t;
-    },
-    Ty.App(name, args) => {
-      let mut out = make([]Ty, len(args), Ty.Err);
-      let mut i = 0;
-      while i < len(args) as i32 {
-        out[i] = ty_self_subst(args[i], self_ty);
-        i = i + 1;
-      }
-      return Ty.App(name, out);
-    },
-    Ty.Fn(ps, rs) => {
-      let mut pos = make([]Ty, len(ps), Ty.Err);
-      let mut i = 0;
-      while i < len(ps) as i32 {
-        pos[i] = ty_self_subst(ps[i], self_ty);
-        i = i + 1;
-      }
-      let mut ros = make([]Ty, len(rs), Ty.Err);
-      let mut j = 0;
-      while j < len(rs) as i32 {
-        ros[j] = ty_self_subst(rs[j], self_ty);
-        j = j + 1;
-      }
-      return Ty.Fn(pos, ros);
-    },
-    _ => { return t; },
-  }
-}
 
 // a body's deep clone with Self bound away (the trait-default
 // path's shape): every node fresh, every type position substituted
@@ -3389,20 +3147,6 @@ fn collect_variant_names(pat: Node, mut seen: Vec[string]) {
   }
 }
 
-// the mut view law (§14): stores go through handles (struct
-// references, slices, strings) — a plain rebinding or a store
-// rooted at a LOCAL needs that binding declared mut
-fn is_handle(t: Ty) -> bool {
-  match t {
-    Ty.Str => { return true; },
-    Ty.Slice(els) => { return true; },
-    Ty.App(name, args) => {
-      // enums are borrows, not handles
-      return true;
-    },
-    _ => { return false; },
-  }
-}
 
 fn assign_check(mut ck: Ck, s: Node) {
   let lhs = s.lhs.get();
@@ -3601,35 +3345,9 @@ fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
   return out;
 }
 
-fn pt_is_var(t: Ty) -> bool {
-  match t {
-    Ty.Var(n) => { return true; },
-    _ => { return false; },
-  }
-}
 
-fn var_name(t: Ty) -> string {
-  match t {
-    Ty.Var(n) => { return n; },
-    _ => { return ""; },
-  }
-}
 
-fn fn_ret_of_subst(f: Node, names: Vec[string], tys: Vec[Ty]) -> Ty {
-  match f.ret {
-    Option.Some(r) => {
-      return ty_gsub(ty_gparamize(r, names), names, tys.items());
-    },
-    Option.None => { return Ty.Unit; },
-  }
-}
 
-fn fn_ret_of(f: Node) -> Ty {
-  match f.ret {
-    Option.Some(r) => { return r; },
-    Option.None => { return Ty.Unit; },
-  }
-}
 
 // the enum a bare variant name belongs to, for the no-consumer
 // diagnostic: the prelude's Option/Result cover the common case
@@ -4755,56 +4473,6 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
   }
 }
 
-// a generic fn's own variables type as Var in its annotations
-// (they parse as bare App names)
-pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
-  match t {
-    Ty.App(name, args) => {
-      let mut i = 0;
-      while i < gnames.len() {
-        if gnames.get(i).get() == name && len(args) == 0 {
-          return Ty.Var(name);
-        }
-        i = i + 1;
-      }
-      let mut out = make([]Ty, len(args), Ty.Err);
-      let mut k = 0;
-      while k < len(args) as i32 {
-        out[k] = ty_gparamize(args[k], gnames);
-        k = k + 1;
-      }
-      return Ty.App(name, out);
-    },
-    Ty.Slice(els) => {
-      if len(els) > 0 {
-        return Ty.Slice(make([]Ty, 1, ty_gparamize(els[0], gnames)));
-      }
-      return t;
-    },
-    Ty.Weak(els) => {
-      if len(els) > 0 {
-        return Ty.Weak(make([]Ty, 1, ty_gparamize(els[0], gnames)));
-      }
-      return t;
-    },
-    Ty.Fn(ps, rs) => {
-      let mut pos = make([]Ty, len(ps), Ty.Err);
-      let mut i = 0;
-      while i < len(ps) as i32 {
-        pos[i] = ty_gparamize(ps[i], gnames);
-        i = i + 1;
-      }
-      let mut outs = make([]Ty, len(rs), Ty.Err);
-      let mut j = 0;
-      while j < len(rs) as i32 {
-        outs[j] = ty_gparamize(rs[j], gnames);
-        j = j + 1;
-      }
-      return Ty.Fn(pos, outs);
-    },
-    _ => { return t; },
-  }
-}
 
 pub fn fn_check(mut ck: Ck, f: Node) {
   let mark = ck.locals.len();
