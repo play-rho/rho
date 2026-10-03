@@ -1708,7 +1708,10 @@ fn gen_inst(mut g: Gen, ins: Inst) {
     IrOp.SlotSet(k, row, v, idx) => {
       // the value loads in ITS OWN lane (its register's), then
       // converts bit-exactly into the slot's unified lane;
-      // immediates materialize directly in the slot's lane
+      // immediates materialize in their natural lane first and ride
+      // the same pairing — a numeric shortcut parked 1 as f64 1.0
+      // and the wrap-back read 0 (mixed-lane rows, boot's
+      // emit_slot_load_conv law)
       match row {
         Val.Reg(r0) => {
           let li = g.locs.get((r0 + idx) as i32).get();
@@ -1720,8 +1723,13 @@ fn gen_inst(mut g: Gen, ins: Inst) {
               emit_lane_conv_w(mut g, vt_of_k(g.f.lane_of(vr)),
                                slot_vt);
             },
+            Val.F64v(_) => {
+              load_val(mut g, v, IrTy.F64);
+              emit_lane_conv_w(mut g, ValT.F64, slot_vt);
+            },
             _ => {
-              load_val(mut g, v, ty_of_k(k));
+              load_val(mut g, v, IrTy.I64);
+              emit_lane_conv_w(mut g, ValT.I64, slot_vt);
             },
           }
           g.code.push(instr(WOp.LocalSet, li as u64));
@@ -2218,12 +2226,8 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         g.code.push(instr(WOp.Call, idx as u64));
         // store or drop by the callee's real result count
         if callee_results(g, idx) > 0 {
-          if name == "k.io_write" {
-            g.code.push(instr(WOp.Drop, 0));
-          } else {
-            let dli = g.locs.get(dst as i32).get();
-            g.code.push(instr(WOp.LocalSet, dli as u64));
-          }
+          let dli = g.locs.get(dst as i32).get();
+          g.code.push(instr(WOp.LocalSet, dli as u64));
         }
         return;
       }

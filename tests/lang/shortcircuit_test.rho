@@ -1,0 +1,57 @@
+// spec: spec §1 — short-circuit booleans lower as a diamond whose
+// join param must wire from the REGION's exit: a rhs with nested
+// control flow (a bounds-checked index, a method call) and a &&
+// inside a while condition both ride the same law (the digit-range
+// scan is std.json's number loop shape)
+// exit: 0
+// out: true false true false
+// out: 3 3
+// out: 10
+pub struct Cursor {
+  s: string,
+  at: i32,
+}
+fn Cursor.eof(self) -> bool {
+  return self.at >= len(self.s) as i32;
+}
+fn Cursor.digit(self) -> bool {
+  if self.eof() {
+    return false;
+  }
+  let c = self.s[self.at] as i32;
+  return c >= 48 && c <= 57;
+}
+fn Cursor.digits(mut self) -> i32 {
+  let mut n = 0;
+  while self.digit() && !self.eof() {
+    self.at = self.at + 1;
+    n = n + 1;
+  }
+  return n;
+}
+fn main() -> i32 {
+  let s = "123x9";
+  let a = s[0] as i32 >= 48 && s[0] as i32 <= 57;
+  let b = s[3] as i32 >= 48 && s[3] as i32 <= 57;
+  printf("{} {} ", a, b);
+  let c = s[0] as i32 < 48 || s[1] as i32 <= 57;
+  let d = s[0] as i32 < 48 || s[1] as i32 > 57;
+  printf("{} {}\n", c, d);
+  let mut cu = Cursor { s: "123x", at: 0 };
+  printf("{} ", cu.digits());
+  let mut k = 0;
+  let mut m = 0;
+  while k < len(s) as i32 && s[k] as i32 <= 57 {
+    k = k + 1;
+    m = m + 1;
+  }
+  printf("{}\n", m);
+  let mut total = 0;
+  let mut j = 0;
+  while j < 5 && total < 10 {
+    total = total + j;
+    j = j + 1;
+  }
+  printf("{}\n", total);
+  return 0;
+}

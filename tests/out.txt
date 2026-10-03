@@ -82,6 +82,7 @@ ok   file:tests/lang/compound_test.rho
 ok   file:tests/lang/const_test.rho
 ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/enum_elements_test.rho
+ok   file:tests/lang/enum_lanes_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/fn_values_test.rho
@@ -94,10 +95,12 @@ ok   file:tests/lang/mut_test.rho
 ok   file:tests/lang/option_test.rho
 ok   file:tests/lang/overload_test.rho
 ok   file:tests/lang/panic_test.rho
+ok   file:tests/lang/pattern_borrow_test.rho
 ok   file:tests/lang/precedence_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
+ok   file:tests/lang/shortcircuit_test.rho
 ok   file:tests/lang/slice_managed_test.rho
 ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/u16_slice_test.rho
@@ -129,4 +132,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-131/131 passed
+134/134 passed

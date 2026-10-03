@@ -1079,7 +1079,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           }
           // a Var field's value binds its variable (inference)
           let gf = ty_gparamize(want_f, names);
-          let probe = ty_subst(gf, names, targs.items());
+          let probe = ty_gsub(gf, names, targs.items());
           let got = expr_ty(mut ck, e.fvals.get(fi).get(), Option.Some(probe));
           if pt_is_var(gf) {
             let mut vi = 0;
@@ -1501,7 +1501,13 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module,
   // invisible from the consumer, while the consumer's own types
   // (the instantiated targs) stay first in the ladder
   ck.alt_home = home;
+  // the clone's concrete types may name modules neither the
+  // consumer nor the home declares (they rode signatures — boot
+  // stamps TY_APP.decl; the re-check resolves wide instead)
+  let saved_ladder = ck.emit_ladder;
+  ck.emit_ladder = true;
   fn_check(mut ck, cl);
+  ck.emit_ladder = saved_ladder;
   ck.locals = saved_locals;
   ck.scope_floor = saved_floor;
   ck.cur_ret = saved_ret;
@@ -1518,65 +1524,6 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module,
 }
 
 // ---- generics (H1.9 — call-site inference, arity, bounds) ---------------------------
-
-// substitute type variables by name
-pub fn ty_subst(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
-  match t {
-    Ty.Var(n) => {
-      let mut i = 0;
-      while i < names.len() {
-        if names.get(i).get() == n {
-          // an unbound variable (names longer than tys during
-          // inference) stays itself
-          if i < len(tys) as i32 {
-            return tys[i];
-          }
-          return t;
-        }
-        i = i + 1;
-      }
-      return t;
-    },
-    Ty.Slice(els) => {
-      if len(els) > 0 {
-        return Ty.Slice(make([]Ty, 1, ty_subst(els[0], names, tys)));
-      }
-      return t;
-    },
-    Ty.Weak(els) => {
-      if len(els) > 0 {
-        return Ty.Weak(make([]Ty, 1, ty_subst(els[0], names, tys)));
-      }
-      return t;
-    },
-    Ty.App(name, args) => {
-      let mut out = make([]Ty, len(args), Ty.Err);
-      let mut i = 0;
-      while i < len(args) as i32 {
-        out[i] = ty_subst(args[i], names, tys);
-        i = i + 1;
-      }
-      return Ty.App(name, out);
-    },
-    Ty.Fn(ps, rs) => {
-      let mut pos = make([]Ty, len(ps), Ty.Err);
-      let mut i = 0;
-      while i < len(ps) as i32 {
-        pos[i] = ty_subst(ps[i], names, tys);
-        i = i + 1;
-      }
-      let mut ros = make([]Ty, len(rs), Ty.Err);
-      let mut j = 0;
-      while j < len(rs) as i32 {
-        ros[j] = ty_subst(rs[j], names, tys);
-        j = j + 1;
-      }
-      return Ty.Fn(pos, ros);
-    },
-    _ => { return t; },
-  }
-}
-
 // unify a param type with an arg type, binding type variables;
 // true when they are compatible
 pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string],
@@ -2291,8 +2238,9 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
 }
 
 // a substitution table over every type position: variables by
-// name, SelfT through the same table when "Self" rides it (the
-// mono clone's engine — ty_subst plus the Self hole)
+// name, bare Apps by name (the tree rides generic params as
+// App('T',[])), SelfT through the same table when "Self" rides
+// it — the mono clone's engine, mirroring boot's ck_subst_ty
 pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
   match t {
     Ty.Var(n) => {
@@ -2323,8 +2271,8 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
     // a BARE name rides App(name, []) in the tree: a generic
     // parameter shadows any same-named type (ty_gparamize's law).
     // The walk recurses gsub-aware at EVERY level — a nested bare
-    // App (buf: []T inside Vec[T]) rides here, not ty_subst's
-    // Var-only substitution
+    // App (buf: []T inside Vec[T], Option[T] in a return) rides
+    // here too
     Ty.App(name, args) => {
       if len(args) == 0 {
         let mut i = 0;
@@ -3055,9 +3003,9 @@ fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                   }
                   let mut j = 0;
                   while j < v.tuple_tys.len() {
-                    let pt = ty_subst(ty_gparamize(v.tuple_tys.get(j).get(),
+                    let pt = ty_gsub(ty_gparamize(v.tuple_tys.get(j).get(),
                                                    gnames),
-                                      gnames, args);
+                                     gnames, args);
                     pat_binders(mut ck, mut pat.pats.get(j).get(), pt);
                     j = j + 1;
                   }
@@ -3075,9 +3023,9 @@ fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                     while di < v.fields.len() {
                       if v.fields.get(di).get().name == fname {
                         found = true;
-                        ft = ty_subst(ty_gparamize(v.fields.get(di).get().ty,
+                        ft = ty_gsub(ty_gparamize(v.fields.get(di).get().ty,
                                                    gnames),
-                                      gnames, args);
+                                     gnames, args);
                       }
                       di = di + 1;
                     }
@@ -3670,7 +3618,7 @@ fn var_name(t: Ty) -> string {
 fn fn_ret_of_subst(f: Node, names: Vec[string], tys: Vec[Ty]) -> Ty {
   match f.ret {
     Option.Some(r) => {
-      return ty_subst(ty_gparamize(r, names), names, tys.items());
+      return ty_gsub(ty_gparamize(r, names), names, tys.items());
     },
     Option.None => { return Ty.Unit; },
   }
@@ -4098,7 +4046,7 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string,
         while pi < vd.tuple_tys.len() {
           let raw = vd.tuple_tys.get(pi).get();
           let pt = ty_gparamize(raw, gnames);
-          let known = ty_subst(pt, gnames, args.items());
+          let known = ty_gsub(pt, gnames, args.items());
           let at = expr_ty(mut ck, e.args.get(pi).get(), Option.Some(known));
           if ty_is_err(at) {
             return Ty.Err;
@@ -4444,10 +4392,13 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     return Ty.Err;
   }
   // the owner's type variables ride the method's params (implicit
-  // owner-generics): substitute the receiver's instance
+  // owner-generics): substitute the receiver's instance. The owner
+  // decl resolves through the USE CLOSURE (defect 56's law — boot
+  // stamps the decl on TY_APP, the receiver's home rides the
+  // consumer's closure when the name was never imported)
   let mut gnames = Vec[string] { buf: [], n: 0 };
   let mut gargs = make([]Ty, 0, Ty.Err);
-  match lookup_type(ck, ck.cur_mod, owner) {
+  match lookup_type_closure(ck, ck.cur_mod, owner) {
     Option.Some(ots) => {
       let mut gi = 0;
       while gi < ots.decl.gparams.len() {
@@ -4487,7 +4438,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       let mut pt = Ty.Err;
       match f.params.get(i).get().ty {
         Option.Some(t) => {
-          pt = ty_subst(ty_gparamize(t, gnames), gnames, gargs);
+          pt = ty_gsub(ty_gparamize(t, gnames), gnames, gargs);
         },
         Option.None => {},
       }
@@ -4501,7 +4452,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       picks.push(cands.get(ci).get());
       match f.ret {
         Option.Some(r) => {
-          rets.push(ty_subst(ty_gparamize(r, gnames), gnames, gargs));
+          rets.push(ty_gsub(ty_gparamize(r, gnames), gnames, gargs));
         },
         Option.None => { rets.push(Ty.Unit); },
       }

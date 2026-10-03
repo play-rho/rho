@@ -1,0 +1,59 @@
+// spec: spec §1.3 — enum payload lanes unify across variants (the
+// wider lane wins: i64 > f64 > i32 > f32): a narrow payload parks
+// bit-exactly in a wider unified slot and reads back through the
+// lane pairing (extend/reinterpret both ways) — ctor immediates,
+// computed values, and matches all round-trip
+// exit: 0
+// out: true false 1.5
+// out: 7 -9 true
+// out: 2.5 -7
+pub enum F {
+  N,
+  B(bool),
+  D(f64),
+}
+pub enum G {
+  I(i32),
+  L(i64),
+}
+pub enum H {
+  P(i64),
+  Q(f64),
+}
+fn main() -> i32 {
+  match F.B(true) {
+    F.B(b) => { printf("{} ", b); },
+    _ => { printf("bo "); },
+  }
+  match F.B(false) {
+    F.B(b2) => { printf("{} ", b2); },
+    _ => { printf("bo2 "); },
+  }
+  match F.D(1.5) {
+    F.D(d) => { printf("{}\n", d); },
+    _ => { printf("do "); },
+  }
+  match G.I(7) {
+    G.I(i) => { printf("{} ", i); },
+    _ => { printf("io "); },
+  }
+  match G.L(-9) {
+    G.L(l) => { printf("{} ", l); },
+    _ => { printf("lo "); },
+  }
+  let t = 1 == 1;
+  match F.B(t) {
+    F.B(b3) => { printf("{}\n", b3); },
+    _ => { printf("bo3 "); },
+  }
+  match H.Q(2.5) {
+    H.Q(q) => { printf("{} ", q); },
+    _ => { printf("qo "); },
+  }
+  let neg: i64 = 0 - 7;
+  match H.P(neg) {
+    H.P(p) => { printf("{}\n", p); },
+    _ => { printf("po "); },
+  }
+  return 0;
+}

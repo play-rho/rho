@@ -1,0 +1,73 @@
+// spec: spec §1.3 — a pattern-bound payload is a BORROW of the
+// parked scrutinee row: no retain, and never a release at scope
+// end (the unretained borrow died early when the arm-end released
+// it — the row's slice buffer freed, later reads saw garbage)
+// exit: 0
+// out: 6 6
+// out: 6 6
+// out: 5 5
+pub enum J {
+  Empty,
+  Bag([]i32),
+}
+pub enum K {
+  None2,
+  Held(Pt),
+}
+pub struct Pt {
+  v: i64,
+}
+fn bag_sum(j: J) -> i64 {
+  match j {
+    J.Bag(xs) => {
+      let mut s: i64 = 0;
+      let mut i = 0;
+      while i < len(xs) as i32 {
+        s = s + (xs[i] as i64);
+        i = i + 1;
+      }
+      return s;
+    },
+    J.Empty => { return 0 as i64; },
+  }
+}
+fn held_sum(k: K) -> i64 {
+  match k {
+    K.Held(p) => { return p.v; },
+    K.None2 => { return 0 as i64; },
+  }
+}
+fn main() -> i32 {
+  let v = J.Bag([1, 2, 3]);
+  printf("{} ", bag_sum(v));
+  printf("{}\n", bag_sum(v));
+  let w = J.Bag([1, 2, 3]);
+  match w {
+    J.Bag(ys) => {
+      let mut s2: i64 = 0;
+      let mut q = 0;
+      while q < len(ys) as i32 {
+        s2 = s2 + (ys[q] as i64);
+        q = q + 1;
+      }
+      printf("{} ", s2);
+    },
+    J.Empty => { printf("e1 "); },
+  }
+  match w {
+    J.Bag(zs) => {
+      let mut s3: i64 = 0;
+      let mut r = 0;
+      while r < len(zs) as i32 {
+        s3 = s3 + (zs[r] as i64);
+        r = r + 1;
+      }
+      printf("{}\n", s3);
+    },
+    J.Empty => { printf("e2 "); },
+  }
+  let h = K.Held(Pt { v: 5 });
+  printf("{} ", held_sum(h));
+  printf("{}\n", held_sum(h));
+  return 0;
+}

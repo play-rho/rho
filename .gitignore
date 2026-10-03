@@ -4,6 +4,8 @@ build/
 *.wat
 .DS_Store
 vendor/
-# the determinism canary is a COMMITTED artifact (B8.3): the gate
-# byte-compares a fresh build against it, so it must ride the tree
+# the determinism canaries are COMMITTED artifacts (B8.3, H1.23):
+# the gate byte-compares a fresh build against each, so both ride
+# the tree
 !tests/canary/seed.wasm
+!tests/canary/seed.self.wasm

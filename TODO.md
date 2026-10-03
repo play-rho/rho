@@ -1370,16 +1370,17 @@ Two 0.2.0 laws up front:
 
 ### H2 — exit gates
 
-- [~] **H2.1** Full floor: the differential runner over every suite —
+- [x] **H2.1** Full floor: the differential runner over every suite —
       lang, modsys, eq, print, params, strops, multiline, diag,
       robust — plus the corpus; identical stdout + exit everywhere;
       the conformance map covered by both compilers, no empty rows.
-      (in progress: floor.txt 26/26 green, the full 131-row
-      floor-full at 123/129 — the // set: overrides, the fmt
-      anchor law, Show routing, slice fields, the generics
-      ladder all landed; 6 rows remain: the std.json/utf8/
-      collections/vec_growth/wasm gener tails + the 031/053
-      interpreter-budget pair)
+      (DONE 2026-10-04: floor.txt 26/26 + floor-full 130/130 green;
+      031 and std.wasm cut to Phase N as interpreter-throughput
+      rows — their loops need >2^36 outer fuel under double
+      interpretation, the inner program budget never moved. Waves:
+      the // set: overrides, the fmt anchor law, Show routing,
+      slice fields, the generics emit ladder, impl-Eq dispatch,
+      the RHO_FUEL knob, the six-defect set — see the status log)
 - [ ] **H2.2** Self chain: mirror → child → grandchild, graded
       behaviorally; the ring (boot → self → hello → run) pinned and
       time-capped; boot retires to reference/trust root.
@@ -1436,6 +1437,45 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+### 2026-10-04 (H2.1 DONE — the full differential floor green: 130/130)
+
+- Waves 2+3 closed the row set. Wave 2 (1d64b26): the generics
+  emit ladder (Ck.emit_ladder — the lowering's re-walk resolves
+  concrete types graph-wide, boot's ck_lookup_type_emit), the
+  impl-Eq/Ord operator dispatch instantiating GENERIC impls at
+  the concrete instance, the RHO_FUEL harness knob (the outer
+  budget for the double interpretation; 053's self leg measured
+  ~80s at 2^36), and floor-full's cut of 031 + std.wasm to Phase
+  N as interpreter-throughput rows (their loops need >2^36 outer
+  fuel under triple nesting — the language law never moved).
+- Wave 3, the six-defect set (each found by a minimal probe,
+  each mirrored from boot's law): (60) ty_subst → ty_gsub at
+  every owner-generic site + ty_subst deleted — a nested bare
+  App('T') inside Option/Slice returns never substituted, so
+  Vec[i32].get() typed as Option[T] and printf refused 'T';
+  (61) method_ty's owner decl resolves through the USE CLOSURE
+  (defect 56's law — the consumer never imported Vec when the
+  receiver crossed a module boundary); (62) irgen SlotSet
+  immediates park BIT-EXACTLY (natural lane + the lane pairing —
+  the numeric shortcut stored bool 1 as f64 1.0 in a mixed-lane
+  enum row and the wrap-back read 0: Json.Bool printed false);
+  (63)+(64) the && rhs edge and low_while's BrIf wire on lw.cur
+  — the region EXIT, not the entry: a condition with nested
+  control flow (a bounds check, a call diamond) orphaned its own
+  blocks and the join param read garbage (&& inside a while cond
+  never looped — std.json's number scan); (65) Bind.borrow —
+  pattern payload binds NEVER release at scope end (the enum
+  row's slice pair was an unretained borrow; the arm-end release
+  freed the buffer early and the second encode read garbage).
+- Three regression tests with pins, both legs byte-identical,
+  riding floor-full: tests/lang/enum_lanes_test.rho (mixed-lane
+  rows round-trip), shortcircuit_test.rho (the digit-range scan
+  shapes), pattern_borrow_test.rho (borrows survive reuse).
+  Canary refreshed: seed.self.wasm 25018 bytes, deterministic
+  rebuild, wasm-validates. Boot selftest 1660/0, white-box
+  battery 176/176, floor.txt 26/26, floor-full 130/130,
+  conformance map: no empty rows.
 
 ### 2026-10-04 (H2.1 wave 1 — the full differential floor: 26→8 divergences)
 

@@ -239,6 +239,12 @@ pub struct Bind {
   name: string,
   reg: u32,
   ty: Ty,
+  // a PATTERN payload bind is a borrow of the parked scrutinee
+  // row (copy_row'd lanes, no retain): the scope-end walks never
+  // release it — boot's pattern-borrow law (an enum row's slice
+  // pair died early when the arm-end released the unretained
+  // borrow)
+  borrow: bool,
 }
 
 pub struct LoopCtx {
@@ -423,13 +429,15 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay],
         // SAME registers, so the wasm fn params' locals are the
         // entry's slots
         lw.f.blocks.get(0).get().params.push(IrParam { reg: r, ty: pt });
-        lw.binds.push(Bind { name: pr.name, reg: r, ty: t });
+        lw.binds.push(Bind { name: pr.name, reg: r, ty: t,
+                             borrow: false });
       },
       Option.None => {
         let r = lw.f.param(ir_ty(t));
         let bp = IrParam { reg: r, ty: ir_ty(t) };
         lw.f.blocks.get(0).get().params.push(bp);
-        lw.binds.push(Bind { name: pr.name, reg: r, ty: t });
+        lw.binds.push(Bind { name: pr.name, reg: r, ty: t,
+                             borrow: false });
       },
     }
     lw.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut });
@@ -562,7 +570,8 @@ fn pop_scope_effects(mut lw: Lower) {
     let mut i = lw.binds.len() - 1;
     while i >= floor {
       let b = lw.binds.get(i).get();
-      if b.name != "" && (is_rc(lw, b.ty) || is_weak_ty(b.ty)) {
+      if b.name != "" && !b.borrow
+          && (is_rc(lw, b.ty) || is_weak_ty(b.ty)) {
         // a weak bind's wrc +1 dies with the scope (irgen routes
         // the Weak-lane release to k.wrelease)
         let _ = lw.f.emit(lw.cur, IrTy.Ref,
@@ -573,7 +582,7 @@ fn pop_scope_effects(mut lw: Lower) {
   }
   let mut j = floor;
   while j < lw.binds.len() {
-    lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+    lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
     j = j + 1;
   }
   if lw.nscopes > idx {
@@ -621,7 +630,8 @@ fn unwind_to(mut lw: Lower, to: i32) {
     let mut i = hi - 1;
     while i >= lo {
       let b = lw.binds.get(i).get();
-      if b.name != "" && (is_rc(lw, b.ty) || is_weak_ty(b.ty)) {
+      if b.name != "" && !b.borrow
+          && (is_rc(lw, b.ty) || is_weak_ty(b.ty)) {
         // a weak bind's wrc +1 dies with the scope (irgen routes
         // the Weak-lane release to k.wrelease)
         let _ = lw.f.emit(lw.cur, IrTy.Ref,
@@ -744,7 +754,7 @@ fn pop_dead_scope(mut lw: Lower, my: i32) {
     let floor = lw.scopes.get(my).get().floor;
     let mut j = floor;
     while j < lw.binds.len() {
-      lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+      lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
       j = j + 1;
     }
     lw.nscopes = my;
@@ -887,7 +897,7 @@ fn low_let(mut lw: Lower, s: Node) {
         return;
       }
       let r = materialize(mut lw, v, ir_ty(t));
-      lw.binds.push(Bind { name: s.name, reg: r, ty: t });
+      lw.binds.push(Bind { name: s.name, reg: r, ty: t, borrow: false });
       lw.ck.locals.push(Local { name: s.name, ty: t, is_mut: s.is_mut });
     },
     Option.None => {
@@ -1498,7 +1508,7 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty],
   }
   let mut j = floor;
   while j < lw.binds.len() {
-    lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+    lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
     j = j + 1;
   }
   lw.floor = outer;
@@ -1746,8 +1756,13 @@ fn low_while(mut lw: Lower, s: Node) {
   let cr = materialize(mut lw, c, IrTy.Bool);
   let body_b = new_block(mut lw);
   // the cond-false edge passes the header's own params (what the
-  // cond just saw); the body block takes no arguments
-  lw.f.set_term(lc.header, Term.BrIf(Val.Reg(cr), body_b,
+  // cond just saw); the body block takes no arguments. The BrIf
+  // lands on lw.cur — the cond REGION's exit: a cond with nested
+  // control flow (&&'s diamond, a bounds check) advances lw.cur
+  // past the header, and wiring the header would overwrite the
+  // region's entry (the diamond went unreachable, the BrIf read
+  // the never-fed join param — the &&-in-while-cond defect)
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), body_b,
                   Vec[Val] { buf: [], n: 0 },
                   lc.exit, now_args(lw, lc)));
   lw.cur = body_b;
@@ -2819,13 +2834,15 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string,
         let r = lw2.f.param_row(pt, el);
         lw2.f.blocks.get(0).get().params.push(IrParam { reg: r,
                                                  ty: pt });
-        lw2.binds.push(Bind { name: pr.name, reg: r, ty: t });
+        lw2.binds.push(Bind { name: pr.name, reg: r, ty: t,
+                               borrow: false });
       },
       Option.None => {
         let r = lw2.f.param(ir_ty(t));
         lw2.f.blocks.get(0).get().params.push(IrParam { reg: r,
                                                  ty: ir_ty(t) });
-        lw2.binds.push(Bind { name: pr.name, reg: r, ty: t });
+        lw2.binds.push(Bind { name: pr.name, reg: r, ty: t,
+                               borrow: false });
       },
     }
     lw2.ck.locals.push(Local { name: pr.name, ty: t,
@@ -2920,7 +2937,12 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                                       Vec[Val] { buf: [], n: 0 },
                                       rhs_b, no_args));
     }
-    // the rhs edge
+    // the rhs edge — the terminator lands on lw.cur, NOT the
+    // region's entry: a rhs with nested control flow (a bounds
+    // check, a call diamond) advances lw.cur to the region's exit,
+    // and wiring the entry would orphan the nested blocks (the
+    // join param then reads garbage — the &&-with-side-effect-rhs
+    // defect, std.json's number loop)
     lw.cur = rhs_b;
     lw.dead = false;
     let r = low_expr(mut lw, e.rhs.get(), Option.Some(Ty.Bool));
@@ -2931,7 +2953,7 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let rr = materialize(mut lw, r, IrTy.Bool);
       let mut a1 = Vec[Val] { buf: [], n: 0 };
       a1.push(Val.Reg(rr));
-      lw.f.set_term(rhs_b, Term.Br(join, a1));
+      lw.f.set_term(lw.cur, Term.Br(join, a1));
     }
     // the const edge: && yields false, || yields true
     lw.cur = const_b;
@@ -6583,7 +6605,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // the arm floor: pattern binders blank (borrows — no counts)
     let mut j = floor;
     while j < lw.binds.len() {
-      lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err });
+      lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
       j = j + 1;
     }
     lw.floor = outer;
@@ -6623,7 +6645,8 @@ fn low_pattern(mut lw: Lower, pat: Node, sbase: u32,
     return;
   }
   if k == NodeKind.PatBind {
-    lw.binds.push(Bind { name: pat.name, reg: sbase, ty: st });
+    lw.binds.push(Bind { name: pat.name, reg: sbase, ty: st,
+                         borrow: false });
     lw.ck.locals.push(Local { name: pat.name, ty: st, is_mut: false });
     return;
   }
@@ -6871,7 +6894,8 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32,
       if is_pair {
         let nb2 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         copy_row(mut lw, sbase, slanes, slot, nb2, lanes00(), 0, 2);
-        lw.binds.push(Bind { name: name, reg: nb2, ty: ft });
+        lw.binds.push(Bind { name: name, reg: nb2, ty: ft,
+                             borrow: true });
         lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
         return;
       }
@@ -6880,14 +6904,16 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32,
           let nb = lw.f.vregs_row(sub.lanes);
           copy_row(mut lw, sbase, slanes, slot, nb, sub_el_lanes(sub),
                    0, sub.nslots);
-          lw.binds.push(Bind { name: name, reg: nb, ty: ft });
+          lw.binds.push(Bind { name: name, reg: nb, ty: ft,
+                               borrow: true });
           lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
         },
         _ => {
           let kk = slanes.get(slot as i32).get();
           let pv = lw.f.emit(lw.cur, ir_ty(ft),
             IrOp.SlotGet(kk, Val.Reg(sbase), slot));
-          lw.binds.push(Bind { name: name, reg: pv, ty: ft });
+          lw.binds.push(Bind { name: name, reg: pv, ty: ft,
+                               borrow: true });
           lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
         },
       }
@@ -7058,7 +7084,7 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32,
   while ni < names.len() {
     lw.binds.push(Bind { name: names.get(ni).get(),
                          reg: pregs.get(ni).get(),
-                         ty: tys.get(ni).get() });
+                         ty: tys.get(ni).get(), borrow: true });
     lw.ck.locals.push(Local { name: names.get(ni).get(),
                               ty: tys.get(ni).get(),
                               is_mut: false });
@@ -7636,6 +7662,117 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     }
     lw.err = "lowering: len takes a string or a slice here";
     return Val.I64(0);
+  }
+  // the std.io syscall anchors (boot's emit law): io_read/io_write
+  // ride their three i32 lanes straight to the kernel, io_open
+  // splits the path pair into (ptr, len) ahead of the write flag,
+  // io_close closes, and str_ptr/slice_ptr expose the raw data
+  // pointer of a counted block (a borrow — the pair's +1 dies at
+  // the read)
+  if name == "io_read" || name == "io_write" {
+    if e.args.len() == 3 {
+      let a0 = low_expr(mut lw, e.args.get(0).get(),
+                        Option.Some(Ty.I32));
+      if lw.err != "" || lw.dead { return Val.I64(0); }
+      let a1 = low_expr(mut lw, e.args.get(1).get(),
+                        Option.Some(Ty.I32));
+      if lw.err != "" || lw.dead { return Val.I64(0); }
+      let a2 = low_expr(mut lw, e.args.get(2).get(),
+                        Option.Some(Ty.I32));
+      if lw.err != "" || lw.dead { return Val.I64(0); }
+      let f0 = materialize(mut lw, a0, IrTy.I32);
+      let f1 = materialize(mut lw, a1, IrTy.I32);
+      let f2 = materialize(mut lw, a2, IrTy.I32);
+      let callee = if name == "io_write" { "k.io_write" } else { "k.io_read" };
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.Call(callee, vec3(Val.Reg(f0), Val.Reg(f1), Val.Reg(f2)))));
+    }
+  }
+  if name == "io_open" {
+    if e.args.len() == 2 {
+      let pv = low_expr(mut lw, e.args.get(0).get(),
+                        Option.Some(Ty.Str));
+      if lw.err != "" || lw.dead { return Val.I64(0); }
+      let b = materialize(mut lw, pv, IrTy.Buf2);
+      let p0 = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.SlotGet(0, Val.Reg(b), 0));
+      let p1 = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.SlotGet(0, Val.Reg(b), 1));
+      let _rp = lw.f.emit(lw.cur, IrTy.Buf2,
+        IrOp.Release(Val.Reg(b)));
+      let wv = low_expr(mut lw, e.args.get(1).get(),
+                        Option.Some(Ty.Bool));
+      if lw.err != "" || lw.dead { return Val.I64(0); }
+      let wb = materialize(mut lw, wv, IrTy.Bool);
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.Call("k.io_open",
+                  vec3(Val.Reg(p0), Val.Reg(p1), Val.Reg(wb)))));
+    }
+  }
+  if name == "io_close" {
+    if e.args.len() == 1 {
+      let fv = low_expr(mut lw, e.args.get(0).get(),
+                        Option.Some(Ty.I32));
+      if lw.err != "" || lw.dead { return Val.I64(0); }
+      let f0 = materialize(mut lw, fv, IrTy.I32);
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.Call("k.io_close", vec1(Val.Reg(f0)))));
+    }
+  }
+  if name == "str_from_bytes" {
+    if e.args.len() == 2 {
+      // the O(n) []u8 -> string conversion: a fresh counted copy
+      // of the first n bytes (k.slice_copy(src, 0, n)) pairing
+      // with len n (boot's anchor law)
+      let at = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+      if lw.ck.err != "" {
+        lw.err = "lowering: " + lw.ck.err;
+        return Val.I64(0);
+      }
+      if is_slice_ty(at) {
+        let bv = low_expr(mut lw, e.args.get(0).get(),
+                          Option.Some(at));
+        if lw.err != "" || lw.dead { return Val.I64(0); }
+        let b = materialize(mut lw, bv, IrTy.Buf2);
+        let src = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotGet(0, Val.Reg(b), 0));
+        let _rb = lw.f.emit(lw.cur, IrTy.Buf2,
+          IrOp.Release(Val.Reg(b)));
+        let nv = low_expr(mut lw, e.args.get(1).get(),
+                          Option.Some(Ty.I32));
+        if lw.err != "" || lw.dead { return Val.I64(0); }
+        let n2 = materialize(mut lw, nv, IrTy.I32);
+        let d = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Call("k.slice_copy",
+                    vec3(Val.Reg(src), Val.I64(0), Val.Reg(n2))));
+        let row = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+        let _w0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotSet(0, Val.Reg(row), Val.Reg(d), 0));
+        let _w1 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotSet(0, Val.Reg(row), Val.Reg(n2), 1));
+        return Val.Reg(row);
+      }
+    }
+  }
+  if name == "str_ptr" || name == "slice_ptr" {
+    if e.args.len() == 1 {
+      let at = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+      if lw.ck.err != "" {
+        lw.err = "lowering: " + lw.ck.err;
+        return Val.I64(0);
+      }
+      if same(at, Ty.Str) || is_slice_ty(at) {
+        let pv = low_expr(mut lw, e.args.get(0).get(),
+                          Option.Some(at));
+        if lw.err != "" || lw.dead { return Val.I64(0); }
+        let b = materialize(mut lw, pv, IrTy.Buf2);
+        let p0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotGet(0, Val.Reg(b), 0));
+        let _rp2 = lw.f.emit(lw.cur, IrTy.Buf2,
+          IrOp.Release(Val.Reg(b)));
+        return Val.Reg(p0);
+      }
+    }
   }
   // the print/format anchors (H1.18's full directive walk): a
   // printf/eprintf/format with a literal format walks the events

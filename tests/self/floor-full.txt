@@ -86,6 +86,7 @@ tests/lang/compound_test.rho
 tests/lang/const_test.rho
 tests/lang/defer_test.rho
 tests/lang/enum_elements_test.rho
+tests/lang/enum_lanes_test.rho
 tests/lang/escapes_test.rho
 tests/lang/expr_test.rho
 tests/lang/fn_values_test.rho
@@ -98,10 +99,12 @@ tests/lang/mut_test.rho
 tests/lang/option_test.rho
 tests/lang/overload_test.rho
 tests/lang/panic_test.rho
+tests/lang/pattern_borrow_test.rho
 tests/lang/precedence_test.rho
 tests/lang/qmark_test.rho
 tests/lang/rc_test.rho
 tests/lang/shadow_test.rho
+tests/lang/shortcircuit_test.rho
 tests/lang/slice_managed_test.rho
 tests/lang/statics_bool_test.rho
 tests/lang/u16_slice_test.rho
