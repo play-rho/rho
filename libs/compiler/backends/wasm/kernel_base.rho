@@ -187,7 +187,7 @@ pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
   m.types.push(t);
   let idx = m.imports.len() + m.funcs.len();
   let wf = WFunc { tyidx: m.types.len() - 1, locals: f.locals,
-                   code: f.code, name: name };
+                   code: f.code, name: name, pub_name: false };
   m.funcs.push(wf);
   return idx;
 }

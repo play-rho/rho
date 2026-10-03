@@ -1,13 +1,16 @@
 // zz_selfcli — the rho-self entry (H1.22): the wrapper script
 // (build/rho-self) writes the request to build/selfcli.txt — verb
-// on the first line, paths after, an optional FILTER:<word> line
-// last — and runs this driver through boot's interpreter. The
-// language has no argv yet, so the file IS the argv. Verbs: run
-// (one path, boot's drv_run law), test (the runner's exit law).
+// on the first line, paths after, optional FLAGS:<word> line last
+// (g = -g symbol policy, w = --emit-wat) — and runs this driver
+// through boot's interpreter. The language has no argv yet, so
+// the file IS the argv. Verbs: run (boot's drv_run law), test
+// (the runner's exit law), build (the artifact + the symbol
+// policy: <path>.wasm, and <path>.wat when w rides the flags).
 use std.io;
 use std.collections.Vec;
 use driver;
 use runner;
+use backends.wasm.emit_wat;
 
 fn split_lines(txt: string) -> Vec[string] {
   let mut out = Vec[string] { buf: [], n: 0 };
@@ -28,6 +31,33 @@ fn split_lines(txt: string) -> Vec[string] {
   return out;
 }
 
+fn has_flag(flags: string, c: u8) -> bool {
+  // the FLAGS: prefixes stripped at parse — membership by byte
+  let mut j = 0;
+  while j < len(flags) as i32 {
+    if flags[j] == c {
+      return true;
+    }
+    j = j + 1;
+  }
+  return false;
+}
+
+fn drop_ext(p: string) -> string {
+  let mut at = -1;
+  let mut i = 0;
+  while i < len(p) as i32 {
+    if p[i] == 46 {
+      at = i;
+    }
+    i = i + 1;
+  }
+  if at < 0 {
+    return p;
+  }
+  return p[0..at];
+}
+
 fn main() -> i32 {
   match io.read_file("build/selfcli.txt") {
     Result.Err(e) => {
@@ -42,6 +72,7 @@ fn main() -> i32 {
       }
       let verb = lines.get(0).get();
       let mut filter = "";
+      let mut flags = "";
       let mut npaths = 0;
       let mut paths = make([]string, lines.len() - 1, "");
       let mut i = 1;
@@ -50,12 +81,19 @@ fn main() -> i32 {
         let is_filter = len(l) as i32 > 7
           && l[0] == 70 && l[1] == 73 && l[2] == 76 && l[3] == 84
           && l[4] == 69 && l[5] == 82 && l[6] == 58;
+        let is_flags = len(l) as i32 > 6
+          && l[0] == 70 && l[1] == 76 && l[2] == 65 && l[3] == 71
+          && l[4] == 83 && l[5] == 58;
         if is_filter {
           filter = l[7..len(l) as i32];
         } else {
-          if len(l) as i32 > 0 {
-            paths[npaths] = l;
-            npaths = npaths + 1;
+          if is_flags {
+            flags = flags + l[6..len(l) as i32];
+          } else {
+            if len(l) as i32 > 0 {
+              paths[npaths] = l;
+              npaths = npaths + 1;
+            }
           }
         }
         i = i + 1;
@@ -70,6 +108,41 @@ fn main() -> i32 {
       }
       if verb == "test" {
         return runner.test_paths(live, filter);
+      }
+      if verb == "build" {
+        if npaths != 1 {
+          eprintf("rho-self: build takes one path\n");
+          return 2;
+        }
+        let dbg = has_flag(flags, 103);
+        match driver.build_full(live[0], dbg) {
+          Result.Err(e) => {
+            eprintf("{}\n", e);
+            return 1;
+          },
+          Result.Ok(b) => {
+            let stem = drop_ext(live[0]);
+            match io.write_file(stem + ".wasm",
+                                str_from_bytes(b.bytes,
+                                               len(b.bytes) as i32)) {
+              Result.Err(e2) => {
+                eprintf("rho-self: {}\n", e2);
+                return 1;
+              },
+              Result.Ok(_) => {},
+            }
+            if has_flag(flags, 119) {
+              match io.write_file(stem + ".wat", emit_wat(b.m)) {
+                Result.Err(e4) => {
+                  eprintf("rho-self: {}\n", e4);
+                  return 1;
+                },
+                Result.Ok(_) => {},
+              }
+            }
+            return 0;
+          },
+        }
       }
       eprintf("rho-self: unknown verb '{}'\n", verb);
       return 2;

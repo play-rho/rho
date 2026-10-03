@@ -122,6 +122,91 @@ if [ "$b_out" != "$s_out" ] || [ "$b_rc" != "$s_rc" ]; then
 fi
 echo "  re-host: $rehost_n file cases green + run row identical"
 
+# ---- 2f: the self determinism canary (H1.23) --------------------------------------------
+# the self compiler's output is a pure function of its sources:
+# two rebuilds byte-compare, the pinned artifact and digest hold,
+# and the module still wasm-validates
+leg "2f" "self determinism canary (byte-identical rebuild)"
+cap 90 ./build/rho run libs/compiler/zz_canary.rho \
+    --set path=tests/canary/seed.rho --set out=/tmp/gate-scd-a.wasm \
+    > /dev/null 2>&1 || fail "self canary build a"
+cap 90 ./build/rho run libs/compiler/zz_canary.rho \
+    --set path=tests/canary/seed.rho --set out=/tmp/gate-scd-b.wasm \
+    > /dev/null 2>&1 || fail "self canary build b"
+cmp -s /tmp/gate-scd-a.wasm /tmp/gate-scd-b.wasm \
+    || fail "self rebuild drift (same sources, different bytes)"
+cmp -s /tmp/gate-scd-a.wasm tests/canary/seed.self.wasm \
+    || fail "self canary byte drift (deliberate emission change? \
+refresh tests/canary/seed.self.wasm + seed.self.sha256 in the same commit)"
+sha=$(shasum -a 256 tests/canary/seed.self.wasm | cut -d' ' -f1)
+want=$(cut -d' ' -f1 tests/canary/seed.self.sha256)
+[ "$sha" = "$want" ] || fail "self canary digest drift"
+if command -v wasm-validate >/dev/null 2>&1; then
+    wasm-validate /tmp/gate-scd-a.wasm || fail "self canary does not validate"
+fi
+echo "  rebuild byte-identical + digest pinned"
+
+# ---- 2g: the symbol policy + --emit-wat through rho-self (H1.23) ------------------------
+# the lib fixture carries only its pub fn in the name section;
+# the cli artifact carries none; -g names everything; --emit-wat
+# writes the debug dump beside the artifact (boot's wasm_wat law)
+leg "2g" "self symbol policy + emit-wat"
+# the policy assertion rides the no-g lib artifact (pub names
+# only); -g is the debug-names shape (every name) and carries the
+# wat dump
+cap 120 ./build/rho-self build testdata/sym/lib.rho \
+    > /dev/null 2>&1 || fail "rho-self build lib"
+python3 -c '
+import sys
+d = open("testdata/sym/lib.wasm","rb").read()
+i = 8
+def uleb(d, i):
+    r=0;s=0
+    while True:
+        b=d[i];i+=1;r|=(b&127)<<s
+        if not(b&128):break
+        s+=7
+    return r,i
+names = []
+while i < len(d):
+    sid=d[i];i+=1
+    size,i=uleb(d,i)
+    if sid==0:
+        sec=d[i:i+size];j=0
+        nl,j=uleb(sec,j);j+=nl;j+=1
+        _,j=uleb(sec,j)
+        cnt,j=uleb(sec,j)
+        for k in range(cnt):
+            idx,j=uleb(sec,j);l2,j=uleb(sec,j)
+            names.append(sec[j:j+l2].decode());j+=l2
+        break
+    i+=size
+assert "helper" in names, "pub fn missing from the name section: %r" % names
+assert "hidden" not in names, "private fn leaked (no-g lib): %r" % names
+assert not any(n.startswith("k.") for n in names), "kernel fn named in a no-g lib: %r" % names[:5]
+' || fail "the lib artifact's name section violates the policy"
+cap 120 ./build/rho-self build testdata/sym/lib.rho -g --emit-wat \
+    > /dev/null 2>&1 || fail "rho-self build lib -g --emit-wat"
+grep -q '(module $module' testdata/sym/lib.wat \
+    || fail "the wat dump misses its module head"
+grep -q '(type $t0' testdata/sym/lib.wat \
+    || fail "the wat dump misses its types"
+grep -q '(export' testdata/sym/lib.wat \
+    || fail "the wat dump misses its exports"
+python3 -c '
+d = open("testdata/sym/lib.wasm","rb").read()
+assert b"\x04name\x01" in d, "-g lost its name section"
+' || fail "the -g artifact carries no names"
+cap 120 ./build/rho-self build testdata/sym_app.rho > /dev/null 2>&1 \
+    || fail "rho-self build app"
+python3 -c '
+d = open("testdata/sym_app.wasm","rb").read()
+head = b"\x04name\x01"
+assert head not in d, "cli artifact carries a name section"
+' || fail "the cli artifact carries names"
+rm -f testdata/sym/lib.wasm testdata/sym/lib.wat testdata/sym_app.wasm
+echo "  name sections per policy + the wat dump sections present"
+
 # ---- 2e: the mirror formats its own source (H1.21) --------------------------------------
 # every compiler/std source file through the SELF printer: the
 # output must re-parse (the second process parses round 1's output)

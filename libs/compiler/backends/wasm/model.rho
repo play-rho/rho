@@ -89,6 +89,9 @@ pub struct WFunc {
   // the flat instruction list, END-terminated
   code: Vec[WInstr],
   name: string,
+  // the symbol policy (H1.23, spec §7): pub top-level user fns
+  // keep their names in lib artifacts' name section
+  pub_name: bool,
 }
 
 pub struct WGlobal {
@@ -132,6 +135,10 @@ pub struct WModule {
   // -1 = no table/memory section
   table_min: i32,
   mem_min: i32,
+  // the symbol policy (H1.23): a main-less artifact is a lib
+  // (pub names survive); debug_names (-g) keeps every name
+  lib_artifact: bool,
+  debug_names: bool,
 }
 
 pub fn wmod_new() -> WModule {
@@ -145,5 +152,7 @@ pub fn wmod_new() -> WModule {
     datas: Vec[WData] { buf: [], n: 0 },
     table_min: -1,
     mem_min: -1,
+    lib_artifact: false,
+    debug_names: false,
   };
 }

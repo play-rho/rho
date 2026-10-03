@@ -38,6 +38,8 @@ use backends.wasm.gen_module2;
 use backends.wasm.TestExport;
 use backends.wasm.GDef;
 use backends.wasm.write;
+use backends.wasm.WModule;
+use backends.wasm.emit_wat;
 use backends.wasm.load;
 use backends.wasm.wasm_run;
 use ty.Ty;
@@ -1289,6 +1291,9 @@ pub struct BuildOut {
   // the test wrappers' export names in decl order (H1.22); empty
   // when built without tests
   test_exports: Vec[string],
+  // the module itself (H1.23): --emit-wat prints it before the
+  // bytes (the loader loses fn names)
+  m: WModule,
 }
 
 // the run verb over one file (boot's drv_run law, the selfcli
@@ -1334,7 +1339,7 @@ pub fn run_file(path: string) -> i32 {
 pub fn build_wasm(path: string) -> Result[[]u8, string] {
   let names = Vec[string] { buf: [], n: 0 };
   let vals = Vec[string] { buf: [], n: 0 };
-  match build_wasm_g(path, false, names, vals) {
+  match build_wasm_g(path, false, false, names, vals) {
     Result.Err(e) => { return Result.Err(e); },
     Result.Ok(b) => { return Result.Ok(b.bytes); },
   }
@@ -1344,7 +1349,7 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
 // root const of the loaded root (the --set law, check_src_set's)
 pub fn build_wasm_set(path: string, names: Vec[string],
                       vals: Vec[string]) -> Result[[]u8, string] {
-  match build_wasm_g(path, false, names, vals) {
+  match build_wasm_g(path, false, false, names, vals) {
     Result.Err(e) => { return Result.Err(e); },
     Result.Ok(b) => { return Result.Ok(b.bytes); },
   }
@@ -1356,10 +1361,31 @@ pub fn build_wasm_set(path: string, names: Vec[string],
 pub fn build_wasm_tests(path: string) -> Result[BuildOut, string] {
   let names = Vec[string] { buf: [], n: 0 };
   let vals = Vec[string] { buf: [], n: 0 };
-  return build_wasm_g(path, true, names, vals);
+  return build_wasm_g(path, true, false, names, vals);
 }
 
-fn build_wasm_g(path: string, with_tests: bool, set_names: Vec[string],
+// the build verb with the symbol policy's -g (H1.23): debug
+// names keep every fn in the artifact's name section
+pub fn build_wasm_debug(path: string, debug: bool) -> Result[[]u8, string] {
+  let names = Vec[string] { buf: [], n: 0 };
+  let vals = Vec[string] { buf: [], n: 0 };
+  match build_wasm_g(path, false, debug, names, vals) {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(b) => { return Result.Ok(b.bytes); },
+  }
+}
+
+// the build verb's full shape (H1.23): one build carries both
+// the bytes and the module (the WAT prints from it — a second
+// nested build never fits one interpreter budget)
+pub fn build_full(path: string, debug: bool) -> Result[BuildOut, string] {
+  let names = Vec[string] { buf: [], n: 0 };
+  let vals = Vec[string] { buf: [], n: 0 };
+  return build_wasm_g(path, false, debug, names, vals);
+}
+
+fn build_wasm_g(path: string, with_tests: bool, debug: bool,
+                 set_names: Vec[string],
                  set_vals: Vec[string]) -> Result[BuildOut, string] {
   match modsys.load(path) {
     Result.Err(e) => { return Result.Err("load: " + e); },
@@ -1591,9 +1617,60 @@ fn build_wasm_g(path: string, with_tests: bool, set_names: Vec[string],
               }
               match gen_module2(mut funcs, ls, gdefs, test_exports) {
                 Result.Err(e) => { return Result.Err("gen: " + e); },
-                Result.Ok(m2) => {
+                Result.Ok(m2v) => {
+                  let mut m2 = m2v;
+                  // the symbol policy (H1.23, spec §7): a
+                  // main-less artifact (not under the test verb)
+                  // is a lib — its pub top-level user fns keep
+                  // their names; -g keeps every name
+                  let mut has_main = false;
+                  {
+                    let rd = g.root.pf.decls;
+                    let mut di6 = 0;
+                    while di6 < rd.len() {
+                      let dd = rd.get(di6).get();
+                      if dd.kind == NodeKind.Fn && dd.name == "main" {
+                        has_main = true;
+                      }
+                      di6 = di6 + 1;
+                    }
+                  };
+                  m2.lib_artifact = !has_main && !with_tests;
+                  m2.debug_names = debug;
+                  if m2.lib_artifact || m2.debug_names {
+                    // mark the top-level user fns (never the
+                    // prelude's) by their IR names; a named fn
+                    // carries its BARE decl name (boot's law —
+                    // diagnostics never reference mangled names)
+                    let mut fi2 = 0;
+                    while fi2 < m2.funcs.len() {
+                      let mut f2 = m2.funcs.get(fi2).get();
+                      f2.pub_name = false;
+                      let mut mi2 = 0;
+                      while mi2 < ck.g.modules.len() {
+                        let mmod = ck.g.modules.get(mi2).get();
+                        let mut di7 = 0;
+                        while di7 < mmod.pf.decls.len() {
+                          let dd2 = mmod.pf.decls.get(di7).get();
+                          if dd2.kind == NodeKind.Fn && dd2.owner == ""
+                              && dd2.gparams.len() == 0
+                              && f2.name == mmod.path + "." + dd2.name {
+                            f2.name = dd2.name;
+                            if dd2.is_pub {
+                              f2.pub_name = true;
+                            }
+                          }
+                          di7 = di7 + 1;
+                        }
+                        mi2 = mi2 + 1;
+                      }
+                      m2.funcs.set(fi2, f2);
+                      fi2 = fi2 + 1;
+                    }
+                  }
                   return Result.Ok(BuildOut { bytes: write(m2).items(),
-                                              test_exports: names });
+                                              test_exports: names,
+                                              m: m2 });
                 },
               }
             },

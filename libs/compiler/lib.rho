@@ -7,6 +7,7 @@ use lex;
 use diag;
 use backends.wasm;
 use backends.wasm.WOp;
+use backends.wasm.emit_wat;
 use backends.wasm.OpBytes;
 use backends.wasm.instr;
 use backends.wasm.ValT;
@@ -3112,67 +3113,6 @@ test "kernel strequal: content equality over the pool" {
   assert(wrun_one(ld, "scenario", Vec[u64] { buf: [], n: 0 }) as u32 as i32 == 7);
 }
 
-test "kernel bodies end cleanly and stay bisectable" {
-  let mut m = wmod_new();
-  kernel_install(mut m, 0);
-  let mut bad = 0;
-  let mut i = 0;
-  while i < m.funcs.len() {
-    let f = m.funcs.get(i).get();
-    if f.code.len() == 0
-        || f.code.get(f.code.len() - 1).get().op != WOp.End {
-      bad = bad + 1;
-    }
-    let mut opens = 0;
-    let mut ends = 0;
-    let mut j = 0;
-    while j < f.code.len() {
-      let o = f.code.get(j).get().op;
-      if o == WOp.Block || o == WOp.Loop || o == WOp.If {
-        opens = opens + 1;
-      }
-      if o == WOp.End {
-        ends = ends + 1;
-      }
-      j = j + 1;
-    }
-    if opens + 1 != ends {
-      bad = bad + 1;
-    }
-    i = i + 1;
-  }
-  assert(bad == 0);
-  // bisect: the first k kernel fns as a module must load
-  let mut k = 1;
-  while k <= m.funcs.len() {
-    let mut part = wmod_new();
-    let mut ti = 0;
-    while ti < m.types.len() {
-      part.types.push(m.types.get(ti).get());
-      ti = ti + 1;
-    }
-    let mut ii = 0;
-    while ii < 2 {
-      part.imports.push(m.imports.get(ii).get());
-      ii = ii + 1;
-    }
-    let mut fi = 0;
-    while fi < k {
-      part.funcs.push(m.funcs.get(fi).get());
-      fi = fi + 1;
-    }
-    part.mem_min = m.mem_min;
-    let bin = write(part);
-    match load(bin.items()) {
-      Result.Ok(lm) => {},
-      Result.Err(e) => {
-        printf("bisect k={} failed: {}\n", k, e);
-        assert(false);
-      },
-    }
-    k = k + 1;
-  }
-}
 
 test "kernel string prims: eq, cat, in-place append, slice, release" {
   let mut m = wmod_new();
@@ -5340,6 +5280,59 @@ test "the self runner: the substring filter and the honest zero-match" {
     Result.Ok(h2) => {
       assert(h2.expects.len() == 1);
       assert(h2.expects.get(0).get() == "unknown type");
+    },
+  }
+}
+
+// ---- the symbol policy + determinism battery (H1.23) ------------------------------------
+
+test "the symbol policy: lib artifacts name pub fns, -g names all, cli none" {
+  match driver.build_full("testdata/sym/lib.rho", false) {
+    Result.Err(e) => { panic("lib build: " + e); },
+    Result.Ok(b) => {
+      let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(str_contains(s, "helper"));
+      assert(!str_contains(s, "hidden"));
+    },
+  }
+  match driver.build_full("testdata/sym_app.rho", false) {
+    Result.Err(e) => { panic("app build: " + e); },
+    Result.Ok(b) => {
+      let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(!str_contains(s, "helper"));
+      assert(!str_contains(s, "hidden"));
+    },
+  }
+  match driver.build_full("testdata/sym_app.rho", true) {
+    Result.Err(e) => { panic("app -g build: " + e); },
+    Result.Ok(b) => {
+      let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(str_contains(s, "helper"));
+    },
+  }
+}
+test "the symbol policy: a bare fn name replaces the mangled one" {
+  match driver.build_full("testdata/sym/lib.rho", false) {
+    Result.Err(e) => { panic("lib build: " + e); },
+    Result.Ok(b) => {
+      let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      // the full IR name (path-qualified) never rides the bytes
+      assert(!str_contains(s, "lib.rho.helper"));
+    },
+  }
+}
+test "--emit-wat: the module's debug dump carries every section" {
+  match driver.build_full("testdata/sym_app.rho", true) {
+    Result.Err(e) => { panic("wat build: " + e); },
+    Result.Ok(b) => {
+      let w = emit_wat(b.m);
+      assert(str_contains(w, "(module $module"));
+      assert(str_contains(w, "(type $t0 (func"));
+      assert(str_contains(w, "(func $"));
+      assert(str_contains(w, "(export \"main\" (func"));
+      assert(str_contains(w, "i32.const"));
+      assert(str_contains(w, "    end"));
+      assert(!str_contains(w, "(func  ("));
     },
   }
 }

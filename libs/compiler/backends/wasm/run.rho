@@ -161,7 +161,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     m.funcs.push(WFunc { tyidx: tyidx,
                          locals: Vec[ValT] { buf: [], n: 0 },
                          code: Vec[WInstr] { buf: [], n: 0 },
-                         name: "" });
+                         name: "", pub_name: false });
     fi = fi + 1;
   }
   // the code section pairs with the func section by position

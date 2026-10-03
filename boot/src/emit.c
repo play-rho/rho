@@ -1475,9 +1475,14 @@ static void emit_assign_target(Em *em, Node *lhs) {
         Sem *rs = sem_of(lhs->u.field.recv);
         Node *decl = NULL;
         if (rs && rs->ty && rs->ty->kind == TY_APP) {
-            TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod,
-                                         rs->ty->u.app.name);
-            decl = ts ? ts->decl : NULL;
+            // the annotation's stamp first: a payload type the
+            // consumer never imported by name stores fields too
+            decl = rs->ty->u.app.decl;
+            if (!decl) {
+                TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod,
+                                             rs->ty->u.app.name);
+                decl = ts ? ts->decl : NULL;
+            }
         }
         if (!decl || decl->kind != ND_STRUCT || !fs->field) {
             diag_err(lhs->span, "emit: field store without resolution");

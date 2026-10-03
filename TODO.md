@@ -1365,7 +1365,7 @@ Two 0.2.0 laws up front:
       blocks, isolation, name-sorted collection, filter, honest
       zero-match exit 1; self re-hosts its own suites under its own
       runner.
-- [ ] **H1.23** Determinism + symbols (B8.3 scope): byte-identical
+- [x] **H1.23** Determinism + symbols (B8.3 scope): byte-identical
       rebuild canary, symbol policy, `--emit-wat`.
 
 ### H2 — exit gates
@@ -1430,6 +1430,43 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+### 2026-10-03 (H1.23 — determinism + symbols: the self canary, the name section, --emit-wat)
+
+- The self canary: tests/canary/seed.self.wasm (24958 bytes) +
+  seed.self.sha256 pin the SAME seed source through the SELF
+  compiler; gate leg 2f builds it twice (one interpreter budget
+  per process), byte-compares the rebuilds, the pin, and the
+  digest, and wasm-validates the artifact. The self compiler's
+  output is a pure function of its sources — every Vec/Map walk
+  order in the pipeline is already deterministic.
+- The symbol policy (spec §7): WFunc.pub_name + WModule's
+  lib_artifact/debug_names ride the writer, which appends the
+  custom "name" section (function-name subsection, absolute
+  indexes) exactly as boot's wasm_writer does — a main-less
+  artifact (not under the test verb) is a lib and names its PUB
+  top-level fns with their BARE decl names (the driver renames at
+  marking — diagnostics never reference mangled names); cli/app
+  artifacts carry none; -g (build_wasm_debug/build_full) names
+  everything. rho-self gained the build verb (FLAGS:g/w lines in
+  the request file; -g and --emit-wat).
+- --emit-wat: libs/compiler/backends/wasm/wat.rho mirrors boot's
+  wasm_wat over the self WModule (types byte-identical to boot's
+  dump on the fixture; the module head, sanitized fn ids, the
+  instruction table, globals/memory/exports/data-note shapes are
+  boot's). A DEBUG DUMP like boot's — not wat2wasm-parseable
+  (boot's own dump is not either; the flat bodies keep their
+  explicit end/else lines). The printer accumulates Vec pieces
+  joined once — per-line string concatenation is quadratic and
+  one WAT never fits an interpreter budget that way.
+- Boot fix (found by the driver's marking code): emit's FIELD
+  STORE re-looked-up the receiver's type by name in cur_mod —
+  cross-module field stores ("field store without resolution");
+  the annotation's decl stamp (H1.22's TY_APP.decl) answers first
+  now. The same stamp-first law as the checker's field access.
+- White-box 173 → 176 (the policy's three states, the bare-name
+  law, the wat completeness). Gate legs 2f/2g. Suite/selftest
+  counts unchanged (131/1660).
 
 ### 2026-10-03 (H1.22 — the test package: the runner, rho-self, the re-host)
 

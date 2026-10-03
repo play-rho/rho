@@ -552,7 +552,7 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
   g.m.types.push(WType { params: ps, results: rs });
   return WFunc { tyidx: g.m.types.len() - 1,
                  locals: Vec[ValT] { buf: [], n: 0 },
-                 code: code, name: "k.fnref" };
+                 code: code, name: "k.fnref", pub_name: false };
 }
 
 fn new_iidx() -> Map[i32, string] {
@@ -589,7 +589,7 @@ fn gen_walker_dummy() -> WFunc {
   code.push(instr(WOp.End, 0));
   return WFunc { tyidx: 2,
                  locals: Vec[ValT] { buf: [], n: 0 },
-                 code: code, name: "k.walk.0" };
+                 code: code, name: "k.walk.0", pub_name: false };
 }
 
 fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
@@ -643,7 +643,7 @@ fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
   code.push(instr(WOp.End, 0));
   return WFunc { tyidx: 2,
                  locals: Vec[ValT] { buf: [], n: 0 },
-                 code: code, name: "k.walk." + l.key };
+                 code: code, name: "k.walk." + l.key, pub_name: false };
 }
 
 // a managed-element slice walker (slice 7b): param 0 is the block
@@ -693,7 +693,7 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
   ls2.push(ValT.I32);
   return WFunc { tyidx: 2,
                  locals: ls2,
-                 code: code, name: "k.walk.slice." + render(el) };
+                 code: code, name: "k.walk.slice." + render(el), pub_name: false };
 }
 
 // ---- the eq steps (H1.20 slice 5) ------------------------------------------------------
@@ -781,7 +781,7 @@ fn gen_hash_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
   ls2.push(ValT.I64);
   return WFunc { tyidx: g.ids.hash_step_type,
                  locals: ls2,
-                 code: code, name: "k.hash." + key };
+                 code: code, name: "k.hash." + key, pub_name: false };
 }
 
 // fold one slot into the top frame's accumulator
@@ -865,7 +865,7 @@ fn gen_eq_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
   code.push(instr(WOp.End, 0));
   return WFunc { tyidx: g.ids.eq_step_type,
                  locals: Vec[ValT] { buf: [], n: 0 },
-                 code: code, name: "k.cmp." + key };
+                 code: code, name: "k.cmp." + key, pub_name: false };
 }
 
 fn emit_plan_steps(mut g: Gen, mut code: Vec[WInstr],
@@ -1082,7 +1082,7 @@ fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   let wt = WType { params: ps, results: rs };
   g.m.types.push(wt);
   return WFunc { tyidx: g.m.types.len() - 1, locals: extra,
-                 code: g.code, name: f.name };
+                 code: g.code, name: f.name, pub_name: false };
 }
 
 // the loop-branch depth from inside block bi's body: the open

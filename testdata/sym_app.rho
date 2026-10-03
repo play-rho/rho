@@ -1,0 +1,10 @@
+// the cli artifact (H1.23): no name section without -g, every
+// name with it
+use sym;
+use sym.helper;
+use sym.Q;
+fn main() -> i32 {
+  let q = Q { v: 21 };
+  printf("{}\n", helper(q));
+  return 0;
+}
