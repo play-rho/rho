@@ -696,10 +696,11 @@ test "dump rendering is boot's byte format" {
   assert(driver.kind_name(TokKind.ShlEq) == "<<=");
   assert(driver.kind_name(TokKind.SelfTy) == "Self");
 }
-test "the filter is exact; empty matches everything" {
+test "the filter narrows by substring; empty matches everything" {
   assert(runner.matches_filter("alpha", ""));
   assert(runner.matches_filter("alpha", "alpha"));
-  assert(!runner.matches_filter("alpha", "alp"));
+  assert(runner.matches_filter("alpha", "alp"));
+  assert(!runner.matches_filter("alpha", "beta"));
 }
 test "collection is name-sorted" {
   let mut names = make([]string, 3, "");
@@ -5268,5 +5269,77 @@ test "fmt: valid UTF-8 rides verbatim, invalid bytes escape hex" {
   match driver.fmt_source(src2) {
     Result.Err(e) => { panic("badbyte: " + e); },
     Result.Ok(t2) => { assert(str_contains(t2, "\\xff")); },
+  }
+}
+
+// ---- the runner battery (H1.22) --------------------------------------------------------
+
+test "the self runner: blocks, file tests, must-fail, one report" {
+  let mut paths = make([]string, 4, "");
+  paths[0] = "testdata/runner/blocks_fixture.rho";
+  paths[1] = "tests/self/runner/file_ok_test.rho";
+  paths[2] = "tests/self/runner/file_expect_test.rho";
+  paths[3] = "tests/modsys/payload_field_test.rho";
+  match runner.run_paths(paths, "") {
+    Result.Err(e) => { panic("run_paths: " + e); },
+    Result.Ok(r) => {
+      // name-sorted: zebra < the failing case < middle < alpha ...
+      // no — sorted: alpha first, file: rows, middle, the failing
+      // case, zebra; six pass, the deliberate panic fails
+      assert(r.total == 7);
+      assert(r.passed == 6);
+      assert(str_contains(r.text, "FAIL block:testdata/runner/blocks_fixture.rho:the failing case isolates: panic: assertion failed"));
+      assert(str_contains(r.text, "ok   block:testdata/runner/blocks_fixture.rho:alpha sorts first"));
+      assert(str_contains(r.text, "ok   file:tests/self/runner/file_ok_test.rho"));
+      // the cross-module payload fixture rides the file-case path
+      // (defect 56's end-to-end pin: build + run through the self
+      // compiler, fields read without importing the name)
+      assert(str_contains(r.text, "ok   file:tests/modsys/payload_field_test.rho"));
+      assert(str_contains(r.text, "6/7 passed"));
+    },
+  }
+}
+
+test "the self runner: the substring filter and the honest zero-match" {
+  let mut paths = make([]string, 1, "");
+  paths[0] = "testdata/runner/blocks_fixture.rho";
+  match runner.run_paths(paths, "alpha") {
+    Result.Err(e) => { panic("filter: " + e); },
+    Result.Ok(r) => {
+      assert(r.total == 1);
+      assert(r.passed == 1);
+      assert(str_contains(r.text, "alpha sorts first"));
+    },
+  }
+  match runner.run_paths(paths, "zzz-no-match") {
+    Result.Err(e) => { panic("none: " + e); },
+    Result.Ok(r2) => {
+      assert(r2.total == 0);
+      assert(r2.passed == 0);
+      assert(str_contains(r2.text, "0/0 passed"));
+    },
+  }
+  // the verb's exit law (B8.2): zero matches exit 1 honestly — a
+  // file row that filters out never builds (the text-scan
+  // collection law), so this is cheap
+  let mut one = make([]string, 1, "");
+  one[0] = "tests/self/runner/file_ok_test.rho";
+  assert(runner.test_paths(one, "zzz-no-match") == 1);
+  // the headers parse: out pins, exit pins, expect substrings
+  match runner.collect_headers("tests/self/runner/file_ok_test.rho") {
+    Result.Err(e) => { panic("headers: " + e); },
+    Result.Ok(h) => {
+      assert(h.out_lines.len() == 2);
+      assert(h.out_lines.get(0).get() == "hello 42");
+      assert(h.out_lines.get(1).get() == "done");
+      assert(h.exit_code == 0);
+    },
+  }
+  match runner.collect_headers("tests/self/runner/file_expect_test.rho") {
+    Result.Err(e) => { panic("headers2: " + e); },
+    Result.Ok(h2) => {
+      assert(h2.expects.len() == 1);
+      assert(h2.expects.get(0).get() == "unknown type");
+    },
   }
 }

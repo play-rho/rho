@@ -8,6 +8,7 @@ use syms;
 use syms.Ck;
 use syms.GInst;
 use syms.StaticSym;
+use syms.TestSym;
 use syms.CVal;
 use syms.FnSym;
 use syms.ModSyms;
@@ -16,6 +17,7 @@ use syms.Sem;
 use syms.Local;
 use syms.resolve_path;
 use syms.lookup_type;
+use syms.lookup_type_closure;
 use syms.method_candidates;
 use syms.syms_of;
 use syms.fn_type_of;
@@ -51,10 +53,12 @@ use syms.Local;
 pub use syms.Ck;
 pub use syms.GInst;
 pub use syms.StaticSym;
+pub use syms.TestSym;
 pub use syms.check_graph;
 pub use syms.Local;
 pub use syms.CVal;
 pub use syms.lookup_type;
+pub use syms.lookup_type_closure;
 pub use syms.resolve_path;
 pub use syms.method_candidates;
 pub use syms.syms_of;
@@ -1685,7 +1689,29 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
     match eval_const(mut ck, e.expr1.get(), Option.Some(to), visiting) {
       Result.Ok(CVal.VU(v)) => { return Result.Ok(CVal.VU(wrap_u64(v, to))); },
       Result.Ok(CVal.VI(v)) => { return Result.Ok(CVal.VI(wrap_i64(v, to))); },
-      Result.Ok(CVal.VF(v)) => { return Result.Ok(CVal.VF(v)); },
+      Result.Ok(CVal.VF(v)) => {
+        // float casts fold through the saturating law (boot's
+        // constfold: NaN → 0, trunc, clamp to the i64 bounds,
+        // wrap to the target width)
+        if same(to, Ty.F32) {
+          return Result.Ok(CVal.VF(v as f32 as f64));
+        }
+        if same(to, Ty.F64) {
+          return Result.Ok(CVal.VF(v));
+        }
+        if v != v {
+          return Result.Ok(CVal.VI(0));
+        }
+        if v >= 9223372036854775807.0 {
+          return Result.Ok(CVal.VI(wrap_i64(-1, to)));
+        }
+        if v <= -9223372036854775808.0 {
+          return Result.Ok(CVal.VI(wrap_i64(
+            -9223372036854775807 - 1, to)));
+        }
+        // in range: the runtime's own saturating cast truncates
+        return Result.Ok(CVal.VI(wrap_i64(v as i64, to)));
+      },
       Result.Err(e2) => { return Result.Err(e2); },
       _ => { return Result.Err("the initializer is not comptime"); },
     }
@@ -3270,6 +3296,34 @@ fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
     },
     Option.None => {},
   }
+  // item-imported fns (use other.f;): the home's full overload set
+  // rides the name (module-system §2 — resolve_path's law; the
+  // call site gathers what the path resolver binds)
+  match ck.cur_mod.imports.get(name) {
+    Option.Some(b) => {
+      if !b.is_module {
+        let it = b.item.get();
+        if it.kind == NodeKind.Fn {
+          match syms_of(ck, b.home.get()) {
+            Option.Some(hs) => {
+              match hs.fns.get(it.name) {
+                Option.Some(overs) => {
+                  let mut i = 0;
+                  while i < overs.len() {
+                    out.push(overs.get(i).get().f);
+                    i = i + 1;
+                  }
+                },
+                Option.None => {},
+              }
+            },
+            Option.None => {},
+          }
+        }
+      }
+    },
+    Option.None => {},
+  }
   return out;
 }
 
@@ -4159,7 +4213,9 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   let rt = expr_ty(mut ck, recv, Option.None);
   match rt {
     Ty.App(name, args) => {
-      match lookup_type(ck, ck.cur_mod, name) {
+      // the closure fallback carries payload types the consumer
+      // never imported by name (a signature's instance arg)
+      match lookup_type_closure(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind != NodeKind.StructDecl {
             bail(mut ck, "'" + name + "' is not a struct type");
@@ -4678,6 +4734,16 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
       if d.kind == NodeKind.TraitDecl {
         check_trait_decl(mut ck, d, m);
       }
+      if d.kind == NodeKind.TestDecl {
+        // the body checks as a real (synthesized) unit fn —
+        // boot's wrapper law: '$' cannot appear in a user
+        // identifier, so the name never collides
+        let mut wrap = parse.node(NodeKind.Fn, d.span);
+        wrap.name = "$test";
+        wrap.body = d.body;
+        fn_check(mut ck, wrap);
+        ck.tests.push(TestSym { name: d.test_name, home: m, decl: d });
+      }
       di = di + 1;
     }
     mi = mi + 1;
@@ -4778,7 +4844,7 @@ pub fn check_src_set(src: string, names: Vec[string],
 }
 
 // parse one --set value against the annotation, range-checked
-fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
+pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
   if same(t, Ty.Bool) {
     if val == "true" {
       return Result.Ok(CVal.VB(true));

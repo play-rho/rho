@@ -4,7 +4,7 @@
 # conformance map has no empty rows (spec §11).
 #
 #   legs: 1 pure-source rebuild + selftest (the trust root, spec §7)
-#         2 the suites + corpus through the test verb (128/128)
+#         2 the suites + corpus through the test verb (131/131)
 #         2b the self compiler's white-box blocks (RUNS them; H1.1+)
 #         3 determinism: the pinned seed canary, byte-compared
 #         4 fmt fixpoint over every parseable tree fixture
@@ -40,7 +40,7 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "128/128 passed" /tmp/gate-tests.log || fail "expected 128/128"
+grep -q "131/131 passed" /tmp/gate-tests.log || fail "expected 131/131"
 
 # ---- 2b: the self compiler's white-box blocks (H1.1+) ---------------------------------
 # the ported battery lives in the facade; legs 4/5 only COMPILE the
@@ -81,6 +81,46 @@ if command -v wasm-validate >/dev/null 2>&1; then
 else
     echo "  (wasm-validate absent — skipped)"
 fi
+
+# ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
+# the floor manifest's *_test.rho rows as FILE cases through
+# rho-self (the self runner compiles + runs each under its own
+# laws: goldens, exits, must-fail substrings) — one interpreter
+# budget per row (boot's fork-per-case law; a row's nested
+# compile+run never shares another's budget); plus one run-verb
+# row differentially against boot. 013_float_text is excluded:
+# its float-text loops cost more than one outer budget under the
+# triple nesting — it rides the H2 native binary (or an
+# interpreter perf wave)
+leg "2d" "self re-hosts the floor suites under its own runner"
+cap 60 make build/rho-self >/dev/null || fail "rho-self build"
+rehost_n=0
+for t in $(sed -e 's/#.*$//' tests/self/floor.txt \
+                | grep -v '^[[:space:]]*$' | grep '_test\.rho$'); do
+    case "$t" in
+    *013_float_text*) continue ;;
+    esac
+    out=$(cap 90 ./build/rho-self test "$t" 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$out" | tail -3
+        fail "rho-self re-host: $t (rc=$rc)"
+    fi
+    printf '  %s\n' "$(printf '%s\n' "$out" | tail -1)"
+    rehost_n=$((rehost_n + 1))
+done
+[ "$rehost_n" -gt 0 ] || fail "the re-host floor is empty"
+# one run-verb row, differentially: self vs boot (stdout + exit)
+runrow=$(sed -e 's/#.*$//' tests/self/floor.txt \
+              | grep -v '^[[:space:]]*$' | grep -v '_test\.rho$' | head -1)
+[ -n "$runrow" ] || fail "no run row in the floor manifest"
+b_out=$(cap 60 ./build/rho run "$runrow" 2>/dev/null); b_rc=$?
+s_out=$(cap 120 ./build/rho-self run "$runrow" 2>/dev/null); s_rc=$?
+if [ "$b_out" != "$s_out" ] || [ "$b_rc" != "$s_rc" ]; then
+    echo "  divergence: $runrow (boot rc=$b_rc, self rc=$s_rc)"
+    fail "rho-self run divergence"
+fi
+echo "  re-host: $rehost_n file cases green + run row identical"
 
 # ---- 2e: the mirror formats its own source (H1.21) --------------------------------------
 # every compiler/std source file through the SELF printer: the

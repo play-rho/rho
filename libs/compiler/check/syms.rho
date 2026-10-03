@@ -81,6 +81,15 @@ pub struct GInst {
   clone: Node,
 }
 
+// a `test "name" { ... }` block (H1.22): the body checks as a
+// synthesized unit fn (boot's wrapper law); the runner emits each
+// as its own entry
+pub struct TestSym {
+  name: string,
+  home: Module,
+  decl: Node,
+}
+
 // a `static mut` decl (H1.20 slice 6): module state — one mutable
 // global per scalar lane, the comptime-folded initializer emitted
 // as the global's init; reads and writes stay module-private
@@ -121,6 +130,9 @@ pub struct Ck {
   // the statics registry (H1.20 slice 6): one entry per static
   // mut decl, module-private
   statics: Vec[StaticSym],
+  // the test blocks in first-decl order (H1.22); the runner sorts
+  // by name for display and execution order
+  tests: Vec[TestSym],
 }
 
 fn new_syms() -> ModSyms {
@@ -338,6 +350,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     },
     ginsts: Vec[GInst] { buf: [], n: 0 },
     statics: Vec[StaticSym] { buf: [], n: 0 },
+    tests: Vec[TestSym] { buf: [], n: 0 },
   };
   match install_prelude(mut ck) {
     Result.Ok(p) => { ck.prelude = p; },
@@ -385,6 +398,34 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
     Option.Some(t) => { return Option.Some(t); },
     Option.None => { return Option.None; },
   }
+}
+
+// a payload type that crossed a module boundary inside a signature:
+// the consumer may never have imported the name — its home sits in
+// the consumer's use closure. Boot stamps the resolved decl on the
+// annotation's Ty; the self Ty carries no decl, so the closure scan
+// is the mirror (payload consumers only — annotations keep the
+// strict import-scoped law)
+pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
+  match lookup_type(ck, m, name) {
+    Option.Some(t) => { return Option.Some(t); },
+    Option.None => {},
+  }
+  let mut i = 0;
+  while i < m.closure.len() {
+    let cm = m.closure.get(i).get();
+    match syms_of(ck, cm) {
+      Option.Some(ms) => {
+        match ms.types.get(name) {
+          Option.Some(t) => { return Option.Some(t); },
+          Option.None => {},
+        }
+      },
+      Option.None => {},
+    }
+    i = i + 1;
+  }
+  return Option.None;
 }
 
 // ---- value lookup ----------------------------------------------------------------------

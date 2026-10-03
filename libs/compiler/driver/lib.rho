@@ -17,6 +17,7 @@ use check.lookup_type;
 use check.TypeSym;
 use check.GInst;
 use check.StaticSym;
+use check.TestSym;
 use check.CVal;
 use modsys.Graph;
 use modsys.Module;
@@ -34,8 +35,11 @@ use ir.Layouts;
 use ir.ELay;
 use backends.wasm.gen_module;
 use backends.wasm.gen_module2;
+use backends.wasm.TestExport;
 use backends.wasm.GDef;
 use backends.wasm.write;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
 use ty.Ty;
 use std.wasm;
 use std.io;
@@ -1280,13 +1284,126 @@ fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts,
 // default pass list, generate the wasm module, write the bytes.
 // A lowering refusal for a later battery's surface rides Err
 // honestly — the floor only carries what lowered clean.
+pub struct BuildOut {
+  bytes: []u8,
+  // the test wrappers' export names in decl order (H1.22); empty
+  // when built without tests
+  test_exports: Vec[string],
+}
+
+// the run verb over one file (boot's drv_run law, the selfcli
+// entry): build, load, run main at the 2^32 outer fuel; the
+// program's captured stdout prints, proc_exit's code is the exit
+// (else main's return), a trap prints and exits 1
+pub fn run_file(path: string) -> i32 {
+  match build_wasm(path) {
+    Result.Err(e) => {
+      eprintf("{}\n", e);
+      return 1;
+    },
+    Result.Ok(b) => {
+      match load(b) {
+        Result.Err(e) => {
+          eprintf("load: {}\n", e);
+          return 1;
+        },
+        Result.Ok(m) => {
+          let none = Vec[u64] { buf: [], n: 0 };
+          let r = wasm_run(m, "main", none, 4294967296);
+          if len(r.trap) > 0 {
+            eprintf("trapped: {}\n", r.trap);
+            return 1;
+          }
+          printf("{}", r.out1);
+          if len(r.out2) > 0 {
+            eprintf("{}", r.out2);
+          }
+          if r.exit_code >= 0 {
+            return r.exit_code;
+          }
+          if r.results.len() > 0 {
+            return r.results.get(0).get() as u32 as i32;
+          }
+          return 0;
+        },
+      }
+    },
+  }
+}
+
 pub fn build_wasm(path: string) -> Result[[]u8, string] {
+  let names = Vec[string] { buf: [], n: 0 };
+  let vals = Vec[string] { buf: [], n: 0 };
+  match build_wasm_g(path, false, names, vals) {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(b) => { return Result.Ok(b.bytes); },
+  }
+}
+
+// a file test with `// set:` overrides (B8.2): each name must be a
+// root const of the loaded root (the --set law, check_src_set's)
+pub fn build_wasm_set(path: string, names: Vec[string],
+                      vals: Vec[string]) -> Result[[]u8, string] {
+  match build_wasm_g(path, false, names, vals) {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(b) => { return Result.Ok(b.bytes); },
+  }
+}
+
+// the test verb's build (B8.2): every test block lowers as its own
+// exported unit fn — one module, many entries, the runner
+// instantiates each fresh (per-case isolation without a fork)
+pub fn build_wasm_tests(path: string) -> Result[BuildOut, string] {
+  let names = Vec[string] { buf: [], n: 0 };
+  let vals = Vec[string] { buf: [], n: 0 };
+  return build_wasm_g(path, true, names, vals);
+}
+
+fn build_wasm_g(path: string, with_tests: bool, set_names: Vec[string],
+                 set_vals: Vec[string]) -> Result[BuildOut, string] {
   match modsys.load(path) {
     Result.Err(e) => { return Result.Err("load: " + e); },
     Result.Ok(g) => {
       match check.check_graph(g) {
         Result.Err(e) => { return Result.Err("check: " + e); },
-        Result.Ok(ck0) => {
+        Result.Ok(c0) => {
+          let mut ck0 = c0;
+          // the --set overrides land before folding (the const
+          // folds see the overridden values)
+          {
+            let mut si = 0;
+            while si < set_names.len() {
+              let name = set_names.get(si).get();
+              let val = set_vals.get(si).get();
+              let mut decl: Option[Node] = Option.None;
+              let mut di = 0;
+              while di < g.root.pf.decls.len() {
+                let dd = g.root.pf.decls.get(di).get();
+                if dd.kind == NodeKind.ConstDecl && dd.name == name {
+                  decl = Option.Some(dd);
+                }
+                di = di + 1;
+              }
+              match decl {
+                Option.None => {
+                  return Result.Err("--set: '" + name
+                                    + "' is not a root const");
+                },
+                Option.Some(d) => {
+                  let mut ann = Ty.Bool;
+                  match d.ty_ann {
+                    Option.Some(t) => { ann = t; },
+                    Option.None => {},
+                  }
+                  match check.parse_set_value(val, ann) {
+                    Result.Ok(v) => { ck0.consts.put(name, v); },
+                    Result.Err(e) => { return Result.Err(e); },
+                  }
+                },
+              }
+              si = si + 1;
+            }
+          };
           match check.check_all(ck0) {
             Result.Err(e) => { return Result.Err("check: " + e); },
             Result.Ok(ck) => {
@@ -1346,6 +1463,41 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                 }
                 mi = mi + 1;
               }
+              // the prelude's plain fns lower like any module's
+              // (boot emits them into every program; generic decls
+              // ride the instance registry below, and the prelude
+              // has no statics or impls)
+              {
+                let pm = ck.prelude;
+                let mut di2 = 0;
+                while di2 < pm.pf.decls.len() {
+                  let d2 = pm.pf.decls.get(di2).get();
+                  if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
+                    di2 = di2 + 1;
+                    continue;
+                  }
+                  // a generic-owner method lowers only as its
+                  // instances (the registry walk below — the main
+                  // walk's law)
+                  if d2.owner != "" {
+                    match lookup_type(ck, pm, d2.owner) {
+                      Option.Some(ots) => {
+                        if ots.decl.gparams.len() > 0 {
+                          di2 = di2 + 1;
+                          continue;
+                        }
+                      },
+                      Option.None => {},
+                    }
+                  }
+                  let le5 = lower_into(mut funcs, ck, ls, es, pm, d2,
+                                       d2.name);
+                  if le5 != "" {
+                    return Result.Err(le5);
+                  }
+                  di2 = di2 + 1;
+                }
+              };
               // the generic instances (H1.20): first-use order; the
               // list can grow while a clone's body lowers (nested
               // instantiations), so the walk is index-based
@@ -1358,6 +1510,44 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                   return Result.Err(le3);
                 }
                 ii = ii + 1;
+              }
+              // the test wrappers (H1.22): each block lowers as a
+              // unit fn under a '$'-unique name and exports as
+              // test$<name> (duplicates gain #k — wasm export
+              // names must stay unique); the sorted run order is
+              // the runner's, not the lowering's
+              let mut test_exports = Vec[TestExport] { buf: [], n: 0 };
+              if with_tests {
+                let mut seen = Vec[string] { buf: [], n: 0 };
+                let mut ti = 0;
+                while ti < ck.tests.len() {
+                  let t = ck.tests.get(ti).get();
+                  let mut wrap = parse.node(NodeKind.Fn, t.decl.span);
+                  wrap.name = "$test" + format("{}", ti as i64);
+                  wrap.body = t.decl.body;
+                  let ir_name = t.home.path + "." + wrap.name;
+                  let le4 = lower_into(mut funcs, ck, ls, es, t.home,
+                                       wrap, wrap.name);
+                  if le4 != "" {
+                    return Result.Err(le4);
+                  }
+                  let mut export = "test$" + t.name;
+                  let mut dup = 0;
+                  let mut si = 0;
+                  while si < seen.len() {
+                    if seen.get(si).get() == t.name {
+                      dup = dup + 1;
+                    }
+                    si = si + 1;
+                  }
+                  if dup > 0 {
+                    export = export + "#" + format("{}", dup as i64);
+                  }
+                  seen.push(t.name);
+                  test_exports.push(TestExport { ir_name: ir_name,
+                                                export: export });
+                  ti = ti + 1;
+                }
               }
               // the statics' globals ride the module (H1.20
               // slice 6): one GDef per folded static — a string
@@ -1393,10 +1583,17 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
                   si = si + 1;
                 }
               };
-              match gen_module2(mut funcs, ls, gdefs) {
+              let mut names = Vec[string] { buf: [], n: 0 };
+              let mut te = 0;
+              while te < test_exports.len() {
+                names.push(test_exports.get(te).get().export);
+                te = te + 1;
+              }
+              match gen_module2(mut funcs, ls, gdefs, test_exports) {
                 Result.Err(e) => { return Result.Err("gen: " + e); },
                 Result.Ok(m2) => {
-                  return Result.Ok(write(m2).items());
+                  return Result.Ok(BuildOut { bytes: write(m2).items(),
+                                              test_exports: names });
                 },
               }
             },
@@ -1406,7 +1603,6 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
     },
   }
 }
-
 pub fn dump_types(path: string) -> string {
   match modsys.load(path) {
     Result.Err(e) => { return "loaderror " + e; },

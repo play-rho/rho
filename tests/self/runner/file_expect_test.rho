@@ -1,0 +1,9 @@
+// a must-fail fixture
+// expect: unknown type
+struct Never {
+  a: i32,
+}
+fn main() -> i32 {
+  let x: Missing = 3;
+  return 0;
+}

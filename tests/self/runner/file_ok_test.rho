@@ -1,0 +1,9 @@
+// a file test through the self runner
+// out: hello 42
+// out: done
+// exit: 0
+fn main() -> i32 {
+  printf("hello {}\n", 42);
+  printf("done\n");
+  return 0;
+}

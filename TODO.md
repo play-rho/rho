@@ -1361,7 +1361,7 @@ Two 0.2.0 laws up front:
       (content survives; boot's C strings drop NULs silently).
       White-box 171/171 (8 new: canonical goldens captured from
       boot, the comment law, float text, fixpoint, NUL, UTF-8).
-- [ ] **H1.22** `test` package (B8.2 scope): file tests + white-box
+- [x] **H1.22** `test` package (B8.2 scope): file tests + white-box
       blocks, isolation, name-sorted collection, filter, honest
       zero-match exit 1; self re-hosts its own suites under its own
       runner.
@@ -1430,6 +1430,82 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+### 2026-10-03 (H1.22 — the test package: the runner, rho-self, the re-host)
+
+- compiler.runner is B8.2's whole mirror: file tests (`// out:`
+  `// err:` `// exit:` `// set:` `// expect:` headers, collected
+  from every comment in file order) and white-box blocks under one
+  entry; per-case isolation by fresh wasm instantiation; the
+  collection is boot's TEXT scan for `test "` at a statement
+  boundary (never a compile at collection — a file whose blocks
+  all filter out never builds, and the filter narrows by the
+  whole display name, boot's strstr law); the verb
+  (runner.test_paths) prints the report and holds the exit law:
+  zero matches exit 1 honestly, any failure exits 1.
+- The build side: driver.build_wasm_tests lowers every test block
+  as its own exported unit fn under a `$`-unique name (duplicates
+  gain #k — export names stay unique), check registers TestSym
+  and body-checks each block as a synthesized `$test` fn,
+  build_wasm_set carries `// set:` overrides (range-checked
+  against the annotation), irgen's gen_module2 takes the export
+  rows.
+- rho-self exists: build/rho-self (a make-generated shim) writes
+  the request to build/selfcli.txt (verb + paths + FILTER: line —
+  the language has no argv) and runs libs/compiler/zz_selfcli.rho
+  through boot's interpreter; verbs run (driver.run_file: boot's
+  drv_run law — captured stdout prints, proc_exit's code is the
+  exit, else main's return) and test. Gate leg 2d re-hosts the
+  floor: every *_test.rho row as a file case through rho-self
+  (one interpreter budget per row — boot's fork-per-case law,
+  since a row's nested compile+run must not share another's
+  budget) plus one run-verb row differentially against boot.
+  013_float_text is excluded (its float-text loops cost more than
+  one outer budget under triple nesting — it rides the H2 native
+  binary or an interpreter perf wave).
+- Defects 56 and 57 (both found by the re-host's first runs):
+  56 = a payload type crossing a module boundary inside a
+  signature (Result[R, string] where the consumer never imports
+  R) resolved nowhere — boot stamps the resolved decl on every
+  annotation's Ty (TY_APP.decl, never read by ty_eq) and the
+  field-access consumer honors the stamp; the self mirror is a
+  lookup_type_closure fallback (payload consumers only,
+  annotations keep the strict import-scoped law) at the field
+  access, the layout payload walks, and the low field/method
+  sites, plus item-imported fns join the call candidates both in
+  the checker and the lowering (use other.f; then f() — the
+  home's full overload set rides the name) and the module
+  call m.f(args) lowers as the direct named call (low_method
+  gained method_ty's combined-path branch).
+  57 = `as` casts on float immediates reinterpreted bits (inf as
+  i64 printed 9218868437227405312 — the f64 bit pattern):
+  irgen's Cast derived the source lane from the DESTINATION when
+  the operand was an immediate, so no trunc_sat ever ran; the
+  source now comes from the value's own shape (F64v→F64,
+  I64→I64), and eval_const's float As-arm folds through the
+  saturating law (NaN→0, clamp, wrap) instead of returning the
+  float unchanged.
+- eprintf was spec'd (spec §4's format trio) but rejected by BOTH
+  compilers; the prelude now declares it beside printf (boot's
+  emit already skipped the decl and desugared the calls; the
+  self lowering's anchor was waiting for it).
+- Boot perf fix (the wave's own blocker): compute_closures'
+  closure_walk recursed through every already-collected module's
+  imports — path-count exponential on diamond-heavy use graphs;
+  the facade's wide top fan-out put EVERY battery case over the
+  20s cap (a clean run crawled past 9 minutes without
+  finishing). The walk now returns at the closure membership
+  guard (the self modsys mirror always had it) — the battery
+  runs 173/173 in ~2.5 minutes.
+- White-box 171 → 173 (the runner battery: blocks/file tests/
+  must-fail/one report through run_paths; the filter, the honest
+  zero-match, the headers, the verb's exit law). The two file
+  fixtures live under tests/self/runner/ (passing file cases);
+  the deliberately-failing block fixture lives under
+  testdata/runner/ — outside every walked tree (rho test tests
+  and rho test libs/compiler both recurse; a must-fail BLOCK
+  can never live under them). Suites 128 → 131 (payload_field,
+  file_ok, file_expect); count pins updated. Selftest 1660.
 
 ### 2026-10-03 (H1.21 — fmt through the mirror)
 

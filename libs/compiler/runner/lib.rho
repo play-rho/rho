@@ -1,7 +1,28 @@
-// compiler.runner — the test runner's laws (H1.1 declares; H1.22 is
-// the wave): name-sorted collection, the filter, isolation per
-// block, and the honest zero-match exit 1. Sortedness is testable
-// now (boot's runner pins the same law).
+// compiler.runner — the test runner's laws (H1.22, B8.2's mirror):
+// file tests and white-box blocks under one entry, name-sorted
+// collection, the substring filter, per-case isolation (a fresh
+// module instance per case — the wasm runner instantiates on every
+// call, so nothing leaks between cases), and the honest zero-match
+// exit 1. The protocol: a *_test.rho file is a program whose main
+// runs (`// out:` pins stdout byte-for-byte, `// err:` pins stderr,
+// `// exit:` pins the exit code, `// set:` feeds build parameters,
+// `// expect:` substrings make it a must-fail fixture); a top-level
+// `test "name" { … }` block is a unit fn judged by panic versus
+// clean return.
+use driver;
+use driver.BuildOut;
+use parse;
+use parse.ParsedFile;
+use lex;
+use lex.Comment;
+use backends.wasm;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use backends.wasm.WModule;
+use backends.wasm.WRun;
+use std.io;
+use std.collections.Vec;
+
 pub fn sorted_names(names: []string) -> []string {
   let mut out = make([]string, len(names), "");
   let mut i = 0;
@@ -46,9 +67,521 @@ pub fn str_gt(a: string, b: string) -> bool {
   }
   return len(a) > len(b);
 }
+pub fn str_contains(hay: string, needle: string) -> bool {
+  let n = len(needle) as i32;
+  if n == 0 {
+    return true;
+  }
+  let mut i = 0;
+  while i + n <= len(hay) as i32 {
+    let mut hit = true;
+    let mut k = 0;
+    while k < n {
+      if hay[i + k] != needle[k] {
+        hit = false;
+      }
+      k = k + 1;
+    }
+    if hit {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+// the filter narrows by substring (boot's law — the stub's exact
+// match was the placeholder)
 pub fn matches_filter(name: string, filter: string) -> bool {
   if len(filter) == 0 {
     return true;
   }
-  return name == filter;
+  return str_contains(name, filter);
+}
+
+// the fuel per case (boot's RUN_FUEL)
+pub fn case_fuel() -> u64 {
+  return 2147483648;
+}
+
+pub struct RunReport {
+  text: string,
+  passed: i32,
+  total: i32,
+}
+
+pub struct Row {
+  // display "file:<path>" / "block:<path>:<name>"
+  disp: string,
+  // blocks: the export name; files: the path after "path\x00"
+  key: string,
+  // blocks: the index into the module cache
+  modi: i32,
+  is_file: bool,
+}
+
+struct ModRef {
+  m: WModule,
+}
+
+struct Ctx {
+  mods: Vec[ModRef],
+}
+
+pub struct Verdict {
+  ok: bool,
+  why: string,
+}
+
+// the verb over a path list: every *_test.rho is a file case, every
+// other file contributes its white-box blocks; display order is
+// name-sorted within the whole run (boot's collection law). The
+// collection is a TEXT scan for `test "` (boot's collect_file —
+// no compilation at collection; a file whose blocks all filter
+// out never builds)
+pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
+  let mut ctx = Ctx { mods: Vec[ModRef] { buf: [], n: 0 } };
+  let mut rows = Vec[Row] { buf: [], n: 0 };
+  let mut pi = 0;
+  while pi < len(paths) as i32 {
+    let p = paths[pi];
+    let src = match io.read_file(p) {
+      Result.Ok(s) => s,
+      Result.Err(e) => { return Result.Err(p + ": " + e); },
+    };
+    if ends_with_str(p, "_test.rho") {
+      // header sanity now, the case itself under the sort; the
+      // filter narrows by the whole display name (boot's law — a
+      // path word matches file rows too)
+      match collect_headers(p) {
+        Result.Ok(_) => {},
+        Result.Err(e) => { return Result.Err(p + ": " + e); },
+      }
+      if matches_filter("file:" + p, filter) {
+        rows.push(Row { disp: "file:" + p, key: p, modi: -1,
+                        is_file: true });
+      }
+    } else {
+      let names = scan_test_blocks(src);
+      if names.len() > 0 {
+        let mut surviving = 0;
+        let mut ni = 0;
+        while ni < names.len() {
+          if matches_filter("block:" + p + ":" + names.get(ni).get(),
+                            filter) {
+            surviving = surviving + 1;
+          }
+          ni = ni + 1;
+        }
+        if surviving > 0 {
+          let b = match driver.build_wasm_tests(p) {
+            Result.Ok(x) => x,
+            Result.Err(e) => { return Result.Err(p + ": " + e); },
+          };
+          let m = match load(b.bytes) {
+            Result.Ok(x) => x,
+            Result.Err(e) => { return Result.Err(p + " load: " + e); },
+          };
+          ctx.mods.push(ModRef { m: m });
+          let my = ctx.mods.len() - 1;
+          let mut i = 0;
+          while i < b.test_exports.len() {
+            let ex = b.test_exports.get(i).get();
+            let mut nm = ex;
+            if starts_with(nm, "test$") {
+              nm = drop(nm, 5);
+            }
+            let hash = find_ch(nm, 35);
+            let disp_name = if hash >= 0 { take(nm, 0, hash) } else { nm };
+            let disp = "block:" + p + ":" + disp_name;
+            if matches_filter(disp, filter) {
+              rows.push(Row { disp: disp, key: ex, modi: my,
+                              is_file: false });
+            }
+            i = i + 1;
+          }
+        }
+      }
+    }
+    pi = pi + 1;
+  }
+  // name-sort the whole collection (rows are small; a stable
+  // insertion sort over the display keeps equal names in decl
+  // order)
+  let mut order = Vec[Row] { buf: [], n: 0 };
+  let mut ri = 0;
+  while ri < rows.len() {
+    let mut at = order.len();
+    let mut oi = 0;
+    while oi < order.len() {
+      if str_gt(order.get(oi).get().disp, rows.get(ri).get().disp) {
+        at = oi;
+        oi = order.len();
+      }
+      oi = oi + 1;
+    }
+    if at == order.len() {
+      order.push(rows.get(ri).get());
+    } else {
+      order.push(order.get(at).get());
+      let mut shift = order.len() - 1;
+      while shift > at + 1 {
+        order.set(shift, order.get(shift - 1).get());
+        shift = shift - 1;
+      }
+      order.set(at + 1, rows.get(ri).get());
+    }
+    ri = ri + 1;
+  }
+  let mut text = "";
+  let mut passed = 0;
+  let mut total = 0;
+  let mut k = 0;
+  while k < order.len() {
+    let row = order.get(k).get();
+    total = total + 1;
+    let verdict = if row.is_file {
+      run_file_case(row.key)
+    } else {
+      run_block_case(ctx.mods.get(row.modi).get().m, row.key)
+    };
+    if verdict.ok {
+      passed = passed + 1;
+      text = text + "ok   " + row.disp + "\n";
+    } else {
+      text = text + "FAIL " + row.disp + ": " + verdict.why + "\n";
+    }
+    k = k + 1;
+  }
+  text = text + format("{}/{} passed\n", passed as i64, total as i64);
+  return Result.Ok(RunReport { text: text, passed: passed, total: total });
+}
+
+// one block entry in its own fresh instance (the isolation law:
+// wasm_run instantiates per call — fresh memory, fresh heap)
+fn run_block_case(m: WModule, export: string) -> Verdict {
+  let r = wasm_run(m, export, Vec[u64] { buf: [], n: 0 }, case_fuel());
+  return judge_run(r);
+}
+
+// the shared judgment: a trap text is the refusal (fuel exhaustion
+// traps as 'instruction budget exhausted'); proc_exit 101 is the
+// panic channel (the interpreter's convention — it also flags
+// overflow, which the exit code already carries); any other exit
+// is a block overstepping (a block returns, it does not exit)
+fn judge_run(r: WRun) -> Verdict {
+  if len(r.trap) > 0 {
+    return Verdict { ok: false, why: r.trap };
+  }
+  if r.exit_code == 101 {
+    let mut why = "panic";
+    if len(r.out2) > 0 {
+      why = r.out2;
+    }
+    return Verdict { ok: false, why: why };
+  }
+  if r.exit_code >= 0 {
+    return Verdict { ok: false,
+                     why: "exit " + format("{}", r.exit_code as i64) };
+  }
+  if !r.ok {
+    return Verdict { ok: false, why: "run failed" };
+  }
+  return Verdict { ok: true, why: "" };
+}
+
+// the display row's case-name tail (after the last ':')
+fn case_name(disp: string) -> string {
+  let mut at = -1;
+  let mut i = 0;
+  while i < len(disp) as i32 {
+    if disp[i] == 58 {
+      at = i;
+    }
+    i = i + 1;
+  }
+  if at < 0 {
+    return disp;
+  }
+  return drop(disp, at + 1);
+}
+
+// boot's collect_file scan: every `test "` occurrence at a
+// statement boundary (start of file, or preceded by a newline,
+// space, or tab) contributes one block case named to the closing
+// quote — a text scan, never a compile (duplicate names ride the
+// export dedup law)
+fn scan_test_blocks(src: string) -> Vec[string] {
+  let mut out = Vec[string] { buf: [], n: 0 };
+  let n = len(src) as i32;
+  let mut i = 0;
+  while i + 5 < n {
+    if src[i] == 116 && src[i + 1] == 101 && src[i + 2] == 115
+        && src[i + 3] == 116 && src[i + 4] == 32 && src[i + 5] == 34 {
+      let boundary = i == 0 || src[i - 1] == 10 || src[i - 1] == 32
+        || src[i - 1] == 9;
+      if boundary {
+        let mut j = i + 6;
+        while j < n && src[j] != 34 {
+          j = j + 1;
+        }
+        if j < n {
+          out.push(take(src, i + 6, j - (i + 6)));
+          i = j;
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
+// ---- file tests (B8.2's protocol) ------------------------------------------------------
+
+pub struct Headers {
+  out_lines: Vec[string],
+  err_lines: Vec[string],
+  expects: Vec[string],
+  set_names: Vec[string],
+  set_vals: Vec[string],
+  exit_code: i32,
+}
+
+// collect the header comments — every comment line in the file, in
+// order; the value is the text after "// <word>:" with one leading
+// space stripped (a bare "// out:" pins an empty line)
+pub fn collect_headers(path: string) -> Result[Headers, string] {
+  let src = match io.read_file(path) {
+    Result.Ok(s) => s,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  let norm = match lex.normalize(src) {
+    Result.Ok(t) => t,
+    Result.Err(e) => { return Result.Err(e); },
+  };
+  let pf = match parse.parse_file(norm) {
+    Result.Ok(p) => p,
+    Result.Err(e) => { return Result.Err("parse: " + e); },
+  };
+  let mut h = Headers {
+    out_lines: Vec[string] { buf: [], n: 0 },
+    err_lines: Vec[string] { buf: [], n: 0 },
+    expects: Vec[string] { buf: [], n: 0 },
+    set_names: Vec[string] { buf: [], n: 0 },
+    set_vals: Vec[string] { buf: [], n: 0 },
+    exit_code: 0,
+  };
+  let mut i = 0;
+  while i < pf.comments.len() {
+    let c = pf.comments.get(i).get();
+    let text = comment_text(norm, c);
+    let v_out = header_value(text, "// out:");
+    if v_out != "<none>" {
+      h.out_lines.push(v_out);
+    } else {
+      let v_err = header_value(text, "// err:");
+      if v_err != "<none>" {
+        h.err_lines.push(v_err);
+      } else if starts_with(text, "// expect:") {
+        h.expects.push(header_value(text, "// expect:"));
+      } else if starts_with(text, "// exit:") {
+        h.exit_code = parse_i32(header_value(text, "// exit:"));
+      } else if starts_with(text, "// set:") {
+        let kv = header_value(text, "// set:");
+        let eq = find_ch(kv, 61);
+        if eq > 0 {
+          h.set_names.push(take(kv, 0, eq));
+          h.set_vals.push(drop(kv, eq + 1));
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return Result.Ok(h);
+}
+
+// one file test: the must-fail law rides h.expects; the run's exit
+// is main's return unless proc_exit hit
+fn run_file_case(path: string) -> Verdict {
+  let h = match collect_headers(path) {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Verdict { ok: false, why: e }; },
+  };
+  if h.expects.len() > 0 {
+    // a must-fail fixture: the build refuses and every substring
+    // renders in the refusal
+    match driver.build_wasm_set(path, h.set_names, h.set_vals) {
+      Result.Ok(_) => {
+        return Verdict { ok: false,
+                         why: "expected a refusal, built clean" };
+      },
+      Result.Err(e) => {
+        let mut i = 0;
+        while i < h.expects.len() {
+          if !str_contains(e, h.expects.get(i).get()) {
+            return Verdict { ok: false,
+                             why: "refusal misses '"
+                                  + h.expects.get(i).get() + "': " + e };
+          }
+          i = i + 1;
+        }
+        return Verdict { ok: true, why: "" };
+      },
+    }
+  }
+  let bytes = match driver.build_wasm_set(path, h.set_names, h.set_vals) {
+    Result.Ok(b) => b,
+    Result.Err(e) => { return Verdict { ok: false, why: "build: " + e }; },
+  };
+  let m = match load(bytes) {
+    Result.Ok(x) => x,
+    Result.Err(e) => { return Verdict { ok: false, why: "load: " + e }; },
+  };
+  let r = wasm_run(m, "main", Vec[u64] { buf: [], n: 0 }, case_fuel());
+  if len(r.trap) > 0 {
+    return Verdict { ok: false, why: r.trap };
+  }
+  // the exit: proc_exit's code when it hit, else main's return
+  let mut code = r.exit_code;
+  if code < 0 && r.results.len() > 0 {
+    code = r.results.get(0).get() as u32 as i32;
+  }
+  if code != h.exit_code {
+    return Verdict { ok: false,
+                     why: "exit " + format("{}", code as i64)
+                          + " != " + format("{}", h.exit_code as i64) };
+  }
+  let mut want_out = "";
+  let mut i = 0;
+  while i < h.out_lines.len() {
+    want_out = want_out + h.out_lines.get(i).get() + "\n";
+    i = i + 1;
+  }
+  if r.out1 != want_out {
+    return Verdict { ok: false,
+                     why: "stdout '" + r.out1 + "' != '" + want_out + "'" };
+  }
+  let mut want_err = "";
+  let mut j = 0;
+  while j < h.err_lines.len() {
+    want_err = want_err + h.err_lines.get(j).get() + "\n";
+    j = j + 1;
+  }
+  if r.out2 != want_err {
+    return Verdict { ok: false,
+                     why: "stderr '" + r.out2 + "' != '" + want_err + "'" };
+  }
+  return Verdict { ok: true, why: "" };
+}
+
+// the comment's own text (bytes from the normalized source)
+fn comment_text(text: string, c: Comment) -> string {
+  return text[c.off as i32..(c.off + c.len) as i32];
+}
+// the value after "// <word>:" with one leading space stripped;
+// "<none>" when this comment is not that header
+fn header_value(text: string, pre: string) -> string {
+  if !starts_with(text, pre) {
+    return "<none>";
+  }
+  let mut v = drop(text, len(pre) as i32);
+  if len(v) as i32 > 0 && v[0] == 32 {
+    v = drop(v, 1);
+  }
+  return v;
+}
+
+fn parse_i32(s: string) -> i32 {
+  let mut neg = false;
+  let mut at = 0;
+  if len(s) as i32 > 0 && (s[0] == 45 || s[0] == 43) {
+    neg = s[0] == 45;
+    at = 1;
+  }
+  let mut v: i32 = 0;
+  while at < len(s) as i32 {
+    if s[at] < 48 || s[at] > 57 {
+      return 0;
+    }
+    v = v * 10 + (s[at] as i32 - 48);
+    at = at + 1;
+  }
+  if neg {
+    return -v;
+  }
+  return v;
+}
+
+fn starts_with(s: string, pre: string) -> bool {
+  if len(s) as i32 < len(pre) as i32 {
+    return false;
+  }
+  let mut i = 0;
+  while i < len(pre) as i32 {
+    if s[i] != pre[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+fn ends_with_str(s: string, suf: string) -> bool {
+  let n = len(suf) as i32;
+  if len(s) as i32 < n {
+    return false;
+  }
+  let mut i = 0;
+  while i < n {
+    if s[len(s) as i32 - n + i] != suf[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+fn drop(s: string, n: i32) -> string {
+  if n >= len(s) as i32 {
+    return "";
+  }
+  return s[n..len(s) as i32];
+}
+fn take(s: string, off: i32, n: i32) -> string {
+  if off < 0 || off + n > len(s) as i32 {
+    return "";
+  }
+  return s[off..off + n];
+}
+fn find_ch(s: string, c: u8) -> i32 {
+  let mut i = 0;
+  while i < len(s) as i32 {
+    if s[i] == c {
+      return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+// ---- the verb (B8.2's exit law) ---------------------------------------------------------
+
+// the test verb over a path list: the report prints, zero matches
+// exit 1 honestly, any failure exits 1, a collection error prints
+// and exits 1 — boot's drv_test law
+pub fn test_paths(paths: []string, filter: string) -> i32 {
+  match run_paths(paths, filter) {
+    Result.Err(e) => {
+      eprintf("rho test: {}\n", e);
+      return 1;
+    },
+    Result.Ok(r) => {
+      printf("{}", r.text);
+      if r.total == 0 {
+        eprintf("rho test: no tests matched\n");
+        return 1;
+      }
+      if r.passed != r.total {
+        return 1;
+      }
+      return 0;
+    },
+  }
 }

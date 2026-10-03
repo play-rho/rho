@@ -519,16 +519,19 @@ static Module *load_module(Res *r, const char *path, Node *use_site) {
 // closure(M) = {M} ∪ (every bound module and item home, transitively
 // through those modules' imports and re-export sources). Extension
 // methods participate exactly in this set (type-system §6).
+//
+// The walk is memoized per `of`: a module already in of->closure has
+// had its imports walked for that closure, so it returns instead of
+// recursing. Without the guard the DFS explores every distinct PATH
+// through the import DAG (exponential on diamond-shaped use graphs —
+// the compiler facade's wide top fan-out blew past every case cap;
+// the self mirror in libs/compiler/modsys has always had the guard).
 
-static void closure_add(Module *m, Module *of, bool *changed) {
+static void closure_walk(Module *m, Module *of, bool *changed) {
     for (usize i = 0; i < ALEN(of->closure); i++)
         if (of->closure[i] == m) return;
     APUSH(of->closure, m);
     *changed = true;
-}
-
-static void closure_walk(Module *m, Module *of, bool *changed) {
-    closure_add(m, of, changed);
     for (usize i = 0; i < map_len(m->imports); i++) {
         Binding *b = map_val(m->imports, i);
         Module *target = b->kind == BIND_MODULE ? b->m : b->home;

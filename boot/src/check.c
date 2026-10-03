@@ -650,6 +650,12 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         GParam *gps = ts->decl->kind == ND_STRUCT ? ts->decl->u.struct_.gparams
                     : ts->decl->kind == ND_ENUM ? ts->decl->u.enum_.gparams
                     : NULL;
+        // stamp the resolved decl: the annotation's named types keep
+        // their binding when the Ty crosses a module boundary inside
+        // a signature (a consumer that never imported the name still
+        // reads the payload's fields — name re-lookup in ITS scope
+        // would fail; ty_eq never reads decl)
+        t->u.app.decl = ts->decl;
         if (gps) {
             usize want = ALEN(gps), got = ALEN(t->u.app.args);
             if (want != got) {

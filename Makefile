@@ -13,11 +13,19 @@ BOOT_HDR := $(wildcard boot/include/*.h)
 
 .PHONY: all test selftest clean
 
-all: $(BUILD)/rho
+all: $(BUILD)/rho $(BUILD)/rho-self
 
 $(BUILD)/rho: $(BOOT_OBJ)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(BOOT_OBJ)
+
+# rho-self (H1.22): the self-hosted compiler behind boot's
+# interpreter — verbs run/test over one request file (the language
+# has no argv; the wrapper IS the CLI shim)
+$(BUILD)/rho-self: $(BUILD)/rho libs/compiler/zz_selfcli.rho
+	@mkdir -p $(BUILD)
+	@printf '#!/bin/sh\nROOT=$$(cd "$$(dirname "$$0")/.." && pwd)\n{ printf "%%s\\n" "$$1"; shift; for p in "$$@"; do printf "%%s\\n" "$$p"; done; } > "$$ROOT/build/selfcli.txt"\nexec "$$ROOT/build/rho" run "$$ROOT/libs/compiler/zz_selfcli.rho"\n' > $@
+	@chmod +x $@
 
 $(BUILD)/%.o: boot/src/%.c $(BOOT_HDR)
 	@mkdir -p $(BUILD)

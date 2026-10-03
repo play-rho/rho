@@ -74,6 +74,7 @@ const char PRELUDE_SRC[] =
     "}\n"
     "\n"
     "fn printf(s: string, rest: string...) { }\n"
+    "fn eprintf(s: string, rest: string...) { }\n"
     "\n"
     "// the std.io syscall anchors (S1.1): call sites desugar to the\n"
     "// kernel tails — never emitted as fns\n"

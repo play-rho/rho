@@ -16,6 +16,7 @@ use check.Ck;
 use check.Ty;
 use check.same;
 use check.lookup_type;
+use check.lookup_type_closure;
 use check.TypeSym;
 use check.ty_gsub;
 use check.render;
@@ -265,7 +266,9 @@ pub fn enum_row_align(el: ELay) -> u32 {
 // the caller's registry keys identical entries identically
 pub fn enum_field_lay(ck: Ck, ls: Layouts, home: Module, name: string,
                       args: []Ty) -> Result[ELay, string] {
-  match lookup_type(ck, home, name) {
+  // the closure fallback: an instance's substituted payload may
+  // name a type the instance site never imported
+  match lookup_type_closure(ck, home, name) {
     Option.Some(ts) => {
       if ts.decl.kind != NodeKind.EnumDecl {
         return Result.Err("type '" + name + "' is not an enum");
@@ -598,10 +601,12 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module,
     Ty.App(name, args) => {
       // an instance clone's payloads may name types foreign to
       // the enum's home (the targs came from the use site) — the
-      // current module resolves them (H1.20)
-      let mut ts2: Option[TypeSym] = lookup_type(ck, home, name);
+      // current module resolves them (H1.20); the closure rides
+      // when the use site itself never imported the name (a
+      // payload type that arrived inside a signature)
+      let mut ts2: Option[TypeSym] = lookup_type_closure(ck, home, name);
       if ts2 == Option.None {
-        ts2 = lookup_type(ck, ck.cur_mod, name);
+        ts2 = lookup_type_closure(ck, ck.cur_mod, name);
       }
       match ts2 {
         Option.Some(ts) => {

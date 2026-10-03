@@ -67,6 +67,7 @@ fn assert_eq[T: Eq](a: T, b: T) {
 }
 
 fn printf(s: string, rest: string...) { }
+fn eprintf(s: string, rest: string...) { }
 
 // the std.io syscall anchors (S1.1): call sites desugar to the
 // kernel tails — never emitted as fns

@@ -161,19 +161,29 @@ pub struct GDef {
   sval: string,
 }
 
+// a test wrapper's export row (H1.22): the lowered wrapper's ir
+// name and the export it carries (one module, many entries)
+pub struct TestExport {
+  ir_name: string,
+  export: string,
+}
+
 pub fn gen_module2(mut funcs: Vec[IrFunc], ls: Layouts,
-                   statics: Vec[GDef]) -> Result[WModule, string] {
-  return gen_module_g(mut funcs, ls, statics);
+                   statics: Vec[GDef],
+                   tests: Vec[TestExport]) -> Result[WModule, string] {
+  return gen_module_g(mut funcs, ls, statics, tests);
 }
 
 pub fn gen_module(mut funcs: Vec[IrFunc],
                   ls: Layouts) -> Result[WModule, string] {
   let none = Vec[GDef] { buf: [], n: 0 };
-  return gen_module_g(mut funcs, ls, none);
+  let ntests = Vec[TestExport] { buf: [], n: 0 };
+  return gen_module_g(mut funcs, ls, none, ntests);
 }
 
 fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
-                statics: Vec[GDef]) -> Result[WModule, string] {
+                statics: Vec[GDef],
+                tests: Vec[TestExport]) -> Result[WModule, string] {
   let nwalkers = ls.walkers.len() as i32;
   let mut m = model.wmod_new();
   let kids = kernel_install(mut m, nwalkers);
@@ -453,6 +463,23 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
       g.m.exports.push(e);
     }
     mi = mi + 1;
+  }
+  // the test wrappers ride their own exports (H1.22): the runner
+  // instantiates each fresh — per-case isolation without a fork
+  let mut ti = 0;
+  while ti < tests.len() {
+    let te = tests.get(ti).get();
+    match g.fidx.get(te.ir_name) {
+      Option.Some(i) => {
+        g.m.exports.push(WExport { kind: ExpKind.Func,
+                                   name: te.export, idx: i });
+      },
+      Option.None => {
+        return Result.Err("irgen: test wrapper '" + te.ir_name
+                          + "' was not lowered");
+      },
+    }
+    ti = ti + 1;
   }
   return Result.Ok(g.m);
 }
@@ -1355,10 +1382,15 @@ fn gen_inst(mut g: Gen, ins: Inst) {
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Cast(t, v) => {
-      // the source lane from the operand register when possible
+      // the source lane: the operand register's own type, or —
+      // for immediates — the value's shape (a float immediate
+      // cast through an int destination reinterpreted its bits;
+      // the saturating law rides emit_conv, defect 57)
       let mut st = t;
       match v {
         Val.Reg(r) => { st = g.f.ty_of(r); },
+        Val.F64v(_) => { st = IrTy.F64; },
+        Val.I64(_) => { st = IrTy.I64; },
         _ => { st = t; },
       }
       load_val(mut g, v, st);

@@ -1,0 +1,78 @@
+// zz_selfcli — the rho-self entry (H1.22): the wrapper script
+// (build/rho-self) writes the request to build/selfcli.txt — verb
+// on the first line, paths after, an optional FILTER:<word> line
+// last — and runs this driver through boot's interpreter. The
+// language has no argv yet, so the file IS the argv. Verbs: run
+// (one path, boot's drv_run law), test (the runner's exit law).
+use std.io;
+use std.collections.Vec;
+use driver;
+use runner;
+
+fn split_lines(txt: string) -> Vec[string] {
+  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut at = 0;
+  let mut start = 0;
+  while at <= len(txt) as i32 {
+    if at == len(txt) as i32 || txt[at] == 10 {
+      let mut piece = txt[start..at];
+      // strip a trailing \r (the wrapper may come from another tool)
+      if len(piece) as i32 > 0 && piece[len(piece) as i32 - 1] == 13 {
+        piece = piece[0..len(piece) as i32 - 1];
+      }
+      out.push(piece);
+      start = at + 1;
+    }
+    at = at + 1;
+  }
+  return out;
+}
+
+fn main() -> i32 {
+  match io.read_file("build/selfcli.txt") {
+    Result.Err(e) => {
+      eprintf("rho-self: cannot read build/selfcli.txt: {}\n", e);
+      return 2;
+    },
+    Result.Ok(txt) => {
+      let lines = split_lines(txt);
+      if lines.len() < 2 {
+        eprintf("rho-self: the request needs a verb and a path\n");
+        return 2;
+      }
+      let verb = lines.get(0).get();
+      let mut filter = "";
+      let mut npaths = 0;
+      let mut paths = make([]string, lines.len() - 1, "");
+      let mut i = 1;
+      while i < lines.len() {
+        let l = lines.get(i).get();
+        let is_filter = len(l) as i32 > 7
+          && l[0] == 70 && l[1] == 73 && l[2] == 76 && l[3] == 84
+          && l[4] == 69 && l[5] == 82 && l[6] == 58;
+        if is_filter {
+          filter = l[7..len(l) as i32];
+        } else {
+          if len(l) as i32 > 0 {
+            paths[npaths] = l;
+            npaths = npaths + 1;
+          }
+        }
+        i = i + 1;
+      }
+      let live = paths[0..npaths];
+      if verb == "run" {
+        if npaths != 1 {
+          eprintf("rho-self: run takes one path\n");
+          return 2;
+        }
+        return driver.run_file(live[0]);
+      }
+      if verb == "test" {
+        return runner.test_paths(live, filter);
+      }
+      eprintf("rho-self: unknown verb '{}'\n", verb);
+      return 2;
+    },
+  }
+}

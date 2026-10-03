@@ -1,0 +1,23 @@
+// runner fixture: three white-box blocks, one per judgment class
+fn add(a: i32, b: i32) -> i32 {
+  return a + b;
+}
+test "zebra sorts last" {
+  assert(add(2, 3) == 5);
+}
+test "alpha sorts first" {
+  let s = "x";
+  assert(len(s) == 1);
+}
+test "middle case" {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 4 {
+    total = total + i;
+    i = i + 1;
+  }
+  assert(total == 6);
+}
+test "the failing case isolates" {
+  assert(1 == 2);
+}

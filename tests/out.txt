@@ -104,6 +104,7 @@ ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
+ok   file:tests/modsys/payload_field_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/multiline/escapes_test.rho
@@ -117,6 +118,8 @@ ok   file:tests/print/text_kinds_test.rho
 ok   file:tests/robust/deep_nesting_test.rho
 ok   file:tests/robust/long_chain_test.rho
 ok   file:tests/robust/wide_call_test.rho
+ok   file:tests/self/runner/file_expect_test.rho
+ok   file:tests/self/runner/file_ok_test.rho
 ok   file:tests/std/collections_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
@@ -126,4 +129,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-128/128 passed
+131/131 passed

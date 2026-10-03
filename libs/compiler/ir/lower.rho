@@ -49,10 +49,12 @@ use check.ty_is_int;
 use check.ty_is_float;
 use check.expr_ty;
 use check.lookup_type;
+use check.lookup_type_closure;
 use check.visible_impls;
 use check.ImplSym;
 use check.TypeSym;
 use check.syms_of;
+use check.resolve_path;
 use check.ModSyms;
 use check.FnSym;
 use check.method_candidates;
@@ -3264,7 +3266,9 @@ fn is_rc(lw: Lower, t: Ty) -> bool {
 fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
   match t {
     Ty.App(name, args) => {
-      match lookup_type(lw.ck, lw.ck.cur_mod, name) {
+      // the closure fallback: a payload type the consumer never
+      // imported by name (the checker's field-access law)
+      match lookup_type_closure(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind != NodeKind.StructDecl {
             return Result.Err("type '" + name
@@ -3913,10 +3917,54 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // p.f: the receiver borrow loads the field (retaining it when
 // rc); the receiver's own +1 was a temporary borrow
 fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  // a module binding's item through the field shape (m.fn(args)
+  // parses as a field whose receiver is the module path): the
+  // combined path resolves exactly as the checker typed it — a
+  // plain fn lowers as its fn-value pair (defect 18's law, the
+  // qualified form; generics and variadics refuse — their value
+  // form has no single target)
+  let recv0 = e.lhs.get();
+  if recv0.kind == NodeKind.Path {
+    let mut combined = Vec[string] { buf: [], n: 0 };
+    let mut ci = 0;
+    while ci < recv0.segs.len() {
+      combined.push(recv0.segs.get(ci).get());
+      ci = ci + 1;
+    }
+    combined.push(e.name);
+    match resolve_path(lw.ck, lw.ck.cur_mod, combined) {
+      Option.Some(q) => {
+        match q.f {
+          Option.Some(fd) => {
+            let mut plain = fd.gparams.len() == 0;
+            let mut vi = 0;
+            while vi < fd.params.len() {
+              if fd.params.get(vi).get().variadic {
+                plain = false;
+              }
+              vi = vi + 1;
+            }
+            match q.home {
+              Option.Some(h) => {
+                if plain {
+                  let irname = ir_fn_name(h, fd);
+                  let base = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+                  lw.f.emit_at(lw.cur, base, IrOp.FnRef(irname));
+                  return Val.Reg(base);
+                }
+              },
+              Option.None => {}
+            }
+          },
+          Option.None => {}
+        }
+      },
+      Option.None => {}
+    }
+  }
   // Enum.Unit through the dotted shape: the receiver names an
   // enum type and the field a unit variant — build the row (the
   // checker's variant sem; boot's emit_unit_variant)
-  let recv0 = e.lhs.get();
   if recv0.kind == NodeKind.Path && recv0.segs.len() == 1 {
     let ename = recv0.segs.get(0).get();
     match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
@@ -4112,6 +4160,93 @@ fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty)
 
 fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let recv = e.lhs.get();
+  // module-qualified call (m.f(args) — the receiver names an
+  // imported module binding): the combined path resolves exactly
+  // as the checker typed it (method_ty's law); a plain fn lowers
+  // as the direct named call — no receiver, generics and
+  // variadics ride their own slices
+  if recv.kind == NodeKind.Path {
+    let mut combined = Vec[string] { buf: [], n: 0 };
+    let mut si = 0;
+    while si < recv.segs.len() {
+      combined.push(recv.segs.get(si).get());
+      si = si + 1;
+    }
+    combined.push(e.name);
+    match resolve_path(lw.ck, lw.ck.cur_mod, combined) {
+      Option.Some(q) => {
+        match q.f {
+          Option.Some(fd) => {
+            let mut plain = fd.gparams.len() == 0;
+            let mut vi = 0;
+            while vi < fd.params.len() {
+              if fd.params.get(vi).get().variadic {
+                plain = false;
+              }
+              vi = vi + 1;
+            }
+            match q.home {
+              Option.Some(h) => {
+                if plain && fd.params.len() == e.args.len() {
+                  let mut args = Vec[Val] { buf: [], n: 0 };
+                  let mut ai = 0;
+                  while ai < e.args.len() {
+                    let pt = match fd.params.get(ai).get().ty {
+                      Option.Some(pt0) => pt0,
+                      Option.None => Ty.Err,
+                    };
+                    let v = low_expr(mut lw, e.args.get(ai).get(),
+                                     Option.Some(pt));
+                    if lw.err != "" || lw.dead {
+                      return Val.I64(0);
+                    }
+                    args.push(v);
+                    ai = ai + 1;
+                  }
+                  let mut ret_t = Ty.Unit;
+                  match fd.ret {
+                    Option.Some(r) => { ret_t = r; },
+                    Option.None => {},
+                  }
+                  let ir_name = ir_fn_name(h, fd);
+                  if same(ret_t, Ty.Unit) {
+                    let _ = lw.f.emit(lw.cur, IrTy.Bool,
+                                      IrOp.Call(ir_name, args));
+                    return Val.I64(0);
+                  }
+                  match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) {
+                    Result.Err(msg) => {
+                      lw.err = "lowering: " + msg;
+                      return Val.I64(0);
+                    },
+                    Result.Ok(re) => {
+                      match re {
+                        Option.Some(rel) => {
+                          let base =
+                            lw.f.vregs_typed(row_ir_ty_of(ret_t, rel),
+                                             rel);
+                          lw.f.emit_at(lw.cur, base,
+                            IrOp.Call(ir_name, args));
+                          return Val.Reg(base);
+                        },
+                        Option.None => {
+                          return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t),
+                            IrOp.Call(ir_name, args)));
+                        },
+                      }
+                    },
+                  }
+                }
+              },
+              Option.None => {}
+            }
+          },
+          Option.None => {}
+        }
+      },
+      Option.None => {}
+    }
+  }
   // x.hash(): the structural FNV-1a walk (H1.20 slice 5b).
   // Scalars fold through the fnv family directly; strings fold
   // content; structs go through the engine (the step's phase
@@ -7493,6 +7628,34 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         cands.push(overs.get(i).get().f);
         homes.push(overs.get(i).get().home);
         i = i + 1;
+      }
+    },
+    Option.None => {},
+  }
+  // item-imported fns (use other.f;): the home's full overload set
+  // rides the name — the checker's call_candidates law
+  match lw.ck.cur_mod.imports.get(name) {
+    Option.Some(b) => {
+      if !b.is_module {
+        let it = b.item.get();
+        if it.kind == NodeKind.Fn {
+          match syms_of(lw.ck, b.home.get()) {
+            Option.Some(hs) => {
+              match hs.fns.get(it.name) {
+                Option.Some(overs) => {
+                  let mut i = 0;
+                  while i < overs.len() {
+                    cands.push(overs.get(i).get().f);
+                    homes.push(overs.get(i).get().home);
+                    i = i + 1;
+                  }
+                },
+                Option.None => {},
+              }
+            },
+            Option.None => {},
+          }
+        }
       }
     },
     Option.None => {},

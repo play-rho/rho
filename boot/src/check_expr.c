@@ -919,18 +919,25 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             diag_err(e->span, "'%s' has no fields", ty_fmt(t));
             return sem_set(e, ty_err())->ty;
         }
-        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
-        if (!ts || ts->decl->kind != ND_STRUCT) {
+        // the annotation stamped the resolved decl where the type
+        // was declared; a payload type the consumer never imported
+        // by name resolves through the stamp, not its own scope
+        Node *sd = t->u.app.decl;
+        if (!sd) {
+            TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+            if (ts) sd = ts->decl;
+        }
+        if (!sd || sd->kind != ND_STRUCT) {
             diag_err(e->span, "'%s' is not a struct type", ty_fmt(t));
             return sem_set(e, ty_err())->ty;
         }
-        for (usize i = 0; i < ALEN(ts->decl->u.struct_.fields); i++) {
-            Field *f = &ts->decl->u.struct_.fields[i];
+        for (usize i = 0; i < ALEN(sd->u.struct_.fields); i++) {
+            Field *f = &sd->u.struct_.fields[i];
             if (!sym_eq(f->name, e->u.field.name)) continue;
             s->field = (Node *)f;
             // a generic instance substitutes its args into the
             // field's declared type (Box[T].v : T — the receiver's T)
-            GParam *gps = ts->decl->u.struct_.gparams;
+            GParam *gps = sd->u.struct_.gparams;
             if (gps && ALEN(t->u.app.args) == ALEN(gps)) {
                 Subst *subs = NULL;
                 for (usize g = 0; g < ALEN(gps); g++) {

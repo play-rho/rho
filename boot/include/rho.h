@@ -120,6 +120,7 @@ void  *map_val(const Map *m, usize i);
 //   TY_UNIT   the unnameable unit — block/`->`-less return type
 //   TY_ERR    poisoned subtree: absorbs further errors, reports once
 
+typedef struct Node Node;   // ast.h — the decl an annotation resolved to
 typedef struct Decl Decl;   // defined in ast.h
 
 typedef enum {
@@ -137,7 +138,7 @@ struct Ty {
     union {
         Ty *elem;                                // TY_SLICE, TY_WEAK
         struct { Ty **params; Ty *ret; } fn;     // TY_FN
-        struct { Sym name; Ty **args; Decl *decl; } app;  // TY_APP
+        struct { Sym name; Ty **args; Node *decl; } app;  // TY_APP — decl: the resolved decl (annotation stamps it; ty_eq ignores it)
         Sym var;                                 // TY_VAR
     } u;
 };

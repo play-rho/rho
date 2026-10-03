@@ -89,6 +89,7 @@ use irgen;
 pub use irgen.gen_module;
 pub use irgen.gen_module2;
 pub use irgen.GDef;
+pub use irgen.TestExport;
 pub use run.set_trace;
 pub use run.set_trace_from;
 pub use run.load;
