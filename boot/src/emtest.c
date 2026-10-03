@@ -1309,7 +1309,11 @@ static void comparison_layer(void) {
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 77);
     // struct fields of enum type: the step dispatches on the tag and
-    // compares the live variant's payload slots from the blocks
+    // compares the live variant's payload slots from the blocks.
+    // Defect 49's regression: the pair's len lane read at off+4 —
+    // under an 8-byte unified slot that read the extension's zero
+    // high word, so same-tag strings compared content-blind (this
+    // row's golden rode the bug: "labb" equaled "lab")
     code = run_prog(
         "enum Shape { Dot, Circle(f64), Label(string) }\n"
         "struct Tagged { s: Shape, k: i32 }\n"
@@ -1317,11 +1321,14 @@ static void comparison_layer(void) {
         "  let mut d = \"la\";\n"
         "  let mut i: i32 = 0;\n"
         "  while i < 2 { d = d + \"b\"; i = i + 1; }\n"
+        "  if len(d) != 4 { return 90; }\n"
         "  let a = Tagged{ s: Shape.Label(d), k: 1 };\n"
-        "  let b = Tagged{ s: Shape.Label(\"lab\"), k: 1 };\n"
+        "  let b = Tagged{ s: Shape.Label(\"labb\"), k: 1 };\n"
+        "  let g = Tagged{ s: Shape.Label(\"lab\"), k: 1 };\n"
+        "  if a != b { return 1; }\n"
+        "  if a == g { return 3; }\n"
         "  let c = Tagged{ s: Shape.Circle(2.0), k: 1 };\n"
         "  let e = Tagged{ s: Shape.Dot, k: 1 };\n"
-        "  if a != b { return 1; }\n"
         "  if a == c || a == e || c == e { return 2; }\n"
         "  if c == (Tagged{ s: Shape.Circle(2.0), k: 1 }) { return 42; }\n"
         "  return 0;\n"

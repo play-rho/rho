@@ -1,0 +1,31 @@
+// spec: type-system §10/§15 — managed payloads in enum rows: the
+// span law compares strings by content in the live variant's own
+// lanes (defect 49 pinned: a string pair under an i64 slot read
+// its len at +4 — both comparands read identical garbage and
+// unequal structures compared equal through the engine)
+// exit: 0
+// out: false false false false
+// out: true true
+// out: 1
+enum Msg {
+  Text(string),
+  Code(i64),
+  Empty,
+}
+struct Holder {
+  m: Msg,
+  n: i32,
+}
+fn main() -> i32 {
+  let h1 = Holder { m: Msg.Text("xy"), n: 4 };
+  let h3 = Holder { m: Msg.Text("xz"), n: 4 };
+  printf("{} {} {} {}\n", h1 == h3, h1.m == h3.m,
+         h1.hash() == h3.hash(), h1.m.hash() == h3.m.hash());
+  let h2 = Holder { m: Msg.Text("xy"), n: 4 };
+  printf("{} {}\n", h1 == h2, h1.hash() == h2.hash());
+  let d = Msg.Code(7);
+  if h1.m != d {
+    printf("1\n");
+  }
+  return 0;
+}

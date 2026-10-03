@@ -314,13 +314,17 @@ static u32 hash_step_id(Em *em, Node *decl, Ty *inst) {
     return hit ? (u32)(uintptr_t)hit : 0;
 }
 
-// compare one payload field of type st at byte offset off
-static void emit_mem_field_fail(Em *em, Ty *st, u32 ab, u32 bb, u32 off) {
+// compare one payload field of type st at byte offset off; off2 is
+// the SECOND lane's offset — a managed pair's two lanes may sit in
+// WIDER unified row slots (a string under an i64 slot parks its
+// len at +8, not +4 — defect 49)
+static void emit_mem_field_fail(Em *em, Ty *st, u32 ab, u32 bb, u32 off,
+                                u32 off2) {
     if (st->kind == TY_STRING) {
         emit_load(em, ab, off, CS_INT4);
-        emit_load(em, ab, off + 4, CS_INT4);
+        emit_load(em, ab, off2, CS_INT4);
         emit_load(em, bb, off, CS_INT4);
-        emit_load(em, bb, off + 4, CS_INT4);
+        emit_load(em, bb, off2, CS_INT4);
         e(em, OP_CALL, k_ids.strequal);
         emit_eq_fail_if(em, OP_I32_EQZ);
         return;
@@ -381,8 +385,12 @@ static void emit_mem_enum_fail(Em *em, Ty *inst, u32 ab, u32 bb, u32 off) {
             u32 ln;
             (void)lanes_of_ty(em, st, &ln);
             if (st->kind == TY_WEAK) { j += ln; continue; }
-            emit_mem_field_fail(em, st, ab, bb,
-                                off + lane_off(ls, j));
+            // the pair's len lane sits at the unified row's own
+            // slot offset (lane_off), never off+4 (defect 49)
+            u32 o1 = off + lane_off(ls, j);
+            u32 o2 = st->kind == TY_STRING ? off + lane_off(ls, j + 1)
+                                           : o1;
+            emit_mem_field_fail(em, st, ab, bb, o1, o2);
             j += ln;
         }
         e(em, OP_END, 0);
@@ -418,12 +426,14 @@ static void hash_acc_store(Em *em, u32 t_frame, u32 t_acc) {
     e(em, OP_I64_STORE, 0);
 }
 
+// fold one field of type st at byte offset off (off2 = the pair's
+// len lane offset — unified slots may widen it past off+4)
 static void emit_mem_field_fold(Em *em, Ty *st, u32 base, u32 off,
-                                u32 t_frame, u32 t_acc) {
+                                u32 off2, u32 t_frame, u32 t_acc) {
     if (st->kind == TY_STRING) {
         hash_acc_load(em, t_frame);
         emit_load(em, base, off, CS_INT4);
-        emit_load(em, base, off + 4, CS_INT4);
+        emit_load(em, base, off2, CS_INT4);
         e(em, OP_CALL, k_ids.fnv_str);
         hash_acc_store(em, t_frame, t_acc);
         return;
@@ -447,7 +457,9 @@ static void emit_mem_field_fold(Em *em, Ty *st, u32 base, u32 off,
         for (usize i = 0; i < ALEN(d->u.struct_.fields); i++) {
             Ty *ft = d->u.struct_.fields[i].ty;
             if (!ft || ft->kind == TY_WEAK) continue;
-            emit_mem_field_fold(em, ft, rb, L->offs[i], t_frame, t_acc);
+            // struct string fields lay the pair adjacent (off+4)
+            emit_mem_field_fold(em, ft, rb, L->offs[i], L->offs[i] + 4,
+                                t_frame, t_acc);
         }
         return;
     }
@@ -504,7 +516,11 @@ static void emit_mem_enum_fold(Em *em, Ty *inst, u32 base, u32 off,
             u32 ln;
             (void)lanes_of_ty(em, st, &ln);
             if (st->kind == TY_WEAK) { j += ln; continue; }
-            emit_mem_field_fold(em, st, base, off + lane_off(ls, j),
+            // the pair's len lane at the unified row's own offset
+            u32 o1 = off + lane_off(ls, j);
+            u32 o2 = st->kind == TY_STRING ? off + lane_off(ls, j + 1)
+                                           : o1;
+            emit_mem_field_fold(em, st, base, o1, o2,
                                 t_frame, t_acc);
             j += ln;
         }

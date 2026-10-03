@@ -203,7 +203,9 @@ fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
           }
           if ts.decl.kind == NodeKind.EnumDecl {
             // an instance's args are its payload graph: a disabling
-            // arg disables the aggregate's default
+            // arg disables the aggregate's default — and so does a
+            // DECLARED variant payload (boot's slot_disables_default
+            // walks every variant's tuple/field types; defect 51)
             let mut i = 0;
             while i < len(args) as i32 {
               match args[i] {
@@ -216,6 +218,45 @@ fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                 _ => {},
               }
               i = i + 1;
+            }
+            let mut vi = 0;
+            while vi < ts.decl.variants.len() {
+              let v = ts.decl.variants.get(vi).get();
+              let mut pi = 0;
+              while pi < v.tuple_tys.len() {
+                match v.tuple_tys.get(pi).get() {
+                  Ty.Slice(els) => {
+                    return Result.Err("'" + name + "' has a "
+                      + "never-comparable slot (variant '" + v.name
+                      + "'); impl Eq in its home module to compare");
+                  },
+                  Ty.Fn(ps, rs) => {
+                    return Result.Err("'" + name + "' has a "
+                      + "never-comparable slot (variant '" + v.name
+                      + "'); impl Eq in its home module to compare");
+                  },
+                  _ => {},
+                }
+                pi = pi + 1;
+              }
+              let mut fi2 = 0;
+              while fi2 < v.fields.len() {
+                match v.fields.get(fi2).get().ty {
+                  Ty.Slice(els) => {
+                    return Result.Err("'" + name + "' has a "
+                      + "never-comparable slot (variant '" + v.name
+                      + "'); impl Eq in its home module to compare");
+                  },
+                  Ty.Fn(ps, rs) => {
+                    return Result.Err("'" + name + "' has a "
+                      + "never-comparable slot (variant '" + v.name
+                      + "'); impl Eq in its home module to compare");
+                  },
+                  _ => {},
+                }
+                fi2 = fi2 + 1;
+              }
+              vi = vi + 1;
             }
             return Result.Ok(true);
           }
@@ -269,6 +310,49 @@ fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                 _ => {},
               }
               fi = fi + 1;
+            }
+          }
+          if ts.decl.kind == NodeKind.EnumDecl {
+            // a DECLARED variant payload disables the default hash
+            // too (defect 51's law, mirroring the eq side)
+            let mut vi = 0;
+            while vi < ts.decl.variants.len() {
+              let v = ts.decl.variants.get(vi).get();
+              let mut pi = 0;
+              while pi < v.tuple_tys.len() {
+                match v.tuple_tys.get(pi).get() {
+                  Ty.Slice(els) => {
+                    return Result.Err("'" + name + "' has a "
+                      + "never-hashable slot (variant '" + v.name
+                      + "'); impl Hash in its home module to hash");
+                  },
+                  Ty.Fn(ps, rs) => {
+                    return Result.Err("'" + name + "' has a "
+                      + "never-hashable slot (variant '" + v.name
+                      + "'); impl Hash in its home module to hash");
+                  },
+                  _ => {},
+                }
+                pi = pi + 1;
+              }
+              let mut fi2 = 0;
+              while fi2 < v.fields.len() {
+                match v.fields.get(fi2).get().ty {
+                  Ty.Slice(els) => {
+                    return Result.Err("'" + name + "' has a "
+                      + "never-hashable slot (variant '" + v.name
+                      + "'); impl Hash in its home module to hash");
+                  },
+                  Ty.Fn(ps, rs) => {
+                    return Result.Err("'" + name + "' has a "
+                      + "never-hashable slot (variant '" + v.name
+                      + "'); impl Hash in its home module to hash");
+                  },
+                  _ => {},
+                }
+                fi2 = fi2 + 1;
+              }
+              vi = vi + 1;
             }
           }
         },

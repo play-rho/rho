@@ -4381,6 +4381,37 @@ test "impl dispatch at the operators: Eq replaces, Ord derives" {
                    + "true false true true\n");
 }
 
+test "managed payloads in enum rows: borrow law, span eq, hash" {
+  let r = self_run("tests/ir/enumstr.rho");
+  if !r.ok {
+    panic("enumstr did not run: " + r.trap);
+  }
+  // string/slice payloads park as lane pairs in the row (no count
+  // moves); == compares content in the live variant's own lanes
+  // (defect 49: the engine read the pair's len at off+4 — under an
+  // i64 slot that reads garbage and unequal structures compared
+  // equal); .hash() folds content (defect 50: a second payload
+  // variant chained off the pre-loop accumulator — the tag-only
+  // hash)
+  assert(r.out1 == "[hello] [code] [empty]\n"
+                   + "true false false true true true\n"
+                   + "true false true true\ntrue true\n"
+                   + "true false true true\ntrue false true false\n"
+                   + "(back)\n");
+}
+
+test "a generic instance carries a managed payload" {
+  let r = self_run("tests/ir/enumstr2.rho");
+  if !r.ok {
+    panic("enumstr2 did not run: " + r.trap);
+  }
+  // nested enum rows, a slice payload's ctor/match (the never-list
+  // refuses its ==), and the Opt[string] instance: the instance's
+  // own row carries the pair; eq/hash/match ride the borrow law
+  assert(r.out1 == "true false true false\n(true)\nitems 10 3\n"
+                   + "wrapped true false true true\nfalse true\n");
+}
+
 test "the hash engine: every kind boot-identical through self" {
   let r = self_run("tests/ir/eqengine.rho");
   if !r.ok {
@@ -4768,18 +4799,23 @@ b12:
 }
 
 // the enum wave's foreign payloads refuse BY NAME
-test "lowering: enum payload kinds refuse with the wave's name" {
-  match check.check_src("enum E { S(string) }\nfn main() -> i32 { let e = E.S(\"x\"); return 0; }") {
+test "lowering: enum payload kinds route by their wave" {
+  // H1.20 slice 7a: a string payload LOWERS (the pair parks into
+  // the row's slots, the borrow law) — the span eq rides k.strequal
+  match check.check_src("enum E { S(string) }\nfn main() -> i32 { let e = E.S(\"x\"); match e { E.S(s) => { printf(\"{}\", s); }, } return 0; }") {
     Result.Err(e) => { panic("check: " + e); },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
-        Result.Ok(f) => { panic("the string-payload ctor lowered"); },
+        Result.Ok(f) => {
+          assert(str_contains(ir.print_func(f), "slot_set"));
+        },
         Result.Err(e2) => {
-          assert(str_contains(e2, "string payloads ride H1.18"));
+          panic("the string-payload ctor refused: " + e2);
         },
       }
     },
   }
+  // weak and fn payloads still refuse in the layout (their waves)
   match check.check_src("struct B { b: i32 }\nenum E { R(B) }\nfn main() -> i32 { let a = E.R(B { b: 1 }); let c = E.R(B { b: 1 }); if a == c { return 1; } return 0; }") {
     Result.Err(e) => { panic("check3: " + e); },
     Result.Ok(ck) => {

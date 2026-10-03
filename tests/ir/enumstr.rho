@@ -1,0 +1,50 @@
+// H1.20 slice 7a: managed payloads in enum rows — string payloads
+// through ctor, match binders, == (the span law, content compare),
+// .hash() (the fnv fold), struct fields carrying such enums (the
+// engine plan), and mixed-lane rows. The borrow law rides: rows
+// carry no +1 on their payloads.
+enum Msg {
+  Text(string),
+  Code(i64),
+  Empty,
+}
+struct Holder {
+  m: Msg,
+  n: i32,
+}
+fn describe(m: Msg) -> string {
+  match m {
+    Msg.Text(s) => { return s; },
+    Msg.Code(c) => { return "code"; },
+    Msg.Empty => { return "empty"; },
+  }
+}
+fn main() -> i32 {
+  // ctor + match binder (the pair parks into the row's slots)
+  let a = Msg.Text("hello");
+  let b = Msg.Text("hello");
+  let c = Msg.Text("hellx");
+  let d = Msg.Code(7);
+  let e = Msg.Empty;
+  printf("[{}] [{}] [{}]\n", describe(a), describe(d), describe(e));
+  // the span law: tag first, then the live payload — strings by
+  // content, in that variant's own lanes
+  printf("{} {} {} {} {} {}\n", a == b, a == c, a == d, b == a,
+         d == Msg.Code(7), e == Msg.Empty);
+  printf("{} {} {} {}\n", a != c, a != b, d != e, e != d);
+  // the mixed-lane row: a string pair parks under an i64 slot
+  printf("{} {}\n", Msg.Code(7) == d, Msg.Text("z") == Msg.Text("z"));
+  // .hash(): the tag then the live payload (strings fold content)
+  printf("{} {} {} {}\n", a.hash() == b.hash(), a.hash() == c.hash(),
+         d.hash() == Msg.Code(7).hash(),
+         e.hash() == Msg.Empty.hash());
+  // struct fields carrying the enum: the engine plan (k.eq/k.hash)
+  let h1 = Holder { m: Msg.Text("xy"), n: 4 };
+  let h2 = Holder { m: Msg.Text("xy"), n: 4 };
+  let h3 = Holder { m: Msg.Text("xz"), n: 4 };
+  printf("{} {} {} {}\n", h1 == h2, h1 == h3, h1.hash() == h2.hash(),
+         h1.hash() == h3.hash());
+  // string payload through a fn param and back
+  printf("({})\n", describe(Msg.Text("back")));
+  return 0;
+}

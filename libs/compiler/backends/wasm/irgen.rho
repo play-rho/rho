@@ -724,10 +724,10 @@ fn emit_hash_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
       code.push(instr(WOp.Call, g.ids.fnv_f64 as u64));
       hash_acc_store(mut code);
     },
-    CmpSlot.CStr(off) => {
+    CmpSlot.CStr(off, loff) => {
       hash_acc_load(mut code);
       load_slot(mut code, 0, off, false);
-      load_slot(mut code, 0, off + 4, false);
+      load_slot(mut code, 0, loff, false);
       code.push(instr(WOp.Call, g.ids.fnv_str as u64));
       hash_acc_store(mut code);
     },
@@ -828,11 +828,11 @@ fn emit_one_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
       code.push(instr(WOp.Call, g.ids.eq_fail as u64));
       code.push(void_ctrl(WOp.End));
     },
-    CmpSlot.CStr(off) => {
+    CmpSlot.CStr(off, loff) => {
       load_slot(mut code, 0, off, false);
-      load_slot(mut code, 0, off + 4, false);
+      load_slot(mut code, 0, loff, false);
       load_slot(mut code, 1, off, false);
-      load_slot(mut code, 1, off + 4, false);
+      load_slot(mut code, 1, loff, false);
       code.push(instr(WOp.Call, g.ids.strequal as u64));
       code.push(instr(WOp.I32Eqz, 0));
       code.push(void_ctrl(WOp.If));

@@ -3471,13 +3471,16 @@ fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
   let tag = lw.f.emit(lw.cur, IrTy.I32,
     IrOp.SlotGet(0, Val.Reg(row), 0));
   let mut acc2 = hash_fold_scalar(mut lw, acc, tag, Ty.I32);
-  let a1 = acc2;
   let mut vi = 0;
   while vi < el.decl.variants.len() {
     let v = el.decl.variants.get(vi).get();
     let np = lay.variant_payload_len(v);
     if np > 0 {
-      // if tag == vi: fold this variant's slots into a2
+      // if tag == vi: fold this variant's slots into acc2. The
+      // diamond CHAINS off acc2 (the previous join's param) — a
+      // second payload variant must start from the first's folds,
+      // never the pre-loop accumulator (defect 50: two payload
+      // variants hashed to the tag-only value)
       let tv = lw.f.emit(lw.cur, IrTy.I32,
         IrOp.SlotGet(0, Val.Reg(row), 0));
       let hit = lw.f.emit(lw.cur, IrTy.Bool,
@@ -3491,16 +3494,16 @@ fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
                   Vec[Val] { buf: [], n: 0 },
                   nxt, Vec[Val] { buf: [], n: 0 }));
       // the join's entry value: acc folds nothing when the tag
-      // misses — pass a1 through the nxt edge
+      // misses — the incoming acc2 passes through the nxt edge
       lw.cur = nxt;
       lw.dead = false;
       let mut nargs = Vec[Val] { buf: [], n: 0 };
-      nargs.push(Val.Reg(a1));
+      nargs.push(Val.Reg(acc2));
       lw.f.set_term(nxt, Term.Br(join, nargs));
       // the body folds the payload slots
       lw.cur = body_b;
       lw.dead = false;
-      let mut accb = a1;
+      let mut accb = acc2;
       let mut slot: u32 = 1;
       let mut fi = 0;
       while fi < np {
@@ -3522,11 +3525,20 @@ fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
               },
               Option.None => {
                 if same(ft, Ty.Str) {
-                  lw.err = "lowering: string payloads ride the "
-                         + "walker family (managed payloads)";
-                  return 0;
-                }
-                if is_rc(lw, ft) {
+                  // a string payload folds by content through the
+                  // fnv family (borrowed lane reads, no counts) —
+                  // each lane read through ITS OWN unified lane kind
+                  let kp = el.lanes.get(slot as i32).get();
+                  let kl = el.lanes.get((slot + 1) as i32).get();
+                  let sp = lw.f.emit(lw.cur, IrTy.I32,
+                    IrOp.SlotGet(kp, Val.Reg(row), slot));
+                  let sl = lw.f.emit(lw.cur, IrTy.I32,
+                    IrOp.SlotGet(kl, Val.Reg(row), slot + 1));
+                  accb = lw.f.emit(lw.cur, IrTy.I64,
+                    IrOp.Call("k.fnv_str",
+                      vec3(Val.Reg(accb), Val.Reg(sp), Val.Reg(sl))));
+                  slot = slot + 2;
+                } else if is_rc(lw, ft) {
                   // a struct-ref payload: through the engine
                   match layout_for(mut lw, ft) {
                     Result.Err(msg2) => {
@@ -3672,7 +3684,14 @@ fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] 
               slot = slot + sub.nslots;
             },
             Option.None => {
-              if is_rc(lw, ft) {
+              if same(ft, Ty.Str) {
+                // a (ptr, len) payload: the two lanes at the unified
+                // row's own slot offsets (defect 49 — the len lane
+                // may sit +8, not +4, under an i64 slot); the hash
+                // step fn walks the same plan
+                vp.push(CmpSlot.CStr(off, base + el.packed_off(slot + 1)));
+                slot = slot + 2;
+              } else if is_rc(lw, ft) {
                 // a struct-reference payload: push the child's step
                 match layout_for(mut lw, ft) {
                   Result.Err(msg2) => { return Result.Err(msg2); },
@@ -3684,10 +3703,11 @@ fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] 
                     vp.push(CmpSlot.CRef(off, ci));
                   },
                 }
+                slot = slot + 1;
               } else {
                 vp.push(cmp_scalar_slot(ft, off));
+                slot = slot + 1;
               }
-              slot = slot + 1;
             },
           }
         },
@@ -3709,7 +3729,7 @@ fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
     let ft = l.ftys.get(i).get();
     let off = l.offs.get(i).get();
     match ft {
-      Ty.Str => { plan.push(CmpSlot.CStr(off)); },
+      Ty.Str => { plan.push(CmpSlot.CStr(off, off + 4)); },
       Ty.Weak(_) => {},
       _ => {
         match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
@@ -5753,6 +5773,10 @@ fn variant_index_of(decl: Node, vname: string) -> i32 {
 // a payload ty's slot span: nested enums their full row, every
 // other kind one slot (the layout's own law)
 fn span_of(mut lw: Lower, t: Ty) -> u32 {
+  // a managed pair payload (string/slice) spans two i32 slots
+  if same(t, Ty.Str) || is_slice_ty(t) {
+    return 2;
+  }
   match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
     Result.Ok(Option.Some(sub)) => { return sub.nslots; },
     _ => { return 1; },
@@ -5881,22 +5905,49 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay,
             slot = slot + sub.nslots;
           },
           Option.None => {
-            let kk = e.lanes.get(slot as i32).get();
-            if ai >= 0 {
-              let v2 = low_expr(mut lw, args.get(ai).get(),
-                                Option.Some(ft));
-              if lw.err != "" || lw.dead {
-                return Val.I64(0);
+            // a managed pair payload (string/slice): the argument
+            // lowers as a Buf2 row and its two lanes park into the
+            // row's slots — the borrow law (no count moves; boot's
+            // ctor parks the arg's lanes verbatim)
+            if same(ft, Ty.Str) || is_slice_ty(ft) {
+              if ai >= 0 {
+                let pv2 = low_expr(mut lw, args.get(ai).get(),
+                                   Option.Some(ft));
+                if lw.err != "" || lw.dead {
+                  return Val.I64(0);
+                }
+                match pv2 {
+                  Val.Reg(pb2) => {
+                    copy_row(mut lw, pb2, lanes00(), 0,
+                             base, e.lanes, slot, 2);
+                  },
+                  _ => {
+                    lw.err = "lowering: the payload did not lower to a pair";
+                    return Val.I64(0);
+                  },
+                }
+              } else {
+                zero_row_span(mut lw, base, e.lanes, slot, 2);
               }
-              // the value keeps its own lane; the store converts
-              // into the slot's unified lane (bit-exact parking)
-              let rv = materialize(mut lw, v2, ir_ty(ft));
-              let _ = lw.f.emit(lw.cur, ty_of_lane(kk),
-                IrOp.SlotSet(kk, Val.Reg(base), Val.Reg(rv), slot));
+              slot = slot + 2;
             } else {
-              zero_row_slot(mut lw, base, e.lanes, slot);
+              let kk = e.lanes.get(slot as i32).get();
+              if ai >= 0 {
+                let v2 = low_expr(mut lw, args.get(ai).get(),
+                                  Option.Some(ft));
+                if lw.err != "" || lw.dead {
+                  return Val.I64(0);
+                }
+                // the value keeps its own lane; the store converts
+                // into the slot's unified lane (bit-exact parking)
+                let rv = materialize(mut lw, v2, ir_ty(ft));
+                let _ = lw.f.emit(lw.cur, ty_of_lane(kk),
+                  IrOp.SlotSet(kk, Val.Reg(base), Val.Reg(rv), slot));
+              } else {
+                zero_row_slot(mut lw, base, e.lanes, slot);
+              }
+              slot = slot + 1;
             }
-            slot = slot + 1;
           },
         }
       },
@@ -6416,8 +6467,18 @@ fn low_subpat(mut lw: Lower, sub: Node, sbase: u32,
 fn bind_or_temp(mut lw: Lower, name: string, sbase: u32,
                 slanes: Vec[u32], slot: u32, ft: Ty,
                 oj: Option[OrJoin]) {
+  // a managed pair payload (string/slice): a fresh Buf2 row with
+  // the two lanes copied out — the borrow law (no count moves)
+  let is_pair = same(ft, Ty.Str) || is_slice_ty(ft);
   match oj {
     Option.None => {
+      if is_pair {
+        let nb2 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+        copy_row(mut lw, sbase, slanes, slot, nb2, lanes00(), 0, 2);
+        lw.binds.push(Bind { name: name, reg: nb2, ty: ft });
+        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
+        return;
+      }
       match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
         Result.Ok(Option.Some(sub)) => {
           let nb = lw.f.vregs_row(sub.lanes);
@@ -6437,6 +6498,13 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32,
     },
     Option.Some(o0) => {
       let mut o = o0;
+      if is_pair {
+        let nb3 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+        copy_row(mut lw, sbase, slanes, slot, nb3, lanes00(), 0, 2);
+        o.temps.push(nb3);
+        o.tnames.push(name);
+        return;
+      }
       match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
         Result.Ok(Option.Some(sub)) => {
           let nb = lw.f.vregs_row(sub.lanes);
@@ -6835,11 +6903,26 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
               },
               Option.None => {
                 if same(ft, Ty.Str) {
-                  lw.err = "lowering: string payloads ride the "
-                         + "walker family (managed payloads)";
-                  return 0;
-                }
-                if is_rc(lw, ft) {
+                  // a string payload compares by content (boot's
+                  // span law): the two pairs' lanes against
+                  // k.strequal — borrowed lane reads, no counts,
+                  // each lane through its own unified lane kind
+                  let kp = el.lanes.get(slot as i32).get();
+                  let kl = el.lanes.get((slot + 1) as i32).get();
+                  let ap = lw.f.emit(lw.cur, IrTy.I32,
+                    IrOp.SlotGet(kp, Val.Reg(lb), slot));
+                  let al = lw.f.emit(lw.cur, IrTy.I32,
+                    IrOp.SlotGet(kl, Val.Reg(lb), slot + 1));
+                  let bp = lw.f.emit(lw.cur, IrTy.I32,
+                    IrOp.SlotGet(kp, Val.Reg(rb), slot));
+                  let bl = lw.f.emit(lw.cur, IrTy.I32,
+                    IrOp.SlotGet(kl, Val.Reg(rb), slot + 1));
+                  let ceq2 = lw.f.emit(lw.cur, IrTy.Bool,
+                    IrOp.Call("k.strequal", vec4(Val.Reg(ap),
+                        Val.Reg(al), Val.Reg(bp), Val.Reg(bl))));
+                  acc = and_acc(mut lw, acc, ceq2);
+                  slot = slot + 2;
+                } else if is_rc(lw, ft) {
                   // a struct-reference payload compares through the
                   // engine (borrowed reads off the two rows — no
                   // counts move; boot's span law)

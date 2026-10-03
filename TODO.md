@@ -1319,9 +1319,16 @@ Two 0.2.0 laws up front:
       enum receivers pass raw row operands), != negates, and a
       visible impl Ord carries < with its three derivations —
       only plain impls dispatch (ImplSym.generic skips the generic
-      family until the registry waves cover it). Managed payloads
-      (string, rc refs in enum rows) still refuse — they ride the
-      slice-7 walker family.
+      family until the registry waves cover it). Slice 7a (managed
+      payloads in enum rows) DONE: string/slice payloads park as
+      lane pairs under the borrow law (rows carry no +1; boot's
+      ty_is_pair), the ctor/binder pair branches copy two lanes,
+      == compares content in the live variant's own lanes through
+      k.strequal, .hash() folds through k.fnv_str, the engine plans
+      grew two-offset CStr slots, and generic instances carry
+      managed payloads (Opt[string] through the GInst row).
+      Managed slice ELEMENT kinds ([]string literals, string/rc
+      rest elements) still refuse — they ride the 7b walker.
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
       fixpoint, round-trip identity; the mirror formats its own
       source.
@@ -1394,6 +1401,42 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-03 (H1.20 slice 7a — managed payloads in enum rows;
+  defects 49-51): string and slice payloads ride enum rows whole.
+  The layout gives pairs two i32 lanes (the borrow law — rows
+  carry no +1, no walker retain/release, boot's ty_is_pair); the
+  ctor and the pattern binders grew pair branches that copy two
+  lanes (a fresh Buf2 row for binders); == compares string
+  payloads by content through k.strequal in the live variant's own
+  lanes (each lane read through ITS unified lane kind); .hash()
+  folds content through k.fnv_str; and generic instances carry
+  managed payloads (Opt[string] through the instance's own row —
+  the big std-lib unlock). Slice payloads construct and match but
+  ==/hash refuse (the never-list). Defect 49 (BOOT + self mirror,
+  found through the holder row): the engine plans read a string
+  payload's len lane at off+4 — under an 8-byte unified slot that
+  reads the extension's zero high word, so same-tag strings
+  compared content-blind (a selftest golden had PINNED the bug:
+  "labb" equaled "lab"); CmpSlot.CStr now carries both lane
+  offsets and boot's mem walkers take the pair's second offset.
+  Defect 50 (self, latent since 5b): hash_fold_row chained every
+  variant diamond off the pre-loop accumulator — a second payload
+  variant discarded the first's folds (two payload variants
+  hashed to the tag-only value; only the inline .hash() path, the
+  engine steps were fine). Defect 51 (self checker):
+  default_eq_ok/ty_hashable only walked an enum's INSTANCE args,
+  never the DECLARED variant payloads — a slice payload slipped
+  the never-list and died in the lowering with a misleading
+  message; both walks now visit every variant's tuple/field types
+  (boot's slot_disables_default law). Floor: tests/ir/enumstr.rho
+  + enumstr2.rho (split for the 2^31 block budget) — self output
+  byte-identical to boot, the self-built modules wasm-validate.
+  Boot regressions: tests/eq/enum_str_payload_test.rho (defect
+  49's shape) + tests/diag/enum_slice_payload_test.rho (the
+  never-list); the comparison_layer selftest row re-pinned on the
+  true law (suites 125 → 127, count pins updated). Battery
+  159 → 162; gate green.
 
 - 2026-10-03 (H1.20 slice 5c — operator-trait dispatch through the
   IR; defect 48): the comparison operators dispatch to visible

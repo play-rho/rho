@@ -63,8 +63,11 @@ pub enum CmpSlot {
   CF32(u32),
   CF64(u32),
   CBool(u32),
-  // a (ptr, len) string field at off, compared by content
-  CStr(u32),
+  // a (ptr, len) string field: the two lanes' byte offsets — a pair
+  // inside a unified enum row may sit 8 bytes apart (an i64 slot
+  // widens the first lane; defect 49's law), struct fields stay
+  // adjacent (off, off+4); compared/hashed by content
+  CStr(u32, u32),
   // a struct-reference field at off pushing the child's step
   // (registry index)
   CRef(u32, i32),
@@ -599,8 +602,10 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module,
         },
       }
     },
-    Ty.Str => { return Result.Err("string payloads ride H1.18"); },
-    Ty.Slice(_) => { return Result.Err("slice payloads ride H1.18"); },
+    // a pair payload (string or slice): two i32 lanes in the row,
+    // the borrow law (no count moves — boot's ty_is_pair)
+    Ty.Str => { return Result.Ok(2); },
+    Ty.Slice(_) => { return Result.Ok(2); },
     Ty.Fn(_, _) => { return Result.Err("fn payloads ride H1.19"); },
     Ty.Weak(_) => { return Result.Err("weak payloads ride H1.20"); },
     Ty.Var(_) | Ty.SelfT => {

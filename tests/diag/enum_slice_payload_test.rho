@@ -1,0 +1,13 @@
+// spec: type-system §15 — a slice payload in an enum row retires
+// the default == and hash (the never-list walks DECLARED variant
+// payloads, not just instance args; defect 51)
+// expect: never-comparable
+enum Bag {
+  Items([]i32),
+  None,
+}
+fn main() -> i32 {
+  let a = Bag.Items([1, 2]);
+  printf("{}\n", a == Bag.Items([1, 2]));
+  return 0;
+}
