@@ -66,7 +66,12 @@ for prog in $(prog_list); do
     done
     b_out=$(cap 30 ./build/rho run "$prog" $setargs 2>/tmp/diffself-b.err)
     b_rc=$?
-    s_out=$(cap 90 "$SELF" run "$prog" $ssetargs 2>/dev/null)
+    # the self leg runs a rho-implemented interpreter under the SAME
+    # outer budget — its per-instruction overhead is ~16x, so the
+    # harness raises the cap through RHO_FUEL (boot's default 2^32
+    # is a spec-silent test-safety cap; the language law is
+    # unchanged). Pure-throughput rows (031/wasm) ride Phase N.
+    s_out=$(cap 150 env RHO_FUEL=68719476736 "$SELF" run "$prog" $ssetargs 2>/dev/null)
     s_rc=$?
     if [ "$b_out" != "$s_out" ] || [ "$b_rc" != "$s_rc" ]; then
         echo "divergence: $prog"

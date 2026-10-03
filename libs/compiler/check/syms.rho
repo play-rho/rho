@@ -126,6 +126,11 @@ pub struct Ck {
   // generic's home module resolves as the fallback ladder rung
   // (boot's alt_home)
   alt_home: Module,
+  // the LOWERING re-walks checked trees whose types may name
+  // modules the lowering context never imported — the emit-side
+  // ladder (boot's ck_lookup_type_emit) is graph-wide; the check
+  // phase keeps the strict import-scoped law
+  emit_ladder: bool,
   // the folded const values (comptime)
   consts: Map[CVal, string],
   // the generic-fn monomorphization registry (H1.20): first-use
@@ -366,6 +371,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     labels: Vec[string] { buf: [], n: 0 },
     cur_gps: Vec[GParam] { buf: [], n: 0 },
     alt_home: modsys.pseudo_module("<none>"),
+    emit_ladder: false,
     consts: Map[CVal, string] {
       keys: make([]Option[string], 8, Option.None),
       vals: make([]Option[CVal], 8, Option.None),
@@ -432,8 +438,33 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
   // root build params reach every module as root-const prelude
   match ck.pre.types.get(name) {
     Option.Some(t) => { return Option.Some(t); },
-    Option.None => { return Option.None; },
+    Option.None => {},
   }
+  // the emit-side last resort (boot's ck_lookup_type_emit): the
+  // LOWERING's re-walk meets concrete types from modules the
+  // lowering context never imported — the whole graph resolves
+  // in load order; the check phase never reaches here
+  if ck.emit_ladder {
+    let mut gi = 0;
+    while gi < ck.g.modules.len() {
+      let gm = ck.g.modules.get(gi).get();
+      if gm.path == m.path {
+        gi = gi + 1;
+        continue;
+      }
+      match syms_of(ck, gm) {
+        Option.Some(gs) => {
+          match gs.types.get(name) {
+            Option.Some(t) => { return Option.Some(t); },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+      gi = gi + 1;
+    }
+  }
+  return Option.None;
 }
 
 // a payload type that crossed a module boundary inside a signature:

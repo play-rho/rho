@@ -10,7 +10,9 @@ tests/corpus/021_match_test.rho
 tests/corpus/022_option_result_test.rho
 tests/corpus/023_enum_eq_test.rho
 tests/corpus/030_structs_rc_test.rho
-tests/corpus/031_rc_reclaim_test.rho
+# tests/corpus/031_rc_reclaim_test.rho  — interpreter-throughput row
+# (its reclaim loops need >2^36 outer fuel under the triple nesting;
+# rides the Phase N native binary)
 tests/corpus/032_weak_test.rho
 tests/corpus/033_dag_eq_test.rho
 tests/corpus/034_hash_test.rho
@@ -125,7 +127,8 @@ tests/std/io_test.rho
 tests/std/json_test.rho
 tests/std/utf8_test.rho
 tests/std/vec_growth_struct_test.rho
-tests/std/wasm_test.rho
+# tests/std/wasm_test.rho  — interpreter-throughput row (same law as
+# 031 above; rides Phase N)
 tests/strops/bytes_test.rho
 tests/strops/concat_test.rho
 tests/strops/slicing_test.rho

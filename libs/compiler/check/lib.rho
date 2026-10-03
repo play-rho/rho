@@ -87,7 +87,12 @@ pub use syms.syms_of;
 pub fn ty_validate(mut ck: Ck, t: Ty) {
   match t {
     Ty.App(name, args) => {
-      match lookup_type(ck, ck.cur_mod, name) {
+      let hit = if ck.emit_ladder {
+        lookup_type_closure(ck, ck.cur_mod, name)
+      } else {
+        lookup_type(ck, ck.cur_mod, name)
+      };
+      match hit {
         Option.Some(ts) => {
           // the instance arity: an aggregate takes exactly its
           // declared parameters
@@ -2886,7 +2891,6 @@ fn printf_anchor_ok(mut ck: Ck, e: Node) -> bool {
             ok = false;
           } else {
             if !ty_printable(mut ck, at) {
-              
               ok = false;
             } else {
               if !fmt_dir_type_ok(mut ck, holes.get(hi).get(), at) {

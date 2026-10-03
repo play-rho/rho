@@ -274,11 +274,12 @@ pub fn enum_field_lay(ck: Ck, ls: Layouts, home: Module, name: string,
       if ts.decl.kind != NodeKind.EnumDecl {
         return Result.Err("type '" + name + "' is not an enum");
       }
-      let mut scratch = new_es();
       if len(args) > 0 {
+        let mut scratch = new_es();
         return elayout_of_inst(ck, ls, mut scratch, ts.home, ts.decl,
                                args);
       }
+      let mut scratch = new_es();
       return elayout_of(ck, ls, mut scratch, ts.home, ts.decl);
     },
     Option.None => {

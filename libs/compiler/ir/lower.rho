@@ -62,6 +62,7 @@ use check.FmtSpec;
 use check.fmtd_default;
 use check.fmtd_parse;
 use check.impl_show_to_str;
+use check.instantiate_method;
 use lay;
 use lay.Layouts;
 use lay.Layout;
@@ -71,6 +72,7 @@ use lay.CmpSlot;
 use lay.elayout_of;
 use lay.layout_of_inst;
 use lay.elayout_of_inst;
+use lay.enum_row_width;
 use lay.new_es;
 use lay.assign_es;
 use lay.LHDR;
@@ -309,6 +311,10 @@ pub struct Lower {
 pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay],
                     m: Module, f: Node) -> Result[Vec[IrFunc], string] {
   ck.cur_mod = m;
+  // the emit-side ladder: a clone's concrete types may name
+  // modules this context never imported (boot's
+  // ck_lookup_type_emit walks the whole graph)
+  ck.emit_ladder = true;
   ck.labels = Vec[string] { buf: [], n: 0 };
   ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
   let mut gnames = Vec[string] { buf: [], n: 0 };
@@ -2967,7 +2973,7 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // the operands' +1s move into the call). Generic-impl targets
   // fall through to the derived paths below
   if op == "==" || op == "!=" {
-    match impl_method_for(lw, ot, "Eq", "eq") {
+    match impl_method_for(mut lw, ot, "Eq", "eq") {
       Option.Some(im) => {
         return low_impl_eq(mut lw, e, im, ot, op == "!=");
       },
@@ -3033,7 +3039,7 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // >= is !(a.lt(b))) — the checker already refused ordering
   // without one
   if op == "<" || op == ">" || op == "<=" || op == ">=" {
-    match impl_method_for(lw, ot, "Ord", "lt") {
+    match impl_method_for(mut lw, ot, "Ord", "lt") {
       Option.Some(im2) => {
         return low_impl_lt(mut lw, e, im2, ot, op);
       },
@@ -3222,8 +3228,19 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
-  // the operand lowers at its own type (the as matrix converted)
-  let st = expr_ty(mut lw.ck, e.expr1.get(), Option.None);
+  // the operand lowers at its own type (the as matrix converted);
+  // an int/float target adapts literals (boot's law — the checker
+  // threaded the same want)
+  let mut want_o: Option[Ty] = Option.None;
+  match e.to {
+    Option.Some(t) => {
+      if ty_is_int(t) || ty_is_float(t) {
+        want_o = Option.Some(t);
+      }
+    },
+    Option.None => {},
+  }
+  let st = expr_ty(mut lw.ck, e.expr1.get(), want_o);
   if lw.ck.err != "" {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
@@ -3398,30 +3415,48 @@ pub struct ImplM {
   home: Module,
 }
 
-fn impl_method_for(lw: Lower, t: Ty, trait_name: string,
+fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string,
                    member: string) -> Option[ImplM] {
   match t {
     Ty.App(name, targs) => {
-      // only a PLAIN impl on a plain type dispatches at the
-      // operator site: generic instances (Vec[i32] and friends)
-      // instantiate per use and ride the registry waves — falling
-      // through keeps today's derived-engine behavior for them
-      if len(targs) != 0 {
-        return Option.None;
-      }
+      // boot's dispatch law (ck_impl_method): a visible impl's
+      // named method serves the operator; a GENERIC impl
+      // instantiates at the concrete instance (the methods carry
+      // the impl's grafted gparams; the clone registers in the
+      // checker's instance table and the driver lowers it in
+      // first-use order)
       let imps = visible_impls(lw.ck, lw.ck.cur_mod);
       let mut i = 0;
       while i < imps.len() {
         let im = imps.get(i).get();
-        if im.trait_name == trait_name && im.target == name
-            && !im.generic {
-          let mut k = 0;
-          while k < im.methods.len() {
-            let mm = im.methods.get(k).get();
-            if mm.name == member && mm.gparams.len() == 0 {
-              return Option.Some(ImplM { m: mm, home: im.home });
+        if im.trait_name == trait_name && im.target == name {
+          if im.generic {
+            let mut gi = 0;
+            while gi < im.methods.len() {
+              let mm = im.methods.get(gi).get();
+              if mm.name == member
+                  && mm.gparams.len() == len(targs) as i32 {
+                let mut names = Vec[string] { buf: [], n: 0 };
+                let mut ni = 0;
+                while ni < mm.gparams.len() {
+                  names.push(mm.gparams.get(ni).get().name);
+                  ni = ni + 1;
+                }
+                let cl = instantiate_method(mut lw.ck, mm, im.home,
+                                            names, targs);
+                return Option.Some(ImplM { m: cl, home: im.home });
+              }
+              gi = gi + 1;
             }
-            k = k + 1;
+          } else {
+            let mut k = 0;
+            while k < im.methods.len() {
+              let mm = im.methods.get(k).get();
+              if mm.name == member && mm.gparams.len() == 0 {
+                return Option.Some(ImplM { m: mm, home: im.home });
+              }
+              k = k + 1;
+            }
           }
         }
         i = i + 1;
@@ -5521,6 +5556,16 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
       match lookup_type(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
+            // a generic enum's element rows per INSTANCE (H1.20)
+            if len(targs) as i32 > 0 {
+              match elayout_of_inst(lw.ck, lw.ls, mut lw.es, ts.home,
+                                    ts.decl, targs) {
+                Result.Ok(e2) => {
+                  return Result.Ok(enum_row_width(e2));
+                },
+                Result.Err(msg2) => { return Result.Err(msg2); },
+              }
+            }
             match elayout_of(lw.ck, lw.ls, mut lw.es, ts.home, ts.decl) {
               Result.Ok(e) => {
                 let mut w: u32 = 0;

@@ -106,6 +106,20 @@ int drv_build(const Cli *c) {
     return 0;
 }
 
+// The harness fuel knob: the default outer budget stays 2^32
+// (spec-silent — a test-safety cap, not a language law); the
+// differential runner raises it for the self leg, where the
+// rho-implemented interpreter's per-instruction overhead rides
+// the same budget (H2.1). Unset or unparsable = the default.
+static u64 run_fuel(void) {
+    const char *env = getenv("RHO_FUEL");
+    if (!env) return (u64)1 << 32;
+    char *end = NULL;
+    unsigned long long v = strtoull(env, &end, 10);
+    if (end == env || *end != '\0' || v == 0) return (u64)1 << 32;
+    return (u64)v;
+}
+
 int drv_run(const Cli *c) {
     WModule *m = compile_path(c);
     if (!m) return diag_usage_hit() ? 2 : 1;
@@ -113,7 +127,7 @@ int drv_run(const Cli *c) {
     WModule *ld = wasm_load(bin->buf, bin->len);
     if (!ld) return 1;
     WRun run;
-    if (!wasm_run(ld, "_start", NULL, 0, (u64)1 << 32, &run)) return 1;
+    if (!wasm_run(ld, "_start", NULL, 0, run_fuel(), &run)) return 1;
     if (run.exit_code >= 0) return run.exit_code;
     return 0;
 }
