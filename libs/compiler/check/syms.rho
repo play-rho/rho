@@ -766,3 +766,11 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string,
   return out;
 }
 
+
+// the checker's error channel: the FIRST diagnostic wins (later
+// ones from the same walk stay silent — boot's diag law)
+pub fn bail(mut ck: Ck, msg: string) {
+  if ck.err == "" {
+    ck.err = msg;
+  }
+}
