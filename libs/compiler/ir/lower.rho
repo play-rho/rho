@@ -49,6 +49,8 @@ use check.ty_is_int;
 use check.ty_is_float;
 use check.expr_ty;
 use check.lookup_type;
+use check.visible_impls;
+use check.ImplSym;
 use check.TypeSym;
 use check.syms_of;
 use check.ModSyms;
@@ -2885,6 +2887,18 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if (op == "==" || op == "!=") && (same(ot, Ty.Str) || is_slice_ty(ot)) {
     return low_buf_eq(mut lw, e, op == "!=");
   }
+  // a visible impl Eq replaces the default entirely (§15): a == b
+  // is a.eq(b), != its negation (boot's emit_impl_method_call2 —
+  // the operands' +1s move into the call). Generic-impl targets
+  // fall through to the derived paths below
+  if op == "==" || op == "!=" {
+    match impl_method_for(lw, ot, "Eq", "eq") {
+      Option.Some(im) => {
+        return low_impl_eq(mut lw, e, im, ot, op == "!=");
+      },
+      Option.None => {},
+    }
+  }
   // enums: == / != by the span law (tag first, then the LIVE
   // variant's payload slots in that variant's own lanes)
   if op == "==" || op == "!=" {
@@ -2937,6 +2951,18 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         return Val.Reg(eq);
       },
       Result.Err(_) => {},
+    }
+  }
+  // a visible impl Ord carries < with its three derivations
+  // (boot: < is a.lt(b); > is b.lt(a); <= is !(b.lt(a));
+  // >= is !(a.lt(b))) — the checker already refused ordering
+  // without one
+  if op == "<" || op == ">" || op == "<=" || op == ">=" {
+    match impl_method_for(lw, ot, "Ord", "lt") {
+      Option.Some(im2) => {
+        return low_impl_lt(mut lw, e, im2, ot, op);
+      },
+      Option.None => {},
     }
   }
   let l = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
@@ -3283,6 +3309,118 @@ fn enum_row_load(mut lw: Lower, el: ELay, p: Val, off: u32) -> Val {
     li = li + 1;
   }
   return Val.Reg(out);
+}
+
+// ---- impl-trait dispatch at operator sites (H1.20 slice 5c) ------------------------------
+
+// the (method, home) of a visible impl's member for a type —
+// satisfaction checked at declaration; the home carries the ir
+// name's module
+pub struct ImplM {
+  m: Node,
+  home: Module,
+}
+
+fn impl_method_for(lw: Lower, t: Ty, trait_name: string,
+                   member: string) -> Option[ImplM] {
+  match t {
+    Ty.App(name, targs) => {
+      // only a PLAIN impl on a plain type dispatches at the
+      // operator site: generic instances (Vec[i32] and friends)
+      // instantiate per use and ride the registry waves — falling
+      // through keeps today's derived-engine behavior for them
+      if len(targs) != 0 {
+        return Option.None;
+      }
+      let imps = visible_impls(lw.ck, lw.ck.cur_mod);
+      let mut i = 0;
+      while i < imps.len() {
+        let im = imps.get(i).get();
+        if im.trait_name == trait_name && im.target == name
+            && !im.generic {
+          let mut k = 0;
+          while k < im.methods.len() {
+            let mm = im.methods.get(k).get();
+            if mm.name == member && mm.gparams.len() == 0 {
+              return Option.Some(ImplM { m: mm, home: im.home });
+            }
+            k = k + 1;
+          }
+        }
+        i = i + 1;
+      }
+    },
+    _ => {},
+  }
+  return Option.None;
+}
+
+// a == b through impl Eq (boot: a.eq(b); != negates). The
+// operands' +1s move into the call
+fn low_impl_eq(mut lw: Lower, e: Node, im: ImplM, t: Ty,
+               ne: bool) -> Val {
+  let a = low_expr(mut lw, e.lhs.get(), Option.Some(t));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let b = low_expr(mut lw, e.rhs.get(), Option.Some(t));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let name = ir_fn_name(im.home, im.m);
+  let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(Option.Some(_)) => true,
+    _ => false,
+  };
+  let av: Val = if is_row { a } else {
+    Val.Reg(materialize(mut lw, a, IrTy.Ref))
+  };
+  let bv: Val = if is_row { b } else {
+    Val.Reg(materialize(mut lw, b, IrTy.Ref))
+  };
+  let r = lw.f.emit(lw.cur, IrTy.Bool,
+    IrOp.Call(name, vec2(av, bv)));
+  if ne {
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+      IrOp.Cmp(CmpKind.Eq, Val.Reg(r), Val.I64(0))));
+  }
+  return Val.Reg(r);
+}
+
+// a < b through impl Ord (boot: < is a.lt(b); > is b.lt(a);
+// <= is !(b.lt(a)); >= is !(a.lt(b)))
+fn low_impl_lt(mut lw: Lower, e: Node, im: ImplM, t: Ty,
+               op: string) -> Val {
+  let swap = op == ">" || op == "<=";
+  let neg = op == "<=" || op == ">=";
+  let a = low_expr(mut lw, e.lhs.get(), Option.Some(t));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let b = low_expr(mut lw, e.rhs.get(), Option.Some(t));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let name = ir_fn_name(im.home, im.m);
+  let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(Option.Some(_)) => true,
+    _ => false,
+  };
+  let av: Val = if is_row { a } else {
+    Val.Reg(materialize(mut lw, a, IrTy.Ref))
+  };
+  let bv: Val = if is_row { b } else {
+    Val.Reg(materialize(mut lw, b, IrTy.Ref))
+  };
+  let fst = if swap { bv } else { av };
+  let snd = if swap { av } else { bv };
+  let r = lw.f.emit(lw.cur, IrTy.Bool,
+    IrOp.Call(name, vec2(fst, snd)));
+  if neg {
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool,
+      IrOp.Cmp(CmpKind.Eq, Val.Reg(r), Val.I64(0))));
+  }
+  return Val.Reg(r);
 }
 
 // ---- .hash() through the fnv walk (H1.20 slice 5b) ---------------------------------------

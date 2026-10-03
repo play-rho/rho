@@ -1,0 +1,79 @@
+// H1.20 slice 5c: operator-trait dispatch at the == and ordering
+// sites (type-system §15 — a home-module impl replaces the default
+// entirely). Managed payloads still refuse (slice 7's walker).
+struct Mod2 {
+  v: i32,
+}
+impl Eq for Mod2 {
+  fn eq(self, o: Mod2) -> bool {
+    return self.v % 2 == o.v % 2;
+  }
+}
+struct V {
+  n: i32,
+}
+impl Eq for V {
+  fn eq(self, o: V) -> bool {
+    return self.n == o.n;
+  }
+}
+impl Ord for V {
+  fn lt(self, o: V) -> bool {
+    return self.n < o.n;
+  }
+}
+enum Op {
+  Add(i32),
+  Mul(i32),
+}
+impl Eq for Op {
+  // tag-blind: the payloads alone decide (the default span law
+  // would refuse this pair — tags differ)
+  fn eq(self, o: Op) -> bool {
+    let a = match self {
+      Op.Add(n) => { n },
+      Op.Mul(n) => { n },
+    };
+    let b = match o {
+      Op.Add(n) => { n },
+      Op.Mul(n) => { n },
+    };
+    return a == b;
+  }
+}
+fn main() -> i32 {
+  // impl Eq replaces the default: parity, not value
+  let a = Mod2 { v: 2 };
+  let b = Mod2 { v: 4 };
+  let c = Mod2 { v: 5 };
+  printf("{} {} {} {}\n", a == b, a == c, a != c, b != c);
+  // impl Ord carries <; the other three orderings derive
+  let p = V { n: 1 };
+  let q = V { n: 2 };
+  if p < q {
+    printf("1");
+  }
+  if q > p {
+    printf("1");
+  }
+  if p <= q {
+    printf("1");
+  }
+  if q >= p {
+    printf("1");
+  }
+  if p < p {
+    printf("0");
+  }
+  printf("\n");
+  // V's own impl Eq rides == (value, not slotwise — same answer
+  // here; the pair pins the dispatch itself)
+  printf("{} {}\n", p == q, p == p);
+  // an enum with a user impl Eq: tag-blind equality through row
+  // operands
+  let u = Op.Add(3);
+  let w = Op.Mul(3);
+  let z = Op.Add(4);
+  printf("{} {} {} {}\n", u == w, u == z, u != z, w == u);
+  return 0;
+}

@@ -4368,6 +4368,19 @@ test "the comparison engine: struct == boot-identical through self" {
   assert(str_contains(r.out1, "acc=101010017"));
 }
 
+test "impl dispatch at the operators: Eq replaces, Ord derives" {
+  let r = self_run("tests/ir/implops.rho");
+  if !r.ok {
+    panic("implops did not run: " + r.trap);
+  }
+  // impl Eq replaces the default entirely (parity, not value; the
+  // enum pair is tag-blind through row operands — defect 48's
+  // law), != negates; impl Ord carries < and derives the other
+  // three orderings
+  assert(r.out1 == "true false true true\n1111\nfalse true\n"
+                   + "true false true true\n");
+}
+
 test "the hash engine: every kind boot-identical through self" {
   let r = self_run("tests/ir/eqengine.rho");
   if !r.ok {

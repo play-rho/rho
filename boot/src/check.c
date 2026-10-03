@@ -852,6 +852,19 @@ static void check_impl_bodies(Ck *c, Module *m) {
         // so call sites unify the receiver and instantiate per
         // concrete type (Bounds ride from the impl's [T: ...] by
         // name; the bare receiver takes the target instance)
+        // stamp the receiver's type on the node for EVERY impl
+        // method: a NULL self type emits as one lane, and an enum
+        // receiver is a multi-lane row — the caller pushes the full
+        // row against a one-lane param (defect 48; struct receivers
+        // hid it: a ref is one lane too). Default-body clones ride
+        // the same stamp (they were appended above)
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            Node *f = im->u.impl_.methods[k];
+            if (self_ty && ALEN(f->u.fn.params)
+                && sym_eq(f->u.fn.params[0].name, intern("self"))
+                && !f->u.fn.params[0].ty)
+                f->u.fn.params[0].ty = self_ty;
+        }
         if (ALEN(im->u.impl_.targs)) {
             for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
                 Node *f = im->u.impl_.methods[k];
@@ -866,10 +879,6 @@ static void check_impl_bodies(Ck *c, Module *m) {
                             gp.bounds = im->u.impl_.gparams[g].bounds;
                     APUSH(f->u.fn.gparams, gp);
                 }
-                if (ALEN(f->u.fn.params)
-                    && sym_eq(f->u.fn.params[0].name, intern("self"))
-                    && !f->u.fn.params[0].ty)
-                    f->u.fn.params[0].ty = self_ty;
             }
         }
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {

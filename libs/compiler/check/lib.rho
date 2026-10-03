@@ -1844,6 +1844,9 @@ pub struct ImplSym {
   target: string,
   methods: Vec[Node],
   home: Module,
+  // an impl with targs (`impl[T] ... for Vec[T]`) instantiates per
+  // use — the operator sites dispatch only plain impls
+  generic: bool,
 }
 
 fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
@@ -1863,7 +1866,8 @@ fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
         tn = d.trait_segs.get(0).get();
       }
       out.push(ImplSym { trait_name: tn, target: d.target,
-                         methods: ms, home: m });
+                         methods: ms, home: m,
+                         generic: d.targs.len() > 0 });
     }
     i = i + 1;
   }
@@ -2059,6 +2063,22 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     },
     Option.None => {},
   }
+  // stamp the receiver's type on the node for EVERY impl method
+  // (defect 48's law, mirroring boot): a NULL self type emits one
+  // lane against the caller's full row — struct receivers hide it
+  // (a ref is one lane), enum receivers trap. Default-body clones
+  // append above and ride the same stamp
+  {
+    let mut k = 0;
+    while k < d.methods.len() {
+      let mut f = d.methods.get(k).get();
+      if f.params.len() > 0 && f.params.get(0).get().name == "self"
+          && f.params.get(0).get().ty == Option.None {
+        f.params.get(0).get().ty = Option.Some(self_ty);
+      }
+      k = k + 1;
+    }
+  };
   // a generic impl's methods carry the impl's own generics — the
   // same implicit owner-generics law as struct methods — and the
   // bare receiver takes the target instance
@@ -2074,10 +2094,6 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       while t < d.targs.len() {
         f.gparams.push(parse.gparam(d.targs.get(t).get()));
         t = t + 1;
-      }
-      if f.params.len() > 0 && f.params.get(0).get().name == "self"
-          && f.params.get(0).get().ty == Option.None {
-        f.params.get(0).get().ty = Option.Some(self_ty);
       }
       k = k + 1;
     }

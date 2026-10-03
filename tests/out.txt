@@ -67,6 +67,7 @@ ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_satisfaction_test.rho
 ok   file:tests/diag/unit_bind_test.rho
 ok   file:tests/diag/unknown_name_test.rho
+ok   file:tests/eq/enum_impl_test.rho
 ok   file:tests/eq/hash_law_test.rho
 ok   file:tests/eq/impl_dispatch_test.rho
 ok   file:tests/eq/instance_steps_test.rho
@@ -122,4 +123,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-124/124 passed
+125/125 passed

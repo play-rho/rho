@@ -1,0 +1,30 @@
+// spec: type-system §15 — an impl Eq on an ENUM replaces the span
+// law (defect 48: the untyped self emitted one lane against the
+// caller's full row; matching self inside the body trapped)
+// exit: 0
+// out: true false false true
+enum Op {
+  Add(i32),
+  Mul(i32),
+}
+impl Eq for Op {
+  // tag-blind: the payloads alone decide
+  fn eq(self, o: Op) -> bool {
+    let a = match self {
+      Op.Add(n) => { n },
+      Op.Mul(n) => { n },
+    };
+    let b = match o {
+      Op.Add(n) => { n },
+      Op.Mul(n) => { n },
+    };
+    return a == b;
+  }
+}
+fn main() -> i32 {
+  let u = Op.Add(3);
+  let w = Op.Mul(3);
+  let z = Op.Add(4);
+  printf("{} {} {} {}\n", u == w, u == z, u != w, w == u);
+  return 0;
+}

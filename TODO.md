@@ -1313,9 +1313,15 @@ Two 0.2.0 laws up front:
       equality compare rides the comparison slice). Slice 6
       (statics + intrinsics) DONE: static mut as mutable globals
       with comptime inits, module-private; the intrinsics window
-      gated (both checkers). Managed payloads (string,
-      rc refs in enum rows) still refuse — they ride the slice-7
-      walker family.
+      gated (both checkers). Slice 5c (operator-trait dispatch)
+      DONE: a visible impl Eq replaces the default entirely
+      (a == b is a.eq(b), the operands' +1s moving into the call;
+      enum receivers pass raw row operands), != negates, and a
+      visible impl Ord carries < with its three derivations —
+      only plain impls dispatch (ImplSym.generic skips the generic
+      family until the registry waves cover it). Managed payloads
+      (string, rc refs in enum rows) still refuse — they ride the
+      slice-7 walker family.
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
       fixpoint, round-trip identity; the mirror formats its own
       source.
@@ -1388,6 +1394,32 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-03 (H1.20 slice 5c — operator-trait dispatch through the
+  IR; defect 48): the comparison operators dispatch to visible
+  home-module impls. The lowering queries the same visible_impls
+  table the checker gates with: a visible impl Eq REPLACES the
+  default entirely (a == b is a.eq(b), the operands' +1s moving
+  into the call — boot's emit_impl_method_call2; struct receivers
+  materialize a ref, enum receivers pass raw row operands), !=
+  negates; a visible impl Ord carries < with its three derivations
+  (swap for > and <=, negate for <= and >=). Only PLAIN impls
+  dispatch at the operator site — ImplSym grew a `generic` flag
+  (impl targs or method gparams skip; generic instances keep the
+  derived-engine floor until the registry waves cover them).
+  Floor: tests/ir/implops.rho (the Mod2 parity law, the four Ord
+  derivations, an enum impl Eq tag-blind through row operands) —
+  self output byte-identical to boot and the self-built module
+  wasm-validates. Defect 48 (BOOT): check_impl_bodies stamped the
+  receiver's type on the node only inside the generic graft — a
+  non-generic impl's `self` emitted as ONE lane (NULL type)
+  against the caller's full row, so matching an enum `self`
+  inside the body trapped; struct receivers hid it (a ref is one
+  lane too). The stamp now runs for every impl method, and as a
+  side effect struct receivers now RELEASE at exit per the
+  +1-move law (the canary re-stamped). Boot regression:
+  tests/eq/enum_impl_test.rho (suites 124 → 125; the count pin in
+  testruntest.c rode along). Battery 50 → 51; gate green.
 
 - 2026-10-03 (H1.20 slice 5b — the hash engine through the IR;
   defects 45-47): .hash() lands whole on the self side. The
