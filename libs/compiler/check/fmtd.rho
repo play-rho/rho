@@ -1,0 +1,158 @@
+// fmtd.rho — the format-placeholder grammar (boot's fmtdir.c): a
+// hole is {} or {:align? 0? width? .prec? base?} with align in
+// < > ^ and base in x X o b; {{ and }} fold to literal bytes. One
+// scanner serves the checker's anchor law and the lowering's walk
+// — the two never drift.
+
+use std.collections.Vec;
+
+pub struct FmtSpec {
+  align: u8,      // 0 default, '<' '>' '^'
+  zero: bool,
+  width: i32,
+  has_prec: bool,
+  prec: i32,
+  base_ch: u8,    // 0 none, 'x' 'X' 'o' 'b'
+}
+
+pub fn fmtd_default() -> FmtSpec {
+  return FmtSpec { align: 0, zero: false, width: 0, has_prec: false,
+                prec: 0, base_ch: 0 };
+}
+
+// parse one directive body (between ':' and '}', both exclusive).
+// Order is enforced: align, '0', width, '.' prec, base; the
+// purely syntactic exclusivity pairs refuse here (boot's parse_dir).
+pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
+  let mut d = fmtd_default();
+  let n = len(s) as i32;
+  let mut i = 0;
+  if n == 0 {
+    return Result.Ok(d);
+  }
+  let c0 = s[0];
+  if c0 == 60 || c0 == 62 || c0 == 94 {
+    d.align = c0;
+    i = 1;
+  }
+  if i < n && s[i] == 48 {
+    d.zero = true;
+    i = i + 1;
+  }
+  let mut w: i64 = 0;
+  let mut has_w = false;
+  while i < n && s[i] >= 48 && s[i] <= 57 {
+    w = w * 10 + (s[i] - 48) as i64;
+    has_w = true;
+    i = i + 1;
+    if w > 1024 {
+      return Result.Err("the width exceeds 1024");
+    }
+  }
+  if d.zero && (!has_w || w == 0) {
+    return Result.Err("the '0' flag needs a width");
+  }
+  d.width = w as i32;
+  if i < n && s[i] == 46 {
+    i = i + 1;
+    let mut p: i64 = 0;
+    let mut any = false;
+    while i < n && s[i] >= 48 && s[i] <= 57 {
+      p = p * 10 + (s[i] - 48) as i64;
+      any = true;
+      i = i + 1;
+      if p > 99 {
+        return Result.Err("the precision exceeds 99");
+      }
+    }
+    if !any {
+      return Result.Err("the precision needs digits");
+    }
+    d.has_prec = true;
+    d.prec = p as i32;
+  }
+  if i < n {
+    let c = s[i];
+    if c == 120 || c == 88 || c == 111 || c == 98 {
+      d.base_ch = c;
+      i = i + 1;
+    }
+  }
+  if i != n {
+    return Result.Err("unknown directive (the order is align, '0', width, '.prec', base)");
+  }
+  if d.zero && d.align != 0 {
+    return Result.Err("the '0' flag and an explicit alignment are exclusive");
+  }
+  if d.has_prec && d.base_ch != 0 {
+    return Result.Err("a precision and a base are exclusive");
+  }
+  return Result.Ok(d);
+}
+
+// the hole directives in order, or the first scan error with its
+// byte position (boot's fmt_scan messages verbatim)
+pub fn fmt_scan_holes(s: string) -> Result[Vec[FmtSpec], string] {
+  let mut holes = Vec[FmtSpec] { buf: [], n: 0 };
+  let n = len(s) as i32;
+  let mut i = 0;
+  while i < n {
+    let c = s[i];
+    if c == 123 {
+      if i + 1 < n && s[i + 1] == 123 {
+        i = i + 2;
+        continue;
+      }
+      if i + 1 < n && s[i + 1] == 125 {
+        holes.push(fmtd_default());
+        i = i + 2;
+        continue;
+      }
+      if i + 1 < n && s[i + 1] == 58 {
+        let mut j = i + 2;
+        while j < n && s[j] != 125 && s[j] != 123 {
+          j = j + 1;
+        }
+        if j >= n || s[j] != 125 {
+          return Result.Err("format string byte "
+                            + format("{}", i as i64)
+                            + ": a '{:' directive has no closing '}'");
+        }
+        let mut body = "";
+        let mut k = i + 2;
+        while k < j {
+          body = body + char_str(s[k]);
+          k = k + 1;
+        }
+        match fmtd_parse(body) {
+          Result.Err(msg) => {
+            return Result.Err("format string byte "
+                              + format("{}", i as i64) + ": " + msg);
+          },
+          Result.Ok(d) => {
+            holes.push(d);
+          },
+        }
+        i = j + 1;
+        continue;
+      }
+      return Result.Err("format string byte " + format("{}", i as i64)
+                        + ": stray '{' (write '{{' for a literal brace)");
+    }
+    if c == 125 {
+      if i + 1 < n && s[i + 1] == 125 {
+        i = i + 2;
+        continue;
+      }
+      return Result.Err("format string byte " + format("{}", i as i64)
+                        + ": stray '}' (write '}}' for a literal brace)");
+    }
+    i = i + 1;
+  }
+  return Result.Ok(holes);
+}
+
+pub fn char_str(ch: u8) -> string {
+  let b: []u8 = make([]u8, 1, ch);
+  return str_from_bytes(b, 1);
+}

@@ -121,6 +121,11 @@ pub struct Ck {
   cur_ret: Ty,
   labels: Vec[string],
   cur_gps: Vec[GParam],
+  // a monomorphized clone re-checks at the instantiation site,
+  // which may not import the names the clone's body uses — the
+  // generic's home module resolves as the fallback ladder rung
+  // (boot's alt_home)
+  alt_home: Module,
   // the folded const values (comptime)
   consts: Map[CVal, string],
   // the generic-fn monomorphization registry (H1.20): first-use
@@ -277,11 +282,29 @@ pub fn fn_type_of(f: Node) -> Ty {
   return Ty.Fn(ps.items(), rs.items());
 }
 
-fn const_ty_of(k: Node) -> Ty {
+fn const_ty_of(ck: Ck, k: Node) -> Ty {
   match k.ty_ann {
     Option.Some(t) => { return t; },
-    Option.None => { return Ty.Err; },
+    Option.None => {},
   }
+  // an unannotated const types by its folded value (boot's
+  // ck_const_ty: int consts are i32, not i64); the node itself
+  // keeps no type — the dump still prints <inferred>
+  if k.kind == NodeKind.ConstDecl {
+    match ck.consts.get(k.name) {
+      Option.Some(v) => {
+        match v {
+          CVal.VI(_) => { return Ty.I32; },
+          CVal.VU(_) => { return Ty.U64; },
+          CVal.VF(_) => { return Ty.F64; },
+          CVal.VB(_) => { return Ty.Bool; },
+          CVal.VS(_) => { return Ty.Str; },
+        }
+      },
+      Option.None => {},
+    }
+  }
+  return Ty.Err;
 }
 
 // the prelude module: parsed from the embedded source, its tables
@@ -342,6 +365,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     cur_ret: Ty.Unit,
     labels: Vec[string] { buf: [], n: 0 },
     cur_gps: Vec[GParam] { buf: [], n: 0 },
+    alt_home: modsys.pseudo_module("<none>"),
     consts: Map[CVal, string] {
       keys: make([]Option[string], 8, Option.None),
       vals: make([]Option[CVal], 8, Option.None),
@@ -379,6 +403,18 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
       }
     },
     Option.None => {},
+  }
+  // a clone re-check's home fallback (boot's alt_home rung)
+  if m.path != ck.alt_home.path && ck.alt_home.path != "<none>" {
+    match syms_of(ck, ck.alt_home) {
+      Option.Some(hs) => {
+        match hs.types.get(name) {
+          Option.Some(t) => { return Option.Some(t); },
+          Option.None => {},
+        }
+      },
+      Option.None => {},
+    }
   }
   // item-imported types (use other.Q;)
   match m.imports.get(name) {
@@ -425,6 +461,24 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
     }
     i = i + 1;
   }
+  // the emit-side last resort (boot's ck_lookup_type_emit): a
+  // monomorphized clone lowers at a site whose module never
+  // imported the type its concrete fields name — the whole graph
+  // resolves in load order
+  let mut gi = 0;
+  while gi < ck.g.modules.len() {
+    let gm = ck.g.modules.get(gi).get();
+    match syms_of(ck, gm) {
+      Option.Some(gs) => {
+        match gs.types.get(name) {
+          Option.Some(t) => { return Option.Some(t); },
+          Option.None => {},
+        }
+      },
+      Option.None => {},
+    }
+    gi = gi + 1;
+  }
   return Option.None;
 }
 
@@ -440,12 +494,12 @@ fn sem_fn(f: Node, home: Module, overloaded: bool) -> Sem {
   };
 }
 
-fn sem_item(it: Node, home: Module) -> Sem {
+fn sem_item(ck: Ck, it: Node, home: Module) -> Sem {
   return Sem {
     f: Option.None,
     item: Option.Some(it),
     home: Option.Some(home),
-    ty: const_ty_of(it),
+    ty: const_ty_of(ck, it),
     overloaded: false,
   };
 }
@@ -472,7 +526,7 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
           Option.None => {},
         }
         match ms.consts.get(name) {
-          Option.Some(k) => { return Option.Some(sem_item(k, m)); },
+          Option.Some(k) => { return Option.Some(sem_item(ck, k, m)); },
           Option.None => {},
         }
       },
@@ -502,7 +556,7 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
           } else if it.kind == NodeKind.ConstDecl
               || it.kind == NodeKind.StaticDecl
               || it.kind == NodeKind.ExternDecl {
-            return Option.Some(sem_item(it, home));
+            return Option.Some(sem_item(ck, it, home));
           }
         }
       },
@@ -516,7 +570,7 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
           match rs.consts.get(name) {
             Option.Some(k) => {
               if k.kind == NodeKind.ConstDecl {
-                return Option.Some(sem_item(k, ck.g.root));
+                return Option.Some(sem_item(ck, k, ck.g.root));
               }
             },
             Option.None => {},
@@ -534,7 +588,7 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
       Option.None => {},
     }
     match ck.pre.consts.get(name) {
-      Option.Some(k) => { return Option.Some(sem_item(k, ck.prelude)); },
+      Option.Some(k) => { return Option.Some(sem_item(ck, k, ck.prelude)); },
       Option.None => {},
     }
     return Option.None;
@@ -565,7 +619,7 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
             }
             if it.kind == NodeKind.ConstDecl || it.kind == NodeKind.StaticDecl
                 || it.kind == NodeKind.ExternDecl {
-              return Option.Some(sem_item(it, rx.home.get()));
+              return Option.Some(sem_item(ck, it, rx.home.get()));
             }
             return Option.Some(Sem {
               f: Option.None,
@@ -593,7 +647,7 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
             Option.None => {},
           }
           match ms.consts.get(key) {
-            Option.Some(k) => { return Option.Some(sem_item(k, t)); },
+            Option.Some(k) => { return Option.Some(sem_item(ck, k, t)); },
             Option.None => {},
           }
           match ms.types.get(key) {

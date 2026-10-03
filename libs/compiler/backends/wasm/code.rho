@@ -289,7 +289,8 @@ pub fn f64_of_bits(bits: u64) -> f64 {
     v = sig * pow2(exp as i64 - 1075);
   }
   if sign == 1 {
-    return 0.0 - v;
+    // multiply by -1.0: bit-exact for -0.0 (0.0 - v gives +0.0)
+    return -1.0 * v;
   }
   return v;
 }
@@ -313,7 +314,8 @@ pub fn f64_of_f32_bits(bits: u32) -> f64 {
     v = sig * pow2(exp as i64 - 127 - 23);
   }
   if sign == 1 {
-    return 0.0 - v;
+    // multiply by -1.0: bit-exact for -0.0 (0.0 - v gives +0.0)
+    return -1.0 * v;
   }
   return v;
 }

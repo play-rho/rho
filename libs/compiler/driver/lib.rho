@@ -1300,6 +1300,45 @@ pub struct BuildOut {
 // entry): build, load, run main at the 2^32 outer fuel; the
 // program's captured stdout prints, proc_exit's code is the exit
 // (else main's return), a trap prints and exits 1
+// the run verb with --set overrides (H2.1): the same exit law,
+// the build carries the root-const overrides
+pub fn run_file_set(path: string, names: Vec[string],
+                    vals: Vec[string]) -> i32 {
+  match build_wasm_set(path, names, vals) {
+    Result.Err(e) => {
+      eprintf("{}\n", e);
+      return 1;
+    },
+    Result.Ok(b) => {
+      match load(b) {
+        Result.Err(e) => {
+          eprintf("load: {}\n", e);
+          return 1;
+        },
+        Result.Ok(m) => {
+          let none = Vec[u64] { buf: [], n: 0 };
+          let r = wasm_run(m, "main", none, 4294967296);
+          if len(r.trap) > 0 {
+            eprintf("trapped: {}\n", r.trap);
+            return 1;
+          }
+          printf("{}", r.out1);
+          if len(r.out2) > 0 {
+            eprintf("{}", r.out2);
+          }
+          if r.exit_code >= 0 {
+            return r.exit_code;
+          }
+          if r.results.len() > 0 {
+            return r.results.get(0).get() as u32 as i32;
+          }
+          return 0;
+        },
+      }
+    },
+  }
+}
+
 pub fn run_file(path: string) -> i32 {
   match build_wasm(path) {
     Result.Err(e) => {

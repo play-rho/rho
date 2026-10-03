@@ -58,6 +58,10 @@ use check.resolve_path;
 use check.ModSyms;
 use check.FnSym;
 use check.method_candidates;
+use check.FmtSpec;
+use check.fmtd_default;
+use check.fmtd_parse;
+use check.impl_show_to_str;
 use lay;
 use lay.Layouts;
 use lay.Layout;
@@ -131,7 +135,7 @@ pub fn elay_of_ty(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty)
                   -> Result[Option[ELay], string] {
   match t {
     Ty.App(name, args) => {
-      match lookup_type(ck, ck.cur_mod, name) {
+      match lookup_type_closure(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
             // a generic enum rows per INSTANCE (H1.20)
@@ -1087,38 +1091,42 @@ fn low_index_store(mut lw: Lower, s: Node) {
       }
     },
     Option.None => {
-      if is_rc(lw, el) {
-        // the overwrite law: the cell's old +1 dies, the new +1
-        // moves in (boot's B7.5 store law)
-        let old = lw.f.emit(lw.cur, IrTy.Ref,
-          IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
-        let _ro = lw.f.emit(lw.cur, IrTy.Ref,
-          IrOp.Release(Val.Reg(old)));
-        let vv = materialize(mut lw, fv, ir_ty(el));
-        let w2 = lw.f.emit(lw.cur, ir_ty(el),
-          IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+      if is_buf_ty(el) || is_fn_ty(el) {
+        // a PAIR element (string/slice/fn): retire the old pair's
+        // +1 FIRST (it may be a shared fill value), then every
+        // lane stores — a ptr-only store would leave the len lane
+        // at the fill's value (boot's element-store law)
+        let opr = lw.f.vregs_typed(ir_ty(el), lanes00());
+        let o0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Load(IrTy.I32, Val.Reg(addr), 0));
+        let _os0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o0), 0));
+        let o1 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Load(IrTy.I32, Val.Reg(addr), 4));
+        let _os1 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o1), 1));
+        let _sro = lw.f.emit(lw.cur, ir_ty(el),
+          IrOp.Release(Val.Reg(opr)));
+        // an immediate rhs (a literal string) parks into a row
+        // first — row_base_of reads register lanes
+        let b = materialize(mut lw, fv, ir_ty(el));
+        let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
+        let _n0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
+        let l1 = buf_lane(mut lw, b, 1, IrTy.I32);
+        let _n1 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l1), 4));
       } else {
-        if same(el, Ty.Str) {
-          // retire the old pair's ptr FIRST (it may be a shared
-          // fill value), then both lanes store
-          let opr = lw.f.vregs_typed(IrTy.Buf2, lanes00());
-          let o0 = lw.f.emit(lw.cur, IrTy.I32,
-            IrOp.Load(IrTy.I32, Val.Reg(addr), 0));
-          let _os0 = lw.f.emit(lw.cur, IrTy.I32,
-            IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o0), 0));
-          let o1 = lw.f.emit(lw.cur, IrTy.I32,
-            IrOp.Load(IrTy.I32, Val.Reg(addr), 4));
-          let _os1 = lw.f.emit(lw.cur, IrTy.I32,
-            IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o1), 1));
-          let _sro = lw.f.emit(lw.cur, IrTy.Buf2,
-            IrOp.Release(Val.Reg(opr)));
-          let b = row_base_of(fv);
-          let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
-          let _n0 = lw.f.emit(lw.cur, IrTy.I32,
-            IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
-          let l1 = buf_lane(mut lw, b, 1, IrTy.I32);
-          let _n1 = lw.f.emit(lw.cur, IrTy.I32,
-            IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l1), 4));
+        if is_rc(lw, el) {
+          // the overwrite law: the cell's old +1 dies, the new +1
+          // moves in (boot's B7.5 store law)
+          let old = lw.f.emit(lw.cur, IrTy.Ref,
+            IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
+          let _ro = lw.f.emit(lw.cur, IrTy.Ref,
+            IrOp.Release(Val.Reg(old)));
+          let vv = materialize(mut lw, fv, ir_ty(el));
+          let w2 = lw.f.emit(lw.cur, ir_ty(el),
+            IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
         } else {
           let vv = materialize(mut lw, fv, ir_ty(el));
           let w2 = lw.f.emit(lw.cur, ir_ty(el),
@@ -1166,7 +1174,7 @@ fn low_field_store(mut lw: Lower, s: Node) {
       // no counts move); every other kind materializes BEFORE the
       // receiver lowers (the emission order is golden-pinned)
       let mut fe: Option[ELay] = Option.None;
-      if !same(ft, Ty.Str) && !is_fn_ty(ft) {
+      if !same(ft, Ty.Str) && !is_slice_ty(ft) && !is_fn_ty(ft) {
         match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
@@ -1201,9 +1209,10 @@ fn low_field_store(mut lw: Lower, s: Node) {
         },
         Option.None => {},
       }
-      if same(ft, Ty.Str) {
-        // a buffer field's overwrite: the old data pointer's +1
-        // dies, both lanes of the new pair move in
+      if same(ft, Ty.Str) || is_slice_ty(ft) {
+        // a buffer field's overwrite (a string or a slice): the
+        // old data pointer's +1 dies, both lanes of the new pair
+        // move in
         let oldp = lw.f.emit(lw.cur, IrTy.I32,
           IrOp.Load(IrTy.I32, Val.Reg(rr), off));
         let _ro = lw.f.emit(lw.cur, IrTy.Bool,
@@ -2063,6 +2072,35 @@ fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
         cands.push(overs.get(i).get().f);
         homes.push(overs.get(i).get().home);
         i = i + 1;
+      }
+    },
+    Option.None => {},
+  }
+  // an item-imported fn value (use other.f; let g = f;): the
+  // home's full overload set rides the name — the call law's
+  // candidate set, value form included
+  match lw.ck.cur_mod.imports.get(name) {
+    Option.Some(b) => {
+      if !b.is_module {
+        let it = b.item.get();
+        if it.kind == NodeKind.Fn {
+          match syms_of(lw.ck, b.home.get()) {
+            Option.Some(hs) => {
+              match hs.fns.get(it.name) {
+                Option.Some(overs) => {
+                  let mut i = 0;
+                  while i < overs.len() {
+                    cands.push(overs.get(i).get().f);
+                    homes.push(overs.get(i).get().home);
+                    i = i + 1;
+                  }
+                },
+                Option.None => {},
+              }
+            },
+            Option.None => {},
+          }
+        }
       }
     },
     Option.None => {},
@@ -3769,6 +3807,12 @@ fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
     let off = l.offs.get(i).get();
     match ft {
       Ty.Str => { plan.push(CmpSlot.CStr(off, off + 4)); },
+      Ty.Slice(els) => {
+        // boot's engine law: a slice field folds as its PTR lane
+        // (one i32) — content equality rides the impl Eq dispatch
+        // at the == site
+        plan.push(CmpSlot.CI32(off));
+      },
       Ty.Weak(_) => {},
       _ => {
         match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
@@ -3867,7 +3911,7 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if lw.err != "" || lw.dead {
           return Val.I64(0);
         }
-        if same(ft, Ty.Str) || is_fn_ty(ft) {
+        if same(ft, Ty.Str) || is_slice_ty(ft) || is_fn_ty(ft) {
           // a pair field ((ptr, len) or (slot, box)) parks lane
           // by lane; the +1 moves into the field (no extra retain)
           let b = row_base_of(v);
@@ -3956,7 +4000,21 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               Option.None => {}
             }
           },
-          Option.None => {}
+          Option.None => {
+            // a module's const through the field shape (m.tag):
+            // the folded value rides the flat comptime table
+            match q.item {
+              Option.Some(it) => {
+                if it.kind == NodeKind.ConstDecl {
+                  match lw.ck.consts.get(it.name) {
+                    Option.Some(v) => { return cval_of(v); },
+                    Option.None => {},
+                  }
+                }
+              },
+              Option.None => {},
+            }
+          },
         }
       },
       Option.None => {}
@@ -4037,10 +4095,10 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         return Val.I64(0);
       }
       let rr = materialize(mut lw, r, IrTy.Ref);
-      if same(ft, Ty.Str) {
-        // a buffer field: the (ptr, len) pair loads lane by lane;
-        // the read retains (sretain on the data pointer — pool
-        // pointers ride the guard)
+      if same(ft, Ty.Str) || is_slice_ty(ft) {
+        // a buffer field (a string or a slice): the (ptr, len)
+        // pair loads lane by lane; the read retains (sretain on
+        // the data pointer — pool pointers ride the guard)
         let p0 = lw.f.emit(lw.cur, IrTy.I32,
           IrOp.Load(IrTy.I32, Val.Reg(rr), off));
         let p1 = lw.f.emit(lw.cur, IrTy.I32,
@@ -4435,7 +4493,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   let mut target = cands.get(picked).get();
   let mut mhome = target.home;
-  if target.f.gparams.len() > 0 {
+  if target.f.gparams.len() > 0 && target.f.owner == "" {
     lw.err = "lowering: generic method '" + e.name
              + "' rides H1.20 (monomorphization)";
     return Val.I64(0);
@@ -5060,82 +5118,6 @@ fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
 // {{ and }} fold to literal bytes. Type agreement is the
 // checker's law; this walk renders and pads.
 
-pub struct FmtD {
-  align: u8,      // 0 default, '<' '>' '^'
-  zero: bool,
-  width: i32,
-  has_prec: bool,
-  prec: i32,
-  base_ch: u8,    // 0 none, 'x' 'X' 'o' 'b'
-}
-
-fn fmtd_default() -> FmtD {
-  return FmtD { align: 0, zero: false, width: 0, has_prec: false,
-                prec: 0, base_ch: 0 };
-}
-
-// parse one directive body (between ':' and '}', exclusive)
-fn fmtd_parse(s: string) -> Result[FmtD, string] {
-  let mut d = fmtd_default();
-  let n = len(s) as i32;
-  let mut i = 0;
-  if n == 0 {
-    return Result.Ok(d);
-  }
-  let c0 = s[0];
-  if c0 == 60 || c0 == 62 || c0 == 94 {
-    d.align = c0;
-    i = 1;
-  }
-  if i < n && s[i] == 48 {
-    d.zero = true;
-    i = i + 1;
-  }
-  let mut w: i64 = 0;
-  let mut has_w = false;
-  while i < n && s[i] >= 48 && s[i] <= 57 {
-    w = w * 10 + (s[i] - 48) as i64;
-    has_w = true;
-    i = i + 1;
-    if w > 1024 {
-      return Result.Err("the width exceeds 1024");
-    }
-  }
-  if d.zero && (!has_w || w == 0) {
-    return Result.Err("the '0' flag needs a width");
-  }
-  d.width = w as i32;
-  if i < n && s[i] == 46 {
-    i = i + 1;
-    let mut p: i64 = 0;
-    let mut any = false;
-    while i < n && s[i] >= 48 && s[i] <= 57 {
-      p = p * 10 + (s[i] - 48) as i64;
-      any = true;
-      i = i + 1;
-      if p > 99 {
-        return Result.Err("the precision exceeds 99");
-      }
-    }
-    if !any {
-      return Result.Err("the precision needs digits");
-    }
-    d.has_prec = true;
-    d.prec = p as i32;
-  }
-  if i < n {
-    let c = s[i];
-    if c == 120 || c == 88 || c == 111 || c == 98 {
-      d.base_ch = c;
-      i = i + 1;
-    }
-  }
-  if i != n {
-    return Result.Err("unknown directive (the order is align, '0', width, '.prec', base)");
-  }
-  return Result.Ok(d);
-}
-
 // a substring by byte range (the compiler's own strings)
 fn sub_str(s: string, lo: i32, hi: i32) -> string {
   let mut out = "";
@@ -5175,7 +5157,7 @@ fn fmt_sb_fill(mut lw: Lower, sb: u32, count: u32) -> u32 {
 
 // one hole: render the value's text into fresh (P, L) regs, then
 // pad/cat per the directive; string args release their +1 after
-fn fmt_hole(mut lw: Lower, arg: Node, d: FmtD, sb0: u32,
+fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32,
             ai: i32) -> u32 {
   let mut sb = sb0;
   let at = expr_ty(mut lw.ck, arg, Option.None);
@@ -5252,11 +5234,6 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtD, sb0: u32,
   let is_int = ty_is_int(at);
   let is_flt = ty_is_float(at);
   let is_str = same(at, Ty.Str);
-  if !is_int && !is_flt && !is_str {
-    lw.err = "lowering: a '{}' argument of kind "
-             + render(at) + " rides H1.20 (Show)";
-    return sb;
-  }
   let mut owned = false;
   let pair = if is_int && d.base_ch != 0 {
     let v = low_expr(mut lw, arg, Option.Some(at));
@@ -5296,7 +5273,9 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtD, sb0: u32,
         if lw.err != "" || lw.dead {
           return sb;
         }
-        let fv = materialize(mut lw, v, IrTy.F64);
+        // an f32 arg promotes exactly (boot's fmt law): the Cast
+        // rides F64PromoteF32 for f32, a no-op lane for f64
+        let fv = lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, v));
         if d.has_prec {
           let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
           lw.f.emit_at(lw.cur, pb,
@@ -5311,15 +5290,49 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtD, sb0: u32,
           pb
         }
       } else {
-        // a string arg: the pair rides as-is (its +1 releases
-        // after the cat); an immediate (a const string) parks
-        // into a Buf2 row first
-        let v = low_expr(mut lw, arg, Option.Some(at));
-        if lw.err != "" || lw.dead {
-          return sb;
+        if is_str {
+          // a string arg: the pair rides as-is (its +1 releases
+          // after the cat); an immediate (a const string) parks
+          // into a Buf2 row first
+          let v = low_expr(mut lw, arg, Option.Some(at));
+          if lw.err != "" || lw.dead {
+            return sb;
+          }
+          owned = true;
+          materialize(mut lw, v, IrTy.Buf2)
+        } else {
+          // a Show-routed aggregate (§16, boot's fmt law): the
+          // visible impl's to_str(self) renders the pair; the
+          // callee owns the receiver's +1, the pair's own +1
+          // rides the caller (released after the cat like a
+          // string's)
+          match impl_show_to_str(lw.ck, lw.ck.cur_mod, at) {
+            Option.Some(im) => {
+              let mut fd2 = im.methods.get(0).get();
+              let mut j = 0;
+              while j < im.methods.len() {
+                if im.methods.get(j).get().name == "to_str" {
+                  fd2 = im.methods.get(j).get();
+                }
+                j = j + 1;
+              }
+              let v = low_expr(mut lw, arg, Option.Some(at));
+              if lw.err != "" || lw.dead {
+                return sb;
+              }
+              let ir_name = ir_fn_name(im.home, fd2);
+              let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+              lw.f.emit_at(lw.cur, pb, IrOp.Call(ir_name, vec1(v)));
+              owned = true;
+              pb
+            },
+            Option.None => {
+              lw.err = "lowering: a '{}' argument must be printable "
+                       + "(a text kind or a type with a Show impl)";
+              return sb;
+            },
+          }
         }
-        owned = true;
-        materialize(mut lw, v, IrTy.Buf2)
       }
     }
   };
@@ -5542,10 +5555,14 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
     // walker (boot's law — the cell counts leak until 0.2)
     Ty.Str => { return Result.Ok(8); },
     Ty.Slice(els) => {
-      return Result.Err("slice elements ride a later wave (managed pairs)");
+      // an 8-byte (ptr, len) pair per cell; no walker (boot's
+      // law — the cell counts leak until 0.2)
+      return Result.Ok(8);
     },
     Ty.Fn(a, b2) => {
-      return Result.Err("fn elements ride a later wave (managed pairs)");
+      // an 8-byte (slot, box) pair per cell; no walker (boot's
+      // law — the cell counts leak until 0.2)
+      return Result.Ok(8);
     },
     _ => {
       return Result.Err("this element kind rides a later wave");

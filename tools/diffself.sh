@@ -56,9 +56,17 @@ n=0
 div=0
 for prog in $(prog_list); do
     n=$((n + 1))
-    b_out=$(cap 30 ./build/rho run "$prog" 2>/dev/null)
+    # the row's own // set: overrides ride both sides (H2.1)
+    sets=$(sed -n 's/^\/\/ set:[[:space:]]*\([a-zA-Z_][a-zA-Z_0-9]*\)=\([^[:space:]]*\).*/\1=\2/p' "$prog")
+    setargs=""
+    ssetargs=""
+    for kv in $sets; do
+        setargs="$setargs --set ${kv%%=*}=${kv#*=}"
+        ssetargs="$ssetargs --set=${kv%%=*}=${kv#*=}"
+    done
+    b_out=$(cap 30 ./build/rho run "$prog" $setargs 2>/tmp/diffself-b.err)
     b_rc=$?
-    s_out=$(cap 60 "$SELF" run "$prog" 2>/dev/null)
+    s_out=$(cap 90 "$SELF" run "$prog" $ssetargs 2>/dev/null)
     s_rc=$?
     if [ "$b_out" != "$s_out" ] || [ "$b_rc" != "$s_rc" ]; then
         echo "divergence: $prog"
@@ -79,7 +87,9 @@ for prog in $(prog_list); do
         exp=$(printf '%s\n' "$line" | sed -n 's/.*\/\/ expect: //p')
         [ -n "$exp" ] || continue
         exp_n=$((exp_n + 1))
-        case "$b_out" in
+        # a must-fail row's diagnostics ride stderr (rho run prints
+        # refusals there) — the check spans both channels
+        case "$b_out$(cat /tmp/diffself-b.err)" in
         *"$exp"*) ;;
         *) echo "expect miss: $prog wants '$exp'"; miss_n=$((miss_n + 1)) ;;
         esac

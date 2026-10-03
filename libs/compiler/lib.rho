@@ -4807,9 +4807,14 @@ test "lowering: foreign field kinds refuse with the wave's name" {
     Result.Err(e) => { panic("check2: " + e); },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
-        Result.Ok(f) => { panic("the slice-field literal lowered: " + ir.print_func(f)); },
+        Result.Ok(f) => {
+          // the slice-field law (H2.1): a managed pair field like a
+          // string — the literal parks both lanes; the walker's
+          // srelease covers the cell at death
+          assert(str_contains(ir.print_func(f), "store"));
+        },
         Result.Err(e2) => {
-          assert(str_contains(e2, "rides H1.20 (the walker waves)"));
+          panic("the slice-field literal refused: " + e2);
         },
       }
     },

@@ -1370,10 +1370,16 @@ Two 0.2.0 laws up front:
 
 ### H2 — exit gates
 
-- [ ] **H2.1** Full floor: the differential runner over every suite —
+- [~] **H2.1** Full floor: the differential runner over every suite —
       lang, modsys, eq, print, params, strops, multiline, diag,
       robust — plus the corpus; identical stdout + exit everywhere;
       the conformance map covered by both compilers, no empty rows.
+      (in progress: floor.txt 26/26 green, the full 131-row
+      floor-full at 123/129 — the // set: overrides, the fmt
+      anchor law, Show routing, slice fields, the generics
+      ladder all landed; 6 rows remain: the std.json/utf8/
+      collections/vec_growth/wasm gener tails + the 031/053
+      interpreter-budget pair)
 - [ ] **H2.2** Self chain: mirror → child → grandchild, graded
       behaviorally; the ring (boot → self → hello → run) pinned and
       time-capped; boot retires to reference/trust root.
@@ -1430,6 +1436,60 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+### 2026-10-04 (H2.1 wave 1 — the full differential floor: 26→8 divergences)
+
+- The floor's own manifest: tests/self/floor-full.txt (131 rows,
+  every suite + the corpus). The runner learned `// set: k=v` —
+  each row's root-const overrides ride BOTH legs (boot `--set
+  k=v`, self through the SET: line in build/selfcli.txt; float
+  values parse through the lexer's f64_of_decimal — boot's
+  strtod law, defect 57's family).
+- Defects found by the floor and fixed (self side, each mirrored
+  from boot's law): (58) the fmt walk never promoted f32 args —
+  `0.1 as f32` printed its bit pattern as a denormal, and the
+  three garbage denormals in 013_float_text were ALSO the outer
+  budget exhaustion (the printer's deep-exponent loops) — one
+  fix closed both; 013 rejoined gate 2d. (59) negation was 0-x
+  in five places — IEEE 0.0-0.0 is +0.0, so -0.0 and NaN signs
+  died (fold, eval_const, --set, the f32 emitter, and the
+  f64_of_bits DECODER which is where -0.0 actually vanished);
+  all five are ×-1.0 now, bit-exact end to end.
+- The fmt ANCHOR law (check/fmtd.rho, one scanner shared by the
+  checker and the lowering — boot's fmtdir.c law): literal fmt,
+  scan-clean directives, hole/arg count, printability (the §16
+  law with every one of boot's refusal messages), and the
+  directive type agreements (base→int, '0'→number, prec→float,
+  plus the two exclusivity pairs the old lower-side parser
+  lacked). The {} walk routes Show impls through to_str (plain
+  impls; the call-through-field sugar for fn-typed fields —
+  defect 18's law — landed with it).
+- The generics ladder: owner-grafted generics in fn_check (bounds
+  preserved from the impl's declared gparams — parse.gparam
+  dropped them), ty_gsub/ty_gparamize fully recursive (a bare
+  App('T') nested in Slice/Fn fields never substituted), the
+  clone re-check's home fallback as Ck.alt_home (a rung, not a
+  replacement — the consumer's own types stay first), concrete-
+  args-only instantiation (an abstract body's Var receiver
+  clones nothing), want threading through 2-seg variant ctors
+  and index/field assigns, unannotated consts typed by their
+  folded value (VI→i32, boot's ck_const_ty), and the ==/hash
+  admission walking only OWN-visible decls (item-imported types
+  admit by default — the emitter's walkers own the law; a slice
+  field folds as its ptr lane).
+- The lowering's managed pairs: slice FIELDS (layout size 8,
+  walker-managed, literal/store/read all both-lane with the
+  srelease/sretain law) and fn/slice ELEMENTS (8-byte cells, no
+  walker — the documented 0.2 count leak). The string element
+  store was a single-lane i32.store in the reachable branch
+  (the both-lane branch was dead code behind is_rc) — the fill
+  len survived the store and "de" read back with the fill's
+  length.
+- Self canary refreshed per the 2f law (25004 bytes, deliberate
+  emission change: the f32 promote + the neg law + slice fields
+  touch the seed's surface); rebuild byte-identical, validates.
+- Standing: selftest 1660, white-box 176/176, floor.txt 26/26,
+  canary + digest pinned.
 
 ### 2026-10-03 (H1.23 — determinism + symbols: the self canary, the name section, --emit-wat)
 

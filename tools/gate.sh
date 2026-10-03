@@ -88,18 +88,14 @@ fi
 # laws: goldens, exits, must-fail substrings) — one interpreter
 # budget per row (boot's fork-per-case law; a row's nested
 # compile+run never shares another's budget); plus one run-verb
-# row differentially against boot. 013_float_text is excluded:
-# its float-text loops cost more than one outer budget under the
-# triple nesting — it rides the H2 native binary (or an
-# interpreter perf wave)
+# row differentially against boot. 013_float_text rejoined the
+# re-host in H2.1 (the f32 promote fix removed the denormal
+# printer loops that blew one outer budget)
 leg "2d" "self re-hosts the floor suites under its own runner"
 cap 60 make build/rho-self >/dev/null || fail "rho-self build"
 rehost_n=0
 for t in $(sed -e 's/#.*$//' tests/self/floor.txt \
                 | grep -v '^[[:space:]]*$' | grep '_test\.rho$'); do
-    case "$t" in
-    *013_float_text*) continue ;;
-    esac
     out=$(cap 90 ./build/rho-self test "$t" 2>&1)
     rc=$?
     if [ "$rc" -ne 0 ]; then

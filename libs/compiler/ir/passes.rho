@@ -277,11 +277,12 @@ fn try_fold(op: IrOp, dst_ty: IrTy) -> Result[Option[Val], string] {
       return Result.Ok(Option.None);
     },
     IrOp.Neg(v) => {
-      // a float immediate negates in its own domain (bit-exact for
-      // -0.0; NaN sign flips like the emitter's 0-x)
+      // a float immediate negates in its own domain (multiply by
+      // -1.0, mirroring the emitter: bit-exact for -0.0 and NaN
+      // signs — 0-x can never produce -0.0)
       match v {
         Val.F64v(x) => {
-          return Result.Ok(Option.Some(Val.F64v(0.0 - x)));
+          return Result.Ok(Option.Some(Val.F64v(-1.0 * x)));
         },
         _ => {},
       }

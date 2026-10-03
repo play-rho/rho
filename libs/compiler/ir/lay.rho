@@ -193,9 +193,9 @@ pub fn layout_key(home: Module, decl: Node) -> string {
 fn field_refusal(t: Ty) -> string {
   match t {
     Ty.Slice(els) => {
-      // scalar/enum elements only this wave (managed element
-      // fields ride the walker waves)
-      return "rides H1.20 (the walker waves)";
+      // a managed pair like Str (H1.18's law): the walker's
+      // srelease covers every element kind
+      return "";
     },
     // Ty.Fn fields are pairs (slot, box) — H1.19 landed them
     Ty.Weak(wt) => { return "rides H1.20 (weak)"; },
@@ -223,6 +223,7 @@ fn field_size(t: Ty) -> u32 {
   match t {
     Ty.I64 | Ty.U64 | Ty.F64 => { return 8; },
     Ty.Str => { return 8; },
+    Ty.Slice(els) => { return 8; },
     Ty.Fn(_, _) => { return 8; },
     _ => { return 4; },
   }
@@ -320,6 +321,10 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module,
     let mut sz = field_size(ft);
     if same(ft, Ty.Str) {
       walker = 1;
+    }
+    match ft {
+      Ty.Slice(els) => { walker = 1; },
+      _ => {},
     }
     match ft {
       Ty.Fn(_, _) => { walker = 1; },

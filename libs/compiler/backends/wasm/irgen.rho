@@ -1410,10 +1410,12 @@ fn gen_inst(mut g: Gen, ins: Inst) {
           g.code.push(instr(WOp.F64Mul, 0));
         },
         ValT.F32 => {
+          // multiply by -1.0 like boot's f32 neg (bit-exact for
+          // ±0.0 and NaN signs; there is no f32.neg op)
           g.code.push(instr(WOp.F32Const, 0));
-          g.code.get(g.code.len() - 1).get().fimm = 0.0;
+          g.code.get(g.code.len() - 1).get().fimm = -1.0;
           load_val(mut g, v, t);
-          g.code.push(instr(WOp.F32Sub, 0));
+          g.code.push(instr(WOp.F32Mul, 0));
         },
         _ => {
           // 0 - x with the zero pushed first
@@ -1928,6 +1930,9 @@ fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
   let sl = lane_of(st);
   let tl = lane_of(t);
   if sl == tl {
+    // same lane: the bits pass, then the target's narrow-width
+    // wrap (boot's law — 300 as u8 truncates at the lane)
+    emit_wrap(mut g, t);
     return;
   }
   match sl {
@@ -1939,6 +1944,8 @@ fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
           } else {
             g.code.push(instr(WOp.I64ExtendI32U, 0));
           }
+          // a narrow i64/iu64 target re-truncates (300 as u64's
+          // lane is i64 — no wrap; only lane changes carry one)
         },
         ValT.F64 => {
           if is_signed_ty(st) {
@@ -1952,7 +1959,12 @@ fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
     },
     ValT.I64 => {
       match tl {
-        ValT.I32 => { g.code.push(instr(WOp.I32WrapI64, 0)); },
+        ValT.I32 => {
+          g.code.push(instr(WOp.I32WrapI64, 0));
+          // boot's law: land on the lane, then the target's
+          // narrow-width wrap (300 as u8 = 44)
+          emit_wrap(mut g, t);
+        },
         ValT.F64 => {
           if is_signed_ty(st) {
             g.code.push(instr(WOp.F64ConvertSI64, 0));
