@@ -2143,7 +2143,7 @@ test "exhaustiveness messages name what is missing" {
 // ---- H1.9: satisfaction, operator laws, generics ----------------------------------------
 
 test "satisfaction is the impl block" {
-  match check.check_src("trait Speak {\n  fn word(self) -> string,\n  fn loud(self) -> string { return self.word(); },\n}\nstruct Dog { n: u32 }\nimpl Speak for Dog {\n  fn word(self) -> string { return \"woof\"; },\n}\nfn main() { return; }") {
+  match check.check_src("trait Speak {\n  fn word(self) -> string,\n  fn loud(self) -> string { return self.word(); },\n}\nstruct Dog { n: u32 }\nimpl Speak for Dog {\n  fn word(self) -> string { return \"woof\"; }\n}\nfn main() { return; }") {
     Result.Ok(ck) => {},
     Result.Err(e) => { assert(false); },
   }

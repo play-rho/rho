@@ -30,6 +30,7 @@ static void f_ty(F *f, Ty *t);
 static void f_block_inline(F *f, Node *b);
 static void f_stmt_inline(F *f, Node *n);
 static void f_stmt(F *f, Node *n, int depth);
+static void f_block(F *f, Node *b, int depth);
 static bool block_inline_ok(Node *b);
 
 // the 1-based line of a byte offset in the normalized text
@@ -494,11 +495,19 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         f_expr(f, n->u.expr1, 12);
         f_str(f, "?");
         return;
-    case ND_AS:
+    case ND_AS: {
+        // `as` sits between mul (10) and unary (11): a postfix
+        // receiver (callers pass 12) or a parent at 11 must see
+        // parens or the postfix would bind to the TYPE instead
+        // (`x as i32.hash()` does not re-parse)
+        bool paren = parent_prec >= 11;
+        if (paren) f_str(f, "(");
         f_expr(f, n->u.as_.expr, 11);
         f_str(f, " as ");
         f_ty(f, n->u.as_.to);
+        if (paren) f_str(f, ")");
         return;
+    }
     case ND_PANIC:
         f_str(f, "panic(");
         f_expr(f, n->u.expr1, 0);
@@ -536,7 +545,16 @@ static void f_expr(F *f, Node *n, int parent_prec) {
     }
     case ND_BLOCK: {
         if (!block_inline_ok(n)) {
-            f_stmt(f, n, 0);
+            // an unfoldable block EXPRESSION prints the brace-own-
+            // lines shape WITHOUT the terminating ';' (the enclosing
+            // statement supplies it — f_stmt's `};` form here would
+            // double it and the output would not re-parse)
+            f_str(f, "{");
+            f_on_line(f, span_line(f, n->span));
+            f_str(f, "\n");
+            f_block(f, n, 0);
+            f_indent(f, 0);
+            f_str(f, "}");
             return;
         }
         f_str(f, "{ ");
@@ -619,11 +637,13 @@ static void f_pat(F *f, Node *n) {
             }
             f_str(f, ")");
         } else if (n->u.pat_var.form == 2) {
+            // the binder shorthand: bare PatBind names ride pats
+            // (fnames/fpats are empty here — printing from either
+            // would emit `S.V {  }` and drop every binding)
             f_str(f, " { ");
-            for (usize i = 0; i < ALEN(n->u.pat_var.fpats); i++) {
+            for (usize i = 0; i < ALEN(n->u.pat_var.pats); i++) {
                 if (i) f_str(f, ", ");
-                f_fmt(f, "%s: ", sym_str(n->u.pat_var.fnames[i]));
-                f_pat(f, n->u.pat_var.fpats[i]);
+                f_str(f, sym_str(n->u.pat_var.pats[i]->u.name));
             }
             f_str(f, " }");
         }

@@ -108,6 +108,7 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/std/*_test.rho \
          std/*/lib.rho libs/compiler/lib.rho \
          libs/compiler/*/lib.rho \
+         tests/ir/*.rho \
          tests/strops/*_test.rho tests/multiline/*_test.rho \
          tests/robust/*_test.rho; do
     ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 || bad=1
