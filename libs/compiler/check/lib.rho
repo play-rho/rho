@@ -2420,7 +2420,7 @@ fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
   let mut fi = 0;
   while fi < n.fields.len() {
     let fl = n.fields.get(fi).get();
-    let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys) };
+    let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0 };
     m.fields.push(fq);
     fi = fi + 1;
   }
@@ -2438,12 +2438,12 @@ fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
     while fk < vd.fields.len() {
       let fl = vd.fields.get(fk).get();
       let fq = Field { name: fl.name,
-                             ty: ty_gsub(fl.ty, names, tys) };
+                             ty: ty_gsub(fl.ty, names, tys), line: 0 };
       fs.push(fq);
       fk = fk + 1;
     }
     let vq = VariantDef { name: vd.name, form: vd.form,
-                                tuple_tys: tt, fields: fs };
+                                tuple_tys: tt, fields: fs, line: 0 };
     m.variants.push(vq);
     vi = vi + 1;
   }

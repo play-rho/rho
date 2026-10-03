@@ -91,17 +91,23 @@ pub struct Param {
   variadic: bool,
 }
 
+// `line` is the 1-based source line of the field's NAME token (0 =
+// unstamped/synthesized) — fmt's comment law claims leading
+// comments per stamped line (B8.1's exact model)
 pub struct Field {
   name: string,
   ty: Ty,
+  line: u32,
 }
 
-// an enum variant: form 0 unit, 1 tuple, 2 struct
+// an enum variant: form 0 unit, 1 tuple, 2 struct; `line` is the
+// variant NAME's line (0 = unstamped/synthesized)
 pub struct VariantDef {
   name: string,
   form: i32,
   tuple_tys: Vec[Ty],
   fields: Vec[Field],
+  line: u32,
 }
 
 // One node for every grammar production, kind-tagged with optional
@@ -305,6 +311,20 @@ pub struct P {
 pub fn p_new(toks: Vec[Token], text: string) -> P {
   return P { toks: toks, pos: 0, no_struct_lit: false, text: text };
 }
+// the 1-based line of byte offset `off` in the normalized text
+// (fmt's comment law and the field/variant stamps share it)
+pub fn line_of(text: string, off: u32) -> u32 {
+  let mut line: u32 = 1;
+  let n = len(text) as i32;
+  let mut k: u32 = 0;
+  while k < off && (k as i32) < n {
+    if text[k] == 10 {
+      line = line + 1;
+    }
+    k = k + 1;
+  }
+  return line;
+}
 // the 1-based line of the construct's LAST token (B2.3: fmt's
 // comment law stamps every construct with its end line; 0 = none)
 pub fn p_stamp_end(p: P, mut n: Node) {
@@ -313,16 +333,7 @@ pub fn p_stamp_end(p: P, mut n: Node) {
     return;
   }
   let sp = p.toks.get(i).get().span;
-  let mut line: u32 = 1;
-  let n2 = len(p.text) as i32;
-  let mut k: u32 = 0;
-  while k < (sp.off + sp.len) as u32 && (k as i32) < n2 {
-    if p.text[k] == 10 {
-      line = line + 1;
-    }
-    k = k + 1;
-  }
-  n.end_line = line;
+  n.end_line = line_of(p.text, sp.off + sp.len);
 }
 // the kind at pos+off; the stream is Eof-terminated, so lookaheads
 // past the end read as Eof (boot's C array never answers that
@@ -1601,6 +1612,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
           Result.Err(e) => { return Result.Err(e); },
         });
       }
+      p_stamp_end(p, mut arm);
       n.arms.push(arm);
       if !p_eat(mut p, TokKind.Comma) {
         break;

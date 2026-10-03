@@ -410,7 +410,7 @@ fn inst_struct_decl(decl: Node, names: Vec[string], args: []Ty,
   while fi < decl.fields.len() {
     let f = decl.fields.get(fi).get();
     cl.fields.push(Field { name: f.name,
-                           ty: ty_gsub(f.ty, names, args) });
+                           ty: ty_gsub(f.ty, names, args), line: 0 });
     fi = fi + 1;
   }
   return cl;
@@ -435,11 +435,11 @@ fn inst_enum_decl(decl: Node, names: Vec[string], args: []Ty,
     while fk < v.fields.len() {
       let fl = v.fields.get(fk).get();
       fs.push(Field { name: fl.name,
-                      ty: ty_gsub(fl.ty, names, args) });
+                      ty: ty_gsub(fl.ty, names, args), line: 0 });
       fk = fk + 1;
     }
     cl.variants.push(VariantDef { name: v.name, form: v.form,
-                                  tuple_tys: tt, fields: fs });
+                                  tuple_tys: tt, fields: fs, line: 0 });
     vi = vi + 1;
   }
   return cl;
