@@ -818,3 +818,169 @@ pub fn unify_assign(mut ck: Ck, want_t: Ty, got: Ty, what: string) -> bool {
   }
   return true;
 }
+
+// the candidate set for one name in scope: the module's overload
+// set (and the prelude's), keeping exact-arity fits
+pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
+  let mut out = Vec[Node] { buf: [], n: 0 };
+  match syms_of(ck, ck.cur_mod) {
+    Option.Some(ms) => {
+      match ms.fns.get(name) {
+        Option.Some(overs) => {
+          let mut i = 0;
+          while i < overs.len() {
+            out.push(overs.get(i).get().f);
+            i = i + 1;
+          }
+        },
+        Option.None => {},
+      }
+    },
+    Option.None => {},
+  }
+  // a clone re-check's home fallback (boot's alt_home rung): a
+  // private helper like collections' next_cap rides here
+  if ck.alt_home.path != "<none>"
+      && ck.alt_home.path != ck.cur_mod.path {
+    match syms_of(ck, ck.alt_home) {
+      Option.Some(hs) => {
+        match hs.fns.get(name) {
+          Option.Some(overs) => {
+            let mut i = 0;
+            while i < overs.len() {
+              out.push(overs.get(i).get().f);
+              i = i + 1;
+            }
+          },
+          Option.None => {},
+        }
+      },
+      Option.None => {},
+    }
+  }
+  match ck.pre.fns.get(name) {
+    Option.Some(overs) => {
+      let mut i = 0;
+      while i < overs.len() {
+        out.push(overs.get(i).get().f);
+        i = i + 1;
+      }
+    },
+    Option.None => {},
+  }
+  // item-imported fns (use other.f;): the home's full overload set
+  // rides the name (module-system §2 — resolve_path's law; the
+  // call site gathers what the path resolver binds)
+  match ck.cur_mod.imports.get(name) {
+    Option.Some(b) => {
+      if !b.is_module {
+        let it = b.item.get();
+        if it.kind == NodeKind.Fn {
+          match syms_of(ck, b.home.get()) {
+            Option.Some(hs) => {
+              match hs.fns.get(it.name) {
+                Option.Some(overs) => {
+                  let mut i = 0;
+                  while i < overs.len() {
+                    out.push(overs.get(i).get().f);
+                    i = i + 1;
+                  }
+                },
+                Option.None => {},
+              }
+            },
+            Option.None => {},
+          }
+        }
+      }
+    },
+    Option.None => {},
+  }
+  return out;
+}
+
+// ---- generics (H1.9 — call-site inference, arity, bounds) ---------------------------
+// unify a param type with an arg type, binding type variables;
+// true when they are compatible
+pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string],
+              mut tys: Vec[Ty]) -> bool {
+  match param {
+    Ty.Var(n) => {
+      let mut i = 0;
+      while i < names.len() {
+        if names.get(i).get() == n {
+          // unbound (the Err placeholder): bind to the arg's type
+          if ty_is_err(tys.get(i).get()) {
+            tys.set(i, arg);
+            return true;
+          }
+          // already bound: same type required
+          return same(tys.get(i).get(), arg);
+        }
+        i = i + 1;
+      }
+      return true;   // an unbound variable outside the fn's own set
+    },
+    Ty.App(pn, pargs) => {
+      match arg {
+        Ty.App(an, aargs) => {
+          if pn != an || len(pargs) != len(aargs) {
+            return false;
+          }
+          let mut k = 0;
+          while k < len(pargs) as i32 {
+            if !unify_into(mut ck, pargs[k], aargs[k], names, mut tys) {
+              return false;
+            }
+            k = k + 1;
+          }
+          return true;
+        },
+        _ => { return false; },
+      }
+    },
+    Ty.Slice(pels) => {
+      match arg {
+        Ty.Slice(aels) => {
+          if len(pels) > 0 && len(aels) > 0 {
+            return unify_into(mut ck, pels[0], aels[0], names, mut tys);
+          }
+          return true;
+        },
+        _ => { return false; },
+      }
+    },
+    _ => { return same(param, arg); },
+  }
+}
+
+// verify a generic fn's bounds at the call site against the
+// inferred substitution
+
+// the enum a bare variant name belongs to, for the no-consumer
+// diagnostic: the prelude's Option/Result cover the common case
+pub fn prelude_variant_owner(ck: Ck, name: string) -> string {
+  let mut which = 0;
+  while which < 2 {
+    let mut oname = "Option";
+    if which == 1 {
+      oname = "Result";
+    }
+    match ck.pre.types.get(oname) {
+      Option.Some(ts) => {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          let mut i = 0;
+          while i < ts.decl.variants.len() {
+            if ts.decl.variants.get(i).get().name == name {
+              return oname;
+            }
+            i = i + 1;
+          }
+        }
+      },
+      Option.None => {},
+    }
+    which = which + 1;
+  }
+  return "";
+}

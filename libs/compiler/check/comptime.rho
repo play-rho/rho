@@ -325,3 +325,155 @@ pub fn comptime_bool(mut ck: Ck, e: Node) -> Option[bool] {
     _ => { return Option.None; },
   }
 }
+
+// parse one --set value against the annotation, range-checked
+pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
+  if same(t, Ty.Bool) {
+    if val == "true" {
+      return Result.Ok(CVal.VB(true));
+    }
+    if val == "false" {
+      return Result.Ok(CVal.VB(false));
+    }
+    return Result.Err("--set: '" + val + "' is not a bool");
+  }
+  if same(t, Ty.Str) {
+    return Result.Ok(CVal.VS(val));
+  }
+  if ty_is_float(t) {
+    // decimal digits + exponent through the lexer's
+    // correctly-rounded parser (boot's strtod law)
+    let mut digs = Vec[u8] { buf: [], n: 0 };
+    let mut e10: i64 = 0;
+    let mut seen_dot = false;
+    let mut any = false;
+    let mut i = 0;
+    let mut negs = false;
+    if len(val) > 0 && (val[0] == 45 || val[0] == 43) {
+      negs = val[0] == 45;
+      i = 1;
+    }
+    while i < len(val) as i32 {
+      let c = val[i];
+      if c >= 48 && c <= 57 {
+        digs.push(c);
+        if seen_dot {
+          e10 = e10 - 1;
+        }
+        any = true;
+      } else {
+        if c == 46 && !seen_dot {
+          seen_dot = true;
+        } else {
+          if (c == 101 || c == 69) && any {
+            // the explicit exponent
+            let mut j = i + 1;
+            let mut eneg = false;
+            if j < len(val) as i32
+                && (val[j] == 45 || val[j] == 43) {
+              eneg = val[j] == 45;
+              j = j + 1;
+            }
+            let mut ev: i64 = 0;
+            let mut eany = false;
+            while j < len(val) as i32 {
+              if val[j] < 48 || val[j] > 57 {
+                return Result.Err("--set: '" + val
+                                  + "' is not a float");
+              }
+              ev = ev * 10 + (val[j] as i64 - 48);
+              eany = true;
+              j = j + 1;
+            }
+            if !eany {
+              return Result.Err("--set: '" + val
+                                + "' is not a float");
+            }
+            if eneg {
+              e10 = e10 - ev;
+            } else {
+              e10 = e10 + ev;
+            }
+            i = len(val) as i32;
+            break;
+          }
+          return Result.Err("--set: '" + val + "' is not a float");
+        }
+      }
+      i = i + 1;
+    }
+    if !any {
+      return Result.Err("--set: '" + val + "' is not a float");
+    }
+    match f64_of_decimal(str_from_bytes(digs.items(),
+                                        digs.len() as i32), e10) {
+      Result.Ok(f) => {
+        if negs {
+          return Result.Ok(CVal.VF(-1.0 * f));
+        }
+        return Result.Ok(CVal.VF(f));
+      },
+      Result.Err(e2) => { return Result.Err(e2); },
+    }
+  }
+  // integer widths: parse decimal, range-check
+  let mut v: u64 = 0;
+  let mut ci = 0;
+  let neg = len(val) > 0 && val[0] == 45;
+  if neg {
+    ci = 1;
+  }
+  let mut any = false;
+  while ci < len(val) as i32 {
+    let c = val[ci];
+    if c < 48 || c > 57 {
+      return Result.Err("--set: '" + val + "' is not an integer");
+    }
+    v = v * 10 + ((c - 48) as u64);
+    any = true;
+    ci = ci + 1;
+  }
+  if !any {
+    return Result.Err("--set: '" + val + "' is not an integer");
+  }
+  if same(t, Ty.I8) {
+    if neg {
+      if v > 128 {
+        return Result.Err("--set: '" + val + "' is out of range for i8");
+      }
+      return Result.Ok(CVal.VI(0 - (v as i64)));
+    }
+    if v > 127 {
+      return Result.Err("--set: '" + val + "' is out of range for i8");
+    }
+    return Result.Ok(CVal.VI(v as i64));
+  }
+  if same(t, Ty.I32) {
+    if neg {
+      if v > 2147483648 {
+        return Result.Err("--set: '" + val + "' is out of range for i32");
+      }
+      return Result.Ok(CVal.VI(0 - (v as i64)));
+    }
+    if v > 2147483647 {
+      return Result.Err("--set: '" + val + "' is out of range for i32");
+    }
+    return Result.Ok(CVal.VI(v as i64));
+  }
+  if same(t, Ty.U8) {
+    if neg || v > 255 {
+      return Result.Err("--set: '" + val + "' is out of range for u8");
+    }
+    return Result.Ok(CVal.VU(v));
+  }
+  if same(t, Ty.U32) {
+    if neg || v > 4294967295 {
+      return Result.Err("--set: '" + val + "' is out of range for u32");
+    }
+    return Result.Ok(CVal.VU(v));
+  }
+  if neg {
+    return Result.Ok(CVal.VI(0 - (v as i64)));
+  }
+  return Result.Ok(CVal.VU(v));
+}

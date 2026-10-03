@@ -5,6 +5,15 @@
 // and the ? channel. The symbol layer (tables, prelude, ladder)
 // lives in the interior syms.rho base.
 use syms;
+use syms.call_candidates;
+use syms.unify_into;
+use impls.bounds_ok;
+use syms.prelude_variant_owner;
+use impls.ty_printable;
+use impls.fmt_dir_type_ok;
+use comptime.parse_set_value;
+pub use syms.unify_into;
+pub use comptime.parse_set_value;
 use syms.unify_assign;
 use syms.declare;
 use syms.lookup_local;
@@ -1084,90 +1093,8 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module,
   return cl;
 }
 
-// ---- generics (H1.9 — call-site inference, arity, bounds) ---------------------------
-// unify a param type with an arg type, binding type variables;
-// true when they are compatible
-pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string],
-              mut tys: Vec[Ty]) -> bool {
-  match param {
-    Ty.Var(n) => {
-      let mut i = 0;
-      while i < names.len() {
-        if names.get(i).get() == n {
-          // unbound (the Err placeholder): bind to the arg's type
-          if ty_is_err(tys.get(i).get()) {
-            tys.set(i, arg);
-            return true;
-          }
-          // already bound: same type required
-          return same(tys.get(i).get(), arg);
-        }
-        i = i + 1;
-      }
-      return true;   // an unbound variable outside the fn's own set
-    },
-    Ty.App(pn, pargs) => {
-      match arg {
-        Ty.App(an, aargs) => {
-          if pn != an || len(pargs) != len(aargs) {
-            return false;
-          }
-          let mut k = 0;
-          while k < len(pargs) as i32 {
-            if !unify_into(mut ck, pargs[k], aargs[k], names, mut tys) {
-              return false;
-            }
-            k = k + 1;
-          }
-          return true;
-        },
-        _ => { return false; },
-      }
-    },
-    Ty.Slice(pels) => {
-      match arg {
-        Ty.Slice(aels) => {
-          if len(pels) > 0 && len(aels) > 0 {
-            return unify_into(mut ck, pels[0], aels[0], names, mut tys);
-          }
-          return true;
-        },
-        _ => { return false; },
-      }
-    },
-    _ => { return same(param, arg); },
-  }
-}
 
 
-// verify a generic fn's bounds at the call site against the
-// inferred substitution
-fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> bool {
-  let mut gi = 0;
-  while gi < f.gparams.len() {
-    let gp = f.gparams.get(gi).get();
-    let mut bi = 0;
-    while bi < gp.bounds.len() {
-      let b = gp.bounds.get(bi).get();
-      // the bound's subject: the variable's substituted type
-      let mut subj = Ty.Err;
-      let mut si = 0;
-      while si < names.len() {
-        if names.get(si).get() == gp.name {
-          subj = tys.get(si).get();
-        }
-        si = si + 1;
-      }
-      if !satisfies(ck, ck.cur_mod, subj, b) {
-        bail(mut ck, "'" + render(subj) + "' does not satisfy '" + b + "'");
-        return false;
-      }
-      bi = bi + 1;
-    }
-    gi = gi + 1;
-  }
-  return true;
-}
 
 
 
@@ -1418,86 +1345,7 @@ fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
 
 
 
-// the §16 printable law (boot's ck_ty_printable): text kinds
-// natively; aggregates through a visible impl Show; slices/fn/
-// weak/Option/Result are locked out; a Show-bounded generic
-// variable prints in the abstract body
-fn ty_printable(mut ck: Ck, t: Ty) -> bool {
-  if ty_is_int(t) || ty_is_float(t) || same(t, Ty.Bool)
-      || same(t, Ty.Str) {
-    return true;
-  }
-  match t {
-    Ty.Slice(els) => {
-      bail(mut ck, "slices are never printable");
-      return false;
-    },
-    Ty.Fn(ps, rs) => {
-      bail(mut ck, "fn values are never printable");
-      return false;
-    },
-    Ty.Weak(els) => {
-      bail(mut ck, "weak views are never printable");
-      return false;
-    },
-    Ty.App(name, args) => {
-      if name == "Option" || name == "Result" {
-        bail(mut ck, name + " is never printable");
-        return false;
-      }
-      match impl_show_to_str(ck, ck.cur_mod, t) {
-        Option.Some(f) => { return true; },
-        Option.None => {},
-      }
-      bail(mut ck, "'" + name + "' is not printable (no visible Show impl)");
-      return false;
-    },
-    Ty.Var(n) => {
-      let mut gi = 0;
-      while gi < ck.cur_gps.len() {
-        let gp = ck.cur_gps.get(gi).get();
-        if gp.name == n {
-          let mut bi = 0;
-          while bi < gp.bounds.len() {
-            if gp.bounds.get(bi).get() == "Show" {
-              return true;
-            }
-            bi = bi + 1;
-          }
-        }
-        gi = gi + 1;
-      }
-      bail(mut ck, "'" + n + "' is not printable ([" + n
-           + ": Show, ...] licenses printing)");
-      return false;
-    },
-    _ => { return false; },
-  }
-  return false;
-}
 
-// a directive's type agreement (§16, boot's fmt_dir_type_ok): a
-// base needs an integer, the '0' flag a number, a precision a
-// float; width and alignment pad any printable value's text
-fn fmt_dir_type_ok(mut ck: Ck, d: FmtSpec, t: Ty) -> bool {
-  let intg = ty_is_int(t);
-  let num = intg || ty_is_float(t);
-  if d.base_ch != 0 && !intg {
-    bail(mut ck, "a base directive ('" + char_str(d.base_ch)
-         + "') needs an integer argument");
-    return false;
-  }
-  if d.zero && !num {
-    bail(mut ck, "the '0' flag needs a number argument");
-    return false;
-  }
-  if d.has_prec && !ty_is_float(t) {
-    bail(mut ck, "a precision ('." + format("{}", d.prec as i64)
-         + "') needs a float argument");
-    return false;
-  }
-  return true;
-}
 
 // the printf-family anchor law (boot's pick_overload anchor
 // branch): the fmt must be a string literal, the scan must be
@@ -1692,117 +1540,11 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
 
 // ---- calls -------------------------------------------------------------------------------
 
-// the candidate set for one name in scope: the module's overload
-// set (and the prelude's), keeping exact-arity fits
-fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
-  let mut out = Vec[Node] { buf: [], n: 0 };
-  match syms_of(ck, ck.cur_mod) {
-    Option.Some(ms) => {
-      match ms.fns.get(name) {
-        Option.Some(overs) => {
-          let mut i = 0;
-          while i < overs.len() {
-            out.push(overs.get(i).get().f);
-            i = i + 1;
-          }
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
-  }
-  // a clone re-check's home fallback (boot's alt_home rung): a
-  // private helper like collections' next_cap rides here
-  if ck.alt_home.path != "<none>"
-      && ck.alt_home.path != ck.cur_mod.path {
-    match syms_of(ck, ck.alt_home) {
-      Option.Some(hs) => {
-        match hs.fns.get(name) {
-          Option.Some(overs) => {
-            let mut i = 0;
-            while i < overs.len() {
-              out.push(overs.get(i).get().f);
-              i = i + 1;
-            }
-          },
-          Option.None => {},
-        }
-      },
-      Option.None => {},
-    }
-  }
-  match ck.pre.fns.get(name) {
-    Option.Some(overs) => {
-      let mut i = 0;
-      while i < overs.len() {
-        out.push(overs.get(i).get().f);
-        i = i + 1;
-      }
-    },
-    Option.None => {},
-  }
-  // item-imported fns (use other.f;): the home's full overload set
-  // rides the name (module-system §2 — resolve_path's law; the
-  // call site gathers what the path resolver binds)
-  match ck.cur_mod.imports.get(name) {
-    Option.Some(b) => {
-      if !b.is_module {
-        let it = b.item.get();
-        if it.kind == NodeKind.Fn {
-          match syms_of(ck, b.home.get()) {
-            Option.Some(hs) => {
-              match hs.fns.get(it.name) {
-                Option.Some(overs) => {
-                  let mut i = 0;
-                  while i < overs.len() {
-                    out.push(overs.get(i).get().f);
-                    i = i + 1;
-                  }
-                },
-                Option.None => {},
-              }
-            },
-            Option.None => {},
-          }
-        }
-      }
-    },
-    Option.None => {},
-  }
-  return out;
-}
 
 
 
 
 
-// the enum a bare variant name belongs to, for the no-consumer
-// diagnostic: the prelude's Option/Result cover the common case
-fn prelude_variant_owner(ck: Ck, name: string) -> string {
-  let mut which = 0;
-  while which < 2 {
-    let mut oname = "Option";
-    if which == 1 {
-      oname = "Result";
-    }
-    match ck.pre.types.get(oname) {
-      Option.Some(ts) => {
-        if ts.decl.kind == NodeKind.EnumDecl {
-          let mut i = 0;
-          while i < ts.decl.variants.len() {
-            if ts.decl.variants.get(i).get().name == name {
-              return oname;
-            }
-            i = i + 1;
-          }
-        }
-      },
-      Option.None => {},
-    }
-    which = which + 1;
-  }
-  return "";
-}
 
 fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   let mut callee: Option[Node] = Option.None;
@@ -3254,157 +2996,6 @@ pub fn check_src_set(src: string, names: Vec[string],
   return Result.Ok(ck);
 }
 
-// parse one --set value against the annotation, range-checked
-pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
-  if same(t, Ty.Bool) {
-    if val == "true" {
-      return Result.Ok(CVal.VB(true));
-    }
-    if val == "false" {
-      return Result.Ok(CVal.VB(false));
-    }
-    return Result.Err("--set: '" + val + "' is not a bool");
-  }
-  if same(t, Ty.Str) {
-    return Result.Ok(CVal.VS(val));
-  }
-  if ty_is_float(t) {
-    // decimal digits + exponent through the lexer's
-    // correctly-rounded parser (boot's strtod law)
-    let mut digs = Vec[u8] { buf: [], n: 0 };
-    let mut e10: i64 = 0;
-    let mut seen_dot = false;
-    let mut any = false;
-    let mut i = 0;
-    let mut negs = false;
-    if len(val) > 0 && (val[0] == 45 || val[0] == 43) {
-      negs = val[0] == 45;
-      i = 1;
-    }
-    while i < len(val) as i32 {
-      let c = val[i];
-      if c >= 48 && c <= 57 {
-        digs.push(c);
-        if seen_dot {
-          e10 = e10 - 1;
-        }
-        any = true;
-      } else {
-        if c == 46 && !seen_dot {
-          seen_dot = true;
-        } else {
-          if (c == 101 || c == 69) && any {
-            // the explicit exponent
-            let mut j = i + 1;
-            let mut eneg = false;
-            if j < len(val) as i32
-                && (val[j] == 45 || val[j] == 43) {
-              eneg = val[j] == 45;
-              j = j + 1;
-            }
-            let mut ev: i64 = 0;
-            let mut eany = false;
-            while j < len(val) as i32 {
-              if val[j] < 48 || val[j] > 57 {
-                return Result.Err("--set: '" + val
-                                  + "' is not a float");
-              }
-              ev = ev * 10 + (val[j] as i64 - 48);
-              eany = true;
-              j = j + 1;
-            }
-            if !eany {
-              return Result.Err("--set: '" + val
-                                + "' is not a float");
-            }
-            if eneg {
-              e10 = e10 - ev;
-            } else {
-              e10 = e10 + ev;
-            }
-            i = len(val) as i32;
-            break;
-          }
-          return Result.Err("--set: '" + val + "' is not a float");
-        }
-      }
-      i = i + 1;
-    }
-    if !any {
-      return Result.Err("--set: '" + val + "' is not a float");
-    }
-    match f64_of_decimal(str_from_bytes(digs.items(),
-                                        digs.len() as i32), e10) {
-      Result.Ok(f) => {
-        if negs {
-          return Result.Ok(CVal.VF(-1.0 * f));
-        }
-        return Result.Ok(CVal.VF(f));
-      },
-      Result.Err(e2) => { return Result.Err(e2); },
-    }
-  }
-  // integer widths: parse decimal, range-check
-  let mut v: u64 = 0;
-  let mut ci = 0;
-  let neg = len(val) > 0 && val[0] == 45;
-  if neg {
-    ci = 1;
-  }
-  let mut any = false;
-  while ci < len(val) as i32 {
-    let c = val[ci];
-    if c < 48 || c > 57 {
-      return Result.Err("--set: '" + val + "' is not an integer");
-    }
-    v = v * 10 + ((c - 48) as u64);
-    any = true;
-    ci = ci + 1;
-  }
-  if !any {
-    return Result.Err("--set: '" + val + "' is not an integer");
-  }
-  if same(t, Ty.I8) {
-    if neg {
-      if v > 128 {
-        return Result.Err("--set: '" + val + "' is out of range for i8");
-      }
-      return Result.Ok(CVal.VI(0 - (v as i64)));
-    }
-    if v > 127 {
-      return Result.Err("--set: '" + val + "' is out of range for i8");
-    }
-    return Result.Ok(CVal.VI(v as i64));
-  }
-  if same(t, Ty.I32) {
-    if neg {
-      if v > 2147483648 {
-        return Result.Err("--set: '" + val + "' is out of range for i32");
-      }
-      return Result.Ok(CVal.VI(0 - (v as i64)));
-    }
-    if v > 2147483647 {
-      return Result.Err("--set: '" + val + "' is out of range for i32");
-    }
-    return Result.Ok(CVal.VI(v as i64));
-  }
-  if same(t, Ty.U8) {
-    if neg || v > 255 {
-      return Result.Err("--set: '" + val + "' is out of range for u8");
-    }
-    return Result.Ok(CVal.VU(v));
-  }
-  if same(t, Ty.U32) {
-    if neg || v > 4294967295 {
-      return Result.Err("--set: '" + val + "' is out of range for u32");
-    }
-    return Result.Ok(CVal.VU(v));
-  }
-  if neg {
-    return Result.Ok(CVal.VI(0 - (v as i64)));
-  }
-  return Result.Ok(CVal.VU(v));
-}
 
 // check one in-memory source: parse, build the graph, check every
 // fn body — the first refusal rides Result.Err

@@ -15,6 +15,11 @@ use ty;
 use ty.Ty;
 use ty.same;
 use ty.render;
+use tyutil.ty_is_float;
+use tyutil.is_comparison;
+use fmtd;
+use fmtd.FmtSpec;
+use fmtd.char_str;
 use tyutil;
 use tyutil.ty_is_int;
 use modsys;
@@ -458,4 +463,112 @@ pub fn has_visible_impl(ck: Ck, from: Module, trait_name: string,
     i = i + 1;
   }
   return false;
+}
+
+// the §16 printable law (boot's ck_ty_printable): text kinds
+// natively; aggregates through a visible impl Show; slices/fn/
+// weak/Option/Result are locked out; a Show-bounded generic
+// variable prints in the abstract body
+pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
+  if ty_is_int(t) || ty_is_float(t) || same(t, Ty.Bool)
+      || same(t, Ty.Str) {
+    return true;
+  }
+  match t {
+    Ty.Slice(els) => {
+      bail(mut ck, "slices are never printable");
+      return false;
+    },
+    Ty.Fn(ps, rs) => {
+      bail(mut ck, "fn values are never printable");
+      return false;
+    },
+    Ty.Weak(els) => {
+      bail(mut ck, "weak views are never printable");
+      return false;
+    },
+    Ty.App(name, args) => {
+      if name == "Option" || name == "Result" {
+        bail(mut ck, name + " is never printable");
+        return false;
+      }
+      match impl_show_to_str(ck, ck.cur_mod, t) {
+        Option.Some(f) => { return true; },
+        Option.None => {},
+      }
+      bail(mut ck, "'" + name + "' is not printable (no visible Show impl)");
+      return false;
+    },
+    Ty.Var(n) => {
+      let mut gi = 0;
+      while gi < ck.cur_gps.len() {
+        let gp = ck.cur_gps.get(gi).get();
+        if gp.name == n {
+          let mut bi = 0;
+          while bi < gp.bounds.len() {
+            if gp.bounds.get(bi).get() == "Show" {
+              return true;
+            }
+            bi = bi + 1;
+          }
+        }
+        gi = gi + 1;
+      }
+      bail(mut ck, "'" + n + "' is not printable ([" + n
+           + ": Show, ...] licenses printing)");
+      return false;
+    },
+    _ => { return false; },
+  }
+  return false;
+}
+
+// a directive's type agreement (§16, boot's fmt_dir_type_ok): a
+// base needs an integer, the '0' flag a number, a precision a
+// float; width and alignment pad any printable value's text
+pub fn fmt_dir_type_ok(mut ck: Ck, d: FmtSpec, t: Ty) -> bool {
+  let intg = ty_is_int(t);
+  let num = intg || ty_is_float(t);
+  if d.base_ch != 0 && !intg {
+    bail(mut ck, "a base directive ('" + char_str(d.base_ch)
+         + "') needs an integer argument");
+    return false;
+  }
+  if d.zero && !num {
+    bail(mut ck, "the '0' flag needs a number argument");
+    return false;
+  }
+  if d.has_prec && !ty_is_float(t) {
+    bail(mut ck, "a precision ('." + format("{}", d.prec as i64)
+         + "') needs a float argument");
+    return false;
+  }
+  return true;
+}
+
+pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> bool {
+  let mut gi = 0;
+  while gi < f.gparams.len() {
+    let gp = f.gparams.get(gi).get();
+    let mut bi = 0;
+    while bi < gp.bounds.len() {
+      let b = gp.bounds.get(bi).get();
+      // the bound's subject: the variable's substituted type
+      let mut subj = Ty.Err;
+      let mut si = 0;
+      while si < names.len() {
+        if names.get(si).get() == gp.name {
+          subj = tys.get(si).get();
+        }
+        si = si + 1;
+      }
+      if !satisfies(ck, ck.cur_mod, subj, b) {
+        bail(mut ck, "'" + render(subj) + "' does not satisfy '" + b + "'");
+        return false;
+      }
+      bi = bi + 1;
+    }
+    gi = gi + 1;
+  }
+  return true;
 }
