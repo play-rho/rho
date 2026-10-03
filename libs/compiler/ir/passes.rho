@@ -404,6 +404,9 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
     IrOp.CloRef(n, b) => {
       return IrOp.CloRef(n, subst_val(b, sub));
     },
+    IrOp.WalkStamp(b, idx) => {
+      return IrOp.WalkStamp(subst_val(b, sub), idx);
+    },
     IrOp.Release(v) => {
       return IrOp.Release(subst_val(v, sub));
     },
@@ -684,6 +687,10 @@ fn op_uses(op: IrOp, r: u32) -> bool {
     IrOp.EnumCtor(args, n) => { return vals_use(args, r); },
     IrOp.BufLit(s) => { let s2 = s; return false; },
     IrOp.CloRef(n, b) => { let n2 = n; return val_uses(b, r); },
+    IrOp.WalkStamp(b, idx) => {
+      let i2 = idx;
+      return val_uses(b, r);
+    },
     _ => { return false; },
   }
   return false;

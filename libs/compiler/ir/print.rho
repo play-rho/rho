@@ -138,6 +138,10 @@ fn op_text(op: IrOp) -> string {
     IrOp.HashStep(idx) => {
       return "hash_step #" + format("{}", idx as i64);
     },
+    IrOp.WalkStamp(b, idx) => {
+      return "walk_stamp " + render_val(b) + " #"
+             + format("{}", idx as i64);
+    },
   }
   return "?";
 }

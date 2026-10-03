@@ -1290,7 +1290,7 @@ Two 0.2.0 laws up front:
       (tests/lang/labels_test.rho in, tests/ir/labels.rho
       pinned) [landed 2026-10-02 — value-element rest slices;
       managed ELEMENT kinds ride H1.20's walker family]. DONE.
-- [ ] **H1.20** Emitter VI–VII — generics, trait dispatch, weak,
+- [x] **H1.20** Emitter VI–VII — generics, trait dispatch, weak,
       statics, intrinsics (B7.5/B7.6 scope), same laws. Slice 1
       (generic free fns) DONE: the checker instantiates at the
       call site (first-use order, targs-keyed clone names, dedupe
@@ -1326,9 +1326,18 @@ Two 0.2.0 laws up front:
       == compares content in the live variant's own lanes through
       k.strequal, .hash() folds through k.fnv_str, the engine plans
       grew two-offset CStr slots, and generic instances carry
-      managed payloads (Opt[string] through the GInst row).
-      Managed slice ELEMENT kinds ([]string literals, string/rc
-      rest elements) still refuse — they ride the 7b walker.
+      managed payloads (Opt[string] through the GInst row). Slice 7b
+      (managed slice ELEMENT kinds) DONE: []string literals park
+      (ptr, len) pairs in 8-byte cells (the borrow law — no walker,
+      the counts leak until 0.2, boot's law), rc struct-reference
+      elements stamp the per-kind walker (a new WalkStamp IR op —
+      the table id assigns at gen, EqStep's law; the walker releases
+      each cell at the block's death), managed slicing retains per
+      copied cell, managed fills retain beyond cell 0, string rest
+      packs ride the packer, index reads own their +1 (rc retain /
+      string sretain), and index stores retire the old cell (rc) or
+      the old pair (string) before writing both lanes. Slice/fn
+      ELEMENT kinds still refuse (nested managed pairs ride later).
 - [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
       fixpoint, round-trip identity; the mirror formats its own
       source.
@@ -1401,6 +1410,27 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+- 2026-10-03 (H1.20 slice 7b — managed slice elements through the
+  IR): the element kinds land whole. elem_width accepts rc struct
+  references (one 4-byte cell) and strings (an 8-byte pair cell);
+  slice literals, variadic rest packs, make fills, slicing, index
+  reads and index stores all route by element kind — rc elements
+  stamp a per-kind walker through the new IrOp.WalkStamp (the
+  Layouts.slice_elems registry; the table id = 1 + the final
+  struct-walker count + index, assigned at gen — EqStep's law, so
+  late walker growth never bakes a stale id), the walker releasing
+  each cell at the block's death (cells = len>>2, defect 23's law);
+  slicing retains per copied cell; managed fills retain beyond cell
+  0; index READS own their +1 (rc retains, strings sretain — the
+  missing retain over-released sibling blocks and corrupted their
+  reads); index stores retire the old cell (rc) or the old pair
+  (string) before writing. String cells never register a walker
+  (their counts leak until the 0.2 walker engine — boot's law,
+  mirrored exactly). Floor: tests/ir/sliceelem.rho — self output
+  byte-identical to boot, the self-built module wasm-validates.
+  Boot regression: tests/lang/slice_managed_test.rho (suites
+  127 → 128, count pins updated). Battery 162 → 163; gate green.
 
 - 2026-10-03 (H1.20 slice 7a — managed payloads in enum rows;
   defects 49-51): string and slice payloads ride enum rows whole.

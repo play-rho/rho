@@ -1,0 +1,50 @@
+// H1.20 slice 7b: managed slice ELEMENT kinds — []string literals
+// (pair cells, the borrow law), rc struct-reference elements (the
+// per-kind walker: release per cell at the block's death), managed
+// slicing (per-cell retain), managed fills (retain beyond cell 0),
+// string rest packs, and managed index stores.
+struct Pt {
+  x: i32,
+  y: i32,
+}
+fn sum(pts: []Pt) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < len(pts) as i32 {
+    s = s + pts[i].x + pts[i].y;
+    i = i + 1;
+  }
+  return s;
+}
+fn cats(ss: []string) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < len(ss) as i32 {
+    out = out + ss[i];
+    i = i + 1;
+  }
+  return out;
+}
+fn vary(format_str: string, rest: string...) -> i32 {
+  printf("[{}] ({})\n", format_str, cats(rest));
+  return 0;
+}
+fn main() -> i32 {
+  // []string literal: pair cells, borrow law
+  let ws = ["ab", "cd", "ef"];
+  printf("{} {} {}\n", len(ws), ws[1], cats(ws));
+  // rc-element literal + indexing + the walker (death releases)
+  let ps = [Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }];
+  printf("{} {}\n", len(ps), sum(ps));
+  // slicing copies cells (per-element retain, fresh walker)
+  let ps2 = ps[0..2];
+  printf("{} {}\n", len(ps2), sum(ps2));
+  // make with a managed fill (per-cell retain beyond cell 0)
+  let filled = make([]Pt, 3, Pt { x: 5, y: 6 });
+  printf("{} {}\n", len(filled), sum(filled));
+  let strs = make([]string, 2, "z");
+  printf("{} {}\n", len(strs), cats(strs));
+  // a string rest element pack
+  vary("head", "ta", "il");
+  return 0;
+}

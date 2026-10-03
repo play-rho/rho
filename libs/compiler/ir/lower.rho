@@ -1085,9 +1085,44 @@ fn low_index_store(mut lw: Lower, s: Node) {
       }
     },
     Option.None => {
-      let vv = materialize(mut lw, fv, ir_ty(el));
-      let w2 = lw.f.emit(lw.cur, ir_ty(el),
-        IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+      if is_rc(lw, el) {
+        // the overwrite law: the cell's old +1 dies, the new +1
+        // moves in (boot's B7.5 store law)
+        let old = lw.f.emit(lw.cur, IrTy.Ref,
+          IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
+        let _ro = lw.f.emit(lw.cur, IrTy.Ref,
+          IrOp.Release(Val.Reg(old)));
+        let vv = materialize(mut lw, fv, ir_ty(el));
+        let w2 = lw.f.emit(lw.cur, ir_ty(el),
+          IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+      } else {
+        if same(el, Ty.Str) {
+          // retire the old pair's ptr FIRST (it may be a shared
+          // fill value), then both lanes store
+          let opr = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+          let o0 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Load(IrTy.I32, Val.Reg(addr), 0));
+          let _os0 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o0), 0));
+          let o1 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Load(IrTy.I32, Val.Reg(addr), 4));
+          let _os1 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o1), 1));
+          let _sro = lw.f.emit(lw.cur, IrTy.Buf2,
+            IrOp.Release(Val.Reg(opr)));
+          let b = row_base_of(fv);
+          let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
+          let _n0 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
+          let l1 = buf_lane(mut lw, b, 1, IrTy.I32);
+          let _n1 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l1), 4));
+        } else {
+          let vv = materialize(mut lw, fv, ir_ty(el));
+          let w2 = lw.f.emit(lw.cur, ir_ty(el),
+            IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+        }
+      }
     },
   }
   let _rr = lw.f.emit(lw.cur, IrTy.Bool,
@@ -4699,6 +4734,18 @@ fn vec4(a: Val, b: Val, c: Val, d2: Val) -> Vec[Val] {
 
 
 
+// stamp a managed-element slice block's walker header (rc struct
+// references only — string cells leak their counts until 0.2,
+// boot's law); the registry index rides the op, the table id
+// assigns at gen
+fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
+  if is_rc(lw, el) {
+    let idx = lw.ls.slice_elem_register(el, render(el));
+    let _ = lw.f.emit(lw.cur, IrTy.Bool,
+      IrOp.WalkStamp(Val.Reg(d), idx));
+  }
+}
+
 // [a, b, c]: a fresh counted block, one store per element (the
 // elements' counting rides the walker waves)
 fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
@@ -4732,6 +4779,7 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     IrOp.Const(Val.I64(n * sz as i64)));
   let d = lw.f.emit(lw.cur, IrTy.I32,
     IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
+  stamp_slice_walker(mut lw, d, el);
   let mut i = 0;
   while i < e.pats.len() {
     let fv = low_expr(mut lw, e.pats.get(i).get(), Option.Some(el));
@@ -4760,9 +4808,21 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         }
       },
       Option.None => {
-        let vv = materialize(mut lw, fv, ir_ty(el));
-        let w3 = lw.f.emit(lw.cur, ir_ty(el),
-          IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+        if same(el, Ty.Str) {
+          // a string cell: the (ptr, len) pair parks side by side;
+          // the +1 moves into the cell (no walker — boot leaks it)
+          let b = row_base_of(fv);
+          let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
+          let _w0 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
+          let l1 = buf_lane(mut lw, b, 1, IrTy.I32);
+          let _w1 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l1), 4));
+        } else {
+          let vv = materialize(mut lw, fv, ir_ty(el));
+          let w3 = lw.f.emit(lw.cur, ir_ty(el),
+            IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+        }
       },
     }
     i = i + 1;
@@ -4778,15 +4838,12 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 
 // pack the extra args [from..n) of a variadic call into a fresh
 // counted rest slice; the elements' +1s move into the cells (the
-// counting law). Managed ELEMENT kinds (rc struct references) ride
-// the H1.20 walker family and refuse here — deterministically, in
-// place of a silent leak. Returns the (data, count) pair.
+// counting law). Managed ELEMENT kinds ride the 7b walker: rc
+// struct references stamp the per-kind walker (release per cell at
+// the block's death); string cells park their pairs (no walker —
+// boot leaks those counts until 0.2). Returns the (data, count)
+// pair.
 fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
-  if is_rc(lw, el) {
-    lw.err = "lowering: a managed rest element ('" + render(el)
-           + "') rides H1.20 (the slice walker family)";
-    return Val.I64(0);
-  }
   let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
@@ -4806,6 +4863,7 @@ fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
     IrOp.Const(Val.I64(n * sz as i64)));
   let d = lw.f.emit(lw.cur, IrTy.I32,
     IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
+  stamp_slice_walker(mut lw, d, el);
   let mut i = from;
   while i < e.args.len() {
     let fv = low_expr(mut lw, e.args.get(i).get(), Option.Some(el));
@@ -4834,9 +4892,19 @@ fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
         }
       },
       Option.None => {
-        let vv = materialize(mut lw, fv, ir_ty(el));
-        let w3 = lw.f.emit(lw.cur, ir_ty(el),
-          IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+        if same(el, Ty.Str) {
+          let b = row_base_of(fv);
+          let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
+          let _w0 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
+          let l1 = buf_lane(mut lw, b, 1, IrTy.I32);
+          let _w1 = lw.f.emit(lw.cur, IrTy.I32,
+            IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l1), 4));
+        } else {
+          let vv = materialize(mut lw, fv, ir_ty(el));
+          let w3 = lw.f.emit(lw.cur, ir_ty(el),
+            IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+        }
       },
     }
     i = i + 1;
@@ -5324,7 +5392,9 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
             }
           }
           if ts.decl.kind == NodeKind.StructDecl {
-            return Result.Err("struct elements ride H1.20 (the walker waves)");
+            // a struct-reference element: one i32 cell; the block
+            // stamps the per-kind slice walker (7b)
+            return Result.Ok(4);
           }
           return Result.Err("element type '" + name + "' is not a value type");
         },
@@ -5333,14 +5403,14 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
         },
       }
     },
-    Ty.Str => {
-      return Result.Err("string elements ride H1.20 (the walker waves)");
-    },
+    // a string element: an 8-byte (ptr, len) pair per cell; no
+    // walker (boot's law — the cell counts leak until 0.2)
+    Ty.Str => { return Result.Ok(8); },
     Ty.Slice(els) => {
-      return Result.Err("slice elements ride H1.20 (the walker waves)");
+      return Result.Err("slice elements ride a later wave (managed pairs)");
     },
     Ty.Fn(a, b2) => {
-      return Result.Err("fn elements ride H1.20 (the walker waves)");
+      return Result.Err("fn elements ride a later wave (managed pairs)");
     },
     _ => {
       return Result.Err("this element kind rides a later wave");
@@ -5475,9 +5545,32 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               },
             };
             let addr2 = elem_addr(mut lw, base, idx, sz2);
-            let v2 = lw.f.emit(lw.cur, ir_ty(el),
-              IrOp.Load(ir_ty(el), Val.Reg(addr2), 0));
-            out = Val.Reg(v2);
+            if same(el, Ty.Str) {
+              // a string cell: the (ptr, len) pair loads side by
+              // side into a fresh Buf2, the ptr's +1 riding the
+              // read (boot sretains; pool pointers ride the guard)
+              let pr = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+              let l0 = lw.f.emit(lw.cur, IrTy.I32,
+                IrOp.Load(IrTy.I32, Val.Reg(addr2), 0));
+              let _s0 = lw.f.emit(lw.cur, IrTy.I32,
+                IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(l0), 0));
+              let l1 = lw.f.emit(lw.cur, IrTy.I32,
+                IrOp.Load(IrTy.I32, Val.Reg(addr2), 4));
+              let _s1 = lw.f.emit(lw.cur, IrTy.I32,
+                IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(l1), 1));
+              let _sr = lw.f.emit(lw.cur, IrTy.Buf2,
+                IrOp.Retain(Val.Reg(pr)));
+              out = Val.Reg(pr);
+            } else {
+              let v2 = lw.f.emit(lw.cur, ir_ty(el),
+                IrOp.Load(ir_ty(el), Val.Reg(addr2), 0));
+              if is_rc(lw, el) {
+                // a managed element: the +1 retain rides the load
+                let _rt2 = lw.f.emit(lw.cur, IrTy.Ref,
+                  IrOp.Retain(Val.Reg(v2)));
+              }
+              out = Val.Reg(v2);
+            }
           },
         }
       },
@@ -5570,6 +5663,75 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let np = lw.f.emit(lw.cur, IrTy.I32,
     IrOp.Call("k.slice_copy", vec3(Val.Reg(p0), Val.Reg(a2),
                                    Val.Reg(b2))));
+  // managed rc elements: each copied cell owns its own +1 — a
+  // per-element retain walk into the fresh block, plus the family
+  // walker stamp (boot's B7.5 law; string/enum cells are borrows)
+  if !same(st, Ty.Str) {
+    let el2: Ty = match st {
+      Ty.Slice(els2) => {
+        if len(els2) > 0 { els2[0] } else { Ty.Err }
+      },
+      _ => { Ty.Err },
+    };
+    if is_rc(lw, el2) && !same(el2, Ty.Err) {
+      stamp_slice_walker(mut lw, np, el2);
+      // i in 0..(hi-lo): retain(mem[np + i*4])
+      let cnt2 = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.Bin(BinKind.Sub, Val.Reg(hi), Val.Reg(lo)));
+      let i0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)));
+      let head = new_block(mut lw);
+      let body = new_block(mut lw);
+      let done = new_block(mut lw);
+      let dp = lw.f.block_param(done, IrTy.I32);
+      let mut hargs = Vec[Val] { buf: [], n: 0 };
+      hargs.push(Val.Reg(np));
+      hargs.push(Val.Reg(i0));
+      lw.f.set_term(lw.cur, Term.Br(head, hargs));
+      lw.cur = head;
+      lw.dead = false;
+      let dph = lw.f.block_param(head, IrTy.I32);
+      let iph = lw.f.block_param(head, IrTy.I32);
+      let more = lw.f.emit(head, IrTy.Bool,
+        IrOp.Cmp(CmpKind.LtU, Val.Reg(iph), Val.Reg(cnt2)));
+      let mut bargs = Vec[Val] { buf: [], n: 0 };
+      bargs.push(Val.Reg(dph));
+      bargs.push(Val.Reg(iph));
+      let mut dargs = Vec[Val] { buf: [], n: 0 };
+      dargs.push(Val.Reg(dph));
+      lw.f.set_term(head,
+        Term.BrIf(Val.Reg(more), body, bargs, done, dargs));
+      lw.cur = body;
+      lw.dead = false;
+      let dpb = lw.f.block_param(body, IrTy.I32);
+      let ipb = lw.f.block_param(body, IrTy.I32);
+      let sh = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
+      let addr = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
+      let cell = lw.f.emit(lw.cur, IrTy.Ref,
+        IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
+      let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
+      let nxi = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.Bin(BinKind.Add, Val.Reg(ipb), Val.I64(1)));
+      let mut nbargs = Vec[Val] { buf: [], n: 0 };
+      nbargs.push(Val.Reg(dpb));
+      nbargs.push(Val.Reg(nxi));
+      lw.f.set_term(lw.cur, Term.Br(head, nbargs));
+      lw.cur = done;
+      lw.dead = false;
+      let outb = dp;
+      let nl2 = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.Bin(BinKind.Sub, Val.Reg(hi), Val.Reg(lo)));
+      let out2 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+      let q0 = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.SlotSet(0, Val.Reg(out2), Val.Reg(outb), 0));
+      let q1 = lw.f.emit(lw.cur, IrTy.I32,
+        IrOp.SlotSet(0, Val.Reg(out2), Val.Reg(nl2), 1));
+      let _rr2 = lw.f.emit(lw.cur, IrTy.Bool,
+        IrOp.Release(Val.Reg(base)));
+      return Val.Reg(out2);
+    }
+  }
   let nl = lw.f.emit(lw.cur, IrTy.I32,
     IrOp.Bin(BinKind.Sub, Val.Reg(hi), Val.Reg(lo)));
   let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
@@ -5636,6 +5798,9 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       if lw.err != "" || lw.dead {
         return Val.I64(0);
       }
+      // a managed fill: rc struct references stamp the family
+      // walker (per-cell release at death)
+      stamp_slice_walker(mut lw, d, el);
       // the fill loop: i in 0..cnt stores the value at d + i*sz
       let i0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)));
       let head = new_block(mut lw);
@@ -5662,11 +5827,34 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       dargs.push(Val.Reg(iph));
       lw.f.set_term(head,
         Term.BrIf(Val.Reg(more), body, bargs, done, dargs));
-      // body: store the value's lanes at dph + iph*sz
+      // body: store the value's lanes at dph + iph*sz; a managed
+      // fill retains per cell beyond the first (the fill's own +1
+      // covers cell 0 — boot's law)
       lw.cur = body;
       lw.dead = false;
       let dpb = lw.f.block_param(body, IrTy.I32);
       let ipb = lw.f.block_param(body, IrTy.I32);
+      if is_rc(lw, el) || same(el, Ty.Str) {
+        let nz = lw.f.emit(body, IrTy.Bool,
+          IrOp.Cmp(CmpKind.GtU, Val.Reg(ipb), Val.I64(0)));
+        let rt_b = new_block(mut lw);
+        let skip_b = new_block(mut lw);
+        let rjoin = new_block(mut lw);
+        lw.f.set_term(lw.cur,
+          Term.BrIf(Val.Reg(nz), rt_b, Vec[Val] { buf: [], n: 0 },
+                    skip_b, Vec[Val] { buf: [], n: 0 }));
+        lw.cur = rt_b;
+        lw.dead = false;
+        let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(fv));
+        lw.f.set_term(lw.cur,
+          Term.Br(rjoin, Vec[Val] { buf: [], n: 0 }));
+        lw.cur = skip_b;
+        lw.dead = false;
+        lw.f.set_term(lw.cur,
+          Term.Br(rjoin, Vec[Val] { buf: [], n: 0 }));
+        lw.cur = rjoin;
+        lw.dead = false;
+      }
       let mut bo: u32 = 0;
       match el_lanes {
         Option.Some(sub) => {
@@ -5674,36 +5862,47 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           while li < sub.lanes.len() {
             let lk = sub.lanes.get(li).get();
             let lt = ty_of_lane(lk);
-            let lv = lw.f.emit(body, lt,
+            let lv = lw.f.emit(lw.cur, lt,
               IrOp.SlotGet(lk, Val.Reg(row_base_of(fv)), li as u32));
-            let scaled = lw.f.emit(body, IrTy.I32,
+            let scaled = lw.f.emit(lw.cur, IrTy.I32,
               IrOp.Bin(BinKind.Mul, Val.Reg(ipb), Val.I64(sz as i64)));
-            let addr = lw.f.emit(body, IrTy.I32,
+            let addr = lw.f.emit(lw.cur, IrTy.I32,
               IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled)));
-            let a2 = lw.f.emit(body, IrTy.I32,
+            let a2 = lw.f.emit(lw.cur, IrTy.I32,
               IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
-            let w2 = lw.f.emit(body, lt,
+            let w2 = lw.f.emit(lw.cur, lt,
               IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
             if lk == 1 || lk == 3 { bo = bo + 8; } else { bo = bo + 4; }
             li = li + 1;
           }
         },
         Option.None => {
-          let scaled2 = lw.f.emit(body, IrTy.I32,
+          let scaled2 = lw.f.emit(lw.cur, IrTy.I32,
             IrOp.Bin(BinKind.Mul, Val.Reg(ipb), Val.I64(sz as i64)));
-          let addr2 = lw.f.emit(body, IrTy.I32,
+          let addr2 = lw.f.emit(lw.cur, IrTy.I32,
             IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled2)));
-          let vv = materialize(mut lw, fv, ir_ty(el));
-          let w3 = lw.f.emit(body, ir_ty(el),
-            IrOp.Store(ir_ty(el), Val.Reg(addr2), Val.Reg(vv), 0));
+          if same(el, Ty.Str) {
+            // a string fill: the (ptr, len) pair parks per cell
+            let b = row_base_of(fv);
+            let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
+            let _p0w = lw.f.emit(lw.cur, IrTy.I32,
+              IrOp.Store(IrTy.I32, Val.Reg(addr2), Val.Reg(l0), 0));
+            let l1 = buf_lane(mut lw, b, 1, IrTy.I32);
+            let _p1w = lw.f.emit(lw.cur, IrTy.I32,
+              IrOp.Store(IrTy.I32, Val.Reg(addr2), Val.Reg(l1), 4));
+          } else {
+            let vv = materialize(mut lw, fv, ir_ty(el));
+            let w3 = lw.f.emit(lw.cur, ir_ty(el),
+              IrOp.Store(ir_ty(el), Val.Reg(addr2), Val.Reg(vv), 0));
+          }
         },
       }
-      let inc = lw.f.emit(body, IrTy.I32,
+      let inc = lw.f.emit(lw.cur, IrTy.I32,
         IrOp.Bin(BinKind.Add, Val.Reg(ipb), Val.I64(1)));
       let mut hargs2 = Vec[Val] { buf: [], n: 0 };
       hargs2.push(Val.Reg(dpb));
       hargs2.push(Val.Reg(inc));
-      lw.f.set_term(body, Term.Br(head, hargs2));
+      lw.f.set_term(lw.cur, Term.Br(head, hargs2));
       // done: the pair (d, cnt)
       lw.cur = done;
       lw.dead = false;

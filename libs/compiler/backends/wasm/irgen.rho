@@ -30,6 +30,7 @@ use model.WImport;
 use model.WElem;
 use model.ExpKind;
 use check.Ty;
+use ty.render;
 use parse.Node;
 use ops;
 use ops.WOp;
@@ -91,6 +92,9 @@ pub struct Gen {
   eq_base: i32,
   // the hash-step base: continues the eq region (slice 5b)
   hash_base: i32,
+  // the FINAL struct-walker count (slice 7b): WalkStamp's table
+  // id = 1 + nwalk + the slice-elem registry index
+  nwalk: i32,
 }
 
 fn void_ctrl(op: WOp) -> WInstr {
@@ -189,6 +193,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
     err: "",
     eq_base: 0,
     hash_base: 0,
+    nwalk: 0,
   };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
@@ -233,7 +238,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
   // through slot id][eq steps — k.eq's first arg, ids from
   // IrOp.EqStep]. Trampolines join after (the fn-value pre-scan).
   let nsteps = ls.cmp_lays.len() as i32;
-  if nwalkers > 0 || nsteps > 0 {
+  if nwalkers > 0 || nsteps > 0 || ls.slice_elems.len() > 0 {
     let dummy = gen_walker_dummy();
     let mut widx = g.m.imports.len() + g.m.funcs.len();
     g.m.funcs.push(dummy);
@@ -247,6 +252,19 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
       g.m.funcs.push(wf);
       seg.push(widx);
       wi = wi + 1;
+    }
+    // the managed slice-element walkers (slice 7b): one per
+    // registered rc element kind, right after the struct walkers
+    // — the ids WalkStamp stamps continue this region
+    g.nwalk = nwalkers;
+    let mut si2 = 0;
+    while si2 < ls.slice_elems.len() {
+      let swf = gen_slice_walker_fn(mut g,
+                                    ls.slice_elems.get(si2).get());
+      widx = g.m.imports.len() + g.m.funcs.len();
+      g.m.funcs.push(swf);
+      seg.push(widx);
+      si2 = si2 + 1;
     }
     // the eq steps continue the id space, the hash steps continue
     // the eq region (H1.20 slices 5a/5b)
@@ -599,6 +617,56 @@ fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
   return WFunc { tyidx: 2,
                  locals: Vec[ValT] { buf: [], n: 0 },
                  code: code, name: "k.walk." + l.key };
+}
+
+// a managed-element slice walker (slice 7b): param 0 is the block
+// BASE — len@+16 is the block's BYTE length, cells = len >> 2 (rc
+// refs are one i32 lane each; bounding by the raw byte length
+// would release 4x the owned cells — defect 23's law), each cell
+// releasing through k.release
+fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
+  let mut code = Vec[WInstr] { buf: [], n: 0 };
+  // n = mem[block+16] >> 2
+  code.push(instr(WOp.LocalGet, 0));
+  code.push(instr(WOp.I32Const, 16));
+  code.push(instr(WOp.I32Add, 0));
+  code.push(instr(WOp.I32Load, 0));
+  code.push(instr(WOp.I32Const, 2));
+  code.push(instr(WOp.I32ShrU, 0));
+  code.push(instr(WOp.LocalSet, 1));
+  code.push(instr(WOp.I32Const, 0));
+  code.push(instr(WOp.LocalSet, 2));
+  code.push(void_ctrl(WOp.Block));
+  code.push(void_ctrl(WOp.Loop));
+  // i >= n ? leave
+  code.push(instr(WOp.LocalGet, 2));
+  code.push(instr(WOp.LocalGet, 1));
+  code.push(instr(WOp.I32GeU, 0));
+  code.push(instr(WOp.BrIf, 1));
+  // k.release(mem[block + 24 + i*4])
+  code.push(instr(WOp.LocalGet, 0));
+  code.push(instr(WOp.I32Const, 24));
+  code.push(instr(WOp.I32Add, 0));
+  code.push(instr(WOp.LocalGet, 2));
+  code.push(instr(WOp.I32Const, 2));
+  code.push(instr(WOp.I32Shl, 0));
+  code.push(instr(WOp.I32Add, 0));
+  code.push(instr(WOp.I32Load, 0));
+  code.push(instr(WOp.Call, g.ids.release as u64));
+  code.push(instr(WOp.LocalGet, 2));
+  code.push(instr(WOp.I32Const, 1));
+  code.push(instr(WOp.I32Add, 0));
+  code.push(instr(WOp.LocalSet, 2));
+  code.push(instr(WOp.Br, 0));
+  code.push(instr(WOp.End, 0));
+  code.push(instr(WOp.End, 0));
+  code.push(instr(WOp.End, 0));
+  let mut ls2 = Vec[ValT] { buf: [], n: 0 };
+  ls2.push(ValT.I32);
+  ls2.push(ValT.I32);
+  return WFunc { tyidx: 2,
+                 locals: ls2,
+                 code: code, name: "k.walk.slice." + render(el) };
 }
 
 // ---- the eq steps (H1.20 slice 5) ------------------------------------------------------
@@ -1535,6 +1603,27 @@ fn gen_inst(mut g: Gen, ins: Inst) {
       let d2 = g.locs.get(ins.dst as i32).get();
       g.code.push(instr(WOp.I32Const, (g.hash_base + idx3 as i32) as u64));
       g.code.push(instr(WOp.LocalSet, d2 as u64));
+    },
+    IrOp.WalkStamp(b, idx4) => {
+      // the operand is the slice block's DATA pointer; the walker
+      // header word rides the block base (+8 = data - 16). The
+      // table id assigns here: 1 + the final struct-walker count
+      // + the registry index
+      match b {
+        Val.Reg(r4) => {
+          let li4 = g.locs.get(r4 as i32).get();
+          let wid: i32 = 1 + g.nwalk + idx4 as i32;
+          g.code.push(instr(WOp.LocalGet, li4 as u64));
+          // -16 as u32 (the LEB writer narrows back to i32)
+          g.code.push(instr(WOp.I32Const, 4294967280));
+          g.code.push(instr(WOp.I32Add, 0));
+          g.code.push(instr(WOp.I32Const, wid as u64));
+          g.code.push(instr(WOp.I32Store, 0));
+        },
+        _ => {
+          g.err = "irgen: walk_stamp on an immediate";
+        },
+      }
     },
     IrOp.CallFn(pair, args, nret) => {
       gen_call_fn(mut g, pair, args, ins.dst, nret);

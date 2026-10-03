@@ -4412,6 +4412,21 @@ test "a generic instance carries a managed payload" {
                    + "wrapped true false true true\nfalse true\n");
 }
 
+test "managed slice elements: walkers, retains, pair cells" {
+  let r = self_run("tests/ir/sliceelem.rho");
+  if !r.ok {
+    panic("sliceelem did not run: " + r.trap);
+  }
+  // []string literals park pairs in 8-byte cells (no walker — the
+  // counts leak until 0.2, boot's law); rc elements stamp the
+  // per-kind walker (WalkStamp's table id assigns at gen); index
+  // reads own their +1 (a missing retain corrupted sibling blocks);
+  // slicing retains per copied cell; managed fills retain beyond
+  // cell 0; managed stores retire the old cell
+  assert(r.out1 == "3 cd abcdef\n2 10\n2 10\n3 33\n2 zz\n"
+                   + "[head] (tail)\n");
+}
+
 test "the hash engine: every kind boot-identical through self" {
   let r = self_run("tests/ir/eqengine.rho");
   if !r.ok {

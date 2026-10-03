@@ -98,6 +98,7 @@ ok   file:tests/lang/precedence_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
+ok   file:tests/lang/slice_managed_test.rho
 ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
@@ -125,4 +126,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-127/127 passed
+128/128 passed

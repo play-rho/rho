@@ -232,6 +232,11 @@ pub enum IrOp {
   // the hash-step twin (H1.20 slice 5b): same registry, its ids
   // continue the eq region
   HashStep(u32),
+  // stamp a slice block's walker id (H1.20 slice 7b): the operand
+  // is the block base, the payload the Layouts.slice_elems registry
+  // INDEX — the table id (1 + the final walker count + idx)
+  // assigns at gen time, exactly EqStep's law
+  WalkStamp(Val, u32),
 }
 
 pub struct Inst {

@@ -98,6 +98,13 @@ pub struct Layouts {
   entries: Vec[Layout],
   // the layouts that carry managed fields, in id order (id = i+1)
   walkers: Vec[Layout],
+  // the managed slice-ELEMENT kinds (H1.20 slice 7b): rc struct
+  // references in first-use order — each stamps a per-kind walker
+  // (release per cell) right after the struct walkers in the
+  // dispatch table; string elements never register (boot's law:
+  // their cell counts leak until the 0.2 walker engine)
+  slice_elems: Vec[Ty],
+  slice_elem_keys: Vec[string],
   // the comparison-step registry (H1.20 slice 5): layout keys in
   // first-use order — the table ids assign at GEN time (after the
   // lazy walker growth settles), and the IR references entries by
@@ -112,10 +119,29 @@ pub fn new_layouts() -> Layouts {
   return Layouts {
     entries: Vec[Layout] { buf: [], n: 0 },
     walkers: Vec[Layout] { buf: [], n: 0 },
+    slice_elems: Vec[Ty] { buf: [], n: 0 },
+    slice_elem_keys: Vec[string] { buf: [], n: 0 },
     cmp_keys: Vec[string] { buf: [], n: 0 },
     cmp_lays: Vec[Layout] { buf: [], n: 0 },
     cmp_plans: Vec[Vec[CmpSlot]] { buf: [], n: 0 },
   };
+}
+
+// register a managed slice-element kind (idempotent by rendered
+// key); returns the registry index the lowering rides in
+// IrOp.WalkStamp — the table id assigns at gen time
+pub fn Layouts.slice_elem_register(mut self: Layouts, el: Ty,
+                                    key: string) -> u32 {
+  let mut i = 0;
+  while i < self.slice_elem_keys.len() {
+    if self.slice_elem_keys.get(i).get() == key {
+      return i as u32;
+    }
+    i = i + 1;
+  }
+  self.slice_elems.push(el);
+  self.slice_elem_keys.push(key);
+  return self.slice_elems.len() as u32 - 1;
 }
 
 // register a layout for comparison steps; the key reserves FIRST
