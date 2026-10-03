@@ -5,6 +5,13 @@
 // law split landed with H1.7 slice 3.
 use ty;
 use ty.Ty;
+use tyutil;
+use tyutil.ty_is_err;
+use tyutil.ty_is_int;
+use tyutil.ty_gsub;
+use tyutil.ty_gparamize;
+use tyutil.targs_same;
+use tyutil.targs_key;
 use ty.same;
 use ty.render;
 use modsys;
@@ -773,4 +780,41 @@ pub fn bail(mut ck: Ck, msg: string) {
   if ck.err == "" {
     ck.err = msg;
   }
+}
+
+pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
+  // same-scope duplicates refuse; nested blocks shadow legally
+  // (syntax §3)
+  let mut i = ck.locals.len() - 1;
+  while i >= ck.scope_floor {
+    if ck.locals.get(i).get().name == name {
+      bail(mut ck, "'" + name + "' is declared twice in this scope");
+      return;
+    }
+    i = i - 1;
+  }
+  ck.locals.push(Local { name: name, ty: t, is_mut: mutable });
+}
+
+pub fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
+  let mut i = ck.locals.len() - 1;
+  while i >= 0 {
+    if ck.locals.get(i).get().name == name {
+      return Option.Some(ck.locals.get(i).get().ty);
+    }
+    i = i - 1;
+  }
+  return Option.None;
+}
+
+
+pub fn unify_assign(mut ck: Ck, want_t: Ty, got: Ty, what: string) -> bool {
+  if ty_is_err(got) {
+    return false;
+  }
+  if !same(want_t, got) {
+    bail(mut ck, what + " wants '" + render(want_t) + "', got '" + render(got) + "'");
+    return false;
+  }
+  return true;
 }

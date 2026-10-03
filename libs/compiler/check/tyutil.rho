@@ -384,3 +384,4 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
     _ => { return t; },
   }
 }
+
