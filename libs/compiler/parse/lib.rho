@@ -21,7 +21,9 @@ use pexpr.node;
 use pexpr.gparam;
 pub use pexpr.node;
 pub use pexpr.gparam;
+pub use pexpr.p_line_of;
 use pexpr.is_expr;
+use pexpr.p_line_of;
 use pexpr.P;
 use pexpr.p_new;
 use pexpr.p_stamp_end;
@@ -117,7 +119,7 @@ fn parse_struct(mut p: P) -> Result[Node, string] {
         Result.Ok(t) => t,
         Result.Err(e) => { return Result.Err(e); },
       };
-      n.fields.push(Field { name: fname, ty: t, line: pexpr.line_of(p.text, fspan.off) });
+      n.fields.push(Field { name: fname, ty: t, line: p_line_of(p, fspan.off) });
       if !p_eat(mut p, TokKind.Comma) {
         break;
       }
@@ -203,7 +205,7 @@ fn parse_enum(mut p: P) -> Result[Node, string] {
               Result.Ok(t) => t,
               Result.Err(e) => { return Result.Err(e); },
             };
-            v.fields.push(Field { name: fname, ty: t, line: pexpr.line_of(p.text, pfspan.off) });
+            v.fields.push(Field { name: fname, ty: t, line: p_line_of(p, pfspan.off) });
             if !p_eat(mut p, TokKind.Comma) {
               break;
             }
@@ -217,7 +219,7 @@ fn parse_enum(mut p: P) -> Result[Node, string] {
           Result.Err(e) => { return Result.Err(e); },
         }
       }
-      v.line = pexpr.line_of(p.text, vspan.off);
+      v.line = p_line_of(p, vspan.off);
       n.variants.push(v);
       if !p_eat(mut p, TokKind.Comma) {
         break;

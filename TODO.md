@@ -1338,9 +1338,29 @@ Two 0.2.0 laws up front:
       string sretain), and index stores retire the old cell (rc) or
       the old pair (string) before writing both lanes. Slice/fn
       ELEMENT kinds still refuse (nested managed pairs ride later).
-- [ ] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
+- [x] **H1.21** `fmt` (B8.1 scope): canonical printer, comment law,
       fixpoint, round-trip identity; the mirror formats its own
-      source.
+      source. DONE: fmt/lib.rho mirrors boot's fmt.c law-for-law
+      (2-space indent, one stmt/line, trailing aggregate commas,
+      the block-tail law, precedence-aware parens with the
+      struct-lit-in-condition and as-receiver laws, the comment
+      side-table replay with per-field/variant line stamps, the
+      exact runtime float text — the digit core moved from the
+      driver and g17 rides it back through a re-export). The verb
+      (driver.fmt_source) enforces re-parse + fixpoint as hard
+      errors; fmt_file_out splits the two rounds across processes
+      for files beyond one instruction budget (the 5.2k-line
+      facade). The gate's leg 2e formats every compiler/std source
+      twice and byte-compares (the mirror formats its own source);
+      boot fmt gained defects 52-55 fixes on the way (an unfoldable
+      block expression doubled its `;`, the variant binder
+      shorthand dropped every binding, an `as` receiver lost its
+      parens, and the mirror's impl body accepted a trailing comma
+      spec §4.2 refuses), the fmt battery grew tests/ir, and the
+      mirror's NUL/invalid-UTF-8 string bytes escape as \xNN
+      (content survives; boot's C strings drop NULs silently).
+      White-box 171/171 (8 new: canonical goldens captured from
+      boot, the comment law, float text, fixpoint, NUL, UTF-8).
 - [ ] **H1.22** `test` package (B8.2 scope): file tests + white-box
       blocks, isolation, name-sorted collection, filter, honest
       zero-match exit 1; self re-hosts its own suites under its own
@@ -1410,6 +1430,45 @@ Two 0.2.0 laws up front:
 ---
 
 ## Status log
+
+### 2026-10-03 (H1.21 — fmt through the mirror)
+
+- The canonical printer lives in libs/compiler/fmt (boot fmt.c's
+  laws mirrored field-for-field over the self AST). The float digit
+  core (exact 17 significant digits, half-even) moved from the
+  driver into fmt; driver.g17 re-exports it (%.17g dump shaping)
+  and fmt.float_text is the runtime shaping (fixed [-4, 20],
+  integral keeps .0, scientific without '+').
+- Defects 52-55 (boot fmt + the mirror's parser, found by the
+  golden sweep): 52 = an unfoldable block EXPRESSION printed
+  f_stmt's ';'-terminated shape → ';;', never re-parsed; 53 = the
+  mirror's impl bodies ate a trailing comma spec §4.2 refuses
+  (removed; the white-box source that used it fixed); 54 = the
+  variant binder shorthand (S.R { w, h }) printed 'S.R {  }' —
+  boot iterated the wrong list and dropped every binding; 55 = an
+  `as` expression as a postfix receiver lost its parens
+  ('5 as i32.hash()' never re-parsed; as wraps at parent_prec
+  >= 11). The fmt battery (gate leg 4) gained tests/ir/*.rho — its
+  absence is how 54/55 survived.
+- Perf: line queries build a line-start table once and binary
+  search (the per-stamp newline scan was O(n^2); the P parser
+  struct and the fmt F struct both carry the table now).
+- The mirror's string law is stricter than boot's de facto one: a
+  NUL byte or an invalid UTF-8 byte inside a cooked string escapes
+  as \xNN so the content survives (boot's C strings drop NULs
+  silently; well-formed UTF-8 rides verbatim either way).
+- The verb: driver.fmt_source (normalize → parse → print →
+  re-parse → print → byte-compare, hard errors) for files that fit
+  one budget; driver.fmt_file_out writes one round so the gate's
+  leg 2e can verify the 5.2k-line facade across two processes
+  (round 2's parse IS the re-parse law; equal bytes ARE the
+  fixpoint). Leg 2e formats every compiler/std source twice —
+  the mirror formats its own source.
+- White-box 163 → 171: canonical goldens captured live from boot
+  (decl/stmt battery, comment law, if/closure statement shapes),
+  float text, the verb's fixpoint, a real file, NUL, UTF-8.
+  Gate green (128 suites + 171 white-box + parities 87/92/83).
+
 
 - 2026-10-03 (H1.20 slice 7b — managed slice elements through the
   IR): the element kinds land whole. elem_width accepts rc struct

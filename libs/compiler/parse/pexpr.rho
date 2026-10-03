@@ -307,23 +307,38 @@ pub struct P {
   no_struct_lit: bool,
   // the normalized text — end_line stamps count its newlines (B2.3)
   text: string,
+  // byte offset where each 1-based line starts — line stamps
+  // binary-search this table (a per-stamp newline scan is O(n^2)
+  // over a whole file; fmt's comment law rides the same stamps)
+  line_starts: Vec[u32],
 }
 pub fn p_new(toks: Vec[Token], text: string) -> P {
-  return P { toks: toks, pos: 0, no_struct_lit: false, text: text };
-}
-// the 1-based line of byte offset `off` in the normalized text
-// (fmt's comment law and the field/variant stamps share it)
-pub fn line_of(text: string, off: u32) -> u32 {
-  let mut line: u32 = 1;
+  let mut starts = Vec[u32] { buf: [], n: 0 };
+  starts.push(0);
   let n = len(text) as i32;
-  let mut k: u32 = 0;
-  while k < off && (k as i32) < n {
-    if text[k] == 10 {
-      line = line + 1;
+  let mut i = 0;
+  while i < n {
+    if text[i] == 10 {
+      starts.push((i + 1) as u32);
     }
-    k = k + 1;
+    i = i + 1;
   }
-  return line;
+  return P { toks: toks, pos: 0, no_struct_lit: false, text: text, line_starts: starts };
+}
+// the 1-based line containing byte offset `off` (binary search over
+// the line-start table; answers exactly what a newline count would)
+pub fn p_line_of(p: P, off: u32) -> u32 {
+  let mut lo: i32 = 0;
+  let mut hi: i32 = p.line_starts.len() - 1;
+  while lo < hi {
+    let mid = (lo + hi + 1) / 2;
+    if p.line_starts.get(mid).get() <= off {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return (lo + 1) as u32;
 }
 // the 1-based line of the construct's LAST token (B2.3: fmt's
 // comment law stamps every construct with its end line; 0 = none)
@@ -333,7 +348,7 @@ pub fn p_stamp_end(p: P, mut n: Node) {
     return;
   }
   let sp = p.toks.get(i).get().span;
-  n.end_line = line_of(p.text, sp.off + sp.len);
+  n.end_line = p_line_of(p, sp.off + sp.len);
 }
 // the kind at pos+off; the stream is Eof-terminated, so lookaheads
 // past the end read as Eof (boot's C array never answers that

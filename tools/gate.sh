@@ -82,6 +82,40 @@ else
     echo "  (wasm-validate absent — skipped)"
 fi
 
+# ---- 2e: the mirror formats its own source (H1.21) --------------------------------------
+# every compiler/std source file through the SELF printer: the
+# output must re-parse (the second process parses round 1's output)
+# and sit at the fixpoint (equal bytes). One process per round —
+# the whole tree never fits one instruction budget.
+leg "2e" "self fmt over the tree (fixpoint + re-parse)"
+cat > libs/compiler/zz_gate_fmt.rho <<'DRV'
+use driver;
+const path: string = "";
+const out: string = "";
+fn main() -> i32 {
+  match driver.fmt_file_out(path, out) {
+    Result.Err(e) => { printf("FMT FAIL: {}\n", e); return 1; },
+    Result.Ok(n) => { printf("ok {}\n", n); return 0; },
+  }
+}
+DRV
+fmtbad=0
+mkdir -p /tmp/gate-fmt
+for f in libs/compiler/lib.rho libs/compiler/*/lib.rho \
+         libs/compiler/*/*.rho std/*/lib.rho; do
+    [ -f "$f" ] || continue
+    cap 150 ./build/rho run libs/compiler/zz_gate_fmt.rho \
+        --set path="$f" --set out=/tmp/gate-fmt/r1.rho \
+        > /dev/null 2>&1 || { echo "  self fmt round 1 FAIL: $f"; fmtbad=1; continue; }
+    cap 150 ./build/rho run libs/compiler/zz_gate_fmt.rho \
+        --set path=/tmp/gate-fmt/r1.rho --set out=/tmp/gate-fmt/r2.rho \
+        > /dev/null 2>&1 || { echo "  self fmt re-parse FAIL: $f"; fmtbad=1; continue; }
+    cmp -s /tmp/gate-fmt/r1.rho /tmp/gate-fmt/r2.rho \
+        || { echo "  self fmt fixpoint FAIL: $f"; fmtbad=1; }
+done
+rm -f libs/compiler/zz_gate_fmt.rho
+[ "$fmtbad" = 0 ] || fail "self fmt fixpoint"
+
 
 # ---- 3: determinism canary -----------------------------------------------------------
 leg 3 "determinism canary"

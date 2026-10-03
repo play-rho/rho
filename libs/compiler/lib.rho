@@ -5169,3 +5169,104 @@ test "the statics registry: folded inits at module scope" {
     },
   }
 }
+
+// ---- the fmt battery (H1.21) ----------------------------------------------------------
+//
+// The goldens are boot's byte output over the same inputs (captured
+// live): canonical shapes, the comment law, the float text, and the
+// fixpoint/round-trip through the verb.
+
+fn fmt_once(src: string) -> string {
+  let norm = match lex.normalize(src) {
+    Result.Ok(t) => t,
+    Result.Err(e) => { panic("norm: " + e); },
+  };
+  match parse.parse_file(norm) {
+    Result.Err(e) => { panic("parse: " + e); },
+    Result.Ok(pf) => { return fmt.fmt_text(pf, norm); },
+  }
+}
+
+test "fmt: canonical shapes byte-identical to boot (the decl/stmt battery)" {
+  let src = "struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n";
+  let want = "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n";
+  let got = fmt_once(src);
+  if got != want {
+    printf("got:\n{}\nwant:\n{}\n", got, want);
+  }
+  assert(got == want);
+}
+
+test "fmt: the comment law — leading blocks, trailing claims, the tail" {
+  let src = "// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n";
+  let want = "// file head\nstruct S {\n  // before a\n  a: i32,\n  // after b\n  b: i32,\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  // trailing let\n  let x = 1;\n  // before return\n  return x;\n}\n// tail one\n// tail two\n";
+  let got = fmt_once(src);
+  if got != want {
+    printf("got:\n{}\nwant:\n{}\n", got, want);
+  }
+  assert(got == want);
+}
+
+test "fmt: the if-expression and closure statement shapes" {
+  let src = "fn main() -> i32 {\n  let x = {\n    let a = 1;\n    let b = 2;\n    a + b\n  };\n  let y = if a > 1 {\n    let q = 5;\n    while q > 0 {\n      q = q - 1;\n    }\n    q\n  } else {\n    0\n  };\n  return x + y;\n}\n";
+  let want = "fn main() -> i32 {\n  let x = { let a = 1; let b = 2; a + b };\n  let y = if a > 1 {\n  let q = 5;\n  while q > 0 {\n    q = q - 1;\n  }\n  q\n} else {\n  0\n};\n  return x + y;\n}\n";
+  assert(fmt_once(src) == want);
+  let src3 = "fn main() -> i32 {\n  let m = match 5 {\n    1 => {\n      let a = 1;\n      a\n    },\n    _ => 0,\n  };\n  let f = fn(x: i32) -> i32 {\n    while x > 0 {\n      x = x - 1;\n    }\n    return x;\n  };\n  let g = fn() -> i32 { 1 };\n  return m + f(1) + g();\n}\n";
+  let want3 = "fn main() -> i32 {\n  let m = match 5 { 1 => { let a = 1; a }, _ => 0, };\n  let f = fn(x: i32) -> i32 {\n  while x > 0 {\n    x = x - 1;\n  }\n  return x;\n};\n  let g = fn() -> i32 { 1 };\n  return m + f(1) + g();\n}\n";
+  assert(fmt_once(src3) == want3);
+}
+
+test "fmt: float literals print the exact runtime text" {
+  assert(fmt.float_text(1.0) == "1.0");
+  assert(fmt.float_text(0.5) == "0.5");
+  assert(fmt.float_text(100.0) == "100.0");
+  assert(fmt.float_text(1e21) == "1e21");
+  assert(fmt.float_text(1e-5) == "1.0000000000000001e-5");
+  assert(fmt.float_text(0.1) == "0.10000000000000001");
+  assert(fmt.float_text(123456789012345678901234.0) == "1.2345678901234569e23");
+  assert(fmt.float_text(2.5e-11) == "2.5000000000000001e-11");
+  assert(fmt.float_text(123456789012345680000.0) == "123456789012345680000.0");
+  assert(fmt.float_text(-2.5) == "-2.5");
+}
+
+test "fmt: the verb's fixpoint and re-parse laws over the battery" {
+  match driver.fmt_source("struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n") {
+    Result.Err(e) => { panic("fixpoint: " + e); },
+    Result.Ok(t) => { assert(t == "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n"); },
+  }
+  match driver.fmt_source("// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n") {
+    Result.Err(e) => { panic("fixpoint: " + e); },
+    Result.Ok(t) => { assert(t == "// file head\nstruct S {\n  // before a\n  a: i32,\n  // after b\n  b: i32,\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  // trailing let\n  let x = 1;\n  // before return\n  return x;\n}\n// tail one\n// tail two\n"); },
+  }
+}
+
+test "fmt: a NUL byte in a string escapes hex (content survives)" {
+  let src = "fn main() -> i32 { let s = \"a\\x00b\"; return len(s); }";
+  match driver.fmt_source(src) {
+    Result.Err(e) => { panic("nul: " + e); },
+    Result.Ok(t) => { assert(t == "fn main() -> i32 {\n  let s = \"a\\x00b\";\n  return len(s);\n}\n"); },
+  }
+}
+
+test "fmt: a real file through the verb — hello.rho at the fixpoint" {
+  match driver.fmt_file("tests/ir/hello.rho") {
+    Result.Err(e) => { panic("file: " + e); },
+    Result.Ok(t) => { assert(len(t) > 10); },
+  }
+}
+
+test "fmt: valid UTF-8 rides verbatim, invalid bytes escape hex" {
+  // a well-formed sequence (e6 b0 b4) reprints itself raw
+  let src = "fn main() -> i32 { let s = \"\xe6\xb0\xb4\"; return len(s); }";
+  match driver.fmt_source(src) {
+    Result.Err(e) => { panic("utf8: " + e); },
+    Result.Ok(t) => { assert(str_contains(t, "\xe6\xb0\xb4")); },
+  }
+  // a lone 0xFF byte (from an \xff escape) cannot ride verbatim —
+  // the output must re-parse, so it prints back as the escape
+  let src2 = "fn main() -> i32 { let s = \"\\xff x\"; return len(s); }";
+  match driver.fmt_source(src2) {
+    Result.Err(e) => { panic("badbyte: " + e); },
+    Result.Ok(t2) => { assert(str_contains(t2, "\\xff")); },
+  }
+}
