@@ -89,6 +89,7 @@ tests/lang/enum_elements_test.rho
 tests/lang/enum_lanes_test.rho
 tests/lang/escapes_test.rho
 tests/lang/expr_test.rho
+tests/lang/fn_fields_test.rho
 tests/lang/fn_values_test.rho
 tests/lang/generics_test.rho
 tests/lang/if_tail_discard_test.rho

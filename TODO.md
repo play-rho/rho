@@ -1438,6 +1438,39 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
+
+- The 2000-line law debt paydown: check/lib.rho was 5491 lines.
+- Six green waves carved the leaf clusters out (each wave:
+  selftest 1660/0 + battery 176/176 + floor.txt 26/26 green
+  before commit): tyutil.rho (fit laws, gsub/gparamize, keys,
+  wrappers — Ty/Node pure), impls.rho (ImplSym + the
+  visibility/admission walks, bounds_ok, the printable law),
+  comptime.rho (eval_const + folds + --set parsing + branch
+  pruning), clone.rho (Self/mono cloners, divergence, capture
+  scans), pat.rho (binders, refinement, exhaustiveness), and the
+  wave-6 relocations (call_candidates/unify_into ->
+  syms.rho, ty_printable/fmt_dir_type_ok -> impls.rho,
+  parse_set_value -> comptime.rho; declare/lookup_local/
+  unify_assign/bail -> syms.rho). lib.rho stands at 3052
+  (5491 -> 3052); the canary stayed byte-identical through all
+  six waves — it pins behavior, not source.
+- The F-wave (the expression typer's SCC break) is DESIGNED but
+  blocked by defect 66: the plan lifts expr_ty + call/method/
+  field/variant/match into expr.rho (~1960) behind three
+  fn-valued Ck hooks (block/stmt/fn — module cycles refuse, the
+  hook is the one-way edge; lib.rho wires them, ~1110). The
+  hooks take Ck — a struct whose fn-typed field's signature
+  mentions the struct itself — and boot's layout/walker
+  machinery derefs a NULL decl and FAULTS (segfault, no
+  diagnostic). The guards landed (layout_of refuses loudly);
+  the underlying layout law for self-referential fn-field
+  signatures rides a later wave.
+- tests/lang/fn_fields_test.rho: fn-typed fields called with
+  struct args, generic (Option) args, and the loop-reborrow
+  shape (defect 65's hot form) — both legs byte-identical.
+  Suite pins 134 -> 135.
+
 ### 2026-10-04 (H2.1 DONE — the full differential floor green: 130/130)
 
 - Waves 2+3 closed the row set. Wave 2 (1d64b26): the generics

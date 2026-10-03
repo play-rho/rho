@@ -85,6 +85,7 @@ ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/enum_lanes_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
+ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
@@ -132,4 +133,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-134/134 passed
+135/135 passed

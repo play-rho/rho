@@ -282,6 +282,14 @@ void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft) {
 }
 
 Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
+    // a NULL decl here is an unresolved type reaching emit (a
+    // checker gap — e.g. a fn-typed struct field whose signature
+    // carries generic payloads): refuse loudly, never deref
+    if (!decl) {
+        diag_err(SPAN_NONE, "emit: layout of an unresolved type");
+        em->bad = true;
+        return NULL;
+    }
     // generic instances key by instance + decl: same-named instances
     // with different args size and walk differently
     const char *lkey;
@@ -1170,6 +1178,7 @@ void emit_expr(Em *em, Node *n) {
             return;
         }
         Layout *L = layout_of(em, decl, ls->home, ls->ty);
+        if (!L) return;
         // alloc (zero-fresh: rc 0), stamp the walker id at +8
         e(em, OP_I32_CONST, L->size);
         e(em, OP_CALL, k_ids.alloc);
@@ -1267,6 +1276,7 @@ void emit_expr(Em *em, Node *n) {
             return;
         }
         Layout *L = layout_of(em, decl, fs->home, rs ? rs->ty : NULL);
+        if (!L) return;
         u32 fi = field_index(decl, (Field *)fs->field);
         u32 off = L->offs[fi];   // layouts already include the header
         u32 p = new_slot(em, ty_new(TY_I32));
@@ -1490,6 +1500,7 @@ static void emit_assign_target(Em *em, Node *lhs) {
             return;
         }
         Layout *L = layout_of(em, decl, fs->home, rs ? rs->ty : NULL);
+        if (!L) return;
         u32 fi = field_index(decl, (Field *)fs->field);
         u32 off = L->offs[fi];   // layouts already include the header
         // park the value
@@ -1806,7 +1817,7 @@ static void assign_walkers(Em *em, Node *d, Module *home) {
             for (usize i = 0; i < ALEN(il->items); i++) {
                 Ty *inst = ty_app(d->u.struct_.name, il->items[i].args);
                 Layout *L = layout_of(em, d, home, inst);
-                if (L->walker) {
+                if (L && L->walker) {
                     L->walker = (u32)ALEN(em->walkers) + 1;
                     APUSH(em->walkers, L);
                 }
@@ -1814,7 +1825,7 @@ static void assign_walkers(Em *em, Node *d, Module *home) {
         return;
     }
     Layout *L = layout_of(em, d, home, NULL);
-    if (L->walker) {
+    if (L && L->walker) {
         L->walker = (u32)ALEN(em->walkers) + 1;
         APUSH(em->walkers, L);
     }

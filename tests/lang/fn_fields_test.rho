@@ -1,0 +1,67 @@
+// spec: spec §9 — fn-typed struct fields called through the
+// field sugar: signatures carrying struct args and generic
+// (Option) args park and call exactly like the plain shape
+// exit: 0
+// out: plain=3
+// out: struct=5
+// out: opt=3
+// out: reborrow=72
+pub struct P {
+  v: i32,
+}
+fn by_struct(p: P) -> i32 {
+  return p.v + 1;
+}
+fn by_opt(x: i32, o: Option[i32]) -> i32 {
+  match o {
+    Option.Some(y) => { return x + y; },
+    Option.None => { return x; },
+  }
+}
+fn by_plain(x: i32) -> i32 {
+  return x + 2;
+}
+pub struct H1 {
+  f: fn(P) -> i32,
+}
+pub struct H2 {
+  f: fn(i32, Option[i32]) -> i32,
+}
+pub enum J {
+  Empty,
+  Bag([]i32),
+}
+pub struct H3 {
+  f: fn(i32) -> i32,
+}
+fn main() -> i32 {
+  let h3 = H3 { f: by_plain };
+  printf("plain={}\n", h3.f(1));
+  let h1 = H1 { f: by_struct };
+  printf("struct={}\n", h1.f(P { v: 4 }));
+  let h2 = H2 { f: by_opt };
+  printf("opt={}\n", h2.f(1, Option.Some(2)));
+  let j = J.Bag([7, 8, 9]);
+  printf("reborrow={}\n", main2(j));
+  return 0;
+}
+// the loop-reborrow: the pattern bind re-copies per iteration and
+// must stay a borrow every time (defect 65's hot shape)
+fn main2(v: J) -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 3 {
+    match v {
+      J.Bag(xs) => {
+        let mut q = 0;
+        while q < len(xs) as i32 {
+          total = total + (xs[q] as i64) as i32;
+          q = q + 1;
+        }
+      },
+      J.Empty => {},
+    }
+    i = i + 1;
+  }
+  return total;
+}
