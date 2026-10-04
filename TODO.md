@@ -1511,8 +1511,15 @@ Two 0.2.0 laws up front:
   third and fourth lanes SWAPPED, an argument-ORDER divergence
   between the caller's IR and the callee's registered signature
   (make/str_from_bytes' usize-count family, one_byte_str's
-  sites). Next session: diff the IR arg order vs the prelude
-  make signature, then rerun zz_p1 + wasm-validate.
+  sites). RESOLVED: the swap WAS the slot index — the callee's
+  params are STACK SLOTS (a buf pair rides two); the conversion
+  index now counts PUSHED SLOTS, never argument positions
+  (defect 45's immediate arm carried the same misalignment all
+  along). Every call-class mismatch cleared. REMAINING: exactly
+  ONE — 0x614b5, parse_params' RETURN (a 3-lane row signature
+  fed 1 value): that clone's IR ret lane count disagrees with
+  its registered wasm type — next session checks the WFunc
+  registration's lane_count(ret) vs the IR ret.
 
 ### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
 
