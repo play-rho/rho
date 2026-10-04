@@ -1498,13 +1498,14 @@ Two 0.2.0 laws up front:
   module. Type-table analysis: rows ride wasm MULTI-VALUE (a
   3-slot row returns [i32,i32,i32] — by design), and the
   mismatches are call/return PUSHES disagreeing with the
-  signature's lane sequence (calls to type (i32,i32,i64,i32)
-  fed 4xi32; a 3-lane-return fed 1 value) — a row-argument/
-  row-return lane convention drifting between the call site and
-  the fn's own signature at a few sites. Next session: rebuild
-  zz_p1 ('use check;'), wasm-validate, map the failing offsets
-  to fns via the -g name section, then audit irgen's row-param
-  push vs the callee type registration.
+  signature's lane sequence. OFFSETS MAPPED (deterministic):
+  0x57871 + 0x58f06 land in lex's `one_byte_str` (its calls feed
+  4xi32 where the callee wants i64 third — make/str_from_bytes
+  usize-count lane family); 0x58047 rides the same fn's body;
+  0x614b5 is parse_params' RETURN (a 3-lane row return fed 1
+  value). Next session: audit irgen's literal-argument lane
+  adaptation at usize-typed params (the defect-57 want family)
+  and the row-return push in parse_params' shape.
 
 ### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
 
