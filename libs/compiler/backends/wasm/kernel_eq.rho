@@ -180,12 +180,14 @@ fn build_memo_find(mut f: KFn, off: i32, two_keys: bool, np: i32) {
   let l_cap = np + 3;
   let l_stamp = np + 4;
   let l_run = np + 5;
+  let l_steps = np + 6;
   decl_local(mut f, l_h, ValT.I32);
   decl_local(mut f, l_idx, ValT.I32);
   decl_local(mut f, l_ent, ValT.I32);
   decl_local(mut f, l_cap, ValT.I32);
   decl_local(mut f, l_stamp, ValT.I64);
   decl_local(mut f, l_run, ValT.I64);
+  decl_local(mut f, l_steps, ValT.I32);
   if two_keys {
     k_mix2(mut f, l_h, 0, 1);
   } else {
@@ -206,6 +208,8 @@ fn build_memo_find(mut f: KFn, off: i32, two_keys: bool, np: i32) {
   k(mut f, WOp.I32Sub, 0);
   k(mut f, WOp.I32And, 0);
   k(mut f, WOp.LocalSet, l_idx as u64);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, l_steps as u64);
   k_v(mut f, WOp.Loop);
   k_ld(mut f, off, ES_MBASE);
   k(mut f, WOp.LocalGet, l_idx as u64);
@@ -258,6 +262,20 @@ fn build_memo_find(mut f: KFn, off: i32, two_keys: bool, np: i32) {
     k_end(mut f);
     k_end(mut f);
   }
+  // a saturated table (fill drift can mask the grow trigger)
+  // holds the key nowhere: after cap probes the whole table was
+  // seen — a defined miss, never an endless probe
+  k(mut f, WOp.LocalGet, l_steps as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, l_steps as u64);
+  k(mut f, WOp.LocalGet, l_steps as u64);
+  k(mut f, WOp.LocalGet, l_cap as u64);
+  k(mut f, WOp.I32GeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
   k(mut f, WOp.LocalGet, l_idx as u64);
   k(mut f, WOp.I32Const, 1);
   k(mut f, WOp.I32Add, 0);
@@ -470,6 +488,7 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
   let l_cap = np + 3;
   let l_run = np + 4;
   let l_stamp = np + 5;
+  let l_steps = np + 7;
   decl_local(mut f, l_h, ValT.I32);
   decl_local(mut f, l_idx, ValT.I32);
   decl_local(mut f, l_ent, ValT.I32);
@@ -477,6 +496,7 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
   decl_local(mut f, l_run, ValT.I64);
   decl_local(mut f, l_stamp, ValT.I64);
   decl_local(mut f, np + 6, ValT.I32);
+  decl_local(mut f, l_steps, ValT.I32);
   let color_off: i32 = if two_keys { 16 } else { 12 };
   k_ld(mut f, off, ES_MFILL);
   k(mut f, WOp.I32Const, 2);
@@ -494,6 +514,8 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
     k(mut f, WOp.I32Mul, 0);
     k(mut f, WOp.LocalSet, l_h as u64);
   }
+  // retry: re-seed the probe after a saturation grow
+  k_v(mut f, WOp.Loop);
   k_ld(mut f, off, ES_MCAP);
   k(mut f, WOp.LocalSet, l_cap as u64);
   k(mut f, WOp.LocalGet, l_h as u64);
@@ -506,6 +528,8 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
   k(mut f, WOp.I32Sub, 0);
   k(mut f, WOp.I32And, 0);
   k(mut f, WOp.LocalSet, l_idx as u64);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, l_steps as u64);
   k(mut f, WOp.I32Const, (off + ES_RUN) as u64);
   k(mut f, WOp.I64Load, 0);
   k(mut f, WOp.LocalSet, l_run as u64);
@@ -569,6 +593,21 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
   k(mut f, WOp.LocalGet, l_ent as u64);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
+  // a saturated table (fill drift can mask the load-factor
+  // trigger) still must hand out a slot: after cap probes every
+  // slot is current-run or grey — grow (which recounts fill and
+  // drops stale) and re-seed the probe
+  k(mut f, WOp.LocalGet, l_steps as u64);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, l_steps as u64);
+  k(mut f, WOp.LocalGet, l_steps as u64);
+  k(mut f, WOp.LocalGet, l_cap as u64);
+  k(mut f, WOp.I32GeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Call, grow_fn as u64);
+  k(mut f, WOp.Br, 1);   // the retry loop
+  k_end(mut f);
   k(mut f, WOp.LocalGet, l_idx as u64);
   k(mut f, WOp.I32Const, 1);
   k(mut f, WOp.I32Add, 0);
@@ -578,7 +617,8 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
   k(mut f, WOp.I32And, 0);
   k(mut f, WOp.LocalSet, l_idx as u64);
   k(mut f, WOp.Br, 0);
-  k_end(mut f);
+  k_end(mut f);   // probe loop
+  k_end(mut f);   // retry loop
   // the probe loop only exits by return
   k(mut f, WOp.Unreachable, 0);
 }

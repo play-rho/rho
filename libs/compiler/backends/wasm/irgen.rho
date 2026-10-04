@@ -82,6 +82,11 @@ pub struct Gen {
   // CALL SITES whose callee emits LATER; the module's WFunc list
   // is still incomplete there, so the count cannot come from it)
   nres_of: Map[i32, string],
+  // fn-name -> the fn's param SLOT lanes (scalar = one; rows one
+  // per slot) — the forward-callee lane fallback reads it when
+  // the callee's WFunc is not materialized yet (generic clones
+  // lower after their callers)
+  planes_of: Map[Vec[ValT], string],
   // static key -> first global index (H1.20 slice 6; a string
   // static spans two)
   gidx: Map[i32, string],
@@ -199,6 +204,12 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
     pool: 0,
     fnslots: new_fnslots(),
     nres_of: new_iidx(),
+    planes_of: Map[Vec[ValT], string] {
+      keys: make([]Option[string], 8, Option.None),
+      vals: make([]Option[Vec[ValT]], 8, Option.None),
+      state: make([]u8, 8, 0),
+      count: 0,
+    },
     gidx: new_iidx(),
     err: "",
     eq_base: 0,
@@ -392,6 +403,30 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
         }
       }
       g.nres_of.put(pf2.name, nres2);
+      // the param SLOT lanes, the same mapping the body's own
+      // prologue uses: scalar params one lane of their kind, row
+      // params one lane per slot from reg_lanes — the
+      // forward-callee fallback for arg/immediate lane selection
+      // reads this table (defect 75: u64 args and immediates
+      // degraded to the i32 lane whenever the callee's WFunc was
+      // not materialized yet)
+      let mut pl = Vec[ValT] { buf: [], n: 0 };
+      let mut qi = 0;
+      while qi < pf2.params.len() {
+        let pp = pf2.params.get(qi).get();
+        let n = lane_count(pp.ty);
+        let mut q2: u32 = 0;
+        while q2 < n {
+          if n > 1 {
+            pl.push(vt_of_k(pf2.reg_lanes.get((pp.reg + q2) as i32).get()));
+          } else {
+            pl.push(vt_of_k(lane_k(pp.ty)));
+          }
+          q2 = q2 + 1;
+        }
+        qi = qi + 1;
+      }
+      g.planes_of.put(pf2.name, pl);
       pi = pi + 1;
     }
   };
@@ -1397,8 +1432,10 @@ fn gen_inst(mut g: Gen, ins: Inst) {
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Cmp(k, a, b) => {
-      // the operand lane: float kinds mean f64; int kinds take the
-      // lane of whichever operand is a register (i64 compares)
+      // the operand lane: whichever operand is a register owns it
+      // (an f32 compare must emit f32 ops — a hardcoded f64 broke
+      // f32_bits' NaN self-check, defect 75); the class only picks
+      // the default when both operands are immediates
       let mut ot = IrTy.I32;
       let flt = match k {
         CmpKind.FEq => true,
@@ -1411,16 +1448,15 @@ fn gen_inst(mut g: Gen, ins: Inst) {
       };
       if flt {
         ot = IrTy.F64;
-      } else {
-        match a {
-          Val.Reg(r) => { ot = g.f.ty_of(r); },
-          _ => {
-            match b {
-              Val.Reg(r2) => { ot = g.f.ty_of(r2); },
-              _ => { ot = IrTy.I32; },
-            }
-          },
-        }
+      }
+      match a {
+        Val.Reg(r) => { ot = g.f.ty_of(r); },
+        _ => {
+          match b {
+            Val.Reg(r2) => { ot = g.f.ty_of(r2); },
+            _ => {},
+          }
+        },
       }
       load_val(mut g, a, ot);
       load_val(mut g, b, ot);
@@ -1970,12 +2006,51 @@ fn emit_cmp(mut g: Gen, k: CmpKind, ot: IrTy) {
         g.code.push(instr(WOp.I32GeU, 0));
       }
     },
-    CmpKind.FEq => { g.code.push(instr(WOp.F64Eq, 0)); },
-    CmpKind.FNe => { g.code.push(instr(WOp.F64Ne, 0)); },
-    CmpKind.FLt => { g.code.push(instr(WOp.F64Lt, 0)); },
-    CmpKind.FGt => { g.code.push(instr(WOp.F64Gt, 0)); },
-    CmpKind.FLe => { g.code.push(instr(WOp.F64Le, 0)); },
-    CmpKind.FGe => { g.code.push(instr(WOp.F64Ge, 0)); },
+    // float ops select by the operand lane (an f32 compare must
+    // emit f32 ops — hardcoded f64 broke f32_bits' NaN self-check,
+    // defect 75)
+    CmpKind.FEq => {
+      if lane_of(ot) == ValT.F32 {
+        g.code.push(instr(WOp.F32Eq, 0));
+      } else {
+        g.code.push(instr(WOp.F64Eq, 0));
+      }
+    },
+    CmpKind.FNe => {
+      if lane_of(ot) == ValT.F32 {
+        g.code.push(instr(WOp.F32Ne, 0));
+      } else {
+        g.code.push(instr(WOp.F64Ne, 0));
+      }
+    },
+    CmpKind.FLt => {
+      if lane_of(ot) == ValT.F32 {
+        g.code.push(instr(WOp.F32Lt, 0));
+      } else {
+        g.code.push(instr(WOp.F64Lt, 0));
+      }
+    },
+    CmpKind.FGt => {
+      if lane_of(ot) == ValT.F32 {
+        g.code.push(instr(WOp.F32Gt, 0));
+      } else {
+        g.code.push(instr(WOp.F64Gt, 0));
+      }
+    },
+    CmpKind.FLe => {
+      if lane_of(ot) == ValT.F32 {
+        g.code.push(instr(WOp.F32Le, 0));
+      } else {
+        g.code.push(instr(WOp.F64Le, 0));
+      }
+    },
+    CmpKind.FGe => {
+      if lane_of(ot) == ValT.F32 {
+        g.code.push(instr(WOp.F32Ge, 0));
+      } else {
+        g.code.push(instr(WOp.F64Ge, 0));
+      }
+    },
   }
 }
 
@@ -2292,7 +2367,14 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         let cty = g.m.funcs.get(fi2).get().tyidx;
         g.m.types.get(cty).get().params
       } else {
-        Vec[ValT] { buf: [], n: 0 }
+        // the callee's WFunc is not materialized yet (a generic
+        // clone lowering after its caller) — the IR pre-pass's
+        // param-slot-lane table stands in, so lane conversions
+        // still fire; only a genuinely unknown callee falls back
+        match g.planes_of.get(name) {
+          Option.Some(pl) => pl,
+          Option.None => Vec[ValT] { buf: [], n: 0 },
+        }
       };
       // the callee's params are STACK SLOTS: a row argument rides
       // one slot per lane (a buf pair = 2) — the lane-index for
@@ -2300,7 +2382,8 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       // (defect 72's last shape: the arg index misaligned after a
       // multi-lane arg, swapping an i64 lane one slot late)
       let mut slot: u32 = 0;
-      let mut i = 0;      while i < args.len() {
+      let mut i = 0;
+      while i < args.len() {
         match args.get(i).get() {
           Val.Reg(r) => {
             if lane_count(g.f.ty_of(r)) > 1 {
@@ -2329,8 +2412,17 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
             }
           },
           Val.F64v(x) => {
-            g.code.push(instr(WOp.F64Const, 0));
-            g.code.get(g.code.len() - 1).get().fimm = x;
+            // a float immediate parks in the CALLEE's param lane
+            // (an f32 param fed an f64 literal — defect 75's D
+            // shape; load_val's bit-parking law, mirrored)
+            if slot < cparams.len() as u32
+                && cparams.get(slot as i32).get() == ValT.F32 {
+              g.code.push(instr(WOp.F32Const, 0));
+              g.code.get(g.code.len() - 1).get().fimm = x;
+            } else {
+              g.code.push(instr(WOp.F64Const, 0));
+              g.code.get(g.code.len() - 1).get().fimm = x;
+            }
           },
           Val.StrV(s) => {
             let off = pool_str(mut g, s);

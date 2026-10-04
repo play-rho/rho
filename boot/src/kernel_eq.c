@@ -97,10 +97,11 @@ static void build_scratch(KFn *f, u32 off, u32 stack_bytes, u32 ent,
 // locals: np+0=h np+1=idx np+2=entry np+3=cap np+4=stamp(i64) np+5=run(i64)
 static void build_memo_find(KFn *f, u32 off, bool two_keys, int np) {
     int L_h = np, L_idx = np + 1, L_ent = np + 2, L_cap = np + 3,
-        L_stamp = np + 4, L_run = np + 5;
+        L_stamp = np + 4, L_run = np + 5, L_steps = np + 6;
     loc(f, L_h, VT_I32, np); loc(f, L_idx, VT_I32, np);
     loc(f, L_ent, VT_I32, np); loc(f, L_cap, VT_I32, np);
     loc(f, L_stamp, VT_I64, np); loc(f, L_run, VT_I64, np);
+    loc(f, L_steps, VT_I32, np);
     if (two_keys) k_mix2(f, L_h, 0, 1);
     else {
         k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 0x9E3779B1);
@@ -112,6 +113,7 @@ static void build_memo_find(KFn *f, u32 off, bool two_keys, int np) {
     k(f, OP_I32_XOR, 0);
     k(f, OP_LOCAL_GET, L_cap); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
     k(f, OP_I32_AND, 0); k(f, OP_LOCAL_SET, L_idx);
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, L_steps);
     k_v(f, OP_LOOP);
     k_ld(f, off, ES_MBASE);
     k(f, OP_LOCAL_GET, L_idx); k(f, OP_I32_CONST, MEMO_ENT); k(f, OP_I32_MUL, 0);
@@ -141,6 +143,16 @@ static void build_memo_find(KFn *f, u32 off, bool two_keys, int np) {
     } else {          // close IF(a), IF(stamp==run)
         k(f, OP_END, 0); k(f, OP_END, 0);
     }
+    // a saturated table (fill drift can mask the grow trigger)
+    // holds the key nowhere: after cap probes the whole table was
+    // seen — a defined miss, never an endless probe
+    k(f, OP_LOCAL_GET, L_steps); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, L_steps);
+    k(f, OP_LOCAL_GET, L_steps); k(f, OP_LOCAL_GET, L_cap);
+    k(f, OP_I32_GE_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, 0); k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, L_idx); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, L_cap); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
     k(f, OP_I32_AND, 0); k(f, OP_LOCAL_SET, L_idx);
@@ -251,10 +263,11 @@ static void build_memo_grow(KFn *f, u32 off, bool two_keys, u32 alloc) {
 static void build_memo_grey(KFn *f, u32 off, bool two_keys, int np,
                             u32 grow_fn) {
     int L_h = np, L_idx = np + 1, L_ent = np + 2, L_cap = np + 3,
-        L_run = np + 4, L_stamp = np + 5;
+        L_run = np + 4, L_stamp = np + 5, L_steps = np + 7;
     loc(f, L_h, VT_I32, np); loc(f, L_idx, VT_I32, np);
     loc(f, L_ent, VT_I32, np); loc(f, L_cap, VT_I32, np);
     loc(f, L_run, VT_I64, np); loc(f, L_stamp, VT_I64, np);
+    loc(f, L_steps, VT_I32, np);
     u32 color_off = two_keys ? 16 : 12;
     k_ld(f, off, ES_MFILL); k(f, OP_I32_CONST, 2); k(f, OP_I32_MUL, 0);
     k_ld(f, off, ES_MCAP); k(f, OP_I32_GE_S, 0);
@@ -266,12 +279,14 @@ static void build_memo_grey(KFn *f, u32 off, bool two_keys, int np,
         k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 0x9E3779B1);
         k(f, OP_I32_MUL, 0); k(f, OP_LOCAL_SET, L_h);
     }
+    k_v(f, OP_LOOP);   // retry: re-seed the probe after a saturation grow
     k_ld(f, off, ES_MCAP); k(f, OP_LOCAL_SET, L_cap);
     k(f, OP_LOCAL_GET, L_h);
     k(f, OP_LOCAL_GET, L_h); k(f, OP_I32_CONST, 16); k(f, OP_I32_SHR_U, 0);
     k(f, OP_I32_XOR, 0);
     k(f, OP_LOCAL_GET, L_cap); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
     k(f, OP_I32_AND, 0); k(f, OP_LOCAL_SET, L_idx);
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, L_steps);
     k(f, OP_I32_CONST, off + ES_RUN); k(f, OP_I64_LOAD, 0);
     k(f, OP_LOCAL_SET, L_run);
     k_v(f, OP_LOOP);
@@ -308,11 +323,24 @@ static void build_memo_grey(KFn *f, u32 off, bool two_keys, int np,
     k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, L_ent); k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
+    // a saturated table (fill drift can mask the load-factor
+    // trigger) still must hand out a slot: after cap probes every
+    // slot is current-run or grey — grow (which recounts fill and
+    // drops stale) and re-seed the probe
+    k(f, OP_LOCAL_GET, L_steps); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, L_steps);
+    k(f, OP_LOCAL_GET, L_steps); k(f, OP_LOCAL_GET, L_cap);
+    k(f, OP_I32_GE_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_CALL, grow_fn);
+    k(f, OP_BR, 1);   // the retry loop
+    k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, L_idx); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, L_cap); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
     k(f, OP_I32_AND, 0); k(f, OP_LOCAL_SET, L_idx);
     k(f, OP_BR, 0);
-    k(f, OP_END, 0);
+    k(f, OP_END, 0);   // probe loop
+    k(f, OP_END, 0);   // retry loop
     k(f, OP_UNREACHABLE, 0);   // the probe loop only exits by return
 }
 
