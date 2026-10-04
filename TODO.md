@@ -1529,6 +1529,34 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+### 2026-10-04 (session 2 — Phases P/E land; the 2000-line debt mapped)
+
+- **P1.1+P1.2, E1.1, E1.2 landed** (780d399, dd8107f, 3cd0e28) —
+  see their entries above. N1.0 slice 1 landed (8b777a8): the
+  native target tables + linear-scan regalloc + asm fixup infra, 8
+  white-box rows, not yet driver-wired. Gate green with the new
+  plugin leg (2h); selftest 1842/0; suites 140/140.
+- **The 2000-line debt, precisely mapped.** Six files over the law:
+  ir/lower.rho 8212, compiler/lib.rho 5343 (the facade's white-box
+  battery — splittable by suite families), check/lib.rho 3052,
+  boot/src/kernel.c 2690, boot/src/emit.c 2579,
+  backends/wasm/irgen.rho 2380. The lower.rho split is NOT a
+  mechanical carve: the statement/expression/call/closure family is
+  one mutual-recursion knot (~3300 lines), rho module imports
+  refuse cycles (probed: "module cycle through ..."), and the
+  natural break — fn-valued hooks on the Lower struct — needs a
+  hook signature mentioning Lower itself, which is EXACTLY defect
+  66 (self-referential fn-field signatures fault boot's layout
+  walker; guards landed, the layout law rides a later wave). So:
+  the leaf layers (state/scopes/bindings ~717; the ops family
+  ~1378; strings/data ~1473; enums/match ~1310) extract cleanly and
+  SHOULD; the knot waits on defect 66. The F-wave (check/lib.rho →
+  expr.rho) is blocked on the same defect.
+- Probe law for pkg/lsp work: t_ok never aborts (a NULL rfile into
+  t_eq_str segfaults — stdout buffering hides the FAIL line first);
+  probe via stderr. system() returns 256*exit. C string needles
+  with raw UTF-8 bytes die in text pipelines — write \xNN escapes.
+
 ### 2026-10-04 (H2.2 opens — the child build; defects 67-68)
 
 - H2.2's first measurement: the self compiler compiling ITSELF
