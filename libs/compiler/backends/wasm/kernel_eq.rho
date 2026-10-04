@@ -554,10 +554,18 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Const, 1);
   k(mut f, WOp.I32Store, 0);
+  // occupancy, not claims: only a fresh (empty) slot grows the
+  // fill — claiming a stale slot trades occupants, and counting
+  // those pushed the table into spurious grows until the size
+  // arithmetic crossed the i32 ceiling (defect 74's trap)
+  k(mut f, WOp.LocalGet, l_stamp as u64);
+  k(mut f, WOp.I64Eqz, 0);
+  k_v(mut f, WOp.If);
   k_ld(mut f, off, ES_MFILL);
   k(mut f, WOp.I32Const, 1);
   k(mut f, WOp.I32Add, 0);
   k_pop_st(mut f, off, ES_MFILL, np + 6);
+  k_end(mut f);
   k(mut f, WOp.LocalGet, l_ent as u64);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
@@ -965,6 +973,52 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.LocalGet, 8);
   k(mut f, WOp.CallIndirect, eq_step_ty as u64);
   k(mut f, WOp.Br, 0);   // next entry
+  k_end(mut f);
+  k_end(mut f);
+  // an aborted run's grey pairs would sit unclaimable forever
+  // (the grow pass keeps grey for SUSPENDED runs) — walk this
+  // run's stack interval and empty exactly the entries this run
+  // grey-marked: find() only matches stamp==run, so foreign and
+  // already-black entries are untouched, and a normally drained
+  // run has an empty interval (zero cost on the happy path)
+  k_ld(mut f, K_OFF_EQ, ES_SBASE);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 9);
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 9);
+  k_ld(mut f, K_OFF_EQ, ES_SP);
+  k(mut f, WOp.I32GtS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.Call, find_fn as u64);
+  k(mut f, WOp.LocalSet, 11);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Else, 0);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64Store, 0);
+  k_sa(mut f, K_OFF_EQ, ES_MFILL);
+  k_ld(mut f, K_OFF_EQ, ES_MFILL);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.I32Const, EQ_ENT as u64);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 9);
+  k(mut f, WOp.Br, 0);
   k_end(mut f);
   k_end(mut f);
   // restore the outer state (sp adjusts if the region grew)

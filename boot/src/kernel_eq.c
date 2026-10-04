@@ -297,8 +297,15 @@ static void build_memo_grey(KFn *f, u32 off, bool two_keys, int np,
     }
     k(f, OP_LOCAL_GET, L_ent); k(f, OP_I32_CONST, color_off); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_CONST, 1); K_MEM_STORE();
+    // occupancy, not claims: only a fresh (empty) slot grows the
+    // fill — claiming a stale slot trades occupants, and counting
+    // those pushed the table into spurious grows until the size
+    // arithmetic crossed the i32 ceiling (defect 74's trap)
+    k(f, OP_LOCAL_GET, L_stamp); k(f, OP_I64_EQZ, 0);
+    k_v(f, OP_IF);
     k_ld(f, off, ES_MFILL); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
     k_pop_st(f, off, ES_MFILL, np + 6, np);
+    k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, L_ent); k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, L_idx); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
@@ -574,6 +581,35 @@ static void build_eq(KFn *f, KCtx *ctx, u32 scratch_fn, u32 find_fn,
     k(f, OP_LOCAL_GET, 9); k(f, OP_LOCAL_GET, 10); k(f, OP_LOCAL_GET, 8);
     k(f, OP_CALL_INDIRECT, ctx->eq_step_type);
     k(f, OP_BR, 0);   // next entry
+    K_END_BLOCK_LOOP(f);
+    // an aborted run's grey pairs would sit unclaimable forever
+    // (the grow pass keeps grey for SUSPENDED runs) — walk this
+    // run's stack interval and empty exactly the entries this run
+    // grey-marked: find() only matches stamp==run, so foreign and
+    // already-black entries are untouched, and a normally drained
+    // run has an empty interval (zero cost on the happy path)
+    k_ld(f, K_OFF_EQ, ES_SBASE); k(f, OP_LOCAL_GET, 5); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 9);
+    K_BLOCK_LOOP(f);
+    k(f, OP_LOCAL_GET, 9);
+    k_ld(f, K_OFF_EQ, ES_SP);
+    k(f, OP_I32_GT_S, 0);
+    k(f, OP_BR_IF, 1);
+    k(f, OP_LOCAL_GET, 9); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
+    K_MEM_LOAD();
+    k(f, OP_LOCAL_GET, 9); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    K_MEM_LOAD();
+    k(f, OP_CALL, find_fn); k(f, OP_LOCAL_SET, 11);
+    k(f, OP_LOCAL_GET, 11); k(f, OP_I32_EQZ, 0);
+    k_v(f, OP_IF); k(f, OP_ELSE, 0);
+    k(f, OP_LOCAL_GET, 11); k(f, OP_I64_CONST, 0); k(f, OP_I64_STORE, 0);
+    k_sa(f, K_OFF_EQ, ES_MFILL);
+    k_ld(f, K_OFF_EQ, ES_MFILL); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+    K_MEM_STORE();
+    k(f, OP_END, 0);
+    k(f, OP_LOCAL_GET, 9); k(f, OP_I32_CONST, EQ_ENT); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 9);
+    k(f, OP_BR, 0);
     K_END_BLOCK_LOOP(f);
     // restore the outer state (sp adjusts if the region grew)
     k_ld(f, K_OFF_EQ, ES_RESULT); k(f, OP_LOCAL_SET, 12);

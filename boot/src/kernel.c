@@ -143,6 +143,20 @@ static void put_str(u32 off, const char *s) {
     k_state[off + n] = 0;
 }
 
+// The defined OOM tail: the message parks at the panic buffer's
+// tail (1248) as immediate stores — the panic line copy never
+// reaches it ("out of memory", 13 bytes).
+static void k_oom(KFn *f, u32 panic_fn) {
+    static const char oom[] = "out of memory";
+    for (int i = 0; i < 13; i++) {
+        k(f, OP_I32_CONST, 1248 + i);
+        k(f, OP_I32_CONST, (u64)(u8)oom[i]);
+        k(f, OP_I32_STORE8, 0);
+    }
+    k(f, OP_I32_CONST, 1248); k(f, OP_I32_CONST, 13);
+    k(f, OP_CALL, panic_fn); k(f, OP_UNREACHABLE, 0);
+}
+
 // ---- alloc: k_alloc(size) -> ptr -------------------------------------------------------
 //
 // locals: 1 class idx, 2 ptr, 3 need, 4 class size, 5 delta pages
@@ -219,6 +233,17 @@ static void build_alloc(KFn *f, KCtx ctx) {
     k(f, OP_LOCAL_SET, 3);
     k(f, OP_END, 0);
 
+    // a wrapped request (need below the bump pointer) cannot fit
+    // the i32 heap — the defined OOM panic, never a wild write (a
+    // size past 2 GiB goes negative as i32 and used to hand out a
+    // block inside the live heap)
+    k(f, OP_LOCAL_GET, 3);
+    k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k_oom(f, ctx.panic);
+    k(f, OP_END, 0);
+
     // if need > end: grow by ceil((need-end)/65536) pages; -1 -> panic
     k(f, OP_LOCAL_GET, 3);
     k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
@@ -232,19 +257,7 @@ static void build_alloc(KFn *f, KCtx ctx) {
     k(f, OP_MEMORY_GROW, 0);
     k(f, OP_I32_CONST, 0); k(f, OP_I32_LT_S, 0);
     k_v(f, OP_IF);
-    // the OOM message parks at the panic buffer's tail (1248):
-    // immediate stores — the panic line copy never reaches it
-    // ("out of memory", 13 bytes)
-    {
-        static const char oom[] = "out of memory";
-        for (int i = 0; i < 13; i++) {
-            k(f, OP_I32_CONST, 1248 + i);
-            k(f, OP_I32_CONST, (u64)(u8)oom[i]);
-            k(f, OP_I32_STORE8, 0);
-        }
-    }
-    k(f, OP_I32_CONST, 1248); k(f, OP_I32_CONST, 13);
-    k(f, OP_CALL, ctx.panic); k(f, OP_UNREACHABLE, 0);
+    k_oom(f, ctx.panic);
     k(f, OP_END, 0);
     k(f, OP_I32_CONST, K_OFF_END);
     k(f, OP_MEMORY_SIZE, 0); k(f, OP_I32_CONST, 16); k(f, OP_I32_SHL, 0);

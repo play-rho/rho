@@ -673,6 +673,11 @@ static u64 pop(Exe *x) {
     return x->vs.vals[--x->vs.top];
 }
 
+// the load/store bounds checks park the faulting address here just
+// before trapping (diagnostics; one interpreter per process)
+static u64 g_oob_addr;
+static bool g_oob_hit;
+
 static void trap(Exe *x, const char *why) {
     if (!x->trapped) {
         x->trapped = true;
@@ -681,10 +686,35 @@ static void trap(Exe *x, const char *why) {
             diag_err(SPAN_NONE,
                      "wasm trap: %s [fn #%u pc %zu depth %u mem %zu pages]",
                      why, f->func, f->pc, x->nframes, x->mem_pages);
+            // diagnostics only: the faulting address when the trap is
+            // an OOB access, then the call path that reached it,
+            // topmost frame first (fn # -> WFunc.name, in-process
+            // modules carry every display name from emit)
+            if (g_oob_hit)
+                fprintf(stderr, "[oob addr 0x%llx mem end 0x%llx]\n",
+                        (unsigned long long)g_oob_addr,
+                        (unsigned long long)x->mem_pages * 65536ULL);
+            usize nimp = ALEN(x->m->imports);
+            u32 show = x->nframes < 24 ? x->nframes : 24;
+            for (u32 i = 0; i < show; i++) {
+                Frame *fr = &x->frames[x->nframes - 1 - i];
+                const char *nm = fr->func >= nimp
+                    ? x->m->funcs[fr->func - nimp].name : NULL;
+                fprintf(stderr, "  bt[%u] fn #%u pc %zu %s\n",
+                        i, fr->func, fr->pc, nm ? nm : "?");
+            }
         } else {
             diag_err(SPAN_NONE, "wasm trap: %s", why);
         }
     }
+}
+
+// the load/store bounds checks park the faulting address here just
+// before trapping (diagnostics; one interpreter per process)
+static void trap_oob(Exe *x, u64 a) {
+    g_oob_addr = a;
+    g_oob_hit = true;
+    trap(x, "out of bounds memory access");
 }
 
 // capture mode (the test runner): fds 1 and 2 append into growable
@@ -865,6 +895,33 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
 
 static int trace_on = -1;
 
+// the shared branch dispatch: unwind to the label's stack height,
+// carry the arity-wide result row, jump. br_table dispatches
+// through it WITHOUT touching the decoded instruction cache —
+// re-entering the site with a different index must re-select the
+// target (the old in-place BR swap froze the first choice)
+static bool do_br(Exe *x, u32 depth) {
+    Frame *f = &x->frames[x->nframes - 1];
+    if (depth >= f->nlabels) return false;   // out of the fn body: return
+    usize li = f->nlabels - 1 - depth;
+    u32 arity = f->labels[li].arity;
+    // the branch's carried values may be an aggregate row of
+    // any width (an enum's uniform slot row) — keep is sized
+    // to the arity, never capped
+    u64 *keep = arity > 8
+                ? arena_alloc(g_ar, sizeof(u64) * arity, 8)
+                : NULL;
+    u64 inline_keep[8];
+    if (!keep) keep = inline_keep;
+    for (u32 k = 0; k < arity; k++)
+        keep[k] = x->vs.vals[x->vs.top - arity + k];
+    x->vs.top = f->base + f->labels[li].height;
+    for (u32 k = 0; k < arity; k++) push(x, keep[k]);
+    f->pc = f->labels[li].pc;
+    f->nlabels = li;   // the target re-opens itself (loop instr)
+    return true;
+}
+
 static bool step(Exe *x) {
     Frame *f = &x->frames[x->nframes - 1];
     WInstr *in = &f->code[f->pc++];
@@ -923,25 +980,7 @@ static bool step(Exe *x) {
             if (!cond) return true;
         }
         if (in->t1 == UINT32_MAX) return false;   // branch = return
-        u32 depth = (u32)in->imm;
-        if (depth >= f->nlabels) return false;
-        usize li = f->nlabels - 1 - depth;
-        u32 arity = f->labels[li].arity;
-        // the branch's carried values may be an aggregate row of
-        // any width (an enum's uniform slot row) — keep is sized
-        // to the arity, never capped
-        u64 *keep = arity > 8
-                    ? arena_alloc(g_ar, sizeof(u64) * arity, 8)
-                    : NULL;
-        u64 inline_keep[8];
-        if (!keep) keep = inline_keep;
-        for (u32 k = 0; k < arity; k++)
-            keep[k] = x->vs.vals[x->vs.top - arity + k];
-        x->vs.top = f->base + f->labels[li].height;
-        for (u32 k = 0; k < arity; k++) push(x, keep[k]);
-        f->pc = f->labels[li].pc;
-        f->nlabels = li;   // the target re-opens itself (loop instr)
-        return true;
+        return do_br(x, (u32)in->imm);
     }
     case OP_RETURN:
         return false;
@@ -1079,13 +1118,13 @@ static bool step(Exe *x) {
     }
     case OP_I32_LOAD8_U: {
         a = pop(x);
-        if (a >= x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a >= x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         push(x, x->mem[a]);
         return true;
     }
     case OP_I32_LOAD16_S: {
         a = pop(x);
-        if (a + 2 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 2 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u16 v;
         memcpy(&v, x->mem + a, 2);
         push(x, (u64)(i64)(i16)v);
@@ -1093,7 +1132,7 @@ static bool step(Exe *x) {
     }
     case OP_I32_LOAD16_U: {
         a = pop(x);
-        if (a + 2 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 2 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u16 v;
         memcpy(&v, x->mem + a, 2);
         push(x, v);
@@ -1101,7 +1140,7 @@ static bool step(Exe *x) {
     }
     case OP_I32_LOAD: {
         a = pop(x);
-        if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u32 v = 0;
         for (int k = 0; k < 4; k++) v |= (u32)x->mem[a + k] << (8 * k);
         push(x, v);
@@ -1109,7 +1148,7 @@ static bool step(Exe *x) {
     }
     case OP_I64_LOAD: {
         a = pop(x);
-        if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 8 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u64 v = 0;
         for (int k = 0; k < 8; k++) v |= (u64)x->mem[a + k] << (8 * k);
         push(x, v);
@@ -1117,7 +1156,7 @@ static bool step(Exe *x) {
     }
     case OP_F32_LOAD: {
         a = pop(x);
-        if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u32 v = 0;
         for (int k = 0; k < 4; k++) v |= (u32)x->mem[a + k] << (8 * k);
         push(x, v);
@@ -1125,7 +1164,7 @@ static bool step(Exe *x) {
     }
     case OP_F64_LOAD: {
         a = pop(x);
-        if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 8 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u64 v = 0;
         for (int k = 0; k < 8; k++) v |= (u64)x->mem[a + k] << (8 * k);
         push(x, v);
@@ -1134,35 +1173,35 @@ static bool step(Exe *x) {
     case OP_I32_STORE8: {
         u64 v = pop(x) & 0xFF;
         a = pop(x);
-        if (a >= x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a >= x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         x->mem[a] = (u8)v;
         return true;
     }
     case OP_I32_STORE16: {
         u64 v = pop(x) & 0xFFFF;
         a = pop(x);
-        if (a + 2 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 2 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 2);
         return true;
     }
     case OP_I32_STORE: {
         u64 v = pop(x) & 0xFFFFFFFF;
         a = pop(x);
-        if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 4);
         return true;
     }
     case OP_F32_STORE: {
         u64 v = pop(x);
         a = pop(x);
-        if (a + 4 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 4);
         return true;
     }
     case OP_I64_STORE: case OP_F64_STORE: {
         u64 v = pop(x);
         a = pop(x);
-        if (a + 8 > x->mem_pages * 65536ULL) { trap(x, "out of bounds memory access"); return false; }
+        if (a + 8 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 8);
         return true;
     }
@@ -1390,14 +1429,9 @@ static bool step(Exe *x) {
         u64 v = pop(x);
         u64 count = in->imm;
         u64 which = v < count ? v : count;
-        u32 target = in->targets[which];
-        // dispatch through the branch law without mutating code
-        f->pc--;
-        WInstr br = *in;
-        br.op = OP_BR;
-        br.imm = target;
-        *in = br;   // swap in place: BR is terminal for this execution
-        return step(x);
+        // dispatch through the shared branch law; a target depth out
+        // of the label stack is a return, which do_br reports itself
+        return do_br(x, in->targets[which]);
     }
     default:
         trap(x, "unimplemented opcode");
