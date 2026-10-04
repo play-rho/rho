@@ -187,10 +187,6 @@ int drv_fmt(const Cli *c) {
     if (!pf->ok) return 2;
     char *out = fmt_parsed_file(pf, norm);
     if (!out) return 1;
-    {
-        FILE *dbg = fopen("/tmp/fmt-immediate.txt", "w");
-        if (dbg) { fputs(out, dbg); fclose(dbg); }
-    }
     // the fixpoint law: fmt(fmt(x)) == fmt(x) — verify once here so
     // a violation is a hard error, never a shipped format
     ParsedFile *pf2 = parse_file(path, out);
