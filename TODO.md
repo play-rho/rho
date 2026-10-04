@@ -1124,12 +1124,18 @@ Two 0.2.0 laws up front:
       lowering, the first compile path that builds user programs
       over the kernel; sprint_bits/sprint_f64_fix defer to their
       format-era consumers (H1.18)]
-- [ ] **H1.13** `ir` core: op set, **SSA via block parameters**
+- [x] **H1.13** `ir` core: op set, **SSA via block parameters**
       (structured control flow lowers directly; no phi/dominance
       machinery), virtual registers, deterministic text printer with
       goldens. Lowering from checked AST decides rc insertion, defer
       LIFO, match lowering, closure boxes, monomorphization — here,
-      once.
+      once. [landed with the H1.14–H1.20 waves, marking rides this
+      commit: ir/model.rho (the op set, block-param SSA, typed
+      vregs), ir/print.rho (the deterministic text printer; the
+      driver's --dump-ir/--dump-ir-after=<pass> verbs with the
+      white-box golden block in libs/compiler/lib.rho), ir/lower.rho
+      (the one lowering door: the rc counting law, defer LIFO,
+      match, closure boxes, the monomorphization registry)]
 - [x] **H1.14** `ir/passes`: pipeline framework + constant folding
       (under the pass-envelope law) + TCO as an IR pass (boot's
       scope) + concat-chain flattening as a named pass (envelope-law
@@ -1531,6 +1537,19 @@ Two 0.2.0 laws up front:
   block_new's default Term.Unreachable. tests/lang/
   loop_exit_test.rho pins the no-break loop returning a 3-lane
   enum row + the with-break exit; suites 139/139.
+- Defect 73 (FIXED, the ring's first leg): self-built artifacts
+  exported main but NEVER _start — under wasmtime (the command
+  protocol) they ran NOTHING: hello exited 0 with empty stdout
+  while boot's byte-identical-output leg went green under its own
+  interpreter, which calls main by name. Every prior self
+  differential ran INTERPRETED; ring.sh's mirror leg is the first
+  to execute a self artifact under real wasmtime, and it found the
+  missing entry in seconds. gen_module_g now appends boot's wrapper
+  verbatim (call the root main; a unit main parks a 0; a main-less
+  artifact exits 0; proc_exit is import 1; then the never-reached
+  unreachable; a value-returning main on a non-i32 lane refuses).
+  The main export STAYS (the interpreter's entry name). The self
+  canary refreshed in-commit (a deliberate emission change).
 
 ### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
 

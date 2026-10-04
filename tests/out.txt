@@ -94,6 +94,7 @@ ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/labels_test.rho
 ok   file:tests/lang/literals_test.rho
+ok   file:tests/lang/loop_exit_edge_test.rho
 ok   file:tests/lang/loop_exit_test.rho
 ok   file:tests/lang/match_test.rho
 ok   file:tests/lang/mut_test.rho
@@ -137,4 +138,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-139/139 passed
+140/140 passed

@@ -49,7 +49,10 @@ cmp -s "$WORK/boot-hello.out" "$WORK/mirror-hello.out" \
 CHILD=libs/compiler/zz_selfcli.wasm
 if [ "$SKIP_CHILD" = 0 ]; then
     rm -f "$CHILD"
-    cap 2700 env RHO_FUEL=17592186044416 ./build/rho-self build \
+    # measured 2026-10-04: the child (the WHOLE compiler through the
+    # interpreter) outruns the old 2700s cap well before the fuel —
+    # the cap kills wed, not patience
+    cap 7200 env RHO_FUEL=17592186044416 ./build/rho-self build \
         libs/compiler/zz_selfcli.rho -g \
         || fail "child build (the self compiler compiling itself)"
 fi

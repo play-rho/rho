@@ -1,0 +1,81 @@
+// spec: spec §17 — the definite-exit law's loop arm: a loop with no
+// break never continues, so trailing statements are dead code (the
+// checker proves it; the lowering must keep the exit dead — defect
+// 72's family). Pinned edges: dead statements AFTER the loop, a
+// labeled break to an outer loop from inside an inner no-break
+// loop (the inner exit stays dead, the outer's stays live), the
+// no-break loop as an if arm (the join rides the else), and a
+// while whose body may return (its exit stays alive through the
+// cond-false edge).
+// exit: 0
+// out: 7
+// out: small
+// out: 6
+// out: 7
+// out: 102
+pub enum R2 { Ok2(i32), Err2(string) }
+
+fn dead_tail(n: i32) -> R2 {
+  loop {
+    if n > 5 {
+      return R2.Ok2(n);
+    }
+    return R2.Err2("small");
+  }
+  // dead: the loop never continues (checker-proved unreachable,
+  // but still type-checked — and still never lowered to a body)
+  printf("unreachable\n");
+  return R2.Err2("dead");
+}
+
+fn labeled(n: i32) -> i32 {
+  let mut acc = 0;
+  outer: loop {
+    inner: loop {
+      acc = acc + 1;
+      if acc > n {
+        break outer;
+      }
+    }
+  }
+  return acc + 2;
+}
+
+fn in_if(n: i32) -> i32 {
+  let mut r = 0;
+  if n == 1 {
+    loop {
+      r = 5;
+      return r + 2;
+    }
+  } else {
+    r = 4;
+  }
+  return r + 8;
+}
+
+fn while_ret(n: i32) -> i32 {
+  let mut i = 0;
+  while i < n {
+    if i == 3 {
+      return i * 3;
+    }
+    i = i + 1;
+  }
+  return i + 100;
+}
+
+fn main() -> i32 {
+  match dead_tail(7) {
+    R2.Ok2(v) => { printf("{}\n", v); },
+    R2.Err2(e) => { printf("{}\n", e); },
+  }
+  match dead_tail(1) {
+    R2.Ok2(v2) => { printf("{}\n", v2); },
+    R2.Err2(e2) => { printf("{}\n", e2); },
+  }
+  printf("{}\n", labeled(3));
+  printf("{}\n", in_if(1));
+  printf("{}\n", while_ret(2));
+  return 0;
+}
