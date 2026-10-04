@@ -7075,6 +7075,19 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     return Val.I64(0);
   }
   let pt = lay.variant_payload_ty(ov, 0);
+  // a pair payload (string / []T) parks (ptr, len) as TWO row
+  // slots — the success path must copy BOTH into a Buf2 row, or
+  // the len lane dies at the `?` and the next call pushes half a
+  // pair (defect 76: rd_new(take(...)?) fed one lane to a two-lane
+  // param; boot's `?` pair law, B7.2)
+  if is_buf_ty(pt) {
+    let mut pair_lanes = Vec[u32] { buf: [], n: 0 };
+    pair_lanes.push(lane_k(IrTy.I32));
+    pair_lanes.push(lane_k(IrTy.I32));
+    let pbase = lw.f.vregs_typed(IrTy.Buf2, pair_lanes);
+    copy_row(mut lw, sbase, el.lanes, 1, pbase, pair_lanes, 0, 2);
+    return Val.Reg(pbase);
+  }
   match elay_of_ty(lw.ck, lw.ls, mut lw.es, pt) {
     Result.Ok(Option.Some(pe)) => {
       let pbase = lw.f.vregs_row(pe.lanes);
