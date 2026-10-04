@@ -451,6 +451,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
     }
   }
   // export the root main as "main" (the runner's entry name)
+  let mut main_idx2 = -1;
+  let mut main_void = true;
+  let mut main_bad = false;
   let mut mi = 0;
   while mi < funcs.len() {
     let f = funcs.get(mi).get();
@@ -461,9 +464,49 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
       };
       let e = WExport { kind: ExpKind.Func, name: "main", idx: idx2 };
       g.m.exports.push(e);
+      main_idx2 = idx2;
+      main_void = f.ret_void;
+      // _start feeds proc_exit an i32: a value-returning main must
+      // ride the i32 lane (boot's "emit: main returns a non-i32")
+      if !f.ret_void {
+        if lane_of(f.ret) != ValT.I32 {
+          main_bad = true;
+        }
+      }
     }
     mi = mi + 1;
   }
+  if main_bad {
+    return Result.Err("irgen: main returns a non-i32");
+  }
+  // _start (the artifact shape, spec §7 — boot's wrapper, byte-law:
+  // call main, feed proc_exit (import 1) its i32 — a unit main
+  // parks a 0 first, a main-less artifact exits 0 at once; then the
+  // never-reached unreachable). wasmtime's command protocol enters
+  // here; the interpreter keeps calling "main" by name.
+  {
+    let mut sc = Vec[WInstr] { buf: [], n: 0 };
+    if main_idx2 >= 0 {
+      sc.push(instr(WOp.Call, main_idx2 as u64));
+      if main_void {
+        sc.push(instr(WOp.I32Const, 0));
+      }
+    } else {
+      sc.push(instr(WOp.I32Const, 0));
+    }
+    sc.push(instr(WOp.Call, 1));
+    sc.push(instr(WOp.Unreachable, 0));
+    sc.push(instr(WOp.End, 0));
+    let sps = Vec[ValT] { buf: [], n: 0 };
+    let srs = Vec[ValT] { buf: [], n: 0 };
+    g.m.types.push(WType { params: sps, results: srs });
+    let sidx = g.m.imports.len() + g.m.funcs.len();
+    g.m.funcs.push(WFunc { tyidx: g.m.types.len() - 1,
+                           locals: Vec[ValT] { buf: [], n: 0 },
+                           code: sc, name: "_start", pub_name: false });
+    g.m.exports.push(WExport { kind: ExpKind.Func, name: "_start",
+                               idx: sidx });
+  };
   // the test wrappers ride their own exports (H1.22): the runner
   // instantiates each fresh — per-case isolation without a fork
   let mut ti = 0;
