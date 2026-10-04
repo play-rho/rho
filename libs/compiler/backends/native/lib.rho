@@ -1,0 +1,610 @@
+// compiler.backends.native — N1.0, the shared native machinery:
+// target descriptors with the ABI tables AS DATA (win64's row is
+// data here from day one, per the H1.1 law), the linear-scan
+// register allocator, and the asm emission infra (a byte builder
+// with labels and pc-relative fixups). No instruction selection
+// and no object-file writer yet — those are the per-target slices
+// (N1.x); everything here is deterministic and target-parameterized.
+//
+// Strictly 0.1.0 rho. Not yet wired into the driver's backend
+// selection — the package stands alone until codegen rides.
+
+use std.collections.Vec;
+
+// ---- the register file ------------------------------------------------------
+//
+// One row per machine register, in a canonical deterministic order
+// (the allocation priority IS this order). `reserved` registers
+// never allocate (the platform register, the frame pointer, the
+// link register where the ABI keeps it reserved).
+
+pub struct Reg {
+  name: string,
+  fpr: bool,          // true = float/vector class
+  callee_saved: bool,
+  reserved: bool,
+}
+
+fn reg(name: string) -> Reg {
+  return Reg { name: name, fpr: false, callee_saved: false, reserved: false };
+}
+
+fn reg_cs(name: string) -> Reg {
+  return Reg { name: name, fpr: false, callee_saved: true, reserved: false };
+}
+
+fn reg_res(name: string) -> Reg {
+  return Reg { name: name, fpr: false, callee_saved: false, reserved: true };
+}
+
+fn freg(name: string) -> Reg {
+  return Reg { name: name, fpr: true, callee_saved: false, reserved: false };
+}
+
+fn freg_cs(name: string) -> Reg {
+  return Reg { name: name, fpr: true, callee_saved: true, reserved: false };
+}
+
+// ---- the ABI table ------------------------------------------------------------
+//
+// Everything a calling convention needs, as data: the integer and
+// float argument registers in order ("" pads the tail), the return
+// registers, the callee-saved set, stack alignment, and the shadow
+// space (win64's 32 caller-reserved bytes; 0 everywhere else).
+
+pub struct Abi {
+  name: string,
+  arg_regs: []string,
+  farg_regs: []string,
+  ret_reg: string,
+  fret_reg: string,
+  callee_saved: []string,
+  stack_align: i32,
+  shadow_space: i32,
+}
+
+// ---- the target -----------------------------------------------------------------
+
+pub struct Target {
+  name: string,        // "darwin-arm64", "linux-amd64", ...
+  arch: string,        // "arm64" | "amd64"
+  os: string,          // "darwin" | "linux" | "windows"
+  abi: Abi,
+  regs: Vec[Reg],
+  ptr_bits: i32,
+}
+
+fn arm64_regs() -> Vec[Reg] {
+  // x18 is the platform register (reserved); x29 the frame pointer,
+  // x30 the link register — both reserved for the frame policy.
+  // v8..v15 are callee-saved (the low d8..d15 halves).
+  let mut rs = Vec[Reg] { buf: [], n: 0 };
+  let mut i = 0;
+  while i <= 30 {
+    let nm = format("x{}", i);
+    if i == 18 || i == 29 || i == 30 {
+      rs.push(reg_res(nm));
+    } else {
+      if i >= 19 {
+        rs.push(reg_cs(nm));
+      } else {
+        rs.push(reg(nm));
+      }
+    }
+    i = i + 1;
+  }
+  i = 0;
+  while i <= 31 {
+    let nm = format("v{}", i);
+    if i >= 8 && i <= 15 {
+      rs.push(freg_cs(nm));
+    } else {
+      rs.push(freg(nm));
+    }
+    i = i + 1;
+  }
+  return rs;
+}
+
+fn push4(mut names: Vec[string], a: string, b: string, c: string, d: string) {
+  names.push(a);
+  names.push(b);
+  names.push(c);
+  names.push(d);
+}
+
+fn push8(mut names: Vec[string], a: string, b: string, c: string, d: string,
+         e: string, f: string, g: string, h: string) {
+  names.push(a);
+  names.push(b);
+  names.push(c);
+  names.push(d);
+  names.push(e);
+  names.push(f);
+  names.push(g);
+  names.push(h);
+}
+
+fn abi_arm64() -> Abi {
+  let mut args = Vec[string] { buf: [], n: 0 };
+  push8(mut args, "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
+  let mut fargs = Vec[string] { buf: [], n: 0 };
+  push8(mut fargs, "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7");
+  let mut cs = Vec[string] { buf: [], n: 0 };
+  push8(mut cs, "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26");
+  return Abi {
+    name: "aapcs64",
+    arg_regs: args.items(),
+    farg_regs: fargs.items(),
+    ret_reg: "x0",
+    fret_reg: "v0",
+    callee_saved: cs.items(),
+    stack_align: 16,
+    shadow_space: 0,
+  };
+}
+
+fn amd64_regs() -> Vec[Reg] {
+  // canonical order: caller-saved temps first, then callee-saved,
+  // with rbp/rsp reserved. xmm0..xmm15 all caller-saved.
+  let mut rs = Vec[Reg] { buf: [], n: 0 };
+  rs.push(reg("rax"));
+  rs.push(reg("rcx"));
+  rs.push(reg("rdx"));
+  rs.push(reg("rsi"));
+  rs.push(reg("rdi"));
+  rs.push(reg("r8"));
+  rs.push(reg("r9"));
+  rs.push(reg("r10"));
+  rs.push(reg("r11"));
+  rs.push(reg_cs("rbx"));
+  rs.push(reg_res("rbp"));
+  rs.push(reg_cs("r12"));
+  rs.push(reg_cs("r13"));
+  rs.push(reg_cs("r14"));
+  rs.push(reg_cs("r15"));
+  rs.push(reg_res("rsp"));
+  let mut i = 0;
+  while i <= 15 {
+    rs.push(freg(format("xmm{}", i)));
+    i = i + 1;
+  }
+  return rs;
+}
+
+fn abi_sysv() -> Abi {
+  let mut args = Vec[string] { buf: [], n: 0 };
+  push8(mut args, "rdi", "rsi", "rdx", "rcx", "r8", "r9", "", "");
+  let mut fargs = Vec[string] { buf: [], n: 0 };
+  push8(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3",
+        "xmm4", "xmm5", "xmm6", "xmm7");
+  let mut cs = Vec[string] { buf: [], n: 0 };
+  push4(mut cs, "rbx", "r12", "r13", "r14");
+  return Abi {
+    name: "sysv",
+    arg_regs: args.items(),
+    farg_regs: fargs.items(),
+    ret_reg: "rax",
+    fret_reg: "xmm0",
+    callee_saved: cs.items(),
+    stack_align: 16,
+    shadow_space: 0,
+  };
+}
+
+fn abi_win64() -> Abi {
+  // the structurally different row — here as data per the H1.1 law
+  let mut args = Vec[string] { buf: [], n: 0 };
+  push8(mut args, "rcx", "rdx", "r8", "r9", "", "", "", "");
+  let mut fargs = Vec[string] { buf: [], n: 0 };
+  push4(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3");
+  let mut cs = Vec[string] { buf: [], n: 0 };
+  push4(mut cs, "rbx", "r12", "r13", "r14");
+  return Abi {
+    name: "win64",
+    arg_regs: args.items(),
+    farg_regs: fargs.items(),
+    ret_reg: "rax",
+    fret_reg: "xmm0",
+    callee_saved: cs.items(),
+    stack_align: 16,
+    shadow_space: 32,
+  };
+}
+
+pub fn target_arm64_darwin() -> Target {
+  return Target { name: "darwin-arm64", arch: "arm64", os: "darwin",
+                  abi: abi_arm64(), regs: arm64_regs(), ptr_bits: 64 };
+}
+
+pub fn target_arm64_linux() -> Target {
+  // the matrix combination: the same machine row, another OS
+  return Target { name: "linux-arm64", arch: "arm64", os: "linux",
+                  abi: abi_arm64(), regs: arm64_regs(), ptr_bits: 64 };
+}
+
+pub fn target_amd64_linux() -> Target {
+  return Target { name: "linux-amd64", arch: "amd64", os: "linux",
+                  abi: abi_sysv(), regs: amd64_regs(), ptr_bits: 64 };
+}
+
+pub fn target_amd64_windows() -> Target {
+  return Target { name: "windows-amd64", arch: "amd64", os: "windows",
+                  abi: abi_win64(), regs: amd64_regs(), ptr_bits: 64 };
+}
+
+// ---- the linear-scan register allocator ------------------------------------------
+//
+// Poletto&Sarkar over live intervals. Deterministic by construction:
+// intervals sorted by (start, vreg); the active list keyed by
+// (end, vreg); allocation takes the first free register of the
+// class in the target's canonical order; under pressure the
+// interval with the FURTHEST end spills (the current one too when
+// it is the furthest).
+
+pub const CLS_GPR: i32 = 0;
+pub const CLS_FPR: i32 = 1;
+
+pub struct Interval {
+  vreg: i32,
+  cls: i32,     // CLS_GPR | CLS_FPR
+  start: i32,
+  end: i32,
+}
+
+pub struct Assign {
+  vreg: i32,
+  reg: string,   // "" when spilled
+  spill: bool,
+  slot: i32,     // spill slot ordinal, -1 when in a register
+}
+
+fn iv_less(a: Interval, b: Interval) -> bool {
+  if a.start != b.start {
+    return a.start < b.start;
+  }
+  return a.vreg < b.vreg;
+}
+
+fn sort_intervals(ivs: []Interval) -> []Interval {
+  // insertion sort: per-fn interval counts are small and the order
+  // must be stable-deterministic anyway
+  let mut out = make([]Interval, len(ivs) as i32, ivs[0]);
+  let mut i = 0;
+  while i < len(ivs) as i32 {
+    out[i] = ivs[i];
+    i = i + 1;
+  }
+  let mut q = 1;
+  while q < len(out) as i32 {
+    let cur = out[q];
+    let mut j = q;
+    while j > 0 && iv_less(cur, out[j - 1]) {
+      out[j] = out[j - 1];
+      j = j - 1;
+    }
+    out[j] = cur;
+    q = q + 1;
+  }
+  return out;
+}
+
+fn reg_of(target: Target, idx: i32) -> Reg {
+  return target.regs.get(idx).get();
+}
+
+pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
+  let sorted = sort_intervals(ivs);
+  let nregs = target.regs.len();
+  let mut free = make([]bool, nregs, true);
+  // the active set: register index + end + vreg, ordered by end
+  let mut act_idx = make([]i32, nregs, -1);
+  let mut act_end = make([]i32, nregs, -1);
+  let mut act_vreg = make([]i32, nregs, -1);
+  let mut act_n = 0;
+  // assignments keyed by the SORTED order first
+  let mut out = make([]Assign, len(sorted) as i32,
+                   Assign { vreg: 0, reg: "", spill: false, slot: -1 });
+  let mut nspills = 0;
+
+  let mut si = 0;
+  while si < len(sorted) as i32 {
+    let iv = sorted[si];
+    // expire: release actives whose end < iv.start (in end order)
+    let mut k = 0;
+    while k < act_n {
+      if act_end[k] < iv.start {
+        free[act_idx[k]] = true;
+        let mut j = k;
+        while j + 1 < act_n {
+          act_idx[j] = act_idx[j + 1];
+          act_end[j] = act_end[j + 1];
+          act_vreg[j] = act_vreg[j + 1];
+          j = j + 1;
+        }
+        act_n = act_n - 1;
+      } else {
+        k = k + 1;
+      }
+    }
+
+    // the first free register of the right class in canonical order
+    let mut pick = -1;
+    let mut r = 0;
+    while r < nregs {
+      let reg_row = reg_of(target, r);
+      if free[r] && !reg_row.reserved
+          && reg_row.fpr == (iv.cls == CLS_FPR) {
+        pick = r;
+        break;
+      }
+      r = r + 1;
+    }
+
+    if pick >= 0 {
+      free[pick] = false;
+      act_idx[act_n] = pick;
+      act_end[act_n] = iv.end;
+      act_vreg[act_n] = iv.vreg;
+      act_n = act_n + 1;
+      out[si] = Assign { vreg: iv.vreg, reg: reg_of(target, pick).name,
+                         spill: false, slot: -1 };
+    } else {
+      // pressure: spill the active (or current) with the furthest end
+      let mut worst = -1;
+      let mut worst_end = iv.end;
+      let mut k = 0;
+      while k < act_n {
+        if act_end[k] > worst_end {
+          worst_end = act_end[k];
+          worst = k;
+        }
+        k = k + 1;
+      }
+      if worst < 0 {
+        // the current interval itself ends furthest: it spills
+        out[si] = Assign { vreg: iv.vreg, reg: "", spill: true,
+                           slot: nspills };
+        nspills = nspills + 1;
+      } else {
+        // the furthest active spills; the current takes its register
+        let mut vr = 0;
+        while vr < si {
+          if out[vr].vreg == act_vreg[worst] && !out[vr].spill {
+            break;
+          }
+          vr = vr + 1;
+        }
+        if vr < si {
+          out[vr] = Assign { vreg: out[vr].vreg, reg: "", spill: true,
+                             slot: nspills };
+          nspills = nspills + 1;
+        }
+        out[si] = Assign { vreg: iv.vreg, reg: reg_of(target, act_idx[worst]).name,
+                           spill: false, slot: -1 };
+        act_end[worst] = iv.end;
+        act_vreg[worst] = iv.vreg;
+      }
+    }
+    si = si + 1;
+  }
+
+  // re-key rows to the INPUT order for a stable result contract
+  let mut res = make([]Assign, len(ivs) as i32,
+                   Assign { vreg: 0, reg: "", spill: false, slot: -1 });
+  let mut qi = 0;
+  while qi < len(ivs) as i32 {
+    let mut sj = 0;
+    while sj < len(sorted) as i32 {
+      if sorted[sj].vreg == ivs[qi].vreg {
+        res[qi] = out[sj];
+        break;
+      }
+      sj = sj + 1;
+    }
+    qi = qi + 1;
+  }
+  return res;
+}
+
+// ---- the asm emission infra ---------------------------------------------------
+//
+// A deterministic byte builder with named offsets and pc-relative
+// fixups: label() stamps the current offset; rel32() reserves four
+// bytes and records the fixup; finish() patches every fixup against
+// its label's offset (the displacement is label - (at + 4) + addend,
+// the standard rel32 form; per-arch relocation math is the target
+// slices' own layering over this).
+
+pub struct Fixup {
+  at: i32,
+  label: string,
+  addend: i32,
+}
+
+pub struct Asm {
+  bytes: Vec[u8],
+  labels: Vec[string],
+  offsets: Vec[i32],
+  fixups: Vec[Fixup],
+}
+
+pub fn Asm.new() -> Asm {
+  return Asm {
+    bytes: Vec[u8] { buf: [], n: 0 },
+    labels: Vec[string] { buf: [], n: 0 },
+    offsets: Vec[i32] { buf: [], n: 0 },
+    fixups: Vec[Fixup] { buf: [], n: 0 },
+  };
+}
+
+pub fn Asm.emit8(mut self, b: u8) {
+  self.bytes.push(b);
+}
+
+pub fn Asm.emit32le(mut self, v: u32) {
+  self.bytes.push((v & 255) as u8);
+  self.bytes.push((v >> 8 & 255) as u8);
+  self.bytes.push((v >> 16 & 255) as u8);
+  self.bytes.push((v >> 24 & 255) as u8);
+}
+
+pub fn Asm.pos(self) -> i32 {
+  return self.bytes.len();
+}
+
+pub fn Asm.label(mut self, name: string) {
+  self.labels.push(name);
+  self.offsets.push(self.bytes.len());
+}
+
+pub fn Asm.rel32(mut self, label: string, addend: i32) {
+  let at = self.bytes.len();
+  self.fixups.push(Fixup { at: at, label: label, addend: addend });
+  self.emit32le(0);
+}
+
+pub fn Asm.label_offset(self, name: string) -> Option[i32] {
+  let mut i = 0;
+  while i < self.labels.len() {
+    if self.labels.get(i).get() == name {
+      return Option.Some(self.offsets.get(i).get());
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+
+pub fn Asm.finish(mut self) -> Result[[]u8, string] {
+  let mut fi = 0;
+  while fi < self.fixups.len() {
+    let fx = self.fixups.get(fi).get();
+    match self.label_offset(fx.label) {
+      Option.None => {
+        return Result.Err("asm: unknown label '" + fx.label + "'");
+      },
+      Option.Some(off) => {
+        let disp = off - (fx.at + 4) + fx.addend;
+        self.bytes.buf[fx.at] = (disp & 255) as u8;
+        self.bytes.buf[fx.at + 1] = (disp >> 8 & 255) as u8;
+        self.bytes.buf[fx.at + 2] = (disp >> 16 & 255) as u8;
+        self.bytes.buf[fx.at + 3] = (disp >> 24 & 255) as u8;
+      },
+    }
+    fi = fi + 1;
+  }
+  return Result.Ok(self.bytes.items());
+}
+
+// ---- tests ---------------------------------------------------------------------
+
+test "native: the arm64 target table is the canonical law" {
+  let t = target_arm64_darwin();
+  assert(t.abi.name == "aapcs64");
+  assert(t.abi.arg_regs[0] == "x0" && t.abi.arg_regs[7] == "x7");
+  assert(t.abi.ret_reg == "x0");
+  assert(t.abi.shadow_space == 0);
+  assert(t.abi.stack_align == 16);
+  assert(t.regs.len() == 63);   // x0..x30 + v0..v31
+  assert(reg_of(t, 18).name == "x18" && reg_of(t, 18).reserved);
+  assert(reg_of(t, 29).name == "x29" && reg_of(t, 29).reserved);
+  assert(reg_of(t, 19).callee_saved && !reg_of(t, 19).reserved);
+  assert(reg_of(t, 39).name == "v8" && reg_of(t, 39).fpr
+         && reg_of(t, 39).callee_saved);
+  assert(t.ptr_bits == 64);
+}
+
+test "native: the amd64 sysv vs win64 rows differ where the law says" {
+  let l = target_amd64_linux();
+  let w = target_amd64_windows();
+  assert(l.abi.name == "sysv" && w.abi.name == "win64");
+  assert(l.abi.arg_regs[0] == "rdi" && w.abi.arg_regs[0] == "rcx");
+  assert(l.abi.shadow_space == 0 && w.abi.shadow_space == 32);
+  assert(l.abi.farg_regs[4] == "xmm4"
+         && len(w.abi.farg_regs) as i32 == 4);
+  // linux-arm64 is the matrix combination: same machine, another OS
+  let a = target_arm64_linux();
+  assert(a.abi.name == "aapcs64" && a.os == "linux");
+  assert(a.regs.len() == target_arm64_darwin().regs.len());
+}
+
+test "native: linear scan without pressure assigns in canonical order" {
+  let t = target_arm64_darwin();
+  let mut ivs = make([]Interval, 3, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 9 });
+  ivs[1] = Interval { vreg: 1, cls: CLS_GPR, start: 2, end: 5 };
+  ivs[2] = Interval { vreg: 2, cls: CLS_GPR, start: 4, end: 8 };
+  let r = linear_scan(t, ivs);
+  assert(len(r) as i32 == 3);
+  assert(r[0].vreg == 0 && r[0].reg == "x0" && !r[0].spill);
+  assert(r[1].vreg == 1 && r[1].reg == "x1");
+  assert(r[2].vreg == 2 && r[2].reg == "x2");
+  assert(r[0].slot == -1);
+}
+
+test "native: expiry releases registers back" {
+  let t = target_amd64_linux();
+  let mut ivs = make([]Interval, 2, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 3 });
+  ivs[1] = Interval { vreg: 1, cls: CLS_GPR, start: 4, end: 9 };
+  let r = linear_scan(t, ivs);
+  assert(r[0].reg == "rax" && r[1].reg == "rax");   // reused
+}
+
+test "native: the float class rides its own registers" {
+  let t = target_arm64_darwin();
+  let mut ivs = make([]Interval, 2, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 9 });
+  ivs[1] = Interval { vreg: 1, cls: CLS_FPR, start: 0, end: 9 };
+  let r = linear_scan(t, ivs);
+  assert(r[0].reg == "x0");
+  assert(r[1].reg == "v0");
+}
+
+test "native: pressure spills the furthest end" {
+  let t = target_amd64_linux();
+  // fill every non-reserved GPR (14: rax..r11, rbx, r12..r15 minus
+  // rbp/rsp) with long intervals, then one short late interval
+  let mut ivs = Vec[Interval] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < 14 {
+    ivs.push(Interval { vreg: i, cls: CLS_GPR, start: 0, end: 100 - i });
+    i = i + 1;
+  }
+  // vreg 14 starts latest and ends EARLIEST; the furthest active
+  // (vreg 0, end 100) spills instead of it
+  ivs.push(Interval { vreg: 14, cls: CLS_GPR, start: 50, end: 60 });
+  let r = linear_scan(t, ivs.items());
+  assert(!r[14].spill && r[14].reg != "");
+  assert(r[0].spill && r[0].reg == "" && r[0].slot == 0);
+}
+
+test "native: the asm builder patches rel32 fixups" {
+  let mut a = Asm.new();
+  a.emit8(1);
+  a.rel32("done", 0);
+  a.emit8(2);
+  a.label("done");
+  a.emit8(3);
+  match a.finish() {
+    Result.Err(e) => {
+      panic("finish refused: " + e);
+    },
+    Result.Ok(bs) => {
+      assert(len(bs) as i32 == 7);
+      // bytes: 1 | d0 d1 d2 d3 | 2 3 ; disp = off(6) - (1 + 4) = 1
+      assert(bs[0] == 1 && bs[5] == 2 && bs[6] == 3);
+      assert(bs[1] == 1 && bs[2] == 0 && bs[3] == 0 && bs[4] == 0);
+    },
+  }
+}
+
+test "native: an unknown label refuses by name" {
+  let mut a = Asm.new();
+  a.rel32("nowhere", 0);
+  match a.finish() {
+    Result.Ok(_) => {
+      panic("unknown label must refuse");
+    },
+    Result.Err(e) => {
+      assert(len(e) > 0);
+    },
+  }
+}

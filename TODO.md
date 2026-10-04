@@ -1505,6 +1505,20 @@ Two 0.2.0 laws up front:
       the matrix combination, nearly free. The differential runner
       grows a native leg: same corpus → same stdout + exit, binary
       spawned instead of interpreted.
+      [slice 1 landed 2026-10-04: libs/compiler/backends/native —
+      the target descriptors with the ABI tables as data (aapcs64,
+      sysv, win64's structurally different row, linux-arm64 as the
+      matrix combination; the register files in canonical allocation
+      order with reserved/callee-saved roles), the linear-scan
+      register allocator (deterministic: intervals by start+vreg,
+      first-free in canonical order, pressure spills the furthest
+      end), and the asm emission infra (a Vec[u8] builder with
+      labels and rel32 fixups, patched deterministically, unknown
+      labels refuse by name). 8 white-box rows: the table laws, the
+      scan (canonical order, expiry reuse, the float class, the
+      spill law), the fixup math. NOT yet wired into the driver —
+      instruction selection and the object formats are the next
+      slices; the differential native leg rides with them.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
       std-library components (`std.native…`), consumed through rho-pkg.
