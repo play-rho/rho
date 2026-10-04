@@ -86,12 +86,15 @@ ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/enum_lanes_test.rho
 ok   file:tests/lang/enum_param_field_test.rho
+ok   file:tests/lang/eq_memo_leak_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
+ok   file:tests/lang/f32_cmp_lane_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
+ok   file:tests/lang/imm_lane_test.rho
 ok   file:tests/lang/labels_test.rho
 ok   file:tests/lang/literals_test.rho
 ok   file:tests/lang/loop_exit_edge_test.rho
@@ -103,6 +106,7 @@ ok   file:tests/lang/overload_test.rho
 ok   file:tests/lang/panic_test.rho
 ok   file:tests/lang/pattern_borrow_test.rho
 ok   file:tests/lang/precedence_test.rho
+ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
@@ -138,4 +142,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-140/140 passed
+144/144 passed

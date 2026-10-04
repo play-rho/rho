@@ -1,0 +1,28 @@
+// spec: the '?' pair law — a string/[]T payload parks (ptr, len)
+// as two row slots; the success path copies BOTH (rd_new(take()?())
+// fed one lane to a two-lane param — defect 76)
+// exit: 0
+// out: 2 ok
+use std.collections.Vec;
+pub fn take2(v: Vec[u8], n: i32) -> Result[[]u8, string] {
+  if n > v.len() {
+    return Result.Err("too far");
+  }
+  return Result.Ok(v.items()[0..n]);
+}
+pub fn len_of(b: []u8) -> i32 {
+  return len(b) as i32;
+}
+fn run() -> Result[i32, string] {
+  let mut v = Vec[u8] { buf: make([]u8, 0, 0), n: 0 };
+  v.push(65);
+  v.push(66);
+  let s = take2(v, 2 as i32)?;
+  return Result.Ok(len_of(s));
+}
+fn main() {
+  match run() {
+    Result.Ok(n) => { printf("{} ok\n", n); },
+    Result.Err(e) => { printf("err {}\n", e); },
+  }
+}

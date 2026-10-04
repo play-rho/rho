@@ -1,0 +1,18 @@
+// spec: type-system — an f32 comparison emits f32 ops (the lane
+// follows the operand, never a hardcoded f64): f32_bits' NaN
+// self-check was the field case (defect 76's lane family)
+// exit: 0
+// out: nan=true one=true lt=false half=true
+pub fn ne32(a: f32, b: f32) -> bool {
+  return a != b;
+}
+pub fn lt32(a: f32, b: f32) -> bool {
+  return a < b;
+}
+fn main() {
+  let nan = 0.0 / 0.0;
+  let f = 1.5;
+  printf("nan={} one={} lt={} half={}\n",
+         ne32(nan as f32, nan as f32), ne32(f as f32, f as f32) == false,
+         lt32(f as f32, 1.0), lt32(0.5, f as f32));
+}

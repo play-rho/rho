@@ -1557,7 +1557,50 @@ Two 0.2.0 laws up front:
   probe via stderr. system() returns 256*exit. C string needles
   with raw UTF-8 bytes die in text pipelines — write \xNN escapes.
 
-### 2026-10-04 (session 2, latest — defect 75: the mirror breaks at size)
+### 2026-10-05 (session 3 — defect 74's guard tail + the emission
+### lane family; the child completes; mut-param defect filed)
+
+- **The defect-74 fix needed its saturation guard** (found by the
+  gate's 2e fmt leg HANGING on comptime/diag): with fill counting
+  occupancy and the abort walk decrementing, the load factor can
+  drift low and never fire a grow — a fully-claimed table then
+  sends memo_find's probe into an endless loop. Guards: find
+  returns a defined miss after cap probes; the grey-insert wraps
+  its probe in an outer retry LOOP that grows and re-seeds on
+  saturation (a bare k_v(LOOP) with BR_IF 1 is a FUNCTION RETURN —
+  block-wrap retry loops). Mirrored both kernels; canaries
+  refreshed.
+- **The child build now COMPLETES under wasmtime** (~2.7min,
+  3.67e12 instructions, peak 1.85GiB — near the 2GiB i32 ceiling;
+  shrinking it is the walker debt's work). The first-ever child
+  artifact then failed wasm-validate — the emission lane family,
+  fixed in three places (irgen): (A) a forward callee (generic
+  clones lower after their callers) fell back to i32 lanes for
+  u64 args AND immediates — the fn pre-pass now records every
+  fn's param SLOT lanes (planes_of) and the fallback consults it;
+  (C) emit_cmp hardcoded f64 float ops (f32_bits' NaN self-check
+  compared f32s through f64.ne) — the F32/F64 selection now rides
+  lane_of(ot); (D) an F64v immediate parks in the callee's f32
+  param lane. With (B) — the parallel session's low_q pair-payload
+  fix in lower.rho (defect 76: a `?`-unwrapped string/[]T payload
+  copied only the ptr slot, rd_new fed one lane of two) — the
+  child artifact validates.
+- Four lane-family tests land (f32_cmp_lane, imm_lane,
+  eq_memo_leak, q_pair_payload); suites 144/144, selftest 1842/0,
+  gate green, probe artifacts deterministic.
+- **FILED (unfixed): a `mut` non-self param rejects every call**
+  — `fn f(mut v: Vec[u8], n: i32)` and `fn f(mut b: []u8, n)`
+  both fail overload resolution from any caller (mut self
+  receivers are fine; the libs' own mut-param calls compile —
+  the discriminating condition is not yet isolated). Repro:
+  tests/lang scratch with take_mut_slice.
+- The fast diagnostic for child-workload defects: run the same
+  boot-built module + request under WASMTIME — it reproduces
+  interp-only-looking traps in minutes WITH a full backtrace
+  (the ~120min trap was diagnosed this way: k.eq_memo_grow at
+  1.97GiB, fault past 0x80000000).
+
+
 
 - The irgen.rho three-file split (base/inst, all edges down, check
   green, canary byte-identical, eqengine floor AGREEING through

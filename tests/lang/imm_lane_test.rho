@@ -1,0 +1,17 @@
+// spec: type-system — an integer immediate takes the CALLEE's lane
+// (a u64 param fed the literal 0 through the forward-callee
+// fallback pushed an i32 into an i64 lane), and a float immediate
+// parks in the callee's f32 lane (defect 76's lane family)
+// exit: 0
+// out: 0 2 1.5
+use std.collections.Vec;
+pub fn take_f32(x: f32) -> f32 {
+  return x;
+}
+fn main() {
+  let mut v = Vec[u64] { buf: make([]u64, 0, 0), n: 0 };
+  v.push(0);
+  v.push(42);
+  let b = take_f32(1.5);
+  printf("{} {} {}\n", v.get(0).get(), v.len(), b);
+}
