@@ -3849,6 +3849,16 @@ fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] 
                 // step fn walks the same plan
                 vp.push(CmpSlot.CStr(off, base + el.packed_off(slot + 1)));
                 slot = slot + 2;
+              } else if is_slice_ty(ft) {
+                // a slice payload is a pair BORROW: content equality
+                // rides the impl Eq dispatch at the == site — the
+                // plan folds the PTR lane (one i32), the struct-field
+                // law (boot's engine). is_rc() admits slices, so this
+                // arm must come FIRST or the payload walks into
+                // layout_for and refuses (defect 71: Ty's Slice
+                // variant inside Option[Ty] comparisons)
+                vp.push(CmpSlot.CI32(off));
+                slot = slot + 2;
               } else if is_rc(lw, ft) {
                 // a struct-reference payload: push the child's step
                 match layout_for(mut lw, ft) {
@@ -7361,10 +7371,10 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                 slot = slot + sub.nslots;
               },
               Option.None => {
-                if same(ft, Ty.Str) {
-                  // a string payload compares by content (boot's
-                  // span law): the two pairs' lanes against
-                  // k.strequal — borrowed lane reads, no counts,
+                if same(ft, Ty.Str) || is_slice_ty(ft) {
+                  // a string or slice payload compares by content
+                  // (boot's span law — the (ptr, len) pair against
+                  // k.strequal): borrowed lane reads, no counts,
                   // each lane through its own unified lane kind
                   let kp = el.lanes.get(slot as i32).get();
                   let kl = el.lanes.get((slot + 1) as i32).get();

@@ -1478,24 +1478,29 @@ Two 0.2.0 laws up front:
   LScope.lfloor + blank_locals_from at every scope death;
   tests/lang/binder_shadow_pop_test.rho pins the leak shape,
   suites 138/138.
-- Defect 71 (child build, instantiate_with — OPEN): "comparison
-  step for 'pexpr.rho.Node': type is not a struct reference" —
-  the layout KEY is the full path (that part is normal; keys are
-  path-qualified). Probing narrowed it: the error propagates
-  through lw.err across the RECURSIVE cmp_register_for chain —
-  the innermost failure never prints at the wrapped sites (the
-  `return Result.Err(lw.err)` recursion hides the origin), and
-  the Node plan walk reaches Vec[Param]-class fields fine. Next
-  session: instrument the lw.err SET site (lower.rho:3953) to
-  dump the failing layout key + the innermost cmp_plan_of Err
-  path. zz_p1 ('use check;') reproduces in ~3 min; the child
-  build itself ~30 min (check ~17 min; prelude.format's lowering
-  ~15 min alone).
+- Defect 71 (child build — FIXED, two arms): an enum payload
+  that is a SLICE fell into the is_rc arms (is_rc admits slices)
+  and refused in layout_for. The comparison PLAN folds the ptr
+  lane (CmpSlot.CI32, the struct-field law) and the == SPAN law
+  compares the (ptr, len) pair through k.strequal — boot's
+  emit_eq pair law, now mirrored with the slice arm FIRST.
+  Found via Option[Ty] comparisons inside Node's plan
+  (Ty's Slice variant carries []Ty). zz_p1 ('use check;') now
+  BUILDS the whole check package through the self compiler
+  (rc=0) — the first self-compilation of the checker.
 - The child build measured: check phase ~17 min, lowering walks
   prelude.format (~15 min alone), dump_node (~3 min under the
   4 GiB cap), then the module order; failures so far all in
   check/lib.rho's own fns — the self compiler's sources are the
   harshest test suite it has ever faced.
+- Defect 72 (OPEN, emission layer — found by wasm-validate over
+  the first zz_p1 artifact): four type mismatches in the emitted
+  module — calls expecting [i32,i32,i64,i32] fed [i32,i32,i32,
+  i32] (a lane-unified i64 arg not converted before a 4-arg
+  kernel call) and one return expecting [i32,i32,i32] fed [i32].
+  Next session: reproduce (zz_p1 + wasm-validate), locate the
+  call targets, mirror boot's emit_lane_conv at the missing
+  sites.
 
 ### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
 
