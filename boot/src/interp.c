@@ -676,7 +676,14 @@ static u64 pop(Exe *x) {
 static void trap(Exe *x, const char *why) {
     if (!x->trapped) {
         x->trapped = true;
-        diag_err(SPAN_NONE, "wasm trap: %s", why);
+        if (getenv("RHO_TRAP_DEBUG") && x->nframes > 0) {
+            Frame *f = &x->frames[x->nframes - 1];
+            diag_err(SPAN_NONE,
+                     "wasm trap: %s [fn #%u pc %zu depth %u mem %zu pages]",
+                     why, f->func, f->pc, x->nframes, x->mem_pages);
+        } else {
+            diag_err(SPAN_NONE, "wasm trap: %s", why);
+        }
     }
 }
 

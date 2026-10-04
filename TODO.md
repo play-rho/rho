@@ -1557,6 +1557,26 @@ Two 0.2.0 laws up front:
   probe via stderr. system() returns 256*exit. C string needles
   with raw UTF-8 bytes die in text pipelines — write \xNN escapes.
 
+### 2026-10-04 (session 2, later — defect 74 filed: the child build traps)
+
+- The child (self compiling itself under boot's interpreter, fuel
+  2^44) ran FULL SPEED for ~120 minutes and died with
+  `rho: error: wasm trap: out of bounds memory access` — NOT the
+  wall cap, NOT fuel, NOT the defined OOM panic. The native mirror
+  build of the same sources succeeds in seconds, so the logic is
+  sound; the trap is interpreted-execution-specific. Hypotheses:
+  (a) the wasm32 4 GiB memory ceiling — the allocator's growth tail
+  writing past a failed memory.grow (the count-leak debt amplifies
+  peak memory: enum ctor-absorbed +1s never reclaim, and the
+  compiler's own data is enum-dense); (b) an interpreter opcode
+  edge the smaller batteries never hit. The rerun (RHO_TRAP_DEBUG)
+  prints fn#/pc/mem-pages at the trap; an RSS sampler watches the
+  curve toward 4 GiB. boot's trap() gained the RHO_TRAP_DEBUG
+  diagnostics (fn #, pc, depth, pages).
+- If (a) confirms: the ring's child leg is blocked on the 0.2
+  walker-engine debt (payload ownership) — the honest fix is
+  kernel_install walker traffic (the filed debt), not a workaround.
+
 ### 2026-10-04 (H2.2 opens — the child build; defects 67-68)
 
 - H2.2's first measurement: the self compiler compiling ITSELF
