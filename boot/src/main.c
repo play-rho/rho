@@ -2,11 +2,12 @@
 
 #include "driver.h"
 #include "diag.h"
+#include "lsp.h"
 #include "pkg.h"
 #include "selftest.h"
 
 static const char *const VERBS[] = { "build", "run", "check", "fmt", "test",
-                                     "pkg" };
+                                     "pkg", "lsp" };
 
 // set when the entry came through `rho pkg build`: the build runs the
 // lock discipline check before compiling (Phase P)
@@ -26,6 +27,7 @@ static void usage_line(void) {
     diag_say("  rho fmt   <file.rho>");
     diag_say("  rho test  <path>... [filter]");
     diag_say("  rho pkg   init|add|install|lock|vendor|build ...");
+    diag_say("  rho lsp   (stdio JSON-RPC — editor integration)");
     diag_say("  rho --selftest");
 }
 
@@ -114,6 +116,7 @@ int cli_run(int argc, char **argv) {
         usage_line();
         return 2;
     }
+    if (strcmp(verb, "lsp") == 0) return lsp_main(argc, argv);
     if (ALEN(c.paths) == 0) return refuse1("'%s' needs an input path", verb);
     if (strcmp(verb, "test") != 0 && ALEN(c.paths) > 1)
         return refuse1("'%s' takes exactly one input path", verb);

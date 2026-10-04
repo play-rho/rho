@@ -92,6 +92,12 @@ void diag_err(Span sp, const char *fmt, ...) {
 }
 
 int diag_errors(void) { return err_count; }
+
+// Byte line/column of `off` within the registered file (1-based);
+// 1:1 when the file is unknown (LSP + tests reuse the renderer).
+void diag_line_col(const char *file, u32 off, int *line, int *col) {
+    file_line_col(file, off, line, col);
+}
 bool diag_usage_hit(void) { return usage_flag; }
 
 void diag_usage(const char *fmt, ...) {

@@ -25,6 +25,7 @@ void diag_register_file(const char *name, const char *text);
 void diag_err(Span sp, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
 int  diag_errors(void);        // compile errors recorded so far
+void diag_line_col(const char *file, u32 off, int *line, int *col);
 bool diag_usage_hit(void);     // a usage refusal was recorded
 
 // Record a usage refusal, rendered "rho: <message>". The driver

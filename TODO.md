@@ -1448,7 +1448,7 @@ Two 0.2.0 laws up front:
 
 ## Phase E — LSP and plugins (0.2.x+; after Phase P, BEFORE the native backends — priority order set 2026-10-01; on the frozen grammar — 0.1.x is standard-library completion only)
 
-- [ ] **E1.1** Language server wrapping the compiler's check layer:
+- [x] **E1.1** Language server wrapping the compiler's check layer:
       diagnostics, hover, go-to-definition, completion, format —
       byte-identical diagnostics with `rho check`; time-capped
       requests; a hung server degrades to no-LSP, never wrong

@@ -49,6 +49,7 @@ static Suite (*const ctors[])(void) = {
     testrun_suite,
     sym_suite,
     pkg_suite,
+    lsp_suite,
 };
 
 int selftest_main(void) {
