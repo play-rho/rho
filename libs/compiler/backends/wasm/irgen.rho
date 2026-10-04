@@ -2251,6 +2251,12 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       } else {
         Vec[ValT] { buf: [], n: 0 }
       };
+      // the callee's params are STACK SLOTS: a row argument rides
+      // one slot per lane (a buf pair = 2) — the lane-index for
+      // conversions counts PUSHED SLOTS, never argument positions
+      // (defect 72's last shape: the arg index misaligned after a
+      // multi-lane arg, swapping an i64 lane one slot late)
+      let mut slot: u32 = 0;
       let mut i = 0;      while i < args.len() {
         match args.get(i).get() {
           Val.Reg(r) => {
@@ -2263,16 +2269,17 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
               // (defect 72: an i32 reg fed an i64 usize param —
               // the I64-immediate arm has had this since defect
               // 45, the register arm lacked it)
-              if i < cparams.len()
-                  && cparams.get(i).get() != vt_of_k(g.f.lane_of(r)) {
+              if slot < cparams.len() as u32
+                  && cparams.get(slot as i32).get()
+                     != vt_of_k(g.f.lane_of(r)) {
                 emit_lane_conv_w(mut g, vt_of_k(g.f.lane_of(r)),
-                                 cparams.get(i).get());
+                                 cparams.get(slot as i32).get());
               }
             }
           },
           Val.I64(x) => {
-            if i < cparams.len()
-                && cparams.get(i).get() == ValT.I64 {
+            if slot < cparams.len() as u32
+                && cparams.get(slot as i32).get() == ValT.I64 {
               g.code.push(instr(WOp.I64Const, x as u64));
             } else {
               g.code.push(instr(WOp.I32Const, x as u64));
@@ -2286,6 +2293,14 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
             let off = pool_str(mut g, s);
             g.code.push(instr(WOp.I32Const, off as u64));
           },
+        }
+        if i < args.len() {
+          match args.get(i).get() {
+            Val.Reg(r4) => {
+              slot = slot + lane_count(g.f.ty_of(r4)) as u32;
+            },
+            _ => { slot = slot + 1; },
+          }
         }
         i = i + 1;
       }
