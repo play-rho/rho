@@ -228,4 +228,19 @@ u32 slice_walker_of(Em *em, Ty *el);
 void emit_static_read(Em *em, Node *n, Sem *s);
 int emit_lane_bytes(ValType v);
 
+// emit_stmt.c (the emit.c split): shared helpers the statement layer
+// calls across the file boundary (pure moves from emit.c)
+u32 break_depth(Em *em, Sym label);
+u32 continue_depth(Em *em, Sym label);
+Frame *target_frame(Em *em, Sym label);
+u32 field_index(Node *decl, Field *f);
+WOp bin_wop(BinOp op, ValType lane, bool uns);
+u32 ty_int_bits(Ty *t);
+bool ty_is_unsigned(Ty *t);
+bool emit_static_global(Em *em, Node *d, Module *home);
+void emit_while(Em *em, Node *n);
+void emit_loop(Em *em, Node *n);
+void emit_divmod_uns(Em *em, Node *n, BinOp op, ValType lane);
+void emit_divmod(Em *em, Node *n, BinOp op, ValType lane);
+
 #endif
