@@ -100,6 +100,7 @@ ok   file:tests/lang/literals_test.rho
 ok   file:tests/lang/loop_exit_edge_test.rho
 ok   file:tests/lang/loop_exit_test.rho
 ok   file:tests/lang/match_test.rho
+ok   file:tests/lang/mut_param_test.rho
 ok   file:tests/lang/mut_test.rho
 ok   file:tests/lang/option_test.rho
 ok   file:tests/lang/overload_test.rho
@@ -142,4 +143,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-144/144 passed
+145/145 passed
