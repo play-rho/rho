@@ -1495,12 +1495,16 @@ Two 0.2.0 laws up front:
   harshest test suite it has ever faced.
 - Defect 72 (OPEN, emission layer — found by wasm-validate over
   the first zz_p1 artifact): four type mismatches in the emitted
-  module — calls expecting [i32,i32,i64,i32] fed [i32,i32,i32,
-  i32] (a lane-unified i64 arg not converted before a 4-arg
-  kernel call) and one return expecting [i32,i32,i32] fed [i32].
-  Next session: reproduce (zz_p1 + wasm-validate), locate the
-  call targets, mirror boot's emit_lane_conv at the missing
-  sites.
+  module. Type-table analysis: rows ride wasm MULTI-VALUE (a
+  3-slot row returns [i32,i32,i32] — by design), and the
+  mismatches are call/return PUSHES disagreeing with the
+  signature's lane sequence (calls to type (i32,i32,i64,i32)
+  fed 4xi32; a 3-lane-return fed 1 value) — a row-argument/
+  row-return lane convention drifting between the call site and
+  the fn's own signature at a few sites. Next session: rebuild
+  zz_p1 ('use check;'), wasm-validate, map the failing offsets
+  to fns via the -g name section, then audit irgen's row-param
+  push vs the callee type registration.
 
 ### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
 
