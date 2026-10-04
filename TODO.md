@@ -1557,6 +1557,31 @@ Two 0.2.0 laws up front:
   probe via stderr. system() returns 256*exit. C string needles
   with raw UTF-8 bytes die in text pipelines — write \xNN escapes.
 
+### 2026-10-04 (session 2, latest — defect 75: the mirror breaks at size)
+
+- The irgen.rho three-file split (base/inst, all edges down, check
+  green, canary byte-identical, eqengine floor AGREEING through
+  boot AND self) broke THREE white-box battery blocks — all enum-==
+  blocks whose bodies self_run(eqengine): the MIRROR binary built
+  with ALL 184 test wrappers panics "unwrap on empty" inside its own
+  compile-or-run of the floor program; the SMALL mirror (run verb,
+  no wrappers; or the battery with a one-block filter) is fine. A
+  size-dependent unwrap in the mirror's own pipeline (run.rho's
+  interpreter caps? a registry count?) — the split was the exposure,
+  not the cause: ANY growth of the mirror's module set past this
+  point will hit it. SPLIT REVERTED to keep the tree green; the
+  reproducer is "add two modules to backends/wasm, run the full
+  battery". Hunt: unwrap sites in the mirror's self_run path
+  (driver.run_file → gen → run.rho) whose inputs scale with the
+  wrapper count. The 2000-line debt for irgen.rho (2380) waits on
+  this defect.
+- The kernel.c and emit.c C-side splits LANDED instead (00261c7,
+  92a25e5): pure moves, both canaries byte-identical, selftest
+  1842/0. Remaining over-2000 rho files: compiler/lib.rho 5343 (the
+  facade battery — splittable into per-family test files, no cycle
+  risk), check/lib.rho 3052 (the expr knot = defect 66), irgen.rho
+  2380 (defect 75), kernel_flt.rho 1924 OK now.
+
 ### 2026-10-04 (session 2, later — defect 74 filed: the child build traps)
 
 - The child (self compiling itself under boot's interpreter, fuel
