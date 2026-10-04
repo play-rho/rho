@@ -1493,7 +1493,7 @@ Two 0.2.0 laws up front:
   4 GiB cap), then the module order; failures so far all in
   check/lib.rho's own fns — the self compiler's sources are the
   harshest test suite it has ever faced.
-- Defect 72 (OPEN, emission layer — found by wasm-validate over
+- Defect 72 (CLOSED, emission layer — found by wasm-validate over
   the first zz_p1 artifact): four type mismatches in the emitted
   module. Type-table analysis: rows ride wasm MULTI-VALUE (a
   3-slot row returns [i32,i32,i32] — by design), and the
@@ -1515,11 +1515,22 @@ Two 0.2.0 laws up front:
   params are STACK SLOTS (a buf pair rides two); the conversion
   index now counts PUSHED SLOTS, never argument positions
   (defect 45's immediate arm carried the same misalignment all
-  along). Every call-class mismatch cleared. REMAINING: exactly
-  ONE — 0x614b5, parse_params' RETURN (a 3-lane row signature
-  fed 1 value): that clone's IR ret lane count disagrees with
-  its registered wasm type — next session checks the WFunc
-  registration's lane_count(ret) vs the IR ret.
+  along). Every call-class mismatch cleared. CLOSED (2026-10-04,
+  the last shape): the 1-value return was a LOWERING bug wearing
+  an emission mask — low_loop resurrected the exit of a no-break
+  `loop{}` (`lw.dead = false` unconditionally), so the fn tail
+  lowered its unreachable code: pop_scope_effects' releases plus
+  `Term.Ret(low_block_value's I64(0) placeholder)` — one i32.const
+  pushed into the 3-lane row signature (reproduced cheaply: a
+  `use parse;` probe at libs/compiler/zz_p2.rho builds+validates
+  in ~2 min; the failing offset sat in parse_postfix, parse_params'
+  sibling shape). The law, mirroring boot's post-loop `unreachable`
+  and low_if's definite-exit arm: LoopCtx.nbreaks counts breaks
+  through the shared struct ref; the exit is reachable ONLY through
+  a break, so `lw.dead = lc.nbreaks == 0` and a dead exit keeps
+  block_new's default Term.Unreachable. tests/lang/
+  loop_exit_test.rho pins the no-break loop returning a 3-lane
+  enum row + the with-break exit; suites 139/139.
 
 ### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
 

@@ -259,6 +259,12 @@ pub struct LoopCtx {
   // the body's scope index: break/continue unwind down to and
   // including it (the body's lets die with the iteration)
   scope_idx: i32,
+  // breaks bound to THIS loop (a mutation through the shared ref:
+  // loop_target hands out the same object). An unconditional loop
+  // exits ONLY through a break — zero breaks leave the exit block
+  // unreachable and the code after the loop dead (boot's
+  // post-loop `unreachable`; the definite-exit law's loop arm)
+  nbreaks: i32,
 }
 
 // one lexical scope: the binds floor plus the pending defers. The
@@ -868,6 +874,9 @@ fn low_stmt(mut lw: Lower, s: Node) {
           lw.f.set_term(lw.cur, Term.Br(lc.header, args));
         } else {
           lw.f.set_term(lw.cur, Term.Br(lc.exit, args));
+          // the shared-ref increment lands on the loop's own ctx
+          let mut lcx = lc;
+          lcx.nbreaks = lcx.nbreaks + 1;
         }
         lw.dead = true;
       },
@@ -1689,7 +1698,7 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
             return LoopCtx { header: header, exit: exit,
                              carried: Vec[string] { buf: [], n: 0 },
                              exit_regs: Vec[u32] { buf: [], n: 0 },
-                             label: label, scope_idx: -1 };
+                             label: label, scope_idx: -1, nbreaks: 0 };
           },
         };
         match ce {
@@ -1715,7 +1724,7 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
   }
   return LoopCtx { header: header, exit: exit, carried: carried,
                    exit_regs: exit_regs, label: label,
-                   scope_idx: -1 };
+                   scope_idx: -1, nbreaks: 0 };
 }
 
 // after the loop: the carried names become the exit's params
@@ -1829,7 +1838,13 @@ fn low_loop(mut lw: Lower, s: Node) {
     lw.dead = true;
   }
   lw.cur = lc.exit;
-  lw.dead = false;
+  // the exit is reachable ONLY through a break (an unconditional
+  // loop never falls through): with none, the code after the loop
+  // is dead and the exit block keeps its default Unreachable term —
+  // resurrecting it here fed the fn tail a placeholder I64(0) and
+  // the emission pushed one value into a row signature (defect 72's
+  // parse_params/parse_postfix shape)
+  lw.dead = lc.nbreaks == 0;
   rebind_after_loop(mut lw, lc);
 }
 
