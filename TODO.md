@@ -1479,12 +1479,18 @@ Two 0.2.0 laws up front:
   tests/lang/binder_shadow_pop_test.rho pins the leak shape,
   suites 138/138.
 - Defect 71 (child build, instantiate_with — OPEN): "comparison
-  step for 'libs/compiler/parse/pexpr.rho.Node': type is not a
-  struct reference" — a comparison registered for a type whose
-  App name carries the FULL MODULE PATH. The next session starts
-  here: find who builds path-named App types in the re-walk
-  (likely a module-qualified resolution stamping the path as the
-  type name), fix, rerun the child.
+  step for 'pexpr.rho.Node': type is not a struct reference" —
+  the layout KEY is the full path (that part is normal; keys are
+  path-qualified). Probing narrowed it: the error propagates
+  through lw.err across the RECURSIVE cmp_register_for chain —
+  the innermost failure never prints at the wrapped sites (the
+  `return Result.Err(lw.err)` recursion hides the origin), and
+  the Node plan walk reaches Vec[Param]-class fields fine. Next
+  session: instrument the lw.err SET site (lower.rho:3953) to
+  dump the failing layout key + the innermost cmp_plan_of Err
+  path. zz_p1 ('use check;') reproduces in ~3 min; the child
+  build itself ~30 min (check ~17 min; prelude.format's lowering
+  ~15 min alone).
 - The child build measured: check phase ~17 min, lowering walks
   prelude.format (~15 min alone), dump_node (~3 min under the
   4 GiB cap), then the module order; failures so far all in
