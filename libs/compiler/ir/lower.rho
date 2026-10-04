@@ -87,6 +87,19 @@ use parse.Param;
 use parse.VariantDef;
 use parse.Field;
 use std.collections.Vec;
+use lower_state;
+use lower_state.Lower;
+use lower_state.Bind;
+use lower_state.LoopCtx;
+use lower_state.LScope;
+use lower_state.CapEnt;
+use lower_state.push_scope;
+use lower_state.blank_locals_from;
+use lower_state.restore_floor;
+use lower_state.lookup_bind;
+use lower_state.rebind;
+use lower_state.materialize;
+use lower_state.lanes00;
 
 // ---- Ty → IrTy ---------------------------------------------------------------------------
 
@@ -233,95 +246,6 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
 }
 
 // ---- the lowering state ------------------------------------------------------------------
-
-pub struct Bind {
-  // "" marks a blanked (dead) slot — the checker's pop idiom
-  name: string,
-  reg: u32,
-  ty: Ty,
-  // a PATTERN payload bind is a borrow of the parked scrutinee
-  // row (copy_row'd lanes, no retain): the scope-end walks never
-  // release it — boot's pattern-borrow law (an enum row's slice
-  // pair died early when the arm-end released the unretained
-  // borrow)
-  borrow: bool,
-}
-
-pub struct LoopCtx {
-  header: u32,
-  exit: u32,
-  carried: Vec[string],
-  // the exit's param registers, aligned with carried (the
-  // after-loop values; a break feeds its own, the cond-false
-  // edge the header's)
-  exit_regs: Vec[u32],
-  label: string,
-  // the body's scope index: break/continue unwind down to and
-  // including it (the body's lets die with the iteration)
-  scope_idx: i32,
-  // breaks bound to THIS loop (a mutation through the shared ref:
-  // loop_target hands out the same object). An unconditional loop
-  // exits ONLY through a break — zero breaks leave the exit block
-  // unreachable and the code after the loop dead (boot's
-  // post-loop `unreachable`; the definite-exit law's loop arm)
-  nbreaks: i32,
-}
-
-// one lexical scope: the binds floor plus the pending defers. The
-// owned slots derive from the live binds at death (reverse
-// order); defers run LIFO before the releases (boot's law)
-pub struct LScope {
-  floor: i32,
-  // the lockstep ck.locals floor (defect 70): every bind push
-  // touches BOTH tables, so every scope death must blank BOTH —
-  // a leaked pattern binder shadowed outer names in the expr_ty
-  // re-walk (Result.Err(e) hid the Node-typed param e)
-  lfloor: i32,
-  defers: Vec[Node],
-}
-
-// one captured outer binding as the closure body sees it: the
-// box slot it loads from (the byte offset from the box base,
-// header included) and the value's type
-pub struct CapEnt {
-  name: string,
-  ty: Ty,
-  off: u32,
-}
-
-pub struct Lower {
-  ck: Ck,
-  f: IrFunc,
-  // the block under construction
-  cur: u32,
-  // true when cur has ended (its term is set): skip everything
-  dead: bool,
-  binds: Vec[Bind],
-  // the innermost scope's floor on binds
-  floor: i32,
-  // the live loop stack, sp-indexed (no Vec pop in the std)
-  loops: Vec[LoopCtx],
-  nloops: i32,
-  // the scope stack, sp-indexed: pushes at blocks/arms/loops/fn
-  scopes: Vec[LScope],
-  nscopes: i32,
-  // the graph's struct layouts (walker ids + field offsets)
-  ls: Layouts,
-  // the graph's precomputed enum row layouts
-  es: Vec[ELay],
-  err: string,
-  // the closure body's capture table (empty for a plain fn):
-  // a read of a captured name loads through the box
-  caps: Vec[CapEnt],
-  // the box's register (param 0 of a closure body)
-  box_reg: u32,
-  // the closure bodies this fn's lowering discovered, in
-  // discovery order (nested closures append here too — the bag
-  // is SHARED with every sub-lower)
-  clos: Vec[IrFunc],
-  // the per-fn closure counter (names ride it: f$cl0, f$cl1...)
-  nclos: i32,
-}
 
 // ---- the entry ---------------------------------------------------------------------------
 
@@ -524,40 +448,6 @@ fn new_block(mut lw: Lower) -> u32 {
 // reverse bind order (boot's emit_cleanup order); return/break/
 // continue unwind the scopes they cross.
 
-fn push_scope(mut lw: Lower) -> i32 {
-  let idx = lw.nscopes;
-  let sc = LScope { floor: lw.binds.len() as i32,
-                    lfloor: lw.ck.locals.len() as i32,
-                    defers: Vec[Node] { buf: [], n: 0 } };
-  if idx < lw.scopes.len() as i32 {
-    lw.scopes.set(idx, sc);
-  } else {
-    lw.scopes.push(sc);
-  }
-  lw.nscopes = idx + 1;
-  lw.floor = sc.floor;
-  return idx;
-}
-
-
-// blank ck.locals from the scope's lockstep floor (defect 70's
-// law: both tables die with the scope)
-fn blank_locals_from(mut lw: Lower, lfloor: i32) {
-  let mut j = lfloor;
-  while j < lw.ck.locals.len() as i32 {
-    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
-    j = j + 1;
-  }
-}
-
-fn restore_floor(mut lw: Lower) {
-  if lw.nscopes > 0 {
-    lw.floor = lw.scopes.get(lw.nscopes - 1).get().floor;
-  } else {
-    lw.floor = 0;
-  }
-}
-
 // one scope's death with effects: defers LIFO, then the owned
 // slots release in reverse order, then the bind blank (the
 // defect-28 law). Emits into lw.cur — the caller guarantees it is
@@ -668,53 +558,6 @@ fn unwind_to(mut lw: Lower, to: i32) {
 }
 
 // ---- bindings ----------------------------------------------------------------------------
-
-// the innermost live binding for a name (blanked slots never match)
-fn lookup_bind(lw: Lower, name: string) -> Option[Bind] {
-  let mut i = lw.binds.len() - 1;
-  while i >= 0 {
-    let b = lw.binds.get(i).get();
-    if b.name == name {
-      return Option.Some(b);
-    }
-    i = i - 1;
-  }
-  return Option.None;
-}
-
-// rebind: replace the innermost live binding's register (an
-// assignment); the binding's type is unchanged
-fn rebind(mut lw: Lower, name: string, reg: u32) {
-  let mut i = lw.binds.len() - 1;
-  while i >= 0 {
-    if lw.binds.get(i).get().name == name {
-      lw.binds.get(i).get().reg = reg;
-      return;
-    }
-    i = i - 1;
-  }
-}
-
-// materialize a value into a register (binds and block args need
-// registers; immediates ride a Const instruction)
-fn materialize(mut lw: Lower, v: Val, t: IrTy) -> u32 {
-  match v {
-    Val.Reg(r) => { return r; },
-    _ => {
-      // a ROW-typed immediate (a string const into Buf2) parks
-      // into pre-allocated adjacent registers — emit alone
-      // allocates only the first lane
-      if t == IrTy.Buf2 || t == IrTy.Fn2 {
-        let base = lw.f.vregs_typed(t, lanes00());
-        lw.f.emit_at(lw.cur, base, IrOp.Const(v));
-        return base;
-      }
-      return lw.f.emit(lw.cur, t, IrOp.Const(v));
-    },
-  }
-  return 0;
-}
-
 // ---- statements --------------------------------------------------------------------------
 
 // lower a block for its VALUE (the tail rides the want); returns
@@ -4786,13 +4629,6 @@ fn is_weak_ty(t: Ty) -> bool {
     _ => { return false; },
   }
   return false;
-}
-
-fn lanes00() -> Vec[u32] {
-  let mut ls2 = Vec[u32] { buf: [], n: 0 };
-  ls2.push(0);
-  ls2.push(0);
-  return ls2;
 }
 
 fn low_buf_lit(mut lw: Lower, s: string) -> Val {
