@@ -1438,6 +1438,59 @@ Two 0.2.0 laws up front:
 
 ## Status log
 
+### 2026-10-04 (H2.2 opens — the child build; defects 67-68)
+
+- H2.2's first measurement: the self compiler compiling ITSELF
+  (the child). tools/ring.sh lands the chain: boot's hello ==
+  the mirror's == the grandchild's (the child under wasmtime),
+  every leg capped, artifacts byte-compared.
+- Defect 67 (found BY the child build — the self checker had
+  never checked its own sources): self's eval_const folded int
+  literals as VU where boot folds CV_INT — every unannotated int
+  const typed u64 on self (`PAGE = 65536` refused
+  `pages * PAGE`). Fixed (VI fold, ck_const_ty's law);
+  tests/lang/const_int_ty_test.rho pins it, floor-full row.
+- Defect 68 (the child build's empty `panic: `): the allocator's
+  OOM panic passed len=0 on BOTH compilers (boot kernel.c and
+  self kernel_core.rho — byte-mirrored). The message now parks
+  at the panic buffer's tail (1248, "out of memory", 13
+  immediate stores — the line copy never reaches it). The
+  trigger: the mirror (the biggest program boot interprets)
+  crossed the interpreter's 1 GiB MEM_PAGES_MAX while FOLDING
+  driver dump_node's string chains — both interpreters' caps
+  rise to the wasm32 ceiling (65536 pages = 4 GiB, wasmtime's
+  own law). Both canaries refreshed (kernel bytes changed).
+- Defect 69 (the child build's next refusal): register 0 is a
+  LEGAL row base (the fn's first param row) — the lowering's
+  `row_base_of(v) == 0` sentinel refused enum-typed params'
+  field stores/literals (`lex.token`'s `Token { kind: kind }`).
+  Fixed with the Val-shape predicate is_row_val at both
+  sentinel sites; tests/lang/enum_param_field_test.rho pins
+  literal + store shapes, floor-full row, suites 137/137.
+- Defect 70 (child build, expr_ty): the lowering's statement/arm
+  scopes blanked lw.binds but NEVER ck.locals — a leaked pattern
+  binder shadowed outer names in the expr_ty re-walk
+  (`Result.Err(e)` hid the Node-typed param e; `match e.to` then
+  typed the receiver string). The lockstep tables also DIVERGE
+  (binds resets per fn, locals accumulates program-wide), so the
+  arm blanking takes its OWN entry baseline, never the binds
+  floor (the first cut killed params: 'unknown name ck').
+  LScope.lfloor + blank_locals_from at every scope death;
+  tests/lang/binder_shadow_pop_test.rho pins the leak shape,
+  suites 138/138.
+- Defect 71 (child build, instantiate_with — OPEN): "comparison
+  step for 'libs/compiler/parse/pexpr.rho.Node': type is not a
+  struct reference" — a comparison registered for a type whose
+  App name carries the FULL MODULE PATH. The next session starts
+  here: find who builds path-named App types in the re-walk
+  (likely a module-qualified resolution stamping the path as the
+  type name), fix, rerun the child.
+- The child build measured: check phase ~17 min, lowering walks
+  prelude.format (~15 min alone), dump_node (~3 min under the
+  4 GiB cap), then the module order; failures so far all in
+  check/lib.rho's own fns — the self compiler's sources are the
+  harshest test suite it has ever faced.
+
 ### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
 
 - The 2000-line law debt paydown: check/lib.rho was 5491 lines.

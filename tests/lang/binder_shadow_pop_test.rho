@@ -1,0 +1,54 @@
+// spec: spec §3 — a pattern binder legally shadows an outer name
+// in its NESTED scope (the checker's law); the scope's death
+// pops it from BOTH lockstep tables — a leaked binder hid the
+// outer name from every later lookup in the lowering's re-walk
+// (defect 70, found by the H2.2 child build: check's own
+// expr_ty — `Result.Err(e)` hid the Node-typed param e)
+// exit: 0
+// out: read=7 tail=ok
+// out: 12 5
+// out: arm=6 later=9
+pub struct Rec {
+  v: i64,
+}
+fn read_e(e: Rec) -> i64 {
+  // the Err arm binds `e` (a string); the param e must survive
+  // the arm's death for the AFTER-the-match read (the leak shape)
+  let got: i64 = match fake_read() {
+    Result.Ok(n) => { n },
+    Result.Err(e) => { 0 - len(e) as i64 },
+  };
+  return got + e.v;
+}
+fn fake_read() -> Result[i64, string] {
+  return Result.Ok(7);
+}
+fn main() -> i32 {
+  printf("read={} ", read_e(Rec { v: 0 }));
+  printf("tail=ok\n");
+  let a = match pick() {
+    Option.Some(e) => { e + 10 },
+    Option.None => { 0 as i64 },
+  };
+  let e: i64 = 2;
+  printf("{} {}\n", a, e + 3);
+  printf("arm={} later={}\n", scoped(3), 9);
+  return 0;
+}
+fn pick() -> Option[i64] {
+  return Option.Some(2);
+}
+fn scoped(e: i64) -> i64 {
+  let mut total = 0 as i64;
+  if e > 1 {
+    let q = match wrap(e) {
+      Result.Ok(v) => { v },
+      Result.Err(m) => { len(m) as i64 },
+    };
+    total = q + e;
+  }
+  return total;
+}
+fn wrap(e: i64) -> Result[i64, string] {
+  return Result.Ok(e);
+}

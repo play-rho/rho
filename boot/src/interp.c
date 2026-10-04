@@ -610,7 +610,7 @@ static void resolve_targets(WInstr *code) {
 // ---- the executor -------------------------------------------------------------------
 
 #define MAX_DEPTH 2048
-#define MEM_PAGES_MAX (16 * 1024)   // 1 GiB ceiling
+#define MEM_PAGES_MAX (64 * 1024)  // the wasm32 ceiling (4 GiB)
 
 typedef struct {
     u64 *vals;      // value stack base (arena)

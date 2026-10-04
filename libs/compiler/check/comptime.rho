@@ -36,7 +36,11 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
                   visiting: []string) -> Result[CVal, string] {
   let k = e.kind;
   if k == NodeKind.Int {
-    return Result.Ok(CVal.VU(e.ival));
+    // boot folds int literals as CV_INT (VI) — the const-typing
+    // law then maps VI -> i32 (ck_const_ty). A VU here typed every
+    // unannotated int const u64 on self (defect 67: PAGE = 65536
+    // refused i32 * PAGE — found by the child build)
+    return Result.Ok(CVal.VI(e.ival as i64));
   }
   if k == NodeKind.Float {
     return Result.Ok(CVal.VF(e.fval));

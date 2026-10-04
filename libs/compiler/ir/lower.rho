@@ -266,6 +266,11 @@ pub struct LoopCtx {
 // order); defers run LIFO before the releases (boot's law)
 pub struct LScope {
   floor: i32,
+  // the lockstep ck.locals floor (defect 70): every bind push
+  // touches BOTH tables, so every scope death must blank BOTH —
+  // a leaked pattern binder shadowed outer names in the expr_ty
+  // re-walk (Result.Err(e) hid the Node-typed param e)
+  lfloor: i32,
   defers: Vec[Node],
 }
 
@@ -516,6 +521,7 @@ fn new_block(mut lw: Lower) -> u32 {
 fn push_scope(mut lw: Lower) -> i32 {
   let idx = lw.nscopes;
   let sc = LScope { floor: lw.binds.len() as i32,
+                    lfloor: lw.ck.locals.len() as i32,
                     defers: Vec[Node] { buf: [], n: 0 } };
   if idx < lw.scopes.len() as i32 {
     lw.scopes.set(idx, sc);
@@ -525,6 +531,17 @@ fn push_scope(mut lw: Lower) -> i32 {
   lw.nscopes = idx + 1;
   lw.floor = sc.floor;
   return idx;
+}
+
+
+// blank ck.locals from the scope's lockstep floor (defect 70's
+// law: both tables die with the scope)
+fn blank_locals_from(mut lw: Lower, lfloor: i32) {
+  let mut j = lfloor;
+  while j < lw.ck.locals.len() as i32 {
+    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    j = j + 1;
+  }
 }
 
 fn restore_floor(mut lw: Lower) {
@@ -585,6 +602,7 @@ fn pop_scope_effects(mut lw: Lower) {
     lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
     j = j + 1;
   }
+  blank_locals_from(mut lw, sc.lfloor);
   if lw.nscopes > idx {
     lw.nscopes = idx;
   }
@@ -752,6 +770,7 @@ fn low_block_stmt(mut lw: Lower, b: Node) {
 fn pop_dead_scope(mut lw: Lower, my: i32) {
   if lw.nscopes > my {
     let floor = lw.scopes.get(my).get().floor;
+    blank_locals_from(mut lw, lw.scopes.get(my).get().lfloor);
     let mut j = floor;
     while j < lw.binds.len() {
       lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
@@ -1210,12 +1229,12 @@ fn low_field_store(mut lw: Lower, s: Node) {
       let rr = materialize(mut lw, r, IrTy.Ref);
       match fe {
         Option.Some(sub) => {
-          let b = row_base_of(v);
-          if b == 0 {
+          if !is_row_val(v) {
             lw.err = "lowering: the field store's value did not "
                      + "lower to a row";
             return;
           }
+          let b = row_base_of(v);
           enum_row_store(mut lw, b, sub, Val.Reg(rr), off);
           if is_rc(lw, rt) {
             let _rb3 = lw.f.emit(lw.cur, IrTy.Ref,
@@ -1466,6 +1485,10 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty],
            join: u32, vreg: Option[u32],
            carried: Vec[string]) -> bool {
   let floor = lw.binds.len();
+  // the lockstep tables DIVERGE (binds resets per fn, locals
+  // accumulates program-wide): the arm's locals baseline is its
+  // OWN entry length, never the binds floor
+  let lbase = lw.ck.locals.len() as i32;
   let outer = lw.floor;
   lw.floor = floor;
   // the carried names' entry registers: arms lower in sequence
@@ -1511,6 +1534,7 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty],
     lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
     j = j + 1;
   }
+  blank_locals_from(mut lw, lbase);
   lw.floor = outer;
   // restore the entry state for the arms that follow
   let mut si = 0;
@@ -3990,12 +4014,12 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           }
           match fe {
             Option.Some(sub) => {
-              let b = row_base_of(v);
-              if b == 0 {
+              if !is_row_val(v) {
                 lw.err = "lowering: the field '" + fname
                          + "' did not lower to a row";
                 return Val.I64(0);
               }
+              let b = row_base_of(v);
               enum_row_store(mut lw, b, sub, Val.Reg(p), off);
             },
             Option.None => {
@@ -4943,6 +4967,17 @@ fn row_base_of(v: Val) -> u32 {
   match v {
     Val.Reg(r) => { return r; },
     _ => { return 0; },
+  }
+}
+
+// a row-valued lowering result: register 0 is a LEGAL row base
+// (the first param's row) — the shape decides, never the index
+// (the == 0 sentinel refused via_param(k: K, ...)'s field store,
+// defect 69)
+fn is_row_val(v: Val) -> bool {
+  match v {
+    Val.Reg(_) => { return true; },
+    _ => { return false; },
   }
 }
 
@@ -6513,6 +6548,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.cur = ab;
     lw.dead = false;
     let floor = lw.binds.len();
+    let lbase2 = lw.ck.locals.len() as i32;
     let outer = lw.floor;
     lw.floor = floor;
     // this arm's entry registers (arms lower in sequence; the
@@ -6608,6 +6644,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
       j = j + 1;
     }
+    blank_locals_from(mut lw, lbase2);
     lw.floor = outer;
     // restore the entry state for the arms that follow
     let mut si = 0;

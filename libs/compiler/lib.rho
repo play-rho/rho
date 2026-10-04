@@ -5099,7 +5099,7 @@ test "the statics registry: folded inits at module scope" {
               assert(ck.statics.len() == 3);
               assert(ck.statics.get(0).get().name == "hits");
               match ck.statics.get(0).get().val {
-                check.CVal.VU(v0) => { assert(v0 == 40); },
+                check.CVal.VI(v0) => { assert(v0 == 40); },
                 _ => { panic("hits not an int"); },
               }
               assert(ck.statics.get(1).get().name == "rate");

@@ -82,11 +82,14 @@ tests/eq/slotwise_test.rho
 tests/lang/arith_test.rho
 tests/lang/as_test.rho
 tests/lang/bare_variants_test.rho
+tests/lang/binder_shadow_pop_test.rho
 tests/lang/compound_test.rho
+tests/lang/const_int_ty_test.rho
 tests/lang/const_test.rho
 tests/lang/defer_test.rho
 tests/lang/enum_elements_test.rho
 tests/lang/enum_lanes_test.rho
+tests/lang/enum_param_field_test.rho
 tests/lang/escapes_test.rho
 tests/lang/expr_test.rho
 tests/lang/fn_fields_test.rho

@@ -232,7 +232,18 @@ static void build_alloc(KFn *f, KCtx ctx) {
     k(f, OP_MEMORY_GROW, 0);
     k(f, OP_I32_CONST, 0); k(f, OP_I32_LT_S, 0);
     k_v(f, OP_IF);
-    k(f, OP_I32_CONST, 1024); k(f, OP_I32_CONST, 0);
+    // the OOM message parks at the panic buffer's tail (1248):
+    // immediate stores — the panic line copy never reaches it
+    // ("out of memory", 13 bytes)
+    {
+        static const char oom[] = "out of memory";
+        for (int i = 0; i < 13; i++) {
+            k(f, OP_I32_CONST, 1248 + i);
+            k(f, OP_I32_CONST, (u64)(u8)oom[i]);
+            k(f, OP_I32_STORE8, 0);
+        }
+    }
+    k(f, OP_I32_CONST, 1248); k(f, OP_I32_CONST, 13);
     k(f, OP_CALL, ctx.panic); k(f, OP_UNREACHABLE, 0);
     k(f, OP_END, 0);
     k(f, OP_I32_CONST, K_OFF_END);

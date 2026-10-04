@@ -278,8 +278,23 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.I32LtS, 0);
   k_v(mut f, WOp.If);
-  k(mut f, WOp.I32Const, 1024);
-  k(mut f, WOp.I32Const, 0);
+  // the OOM message parks at the panic buffer's tail (1248):
+  // immediate stores — the panic line copy never reaches it
+  // ("out of memory", 13 bytes)
+  k(mut f, WOp.I32Const, 1248); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1249); k(mut f, WOp.I32Const, 117); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1250); k(mut f, WOp.I32Const, 116); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1251); k(mut f, WOp.I32Const, 32); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1252); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1253); k(mut f, WOp.I32Const, 102); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1254); k(mut f, WOp.I32Const, 32); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1255); k(mut f, WOp.I32Const, 109); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1256); k(mut f, WOp.I32Const, 101); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1257); k(mut f, WOp.I32Const, 109); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1258); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1259); k(mut f, WOp.I32Const, 114); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1260); k(mut f, WOp.I32Const, 121); k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1248); k(mut f, WOp.I32Const, 13);
   k(mut f, WOp.Call, ctx.panic_fn as u64);
   k(mut f, WOp.Unreachable, 0);
   k_end(mut f);

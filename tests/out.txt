@@ -78,11 +78,14 @@ ok   file:tests/eq/slotwise_test.rho
 ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/bare_variants_test.rho
+ok   file:tests/lang/binder_shadow_pop_test.rho
 ok   file:tests/lang/compound_test.rho
+ok   file:tests/lang/const_int_ty_test.rho
 ok   file:tests/lang/const_test.rho
 ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/enum_lanes_test.rho
+ok   file:tests/lang/enum_param_field_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/fn_fields_test.rho
@@ -133,4 +136,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-135/135 passed
+138/138 passed

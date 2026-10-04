@@ -1,0 +1,47 @@
+// spec: spec §1.3 — an enum-typed PARAM is a row whose base may
+// be register 0 (the fn's first row): field stores and literals
+// test the VALUE's shape, never the index — the ==0 sentinel
+// refused via_param(k: K)'s field store (defect 69, found by the
+// H2.2 child build: lex.token)
+// exit: 0
+// out: local=4 param=5
+// out: 3 7
+pub enum K {
+  A,
+  B(i32),
+}
+pub struct T {
+  kind: K,
+  n: i32,
+}
+fn via_local(n: i32) -> T {
+  let k2 = K.B(n);
+  return T { kind: k2, n: n };
+}
+fn via_param(k: K, n: i32) -> T {
+  return T { kind: k, n: n };
+}
+fn main() -> i32 {
+  let a = via_local(4);
+  match a.kind {
+    K.B(v) => { printf("local={} ", v); },
+    K.A => { printf("local-a "); },
+  }
+  let b = via_param(K.B(5), 6);
+  match b.kind {
+    K.B(v2) => { printf("param={}\n", v2); },
+    K.A => { printf("param-a "); },
+  }
+  let c = build_t(K.B(3), 7);
+  match c.kind {
+    K.B(v3) => { printf("{} {}\n", v3, c.n); },
+    K.A => { printf("a "); },
+  }
+  return 0;
+}
+fn build_t(k: K, n: i32) -> T {
+  let mut t = T { kind: K.A, n: 0 };
+  t.kind = k;
+  t.n = n;
+  return t;
+}

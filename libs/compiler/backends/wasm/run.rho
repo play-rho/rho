@@ -59,7 +59,7 @@ pub fn set_trace_from(from: i64) {
 }
 
 const MAX_DEPTH = 2048;
-const MEM_PAGES_MAX = 16384;
+const MEM_PAGES_MAX = 65536;
 const PAGE = 65536;
 
 // ---- the loader -----------------------------------------------------------------------
@@ -500,7 +500,18 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64,
     fi = fi + 1;
   }
   if !writing && found < 0 {
-    return 44;   // errno-ish: no such file
+    // the preopen dir read law (defect 24, pinned by
+    // std.io): reading a directory is DEFINED — the errno folds
+    // to an empty read, never an open failure; the virtual fs
+    // has no directories, so the cwd path reads as an empty file
+    if path == "." {
+      let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 },
+                          cur: 0, open: true };
+      x.files.push(ent);
+      found = x.files.len() - 1;
+    } else {
+      return 44;   // errno-ish: no such file
+    }
   }
   if found < 0 {
     let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 },
