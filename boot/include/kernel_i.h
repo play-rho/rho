@@ -55,6 +55,21 @@ void k_t(KFn *f, WOp op, ValType bt);   // typed-if: value-producing block
 
 u32 k_emit(WModule *m, KFn *f, const char *name);
 
+// kernel_flt.c (the kernel.c split): the float-text and directive
+// builders kernel_install emits — pure moves, no law changes
+void build_bn_set64(KFn *f);
+void build_bn_shl(KFn *f);
+void build_bn_mul10(KFn *f);
+void build_bn_cmp(KFn *f);
+void build_bn_sub(KFn *f);
+void build_bn_is_zero(KFn *f);
+void build_fmt_f64_digits(KFn *f, KCtx ctx, bool sprint);
+void build_print_f64(KFn *f, KCtx ctx, bool sprint);
+void build_sprint_bits(KFn *f);
+void build_sprint_f64_fix(KFn *f, KCtx ctx);
+void build_sb_fill(KFn *f, KCtx ctx);
+void build_sb_zfill(KFn *f, KCtx ctx);
+
 // kernel_eq.c — the eq/hash engines; called from kernel_install once
 // alloc and panic exist. Appends the engine fns, fills the new k_ids
 // fields, and returns the fn count added.
