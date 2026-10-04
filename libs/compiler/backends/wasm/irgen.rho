@@ -1111,7 +1111,11 @@ fn gen_body(mut g: Gen, bi: u32, n: i32) {
           if lane_count(g.f.ty_of(r3)) > 1 {
             load_row(mut g, r3);
           } else {
-            load_val(mut g, vv, g.f.ty_of(r3));
+            // the push rides the FN's declared ret lane — the
+            // source register's own lane may differ (an i32 reg
+            // returning from an i64 fn truncated the multivalue
+            // return; defect 72's parse_params shape)
+            load_val(mut g, vv, g.f.ret);
           }
         },
         // an immediate rides the FN's ret lane (a stale hint here
@@ -2255,6 +2259,15 @@ fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
             } else {
               let li = g.locs.get(r as i32).get();
               g.code.push(instr(WOp.LocalGet, li as u64));
+              // a scalar arg parks in the CALLEE's param lane
+              // (defect 72: an i32 reg fed an i64 usize param —
+              // the I64-immediate arm has had this since defect
+              // 45, the register arm lacked it)
+              if i < cparams.len()
+                  && cparams.get(i).get() != vt_of_k(g.f.lane_of(r)) {
+                emit_lane_conv_w(mut g, vt_of_k(g.f.lane_of(r)),
+                                 cparams.get(i).get());
+              }
             }
           },
           Val.I64(x) => {

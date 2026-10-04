@@ -1499,13 +1499,20 @@ Two 0.2.0 laws up front:
   3-slot row returns [i32,i32,i32] — by design), and the
   mismatches are call/return PUSHES disagreeing with the
   signature's lane sequence. OFFSETS MAPPED (deterministic):
-  0x57871 + 0x58f06 land in lex's `one_byte_str` (its calls feed
-  4xi32 where the callee wants i64 third — make/str_from_bytes
-  usize-count lane family); 0x58047 rides the same fn's body;
-  0x614b5 is parse_params' RETURN (a 3-lane row return fed 1
-  value). Next session: audit irgen's literal-argument lane
-  adaptation at usize-typed params (the defect-57 want family)
-  and the row-return push in parse_params' shape.
+  PARTIAL FIXES LANDED (green through the full regression):
+  Term.Ret's single-lane push now rides the FN's ret lane (was
+  the source register's own lane), and gen_call's Reg args
+  convert into the callee's param lane (the I64-immediate arm
+  has had it since defect 45; the register arm lacked it). The
+  whole-lane kernel path (io_write/sb_cat) must NOT take the
+  naive conv — StrV args expand to two stack slots and misalign
+  the lane index (reverted after a failed attempt). REMAINING
+  shape: callee (i32,i32,i64,i32) fed (i32,i32,i32,i64) — the
+  third and fourth lanes SWAPPED, an argument-ORDER divergence
+  between the caller's IR and the callee's registered signature
+  (make/str_from_bytes' usize-count family, one_byte_str's
+  sites). Next session: diff the IR arg order vs the prelude
+  make signature, then rerun zz_p1 + wasm-validate.
 
 ### 2026-10-04 (the check/lib.rho split, waves 1-6 + defect 66)
 
