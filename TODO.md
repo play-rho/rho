@@ -1477,7 +1477,7 @@ Two 0.2.0 laws up front:
       byte-identity vs `rho check` incl. the line, hover, def,
       completion, fmt byte-identity vs `rho fmt`, MethodNotFound,
       shutdown/exit codes).]
-- [ ] **E1.2** Editor/site plugins per docs/ecosystem.md (prettier
+- [x] **E1.2** Editor/site plugins per docs/ecosystem.md (prettier
       plugin embedding the fmt wasm; vite plugin for .rho → wasm),
       each pinned byte-identical to the CLI.
       [landed 2026-10-04: packages/prettier-plugin-rho +

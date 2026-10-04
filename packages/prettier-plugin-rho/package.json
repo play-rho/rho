@@ -1,0 +1,16 @@
+{
+  "name": "prettier-plugin-rho",
+  "version": "0.2.0",
+  "description": "Canonical rho formatting inside prettier — one embedded compiler generation (rho.wasm), byte-identical to rho fmt",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "prettier": ">=3"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "vite-plugin-rho",
+  "version": "0.2.0",
+  "description": ".rho modules compiled to wasm assets in vite — one embedded compiler generation, byte-identical to rho build",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "vite": ">=5"
+  },
+  "license": "MIT"
+}

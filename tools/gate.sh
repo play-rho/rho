@@ -239,6 +239,18 @@ rm -f libs/compiler/zz_gate_fmt.rho
 
 
 # ---- 3: determinism canary -----------------------------------------------------------
+leg "2h" "editor plugins (fmt + build byte-identity)"
+cap 120 make packages/prettier-plugin-rho/rho.wasm >/dev/null 2>&1 \
+    || fail "the embedded compiler wasm"
+if command -v node >/dev/null 2>&1; then
+    cap 300 node packages/prettier-plugin-rho/test.js "$ROOT" >/dev/null 2>&1 \
+        || fail "prettier-plugin-rho byte identity"
+    cap 300 node packages/vite-plugin-rho/test.js "$ROOT" >/dev/null 2>&1 \
+        || fail "vite-plugin-rho byte identity"
+else
+    fail "node is required (the plugins are the gate's own surface)"
+fi
+
 leg 3 "determinism canary"
 mkdir -p /tmp/gate-det
 cap 120 ./build/rho build tests/canary/seed.rho -o /tmp/gate-det/a.wasm \

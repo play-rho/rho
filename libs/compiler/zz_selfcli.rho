@@ -168,6 +168,32 @@ fn main() -> i32 {
           },
         }
       }
+      if verb == "fmt" {
+        // boot's fmt law: the canonical text to stdout (no -o in the
+        // request protocol); refusals refuse loudly
+        if npaths != 1 {
+          eprintf("rho-self: fmt takes one path\n");
+          return 2;
+        }
+        match io.read_file(live[0]) {
+          Result.Err(e) => {
+            eprintf("rho-self: cannot read '{}': {}\n", live[0], e);
+            return 1;
+          },
+          Result.Ok(txt) => {
+            match driver.fmt_source(txt) {
+              Result.Err(e) => {
+                eprintf("{}\n", e);
+                return 1;
+              },
+              Result.Ok(text) => {
+                printf("{}", text);
+                return 0;
+              },
+            }
+          },
+        }
+      }
       eprintf("rho-self: unknown verb '{}'\n", verb);
       return 2;
     },

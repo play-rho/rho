@@ -15,6 +15,10 @@ BOOT_HDR := $(wildcard boot/include/*.h)
 
 all: $(BUILD)/rho $(BUILD)/rho-self $(BUILD)/rho-pkg
 
+# the embedded compiler generation for the editor plugins (E1.2):
+# the self compiler built by boot (the mirror), one wasm module
+packages/prettier-plugin-rho/rho.wasm: $(BUILD)/rho $(wildcard libs/compiler/*.rho libs/compiler/*/*.rho libs/compiler/*/*/*.rho std/*/*.rho)
+	./$(BUILD)/rho build libs/compiler/zz_selfcli.rho -g -o $@
 
 # the rho-pkg binary alias (Phase P): rho-pkg <verb> == rho pkg <verb>
 $(BUILD)/rho-pkg: $(BUILD)/rho
