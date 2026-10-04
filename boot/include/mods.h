@@ -67,8 +67,17 @@ const char *dump_types(ModGraph *g);
 // executable (deterministic — never the environment).
 const char *mods_std_dir(void);
 
+// The nearest ancestor of the root module's dir carrying vendor/
+// (the rho-pkg layout, Phase P), or NULL — a first-segment use base.
+const char *mods_vendor_dir(const char *root_dir);
+
 // Shared loader pieces (the checker's prelude reuse).
 bool mod_load_file_into(Module *m);
+
+// The LSP overlay (Phase E): in-memory documents override disk reads
+// (normalized \n-only text); path must be exactly the module path.
+void mods_overlay_set(const char *path, const char *norm_text);
+bool mods_overlay_has(const char *path);
 const char *mod_dir_of(const char *path);
 
 #endif // MODS_H

@@ -48,6 +48,7 @@ static Suite (*const ctors[])(void) = {
     emit_suite,
     testrun_suite,
     sym_suite,
+    pkg_suite,
 };
 
 int selftest_main(void) {

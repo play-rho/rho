@@ -1,0 +1,468 @@
+// pkgtest.c — Phase P white-box rows: manifest law, sha256 vectors,
+// install/lock round-trips, the refusal catalog, the vendor base.
+
+#include "pkg.h"
+#include "selftest.h"
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+// ---- helpers ----------------------------------------------------------------
+
+static bool fexists_read(const char *p) {
+    struct stat st;
+    return stat(p, &st) == 0;
+}
+
+// the freshly built binary, absolute (tests chdir through system())
+static const char *repo_rho(void) {
+    static char *rho;
+    if (!rho) {
+        char buf[4096];
+        if (!getcwd(buf, sizeof buf)) return "./build/rho";
+        rho = arena_sprintf(g_ar, "%s/build/rho", buf);
+    }
+    return rho;
+}
+
+static const char *repo_rho_pkg(void) {
+    static char *p;
+    if (!p) p = arena_sprintf(g_ar, "%s-pkg", repo_rho());
+    return p;
+}
+
+static char *troot(void) {
+    char tmpl[] = "/tmp/rho-pkgtest-XXXXXX";
+    char *d = mkdtemp(tmpl);
+    t_ok(d != NULL, "mkdtemp failed");
+    return arena_strdup(g_ar, d);
+}
+
+static void wfile(const char *path, const char *text) {
+    FILE *f = fopen(path, "wb");
+    t_ok(f != NULL, "cannot write %s", path);
+    if (!f) return;
+    fwrite(text, 1, strlen(text), f);
+    fclose(f);
+}
+
+static void must_mkdir(const char *path) {
+    t_ok(mkdir(path, 0755) == 0, "mkdir %s failed", path);
+}
+
+static char *rfile(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buf = arena_alloc(g_ar, (usize)n + 1, 1);
+    if (n > 0) fread(buf, 1, (usize)n, f);
+    buf[n] = '\0';
+    fclose(f);
+    return buf;
+}
+
+static bool has(const char *hay, const char *needle) {
+    return hay && strstr(hay, needle) != NULL;
+}
+
+// run a shell command; returns its exit status
+static int sh(const char *cmd) {
+    return system(cmd);
+}
+
+// ---- rows --------------------------------------------------------------------
+
+static void sha256_vectors(void) {
+    Sha256 s;
+    u8 d[32];
+    char hex[65];
+    sha256_init(&s);
+    sha256_update(&s, "abc", 3);
+    sha256_final(&s, d);
+    sha256_hex(d, hex);
+    t_eq_str(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+    sha256_init(&s);
+    sha256_final(&s, d);
+    sha256_hex(d, hex);
+    t_eq_str(hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+
+    // 1,000,000 x 'a' — the long-input boundary
+    sha256_init(&s);
+    char chunk[1000];
+    memset(chunk, 'a', sizeof chunk);
+    for (int i = 0; i < 1000; i++) sha256_update(&s, chunk, sizeof chunk);
+    sha256_final(&s, d);
+    sha256_hex(d, hex);
+    t_eq_str(hex, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+static void manifest_roundtrip(void) {
+    const char *text =
+        "name = \"app\"\n"
+        "version = \"0.1.0\"\n"
+        "\n"
+        "[deps]\n"
+        "aaa = { path = \"../aaa\" }\n"
+        "zzz = { git = \"https://example.com/z.git\", rev = \"v3\" }\n";
+    Manifest m;
+    char *e = pkg_manifest_parse(text, &m);
+    t_ok(e == NULL, "parse failed: %s", e ? e : "");
+    if (e) return;
+    t_eq_str(m.name, "app");
+    t_eq_i64((i64)ALEN(m.deps), 2);
+    t_eq_str(m.deps[0].name, "aaa");
+    t_eq_str(m.deps[0].path, "../aaa");
+    t_eq_str(m.deps[1].git_url, "https://example.com/z.git");
+    t_eq_str(m.deps[1].git_rev, "v3");
+    // the writer's output re-parses to the same manifest and writes
+    // byte-identically (the fixpoint law)
+    char *w1 = pkg_manifest_write(&m);
+    Manifest m2;
+    e = pkg_manifest_parse(w1, &m2);
+    t_ok(e == NULL, "re-parse failed: %s", e ? e : "");
+    if (e) return;
+    t_eq_str(pkg_manifest_write(&m2), w1);
+    t_eq_str(w1, text);
+}
+
+static void manifest_refusals(void) {
+    struct { const char *text; const char *want; } cases[] = {
+        { "version = \"1\"\n", "missing name" },
+        { "name = \"a\"\n", "missing version" },
+        { "name = \"a\"\nversion = \"1\"\nnope = \"x\"\n", "unknown key 'nope'" },
+        { "name = \"a\"\nversion = \"1\"\n[other]\n", "unknown section" },
+        { "name = \"a\"\nversion = \"1\"\n[deps]\nd = { }\n", "has no source" },
+        { "name = \"a\"\nversion = \"1\"\n[deps]\nd = { path = \"x\", git = \"y\" }\n",
+          "both path and git" },
+        { "name = \"a\"\nversion = \"1\"\n[deps]\nd = { path = \"x\" }\nd = { path = \"y\" }\n",
+          "duplicate dependency 'd'" },
+        { "name = \"a\"\nversion = \"1\"\n[deps]\nd = { path = \"x\"\n", "unterminated table" },
+        { "name = \"a\"\nversion = \"1\"\nx = 3\n", "expects one quoted string" },
+    };
+    for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        Manifest m;
+        char *e = pkg_manifest_parse(cases[i].text, &m);
+        t_ok(e != NULL && has(e, cases[i].want),
+             "case %zu: want '%s', got '%s'", i, cases[i].want, e ? e : "(ok)");
+    }
+}
+
+static void init_add_law(void) {
+    char *root = troot();
+    char *toml = arena_sprintf(g_ar, "%s/rho.toml", root);
+    char *libs = arena_sprintf(g_ar, "%s/libs", root);
+
+    char *e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init: %s", e ? e : "");
+    e = pkg_cmd_init(root, "again");
+    t_ok(has(e, "already exists"), "init twice refuses");
+    t_eq_str(rfile(toml), "name = \"app\"\nversion = \"0.1.0\"\n");
+    e = pkg_cmd_init(troot(), "Bad-Name");
+    t_ok(has(e, "not a package name"), "bad name refuses");
+
+    must_mkdir(libs);
+    must_mkdir(arena_sprintf(g_ar, "%s/b", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/a", libs));
+    wfile(arena_sprintf(g_ar, "%s/b/lib.rho", libs), "pub fn hi() -> i32 { 1 }\n");
+    wfile(arena_sprintf(g_ar, "%s/a/lib.rho", libs), "pub fn hi() -> i32 { 2 }\n");
+
+    e = pkg_cmd_add(root, "libs/b", NULL);
+    t_ok(e == NULL, "add b: %s", e ? e : "");
+    e = pkg_cmd_add(root, "libs/a", NULL);
+    t_ok(e == NULL, "add a: %s", e ? e : "");
+    t_eq_str(rfile(toml),
+             "name = \"app\"\nversion = \"0.1.0\"\n\n[deps]\na = { path = \"libs/a\" }\nb = { path = \"libs/b\" }\n");
+
+    e = pkg_cmd_add(root, "libs/a", NULL);
+    t_ok(has(e, "already recorded"), "dup add refuses");
+    e = pkg_cmd_add(root, "libs/none", NULL);
+    t_ok(has(e, "not a package directory"), "missing path refuses");
+    must_mkdir(arena_sprintf(g_ar, "%s/nolib", libs));   // a dir without lib.rho
+    e = pkg_cmd_add(root, "libs/nolib", NULL);
+    t_ok(has(e, "not a package directory"), "no facade refuses");
+    must_mkdir(arena_sprintf(g_ar, "%s/std", libs));
+    wfile(arena_sprintf(g_ar, "%s/std/lib.rho", libs), "");
+    e = pkg_cmd_add(root, "libs/std", NULL);
+    t_ok(has(e, "std is reserved"), "std add refuses");
+}
+
+// root -> libs/a (a itself deps ../c); planted junk excluded by copy
+static void install_and_lock(void) {
+    char *root = troot();
+    char *libs = arena_sprintf(g_ar, "%s/libs", root);
+    must_mkdir(libs);
+    must_mkdir(arena_sprintf(g_ar, "%s/c", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/c/deep", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/a", libs));
+    wfile(arena_sprintf(g_ar, "%s/c/lib.rho", libs), "pub fn c() -> i32 { 3 }\n");
+    wfile(arena_sprintf(g_ar, "%s/c/deep/inner.rho", libs), "");
+    must_mkdir(arena_sprintf(g_ar, "%s/a/vendor", libs));   // stale inner vendor
+    wfile(arena_sprintf(g_ar, "%s/a/vendor/junk", libs), "junk\n");
+    wfile(arena_sprintf(g_ar, "%s/a/.git", libs), "fake\n");
+    wfile(arena_sprintf(g_ar, "%s/a/rho.toml", libs),
+          "name = \"a\"\nversion = \"0.2.0\"\n\n[deps]\nc = { path = \"../c\" }\n");
+    wfile(arena_sprintf(g_ar, "%s/a/lib.rho", libs),
+          "use c: cc;\npub fn a() -> i32 { cc() }\n");
+
+    char *e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    e = pkg_cmd_add(root, "libs/a", NULL);
+    t_ok(e == NULL, "add a");
+
+    e = pkg_cmd_install(root);
+    t_ok(e == NULL, "install: %s", e ? e : "");
+    char *va = arena_sprintf(g_ar, "%s/vendor/a", root);
+    char *vc = arena_sprintf(g_ar, "%s/vendor/c", root);
+    t_ok(fexists_read(va), "vendor/a materialized");
+    t_ok(fexists_read(vc), "vendor/c materialized (transitive, flat)");
+    t_eq_str(rfile(arena_sprintf(g_ar, "%s/rho.toml", va)),
+             "name = \"a\"\nversion = \"0.2.0\"\n\n[deps]\nc = { path = \"../c\" }\n");
+    t_ok(fexists_read(arena_sprintf(g_ar, "%s/deep/inner.rho", vc)),
+         "nested dirs copied");
+    t_ok(!fexists_read(arena_sprintf(g_ar, "%s/a/vendor/junk", va)),
+         "stale inner vendor/ excluded");
+    t_ok(!fexists_read(arena_sprintf(g_ar, "%s/a/.git", va)), ".git excluded");
+
+    // the lock is deterministic: same tree -> identical bytes
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock: %s", e ? e : "");
+    char *l1 = rfile(arena_sprintf(g_ar, "%s/rho.lock", root));
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock 2");
+    t_eq_str(rfile(arena_sprintf(g_ar, "%s/rho.lock", root)), l1);
+    t_ok(has(l1, "name = \"a\"\n") && has(l1, "name = \"c\"\n"), "both locked");
+    t_ok(has(l1, "via = \"a\"\n"), "transitive provenance recorded");
+    t_ok(l1 && strstr(l1, "name = \"a\"") < strstr(l1, "name = \"c\""),
+         "sorted by name");
+
+    // a content change moves the digest (the lock tracks the tree)
+    wfile(arena_sprintf(g_ar, "%s/lib.rho", vc), "pub fn c() -> i32 { 4 }\n");
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock 3");
+    t_ok(strcmp(rfile(arena_sprintf(g_ar, "%s/rho.lock", root)), l1) != 0,
+         "digest moved with content");
+
+    // vendor rebuilds from the manifest (deterministic re-materialize)
+    e = pkg_cmd_vendor(root);
+    t_ok(e == NULL, "vendor: %s", e ? e : "");
+    t_eq_str(rfile(arena_sprintf(g_ar, "%s/lib.rho", vc)), "pub fn c() -> i32 { 3 }\n");
+}
+
+// fexists_read moved to the helpers block above
+
+static void refusal_catalog(void) {
+    // cycle: a -> b -> a
+    char *root = troot();
+    char *libs = arena_sprintf(g_ar, "%s/libs", root);
+    must_mkdir(libs);
+    must_mkdir(arena_sprintf(g_ar, "%s/a", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/b", libs));
+    wfile(arena_sprintf(g_ar, "%s/a/lib.rho", libs), "pub fn a() -> i32 { 1 }\n");
+    wfile(arena_sprintf(g_ar, "%s/b/lib.rho", libs), "pub fn b() -> i32 { 2 }\n");
+    wfile(arena_sprintf(g_ar, "%s/a/rho.toml", libs),
+          "name = \"a\"\nversion = \"0.1.0\"\n\n[deps]\nb = { path = \"../b\" }\n");
+    wfile(arena_sprintf(g_ar, "%s/b/rho.toml", libs),
+          "name = \"b\"\nversion = \"0.1.0\"\n\n[deps]\na = { path = \"../a\" }\n");
+    char *e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    e = pkg_cmd_add(root, "libs/a", NULL);
+    t_ok(e == NULL, "add");
+    e = pkg_cmd_install(root);
+    t_ok(has(e, "dependency cycle"), "cycle refuses: %s", e ? e : "(ok)");
+
+    // escape: a VENDORED package's manifest reaches outside vendor/
+    // (install walks the originals — ../../y resolves and copies in;
+    // lock reads the vendored frame, where ../../y escapes)
+    root = troot();
+    libs = arena_sprintf(g_ar, "%s/libs", root);
+    must_mkdir(libs);
+    must_mkdir(arena_sprintf(g_ar, "%s/x", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/y", root));
+    wfile(arena_sprintf(g_ar, "%s/x/lib.rho", libs), "pub fn x() -> i32 { 1 }\n");
+    wfile(arena_sprintf(g_ar, "%s/x/rho.toml", libs),
+          "name = \"x\"\nversion = \"0.1.0\"\n\n[deps]\ny = { path = \"../../y\" }\n");
+    wfile(arena_sprintf(g_ar, "%s/y/lib.rho", root), "pub fn y() -> i32 { 2 }\n");
+    e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    e = pkg_cmd_add(root, "libs/x", NULL);
+    t_ok(e == NULL, "add");
+    e = pkg_cmd_install(root);
+    t_ok(e == NULL, "install (originals resolve ../../y): %s", e ? e : "");
+    e = pkg_cmd_lock(root);
+    t_ok(has(e, "escapes the vendor tree"), "escape refuses: %s", e ? e : "(ok)");
+
+    // duplicate name from two DIFFERENT sources (the identity law:
+    // one name, one resolved directory — a diamond of the same
+    // package is legal, a collision is not)
+    root = troot();
+    libs = arena_sprintf(g_ar, "%s/libs", root);
+    must_mkdir(libs);
+    must_mkdir(arena_sprintf(g_ar, "%s/p", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/q", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/other", libs));
+    wfile(arena_sprintf(g_ar, "%s/p/lib.rho", libs), "pub fn p() -> i32 { 1 }\n");
+    wfile(arena_sprintf(g_ar, "%s/q/lib.rho", libs), "pub fn q() -> i32 { 2 }\n");
+    wfile(arena_sprintf(g_ar, "%s/other/lib.rho", libs), "pub fn p() -> i32 { 3 }\n");
+    wfile(arena_sprintf(g_ar, "%s/q/rho.toml", libs),
+          "name = \"q\"\nversion = \"0.1.0\"\n\n[deps]\np = { path = \"../other\" }\n");
+    e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    e = pkg_cmd_add(root, "libs/p", "p");
+    t_ok(e == NULL, "add p");
+    e = pkg_cmd_add(root, "libs/q", NULL);
+    t_ok(e == NULL, "add q");
+    e = pkg_cmd_install(root);
+    t_ok(has(e, "duplicate package 'p'"), "dup name refuses: %s", e ? e : "(ok)");
+
+    // an honest diamond (same package, two dependers) is legal
+    root = troot();
+    libs = arena_sprintf(g_ar, "%s/libs", root);
+    must_mkdir(libs);
+    must_mkdir(arena_sprintf(g_ar, "%s/p", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/q", libs));
+    wfile(arena_sprintf(g_ar, "%s/p/lib.rho", libs), "pub fn p() -> i32 { 1 }\n");
+    wfile(arena_sprintf(g_ar, "%s/q/lib.rho", libs), "pub fn q() -> i32 { 2 }\n");
+    wfile(arena_sprintf(g_ar, "%s/q/rho.toml", libs),
+          "name = \"q\"\nversion = \"0.1.0\"\n\n[deps]\np = { path = \"../p\" }\n");
+    e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    e = pkg_cmd_add(root, "libs/p", "p");
+    t_ok(e == NULL, "add p");
+    e = pkg_cmd_add(root, "libs/q", NULL);
+    t_ok(e == NULL, "add q");
+    e = pkg_cmd_install(root);
+    t_ok(e == NULL, "install diamonds cleanly: %s", e ? e : "");
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "the honest diamond locks: %s", e ? e : "");
+
+    // a git dep that was never fetched: lock refuses by name
+    root = troot();
+    e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    e = pkg_cmd_add(root, "https://example.com/nothere.git", "v1");
+    t_ok(e == NULL, "add git: %s", e ? e : "");
+    e = pkg_cmd_lock(root);
+    t_ok(has(e, "not installed"), "unfetched git refuses: %s", e ? e : "(ok)");
+}
+
+static void build_discipline(void) {
+    char *root = troot();
+    char *libs = arena_sprintf(g_ar, "%s/libs", root);
+    must_mkdir(libs);
+    must_mkdir(arena_sprintf(g_ar, "%s/greet", libs));
+    wfile(arena_sprintf(g_ar, "%s/greet/lib.rho", libs),
+          "pub fn hi() -> i32 { 7 }\n");
+    wfile(arena_sprintf(g_ar, "%s/main.rho", root),
+          "use greet.hi;\nfn main() { printf(\"{}\\n\", hi()); }\n");
+    char *e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    e = pkg_cmd_add(root, "libs/greet", NULL);
+    t_ok(e == NULL, "add");
+
+    // no lock yet: the check passes (nothing pinned)
+    e = pkg_build_check(arena_sprintf(g_ar, "%s/main.rho", root));
+    t_ok(e == NULL, "no-lock pass: %s", e ? e : "");
+
+    // lock names greet but vendor/ is empty -> the named refusal
+    e = pkg_cmd_lock(root);
+    t_ok(has(e, "not installed"), "lock before install refuses");
+    e = pkg_cmd_install(root);
+    t_ok(e == NULL, "install");
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock: %s", e ? e : "");
+    e = pkg_build_check(arena_sprintf(g_ar, "%s/main.rho", root));
+    t_ok(e == NULL, "locked+vendored pass: %s", e ? e : "");
+
+    // break the discipline: name a package vendor/ does not carry
+    char *lock = rfile(arena_sprintf(g_ar, "%s/rho.lock", root));
+    wfile(arena_sprintf(g_ar, "%s/rho.lock", root),
+          arena_sprintf(g_ar, "%s[[package]]\nname = \"ghost\"\nsource = \"path:x\"\n"
+                              "digest = \"sha256:%s\"\nfiles = 0\n", lock, "00"));
+    e = pkg_build_check(arena_sprintf(g_ar, "%s/main.rho", root));
+    t_ok(has(e, "locked but not vendored"), "ghost refuses: %s", e ? e : "");
+
+    // entry outside any package refuses
+    e = pkg_build_check("/tmp/definitely-not-a-pkg-x/main.rho");
+    t_ok(has(e, "no rho.toml above"), "no package refuses: %s", e ? e : "");
+}
+
+// The end-to-end: `rho build` consumes vendor/ through the loader's
+// new base; the interior privacy law holds; artifacts are
+// deterministic; `rho pkg build` enforces the lock.
+static void vendor_base_e2e(void) {
+    char *root = troot();
+    char *libs = arena_sprintf(g_ar, "%s/libs", root);
+    must_mkdir(libs);
+    must_mkdir(arena_sprintf(g_ar, "%s/greet", libs));
+    must_mkdir(arena_sprintf(g_ar, "%s/greet/src", libs));
+    wfile(arena_sprintf(g_ar, "%s/greet/lib.rho", libs),
+          "pub fn hi() -> i32 { 7 }\n");
+    wfile(arena_sprintf(g_ar, "%s/greet/src/inner.rho", libs),
+          "pub fn secret() -> i32 { 1 }\n");
+    wfile(arena_sprintf(g_ar, "%s/main.rho", root),
+          "use greet.hi;\nfn main() { printf(\"{}\\n\", hi()); }\n");
+    wfile(arena_sprintf(g_ar, "%s/main2.rho", root),
+          "use greet.src.inner;\nfn main() { printf(\"{}\\n\", secret()); }\n");
+    char *e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    e = pkg_cmd_add(root, "libs/greet", NULL);
+    t_ok(e == NULL, "add");
+    e = pkg_cmd_install(root);
+    t_ok(e == NULL, "install");
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock");
+
+    char *cmd = arena_sprintf(g_ar,
+                              "cd '%s' && '%s' run main.rho > run.out 2> run.err",
+                              root, repo_rho());
+    t_eq_i64((i64)sh(cmd), 0);
+    t_eq_str(rfile(arena_sprintf(g_ar, "%s/run.out", root)), "7\n");
+
+    // determinism: two builds byte-identical
+    sh(arena_sprintf(g_ar, "cd '%s' && '%s' build main.rho -o a1.wasm", root, repo_rho()));
+    sh(arena_sprintf(g_ar, "cd '%s' && '%s' build main.rho -o a2.wasm", root, repo_rho()));
+    t_eq_i64((i64)sh(arena_sprintf(g_ar, "cmp -s '%s/a1.wasm' '%s/a2.wasm'", root, root)), 0);
+
+    // interior privacy: package-private even through vendor/
+    int rc = sh(arena_sprintf(g_ar,
+                              "cd '%s' && '%s' check main2.rho > m2.out 2>&1", root, repo_rho()));
+    t_ok(rc != 0, "privacy refusal exits nonzero");
+    t_ok(has(rfile(arena_sprintf(g_ar, "%s/m2.out", root)), "package-private"),
+         "the privacy diagnostic names the law");
+
+    // pkg build under the lock; the lock broken -> exit 2
+    rc = sh(arena_sprintf(g_ar, "cd '%s' && '%s' pkg build main.rho -o p.wasm",
+                          root, repo_rho()));
+    t_eq_i64((i64)rc, 0);
+    sh(arena_sprintf(g_ar, "cd '%s' && rm -rf vendor/greet", root));
+    rc = sh(arena_sprintf(g_ar,
+                          "cd '%s' && '%s' pkg build main.rho -o p.wasm > pb.out 2>&1",
+                          root, repo_rho()));
+    t_ok(rc == 2 * 256, "pkg build exits 2 when the lock is broken (got %d)", rc);
+    t_ok(has(rfile(arena_sprintf(g_ar, "%s/pb.out", root)), "locked but not vendored"),
+         "the discipline diagnostic");
+
+    // the rho-pkg alias routes as `rho pkg`
+    rc = sh(arena_sprintf(g_ar, "cd '%s' && '%s' install", root, repo_rho_pkg()));
+    t_eq_i64((i64)rc, 0);
+    t_ok(fexists_read(arena_sprintf(g_ar, "%s/vendor/greet/lib.rho", root)),
+         "alias re-installed");
+}
+
+Suite pkg_suite(void) {
+    static Test tests[] = {
+        { "sha256_vectors", sha256_vectors },
+        { "manifest_roundtrip", manifest_roundtrip },
+        { "manifest_refusals", manifest_refusals },
+        { "init_add_law", init_add_law },
+        { "install_and_lock", install_and_lock },
+        { "refusal_catalog", refusal_catalog },
+        { "build_discipline", build_discipline },
+        { "vendor_base_e2e", vendor_base_e2e },
+        { NULL, NULL },
+    };
+    return (Suite){ .name = "pkg", .tests = tests };
+}

@@ -2,9 +2,15 @@
 
 #include "driver.h"
 #include "diag.h"
+#include "pkg.h"
 #include "selftest.h"
 
-static const char *const VERBS[] = { "build", "run", "check", "fmt", "test" };
+static const char *const VERBS[] = { "build", "run", "check", "fmt", "test",
+                                     "pkg" };
+
+// set when the entry came through `rho pkg build`: the build runs the
+// lock discipline check before compiling (Phase P)
+static bool pkg_build_mode;
 
 static bool known_verb(const char *v) {
     for (usize i = 0; i < sizeof VERBS / sizeof VERBS[0]; i++)
@@ -19,6 +25,7 @@ static void usage_line(void) {
     diag_say("  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]");
     diag_say("  rho fmt   <file.rho>");
     diag_say("  rho test  <path>... [filter]");
+    diag_say("  rho pkg   init|add|install|lock|vendor|build ...");
     diag_say("  rho --selftest");
 }
 
@@ -43,6 +50,17 @@ int cli_run(int argc, char **argv) {
 
     const char *verb = argv[1];
     if (!known_verb(verb)) return refuse1("unknown verb '%s'", verb);
+
+    // rho pkg: sub-verb dispatch. `pkg build` re-enters the normal
+    // build parse below under the lock discipline flag.
+    if (strcmp(verb, "pkg") == 0) {
+        if (argc < 3) return refuse0("pkg needs a sub-verb: init | add | install | lock | vendor | build");
+        if (strcmp(argv[2], "build") != 0) return pkg_cli(argv[2], argc - 3, argv + 3);
+        pkg_build_mode = true;
+        verb = "build";
+        argv += 1;   // the new argv[1] IS "build"; the parse loop
+        argc -= 1;   // then reads the entry path and flags normally
+    }
 
     Cli c;
     memset(&c, 0, sizeof c);
@@ -100,7 +118,13 @@ int cli_run(int argc, char **argv) {
     if (strcmp(verb, "test") != 0 && ALEN(c.paths) > 1)
         return refuse1("'%s' takes exactly one input path", verb);
 
-    if (strcmp(verb, "build") == 0) return drv_build(&c);
+    if (strcmp(verb, "build") == 0) {
+        if (pkg_build_mode) {
+            char *e = pkg_build_check(c.paths[0]);
+            if (e) return refuse1("rho pkg: %s", e);
+        }
+        return drv_build(&c);
+    }
     if (strcmp(verb, "run") == 0) return drv_run(&c);
     if (strcmp(verb, "check") == 0) return drv_check(&c);
     if (strcmp(verb, "fmt") == 0) return drv_fmt(&c);
@@ -109,5 +133,17 @@ int cli_run(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     g_ar = arena_new();
+    // the rho-pkg binary alias: rho-pkg <sub-verb> == rho pkg <sub-verb>
+    const char *me0 = strrchr(argv[0], '/');
+    const char *me = me0 ? me0 + 1 : argv[0];
+    if (strcmp(me, "rho-pkg") == 0 && argc >= 2 && strcmp(argv[1], "--selftest") != 0) {
+        char **nargv = malloc(sizeof(char *) * (usize)(argc + 1));
+        if (!nargv) return 2;
+        nargv[0] = argv[0];
+        nargv[1] = (char *)"pkg";
+        for (int i = 1; i < argc; i++) nargv[i + 1] = argv[i];
+        argv = nargv;
+        argc++;
+    }
     return cli_run(argc, argv);
 }

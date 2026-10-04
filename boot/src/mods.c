@@ -74,6 +74,27 @@ static const char *find_pkg_dir(const char *dir) {
     }
 }
 
+// The nearest ancestor of the ROOT module's dir carrying vendor/ (the
+// rho-pkg layout, Phase P), or NULL. Cached per process: boot is
+// one-shot, one root per run.
+const char *mods_vendor_dir(const char *from) {
+    static const char *cached_from, *cached;
+    if (cached_from && strcmp(cached_from, from) == 0) return cached;
+    cached_from = from;
+    cached = NULL;
+    const char *d = from;
+    for (;;) {
+        if (is_dir(path_join(d, "vendor"))) {
+            cached = path_join(d, "vendor");
+            break;
+        }
+        const char *up = mod_dir_of(d);
+        if (strcmp(up, d) == 0) break;
+        d = up;
+    }
+    return cached;
+}
+
 // ---- module construction --------------------------------------------------------
 
 static Module *module_new(ModGraph *g, const char *path, bool is_root) {
@@ -95,7 +116,26 @@ static Module *module_new(ModGraph *g, const char *path, bool is_root) {
 
 // Load and parse a module's file; register its own items and its
 // package directory. Returns false on diagnostic.
+// The LSP overlay (Phase E): in-memory documents override disk reads
+// so unsaved buffers check identically. The text must be normalized
+// (\n-only); NULL map = pure disk.
+static Map *overlay_docs;
+void mods_overlay_set(const char *path, const char *norm_text) {
+    if (!overlay_docs) overlay_docs = map_new();
+    map_put(overlay_docs, path, (void *)norm_text);
+}
+
+bool mods_overlay_has(const char *path) {
+    return overlay_docs && map_get(overlay_docs, path) != NULL;
+}
+
 bool mod_load_file_into(Module *m) {
+    const char *ov = overlay_docs ? map_get(overlay_docs, m->path) : NULL;
+    if (ov) {
+        diag_register_file(m->path, ov);
+        m->pf = parse_file(m->path, ov);
+        return m->pf->ok;
+    }
     FILE *f = fopen(m->path, "rb");
     if (!f) {
         diag_err(SPAN_NONE, "cannot read module '%s'", m->path);
@@ -190,14 +230,16 @@ static void resolve_use(Res *r, Module *m, Node *u) {
     Sym *segs = un->segs;
     usize nsegs = ALEN(segs);
 
-    const char *bases[2];
+    const char *bases[4];
     usize nbases = 0;
     if (sym_eq(segs[0], intern("std"))) {
         const char *std = mods_std_dir();
+        const char *vendor = mods_vendor_dir(r->g->root->dir);
         if (file_exists(path_join(m->dir, "std.rho"))
             || is_dir(path_join(m->dir, "std"))
             || file_exists(path_join(r->g->root->dir, "std.rho"))
-            || is_dir(path_join(r->g->root->dir, "std"))) {
+            || is_dir(path_join(r->g->root->dir, "std"))
+            || (vendor && is_dir(path_join(vendor, "std")))) {
             diag_err(u->span, "nothing outside the reserved std/ may be named 'std'");
             r->ok = false;
             return;
@@ -211,6 +253,10 @@ static void resolve_use(Res *r, Module *m, Node *u) {
     } else {
         bases[nbases++] = m->dir;
         bases[nbases++] = r->g->root->dir;
+        // rho-pkg (Phase P): vendor/ is a first-segment base after the
+        // root — `rho build` consumes the vendored layout directly
+        const char *vendor = mods_vendor_dir(r->g->root->dir);
+        if (vendor) bases[nbases++] = vendor;
     }
 
     // the dotted name for diagnostics
@@ -563,7 +609,7 @@ ModGraph *mods_load(const char *entry_path) {
     g->by_path = map_new();
     g->ok = true;
 
-    if (!file_exists(entry_path)) {
+    if (!file_exists(entry_path) && !mods_overlay_has(entry_path)) {
         diag_usage("cannot read '%s'", entry_path);
         g->ok = false;
         return g;

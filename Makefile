@@ -13,7 +13,12 @@ BOOT_HDR := $(wildcard boot/include/*.h)
 
 .PHONY: all test selftest clean
 
-all: $(BUILD)/rho $(BUILD)/rho-self
+all: $(BUILD)/rho $(BUILD)/rho-self $(BUILD)/rho-pkg
+
+
+# the rho-pkg binary alias (Phase P): rho-pkg <verb> == rho pkg <verb>
+$(BUILD)/rho-pkg: $(BUILD)/rho
+	ln -sf rho $@
 
 $(BUILD)/rho: $(BOOT_OBJ)
 	@mkdir -p $(BUILD)

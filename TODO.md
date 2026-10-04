@@ -1400,7 +1400,7 @@ Two 0.2.0 laws up front:
 
 ## Phase P — rho-pkg (0.2.x; nothing starts before Phase H is green — 0.1.x is standard-library completion only)
 
-- [ ] **P1.1** `rho pkg` verbs: `init` (create rho.toml manifest),
+- [x] **P1.1** `rho pkg` verbs: `init` (create rho.toml manifest),
       `add <path|git-url>` (record dep), `install` (materialize),
       `lock` (resolve + write deterministic lockfile), `vendor`
       (in-tree layout under `vendor/`), `build` (compile through the
@@ -1408,10 +1408,43 @@ Two 0.2.0 laws up front:
       build` consumes). Packages are directories behind `lib.rho`
       facades; `std` stays reserved; the tree never touches the
       network during a gate run (vendored sources only).
-- [ ] **P1.2** rho-pkg acceptance: add/install/lock/vendor round-trip
+      [landed 2026-10-04: boot/src/pkg.c + sha256.c (the FIPS digest
+      for lockfiles) + the CLI (main.c: `rho pkg …`, the rho-pkg
+      argv[0] alias); rho.toml is a tiny strict grammar (the writer's
+      exact shape, every refusal names its line); installed packages
+      materialize FLAT under vendor/ so vendored `..`-relative refs
+      stay sibling-exact, and the module loader grows vendor/ as a
+      first-segment use base after the root's dir (mods.c — plain
+      `rho build` consumes the layout, no pkg verb needed); the
+      lockfile (rho.lock v1) is a pure function of the vendored
+      tree — sorted names, via-provenance, sha256 over
+      (relpath, len, content) in sorted relpath order with
+      .git/vendor/rho.lock/.DS_Store excluded; refusals all exit 2
+      by name: unknown dep, no lib.rho facade, escape from the
+      vendor tree, duplicate package name from two sources,
+      dependency cycles (the full chain printed), std collision,
+      unmaterialized git deps; `pkg build` enforces the lock
+      discipline (every locked package vendored) then runs the
+      normal build path; `vendor` rebuilds the tree from the
+      manifest deterministically. git deps fetch via `git clone`
+      ONLY under install (the one network window; gate fixtures are
+      path-deps only). White-box suite pkgtest.c: sha256 known
+      vectors (abc/empty/1M-a), manifest round-trip + 9 refusal
+      rows, init/add sorted law, install+lock determinism (double
+      lock byte-identical, digest moves with content, vendor
+      rebuild restores), the refusal catalog (cycle/escape/dup/
+      unfetched-git), the build discipline, and the loader vendor
+      base end-to-end (run + determinism + package-private
+      interiors + pkg build exit-2 law + the alias).]
+- [x] **P1.2** rho-pkg acceptance: add/install/lock/vendor round-trip
       on a two-package fixture tree; lockfile determinism (same
       input → byte-identical lock); refusal paths (unknown dep,
       cycle, std collision) are named diagnostics with exit 2.
+      [covered by the pkgtest suite above — the round-trip rides
+      install_and_lock (a → transitive c, junk exclusion, double-
+      lock byte-identity) and refusal_catalog (cycle, escape, dup
+      name, std via add, unfetched git); exits pinned at 2 in the
+      e2e row]
 
 ## Phase E — LSP and plugins (0.2.x+; after Phase P, BEFORE the native backends — priority order set 2026-10-01; on the frozen grammar — 0.1.x is standard-library completion only)
 
@@ -1421,9 +1454,47 @@ Two 0.2.0 laws up front:
       requests; a hung server degrades to no-LSP, never wrong
       answers. Style hints (never-written `mut`) are hints, never
       errors.
+      [landed 2026-10-04: `rho lsp` (boot/src/lsp.c) — stdio
+      JSON-RPC with full-sync documents. Diagnostics run the REAL
+      pipeline (mods_load + check_graph) over an in-memory overlay
+      (mods_overlay_set: unsaved buffers check identically; the
+      loader's entry gate honors it) in a forked worker with a 4s
+      wall cap — a timeout publishes nothing and notes the
+      degradation, never wrong answers; the rendered lines ARE
+      `rho check`'s bytes (same diag sink), converted to ranges.
+      hover reports the source signature of the named decl (what
+      the declaration literally says — params/ret from the parse
+      tree, never inferred); go-to-definition walks the document's
+      own decls first, then the green-check import bindings
+      (forked worker: home item spans across the module graph);
+      completion offers the document's decl names + the keyword
+      set; formatting is one whole-document edit through the fmt
+      law (byte-identical with `rho fmt`). Unknown requests answer
+      MethodNotFound; unknown notifications are ignored. White-box
+      lsptest.c: the JSON law (round-trip + escapes + surrogate
+      pairs + refusals), framing (two frames + EOF), and the
+      scripted session (tools/lsp_e2e.py: diagnostics
+      byte-identity vs `rho check` incl. the line, hover, def,
+      completion, fmt byte-identity vs `rho fmt`, MethodNotFound,
+      shutdown/exit codes).]
 - [ ] **E1.2** Editor/site plugins per docs/ecosystem.md (prettier
       plugin embedding the fmt wasm; vite plugin for .rho → wasm),
       each pinned byte-identical to the CLI.
+      [landed 2026-10-04: packages/prettier-plugin-rho +
+      packages/vite-plugin-rho over ONE shared embedding
+      (rhowasm.js — the self compiler module `rho.wasm`, boot-built
+      by the Makefile target, run under Node's WASI preview1 with
+      staged trees; fmt came to the self CLI with it: zz_selfcli's
+      fmt verb prints the canonical text, boot's fmt law). The
+      prettier plugin formats whole-document (rho's printer IS
+      canonical — no prettier-side decisions) through async
+      preprocess; the vite plugin emits each .rho module's compiled
+      artifact as an asset (default export = the asset URL).
+      Acceptance (both test.js, gate leg 2h): fmt output
+      byte-identical to `rho fmt`; compiled artifacts byte-identical
+      to the SAME compiler generation through rho-self (cross-
+      compiler bytes are not the law — behavior parity is); the
+      fixpoint through the wasm; refusals refuse loudly.]
 
 ## Phase N — native backends (0.2.x+; after Phase E; self-hosted side only; the language never changes)
 

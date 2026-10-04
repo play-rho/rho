@@ -46,5 +46,6 @@ Suite fmtdir_suite(void);
 Suite emit_suite(void);
 Suite testrun_suite(void);
 Suite sym_suite(void);
+Suite pkg_suite(void);
 
 #endif // SELFTEST_H
