@@ -579,8 +579,31 @@ static Node *p_for(P *p, Sym label) {
     return n;
 }
 
-Node *parse_stmt(P *p) {
-    switch (p_kind(p)) {
+// W.R7: a statement-led match arm — `pat => return e,` /
+// `=> break,` / `=> continue,` / `=> defer e,`. The statement
+// carries NO trailing ';' in arm position: the arm's comma is the
+// terminator (the surface keeps one delimiter law).
+static Node *parse_arm_stmt(P *p) {
+    Node *n;
+    if (p_kind(p) == T_RETURN) {
+        n = p_new(p, ND_RETURN);
+        p->pos++;
+        if (!p_at(p, T_COMMA) && !p_at(p, T_RBRACE))
+            n->u.expr1 = parse_expr(p);
+    } else if (p_kind(p) == T_DEFER) {
+        n = p_new(p, ND_DEFER);
+        p->pos++;
+        n->u.expr1 = parse_expr(p);
+    } else {
+        n = p_new(p, p_kind(p) == T_BREAK ? ND_BREAK : ND_CONTINUE);
+        p->pos++;
+        if (p_at(p, T_IDENT)) n->u.label = (p->toks + p->pos++)->ident;
+    }
+    p_stamp_end(p, n);
+    return n;
+}
+
+Node *parse_stmt(P *p) {    switch (p_kind(p)) {
     case T_LET: {
         Node *n = p_new(p, ND_LET);
         p->pos++;
@@ -639,6 +662,9 @@ Node *parse_stmt(P *p) {
             if (p_eat(p, T_IF)) arm->u.arm.guard = parse_expr(p);
             p_expect(p, T_FATARROW, "'=>' in match arm");
             if (p_at(p, T_LBRACE)) arm->u.arm.body = parse_block(p);
+            else if (p_at(p, T_RETURN) || p_at(p, T_DEFER)
+                     || p_at(p, T_BREAK) || p_at(p, T_CONTINUE))
+                arm->u.arm.body = parse_arm_stmt(p);
             else arm->u.arm.body = parse_expr(p);
             p_stamp_end(p, arm);
             APUSH(n->u.match_.arms, arm);

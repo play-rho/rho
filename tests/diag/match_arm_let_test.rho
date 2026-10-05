@@ -1,0 +1,11 @@
+// spec: syntax §5 (W.R7) — the statement forms are return/defer/
+// break/continue; let and assignments are NOT arm bodies (use a
+// block)
+// expect: expected an expression
+fn main() -> i32 {
+  match 1 {
+    1 => let x = 2,
+    _ => 0,
+  }
+  return 0;
+}

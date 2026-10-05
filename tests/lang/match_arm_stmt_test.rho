@@ -1,0 +1,60 @@
+// spec: syntax §5 (W.R7) — a match arm's body may be a statement:
+// `pat => return e,` / `=> break,` / `=> continue,` / `=> defer e,`
+// — the statement carries no ';' in arm position (the comma is
+// the terminator); break/continue arms carry no value.
+// exit: 0
+// out: r=20
+// out: c=2
+// out: b=1
+// out: mixed=3
+// out: d=1
+fn pick(x: i32) -> i32 {
+  match x {
+    0 => return 10,
+    1 => return 20,
+    _ => 0,
+  }
+}
+fn main() -> i32 {
+  printf("r={}\n", pick(1));
+
+  // continue arms skip; the valueless arm unifies with nothing
+  let mut c = 0;
+  for i in 0..3 {
+    match i {
+      0 => continue,
+      _ => { c += 1; },
+    }
+  }
+  printf("c={}\n", c);
+
+  // break arms end the loop
+  let mut b = 0;
+  for i in 0..5 {
+    match i {
+      2 => break,
+      _ => { b += i; },
+    }
+  }
+  printf("b={}\n", b);
+
+  // a return arm inside an expression-position match diverges
+  let mut mixed = 0;
+  for i in 0..3 {
+    mixed += match i {
+      3 => return -1,
+      _ => i,
+    };
+  }
+  printf("mixed={}\n", mixed);
+
+  // defer arms run at scope exit (all arms unit)
+  let mut d = 0;
+  match 1 {
+    1 => defer printf(""),
+    _ => defer printf(""),
+  }
+  d = 1;
+  printf("d={}\n", d);
+  return 0;
+}

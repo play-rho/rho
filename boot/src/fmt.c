@@ -29,6 +29,9 @@ static void f_pat(F *f, Node *n);
 static void f_ty(F *f, Ty *t);
 static void f_block_inline(F *f, Node *b);
 static void f_stmt_inline(F *f, Node *n);
+static void f_arm_body(F *f, Node *b, bool inline_form);
+static void f_arm_stmt(F *f, Node *n);
+static bool arm_body_is_stmt(Node *b);
 static void f_stmt(F *f, Node *n, int depth);
 static void f_block(F *f, Node *b, int depth);
 static bool block_inline_ok(Node *b);
@@ -620,14 +623,7 @@ static void f_expr(F *f, Node *n, int parent_prec) {
                 f_expr(f, n->u.match_.arms[i]->u.arm.guard, 0);
             }
             f_str(f, " => ");
-            Node *b = n->u.match_.arms[i]->u.arm.body;
-            if (b->kind == ND_BLOCK) {
-                f_str(f, "{ ");
-                f_block_inline(f, b);
-                f_str(f, " }");
-            } else {
-                f_expr(f, b, 0);
-            }
+            f_arm_body(f, n->u.match_.arms[i]->u.arm.body, true);
             f_str(f, ",");
         }
         f_str(f, " }");
@@ -847,6 +843,53 @@ static void f_for_oneline(F *f, Node *n) {
     f_str(f, " }");
 }
 
+// W.R7: a statement-led arm body renders WITHOUT its ';' — the
+// arm's comma is the terminator (one delimiter law)
+static void f_arm_stmt(F *f, Node *n) {
+    switch (n->kind) {
+    case ND_RETURN:
+        f_str(f, "return");
+        if (n->u.expr1) {
+            f_str(f, " ");
+            f_expr(f, n->u.expr1, 0);
+        }
+        return;
+    case ND_DEFER:
+        f_str(f, "defer ");
+        f_expr(f, n->u.expr1, 0);
+        return;
+    case ND_BREAK:
+    case ND_CONTINUE:
+        f_str(f, n->kind == ND_BREAK ? "break" : "continue");
+        if (n->u.label.id)
+            f_fmt(f, " %s", sym_str(n->u.label));
+        return;
+    default:
+        return;
+    }
+}
+
+static bool arm_body_is_stmt(Node *b) {
+    return b->kind == ND_RETURN || b->kind == ND_DEFER
+           || b->kind == ND_BREAK || b->kind == ND_CONTINUE;
+}
+
+static void f_arm_body(F *f, Node *b, bool inline_form) {
+    if (b->kind == ND_BLOCK) {
+        if (inline_form) {
+            f_str(f, "{ ");
+            f_block_inline(f, b);
+            f_str(f, " }");
+        } else {
+            f_expr(f, b, 0);
+        }
+    } else if (arm_body_is_stmt(b)) {
+        f_arm_stmt(f, b);
+    } else {
+        f_expr(f, b, 0);
+    }
+}
+
 static void f_match_oneline(F *f, Node *n) {
     f_str(f, "match ");
     f_expr(f, n->u.match_.scrutinee, 1);
@@ -860,13 +903,7 @@ static void f_match_oneline(F *f, Node *n) {
             f_expr(f, a->u.arm.guard, 0);
         }
         f_str(f, " => ");
-        if (a->u.arm.body->kind == ND_BLOCK) {
-            f_str(f, "{ ");
-            f_block_inline(f, a->u.arm.body);
-            f_str(f, " }");
-        } else {
-            f_expr(f, a->u.arm.body, 0);
-        }
+        f_arm_body(f, a->u.arm.body, true);
         f_str(f, ",");
     }
     f_str(f, " }");
@@ -1132,6 +1169,9 @@ static void f_stmt(F *f, Node *n, int depth) {
                 f_str(f, "{ ");
                 f_block_inline(f, a->u.arm.body);
                 f_str(f, " },");
+            } else if (arm_body_is_stmt(a->u.arm.body)) {
+                f_arm_stmt(f, a->u.arm.body);
+                f_str(f, ",");
             } else {
                 f_expr(f, a->u.arm.body, 0);
                 f_str(f, ",");

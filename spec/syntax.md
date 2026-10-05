@@ -13,7 +13,13 @@ license.
   ends with an optional final newline.
 - One file is one module (`module-system.md`). The file stem is the
   module name; `main.rho` is a program's entry file.
-- Comments: `//` runs to end of line. There are no block comments.
+- Comments: `//` runs to end of line. **Block comments (0.2.x
+  additive, W.R8)**: `/* ... */`, **nested** (`/* a /* b */ c */`
+  is one comment), multi-line, terminated or the file refuses with
+  `unterminated block comment`. Both forms attach to the comment
+  side table — never tokens — and fmt replays them verbatim. `/`
+  followed by `*` is impossible as a token sequence today, so the
+  addition is A1-clean.
   Comments never form tokens; the compiler records them in a
   side-table keyed by line so the formatter can replay them
   verbatim.
@@ -409,6 +415,15 @@ is no truthiness.
   determining consumer a bare constructor is an error.
 - slice literals `[a, b, c]` (type `[]T`); empty `[]` with a consumer
 - `weak.from(p)` — the weak view of a reference (`type-system.md` §9)
+- **Arm statements (0.2.x additive, W.R7)**: an arm body may be
+  `return`, `defer`, `break`, or `continue` — written WITHOUT the
+  trailing `;`: the arm's comma is the one terminator (`0 =>
+  return e,`). `return`/`defer` arms diverge like a tail `return`;
+  `break`/`continue` arms carry no value (they neither constrain
+  nor anchor the arms' unified type). The checker wraps the
+  statement into a one-statement block, so emission and the
+  definite-exit laws see only the block form. `let` and
+  assignments are not arm bodies — use a block.
 - `if`/`match` expressions (same-type arms — branch and arm values
   are block values, §5; `if` as an expression requires `else`)
 - unary `-`, `!`, `~`
@@ -477,7 +492,8 @@ binders   := ident (',' ident)* ','?
 struct_pat := path '{' ident ':' pattern (',' …)* ','? '}'
 literal   := int | float | bool | string (single-line)
 match     := 'match' expr '{' arm (',' arm)* ','? '}'
-arm       := arm_pat ['if' expr] '=>' (expr | block)
+arm       := arm_pat ['if' expr] '=>' (expr | block | arm_stmt)
+arm_stmt  := 'return' [expr] | 'defer' expr | 'break' [ident] | 'continue' [ident]
 arm_pat   := pattern ('|' pattern)*
 ```
 

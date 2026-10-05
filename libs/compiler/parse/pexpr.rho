@@ -1132,6 +1132,47 @@ pub fn parse_block(mut p: P) -> Result[Node, string] {
   p_stamp_end(p, mut n);
   return Result.Ok(n);
 }
+// W.R7: a statement-led match arm — `pat => return e,` /
+// `=> break,` / `=> continue,` / `=> defer e,`. The statement
+// carries NO trailing ';' in arm position: the arm's comma is the
+// terminator (one delimiter law, settled against the plan's own
+// `=> return e,` example).
+fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
+  let mut n = node(if p_kind(p) as i32 == TokKind.Return as i32 {
+    NodeKind.Return
+  } else if p_kind(p) as i32 == TokKind.Defer as i32 {
+    NodeKind.Defer
+  } else if p_kind(p) as i32 == TokKind.Break as i32 {
+    NodeKind.BreakK
+  } else {
+    NodeKind.ContinueK
+  }, p_span(p));
+  let kind = n.kind;
+  p.pos = p.pos + 1;
+  if kind == NodeKind.Return {
+    if !p_at(p, TokKind.Comma) && !p_at(p, TokKind.RBrace) {
+      let e = match parse_expr(mut p) {
+        Result.Ok(x) => x,
+        Result.Err(e) => { return Result.Err(e); },
+      };
+      n.expr1 = Option.Some(e);
+    }
+  } else if kind == NodeKind.Defer {
+    let e = match parse_expr(mut p) {
+      Result.Ok(x) => x,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    n.expr1 = Option.Some(e);
+  } else {
+    if p_at(p, TokKind.Ident) {
+      n.label = p_text(p, 0);
+      p.pos = p.pos + 1;
+    }
+  }
+  p_stamp_end(p, mut n);
+  return Result.Ok(n);
+}
+
 // W.R6: `[label ':'] 'for' ident 'in' expr ['..' expr] block —
 // `in` is contextual (only after `for ident`), and the range's
 // `..` exists only here outside brackets, so the sequence was
@@ -1256,6 +1297,8 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
       }
       if p_at(p, TokKind.LBrace) {
         arm.body = Option.Some(match parse_block(mut p) { Result.Ok(b) => b, Result.Err(e) => { return Result.Err(e); }, });
+      } else if p_kind(p) as i32 == TokKind.Return as i32 || p_kind(p) as i32 == TokKind.Defer as i32 || p_kind(p) as i32 == TokKind.Break as i32 || p_kind(p) as i32 == TokKind.Continue as i32 {
+        arm.body = Option.Some(match parse_arm_stmt(mut p) { Result.Ok(st) => st, Result.Err(e) => { return Result.Err(e); }, });
       } else {
         arm.body = Option.Some(match parse_expr(mut p) { Result.Ok(e) => e, Result.Err(e) => { return Result.Err(e); }, });
       }

@@ -257,6 +257,13 @@ function must return `Option[U]` (any `U`) or `Result[U, F]` with
 inside a function returning `Option`, or the converse — is a compile
 error in both directions.
 
+**The explicit crossing (0.2.x additive, W.R9)**: the prelude's
+`Option.ok_or(e: string)` / `ok_or_else(f: fn() -> string)` turn
+an Option into `Result[T, string]`, after which `?` propagates it
+same-channel — the bridge is the call, never an implicit
+conversion. (The generic-`E` form waits for method-level type
+parameters, 0.2.3.)
+
 ## 13. Operator typing
 
 Binary arithmetic/bitwise/shift/comparison operators require both

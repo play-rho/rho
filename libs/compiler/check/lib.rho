@@ -1334,7 +1334,7 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   let mut all_div = true;
   let mut ai = 0;
   while ai < e.arms.len() {
-    let arm = e.arms.get(ai).get();
+    let mut arm = e.arms.get(ai).get();
     let outer_floor = ck.scope_floor;
     let outer_locals = ck.locals.len();
     ck.scope_floor = ck.locals.len();
@@ -1348,19 +1348,35 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       },
       Option.None => {  },
     }
-    let bt = arm_body_ty(mut ck, arm.body.get(), want);
+    // W.R7: a statement-led arm wraps into a block IN PLACE — the
+    // checker and the emitter only ever see the block form;
+    // break/continue arms carry no value (err), like boot
+    let k0 = arm.body.get().kind;
+    if k0 == NodeKind.Return || k0 == NodeKind.Defer || k0 == NodeKind.BreakK || k0 == NodeKind.ContinueK {
+      let mut wb = parse.node(NodeKind.Block, arm.body.get().span);
+      wb.stmts.push(arm.body.get());
+      arm.body = Option.Some(wb);
+    }
+    let bt = if k0 == NodeKind.BreakK || k0 == NodeKind.ContinueK {
+      block_ty(mut ck, arm.body.get(), want);
+      Ty.Err
+    } else {
+      arm_body_ty(mut ck, arm.body.get(), want)
+    };
     if node_diverges(arm.body.get()) {
     } else {
       // a diverging arm is exempt from unification
       all_div = false;
-      if !have {
+      if ty_is_err(bt) {
+        // valueless (W.R7's break/continue arms) — neither
+        // constrains nor anchors the unified type
+      } else if !have {
         out = bt;
         have = true;
       } else {
         if !same(out, bt) && !ty_is_err(bt) && !ty_is_err(out) {
           bail(mut ck, "match arms must unify ('" + render(out) + "' vs '" + render(bt) + "')");
         }
-        if ty_is_err(out) && !ty_is_err(bt) { out = bt; }
       }
     }
     // pop the arm's binders

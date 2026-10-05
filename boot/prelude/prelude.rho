@@ -31,6 +31,12 @@ fn Option.get(self) -> T {
 fn Option.get_or(self, d: T) -> T {
   return match self { Option.Some(v) => v, Option.None => d, };
 }
+fn Option.ok_or(self, e: string) -> Result[T, string] {
+  return match self { Option.Some(v) => Result.Ok(v), Option.None => Result.Err(e), };
+}
+fn Option.ok_or_else(self, f: fn() -> string) -> Result[T, string] {
+  return match self { Option.Some(v) => Result.Ok(v), Option.None => Result.Err(f()), };
+}
 fn Result.unwrap(self) -> T {
   return match self { Result.Ok(v) => v, Result.Err(m) => panic("unwrap on empty"), };
 }

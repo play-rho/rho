@@ -574,6 +574,41 @@ bool lex(const char *fname, const char *text, Token **toks,
             }
             continue;
         }
+        // W.R8: block comments — nested, side-table like line
+        // comments; '/' followed by '*' is impossible as a token
+        // sequence today (a slash never begins a token), so the
+        // addition is A1-clean
+        if (c == '/' && peek(&lx, 1) == '*') {
+            usize off = lx.pos;
+            u32 line = lx.line;
+            adv(&lx); adv(&lx);
+            int depth = 1;
+            while (depth > 0) {
+                char d = peek(&lx, 0);
+                if (d == '\0') {
+                    lx.ok = false;
+                    diag_err(span_of(&lx, off),
+                             "unterminated block comment");
+                    push_tok(&lx, T_EOF, lx.pos);
+                    break;
+                }
+                if (d == '/' && peek(&lx, 1) == '*') {
+                    depth++;
+                    adv(&lx); adv(&lx);
+                } else if (d == '*' && peek(&lx, 1) == '/') {
+                    depth--;
+                    adv(&lx); adv(&lx);
+                } else {
+                    adv(&lx);
+                }
+            }
+            if (comments) {
+                Comment cm = { .line = line, .off = (u32)off,
+                               .len = (u32)(lx.pos - off) };
+                APUSH(*comments, cm);
+            }
+            continue;
+        }
         usize start = lx.pos;
         if (is_ident_start(c)) {
             while (is_ident_char(peek(&lx, 0))) adv(&lx);

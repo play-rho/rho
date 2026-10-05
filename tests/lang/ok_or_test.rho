@@ -1,0 +1,37 @@
+// spec: type-system §12 (W.R9) — the Option→Result bridge:
+// Option.ok_or(e) / ok_or_else(f) in the prelude; `?` stays
+// same-channel, the bridge is the explicit crossing.
+// exit: 0
+// out: got=5
+// out: err=missing key
+// out: lazy=absent
+// out: some=9
+fn fetch(o: Option[i32]) -> Result[i32, string] {
+  let v = o.ok_or("missing key")?;
+  return Result.Ok(v);
+}
+fn fetch_lazy(o: Option[i32]) -> Result[i32, string] {
+  let v = o.ok_or_else(fn() -> string { return "absent"; })?;
+  return Result.Ok(v);
+}
+fn main() -> i32 {
+  match fetch(Option.Some(5)) {
+    Result.Ok(v) => { printf("got={}\n", v); },
+    Result.Err(m) => { printf("err={}\n", m); },
+  }
+  match fetch(Option.None) {
+    Result.Ok(v) => { printf("got={}\n", v); },
+    Result.Err(m) => { printf("err={}\n", m); },
+  }
+  match fetch_lazy(Option.None) {
+    Result.Ok(v) => { printf("lazy={}\n", v); },
+    Result.Err(m) => { printf("lazy={}\n", m); },
+  }
+  // the direct (non-?) use: a plain method producing Result
+  let r = Option.Some(9).ok_or("never");
+  match r {
+    Result.Ok(v) => { printf("some={}\n", v); },
+    Result.Err(m) => { printf("some={}\n", m); },
+  }
+  return 0;
+}

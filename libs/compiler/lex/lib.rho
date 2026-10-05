@@ -1160,6 +1160,34 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       cms.push(Comment { line: cline, off: coff as u32, len: (at - coff) as u32 });
       continue;
     }
+    if ch == 47 && at + 1 < n && src[at + 1] == 42 {
+      // W.R8: a block comment — nested, side-table like line
+      // comments; '/' followed by '*' is impossible as a token
+      // sequence today, so the addition is A1-clean
+      let coff = at;
+      let cline = line;
+      at = at + 2;
+      let mut depth = 1;
+      while depth > 0 {
+        if at >= n || src[at] == 0 {
+          return Result.Err("unterminated block comment");
+        }
+        if src[at] == 47 && at + 1 < n && src[at + 1] == 42 {
+          depth = depth + 1;
+          at = at + 2;
+        } else if src[at] == 42 && at + 1 < n && src[at + 1] == 47 {
+          depth = depth - 1;
+          at = at + 2;
+        } else {
+          if src[at] == 10 {
+            line = line + 1;
+          }
+          at = at + 1;
+        }
+      }
+      cms.push(Comment { line: cline, off: coff as u32, len: (at - coff) as u32 });
+      continue;
+    }
     if is_ident_start(ch) {
       let start = at;
       while at < n && is_ident_cont(src[at]) {

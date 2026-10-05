@@ -225,6 +225,32 @@ static void comments_side_table(void) {
     t_ok(cms[0].len == 8, "comment 0 len %u, want 8", cms[0].len);
 }
 
+static void block_comments_side_table(void) {
+    // W.R8: nested block comments — one side-table entry, spanning
+    // lines, stamped at its starting line; the tokens around it are
+    // unaffected and the internal newlines count toward later lines
+    Token *toks = NULL;
+    Comment *cms = NULL;
+    T_CHECK(lexit("a /* one /* two */ one */ b\n// x\nc", &toks, &cms));
+    KINDS(T_IDENT, T_IDENT, T_IDENT);
+    t_eq_i64((i64)ALEN(cms), 2);
+    t_eq_i64((i64)cms[0].line, 1);
+    // "/* one /* two */ one */" is 23 bytes
+    t_ok(cms[0].len == 23, "block len %u, want 23", cms[0].len);
+    t_eq_i64((i64)cms[1].line, 2);
+    toks = NULL;
+    cms = NULL;
+    T_CHECK(lexit("a /* span\nspan\n*/ b", &toks, &cms));
+    KINDS(T_IDENT, T_IDENT);
+    t_eq_i64((i64)ALEN(cms), 1);
+    t_eq_i64((i64)cms[0].line, 1);
+    t_ok(cms[0].len == 15, "multi-line len %u, want 15", cms[0].len);
+    // unterminated refuses
+    toks = NULL;
+    cms = NULL;
+    T_CHECK(!lexit("a /* open\n", &toks, &cms));
+}
+
 static void spans_are_bytes(void) {
     Token *toks = NULL;
     T_CHECK(lexit("let x", &toks, NULL));
@@ -330,6 +356,7 @@ static Test tests[] = {
     { "operators", operators },
     { "qmark_postfix_and_labels", qmark_postfix_and_labels },
     { "comments_side_table", comments_side_table },
+    { "block_comments_side_table (W.R8)", block_comments_side_table },
     { "spans_are_bytes", spans_are_bytes },
     { "crlf_normalized", crlf_normalized },
     { "diag_unknown_escape", diag_unknown_escape },

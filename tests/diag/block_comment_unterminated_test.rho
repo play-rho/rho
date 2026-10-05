@@ -1,0 +1,4 @@
+// spec: syntax §2 (W.R8) — an unterminated block comment refuses
+// expect: unterminated block comment
+fn main() -> i32 { return 0; }
+/* never closed

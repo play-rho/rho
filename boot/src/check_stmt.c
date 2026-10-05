@@ -1102,9 +1102,26 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
             if (gt->kind != TY_BOOL)
                 diag_err(arm->u.arm.guard->span, "a guard must be bool");
         }
-        Ty *bt = arm->u.arm.body->kind == ND_BLOCK
-                     ? ck_block(c, arm->u.arm.body, want)
-                     : ck_expr(c, arm->u.arm.body, want);
+        // W.R7: a statement-led arm (return/defer/break/continue)
+        // wraps into a block here — the arm path below stays
+        // block/expression and the emitter never sees the new form.
+        // return/defer report their own divergence through the
+        // block; break/continue arms carry no value (err skips
+        // unification without erroring)
+        Node *body = arm->u.arm.body;
+        bool arm_stmt = body->kind == ND_RETURN || body->kind == ND_DEFER
+                        || body->kind == ND_BREAK || body->kind == ND_CONTINUE;
+        bool arm_flow = body->kind == ND_BREAK || body->kind == ND_CONTINUE;
+        if (arm_stmt) {
+            Node *wb = node_new(ND_BLOCK, body->span);
+            APUSH(wb->u.block.stmts, body);
+            arm->u.arm.body = wb;
+            body = wb;
+        }
+        Ty *bt = body->kind == ND_BLOCK
+                     ? ck_block(c, body, want)
+                     : ck_expr(c, body, want);
+        if (arm_flow) bt = ty_err();
         sem_of(arm)->ty = bt;
         sem_of(arm)->diverges = sem_of(arm->u.arm.body)->diverges;
         c->cur->locals = saved;
@@ -1116,6 +1133,9 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
         bool d = sem_of(e->u.match_.arms[i])->diverges;
         if (d) continue;
         all_div = false;
+        // an err-typed arm (W.R7's break/continue: valueless) seeds
+        // nothing — it neither constrains nor anchors the unified type
+        if (ty_is_err(bt)) continue;
         if (!u) u = bt;
         else if (!ty_eq(u, bt) && !ty_is_err(bt))
             diag_err(e->u.match_.arms[i]->span,

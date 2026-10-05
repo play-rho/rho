@@ -199,6 +199,18 @@ bullet below reflects it.
 
 ## Post-tag prelude additions (recorded; each carries coverage)
 
+- `Option.ok_or(e: string)` / `Option.ok_or_else(f: fn() ->
+  string)` (W.R9, 0.2.1): the Option→Result bridge — `?` stays
+  same-channel (type-system §12 untouched), the crossing is the
+  explicit call. Coverage: tests/lang/ok_or_test (both methods,
+  through `?` and match, Some and None). NOTE: the plan's §6.5
+  wrote these as generic over E, but method-level type parameters
+  do not exist in the surface (verified: `fn Option.m[E]` refuses
+  with "unknown type 'T'") — the first cut pins E = string (the
+  corpus's dominant error type); the generic-E form rides the
+  0.2.3 traits wave with method gparams. Prelude growth touches
+  every module's bytes: the canaries re-pin in the same commit.
+
 - `eprintf` (printf's stderr twin, F1.5 family): added to boot's
   prelude AFTER the v0.1.0 tag without an audit entry — the gap
   was production-plan B3. The self side already matched (the

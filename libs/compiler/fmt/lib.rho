@@ -949,14 +949,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         Option.None => {  },
       }
       put(mut f, " => ");
-      let b = opt_node(arm.body);
-      if b.kind as i32 == NodeKind.Block as i32 {
-        put(mut f, "{ ");
-        f_block_inline(mut f, b);
-        put(mut f, " }");
-      } else {
-        f_expr(mut f, b, 0);
-      }
+      f_arm_body_inline(mut f, opt_node(arm.body));
       put(mut f, ",");
       a = a + 1;
     }
@@ -1279,6 +1272,55 @@ fn f_if_oneline(mut f: F, n: Node) {
     Option.None => {  },
   }
 }
+// W.R7: a statement-led arm body renders WITHOUT its ';' — the
+// arm's comma is the terminator (one delimiter law)
+fn arm_body_is_stmt(b: Node) -> bool {
+  let k = b.kind as i32;
+  return k == NodeKind.Return as i32 || k == NodeKind.Defer as i32
+      || k == NodeKind.BreakK as i32 || k == NodeKind.ContinueK as i32;
+}
+
+fn f_arm_stmt(mut f: F, n: Node) {
+  let k = n.kind as i32;
+  if k == NodeKind.Return as i32 {
+    put(mut f, "return");
+    match n.expr1 {
+      Option.Some(e) => {
+        put(mut f, " ");
+        f_expr(mut f, e, 0);
+      },
+      Option.None => {  },
+    }
+    return;
+  }
+  if k == NodeKind.Defer as i32 {
+    put(mut f, "defer ");
+    f_expr(mut f, opt_node(n.expr1), 0);
+    return;
+  }
+  if k == NodeKind.BreakK as i32 {
+    put(mut f, "break");
+  } else {
+    put(mut f, "continue");
+  }
+  if len(n.label) > 0 {
+    put(mut f, " ");
+    put(mut f, n.label);
+  }
+}
+
+fn f_arm_body_inline(mut f: F, b: Node) {
+  if b.kind as i32 == NodeKind.Block as i32 {
+    put(mut f, "{ ");
+    f_block_inline(mut f, b);
+    put(mut f, " }");
+  } else if arm_body_is_stmt(b) {
+    f_arm_stmt(mut f, b);
+  } else {
+    f_expr(mut f, b, 0);
+  }
+}
+
 fn f_for_oneline(mut f: F, n: Node) {
   if len(n.label) > 0 {
     put(mut f, n.label);
@@ -1332,14 +1374,7 @@ fn f_match_oneline(mut f: F, n: Node) {
       Option.None => {  },
     }
     put(mut f, " => ");
-    let b = opt_node(arm.body);
-    if b.kind as i32 == NodeKind.Block as i32 {
-      put(mut f, "{ ");
-      f_block_inline(mut f, b);
-      put(mut f, " }");
-    } else {
-      f_expr(mut f, b, 0);
-    }
+    f_arm_body_inline(mut f, opt_node(arm.body));
     put(mut f, ",");
     a = a + 1;
   }
@@ -1520,6 +1555,9 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
         put(mut f, "{ ");
         f_block_inline(mut f, b);
         put(mut f, " },");
+      } else if arm_body_is_stmt(b) {
+        f_arm_stmt(mut f, b);
+        put(mut f, ",");
       } else {
         f_expr(mut f, b, 0);
         put(mut f, ",");

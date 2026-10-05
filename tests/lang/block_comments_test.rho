@@ -1,0 +1,13 @@
+// spec: syntax §2 (W.R8) — block comments: nested /* /* */ */,
+// multi-line, attach to the comment side table (never tokens);
+// fmt replays them verbatim.
+// exit: 0
+// out: v=7
+/* a leading block comment
+   spanning lines /* with a nested one */ still the same comment */
+fn main() -> i32 {
+  let v = 3 + /* inline */ 4;
+  /* trailing */
+  printf("v={}\n", v);
+  return 0;
+}
