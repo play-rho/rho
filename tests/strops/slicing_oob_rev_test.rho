@@ -1,0 +1,10 @@
+// spec: spec §3 — the panic catalog: slice out of bounds (the
+// reversed range lo > hi); the guard's other arm
+// exit: 101
+// err: panic: slice out of bounds
+fn main() -> i32 {
+  let s = "abcdef";
+  let t = s[4..2];
+  printf("{}\n", t);
+  return 0;
+}

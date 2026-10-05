@@ -1,0 +1,11 @@
+// spec: spec §3 — the panic catalog: slice out of bounds (the
+// high end past len); emitted by emit_str.c's range guard but
+// never pinned in the file suites (080 covers only index OOB)
+// exit: 101
+// err: panic: slice out of bounds
+fn main() -> i32 {
+  let s = "abcdef";
+  let t = s[1..99];
+  printf("{}\n", t);
+  return 0;
+}
