@@ -108,10 +108,13 @@ five sections with no address of their own.
   tracked `.rho` file at the fixpoint; the fmttest fold row became
   `braces_always_break`). Landing it exposed and fixed a latent
   statement-comment fixpoint break that predated R14 (§7 of the
-  document records it). **One carve-out open**: the closure literal
-  still folds, at a fixed depth and with §3.3 not holding there
-  (`formatting.md` §7.1) — 0.2.1 item **R15**, deferred and named,
-  never silently (plan §6.1 / §2.1 R15; TODO W.1).
+  document records it). The closure carve-out — the one §3.5
+  exception, mis-indented at depth and with §3.3 not holding —
+  was **closed by R15** (2026-10-06): the inline branch deleted on
+  both printers, closure goldens hand-written at two depths and
+  watched red before the fix (`formatting.md` §7.1 records the
+  lesson: an output-derived golden cannot catch a systematic
+  layout error).
 
 ## spec/type-system.md
 

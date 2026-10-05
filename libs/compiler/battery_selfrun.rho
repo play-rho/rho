@@ -991,13 +991,17 @@ pub fn fmt_once(src: string) -> string {
 }
 test "fmt: canonical shapes byte-identical to boot (the decl/stmt battery)" {
   let src = "struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n";
-  // W.R14: the short if breaks — braces own their lines
-  let want = "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n";
+  // W.R14: the short if breaks — braces own their lines; W.R15:
+  // the closure body IS a block (§3.1 exception-free) — it breaks
+  // at the carrying statement's depth
+  let want = "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 {\n    return y * 2;\n  };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n";
   let got = fmt_once(src);
   if got != want {
     printf("got:\n{}\nwant:\n{}\n", got, want);
   }
   assert(got == want);
+  // W.R15 negative: no one-line closure body survives anywhere
+  assert(!str_contains(got, "i32 { return y * 2; }"));
 }
 test "fmt: the comment law — leading blocks, trailing claims, the tail" {
   let src = "// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n";
@@ -1015,11 +1019,29 @@ test "fmt: the if-expression and closure statement shapes" {
   let want = "fn main() -> i32 {\n  let x = {\n    let a = 1;\n    let b = 2;\n    a + b\n  };\n  let y = if a > 1 {\n    let q = 5;\n    while q > 0 {\n      q = q - 1;\n    }\n    q\n  } else {\n    0\n  };\n  return x + y;\n}\n";
   assert(fmt_once(src) == want);
   let src3 = "fn main() -> i32 {\n  let m = match 5 {\n    1 => {\n      let a = 1;\n      a\n    },\n    _ => 0,\n  };\n  let f = fn(x: i32) -> i32 {\n    while x > 0 {\n      x = x - 1;\n    }\n    return x;\n  };\n  let g = fn() -> i32 { 1 };\n  return m + f(1) + g();\n}\n";
-  // W.R14: the match expression and its arm bodies break; the
-  // closure keeps its compact law (§3.5) but its inner while is a
-  // control body and breaks
-  let want3 = "fn main() -> i32 {\n  let m = match 5 {\n    1 => {\n      let a = 1;\n      a\n    },\n    _ => 0,\n  };\n  let f = fn(x: i32) -> i32 {\n  while x > 0 {\n    x = x - 1;\n  }\n  return x;\n};\n  let g = fn() -> i32 { 1 };\n  return m + f(1) + g();\n}\n";
-  assert(fmt_once(src3) == want3);
+  // W.R14: the match expression and its arm bodies break; W.R15:
+  // every closure body breaks like the block it is — statements at
+  // the carrying statement's depth + 1, the closing brace at its
+  // depth, a tail-only body on its own line
+  let want3 = "fn main() -> i32 {\n  let m = match 5 {\n    1 => {\n      let a = 1;\n      a\n    },\n    _ => 0,\n  };\n  let f = fn(x: i32) -> i32 {\n    while x > 0 {\n      x = x - 1;\n    }\n    return x;\n  };\n  let g = fn() -> i32 {\n    1\n  };\n  return m + f(1) + g();\n}\n";
+  let got3 = fmt_once(src3);
+  if got3 != want3 {
+    printf("got:\n{}\nwant:\n{}\n", got3, want3);
+  }
+  assert(got3 == want3);
+  // W.R15: a closure nested one deeper — the body must never print
+  // shallower than its `let` (the deleted branch hardcoded depth 1
+  // and closed the braces at column 0)
+  let src4 = "fn main() -> i32 {\n  let g = fn() -> i32 { return 7; };\n  if g() > 0 {\n    let deep = fn(x: i32) -> i32 {\n      return x + 1;\n    };\n    return deep(1);\n  }\n  return 0;\n}\n";
+  let want4 = "fn main() -> i32 {\n  let g = fn() -> i32 {\n    return 7;\n  };\n  if g() > 0 {\n    let deep = fn(x: i32) -> i32 {\n      return x + 1;\n    };\n    return deep(1);\n  }\n  return 0;\n}\n";
+  let got4 = fmt_once(src4);
+  if got4 != want4 {
+    printf("got:\n{}\nwant:\n{}\n", got4, want4);
+  }
+  assert(got4 == want4);
+  // the negative law: no surviving one-liner, no column-0 closing
+  assert(!str_contains(got4, "i32 { return 7; }"));
+  assert(!str_contains(got4, "\nreturn x + 1;\n};"));
 }
 test "fmt: float literals print the exact runtime text" {
   assert(fmt.float_text(1.0) == "1.0");
@@ -1039,7 +1061,7 @@ test "fmt: the verb's fixpoint and re-parse laws over the battery" {
       panic("fixpoint: " + e);
     },
     Result.Ok(t) => {
-      assert(t == "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n");
+      assert(t == "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 {\n    return y * 2;\n  };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n");
     },
   }
   match driver.fmt_source("// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n") {

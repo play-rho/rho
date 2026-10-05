@@ -299,12 +299,76 @@ static void if_expr_statement_arms(void) {
     free(b);
 }
 
+// W.R15 (spec/formatting.md §3.1): a closure body IS a block — it
+// breaks like every other block, at the carrying statement's depth;
+// the inline survival is closed. Goldens hand-written at TWO depths
+// (depth 2 was mis-indented under the deleted branch: the body at
+// a hardcoded depth 1, the closing `}` at column 0).
+static void closure_bodies_break(void) {
+    const char *src =
+        "fn main() -> i32 {\n"
+        "  let on = true;\n"
+        "  let g = fn() -> i32 { return 7; };\n"
+        "  let mix = fn() -> i64 { let m = if on { 1 as i64 } else { 0 as i64 }; return m; };\n"
+        "  if g() > 0 {\n"
+        "    let deep = fn(x: i32) -> i32 {\n"
+        "      return x + 1;\n"
+        "    };\n"
+        "    return deep(1);\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    const char *want =
+        "fn main() -> i32 {\n"
+        "  let on = true;\n"
+        "  let g = fn() -> i32 {\n"
+        "    return 7;\n"
+        "  };\n"
+        "  let mix = fn() -> i64 {\n"
+        "    let m = if on {\n"
+        "      1 as i64\n"
+        "    } else {\n"
+        "      0 as i64\n"
+        "    };\n"
+        "    return m;\n"
+        "  };\n"
+        "  if g() > 0 {\n"
+        "    let deep = fn(x: i32) -> i32 {\n"
+        "      return x + 1;\n"
+        "    };\n"
+        "    return deep(1);\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n";
+    t_eq_str(a, want);
+    // the negative law: no one-line closure body survives, no
+    // binding hides inline, and a body may never print shallower
+    // than its `let` (the column-0 closing was the old defect)
+    t_ok(strstr(a, "i32 { return 7; }") == NULL,
+         "a one-line closure body must not survive: %s", a);
+    t_ok(strstr(a, "i64 { let ") == NULL,
+         "a binding must not hide inside an inline body: %s", a);
+    t_ok(strstr(a, "\n};\n") == NULL,
+         "a closure closing must sit at its statement's depth: %s", a);
+    // idempotence: the broken text is a fixpoint
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (b) {
+        t_eq_str(b, a);
+        free(b);
+    }
+    free(a);
+}
+
 static void bare_block_control_tail(void) {
     // a statement-position bare block whose trailing statement is a
     // control statement: the while parses as the block's unit-typed
-    // TAIL expression, and block_inline_ok used to miss it — the
-    // inline path printed <expr> for the loop and the output never
-    // re-parsed
+    // TAIL expression, and the closure inline branch (deleted by
+    // W.R15; the bare-block path never had one) used to print
+    // <expr> for the loop and the output never re-parsed
     const char *src =
         "fn f() -> i32 {\n"
         "  let mut a = 0;\n"
@@ -341,6 +405,7 @@ static Test tests[] = {
     { "comment_law", comment_law },
     { "member_comment_fixpoint", member_comment_fixpoint },
     { "if_expr_statement_arms", if_expr_statement_arms },
+    { "closure_bodies_break (W.R15)", closure_bodies_break },
     { "bare_block_control_tail", bare_block_control_tail },
     { "canonical_shapes", canonical_shapes },
     { "braces_always_break (W.R14)", braces_always_break },

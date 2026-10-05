@@ -941,40 +941,16 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
       },
       Option.None => {},
     }
-    let b = opt_node(n.body);
-    if block_inline_ok(b) {
-      // a closure body prints inline (a block expression)
-      put(mut f, " { ");
-      f_block_inline(mut f, b);
-      put(mut f, " }");
-      return;
-    }
-    // a body carrying multi-line statements (while/loop/if/match)
-    // prints in the statement shape — blocks are expressions, the
-    // form re-parses in any expression position (the if law)
-    put(mut f, " {\n");
-    let mut i = 0;
-    while i < b.stmts.len() {
-      let st = b.stmts.get(i).get();
-      leading(mut f, span_line(f, st.span), 1);
-      put_indent(mut f, 1);
-      f_stmt(mut f, st, 1);
-      put(mut f, "\n");
-      i = i + 1;
-    }
-    match b.tail {
-      Option.Some(t) => {
-        leading(mut f, span_line(f, t.span), 1);
-        put_indent(mut f, 1);
-        if t.kind as i32 == NodeKind.Match as i32 || t.kind as i32 == NodeKind.If as i32 || t.kind as i32 == NodeKind.While as i32 || t.kind as i32 == NodeKind.Loop as i32 {
-          f_stmt(mut f, t, 1);
-        } else {
-          f_expr(mut f, t, 0);
-        }
-        put(mut f, "\n");
-      },
-      Option.None => {},
-    }
+    // W.R15 (spec/formatting.md §3.1): the closure body IS a block
+    // — it breaks like every other block, at the carrying
+    // statement's depth (sdepth); the form re-parses in any
+    // expression position (blocks are expressions)
+    put(mut f, " {");
+    on_line(mut f, span_line(f, n.span));
+    put(mut f, "\n");
+    let d = f.sdepth;
+    f_block(mut f, opt_node(n.body), d);
+    put_indent(mut f, d);
     put(mut f, "}");
     return;
   }
@@ -1133,90 +1109,6 @@ fn f_pat(mut f: F, n: Node) {
   put(mut f, "<pat>");
 }
 // ---- statements ------------------------------------------------------------------------
-// can this control expression print on one line inside a block
-// tail? while/loop have no inline shape at all; if/match fold
-// exactly when their arm blocks do
-fn ctrl_inline_ok(n: Node) -> bool {
-  let k = n.kind as i32;
-  if k == NodeKind.While as i32 || k == NodeKind.Loop as i32 {
-    return false;
-  }
-  if k == NodeKind.If as i32 {
-    if !block_inline_ok(opt_node(n.then_blk)) {
-      return false;
-    }
-    match n.else_blk {
-      Option.Some(eb) => {
-        if eb.kind as i32 == NodeKind.If as i32 {
-          return ctrl_inline_ok(eb);
-        }
-        return block_inline_ok(eb);
-      },
-      Option.None => {
-        return true;
-      },
-    }
-  }
-  if k == NodeKind.Match as i32 {
-    let mut i = 0;
-    while i < n.arms.len() {
-      let ab = opt_node(n.arms.get(i).get().body);
-      if ab.kind as i32 == NodeKind.Block as i32 {
-        if !block_inline_ok(ab) {
-          return false;
-        }
-      } else if !ctrl_inline_ok(ab) {
-        return false;
-      }
-      i = i + 1;
-    }
-    return true;
-  }
-  return true;
-}
-// can this block print on one line? The inline statement forms are
-// let/assign/expr-stmt/return/defer/break/continue; the multi-line
-// control statements have no inline shape. The TAIL is checked too:
-// a trailing control statement parses as the block's unit-typed
-// tail expression, and printing it through the inline path would
-// emit `<expr>`.
-fn block_inline_ok(b: Node) -> bool {
-  let mut i = 0;
-  while i < b.stmts.len() {
-    let k = b.stmts.get(i).get().kind as i32;
-    if k == NodeKind.While as i32 || k == NodeKind.Loop as i32 || k == NodeKind.If as i32 || k == NodeKind.Match as i32 {
-      return false;
-    }
-    i = i + 1;
-  }
-  match b.tail {
-    Option.Some(t) => {
-      return ctrl_inline_ok(t);
-    },
-    Option.None => {
-      return true;
-    },
-  }
-}
-fn f_block_inline(mut f: F, b: Node) {
-  let mut i = 0;
-  while i < b.stmts.len() {
-    if i > 0 {
-      put(mut f, " ");
-    }
-    f_stmt_inline(mut f, b.stmts.get(i).get());
-    i = i + 1;
-  }
-  match b.tail {
-    Option.Some(t) => {
-      if b.stmts.len() > 0 {
-        put(mut f, " ");
-      }
-      f_expr(mut f, t, 0);
-    },
-    Option.None => {},
-  }
-}
 fn f_stmt_inline(mut f: F, n: Node) {
   let k = n.kind as i32;
   if k == NodeKind.Let as i32 {

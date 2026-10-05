@@ -34,7 +34,9 @@ fn main() -> i32 {
   }
   v.set(2, 99);
   printf("set={}\n", v.get(2).get());
-  v.each(fn(x: i32) { printf("{} ", x); });
+  v.each(fn(x: i32) {
+    printf("{} ", x);
+  });
   printf("\n");
   let snapshot = v.items();
   printf("items={} copy={}\n", len(snapshot) as i32, snapshot[0]);
@@ -91,7 +93,9 @@ fn main() -> i32 {
   m2.put("k1", "v1");
   m2.put("k2", "v2");
   printf("each-order=");
-  m2.each(fn(k: string, val: string) { printf("{}:{}|", k, val); });
+  m2.each(fn(k: string, val: string) {
+    printf("{}:{}|", k, val);
+  });
   printf("\n");
   let mut big = Map[i32, i32] { keys: [], vals: [], state: [], count: 0 };
   let mut j = 0;

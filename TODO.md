@@ -1677,61 +1677,38 @@ first). The additive law (plan §0) governs everything.
       sides (printer changes do not touch codegen). Conformance
       row FM-§3 + the // spec: formatting §3 anchor on
       tests/lang/match_test.
-- [ ] **W.R15** `fmt` closure path — §3.1 made exception-free.
-      R14 left the closure on the surviving inline branch, and that
-      branch now produces THREE shapes for one construct:
-      (1) compact, `fn() -> T { return tag + tag + tag; }` (29 sites);
-      (2) HALF-INLINE — new under R14, closures.rho:37: the header
-      opens `{` on the `let` line, an `if` EXPRESSION inside breaks
-      per §3.1, and the tail lands back on one line, i.e.
-      `let mix = fn() -> i64 { let m = if on { … }; return …; };` —
-      the multi-density disease R14 set out to kill, in a new place;
-      (3) broken but MIS-INDENTED. Two defects ride on that path:
-      (a) the broken path hardcodes depth 1 and emits the closing
-      `}` with no `f_indent` at all (fmt.c:499-531; the mirror
-      945-976) while every R14 block path uses `sdepth` — so the body
-      prints at the statement's depth and `};` at column 0, and the
-      DEEPER the closure sits the wrong it gets (depth 2 → body at
-      2 columns, should be 8); in-tree at tests/ir/closures.rho:61;
-      (b) §3.3 does not hold there — `block_inline_ok` (fmt.c:697)
-      does not refuse a `let`, so a binding still hides inline
-      (closures.rho:73). WHY THE GATE IS BLIND, worth remembering:
-      both printers carry the identical hardcoded depth, so leg 2e's
-      byte-compare AGREES; indentation is not semantic, so leg 4's
-      fixpoint holds; `braces_always_break` never tested a closure;
-      and the battery golden was captured FROM STDOUT, so
-      `want3` PINS the mis-indent — on a layout law, an
-      output-derived golden cannot catch a systematic layout error by
-      construction. DECISION: delete the branch rather than fix it —
-      `block_inline_ok` / `ctrl_inline_ok` / `f_block_inline` lose
-      their last caller (fmt.c:499), so closure bodies break like
-      every other block and §3.1 has no exception left. That also
-      retires shape (2) and the indent defect together, and makes
-      §3.5's parenthetical true as written (an aggregate literal is
-      not a block; a closure body IS one — §6.4). Scope: ~31 closure
-      literals, net ≈ +90 lines; the 3 `let`-in-`{` grep hits in
-      battery_selfrun.rho are string-literal GOLDEN TEXT, not
-      closures. ORDER (the R14 lesson): hand-write the new goldens
-      FIRST and watch them fail — closure bodies at depth 1 AND
-      depth 2 (this one is red today), the shape-(2) input, plus a
-      negative assertion that a closure body may never print
-      shallower than its `let`; then boot, then the mirror in the
-      same wave or leg 2e drifts; only re-fmt the tree once leg 2e is
-      green. Grep `block_inline|ctrl_inline` across boot/src and
-      libs first (clitest.c / interp.c may reference). Doc rows:
-      formatting.md §3.1 (drop the closure parenthetical), §3.5
-      (parenthetical reduces to literals — first time it is true),
-      §3.3 (text unchanged, now actually holding), §7 status +
-      scale; freeze-audit formatting.md §3 row; plan §2.1 R15 row;
-      the // spec: formatting §3 anchor. Verified: selftest,
-      suites, battery, superdiff (a printer change touches no
-      codegen — both canaries stay byte-stable), tokparity /
-      astparity / typarity, conformance map no empty rows, and
-      `make test` for leg 2e + leg 4, plus the whole-tree fixpoint
-      sweep (`fmt(f) == f` for every tracked .rho outside
-      tests/diag/). Acceptance: §3.1/§3.3/§3.7 all three truly
-      implemented on both printers, no `let` inside any inline body,
-      and closure goldens hand-written at two depths.
+- [x] **W.R15** `fmt` closure path — §3.1 made exception-free.
+      [landed 2026-10-06, both printers in one wave] The inline
+      branch is DELETED: `block_inline_ok` / `ctrl_inline_ok` /
+      `f_block_inline` lost their last caller on both `boot/src/
+      fmt.c` and `libs/compiler/fmt/lib.rho` (net −53 lines of
+      printer), and the closure body now prints through the R14
+      block discipline — `sdepth`-carried, statements at the
+      carrying statement's depth + 1, closing `}` at its depth,
+      f_on_line comment drain on the header. ORDER followed as
+      written: the goldens were hand-written FIRST and watched red
+      on BOTH printers before any printer change (boot fmttest
+      `closure_bodies_break (W.R15)` — 3 red rows incl. the
+      depth-2 mis-indent proof; the self battery's canonical-shape
+      + statement-shape rows — 2 red), then boot, then the mirror,
+      then the tree re-fmt. THREE output-derived goldens were
+      re-pinned from the law (battery_selfrun want / want3 / the
+      verb-fixpoint row's canonical text — the TODO's own warning
+      about stdout-captured goldens, one more than expected) plus
+      the negative assertions: no one-line closure body, no `let`
+      inline, no column-0 closing. Tree: 7 tracked files re-flowed
+      (31 closure literals), both canaries byte-stable — the
+      re-fmt'd canary SOURCE still builds to the pinned seed.wasm
+      bytes (codegen is layout-independent, verified by building
+      the fmt'd source and cmp'ing). Doc rows: formatting.md §3
+      status + §3.1 closure sentence + §3.3 sentence dropped +
+      §3.5 paragraph reduced to literals + §7.1 closed with the
+      landing record; freeze-audit formatting.md §3 row; plan §6.1
+      text; the `// spec: formatting §3` anchor on
+      tests/lang/closure_lanes_test.rho (conformance map clean).
+      Full verification: selftest 1917/0, suites 174/174, battery
+      194/194, superdiff green, tok/ast/typarity green, gate legs
+      2e + 4 green, whole-tree fixpoint sweep green.]
 - [x] **W.D7** (landed 2026-10-06, D7a + D7b; the `never`
       keyword deferred to 0.2.3 with the A1 analysis recorded
       below). **D7a — the advisory channel**: boot gains
@@ -1819,6 +1796,41 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-06 (session 8 — W.R15 lands; W.R4 T2 + W.R5 cuts in
+### flight)
+
+- **W.R15 LANDED** (both printers, one wave): the closure inline
+  branch deleted end to end — `block_inline_ok`/`ctrl_inline_ok`/
+  `f_block_inline` gone from both fmt.c and the mirror, closure
+  bodies print through the R14 sdepth discipline. The ORDER was
+  followed as written: goldens hand-written FIRST, watched RED on
+  both printers (boot fmttest 3 rows; self battery 2 rows), then
+  boot, then the mirror. THREE stdout-derived goldens re-pinned
+  from the law (want, want3, AND the verb-fixpoint row — one more
+  than the TODO predicted, all the same disease). 7 files
+  re-flowed (31 closure literals); both canaries byte-stable —
+  the re-fmt'd canary SOURCE builds to the pinned seed.wasm bytes
+  (codegen is layout-independent; verified by building the fmt'd
+  text and cmp'ing before the re-fmt landed).
+- **Concurrency lesson (hit twice): `build/selfcli.txt` is shared
+  global state.** A rho-self invocation from another cwd while the
+  gate's leg 2d is mid-flight poisons the request file and fails
+  the leg spuriously ("probe2.rho: cannot read"). Same class as
+  the parallel-session law: one tree, one writer — never touch
+  rho-self while a gate/superdiff runs, and re-run a gate that
+  fails on a leg you were concurrently probing.
+- W.R4's T2 tail (unused eq/hash walkers) root-caused boot-side:
+  the step prescan seeded from FIELD SHAPE (`struct_has_nonscalar
+  || decl_demanded`) so every managed struct in a module carried
+  k.cmp/k.hash walkers regardless of use, while the mirror
+  registers at == lowering sites (lazy by construction — T2 is a
+  boot-only cut). The plain struct == path never marked
+  cmp_demand at all (only Option args, enum payload graphs, and
+  the hash admission did). Edits: == admission records the
+  operand (check_expr.c), the prescan seeds demand-only
+  (emit_eq.c), a checktest row pins absent/present per use. In
+  flight at this entry; the canary re-pin rides the landing.
 
 ### 2026-10-04 (session 2 — Phases P/E land; the 2000-line debt mapped)
 

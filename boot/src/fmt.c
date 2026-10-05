@@ -31,13 +31,11 @@ typedef struct {
 static void f_expr(F *f, Node *n, int parent_prec);
 static void f_pat(F *f, Node *n);
 static void f_ty(F *f, Ty *t);
-static void f_block_inline(F *f, Node *b);
 static void f_stmt_inline(F *f, Node *n);
 static void f_arm_stmt(F *f, Node *n);
 static bool arm_body_is_stmt(Node *b);
 static void f_stmt(F *f, Node *n, int depth);
 static void f_block(F *f, Node *b, int depth);
-static bool block_inline_ok(Node *b);
 
 // the 1-based line of a byte offset in the normalized text
 static u32 line_of(const char *text, u32 off) {
@@ -501,36 +499,16 @@ static void f_expr(F *f, Node *n, int parent_prec) {
             f_ty(f, n->u.fn.ret);
         }
         Node *b = n->u.fn.body;
-        if (block_inline_ok(b)) {
-            // a closure body prints inline (a block expression)
-            f_str(f, " { ");
-            f_block_inline(f, b);
-            f_str(f, " }");
-            return;
-        }
-        // a body carrying multi-line statements (while/loop/if/
-        // match) prints in the statement shape — blocks are
-        // expressions, the form re-parses in any expression
-        // position (the if law)
-        f_str(f, " {\n");
-        for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
-            Node *st = b->u.block.stmts[i];
-            f_leading(f, span_line(f, st->span), 1);
-            f_indent(f, 1);
-            f_stmt(f, st, 1);
-            f_str(f, "\n");
-        }
-        if (b->u.block.tail) {
-            Node *t = b->u.block.tail;
-            f_leading(f, span_line(f, t->span), 1);
-            f_indent(f, 1);
-            if (t->kind == ND_MATCH || t->kind == ND_IF
-                || t->kind == ND_WHILE || t->kind == ND_LOOP)
-                f_stmt(f, t, 1);
-            else
-                f_expr(f, t, 0);
-            f_str(f, "\n");
-        }
+        // W.R15 (spec/formatting.md §3.1): the closure body IS a
+        // block — it breaks like every other block, at the
+        // carrying statement's depth (sdepth); the form re-parses
+        // in any expression position (blocks are expressions)
+        f_str(f, " {");
+        f_on_line(f, span_line(f, n->span));
+        f_str(f, "\n");
+        int d = f->sdepth;
+        f_block(f, b, d);
+        f_indent(f, d);
         f_str(f, "}");
         return;
     }
@@ -657,69 +635,6 @@ static void f_pat(F *f, Node *n) {
 }
 
 // ---- statements ------------------------------------------------------------------------
-
-static bool block_inline_ok(Node *b);
-
-// can this control expression print on one line inside a block
-// tail? while/loop have no inline shape at all; if/match fold
-// exactly when their arm blocks do (mirrors the f_expr inline
-// paths, so a one-line context never embeds a multi-line shape).
-static bool ctrl_inline_ok(Node *n) {
-    if (!n) return true;
-    switch (n->kind) {
-    case ND_WHILE:
-    case ND_LOOP:
-        return false;
-    case ND_IF:
-        if (!block_inline_ok(n->u.if_.then_blk)) return false;
-        if (n->u.if_.else_blk) {
-            if (n->u.if_.else_blk->kind == ND_IF)
-                return ctrl_inline_ok(n->u.if_.else_blk);
-            return block_inline_ok(n->u.if_.else_blk);
-        }
-        return true;
-    case ND_MATCH:
-        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
-            Node *ab = n->u.match_.arms[i]->u.arm.body;
-            if (ab->kind == ND_BLOCK) {
-                if (!block_inline_ok(ab)) return false;
-            } else if (!ctrl_inline_ok(ab)) {
-                return false;
-            }
-        }
-        return true;
-    default:
-        return true;
-    }
-}
-
-// can this block print on one line? The inline statement forms are
-// let/assign/expr-stmt/return/defer/break/continue; the multi-line
-// control statements (while/loop/if/match) have no inline shape.
-// The TAIL is checked too: a trailing control statement parses as
-// the block's unit-typed tail expression (blocks are expressions),
-// and printing it through the inline path would emit `<expr>`.
-static bool block_inline_ok(Node *b) {
-    for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
-        NodeKind k = b->u.block.stmts[i]->kind;
-        if (k == ND_WHILE || k == ND_LOOP || k == ND_IF || k == ND_MATCH
-            || k == ND_FOR)
-            return false;
-    }
-    if (!ctrl_inline_ok(b->u.block.tail)) return false;
-    return true;
-}
-
-static void f_block_inline(F *f, Node *b) {
-    for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
-        if (i) f_str(f, " ");
-        f_stmt_inline(f, b->u.block.stmts[i]);
-    }
-    if (b->u.block.tail) {
-        if (ALEN(b->u.block.stmts)) f_str(f, " ");
-        f_expr(f, b->u.block.tail, 0);
-    }
-}
 
 // W.R7: a statement-led arm body renders WITHOUT its ';' — the
 // arm's comma is the terminator (one delimiter law)

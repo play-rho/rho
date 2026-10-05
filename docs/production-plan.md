@@ -462,8 +462,10 @@ were previously only in code comments now live in
 always the rule must land on **both** formatters
 (`libs/compiler/fmt/lib.rho` and `boot/src/fmt.c`) in the same
 wave, or gate leg 2e drifts. One carve-out survived the landing:
-the closure literal (§3.5 of that document), which **R15** retires
-by deleting the inline branch rather than documenting it further.
+the closure literal (§3.5 of that document), which **R15 retired**
+(2026-10-06) by deleting the inline branch rather than documenting
+it further — goldens hand-written at two depths first, both
+printers in one wave, both canaries byte-stable.
 
 ### 6.2 `for` (R6)
 

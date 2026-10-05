@@ -1,3 +1,7 @@
+// spec: formatting §3 — W.R15: every closure body in this file
+// sits at the canonical fixpoint, broken like any other block at
+// its carrying statement's depth (the inline branch is deleted;
+// no one-line closure body, no `let` inline, no column-0 close).
 // spec: defect 82 — fn-value calls must type call_indirect off
 // the CALLEE's lanes for every width: the fold pass once
 // propagated Const args into CallFn (IrTy carries no fn
@@ -15,11 +19,21 @@ fn main() -> i32 {
   reports = reports + 1;
   reps32 = reps32 + 1;
   repf = repf + 0.5;
-  let b64 = fn(x: i64) -> i64 { return x + reports; };
-  let b32 = fn(x: i32) -> i32 { return x + reps32; };
-  let bf = fn(x: f64) -> f64 { return x + repf; };
-  let nocap = fn(x: i64) -> i64 { return x * 2; };
-  let composed = fn(x: i64) -> i64 { return nocap(x) + 1; };
+  let b64 = fn(x: i64) -> i64 {
+    return x + reports;
+  };
+  let b32 = fn(x: i32) -> i32 {
+    return x + reps32;
+  };
+  let bf = fn(x: f64) -> f64 {
+    return x + repf;
+  };
+  let nocap = fn(x: i64) -> i64 {
+    return x * 2;
+  };
+  let composed = fn(x: i64) -> i64 {
+    return nocap(x) + 1;
+  };
   printf("i64={} i32={} f64={} nocap={} composed={}\n", b64(10), b32(10), bf(1.0), nocap(21), composed(6));
   return 0;
 }

@@ -43,7 +43,9 @@ fn main() -> i32 {
   all[1] = s2;
   printf("{}\n", render(all));
   reports = reports + 1;
-  let bump = fn(x: i64) -> i64 { return x + reports; };
+  let bump = fn(x: i64) -> i64 {
+    return x + reports;
+  };
   printf("{}\n", bump(10));
   defer printf("end\n");
   return 0;

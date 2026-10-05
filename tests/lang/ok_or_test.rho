@@ -11,7 +11,9 @@ fn fetch(o: Option[i32]) -> Result[i32, string] {
   return Result.Ok(v);
 }
 fn fetch_lazy(o: Option[i32]) -> Result[i32, string] {
-  let v = o.ok_or_else(fn() -> string { return "absent"; })?;
+  let v = o.ok_or_else(fn() -> string {
+    return "absent";
+  })?;
   return Result.Ok(v);
 }
 fn main() -> i32 {

@@ -55,7 +55,9 @@ fn main() -> i32 {
   if st == st2 {
     printf("eq {}\n", st.to_str());
   }
-  let add = fn(a: i32, b: i32) -> i32 { return a + b; };
+  let add = fn(a: i32, b: i32) -> i32 {
+    return a + b;
+  };
   acc = add(head.score, 5) as i64;
   printf("{}\n", acc);
   let w = weak.from(head);

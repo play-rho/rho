@@ -31,6 +31,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | diag | usage_records |  |  |
 | diag | say_and_reset |  |  |
 | diag | capture_truncates_not_overflows |  |  |
+| diag | warn_not_an_error |  |  |
 | cli | no_args |  |  |
 | cli | unknown_verb |  |  |
 | cli | selftest_extra_arg |  |  |
@@ -42,6 +43,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | cli | verbs_refuse_honestly |  |  |
 | cli | build_flags_are_build_only |  |  |
 | cli | bare_dash_is_a_path |  |  |
+| cli | import_memory_flags |  |  |
 | lex | keywords | facade:"the keyword table is total" |  |
 | lex | type_keywords | facade:"the keyword table is total" | the 15 type words ride the same sweep |
 | lex | idents | facade:"the scanner resolves keywords against identifiers" |  |
@@ -54,6 +56,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | lex | operators | facade:"the punctuation inventory scans one-for-one" |  |
 | lex | qmark_postfix_and_labels | facade:"the punctuation inventory scans one-for-one" | the trailing ?i32/label case |
 | lex | comments_side_table | facade:"comments ride the side-table, never the stream" |  |
+| lex | block_comments_side_table | MISSING |  |
 | lex | spans_are_bytes | facade:"spans are byte offsets into the text" | span.file is boot-internal (diag rendering); the self Span carries off/len |
 | lex | crlf_normalized | facade:"normalize rewrites CRLF and validates UTF-8" | the loader and every dump verb run source through it; parity sweeps stay \n-only by law (tools/tokparity.sh) |
 | lex | diag_unknown_escape | facade:"string refusals are named" |  |
@@ -112,6 +115,8 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | folding_basics | facade:"consts fold: literals, references, wrapping, content ==" |  |
 | check | set_overrides | facade:"--set overrides root consts, range-checked" | check_src_set over the same in-memory surface |
 | check | dead_branch_pruning | facade:"dead branches prune before checking" |  |
+| check | advisories_warn_not_refuse | MISSING |  |
+| check | for_access_check_free | MISSING |  |
 | wasm | roundtrip_add | facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor" |  |
 | wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
 | wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |
@@ -119,6 +124,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | wasm | malformed_refused | facade:"wasm loader: bad magic, truncated section, empty module" |  |
 | wasm | indirect_call | facade:"wasm call_indirect dispatches through the table" |  |
 | wasm | opcode_pins | facade:"wasm opcode bytes pinned against the spec" |  |
+| wasm | imported_memory | MISSING |  |
 | kernel | alloc_basics | facade:"kernel alloc: distinct, zero-fresh, heap-based, aligned" |  |
 | kernel | retain_release_reuse | facade:"kernel release: the freed block is reused and zeroed" |  |
 | kernel | weak_pinning | facade:"kernel weak: a view pins a dead block until the last view dies" |  |
@@ -130,21 +136,26 @@ carry the reason (boot-internal assertion, corpus-covered).
 | kernel | eq_engine |  |  |
 | kernel | hash_engine |  |  |
 | kernel | bodies_end_cleanly | facade:"kernel bodies end cleanly and stay bisectable" | slice 1: over the core fn set |
+| kernel | f64_family_on_demand |  |  |
 | kernel | kernel_exact_set |  |  |
 | fmt | fixpoint_law |  |  |
 | fmt | comment_law |  |  |
 | fmt | canonical_shapes |  |  |
+| fmt | braces_always_break |  |  |
 | fmt | tail_expression_law |  |  |
 | fmt | paren_law |  |  |
 | fmt | float_literal_exactness |  |  |
 | fmt | member_comment_fixpoint |  |  |
 | fmt | if_expr_statement_arms |  |  |
+| fmt | closure_bodies_break |  |  |
 | fmt | bare_block_control_tail |  |  |
 | dump | tokens_deterministic |  |  |
 | dump | types_over_fixture |  |  |
 | testrun | file_pass |  |  |
 | testrun | file_golden_byte_exact |  |  |
 | testrun | file_exit_pinned |  |  |
+| testrun | bound_call_is_direct |  |  |
+| testrun | file_exit_malformed_refuses |  |  |
 | testrun | file_err_golden |  |  |
 | testrun | file_compile_fail_reports_diag |  |  |
 | testrun | expect_ok |  |  |

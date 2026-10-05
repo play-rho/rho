@@ -4,14 +4,18 @@
 // out: 101
 // out: 102
 fn make_adder(k: i32) -> fn(i32) -> i32 {
-  return fn(x: i32) -> i32 { return x + k; };
+  return fn(x: i32) -> i32 {
+    return x + k;
+  };
 }
 fn main() -> i32 {
   let add5 = make_adder(5);
   let add7 = make_adder(7);
   printf("{} {}\n", add5(10), add7(10));
   let base = 100;
-  let f = fn(x: i32) -> i32 { return base + x; };
+  let f = fn(x: i32) -> i32 {
+    return base + x;
+  };
   printf("{}\n", f(1));
   let g = f;
   printf("{}\n", g(2));
