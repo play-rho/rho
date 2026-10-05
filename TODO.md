@@ -1771,6 +1771,22 @@ first). The additive law (plan §0) governs everything.
       canary re-pinned same commit).
 - [ ] **W.R5** Bounds-check elimination on checker-proven cases
       (A4, M3; unproven ⇒ check stays; dedicated fuzz row).
+      CUT 1 LANDED 2026-10-06 (both compilers): the for-desugar's
+      OWN generated `seq[i]` access drops its check — the proof is
+      by construction (the loop guard i < hi, the snapshot
+      hi = len(seq), and rho slices being fixed-length make the
+      access safe for the whole loop; the sequence rides an
+      immutable temp, so rebinding the name cannot shrink it).
+      Node.no_bcheck (boot ast.h + self parse Node) is set only by
+      the desugar; the emitters skip exactly that check. Pins: boot
+      checktest for_access_check_free (grep the MODULE BYTES —
+      the trap message pools into the data segment iff a check
+      exists; the WAT renders data as a note) + the self battery
+      twin; for_test green under both runners; superdiff green.
+      REMAINING for M3: manual `s[i]` under a provable guard
+      (`while i < len(s)` dataflow), range-analysis cuts — the
+      checker-proof surface grows in later cuts, unproven accesses
+      always keep the check.
 
 ### W.2 — registered, later releases (not 0.2.1; mirrors plan §2.2–§2.4)
 

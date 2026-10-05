@@ -1,6 +1,7 @@
 // battery_selfrun — the closed-pipeline self_run rows, comptime, H1.16 rc/defer, the fmt battery, the runner battery, the symbol policy; hosts self_run/fn_decl_of/layout_key_of/fmt_once
 use lex;
 use diag;
+use std.io;
 use backends.wasm;
 use backends.wasm.WOp;
 use backends.wasm.emit_wat;
@@ -1319,6 +1320,55 @@ test "--emit-wat: the module's debug dump carries every section" {
       assert(str_contains(w, "i32.const"));
       assert(str_contains(w, "    end"));
       assert(!str_contains(w, "(func  ("));
+    },
+  }
+}
+test "W.R5: the for desugar's own access carries no bounds check" {
+  // the guard (i < hi) + the snapshot (hi = len(seq)) + fixed-
+  // length slices prove the generated seq[i]; the emitted loop
+  // carries no 'index out of bounds' trap. A MANUAL index in the
+  // same body keeps its check (the unproven-access law).
+  let src = "fn sum2(xs: []i32) -> i32 {\n  let mut t = 0;\n  for x in xs {\n    t += x;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum2(v));\n  return 0;\n}\n";
+  match driver.fmt_source(src) {
+    Result.Err(e) => {
+      panic("parse: " + e);
+    },
+    Result.Ok(_t) => {},
+  }
+  // through the temp-file build path (build_full compiles a file)
+  match io.write_file("/tmp/wr5_probe.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  match driver.build_full("/tmp/wr5_probe.rho", false) {
+    Result.Err(e) => {
+      panic("build: " + e);
+    },
+    Result.Ok(b) => {
+      // the trap message pools into the data segment iff a check
+      // exists (the WAT renders data as a note, not bytes — the
+      // BYTES carry the proof)
+      let s2 = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(!str_contains(s2, "index out of bounds"));
+    },
+  }
+  // the manual index keeps the check
+  let src2 = "fn at(xs: []i32, i: i32) -> i32 {\n  return xs[i];\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", at(v, 1));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5_probe2.rho", src2) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/wr5_probe2.rho", false) {
+    Result.Err(e) => {
+      panic("build2: " + e);
+    },
+    Result.Ok(b2) => {
+      let s3 = str_from_bytes(b2.bytes, len(b2.bytes) as i32);
+      assert(str_contains(s3, "index out of bounds"));
     },
   }
 }

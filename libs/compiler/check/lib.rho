@@ -3034,6 +3034,9 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       let mut ix = parse.node(NodeKind.Index, lex.span(0, 0));
       ix.lhs = Option.Some(mk_path_1(lo_n));
       ix.idx = Option.Some(mk_path_1(i_n));
+      // W.R5: the guard (i < hi) + the snapshot (hi = len(lo)) +
+      // fixed-length slices prove this access — the check drops
+      ix.no_bcheck = true;
       mk_let_1(var_name, ix, false, Option.None)
     };
     vb.stmts.push(bind);

@@ -182,7 +182,9 @@ void emit_index(Em *em, Node *n) {
     emit_expr(em, n->u.index.idx);
     u32 i = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, i);
-    emit_bounds_check(em, b + 1, i);
+    // W.R5: the for desugar's own access carries its proof; every
+    // other access keeps the check
+    if (!n->no_bcheck) emit_bounds_check(em, b + 1, i);
     Ty *el = st->kind == TY_STRING ? NULL : st->u.elem;
     if (!el) {
         e(em, OP_LOCAL_GET, b);

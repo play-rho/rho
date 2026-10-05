@@ -1447,6 +1447,9 @@ static void desugar_for(Node *n) {
         Node *ix = node_new(ND_INDEX, SPAN_NONE);
         ix->u.index.recv = mk_path(lo_n);   // lo_n carries the sequence
         ix->u.index.idx = mk_path(i_n);
+        // W.R5: the guard (i < hi) + the snapshot (hi = len(lo)) +
+        // fixed-length slices prove this access — the check drops
+        ix->no_bcheck = true;
         bind = mk_let(n->u.for_.var, ix, false, NULL);
     }
     APUSH(vb->u.block.stmts, bind);

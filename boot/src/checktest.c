@@ -8,6 +8,8 @@
 #include "diag.h"
 
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static char tree[128];
 
@@ -771,7 +773,68 @@ static void advisories_warn_not_refuse(void) {
     diag_reset();
 }
 
+// system() returns 256*exit (the pkgtest law)
+static int sh(const char *cmd) {
+    int rc = system(cmd);
+    if (rc == -1) return -1;
+    return rc / 256;
+}
+
+// W.R5: the for desugar's own access carries its proof — the
+// module bytes carry no 'index out of bounds' message; a MANUAL
+// index keeps its check (the unproven-access law)
+static void write_file(const char *path, const char *txt) {
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    fputs(txt, f);
+    fclose(f);
+}
+
+static void for_access_check_free(void) {
+    static char dbuf[] = "/tmp/wr5checkXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    char p1[256], p2[256];
+    snprintf(p1, sizeof p1, "%s/a.rho", dbuf);
+    snprintf(p2, sizeof p2, "%s/b.rho", dbuf);
+    write_file(p1,
+        "fn sum2(xs: []i32) -> i32 {\n"
+        "  let mut t = 0;\n"
+        "  for x in xs {\n"
+        "    t += x;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum2(v));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p2,
+        "fn at(xs: []i32, i: i32) -> i32 {\n"
+        "  return xs[i];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", at(v, 1));\n"
+        "  return 0;\n"
+        "}\n");
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -o %s/a.wasm >/dev/null 2>&1", p1, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    // grep exit 1 = the message is absent (the check is gone)
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/a.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 1);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -o %s/b.wasm >/dev/null 2>&1", p2, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    // grep exit 0 = the message is present (the check stays)
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/b.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+}
+
 static Test tests[] = {
+    { "for_access_check_free (W.R5)", for_access_check_free },
     { "advisories_warn_not_refuse", advisories_warn_not_refuse },
     { "prelude_identity", prelude_identity },
     { "duplicate_type_refused", duplicate_type_refused },

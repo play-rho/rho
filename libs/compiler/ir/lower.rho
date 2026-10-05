@@ -5749,8 +5749,13 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   let idx = materialize(mut lw, iv, IrTy.I32);
   let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
-  let trap_b = oob_trap(mut lw, "index out of bounds");
-  bounds_check(mut lw, lenr, idx, trap_b);
+  // W.R5: the for desugar's own access carries its proof (the
+  // guard + the snapshot + fixed-length slices); every other
+  // access keeps the check
+  if !e.no_bcheck {
+    let trap_b = oob_trap(mut lw, "index out of bounds");
+    bounds_check(mut lw, lenr, idx, trap_b);
+  }
   // the element kind
   let el: Ty = match st {
     Ty.Slice(els) => {

@@ -313,6 +313,9 @@ struct Node {
     u32 end_line;         // fmt stamping (B2.3): 1-based line of the
                           // construct's last token; 0 = un-stamped
     bool pub;
+    bool no_bcheck;       // W.R5: the for desugar's own seq[i] access
+                          // carries its proof (guard + snapshot +
+                          // fixed-length slices)
     union {
         FnNode fn;
         StructNode struct_;
