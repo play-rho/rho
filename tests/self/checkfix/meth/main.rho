@@ -1,5 +1,15 @@
-struct S { a: u32 }
-fn S.get(self) -> u32 { return self.a; }
-fn S.set(mut self, v: u32) { self.a = v; }
-fn get() -> u32 { return 0; }
-fn main() -> i32 { return 0; }
+struct S {
+  a: u32,
+}
+fn S.get(self) -> u32 {
+  return self.a;
+}
+fn S.set(mut self, v: u32) {
+  self.a = v;
+}
+fn get() -> u32 {
+  return 0;
+}
+fn main() -> i32 {
+  return 0;
+}

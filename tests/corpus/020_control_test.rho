@@ -7,9 +7,7 @@ fn main() -> i32 {
   let mut i = 0;
   while i < 5 {
     i = i + 1;
-    if i == 3 {
-      continue;
-    }
+    if i == 3 { continue; }
     total = total + i;
   }
   printf("{}\n", total);
@@ -17,13 +15,9 @@ fn main() -> i32 {
     let mut j = 0;
     inner: loop {
       j = j + 1;
-      if j == 2 {
-        break inner;
-      }
+      if j == 2 { break inner; }
     }
-    if j == 2 {
-      break outer;
-    }
+    if j == 2 { break outer; }
   }
   printf("{}\n", i);
   return 0;

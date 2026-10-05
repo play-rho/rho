@@ -101,9 +101,7 @@ pub fn parse_args(mut args: []string) -> Cli {
     c.paths.push(args[i]);
     i = i + 1;
   }
-  if c.paths.len() == 0 {
-    c.usage_error = true;
-  }
+  if c.paths.len() == 0 { c.usage_error = true; }
   return c;
 }
 pub fn Cli.path_count(self) -> i32 {
@@ -115,12 +113,9 @@ pub fn Cli.first_path(self) -> string {
 // the exit-code law: usage refusals are 2, compile refusals 1,
 // success 0 — exactly boot's (the corpus differentials pin it)
 pub fn exit_code(c: Cli) -> i32 {
-  if c.usage_error {
-    return 2;
-  }
+  if c.usage_error { return 2; }
   return 0;
 }
-
 // ---- --dump-tokens rendering (H1.2 slice 5) -------------------------------------------
 //
 // Byte-parity with boot's dump_tokens: `file <fname>` header, one
@@ -160,10 +155,7 @@ fn dump_escape(s: string) -> string {
   return out;
 }
 pub fn dump_tokens(fname: string, src: string) -> string {
-  let text = match lex.normalize(src) {
-    Result.Ok(t) => t,
-    Result.Err(e) => { return "lexerror " + e; },
-  };
+  let text = match lex.normalize(src) { Result.Ok(t) => t, Result.Err(e) => { return "lexerror " + e; }, };
   match lex.scan_full(text) {
     Result.Ok(o) => {
       let mut out = "file " + fname + "\n";
@@ -178,8 +170,7 @@ pub fn dump_tokens(fname: string, src: string) -> string {
         } else if t.kind == TokKind.Float {
           out = out + "float 0x" + format("{:016x}", wasm.f64_bits(t.fval)) + "\n";
         } else if t.kind == TokKind.Str {
-          out = out + "string " + format("{}", len(t.text)) + " "
-                 + dump_escape(t.text) + "\n";
+          out = out + "string " + format("{}", len(t.text)) + " " + dump_escape(t.text) + "\n";
         } else {
           out = out + kind_name(t.kind) + "\n";
         }
@@ -190,7 +181,6 @@ pub fn dump_tokens(fname: string, src: string) -> string {
     Result.Err(e) => { return "lexerror " + e; },
   }
 }
-
 // ---- --dump-ast rendering (H1.3 slice 2) -------------------------------------------------
 //
 // Byte-parity with boot's dump_file: one node per line, children
@@ -198,7 +188,6 @@ pub fn dump_tokens(fname: string, src: string) -> string {
 // String literals render with UPPERCASE \x hex escapes here (the
 // token dump folds to lowercase — boot's two tables, both mirrored);
 // floats render through g17 (C's %.17g).
-
 fn ind(d: i32) -> string {
   let mut out = "";
   let mut i = 0;
@@ -210,9 +199,7 @@ fn ind(d: i32) -> string {
 }
 fn ast_escape(s: string, triple: bool) -> string {
   let mut out = "";
-  if triple {
-    out = "$";
-  }
+  if triple { out = "$"; }
   out = out + "\"";
   let n = len(s) as i32;
   let mut i = 0;
@@ -235,9 +222,7 @@ fn render_gparams(gp: Vec[GParam]) -> string {
   let mut out = "[";
   let mut i = 0;
   while i < gp.len() {
-    if i > 0 {
-      out = out + " ";
-    }
+    if i > 0 { out = out + " "; }
     out = out + gp.get(i).get().name + ":";
     let mut b = 0;
     while b < gp.get(i).get().bounds.len() {
@@ -252,20 +237,14 @@ fn render_params(ps: Vec[Param]) -> string {
   let mut out = "";
   let mut i = 0;
   while i < ps.len() {
-    if i > 0 {
-      out = out + " ";
-    }
-    if ps.get(i).get().is_mut {
-      out = out + "mut ";
-    }
+    if i > 0 { out = out + " "; }
+    if ps.get(i).get().is_mut { out = out + "mut "; }
     out = out + ps.get(i).get().name + ": ";
     match ps.get(i).get().ty {
       Option.Some(t) => { out = out + check.render(t); },
       Option.None => { out = out + "_bare"; },
     }
-    if ps.get(i).get().variadic {
-      out = out + "...";
-    }
+    if ps.get(i).get().variadic { out = out + "..."; }
     i = i + 1;
   }
   return out;
@@ -283,37 +262,30 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + " (" + render_params(n.params) + ")";
     match n.ret {
       Option.Some(t) => { out = out + " -> " + check.render(t); },
-      Option.None => {},
+      Option.None => {  },
     }
-    if n.is_pub {
-      out = out + " pub";
-    }
+    if n.is_pub { out = out + " pub"; }
     out = out + "\n";
     match n.body {
       Option.Some(b) => { out = out + dump_node(b, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
   if k == NodeKind.StructDecl {
     out = out + "struct " + n.name + " " + render_gparams(n.gparams);
-    if n.is_pub {
-      out = out + " pub";
-    }
+    if n.is_pub { out = out + " pub"; }
     out = out + "\n";
     let mut i = 0;
     while i < n.fields.len() {
-      out = out + ind(d + 1) + "field " + n.fields.get(i).get().name + ": "
-           + check.render(n.fields.get(i).get().ty) + "\n";
+      out = out + ind(d + 1) + "field " + n.fields.get(i).get().name + ": " + check.render(n.fields.get(i).get().ty) + "\n";
       i = i + 1;
     }
     return out;
   }
   if k == NodeKind.EnumDecl {
     out = out + "enum " + n.name + " " + render_gparams(n.gparams);
-    if n.is_pub {
-      out = out + " pub";
-    }
+    if n.is_pub { out = out + " pub"; }
     out = out + "\n";
     let mut i = 0;
     while i < n.variants.len() {
@@ -323,9 +295,7 @@ fn dump_node(n: Node, d: i32) -> string {
         out = out + " (";
         let mut t = 0;
         while t < v.tuple_tys.len() {
-          if t > 0 {
-            out = out + ", ";
-          }
+          if t > 0 { out = out + ", "; }
           out = out + check.render(v.tuple_tys.get(t).get());
           t = t + 1;
         }
@@ -334,11 +304,8 @@ fn dump_node(n: Node, d: i32) -> string {
         out = out + " {";
         let mut t = 0;
         while t < v.fields.len() {
-          if t > 0 {
-            out = out + ", ";
-          }
-          out = out + v.fields.get(t).get().name + ": "
-               + check.render(v.fields.get(t).get().ty);
+          if t > 0 { out = out + ", "; }
+          out = out + v.fields.get(t).get().name + ": " + check.render(v.fields.get(t).get().ty);
           t = t + 1;
         }
         out = out + "}";
@@ -350,9 +317,7 @@ fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.TraitDecl {
     out = out + "trait " + n.name;
-    if n.is_pub {
-      out = out + " pub";
-    }
+    if n.is_pub { out = out + " pub"; }
     out = out + "\n";
     let mut i = 0;
     while i < n.members.len() {
@@ -365,9 +330,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "impl " + render_gparams(n.gparams) + " ";
     let mut i = 0;
     while i < n.trait_segs.len() {
-      if i > 0 {
-        out = out + ".";
-      }
+      if i > 0 { out = out + "."; }
       out = out + n.trait_segs.get(i).get();
       i = i + 1;
     }
@@ -376,9 +339,7 @@ fn dump_node(n: Node, d: i32) -> string {
       out = out + "[";
       let mut t = 0;
       while t < n.targs.len() {
-        if t > 0 {
-          out = out + ", ";
-        }
+        if t > 0 { out = out + ", "; }
         out = out + n.targs.get(t).get();
         t = t + 1;
       }
@@ -396,15 +357,13 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "const " + n.name;
     match n.ty_ann {
       Option.Some(t) => { out = out + " : " + check.render(t); },
-      Option.None => {},
+      Option.None => {  },
     }
-    if n.is_pub {
-      out = out + " pub";
-    }
+    if n.is_pub { out = out + " pub"; }
     out = out + "\n";
     match n.init {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -414,13 +373,11 @@ fn dump_node(n: Node, d: i32) -> string {
       Option.Some(t) => { out = out + check.render(t); },
       Option.None => { out = out + "<null>"; },
     }
-    if n.is_pub {
-      out = out + " pub";
-    }
+    if n.is_pub { out = out + " pub"; }
     out = out + "\n";
     match n.init {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -435,20 +392,14 @@ fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.UseDecl {
     out = out + "use";
-    if n.is_pub {
-      out = out + " pub";
-    }
+    if n.is_pub { out = out + " pub"; }
     let mut i = 0;
     while i < n.use_segs.len() {
       out = out + "." + n.use_segs.get(i).get();
       i = i + 1;
     }
-    if n.use_star {
-      out = out + ".*";
-    }
-    if n.use_as != "" {
-      out = out + " as " + n.use_as;
-    }
+    if n.use_star { out = out + ".*"; }
+    if n.use_as != "" { out = out + " as " + n.use_as; }
     out = out + "\n";
     return out;
   }
@@ -456,7 +407,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "test " + ast_escape(n.test_name, false) + "\n";
     match n.body {
       Option.Some(b) => { out = out + dump_node(b, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -470,7 +421,7 @@ fn dump_node(n: Node, d: i32) -> string {
     }
     match n.tail {
       Option.Some(t) => { out = out + ind(d + 1) + "tail\n" + dump_node(t, d + 2); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -478,7 +429,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "return\n";
     match n.expr1 {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -486,7 +437,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "expr;\n";
     match n.expr1 {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -497,9 +448,7 @@ fn dump_node(n: Node, d: i32) -> string {
     return out + "float " + g17(n.fval) + "\n";
   }
   if k == NodeKind.Bool {
-    if n.bval {
-      return out + "bool true\n";
-    }
+    if n.bval { return out + "bool true\n"; }
     return out + "bool false\n";
   }
   if k == NodeKind.Str {
@@ -517,9 +466,7 @@ fn dump_node(n: Node, d: i32) -> string {
   // ---- statements & expressions (B2.2) ----
   if k == NodeKind.Let {
     out = out + "let ";
-    if n.is_mut {
-      out = out + "mut ";
-    }
+    if n.is_mut { out = out + "mut "; }
     out = out + n.name + " : ";
     match n.ty_ann {
       Option.Some(t) => { out = out + check.render(t); },
@@ -528,7 +475,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "\n";
     match n.init {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -540,11 +487,11 @@ fn dump_node(n: Node, d: i32) -> string {
     }
     match n.lhs {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     match n.rhs {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -552,15 +499,15 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "if\n";
     match n.cond {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     match n.then_blk {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     match n.else_blk {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -572,11 +519,11 @@ fn dump_node(n: Node, d: i32) -> string {
     }
     match n.cond {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     match n.body {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -588,7 +535,7 @@ fn dump_node(n: Node, d: i32) -> string {
     }
     match n.body {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -596,7 +543,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "match\n";
     match n.scrutinee {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     let mut i = 0;
     while i < n.arms.len() {
@@ -609,7 +556,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "defer\n";
     match n.expr1 {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -629,7 +576,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "call\n";
     match n.callee {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     let mut i = 0;
     while i < n.args.len() {
@@ -652,7 +599,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "method " + n.name + "\n";
     match n.lhs {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     let mut i = 0;
     while i < n.args.len() {
@@ -672,7 +619,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "field " + n.name + "\n";
     match n.lhs {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -680,11 +627,11 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "index\n";
     match n.lhs {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     match n.idx {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -692,7 +639,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "slice\n";
     match n.lhs {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     match n.lo {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
@@ -715,9 +662,7 @@ fn dump_node(n: Node, d: i32) -> string {
       out = out + " [";
       let mut t = 0;
       while t < n.texprs.len() {
-        if t > 0 {
-          out = out + ", ";
-        }
+        if t > 0 { out = out + ", "; }
         out = out + check.render(n.texprs.get(t).get());
         t = t + 1;
       }
@@ -736,16 +681,16 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "make []";
     match n.elem {
       Option.Some(t) => { out = out + check.render(t); },
-      Option.None => {},
+      Option.None => {  },
     }
     out = out + "\n";
     match n.count {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     match n.fill {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -762,7 +707,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "weak.from\n";
     match n.expr1 {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -770,7 +715,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "unary " + n.op + "\n";
     match n.expr1 {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -778,11 +723,11 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "binary " + n.op + "\n";
     match n.lhs {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     match n.rhs {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -790,12 +735,12 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "closure (" + render_params(n.params) + ")";
     match n.ret {
       Option.Some(t) => { out = out + " -> " + check.render(t); },
-      Option.None => {},
+      Option.None => {  },
     }
     out = out + "\n";
     match n.body {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -803,7 +748,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "q\n";
     match n.expr1 {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -811,12 +756,12 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "as ";
     match n.to {
       Option.Some(t) => { out = out + check.render(t); },
-      Option.None => {},
+      Option.None => {  },
     }
     out = out + "\n";
     match n.expr1 {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -824,7 +769,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "panic\n";
     match n.expr1 {
       Option.Some(e) => { out = out + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return out;
   }
@@ -834,27 +779,23 @@ fn dump_arm(n: Node, d: i32) -> string {
   let mut out = ind(d) + "arm\n";
   match n.lhs {
     Option.Some(pa) => { out = out + dump_pat(pa, d + 1); },
-    Option.None => {},
+    Option.None => {  },
   }
   match n.guard {
-    Option.Some(g) => {
-      out = out + ind(d + 1) + "guard\n" + dump_node(g, d + 2);
-    },
-    Option.None => {},
+    Option.Some(g) => { out = out + ind(d + 1) + "guard\n" + dump_node(g, d + 2); },
+    Option.None => {  },
   }
   out = out + ind(d + 1) + "body\n";
   match n.body {
     Option.Some(b) => { out = out + dump_node(b, d + 2); },
-    Option.None => {},
+    Option.None => {  },
   }
   return out;
 }
 fn dump_pat(n: Node, d: i32) -> string {
   let k = n.kind;
   let out = ind(d);
-  if k == NodeKind.PatWild {
-    return out + "pat-wild\n";
-  }
+  if k == NodeKind.PatWild { return out + "pat-wild\n"; }
   if k == NodeKind.PatBind {
     return out + "pat-bind " + n.name + "\n";
   }
@@ -862,7 +803,7 @@ fn dump_pat(n: Node, d: i32) -> string {
     let mut o = out + "pat-lit\n";
     match n.expr1 {
       Option.Some(e) => { o = o + dump_node(e, d + 1); },
-      Option.None => {},
+      Option.None => {  },
     }
     return o;
   }
@@ -870,9 +811,7 @@ fn dump_pat(n: Node, d: i32) -> string {
     let mut o = out + "pat-variant ";
     let mut i = 0;
     while i < n.segs.len() {
-      if i > 0 {
-        o = o + ".";
-      }
+      if i > 0 { o = o + "."; }
       o = o + n.segs.get(i).get();
       i = i + 1;
     }
@@ -898,9 +837,7 @@ fn dump_pat(n: Node, d: i32) -> string {
     let mut o = out + "pat-struct ";
     let mut i = 0;
     while i < n.segs.len() {
-      if i > 0 {
-        o = o + ".";
-      }
+      if i > 0 { o = o + "."; }
       o = o + n.segs.get(i).get();
       i = i + 1;
     }
@@ -930,7 +867,6 @@ fn dump_pat(n: Node, d: i32) -> string {
 // resolved signatures, aggregate shapes, impl targets, and every
 // param/let binder in source order (inferred types pinned on the
 // nodes during checking). Byte-parity with boot's --dump-types.
-
 fn indent_of(d: i32) -> string {
   let mut out = "";
   let mut i = 0;
@@ -940,27 +876,22 @@ fn indent_of(d: i32) -> string {
   }
   return out;
 }
-
 fn ty_or_self(t: Option[Ty]) -> string {
   match t {
     Option.Some(a) => { return render_ty(a); },
     Option.None => { return "self"; },
   }
 }
-
 fn render_ty(t: Ty) -> string {
   return ty.render(t);
 }
-
-fn dump_binder(out: string, kind: string, name: string, t: Option[Ty],
-               d: i32) -> string {
+fn dump_binder(out: string, kind: string, name: string, t: Option[Ty], d: i32) -> string {
   let line = indent_of(d) + kind + " " + name + ": ";
   match t {
     Option.Some(a) => { return out + line + render_ty(a) + "\n"; },
     Option.None => { return out + line + "<inferred>\n"; },
   }
 }
-
 fn dump_types_stmts(out: string, n: Node, d: i32) -> string {
   if n.kind == NodeKind.Block {
     let mut i = 0;
@@ -978,7 +909,7 @@ fn dump_types_stmts(out: string, n: Node, d: i32) -> string {
     let mut o = dump_types_stmts(out, n.then_blk.get(), d);
     match n.else_blk {
       Option.Some(e) => { o = dump_types_stmts(o, e, d); },
-      Option.None => {},
+      Option.None => {  },
     }
     return o;
   }
@@ -1002,37 +933,30 @@ fn dump_types_stmts(out: string, n: Node, d: i32) -> string {
   }
   return out;
 }
-
 fn dump_types_fn_body(out: string, f: Node, d: i32) -> string {
   let mut o = out;
   let mut i = 0;
   while i < f.params.len() {
-    o = dump_binder(o, "param", f.params.get(i).get().name,
-                    f.params.get(i).get().ty, d);
+    o = dump_binder(o, "param", f.params.get(i).get().name, f.params.get(i).get().ty, d);
     i = i + 1;
   }
   match f.body {
     Option.Some(b) => { o = dump_types_stmts(o, b, d); },
-    Option.None => {},
+    Option.None => {  },
   }
   return o;
 }
-
 fn dump_types_decl(out: string, n: Node) -> string {
   let k = n.kind;
   if k == NodeKind.Fn {
     let mut o = out + "fn ";
-    if n.owner != "" {
-      o = o + n.owner + ".";
-    }
+    if n.owner != "" { o = o + n.owner + "."; }
     o = o + n.name;
     if n.gparams.len() > 0 {
       o = o + " [";
       let mut i = 0;
       while i < n.gparams.len() {
-        if i > 0 {
-          o = o + ", ";
-        }
+        if i > 0 { o = o + ", "; }
         o = o + n.gparams.get(i).get().name;
         i = i + 1;
       }
@@ -1041,11 +965,8 @@ fn dump_types_decl(out: string, n: Node) -> string {
     o = o + " (";
     let mut j = 0;
     while j < n.params.len() {
-      if j > 0 {
-        o = o + ", ";
-      }
-      o = o + n.params.get(j).get().name + ": "
-             + ty_or_self(n.params.get(j).get().ty);
+      if j > 0 { o = o + ", "; }
+      o = o + n.params.get(j).get().name + ": " + ty_or_self(n.params.get(j).get().ty);
       j = j + 1;
     }
     o = o + ") -> ";
@@ -1062,9 +983,7 @@ fn dump_types_decl(out: string, n: Node) -> string {
       o = o + " [";
       let mut i = 0;
       while i < n.gparams.len() {
-        if i > 0 {
-          o = o + ", ";
-        }
+        if i > 0 { o = o + ", "; }
         o = o + n.gparams.get(i).get().name;
         i = i + 1;
       }
@@ -1073,11 +992,8 @@ fn dump_types_decl(out: string, n: Node) -> string {
     o = o + " { ";
     let mut j = 0;
     while j < n.fields.len() {
-      if j > 0 {
-        o = o + ", ";
-      }
-      o = o + n.fields.get(j).get().name + ": "
-             + render_ty(n.fields.get(j).get().ty);
+      if j > 0 { o = o + ", "; }
+      o = o + n.fields.get(j).get().name + ": " + render_ty(n.fields.get(j).get().ty);
       j = j + 1;
     }
     return o + " }\n";
@@ -1086,18 +1002,14 @@ fn dump_types_decl(out: string, n: Node) -> string {
     let mut o = out + "enum " + n.name + " { ";
     let mut i = 0;
     while i < n.variants.len() {
-      if i > 0 {
-        o = o + ", ";
-      }
+      if i > 0 { o = o + ", "; }
       let v = n.variants.get(i).get();
       o = o + v.name;
       if v.form == 1 {
         o = o + "(";
         let mut t = 0;
         while t < v.tuple_tys.len() {
-          if t > 0 {
-            o = o + ", ";
-          }
+          if t > 0 { o = o + ", "; }
           o = o + render_ty(v.tuple_tys.get(t).get());
           t = t + 1;
         }
@@ -1106,11 +1018,8 @@ fn dump_types_decl(out: string, n: Node) -> string {
         o = o + " { ";
         let mut t2 = 0;
         while t2 < v.fields.len() {
-          if t2 > 0 {
-            o = o + ", ";
-          }
-          o = o + v.fields.get(t2).get().name + ": "
-                 + render_ty(v.fields.get(t2).get().ty);
+          if t2 > 0 { o = o + ", "; }
+          o = o + v.fields.get(t2).get().name + ": " + render_ty(v.fields.get(t2).get().ty);
           t2 = t2 + 1;
         }
         o = o + " }";
@@ -1123,9 +1032,7 @@ fn dump_types_decl(out: string, n: Node) -> string {
     let mut o = out + "trait " + n.name + " { ";
     let mut i = 0;
     while i < n.members.len() {
-      if i > 0 {
-        o = o + " ";
-      }
+      if i > 0 { o = o + " "; }
       o = o + n.members.get(i).get().name;
       i = i + 1;
     }
@@ -1137,9 +1044,7 @@ fn dump_types_decl(out: string, n: Node) -> string {
       o = o + " [";
       let mut i = 0;
       while i < n.targs.len() {
-        if i > 0 {
-          o = o + ", ";
-        }
+        if i > 0 { o = o + ", "; }
         o = o + n.targs.get(i).get();
         i = i + 1;
       }
@@ -1155,9 +1060,7 @@ fn dump_types_decl(out: string, n: Node) -> string {
   }
   if k == NodeKind.ConstDecl || k == NodeKind.StaticDecl {
     let mut word = "const";
-    if k == NodeKind.StaticDecl {
-      word = "static";
-    }
+    if k == NodeKind.StaticDecl { word = "static"; }
     let mut o = out + word + " " + n.name + ": ";
     match n.ty_ann {
       Option.Some(t) => { o = o + render_ty(t); },
@@ -1172,9 +1075,7 @@ fn dump_types_decl(out: string, n: Node) -> string {
     let mut o = out + "use ";
     let mut i = 0;
     while i < n.use_segs.len() {
-      if i > 0 {
-        o = o + ".";
-      }
+      if i > 0 { o = o + "."; }
       o = o + n.use_segs.get(i).get();
       i = i + 1;
     }
@@ -1182,7 +1083,6 @@ fn dump_types_decl(out: string, n: Node) -> string {
   }
   return out;
 }
-
 // --dump-ir: lower every fn of every module and print the SSA
 // text; after = the pass to stop at ("fold" prints post-fold) —
 // the debug verbs H1.14 owes. Refusals print as named notes so a
@@ -1208,10 +1108,7 @@ pub fn dump_ir(path: string, after: string) -> string {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
                     match ir.lower_fn(ck, ls, es, m, d) {
-                      Result.Err(e) => {
-                        out = out + "; " + m.path + "." + d.name
-                              + ": " + e + "\n";
-                      },
+                      Result.Err(e) => { out = out + "; " + m.path + "." + d.name + ": " + e + "\n"; },
                       Result.Ok(f) => {
                         let mut cur = f;
                         if after != "" {
@@ -1221,20 +1118,9 @@ pub fn dump_ir(path: string, after: string) -> string {
                           let mut stop = false;
                           while pi < names.len() {
                             let pn = names.get(pi).get();
-                            cur = match ir.run_pass(pn, cur) {
-                              Result.Ok(g2) => g2,
-                              Result.Err(e2) => {
-                                out = out + "; pass " + pn + ": "
-                                      + e2 + "\n";
-                                cur
-                              },
-                            };
-                            if pn == after {
-                              stop = true;
-                            }
-                            if stop {
-                              pi = names.len();
-                            }
+                            cur = match ir.run_pass(pn, cur) { Result.Ok(g2) => g2, Result.Err(e2) => { out = out + "; pass " + pn + ": " + e2 + "\n"; cur }, };
+                            if pn == after { stop = true; }
+                            if stop { pi = names.len(); }
                             pi = pi + 1;
                           }
                         }
@@ -1254,24 +1140,17 @@ pub fn dump_ir(path: string, after: string) -> string {
     },
   }
 }
-
 // lower one fn (and the closures its body discovers) through the
 // default pipeline into funcs; "" on success, the refusal else
-fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts,
-              es: Vec[ELay], m: Module, d: Node,
-              who: string) -> string {
+fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string) -> string {
   match ir.lower_fn_all(ck, ls, es, m, d) {
-    Result.Err(e) => {
-      return "lower " + m.path + "." + who + ": " + e;
-    },
+    Result.Err(e) => { return "lower " + m.path + "." + who + ": " + e; },
     Result.Ok(all) => {
       let mut i = 0;
       while i < all.len() {
         let pl = ir.default_pipeline();
         match pl.apply(all.get(i).get()) {
-          Result.Err(e2) => {
-            return "pass " + m.path + "." + who + ": " + e2;
-          },
+          Result.Err(e2) => { return "pass " + m.path + "." + who + ": " + e2; },
           Result.Ok(pf) => { funcs.push(pf); },
         }
         i = i + 1;
@@ -1281,7 +1160,6 @@ fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts,
   }
   return "";
 }
-
 // the self pipeline (H1.15): load, check, lower every fn, run the
 // default pass list, generate the wasm module, write the bytes.
 // A lowering refusal for a later battery's surface rides Err
@@ -1295,15 +1173,13 @@ pub struct BuildOut {
   // bytes (the loader loses fn names)
   m: WModule,
 }
-
 // the run verb over one file (boot's drv_run law, the selfcli
 // entry): build, load, run main at the 2^32 outer fuel; the
 // program's captured stdout prints, proc_exit's code is the exit
 // (else main's return), a trap prints and exits 1
 // the run verb with --set overrides (H2.1): the same exit law,
 // the build carries the root-const overrides
-pub fn run_file_set(path: string, names: Vec[string],
-                    vals: Vec[string]) -> i32 {
+pub fn run_file_set(path: string, names: Vec[string], vals: Vec[string]) -> i32 {
   match build_wasm_set(path, names, vals) {
     Result.Err(e) => {
       eprintf("{}\n", e);
@@ -1323,14 +1199,10 @@ pub fn run_file_set(path: string, names: Vec[string],
             return 1;
           }
           printf("{}", r.out1);
-          if len(r.out2) > 0 {
-            eprintf("{}", r.out2);
-          }
-          if r.exit_code >= 0 {
-            return r.exit_code;
-          }
+          if len(r.out2) > 0 { eprintf("{}", r.out2); }
+          if r.exit_code >= 0 { return r.exit_code; }
           if r.results.len() > 0 {
-            return r.results.get(0).get() as u32 as i32;
+            return (r.results.get(0).get() as u32) as i32;
           }
           return 0;
         },
@@ -1338,7 +1210,6 @@ pub fn run_file_set(path: string, names: Vec[string],
     },
   }
 }
-
 pub fn run_file(path: string) -> i32 {
   match build_wasm(path) {
     Result.Err(e) => {
@@ -1359,14 +1230,10 @@ pub fn run_file(path: string) -> i32 {
             return 1;
           }
           printf("{}", r.out1);
-          if len(r.out2) > 0 {
-            eprintf("{}", r.out2);
-          }
-          if r.exit_code >= 0 {
-            return r.exit_code;
-          }
+          if len(r.out2) > 0 { eprintf("{}", r.out2); }
+          if r.exit_code >= 0 { return r.exit_code; }
           if r.results.len() > 0 {
-            return r.results.get(0).get() as u32 as i32;
+            return (r.results.get(0).get() as u32) as i32;
           }
           return 0;
         },
@@ -1374,7 +1241,6 @@ pub fn run_file(path: string) -> i32 {
     },
   }
 }
-
 pub fn build_wasm(path: string) -> Result[[]u8, string] {
   let names = Vec[string] { buf: [], n: 0 };
   let vals = Vec[string] { buf: [], n: 0 };
@@ -1383,17 +1249,14 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
     Result.Ok(b) => { return Result.Ok(b.bytes); },
   }
 }
-
 // a file test with `// set:` overrides (B8.2): each name must be a
 // root const of the loaded root (the --set law, check_src_set's)
-pub fn build_wasm_set(path: string, names: Vec[string],
-                      vals: Vec[string]) -> Result[[]u8, string] {
+pub fn build_wasm_set(path: string, names: Vec[string], vals: Vec[string]) -> Result[[]u8, string] {
   match build_wasm_g(path, false, false, names, vals) {
     Result.Err(e) => { return Result.Err(e); },
     Result.Ok(b) => { return Result.Ok(b.bytes); },
   }
 }
-
 // the test verb's build (B8.2): every test block lowers as its own
 // exported unit fn — one module, many entries, the runner
 // instantiates each fresh (per-case isolation without a fork)
@@ -1402,7 +1265,6 @@ pub fn build_wasm_tests(path: string) -> Result[BuildOut, string] {
   let vals = Vec[string] { buf: [], n: 0 };
   return build_wasm_g(path, true, false, names, vals);
 }
-
 // the build verb with the symbol policy's -g (H1.23): debug
 // names keep every fn in the artifact's name section
 pub fn build_wasm_debug(path: string, debug: bool) -> Result[[]u8, string] {
@@ -1413,7 +1275,6 @@ pub fn build_wasm_debug(path: string, debug: bool) -> Result[[]u8, string] {
     Result.Ok(b) => { return Result.Ok(b.bytes); },
   }
 }
-
 // the build verb's full shape (H1.23): one build carries both
 // the bytes and the module (the WAT prints from it — a second
 // nested build never fits one interpreter budget)
@@ -1422,10 +1283,7 @@ pub fn build_full(path: string, debug: bool) -> Result[BuildOut, string] {
   let vals = Vec[string] { buf: [], n: 0 };
   return build_wasm_g(path, false, debug, names, vals);
 }
-
-fn build_wasm_g(path: string, with_tests: bool, debug: bool,
-                 set_names: Vec[string],
-                 set_vals: Vec[string]) -> Result[BuildOut, string] {
+fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[string], set_vals: Vec[string]) -> Result[BuildOut, string] {
   match modsys.load(path) {
     Result.Err(e) => { return Result.Err("load: " + e); },
     Result.Ok(g) => {
@@ -1450,15 +1308,12 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                 di = di + 1;
               }
               match decl {
-                Option.None => {
-                  return Result.Err("--set: '" + name
-                                    + "' is not a root const");
-                },
+                Option.None => { return Result.Err("--set: '" + name + "' is not a root const"); },
                 Option.Some(d) => {
                   let mut ann = Ty.Bool;
                   match d.ty_ann {
                     Option.Some(t) => { ann = t; },
-                    Option.None => {},
+                    Option.None => {  },
                   }
                   match check.parse_set_value(val, ann) {
                     Result.Ok(v) => { ck0.consts.put(name, v); },
@@ -1501,22 +1356,18 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                             continue;
                           }
                         },
-                        Option.None => {},
+                        Option.None => {  },
                       }
                     }
-                    let le = lower_into(mut funcs, ck, ls, es, m, d,
-                                        d.name);
-                    if le != "" {
-                      return Result.Err(le);
-                    }
+                    let le = lower_into(mut funcs, ck, ls, es, m, d, d.name);
+                    if le != "" { return Result.Err(le); }
                   }
                   if d.kind == NodeKind.ImplDecl {
                     let mut ki = 0;
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
-                        let le2 = lower_into(mut funcs, ck, ls, es,
-                          m, mm, mm.owner + "." + mm.name);
+                        let le2 = lower_into(mut funcs, ck, ls, es, m, mm, mm.owner + "." + mm.name);
                         if le2 != "" {
                           return Result.Err(le2);
                         }
@@ -1552,14 +1403,11 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                           continue;
                         }
                       },
-                      Option.None => {},
+                      Option.None => {  },
                     }
                   }
-                  let le5 = lower_into(mut funcs, ck, ls, es, pm, d2,
-                                       d2.name);
-                  if le5 != "" {
-                    return Result.Err(le5);
-                  }
+                  let le5 = lower_into(mut funcs, ck, ls, es, pm, d2, d2.name);
+                  if le5 != "" { return Result.Err(le5); }
                   di2 = di2 + 1;
                 }
               };
@@ -1569,11 +1417,8 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
               let mut ii = 0;
               while ii < ck.ginsts.len() {
                 let inst = ck.ginsts.get(ii).get();
-                let le3 = lower_into(mut funcs, ck, ls, es, inst.home,
-                                     inst.clone, inst.clone.name);
-                if le3 != "" {
-                  return Result.Err(le3);
-                }
+                let le3 = lower_into(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name);
+                if le3 != "" { return Result.Err(le3); }
                 ii = ii + 1;
               }
               // the test wrappers (H1.22): each block lowers as a
@@ -1591,11 +1436,8 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                   wrap.name = "$test" + format("{}", ti as i64);
                   wrap.body = t.decl.body;
                   let ir_name = t.home.path + "." + wrap.name;
-                  let le4 = lower_into(mut funcs, ck, ls, es, t.home,
-                                       wrap, wrap.name);
-                  if le4 != "" {
-                    return Result.Err(le4);
-                  }
+                  let le4 = lower_into(mut funcs, ck, ls, es, t.home, wrap, wrap.name);
+                  if le4 != "" { return Result.Err(le4); }
                   let mut export = "test$" + t.name;
                   let mut dup = 0;
                   let mut si = 0;
@@ -1609,8 +1451,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                     export = export + "#" + format("{}", dup as i64);
                   }
                   seen.push(t.name);
-                  test_exports.push(TestExport { ir_name: ir_name,
-                                                export: export });
+                  test_exports.push(TestExport { ir_name: ir_name, export: export });
                   ti = ti + 1;
                 }
               }
@@ -1622,14 +1463,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                 let mut si = 0;
                 while si < ck.statics.len() {
                   let st = ck.statics.get(si).get();
-                  let mut gd = GDef {
-                    key: st.home.path + "." + st.name,
-                    ty: ir.ir_ty(st.ty),
-                    is_str: false,
-                    ival: 0,
-                    fval: 0.0,
-                    sval: "",
-                  };
+                  let mut gd = GDef { key: st.home.path + "." + st.name, ty: ir.ir_ty(st.ty), is_str: false, ival: 0, fval: 0.0, sval: "" };
                   match st.val {
                     CVal.VS(sv) => {
                       gd.is_str = true;
@@ -1639,9 +1473,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                     CVal.VU(uv) => { gd.ival = uv as i64; },
                     CVal.VF(fv) => { gd.fval = fv; },
                     CVal.VB(bv) => {
-                      if bv {
-                        gd.ival = 1;
-                      }
+                      if bv { gd.ival = 1; }
                     },
                   }
                   gdefs.push(gd);
@@ -1691,9 +1523,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                         let mut di7 = 0;
                         while di7 < mmod.pf.decls.len() {
                           let dd2 = mmod.pf.decls.get(di7).get();
-                          if dd2.kind == NodeKind.Fn && dd2.owner == ""
-                              && dd2.gparams.len() == 0
-                              && f2.name == mmod.path + "." + dd2.name {
+                          if dd2.kind == NodeKind.Fn && dd2.owner == "" && dd2.gparams.len() == 0 && f2.name == mmod.path + "." + dd2.name {
                             f2.name = dd2.name;
                             if dd2.is_pub {
                               f2.pub_name = true;
@@ -1707,9 +1537,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool,
                       fi2 = fi2 + 1;
                     }
                   }
-                  return Result.Ok(BuildOut { bytes: write(m2).items(),
-                                              test_exports: names,
-                                              m: m2 });
+                  return Result.Ok(BuildOut { bytes: write(m2).items(), test_exports: names, m: m2 });
                 },
               }
             },
@@ -1749,12 +1577,8 @@ pub fn dump_types(path: string) -> string {
     },
   }
 }
-
 pub fn dump_ast(fname: string, src: string) -> string {
-  let text = match lex.normalize(src) {
-    Result.Ok(t) => t,
-    Result.Err(e) => { return "parseerror " + e; },
-  };
+  let text = match lex.normalize(src) { Result.Ok(t) => t, Result.Err(e) => { return "parseerror " + e; }, };
   match parse.parse_file(text) {
     Result.Ok(pf) => {
       let mut out = "file " + fname + "\n";
@@ -1768,27 +1592,16 @@ pub fn dump_ast(fname: string, src: string) -> string {
     Result.Err(e) => { return "parseerror " + e; },
   }
 }
-
 // ---- the fmt verb (H1.21) --------------------------------------------------------------
 //
 // B8.1's laws: normalize, parse, print; the output must re-parse,
 // and a second round must be byte-identical (fmt ∘ fmt = fmt) —
 // either failure is a hard refusal, never a shipped format.
-
 pub fn fmt_source(src: string) -> Result[string, string] {
-  let norm = match lex.normalize(src) {
-    Result.Ok(t) => t,
-    Result.Err(e) => { return Result.Err(e); },
-  };
-  let pf = match parse.parse_file(norm) {
-    Result.Ok(p) => p,
-    Result.Err(e) => { return Result.Err("parse: " + e); },
-  };
+  let norm = match lex.normalize(src) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+  let pf = match parse.parse_file(norm) { Result.Ok(p) => p, Result.Err(e) => { return Result.Err("parse: " + e); }, };
   let out = fmt.fmt_text(pf, norm);
-  let pf2 = match parse.parse_file(out) {
-    Result.Ok(p) => p,
-    Result.Err(e) => { return Result.Err("fmt output does not re-parse: " + e); },
-  };
+  let pf2 = match parse.parse_file(out) { Result.Ok(p) => p, Result.Err(e) => { return Result.Err("fmt output does not re-parse: " + e); }, };
   let out2 = fmt.fmt_text(pf2, out);
   if out != out2 {
     return Result.Err("fmt is not at a fixed point");
@@ -1796,10 +1609,7 @@ pub fn fmt_source(src: string) -> Result[string, string] {
   return Result.Ok(out);
 }
 pub fn fmt_file(path: string) -> Result[string, string] {
-  let src = match io.read_file(path) {
-    Result.Ok(s) => s,
-    Result.Err(e) => { return Result.Err(e); },
-  };
+  let src = match io.read_file(path) { Result.Ok(s) => s, Result.Err(e) => { return Result.Err(e); }, };
   return fmt_source(src);
 }
 // one parse + one print, writing the result — the fixpoint law for
@@ -1807,18 +1617,9 @@ pub fn fmt_file(path: string) -> Result[string, string] {
 // again in a second process and byte-compares (the second parse IS
 // the re-parse law; equal bytes ARE the fixpoint)
 pub fn fmt_file_out(path: string, out_path: string) -> Result[i32, string] {
-  let src = match io.read_file(path) {
-    Result.Ok(s) => s,
-    Result.Err(e) => { return Result.Err(e); },
-  };
-  let norm = match lex.normalize(src) {
-    Result.Ok(t) => t,
-    Result.Err(e) => { return Result.Err(e); },
-  };
-  let pf = match parse.parse_file(norm) {
-    Result.Ok(p) => p,
-    Result.Err(e) => { return Result.Err("parse: " + e); },
-  };
+  let src = match io.read_file(path) { Result.Ok(s) => s, Result.Err(e) => { return Result.Err(e); }, };
+  let norm = match lex.normalize(src) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+  let pf = match parse.parse_file(norm) { Result.Ok(p) => p, Result.Err(e) => { return Result.Err("parse: " + e); }, };
   let out = fmt.fmt_text(pf, norm);
   match io.write_file(out_path, out) {
     Result.Ok(_) => { return Result.Ok(len(out) as i32); },

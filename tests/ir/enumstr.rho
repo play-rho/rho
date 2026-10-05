@@ -29,21 +29,17 @@ fn main() -> i32 {
   printf("[{}] [{}] [{}]\n", describe(a), describe(d), describe(e));
   // the span law: tag first, then the live payload — strings by
   // content, in that variant's own lanes
-  printf("{} {} {} {} {} {}\n", a == b, a == c, a == d, b == a,
-         d == Msg.Code(7), e == Msg.Empty);
+  printf("{} {} {} {} {} {}\n", a == b, a == c, a == d, b == a, d == Msg.Code(7), e == Msg.Empty);
   printf("{} {} {} {}\n", a != c, a != b, d != e, e != d);
   // the mixed-lane row: a string pair parks under an i64 slot
   printf("{} {}\n", Msg.Code(7) == d, Msg.Text("z") == Msg.Text("z"));
   // .hash(): the tag then the live payload (strings fold content)
-  printf("{} {} {} {}\n", a.hash() == b.hash(), a.hash() == c.hash(),
-         d.hash() == Msg.Code(7).hash(),
-         e.hash() == Msg.Empty.hash());
+  printf("{} {} {} {}\n", a.hash() == b.hash(), a.hash() == c.hash(), d.hash() == Msg.Code(7).hash(), e.hash() == Msg.Empty.hash());
   // struct fields carrying the enum: the engine plan (k.eq/k.hash)
   let h1 = Holder { m: Msg.Text("xy"), n: 4 };
   let h2 = Holder { m: Msg.Text("xy"), n: 4 };
   let h3 = Holder { m: Msg.Text("xz"), n: 4 };
-  printf("{} {} {} {}\n", h1 == h2, h1 == h3, h1.hash() == h2.hash(),
-         h1.hash() == h3.hash());
+  printf("{} {} {} {}\n", h1 == h2, h1 == h3, h1.hash() == h2.hash(), h1.hash() == h3.hash());
   // string payload through a fn param and back
   printf("({})\n", describe(Msg.Text("back")));
   return 0;

@@ -16,14 +16,8 @@ fn main() -> i32 {
   let mid = L { head: 2, tail: List.Cons(leaf) };
   let a = L { head: 3, tail: List.Cons(mid) };
   let b = L { head: 3, tail: List.Cons(mid) };
-  if a == b {
-    printf("eq\n");
-  } else {
-    printf("ne\n");
-  }
-  if a == a {
-    printf("self\n");
-  }
+  if a == b { printf("eq\n"); } else { printf("ne\n"); }
+  if a == a { printf("self\n"); }
   let other = L { head: 3, tail: List.Nil };
   if a == other {
     printf("bad\n");

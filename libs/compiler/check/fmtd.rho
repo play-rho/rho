@@ -3,23 +3,20 @@
 // < > ^ and base in x X o b; {{ and }} fold to literal bytes. One
 // scanner serves the checker's anchor law and the lowering's walk
 // — the two never drift.
-
 use std.collections.Vec;
-
 pub struct FmtSpec {
-  align: u8,      // 0 default, '<' '>' '^'
+  // 0 default, '<' '>' '^'
+  align: u8,
   zero: bool,
   width: i32,
   has_prec: bool,
   prec: i32,
-  base_ch: u8,    // 0 none, 'x' 'X' 'o' 'b'
+  // 0 none, 'x' 'X' 'o' 'b'
+  base_ch: u8,
 }
-
 pub fn fmtd_default() -> FmtSpec {
-  return FmtSpec { align: 0, zero: false, width: 0, has_prec: false,
-                prec: 0, base_ch: 0 };
+  return FmtSpec { align: 0, zero: false, width: 0, has_prec: false, prec: 0, base_ch: 0 };
 }
-
 // parse one directive body (between ':' and '}', both exclusive).
 // Order is enforced: align, '0', width, '.' prec, base; the
 // purely syntactic exclusivity pairs refuse here (boot's parse_dir).
@@ -27,9 +24,7 @@ pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
   let mut d = fmtd_default();
   let n = len(s) as i32;
   let mut i = 0;
-  if n == 0 {
-    return Result.Ok(d);
-  }
+  if n == 0 { return Result.Ok(d); }
   let c0 = s[0];
   if c0 == 60 || c0 == 62 || c0 == 94 {
     d.align = c0;
@@ -89,7 +84,6 @@ pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
   }
   return Result.Ok(d);
 }
-
 // the hole directives in order, or the first scan error with its
 // byte position (boot's fmt_scan messages verbatim)
 pub fn fmt_scan_holes(s: string) -> Result[Vec[FmtSpec], string] {
@@ -114,9 +108,7 @@ pub fn fmt_scan_holes(s: string) -> Result[Vec[FmtSpec], string] {
           j = j + 1;
         }
         if j >= n || s[j] != 125 {
-          return Result.Err("format string byte "
-                            + format("{}", i as i64)
-                            + ": a '{:' directive has no closing '}'");
+          return Result.Err("format string byte " + format("{}", i as i64) + ": a '{:' directive has no closing '}'");
         }
         let mut body = "";
         let mut k = i + 2;
@@ -125,33 +117,25 @@ pub fn fmt_scan_holes(s: string) -> Result[Vec[FmtSpec], string] {
           k = k + 1;
         }
         match fmtd_parse(body) {
-          Result.Err(msg) => {
-            return Result.Err("format string byte "
-                              + format("{}", i as i64) + ": " + msg);
-          },
-          Result.Ok(d) => {
-            holes.push(d);
-          },
+          Result.Err(msg) => { return Result.Err("format string byte " + format("{}", i as i64) + ": " + msg); },
+          Result.Ok(d) => { holes.push(d); },
         }
         i = j + 1;
         continue;
       }
-      return Result.Err("format string byte " + format("{}", i as i64)
-                        + ": stray '{' (write '{{' for a literal brace)");
+      return Result.Err("format string byte " + format("{}", i as i64) + ": stray '{' (write '{{' for a literal brace)");
     }
     if c == 125 {
       if i + 1 < n && s[i + 1] == 125 {
         i = i + 2;
         continue;
       }
-      return Result.Err("format string byte " + format("{}", i as i64)
-                        + ": stray '}' (write '}}' for a literal brace)");
+      return Result.Err("format string byte " + format("{}", i as i64) + ": stray '}' (write '}}' for a literal brace)");
     }
     i = i + 1;
   }
   return Result.Ok(holes);
 }
-
 pub fn char_str(ch: u8) -> string {
   let b: []u8 = make([]u8, 1, ch);
   return str_from_bytes(b, 1);

@@ -30,13 +30,9 @@ pub fn put_uleb(mut out: Vec[u8], v: u64) {
   loop {
     let mut byte = (rest & 127) as u8;
     rest = rest >> 7;
-    if rest != 0 {
-      byte = byte | 128;
-    }
+    if rest != 0 { byte = byte | 128; }
     out.push(byte);
-    if rest == 0 {
-      break;
-    }
+    if rest == 0 { break; }
   }
 }
 pub fn put_sleb(mut out: Vec[u8], v: i64) {
@@ -85,18 +81,14 @@ pub fn put_f64(mut out: Vec[u8], v: f64) {
 // construction. Works for every finite value, both zeros, and
 // inf; nan maps to the canonical quiet pattern.
 pub fn f64_bits(v: f64) -> u64 {
-  if v != v {
-    return NAN64;
-  }
+  if v != v { return NAN64; }
   let mut sign: u64 = 0;
   let mut a = v;
   if a < 0.0 || a == 0.0 && 1.0 / a < 0.0 {
     sign = 1;
     a = -a;
   }
-  if a == 0.0 {
-    return sign << 63;
-  }
+  if a == 0.0 { return sign << 63; }
   if a > 1.7976931348623157e308 {
     return sign << 63 | INF64;
   }
@@ -121,18 +113,14 @@ pub fn f64_bits(v: f64) -> u64 {
 // The same walk in f64 space (f32 -> f64 is exact); the f32
 // significand scaled by 2^23 is an exact integer below 2^24.
 pub fn f32_bits(v: f32) -> u32 {
-  if v != v {
-    return NAN32;
-  }
+  if v != v { return NAN32; }
   let mut sign: u32 = 0;
   let mut d = v as f64;
   if d < 0.0 || d == 0.0 && 1.0 / d < 0.0 {
     sign = 1;
     d = -d;
   }
-  if d == 0.0 {
-    return sign << 31;
-  }
+  if d == 0.0 { return sign << 31; }
   if d > 3.4028234663852886e38 {
     return sign << 31 | INF32;
   }
@@ -342,9 +330,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     while i < self.codes.len() {
       let f = self.codes.get(i).get();
       let mut entry = Vec[u8] { buf: [], n: 0 };
-      if f.locals.len() == 0 {
-        entry.push(0);
-      }
+      if f.locals.len() == 0 { entry.push(0); }
       vput(mut entry, f.locals.items());
       vput(mut entry, f.body);
       put_uleb(mut s, entry.len() as u64);
@@ -412,17 +398,13 @@ pub fn Rd.uleb(mut self) -> Result[u64, string] {
   let mut more = true;
   while more {
     let b = self.byte()?;
-    if shift >= 64 {
-      return Result.Err("uleb too long");
-    }
+    if shift >= 64 { return Result.Err("uleb too long"); }
     if shift == 63 && b > 1 {
       return Result.Err("uleb overflow");
     }
     out = out | (b & 127) as u64 << shift;
     shift = shift + 7;
-    if (b & 128) == 0 {
-      more = false;
-    }
+    if (b & 128) == 0 { more = false; }
   }
   return Result.Ok(out);
 }
@@ -432,25 +414,19 @@ pub fn Rd.sleb(mut self) -> Result[i64, string] {
   let mut more = true;
   while more {
     let b = self.byte()?;
-    if shift > 63 {
-      return Result.Err("sleb too long");
-    }
+    if shift > 63 { return Result.Err("sleb too long"); }
     if shift == 63 {
       // the tenth byte: only payload bit 0 fits the word; a set
       // sign bit fills the whole high side
       out = out | (b & 1) as i64 << 63;
-      if (b & 64) != 0 {
-        out = out | 1 as i64 << 63;
-      }
+      if (b & 64) != 0 { out = out | 1 as i64 << 63; }
     } else {
       out = out | (b & 127) as i64 << shift;
       if (b & 128) == 0 && (b & 64) != 0 {
         out = out | -1 as i64 << shift + 7;
       }
     }
-    if (b & 128) == 0 {
-      more = false;
-    }
+    if (b & 128) == 0 { more = false; }
     shift = shift + 7;
   }
   return Result.Ok(out);
@@ -471,9 +447,7 @@ pub fn Rd.name(mut self) -> Result[string, string] {
 // one byte, asserting a value — section-shape checks read tight
 fn Rd.want(mut self, v: u8) -> Result[bool, string] {
   let b = self.byte()?;
-  if b != v {
-    return Result.Err("unexpected byte");
-  }
+  if b != v { return Result.Err("unexpected byte"); }
   return Result.Ok(true);
 }
 // the bytes of one sleb (already read): append verbatim into blob
@@ -484,20 +458,14 @@ fn Rd.scan_sleb(mut self, mut blob: Vec[u8]) -> Result[bool, string] {
     let b = self.byte()?;
     blob.push(b);
     steps = steps + 1;
-    if steps > 10 {
-      return Result.Err("sleb too long");
-    }
-    if (b & 128) == 0 {
-      more = false;
-    }
+    if steps > 10 { return Result.Err("sleb too long"); }
+    if (b & 128) == 0 { more = false; }
   }
   return Result.Ok(true);
 }
 fn rd_count(mut rd: Rd) -> Result[i32, string] {
   let n = rd.uleb()?;
-  if n > 16777215 {
-    return Result.Err("count too large");
-  }
+  if n > 16777215 { return Result.Err("count too large"); }
   return Result.Ok(n as i32);
 }
 fn parse_type_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
@@ -525,9 +493,7 @@ fn parse_import_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
     let module = rd.name()?;
     let field = rd.name()?;
     let kind = rd.byte()?;
-    if kind != 0 {
-      return Result.Err("only func imports");
-    }
+    if kind != 0 { return Result.Err("only func imports"); }
     let tyidx = rd.uleb()? as i32;
     m.imports.push(Import { module: module, field: field, tyidx: tyidx });
     i = i + 1;

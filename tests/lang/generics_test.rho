@@ -4,15 +4,11 @@
 // out: 3 2
 // out: abcabcabc
 fn dup[T](x: T, n: i32) -> T {
-  if n == 3 {
-    return x;
-  }
+  if n == 3 { return x; }
   return x;
 }
 fn pick[T: Eq](a: T, b: T) -> i32 {
-  if a == b {
-    return 3;
-  }
+  if a == b { return 3; }
   return 2;
 }
 fn main() -> i32 {

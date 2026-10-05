@@ -7,9 +7,7 @@ const chunk: i32 = 512;
 // Read a whole file as a string. Err on any failure.
 pub fn read_file(path: string) -> Result[string, string] {
   let fd = io_open(path, false);
-  if fd < 0 {
-    return Result.Err("open failed");
-  }
+  if fd < 0 { return Result.Err("open failed"); }
   let mut out = "";
   let buf = make([]u8, chunk, 0);
   let mut n = io_read(fd, slice_ptr(buf), chunk);
@@ -23,9 +21,7 @@ pub fn read_file(path: string) -> Result[string, string] {
 // Write a whole file (create|trunc). Err on any failure.
 pub fn write_file(path: string, data: string) -> Result[bool, string] {
   let fd = io_open(path, true);
-  if fd < 0 {
-    return Result.Err("open failed");
-  }
+  if fd < 0 { return Result.Err("open failed"); }
   let n = io_write(fd, str_ptr(data), len(data) as i32);
   io_close(fd);
   if n != len(data) as i32 {
@@ -39,14 +35,10 @@ pub fn read_line() -> Option[string] {
   let mut out = "";
   let mut n = io_read(0, slice_ptr(buf), 1);
   while n == 1 {
-    if buf[0] == 10 {
-      return Option.Some(out);
-    }
+    if buf[0] == 10 { return Option.Some(out); }
     out = out + str_from_bytes(buf, 1);
     n = io_read(0, slice_ptr(buf), 1);
   }
-  if len(out) == 0 {
-    return Option.None;
-  }
+  if len(out) == 0 { return Option.None; }
   return Option.Some(out);
 }

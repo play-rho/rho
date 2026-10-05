@@ -28,8 +28,7 @@ fn main() -> i32 {
   let n1 = Nested.Inner(Msg.Text("hi"));
   let n2 = Nested.Inner(Msg.Text("hi"));
   let n3 = Nested.Inner(Msg.Text("ho"));
-  printf("{} {} {} {}\n", n1 == n2, n1 == n3, n1.hash() == n2.hash(),
-         n1 == Nested.Done);
+  printf("{} {} {} {}\n", n1 == n2, n1 == n3, n1.hash() == n2.hash(), n1 == Nested.Done);
   match n1 {
     Nested.Inner(m2) => { printf("({})\n", m2 == Msg.Text("hi")); },
     Nested.Done => { printf("done\n"); },
@@ -39,9 +38,7 @@ fn main() -> i32 {
   let xs = [10, 20, 30];
   let bg = Bag.Items(xs);
   match bg {
-    Bag.Items(is) => {
-      printf("items {} {}\n", is[0], len(is));
-    },
+    Bag.Items(is) => { printf("items {} {}\n", is[0], len(is)); },
     Bag.None => { printf("none\n"); },
   }
   // a GENERIC instance with a managed payload (Opt[string]): the
@@ -50,8 +47,7 @@ fn main() -> i32 {
   let ob: Opt[string] = Opt.Some("wrapped");
   let oc: Opt[string] = Opt.Some("other");
   let on: Opt[string] = Opt.None2;
-  printf("{} {} {} {} {}\n", get_or(oa, "d"), oa == ob, oa == oc,
-         on == Opt.None2, oa.hash() == ob.hash());
+  printf("{} {} {} {} {}\n", get_or(oa, "d"), oa == ob, oa == oc, on == Opt.None2, oa.hash() == ob.hash());
   printf("{} {}\n", on.hash() == oa.hash(), oc != ob);
   return 0;
 }

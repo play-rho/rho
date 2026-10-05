@@ -8,10 +8,12 @@
 static mut g32: f32 = 1.5;
 static mut g64: f64 = 2.25;
 static mut gi64: i64 = 0;
-
-fn sq32(x: f32) -> f32 { return x * x; }
-fn sq64(x: f64) -> f64 { return x + x; }
-
+fn sq32(x: f32) -> f32 {
+  return x * x;
+}
+fn sq64(x: f64) -> f64 {
+  return x + x;
+}
 fn main() -> i32 {
   gi64 = 7;
   g32 = g32 + 0.25;
@@ -20,8 +22,6 @@ fn main() -> i32 {
   g32 = h;
   let w: f64 = sq64(1.5) * 1.6875;
   let lt = g32 < 2.0;
-  printf("lit={} g={} f32:{} h={} f64:{} cmp={} mixed={}\n",
-         gi64, g32 + 0.25, g32, h, w, lt,
-         sq32(1.5) + 2.0);
+  printf("lit={} g={} f32:{} h={} f64:{} cmp={} mixed={}\n", gi64, g32 + 0.25, g32, h, w, lt, sq32(1.5) + 2.0);
   return 0;
 }

@@ -15,15 +15,16 @@
 // out: churn-ok
 // out: field-alias 90 copy-only 99
 use std.collections.Vec;
-
 fn main() -> i32 {
   let mut v = Vec[u8] { buf: [], n: 0 };
   let mut i = 0;
-  while i < 64 { v.push(i as u8); i = i + 1; }
+  while i < 64 {
+    v.push(i as u8);
+    i = i + 1;
+  }
   let mut neighbors = Vec[string] { buf: [], n: 0 };
   neighbors.push("alpha");
   neighbors.push("beta");
-
   // binding mints copy A; stores land in A and read back from A
   let mut it = v.items();
   it[0] = 200;
@@ -31,17 +32,13 @@ fn main() -> i32 {
   if it[0] as i32 != 200 { return 1; }
   if it[63] as i32 != 201 { return 1; }
   printf("copy {} {}\n", it[0] as i32, it[63] as i32);
-
   // the source vec is untouched: a fresh items() mints copy B
   if v.items()[0] as i32 != 0 { return 1; }
   if v.items()[63] as i32 != 63 { return 1; }
   printf("src {} {}\n", v.items()[0] as i32, v.items()[63] as i32);
-
   if !(neighbors.get(0).get() == "alpha") { return 1; }
   if !(neighbors.get(1).get() == "beta") { return 1; }
-  printf("neighbors {} {}\n", neighbors.get(0).get(),
-         neighbors.get(1).get());
-
+  printf("neighbors {} {}\n", neighbors.get(0).get(), neighbors.get(1).get());
   // churn: many bound copies written and discarded; the source and
   // neighbors must stay intact (no stray writes anywhere)
   let mut c = 0;
@@ -54,7 +51,6 @@ fn main() -> i32 {
   if !(neighbors.get(0).get() == "alpha") { return 1; }
   if !(neighbors.get(1).get() == "beta") { return 1; }
   printf("churn-ok\n");
-
   // contrast lane: a chained FIELD store aliases the real buffer
   // (the field pair points into the vec's own data) — chain.rho's
   // lane from the defect-79 dig, kept as the pinned contrast
@@ -70,5 +66,7 @@ fn main() -> i32 {
   printf("field-alias 90 copy-only 99\n");
   return 0;
 }
-
-struct Holder { buf: []u8, n: i32 }
+struct Holder {
+  buf: []u8,
+  n: i32,
+}

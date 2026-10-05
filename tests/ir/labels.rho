@@ -14,9 +14,7 @@ fn main() -> i32 {
   let mut total = 0;
   outer: while total < 50 {
     total = total + 10;
-    if total == 30 {
-      break outer;
-    }
+    if total == 30 { break outer; }
   }
   printf("{}\n", total);
   // break two levels from an if inside the inner loop
@@ -24,9 +22,7 @@ fn main() -> i32 {
   walk: loop {
     inner: loop {
       seen = seen + 1;
-      if seen == 3 {
-        break walk;
-      }
+      if seen == 3 { break walk; }
     }
   }
   printf("{}\n", seen);
@@ -34,9 +30,7 @@ fn main() -> i32 {
   let mut acc = 0;
   scan: while true {
     acc = acc + 7;
-    if acc > 20 {
-      break scan;
-    }
+    if acc > 20 { break scan; }
   }
   printf("{}\n", acc);
   // labeled continue to the OUTER while (termination rides the
@@ -59,12 +53,8 @@ fn main() -> i32 {
   hop: loop {
     deep: loop {
       s2 = s2 + 1;
-      if s2 == 2 {
-        continue hop;
-      }
-      if s2 == 5 {
-        break hop;
-      }
+      if s2 == 2 { continue hop; }
+      if s2 == 5 { break hop; }
     }
   }
   printf("{}\n", s2);
@@ -74,9 +64,7 @@ fn main() -> i32 {
     let mut i = 0;
     mark: loop {
       i = i + 1;
-      if i == 3 {
-        break mark;
-      }
+      if i == 3 { break mark; }
       continue mark;
     }
     hits = hits + i;

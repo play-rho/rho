@@ -77,18 +77,60 @@ static void canonical_shapes(void) {
     char *a = fmt_once(src);
     T_CHECK(a != NULL);
     if (!a) return;
+    // W.R2: a short then/else folds onto one line (the whole line,
+    // indent included, under 60 columns)
     const char *want =
         "fn main() -> i32 {\n"
         "  let mut x = 1;\n"
         "  x = x + 2;\n"
-        "  if x == 3 {\n"
-        "    x = 4;\n"
-        "  } else {\n"
-        "    x = 5;\n"
-        "  }\n"
+        "  if x == 3 { x = 4; } else { x = 5; }\n"
         "  return x;\n"
         "}\n";
     t_eq_str(a, want);
+    free(a);
+}
+
+static void short_block_folds(void) {
+    // W.R2: the statement fold — one simple statement, no nested
+    // block, <=60 columns incl. indent. Two statements always
+    // expand; a long single statement expands on width; a nested
+    // control statement expands (short_block_ok refuses it).
+    const char *src =
+        "fn f(x: i32, long_name: i32) -> i32 {\n"
+        "  if x > 0 { return 1; }\n"
+        "  while x < 3 { x = x + 1; }\n"
+        "  loop { x = x - 1; }\n"
+        "  if x == 5 {\n"
+        "    x = x + 1;\n"
+        "    x = x + 2;\n"
+        "  }\n"
+        "  if long_name > 100000 { x = x + long_name + long_name + 9; }\n"
+        "  if x > 1 { if x > 2 { x = 3; } }\n"
+        "  return x;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    t_ok(strstr(a, "  if x > 0 { return 1; }\n") != NULL,
+         "the short if must fold: %s", a);
+    t_ok(strstr(a, "  while x < 3 { x = x + 1; }\n") != NULL,
+         "the short while must fold: %s", a);
+    t_ok(strstr(a, "  loop { x = x - 1; }\n") != NULL,
+         "the short loop must fold: %s", a);
+    t_ok(strstr(a, "    x = x + 1;\n") != NULL
+         && strstr(a, "    x = x + 2;\n") != NULL,
+         "two statements must expand: %s", a);
+    t_ok(strstr(a, "  if long_name > 100000 {\n") != NULL,
+         "a too-wide fold must expand: %s", a);
+    t_ok(strstr(a, "  if x > 1 {\n") != NULL,
+         "a nested control statement must expand: %s", a);
+    // idempotence: the folded text is a fixpoint
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (b) {
+        t_eq_str(b, a);
+        free(b);
+    }
     free(a);
 }
 
@@ -293,6 +335,7 @@ static Test tests[] = {
     { "if_expr_statement_arms", if_expr_statement_arms },
     { "bare_block_control_tail", bare_block_control_tail },
     { "canonical_shapes", canonical_shapes },
+    { "short_block_folds (W.R2)", short_block_folds },
     { "tail_expression_law", tail_expression_law },
     { "paren_law", paren_law },
     { "float_literal_exactness", float_literal_exactness },

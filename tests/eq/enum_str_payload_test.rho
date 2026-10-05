@@ -19,13 +19,10 @@ struct Holder {
 fn main() -> i32 {
   let h1 = Holder { m: Msg.Text("xy"), n: 4 };
   let h3 = Holder { m: Msg.Text("xz"), n: 4 };
-  printf("{} {} {} {}\n", h1 == h3, h1.m == h3.m,
-         h1.hash() == h3.hash(), h1.m.hash() == h3.m.hash());
+  printf("{} {} {} {}\n", h1 == h3, h1.m == h3.m, h1.hash() == h3.hash(), h1.m.hash() == h3.m.hash());
   let h2 = Holder { m: Msg.Text("xy"), n: 4 };
   printf("{} {}\n", h1 == h2, h1.hash() == h2.hash());
   let d = Msg.Code(7);
-  if h1.m != d {
-    printf("1\n");
-  }
+  if h1.m != d { printf("1\n"); }
   return 0;
 }

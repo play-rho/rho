@@ -5,24 +5,19 @@ struct Pt {
   x: i32,
   y: i32,
 }
-
 struct Box {
   tag: i32,
   inner: Pt,
 }
-
 fn Pt.sum(self) -> i32 {
   return self.x + self.y;
 }
-
 fn Pt.mk(x: i32, y: i32) -> Pt {
   return Pt { x: x, y: y };
 }
-
 fn bump(p: Pt) -> Pt {
   return Pt { x: p.x + 1, y: p.y + 1 };
 }
-
 // the counting law: 100k live-and-die cycles must reuse blocks
 // (the allocator reclaims; a leak would exhaust memory)
 fn churn(n: i32) -> i32 {
@@ -35,7 +30,6 @@ fn churn(n: i32) -> i32 {
   }
   return total;
 }
-
 // out: 30
 // out: 32
 // out: 1498500

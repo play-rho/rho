@@ -2,9 +2,7 @@
 // exit: 0
 // out: 705082704
 fn count(n: i32, acc: i32) -> i32 {
-  if n == 0 {
-    return acc;
-  }
+  if n == 0 { return acc; }
   return count(n - 1, acc + n);
 }
 fn main() -> i32 {

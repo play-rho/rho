@@ -9,7 +9,9 @@ enum E {
   A,
   B(string),
 }
-fn id(v: E) -> E { return v; }
+fn id(v: E) -> E {
+  return v;
+}
 fn main() -> i32 {
   let mut a = make([]E, 2, E.B("x"));
   printf("{} {} ", a[0] == E.B("x"), a[1] == E.B("x"));

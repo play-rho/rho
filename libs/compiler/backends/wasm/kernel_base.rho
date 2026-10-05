@@ -5,7 +5,6 @@
 // neither imports the other (no cycles).
 //
 // Strictly 0.1.0 rho.
-
 use ops;
 use ops.WOp;
 use model;
@@ -16,9 +15,7 @@ use model.WFunc;
 use model.WModule;
 use model.instr;
 use std.collections.Vec;
-
 // ---- the linear-memory layout (kernel.h) -------------------------------------------
-
 pub const K_OFF_BUMP = 0;
 pub const K_OFF_END = 4;
 // the literal pool's exclusive top (>= K_HEAP_BASE once the pool
@@ -27,22 +24,20 @@ pub const K_OFF_END = 4;
 pub const K_OFF_POOLTOP = 12;
 pub const K_OFF_SCRATCH = 8;
 pub const K_NCLASS = 15;
-pub const K_OFF_HEADS = 76;             // 16 + K_NCLASS * 4
+pub const K_OFF_HEADS = 76;
+// 16 + K_NCLASS * 4
 pub const K_HDR_BYTES = 16;
 pub const K_HEAP_BASE = 65536;
 pub const K_POOL_BASE = 8192;
 pub const K_MSG_EQCYCLE = 2176;
 pub const K_MSG_HASHCYCLE = 2188;
-
 // the comparison engines' state blocks (kernel.h): separate so a
 // user eq/hash impl may nest engine runs (save/restore per entry)
 pub const K_OFF_EQ = 2048;
 pub const K_OFF_HASH = 2112;
-
 // FNV-1a over the value bytes (the byte law, type-system §15)
-pub const K_FNV_OFFSET: u64 = 0xcbf29ce484222325;
-pub const K_FNV_PRIME: u64 = 0x100000001b3;
-
+pub const K_FNV_OFFSET: u64 = 14695981039346656037;
+pub const K_FNV_PRIME: u64 = 1099511628211;
 // the size classes (total block bytes)
 pub const C0 = 16;
 pub const C1 = 24;
@@ -59,7 +54,6 @@ pub const C11 = 768;
 pub const C12 = 1024;
 pub const C13 = 1536;
 pub const C14 = 2048;
-
 // the filled kernel ids (grows with the slices)
 pub struct KIds {
   class_of: i32,
@@ -118,59 +112,34 @@ pub struct KIds {
   hash_step_type: i32,
   n: i32,
 }
-
 pub fn new_kids() -> KIds {
-  return KIds { class_of: -1, panic_fn: -1, alloc: -1, retain: -1,
-                release: -1, wretain: -1, weak_get: -1, wrelease: -1,
-                print_i64: -1, print_u64: -1, strequal: -1,
-                strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1,
-                slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1,
-                print_f64: -1, sprint_i64: -1, sprint_u64: -1,
-                sprint_f64: -1, sprint_bits: -1, sprint_f64_fix: -1,
-                bn_set64: -1, bn_shl: -1,
-                bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1,
-                io_read: -1, io_write: -1, io_open: -1, io_close: -1,
-                sb_fill: -1, sb_zfill: -1,
-                eq: -1, eq_push: -1, eq_fail: -1, hash: -1,
-                h_push: -1, fnv_bool: -1, fnv_i32: -1, fnv_i64: -1,
-                fnv_f32: -1, fnv_f64: -1, fnv_str: -1,
-                eq_step_type: -1, hash_step_type: -1, n: 0 };
+  return KIds { class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, wretain: -1, weak_get: -1, wrelease: -1, print_i64: -1, print_u64: -1, strequal: -1, strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1, slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1, print_f64: -1, sprint_i64: -1, sprint_u64: -1, sprint_f64: -1, sprint_bits: -1, sprint_f64_fix: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, io_read: -1, io_write: -1, io_open: -1, io_close: -1, sb_fill: -1, sb_zfill: -1, eq: -1, eq_push: -1, eq_fail: -1, hash: -1, h_push: -1, fnv_bool: -1, fnv_i32: -1, fnv_i64: -1, fnv_f32: -1, fnv_f64: -1, fnv_str: -1, eq_step_type: -1, hash_step_type: -1, n: 0 };
 }
-
 // ---- the builder --------------------------------------------------------------------
-
 pub struct KFn {
   code: Vec[WInstr],
   params: Vec[ValT],
   results: Vec[ValT],
   locals: Vec[ValT],
 }
-
 pub fn knew() -> KFn {
-  return KFn { code: Vec[WInstr] { buf: [], n: 0 },
-               params: Vec[ValT] { buf: [], n: 0 },
-               results: Vec[ValT] { buf: [], n: 0 },
-               locals: Vec[ValT] { buf: [], n: 0 } };
+  return KFn { code: Vec[WInstr] { buf: [], n: 0 }, params: Vec[ValT] { buf: [], n: 0 }, results: Vec[ValT] { buf: [], n: 0 }, locals: Vec[ValT] { buf: [], n: 0 } };
 }
-
 pub fn k(mut f: KFn, op: WOp, imm: u64) {
   f.code.push(instr(op, imm));
 }
-
 // a void-block control instruction
 pub fn k_v(mut f: KFn, op: WOp) {
   let mut i = instr(op, 0);
   i.bt_void = true;
   f.code.push(i);
 }
-
 // a typed-if: both branches produce a bt value
 pub fn k_t(mut f: KFn, op: WOp, bt: ValT) {
   let mut i = instr(op, 0);
   i.bt = bt;
   f.code.push(i);
 }
-
 // append the fn to the module under construction; the import
 // section precedes, so the fn's index is imports + existing funcs
 pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
@@ -190,21 +159,17 @@ pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
   let t = WType { params: ps, results: rs };
   m.types.push(t);
   let idx = m.imports.len() + m.funcs.len();
-  let wf = WFunc { tyidx: m.types.len() - 1, locals: f.locals,
-                   code: f.code, name: name, pub_name: false };
+  let wf = WFunc { tyidx: m.types.len() - 1, locals: f.locals, code: f.code, name: name, pub_name: false };
   m.funcs.push(wf);
   return idx;
 }
-
 // ---- the state data segment ----------------------------------------------------------
-
 pub fn put_u32(mut state: Vec[u8], off: i32, v: u32) {
   state.set(off, (v & 255) as u8);
   state.set(off + 1, (v >> 8 & 255) as u8);
   state.set(off + 2, (v >> 16 & 255) as u8);
   state.set(off + 3, (v >> 24 & 255) as u8);
 }
-
 pub fn put_str(mut state: Vec[u8], off: i32, s: string) {
   let mut i = 0;
   while i < len(s) as i32 {
@@ -213,11 +178,9 @@ pub fn put_str(mut state: Vec[u8], off: i32, s: string) {
   }
   state.set(off + len(s) as i32, 0);
 }
-
 pub fn k_end(mut f: KFn) {
   f.code.push(instr(WOp.End, 0));
 }
-
 // the install context: fn indices the builders call each other by
 pub struct KCtx {
   fd_write: i32,

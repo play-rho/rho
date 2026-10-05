@@ -17,7 +17,6 @@
 //   br_if %9 -> b4(%5), b2(%6, %3)
 //
 // Strictly 0.1.0 rho.
-
 use std.collections.Vec;
 use model;
 use model.IrTy;
@@ -34,132 +33,64 @@ use model.Inst;
 use model.ty_name;
 use model.bin_name;
 use model.cmp_name;
-
 fn esc(s: string) -> string {
   // verbatim strings in IR text carry no escapes yet; the law
   // stays simple so goldens stay readable
   return s;
 }
-
 fn val_or_none(v: Val) -> string {
   return render_val(v);
 }
-
 fn args_text(args: Vec[Val]) -> string {
   let mut out = "";
   let mut i = 0;
   while i < args.len() {
-    if i > 0 {
-      out = out + ", ";
-    }
+    if i > 0 { out = out + ", "; }
     out = out + render_val(args.get(i).get());
     i = i + 1;
   }
   return out;
 }
-
 fn op_text(op: IrOp) -> string {
   match op {
-    IrOp.Const(v) => {
-      return "const " + val_or_none(v);
-    },
-    IrOp.Bin(k, a, b) => {
-      return "bin " + bin_name(k) + " " + render_val(a) + ", "
-             + render_val(b);
-    },
-    IrOp.Cmp(k, a, b) => {
-      return "cmp " + cmp_name(k) + " " + render_val(a) + ", "
-             + render_val(b);
-    },
-    IrOp.Cast(t, v) => {
-      return "cast " + ty_name(t) + " " + render_val(v);
-    },
-    IrOp.Neg(v) => {
-      return "neg " + render_val(v);
-    },
-    IrOp.Not(v) => {
-      return "not " + render_val(v);
-    },
-    IrOp.Call(name, args) => {
-      return "call @" + esc(name) + "(" + args_text(args) + ")";
-    },
-    IrOp.GGet(key) => {
-      return "gget @" + esc(key);
-    },
-    IrOp.GSet(key, v) => {
-      return "gset @" + esc(key) + " " + render_val(v);
-    },
-    IrOp.Load(t, addr, off) => {
-      return "load " + ty_name(t) + " " + render_val(addr) + "+"
-             + format("{}", off as i64);
-    },
-    IrOp.Store(t, addr, v, off) => {
-      return "store " + ty_name(t) + " " + render_val(addr) + "+"
-             + format("{}", off as i64) + ", " + render_val(v);
-    },
-    IrOp.Retain(v) => {
-      return "retain " + render_val(v);
-    },
-    IrOp.Release(v) => {
-      return "release " + render_val(v);
-    },
-    IrOp.TagOf(v) => {
-      return "tag_of " + render_val(v);
-    },
-    IrOp.SlotGet(k, row, idx) => {
-      return "slot_get " + format("{}", k as i64) + " "
-             + render_val(row) + "[" + format("{}", idx as i64) + "]";
-    },
-    IrOp.SlotSet(k, row, v, idx) => {
-      return "slot_set " + format("{}", k as i64) + " "
-             + render_val(row) + "[" + format("{}", idx as i64)
-             + "], " + render_val(v);
-    },
-    IrOp.EnumCtor(args, n) => {
-      return "enum_ctor [" + args_text(args) + "]"
-             + format("{}", n as i64);
-    },
-    IrOp.BufLit(s) => {
-      return "buf_lit \"" + s + "\"";
-    },
-    IrOp.FnRef(name) => {
-      return "fn_ref @" + esc(name);
-    },
-    IrOp.CallFn(pair, args, n) => {
-      return "call_fn " + render_val(pair) + "(" + args_text(args)
-             + ") :" + format("{}", n as i64);
-    },
-    IrOp.CloRef(name, b) => {
-      return "cloref @" + esc(name) + " " + render_val(b);
-    },
-    IrOp.EqStep(idx) => {
-      return "eq_step #" + format("{}", idx as i64);
-    },
-    IrOp.HashStep(idx) => {
-      return "hash_step #" + format("{}", idx as i64);
-    },
-    IrOp.WalkStamp(b, idx) => {
-      return "walk_stamp " + render_val(b) + " #"
-             + format("{}", idx as i64);
-    },
+    IrOp.Const(v) => { return "const " + val_or_none(v); },
+    IrOp.Bin(k, a, b) => { return "bin " + bin_name(k) + " " + render_val(a) + ", " + render_val(b); },
+    IrOp.Cmp(k, a, b) => { return "cmp " + cmp_name(k) + " " + render_val(a) + ", " + render_val(b); },
+    IrOp.Cast(t, v) => { return "cast " + ty_name(t) + " " + render_val(v); },
+    IrOp.Neg(v) => { return "neg " + render_val(v); },
+    IrOp.Not(v) => { return "not " + render_val(v); },
+    IrOp.Call(name, args) => { return "call @" + esc(name) + "(" + args_text(args) + ")"; },
+    IrOp.GGet(key) => { return "gget @" + esc(key); },
+    IrOp.GSet(key, v) => { return "gset @" + esc(key) + " " + render_val(v); },
+    IrOp.Load(t, addr, off) => { return "load " + ty_name(t) + " " + render_val(addr) + "+" + format("{}", off as i64); },
+    IrOp.Store(t, addr, v, off) => { return "store " + ty_name(t) + " " + render_val(addr) + "+" + format("{}", off as i64) + ", " + render_val(v); },
+    IrOp.Retain(v) => { return "retain " + render_val(v); },
+    IrOp.Release(v) => { return "release " + render_val(v); },
+    IrOp.TagOf(v) => { return "tag_of " + render_val(v); },
+    IrOp.SlotGet(k, row, idx) => { return "slot_get " + format("{}", k as i64) + " " + render_val(row) + "[" + format("{}", idx as i64) + "]"; },
+    IrOp.SlotSet(k, row, v, idx) => { return "slot_set " + format("{}", k as i64) + " " + render_val(row) + "[" + format("{}", idx as i64) + "], " + render_val(v); },
+    IrOp.EnumCtor(args, n) => { return "enum_ctor [" + args_text(args) + "]" + format("{}", n as i64); },
+    IrOp.BufLit(s) => { return "buf_lit \"" + s + "\""; },
+    IrOp.FnRef(name) => { return "fn_ref @" + esc(name); },
+    IrOp.CallFn(pair, args, n) => { return "call_fn " + render_val(pair) + "(" + args_text(args) + ") :" + format("{}", n as i64); },
+    IrOp.CloRef(name, b) => { return "cloref @" + esc(name) + " " + render_val(b); },
+    IrOp.EqStep(idx) => { return "eq_step #" + format("{}", idx as i64); },
+    IrOp.HashStep(idx) => { return "hash_step #" + format("{}", idx as i64); },
+    IrOp.WalkStamp(b, idx) => { return "walk_stamp " + render_val(b) + " #" + format("{}", idx as i64); },
   }
   return "?";
 }
-
 fn term_text(t: Term) -> string {
   match t {
-    Term.Ret(v) => {
-      return "ret " + render_val(v);
-    },    Term.Br(b, args) => {
+    Term.Ret(v) => { return "ret " + render_val(v); },
+    Term.Br(b, args) => {
       if args.len() == 0 {
         return "br b" + format("{}", b as i64);
       }
-      return "br b" + format("{}", b as i64) + "(" + args_text(args)
-             + ")";
+      return "br b" + format("{}", b as i64) + "(" + args_text(args) + ")";
     },
     Term.BrIf(c, bt, at, be, ae) => {
-      let mut out = "br_if " + render_val(c) + " -> b"
-                    + format("{}", bt as i64);
+      let mut out = "br_if " + render_val(c) + " -> b" + format("{}", bt as i64);
       if at.len() > 0 {
         out = out + "(" + args_text(at) + ")";
       }
@@ -169,31 +100,22 @@ fn term_text(t: Term) -> string {
       }
       return out;
     },
-    Term.Trap(msg) => {
-      return "trap \"" + esc(msg) + "\"";
-    },
-    Term.Unreachable => {
-      return "unreachable";
-    },
+    Term.Trap(msg) => { return "trap \"" + esc(msg) + "\""; },
+    Term.Unreachable => { return "unreachable"; },
   }
   return "?";
 }
-
 pub fn print_func(f: IrFunc) -> string {
   let mut out = "fn @" + esc(f.name) + "(";
   let mut i = 0;
   while i < f.params.len() {
-    if i > 0 {
-      out = out + ", ";
-    }
+    if i > 0 { out = out + ", "; }
     let p = f.params.get(i).get();
     out = out + ty_name(p.ty) + " %" + format("{}", p.reg as i64);
     i = i + 1;
   }
   out = out + ")";
-  if !f.ret_void {
-    out = out + " -> " + ty_name(f.ret);
-  }
+  if !f.ret_void { out = out + " -> " + ty_name(f.ret); }
   out = out + " {\n";
   let mut bi = 0;
   while bi < f.blocks.len() {
@@ -203,9 +125,7 @@ pub fn print_func(f: IrFunc) -> string {
       out = out + "(";
       let mut pi = 0;
       while pi < b.params.len() {
-        if pi > 0 {
-          out = out + ", ";
-        }
+        if pi > 0 { out = out + ", "; }
         let p = b.params.get(pi).get();
         out = out + ty_name(p.ty) + " %" + format("{}", p.reg as i64);
         pi = pi + 1;
@@ -216,22 +136,12 @@ pub fn print_func(f: IrFunc) -> string {
     let mut ii = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
-      out = out + "  %" + format("{}", ins.dst as i64) + " = "
-             + op_text(ins.op) + "\n";
+      out = out + "  %" + format("{}", ins.dst as i64) + " = " + op_text(ins.op) + "\n";
       ii = ii + 1;
     }
     // a void function's ret carries a placeholder value that never
     // prints (the unit law)
-    let line = match b.term {
-      Term.Ret(_) => {
-        if f.ret_void {
-          "  ret\n"
-        } else {
-          "  " + term_text(b.term) + "\n"
-        }
-      },
-      _ => { "  " + term_text(b.term) + "\n" },
-    };
+    let line = match b.term { Term.Ret(_) => { if f.ret_void { "  ret\n" } else { "  " + term_text(b.term) + "\n" } }, _ => { "  " + term_text(b.term) + "\n" }, };
     out = out + line;
     bi = bi + 1;
   }

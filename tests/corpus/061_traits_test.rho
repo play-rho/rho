@@ -28,18 +28,10 @@ fn main() -> i32 {
   let a = Temp { c: 10 };
   let b = Temp { c: 10 };
   let c = Temp { c: 20 };
-  if a == b {
-    printf("eq\n");
-  }
-  if a < c {
-    printf("lt\n");
-  }
-  if c > a {
-    printf("gt\n");
-  }
-  if a != c {
-    printf("ne\n");
-  }
+  if a == b { printf("eq\n"); }
+  if a < c { printf("lt\n"); }
+  if c > a { printf("gt\n"); }
+  if a != c { printf("ne\n"); }
   printf("{}\n", a.label());
   return 0;
 }

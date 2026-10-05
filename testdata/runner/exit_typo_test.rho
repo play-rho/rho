@@ -1,4 +1,6 @@
 // a malformed exit pin (B2 fixture): the runner must REFUSE this
 // case visibly, never silently pin 0
 // exit: 1O1
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

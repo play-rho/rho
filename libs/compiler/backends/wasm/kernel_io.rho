@@ -8,7 +8,6 @@
 // Scratch: iovec at 1832, nread/nwritten at 1840, fd-out at 1844.
 //
 // Strictly 0.1.0 rho.
-
 use ops;
 use ops.WOp;
 use model;
@@ -20,15 +19,12 @@ use kernel_base.k;
 use kernel_base.k_v;
 use kernel_base.k_t;
 use kernel_base.KCtx;
-
 pub const K_IO_IOV = 1832;
 pub const K_IO_N = 1840;
 pub const K_IO_FDOUT = 1844;
-
 fn io_end(mut f: KFn) {
   f.code.push(instr(WOp.End, 0));
 }
-
 // io_read(fd, buf, cap) -> n (an errno folds to n = 0)
 pub fn build_io_read(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
@@ -52,7 +48,6 @@ pub fn build_io_read(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, K_IO_N as u64);
   k(mut f, WOp.I32Load, 0);
 }
-
 // io_write(fd, ptr, len) -> n (one iov at 1832)
 pub fn build_io_write(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
@@ -76,7 +71,6 @@ pub fn build_io_write(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, K_IO_N as u64);
   k(mut f, WOp.I32Load, 0);
 }
-
 // io_open(path, len, write) -> fd (-1 on failure); the preopen
 // dirfd 3 (cwd), oflags creat|trunc when writing
 pub fn build_io_open(mut f: KFn, ctx: KCtx) {
@@ -121,7 +115,6 @@ pub fn build_io_open(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, 4294967295);
   io_end(mut f);
 }
-
 // io_close(fd) -> 0
 pub fn build_io_close(mut f: KFn, ctx: KCtx) {
   f.params.push(ValT.I32);

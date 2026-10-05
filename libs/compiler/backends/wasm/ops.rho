@@ -7,9 +7,7 @@
 // (defect 26's lesson, in boot's own C layer).
 //
 // Strictly 0.1.0 rho.
-
 // ---- the instruction set ------------------------------------------------------
-
 pub enum WOp {
   Unreachable,
   Nop,
@@ -138,7 +136,6 @@ pub enum WOp {
   F32ReinterpretI32,
   F64ReinterpretI64,
 }
-
 // the spec bytes of one opcode: prefix 0 = single byte, 0xFC the
 // sat-trunc family (their codes ride a uleb that stays one byte)
 pub struct OpBytes {
@@ -150,519 +147,266 @@ pub fn ob(prefix: u8, code: u8) -> OpBytes {
 }
 pub fn op_bytes(op: WOp) -> OpBytes {
   match op {
-    WOp.Unreachable => { return ob(0, 0x00); },
-    WOp.Nop => { return ob(0, 0x01); },
-    WOp.Block => { return ob(0, 0x02); },
-    WOp.Loop => { return ob(0, 0x03); },
-    WOp.If => { return ob(0, 0x04); },
-    WOp.Else => { return ob(0, 0x05); },
-    WOp.End => { return ob(0, 0x0B); },
-    WOp.Br => { return ob(0, 0x0C); },
-    WOp.BrIf => { return ob(0, 0x0D); },
-    WOp.BrTable => { return ob(0, 0x0E); },
-    WOp.Return => { return ob(0, 0x0F); },
-    WOp.Call => { return ob(0, 0x10); },
-    WOp.CallIndirect => { return ob(0, 0x11); },
-    WOp.Drop => { return ob(0, 0x1A); },
-    WOp.Select => { return ob(0, 0x1B); },
-    WOp.LocalGet => { return ob(0, 0x20); },
-    WOp.LocalSet => { return ob(0, 0x21); },
-    WOp.LocalTee => { return ob(0, 0x22); },
-    WOp.GlobalGet => { return ob(0, 0x23); },
-    WOp.GlobalSet => { return ob(0, 0x24); },
-    WOp.I32Load8U => { return ob(0, 0x2D); },
-    WOp.I32Load16S => { return ob(0, 0x2E); },
-    WOp.I32Load16U => { return ob(0, 0x2F); },
-    WOp.I32Load => { return ob(0, 0x28); },
-    WOp.I64Load => { return ob(0, 0x29); },
-    WOp.F32Load => { return ob(0, 0x2A); },
-    WOp.F64Load => { return ob(0, 0x2B); },
-    WOp.I32Store8 => { return ob(0, 0x3A); },
-    WOp.I32Store16 => { return ob(0, 0x3B); },
-    WOp.I32Store => { return ob(0, 0x36); },
-    WOp.I64Store => { return ob(0, 0x37); },
-    WOp.F32Store => { return ob(0, 0x38); },
-    WOp.F64Store => { return ob(0, 0x39); },
-    WOp.MemorySize => { return ob(0, 0x3F); },
-    WOp.MemoryGrow => { return ob(0, 0x40); },
-    WOp.I32Const => { return ob(0, 0x41); },
-    WOp.I64Const => { return ob(0, 0x42); },
-    WOp.F32Const => { return ob(0, 0x43); },
-    WOp.F64Const => { return ob(0, 0x44); },
-    WOp.I32Eqz => { return ob(0, 0x45); },
-    WOp.I32Eq => { return ob(0, 0x46); },
-    WOp.I32Ne => { return ob(0, 0x47); },
-    WOp.I32LtS => { return ob(0, 0x48); },
-    WOp.I32LtU => { return ob(0, 0x49); },
-    WOp.I32GtS => { return ob(0, 0x4A); },
-    WOp.I32GtU => { return ob(0, 0x4B); },
-    WOp.I32LeS => { return ob(0, 0x4C); },
-    WOp.I32LeU => { return ob(0, 0x4D); },
-    WOp.I32GeS => { return ob(0, 0x4E); },
-    WOp.I32GeU => { return ob(0, 0x4F); },
-    WOp.I64Eqz => { return ob(0, 0x50); },
-    WOp.I64Eq => { return ob(0, 0x51); },
-    WOp.I64Ne => { return ob(0, 0x52); },
-    WOp.I64LtS => { return ob(0, 0x53); },
-    WOp.I64LtU => { return ob(0, 0x54); },
-    WOp.I64GtS => { return ob(0, 0x55); },
-    WOp.I64GtU => { return ob(0, 0x56); },
-    WOp.I64LeS => { return ob(0, 0x57); },
-    WOp.I64LeU => { return ob(0, 0x58); },
-    WOp.I64GeS => { return ob(0, 0x59); },
-    WOp.I64GeU => { return ob(0, 0x5A); },
-    WOp.F32Eq => { return ob(0, 0x5B); },
-    WOp.F32Ne => { return ob(0, 0x5C); },
-    WOp.F32Lt => { return ob(0, 0x5D); },
-    WOp.F32Gt => { return ob(0, 0x5E); },
-    WOp.F32Le => { return ob(0, 0x5F); },
-    WOp.F32Ge => { return ob(0, 0x60); },
-    WOp.F64Eq => { return ob(0, 0x61); },
-    WOp.F64Ne => { return ob(0, 0x62); },
-    WOp.F64Lt => { return ob(0, 0x63); },
-    WOp.F64Gt => { return ob(0, 0x64); },
-    WOp.F64Le => { return ob(0, 0x65); },
-    WOp.F64Ge => { return ob(0, 0x66); },
-    WOp.I32Add => { return ob(0, 0x6A); },
-    WOp.I32Sub => { return ob(0, 0x6B); },
-    WOp.I32Mul => { return ob(0, 0x6C); },
-    WOp.I32DivS => { return ob(0, 0x6D); },
-    WOp.I32DivU => { return ob(0, 0x6E); },
-    WOp.I32RemS => { return ob(0, 0x6F); },
-    WOp.I32RemU => { return ob(0, 0x70); },
-    WOp.I32And => { return ob(0, 0x71); },
-    WOp.I32Or => { return ob(0, 0x72); },
-    WOp.I32Xor => { return ob(0, 0x73); },
-    WOp.I32Shl => { return ob(0, 0x74); },
-    WOp.I32ShrS => { return ob(0, 0x75); },
-    WOp.I32ShrU => { return ob(0, 0x76); },
-    WOp.I64Add => { return ob(0, 0x7C); },
-    WOp.I64Sub => { return ob(0, 0x7D); },
-    WOp.I64Mul => { return ob(0, 0x7E); },
-    WOp.I64DivS => { return ob(0, 0x7F); },
-    WOp.I64DivU => { return ob(0, 0x80); },
-    WOp.I64RemS => { return ob(0, 0x81); },
-    WOp.I64RemU => { return ob(0, 0x82); },
-    WOp.I64And => { return ob(0, 0x83); },
-    WOp.I64Or => { return ob(0, 0x84); },
-    WOp.I64Xor => { return ob(0, 0x85); },
-    WOp.I64Shl => { return ob(0, 0x86); },
-    WOp.I64ShrS => { return ob(0, 0x87); },
-    WOp.I64ShrU => { return ob(0, 0x88); },
-    WOp.F32Add => { return ob(0, 0x92); },
-    WOp.F32Sub => { return ob(0, 0x93); },
-    WOp.F32Mul => { return ob(0, 0x94); },
-    WOp.F32Div => { return ob(0, 0x95); },
-    WOp.F64Add => { return ob(0, 0xA0); },
-    WOp.F64Sub => { return ob(0, 0xA1); },
-    WOp.F64Mul => { return ob(0, 0xA2); },
-    WOp.F64Div => { return ob(0, 0xA3); },
-    WOp.I32WrapI64 => { return ob(0, 0xA7); },
-    WOp.I64ExtendI32S => { return ob(0, 0xAC); },
-    WOp.I64ExtendI32U => { return ob(0, 0xAD); },
-    WOp.F32ConvertSI32 => { return ob(0, 0xB2); },
-    WOp.F32ConvertUI32 => { return ob(0, 0xB3); },
-    WOp.F64ConvertUI32 => { return ob(0, 0xB8); },
-    WOp.F64ConvertUI64 => { return ob(0, 0xBA); },
-    WOp.F32DemoteF64 => { return ob(0, 0xB6); },
-    WOp.F64ConvertSI32 => { return ob(0, 0xB7); },
-    WOp.F64ConvertSI64 => { return ob(0, 0xB9); },
-    WOp.F64PromoteF32 => { return ob(0, 0xBB); },
-    WOp.I32ReinterpretF32 => { return ob(0, 0xBC); },
-    WOp.I64ReinterpretF64 => { return ob(0, 0xBD); },
-    WOp.F32ReinterpretI32 => { return ob(0, 0xBE); },
-    WOp.F64ReinterpretI64 => { return ob(0, 0xBF); },
-    WOp.I32TruncSatF32 => { return ob(0xFC, 0x00); },
-    WOp.I32TruncSatF64 => { return ob(0xFC, 0x02); },
-    WOp.I64TruncSatF32 => { return ob(0xFC, 0x04); },
-    WOp.I64TruncSatF64 => { return ob(0xFC, 0x06); },
+    WOp.Unreachable => { return ob(0, 0); },
+    WOp.Nop => { return ob(0, 1); },
+    WOp.Block => { return ob(0, 2); },
+    WOp.Loop => { return ob(0, 3); },
+    WOp.If => { return ob(0, 4); },
+    WOp.Else => { return ob(0, 5); },
+    WOp.End => { return ob(0, 11); },
+    WOp.Br => { return ob(0, 12); },
+    WOp.BrIf => { return ob(0, 13); },
+    WOp.BrTable => { return ob(0, 14); },
+    WOp.Return => { return ob(0, 15); },
+    WOp.Call => { return ob(0, 16); },
+    WOp.CallIndirect => { return ob(0, 17); },
+    WOp.Drop => { return ob(0, 26); },
+    WOp.Select => { return ob(0, 27); },
+    WOp.LocalGet => { return ob(0, 32); },
+    WOp.LocalSet => { return ob(0, 33); },
+    WOp.LocalTee => { return ob(0, 34); },
+    WOp.GlobalGet => { return ob(0, 35); },
+    WOp.GlobalSet => { return ob(0, 36); },
+    WOp.I32Load8U => { return ob(0, 45); },
+    WOp.I32Load16S => { return ob(0, 46); },
+    WOp.I32Load16U => { return ob(0, 47); },
+    WOp.I32Load => { return ob(0, 40); },
+    WOp.I64Load => { return ob(0, 41); },
+    WOp.F32Load => { return ob(0, 42); },
+    WOp.F64Load => { return ob(0, 43); },
+    WOp.I32Store8 => { return ob(0, 58); },
+    WOp.I32Store16 => { return ob(0, 59); },
+    WOp.I32Store => { return ob(0, 54); },
+    WOp.I64Store => { return ob(0, 55); },
+    WOp.F32Store => { return ob(0, 56); },
+    WOp.F64Store => { return ob(0, 57); },
+    WOp.MemorySize => { return ob(0, 63); },
+    WOp.MemoryGrow => { return ob(0, 64); },
+    WOp.I32Const => { return ob(0, 65); },
+    WOp.I64Const => { return ob(0, 66); },
+    WOp.F32Const => { return ob(0, 67); },
+    WOp.F64Const => { return ob(0, 68); },
+    WOp.I32Eqz => { return ob(0, 69); },
+    WOp.I32Eq => { return ob(0, 70); },
+    WOp.I32Ne => { return ob(0, 71); },
+    WOp.I32LtS => { return ob(0, 72); },
+    WOp.I32LtU => { return ob(0, 73); },
+    WOp.I32GtS => { return ob(0, 74); },
+    WOp.I32GtU => { return ob(0, 75); },
+    WOp.I32LeS => { return ob(0, 76); },
+    WOp.I32LeU => { return ob(0, 77); },
+    WOp.I32GeS => { return ob(0, 78); },
+    WOp.I32GeU => { return ob(0, 79); },
+    WOp.I64Eqz => { return ob(0, 80); },
+    WOp.I64Eq => { return ob(0, 81); },
+    WOp.I64Ne => { return ob(0, 82); },
+    WOp.I64LtS => { return ob(0, 83); },
+    WOp.I64LtU => { return ob(0, 84); },
+    WOp.I64GtS => { return ob(0, 85); },
+    WOp.I64GtU => { return ob(0, 86); },
+    WOp.I64LeS => { return ob(0, 87); },
+    WOp.I64LeU => { return ob(0, 88); },
+    WOp.I64GeS => { return ob(0, 89); },
+    WOp.I64GeU => { return ob(0, 90); },
+    WOp.F32Eq => { return ob(0, 91); },
+    WOp.F32Ne => { return ob(0, 92); },
+    WOp.F32Lt => { return ob(0, 93); },
+    WOp.F32Gt => { return ob(0, 94); },
+    WOp.F32Le => { return ob(0, 95); },
+    WOp.F32Ge => { return ob(0, 96); },
+    WOp.F64Eq => { return ob(0, 97); },
+    WOp.F64Ne => { return ob(0, 98); },
+    WOp.F64Lt => { return ob(0, 99); },
+    WOp.F64Gt => { return ob(0, 100); },
+    WOp.F64Le => { return ob(0, 101); },
+    WOp.F64Ge => { return ob(0, 102); },
+    WOp.I32Add => { return ob(0, 106); },
+    WOp.I32Sub => { return ob(0, 107); },
+    WOp.I32Mul => { return ob(0, 108); },
+    WOp.I32DivS => { return ob(0, 109); },
+    WOp.I32DivU => { return ob(0, 110); },
+    WOp.I32RemS => { return ob(0, 111); },
+    WOp.I32RemU => { return ob(0, 112); },
+    WOp.I32And => { return ob(0, 113); },
+    WOp.I32Or => { return ob(0, 114); },
+    WOp.I32Xor => { return ob(0, 115); },
+    WOp.I32Shl => { return ob(0, 116); },
+    WOp.I32ShrS => { return ob(0, 117); },
+    WOp.I32ShrU => { return ob(0, 118); },
+    WOp.I64Add => { return ob(0, 124); },
+    WOp.I64Sub => { return ob(0, 125); },
+    WOp.I64Mul => { return ob(0, 126); },
+    WOp.I64DivS => { return ob(0, 127); },
+    WOp.I64DivU => { return ob(0, 128); },
+    WOp.I64RemS => { return ob(0, 129); },
+    WOp.I64RemU => { return ob(0, 130); },
+    WOp.I64And => { return ob(0, 131); },
+    WOp.I64Or => { return ob(0, 132); },
+    WOp.I64Xor => { return ob(0, 133); },
+    WOp.I64Shl => { return ob(0, 134); },
+    WOp.I64ShrS => { return ob(0, 135); },
+    WOp.I64ShrU => { return ob(0, 136); },
+    WOp.F32Add => { return ob(0, 146); },
+    WOp.F32Sub => { return ob(0, 147); },
+    WOp.F32Mul => { return ob(0, 148); },
+    WOp.F32Div => { return ob(0, 149); },
+    WOp.F64Add => { return ob(0, 160); },
+    WOp.F64Sub => { return ob(0, 161); },
+    WOp.F64Mul => { return ob(0, 162); },
+    WOp.F64Div => { return ob(0, 163); },
+    WOp.I32WrapI64 => { return ob(0, 167); },
+    WOp.I64ExtendI32S => { return ob(0, 172); },
+    WOp.I64ExtendI32U => { return ob(0, 173); },
+    WOp.F32ConvertSI32 => { return ob(0, 178); },
+    WOp.F32ConvertUI32 => { return ob(0, 179); },
+    WOp.F64ConvertUI32 => { return ob(0, 184); },
+    WOp.F64ConvertUI64 => { return ob(0, 186); },
+    WOp.F32DemoteF64 => { return ob(0, 182); },
+    WOp.F64ConvertSI32 => { return ob(0, 183); },
+    WOp.F64ConvertSI64 => { return ob(0, 185); },
+    WOp.F64PromoteF32 => { return ob(0, 187); },
+    WOp.I32ReinterpretF32 => { return ob(0, 188); },
+    WOp.I64ReinterpretF64 => { return ob(0, 189); },
+    WOp.F32ReinterpretI32 => { return ob(0, 190); },
+    WOp.F64ReinterpretI64 => { return ob(0, 191); },
+    WOp.I32TruncSatF32 => { return ob(252, 0); },
+    WOp.I32TruncSatF64 => { return ob(252, 2); },
+    WOp.I64TruncSatF32 => { return ob(252, 4); },
+    WOp.I64TruncSatF64 => { return ob(252, 6); },
   }
-  return ob(0, 0xFF);
+  return ob(0, 255);
 }
-
 // bytes -> op: Nop doubles as the unknown-code answer (the loader
 // treats it as a no-op, mirroring boot's tolerance)
 pub fn op_from_bytes(prefix: u8, code: u8) -> WOp {
-  if prefix == 0xFC {
-    if code == 0 {
-      return WOp.I32TruncSatF32;
-    }
-    if code == 2 {
-      return WOp.I32TruncSatF64;
-    }
-    if code == 4 {
-      return WOp.I64TruncSatF32;
-    }
-    if code == 6 {
-      return WOp.I64TruncSatF64;
-    }
+  if prefix == 252 {
+    if code == 0 { return WOp.I32TruncSatF32; }
+    if code == 2 { return WOp.I32TruncSatF64; }
+    if code == 4 { return WOp.I64TruncSatF32; }
+    if code == 6 { return WOp.I64TruncSatF64; }
     return WOp.Nop;
   }
-  if code == 0x00 {
-    return WOp.Unreachable;
-  }
-  if code == 0x01 {
-    return WOp.Nop;
-  }
-  if code == 0x02 {
-    return WOp.Block;
-  }
-  if code == 0x03 {
-    return WOp.Loop;
-  }
-  if code == 0x04 {
-    return WOp.If;
-  }
-  if code == 0x05 {
-    return WOp.Else;
-  }
-  if code == 0x0B {
-    return WOp.End;
-  }
-  if code == 0x0C {
-    return WOp.Br;
-  }
-  if code == 0x0D {
-    return WOp.BrIf;
-  }
-  if code == 0x0E {
-    return WOp.BrTable;
-  }
-  if code == 0x0F {
-    return WOp.Return;
-  }
-  if code == 0x10 {
-    return WOp.Call;
-  }
-  if code == 0x11 {
-    return WOp.CallIndirect;
-  }
-  if code == 0x1A {
-    return WOp.Drop;
-  }
-  if code == 0x1B {
-    return WOp.Select;
-  }
-  if code == 0x20 {
-    return WOp.LocalGet;
-  }
-  if code == 0x21 {
-    return WOp.LocalSet;
-  }
-  if code == 0x22 {
-    return WOp.LocalTee;
-  }
-  if code == 0x23 {
-    return WOp.GlobalGet;
-  }
-  if code == 0x24 {
-    return WOp.GlobalSet;
-  }
-  if code == 0x28 {
-    return WOp.I32Load;
-  }
-  if code == 0x29 {
-    return WOp.I64Load;
-  }
-  if code == 0x2A {
-    return WOp.F32Load;
-  }
-  if code == 0x2B {
-    return WOp.F64Load;
-  }
-  if code == 0x2D {
-    return WOp.I32Load8U;
-  }
-  if code == 0x2E {
-    return WOp.I32Load16S;
-  }
-  if code == 0x2F {
-    return WOp.I32Load16U;
-  }
-  if code == 0x36 {
-    return WOp.I32Store;
-  }
-  if code == 0x37 {
-    return WOp.I64Store;
-  }
-  if code == 0x38 {
-    return WOp.F32Store;
-  }
-  if code == 0x39 {
-    return WOp.F64Store;
-  }
-  if code == 0x3A {
-    return WOp.I32Store8;
-  }
-  if code == 0x3B {
-    return WOp.I32Store16;
-  }
-  if code == 0x3F {
-    return WOp.MemorySize;
-  }
-  if code == 0x40 {
-    return WOp.MemoryGrow;
-  }
-  if code == 0x41 {
-    return WOp.I32Const;
-  }
-  if code == 0x42 {
-    return WOp.I64Const;
-  }
-  if code == 0x43 {
-    return WOp.F32Const;
-  }
-  if code == 0x44 {
-    return WOp.F64Const;
-  }
-  if code == 0x45 {
-    return WOp.I32Eqz;
-  }
-  if code == 0x46 {
-    return WOp.I32Eq;
-  }
-  if code == 0x47 {
-    return WOp.I32Ne;
-  }
-  if code == 0x48 {
-    return WOp.I32LtS;
-  }
-  if code == 0x49 {
-    return WOp.I32LtU;
-  }
-  if code == 0x4A {
-    return WOp.I32GtS;
-  }
-  if code == 0x4B {
-    return WOp.I32GtU;
-  }
-  if code == 0x4C {
-    return WOp.I32LeS;
-  }
-  if code == 0x4D {
-    return WOp.I32LeU;
-  }
-  if code == 0x4E {
-    return WOp.I32GeS;
-  }
-  if code == 0x4F {
-    return WOp.I32GeU;
-  }
-  if code == 0x50 {
-    return WOp.I64Eqz;
-  }
-  if code == 0x51 {
-    return WOp.I64Eq;
-  }
-  if code == 0x52 {
-    return WOp.I64Ne;
-  }
-  if code == 0x53 {
-    return WOp.I64LtS;
-  }
-  if code == 0x54 {
-    return WOp.I64LtU;
-  }
-  if code == 0x55 {
-    return WOp.I64GtS;
-  }
-  if code == 0x56 {
-    return WOp.I64GtU;
-  }
-  if code == 0x57 {
-    return WOp.I64LeS;
-  }
-  if code == 0x58 {
-    return WOp.I64LeU;
-  }
-  if code == 0x59 {
-    return WOp.I64GeS;
-  }
-  if code == 0x5A {
-    return WOp.I64GeU;
-  }
-  if code == 0x5B {
-    return WOp.F32Eq;
-  }
-  if code == 0x5C {
-    return WOp.F32Ne;
-  }
-  if code == 0x5D {
-    return WOp.F32Lt;
-  }
-  if code == 0x5E {
-    return WOp.F32Gt;
-  }
-  if code == 0x5F {
-    return WOp.F32Le;
-  }
-  if code == 0x60 {
-    return WOp.F32Ge;
-  }
-  if code == 0x61 {
-    return WOp.F64Eq;
-  }
-  if code == 0x62 {
-    return WOp.F64Ne;
-  }
-  if code == 0x63 {
-    return WOp.F64Lt;
-  }
-  if code == 0x64 {
-    return WOp.F64Gt;
-  }
-  if code == 0x65 {
-    return WOp.F64Le;
-  }
-  if code == 0x66 {
-    return WOp.F64Ge;
-  }
-  if code == 0x6A {
-    return WOp.I32Add;
-  }
-  if code == 0x6B {
-    return WOp.I32Sub;
-  }
-  if code == 0x6C {
-    return WOp.I32Mul;
-  }
-  if code == 0x6D {
-    return WOp.I32DivS;
-  }
-  if code == 0x6E {
-    return WOp.I32DivU;
-  }
-  if code == 0x6F {
-    return WOp.I32RemS;
-  }
-  if code == 0x70 {
-    return WOp.I32RemU;
-  }
-  if code == 0x71 {
-    return WOp.I32And;
-  }
-  if code == 0x72 {
-    return WOp.I32Or;
-  }
-  if code == 0x73 {
-    return WOp.I32Xor;
-  }
-  if code == 0x74 {
-    return WOp.I32Shl;
-  }
-  if code == 0x75 {
-    return WOp.I32ShrS;
-  }
-  if code == 0x76 {
-    return WOp.I32ShrU;
-  }
-  if code == 0x7C {
-    return WOp.I64Add;
-  }
-  if code == 0x7D {
-    return WOp.I64Sub;
-  }
-  if code == 0x7E {
-    return WOp.I64Mul;
-  }
-  if code == 0x7F {
-    return WOp.I64DivS;
-  }
-  if code == 0x80 {
-    return WOp.I64DivU;
-  }
-  if code == 0x81 {
-    return WOp.I64RemS;
-  }
-  if code == 0x82 {
-    return WOp.I64RemU;
-  }
-  if code == 0x83 {
-    return WOp.I64And;
-  }
-  if code == 0x84 {
-    return WOp.I64Or;
-  }
-  if code == 0x85 {
-    return WOp.I64Xor;
-  }
-  if code == 0x86 {
-    return WOp.I64Shl;
-  }
-  if code == 0x87 {
-    return WOp.I64ShrS;
-  }
-  if code == 0x88 {
-    return WOp.I64ShrU;
-  }
-  if code == 0x92 {
-    return WOp.F32Add;
-  }
-  if code == 0x93 {
-    return WOp.F32Sub;
-  }
-  if code == 0x94 {
-    return WOp.F32Mul;
-  }
-  if code == 0x95 {
-    return WOp.F32Div;
-  }
-  if code == 0xA0 {
-    return WOp.F64Add;
-  }
-  if code == 0xA1 {
-    return WOp.F64Sub;
-  }
-  if code == 0xA2 {
-    return WOp.F64Mul;
-  }
-  if code == 0xA3 {
-    return WOp.F64Div;
-  }
-  if code == 0xA7 {
-    return WOp.I32WrapI64;
-  }
-  if code == 0xAC {
-    return WOp.I64ExtendI32S;
-  }
-  if code == 0xAD {
-    return WOp.I64ExtendI32U;
-  }
-  if code == 0xB2 {
-    return WOp.F32ConvertSI32;
-  }
-  if code == 0xB3 {
-    return WOp.F32ConvertUI32;
-  }
-  if code == 0xB6 {
-    return WOp.F32DemoteF64;
-  }
-  if code == 0xB7 {
-    return WOp.F64ConvertSI32;
-  }
-  if code == 0xB8 {
-    return WOp.F64ConvertUI32;
-  }
-  if code == 0xB9 {
-    return WOp.F64ConvertSI64;
-  }
-  if code == 0xBA {
-    return WOp.F64ConvertUI64;
-  }
-  if code == 0xBB {
-    return WOp.F64PromoteF32;
-  }
-  if code == 0xBC {
-    return WOp.I32ReinterpretF32;
-  }
-  if code == 0xBD {
-    return WOp.I64ReinterpretF64;
-  }
-  if code == 0xBE {
-    return WOp.F32ReinterpretI32;
-  }
-  if code == 0xBF {
-    return WOp.F64ReinterpretI64;
-  }
+  if code == 0 { return WOp.Unreachable; }
+  if code == 1 { return WOp.Nop; }
+  if code == 2 { return WOp.Block; }
+  if code == 3 { return WOp.Loop; }
+  if code == 4 { return WOp.If; }
+  if code == 5 { return WOp.Else; }
+  if code == 11 { return WOp.End; }
+  if code == 12 { return WOp.Br; }
+  if code == 13 { return WOp.BrIf; }
+  if code == 14 { return WOp.BrTable; }
+  if code == 15 { return WOp.Return; }
+  if code == 16 { return WOp.Call; }
+  if code == 17 { return WOp.CallIndirect; }
+  if code == 26 { return WOp.Drop; }
+  if code == 27 { return WOp.Select; }
+  if code == 32 { return WOp.LocalGet; }
+  if code == 33 { return WOp.LocalSet; }
+  if code == 34 { return WOp.LocalTee; }
+  if code == 35 { return WOp.GlobalGet; }
+  if code == 36 { return WOp.GlobalSet; }
+  if code == 40 { return WOp.I32Load; }
+  if code == 41 { return WOp.I64Load; }
+  if code == 42 { return WOp.F32Load; }
+  if code == 43 { return WOp.F64Load; }
+  if code == 45 { return WOp.I32Load8U; }
+  if code == 46 { return WOp.I32Load16S; }
+  if code == 47 { return WOp.I32Load16U; }
+  if code == 54 { return WOp.I32Store; }
+  if code == 55 { return WOp.I64Store; }
+  if code == 56 { return WOp.F32Store; }
+  if code == 57 { return WOp.F64Store; }
+  if code == 58 { return WOp.I32Store8; }
+  if code == 59 { return WOp.I32Store16; }
+  if code == 63 { return WOp.MemorySize; }
+  if code == 64 { return WOp.MemoryGrow; }
+  if code == 65 { return WOp.I32Const; }
+  if code == 66 { return WOp.I64Const; }
+  if code == 67 { return WOp.F32Const; }
+  if code == 68 { return WOp.F64Const; }
+  if code == 69 { return WOp.I32Eqz; }
+  if code == 70 { return WOp.I32Eq; }
+  if code == 71 { return WOp.I32Ne; }
+  if code == 72 { return WOp.I32LtS; }
+  if code == 73 { return WOp.I32LtU; }
+  if code == 74 { return WOp.I32GtS; }
+  if code == 75 { return WOp.I32GtU; }
+  if code == 76 { return WOp.I32LeS; }
+  if code == 77 { return WOp.I32LeU; }
+  if code == 78 { return WOp.I32GeS; }
+  if code == 79 { return WOp.I32GeU; }
+  if code == 80 { return WOp.I64Eqz; }
+  if code == 81 { return WOp.I64Eq; }
+  if code == 82 { return WOp.I64Ne; }
+  if code == 83 { return WOp.I64LtS; }
+  if code == 84 { return WOp.I64LtU; }
+  if code == 85 { return WOp.I64GtS; }
+  if code == 86 { return WOp.I64GtU; }
+  if code == 87 { return WOp.I64LeS; }
+  if code == 88 { return WOp.I64LeU; }
+  if code == 89 { return WOp.I64GeS; }
+  if code == 90 { return WOp.I64GeU; }
+  if code == 91 { return WOp.F32Eq; }
+  if code == 92 { return WOp.F32Ne; }
+  if code == 93 { return WOp.F32Lt; }
+  if code == 94 { return WOp.F32Gt; }
+  if code == 95 { return WOp.F32Le; }
+  if code == 96 { return WOp.F32Ge; }
+  if code == 97 { return WOp.F64Eq; }
+  if code == 98 { return WOp.F64Ne; }
+  if code == 99 { return WOp.F64Lt; }
+  if code == 100 { return WOp.F64Gt; }
+  if code == 101 { return WOp.F64Le; }
+  if code == 102 { return WOp.F64Ge; }
+  if code == 106 { return WOp.I32Add; }
+  if code == 107 { return WOp.I32Sub; }
+  if code == 108 { return WOp.I32Mul; }
+  if code == 109 { return WOp.I32DivS; }
+  if code == 110 { return WOp.I32DivU; }
+  if code == 111 { return WOp.I32RemS; }
+  if code == 112 { return WOp.I32RemU; }
+  if code == 113 { return WOp.I32And; }
+  if code == 114 { return WOp.I32Or; }
+  if code == 115 { return WOp.I32Xor; }
+  if code == 116 { return WOp.I32Shl; }
+  if code == 117 { return WOp.I32ShrS; }
+  if code == 118 { return WOp.I32ShrU; }
+  if code == 124 { return WOp.I64Add; }
+  if code == 125 { return WOp.I64Sub; }
+  if code == 126 { return WOp.I64Mul; }
+  if code == 127 { return WOp.I64DivS; }
+  if code == 128 { return WOp.I64DivU; }
+  if code == 129 { return WOp.I64RemS; }
+  if code == 130 { return WOp.I64RemU; }
+  if code == 131 { return WOp.I64And; }
+  if code == 132 { return WOp.I64Or; }
+  if code == 133 { return WOp.I64Xor; }
+  if code == 134 { return WOp.I64Shl; }
+  if code == 135 { return WOp.I64ShrS; }
+  if code == 136 { return WOp.I64ShrU; }
+  if code == 146 { return WOp.F32Add; }
+  if code == 147 { return WOp.F32Sub; }
+  if code == 148 { return WOp.F32Mul; }
+  if code == 149 { return WOp.F32Div; }
+  if code == 160 { return WOp.F64Add; }
+  if code == 161 { return WOp.F64Sub; }
+  if code == 162 { return WOp.F64Mul; }
+  if code == 163 { return WOp.F64Div; }
+  if code == 167 { return WOp.I32WrapI64; }
+  if code == 172 { return WOp.I64ExtendI32S; }
+  if code == 173 { return WOp.I64ExtendI32U; }
+  if code == 178 { return WOp.F32ConvertSI32; }
+  if code == 179 { return WOp.F32ConvertUI32; }
+  if code == 182 { return WOp.F32DemoteF64; }
+  if code == 183 { return WOp.F64ConvertSI32; }
+  if code == 184 { return WOp.F64ConvertUI32; }
+  if code == 185 { return WOp.F64ConvertSI64; }
+  if code == 186 { return WOp.F64ConvertUI64; }
+  if code == 187 { return WOp.F64PromoteF32; }
+  if code == 188 { return WOp.I32ReinterpretF32; }
+  if code == 189 { return WOp.I64ReinterpretF64; }
+  if code == 190 { return WOp.F32ReinterpretI32; }
+  if code == 191 { return WOp.F64ReinterpretI64; }
   return WOp.Nop;
 }

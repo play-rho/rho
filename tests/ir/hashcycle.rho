@@ -1,8 +1,14 @@
 // hashcycle.rho — the defined hash-cycle panic through the engine.
 // exit: 101
 // err: panic: hash cycle
-enum Next { End, More(L) }
-struct L { v: i32, next: Next }
+enum Next {
+  End,
+  More(L),
+}
+struct L {
+  v: i32,
+  next: Next,
+}
 fn main() -> i32 {
   let mut l1 = L { v: 1, next: Next.End };
   let mut l2 = L { v: 1, next: Next.End };

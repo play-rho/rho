@@ -13,13 +13,13 @@
 // out: 6
 // out: 7
 // out: 102
-pub enum R2 { Ok2(i32), Err2(string) }
-
+pub enum R2 {
+  Ok2(i32),
+  Err2(string),
+}
 fn dead_tail(n: i32) -> R2 {
   loop {
-    if n > 5 {
-      return R2.Ok2(n);
-    }
+    if n > 5 { return R2.Ok2(n); }
     return R2.Err2("small");
   }
   // dead: the loop never continues (checker-proved unreachable,
@@ -27,20 +27,16 @@ fn dead_tail(n: i32) -> R2 {
   printf("unreachable\n");
   return R2.Err2("dead");
 }
-
 fn labeled(n: i32) -> i32 {
   let mut acc = 0;
   outer: loop {
     inner: loop {
       acc = acc + 1;
-      if acc > n {
-        break outer;
-      }
+      if acc > n { break outer; }
     }
   }
   return acc + 2;
 }
-
 fn in_if(n: i32) -> i32 {
   let mut r = 0;
   if n == 1 {
@@ -53,18 +49,14 @@ fn in_if(n: i32) -> i32 {
   }
   return r + 8;
 }
-
 fn while_ret(n: i32) -> i32 {
   let mut i = 0;
   while i < n {
-    if i == 3 {
-      return i * 3;
-    }
+    if i == 3 { return i * 3; }
     i = i + 1;
   }
   return i + 100;
 }
-
 fn main() -> i32 {
   match dead_tail(7) {
     R2.Ok2(v) => { printf("{}\n", v); },

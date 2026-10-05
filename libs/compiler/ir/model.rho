@@ -11,9 +11,7 @@
 // pass may never delete it (folding routes through Trap).
 //
 // Strictly 0.1.0 rho.
-
 use std.collections.Vec;
-
 // an IR value: constants and virtual register references (block
 // parameters are registers; SSA is by construction of the
 // lowering)
@@ -23,7 +21,6 @@ pub enum Val {
   F64v(f64),
   StrV(string),
 }
-
 pub fn render_val(v: Val) -> string {
   match v {
     Val.Reg(r) => { return format("%{}", r); },
@@ -33,7 +30,6 @@ pub fn render_val(v: Val) -> string {
   }
   return "?";
 }
-
 // the value kinds a register may carry; EnumAs(n, lanes) models an
 // enum's uniform slot row as n ADJACENT registers with per-register
 // lanes (slot 0 = the i32 tag) — block params, rets, and calls
@@ -65,7 +61,6 @@ pub enum IrTy {
   // to k.wretain/k.wrelease
   Weak,
 }
-
 pub fn ty_name(t: IrTy) -> string {
   match t {
     IrTy.I8 => { return "i8"; },
@@ -80,16 +75,13 @@ pub fn ty_name(t: IrTy) -> string {
     IrTy.F64 => { return "f64"; },
     IrTy.Bool => { return "bool"; },
     IrTy.Ref => { return "ref"; },
-    IrTy.EnumAs(n) => {
-      return "enum" + format("{}", n as i64);
-    },
+    IrTy.EnumAs(n) => { return "enum" + format("{}", n as i64); },
     IrTy.Buf2 => { return "buf2"; },
     IrTy.Fn2 => { return "fn2"; },
     IrTy.Weak => { return "weak"; },
   }
   return "?";
 }
-
 // the binary ops; the checked kinds trap on their defined
 // conditions (div/rem by zero, and the overflow law when the
 // lowering attaches it) — the trap is part of the op
@@ -112,7 +104,6 @@ pub enum BinKind {
   FMul,
   FDiv,
 }
-
 pub fn bin_name(k: BinKind) -> string {
   match k {
     BinKind.Add => { return "add"; },
@@ -135,7 +126,6 @@ pub fn bin_name(k: BinKind) -> string {
   }
   return "?";
 }
-
 pub enum CmpKind {
   Eq,
   Ne,
@@ -154,7 +144,6 @@ pub enum CmpKind {
   FLe,
   FGe,
 }
-
 pub fn cmp_name(k: CmpKind) -> string {
   match k {
     CmpKind.Eq => { return "eq"; },
@@ -176,7 +165,6 @@ pub fn cmp_name(k: CmpKind) -> string {
   }
   return "?";
 }
-
 // one instruction: %dst = op operands...; every op names its
 // operand Vals inline, so an Inst is (dst, op) and nothing else.
 // Load/Store carry a static byte offset (field access bakes the
@@ -238,12 +226,10 @@ pub enum IrOp {
   // assigns at gen time, exactly EqStep's law
   WalkStamp(Val, u32),
 }
-
 pub struct Inst {
   dst: u32,
   op: IrOp,
 }
-
 // how a block ends; Br/BrIf carry the callee's block arguments
 pub enum Term {
   Ret(Val),
@@ -252,19 +238,16 @@ pub enum Term {
   Trap(string),
   Unreachable,
 }
-
 pub struct IrParam {
   reg: u32,
   ty: IrTy,
 }
-
 pub struct IrBlock {
   id: u32,
   params: Vec[IrParam],
   insts: Vec[Inst],
   term: Term,
 }
-
 pub struct IrFunc {
   name: string,
   params: Vec[IrParam],
@@ -293,7 +276,6 @@ pub struct IrFunc {
   // signature already is the call convention; no trampoline)
   takes_box: bool,
 }
-
 // the row-lane int of a scalar IrTy (0 i32, 1 i64, 2 f32, 3 f64;
 // EnumAs answers 0 — row registers take their lanes from reg_lanes)
 pub fn lane_k(t: IrTy) -> u32 {
@@ -306,7 +288,6 @@ pub fn lane_k(t: IrTy) -> u32 {
   }
   return 0;
 }
-
 // how many adjacent registers a value of lane type t occupies
 // (an enum row spans its slots; everything else is one)
 pub fn lane_count(t: IrTy) -> u32 {
@@ -318,24 +299,14 @@ pub fn lane_count(t: IrTy) -> u32 {
   }
   return 1;
 }
-
 pub fn func_new(name: string, ret: IrTy, ret_void: bool) -> IrFunc {
-  return IrFunc { name: name, params: Vec[IrParam] { buf: [], n: 0 },
-                  ret: ret, ret_void: ret_void,
-                  blocks: Vec[IrBlock] { buf: [], n: 0 },
-                  next_reg: 0,
-                  reg_tys: Vec[IrTy] { buf: [], n: 0 },
-                  reg_lanes: Vec[u32] { buf: [], n: 0 },
-                  ret_lanes: Vec[u32] { buf: [], n: 0 },
-                  any_defer: false, takes_box: false };
+  return IrFunc { name: name, params: Vec[IrParam] { buf: [], n: 0 }, ret: ret, ret_void: ret_void, blocks: Vec[IrBlock] { buf: [], n: 0 }, next_reg: 0, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [], n: 0 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
 }
-
 // record the ret row's lanes (called when the fn's ret is an enum
 // row; empty leaves the scalar mapping)
 pub fn IrFunc.set_ret_lanes(mut self, lanes: Vec[u32]) {
   self.ret_lanes = lanes;
 }
-
 // allocate the next virtual register, recording its type
 pub fn IrFunc.vreg(mut self, ty: IrTy) -> u32 {
   let r = self.next_reg;
@@ -344,7 +315,6 @@ pub fn IrFunc.vreg(mut self, ty: IrTy) -> u32 {
   self.reg_lanes.push(lane_k(ty));
   return r;
 }
-
 // allocate an enum ROW: lanes.len() adjacent registers all typed
 // EnumAs(n), register k parking slot k whose unified lane is
 // lanes[k] — the base is returned and the whole row travels as ONE
@@ -352,7 +322,6 @@ pub fn IrFunc.vreg(mut self, ty: IrTy) -> u32 {
 pub fn IrFunc.vregs_row(mut self, lanes: Vec[u32]) -> u32 {
   return self.vregs_typed(IrTy.EnumAs(lanes.len() as u32), lanes);
 }
-
 // a row whose registers carry an explicit type (Buf2 pairs; the
 // lanes still ride reg_lanes)
 pub fn IrFunc.vregs_typed(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
@@ -367,24 +336,20 @@ pub fn IrFunc.vregs_typed(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
   }
   return base;
 }
-
 // a register's type (params and dsts are always recorded)
 pub fn IrFunc.ty_of(self, reg: u32) -> IrTy {
   return self.reg_tys.get(reg as i32).get();
 }
-
 // a register's row lane (every register has one recorded)
 pub fn IrFunc.lane_of(self, reg: u32) -> u32 {
   return self.reg_lanes.get(reg as i32).get();
 }
-
 // append a parameter (assigning its register) and return it
 pub fn IrFunc.param(mut self, ty: IrTy) -> u32 {
   let r = self.vreg(ty);
   self.params.push(IrParam { reg: r, ty: ty });
   return r;
 }
-
 // append a parameter ROW (one IrParam carrying the base register;
 // the slot registers ride reg_lanes)
 pub fn IrFunc.param_row(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
@@ -392,23 +357,17 @@ pub fn IrFunc.param_row(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
   self.params.push(IrParam { reg: base, ty: ty });
   return base;
 }
-
 pub fn block_new(id: u32) -> IrBlock {
-  return IrBlock { id: id, params: Vec[IrParam] { buf: [], n: 0 },
-                   insts: Vec[Inst] { buf: [], n: 0 },
-                   term: Term.Unreachable() };
+  return IrBlock { id: id, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Unreachable() };
 }
-
 pub fn IrFunc.push_block(mut self, b: IrBlock) {
   self.blocks.push(b);
 }
-
 // the block with id == index (the lowering emits in order; the
 // printer and passes rely on the invariant)
 pub fn IrFunc.block(self, id: u32) -> IrBlock {
   return self.blocks.get(id as i32).get();
 }
-
 // append a block parameter to a block, assigning its register
 // from the function's counter; returns the register
 pub fn IrFunc.block_param(mut self, id: u32, ty: IrTy) -> u32 {
@@ -416,23 +375,17 @@ pub fn IrFunc.block_param(mut self, id: u32, ty: IrTy) -> u32 {
   self.blocks.get(id as i32).get().params.push(IrParam { reg: r, ty: ty });
   return r;
 }
-
 // append a block-parameter ROW (one IrParam carrying the base)
-pub fn IrFunc.block_param_row(mut self, id: u32, ty: IrTy,
-                              lanes: Vec[u32]) -> u32 {
+pub fn IrFunc.block_param_row(mut self, id: u32, ty: IrTy, lanes: Vec[u32]) -> u32 {
   let base = self.vregs_typed(ty, lanes);
-  self.blocks.get(id as i32).get().params.push(
-    IrParam { reg: base, ty: ty });
+  self.blocks.get(id as i32).get().params.push(IrParam { reg: base, ty: ty });
   return base;
 }
-
 // emit with a PRE-ALLOCATED dst (row dsts: the caller parked the
 // row's registers through vregs_row — emit would allocate one)
 pub fn IrFunc.emit_at(mut self, id: u32, dst: u32, op: IrOp) {
-  self.blocks.get(id as i32).get().insts.push(
-    Inst { dst: dst, op: op });
+  self.blocks.get(id as i32).get().insts.push(Inst { dst: dst, op: op });
 }
-
 // append an instruction to a block, assigning its destination
 // register (with its type) from the function's counter
 pub fn IrFunc.emit(mut self, id: u32, ty: IrTy, op: IrOp) -> u32 {
@@ -440,7 +393,6 @@ pub fn IrFunc.emit(mut self, id: u32, ty: IrTy, op: IrOp) -> u32 {
   self.blocks.get(id as i32).get().insts.push(Inst { dst: d, op: op });
   return d;
 }
-
 pub fn IrFunc.set_term(mut self, id: u32, t: Term) {
   self.blocks.get(id as i32).get().term = t;
 }

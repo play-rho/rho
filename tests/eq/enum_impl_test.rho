@@ -8,16 +8,10 @@ enum Op {
   Mul(i32),
 }
 impl Eq for Op {
-  // tag-blind: the payloads alone decide
   fn eq(self, o: Op) -> bool {
-    let a = match self {
-      Op.Add(n) => { n },
-      Op.Mul(n) => { n },
-    };
-    let b = match o {
-      Op.Add(n) => { n },
-      Op.Mul(n) => { n },
-    };
+    // tag-blind: the payloads alone decide
+    let a = match self { Op.Add(n) => { n }, Op.Mul(n) => { n }, };
+    let b = match o { Op.Add(n) => { n }, Op.Mul(n) => { n }, };
     return a == b;
   }
 }

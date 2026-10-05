@@ -10,50 +10,41 @@
 //
 // Strictly 0.1.0 rho. Not yet wired into the driver's backend
 // selection — the package stands alone until codegen rides.
-
 use std.collections.Vec;
-
 // ---- the register file ------------------------------------------------------
 //
 // One row per machine register, in a canonical deterministic order
 // (the allocation priority IS this order). `reserved` registers
 // never allocate (the platform register, the frame pointer, the
 // link register where the ABI keeps it reserved).
-
 pub struct Reg {
   name: string,
-  fpr: bool,          // true = float/vector class
+  // true = float/vector class
+  fpr: bool,
   callee_saved: bool,
   reserved: bool,
 }
-
 fn reg(name: string) -> Reg {
   return Reg { name: name, fpr: false, callee_saved: false, reserved: false };
 }
-
 fn reg_cs(name: string) -> Reg {
   return Reg { name: name, fpr: false, callee_saved: true, reserved: false };
 }
-
 fn reg_res(name: string) -> Reg {
   return Reg { name: name, fpr: false, callee_saved: false, reserved: true };
 }
-
 fn freg(name: string) -> Reg {
   return Reg { name: name, fpr: true, callee_saved: false, reserved: false };
 }
-
 fn freg_cs(name: string) -> Reg {
   return Reg { name: name, fpr: true, callee_saved: true, reserved: false };
 }
-
 // ---- the ABI table ------------------------------------------------------------
 //
 // Everything a calling convention needs, as data: the integer and
 // float argument registers in order ("" pads the tail), the return
 // registers, the callee-saved set, stack alignment, and the shadow
 // space (win64's 32 caller-reserved bytes; 0 everywhere else).
-
 pub struct Abi {
   name: string,
   arg_regs: []string,
@@ -64,18 +55,18 @@ pub struct Abi {
   stack_align: i32,
   shadow_space: i32,
 }
-
 // ---- the target -----------------------------------------------------------------
-
 pub struct Target {
-  name: string,        // "darwin-arm64", "linux-amd64", ...
-  arch: string,        // "arm64" | "amd64"
-  os: string,          // "darwin" | "linux" | "windows"
+  // "darwin-arm64", "linux-amd64", ...
+  name: string,
+  // "arm64" | "amd64"
+  arch: string,
+  // "darwin" | "linux" | "windows"
+  os: string,
   abi: Abi,
   regs: Vec[Reg],
   ptr_bits: i32,
 }
-
 fn arm64_regs() -> Vec[Reg] {
   // x18 is the platform register (reserved); x29 the frame pointer,
   // x30 the link register — both reserved for the frame policy.
@@ -107,16 +98,13 @@ fn arm64_regs() -> Vec[Reg] {
   }
   return rs;
 }
-
 fn push4(mut names: Vec[string], a: string, b: string, c: string, d: string) {
   names.push(a);
   names.push(b);
   names.push(c);
   names.push(d);
 }
-
-fn push8(mut names: Vec[string], a: string, b: string, c: string, d: string,
-         e: string, f: string, g: string, h: string) {
+fn push8(mut names: Vec[string], a: string, b: string, c: string, d: string, e: string, f: string, g: string, h: string) {
   names.push(a);
   names.push(b);
   names.push(c);
@@ -126,7 +114,6 @@ fn push8(mut names: Vec[string], a: string, b: string, c: string, d: string,
   names.push(g);
   names.push(h);
 }
-
 fn abi_arm64() -> Abi {
   let mut args = Vec[string] { buf: [], n: 0 };
   push8(mut args, "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
@@ -134,18 +121,8 @@ fn abi_arm64() -> Abi {
   push8(mut fargs, "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7");
   let mut cs = Vec[string] { buf: [], n: 0 };
   push8(mut cs, "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26");
-  return Abi {
-    name: "aapcs64",
-    arg_regs: args.items(),
-    farg_regs: fargs.items(),
-    ret_reg: "x0",
-    fret_reg: "v0",
-    callee_saved: cs.items(),
-    stack_align: 16,
-    shadow_space: 0,
-  };
+  return Abi { name: "aapcs64", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "x0", fret_reg: "v0", callee_saved: cs.items(), stack_align: 16, shadow_space: 0 };
 }
-
 fn amd64_regs() -> Vec[Reg] {
   // canonical order: caller-saved temps first, then callee-saved,
   // with rbp/rsp reserved. xmm0..xmm15 all caller-saved.
@@ -173,27 +150,15 @@ fn amd64_regs() -> Vec[Reg] {
   }
   return rs;
 }
-
 fn abi_sysv() -> Abi {
   let mut args = Vec[string] { buf: [], n: 0 };
   push8(mut args, "rdi", "rsi", "rdx", "rcx", "r8", "r9", "", "");
   let mut fargs = Vec[string] { buf: [], n: 0 };
-  push8(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3",
-        "xmm4", "xmm5", "xmm6", "xmm7");
+  push8(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7");
   let mut cs = Vec[string] { buf: [], n: 0 };
   push4(mut cs, "rbx", "r12", "r13", "r14");
-  return Abi {
-    name: "sysv",
-    arg_regs: args.items(),
-    farg_regs: fargs.items(),
-    ret_reg: "rax",
-    fret_reg: "xmm0",
-    callee_saved: cs.items(),
-    stack_align: 16,
-    shadow_space: 0,
-  };
+  return Abi { name: "sysv", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "rax", fret_reg: "xmm0", callee_saved: cs.items(), stack_align: 16, shadow_space: 0 };
 }
-
 fn abi_win64() -> Abi {
   // the structurally different row — here as data per the H1.1 law
   let mut args = Vec[string] { buf: [], n: 0 };
@@ -202,39 +167,21 @@ fn abi_win64() -> Abi {
   push4(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3");
   let mut cs = Vec[string] { buf: [], n: 0 };
   push4(mut cs, "rbx", "r12", "r13", "r14");
-  return Abi {
-    name: "win64",
-    arg_regs: args.items(),
-    farg_regs: fargs.items(),
-    ret_reg: "rax",
-    fret_reg: "xmm0",
-    callee_saved: cs.items(),
-    stack_align: 16,
-    shadow_space: 32,
-  };
+  return Abi { name: "win64", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "rax", fret_reg: "xmm0", callee_saved: cs.items(), stack_align: 16, shadow_space: 32 };
 }
-
 pub fn target_arm64_darwin() -> Target {
-  return Target { name: "darwin-arm64", arch: "arm64", os: "darwin",
-                  abi: abi_arm64(), regs: arm64_regs(), ptr_bits: 64 };
+  return Target { name: "darwin-arm64", arch: "arm64", os: "darwin", abi: abi_arm64(), regs: arm64_regs(), ptr_bits: 64 };
 }
-
 pub fn target_arm64_linux() -> Target {
   // the matrix combination: the same machine row, another OS
-  return Target { name: "linux-arm64", arch: "arm64", os: "linux",
-                  abi: abi_arm64(), regs: arm64_regs(), ptr_bits: 64 };
+  return Target { name: "linux-arm64", arch: "arm64", os: "linux", abi: abi_arm64(), regs: arm64_regs(), ptr_bits: 64 };
 }
-
 pub fn target_amd64_linux() -> Target {
-  return Target { name: "linux-amd64", arch: "amd64", os: "linux",
-                  abi: abi_sysv(), regs: amd64_regs(), ptr_bits: 64 };
+  return Target { name: "linux-amd64", arch: "amd64", os: "linux", abi: abi_sysv(), regs: amd64_regs(), ptr_bits: 64 };
 }
-
 pub fn target_amd64_windows() -> Target {
-  return Target { name: "windows-amd64", arch: "amd64", os: "windows",
-                  abi: abi_win64(), regs: amd64_regs(), ptr_bits: 64 };
+  return Target { name: "windows-amd64", arch: "amd64", os: "windows", abi: abi_win64(), regs: amd64_regs(), ptr_bits: 64 };
 }
-
 // ---- the linear-scan register allocator ------------------------------------------
 //
 // Poletto&Sarkar over live intervals. Deterministic by construction:
@@ -243,31 +190,27 @@ pub fn target_amd64_windows() -> Target {
 // class in the target's canonical order; under pressure the
 // interval with the FURTHEST end spills (the current one too when
 // it is the furthest).
-
 pub const CLS_GPR: i32 = 0;
 pub const CLS_FPR: i32 = 1;
-
 pub struct Interval {
   vreg: i32,
-  cls: i32,     // CLS_GPR | CLS_FPR
+  // CLS_GPR | CLS_FPR
+  cls: i32,
   start: i32,
   end: i32,
 }
-
 pub struct Assign {
   vreg: i32,
-  reg: string,   // "" when spilled
+  // "" when spilled
+  reg: string,
   spill: bool,
-  slot: i32,     // spill slot ordinal, -1 when in a register
+  // spill slot ordinal, -1 when in a register
+  slot: i32,
 }
-
 fn iv_less(a: Interval, b: Interval) -> bool {
-  if a.start != b.start {
-    return a.start < b.start;
-  }
+  if a.start != b.start { return a.start < b.start; }
   return a.vreg < b.vreg;
 }
-
 fn sort_intervals(ivs: []Interval) -> []Interval {
   // insertion sort: per-fn interval counts are small and the order
   // must be stable-deterministic anyway
@@ -290,11 +233,9 @@ fn sort_intervals(ivs: []Interval) -> []Interval {
   }
   return out;
 }
-
 fn reg_of(target: Target, idx: i32) -> Reg {
   return target.regs.get(idx).get();
 }
-
 pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
   let sorted = sort_intervals(ivs);
   let nregs = target.regs.len();
@@ -305,10 +246,8 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
   let mut act_vreg = make([]i32, nregs, -1);
   let mut act_n = 0;
   // assignments keyed by the SORTED order first
-  let mut out = make([]Assign, len(sorted) as i32,
-                   Assign { vreg: 0, reg: "", spill: false, slot: -1 });
+  let mut out = make([]Assign, len(sorted) as i32, Assign { vreg: 0, reg: "", spill: false, slot: -1 });
   let mut nspills = 0;
-
   let mut si = 0;
   while si < len(sorted) as i32 {
     let iv = sorted[si];
@@ -329,28 +268,24 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
         k = k + 1;
       }
     }
-
     // the first free register of the right class in canonical order
     let mut pick = -1;
     let mut r = 0;
     while r < nregs {
       let reg_row = reg_of(target, r);
-      if free[r] && !reg_row.reserved
-          && reg_row.fpr == (iv.cls == CLS_FPR) {
+      if free[r] && !reg_row.reserved && reg_row.fpr == (iv.cls == CLS_FPR) {
         pick = r;
         break;
       }
       r = r + 1;
     }
-
     if pick >= 0 {
       free[pick] = false;
       act_idx[act_n] = pick;
       act_end[act_n] = iv.end;
       act_vreg[act_n] = iv.vreg;
       act_n = act_n + 1;
-      out[si] = Assign { vreg: iv.vreg, reg: reg_of(target, pick).name,
-                         spill: false, slot: -1 };
+      out[si] = Assign { vreg: iv.vreg, reg: reg_of(target, pick).name, spill: false, slot: -1 };
     } else {
       // pressure: spill the active (or current) with the furthest end
       let mut worst = -1;
@@ -365,8 +300,7 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
       }
       if worst < 0 {
         // the current interval itself ends furthest: it spills
-        out[si] = Assign { vreg: iv.vreg, reg: "", spill: true,
-                           slot: nspills };
+        out[si] = Assign { vreg: iv.vreg, reg: "", spill: true, slot: nspills };
         nspills = nspills + 1;
       } else {
         // the furthest active spills; the current takes its register
@@ -378,22 +312,18 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
           vr = vr + 1;
         }
         if vr < si {
-          out[vr] = Assign { vreg: out[vr].vreg, reg: "", spill: true,
-                             slot: nspills };
+          out[vr] = Assign { vreg: out[vr].vreg, reg: "", spill: true, slot: nspills };
           nspills = nspills + 1;
         }
-        out[si] = Assign { vreg: iv.vreg, reg: reg_of(target, act_idx[worst]).name,
-                           spill: false, slot: -1 };
+        out[si] = Assign { vreg: iv.vreg, reg: reg_of(target, act_idx[worst]).name, spill: false, slot: -1 };
         act_end[worst] = iv.end;
         act_vreg[worst] = iv.vreg;
       }
     }
     si = si + 1;
   }
-
   // re-key rows to the INPUT order for a stable result contract
-  let mut res = make([]Assign, len(ivs) as i32,
-                   Assign { vreg: 0, reg: "", spill: false, slot: -1 });
+  let mut res = make([]Assign, len(ivs) as i32, Assign { vreg: 0, reg: "", spill: false, slot: -1 });
   let mut qi = 0;
   while qi < len(ivs) as i32 {
     let mut sj = 0;
@@ -408,7 +338,6 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
   }
   return res;
 }
-
 // ---- the asm emission infra ---------------------------------------------------
 //
 // A deterministic byte builder with named offsets and pc-relative
@@ -417,55 +346,41 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
 // its label's offset (the displacement is label - (at + 4) + addend,
 // the standard rel32 form; per-arch relocation math is the target
 // slices' own layering over this).
-
 pub struct Fixup {
   at: i32,
   label: string,
   addend: i32,
 }
-
 pub struct Asm {
   bytes: Vec[u8],
   labels: Vec[string],
   offsets: Vec[i32],
   fixups: Vec[Fixup],
 }
-
 pub fn Asm.new() -> Asm {
-  return Asm {
-    bytes: Vec[u8] { buf: [], n: 0 },
-    labels: Vec[string] { buf: [], n: 0 },
-    offsets: Vec[i32] { buf: [], n: 0 },
-    fixups: Vec[Fixup] { buf: [], n: 0 },
-  };
+  return Asm { bytes: Vec[u8] { buf: [], n: 0 }, labels: Vec[string] { buf: [], n: 0 }, offsets: Vec[i32] { buf: [], n: 0 }, fixups: Vec[Fixup] { buf: [], n: 0 } };
 }
-
 pub fn Asm.emit8(mut self, b: u8) {
   self.bytes.push(b);
 }
-
 pub fn Asm.emit32le(mut self, v: u32) {
   self.bytes.push((v & 255) as u8);
   self.bytes.push((v >> 8 & 255) as u8);
   self.bytes.push((v >> 16 & 255) as u8);
   self.bytes.push((v >> 24 & 255) as u8);
 }
-
 pub fn Asm.pos(self) -> i32 {
   return self.bytes.len();
 }
-
 pub fn Asm.label(mut self, name: string) {
   self.labels.push(name);
   self.offsets.push(self.bytes.len());
 }
-
 pub fn Asm.rel32(mut self, label: string, addend: i32) {
   let at = self.bytes.len();
   self.fixups.push(Fixup { at: at, label: label, addend: addend });
   self.emit32le(0);
 }
-
 pub fn Asm.label_offset(self, name: string) -> Option[i32] {
   let mut i = 0;
   while i < self.labels.len() {
@@ -476,15 +391,12 @@ pub fn Asm.label_offset(self, name: string) -> Option[i32] {
   }
   return Option.None;
 }
-
 pub fn Asm.finish(mut self) -> Result[[]u8, string] {
   let mut fi = 0;
   while fi < self.fixups.len() {
     let fx = self.fixups.get(fi).get();
     match self.label_offset(fx.label) {
-      Option.None => {
-        return Result.Err("asm: unknown label '" + fx.label + "'");
-      },
+      Option.None => { return Result.Err("asm: unknown label '" + fx.label + "'"); },
       Option.Some(off) => {
         let disp = off - (fx.at + 4) + fx.addend;
         self.bytes.buf[fx.at] = (disp & 255) as u8;
@@ -497,9 +409,7 @@ pub fn Asm.finish(mut self) -> Result[[]u8, string] {
   }
   return Result.Ok(self.bytes.items());
 }
-
 // ---- tests ---------------------------------------------------------------------
-
 test "native: the arm64 target table is the canonical law" {
   let t = target_arm64_darwin();
   assert(t.abi.name == "aapcs64");
@@ -507,29 +417,26 @@ test "native: the arm64 target table is the canonical law" {
   assert(t.abi.ret_reg == "x0");
   assert(t.abi.shadow_space == 0);
   assert(t.abi.stack_align == 16);
-  assert(t.regs.len() == 63);   // x0..x30 + v0..v31
+  // x0..x30 + v0..v31
+  assert(t.regs.len() == 63);
   assert(reg_of(t, 18).name == "x18" && reg_of(t, 18).reserved);
   assert(reg_of(t, 29).name == "x29" && reg_of(t, 29).reserved);
   assert(reg_of(t, 19).callee_saved && !reg_of(t, 19).reserved);
-  assert(reg_of(t, 39).name == "v8" && reg_of(t, 39).fpr
-         && reg_of(t, 39).callee_saved);
+  assert(reg_of(t, 39).name == "v8" && reg_of(t, 39).fpr && reg_of(t, 39).callee_saved);
   assert(t.ptr_bits == 64);
 }
-
 test "native: the amd64 sysv vs win64 rows differ where the law says" {
   let l = target_amd64_linux();
   let w = target_amd64_windows();
   assert(l.abi.name == "sysv" && w.abi.name == "win64");
   assert(l.abi.arg_regs[0] == "rdi" && w.abi.arg_regs[0] == "rcx");
   assert(l.abi.shadow_space == 0 && w.abi.shadow_space == 32);
-  assert(l.abi.farg_regs[4] == "xmm4"
-         && len(w.abi.farg_regs) as i32 == 4);
+  assert(l.abi.farg_regs[4] == "xmm4" && len(w.abi.farg_regs) as i32 == 4);
   // linux-arm64 is the matrix combination: same machine, another OS
   let a = target_arm64_linux();
   assert(a.abi.name == "aapcs64" && a.os == "linux");
   assert(a.regs.len() == target_arm64_darwin().regs.len());
 }
-
 test "native: linear scan without pressure assigns in canonical order" {
   let t = target_arm64_darwin();
   let mut ivs = make([]Interval, 3, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 9 });
@@ -542,15 +449,14 @@ test "native: linear scan without pressure assigns in canonical order" {
   assert(r[2].vreg == 2 && r[2].reg == "x2");
   assert(r[0].slot == -1);
 }
-
 test "native: expiry releases registers back" {
   let t = target_amd64_linux();
   let mut ivs = make([]Interval, 2, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 3 });
   ivs[1] = Interval { vreg: 1, cls: CLS_GPR, start: 4, end: 9 };
   let r = linear_scan(t, ivs);
-  assert(r[0].reg == "rax" && r[1].reg == "rax");   // reused
+  // reused
+  assert(r[0].reg == "rax" && r[1].reg == "rax");
 }
-
 test "native: the float class rides its own registers" {
   let t = target_arm64_darwin();
   let mut ivs = make([]Interval, 2, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 9 });
@@ -559,7 +465,6 @@ test "native: the float class rides its own registers" {
   assert(r[0].reg == "x0");
   assert(r[1].reg == "v0");
 }
-
 test "native: pressure spills the furthest end" {
   let t = target_amd64_linux();
   // fill every non-reserved GPR (14: rax..r11, rbx, r12..r15 minus
@@ -577,7 +482,6 @@ test "native: pressure spills the furthest end" {
   assert(!r[14].spill && r[14].reg != "");
   assert(r[0].spill && r[0].reg == "" && r[0].slot == 0);
 }
-
 test "native: the asm builder patches rel32 fixups" {
   let mut a = Asm.new();
   a.emit8(1);
@@ -586,9 +490,7 @@ test "native: the asm builder patches rel32 fixups" {
   a.label("done");
   a.emit8(3);
   match a.finish() {
-    Result.Err(e) => {
-      panic("finish refused: " + e);
-    },
+    Result.Err(e) => { panic("finish refused: " + e); },
     Result.Ok(bs) => {
       assert(len(bs) as i32 == 7);
       // bytes: 1 | d0 d1 d2 d3 | 2 3 ; disp = off(6) - (1 + 4) = 1
@@ -597,20 +499,14 @@ test "native: the asm builder patches rel32 fixups" {
     },
   }
 }
-
 test "native: an unknown label refuses by name" {
   let mut a = Asm.new();
   a.rel32("nowhere", 0);
   match a.finish() {
-    Result.Ok(_) => {
-      panic("unknown label must refuse");
-    },
-    Result.Err(e) => {
-      assert(len(e) > 0);
-    },
+    Result.Ok(_) => { panic("unknown label must refuse"); },
+    Result.Err(e) => { assert(len(e) > 0); },
   }
 }
-
 // ---- the ELF64 writer (slice 2) -------------------------------------------------
 pub use elf.elf_static;
 pub use elf.EM_X86_64;

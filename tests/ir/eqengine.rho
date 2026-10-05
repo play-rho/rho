@@ -3,16 +3,42 @@
 // fields with struct payloads), DAG-sharing equality, and weak
 // invisibility rides the weak-field surface (a later slice).
 // Byte-identical stdout through boot and self.
-struct Inner { v: i64, s: string }
-struct Outer { n: i32, kid: Inner }
-enum E { A(i32), B(i64) }
-struct Mixed { e: E, t: Inner }
-struct Node2 { a: Inner, b: Inner, n: i32 }
-enum Next { End, More(L) }
-struct L { v: i32, next: Next }
-enum Op { Add(i64), U }
-struct W { u: Op }
-
+struct Inner {
+  v: i64,
+  s: string,
+}
+struct Outer {
+  n: i32,
+  kid: Inner,
+}
+enum E {
+  A(i32),
+  B(i64),
+}
+struct Mixed {
+  e: E,
+  t: Inner,
+}
+struct Node2 {
+  a: Inner,
+  b: Inner,
+  n: i32,
+}
+enum Next {
+  End,
+  More(L),
+}
+struct L {
+  v: i32,
+  next: Next,
+}
+enum Op {
+  Add(i64),
+  U,
+}
+struct W {
+  u: Op,
+}
 fn main() -> i32 {
   let i1 = Inner { v: 7, s: "ab" };
   let i2 = Inner { v: 7, s: "ab" };
@@ -52,19 +78,11 @@ fn main() -> i32 {
   if l1 == l3 { acc = acc + 40; }
   printf("acc={}\n", acc);
   // the hash surface (H1.20 slice 5b): every kind boot-identical
-  printf("{} {} {} {} {} {} {} {} {} {}\n",
-         (5 as i32).hash(), (5 as i64).hash(), (5 as u8).hash(),
-         true.hash(), (2.5 as f64).hash(), (2.5 as f32).hash(),
-         "abc".hash(), i1.hash(), o1.hash(), m1.hash());
-  printf("{} {}\n", W { u: Op.U }.hash(),
-         W { u: Op.Add(9) }.hash());
+  printf("{} {} {} {} {} {} {} {} {} {}\n", (5 as i32).hash(), (5 as i64).hash(), (5 as u8).hash(), true.hash(), (2.5 as f64).hash(), (2.5 as f32).hash(), "abc".hash(), i1.hash(), o1.hash(), m1.hash());
+  printf("{} {}\n", (W { u: Op.U }).hash(), (W { u: Op.Add(9) }).hash());
   printf("{} {}\n", (-0.0 as f64).hash(), (0.0 as f64).hash());
   // the sharing law (defect 46's regression): equal structures
   // hash identically whatever their sharing shape
-  printf("{} {} {}\n", t1.hash() == t2.hash(),
-         t1.hash() == Node2 { a: Inner { v: 42, s: "x" },
-                              b: Inner { v: 42, s: "x" },
-                              n: 1 }.hash(),
-         l1.hash() == l2.hash());
+  printf("{} {} {}\n", t1.hash() == t2.hash(), t1.hash() == (Node2 { a: Inner { v: 42, s: "x" }, b: Inner { v: 42, s: "x" }, n: 1 }).hash(), l1.hash() == l2.hash());
   return 0;
 }

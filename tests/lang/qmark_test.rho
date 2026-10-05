@@ -3,9 +3,7 @@
 // out: 100 -1 bad
 // out: w=0 w2=zero step
 fn half_even(t: i32) -> Option[i32] {
-  if t % 2 == 1 {
-    return Option.None;
-  }
+  if t % 2 == 1 { return Option.None; }
   return Option.Some(t / 2);
 }
 fn via_qmark(t: i32) -> Option[i32] {
@@ -13,9 +11,7 @@ fn via_qmark(t: i32) -> Option[i32] {
   return Option.Some(h * 10);
 }
 fn parse_tag(s: string) -> Result[i32, string] {
-  if len(s) == 0 {
-    return Result.Err("bad");
-  }
+  if len(s) == 0 { return Result.Err("bad"); }
   return Result.Ok(len(s) as i32);
 }
 fn via_result(s: string) -> Result[i32, string] {
@@ -26,9 +22,7 @@ fn via_result(s: string) -> Result[i32, string] {
 // inner row's lanes into the fn's own row lanes (a u8 slot against
 // a u64 slot) — found by std.wasm's decoder
 fn small(step: i32) -> Result[u8, string] {
-  if step == 0 {
-    return Result.Err("zero step");
-  }
+  if step == 0 { return Result.Err("zero step"); }
   let v = step - 1;
   return Result.Ok(v as u8);
 }

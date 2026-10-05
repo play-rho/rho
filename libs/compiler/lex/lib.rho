@@ -251,18 +251,10 @@ pub fn tok_name(k: TokKind) -> string {
 // Strings (escape set) and triple-quoted strings are slice 3 and
 // refuse with a named message until they land.
 pub fn is_kw(word: string) -> Option[TokKind] {
-  if word == "fn" {
-    return Option.Some(TokKind.Fn);
-  }
-  if word == "let" {
-    return Option.Some(TokKind.Let);
-  }
-  if word == "mut" {
-    return Option.Some(TokKind.Mut);
-  }
-  if word == "const" {
-    return Option.Some(TokKind.Const);
-  }
+  if word == "fn" { return Option.Some(TokKind.Fn); }
+  if word == "let" { return Option.Some(TokKind.Let); }
+  if word == "mut" { return Option.Some(TokKind.Mut); }
+  if word == "const" { return Option.Some(TokKind.Const); }
   if word == "static" {
     return Option.Some(TokKind.Static);
   }
@@ -272,120 +264,48 @@ pub fn is_kw(word: string) -> Option[TokKind] {
   if word == "struct" {
     return Option.Some(TokKind.Struct);
   }
-  if word == "enum" {
-    return Option.Some(TokKind.Enum);
-  }
-  if word == "trait" {
-    return Option.Some(TokKind.Trait);
-  }
-  if word == "impl" {
-    return Option.Some(TokKind.Impl);
-  }
-  if word == "for" {
-    return Option.Some(TokKind.For);
-  }
-  if word == "dyn" {
-    return Option.Some(TokKind.Dyn);
-  }
-  if word == "test" {
-    return Option.Some(TokKind.TestT);
-  }
-  if word == "use" {
-    return Option.Some(TokKind.Use);
-  }
-  if word == "pub" {
-    return Option.Some(TokKind.Pub);
-  }
-  if word == "as" {
-    return Option.Some(TokKind.As);
-  }
-  if word == "if" {
-    return Option.Some(TokKind.If);
-  }
-  if word == "else" {
-    return Option.Some(TokKind.Else);
-  }
-  if word == "while" {
-    return Option.Some(TokKind.While);
-  }
-  if word == "loop" {
-    return Option.Some(TokKind.Loop);
-  }
-  if word == "match" {
-    return Option.Some(TokKind.Match);
-  }
+  if word == "enum" { return Option.Some(TokKind.Enum); }
+  if word == "trait" { return Option.Some(TokKind.Trait); }
+  if word == "impl" { return Option.Some(TokKind.Impl); }
+  if word == "for" { return Option.Some(TokKind.For); }
+  if word == "dyn" { return Option.Some(TokKind.Dyn); }
+  if word == "test" { return Option.Some(TokKind.TestT); }
+  if word == "use" { return Option.Some(TokKind.Use); }
+  if word == "pub" { return Option.Some(TokKind.Pub); }
+  if word == "as" { return Option.Some(TokKind.As); }
+  if word == "if" { return Option.Some(TokKind.If); }
+  if word == "else" { return Option.Some(TokKind.Else); }
+  if word == "while" { return Option.Some(TokKind.While); }
+  if word == "loop" { return Option.Some(TokKind.Loop); }
+  if word == "match" { return Option.Some(TokKind.Match); }
   if word == "return" {
     return Option.Some(TokKind.Return);
   }
-  if word == "defer" {
-    return Option.Some(TokKind.Defer);
-  }
-  if word == "break" {
-    return Option.Some(TokKind.Break);
-  }
+  if word == "defer" { return Option.Some(TokKind.Defer); }
+  if word == "break" { return Option.Some(TokKind.Break); }
   if word == "continue" {
     return Option.Some(TokKind.Continue);
   }
-  if word == "panic" {
-    return Option.Some(TokKind.Panic);
-  }
-  if word == "make" {
-    return Option.Some(TokKind.Make);
-  }
-  if word == "null" {
-    return Option.Some(TokKind.Null);
-  }
-  if word == "Self" {
-    return Option.Some(TokKind.SelfTy);
-  }
-  if word == "weak" {
-    return Option.Some(TokKind.Weak);
-  }
-  if word == "true" {
-    return Option.Some(TokKind.True);
-  }
-  if word == "false" {
-    return Option.Some(TokKind.False);
-  }
-  if word == "i8" {
-    return Option.Some(TokKind.I8);
-  }
-  if word == "i16" {
-    return Option.Some(TokKind.I16);
-  }
-  if word == "i32" {
-    return Option.Some(TokKind.I32);
-  }
-  if word == "i64" {
-    return Option.Some(TokKind.I64);
-  }
-  if word == "u8" {
-    return Option.Some(TokKind.U8);
-  }
-  if word == "u16" {
-    return Option.Some(TokKind.U16);
-  }
-  if word == "u32" {
-    return Option.Some(TokKind.U32);
-  }
-  if word == "u64" {
-    return Option.Some(TokKind.U64);
-  }
-  if word == "usize" {
-    return Option.Some(TokKind.Usize);
-  }
-  if word == "f32" {
-    return Option.Some(TokKind.F32);
-  }
-  if word == "f64" {
-    return Option.Some(TokKind.F64);
-  }
-  if word == "bool" {
-    return Option.Some(TokKind.BoolTy);
-  }
-  if word == "string" {
-    return Option.Some(TokKind.StrTy);
-  }
+  if word == "panic" { return Option.Some(TokKind.Panic); }
+  if word == "make" { return Option.Some(TokKind.Make); }
+  if word == "null" { return Option.Some(TokKind.Null); }
+  if word == "Self" { return Option.Some(TokKind.SelfTy); }
+  if word == "weak" { return Option.Some(TokKind.Weak); }
+  if word == "true" { return Option.Some(TokKind.True); }
+  if word == "false" { return Option.Some(TokKind.False); }
+  if word == "i8" { return Option.Some(TokKind.I8); }
+  if word == "i16" { return Option.Some(TokKind.I16); }
+  if word == "i32" { return Option.Some(TokKind.I32); }
+  if word == "i64" { return Option.Some(TokKind.I64); }
+  if word == "u8" { return Option.Some(TokKind.U8); }
+  if word == "u16" { return Option.Some(TokKind.U16); }
+  if word == "u32" { return Option.Some(TokKind.U32); }
+  if word == "u64" { return Option.Some(TokKind.U64); }
+  if word == "usize" { return Option.Some(TokKind.Usize); }
+  if word == "f32" { return Option.Some(TokKind.F32); }
+  if word == "f64" { return Option.Some(TokKind.F64); }
+  if word == "bool" { return Option.Some(TokKind.BoolTy); }
+  if word == "string" { return Option.Some(TokKind.StrTy); }
   return Option.None;
 }
 fn is_ident_start(c: u8) -> bool {
@@ -515,12 +435,8 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
     }
     return Option.Some(punct(TokKind.Caret, 1));
   }
-  if a == 40 {
-    return Option.Some(punct(TokKind.LP, 1));
-  }
-  if a == 41 {
-    return Option.Some(punct(TokKind.RP, 1));
-  }
+  if a == 40 { return Option.Some(punct(TokKind.LP, 1)); }
+  if a == 41 { return Option.Some(punct(TokKind.RP, 1)); }
   if a == 123 {
     return Option.Some(punct(TokKind.LBrace, 1));
   }
@@ -536,9 +452,7 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
   if a == 44 {
     return Option.Some(punct(TokKind.Comma, 1));
   }
-  if a == 59 {
-    return Option.Some(punct(TokKind.Semi, 1));
-  }
+  if a == 59 { return Option.Some(punct(TokKind.Semi, 1)); }
   if a == 58 {
     return Option.Some(punct(TokKind.Colon, 1));
   }
@@ -562,13 +476,9 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
 // same division.
 fn big_of_u64(v: u64) -> Vec[u32] {
   let mut out = Vec[u32] { buf: [], n: 0 };
-  if v == 0 {
-    return out;
-  }
+  if v == 0 { return out; }
   out.push((v & 4294967295) as u32);
-  if v > 4294967295 {
-    out.push((v >> 32) as u32);
-  }
+  if v > 4294967295 { out.push((v >> 32) as u32); }
   return out;
 }
 fn big_is_zero(a: Vec[u32]) -> bool {
@@ -585,16 +495,12 @@ fn limb_bitlen(v: u32) -> i32 {
 }
 fn big_bitlen(a: Vec[u32]) -> i32 {
   let n = a.len();
-  if n == 0 {
-    return 0;
-  }
+  if n == 0 { return 0; }
   return (n - 1) * 32 + limb_bitlen(a.get(n - 1).get());
 }
 fn big_trim(a: Vec[u32]) -> Vec[u32] {
   let mut n = a.len();
-  while n > 0 && a.get(n - 1).get() == 0 {
-    n = n - 1;
-  }
+  while n > 0 && a.get(n - 1).get() == 0 { n = n - 1; }
   let mut out = Vec[u32] { buf: [], n: 0 };
   let mut i = 0;
   while i < n {
@@ -605,9 +511,7 @@ fn big_trim(a: Vec[u32]) -> Vec[u32] {
 }
 // a << bits, bits ≥ 0
 fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
-  if big_is_zero(a) {
-    return Vec[u32] { buf: [], n: 0 };
-  }
+  if big_is_zero(a) { return Vec[u32] { buf: [], n: 0 }; }
   let limbs = bits / 32;
   let shift = bits % 32;
   let mut out = Vec[u32] { buf: [], n: 0 };
@@ -630,13 +534,11 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
   let mut i1 = 0;
   while i1 < n {
     let v = a.get(i1).get();
-    out.push((v << (shift as u32)) | carry);
-    carry = v >> (back as u32);
+    out.push(v << shift as u32 | carry);
+    carry = v >> back as u32;
     i1 = i1 + 1;
   }
-  if carry != 0 {
-    out.push(carry);
-  }
+  if carry != 0 { out.push(carry); }
   return out;
 }
 // a = a * m + add (m, add < 2^32); decimal accumulation
@@ -646,7 +548,7 @@ fn big_mul_add(a: Vec[u32], m: u32, add: u32) -> Vec[u32] {
   let n = a.len();
   let mut i = 0;
   while i < n {
-    let cur = (a.get(i).get() as u64) * (m as u64) + carry;
+    let cur = a.get(i).get() as u64 * (m as u64) + carry;
     out.push((cur & 4294967295) as u32);
     carry = cur >> 32;
     i = i + 1;
@@ -669,11 +571,11 @@ fn big_mul(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
     while j < bn || carry != 0 {
       let mut cur = carry;
       if j < bn {
-        cur = cur + (a.get(i).get() as u64) * (b.get(j).get() as u64);
+        cur = cur + a.get(i).get() as u64 * (b.get(j).get() as u64);
       }
       let idx = i + j;
       if idx < out.len() {
-        cur = cur + (out.get(idx).get() as u64);
+        cur = cur + out.get(idx).get() as u64;
         out.set(idx, (cur & 4294967295) as u32);
       } else {
         out.push((cur & 4294967295) as u32);
@@ -687,9 +589,7 @@ fn big_mul(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
 }
 fn big_cmp(a: Vec[u32], b: Vec[u32]) -> i32 {
   if a.len() != b.len() {
-    if a.len() > b.len() {
-      return 1;
-    }
+    if a.len() > b.len() { return 1; }
     return -1;
   }
   let mut i = a.len() - 1;
@@ -697,9 +597,7 @@ fn big_cmp(a: Vec[u32], b: Vec[u32]) -> i32 {
     let x = a.get(i).get();
     let y = b.get(i).get();
     if x != y {
-      if x > y {
-        return 1;
-      }
+      if x > y { return 1; }
       return -1;
     }
     i = i - 1;
@@ -747,7 +645,7 @@ fn big_divmod(a: Vec[u32], b: Vec[u32]) -> BigDiv {
   while bit >= 0 {
     // r = (r << 1) | a.bit(bit)
     r = big_shl(r, 1);
-    if ((a.get(bit / 32).get() >> ((bit % 32) as u32)) & 1) == 1 {
+    if (a.get(bit / 32).get() >> (bit % 32) as u32 & 1) == 1 {
       if r.len() == 0 {
         r.push(1);
       } else {
@@ -757,7 +655,7 @@ fn big_divmod(a: Vec[u32], b: Vec[u32]) -> BigDiv {
     if big_cmp(r, b) >= 0 {
       r = big_sub(r, b);
       let li = bit / 32;
-      q.set(li, q.get(li).get() | (1 << ((bit % 32) as u32)));
+      q.set(li, q.get(li).get() | 1 << (bit % 32) as u32);
     }
     bit = bit - 1;
   }
@@ -784,7 +682,7 @@ fn big_as_u64(a: Vec[u32]) -> u64 {
   let mut v: u64 = 0;
   let mut i = a.len() - 1;
   while i >= 0 {
-    v = (v << 32) | (a.get(i).get() as u64);
+    v = v << 32 | a.get(i).get() as u64;
     i = i - 1;
   }
   return v;
@@ -817,7 +715,7 @@ fn build_sub_f64(ms: u64) -> f64 {
     scale = scale / 2.0;
     i = i + 1;
   }
-  return (ms as f64) / 4503599627370496.0 * scale;
+  return ms as f64 / 4503599627370496.0 * scale;
 }
 // value = digits × 10^e10, correctly rounded to f64 (half-even on
 // the exact rational). digits may carry '_' separators; it has no
@@ -829,19 +727,13 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
   // strip leading zeros, then trailing zeros (the exponent
   // absorbs the stripped zeros)
   let mut s = 0;
-  while s < n && digits[s] == 48 {
-    s = s + 1;
-  }
+  while s < n && digits[s] == 48 { s = s + 1; }
   let mut e = n - 1;
   while e >= s && (digits[e] == 48 || digits[e] == 95) {
-    if digits[e] == 48 {
-      ex = ex + 1;
-    }
+    if digits[e] == 48 { ex = ex + 1; }
     e = e - 1;
   }
-  if e < s {
-    return Result.Ok(0.0);
-  }
+  if e < s { return Result.Ok(0.0); }
   // mantissa bignum from the remaining significant digits
   let mut m = Vec[u32] { buf: [], n: 0 };
   let mut i = s;
@@ -858,7 +750,7 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
   if ex >= 310 {
     return Result.Err("float literal out of range");
   }
-  if ex <= -350 - (dcount as i64) {
+  if ex <= -350 - dcount as i64 {
     return Result.Err("float literal out of range");
   }
   let mut num = m;
@@ -886,7 +778,7 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
   // double-round ties at the boundary)
   let qv = big_as_u64(q);
   let rem_sticky = !big_is_zero(dm.r);
-  let e2 = (l - 1) - s2;
+  let e2 = l - 1 - s2;
   if e2 > 1023 {
     return Result.Err("float literal out of range");
   }
@@ -897,19 +789,17 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
     let mut g2: u64 = 0;
     let mut st2 = rem_sticky;
     if k < 64 {
-      ms = qv >> (k as u64);
-      g2 = (qv >> ((k - 1) as u64)) & 1;
-      if (qv & (((1 as u64) << ((k - 1) as u64)) - 1)) != 0 {
+      ms = qv >> k as u64;
+      g2 = qv >> (k - 1) as u64 & 1;
+      if (qv & (1 as u64 << (k - 1) as u64) - 1) != 0 {
         st2 = true;
       }
     }
-    if g2 == 1 && (st2 || (ms & 1) == 1) {
-      ms = ms + 1;
-    }
+    if g2 == 1 && (st2 || (ms & 1) == 1) { ms = ms + 1; }
     if ms == 0 {
       return Result.Err("float literal out of range");
     }
-    if ms == (1 << 52) {
+    if ms == 1 << 52 {
       // rounded up into the min normal
       return Result.Ok(build_f64(1 << 52, -1022));
     }
@@ -917,15 +807,15 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
   }
   // normal: keep 53 bits with guard + sticky
   let sft = l - 53;
-  let mut m53 = qv >> (sft as u64);
-  let guard = (qv >> ((sft - 1) as u64)) & 1;
-  let low = qv & (((1 as u64) << ((sft - 1) as u64)) - 1);
+  let mut m53 = qv >> sft as u64;
+  let guard = qv >> (sft - 1) as u64 & 1;
+  let low = qv & (1 as u64 << (sft - 1) as u64) - 1;
   let sticky = rem_sticky || low != 0;
   if guard == 1 && (sticky || (m53 & 1) == 1) {
     m53 = m53 + 1;
   }
   let mut ne2 = e2;
-  if m53 == (1 << 53) {
+  if m53 == 1 << 53 {
     m53 = m53 >> 1;
     ne2 = ne2 + 1;
   }
@@ -942,18 +832,12 @@ fn digit_val(c: u8, base: u64) -> i32 {
     v = (c - 48) as i32;
   } else if c >= 97 && c <= 102 {
     v = (c - 87) as i32;
-  } else if c >= 65 && c <= 70 {
-    v = (c - 55) as i32;
-  }
-  if (v as u64) >= base {
-    return -1;
-  }
+  } else if c >= 65 && c <= 70 { v = (c - 55) as i32; }
+  if v as u64 >= base { return -1; }
   return v;
 }
 fn digit_next(src: string, at: i32, base: u64) -> bool {
-  if at >= len(src) as i32 {
-    return false;
-  }
+  if at >= len(src) as i32 { return false; }
   return digit_val(src[at], base) >= 0;
 }
 // digit-consumption state shared by the int/frac/exp scans: the
@@ -981,9 +865,7 @@ fn eat_digits(src: string, base: u64, st: NumEat) -> NumEat {
       continue;
     }
     let dv = digit_val(c, base);
-    if dv < 0 {
-      break;
-    }
+    if dv < 0 { break; }
     let d = dv as u64;
     if s.val > (18446744073709551615 - d) / base {
       s.overflow = true;
@@ -1015,17 +897,17 @@ fn encode_utf8(mut out: Vec[u8], cp: i32) {
   if cp < 128 {
     out.push(cp as u8);
   } else if cp < 2048 {
-    out.push(192 | ((cp >> 6) as u8));
-    out.push(128 | ((cp & 63) as u8));
+    out.push(192 | (cp >> 6) as u8);
+    out.push(128 | (cp & 63) as u8);
   } else if cp < 65536 {
-    out.push(224 | ((cp >> 12) as u8));
-    out.push(128 | (((cp >> 6) & 63) as u8));
-    out.push(128 | ((cp & 63) as u8));
+    out.push(224 | (cp >> 12) as u8);
+    out.push(128 | (cp >> 6 & 63) as u8);
+    out.push(128 | (cp & 63) as u8);
   } else {
-    out.push(240 | ((cp >> 18) as u8));
-    out.push(128 | (((cp >> 12) & 63) as u8));
-    out.push(128 | (((cp >> 6) & 63) as u8));
-    out.push(128 | ((cp & 63) as u8));
+    out.push(240 | (cp >> 18) as u8);
+    out.push(128 | (cp >> 12 & 63) as u8);
+    out.push(128 | (cp >> 6 & 63) as u8);
+    out.push(128 | (cp & 63) as u8);
   }
 }
 fn one_byte_str(b: u8) -> string {
@@ -1061,8 +943,7 @@ fn scan_escape(src: string, at: i32, mut out: Vec[u8]) -> Result[i32, string] {
   }
   if e == 120 {
     // \x: exactly two hex digits
-    if at + 1 < n && is_hex_byte(src[at + 1])
-       && at + 2 < n && is_hex_byte(src[at + 2]) {
+    if at + 1 < n && is_hex_byte(src[at + 1]) && at + 2 < n && is_hex_byte(src[at + 2]) {
       let hi = digit_val(src[at + 1], 16);
       let lo = digit_val(src[at + 2], 16);
       out.push((hi * 16 + lo) as u8);
@@ -1093,7 +974,7 @@ fn scan_escape(src: string, at: i32, mut out: Vec[u8]) -> Result[i32, string] {
     } else {
       i = i + 1;
     }
-    if bad || cp > 1114111 || (cp >= 55296 && cp <= 57343) {
+    if bad || cp > 1114111 || cp >= 55296 && cp <= 57343 {
       if any {
         return Result.Err("invalid code point in \\u escape");
       }
@@ -1170,18 +1051,15 @@ pub struct ScanOut {
   toks: Vec[Token],
   comments: Vec[Comment],
 }
-
 // ---- normalization (B1.1's law; the H1.5 loader's front door) ------------------------
 //
 // Validate UTF-8 byte-exactly (overlong forms, surrogate halves,
 // scalars past U+10FFFF, and truncated tails refuse, naming the
 // offending byte offset) and rewrite \r\n → \n by dropping the \r.
 // A lone \r rides through for the scanner to refuse as stray.
-
 fn utf8_err(off: i32) -> string {
   return format("source is not valid UTF-8 (byte offset {})", off);
 }
-
 pub fn normalize(src: string) -> Result[string, string] {
   let n = len(src) as i32;
   let mut out = Vec[u8] { buf: [], n: 0 };
@@ -1190,7 +1068,8 @@ pub fn normalize(src: string) -> Result[string, string] {
     let c = src[i];
     if c < 128 {
       if c == 13 && i + 1 < n && src[i + 1] == 10 {
-        i = i + 2;   // drop the \r of a \r\n pair
+        // drop the \r of a \r\n pair
+        i = i + 2;
         out.push(10);
         continue;
       }
@@ -1200,33 +1079,30 @@ pub fn normalize(src: string) -> Result[string, string] {
     }
     let mut size: i32 = 0;
     let mut cp: u32 = 0;
-    if (c & 0xE0) == 0xC0 {
+    if (c & 224) == 192 {
       size = 2;
-      cp = (c & 0x1F) as u32;
-    } else if (c & 0xF0) == 0xE0 {
+      cp = (c & 31) as u32;
+    } else if (c & 240) == 224 {
       size = 3;
-      cp = (c & 0x0F) as u32;
-    } else if (c & 0xF8) == 0xF0 {
+      cp = (c & 15) as u32;
+    } else if (c & 248) == 240 {
       size = 4;
-      cp = (c & 0x07) as u32;
+      cp = (c & 7) as u32;
     } else {
       return Result.Err(utf8_err(i));
     }
-    if i + size > n {
-      return Result.Err(utf8_err(i));
-    }
+    if i + size > n { return Result.Err(utf8_err(i)); }
     let mut k = 1;
     while k < size {
       let cc = src[i + k];
-      if (cc & 0xC0) != 0x80 {
+      if (cc & 192) != 128 {
         return Result.Err(utf8_err(i));
       }
-      cp = (cp << 6) | ((cc & 0x3F) as u32);
+      cp = cp << 6 | (cc & 63) as u32;
       k = k + 1;
     }
-    let overlong = (size == 2 && cp < 0x80) || (size == 3 && cp < 0x800)
-                   || (size == 4 && cp < 0x10000);
-    if overlong || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
+    let overlong = size == 2 && cp < 128 || size == 3 && cp < 2048 || size == 4 && cp < 65536;
+    if overlong || cp > 1114111 || cp >= 55296 && cp <= 57343 {
       return Result.Err(utf8_err(i));
     }
     let mut j = 0;
@@ -1253,9 +1129,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       return Result.Ok(ScanOut { toks: out, comments: cms });
     }
     if ch == 32 || ch == 9 || ch == 10 {
-      if ch == 10 {
-        line = line + 1;
-      }
+      if ch == 10 { line = line + 1; }
       at = at + 1;
       continue;
     }
@@ -1266,9 +1140,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
           // verbatim triples may ride newlines — count them
           let mut si = at;
           while si < pair.end {
-            if src[si] == 10 {
-              line = line + 1;
-            }
+            if src[si] == 10 { line = line + 1; }
             si = si + 1;
           }
           at = pair.end;
@@ -1303,14 +1175,10 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
     if is_digit(ch) {
       let start = at;
       // hex / binary are integer-only forms
-      if ch == 48 && at + 1 < n
-         && (src[at + 1] == 120 || src[at + 1] == 88
-             || src[at + 1] == 98 || src[at + 1] == 66) {
+      if ch == 48 && at + 1 < n && (src[at + 1] == 120 || src[at + 1] == 88 || src[at + 1] == 98 || src[at + 1] == 66) {
         let base: u64 = if src[at + 1] == 98 || src[at + 1] == 66 { 2 } else { 16 };
         let mut hx = eat_digits(src, base, num_eat(at + 2));
-        if hx.err != "" {
-          return Result.Err(hx.err);
-        }
+        if hx.err != "" { return Result.Err(hx.err); }
         if !hx.any {
           if base == 16 {
             return Result.Err("malformed hex literal");
@@ -1341,17 +1209,11 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       }
       if !is_float && st.at < n && (src[st.at] == 101 || src[st.at] == 69) {
         let c1ok = st.at + 1 < n && is_digit(src[st.at + 1]);
-        let c2ok = st.at + 2 < n
-                   && (src[st.at + 1] == 43 || src[st.at + 1] == 45)
-                   && is_digit(src[st.at + 2]);
-        if c1ok || c2ok {
-          is_float = true;
-        }
+        let c2ok = st.at + 2 < n && (src[st.at + 1] == 43 || src[st.at + 1] == 45) && is_digit(src[st.at + 2]);
+        if c1ok || c2ok { is_float = true; }
       }
       if !is_float {
-        if st.err != "" {
-          return Result.Err(st.err);
-        }
+        if st.err != "" { return Result.Err(st.err); }
         if !st.any {
           return Result.Err("malformed number literal");
         }
@@ -1380,9 +1242,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         }
         let dstart = st.at;
         st = eat_digits(src, 10, st);
-        if st.err != "" {
-          return Result.Err(st.err);
-        }
+        if st.err != "" { return Result.Err(st.err); }
         if !st.any || dstart == st.at {
           return Result.Err("malformed exponent");
         }
@@ -1392,16 +1252,12 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         while ei < st.at {
           if src[ei] != 95 {
             ev = ev * 10 + (src[ei] - 48) as i64;
-            if ev > 100000 {
-              ev = 100000;
-            }
+            if ev > 100000 { ev = 100000; }
           }
           ei = ei + 1;
         }
       }
-      if st.err != "" {
-        return Result.Err(st.err);
-      }
+      if st.err != "" { return Result.Err(st.err); }
       if st.at < n && is_ident_cont(src[st.at]) {
         return Result.Err("malformed number literal");
       }
@@ -1410,37 +1266,25 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       let mut plain = 0;
       let mut pi = start;
       while pi < st.at {
-        if src[pi] != 95 {
-          plain = plain + 1;
-        }
+        if src[pi] != 95 { plain = plain + 1; }
         pi = pi + 1;
       }
       if plain > 127 {
         return Result.Err("float literal too long");
       }
       // mantissa digits + decimal exponent into the value law
-      let dstr = if dot >= 0 {
-        src[start..dot] + src[dot + 1..mant_end]
-      } else {
-        src[start..mant_end]
-      };
+      let dstr = if dot >= 0 { src[start..dot] + src[dot + 1..mant_end] } else { src[start..mant_end] };
       let mut fcount = 0;
       if dot >= 0 {
         let mut fi = dot + 1;
         while fi < mant_end {
-          if src[fi] != 95 {
-            fcount = fcount + 1;
-          }
+          if src[fi] != 95 { fcount = fcount + 1; }
           fi = fi + 1;
         }
       }
       let mut e10: i64 = 0;
-      if ev_neg {
-        e10 = -ev;
-      } else {
-        e10 = ev;
-      }
-      e10 = e10 - (fcount as i64);
+      if ev_neg { e10 = -ev; } else { e10 = ev; }
+      e10 = e10 - fcount as i64;
       match f64_of_decimal(dstr, e10) {
         Result.Ok(v) => {
           let mut t = token(TokKind.Float, span(start as u32, (st.at - start) as u32));

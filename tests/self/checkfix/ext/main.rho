@@ -1,3 +1,7 @@
 use ext;
-struct S { a: u32 }
-fn main() -> i32 { return 0; }
+struct S {
+  a: u32,
+}
+fn main() -> i32 {
+  return 0;
+}

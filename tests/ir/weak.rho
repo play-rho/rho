@@ -4,23 +4,19 @@
 // exit: 0
 // out: 7
 // out: -1
-
 struct T {
   v: i32,
 }
-
 fn probe(w: weak[T]) -> i32 {
   match w.get() {
     Option.Some(g) => { return g.v; },
     Option.None => { return -1; },
   }
 }
-
 fn make_weak() -> weak[T] {
   let t = T { v: 7 };
   return weak.from(t);
 }
-
 fn main() -> i32 {
   let t = T { v: 7 };
   let w = weak.from(t);

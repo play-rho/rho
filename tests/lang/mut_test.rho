@@ -16,6 +16,10 @@ fn main() -> i32 {
   s = s + 3;
   printf("{} ", s);
   let mut b = 5;
-  { let mut b = 11; b = b; printf("{}\n", b); };
+  {
+    let mut b = 11;
+    b = b;
+    printf("{}\n", b);
+  };
   return 0;
 }

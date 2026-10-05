@@ -6,8 +6,14 @@
 // 100k = 4.11s) and the memory grows without bound; the fixed
 // kernel is linear (~10s at 500k). The ring's 30s cap separates
 // them cleanly.
-pub struct Q { x: i32, y: i32 }
-pub struct P { a: Q, b: Q }
+pub struct Q {
+  x: i32,
+  y: i32,
+}
+pub struct P {
+  a: Q,
+  b: Q,
+}
 fn main() {
   let mut i = 0;
   let mut acc = 0;

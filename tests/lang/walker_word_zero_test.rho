@@ -12,9 +12,7 @@
 // out: vec 3 [abc]
 // out: poison 255 255 127
 // out: done [abc]
-
 use std.collections.Vec;
-
 fn heap_str(n: i32) -> string {
   let mut b = make([]u8, n, 46);
   b[0] = 97;
@@ -22,7 +20,6 @@ fn heap_str(n: i32) -> string {
   b[2] = 99;
   return str_from_bytes(b, n);
 }
-
 // the vec (and its stamped buffer block) dies at return; every
 // cell it owns releases through the buffer's walker
 fn churn_vec(s: string, n: i32) -> i32 {
@@ -34,14 +31,11 @@ fn churn_vec(s: string, n: i32) -> i32 {
   }
   return v.len();
 }
-
 fn main() -> i32 {
   let s = heap_str(3);
   let got = churn_vec(s, 3);
   printf("vec {} [{}]\n", got as i32, s);
-  if s != "abc" {
-    return 1;
-  }
+  if s != "abc" { return 1; }
   // the freed buffer block (24 header + 4 cells of 8 = 56 bytes,
   // size class 64) recycles into the next class-64 allocation: a
   // 40-cell slice (24 + 40); its release must not dispatch the
@@ -51,23 +45,16 @@ fn main() -> i32 {
   if buf[0] != 255 || buf[1] != 255 || buf[3] != 127 {
     return 1;
   }
-  printf("poison {} {} {}\n", buf[0] as i32, buf[1] as i32,
-         buf[3] as i32);
-  if len(str_from_bytes(buf, 40)) as i32 != 40 {
-    return 1;
-  }
+  printf("poison {} {} {}\n", buf[0] as i32, buf[1] as i32, buf[3] as i32);
+  if len(str_from_bytes(buf, 40)) as i32 != 40 { return 1; }
   // (3) the range-slice retain walk: sub-slicing a []string must
   // sretain each pair cell — a 4-byte Ref retain increments the
   // strings' first data words once per cell (k.retain on the data
   // ptr, the -3/-1 twin)
   let mut arr = make([]string, 2, s);
   let sub = arr[0..2];
-  if len(sub) as i32 != 2 {
-    return 1;
-  }
+  if len(sub) as i32 != 2 { return 1; }
   printf("done [{}]\n", s);
-  if s != "abc" {
-    return 1;
-  }
+  if s != "abc" { return 1; }
   return 0;
 }

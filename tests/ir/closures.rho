@@ -34,16 +34,11 @@ fn main() -> i32 {
   let half = 0.25;
   let bump = 1;
   let on = true;
-  let mix = fn() -> i64 {
-    let m = if on { 1 as i64 } else { 0 as i64 };
-    return big * 2 + (bump as i64) + m;
-  };
+  let mix = fn() -> i64 { let m = if on { 1 as i64 } else { 0 as i64 }; return big * 2 + bump as i64 + m; };
   printf("{}\n", mix());
   // a string capture: the box owns the +1, the walker returns it
   let tag = "hi-";
-  let echo3 = fn() -> string {
-    return tag + tag + tag;
-  };
+  let echo3 = fn() -> string { return tag + tag + tag; };
   printf("{}\n", echo3());
   // an rc-struct capture read fieldwise
   let p = Pt { x: 2, y: 5 };
@@ -52,7 +47,7 @@ fn main() -> i32 {
   // first-use order picks the pair the body reads: f first, i second
   let f = 2.5;
   let i = 5;
-  let pair = fn() -> f64 { return f + (i as f64); };
+  let pair = fn() -> f64 { return f + i as f64; };
   printf("{} {}\n", pair(), 7.5);
   // a slice capture (data +1 through the walker)
   let mut rows = make([]i32, 3, 0);
@@ -60,21 +55,18 @@ fn main() -> i32 {
   rows[1] = 8;
   rows[2] = 9;
   let total = fn() -> i32 {
-    let mut t = 0;
-    let mut q = 0;
-    while q < len(rows) as i32 {
-      t = t + rows[q];
-      q = q + 1;
-    }
-    return t;
-  };
+  let mut t = 0;
+  let mut q = 0;
+  while q < len(rows) as i32 {
+    t = t + rows[q];
+    q = q + 1;
+  }
+  return t;
+};
   printf("{}\n", total());
   // shadowing: the closure sees the OUTER binding at the literal
   let v = 100;
-  let outer_v = fn() -> i32 {
-    let v = 5;
-    return v;
-  };
+  let outer_v = fn() -> i32 { let v = 5; return v; };
   printf("{} {}\n", outer_v(), v);
   // the capture-free body carries box 0 like a named fn
   let pure = fn(a: i32, b: i32) -> i32 { return a + b; };
@@ -82,14 +74,11 @@ fn main() -> i32 {
   // nested closures: the inner captures through the outer's box
   let base = 50;
   let step = 5;
-  let outer = fn(x: i32) -> i32 {
-    let inner = fn(y: i32) -> i32 { return base + step + x + y; };
-    return inner(x);
-  };
+  let outer = fn(x: i32) -> i32 { let inner = fn(y: i32) -> i32 { return base + step + x + y; }; return inner(x); };
   printf("{}\n", outer(0));
   // a closure value in a struct field, called through the field
   let box2 = Mk { f: make_adder(1) };
-  printf("{}\n", (box2.f)(6));
+  printf("{}\n", box2.f(6));
   // a fn-typed capture: call THROUGH a captured fn value
   let g1 = fn(x: i32) -> i32 { return x * 3; };
   let twice = fn(x: i32) -> i32 { return g1(x) + g1(x); };
@@ -98,9 +87,7 @@ fn main() -> i32 {
   let shared = 1;
   let ra = fn() -> i32 { return shared + 10; };
   let rb = fn() -> i32 { return shared + 20; };
-  if ra() == 11 {
-    printf("{}\n", rb() - 30);
-  }
+  if ra() == 11 { printf("{}\n", rb() - 30); }
   return 0;
 }
 struct Mk {

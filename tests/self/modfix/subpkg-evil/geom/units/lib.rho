@@ -1,1 +1,3 @@
-pub fn u() -> i32 { return 2; }
+pub fn u() -> i32 {
+  return 2;
+}

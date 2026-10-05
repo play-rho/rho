@@ -4,9 +4,7 @@
 // out: one 1
 // out: 5
 fn pick[T](a: T, b: T, first: bool) -> T {
-  if first {
-    return a;
-  }
+  if first { return a; }
   return b;
 }
 struct Pair[T, U] {

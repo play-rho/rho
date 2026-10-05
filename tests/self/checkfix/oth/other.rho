@@ -1,1 +1,3 @@
-pub struct Q { v: u32 }
+pub struct Q {
+  v: u32,
+}

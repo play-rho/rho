@@ -10,7 +10,6 @@
 // nothing leaks to the process streams).
 //
 // Strictly 0.1.0 rho.
-
 use ops;
 use ops.WOp;
 use ops.op_bytes;
@@ -45,37 +44,24 @@ use std.wasm.Elem;
 use std.wasm.Data;
 use std.wasm.Func;
 use std.collections.Vec;
-
 static mut wtrace: bool = false;
 static mut wtrace_from: i64 = 0;
-
 pub fn set_trace(on: bool) {
   wtrace = on;
 }
-
 // trace a window of 3000 steps starting at step `from` (0 = from the start)
 pub fn set_trace_from(from: i64) {
   wtrace_from = from;
 }
-
 const MAX_DEPTH = 2048;
 const MEM_PAGES_MAX = 65536;
 const PAGE = 65536;
-
 // ---- the loader -----------------------------------------------------------------------
-
 pub fn load(bytes: []u8) -> Result[WModule, string] {
-  if len(bytes) < 8 || bytes[0] != 0 || bytes[1] != 97
-      || bytes[2] != 115 || bytes[3] != 109 || bytes[4] != 1
-      || bytes[5] != 0 || bytes[6] != 0 || bytes[7] != 0 {
+  if len(bytes) < 8 || bytes[0] != 0 || bytes[1] != 97 || bytes[2] != 115 || bytes[3] != 109 || bytes[4] != 1 || bytes[5] != 0 || bytes[6] != 0 || bytes[7] != 0 {
     return Result.Err("wasm: bad magic or version");
   }
-  let sm = match wasm.decode(bytes) {
-    Result.Ok(m) => m,
-    Result.Err(_) => {
-      return Result.Err("wasm: malformed binary");
-    },
-  };
+  let sm = match wasm.decode(bytes) { Result.Ok(m) => m, Result.Err(_) => { return Result.Err("wasm: malformed binary"); }, };
   let mut m = wmod_new();
   let mut ti = 0;
   while ti < sm.types.len() {
@@ -98,8 +84,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
   let mut ii = 0;
   while ii < sm.imports.len() {
     let im = sm.imports.get(ii).get();
-    m.imports.push(WImport { module: im.module, field: im.field,
-                             tyidx: im.tyidx });
+    m.imports.push(WImport { module: im.module, field: im.field, tyidx: im.tyidx });
     ii = ii + 1;
   }
   m.table_min = sm.table_min;
@@ -111,11 +96,11 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     // the init bytes: opcode, payload, end
     let mut init: u64 = 0;
     let mut finit = 0.0;
-    if g.init.len() > 0 && g.init.get(0).get() == 0x41 {
-      init = sleb_of(g.init, 1) as u32 as u64;
-    } else if g.init.len() > 0 && g.init.get(0).get() == 0x42 {
+    if g.init.len() > 0 && g.init.get(0).get() == 65 {
+      init = (sleb_of(g.init, 1) as u32) as u64;
+    } else if g.init.len() > 0 && g.init.get(0).get() == 66 {
       init = sleb_of(g.init, 1) as u64;
-    } else if g.init.len() > 0 && g.init.get(0).get() == 0x43 {
+    } else if g.init.len() > 0 && g.init.get(0).get() == 67 {
       let mut bits = 0.0;
       let mut k = 0;
       while k < 4 {
@@ -123,7 +108,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
         k = k + 1;
       }
       finit = f64_of_f32_bits(bits as u32);
-    } else if g.init.len() > 0 && g.init.get(0).get() == 0x44 {
+    } else if g.init.len() > 0 && g.init.get(0).get() == 68 {
       let mut bits: u64 = 0;
       let mut k = 0;
       while k < 8 {
@@ -132,8 +117,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
       }
       finit = f64_of_bits(bits);
     }
-    m.globals.push(WGlobal { ty: ty, mutability: g.mutability,
-                             init: init, finit: finit });
+    m.globals.push(WGlobal { ty: ty, mutability: g.mutability, init: init, finit: finit });
     gi = gi + 1;
   }
   let mut ei = 0;
@@ -158,10 +142,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
   let mut fi = 0;
   while fi < sm.funcs.len() {
     let tyidx = sm.funcs.get(fi).get();
-    m.funcs.push(WFunc { tyidx: tyidx,
-                         locals: Vec[ValT] { buf: [], n: 0 },
-                         code: Vec[WInstr] { buf: [], n: 0 },
-                         name: "", pub_name: false });
+    m.funcs.push(WFunc { tyidx: tyidx, locals: Vec[ValT] { buf: [], n: 0 }, code: Vec[WInstr] { buf: [], n: 0 }, name: "", pub_name: false });
     fi = fi + 1;
   }
   // the code section pairs with the func section by position
@@ -178,13 +159,10 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
   while vi < m.funcs.len() {
     let f = m.funcs.get(vi).get();
     if f.tyidx < 0 || f.tyidx as i32 >= m.types.len() {
-      return Result.Err("wasm: func " + format("{}", vi as i64)
-                        + " references a missing type");
+      return Result.Err("wasm: func " + format("{}", vi as i64) + " references a missing type");
     }
-    if f.code.len() == 0
-        || f.code.get(f.code.len() - 1).get().op != WOp.End {
-      return Result.Err("wasm: func " + format("{}", vi as i64)
-                        + " is missing its final end");
+    if f.code.len() == 0 || f.code.get(f.code.len() - 1).get().op != WOp.End {
+      return Result.Err("wasm: func " + format("{}", vi as i64) + " is missing its final end");
     }
     vi = vi + 1;
   }
@@ -201,35 +179,20 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
   }
   return Result.Ok(m);
 }
-
 fn expkind_of(kind: u8) -> ExpKind {
-  if kind == 2 {
-    return ExpKind.Mem;
-  }
-  if kind == 3 {
-    return ExpKind.Global;
-  }
+  if kind == 2 { return ExpKind.Mem; }
+  if kind == 3 { return ExpKind.Global; }
   return ExpKind.Func;
 }
-
 // the already-encoded run list back to a ValT list
 fn decode_locals(raw: Vec[u8]) -> Vec[ValT] {
   let mut out = Vec[ValT] { buf: [], n: 0 };
   let mut rd = wasm.rd_new(raw.items());
-  let groups = match rd.uleb() {
-    Result.Ok(v) => v,
-    Result.Err(_) => { return out; },
-  };
+  let groups = match rd.uleb() { Result.Ok(v) => v, Result.Err(_) => { return out; }, };
   let mut g = 0;
   while g < groups as i32 {
-    let cnt = match rd.uleb() {
-      Result.Ok(v) => v,
-      Result.Err(_) => { return out; },
-    };
-    let vt = match rd.byte() {
-      Result.Ok(v) => v,
-      Result.Err(_) => { return out; },
-    };
+    let cnt = match rd.uleb() { Result.Ok(v) => v, Result.Err(_) => { return out; }, };
+    let vt = match rd.byte() { Result.Ok(v) => v, Result.Err(_) => { return out; }, };
     let mut k = 0;
     while k < cnt as i32 {
       out.push(valt_of(vt));
@@ -239,7 +202,6 @@ fn decode_locals(raw: Vec[u8]) -> Vec[ValT] {
   }
   return out;
 }
-
 // a sleb at an offset in the init bytes (payload of the const op)
 fn sleb_of(b: Vec[u8], at: i32) -> i64 {
   let mut out: i64 = 0;
@@ -261,9 +223,7 @@ fn sleb_of(b: Vec[u8], at: i32) -> i64 {
   }
   return out;
 }
-
 // ---- the executor ---------------------------------------------------------------------
-
 pub struct WRun {
   ok: bool,
   results: Vec[u64],
@@ -276,14 +236,12 @@ pub struct WRun {
   out2: string,
   trap: string,
 }
-
 struct Label {
   pc: i32,
   height: i32,
   is_loop: bool,
   arity: i32,
 }
-
 struct Frame {
   func: i32,
   code: Vec[WInstr],
@@ -294,7 +252,6 @@ struct Frame {
   nl: i32,
   base: i32,
 }
-
 fn lab_push(mut f: Frame, lab: Label) {
   if f.nl < f.labels.len() {
     f.labels.set(f.nl, lab);
@@ -303,7 +260,6 @@ fn lab_push(mut f: Frame, lab: Label) {
   }
   f.nl = f.nl + 1;
 }
-
 struct Exe {
   m: WModule,
   mem: []u8,
@@ -325,7 +281,6 @@ struct Exe {
   tcount: i32,
   files: Vec[FileEnt],
 }
-
 fn push(mut x: Exe, v: u64) {
   if x.top < x.vs.len() {
     x.vs.set(x.top, v);
@@ -334,7 +289,6 @@ fn push(mut x: Exe, v: u64) {
   }
   x.top = x.top + 1;
 }
-
 fn pop(mut x: Exe) -> u64 {
   if x.top == 0 {
     trap(mut x, "stack underflow");
@@ -343,14 +297,12 @@ fn pop(mut x: Exe) -> u64 {
   x.top = x.top - 1;
   return x.vs.get(x.top).get();
 }
-
 fn trap(mut x: Exe, why: string) {
   if !x.trapped {
     x.trapped = true;
     x.trap = "wasm trap: " + why;
   }
 }
-
 // the defined panic line (spec §3): exactly `panic: <message>`
 fn panic_line(mut x: Exe, msg: string) {
   let line = "panic: " + msg + "\n";
@@ -360,28 +312,22 @@ fn panic_line(mut x: Exe, msg: string) {
     i = i + 1;
   }
 }
-
 fn push_f64(mut x: Exe, d: f64) {
   push(mut x, wasm.f64_bits(d));
 }
-
 // an f32 result computed exactly in the f64 lane rounds once to
 // its single-precision bits
 fn push_f32(mut x: Exe, d: f64) {
   push(mut x, wasm.f32_bits(d as f32) as u64);
 }
-
 fn mem_size(x: Exe) -> i32 {
   return x.mem_pages * PAGE;
 }
-
 // i32 lanes mask to their low 32 bits
 fn m32(v: u64) -> u64 {
-  return v & 0xFFFFFFFF;
+  return v & 4294967295;
 }
-
 // ---- wasi hosts -----------------------------------------------------------------------
-
 // fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno; fds 1/2
 // append into the capture buffers
 fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
@@ -389,9 +335,7 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   let iovs = a1;
   let iovs_len = a2;
   let nwr = a3;
-  if fd != 1 && fd != 2 && fd < 4 {
-    return 8;
-  }
+  if fd != 1 && fd != 2 && fd < 4 { return 8; }
   let fidx = (fd - 4) as i32;
   if fd >= 4 && (fidx >= x.files.len() || !x.files.get(fidx).get().open) {
     return 8;
@@ -400,9 +344,7 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   let mut i: u64 = 0;
   while i < iovs_len {
     let iovec = iovs + i * 8;
-    if iovec + 8 > mem_size(x) as u64 {
-      return 8;
-    }
+    if iovec + 8 > mem_size(x) as u64 { return 8; }
     let ptr = rd_u32(x.mem, iovec);
     let ln = rd_u32(x.mem, iovec + 4);
     if ptr as u64 + ln as u64 > mem_size(x) as u64 {
@@ -428,7 +370,6 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   }
   return 0;
 }
-
 // a host call; false = unknown import (a trap)
 fn call_import(mut x: Exe, imp_idx: i32, args: []u64) -> Result[u64, string] {
   let im = x.m.imports.get(imp_idx).get();
@@ -436,48 +377,39 @@ fn call_import(mut x: Exe, imp_idx: i32, args: []u64) -> Result[u64, string] {
     return Result.Err("unknown host import");
   }
   if im.field == "fd_write" {
-    return Result.Ok(host_fd_write(mut x, args[0], args[1],
-                                   args[2], args[3]));
+    return Result.Ok(host_fd_write(mut x, args[0], args[1], args[2], args[3]));
   }
   if im.field == "fd_read" {
-    return Result.Ok(host_fd_read(mut x, args[0], args[1],
-                                  args[2], args[3]));
+    return Result.Ok(host_fd_read(mut x, args[0], args[1], args[2], args[3]));
   }
   if im.field == "path_open" {
-    return Result.Ok(host_path_open(mut x, args[0], args[1],
-                                    args[2], args[3], args[4],
-                                    args[5], args[6], args[7],
-                                    args[8]));
+    return Result.Ok(host_path_open(mut x, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]));
   }
   if im.field == "fd_close" {
     return Result.Ok(host_fd_close(mut x, args[0]));
   }
   if im.field == "proc_exit" {
     x.exited = true;
-    x.exit_code = args[0] as u32 as i32;
+    x.exit_code = (args[0] as u32) as i32;
     return Result.Ok(0);
   }
   return Result.Err("unknown host import");
 }
-
 // ---- the virtual filesystem (the syscall-tail host) --------------------------------------
 //
 // The in-process host virtualizes path_open/io over a per-run
 // file table: deterministic, isolated (no host-fs escape), and
 // pinned by the kernel io tests. fds 0/1/2 keep their capture
 // semantics, 3 is the preopen dir; opened files take fds from 4.
-
 struct FileEnt {
   path: string,
   data: Vec[u8],
   cur: i32,
   open: bool,
 }
-
 // path_open: (dirfd, dirflags, path, path_len, oflags,
 //             rights_base, rights_inh, fdflags, fd_ptr) -> errno
-fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64,
-                  a4: u64, a5: u64, a6: u64, a7: u64, a8: u64) -> u64 {
+fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64, a8: u64) -> u64 {
   let plen = a3;
   if plen > 4096 || a2 + plen > mem_size(x) as u64 {
     return 8;
@@ -494,9 +426,7 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64,
   let mut found = -1;
   let mut fi = 0;
   while fi < x.files.len() {
-    if x.files.get(fi).get().path == path {
-      found = fi;
-    }
+    if x.files.get(fi).get().path == path { found = fi; }
     fi = fi + 1;
   }
   if !writing && found < 0 {
@@ -505,26 +435,23 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64,
     // to an empty read, never an open failure; the virtual fs
     // has no directories, so the cwd path reads as an empty file
     if path == "." {
-      let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 },
-                          cur: 0, open: true };
+      let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 }, cur: 0, open: true };
       x.files.push(ent);
       found = x.files.len() - 1;
     } else {
-      return 44;   // errno-ish: no such file
+      // errno-ish: no such file
+      return 44;
     }
   }
   if found < 0 {
-    let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 },
-                        cur: 0, open: true };
+    let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 }, cur: 0, open: true };
     x.files.push(ent);
     found = x.files.len() - 1;
   } else {
     let mut ent = x.files.get(found).get();
     ent.open = true;
     ent.cur = 0;
-    if writing {
-      ent.data = Vec[u8] { buf: [], n: 0 };
-    }
+    if writing { ent.data = Vec[u8] { buf: [], n: 0 }; }
   }
   let fd = (found + 4) as u32;
   if a8 + 4 <= mem_size(x) as u64 {
@@ -532,7 +459,6 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64,
   }
   return 0;
 }
-
 // fd_close(fd) -> errno (a no-op on the std fds)
 fn host_fd_close(mut x: Exe, a0: u64) -> u64 {
   if a0 >= 4 {
@@ -545,19 +471,15 @@ fn host_fd_close(mut x: Exe, a0: u64) -> u64 {
   }
   return 0;
 }
-
 // fd_read(fd, iovs, iovs_len, nread) -> errno; fds 0-3 carry no
 // stdin in the harness — nread 0 with errno 8 (the fold law makes
 // that an empty read)
 fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   let mut got: u64 = 0;
   let mut err: u64 = 0;
-  if a0 < 4 {
-    err = 8;
-  }
+  if a0 < 4 { err = 8; }
   let idx = (a0 - 4) as i32;
-  if err == 0 && (a0 < 4 || idx >= x.files.len()
-                  || !x.files.get(idx).get().open) {
+  if err == 0 && (a0 < 4 || idx >= x.files.len() || !x.files.get(idx).get().open) {
     err = 8;
   }
   let mut i: u64 = 0;
@@ -583,9 +505,7 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     }
     ent.cur = ent.cur + n as i32;
     got = got + n as u64;
-    if n < ln {
-      break;
-    }
+    if n < ln { break; }
     i = i + 1;
   }
   if a3 + 4 <= mem_size(x) as u64 {
@@ -593,9 +513,6 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   }
   return err;
 }
-
-
-
 fn rd_u32(mem: []u8, at: u64) -> u32 {
   let mut v: u32 = 0;
   let mut k = 0;
@@ -605,7 +522,6 @@ fn rd_u32(mem: []u8, at: u64) -> u32 {
   }
   return v;
 }
-
 fn rd_u64(mem: []u8, at: u64) -> u64 {
   let mut v: u64 = 0;
   let mut k = 0;
@@ -615,7 +531,6 @@ fn rd_u64(mem: []u8, at: u64) -> u64 {
   }
   return v;
 }
-
 fn wr_u32(mut mem: []u8, at: u64, v: u32) {
   let mut k = 0;
   while k < 4 {
@@ -623,7 +538,6 @@ fn wr_u32(mut mem: []u8, at: u64, v: u32) {
     k = k + 1;
   }
 }
-
 fn wr_u64(mut mem: []u8, at: u64, v: u64) {
   let mut k = 0;
   while k < 8 {
@@ -631,9 +545,7 @@ fn wr_u64(mut mem: []u8, at: u64, v: u64) {
     k = k + 1;
   }
 }
-
 // ---- one step --------------------------------------------------------------------------
-
 // 0 = keep going, 1 = the frame returned, 2 = terminal (trap/exit)
 fn step(mut x: Exe) -> i32 {
   let mut f = x.frames.get(x.nframes - 1).get();
@@ -644,15 +556,9 @@ fn step(mut x: Exe) -> i32 {
       let mut v0: u64 = 0;
       let mut v1: u64 = 0;
       let mut v2: u64 = 0;
-      if x.top >= 1 {
-        v0 = x.vs.get(x.top - 1).get();
-      }
-      if x.top >= 2 {
-        v1 = x.vs.get(x.top - 2).get();
-      }
-      if x.top >= 3 {
-        v2 = x.vs.get(x.top - 3).get();
-      }
+      if x.top >= 1 { v0 = x.vs.get(x.top - 1).get(); }
+      if x.top >= 2 { v1 = x.vs.get(x.top - 2).get(); }
+      if x.top >= 3 { v2 = x.vs.get(x.top - 3).get(); }
       printf("t{} fn={} pc={} op={}.{} imm={} top={} nl={} v=[{},{},{}]\n", x.tcount, f.func, f.pc, ob.prefix, ob.code, in2.imm, x.top, f.nl, v0, v1, v2);
     }
     x.tcount = x.tcount + 1;
@@ -671,61 +577,39 @@ fn step(mut x: Exe) -> i32 {
     WOp.Nop => { return 0; },
     WOp.Block | WOp.Loop => {
       let mut arity = 0;
-      if !in2.bt_void {
-        arity = 1;
-      }
-      lab_push(mut f, Label { pc: in2.t1,
-                              height: x.top - f.base,
-                              is_loop: in2.op == WOp.Loop,
-                              arity: arity });
+      if !in2.bt_void { arity = 1; }
+      lab_push(mut f, Label { pc: in2.t1, height: x.top - f.base, is_loop: in2.op == WOp.Loop, arity: arity });
       return 0;
     },
     WOp.If => {
       let cond = pop(mut x);
       let mut arity = 0;
-      if !in2.bt_void {
-        arity = 1;
-      }
-      lab_push(mut f, Label { pc: in2.t1,
-                              height: x.top - f.base,
-                              is_loop: false,
-                              arity: arity });
-      if cond == 0 {
-        f.pc = in2.t2;
-      }
+      if !in2.bt_void { arity = 1; }
+      lab_push(mut f, Label { pc: in2.t1, height: x.top - f.base, is_loop: false, arity: arity });
+      if cond == 0 { f.pc = in2.t2; }
       return 0;
     },
     WOp.Else => {
       // the then-arm completed: leave the block (past END)
-      if f.nl > 0 {
-        f.nl = f.nl - 1;
-      }
+      if f.nl > 0 { f.nl = f.nl - 1; }
       f.pc = in2.t1;
       return 0;
     },
     WOp.End => {
       // the function body is an implicit block: the END that finds
       // no open label completes the function
-      if f.nl == 0 {
-        return 1;
-      }
+      if f.nl == 0 { return 1; }
       f.nl = f.nl - 1;
       return 0;
     },
     WOp.Br | WOp.BrIf => {
       if in2.op == WOp.BrIf {
         let cond = pop(mut x);
-        if cond == 0 {
-          return 0;
-        }
+        if cond == 0 { return 0; }
       }
-      if in2.t1 < 0 {
-        return 1;
-      }
+      if in2.t1 < 0 { return 1; }
       let depth = in2.imm as i32;
-      if depth >= f.nl {
-        return 1;
-      }
+      if depth >= f.nl { return 1; }
       let li = f.nl - 1 - depth;
       let lab = f.labels.get(li).get();
       let arity = lab.arity;
@@ -749,9 +633,7 @@ fn step(mut x: Exe) -> i32 {
       return 0;
     },
     WOp.Return => { return 1; },
-    WOp.Call => {
-      return do_call(mut x, in2.imm as i32);
-    },
+    WOp.Call => { return do_call(mut x, in2.imm as i32); },
     WOp.CallIndirect => {
       let ti = pop(mut x);
       if ti >= x.ftable.len() as u64 {
@@ -833,7 +715,7 @@ fn step(mut x: Exe) -> i32 {
         return 2;
       }
       let v = x.mem[a as i32] as u64 | x.mem[a as i32 + 1] as u64 << 8;
-      push(mut x, (v as u16 as i16 as i64) as u64);
+      push(mut x, (((v as u16) as i16) as i64) as u64);
       return 0;
     },
     WOp.I32Load16U => {
@@ -843,7 +725,7 @@ fn step(mut x: Exe) -> i32 {
         return 2;
       }
       let v = x.mem[a as i32] as u64 | x.mem[a as i32 + 1] as u64 << 8;
-      push(mut x, v & 0xFFFF);
+      push(mut x, v & 65535);
       return 0;
     },
     WOp.I32Load | WOp.F32Load => {
@@ -865,7 +747,7 @@ fn step(mut x: Exe) -> i32 {
       return 0;
     },
     WOp.I32Store8 => {
-      let v = pop(mut x) & 0xFF;
+      let v = pop(mut x) & 255;
       let a = pop(mut x) + in2.imm;
       if a >= mem_size(x) as u64 {
         trap(mut x, "out of bounds memory access");
@@ -875,7 +757,7 @@ fn step(mut x: Exe) -> i32 {
       return 0;
     },
     WOp.I32Store16 => {
-      let v = pop(mut x) & 0xFFFF;
+      let v = pop(mut x) & 65535;
       let a = pop(mut x) + in2.imm;
       if a + 2 > mem_size(x) as u64 {
         trap(mut x, "out of bounds memory access");
@@ -912,7 +794,7 @@ fn step(mut x: Exe) -> i32 {
     WOp.MemoryGrow => {
       let delta = pop(mut x);
       if x.mem_pages as u64 + delta > MEM_PAGES_MAX as u64 {
-        push(mut x, -1 as i64 as u64);
+        push(mut x, (-1 as i64) as u64);
         return 0;
       }
       let old = x.mem_pages;
@@ -946,7 +828,7 @@ fn step(mut x: Exe) -> i32 {
     WOp.I32LtS => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(a as u32 as i32 < b as u32 as i32));
+      push(mut x, bool2((a as u32) as i32 < (b as u32) as i32));
       return 0;
     },
     WOp.I32LtU => {
@@ -958,7 +840,7 @@ fn step(mut x: Exe) -> i32 {
     WOp.I32GtS => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(a as u32 as i32 > b as u32 as i32));
+      push(mut x, bool2((a as u32) as i32 > (b as u32) as i32));
       return 0;
     },
     WOp.I32GtU => {
@@ -970,7 +852,7 @@ fn step(mut x: Exe) -> i32 {
     WOp.I32LeS => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(a as u32 as i32 <= b as u32 as i32));
+      push(mut x, bool2((a as u32) as i32 <= (b as u32) as i32));
       return 0;
     },
     WOp.I32LeU => {
@@ -982,7 +864,7 @@ fn step(mut x: Exe) -> i32 {
     WOp.I32GeS => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(a as u32 as i32 >= b as u32 as i32));
+      push(mut x, bool2((a as u32) as i32 >= (b as u32) as i32));
       return 0;
     },
     WOp.I32GeU => {
@@ -1076,8 +958,8 @@ fn step(mut x: Exe) -> i32 {
     WOp.I32DivS => {
       let b = pop(mut x);
       let a = pop(mut x);
-      let va = a as u32 as i32;
-      let vb = b as u32 as i32;
+      let va = (a as u32) as i32;
+      let vb = (b as u32) as i32;
       if vb == 0 {
         trap(mut x, "integer divide by zero");
         return 2;
@@ -1092,8 +974,8 @@ fn step(mut x: Exe) -> i32 {
     WOp.I32RemS => {
       let b = pop(mut x);
       let a = pop(mut x);
-      let va = a as u32 as i32;
-      let vb = b as u32 as i32;
+      let va = (a as u32) as i32;
+      let vb = (b as u32) as i32;
       if vb == 0 {
         trap(mut x, "integer divide by zero");
         return 2;
@@ -1152,7 +1034,7 @@ fn step(mut x: Exe) -> i32 {
     WOp.I32ShrS => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, m32((a as u32 as i32 >> (b & 31) as i32) as u64));
+      push(mut x, m32(((a as u32) as i32 >> (b & 31) as i32) as u64));
       return 0;
     },
     WOp.I32ShrU => {
@@ -1190,7 +1072,7 @@ fn step(mut x: Exe) -> i32 {
         push(mut x, a);
         return 0;
       }
-      push(mut x, (a as i64 / b as i64) as u64);
+      push(mut x, (a as i64 / (b as i64)) as u64);
       return 0;
     },
     WOp.I64RemS => {
@@ -1204,7 +1086,7 @@ fn step(mut x: Exe) -> i32 {
         push(mut x, 0);
         return 0;
       }
-      push(mut x, (a as i64 % b as i64) as u64);
+      push(mut x, (a as i64 % (b as i64)) as u64);
       return 0;
     },
     WOp.I64DivU => {
@@ -1266,43 +1148,37 @@ fn step(mut x: Exe) -> i32 {
     WOp.F32Eq => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
-                        == f64_of_f32_bits(m32(b) as u32)));
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32) == f64_of_f32_bits(m32(b) as u32)));
       return 0;
     },
     WOp.F32Ne => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
-                        != f64_of_f32_bits(m32(b) as u32)));
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32) != f64_of_f32_bits(m32(b) as u32)));
       return 0;
     },
     WOp.F32Lt => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
-                        < f64_of_f32_bits(m32(b) as u32)));
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32) < f64_of_f32_bits(m32(b) as u32)));
       return 0;
     },
     WOp.F32Gt => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
-                        > f64_of_f32_bits(m32(b) as u32)));
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32) > f64_of_f32_bits(m32(b) as u32)));
       return 0;
     },
     WOp.F32Le => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
-                        <= f64_of_f32_bits(m32(b) as u32)));
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32) <= f64_of_f32_bits(m32(b) as u32)));
       return 0;
     },
     WOp.F32Ge => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32)
-                        >= f64_of_f32_bits(m32(b) as u32)));
+      push(mut x, bool2(f64_of_f32_bits(m32(a) as u32) >= f64_of_f32_bits(m32(b) as u32)));
       return 0;
     },
     WOp.F64Eq => {
@@ -1344,29 +1220,25 @@ fn step(mut x: Exe) -> i32 {
     WOp.F32Add => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push_f32(mut x, f64_of_f32_bits(m32(a) as u32)
-               + f64_of_f32_bits(m32(b) as u32));
+      push_f32(mut x, f64_of_f32_bits(m32(a) as u32) + f64_of_f32_bits(m32(b) as u32));
       return 0;
     },
     WOp.F32Sub => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push_f32(mut x, f64_of_f32_bits(m32(a) as u32)
-               - f64_of_f32_bits(m32(b) as u32));
+      push_f32(mut x, f64_of_f32_bits(m32(a) as u32) - f64_of_f32_bits(m32(b) as u32));
       return 0;
     },
     WOp.F32Mul => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push_f32(mut x, f64_of_f32_bits(m32(a) as u32)
-               * f64_of_f32_bits(m32(b) as u32));
+      push_f32(mut x, f64_of_f32_bits(m32(a) as u32) * f64_of_f32_bits(m32(b) as u32));
       return 0;
     },
     WOp.F32Div => {
       let b = pop(mut x);
       let a = pop(mut x);
-      push_f32(mut x, f64_of_f32_bits(m32(a) as u32)
-               / f64_of_f32_bits(m32(b) as u32));
+      push_f32(mut x, f64_of_f32_bits(m32(a) as u32) / f64_of_f32_bits(m32(b) as u32));
       return 0;
     },
     WOp.F64Add => {
@@ -1398,28 +1270,20 @@ fn step(mut x: Exe) -> i32 {
       return 0;
     },
     WOp.I64ExtendI32S => {
-      push(mut x, (m32(pop(mut x)) as u32 as i32) as i64 as u64);
+      push(mut x, (((m32(pop(mut x)) as u32) as i32) as i64) as u64);
       return 0;
     },
     WOp.I64ExtendI32U => {
       push(mut x, m32(pop(mut x)));
       return 0;
     },
-    WOp.I32ReinterpretF32 => {
-      // lanes already carry bit patterns: identity
-      return 0;
-    },
-    WOp.I64ReinterpretF64 => {
-      return 0;
-    },
-    WOp.F32ReinterpretI32 => {
-      return 0;
-    },
-    WOp.F64ReinterpretI64 => {
-      return 0;
-    },
+    WOp.I32ReinterpretF32 => { return 0; },
+    // lanes already carry bit patterns: identity
+    WOp.I64ReinterpretF64 => { return 0; },
+    WOp.F32ReinterpretI32 => { return 0; },
+    WOp.F64ReinterpretI64 => { return 0; },
     WOp.F32ConvertSI32 => {
-      let v = pop(mut x) as u32 as i32;
+      let v = (pop(mut x) as u32) as i32;
       push_f32(mut x, v as f64);
       return 0;
     },
@@ -1429,7 +1293,7 @@ fn step(mut x: Exe) -> i32 {
       return 0;
     },
     WOp.F64ConvertSI32 => {
-      let v = pop(mut x) as u32 as i32;
+      let v = (pop(mut x) as u32) as i32;
       push_f64(mut x, v as f64);
       return 0;
     },
@@ -1470,7 +1334,7 @@ fn step(mut x: Exe) -> i32 {
       } else if d <= -2147483648.0 {
         push(mut x, 2147483648);
       } else {
-        push(mut x, m32(d as i32 as i64 as u64));
+        push(mut x, m32(((d as i32) as i64) as u64));
       }
       return 0;
     },
@@ -1483,12 +1347,12 @@ fn step(mut x: Exe) -> i32 {
       }
       if d != d {
         push(mut x, 0);
-      } else if d >= 9223372036854775807.0 {
+      } else if d >= 9223372036854775800.0 {
         push(mut x, 9223372036854775807);
-      } else if d <= -9223372036854775808.0 {
+      } else if d <= -9223372036854775800.0 {
         push(mut x, 9223372036854775808);
       } else {
-        push(mut x, d as i64 as u64);
+        push(mut x, (d as i64) as u64);
       }
       return 0;
     },
@@ -1496,9 +1360,7 @@ fn step(mut x: Exe) -> i32 {
       let v = pop(mut x);
       let count = in2.imm;
       let mut which = count;
-      if v < count {
-        which = v;
-      }
+      if v < count { which = v; }
       if which >= in2.targets.len() as u64 {
         trap(mut x, "br_table without its default");
         return 2;
@@ -1506,9 +1368,7 @@ fn step(mut x: Exe) -> i32 {
       let depth = in2.targets.get(which as i32).get();
       // dispatch through the branch law: same keep/truncate
       // discipline as Br, at the chosen depth
-      if depth >= f.nl {
-        return 1;
-      }
+      if depth >= f.nl { return 1; }
       let li = f.nl - 1 - depth;
       let lab = f.labels.get(li).get();
       let arity = lab.arity;
@@ -1538,14 +1398,10 @@ fn step(mut x: Exe) -> i32 {
   }
   return 0;
 }
-
 fn bool2(b: bool) -> u64 {
-  if b {
-    return 1;
-  }
+  if b { return 1; }
   return 0;
 }
-
 // push a frame for target func idx (import or module fn); the
 // args come off the value stack; 0 = keep going, 2 = terminal
 fn do_call(mut x: Exe, target: i32) -> i32 {
@@ -1566,13 +1422,9 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
     }
     match call_import(mut x, target, lanes) {
       Result.Ok(v) => {
-        if x.exited {
-          return 2;
-        }
+        if x.exited { return 2; }
         let nr = x.m.types.get(tyidx).get().results.len();
-        if nr > 0 {
-          push(mut x, v);
-        }
+        if nr > 0 { push(mut x, v); }
         return 0;
       },
       Result.Err(e) => {
@@ -1609,11 +1461,7 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
     k = k + 1;
   }
   x.top = x.top - np;
-  let frame = Frame { func: target, code: fn2.code, pc: 0,
-                      locals: locals,
-                      labels: Vec[Label] { buf: [], n: 0 },
-                      nl: 0,
-                      base: x.top };
+  let frame = Frame { func: target, code: fn2.code, pc: 0, locals: locals, labels: Vec[Label] { buf: [], n: 0 }, nl: 0, base: x.top };
   if x.nframes < x.frames.len() {
     x.frames.set(x.nframes, frame);
   } else {
@@ -1622,21 +1470,14 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
   x.nframes = x.nframes + 1;
   return 0;
 }
-
 // ---- the run loop -----------------------------------------------------------------------
-
-pub fn wasm_run_trace(m: WModule, export_name: string, args: Vec[u64],
-                      fuel: u64) -> WRun {
+pub fn wasm_run_trace(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> WRun {
   // the debug face: same run, tracing the first steps
   let r = wasm_run(m, export_name, args, fuel);
   return r;
 }
-
-pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
-                fuel: u64) -> WRun {
-  let mut out = WRun { ok: false, results: Vec[u64] { buf: [], n: 0 },
-                   exit_code: -1, overflow: false, steps: 0,
-                   out1: "", out2: "", trap: "" };
+pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> WRun {
+  let mut out = WRun { ok: false, results: Vec[u64] { buf: [], n: 0 }, exit_code: -1, overflow: false, steps: 0, out1: "", out2: "", trap: "" };
   let nimp = m.imports.len();
   let mut target = -1;
   let mut ei = 0;
@@ -1652,55 +1493,25 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
     return out;
   }
   if target < nimp || target - nimp >= m.funcs.len() {
-    out.trap = "wasm: export '" + export_name
-               + "' is not a module function";
+    out.trap = "wasm: export '" + export_name + "' is not a module function";
     return out;
   }
   let fn2 = m.funcs.get(target - nimp).get();
   let ty = m.types.get(fn2.tyidx).get();
   if args.len() > 0 && args.len() != ty.params.len() {
-    out.trap = "wasm: '" + export_name + "' takes "
-               + format("{}", ty.params.len() as i64) + " args, got "
-               + format("{}", args.len() as i64);
+    out.trap = "wasm: '" + export_name + "' takes " + format("{}", ty.params.len() as i64) + " args, got " + format("{}", args.len() as i64);
     return out;
   }
-
-  let mut x = Exe {
-    m: m,
-    mem: make([]u8, 0, 0),
-    mem_pages: m.mem_min,
-    globals: Vec[u64] { buf: [], n: 0 },
-    ftable: Vec[i32] { buf: [], n: 0 },
-    vs: Vec[u64] { buf: [], n: 0 },
-    top: 0,
-    frames: Vec[Frame] { buf: [], n: 0 },
-    nframes: 0,
-    fuel: fuel,
-    trapped: false,
-    trap: "",
-    exit_code: -1,
-    exited: false,
-    cap1: Vec[u8] { buf: [], n: 0 },
-    cap2: Vec[u8] { buf: [], n: 0 },
-    trace: wtrace,
-    tcount: 0,
-    files: Vec[FileEnt] { buf: [], n: 0 },
-  };
-  if x.mem_pages < 0 {
-    x.mem_pages = 0;
-  }
-  if x.mem_pages == 0 {
-    x.mem_pages = 1;
-  }
+  let mut x = Exe { m: m, mem: make([]u8, 0, 0), mem_pages: m.mem_min, globals: Vec[u64] { buf: [], n: 0 }, ftable: Vec[i32] { buf: [], n: 0 }, vs: Vec[u64] { buf: [], n: 0 }, top: 0, frames: Vec[Frame] { buf: [], n: 0 }, nframes: 0, fuel: fuel, trapped: false, trap: "", exit_code: -1, exited: false, cap1: Vec[u8] { buf: [], n: 0 }, cap2: Vec[u8] { buf: [], n: 0 }, trace: wtrace, tcount: 0, files: Vec[FileEnt] { buf: [], n: 0 } };
+  if x.mem_pages < 0 { x.mem_pages = 0; }
+  if x.mem_pages == 0 { x.mem_pages = 1; }
   x.mem = make([]u8, x.mem_pages * PAGE, 0);
   let mut gi = 0;
   while gi < m.globals.len() {
     let g = m.globals.get(gi).get();
     match g.ty {
       ValT.F64 => { x.globals.push(wasm.f64_bits(g.finit)); },
-      ValT.F32 => {
-        x.globals.push(wasm.f32_bits(g.finit as f32) as u64);
-      },
+      ValT.F32 => { x.globals.push(wasm.f32_bits(g.finit as f32) as u64); },
       _ => { x.globals.push(g.init); },
     }
     gi = gi + 1;
@@ -1730,7 +1541,6 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
     }
     di = di + 1;
   }
-
   // the entry frame
   let total = ty.params.len() + fn2.locals.len();
   let mut locals = Vec[u64] { buf: [], n: 0 };
@@ -1744,19 +1554,12 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
     locals.set(k, args.get(k).get());
     k = k + 1;
   }
-  x.frames.push(Frame { func: target, code: fn2.code, pc: 0,
-                        locals: locals,
-                        labels: Vec[Label] { buf: [], n: 0 },
-                        nl: 0,
-                        base: 0 });
+  x.frames.push(Frame { func: target, code: fn2.code, pc: 0, locals: locals, labels: Vec[Label] { buf: [], n: 0 }, nl: 0, base: 0 });
   x.nframes = 1;
   let fuel0 = fuel;
-
   while x.nframes > 0 {
     let r = step(mut x);
-    if r == 2 {
-      break;
-    }
+    if r == 2 { break; }
     if r == 1 {
       // function return: move the results down to the caller
       let done = x.frames.get(x.nframes - 1).get();
@@ -1792,9 +1595,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64],
   out.out2 = str_from_bytes(x.cap2.items(), x.cap2.len());
   if x.exited {
     out.exit_code = x.exit_code;
-    if x.exit_code == 101 {
-      out.overflow = true;
-    }
+    if x.exit_code == 101 { out.overflow = true; }
     out.ok = true;
     return out;
   }

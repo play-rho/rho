@@ -4,7 +4,6 @@
 // reverse bind order, the defect-70 locals floor), and the binding
 // table (lookup/rebind/materialize). Called by every lowering layer;
 // calls nothing above itself.
-
 use model.Val;
 use model.IrTy;
 use model.BinKind;
@@ -71,9 +70,7 @@ use parse.Param;
 use parse.VariantDef;
 use parse.Field;
 use std.collections.Vec;
-
 // ---- the lowering state ------------------------------------------------------------------
-
 pub struct Bind {
   // "" marks a blanked (dead) slot — the checker's pop idiom
   name: string,
@@ -86,7 +83,6 @@ pub struct Bind {
   // borrow)
   borrow: bool,
 }
-
 pub struct LoopCtx {
   header: u32,
   exit: u32,
@@ -106,7 +102,6 @@ pub struct LoopCtx {
   // post-loop `unreachable`; the definite-exit law's loop arm)
   nbreaks: i32,
 }
-
 // one lexical scope: the binds floor plus the pending defers. The
 // owned slots derive from the live binds at death (reverse
 // order); defers run LIFO before the releases (boot's law)
@@ -119,7 +114,6 @@ pub struct LScope {
   lfloor: i32,
   defers: Vec[Node],
 }
-
 // one captured outer binding as the closure body sees it: the
 // box slot it loads from (the byte offset from the box base,
 // header included) and the value's type
@@ -128,7 +122,6 @@ pub struct CapEnt {
   ty: Ty,
   off: u32,
 }
-
 pub struct Lower {
   ck: Ck,
   f: IrFunc,
@@ -162,8 +155,6 @@ pub struct Lower {
   // the per-fn closure counter (names ride it: f$cl0, f$cl1...)
   nclos: i32,
 }
-
-
 // ---- scopes: the counting law's death side ------------------------------------------------
 //
 // Every rc-typed expression value owns exactly one count (a path
@@ -173,12 +164,9 @@ pub struct Lower {
 // the defers LIFO, then releases the scope's owned slots in
 // reverse bind order (boot's emit_cleanup order); return/break/
 // continue unwind the scopes they cross.
-
 pub fn push_scope(mut lw: Lower) -> i32 {
   let idx = lw.nscopes;
-  let sc = LScope { floor: lw.binds.len() as i32,
-                    lfloor: lw.ck.locals.len() as i32,
-                    defers: Vec[Node] { buf: [], n: 0 } };
+  let sc = LScope { floor: lw.binds.len() as i32, lfloor: lw.ck.locals.len() as i32, defers: Vec[Node] { buf: [], n: 0 } };
   if idx < lw.scopes.len() as i32 {
     lw.scopes.set(idx, sc);
   } else {
@@ -188,8 +176,6 @@ pub fn push_scope(mut lw: Lower) -> i32 {
   lw.floor = sc.floor;
   return idx;
 }
-
-
 // blank ck.locals from the scope's lockstep floor (defect 70's
 // law: both tables die with the scope)
 pub fn blank_locals_from(mut lw: Lower, lfloor: i32) {
@@ -199,7 +185,6 @@ pub fn blank_locals_from(mut lw: Lower, lfloor: i32) {
     j = j + 1;
   }
 }
-
 pub fn restore_floor(mut lw: Lower) {
   if lw.nscopes > 0 {
     lw.floor = lw.scopes.get(lw.nscopes - 1).get().floor;
@@ -207,20 +192,16 @@ pub fn restore_floor(mut lw: Lower) {
     lw.floor = 0;
   }
 }
-
 // the innermost live binding for a name (blanked slots never match)
 pub fn lookup_bind(lw: Lower, name: string) -> Option[Bind] {
   let mut i = lw.binds.len() - 1;
   while i >= 0 {
     let b = lw.binds.get(i).get();
-    if b.name == name {
-      return Option.Some(b);
-    }
+    if b.name == name { return Option.Some(b); }
     i = i - 1;
   }
   return Option.None;
 }
-
 // rebind: replace the innermost live binding's register (an
 // assignment); the binding's type is unchanged
 pub fn rebind(mut lw: Lower, name: string, reg: u32) {
@@ -233,7 +214,6 @@ pub fn rebind(mut lw: Lower, name: string, reg: u32) {
     i = i - 1;
   }
 }
-
 // materialize a value into a register (binds and block args need
 // registers; immediates ride a Const instruction)
 pub fn materialize(mut lw: Lower, v: Val, t: IrTy) -> u32 {
@@ -253,8 +233,6 @@ pub fn materialize(mut lw: Lower, v: Val, t: IrTy) -> u32 {
   }
   return 0;
 }
-
-
 pub fn lanes00() -> Vec[u32] {
   let mut ls2 = Vec[u32] { buf: [], n: 0 };
   ls2.push(0);

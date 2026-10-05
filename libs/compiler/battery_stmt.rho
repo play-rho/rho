@@ -76,198 +76,48 @@ use check.ModSyms;
 use check.Sem;
 use check.TypeSym;
 use std.collections.Vec;
-
 // ---- the B2.2/B2.3 battery (H1.4 — statements, expressions, patterns, stamps) ----------
-
 test "the precedence ladder parses level by level" {
   let d = driver.dump_ast("t.rho", "fn f() -> i32 { return 1 + 2 * 3; }");
-  let want = "file t.rho\n"
-    + "  fn f [] () -> i32\n"
-    + "    block\n"
-    + "      return\n"
-    + "        binary +\n"
-    + "          int 1\n"
-    + "          binary *\n"
-    + "            int 2\n"
-    + "            int 3\n";
+  let want = "file t.rho\n" + "  fn f [] () -> i32\n" + "    block\n" + "      return\n" + "        binary +\n" + "          int 1\n" + "          binary *\n" + "            int 2\n" + "            int 3\n";
   assert(d == want);
   let d2 = driver.dump_ast("t.rho", "fn f(x: i32) -> i32 { return -x as u8 as i64; }");
-  let want2 = "file t.rho\n"
-    + "  fn f [] (x: i32) -> i32\n"
-    + "    block\n"
-    + "      return\n"
-    + "        as i64\n"
-    + "          as u8\n"
-    + "            unary -\n"
-    + "              path x\n";
+  let want2 = "file t.rho\n" + "  fn f [] (x: i32) -> i32\n" + "    block\n" + "      return\n" + "        as i64\n" + "          as u8\n" + "            unary -\n" + "              path x\n";
   assert(d2 == want2);
   let d3 = driver.dump_ast("t.rho", "fn f() -> bool { return !(1 << 2 >= 3) != true; }");
-  let want3 = "file t.rho\n"
-    + "  fn f [] () -> bool\n"
-    + "    block\n"
-    + "      return\n"
-    + "        binary !=\n"
-    + "          unary !\n"
-    + "            binary >=\n"
-    + "              binary <<\n"
-    + "                int 1\n"
-    + "                int 2\n"
-    + "              int 3\n"
-    + "          bool true\n";
+  let want3 = "file t.rho\n" + "  fn f [] () -> bool\n" + "    block\n" + "      return\n" + "        binary !=\n" + "          unary !\n" + "            binary >=\n" + "              binary <<\n" + "                int 1\n" + "                int 2\n" + "              int 3\n" + "          bool true\n";
   assert(d3 == want3);
 }
 test "blocks parse statements and tail expressions (full)" {
   let d = driver.dump_ast("t.rho", "fn f() -> i32 { let x = 1; x + 1 }");
-  let want = "file t.rho\n"
-    + "  fn f [] () -> i32\n"
-    + "    block\n"
-    + "      let x : _\n"
-    + "        int 1\n"
-    + "      tail\n"
-    + "        binary +\n"
-    + "          path x\n"
-    + "          int 1\n";
+  let want = "file t.rho\n" + "  fn f [] () -> i32\n" + "    block\n" + "      let x : _\n" + "        int 1\n" + "      tail\n" + "        binary +\n" + "          path x\n" + "          int 1\n";
   assert(d == want);
   let d2 = driver.dump_ast("t.rho", "fn f() { g(); }");
-  let want2 = "file t.rho\n"
-    + "  fn f [] ()\n"
-    + "    block\n"
-    + "      expr;\n"
-    + "        call\n"
-    + "          path g\n";
+  let want2 = "file t.rho\n" + "  fn f [] ()\n" + "    block\n" + "      expr;\n" + "        call\n" + "          path g\n";
   assert(d2 == want2);
   let d3 = driver.dump_ast("t.rho", "fn f() -> i32 { let x = { 1 + 2 }; return x; }");
-  let want3 = "file t.rho\n"
-    + "  fn f [] () -> i32\n"
-    + "    block\n"
-    + "      let x : _\n"
-    + "        block\n"
-    + "          tail\n"
-    + "            binary +\n"
-    + "              int 1\n"
-    + "              int 2\n"
-    + "      return\n"
-    + "        path x\n";
+  let want3 = "file t.rho\n" + "  fn f [] () -> i32\n" + "    block\n" + "      let x : _\n" + "        block\n" + "          tail\n" + "            binary +\n" + "              int 1\n" + "              int 2\n" + "      return\n" + "        path x\n";
   assert(d3 == want3);
 }
 test "if chains, match arms, loops, labels, and defer parse" {
   let d = driver.dump_ast("t.rho", "fn f(n: i32) -> i32 {\n  if n == 0 { return 1; } else if n < 0 { return 2; } else { n }\n}");
-  let want = "file t.rho\n"
-    + "  fn f [] (n: i32) -> i32\n"
-    + "    block\n"
-    + "      tail\n"
-    + "        if\n"
-    + "          binary ==\n"
-    + "            path n\n"
-    + "            int 0\n"
-    + "          block\n"
-    + "            return\n"
-    + "              int 1\n"
-    + "          if\n"
-    + "            binary <\n"
-    + "              path n\n"
-    + "              int 0\n"
-    + "            block\n"
-    + "              return\n"
-    + "                int 2\n"
-    + "            block\n"
-    + "              tail\n"
-    + "                path n\n";
+  let want = "file t.rho\n" + "  fn f [] (n: i32) -> i32\n" + "    block\n" + "      tail\n" + "        if\n" + "          binary ==\n" + "            path n\n" + "            int 0\n" + "          block\n" + "            return\n" + "              int 1\n" + "          if\n" + "            binary <\n" + "              path n\n" + "              int 0\n" + "            block\n" + "              return\n" + "                int 2\n" + "            block\n" + "              tail\n" + "                path n\n";
   assert(d == want);
   let d2 = driver.dump_ast("t.rho", "fn f(x: Option[i32]) -> i32 {\n  return match x { Some(v) => v, None => 0, };\n}");
-  let want2 = "file t.rho\n"
-    + "  fn f [] (x: Option[i32]) -> i32\n"
-    + "    block\n"
-    + "      return\n"
-    + "        match\n"
-    + "          path x\n"
-    + "          arm\n"
-    + "            pat-variant Some form=1\n"
-    + "              pat-bind v\n"
-    + "            body\n"
-    + "              path v\n"
-    + "          arm\n"
-    + "            pat-bind None\n"
-    + "            body\n"
-    + "              int 0\n";
+  let want2 = "file t.rho\n" + "  fn f [] (x: Option[i32]) -> i32\n" + "    block\n" + "      return\n" + "        match\n" + "          path x\n" + "          arm\n" + "            pat-variant Some form=1\n" + "              pat-bind v\n" + "            body\n" + "              path v\n" + "          arm\n" + "            pat-bind None\n" + "            body\n" + "              int 0\n";
   assert(d2 == want2);
   let d3 = driver.dump_ast("t.rho", "fn f() {\n  outer: loop {\n    while true { continue outer; }\n    break outer;\n  }\n  defer cleanup();\n}");
-  let want3 = "file t.rho\n"
-    + "  fn f [] ()\n"
-    + "    block\n"
-    + "      loop label\n"
-    + "        block\n"
-    + "          while\n"
-    + "            bool true\n"
-    + "            block\n"
-    + "              continue outer\n"
-    + "          break outer\n"
-    + "      defer\n"
-    + "        call\n"
-    + "          path cleanup\n";
+  let want3 = "file t.rho\n" + "  fn f [] ()\n" + "    block\n" + "      loop label\n" + "        block\n" + "          while\n" + "            bool true\n" + "            block\n" + "              continue outer\n" + "          break outer\n" + "      defer\n" + "        call\n" + "          path cleanup\n";
   assert(d3 == want3);
 }
 test "the full pattern grammar parses" {
   let d = driver.dump_ast("t.rho", "fn f(s: Shape) -> i32 {\n  return match s {\n    Shape.Unit | _ if g => 0,\n    Shape.Circle(r) => r as i32,\n    Rect { w, h } => w,\n    Pt { x: 1, y: b } => b,\n  };\n}");
-  let want = "file t.rho\n"
-    + "  fn f [] (s: Shape) -> i32\n"
-    + "    block\n"
-    + "      return\n"
-    + "        match\n"
-    + "          path s\n"
-    + "          arm\n"
-    + "            pat-or\n"
-    + "              pat-variant Shape.Unit form=0\n"
-    + "              pat-wild\n"
-    + "            guard\n"
-    + "              path g\n"
-    + "            body\n"
-    + "              int 0\n"
-    + "          arm\n"
-    + "            pat-variant Shape.Circle form=1\n"
-    + "              pat-bind r\n"
-    + "            body\n"
-    + "              as i32\n"
-    + "                path r\n"
-    + "          arm\n"
-    + "            pat-variant Rect form=2 :w :h\n"
-    + "            body\n"
-    + "              path w\n"
-    + "          arm\n"
-    + "            pat-struct Pt\n"
-    + "              field x\n"
-    + "                pat-lit\n"
-    + "                  int 1\n"
-    + "              field y\n"
-    + "                pat-bind b\n"
-    + "            body\n"
-    + "              path b\n";
+  let want = "file t.rho\n" + "  fn f [] (s: Shape) -> i32\n" + "    block\n" + "      return\n" + "        match\n" + "          path s\n" + "          arm\n" + "            pat-or\n" + "              pat-variant Shape.Unit form=0\n" + "              pat-wild\n" + "            guard\n" + "              path g\n" + "            body\n" + "              int 0\n" + "          arm\n" + "            pat-variant Shape.Circle form=1\n" + "              pat-bind r\n" + "            body\n" + "              as i32\n" + "                path r\n" + "          arm\n" + "            pat-variant Rect form=2 :w :h\n" + "            body\n" + "              path w\n" + "          arm\n" + "            pat-struct Pt\n" + "              field x\n" + "                pat-lit\n" + "                  int 1\n" + "              field y\n" + "                pat-bind b\n" + "            body\n" + "              path b\n";
   assert(d == want);
 }
 test "the aggregate expressions parse" {
   let d = driver.dump_ast("t.rho", "fn f(p: Pt, s: string, w: []u8) {\n  let a = p.x;\n  let b = s[0];\n  let c = s[1..];\n  let d = s[..2];\n  let e = w[i?];\n  let g = Pt { x: 1, y: 2, };\n  let h = Pair[i32, string] { a: 1, b: \"s\", };\n  let k = make([]i32, n);\n  let m = make([]Pt, n, p);\n  let q = [1, 2, 3];\n  let v = weak.from(p);\n  let z = fn(x: i32) -> i32 { x };\n  let u = fn() { };\n  x += 1;\n  p.y <<= 2;\n  w[0] = 3;\n  panic(\"boom\");\n  Shape.Circle(1.0);\n  Rect(w: 1, h: 2);\n}");
-  let want = "file t.rho\n"
-    + "  fn f [] (p: Pt s: string w: []u8)\n"
-    + "    block\n"
-    + "      let a : _\n        field x\n          path p\n"
-    + "      let b : _\n        index\n          path s\n          int 0\n"
-    + "      let c : _\n        slice\n          path s\n          int 1\n          hi-open\n"
-    + "      let d : _\n        slice\n          path s\n          lo-open\n          int 2\n"
-    + "      let e : _\n        index\n          path w\n          q\n            path i\n"
-    + "      let g : _\n        struct-lit Pt\n          field x\n            int 1\n          field y\n            int 2\n"
-    + "      let h : _\n        struct-lit Pair [i32, string]\n          field a\n            int 1\n          field b\n            string \"s\"\n"
-    + "      let k : _\n        make []i32\n          path n\n"
-    + "      let m : _\n        make []Pt\n          path n\n          path p\n"
-    + "      let q : _\n        slice-lit\n          int 1\n          int 2\n          int 3\n"
-    + "      let v : _\n        weak.from\n          path p\n"
-    + "      let z : _\n        closure (x: i32) -> i32\n          block\n            tail\n              path x\n"
-    + "      let u : _\n        closure ()\n          block\n"
-    + "      assign +=\n        path x\n        int 1\n"
-    + "      assign <<=\n        field y\n          path p\n        int 2\n"
-    + "      assign =\n        index\n          path w\n          int 0\n        int 3\n"
-    + "      expr;\n        panic\n          string \"boom\"\n"
-    + "      expr;\n        method Circle\n          path Shape\n          arg\n            float 1\n"
-    + "      expr;\n        call\n          path Rect\n          arg w=\n            int 1\n          arg h=\n            int 2\n";
+  let want = "file t.rho\n" + "  fn f [] (p: Pt s: string w: []u8)\n" + "    block\n" + "      let a : _\n        field x\n          path p\n" + "      let b : _\n        index\n          path s\n          int 0\n" + "      let c : _\n        slice\n          path s\n          int 1\n          hi-open\n" + "      let d : _\n        slice\n          path s\n          lo-open\n          int 2\n" + "      let e : _\n        index\n          path w\n          q\n            path i\n" + "      let g : _\n        struct-lit Pt\n          field x\n            int 1\n          field y\n            int 2\n" + "      let h : _\n        struct-lit Pair [i32, string]\n          field a\n            int 1\n          field b\n            string \"s\"\n" + "      let k : _\n        make []i32\n          path n\n" + "      let m : _\n        make []Pt\n          path n\n          path p\n" + "      let q : _\n        slice-lit\n          int 1\n          int 2\n          int 3\n" + "      let v : _\n        weak.from\n          path p\n" + "      let z : _\n        closure (x: i32) -> i32\n          block\n            tail\n              path x\n" + "      let u : _\n        closure ()\n          block\n" + "      assign +=\n        path x\n        int 1\n" + "      assign <<=\n        field y\n          path p\n        int 2\n" + "      assign =\n        index\n          path w\n          int 0\n        int 3\n" + "      expr;\n        panic\n          string \"boom\"\n" + "      expr;\n        method Circle\n          path Shape\n          arg\n            float 1\n" + "      expr;\n        call\n          path Rect\n          arg w=\n            int 1\n          arg h=\n            int 2\n";
   assert(d == want);
 }
 test "every compound assignment parses" {
@@ -329,9 +179,7 @@ test "the B2.2 error battery is named" {
   }
   match parse.parse_file("fn f() { bad: x = 1; }") {
     Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => {
-      assert(e == "a label may only prefix 'while' or 'loop' (or a struct literal in the condition above must be parenthesized)");
-    },
+    Result.Err(e) => { assert(e == "a label may only prefix 'while' or 'loop' (or a struct literal in the condition above must be parenthesized)"); },
   }
   match parse.parse_file("fn f(x: i32) { let y: = x; }") {
     Result.Ok(pf) => { assert(false); },
@@ -346,43 +194,33 @@ test "the B2.2 error battery is named" {
     Result.Err(e) => { assert(e == "expected an expression, found ';'"); },
   }
 }
-
 // ---- H1.5: normalization + the module loader -------------------------------------------
 //
 // The loader fixtures live in tests/self/modfix/ (static trees,
 // committed): the blocks load them relative to the repo root —
 // run the white-box battery from there (the gate does).
-
 pub fn str_contains(hay: string, needle: string) -> bool {
   return str_index(hay, needle) >= 0;
 }
-
 // first occurrence of needle in hay, -1 when absent (B1's order pin
 // needs positions, not just membership)
 pub fn str_index(hay: string, needle: string) -> i32 {
   let n = len(hay) as i32;
   let m = len(needle) as i32;
-  if m == 0 {
-    return 0;
-  }
+  if m == 0 { return 0; }
   let mut i = 0;
   while i + m <= n {
     let mut j = 0;
     let mut same = true;
     while j < m {
-      if hay[i + j] != needle[j] {
-        same = false;
-      }
+      if hay[i + j] != needle[j] { same = false; }
       j = j + 1;
     }
-    if same {
-      return i;
-    }
+    if same { return i; }
     i = i + 1;
   }
   return -1;
 }
-
 test "normalize rewrites CRLF and validates UTF-8" {
   match lex.normalize("ab\r\ncd") {
     Result.Ok(t) => { assert(t == "ab\ncd"); },
@@ -404,12 +242,11 @@ test "normalize rewrites CRLF and validates UTF-8" {
     Result.Ok(t) => { assert(false); },
     Result.Err(e) => { assert(str_contains(e, "not valid UTF-8 (byte offset 0)")); },
   }
-  match lex.normalize("caf\xc3\xa9 \xe0\x80\x80") {
+  match lex.normalize("café \xe0\x80\x80") {
     Result.Ok(t) => { assert(false); },
     Result.Err(e) => { assert(str_contains(e, "byte offset 6")); },
   }
 }
-
 test "the module loader binds modules and items" {
   match modsys.load("tests/self/modfix/mvi/main.rho") {
     Result.Ok(g) => {
@@ -435,7 +272,6 @@ test "the module loader binds modules and items" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "the user's directory shadows the entry's" {
   // sub/main.rho's `use util` resolves against ITS directory first
   // (sub/util.rho), not the entry base's util.rho
@@ -453,7 +289,6 @@ test "the user's directory shadows the entry's" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "facades own packages; interiors stay private" {
   match modsys.load("tests/self/modfix/pkg/main.rho") {
     Result.Ok(g) => {
@@ -484,7 +319,6 @@ test "facades own packages; interiors stay private" {
     Result.Err(e) => { assert(str_contains(e, "unresolved use")); },
   }
 }
-
 test "subpackages bind, their interiors stay closed" {
   match modsys.load("tests/self/modfix/subpkg/main.rho") {
     Result.Ok(g) => {
@@ -500,7 +334,6 @@ test "subpackages bind, their interiors stay closed" {
     Result.Err(e) => { assert(str_contains(e, "package-private")); },
   }
 }
-
 test "pub use re-exports in its four forms" {
   match modsys.load("tests/self/modfix/pubuse/main.rho") {
     Result.Ok(g) => {
@@ -521,7 +354,6 @@ test "pub use re-exports in its four forms" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "ambiguity names both matching paths" {
   match modsys.load("tests/self/modfix/amb/main.rho") {
     Result.Ok(g) => { assert(false); },
@@ -532,23 +364,18 @@ test "ambiguity names both matching paths" {
     },
   }
 }
-
 test "main exists only in the root module" {
   match modsys.load("tests/self/modfix/mainlaw/main.rho") {
     Result.Ok(g) => { assert(false); },
-    Result.Err(e) => {
-      assert(str_contains(e, "'main' exists only in the root module"));
-    },
+    Result.Err(e) => { assert(str_contains(e, "'main' exists only in the root module")); },
   }
 }
-
 test "module cycles refuse by name" {
   match modsys.load("tests/self/modfix/cyc/main.rho") {
     Result.Ok(g) => { assert(false); },
     Result.Err(e) => { assert(str_contains(e, "module cycle")); },
   }
 }
-
 test "std is reserved for the std base" {
   match modsys.load("tests/self/modfix/stdres/main.rho") {
     Result.Ok(g) => {
@@ -556,9 +383,7 @@ test "std is reserved for the std base" {
       let mut i = 0;
       while i < g.root.closure.len() {
         let p = g.root.closure.get(i).get().path;
-        if str_contains(p, "/std/io/") {
-          io_landed = true;
-        }
+        if str_contains(p, "/std/io/") { io_landed = true; }
         i = i + 1;
       }
       assert(io_landed);
@@ -567,12 +392,9 @@ test "std is reserved for the std base" {
   }
   match modsys.load("tests/self/modfix/stdres2/main.rho") {
     Result.Ok(g) => { assert(false); },
-    Result.Err(e) => {
-      assert(str_contains(e, "nothing outside the reserved std/"));
-    },
+    Result.Err(e) => { assert(str_contains(e, "nothing outside the reserved std/")); },
   }
 }
-
 test "the use closure is transitive" {
   match modsys.load("tests/self/modfix/closure/main.rho") {
     Result.Ok(g) => {
@@ -595,22 +417,18 @@ test "the use closure is transitive" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 // ---- H1.6: the symbol layer (B4.1) -----------------------------------------------------
-
 pub fn load_check(path: string) -> Result[Ck, string] {
   match modsys.load(path) {
     Result.Ok(g) => { return check.check_graph(g); },
     Result.Err(e) => { return Result.Err(e); },
   }
 }
-
 pub fn vec1(a: string) -> Vec[string] {
   let mut v = Vec[string] { buf: [], n: 0 };
   v.push(a);
   return v;
 }
-
 test "the prelude installs and its types resolve from user modules" {
   match load_check("tests/self/modfix/mvi/main.rho") {
     Result.Ok(ck) => {
@@ -628,14 +446,12 @@ test "the prelude installs and its types resolve from user modules" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "duplicate types refuse by name" {
   match modsys.load("tests/self/checkfix/dup/main.rho") {
     Result.Ok(g) => { assert(false); },
     Result.Err(e) => { assert(str_contains(e, "'S' is declared twice")); },
   }
 }
-
 test "method candidates: native methods, not free fns" {
   match load_check("tests/self/checkfix/meth/main.rho") {
     Result.Ok(ck) => {
@@ -650,7 +466,6 @@ test "method candidates: native methods, not free fns" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "extension methods participate only through the use closure" {
   match load_check("tests/self/checkfix/ext/main.rho") {
     Result.Ok(ck) => {
@@ -667,7 +482,6 @@ test "extension methods participate only through the use closure" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "the resolution ladder: items, root consts, prelude" {
   match load_check("tests/self/checkfix/ladder/main.rho") {
     Result.Ok(ck) => {
@@ -696,7 +510,6 @@ test "the resolution ladder: items, root consts, prelude" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "overloads share a name as one candidate set" {
   match load_check("tests/self/checkfix/ovl/main.rho") {
     Result.Ok(ck) => {
@@ -715,12 +528,10 @@ test "overloads share a name as one candidate set" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 // ---- H1.7 slice 1: literals, the same-type law, the as matrix ---------------------------
-
 test "consumer-typed literals fit their annotation" {
   match check.check_src("fn main() { let a: i8 = 100; let b: i8 = -128; let c: u8 = 255; let d = 5; let e = 1.5; let f: f32 = 1.5; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn main() { let a: i8 = 200; return; }") {
@@ -740,7 +551,6 @@ test "consumer-typed literals fit their annotation" {
     Result.Err(e) => { assert(str_contains(e, "out of range for 'f32'")); },
   }
 }
-
 test "operators need both sides the same type" {
   match check.check_src("fn main() { let x = 1 + 2.5; return; }") {
     Result.Ok(ck) => { assert(false); },
@@ -751,14 +561,13 @@ test "operators need both sides the same type" {
   }
   // the literal adapts to the determined other side (consumer law)
   match check.check_src("fn main() { let x: i64 = 1; let y = x + 1; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "the as conversion matrix" {
   match check.check_src("fn main() { let a = 1 as f64; let b = 1.5 as i32; let c = 7 as u8; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn main() { let a = \"s\" as i32; return; }") {
@@ -770,12 +579,10 @@ test "the as conversion matrix" {
     Result.Err(e) => { assert(str_contains(e, "'as' cannot convert")); },
   }
 }
-
 // ---- H1.7 slice 2: the §17 value laws, calls, methods, fields ---------------------------
-
 test "blocks carry values; arms unify; bodies return or diverge" {
   match check.check_src("fn f() -> i32 { { 1 } }\nfn g() -> i32 { let x = 1; x + 1 }\nfn h(c: bool) -> i32 { if c { 1 } else { panic(\"no\") } }\nfn main() { return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn h(c: bool) -> i32 { if c { 1 } else { \"s\" } }\nfn main() { return; }") {
@@ -787,7 +594,7 @@ test "blocks carry values; arms unify; bodies return or diverge" {
     Result.Err(e) => { assert(str_contains(e, "must return 'i32'")); },
   }
   match check.check_src("fn f() -> i32 { loop { return 5; } }\nfn main() { return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn u() { return; }\nfn main() { let x = u(); return; }") {
@@ -795,10 +602,9 @@ test "blocks carry values; arms unify; bodies return or diverge" {
     Result.Err(e) => { assert(str_contains(e, "unit cannot be bound")); },
   }
 }
-
 test "calls resolve overloads exactly and uniquely" {
   match check.check_src("fn f(x: i32) -> i32 { return x; }\nfn f(x: string) -> string { return x; }\nfn main() { let a = f(1); let b = f(\"s\"); return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn f(x: i32) -> i32 { return x; }\nfn main() { let a = f(true); return; }") {
@@ -806,10 +612,9 @@ test "calls resolve overloads exactly and uniquely" {
     Result.Err(e) => { assert(str_contains(e, "no overload of 'f' matches")); },
   }
 }
-
 test "methods and fields type through struct references" {
   match check.check_src("struct Pt { x: i32, y: i32 }\nfn Pt.get(self) -> i32 { return self.x; }\nfn Pt.sum(self, z: i32) -> i32 { return self.x + self.y + z; }\nfn main() { let p = Pt { x: 1, y: 2 }; let a = p.get(); let b = p.sum(3); let c = p.x + p.y; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; let c = p.z; return; }") {
@@ -821,12 +626,10 @@ test "methods and fields type through struct references" {
     Result.Err(e) => { assert(str_contains(e, "no method 'zap'")); },
   }
 }
-
 // ---- H1.7 slice 3: the Eq law, variant ctors, make, the ? channel ----------------------
-
 test "the eq law: defaults, never-comparable slots, ordering" {
   match check.check_src("struct Pt { x: i32, y: i32 }\nfn main() { let a = Pt { x: 1, y: 2 }; let b = Pt { x: 1, y: 2 }; if a == b { return; } return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("struct Bad { s: []i32 }\nfn main() { let a = Bad { s: [1] }; if a == a { return; } return; }") {
@@ -854,7 +657,6 @@ test "the eq law: defaults, never-comparable slots, ordering" {
     Result.Err(e) => { assert(str_contains(e, "never-comparable payload")); },
   }
 }
-
 test "the hash law refuses the never-hashable kinds" {
   match check.check_src("fn f(s: []i32) { let h = s.hash(); return; }\nfn main() { return; }") {
     Result.Ok(ck) => { assert(false); },
@@ -877,10 +679,9 @@ test "the hash law refuses the never-hashable kinds" {
     Result.Err(e) => { assert(str_contains(e, "never-hashable slot")); },
   }
 }
-
 test "variant constructors type their payloads" {
   match check.check_src("enum E { A, B(i32), C { x: u32 } }\nfn main() { let a = E.A; let c = E.B(5); let d = E.C(x: 7); return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("enum E { B(i32) }\nfn main() { let c = E.B(1, 2); return; }") {
@@ -904,10 +705,9 @@ test "variant constructors type their payloads" {
     Result.Err(e) => { assert(str_contains(e, "needs an explicit instance")); },
   }
 }
-
 test "make, the ? channel, labels, and unknown types refuse by name" {
   match check.check_src("struct P { a: u32 }\nfn main() { let s = \"ab\"; let c = s[0]; let t = s[0..1]; let v = [1, 2, 3]; let m = make([]i32, 4); let n = make([]P, 4, P { a: 1 }); let p = P { a: 1 }; let w = weak.from(p); return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("struct P { a: u32 }\nfn main() { let m = make([]P, 4); return; }") {
@@ -927,12 +727,10 @@ test "make, the ? channel, labels, and unknown types refuse by name" {
     Result.Err(e) => { assert(str_contains(e, "unknown type 'Wat'")); },
   }
 }
-
 // ---- H1.8 slice 1: match, patterns, binders, exhaustiveness -----------------------------
-
 test "patterns bind at the scrutinee's type; nested shadowing is legal" {
   match check.check_src("enum E { A, B(i32) }\nfn main() { let x = 1; { let x = \"s\"; }; let e = E.B(5); let r = match e { E.B(v) => v, E.A => 0, }; let r2 = r + 1; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn main() { let x = 1; let x = 2; return; }") {
@@ -948,15 +746,15 @@ test "patterns bind at the scrutinee's type; nested shadowing is legal" {
     Result.Err(e) => { assert(str_contains(e, "variant 'B' uncovered")); },
   }
   match check.check_src("fn main() { let n = 5; let r = match n { _ => 0, }; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A | E.B => 1, }; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("struct Pt { x: i32, y: i32 }\nfn main() { let p = Pt { x: 1, y: 2 }; let r = match p { Pt { x: a, y: b } => a + b, _ => 0, }; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A => 1, E.B => \"s\", }; return; }") {
@@ -964,12 +762,10 @@ test "patterns bind at the scrutinee's type; nested shadowing is legal" {
     Result.Err(e) => { assert(str_contains(e, "arms must unify")); },
   }
 }
-
 // ---- H1.8 slice 2: the mut view law, marker pairing, captures --------------------------
-
 test "stores go through mut handles" {
   match check.check_src("struct Pt { x: i32 }\nfn Pt.set(mut self, v: i32) { self.x = v; return; }\nfn app(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut p = Pt { x: 1 }; p.x = 2; p.set(3); let mut v = [1, 2]; v[1] = 9; let mut q = p; q = p; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; p.x = 2; return; }") {
@@ -993,10 +789,9 @@ test "stores go through mut handles" {
     Result.Err(e) => { assert(str_contains(e, "handle owner")); },
   }
 }
-
 test "mut argument markers pair with mut params" {
   match check.check_src("struct Pt { x: i32 }\nfn Pt.set(mut self, v: i32) { self.x = v; return; }\nfn take(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut p = Pt { x: 1 }; p.set(2); let mut v = [1]; take(mut v); return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn take(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut v = [1]; take(v); return; }") {
@@ -1008,10 +803,9 @@ test "mut argument markers pair with mut params" {
     Result.Err(e) => { assert(str_contains(e, "no overload of 'take' matches")); },
   }
 }
-
 test "closures capture anything but mut values" {
   match check.check_src("struct Pt { x: i32 }\nfn main() { let a = 1; let s = \"txt\"; let mut p = Pt { x: 1 }; let f = fn() -> i32 { p.x }; let g = fn() -> i32 { a }; let h = fn() -> string { s }; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn main() { let mut n = 1; let f = fn() -> i32 { n }; return; }") {
@@ -1019,10 +813,9 @@ test "closures capture anything but mut values" {
     Result.Err(e) => { assert(str_contains(e, "cannot capture the mut value binding")); },
   }
 }
-
 test "exhaustiveness messages name what is missing" {
   match check.check_src("enum E { A, B(i32), C { x: u32 } }\nstruct Pt { x: i32, s: string }\nfn f(e: E, p: Pt, n: i32, b: bool) -> i32 { let a = match e { E.A => 0, E.B(v) => v, E.C { x } => x as i32, }; let b2 = match b { true => 1, false => 0, }; let c = match n { 0 => a, _ => b2, }; let d = match p { _ => c, }; return d; }\nfn g(p: Pt) -> i32 { return match p { Pt { x: x, s: _ } => x, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("enum E { A, B }\nfn f(e: E) -> i32 { return match e { E.A => 0, }; }\nfn main() { return; }") {
@@ -1034,7 +827,7 @@ test "exhaustiveness messages name what is missing" {
     Result.Err(e) => { assert(str_contains(e, "needs a '_' arm")); },
   }
   match check.check_src("fn f(n: i32) -> i32 { return match n { _ if n > 0 => 0, _ => 1, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("fn f(b: bool) -> i32 { return match b { true => 0, }; }\nfn main() { return; }") {
@@ -1050,12 +843,10 @@ test "exhaustiveness messages name what is missing" {
     Result.Err(e) => { assert(str_contains(e, "same names")); },
   }
 }
-
 // ---- H1.9: satisfaction, operator laws, generics ----------------------------------------
-
 test "satisfaction is the impl block" {
   match check.check_src("trait Speak {\n  fn word(self) -> string,\n  fn loud(self) -> string { return self.word(); },\n}\nstruct Dog { n: u32 }\nimpl Speak for Dog {\n  fn word(self) -> string { return \"woof\"; }\n}\nfn main() { return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("trait T1 { fn a(self) -> i32, }\nstruct S { }\nimpl T1 for S { }\nfn main() { return; }") {
@@ -1075,10 +866,9 @@ test "satisfaction is the impl block" {
     Result.Err(e) => { assert(str_contains(e, "sealed to the prelude")); },
   }
 }
-
 test "operator trait laws: impls replace defaults, homes own impls" {
   match check.check_src("struct Bad { s: []i32 }\nimpl Eq for Bad { fn eq(self, o: Self) -> bool { return true; } }\nfn main() { let a = Bad { s: [1] }; let b = Bad { s: [1] }; if a == b { return; } return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("struct S { v: u32 }\nimpl Ord for S { fn lt(self, o: Self) -> bool { return self.v < o.v; } }\nfn main() { return; }") {
@@ -1105,10 +895,9 @@ test "operator trait laws: impls replace defaults, homes own impls" {
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "generics infer at the call site and check bounds" {
   match check.check_src("fn id[T](x: T) -> T { return x; }\nfn pick[T](c: bool, a: T, b: T) -> T {\n  return if c { a } else { b };\n}\nstruct Pair[A, B] { a: A, b: B }\nfn main() { let x = id(5); let y = id(\"s\"); let z = pick(true, 1, 2); let p = Pair { a: 1, b: \"two\" }; let q = x + z; return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   match check.check_src("struct Pair[A, B] { a: A, b: B }\nfn f(p: Pair[i32]) { return; }\nfn main() { return; }") {
@@ -1120,26 +909,23 @@ test "generics infer at the call site and check bounds" {
     Result.Err(e) => { assert(str_contains(e, "does not satisfy 'Show'")); },
   }
 }
-
 // ---- H1.7's parity leg: the checker holes --dump-types surfaced -------------------------
-
 test "generic free fns unify struct args (vars bind before substitution)" {
   match check.check_src("struct Pair[T, U] { first: T, second: U }\nfn swapped[T, U](p: Pair[T, U]) -> Pair[U, T] { return Pair[U, T] { first: p.second, second: p.first }; }\nfn main() { let p = Pair[i32, string] { first: 1, second: \"one\" }; let q = swapped(p); return; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "impl methods resolve as calls and defaults materialize" {
   // an impl method through the dot syntax (a let-init, not a
   // variadic printf arg — those ride unchecked)
   match check.check_src("struct T { c: i32 }\nimpl Show for T { fn to_str(self) -> string { return \"x\"; } }\nfn render() -> string { let a = T { c: 1 }; let out = a.to_str(); return out; }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   // a trait default the impl omits: it materializes as a real method
   match check.check_src("struct T { c: i32 }\ntrait L { fn lab(self) -> string { return \"g\"; } }\nimpl L for T { }\nfn render() -> string { let mut a = T { c: 1 }; let mut out = a.lab(); return out; }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   // a default materializes per target with Self substituted
@@ -1148,24 +934,22 @@ test "impl methods resolve as calls and defaults materialize" {
     Result.Err(e) => { assert(str_contains(e, "unknown name")); },
   }
 }
-
 test "method receivers bind the owner instance" {
   // a bare self in an impl method types as the target (fields read)
   match check.check_src("struct M { v: i32 }\nimpl Eq for M { fn eq(self, o: M) -> bool { let l = self.v % 2; let r = o.v % 2; return l == r; } }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   // a bare self in a top-level method
   match check.check_src("struct N { v: i32 }\nfn N.scaled(self) -> i32 { return self.v; }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "bare variants refine by the scrutinee and the consumer" {
   // or-pattern over bare unit variants: they are not binders
   match check.check_src("enum Color { Red, Green, Blue }\nfn color_n(c: Color) -> i32 {\n  match c {\n    Red | Blue => { return 1; },\n    Green => { return 2; },\n  }\n}\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   // a bare payload variant in a pattern refuses
@@ -1175,7 +959,7 @@ test "bare variants refine by the scrutinee and the consumer" {
   }
   // a bare ctor CALL by the consumer (Some/Ok)
   match check.check_src("fn double(v: i32) -> Option[i32] { if v == 0 { return None; } return Some(v * 2); }\nfn checked(v: i32) -> Result[i32, string] { if v < 0 { return Err(\"neg\"); } return Ok(v); }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
   // no consumer: the named diagnostic
@@ -1187,21 +971,19 @@ test "bare variants refine by the scrutinee and the consumer" {
     },
   }
 }
-
 test "pattern payloads substitute the scrutinee's instance" {
   match check.check_src("fn pick(o: Option[i32]) -> i32 {\n  match o {\n    Some(v) => { return v; },\n    None => { return 0; },\n  }\n}\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {},
+    Result.Ok(ck) => {  },
     Result.Err(e) => { assert(false); },
   }
 }
-
 test "module-qualified calls resolve through import bindings" {
   match modsys.load("tests/self/checkfix/mqc/main.rho") {
     Result.Ok(g) => {
       match check.check_graph(g) {
         Result.Ok(ck) => {
           match check.check_all(ck) {
-            Result.Ok(done) => {},
+            Result.Ok(done) => {  },
             Result.Err(e) => { assert(false); },
           }
         },

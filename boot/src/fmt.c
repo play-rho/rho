@@ -123,6 +123,30 @@ static int prec_of(BinOp op) {
 
 static void f_expr(F *f, Node *n, int parent_prec);
 
+// the length of the well-formed UTF-8 sequence at s[i] (0 when
+// none) — the string-literal law rides valid sequences verbatim
+// and hex-escapes invalid bytes (mirrors fmt/lib.rho)
+static int utf8_seq_len(const char *s, usize i, usize n) {
+    unsigned char c = (unsigned char)s[i];
+    int size;
+    u32 cp;
+    if ((c & 0xE0) == 0xC0) { size = 2; cp = c & 0x1F; }
+    else if ((c & 0xF0) == 0xE0) { size = 3; cp = c & 0x0F; }
+    else if ((c & 0xF8) == 0xF0) { size = 4; cp = c & 0x07; }
+    else return 0;
+    if (i + (usize)size > n) return 0;
+    for (int k = 1; k < size; k++) {
+        unsigned char cc = (unsigned char)s[i + (usize)k];
+        if ((cc & 0xC0) != 0x80) return 0;
+        cp = (cp << 6) | (cc & 0x3F);
+    }
+    bool overlong = (size == 2 && cp < 128) || (size == 3 && cp < 2048)
+                    || (size == 4 && cp < 65536);
+    if (overlong || cp > 1114111u || (cp >= 0xD800u && cp <= 0xDFFFu))
+        return 0;
+    return size;
+}
+
 static void f_string_lit(F *f, const char *s, usize len, bool triple) {
     if (triple) {
         f_str(f, "\"\"\"");
@@ -132,12 +156,22 @@ static void f_string_lit(F *f, const char *s, usize len, bool triple) {
     }
     f_str(f, "\"");
     for (usize i = 0; i < len; i++) {
-        char c = s[i];
+        unsigned char c = (unsigned char)s[i];
         if (c == '"' || c == '\\') f_fmt(f, "\\%c", c);
         else if (c == '\n') f_str(f, "\\n");
         else if (c == '\t') f_str(f, "\\t");
         else if (c == '\r') f_str(f, "\\r");
-        else f_fmt(f, "%c", c);
+        else if (c == 0) f_str(f, "\\x00");
+        else if (c < 128) f_fmt(f, "%c", c);
+        else {
+            int sz = utf8_seq_len(s, i, len);
+            if (sz > 0) {
+                f_put(f, s + i, (usize)sz);
+                i += (usize)sz - 1;
+            } else {
+                f_fmt(f, "\\x%02x", c);
+            }
+        }
     }
     f_str(f, "\"");
 }
@@ -731,6 +765,128 @@ static void f_block_inline(F *f, Node *b) {
     }
 }
 
+// ---- W.R2: the short-block single-line law --------------------------------------------
+//
+// A statement-position if/while/loop/match whose block holds
+// EXACTLY ONE simple statement (no nested block, no control
+// statement, no tail) prints on one line when the whole line
+// (indent included) fits 60 columns; two statements always
+// expand. Mirrors fmt/lib.rho's short_block_ok family exactly —
+// the plugin leg byte-compares the two formatters.
+
+static bool short_block_ok(Node *b) {
+    if (ALEN(b->u.block.stmts) != 1 || b->u.block.tail) return false;
+    NodeKind k = b->u.block.stmts[0]->kind;
+    return k == ND_LET || k == ND_ASSIGN || k == ND_EXPR_STMT
+           || k == ND_RETURN || k == ND_DEFER || k == ND_BREAK
+           || k == ND_CONTINUE;
+}
+
+static bool short_if_ok(Node *n) {
+    if (!short_block_ok(n->u.if_.then_blk)) return false;
+    if (n->u.if_.else_blk) {
+        if (n->u.if_.else_blk->kind == ND_IF)
+            return short_if_ok(n->u.if_.else_blk);
+        return short_block_ok(n->u.if_.else_blk);
+    }
+    return true;
+}
+
+static bool short_match_ok(Node *n) {
+    for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+        Node *ab = n->u.match_.arms[i]->u.arm.body;
+        if (ab->kind == ND_BLOCK && !short_block_ok(ab)) return false;
+    }
+    return true;
+}
+
+static void f_if_oneline(F *f, Node *n) {
+    f_str(f, "if ");
+    f_expr(f, n->u.if_.cond, 1);
+    f_str(f, " { ");
+    f_block_inline(f, n->u.if_.then_blk);
+    f_str(f, " }");
+    if (n->u.if_.else_blk) {
+        f_str(f, " else ");
+        if (n->u.if_.else_blk->kind == ND_IF) {
+            f_if_oneline(f, n->u.if_.else_blk);
+        } else {
+            f_str(f, "{ ");
+            f_block_inline(f, n->u.if_.else_blk);
+            f_str(f, " }");
+        }
+    }
+}
+
+static void f_loop_oneline(F *f, Node *n) {
+    if (n->u.loop_.label.id)
+        f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
+    if (n->kind == ND_WHILE) {
+        f_str(f, "while ");
+        f_expr(f, n->u.loop_.cond, 1);
+    } else {
+        f_str(f, "loop");
+    }
+    f_str(f, " { ");
+    f_block_inline(f, n->u.loop_.body);
+    f_str(f, " }");
+}
+
+static void f_match_oneline(F *f, Node *n) {
+    f_str(f, "match ");
+    f_expr(f, n->u.match_.scrutinee, 1);
+    f_str(f, " { ");
+    for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+        if (i) f_str(f, " ");
+        Node *a = n->u.match_.arms[i];
+        f_pat(f, a->u.arm.pat);
+        if (a->u.arm.guard) {
+            f_str(f, " if ");
+            f_expr(f, a->u.arm.guard, 0);
+        }
+        f_str(f, " => ");
+        if (a->u.arm.body->kind == ND_BLOCK) {
+            f_str(f, "{ ");
+            f_block_inline(f, a->u.arm.body);
+            f_str(f, " }");
+        } else {
+            f_expr(f, a->u.arm.body, 0);
+        }
+        f_str(f, ",");
+    }
+    f_str(f, " }");
+}
+
+#define SHORT_LINE_COLS 60
+
+// render the one-line candidate into a scratch builder and count
+// its bytes — the 60-column law measures before committing
+static usize stmt_oneline_len(Node *n, F *f) {
+    F s = { NULL, 0, 0, f->comments, 0, f->text, NULL };
+    if (n->kind == ND_IF) f_if_oneline(&s, n);
+    else if (n->kind == ND_WHILE || n->kind == ND_LOOP)
+        f_loop_oneline(&s, n);
+    else f_match_oneline(&s, n);
+    usize n_bytes = s.len;
+    free(s.buf);
+    return n_bytes;
+}
+
+static bool stmt_folds_oneline(Node *n, F *f, int depth) {
+    bool ok;
+    switch (n->kind) {
+    case ND_IF: ok = short_if_ok(n); break;
+    case ND_WHILE:
+    case ND_LOOP: ok = short_block_ok(n->u.loop_.body); break;
+    case ND_MATCH: ok = short_match_ok(n); break;
+    default: return false;
+    }
+    if (!ok) return false;
+    return stmt_oneline_len(n, f) + (usize)(depth * 2)
+               <= (usize)SHORT_LINE_COLS;
+}
+
+
 static void f_stmt_inline(F *f, Node *n) {
     switch (n->kind) {
     case ND_LET:
@@ -824,6 +980,11 @@ static void f_stmt(F *f, Node *n, int depth) {
         f_stmt_inline(f, n);
         return;
     case ND_IF: {
+        // W.R2: a short then/else folds onto one line when it fits
+        if (stmt_folds_oneline(n, f, depth)) {
+            f_if_oneline(f, n);
+            return;
+        }
         // statement-if: multi-line arms; else-if chains fold
         f_str(f, "if ");
         f_expr(f, n->u.if_.cond, 1);
@@ -849,6 +1010,10 @@ static void f_stmt(F *f, Node *n, int depth) {
     }
     case ND_WHILE:
     case ND_LOOP: {
+        if (stmt_folds_oneline(n, f, depth)) {
+            f_loop_oneline(f, n);
+            return;
+        }
         if (n->u.loop_.label.id)
             f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
         if (n->kind == ND_WHILE) {
@@ -866,6 +1031,21 @@ static void f_stmt(F *f, Node *n, int depth) {
         return;
     }
     case ND_BLOCK: {
+        // W.R2: a short bare block folds with its terminator
+        // (the +3 budget covers the `};` versus the control `}`)
+        if (short_block_ok(n)) {
+            F s = { NULL, 0, 0, f->comments, 0, f->text, NULL };
+            f_block_inline(&s, n);
+            bool fits = s.len + (usize)(depth * 2)
+                            <= (usize)(SHORT_LINE_COLS + 3);
+            free(s.buf);
+            if (fits) {
+                f_str(f, "{ ");
+                f_block_inline(f, n);
+                f_str(f, " };");
+                return;
+            }
+        }
         // a statement-position bare block that cannot fold onto one
         // line: the braces own their lines exactly like a loop body
         // (f_stmt has no other shape for it, and f_expr would bounce
@@ -881,6 +1061,10 @@ static void f_stmt(F *f, Node *n, int depth) {
         return;
     }
     case ND_MATCH: {
+        if (stmt_folds_oneline(n, f, depth)) {
+            f_match_oneline(f, n);
+            return;
+        }
         f_str(f, "match ");
         f_expr(f, n->u.match_.scrutinee, 1);
         f_str(f, " {");

@@ -14,7 +14,6 @@
 // — fit 34 limbs; 40 leaves margin.
 //
 // Strictly 0.1.0 rho.
-
 use ops;
 use ops.WOp;
 use model;
@@ -27,43 +26,38 @@ use kernel_base.k;
 use kernel_base.k_v;
 use kernel_base.k_t;
 use kernel_base.KCtx;
-
-pub const K_FLT_R = 4096;          // bignums (40 u32 limbs + a top
-pub const K_FLT_S = 4256;          // word each; digit bytes follow)
-pub const K_FLT_DIG = 4416;        // 24 digit bytes
+pub const K_FLT_R = 4096;
+// bignums (40 u32 limbs + a top
+pub const K_FLT_S = 4256;
+// word each; digit bytes follow)
+pub const K_FLT_DIG = 4416;
+// 24 digit bytes
 pub const K_FLT_LIMBS = 40;
-
 fn k_end(mut f: KFn) {
   f.code.push(instr(WOp.End, 0));
 }
-
 fn bl(mut f: KFn) {
   // block { loop { ... } }
   k_v(mut f, WOp.Block);
   k_v(mut f, WOp.Loop);
 }
-
 fn ebl(mut f: KFn) {
   k_end(mut f);
   k_end(mut f);
 }
-
 // ---- the bignums ------------------------------------------------------------------------
-
 // the top word address of the first param's slot (dst - 4)
 fn kf_top_addr(mut f: KFn) {
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Const, 4);
   k(mut f, WOp.I32Sub, 0);
 }
-
 // the top word address of the second param's slot (b - 4)
 fn kf_top_addr1(mut f: KFn) {
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.I32Const, 4);
   k(mut f, WOp.I32Sub, 0);
 }
-
 // dst[base][i_local] pushed as i32
 fn kf_ld(mut f: KFn, base: i32, i_local: i32) {
   k(mut f, WOp.LocalGet, base as u64);
@@ -73,15 +67,18 @@ fn kf_ld(mut f: KFn, base: i32, i_local: i32) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Load, 0);
 }
-
 // bn_set64(dst, v): v as limbs, stale range cleared, top updated
 pub fn build_bn_set64(mut f: KFn) {
   f.params.push(ValT.I32);
   f.params.push(ValT.I64);
-  f.locals.push(ValT.I64);   // 2: v
-  f.locals.push(ValT.I32);   // 3: i
-  f.locals.push(ValT.I32);   // 4: new_top
-  f.locals.push(ValT.I32);   // 5: old_top
+  // 2: v
+  f.locals.push(ValT.I64);
+  // 3: i
+  f.locals.push(ValT.I32);
+  // 4: new_top
+  f.locals.push(ValT.I32);
+  // 5: old_top
+  f.locals.push(ValT.I32);
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.LocalSet, 2);
   // dst[0] = lo, dst[1] = hi
@@ -138,18 +135,24 @@ pub fn build_bn_set64(mut f: KFn) {
   k(mut f, WOp.LocalGet, 4);
   k(mut f, WOp.I32Store, 0);
 }
-
 // bn_shl(dst, bits): in-place shift left (bits <= ~1100)
 pub fn build_bn_shl(mut f: KFn) {
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
-  f.locals.push(ValT.I32);   // 2: q
-  f.locals.push(ValT.I32);   // 3: r
-  f.locals.push(ValT.I32);   // 4: i
-  f.locals.push(ValT.I64);   // 5: carry
-  f.locals.push(ValT.I64);   // 6: t
-  f.locals.push(ValT.I32);   // 7: old_top
-  f.locals.push(ValT.I32);   // 8: new_top
+  // 2: q
+  f.locals.push(ValT.I32);
+  // 3: r
+  f.locals.push(ValT.I32);
+  // 4: i
+  f.locals.push(ValT.I32);
+  // 5: carry
+  f.locals.push(ValT.I64);
+  // 6: t
+  f.locals.push(ValT.I64);
+  // 7: old_top
+  f.locals.push(ValT.I32);
+  // 8: new_top
+  f.locals.push(ValT.I32);
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.I32Const, 5);
   k(mut f, WOp.I32ShrU, 0);
@@ -278,14 +281,17 @@ pub fn build_bn_shl(mut f: KFn) {
   k(mut f, WOp.LocalGet, 8);
   k(mut f, WOp.I32Store, 0);
 }
-
 // bn_mul10(dst): in place over [0, top], extending on carry
 pub fn build_bn_mul10(mut f: KFn) {
   f.params.push(ValT.I32);
-  f.locals.push(ValT.I32);   // 1: i
-  f.locals.push(ValT.I64);   // 2: carry
-  f.locals.push(ValT.I64);   // 3: t
-  f.locals.push(ValT.I32);   // 4: top
+  // 1: i
+  f.locals.push(ValT.I32);
+  // 2: carry
+  f.locals.push(ValT.I64);
+  // 3: t
+  f.locals.push(ValT.I64);
+  // 4: top
+  f.locals.push(ValT.I32);
   kf_top_addr(mut f);
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.LocalSet, 4);
@@ -348,16 +354,19 @@ pub fn build_bn_mul10(mut f: KFn) {
   k(mut f, WOp.LocalGet, 4);
   k(mut f, WOp.I32Store, 0);
 }
-
 // bn_cmp(a, b) -> i32 (-1 / 0 / 1), top limb first
 pub fn build_bn_cmp(mut f: KFn) {
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I32);   // 2: i
-  f.locals.push(ValT.I32);   // 3: x
-  f.locals.push(ValT.I32);   // 4: y
-  f.locals.push(ValT.I32);   // 5: top
+  // 2: i
+  f.locals.push(ValT.I32);
+  // 3: x
+  f.locals.push(ValT.I32);
+  // 4: y
+  f.locals.push(ValT.I32);
+  // 5: top
+  f.locals.push(ValT.I32);
   // top = max(a_top, b_top)
   kf_top_addr(mut f);
   k(mut f, WOp.I32Load, 0);
@@ -405,16 +414,20 @@ pub fn build_bn_cmp(mut f: KFn) {
   ebl(mut f);
   k(mut f, WOp.I32Const, 0);
 }
-
 // bn_sub(a, b): a -= b (caller guarantees a >= b)
 pub fn build_bn_sub(mut f: KFn) {
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
-  f.locals.push(ValT.I32);   // 2: i
-  f.locals.push(ValT.I64);   // 3: borrow
-  f.locals.push(ValT.I64);   // 4: t
-  f.locals.push(ValT.I32);   // 5: a_top
-  f.locals.push(ValT.I32);   // 6: b_top
+  // 2: i
+  f.locals.push(ValT.I32);
+  // 3: borrow
+  f.locals.push(ValT.I64);
+  // 4: t
+  f.locals.push(ValT.I64);
+  // 5: a_top
+  f.locals.push(ValT.I32);
+  // 6: b_top
+  f.locals.push(ValT.I32);
   kf_top_addr(mut f);
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.LocalSet, 5);
@@ -466,13 +479,14 @@ pub fn build_bn_sub(mut f: KFn) {
   k(mut f, WOp.Br, 0);
   ebl(mut f);
 }
-
 // bn_is_zero(a) -> i32
 pub fn build_bn_is_zero(mut f: KFn) {
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I32);   // 1: i
-  f.locals.push(ValT.I32);   // 2: top
+  // 1: i
+  f.locals.push(ValT.I32);
+  // 2: top
+  f.locals.push(ValT.I32);
   kf_top_addr(mut f);
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.LocalSet, 2);
@@ -496,9 +510,7 @@ pub fn build_bn_is_zero(mut f: KFn) {
   ebl(mut f);
   k(mut f, WOp.I32Const, 1);
 }
-
 // ---- the formatter's put helpers (cursor = local 4, i = local 5) -------------------------
-
 fn kf_put(mut f: KFn, ch: u64) {
   k(mut f, WOp.LocalGet, 4);
   k(mut f, WOp.I32Const, ch);
@@ -508,7 +520,6 @@ fn kf_put(mut f: KFn, ch: u64) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalSet, 4);
 }
-
 // '0' + dig[i] at the cursor, then cursor++
 fn kf_put_dig(mut f: KFn) {
   k(mut f, WOp.LocalGet, 4);
@@ -524,7 +535,6 @@ fn kf_put_dig(mut f: KFn) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalSet, 4);
 }
-
 // while (i < limit_local [+1 if plus1]) { put_dig; i++ }
 fn kf_dig_loop(mut f: KFn, limit_local: i32, plus1: bool) {
   k(mut f, WOp.I32Const, 0);
@@ -546,7 +556,6 @@ fn kf_dig_loop(mut f: KFn, limit_local: i32, plus1: bool) {
   k(mut f, WOp.Br, 0);
   ebl(mut f);
 }
-
 // while (i < limit_local) { put('0'); i++ }
 fn kf_zero_loop(mut f: KFn, limit_local: i32) {
   k(mut f, WOp.I32Const, 0);
@@ -564,7 +573,6 @@ fn kf_zero_loop(mut f: KFn, limit_local: i32) {
   k(mut f, WOp.Br, 0);
   ebl(mut f);
 }
-
 // '0' + dig[0] at the cursor (scientific first digit)
 fn kf_put_dig0(mut f: KFn) {
   k(mut f, WOp.LocalGet, 4);
@@ -578,24 +586,31 @@ fn kf_put_dig0(mut f: KFn) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalSet, 4);
 }
-
 // ---- fmt_f64_digits(fd, n, X, sign) ------------------------------------------------------
 //
 // exp10 = X-1; fixed notation in [-4, 21), else scientific;
 // integral values keep a trailing ".0".
 pub fn build_fmt_f64_digits(mut f: KFn, ctx: KCtx, sprint: bool) {
-  f.params.push(ValT.I32);   // fd
-  f.params.push(ValT.I32);   // n (significant digits)
-  f.params.push(ValT.I32);   // X (integer-part digit count)
-  f.params.push(ValT.I32);   // sign
+  // fd
+  f.params.push(ValT.I32);
+  // n (significant digits)
+  f.params.push(ValT.I32);
+  // X (integer-part digit count)
+  f.params.push(ValT.I32);
+  // sign
+  f.params.push(ValT.I32);
   if sprint {
     f.results.push(ValT.I32);
     f.results.push(ValT.I32);
   }
-  f.locals.push(ValT.I32);   // 4: cursor
-  f.locals.push(ValT.I32);   // 5: i
-  f.locals.push(ValT.I32);   // 6: exp10
-  f.locals.push(ValT.I32);   // 7: spare
+  // 4: cursor
+  f.locals.push(ValT.I32);
+  // 5: i
+  f.locals.push(ValT.I32);
+  // 6: exp10
+  f.locals.push(ValT.I32);
+  // 7: spare
+  f.locals.push(ValT.I32);
   k(mut f, WOp.I32Const, 1280);
   k(mut f, WOp.LocalSet, 4);
   k(mut f, WOp.LocalGet, 3);
@@ -800,7 +815,6 @@ pub fn build_fmt_f64_digits(mut f: KFn, ctx: KCtx, sprint: bool) {
   k(mut f, WOp.Call, ctx.fd_write as u64);
   k(mut f, WOp.Drop, 0);
 }
-
 // R = R*10; d (local 7) = floor(R/S); R = remainder
 fn kf_next_dig(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, K_FLT_R as u64);
@@ -824,7 +838,6 @@ fn kf_next_dig(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.Br, 0);
   ebl(mut f);
 }
-
 // dig[idx_local] = <imm> (a constant byte)
 fn kf_store_dig_c(mut f: KFn, idx_local: i32, val: u64) {
   k(mut f, WOp.I32Const, K_FLT_DIG as u64);
@@ -833,7 +846,6 @@ fn kf_store_dig_c(mut f: KFn, idx_local: i32, val: u64) {
   k(mut f, WOp.I32Const, val);
   k(mut f, WOp.I32Store8, 0);
 }
-
 // dig[idx_local] = local val_local
 fn kf_store_dig_l(mut f: KFn, idx_local: i32, val_local: i32) {
   k(mut f, WOp.I32Const, K_FLT_DIG as u64);
@@ -842,28 +854,37 @@ fn kf_store_dig_l(mut f: KFn, idx_local: i32, val_local: i32) {
   k(mut f, WOp.LocalGet, val_local as u64);
   k(mut f, WOp.I32Store8, 0);
 }
-
 // ---- print_f64(fd, v): exact text of v, one fd_write --------------------------------------
-
 pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
-  f.params.push(ValT.I32);   // fd (unused in sprint mode)
+  // fd (unused in sprint mode)
+  f.params.push(ValT.I32);
   f.params.push(ValT.F64);
   if sprint {
     f.results.push(ValT.I32);
     f.results.push(ValT.I32);
   }
-  f.locals.push(ValT.I64);   // 2: bits
-  f.locals.push(ValT.I64);   // 3: m (odd mantissa)
-  f.locals.push(ValT.I64);   // 4: E (binary exponent)
-  f.locals.push(ValT.I64);   // 5: X (decimal integer-digit count)
-  f.locals.push(ValT.I32);   // 6: i
-  f.locals.push(ValT.I32);   // 7: d
-  f.locals.push(ValT.I32);   // 8: n
-  f.locals.push(ValT.I32);   // 9: sign
-  f.locals.push(ValT.I32);   // 10: round_up
-  f.locals.push(ValT.I32);   // 11: j
-  f.locals.push(ValT.I32);   // 12: expf
-
+  // 2: bits
+  f.locals.push(ValT.I64);
+  // 3: m (odd mantissa)
+  f.locals.push(ValT.I64);
+  // 4: E (binary exponent)
+  f.locals.push(ValT.I64);
+  // 5: X (decimal integer-digit count)
+  f.locals.push(ValT.I64);
+  // 6: i
+  f.locals.push(ValT.I32);
+  // 7: d
+  f.locals.push(ValT.I32);
+  // 8: n
+  f.locals.push(ValT.I32);
+  // 9: sign
+  f.locals.push(ValT.I32);
+  // 10: round_up
+  f.locals.push(ValT.I32);
+  // 11: j
+  f.locals.push(ValT.I32);
+  // 12: expf
+  f.locals.push(ValT.I32);
   // specials: exponent all ones -> inf / nan
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.I64ReinterpretF64, 0);
@@ -1260,14 +1281,12 @@ pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
     k(mut f, WOp.Call, ctx.fmt_digits as u64);
   }
 }
-
 // ---- sprint_bits: an integer's bit pattern in base 2/8/16 (H1.18) -------------------------
 //
 // (bits: i64 zext, width: i32, base: i32, upper: i32) -> (ptr, len):
 // the two's-complement pattern of the DECLARED width rendered
 // unsigned, no prefix, no leading zeros (zero prints "0"). Digits
 // run backward from the top of the scratch buffer at 1792.
-
 pub fn build_sprint_bits(mut f: KFn) {
   f.params.push(ValT.I64);
   f.params.push(ValT.I32);
@@ -1275,10 +1294,12 @@ pub fn build_sprint_bits(mut f: KFn) {
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I64);   // 4: v (masked)
-  f.locals.push(ValT.I32);   // 5: cursor
-  f.locals.push(ValT.I64);   // 6: digit
-
+  // 4: v (masked)
+  f.locals.push(ValT.I64);
+  // 5: cursor
+  f.locals.push(ValT.I32);
+  // 6: digit
+  f.locals.push(ValT.I64);
   // v = (width == 64) ? bits : bits & ((1 << width) - 1) — the
   // shift masks to 63, so width 64 takes the direct path
   k(mut f, WOp.LocalGet, 1);
@@ -1298,10 +1319,8 @@ pub fn build_sprint_bits(mut f: KFn) {
   k(mut f, WOp.I64And, 0);
   k(mut f, WOp.LocalSet, 4);
   k_end(mut f);
-
   k(mut f, WOp.I32Const, 1792);
   k(mut f, WOp.LocalSet, 5);
-
   // zero -> "0"; else digits backward until v drains
   k(mut f, WOp.LocalGet, 4);
   k(mut f, WOp.I64Eqz, 0);
@@ -1358,14 +1377,12 @@ pub fn build_sprint_bits(mut f: KFn) {
   k(mut f, WOp.BrIf, 0);
   ebl(mut f);
   k_end(mut f);
-
   // (cursor, top - cursor)
   k(mut f, WOp.LocalGet, 5);
   k(mut f, WOp.I32Const, 1792);
   k(mut f, WOp.LocalGet, 5);
   k(mut f, WOp.I32Sub, 0);
 }
-
 // ---- sprint_f64_fix: fixed-point text with a precision (H1.18) ----------------------------
 //
 // (v: f64, prec: i32) -> (ptr, len): exactly prec fractional
@@ -1377,9 +1394,7 @@ pub fn build_sprint_bits(mut f: KFn) {
 // carries into a leading '1'. prec 0 prints no point; inf/nan
 // print as-is; -0.0 keeps its sign. The laid-out text digits sit
 // at K_FLT_A (= K_FLT_DIG + 2048).
-
 pub const K_FLT_A = 6464;
-
 fn fx_put(mut f: KFn, ch: u64) {
   // mem[c] = ch; c++   (cursor = local 18)
   k(mut f, WOp.LocalGet, 18);
@@ -1390,32 +1405,49 @@ fn fx_put(mut f: KFn, ch: u64) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalSet, 18);
 }
-
 pub fn build_sprint_f64_fix(mut f: KFn, ctx: KCtx) {
   f.params.push(ValT.F64);
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I64);   // 2: bits
-  f.locals.push(ValT.I64);   // 3: m (odd mantissa)
-  f.locals.push(ValT.I64);   // 4: E (binary exponent)
-  f.locals.push(ValT.I64);   // 5: X (integer-digit count)
-  f.locals.push(ValT.I32);   // 6: i
-  f.locals.push(ValT.I32);   // 7: d
-  f.locals.push(ValT.I32);   // 8: n (significant digits stored)
-  f.locals.push(ValT.I32);   // 9: sign
-  f.locals.push(ValT.I32);   // 10: round_up
-  f.locals.push(ValT.I32);   // 11: idx (guard digit index)
-  f.locals.push(ValT.I32);   // 12: expf
-  f.locals.push(ValT.I32);   // 13: needed
-  f.locals.push(ValT.I32);   // 14: guard
-  f.locals.push(ValT.I32);   // 15: intc (text integer digits)
-  f.locals.push(ValT.I32);   // 16: total (intc + prec)
-  f.locals.push(ValT.I32);   // 17: carry
-  f.locals.push(ValT.I32);   // 18: c (render cursor)
-  f.locals.push(ValT.I32);   // 19: t (fill index)
-  f.locals.push(ValT.I32);   // 20: j (carry walk)
-
+  // 2: bits
+  f.locals.push(ValT.I64);
+  // 3: m (odd mantissa)
+  f.locals.push(ValT.I64);
+  // 4: E (binary exponent)
+  f.locals.push(ValT.I64);
+  // 5: X (integer-digit count)
+  f.locals.push(ValT.I64);
+  // 6: i
+  f.locals.push(ValT.I32);
+  // 7: d
+  f.locals.push(ValT.I32);
+  // 8: n (significant digits stored)
+  f.locals.push(ValT.I32);
+  // 9: sign
+  f.locals.push(ValT.I32);
+  // 10: round_up
+  f.locals.push(ValT.I32);
+  // 11: idx (guard digit index)
+  f.locals.push(ValT.I32);
+  // 12: expf
+  f.locals.push(ValT.I32);
+  // 13: needed
+  f.locals.push(ValT.I32);
+  // 14: guard
+  f.locals.push(ValT.I32);
+  // 15: intc (text integer digits)
+  f.locals.push(ValT.I32);
+  // 16: total (intc + prec)
+  f.locals.push(ValT.I32);
+  // 17: carry
+  f.locals.push(ValT.I32);
+  // 18: c (render cursor)
+  f.locals.push(ValT.I32);
+  // 19: t (fill index)
+  f.locals.push(ValT.I32);
+  // 20: j (carry walk)
+  f.locals.push(ValT.I32);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I64ReinterpretF64, 0);
   k(mut f, WOp.LocalSet, 2);

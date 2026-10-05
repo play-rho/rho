@@ -34,7 +34,6 @@
 //   never overwritten (cycle detection depends on them).
 //
 // Strictly 0.1.0 rho.
-
 use ops;
 use ops.WOp;
 use model;
@@ -63,7 +62,6 @@ use kernel_base.K_HDR_BYTES;
 use kernel_base.KFn;
 use kernel_base.KIds;
 use kernel_base.KCtx;
-
 // state word offsets within each engine's block
 const ES_SP: i32 = 0;
 const ES_SBASE: i32 = 4;
@@ -71,54 +69,45 @@ const ES_STOP: i32 = 8;
 const ES_MBASE: i32 = 12;
 const ES_MCAP: i32 = 16;
 const ES_MFILL: i32 = 20;
-const ES_RUN: i32 = 24;    // u64
-const ES_RESULT: i32 = 32; // eq only
-
-const EQ_ENT: i32 = 16;    // {step, a, b}
-const HASH_FR: i32 = 32;   // step@0 ptr@4 memoent@8 nslots@16 next@20 acc@24
+const ES_RUN: i32 = 24;
+// u64
+const ES_RESULT: i32 = 32;
+// eq only
+const EQ_ENT: i32 = 16;
+// {step, a, b}
+const HASH_FR: i32 = 32;
+// step@0 ptr@4 memoent@8 nslots@16 next@20 acc@24
 const MEMO_ENT: i32 = 24;
 // eq memo:   {stamp u64@0, a@8, b@12, color@16}
 // hash memo: {stamp u64@0, addr@8, color@12, subhash u64@16}
-
-
-
-
-
-
 // declare the local at ABSOLUTE wasm index abs (params occupy
 // 0..np-1; the locals list index is abs - np). Holes pad i32 —
 // the C loc() law
 fn decl_local(mut f: KFn, abs: i32, ty: ValT) {
   let li = abs - f.params.len() as i32;
-  while f.locals.len() <= li {
-    f.locals.push(ValT.I32);
-  }
+  while f.locals.len() <= li { f.locals.push(ValT.I32); }
   f.locals.set(li, ty);
 }
-
 // dst = mix(la, lb) — the two-key memo hash
 fn k_mix2(mut f: KFn, dst: i32, la: i32, lb: i32) {
   k(mut f, WOp.LocalGet, la as u64);
-  k(mut f, WOp.I32Const, 0x9E3779B1);
+  k(mut f, WOp.I32Const, 2654435761);
   k(mut f, WOp.I32Mul, 0);
   k(mut f, WOp.LocalGet, lb as u64);
-  k(mut f, WOp.I32Const, 0x85EBCA77);
+  k(mut f, WOp.I32Const, 2246822519);
   k(mut f, WOp.I32Mul, 0);
   k(mut f, WOp.I32Xor, 0);
   k(mut f, WOp.LocalSet, dst as u64);
 }
-
 // push mem[off+word]
 fn k_ld(mut f: KFn, off: i32, word: i32) {
   k(mut f, WOp.I32Const, (off + word) as u64);
   k(mut f, WOp.I32Load, 0);
 }
-
 // push a state-word address (stores take [addr, value])
 fn k_sa(mut f: KFn, off: i32, word: i32) {
   k(mut f, WOp.I32Const, (off + word) as u64);
 }
-
 // store the stack-top into a state word via a scratch local
 fn k_pop_st(mut f: KFn, off: i32, word: i32, ltmp: i32) {
   k(mut f, WOp.LocalSet, ltmp as u64);
@@ -126,11 +115,9 @@ fn k_pop_st(mut f: KFn, off: i32, word: i32, ltmp: i32) {
   k(mut f, WOp.LocalGet, ltmp as u64);
   k(mut f, WOp.I32Store, 0);
 }
-
 // ---- scratch init -----------------------------------------------------------------------
 // local 0 = the block ptr (np = 0)
-fn build_scratch(mut f: KFn, off: i32, stack_bytes: i32, ent: i32,
-                 alloc: i32) {
+fn build_scratch(mut f: KFn, off: i32, stack_bytes: i32, ent: i32, alloc: i32) {
   decl_local(mut f, 0, ValT.I32);
   k_ld(mut f, off, ES_SBASE);
   k_v(mut f, WOp.If);
@@ -169,7 +156,6 @@ fn build_scratch(mut f: KFn, off: i32, stack_bytes: i32, ent: i32,
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.I32Store, 0);
 }
-
 // ---- memo probe ------------------------------------------------------------------------
 // eq: params (a,b); hash: params (addr). Result: entry addr or 0.
 // locals: np+0=h np+1=idx np+2=entry np+3=cap np+4=stamp(i64) np+5=run(i64)
@@ -192,7 +178,7 @@ fn build_memo_find(mut f: KFn, off: i32, two_keys: bool, np: i32) {
     k_mix2(mut f, l_h, 0, 1);
   } else {
     k(mut f, WOp.LocalGet, 0);
-    k(mut f, WOp.I32Const, 0x9E3779B1);
+    k(mut f, WOp.I32Const, 2654435761);
     k(mut f, WOp.I32Mul, 0);
     k(mut f, WOp.LocalSet, l_h as u64);
   }
@@ -289,7 +275,6 @@ fn build_memo_find(mut f: KFn, off: i32, two_keys: bool, np: i32) {
   // the probe loop only exits by return
   k(mut f, WOp.Unreachable, 0);
 }
-
 // ---- memo grow ------------------------------------------------------------------------
 // Double the table; keep entries whose stamp is the current run or
 // whose color is grey (pending in a suspended outer run — dropping
@@ -383,7 +368,7 @@ fn build_memo_grow(mut f: KFn, off: i32, two_keys: bool, alloc: i32) {
     k_mix2(mut f, 6, 10, 11);
   } else {
     k(mut f, WOp.LocalGet, 10);
-    k(mut f, WOp.I32Const, 0x9E3779B1);
+    k(mut f, WOp.I32Const, 2654435761);
     k(mut f, WOp.I32Mul, 0);
     k(mut f, WOp.LocalSet, 6);
   }
@@ -466,7 +451,8 @@ fn build_memo_grow(mut f: KFn, off: i32, two_keys: bool, alloc: i32) {
   k(mut f, WOp.I32Const, 1);
   k(mut f, WOp.I32Add, 0);
   k_pop_st(mut f, off, ES_MFILL, 11);
-  k_end(mut f);   // keep-if
+  // keep-if
+  k_end(mut f);
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.I32Const, 1);
   k(mut f, WOp.I32Add, 0);
@@ -475,13 +461,11 @@ fn build_memo_grow(mut f: KFn, off: i32, two_keys: bool, alloc: i32) {
   k_end(mut f);
   k_end(mut f);
 }
-
 // ---- memo grey insert -------------------------------------------------------------------
 // Claim a slot for the key (any empty or stale non-grey slot),
 // coloring it grey. Result: the entry addr.
 // locals: np+0=h np+1=idx np+2=entry np+3=cap np+4=run(i64) np+5=stamp(i64)
-fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
-                   grow_fn: i32) {
+fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32, grow_fn: i32) {
   let l_h = np;
   let l_idx = np + 1;
   let l_ent = np + 2;
@@ -510,7 +494,7 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
     k_mix2(mut f, l_h, 0, 1);
   } else {
     k(mut f, WOp.LocalGet, 0);
-    k(mut f, WOp.I32Const, 0x9E3779B1);
+    k(mut f, WOp.I32Const, 2654435761);
     k(mut f, WOp.I32Mul, 0);
     k(mut f, WOp.LocalSet, l_h as u64);
   }
@@ -606,7 +590,8 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
   k(mut f, WOp.I32GeS, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.Call, grow_fn as u64);
-  k(mut f, WOp.Br, 1);   // the retry loop
+  // the retry loop
+  k(mut f, WOp.Br, 1);
   k_end(mut f);
   k(mut f, WOp.LocalGet, l_idx as u64);
   k(mut f, WOp.I32Const, 1);
@@ -617,17 +602,17 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32,
   k(mut f, WOp.I32And, 0);
   k(mut f, WOp.LocalSet, l_idx as u64);
   k(mut f, WOp.Br, 0);
-  k_end(mut f);   // probe loop
-  k_end(mut f);   // retry loop
+  // probe loop
+  k_end(mut f);
+  // retry loop
+  k_end(mut f);
   // the probe loop only exits by return
   k(mut f, WOp.Unreachable, 0);
 }
-
 // ---- stack growth ----------------------------------------------------------------------
 // Ensure room for one more entry of esz bytes; copies the live
 // region into a double-size block when full and adjusts state sp.
-fn emit_stack_grow(mut f: KFn, off: i32, esz: i32, alloc: i32,
-                   l0: i32, l1: i32, l2: i32, ltmp: i32) {
+fn emit_stack_grow(mut f: KFn, off: i32, esz: i32, alloc: i32, l0: i32, l1: i32, l2: i32, ltmp: i32) {
   decl_local(mut f, l0, ValT.I32);
   decl_local(mut f, l1, ValT.I32);
   decl_local(mut f, l2, ValT.I32);
@@ -697,13 +682,11 @@ fn emit_stack_grow(mut f: KFn, off: i32, esz: i32, alloc: i32,
   k_pop_st(mut f, off, ES_SP, ltmp);
   k_end(mut f);
 }
-
 // ---- the pure fold helpers ----------------------------------------------------------------
 // Each folds one value's bytes into an accumulator: (acc, v) -> acc'.
 // The byte law (type-system §15): integers/floats little-endian bit
 // patterns, floats normalized (-0.0 folds as +0.0), bool one byte,
 // string content bytes. Steps and top-level sites share them.
-
 fn emit_fold_i64(mut f: KFn, lv: i32, nbytes: i32, l_acc: i32) {
   let mut i = 0;
   while i < nbytes {
@@ -711,7 +694,7 @@ fn emit_fold_i64(mut f: KFn, lv: i32, nbytes: i32, l_acc: i32) {
     k(mut f, WOp.LocalGet, lv as u64);
     k(mut f, WOp.I64Const, i as u64 * 8);
     k(mut f, WOp.I64ShrU, 0);
-    k(mut f, WOp.I64Const, 0xFF);
+    k(mut f, WOp.I64Const, 255);
     k(mut f, WOp.I64And, 0);
     k(mut f, WOp.I64Xor, 0);
     k(mut f, WOp.I64Const, K_FNV_PRIME);
@@ -720,7 +703,6 @@ fn emit_fold_i64(mut f: KFn, lv: i32, nbytes: i32, l_acc: i32) {
     i = i + 1;
   }
 }
-
 // k.fnv_i32(acc, v) — locals: 2 tmp(i64)
 fn build_fnv_i32(mut f: KFn) {
   f.params.push(ValT.I64);
@@ -733,7 +715,6 @@ fn build_fnv_i32(mut f: KFn) {
   emit_fold_i64(mut f, 2, 4, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // k.fnv_bool(acc, v) — one byte
 fn build_fnv_bool(mut f: KFn) {
   f.params.push(ValT.I64);
@@ -746,7 +727,6 @@ fn build_fnv_bool(mut f: KFn) {
   emit_fold_i64(mut f, 2, 1, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // k.fnv_i64(acc, v)
 fn build_fnv_i64(mut f: KFn) {
   f.params.push(ValT.I64);
@@ -755,7 +735,6 @@ fn build_fnv_i64(mut f: KFn) {
   emit_fold_i64(mut f, 1, 8, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // k.fnv_f32(acc, v) — normalize -0.0 to +0.0, then the 4 pattern bytes
 fn build_fnv_f32(mut f: KFn) {
   f.params.push(ValT.I64);
@@ -776,7 +755,6 @@ fn build_fnv_f32(mut f: KFn) {
   emit_fold_i64(mut f, 2, 4, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // k.fnv_f64(acc, v) — normalize, then the 8 pattern bytes
 fn build_fnv_f64(mut f: KFn) {
   f.params.push(ValT.I64);
@@ -796,7 +774,6 @@ fn build_fnv_f64(mut f: KFn) {
   emit_fold_i64(mut f, 2, 8, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // k.fnv_str(acc, ptr, len) — fold content bytes. locals: 3 i
 fn build_fnv_str(mut f: KFn) {
   f.params.push(ValT.I64);
@@ -832,16 +809,13 @@ fn build_fnv_str(mut f: KFn) {
   k_end(mut f);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // ---- eq: fail / push / engine -------------------------------------------------------------
-
 // k.eq_fail()
 fn build_eq_fail(mut f: KFn) {
   k_sa(mut f, K_OFF_EQ, ES_RESULT);
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.I32Store, 0);
 }
-
 // k.eq_push(step, a, b) — locals: 3=old_base 4=src 5=new_base
 fn build_eq_push(mut f: KFn, scratch_fn: i32, alloc: i32) {
   f.params.push(ValT.I32);
@@ -872,13 +846,11 @@ fn build_eq_push(mut f: KFn, scratch_fn: i32, alloc: i32) {
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Store, 0);
 }
-
 // k.eq(step, a, b) -> i32 — the eq engine.
 // params: step,a,b; locals: 3=saved_sp 4=saved_base 5=nested_base
 // 6=saved_run(i64, unused by the loop but declared for the C's
 // numbering) 7=saved_res 8=estep 9=ea 10=eb 11=entry 12=res 13=scratch
-fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
-            grey_fn: i32, push_fn: i32, eq_step_ty: i32) {
+fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32, grey_fn: i32, push_fn: i32, eq_step_ty: i32) {
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
@@ -971,7 +943,8 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Const, 2);
   k(mut f, WOp.I32Store, 0);
-  k(mut f, WOp.Br, 1);   // the loop (br 0 would only leave this IF)
+  // the loop (br 0 would only leave this IF)
+  k(mut f, WOp.Br, 1);
   k_end(mut f);
   // memo: grey -> cycle panic; black -> skip
   k(mut f, WOp.LocalGet, 9);
@@ -994,7 +967,8 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.Call, ctx.panic_fn as u64);
   k(mut f, WOp.Unreachable, 0);
   k_end(mut f);
-  k(mut f, WOp.Br, 1);   // black: next entry (loop label)
+  // black: next entry (loop label)
+  k(mut f, WOp.Br, 1);
   k_end(mut f);
   // fresh pair: grey-mark, push the black-marking sentinel, THEN
   // run the step — the step's pairs land above the sentinel, so it
@@ -1012,7 +986,8 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.LocalGet, 10);
   k(mut f, WOp.LocalGet, 8);
   k(mut f, WOp.CallIndirect, eq_step_ty as u64);
-  k(mut f, WOp.Br, 0);   // next entry
+  // next entry
+  k(mut f, WOp.Br, 0);
   k_end(mut f);
   k_end(mut f);
   // an aborted run's grey pairs would sit unclaimable forever
@@ -1106,14 +1081,10 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 12);
 }
-
-
 // ---- hash: push / engine -------------------------------------------------------------------
-
 // k.h_push(step, ptr) — locals: 2=entry 3=old_base 4=src 5=new_base
 // 6=grow scratch 7=sub(i64)
-fn build_h_push(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
-                grey_fn: i32, h_i64_fn: i32) {
+fn build_h_push(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32, grey_fn: i32, h_i64_fn: i32) {
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
   decl_local(mut f, 2, ValT.I32);
@@ -1206,12 +1177,10 @@ fn build_h_push(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.I64Const, K_FNV_OFFSET);
   k(mut f, WOp.I64Store, 0);
 }
-
 // k.hash(step, ptr) -> i64 — the hash engine.
 // params: step,ptr; locals: 2=saved_sp 3=saved_base 4=nested_base
 // 5=entry 6=frame 7=phase 8=sub(i64) 9=res(i64) 11=scratch 12=tmp
-fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
-              push_fn: i32, h_i64_fn: i32, hash_step_ty: i32) {
+fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32, push_fn: i32, h_i64_fn: i32, hash_step_ty: i32) {
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
   f.results.push(ValT.I64);
@@ -1245,7 +1214,8 @@ fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.Call, find_fn as u64);
   k(mut f, WOp.LocalSet, 5);
-  k(mut f, WOp.LocalGet, 5);   // nonzero = memo hit
+  // nonzero = memo hit
+  k(mut f, WOp.LocalGet, 5);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 5);
   k(mut f, WOp.I32Const, 12);
@@ -1336,7 +1306,8 @@ fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.I32Const, 8);
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Load, 0);
-  k(mut f, WOp.LocalSet, 5);   // memo entry
+  // memo entry
+  k(mut f, WOp.LocalSet, 5);
   k(mut f, WOp.LocalGet, 5);
   k(mut f, WOp.I32Const, 12);
   k(mut f, WOp.I32Add, 0);
@@ -1359,7 +1330,8 @@ fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 8);
   k(mut f, WOp.LocalSet, 9);
-  k(mut f, WOp.Br, 3);   // done: out of if, loop, block (to restore)
+  // done: out of if, loop, block (to restore)
+  k(mut f, WOp.Br, 3);
   k_end(mut f);
   // fold the child's subhash into the (now-top) parent frame
   k_ld(mut f, K_OFF_HASH, ES_SP);
@@ -1398,10 +1370,12 @@ fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.CallIndirect, hash_step_ty as u64);
   k(mut f, WOp.Drop, 0);
   k_end(mut f);
-  k(mut f, WOp.Br, 0);   // next frame
+  // next frame
+  k(mut f, WOp.Br, 0);
   k_end(mut f);
   k_end(mut f);
-  k_end(mut f);   // close the root-memo if (both branches)
+  // close the root-memo if (both branches)
+  k_end(mut f);
   // restore (all exits converge here)
   k(mut f, WOp.LocalGet, 2);
   k_ld(mut f, K_OFF_HASH, ES_SBASE);
@@ -1411,17 +1385,13 @@ fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k_pop_st(mut f, K_OFF_HASH, ES_SP, 11);
   k(mut f, WOp.LocalGet, 9);
 }
-
 // ---- install -------------------------------------------------------------------------------
-
 pub struct EqInstall {
   kids_fill: KIds,
   eq_step_type: i32,
   hash_step_type: i32,
 }
-
-pub fn kernel_eq_install(mut m: WModule, ctx: KCtx,
-                         mut kids: KIds) -> EqInstall {
+pub fn kernel_eq_install(mut m: WModule, ctx: KCtx, mut kids: KIds) -> EqInstall {
   // the step dispatch types
   let mut ps = Vec[ValT] { buf: [], n: 0 };
   ps.push(ValT.I32);
@@ -1429,7 +1399,6 @@ pub fn kernel_eq_install(mut m: WModule, ctx: KCtx,
   let t_eq = WType { params: ps, results: Vec[ValT] { buf: [], n: 0 } };
   m.types.push(t_eq);
   let eq_step_type = m.types.len() as i32 - 1;
-
   let mut ps2 = Vec[ValT] { buf: [], n: 0 };
   ps2.push(ValT.I32);
   ps2.push(ValT.I32);
@@ -1438,98 +1407,75 @@ pub fn kernel_eq_install(mut m: WModule, ctx: KCtx,
   let t_hash = WType { params: ps2, results: rs2 };
   m.types.push(t_hash);
   let hash_step_type = m.types.len() as i32 - 1;
-
   let mut f = knew();
   build_scratch(mut f, K_OFF_EQ, 2048, EQ_ENT, ctx.alloc);
   let eq_scratch = k_emit(mut m, mut f, "k.eq_scratch");
-
   f = knew();
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
   build_memo_find(mut f, K_OFF_EQ, true, 2);
   let eq_find = k_emit(mut m, mut f, "k.eq_memo_find");
-
   f = knew();
   build_memo_grow(mut f, K_OFF_EQ, true, ctx.alloc);
   let eq_grow = k_emit(mut m, mut f, "k.eq_memo_grow");
-
   f = knew();
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
   build_memo_grey(mut f, K_OFF_EQ, true, 2, eq_grow);
   let eq_grey = k_emit(mut m, mut f, "k.eq_memo_grey");
-
   f = knew();
   build_eq_fail(mut f);
   kids.eq_fail = k_emit(mut m, mut f, "k.eq_fail");
-
   f = knew();
   build_fnv_i64(mut f);
   let fnv_i64 = k_emit(mut m, mut f, "k.fnv_i64");
   kids.fnv_i64 = fnv_i64;
-
   f = knew();
   build_eq_push(mut f, eq_scratch, ctx.alloc);
   let eq_push = k_emit(mut m, mut f, "k.eq_push");
   kids.eq_push = eq_push;
-
   f = knew();
   build_scratch(mut f, K_OFF_HASH, 2048, HASH_FR, ctx.alloc);
   let hash_scratch = k_emit(mut m, mut f, "k.hash_scratch");
-
   f = knew();
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
   build_memo_find(mut f, K_OFF_HASH, false, 1);
   let hash_find = k_emit(mut m, mut f, "k.hash_memo_find");
-
   f = knew();
   build_memo_grow(mut f, K_OFF_HASH, false, ctx.alloc);
   let hash_grow = k_emit(mut m, mut f, "k.hash_memo_grow");
-
   f = knew();
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
   build_memo_grey(mut f, K_OFF_HASH, false, 1, hash_grow);
   let hash_grey = k_emit(mut m, mut f, "k.hash_memo_grey");
-
   f = knew();
   build_fnv_bool(mut f);
   kids.fnv_bool = k_emit(mut m, mut f, "k.fnv_bool");
-
   f = knew();
   build_fnv_i32(mut f);
   kids.fnv_i32 = k_emit(mut m, mut f, "k.fnv_i32");
-
   f = knew();
   build_fnv_f32(mut f);
   kids.fnv_f32 = k_emit(mut m, mut f, "k.fnv_f32");
-
   f = knew();
   build_fnv_f64(mut f);
   kids.fnv_f64 = k_emit(mut m, mut f, "k.fnv_f64");
-
   f = knew();
   build_fnv_str(mut f);
   kids.fnv_str = k_emit(mut m, mut f, "k.fnv_str");
-
   f = knew();
   build_h_push(mut f, ctx, hash_scratch, hash_find, hash_grey, fnv_i64);
   let h_push = k_emit(mut m, mut f, "k.h_push");
   kids.h_push = h_push;
-
   f = knew();
-  build_eq(mut f, ctx, eq_scratch, eq_find, eq_grey, eq_push,
-           eq_step_type);
+  build_eq(mut f, ctx, eq_scratch, eq_find, eq_grey, eq_push, eq_step_type);
   kids.eq = k_emit(mut m, mut f, "k.eq");
-
   f = knew();
-  build_hash(mut f, ctx, hash_scratch, hash_find, h_push, fnv_i64,
-             hash_step_type);
+  build_hash(mut f, ctx, hash_scratch, hash_find, h_push, fnv_i64, hash_step_type);
   kids.hash = k_emit(mut m, mut f, "k.hash");
-
-  return EqInstall { kids_fill: kids, eq_step_type: eq_step_type,
-                     hash_step_type: hash_step_type };
+  return EqInstall { kids_fill: kids, eq_step_type: eq_step_type, hash_step_type: hash_step_type };
 }

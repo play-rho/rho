@@ -1,2 +1,4 @@
 use helper.f;
-fn main() -> i32 { return f(); }
+fn main() -> i32 {
+  return f();
+}

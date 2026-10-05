@@ -11,7 +11,10 @@ fn main() -> i32 {
     Result.Err(e) => { return 1; },
   }
   match payload.fetch() {
-    Result.Ok(r2) => { printf("ok\n"); return 0; },
+    Result.Ok(r2) => {
+      printf("ok\n");
+      return 0;
+    },
     Result.Err(e2) => { return 1; },
   }
 }

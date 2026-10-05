@@ -1,3 +1,9 @@
 use other.Q;
-impl Eq for Q { fn eq(self, o: Self) -> bool { return true; } }
-fn main() -> i32 { return 0; }
+impl Eq for Q {
+  fn eq(self, o: Self) -> bool {
+    return true;
+  }
+}
+fn main() -> i32 {
+  return 0;
+}

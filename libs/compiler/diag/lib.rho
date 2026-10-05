@@ -33,9 +33,7 @@ pub fn Diags.has_errors(self) -> bool {
   let mut i = 0;
   while i < self.items.len() {
     let d = self.items.get(i).get();
-    if d.sev == Severity.Err {
-      return true;
-    }
+    if d.sev == Severity.Err { return true; }
     i = i + 1;
   }
   return false;

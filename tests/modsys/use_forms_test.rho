@@ -14,7 +14,6 @@ fn apply(f: fn(i32) -> i32, v: i32) -> i32 {
 fn main() -> i32 {
   printf("{} {} {}\n", util.double(42), util.tag, util.double(6));
   let g = triple;
-  printf("item={} as-item={} const={} value={}\n", triple(7), twice(3),
-         base + 5, apply(g, 4));
+  printf("item={} as-item={} const={} value={}\n", triple(7), twice(3), base + 5, apply(g, 4));
   return 0;
 }

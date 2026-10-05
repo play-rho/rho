@@ -8,7 +8,6 @@
 // the counting law), and the tail fits the slack.
 //
 // Strictly 0.1.0 rho.
-
 use ops;
 use ops.WOp;
 use model;
@@ -22,13 +21,10 @@ use kernel_base.k_v;
 use kernel_base.K_HEAP_BASE;
 use kernel_base.K_OFF_POOLTOP;
 use kernel_base.KCtx;
-
 fn k_end(mut f: KFn) {
   f.code.push(instr(WOp.End, 0));
 }
-
 // ---- buf_alloc(len, cap) -> data ------------------------------------------------------
-
 pub fn build_buf_alloc(mut f: KFn, ctx: KCtx) {
   f.params.push(ValT.I32);
   f.params.push(ValT.I32);
@@ -75,16 +71,15 @@ pub fn build_buf_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, 24);
   k(mut f, WOp.I32Add, 0);
 }
-
 // ---- buf_fill(dst_data, dst_off, src_data, n) ------------------------------------------
-
 pub fn build_buf_fill(mut f: KFn) {
   let mut i = 0;
   while i < 4 {
     f.params.push(ValT.I32);
     i = i + 1;
   }
-  f.locals.push(ValT.I32);   // local 4: i
+  // local 4: i
+  f.locals.push(ValT.I32);
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.LocalSet, 4);
   k_v(mut f, WOp.Loop);
@@ -110,9 +105,7 @@ pub fn build_buf_fill(mut f: KFn) {
   k_end(mut f);
   k_end(mut f);
 }
-
 // ---- strcat2(a_data, a_len, b_data, b_len) -> data --------------------------------------
-
 pub fn build_strcat2(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 4 {
@@ -120,8 +113,10 @@ pub fn build_strcat2(mut f: KFn, ctx: KCtx) {
     i = i + 1;
   }
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I32);   // local 4: d
-  f.locals.push(ValT.I32);   // local 5: len
+  // local 4: d
+  f.locals.push(ValT.I32);
+  // local 5: len
+  f.locals.push(ValT.I32);
   // len = alen + blen; cap = len + len/2 + 1 (parked first)
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.LocalGet, 3);
@@ -152,9 +147,7 @@ pub fn build_strcat2(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.Call, ctx.buf_fill as u64);
   k(mut f, WOp.LocalGet, 4);
 }
-
 // ---- append(s_data, s_len, t_data, t_len) -> data ----------------------------------------
-
 pub fn build_append(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 4 {
@@ -211,9 +204,7 @@ pub fn build_append(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.Call, ctx.strcat2 as u64);
 }
-
 // ---- append_ch(s_data, s_len, ch, n) -> data ---------------------------------------------
-
 pub fn build_append_ch(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 4 {
@@ -221,9 +212,12 @@ pub fn build_append_ch(mut f: KFn, ctx: KCtx) {
     i = i + 1;
   }
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I32);   // local 4: r
-  f.locals.push(ValT.I32);   // local 5: total
-  f.locals.push(ValT.I32);   // local 6: i
+  // local 4: r
+  f.locals.push(ValT.I32);
+  // local 5: total
+  f.locals.push(ValT.I32);
+  // local 6: i
+  f.locals.push(ValT.I32);
   // in place: heap && rc==1 && cap >= len + n
   k(mut f, WOp.LocalGet, 0);
   // the literal/pool boundary rides the state word (defect 78's
@@ -328,9 +322,7 @@ pub fn build_append_ch(mut f: KFn, ctx: KCtx) {
   k_end(mut f);
   k(mut f, WOp.LocalGet, 4);
 }
-
 // ---- slice_copy(src_data, a, b) -> data ---------------------------------------------------
-
 pub fn build_slice_copy(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 3 {
@@ -338,8 +330,10 @@ pub fn build_slice_copy(mut f: KFn, ctx: KCtx) {
     i = i + 1;
   }
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I32);   // local 3: d
-  f.locals.push(ValT.I32);   // local 4: len
+  // local 3: d
+  f.locals.push(ValT.I32);
+  // local 4: len
+  f.locals.push(ValT.I32);
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.I32Sub, 0);
@@ -357,9 +351,7 @@ pub fn build_slice_copy(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.Call, ctx.buf_fill as u64);
   k(mut f, WOp.LocalGet, 3);
 }
-
 // ---- sretain(p) -> p / srelease(p) --------------------------------------------------------
-
 pub fn build_sretain(mut f: KFn, ctx: KCtx) {
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
@@ -378,7 +370,6 @@ pub fn build_sretain(mut f: KFn, ctx: KCtx) {
   k_end(mut f);
   k(mut f, WOp.LocalGet, 0);
 }
-
 pub fn build_srelease(mut f: KFn, ctx: KCtx) {
   f.params.push(ValT.I32);
   k(mut f, WOp.LocalGet, 0);
@@ -394,9 +385,7 @@ pub fn build_srelease(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.Call, ctx.release as u64);
   k_end(mut f);
 }
-
 // ---- sb_cat(sb, p, l) -> sb ---------------------------------------------------------------
-
 pub fn build_sb_cat(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 3 {
@@ -404,7 +393,8 @@ pub fn build_sb_cat(mut f: KFn, ctx: KCtx) {
     i = i + 1;
   }
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I32);   // local 3: r
+  // local 3: r
+  f.locals.push(ValT.I32);
   // r = append(sb, mem[sb-8], p, l)
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.LocalGet, 0);
@@ -428,7 +418,6 @@ pub fn build_sb_cat(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalSet, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // sb_fill(sb, ch, n) -> sb: n copies of ch appended (n <= 0 is a
 // no-op) — the space-padding tail over append_ch; the move-retire
 // law matches sb_cat
@@ -439,7 +428,8 @@ pub fn build_sb_fill(mut f: KFn, ctx: KCtx) {
     i = i + 1;
   }
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I32);   // local 3: r
+  // local 3: r
+  f.locals.push(ValT.I32);
   // n <= 0: no-op
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, 0);
@@ -468,7 +458,6 @@ pub fn build_sb_fill(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalSet, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // sb_zfill(sb, p, l, w) -> sb: the zero-flag render — when the
 // text (p, l) is shorter than w, a leading '-' stays first, then
 // '0' padding, then the rest of the text; at l >= w it is a plain
@@ -481,9 +470,12 @@ pub fn build_sb_zfill(mut f: KFn, ctx: KCtx) {
     i = i + 1;
   }
   f.results.push(ValT.I32);
-  f.locals.push(ValT.I32);   // local 4: pad
-  f.locals.push(ValT.I32);   // local 5: sign
-  f.locals.push(ValT.I32);   // local 6: r
+  // local 4: pad
+  f.locals.push(ValT.I32);
+  // local 5: sign
+  f.locals.push(ValT.I32);
+  // local 6: r
+  f.locals.push(ValT.I32);
   // pad = w - l; pad <= 0: plain cat, the sb_cat shape
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.LocalGet, 2);

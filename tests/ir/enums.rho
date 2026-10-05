@@ -9,7 +9,6 @@ enum Shape {
   Rect(i64, i64),
   Empty,
 }
-
 fn area(s: Shape) -> i64 {
   match s {
     Shape.Circle(r) => { return 3 * r * r; },
@@ -18,7 +17,6 @@ fn area(s: Shape) -> i64 {
   }
   return -1;
 }
-
 fn classify(s: Shape) -> i32 {
   match s {
     Shape.Circle(r) if r > 10 => { return 1; },
@@ -27,7 +25,6 @@ fn classify(s: Shape) -> i32 {
   }
   return -1;
 }
-
 // or-patterns with binders + a guard over them (boot's 021 law)
 fn area2(s: Shape) -> i64 {
   match s {
@@ -38,19 +35,14 @@ fn area2(s: Shape) -> i64 {
   }
   return -1;
 }
-
 enum Maybe {
   Nothing,
   Just(i32),
 }
-
 fn find(v: i32) -> Maybe {
-  if v > 0 {
-    return Maybe.Just(v * 2);
-  }
+  if v > 0 { return Maybe.Just(v * 2); }
   return Maybe.Nothing;
 }
-
 fn use_find(v: i32) -> i32 {
   match find(v) {
     Maybe.Just(x) => { return x + 1; },
@@ -58,14 +50,12 @@ fn use_find(v: i32) -> i32 {
   }
   return -2;
 }
-
 // enum == / != by the span law: tags, then the live payload slots
 enum Op {
   Add(i32),
   Sub(i32),
   Pair(i32, i64),
 }
-
 fn eq_rows() -> i32 {
   let a = Op.Add(4);
   let b = Op.Add(4);
@@ -75,35 +65,22 @@ fn eq_rows() -> i32 {
   let q = Op.Pair(1, 2);
   let r = Op.Pair(1, 3);
   let mut n = 0;
-  if a == b {
-    n = n + 1;
-  }
-  if a != c {
-    n = n + 10;
-  }
-  if a != d {
-    n = n + 100;
-  }
-  if p == q {
-    n = n + 1000;
-  }
-  if p != r {
-    n = n + 10000;
-  }
+  if a == b { n = n + 1; }
+  if a != c { n = n + 10; }
+  if a != d { n = n + 100; }
+  if p == q { n = n + 1000; }
+  if p != r { n = n + 10000; }
   return n;
 }
-
 // `as i32` reads the tag
 fn tag_of(o: Op) -> i32 {
   return o as i32;
 }
-
 // struct-form variants: named ctor args + shorthand patterns
 enum Pt {
   Origin,
   XY { x: i32, y: i32 },
 }
-
 fn pt_sum(p: Pt) -> i32 {
   match p {
     Pt.XY { x, y } => { return x + y; },
@@ -111,18 +88,15 @@ fn pt_sum(p: Pt) -> i32 {
   }
   return 0;
 }
-
 // nested enum payloads: the sub-row rides inside the parent row
 enum Inner {
   I0,
   IY(i32),
 }
-
 enum Outer {
   O0,
   OI(Inner),
 }
-
 fn outer_val(o: Outer) -> i32 {
   match o {
     Outer.OI(Inner.IY(v)) => { return v * 3; },
@@ -131,13 +105,11 @@ fn outer_val(o: Outer) -> i32 {
   }
   return 0;
 }
-
 // mixed lanes: the i64 slot parks f64 bits exactly both ways
 enum Mix {
   F(f64),
   W(i64),
 }
-
 fn mix_rows() -> i32 {
   let m1 = Mix.F(2.5);
   let m2 = Mix.F(2.5);
@@ -145,89 +117,66 @@ fn mix_rows() -> i32 {
   let w1 = Mix.W(42);
   let w2 = Mix.W(42);
   let mut n = 0;
-  if m1 == m2 {
-    n = n + 1;
-  }
-  if m1 != m3 {
-    n = n + 10;
-  }
-  if w1 == w2 {
-    n = n + 100;
-  }
+  if m1 == m2 { n = n + 1; }
+  if m1 != m3 { n = n + 10; }
+  if w1 == w2 { n = n + 100; }
   match m1 {
-    Mix.F(x) => { if x + 0.5 == 3.0 { n = n + 1000; } },
+    Mix.F(x) => {
+      if x + 0.5 == 3.0 { n = n + 1000; }
+    },
     Mix.W(x) => { n = n + 10000; },
   }
   match w1 {
     Mix.F(x) => { n = n + 100000; },
-    Mix.W(x) => { if x == 42 { n = n + 1000000; } },
+    Mix.W(x) => {
+      if x == 42 { n = n + 1000000; }
+    },
   }
   return n;
 }
-
 // narrow payloads in wide lanes: u8 round-trips through the i64 slot
 enum Wide1 {
   A(u8),
   B(i64),
 }
-
 fn narrow_rows() -> i32 {
   let a = Wide1.A(200);
   let b = Wide1.A(200);
   let c = Wide1.A(199);
   let mut n = 0;
-  if a == b {
-    n = n + 1;
-  }
-  if a != c {
-    n = n + 10;
-  }
+  if a == b { n = n + 1; }
+  if a != c { n = n + 10; }
   match a {
-    Wide1.A(v) => { if v == 200 { n = n + 100; } },
+    Wide1.A(v) => {
+      if v == 200 { n = n + 100; }
+    },
     Wide1.B(v) => { n = n + 1000; },
   }
   return n;
 }
-
 // a 12-lane row through a fn return and back (defect 30's shape)
 enum Wide {
   W0,
   W11(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64),
 }
-
 fn wide_sum(w: Wide) -> i64 {
   match w {
-    Wide.W11(a, b, c, d, e, f, g, h, i, j, k) => {
-      return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7
-             + h * 8 + i * 9 + j * 10 + k * 11;
-    },
+    Wide.W11(a, b, c, d, e, f, g, h, i, j, k) => { return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7 + h * 8 + i * 9 + j * 10 + k * 11; },
     Wide.W0 => { return -1; },
   }
   return 0;
 }
-
 fn wide_mk() -> Wide {
   return Wide.W11(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
 }
-
 // match as expression: scalar scrutinee into an enum value, enum
 // scrutinee into a scalar
 fn pick(n: i32) -> Shape {
-  return match n {
-    0 => Shape.Empty,
-    1 => Shape.Circle(n as i64),
-    _ => Shape.Rect(n as i64, (n + 1) as i64),
-  };
+  return match n { 0 => Shape.Empty, 1 => Shape.Circle(n as i64), _ => Shape.Rect(n as i64, (n + 1) as i64), };
 }
-
 fn pick_num(s: Shape) -> i32 {
-  return match s {
-    Shape.Empty => 0,
-    Shape.Circle(r) => r as i32,
-    Shape.Rect(w, h) => (w + h) as i32,
-  };
+  return match s { Shape.Empty => 0, Shape.Circle(r) => r as i32, Shape.Rect(w, h) => (w + h) as i32, };
 }
-
 // scalar literal patterns with an or-alternative
 fn small(n: i32) -> i32 {
   match n {
@@ -237,7 +186,6 @@ fn small(n: i32) -> i32 {
   }
   return -1;
 }
-
 // loop-carried reassignment: the row rides the loop headers
 fn churn(n: i32) -> i64 {
   let mut s = Shape.Circle(1);
@@ -253,19 +201,15 @@ fn churn(n: i32) -> i64 {
         acc = acc + w * h;
         s = Shape.Empty;
       },
-      Shape.Empty => {
-        s = Shape.Circle(acc % 7 + 1);
-      },
+      Shape.Empty => { s = Shape.Circle(acc % 7 + 1); },
     }
     i = i + 1;
   }
   return acc;
 }
-
 // '?' rides the prelude's Option/Result (generic enums — the
 // monomorphization wave H1.20 carries them); user enums dispatch
 // through match, the law this floor pins.
-
 // out: 75
 // out: 4032
 // out: 0
@@ -290,7 +234,6 @@ fn churn(n: i32) -> i64 {
 // out: 0 1 11
 // out: 100 200 300
 // out: 153
-
 fn main() -> i32 {
   printf("{}\n", area(Shape.Circle(5)));
   printf("{}\n", area(Shape.Rect(63, 64)));
@@ -303,8 +246,7 @@ fn main() -> i32 {
   printf("{}\n", area2(Shape.Rect(12, 9)));
   printf("{}\n", area2(Shape.Rect(2, 3)));
   printf("{}\n", eq_rows());
-  printf("{} {} {} {}\n", tag_of(Op.Add(1)), tag_of(Op.Sub(1)),
-         tag_of(Op.Pair(1, 2)), pick_num(Shape.Circle(9)));
+  printf("{} {} {} {}\n", tag_of(Op.Add(1)), tag_of(Op.Sub(1)), tag_of(Op.Pair(1, 2)), pick_num(Shape.Circle(9)));
   printf("{}\n", pt_sum(Pt.XY(x: 3, y: 4)));
   printf("{}\n", pt_sum(Pt.Origin));
   printf("{}\n", outer_val(Outer.OI(Inner.IY(7))));
@@ -314,8 +256,7 @@ fn main() -> i32 {
   printf("{}\n", narrow_rows());
   printf("{}\n", wide_sum(wide_mk()));
   printf("{}\n", wide_sum(Wide.W0));
-  printf("{} {} {}\n", pick_num(pick(0)), pick_num(pick(1)),
-         pick_num(pick(5)));
+  printf("{} {} {}\n", pick_num(pick(0)), pick_num(pick(1)), pick_num(pick(5)));
   printf("{} {} {}\n", small(0), small(2), small(9));
   printf("{}\n", churn(12));
   return 0;

@@ -30,7 +30,6 @@ use parse.Node;
 use parse.NodeKind;
 use parse.VariantDef;
 use std.collections.Vec;
-
 // syntax §7: bare by the scrutinee's type — a single-seg name that
 // matches one of the scrutinee enum's variants IS that variant
 // (unit form), never a binder; the enum wins over any like-named
@@ -46,9 +45,7 @@ pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
             while i < ts.decl.variants.len() {
               if ts.decl.variants.get(i).get().name == pat.name {
                 if ts.decl.variants.get(i).get().form != 0 {
-                  bail(mut ck, "variant '" + pat.name
-                       + "' carries a payload — bind it ('" + pat.name
-                       + "(...)')");
+                  bail(mut ck, "variant '" + pat.name + "' carries a payload — bind it ('" + pat.name + "(...)')");
                   return 2;
                 }
                 pat.kind = NodeKind.PatVariant;
@@ -61,19 +58,16 @@ pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
             }
           }
         },
-        Option.None => {},
+        Option.None => {  },
       }
     },
-    _ => {},
+    _ => {  },
   }
   return 0;
 }
-
 pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
   let k = pat.kind;
-  if k == NodeKind.PatWild {
-    return;
-  }
+  if k == NodeKind.PatWild { return; }
   if k == NodeKind.PatBind {
     match refine_bare_variant(mut ck, mut pat, t) {
       1 => {
@@ -82,7 +76,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
         return;
       },
       2 => { return; },
-      _ => {},
+      _ => {  },
     }
     declare(mut ck, pat.name, t, false);
     return;
@@ -96,11 +90,9 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
           lt = Ty.Str;
         } else if l.kind == NodeKind.Bool {
           lt = Ty.Bool;
-        } else if l.kind == NodeKind.Float {
-          lt = Ty.F64;
-        }
+        } else if l.kind == NodeKind.Float { lt = Ty.F64; }
       },
-      Option.None => {},
+      Option.None => {  },
     }
     unify_assign(mut ck, t, lt, "the literal pattern");
     return;
@@ -126,9 +118,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               i = i + 1;
             }
             match vd {
-              Option.None => {
-                bail(mut ck, "'" + name + "' has no variant '" + vname + "'");
-              },
+              Option.None => { bail(mut ck, "'" + name + "' has no variant '" + vname + "'"); },
               Option.Some(v) => {
                 // the payload types ride the enum's own variables —
                 // substitute the scrutinee's instance
@@ -140,15 +130,12 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                 }
                 if v.form == 1 {
                   if pat.pats.len() != v.tuple_tys.len() {
-                    bail(mut ck, "'" + vname + "' takes "
-                         + format("{}", v.tuple_tys.len() as i64) + " binder(s)");
+                    bail(mut ck, "'" + vname + "' takes " + format("{}", v.tuple_tys.len() as i64) + " binder(s)");
                     return;
                   }
                   let mut j = 0;
                   while j < v.tuple_tys.len() {
-                    let pt = ty_gsub(ty_gparamize(v.tuple_tys.get(j).get(),
-                                                   gnames),
-                                     gnames, args);
+                    let pt = ty_gsub(ty_gparamize(v.tuple_tys.get(j).get(), gnames), gnames, args);
                     pat_binders(mut ck, mut pat.pats.get(j).get(), pt);
                     j = j + 1;
                   }
@@ -166,15 +153,12 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                     while di < v.fields.len() {
                       if v.fields.get(di).get().name == fname {
                         found = true;
-                        ft = ty_gsub(ty_gparamize(v.fields.get(di).get().ty,
-                                                   gnames),
-                                     gnames, args);
+                        ft = ty_gsub(ty_gparamize(v.fields.get(di).get().ty, gnames), gnames, args);
                       }
                       di = di + 1;
                     }
                     if !found {
-                      bail(mut ck, "no payload field '" + fname + "' in '"
-                           + name + "." + vname + "'");
+                      bail(mut ck, "no payload field '" + fname + "' in '" + name + "." + vname + "'");
                       return;
                     }
                     if j < pat.fpats.len() {
@@ -188,15 +172,12 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               },
             }
           },
-          Option.None => {
-            bail(mut ck, "unknown enum '" + name + "'");
-          },
+          Option.None => { bail(mut ck, "unknown enum '" + name + "'"); },
         }
       },
       _ => {
         if !ty_is_err(t) {
-          bail(mut ck, "a variant pattern needs an enum scrutinee, got '"
-               + render(t) + "'");
+          bail(mut ck, "a variant pattern needs an enum scrutinee, got '" + render(t) + "'");
         }
       },
     }
@@ -237,15 +218,12 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               j = j + 1;
             }
           },
-          Option.None => {
-            bail(mut ck, "unknown type '" + name + "'");
-          },
+          Option.None => { bail(mut ck, "unknown type '" + name + "'"); },
         }
       },
       _ => {
         if !ty_is_err(t) {
-          bail(mut ck, "a struct pattern needs a struct scrutinee, got '"
-               + render(t) + "'");
+          bail(mut ck, "a struct pattern needs a struct scrutinee, got '" + render(t) + "'");
         }
       },
     }
@@ -284,9 +262,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               }
               fi = fi + 1;
             }
-            if !hit {
-              sets_match = false;
-            }
+            if !hit { sets_match = false; }
             ni = ni + 1;
           }
         }
@@ -307,7 +283,6 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
     return;
   }
 }
-
 // re-shape Enum.Variant { f: p } (a PatStruct with two segs) into
 // the variant form so one binder path serves both spellings
 pub fn variant_struct_pat(pat: Node) -> Node {
@@ -315,14 +290,12 @@ pub fn variant_struct_pat(pat: Node) -> Node {
   n.kind = NodeKind.PatVariant;
   return n;
 }
-
 // the binder names a pattern declares, in order
 pub fn binder_names(pat: Node) -> Vec[string] {
   let mut out = Vec[string] { buf: [], n: 0 };
   collect_binders(pat, mut out);
   return out;
 }
-
 pub fn collect_binders(pat: Node, mut out: Vec[string]) {
   let k = pat.kind;
   if k == NodeKind.PatBind {
@@ -349,15 +322,10 @@ pub fn collect_binders(pat: Node, mut out: Vec[string]) {
     }
   }
 }
-
 // does this arm's pattern cover everything (an irrefutable arm)?
 pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
-  if pat.kind == NodeKind.PatWild {
-    return true;
-  }
-  if pat.kind == NodeKind.PatBind {
-    return true;
-  }
+  if pat.kind == NodeKind.PatWild { return true; }
+  if pat.kind == NodeKind.PatBind { return true; }
   if pat.kind == NodeKind.PatStruct {
     match t {
       Ty.App(name, args) => {
@@ -393,23 +361,17 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
   }
   return false;
 }
-
 pub fn pat_is_wild(pat: Node) -> bool {
-  if pat.kind == NodeKind.PatWild {
-    return true;
-  }
+  if pat.kind == NodeKind.PatWild { return true; }
   if pat.kind == NodeKind.PatOr {
     let mut i = 0;
     while i < pat.pats.len() {
-      if pat_is_wild(pat.pats.get(i).get()) {
-        return true;
-      }
+      if pat_is_wild(pat.pats.get(i).get()) { return true; }
       i = i + 1;
     }
   }
   return false;
 }
-
 // a bool match closes on both literals (the literal rides expr1)
 pub fn pat_is_bool_lit(pat: Node, val: bool) -> bool {
   if pat.kind == NodeKind.PatLit {
@@ -419,7 +381,7 @@ pub fn pat_is_bool_lit(pat: Node, val: bool) -> bool {
           return true;
         }
       },
-      Option.None => {},
+      Option.None => {  },
     }
   }
   if pat.kind == NodeKind.PatOr {
@@ -433,7 +395,6 @@ pub fn pat_is_bool_lit(pat: Node, val: bool) -> bool {
   }
   return false;
 }
-
 // the exhaustiveness law by scrutinee kind (syntax §7); guards
 // never close — only an unguarded `_` (or irrefutable arm) does
 pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
@@ -445,12 +406,8 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
       continue;
     }
     let pat = arm.lhs.get();
-    if pat_is_wild(pat) {
-      return true;
-    }
-    if pat_irrefutable(pat, scrut_t, ck) {
-      return true;
-    }
+    if pat_is_wild(pat) { return true; }
+    if pat_irrefutable(pat, scrut_t, ck) { return true; }
     i = i + 1;
   }
   // enum scrutinee: all variants listed closes the match
@@ -496,17 +453,11 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
       let mut ai = 0;
       while ai < arms.len() {
         let pat = arms.get(ai).get().lhs.get();
-        if pat_is_bool_lit(pat, true) {
-          ht = true;
-        }
-        if pat_is_bool_lit(pat, false) {
-          hf = true;
-        }
+        if pat_is_bool_lit(pat, true) { ht = true; }
+        if pat_is_bool_lit(pat, false) { hf = true; }
         ai = ai + 1;
       }
-      if ht && hf {
-        return true;
-      }
+      if ht && hf { return true; }
       bail(mut ck, "a bool match needs both 'true' and 'false' (or '_')");
       return false;
     },
@@ -516,7 +467,6 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
     },
   }
 }
-
 pub fn collect_variant_names(pat: Node, mut seen: Vec[string]) {
   if pat.kind == NodeKind.PatVariant {
     seen.push(pat.segs.get(pat.segs.len() - 1).get());

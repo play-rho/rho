@@ -5,9 +5,10 @@
 // out: grown=40 sum=780 last=39
 // out: survived
 use std.collections.Vec;
-
-struct Tk { kind: i32, text: string }
-
+struct Tk {
+  kind: i32,
+  text: string,
+}
 fn main() -> i32 {
   // under the initial capacity: the walker window must stay clean
   let mut v = Vec[Tk] { buf: [], n: 0 };

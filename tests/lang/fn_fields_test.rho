@@ -59,7 +59,7 @@ fn main2(v: J) -> i32 {
           q = q + 1;
         }
       },
-      J.Empty => {},
+      J.Empty => {  },
     }
     i = i + 1;
   }

@@ -1,8 +1,33 @@
 // aggregates: struct/enum/trait/impl with the payload forms
-struct Pair[A, B] { a: A, b: B, }
-pub struct Point { x: i32, y: i32, tag: string }
-enum Shape { Unit, Circle(f64), Rect { w: u32, h: u32 } }
-pub enum Maybe[T] { Nothing, Just(T) }
-trait Show2 { fn to_str(self) -> string, fn d(self) { return; }, }
-impl[T: Eq, Hash] Eq for Vec[T] { fn eq(self, o: Self) -> bool { return true; } }
-impl Show2 for Point { fn to_str(self) -> string { return "pt"; } }
+struct Pair[A, B] {
+  a: A,
+  b: B,
+}
+pub struct Point {
+  x: i32,
+  y: i32,
+  tag: string,
+}
+enum Shape {
+  Unit,
+  Circle(f64),
+  Rect { w: u32, h: u32 },
+}
+pub enum Maybe[T] {
+  Nothing,
+  Just(T),
+}
+trait Show2 {
+  fn to_str(self) -> string,
+  fn d(self) { return; },
+}
+impl[T: Eq, Hash] Eq for Vec[T] {
+  fn eq(self, o: Self) -> bool {
+    return true;
+  }
+}
+impl Show2 for Point {
+  fn to_str(self) -> string {
+    return "pt";
+  }
+}

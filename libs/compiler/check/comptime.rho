@@ -30,10 +30,8 @@ use parse;
 use parse.Node;
 use parse.NodeKind;
 use std.collections.Vec;
-
 // evaluate a comptime expression; Err when it is not comptime
-pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
-                  visiting: []string) -> Result[CVal, string] {
+pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty], visiting: []string) -> Result[CVal, string] {
   let k = e.kind;
   if k == NodeKind.Int {
     // boot folds int literals as CV_INT (VI) — the const-typing
@@ -62,14 +60,12 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
     }
     match ck.consts.get(name) {
       Option.Some(v) => { return Result.Ok(v); },
-      Option.None => {
-        return Result.Err("'" + name + "' is not comptime");
-      },
+      Option.None => { return Result.Err("'" + name + "' is not comptime"); },
     }
   }
   if k == NodeKind.Unary && e.op == "-" {
     match eval_const(mut ck, e.expr1.get(), want, visiting) {
-      Result.Ok(CVal.VU(v)) => { return Result.Ok(CVal.VI(0 - (v as i64))); },
+      Result.Ok(CVal.VU(v)) => { return Result.Ok(CVal.VI(0 - v as i64)); },
       Result.Ok(CVal.VI(v)) => { return Result.Ok(CVal.VI(0 - v)); },
       Result.Ok(CVal.VF(v)) => { return Result.Ok(CVal.VF(-1.0 * v)); },
       Result.Err(e2) => { return Result.Err(e2); },
@@ -80,7 +76,7 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
     let mut to = Ty.Err;
     match e.to {
       Option.Some(t) => { to = t; },
-      Option.None => {},
+      Option.None => {  },
     }
     match eval_const(mut ck, e.expr1.get(), Option.Some(to), visiting) {
       Result.Ok(CVal.VU(v)) => { return Result.Ok(CVal.VU(wrap_u64(v, to))); },
@@ -90,20 +86,17 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
         // constfold: NaN → 0, trunc, clamp to the i64 bounds,
         // wrap to the target width)
         if same(to, Ty.F32) {
-          return Result.Ok(CVal.VF(v as f32 as f64));
+          return Result.Ok(CVal.VF((v as f32) as f64));
         }
         if same(to, Ty.F64) {
           return Result.Ok(CVal.VF(v));
         }
-        if v != v {
-          return Result.Ok(CVal.VI(0));
-        }
-        if v >= 9223372036854775807.0 {
+        if v != v { return Result.Ok(CVal.VI(0)); }
+        if v >= 9223372036854775800.0 {
           return Result.Ok(CVal.VI(wrap_i64(-1, to)));
         }
-        if v <= -9223372036854775808.0 {
-          return Result.Ok(CVal.VI(wrap_i64(
-            -9223372036854775807 - 1, to)));
+        if v <= -9223372036854775800.0 {
+          return Result.Ok(CVal.VI(wrap_i64(-9223372036854775807 - 1, to)));
         }
         // in range: the runtime's own saturating cast truncates
         return Result.Ok(CVal.VI(wrap_i64(v as i64, to)));
@@ -114,21 +107,21 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
   }
   if k == NodeKind.Binary {
     let op = e.op;
-    let l = match eval_const(mut ck, e.lhs.get(), want, visiting) {
-      Result.Ok(v) => v,
-      Result.Err(e2) => { return Result.Err(e2); },
-    };
-    let r = match eval_const(mut ck, e.rhs.get(), want, visiting) {
-      Result.Ok(v) => v,
-      Result.Err(e2) => { return Result.Err(e2); },
-    };
+    let l = match eval_const(mut ck, e.lhs.get(), want, visiting) { Result.Ok(v) => v, Result.Err(e2) => { return Result.Err(e2); }, };
+    let r = match eval_const(mut ck, e.rhs.get(), want, visiting) { Result.Ok(v) => v, Result.Err(e2) => { return Result.Err(e2); }, };
     match l {
       CVal.VS(a) => {
         match r {
           CVal.VS(b) => {
-            if op == "+" { return Result.Ok(CVal.VS(a + b)); }
-            if op == "==" { return Result.Ok(CVal.VB(a == b)); }
-            if op == "!=" { return Result.Ok(CVal.VB(!(a == b))); }
+            if op == "+" {
+              return Result.Ok(CVal.VS(a + b));
+            }
+            if op == "==" {
+              return Result.Ok(CVal.VB(a == b));
+            }
+            if op == "!=" {
+              return Result.Ok(CVal.VB(!(a == b)));
+            }
             return Result.Err("the initializer is not comptime");
           },
           _ => { return Result.Err("the initializer is not comptime"); },
@@ -137,10 +130,18 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
       CVal.VB(a) => {
         match r {
           CVal.VB(b) => {
-            if op == "&&" { return Result.Ok(CVal.VB(a && b)); }
-            if op == "||" { return Result.Ok(CVal.VB(a || b)); }
-            if op == "==" { return Result.Ok(CVal.VB(a == b)); }
-            if op == "!=" { return Result.Ok(CVal.VB(!(a == b))); }
+            if op == "&&" {
+              return Result.Ok(CVal.VB(a && b));
+            }
+            if op == "||" {
+              return Result.Ok(CVal.VB(a || b));
+            }
+            if op == "==" {
+              return Result.Ok(CVal.VB(a == b));
+            }
+            if op == "!=" {
+              return Result.Ok(CVal.VB(!(a == b)));
+            }
             return Result.Err("the initializer is not comptime");
           },
           _ => { return Result.Err("the initializer is not comptime"); },
@@ -171,17 +172,37 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
       CVal.VF(a) => {
         match r {
           CVal.VF(b) => {
-            if op == "+" { return Result.Ok(CVal.VF(a + b)); }
-            if op == "-" { return Result.Ok(CVal.VF(a - b)); }
-            if op == "*" { return Result.Ok(CVal.VF(a * b)); }
-            if op == "/" { return Result.Ok(CVal.VF(a / b)); }
+            if op == "+" {
+              return Result.Ok(CVal.VF(a + b));
+            }
+            if op == "-" {
+              return Result.Ok(CVal.VF(a - b));
+            }
+            if op == "*" {
+              return Result.Ok(CVal.VF(a * b));
+            }
+            if op == "/" {
+              return Result.Ok(CVal.VF(a / b));
+            }
             // float /0 is IEEE infinity, not a refusal (spec §4)
-            if op == "<" { return Result.Ok(CVal.VB(a < b)); }
-            if op == ">" { return Result.Ok(CVal.VB(a > b)); }
-            if op == "<=" { return Result.Ok(CVal.VB(a <= b)); }
-            if op == ">=" { return Result.Ok(CVal.VB(a >= b)); }
-            if op == "==" { return Result.Ok(CVal.VB(a == b)); }
-            if op == "!=" { return Result.Ok(CVal.VB(!(a == b))); }
+            if op == "<" {
+              return Result.Ok(CVal.VB(a < b));
+            }
+            if op == ">" {
+              return Result.Ok(CVal.VB(a > b));
+            }
+            if op == "<=" {
+              return Result.Ok(CVal.VB(a <= b));
+            }
+            if op == ">=" {
+              return Result.Ok(CVal.VB(a >= b));
+            }
+            if op == "==" {
+              return Result.Ok(CVal.VB(a == b));
+            }
+            if op == "!=" {
+              return Result.Ok(CVal.VB(!(a == b)));
+            }
             return Result.Err("the initializer is not comptime");
           },
           _ => { return Result.Err("the initializer is not comptime"); },
@@ -191,11 +212,16 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty],
   }
   return Result.Err("the initializer is not comptime");
 }
-
 pub fn eval_ibin(op: string, a: i64, b: i64, want: Option[Ty]) -> CVal {
-  if op == "+" { return CVal.VI(wrap_i64(a + b, want_ty(want))); }
-  if op == "-" { return CVal.VI(wrap_i64(a - b, want_ty(want))); }
-  if op == "*" { return CVal.VI(wrap_i64(a * b, want_ty(want))); }
+  if op == "+" {
+    return CVal.VI(wrap_i64(a + b, want_ty(want)));
+  }
+  if op == "-" {
+    return CVal.VI(wrap_i64(a - b, want_ty(want)));
+  }
+  if op == "*" {
+    return CVal.VI(wrap_i64(a * b, want_ty(want)));
+  }
   if op == "/" {
     if b == 0 { return CVal.VI(0); }
     return CVal.VI(a / b);
@@ -212,16 +238,19 @@ pub fn eval_ibin(op: string, a: i64, b: i64, want: Option[Ty]) -> CVal {
   if op == "!=" { return CVal.VB(!(a == b)); }
   return CVal.VI(0);
 }
-
 pub fn eval_ubin(op: string, a: u64, b: u64, want: Option[Ty]) -> CVal {
-  if op == "+" { return CVal.VU(wrap_u64(a + b, want_ty(want))); }
+  if op == "+" {
+    return CVal.VU(wrap_u64(a + b, want_ty(want)));
+  }
   if op == "-" {
     if a >= b {
       return CVal.VU(wrap_u64(a - b, want_ty(want)));
     }
     return CVal.VU(0);
   }
-  if op == "*" { return CVal.VU(wrap_u64(a * b, want_ty(want))); }
+  if op == "*" {
+    return CVal.VU(wrap_u64(a * b, want_ty(want)));
+  }
   if op == "/" {
     if b == 0 { return CVal.VU(0); }
     return CVal.VU(a / b);
@@ -238,7 +267,6 @@ pub fn eval_ubin(op: string, a: u64, b: u64, want: Option[Ty]) -> CVal {
   if op == "!=" { return CVal.VB(!(a == b)); }
   return CVal.VU(0);
 }
-
 // fold one module's consts into ck.consts (order-independent via
 // the visiting set: cycles refuse, not-comptime refuses)
 pub fn fold_consts(mut ck: Ck, m: Module) {
@@ -252,14 +280,12 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
         let mut want: Option[Ty] = Option.None;
         match d.ty_ann {
           Option.Some(t) => { want = Option.Some(t); },
-          Option.None => {},
+          Option.None => {  },
         }
         match eval_const(mut ck, d.init.get(), want, vis.items()) {
-          Result.Ok(v) => {
-            // the value rides the table; an unannotated const's
-            // node keeps NO type — the dump prints <inferred>
-            ck.consts.put(d.name, v);
-          },
+          Result.Ok(v) => { ck.consts.put(d.name, v); },
+          // the value rides the table; an unannotated const's
+          // node keeps NO type — the dump prints <inferred>
           Result.Err(e) => { bail(mut ck, e); },
         }
       }
@@ -267,7 +293,6 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
     di = di + 1;
   }
 }
-
 // fold one module's statics into ck.statics (H1.20 slice 6): the
 // initializer must be comptime-evaluable (boot's law — the global
 // emits its value as the init expr)
@@ -279,7 +304,7 @@ pub fn fold_statics(mut ck: Ck, m: Module) {
       let mut want: Option[Ty] = Option.None;
       match d.ty_ann {
         Option.Some(t) => { want = Option.Some(t); },
-        Option.None => {},
+        Option.None => {  },
       }
       match d.init {
         Option.Some(iv) => {
@@ -290,36 +315,19 @@ pub fn fold_statics(mut ck: Ck, m: Module) {
               let mut sty = Ty.Err;
               match want {
                 Option.Some(w) => { sty = w; },
-                Option.None => {
-                  sty = match v {
-                    CVal.VI(_) => { Ty.I64 },
-                    CVal.VU(_) => { Ty.U64 },
-                    CVal.VF(_) => { Ty.F64 },
-                    CVal.VB(_) => { Ty.Bool },
-                    CVal.VS(_) => { Ty.Str },
-                  };
-                },
+                Option.None => { sty = match v { CVal.VI(_) => { Ty.I64 }, CVal.VU(_) => { Ty.U64 }, CVal.VF(_) => { Ty.F64 }, CVal.VB(_) => { Ty.Bool }, CVal.VS(_) => { Ty.Str }, }; },
               }
-              ck.statics.push(StaticSym { name: d.name,
-                                          home: m,
-                                          ty: sty,
-                                          val: v });
+              ck.statics.push(StaticSym { name: d.name, home: m, ty: sty, val: v });
             },
-            Result.Err(e) => {
-              bail(mut ck, "static '" + d.name
-                   + "' needs a comptime-evaluable initializer: " + e);
-            },
+            Result.Err(e) => { bail(mut ck, "static '" + d.name + "' needs a comptime-evaluable initializer: " + e); },
           }
         },
-        Option.None => {
-          bail(mut ck, "static '" + d.name + "' needs an initializer");
-        },
+        Option.None => { bail(mut ck, "static '" + d.name + "' needs an initializer"); },
       }
     }
     di = di + 1;
   }
 }
-
 // a comptime-bool condition prunes: Some(true/false) when the cond
 // folds, None when it does not
 pub fn comptime_bool(mut ck: Ck, e: Node) -> Option[bool] {
@@ -329,21 +337,14 @@ pub fn comptime_bool(mut ck: Ck, e: Node) -> Option[bool] {
     _ => { return Option.None; },
   }
 }
-
 // parse one --set value against the annotation, range-checked
 pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
   if same(t, Ty.Bool) {
-    if val == "true" {
-      return Result.Ok(CVal.VB(true));
-    }
-    if val == "false" {
-      return Result.Ok(CVal.VB(false));
-    }
+    if val == "true" { return Result.Ok(CVal.VB(true)); }
+    if val == "false" { return Result.Ok(CVal.VB(false)); }
     return Result.Err("--set: '" + val + "' is not a bool");
   }
-  if same(t, Ty.Str) {
-    return Result.Ok(CVal.VS(val));
-  }
+  if same(t, Ty.Str) { return Result.Ok(CVal.VS(val)); }
   if ty_is_float(t) {
     // decimal digits + exponent through the lexer's
     // correctly-rounded parser (boot's strtod law)
@@ -361,9 +362,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
       let c = val[i];
       if c >= 48 && c <= 57 {
         digs.push(c);
-        if seen_dot {
-          e10 = e10 - 1;
-        }
+        if seen_dot { e10 = e10 - 1; }
         any = true;
       } else {
         if c == 46 && !seen_dot {
@@ -373,8 +372,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
             // the explicit exponent
             let mut j = i + 1;
             let mut eneg = false;
-            if j < len(val) as i32
-                && (val[j] == 45 || val[j] == 43) {
+            if j < len(val) as i32 && (val[j] == 45 || val[j] == 43) {
               eneg = val[j] == 45;
               j = j + 1;
             }
@@ -382,16 +380,14 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
             let mut eany = false;
             while j < len(val) as i32 {
               if val[j] < 48 || val[j] > 57 {
-                return Result.Err("--set: '" + val
-                                  + "' is not a float");
+                return Result.Err("--set: '" + val + "' is not a float");
               }
               ev = ev * 10 + (val[j] as i64 - 48);
               eany = true;
               j = j + 1;
             }
             if !eany {
-              return Result.Err("--set: '" + val
-                                + "' is not a float");
+              return Result.Err("--set: '" + val + "' is not a float");
             }
             if eneg {
               e10 = e10 - ev;
@@ -409,12 +405,9 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
     if !any {
       return Result.Err("--set: '" + val + "' is not a float");
     }
-    match f64_of_decimal(str_from_bytes(digs.items(),
-                                        digs.len() as i32), e10) {
+    match f64_of_decimal(str_from_bytes(digs.items(), digs.len() as i32), e10) {
       Result.Ok(f) => {
-        if negs {
-          return Result.Ok(CVal.VF(-1.0 * f));
-        }
+        if negs { return Result.Ok(CVal.VF(-1.0 * f)); }
         return Result.Ok(CVal.VF(f));
       },
       Result.Err(e2) => { return Result.Err(e2); },
@@ -424,16 +417,14 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
   let mut v: u64 = 0;
   let mut ci = 0;
   let neg = len(val) > 0 && val[0] == 45;
-  if neg {
-    ci = 1;
-  }
+  if neg { ci = 1; }
   let mut any = false;
   while ci < len(val) as i32 {
     let c = val[ci];
     if c < 48 || c > 57 {
       return Result.Err("--set: '" + val + "' is not an integer");
     }
-    v = v * 10 + ((c - 48) as u64);
+    v = v * 10 + (c - 48) as u64;
     any = true;
     ci = ci + 1;
   }
@@ -445,7 +436,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
       if v > 128 {
         return Result.Err("--set: '" + val + "' is out of range for i8");
       }
-      return Result.Ok(CVal.VI(0 - (v as i64)));
+      return Result.Ok(CVal.VI(0 - v as i64));
     }
     if v > 127 {
       return Result.Err("--set: '" + val + "' is out of range for i8");
@@ -457,7 +448,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
       if v > 2147483648 {
         return Result.Err("--set: '" + val + "' is out of range for i32");
       }
-      return Result.Ok(CVal.VI(0 - (v as i64)));
+      return Result.Ok(CVal.VI(0 - v as i64));
     }
     if v > 2147483647 {
       return Result.Err("--set: '" + val + "' is out of range for i32");
@@ -476,8 +467,6 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
     }
     return Result.Ok(CVal.VU(v));
   }
-  if neg {
-    return Result.Ok(CVal.VI(0 - (v as i64)));
-  }
+  if neg { return Result.Ok(CVal.VI(0 - v as i64)); }
   return Result.Ok(CVal.VU(v));
 }

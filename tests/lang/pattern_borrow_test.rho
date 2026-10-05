@@ -23,7 +23,7 @@ fn bag_sum(j: J) -> i64 {
       let mut s: i64 = 0;
       let mut i = 0;
       while i < len(xs) as i32 {
-        s = s + (xs[i] as i64);
+        s = s + xs[i] as i64;
         i = i + 1;
       }
       return s;
@@ -47,7 +47,7 @@ fn main() -> i32 {
       let mut s2: i64 = 0;
       let mut q = 0;
       while q < len(ys) as i32 {
-        s2 = s2 + (ys[q] as i64);
+        s2 = s2 + ys[q] as i64;
         q = q + 1;
       }
       printf("{} ", s2);
@@ -59,7 +59,7 @@ fn main() -> i32 {
       let mut s3: i64 = 0;
       let mut r = 0;
       while r < len(zs) as i32 {
-        s3 = s3 + (zs[r] as i64);
+        s3 = s3 + zs[r] as i64;
         r = r + 1;
       }
       printf("{}\n", s3);

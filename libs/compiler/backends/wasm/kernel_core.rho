@@ -16,7 +16,6 @@
 // engine slices join at their boot positions.
 //
 // Strictly 0.1.0 rho.
-
 use ops;
 use ops.WOp;
 use model;
@@ -99,14 +98,14 @@ use kernel_io.build_io_open;
 use kernel_io.build_io_close;
 use kernel_eq;
 use kernel_eq.EqInstall;
-
 // ---- class_of(size) -> first class >= size + header, else K_NCLASS -------------------
-
 fn build_class_of(mut f: KFn) {
   f.params.push(I32);
   f.results.push(I32);
-  f.locals.push(I32);   // local 1: class idx
-  f.locals.push(I32);   // local 2: best
+  // local 1: class idx
+  f.locals.push(I32);
+  // local 2: best
+  f.locals.push(I32);
   // local1 = 0 (class idx); local2 = -1 (none)
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.LocalSet, 1);
@@ -145,7 +144,6 @@ fn build_class_of(mut f: KFn) {
   k_end(mut f);
   k(mut f, WOp.LocalGet, 2);
 }
-
 // ---- alloc: k_alloc(size) -> ptr ----------------------------------------------------
 //
 // locals: 1 class idx, 2 ptr, 3 need, 4 class size, 5 delta pages
@@ -269,20 +267,47 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32LtU, 0);
   k_v(mut f, WOp.If);
-  k(mut f, WOp.I32Const, 1248); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1249); k(mut f, WOp.I32Const, 117); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1250); k(mut f, WOp.I32Const, 116); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1251); k(mut f, WOp.I32Const, 32); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1252); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1253); k(mut f, WOp.I32Const, 102); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1254); k(mut f, WOp.I32Const, 32); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1255); k(mut f, WOp.I32Const, 109); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1256); k(mut f, WOp.I32Const, 101); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1257); k(mut f, WOp.I32Const, 109); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1258); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1259); k(mut f, WOp.I32Const, 114); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1260); k(mut f, WOp.I32Const, 121); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1248); k(mut f, WOp.I32Const, 13);
+  k(mut f, WOp.I32Const, 1248);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1249);
+  k(mut f, WOp.I32Const, 117);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1250);
+  k(mut f, WOp.I32Const, 116);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1251);
+  k(mut f, WOp.I32Const, 32);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1252);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1253);
+  k(mut f, WOp.I32Const, 102);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1254);
+  k(mut f, WOp.I32Const, 32);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1255);
+  k(mut f, WOp.I32Const, 109);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1256);
+  k(mut f, WOp.I32Const, 101);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1257);
+  k(mut f, WOp.I32Const, 109);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1258);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1259);
+  k(mut f, WOp.I32Const, 114);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1260);
+  k(mut f, WOp.I32Const, 121);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1248);
+  k(mut f, WOp.I32Const, 13);
   k(mut f, WOp.Call, ctx.panic_fn as u64);
   k(mut f, WOp.Unreachable, 0);
   k_end(mut f);
@@ -307,20 +332,47 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   // the OOM message parks at the panic buffer's tail (1248):
   // immediate stores — the panic line copy never reaches it
   // ("out of memory", 13 bytes)
-  k(mut f, WOp.I32Const, 1248); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1249); k(mut f, WOp.I32Const, 117); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1250); k(mut f, WOp.I32Const, 116); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1251); k(mut f, WOp.I32Const, 32); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1252); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1253); k(mut f, WOp.I32Const, 102); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1254); k(mut f, WOp.I32Const, 32); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1255); k(mut f, WOp.I32Const, 109); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1256); k(mut f, WOp.I32Const, 101); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1257); k(mut f, WOp.I32Const, 109); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1258); k(mut f, WOp.I32Const, 111); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1259); k(mut f, WOp.I32Const, 114); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1260); k(mut f, WOp.I32Const, 121); k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.I32Const, 1248); k(mut f, WOp.I32Const, 13);
+  k(mut f, WOp.I32Const, 1248);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1249);
+  k(mut f, WOp.I32Const, 117);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1250);
+  k(mut f, WOp.I32Const, 116);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1251);
+  k(mut f, WOp.I32Const, 32);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1252);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1253);
+  k(mut f, WOp.I32Const, 102);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1254);
+  k(mut f, WOp.I32Const, 32);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1255);
+  k(mut f, WOp.I32Const, 109);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1256);
+  k(mut f, WOp.I32Const, 101);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1257);
+  k(mut f, WOp.I32Const, 109);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1258);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1259);
+  k(mut f, WOp.I32Const, 114);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1260);
+  k(mut f, WOp.I32Const, 121);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1248);
+  k(mut f, WOp.I32Const, 13);
   k(mut f, WOp.Call, ctx.panic_fn as u64);
   k(mut f, WOp.Unreachable, 0);
   k_end(mut f);
@@ -343,9 +395,7 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 2);
 }
-
 // ---- rc/weak glue --------------------------------------------------------------------
-
 // retain(p) -> p: pool pointers carry no header (literals immortal)
 fn build_retain(mut f: KFn) {
   f.params.push(I32);
@@ -370,7 +420,6 @@ fn build_retain(mut f: KFn) {
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // release(p): rc--; at 0 (and wrc 0) push to the free list
 fn build_release(mut f: KFn, ctx: KCtx) {
   f.params.push(I32);
@@ -456,7 +505,6 @@ fn build_release(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Store, 0);
 }
-
 // wretain(p) -> p: the weak count bumps, the reference flows on
 fn build_wretain(mut f: KFn) {
   f.params.push(I32);
@@ -473,7 +521,6 @@ fn build_wretain(mut f: KFn) {
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // weak_get(p) -> (tag, ref): None once the object died (masked
 // death); Some carries a peek the consumer's keep owns
 fn build_weak_get(mut f: KFn, retain: i32) {
@@ -484,16 +531,17 @@ fn build_weak_get(mut f: KFn, retain: i32) {
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32Eqz, 0);
   k_t(mut f, WOp.If, I32);
-  k(mut f, WOp.I32Const, 0);   // None
+  // None
+  k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.Else, 0);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.Call, retain as u64);
   k(mut f, WOp.Drop, 0);
-  k(mut f, WOp.I32Const, 1);   // Some
+  // Some
+  k(mut f, WOp.I32Const, 1);
   k_end(mut f);
   k(mut f, WOp.LocalGet, 0);
 }
-
 // wrelease(p): wrc--; when both counts sit at 0 the block dies
 fn build_wrelease(mut f: KFn, ctx: KCtx) {
   f.params.push(I32);
@@ -554,12 +602,12 @@ fn build_wrelease(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Store, 0);
 }
-
 // ---- panic: one stderr line, exit 101 -------------------------------------------------
-
 fn build_panic(mut f: KFn, ctx: KCtx) {
-  f.params.push(I32);   // msg ptr
-  f.params.push(I32);   // msg len
+  // msg ptr
+  f.params.push(I32);
+  // msg len
+  f.params.push(I32);
   let mut i = 0;
   while i < 4 {
     f.locals.push(I32);
@@ -644,23 +692,28 @@ fn build_panic(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.Call, ctx.proc_exit as u64);
   k(mut f, WOp.Unreachable, 0);
 }
-
 // ---- decimal printers ------------------------------------------------------------------
-
 // print_i64(fd, v): digits build back-to-front at 1280+20; the
 // MIN case rides wrapping negation (digits from |v % 10|)
 fn build_print_i64(mut f: KFn, ctx: KCtx, sprint: bool) {
-  f.params.push(I32);   // fd
-  f.params.push(I64);   // v
+  // fd
+  f.params.push(I32);
+  // v
+  f.params.push(I64);
   if sprint {
     f.results.push(I32);
     f.results.push(I32);
   }
-  f.locals.push(I64);   // local 2: v
-  f.locals.push(I32);   // local 3: neg
-  f.locals.push(I64);   // local 4: cursor
-  f.locals.push(I64);   // local 5: digit
-  f.locals.push(I64);   // local 6: start
+  // local 2: v
+  f.locals.push(I64);
+  // local 3: neg
+  f.locals.push(I32);
+  // local 4: cursor
+  f.locals.push(I64);
+  // local 5: digit
+  f.locals.push(I64);
+  // local 6: start
+  f.locals.push(I64);
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.LocalSet, 2);
   k(mut f, WOp.I32Const, 0);
@@ -755,7 +808,6 @@ fn build_print_i64(mut f: KFn, ctx: KCtx, sprint: bool) {
   k(mut f, WOp.Call, ctx.fd_write as u64);
   k(mut f, WOp.Drop, 0);
 }
-
 // print_u64(fd, bits): the same loop over unsigned division
 fn build_print_u64(mut f: KFn, ctx: KCtx, sprint: bool) {
   f.params.push(I32);
@@ -764,10 +816,14 @@ fn build_print_u64(mut f: KFn, ctx: KCtx, sprint: bool) {
     f.results.push(I32);
     f.results.push(I32);
   }
-  f.locals.push(I64);   // local 2: v
-  f.locals.push(I64);   // local 3: cursor
-  f.locals.push(I64);   // local 4: digit
-  f.locals.push(I64);   // local 5: start
+  // local 2: v
+  f.locals.push(I64);
+  // local 3: cursor
+  f.locals.push(I64);
+  // local 4: digit
+  f.locals.push(I64);
+  // local 5: start
+  f.locals.push(I64);
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.LocalSet, 2);
   k(mut f, WOp.I64Const, 1300);
@@ -825,9 +881,7 @@ fn build_print_u64(mut f: KFn, ctx: KCtx, sprint: bool) {
   k(mut f, WOp.Call, ctx.fd_write as u64);
   k(mut f, WOp.Drop, 0);
 }
-
 // ---- string primitives ------------------------------------------------------------------
-
 // k_strequal(a_ptr, a_len, b_ptr, b_len) -> i32: content equality
 fn build_strequal(mut f: KFn) {
   let mut i = 0;
@@ -836,8 +890,10 @@ fn build_strequal(mut f: KFn) {
     i = i + 1;
   }
   f.results.push(I32);
-  f.locals.push(I32);   // local 4: i
-  f.locals.push(I32);   // local 5: scratch
+  // local 4: i
+  f.locals.push(I32);
+  // local 5: scratch
+  f.locals.push(I32);
   // lengths differ -> 0
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.LocalGet, 3);
@@ -877,9 +933,7 @@ fn build_strequal(mut f: KFn) {
   k_end(mut f);
   k(mut f, WOp.I32Const, 1);
 }
-
 // ---- install (slice 1: the core) ---------------------------------------------------------
-
 pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   let mut ids = new_kids();
   // imports first: fd_write 0, proc_exit 1, fd_read 2
@@ -896,16 +950,12 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   exp_.push(I32);
   let tex = WType { params: exp_, results: Vec[ValT] { buf: [], n: 0 } };
   m.types.push(tex);
-  let ifd = WImport { module: "wasi_snapshot_preview1",
-                      field: "fd_write", tyidx: 0 };
+  let ifd = WImport { module: "wasi_snapshot_preview1", field: "fd_write", tyidx: 0 };
   m.imports.push(ifd);
-  let iex = WImport { module: "wasi_snapshot_preview1",
-                      field: "proc_exit", tyidx: 1 };
+  let iex = WImport { module: "wasi_snapshot_preview1", field: "proc_exit", tyidx: 1 };
   m.imports.push(iex);
-  let ird = WImport { module: "wasi_snapshot_preview1",
-                      field: "fd_read", tyidx: 0 };
+  let ird = WImport { module: "wasi_snapshot_preview1", field: "fd_read", tyidx: 0 };
   m.imports.push(ird);
-
   // state: bump/end init + the classes table + the cycle messages
   let mut state = Vec[u8] { buf: [], n: 0 };
   let mut si = 0;
@@ -935,20 +985,8 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   put_str(mut state, K_MSG_HASHCYCLE, "hash cycle");
   let d = WData { offset: 0, bytes: state };
   m.datas.push(d);
-  if m.mem_min < 2 {
-    m.mem_min = 2;
-  }
-
-  let ctx = KCtx { fd_write: 0, proc_exit: 1, fd_read: 2,
-                   class_of: -1, panic_fn: -1, alloc: -1,
-                   retain: -1, release: -1, nwalkers: nwalkers,
-                   walker_type: -1, buf_alloc: -1, buf_fill: -1,
-                   strcat2: -1, append: -1, append_ch: -1,
-                   srelease: -1, bn_set64: -1, bn_shl: -1,
-                   bn_mul10: -1, bn_cmp: -1, bn_sub: -1,
-                   bn_is_zero: -1, fmt_digits: -1,
-                   fmt_digits_sprint: -1, path_open: -1,
-                   fd_close: -1 };
+  if m.mem_min < 2 { m.mem_min = 2; }
+  let ctx = KCtx { fd_write: 0, proc_exit: 1, fd_read: 2, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, nwalkers: nwalkers, walker_type: -1, buf_alloc: -1, buf_fill: -1, strcat2: -1, append: -1, append_ch: -1, srelease: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, fmt_digits: -1, fmt_digits_sprint: -1, path_open: -1, fd_close: -1 };
   // the drop-walker signature (i32) -> (): type 2, before any
   // kernel fn types — release dispatches through it
   let mut wp = Vec[ValT] { buf: [], n: 0 };
@@ -957,7 +995,6 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   m.types.push(tw);
   let mut ctx2 = ctx;
   ctx2.walker_type = 2;
-
   // the syscall-tail imports: path_open (nine lanes) + fd_close,
   // imports 3 and 4; their types ride after the walker's
   let mut pop_ = Vec[ValT] { buf: [], n: 0 };
@@ -982,195 +1019,152 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   let tfc = WType { params: fcp, results: fcr };
   m.types.push(tfc);
   let tfc_idx = m.types.len() - 1;
-  let ipo = WImport { module: "wasi_snapshot_preview1",
-                      field: "path_open", tyidx: tpo_idx };
+  let ipo = WImport { module: "wasi_snapshot_preview1", field: "path_open", tyidx: tpo_idx };
   m.imports.push(ipo);
-  let ifc = WImport { module: "wasi_snapshot_preview1",
-                      field: "fd_close", tyidx: tfc_idx };
+  let ifc = WImport { module: "wasi_snapshot_preview1", field: "fd_close", tyidx: tfc_idx };
   m.imports.push(ifc);
   ctx2.path_open = 3;
   ctx2.fd_close = 4;
-
   let mut f = knew();
   build_class_of(mut f);
   ctx2.class_of = k_emit(mut m, mut f, "k.class_of");
-
   f = knew();
   build_panic(mut f, ctx2);
   ctx2.panic_fn = k_emit(mut m, mut f, "k.panic");
   ids.panic_fn = ctx2.panic_fn;
-
   f = knew();
   build_alloc(mut f, ctx2);
   ctx2.alloc = k_emit(mut m, mut f, "k.alloc");
   ids.alloc = ctx2.alloc;
-
   f = knew();
   build_retain(mut f);
   ctx2.retain = k_emit(mut m, mut f, "k.retain");
   ids.retain = ctx2.retain;
-
   f = knew();
   build_release(mut f, ctx2);
   ctx2.release = k_emit(mut m, mut f, "k.release");
   ids.release = ctx2.release;
-
   f = knew();
   build_wretain(mut f);
   ids.wretain = k_emit(mut m, mut f, "k.wretain");
-
   f = knew();
   build_weak_get(mut f, ids.retain);
   ids.weak_get = k_emit(mut m, mut f, "k.weak_get");
-
   f = knew();
   build_wrelease(mut f, ctx2);
   ids.wrelease = k_emit(mut m, mut f, "k.wrelease");
-
   f = knew();
   build_print_i64(mut f, ctx2, false);
   ids.print_i64 = k_emit(mut m, mut f, "k.print_i64");
-
   f = knew();
   build_print_u64(mut f, ctx2, false);
   ids.print_u64 = k_emit(mut m, mut f, "k.print_u64");
-
   // the float-text helpers, then the formatter
   f = knew();
   build_bn_set64(mut f);
   ctx2.bn_set64 = k_emit(mut m, mut f, "k.bn_set64");
   ids.bn_set64 = ctx2.bn_set64;
-
   f = knew();
   build_bn_shl(mut f);
   ctx2.bn_shl = k_emit(mut m, mut f, "k.bn_shl");
   ids.bn_shl = ctx2.bn_shl;
-
   f = knew();
   build_bn_mul10(mut f);
   ctx2.bn_mul10 = k_emit(mut m, mut f, "k.bn_mul10");
   ids.bn_mul10 = ctx2.bn_mul10;
-
   f = knew();
   build_bn_cmp(mut f);
   ctx2.bn_cmp = k_emit(mut m, mut f, "k.bn_cmp");
   ids.bn_cmp = ctx2.bn_cmp;
-
   f = knew();
   build_bn_sub(mut f);
   ctx2.bn_sub = k_emit(mut m, mut f, "k.bn_sub");
   ids.bn_sub = ctx2.bn_sub;
-
   f = knew();
   build_bn_is_zero(mut f);
   ctx2.bn_is_zero = k_emit(mut m, mut f, "k.bn_is_zero");
   ids.bn_is_zero = ctx2.bn_is_zero;
-
   f = knew();
   build_fmt_f64_digits(mut f, ctx2, false);
   ctx2.fmt_digits = k_emit(mut m, mut f, "k.fmt_f64_digits");
-
   f = knew();
   build_strequal(mut f);
   ids.strequal = k_emit(mut m, mut f, "k.strequal");
-
   // the counted-buffer family (B7.3)
   f = knew();
   build_buf_alloc(mut f, ctx2);
   ctx2.buf_alloc = k_emit(mut m, mut f, "k.buf_alloc");
-
   f = knew();
   build_buf_fill(mut f);
   ctx2.buf_fill = k_emit(mut m, mut f, "k.buf_fill");
-
   f = knew();
   build_strcat2(mut f, ctx2);
   ctx2.strcat2 = k_emit(mut m, mut f, "k.strcat2");
   ids.strcat2 = ctx2.strcat2;
-
   f = knew();
   build_append(mut f, ctx2);
   ctx2.append = k_emit(mut m, mut f, "k.append");
   ids.append = ctx2.append;
-
   f = knew();
   build_append_ch(mut f, ctx2);
   ctx2.append_ch = k_emit(mut m, mut f, "k.append_ch");
   ids.append_ch = ctx2.append_ch;
-
   f = knew();
   build_slice_copy(mut f, ctx2);
   ids.slice_copy = k_emit(mut m, mut f, "k.slice_copy");
-
   f = knew();
   build_sretain(mut f, ctx2);
   ids.sretain = k_emit(mut m, mut f, "k.sretain");
-
   f = knew();
   build_srelease(mut f, ctx2);
   ctx2.srelease = k_emit(mut m, mut f, "k.srelease");
   ids.srelease = ctx2.srelease;
-
   f = knew();
   build_sb_cat(mut f, ctx2);
   ids.sb_cat = k_emit(mut m, mut f, "k.sb_cat");
-
   // the fill tails (F1.5's zero/space padding over append_ch)
   f = knew();
   build_sb_fill(mut f, ctx2);
   ids.sb_fill = k_emit(mut m, mut f, "k.sb_fill");
-
   f = knew();
   build_sb_zfill(mut f, ctx2);
   ids.sb_zfill = k_emit(mut m, mut f, "k.sb_zfill");
-
   f = knew();
   build_print_f64(mut f, ctx2, false);
   ids.print_f64 = k_emit(mut m, mut f, "k.print_f64");
-
   // the sprint family (format's value-producing twins)
   f = knew();
   build_print_i64(mut f, ctx2, true);
   ids.sprint_i64 = k_emit(mut m, mut f, "k.sprint_i64");
-
   f = knew();
   build_print_u64(mut f, ctx2, true);
   ids.sprint_u64 = k_emit(mut m, mut f, "k.sprint_u64");
-
   f = knew();
   build_fmt_f64_digits(mut f, ctx2, true);
   ctx2.fmt_digits_sprint = k_emit(mut m, mut f, "k.fmt_digits_sprint");
-
   f = knew();
   build_print_f64(mut f, ctx2, true);
   ids.sprint_f64 = k_emit(mut m, mut f, "k.sprint_f64");
-
   // the format twins (H1.18): base rendering + fixed-point text
   f = knew();
   build_sprint_bits(mut f);
   ids.sprint_bits = k_emit(mut m, mut f, "k.sprint_bits");
-
   f = knew();
   build_sprint_f64_fix(mut f, ctx2);
   ids.sprint_f64_fix = k_emit(mut m, mut f, "k.sprint_f64_fix");
-
   // the std.io syscall tails (S1.1)
   f = knew();
   build_io_read(mut f, ctx2);
   ids.io_read = k_emit(mut m, mut f, "k.io_read");
-
   f = knew();
   build_io_write(mut f, ctx2);
   ids.io_write = k_emit(mut m, mut f, "k.io_write");
-
   f = knew();
   build_io_open(mut f, ctx2);
   ids.io_open = k_emit(mut m, mut f, "k.io_open");
-
   f = knew();
   build_io_close(mut f, ctx2);
   ids.io_close = k_emit(mut m, mut f, "k.io_close");
-
   // the comparison engines (H1.20's B7.5 port): k.eq/k.hash with
   // their step dispatch types and the fnv fold family
   // the comparison engines (H1.20's B7.5 port): k.eq/k.hash with
@@ -1179,48 +1173,72 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   ids = eqres.kids_fill;
   ids.eq_step_type = eqres.eq_step_type;
   ids.hash_step_type = eqres.hash_step_type;
-
   // exports for testing (the program's own exports join later);
   // the memory export is a WASI command requirement
   let mut names = Vec[string] { buf: [], n: 0 };
   let mut idxs = Vec[i32] { buf: [], n: 0 };
-  names.push("alloc"); idxs.push(ids.alloc);
-  names.push("retain"); idxs.push(ids.retain);
-  names.push("release"); idxs.push(ids.release);
-  names.push("wretain"); idxs.push(ids.wretain);
-  names.push("wrelease"); idxs.push(ids.wrelease);
-  names.push("panic"); idxs.push(ids.panic_fn);
-  names.push("print_i64"); idxs.push(ids.print_i64);
-  names.push("print_u64"); idxs.push(ids.print_u64);
-  names.push("print_f64"); idxs.push(ids.print_f64);
-  names.push("sprint_i64"); idxs.push(ids.sprint_i64);
-  names.push("sprint_u64"); idxs.push(ids.sprint_u64);
-  names.push("sprint_f64"); idxs.push(ids.sprint_f64);
-  names.push("sprint_bits"); idxs.push(ids.sprint_bits);
-  names.push("sprint_f64_fix"); idxs.push(ids.sprint_f64_fix);
-  names.push("strequal"); idxs.push(ids.strequal);
-  names.push("strcat2"); idxs.push(ids.strcat2);
-  names.push("append"); idxs.push(ids.append);
-  names.push("slice_copy"); idxs.push(ids.slice_copy);
-  names.push("sretain"); idxs.push(ids.sretain);
-  names.push("srelease"); idxs.push(ids.srelease);
-  names.push("sb_cat"); idxs.push(ids.sb_cat);
-  names.push("sb_fill"); idxs.push(ids.sb_fill);
-  names.push("sb_zfill"); idxs.push(ids.sb_zfill);
-  names.push("io_read"); idxs.push(ids.io_read);
-  names.push("io_write"); idxs.push(ids.io_write);
-  names.push("io_open"); idxs.push(ids.io_open);
-  names.push("io_close"); idxs.push(ids.io_close);
+  names.push("alloc");
+  idxs.push(ids.alloc);
+  names.push("retain");
+  idxs.push(ids.retain);
+  names.push("release");
+  idxs.push(ids.release);
+  names.push("wretain");
+  idxs.push(ids.wretain);
+  names.push("wrelease");
+  idxs.push(ids.wrelease);
+  names.push("panic");
+  idxs.push(ids.panic_fn);
+  names.push("print_i64");
+  idxs.push(ids.print_i64);
+  names.push("print_u64");
+  idxs.push(ids.print_u64);
+  names.push("print_f64");
+  idxs.push(ids.print_f64);
+  names.push("sprint_i64");
+  idxs.push(ids.sprint_i64);
+  names.push("sprint_u64");
+  idxs.push(ids.sprint_u64);
+  names.push("sprint_f64");
+  idxs.push(ids.sprint_f64);
+  names.push("sprint_bits");
+  idxs.push(ids.sprint_bits);
+  names.push("sprint_f64_fix");
+  idxs.push(ids.sprint_f64_fix);
+  names.push("strequal");
+  idxs.push(ids.strequal);
+  names.push("strcat2");
+  idxs.push(ids.strcat2);
+  names.push("append");
+  idxs.push(ids.append);
+  names.push("slice_copy");
+  idxs.push(ids.slice_copy);
+  names.push("sretain");
+  idxs.push(ids.sretain);
+  names.push("srelease");
+  idxs.push(ids.srelease);
+  names.push("sb_cat");
+  idxs.push(ids.sb_cat);
+  names.push("sb_fill");
+  idxs.push(ids.sb_fill);
+  names.push("sb_zfill");
+  idxs.push(ids.sb_zfill);
+  names.push("io_read");
+  idxs.push(ids.io_read);
+  names.push("io_write");
+  idxs.push(ids.io_write);
+  names.push("io_open");
+  idxs.push(ids.io_open);
+  names.push("io_close");
+  idxs.push(ids.io_close);
   let mut ei = 0;
   while ei < names.len() {
-    let e = WExport { kind: ExpKind.Func, name: names.get(ei).get(),
-                      idx: idxs.get(ei).get() };
+    let e = WExport { kind: ExpKind.Func, name: names.get(ei).get(), idx: idxs.get(ei).get() };
     m.exports.push(e);
     ei = ei + 1;
   }
   let mem = WExport { kind: ExpKind.Mem, name: "memory", idx: 0 };
   m.exports.push(mem);
-
   ids.class_of = ctx2.class_of;
   ids.n = m.funcs.len();
   return ids;

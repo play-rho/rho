@@ -4,7 +4,10 @@
 // saturates the table into an endless probe — the fmt-leg hang)
 // exit: 0
 // out: acc=0 self=50000
-pub struct P { x: i32, y: i32 }
+pub struct P {
+  x: i32,
+  y: i32,
+}
 fn main() {
   let mut i = 0;
   let mut acc = 0;

@@ -1,3 +1,9 @@
-struct S { a: u32 }
-enum S { A }
-fn main() -> i32 { return 0; }
+struct S {
+  a: u32,
+}
+enum S {
+  A,
+}
+fn main() -> i32 {
+  return 0;
+}

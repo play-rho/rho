@@ -6,28 +6,20 @@
 // rc refs) ride the slice-7 walker family and refuse here.
 // exit: 0
 // out: 3
-
 struct Pair[T, U] {
   first: T,
   second: U,
 }
-
 fn swapped[T, U](p: Pair[T, U]) -> Pair[U, T] {
   return Pair[U, T] { first: p.second, second: p.first };
 }
-
 enum Choice[T] {
   Yes(T),
   No,
 }
-
 fn get_or[T](o: Choice[T], d: T) -> T {
-  return match o {
-    Choice.Yes(v) => v,
-    Choice.No => d,
-  };
+  return match o { Choice.Yes(v) => v, Choice.No => d, };
 }
-
 fn main() -> i32 {
   let p = Pair[i32, i64] { first: 1, second: 2 };
   if p.first != 1 { return 1; }
@@ -42,13 +34,15 @@ fn main() -> i32 {
   if z.second != 1.5 { return 7; }
   let a: Choice[i32] = Choice.Yes(9);
   match a {
-    Choice.Yes(v) => { if v != 9 { return 8; } },
+    Choice.Yes(v) => {
+      if v != 9 { return 8; }
+    },
     Choice.No => { return 9; },
   }
   let b: Choice[i64] = Choice.No;
   match b {
     Choice.Yes(s) => { return 10; },
-    Choice.No => { },
+    Choice.No => {  },
   }
   let c: Choice[f64] = Choice.Yes(1.5);
   if get_or(c, 0.5) != 1.5 { return 11; }

@@ -1,2 +1,4 @@
 pub const SIDE: i32 = 8;
-pub fn sf() -> i32 { return 9; }
+pub fn sf() -> i32 {
+  return 9;
+}

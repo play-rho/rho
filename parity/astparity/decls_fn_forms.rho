@@ -1,7 +1,19 @@
 // fn forms: free fns, methods, bare/typed self, mut, variadic
-fn main() { return; }
-fn free(mut x: i32, rest: string...) -> i32 { return 0; }
-fn Pt.scale(self, f: f64) { return; }
-fn Pt.set(mut self) { return; }
-fn Pt.get(self: Option[i32]) -> i32 { return 0; }
-pub fn visible(a: u8, b: u16, c: u32, d: u64) -> usize { return 0; }
+fn main() {
+  return;
+}
+fn free(mut x: i32, rest: string...) -> i32 {
+  return 0;
+}
+fn Pt.scale(self, f: f64) {
+  return;
+}
+fn Pt.set(mut self) {
+  return;
+}
+fn Pt.get(self: Option[i32]) -> i32 {
+  return 0;
+}
+pub fn visible(a: u8, b: u16, c: u32, d: u64) -> usize {
+  return 0;
+}

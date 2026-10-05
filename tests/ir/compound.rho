@@ -13,7 +13,6 @@ struct Acc {
   total: i32,
   scale: f64,
 }
-
 fn main() -> i32 {
   // every op over a mut binding (the lang/compound battery)
   let mut x = 5;

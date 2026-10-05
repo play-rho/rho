@@ -9,9 +9,20 @@ struct K {
   a: i32,
   b: string,
 }
-struct Leaf { v: i64 }
-struct Node2 { a: Leaf, b: Leaf, n: i32 }
-struct N3 { a: Leaf, b: Leaf, c: Leaf, n: i32 }
+struct Leaf {
+  v: i64,
+}
+struct Node2 {
+  a: Leaf,
+  b: Leaf,
+  n: i32,
+}
+struct N3 {
+  a: Leaf,
+  b: Leaf,
+  c: Leaf,
+  n: i32,
+}
 fn main() -> i32 {
   let k1 = K { a: 1, b: "x" };
   let k2 = K { a: 1, b: "x" };

@@ -9,15 +9,12 @@
 fn greet(name: string) -> string {
   return "hi, " + name + "!";
 }
-
 fn both(a: string, b: string) -> string {
   return a + b;
 }
-
 fn first_len(s: string) -> i32 {
   return len(s) as i32;
 }
-
 // the accumulator at scale: the loop idiom stays O(total) —
 // k.append writes in place when the binding's +1 is the only
 // reference and the tail fits the slack
@@ -30,7 +27,6 @@ fn build(n: i32) -> string {
   }
   return s;
 }
-
 // the += twin of the idiom: same O(total) law, same fast path
 fn build2(n: i32) -> string {
   let mut s = "";
@@ -41,7 +37,6 @@ fn build2(n: i32) -> string {
   }
   return s;
 }
-
 fn sum_bytes(s: string) -> i32 {
   let mut t = 0;
   let mut i = 0;
@@ -51,16 +46,13 @@ fn sum_bytes(s: string) -> i32 {
   }
   return t;
 }
-
 struct Named {
   tag: i32,
   name: string,
 }
-
 fn Named.show(self) -> string {
   return self.name + "#" + "t";
 }
-
 // out: hi, rho! 8
 // out: xy
 // out: abc
@@ -92,7 +84,6 @@ fn Named.show(self) -> string {
 // out: 1 bob 3
 // out: alice alice#t
 // out: 30
-
 fn main() -> i32 {
   // values: literals, params, rets, chains
   let s = greet("rho");
@@ -100,9 +91,7 @@ fn main() -> i32 {
   printf("{}\n", both("x", "y"));
   printf("{}\n", "a" + "b" + "c");
   // content equality
-  if s == "hi, rho!" {
-    printf("eq\n");
-  }
+  if s == "hi, rho!" { printf("eq\n"); }
   if s != both("hi, ", "rho!") {
     printf("bad\n");
   } else {
@@ -148,13 +137,13 @@ fn main() -> i32 {
   printf("[{:x}] [{:X}] [{:o}] [{:b}]\n", 255, 255, 255, 255);
   printf("[{:>6x}]\n", 255);
   printf("{} {} {}\n", true, false, 3.5);
-  printf("{:.0} {:.1} {:.3}\n", 3.5, 3.14159, 3.14159);
-  printf("{:.2}\n", 9.999);
+  printf("{:.0} {:.1} {:.3}\n", 3.5, 3.1415899999999999, 3.1415899999999999);
+  printf("{:.2}\n", 9.9990000000000006);
   printf("{{}} {{ }}\n");
   let f = format("{}-{}-{:.2}", "a", 7, 1.5);
   printf("[{}] {}\n", f, len(f) as i64);
   // negative floats through the same walk
-  printf("{:.1} {}\n", -3.45, -0.5);
+  printf("{:.1} {}\n", -3.4500000000000002, -0.5);
   // string struct fields: read, write, churn (the walker law)
   let mut n = Named { tag: 1, name: "bob" };
   printf("{} {} {}\n", n.tag, n.name, len(n.name) as i64);

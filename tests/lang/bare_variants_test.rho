@@ -4,49 +4,51 @@
 // scrutinee's enum first (unit and payload forms, or-patterns)
 // exit: 0
 // out: none 9 1 5 2 3 6 7 neg 8
-enum Color { Red, Green, Blue }
-
-enum Box[T] { Empty, Full(T) }
-
-struct Pair { r: Result[i32, string], o: ?i32 }
-
+enum Color {
+  Red,
+  Green,
+  Blue,
+}
+enum Box[T] {
+  Empty,
+  Full(T),
+}
+struct Pair {
+  r: Result[i32, string],
+  o: Option[i32],
+}
 fn color_n(c: Color) -> i32 {
   match c {
     Red | Blue => { return 1; },
     Green => { return 2; },
   }
 }
-
-fn take(o: ?i32) -> i32 {
+fn take(o: Option[i32]) -> i32 {
   match o {
     Some(v) => { return v; },
     None => { return -1; },
   }
 }
-
-fn double(v: i32) -> ?i32 {
+fn double(v: i32) -> Option[i32] {
   if v == 0 { return None; }
   return Some(v * 2);
 }
-
 fn checked(v: i32) -> Result[i32, string] {
   if v < 0 { return Err("neg"); }
   return Ok(v);
 }
-
 fn boxed(v: i32) -> Box[i32] {
   if v == 0 { return Empty; }
   return Full(v);
 }
-
 fn main() -> i32 {
   // patterns: bare unit + payload
-  let n: ?i32 = Option.None;
+  let n: Option[i32] = Option.None;
   match n {
     None => { printf("none "); },
     Some(v) => { printf("{} ", v); },
   }
-  let o: ?i32 = Option.Some(9);
+  let o: Option[i32] = Option.Some(9);
   match o {
     None => { printf("no "); },
     Some(v) => { printf("{} ", v); },

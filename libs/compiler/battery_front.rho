@@ -76,7 +76,6 @@ use check.ModSyms;
 use check.Sem;
 use check.TypeSym;
 use std.collections.Vec;
-
 // white-box blocks live HERE — the facade is its own root, so
 // every sibling package resolves (a subpackage standing alone
 // cannot see its siblings: the two-base law)
@@ -225,11 +224,7 @@ test "the scanner resolves keywords against identifiers" {
 }
 test "the keyword table is total" {
   // every reserved word, one sweep: 30 words + 15 type words
-  let src = "fn let mut const static extern struct enum trait impl "
-          + "for dyn test use pub as if else while loop match return "
-          + "defer break continue panic make null Self weak "
-          + "true false i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 "
-          + "bool string";
+  let src = "fn let mut const static extern struct enum trait impl " + "for dyn test use pub as if else while loop match return " + "defer break continue panic make null Self weak " + "true false i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 " + "bool string";
   match lex.scan(src) {
     Result.Ok(ts) => {
       assert(ts.len() == 46);
@@ -350,9 +345,7 @@ test "the punctuation inventory scans one-for-one" {
   // every lexeme the grammar spells, in boot's own order; the
   // adjacency (": . .. ..." then "-> =>") also re-proves longest
   // match across the table
-  let src = "( ) { } [ ] , ; : . .. ... -> => + - * / % & | ^ ~ "
-          + "< > ! << >> < <= > >= == != = += -= *= /= %= &= |= ^= "
-          + "<<= >>= && || ?";
+  let src = "( ) { } [ ] , ; : . .. ... -> => + - * / % & | ^ ~ " + "< > ! << >> < <= > >= == != = += -= *= /= %= &= |= ^= " + "<<= >>= && || ?";
   match lex.scan(src) {
     Result.Ok(ts) => {
       assert(ts.len() == 49);
@@ -501,8 +494,8 @@ test "floats scan with boot's shapes" {
       assert(ts.get(9).get().kind == TokKind.Int);
       assert(ts.get(0).get().fval == 1.5);
       assert(ts.get(1).get().fval == 100000.0);
-      assert(ts.get(2).get().fval == 2e8);
-      assert(ts.get(3).get().fval == 1.5e-3);
+      assert(ts.get(2).get().fval == 200000000.0);
+      assert(ts.get(3).get().fval == 0.0015);
       assert(ts.get(4).get().fval == 10.5);
     },
     Result.Err(e) => { assert(false); },
@@ -514,12 +507,12 @@ test "float values round correctly (half-even on the exact value)" {
   // not a tautology
   match lex.scan("0.1 2.675 1e-3 2.5e-324 5e-324 2.6e-324") {
     Result.Ok(ts) => {
-      assert(ts.get(0).get().fval == 0.1);
-      assert(ts.get(1).get().fval == 2.675);
-      assert(ts.get(2).get().fval == 1e-3);
-      assert(ts.get(3).get().fval == 2.5e-324);
-      assert(ts.get(4).get().fval == 5e-324);
-      assert(ts.get(5).get().fval == 2.6e-324);
+      assert(ts.get(0).get().fval == 0.10000000000000001);
+      assert(ts.get(1).get().fval == 2.6749999999999998);
+      assert(ts.get(2).get().fval == 0.001);
+      assert(ts.get(3).get().fval == 4.9406564584124654e-324);
+      assert(ts.get(4).get().fval == 4.9406564584124654e-324);
+      assert(ts.get(5).get().fval == 4.9406564584124654e-324);
     },
     Result.Err(e) => { assert(false); },
   }
@@ -527,11 +520,11 @@ test "float values round correctly (half-even on the exact value)" {
   // to 2^53 (the integer-exactness boundary); a 55-digit tie
   match lex.scan("2.2250738585072011e-308 2.2250738585072013e-308 2.2250738585072014e-308 1.7976931348623157e308 9007199254740993.0") {
     Result.Ok(ts) => {
-      assert(ts.get(0).get().fval == 2.2250738585072011e-308);
-      assert(ts.get(1).get().fval == 2.2250738585072013e-308);
+      assert(ts.get(0).get().fval == 2.2250738585072009e-308);
+      assert(ts.get(1).get().fval == 2.2250738585072014e-308);
       assert(ts.get(2).get().fval == 2.2250738585072014e-308);
       assert(ts.get(3).get().fval == 1.7976931348623157e308);
-      assert(ts.get(4).get().fval == 9007199254740993.0);
+      assert(ts.get(4).get().fval == 9007199254740992.0);
     },
     Result.Err(e) => { assert(false); },
   }
@@ -557,9 +550,7 @@ test "strings decode the escape set" {
     Result.Err(e) => { assert(false); },
   }
   match lex.scan("\"\\u{48}\\u{e9}\\u{20ac}\\u{1F600}\"") {
-    Result.Ok(ts) => {
-      assert(ts.get(0).get().text == "H\u{e9}\u{20ac}\u{1f600}");
-    },
+    Result.Ok(ts) => { assert(ts.get(0).get().text == "Hé€😀"); },
     Result.Err(e) => { assert(false); },
   }
   // triple-quoted: verbatim, no escapes, marked for fmt replay
@@ -676,9 +667,9 @@ test "stray characters refuse in boot's three forms" {
     Result.Ok(ts) => { assert(false); },
     Result.Err(e) => { assert(e == "stray character (byte 0x0d)"); },
   }
-  match lex.scan("\xc3\xa9") {
+  match lex.scan("é") {
     Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "stray character '\xc3\xa9'"); },
+    Result.Err(e) => { assert(e == "stray character 'é'"); },
   }
 }
 test "dump rendering is boot's byte format" {
@@ -711,7 +702,6 @@ test "collection is name-sorted" {
   assert(s[2] == "zebra");
 }
 // ---- the parse battery (H1.3 — B2.1's declaration rows, ported) -----------------------
-
 test "fn forms parse into the model" {
   match parse.parse_file("fn main() { return; }") {
     Result.Ok(pf) => {
@@ -727,7 +717,7 @@ test "fn forms parse into the model" {
       assert(st.kind == NodeKind.Return);
       match st.expr1 {
         Option.Some(x) => { assert(false); },
-        Option.None => {},
+        Option.None => {  },
       }
     },
     Result.Err(e) => { assert(false); },
@@ -771,7 +761,7 @@ test "fn forms parse into the model" {
       assert(p0.name == "self");
       match p0.ty {
         Option.Some(x) => { assert(false); },
-        Option.None => {},
+        Option.None => {  },
       }
       assert(!p0.is_mut);
     },
@@ -784,7 +774,7 @@ test "fn forms parse into the model" {
       assert(p0.name == "self");
       match p0.ty {
         Option.Some(x) => { assert(false); },
-        Option.None => {},
+        Option.None => {  },
       }
     },
     Result.Err(e) => { assert(false); },
@@ -842,10 +832,7 @@ test "generics bounds grammar follows §4.1" {
   }
 }
 test "aggregate declarations parse" {
-  let src = "struct Pair[A, B] { a: A, b: B, }\n"
-          + "enum Shape { Unit, Circle(f64), Rect { w: u32, h: u32 } }\n"
-          + "trait Show2 { fn to_str(self) -> string, fn d(self) { return; }, }\n"
-          + "impl[T: Eq, Hash] Eq for Vec[T] { fn eq(self, o: Self) -> bool { return true; } }";
+  let src = "struct Pair[A, B] { a: A, b: B, }\n" + "enum Shape { Unit, Circle(f64), Rect { w: u32, h: u32 } }\n" + "trait Show2 { fn to_str(self) -> string, fn d(self) { return; }, }\n" + "impl[T: Eq, Hash] Eq for Vec[T] { fn eq(self, o: Self) -> bool { return true; } }";
   match parse.parse_file(src) {
     Result.Ok(pf) => {
       assert(pf.decls.len() == 4);
@@ -881,7 +868,7 @@ test "aggregate declarations parse" {
       assert(tr.members.get(0).get().name == "to_str");
       match tr.members.get(0).get().body {
         Option.Some(x) => { assert(false); },
-        Option.None => {},
+        Option.None => {  },
       }
       assert(tr.members.get(1).get().name == "d");
       assert(tr.members.get(1).get().body.get().kind == NodeKind.Block);
@@ -909,15 +896,7 @@ test "aggregate declarations parse" {
   }
 }
 test "const static extern use and test parse" {
-  let src = "const N = 4;\n"
-          + "const M: i64 = 8;\n"
-          + "static mut S: u32 = 0;\n"
-          + "extern putc: fn(u8);\n"
-          + "use geom.point;\n"
-          + "use geom.{a, b as c};\n"
-          + "pub use geom.*;\n"
-          + "pub use geom.Point as P;\n"
-          + "test \"demo\" { }";
+  let src = "const N = 4;\n" + "const M: i64 = 8;\n" + "static mut S: u32 = 0;\n" + "extern putc: fn(u8);\n" + "use geom.point;\n" + "use geom.{a, b as c};\n" + "pub use geom.*;\n" + "pub use geom.Point as P;\n" + "test \"demo\" { }";
   match parse.parse_file(src) {
     Result.Ok(pf) => {
       // the use brace sugar expands: 4 value decls + 5 uses + 1 test
@@ -927,7 +906,7 @@ test "const static extern use and test parse" {
       assert(c0.name == "N");
       match c0.ty_ann {
         Option.Some(t) => { assert(false); },
-        Option.None => {},
+        Option.None => {  },
       }
       assert(c0.init.get().ival == 4);
       let c1 = pf.decls.get(1).get();
@@ -947,7 +926,7 @@ test "const static extern use and test parse" {
       assert(x0.name == "putc");
       match x0.init {
         Option.Some(x) => { assert(false); },
-        Option.None => {},
+        Option.None => {  },
       }
       match x0.ty_ann {
         Option.Some(t) => { assert(check.render(t) == "fn(u8)"); },
@@ -988,8 +967,7 @@ test "const static extern use and test parse" {
   }
 }
 test "the type grammar covers the frozen forms" {
-  let src = "struct S { a: ?i32, b: []u8, c: weak[Pt], d: fn(u8), "
-          + "e: fn(i32) -> string, f: Map[i32, string], g: Self, h: []?f64 }";
+  let src = "struct S { a: ?i32, b: []u8, c: weak[Pt], d: fn(u8), " + "e: fn(i32) -> string, f: Map[i32, string], g: Self, h: []?f64 }";
   match parse.parse_file(src) {
     Result.Ok(pf) => {
       let fs = pf.decls.get(0).get().fields;
@@ -1031,8 +1009,9 @@ test "blocks parse statements and tail expressions" {
       assert(b.stmts.len() == 1);
       match b.tail {
         Option.Some(_) => { assert(false); },
-        Option.None => {},
-      }    },
+        Option.None => {  },
+      }
+    },
     Result.Err(e) => { assert(false); },
   }
   // float, bool, string, and path bodies ride the expression floor
@@ -1045,9 +1024,7 @@ test "blocks parse statements and tail expressions" {
     Result.Err(e) => { assert(false); },
   }
   match parse.parse_file("fn f() -> bool { true }") {
-    Result.Ok(pf) => {
-      assert(pf.decls.get(0).get().body.get().tail.get().bval);
-    },
+    Result.Ok(pf) => { assert(pf.decls.get(0).get().body.get().tail.get().bval); },
     Result.Err(e) => { assert(false); },
   }
   match parse.parse_file("fn f() { return \"hi\\n\"; }") {
@@ -1061,13 +1038,7 @@ test "blocks parse statements and tail expressions" {
   // dotted access is a field chain in the full grammar: a.b.c =
   // Field(c, Field(b, Path(a))) — postfix owns the dots
   let d = driver.dump_ast("t.rho", "fn f() { return a.b.c; }");
-  let want = "file t.rho\n"
-    + "  fn f [] ()\n"
-    + "    block\n"
-    + "      return\n"
-    + "        field c\n"
-    + "          field b\n"
-    + "            path a\n";
+  let want = "file t.rho\n" + "  fn f [] ()\n" + "    block\n" + "      return\n" + "        field c\n" + "          field b\n" + "            path a\n";
   assert(d == want);
 }
 test "declaration refusals are named" {
@@ -1097,76 +1068,53 @@ test "declaration refusals are named" {
   }
   match parse.parse_file("static S: u32 = 0;") {
     Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => {
-      assert(e == "expected 'mut' (statics are 'static mut'), found 'ident'");
-    },
+    Result.Err(e) => { assert(e == "expected 'mut' (statics are 'static mut'), found 'ident'"); },
   }
 }
-
 // ---- the g17 + dump-ast battery (H1.3 slice 2) -----------------------------------------
-
 test "g17 renders C's %.17g byte for byte" {
   // pinned against clang's printf over the boundary zoo: the
   // subnormal/normal edge, 2^53, the e+300 tail, %g's fixed-form
   // window [-4, 17), trailing-zero trims, two-digit exponents
   assert(driver.g17(1.0) == "1");
   assert(driver.g17(0.5) == "0.5");
-  assert(driver.g17(0.1) == "0.10000000000000001");
-  assert(driver.g17(2.675) == "2.6749999999999998");
-  assert(driver.g17(1e300) == "1.0000000000000001e+300");
-  assert(driver.g17(1.5e-3) == "0.0015");
-  assert(driver.g17(2.2250738585072011e-308) == "2.2250738585072009e-308");
+  assert(driver.g17(0.10000000000000001) == "0.10000000000000001");
+  assert(driver.g17(2.6749999999999998) == "2.6749999999999998");
+  assert(driver.g17(1.0000000000000001e300) == "1.0000000000000001e+300");
+  assert(driver.g17(0.0015) == "0.0015");
+  assert(driver.g17(2.2250738585072009e-308) == "2.2250738585072009e-308");
   assert(driver.g17(2.2250738585072014e-308) == "2.2250738585072014e-308");
-  assert(driver.g17(9007199254740993.0) == "9007199254740992");
-  assert(driver.g17(2.5e-324) == "4.9406564584124654e-324");
+  assert(driver.g17(9007199254740992.0) == "9007199254740992");
+  assert(driver.g17(4.9406564584124654e-324) == "4.9406564584124654e-324");
   assert(driver.g17(1.7976931348623157e308) == "1.7976931348623157e+308");
-  assert(driver.g17(3.141592653589793) == "3.1415926535897931");
-  assert(driver.g17(1e-4) == "0.0001");
-  assert(driver.g17(1e-5) == "1.0000000000000001e-05");
-  assert(driver.g17(123456789012345678.0) == "1.2345678901234568e+17");
+  assert(driver.g17(3.1415926535897931) == "3.1415926535897931");
+  assert(driver.g17(0.0001) == "0.0001");
+  assert(driver.g17(1.0000000000000001e-5) == "1.0000000000000001e-05");
+  assert(driver.g17(123456789012345680.0) == "1.2345678901234568e+17");
   assert(driver.g17(0.30000000000000004) == "0.30000000000000004");
-  assert(driver.g17(1e16) == "10000000000000000");
-  assert(driver.g17(1e17) == "1e+17");
-  assert(driver.g17(99999999999999999.0) == "1e+17");
+  assert(driver.g17(10000000000000000.0) == "10000000000000000");
+  assert(driver.g17(100000000000000000.0) == "1e+17");
+  assert(driver.g17(100000000000000000.0) == "1e+17");
   assert(driver.g17(0.0) == "0");
   // the exact-tie and deep-rounding edges: a dyadic with 13 exact
   // digits, a 55-digit half-even boundary, and 17/19-digit integers
-  assert(driver.g17(3.814697265625e-06) == "3.814697265625e-06");
-  assert(driver.g17(0.500000000000000166533453693773481063544750213623046875)
-         == "0.50000000000000022");
-  assert(driver.g17(12345678901234567.0) == "12345678901234568");
-  assert(driver.g17(1234567890123456789.0) == "1.2345678901234568e+18");
+  assert(driver.g17(3.814697265625e-6) == "3.814697265625e-06");
+  assert(driver.g17(0.50000000000000022) == "0.50000000000000022");
+  assert(driver.g17(12345678901234568.0) == "12345678901234568");
+  assert(driver.g17(1234567890123456800.0) == "1.2345678901234568e+18");
 }
 test "dump-ast renders boot's byte format" {
   let d = driver.dump_ast("t.rho", "fn f(mut x: i32, rest: string...) -> i32 { return 0; }");
-  let want = "file t.rho\n"
-    + "  fn f [] (mut x: i32 rest: string...) -> i32\n"
-    + "    block\n"
-    + "      return\n"
-    + "        int 0\n";
+  let want = "file t.rho\n" + "  fn f [] (mut x: i32 rest: string...) -> i32\n" + "    block\n" + "      return\n" + "        int 0\n";
   assert(d == want);
   let a = driver.dump_ast("t.rho", "fn Pt.set(mut self) { return; }");
-  let want2 = "file t.rho\n"
-    + "  fn Pt.set [] (mut self: _bare)\n"
-    + "    block\n"
-    + "      return\n";
+  let want2 = "file t.rho\n" + "  fn Pt.set [] (mut self: _bare)\n" + "    block\n" + "      return\n";
   assert(a == want2);
   let b = driver.dump_ast("t.rho", "const N = 4;\nuse geom.{a, b as c};\npub use geom.*;\ntest \"demo\" { }");
-  let want3 = "file t.rho\n"
-    + "  const N\n"
-    + "    int 4\n"
-    + "  use.geom.a\n"
-    + "  use.geom.b as c\n"
-    + "  use pub.geom.*\n"
-    + "  test \"demo\"\n"
-    + "    block\n";
+  let want3 = "file t.rho\n" + "  const N\n" + "    int 4\n" + "  use.geom.a\n" + "  use.geom.b as c\n" + "  use pub.geom.*\n" + "  test \"demo\"\n" + "    block\n";
   assert(b == want3);
   // floats ride g17; strings ride the uppercase-hex escape law
   let c = driver.dump_ast("t.rho", "const F = 0.1;\nconst S = \"a\\nb\";");
-  let want4 = "file t.rho\n"
-    + "  const F\n"
-    + "    float 0.10000000000000001\n"
-    + "  const S\n"
-    + "    string \"a\\x0Ab\"\n";
+  let want4 = "file t.rho\n" + "  const F\n" + "    float 0.10000000000000001\n" + "  const S\n" + "    string \"a\\x0Ab\"\n";
   assert(c == want4);
 }

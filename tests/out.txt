@@ -88,6 +88,7 @@ ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/enum_lanes_test.rho
 ok   file:tests/lang/enum_param_field_test.rho
+ok   file:tests/lang/eprintf_test.rho
 ok   file:tests/lang/eq_memo_leak_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
@@ -152,4 +153,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-154/154 passed
+155/155 passed

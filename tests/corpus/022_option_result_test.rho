@@ -5,15 +5,11 @@
 // out: 3
 // out: empty
 fn half(t: i32) -> Option[i32] {
-  if t % 2 == 1 {
-    return Option.None;
-  }
+  if t % 2 == 1 { return Option.None; }
   return Option.Some(t / 2);
 }
 fn parse_pos(s: string) -> Result[i32, string] {
-  if len(s) == 0 {
-    return Result.Err("empty");
-  }
+  if len(s) == 0 { return Result.Err("empty"); }
   return Result.Ok(len(s) as i32);
 }
 fn main() -> i32 {

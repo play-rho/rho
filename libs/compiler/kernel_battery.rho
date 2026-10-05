@@ -12,7 +12,6 @@ use backends.wasm.kernel_install;
 use backends.wasm.WOp;
 use backends.wasm.write;
 use backends.wasm.load;
-
 test "kernel bodies end cleanly and stay bisectable" {
   let mut m = wmod_new();
   kernel_install(mut m, 0);
@@ -20,8 +19,7 @@ test "kernel bodies end cleanly and stay bisectable" {
   let mut i = 0;
   while i < m.funcs.len() {
     let f = m.funcs.get(i).get();
-    if f.code.len() == 0
-        || f.code.get(f.code.len() - 1).get().op != WOp.End {
+    if f.code.len() == 0 || f.code.get(f.code.len() - 1).get().op != WOp.End {
       bad = bad + 1;
     }
     let mut opens = 0;
@@ -32,14 +30,10 @@ test "kernel bodies end cleanly and stay bisectable" {
       if o == WOp.Block || o == WOp.Loop || o == WOp.If {
         opens = opens + 1;
       }
-      if o == WOp.End {
-        ends = ends + 1;
-      }
+      if o == WOp.End { ends = ends + 1; }
       j = j + 1;
     }
-    if opens + 1 != ends {
-      bad = bad + 1;
-    }
+    if opens + 1 != ends { bad = bad + 1; }
     i = i + 1;
   }
   assert(bad == 0);
@@ -71,7 +65,7 @@ test "kernel bodies end cleanly and stay bisectable" {
     part.mem_min = m.mem_min;
     let bin = write(part);
     match load(bin.items()) {
-      Result.Ok(lm) => {},
+      Result.Ok(lm) => {  },
       Result.Err(e) => {
         printf("bisect k={} failed: {}\n", k, e);
         assert(false);
@@ -82,30 +76,30 @@ test "kernel bodies end cleanly and stay bisectable" {
   }
   // and the whole module (the stride's last step may have jumped it)
   {
-    let mut part = wmod_new();
-    let mut ti = 0;
-    while ti < m.types.len() {
-      part.types.push(m.types.get(ti).get());
-      ti = ti + 1;
-    }
-    let mut ii = 0;
-    while ii < 2 {
-      part.imports.push(m.imports.get(ii).get());
-      ii = ii + 1;
-    }
-    let mut fi = 0;
-    while fi < m.funcs.len() {
-      part.funcs.push(m.funcs.get(fi).get());
-      fi = fi + 1;
-    }
-    part.mem_min = m.mem_min;
-    let bin = write(part);
-    match load(bin.items()) {
-      Result.Ok(lm) => {},
-      Result.Err(e) => {
-        printf("full module failed: {}\n", e);
-        assert(false);
-      },
-    }
+  let mut part = wmod_new();
+  let mut ti = 0;
+  while ti < m.types.len() {
+    part.types.push(m.types.get(ti).get());
+    ti = ti + 1;
   }
+  let mut ii = 0;
+  while ii < 2 {
+    part.imports.push(m.imports.get(ii).get());
+    ii = ii + 1;
+  }
+  let mut fi = 0;
+  while fi < m.funcs.len() {
+    part.funcs.push(m.funcs.get(fi).get());
+    fi = fi + 1;
+  }
+  part.mem_min = m.mem_min;
+  let bin = write(part);
+  match load(bin.items()) {
+    Result.Ok(lm) => {  },
+    Result.Err(e) => {
+      printf("full module failed: {}\n", e);
+      assert(false);
+    },
+  }
+}
 }

@@ -6,46 +6,34 @@
 // facade re-exports.
 //
 // Strictly 0.1.0 rho.
-
 use ops;
 use ops.WOp;
 use std.collections.Vec;
-
 pub enum ValT {
   I32,
   I64,
   F32,
   F64,
 }
-
 pub fn valt_code(t: ValT) -> u8 {
   match t {
-    ValT.I32 => { return 0x7F; },
-    ValT.I64 => { return 0x7E; },
-    ValT.F32 => { return 0x7D; },
-    ValT.F64 => { return 0x7C; },
+    ValT.I32 => { return 127; },
+    ValT.I64 => { return 126; },
+    ValT.F32 => { return 125; },
+    ValT.F64 => { return 124; },
   }
-  return 0x7F;
+  return 127;
 }
-
 pub fn valt_of(code: u8) -> ValT {
-  if code == 0x7E {
-    return ValT.I64;
-  }
-  if code == 0x7D {
-    return ValT.F32;
-  }
-  if code == 0x7C {
-    return ValT.F64;
-  }
+  if code == 126 { return ValT.I64; }
+  if code == 125 { return ValT.F32; }
+  if code == 124 { return ValT.F64; }
   return ValT.I32;
 }
-
 pub struct WType {
   params: Vec[ValT],
   results: Vec[ValT],
 }
-
 pub struct WInstr {
   op: WOp,
   // indices, blocktype bits, const payloads, branch depths
@@ -62,26 +50,14 @@ pub struct WInstr {
   bt: ValT,
   bt_void: bool,
 }
-
 pub fn instr(op: WOp, imm: u64) -> WInstr {
-  return WInstr {
-    op: op,
-    imm: imm,
-    fimm: 0.0,
-    t1: 0,
-    t2: 0,
-    targets: Vec[i32] { buf: [], n: 0 },
-    bt: ValT.I32,
-    bt_void: false,
-  };
+  return WInstr { op: op, imm: imm, fimm: 0.0, t1: 0, t2: 0, targets: Vec[i32] { buf: [], n: 0 }, bt: ValT.I32, bt_void: false };
 }
-
 pub struct WImport {
   module: string,
   field: string,
   tyidx: i32,
 }
-
 pub struct WFunc {
   tyidx: i32,
   // additional locals beyond the params, in order
@@ -93,37 +69,31 @@ pub struct WFunc {
   // keep their names in lib artifacts' name section
   pub_name: bool,
 }
-
 pub struct WGlobal {
   ty: ValT,
   mutability: u8,
   init: u64,
   finit: f64,
 }
-
 pub enum ExpKind {
   Func,
   Mem,
   Global,
 }
-
 pub struct WExport {
   kind: ExpKind,
   name: string,
   idx: i32,
 }
-
 pub struct WElem {
   // active at the i32.const offset, funcs in table order
   offset: i32,
   funcs: Vec[i32],
 }
-
 pub struct WData {
   offset: i32,
   bytes: Vec[u8],
 }
-
 pub struct WModule {
   types: Vec[WType],
   imports: Vec[WImport],
@@ -140,19 +110,6 @@ pub struct WModule {
   lib_artifact: bool,
   debug_names: bool,
 }
-
 pub fn wmod_new() -> WModule {
-  return WModule {
-    types: Vec[WType] { buf: [], n: 0 },
-    imports: Vec[WImport] { buf: [], n: 0 },
-    funcs: Vec[WFunc] { buf: [], n: 0 },
-    globals: Vec[WGlobal] { buf: [], n: 0 },
-    exports: Vec[WExport] { buf: [], n: 0 },
-    elems: Vec[WElem] { buf: [], n: 0 },
-    datas: Vec[WData] { buf: [], n: 0 },
-    table_min: -1,
-    mem_min: -1,
-    lib_artifact: false,
-    debug_names: false,
-  };
+  return WModule { types: Vec[WType] { buf: [], n: 0 }, imports: Vec[WImport] { buf: [], n: 0 }, funcs: Vec[WFunc] { buf: [], n: 0 }, globals: Vec[WGlobal] { buf: [], n: 0 }, exports: Vec[WExport] { buf: [], n: 0 }, elems: Vec[WElem] { buf: [], n: 0 }, datas: Vec[WData] { buf: [], n: 0 }, table_min: -1, mem_min: -1, lib_artifact: false, debug_names: false };
 }

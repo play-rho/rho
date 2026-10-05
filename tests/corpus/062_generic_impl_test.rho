@@ -14,11 +14,7 @@ fn main() -> i32 {
   let a = Cell[i32] { v: 4 };
   let b = Cell[i32] { v: 4 };
   let c = Cell[i32] { v: 5 };
-  if a == b {
-    printf("eq\n");
-  }
-  if a != c {
-    printf("ne\n");
-  }
+  if a == b { printf("eq\n"); }
+  if a != c { printf("ne\n"); }
   return 0;
 }

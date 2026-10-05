@@ -82,9 +82,7 @@ pub fn encode(j: Json) -> string {
   match j {
     Json.Null => { return "null"; },
     Json.Bool(b) => {
-      if b {
-        return "true";
-      }
+      if b { return "true"; }
       return "false";
     },
     Json.Num(v) => { return format("{}", v); },
@@ -93,9 +91,7 @@ pub fn encode(j: Json) -> string {
       let mut out = "[";
       let mut i = 0;
       while i < len(items) as i32 {
-        if i > 0 {
-          out = out + ",";
-        }
+        if i > 0 { out = out + ","; }
         out = out + encode(items[i]);
         i = i + 1;
       }
@@ -106,9 +102,7 @@ pub fn encode(j: Json) -> string {
       let ks = m.keys();
       let mut i = 0;
       while i < ks.len() {
-        if i > 0 {
-          out = out + ",";
-        }
+        if i > 0 { out = out + ","; }
         out = out + esc(ks.get(i).get()) + ":" + encode(m.get(ks.get(i).get()).get());
         i = i + 1;
       }
@@ -125,9 +119,7 @@ fn Parser.eof(self) -> bool {
   return self.at >= len(self.src) as i32;
 }
 fn Parser.peek(self) -> i32 {
-  if self.eof() {
-    return -1;
-  }
+  if self.eof() { return -1; }
   return self.src[self.at] as i32;
 }
 fn Parser.ws(mut self) {
@@ -175,7 +167,7 @@ fn Parser.number(mut self) -> Option[Json] {
   }
   if self.peek() == 46 {
     self.at = self.at + 1;
-    let mut scale = 0.1;
+    let mut scale = 0.10000000000000001;
     let mut frac_any = false;
     while self.peek() >= 48 && self.peek() <= 57 {
       val = val + digit(self.peek()) as f64 * scale;
@@ -196,9 +188,7 @@ fn Parser.number(mut self) -> Option[Json] {
       eneg = true;
       self.at = self.at + 1;
     } else {
-      if self.peek() == 43 {
-        self.at = self.at + 1;
-      }
+      if self.peek() == 43 { self.at = self.at + 1; }
     }
     let mut e = 0;
     let mut e_any = false;
@@ -221,9 +211,7 @@ fn Parser.number(mut self) -> Option[Json] {
       k = k + 1;
     }
   }
-  if neg {
-    val = -val;
-  }
+  if neg { val = -val; }
   return Option.Some(Json.Num(val));
 }
 fn Parser.hex4(mut self) -> Option[i32] {
@@ -253,9 +241,7 @@ fn Parser.hex4(mut self) -> Option[i32] {
 }
 fn Parser.str_lit(mut self) -> Option[string] {
   self.ws();
-  if self.peek() != 34 {
-    return Option.None;
-  }
+  if self.peek() != 34 { return Option.None; }
   self.at = self.at + 1;
   let mut out = "";
   while !self.eof() {
@@ -338,9 +324,7 @@ fn Parser.str_lit(mut self) -> Option[string] {
       }
       continue;
     }
-    if c < 32 {
-      return Option.None;
-    }
+    if c < 32 { return Option.None; }
     // one UTF-8 scalar (malformed bytes substitute)
     match utf8.step(self.src, self.at) {
       Option.Some(st) => {
@@ -357,9 +341,7 @@ fn Parser.str_lit(mut self) -> Option[string] {
 }
 fn Parser.value(mut self) -> Option[Json] {
   self.ws();
-  if self.lit("null") {
-    return Option.Some(Json.Null);
-  }
+  if self.lit("null") { return Option.Some(Json.Null); }
   if self.lit("true") {
     return Option.Some(Json.Bool(true));
   }
@@ -413,9 +395,7 @@ fn Parser.value(mut self) -> Option[Json] {
       match self.str_lit() {
         Option.Some(k) => {
           self.ws();
-          if self.peek() != 58 {
-            return Option.None;
-          }
+          if self.peek() != 58 { return Option.None; }
           self.at = self.at + 1;
           match self.value() {
             Option.Some(v) => { m.put(k, v); },
@@ -445,9 +425,7 @@ pub fn parse(src: string) -> Option[Json] {
   match p.value() {
     Option.Some(v) => {
       p.ws();
-      if p.eof() {
-        return Option.Some(v);
-      }
+      if p.eof() { return Option.Some(v); }
       return Option.None;
     },
     Option.None => { return Option.None; },

@@ -11,30 +11,26 @@
 // out: second=7 both=3 abx field=4 uleb=2
 use std.collections.Vec;
 use std.wasm.put_uleb;
-
 pub fn second(n: i32, mut b: []i32) -> i32 {
   b[0] = n;
   return n;
 }
-
 pub fn both(mut a: []i32, mut b: []i32) -> i32 {
   a[0] = 1;
   b[0] = 2;
   return 3;
 }
-
 pub fn bumpstr(mut s: string, n: i32) -> string {
   s = s + "x";
   return s;
 }
-
-pub struct Box { inner: []i32 }
-
+pub struct Box {
+  inner: []i32,
+}
 pub fn take(mut b: []i32, n: i32) -> i32 {
   b[0] = n;
   return n;
 }
-
 fn main() -> i32 {
   let mut v = [1, 2, 3];
   let a = second(7, mut v);
