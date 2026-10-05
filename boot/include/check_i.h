@@ -39,6 +39,7 @@ typedef struct Sem {
 
 Sem *sem_of(Node *n);            // lazily zeroed
 Sem *sem_set(Node *n, Ty *ty);
+bool ck_saw_float(void);   // W.R4: any float-typed value flowed
 
 // ---- symbol tables -----------------------------------------------------------
 

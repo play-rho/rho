@@ -1401,7 +1401,7 @@ pub struct EqInstall {
   eq_step_type: i32,
   hash_step_type: i32,
 }
-pub fn kernel_eq_install(mut m: WModule, ctx: KCtx, mut kids: KIds) -> EqInstall {
+pub fn kernel_eq_install_f(mut m: WModule, ctx: KCtx, mut kids: KIds, floats: bool) -> EqInstall {
   // the step dispatch types
   let mut ps = Vec[ValT] { buf: [], n: 0 };
   ps.push(ValT.I32);
@@ -1470,10 +1470,18 @@ pub fn kernel_eq_install(mut m: WModule, ctx: KCtx, mut kids: KIds) -> EqInstall
   kids.fnv_i32 = k_emit(mut m, mut f, "k.fnv_i32");
   f = knew();
   build_fnv_f32(mut f);
-  kids.fnv_f32 = k_emit(mut m, mut f, "k.fnv_f32");
+  kids.fnv_f32 = if floats {
+    k_emit(mut m, mut f, "k.fnv_f32")
+  } else {
+    -1
+  };
   f = knew();
   build_fnv_f64(mut f);
-  kids.fnv_f64 = k_emit(mut m, mut f, "k.fnv_f64");
+  kids.fnv_f64 = if floats {
+    k_emit(mut m, mut f, "k.fnv_f64")
+  } else {
+    -1
+  };
   f = knew();
   build_fnv_str(mut f);
   kids.fnv_str = k_emit(mut m, mut f, "k.fnv_str");
@@ -1488,4 +1496,7 @@ pub fn kernel_eq_install(mut m: WModule, ctx: KCtx, mut kids: KIds) -> EqInstall
   build_hash(mut f, ctx, hash_scratch, hash_find, h_push, fnv_i64, hash_step_type);
   kids.hash = k_emit(mut m, mut f, "k.hash");
   return EqInstall { kids_fill: kids, eq_step_type: eq_step_type, hash_step_type: hash_step_type };
+}
+pub fn kernel_eq_install(mut m: WModule, ctx: KCtx, kids: KIds) -> EqInstall {
+  return kernel_eq_install_f(mut m, ctx, mut kids, true);
 }

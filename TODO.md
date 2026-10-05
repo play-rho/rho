@@ -1766,9 +1766,24 @@ first). The additive law (plan §0) governs everything.
 - [ ] **W.R3** Escape analysis / frame-slot allocation (A4, M9:
       0 heap allocations for a non-escaping aggregate). Self-side
       first, floor as judge, then synchronize boot (plan §10).
-- [ ] **W.R4** On-demand emission extended to user-type walkers
-      (T2 folded in; M4: f64 family < 2% of a float-free module;
-      canary re-pinned same commit).
+- [ ] **W.R4** On-demand emission (M4). CUT 1 LANDED 2026-10-06
+      (both compilers): the kernel's f64 TEXT family installs only
+      when a float flowed — the bn_* bignum six, k.fmt_f64_digits
+      (+ its sprint twin), k.print_f64/k.sprint_f64, k.sprint_bits,
+      k.sprint_f64_fix, and the k.fnv_f32/f64 hash lanes: 14 fns.
+      The pre-passes differ by side honestly: boot records
+      float-ness at sem_set (every float-typed VALUE flows through
+      it) + a decl-surface scan (const/static/fn-signature/field/
+      payload types — the paths a table resolution reaches without
+      sem_set); self scans the IR (float lanes on params/locals/
+      ret/regs, float-typed Cast/Load/Store, F64v immediates —
+      exact over what the kernel serves). Measured: the §14 float-
+      free probe drops 6195 -> 3440 wat lines, f64-family 1946 ->
+      3 (~0.09%, M4's <2% met). kerneltest row
+      f64_family_on_demand pins the count (14) + the absence; boot
+      canary re-pinned (the kernel shrank). REMAINING for R4: the
+      user-type walker half (T2 — unused eq/hash walkers still
+      emit; rides the cmp_demand registry).
 - [ ] **W.R5** Bounds-check elimination on checker-proven cases
       (A4, M3; unproven ⇒ check stays; dedicated fuzz row).
       CUT 1 LANDED 2026-10-06 (both compilers): the for-desugar's

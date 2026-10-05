@@ -843,6 +843,27 @@ static void bodies_end_cleanly(void) {
     }
 }
 
+// W.R4: the f64 text family installs only when floats flowed —
+// a float-free module's kernel carries none of it
+static void f64_family_on_demand(void) {
+    WModule *m = wmod_new();
+    kernel_install_f(m, 0, false);
+    bool saw = false;
+    for (usize i = 0; i < ALEN(m->funcs); i++)
+        if (m->funcs[i].name
+            && (strstr(m->funcs[i].name, "f64") != NULL
+                || strstr(m->funcs[i].name, "bn_") != NULL
+                || strstr(m->funcs[i].name, "sprint_bits") != NULL
+                || strstr(m->funcs[i].name, "fnv_f") != NULL))
+            saw = true;
+    t_ok(!saw, "the float family is absent without floats");
+    u32 n_off = (u32)ALEN(m->funcs);
+    WModule *m2 = wmod_new();
+    u32 n_on = kernel_install_f(m2, 0, true);
+    t_ok(n_on - n_off == 14, "14 family fns ride the flag (%u vs %u)",
+         n_on, n_off);
+}
+
 // The kernel audit (S1.1): the exact installed surface. The kernel
 // grows ONLY when a mechanism grows — this pins the fn set; a new
 // tail without a mechanism fails here (update this list in the
@@ -944,6 +965,7 @@ static void kernel_exact_set(void) {
 }
 
 static Test tests[] = {
+    { "f64_family_on_demand (W.R4)", f64_family_on_demand },
     { "alloc_basics", alloc_basics },
     { "eq_engine", eq_engine },
     { "hash_engine", hash_engine },

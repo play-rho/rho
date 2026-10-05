@@ -103,6 +103,9 @@
 // segment listing the walker functions in walker-id order (id 0 is
 // a never-called dummy). Returns the kernel function count.
 u32 kernel_install(WModule *m, u32 nwalkers);
+// W.R4: floats=false skips the f64 text family (the pre-pass
+// proved no float-typed value flows)
+u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats);
 
 // Kernel function indices within an installed module (filled by
 // kernel_install; read these, not hardcoded numbers).

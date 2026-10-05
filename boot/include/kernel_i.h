@@ -65,6 +65,8 @@ void build_bn_mul10(KFn *f);
 void build_bn_cmp(KFn *f);
 void build_bn_sub(KFn *f);
 void build_bn_is_zero(KFn *f);
+u32 kernel_eq_install_f(WModule *m, KCtx *ctx, bool floats);
+u32 kernel_eq_install(WModule *m, KCtx *ctx);
 void build_fmt_f64_digits(KFn *f, KCtx ctx, bool sprint);
 void build_print_f64(KFn *f, KCtx ctx, bool sprint);
 void build_sprint_bits(KFn *f);

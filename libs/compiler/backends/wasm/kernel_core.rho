@@ -1064,7 +1064,14 @@ fn build_strequal(mut f: KFn) {
   k(mut f, WOp.I32Const, 1);
 }
 // ---- install (slice 1: the core) ---------------------------------------------------------
+// W.R4: the f64 text family installs only when a float flowed
+// (the caller's AST-level pre-pass — decl surfaces, literals,
+// casts; a false negative would emit a call into a missing fn,
+// and every float type originates from one of those three)
 pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
+  return kernel_install_f(mut m, nwalkers, true);
+}
+pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
   // W.R10: user host imports may occupy the sections' heads — the
   // kernel's import and type indices ride the live bases
   let ty_base = m.types.len() as i32;
@@ -1200,31 +1207,59 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   // the float-text helpers, then the formatter
   f = knew();
   build_bn_set64(mut f);
-  ctx2.bn_set64 = k_emit(mut m, mut f, "k.bn_set64");
+  ctx2.bn_set64 = if floats {
+    k_emit(mut m, mut f, "k.bn_set64")
+  } else {
+    -1
+  };
   ids.bn_set64 = ctx2.bn_set64;
   f = knew();
   build_bn_shl(mut f);
-  ctx2.bn_shl = k_emit(mut m, mut f, "k.bn_shl");
+  ctx2.bn_shl = if floats {
+    k_emit(mut m, mut f, "k.bn_shl")
+  } else {
+    -1
+  };
   ids.bn_shl = ctx2.bn_shl;
   f = knew();
   build_bn_mul10(mut f);
-  ctx2.bn_mul10 = k_emit(mut m, mut f, "k.bn_mul10");
+  ctx2.bn_mul10 = if floats {
+    k_emit(mut m, mut f, "k.bn_mul10")
+  } else {
+    -1
+  };
   ids.bn_mul10 = ctx2.bn_mul10;
   f = knew();
   build_bn_cmp(mut f);
-  ctx2.bn_cmp = k_emit(mut m, mut f, "k.bn_cmp");
+  ctx2.bn_cmp = if floats {
+    k_emit(mut m, mut f, "k.bn_cmp")
+  } else {
+    -1
+  };
   ids.bn_cmp = ctx2.bn_cmp;
   f = knew();
   build_bn_sub(mut f);
-  ctx2.bn_sub = k_emit(mut m, mut f, "k.bn_sub");
+  ctx2.bn_sub = if floats {
+    k_emit(mut m, mut f, "k.bn_sub")
+  } else {
+    -1
+  };
   ids.bn_sub = ctx2.bn_sub;
   f = knew();
   build_bn_is_zero(mut f);
-  ctx2.bn_is_zero = k_emit(mut m, mut f, "k.bn_is_zero");
+  ctx2.bn_is_zero = if floats {
+    k_emit(mut m, mut f, "k.bn_is_zero")
+  } else {
+    -1
+  };
   ids.bn_is_zero = ctx2.bn_is_zero;
   f = knew();
   build_fmt_f64_digits(mut f, ctx2, false);
-  ctx2.fmt_digits = k_emit(mut m, mut f, "k.fmt_f64_digits");
+  ctx2.fmt_digits = if floats {
+    k_emit(mut m, mut f, "k.fmt_f64_digits")
+  } else {
+    -1
+  };
   f = knew();
   build_strequal(mut f);
   ids.strequal = k_emit(mut m, mut f, "k.strequal");
@@ -1269,7 +1304,11 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   ids.sb_zfill = k_emit(mut m, mut f, "k.sb_zfill");
   f = knew();
   build_print_f64(mut f, ctx2, false);
-  ids.print_f64 = k_emit(mut m, mut f, "k.print_f64");
+  ids.print_f64 = if floats {
+    k_emit(mut m, mut f, "k.print_f64")
+  } else {
+    -1
+  };
   // the sprint family (format's value-producing twins)
   f = knew();
   build_print_i64(mut f, ctx2, true);
@@ -1279,17 +1318,33 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   ids.sprint_u64 = k_emit(mut m, mut f, "k.sprint_u64");
   f = knew();
   build_fmt_f64_digits(mut f, ctx2, true);
-  ctx2.fmt_digits_sprint = k_emit(mut m, mut f, "k.fmt_digits_sprint");
+  ctx2.fmt_digits_sprint = if floats {
+    k_emit(mut m, mut f, "k.fmt_digits_sprint")
+  } else {
+    -1
+  };
   f = knew();
   build_print_f64(mut f, ctx2, true);
-  ids.sprint_f64 = k_emit(mut m, mut f, "k.sprint_f64");
+  ids.sprint_f64 = if floats {
+    k_emit(mut m, mut f, "k.sprint_f64")
+  } else {
+    -1
+  };
   // the format twins (H1.18): base rendering + fixed-point text
   f = knew();
   build_sprint_bits(mut f);
-  ids.sprint_bits = k_emit(mut m, mut f, "k.sprint_bits");
+  ids.sprint_bits = if floats {
+    k_emit(mut m, mut f, "k.sprint_bits")
+  } else {
+    -1
+  };
   f = knew();
   build_sprint_f64_fix(mut f, ctx2);
-  ids.sprint_f64_fix = k_emit(mut m, mut f, "k.sprint_f64_fix");
+  ids.sprint_f64_fix = if floats {
+    k_emit(mut m, mut f, "k.sprint_f64_fix")
+  } else {
+    -1
+  };
   // the std.io syscall tails (S1.1)
   f = knew();
   build_io_read(mut f, ctx2);
@@ -1324,7 +1379,7 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   // their step dispatch types and the fnv fold family
   // the comparison engines (H1.20's B7.5 port): k.eq/k.hash with
   // their step dispatch types and the fnv fold family
-  let eqres = kernel_eq.kernel_eq_install(mut m, ctx2, ids);
+  let eqres = kernel_eq.kernel_eq_install_f(mut m, ctx2, ids, floats);
   ids = eqres.kids_fill;
   ids.eq_step_type = eqres.eq_step_type;
   ids.hash_step_type = eqres.hash_step_type;

@@ -15,6 +15,7 @@
 // hash identically whatever their sharing shape.
 
 #include "kernel_i.h"
+#include "check_i.h"
 
 // state word offsets within each engine's block
 #define ES_SP     0
@@ -847,7 +848,7 @@ static void build_hash(KFn *f, KCtx *ctx, u32 scratch_fn, u32 find_fn,
     k(f, OP_LOCAL_GET, 9);
 }
 
-u32 kernel_eq_install(WModule *m, KCtx *ctx) {
+u32 kernel_eq_install_f(WModule *m, KCtx *ctx, bool floats) {
     u32 before = (u32)ALEN(m->imports) + (u32)ALEN(m->funcs);
 
     // the step dispatch types
@@ -940,11 +941,12 @@ u32 kernel_eq_install(WModule *m, KCtx *ctx) {
 
     memset(&f, 0, sizeof f);
     build_fnv_f32(&f);
-    k_ids.fnv_f32 = k_emit(m, &f, "k.fnv_f32");
+    // W.R4: the float hash lanes install only when a float flowed
+    k_ids.fnv_f32 = floats ? k_emit(m, &f, "k.fnv_f32") : 0;
 
     memset(&f, 0, sizeof f);
     build_fnv_f64(&f);
-    k_ids.fnv_f64 = k_emit(m, &f, "k.fnv_f64");
+    k_ids.fnv_f64 = floats ? k_emit(m, &f, "k.fnv_f64") : 0;
 
     memset(&f, 0, sizeof f);
     build_fnv_str(&f);
@@ -964,4 +966,8 @@ u32 kernel_eq_install(WModule *m, KCtx *ctx) {
     k_ids.hash = k_emit(m, &f, "k.hash");
 
     return (u32)ALEN(m->imports) + (u32)ALEN(m->funcs) - before;
+}
+
+u32 kernel_eq_install(WModule *m, KCtx *ctx) {
+    return kernel_eq_install_f(m, ctx, true);
 }

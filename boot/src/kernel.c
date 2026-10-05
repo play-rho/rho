@@ -1111,6 +1111,14 @@ static void build_sb_cat(KFn *f, KCtx ctx) {
 // ---- install ------------------------------------------------------------------------------
 
 u32 kernel_install(WModule *m, u32 nwalkers) {
+    return kernel_install_f(m, nwalkers, true);
+}
+
+// W.R4: the f64 text family installs only when the module uses a
+// float anywhere (the caller's conservative pre-pass; a false
+// negative would emit a call into a missing fn — the pre-pass
+// scans every checked type, so it cannot miss a live float)
+u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats) {
     memset(&k_ids, 0, sizeof k_ids);
 
     // W.R10: user host imports may already occupy the sections'
@@ -1265,27 +1273,30 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     u32 print_u64 = k_emit(m, &f, "k.print_u64");
 
     // the float-text helpers, then the formatter, then print_f64
+    // (W.R4: the family installs only when a float flowed — the
+    // ids stay 0 otherwise, and the emitter provably never calls
+    // them without a float-typed operand)
     memset(&f, 0, sizeof f);
     build_bn_set64(&f);
-    ctx.bn_set64 = k_emit(m, &f, "k.bn_set64");
+    ctx.bn_set64 = floats ? k_emit(m, &f, "k.bn_set64") : 0;
     memset(&f, 0, sizeof f);
     build_bn_shl(&f);
-    ctx.bn_shl = k_emit(m, &f, "k.bn_shl");
+    ctx.bn_shl = floats ? k_emit(m, &f, "k.bn_shl") : 0;
     memset(&f, 0, sizeof f);
     build_bn_mul10(&f);
-    ctx.bn_mul10 = k_emit(m, &f, "k.bn_mul10");
+    ctx.bn_mul10 = floats ? k_emit(m, &f, "k.bn_mul10") : 0;
     memset(&f, 0, sizeof f);
     build_bn_cmp(&f);
-    ctx.bn_cmp = k_emit(m, &f, "k.bn_cmp");
+    ctx.bn_cmp = floats ? k_emit(m, &f, "k.bn_cmp") : 0;
     memset(&f, 0, sizeof f);
     build_bn_sub(&f);
-    ctx.bn_sub = k_emit(m, &f, "k.bn_sub");
+    ctx.bn_sub = floats ? k_emit(m, &f, "k.bn_sub") : 0;
     memset(&f, 0, sizeof f);
     build_bn_is_zero(&f);
-    ctx.bn_is_zero = k_emit(m, &f, "k.bn_is_zero");
+    ctx.bn_is_zero = floats ? k_emit(m, &f, "k.bn_is_zero") : 0;
     memset(&f, 0, sizeof f);
     build_fmt_f64_digits(&f, ctx, false);
-    ctx.fmt_digits = k_emit(m, &f, "k.fmt_f64_digits");
+    ctx.fmt_digits = floats ? k_emit(m, &f, "k.fmt_f64_digits") : 0;
 
     memset(&f, 0, sizeof f);
     build_strequal(&f);
@@ -1326,10 +1337,10 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     // grows: bases, fixed precision, padding)
     memset(&f, 0, sizeof f);
     build_sprint_bits(&f);
-    u32 sprint_bits = k_emit(m, &f, "k.sprint_bits");
+    u32 sprint_bits = floats ? k_emit(m, &f, "k.sprint_bits") : 0;
     memset(&f, 0, sizeof f);
     build_sprint_f64_fix(&f, ctx);
-    u32 sprint_f64_fix = k_emit(m, &f, "k.sprint_f64_fix");
+    u32 sprint_f64_fix = floats ? k_emit(m, &f, "k.sprint_f64_fix") : 0;
     memset(&f, 0, sizeof f);
     build_sb_fill(&f, ctx);
     u32 sb_fill = k_emit(m, &f, "k.sb_fill");
@@ -1339,7 +1350,7 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
 
     memset(&f, 0, sizeof f);
     build_print_f64(&f, ctx, false);
-    u32 print_f64 = k_emit(m, &f, "k.print_f64");
+    u32 print_f64 = floats ? k_emit(m, &f, "k.print_f64") : 0;
 
     // the sprint family (format's value-producing twins) + sb_cat
     memset(&f, 0, sizeof f);
@@ -1350,10 +1361,10 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     u32 sprint_u64 = k_emit(m, &f, "k.sprint_u64");
     memset(&f, 0, sizeof f);
     build_fmt_f64_digits(&f, ctx, true);
-    ctx.fmt_digits_sprint = k_emit(m, &f, "k.fmt_digits_sprint");
+    ctx.fmt_digits_sprint = floats ? k_emit(m, &f, "k.fmt_digits_sprint") : 0;
     memset(&f, 0, sizeof f);
     build_print_f64(&f, ctx, true);
-    u32 sprint_f64 = k_emit(m, &f, "k.sprint_f64");
+    u32 sprint_f64 = floats ? k_emit(m, &f, "k.sprint_f64") : 0;
 
     // exports for testing (the program's own exports join later);
     // the memory export is a WASI command requirement (runtimes
@@ -1525,7 +1536,7 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
 
     // the comparison engines (B7.5): eq/hash with their step
     // dispatch types; k_ids.eq/eq_push/eq_fail/hash/h_* fill there
-    kernel_eq_install(m, &ctx);
+    kernel_eq_install_f(m, &ctx, floats);
     k_ids.n = (u32)ALEN(m->funcs);
     return k_ids.n;
 }

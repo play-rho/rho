@@ -40,11 +40,21 @@ Sem *sem_of(Node *n) {
     return s;
 }
 
+// W.R4: every float-typed VALUE flows through sem_set — this is
+// the conservative pre-pass the kernel's f64 text family install
+// reads (an unused float param/const never formats anything, so
+// "a float flowed" is exactly "the family may be called")
+static bool g_saw_float;
+
 Sem *sem_set(Node *n, Ty *ty) {
     Sem *s = sem_of(n);
     s->ty = ty;
+    if (ty && (ty->kind == TY_F32 || ty->kind == TY_F64))
+        g_saw_float = true;
     return s;
 }
+
+bool ck_saw_float(void) { return g_saw_float; }
 
 // The enum recursion law: a variant payload may not embed its own
 // enum (transitively, through other enums' payloads) WITHOUT an
@@ -992,8 +1002,12 @@ static void check_module_bodies(Ck *c, Module *m) {
     }
 }
 
+static void scan_decls_float(ModGraph *g);
+
 bool check_graph_set(ModGraph *g, const char **names, const char **values,
                      usize nsets) {
+    g_saw_float = false;   // W.R4: per-compile reset (the driver's
+                           // real entry — check_graph delegates here)
     // arena-lived so g_ck stays valid after the pass (tests, driver)
     Ck *ck = arena_alloc(g_ar, sizeof *ck, 16);
     memset(ck, 0, sizeof *ck);
@@ -1062,7 +1076,48 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
     for (usize i = 0; i < npass; i++)
         check_module_bodies(ck, pass_mods[i]);
 
+    scan_decls_float(g);   // W.R4: the decl-surface half
     return ck->ok && diag_errors() == 0;
+}
+
+// W.R4: the decl surfaces a const fold or a table resolution can
+// reach without sem_set — const/static types, fn signatures,
+// struct fields, enum payloads. Every VALUE path still rides
+// sem_set; this closes the declaration holes.
+static void scan_decls_float(ModGraph *g) {
+    for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+        Node **ds = g->modules[mi]->pf->decls;
+        for (usize i = 0; i < ALEN(ds); i++) {
+            Node *d = ds[i];
+            Ty *t = NULL;
+            if (d->kind == ND_CONST || d->kind == ND_STATIC) t = d->u.konst.ty;
+            if (d->kind == ND_FN) {
+                for (usize p = 0; p < ALEN(d->u.fn.params); p++) {
+                    t = d->u.fn.params[p].ty;
+                    if (t && (t->kind == TY_F32 || t->kind == TY_F64))
+                        g_saw_float = true;
+                }
+                t = d->u.fn.ret;
+            }
+            if (d->kind == ND_STRUCT)
+                for (usize fl = 0; fl < ALEN(d->u.struct_.fields); fl++) {
+                    t = d->u.struct_.fields[fl].ty;
+                    if (t && (t->kind == TY_F32 || t->kind == TY_F64))
+                        g_saw_float = true;
+                }
+            if (d->kind == ND_ENUM)
+                for (usize v = 0; v < ALEN(d->u.enum_.variants); v++) {
+                    Ty **ts = d->u.enum_.variants[v].tuple_tys;
+                    for (usize tt = 0; tt < ALEN(ts); tt++) {
+                        t = ts[tt];
+                        if (t && (t->kind == TY_F32 || t->kind == TY_F64))
+                            g_saw_float = true;
+                    }
+                }
+            if (t && (t->kind == TY_F32 || t->kind == TY_F64))
+                g_saw_float = true;
+        }
+    }
 }
 
 bool check_graph(ModGraph *g) {
