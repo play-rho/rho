@@ -149,13 +149,10 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
       Result.Err(e) => { return Result.Err(p + ": " + e); },
     };
     if ends_with_str(p, "_test.rho") {
-      // header sanity now, the case itself under the sort; the
-      // filter narrows by the whole display name (boot's law — a
-      // path word matches file rows too)
-      match collect_headers(p) {
-        Result.Ok(_) => {},
-        Result.Err(e) => { return Result.Err(p + ": " + e); },
-      }
+      // the case's headers judge ITSELF at run time (collect_headers
+      // inside run_file_case) — a malformed pin FAILS the case like
+      // boot does, not the whole run (the old collection-time sanity
+      // call aborted every run that contained one)
       if matches_filter("file:" + p, filter) {
         rows.push(Row { disp: "file:" + p, key: p, modi: -1,
                         is_file: true });
@@ -222,13 +219,16 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
     if at == order.len() {
       order.push(rows.get(ri).get());
     } else {
+      // insert at `at`: grow, shift the tail right one slot (down
+      // TO at, exclusive), then place the row — the old form stopped
+      // one short and left the row after the element it beats (B1)
       order.push(order.get(at).get());
       let mut shift = order.len() - 1;
-      while shift > at + 1 {
+      while shift > at {
         order.set(shift, order.get(shift - 1).get());
         shift = shift - 1;
       }
-      order.set(at + 1, rows.get(ri).get());
+      order.set(at, rows.get(ri).get());
     }
     ri = ri + 1;
   }
@@ -384,7 +384,10 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       } else if starts_with(text, "// expect:") {
         h.expects.push(header_value(text, "// expect:"));
       } else if starts_with(text, "// exit:") {
-        h.exit_code = parse_i32(header_value(text, "// exit:"));
+        match pin_i32(header_value(text, "// exit:")) {
+          Result.Ok(v) => { h.exit_code = v; },
+          Result.Err(e) => { return Result.Err(e); },
+        }
       } else if starts_with(text, "// set:") {
         let kv = header_value(text, "// set:");
         let eq = find_ch(kv, 61);
@@ -490,25 +493,41 @@ fn header_value(text: string, pre: string) -> string {
   return v;
 }
 
-fn parse_i32(s: string) -> i32 {
-  let mut neg = false;
+// the // exit: pin law (B2): [+-]?digits fitting i32 — anything
+// else is a VISIBLE runner refusal, never a silent 0 (a typo used
+// to pin exit 0 and green the case). Identical law + wording on
+// boot's side (testrun.c pin_exit).
+fn pin_i32(s: string) -> Result[i32, string] {
+  let n = len(s) as i32;
   let mut at = 0;
-  if len(s) as i32 > 0 && (s[0] == 45 || s[0] == 43) {
-    neg = s[0] == 45;
+  if n > 0 && (s[0] == 45 || s[0] == 43) {
     at = 1;
   }
-  let mut v: i32 = 0;
-  while at < len(s) as i32 {
+  if at >= n {
+    return Result.Err("malformed // exit: '" + s
+                      + "' — want [+-]?digits in i32 range");
+  }
+  let mut v: i64 = 0;
+  while at < n {
     if s[at] < 48 || s[at] > 57 {
-      return 0;
+      return Result.Err("malformed // exit: '" + s
+                        + "' — want [+-]?digits in i32 range");
     }
-    v = v * 10 + (s[at] as i32 - 48);
+    v = v * 10 + (s[at] as i64 - 48);
+    if v > 2147483648 {
+      return Result.Err("malformed // exit: '" + s
+                        + "' — want [+-]?digits in i32 range");
+    }
     at = at + 1;
   }
-  if neg {
-    return -v;
+  if s[0] == 45 {
+    v = -v;
   }
-  return v;
+  if v > 2147483647 || v < -2147483648 {
+    return Result.Err("malformed // exit: '" + s
+                      + "' — want [+-]?digits in i32 range");
+  }
+  return Result.Ok(v as i32);
 }
 
 fn starts_with(s: string, pre: string) -> bool {

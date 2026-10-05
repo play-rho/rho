@@ -40,7 +40,14 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "154/154 passed" /tmp/gate-tests.log || fail "expected 154/154"
+# the count is discovered from the report's own last line (the
+# production-plan §9 edit: a hardcoded total forced a gate edit
+# per added suite file) — N/M with N == M > 0
+last=$(tail -1 /tmp/gate-tests.log)
+n=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/\1/p')
+m=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/\2/p')
+[ -n "$n" ] && [ "$n" = "$m" ] && [ "$n" -gt 0 ] \
+    || fail "expected all suites green, got: $last"
 
 # ---- 2b: the self compiler's white-box blocks (H1.1+) ---------------------------------
 # the ported battery lives in the facade; legs 4/5 only COMPILE the

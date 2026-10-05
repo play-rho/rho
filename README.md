@@ -21,9 +21,14 @@ darwin/aarch64, linux/arm64, and linux/amd64. Later, the package
 manager `rho-pkg` lands, then the LSP and editor/site plugins, and
 then native backends join as std-library components.
 
-**Status: pre-0.1.0.** The plan — and the phased roadmap that binds
-every implementation decision — lives in [TODO.md](TODO.md). The
-language law lives in `spec/`.
+**Status: 0.2.0 released.** The self-hosting ring is closed (the
+compiler rewritten in rho, compiled by boot; mirror → child →
+grandchild byte-identical) and `rho-boot` ships prebuilt for
+darwin/aarch64, linux/arm64, and linux/amd64. The 0.2.x line is the
+production plan — [docs/production-plan.md](docs/production-plan.md)
+(additive only) — with the phased roadmap that binds every
+implementation decision in [TODO.md](TODO.md). The language law
+lives in `spec/`.
 
 ## Layout
 

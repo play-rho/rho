@@ -58,6 +58,7 @@ typedef struct {
     char **expects;      // // expect: substrings (must-fail fixture)
     usize nexpect;
     long exit_code;      // // exit: (default 0)
+    char *bad;           // malformed header pin (B2): fail visibly
     bool is_block;
     // block cases: the parent's loaded+checked graph, inherited
     // through fork (NULL = this case loads and checks itself)
@@ -125,6 +126,32 @@ static void first_diag_line(const char *sink, char *out, usize cap) {
 // `// set:`, `// expect:`, `// err:`; one optional space after the
 // colon is stripped (so `// out:` alone pins an empty line).
 
+// the // exit: pin law (B2): [+-]?digits fitting i32 — anything
+// else is a VISIBLE refusal, never a silent 0. Same law + wording
+// as the self runner's pin_i32. Returns NULL + *out on success,
+// the refusal message otherwise.
+static char *pin_exit(const char *body, usize blen, long *out) {
+    usize at = 0;
+    if (blen > 0 && (body[0] == '-' || body[0] == '+')) at = 1;
+    if (at >= blen) goto bad;
+    long long v = 0;
+    for (usize i = at; i < blen; i++) {
+        if (body[i] < '0' || body[i] > '9') goto bad;
+        v = v * 10 + (body[i] - '0');
+        if (v > 2147483648LL) goto bad;
+    }
+    if (body[0] == '-') v = -v;
+    if (v > 2147483647LL || v < -2147483648LL) goto bad;
+    *out = (long)v;
+    return NULL;
+bad:;
+    char *msg = malloc(22 + blen + 36);
+    snprintf(msg, 22 + blen + 36,
+             "malformed // exit: '%.*s' — want [+-]?digits in i32 range",
+             (int)blen, body);
+    return msg;
+}
+
 static void parse_headers(const char *src, TCase *tc) {
     const char *p = src;
     while (*p) {
@@ -155,7 +182,13 @@ static void parse_headers(const char *src, TCase *tc) {
                 // tolerate a trailing \r (normalized sources are \n)
                 while (blen > 0 && body[blen - 1] == '\r') blen--;
                 if (tags[t].which == 'x') {
-                    tc->exit_code = strtol(body, NULL, 10);
+                    long v = 0;
+                    char *pin = pin_exit(body, blen, &v);
+                    if (pin) {
+                        if (!tc->bad) tc->bad = pin;
+                    } else {
+                        tc->exit_code = v;
+                    }
                 } else if (tags[t].which == 's') {
                     const char *eq = memchr(body, '=', blen);
                     if (eq) {
@@ -464,6 +497,10 @@ static void run_case_child(const TCase *tc, int vfd) {
 
     // file cases: compile, run, judge exit + goldens
     {
+        if (tc->bad) {
+            verdict_write(vfd, false, tc->bad);
+            _exit(1);
+        }
         WModule *m = compile_case(tc->path, tc->sets, tc->nsets, sink);
         if (!m) {
             char why[REASON_CAP];

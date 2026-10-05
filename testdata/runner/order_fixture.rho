@@ -1,0 +1,18 @@
+// order fixture (W.R1/B1): blocks declared in deliberately mixed
+// name order — the report must list them name-sorted, and a test
+// must assert the ORDER (the sort bug survived because nothing did)
+fn add(a: i32, b: i32) -> i32 {
+  return a + b;
+}
+test "z_mmm comes last" {
+  assert(add(2, 3) == 5);
+}
+test "a_aaa comes first" {
+  assert(add(0, 0) == 0);
+}
+test "m_mid slots between" {
+  assert(add(1, 1) == 2);
+}
+test "a_bbb rides after a_aaa" {
+  assert(add(1, 2) == 3);
+}

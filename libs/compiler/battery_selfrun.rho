@@ -77,6 +77,7 @@ use check.Sem;
 use check.TypeSym;
 use std.collections.Vec;
 use battery_stmt.str_contains;
+use battery_stmt.str_index;
 use battery_ir.lower_src_fn;
 use battery_ir.lower_pass;
 
@@ -1068,6 +1069,47 @@ test "the self runner: blocks, file tests, must-fail, one report" {
       // compiler, fields read without importing the name)
       assert(str_contains(r.text, "ok   file:tests/modsys/payload_field_test.rho"));
       assert(str_contains(r.text, "6/7 passed"));
+    },
+  }
+}
+
+test "the self runner: the report lists rows name-SORTED (B1 pin)" {
+  // the collection law's other half: not just membership but ORDER.
+  // The old insertion sort displaced one slot short, so a row landed
+  // after the first display name it beat — nothing asserted order,
+  // which is why the bug survived. Positions must strictly ascend.
+  let mut paths = make([]string, 1, "");
+  paths[0] = "testdata/runner/order_fixture.rho";
+  match runner.run_paths(paths, "") {
+    Result.Err(e) => { panic("order: " + e); },
+    Result.Ok(r) => {
+      assert(r.total == 4);
+      assert(r.passed == 4);
+      let p1 = str_index(r.text, "block:testdata/runner/order_fixture.rho:a_aaa comes first");
+      let p2 = str_index(r.text, "block:testdata/runner/order_fixture.rho:a_bbb rides after a_aaa");
+      let p3 = str_index(r.text, "block:testdata/runner/order_fixture.rho:m_mid slots between");
+      let p4 = str_index(r.text, "block:testdata/runner/order_fixture.rho:z_mmm comes last");
+      assert(p1 >= 0 && p2 >= 0 && p3 >= 0 && p4 >= 0);
+      assert(p1 < p2);
+      assert(p2 < p3);
+      assert(p3 < p4);
+      assert(str_contains(r.text, "4/4 passed"));
+    },
+  }
+}
+
+test "the self runner: a malformed // exit: pin refuses visibly (B2)" {
+  // the typo'd header used to pin exit 0 silently and green the
+  // case; the law (identical on boot) is a visible refusal
+  let mut paths = make([]string, 1, "");
+  paths[0] = "testdata/runner/exit_typo_test.rho";
+  match runner.run_paths(paths, "") {
+    Result.Err(e) => { panic("b2: " + e); },
+    Result.Ok(r) => {
+      assert(r.total == 1);
+      assert(r.passed == 0);
+      assert(str_contains(r.text,
+        "FAIL file:testdata/runner/exit_typo_test.rho: malformed // exit: '1O1'"));
     },
   }
 }

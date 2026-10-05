@@ -1,0 +1,12 @@
+// spec: prelude — eprintf is printf's stderr twin (F1.5 family,
+// post-0.1.0 addition; this row + the freeze-audit entry are its
+// first coverage — B3). stderr pins through // err:, stdout stays
+// empty, the exit is main's.
+// err: e: 42 str hello
+// err: e-f64 3.5
+// exit: 0
+fn main() -> i32 {
+  eprintf("e: {} str {}\n", 42, "hello");
+  eprintf("e-f64 {}\n", 3.5);
+  return 0;
+}

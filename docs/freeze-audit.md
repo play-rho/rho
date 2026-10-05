@@ -4,8 +4,10 @@ Written at the freeze: a section-by-section pass of the four law
 documents against the implementation. Every rule either **lands**
 (names its holding suite/corpus case) or is **listed as 0.2.0
 self-host work** — nothing is silently deferred. The gate
-(`tools/gate.sh`) holds all of it: 1511 selftest checks, 96/96
-suite file tests, wasm-validate over every emitted binary, a
+(`tools/gate.sh`) holds all of it: 1854 selftest checks, the suite
+files all green (the count is discovered from the report's own
+N/M line, never hardcoded — production-plan §9 leg 2 edit),
+wasm-validate over every emitted binary, a
 wasmtime corpus run, the determinism canary, the §11 conformance
 map with no empty rows.
 
@@ -157,7 +159,10 @@ bullet below reflects it.
   `as`, the float text law of B6.3 over every text kind).
 - §5 strings: **lands** (strops/*, corpus/013/041/042 — byte
   semantics, pooled literals, concat with the amortized append,
-  fresh owning slices).
+  fresh owning slices; `eprintf` — added after the 0.1.0 tag, see
+  the post-tag section — now carries its own coverage row:
+  lang/eprintf pins stderr goldens through `// err:` with stdout
+  empty and the exit main's, B3).
 - §6 build parameters: **lands** (params/*, corpus/072 — the
   four-type face, range checks, dead-branch pruning, exit 2
   refusals in clitest).
@@ -191,3 +196,14 @@ bullet below reflects it.
 5. Worth considering: explicit type args on enum ctors in
   expression position (today inference-only; the grammar never
    promised it).
+
+## Post-tag prelude additions (recorded; each carries coverage)
+
+- `eprintf` (printf's stderr twin, F1.5 family): added to boot's
+  prelude AFTER the v0.1.0 tag without an audit entry — the gap
+  was production-plan B3. The self side already matched (the
+  selfcli driver prints through it). Spec law: spec.md §5's
+  printf/eprintf/format row (literal format string, counted
+  placeholders). Coverage: tests/lang/eprintf_test.rho (stderr
+  goldens, empty stdout, main's exit); the audit's §5 row above
+  now names it.

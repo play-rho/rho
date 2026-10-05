@@ -354,10 +354,16 @@ test "the B2.2 error battery is named" {
 // run the white-box battery from there (the gate does).
 
 pub fn str_contains(hay: string, needle: string) -> bool {
+  return str_index(hay, needle) >= 0;
+}
+
+// first occurrence of needle in hay, -1 when absent (B1's order pin
+// needs positions, not just membership)
+pub fn str_index(hay: string, needle: string) -> i32 {
   let n = len(hay) as i32;
   let m = len(needle) as i32;
   if m == 0 {
-    return true;
+    return 0;
   }
   let mut i = 0;
   while i + m <= n {
@@ -370,11 +376,11 @@ pub fn str_contains(hay: string, needle: string) -> bool {
       j = j + 1;
     }
     if same {
-      return true;
+      return i;
     }
     i = i + 1;
   }
-  return false;
+  return -1;
 }
 
 test "normalize rewrites CRLF and validates UTF-8" {

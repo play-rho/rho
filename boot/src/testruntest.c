@@ -121,6 +121,40 @@ static void file_exit_pinned(void) {
          "expected the exit mismatch: %s", out2);
 }
 
+static void file_exit_malformed_refuses(void) {
+    // B2: a malformed // exit: pin is a VISIBLE refusal, never a
+    // silent 0 — the typo'd header used to green the case
+    const char *d = fixture("exit_typo_test.rho",
+        "// exit: 1O1\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "malformed // exit: '1O1'") != NULL,
+         "expected the malformed refusal: %s", out);
+
+    // out-of-i32-range pins refuse too (strtol clamped; the self
+    // side wrapped — a real parity break behind the same law)
+    const char *d2 = fixture("exit_big_test.rho",
+        "// exit: 9999999999\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out2[256];
+    code = run_test(d2, NULL, out2, sizeof out2);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out2, "malformed // exit: '9999999999'") != NULL,
+         "expected the range refusal: %s", out2);
+
+    // the i32 edges stay legal: -2147483648 and 2147483647
+    const char *d3 = fixture("exit_min_test.rho",
+        "// exit: -2147483648\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out3[256];
+    code = run_test(d3, NULL, out3, sizeof out3);
+    t_eq_i64(code, 1);   // exit 0 != the pin, but the header parsed
+    t_ok(strstr(out3, "exit 0 want -2147483648") != NULL,
+         "expected the edge to parse: %s", out3);
+}
+
 static void file_err_golden(void) {
     // the panic line pins stderr; exit 101 pins the code
     const char *d = fixture("panic_test.rho",
@@ -484,13 +518,24 @@ static void entry_wasm_validates(void) {
 // params, strops, multiline, diag, robust) green under the verb;
 // every PARSEABLE fixture fmt-fixpoint-clean (the verb enforces
 // the fixpoint; malformed diag sources cannot round-trip fmt);
-// the §11 conformance map carries no empty rows.
+// the §11 conformance map carries no empty rows. The count is
+// DISCOVERED from the report's own total (production-plan §9 leg
+// 2 edit: a hardcoded total forced a gate edit per added file).
 static void suites_green_fmt_clean_map_full(void) {
     static char out[16384];
     int code = run_test("tests", NULL, out, sizeof out);
     t_eq_i64((i64)code, 0);
-    t_ok(strstr(out, "154/154 passed") != NULL,
-         "the suites must be 154/154: %.200s", out);
+    // the report's own last NON-EMPTY line is "N/M passed":
+    // N == M > 0 (a trailing newline must not read as an empty one)
+    char *last = out;
+    for (char *p = out; *p; p++)
+        if (*p == '\n' && p[1] && p[1] != '\n') last = p + 1;
+    char *endp = NULL;
+    long n = strtol(last, &endp, 10);
+    long m = (endp && *endp == '/') ? strtol(endp + 1, NULL, 10) : -1;
+    t_ok(n > 0 && n == m,
+         "the suites must be failure-free (got %ld/%ld): %.200s", n, m,
+         last);
 
     static char cmd[768];
     snprintf(cmd, sizeof cmd,
@@ -513,6 +558,7 @@ static Test tests[] = {
     { "file pass with out/set", file_pass },
     { "file golden byte-exact", file_golden_byte_exact },
     { "file exit pinned", file_exit_pinned },
+    { "file exit malformed refuses (B2)", file_exit_malformed_refuses },
     { "file err golden (panic)", file_err_golden },
     { "file compile fail reports diag", file_compile_fail_reports_diag },
     { "expect fixture passes", expect_ok },
