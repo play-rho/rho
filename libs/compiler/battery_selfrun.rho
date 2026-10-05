@@ -1042,6 +1042,52 @@ test "the symbol policy: lib artifacts name pub fns, -g names all, cli none" {
     },
   }
 }
+fn split_lines_t1(txt: string) -> Vec[string] {
+  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut at = 0;
+  let mut start = 0;
+  while at <= len(txt) as i32 {
+    if at == len(txt) as i32 || txt[at] == 10 {
+      out.push(txt[start..at]);
+      start = at + 1;
+    }
+    at = at + 1;
+  }
+  return out;
+}
+
+test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
+  // production-plan §5.5: [T: Eq] bounds dispatch statically. The
+  // fixture's generic fn calls a == b through the bound on a struct
+  // with its own Eq impl; the instance's call is a plain numeric
+  // `call`, and any call_indirect in the module sits inside a
+  // KERNEL fn (k.release/k.eq/k.hash — the §9 walker channels).
+  match driver.build_full("testdata/static_dispatch.rho", true) {
+    Result.Err(e) => { panic("t1 build: " + e); },
+    Result.Ok(b) => {
+      let w = emit_wat(b.m);
+      assert(str_contains(w, "(func $"));
+      // every indirect belongs to a kernel fn: walk fn headers and
+      // their bodies; a non-kernel fn holding a call_indirect fails
+      let lines = split_lines_t1(w);
+      let mut in_kernel = false;
+      let mut i = 0;
+      while i < lines.len() {
+        let ln = lines.get(i).get();
+        if str_contains(ln, "(func $") {
+          in_kernel = str_contains(ln, "k.");
+        }
+        if !in_kernel && str_contains(ln, "call_indirect") {
+          panic("a non-kernel fn dispatches indirectly: " + ln);
+        }
+        i = i + 1;
+      }
+      // and the direct numeric call form is present
+      assert(str_contains(w, "call "));
+    },
+  }
+}
+
 test "the symbol policy: a bare fn name replaces the mangled one" {
   match driver.build_full("testdata/sym/lib.rho", false) {
     Result.Err(e) => { panic("lib build: " + e); },

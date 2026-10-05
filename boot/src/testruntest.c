@@ -121,6 +121,34 @@ static void file_exit_pinned(void) {
          "expected the exit mismatch: %s", out2);
 }
 
+static void bound_call_is_direct(void) {
+    // T1 (production-plan §5.5): a [T: Eq] bound call emits a
+    // direct call; any call_indirect in the module belongs to a
+    // kernel fn (k.release/k.eq/k.hash — the §9 walker channels)
+    static char out[256];
+    (void)out;
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build testdata/static_dispatch.rho "
+             "-o /tmp/t1boot.wasm --emit-wat >/dev/null 2>&1");
+    (void)system(cmd);
+    FILE *f = fopen("/tmp/t1boot.wasm.wat", "r");
+    t_ok(f != NULL, "the wat must exist");
+    if (!f) return;
+    char line[512];
+    bool in_kernel = false;
+    bool bad = false;
+    bool saw_direct = false;
+    while (fgets(line, sizeof line, f)) {
+        if (strstr(line, "(func $")) in_kernel = strstr(line, "k.") != NULL;
+        if (!in_kernel && strstr(line, "call_indirect")) bad = true;
+        if (!in_kernel && strstr(line, "call ")) saw_direct = true;
+    }
+    fclose(f);
+    t_ok(!bad, "a non-kernel fn dispatches indirectly");
+    t_ok(saw_direct, "the direct call form is present");
+}
+
 static void file_exit_malformed_refuses(void) {
     // B2: a malformed // exit: pin is a VISIBLE refusal, never a
     // silent 0 — the typo'd header used to green the case
@@ -559,6 +587,7 @@ static Test tests[] = {
     { "file golden byte-exact", file_golden_byte_exact },
     { "file exit pinned", file_exit_pinned },
     { "file exit malformed refuses (B2)", file_exit_malformed_refuses },
+    { "bound call is direct (T1)", bound_call_is_direct },
     { "file err golden (panic)", file_err_golden },
     { "file compile fail reports diag", file_compile_fail_reports_diag },
     { "expect fixture passes", expect_ok },
