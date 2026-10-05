@@ -1551,6 +1551,126 @@ Two 0.2.0 laws up front:
       Ring: self build → native hello → ring child rebuilds corpus,
       as a time-capped CI step.
 
+## Phase W — the production line (0.2.1; docs/production-plan.md is the law; after Phase H exit — status merged into this file 2026-10-06)
+
+The plan's own §2.1 table is the scope; this section is its TODO
+mirror. Every item below lands on **both compilers** unless the
+plan's §0.4 says otherwise (A4 optimizations may go self-side
+first). The additive law (plan §0) governs everything.
+
+### W.0 — hygiene and docs rows (plan §1.3, §12)
+
+- [x] **W.R1** Fix B1–B4 with their pins. [landed cf75fa1: B1
+      run_paths' insertion-sort off-by-one + the new
+      order-asserting fixture; B2 the strict `// exit:` pin law on
+      both runners (strtol clamped, i32 wrapped — now identical
+      refusals); B3 eprintf coverage + the freeze-audit post-tag
+      section; B4 README 0.2.0 + audit counts. Also the §9 leg-2
+      edit: suite counts discovered, not hardcoded]
+- [x] **spec rows that rode the language waves** — syntax.md §5
+      `for` + §7 arm_stmt + §2 block comments (W.R6/R7/R8);
+      syntax.md §4.3 two-segment extern + target-neutral law
+      (W.R10); type-system.md §12 `?` same-channel + ok_or law
+      (W.R9); freeze-audit rows per landing (ok_or, eprintf,
+      formatting.md); spec/formatting.md itself (8d61cd7).
+- [ ] **W.SPEC** The remaining plan-§12 law text: spec.md §10 the
+      0.2.x additive clause (three promises + landing rule);
+      spec.md §8 the environmental-nondeterminism law (the
+      `--set`/`seed_from_os` entrances); spec.md §9 the kernel-
+      growth arguments for ok_or, the intrinsics split, the
+      clock/random anchors; spec.md §7 exported-symbols-never-
+      minified. Each lands with the wave that needs it, not before.
+
+### W.1 — the 0.2.1 release scope (plan §2.1)
+
+- [x] **W.R2** `fmt` short-block single-line law — landed 4756244
+      (with defect 85, the tree re-fmt'd), **then withdrawn by
+      R14** (8d61cd7): the 60-column fold is superseded, not
+      extended. Recorded for history; the live law is R14.
+- [x] **W.R6** `for i in a..b` / `for x in slice`, labels, both
+      compilers; checker desugars to the handwritten index loop;
+      leg 2f (for vs while byte-identical) proven. [landed 47b51b7]
+- [x] **W.R7** Statements in match arms (`=> return e,` — the
+      comma is the terminator, no `;`), both compilers, all fmt
+      shapes. [landed 5770026]
+- [x] **W.R8** Nested block comments wired to the comment side
+      table, both lexers. [landed 5770026]
+- [x] **W.R9** `Option.ok_or`/`ok_or_else` (E = string first cut —
+      method-level type parameters do not exist; generic-E rides
+      the 0.2.3 method-gparams wave, flagged in freeze-audit).
+      [landed 5770026]
+- [x] **W.T1** Static-dispatch law pinned on both sides (no
+      non-kernel fn holds a `call_indirect`). [landed 84ebf23]
+- [x] **W.R12** `std.time` — clock anchor + fake_clock_nanos pin +
+      pure-integer Hinnant calendar + RFC3339 UTC format/parse;
+      M11 byte-identical across compilers. [landed 1b76e42]
+- [x] **W.R13** `std.rand` — SplitMix64 pinned byte for byte,
+      explicit seed, no ambient entropy (seed_from_os rides the
+      R10 anchor); M11. [landed 1b76e42]
+- [ ] **W.R10** Host FFI. DONE: two-segment `extern` as a real
+      wasm import (boot 5793677, self ad76640 — extern key through
+      the IR, base-relative kernel indices on both sides);
+      `--export` (repeatable, boot CLI; wasmtime --invoke
+      verified); `--no-entry` + `--initial-memory` (00fc594,
+      wasm-objdump-verified); deterministic interpreter host shims
+      (clock_time_get ts=1, random_get 0xA5); extern_ffi_test
+      green under both runners; syntax.md §4.3 grammar row.
+      REMAINING TAIL: (a) `--import-memory` / `--import-module` —
+      the writer surface, on BOTH sides (imported-memory module
+      shape + module-name override); (b) self-CLI `--export` — the
+      request protocol's FLAGS line; (c) the W.SPEC anchor rows
+      above that ride this wave.
+- [ ] **W.R11** `unsafe` + `intrinsics.core` +
+      `intrinsics.wasm` (plan §6.7): contextual `unsafe { … }`,
+      `ptr[T]` constructible only inside, the two intrinsic
+      namespaces; type-system §19 + spec.md §1.2 widening land in
+      the same wave; gate leg 5b covers the fixtures.
+- [ ] **W.R14** `fmt` layout law: braces always break, no width
+      budget, no exceptions (spec/formatting.md §3 — the law text
+      is in, 8d61cd7; the printers still fold). Both printers in
+      one wave, the tree mass re-fmt'd (1,120 control statements +
+      143 matches + 2,847 arm bodies reflow), fmttest/battery rows
+      re-pinned, idempotence + fixpoint re-proven, `// spec:
+      formatting §3` anchors.
+- [ ] **W.D7** Split (recorded 84ebf23, dependency-ordered):
+      the plan's two lints assumed a warning channel that does
+      not exist — boot diag is errors-only and self's Warn
+      severity has never had an emitter — and a refusing lint
+      would break the 0.2.0 floor. **D7a**: the warning channel
+      itself (both compilers, an emitter + a flag to mute).
+      **D7b**: `never` (contextual keyword) + the two lints
+      (`+=` on a `let`-not-`let mut`, bare variant names in
+      match arms where payloads exist) on that channel.
+      **D7c**: if D7a slips past 0.2.1, the lints never land and
+      `never` rides alone. NOTE: `never` here is the 0.1.0
+      surface's already-diverging expression set — the plan row
+      is the *keyword spelling*; verify against type-system §17
+      before implementing (the divergence set is closed and
+      panic-only; if `never` adds nothing over the closed set,
+      record that and close D7b's keyword half as spec-complete
+      rather than adding a dead keyword).
+- [ ] **W.R3** Escape analysis / frame-slot allocation (A4, M9:
+      0 heap allocations for a non-escaping aggregate). Self-side
+      first, floor as judge, then synchronize boot (plan §10).
+- [ ] **W.R4** On-demand emission extended to user-type walkers
+      (T2 folded in; M4: f64 family < 2% of a float-free module;
+      canary re-pinned same commit).
+- [ ] **W.R5** Bounds-check elimination on checker-proven cases
+      (A4, M3; unproven ⇒ check stays; dedicated fuzz row).
+
+### W.2 — registered, later releases (not 0.2.1; mirrors plan §2.2–§2.4)
+
+- [ ] **W.next (0.2.2)** std productivity wave (Vec/Map API +
+      private fields, ByteBuf, sort/binary_search/parse/to_text,
+      fold/map/filter, std.fs/process/encoding/hash, std.wasi
+      completion) — plan §2.2 governs.
+- [ ] **W.next (0.2.3)** the big three: fixed ABI (§3, D29–D34),
+      threads + capability gating (§4), traits/resources/Drop/
+      Default/marker traits/derive (§5), `become` + Iterator,
+      intrinsics.v128/native — plan §2.3 governs.
+- [ ] **W.register (0.3.0)** the 0.3.0 register stays recorded,
+      never scheduled (plan §2.4).
+
 ---
 
 ## Status log
