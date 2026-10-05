@@ -1660,15 +1660,19 @@ Two 0.2.0 laws up front:
 ### 2026-10-05 (session 5, continued — DEFECT 79 FILED: chain reads
 ### mis-address; the const-string tail closed; the staged splits land)
 
-- DEFECT 79 (open, deterministic 15-line repro /tmp/d78m/chain3.rho,
-  fails IDENTICALLY under boot and the mirror — a shared front-end
-  defect): a read through a long access chain
-  (`v.get(0).get().buf.items()[0]`) computes a different address
-  than a bound local from the same chain — `it = <chain>; it[0] =
-  77` stores and reads back 77, but re-evaluating the chain reads
-  the ORIGINAL 1 ("direct 77 reread 1"). The store path is right;
-  the CHAIN RE-EVALUATION mis-addresses (a temp/clone per eval?).
-  Workaround for now: bind chains to locals before storing.
+- DEFECT 79 (open, REFINED to a 6-line repro /tmp/d78m/c79c.rho,
+  fails IDENTICALLY under boot and the mirror — a shared emitter
+  defect): BINDING a multi-value call result yields a wild pair —
+  `let mut it = inner.items(); it[0] = 77;` WRITES WILD MEMORY
+  (the bound slice's ptr differs from every later evaluation of
+  the same call: 65752 vs 65928 observed; reads through the chain
+  are always right, the BOUND local is wrong). Suspects: the
+  dispatch-loop CFG's multi-value return wiring (block params /
+  result parking) — the same family as the child's emptied
+  <prelude>.eprintf shell. Stores through bound multi-value
+  results silently corrupt arbitrary heap — until fixed, the
+  workaround is indexing through the chain directly or copying
+  cells one by one.
 - The defect-78 const-string tail CLOSED the same day: a top-level
   `const` string read returned a bare StrV immediate and every row
   reader called row_base_of (whose non-Reg arm = reg 0, a LEGAL
