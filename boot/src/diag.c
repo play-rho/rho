@@ -1,4 +1,8 @@
 // diag.c — diagnostics rendering and state.
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "diag.h"
 

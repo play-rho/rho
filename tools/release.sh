@@ -54,7 +54,27 @@ cross() {   # <cc> <out>
 }
 
 cross aarch64-linux-musl-cc "rho-boot-$VER-linux-arm64"
-cross x86_64-linux-musl-cc "rho-boot-$VER-linux-amd64"
+
+# the x86_64 musl cross on this host never finished installing
+# (musl-cross-make died mid-install — empty bin/); the amd64
+# artifact builds INSIDE alpine (its native musl gcc) under qemu,
+# one make for the whole tree
+if command -v docker >/dev/null 2>&1; then
+    echo "== artifact: rho-boot-$VER-linux-amd64 (docker alpine musl)"
+    cap 3000 docker run --rm --platform linux/amd64 \
+        -v "$ROOT":/w -w /w docker.m.daocloud.io/library/alpine:3.20 sh -c \
+        'sed -i "s|dl-cdn.alpinelinux.org|mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories && apk add --no-cache build-base >/dev/null 2>&1 \
+         && make clean >/dev/null \
+         && make CC=cc \
+            CFLAGS="-std=c11 -O2 -Wall -Wextra -Werror -static" \
+            build/rho' \
+        || fail "dockerized amd64 build"
+    cp build/rho "$DIST/rho-boot-$VER-linux-amd64" || fail "amd64 copy"
+    cap 600 make clean >/dev/null || fail "clean after amd64"
+    cap 600 make >/dev/null || fail "native rebuild"
+else
+    echo "WARNING: docker absent — SKIPPING rho-boot-$VER-linux-amd64 (the release is incomplete)"
+fi
 
 echo "== artifact: rho-$VER.wasm (the self-hosted compiler, boot-built)"
 cap 600 ./build/rho build libs/compiler/zz_selfcli.rho -g \
@@ -74,22 +94,29 @@ for bin in "$DIST"/rho-boot-*; do
     [ -x "$bin" ] || continue
     case "$bin" in
     *linux*)
-        # linux binaries cannot execute here; docker carries the full
-        # selftest + the canary byte-compare on each linux platform
-        # (arm64 native, amd64 under qemu — both capped)
+        # linux binaries cannot execute here; docker carries the
+        # hello smoke + FULL suites + the canary byte-compare on
+        # each linux platform (arm64 native, amd64 under qemu —
+        # both capped; the staging carries std/ + tests/ so the
+        # suites resolve their use graphs; --selftest is a
+        # dev-tree surface — perl/python3/wasmtime legs — and is
+        # NOT part of the shipped-binary verification)
         if command -v docker >/dev/null 2>&1; then
             arch=amd64
-            case "$bin" in *arm64*) arch=arm64 ;; esac
+            cap2=1800
+            case "$bin" in *arm64*) arch=arm64; cap2=3600 ;; esac
             sc=$(mktemp -d) || fail "mktemp"
             cp "$bin" "$sc/rho-boot" || fail "stage $bin"
-            cp tests/canary/seed.rho tests/canary/seed.wasm "$sc/" || fail "stage canary"
-            echo "== docker linux/$arch: full selftest + canary ($bin)"
-            cap 1800 docker run --rm --platform "linux/$arch" \
-                -v "$sc":/w alpine:3.20 sh -c \
-                'cd /w && ./rho-boot --selftest >/dev/null \
-                 && ./rho-boot build seed.rho -o mine.wasm \
-                 && cmp mine.wasm seed.wasm \
-                 && echo "linux/'"$arch"': selftest + canary OK"' \
+            cp -R tests std "$sc/" || fail "stage tests+std"
+            echo "== docker linux/$arch: hello smoke + suites + canary ($bin)"
+            cap "$cap2" docker run --rm --platform "linux/$arch" \
+                -v "$sc":/w docker.m.daocloud.io/library/alpine:3.20 sh -c \
+                'cd /w && ./rho-boot run tests/corpus/001_hello_test.rho || exit 1
+                 ./rho-boot test tests >/tmp/s.log 2>&1 || { tail -3 /tmp/s.log; exit 1; }
+                 grep -q "154/154 passed" /tmp/s.log || { tail -3 /tmp/s.log; exit 1; }
+                 ./rho-boot build tests/canary/seed.rho -o mine.wasm \
+                 && cmp mine.wasm tests/canary/seed.wasm \
+                 && echo "linux/'"$arch"': suites + canary OK"' \
                 || { rm -rf "$sc"; fail "linux/$arch verification failed"; }
             rm -rf "$sc"
         else

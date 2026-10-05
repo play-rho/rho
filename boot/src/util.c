@@ -1,4 +1,8 @@
 // util.c — arena, dynamic arrays, interning, string->pointer map.
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "rho.h"
 

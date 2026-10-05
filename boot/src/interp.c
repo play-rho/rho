@@ -6,9 +6,13 @@
 // cap's trip is the defined `panic: stack overflow`. Instruction
 // fuel caps total work (time-capped tests).
 
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <inttypes.h>
 #include "wasm.h"
 #include "diag.h"
 
@@ -56,7 +60,7 @@ static i64 rd_leb_s(Rd *r) {
         v |= (i64)(byte & 0x7F) << (shift & 63);
         shift += 7;
         if (!(byte & 0x80)) {
-            if (shift < 64 && (byte & 0x40)) v |= -1LL << shift;
+            if (shift < 64 && (byte & 0x40)) v |= (i64)(~0ULL << shift);
             return v;
         }
         if (shift > 70) { r->bad = true; return 0; }
@@ -309,8 +313,8 @@ WModule *wasm_load(const u8 *bytes, usize len) {
         u64 size = rd_leb_u(&r);
         usize end = r.p + size;
         if (getenv("RHO_TRACE_LOAD"))
-            fprintf(stderr, "[load] section %u size=%llu\n", id,
-                    (unsigned long long)size);
+            fprintf(stderr, "[load] section %u size=%" PRIu64 "\n", id,
+                    (u64)size);
         switch (id) {
         case 1: {   // types
             u64 count = rd_leb_u(&r);
@@ -761,7 +765,7 @@ static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
             ssize_t n = write((int)fd, x->mem + ptr, len);
             if (n < 0) {
                 if (getenv("RHO_TRACE_HOST"))
-                    fprintf(stderr, "[host] write(%llu) failed: %s\n",
+                    fprintf(stderr, "[host] write(%" PRIu64 ") failed: %s\n",
                             fd, strerror(errno));
                 return 8;
             }
@@ -796,7 +800,7 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
                         u64 *result, bool *has_result) {
     WImport *imp = &x->m->imports[imp_idx];
     if (getenv("RHO_TRACE_HOST")) {
-        fprintf(stderr, "[host] %s.%s(%llu, %llu, %llu, %llu)\n",
+        fprintf(stderr, "[host] %s.%s(%" PRIu64 ", %" PRIu64 ", %" PRIu64 ", %" PRIu64 ")\n",
                 imp->module, imp->name,
                 nargs > 0 ? args[0] : 0, nargs > 1 ? args[1] : 0,
                 nargs > 2 ? args[2] : 0, nargs > 3 ? args[3] : 0);
@@ -927,9 +931,9 @@ static bool step(Exe *x) {
     WInstr *in = &f->code[f->pc++];
     if (trace_on < 0) trace_on = getenv("RHO_TRACE_WASM") ? 1 : 0;
     if (trace_on && x->vs.top < 900)
-        fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%llu top=%zu labels=%u\n",
+        fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%" PRIu64 " top=%zu labels=%u\n",
                 f->func, f->pc - 1, (int)in->op,
-                (unsigned long long)in->imm, x->vs.top, f->nlabels);
+                (u64)in->imm, x->vs.top, f->nlabels);
     if (--x->fuel == 0) {
         trap(x, "instruction budget exhausted");
         return false;
@@ -1080,17 +1084,17 @@ static bool step(Exe *x) {
     }
     case OP_LOCAL_GET:
         if (trace_on > 0)
-            fprintf(stderr, "[lget] fn=%u idx=%llu =%llu\n", f->func,
-                    (unsigned long long)in->imm,
-                    (unsigned long long)f->locals[in->imm]);
+            fprintf(stderr, "[lget] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n", f->func,
+                    (u64)in->imm,
+                    (u64)f->locals[in->imm]);
         push(x, f->locals[in->imm]);
         return true;
     case OP_LOCAL_SET:
         f->locals[in->imm] = pop(x);
         if (trace_on > 0)
-            fprintf(stderr, "[lset] fn=%u idx=%llu =%llu\n", f->func,
-                    (unsigned long long)in->imm,
-                    (unsigned long long)f->locals[in->imm]);
+            fprintf(stderr, "[lset] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n", f->func,
+                    (u64)in->imm,
+                    (u64)f->locals[in->imm]);
         return true;
     case OP_LOCAL_TEE:
         f->locals[in->imm] = x->vs.vals[x->vs.top - 1];

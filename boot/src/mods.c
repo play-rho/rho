@@ -1,5 +1,9 @@
 // mods.c — module loading: two-base resolution, packages, privacy,
 // pub use, use closures, cycle detection.
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "mods.h"
 #include "diag.h"
@@ -42,7 +46,13 @@ const char *mods_std_dir(void) {
     char *slash = strrchr(buf, '/');
     if (!slash) return NULL;
     *slash = 0;
-    cached = arena_sprintf(g_ar, "%s/../std", buf);
+    // two legal layouts: the binary BESIDE std/ (the released
+    // artifact) and one level under it (the dev tree's build/)
+    if (is_dir(path_join(buf, "std"))) {
+        cached = arena_sprintf(g_ar, "%s/std", buf);
+    } else {
+        cached = arena_sprintf(g_ar, "%s/../std", buf);
+    }
     return cached;
 }
 

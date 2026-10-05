@@ -1,5 +1,9 @@
 // check.c — the checker core (B4.1): symbol tables, the prelude,
 // name resolution, method candidate sets.
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "check_i.h"
 

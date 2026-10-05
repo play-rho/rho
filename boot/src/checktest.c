@@ -30,7 +30,7 @@ static Sym *syms2(Sym a, Sym b) { Sym *v = NULL; APUSH(v, a); APUSH(v, b); retur
 
 static Ck *build_inner(const char *name, const char *main_src) {
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-%s", name);
-    char cmd[256];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("main.rho", main_src);
@@ -100,7 +100,7 @@ static void method_candidates_native(void) {
 static void method_candidates_extension_scoped(void) {
     // extension methods participate only through the use closure
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-ext");
-    char cmd[256];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("main.rho", "use ext;\nstruct S { a: u32 }\nfn main() { return; }\n");
@@ -130,7 +130,7 @@ static void method_candidates_extension_scoped(void) {
 static void resolution_ladder(void) {
     // module items resolve; root consts visible from other modules
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-ladder");
-    char cmd[256];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("main.rho", "use side;\nconst TOP: i32 = 7;\nfn main() { return; }\n");
@@ -601,7 +601,7 @@ static void operator_trait_laws(void) {
     T_CHECK(ck != NULL);   // the impl replaces the disabled default
     // the home-module law: an impl of Eq for another module's type
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-op-home");
-    char cmd[256];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("evil.rho",
@@ -686,7 +686,7 @@ static void folding_basics(void) {
 static void set_overrides(void) {
     // via the CLI surface: check with --set
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-setov");
-    char cmd[256];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("main.rho",

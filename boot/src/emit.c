@@ -11,6 +11,10 @@
 //     (loop/block/if frames counted the same way), so break/continue
 //     depths are exact
 //   - printf/eprintf desugar to fd_write over pooled literals
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "emit_i.h"
 #include "diag.h"
@@ -583,12 +587,12 @@ void emit_divmod(Em *em, Node *n, BinOp op, ValType lane) {
     // rhs == -1 -> mul -1 (div) / 0 (mod) — both branches set the
     // result local; the if itself is void
     e(em, OP_LOCAL_GET, s_rhs);
-    e(em, i64 ? OP_I64_CONST : OP_I32_CONST, (u64)(uintptr_t)(i64)-1 & (i64 ? ~0ULL : 0xFFFFFFFFULL));
+    e(em, i64 ? OP_I64_CONST : OP_I32_CONST, (u64)(uintptr_t)((i64)-1) & (i64 ? ~0ULL : 0xFFFFFFFFULL));
     e(em, i64 ? OP_I64_EQ : OP_I32_EQ, 0);
     ebtv(em, OP_IF);
     if (op == OP_DIV) {
         e(em, OP_LOCAL_GET, s_lhs);
-        e(em, i64 ? OP_I64_CONST : OP_I32_CONST, (u64)(uintptr_t)(i64)-1 & (i64 ? ~0ULL : 0xFFFFFFFFULL));
+        e(em, i64 ? OP_I64_CONST : OP_I32_CONST, (u64)(uintptr_t)((i64)-1) & (i64 ? ~0ULL : 0xFFFFFFFFULL));
         e(em, i64 ? OP_I64_MUL : OP_I32_MUL, 0);
         e(em, OP_LOCAL_SET, s_res);
     } else {

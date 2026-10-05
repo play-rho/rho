@@ -14,7 +14,7 @@ static char tree[128];
 // Build a fresh fixture tree; returns the entry path.
 static const char *mk(const char *name) {
     snprintf(tree, sizeof tree, "/tmp/rho-modtest-%s", name);
-    char cmd[256];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     if (system(cmd) != 0) return NULL;
     return tree;

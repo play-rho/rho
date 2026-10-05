@@ -1,4 +1,8 @@
 // utiltest.c — substrate unit tests (arena, arrays, interning, map).
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "selftest.h"
 

@@ -11,6 +11,10 @@
 // all integer widths, f32/f64, string; range-checked; refusal =
 // exit 2). Only the live branch of a comptime-known if is checked;
 // unreachable modules are pruned from the graph after the fold.
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "check_i.h"
 

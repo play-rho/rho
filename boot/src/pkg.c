@@ -9,9 +9,14 @@
 //   * every refusal is a named diagnostic; the CLI exits 2
 //   * a gate run never touches the network: only `install` fetches,
 //     and only git dependencies (path deps are local copies)
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "pkg.h"
 
+#include <stdlib.h>
 #include <dirent.h>
 #include <errno.h>
 #include <sys/stat.h>

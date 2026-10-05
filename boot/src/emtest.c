@@ -12,7 +12,7 @@ static int run_prog(const char *src, const char *extra_arg,
     static int seq;
     static char dir[64];
     snprintf(dir, sizeof dir, "/tmp/rho-emtest-%d", ++seq);
-    char cmd[128];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
     system(cmd);
     char path[128];
@@ -64,7 +64,7 @@ static int run_prog_err(const char *src, char *out_buf, usize out_cap,
     static int seq;
     static char dir[64];
     snprintf(dir, sizeof dir, "/tmp/rho-emtest-e%d", ++seq);
-    char cmd[128];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
     system(cmd);
     char path[128], pcap[128], full[384];
@@ -1238,7 +1238,7 @@ static void external_legs(void) {
         FILE *f = fopen(path, "w");
         fputs(progs[i], f);
         fclose(f);
-        char cmd[256];
+        char cmd[512];
         snprintf(cmd, sizeof cmd,
                  "./build/rho build %s -o %s 2>/dev/null", path, wasm);
         t_eq_i64((i64)system(cmd), 0);

@@ -1,3 +1,7 @@
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 // lsp.c — the language server (Phase E1.1): stdio JSON-RPC over the
 // compiler's own check layer.
 //
@@ -20,11 +24,11 @@
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE
 #else
-#define _POSIX_C_SOURCE 200809L
 #endif
 
 #include "lsp.h"
 
+#include <strings.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <time.h>

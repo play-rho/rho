@@ -16,7 +16,7 @@ static int seq;
 static const char *fixture(const char *name, const char *src) {
     static char dir[64];
     snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d-%d", (int)getpid(), ++seq);
-    char cmd[96];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
     (void)system(cmd);
     char path[160];
@@ -317,7 +317,7 @@ static void dir_pickup_rules(void) {
     // a plain program with neither matches nothing
     static char dir[64];
     snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d-%d", (int)getpid(), ++seq);
-    char cmd[128];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "mkdir -p %s/lang %s/deep", dir, dir);
     (void)system(cmd);
 
@@ -369,7 +369,7 @@ static void set_flag_refused_under_test(void) {
     // --set is not a test flag: the headers own the parameters
     static char dir[64], full[320];
     snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d-%d", (int)getpid(), ++seq);
-    char cmd[96];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
     (void)system(cmd);
     snprintf(full, sizeof full,
@@ -392,7 +392,7 @@ static void blocks_not_run_under_run(void) {
     // the verb: `rho run` runs main alone; the failing block sleeps
     static char dir[64], full[320];
     snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d-%d", (int)getpid(), ++seq);
-    char cmd[96];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "mkdir -p %s", dir);
     (void)system(cmd);
     char p[160];
@@ -451,7 +451,7 @@ static void entry_wasm_validates(void) {
     // binary (best-effort leg — the dev dep may be absent)
     static char dir[64], full[512];
     snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d-%d", (int)getpid(), ++seq);
-    char cmd[128];
+    char cmd[512];
     snprintf(cmd, sizeof cmd, "mkdir -p %s/wasm", dir);
     (void)system(cmd);
     char p[160];

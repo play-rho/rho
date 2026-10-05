@@ -1,5 +1,9 @@
 // pkgtest.c — Phase P white-box rows: manifest law, sha256 vectors,
 // install/lock round-trips, the refusal catalog, the vendor base.
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "pkg.h"
 #include "selftest.h"

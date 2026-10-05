@@ -16,6 +16,10 @@
 // process streams) under a hard wall-clock cap — the parent kills
 // the child on overrun. Collection is name-sorted; the trailing
 // [filter] word narrows by substring; zero matches exit 1 honestly.
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "driver.h"
 #include "diag.h"

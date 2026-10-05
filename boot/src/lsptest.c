@@ -1,10 +1,15 @@
 // lsptest.c — Phase E white-box rows: the JSON law, framing, and the
 // end-to-end session (through tools/lsp_e2e.py).
+#if !defined(__APPLE__)
+#define _DEFAULT_SOURCE
+#endif
+
 
 #include "lsp.h"
 #include "selftest.h"
 
 #include <unistd.h>
+#include <stdlib.h>
 
 static void json_law(void) {
     // parse -> serialize round-trips (objects keep insertion order)
@@ -68,7 +73,7 @@ static void session_e2e(void) {
     }
     char fix[] = "/tmp/rho-lsptest-fix-XXXXXX";
     t_ok(mkdtemp(fix) != NULL, "mkdtemp");
-    char cmd[8192];
+    char cmd[16384];
     snprintf(cmd, sizeof cmd,
              "perl -e 'alarm 60; exec @ARGV' python3 %s/tools/lsp_e2e.py "
              "%s/build/rho %s > /tmp/rho-lsptest-e2e.log 2>&1",
