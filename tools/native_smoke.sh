@@ -1,0 +1,59 @@
+#!/bin/sh
+# tools/native_smoke.sh — Phase N slice-2 end-to-end proof: the ELF64
+# writer's demo executables (exit(42)) actually run. Legs:
+#   1. build both images through the self-hosted ELF writer (byte
+#      lines through zz_native_demo.rho, assembled by awk);
+#   2. exec each under docker alpine linux (amd64 via qemu, arm64
+#      native on this host) and require exit code 42.
+# Docker must have the alpine image cached (the daocloud mirror law);
+# a missing docker is a SKIP (shell legs degrade like the ring), a
+# wrong exit code is a FAIL.
+set -u
+cd "$(dirname "$0")/.."
+
+cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+say()  { printf '%s\n' "$*"; }
+fail() { say "native_smoke: FAIL: $*"; exit 1; }
+
+TMP=$(mktemp -d /tmp/native_smoke.XXXXXX)
+trap 'rm -rf "$TMP"' EXIT
+
+# ---- leg 1: the writer ------------------------------------------------------
+cap 55 ./build/rho run libs/compiler/zz_native_demo.rho > "$TMP/bytes.txt" 2>"$TMP/err.txt" \
+    || fail "the demo driver did not run: $(tail -1 "$TMP/err.txt")"
+
+for isa in amd64 arm64; do
+  awk -v sec="=$isa" '
+    $0 == sec { in_sec = 1; next }
+    /^=/ { in_sec = 0; next }
+    in_sec { printf "%c", $1 }
+  ' "$TMP/bytes.txt" > "$TMP/demo_$isa"
+  [ -s "$TMP/demo_$isa" ] || fail "no bytes for $isa"
+  size=$(wc -c < "$TMP/demo_$isa" | tr -d ' ')
+  [ "$size" = 132 ] || fail "$isa image is $size bytes, not 132"
+done
+say "leg 1 ok: both images written (132 bytes each)"
+
+# ---- leg 2: exec under linux -------------------------------------------------
+have_docker=1
+command -v docker >/dev/null 2>&1 || have_docker=0
+if [ "$have_docker" = 0 ]; then
+  say "native_smoke: SKIP leg 2 (no docker on PATH)"
+  exit 0
+fi
+
+ALPINE=docker.m.daocloud.io/library/alpine:3.20
+for isa in amd64 arm64; do
+  case "$isa" in
+    amd64) platform=linux/amd64 ;;
+    arm64) platform=linux/arm64 ;;
+  esac
+  cp "$TMP/demo_$isa" "$TMP/demo"
+  out=$(cap 55 docker run --rm --platform "$platform" \
+        -v "$TMP:/smoke" "$ALPINE" \
+        sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+  rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+  [ "$rc" = "42" ] || fail "$isa exec: expected rc=42, got '${rc:-none}' ($out)"
+  say "leg 2 ok: $isa exit(42) under $platform"
+done
+say "native_smoke: PASS"

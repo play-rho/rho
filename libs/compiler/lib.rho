@@ -3,7 +3,7 @@
 // pass pipeline, pluggable backends, the driver, fmt, and the
 // runner. The package facade re-exports nothing itself —
 // consumers import the subpackages directly. The white-box
-// battery blocks live in battery_{front,stmt,wasm,ir,selfrun}.rho
+// battery blocks live in battery_{front,stmt,wasm,ir,selfrun,native}.rho
 // (the collection law: every .rho under libs/compiler contributes
 // its test blocks to `rho test libs/compiler`); kernel_battery.rho
 // and zz_* drivers keep their own files.

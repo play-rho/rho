@@ -2,8 +2,10 @@
 // target descriptors with the ABI tables AS DATA (win64's row is
 // data here from day one, per the H1.1 law), the linear-scan
 // register allocator, and the asm emission infra (a byte builder
-// with labels and pc-relative fixups). No instruction selection
-// and no object-file writer yet — those are the per-target slices
+// with labels and pc-relative fixups). Slice 2 adds the static
+// ELF64 writer (elf.rho — the linux object format, proven by
+// executing its demo images under docker); instruction selection
+// and the Mach-O writer are the remaining per-target slices
 // (N1.x); everything here is deterministic and target-parameterized.
 //
 // Strictly 0.1.0 rho. Not yet wired into the driver's backend
@@ -608,3 +610,12 @@ test "native: an unknown label refuses by name" {
     },
   }
 }
+
+// ---- the ELF64 writer (slice 2) -------------------------------------------------
+pub use elf.elf_static;
+pub use elf.EM_X86_64;
+pub use elf.EM_AARCH64;
+pub use elf.ELF_BASE;
+pub use elf.CODE_OFF;
+pub use elf.demo_exit_amd64;
+pub use elf.demo_exit_arm64;

@@ -1,0 +1,124 @@
+// elf.rho — the static ELF64 writer (Phase N slice 2): the object
+// format half of the native backend. One PT_LOAD segment carries
+// the whole image (ehdr + phdr + code); no sections, no dynamic
+// tags — the minimal shape a linux kernel will exec for a static
+// binary. The instruction selection that fills `code` is the next
+// slice; the writer is proven end-to-end with fixed demo payloads
+// (exit(42) for both ISAs) executed under docker linux
+// (tools/native_smoke.sh).
+//
+// Laws: deterministic byte layout (the white-box rows pin the
+// ehdr/phdr encoding); machine-conditional only in e_machine —
+// the ELF container is ISA-uniform little-endian.
+
+use std.collections.Vec;
+
+// e_machine codes (the two live native targets)
+pub const EM_X86_64: i32 = 62;
+pub const EM_AARCH64: i32 = 183;
+
+// the conventional ET_EXEC base (the artifacts are static; no PIE)
+pub const ELF_BASE: u64 = 4194304;   // 0x400000
+
+// ehdr 64 + phdr 56: the code always starts at byte 120
+pub const CODE_OFF: i64 = 120;
+
+struct W {
+  b: Vec[u8],
+}
+
+fn w8(mut w: W, v: u64) {
+  w.b.push((v & 255) as u8);
+}
+
+fn w16(mut w: W, v: u64) {
+  w.b.push((v & 255) as u8);
+  w.b.push((v >> 8 & 255) as u8);
+}
+
+fn w32(mut w: W, v: u64) {
+  w.b.push((v & 255) as u8);
+  w.b.push((v >> 8 & 255) as u8);
+  w.b.push((v >> 16 & 255) as u8);
+  w.b.push((v >> 24 & 255) as u8);
+}
+
+fn w64(mut w: W, v: u64) {
+  let mut sh = 0;
+  while sh < 64 {
+    w.b.push((v >> (sh as u64) & 255) as u8);
+    sh = sh + 8;
+  }
+}
+
+// write one static executable: `code` is the entry image (entry
+// point = ELF_BASE + CODE_OFF). machine = EM_X86_64 | EM_AARCH64.
+pub fn elf_static(machine: i32, code: []u8) -> Result[[]u8, string] {
+  if machine != EM_X86_64 && machine != EM_AARCH64 {
+    return Result.Err("elf: unknown e_machine "
+                      + format("{}", machine as i64));
+  }
+  let w = W { b: Vec[u8] { buf: [], n: 0 } };
+  // e_ident: \x7fELF, 64-bit, little-endian, version 1, SysV
+  w8(mut w, 127);
+  w8(mut w, 69);    // E
+  w8(mut w, 76);    // L
+  w8(mut w, 70);    // F
+  w8(mut w, 2);     // ELFCLASS64
+  w8(mut w, 1);     // ELFDATA2LSB
+  w8(mut w, 1);     // EV_CURRENT
+  w8(mut w, 0);     // ELFOSABI_NONE
+  let mut pad = 0;
+  while pad < 8 {
+    w8(mut w, 0);
+    pad = pad + 1;
+  }
+  w16(mut w, 2);                       // e_type = ET_EXEC
+  w16(mut w, machine as u64);          // e_machine
+  w32(mut w, 1);                       // e_version
+  w64(mut w, ELF_BASE + (CODE_OFF as u64));   // e_entry
+  w64(mut w, 64);                      // e_phoff (right after ehdr)
+  w64(mut w, 0);                       // e_shoff (no sections)
+  w32(mut w, 0);                       // e_flags
+  w16(mut w, 64);                      // e_ehsize
+  w16(mut w, 56);                      // e_phentsize
+  w16(mut w, 1);                       // e_phnum
+  w16(mut w, 0);                       // e_shentsize
+  w16(mut w, 0);                       // e_shnum
+  w16(mut w, 0);                       // e_shstrndx
+  // one PT_LOAD: R+X, whole file, mapped at ELF_BASE
+  w32(mut w, 1);                       // p_type = PT_LOAD
+  w32(mut w, 5);                       // p_flags = R|X
+  w64(mut w, 0);                       // p_offset
+  w64(mut w, ELF_BASE);                // p_vaddr
+  w64(mut w, ELF_BASE);                // p_paddr
+  w64(mut w, (CODE_OFF + (len(code) as i64)) as u64);   // p_filesz
+  w64(mut w, (CODE_OFF + (len(code) as i64)) as u64);   // p_memsz
+  w64(mut w, 4096);                    // p_align
+  // the image itself
+  let mut i = 0;
+  while i < len(code) as i32 {
+    w8(mut w, code[i] as u64);
+    i = i + 1;
+  }
+  return Result.Ok(w.b.items());
+}
+
+// the demo payloads (fixed bytes; the ISel slice replaces them):
+// exit(42) through each ISA's raw syscall convention
+pub fn demo_exit_amd64() -> []u8 {
+  let mut b = make([]u8, 12);
+  b[0] = 0xbf; b[1] = 42; b[2] = 0; b[3] = 0; b[4] = 0;   // mov edi, 42
+  b[5] = 0xb8; b[6] = 60; b[7] = 0; b[8] = 0; b[9] = 0;   // mov eax, 60 (exit)
+  b[10] = 0x0f; b[11] = 0x05;                             // syscall
+  return b;
+}
+
+pub fn demo_exit_arm64() -> []u8 {
+  let mut b = make([]u8, 12);
+  // movz w0, #42 ; movz w8, #93 (exit) ; svc #0
+  b[0] = 0x40; b[1] = 0x05; b[2] = 0x80; b[3] = 0x52;
+  b[4] = 0xa8; b[5] = 0x0b; b[6] = 0x80; b[7] = 0x52;
+  b[8] = 0x01; b[9] = 0x00; b[10] = 0x00; b[11] = 0xd4;
+  return b;
+}
