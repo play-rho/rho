@@ -203,6 +203,15 @@ static Sym intern_new(const char *s, usize n) {
 Sym intern(const char *s) { return intern_new(s, strlen(s)); }
 Sym intern_n(const char *s, usize n) { return intern_new(s, n); }
 bool sym_eq(Sym a, Sym b) { return a.id == b.id; }
+
+// W.D7b: the prelude's variant names — a binding sharing one of
+// these reads as a constructor to pattern readers (the lint is
+// advisory, never a refusal)
+bool sym_is_prelude_variant(Sym s) {
+    const char *n = sym_str(s);
+    return strcmp(n, "None") == 0 || strcmp(n, "Some") == 0
+           || strcmp(n, "Ok") == 0 || strcmp(n, "Err") == 0;
+}
 const char *sym_str(Sym s) { return s.id ? sym_tab[s.id - 1] : ""; }
 
 // ---- string -> pointer map -------------------------------------------------

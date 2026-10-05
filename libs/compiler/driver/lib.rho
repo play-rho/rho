@@ -1451,6 +1451,9 @@ pub struct BuildOut {
   // the module itself (H1.23): --emit-wat prints it before the
   // bytes (the loader loses fn names)
   m: WModule,
+  // W.D7a: the advisory channel's lines (the CLI prints them to
+  // stderr after a clean build; the runner ignores them)
+  warns: Vec[string],
 }
 // the run verb over one file (boot's drv_run law, the selfcli
 // entry): build, load, run main at the 2^32 outer fuel; the
@@ -1930,7 +1933,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                       ei = ei + 1;
                     }
                   };
-                  return Result.Ok(BuildOut { bytes: write(m2).items(), test_exports: names, m: m2 });
+                  return Result.Ok(BuildOut { bytes: write(m2).items(), test_exports: names, m: m2, warns: ck.warns });
                 },
               }
             },

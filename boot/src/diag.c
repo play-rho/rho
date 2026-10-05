@@ -19,6 +19,7 @@ static bool usage_flag;
 static char *sink_buf;
 static usize sink_cap, sink_len;
 static bool capturing;
+static bool warnings_on = true;   // W.D7a: --no-warn mutes
 
 static void emit_raw(const char *s, usize n) {
     if (capturing) {
@@ -97,6 +98,30 @@ void diag_err(Span sp, const char *fmt, ...) {
 
 int diag_errors(void) { return err_count; }
 
+// W.D7a: the advisory channel — same rendering, zero severity.
+// A warning never feeds diag_errors(), so the driver's exit codes
+// and the 0.2.0 floor cannot see it.
+void diag_warn(Span sp, const char *fmt, ...) {
+    if (!warnings_on) return;
+    if (sp.file) {
+        int line, col;
+        file_line_col(sp.file, sp.off, &line, &col);
+        char loc[512];
+        int n = snprintf(loc, sizeof loc, "%s:%d:%d: warning: ",
+                         sp.file, line, col);
+        emit_str(n > 0 ? loc : "warning: ");
+    } else {
+        emit_str("rho: warning: ");
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    emit_fmt(fmt, ap);
+    va_end(ap);
+    emit_str("\n");
+}
+
+void diag_set_warnings(bool on) { warnings_on = on; }
+
 // Byte line/column of `off` within the registered file (1-based);
 // 1:1 when the file is unknown (LSP + tests reuse the renderer).
 void diag_line_col(const char *file, u32 off, int *line, int *col) {
@@ -137,4 +162,5 @@ void diag_reset(void) {
     capturing = false;
     sink_buf = NULL;
     sink_cap = sink_len = 0;
+    warnings_on = true;
 }

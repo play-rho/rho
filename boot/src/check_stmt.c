@@ -1330,6 +1330,13 @@ static void ck_stmt(Ck *c, Node *s) {
                          sym_str(s->u.let_.name));
                 break;
             }
+        // W.D7b lint: a binding named like a prelude variant —
+        // the bare name reads as a constructor to pattern readers
+        if (sym_is_prelude_variant(s->u.let_.name)) {
+            diag_warn(s->span, "let '%s' shares a prelude variant's name; "
+                      "readers will misread the bare name as a constructor",
+                      sym_str(s->u.let_.name));
+        }
         push_local(c, s->u.let_.name, t, s->u.let_.is_mut, s);
         sem_of(s)->ty = t;
         return;
@@ -1343,6 +1350,15 @@ static void ck_stmt(Ck *c, Node *s) {
         if (!ty_eq(lt, rt) && !ty_is_err(lt) && !ty_is_err(rt)) {
             diag_err(s->span, "assignment types differ ('%s' vs '%s')",
                      ty_fmt(lt), ty_fmt(rt));
+        }
+        // W.D7b lint: string '+=' allocates a fresh string each
+        // append — quadratic growth; a buffer accumulator is the
+        // hot path (spec advice)
+        if (!s->u.assign.plain && s->u.assign.op == OP_ADD
+            && lt->kind == TY_STRING) {
+            diag_warn(s->span, "string '+=' allocates each append "
+                      "(quadratic growth); a buffer accumulator is "
+                      "the hot path");
         }
         return;
     }

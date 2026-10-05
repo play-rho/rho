@@ -1656,23 +1656,37 @@ first). The additive law (plan §0) governs everything.
       sides (printer changes do not touch codegen). Conformance
       row FM-§3 + the // spec: formatting §3 anchor on
       tests/lang/match_test.
-- [ ] **W.D7** Split (recorded 84ebf23, dependency-ordered):
-      the plan's two lints assumed a warning channel that does
-      not exist — boot diag is errors-only and self's Warn
-      severity has never had an emitter — and a refusing lint
-      would break the 0.2.0 floor. **D7a**: the warning channel
-      itself (both compilers, an emitter + a flag to mute).
-      **D7b**: `never` (contextual keyword) + the two lints
-      (`+=` on a `let`-not-`let mut`, bare variant names in
-      match arms where payloads exist) on that channel.
-      **D7c**: if D7a slips past 0.2.1, the lints never land and
-      `never` rides alone. NOTE: `never` here is the 0.1.0
-      surface's already-diverging expression set — the plan row
-      is the *keyword spelling*; verify against type-system §17
-      before implementing (the divergence set is closed and
-      panic-only; if `never` adds nothing over the closed set,
-      record that and close D7b's keyword half as spec-complete
-      rather than adding a dead keyword).
+- [x] **W.D7** (landed 2026-10-06, D7a + D7b; the `never`
+      keyword deferred to 0.2.3 with the A1 analysis recorded
+      below). **D7a — the advisory channel**: boot gains
+      diag_warn (rendered `<file>:<line>:<col>: warning: <msg>`,
+      never counted, never an exit code; diag_set_warnings +
+      `--no-warn` mutes); the self checker gains ck.warns +
+      advise() (the bail twin that never refuses), BuildOut
+      carries the lines, the request protocol's FLAGS:q mutes
+      and the selfcli build verb prints
+      `<path>: warning: <msg>` to stderr. Spec.md §2 gains the
+      advisory law (the §10 diagnostic exemption covers them).
+      **D7b — the two lints** (defined where the plan's
+      parenthetical met the floor: both shapes COMPILE today, so
+      both are advisories): string `'+='` (each append allocates
+      — quadratic growth; the buffer accumulator advice) and a
+      `let` binding named like a prelude variant
+      (None/Some/Ok/Err — the bare name reads as a constructor
+      to pattern readers; the payload-less match arm reading is
+      already a hard error and cannot be a lint). Pins: boot
+      diagtest warn_not_an_error + checktest
+      advisories_warn_not_refuse; tests/lang/lints_test runs
+      through BOTH runners with unchanged stdout/exit (the
+      floor's proof that advisories refuse nothing).
+      **`never` — deferred, not dropped**: the 0.1.0 divergence
+      set is closed and panic-only (type-system §17); the only
+      power a `never` keyword adds is the annotated diverging
+      helper (`fn die() -> never` whose call unifies with
+      anything) — a type-system unification change, and `-> never`
+      parses today as a user type named `never`, so the A1
+      additive law cannot guarantee it breaks nothing. It rides
+      0.2.3's traits wave, which touches §17 anyway.
 - [ ] **W.R3** Escape analysis / frame-slot allocation (A4, M9:
       0 heap allocations for a non-escaping aggregate). Self-side
       first, floor as judge, then synchronize boot (plan §10).

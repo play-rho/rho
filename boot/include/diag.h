@@ -8,6 +8,8 @@
 //
 // Rendered form (what `// expect:` substrings anchor on):
 //     <file>:<line>:<col>: error: <message>
+// Advisory form (W.D7a — never counted, never an exit code):
+//     <file>:<line>:<col>: warning: <message>
 //
 // The catalog: every diagnostic message is written once — in the wave
 // that introduces it — and stays stable; the suites anchor on
@@ -25,6 +27,12 @@ void diag_register_file(const char *name, const char *text);
 void diag_err(Span sp, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
 int  diag_errors(void);        // compile errors recorded so far
+// W.D7a: the advisory channel — rendered like an error but never
+// counted, never an exit code, never part of the 0.2.0 floor.
+// diag_set_warnings(false) mutes (the --no-warn flag).
+void diag_warn(Span sp, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+void diag_set_warnings(bool on);
 void diag_line_col(const char *file, u32 off, int *line, int *col);
 bool diag_usage_hit(void);     // a usage refusal was recorded
 

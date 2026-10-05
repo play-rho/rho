@@ -746,7 +746,33 @@ static void dead_branch_pruning(void) {
                 "unknown type 'Wat'");
 }
 
+// W.D7b: the two advisories — they warn and the check SUCCEEDS
+// (zero errors recorded; the 0.2.0 floor cannot see them)
+static void advisories_warn_not_refuse(void) {
+    static char cap[4096];
+    diag_reset();
+    diag_set_sink(cap, sizeof cap);
+    Ck *ck = build_inner("lints",
+        "fn b(s: string) -> string {\n"
+        "  let mut out = s;\n"
+        "  out += \"x\";\n"
+        "  return out;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let None = 1;\n"
+        "  return 0;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    t_ok(diag_errors() == 0, "advisories never refuse");
+    t_ok(strstr(cap, "warning: string '+=' allocates each append") != NULL,
+         "the '+=' advisory renders");
+    t_ok(strstr(cap, "warning: let 'None' shares a prelude variant's name") != NULL,
+         "the variant-name advisory renders");
+    diag_reset();
+}
+
 static Test tests[] = {
+    { "advisories_warn_not_refuse", advisories_warn_not_refuse },
     { "prelude_identity", prelude_identity },
     { "duplicate_type_refused", duplicate_type_refused },
     { "method_candidates_native", method_candidates_native },

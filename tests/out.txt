@@ -108,6 +108,7 @@ ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/imm_lane_test.rho
 ok   file:tests/lang/labels_test.rho
+ok   file:tests/lang/lints_test.rho
 ok   file:tests/lang/literals_test.rho
 ok   file:tests/lang/loop_exit_edge_test.rho
 ok   file:tests/lang/loop_exit_test.rho
@@ -166,4 +167,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-168/168 passed
+169/169 passed

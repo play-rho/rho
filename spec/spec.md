@@ -121,6 +121,16 @@ lives in a frame slot or a heap block is unobservable — §8.
 - **defer** runs on every scope exit path **except panic**.
 - `Result[T, E]` / `Option[T]` + `?` are the only error channel. `?`
   propagates; `match` consumes.
+- **Advisories (0.2.x additive, W.D7)**: the compiler may emit
+  `warning:` lines for programs that compile — rendered like a
+  diagnostic but never counted, never an exit code, and never part
+  of the compatibility floor (§10's diagnostic exemption covers
+  them). `--no-warn` mutes. Two advisories exist (0.2.1): a
+  `string '+='` (each append allocates — quadratic growth; the
+  buffer accumulator is the hot path) and a `let` binding named
+  like a prelude variant (`None`/`Some`/`Ok`/`Err` — the bare
+  name reads as a constructor). Advisories never refuse: a program
+  that compiled under 0.2.0 still compiles with identical meaning.
 
 ## 3. Panic catalog (complete)
 
@@ -354,6 +364,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | §7 wasm32-wasi only; in-process run | gate |
 | §8 determinism + placement unobservable | gate (canary) |
 | FM-§3 fmt layout: braces always break, no width budget | gate (fmt fixpoint + leg 2e), boot fmttest, self battery |
+| §2 advisories: string '+=', prelude-variant binding names | lang/lints (both runners, stdout/exit unchanged) |
 | §9 kernel exact set | kernel audit test |
 | §12 test protocol | the verb itself (self-hosted fixtures) |
 

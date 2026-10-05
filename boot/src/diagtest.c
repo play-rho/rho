@@ -63,7 +63,25 @@ static void capture_truncates_not_overflows(void) {
     T_CHECK(strlen(small) < sizeof small);
 }
 
+// W.D7a: the advisory channel — rendered like an error, counted
+// like a log line: never in diag_errors, never an exit code
+static void warn_not_an_error(void) {
+    diag_reset();
+    static char cap[512];
+    diag_set_sink(cap, sizeof cap);
+    diag_warn(SPAN_NONE, "string '+=' allocates each append");
+    T_CHECK(strstr(cap, "warning: string '+=' allocates each append") != NULL);
+    T_CHECK(diag_errors() == 0);
+    // the mute
+    diag_set_warnings(false);
+    cap[0] = 0;
+    diag_warn(SPAN_NONE, "muted");
+    T_CHECK(strlen(cap) == 0);
+    diag_reset();
+}
+
 static Test tests[] = {
+    { "warn_not_an_error", warn_not_an_error },
     { "err_with_location", err_with_location },
     { "err_first_line_first_col", err_first_line_first_col },
     { "err_no_location", err_no_location },

@@ -125,6 +125,9 @@ int cli_run(int argc, char **argv) {
                                verb);
             const char *e = argv[++i];
             APUSH(c.exports, e);
+        } else if (strcmp(a, "--no-warn") == 0) {
+            // W.D7a: mute the advisory channel (any verb)
+            diag_set_warnings(false);
         } else if (strcmp(a, "--import-memory") == 0) {
             if (strcmp(verb, "build") != 0)
                 return refuse1("'--import-memory' is a build flag, not a '%s' flag",

@@ -17,6 +17,7 @@ pub use comptime.parse_set_value;
 use syms.unify_assign;
 use syms.declare;
 use syms.lookup_local;
+use syms.advise;
 pub use syms.unify_assign;
 pub use syms.declare;
 pub use syms.lookup_local;
@@ -1386,12 +1387,37 @@ fn assign_check(mut ck: Ck, s: Node) {
     if idx >= 0 && lhs.kind == NodeKind.Path {
       let rt = expr_ty(mut ck, s.rhs.get(), Option.Some(ck.locals.get(idx).get().ty));
       unify_assign(mut ck, ck.locals.get(idx).get().ty, rt, "the assignment to '" + name + "'");
+      if !s.plain && s.assign_op == "+=" {
+        let mut lt_is_str = false;
+        match ck.locals.get(idx).get().ty {
+          Ty.Str => {
+            lt_is_str = true;
+          },
+          _ => {},
+        }
+        if lt_is_str {
+          advise(mut ck, "string '+=' allocates each append (quadratic growth); a buffer accumulator is the hot path");
+        }
+      }
       return;
     }
   }
   // the store target's type threads as the rhs's want (a bare
   // Option.None element store types at the slot's own instance)
   let lt = expr_ty(mut ck, lhs, Option.None);
+  // W.D7b lint: string '+=' — the quadratic-append advisory
+  if !s.plain && s.assign_op == "+=" {
+    let mut lt_is_str2 = false;
+    match lt {
+      Ty.Str => {
+        lt_is_str2 = true;
+      },
+      _ => {},
+    }
+    if lt_is_str2 {
+      advise(mut ck, "string '+=' allocates each append (quadratic growth); a buffer accumulator is the hot path");
+    }
+  }
   if ty_is_err(lt) {
     expr_ty(mut ck, s.rhs.get(), Option.None);
   } else {

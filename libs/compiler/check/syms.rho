@@ -139,6 +139,10 @@ pub struct Ck {
   // the test blocks in first-decl order (H1.22); the runner sorts
   // by name for display and execution order
   tests: Vec[TestSym],
+  // W.D7a: the advisory channel — never a refusal, never the
+  // first-error bail; warns_on=false mutes (--no-warn)
+  warns: Vec[string],
+  warns_on: bool,
 }
 fn new_syms() -> ModSyms {
   return ModSyms { fns: Map[Vec[FnSym], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[FnSym]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, types: Map[TypeSym, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[TypeSym], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, consts: Map[Node, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Node], 8, Option.None), state: make([]u8, 8, 0), count: 0 } };
@@ -334,7 +338,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 } };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;
@@ -711,7 +715,20 @@ pub fn bail(mut ck: Ck, msg: string) {
     ck.err = msg;
   }
 }
+// W.D7a: the advisory channel — recorded like a diagnostic, held
+// like a log; the driver prints them to stderr after a clean
+// build and they never touch the exit code
+pub fn advise(mut ck: Ck, msg: string) {
+  if ck.warns_on {
+    ck.warns.push(msg);
+  }
+}
 pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
+  // W.D7b lint: a binding named like a prelude variant — the bare
+  // name reads as a constructor to pattern readers
+  if name == "None" || name == "Some" || name == "Ok" || name == "Err" {
+    advise(mut ck, "let '" + name + "' shares a prelude variant's name; readers will misread the bare name as a constructor");
+  }
   // same-scope duplicates refuse; nested blocks shadow legally
   // (syntax §3)
   let mut i = ck.locals.len() - 1;

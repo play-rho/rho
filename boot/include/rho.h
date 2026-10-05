@@ -83,6 +83,7 @@ typedef struct { u32 id; } Sym;
 #define SYM_NONE ((Sym){ .id = 0 })
 
 bool sym_eq(Sym a, Sym b);
+bool sym_is_prelude_variant(Sym s);   // W.D7b: None/Some/Ok/Err
 Sym intern(const char *s);
 Sym intern_n(const char *s, usize n);
 const char *sym_str(Sym s);      // NUL-terminated arena copy
