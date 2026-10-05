@@ -794,7 +794,13 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
               vi = vi + 1;
             }
           } else {
-            unify_assign(mut ck, probe, got, "the field '" + fname + "'");
+            // boot's exact field-init wording (the suites' expect
+            // substrings pin it across compilers)
+            if !ty_is_err(got) && !same(probe, got) {
+              bail(mut ck, "field '" + fname + "' is '"
+                   + render(probe) + "' but the initializer has type '"
+                   + render(got) + "'");
+            }
           }
           fi = fi + 1;
         }
@@ -1915,7 +1921,9 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string,
       }
       if vd.form == 1 {
         if e.args.len() != vd.tuple_tys.len() {
-          bail(mut ck, "'" + decl.name + "." + vname + "' takes "
+          // boot's exact wording: the bare variant name, not the
+          // qualified one (the diag suites pin it)
+          bail(mut ck, "variant '" + vname + "' takes "
                + format("{}", vd.tuple_tys.len() as i64) + " payload(s), got "
                + format("{}", e.args.len() as i64));
           return Ty.Err;
@@ -2076,7 +2084,13 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
               }
               let at = expr_ty(mut ck, e.args.get(pi).get(),
                                Option.Some(pt));
-              unify_assign(mut ck, pt, at, "the argument");
+              // boot's exact call-arg wording (ordinal + callee,
+              // pinned across compilers by the diag suites)
+              if !ty_is_err(at) && !same(pt, at) {
+                bail(mut ck, "argument " + format("{}", pi as i64 + 1)
+                     + " of '" + f.name + "' has type '" + render(at)
+                     + "', expected '" + render(pt) + "'");
+              }
               pi = pi + 1;
             }
             match f.ret {
@@ -2868,6 +2882,91 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
 
 // check every module's declarations over a loaded graph — the
 // whole-graph pass (the dump-types and module-graph entry)
+// boot's ck_enum_cycles law, ported: an enum embedding ITSELF
+// through enum payloads without indirection refuses at the decl
+// check (type-system §3 — the flat lane row would be unbounded).
+// Without this guard every later walk (rows, layouts, lowering)
+// recurses without bound — the pre-fix compiler trapped with
+// `call stack exhausted` on enum T { A, Sl(T) } (defect 84).
+fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
+  match t {
+    Ty.Slice(_) => { return false; },
+    Ty.Weak(_) => { return false; },
+    Ty.App(an, _) => {
+      match lookup_type(ck, ck.cur_mod, an) {
+        Option.Some(ts) => {
+          if ts.decl.kind != NodeKind.EnumDecl {
+            return false;
+          }
+          // qualified identity (types are per-module unique)
+          let key = ts.home.path + "." + an;
+          let mut i = 0;
+          while i < stack.len() {
+            if stack.get(i).get() == key {
+              bail(mut ck, "enum '" + an
+                   + "' embeds itself without indirection "
+                   + "(ride a slice, a weak view, or a struct reference)");
+              return true;
+            }
+            i = i + 1;
+          }
+          // a fresh stack per branch (Vec has no pop; depth is
+          // tiny and diamond shapes must not cross-match)
+          let mut next = Vec[string] { buf: [], n: 0 };
+          let mut ci = 0;
+          while ci < stack.len() {
+            next.push(stack.get(ci).get());
+            ci = ci + 1;
+          }
+          next.push(key);
+          let mut bad = false;
+          let mut vi = 0;
+          while vi < ts.decl.variants.len() {
+            let vd = ts.decl.variants.get(vi).get();
+            let mut ti = 0;
+            while ti < vd.tuple_tys.len() {
+              bad = enum_cycles_walk(mut ck, next,
+                                     vd.tuple_tys.get(ti).get()) || bad;
+              ti = ti + 1;
+            }
+            let mut fi = 0;
+            while fi < vd.fields.len() {
+              bad = enum_cycles_walk(mut ck, next,
+                                     vd.fields.get(fi).get().ty) || bad;
+              fi = fi + 1;
+            }
+            vi = vi + 1;
+          }
+          return bad;
+        },
+        Option.None => { return false; },
+      }
+    },
+    _ => { return false; },
+  }
+  return false;
+}
+
+fn check_enum_cycles(mut ck: Ck, d: Node, m: Module) {
+  let mut stack = Vec[string] { buf: [], n: 0 };
+  stack.push(m.path + "." + d.name);
+  let mut vi = 0;
+  while vi < d.variants.len() {
+    let vd = d.variants.get(vi).get();
+    let mut ti = 0;
+    while ti < vd.tuple_tys.len() {
+      enum_cycles_walk(mut ck, stack, vd.tuple_tys.get(ti).get());
+      ti = ti + 1;
+    }
+    let mut fi = 0;
+    while fi < vd.fields.len() {
+      enum_cycles_walk(mut ck, stack, vd.fields.get(fi).get().ty);
+      fi = fi + 1;
+    }
+    vi = vi + 1;
+  }
+}
+
 pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
   let mut mi = 0;
   while mi < ck.g.modules.len() {
@@ -2878,6 +2977,9 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
     let mut di = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
+      if d.kind == NodeKind.EnumDecl {
+        check_enum_cycles(mut ck, d, m);
+      }
       if d.kind == NodeKind.Fn {
         fn_check(mut ck, d);
       }

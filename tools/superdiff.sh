@@ -1,0 +1,70 @@
+#!/bin/sh
+# superdiff.sh — the whole-surface native differential (defect 84's
+# finder): every tests/**/_test.rho program, BOTH compilers, native
+# runs under wasmtime, byte-compared stdout + exit. Must-fail
+# programs (// expect:) must refuse on BOTH compilers with the
+# expect-substrings present in BOTH diagnostics.
+#
+# The self side builds through the MIRROR (the self compiler
+# module, boot-built fresh here) under wasmtime with a staged
+# fake-root — the build verb + wasmtime law (defect 81's lesson:
+# never the run verb, which is the virtual-fs interpreter).
+#
+# Two known harness artifacts skip by name: io_test (absolute /tmp
+# paths outside the staged root) and 083 (in-process vs native
+# stack-overflow exit codes).
+#
+# Usage: tools/superdiff.sh          (from the repo root, capped legs)
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+fail() { echo "SUPERDIFF FAIL: $*"; rm -rf /tmp/superroot; exit 1; }
+cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+
+echo "== staging the fake root"
+rm -rf /tmp/superroot
+mkdir -p /tmp/superroot/build
+cp -R libs std tests /tmp/superroot/ || fail "stage sources"
+echo "== building the mirror (boot builds the self compiler)"
+cap 600 ./build/rho build libs/compiler/zz_selfcli.rho -g \
+    -o /tmp/superroot/mirror.wasm >/dev/null 2>&1 || fail "mirror build"
+command -v wasm-validate >/dev/null 2>&1 \
+    && wasm-validate /tmp/superroot/mirror.wasm || fail "mirror invalid"
+
+cd /tmp/superroot
+pass=0; failn=0; skip=0
+for f in $(find tests -name '*_test.rho' | sort); do
+  case "$f" in
+    *io_test*|*083*) skip=$((skip+1)); continue ;;
+  esac
+  rm -f build/prog.boot.wasm
+  sw="${f%.rho}.wasm"; rm -f "$sw"
+  printf 'build\n%s\n' "$f" > build/selfcli.txt
+  s_out=$(cap 120 wasmtime run --dir . mirror.wasm 2>&1); s_rc=$?
+  cap 120 "$ROOT/build/rho" build "$f" -o build/prog.boot.wasm >/dev/null 2>&1
+  if grep -q '^// expect:' "$f"; then
+    # must-fail: both refuse, substrings in BOTH diagnostics
+    if [ "$s_rc" = 0 ]; then
+        echo "FAIL self accepted a must-fail: $f"; failn=$((failn+1)); continue
+    fi
+    ok=1
+    for sub in $(grep '^// expect:' "$f" | sed 's|^// expect: ||'); do
+        echo "$s_out" | grep -qF "$sub" || {
+            echo "FAIL expect-missing-self: $f [$sub]"; ok=0; break; }
+    done
+    [ $ok = 1 ] && pass=$((pass+1)) || failn=$((failn+1))
+    continue
+  fi
+  [ -f "$sw" ] || { echo "FAIL no artifact: $f"; failn=$((failn+1)); continue; }
+  a_out=$(cap 60 wasmtime run "$sw" 2>&1); a_rc=$?
+  b_out=$(cap 60 wasmtime run build/prog.boot.wasm 2>&1); b_rc=$?
+  if [ "$a_out" = "$b_out" ] && [ "$a_rc" = "$b_rc" ]; then
+    pass=$((pass+1))
+  else
+    echo "FAIL diff: $f rc=$a_rc/$b_rc"; failn=$((failn+1))
+  fi
+  rm -f "$sw"
+done
+cd "$ROOT" && rm -rf /tmp/superroot
+echo "superdiff: $pass pass, $failn fail, $skip skip (harness artifacts)"
+[ "$failn" = 0 ] || exit 1

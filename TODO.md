@@ -1739,6 +1739,38 @@ Two 0.2.0 laws up front:
   mods_std_dir now probes the binary's OWN directory for std/
   before ../std (the released layout sits beside std/, and the
   old ../std-only law broke every use-std program in it).
+- **DEFECT 84 (found by the whole-surface native superdiff —
+  every suite program through BOTH compilers under wasmtime;
+  tools/superdiff.sh now carries the methodology): four real
+  self-side divergences + one crash, all fixed same night.**
+  (a) self's request-protocol build errors printed BARE messages
+  (no path) — the diag suites' // expect: substrings match through
+  boot's "path:line:col:" rendering (often via the FILENAME), so
+  five programs "diverged"; the build verb now prefixes the path
+  (full span rendering stays future parity work). (b) three
+  message texts aligned to boot's exact wording: the bare-variant
+  payload arity ("variant 'Ok' takes...", was the qualified
+  'Result.Ok'), the call-arg typing ("argument N of 'f' has type
+  X, expected Y", was "the argument wants..."), and the struct
+  field init ("field 's' is 'string' but the initializer...", was
+  "the field 's' wants..."). (c) the real crash: a self-embedding
+  enum (enum T { A, Sl(T) }) drove the self compiler into
+  `call stack exhausted` — boot's decl-time ck_enum_cycles law was
+  never ported; check_all now runs the identical guard (slice/
+  weak/struct = the three legal indirections), boot's exact
+  refusal text included. After the fixes: superdiff 152 pass /
+  0 fail / 2 skip (io_test + 083 harness artifacts), battery
+  184/184, self canary stable, suites 154/154.
+- Historical filings swept post-tag: the chained-store checker
+  hole (`a.b.c[i] = v` through a mut binding) is STALE — probed
+  on both compilers at v0.2.0: boot and self both emit valid wasm
+  and store correctly (the d78/d79 emission work fixed it in
+  passing); make-count parity and const-string statics were already
+  closed; the i64-loop-local filing stays no-repro with its
+  standing probe shape. The full f32 lane neighborhood swept with
+  10 shape-probes (closures, all static widths, fields, slices,
+  enum payloads, generic monomorphization, Vec[f32]) — identical
+  across compilers everywhere.
 - Network laws recorded for this host: docker hub unreachable —
   docker.m.daocloud.io mirror; alpine's apk CDN hangs — the tuna
   mirror; ~/cross aarch64 works, x86_64 is broken.

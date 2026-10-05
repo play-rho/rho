@@ -141,7 +141,12 @@ fn main() -> i32 {
         let dbg = has_flag(flags, 103);
         match driver.build_full(live[0], dbg) {
           Result.Err(e) => {
-            eprintf("{}\n", e);
+            // boot renders diagnostics as "path:line:col: error:
+            // msg"; the request protocol carries no spans yet —
+            // the path prefix keeps the diagnostic attributable
+            // and the diag suites' // expect: substrings (which
+            // may match the filename) working across compilers
+            eprintf("{}: {}\n", live[0], e);
             return 1;
           },
           Result.Ok(b) => {
