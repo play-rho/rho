@@ -1657,6 +1657,34 @@ Two 0.2.0 laws up front:
   facade (backends/wasm/lib.rho as root) cannot resolve up-level
   uses by design — always check from libs/compiler/lib.rho.
 
+### 2026-10-05 (session 5, continued — DEFECT 79 FILED: chain reads
+### mis-address; the const-string tail closed; the staged splits land)
+
+- DEFECT 79 (open, deterministic 15-line repro /tmp/d78m/chain3.rho,
+  fails IDENTICALLY under boot and the mirror — a shared front-end
+  defect): a read through a long access chain
+  (`v.get(0).get().buf.items()[0]`) computes a different address
+  than a bound local from the same chain — `it = <chain>; it[0] =
+  77` stores and reads back 77, but re-evaluating the chain reads
+  the ORIGINAL 1 ("direct 77 reread 1"). The store path is right;
+  the CHAIN RE-EVALUATION mis-addresses (a temp/clone per eval?).
+  Workaround for now: bind chains to locals before storing.
+- The defect-78 const-string tail CLOSED the same day: a top-level
+  `const` string read returned a bare StrV immediate and every row
+  reader called row_base_of (whose non-Reg arm = reg 0, a LEGAL
+  row base) — len(A) printed A's pool offset. The const read now
+  materializes its Buf2 pair. Pin: tests/lang/const_string_test.
+  Suites 149/149, selftest 1842/0, battery 184/184.
+- The two staged splits landed on the post-78 tree: the deeper
+  irgen carve (1977 -> 1005 + irgen_base 1637) and the lib.rho
+  battery split (5343-line facade -> 9 lines + battery_{front,
+  stmt,wasm,ir,selfrun}.rho). Both verified as pure moves (self
+  canary byte-identical across each).
+- Still open from the 78 dig: boot's i64 loop locals in huge
+  dispatch fns emit type-invalid wasm; boot's checker accepts
+  chained `a.b.c[i] = v` stores (see defect 79); make() count lane
+  parity (boot accepts i64, self refuses).
+
 ### 2026-10-05 (session 5 — DEFECT 78 ROOT-CAUSED AND FIXED: five
 ### release-lane/pool bugs in one family; the ring's grandchild leg runs)
 
