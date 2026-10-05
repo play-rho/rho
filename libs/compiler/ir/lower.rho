@@ -983,7 +983,13 @@ fn low_index_store(mut lw: Lower, s: Node) {
         // +1 FIRST (it may be a shared fill value), then every
         // lane stores — a ptr-only store would leave the len lane
         // at the fill's value (boot's element-store law)
-        let opr = lw.f.vregs_typed(ir_ty(el), lanes00());
+        // the reg rides the ROW lane kind — ir_ty maps Str to Ref
+        // and irgen's Release then dispatches k.release on the
+        // data ptr, decrementing the string's first data word
+        // (defect 78: Vec[string] pushes corrupted every heap
+        // string they overwrote, one count per push)
+        let opr = lw.f.vregs_typed(row_ir_ty_of(el, lanes00()),
+                                   lanes00());
         let o0 = lw.f.emit(lw.cur, IrTy.I32,
           IrOp.Load(IrTy.I32, Val.Reg(addr), 0));
         let _os0 = lw.f.emit(lw.cur, IrTy.I32,
@@ -992,11 +998,11 @@ fn low_index_store(mut lw: Lower, s: Node) {
           IrOp.Load(IrTy.I32, Val.Reg(addr), 4));
         let _os1 = lw.f.emit(lw.cur, IrTy.I32,
           IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o1), 1));
-        let _sro = lw.f.emit(lw.cur, ir_ty(el),
+        let _sro = lw.f.emit(lw.cur, row_ir_ty_of(el, lanes00()),
           IrOp.Release(Val.Reg(opr)));
         // an immediate rhs (a literal string) parks into a row
         // first — row_base_of reads register lanes
-        let b = materialize(mut lw, fv, ir_ty(el));
+        let b = materialize(mut lw, fv, row_ir_ty_of(el, lanes00()));
         let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
         let _n0 = lw.f.emit(lw.cur, IrTy.I32,
           IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
@@ -1868,7 +1874,18 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let sty = static_ty_of(lw, name);
         match sty {
           Option.Some(t2) => {
-            let base = lw.f.vregs_typed(ir_ty(t2),
+            // the ROW lane kind for pairs — ir_ty maps Str to Ref
+            // and the GGet then reads one lane, leaving the len
+            // register unassigned (defect 78's static-string twin);
+            // scalars keep ir_ty (row_ir_ty_of would type them
+            // EnumAs)
+            let rty = match t2 {
+              Ty.Fn(_, _) => { ir_ty(t2) },
+              _ => {
+                if is_buf_ty(t2) { IrTy.Buf2 } else { ir_ty(t2) }
+              },
+            };
+            let base = lw.f.vregs_typed(rty,
                                          row_lanes_simple(t2));
             lw.f.emit_at(lw.cur, base, IrOp.GGet(key));
             return Val.Reg(base);
@@ -5819,13 +5836,32 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       lw.dead = false;
       let dpb = lw.f.block_param(body, IrTy.I32);
       let ipb = lw.f.block_param(body, IrTy.I32);
-      let sh = lw.f.emit(lw.cur, IrTy.I32,
-        IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
-      let addr = lw.f.emit(lw.cur, IrTy.I32,
-        IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
-      let cell = lw.f.emit(lw.cur, IrTy.Ref,
-        IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
-      let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
+      // a PAIR cell (string/slice, defect 78's retain twin): the
+      // cell spans 8 bytes and the ptr lane retains through
+      // srelease — a 4-byte Ref retain walks the len lanes as ids
+      // and increments the strings' first data words (k.retain on
+      // the data ptr)
+      if is_buf_ty(el2) {
+        let sh3 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(3)));
+        let addr3 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh3)));
+        let cellp = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+        let c0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Load(IrTy.I32, Val.Reg(addr3), 0));
+        let _cs0 = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.SlotSet(0, Val.Reg(cellp), Val.Reg(c0), 0));
+        let _crt = lw.f.emit(lw.cur, IrTy.Buf2,
+          IrOp.Retain(Val.Reg(cellp)));
+      } else {
+        let sh = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
+        let addr = lw.f.emit(lw.cur, IrTy.I32,
+          IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
+        let cell = lw.f.emit(lw.cur, IrTy.Ref,
+          IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
+        let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
+      }
       let nxi = lw.f.emit(lw.cur, IrTy.I32,
         IrOp.Bin(BinKind.Add, Val.Reg(ipb), Val.I64(1)));
       let mut nbargs = Vec[Val] { buf: [], n: 0 };

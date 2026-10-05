@@ -1657,6 +1657,84 @@ Two 0.2.0 laws up front:
   facade (backends/wasm/lib.rho as root) cannot resolve up-level
   uses by design — always check from libs/compiler/lib.rho.
 
+### 2026-10-05 (session 5 — DEFECT 78 ROOT-CAUSED AND FIXED: five
+### release-lane/pool bugs in one family; the ring's grandchild leg runs)
+
+- The forensic road (wasm-tools WAT probes + wasmtime backtraces +
+  k.print_u64 markers on a deterministic heap) pinned FIVE bugs,
+  one family — pair values (string/slice) mis-laned against the
+  kernel's ref/pool conventions:
+  1. `k.buf_alloc` never zeroed the walker word (+8): recycled
+     blocks carry stale stamps/data, and a string/plain slice
+     never re-stamps — its death dispatched a garbage id through
+     k.release's table hop (THE entry trap: k.srelease <- read_file,
+     dispatched ids 543/517/794…). Fixed in BOTH emitters
+     (boot/src/kernel.c + kernel_buf.rho).
+  2. `ir_ty(Ty.Str) = IrTy.Ref`: low_index_store's pair path typed
+     the old-cell reg Ref, so irgen's Release lowered to
+     k.release on the string DATA PTR — every overwritten cell
+     decremented the string's first data word ('frobnicate' ->
+     'crobnicate' = -3; Vec.push's make-fill cells). Fixed with
+     row_ir_ty_of. Pooled literals dodge this (the pool guard) —
+     why small probes stayed green.
+  3. gen_slice_walker_fn walked ALL managed elements at 4-byte
+     stride + k.release — wrong for pair cells (8-byte stride +
+     srelease; boot has k.walk.slicebuf for exactly this). A
+     Vec[string] death decremented every held string once per cell
+     ('abc' -> 'Zbc' at 3 cells). Fixed with a pair branch.
+  4. The range-slice retain walk (arr[0..n] of rc elements)
+     loaded each cell as a Ref and k.retained IT — incrementing
+     the strings' first data words ('build' -> 'cuild' = +1).
+     Fixed with the Buf2 twin of 2.
+  5. THE POOL OVERFLOW: the literal pool's budget is 8192..65536
+     (56KB); the child's undeduped pool reached ~590KB and its
+     tail literals landed inside the allocator's arena — the
+     first blocks stamped them (the rebuilt child's "unknown
+     pass 'fold'": run_pass's literal read 0 at runtime while the
+     file held the bytes). Fix: at gen finalize the heap's
+     bump/end state words RELOCATE past the aligned pool top, and
+     every retain/release/sretain/srelease/append guard now LOADS
+     the pool-top state word (K_OFF_POOLTOP=12) instead of a
+     baked 65536 — literals in [65536, pool_top) stay immortal,
+     heap blocks start above them. Both emitters; boot's pool
+     also dedupes (self's does not — a separate parity gap).
+     NOTE: the self side had to REPLACE the state segment
+     (datas.set) — in-place slice stores through a ref-cell
+     struct field silently did not land (filed below).
+- The old "table divergence" theory (child elem 243 vs mirror
+  533) was a RED HERRING for the trap: the child's table is
+  internally consistent; the real divergence surface was the
+  runtime heap and pool. The shrunk cmp-step registry (16 vs 162)
+  stays an unexplained-but-benign parity observation.
+- Pins: tests/lang/vec_heap_string_test.rho (bug 2), 
+  tests/lang/walker_word_zero_test.rho (bugs 1+3+4), 
+  tests/lang/pool_overflow_test.rho (bug 5: eight ~7.3KB literals
+  cross the 56KB budget; heap churn runs BEFORE the literal
+  reads). All three fail under the pre-fix mirror (wzz / Zbc /
+  stamped literals) and pass under boot + the fixed mirror.
+  Suites 145 -> 148 (gate.sh + testruntest.c pins bumped,
+  tests/out.txt regenerated). Selftest 1842/0. Both canaries
+  refreshed (kernel emission change: the +8 zeroing and the
+  state-word guards).
+- NEW DEFECTS FILED (open, repro in /tmp/d78m):
+  - const-string statics mis-read by self ("ken 8192": a
+    top-level `const A: string` read through the comptime path
+    yields the pool offset as len; 3-line repro tc.rho — the
+    GGet reg now takes row_ir_ty_of but the ck.consts path still
+    mis-lanes; boot is correct).
+  - silent store loss: `st.bytes.items()[k] = v` through a
+    Vec.get(i).get() struct reference did not land in self-built
+    code (worked around via wholesale datas.set).
+  - boot emits type-invalid wasm for an i64 loop local inside a
+    huge dispatch fn ("local.set[0] expected i32, found i64.add")
+    — surfaced while editing gen_module_g; boot's checker also
+    accepts `a.b.c[i] = v` chained slice stores it then
+    mis-emits, and accepts an i64 make() count self refuses.
+- Verified end-to-end: the mirror (rebuilt with all five fixes)
+  rebuilds the child under wasmtime; the child validates, parses
+  its request cleanly, and (grandchild leg) builds + runs hello.
+  The interp child leg relaunch (cap >= 6h) follows the gate.
+
 ### 2026-10-05 (session 4, later — DEFECT 78 FILED: the grandchild
 ### leg traps on entry; the child was never actually runnable)
 

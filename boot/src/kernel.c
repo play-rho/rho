@@ -287,7 +287,8 @@ static void build_retain(KFn *f) {
     // pool pointers carry no header: retain is a no-op (literals are
     // immortal — data segments re-apply per run, never freed)
     k(f, OP_LOCAL_GET, 0);
-    k(f, OP_I32_CONST, K_HEAP_BASE);
+    // the literal/pool boundary rides the state word (defect 78)
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
     k(f, OP_I32_LT_U, 0);
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 0);
@@ -313,7 +314,8 @@ static void build_release(KFn *f, KCtx ctx) {
     f->locals[1] = VT_I32;
     // pool pointers carry no header: release is a no-op
     k(f, OP_LOCAL_GET, 0);
-    k(f, OP_I32_CONST, K_HEAP_BASE);
+    // the literal/pool boundary rides the state word (defect 78)
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
     k(f, OP_I32_LT_U, 0);
     k_v(f, OP_IF);
     k(f, OP_RETURN, 0);
@@ -713,6 +715,12 @@ static void build_buf_alloc(KFn *f, KCtx ctx) {
     k(f, OP_LOCAL_GET, 2);
     k(f, OP_I32_CONST, 1);
     K_MEM_STORE();
+    // walker@8 = 0: a recycled block carries its previous life's
+    // stamp (or data) at +8, and a string/plain slice never stamps
+    // — releasing it would dispatch the stale id through
+    // k.release's table hop (defect 78's grandchild entry trap)
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, 0); K_MEM_STORE();
     // len@16, cap@20, size@12 (allocator classing)
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 16); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 0); K_MEM_STORE();
@@ -797,7 +805,8 @@ static void build_append(KFn *f, KCtx ctx) {
     // if s >= HEAP && rc(s-24) == 1 && cap(s-4) >= s_len + t_len:
     // len = s_len + t_len; fill at s_len; return s
     k(f, OP_LOCAL_GET, 0);
-    k(f, OP_I32_CONST, K_HEAP_BASE);
+    // the literal/pool boundary rides the state word (defect 78)
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
     k(f, OP_I32_GE_U, 0);
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
@@ -843,7 +852,8 @@ static void build_append_ch(KFn *f, KCtx ctx) {
     f->locals[2] = VT_I32;   // 6: i
     // in place: heap && rc==1 && cap >= len + n
     k(f, OP_LOCAL_GET, 0);
-    k(f, OP_I32_CONST, K_HEAP_BASE);
+    // the literal/pool boundary rides the state word (defect 78)
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
     k(f, OP_I32_GE_U, 0);
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
@@ -933,7 +943,8 @@ static void build_sretain(KFn *f, KCtx ctx) {
     f->results[0] = VT_I32;
     f->n = 0;
     k(f, OP_LOCAL_GET, 0);
-    k(f, OP_I32_CONST, K_HEAP_BASE);
+    // the literal/pool boundary rides the state word (defect 78)
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
     k(f, OP_I32_GE_U, 0);
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
@@ -948,7 +959,8 @@ static void build_srelease(KFn *f, KCtx ctx) {
     f->params[0] = VT_I32;
     f->n = 0;
     k(f, OP_LOCAL_GET, 0);
-    k(f, OP_I32_CONST, K_HEAP_BASE);
+    // the literal/pool boundary rides the state word (defect 78)
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
     k(f, OP_I32_GE_U, 0);
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
@@ -1024,6 +1036,7 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     // state: bump/end init + classes table in a data segment
     memset(k_state, 0, sizeof k_state);
     put_u32(K_OFF_BUMP, K_HEAP_BASE);
+    put_u32(K_OFF_POOLTOP, K_HEAP_BASE);
     put_u32(K_OFF_END, 65536);
     for (usize i = 0; i < K_NCLASS; i++)
         put_u32(16 + (u32)i * 4, K_CLASSES[i]);

@@ -79,6 +79,7 @@ use kernel_flt.build_print_f64;
 use kernel_flt.build_sprint_bits;
 use kernel_flt.build_sprint_f64_fix;
 use kernel_base.K_HEAP_BASE;
+use kernel_base.K_OFF_POOLTOP;
 use kernel_buf;
 use kernel_buf.build_buf_alloc;
 use kernel_buf.build_buf_fill;
@@ -351,7 +352,10 @@ fn build_retain(mut f: KFn) {
   f.results.push(I32);
   f.locals.push(I32);
   k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  // the literal/pool boundary rides the state word (defect 78's
+  // relocated heap): literals may extend past K_HEAP_BASE
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32LtU, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 0);
@@ -374,7 +378,10 @@ fn build_release(mut f: KFn, ctx: KCtx) {
   f.locals.push(I32);
   // pool pointers carry no header: release is a no-op
   k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  // the literal/pool boundary rides the state word (defect 78's
+  // relocated heap): literals may extend past K_HEAP_BASE
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32LtU, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.Return, 0);
@@ -907,6 +914,7 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
     si = si + 1;
   }
   put_u32(mut state, K_OFF_BUMP, K_HEAP_BASE as u32);
+  put_u32(mut state, K_OFF_POOLTOP, K_HEAP_BASE as u32);
   put_u32(mut state, K_OFF_END, 65536);
   put_u32(mut state, 16 + 0 * 4, C0 as u32);
   put_u32(mut state, 16 + 1 * 4, C1 as u32);

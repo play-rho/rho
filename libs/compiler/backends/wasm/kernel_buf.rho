@@ -20,6 +20,7 @@ use kernel_base.KFn;
 use kernel_base.k;
 use kernel_base.k_v;
 use kernel_base.K_HEAP_BASE;
+use kernel_base.K_OFF_POOLTOP;
 use kernel_base.KCtx;
 
 fn k_end(mut f: KFn) {
@@ -42,6 +43,15 @@ pub fn build_buf_alloc(mut f: KFn, ctx: KCtx) {
   // rc = 1 (alloc zeroes; the +1 is the expression's)
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Store, 0);
+  // walker@8 = 0: a recycled block carries its previous life's
+  // stamp (or data) at +8, and a string/plain slice never stamps —
+  // releasing it would dispatch the stale id through k.release's
+  // table hop (defect 78's grandchild entry trap)
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.I32Store, 0);
   // len@16, cap@20, size@12 (allocator classing)
   k(mut f, WOp.LocalGet, 2);
@@ -154,7 +164,10 @@ pub fn build_append(mut f: KFn, ctx: KCtx) {
   f.results.push(ValT.I32);
   // in place: heap-resident, rc==1, cap fits
   k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  // the literal/pool boundary rides the state word (defect 78's
+  // relocated heap): literals may extend past K_HEAP_BASE
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32GeU, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 0);
@@ -213,7 +226,10 @@ pub fn build_append_ch(mut f: KFn, ctx: KCtx) {
   f.locals.push(ValT.I32);   // local 6: i
   // in place: heap && rc==1 && cap >= len + n
   k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  // the literal/pool boundary rides the state word (defect 78's
+  // relocated heap): literals may extend past K_HEAP_BASE
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32GeU, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 0);
@@ -348,7 +364,10 @@ pub fn build_sretain(mut f: KFn, ctx: KCtx) {
   f.params.push(ValT.I32);
   f.results.push(ValT.I32);
   k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  // the literal/pool boundary rides the state word (defect 78's
+  // relocated heap): literals may extend past K_HEAP_BASE
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32GeU, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 0);
@@ -363,7 +382,10 @@ pub fn build_sretain(mut f: KFn, ctx: KCtx) {
 pub fn build_srelease(mut f: KFn, ctx: KCtx) {
   f.params.push(ValT.I32);
   k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.I32Const, K_HEAP_BASE as u64);
+  // the literal/pool boundary rides the state word (defect 78's
+  // relocated heap): literals may extend past K_HEAP_BASE
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32GeU, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 0);

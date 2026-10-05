@@ -21,6 +21,10 @@ use std.collections.Vec;
 
 pub const K_OFF_BUMP = 0;
 pub const K_OFF_END = 4;
+// the literal pool's exclusive top (>= K_HEAP_BASE once the pool
+// outgrows its budget and the heap relocates past it — defect 78):
+// the retain/release guards load this word, never a baked constant
+pub const K_OFF_POOLTOP = 12;
 pub const K_OFF_SCRATCH = 8;
 pub const K_NCLASS = 15;
 pub const K_OFF_HEADS = 76;             // 16 + K_NCLASS * 4

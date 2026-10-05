@@ -31,6 +31,10 @@
 //    65536  heap blocks begin (page 1)
 #define K_OFF_BUMP     0
 #define K_OFF_END      4
+/* the literal pool's exclusive top (>= K_HEAP_BASE once the pool
+ * outgrows its budget and the heap relocates past it — defect 78):
+ * the retain/release guards load this word, never a baked const */
+#define K_OFF_POOLTOP  12
 #define K_OFF_SCRATCH  8
 #define K_NCLASS       15
 #define K_OFF_HEADS     (16 + K_NCLASS * 4)   // 76

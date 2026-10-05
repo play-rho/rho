@@ -61,6 +61,10 @@ use ops.WOp;
 use kernel_base;
 use kernel_base.KIds;
 use kernel_base.K_POOL_BASE;
+use kernel_base.K_HEAP_BASE;
+use kernel_base.K_OFF_BUMP;
+use kernel_base.K_OFF_END;
+use kernel_base.K_OFF_POOLTOP;
 use kernel_core.kernel_install;
 use ir.IrParam;
 use ir.IrBlock;
@@ -107,6 +111,16 @@ pub struct GDef {
 pub struct TestExport {
   ir_name: string,
   export: string,
+}
+
+// the three state words the finalize pass moves together (defect
+// 78's relocated heap): bump, end, the pool top the guards load
+fn vec3w(a: i32, b: i32, c: i32) -> Vec[i32] {
+  let mut out = Vec[i32] { buf: [], n: 0 };
+  out.push(a);
+  out.push(b);
+  out.push(c);
+  return out;
 }
 
 pub fn gen_module2(mut funcs: Vec[IrFunc], ls: Layouts,
@@ -495,6 +509,50 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
     }
     ti = ti + 1;
   }
+  // the pool's budget ends at K_HEAP_BASE; a program whose
+  // literals outgrow it (the compiler itself pools ~590KB) would
+  // land pool bytes inside the allocator's arena — the first
+  // allocations stamp them (defect 78's 'unknown pass' leg:
+  // literals silently zeroed at runtime). The heap start RELOCATES
+  // past the pool top: the state segment's bump/end words (datas
+  // [0], written by kernel_install at K_HEAP_BASE) move to the
+  // aligned pool top; the <K_HEAP_BASE literal guards stay exact
+  // (every byte in [K_HEAP_BASE, pool_top) IS a literal now), and
+  // the first alloc's need covers the raised bump, so memory.grow
+  // still lands right
+  {
+    let pool_top = K_POOL_BASE + g.pool;
+    let mut base2 = K_HEAP_BASE;
+    if pool_top > K_HEAP_BASE {
+      base2 = (pool_top + 7) / 8 * 8;
+    }
+    // words 0/1 = the heap's bump/end start, word 3 = the pool
+    // top the retain/release guards load — all three move together
+    // (the state segment is REPLACED wholesale: in-place slice
+    // stores through the ref-cell did not land)
+    let st = g.m.datas.get(0).get();
+    let mut nb = Vec[u8] { buf: [], n: 0 };
+    let srcb = st.bytes.items();
+    let mut bi = 0;
+    while bi < st.bytes.len() {
+      nb.push(srcb[bi]);
+      bi = bi + 1;
+    }
+    let words = vec3w(K_OFF_BUMP, K_OFF_END, K_OFF_POOLTOP);
+    let mut wi2 = 0;
+    while wi2 < 3 {
+      let mut v = base2 as u32;
+      let base = words.get(wi2).get();
+      let mut q = 0;
+      while q < 4 {
+        nb.set(base + q, (v % 256) as u8);
+        v = v / 256;
+        q = q + 1;
+      }
+      wi2 = wi2 + 1;
+    }
+    g.m.datas.set(0, WData { offset: st.offset, bytes: nb });
+  };
   return Result.Ok(g.m);
 }
 
@@ -626,12 +684,23 @@ fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
 // releasing through k.release
 fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
   let mut code = Vec[WInstr] { buf: [], n: 0 };
-  // n = mem[block+16] >> 2
+  // a PAIR element (string or slice, defect 78's third root): the
+  // cell is 8 bytes (ptr, len) and the ptr lane releases through
+  // k.srelease — boot's k.walk.slicebuf law; a 4-byte k.release
+  // walk decrements the strings' first data words and feeds the
+  // len lanes to the table as ids
+  let pair = match el {
+    Ty.Str => { true },
+    Ty.Slice(_) => { true },
+    _ => { false },
+  };
+  let shift = if pair { 3 } else { 2 };
+  // n = mem[block+16] >> shift
   code.push(instr(WOp.LocalGet, 0));
   code.push(instr(WOp.I32Const, 16));
   code.push(instr(WOp.I32Add, 0));
   code.push(instr(WOp.I32Load, 0));
-  code.push(instr(WOp.I32Const, 2));
+  code.push(instr(WOp.I32Const, shift as u64));
   code.push(instr(WOp.I32ShrU, 0));
   code.push(instr(WOp.LocalSet, 1));
   code.push(instr(WOp.I32Const, 0));
@@ -643,16 +712,20 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
   code.push(instr(WOp.LocalGet, 1));
   code.push(instr(WOp.I32GeU, 0));
   code.push(instr(WOp.BrIf, 1));
-  // k.release(mem[block + 24 + i*4])
+  // release(mem[block + 24 + i*cell])
   code.push(instr(WOp.LocalGet, 0));
   code.push(instr(WOp.I32Const, 24));
   code.push(instr(WOp.I32Add, 0));
   code.push(instr(WOp.LocalGet, 2));
-  code.push(instr(WOp.I32Const, 2));
+  code.push(instr(WOp.I32Const, shift as u64));
   code.push(instr(WOp.I32Shl, 0));
   code.push(instr(WOp.I32Add, 0));
   code.push(instr(WOp.I32Load, 0));
-  code.push(instr(WOp.Call, g.ids.release as u64));
+  if pair {
+    code.push(instr(WOp.Call, g.ids.srelease as u64));
+  } else {
+    code.push(instr(WOp.Call, g.ids.release as u64));
+  }
   code.push(instr(WOp.LocalGet, 2));
   code.push(instr(WOp.I32Const, 1));
   code.push(instr(WOp.I32Add, 0));

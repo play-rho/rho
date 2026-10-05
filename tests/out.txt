@@ -106,6 +106,7 @@ ok   file:tests/lang/option_test.rho
 ok   file:tests/lang/overload_test.rho
 ok   file:tests/lang/panic_test.rho
 ok   file:tests/lang/pattern_borrow_test.rho
+ok   file:tests/lang/pool_overflow_test.rho
 ok   file:tests/lang/precedence_test.rho
 ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_test.rho
@@ -115,6 +116,8 @@ ok   file:tests/lang/shortcircuit_test.rho
 ok   file:tests/lang/slice_managed_test.rho
 ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/u16_slice_test.rho
+ok   file:tests/lang/vec_heap_string_test.rho
+ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
@@ -143,4 +146,4 @@ ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_test.rho
-145/145 passed
+148/148 passed

@@ -1,0 +1,41 @@
+// spec: defect 78 — a heap-built string pushed into Vec[string]
+// must keep its bytes: the element store `buf[i] = v` retired the
+// overwritten cell through k.release (ir_ty(Str) = Ref) instead of
+// k.srelease, decrementing the string's first data word once per
+// push (the fill value shares the cell until the store overwrites
+// it). Pooled literals dodge this (the sub-64KiB release guard
+// skips them) — the pushed string must be heap-built.
+// exit: 0
+// out: before [zzz]
+// out: after  [zzz]
+// out: after2 [zzz]
+// out: cells [zzz|zzz|zzz]
+use std.collections.Vec;
+
+fn heap_str(fill: u8, n: i32) -> string {
+  let mut b = make([]u8, n, fill);
+  b[0] = 122;
+  b[1] = 122;
+  b[2] = 122;
+  return str_from_bytes(b, n);
+}
+
+fn main() -> i32 {
+  let s = heap_str(46, 3);
+  printf("before [{}]\n", s);
+  let mut v = Vec[string] { buf: [], n: 0 };
+  v.push(s);
+  v.push(s);
+  v.push(s);
+  printf("after  [{}]\n", s);
+  // more churn: re-push into grown cells, overwrite non-zero cells
+  let mut i = 0;
+  while i < 6 {
+    v.push(s);
+    i = i + 1;
+  }
+  printf("after2 [{}]\n", s);
+  printf("cells [{}|{}|{}]\n", v.get(0).get(), v.get(1).get(),
+         v.get(2).get());
+  return 0;
+}

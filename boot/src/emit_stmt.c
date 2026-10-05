@@ -1178,6 +1178,26 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         WData d = em.pool_segs[i];
         APUSH(em.m->data, d);
     }
+    // the pool's budget ends at K_HEAP_BASE; a program whose
+    // literals outgrow it would land pool bytes inside the
+    // allocator's arena — the first allocations stamp them
+    // (defect 78's pool-overflow leg). The heap start RELOCATES
+    // past the pool top: the state segment's bump/end words
+    // (data[0], written by kernel_install at K_HEAP_BASE) move to
+    // the aligned pool top; the <K_HEAP_BASE literal guards stay
+    // exact, and the first alloc's need covers the raised bump so
+    // memory.grow still lands right
+    {
+        u32 pool_top = K_POOL_BASE + (u32)em.pool_top;
+        u32 base = K_HEAP_BASE;
+        if (pool_top > K_HEAP_BASE) base = (pool_top + 7u) & ~7u;
+        // words 0/1 = the heap's bump/end start, word 2 = the pool
+        // top the retain/release guards load — all three move together
+        u32 *state = (u32 *)(void *)em.m->data[0].bytes;
+        state[K_OFF_BUMP / 4] = base;
+        state[K_OFF_END / 4] = base;
+        state[K_OFF_POOLTOP / 4] = base;
+    }
     if (em.bad) return NULL;
     return em.m;
 }
