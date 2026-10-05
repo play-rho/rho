@@ -168,6 +168,7 @@ pub fn write(m: WModule) -> Vec[u8] {
   }
   sm.table_min = m.table_min;
   sm.mem_min = m.mem_min;
+  sm.import_mem_mod = m.import_mem_mod;
   let mut gi = 0;
   while gi < m.globals.len() {
     let g = m.globals.get(gi).get();
@@ -203,9 +204,15 @@ pub fn write(m: WModule) -> Vec[u8] {
     let ex = m.exports.get(ei).get();
     let mut kind: u8 = 0;
     match ex.kind {
-      ExpKind.Func => { kind = 0; },
-      ExpKind.Mem => { kind = 2; },
-      ExpKind.Global => { kind = 3; },
+      ExpKind.Func => {
+        kind = 0;
+      },
+      ExpKind.Mem => {
+        kind = 2;
+      },
+      ExpKind.Global => {
+        kind = 3;
+      },
     }
     let we = Export { name: ex.name, kind: kind, idx: ex.idx };
     sm.exports.push(we);

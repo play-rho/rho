@@ -4,7 +4,9 @@
 // out: one 1
 // out: 5
 fn pick[T](a: T, b: T, first: bool) -> T {
-  if first { return a; }
+  if first {
+    return a;
+  }
   return b;
 }
 struct Pair[T, U] {
@@ -23,8 +25,12 @@ fn main() -> i32 {
   printf("{} {}\n", q.first, q.second);
   let e: Result[i32, string] = Result.Ok(5);
   match e {
-    Result.Ok(v) => { printf("{}\n", v); },
-    Result.Err(m) => { printf("{}\n", m); },
+    Result.Ok(v) => {
+      printf("{}\n", v);
+    },
+    Result.Err(m) => {
+      printf("{}\n", m);
+    },
   }
   return 0;
 }

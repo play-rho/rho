@@ -125,6 +125,21 @@ int cli_run(int argc, char **argv) {
                                verb);
             const char *e = argv[++i];
             APUSH(c.exports, e);
+        } else if (strcmp(a, "--import-memory") == 0) {
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--import-memory' is a build flag, not a '%s' flag",
+                               verb);
+            c.import_memory = true;
+        } else if (strcmp(a, "--import-module") == 0) {
+            if (i + 1 >= argc)
+                return refuse0("flag '--import-module' expects a name");
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--import-module' is a build flag, not a '%s' flag",
+                               verb);
+            const char *nm = argv[++i];
+            if (!*nm)
+                return refuse0("--import-module wants a non-empty name");
+            c.import_module = nm;
         } else if (a[0] == '-' && a[1] != '\0') {
             return refuse1("unknown flag '%s'", a);
         } else {
@@ -132,6 +147,11 @@ int cli_run(int argc, char **argv) {
             APUSH(c.paths, p);
         }
     }
+
+    // W.R10: --import-module names the imported memory and nothing
+    // else — without --import-memory it is refused, never inert
+    if (c.import_module && !c.import_memory)
+        return refuse0("--import-module rides with --import-memory");
 
     if (diag_usage_hit()) {
         usage_line();

@@ -26,28 +26,50 @@ trait Show {
 // owner's variables are the method's own (implicit owner-generics),
 // bound at the call site by the receiver's instance.
 fn Option.get(self) -> T {
-  return match self { Option.Some(v) => v, Option.None => panic("unwrap on empty"), };
+  return match self {
+    Option.Some(v) => v,
+    Option.None => panic("unwrap on empty"),
+  };
 }
 fn Option.get_or(self, d: T) -> T {
-  return match self { Option.Some(v) => v, Option.None => d, };
+  return match self {
+    Option.Some(v) => v,
+    Option.None => d,
+  };
 }
 fn Option.ok_or(self, e: string) -> Result[T, string] {
-  return match self { Option.Some(v) => Result.Ok(v), Option.None => Result.Err(e), };
+  return match self {
+    Option.Some(v) => Result.Ok(v),
+    Option.None => Result.Err(e),
+  };
 }
 fn Option.ok_or_else(self, f: fn() -> string) -> Result[T, string] {
-  return match self { Option.Some(v) => Result.Ok(v), Option.None => Result.Err(f()), };
+  return match self {
+    Option.Some(v) => Result.Ok(v),
+    Option.None => Result.Err(f()),
+  };
 }
 fn Result.unwrap(self) -> T {
-  return match self { Result.Ok(v) => v, Result.Err(m) => panic("unwrap on empty"), };
+  return match self {
+    Result.Ok(v) => v,
+    Result.Err(m) => panic("unwrap on empty"),
+  };
 }
 fn Result.unwrap_or(self, d: T) -> T {
-  return match self { Result.Ok(v) => v, Result.Err(m) => d, };
+  return match self {
+    Result.Ok(v) => v,
+    Result.Err(m) => d,
+  };
 }
 fn assert(c: bool) {
-  if !c { panic("assertion failed"); }
+  if !c {
+    panic("assertion failed");
+  }
 }
 fn assert_eq[T: Eq](a: T, b: T) {
-  if !(a == b) { panic("assert_eq failed"); }
+  if !(a == b) {
+    panic("assert_eq failed");
+  }
 }
 fn printf(s: string, rest: string...) {
 }

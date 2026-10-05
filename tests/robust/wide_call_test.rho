@@ -2,7 +2,9 @@
 // exit: 0
 // out: 2000 5000 3
 fn depth(n: i32) -> i32 {
-  if n == 0 { return 0; }
+  if n == 0 {
+    return 0;
+  }
   return 1 + depth(n - 1);
 }
 fn main() -> i32 {

@@ -120,6 +120,11 @@ typedef struct WModule {
     WElem *elems;         // element segments (table of func idxs)
     u32 mem_min;          // pages (64 KiB each)
     const char *name;     // module name for WAT
+    // W.R10: --import-memory — the one memory rides the import
+    // section (kind 0x02) under import_module (default "env")
+    // instead of a defined memory section; --import-module names it
+    bool import_memory;
+    const char *import_module;
     // The symbol policy (spec §7): cli/app artifacts carry no name
     // section (minified); lib artifacts (main-less entries) keep
     // pub top-level fn names; -g keeps every name.

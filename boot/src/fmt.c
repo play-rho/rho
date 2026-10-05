@@ -22,6 +22,10 @@ typedef struct {
     u32 next_comment;    // replay cursor
     const char *text;    // normalized source (comment bytes)
     Node *pending;       // comments drained up to this node's line
+    int sdepth;          // W.R14: the depth of the statement under
+                         // print — an if/match/block EXPRESSION
+                         // breaks at its enclosing statement's
+                         // depth, not depth 0
 } F;
 
 static void f_expr(F *f, Node *n, int parent_prec);
@@ -29,7 +33,6 @@ static void f_pat(F *f, Node *n);
 static void f_ty(F *f, Ty *t);
 static void f_block_inline(F *f, Node *b);
 static void f_stmt_inline(F *f, Node *n);
-static void f_arm_body(F *f, Node *b, bool inline_form);
 static void f_arm_stmt(F *f, Node *n);
 static bool arm_body_is_stmt(Node *b);
 static void f_stmt(F *f, Node *n, int depth);
@@ -510,7 +513,6 @@ static void f_expr(F *f, Node *n, int parent_prec) {
             f_leading(f, span_line(f, st->span), 1);
             f_indent(f, 1);
             f_stmt(f, st, 1);
-            f_on_line(f, node_end_line(f, st));
             f_str(f, "\n");
         }
         if (b->u.block.tail) {
@@ -522,7 +524,6 @@ static void f_expr(F *f, Node *n, int parent_prec) {
                 f_stmt(f, t, 1);
             else
                 f_expr(f, t, 0);
-            f_on_line(f, node_end_line(f, t));
             f_str(f, "\n");
         }
         f_str(f, "}");
@@ -551,82 +552,35 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         f_str(f, ")");
         return;
     case ND_IF: {
-        // an if EXPRESSION. Arms that CAN sit on one line print
-        // inline; arms carrying multi-line statements (while, match,
-        // nested statement-ifs) print in the statement form — blocks
-        // are expressions, so the multi-line shape re-parses in any
-        // expression position and the fixpoint holds either way
-        if (!block_inline_ok(n->u.if_.then_blk)
-            || (n->u.if_.else_blk
-                && n->u.if_.else_blk->kind != ND_IF
-                && !block_inline_ok(n->u.if_.else_blk))) {
-            f_stmt(f, n, 0);
-            return;
-        }
-        f_str(f, "if ");
-        f_expr(f, n->u.if_.cond, 0);
-        f_str(f, " { ");
-        f_block_inline(f, n->u.if_.then_blk);
-        f_str(f, " }");
-        if (n->u.if_.else_blk) {
-            f_str(f, " else ");
-            if (n->u.if_.else_blk->kind == ND_IF) {
-                f_expr(f, n->u.if_.else_blk, 0);
-            } else {
-                f_str(f, "{ ");
-                f_block_inline(f, n->u.if_.else_blk);
-                f_str(f, " }");
-            }
-        }
+        // an if EXPRESSION — W.R14 §3.1: the branches are blocks,
+        // their braces own their lines; the statement shape
+        // re-parses in any expression position (blocks are
+        // expressions), and the fixpoint holds either way
+        f_stmt(f, n, f->sdepth);
         return;
     }
     case ND_BLOCK: {
-        if (!block_inline_ok(n)) {
-            // an unfoldable block EXPRESSION prints the brace-own-
-            // lines shape WITHOUT the terminating ';' (the enclosing
-            // statement supplies it — f_stmt's `};` form here would
-            // double it and the output would not re-parse)
-            f_str(f, "{");
-            f_on_line(f, span_line(f, n->span));
-            f_str(f, "\n");
-            f_block(f, n, 0);
-            f_indent(f, 0);
-            f_str(f, "}");
-            return;
-        }
-        f_str(f, "{ ");
-        f_block_inline(f, n);
-        f_str(f, " }");
+        // a bare block EXPRESSION — W.R14 §3.1: it breaks, printed
+        // WITHOUT the terminating ';' (the enclosing statement
+        // supplies it — f_stmt's `};` form here would double it
+        // and the output would not re-parse)
+        f_str(f, "{");
+        f_on_line(f, span_line(f, n->span));
+        f_str(f, "\n");
+        // the closing aligns with the statement that carries the
+        // block — the body's own printing moves sdepth, so the
+        // entry depth rides a local
+        int d = f->sdepth;
+        f_block(f, n, d);
+        f_indent(f, d);
+        f_str(f, "}");
         return;
     }
     case ND_MATCH: {
-        // an arm block carrying multi-line statements forces the
-        // statement shape (the closure/if law)
-        bool arms_inline = true;
-        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
-            Node *ab = n->u.match_.arms[i]->u.arm.body;
-            if (ab->kind == ND_BLOCK && !block_inline_ok(ab))
-                arms_inline = false;
-        }
-        if (!arms_inline) {
-            f_stmt(f, n, 0);
-            return;
-        }
-        f_str(f, "match ");
-        f_expr(f, n->u.match_.scrutinee, 0);
-        f_str(f, " { ");
-        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
-            if (i) f_str(f, " ");
-            f_pat(f, n->u.match_.arms[i]->u.arm.pat);
-            if (n->u.match_.arms[i]->u.arm.guard) {
-                f_str(f, " if ");
-                f_expr(f, n->u.match_.arms[i]->u.arm.guard, 0);
-            }
-            f_str(f, " => ");
-            f_arm_body(f, n->u.match_.arms[i]->u.arm.body, true);
-            f_str(f, ",");
-        }
-        f_str(f, " }");
+        // a match EXPRESSION — W.R14 §5.2: one arm per line; the
+        // statement shape carries it (braceless arm bodies stay
+        // inline per §3.5)
+        f_stmt(f, n, f->sdepth);
         return;
     }
     default:
@@ -762,87 +716,6 @@ static void f_block_inline(F *f, Node *b) {
     }
 }
 
-// ---- W.R2: the short-block single-line law --------------------------------------------
-//
-// A statement-position if/while/loop/match whose block holds
-// EXACTLY ONE simple statement (no nested block, no control
-// statement, no tail) prints on one line when the whole line
-// (indent included) fits 60 columns; two statements always
-// expand. Mirrors fmt/lib.rho's short_block_ok family exactly —
-// the plugin leg byte-compares the two formatters.
-
-static bool short_block_ok(Node *b) {
-    if (ALEN(b->u.block.stmts) != 1 || b->u.block.tail) return false;
-    NodeKind k = b->u.block.stmts[0]->kind;
-    return k == ND_LET || k == ND_ASSIGN || k == ND_EXPR_STMT
-           || k == ND_RETURN || k == ND_DEFER || k == ND_BREAK
-           || k == ND_CONTINUE;
-}
-
-static bool short_if_ok(Node *n) {
-    if (!short_block_ok(n->u.if_.then_blk)) return false;
-    if (n->u.if_.else_blk) {
-        if (n->u.if_.else_blk->kind == ND_IF)
-            return short_if_ok(n->u.if_.else_blk);
-        return short_block_ok(n->u.if_.else_blk);
-    }
-    return true;
-}
-
-static bool short_match_ok(Node *n) {
-    for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
-        Node *ab = n->u.match_.arms[i]->u.arm.body;
-        if (ab->kind == ND_BLOCK && !short_block_ok(ab)) return false;
-    }
-    return true;
-}
-
-static void f_if_oneline(F *f, Node *n) {
-    f_str(f, "if ");
-    f_expr(f, n->u.if_.cond, 1);
-    f_str(f, " { ");
-    f_block_inline(f, n->u.if_.then_blk);
-    f_str(f, " }");
-    if (n->u.if_.else_blk) {
-        f_str(f, " else ");
-        if (n->u.if_.else_blk->kind == ND_IF) {
-            f_if_oneline(f, n->u.if_.else_blk);
-        } else {
-            f_str(f, "{ ");
-            f_block_inline(f, n->u.if_.else_blk);
-            f_str(f, " }");
-        }
-    }
-}
-
-static void f_loop_oneline(F *f, Node *n) {
-    if (n->u.loop_.label.id)
-        f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
-    if (n->kind == ND_WHILE) {
-        f_str(f, "while ");
-        f_expr(f, n->u.loop_.cond, 1);
-    } else {
-        f_str(f, "loop");
-    }
-    f_str(f, " { ");
-    f_block_inline(f, n->u.loop_.body);
-    f_str(f, " }");
-}
-
-static void f_for_oneline(F *f, Node *n) {
-    if (n->u.for_.label.id)
-        f_fmt(f, "%s: ", sym_str(n->u.for_.label));
-    f_fmt(f, "for %s in ", sym_str(n->u.for_.var));
-    f_expr(f, n->u.for_.iter, 1);
-    if (n->u.for_.hi) {
-        f_str(f, "..");
-        f_expr(f, n->u.for_.hi, 1);
-    }
-    f_str(f, " { ");
-    f_block_inline(f, n->u.for_.body);
-    f_str(f, " }");
-}
-
 // W.R7: a statement-led arm body renders WITHOUT its ';' — the
 // arm's comma is the terminator (one delimiter law)
 static void f_arm_stmt(F *f, Node *n) {
@@ -874,71 +747,6 @@ static bool arm_body_is_stmt(Node *b) {
            || b->kind == ND_BREAK || b->kind == ND_CONTINUE;
 }
 
-static void f_arm_body(F *f, Node *b, bool inline_form) {
-    if (b->kind == ND_BLOCK) {
-        if (inline_form) {
-            f_str(f, "{ ");
-            f_block_inline(f, b);
-            f_str(f, " }");
-        } else {
-            f_expr(f, b, 0);
-        }
-    } else if (arm_body_is_stmt(b)) {
-        f_arm_stmt(f, b);
-    } else {
-        f_expr(f, b, 0);
-    }
-}
-
-static void f_match_oneline(F *f, Node *n) {
-    f_str(f, "match ");
-    f_expr(f, n->u.match_.scrutinee, 1);
-    f_str(f, " { ");
-    for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
-        if (i) f_str(f, " ");
-        Node *a = n->u.match_.arms[i];
-        f_pat(f, a->u.arm.pat);
-        if (a->u.arm.guard) {
-            f_str(f, " if ");
-            f_expr(f, a->u.arm.guard, 0);
-        }
-        f_str(f, " => ");
-        f_arm_body(f, a->u.arm.body, true);
-        f_str(f, ",");
-    }
-    f_str(f, " }");
-}
-
-#define SHORT_LINE_COLS 60
-
-// render the one-line candidate into a scratch builder and count
-// its bytes — the 60-column law measures before committing
-static usize stmt_oneline_len(Node *n, F *f) {
-    F s = { NULL, 0, 0, f->comments, 0, f->text, NULL };
-    if (n->kind == ND_IF) f_if_oneline(&s, n);
-    else if (n->kind == ND_WHILE || n->kind == ND_LOOP)
-        f_loop_oneline(&s, n);
-    else if (n->kind == ND_FOR) f_for_oneline(&s, n);
-    else f_match_oneline(&s, n);
-    usize n_bytes = s.len;
-    free(s.buf);
-    return n_bytes;
-}
-
-static bool stmt_folds_oneline(Node *n, F *f, int depth) {
-    bool ok;
-    switch (n->kind) {
-    case ND_IF: ok = short_if_ok(n); break;
-    case ND_WHILE:
-    case ND_LOOP: ok = short_block_ok(n->u.loop_.body); break;
-    case ND_FOR: ok = short_block_ok(n->u.for_.body); break;
-    case ND_MATCH: ok = short_match_ok(n); break;
-    default: return false;
-    }
-    if (!ok) return false;
-    return stmt_oneline_len(n, f) + (usize)(depth * 2)
-               <= (usize)SHORT_LINE_COLS;
-}
 
 
 static void f_stmt_inline(F *f, Node *n) {
@@ -1005,24 +813,30 @@ static void f_block(F *f, Node *b, int depth) {
         f_leading(f, span_line(f, st->span), depth + 1);
         f_indent(f, depth + 1);
         f_stmt(f, st, depth + 1);
-        f_on_line(f, node_end_line(f, st));
+        // W.R14: no trailing drain for statements — a comment on a
+        // continuation line of a multi-line source statement leads
+        // the NEXT statement (the canonical law; a trailing form
+        // would move on the re-parse and break the fixpoint)
         f_str(f, "\n");
     }
     if (b->u.block.tail) {
         Node *t = b->u.block.tail;
         f_leading(f, span_line(f, t->span), depth + 1);
         f_indent(f, depth + 1);
+        // the tail prints at this block's statement depth, so a
+        // control/block EXPRESSION tail breaks where it sits
+        f->sdepth = depth + 1;
         if (t->kind == ND_MATCH || t->kind == ND_IF
             || t->kind == ND_WHILE || t->kind == ND_LOOP)
             f_stmt(f, t, depth + 1);
         else
             f_expr(f, t, 0);
-        f_on_line(f, node_end_line(f, t));
         f_str(f, "\n");
     }
 }
 
 static void f_stmt(F *f, Node *n, int depth) {
+    f->sdepth = depth;
     switch (n->kind) {
     case ND_LET:
     case ND_ASSIGN:
@@ -1034,12 +848,9 @@ static void f_stmt(F *f, Node *n, int depth) {
         f_stmt_inline(f, n);
         return;
     case ND_IF: {
-        // W.R2: a short then/else folds onto one line when it fits
-        if (stmt_folds_oneline(n, f, depth)) {
-            f_if_oneline(f, n);
-            return;
-        }
-        // statement-if: multi-line arms; else-if chains fold
+        // W.R14 (spec/formatting.md §3): the braces own their
+        // lines — no width ever decides a fold; else-if chains
+        // share the closing line (§3.4)
         f_str(f, "if ");
         f_expr(f, n->u.if_.cond, 1);
         f_str(f, " {");
@@ -1064,10 +875,6 @@ static void f_stmt(F *f, Node *n, int depth) {
     }
     case ND_WHILE:
     case ND_LOOP: {
-        if (stmt_folds_oneline(n, f, depth)) {
-            f_loop_oneline(f, n);
-            return;
-        }
         if (n->u.loop_.label.id)
             f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
         if (n->kind == ND_WHILE) {
@@ -1086,11 +893,7 @@ static void f_stmt(F *f, Node *n, int depth) {
     }
     case ND_FOR: {
         // W.R6: the surface keeps `for`; emission only ever sees the
-        // checker's desugared while
-        if (stmt_folds_oneline(n, f, depth)) {
-            f_for_oneline(f, n);
-            return;
-        }
+        // checker's desugared while. W.R14: braces always break.
         if (n->u.for_.label.id)
             f_fmt(f, "%s: ", sym_str(n->u.for_.label));
         f_fmt(f, "for %s in ", sym_str(n->u.for_.var));
@@ -1108,27 +911,10 @@ static void f_stmt(F *f, Node *n, int depth) {
         return;
     }
     case ND_BLOCK: {
-        // W.R2: a short bare block folds with its terminator
-        // (the +3 budget covers the `};` versus the control `}`)
-        if (short_block_ok(n)) {
-            F s = { NULL, 0, 0, f->comments, 0, f->text, NULL };
-            f_block_inline(&s, n);
-            bool fits = s.len + (usize)(depth * 2)
-                            <= (usize)(SHORT_LINE_COLS + 3);
-            free(s.buf);
-            if (fits) {
-                f_str(f, "{ ");
-                f_block_inline(f, n);
-                f_str(f, " };");
-                return;
-            }
-        }
-        // a statement-position bare block that cannot fold onto one
-        // line: the braces own their lines exactly like a loop body
-        // (f_stmt has no other shape for it, and f_expr would bounce
-        // straight back here through its own not-inline path). The
-        // trailing `;` terminates the statement — the parser cannot
-        // know the block ends without it.
+        // W.R14 (spec/formatting.md §3.1): a bare block expression
+        // breaks — the braces own their lines; the trailing `;`
+        // terminates the statement (the parser cannot know the
+        // block ends without it)
         f_str(f, "{");
         f_on_line(f, span_line(f, n->span));
         f_str(f, "\n");
@@ -1138,10 +924,6 @@ static void f_stmt(F *f, Node *n, int depth) {
         return;
     }
     case ND_MATCH: {
-        if (stmt_folds_oneline(n, f, depth)) {
-            f_match_oneline(f, n);
-            return;
-        }
         f_str(f, "match ");
         f_expr(f, n->u.match_.scrutinee, 1);
         f_str(f, " {");
@@ -1157,18 +939,18 @@ static void f_stmt(F *f, Node *n, int depth) {
                 f_expr(f, a->u.arm.guard, 0);
             }
             f_str(f, " => ");
-            if (a->u.arm.body->kind == ND_BLOCK
-                && (ALEN(a->u.arm.body->u.block.stmts) > 1
-                    || a->u.arm.body->u.block.tail)) {
-                f_str(f, "{\n");
-                f_block(f, a->u.arm.body, depth + 1);
-                f_indent(f, depth + 1);
-                f_str(f, "},");
-            } else if (a->u.arm.body->kind == ND_BLOCK) {
-                // a single-statement arm keeps braces inline
-                f_str(f, "{ ");
-                f_block_inline(f, a->u.arm.body);
-                f_str(f, " },");
+            if (a->u.arm.body->kind == ND_BLOCK) {
+                // W.R14 §3.1/§3.6: a braced arm body breaks — the
+                // braces own their lines; an EMPTY one is `{}`
+                if (!ALEN(a->u.arm.body->u.block.stmts)
+                    && !a->u.arm.body->u.block.tail) {
+                    f_str(f, "{},");
+                } else {
+                    f_str(f, "{\n");
+                    f_block(f, a->u.arm.body, depth + 1);
+                    f_indent(f, depth + 1);
+                    f_str(f, "},");
+                }
             } else if (arm_body_is_stmt(a->u.arm.body)) {
                 f_arm_stmt(f, a->u.arm.body);
                 f_str(f, ",");
@@ -1176,7 +958,6 @@ static void f_stmt(F *f, Node *n, int depth) {
                 f_expr(f, a->u.arm.body, 0);
                 f_str(f, ",");
             }
-            f_on_line(f, node_end_line(f, a));
             f_str(f, "\n");
         }
         f_indent(f, depth);

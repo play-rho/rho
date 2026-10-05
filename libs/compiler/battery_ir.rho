@@ -82,13 +82,19 @@ test "defect 28: a block's locals die with the block (shadowing stays legal)" {
   // legal: the inner x: i64 dies with its block; the tail's x is
   // the outer i32 one
   match check.check_src("fn f() -> i32 {\n  let x: i32 = 1;\n  { let x: i64 = 2; };\n  x + 1\n}\nfn main() { return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { panic("wrong refusal: " + e); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      panic("wrong refusal: " + e);
+    },
   }
   // a dead name must not resolve at all after its block
   match check.check_src("fn g() -> i64 {\n  { let x: i64 = 5; };\n  let y: i64 = x;\n  return y;\n}\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "'x'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "'x'"));
+    },
   }
 }
 // ---- H1.13: the ir core — model + deterministic printer -----------------------------------
@@ -188,7 +194,9 @@ b2:
 // check a source, lower its fn `name`, print the IR
 pub fn lower_src_fn(src: string, name: string) -> string {
   match check.check_src(src) {
-    Result.Err(e) => { panic("check: " + e); },
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
     Result.Ok(ck) => {
       let mut i = 0;
       while i < ck.g.root.pf.decls.len() {
@@ -197,8 +205,12 @@ pub fn lower_src_fn(src: string, name: string) -> string {
           let ls = ir.assign_layouts(ck);
           let es = ir.assign_es(ck);
           match ir.lower_fn(ck, ls, es, ck.g.root, d) {
-            Result.Err(e2) => { panic("lower " + name + ": " + e2); },
-            Result.Ok(f) => { return ir.print_func(f); },
+            Result.Err(e2) => {
+              panic("lower " + name + ": " + e2);
+            },
+            Result.Ok(f) => {
+              return ir.print_func(f);
+            },
           }
         }
         i = i + 1;
@@ -399,7 +411,9 @@ b3:
 // check, lower, run one pass, print
 pub fn lower_pass(src: string, name: string, pass: string) -> string {
   match check.check_src(src) {
-    Result.Err(e) => { panic("check: " + e); },
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
     Result.Ok(ck) => {
       let mut i = 0;
       while i < ck.g.root.pf.decls.len() {
@@ -408,12 +422,20 @@ pub fn lower_pass(src: string, name: string, pass: string) -> string {
           let ls = ir.assign_layouts(ck);
           let es = ir.assign_es(ck);
           match ir.lower_fn(ck, ls, es, ck.g.root, d) {
-            Result.Err(e2) => { panic("lower " + name + ": " + e2); },
+            Result.Err(e2) => {
+              panic("lower " + name + ": " + e2);
+            },
             Result.Ok(f) => {
-              if pass == "" { return ir.print_func(f); }
+              if pass == "" {
+                return ir.print_func(f);
+              }
               match ir.run_pass(pass, f) {
-                Result.Err(e3) => { panic("pass " + pass + ": " + e3); },
-                Result.Ok(g) => { return ir.print_func(g); },
+                Result.Err(e3) => {
+                  panic("pass " + pass + ": " + e3);
+                },
+                Result.Ok(g) => {
+                  return ir.print_func(g);
+                },
               }
             },
           }
@@ -521,7 +543,9 @@ test "ir concat: a single-use left chain reuses its buffer" {
   let c2 = f.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", a2));
   f.set_term(0, Term.Ret(Val.Reg(c2)));
   match ir.run_pass("concat", f) {
-    Result.Err(e) => { panic(e); },
+    Result.Err(e) => {
+      panic(e);
+    },
     Result.Ok(g) => {
       let got = ir.print_func(g);
       let want = """fn @chain(ref %0, ref %1) -> ref {
@@ -554,7 +578,9 @@ b0:
   let also = f2.emit(0, IrTy.Ref, IrOp.Retain(Val.Reg(s)));
   f2.set_term(0, Term.Ret(Val.Reg(outer)));
   match ir.run_pass("concat", f2) {
-    Result.Err(e) => { panic(e); },
+    Result.Err(e) => {
+      panic(e);
+    },
     Result.Ok(g) => {
       let got = ir.print_func(g);
       if str_contains(got, "k.append") {

@@ -103,10 +103,12 @@ five sections with no address of their own.
 - §5 shape choices and §6 parenthesization: **lands** (fmttest
   canonical shapes; battery rows "canonical shapes byte-identical to
   boot", "the if-expression and closure statement shapes").
-- §3 layout law (braces always break, no width budget): **NOT yet
-  landed** — 0.2.1 item **R14** (production-plan §6.1). The
-  printers still fold a short block under 60 columns; the document
-  carries the status and sizes the migration.
+- §3 layout law (braces always break, no width budget): **lands**
+  (W.R14, both printers in one wave; the tree mass re-fmt'd, every
+  tracked `.rho` file at the fixpoint; the fmttest fold row became
+  `braces_always_break`). Landing it exposed and fixed a latent
+  statement-comment fixpoint break that predated R14 (§7 of the
+  document records it).
 
 ## spec/type-system.md
 

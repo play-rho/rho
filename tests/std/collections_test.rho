@@ -25,8 +25,12 @@ fn main() -> i32 {
   v.push(30);
   printf("v1={} first={} last={}\n", v.len(), v.get(0).get(), v.get(2).get());
   match v.get(3) {
-    Option.Some(x) => { printf("oob=true "); },
-    Option.None => { printf("oob=false "); },
+    Option.Some(x) => {
+      printf("oob=true ");
+    },
+    Option.None => {
+      printf("oob=false ");
+    },
   }
   v.set(2, 99);
   printf("set={}\n", v.get(2).get());
@@ -65,15 +69,23 @@ fn main() -> i32 {
   m.put("a", 7);
   let mut miss = false;
   match m.get("zz") {
-    Option.Some(x) => { miss = true; },
-    Option.None => { miss = false; },
+    Option.Some(x) => {
+      miss = true;
+    },
+    Option.None => {
+      miss = false;
+    },
   }
   printf("put-ov={} get=a{} get-miss={}\n", m.len(), m.get("a").get(), miss);
   printf("has={} has-f={}\n", m.has("a"), m.has("qq"));
   printf("rm={} rm2={} len={}\n", m.remove("b"), m.remove("b"), m.len());
   match m.get("b") {
-    Option.Some(x) => { printf("after-rm=b{}\n", x); },
-    Option.None => { printf("after-rm=a{}\n", m.get("a").get()); },
+    Option.Some(x) => {
+      printf("after-rm=b{}\n", x);
+    },
+    Option.None => {
+      printf("after-rm=a{}\n", m.get("a").get());
+    },
   }
   let mut m2 = Map[string, string] { keys: [], vals: [], state: [], count: 0 };
   m2.put("k1", "v1");
@@ -89,8 +101,12 @@ fn main() -> i32 {
   }
   let mut found9 = false;
   match big.get(9 * 31) {
-    Option.Some(x) => { found9 = x == 9; },
-    Option.None => { found9 = false; },
+    Option.Some(x) => {
+      found9 = x == 9;
+    },
+    Option.None => {
+      found9 = false;
+    },
   }
   printf("m100={} k9={}\n", big.len(), found9);
   return 0;

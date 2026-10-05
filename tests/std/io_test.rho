@@ -9,7 +9,9 @@ fn main() -> i32 {
   let text = "alpha beta gamma";
   let w = io.write_file("/tmp/rho-stdio.txt", text);
   match w {
-    Result.Ok(v) => { printf("wrote {}\n", len(text) as i32 + 1); },
+    Result.Ok(v) => {
+      printf("wrote {}\n", len(text) as i32 + 1);
+    },
     Result.Err(e) => {
       printf("write failed\n");
       return 1;
@@ -17,7 +19,9 @@ fn main() -> i32 {
   }
   let r = io.read_file("/tmp/rho-stdio.txt");
   match r {
-    Result.Ok(got) => { printf("{}\n", got); },
+    Result.Ok(got) => {
+      printf("{}\n", got);
+    },
     Result.Err(e) => {
       printf("read failed\n");
       return 1;
@@ -25,14 +29,20 @@ fn main() -> i32 {
   }
   let miss = io.read_file("/tmp/rho-nope-missing.txt");
   match miss {
-    Result.Ok(got) => { printf("unexpected\n"); },
-    Result.Err(e) => { printf("missing\n"); },
+    Result.Ok(got) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("missing\n");
+    },
   }
   // reading a directory is defined: the errno folds to n = 0, so
   // the read yields an empty file — never a trap (defect 24)
   let dir = io.read_file(".");
   match dir {
-    Result.Ok(got) => { printf("dir={}\n", len(got) as i32); },
+    Result.Ok(got) => {
+      printf("dir={}\n", len(got) as i32);
+    },
     Result.Err(e) => {
       printf("dir failed\n");
       return 1;

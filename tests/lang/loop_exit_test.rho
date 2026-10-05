@@ -18,27 +18,41 @@ pub enum R {
 fn post(n: i32) -> R {
   let mut cur = n;
   loop {
-    if cur == 0 { return R.Err("zero"); }
-    if cur > 3 { return R.Ok(cur); }
+    if cur == 0 {
+      return R.Err("zero");
+    }
+    if cur > 3 {
+      return R.Ok(cur);
+    }
     cur = cur + 1;
   }
 }
 fn with_break(n: i32) -> i32 {
   let mut i = 0;
   loop {
-    if i == n { break; }
+    if i == n {
+      break;
+    }
     i = i + 1;
   }
   return i + 10;
 }
 fn main() -> i32 {
   match post(4) {
-    R.Ok(v) => { printf("{}\n", v); },
-    R.Err(e) => { printf("{}\n", e); },
+    R.Ok(v) => {
+      printf("{}\n", v);
+    },
+    R.Err(e) => {
+      printf("{}\n", e);
+    },
   }
   match post(0) {
-    R.Ok(v2) => { printf("{}\n", v2); },
-    R.Err(e2) => { printf("{}\n", e2); },
+    R.Ok(v2) => {
+      printf("{}\n", v2);
+    },
+    R.Err(e2) => {
+      printf("{}\n", e2);
+    },
   }
   printf("{}\n", with_break(5));
   return 0;

@@ -76,6 +76,14 @@ static WModule *compile_path(const Cli *c) {
     if (c->initial_memory > 0
         && (u32)c->initial_memory > m->mem_min)
         m->mem_min = (u32)c->initial_memory;
+    // W.R10: --import-memory rides the memory as an import under
+    // --import-module (default "env"); the flag pair is wasm-only
+    // and names nothing else — one-segment externs stay inert
+    // (the without-memory pairing refuses at parse time in main.c)
+    if (c->import_memory) {
+        m->import_memory = true;
+        m->import_module = c->import_module ? c->import_module : "env";
+    }
     if (c->no_entry) {
         WExport *kept = NULL;
         for (usize xi = 0; xi < ALEN(m->exports); xi++) {

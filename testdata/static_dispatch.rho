@@ -1,8 +1,12 @@
 // the T1 fixture: a bound call (T: Eq) must emit a DIRECT call to
 // the monomorphized instance — no table, no call_indirect
-struct P { x: i32 }
+struct P {
+  x: i32,
+}
 impl Eq for P {
-  fn P.eq(self, other: P) -> bool { return self.x == other.x; }
+  fn eq(self, other: P) -> bool {
+    return self.x == other.x;
+  }
 }
 fn same[T: Eq](a: T, b: T) -> bool {
   return a == b;
@@ -10,6 +14,8 @@ fn same[T: Eq](a: T, b: T) -> bool {
 fn main() -> i32 {
   let a = P { x: 1 };
   let b = P { x: 1 };
-  if same(a, b) { return 42; }
+  if same(a, b) {
+    return 42;
+  }
   return 0;
 }

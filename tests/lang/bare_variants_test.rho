@@ -19,39 +19,61 @@ struct Pair {
 }
 fn color_n(c: Color) -> i32 {
   match c {
-    Red | Blue => { return 1; },
-    Green => { return 2; },
+    Red | Blue => {
+      return 1;
+    },
+    Green => {
+      return 2;
+    },
   }
 }
 fn take(o: Option[i32]) -> i32 {
   match o {
-    Some(v) => { return v; },
-    None => { return -1; },
+    Some(v) => {
+      return v;
+    },
+    None => {
+      return -1;
+    },
   }
 }
 fn double(v: i32) -> Option[i32] {
-  if v == 0 { return None; }
+  if v == 0 {
+    return None;
+  }
   return Some(v * 2);
 }
 fn checked(v: i32) -> Result[i32, string] {
-  if v < 0 { return Err("neg"); }
+  if v < 0 {
+    return Err("neg");
+  }
   return Ok(v);
 }
 fn boxed(v: i32) -> Box[i32] {
-  if v == 0 { return Empty; }
+  if v == 0 {
+    return Empty;
+  }
   return Full(v);
 }
 fn main() -> i32 {
   // patterns: bare unit + payload
   let n: Option[i32] = Option.None;
   match n {
-    None => { printf("none "); },
-    Some(v) => { printf("{} ", v); },
+    None => {
+      printf("none ");
+    },
+    Some(v) => {
+      printf("{} ", v);
+    },
   }
   let o: Option[i32] = Option.Some(9);
   match o {
-    None => { printf("no "); },
-    Some(v) => { printf("{} ", v); },
+    None => {
+      printf("no ");
+    },
+    Some(v) => {
+      printf("{} ", v);
+    },
   }
   // or-pattern of bare unit variants
   let c: Color = Red;
@@ -60,26 +82,46 @@ fn main() -> i32 {
   printf("{} ", take(Some(5)));
   let p = Pair { r: Ok(2), o: None };
   match p.r {
-    Ok(v) => { printf("{} ", v); },
-    Err(e) => { printf("e "); },
+    Ok(v) => {
+      printf("{} ", v);
+    },
+    Err(e) => {
+      printf("e ");
+    },
   }
   // generic user enum: payload + unit, by consumer
   match boxed(3) {
-    Empty => { printf("0 "); },
-    Full(v) => { printf("{} ", v); },
+    Empty => {
+      printf("0 ");
+    },
+    Full(v) => {
+      printf("{} ", v);
+    },
   }
   match boxed(0) {
-    Empty => { printf("{} ", take(double(3))); },
-    Full(v) => { printf("x "); },
+    Empty => {
+      printf("{} ", take(double(3)));
+    },
+    Full(v) => {
+      printf("x ");
+    },
   }
   // prelude ctors in return position (Ok and Err payloads)
   match checked(7) {
-    Ok(v) => { printf("{} ", v); },
-    Err(e) => { printf("{} ", e); },
+    Ok(v) => {
+      printf("{} ", v);
+    },
+    Err(e) => {
+      printf("{} ", e);
+    },
   }
   match checked(-1) {
-    Ok(v) => { printf("{} ", v); },
-    Err(e) => { printf("{} ", e); },
+    Ok(v) => {
+      printf("{} ", v);
+    },
+    Err(e) => {
+      printf("{} ", e);
+    },
   }
   printf("{}\n", color_n(Green) + take(Some(3)) + 3);
   return 0;

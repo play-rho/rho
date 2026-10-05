@@ -77,24 +77,28 @@ static void canonical_shapes(void) {
     char *a = fmt_once(src);
     T_CHECK(a != NULL);
     if (!a) return;
-    // W.R2: a short then/else folds onto one line (the whole line,
-    // indent included, under 60 columns)
+    // W.R14 (spec/formatting.md §3): the braces own their lines —
+    // no width ever decides a fold
     const char *want =
         "fn main() -> i32 {\n"
         "  let mut x = 1;\n"
         "  x = x + 2;\n"
-        "  if x == 3 { x = 4; } else { x = 5; }\n"
+        "  if x == 3 {\n"
+        "    x = 4;\n"
+        "  } else {\n"
+        "    x = 5;\n"
+        "  }\n"
         "  return x;\n"
         "}\n";
     t_eq_str(a, want);
     free(a);
 }
 
-static void short_block_folds(void) {
-    // W.R2: the statement fold — one simple statement, no nested
-    // block, <=60 columns incl. indent. Two statements always
-    // expand; a long single statement expands on width; a nested
-    // control statement expands (short_block_ok refuses it).
+static void braces_always_break(void) {
+    // W.R14 (spec/formatting.md §3): a brace is not an opportunity
+    // to save a line — the `{` and `}` of every control body own
+    // their lines, whatever the width; a body binding a name
+    // breaks; no column budget exists. Idempotence still holds.
     const char *src =
         "fn f(x: i32, long_name: i32) -> i32 {\n"
         "  if x > 0 { return 1; }\n"
@@ -111,20 +115,24 @@ static void short_block_folds(void) {
     char *a = fmt_once(src);
     T_CHECK(a != NULL);
     if (!a) return;
-    t_ok(strstr(a, "  if x > 0 { return 1; }\n") != NULL,
-         "the short if must fold: %s", a);
-    t_ok(strstr(a, "  while x < 3 { x = x + 1; }\n") != NULL,
-         "the short while must fold: %s", a);
-    t_ok(strstr(a, "  loop { x = x - 1; }\n") != NULL,
-         "the short loop must fold: %s", a);
+    t_ok(strstr(a, "  if x > 0 {\n    return 1;\n  }\n") != NULL,
+         "a short if must break: %s", a);
+    t_ok(strstr(a, "  while x < 3 {\n    x = x + 1;\n  }\n") != NULL,
+         "a short while must break: %s", a);
+    t_ok(strstr(a, "  loop {\n    x = x - 1;\n  }\n") != NULL,
+         "a short loop must break: %s", a);
     t_ok(strstr(a, "    x = x + 1;\n") != NULL
          && strstr(a, "    x = x + 2;\n") != NULL,
-         "two statements must expand: %s", a);
+         "two statements expand as before: %s", a);
     t_ok(strstr(a, "  if long_name > 100000 {\n") != NULL,
-         "a too-wide fold must expand: %s", a);
+         "a wide body breaks with no budget to consult: %s", a);
     t_ok(strstr(a, "  if x > 1 {\n") != NULL,
-         "a nested control statement must expand: %s", a);
-    // idempotence: the folded text is a fixpoint
+         "a nested control statement breaks: %s", a);
+    // the one-line form is GONE — no fold survives anywhere
+    t_ok(strstr(a, "{ return 1; }") == NULL
+         && strstr(a, "{ x = x + 1; }") == NULL,
+         "no single-line control body may survive: %s", a);
+    // idempotence: the broken text is a fixpoint
     char *b = fmt_once(a);
     T_CHECK(b != NULL);
     if (b) {
@@ -335,7 +343,7 @@ static Test tests[] = {
     { "if_expr_statement_arms", if_expr_statement_arms },
     { "bare_block_control_tail", bare_block_control_tail },
     { "canonical_shapes", canonical_shapes },
-    { "short_block_folds (W.R2)", short_block_folds },
+    { "braces_always_break (W.R14)", braces_always_break },
     { "tail_expression_law", tail_expression_law },
     { "paren_law", paren_law },
     { "float_literal_exactness", float_literal_exactness },

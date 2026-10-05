@@ -36,13 +36,13 @@ comment moves only when the statement it is attached to moves. (The
 
 ## 3. Layout law
 
-> **Status.** Normative. Both printers land it in **W.R14**; the
-> tree is **not yet conformant** — `rho fmt` still folds a
-> statement-position `if` / `while` / `loop` / `for` / `match`
-> whose body is one simple statement, when the line fits 60
-> columns. The pre-R14 fold is superseded, not extended. Gate leg
-> 2e (self fmt over the tree) and leg 4 (fmt fixpoint) are the
-> arbiters until the mass re-fmt lands; §7 sizes it.
+> **Status.** Normative, **landed (W.R14)** on both printers; the
+> tree is conformant (the mass re-fmt re-flowed the counted sites,
+> and every tracked `.rho` file outside `tests/diag/` + `wip/`
+> sits at the fixpoint under this law). The pre-R14 60-column
+> fold is withdrawn, not extended. Gate leg 2e (self fmt over the
+> tree) and leg 4 (fmt fixpoint) are the arbiters; §7 records
+> the migration.
 
 A brace is not an opportunity to save a line — the reverse holds.
 
@@ -176,21 +176,27 @@ if (P { x: 1 }) == (P { x: 1 }) {
 
 ## 7. Conformance
 
-§3 is the one part of this document whose printers do not yet agree
-with the text. Until W.R14 lands, `rho fmt` output is a fixed point
-under the pre-R14 fold and the tree is fmt-clean under *that* law.
+§3 landed in W.R14: both printers break every control body, arm
+body, and bare block expression; no width is consulted anywhere.
+The migration re-flowed the counted sites — **1,120** single-line
+control statements, **143** single-line `match` statements,
+**2,847** single-line arm bodies, and the **65** `let`-bearing
+brace groups among the further **2,469** — and re-pinned the
+formatter's own rows (`boot/src/fmttest.c` — the W.R2 fold row
+became `braces_always_break`,
+`libs/compiler/battery_selfrun.rho`'s canonical-shape and
+if-expression rows). New `// spec: formatting §3` anchors ride the
+existing conformance map rows.
 
-A sweep of the tree (reproduced by production-plan §14) counts the
-sites that must re-flow under §3: **1,120** single-line control
-statements, **143** single-line `match` statements, **2,847**
-single-line arm bodies, and **2,469** further single-line brace
-groups — of which **65** contain a `let` and break under §3.3
-alone. The migration is one mass re-fmt plus the re-pinning of the
-formatter's own rows (`boot/src/fmttest.c`,
-`libs/compiler/battery_front.rho`, `libs/compiler/battery_selfrun.rho`)
-— and new `// spec: formatting §3` anchors, which the §11
-conformance map (`tools/conformance.py`) picks up like any other
-rule.
+Landing §3 exposed a latent fixpoint break that predated R14 (a
+comment stamped on the last line of a multi-line source statement
+trailed the joined one-line output, then moved on the re-parse —
+`libs/compiler/battery_native.rho` had never been fmt-clean since
+it landed, outside gate leg 4's file set). The statement-position
+trailing drain is gone: such a comment now leads the **next**
+statement, which is stable and matches the canonical law the
+comment battery already pinned (a statement's comment leads, a
+field's comment may trail).
 
 The rest of this document — §1, §2, §4, §5's shape choices and §6
 — is the law as implemented, pinned by `boot/src/fmttest.c` and the

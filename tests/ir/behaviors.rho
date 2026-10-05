@@ -11,7 +11,9 @@ fn sum_to(n: i32) -> i32 {
   return t;
 }
 fn safe_div(a: i32, b: i32) -> i32 {
-  if b == 0 { panic("no zero divisor"); }
+  if b == 0 {
+    panic("no zero divisor");
+  }
   return a / b;
 }
 fn main() -> i32 {

@@ -1607,31 +1607,55 @@ first). The additive law (plan §0) governs everything.
 - [x] **W.R13** `std.rand` — SplitMix64 pinned byte for byte,
       explicit seed, no ambient entropy (seed_from_os rides the
       R10 anchor); M11. [landed 1b76e42]
-- [ ] **W.R10** Host FFI. DONE: two-segment `extern` as a real
-      wasm import (boot 5793677, self ad76640 — extern key through
-      the IR, base-relative kernel indices on both sides);
-      `--export` (repeatable, boot CLI; wasmtime --invoke
-      verified); `--no-entry` + `--initial-memory` (00fc594,
-      wasm-objdump-verified); deterministic interpreter host shims
+- [x] **W.R10** Host FFI. Two-segment `extern` as a real wasm
+      import (boot 5793677, self ad76640 — extern key through the
+      IR, base-relative kernel indices on both sides); `--export`
+      (repeatable, boot CLI; wasmtime --invoke verified);
+      `--no-entry` + `--initial-memory` (00fc594, wasm-objdump-
+      verified); deterministic interpreter host shims
       (clock_time_get ts=1, random_get 0xA5); extern_ffi_test
       green under both runners; syntax.md §4.3 grammar row.
-      REMAINING TAIL: (a) `--import-memory` / `--import-module` —
-      the writer surface, on BOTH sides (imported-memory module
-      shape + module-name override); (b) self-CLI `--export` — the
-      request protocol's FLAGS line; (c) the W.SPEC anchor rows
-      above that ride this wave.
+      TAIL CLOSED 2026-10-06: `--import-memory` + `--import-module`
+      on boot (the memory rides the import section under the named
+      module, default "env"; wasm-objdump-verified initial=2 under
+      myhost.memory, memory section absent, wasm-validate green;
+      the pairing without --import-memory refuses at parse time;
+      `rho run`'s interpreter stands in as the host — memory
+      instantiates, data applies) and the WRITER surface on the
+      self side (std.wasm Module.import_mem_mod: the import entry,
+      the skipped memory section, the loader playing host, the
+      "two memories" refusal; backends wasm model/writer/wat/load
+      mirror; battery row "the imported memory rides the import
+      section" asserts the same invariants as boot's wasmtest row);
+      self-CLI `--export` rides EXPORT:name request lines +
+      build_full_exports (the decl-walk name match; wasmtime
+      --invoke add 3 4 → 7 on the SELF-built artifact).
 - [ ] **W.R11** `unsafe` + `intrinsics.core` +
       `intrinsics.wasm` (plan §6.7): contextual `unsafe { … }`,
       `ptr[T]` constructible only inside, the two intrinsic
       namespaces; type-system §19 + spec.md §1.2 widening land in
       the same wave; gate leg 5b covers the fixtures.
-- [ ] **W.R14** `fmt` layout law: braces always break, no width
-      budget, no exceptions (spec/formatting.md §3 — the law text
-      is in, 8d61cd7; the printers still fold). Both printers in
-      one wave, the tree mass re-fmt'd (1,120 control statements +
-      143 matches + 2,847 arm bodies reflow), fmttest/battery rows
-      re-pinned, idempotence + fixpoint re-proven, `// spec:
-      formatting §3` anchors.
+- [x] **W.R14** `fmt` layout law: braces always break, no width
+      budget, no exceptions (spec/formatting.md §3). Both printers
+      in one wave; the tree mass re-fmt'd (296 tracked files, 147
+      re-flowed, every file at the fixpoint); fmttest's W.R2 fold
+      row became braces_always_break; the battery's canonical-shape
+      and if-expression rows re-pinned; the expression-position
+      if/match/block gained the enclosing statement's depth (the
+      sdepth field) so a breaking if-expression indents where it
+      sits. LANDING EXPOSED A LATENT FIXPOINT BREAK THAT PREDATES
+      R14: a comment stamped on the last line of a multi-line
+      source statement trailed the joined one-line output, then
+      moved on the re-parse — battery_native.rho had never been
+      fmt-clean since it landed (outside gate leg 4's file set).
+      The statement/tail/arm trailing drains are GONE on both
+      printers: such a comment now leads the next statement,
+      stable and consistent with the pinned comment law (a
+      statement's comment leads; a field's may trail — the field
+      and decl paths keep their drains). Canary byte-stable both
+      sides (printer changes do not touch codegen). Conformance
+      row FM-§3 + the // spec: formatting §3 anchor on
+      tests/lang/match_test.
 - [ ] **W.D7** Split (recorded 84ebf23, dependency-ordered):
       the plan's two lints assumed a warning channel that does
       not exist — boot diag is errors-only and self's Warn

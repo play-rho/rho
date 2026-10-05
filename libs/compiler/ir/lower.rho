@@ -126,14 +126,20 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
       ls2.push(0);
       return Result.Ok(Option.Some(ls2));
     },
-    _ => {  },
+    _ => {},
   }
   match elay_of_ty(ck, ls, mut es, t) {
-    Result.Err(msg) => { return Result.Err(msg); },
+    Result.Err(msg) => {
+      return Result.Err(msg);
+    },
     Result.Ok(o) => {
       match o {
-        Option.Some(e) => { return Result.Ok(Option.Some(e.lanes)); },
-        Option.None => { return Result.Ok(Option.None); },
+        Option.Some(e) => {
+          return Result.Ok(Option.Some(e.lanes));
+        },
+        Option.None => {
+          return Result.Ok(Option.None);
+        },
       }
     },
   }
@@ -151,42 +157,84 @@ pub fn elay_of_ty(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Optio
             // a generic enum rows per INSTANCE (H1.20)
             if len(args) > 0 {
               match elayout_of_inst(ck, ls, mut es, ts.home, ts.decl, args) {
-                Result.Ok(e) => { return Result.Ok(Option.Some(e)); },
-                Result.Err(msg) => { return Result.Err(msg); },
+                Result.Ok(e) => {
+                  return Result.Ok(Option.Some(e));
+                },
+                Result.Err(msg) => {
+                  return Result.Err(msg);
+                },
               }
             }
             match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
-              Result.Ok(e) => { return Result.Ok(Option.Some(e)); },
-              Result.Err(msg) => { return Result.Err(msg); },
+              Result.Ok(e) => {
+                return Result.Ok(Option.Some(e));
+              },
+              Result.Err(msg) => {
+                return Result.Err(msg);
+              },
             }
           }
           return Result.Ok(Option.None);
         },
-        Option.None => { return Result.Err("type '" + name + "' resolves nowhere"); },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
       }
     },
-    _ => { return Result.Ok(Option.None); },
+    _ => {
+      return Result.Ok(Option.None);
+    },
   }
   return Result.Ok(Option.None);
 }
 pub fn ir_ty(t: Ty) -> IrTy {
   match t {
-    Ty.I8 => { return IrTy.I8; },
-    Ty.I16 => { return IrTy.I16; },
-    Ty.I32 => { return IrTy.I32; },
-    Ty.I64 => { return IrTy.I64; },
-    Ty.U8 => { return IrTy.U8; },
-    Ty.U16 => { return IrTy.U16; },
-    Ty.U32 => { return IrTy.U32; },
-    Ty.U64 => { return IrTy.U64; },
+    Ty.I8 => {
+      return IrTy.I8;
+    },
+    Ty.I16 => {
+      return IrTy.I16;
+    },
+    Ty.I32 => {
+      return IrTy.I32;
+    },
+    Ty.I64 => {
+      return IrTy.I64;
+    },
+    Ty.U8 => {
+      return IrTy.U8;
+    },
+    Ty.U16 => {
+      return IrTy.U16;
+    },
+    Ty.U32 => {
+      return IrTy.U32;
+    },
+    Ty.U64 => {
+      return IrTy.U64;
+    },
     // the wasm32 word: usize rides the u32 lane, unsigned
-    Ty.Usize => { return IrTy.U32; },
-    Ty.F32 => { return IrTy.F32; },
-    Ty.F64 => { return IrTy.F64; },
-    Ty.Bool => { return IrTy.Bool; },
-    Ty.Fn(_, _) => { return IrTy.Fn2; },
-    Ty.Weak(_) => { return IrTy.Weak; },
-    _ => { return IrTy.Ref; },
+    Ty.Usize => {
+      return IrTy.U32;
+    },
+    Ty.F32 => {
+      return IrTy.F32;
+    },
+    Ty.F64 => {
+      return IrTy.F64;
+    },
+    Ty.Bool => {
+      return IrTy.Bool;
+    },
+    Ty.Fn(_, _) => {
+      return IrTy.Fn2;
+    },
+    Ty.Weak(_) => {
+      return IrTy.Weak;
+    },
+    _ => {
+      return IrTy.Ref;
+    },
   }
   return IrTy.Ref;
 }
@@ -197,7 +245,11 @@ pub fn ir_ty(t: Ty) -> IrTy {
 // types pin the overload (same-arity same-types duplicates refuse
 // at load)
 pub fn ir_fn_name(m: Module, f: Node) -> string {
-  let own = if f.owner == "" { "" } else { f.owner + "." };
+  let own = if f.owner == "" {
+    ""
+  } else {
+    f.owner + "."
+  };
   let base = m.path + "." + own + f.name;
   let mut overs = 0;
   let mut i = 0;
@@ -218,14 +270,20 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
     }
     i = i + 1;
   }
-  if overs <= 1 { return base; }
+  if overs <= 1 {
+    return base;
+  }
   let mut sig = "#" + format("{}", f.params.len() as i64);
   let mut pi = 0;
   while pi < f.params.len() {
     sig = sig + ".";
     match f.params.get(pi).get().ty {
-      Option.Some(t) => { sig = sig + render(t); },
-      Option.None => { sig = sig + "_"; },
+      Option.Some(t) => {
+        sig = sig + render(t);
+      },
+      Option.None => {
+        sig = sig + "_";
+      },
     }
     pi = pi + 1;
   }
@@ -250,19 +308,39 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
   // the return type (the ? channel rides cur_ret)
   let mut ret_t = Ty.Unit;
   match f.ret {
-    Option.Some(r) => { ret_t = ty_gparamize(r, gnames); },
-    Option.None => {  },
+    Option.Some(r) => {
+      ret_t = ty_gparamize(r, gnames);
+    },
+    Option.None => {},
   }
   ck.cur_ret = ret_t;
   let void_ret = same(ret_t, Ty.Unit);
   // the fn's ret lane: an enum ret is a ROW (n adjacent slots —
   // irgen maps the params and ret through the same law)
-  let ret_lanes = match row_lanes_of(ck, ls, mut es, ret_t) { Result.Ok(o) => o, Result.Err(msg) => { return Result.Err("lower " + m.path + "." + f.name + ": " + msg); }, };
-  let ret_lane = match ret_lanes { Option.Some(ls2) => { if same(ret_t, Ty.Str) || is_slice_ty(ret_t) { IrTy.Buf2 } else { IrTy.EnumAs(ls2.len() as u32) } }, Option.None => { ir_ty(ret_t) }, };
+  let ret_lanes = match row_lanes_of(ck, ls, mut es, ret_t) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      return Result.Err("lower " + m.path + "." + f.name + ": " + msg);
+    },
+  };
+  let ret_lane = match ret_lanes {
+    Option.Some(ls2) => {
+      if same(ret_t, Ty.Str) || is_slice_ty(ret_t) {
+        IrTy.Buf2
+      } else {
+        IrTy.EnumAs(ls2.len() as u32)
+      }
+    },
+    Option.None => {
+      ir_ty(ret_t)
+    },
+  };
   let mut lw = Lower { ck: ck, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: ls, es: es, err: "", caps: Vec[CapEnt] { buf: [], n: 0 }, box_reg: 0, clos: Vec[IrFunc] { buf: [], n: 0 }, nclos: 0 };
   match ret_lanes {
-    Option.Some(ls3) => { lw.f.set_ret_lanes(ls3); },
-    Option.None => {  },
+    Option.Some(ls3) => {
+      lw.f.set_ret_lanes(ls3);
+    },
+    Option.None => {},
   }
   // the params live in the fn's own scope (blanked at the end,
   // exactly fn_check's pop); the fn scope dies at every exit —
@@ -280,7 +358,9 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
     let pr = f.params.get(pi).get();
     let mut t = Ty.Err;
     match pr.ty {
-      Option.Some(a) => { t = ty_gparamize(a, gnames); },
+      Option.Some(a) => {
+        t = ty_gparamize(a, gnames);
+      },
       Option.None => {
         // a bare `self` binds the owner instance (the checker's
         // receiver law; non-generic owners this wave)
@@ -293,11 +373,18 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
     }
     // a variadic rest parameter IS a slice in the body (the
     // checker's callee-side law; the caller packs the extras)
-    if pr.variadic { t = Ty.Slice(make([]Ty, 1, t)); }
+    if pr.variadic {
+      t = Ty.Slice(make([]Ty, 1, t));
+    }
     // an enum-typed or buffer-typed param is a ROW of adjacent
     // registers (one param carrying the base; the slot lanes ride
     // the layout)
-    let pe = match row_lanes_of(lw.ck, lw.ls, mut lw.es, t) { Result.Ok(o) => o, Result.Err(msg) => { return Result.Err("lower " + m.path + "." + f.name + ": " + msg); }, };
+    let pe = match row_lanes_of(lw.ck, lw.ls, mut lw.es, t) {
+      Result.Ok(o) => o,
+      Result.Err(msg) => {
+        return Result.Err("lower " + m.path + "." + f.name + ": " + msg);
+      },
+    };
     match pe {
       Option.Some(el) => {
         let pt = row_ir_ty_of(t, el);
@@ -323,7 +410,9 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
   match f.body {
     Option.Some(b) => {
       let mut want: Option[Ty] = Option.None;
-      if !void_ret { want = Option.Some(ret_t); }
+      if !void_ret {
+        want = Option.Some(ret_t);
+      }
       let tail = low_block_value(mut lw, b, want);
       if lw.err == "" && !lw.dead {
         // the fn scope dies before the value leaves (the tail's
@@ -336,14 +425,18 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
         }
       }
     },
-    Option.None => { lw.err = "lowering: a body-less fn reaches the lowering"; },
+    Option.None => {
+      lw.err = "lowering: a body-less fn reaches the lowering";
+    },
   }
   let mut j = mark;
   while j < lw.ck.locals.len() {
     lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
     j = j + 1;
   }
-  if lw.err != "" { return Result.Err(lw.err); }
+  if lw.err != "" {
+    return Result.Err(lw.err);
+  }
   // the fn first, then its closures in discovery order
   let mut out = Vec[IrFunc] { buf: [], n: 0 };
   out.push(lw.f);
@@ -358,8 +451,12 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
 // its closures dropped (closure tests ride lower_fn_all)
 pub fn lower_fn(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) -> Result[IrFunc, string] {
   match lower_fn_all(mut ck, ls, es, m, f) {
-    Result.Ok(v) => { return Result.Ok(v.get(0).get()); },
-    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(v) => {
+      return Result.Ok(v.get(0).get());
+    },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
   }
   return Result.Err("lowering: unreachable");
 }
@@ -401,9 +498,11 @@ fn pop_scope_effects(mut lw: Lower) {
           let _ = low_expr(mut lw, x, Option.None);
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
-    if lw.err != "" || lw.dead { di = 0; }
+    if lw.err != "" || lw.dead {
+      di = 0;
+    }
   }
   // a diverging defer body owns the rest of the unwind — the
   // return/break it lowered already popped through here
@@ -425,7 +524,9 @@ fn pop_scope_effects(mut lw: Lower) {
     j = j + 1;
   }
   blank_locals_from(mut lw, sc.lfloor);
-  if lw.nscopes > idx { lw.nscopes = idx; }
+  if lw.nscopes > idx {
+    lw.nscopes = idx;
+  }
   restore_floor(mut lw);
 }
 // EMIT the unwind's effects for a divergence on one path (a
@@ -451,13 +552,19 @@ fn unwind_to(mut lw: Lower, to: i32) {
             let _ = low_expr(mut lw, x, Option.None);
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
-      if lw.err != "" || lw.dead { return; }
+      if lw.err != "" || lw.dead {
+        return;
+      }
     }
     // this scope's band: its own binds (their current registers)
     let lo = sc.floor;
-    let hi = if si + 1 < lw.nscopes { lw.scopes.get(si + 1).get().floor } else { lw.binds.len() as i32 };
+    let hi = if si + 1 < lw.nscopes {
+      lw.scopes.get(si + 1).get().floor
+    } else {
+      lw.binds.len() as i32
+    };
     let mut i = hi - 1;
     while i >= lo {
       let b = lw.binds.get(i).get();
@@ -491,10 +598,14 @@ fn low_block_value(mut lw: Lower, b: Node, want: Option[Ty]) -> Val {
   }
   let mut out = Val.I64(0);
   match b.tail {
-    Option.Some(t) => { out = low_expr(mut lw, t, want); },
-    Option.None => {  },
+    Option.Some(t) => {
+      out = low_expr(mut lw, t, want);
+    },
+    Option.None => {},
   }
-  if lw.nscopes > my { pop_scope_effects(mut lw); }
+  if lw.nscopes > my {
+    pop_scope_effects(mut lw);
+  }
   return out;
 }
 // a statement-position block: the tail's value is discarded (the
@@ -511,10 +622,14 @@ fn low_block_stmt(mut lw: Lower, b: Node) {
     i = i + 1;
   }
   match b.tail {
-    Option.Some(t) => { let _ = low_expr(mut lw, t, Option.None); },
-    Option.None => {  },
+    Option.Some(t) => {
+      let _ = low_expr(mut lw, t, Option.None);
+    },
+    Option.None => {},
   }
-  if lw.nscopes > my { pop_scope_effects(mut lw); }
+  if lw.nscopes > my {
+    pop_scope_effects(mut lw);
+  }
 }
 // a scope whose block died without unwinding (a trap): pop the
 // stack entry and blank its binds — no effects (boot's law: the
@@ -536,8 +651,10 @@ fn low_stmt(mut lw: Lower, s: Node) {
   let k = s.kind;
   if k == NodeKind.ExprStmt {
     match s.expr1 {
-      Option.Some(e) => { let _ = low_expr(mut lw, e, Option.None); },
-      Option.None => {  },
+      Option.Some(e) => {
+        let _ = low_expr(mut lw, e, Option.None);
+      },
+      Option.None => {},
     }
     return;
   }
@@ -563,13 +680,19 @@ fn low_stmt(mut lw: Lower, s: Node) {
         }
         rv = low_expr(mut lw, e, want);
       },
-      Option.None => {  },
+      Option.None => {},
     }
-    if lw.err != "" || lw.dead { return; }
+    if lw.err != "" || lw.dead {
+      return;
+    }
     // the value holds its own +1 (the caller's); the scopes the
     // return crosses unwind with their effects before it leaves
-    if lw.nscopes > 0 { unwind_to(mut lw, -1); }
-    if lw.err != "" || lw.dead { return; }
+    if lw.nscopes > 0 {
+      unwind_to(mut lw, -1);
+    }
+    if lw.err != "" || lw.dead {
+      return;
+    }
     lw.f.set_term(lw.cur, Term.Ret(rv));
     lw.dead = true;
     return;
@@ -595,13 +718,19 @@ fn low_stmt(mut lw: Lower, s: Node) {
         // included) unwind with their effects; the carried names
         // bind outside them, so their registers survive
         unwind_to(mut lw, lc.scope_idx);
-        if lw.err != "" { return; }
+        if lw.err != "" {
+          return;
+        }
         let mut args = Vec[Val] { buf: [], n: 0 };
         let mut i = 0;
         while i < lc.carried.len() {
           match lookup_bind(lw, lc.carried.get(i).get()) {
-            Option.Some(b) => { args.push(Val.Reg(b.reg)); },
-            Option.None => { args.push(Val.I64(0)); },
+            Option.Some(b) => {
+              args.push(Val.Reg(b.reg));
+            },
+            Option.None => {
+              args.push(Val.I64(0));
+            },
           }
           i = i + 1;
         }
@@ -615,7 +744,9 @@ fn low_stmt(mut lw: Lower, s: Node) {
         }
         lw.dead = true;
       },
-      Option.None => { lw.err = "lowering: break/continue outside a loop"; },
+      Option.None => {
+        lw.err = "lowering: break/continue outside a loop";
+      },
     }
     return;
   }
@@ -640,8 +771,10 @@ fn low_stmt(mut lw: Lower, s: Node) {
 fn low_let(mut lw: Lower, s: Node) {
   let mut want: Option[Ty] = Option.None;
   match s.ty_ann {
-    Option.Some(a) => { want = Option.Some(a); },
-    Option.None => {  },
+    Option.Some(a) => {
+      want = Option.Some(a);
+    },
+    Option.None => {},
   }
   match s.init {
     Option.Some(init) => {
@@ -652,26 +785,50 @@ fn low_let(mut lw: Lower, s: Node) {
         return;
       }
       let v = low_expr(mut lw, init, Option.Some(t));
-      if lw.err != "" || lw.dead { return; }
+      if lw.err != "" || lw.dead {
+        return;
+      }
       let r = materialize(mut lw, v, ir_ty(t));
       lw.binds.push(Bind { name: s.name, reg: r, ty: t, borrow: false });
       lw.ck.locals.push(Local { name: s.name, ty: t, is_mut: s.is_mut });
     },
-    Option.None => { lw.err = "lowering: a let without an init"; },
+    Option.None => {
+      lw.err = "lowering: a let without an init";
+    },
   }
 }
 // the binop spelling under a compound assign token ("+=" -> "+")
 fn compound_op(op: string) -> string {
-  if op == "+=" { return "+"; }
-  if op == "-=" { return "-"; }
-  if op == "*=" { return "*"; }
-  if op == "/=" { return "/"; }
-  if op == "%=" { return "%"; }
-  if op == "&=" { return "&"; }
-  if op == "|=" { return "|"; }
-  if op == "^=" { return "^"; }
-  if op == "<<=" { return "<<"; }
-  if op == ">>=" { return ">>"; }
+  if op == "+=" {
+    return "+";
+  }
+  if op == "-=" {
+    return "-";
+  }
+  if op == "*=" {
+    return "*";
+  }
+  if op == "/=" {
+    return "/";
+  }
+  if op == "%=" {
+    return "%";
+  }
+  if op == "&=" {
+    return "&";
+  }
+  if op == "|=" {
+    return "|";
+  }
+  if op == "^=" {
+    return "^";
+  }
+  if op == "<<=" {
+    return "<<";
+  }
+  if op == ">>=" {
+    return ">>";
+  }
   return op;
 }
 fn low_assign(mut lw: Lower, mut s: Node) {
@@ -698,8 +855,12 @@ fn low_assign(mut lw: Lower, mut s: Node) {
       }
       let n0 = lhs0.segs.get(lhs0.segs.len() - 1).get();
       match lookup_bind(lw, n0) {
-        Option.Some(b0) => { low_append_stmt(mut lw, n0, b0, s.rhs.get(), b0.ty); },
-        Option.None => { lw.err = "lowering: assignment to '" + n0 + "' finds no binding"; },
+        Option.Some(b0) => {
+          low_append_stmt(mut lw, n0, b0, s.rhs.get(), b0.ty);
+        },
+        Option.None => {
+          lw.err = "lowering: assignment to '" + n0 + "' finds no binding";
+        },
       }
       return;
     }
@@ -723,14 +884,20 @@ fn low_assign(mut lw: Lower, mut s: Node) {
             match static_ty_of(lw, name) {
               Option.Some(sty) => {
                 let rv = low_expr(mut lw, s.rhs.get(), Option.Some(sty));
-                if lw.err != "" || lw.dead { return; }
+                if lw.err != "" || lw.dead {
+                  return;
+                }
                 let r = materialize(mut lw, rv, ir_ty(sty));
                 lw.f.emit_at(lw.cur, r, IrOp.GSet(key, Val.Reg(r)));
               },
-              Option.None => { lw.err = "lowering: assignment to '" + name + "' finds no binding"; },
+              Option.None => {
+                lw.err = "lowering: assignment to '" + name + "' finds no binding";
+              },
             }
           },
-          Option.None => { lw.err = "lowering: assignment to '" + name + "' finds no binding"; },
+          Option.None => {
+            lw.err = "lowering: assignment to '" + name + "' finds no binding";
+          },
         }
       },
       Option.Some(b) => {
@@ -747,7 +914,9 @@ fn low_assign(mut lw: Lower, mut s: Node) {
           }
         }
         let v = low_expr(mut lw, s.rhs.get(), Option.Some(t));
-        if lw.err != "" || lw.dead { return; }
+        if lw.err != "" || lw.dead {
+          return;
+        }
         let r = materialize(mut lw, v, ir_ty(t));
         // the old binding's +1 dies (the rhs holds its own — a
         // self-assign is safe, boot's law); a weak rebind's old
@@ -783,20 +952,53 @@ fn low_index_store(mut lw: Lower, s: Node) {
     lw.err = "lowering: string elements do not store";
     return;
   }
-  let el: Ty = match st { Ty.Slice(els) => { if len(els) > 0 { els[0] } else { Ty.Err } }, _ => { Ty.Err }, };
-  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) { Result.Err(msg) => { lw.err = "lowering: " + msg; return; }, Result.Ok(oe) => { oe }, };
-  let sz = match elem_width_of(mut lw, el) { Result.Ok(w) => { w }, Result.Err(msg2) => { lw.err = "lowering: " + msg2; return; }, };
+  let el: Ty = match st {
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        els[0]
+      } else {
+        Ty.Err
+      }
+    },
+    _ => {
+      Ty.Err
+    },
+  };
+  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return;
+    },
+    Result.Ok(oe) => {
+      oe
+    },
+  };
+  let sz = match elem_width_of(mut lw, el) {
+    Result.Ok(w) => {
+      w
+    },
+    Result.Err(msg2) => {
+      lw.err = "lowering: " + msg2;
+      return;
+    },
+  };
   let b = low_expr(mut lw, lhs.lhs.get(), Option.Some(st));
-  if lw.err != "" || lw.dead { return; }
+  if lw.err != "" || lw.dead {
+    return;
+  }
   let base = row_base_of(b);
   let iv = low_expr(mut lw, lhs.idx.get(), Option.Some(Ty.I32));
-  if lw.err != "" || lw.dead { return; }
+  if lw.err != "" || lw.dead {
+    return;
+  }
   let idx = materialize(mut lw, iv, IrTy.I32);
   let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
   let trap_b = oob_trap(mut lw, "index out of bounds");
   bounds_check(mut lw, lenr, idx, trap_b);
   let fv = low_expr(mut lw, s.rhs.get(), Option.Some(el));
-  if lw.err != "" || lw.dead { return; }
+  if lw.err != "" || lw.dead {
+    return;
+  }
   let addr = elem_addr(mut lw, base, idx, sz);
   match el_lanes {
     Option.Some(sub) => {
@@ -873,7 +1075,9 @@ fn low_field_store(mut lw: Lower, s: Node) {
     return;
   }
   match layout_for(mut lw, rt) {
-    Result.Err(msg) => { lw.err = "lowering: the store's receiver " + msg; },
+    Result.Err(msg) => {
+      lw.err = "lowering: the store's receiver " + msg;
+    },
     Result.Ok(l) => {
       let fi = field_index_of(l.decl, lhs.name);
       if fi < 0 {
@@ -882,7 +1086,9 @@ fn low_field_store(mut lw: Lower, s: Node) {
       }
       let off = l.offs.get(fi).get();
       let v = low_expr(mut lw, s.rhs.get(), Option.Some(ft));
-      if lw.err != "" || lw.dead { return; }
+      if lw.err != "" || lw.dead {
+        return;
+      }
       // an enum-typed field overwrites its whole row (a borrow —
       // no counts move); every other kind materializes BEFORE the
       // receiver lowers (the emission order is golden-pinned)
@@ -893,12 +1099,19 @@ fn low_field_store(mut lw: Lower, s: Node) {
             lw.err = "lowering: " + msg;
             return;
           },
-          Result.Ok(o) => { fe = o; },
+          Result.Ok(o) => {
+            fe = o;
+          },
         }
       }
-      let rv: u32 = match fe { Option.Some(_) => 0, Option.None => materialize(mut lw, v, ir_ty(ft)), };
+      let rv: u32 = match fe {
+        Option.Some(_) => 0,
+        Option.None => materialize(mut lw, v, ir_ty(ft)),
+      };
       let r = low_expr(mut lw, lhs.lhs.get(), Option.Some(rt));
-      if lw.err != "" || lw.dead { return; }
+      if lw.err != "" || lw.dead {
+        return;
+      }
       let rr = materialize(mut lw, r, IrTy.Ref);
       match fe {
         Option.Some(sub) => {
@@ -913,7 +1126,7 @@ fn low_field_store(mut lw: Lower, s: Node) {
           }
           return;
         },
-        Option.None => {  },
+        Option.None => {},
       }
       if same(ft, Ty.Str) || is_slice_ty(ft) {
         // a buffer field's overwrite (a string or a slice): the
@@ -975,9 +1188,11 @@ fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
     let nm = all.get(j).get();
     match lookup_bind(lw, nm) {
       Option.Some(b) => {
-        if b.name != "" { out.push(nm); }
+        if b.name != "" {
+          out.push(nm);
+        }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     j = j + 1;
   }
@@ -1010,7 +1225,9 @@ fn carry_params(mut lw: Lower, join: u32, carried: Vec[string]) -> Vec[u32] {
           },
         }
       },
-      Option.None => { regs.push(0); },
+      Option.None => {
+        regs.push(0);
+      },
     }
     i = i + 1;
   }
@@ -1022,8 +1239,12 @@ fn carry_args(lw: Lower, carried: Vec[string]) -> Vec[Val] {
   let mut i = 0;
   while i < carried.len() {
     match lookup_bind(lw, carried.get(i).get()) {
-      Option.Some(b) => { out.push(Val.Reg(b.reg)); },
-      Option.None => { out.push(Val.I64(0)); },
+      Option.Some(b) => {
+        out.push(Val.Reg(b.reg));
+      },
+      Option.None => {
+        out.push(Val.I64(0));
+      },
     }
     i = i + 1;
   }
@@ -1035,7 +1256,9 @@ fn carry_args(lw: Lower, carried: Vec[string]) -> Vec[Val] {
 // don't reach the join.
 fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
   let c = low_expr(mut lw, s.cond.get(), Option.Some(Ty.Bool));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let cr = materialize(mut lw, c, IrTy.Bool);
   let then_b = new_block(mut lw);
   let else_b = new_block(mut lw);
@@ -1044,12 +1267,16 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
   let mut abodies = Vec[Node] { buf: [], n: 0 };
   abodies.push(s.then_blk.get());
   match s.else_blk {
-    Option.Some(eb0) => { abodies.push(eb0); },
-    Option.None => {  },
+    Option.Some(eb0) => {
+      abodies.push(eb0);
+    },
+    Option.None => {},
   }
   let carried = carried_names2(lw, abodies);
   let cpregs = carry_params(mut lw, join, carried);
-  if lw.err != "" { return Val.I64(0); }
+  if lw.err != "" {
+    return Val.I64(0);
+  }
   let mut vreg: Option[u32] = Option.None;
   match want {
     Option.Some(w) => {
@@ -1061,13 +1288,17 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
         },
         Result.Ok(we) => {
           match we {
-            Option.Some(wel) => { vreg = Option.Some(lw.f.block_param_row(join, row_ir_ty_of(w, wel), wel)); },
-            Option.None => { vreg = Option.Some(lw.f.block_param(join, ir_ty(w))); },
+            Option.Some(wel) => {
+              vreg = Option.Some(lw.f.block_param_row(join, row_ir_ty_of(w, wel), wel));
+            },
+            Option.None => {
+              vreg = Option.Some(lw.f.block_param(join, ir_ty(w)));
+            },
           }
         },
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), then_b, Vec[Val] { buf: [], n: 0 }, else_b, Vec[Val] { buf: [], n: 0 }));
   // then arm
@@ -1079,21 +1310,25 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
   lw.cur = else_b;
   lw.dead = false;
   let else_dead = match s.else_blk {
-  Option.Some(eb) => low_arm(mut lw, eb, want, join, vreg, carried),
-  Option.None => {
-    let mut eargs = Vec[Val] { buf: [], n: 0 };
-    let mut ci = 0;
-    while ci < carried.len() {
-      match lookup_bind(lw, carried.get(ci).get()) {
-        Option.Some(b) => { eargs.push(Val.Reg(b.reg)); },
-        Option.None => { eargs.push(Val.I64(0)); },
+    Option.Some(eb) => low_arm(mut lw, eb, want, join, vreg, carried),
+    Option.None => {
+      let mut eargs = Vec[Val] { buf: [], n: 0 };
+      let mut ci = 0;
+      while ci < carried.len() {
+        match lookup_bind(lw, carried.get(ci).get()) {
+          Option.Some(b) => {
+            eargs.push(Val.Reg(b.reg));
+          },
+          Option.None => {
+            eargs.push(Val.I64(0));
+          },
+        }
+        ci = ci + 1;
       }
-      ci = ci + 1;
-    }
-    lw.f.set_term(else_b, Term.Br(join, eargs));
-    false
-  },
-};
+      lw.f.set_term(else_b, Term.Br(join, eargs));
+      false
+    },
+  };
   // the carried names become the join's params
   let mut ci2 = 0;
   while ci2 < carried.len() {
@@ -1110,8 +1345,12 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
   lw.cur = join;
   lw.dead = false;
   match vreg {
-    Option.Some(r) => { return Val.Reg(r); },
-    Option.None => { return Val.I64(0); },
+    Option.Some(r) => {
+      return Val.Reg(r);
+    },
+    Option.None => {
+      return Val.I64(0);
+    },
   }
 }
 // lower one arm's block-or-expr; when it lives, branch to the join
@@ -1130,25 +1369,36 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty], join: u32, vreg: Option[
   let saved = carry_args(lw, carried);
   // block bodies lower for their value; a bare `else if` chain IS
   // the value (boot's arm law — the chain recurses as an expr)
-  let v = if body.kind == NodeKind.Block { low_block_value(mut lw, body, want) } else { low_expr(mut lw, body, want) };
+  let v = if body.kind == NodeKind.Block {
+    low_block_value(mut lw, body, want)
+  } else {
+    low_expr(mut lw, body, want)
+  };
   let ended = lw.dead;
   let bad = lw.err != "";
   if !bad && !ended {
     let mut args = Vec[Val] { buf: [], n: 0 };
     match vreg {
       Option.Some(_) => {
-        let t = match want { Option.Some(w) => w, Option.None => Ty.Bool, };
+        let t = match want {
+          Option.Some(w) => w,
+          Option.None => Ty.Bool,
+        };
         let r = materialize(mut lw, v, ir_ty(t));
         args.push(Val.Reg(r));
       },
-      Option.None => {  },
+      Option.None => {},
     }
     // the carried names' current registers follow the value
     let mut ci = 0;
     while ci < carried.len() {
       match lookup_bind(lw, carried.get(ci).get()) {
-        Option.Some(b) => { args.push(Val.Reg(b.reg)); },
-        Option.None => { args.push(Val.I64(0)); },
+        Option.Some(b) => {
+          args.push(Val.Reg(b.reg));
+        },
+        Option.None => {
+          args.push(Val.I64(0));
+        },
       }
       ci = ci + 1;
     }
@@ -1166,12 +1416,16 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty], join: u32, vreg: Option[
   let mut si = 0;
   while si < carried.len() {
     match saved.get(si).get() {
-      Val.Reg(sr) => { rebind(mut lw, carried.get(si).get(), sr); },
-      _ => {  },
+      Val.Reg(sr) => {
+        rebind(mut lw, carried.get(si).get(), sr);
+      },
+      _ => {},
     }
     si = si + 1;
   }
-  if bad { return true; }
+  if bad {
+    return true;
+  }
   return ended;
 }
 // ---- loops --------------------------------------------------------------------------------
@@ -1179,7 +1433,9 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty], join: u32, vreg: Option[
 // conservative set: shadowing lets can only ADD a carried name,
 // never lose one — an extra header param is harmless)
 fn collect_assigned(mut names: Vec[string], n: Node) {
-  if n.kind == NodeKind.Closure { return; }
+  if n.kind == NodeKind.Closure {
+    return;
+  }
   // a closure body captures by copy; its assigns are its own
   if n.kind == NodeKind.Assign {
     let lhs = n.lhs.get();
@@ -1188,10 +1444,14 @@ fn collect_assigned(mut names: Vec[string], n: Node) {
       let mut hit = false;
       let mut i = 0;
       while i < names.len() {
-        if names.get(i).get() == name { hit = true; }
+        if names.get(i).get() == name {
+          hit = true;
+        }
         i = i + 1;
       }
-      if !hit { names.push(name); }
+      if !hit {
+        names.push(name);
+      }
     }
   }
   // walk the children
@@ -1247,8 +1507,10 @@ fn collect_assigned(mut names: Vec[string], n: Node) {
 }
 fn walk_opt_child(mut names: Vec[string], o: Option[Node]) {
   match o {
-    Option.Some(t) => { collect_assigned(mut names, t); },
-    Option.None => {  },
+    Option.Some(t) => {
+      collect_assigned(mut names, t);
+    },
+    Option.None => {},
   }
 }
 // the carried set: assigned names that bind at loop entry
@@ -1260,8 +1522,10 @@ fn carried_names(lw: Lower, body: Node) -> Vec[string] {
   while i < names.len() {
     let name = names.get(i).get();
     match lookup_bind(lw, name) {
-      Option.Some(_) => { out.push(name); },
-      Option.None => {  },
+      Option.Some(_) => {
+        out.push(name);
+      },
+      Option.None => {},
     }
     i = i + 1;
   }
@@ -1280,8 +1544,12 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
   let mut i = 0;
   while i < carried.len() {
     match lookup_bind(lw, carried.get(i).get()) {
-      Option.Some(b) => { entry.push(Val.Reg(b.reg)); },
-      Option.None => { entry.push(Val.I64(0)); },
+      Option.Some(b) => {
+        entry.push(Val.Reg(b.reg));
+      },
+      Option.None => {
+        entry.push(Val.I64(0));
+      },
     }
     i = i + 1;
   }
@@ -1295,7 +1563,13 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
     match lookup_bind(lw, name) {
       Option.Some(b) => {
         // an enum- or buffer-typed carried var rides as a ROW param
-        let ce = match row_lanes_of(lw.ck, lw.ls, mut lw.es, b.ty) { Result.Ok(o) => o, Result.Err(msg) => { lw.err = "lowering: " + msg; return LoopCtx { header: header, exit: exit, carried: Vec[string] { buf: [], n: 0 }, exit_regs: Vec[u32] { buf: [], n: 0 }, label: label, scope_idx: -1, nbreaks: 0 }; }, };
+        let ce = match row_lanes_of(lw.ck, lw.ls, mut lw.es, b.ty) {
+          Result.Ok(o) => o,
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return LoopCtx { header: header, exit: exit, carried: Vec[string] { buf: [], n: 0 }, exit_regs: Vec[u32] { buf: [], n: 0 }, label: label, scope_idx: -1, nbreaks: 0 };
+          },
+        };
         match ce {
           Option.Some(el) => {
             let hp = lw.f.block_param_row(header, row_ir_ty_of(b.ty, el), el);
@@ -1311,7 +1585,7 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
           },
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     bi = bi + 1;
   }
@@ -1331,8 +1605,12 @@ fn now_args(lw: Lower, lc: LoopCtx) -> Vec[Val] {
   let mut i = 0;
   while i < lc.carried.len() {
     match lookup_bind(lw, lc.carried.get(i).get()) {
-      Option.Some(b) => { args.push(Val.Reg(b.reg)); },
-      Option.None => { args.push(Val.I64(0)); },
+      Option.Some(b) => {
+        args.push(Val.Reg(b.reg));
+      },
+      Option.None => {
+        args.push(Val.I64(0));
+      },
     }
     i = i + 1;
   }
@@ -1368,7 +1646,9 @@ fn low_while(mut lw: Lower, s: Node) {
   lw.dead = false;
   // the cond evaluates in the header, over the params
   let c = low_expr(mut lw, s.cond.get(), Option.Some(Ty.Bool));
-  if lw.err != "" { return; }
+  if lw.err != "" {
+    return;
+  }
   let cr = materialize(mut lw, c, IrTy.Bool);
   let body_b = new_block(mut lw);
   // the cond-false edge passes the header's own params (what the
@@ -1387,7 +1667,9 @@ fn low_while(mut lw: Lower, s: Node) {
   push_loop(mut lw, lc);
   low_block_stmt(mut lw, s.body.get());
   pop_loop(mut lw);
-  if lw.err != "" { return; }
+  if lw.err != "" {
+    return;
+  }
   if !lw.dead {
     lw.f.set_term(lw.cur, Term.Br(lc.header, now_args(lw, lc)));
     lw.dead = true;
@@ -1408,7 +1690,9 @@ fn low_loop(mut lw: Lower, s: Node) {
   push_loop(mut lw, lc);
   low_block_stmt(mut lw, s.body.get());
   pop_loop(mut lw);
-  if lw.err != "" { return; }
+  if lw.err != "" {
+    return;
+  }
   if !lw.dead {
     lw.f.set_term(lw.cur, Term.Br(lc.header, now_args(lw, lc)));
     lw.dead = true;
@@ -1425,12 +1709,20 @@ fn low_loop(mut lw: Lower, s: Node) {
 }
 // ---- expressions -------------------------------------------------------------------------
 fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
-  if lw.dead { return Val.I64(0); }
+  if lw.dead {
+    return Val.I64(0);
+  }
   let k = e.kind;
-  if k == NodeKind.Int { return Val.I64(e.ival as i64); }
-  if k == NodeKind.Float { return Val.F64v(e.fval); }
+  if k == NodeKind.Int {
+    return Val.I64(e.ival as i64);
+  }
+  if k == NodeKind.Float {
+    return Val.F64v(e.fval);
+  }
   if k == NodeKind.Bool {
-    if e.bval { return Val.I64(1); }
+    if e.bval {
+      return Val.I64(1);
+    }
     return Val.I64(0);
   }
   if k == NodeKind.Str {
@@ -1450,8 +1742,12 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if k == NodeKind.Unary {
     return low_unary(mut lw, e, want);
   }
-  if k == NodeKind.As { return low_as(mut lw, e, want); }
-  if k == NodeKind.If { return low_if(mut lw, e, want); }
+  if k == NodeKind.As {
+    return low_as(mut lw, e, want);
+  }
+  if k == NodeKind.If {
+    return low_if(mut lw, e, want);
+  }
   if k == NodeKind.Call {
     return low_call(mut lw, e, want);
   }
@@ -1482,16 +1778,20 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if k == NodeKind.Closure {
     return low_closure(mut lw, e, want);
   }
-  if k == NodeKind.Q { return low_q(mut lw, e, want); }
+  if k == NodeKind.Q {
+    return low_q(mut lw, e, want);
+  }
   if k == NodeKind.Panic {
     // the divergence: trap and die (the message is the string
     // literal expression — panic's argument is always literal)
     let mut msg = "?";
     match e.expr1 {
       Option.Some(m) => {
-        if m.kind == NodeKind.Str { msg = m.sval; }
+        if m.kind == NodeKind.Str {
+          msg = m.sval;
+        }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     lw.f.set_term(lw.cur, Term.Trap(msg));
     lw.dead = true;
@@ -1502,7 +1802,9 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // handoff (boot's law: wretain preserves the view ptr, then
     // the operand's own +1 returns)
     let pv = low_expr(mut lw, e.expr1.get(), Option.None);
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     let p = materialize(mut lw, pv, IrTy.Ref);
     let w = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Call("k.wretain", Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
     let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.release", Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
@@ -1555,14 +1857,16 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         }
         return Val.Reg(b.reg);
       },
-      Option.None => {  },
+      Option.None => {},
     }
     // a closure body reading a CAPTURE: the box owns the +1 —
     // the read loads the slot and retains (the counting law:
     // every expression value owns exactly one count)
     match cap_lookup(lw, name) {
-      Option.Some(ce) => { return low_cap_read(mut lw, ce); },
-      Option.None => {  },
+      Option.Some(ce) => {
+        return low_cap_read(mut lw, ce);
+      },
+      Option.None => {},
     }
     // a folded const (comptime): its value IS the immediate — a
     // STRING const materializes its Buf2 pair: downstream row
@@ -1573,11 +1877,15 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     match lw.ck.consts.get(name) {
       Option.Some(v) => {
         match v {
-          CVal.VS(sv) => { return Val.Reg(materialize(mut lw, Val.StrV(sv), IrTy.Buf2)); },
-          _ => { return cval_of(v); },
+          CVal.VS(sv) => {
+            return Val.Reg(materialize(mut lw, Val.StrV(sv), IrTy.Buf2));
+          },
+          _ => {
+            return cval_of(v);
+          },
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     // a static read (module state): the global's lanes
     match static_of(lw, name) {
@@ -1590,15 +1898,26 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             // register unassigned (defect 78's static-string twin);
             // scalars keep ir_ty (row_ir_ty_of would type them
             // EnumAs)
-            let rty = match t2 { Ty.Fn(_, _) => { ir_ty(t2) }, _ => { if is_buf_ty(t2) { IrTy.Buf2 } else { ir_ty(t2) } }, };
+            let rty = match t2 {
+              Ty.Fn(_, _) => {
+                ir_ty(t2)
+              },
+              _ => {
+                if is_buf_ty(t2) {
+                  IrTy.Buf2
+                } else {
+                  ir_ty(t2)
+                }
+              },
+            };
             let base = lw.f.vregs_typed(rty, row_lanes_simple(t2));
             lw.f.emit_at(lw.cur, base, IrOp.GGet(key));
             return Val.Reg(base);
           },
-          Option.None => {  },
+          Option.None => {},
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     // a NAMED fn in value position (defect 18's law): [trampoline
     // slot, 0] — plain fns only; anchors, generics, and variadics
@@ -1609,7 +1928,7 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         lw.f.emit_at(lw.cur, base, IrOp.FnRef(irname));
         return Val.Reg(base);
       },
-      Option.None => {  },
+      Option.None => {},
     }
     // a BARE unit variant by consumer want (Nothing, Red): the
     // checker resolved it through inference — the want carries
@@ -1619,7 +1938,7 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let mut nargs = Vec[Node] { buf: [], n: 0 };
         return low_variant_ctor(mut lw, el.decl, el, name, nargs, empty_names());
       },
-      Option.None => {  },
+      Option.None => {},
     }
     lw.err = "lowering: '" + name + "' is not a local or a const here";
     return Val.I64(0);
@@ -1635,14 +1954,20 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if ts.decl.kind == NodeKind.EnumDecl {
           let mut iargs: []Ty = ls_empty();
           let et = expr_ty(mut lw.ck, e, want);
-          if lw.ck.err != "" { lw.ck.err = ""; }
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
           match et {
             Ty.App(n2, ia) => {
-              if n2 == ename { iargs = ia; }
+              if n2 == ename {
+                iargs = ia;
+              }
             },
-            _ => {  },
+            _ => {},
           }
-          if len(iargs) == 0 { iargs = ls_empty(); }
+          if len(iargs) == 0 {
+            iargs = ls_empty();
+          }
           match elay_for(mut lw, Ty.App(ename, iargs)) {
             Result.Ok(el) => {
               if variant_index_of(el.decl, uname) >= 0 {
@@ -1650,11 +1975,11 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 return low_variant_ctor(mut lw, ts.decl, el, uname, nargs, empty_names());
               }
             },
-            Result.Err(_) => {  },
+            Result.Err(_) => {},
           }
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   lw.err = "lowering: qualified paths ride slice 4 (monomorphization)";
@@ -1676,10 +2001,10 @@ fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
             i = i + 1;
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   match lw.ck.pre.fns.get(name) {
     Option.Some(overs) => {
@@ -1690,7 +2015,7 @@ fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
         i = i + 1;
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   // an item-imported fn value (use other.f; let g = f;): the
   // home's full overload set rides the name — the call law's
@@ -1711,19 +2036,23 @@ fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
                     i = i + 1;
                   }
                 },
-                Option.None => {  },
+                Option.None => {},
               }
             },
-            Option.None => {  },
+            Option.None => {},
           }
         }
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
-  if cands.len() != 1 { return Option.None; }
+  if cands.len() != 1 {
+    return Option.None;
+  }
   let d = cands.get(0).get();
-  if d.gparams.len() > 0 { return Option.None; }
+  if d.gparams.len() > 0 {
+    return Option.None;
+  }
   let mut vi = 0;
   while vi < d.params.len() {
     if d.params.get(vi).get().variadic {
@@ -1738,8 +2067,12 @@ fn empty_names() -> Vec[string] {
 }
 fn is_slice_ty(t: Ty) -> bool {
   match t {
-    Ty.Slice(els) => { return true; },
-    _ => { return false; },
+    Ty.Slice(els) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
@@ -1748,8 +2081,12 @@ fn is_buf_ty(t: Ty) -> bool {
 }
 fn is_fn_ty(t: Ty) -> bool {
   match t {
-    Ty.Fn(_, _) => { return true; },
-    _ => { return false; },
+    Ty.Fn(_, _) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
@@ -1770,7 +2107,9 @@ fn cap_lookup(lw: Lower, name: string) -> Option[CapEnt] {
   let mut i = 0;
   while i < lw.caps.len() {
     let ce = lw.caps.get(i).get();
-    if ce.name == name { return Option.Some(ce); }
+    if ce.name == name {
+      return Option.Some(ce);
+    }
     i = i + 1;
   }
   return Option.None;
@@ -1795,7 +2134,13 @@ fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
     lw.f.emit_at(lw.cur, base2, IrOp.Retain(Val.Reg(raw2)));
     return Val.Reg(base2);
   }
-  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) { Result.Ok(o) => o, Result.Err(msg) => { lw.err = "lowering: " + msg; return Val.I64(0); }, };
+  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+  };
   match re {
     Option.Some(el) => {
       // an enum row capture: slot-by-slot loads, unmanaged
@@ -1814,7 +2159,7 @@ fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
       }
       return Val.Reg(base3);
     },
-    Option.None => {  },
+    Option.None => {},
   }
   if is_rc(lw, t) {
     let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), ce.off));
@@ -1834,7 +2179,9 @@ fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
     return Result.Ok(out);
   }
   match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
-    Result.Err(msg) => { return Result.Err(msg); },
+    Result.Err(msg) => {
+      return Result.Err(msg);
+    },
     Result.Ok(oe) => {
       match oe {
         Option.Some(el) => {
@@ -1850,15 +2197,23 @@ fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
           }
           return Result.Ok(out);
         },
-        Option.None => {  },
+        Option.None => {},
       }
     },
   }
   match ir_ty(t) {
-    IrTy.I64 => { out.push(8); },
-    IrTy.U64 => { out.push(8); },
-    IrTy.F64 => { out.push(8); },
-    _ => { out.push(4); },
+    IrTy.I64 => {
+      out.push(8);
+    },
+    IrTy.U64 => {
+      out.push(8);
+    },
+    IrTy.F64 => {
+      out.push(8);
+    },
+    _ => {
+      out.push(4);
+    },
   }
   return Result.Ok(out);
 }
@@ -1875,8 +2230,10 @@ fn closure_caps(mut lw: Lower, clo: Node) -> Vec[CapEnt] {
     pi = pi + 1;
   }
   match clo.body {
-    Option.Some(b) => { cap_scan(mut lw, b, mut st); },
-    Option.None => {  },
+    Option.Some(b) => {
+      cap_scan(mut lw, b, mut st);
+    },
+    Option.None => {},
   }
   return st.caps;
 }
@@ -1910,18 +2267,24 @@ fn cs_pop_scope(mut st: CapScan) {
 fn cap_decl(st: CapScan, name: string) -> bool {
   let mut i = 0;
   while i < st.decls.len() {
-    if st.decls.get(i).get() == name { return true; }
+    if st.decls.get(i).get() == name {
+      return true;
+    }
     i = i + 1;
   }
   return false;
 }
 fn cap_hit(mut lw: Lower, name: string, mut st: CapScan) {
-  if cap_decl(st, name) { return; }
+  if cap_decl(st, name) {
+    return;
+  }
   match lookup_bind(lw, name) {
     Option.Some(b) => {
       let mut i = 0;
       while i < st.caps.len() {
-        if st.caps.get(i).get().name == name { return; }
+        if st.caps.get(i).get().name == name {
+          return;
+        }
         i = i + 1;
       }
       st.caps.push(CapEnt { name: name, ty: b.ty, off: 0 });
@@ -1945,7 +2308,7 @@ fn cap_hit(mut lw: Lower, name: string, mut st: CapScan) {
             st.caps.push(CapEnt { name: name, ty: ce.ty, off: 0 });
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
     },
   }
@@ -1977,8 +2340,10 @@ fn pat_names(pat: Node, mut out: Vec[string]) {
 }
 fn cap_scan_opt(mut lw: Lower, o: Option[Node], mut st: CapScan) {
   match o {
-    Option.Some(n) => { cap_scan(mut lw, n, mut st); },
-    Option.None => {  },
+    Option.Some(n) => {
+      cap_scan(mut lw, n, mut st);
+    },
+    Option.None => {},
   }
 }
 fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
@@ -2026,8 +2391,10 @@ fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
       let arm = n.arms.get(ai).get();
       cs_push_scope(mut st);
       match arm.lhs {
-        Option.Some(p) => { pat_names(p, mut st.decls); },
-        Option.None => {  },
+        Option.Some(p) => {
+          pat_names(p, mut st.decls);
+        },
+        Option.None => {},
       }
       cap_scan_opt(mut lw, arm.guard, mut st);
       cap_scan_opt(mut lw, arm.body, mut st);
@@ -2100,7 +2467,9 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let mut managed = false;
   let mut mi = 0;
   while mi < caps.len() {
-    if is_rc(lw, caps.get(mi).get().ty) { managed = true; }
+    if is_rc(lw, caps.get(mi).get().ty) {
+      managed = true;
+    }
     mi = mi + 1;
   }
   let fname = lw.f.name + "$cl" + format("{}", lw.nclos as i64);
@@ -2127,7 +2496,9 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       lw.err = msg;
       return Val.I64(0);
     },
-    Result.Ok(cf) => { lw.clos.push(cf); },
+    Result.Ok(cf) => {
+      lw.clos.push(cf);
+    },
   }
   // the value: capture-free carries box 0 exactly like FnRef
   if caps.len() == 0 {
@@ -2143,13 +2514,17 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   while fi < caps.len() {
     let ce3 = caps.get(fi).get();
     match lookup_bind(lw, ce3.name) {
-      Option.Some(b) => { cap_store(mut lw, boxr, ce3.off, b); },
+      Option.Some(b) => {
+        cap_store(mut lw, boxr, ce3.off, b);
+      },
       Option.None => {
         // the relay fill: the value lives in the ENCLOSING box (a
         // nested literal) — raw load (the inner box takes over the
         // count) then store, lane by lane
         match cap_lookup(lw, ce3.name) {
-          Option.Some(cs) => { cap_relay_store(mut lw, boxr, ce3.off, cs); },
+          Option.Some(cs) => {
+            cap_relay_store(mut lw, boxr, ce3.off, cs);
+          },
           Option.None => {
             lw.err = "lowering: capture '" + ce3.name + "' unbound";
             return Val.I64(0);
@@ -2157,7 +2532,9 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         }
       },
     }
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     fi = fi + 1;
   }
   // the box's own +1 (alloc arrives at rc 0; the value owns one)
@@ -2188,7 +2565,13 @@ fn cap_store(mut lw: Lower, boxr: u32, off: u32, b: Bind) {
     let _w3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(l1), off + 4));
     return;
   }
-  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) { Result.Ok(o) => o, Result.Err(msg) => { lw.err = "lowering: " + msg; return; }, };
+  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return;
+    },
+  };
   match re {
     Option.Some(el) => {
       // an enum row: slot-by-slot, width per lane (unmanaged)
@@ -2208,7 +2591,7 @@ fn cap_store(mut lw: Lower, boxr: u32, off: u32, b: Bind) {
       }
       return;
     },
-    Option.None => {  },
+    Option.None => {},
   }
   if is_rc(lw, t) {
     let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(b.reg)));
@@ -2229,7 +2612,13 @@ fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
     let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(p1), off + 4));
     return;
   }
-  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) { Result.Ok(o) => o, Result.Err(msg) => { lw.err = "lowering: " + msg; return; }, };
+  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return;
+    },
+  };
   match re {
     Option.Some(el) => {
       let mut bo: u32 = 0;
@@ -2248,9 +2637,13 @@ fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
       }
       return;
     },
-    Option.None => {  },
+    Option.None => {},
   }
-  let lt2 = if is_rc(lw, t) { IrTy.Ref } else { ir_ty(t) };
+  let lt2 = if is_rc(lw, t) {
+    IrTy.Ref
+  } else {
+    ir_ty(t)
+  };
   let v = lw.f.emit(lw.cur, lt2, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), cs.off));
   let _ = lw.f.emit(lw.cur, lt2, IrOp.Store(lt2, Val.Reg(boxr), Val.Reg(v), off));
 }
@@ -2261,17 +2654,37 @@ fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
 fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> Result[IrFunc, string] {
   let mut ret_t = Ty.Unit;
   match e.ret {
-    Option.Some(r) => { ret_t = r; },
-    Option.None => {  },
+    Option.Some(r) => {
+      ret_t = r;
+    },
+    Option.None => {},
   }
   let void_ret = same(ret_t, Ty.Unit);
-  let ret_lanes = match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) { Result.Ok(o) => o, Result.Err(msg) => { return Result.Err("lower " + fname + ": " + msg); }, };
-  let ret_lane = match ret_lanes { Option.Some(ls2) => { if same(ret_t, Ty.Str) || is_slice_ty(ret_t) { IrTy.Buf2 } else { IrTy.EnumAs(ls2.len() as u32) } }, Option.None => { ir_ty(ret_t) }, };
+  let ret_lanes = match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      return Result.Err("lower " + fname + ": " + msg);
+    },
+  };
+  let ret_lane = match ret_lanes {
+    Option.Some(ls2) => {
+      if same(ret_t, Ty.Str) || is_slice_ty(ret_t) {
+        IrTy.Buf2
+      } else {
+        IrTy.EnumAs(ls2.len() as u32)
+      }
+    },
+    Option.None => {
+      ir_ty(ret_t)
+    },
+  };
   let mut lw2 = Lower { ck: lw.ck, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0 };
   lw2.f.takes_box = true;
   match ret_lanes {
-    Option.Some(ls3) => { lw2.f.set_ret_lanes(ls3); },
-    Option.None => {  },
+    Option.Some(ls3) => {
+      lw2.f.set_ret_lanes(ls3);
+    },
+    Option.None => {},
   }
   // the shared checker state: cur_ret becomes the closure's for
   // the body's typing, restored after; the capture and param
@@ -2295,13 +2708,21 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
     let pr = e.params.get(pi).get();
     let mut t = Ty.Err;
     match pr.ty {
-      Option.Some(a) => { t = a; },
+      Option.Some(a) => {
+        t = a;
+      },
       Option.None => {
         lw.ck.cur_ret = saved_ret;
         return Result.Err("lower " + fname + ": a closure param needs a type");
       },
     }
-    let pe = match row_lanes_of(lw2.ck, lw2.ls, mut lw2.es, t) { Result.Ok(o) => o, Result.Err(msg) => { lw.ck.cur_ret = saved_ret; return Result.Err("lower " + fname + ": " + msg); }, };
+    let pe = match row_lanes_of(lw2.ck, lw2.ls, mut lw2.es, t) {
+      Result.Ok(o) => o,
+      Result.Err(msg) => {
+        lw.ck.cur_ret = saved_ret;
+        return Result.Err("lower " + fname + ": " + msg);
+      },
+    };
     match pe {
       Option.Some(el) => {
         let pt = row_ir_ty_of(t, el);
@@ -2321,7 +2742,9 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
   match e.body {
     Option.Some(b) => {
       let mut want: Option[Ty] = Option.None;
-      if !void_ret { want = Option.Some(ret_t); }
+      if !void_ret {
+        want = Option.Some(ret_t);
+      }
       let tail = low_block_value(mut lw2, b, want);
       if lw2.err == "" && !lw2.dead {
         pop_scope_effects(mut lw2);
@@ -2332,7 +2755,9 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
         }
       }
     },
-    Option.None => { lw2.err = "lowering: a body-less closure"; },
+    Option.None => {
+      lw2.err = "lowering: a body-less closure";
+    },
   }
   lw.ck.cur_ret = saved_ret;
   let mut j = mark;
@@ -2340,29 +2765,45 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
     lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
     j = j + 1;
   }
-  if lw2.err != "" { return Result.Err(lw2.err); }
+  if lw2.err != "" {
+    return Result.Err(lw2.err);
+  }
   return Result.Ok(lw2.f);
 }
 // the row IrTy of a Ty (Buf2 for pairs, EnumAs for enum rows);
 // scalars/refs take ir_ty
 fn row_ir_ty_of(t: Ty, lanes: Vec[u32]) -> IrTy {
-  if same(t, Ty.Str) || is_slice_ty(t) { return IrTy.Buf2; }
+  if same(t, Ty.Str) || is_slice_ty(t) {
+    return IrTy.Buf2;
+  }
   match t {
-    Ty.Fn(_, _) => { return IrTy.Fn2; },
-    _ => {  },
+    Ty.Fn(_, _) => {
+      return IrTy.Fn2;
+    },
+    _ => {},
   }
   return IrTy.EnumAs(lanes.len() as u32);
 }
 fn cval_of(v: CVal) -> Val {
   match v {
-    CVal.VI(x) => { return Val.I64(x); },
-    CVal.VU(x) => { return Val.I64(x as i64); },
-    CVal.VF(x) => { return Val.F64v(x); },
+    CVal.VI(x) => {
+      return Val.I64(x);
+    },
+    CVal.VU(x) => {
+      return Val.I64(x as i64);
+    },
+    CVal.VF(x) => {
+      return Val.F64v(x);
+    },
     CVal.VB(x) => {
-      if x { return Val.I64(1); }
+      if x {
+        return Val.I64(1);
+      }
       return Val.I64(0);
     },
-    CVal.VS(x) => { return Val.StrV(x); },
+    CVal.VS(x) => {
+      return Val.StrV(x);
+    },
   }
   return Val.I64(0);
 }
@@ -2374,7 +2815,9 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // rhs (||) — boot's law, a diamond with a join param
   if op == "&&" || op == "||" {
     let l = low_expr(mut lw, e.lhs.get(), Option.Some(Ty.Bool));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     let lr = materialize(mut lw, l, IrTy.Bool);
     let rhs_b = new_block(mut lw);
     let const_b = new_block(mut lw);
@@ -2395,7 +2838,9 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.cur = rhs_b;
     lw.dead = false;
     let r = low_expr(mut lw, e.rhs.get(), Option.Some(Ty.Bool));
-    if lw.err != "" { return Val.I64(0); }
+    if lw.err != "" {
+      return Val.I64(0);
+    }
     if !lw.dead {
       let rr = materialize(mut lw, r, IrTy.Bool);
       let mut a1 = Vec[Val] { buf: [], n: 0 };
@@ -2405,7 +2850,11 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // the const edge: && yields false, || yields true
     lw.cur = const_b;
     lw.dead = false;
-    let cv: i64 = if op == "&&" { 0 } else { 1 };
+    let cv: i64 = if op == "&&" {
+      0
+    } else {
+      1
+    };
     let cr = lw.f.emit(const_b, IrTy.Bool, IrOp.Const(Val.I64(cv)));
     let mut a2 = Vec[Val] { buf: [], n: 0 };
     a2.push(Val.Reg(cr));
@@ -2443,8 +2892,10 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // fall through to the derived paths below
   if op == "==" || op == "!=" {
     match impl_method_for(mut lw, ot, "Eq", "eq") {
-      Option.Some(im) => { return low_impl_eq(mut lw, e, im, ot, op == "!="); },
-      Option.None => {  },
+      Option.Some(im) => {
+        return low_impl_eq(mut lw, e, im, ot, op == "!=");
+      },
+      Option.None => {},
     }
   }
   // enums: == / != by the span law (tag first, then the LIVE
@@ -2457,8 +2908,10 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       },
       Result.Ok(oe) => {
         match oe {
-          Option.Some(el) => { return low_enum_eq(mut lw, e, el, op == "!="); },
-          Option.None => {  },
+          Option.Some(el) => {
+            return low_enum_eq(mut lw, e, el, op == "!=");
+          },
+          Option.None => {},
         }
       },
     }
@@ -2468,11 +2921,17 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     match layout_for(mut lw, ot) {
       Result.Ok(l) => {
         let idx = cmp_register_for(mut lw, l);
-        if lw.err != "" { return Val.I64(0); }
+        if lw.err != "" {
+          return Val.I64(0);
+        }
         let a = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         let b = low_expr(mut lw, e.rhs.get(), Option.Some(ot));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         let ar = materialize(mut lw, a, IrTy.Ref);
         let br = materialize(mut lw, b, IrTy.Ref);
         let step = lw.f.emit(lw.cur, IrTy.I32, IrOp.EqStep(idx as u32));
@@ -2484,7 +2943,7 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         }
         return Val.Reg(eq);
       },
-      Result.Err(_) => {  },
+      Result.Err(_) => {},
     }
   }
   // a visible impl Ord carries < with its three derivations
@@ -2493,13 +2952,17 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // without one
   if op == "<" || op == ">" || op == "<=" || op == ">=" {
     match impl_method_for(mut lw, ot, "Ord", "lt") {
-      Option.Some(im2) => { return low_impl_lt(mut lw, e, im2, ot, op); },
-      Option.None => {  },
+      Option.Some(im2) => {
+        return low_impl_lt(mut lw, e, im2, ot, op);
+      },
+      Option.None => {},
     }
   }
   let l = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
   let r = low_expr(mut lw, e.rhs.get(), Option.Some(ot));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   if ty_is_int(ot) || same(ot, Ty.Bool) {
     let uns = is_unsigned(ot);
     if op == "+" {
@@ -2591,22 +3054,34 @@ fn is_unsigned(t: Ty) -> bool {
   return same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
 }
 fn cmp_kind(op: string, uns: bool) -> CmpKind {
-  if op == "==" { return CmpKind.Eq; }
-  if op == "!=" { return CmpKind.Ne; }
+  if op == "==" {
+    return CmpKind.Eq;
+  }
+  if op == "!=" {
+    return CmpKind.Ne;
+  }
   if op == "<" {
-    if uns { return CmpKind.LtU; }
+    if uns {
+      return CmpKind.LtU;
+    }
     return CmpKind.LtS;
   }
   if op == ">" {
-    if uns { return CmpKind.GtU; }
+    if uns {
+      return CmpKind.GtU;
+    }
     return CmpKind.GtS;
   }
   if op == "<=" {
-    if uns { return CmpKind.LeU; }
+    if uns {
+      return CmpKind.LeU;
+    }
     return CmpKind.LeS;
   }
   if op == ">=" {
-    if uns { return CmpKind.GeU; }
+    if uns {
+      return CmpKind.GeU;
+    }
     return CmpKind.GeS;
   }
   return CmpKind.Eq;
@@ -2618,7 +3093,9 @@ fn low_unary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     return Val.I64(0);
   }
   let v = low_expr(mut lw, e.expr1.get(), Option.Some(t));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   if e.op == "-" {
     // float negation lowers as the same 0-x the emitter runs
     // (bit-exact for -0.0; NaN payloads keep their sign)
@@ -2650,7 +3127,7 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         want_o = Option.Some(t);
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   let st = expr_ty(mut lw.ck, e.expr1.get(), want_o);
   if lw.ck.err != "" {
@@ -2668,7 +3145,9 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       match oe {
         Option.Some(el) => {
           let v = low_expr(mut lw, e.expr1.get(), Option.Some(st));
-          if lw.err != "" || lw.dead { return Val.I64(0); }
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
           match v {
             Val.Reg(b) => {
               let tag = lw.f.emit(lw.cur, IrTy.I32, IrOp.TagOf(Val.Reg(b)));
@@ -2680,12 +3159,14 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             },
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
     },
   }
   let v = low_expr(mut lw, e.expr1.get(), Option.Some(st));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   return Val.Reg(lw.f.emit(lw.cur, ir_ty(t), IrOp.Cast(ir_ty(t), v)));
 }
 // ---- struct references (H1.16) ------------------------------------------------------------
@@ -2699,19 +3180,27 @@ fn is_rc(lw: Lower, t: Ty) -> bool {
   // buffers are managed too (sretain/srelease through the same
   // Retain/Release ops — irgen routes by the Buf2 lane type); a
   // fn value manages its capture box (k.retain guards 0)
-  if same(t, Ty.Str) || is_slice_ty(t) { return true; }
+  if same(t, Ty.Str) || is_slice_ty(t) {
+    return true;
+  }
   match t {
-    Ty.Fn(_, _) => { return true; },
-    _ => {  },
+    Ty.Fn(_, _) => {
+      return true;
+    },
+    _ => {},
   }
   match t {
     Ty.App(name, targs) => {
       match lookup_type(lw.ck, lw.ck.cur_mod, name) {
-        Option.Some(ts) => { return ts.decl.kind == NodeKind.StructDecl; },
-        Option.None => { return false; },
+        Option.Some(ts) => {
+          return ts.decl.kind == NodeKind.StructDecl;
+        },
+        Option.None => {
+          return false;
+        },
       }
     },
-    _ => {  },
+    _ => {},
   }
   return false;
 }
@@ -2735,17 +3224,23 @@ fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
           }
           return lay.layout_of(lw.ck, mut lw.ls, ts.home, ts.decl);
         },
-        Option.None => { return Result.Err("type '" + name + "' resolves nowhere"); },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
       }
     },
-    _ => { return Result.Err("type is not a struct reference"); },
+    _ => {
+      return Result.Err("type is not a struct reference");
+    },
   }
   return Result.Err("type is not a struct reference");
 }
 fn field_index_of(decl: Node, name: string) -> i32 {
   let mut i = 0;
   while i < decl.fields.len() {
-    if decl.fields.get(i).get().name == name { return i; }
+    if decl.fields.get(i).get().name == name {
+      return i;
+    }
     i = i + 1;
   }
   return -1;
@@ -2841,7 +3336,7 @@ fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string) -> 
         i = i + 1;
       }
     },
-    _ => {  },
+    _ => {},
   }
   return Option.None;
 }
@@ -2849,13 +3344,28 @@ fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string) -> 
 // operands' +1s move into the call
 fn low_impl_eq(mut lw: Lower, e: Node, im: ImplM, t: Ty, ne: bool) -> Val {
   let a = low_expr(mut lw, e.lhs.get(), Option.Some(t));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let b = low_expr(mut lw, e.rhs.get(), Option.Some(t));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let name = ir_fn_name(im.home, im.m);
-  let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) { Result.Ok(Option.Some(_)) => true, _ => false, };
-  let av: Val = if is_row { a } else { Val.Reg(materialize(mut lw, a, IrTy.Ref)) };
-  let bv: Val = if is_row { b } else { Val.Reg(materialize(mut lw, b, IrTy.Ref)) };
+  let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(Option.Some(_)) => true,
+    _ => false,
+  };
+  let av: Val = if is_row {
+    a
+  } else {
+    Val.Reg(materialize(mut lw, a, IrTy.Ref))
+  };
+  let bv: Val = if is_row {
+    b
+  } else {
+    Val.Reg(materialize(mut lw, b, IrTy.Ref))
+  };
   let r = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(name, vec2(av, bv)));
   if ne {
     return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(r), Val.I64(0))));
@@ -2868,15 +3378,38 @@ fn low_impl_lt(mut lw: Lower, e: Node, im: ImplM, t: Ty, op: string) -> Val {
   let swap = op == ">" || op == "<=";
   let neg = op == "<=" || op == ">=";
   let a = low_expr(mut lw, e.lhs.get(), Option.Some(t));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let b = low_expr(mut lw, e.rhs.get(), Option.Some(t));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let name = ir_fn_name(im.home, im.m);
-  let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) { Result.Ok(Option.Some(_)) => true, _ => false, };
-  let av: Val = if is_row { a } else { Val.Reg(materialize(mut lw, a, IrTy.Ref)) };
-  let bv: Val = if is_row { b } else { Val.Reg(materialize(mut lw, b, IrTy.Ref)) };
-  let fst = if swap { bv } else { av };
-  let snd = if swap { av } else { bv };
+  let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(Option.Some(_)) => true,
+    _ => false,
+  };
+  let av: Val = if is_row {
+    a
+  } else {
+    Val.Reg(materialize(mut lw, a, IrTy.Ref))
+  };
+  let bv: Val = if is_row {
+    b
+  } else {
+    Val.Reg(materialize(mut lw, b, IrTy.Ref))
+  };
+  let fst = if swap {
+    bv
+  } else {
+    av
+  };
+  let snd = if swap {
+    av
+  } else {
+    bv
+  };
   let r = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(name, vec2(fst, snd)));
   if neg {
     return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(r), Val.I64(0))));
@@ -2887,20 +3420,32 @@ fn low_impl_lt(mut lw: Lower, e: Node, im: ImplM, t: Ty, op: string) -> Val {
 // a scalar field's own lane (the inverse of ty_of_lane): ints
 // narrow to i32, i64/u64 to i64, f32/f64 to their float lanes
 fn field_lane_of(t: Ty) -> u32 {
-  if same(t, Ty.I64) || same(t, Ty.U64) { return 1; }
-  if same(t, Ty.F32) { return 2; }
-  if same(t, Ty.F64) { return 3; }
+  if same(t, Ty.I64) || same(t, Ty.U64) {
+    return 1;
+  }
+  if same(t, Ty.F32) {
+    return 2;
+  }
+  if same(t, Ty.F64) {
+    return 3;
+  }
   return 0;
 }
 // the fnv kernel fn for one scalar kind (by name — irgen
 // resolves kernel calls through the name map)
 fn fnv_fn_of(t: Ty) -> string {
-  if same(t, Ty.Bool) { return "k.fnv_bool"; }
+  if same(t, Ty.Bool) {
+    return "k.fnv_bool";
+  }
   if same(t, Ty.I64) || same(t, Ty.U64) {
     return "k.fnv_i64";
   }
-  if same(t, Ty.F64) { return "k.fnv_f64"; }
-  if same(t, Ty.F32) { return "k.fnv_f32"; }
+  if same(t, Ty.F64) {
+    return "k.fnv_f64";
+  }
+  if same(t, Ty.F32) {
+    return "k.fnv_f32";
+  }
   return "k.fnv_i32";
 }
 // fold one scalar lane value into acc (both i64 vregs)
@@ -2979,7 +3524,9 @@ fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
                     },
                     Result.Ok(cl) => {
                       let ci = cmp_register_for(mut lw, cl);
-                      if lw.err != "" { return 0; }
+                      if lw.err != "" {
+                        return 0;
+                      }
                       let st = lw.f.emit(lw.cur, IrTy.I32, IrOp.HashStep(ci as u32));
                       let pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(row), slot));
                       accb = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.hash", vec2(Val.Reg(st), Val.Reg(pr))));
@@ -3018,7 +3565,9 @@ fn low_scalar_hash(mut lw: Lower, e: Node, t: Ty) -> Val {
   let recv = e.lhs.get();
   if same(t, Ty.Str) {
     let v = low_expr(mut lw, recv, Option.Some(t));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     let b = row_base_of(v);
     let p0 = buf_lane(mut lw, b, 0, IrTy.I32);
     let p1 = buf_lane(mut lw, b, 1, IrTy.I32);
@@ -3034,16 +3583,22 @@ fn low_scalar_hash(mut lw: Lower, e: Node, t: Ty) -> Val {
       match fe {
         Option.Some(el) => {
           let v = low_expr(mut lw, recv, Option.Some(t));
-          if lw.err != "" || lw.dead { return Val.I64(0); }
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
           let b = row_base_of(v);
           let off = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(-3750763034362895579)));
           let h = hash_fold_row(mut lw, off, b, el);
-          if lw.err != "" { return Val.I64(0); }
+          if lw.err != "" {
+            return Val.I64(0);
+          }
           return Val.Reg(h);
         },
         Option.None => {
           let v = low_expr(mut lw, recv, Option.Some(t));
-          if lw.err != "" || lw.dead { return Val.I64(0); }
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
           let rv = materialize(mut lw, v, ir_ty(t));
           let off = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(-3750763034362895579)));
           return Val.Reg(hash_fold_scalar(mut lw, off, rv, t));
@@ -3057,11 +3612,21 @@ fn low_scalar_hash(mut lw: Lower, e: Node, t: Ty) -> Val {
 // one scalar slot by field type (the layout's own widths)
 fn cmp_scalar_slot(t: Ty, off: u32) -> CmpSlot {
   match t {
-    Ty.I64 | Ty.U64 => { return CmpSlot.CI64(off); },
-    Ty.F64 => { return CmpSlot.CF64(off); },
-    Ty.F32 => { return CmpSlot.CF32(off); },
-    Ty.Bool => { return CmpSlot.CBool(off); },
-    _ => { return CmpSlot.CI32(off); },
+    Ty.I64 | Ty.U64 => {
+      return CmpSlot.CI64(off);
+    },
+    Ty.F64 => {
+      return CmpSlot.CF64(off);
+    },
+    Ty.F32 => {
+      return CmpSlot.CF32(off);
+    },
+    Ty.Bool => {
+      return CmpSlot.CBool(off);
+    },
+    _ => {
+      return CmpSlot.CI32(off);
+    },
   }
   return CmpSlot.CI32(off);
 }
@@ -3080,13 +3645,19 @@ fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] 
       let ft = lay.variant_payload_ty(v, fi);
       let off = base + el.packed_off(slot);
       match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
-        Result.Err(msg) => { return Result.Err(msg); },
+        Result.Err(msg) => {
+          return Result.Err(msg);
+        },
         Result.Ok(fe) => {
           match fe {
             Option.Some(sub) => {
               match cmp_enum_plan(mut lw, sub, off) {
-                Result.Ok(cs) => { vp.push(cs); },
-                Result.Err(e2) => { return Result.Err(e2); },
+                Result.Ok(cs) => {
+                  vp.push(cs);
+                },
+                Result.Err(e2) => {
+                  return Result.Err(e2);
+                },
               }
               slot = slot + sub.nslots;
             },
@@ -3111,7 +3682,9 @@ fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] 
               } else if is_rc(lw, ft) {
                 // a struct-reference payload: push the child's step
                 match layout_for(mut lw, ft) {
-                  Result.Err(msg2) => { return Result.Err(msg2); },
+                  Result.Err(msg2) => {
+                    return Result.Err(msg2);
+                  },
                   Result.Ok(cl) => {
                     let ci = cmp_register_for(mut lw, cl);
                     if lw.err != "" {
@@ -3145,27 +3718,39 @@ fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
     let ft = l.ftys.get(i).get();
     let off = l.offs.get(i).get();
     match ft {
-      Ty.Str => { plan.push(CmpSlot.CStr(off, off + 4)); },
-      Ty.Slice(els) => { plan.push(CmpSlot.CI32(off)); },
+      Ty.Str => {
+        plan.push(CmpSlot.CStr(off, off + 4));
+      },
+      Ty.Slice(els) => {
+        plan.push(CmpSlot.CI32(off));
+      },
       // boot's engine law: a slice field folds as its PTR lane
       // (one i32) — content equality rides the impl Eq dispatch
       // at the == site
-      Ty.Weak(_) => {  },
+      Ty.Weak(_) => {},
       _ => {
         match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
-          Result.Err(msg) => { return Result.Err(msg); },
+          Result.Err(msg) => {
+            return Result.Err(msg);
+          },
           Result.Ok(fe) => {
             match fe {
               Option.Some(el) => {
                 match cmp_enum_plan(mut lw, el, off) {
-                  Result.Ok(cs) => { plan.push(cs); },
-                  Result.Err(e2) => { return Result.Err(e2); },
+                  Result.Ok(cs) => {
+                    plan.push(cs);
+                  },
+                  Result.Err(e2) => {
+                    return Result.Err(e2);
+                  },
                 }
               },
               Option.None => {
                 if is_rc(lw, ft) {
                   match layout_for(mut lw, ft) {
-                    Result.Err(msg2) => { return Result.Err(msg2); },
+                    Result.Err(msg2) => {
+                      return Result.Err(msg2);
+                    },
                     Result.Ok(cl) => {
                       let ci = cmp_register_for(mut lw, cl);
                       if lw.err != "" {
@@ -3195,13 +3780,19 @@ fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
 fn cmp_register_for(mut lw: Lower, l: Layout) -> i32 {
   let idx = lw.ls.cmp_register(l);
   let planned = idx < lw.ls.cmp_plans.len() as i32 && lw.ls.cmp_plans.get(idx).get().len() > 0;
-  if planned { return idx; }
+  if planned {
+    return idx;
+  }
   let mut marker = Vec[CmpSlot] { buf: [], n: 0 };
   marker.push(CmpSlot.CI32(0));
   lw.ls.cmp_set_plan(idx, marker);
   match cmp_plan_of(mut lw, l) {
-    Result.Ok(plan) => { lw.ls.cmp_set_plan(idx, plan); },
-    Result.Err(msg) => { lw.err = "lowering: comparison step for '" + l.key + "': " + msg; },
+    Result.Ok(plan) => {
+      lw.ls.cmp_set_plan(idx, plan);
+    },
+    Result.Err(msg) => {
+      lw.err = "lowering: comparison step for '" + l.key + "': " + msg;
+    },
   }
   return idx;
 }
@@ -3234,7 +3825,9 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let ft = l.ftys.get(fi).get();
         let off = l.offs.get(fi).get();
         let v = low_expr(mut lw, e.fvals.get(i).get(), Option.Some(ft));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         if same(ft, Ty.Str) || is_slice_ty(ft) || is_fn_ty(ft) {
           // a pair field ((ptr, len) or (slot, box)) parks lane
           // by lane; the +1 moves into the field (no extra retain)
@@ -3251,7 +3844,9 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               lw.err = "lowering: " + msg;
               return Val.I64(0);
             },
-            Result.Ok(o) => { fe = o; },
+            Result.Ok(o) => {
+              fe = o;
+            },
           }
           match fe {
             Option.Some(sub) => {
@@ -3316,7 +3911,7 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                   return Val.Reg(base);
                 }
               },
-              Option.None => {  },
+              Option.None => {},
             }
           },
           Option.None => {
@@ -3326,17 +3921,19 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               Option.Some(it) => {
                 if it.kind == NodeKind.ConstDecl {
                   match lw.ck.consts.get(it.name) {
-                    Option.Some(v) => { return cval_of(v); },
-                    Option.None => {  },
+                    Option.Some(v) => {
+                      return cval_of(v);
+                    },
+                    Option.None => {},
                   }
                 }
               },
-              Option.None => {  },
+              Option.None => {},
             }
           },
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // Enum.Unit through the dotted shape: the receiver names an
@@ -3350,7 +3947,9 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           // a generic enum's UNIT variant builds at the call's
           // own instance (the annotation-driven type, H1.20)
           let ut = expr_ty(mut lw.ck, e, want);
-          if lw.ck.err != "" { lw.ck.err = ""; }
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
           match ut {
             Ty.App(n2, iargs) => {
               if n2 == ename && len(iargs) > 0 {
@@ -3361,11 +3960,11 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                       return low_variant_ctor(mut lw, ts.decl, el, e.name, nargs, empty_names());
                     }
                   },
-                  Result.Err(_) => {  },
+                  Result.Err(_) => {},
                 }
               }
             },
-            _ => {  },
+            _ => {},
           }
           match elay_for(mut lw, Ty.App(ename, ls_empty())) {
             Result.Ok(el) => {
@@ -3374,11 +3973,11 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 return low_variant_ctor(mut lw, ts.decl, el, e.name, nargs, empty_names());
               }
             },
-            Result.Err(_) => {  },
+            Result.Err(_) => {},
           }
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   let rt = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
@@ -3404,7 +4003,9 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       let off = l.offs.get(fi).get();
       let r = low_expr(mut lw, e.lhs.get(), Option.Some(rt));
-      if lw.err != "" || lw.dead { return Val.I64(0); }
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
       let rr = materialize(mut lw, r, IrTy.Ref);
       if same(ft, Ty.Str) || is_slice_ty(ft) {
         // a buffer field (a string or a slice): the (ptr, len)
@@ -3450,7 +4051,7 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               }
               return out;
             },
-            Option.None => {  },
+            Option.None => {},
           }
         },
       }
@@ -3476,7 +4077,9 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // instance's own lanes; the parked receiver's +1 wrc dies after
 fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty) -> Val {
   let rv = low_expr(mut lw, recv, Option.None);
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let p = materialize(mut lw, rv, IrTy.Weak);
   let oty = Ty.App("Option", make([]Ty, 1, elem));
   match elay_of_ty(lw.ck, lw.ls, mut lw.es, oty) {
@@ -3534,7 +4137,10 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                   let mut args = Vec[Val] { buf: [], n: 0 };
                   let mut ai = 0;
                   while ai < e.args.len() {
-                    let pt = match fd.params.get(ai).get().ty { Option.Some(pt0) => pt0, Option.None => Ty.Err, };
+                    let pt = match fd.params.get(ai).get().ty {
+                      Option.Some(pt0) => pt0,
+                      Option.None => Ty.Err,
+                    };
                     let v = low_expr(mut lw, e.args.get(ai).get(), Option.Some(pt));
                     if lw.err != "" || lw.dead {
                       return Val.I64(0);
@@ -3544,8 +4150,10 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                   }
                   let mut ret_t = Ty.Unit;
                   match fd.ret {
-                    Option.Some(r) => { ret_t = r; },
-                    Option.None => {  },
+                    Option.Some(r) => {
+                      ret_t = r;
+                    },
+                    Option.None => {},
                   }
                   let ir_name = ir_fn_name(h, fd);
                   if same(ret_t, Ty.Unit) {
@@ -3564,19 +4172,21 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                           lw.f.emit_at(lw.cur, base, IrOp.Call(ir_name, args));
                           return Val.Reg(base);
                         },
-                        Option.None => { return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args))); },
+                        Option.None => {
+                          return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args)));
+                        },
                       }
                     },
                   }
                 }
               },
-              Option.None => {  },
+              Option.None => {},
             }
           },
-          Option.None => {  },
+          Option.None => {},
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // x.hash(): the structural FNV-1a walk (H1.20 slice 5b).
@@ -3595,9 +4205,13 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     match layout_for(mut lw, ht) {
       Result.Ok(l) => {
         let idx = cmp_register_for(mut lw, l);
-        if lw.err != "" { return Val.I64(0); }
+        if lw.err != "" {
+          return Val.I64(0);
+        }
         let a = low_expr(mut lw, recv, Option.Some(ht));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         let ar = materialize(mut lw, a, IrTy.Ref);
         let st = lw.f.emit(lw.cur, IrTy.I32, IrOp.HashStep(idx as u32));
         let h = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.hash", vec2(Val.Reg(st), Val.Reg(ar))));
@@ -3608,7 +4222,10 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         // not a struct: scalars, strings, and enum rows fold
         // inline (slices and everything else fall through to the
         // ordinary method path, which refuses by name)
-        let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ht) { Result.Ok(Option.Some(_)) => true, _ => false, };
+        let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ht) {
+          Result.Ok(Option.Some(_)) => true,
+          _ => false,
+        };
         if is_row || same(ht, Ty.Str) || !is_rc(lw, ht) && !is_slice_ty(ht) {
           return low_scalar_hash(mut lw, e, ht);
         }
@@ -3619,10 +4236,14 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // after the probe; the result rows as Option[elem] (H1.20)
   if e.name == "get" && e.args.len() == 0 {
     let wty = expr_ty(mut lw.ck, recv, Option.None);
-    if lw.ck.err != "" { lw.ck.err = ""; }
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
     match wty {
-      Ty.Weak(wels) => { return low_weak_get(mut lw, e, recv, wels[0]); },
-      _ => {  },
+      Ty.Weak(wels) => {
+        return low_weak_get(mut lw, e, recv, wels[0]);
+      },
+      _ => {},
     }
   }
   // Enum.Variant(payload) rides H1.17. T.name(args) — the type
@@ -3641,12 +4262,16 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           // instance (H1.20: the checker's annotation-driven or
           // payload-inferred type)
           let et = expr_ty(mut lw.ck, e, want);
-          if lw.ck.err != "" { lw.ck.err = ""; }
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
           match et {
             Ty.App(n2, iargs) => {
               if n2 == ename && len(iargs) > 0 {
                 match elay_for(mut lw, Ty.App(ename, iargs)) {
-                  Result.Ok(el) => { return low_variant_ctor(mut lw, ts.decl, el, e.name, e.args, e.arg_names); },
+                  Result.Ok(el) => {
+                    return low_variant_ctor(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
+                  },
                   Result.Err(msg) => {
                     lw.err = "lowering: " + msg;
                     return Val.I64(0);
@@ -3654,10 +4279,12 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 }
               }
             },
-            _ => {  },
+            _ => {},
           }
           match elay_for(mut lw, Ty.App(ename, ls_empty())) {
-            Result.Ok(el) => { return low_variant_ctor(mut lw, ts.decl, el, e.name, e.args, e.arg_names); },
+            Result.Ok(el) => {
+              return low_variant_ctor(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
+            },
             Result.Err(msg) => {
               lw.err = "lowering: " + msg;
               return Val.I64(0);
@@ -3667,7 +4294,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         owner = ename;
         assoc = true;
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   let mut recv_reg: Option[u32] = Option.None;
@@ -3678,7 +4305,9 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     }
     match rt {
-      Ty.App(nm, targs) => { owner = nm; },
+      Ty.App(nm, targs) => {
+        owner = nm;
+      },
       _ => {
         lw.err = "lowering: a method call on a non-struct rides a later slice";
         return Val.I64(0);
@@ -3693,7 +4322,11 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   // arity (a self param rides value calls, not associated ones),
   // then exact param types on a tie
-  let want_np = e.args.len() + if assoc { 0 } else { 1 };
+  let want_np = e.args.len() + if assoc {
+    0
+  } else {
+    1
+  };
   let mut picked = -1;
   let mut hits = 0;
   let mut i = 0;
@@ -3719,7 +4352,10 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let mut ai = 0;
       while ai < e.args.len() {
         let at = expr_ty(mut lw.ck, e.args.get(ai).get(), Option.None);
-        let pt = match c.f.params.get(ai + 1).get().ty { Option.Some(pt0) => pt0, Option.None => Ty.Err, };
+        let pt = match c.f.params.get(ai + 1).get().ty {
+          Option.Some(pt0) => pt0,
+          Option.None => Ty.Err,
+        };
         if !same(at, pt) && !same(at, Ty.Err) {
           ok = false;
         }
@@ -3750,7 +4386,9 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       Option.Some(ots) => {
         if ots.decl.gparams.len() > 0 {
           let rty = expr_ty(mut lw.ck, recv, Option.None);
-          if lw.ck.err != "" { lw.ck.err = ""; }
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
           let mut found = false;
           match rty {
             Ty.App(rn, ra) => {
@@ -3777,7 +4415,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 }
               }
             },
-            _ => {  },
+            _ => {},
           }
           if !found {
             // the registry missed (checker/lowering drift): the
@@ -3787,7 +4425,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           }
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // the receiver's +1 moves into param 0 (an associated call
@@ -3800,23 +4438,36 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     }
     let r = low_expr(mut lw, recv, Option.Some(rt));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     let rr = materialize(mut lw, r, IrTy.Ref);
     args.push(Val.Reg(rr));
   }
   let mut ai = 0;
   while ai < e.args.len() {
-    let pidx = if assoc { ai } else { ai + 1 };
-    let pt = match target.f.params.get(pidx).get().ty { Option.Some(pt0) => pt0, Option.None => Ty.Err, };
+    let pidx = if assoc {
+      ai
+    } else {
+      ai + 1
+    };
+    let pt = match target.f.params.get(pidx).get().ty {
+      Option.Some(pt0) => pt0,
+      Option.None => Ty.Err,
+    };
     let v = low_expr(mut lw, e.args.get(ai).get(), Option.Some(pt));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     args.push(v);
     ai = ai + 1;
   }
   let mut ret_t = Ty.Unit;
   match target.f.ret {
-    Option.Some(r2) => { ret_t = r2; },
-    Option.None => {  },
+    Option.Some(r2) => {
+      ret_t = r2;
+    },
+    Option.None => {},
   }
   let ir_name = ir_fn_name(mhome, target.f);
   if same(ret_t, Ty.Unit) {
@@ -3836,7 +4487,9 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           lw.f.emit_at(lw.cur, base, IrOp.Call(ir_name, args));
           return Val.Reg(base);
         },
-        Option.None => { return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args))); },
+        Option.None => {
+          return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args)));
+        },
       }
     },
   }
@@ -3897,8 +4550,12 @@ fn row_lanes_simple(t: Ty) -> Vec[u32] {
 }
 fn is_weak_ty(t: Ty) -> bool {
   match t {
-    Ty.Weak(_) => { return true; },
-    _ => { return false; },
+    Ty.Weak(_) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
@@ -3915,7 +4572,9 @@ fn buf_lane(mut lw: Lower, b: u32, lane: u32, t: IrTy) -> u32 {
 fn collect_cat_pieces(mut lw: Lower, n: Node, mut out: Vec[Node]) {
   if n.kind == NodeKind.Binary && n.op == "+" {
     let lt = expr_ty(mut lw.ck, n.lhs.get(), Option.None);
-    if lw.ck.err != "" { lw.ck.err = ""; }
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
     if same(lt, Ty.Str) || is_slice_ty(lt) {
       collect_cat_pieces(mut lw, n.lhs.get(), mut out);
       out.push(n.rhs.get());
@@ -3942,15 +4601,21 @@ fn low_concat(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     }
     pi = pi + 1;
   }
-  if all_lit { return low_buf_lit(mut lw, joined); }
+  if all_lit {
+    return low_buf_lit(mut lw, joined);
+  }
   if np == 2 {
     // the pairwise shape through k.strcat2: the result parks in
     // its own registers, both pieces release after the copy
     let lp = low_expr(mut lw, e.lhs.get(), Option.None);
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     let lpb = row_base_of(lp);
     let rp = low_expr(mut lw, e.rhs.get(), Option.None);
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     let rpb = row_base_of(rp);
     let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
     let lp0 = buf_lane(mut lw, lpb, 0, IrTy.I32);
@@ -3971,7 +4636,9 @@ fn low_concat(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let mut qi = 0;
   while qi < np {
     let pv = low_expr(mut lw, pieces.get(qi).get(), Option.None);
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     bases.push(row_base_of(pv));
     qi = qi + 1;
   }
@@ -4016,7 +4683,9 @@ fn low_concat(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // the copy
 fn low_append_stmt(mut lw: Lower, name: string, b: Bind, tail: Node, t: Ty) {
   let tp = low_expr(mut lw, tail, Option.Some(t));
-  if lw.err != "" || lw.dead { return; }
+  if lw.err != "" || lw.dead {
+    return;
+  }
   let tb = row_base_of(tp);
   let t0 = buf_lane(mut lw, tb, 0, IrTy.I32);
   let t1 = buf_lane(mut lw, tb, 1, IrTy.I32);
@@ -4048,8 +4717,12 @@ fn low_append_stmt(mut lw: Lower, name: string, b: Bind, tail: Node, t: Ty) {
 // a buffer value's row base (a diagnostic refusal otherwise)
 fn row_base_of(v: Val) -> u32 {
   match v {
-    Val.Reg(r) => { return r; },
-    _ => { return 0; },
+    Val.Reg(r) => {
+      return r;
+    },
+    _ => {
+      return 0;
+    },
   }
 }
 // a row-valued lowering result: register 0 is a LEGAL row base
@@ -4058,17 +4731,25 @@ fn row_base_of(v: Val) -> u32 {
 // defect 69)
 fn is_row_val(v: Val) -> bool {
   match v {
-    Val.Reg(_) => { return true; },
-    _ => { return false; },
+    Val.Reg(_) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
 }
 // content equality through k.strequal (boot leaves the operands'
 // +1s — mirrored exactly)
 fn low_buf_eq(mut lw: Lower, e: Node, ne: bool) -> Val {
   let l = low_expr(mut lw, e.lhs.get(), Option.None);
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let r = low_expr(mut lw, e.rhs.get(), Option.None);
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let lb = row_base_of(l);
   let rb = row_base_of(r);
   let l0 = buf_lane(mut lw, lb, 0, IrTy.I32);
@@ -4107,9 +4788,36 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
-  let el: Ty = match t { Ty.Slice(els) => { if len(els) > 0 { els[0] } else { Ty.Err } }, _ => { Ty.Err }, };
-  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) { Result.Err(msg) => { lw.err = "lowering: " + msg; return Val.I64(0); }, Result.Ok(oe) => { oe }, };
-  let sz = match elem_width_of(mut lw, el) { Result.Ok(w) => { w }, Result.Err(msg2) => { lw.err = "lowering: " + msg2; return Val.I64(0); }, };
+  let el: Ty = match t {
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        els[0]
+      } else {
+        Ty.Err
+      }
+    },
+    _ => {
+      Ty.Err
+    },
+  };
+  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(oe) => {
+      oe
+    },
+  };
+  let sz = match elem_width_of(mut lw, el) {
+    Result.Ok(w) => {
+      w
+    },
+    Result.Err(msg2) => {
+      lw.err = "lowering: " + msg2;
+      return Val.I64(0);
+    },
+  };
   let n: i64 = e.pats.len() as i64;
   let bytes = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n * (sz as i64))));
   let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
@@ -4117,7 +4825,9 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let mut i = 0;
   while i < e.pats.len() {
     let fv = low_expr(mut lw, e.pats.get(i).get(), Option.Some(el));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     let off = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(i as i64 * (sz as i64))));
     let addr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
     match el_lanes {
@@ -4169,8 +4879,24 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // boot leaks those counts until 0.2). Returns the (data, count)
 // pair.
 fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
-  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) { Result.Err(msg) => { lw.err = "lowering: " + msg; return Val.I64(0); }, Result.Ok(oe) => { oe }, };
-  let sz = match elem_width_of(mut lw, el) { Result.Ok(w) => { w }, Result.Err(msg2) => { lw.err = "lowering: " + msg2; return Val.I64(0); }, };
+  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(oe) => {
+      oe
+    },
+  };
+  let sz = match elem_width_of(mut lw, el) {
+    Result.Ok(w) => {
+      w
+    },
+    Result.Err(msg2) => {
+      lw.err = "lowering: " + msg2;
+      return Val.I64(0);
+    },
+  };
   let n: i64 = (e.args.len() - from) as i64;
   let bytes = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n * (sz as i64))));
   let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
@@ -4178,7 +4904,9 @@ fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
   let mut i = from;
   while i < e.args.len() {
     let fv = low_expr(mut lw, e.args.get(i).get(), Option.Some(el));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     let off = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64((i - from) as i64 * (sz as i64))));
     let addr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
     match el_lanes {
@@ -4239,7 +4967,9 @@ fn sub_str(s: string, lo: i32, hi: i32) -> string {
 // sb = k.sb_cat(sb, ptr, len) over a literal piece — returns the
 // builder's new register (the chain threads through the caller)
 fn fmt_cat_lit(mut lw: Lower, sb: u32, piece: string) -> u32 {
-  if len(piece) == 0 { return sb; }
+  if len(piece) == 0 {
+    return sb;
+  }
   let lit = low_buf_lit(mut lw, piece);
   let lb = row_base_of(lit);
   let p0 = buf_lane(mut lw, lb, 0, IrTy.I32);
@@ -4264,9 +4994,15 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: i32) -> u32 {
   }
   // bools: two constant arms around the pooled text
   if same(at, Ty.Bool) {
-    let align: u8 = if d.align == 0 { 60 } else { d.align };
+    let align: u8 = if d.align == 0 {
+      60
+    } else {
+      d.align
+    };
     let v = low_expr(mut lw, arg, Option.Some(Ty.Bool));
-    if lw.err != "" || lw.dead { return sb; }
+    if lw.err != "" || lw.dead {
+      return sb;
+    }
     let cr = materialize(mut lw, v, IrTy.Bool);
     let t_b = new_block(mut lw);
     let f_b = new_block(mut lw);
@@ -4278,16 +5014,36 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: i32) -> u32 {
     lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), t_b, Vec[Val] { buf: [], n: 0 }, f_b, Vec[Val] { buf: [], n: 0 }));
     let mut ti = 0;
     while ti < 2 {
-      let cur2 = if ti == 0 { t_b } else { f_b };
+      let cur2 = if ti == 0 {
+        t_b
+      } else {
+        f_b
+      };
       lw.cur = cur2;
       lw.dead = false;
       let mut jsb2 = sb;
-      let txt = if ti == 0 { "true" } else { "false" };
-      let tl: i64 = if ti == 0 { 4 } else { 5 };
+      let txt = if ti == 0 {
+        "true"
+      } else {
+        "false"
+      };
+      let tl: i64 = if ti == 0 {
+        4
+      } else {
+        5
+      };
       if d.width as i64 > tl {
         let pad: i64 = d.width as i64 - tl;
         let half = pad / 2;
-        let before: i64 = if align == 62 { pad } else { if align == 94 { half } else { 0 } };
+        let before: i64 = if align == 62 {
+          pad
+        } else {
+          if align == 94 {
+            half
+          } else {
+            0
+          }
+        };
         if before > 0 {
           let cnt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(before)));
           jsb2 = fmt_sb_fill(mut lw, jsb2, cnt);
@@ -4297,7 +5053,15 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: i32) -> u32 {
       if d.width as i64 > tl {
         let pad2: i64 = d.width as i64 - tl;
         let half2: i64 = pad2 / 2;
-        let after: i64 = if align == 60 { pad2 } else { if align == 94 { pad2 - half2 } else { 0 } };
+        let after: i64 = if align == 60 {
+          pad2
+        } else {
+          if align == 94 {
+            pad2 - half2
+          } else {
+            0
+          }
+        };
         if after > 0 {
           let cnt2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(after)));
           jsb2 = fmt_sb_fill(mut lw, jsb2, cnt2);
@@ -4319,86 +5083,132 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: i32) -> u32 {
   let is_str = same(at, Ty.Str);
   let mut owned = false;
   let pair = if is_int && d.base_ch != 0 {
-  let v = low_expr(mut lw, arg, Option.Some(at));
-  if lw.err != "" || lw.dead { return sb; }
-  let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
-  let bits: i64 = if same(at, Ty.I8) || same(at, Ty.U8) { 8 } else { if same(at, Ty.I16) || same(at, Ty.U16) { 16 } else { if same(at, Ty.I64) || same(at, Ty.U64) { 64 } else { 32 } } };
-  let base: i64 = if d.base_ch == 98 { 2 } else { if d.base_ch == 111 { 8 } else { 16 } };
-  let upper: i64 = if d.base_ch == 88 { 1 } else { 0 };
-  let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
-  lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_bits", vec4(Val.Reg(wide), Val.I64(bits), Val.I64(base), Val.I64(upper))));
-  pb
-} else {
-  if is_int {
     let v = low_expr(mut lw, arg, Option.Some(at));
-    if lw.err != "" || lw.dead { return sb; }
+    if lw.err != "" || lw.dead {
+      return sb;
+    }
     let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
-    let sig = same(at, Ty.I8) || same(at, Ty.I16) || same(at, Ty.I32) || same(at, Ty.I64);
-    let callee = if sig { "k.sprint_i64" } else { "k.sprint_u64" };
+    let bits: i64 = if same(at, Ty.I8) || same(at, Ty.U8) {
+      8
+    } else {
+      if same(at, Ty.I16) || same(at, Ty.U16) {
+        16
+      } else {
+        if same(at, Ty.I64) || same(at, Ty.U64) {
+          64
+        } else {
+          32
+        }
+      }
+    };
+    let base: i64 = if d.base_ch == 98 {
+      2
+    } else {
+      if d.base_ch == 111 {
+        8
+      } else {
+        16
+      }
+    };
+    let upper: i64 = if d.base_ch == 88 {
+      1
+    } else {
+      0
+    };
     let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
-    lw.f.emit_at(lw.cur, pb, IrOp.Call(callee, vec2(Val.I64(0), Val.Reg(wide))));
+    lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_bits", vec4(Val.Reg(wide), Val.I64(bits), Val.I64(base), Val.I64(upper))));
     pb
   } else {
-    if is_flt {
+    if is_int {
       let v = low_expr(mut lw, arg, Option.Some(at));
-      if lw.err != "" || lw.dead { return sb; }
-      // an f32 arg promotes exactly (boot's fmt law): the Cast
-      // rides F64PromoteF32 for f32, a no-op lane for f64
-      let fv = lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, v));
-      if d.has_prec {
-        let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
-        lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_f64_fix", vec2(Val.Reg(fv), Val.I64(d.prec as i64))));
-        pb
-      } else {
-        let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
-        lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_f64", vec2(Val.I64(0), Val.Reg(fv))));
-        pb
+      if lw.err != "" || lw.dead {
+        return sb;
       }
-    } else {
-      if is_str {
-        // a string arg: the pair rides as-is (its +1 releases
-        // after the cat); an immediate (a const string) parks
-        // into a Buf2 row first
-        let v = low_expr(mut lw, arg, Option.Some(at));
-        if lw.err != "" || lw.dead { return sb; }
-        owned = true;
-        materialize(mut lw, v, IrTy.Buf2)
+      let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+      let sig = same(at, Ty.I8) || same(at, Ty.I16) || same(at, Ty.I32) || same(at, Ty.I64);
+      let callee = if sig {
+        "k.sprint_i64"
       } else {
-        // a Show-routed aggregate (§16, boot's fmt law): the
-        // visible impl's to_str(self) renders the pair; the
-        // callee owns the receiver's +1, the pair's own +1
-        // rides the caller (released after the cat like a
-        // string's)
-        match impl_show_to_str(lw.ck, lw.ck.cur_mod, at) {
-          Option.Some(im) => {
-            let mut fd2 = im.methods.get(0).get();
-            let mut j = 0;
-            while j < im.methods.len() {
-              if im.methods.get(j).get().name == "to_str" {
-                fd2 = im.methods.get(j).get();
-              }
-              j = j + 1;
-            }
-            let v = low_expr(mut lw, arg, Option.Some(at));
-            if lw.err != "" || lw.dead { return sb; }
-            let ir_name = ir_fn_name(im.home, fd2);
-            let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
-            lw.f.emit_at(lw.cur, pb, IrOp.Call(ir_name, vec1(v)));
-            owned = true;
-            pb
-          },
-          Option.None => {
-            lw.err = "lowering: a '{}' argument must be printable " + "(a text kind or a type with a Show impl)";
+        "k.sprint_u64"
+      };
+      let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+      lw.f.emit_at(lw.cur, pb, IrOp.Call(callee, vec2(Val.I64(0), Val.Reg(wide))));
+      pb
+    } else {
+      if is_flt {
+        let v = low_expr(mut lw, arg, Option.Some(at));
+        if lw.err != "" || lw.dead {
+          return sb;
+        }
+        // an f32 arg promotes exactly (boot's fmt law): the Cast
+        // rides F64PromoteF32 for f32, a no-op lane for f64
+        let fv = lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, v));
+        if d.has_prec {
+          let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+          lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_f64_fix", vec2(Val.Reg(fv), Val.I64(d.prec as i64))));
+          pb
+        } else {
+          let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+          lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_f64", vec2(Val.I64(0), Val.Reg(fv))));
+          pb
+        }
+      } else {
+        if is_str {
+          // a string arg: the pair rides as-is (its +1 releases
+          // after the cat); an immediate (a const string) parks
+          // into a Buf2 row first
+          let v = low_expr(mut lw, arg, Option.Some(at));
+          if lw.err != "" || lw.dead {
             return sb;
-          },
+          }
+          owned = true;
+          materialize(mut lw, v, IrTy.Buf2)
+        } else {
+          // a Show-routed aggregate (§16, boot's fmt law): the
+          // visible impl's to_str(self) renders the pair; the
+          // callee owns the receiver's +1, the pair's own +1
+          // rides the caller (released after the cat like a
+          // string's)
+          match impl_show_to_str(lw.ck, lw.ck.cur_mod, at) {
+            Option.Some(im) => {
+              let mut fd2 = im.methods.get(0).get();
+              let mut j = 0;
+              while j < im.methods.len() {
+                if im.methods.get(j).get().name == "to_str" {
+                  fd2 = im.methods.get(j).get();
+                }
+                j = j + 1;
+              }
+              let v = low_expr(mut lw, arg, Option.Some(at));
+              if lw.err != "" || lw.dead {
+                return sb;
+              }
+              let ir_name = ir_fn_name(im.home, fd2);
+              let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+              lw.f.emit_at(lw.cur, pb, IrOp.Call(ir_name, vec1(v)));
+              owned = true;
+              pb
+            },
+            Option.None => {
+              lw.err = "lowering: a '{}' argument must be printable " + "(a text kind or a type with a Show impl)";
+              return sb;
+            },
+          }
         }
       }
     }
-  }
-};
+  };
   let p0 = buf_lane(mut lw, pair, 0, IrTy.I32);
   let p1 = buf_lane(mut lw, pair, 1, IrTy.I32);
-  let align2: u8 = if d.align == 0 { if is_int || is_flt { 62 } else { 60 } } else { d.align };
+  let align2: u8 = if d.align == 0 {
+    if is_int || is_flt {
+      62
+    } else {
+      60
+    }
+  } else {
+    d.align
+  };
   if d.zero {
     sb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_zfill", vec4(Val.Reg(sb), Val.Reg(p0), Val.Reg(p1), Val.I64(d.width as i64))));
   } else {
@@ -4533,17 +5343,39 @@ fn low_fmt_call(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
 // ride their waves for ELEMENT duty)
 fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
   match el {
-    Ty.I8 => { return Result.Ok(1); },
-    Ty.U8 => { return Result.Ok(1); },
-    Ty.I16 => { return Result.Ok(2); },
-    Ty.U16 => { return Result.Ok(2); },
-    Ty.I32 => { return Result.Ok(4); },
-    Ty.U32 => { return Result.Ok(4); },
-    Ty.F32 => { return Result.Ok(4); },
-    Ty.Bool => { return Result.Ok(4); },
-    Ty.I64 => { return Result.Ok(8); },
-    Ty.U64 => { return Result.Ok(8); },
-    Ty.F64 => { return Result.Ok(8); },
+    Ty.I8 => {
+      return Result.Ok(1);
+    },
+    Ty.U8 => {
+      return Result.Ok(1);
+    },
+    Ty.I16 => {
+      return Result.Ok(2);
+    },
+    Ty.U16 => {
+      return Result.Ok(2);
+    },
+    Ty.I32 => {
+      return Result.Ok(4);
+    },
+    Ty.U32 => {
+      return Result.Ok(4);
+    },
+    Ty.F32 => {
+      return Result.Ok(4);
+    },
+    Ty.Bool => {
+      return Result.Ok(4);
+    },
+    Ty.I64 => {
+      return Result.Ok(8);
+    },
+    Ty.U64 => {
+      return Result.Ok(8);
+    },
+    Ty.F64 => {
+      return Result.Ok(8);
+    },
     Ty.App(name, targs) => {
       match lookup_type(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {
@@ -4551,8 +5383,12 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
             // a generic enum's element rows per INSTANCE (H1.20)
             if len(targs) as i32 > 0 {
               match elayout_of_inst(lw.ck, lw.ls, mut lw.es, ts.home, ts.decl, targs) {
-                Result.Ok(e2) => { return Result.Ok(enum_row_width(e2)); },
-                Result.Err(msg2) => { return Result.Err(msg2); },
+                Result.Ok(e2) => {
+                  return Result.Ok(enum_row_width(e2));
+                },
+                Result.Err(msg2) => {
+                  return Result.Err(msg2);
+                },
               }
             }
             match elayout_of(lw.ck, lw.ls, mut lw.es, ts.home, ts.decl) {
@@ -4570,7 +5406,9 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
                 }
                 return Result.Ok(w);
               },
-              Result.Err(msg) => { return Result.Err(msg); },
+              Result.Err(msg) => {
+                return Result.Err(msg);
+              },
             }
           }
           if ts.decl.kind == NodeKind.StructDecl {
@@ -4580,19 +5418,29 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
           }
           return Result.Err("element type '" + name + "' is not a value type");
         },
-        Option.None => { return Result.Err("element type '" + name + "' resolves nowhere"); },
+        Option.None => {
+          return Result.Err("element type '" + name + "' resolves nowhere");
+        },
       }
     },
     // a string element: an 8-byte (ptr, len) pair per cell; no
     // walker (boot's law — the cell counts leak until 0.2)
-    Ty.Str => { return Result.Ok(8); },
-    Ty.Slice(els) => { return Result.Ok(8); },
+    Ty.Str => {
+      return Result.Ok(8);
+    },
+    Ty.Slice(els) => {
+      return Result.Ok(8);
+    },
     // an 8-byte (ptr, len) pair per cell; no walker (boot's
     // law — the cell counts leak until 0.2)
-    Ty.Fn(a, b2) => { return Result.Ok(8); },
+    Ty.Fn(a, b2) => {
+      return Result.Ok(8);
+    },
     // an 8-byte (slot, box) pair per cell; no walker (boot's
     // law — the cell counts leak until 0.2)
-    _ => { return Result.Err("this element kind rides a later wave"); },
+    _ => {
+      return Result.Err("this element kind rides a later wave");
+    },
   }
   return Result.Err("this element kind rides a later wave");
 }
@@ -4617,7 +5465,15 @@ fn elem_addr(mut lw: Lower, base: u32, idx: u32, sz: u32) -> u32 {
     return lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(idx)));
   }
   if sz == 2 || sz == 4 || sz == 8 {
-    let sh: i64 = if sz == 2 { 1 } else { if sz == 4 { 2 } else { 3 } };
+    let sh: i64 = if sz == 2 {
+      1
+    } else {
+      if sz == 4 {
+        2
+      } else {
+        3
+      }
+    };
     let scaled = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(idx), Val.I64(sh)));
     return lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(scaled)));
   }
@@ -4633,16 +5489,34 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     return Val.I64(0);
   }
   let b = low_expr(mut lw, e.lhs.get(), Option.Some(st));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let base = row_base_of(b);
   let iv = low_expr(mut lw, e.idx.get(), Option.Some(Ty.I32));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let idx = materialize(mut lw, iv, IrTy.I32);
   let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
   let trap_b = oob_trap(mut lw, "index out of bounds");
   bounds_check(mut lw, lenr, idx, trap_b);
   // the element kind
-  let el: Ty = match st { Ty.Slice(els) => { if len(els) > 0 { els[0] } else { Ty.Err } }, Ty.Str => { Ty.U8 }, _ => { Ty.Err }, };
+  let el: Ty = match st {
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        els[0]
+      } else {
+        Ty.Err
+      }
+    },
+    Ty.Str => {
+      Ty.U8
+    },
+    _ => {
+      Ty.Err
+    },
+  };
   let mut out = Val.I64(0);
   if same(st, Ty.Str) {
     let addr = elem_addr(mut lw, base, idx, 1);
@@ -4658,7 +5532,15 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         match oe {
           Option.Some(el_lay) => {
             // an enum row element: lane loads at the stride
-            let sz = match elem_width_of(mut lw, el) { Result.Ok(w) => { w }, Result.Err(msg2) => { lw.err = "lowering: " + msg2; return Val.I64(0); }, };
+            let sz = match elem_width_of(mut lw, el) {
+              Result.Ok(w) => {
+                w
+              },
+              Result.Err(msg2) => {
+                lw.err = "lowering: " + msg2;
+                return Val.I64(0);
+              },
+            };
             let addr = elem_addr(mut lw, base, idx, sz);
             let row = lw.f.vregs_row(el_lay.lanes);
             let mut bo: u32 = 0;
@@ -4679,7 +5561,15 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             out = Val.Reg(row);
           },
           Option.None => {
-            let sz2 = match elem_width_of(mut lw, el) { Result.Ok(w2) => { w2 }, Result.Err(msg3) => { lw.err = "lowering: " + msg3; return Val.I64(0); }, };
+            let sz2 = match elem_width_of(mut lw, el) {
+              Result.Ok(w2) => {
+                w2
+              },
+              Result.Err(msg3) => {
+                lw.err = "lowering: " + msg3;
+                return Val.I64(0);
+              },
+            };
             let addr2 = elem_addr(mut lw, base, idx, sz2);
             if same(el, Ty.Str) {
               // a string cell: the (ptr, len) pair loads side by
@@ -4716,31 +5606,61 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
-  let sz: u32 = if same(st, Ty.Str) { 1 } else { let el: Ty = match st { Ty.Slice(els) => { if len(els) > 0 { els[0] } else { Ty.Err } }, _ => { Ty.Err }, }; match elem_width_of(mut lw, el) { Result.Ok(w) => { w }, Result.Err(msg) => { lw.err = "lowering: " + msg; return Val.I64(0); }, } };
+  let sz: u32 = if same(st, Ty.Str) {
+    1
+  } else {
+    let el: Ty = match st {
+      Ty.Slice(els) => {
+        if len(els) > 0 {
+          els[0]
+        } else {
+          Ty.Err
+        }
+      },
+      _ => {
+        Ty.Err
+      },
+    };
+    match elem_width_of(mut lw, el) {
+      Result.Ok(w) => {
+        w
+      },
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return Val.I64(0);
+      },
+    }
+  };
   let b = low_expr(mut lw, e.lhs.get(), Option.Some(st));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let base = row_base_of(b);
   let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
   let lo: u32 = match e.lo {
-  Option.Some(lo0) => {
-    let v = low_expr(mut lw, lo0, Option.Some(Ty.I32));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
-    materialize(mut lw, v, IrTy.I32)
-  },
-  Option.None => {
-    lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)))
-  },
-};
+    Option.Some(lo0) => {
+      let v = low_expr(mut lw, lo0, Option.Some(Ty.I32));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      materialize(mut lw, v, IrTy.I32)
+    },
+    Option.None => {
+      lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)))
+    },
+  };
   let hi: u32 = match e.hi {
-  Option.Some(hi0) => {
-    let v = low_expr(mut lw, hi0, Option.Some(Ty.I32));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
-    materialize(mut lw, v, IrTy.I32)
-  },
-  Option.None => {
-    lenr
-  },
-};
+    Option.Some(hi0) => {
+      let v = low_expr(mut lw, hi0, Option.Some(Ty.I32));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      materialize(mut lw, v, IrTy.I32)
+    },
+    Option.None => {
+      lenr
+    },
+  };
   // 0 <= lo <= hi <= len (two unsigned guards)
   let trap_b = oob_trap(mut lw, "slice out of bounds");
   let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(hi), Val.Reg(lo)));
@@ -4766,7 +5686,18 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // per-element retain walk into the fresh block, plus the family
   // walker stamp (boot's B7.5 law; string/enum cells are borrows)
   if !same(st, Ty.Str) {
-    let el2: Ty = match st { Ty.Slice(els2) => { if len(els2) > 0 { els2[0] } else { Ty.Err } }, _ => { Ty.Err }, };
+    let el2: Ty = match st {
+      Ty.Slice(els2) => {
+        if len(els2) > 0 {
+          els2[0]
+        } else {
+          Ty.Err
+        }
+      },
+      _ => {
+        Ty.Err
+      },
+    };
     if is_rc(lw, el2) && !same(el2, Ty.Err) {
       stamp_slice_walker(mut lw, np, el2);
       // i in 0..(hi-lo): retain(mem[np + i*4])
@@ -4845,11 +5776,40 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
-  let el: Ty = match t { Ty.Slice(els) => { if len(els) > 0 { els[0] } else { Ty.Err } }, _ => { Ty.Err }, };
-  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) { Result.Err(msg) => { lw.err = "lowering: " + msg; return Val.I64(0); }, Result.Ok(oe) => { oe }, };
-  let sz = match elem_width_of(mut lw, el) { Result.Ok(w) => { w }, Result.Err(msg2) => { lw.err = "lowering: " + msg2; return Val.I64(0); }, };
+  let el: Ty = match t {
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        els[0]
+      } else {
+        Ty.Err
+      }
+    },
+    _ => {
+      Ty.Err
+    },
+  };
+  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(oe) => {
+      oe
+    },
+  };
+  let sz = match elem_width_of(mut lw, el) {
+    Result.Ok(w) => {
+      w
+    },
+    Result.Err(msg2) => {
+      lw.err = "lowering: " + msg2;
+      return Val.I64(0);
+    },
+  };
   let cv = low_expr(mut lw, e.count.get(), Option.Some(Ty.I32));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let cnt = materialize(mut lw, cv, IrTy.I32);
   let bytes = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(cnt), Val.I64(sz as i64)));
   let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
@@ -4864,7 +5824,9 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Option.Some(fl) => {
       // the fill value at its own type
       let fv = low_expr(mut lw, fl, Option.Some(el));
-      if lw.err != "" || lw.dead { return Val.I64(0); }
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
       // a managed fill: rc struct references stamp the family
       // walker (per-cell release at death)
       stamp_slice_walker(mut lw, d, el);
@@ -4980,11 +5942,17 @@ fn elay_for(mut lw: Lower, t: Ty) -> Result[ELay, string] {
   match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
     Result.Ok(o) => {
       match o {
-        Option.Some(e) => { return Result.Ok(e); },
-        Option.None => { return Result.Err("type is not an enum"); },
+        Option.Some(e) => {
+          return Result.Ok(e);
+        },
+        Option.None => {
+          return Result.Err("type is not an enum");
+        },
       }
     },
-    Result.Err(msg) => { return Result.Err(msg); },
+    Result.Err(msg) => {
+      return Result.Err(msg);
+    },
   }
   return Result.Err("type is not an enum");
 }
@@ -4992,16 +5960,26 @@ fn elay_for(mut lw: Lower, t: Ty) -> Result[ELay, string] {
 // not-an-enum; the strict errors flow through the other callers)
 fn elay_opt(mut lw: Lower, t: Ty) -> Option[ELay] {
   match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
-    Result.Ok(o) => { return o; },
-    Result.Err(msg3) => { return Option.None; },
+    Result.Ok(o) => {
+      return o;
+    },
+    Result.Err(msg3) => {
+      return Option.None;
+    },
   }
   return Option.None;
 }
 // the IrTy of a row-lane int (0 i32 / 1 i64 / 2 f32 / 3 f64)
 fn ty_of_lane(k: u32) -> IrTy {
-  if k == 1 { return IrTy.I64; }
-  if k == 2 { return IrTy.F32; }
-  if k == 3 { return IrTy.F64; }
+  if k == 1 {
+    return IrTy.I64;
+  }
+  if k == 2 {
+    return IrTy.F32;
+  }
+  if k == 3 {
+    return IrTy.F64;
+  }
   return IrTy.I32;
 }
 fn variant_index_of(decl: Node, vname: string) -> i32 {
@@ -5018,10 +5996,16 @@ fn variant_index_of(decl: Node, vname: string) -> i32 {
 // other kind one slot (the layout's own law)
 fn span_of(mut lw: Lower, t: Ty) -> u32 {
   // a managed pair payload (string/slice) spans two i32 slots
-  if same(t, Ty.Str) || is_slice_ty(t) { return 2; }
+  if same(t, Ty.Str) || is_slice_ty(t) {
+    return 2;
+  }
   match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
-    Result.Ok(Option.Some(sub)) => { return sub.nslots; },
-    _ => { return 1; },
+    Result.Ok(Option.Some(sub)) => {
+      return sub.nslots;
+    },
+    _ => {
+      return 1;
+    },
   }
   return 1;
 }
@@ -5057,7 +6041,9 @@ fn zero_row_span(mut lw: Lower, base: u32, lanes: Vec[u32], slot: u32, n: u32) {
 // mirroring boot's zero-fill)
 fn field_arg_index(v: VariantDef, k: i32, nargs: i32, arg_names: Vec[string]) -> i32 {
   if v.form == 1 {
-    if k < nargs { return k; }
+    if k < nargs {
+      return k;
+    }
     return -1;
   }
   let want = v.fields.get(k).get().name;
@@ -5112,7 +6098,9 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
                 return Val.I64(0);
               }
               match pv {
-                Val.Reg(pb) => { copy_row(mut lw, pb, sub.lanes, 0, base, e.lanes, slot, sub.nslots); },
+                Val.Reg(pb) => {
+                  copy_row(mut lw, pb, sub.lanes, 0, base, e.lanes, slot, sub.nslots);
+                },
                 _ => {
                   lw.err = "lowering: the payload did not lower to a row";
                   return Val.I64(0);
@@ -5135,7 +6123,9 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
                   return Val.I64(0);
                 }
                 match pv2 {
-                  Val.Reg(pb2) => { copy_row(mut lw, pb2, lanes00(), 0, base, e.lanes, slot, 2); },
+                  Val.Reg(pb2) => {
+                    copy_row(mut lw, pb2, lanes00(), 0, base, e.lanes, slot, 2);
+                  },
                   _ => {
                     lw.err = "lowering: the payload did not lower to a pair";
                     return Val.I64(0);
@@ -5184,10 +6174,10 @@ fn bare_ctor_enum(mut lw: Lower, name: string, want: Option[Ty]) -> Option[ELay]
             return Option.Some(e);
           }
         },
-        Result.Err(_) => {  },
+        Result.Err(_) => {},
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   return Option.None;
 }
@@ -5203,17 +6193,44 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
-  let sopt = match elay_of_ty(lw.ck, lw.ls, mut lw.es, st) { Result.Err(msg) => { lw.err = "lowering: the scrutinee " + msg; return Val.I64(0); }, Result.Ok(o) => o, };
+  let sopt = match elay_of_ty(lw.ck, lw.ls, mut lw.es, st) {
+    Result.Err(msg) => {
+      lw.err = "lowering: the scrutinee " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(o) => o,
+  };
   // park the scrutinee: a row reg for enums (the regs are frozen
   // SSA — a later rebind of the source can't disturb the tests),
   // one plain reg for scalars
   let sv = low_expr(mut lw, e.scrutinee.get(), Option.Some(st));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
-  let sbase = match sv { Val.Reg(r0) => { r0 }, _ => { match sopt { Option.Some(_) => { lw.err = "lowering: the scrutinee did not lower to a row"; return Val.I64(0); }, Option.None => { materialize(mut lw, sv, ir_ty(st)) }, } }, };
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let sbase = match sv {
+    Val.Reg(r0) => {
+      r0
+    },
+    _ => {
+      match sopt {
+        Option.Some(_) => {
+          lw.err = "lowering: the scrutinee did not lower to a row";
+          return Val.I64(0);
+        },
+        Option.None => {
+          materialize(mut lw, sv, ir_ty(st))
+        },
+      }
+    },
+  };
   let mut slanes = Vec[u32] { buf: [], n: 0 };
   match sopt {
-    Option.Some(el) => { slanes = el.lanes; },
-    Option.None => { slanes.push(lane_k(ir_ty(st))); },
+    Option.Some(el) => {
+      slanes = el.lanes;
+    },
+    Option.None => {
+      slanes.push(lane_k(ir_ty(st)));
+    },
   }
   // the arm blocks, the join, the unreachable tail
   let mut arm_bs = Vec[u32] { buf: [], n: 0 };
@@ -5235,7 +6252,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         want_t = w;
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   let mut jreg: u32 = 0;
   let mut jis_row = false;
@@ -5251,7 +6268,9 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             jis_row = true;
             jreg = lw.f.block_param_row(join, row_ir_ty_of(want_t, wel), wel);
           },
-          Option.None => { jreg = lw.f.block_param(join, ir_ty(want_t)); },
+          Option.None => {
+            jreg = lw.f.block_param(join, ir_ty(want_t));
+          },
         }
       },
     }
@@ -5261,14 +6280,18 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let mut ai3 = 0;
   while ai3 < e.arms.len() {
     match e.arms.get(ai3).get().body {
-      Option.Some(bd) => { abodies.push(bd); },
-      Option.None => {  },
+      Option.Some(bd) => {
+        abodies.push(bd);
+      },
+      Option.None => {},
     }
     ai3 = ai3 + 1;
   }
   let carried = carried_names2(lw, abodies);
   let cpregs = carry_params(mut lw, join, carried);
-  if lw.err != "" { return Val.I64(0); }
+  if lw.err != "" {
+    return Val.I64(0);
+  }
   // dispatch: straight into arm 0 (each arm's own fail edges
   // chain to the next)
   lw.f.set_term(lw.cur, Term.Br(arm_bs.get(0).get(), Vec[Val] { buf: [], n: 0 }));
@@ -5287,36 +6310,64 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // later arms must see the entry state, not this arm's own
     // rebinds)
     let saved = carry_args(lw, carried);
-    let fail_b = if i2 + 1 < arm_bs.len() { arm_bs.get(i2 + 1).get() } else { unreach_b };
-    let pat = match arm.lhs { Option.Some(p0) => p0, Option.None => { lw.err = "lowering: an arm without a pattern"; return Val.I64(0); }, };
+    let fail_b = if i2 + 1 < arm_bs.len() {
+      arm_bs.get(i2 + 1).get()
+    } else {
+      unreach_b
+    };
+    let pat = match arm.lhs {
+      Option.Some(p0) => p0,
+      Option.None => {
+        lw.err = "lowering: an arm without a pattern";
+        return Val.I64(0);
+      },
+    };
     low_pattern(mut lw, pat, sbase, sopt, slanes, st, fail_b);
-    if lw.err != "" { return Val.I64(0); }
+    if lw.err != "" {
+      return Val.I64(0);
+    }
     // the guard: fail falls to the next arm; the pass edge
     // continues in a FRESH block (the body's own)
     match arm.guard {
       Option.Some(g) => {
         let c = low_expr(mut lw, g, Option.Some(Ty.Bool));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         let cr = materialize(mut lw, c, IrTy.Bool);
         let pass_b = new_block(mut lw);
         lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), pass_b, Vec[Val] { buf: [], n: 0 }, fail_b, Vec[Val] { buf: [], n: 0 }));
         lw.cur = pass_b;
         lw.dead = false;
       },
-      Option.None => {  },
+      Option.None => {},
     }
-    let body = match arm.body { Option.Some(b0) => b0, Option.None => { lw.err = "lowering: an arm without a body"; return Val.I64(0); }, };
+    let body = match arm.body {
+      Option.Some(b0) => b0,
+      Option.None => {
+        lw.err = "lowering: an arm without a body";
+        return Val.I64(0);
+      },
+    };
     if !lw.dead {
       // block bodies lower for their value; a bare expression IS
       // the value (boot's arm law)
-      let v = if body.kind == NodeKind.Block { low_block_value(mut lw, body, want) } else { low_expr(mut lw, body, want) };
-      if lw.err != "" { return Val.I64(0); }
+      let v = if body.kind == NodeKind.Block {
+        low_block_value(mut lw, body, want)
+      } else {
+        low_expr(mut lw, body, want)
+      };
+      if lw.err != "" {
+        return Val.I64(0);
+      }
       if !lw.dead {
         let mut args = Vec[Val] { buf: [], n: 0 };
         if is_value {
           if jis_row {
             match v {
-              Val.Reg(r2) => { args.push(Val.Reg(r2)); },
+              Val.Reg(r2) => {
+                args.push(Val.Reg(r2));
+              },
               _ => {
                 lw.err = "lowering: the arm value did not lower to a row";
                 return Val.I64(0);
@@ -5331,8 +6382,12 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let mut ci = 0;
         while ci < carried.len() {
           match lookup_bind(lw, carried.get(ci).get()) {
-            Option.Some(b) => { args.push(Val.Reg(b.reg)); },
-            Option.None => { args.push(Val.I64(0)); },
+            Option.Some(b) => {
+              args.push(Val.Reg(b.reg));
+            },
+            Option.None => {
+              args.push(Val.I64(0));
+            },
           }
           ci = ci + 1;
         }
@@ -5352,8 +6407,10 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let mut si = 0;
     while si < carried.len() {
       match saved.get(si).get() {
-        Val.Reg(sr) => { rebind(mut lw, carried.get(si).get(), sr); },
-        _ => {  },
+        Val.Reg(sr) => {
+          rebind(mut lw, carried.get(si).get(), sr);
+        },
+        _ => {},
       }
       si = si + 1;
     }
@@ -5367,7 +6424,9 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     rebind(mut lw, carried.get(ci2).get(), cpregs.get(ci2).get());
     ci2 = ci2 + 1;
   }
-  if is_value { return Val.Reg(jreg); }
+  if is_value {
+    return Val.Reg(jreg);
+  }
   return Val.I64(0);
 }
 // one pattern test against the parked row: mismatches branch to
@@ -5375,7 +6434,9 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // payload slots (rows are borrows).
 fn low_pattern(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: Vec[u32], st: Ty, fail_b: u32) {
   let k = pat.kind;
-  if k == NodeKind.PatWild { return; }
+  if k == NodeKind.PatWild {
+    return;
+  }
   if k == NodeKind.PatBind {
     lw.binds.push(Bind { name: pat.name, reg: sbase, ty: st, borrow: false });
     lw.ck.locals.push(Local { name: pat.name, ty: st, is_mut: false });
@@ -5400,15 +6461,43 @@ fn low_pattern(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes:
 // The continuation is ok_b (a fresh block for a lone pattern, the
 // shared ok block for an or-alternative).
 fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], slot: u32, fail_b: u32, ok_b: u32, cty: IrTy) {
-  let lit = match pat.expr1 { Option.Some(l0) => l0, Option.None => { lw.err = "lowering: a literal pattern without its literal"; return; }, };
+  let lit = match pat.expr1 {
+    Option.Some(l0) => l0,
+    Option.None => {
+      lw.err = "lowering: a literal pattern without its literal";
+      return;
+    },
+  };
   // the compare runs in the VALUE's own kind (cty); the slot lane
   // only parks the bits (a float field in an i64 slot reads back
   // through reinterpret)
   let k = slanes.get(slot as i32).get();
   let sv = lw.f.emit(lw.cur, cty, IrOp.SlotGet(k, Val.Reg(sbase), slot));
-  let lv: Val = match lit.kind { NodeKind.Int => { Val.I64(lit.ival as i64) }, NodeKind.Bool => { if lit.bval { Val.I64(1) } else { Val.I64(0) } }, NodeKind.Float => { Val.F64v(lit.fval) }, _ => { lw.err = "lowering: this literal pattern kind rides H1.18 (strings)"; return; }, };
+  let lv: Val = match lit.kind {
+    NodeKind.Int => {
+      Val.I64(lit.ival as i64)
+    },
+    NodeKind.Bool => {
+      if lit.bval {
+        Val.I64(1)
+      } else {
+        Val.I64(0)
+      }
+    },
+    NodeKind.Float => {
+      Val.F64v(lit.fval)
+    },
+    _ => {
+      lw.err = "lowering: this literal pattern kind rides H1.18 (strings)";
+      return;
+    },
+  };
   let lr = lw.f.emit(lw.cur, cty, IrOp.Const(lv));
-  let ck2 = if cty == IrTy.F64 || cty == IrTy.F32 { CmpKind.FEq } else { CmpKind.Eq };
+  let ck2 = if cty == IrTy.F64 || cty == IrTy.F32 {
+    CmpKind.FEq
+  } else {
+    CmpKind.Eq
+  };
   let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck2, Val.Reg(sv), Val.Reg(lr)));
   lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), ok_b, Vec[Val] { buf: [], n: 0 }, fail_b, Vec[Val] { buf: [], n: 0 }));
   lw.cur = ok_b;
@@ -5432,7 +6521,13 @@ struct OrJoin {
 // patterns bind straight into the emit state; or-alternatives
 // park their binders as temps and branch to the shared ok.
 fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: Vec[u32], fail_b: u32, oj: Option[OrJoin]) {
-  let e0 = match sopt { Option.Some(x) => x, Option.None => { lw.err = "lowering: a variant pattern on a scalar scrutinee"; return; }, };
+  let e0 = match sopt {
+    Option.Some(x) => x,
+    Option.None => {
+      lw.err = "lowering: a variant pattern on a scalar scrutinee";
+      return;
+    },
+  };
   let vname = pat.segs.get(pat.segs.len() - 1).get();
   let vi = variant_index_of(e0.decl, vname);
   if vi < 0 {
@@ -5453,7 +6548,9 @@ fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], sla
   while pi < pat.pats.len() && pi < np {
     let ft = lay.variant_payload_ty(v, pi);
     low_subpat(mut lw, pat.pats.get(pi).get(), sbase, e0.lanes, slot, ft, fail_b, oj);
-    if lw.err != "" { return; }
+    if lw.err != "" {
+      return;
+    }
     slot = slot + span_of(mut lw, ft);
     pi = pi + 1;
   }
@@ -5478,7 +6575,9 @@ fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], sla
           // the shorthand: the field name IS the binder
           bind_or_temp(mut lw, fname, sbase, e0.lanes, ds, ft, oj);
         }
-        if lw.err != "" { return; }
+        if lw.err != "" {
+          return;
+        }
       }
       di = di + 1;
     }
@@ -5494,7 +6593,9 @@ fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], sla
         let mut ti = 0;
         let mut found = -1;
         while ti < o.tnames.len() {
-          if o.tnames.get(ti).get() == nm { found = ti; }
+          if o.tnames.get(ti).get() == nm {
+            found = ti;
+          }
           ti = ti + 1;
         }
         if found >= 0 {
@@ -5507,13 +6608,15 @@ fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], sla
       lw.f.set_term(lw.cur, Term.Br(o.ok_b, args));
       lw.dead = true;
     },
-    Option.None => {  },
+    Option.None => {},
   }
 }
 // one payload subpattern at (row base, slot)
 fn low_subpat(mut lw: Lower, sub: Node, sbase: u32, slanes: Vec[u32], slot: u32, ft: Ty, fail_b: u32, oj: Option[OrJoin]) {
   let k = sub.kind;
-  if k == NodeKind.PatWild { return; }
+  if k == NodeKind.PatWild {
+    return;
+  }
   if k == NodeKind.PatBind {
     bind_or_temp(mut lw, sub.name, sbase, slanes, slot, ft, oj);
     return;
@@ -5525,14 +6628,22 @@ fn low_subpat(mut lw: Lower, sub: Node, sbase: u32, slanes: Vec[u32], slot: u32,
   }
   if k == NodeKind.PatVariant {
     // a nested enum payload: copy the sub-row out, then test it
-    let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) { Result.Ok(o) => o, Result.Err(msg) => { lw.err = "lowering: " + msg; return; }, };
+    let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+      Result.Ok(o) => o,
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return;
+      },
+    };
     match fe {
       Option.Some(sub_el) => {
         let nb = lw.f.vregs_row(sub_el.lanes);
         copy_row(mut lw, sbase, slanes, slot, nb, sub_el.lanes, 0, sub_el.nslots);
         low_pattern(mut lw, sub, nb, Option.Some(sub_el), sub_el.lanes, ft, fail_b);
       },
-      Option.None => { lw.err = "lowering: a variant subpattern on a scalar payload"; },
+      Option.None => {
+        lw.err = "lowering: a variant subpattern on a scalar payload";
+      },
     }
     return;
   }
@@ -5608,10 +6719,17 @@ fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut nam
     return;
   }
   if k == NodeKind.PatVariant {
-    let e0 = match sopt { Option.Some(x) => x, Option.None => { return; }, };
+    let e0 = match sopt {
+      Option.Some(x) => x,
+      Option.None => {
+        return;
+      },
+    };
     let vname = pat.segs.get(pat.segs.len() - 1).get();
     let vi = variant_index_of(e0.decl, vname);
-    if vi < 0 { return; }
+    if vi < 0 {
+      return;
+    }
     let v = e0.decl.variants.get(vi).get();
     let np = lay.variant_payload_len(v);
     let mut pi = 0;
@@ -5648,7 +6766,9 @@ fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut nam
 // each alternative feeding its own registers as the branch args.
 fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: Vec[u32], st: Ty, fail_b: u32) {
   let na = pat.pats.len();
-  if na == 0 { return; }
+  if na == 0 {
+    return;
+  }
   let mut names = Vec[string] { buf: [], n: 0 };
   let mut tys = Vec[Ty] { buf: [], n: 0 };
   collect_binders(mut lw, pat.pats.get(0).get(), sopt, st, mut names, mut tys);
@@ -5681,7 +6801,11 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
   let mut ai = 0;
   while ai < na {
     let alt = pat.pats.get(ai).get();
-    let next_b = if ai + 1 < na { new_block(mut lw) } else { fail_b };
+    let next_b = if ai + 1 < na {
+      new_block(mut lw)
+    } else {
+      fail_b
+    };
     if alt.kind == NodeKind.PatVariant {
       let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec[u32] { buf: [], n: 0 }, tnames: Vec[string] { buf: [], n: 0 } };
       low_pat_variant(mut lw, alt, sbase, sopt, slanes, next_b, Option.Some(oj));
@@ -5693,7 +6817,9 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
         return;
       }
     }
-    if lw.err != "" { return; }
+    if lw.err != "" {
+      return;
+    }
     lw.cur = next_b;
     lw.dead = false;
     ai = ai + 1;
@@ -5718,16 +6844,34 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
-  let el = match elay_for(mut lw, st) { Result.Ok(x) => x, Result.Err(msg) => { lw.err = "lowering: '?' operand " + msg; return Val.I64(0); }, };
-  let fname = if st_name(st) == "Result" { "Err" } else { "None" };
+  let el = match elay_for(mut lw, st) {
+    Result.Ok(x) => x,
+    Result.Err(msg) => {
+      lw.err = "lowering: '?' operand " + msg;
+      return Val.I64(0);
+    },
+  };
+  let fname = if st_name(st) == "Result" {
+    "Err"
+  } else {
+    "None"
+  };
   let fvi = variant_index_of(el.decl, fname);
   if fvi < 0 {
     lw.err = "lowering: '?' channel variant '" + fname + "' not found";
     return Val.I64(0);
   }
   let sv = low_expr(mut lw, e.expr1.get(), Option.Some(st));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
-  let sbase = match sv { Val.Reg(r0) => r0, _ => { lw.err = "lowering: the '?' operand did not lower to a row"; return Val.I64(0); }, };
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let sbase = match sv {
+    Val.Reg(r0) => r0,
+    _ => {
+      lw.err = "lowering: the '?' operand did not lower to a row";
+      return Val.I64(0);
+    },
+  };
   let tagv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(sbase), 0));
   let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tagv), Val.I64(fvi as i64)));
   let fail_b = new_block(mut lw);
@@ -5738,7 +6882,10 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   lw.cur = fail_b;
   lw.dead = false;
   let ret_t = lw.ck.cur_ret;
-  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ret_t) { Result.Ok(Option.Some(x)) => x, _ => el, };
+  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ret_t) {
+    Result.Ok(Option.Some(x)) => x,
+    _ => el,
+  };
   let fbase = lw.f.vregs_row(re.lanes);
   let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(fbase), Val.I64(fvi as i64), 0));
   let mut k2: u32 = 1;
@@ -5751,21 +6898,29 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     k2 = k2 + 1;
   }
   unwind_to(mut lw, -1);
-  if lw.err != "" { return Val.I64(0); }
+  if lw.err != "" {
+    return Val.I64(0);
+  }
   lw.f.set_term(lw.cur, Term.Ret(Val.Reg(fbase)));
   lw.dead = true;
   // ok: the payload flows out in its own lanes (scalars read
   // slot 1; nested enums copy their sub-row)
   lw.cur = ok_b;
   lw.dead = false;
-  let okname = if st_name(st) == "Result" { "Ok" } else { "Some" };
+  let okname = if st_name(st) == "Result" {
+    "Ok"
+  } else {
+    "Some"
+  };
   let ovi = variant_index_of(el.decl, okname);
   if ovi < 0 {
     lw.err = "lowering: '?' success variant '" + okname + "' not found";
     return Val.I64(0);
   }
   let ov = el.decl.variants.get(ovi).get();
-  if lay.variant_payload_len(ov) == 0 { return Val.I64(0); }
+  if lay.variant_payload_len(ov) == 0 {
+    return Val.I64(0);
+  }
   let pt = lay.variant_payload_ty(ov, 0);
   // a pair payload (string / []T) parks (ptr, len) as TWO row
   // slots — the success path must copy BOTH into a Buf2 row, or
@@ -5796,8 +6951,12 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 }
 fn st_name(t: Ty) -> string {
   match t {
-    Ty.App(nm, args) => { return nm; },
-    _ => { return ""; },
+    Ty.App(nm, args) => {
+      return nm;
+    },
+    _ => {
+      return "";
+    },
   }
   return "";
 }
@@ -5814,13 +6973,31 @@ fn low_enum_eq(mut lw: Lower, e: Node, el: ELay, ne: bool) -> Val {
     return Val.I64(0);
   }
   let l = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let r = low_expr(mut lw, e.rhs.get(), Option.Some(ot));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
-  let lb = match l { Val.Reg(b0) => b0, _ => { lw.err = "lowering: '==' on an enum needs row operands"; return Val.I64(0); }, };
-  let rb = match r { Val.Reg(b1) => b1, _ => { lw.err = "lowering: '==' on an enum needs row operands"; return Val.I64(0); }, };
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let lb = match l {
+    Val.Reg(b0) => b0,
+    _ => {
+      lw.err = "lowering: '==' on an enum needs row operands";
+      return Val.I64(0);
+    },
+  };
+  let rb = match r {
+    Val.Reg(b1) => b1,
+    _ => {
+      lw.err = "lowering: '==' on an enum needs row operands";
+      return Val.I64(0);
+    },
+  };
   let b = enum_row_eq(mut lw, lb, rb, el);
-  if lw.err != "" { return Val.I64(0); }
+  if lw.err != "" {
+    return Val.I64(0);
+  }
   if ne {
     // NOT b: eq-to-zero (ne-of-zero would be the identity on a
     // boolean — join values are 0/1)
@@ -5883,7 +7060,9 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                 let rsub = lw.f.vregs_row(sub.lanes);
                 copy_row(mut lw, rb, el.lanes, slot, rsub, sub.lanes, 0, sub.nslots);
                 let se = enum_row_eq(mut lw, lsub, rsub, sub);
-                if lw.err != "" { return 0; }
+                if lw.err != "" {
+                  return 0;
+                }
                 acc = and_acc(mut lw, acc, se);
                 slot = slot + sub.nslots;
               },
@@ -5913,7 +7092,9 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                     },
                     Result.Ok(cl) => {
                       let ci2 = cmp_register_for(mut lw, cl);
-                      if lw.err != "" { return 0; }
+                      if lw.err != "" {
+                        return 0;
+                      }
                       let st2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.EqStep(ci2 as u32));
                       let al = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(lb), slot));
                       let bl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(rb), slot));
@@ -5929,7 +7110,11 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                   let rgv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(kk, Val.Reg(rb), slot));
                   // the comparison runs in the FIELD's own kind (the
                   // slot lane only parks the bits)
-                  let ck3 = if ty_is_float(ft) { CmpKind.FEq } else { CmpKind.Eq };
+                  let ck3 = if ty_is_float(ft) {
+                    CmpKind.FEq
+                  } else {
+                    CmpKind.Eq
+                  };
                   let eq2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck3, Val.Reg(lgv), Val.Reg(rgv)));
                   acc = and_acc(mut lw, acc, eq2);
                   slot = slot + 1;
@@ -5942,7 +7127,9 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
       }
       let mut bargs = Vec[Val] { buf: [], n: 0 };
       match acc {
-        Option.Some(a) => { bargs.push(Val.Reg(a)); },
+        Option.Some(a) => {
+          bargs.push(Val.Reg(a));
+        },
         Option.None => {
           let t0 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Const(Val.I64(1)));
           bargs.push(Val.Reg(t0));
@@ -5976,7 +7163,9 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
 }
 fn and_acc(mut lw: Lower, acc: Option[u32], v: u32) -> Option[u32] {
   match acc {
-    Option.None => { return Option.Some(v); },
+    Option.None => {
+      return Option.Some(v);
+    },
     Option.Some(a) => {
       let m = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Bin(BinKind.And, Val.Reg(a), Val.Reg(v)));
       return Option.Some(m);
@@ -5999,14 +7188,20 @@ fn is_tvar(t: Ty) -> bool {
       let n2 = n;
       return true;
     },
-    _ => { return false; },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
 fn tvar_name(t: Ty) -> string {
   match t {
-    Ty.Var(n) => { return n; },
-    _ => { return ""; },
+    Ty.Var(n) => {
+      return n;
+    },
+    _ => {
+      return "";
+    },
   }
   return "";
 }
@@ -6027,11 +7222,15 @@ fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, stri
   while ti < target.params.len() && ti < e.args.len() {
     let mut pt = Ty.Err;
     match target.params.get(ti).get().ty {
-      Option.Some(t) => { pt = ty_gparamize(t, names); },
-      Option.None => {  },
+      Option.Some(t) => {
+        pt = ty_gparamize(t, names);
+      },
+      Option.None => {},
     }
     let at = expr_ty(mut lw.ck, e.args.get(ti).get(), Option.Some(pt));
-    if lw.ck.err != "" { lw.ck.err = ""; }
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
     if is_tvar(pt) {
       let mut vi = 0;
       while vi < names.len() {
@@ -6042,7 +7241,9 @@ fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, stri
       }
     } else {
       let _u = unify_into(mut lw.ck, pt, at, names, mut tvec);
-      if lw.ck.err != "" { lw.ck.err = ""; }
+      if lw.ck.err != "" {
+        lw.ck.err = "";
+      }
     }
     ti = ti + 1;
   }
@@ -6061,7 +7262,9 @@ fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, stri
     let mut ok2 = true;
     let mut k = 0;
     while k < len(tys) as i32 {
-      if !same(inst.targs[k], tys[k]) { ok2 = false; }
+      if !same(inst.targs[k], tys[k]) {
+        ok2 = false;
+      }
       k = k + 1;
     }
     if ok2 {
@@ -6084,23 +7287,35 @@ fn ext_key(mod_s: string, nm: string, ty: Ty) -> string {
         i = i + 1;
       }
       k = k + ">";
-      if len(rs) > 0 { k = k + ty_lane_rune(rs[0]); }
+      if len(rs) > 0 {
+        k = k + ty_lane_rune(rs[0]);
+      }
     },
-    _ => { k = k + "?"; },
+    _ => {
+      k = k + "?";
+    },
   }
   return k;
 }
-
 fn ty_lane_rune(t: Ty) -> string {
   match t {
-    Ty.I64 => { return "l"; },
-    Ty.U64 => { return "l"; },
-    Ty.F32 => { return "f"; },
-    Ty.F64 => { return "d"; },
-    _ => { return "i"; },
+    Ty.I64 => {
+      return "l";
+    },
+    Ty.U64 => {
+      return "l";
+    },
+    Ty.F32 => {
+      return "f";
+    },
+    Ty.F64 => {
+      return "d";
+    },
+    _ => {
+      return "i";
+    },
   }
 }
-
 fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let callee = e.callee.get();
   // W.R10: a two-segment extern call — args in declaration order,
@@ -6131,14 +7346,14 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                   let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(key, args));
                   return Val.I64(0);
                 },
-                _ => {  },
+                _ => {},
               }
             }
           },
-          Option.None => {  },
+          Option.None => {},
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // Enum.Variant(payload) through the CALL shape: a two-segment
@@ -6154,12 +7369,16 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           // payload-inferred at the checker) — App args route
           // through elayout_of_inst (H1.20)
           let et = expr_ty(mut lw.ck, e, want);
-          if lw.ck.err != "" { lw.ck.err = ""; }
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
           match et {
             Ty.App(n2, iargs) => {
               if n2 == ename && len(iargs) > 0 {
                 match elay_for(mut lw, Ty.App(ename, iargs)) {
-                  Result.Ok(el) => { return low_variant_ctor(mut lw, ts.decl, el, vname, e.args, e.arg_names); },
+                  Result.Ok(el) => {
+                    return low_variant_ctor(mut lw, ts.decl, el, vname, e.args, e.arg_names);
+                  },
                   Result.Err(msg) => {
                     lw.err = "lowering: " + msg;
                     return Val.I64(0);
@@ -6167,10 +7386,12 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 }
               }
             },
-            _ => {  },
+            _ => {},
           }
           match elay_for(mut lw, Ty.App(ename, ls_empty())) {
-            Result.Ok(el) => { return low_variant_ctor(mut lw, ts.decl, el, vname, e.args, e.arg_names); },
+            Result.Ok(el) => {
+              return low_variant_ctor(mut lw, ts.decl, el, vname, e.args, e.arg_names);
+            },
             Result.Err(msg) => {
               lw.err = "lowering: " + msg;
               return Val.I64(0);
@@ -6178,7 +7399,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           }
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // a call through a FN VALUE: the callee is an expression of fn
@@ -6191,7 +7412,9 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // own rows first
   if !(callee.kind == NodeKind.Path && callee.segs.len() == 1) {
     let ct = expr_ty(mut lw.ck, callee, Option.None);
-    if lw.ck.err != "" { lw.ck.err = ""; }
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
     if is_fn_ty(ct) {
       return low_fn_value_call(mut lw, e, want);
     }
@@ -6209,7 +7432,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           return low_fn_value_call(mut lw, e, want);
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   };
   // a CAPTURE shadowing any fn symbol (a closure body calling a
@@ -6221,7 +7444,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           return low_fn_value_call(mut lw, e, want);
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   };
   if name == "len" {
@@ -6235,7 +7458,9 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       if same(at, Ty.Str) || is_slice_ty(at) {
         let v = low_expr(mut lw, e.args.get(0).get(), Option.Some(at));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         let b = row_base_of(v);
         let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(b)));
         let ln = lw.f.emit(lw.cur, ir_ty(Ty.Usize), IrOp.SlotGet(0, Val.Reg(b), 1));
@@ -6254,28 +7479,42 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if name == "io_read" || name == "io_write" {
     if e.args.len() == 3 {
       let a0 = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
-      if lw.err != "" || lw.dead { return Val.I64(0); }
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
       let a1 = low_expr(mut lw, e.args.get(1).get(), Option.Some(Ty.I32));
-      if lw.err != "" || lw.dead { return Val.I64(0); }
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
       let a2 = low_expr(mut lw, e.args.get(2).get(), Option.Some(Ty.I32));
-      if lw.err != "" || lw.dead { return Val.I64(0); }
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
       let f0 = materialize(mut lw, a0, IrTy.I32);
       let f1 = materialize(mut lw, a1, IrTy.I32);
       let f2 = materialize(mut lw, a2, IrTy.I32);
-      let callee = if name == "io_write" { "k.io_write" } else { "k.io_read" };
+      let callee = if name == "io_write" {
+        "k.io_write"
+      } else {
+        "k.io_read"
+      };
       return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(callee, vec3(Val.Reg(f0), Val.Reg(f1), Val.Reg(f2)))));
     }
   }
   if name == "io_open" {
     if e.args.len() == 2 {
       let pv = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.Str));
-      if lw.err != "" || lw.dead { return Val.I64(0); }
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
       let b = materialize(mut lw, pv, IrTy.Buf2);
       let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
       let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 1));
       let _rp = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
       let wv = low_expr(mut lw, e.args.get(1).get(), Option.Some(Ty.Bool));
-      if lw.err != "" || lw.dead { return Val.I64(0); }
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
       let wb = materialize(mut lw, wv, IrTy.Bool);
       return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.io_open", vec3(Val.Reg(p0), Val.Reg(p1), Val.Reg(wb)))));
     }
@@ -6283,7 +7522,9 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if name == "io_close" {
     if e.args.len() == 1 {
       let fv = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
-      if lw.err != "" || lw.dead { return Val.I64(0); }
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
       let f0 = materialize(mut lw, fv, IrTy.I32);
       return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.io_close", vec1(Val.Reg(f0)))));
     }
@@ -6300,12 +7541,16 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       if is_slice_ty(at) {
         let bv = low_expr(mut lw, e.args.get(0).get(), Option.Some(at));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         let b = materialize(mut lw, bv, IrTy.Buf2);
         let src = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
         let _rb = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
         let nv = low_expr(mut lw, e.args.get(1).get(), Option.Some(Ty.I32));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         let n2 = materialize(mut lw, nv, IrTy.I32);
         let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.slice_copy", vec3(Val.Reg(src), Val.I64(0), Val.Reg(n2))));
         let row = lw.f.vregs_typed(IrTy.Buf2, lanes00());
@@ -6324,7 +7569,9 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       if same(at, Ty.Str) || is_slice_ty(at) {
         let pv = low_expr(mut lw, e.args.get(0).get(), Option.Some(at));
-        if lw.err != "" || lw.dead { return Val.I64(0); }
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
         let b = materialize(mut lw, pv, IrTy.Buf2);
         let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
         let _rp2 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
@@ -6344,7 +7591,11 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let a0 = e.args.get(0).get();
     if a0.kind == NodeKind.Str {
       let is_fmt = name == "format";
-      let fd: i64 = if name == "eprintf" { 2 } else { 1 };
+      let fd: i64 = if name == "eprintf" {
+        2
+      } else {
+        1
+      };
       return low_fmt_call(mut lw, e, is_fmt, fd);
     }
     lw.err = "lowering: the format string must be a literal";
@@ -6352,8 +7603,10 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   // a BARE variant ctor by consumer want (Some(1), Ok(2), Red(3))
   match bare_ctor_enum(mut lw, name, want) {
-    Option.Some(el) => { return low_variant_ctor(mut lw, el.decl, el, name, e.args, e.arg_names); },
-    Option.None => {  },
+    Option.Some(el) => {
+      return low_variant_ctor(mut lw, el.decl, el, name, e.args, e.arg_names);
+    },
+    Option.None => {},
   }
   // the candidates: this module's overload set, then the prelude's
   let mut cands = Vec[Node] { buf: [], n: 0 };
@@ -6369,10 +7622,10 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             i = i + 1;
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   match lw.ck.pre.fns.get(name) {
     Option.Some(overs) => {
@@ -6383,7 +7636,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         i = i + 1;
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   // item-imported fns (use other.f;): the home's full overload set
   // rides the name — the checker's call_candidates law
@@ -6403,15 +7656,15 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                     i = i + 1;
                   }
                 },
-                Option.None => {  },
+                Option.None => {},
               }
             },
-            Option.None => {  },
+            Option.None => {},
           }
         }
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   // arity filter (the checker's law: a variadic's extras pack into
   // the rest slice, so a call past the fixed params matches), then
@@ -6453,7 +7706,10 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let mut ai = 0;
       while ai < e.args.len() {
         let at = expr_ty(mut lw.ck, e.args.get(ai).get(), Option.None);
-        let pt = match c.params.get(ai).get().ty { Option.Some(pt0) => pt0, Option.None => Ty.Err, };
+        let pt = match c.params.get(ai).get().ty {
+          Option.Some(pt0) => pt0,
+          Option.None => Ty.Err,
+        };
         if !same(at, pt) && !same(at, Ty.Err) {
           ok = false;
         }
@@ -6498,26 +7754,42 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // for now
   let tfixed = target.params.len();
   let tvar = tfixed > 0 && target.params.get(tfixed - 1).get().variadic;
-  let nfixed = if tvar { tfixed - 1 } else { tfixed };
+  let nfixed = if tvar {
+    tfixed - 1
+  } else {
+    tfixed
+  };
   let mut args = Vec[Val] { buf: [], n: 0 };
   let mut ai = 0;
   while ai < nfixed {
-    let pt = match target.params.get(ai).get().ty { Option.Some(pt0) => pt0, Option.None => Ty.Err, };
+    let pt = match target.params.get(ai).get().ty {
+      Option.Some(pt0) => pt0,
+      Option.None => Ty.Err,
+    };
     let v = low_expr(mut lw, e.args.get(ai).get(), Option.Some(pt));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     args.push(v);
     ai = ai + 1;
   }
   if tvar {
-    let el = match target.params.get(tfixed - 1).get().ty { Option.Some(et) => et, Option.None => Ty.Err, };
+    let el = match target.params.get(tfixed - 1).get().ty {
+      Option.Some(et) => et,
+      Option.None => Ty.Err,
+    };
     let rv = low_pack_variadic(mut lw, e, nfixed, el);
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     args.push(rv);
   }
   let mut ret_t = Ty.Unit;
   match target.ret {
-    Option.Some(r) => { ret_t = r; },
-    Option.None => {  },
+    Option.Some(r) => {
+      ret_t = r;
+    },
+    Option.None => {},
   }
   let ir_name = ir_fn_name(ihome, target);
   if same(ret_t, Ty.Unit) {
@@ -6539,7 +7811,9 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           lw.f.emit_at(lw.cur, base, IrOp.Call(ir_name, args));
           return Val.Reg(base);
         },
-        Option.None => { return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args))); },
+        Option.None => {
+          return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args)));
+        },
       }
     },
   }
@@ -6552,7 +7826,9 @@ fn ls_empty() -> []Ty {
 // one literal piece through the builder tail: sb_cat pools the
 // run, io_write prints it, srelease drops the builder's +1
 fn emit_piece(mut lw: Lower, fd: i64, piece: string) -> i32 {
-  if len(piece) == 0 { return 0; }
+  if len(piece) == 0 {
+    return 0;
+  }
   let sb0 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(64))));
   let sb1 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.sb_cat", vec2(Val.Reg(sb0), Val.StrV(piece))));
   let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(model_bin_sub(), Val.Reg(sb1), Val.I64(8)));
@@ -6589,16 +7865,20 @@ fn low_fn_value_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         i = i + 1;
       }
     },
-    _ => {  },
+    _ => {},
   }
   let pair = low_expr(mut lw, callee, Option.Some(ct));
-  if lw.err != "" || lw.dead { return Val.I64(0); }
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
   let mut args = Vec[Val] { buf: [], n: 0 };
   let mut ai = 0;
   while ai < e.args.len() {
     let pt = pts.get(ai).get();
     let v = low_expr(mut lw, e.args.get(ai).get(), Option.Some(pt));
-    if lw.err != "" || lw.dead { return Val.I64(0); }
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
     // call_indirect types off the arg lanes — park every arg in
     // its own reg (an immediate's lane would be ambiguous)
     let rv = materialize(mut lw, v, ir_ty(pt));
@@ -6608,9 +7888,11 @@ fn low_fn_value_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let mut ret_t = Ty.Unit;
   match ct {
     Ty.Fn(ps, rs) => {
-      if len(rs) > 0 { ret_t = rs[0]; }
+      if len(rs) > 0 {
+        ret_t = rs[0];
+      }
     },
-    _ => {  },
+    _ => {},
   }
   if same(ret_t, Ty.Unit) {
     let _c = lw.f.emit(lw.cur, IrTy.Bool, IrOp.CallFn(pair, args, 0));

@@ -30,9 +30,13 @@ pub fn put_uleb(mut out: Vec[u8], v: u64) {
   loop {
     let mut byte = (rest & 127) as u8;
     rest = rest >> 7;
-    if rest != 0 { byte = byte | 128; }
+    if rest != 0 {
+      byte = byte | 128;
+    }
     out.push(byte);
-    if rest == 0 { break; }
+    if rest == 0 {
+      break;
+    }
   }
 }
 pub fn put_sleb(mut out: Vec[u8], v: i64) {
@@ -81,14 +85,18 @@ pub fn put_f64(mut out: Vec[u8], v: f64) {
 // construction. Works for every finite value, both zeros, and
 // inf; nan maps to the canonical quiet pattern.
 pub fn f64_bits(v: f64) -> u64 {
-  if v != v { return NAN64; }
+  if v != v {
+    return NAN64;
+  }
   let mut sign: u64 = 0;
   let mut a = v;
   if a < 0.0 || a == 0.0 && 1.0 / a < 0.0 {
     sign = 1;
     a = -a;
   }
-  if a == 0.0 { return sign << 63; }
+  if a == 0.0 {
+    return sign << 63;
+  }
   if a > 1.7976931348623157e308 {
     return sign << 63 | INF64;
   }
@@ -113,14 +121,18 @@ pub fn f64_bits(v: f64) -> u64 {
 // The same walk in f64 space (f32 -> f64 is exact); the f32
 // significand scaled by 2^23 is an exact integer below 2^24.
 pub fn f32_bits(v: f32) -> u32 {
-  if v != v { return NAN32; }
+  if v != v {
+    return NAN32;
+  }
   let mut sign: u32 = 0;
   let mut d = v as f64;
   if d < 0.0 || d == 0.0 && 1.0 / d < 0.0 {
     sign = 1;
     d = -d;
   }
-  if d == 0.0 { return sign << 31; }
+  if d == 0.0 {
+    return sign << 31;
+  }
   if d > 3.4028234663852886e38 {
     return sign << 31 | INF32;
   }
@@ -186,6 +198,10 @@ pub struct Module {
   funcs: Vec[i32],
   table_min: i32,
   mem_min: i32,
+  // W.R10: non-empty = the one memory rides the import section
+  // (kind 0x02) under this module name instead of a defined
+  // memory section — the --import-memory writer surface
+  import_mem_mod: string,
   globals: Vec[Global],
   exports: Vec[Export],
   elems: Vec[Elem],
@@ -194,7 +210,7 @@ pub struct Module {
   names: Vec[NameEnt],
 }
 pub fn new_module() -> Module {
-  return Module { types: Vec[FuncType] { buf: [], n: 0 }, imports: Vec[Import] { buf: [], n: 0 }, funcs: Vec[i32] { buf: [], n: 0 }, table_min: -1, mem_min: -1, globals: Vec[Global] { buf: [], n: 0 }, exports: Vec[Export] { buf: [], n: 0 }, elems: Vec[Elem] { buf: [], n: 0 }, codes: Vec[Func] { buf: [], n: 0 }, datas: Vec[Data] { buf: [], n: 0 }, names: Vec[NameEnt] { buf: [], n: 0 } };
+  return Module { types: Vec[FuncType] { buf: [], n: 0 }, imports: Vec[Import] { buf: [], n: 0 }, funcs: Vec[i32] { buf: [], n: 0 }, table_min: -1, mem_min: -1, import_mem_mod: "", globals: Vec[Global] { buf: [], n: 0 }, exports: Vec[Export] { buf: [], n: 0 }, elems: Vec[Elem] { buf: [], n: 0 }, codes: Vec[Func] { buf: [], n: 0 }, datas: Vec[Data] { buf: [], n: 0 }, names: Vec[NameEnt] { buf: [], n: 0 } };
 }
 // ---- encoding --------------------------------------------------------------------------
 fn sec(mut out: Vec[u8], id: u8, payload: Vec[u8]) {
@@ -238,9 +254,13 @@ pub fn Module.encode(self) -> Vec[u8] {
     }
     sec(mut out, 1, s);
   }
-  if self.imports.len() > 0 {
+  if self.imports.len() > 0 || len(self.import_mem_mod) > 0 && self.mem_min >= 0 {
     let mut s = Vec[u8] { buf: [], n: 0 };
-    put_uleb(mut s, self.imports.len() as u64);
+    let mut count = self.imports.len();
+    if len(self.import_mem_mod) > 0 && self.mem_min >= 0 {
+      count = count + 1;
+    }
+    put_uleb(mut s, count as u64);
     let mut i = 0;
     while i < self.imports.len() {
       let im = self.imports.get(i).get();
@@ -249,6 +269,16 @@ pub fn Module.encode(self) -> Vec[u8] {
       s.push(0);
       put_uleb(mut s, im.tyidx as u64);
       i = i + 1;
+    }
+    // W.R10: the imported memory rides last — kind 0x02 keeps
+    // every func import's index fixed; memory index 0 is the
+    // import either way (no defined memory exists then)
+    if len(self.import_mem_mod) > 0 && self.mem_min >= 0 {
+      put_name(mut s, self.import_mem_mod);
+      put_name(mut s, "memory");
+      s.push(2);
+      s.push(0);
+      put_uleb(mut s, self.mem_min as u64);
     }
     sec(mut out, 2, s);
   }
@@ -270,7 +300,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     put_uleb(mut s, self.table_min as u64);
     sec(mut out, 4, s);
   }
-  if self.mem_min >= 0 {
+  if self.mem_min >= 0 && len(self.import_mem_mod) == 0 {
     let mut s = Vec[u8] { buf: [], n: 0 };
     put_uleb(mut s, 1);
     s.push(0);
@@ -330,7 +360,9 @@ pub fn Module.encode(self) -> Vec[u8] {
     while i < self.codes.len() {
       let f = self.codes.get(i).get();
       let mut entry = Vec[u8] { buf: [], n: 0 };
-      if f.locals.len() == 0 { entry.push(0); }
+      if f.locals.len() == 0 {
+        entry.push(0);
+      }
       vput(mut entry, f.locals.items());
       vput(mut entry, f.body);
       put_uleb(mut s, entry.len() as u64);
@@ -398,13 +430,17 @@ pub fn Rd.uleb(mut self) -> Result[u64, string] {
   let mut more = true;
   while more {
     let b = self.byte()?;
-    if shift >= 64 { return Result.Err("uleb too long"); }
+    if shift >= 64 {
+      return Result.Err("uleb too long");
+    }
     if shift == 63 && b > 1 {
       return Result.Err("uleb overflow");
     }
     out = out | (b & 127) as u64 << shift;
     shift = shift + 7;
-    if (b & 128) == 0 { more = false; }
+    if (b & 128) == 0 {
+      more = false;
+    }
   }
   return Result.Ok(out);
 }
@@ -414,19 +450,25 @@ pub fn Rd.sleb(mut self) -> Result[i64, string] {
   let mut more = true;
   while more {
     let b = self.byte()?;
-    if shift > 63 { return Result.Err("sleb too long"); }
+    if shift > 63 {
+      return Result.Err("sleb too long");
+    }
     if shift == 63 {
       // the tenth byte: only payload bit 0 fits the word; a set
       // sign bit fills the whole high side
       out = out | (b & 1) as i64 << 63;
-      if (b & 64) != 0 { out = out | 1 as i64 << 63; }
+      if (b & 64) != 0 {
+        out = out | 1 as i64 << 63;
+      }
     } else {
       out = out | (b & 127) as i64 << shift;
       if (b & 128) == 0 && (b & 64) != 0 {
         out = out | -1 as i64 << shift + 7;
       }
     }
-    if (b & 128) == 0 { more = false; }
+    if (b & 128) == 0 {
+      more = false;
+    }
     shift = shift + 7;
   }
   return Result.Ok(out);
@@ -447,7 +489,9 @@ pub fn Rd.name(mut self) -> Result[string, string] {
 // one byte, asserting a value — section-shape checks read tight
 fn Rd.want(mut self, v: u8) -> Result[bool, string] {
   let b = self.byte()?;
-  if b != v { return Result.Err("unexpected byte"); }
+  if b != v {
+    return Result.Err("unexpected byte");
+  }
   return Result.Ok(true);
 }
 // the bytes of one sleb (already read): append verbatim into blob
@@ -458,14 +502,20 @@ fn Rd.scan_sleb(mut self, mut blob: Vec[u8]) -> Result[bool, string] {
     let b = self.byte()?;
     blob.push(b);
     steps = steps + 1;
-    if steps > 10 { return Result.Err("sleb too long"); }
-    if (b & 128) == 0 { more = false; }
+    if steps > 10 {
+      return Result.Err("sleb too long");
+    }
+    if (b & 128) == 0 {
+      more = false;
+    }
   }
   return Result.Ok(true);
 }
 fn rd_count(mut rd: Rd) -> Result[i32, string] {
   let n = rd.uleb()?;
-  if n > 16777215 { return Result.Err("count too large"); }
+  if n > 16777215 {
+    return Result.Err("count too large");
+  }
   return Result.Ok(n as i32);
 }
 fn parse_type_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
@@ -493,7 +543,28 @@ fn parse_import_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
     let module = rd.name()?;
     let field = rd.name()?;
     let kind = rd.byte()?;
-    if kind != 0 { return Result.Err("only func imports"); }
+    if kind == 2 {
+      // W.R10: an imported memory — the interpreter is the host
+      // here (it already shims clock/random), so the limits ARE
+      // the module's memory
+      let lflags = rd.byte()?;
+      if lflags > 1 {
+        return Result.Err("memory limits flags");
+      }
+      if lflags == 1 {
+        rd.uleb()?;
+      }
+      let min = rd.uleb()? as i32;
+      if min > m.mem_min {
+        m.mem_min = min;
+      }
+      m.import_mem_mod = module;
+      i = i + 1;
+      continue;
+    }
+    if kind != 0 {
+      return Result.Err("only func imports");
+    }
     let tyidx = rd.uleb()? as i32;
     m.imports.push(Import { module: module, field: field, tyidx: tyidx });
     i = i + 1;
@@ -570,6 +641,12 @@ pub fn decode(b: []u8) -> Result[Module, string] {
       srd.want(0)?;
       m.table_min = srd.uleb()? as i32;
     } else if id == 5 {
+      // at most one memory exists — an imported one and a defined
+      // one cannot ride the same module (the writer never emits
+      // both; the loader refuses the hand-made shape)
+      if len(m.import_mem_mod) > 0 {
+        return Result.Err("two memories");
+      }
       rd_count(mut srd)?;
       srd.want(0)?;
       m.mem_min = srd.uleb()? as i32;

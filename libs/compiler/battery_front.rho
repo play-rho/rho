@@ -131,22 +131,38 @@ test "ty structural equality sees through nesting" {
 }
 test "comptime folds wrap at the lane width" {
   match comptime.fold_int("+", 127, 1, 8) {
-    Result.Ok(v) => { assert(v == -128); },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(v) => {
+      assert(v == -128);
+    },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match comptime.fold_int("*", 32, 8, 8) {
-    Result.Ok(v) => { assert(v == 0); },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(v) => {
+      assert(v == 0);
+    },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "comptime never folds defined panics" {
   match comptime.fold_int("/", 5, 0, 32) {
-    Result.Ok(v) => { assert(false); },
-    Result.Err(e) => { assert(e == "division by zero is a compile error, not a fold"); },
+    Result.Ok(v) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "division by zero is a compile error, not a fold");
+    },
   }
   match comptime.fold_int("%", 5, 0, 32) {
-    Result.Ok(v) => { assert(false); },
-    Result.Err(e) => { assert(true); },
+    Result.Ok(v) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(true);
+    },
   }
 }
 test "shift counts mask to width-1" {
@@ -163,8 +179,12 @@ test "the pipeline is data — names in order, applied in order" {
   bad.add(ir.identity_pass("nope"));
   let f = ir.func_new("z", IrTy.I32, false);
   match bad.apply(f) {
-    Result.Ok(g) => { assert(false); },
-    Result.Err(e) => { assert(e == "unknown pass 'nope'"); },
+    Result.Ok(g) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "unknown pass 'nope'");
+    },
   }
 }
 test "ir values render deterministically" {
@@ -180,8 +200,12 @@ test "the backend refuses honestly until H1.15" {
   let b = backends.wasm_backend();
   assert(backends.render_target(b.target()) == "wasm32-wasi");
   match b.emit(make([]u8, 1, 0)) {
-    Result.Ok(m) => { assert(false); },
-    Result.Err(e) => { assert(e == "wasm32-wasi emit lands with H1.15"); },
+    Result.Ok(m) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "wasm32-wasi emit lands with H1.15");
+    },
   }
 }
 test "verbs parse with the program name first" {
@@ -219,7 +243,9 @@ test "the scanner resolves keywords against identifiers" {
       assert(ts.get(2).get().kind == TokKind.Ident);
       assert(ts.get(2).get().text == "main");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "the keyword table is total" {
@@ -280,7 +306,9 @@ test "the keyword table is total" {
         i = i + 1;
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "int literals scan with boot's bases" {
@@ -296,7 +324,9 @@ test "int literals scan with boot's bases" {
       assert(ts.get(5).get().ival == 10);
       assert(ts.get(6).get().ival == 18446744073709551615);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // "1." and ".5" are not float literals; ".." between ints is DotDot
   match lex.scan("1. .5 1..5") {
@@ -310,7 +340,9 @@ test "int literals scan with boot's bases" {
       assert(ts.get(5).get().kind == TokKind.DotDot);
       assert(ts.get(6).get().kind == TokKind.Int);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "spans are byte offsets into the text" {
@@ -321,7 +353,9 @@ test "spans are byte offsets into the text" {
       assert(ts.get(1).get().span.off == 4);
       assert(ts.get(1).get().span.len == 1);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "the scanner takes the longest punctuation match" {
@@ -338,7 +372,9 @@ test "the scanner takes the longest punctuation match" {
       assert(ts.get(7).get().kind == TokKind.AmpAmp);
       assert(ts.get(8).get().kind == TokKind.OrEq);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "the punctuation inventory scans one-for-one" {
@@ -404,7 +440,9 @@ test "the punctuation inventory scans one-for-one" {
         i = i + 1;
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // postfix ? and a label colon scan as their own kinds
   match lex.scan("?i32 outer: loop") {
@@ -416,64 +454,114 @@ test "the punctuation inventory scans one-for-one" {
       assert(ts.get(3).get().kind == TokKind.Colon);
       assert(ts.get(4).get().kind == TokKind.Loop);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "number refusals are named" {
   match lex.scan("1__0") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "misplaced '_' in number literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "misplaced '_' in number literal");
+    },
   }
   // no digits of the base at all: the named base refusal; a valid
   // digit followed by an out-of-base digit is adjacency instead
   match lex.scan("0b2") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed binary literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed binary literal");
+    },
   }
   match lex.scan("0b12") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed number literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed number literal");
+    },
   }
   match lex.scan("5x") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed number literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed number literal");
+    },
   }
   match lex.scan("0x") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed hex literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed hex literal");
+    },
   }
   // adjacency outranks range: boot checks the trailing identifier
   // character before the u64 ceiling
   match lex.scan("99999999999999999999999z") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed number literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed number literal");
+    },
   }
   match lex.scan("1e") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed number literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed number literal");
+    },
   }
   match lex.scan("1.5e") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed exponent"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed exponent");
+    },
   }
   match lex.scan("1e999") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "float literal out of range"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "float literal out of range");
+    },
   }
   match lex.scan("1e-9999") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "float literal out of range"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "float literal out of range");
+    },
   }
   // the u64 ceiling on its own (no trailing ident char to mask it)
   match lex.scan("99999999999999999999999") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "integer literal out of range"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "integer literal out of range");
+    },
   }
   // exactly half the min subnormal: half-even rounds a nonzero
   // literal to zero, and zero-from-nonzero refuses
   match lex.scan("2.47e-324") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "float literal out of range"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "float literal out of range");
+    },
   }
 }
 test "floats scan with boot's shapes" {
@@ -498,7 +586,9 @@ test "floats scan with boot's shapes" {
       assert(ts.get(3).get().fval == 0.0015);
       assert(ts.get(4).get().fval == 10.5);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "float values round correctly (half-even on the exact value)" {
@@ -514,7 +604,9 @@ test "float values round correctly (half-even on the exact value)" {
       assert(ts.get(4).get().fval == 4.9406564584124654e-324);
       assert(ts.get(5).get().fval == 4.9406564584124654e-324);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // the subnormal/normal boundary, one ulp apart; 2^53+1 rounds
   // to 2^53 (the integer-exactness boundary); a 55-digit tie
@@ -526,7 +618,9 @@ test "float values round correctly (half-even on the exact value)" {
       assert(ts.get(3).get().fval == 1.7976931348623157e308);
       assert(ts.get(4).get().fval == 9007199254740992.0);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "zero mantissas never underflow (the exponent digits don't count)" {
@@ -537,7 +631,9 @@ test "zero mantissas never underflow (the exponent digits don't count)" {
       assert(ts.get(0).get().fval == 0.0);
       assert(ts.get(4).get().fval == 0.0);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "strings decode the escape set" {
@@ -547,11 +643,17 @@ test "strings decode the escape set" {
       assert(ts.get(0).get().kind == TokKind.Str);
       assert(ts.get(0).get().text == "a\nb\tc\\d\x00e\"fAg");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match lex.scan("\"\\u{48}\\u{e9}\\u{20ac}\\u{1F600}\"") {
-    Result.Ok(ts) => { assert(ts.get(0).get().text == "Hé€😀"); },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().text == "Hé€😀");
+    },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // triple-quoted: verbatim, no escapes, marked for fmt replay
   match lex.scan("\"\"\"a\\nb\"c \"\"\"") {
@@ -560,7 +662,9 @@ test "strings decode the escape set" {
       assert(ts.get(0).get().triple);
       assert(ts.get(0).get().text == "a\\nb\"c ");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // the empty string and the adjacent-quote pair
   match lex.scan("\"\" \"\"") {
@@ -569,51 +673,93 @@ test "strings decode the escape set" {
       assert(ts.get(0).get().text == "");
       assert(ts.get(1).get().text == "");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "string refusals are named" {
   match lex.scan("\"\\q\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "unknown escape '\\q' in string literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "unknown escape '\\q' in string literal");
+    },
   }
   match lex.scan("\"\\xzz\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed \\x escape"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed \\x escape");
+    },
   }
   match lex.scan("\"\\u{d800}\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "invalid code point in \\u escape"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "invalid code point in \\u escape");
+    },
   }
   match lex.scan("\"\\u{}\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed \\u escape"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed \\u escape");
+    },
   }
   match lex.scan("\"\\u{110000}\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "invalid code point in \\u escape"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "invalid code point in \\u escape");
+    },
   }
   // one hex digit is not an \x; \u without braces is malformed
   match lex.scan("\"\\x4\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed \\x escape"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed \\x escape");
+    },
   }
   match lex.scan("\"\\u41\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "malformed \\u escape"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "malformed \\u escape");
+    },
   }
   // a raw newline never rides a single-line string
   match lex.scan("\"a\nb\"") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "raw newline in single-line string literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "raw newline in single-line string literal");
+    },
   }
   match lex.scan("\"open") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "unterminated string literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "unterminated string literal");
+    },
   }
   match lex.scan("\"\"\"open") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "unterminated triple-quoted string literal"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "unterminated triple-quoted string literal");
+    },
   }
 }
 test "comments and whitespace never form tokens" {
@@ -624,7 +770,9 @@ test "comments and whitespace never form tokens" {
       assert(ts.get(5).get().kind == TokKind.Return);
       assert(ts.get(6).get().kind == TokKind.Ident);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "comments ride the side-table, never the stream" {
@@ -639,7 +787,9 @@ test "comments ride the side-table, never the stream" {
       assert(o.comments.get(1).get().off == 13);
       assert(o.comments.get(1).get().len == 13);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // a multi-line triple advances the line counter under a comment
   match lex.scan_full("\"\"\"a\nb\nc\"\"\" // tail") {
@@ -647,7 +797,9 @@ test "comments ride the side-table, never the stream" {
       assert(o.comments.len() == 1);
       assert(o.comments.get(0).get().line == 3);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // an embedded NUL ends the stream early (boot's peek reads 0)
   match lex.scan_full("let a\x00let b") {
@@ -655,21 +807,35 @@ test "comments ride the side-table, never the stream" {
       assert(o.toks.len() == 3);
       assert(o.toks.get(2).get().kind == TokKind.Eof);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "stray characters refuse in boot's three forms" {
   match lex.scan("$") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "stray character '$'"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "stray character '$'");
+    },
   }
   match lex.scan("\r") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "stray character (byte 0x0d)"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "stray character (byte 0x0d)");
+    },
   }
   match lex.scan("é") {
-    Result.Ok(ts) => { assert(false); },
-    Result.Err(e) => { assert(e == "stray character 'é'"); },
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "stray character 'é'");
+    },
   }
 }
 test "dump rendering is boot's byte format" {
@@ -694,12 +860,20 @@ test "for parses into the model and dumps boot's byte format (W.R6)" {
   assert(d == want);
   // the refusals
   match parse.parse_file("fn f() { for 3 in xs { } }") {
-    Result.Ok(_) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected a loop variable after 'for'"); },
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected a loop variable after 'for'");
+    },
   }
   match parse.parse_file("fn f() { for x of xs { } }") {
-    Result.Ok(_) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected 'in' after the loop variable"); },
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected 'in' after the loop variable");
+    },
   }
 }
 test "the filter narrows by substring; empty matches everything" {
@@ -733,11 +907,15 @@ test "fn forms parse into the model" {
       let st = d.body.get().stmts.get(0).get();
       assert(st.kind == NodeKind.Return);
       match st.expr1 {
-        Option.Some(x) => { assert(false); },
-        Option.None => {  },
+        Option.Some(x) => {
+          assert(false);
+        },
+        Option.None => {},
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match parse.parse_file("fn f(mut x: i32, rest: string...) -> i32 { return 0; }") {
     Result.Ok(pf) => {
@@ -747,26 +925,40 @@ test "fn forms parse into the model" {
       assert(p0.is_mut);
       assert(p0.name == "x");
       match p0.ty {
-        Option.Some(t) => { assert(check.render(t) == "i32"); },
-        Option.None => { assert(false); },
+        Option.Some(t) => {
+          assert(check.render(t) == "i32");
+        },
+        Option.None => {
+          assert(false);
+        },
       }
       let p1 = d.params.get(1).get();
       assert(!p1.is_mut);
       assert(p1.variadic);
       match p1.ty {
-        Option.Some(t) => { assert(check.render(t) == "string"); },
-        Option.None => { assert(false); },
+        Option.Some(t) => {
+          assert(check.render(t) == "string");
+        },
+        Option.None => {
+          assert(false);
+        },
       }
       match d.ret {
-        Option.Some(t) => { assert(check.render(t) == "i32"); },
-        Option.None => { assert(false); },
+        Option.Some(t) => {
+          assert(check.render(t) == "i32");
+        },
+        Option.None => {
+          assert(false);
+        },
       }
       let st = d.body.get().stmts.get(0).get();
       assert(st.kind == NodeKind.Return);
       assert(st.expr1.get().kind == NodeKind.Int);
       assert(st.expr1.get().ival == 0);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // methods: bare `self` receivers carry no type
   match parse.parse_file("fn Pt.scale(self, f: f64) { return; }") {
@@ -777,12 +969,16 @@ test "fn forms parse into the model" {
       let p0 = d.params.get(0).get();
       assert(p0.name == "self");
       match p0.ty {
-        Option.Some(x) => { assert(false); },
-        Option.None => {  },
+        Option.Some(x) => {
+          assert(false);
+        },
+        Option.None => {},
       }
       assert(!p0.is_mut);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match parse.parse_file("fn Pt.set(mut self) { return; }") {
     Result.Ok(pf) => {
@@ -790,11 +986,15 @@ test "fn forms parse into the model" {
       assert(p0.is_mut);
       assert(p0.name == "self");
       match p0.ty {
-        Option.Some(x) => { assert(false); },
-        Option.None => {  },
+        Option.Some(x) => {
+          assert(false);
+        },
+        Option.None => {},
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // a TYPED self is not bare
   match parse.parse_file("fn Pt.get(self: Option[i32]) -> i32 { return 0; }") {
@@ -802,11 +1002,17 @@ test "fn forms parse into the model" {
       let p0 = pf.decls.get(0).get().params.get(0).get();
       assert(p0.name == "self");
       match p0.ty {
-        Option.Some(t) => { assert(check.render(t) == "Option[i32]"); },
-        Option.None => { assert(false); },
+        Option.Some(t) => {
+          assert(check.render(t) == "Option[i32]");
+        },
+        Option.None => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "generics bounds grammar follows §4.1" {
@@ -821,7 +1027,9 @@ test "generics bounds grammar follows §4.1" {
       assert(gps.get(1).get().bounds.len() == 1);
       assert(gps.get(1).get().bounds.get(0).get() == "Eq");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // [T: Show, Eq] = one parameter, two bounds
   match parse.parse_file("fn g[T: Show, Eq](x: T) { return; }") {
@@ -833,7 +1041,9 @@ test "generics bounds grammar follows §4.1" {
       assert(gps.get(0).get().bounds.get(0).get() == "Show");
       assert(gps.get(0).get().bounds.get(1).get() == "Eq");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // [A: Show, B] = one parameter with bounds Show and B
   match parse.parse_file("fn h[A: Show, B](x: A) { return; }") {
@@ -845,7 +1055,9 @@ test "generics bounds grammar follows §4.1" {
       assert(gps.get(0).get().bounds.get(0).get() == "Show");
       assert(gps.get(0).get().bounds.get(1).get() == "B");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "aggregate declarations parse" {
@@ -884,8 +1096,10 @@ test "aggregate declarations parse" {
       assert(tr.members.len() == 2);
       assert(tr.members.get(0).get().name == "to_str");
       match tr.members.get(0).get().body {
-        Option.Some(x) => { assert(false); },
-        Option.None => {  },
+        Option.Some(x) => {
+          assert(false);
+        },
+        Option.None => {},
       }
       assert(tr.members.get(1).get().name == "d");
       assert(tr.members.get(1).get().body.get().kind == NodeKind.Block);
@@ -901,15 +1115,21 @@ test "aggregate declarations parse" {
       assert(m.owner == "Vec");
       assert(m.params.len() == 2);
       match m.ret {
-        Option.Some(t) => { assert(check.render(t) == "bool"); },
-        Option.None => { assert(false); },
+        Option.Some(t) => {
+          assert(check.render(t) == "bool");
+        },
+        Option.None => {
+          assert(false);
+        },
       }
       let body = m.body.get().stmts.get(0).get();
       assert(body.kind == NodeKind.Return);
       assert(body.expr1.get().kind == NodeKind.Bool);
       assert(body.expr1.get().bval);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "const static extern use and test parse" {
@@ -922,32 +1142,48 @@ test "const static extern use and test parse" {
       assert(c0.kind == NodeKind.ConstDecl);
       assert(c0.name == "N");
       match c0.ty_ann {
-        Option.Some(t) => { assert(false); },
-        Option.None => {  },
+        Option.Some(t) => {
+          assert(false);
+        },
+        Option.None => {},
       }
       assert(c0.init.get().ival == 4);
       let c1 = pf.decls.get(1).get();
       match c1.ty_ann {
-        Option.Some(t) => { assert(check.render(t) == "i64"); },
-        Option.None => { assert(false); },
+        Option.Some(t) => {
+          assert(check.render(t) == "i64");
+        },
+        Option.None => {
+          assert(false);
+        },
       }
       assert(c1.init.get().ival == 8);
       let s0 = pf.decls.get(2).get();
       assert(s0.kind == NodeKind.StaticDecl);
       match s0.ty_ann {
-        Option.Some(t) => { assert(check.render(t) == "u32"); },
-        Option.None => { assert(false); },
+        Option.Some(t) => {
+          assert(check.render(t) == "u32");
+        },
+        Option.None => {
+          assert(false);
+        },
       }
       let x0 = pf.decls.get(3).get();
       assert(x0.kind == NodeKind.ExternDecl);
       assert(x0.name == "putc");
       match x0.init {
-        Option.Some(x) => { assert(false); },
-        Option.None => {  },
+        Option.Some(x) => {
+          assert(false);
+        },
+        Option.None => {},
       }
       match x0.ty_ann {
-        Option.Some(t) => { assert(check.render(t) == "fn(u8)"); },
-        Option.None => { assert(false); },
+        Option.Some(t) => {
+          assert(check.render(t) == "fn(u8)");
+        },
+        Option.None => {
+          assert(false);
+        },
       }
       let u0 = pf.decls.get(4).get();
       assert(u0.kind == NodeKind.UseDecl);
@@ -980,7 +1216,9 @@ test "const static extern use and test parse" {
       assert(t.body.get().kind == NodeKind.Block);
       assert(t.body.get().stmts.len() == 0);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "the type grammar covers the frozen forms" {
@@ -998,7 +1236,9 @@ test "the type grammar covers the frozen forms" {
       assert(check.render(fs.get(6).get().ty) == "Self");
       assert(check.render(fs.get(7).get().ty) == "[]Option[f64]");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // the unit ret on an arrow-less fn type is structural; weak and
   // fn ride the fix-19 slice indirection (one-element payloads)
@@ -1018,18 +1258,24 @@ test "blocks parse statements and tail expressions" {
       assert(b.tail.get().kind == NodeKind.Int);
       assert(b.tail.get().ival == 1);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match parse.parse_file("fn f() { return; }") {
     Result.Ok(pf) => {
       let b = pf.decls.get(0).get().body.get();
       assert(b.stmts.len() == 1);
       match b.tail {
-        Option.Some(_) => { assert(false); },
-        Option.None => {  },
+        Option.Some(_) => {
+          assert(false);
+        },
+        Option.None => {},
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // float, bool, string, and path bodies ride the expression floor
   match parse.parse_file("fn f() { return 1.5; }") {
@@ -1038,11 +1284,17 @@ test "blocks parse statements and tail expressions" {
       assert(e0.kind == NodeKind.Float);
       assert(e0.fval == 1.5);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match parse.parse_file("fn f() -> bool { true }") {
-    Result.Ok(pf) => { assert(pf.decls.get(0).get().body.get().tail.get().bval); },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(pf) => {
+      assert(pf.decls.get(0).get().body.get().tail.get().bval);
+    },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match parse.parse_file("fn f() { return \"hi\\n\"; }") {
     Result.Ok(pf) => {
@@ -1050,7 +1302,9 @@ test "blocks parse statements and tail expressions" {
       assert(e0.kind == NodeKind.Str);
       assert(e0.sval == "hi\n");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // dotted access is a field chain in the full grammar: a.b.c =
   // Field(c, Field(b, Path(a))) — postfix owns the dots
@@ -1060,32 +1314,60 @@ test "blocks parse statements and tail expressions" {
 }
 test "declaration refusals are named" {
   match parse.parse_file("fn f(x: i32,) { }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "trailing comma in parameter list"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "trailing comma in parameter list");
+    },
   }
   match parse.parse_file("pub impl Eq for X { }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "'pub' does not apply to impl"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "'pub' does not apply to impl");
+    },
   }
   match parse.parse_file("use a..b;") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected ';' after use, found '..'"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected ';' after use, found '..'");
+    },
   }
   match parse.parse_file("x") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected a declaration, found 'ident'"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected a declaration, found 'ident'");
+    },
   }
   match parse.parse_file("fn 3() { }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected a function name, found 'int'"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected a function name, found 'int'");
+    },
   }
   match parse.parse_file("fn f(x: ) { }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected a type, found ')'"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected a type, found ')'");
+    },
   }
   match parse.parse_file("static S: u32 = 0;") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected 'mut' (statics are 'static mut'), found 'ident'"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected 'mut' (statics are 'static mut'), found 'ident'");
+    },
   }
 }
 // ---- the g17 + dump-ast battery (H1.3 slice 2) -----------------------------------------

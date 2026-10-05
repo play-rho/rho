@@ -152,7 +152,9 @@ test "end_line stamps ride the constructs (B2.3)" {
       assert(b.stmts.get(0).get().end_line == 2);
       assert(pf.comments.len() == 0);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match parse.parse_file("// header\nfn f() {\n  // inner\n  let x = 1; // trailing\n}\n") {
     Result.Ok(pf) => {
@@ -161,37 +163,67 @@ test "end_line stamps ride the constructs (B2.3)" {
       assert(pf.comments.get(1).get().line == 3);
       assert(pf.comments.get(2).get().line == 4);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "the B2.2 error battery is named" {
   match parse.parse_file("fn f() { g(1,); }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "trailing comma in call arguments"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "trailing comma in call arguments");
+    },
   }
   match parse.parse_file("fn f() { let x = [1,]; }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "trailing comma in slice literal"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "trailing comma in slice literal");
+    },
   }
   match parse.parse_file("fn f() { null; }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "'null' never parses: references are non-null and absence is ?T"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "'null' never parses: references are non-null and absence is ?T");
+    },
   }
   match parse.parse_file("fn f() { bad: x = 1; }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "a label may only prefix 'while', 'loop', or 'for' (or a struct literal in the condition above must be parenthesized)"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "a label may only prefix 'while', 'loop', or 'for' (or a struct literal in the condition above must be parenthesized)");
+    },
   }
   match parse.parse_file("fn f(x: i32) { let y: = x; }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected a type, found '='"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected a type, found '='");
+    },
   }
   match parse.parse_file("fn f() { return }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected ';' after return, found '}'"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected ';' after return, found '}'");
+    },
   }
   match parse.parse_file("fn f() { x + ; }") {
-    Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "expected an expression, found ';'"); },
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected an expression, found ';'");
+    },
   }
 }
 // ---- H1.5: normalization + the module loader -------------------------------------------
@@ -207,24 +239,34 @@ pub fn str_contains(hay: string, needle: string) -> bool {
 pub fn str_index(hay: string, needle: string) -> i32 {
   let n = len(hay) as i32;
   let m = len(needle) as i32;
-  if m == 0 { return 0; }
+  if m == 0 {
+    return 0;
+  }
   let mut i = 0;
   while i + m <= n {
     let mut j = 0;
     let mut same = true;
     while j < m {
-      if hay[i + j] != needle[j] { same = false; }
+      if hay[i + j] != needle[j] {
+        same = false;
+      }
       j = j + 1;
     }
-    if same { return i; }
+    if same {
+      return i;
+    }
     i = i + 1;
   }
   return -1;
 }
 test "normalize rewrites CRLF and validates UTF-8" {
   match lex.normalize("ab\r\ncd") {
-    Result.Ok(t) => { assert(t == "ab\ncd"); },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(t) => {
+      assert(t == "ab\ncd");
+    },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match lex.normalize("a\r\nbb\r\n// c\r\n") {
     Result.Ok(t) => {
@@ -233,18 +275,30 @@ test "normalize rewrites CRLF and validates UTF-8" {
           assert(o.comments.len() == 1);
           assert(o.comments.get(0).get().line == 3);
         },
-        Result.Err(e) => { assert(false); },
+        Result.Err(e) => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match lex.normalize("\xff\xfe") {
-    Result.Ok(t) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "not valid UTF-8 (byte offset 0)")); },
+    Result.Ok(t) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "not valid UTF-8 (byte offset 0)"));
+    },
   }
   match lex.normalize("café \xe0\x80\x80") {
-    Result.Ok(t) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "byte offset 6")); },
+    Result.Ok(t) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "byte offset 6"));
+    },
   }
 }
 test "the module loader binds modules and items" {
@@ -258,10 +312,14 @@ test "the module loader binds modules and items" {
           assert(b.name == "f");
           assert(b.home.get().path == "tests/self/modfix/mvi/helper.rho");
         },
-        Option.None => { assert(false); },
+        Option.None => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // a CRLF source loads: normalize ran before the parse
   match modsys.load("tests/self/modfix/crlf/main.rho") {
@@ -269,7 +327,9 @@ test "the module loader binds modules and items" {
       assert(g.modules.len() == 2);
       assert(g.root.items.has("main"));
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "the user's directory shadows the entry's" {
@@ -283,10 +343,14 @@ test "the user's directory shadows the entry's" {
           assert(b.is_module);
           assert(b.m.get().path == "tests/self/modfix/bases/sub/util.rho");
         },
-        Option.None => { assert(false); },
+        Option.None => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "facades own packages; interiors stay private" {
@@ -298,40 +362,64 @@ test "facades own packages; interiors stay private" {
           assert(b.m.get().is_facade);
           assert(b.m.get().pkg_dir == "tests/self/modfix/pkg/geom");
         },
-        Option.None => { assert(false); },
+        Option.None => {
+          assert(false);
+        },
       }
       match g.root.imports.get("area") {
         Option.Some(b) => {
           assert(!b.is_module);
           assert(b.home.get().path == "tests/self/modfix/pkg/geom/lib.rho");
         },
-        Option.None => { assert(false); },
+        Option.None => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match modsys.load("tests/self/modfix/pkg-evil/main.rho") {
-    Result.Ok(g) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "package-private")); },
+    Result.Ok(g) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "package-private"));
+    },
   }
   match modsys.load("tests/self/modfix/pkg-evil2/main.rho") {
-    Result.Ok(g) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "unresolved use")); },
+    Result.Ok(g) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unresolved use"));
+    },
   }
 }
 test "subpackages bind, their interiors stay closed" {
   match modsys.load("tests/self/modfix/subpkg/main.rho") {
     Result.Ok(g) => {
       match g.root.imports.get("units") {
-        Option.Some(b) => { assert(b.is_module); },
-        Option.None => { assert(false); },
+        Option.Some(b) => {
+          assert(b.is_module);
+        },
+        Option.None => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match modsys.load("tests/self/modfix/subpkg-evil/main.rho") {
-    Result.Ok(g) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "package-private")); },
+    Result.Ok(g) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "package-private"));
+    },
   }
 }
 test "pub use re-exports in its four forms" {
@@ -348,15 +436,21 @@ test "pub use re-exports in its four forms" {
           assert(sh.reexports.has("t2"));
           assert(!sh.reexports.has("green"));
         },
-        Option.None => { assert(false); },
+        Option.None => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "ambiguity names both matching paths" {
   match modsys.load("tests/self/modfix/amb/main.rho") {
-    Result.Ok(g) => { assert(false); },
+    Result.Ok(g) => {
+      assert(false);
+    },
     Result.Err(e) => {
       assert(str_contains(e, "ambiguous module 'foo'"));
       assert(str_contains(e, "foo.rho"));
@@ -366,14 +460,22 @@ test "ambiguity names both matching paths" {
 }
 test "main exists only in the root module" {
   match modsys.load("tests/self/modfix/mainlaw/main.rho") {
-    Result.Ok(g) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "'main' exists only in the root module")); },
+    Result.Ok(g) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "'main' exists only in the root module"));
+    },
   }
 }
 test "module cycles refuse by name" {
   match modsys.load("tests/self/modfix/cyc/main.rho") {
-    Result.Ok(g) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "module cycle")); },
+    Result.Ok(g) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "module cycle"));
+    },
   }
 }
 test "std is reserved for the std base" {
@@ -383,16 +485,24 @@ test "std is reserved for the std base" {
       let mut i = 0;
       while i < g.root.closure.len() {
         let p = g.root.closure.get(i).get().path;
-        if str_contains(p, "/std/io/") { io_landed = true; }
+        if str_contains(p, "/std/io/") {
+          io_landed = true;
+        }
         i = i + 1;
       }
       assert(io_landed);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match modsys.load("tests/self/modfix/stdres2/main.rho") {
-    Result.Ok(g) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "nothing outside the reserved std/")); },
+    Result.Ok(g) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "nothing outside the reserved std/"));
+    },
   }
 }
 test "the use closure is transitive" {
@@ -414,14 +524,20 @@ test "the use closure is transitive" {
       assert(has_deep);
       assert(has_direct);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 // ---- H1.6: the symbol layer (B4.1) -----------------------------------------------------
 pub fn load_check(path: string) -> Result[Ck, string] {
   match modsys.load(path) {
-    Result.Ok(g) => { return check.check_graph(g); },
-    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(g) => {
+      return check.check_graph(g);
+    },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
   }
 }
 pub fn vec1(a: string) -> Vec[string] {
@@ -443,13 +559,19 @@ test "the prelude installs and its types resolve from user modules" {
       assert(check.lookup_type(ck, ck.g.root, "Hash").get().decl.kind == NodeKind.TraitDecl);
       assert(opt.get().home.path == "<prelude>");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "duplicate types refuse by name" {
   match modsys.load("tests/self/checkfix/dup/main.rho") {
-    Result.Ok(g) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "'S' is declared twice")); },
+    Result.Ok(g) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "'S' is declared twice"));
+    },
   }
 }
 test "method candidates: native methods, not free fns" {
@@ -463,7 +585,9 @@ test "method candidates: native methods, not free fns" {
       assert(sets.len() == 1);
       assert(sets.get(0).get().f.params.get(0).get().is_mut);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "extension methods participate only through the use closure" {
@@ -472,14 +596,18 @@ test "extension methods participate only through the use closure" {
       let cands = check.method_candidates(ck, ck.g.root, "S", "ext");
       assert(cands.len() == 1);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match load_check("tests/self/checkfix/ext2/main.rho") {
     Result.Ok(ck) => {
       let cands = check.method_candidates(ck, ck.g.root, "S", "ext");
       assert(cands.len() == 0);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "the resolution ladder: items, root consts, prelude" {
@@ -498,8 +626,12 @@ test "the resolution ladder: items, root consts, prelude" {
       segs.push("sf");
       let sf = check.resolve_path(ck, ck.g.root, segs);
       match sf.get().ty {
-        Ty.Fn(ps, rs) => { assert(len(ps) == 0); },
-        _ => { assert(false); },
+        Ty.Fn(ps, rs) => {
+          assert(len(ps) == 0);
+        },
+        _ => {
+          assert(false);
+        },
       }
       assert(sf.get().f.get().kind == NodeKind.Fn);
       // prelude fns resolve from anywhere, homed at the prelude
@@ -507,7 +639,9 @@ test "the resolution ladder: items, root consts, prelude" {
       assert(asr.get().f.get().kind == NodeKind.Fn);
       assert(asr.get().home.get().path == "<prelude>");
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "overloads share a name as one candidate set" {
@@ -516,44 +650,72 @@ test "overloads share a name as one candidate set" {
       match check.syms_of(ck, ck.g.root) {
         Option.Some(ms) => {
           match ms.fns.get("f") {
-            Option.Some(overs) => { assert(overs.len() == 2); },
-            Option.None => { assert(false); },
+            Option.Some(overs) => {
+              assert(overs.len() == 2);
+            },
+            Option.None => {
+              assert(false);
+            },
           }
         },
-        Option.None => { assert(false); },
+        Option.None => {
+          assert(false);
+        },
       }
       let r = check.resolve_path(ck, ck.g.root, vec1("f"));
       assert(r.get().overloaded);
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 // ---- H1.7 slice 1: literals, the same-type law, the as matrix ---------------------------
 test "consumer-typed literals fit their annotation" {
   match check.check_src("fn main() { let a: i8 = 100; let b: i8 = -128; let c: u8 = 255; let d = 5; let e = 1.5; let f: f32 = 1.5; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn main() { let a: i8 = 200; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "does not fit 'i8'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "does not fit 'i8'"));
+    },
   }
   match check.check_src("fn main() { let a: i8 = -129; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "does not fit 'i8'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "does not fit 'i8'"));
+    },
   }
   match check.check_src("fn main() { let a: u8 = 256; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "does not fit 'u8'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "does not fit 'u8'"));
+    },
   }
   match check.check_src("fn main() { let a: f32 = 1e40; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "out of range for 'f32'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "out of range for 'f32'"));
+    },
   }
 }
 test "operators need both sides the same type" {
   match check.check_src("fn main() { let x = 1 + 2.5; return; }") {
-    Result.Ok(ck) => { assert(false); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
     Result.Err(e) => {
       assert(str_contains(e, "both sides the same type"));
       assert(str_contains(e, "'i32' vs 'f64'"));
@@ -561,323 +723,567 @@ test "operators need both sides the same type" {
   }
   // the literal adapts to the determined other side (consumer law)
   match check.check_src("fn main() { let x: i64 = 1; let y = x + 1; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "the as conversion matrix" {
   match check.check_src("fn main() { let a = 1 as f64; let b = 1.5 as i32; let c = 7 as u8; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn main() { let a = \"s\" as i32; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "'as' cannot convert")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "'as' cannot convert"));
+    },
   }
   match check.check_src("fn main() { let a = true as i32; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "'as' cannot convert")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "'as' cannot convert"));
+    },
   }
 }
 // ---- H1.7 slice 2: the §17 value laws, calls, methods, fields ---------------------------
 test "blocks carry values; arms unify; bodies return or diverge" {
   match check.check_src("fn f() -> i32 { { 1 } }\nfn g() -> i32 { let x = 1; x + 1 }\nfn h(c: bool) -> i32 { if c { 1 } else { panic(\"no\") } }\nfn main() { return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn h(c: bool) -> i32 { if c { 1 } else { \"s\" } }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "arms must unify")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "arms must unify"));
+    },
   }
   match check.check_src("fn f(c: bool) -> i32 { if c { return 1; } }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "must return 'i32'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "must return 'i32'"));
+    },
   }
   match check.check_src("fn f() -> i32 { loop { return 5; } }\nfn main() { return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn u() { return; }\nfn main() { let x = u(); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "unit cannot be bound")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unit cannot be bound"));
+    },
   }
 }
 test "calls resolve overloads exactly and uniquely" {
   match check.check_src("fn f(x: i32) -> i32 { return x; }\nfn f(x: string) -> string { return x; }\nfn main() { let a = f(1); let b = f(\"s\"); return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn f(x: i32) -> i32 { return x; }\nfn main() { let a = f(true); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "no overload of 'f' matches")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "no overload of 'f' matches"));
+    },
   }
 }
 test "methods and fields type through struct references" {
   match check.check_src("struct Pt { x: i32, y: i32 }\nfn Pt.get(self) -> i32 { return self.x; }\nfn Pt.sum(self, z: i32) -> i32 { return self.x + self.y + z; }\nfn main() { let p = Pt { x: 1, y: 2 }; let a = p.get(); let b = p.sum(3); let c = p.x + p.y; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; let c = p.z; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "no field 'z'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "no field 'z'"));
+    },
   }
   match check.check_src("struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; p.zap(); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "no method 'zap'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "no method 'zap'"));
+    },
   }
 }
 // ---- H1.7 slice 3: the Eq law, variant ctors, make, the ? channel ----------------------
 test "the eq law: defaults, never-comparable slots, ordering" {
   match check.check_src("struct Pt { x: i32, y: i32 }\nfn main() { let a = Pt { x: 1, y: 2 }; let b = Pt { x: 1, y: 2 }; if a == b { return; } return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("struct Bad { s: []i32 }\nfn main() { let a = Bad { s: [1] }; if a == a { return; } return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "never-comparable")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "never-comparable"));
+    },
   }
   match check.check_src("fn main() { if [1] == [1] { return; } return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "slices are never comparable")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "slices are never comparable"));
+    },
   }
   match check.check_src("fn main() { if [1] < [1] { return; } return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "requires impl Ord")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "requires impl Ord"));
+    },
   }
   match check.check_src("fn main() { if true < false { return; } return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "bools are not ordered")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "bools are not ordered"));
+    },
   }
   match check.check_src("fn f(o: Option[[]i32]) { if o == o { return; } return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "never-comparable payload")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "never-comparable payload"));
+    },
   }
   match check.check_src("fn f(o: Option[fn() -> i32]) { if o == o { return; } return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "never-comparable payload")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "never-comparable payload"));
+    },
   }
 }
 test "the hash law refuses the never-hashable kinds" {
   match check.check_src("fn f(s: []i32) { let h = s.hash(); return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "slices are never hashable")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "slices are never hashable"));
+    },
   }
   match check.check_src("fn f(g: fn() -> i32) { let h = g.hash(); return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "fn types are never hashable")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "fn types are never hashable"));
+    },
   }
   match check.check_src("fn f(w: weak[i32]) { let h = w.hash(); return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "weak views are never hashable")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "weak views are never hashable"));
+    },
   }
   match check.check_src("fn f(o: Option[[]i32]) { let h = o.hash(); return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "never-hashable payload")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "never-hashable payload"));
+    },
   }
   match check.check_src("struct S { d: []i32, k: i32 }\nfn f(s: S) { let h = s.hash(); return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "never-hashable slot")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "never-hashable slot"));
+    },
   }
 }
 test "variant constructors type their payloads" {
   match check.check_src("enum E { A, B(i32), C { x: u32 } }\nfn main() { let a = E.A; let c = E.B(5); let d = E.C(x: 7); return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("enum E { B(i32) }\nfn main() { let c = E.B(1, 2); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "takes 1 payload")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "takes 1 payload"));
+    },
   }
   match check.check_src("enum E { C { x: u32 } }\nfn main() { let c = E.C(z: 1); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "no payload field")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "no payload field"));
+    },
   }
   match check.check_src("enum E { C { x: u32 } }\nfn main() { let c = E.C(x: \"s\"); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "wants 'u32', got 'string'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "wants 'u32', got 'string'"));
+    },
   }
   match check.check_src("enum W[T] { No }\nfn main() { let w = W.No; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "needs an explicit instance")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "needs an explicit instance"));
+    },
   }
   match check.check_src("fn main() { let o = Option.None; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "needs an explicit instance")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "needs an explicit instance"));
+    },
   }
 }
 test "make, the ? channel, labels, and unknown types refuse by name" {
   match check.check_src("struct P { a: u32 }\nfn main() { let s = \"ab\"; let c = s[0]; let t = s[0..1]; let v = [1, 2, 3]; let m = make([]i32, 4); let n = make([]P, 4, P { a: 1 }); let p = P { a: 1 }; let w = weak.from(p); return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("struct P { a: u32 }\nfn main() { let m = make([]P, 4); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "needs a zero-safe element")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "needs a zero-safe element"));
+    },
   }
   match check.check_src("fn f(o: Option[i32]) -> i32 { let x = o?; return x; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "the same channel")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the same channel"));
+    },
   }
   match check.check_src("fn main() { loop { break nope; } return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "unknown label 'nope'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown label 'nope'"));
+    },
   }
   match check.check_src("fn main() { let x: Wat = 1; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "unknown type 'Wat'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown type 'Wat'"));
+    },
   }
 }
 // ---- H1.8 slice 1: match, patterns, binders, exhaustiveness -----------------------------
 test "patterns bind at the scrutinee's type; nested shadowing is legal" {
   match check.check_src("enum E { A, B(i32) }\nfn main() { let x = 1; { let x = \"s\"; }; let e = E.B(5); let r = match e { E.B(v) => v, E.A => 0, }; let r2 = r + 1; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn main() { let x = 1; let x = 2; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "declared twice in this scope")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "declared twice in this scope"));
+    },
   }
   match check.check_src("enum E { A }\nfn main() { let e = E.A; let r = match e { E.Z => 0, }; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "has no variant 'Z'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "has no variant 'Z'"));
+    },
   }
   match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A => 0, }; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "variant 'B' uncovered")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "variant 'B' uncovered"));
+    },
   }
   match check.check_src("fn main() { let n = 5; let r = match n { _ => 0, }; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A | E.B => 1, }; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("struct Pt { x: i32, y: i32 }\nfn main() { let p = Pt { x: 1, y: 2 }; let r = match p { Pt { x: a, y: b } => a + b, _ => 0, }; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("enum E { A, B }\nfn main() { let e = E.A; let r = match e { E.A => 1, E.B => \"s\", }; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "arms must unify")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "arms must unify"));
+    },
   }
 }
 // ---- H1.8 slice 2: the mut view law, marker pairing, captures --------------------------
 test "stores go through mut handles" {
   match check.check_src("struct Pt { x: i32 }\nfn Pt.set(mut self, v: i32) { self.x = v; return; }\nfn app(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut p = Pt { x: 1 }; p.x = 2; p.set(3); let mut v = [1, 2]; v[1] = 9; let mut q = p; q = p; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("struct Pt { x: i32 }\nfn main() { let p = Pt { x: 1 }; p.x = 2; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "requires a mut binding")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "requires a mut binding"));
+    },
   }
   match check.check_src("struct Pt { x: i32 }\nfn Pt.set(mut self) { return; }\nfn main() { let p = Pt { x: 1 }; p.set(); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "takes a mut receiver")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "takes a mut receiver"));
+    },
   }
   match check.check_src("fn main() { let x = 1; x = 2; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "requires a mut binding")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "requires a mut binding"));
+    },
   }
   match check.check_src("fn f(mut x: i32) { return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "handles-only")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "handles-only"));
+    },
   }
   match check.check_src("enum E { A }\nfn E.bump(mut self) { return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "handle owner")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "handle owner"));
+    },
   }
 }
 test "mut argument markers pair with mut params" {
   match check.check_src("struct Pt { x: i32 }\nfn Pt.set(mut self, v: i32) { self.x = v; return; }\nfn take(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut p = Pt { x: 1 }; p.set(2); let mut v = [1]; take(mut v); return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn take(mut s: []i32) { s[0] = 1; return; }\nfn main() { let mut v = [1]; take(v); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "no overload of 'take' matches")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "no overload of 'take' matches"));
+    },
   }
   match check.check_src("fn take(s: []i32) { return; }\nfn main() { let mut v = [1]; take(mut v); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "no overload of 'take' matches")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "no overload of 'take' matches"));
+    },
   }
 }
 test "closures capture anything but mut values" {
   match check.check_src("struct Pt { x: i32 }\nfn main() { let a = 1; let s = \"txt\"; let mut p = Pt { x: 1 }; let f = fn() -> i32 { p.x }; let g = fn() -> i32 { a }; let h = fn() -> string { s }; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn main() { let mut n = 1; let f = fn() -> i32 { n }; return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "cannot capture the mut value binding")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "cannot capture the mut value binding"));
+    },
   }
 }
 test "exhaustiveness messages name what is missing" {
   match check.check_src("enum E { A, B(i32), C { x: u32 } }\nstruct Pt { x: i32, s: string }\nfn f(e: E, p: Pt, n: i32, b: bool) -> i32 { let a = match e { E.A => 0, E.B(v) => v, E.C { x } => x as i32, }; let b2 = match b { true => 1, false => 0, }; let c = match n { 0 => a, _ => b2, }; let d = match p { _ => c, }; return d; }\nfn g(p: Pt) -> i32 { return match p { Pt { x: x, s: _ } => x, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("enum E { A, B }\nfn f(e: E) -> i32 { return match e { E.A => 0, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "variant 'B' uncovered")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "variant 'B' uncovered"));
+    },
   }
   match check.check_src("fn f(n: i32) -> i32 { return match n { 0 => 0, 1 => 1, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "needs a '_' arm")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "needs a '_' arm"));
+    },
   }
   match check.check_src("fn f(n: i32) -> i32 { return match n { _ if n > 0 => 0, _ => 1, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("fn f(b: bool) -> i32 { return match b { true => 0, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "both 'true' and 'false'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "both 'true' and 'false'"));
+    },
   }
   match check.check_src("struct Pt { x: i32, y: i32 }\nfn f(p: Pt) -> i32 { return match p { Pt { x: a, y: a } => a, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "declared twice in this scope")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "declared twice in this scope"));
+    },
   }
   match check.check_src("enum E { A(i32), B(i32, i32) }\nfn f(e: E) -> i32 { return match e { E.A(v) | E.B(v, w) => v, }; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "same names")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "same names"));
+    },
   }
 }
 // ---- H1.9: satisfaction, operator laws, generics ----------------------------------------
 test "satisfaction is the impl block" {
   match check.check_src("trait Speak {\n  fn word(self) -> string,\n  fn loud(self) -> string { return self.word(); },\n}\nstruct Dog { n: u32 }\nimpl Speak for Dog {\n  fn word(self) -> string { return \"woof\"; }\n}\nfn main() { return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("trait T1 { fn a(self) -> i32, }\nstruct S { }\nimpl T1 for S { }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "impl is missing 'a'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "impl is missing 'a'"));
+    },
   }
   match check.check_src("struct S { }\nstruct T1 { }\nimpl T1 for S { }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "is not a visible trait")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "is not a visible trait"));
+    },
   }
   match check.check_src("trait T1 { fn a(self) -> i32, }\nstruct S { }\nimpl T1 for S { fn a(self) -> i32 { return 0; } }\nimpl T1 for S { fn a(self) -> i32 { return 1; } }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "second impl")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "second impl"));
+    },
   }
   match check.check_src("trait Fake { fn eq(self, other: Self) -> bool, }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "sealed to the prelude")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "sealed to the prelude"));
+    },
   }
 }
 test "operator trait laws: impls replace defaults, homes own impls" {
   match check.check_src("struct Bad { s: []i32 }\nimpl Eq for Bad { fn eq(self, o: Self) -> bool { return true; } }\nfn main() { let a = Bad { s: [1] }; let b = Bad { s: [1] }; if a == b { return; } return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("struct S { v: u32 }\nimpl Ord for S { fn lt(self, o: Self) -> bool { return self.v < o.v; } }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "impl Ord requires impl Eq")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "impl Ord requires impl Eq"));
+    },
   }
   match check.check_src("struct P { x: i32 }\nimpl Eq for P { fn eq(self, other: P) -> bool { return self.x == other.x; } }\nfn f(p: P) { let h = p.hash(); return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "default hash is retired")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "default hash is retired"));
+    },
   }
   // the home-module law: an impl for another module's type refuses
   match modsys.load("tests/self/checkfix/oth/main.rho") {
@@ -885,86 +1291,128 @@ test "operator trait laws: impls replace defaults, homes own impls" {
       match check.check_graph(g) {
         Result.Ok(ck) => {
           match check.check_all(ck) {
-            Result.Ok(done) => { assert(false); },
-            Result.Err(e) => { assert(str_contains(e, "home module")); },
+            Result.Ok(done) => {
+              assert(false);
+            },
+            Result.Err(e) => {
+              assert(str_contains(e, "home module"));
+            },
           }
         },
-        Result.Err(e) => { assert(false); },
+        Result.Err(e) => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "generics infer at the call site and check bounds" {
   match check.check_src("fn id[T](x: T) -> T { return x; }\nfn pick[T](c: bool, a: T, b: T) -> T {\n  return if c { a } else { b };\n}\nstruct Pair[A, B] { a: A, b: B }\nfn main() { let x = id(5); let y = id(\"s\"); let z = pick(true, 1, 2); let p = Pair { a: 1, b: \"two\" }; let q = x + z; return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("struct Pair[A, B] { a: A, b: B }\nfn f(p: Pair[i32]) { return; }\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "takes 2 type argument(s)")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "takes 2 type argument(s)"));
+    },
   }
   match check.check_src("fn show[T: Show](x: T) -> string { return x.to_str(); }\nstruct Q { v: u32 }\nfn main() { let s = show(Q { v: 1 }); return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "does not satisfy 'Show'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "does not satisfy 'Show'"));
+    },
   }
 }
 // ---- H1.7's parity leg: the checker holes --dump-types surfaced -------------------------
 test "generic free fns unify struct args (vars bind before substitution)" {
   match check.check_src("struct Pair[T, U] { first: T, second: U }\nfn swapped[T, U](p: Pair[T, U]) -> Pair[U, T] { return Pair[U, T] { first: p.second, second: p.first }; }\nfn main() { let p = Pair[i32, string] { first: 1, second: \"one\" }; let q = swapped(p); return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "impl methods resolve as calls and defaults materialize" {
   // an impl method through the dot syntax (a let-init, not a
   // variadic printf arg — those ride unchecked)
   match check.check_src("struct T { c: i32 }\nimpl Show for T { fn to_str(self) -> string { return \"x\"; } }\nfn render() -> string { let a = T { c: 1 }; let out = a.to_str(); return out; }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // a trait default the impl omits: it materializes as a real method
   match check.check_src("struct T { c: i32 }\ntrait L { fn lab(self) -> string { return \"g\"; } }\nimpl L for T { }\nfn render() -> string { let mut a = T { c: 1 }; let mut out = a.lab(); return out; }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // a default materializes per target with Self substituted
   match check.check_src("struct A { v: i32 }\nstruct B { w: i32 }\ntrait M { fn m(self) -> i32 { return selfSelfNever; } }\nimpl M for A { }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "unknown name")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown name"));
+    },
   }
 }
 test "method receivers bind the owner instance" {
   // a bare self in an impl method types as the target (fields read)
   match check.check_src("struct M { v: i32 }\nimpl Eq for M { fn eq(self, o: M) -> bool { let l = self.v % 2; let r = o.v % 2; return l == r; } }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // a bare self in a top-level method
   match check.check_src("struct N { v: i32 }\nfn N.scaled(self) -> i32 { return self.v; }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "bare variants refine by the scrutinee and the consumer" {
   // or-pattern over bare unit variants: they are not binders
   match check.check_src("enum Color { Red, Green, Blue }\nfn color_n(c: Color) -> i32 {\n  match c {\n    Red | Blue => { return 1; },\n    Green => { return 2; },\n  }\n}\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // a bare payload variant in a pattern refuses
   match check.check_src("enum E { A, B(i32) }\nfn f(e: E) -> i32 {\n  match e {\n    B => { return 0; },\n    A => { return 1; },\n  }\n}\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "carries a payload")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "carries a payload"));
+    },
   }
   // a bare ctor CALL by the consumer (Some/Ok)
   match check.check_src("fn double(v: i32) -> Option[i32] { if v == 0 { return None; } return Some(v * 2); }\nfn checked(v: i32) -> Result[i32, string] { if v < 0 { return Err(\"neg\"); } return Ok(v); }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   // no consumer: the named diagnostic
   match check.check_src("fn f() { let x = Some(3); return; }\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => { assert(false); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
     Result.Err(e) => {
       assert(str_contains(e, "cannot infer the enum for bare variant 'Some'"));
       assert(str_contains(e, "'Option.Some'"));
@@ -973,8 +1421,10 @@ test "bare variants refine by the scrutinee and the consumer" {
 }
 test "pattern payloads substitute the scrutinee's instance" {
   match check.check_src("fn pick(o: Option[i32]) -> i32 {\n  match o {\n    Some(v) => { return v; },\n    None => { return 0; },\n  }\n}\nfn main() -> i32 { return 0; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "module-qualified calls resolve through import bindings" {
@@ -983,13 +1433,19 @@ test "module-qualified calls resolve through import bindings" {
       match check.check_graph(g) {
         Result.Ok(ck) => {
           match check.check_all(ck) {
-            Result.Ok(done) => {  },
-            Result.Err(e) => { assert(false); },
+            Result.Ok(done) => {},
+            Result.Err(e) => {
+              assert(false);
+            },
           }
         },
-        Result.Err(e) => { assert(false); },
+        Result.Err(e) => {
+          assert(false);
+        },
       }
     },
-    Result.Err(e) => { assert(false); },
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }

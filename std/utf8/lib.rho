@@ -17,12 +17,16 @@ pub struct Step {
 // end, or when the sequence there is malformed.
 pub fn step(s: string, at: i32) -> Option[Step] {
   let n = len(s) as i32;
-  if at < 0 || at >= n { return Option.None; }
+  if at < 0 || at >= n {
+    return Option.None;
+  }
   let b0 = s[at] as i32;
   if b0 < 128 {
     return Option.Some(Step { cp: b0, width: 1 });
   }
-  if b0 < 194 || b0 > 244 { return Option.None; }
+  if b0 < 194 || b0 > 244 {
+    return Option.None;
+  }
   let mut need = 1;
   let mut cp = 0;
   if b0 < 224 {
@@ -35,20 +39,34 @@ pub fn step(s: string, at: i32) -> Option[Step] {
     need = 3;
     cp = b0 & 7;
   }
-  if at + need >= n { return Option.None; }
+  if at + need >= n {
+    return Option.None;
+  }
   let mut k = 1;
   while k <= need {
     let b = s[at + k] as i32;
-    if (b & 192) != 128 { return Option.None; }
+    if (b & 192) != 128 {
+      return Option.None;
+    }
     cp = cp << 6 | b & 63;
     k = k + 1;
   }
   // well-formedness: surrogates, overlongs, the > U+10FFFF ceiling
-  if cp >= 55296 && cp <= 57343 { return Option.None; }
-  if need == 1 && cp < 128 { return Option.None; }
-  if need == 2 && cp < 2048 { return Option.None; }
-  if need == 3 && cp < 65536 { return Option.None; }
-  if cp > 1114111 { return Option.None; }
+  if cp >= 55296 && cp <= 57343 {
+    return Option.None;
+  }
+  if need == 1 && cp < 128 {
+    return Option.None;
+  }
+  if need == 2 && cp < 2048 {
+    return Option.None;
+  }
+  if need == 3 && cp < 65536 {
+    return Option.None;
+  }
+  if cp > 1114111 {
+    return Option.None;
+  }
   return Option.Some(Step { cp: cp, width: need + 1 });
 }
 // The number of code points (errors count as their byte width is
@@ -66,7 +84,9 @@ pub fn cp_count(s: string) -> i32 {
       if b >= 224 {
         width = 3;
       } else {
-        if b >= 192 { width = 2; }
+        if b >= 192 {
+          width = 2;
+        }
       }
     }
     i = i + width;
@@ -76,8 +96,12 @@ pub fn cp_count(s: string) -> i32 {
 }
 // Encode one scalar as its (1..4)-byte UTF-8 string.
 pub fn cp_to_str(cp: i32) -> string {
-  if cp < 0 || cp > 1114111 { return "�"; }
-  if cp >= 55296 && cp <= 57343 { return "�"; }
+  if cp < 0 || cp > 1114111 {
+    return "�";
+  }
+  if cp >= 55296 && cp <= 57343 {
+    return "�";
+  }
   let mut out = make([]u8, 4, 0);
   let mut b0: i32 = 0;
   let mut b1: i32 = 0;
@@ -108,9 +132,15 @@ pub fn cp_to_str(cp: i32) -> string {
     }
   }
   out[0] = b0 as u8;
-  if width > 1 { out[1] = b1 as u8; }
-  if width > 2 { out[2] = b2 as u8; }
-  if width > 3 { out[3] = b3 as u8; }
+  if width > 1 {
+    out[1] = b1 as u8;
+  }
+  if width > 2 {
+    out[2] = b2 as u8;
+  }
+  if width > 3 {
+    out[3] = b3 as u8;
+  }
   return slice_to_str(out, width);
 }
 // []u8 prefix -> string (the str_from_bytes anchor: a fresh
@@ -143,8 +173,12 @@ pub fn valid(s: string) -> bool {
   let n = len(s) as i32;
   while at < n {
     match step(s, at) {
-      Option.Some(st) => { at = at + st.width; },
-      Option.None => { return false; },
+      Option.Some(st) => {
+        at = at + st.width;
+      },
+      Option.None => {
+        return false;
+      },
     }
   }
   return true;

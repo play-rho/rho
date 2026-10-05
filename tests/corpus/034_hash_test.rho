@@ -15,7 +15,9 @@ fn main() -> i32 {
   let k2 = Key { a: 1, b: 2.0 };
   let h1 = k1.hash();
   let h2 = k2.hash();
-  if h1 == h2 { printf("same\n"); }
+  if h1 == h2 {
+    printf("same\n");
+  }
   printf("{}\n", h1 == k1.hash());
   printf("{}\n", 1.hash());
   printf("{}\n", "abc".hash());

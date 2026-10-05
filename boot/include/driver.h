@@ -28,6 +28,8 @@ typedef struct {
     const char **exports;   // W.R10: --export f (repeatable, in order)
     bool no_entry;          // W.R10: --no-entry (no _start synthesis)
     long initial_memory;    // W.R10: --initial-memory pages (0 = default)
+    bool import_memory;     // W.R10: --import-memory (memory rides imports)
+    const char *import_module; // W.R10: --import-module (memory's module; default "env")
 } Cli;
 
 int cli_run(int argc, char **argv);   // returns the process exit code

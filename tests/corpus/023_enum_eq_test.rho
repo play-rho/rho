@@ -15,12 +15,20 @@ fn main() -> i32 {
   let b = Op.Add(4);
   let c = Op.Add(5);
   let d = Op.Sub(4);
-  if a == b { printf("eq\n"); }
-  if a != c { printf("ne\n"); }
-  if a != d { printf("tag\n"); }
+  if a == b {
+    printf("eq\n");
+  }
+  if a != c {
+    printf("ne\n");
+  }
+  if a != d {
+    printf("tag\n");
+  }
   let p = Op.Pair(1, 2);
   let q = Op.Pair(1, 2);
-  if p == q { printf("peq\n"); }
+  if p == q {
+    printf("peq\n");
+  }
   printf("{}\n", a as i32);
   return 0;
 }

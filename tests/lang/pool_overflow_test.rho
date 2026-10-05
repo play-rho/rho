@@ -36,9 +36,17 @@ fn main() -> i32 {
   printf("l0 {} h {} t {}\n", len(s0) as i32, s0[0..4], s0[7298..7300]);
   printf("l7 {} h {} t {}\n", len(s7) as i32, s7[0..4], s7[7298..7300]);
   printf("after {}\n", len(v.get(1).get()) as i32);
-  if len(t) as i32 != 8 { return 1; }
-  if s7[7298..7300] != "f7" { return 1; }
-  if s0[7298..7300] != "f0" { return 1; }
-  if s0[3000..3006] != s0[3000..3006] { return 1; }
+  if len(t) as i32 != 8 {
+    return 1;
+  }
+  if s7[7298..7300] != "f7" {
+    return 1;
+  }
+  if s0[7298..7300] != "f0" {
+    return 1;
+  }
+  if s0[3000..3006] != s0[3000..3006] {
+    return 1;
+  }
   return 0;
 }

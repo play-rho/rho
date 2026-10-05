@@ -23,10 +23,18 @@ pub enum Val {
 }
 pub fn render_val(v: Val) -> string {
   match v {
-    Val.Reg(r) => { return format("%{}", r); },
-    Val.I64(x) => { return format("{}", x); },
-    Val.F64v(x) => { return format("{}", x); },
-    Val.StrV(s) => { return "\"" + s + "\""; },
+    Val.Reg(r) => {
+      return format("%{}", r);
+    },
+    Val.I64(x) => {
+      return format("{}", x);
+    },
+    Val.F64v(x) => {
+      return format("{}", x);
+    },
+    Val.StrV(s) => {
+      return "\"" + s + "\"";
+    },
   }
   return "?";
 }
@@ -63,22 +71,54 @@ pub enum IrTy {
 }
 pub fn ty_name(t: IrTy) -> string {
   match t {
-    IrTy.I8 => { return "i8"; },
-    IrTy.I16 => { return "i16"; },
-    IrTy.I32 => { return "i32"; },
-    IrTy.I64 => { return "i64"; },
-    IrTy.U8 => { return "u8"; },
-    IrTy.U16 => { return "u16"; },
-    IrTy.U32 => { return "u32"; },
-    IrTy.U64 => { return "u64"; },
-    IrTy.F32 => { return "f32"; },
-    IrTy.F64 => { return "f64"; },
-    IrTy.Bool => { return "bool"; },
-    IrTy.Ref => { return "ref"; },
-    IrTy.EnumAs(n) => { return "enum" + format("{}", n as i64); },
-    IrTy.Buf2 => { return "buf2"; },
-    IrTy.Fn2 => { return "fn2"; },
-    IrTy.Weak => { return "weak"; },
+    IrTy.I8 => {
+      return "i8";
+    },
+    IrTy.I16 => {
+      return "i16";
+    },
+    IrTy.I32 => {
+      return "i32";
+    },
+    IrTy.I64 => {
+      return "i64";
+    },
+    IrTy.U8 => {
+      return "u8";
+    },
+    IrTy.U16 => {
+      return "u16";
+    },
+    IrTy.U32 => {
+      return "u32";
+    },
+    IrTy.U64 => {
+      return "u64";
+    },
+    IrTy.F32 => {
+      return "f32";
+    },
+    IrTy.F64 => {
+      return "f64";
+    },
+    IrTy.Bool => {
+      return "bool";
+    },
+    IrTy.Ref => {
+      return "ref";
+    },
+    IrTy.EnumAs(n) => {
+      return "enum" + format("{}", n as i64);
+    },
+    IrTy.Buf2 => {
+      return "buf2";
+    },
+    IrTy.Fn2 => {
+      return "fn2";
+    },
+    IrTy.Weak => {
+      return "weak";
+    },
   }
   return "?";
 }
@@ -106,23 +146,57 @@ pub enum BinKind {
 }
 pub fn bin_name(k: BinKind) -> string {
   match k {
-    BinKind.Add => { return "add"; },
-    BinKind.Sub => { return "sub"; },
-    BinKind.Mul => { return "mul"; },
-    BinKind.DivS => { return "div_s"; },
-    BinKind.DivU => { return "div_u"; },
-    BinKind.RemS => { return "rem_s"; },
-    BinKind.RemU => { return "rem_u"; },
-    BinKind.Shl => { return "shl"; },
-    BinKind.ShrS => { return "shr_s"; },
-    BinKind.ShrU => { return "shr_u"; },
-    BinKind.And => { return "and"; },
-    BinKind.Or => { return "or"; },
-    BinKind.Xor => { return "xor"; },
-    BinKind.FAdd => { return "fadd"; },
-    BinKind.FSub => { return "fsub"; },
-    BinKind.FMul => { return "fmul"; },
-    BinKind.FDiv => { return "fdiv"; },
+    BinKind.Add => {
+      return "add";
+    },
+    BinKind.Sub => {
+      return "sub";
+    },
+    BinKind.Mul => {
+      return "mul";
+    },
+    BinKind.DivS => {
+      return "div_s";
+    },
+    BinKind.DivU => {
+      return "div_u";
+    },
+    BinKind.RemS => {
+      return "rem_s";
+    },
+    BinKind.RemU => {
+      return "rem_u";
+    },
+    BinKind.Shl => {
+      return "shl";
+    },
+    BinKind.ShrS => {
+      return "shr_s";
+    },
+    BinKind.ShrU => {
+      return "shr_u";
+    },
+    BinKind.And => {
+      return "and";
+    },
+    BinKind.Or => {
+      return "or";
+    },
+    BinKind.Xor => {
+      return "xor";
+    },
+    BinKind.FAdd => {
+      return "fadd";
+    },
+    BinKind.FSub => {
+      return "fsub";
+    },
+    BinKind.FMul => {
+      return "fmul";
+    },
+    BinKind.FDiv => {
+      return "fdiv";
+    },
   }
   return "?";
 }
@@ -146,22 +220,54 @@ pub enum CmpKind {
 }
 pub fn cmp_name(k: CmpKind) -> string {
   match k {
-    CmpKind.Eq => { return "eq"; },
-    CmpKind.Ne => { return "ne"; },
-    CmpKind.LtS => { return "lt_s"; },
-    CmpKind.LtU => { return "lt_u"; },
-    CmpKind.GtS => { return "gt_s"; },
-    CmpKind.GtU => { return "gt_u"; },
-    CmpKind.LeS => { return "le_s"; },
-    CmpKind.LeU => { return "le_u"; },
-    CmpKind.GeS => { return "ge_s"; },
-    CmpKind.GeU => { return "ge_u"; },
-    CmpKind.FEq => { return "f_eq"; },
-    CmpKind.FNe => { return "f_ne"; },
-    CmpKind.FLt => { return "f_lt"; },
-    CmpKind.FGt => { return "f_gt"; },
-    CmpKind.FLe => { return "f_le"; },
-    CmpKind.FGe => { return "f_ge"; },
+    CmpKind.Eq => {
+      return "eq";
+    },
+    CmpKind.Ne => {
+      return "ne";
+    },
+    CmpKind.LtS => {
+      return "lt_s";
+    },
+    CmpKind.LtU => {
+      return "lt_u";
+    },
+    CmpKind.GtS => {
+      return "gt_s";
+    },
+    CmpKind.GtU => {
+      return "gt_u";
+    },
+    CmpKind.LeS => {
+      return "le_s";
+    },
+    CmpKind.LeU => {
+      return "le_u";
+    },
+    CmpKind.GeS => {
+      return "ge_s";
+    },
+    CmpKind.GeU => {
+      return "ge_u";
+    },
+    CmpKind.FEq => {
+      return "f_eq";
+    },
+    CmpKind.FNe => {
+      return "f_ne";
+    },
+    CmpKind.FLt => {
+      return "f_lt";
+    },
+    CmpKind.FGt => {
+      return "f_gt";
+    },
+    CmpKind.FLe => {
+      return "f_le";
+    },
+    CmpKind.FGe => {
+      return "f_ge";
+    },
   }
   return "?";
 }
@@ -280,11 +386,21 @@ pub struct IrFunc {
 // EnumAs answers 0 — row registers take their lanes from reg_lanes)
 pub fn lane_k(t: IrTy) -> u32 {
   match t {
-    IrTy.I64 => { return 1; },
-    IrTy.U64 => { return 1; },
-    IrTy.F32 => { return 2; },
-    IrTy.F64 => { return 3; },
-    _ => { return 0; },
+    IrTy.I64 => {
+      return 1;
+    },
+    IrTy.U64 => {
+      return 1;
+    },
+    IrTy.F32 => {
+      return 2;
+    },
+    IrTy.F64 => {
+      return 3;
+    },
+    _ => {
+      return 0;
+    },
   }
   return 0;
 }
@@ -292,10 +408,18 @@ pub fn lane_k(t: IrTy) -> u32 {
 // (an enum row spans its slots; everything else is one)
 pub fn lane_count(t: IrTy) -> u32 {
   match t {
-    IrTy.EnumAs(n) => { return n; },
-    IrTy.Buf2 => { return 2; },
-    IrTy.Fn2 => { return 2; },
-    _ => { return 1; },
+    IrTy.EnumAs(n) => {
+      return n;
+    },
+    IrTy.Buf2 => {
+      return 2;
+    },
+    IrTy.Fn2 => {
+      return 2;
+    },
+    _ => {
+      return 1;
+    },
   }
   return 1;
 }

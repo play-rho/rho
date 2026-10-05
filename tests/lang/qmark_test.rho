@@ -3,7 +3,9 @@
 // out: 100 -1 bad
 // out: w=0 w2=zero step
 fn half_even(t: i32) -> Option[i32] {
-  if t % 2 == 1 { return Option.None; }
+  if t % 2 == 1 {
+    return Option.None;
+  }
   return Option.Some(t / 2);
 }
 fn via_qmark(t: i32) -> Option[i32] {
@@ -11,7 +13,9 @@ fn via_qmark(t: i32) -> Option[i32] {
   return Option.Some(h * 10);
 }
 fn parse_tag(s: string) -> Result[i32, string] {
-  if len(s) == 0 { return Result.Err("bad"); }
+  if len(s) == 0 {
+    return Result.Err("bad");
+  }
   return Result.Ok(len(s) as i32);
 }
 fn via_result(s: string) -> Result[i32, string] {
@@ -22,7 +26,9 @@ fn via_result(s: string) -> Result[i32, string] {
 // inner row's lanes into the fn's own row lanes (a u8 slot against
 // a u64 slot) — found by std.wasm's decoder
 fn small(step: i32) -> Result[u8, string] {
-  if step == 0 { return Result.Err("zero step"); }
+  if step == 0 {
+    return Result.Err("zero step");
+  }
   let v = step - 1;
   return Result.Ok(v as u8);
 }
@@ -32,24 +38,44 @@ fn widening(step: i32) -> Result[u64, string] {
 }
 fn main() -> i32 {
   match via_qmark(20) {
-    Option.Some(v) => { printf("{} ", v); },
-    Option.None => { printf("none "); },
+    Option.Some(v) => {
+      printf("{} ", v);
+    },
+    Option.None => {
+      printf("none ");
+    },
   }
   match via_qmark(3) {
-    Option.Some(v) => { printf("{} ", v); },
-    Option.None => { printf("-1 "); },
+    Option.Some(v) => {
+      printf("{} ", v);
+    },
+    Option.None => {
+      printf("-1 ");
+    },
   }
   match via_result("") {
-    Result.Ok(v) => { printf("{}\n", v); },
-    Result.Err(e) => { printf("{}\n", e); },
+    Result.Ok(v) => {
+      printf("{}\n", v);
+    },
+    Result.Err(e) => {
+      printf("{}\n", e);
+    },
   }
   match widening(1) {
-    Result.Ok(v) => { printf("w={}", v); },
-    Result.Err(e) => { printf("w={}", e); },
+    Result.Ok(v) => {
+      printf("w={}", v);
+    },
+    Result.Err(e) => {
+      printf("w={}", e);
+    },
   }
   match widening(0) {
-    Result.Ok(v) => { printf(" w2={}\n", v); },
-    Result.Err(e) => { printf(" w2={}\n", e); },
+    Result.Ok(v) => {
+      printf(" w2={}\n", v);
+    },
+    Result.Err(e) => {
+      printf(" w2={}\n", e);
+    },
   }
   return 0;
 }

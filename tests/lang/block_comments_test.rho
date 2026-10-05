@@ -6,7 +6,8 @@
 /* a leading block comment
    spanning lines /* with a nested one */ still the same comment */
 fn main() -> i32 {
-  let v = 3 + /* inline */ 4;
+  /* inline */
+  let v = 3 + 4;
   /* trailing */
   printf("v={}\n", v);
   return 0;

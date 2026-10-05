@@ -19,7 +19,9 @@ pub enum Maybe[T] {
 }
 trait Show2 {
   fn to_str(self) -> string,
-  fn d(self) { return; },
+  fn d(self) {
+  return;
+},
 }
 impl[T: Eq, Hash] Eq for Vec[T] {
   fn eq(self, o: Self) -> bool {

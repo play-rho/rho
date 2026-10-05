@@ -91,7 +91,9 @@ fn main() -> i32 {
   printf("{}\n", both("x", "y"));
   printf("{}\n", "a" + "b" + "c");
   // content equality
-  if s == "hi, rho!" { printf("eq\n"); }
+  if s == "hi, rho!" {
+    printf("eq\n");
+  }
   if s != both("hi, ", "rho!") {
     printf("bad\n");
   } else {

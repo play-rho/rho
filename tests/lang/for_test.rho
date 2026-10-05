@@ -12,7 +12,6 @@
 // out: snap=1
 // out: nested=6
 use std.utf8.cp_to_str;
-
 fn main() -> i32 {
   // the range law: 0..5 iterates five times
   let mut sum = 0;
@@ -20,7 +19,6 @@ fn main() -> i32 {
     sum += i;
   }
   printf("sum={}\n", sum);
-
   // slices iterate their elements ([]u8; a string is not a slice —
   // that refusal is the diag row)
   let mut bs = make([]u8, 3, 0);
@@ -32,26 +30,30 @@ fn main() -> i32 {
     s = s + cp_to_str(b as i32);
   }
   printf("bytes={}\n", s);
-
   // labels + continue/break bind exactly as on while
   let mut labeled = 0;
   outer: for i in 0..10 {
-    if i == 3 { continue outer; }
-    if i == 5 { break outer; }
+    if i == 3 {
+      continue outer;
+    }
+    if i == 5 {
+      break outer;
+    }
     labeled += i;
   }
   printf("labeled={}\n", labeled);
-
   // an empty range iterates zero times
   let mut empty = 0;
-  for k in 5..5 { empty += k + 1; }
+  for k in 5..5 {
+    empty += k + 1;
+  }
   printf("empty={}\n", empty);
-
   // a descending range iterates zero times (lo >= hi)
   let mut neg = 0;
-  for k in 3..1 { neg += k; }
+  for k in 3..1 {
+    neg += k;
+  }
   printf("neg={}\n", neg);
-
   // the loop variable shadows the outer binding and is a copy:
   // writing it inside is a compile error (the diag row); the outer
   // name is unchanged after the loop
@@ -60,7 +62,6 @@ fn main() -> i32 {
     printf("");
   }
   printf("shadow={}\n", shadow);
-
   // the snapshot law: rebinding the iterated variable inside the
   // loop does not extend the iteration (the length was read once)
   let mut xs = make([]i32, 1, 0);
@@ -76,12 +77,13 @@ fn main() -> i32 {
     xs = ys;
   }
   printf("snap={}\n", snap);
-
   // nested fors: independent counters, unlabeled break binds inner
   let mut nested = 0;
   for i in 0..3 {
     for j in 0..3 {
-      if j > i { break; }
+      if j > i {
+        break;
+      }
       nested += 1;
     }
   }

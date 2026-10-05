@@ -36,9 +36,22 @@ fn unit_tail() {
   5
 }
 fn main() -> i32 {
-  let a = { 7 };
-  let b = if a > 5 { 5 } else { 0 };
-  let c = match b { 5 => { 12 }, _ => { 0 }, };
+  let a = {
+    7
+  };
+  let b = if a > 5 {
+    5
+  } else {
+    0
+  };
+  let c = match b {
+    5 => {
+      12
+    },
+    _ => {
+      0
+    },
+  };
   printf("{} {} {}", a, b, c);
   printf(" {} {} {}", inc(4), pick(maybe(9)), label("x"));
   unit_tail();

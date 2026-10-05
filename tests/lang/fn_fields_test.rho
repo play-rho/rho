@@ -14,8 +14,12 @@ fn by_struct(p: P) -> i32 {
 }
 fn by_opt(x: i32, o: Option[i32]) -> i32 {
   match o {
-    Option.Some(y) => { return x + y; },
-    Option.None => { return x; },
+    Option.Some(y) => {
+      return x + y;
+    },
+    Option.None => {
+      return x;
+    },
   }
 }
 fn by_plain(x: i32) -> i32 {
@@ -59,7 +63,7 @@ fn main2(v: J) -> i32 {
           q = q + 1;
         }
       },
-      J.Empty => {  },
+      J.Empty => {},
     }
     i = i + 1;
   }

@@ -183,7 +183,11 @@ pub use syms.syms_of;
 pub fn ty_validate(mut ck: Ck, t: Ty) {
   match t {
     Ty.App(name, args) => {
-      let hit = if ck.emit_ladder { lookup_type_closure(ck, ck.cur_mod, name) } else { lookup_type(ck, ck.cur_mod, name) };
+      let hit = if ck.emit_ladder {
+        lookup_type_closure(ck, ck.cur_mod, name)
+      } else {
+        lookup_type(ck, ck.cur_mod, name)
+      };
       match hit {
         Option.Some(ts) => {
           // the instance arity: an aggregate takes exactly its
@@ -216,25 +220,33 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
       }
     },
     Ty.Slice(els) => {
-      if len(els) > 0 { ty_validate(mut ck, els[0]); }
+      if len(els) > 0 {
+        ty_validate(mut ck, els[0]);
+      }
     },
     Ty.Weak(els) => {
-      if len(els) > 0 { ty_validate(mut ck, els[0]); }
+      if len(els) > 0 {
+        ty_validate(mut ck, els[0]);
+      }
     },
-    _ => {  },
+    _ => {},
   }
 }
 // ---- the expression typer (slice 1) ------------------------------------------------------
 pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
-  if ck.err != "" { return Ty.Err; }
+  if ck.err != "" {
+    return Ty.Err;
+  }
   let k = e.kind;
   if k == NodeKind.Int {
     let mut t = Ty.I32;
     match want {
       Option.Some(w) => {
-        if ty_is_int(w) { t = w; }
+        if ty_is_int(w) {
+          t = w;
+        }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     if !int_fits(t, e.ival, false) {
       bail(mut ck, "integer literal " + format("{}", e.ival) + " does not fit '" + render(t) + "'");
@@ -246,9 +258,11 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     let mut t = Ty.F64;
     match want {
       Option.Some(w) => {
-        if ty_is_float(w) { t = w; }
+        if ty_is_float(w) {
+          t = w;
+        }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     if !float_fits(t, e.fval) {
       bail(mut ck, "float literal out of range for '" + render(t) + "'");
@@ -256,18 +270,28 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     }
     return t;
   }
-  if k == NodeKind.Bool { return Ty.Bool; }
-  if k == NodeKind.Str { return Ty.Str; }
-  if k == NodeKind.Panic { return Ty.Err; }
+  if k == NodeKind.Bool {
+    return Ty.Bool;
+  }
+  if k == NodeKind.Str {
+    return Ty.Str;
+  }
+  if k == NodeKind.Panic {
+    return Ty.Err;
+  }
   // the divergence expression: any consumer, never a value
   if k == NodeKind.Path {
     let name = e.segs.get(e.segs.len() - 1).get();
     match lookup_local(ck, name) {
-      Option.Some(t) => { return t; },
-      Option.None => {  },
+      Option.Some(t) => {
+        return t;
+      },
+      Option.None => {},
     }
     match resolve_path(ck, ck.cur_mod, e.segs) {
-      Option.Some(s) => { return s.ty; },
+      Option.Some(s) => {
+        return s.ty;
+      },
       Option.None => {
         // a bare variant constructor by the consumer type (F1.4):
         // the consumer's enum owns the name
@@ -288,13 +312,13 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                         }
                       }
                     },
-                    Option.None => {  },
+                    Option.None => {},
                   }
                 },
-                _ => {  },
+                _ => {},
               }
             },
-            Option.None => {  },
+            Option.None => {},
           }
         }
         // a dotted unit-variant path: Enum.Variant (F1.4 — the
@@ -314,7 +338,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                 }
               }
             },
-            Option.None => {  },
+            Option.None => {},
           }
         }
         let owner = prelude_variant_owner(ck, name);
@@ -339,11 +363,13 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             return w;
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
     }
     let t = expr_ty(mut ck, e.expr1.get(), want);
-    if ty_is_err(t) { return Ty.Err; }
+    if ty_is_err(t) {
+      return Ty.Err;
+    }
     if e.op == "-" {
       if !ty_is_int(t) && !ty_is_float(t) {
         bail(mut ck, "unary '-' needs a number, got '" + render(t) + "'");
@@ -386,9 +412,11 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     let mut lw: Option[Ty] = Option.None;
     match want {
       Option.Some(w) => {
-        if !is_comparison(op) { lw = Option.Some(w); }
+        if !is_comparison(op) {
+          lw = Option.Some(w);
+        }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     let l = expr_ty(mut ck, e.lhs.get(), lw);
     if ty_is_err(l) {
@@ -396,7 +424,9 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       return Ty.Err;
     }
     let r = expr_ty(mut ck, e.rhs.get(), Option.Some(l));
-    if ty_is_err(r) { return Ty.Err; }
+    if ty_is_err(r) {
+      return Ty.Err;
+    }
     if !same(l, r) {
       bail(mut ck, "operator '" + op + "' needs both sides the same type ('" + render(l) + "' vs '" + render(r) + "'); widen explicitly with as");
       return Ty.Err;
@@ -421,7 +451,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         Ty.App(name, args) => {
           if !has_visible_impl(ck, ck.cur_mod, "Eq", name) {
             match default_eq_ok(ck, l, "slot") {
-              Result.Ok(v) => {  },
+              Result.Ok(v) => {},
               Result.Err(e) => {
                 bail(mut ck, e);
                 return Ty.Err;
@@ -429,7 +459,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             }
           }
         },
-        _ => {  },
+        _ => {},
       }
       return Ty.Bool;
     }
@@ -453,7 +483,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           bail(mut ck, "ordering on '[]" + render(els[0]) + "' requires impl Ord");
           return Ty.Err;
         },
-        _ => {  },
+        _ => {},
       }
       return Ty.Bool;
     }
@@ -473,8 +503,10 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   if k == NodeKind.As {
     let mut to: Option[Ty] = Option.None;
     match e.to {
-      Option.Some(t) => { to = Option.Some(t); },
-      Option.None => {  },
+      Option.Some(t) => {
+        to = Option.Some(t);
+      },
+      Option.None => {},
     }
     let mut want_l: Option[Ty] = Option.None;
     match to {
@@ -483,10 +515,12 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           want_l = Option.Some(t);
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     let t0 = expr_ty(mut ck, e.expr1.get(), want_l);
-    if ty_is_err(t0) { return Ty.Err; }
+    if ty_is_err(t0) {
+      return Ty.Err;
+    }
     match to {
       Option.Some(t) => {
         let mut ok = false;
@@ -506,11 +540,11 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                     ok = true;
                   }
                 },
-                Option.None => {  },
+                Option.None => {},
               }
             }
           },
-          _ => {  },
+          _ => {},
         }
         if !ok {
           bail(mut ck, "'as' cannot convert '" + render(t0) + "' to '" + render(t) + "'");
@@ -518,7 +552,9 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         }
         return t;
       },
-      Option.None => { return Ty.Err; },
+      Option.None => {
+        return Ty.Err;
+      },
     }
   }
   if k == NodeKind.Block {
@@ -534,11 +570,15 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           return bt;
         }
         match e.else_blk {
-          Option.Some(eb) => { return else_arm_ty(mut ck, eb, want); },
-          Option.None => { return Ty.Unit; },
+          Option.Some(eb) => {
+            return else_arm_ty(mut ck, eb, want);
+          },
+          Option.None => {
+            return Ty.Unit;
+          },
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     let cond = expr_ty(mut ck, e.cond.get(), Option.Some(Ty.Bool));
     if !same(cond, Ty.Bool) && !ty_is_err(cond) {
@@ -546,20 +586,30 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     }
     let then_t = block_ty(mut ck, e.then_blk.get(), want);
     match e.else_blk {
-      Option.None => { return Ty.Unit; },
+      Option.None => {
+        return Ty.Unit;
+      },
       // statement form: unit value (an if-expression needs else)
       Option.Some(eb) => {
         let else_t = else_arm_ty(mut ck, eb, want);
         let td = node_diverges(e.then_blk.get());
         let ed = node_diverges(eb);
-        if td && ed { return Ty.Err; }
-        if td { return else_t; }
-        if ed { return then_t; }
+        if td && ed {
+          return Ty.Err;
+        }
+        if td {
+          return else_t;
+        }
+        if ed {
+          return then_t;
+        }
         if !same(then_t, else_t) && !ty_is_err(then_t) && !ty_is_err(else_t) {
           bail(mut ck, "if arms must unify ('" + render(then_t) + "' vs '" + render(else_t) + "')");
           return Ty.Err;
         }
-        if ty_is_err(then_t) { return else_t; }
+        if ty_is_err(then_t) {
+          return else_t;
+        }
         return then_t;
       },
     }
@@ -567,7 +617,9 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   if k == NodeKind.Match {
     return match_ty(mut ck, e, want);
   }
-  if k == NodeKind.Call { return call_ty(mut ck, e, want); }
+  if k == NodeKind.Call {
+    return call_ty(mut ck, e, want);
+  }
   if k == NodeKind.Method {
     return method_ty(mut ck, mut e, want);
   }
@@ -582,10 +634,14 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     }
     match rt {
       Ty.Slice(els) => {
-        if len(els) > 0 { return els[0]; }
+        if len(els) > 0 {
+          return els[0];
+        }
         return Ty.Err;
       },
-      Ty.Str => { return Ty.U8; },
+      Ty.Str => {
+        return Ty.U8;
+      },
       _ => {
         if !ty_is_err(rt) {
           bail(mut ck, "only slices and strings index, got '" + render(rt) + "'");
@@ -598,7 +654,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     let rt = expr_ty(mut ck, e.lhs.get(), Option.None);
     if !same(rt, Ty.Str) {
       match rt {
-        Ty.Slice(els) => {  },
+        Ty.Slice(els) => {},
         _ => {
           if !ty_is_err(rt) {
             bail(mut ck, "only slices and strings slice, got '" + render(rt) + "'");
@@ -608,12 +664,16 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       }
     }
     match e.lo {
-      Option.Some(lo) => { expr_ty(mut ck, lo, Option.Some(Ty.I32)); },
-      Option.None => {  },
+      Option.Some(lo) => {
+        expr_ty(mut ck, lo, Option.Some(Ty.I32));
+      },
+      Option.None => {},
     }
     match e.hi {
-      Option.Some(hi) => { expr_ty(mut ck, hi, Option.Some(Ty.I32)); },
-      Option.None => {  },
+      Option.Some(hi) => {
+        expr_ty(mut ck, hi, Option.Some(Ty.I32));
+      },
+      Option.None => {},
     }
     return rt;
   }
@@ -632,10 +692,10 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             }
             return w;
           },
-          _ => {  },
+          _ => {},
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     if e.pats.len() == 0 {
       bail(mut ck, "an empty slice literal needs a consumer type");
@@ -777,7 +837,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           return args[0];
         }
       },
-      _ => {  },
+      _ => {},
     }
     if !ty_is_err(rt) {
       bail(mut ck, "'?' applies to Option or Result, got '" + render(rt) + "'");
@@ -787,8 +847,10 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   if k == NodeKind.Make {
     let mut elem = Ty.Err;
     match e.elem {
-      Option.Some(t) => { elem = t; },
-      Option.None => {  },
+      Option.Some(t) => {
+        elem = t;
+      },
+      Option.None => {},
     }
     // the enclosing generic's variables bind here (boot's
     // g_tvars_for): an abstract body's make([]T, n, v) unifies its
@@ -844,8 +906,10 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     ck.scope_floor = closure_floor;
     let mut ret_t = Ty.Unit;
     match e.ret {
-      Option.Some(r) => { ret_t = r; },
-      Option.None => {  },
+      Option.Some(r) => {
+        ret_t = r;
+      },
+      Option.None => {},
     }
     let mut cnames = Vec[string] { buf: [], n: 0 };
     let mut cgi = 0;
@@ -859,8 +923,10 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       let pr = e.params.get(pi).get();
       let mut pt = Ty.Err;
       match pr.ty {
-        Option.Some(a) => { pt = ty_gparamize(a, cnames); },
-        Option.None => {  },
+        Option.Some(a) => {
+          pt = ty_gparamize(a, cnames);
+        },
+        Option.None => {},
       }
       ps.push(pt);
       declare(mut ck, pr.name, pt, pr.is_mut);
@@ -871,7 +937,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         capture_scan(mut ck, b, closure_floor);
         block_ty(mut ck, b, Option.Some(ret_t));
       },
-      Option.None => {  },
+      Option.None => {},
     }
     // pop the closure's params and binders
     let mut j = closure_floor;
@@ -920,7 +986,9 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
   // already reported; clone nothing
   let mut k = 0;
   while k < len(targs) as i32 {
-    if same(targs[k], Ty.Err) { return f; }
+    if same(targs[k], Ty.Err) {
+      return f;
+    }
     k = k + 1;
   }
   let mut cl = parse.node(NodeKind.Fn, f.span);
@@ -945,24 +1013,32 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
     if pi == 0 {
       match self_inst {
-        Option.Some(st) => { q.ty = Option.Some(st); },
-        Option.None => {  },
+        Option.Some(st) => {
+          q.ty = Option.Some(st);
+        },
+        Option.None => {},
       }
     }
     match pr.ty {
-      Option.Some(t) => { q.ty = Option.Some(ty_gsub(ty_gparamize(t, names), names, targs)); },
-      Option.None => {  },
+      Option.Some(t) => {
+        q.ty = Option.Some(ty_gsub(ty_gparamize(t, names), names, targs));
+      },
+      Option.None => {},
     }
     cl.params.push(q);
     pi = pi + 1;
   }
   match f.ret {
-    Option.Some(r) => { cl.ret = Option.Some(ty_gsub(ty_gparamize(r, names), names, targs)); },
-    Option.None => {  },
+    Option.Some(r) => {
+      cl.ret = Option.Some(ty_gsub(ty_gparamize(r, names), names, targs));
+    },
+    Option.None => {},
   }
   match f.body {
-    Option.Some(b) => { cl.body = Option.Some(clone_mono_node(b, names, targs)); },
-    Option.None => {  },
+    Option.Some(b) => {
+      cl.body = Option.Some(clone_mono_node(b, names, targs));
+    },
+    Option.None => {},
   }
   ck.ginsts.push(GInst { f: f, home: home, targs: targs, clone: cl });
   // re-check as a plain fn on a CLEAN scope (the site's live
@@ -1085,7 +1161,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         mi = mi + 1;
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   // impl Ord requires impl Eq
   if tn == "Ord" {
@@ -1150,21 +1226,21 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
                         j = j + 1;
                       }
                     },
-                    Option.None => {  },
+                    Option.None => {},
                   }
                   overs.push(FnSym { f: clone, home: m });
                   ms.fns.put(mem.name, overs);
                 },
-                Option.None => {  },
+                Option.None => {},
               }
             },
-            Option.None => {  },
+            Option.None => {},
           }
         }
         mi = mi + 1;
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   // stamp the receiver's type on the node for EVERY impl method
   // (defect 48's law, mirroring boot): a NULL self type emits one
@@ -1228,7 +1304,9 @@ fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
 // clean, every hole's argument printable, every directive in
 // agreement, and the hole/argument counts equal
 fn printf_anchor_ok(mut ck: Ck, e: Node) -> bool {
-  if e.args.len() < 1 { return false; }
+  if e.args.len() < 1 {
+    return false;
+  }
   let a0 = e.args.get(0).get();
   if a0.kind != NodeKind.Str {
     bail(mut ck, "the format string must be a string literal");
@@ -1346,7 +1424,7 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           bail(mut ck, "a guard must be bool, got '" + render(gt) + "'");
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     // W.R7: a statement-led arm wraps into a block IN PLACE — the
     // checker and the emitter only ever see the block form;
@@ -1368,9 +1446,9 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       // a diverging arm is exempt from unification
       all_div = false;
       if ty_is_err(bt) {
+      } else if !have {
         // valueless (W.R7's break/continue arms) — neither
         // constrains nor anchors the unified type
-      } else if !have {
         out = bt;
         have = true;
       } else {
@@ -1393,15 +1471,19 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   if ck.err == "" {
     match_exhaustive(mut ck, scrut_t, e.arms);
   }
-  if all_div { return Ty.Err; }
+  if all_div {
+    return Ty.Err;
+  }
   return out;
 }
 // ---- calls -------------------------------------------------------------------------------
 fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   let mut callee: Option[Node] = Option.None;
   match e.callee {
-    Option.Some(c) => { callee = Option.Some(c); },
-    Option.None => {  },
+    Option.Some(c) => {
+      callee = Option.Some(c);
+    },
+    Option.None => {},
   }
   match callee {
     Option.None => {
@@ -1423,7 +1505,9 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
               expr_ty(mut ck, e.args.get(i).get(), pw);
               i = i + 1;
             }
-            if len(rs) > 0 { return rs[0]; }
+            if len(rs) > 0 {
+              return rs[0];
+            }
             return Ty.Unit;
           },
           _ => {
@@ -1460,7 +1544,9 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                         bail(mut ck, "'" + name + "' takes " + format("{}", len(ps2) as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
                         return Ty.Err;
                       }
-                      if len(rs2) > 0 { return rs2[0]; }
+                      if len(rs2) > 0 {
+                        return rs2[0];
+                      }
                       return Ty.Unit;
                     },
                     _ => {
@@ -1470,18 +1556,22 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                   }
                 }
               },
-              Option.None => {  },
+              Option.None => {},
             }
           },
-          Option.None => {  },
+          Option.None => {},
         }
       }
       // the builtin len(): one slice or string operand
       if c.segs.len() == 1 && name == "len" && e.args.len() == 1 {
         let at = expr_ty(mut ck, e.args.get(0).get(), Option.None);
         match at {
-          Ty.Slice(els) => { return Ty.Usize; },
-          Ty.Str => { return Ty.Usize; },
+          Ty.Slice(els) => {
+            return Ty.Usize;
+          },
+          Ty.Str => {
+            return Ty.Usize;
+          },
           _ => {
             if !ty_is_err(at) {
               bail(mut ck, "len takes a slice or a string, got '" + render(at) + "'");
@@ -1506,7 +1596,9 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                   expr_ty(mut ck, e.args.get(i).get(), pw);
                   i = i + 1;
                 }
-                if len(rs) > 0 { return rs[0]; }
+                if len(rs) > 0 {
+                  return rs[0];
+                }
                 return Ty.Unit;
               },
               _ => {
@@ -1535,12 +1627,14 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
               return variant_ctor_ty(mut ck, e, ts.decl, c.segs.get(1).get(), want);
             }
           },
-          Option.None => {  },
+          Option.None => {},
         }
         match resolve_path(ck, ck.cur_mod, c.segs) {
           Option.Some(sm) => {
             match sm.f {
-              Option.Some(f) => { cands.push(f); },
+              Option.Some(f) => {
+                cands.push(f);
+              },
               Option.None => {
                 bail(mut ck, "'" + name + "' is not callable");
                 return Ty.Err;
@@ -1556,7 +1650,9 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         match resolve_path(ck, ck.cur_mod, c.segs) {
           Option.Some(s) => {
             match s.f {
-              Option.Some(f) => { cands.push(f); },
+              Option.Some(f) => {
+                cands.push(f);
+              },
               Option.None => {
                 bail(mut ck, "'" + name + "' is not callable");
                 return Ty.Err;
@@ -1588,13 +1684,13 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                       }
                     }
                   },
-                  Option.None => {  },
+                  Option.None => {},
                 }
               },
-              _ => {  },
+              _ => {},
             }
           },
-          Option.None => {  },
+          Option.None => {},
         }
         let owner = prelude_variant_owner(ck, name);
         if owner != "" {
@@ -1618,7 +1714,9 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         let fixed = f.params.len();
         let variadic = fixed > 0 && f.params.get(fixed - 1).get().variadic;
         let mut need = fixed;
-        if variadic { need = fixed - 1; }
+        if variadic {
+          need = fixed - 1;
+        }
         // the printf-family anchors (boot's is_printf_anchor): the
         // fmt literal's scan, the hole/arg count, printability and
         // the directive agreements ARE the call's law — an anchor
@@ -1628,8 +1726,10 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             picks.push(f);
             let mut rt = Ty.Unit;
             match f.ret {
-              Option.Some(r) => { rt = r; },
-              Option.None => {  },
+              Option.Some(r) => {
+                rt = r;
+              },
+              Option.None => {},
             }
             rets.push(rt);
             let mut no_tys = Vec[Ty] { buf: [], n: 0 };
@@ -1661,8 +1761,10 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         while i < need {
           let mut pt = Ty.Err;
           match f.params.get(i).get().ty {
-            Option.Some(t) => { pt = ty_gparamize(t, cnames); },
-            Option.None => {  },
+            Option.Some(t) => {
+              pt = ty_gparamize(t, cnames);
+            },
+            Option.None => {},
           }
           let at = expr_ty(mut ck, e.args.get(i).get(), Option.Some(pt));
           if ty_is_err(at) {
@@ -1719,10 +1821,14 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           let mut bound = true;
           let mut bi = 0;
           while bi < len(its) as i32 {
-            if same(its[bi], Ty.Err) { bound = false; }
+            if same(its[bi], Ty.Err) {
+              bound = false;
+            }
             match its[bi] {
-              Ty.Var(_) => { bound = false; },
-              _ => {  },
+              Ty.Var(_) => {
+                bound = false;
+              },
+              _ => {},
             }
             bi = bi + 1;
           }
@@ -1773,10 +1879,10 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
                 }
               }
             },
-            _ => {  },
+            _ => {},
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
       if vd.form == 0 {
         if decl.gparams.len() > 0 && args.len() == 0 {
@@ -1808,7 +1914,9 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
           let pt = ty_gparamize(raw, gnames);
           let known = ty_gsub(pt, gnames, args.items());
           let at = expr_ty(mut ck, e.args.get(pi).get(), Option.Some(known));
-          if ty_is_err(at) { return Ty.Err; }
+          if ty_is_err(at) {
+            return Ty.Err;
+          }
           if pt_is_var(pt) && args.len() == 0 {
             let mut vi = 0;
             while vi < gnames.len() {
@@ -1907,7 +2015,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
           }
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // module-qualified call: `use m;` then m.f(args) — the receiver
@@ -1933,8 +2041,10 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
             while pi < f.params.len() {
               let mut pt = Ty.Err;
               match f.params.get(pi).get().ty {
-                Option.Some(t) => { pt = t; },
-                Option.None => {  },
+                Option.Some(t) => {
+                  pt = t;
+                },
+                Option.None => {},
               }
               let at = expr_ty(mut ck, e.args.get(pi).get(), Option.Some(pt));
               // boot's exact call-arg wording (ordinal + callee,
@@ -1945,14 +2055,18 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
               pi = pi + 1;
             }
             match f.ret {
-              Option.Some(r) => { return r; },
-              Option.None => { return Ty.Unit; },
+              Option.Some(r) => {
+                return r;
+              },
+              Option.None => {
+                return Ty.Unit;
+              },
             }
           },
-          Option.None => {  },
+          Option.None => {},
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // an associated fn call: the receiver PATH names the owner type
@@ -1983,8 +2097,10 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
             while pi2 < af.params.len() {
               let mut apt = Ty.Err;
               match af.params.get(pi2).get().ty {
-                Option.Some(t) => { apt = t; },
-                Option.None => {  },
+                Option.Some(t) => {
+                  apt = t;
+                },
+                Option.None => {},
               }
               let aat = expr_ty(mut ck, e.args.get(pi2).get(), Option.Some(apt));
               if ty_is_err(aat) || !same(apt, aat) {
@@ -1995,8 +2111,12 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
             if afits {
               apicks.push(assoc.get(ai).get());
               match af.ret {
-                Option.Some(r) => { arets.push(r); },
-                Option.None => { arets.push(Ty.Unit); },
+                Option.Some(r) => {
+                  arets.push(r);
+                },
+                Option.None => {
+                  arets.push(Ty.Unit);
+                },
               }
             }
             ai = ai + 1;
@@ -2012,7 +2132,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
           return Ty.Err;
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   let rt = expr_ty(mut ck, recv, Option.None);
@@ -2026,7 +2146,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
         return Ty.Bool;
       }
     },
-    _ => {  },
+    _ => {},
   }
   // a bounded type variable receiver resolves through its bound
   // trait's members (the §8 dispatch)
@@ -2052,7 +2172,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
                   }
                 }
               },
-              Option.None => {  },
+              Option.None => {},
             }
             bdi = bdi + 1;
           }
@@ -2062,14 +2182,18 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       bail(mut ck, "no method '" + e.name + "' for the type variable '" + n + "'");
       return Ty.Err;
     },
-    _ => {  },
+    _ => {},
   }
   // the builtin intercepts: len over slices and strings
   if e.name == "len" {
     match rt {
-      Ty.Slice(els) => { return Ty.Usize; },
-      Ty.Str => { return Ty.Usize; },
-      _ => {  },
+      Ty.Slice(els) => {
+        return Ty.Usize;
+      },
+      Ty.Str => {
+        return Ty.Usize;
+      },
+      _ => {},
     }
   }
   // the hash intercept: never-hashable kinds refuse (impl Eq
@@ -2083,10 +2207,10 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
           return Ty.Err;
         }
       },
-      _ => {  },
+      _ => {},
     }
     match ty_hashable(ck, rt, "slot") {
-      Result.Ok(v) => {  },
+      Result.Ok(v) => {},
       Result.Err(he) => {
         bail(mut ck, he);
         return Ty.Err;
@@ -2096,7 +2220,9 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   }
   let mut owner = "";
   match rt {
-    Ty.App(name, args) => { owner = name; },
+    Ty.App(name, args) => {
+      owner = name;
+    },
     _ => {
       if !ty_is_err(rt) {
         bail(mut ck, "the method receiver is not a struct reference: '" + render(rt) + "'");
@@ -2124,14 +2250,14 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
                   e.kind = NodeKind.Call;
                   return call_ty(mut ck, e, want);
                 },
-                _ => {  },
+                _ => {},
               }
             }
             fi2 = fi2 + 1;
           }
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     bail(mut ck, "no method '" + e.name + "' for '" + owner + "'");
     return Ty.Err;
@@ -2152,12 +2278,14 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       }
       match rt {
         Ty.App(rn, ra) => {
-          if rn == owner { gargs = ra; }
+          if rn == owner {
+            gargs = ra;
+          }
         },
-        _ => {  },
+        _ => {},
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   let mut picks = Vec[FnSym] { buf: [], n: 0 };
   let mut rets = Vec[Ty] { buf: [], n: 0 };
@@ -2167,7 +2295,9 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     let fixed = f.params.len();
     let variadic = fixed > 0 && f.params.get(fixed - 1).get().variadic;
     let mut need = fixed;
-    if variadic { need = fixed - 1; }
+    if variadic {
+      need = fixed - 1;
+    }
     if !variadic && e.args.len() != fixed - 1 || variadic && e.args.len() < need - 1 {
       ci = ci + 1;
       continue;
@@ -2177,18 +2307,26 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     while i < need {
       let mut pt = Ty.Err;
       match f.params.get(i).get().ty {
-        Option.Some(t) => { pt = ty_gsub(ty_gparamize(t, gnames), gnames, gargs); },
-        Option.None => {  },
+        Option.Some(t) => {
+          pt = ty_gsub(ty_gparamize(t, gnames), gnames, gargs);
+        },
+        Option.None => {},
       }
       let at = expr_ty(mut ck, e.args.get(i - 1).get(), Option.Some(pt));
-      if ty_is_err(at) || !same(pt, at) { fits = false; }
+      if ty_is_err(at) || !same(pt, at) {
+        fits = false;
+      }
       i = i + 1;
     }
     if fits {
       picks.push(cands.get(ci).get());
       match f.ret {
-        Option.Some(r) => { rets.push(ty_gsub(ty_gparamize(r, gnames), gnames, gargs)); },
-        Option.None => { rets.push(Ty.Unit); },
+        Option.Some(r) => {
+          rets.push(ty_gsub(ty_gparamize(r, gnames), gnames, gargs));
+        },
+        Option.None => {
+          rets.push(Ty.Unit);
+        },
       }
     }
     ci = ci + 1;
@@ -2207,8 +2345,10 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       let mut gi2 = 0;
       while gi2 < len(gargs) as i32 {
         match gargs[gi2] {
-          Ty.Var(_) => { concrete = false; },
-          _ => {  },
+          Ty.Var(_) => {
+            concrete = false;
+          },
+          _ => {},
         }
         gi2 = gi2 + 1;
       }
@@ -2263,7 +2403,7 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           return q.ty;
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // E.A — a unit variant through the field shape (the instance
@@ -2282,7 +2422,7 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           }
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   let rt = expr_ty(mut ck, recv, Option.None);
@@ -2336,7 +2476,6 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
 }
 // ---- the statement floor -----------------------------------------------------------------
-
 // ---- W.R6: the for desugar (mirrors boot's check_stmt.c) ------------------------------
 //
 // `for v in a..b { body }` / `for v in slice { body }` rewrite, in
@@ -2347,19 +2486,16 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
 // increment rides BEFORE the user code because `continue` skips
 // the rest of the body. Names derive from the for's span offset:
 // unique per source position and identical on both compilers.
-
 fn mk_path_1(name: string) -> Node {
   let mut n = parse.node(NodeKind.Path, lex.span(0, 0));
   n.segs.push(name);
   return n;
 }
-
 fn mk_int_lit(v: u64) -> Node {
   let mut n = parse.node(NodeKind.Int, lex.span(0, 0));
   n.ival = v;
   return n;
 }
-
 fn mk_bin_1(l: Node, op: string, r: Node) -> Node {
   let mut n = parse.node(NodeKind.Binary, lex.span(0, 0));
   n.lhs = Option.Some(l);
@@ -2367,7 +2503,6 @@ fn mk_bin_1(l: Node, op: string, r: Node) -> Node {
   n.rhs = Option.Some(r);
   return n;
 }
-
 fn mk_let_1(name: string, init: Node, is_mut: bool, ty: Option[Ty]) -> Node {
   let mut n = parse.node(NodeKind.Let, lex.span(0, 0));
   n.name = name;
@@ -2376,7 +2511,6 @@ fn mk_let_1(name: string, init: Node, is_mut: bool, ty: Option[Ty]) -> Node {
   n.ty_ann = ty;
   return n;
 }
-
 fn mk_while_1(label: string, cond: Node, body: Node) -> Node {
   let mut n = parse.node(NodeKind.While, lex.span(0, 0));
   n.label = label;
@@ -2384,13 +2518,13 @@ fn mk_while_1(label: string, cond: Node, body: Node) -> Node {
   n.body = Option.Some(body);
   return n;
 }
-
 fn is_int_ty(t: Ty) -> bool {
   return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32) || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
 }
-
 pub fn stmt_check(mut ck: Ck, mut s: Node) {
-  if ck.err != "" { return; }
+  if ck.err != "" {
+    return;
+  }
   let k = s.kind;
   if k == NodeKind.Let {
     let mut t = Ty.Err;
@@ -2408,10 +2542,14 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       Option.None => {
         t = expr_ty(mut ck, s.init.get(), Option.None);
         // pin the inferred type (the types dump reads the node)
-        if !ty_is_err(t) { s.ty_ann = Option.Some(t); }
+        if !ty_is_err(t) {
+          s.ty_ann = Option.Some(t);
+        }
       },
     }
-    if ty_is_err(t) && s.ty_ann == Option.None { return; }
+    if ty_is_err(t) && s.ty_ann == Option.None {
+      return;
+    }
     if s.ty_ann != Option.None {
       let got = expr_ty(mut ck, s.init.get(), Option.Some(t));
       unify_assign(mut ck, t, got, "the let annotation");
@@ -2426,8 +2564,10 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
   if k == NodeKind.Return {
     let mut rv: Option[Node] = Option.None;
     match s.expr1 {
-      Option.Some(x) => { rv = Option.Some(x); },
-      Option.None => {  },
+      Option.Some(x) => {
+        rv = Option.Some(x);
+      },
+      Option.None => {},
     }
     match rv {
       Option.Some(x) => {
@@ -2437,7 +2577,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
         }
         expr_ty(mut ck, x, want);
       },
-      Option.None => {  },
+      Option.None => {},
     }
     return;
   }
@@ -2453,19 +2593,23 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
           stmt_check(mut ck, mut s.then_blk.get());
         } else {
           match s.else_blk {
-            Option.Some(b) => { stmt_check(mut ck, mut b); },
-            Option.None => {  },
+            Option.Some(b) => {
+              stmt_check(mut ck, mut b);
+            },
+            Option.None => {},
           }
         }
         return;
       },
-      Option.None => {  },
+      Option.None => {},
     }
     expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
     stmt_check(mut ck, mut s.then_blk.get());
     match s.else_blk {
-      Option.Some(b) => { stmt_check(mut ck, mut b); },
-      Option.None => {  },
+      Option.Some(b) => {
+        stmt_check(mut ck, mut b);
+      },
+      Option.None => {},
     }
     return;
   }
@@ -2478,8 +2622,10 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     let range_mode = s.hi != Option.None;
     let mut iter_span = lex.span(0, 0);
     match s.init {
-      Option.Some(it) => { iter_span = it.span; },
-      Option.None => {  },
+      Option.Some(it) => {
+        iter_span = it.span;
+      },
+      Option.None => {},
     }
     // validate BEFORE the rewrite: bail is first-error-wins, so
     // the range/slice law must speak before the desugared pieces'
@@ -2497,14 +2643,18 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       let st0 = expr_ty(mut ck, s.init.get(), Option.None);
       let mut is_seq = false;
       match st0 {
-        Ty.Slice(els) => { is_seq = true; },
-        _ => {  },
+        Ty.Slice(els) => {
+          is_seq = true;
+        },
+        _ => {},
       }
       if !is_seq && !ty_is_err(st0) {
         bail(mut ck, "'for' iterates a slice (or a range with '..'); '" + render(st0) + "' is not one");
       }
     }
-    if ck.err != "" { return; }
+    if ck.err != "" {
+      return;
+    }
     let label = s.label;
     let var_name = s.name;
     let base = "__for" + format("{}", s.span.off as i64);
@@ -2540,10 +2690,10 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
             es.expr1 = Option.Some(t);
             vb.stmts.push(es);
           },
-          Option.None => {  },
+          Option.None => {},
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     let wh = mk_while_1(label, mk_bin_1(mk_path_1(i_n), "<", mk_path_1(hi_n)), vb);
     // rewrite in place: the enclosing stmts array keeps this node;
@@ -2571,7 +2721,9 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
   }
   if k == NodeKind.While {
     expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
-    if s.label != "" { ck.labels.push(s.label); }
+    if s.label != "" {
+      ck.labels.push(s.label);
+    }
     stmt_check(mut ck, mut s.body.get());
     if s.label != "" {
       ck.labels.set(ck.labels.len() - 1, "");
@@ -2579,7 +2731,9 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     return;
   }
   if k == NodeKind.Loop {
-    if s.label != "" { ck.labels.push(s.label); }
+    if s.label != "" {
+      ck.labels.push(s.label);
+    }
     stmt_check(mut ck, mut s.body.get());
     if s.label != "" {
       ck.labels.set(ck.labels.len() - 1, "");
@@ -2594,7 +2748,9 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     if s.label != "" {
       let mut i = 0;
       while i < ck.labels.len() {
-        if ck.labels.get(i).get() == s.label { return; }
+        if ck.labels.get(i).get() == s.label {
+          return;
+        }
         i = i + 1;
       }
       bail(mut ck, "unknown label '" + s.label + "'");
@@ -2629,7 +2785,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
         }
         self_ty = Ty.App(f.owner, tinst.items());
       },
-      Option.None => {  },
+      Option.None => {},
     }
     // the owner's generics ride grafted into the method (boot's
     // law): Vec.push's `v: T` binds Vec's T as a free variable in
@@ -2655,7 +2811,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
           oi = oi + 1;
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   let mut i = 0;
@@ -2667,9 +2823,11 @@ pub fn fn_check(mut ck: Ck, f: Node) {
         t = ty_gparamize(a, gnames);
         match t {
           Ty.SelfT => {
-            if f.owner != "" { t = self_ty; }
+            if f.owner != "" {
+              t = self_ty;
+            }
           },
-          _ => {  },
+          _ => {},
         }
         ty_validate(mut ck, t);
       },
@@ -2680,7 +2838,9 @@ pub fn fn_check(mut ck: Ck, f: Node) {
       },
     }
     // a variadic rest parameter IS a slice in the body
-    if pr.variadic { t = Ty.Slice(make([]Ty, 1, t)); }
+    if pr.variadic {
+      t = Ty.Slice(make([]Ty, 1, t));
+    }
     declare(mut ck, pr.name, t, pr.is_mut);
     i = i + 1;
   }
@@ -2690,13 +2850,17 @@ pub fn fn_check(mut ck: Ck, f: Node) {
       ret_t = ty_gparamize(r, gnames);
       match ret_t {
         Ty.SelfT => {
-          if f.owner != "" { ret_t = self_ty; }
+          if f.owner != "" {
+            ret_t = self_ty;
+          }
         },
-        _ => {  },
+        _ => {},
       }
       ck.cur_ret = ret_t;
     },
-    Option.None => { ck.cur_ret = Ty.Unit; },
+    Option.None => {
+      ck.cur_ret = Ty.Unit;
+    },
   }
   let mut gi3 = 0;
   while gi3 < f.gparams.len() {
@@ -2713,8 +2877,12 @@ pub fn fn_check(mut ck: Ck, f: Node) {
         Option.Some(t) => {
           let mut handle = false;
           match t {
-            Ty.Str => { handle = true; },
-            Ty.Slice(els) => { handle = true; },
+            Ty.Str => {
+              handle = true;
+            },
+            Ty.Slice(els) => {
+              handle = true;
+            },
             Ty.App(name, args) => {
               match lookup_type(ck, ck.cur_mod, name) {
                 Option.Some(ts) => {
@@ -2722,16 +2890,20 @@ pub fn fn_check(mut ck: Ck, f: Node) {
                     handle = true;
                   }
                 },
-                Option.None => { handle = true; },
+                Option.None => {
+                  handle = true;
+                },
               }
             },
-            _ => { handle = false; },
+            _ => {
+              handle = false;
+            },
           }
           if !handle {
             bail(mut ck, "mut parameters are handles-only: '" + pr.name + "' is '" + render(t) + "'");
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
     }
     pi = pi + 1;
@@ -2743,7 +2915,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
           bail(mut ck, "a mut receiver needs a handle owner: '" + f.owner + "' is an enum");
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   let mut body_t = Ty.Unit;
@@ -2753,7 +2925,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
       body_t = block_ty(mut ck, b, Option.Some(ret_t));
       body_div = node_diverges(b);
     },
-    Option.None => {  },
+    Option.None => {},
   }
   // the definite-exit law: the tail has the return type, or the
   // body diverges; a unit body discards any tail
@@ -2781,8 +2953,10 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
     i = i + 1;
   }
   match b.tail {
-    Option.Some(t) => { expr_ty(mut ck, t, Option.None); },
-    Option.None => {  },
+    Option.Some(t) => {
+      expr_ty(mut ck, t, Option.None);
+    },
+    Option.None => {},
   }
   // the block's binders die with it (blank-pop, the arm idiom)
   let mut j = floor;
@@ -2811,8 +2985,10 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   }
   let mut out = Ty.Unit;
   match b.tail {
-    Option.Some(t) => { out = expr_ty(mut ck, t, want); },
-    Option.None => {  },
+    Option.Some(t) => {
+      out = expr_ty(mut ck, t, want);
+    },
+    Option.None => {},
   }
   // the block's binders die with it (blank-pop, the arm idiom)
   let mut j = floor;
@@ -2833,8 +3009,12 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
 // `call stack exhausted` on enum T { A, Sl(T) } (defect 84).
 fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
   match t {
-    Ty.Slice(_) => { return false; },
-    Ty.Weak(_) => { return false; },
+    Ty.Slice(_) => {
+      return false;
+    },
+    Ty.Weak(_) => {
+      return false;
+    },
     Ty.App(an, _) => {
       match lookup_type(ck, ck.cur_mod, an) {
         Option.Some(ts) => {
@@ -2878,10 +3058,14 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
           }
           return bad;
         },
-        Option.None => { return false; },
+        Option.None => {
+          return false;
+        },
       }
     },
-    _ => { return false; },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
@@ -2917,7 +3101,9 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
       if d.kind == NodeKind.EnumDecl {
         check_enum_cycles(mut ck, d, m);
       }
-      if d.kind == NodeKind.Fn { fn_check(mut ck, d); }
+      if d.kind == NodeKind.Fn {
+        fn_check(mut ck, d);
+      }
       if d.kind == NodeKind.ImplDecl {
         check_impl_decl(mut ck, mut d, m);
       }
@@ -2938,7 +3124,9 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
     }
     mi = mi + 1;
   }
-  if ck.err != "" { return Result.Err(ck.err); }
+  if ck.err != "" {
+    return Result.Err(ck.err);
+  }
   return Result.Ok(ck);
 }
 // apply --set overrides to a source's root consts before folding:
@@ -2946,7 +3134,12 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
 // checks against the annotation (bool, integer widths, f32/f64,
 // string)
 pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Result[Ck, string] {
-  let pf = match parse.parse_file(src) { Result.Ok(p) => p, Result.Err(e) => { return Result.Err("parse: " + e); }, };
+  let pf = match parse.parse_file(src) {
+    Result.Ok(p) => p,
+    Result.Err(e) => {
+      return Result.Err("parse: " + e);
+    },
+  };
   let mut root = modsys.pseudo_module("<src>");
   root.pf = pf;
   let mut i = 0;
@@ -2964,7 +3157,12 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     i = i + 1;
   }
   let g = modsys.graph_of(root);
-  let mut ck = match check_graph(g) { Result.Ok(c) => c, Result.Err(e) => { return Result.Err(e); }, };
+  let mut ck = match check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
   ck.cur_mod = root;
   let mut si = 0;
   while si < names.len() {
@@ -2981,17 +3179,25 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
       di = di + 1;
     }
     match decl {
-      Option.None => { return Result.Err("--set: '" + name + "' is not a root const"); },
+      Option.None => {
+        return Result.Err("--set: '" + name + "' is not a root const");
+      },
       Option.Some(d) => {
         let mut ann = Ty.Bool;
         match d.ty_ann {
-          Option.Some(t) => { ann = t; },
-          Option.None => {  },
+          Option.Some(t) => {
+            ann = t;
+          },
+          Option.None => {},
         }
         let parsed = parse_set_value(val, ann);
         match parsed {
-          Result.Ok(v) => { ck.consts.put(name, v); },
-          Result.Err(e) => { return Result.Err(e); },
+          Result.Ok(v) => {
+            ck.consts.put(name, v);
+          },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
         }
       },
     }
@@ -3001,7 +3207,9 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
   let mut j = 0;
   while j < root.pf.decls.len() {
     let d = root.pf.decls.get(j).get();
-    if d.kind == NodeKind.Fn { fn_check(mut ck, d); }
+    if d.kind == NodeKind.Fn {
+      fn_check(mut ck, d);
+    }
     if d.kind == NodeKind.ImplDecl {
       check_impl_decl(mut ck, mut d, root);
     }
@@ -3010,13 +3218,20 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     }
     j = j + 1;
   }
-  if ck.err != "" { return Result.Err(ck.err); }
+  if ck.err != "" {
+    return Result.Err(ck.err);
+  }
   return Result.Ok(ck);
 }
 // check one in-memory source: parse, build the graph, check every
 // fn body — the first refusal rides Result.Err
 pub fn check_src(src: string) -> Result[Ck, string] {
-  let pf = match parse.parse_file(src) { Result.Ok(p) => p, Result.Err(e) => { return Result.Err("parse: " + e); }, };
+  let pf = match parse.parse_file(src) {
+    Result.Ok(p) => p,
+    Result.Err(e) => {
+      return Result.Err("parse: " + e);
+    },
+  };
   let mut root = modsys.pseudo_module("<src>");
   root.pf = pf;
   let mut i = 0;
@@ -3034,13 +3249,20 @@ pub fn check_src(src: string) -> Result[Ck, string] {
     i = i + 1;
   }
   let g = modsys.graph_of(root);
-  let mut ck = match check_graph(g) { Result.Ok(c) => c, Result.Err(e) => { return Result.Err(e); }, };
+  let mut ck = match check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
   ck.cur_mod = root;
   fold_consts(mut ck, root);
   let mut j = 0;
   while j < root.pf.decls.len() {
     let d = root.pf.decls.get(j).get();
-    if d.kind == NodeKind.Fn { fn_check(mut ck, d); }
+    if d.kind == NodeKind.Fn {
+      fn_check(mut ck, d);
+    }
     if d.kind == NodeKind.ImplDecl {
       check_impl_decl(mut ck, mut d, root);
     }
@@ -3049,6 +3271,8 @@ pub fn check_src(src: string) -> Result[Ck, string] {
     }
     j = j + 1;
   }
-  if ck.err != "" { return Result.Err(ck.err); }
+  if ck.err != "" {
+    return Result.Err(ck.err);
+  }
   return Result.Ok(ck);
 }

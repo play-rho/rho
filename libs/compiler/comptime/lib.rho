@@ -37,7 +37,9 @@ pub fn fold_int(op: string, a: i64, b: i64, width_bits: i32) -> Result[i64, stri
 // two's-complement wrap at the lane width (the caller masks shifts
 // before folding: counts live in 0..width-1)
 fn wrap(v: i64, width_bits: i32) -> i64 {
-  if width_bits >= 64 { return v; }
+  if width_bits >= 64 {
+    return v;
+  }
   let bits: u64 = width_bits as u64;
   let one: u64 = 1;
   let um = one << bits;

@@ -45,37 +45,63 @@ fn main() -> i32 {
   let i3 = Inner { v: 8, s: "ab" };
   let i4 = Inner { v: 7, s: "ac" };
   let mut acc = 0;
-  if i1 == i2 { acc = acc + 1; }
-  if i1 == i3 { acc = acc + 100; }
-  if i1 == i4 { acc = acc + 1000; }
-  if i1 != i3 { acc = acc + 10; }
+  if i1 == i2 {
+    acc = acc + 1;
+  }
+  if i1 == i3 {
+    acc = acc + 100;
+  }
+  if i1 == i4 {
+    acc = acc + 1000;
+  }
+  if i1 != i3 {
+    acc = acc + 10;
+  }
   let o1 = Outer { n: 1, kid: i1 };
   let o2 = Outer { n: 1, kid: i2 };
   let o3 = Outer { n: 2, kid: i1 };
-  if o1 == o2 { acc = acc + 10000; }
-  if o1 == o3 { acc = acc + 100000; }
+  if o1 == o2 {
+    acc = acc + 10000;
+  }
+  if o1 == o3 {
+    acc = acc + 100000;
+  }
   let m1 = Mixed { e: E.A(3), t: i1 };
   let m2 = Mixed { e: E.A(3), t: i2 };
   let m3 = Mixed { e: E.B(9), t: i1 };
-  if m1 == m2 { acc = acc + 1000000; }
-  if m1 == m3 { acc = acc + 10000000; }
+  if m1 == m2 {
+    acc = acc + 1000000;
+  }
+  if m1 == m3 {
+    acc = acc + 10000000;
+  }
   // DAG sharing: both kids the SAME leaf object
   let shared = Inner { v: 42, s: "x" };
   let t1 = Node2 { a: shared, b: shared, n: 1 };
   let t2 = Node2 { a: shared, b: shared, n: 1 };
-  if t1 == t2 { acc = acc + 100000000; }
+  if t1 == t2 {
+    acc = acc + 100000000;
+  }
   // unit variants compare (defect 43's law)
   let w1 = W { u: Op.U };
   let w2 = W { u: Op.U };
   let w3 = W { u: Op.Add(5) };
-  if w1 == w2 { acc = acc + 2; }
-  if w1 == w3 { acc = acc + 20; }
+  if w1 == w2 {
+    acc = acc + 2;
+  }
+  if w1 == w3 {
+    acc = acc + 20;
+  }
   // self-referential types, acyclic compares
   let l1 = L { v: 1, next: Next.End };
   let l2 = L { v: 1, next: Next.End };
   let l3 = L { v: 1, next: Next.More(l1) };
-  if l1 == l2 { acc = acc + 4; }
-  if l1 == l3 { acc = acc + 40; }
+  if l1 == l2 {
+    acc = acc + 4;
+  }
+  if l1 == l3 {
+    acc = acc + 40;
+  }
   printf("acc={}\n", acc);
   // the hash surface (H1.20 slice 5b): every kind boot-identical
   printf("{} {} {} {} {} {} {} {} {} {}\n", (5 as i32).hash(), (5 as i64).hash(), (5 as u8).hash(), true.hash(), (2.5 as f64).hash(), (2.5 as f32).hash(), "abc".hash(), i1.hash(), o1.hash(), m1.hash());

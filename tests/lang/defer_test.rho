@@ -5,12 +5,16 @@
 // out: 012 012
 fn tail(n: i32) -> i32 {
   defer printf("{}", n);
-  if n == 0 { return 0; }
+  if n == 0 {
+    return 0;
+  }
   return tail(n - 1);
 }
 fn plain(n: i32) -> i32 {
   defer printf("{}", n);
-  if n == 0 { return 0; }
+  if n == 0 {
+    return 0;
+  }
   return plain(n - 1) + 0;
 }
 fn main() -> i32 {

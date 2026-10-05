@@ -87,11 +87,21 @@ pub fn void_ctrl(op: WOp) -> WInstr {
 }
 pub fn lane_of(t: IrTy) -> ValT {
   match t {
-    IrTy.I64 => { return ValT.I64; },
-    IrTy.U64 => { return ValT.I64; },
-    IrTy.F32 => { return ValT.F32; },
-    IrTy.F64 => { return ValT.F64; },
-    _ => { return ValT.I32; },
+    IrTy.I64 => {
+      return ValT.I64;
+    },
+    IrTy.U64 => {
+      return ValT.I64;
+    },
+    IrTy.F32 => {
+      return ValT.F32;
+    },
+    IrTy.F64 => {
+      return ValT.F64;
+    },
+    _ => {
+      return ValT.I32;
+    },
   }
   return ValT.I32;
 }
@@ -101,10 +111,18 @@ pub fn lane_of(t: IrTy) -> ValT {
 // were both type-invalid stores)
 pub fn irty_of_lane(t: ValT) -> IrTy {
   match t {
-    ValT.I64 => { return IrTy.I64; },
-    ValT.F32 => { return IrTy.F32; },
-    ValT.F64 => { return IrTy.F64; },
-    _ => { return IrTy.I32; },
+    ValT.I64 => {
+      return IrTy.I64;
+    },
+    ValT.F32 => {
+      return IrTy.F32;
+    },
+    ValT.F64 => {
+      return IrTy.F64;
+    },
+    _ => {
+      return IrTy.I32;
+    },
   }
   return IrTy.I32;
 }
@@ -133,7 +151,7 @@ pub fn emit_wrap(mut g: Gen, t: IrTy) {
       g.code.push(instr(WOp.I32Const, 65535));
       g.code.push(instr(WOp.I32And, 0));
     },
-    _ => {  },
+    _ => {},
   }
 }
 // register a fn name in the index map
@@ -148,7 +166,9 @@ pub fn fn_target(funcs: Vec[IrFunc], name: string) -> Option[IrFunc] {
   let mut i = 0;
   while i < funcs.len() {
     let f = funcs.get(i).get();
-    if f.name == name { return Option.Some(f); }
+    if f.name == name {
+      return Option.Some(f);
+    }
     i = i + 1;
   }
   return Option.None;
@@ -157,7 +177,9 @@ pub fn new_iidx() -> Map[i32, string] {
   return Map[i32, string] { keys: make([]Option[string], 16, Option.None), vals: make([]Option[i32], 16, Option.None), state: make([]u8, 16, 0), count: 0 };
 }
 pub fn ends_with(s: string, suf: string) -> bool {
-  if len(s) < len(suf) { return false; }
+  if len(s) < len(suf) {
+    return false;
+  }
   let mut i = 0;
   while i < len(suf) as i32 {
     if s[len(s) as i32 - len(suf) as i32 + i] != suf[i] {
@@ -495,7 +517,9 @@ pub fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
             g.code.push(instr(WOp.F64ConvertUI32, 0));
           }
         },
-        _ => { g.err = "irgen: this cast lane pair rides the battery"; },
+        _ => {
+          g.err = "irgen: this cast lane pair rides the battery";
+        },
       }
     },
     ValT.I64 => {
@@ -513,60 +537,100 @@ pub fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
             g.code.push(instr(WOp.F64ConvertUI64, 0));
           }
         },
-        _ => { g.err = "irgen: this cast lane pair rides the battery"; },
+        _ => {
+          g.err = "irgen: this cast lane pair rides the battery";
+        },
       }
     },
     ValT.F64 => {
       match tl {
-        ValT.I32 => { g.code.push(instr(WOp.I32TruncSatF64, 0)); },
-        ValT.I64 => { g.code.push(instr(WOp.I64TruncSatF64, 0)); },
-        ValT.F32 => { g.code.push(instr(WOp.F32DemoteF64, 0)); },
-        _ => { g.err = "irgen: this cast lane pair rides the battery"; },
+        ValT.I32 => {
+          g.code.push(instr(WOp.I32TruncSatF64, 0));
+        },
+        ValT.I64 => {
+          g.code.push(instr(WOp.I64TruncSatF64, 0));
+        },
+        ValT.F32 => {
+          g.code.push(instr(WOp.F32DemoteF64, 0));
+        },
+        _ => {
+          g.err = "irgen: this cast lane pair rides the battery";
+        },
       }
     },
     ValT.F32 => {
       match tl {
-        ValT.F64 => { g.code.push(instr(WOp.F64PromoteF32, 0)); },
-        _ => { g.err = "irgen: this cast lane pair rides the battery"; },
+        ValT.F64 => {
+          g.code.push(instr(WOp.F64PromoteF32, 0));
+        },
+        _ => {
+          g.err = "irgen: this cast lane pair rides the battery";
+        },
       }
     },
   }
 }
 pub fn is_signed_ty(t: IrTy) -> bool {
   match t {
-    IrTy.I8 => { return true; },
-    IrTy.I16 => { return true; },
-    IrTy.I32 => { return true; },
-    IrTy.I64 => { return true; },
-    _ => { return false; },
+    IrTy.I8 => {
+      return true;
+    },
+    IrTy.I16 => {
+      return true;
+    },
+    IrTy.I32 => {
+      return true;
+    },
+    IrTy.I64 => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
 // a callee's result count (imports count against the index)
 pub fn callee_results(g: Gen, idx: i32) -> i32 {
   let nimp = g.m.imports.len();
-  if idx < 0 { return 0; }
+  if idx < 0 {
+    return 0;
+  }
   if idx < nimp {
     return g.m.types.get(g.m.imports.get(idx).get().tyidx).get().results.len();
   }
   let fi = idx - nimp;
-  if fi >= g.m.funcs.len() { return 0; }
+  if fi >= g.m.funcs.len() {
+    return 0;
+  }
   return g.m.types.get(g.m.funcs.get(fi).get().tyidx).get().results.len();
 }
 // the row-lane type the lowering records on SlotGet/SlotSet/ctor
 // rows: k is 0 i32, 1 i64, 2 f32, 3 f64 (the unify order's rank
 // pairs, expressed as a small int)
 pub fn ty_of_k(k: u32) -> IrTy {
-  if k == 1 { return IrTy.I64; }
-  if k == 2 { return IrTy.F32; }
-  if k == 3 { return IrTy.F64; }
+  if k == 1 {
+    return IrTy.I64;
+  }
+  if k == 2 {
+    return IrTy.F32;
+  }
+  if k == 3 {
+    return IrTy.F64;
+  }
   return IrTy.I32;
 }
 // the wasm ValT of a row-lane int
 pub fn vt_of_k(k: u32) -> ValT {
-  if k == 1 { return ValT.I64; }
-  if k == 2 { return ValT.F32; }
-  if k == 3 { return ValT.F64; }
+  if k == 1 {
+    return ValT.I64;
+  }
+  if k == 2 {
+    return ValT.F32;
+  }
+  if k == 3 {
+    return ValT.F64;
+  }
   return ValT.I32;
 }
 // bit-exact lane conversion, boot's exact pairing (emit_lane_conv):
@@ -574,7 +638,9 @@ pub fn vt_of_k(k: u32) -> ValT {
 // reinterpret; f32<->f64 parks through the wider bits only where
 // boot does (mixed float-width slots answer identity)
 pub fn emit_lane_conv_w(mut g: Gen, from: ValT, to: ValT) {
-  if from == to { return; }
+  if from == to {
+    return;
+  }
   if from == ValT.I32 && to == ValT.I64 {
     g.code.push(instr(WOp.I64ExtendI32S, 0));
     return;
@@ -766,7 +832,9 @@ pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
         },
         // an immediate rides the FN's ret lane (a stale hint here
         // once pushed i32 into an i64 fn)
-        _ => { load_val(mut g, vv, g.f.ret); },
+        _ => {
+          load_val(mut g, vv, g.f.ret);
+        },
       }
       g.code.push(instr(WOp.Return, 0));
     },
@@ -777,7 +845,9 @@ pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
       g.code.push(instr(WOp.Call, g.ids.panic_fn as u64));
       g.code.push(instr(WOp.Unreachable, 0));
     },
-    Term.Unreachable => { g.code.push(instr(WOp.Unreachable, 0)); },
+    Term.Unreachable => {
+      g.code.push(instr(WOp.Unreachable, 0));
+    },
     Term.Br(t, args) => {
       set_args(mut g, t, args);
       g.code.push(instr(WOp.I32Const, t as u64));
@@ -825,7 +895,9 @@ pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
             q = q + 1;
           }
         },
-        _ => { g.err = "irgen: a row arg must be a register"; },
+        _ => {
+          g.err = "irgen: a row arg must be a register";
+        },
       }
     } else {
       load_val(mut g, args.get(i).get(), p.ty);
@@ -854,7 +926,9 @@ pub fn load_val(mut g: Gen, v: Val, t: IrTy) {
     },
     Val.I64(x) => {
       match lane_of(t) {
-        ValT.I64 => { g.code.push(instr(WOp.I64Const, x as u64)); },
+        ValT.I64 => {
+          g.code.push(instr(WOp.I64Const, x as u64));
+        },
         ValT.F32 => {
           g.code.push(instr(WOp.F32Const, 0));
           g.code.get(g.code.len() - 1).get().fimm = x as f64;
@@ -863,7 +937,9 @@ pub fn load_val(mut g: Gen, v: Val, t: IrTy) {
           g.code.push(instr(WOp.F64Const, 0));
           g.code.get(g.code.len() - 1).get().fimm = x as f64;
         },
-        _ => { g.code.push(instr(WOp.I32Const, x as u64)); },
+        _ => {
+          g.code.push(instr(WOp.I32Const, x as u64));
+        },
       }
     },
     Val.F64v(x) => {
@@ -888,8 +964,10 @@ pub fn load_val(mut g: Gen, v: Val, t: IrTy) {
 // law; the key is the content itself, never a hash alone)
 pub fn pool_str(mut g: Gen, s: string) -> i32 {
   match g.pool_of.get(s) {
-    Option.Some(hit) => { return hit; },
-    Option.None => {  },
+    Option.Some(hit) => {
+      return hit;
+    },
+    Option.None => {},
   }
   let off = K_POOL_BASE + g.pool;
   g.pool_of.put(s, off);
@@ -931,7 +1009,16 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
     IrOp.GGet(key) => {
       // the static's lanes GlobalGet into the dst row (a string
       // spans (ptr, len))
-      let base = match g.gidx.get(key) { Option.Some(i) => { i }, Option.None => { g.m.globals.push(WGlobal { ty: ValT.I32, mutability: 1, init: 0, finit: 0.0 }); g.gidx.put(key, g.m.globals.len() as i32 - 1); g.m.globals.len() as i32 - 1 }, };
+      let base = match g.gidx.get(key) {
+        Option.Some(i) => {
+          i
+        },
+        Option.None => {
+          g.m.globals.push(WGlobal { ty: ValT.I32, mutability: 1, init: 0, finit: 0.0 });
+          g.gidx.put(key, g.m.globals.len() as i32 - 1);
+          g.m.globals.len() as i32 - 1
+        },
+      };
       // an unregistered static read: a zero-init global (the
       // driver's registry should have carried it)
       let n = lane_count(g.f.ty_of(ins.dst));
@@ -944,7 +1031,14 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       }
     },
     IrOp.GSet(key, v) => {
-      let base = match g.gidx.get(key) { Option.Some(i) => { i }, Option.None => { -1 }, };
+      let base = match g.gidx.get(key) {
+        Option.Some(i) => {
+          i
+        },
+        Option.None => {
+          -1
+        },
+      };
       if base < 0 {
         g.err = "irgen: static '" + key + "' has no global";
       } else {
@@ -963,16 +1057,32 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
             // a folded scalar immediate stores directly (the
             // fold pass const-propagates the rhs); the GLOBAL's
             // own lane shapes the immediate (load_val)
-            let wt = match g.m.globals.get(base) { Option.Some(w) => { w.ty }, Option.None => { ValT.I32 }, };
+            let wt = match g.m.globals.get(base) {
+              Option.Some(w) => {
+                w.ty
+              },
+              Option.None => {
+                ValT.I32
+              },
+            };
             load_val(mut g, v, irty_of_lane(wt));
             g.code.push(instr(WOp.GlobalSet, base as u64));
           },
           Val.F64v(_) => {
-            let wt = match g.m.globals.get(base) { Option.Some(w) => { w.ty }, Option.None => { ValT.F64 }, };
+            let wt = match g.m.globals.get(base) {
+              Option.Some(w) => {
+                w.ty
+              },
+              Option.None => {
+                ValT.F64
+              },
+            };
             load_val(mut g, v, irty_of_lane(wt));
             g.code.push(instr(WOp.GlobalSet, base as u64));
           },
-          _ => { g.err = "irgen: a static store needs a register value"; },
+          _ => {
+            g.err = "irgen: a static store needs a register value";
+          },
         }
       }
     },
@@ -991,14 +1101,28 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // f32_bits' NaN self-check, defect 75); the class only picks
       // the default when both operands are immediates
       let mut ot = IrTy.I32;
-      let flt = match k { CmpKind.FEq => true, CmpKind.FNe => true, CmpKind.FLt => true, CmpKind.FGt => true, CmpKind.FLe => true, CmpKind.FGe => true, _ => false, };
-      if flt { ot = IrTy.F64; }
+      let flt = match k {
+        CmpKind.FEq => true,
+        CmpKind.FNe => true,
+        CmpKind.FLt => true,
+        CmpKind.FGt => true,
+        CmpKind.FLe => true,
+        CmpKind.FGe => true,
+        _ => false,
+      };
+      if flt {
+        ot = IrTy.F64;
+      }
       match a {
-        Val.Reg(r) => { ot = g.f.ty_of(r); },
+        Val.Reg(r) => {
+          ot = g.f.ty_of(r);
+        },
         _ => {
           match b {
-            Val.Reg(r2) => { ot = g.f.ty_of(r2); },
-            _ => {  },
+            Val.Reg(r2) => {
+              ot = g.f.ty_of(r2);
+            },
+            _ => {},
           }
         },
       }
@@ -1015,10 +1139,18 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // the saturating law rides emit_conv, defect 57)
       let mut st = t;
       match v {
-        Val.Reg(r) => { st = g.f.ty_of(r); },
-        Val.F64v(_) => { st = IrTy.F64; },
-        Val.I64(_) => { st = IrTy.I64; },
-        _ => { st = t; },
+        Val.Reg(r) => {
+          st = g.f.ty_of(r);
+        },
+        Val.F64v(_) => {
+          st = IrTy.F64;
+        },
+        Val.I64(_) => {
+          st = IrTy.I64;
+        },
+        _ => {
+          st = t;
+        },
       }
       load_val(mut g, v, st);
       emit_conv(mut g, st, t);
@@ -1076,13 +1208,17 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       let dli = g.locs.get(ins.dst as i32).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
-    IrOp.Call(name, args) => { gen_call(mut g, name, args, ins.dst); },
+    IrOp.Call(name, args) => {
+      gen_call(mut g, name, args, ins.dst);
+    },
     IrOp.Load(t, addr, off) => {
       // runtime address, static offset; narrow lanes load their
       // width (i8 re-signs from the unsigned byte)
       load_val(mut g, addr, t);
       match t {
-        IrTy.U8 => { g.code.push(instr(WOp.I32Load8U, off as u64)); },
+        IrTy.U8 => {
+          g.code.push(instr(WOp.I32Load8U, off as u64));
+        },
         IrTy.I8 => {
           g.code.push(instr(WOp.I32Load8U, off as u64));
           g.code.push(instr(WOp.I32Const, 24));
@@ -1090,14 +1226,26 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           g.code.push(instr(WOp.I32Const, 24));
           g.code.push(instr(WOp.I32ShrS, 0));
         },
-        IrTy.U16 => { g.code.push(instr(WOp.I32Load16U, off as u64)); },
-        IrTy.I16 => { g.code.push(instr(WOp.I32Load16S, off as u64)); },
+        IrTy.U16 => {
+          g.code.push(instr(WOp.I32Load16U, off as u64));
+        },
+        IrTy.I16 => {
+          g.code.push(instr(WOp.I32Load16S, off as u64));
+        },
         _ => {
           match lane_of(t) {
-            ValT.I64 => { g.code.push(instr(WOp.I64Load, off as u64)); },
-            ValT.F32 => { g.code.push(instr(WOp.F32Load, off as u64)); },
-            ValT.F64 => { g.code.push(instr(WOp.F64Load, off as u64)); },
-            _ => { g.code.push(instr(WOp.I32Load, off as u64)); },
+            ValT.I64 => {
+              g.code.push(instr(WOp.I64Load, off as u64));
+            },
+            ValT.F32 => {
+              g.code.push(instr(WOp.F32Load, off as u64));
+            },
+            ValT.F64 => {
+              g.code.push(instr(WOp.F64Load, off as u64));
+            },
+            _ => {
+              g.code.push(instr(WOp.I32Load, off as u64));
+            },
           }
         },
       }
@@ -1108,16 +1256,32 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       load_val(mut g, addr, t);
       load_val(mut g, v, t);
       match t {
-        IrTy.U8 => { g.code.push(instr(WOp.I32Store8, off as u64)); },
-        IrTy.I8 => { g.code.push(instr(WOp.I32Store8, off as u64)); },
-        IrTy.U16 => { g.code.push(instr(WOp.I32Store16, off as u64)); },
-        IrTy.I16 => { g.code.push(instr(WOp.I32Store16, off as u64)); },
+        IrTy.U8 => {
+          g.code.push(instr(WOp.I32Store8, off as u64));
+        },
+        IrTy.I8 => {
+          g.code.push(instr(WOp.I32Store8, off as u64));
+        },
+        IrTy.U16 => {
+          g.code.push(instr(WOp.I32Store16, off as u64));
+        },
+        IrTy.I16 => {
+          g.code.push(instr(WOp.I32Store16, off as u64));
+        },
         _ => {
           match lane_of(t) {
-            ValT.I64 => { g.code.push(instr(WOp.I64Store, off as u64)); },
-            ValT.F32 => { g.code.push(instr(WOp.F32Store, off as u64)); },
-            ValT.F64 => { g.code.push(instr(WOp.F64Store, off as u64)); },
-            _ => { g.code.push(instr(WOp.I32Store, off as u64)); },
+            ValT.I64 => {
+              g.code.push(instr(WOp.I64Store, off as u64));
+            },
+            ValT.F32 => {
+              g.code.push(instr(WOp.F32Store, off as u64));
+            },
+            ValT.F64 => {
+              g.code.push(instr(WOp.F64Store, off as u64));
+            },
+            _ => {
+              g.code.push(instr(WOp.I32Store, off as u64));
+            },
           }
         },
       }
@@ -1128,12 +1292,23 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // dst pair also receives the length lane; an FN pair
       // retains its capture BOX (lane 1 — named fns carry 0 and
       // k.retain guards it)
-      let fn_op = match v { Val.Reg(r4f) => { g.f.ty_of(r4f) == IrTy.Fn2 }, _ => { false }, };
+      let fn_op = match v {
+        Val.Reg(r4f) => {
+          g.f.ty_of(r4f) == IrTy.Fn2
+        },
+        _ => {
+          false
+        },
+      };
       if fn_op {
         let mut r4b: u32 = 0;
         match v {
-          Val.Reg(x) => { r4b = x; },
-          _ => { r4b = 0; },
+          Val.Reg(x) => {
+            r4b = x;
+          },
+          _ => {
+            r4b = 0;
+          },
         }
         let boxi = g.locs.get((r4b + 1) as i32).get();
         g.code.push(instr(WOp.LocalGet, boxi as u64));
@@ -1145,19 +1320,37 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
         let d0 = g.locs.get(ins.dst as i32).get();
         g.code.push(instr(WOp.LocalSet, d0 as u64));
       } else {
-        let weak_op = match v { Val.Reg(r4w) => { g.f.ty_of(r4w) == IrTy.Weak }, _ => { false }, };
+        let weak_op = match v {
+          Val.Reg(r4w) => {
+            g.f.ty_of(r4w) == IrTy.Weak
+          },
+          _ => {
+            false
+          },
+        };
         if weak_op {
           load_val(mut g, v, IrTy.Ref);
           g.code.push(instr(WOp.Call, g.ids.wretain as u64));
           let dw = g.locs.get(ins.dst as i32).get();
           g.code.push(instr(WOp.LocalSet, dw as u64));
         } else {
-          let buf_op = match v { Val.Reg(r4) => { g.f.ty_of(r4) == IrTy.Buf2 }, _ => { false }, };
+          let buf_op = match v {
+            Val.Reg(r4) => {
+              g.f.ty_of(r4) == IrTy.Buf2
+            },
+            _ => {
+              false
+            },
+          };
           if buf_op {
             let mut r4b: u32 = 0;
             match v {
-              Val.Reg(x) => { r4b = x; },
-              _ => { r4b = 0; },
+              Val.Reg(x) => {
+                r4b = x;
+              },
+              _ => {
+                r4b = 0;
+              },
             }
             let pli = g.locs.get(r4b as i32).get();
             g.code.push(instr(WOp.LocalGet, pli as u64));
@@ -1210,7 +1403,10 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
     },
     IrOp.FnRef(nm) => {
       // (trampoline slot, 0) into the dst pair
-      let slot = match g.fnslots.get(nm) { Option.Some(s) => s, Option.None => -1, };
+      let slot = match g.fnslots.get(nm) {
+        Option.Some(s) => s,
+        Option.None => -1,
+      };
       if slot < 0 {
         g.err = "irgen: fn value '" + nm + "' has no trampoline slot";
       }
@@ -1225,7 +1421,10 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // (table slot, the capture box) into the dst pair — the
       // slot's table entry is the closure fn ITSELF (its param 0
       // is the box: the call convention with no trampoline)
-      let slot = match g.fnslots.get(nm) { Option.Some(s) => s, Option.None => -1, };
+      let slot = match g.fnslots.get(nm) {
+        Option.Some(s) => s,
+        Option.None => -1,
+      };
       if slot < 0 {
         g.err = "irgen: closure '" + nm + "' has no table slot";
       }
@@ -1264,10 +1463,14 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           g.code.push(instr(WOp.I32Const, wid as u64));
           g.code.push(instr(WOp.I32Store, 0));
         },
-        _ => { g.err = "irgen: walk_stamp on an immediate"; },
+        _ => {
+          g.err = "irgen: walk_stamp on an immediate";
+        },
       }
     },
-    IrOp.CallFn(pair, args, nret) => { gen_call_fn(mut g, pair, args, ins.dst, nret); },
+    IrOp.CallFn(pair, args, nret) => {
+      gen_call_fn(mut g, pair, args, ins.dst, nret);
+    },
     IrOp.BufLit(s) => {
       // a pooled literal: (pool ptr, len) into the dst pair
       let off = pool_str(mut g, s);
@@ -1285,7 +1488,9 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           let li = g.locs.get(r0 as i32).get();
           g.code.push(instr(WOp.LocalGet, li as u64));
         },
-        _ => { g.err = "irgen: tag_of on an immediate"; },
+        _ => {
+          g.err = "irgen: tag_of on an immediate";
+        },
       }
       let dli = g.locs.get(ins.dst as i32).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
@@ -1302,7 +1507,9 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           let want2 = lane_of(g.f.ty_of(ins.dst));
           emit_lane_conv_w(mut g, have, want2);
         },
-        _ => { g.err = "irgen: slot_get on an immediate"; },
+        _ => {
+          g.err = "irgen: slot_get on an immediate";
+        },
       }
       let dli = g.locs.get(ins.dst as i32).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
@@ -1335,7 +1542,9 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           }
           g.code.push(instr(WOp.LocalSet, li as u64));
         },
-        _ => { g.err = "irgen: slot_set on an immediate"; },
+        _ => {
+          g.err = "irgen: slot_set on an immediate";
+        },
       }
     },
     IrOp.EnumCtor(args, n) => {
@@ -1349,8 +1558,12 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
             let li = g.locs.get(ar as i32).get();
             g.code.push(instr(WOp.LocalGet, li as u64));
           },
-          Val.I64(x) => { g.code.push(instr(WOp.I32Const, x as u64)); },
-          _ => { g.err = "irgen: enum_ctor payload shape"; },
+          Val.I64(x) => {
+            g.code.push(instr(WOp.I32Const, x as u64));
+          },
+          _ => {
+            g.err = "irgen: enum_ctor payload shape";
+          },
         }
         i = i + 1;
       }
@@ -1377,8 +1590,12 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
 pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
   let mut pr: u32 = 0;
   match pair {
-    Val.Reg(r) => { pr = r; },
-    _ => { g.err = "irgen: call_fn on an immediate pair"; },
+    Val.Reg(r) => {
+      pr = r;
+    },
+    _ => {
+      g.err = "irgen: call_fn on an immediate pair";
+    },
   }
   // the signature: (box i32, arg lanes...) -> the TARGET's ret
   // lanes (call_indirect demands the exact type of the table
@@ -1405,7 +1622,9 @@ pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
           q = q + 1;
         }
       },
-      _ => { ps.push(ValT.I32); },
+      _ => {
+        ps.push(ValT.I32);
+      },
     }
     ai = ai + 1;
   }
@@ -1425,12 +1644,16 @@ pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
           g.code.push(instr(WOp.LocalGet, li as u64));
         }
       },
-      Val.I64(x) => { g.code.push(instr(WOp.I32Const, x as u64)); },
+      Val.I64(x) => {
+        g.code.push(instr(WOp.I32Const, x as u64));
+      },
       Val.F64v(x) => {
         g.code.push(instr(WOp.F64Const, 0));
         g.code.get(g.code.len() - 1).get().fimm = x;
       },
-      _ => { g.err = "irgen: call_fn argument shape"; },
+      _ => {
+        g.err = "irgen: call_fn argument shape";
+      },
     }
     ai = ai + 1;
   }
@@ -1470,7 +1693,9 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
               let li = g.locs.get(r as i32).get();
               g.code.push(instr(WOp.LocalGet, li as u64));
             },
-            Val.I64(x) => { g.code.push(instr(WOp.I32Const, x as u64)); },
+            Val.I64(x) => {
+              g.code.push(instr(WOp.I32Const, x as u64));
+            },
             Val.F64v(x) => {
               g.code.push(instr(WOp.F64Const, 0));
               g.code.get(g.code.len() - 1).get().fimm = x;
@@ -1533,7 +1758,15 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
           }
         }
         pl
-      } else if fi2 >= 0 && fi2 < g.m.funcs.len() as i32 { let cty = g.m.funcs.get(fi2).get().tyidx; g.m.types.get(cty).get().params } else { match g.planes_of.get(name) { Option.Some(pl) => pl, Option.None => Vec[ValT] { buf: [], n: 0 }, } };
+      } else if fi2 >= 0 && fi2 < g.m.funcs.len() as i32 {
+        let cty = g.m.funcs.get(fi2).get().tyidx;
+        g.m.types.get(cty).get().params
+      } else {
+        match g.planes_of.get(name) {
+          Option.Some(pl) => pl,
+          Option.None => Vec[ValT] { buf: [], n: 0 },
+        }
+      };
       // the callee's WFunc is not materialized yet (a generic
       // clone lowering after its caller) — the IR pre-pass's
       // param-slot-lane table stands in, so lane conversions
@@ -1588,8 +1821,12 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         }
         if i < args.len() {
           match args.get(i).get() {
-            Val.Reg(r4) => { slot = slot + lane_count(g.f.ty_of(r4)) as u32; },
-            _ => { slot = slot + 1; },
+            Val.Reg(r4) => {
+              slot = slot + lane_count(g.f.ty_of(r4)) as u32;
+            },
+            _ => {
+              slot = slot + 1;
+            },
           }
         }
         i = i + 1;
@@ -1602,8 +1839,10 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       // their callers) is not in the module's WFunc list yet.
       let mut nres = callee_results(g, idx);
       match g.nres_of.get(name) {
-        Option.Some(n2) => { nres = n2; },
-        Option.None => {  },
+        Option.Some(n2) => {
+          nres = n2;
+        },
+        Option.None => {},
       }
       if nres > 1 {
         let mut d2: u32 = nres as u32;
@@ -1620,6 +1859,8 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         }
       }
     },
-    Option.None => { g.err = "irgen: unknown callee '" + name + "'"; },
+    Option.None => {
+      g.err = "irgen: unknown callee '" + name + "'";
+    },
   }
 }

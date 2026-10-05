@@ -2,19 +2,29 @@
 // exit: 0
 // out: 5 gone 7
 fn find(n: i32) -> Option[i32] {
-  if n > 0 { return Option.Some(n * 5); }
+  if n > 0 {
+    return Option.Some(n * 5);
+  }
   return Option.None;
 }
 fn main() -> i32 {
   let hit = find(1);
   match hit {
-    Option.Some(v) => { printf("{} ", v); },
-    Option.None => { printf("none "); },
+    Option.Some(v) => {
+      printf("{} ", v);
+    },
+    Option.None => {
+      printf("none ");
+    },
   }
   let miss = find(0);
   match miss {
-    Option.Some(v) => { printf("{} ", v); },
-    Option.None => { printf("gone "); },
+    Option.Some(v) => {
+      printf("{} ", v);
+    },
+    Option.None => {
+      printf("gone ");
+    },
   }
   let d = miss.get_or(7);
   printf("{}\n", d);

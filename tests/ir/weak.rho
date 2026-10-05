@@ -9,8 +9,12 @@ struct T {
 }
 fn probe(w: weak[T]) -> i32 {
   match w.get() {
-    Option.Some(g) => { return g.v; },
-    Option.None => { return -1; },
+    Option.Some(g) => {
+      return g.v;
+    },
+    Option.None => {
+      return -1;
+    },
   }
 }
 fn make_weak() -> weak[T] {
@@ -20,14 +24,20 @@ fn make_weak() -> weak[T] {
 fn main() -> i32 {
   let t = T { v: 7 };
   let w = weak.from(t);
-  if probe(w) != 7 { return 1; }
+  if probe(w) != 7 {
+    return 1;
+  }
   let w2 = w;
-  if probe(w2) != 7 { return 2; }
+  if probe(w2) != 7 {
+    return 2;
+  }
   printf("{}\n", probe(w));
   // masked death: the target dies inside its scope, the view
   // survives, the probe reads None
   let dead = make_weak();
   printf("{}\n", probe(dead));
-  if probe(dead) != -1 { return 3; }
+  if probe(dead) != -1 {
+    return 3;
+  }
   return 0;
 }

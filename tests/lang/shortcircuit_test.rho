@@ -15,7 +15,9 @@ fn Cursor.eof(self) -> bool {
   return self.at >= len(self.s) as i32;
 }
 fn Cursor.digit(self) -> bool {
-  if self.eof() { return false; }
+  if self.eof() {
+    return false;
+  }
   let c = self.s[self.at] as i32;
   return c >= 48 && c <= 57;
 }

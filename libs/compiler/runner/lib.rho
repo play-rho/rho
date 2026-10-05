@@ -33,7 +33,9 @@ pub fn sorted_names(names: []string) -> []string {
   let mut swapped = true;
   while swapped || gap > 1 {
     gap = gap * 10 / 13;
-    if gap < 1 { gap = 1; }
+    if gap < 1 {
+      gap = 1;
+    }
     swapped = false;
     let mut k = 0;
     while k + gap < len(out) as i32 {
@@ -52,26 +54,36 @@ pub fn sorted_names(names: []string) -> []string {
 // through ==/!=; ordering is this walk)
 pub fn str_gt(a: string, b: string) -> bool {
   let mut n = len(a);
-  if len(b) < n { n = len(b); }
+  if len(b) < n {
+    n = len(b);
+  }
   let mut i = 0;
   while i < n as i32 {
-    if a[i] != b[i] { return a[i] > b[i]; }
+    if a[i] != b[i] {
+      return a[i] > b[i];
+    }
     i = i + 1;
   }
   return len(a) > len(b);
 }
 pub fn str_contains(hay: string, needle: string) -> bool {
   let n = len(needle) as i32;
-  if n == 0 { return true; }
+  if n == 0 {
+    return true;
+  }
   let mut i = 0;
   while i + n <= len(hay) as i32 {
     let mut hit = true;
     let mut k = 0;
     while k < n {
-      if hay[i + k] != needle[k] { hit = false; }
+      if hay[i + k] != needle[k] {
+        hit = false;
+      }
       k = k + 1;
     }
-    if hit { return true; }
+    if hit {
+      return true;
+    }
     i = i + 1;
   }
   return false;
@@ -79,7 +91,9 @@ pub fn str_contains(hay: string, needle: string) -> bool {
 // the filter narrows by substring (boot's law — the stub's exact
 // match was the placeholder)
 pub fn matches_filter(name: string, filter: string) -> bool {
-  if len(filter) == 0 { return true; }
+  if len(filter) == 0 {
+    return true;
+  }
   return str_contains(name, filter);
 }
 // the fuel per case (boot's RUN_FUEL)
@@ -122,7 +136,12 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   let mut pi = 0;
   while pi < len(paths) as i32 {
     let p = paths[pi];
-    let src = match io.read_file(p) { Result.Ok(s) => s, Result.Err(e) => { return Result.Err(p + ": " + e); }, };
+    let src = match io.read_file(p) {
+      Result.Ok(s) => s,
+      Result.Err(e) => {
+        return Result.Err(p + ": " + e);
+      },
+    };
     if ends_with_str(p, "_test.rho") {
       // the case's headers judge ITSELF at run time (collect_headers
       // inside run_file_case) — a malformed pin FAILS the case like
@@ -143,8 +162,18 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
           ni = ni + 1;
         }
         if surviving > 0 {
-          let b = match driver.build_wasm_tests(p) { Result.Ok(x) => x, Result.Err(e) => { return Result.Err(p + ": " + e); }, };
-          let m = match load(b.bytes) { Result.Ok(x) => x, Result.Err(e) => { return Result.Err(p + " load: " + e); }, };
+          let b = match driver.build_wasm_tests(p) {
+            Result.Ok(x) => x,
+            Result.Err(e) => {
+              return Result.Err(p + ": " + e);
+            },
+          };
+          let m = match load(b.bytes) {
+            Result.Ok(x) => x,
+            Result.Err(e) => {
+              return Result.Err(p + " load: " + e);
+            },
+          };
           ctx.mods.push(ModRef { m: m });
           let my = ctx.mods.len() - 1;
           let mut i = 0;
@@ -155,7 +184,11 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
               nm = drop(nm, 5);
             }
             let hash = find_ch(nm, 35);
-            let disp_name = if hash >= 0 { take(nm, 0, hash) } else { nm };
+            let disp_name = if hash >= 0 {
+              take(nm, 0, hash)
+            } else {
+              nm
+            };
             let disp = "block:" + p + ":" + disp_name;
             if matches_filter(disp, filter) {
               rows.push(Row { disp: disp, key: ex, modi: my, is_file: false });
@@ -205,7 +238,11 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   while k < order.len() {
     let row = order.get(k).get();
     total = total + 1;
-    let verdict = if row.is_file { run_file_case(row.key) } else { run_block_case(ctx.mods.get(row.modi).get().m, row.key) };
+    let verdict = if row.is_file {
+      run_file_case(row.key)
+    } else {
+      run_block_case(ctx.mods.get(row.modi).get().m, row.key)
+    };
     if verdict.ok {
       passed = passed + 1;
       text = text + "ok   " + row.disp + "\n";
@@ -234,7 +271,9 @@ fn judge_run(r: WRun) -> Verdict {
   }
   if r.exit_code == 101 {
     let mut why = "panic";
-    if len(r.out2) > 0 { why = r.out2; }
+    if len(r.out2) > 0 {
+      why = r.out2;
+    }
     return Verdict { ok: false, why: why };
   }
   if r.exit_code >= 0 {
@@ -250,10 +289,14 @@ fn case_name(disp: string) -> string {
   let mut at = -1;
   let mut i = 0;
   while i < len(disp) as i32 {
-    if disp[i] == 58 { at = i; }
+    if disp[i] == 58 {
+      at = i;
+    }
     i = i + 1;
   }
-  if at < 0 { return disp; }
+  if at < 0 {
+    return disp;
+  }
   return drop(disp, at + 1);
 }
 // boot's collect_file scan: every `test "` occurrence at a
@@ -270,7 +313,9 @@ fn scan_test_blocks(src: string) -> Vec[string] {
       let boundary = i == 0 || src[i - 1] == 10 || src[i - 1] == 32 || src[i - 1] == 9;
       if boundary {
         let mut j = i + 6;
-        while j < n && src[j] != 34 { j = j + 1; }
+        while j < n && src[j] != 34 {
+          j = j + 1;
+        }
         if j < n {
           out.push(take(src, i + 6, j - (i + 6)));
           i = j;
@@ -294,9 +339,24 @@ pub struct Headers {
 // order; the value is the text after "// <word>:" with one leading
 // space stripped (a bare "// out:" pins an empty line)
 pub fn collect_headers(path: string) -> Result[Headers, string] {
-  let src = match io.read_file(path) { Result.Ok(s) => s, Result.Err(e) => { return Result.Err(e); }, };
-  let norm = match lex.normalize(src) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
-  let pf = match parse.parse_file(norm) { Result.Ok(p) => p, Result.Err(e) => { return Result.Err("parse: " + e); }, };
+  let src = match io.read_file(path) {
+    Result.Ok(s) => s,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  let norm = match lex.normalize(src) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  let pf = match parse.parse_file(norm) {
+    Result.Ok(p) => p,
+    Result.Err(e) => {
+      return Result.Err("parse: " + e);
+    },
+  };
   let mut h = Headers { out_lines: Vec[string] { buf: [], n: 0 }, err_lines: Vec[string] { buf: [], n: 0 }, expects: Vec[string] { buf: [], n: 0 }, set_names: Vec[string] { buf: [], n: 0 }, set_vals: Vec[string] { buf: [], n: 0 }, exit_code: 0 };
   let mut i = 0;
   while i < pf.comments.len() {
@@ -313,8 +373,12 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
         h.expects.push(header_value(text, "// expect:"));
       } else if starts_with(text, "// exit:") {
         match pin_i32(header_value(text, "// exit:")) {
-          Result.Ok(v) => { h.exit_code = v; },
-          Result.Err(e) => { return Result.Err(e); },
+          Result.Ok(v) => {
+            h.exit_code = v;
+          },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
         }
       } else if starts_with(text, "// set:") {
         let kv = header_value(text, "// set:");
@@ -332,12 +396,19 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
 // one file test: the must-fail law rides h.expects; the run's exit
 // is main's return unless proc_exit hit
 fn run_file_case(path: string) -> Verdict {
-  let h = match collect_headers(path) { Result.Ok(x) => x, Result.Err(e) => { return Verdict { ok: false, why: e }; }, };
+  let h = match collect_headers(path) {
+    Result.Ok(x) => x,
+    Result.Err(e) => {
+      return Verdict { ok: false, why: e };
+    },
+  };
   if h.expects.len() > 0 {
     // a must-fail fixture: the build refuses and every substring
     // renders in the refusal
     match driver.build_wasm_set(path, h.set_names, h.set_vals) {
-      Result.Ok(_) => { return Verdict { ok: false, why: "expected a refusal, built clean" }; },
+      Result.Ok(_) => {
+        return Verdict { ok: false, why: "expected a refusal, built clean" };
+      },
       Result.Err(e) => {
         let mut i = 0;
         while i < h.expects.len() {
@@ -350,8 +421,18 @@ fn run_file_case(path: string) -> Verdict {
       },
     }
   }
-  let bytes = match driver.build_wasm_set(path, h.set_names, h.set_vals) { Result.Ok(b) => b, Result.Err(e) => { return Verdict { ok: false, why: "build: " + e }; }, };
-  let m = match load(bytes) { Result.Ok(x) => x, Result.Err(e) => { return Verdict { ok: false, why: "load: " + e }; }, };
+  let bytes = match driver.build_wasm_set(path, h.set_names, h.set_vals) {
+    Result.Ok(b) => b,
+    Result.Err(e) => {
+      return Verdict { ok: false, why: "build: " + e };
+    },
+  };
+  let m = match load(bytes) {
+    Result.Ok(x) => x,
+    Result.Err(e) => {
+      return Verdict { ok: false, why: "load: " + e };
+    },
+  };
   let r = wasm_run(m, "main", Vec[u64] { buf: [], n: 0 }, case_fuel());
   if len(r.trap) > 0 {
     return Verdict { ok: false, why: r.trap };
@@ -391,9 +472,13 @@ fn comment_text(text: string, c: Comment) -> string {
 // the value after "// <word>:" with one leading space stripped;
 // "<none>" when this comment is not that header
 fn header_value(text: string, pre: string) -> string {
-  if !starts_with(text, pre) { return "<none>"; }
+  if !starts_with(text, pre) {
+    return "<none>";
+  }
   let mut v = drop(text, len(pre) as i32);
-  if len(v) as i32 > 0 && v[0] == 32 { v = drop(v, 1); }
+  if len(v) as i32 > 0 && v[0] == 32 {
+    v = drop(v, 1);
+  }
   return v;
 }
 // the // exit: pin law (B2): [+-]?digits fitting i32 — anything
@@ -403,7 +488,9 @@ fn header_value(text: string, pre: string) -> string {
 fn pin_i32(s: string) -> Result[i32, string] {
   let n = len(s) as i32;
   let mut at = 0;
-  if n > 0 && (s[0] == 45 || s[0] == 43) { at = 1; }
+  if n > 0 && (s[0] == 45 || s[0] == 43) {
+    at = 1;
+  }
   if at >= n {
     return Result.Err("malformed // exit: '" + s + "' — want [+-]?digits in i32 range");
   }
@@ -418,43 +505,59 @@ fn pin_i32(s: string) -> Result[i32, string] {
     }
     at = at + 1;
   }
-  if s[0] == 45 { v = -v; }
+  if s[0] == 45 {
+    v = -v;
+  }
   if v > 2147483647 || v < -2147483648 {
     return Result.Err("malformed // exit: '" + s + "' — want [+-]?digits in i32 range");
   }
   return Result.Ok(v as i32);
 }
 fn starts_with(s: string, pre: string) -> bool {
-  if len(s) as i32 < len(pre) as i32 { return false; }
+  if len(s) as i32 < len(pre) as i32 {
+    return false;
+  }
   let mut i = 0;
   while i < len(pre) as i32 {
-    if s[i] != pre[i] { return false; }
+    if s[i] != pre[i] {
+      return false;
+    }
     i = i + 1;
   }
   return true;
 }
 fn ends_with_str(s: string, suf: string) -> bool {
   let n = len(suf) as i32;
-  if len(s) as i32 < n { return false; }
+  if len(s) as i32 < n {
+    return false;
+  }
   let mut i = 0;
   while i < n {
-    if s[len(s) as i32 - n + i] != suf[i] { return false; }
+    if s[len(s) as i32 - n + i] != suf[i] {
+      return false;
+    }
     i = i + 1;
   }
   return true;
 }
 fn drop(s: string, n: i32) -> string {
-  if n >= len(s) as i32 { return ""; }
+  if n >= len(s) as i32 {
+    return "";
+  }
   return s[n..len(s) as i32];
 }
 fn take(s: string, off: i32, n: i32) -> string {
-  if off < 0 || off + n > len(s) as i32 { return ""; }
+  if off < 0 || off + n > len(s) as i32 {
+    return "";
+  }
   return s[off..off + n];
 }
 fn find_ch(s: string, c: u8) -> i32 {
   let mut i = 0;
   while i < len(s) as i32 {
-    if s[i] == c { return i; }
+    if s[i] == c {
+      return i;
+    }
     i = i + 1;
   }
   return -1;
@@ -475,7 +578,9 @@ pub fn test_paths(paths: []string, filter: string) -> i32 {
         eprintf("rho test: no tests matched\n");
         return 1;
       }
-      if r.passed != r.total { return 1; }
+      if r.passed != r.total {
+        return 1;
+      }
       return 0;
     },
   }

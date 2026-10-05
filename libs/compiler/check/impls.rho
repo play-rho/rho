@@ -44,11 +44,19 @@ pub struct ImplSym {
 }
 pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
   match t {
-    Ty.Slice(els) => { return true; },
-    Ty.Fn(ps, rs) => { return true; },
-    Ty.Weak(els) => { return false; },
+    Ty.Slice(els) => {
+      return true;
+    },
+    Ty.Fn(ps, rs) => {
+      return true;
+    },
+    Ty.Weak(els) => {
+      return false;
+    },
     Ty.App(name, args) => {
-      if name == "Result" { return true; }
+      if name == "Result" {
+        return true;
+      }
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.StructDecl {
@@ -85,10 +93,14 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
           }
           return false;
         },
-        Option.None => { return false; },
+        Option.None => {
+          return false;
+        },
       }
     },
-    _ => { return false; },
+    _ => {
+      return false;
+    },
   }
 }
 // `word` is "slot" (struct fields) or "payload" (enum args)
@@ -101,15 +113,21 @@ pub fn lookup_type_admission(ck: Ck, name: string) -> Option[TypeSym] {
   match syms_of(ck, ck.cur_mod) {
     Option.Some(ms) => {
       match ms.types.get(name) {
-        Option.Some(t) => { return Option.Some(t); },
-        Option.None => {  },
+        Option.Some(t) => {
+          return Option.Some(t);
+        },
+        Option.None => {},
       }
     },
-    Option.None => {  },
+    Option.None => {},
   }
   match ck.pre.types.get(name) {
-    Option.Some(t) => { return Option.Some(t); },
-    Option.None => { return Option.None; },
+    Option.Some(t) => {
+      return Option.Some(t);
+    },
+    Option.None => {
+      return Option.None;
+    },
   }
 }
 pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
@@ -122,15 +140,21 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
             while i < ts.decl.fields.len() {
               let f = ts.decl.fields.get(i).get();
               match f.ty {
-                Ty.Slice(els) => { return Result.Err("the " + word + " '" + f.name + "' is a never-comparable " + word); },
-                Ty.Fn(ps, rs) => { return Result.Err("the " + word + " '" + f.name + "' is a never-comparable " + word); },
+                Ty.Slice(els) => {
+                  return Result.Err("the " + word + " '" + f.name + "' is a never-comparable " + word);
+                },
+                Ty.Fn(ps, rs) => {
+                  return Result.Err("the " + word + " '" + f.name + "' is a never-comparable " + word);
+                },
                 Ty.App(n2, a2) => {
                   match default_eq_ok(ck, f.ty, word) {
-                    Result.Ok(v) => {  },
-                    Result.Err(e2) => { return Result.Err(e2); },
+                    Result.Ok(v) => {},
+                    Result.Err(e2) => {
+                      return Result.Err(e2);
+                    },
                   }
                 },
-                _ => {  },
+                _ => {},
               }
               i = i + 1;
             }
@@ -144,9 +168,13 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
             let mut i = 0;
             while i < len(args) as i32 {
               match args[i] {
-                Ty.Slice(els) => { return Result.Err("never-comparable payload"); },
-                Ty.Fn(ps, rs) => { return Result.Err("never-comparable payload"); },
-                _ => {  },
+                Ty.Slice(els) => {
+                  return Result.Err("never-comparable payload");
+                },
+                Ty.Fn(ps, rs) => {
+                  return Result.Err("never-comparable payload");
+                },
+                _ => {},
               }
               i = i + 1;
             }
@@ -156,18 +184,26 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
               let mut pi = 0;
               while pi < v.tuple_tys.len() {
                 match v.tuple_tys.get(pi).get() {
-                  Ty.Slice(els) => { return Result.Err("'" + name + "' has a " + "never-comparable slot (variant '" + v.name + "'); impl Eq in its home module to compare"); },
-                  Ty.Fn(ps, rs) => { return Result.Err("'" + name + "' has a " + "never-comparable slot (variant '" + v.name + "'); impl Eq in its home module to compare"); },
-                  _ => {  },
+                  Ty.Slice(els) => {
+                    return Result.Err("'" + name + "' has a " + "never-comparable slot (variant '" + v.name + "'); impl Eq in its home module to compare");
+                  },
+                  Ty.Fn(ps, rs) => {
+                    return Result.Err("'" + name + "' has a " + "never-comparable slot (variant '" + v.name + "'); impl Eq in its home module to compare");
+                  },
+                  _ => {},
                 }
                 pi = pi + 1;
               }
               let mut fi2 = 0;
               while fi2 < v.fields.len() {
                 match v.fields.get(fi2).get().ty {
-                  Ty.Slice(els) => { return Result.Err("'" + name + "' has a " + "never-comparable slot (variant '" + v.name + "'); impl Eq in its home module to compare"); },
-                  Ty.Fn(ps, rs) => { return Result.Err("'" + name + "' has a " + "never-comparable slot (variant '" + v.name + "'); impl Eq in its home module to compare"); },
-                  _ => {  },
+                  Ty.Slice(els) => {
+                    return Result.Err("'" + name + "' has a " + "never-comparable slot (variant '" + v.name + "'); impl Eq in its home module to compare");
+                  },
+                  Ty.Fn(ps, rs) => {
+                    return Result.Err("'" + name + "' has a " + "never-comparable slot (variant '" + v.name + "'); impl Eq in its home module to compare");
+                  },
+                  _ => {},
                 }
                 fi2 = fi2 + 1;
               }
@@ -177,24 +213,38 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
           }
           return Result.Ok(true);
         },
-        Option.None => { return Result.Ok(true); },
+        Option.None => {
+          return Result.Ok(true);
+        },
       }
     },
-    _ => { return Result.Ok(true); },
+    _ => {
+      return Result.Ok(true);
+    },
   }
 }
 pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
   match t {
-    Ty.Slice(els) => { return Result.Err("slices are never hashable"); },
-    Ty.Fn(ps, rs) => { return Result.Err("fn types are never hashable"); },
-    Ty.Weak(els) => { return Result.Err("weak views are never hashable"); },
+    Ty.Slice(els) => {
+      return Result.Err("slices are never hashable");
+    },
+    Ty.Fn(ps, rs) => {
+      return Result.Err("fn types are never hashable");
+    },
+    Ty.Weak(els) => {
+      return Result.Err("weak views are never hashable");
+    },
     Ty.App(name, args) => {
       let mut i = 0;
       while i < len(args) as i32 {
         match args[i] {
-          Ty.Slice(els) => { return Result.Err("never-hashable payload"); },
-          Ty.Fn(ps, rs) => { return Result.Err("never-hashable payload"); },
-          _ => {  },
+          Ty.Slice(els) => {
+            return Result.Err("never-hashable payload");
+          },
+          Ty.Fn(ps, rs) => {
+            return Result.Err("never-hashable payload");
+          },
+          _ => {},
         }
         i = i + 1;
       }
@@ -205,9 +255,13 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
             while fi < ts.decl.fields.len() {
               let f = ts.decl.fields.get(fi).get();
               match f.ty {
-                Ty.Slice(els) => { return Result.Err("never-hashable slot"); },
-                Ty.Fn(ps, rs) => { return Result.Err("never-hashable slot"); },
-                _ => {  },
+                Ty.Slice(els) => {
+                  return Result.Err("never-hashable slot");
+                },
+                Ty.Fn(ps, rs) => {
+                  return Result.Err("never-hashable slot");
+                },
+                _ => {},
               }
               fi = fi + 1;
             }
@@ -221,18 +275,26 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
               let mut pi = 0;
               while pi < v.tuple_tys.len() {
                 match v.tuple_tys.get(pi).get() {
-                  Ty.Slice(els) => { return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash"); },
-                  Ty.Fn(ps, rs) => { return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash"); },
-                  _ => {  },
+                  Ty.Slice(els) => {
+                    return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
+                  },
+                  Ty.Fn(ps, rs) => {
+                    return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
+                  },
+                  _ => {},
                 }
                 pi = pi + 1;
               }
               let mut fi2 = 0;
               while fi2 < v.fields.len() {
                 match v.fields.get(fi2).get().ty {
-                  Ty.Slice(els) => { return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash"); },
-                  Ty.Fn(ps, rs) => { return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash"); },
-                  _ => {  },
+                  Ty.Slice(els) => {
+                    return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
+                  },
+                  Ty.Fn(ps, rs) => {
+                    return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
+                  },
+                  _ => {},
                 }
                 fi2 = fi2 + 1;
               }
@@ -240,11 +302,13 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
             }
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
       return Result.Ok(true);
     },
-    _ => { return Result.Ok(true); },
+    _ => {
+      return Result.Ok(true);
+    },
   }
 }
 // the ? channel law (§12): '?' propagates out of a fn returning
@@ -262,13 +326,13 @@ pub fn q_channel_ok(mut ck: Ck, chan: string, op: Ty) -> bool {
                 return false;
               }
             },
-            _ => {  },
+            _ => {},
           }
         }
         return true;
       }
     },
-    _ => {  },
+    _ => {},
   }
   bail(mut ck, "'?' on " + chan + " propagates out of a function returning " + "the same channel");
   return false;
@@ -328,8 +392,12 @@ pub fn closure_has_mod(m: Module, of: Module) -> bool {
 // operator traits; aggregates need a visible impl)
 pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
   match t {
-    Ty.App(name, args) => { return has_visible_impl(ck, m, trait_name, name); },
-    _ => { return true; },
+    Ty.App(name, args) => {
+      return has_visible_impl(ck, m, trait_name, name);
+    },
+    _ => {
+      return true;
+    },
   }
 }
 // scalars/strings/bools: the operator traits are builtin
@@ -349,14 +417,16 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
           let mut j = 0;
           while j < im.methods.len() {
             let f = im.methods.get(j).get();
-            if f.name == mname { return Option.Some(im); }
+            if f.name == mname {
+              return Option.Some(im);
+            }
             j = j + 1;
           }
         }
         i = i + 1;
       }
     },
-    _ => {  },
+    _ => {},
   }
   return Option.None;
 }
@@ -402,8 +472,10 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
         return false;
       }
       match impl_show_to_str(ck, ck.cur_mod, t) {
-        Option.Some(f) => { return true; },
-        Option.None => {  },
+        Option.Some(f) => {
+          return true;
+        },
+        Option.None => {},
       }
       bail(mut ck, "'" + name + "' is not printable (no visible Show impl)");
       return false;
@@ -426,7 +498,9 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
       bail(mut ck, "'" + n + "' is not printable ([" + n + ": Show, ...] licenses printing)");
       return false;
     },
-    _ => { return false; },
+    _ => {
+      return false;
+    },
   }
   return false;
 }

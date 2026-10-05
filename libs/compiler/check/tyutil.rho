@@ -20,25 +20,53 @@ pub fn ty_is_float(t: Ty) -> bool {
 pub fn int_fits(t: Ty, v: u64, negated: bool) -> bool {
   if negated {
     // the MIN envelope: the negated literal fits one power up
-    if same(t, Ty.I8) { return v <= 128; }
-    if same(t, Ty.I16) { return v <= 32768; }
-    if same(t, Ty.I32) { return v <= 2147483648; }
-    if same(t, Ty.I64) { return v <= 9223372036854775808; }
+    if same(t, Ty.I8) {
+      return v <= 128;
+    }
+    if same(t, Ty.I16) {
+      return v <= 32768;
+    }
+    if same(t, Ty.I32) {
+      return v <= 2147483648;
+    }
+    if same(t, Ty.I64) {
+      return v <= 9223372036854775808;
+    }
     return false;
   }
-  if same(t, Ty.I8) { return v <= 127; }
-  if same(t, Ty.I16) { return v <= 32767; }
-  if same(t, Ty.I32) { return v <= 2147483647; }
-  if same(t, Ty.I64) { return true; }
-  if same(t, Ty.U8) { return v <= 255; }
-  if same(t, Ty.U16) { return v <= 65535; }
-  if same(t, Ty.U32) { return v <= 4294967295; }
-  if same(t, Ty.U64) { return true; }
-  if same(t, Ty.Usize) { return true; }
+  if same(t, Ty.I8) {
+    return v <= 127;
+  }
+  if same(t, Ty.I16) {
+    return v <= 32767;
+  }
+  if same(t, Ty.I32) {
+    return v <= 2147483647;
+  }
+  if same(t, Ty.I64) {
+    return true;
+  }
+  if same(t, Ty.U8) {
+    return v <= 255;
+  }
+  if same(t, Ty.U16) {
+    return v <= 65535;
+  }
+  if same(t, Ty.U32) {
+    return v <= 4294967295;
+  }
+  if same(t, Ty.U64) {
+    return true;
+  }
+  if same(t, Ty.Usize) {
+    return true;
+  }
   return false;
 }
 pub fn float_fits(t: Ty, v: f64) -> bool {
-  if same(t, Ty.F64) { return true; }
+  if same(t, Ty.F64) {
+    return true;
+  }
   if same(t, Ty.F32) {
     return v == 0.0 || v >= -3.4028234663852886e38 && v <= 3.4028234663852886e38;
   }
@@ -52,15 +80,33 @@ pub fn ty_is_err(t: Ty) -> bool {
 // enums whose first variant is not zero-safe must be initialized
 pub fn ty_zero_safe(t: Ty) -> bool {
   match t {
-    Ty.Unit => { return true; },
-    Ty.Err => { return true; },
-    Ty.Bool => { return true; },
-    Ty.Str => { return false; },
-    Ty.Slice(els) => { return false; },
-    Ty.Weak(els) => { return false; },
-    Ty.Fn(ps, rs) => { return false; },
-    Ty.App(name, args) => { return false; },
-    _ => { return true; },
+    Ty.Unit => {
+      return true;
+    },
+    Ty.Err => {
+      return true;
+    },
+    Ty.Bool => {
+      return true;
+    },
+    Ty.Str => {
+      return false;
+    },
+    Ty.Slice(els) => {
+      return false;
+    },
+    Ty.Weak(els) => {
+      return false;
+    },
+    Ty.Fn(ps, rs) => {
+      return false;
+    },
+    Ty.App(name, args) => {
+      return false;
+    },
+    _ => {
+      return true;
+    },
   }
 }
 pub fn is_comparison(op: string) -> bool {
@@ -69,10 +115,14 @@ pub fn is_comparison(op: string) -> bool {
 // ---- generics (H1.20 — monomorphization) ----------------------------------------------
 // do two type-argument lists agree slotwise?
 pub fn targs_same(a: []Ty, b: []Ty) -> bool {
-  if len(a) != len(b) { return false; }
+  if len(a) != len(b) {
+    return false;
+  }
   let mut i = 0;
   while i < len(a) as i32 {
-    if !same(a[i], b[i]) { return false; }
+    if !same(a[i], b[i]) {
+      return false;
+    }
     i = i + 1;
   }
   return true;
@@ -83,7 +133,9 @@ pub fn targs_key(args: []Ty) -> string {
   let mut s = "";
   let mut i = 0;
   while i < len(args) as i32 {
-    if i > 0 { s = s + ","; }
+    if i > 0 {
+      s = s + ",";
+    }
     s = s + render(args[i]);
     i = i + 1;
   }
@@ -111,15 +163,25 @@ pub fn wrap_i64(v: i64, t: Ty) -> i64 {
   return v;
 }
 pub fn wrap_u64(v: u64, t: Ty) -> u64 {
-  if same(t, Ty.U8) { return v % 256; }
-  if same(t, Ty.U16) { return v % 65536; }
-  if same(t, Ty.U32) { return v % 4294967296; }
+  if same(t, Ty.U8) {
+    return v % 256;
+  }
+  if same(t, Ty.U16) {
+    return v % 65536;
+  }
+  if same(t, Ty.U32) {
+    return v % 4294967296;
+  }
   return v;
 }
 pub fn want_ty(w: Option[Ty]) -> Ty {
   match w {
-    Option.Some(t) => { return t; },
-    Option.None => { return Ty.I64; },
+    Option.Some(t) => {
+      return t;
+    },
+    Option.None => {
+      return Ty.I64;
+    },
   }
 }
 // a substitution table over every type position: variables by
@@ -132,7 +194,9 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       let mut i = 0;
       while i < names.len() {
         if names.get(i).get() == n {
-          if i < len(tys) as i32 { return tys[i]; }
+          if i < len(tys) as i32 {
+            return tys[i];
+          }
           return t;
         }
         i = i + 1;
@@ -143,7 +207,9 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       let mut i = 0;
       while i < names.len() {
         if names.get(i).get() == "Self" {
-          if i < len(tys) as i32 { return tys[i]; }
+          if i < len(tys) as i32 {
+            return tys[i];
+          }
         }
         i = i + 1;
       }
@@ -159,7 +225,9 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
         let mut i = 0;
         while i < names.len() {
           if names.get(i).get() == name {
-            if i < len(tys) as i32 { return tys[i]; }
+            if i < len(tys) as i32 {
+              return tys[i];
+            }
             return t;
           }
           i = i + 1;
@@ -201,7 +269,9 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       }
       return Ty.Fn(pos, outs);
     },
-    _ => { return t; },
+    _ => {
+      return t;
+    },
   }
   return t;
 }
@@ -209,7 +279,9 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
 // receiver instance, the rest of the tree rebuilds around it
 pub fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {
   match t {
-    Ty.SelfT => { return self_ty; },
+    Ty.SelfT => {
+      return self_ty;
+    },
     Ty.Slice(els) => {
       if len(els) > 0 {
         return Ty.Slice(make([]Ty, 1, ty_self_subst(els[0], self_ty)));
@@ -246,31 +318,49 @@ pub fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {
       }
       return Ty.Fn(pos, ros);
     },
-    _ => { return t; },
+    _ => {
+      return t;
+    },
   }
 }
 pub fn pt_is_var(t: Ty) -> bool {
   match t {
-    Ty.Var(n) => { return true; },
-    _ => { return false; },
+    Ty.Var(n) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
 }
 pub fn var_name(t: Ty) -> string {
   match t {
-    Ty.Var(n) => { return n; },
-    _ => { return ""; },
+    Ty.Var(n) => {
+      return n;
+    },
+    _ => {
+      return "";
+    },
   }
 }
 pub fn fn_ret_of_subst(f: Node, names: Vec[string], tys: Vec[Ty]) -> Ty {
   match f.ret {
-    Option.Some(r) => { return ty_gsub(ty_gparamize(r, names), names, tys.items()); },
-    Option.None => { return Ty.Unit; },
+    Option.Some(r) => {
+      return ty_gsub(ty_gparamize(r, names), names, tys.items());
+    },
+    Option.None => {
+      return Ty.Unit;
+    },
   }
 }
 pub fn fn_ret_of(f: Node) -> Ty {
   match f.ret {
-    Option.Some(r) => { return r; },
-    Option.None => { return Ty.Unit; },
+    Option.Some(r) => {
+      return r;
+    },
+    Option.None => {
+      return Ty.Unit;
+    },
   }
 }
 // the mut view law (§14): stores go through handles (struct
@@ -278,11 +368,19 @@ pub fn fn_ret_of(f: Node) -> Ty {
 // rooted at a LOCAL needs that binding declared mut
 pub fn is_handle(t: Ty) -> bool {
   match t {
-    Ty.Str => { return true; },
-    Ty.Slice(els) => { return true; },
-    Ty.App(name, args) => { return true; },
+    Ty.Str => {
+      return true;
+    },
+    Ty.Slice(els) => {
+      return true;
+    },
+    Ty.App(name, args) => {
+      return true;
+    },
     // enums are borrows, not handles
-    _ => { return false; },
+    _ => {
+      return false;
+    },
   }
 }
 // a generic fn's own variables type as Var in its annotations
@@ -332,6 +430,8 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
       }
       return Ty.Fn(pos, outs);
     },
-    _ => { return t; },
+    _ => {
+      return t;
+    },
   }
 }

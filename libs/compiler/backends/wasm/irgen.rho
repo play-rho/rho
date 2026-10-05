@@ -161,7 +161,7 @@ fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
               }
             }
           },
-          _ => {  },
+          _ => {},
         }
         ii = ii + 1;
       }
@@ -171,7 +171,6 @@ fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
   }
   return out;
 }
-
 fn push_b(mut v: []u8, b: u8) -> []u8 {
   let n = len(v) as i32;
   let mut grown = make([]u8, n + 1, 0);
@@ -183,21 +182,24 @@ fn push_b(mut v: []u8, b: u8) -> []u8 {
   grown[n] = b;
   return grown;
 }
-
 pub struct ExtImp {
   module: string,
   field: string,
   params: Vec[ValT],
   results: Vec[ValT],
 }
-
 fn rune_lane(r: u8) -> ValT {
-  if r == 108 { return I64; }
-  if r == 102 { return F32; }
-  if r == 100 { return F64; }
+  if r == 108 {
+    return I64;
+  }
+  if r == 102 {
+    return F32;
+  }
+  if r == 100 {
+    return F64;
+  }
   return I32;
 }
-
 // parse "ext:<mod>:<name>:<params>><ret>" into an import shape
 fn ext_import_of(key: string) -> Result[ExtImp, string] {
   // walk: 'e' 'x' 't' ':' mod ':' name ':' params '>' ret
@@ -237,7 +239,6 @@ fn ext_import_of(key: string) -> Result[ExtImp, string] {
   }
   return Result.Ok(ExtImp { module: mod_s, field: nm, params: ps, results: rs });
 }
-
 fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: Vec[TestExport]) -> Result[WModule, string] {
   let nwalkers = ls.walkers.len() as i32;
   let mut m = model.wmod_new();
@@ -246,7 +247,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   let mut ei = 0;
   while ei < exts.len() {
     match ext_import_of(exts.get(ei).get()) {
-      Result.Err(msg) => { return Result.Err(msg); },
+      Result.Err(msg) => {
+        return Result.Err(msg);
+      },
       Result.Ok(xi) => {
         m.types.push(WType { params: xi.params, results: xi.results });
         m.imports.push(WImport { module: xi.module, field: xi.field, tyidx: m.types.len() - 1 });
@@ -375,7 +378,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
                 }
                 si = si + 1;
               }
-              if !seen { fnrefs.push(nm); }
+              if !seen {
+                fnrefs.push(nm);
+              }
             },
             IrOp.CloRef(nm2, bv2) => {
               let bx = bv2;
@@ -387,9 +392,11 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
                 }
                 sj = sj + 1;
               }
-              if !seen2 { fnrefs.push(nm2); }
+              if !seen2 {
+                fnrefs.push(nm2);
+              }
             },
-            _ => {  },
+            _ => {},
           }
           ii0 = ii0 + 1;
         }
@@ -402,7 +409,10 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     // the fn-value region starts after the walker region when one
     // exists (table_min set above), else at slot 0 (table_min is
     // still -1 = "no table yet" — the region itself declares it)
-    let base_slot = match g.m.elems.len() > 0 { true => g.m.table_min, false => 0, };
+    let base_slot = match g.m.elems.len() > 0 {
+      true => g.m.table_min,
+      false => 0,
+    };
     let mut si = 0;
     while si < fnrefs.len() {
       g.fnslots.put(fnrefs.get(si).get(), base_slot + si as i32);
@@ -464,8 +474,10 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let f = funcs.get(fi).get();
     let body = gen_one(mut g, f);
     match g.err != "" {
-      true => { return Result.Err(g.err); },
-      false => {  },
+      true => {
+        return Result.Err(g.err);
+      },
+      false => {},
     }
     let idx = g.m.imports.len() + g.m.funcs.len();
     g.m.funcs.push(body);
@@ -488,8 +500,12 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
             // a closure body already IS the call convention
             // (param 0 is the box): the table seats it directly
             match g.fidx.get(tf.name) {
-              Option.Some(tidx) => { seg2.push(tidx); },
-              Option.None => { return Result.Err("irgen: closure '" + tf.name + "' unregistered"); },
+              Option.Some(tidx) => {
+                seg2.push(tidx);
+              },
+              Option.None => {
+                return Result.Err("irgen: closure '" + tf.name + "' unregistered");
+              },
             }
           } else {
             let tr = gen_fnref_tramp(mut g, tf);
@@ -498,7 +514,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
             seg2.push(widx);
           }
         },
-        Option.None => { return Result.Err("irgen: fn-value target '" + fnrefs.get(ti).get() + "' was not lowered"); },
+        Option.None => {
+          return Result.Err("irgen: fn-value target '" + fnrefs.get(ti).get() + "' was not lowered");
+        },
       }
       ti = ti + 1;
     }
@@ -516,7 +534,10 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   while mi < funcs.len() {
     let f = funcs.get(mi).get();
     if ends_with(f.name, ".main") {
-      let idx2 = match g.fidx.get(f.name) { Option.Some(i) => i, Option.None => -1, };
+      let idx2 = match g.fidx.get(f.name) {
+        Option.Some(i) => i,
+        Option.None => -1,
+      };
       let e = WExport { kind: ExpKind.Func, name: "main", idx: idx2 };
       g.m.exports.push(e);
       main_idx2 = idx2;
@@ -524,7 +545,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       // _start feeds proc_exit an i32: a value-returning main must
       // ride the i32 lane (boot's "emit: main returns a non-i32")
       if !f.ret_void {
-        if lane_of(f.ret) != ValT.I32 { main_bad = true; }
+        if lane_of(f.ret) != ValT.I32 {
+          main_bad = true;
+        }
       }
     }
     mi = mi + 1;
@@ -541,7 +564,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let mut sc = Vec[WInstr] { buf: [], n: 0 };
     if main_idx2 >= 0 {
       sc.push(instr(WOp.Call, main_idx2 as u64));
-      if main_void { sc.push(instr(WOp.I32Const, 0)); }
+      if main_void {
+        sc.push(instr(WOp.I32Const, 0));
+      }
     } else {
       sc.push(instr(WOp.I32Const, 0));
     }
@@ -563,8 +588,12 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   while ti < tests.len() {
     let te = tests.get(ti).get();
     match g.fidx.get(te.ir_name) {
-      Option.Some(i) => { g.m.exports.push(WExport { kind: ExpKind.Func, name: te.export, idx: i }); },
-      Option.None => { return Result.Err("irgen: test wrapper '" + te.ir_name + "' was not lowered"); },
+      Option.Some(i) => {
+        g.m.exports.push(WExport { kind: ExpKind.Func, name: te.export, idx: i });
+      },
+      Option.None => {
+        return Result.Err("irgen: test wrapper '" + te.ir_name + "' was not lowered");
+      },
     }
     ti = ti + 1;
   }
@@ -649,8 +678,12 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
     }
   }
   match g.fidx.get(target.name) {
-    Option.Some(idx) => { code.push(instr(WOp.Call, idx as u64)); },
-    Option.None => { g.err = "irgen: fn-value target '" + target.name + "' unregistered"; },
+    Option.Some(idx) => {
+      code.push(instr(WOp.Call, idx as u64));
+    },
+    Option.None => {
+      g.err = "irgen: fn-value target '" + target.name + "' unregistered";
+    },
   }
   code.push(instr(WOp.End, 0));
   g.m.types.push(WType { params: ps, results: rs });
@@ -710,7 +743,7 @@ fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
         code.push(instr(WOp.I32Load, 0));
         code.push(instr(WOp.Call, g.ids.release as u64));
       },
-      _ => {  },
+      _ => {},
     }
     fi = fi + 1;
   }
@@ -729,8 +762,22 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
   // k.srelease — boot's k.walk.slicebuf law; a 4-byte k.release
   // walk decrements the strings' first data words and feeds the
   // len lanes to the table as ids
-  let pair = match el { Ty.Str => { true }, Ty.Slice(_) => { true }, _ => { false }, };
-  let shift = if pair { 3 } else { 2 };
+  let pair = match el {
+    Ty.Str => {
+      true
+    },
+    Ty.Slice(_) => {
+      true
+    },
+    _ => {
+      false
+    },
+  };
+  let shift = if pair {
+    3
+  } else {
+    2
+  };
   // n = mem[block+16] >> shift
   code.push(instr(WOp.LocalGet, 0));
   code.push(instr(WOp.I32Const, 16));

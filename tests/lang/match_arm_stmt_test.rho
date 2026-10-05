@@ -17,27 +17,28 @@ fn pick(x: i32) -> i32 {
 }
 fn main() -> i32 {
   printf("r={}\n", pick(1));
-
   // continue arms skip; the valueless arm unifies with nothing
   let mut c = 0;
   for i in 0..3 {
     match i {
       0 => continue,
-      _ => { c += 1; },
+      _ => {
+        c += 1;
+      },
     }
   }
   printf("c={}\n", c);
-
   // break arms end the loop
   let mut b = 0;
   for i in 0..5 {
     match i {
       2 => break,
-      _ => { b += i; },
+      _ => {
+        b += i;
+      },
     }
   }
   printf("b={}\n", b);
-
   // a return arm inside an expression-position match diverges
   let mut mixed = 0;
   for i in 0..3 {
@@ -47,7 +48,6 @@ fn main() -> i32 {
     };
   }
   printf("mixed={}\n", mixed);
-
   // defer arms run at scope exit (all arms unit)
   let mut d = 0;
   match 1 {

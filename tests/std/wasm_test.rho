@@ -21,7 +21,9 @@ use std.wasm.Import;
 use std.wasm.Module;
 use std.wasm.NameEnt;
 fn nib(c: u8) -> u8 {
-  if c >= 48 && c <= 57 { return c - 48; }
+  if c >= 48 && c <= 57 {
+    return c - 48;
+  }
   return c - 97 + 10;
 }
 fn from_hex(s: string) -> Vec[u8] {
@@ -67,15 +69,23 @@ fn check_read() -> bool {
   let b = rd2.sleb();
   match a {
     Result.Ok(v) => {
-      if v != 624485 { return false; }
+      if v != 624485 {
+        return false;
+      }
     },
-    Result.Err(e) => { return false; },
+    Result.Err(e) => {
+      return false;
+    },
   }
   match b {
     Result.Ok(v) => {
-      if v != -9223372036854775808 { return false; }
+      if v != -9223372036854775808 {
+        return false;
+      }
     },
-    Result.Err(e) => { return false; },
+    Result.Err(e) => {
+      return false;
+    },
   }
   return true;
 }
@@ -195,16 +205,22 @@ fn check_self() -> bool {
       let twice = back.encode();
       return once == twice;
     },
-    Result.Err(e) => { return false; },
+    Result.Err(e) => {
+      return false;
+    },
   }
 }
 fn check_boot() -> bool {
   match io.read_file("tests/std/wasm_boot.hex") {
-    Result.Err(e) => { return false; },
+    Result.Err(e) => {
+      return false;
+    },
     Result.Ok(hex) => {
       let bytes = from_hex(hex);
       match wasm.decode(bytes.items()) {
-        Result.Err(e) => { return false; },
+        Result.Err(e) => {
+          return false;
+        },
         Result.Ok(m) => {
           let again = m.encode();
           let ok = again == bytes;
@@ -221,33 +237,45 @@ fn check_boot() -> bool {
 fn check_refuse() -> bool {
   // bad magic
   match wasm.decode(from_hex("0061736e01000000").items()) {
-    Result.Ok(m) => { return false; },
-    Result.Err(e) => {  },
+    Result.Ok(m) => {
+      return false;
+    },
+    Result.Err(e) => {},
   }
   // truncated past the header
   match wasm.decode(from_hex("0061736d0100").items()) {
-    Result.Ok(m) => { return false; },
-    Result.Err(e) => {  },
+    Result.Ok(m) => {
+      return false;
+    },
+    Result.Err(e) => {},
   }
   // duplicate type sections
   match wasm.decode(from_hex("0061736d01000000010401600000010401600000").items()) {
-    Result.Ok(m) => { return false; },
-    Result.Err(e) => {  },
+    Result.Ok(m) => {
+      return false;
+    },
+    Result.Err(e) => {},
   }
   // a non-func import
   match wasm.decode(from_hex("0061736d0100000002060101610162 01").items()) {
-    Result.Ok(m) => { return false; },
-    Result.Err(e) => {  },
+    Result.Ok(m) => {
+      return false;
+    },
+    Result.Err(e) => {},
   }
   // the start section
   match wasm.decode(from_hex("0061736d01000000080100").items()) {
-    Result.Ok(m) => { return false; },
-    Result.Err(e) => {  },
+    Result.Ok(m) => {
+      return false;
+    },
+    Result.Err(e) => {},
   }
   // trailing bytes inside a section
   match wasm.decode(from_hex("0061736d0100000001050160000000").items()) {
-    Result.Ok(m) => { return false; },
-    Result.Err(e) => {  },
+    Result.Ok(m) => {
+      return false;
+    },
+    Result.Err(e) => {},
   }
   return true;
 }
@@ -257,6 +285,8 @@ fn main() -> i32 {
   printf("self={}\n", check_self());
   let boot = check_boot();
   printf("refuse={}\n", check_refuse());
-  if !boot { return 1; }
+  if !boot {
+    return 1;
+  }
   return 0;
 }

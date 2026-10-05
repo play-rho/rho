@@ -89,6 +89,24 @@ static void bare_dash_is_a_path(void) {
     t_eq_i64(RUN("run", "-"), 2);
 }
 
+// W.R10 tail: --import-memory / --import-module CLI laws
+static void import_memory_flags(void) {
+    // build-only, like the other R10 flags
+    t_eq_i64(RUN("run", "f.rho", "--import-memory"), 2);
+    T_CHECK(strstr(cap, "'--import-memory' is a build flag") != NULL);
+    t_eq_i64(RUN("check", "f.rho", "--import-module", "env"), 2);
+    T_CHECK(strstr(cap, "'--import-module' is a build flag") != NULL);
+    // a value is required and non-empty
+    t_eq_i64(RUN("build", "f.rho", "-o", "o.wasm", "--import-module"), 2);
+    T_CHECK(strstr(cap, "expects a name") != NULL);
+    t_eq_i64(RUN("build", "f.rho", "-o", "o.wasm", "--import-module", ""), 2);
+    T_CHECK(strstr(cap, "non-empty name") != NULL);
+    // the module flag names the imported memory — alone it names
+    // nothing, and the pairing is refused rather than silently inert
+    t_eq_i64(RUN("build", "f.rho", "-o", "o.wasm", "--import-module", "env"), 2);
+    T_CHECK(strstr(cap, "rides with --import-memory") != NULL);
+}
+
 static Test tests[] = {
     { "no_args", no_args },
     { "unknown_verb", unknown_verb },
@@ -101,6 +119,7 @@ static Test tests[] = {
     { "verbs_refuse_honestly", verbs_refuse_honestly },
     { "build_flags_are_build_only", build_flags_are_build_only },
     { "bare_dash_is_a_path", bare_dash_is_a_path },
+    { "import_memory_flags", import_memory_flags },
     { 0, 0 },
 };
 

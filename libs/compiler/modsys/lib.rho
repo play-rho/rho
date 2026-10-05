@@ -71,8 +71,12 @@ pub fn path_join(a: string, b: string) -> string {
 }
 fn readable(p: string) -> bool {
   match io.read_file(p) {
-    Result.Ok(t) => { return true; },
-    Result.Err(e) => { return false; },
+    Result.Ok(t) => {
+      return true;
+    },
+    Result.Err(e) => {
+      return false;
+    },
   }
 }
 // dir of a path — no trailing slash, "." for bare names
@@ -81,7 +85,9 @@ pub fn dir_of(p: string) -> string {
   let mut i = n - 1;
   while i >= 0 {
     if p[i] == 47 {
-      if i == 0 { return "/"; }
+      if i == 0 {
+        return "/";
+      }
       return p[0..i];
     }
     i = i - 1;
@@ -100,19 +106,27 @@ fn stem_of(p: string) -> string {
   let n = len(base) as i32;
   let mut i = n - 1;
   while i > 0 {
-    if base[i] == 46 { return base[0..i]; }
+    if base[i] == 46 {
+      return base[0..i];
+    }
     i = i - 1;
   }
   return base;
 }
 // is `path` inside package directory `pkg` (or the facade itself)?
 fn path_in_package(path: string, pkg: string) -> bool {
-  if pkg == "" { return false; }
-  if len(path) < len(pkg) { return false; }
+  if pkg == "" {
+    return false;
+  }
+  if len(path) < len(pkg) {
+    return false;
+  }
   let n = len(pkg) as i32;
   let mut i = 0;
   while i < n {
-    if path[i] != pkg[i] { return false; }
+    if path[i] != pkg[i] {
+      return false;
+    }
     i = i + 1;
   }
   return len(path) == len(pkg) || path[n] == 47;
@@ -123,9 +137,13 @@ fn find_pkg_dir(dir: string) -> string {
   let mut d = dir;
   let mut i = 0;
   while i < 128 {
-    if readable(path_join(d, "lib.rho")) { return d; }
+    if readable(path_join(d, "lib.rho")) {
+      return d;
+    }
     let up = dir_of(d);
-    if up == d { return ""; }
+    if up == d {
+      return "";
+    }
     d = up;
     i = i + 1;
   }
@@ -189,7 +207,12 @@ fn mod_new(mut g: Graph, path: string, is_root: bool) -> Module {
 }
 // read + normalize + parse + register the module's own items
 fn load_file_into(mut m: Module) -> Result[bool, string] {
-  let raw = match io.read_file(m.path) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err("cannot read module '" + m.path + "'"); }, };
+  let raw = match io.read_file(m.path) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      return Result.Err("cannot read module '" + m.path + "'");
+    },
+  };
   let n = len(raw) as i32;
   let mut i = 0;
   while i < n {
@@ -198,8 +221,18 @@ fn load_file_into(mut m: Module) -> Result[bool, string] {
     }
     i = i + 1;
   }
-  let norm = match lex.normalize(raw) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(m.path + ": " + e); }, };
-  let pf = match parse.parse_file(norm) { Result.Ok(p) => p, Result.Err(e) => { return Result.Err(m.path + ": " + e); }, };
+  let norm = match lex.normalize(raw) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      return Result.Err(m.path + ": " + e);
+    },
+  };
+  let pf = match parse.parse_file(norm) {
+    Result.Ok(p) => p,
+    Result.Err(e) => {
+      return Result.Err(m.path + ": " + e);
+    },
+  };
   m.pf = pf;
   let mut di = 0;
   while di < pf.decls.len() {
@@ -212,14 +245,18 @@ fn load_file_into(mut m: Module) -> Result[bool, string] {
     if d.kind != NodeKind.Fn && m.items.has(key) {
       return Result.Err("'" + key + "' is declared twice in module '" + m.path + "'");
     }
-    if !m.items.has(key) { m.items.put(key, d); }
+    if !m.items.has(key) {
+      m.items.put(key, d);
+    }
     if key == "main" && d.kind == NodeKind.Fn && !m.is_root {
       return Result.Err("'main' exists only in the root module");
     }
     di = di + 1;
   }
   // a facade owns its directory as a package
-  if m.is_facade { m.pkg_dir = m.dir; }
+  if m.is_facade {
+    m.pkg_dir = m.dir;
+  }
   return Result.Ok(true);
 }
 // ---- use resolution --------------------------------------------------------------------
@@ -258,7 +295,12 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: i32
     } else {
       target = mod_lib;
     }
-    let tm = match load_module(mut g, target) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+    let tm = match load_module(mut g, target) {
+      Result.Ok(t) => t,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
     if !tm.is_facade && tm.pkg_dir != "" && !path_in_package(m.path, tm.pkg_dir) {
       return Result.Err("'" + target + "' is package-private inside '" + tm.pkg_dir + "'");
     }
@@ -267,14 +309,19 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: i32
   // an item (or reexport) of the package facade the path landed in
   let landed_lib = path_join(cur, "lib.rho");
   if nsegs >= 2 && readable(landed_lib) {
-    let host = match load_module(mut g, landed_lib) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+    let host = match load_module(mut g, landed_lib) {
+      Result.Ok(t) => t,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
     match host.items.get(last) {
       Option.Some(it) => {
         if it.is_pub {
           return Result.Ok(Option.Some(item_binding(bind_as, it, host)));
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     match host.reexports.get(last) {
       Option.Some(rx) => {
@@ -282,7 +329,7 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: i32
         b.name = bind_as;
         return Result.Ok(Option.Some(b));
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   // the file-module item branch: the second-to-last segment names
@@ -296,7 +343,12 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: i32
     }
     let file_mod = path_join(parent, segs.get(nsegs - 2).get() + ".rho");
     if readable(file_mod) {
-      let landed = match load_module(mut g, file_mod) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+      let landed = match load_module(mut g, file_mod) {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
       match landed.items.get(last) {
         Option.Some(it) => {
           if !it.is_pub {
@@ -307,7 +359,7 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: i32
           }
           return Result.Ok(Option.Some(item_binding(bind_as, it, landed)));
         },
-        Option.None => {  },
+        Option.None => {},
       }
     }
   }
@@ -328,27 +380,42 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
     if readable(path_join(m.dir, "std.rho")) || readable(path_join(path_join(m.dir, "std"), "lib.rho")) || readable(path_join(g.root.dir, "std.rho")) || readable(path_join(path_join(g.root.dir, "std"), "lib.rho")) {
       return Result.Err("nothing outside the reserved std/ may be named 'std'");
     }
-    let base = match std_base() { Result.Ok(b) => b, Result.Err(e) => { return Result.Err(e); }, };
+    let base = match std_base() {
+      Result.Ok(b) => b,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
     match try_base(mut g, m, segs, base, 1, as_name) {
       Result.Ok(Option.Some(b)) => {
         m.imports.put(b.name, b);
         return Result.Ok(true);
       },
-      Result.Ok(Option.None) => { return Result.Err("unresolved use '" + dotted + "'"); },
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(Option.None) => {
+        return Result.Err("unresolved use '" + dotted + "'");
+      },
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
     }
   }
   let mut bi = 0;
   while bi < 2 {
     let mut base = "";
-    if bi == 0 { base = m.dir; } else { base = g.root.dir; }
+    if bi == 0 {
+      base = m.dir;
+    } else {
+      base = g.root.dir;
+    }
     match try_base(mut g, m, segs, base, 0, as_name) {
       Result.Ok(Option.Some(b)) => {
         m.imports.put(b.name, b);
         return Result.Ok(true);
       },
-      Result.Ok(Option.None) => {  },
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(Option.None) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
     }
     bi = bi + 1;
   }
@@ -367,7 +434,11 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
     return Result.Err("pub use is legal only in a facade (lib.rho)");
   }
   let mut upto = 0;
-  if star { upto = nsegs; } else { upto = nsegs - 1; }
+  if star {
+    upto = nsegs;
+  } else {
+    upto = nsegs - 1;
+  }
   let last = segs.get(nsegs - 1).get();
   let mut bind_as = "";
   if as_name == "" {
@@ -378,7 +449,11 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
   let mut bi = 0;
   while bi < 2 {
     let mut base = "";
-    if bi == 0 { base = m.dir; } else { base = g.root.dir; }
+    if bi == 0 {
+      base = m.dir;
+    } else {
+      base = g.root.dir;
+    }
     // virtual descent: prefix = base + segs[0..upto), and the last
     // prefix segment may be a sibling FILE module
     let mut prefix = base;
@@ -398,9 +473,19 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       // pub use tools.*; — every public item of the landed module
       let mut sub: Option[Module] = Option.None;
       if landed {
-        sub = Option.Some(match load_module(mut g, path_join(parent, segs.get(upto - 1).get() + ".rho")) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, });
+        sub = Option.Some(match load_module(mut g, path_join(parent, segs.get(upto - 1).get() + ".rho")) {
+          Result.Ok(t) => t,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        });
       } else if readable(path_join(prefix, "lib.rho")) {
-        sub = Option.Some(match load_module(mut g, path_join(prefix, "lib.rho")) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, });
+        sub = Option.Some(match load_module(mut g, path_join(prefix, "lib.rho")) {
+          Result.Ok(t) => t,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        });
       }
       match sub {
         Option.Some(s) => {
@@ -416,7 +501,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
           }
           return Result.Ok(true);
         },
-        Option.None => {  },
+        Option.None => {},
       }
       bi = bi + 1;
       continue;
@@ -424,7 +509,12 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
     if landed {
       // pub use colors.red; — one public item of the sibling file
       let file_mod = path_join(parent, segs.get(upto - 1).get() + ".rho");
-      let lm = match load_module(mut g, file_mod) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+      let lm = match load_module(mut g, file_mod) {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
       match lm.items.get(last) {
         Option.Some(it) => {
           if !it.is_pub {
@@ -433,25 +523,42 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
           m.reexports.put(bind_as, item_binding(bind_as, it, lm));
           return Result.Ok(true);
         },
-        Option.None => { return Result.Err("pub use: no public '" + last + "' in '" + lm.path + "'"); },
+        Option.None => {
+          return Result.Err("pub use: no public '" + last + "' in '" + lm.path + "'");
+        },
       }
     }
     // the module file, then the subpackage, then the package's item
     let mod_file = path_join(prefix, last + ".rho");
     let mod_lib = path_join(path_join(prefix, last), "lib.rho");
     if readable(mod_file) {
-      let tm = match load_module(mut g, mod_file) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+      let tm = match load_module(mut g, mod_file) {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
       m.reexports.put(bind_as, module_binding(bind_as, tm));
       return Result.Ok(true);
     }
     if readable(mod_lib) {
-      let tm = match load_module(mut g, mod_lib) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+      let tm = match load_module(mut g, mod_lib) {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
       m.reexports.put(bind_as, module_binding(bind_as, tm));
       return Result.Ok(true);
     }
     let lib = path_join(prefix, "lib.rho");
     if readable(lib) {
-      let sub = match load_module(mut g, lib) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, };
+      let sub = match load_module(mut g, lib) {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
       match sub.items.get(last) {
         Option.Some(it) => {
           if it.is_pub {
@@ -459,7 +566,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
             return Result.Ok(true);
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
     }
     bi = bi + 1;
@@ -474,12 +581,12 @@ fn load_module(mut g: Graph, path: string) -> Result[Module, string] {
       }
       return Result.Ok(cached);
     },
-    Option.None => {  },
+    Option.None => {},
   }
   let mut m = mod_new(mut g, path, false);
   m.load_state = 1;
   match load_file_into(mut m) {
-    Result.Ok(v) => {  },
+    Result.Ok(v) => {},
     Result.Err(e) => {
       m.load_state = 2;
       return Result.Err(e);
@@ -494,13 +601,17 @@ fn load_module(mut g: Graph, path: string) -> Result[Module, string] {
     }
     if d.is_pub {
       match resolve_pub_use(mut g, mut m, d) {
-        Result.Ok(v) => {  },
-        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(v) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
       }
     } else {
       match resolve_use(mut g, mut m, d) {
-        Result.Ok(v) => {  },
-        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(v) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
       }
     }
     di = di + 1;
@@ -520,7 +631,9 @@ fn closure_has(m: Module, of: Module) -> bool {
   return false;
 }
 fn closure_walk(m: Module, mut of: Module) {
-  if closure_has(m, of) { return; }
+  if closure_has(m, of) {
+    return;
+  }
   of.closure.push(m);
   let ks = m.imports.keys();
   let mut i = 0;
@@ -555,8 +668,10 @@ pub fn load(entry: string) -> Result[Graph, string] {
   g.root = root;
   root.load_state = 1;
   match load_file_into(mut root) {
-    Result.Ok(v) => {  },
-    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(v) => {},
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
   }
   let mut di = 0;
   while di < root.pf.decls.len() {
@@ -567,13 +682,17 @@ pub fn load(entry: string) -> Result[Graph, string] {
     }
     if d.is_pub {
       match resolve_pub_use(mut g, mut root, d) {
-        Result.Ok(v) => {  },
-        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(v) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
       }
     } else {
       match resolve_use(mut g, mut root, d) {
-        Result.Ok(v) => {  },
-        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(v) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
       }
     }
     di = di + 1;

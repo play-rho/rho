@@ -58,16 +58,18 @@ pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
             }
           }
         },
-        Option.None => {  },
+        Option.None => {},
       }
     },
-    _ => {  },
+    _ => {},
   }
   return 0;
 }
 pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
   let k = pat.kind;
-  if k == NodeKind.PatWild { return; }
+  if k == NodeKind.PatWild {
+    return;
+  }
   if k == NodeKind.PatBind {
     match refine_bare_variant(mut ck, mut pat, t) {
       1 => {
@@ -75,8 +77,10 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
         pat_binders(mut ck, mut pat, t);
         return;
       },
-      2 => { return; },
-      _ => {  },
+      2 => {
+        return;
+      },
+      _ => {},
     }
     declare(mut ck, pat.name, t, false);
     return;
@@ -90,9 +94,11 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
           lt = Ty.Str;
         } else if l.kind == NodeKind.Bool {
           lt = Ty.Bool;
-        } else if l.kind == NodeKind.Float { lt = Ty.F64; }
+        } else if l.kind == NodeKind.Float {
+          lt = Ty.F64;
+        }
       },
-      Option.None => {  },
+      Option.None => {},
     }
     unify_assign(mut ck, t, lt, "the literal pattern");
     return;
@@ -118,7 +124,9 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               i = i + 1;
             }
             match vd {
-              Option.None => { bail(mut ck, "'" + name + "' has no variant '" + vname + "'"); },
+              Option.None => {
+                bail(mut ck, "'" + name + "' has no variant '" + vname + "'");
+              },
               Option.Some(v) => {
                 // the payload types ride the enum's own variables —
                 // substitute the scrutinee's instance
@@ -172,7 +180,9 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               },
             }
           },
-          Option.None => { bail(mut ck, "unknown enum '" + name + "'"); },
+          Option.None => {
+            bail(mut ck, "unknown enum '" + name + "'");
+          },
         }
       },
       _ => {
@@ -218,7 +228,9 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               j = j + 1;
             }
           },
-          Option.None => { bail(mut ck, "unknown type '" + name + "'"); },
+          Option.None => {
+            bail(mut ck, "unknown type '" + name + "'");
+          },
         }
       },
       _ => {
@@ -262,7 +274,9 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               }
               fi = fi + 1;
             }
-            if !hit { sets_match = false; }
+            if !hit {
+              sets_match = false;
+            }
             ni = ni + 1;
           }
         }
@@ -324,8 +338,12 @@ pub fn collect_binders(pat: Node, mut out: Vec[string]) {
 }
 // does this arm's pattern cover everything (an irrefutable arm)?
 pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
-  if pat.kind == NodeKind.PatWild { return true; }
-  if pat.kind == NodeKind.PatBind { return true; }
+  if pat.kind == NodeKind.PatWild {
+    return true;
+  }
+  if pat.kind == NodeKind.PatBind {
+    return true;
+  }
   if pat.kind == NodeKind.PatStruct {
     match t {
       Ty.App(name, args) => {
@@ -353,20 +371,28 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
             }
             return true;
           },
-          Option.None => { return false; },
+          Option.None => {
+            return false;
+          },
         }
       },
-      _ => { return false; },
+      _ => {
+        return false;
+      },
     }
   }
   return false;
 }
 pub fn pat_is_wild(pat: Node) -> bool {
-  if pat.kind == NodeKind.PatWild { return true; }
+  if pat.kind == NodeKind.PatWild {
+    return true;
+  }
   if pat.kind == NodeKind.PatOr {
     let mut i = 0;
     while i < pat.pats.len() {
-      if pat_is_wild(pat.pats.get(i).get()) { return true; }
+      if pat_is_wild(pat.pats.get(i).get()) {
+        return true;
+      }
       i = i + 1;
     }
   }
@@ -381,7 +407,7 @@ pub fn pat_is_bool_lit(pat: Node, val: bool) -> bool {
           return true;
         }
       },
-      Option.None => {  },
+      Option.None => {},
     }
   }
   if pat.kind == NodeKind.PatOr {
@@ -406,8 +432,12 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
       continue;
     }
     let pat = arm.lhs.get();
-    if pat_is_wild(pat) { return true; }
-    if pat_irrefutable(pat, scrut_t, ck) { return true; }
+    if pat_is_wild(pat) {
+      return true;
+    }
+    if pat_irrefutable(pat, scrut_t, ck) {
+      return true;
+    }
     i = i + 1;
   }
   // enum scrutinee: all variants listed closes the match
@@ -444,7 +474,9 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
           }
           return false;
         },
-        Option.None => { return false; },
+        Option.None => {
+          return false;
+        },
       }
     },
     Ty.Bool => {
@@ -453,11 +485,17 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
       let mut ai = 0;
       while ai < arms.len() {
         let pat = arms.get(ai).get().lhs.get();
-        if pat_is_bool_lit(pat, true) { ht = true; }
-        if pat_is_bool_lit(pat, false) { hf = true; }
+        if pat_is_bool_lit(pat, true) {
+          ht = true;
+        }
+        if pat_is_bool_lit(pat, false) {
+          hf = true;
+        }
         ai = ai + 1;
       }
-      if ht && hf { return true; }
+      if ht && hf {
+        return true;
+      }
       bail(mut ck, "a bool match needs both 'true' and 'false' (or '_')");
       return false;
     },

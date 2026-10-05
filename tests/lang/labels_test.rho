@@ -7,7 +7,9 @@ fn main() -> i32 {
     let mut i = 0;
     inner: loop {
       i = i + 1;
-      if i == 3 { break inner; }
+      if i == 3 {
+        break inner;
+      }
       continue inner;
     }
     hits = hits + i;

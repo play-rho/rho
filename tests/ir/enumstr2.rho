@@ -19,8 +19,12 @@ enum Opt[T] {
 }
 fn get_or(s: Opt[string], dflt: string) -> string {
   match s {
-    Opt.Some(v) => { return v; },
-    Opt.None2 => { return dflt; },
+    Opt.Some(v) => {
+      return v;
+    },
+    Opt.None2 => {
+      return dflt;
+    },
   }
 }
 fn main() -> i32 {
@@ -30,16 +34,24 @@ fn main() -> i32 {
   let n3 = Nested.Inner(Msg.Text("ho"));
   printf("{} {} {} {}\n", n1 == n2, n1 == n3, n1.hash() == n2.hash(), n1 == Nested.Done);
   match n1 {
-    Nested.Inner(m2) => { printf("({})\n", m2 == Msg.Text("hi")); },
-    Nested.Done => { printf("done\n"); },
+    Nested.Inner(m2) => {
+      printf("({})\n", m2 == Msg.Text("hi"));
+    },
+    Nested.Done => {
+      printf("done\n");
+    },
   }
   // a slice payload constructs and matches (== refuses it — the
   // never-list); the pair parks like a string's
   let xs = [10, 20, 30];
   let bg = Bag.Items(xs);
   match bg {
-    Bag.Items(is) => { printf("items {} {}\n", is[0], len(is)); },
-    Bag.None => { printf("none\n"); },
+    Bag.Items(is) => {
+      printf("items {} {}\n", is[0], len(is));
+    },
+    Bag.None => {
+      printf("none\n");
+    },
   }
   // a GENERIC instance with a managed payload (Opt[string]): the
   // instance's own row carries the pair; eq/hash/match ride it

@@ -20,8 +20,12 @@ fn main() -> i32 {
   let text = json.encode(arr);
   printf("enc={}\n", text);
   match json.parse(text) {
-    Option.Some(back) => { printf("round={}\n", json.encode(back)); },
-    Option.None => { printf("round=none\n"); },
+    Option.Some(back) => {
+      printf("round={}\n", json.encode(back));
+    },
+    Option.None => {
+      printf("round=none\n");
+    },
   }
   let esc = json.encode(Json.Str("a\"b\\c\nd"));
   printf("esc={}\n", esc);
@@ -31,44 +35,80 @@ fn main() -> i32 {
         Json.Arr(items) => {
           printf("nums=[");
           match items[0] {
-            Json.Num(a) => { printf("{},", a); },
-            _ => { printf("?,"); },
+            Json.Num(a) => {
+              printf("{},", a);
+            },
+            _ => {
+              printf("?,");
+            },
           }
           match items[1] {
-            Json.Num(b) => { printf("{},", b); },
-            _ => { printf("?,"); },
+            Json.Num(b) => {
+              printf("{},", b);
+            },
+            _ => {
+              printf("?,");
+            },
           }
           match items[3] {
-            Json.Num(d) => { printf("{},", d); },
-            _ => { printf("?,"); },
+            Json.Num(d) => {
+              printf("{},", d);
+            },
+            _ => {
+              printf("?,");
+            },
           }
           match items[2] {
-            Json.Num(c) => { printf("{}]\n", c); },
-            _ => { printf("?]\n"); },
+            Json.Num(c) => {
+              printf("{}]\n", c);
+            },
+            _ => {
+              printf("?]\n");
+            },
           }
         },
-        _ => { printf("nums=not-arr\n"); },
+        _ => {
+          printf("nums=not-arr\n");
+        },
       }
     },
-    Option.None => { printf("nums=none\n"); },
+    Option.None => {
+      printf("nums=none\n");
+    },
   }
   let uni = json.encode(Json.Str("☃☃"));
   printf("unicode={}\n", uni);
   match json.parse("[1,") {
-    Option.Some(v) => { printf("bad1=true "); },
-    Option.None => { printf("bad1=false "); },
+    Option.Some(v) => {
+      printf("bad1=true ");
+    },
+    Option.None => {
+      printf("bad1=false ");
+    },
   }
   match json.parse("{\"a\": }") {
-    Option.Some(v) => { printf("bad2=true "); },
-    Option.None => { printf("bad2=false "); },
+    Option.Some(v) => {
+      printf("bad2=true ");
+    },
+    Option.None => {
+      printf("bad2=false ");
+    },
   }
   match json.parse("[1] junk") {
-    Option.Some(v) => { printf("bad3=true "); },
-    Option.None => { printf("bad3=false "); },
+    Option.Some(v) => {
+      printf("bad3=true ");
+    },
+    Option.None => {
+      printf("bad3=false ");
+    },
   }
   match json.parse("[tru]") {
-    Option.Some(v) => { printf("bad4=true\n"); },
-    Option.None => { printf("bad4=false\n"); },
+    Option.Some(v) => {
+      printf("bad4=true\n");
+    },
+    Option.None => {
+      printf("bad4=false\n");
+    },
   }
   // part 2: an Arr-typed value stored into an Option[Json] cell (a
   // Map value slot) reads back exact — borrows, not owners
@@ -79,8 +119,12 @@ fn main() -> i32 {
   buf[1] = Json.Num(3.0);
   m.put("b", Json.Arr(buf[0..2]));
   match m.get("b") {
-    Option.Some(v) => { printf("b={}\n", json.encode(v)); },
-    Option.None => { printf("b=none\n"); },
+    Option.Some(v) => {
+      printf("b={}\n", json.encode(v));
+    },
+    Option.None => {
+      printf("b=none\n");
+    },
   }
   printf("obj={}\n", json.encode(Json.Obj(m)));
   // the parse+encode pair riding one printf argument

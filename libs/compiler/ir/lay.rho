@@ -133,7 +133,9 @@ pub fn Layouts.slice_elem_register(mut self: Layouts, el: Ty, key: string) -> u3
 pub fn Layouts.cmp_register(mut self: Layouts, l: Layout) -> i32 {
   let mut i = 0;
   while i < self.cmp_keys.len() {
-    if self.cmp_keys.get(i).get() == l.key { return i; }
+    if self.cmp_keys.get(i).get() == l.key {
+      return i;
+    }
     i = i + 1;
   }
   self.cmp_keys.push(l.key);
@@ -167,36 +169,70 @@ pub fn layout_key(home: Module, decl: Node) -> string {
 // the box lane (H1.19)
 fn field_refusal(t: Ty) -> string {
   match t {
-    Ty.Slice(els) => { return ""; },
+    Ty.Slice(els) => {
+      return "";
+    },
     // a managed pair like Str (H1.18's law): the walker's
     // srelease covers every element kind
     // Ty.Fn fields are pairs (slot, box) — H1.19 landed them
-    Ty.Weak(wt) => { return "rides H1.20 (weak)"; },
-    Ty.Var(vn) => { return "is a type variable here"; },
-    Ty.SelfT => { return "is a type variable here"; },
-    _ => { return ""; },
+    Ty.Weak(wt) => {
+      return "rides H1.20 (weak)";
+    },
+    Ty.Var(vn) => {
+      return "is a type variable here";
+    },
+    Ty.SelfT => {
+      return "is a type variable here";
+    },
+    _ => {
+      return "";
+    },
   }
   return "";
 }
 fn field_align(t: Ty) -> u32 {
   match t {
-    Ty.I64 => { return 8; },
-    Ty.U64 => { return 8; },
-    Ty.F64 => { return 8; },
-    Ty.Str => { return 8; },
-    Ty.Slice(els) => { return 8; },
-    Ty.Fn(_, _) => { return 8; },
-    _ => { return 4; },
+    Ty.I64 => {
+      return 8;
+    },
+    Ty.U64 => {
+      return 8;
+    },
+    Ty.F64 => {
+      return 8;
+    },
+    Ty.Str => {
+      return 8;
+    },
+    Ty.Slice(els) => {
+      return 8;
+    },
+    Ty.Fn(_, _) => {
+      return 8;
+    },
+    _ => {
+      return 4;
+    },
   }
   return 4;
 }
 fn field_size(t: Ty) -> u32 {
   match t {
-    Ty.I64 | Ty.U64 | Ty.F64 => { return 8; },
-    Ty.Str => { return 8; },
-    Ty.Slice(els) => { return 8; },
-    Ty.Fn(_, _) => { return 8; },
-    _ => { return 4; },
+    Ty.I64 | Ty.U64 | Ty.F64 => {
+      return 8;
+    },
+    Ty.Str => {
+      return 8;
+    },
+    Ty.Slice(els) => {
+      return 8;
+    },
+    Ty.Fn(_, _) => {
+      return 8;
+    },
+    _ => {
+      return 4;
+    },
   }
   return 4;
 }
@@ -208,7 +244,11 @@ pub fn enum_row_width(el: ELay) -> u32 {
   let mut i = 0;
   while i < el.lanes.len() {
     let lk = el.lanes.get(i).get();
-    if lk == 1 || lk == 3 { w = w + 8; } else { w = w + 4; }
+    if lk == 1 || lk == 3 {
+      w = w + 8;
+    } else {
+      w = w + 4;
+    }
     i = i + 1;
   }
   return w;
@@ -218,7 +258,9 @@ pub fn enum_row_align(el: ELay) -> u32 {
   let mut i = 0;
   while i < el.lanes.len() {
     let lk = el.lanes.get(i).get();
-    if lk == 1 || lk == 3 { return 8; }
+    if lk == 1 || lk == 3 {
+      return 8;
+    }
     i = i + 1;
   }
   return 4;
@@ -242,7 +284,9 @@ pub fn enum_field_lay(ck: Ck, ls: Layouts, home: Module, name: string, args: []T
       let mut scratch = new_es();
       return elayout_of(ck, ls, mut scratch, ts.home, ts.decl);
     },
-    Option.None => { return Result.Err("type '" + name + "' resolves nowhere"); },
+    Option.None => {
+      return Result.Err("type '" + name + "' resolves nowhere");
+    },
   }
   return Result.Err("type '" + name + "' resolves nowhere");
 }
@@ -252,8 +296,10 @@ pub fn enum_field_lay(ck: Ck, ls: Layouts, home: Module, name: string, args: []T
 pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[Layout, string] {
   let key = layout_key(home, decl);
   match ls.find(key) {
-    Option.Some(hit) => { return Result.Ok(hit); },
-    Option.None => {  },
+    Option.Some(hit) => {
+      return Result.Ok(hit);
+    },
+    Option.None => {},
   }
   if decl.kind != NodeKind.StructDecl {
     return Result.Err("layout: '" + decl.name + "' is not a struct");
@@ -274,14 +320,20 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
       return Result.Err("layout: the field '" + f.name + "' of '" + decl.name + "' " + bad);
     }
     let mut sz = field_size(ft);
-    if same(ft, Ty.Str) { walker = 1; }
-    match ft {
-      Ty.Slice(els) => { walker = 1; },
-      _ => {  },
+    if same(ft, Ty.Str) {
+      walker = 1;
     }
     match ft {
-      Ty.Fn(_, _) => { walker = 1; },
-      _ => {  },
+      Ty.Slice(els) => {
+        walker = 1;
+      },
+      _ => {},
+    }
+    match ft {
+      Ty.Fn(_, _) => {
+        walker = 1;
+      },
+      _ => {},
     }
     let mut a = field_align(ft);
     match ft {
@@ -300,19 +352,25 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
                   Result.Ok(el) => {
                     sz = enum_row_width(el);
                     let ea = enum_row_align(el);
-                    if ea > a { a = ea; }
+                    if ea > a {
+                      a = ea;
+                    }
                   },
-                  Result.Err(msg) => { return Result.Err("layout: the field '" + f.name + "' of '" + decl.name + "' " + msg); },
+                  Result.Err(msg) => {
+                    return Result.Err("layout: the field '" + f.name + "' of '" + decl.name + "' " + msg);
+                  },
                 }
               } else {
                 return Result.Err("layout: the field '" + f.name + "' of '" + decl.name + "' is not a value type");
               }
             }
           },
-          Option.None => { return Result.Err("layout: the type of field '" + f.name + "' of '" + decl.name + "' resolves nowhere"); },
+          Option.None => {
+            return Result.Err("layout: the type of field '" + f.name + "' of '" + decl.name + "' resolves nowhere");
+          },
         }
       },
-      _ => {  },
+      _ => {},
     }
     off = (off + a - 1) / a * a;
     offs.push(off);
@@ -338,7 +396,9 @@ pub fn args_key(args: []Ty) -> string {
   let mut s = "";
   let mut i = 0;
   while i < len(args) as i32 {
-    if i > 0 { s = s + ","; }
+    if i > 0 {
+      s = s + ",";
+    }
     s = s + render(args[i]);
     i = i + 1;
   }
@@ -397,8 +457,10 @@ pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: [
   let sfx = args_key(args);
   let key = layout_key(home, decl) + "$" + sfx;
   match ls.find(key) {
-    Option.Some(hit) => { return Result.Ok(hit); },
-    Option.None => {  },
+    Option.Some(hit) => {
+      return Result.Ok(hit);
+    },
+    Option.None => {},
   }
   if decl.kind != NodeKind.StructDecl {
     return Result.Err("layout: '" + decl.name + "' is not a struct");
@@ -407,7 +469,14 @@ pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: [
     return Result.Err("layout: '" + decl.name + "' takes " + format("{}", decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
   }
   let cl = inst_struct_decl(decl, gparam_names(decl), args, sfx);
-  let mut out = match layout_of(ck, mut ls, home, cl) { Result.Err(msg) => { return Result.Err(msg); }, Result.Ok(l) => { l }, };
+  let mut out = match layout_of(ck, mut ls, home, cl) {
+    Result.Err(msg) => {
+      return Result.Err(msg);
+    },
+    Result.Ok(l) => {
+      l
+    },
+  };
   if out.walker > 0 {
     // the lazy id: assign now, in creation order (the pre-pass's
     // renumbering already ran)
@@ -434,7 +503,14 @@ pub fn elayout_of_inst(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, dec
     return Result.Err("layout: '" + decl.name + "' takes " + format("{}", decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
   }
   let cl = inst_enum_decl(decl, gparam_names(decl), args, sfx);
-  let out = match elayout_of(ck, ls, mut es, home, cl) { Result.Err(msg) => { return Result.Err(msg); }, Result.Ok(e) => { e }, };
+  let out = match elayout_of(ck, ls, mut es, home, cl) {
+    Result.Err(msg) => {
+      return Result.Err(msg);
+    },
+    Result.Ok(e) => {
+      e
+    },
+  };
   return Result.Ok(out);
 }
 // the pre-pass: every non-generic struct in prelude-then-BFS
@@ -447,7 +523,11 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
   let mut ls = new_layouts();
   let mut mi = -1;
   while mi < ck.g.modules.len() as i32 {
-    let m = if mi < 0 { ck.prelude } else { ck.g.modules.get(mi).get() };
+    let m = if mi < 0 {
+      ck.prelude
+    } else {
+      ck.g.modules.get(mi).get()
+    };
     let mut di = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
@@ -503,8 +583,12 @@ pub fn ELay.slot_lane(self: ELay, idx: u32) -> u32 {
 // nested enum widens by its own row
 fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) -> Result[u32, string] {
   match t {
-    Ty.I64 | Ty.U64 | Ty.F64 => { return Result.Ok(1); },
-    Ty.F32 => { return Result.Ok(1); },
+    Ty.I64 | Ty.U64 | Ty.F64 => {
+      return Result.Ok(1);
+    },
+    Ty.F32 => {
+      return Result.Ok(1);
+    },
     Ty.App(name, args) => {
       // an instance clone's payloads may name types foreign to
       // the enum's home (the targs came from the use site) — the
@@ -523,37 +607,65 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) ->
           if ts.decl.kind == NodeKind.EnumDecl {
             if len(args) > 0 {
               match elayout_of_inst(ck, ls, mut es, ts.home, ts.decl, args) {
-                Result.Ok(e) => { return Result.Ok(e.nslots); },
-                Result.Err(msg) => { return Result.Err(msg); },
+                Result.Ok(e) => {
+                  return Result.Ok(e.nslots);
+                },
+                Result.Err(msg) => {
+                  return Result.Err(msg);
+                },
               }
             }
             match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
-              Result.Ok(e) => { return Result.Ok(e.nslots); },
-              Result.Err(msg) => { return Result.Err(msg); },
+              Result.Ok(e) => {
+                return Result.Ok(e.nslots);
+              },
+              Result.Err(msg) => {
+                return Result.Err(msg);
+              },
             }
           }
           return Result.Err("type '" + name + "' is not a value type");
         },
-        Option.None => { return Result.Err("type '" + name + "' resolves nowhere"); },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
       }
     },
     // a pair payload (string or slice): two i32 lanes in the row,
     // the borrow law (no count moves — boot's ty_is_pair)
-    Ty.Str => { return Result.Ok(2); },
-    Ty.Slice(_) => { return Result.Ok(2); },
-    Ty.Fn(_, _) => { return Result.Err("fn payloads ride H1.19"); },
-    Ty.Weak(_) => { return Result.Err("weak payloads ride H1.20"); },
-    Ty.Var(_) | Ty.SelfT => { return Result.Err("a type variable rides H1.20 (generics)"); },
-    _ => { return Result.Ok(1); },
+    Ty.Str => {
+      return Result.Ok(2);
+    },
+    Ty.Slice(_) => {
+      return Result.Ok(2);
+    },
+    Ty.Fn(_, _) => {
+      return Result.Err("fn payloads ride H1.19");
+    },
+    Ty.Weak(_) => {
+      return Result.Err("weak payloads ride H1.20");
+    },
+    Ty.Var(_) | Ty.SelfT => {
+      return Result.Err("a type variable rides H1.20 (generics)");
+    },
+    _ => {
+      return Result.Ok(1);
+    },
   }
   return Result.Ok(1);
 }
 // a payload type's unify lane at one slot (rank pairs as ints)
 fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slot: u32) -> Result[u32, string] {
   match t {
-    Ty.I64 | Ty.U64 => { return Result.Ok(1); },
-    Ty.F64 => { return Result.Ok(3); },
-    Ty.F32 => { return Result.Ok(2); },
+    Ty.I64 | Ty.U64 => {
+      return Result.Ok(1);
+    },
+    Ty.F64 => {
+      return Result.Ok(3);
+    },
+    Ty.F32 => {
+      return Result.Ok(2);
+    },
     Ty.App(name, args) => {
       if len(args) > 0 {
         return Result.Err("generic '" + name + "' rides H1.20 (monomorphization)");
@@ -568,24 +680,36 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
                 }
                 return Result.Ok(0);
               },
-              Result.Err(msg) => { return Result.Err(msg); },
+              Result.Err(msg) => {
+                return Result.Err(msg);
+              },
             }
           }
           return Result.Ok(0);
         },
-        Option.None => { return Result.Err("type '" + name + "' resolves nowhere"); },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
       }
     },
-    _ => { return Result.Ok(0); },
+    _ => {
+      return Result.Ok(0);
+    },
   }
   return Result.Ok(0);
 }
 fn lane_rank(l: u32) -> u32 {
   // i64(1) > f64(3) > i32(0) > f32(2) by boot's order expressed
   // on the kind ints: 1 beats 3 beats 0 beats 2
-  if l == 1 { return 4; }
-  if l == 3 { return 3; }
-  if l == 0 { return 2; }
+  if l == 1 {
+    return 4;
+  }
+  if l == 3 {
+    return 3;
+  }
+  if l == 0 {
+    return 2;
+  }
   return 1;
 }
 pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node) -> Result[ELay, string] {
@@ -617,7 +741,9 @@ pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: No
       let ft = variant_payload_ty(v, fi);
       let w = payload_slots(ck, ls, mut es, home, ft);
       match w {
-        Result.Err(msg) => { return Result.Err("layout: the payload of " + decl.name + "." + v.name + " " + msg); },
+        Result.Err(msg) => {
+          return Result.Err("layout: the payload of " + decl.name + "." + v.name + " " + msg);
+        },
         Result.Ok(wn) => {
           row.push(ft);
           n = n + wn;
@@ -625,7 +751,9 @@ pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: No
       }
       fi = fi + 1;
     }
-    if n > maxs { maxs = n; }
+    if n > maxs {
+      maxs = n;
+    }
     vtys.push(row);
     vslots.push(n);
     vi = vi + 1;
@@ -656,12 +784,14 @@ pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: No
                     best = l;
                   }
                 },
-                Result.Err(_) => {  },
+                Result.Err(_) => {},
               }
             }
             off = off + wn;
           },
-          Result.Err(_) => { fi2 = fields_len(v); },
+          Result.Err(_) => {
+            fi2 = fields_len(v);
+          },
         }
         fi2 = fi2 + 1;
       }
@@ -679,11 +809,15 @@ fn fields_len(v: VariantDef) -> i32 {
 }
 // a variant's payload count/types across both forms
 pub fn variant_payload_len(v: VariantDef) -> i32 {
-  if v.form == 1 { return v.tuple_tys.len() as i32; }
+  if v.form == 1 {
+    return v.tuple_tys.len() as i32;
+  }
   return v.fields.len() as i32;
 }
 pub fn variant_payload_ty(v: VariantDef, i: i32) -> Ty {
-  if v.form == 1 { return v.tuple_tys.get(i).get(); }
+  if v.form == 1 {
+    return v.tuple_tys.get(i).get();
+  }
   return v.fields.get(i).get().ty;
 }
 // the pre-pass for the enum table: every non-generic enum in
@@ -693,7 +827,11 @@ pub fn assign_es(ck: Ck) -> Vec[ELay] {
   let mut es = new_es();
   let mut mi = -1;
   while mi < ck.g.modules.len() as i32 {
-    let m = if mi < 0 { ck.prelude } else { ck.g.modules.get(mi).get() };
+    let m = if mi < 0 {
+      ck.prelude
+    } else {
+      ck.g.modules.get(mi).get()
+    };
     let mut di = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();

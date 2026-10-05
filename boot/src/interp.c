@@ -352,6 +352,16 @@ WModule *wasm_load(const u8 *bytes, usize len) {
                 for (u64 k = 0; k < n2; k++) nm[k] = (char)rd_u8(&r);
                 nm[n2] = 0;
                 u8 kind = rd_u8(&r);
+                if (kind == 0x02) {
+                    // W.R10: an imported memory — the interpreter is
+                    // the host here (it already shims clock/random),
+                    // so the limits ARE the module's memory
+                    u8 lflags = rd_u8(&r);
+                    (void)lflags;   // a max never changes the floor
+                    u32 min = (u32)rd_leb_u(&r);
+                    if (min > m->mem_min) m->mem_min = min;
+                    continue;
+                }
                 if (kind != 0x00) { r.bad = true; break; }
                 u32 ti = (u32)rd_leb_u(&r);
                 WImport imp = { .module = mod, .name = nm, .typeidx = ti };

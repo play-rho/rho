@@ -15,7 +15,9 @@ fn pair[A, B](a: A, b: B) -> B {
 fn dup[T](x: T, n: i32) -> i32 {
   // T never flows into arithmetic: only n's shape is observed
   let mut k = 0;
-  while k < n { k = k + 1; }
+  while k < n {
+    k = k + 1;
+  }
   return k;
 }
 fn wrap[T](x: T) -> i32 {
@@ -24,35 +26,63 @@ fn wrap[T](x: T) -> i32 {
 }
 fn count[T](_x: T, n: i32) -> i32 {
   // recursion inside one instantiation: count[T](x, n-1) + n
-  if n <= 0 { return 0; }
+  if n <= 0 {
+    return 0;
+  }
   return count(_x, n - 1) + n;
 }
 fn tailsum[T](_x: T, n: i32, acc: i32) -> i32 {
   // the self TAIL call: TCO must turn this into a loop at the
   // instance (deep enough to overflow without it — the outer
   // budget law keeps the depth modest but the shape is the row)
-  if n == 0 { return acc; }
+  if n == 0 {
+    return acc;
+  }
   return tailsum(_x, n - 1, acc + n);
 }
 fn main() -> i32 {
   let a = id(42);
-  if a != 42 { return 1; }
+  if a != 42 {
+    return 1;
+  }
   let b = id(7.5);
-  if b != 7.5 { return 2; }
+  if b != 7.5 {
+    return 2;
+  }
   let c = id(true);
-  if !c { return 3; }
+  if !c {
+    return 3;
+  }
   let d = pair(1, "x");
-  if d != "x" { return 4; }
+  if d != "x" {
+    return 4;
+  }
   let e = pair(2.5, 9);
-  if e != 9 { return 5; }
-  if dup("s", 5) != 5 { return 6; }
-  if wrap(false) != 3 { return 7; }
+  if e != 9 {
+    return 5;
+  }
+  if dup("s", 5) != 5 {
+    return 6;
+  }
+  if wrap(false) != 3 {
+    return 7;
+  }
   // dedupe: the same instance twice, one body
-  if id(100) + id(23) != 123 { return 8; }
-  if count("z", 4) != 10 { return 9; }
-  if tailsum(1.5, 100, 0) != 5050 { return 10; }
+  if id(100) + id(23) != 123 {
+    return 8;
+  }
+  if count("z", 4) != 10 {
+    return 9;
+  }
+  if tailsum(1.5, 100, 0) != 5050 {
+    return 10;
+  }
   printf("{}\n", a);
   printf("{}\n", b);
-  printf("{}\n", if c { 1 } else { 0 });
+  printf("{}\n", if c {
+    1
+  } else {
+    0
+  });
   return 0;
 }

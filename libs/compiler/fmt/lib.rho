@@ -81,7 +81,9 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
     out.push(a.get(i).get());
     i = i + 1;
   }
-  if k == 0 { return out; }
+  if k == 0 {
+    return out;
+  }
   let mut carry: u32 = 0;
   let mut j = 0;
   while j < out.len() {
@@ -91,7 +93,9 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
     carry = v >> back as u32;
     j = j + 1;
   }
-  if carry > 0 { out.push(carry); }
+  if carry > 0 {
+    out.push(carry);
+  }
   return out;
 }
 // the exact decimal digits of the big integer, most significant
@@ -134,13 +138,17 @@ fn big_digits(a: Vec[u32]) -> string {
       nq.push(trimmed.get(j3).get());
       j3 = j3 - 1;
     }
-    if nq.len() == 0 { nq.push(0); }
+    if nq.len() == 0 {
+      nq.push(0);
+    }
     chunks.push(format("{}", rem));
     cur = nq;
   }
   // assemble: the last chunk prints bare, earlier ones zero-padded
   // to nine digits (they are the LOW chunks)
-  if chunks.len() == 0 { return "0"; }
+  if chunks.len() == 0 {
+    return "0";
+  }
   let mut out = chunks.get(chunks.len() - 1).get();
   let mut c = chunks.len() - 2;
   while c >= 0 {
@@ -172,22 +180,26 @@ fn g17_round(digits: string) -> G17Rounded {
   // the tail's first digit decides: >5 up, ==5 with more nonzero up,
   // ==5 exactly zero tail is the half-even tie
   let first = lo[0];
-  let bump = if first > 53 { true } else if first < 53 {
-  false
-} else {
-  let mut rest_nonzero = false;
-  let mut i = 1;
-  while i < len(lo) as i32 {
-    if lo[i] != 48 { rest_nonzero = true; }
-    i = i + 1;
-  }
-  if rest_nonzero {
+  let bump = if first > 53 {
     true
+  } else if first < 53 {
+    false
   } else {
-    // exact half: to even
-    (hi[16] as i32 - 48) % 2 == 1
-  }
-};
+    let mut rest_nonzero = false;
+    let mut i = 1;
+    while i < len(lo) as i32 {
+      if lo[i] != 48 {
+        rest_nonzero = true;
+      }
+      i = i + 1;
+    }
+    if rest_nonzero {
+      true
+    } else {
+      // exact half: to even
+      (hi[16] as i32 - 48) % 2 == 1
+    }
+  };
   if !bump {
     return G17Rounded { digits: hi, bumped: false };
   }
@@ -237,13 +249,23 @@ fn exact17(x: f64) -> F17 {
     return F17 { neg: neg, digits: "0", x10: 0 };
   }
   // value = N * 2^k, exactly
-  let n: u64 = if eb == 0 { mant } else { mant | 4503599627370496 };
-  let k: i32 = if eb == 0 { -1074 } else { eb as i32 - 1075 };
+  let n: u64 = if eb == 0 {
+    mant
+  } else {
+    mant | 4503599627370496
+  };
+  let k: i32 = if eb == 0 {
+    -1074
+  } else {
+    eb as i32 - 1075
+  };
   // D = N * 2^p * 5^q; value = D / 10^q
   let mut d = Vec[u32] { buf: [], n: 0 };
   d.push((n & 4294967295) as u32);
   d.push((n >> 32) as u32);
-  if k > 0 { d = big_shl(d, k); }
+  if k > 0 {
+    d = big_shl(d, k);
+  }
   let mut q = 0;
   if k < 0 {
     let mul = -k;
@@ -262,7 +284,9 @@ fn exact17(x: f64) -> F17 {
   // whose own length would lie about the magnitude); a rollover
   // carry (999..9 -> 10^17) bumps it by one
   let mut x10 = len(digits_all) as i32 - 1 - q;
-  if r.bumped { x10 = x10 + 1; }
+  if r.bumped {
+    x10 = x10 + 1;
+  }
   return F17 { neg: neg, digits: digs, x10: x10 };
 }
 // %g shaping with P = 17 (the dump layer's law): fixed notation for
@@ -272,7 +296,9 @@ fn exact17(x: f64) -> F17 {
 pub fn g17(x: f64) -> string {
   let e = exact17(x);
   let mut out = "";
-  if e.neg { out = "-"; }
+  if e.neg {
+    out = "-";
+  }
   let digs = e.digits;
   let x10 = e.x10;
   if x10 >= -4 && x10 < 17 {
@@ -308,27 +334,47 @@ pub fn g17(x: f64) -> string {
   }
   let mant_trimmed = g17_trim(mant_str);
   let exp = format("{}", x10);
-  let exp_abs = if x10 < 0 { take(exp, 1, len(exp) as i32 - 1) } else { exp };
-  let sign_c = if x10 < 0 { "-" } else { "+" };
-  let padded = if len(exp_abs) < 2 { "0" + exp_abs } else { exp_abs };
+  let exp_abs = if x10 < 0 {
+    take(exp, 1, len(exp) as i32 - 1)
+  } else {
+    exp
+  };
+  let sign_c = if x10 < 0 {
+    "-"
+  } else {
+    "+"
+  };
+  let padded = if len(exp_abs) < 2 {
+    "0" + exp_abs
+  } else {
+    exp_abs
+  };
   return out + mant_trimmed + "e" + sign_c + padded;
 }
 // %g trims trailing zeros of the fraction, and a trailing '.'
 fn g17_trim(s: string) -> string {
-  if len(s) < 1 { return s; }
+  if len(s) < 1 {
+    return s;
+  }
   let mut end = len(s) as i32;
   while end > 0 && s[end - 1] == 48 {
     // only the FRACTION trims: stop at '.' or a nonzero
     let mut has_dot = false;
     let mut i = 0;
     while i < end - 1 {
-      if s[i] == 46 { has_dot = true; }
+      if s[i] == 46 {
+        has_dot = true;
+      }
       i = i + 1;
     }
-    if !has_dot { break; }
+    if !has_dot {
+      break;
+    }
     end = end - 1;
   }
-  if end > 0 && s[end - 1] == 46 { end = end - 1; }
+  if end > 0 && s[end - 1] == 46 {
+    end = end - 1;
+  }
   return take(s, 0, end);
 }
 // the FLOAT LITERAL text (B8.1's law, boot's f_float_text): the
@@ -339,12 +385,16 @@ fn g17_trim(s: string) -> string {
 pub fn float_text(x: f64) -> string {
   let e = exact17(x);
   let mut out = "";
-  if e.neg { out = "-"; }
+  if e.neg {
+    out = "-";
+  }
   let digs_all = e.digits;
   let x10 = e.x10;
   // trim trailing zeros (never below one digit)
   let mut nd = len(digs_all) as i32;
-  while nd > 1 && digs_all[nd - 1] == 48 { nd = nd - 1; }
+  while nd > 1 && digs_all[nd - 1] == 48 {
+    nd = nd - 1;
+  }
   let digs = take(digs_all, 0, nd);
   if x10 >= -4 && x10 <= 20 {
     if x10 < 0 {
@@ -368,10 +418,18 @@ pub fn float_text(x: f64) -> string {
     return out + take(digs, 0, x10 + 1) + "." + take(digs, x10 + 1, nd - x10 - 1);
   }
   let mut sci = take(digs, 0, 1);
-  if nd > 1 { sci = sci + "." + take(digs, 1, nd - 1); }
+  if nd > 1 {
+    sci = sci + "." + take(digs, 1, nd - 1);
+  }
   sci = sci + "e";
-  if x10 < 0 { sci = sci + "-"; }
-  return out + sci + format("{}", if x10 < 0 { -x10 } else { x10 });
+  if x10 < 0 {
+    sci = sci + "-";
+  }
+  return out + sci + format("{}", if x10 < 0 {
+    -x10
+  } else {
+    x10
+  });
 }
 // ---- the printer state -----------------------------------------------------------------
 struct F {
@@ -385,6 +443,10 @@ struct F {
   // line k+1's first byte) — line queries binary-search this table
   // (a per-query newline scan is O(n^2) over a whole file)
   line_starts: Vec[u32],
+  // W.R14: the depth of the statement under print — an if/match/
+  // block EXPRESSION breaks at its enclosing statement's depth,
+  // not depth 0
+  sdepth: i32,
 }
 fn f_new(text: string, comments: Vec[Comment]) -> F {
   let mut starts = Vec[u32] { buf: [], n: 0 };
@@ -392,10 +454,12 @@ fn f_new(text: string, comments: Vec[Comment]) -> F {
   let n = len(text) as i32;
   let mut i = 0;
   while i < n {
-    if text[i] == 10 { starts.push((i + 1) as u32); }
+    if text[i] == 10 {
+      starts.push((i + 1) as u32);
+    }
     i = i + 1;
   }
-  return F { buf: Vec[u8] { buf: [], n: 0 }, comments: comments, next: 0, text: text, line_starts: starts };
+  return F { buf: Vec[u8] { buf: [], n: 0 }, comments: comments, next: 0, text: text, line_starts: starts, sdepth: 0 };
 }
 fn put(mut f: F, s: string) {
   let n = len(s) as i32;
@@ -443,7 +507,9 @@ fn on_line(mut f: F, line: u32) {
 }
 // the 1-based line of a span's start; 0 for the null span
 fn span_line(f: F, sp: Span) -> u32 {
-  if sp.off == 0 && sp.len == 0 { return 0; }
+  if sp.off == 0 && sp.len == 0 {
+    return 0;
+  }
   return line_at(f, sp.off);
 }
 // the 1-based line containing byte offset `off` (binary search over
@@ -464,22 +530,30 @@ fn line_at(f: F, off: u32) -> u32 {
 }
 // a construct's last line: stamped, or its start line for one-liners
 fn node_end_line(f: F, n: Node) -> u32 {
-  if n.end_line != 0 { return n.end_line; }
+  if n.end_line != 0 {
+    return n.end_line;
+  }
   return span_line(f, n.span);
 }
 // ---- types and signatures --------------------------------------------------------------
 fn f_gparams(mut f: F, gps: Vec[GParam]) {
-  if gps.len() == 0 { return; }
+  if gps.len() == 0 {
+    return;
+  }
   put(mut f, "[");
   let mut i = 0;
   while i < gps.len() {
-    if i > 0 { put(mut f, ", "); }
+    if i > 0 {
+      put(mut f, ", ");
+    }
     put(mut f, gps.get(i).get().name);
     if gps.get(i).get().bounds.len() > 0 {
       put(mut f, ": ");
       let mut b = 0;
       while b < gps.get(i).get().bounds.len() {
-        if b > 0 { put(mut f, ", "); }
+        if b > 0 {
+          put(mut f, ", ");
+        }
         put(mut f, gps.get(i).get().bounds.get(b).get());
         b = b + 1;
       }
@@ -492,17 +566,23 @@ fn f_params(mut f: F, ps: Vec[Param]) {
   put(mut f, "(");
   let mut i = 0;
   while i < ps.len() {
-    if i > 0 { put(mut f, ", "); }
-    if ps.get(i).get().is_mut { put(mut f, "mut "); }
+    if i > 0 {
+      put(mut f, ", ");
+    }
+    if ps.get(i).get().is_mut {
+      put(mut f, "mut ");
+    }
     put(mut f, ps.get(i).get().name);
     match ps.get(i).get().ty {
       Option.Some(t) => {
         put(mut f, ": ");
         put(mut f, render(t));
       },
-      Option.None => {  },
+      Option.None => {},
     }
-    if ps.get(i).get().variadic { put(mut f, "..."); }
+    if ps.get(i).get().variadic {
+      put(mut f, "...");
+    }
     i = i + 1;
   }
   put(mut f, ")");
@@ -511,18 +591,36 @@ fn f_params(mut f: F, ps: Vec[Param]) {
 // binary precedence for parenthesization (higher binds tighter);
 // `as` sits between 10 and 11 (its own print site decides parens)
 fn prec_of(op: string) -> i32 {
-  if op == "||" { return 1; }
-  if op == "&&" { return 2; }
-  if op == "|" { return 3; }
-  if op == "^" { return 4; }
-  if op == "&" { return 5; }
-  if op == "==" || op == "!=" { return 6; }
+  if op == "||" {
+    return 1;
+  }
+  if op == "&&" {
+    return 2;
+  }
+  if op == "|" {
+    return 3;
+  }
+  if op == "^" {
+    return 4;
+  }
+  if op == "&" {
+    return 5;
+  }
+  if op == "==" || op == "!=" {
+    return 6;
+  }
   if op == "<" || op == "<=" || op == ">" || op == ">=" {
     return 7;
   }
-  if op == "<<" || op == ">>" { return 8; }
-  if op == "+" || op == "-" { return 9; }
-  if op == "*" || op == "/" || op == "%" { return 10; }
+  if op == "<<" || op == ">>" {
+    return 8;
+  }
+  if op == "+" || op == "-" {
+    return 9;
+  }
+  if op == "*" || op == "/" || op == "%" {
+    return 10;
+  }
   return 11;
 }
 fn f_string_lit(mut f: F, s: string, triple: bool) {
@@ -591,11 +689,15 @@ fn utf8_seq_len(s: string, at: i32, n: i32) -> i32 {
   } else {
     return 0;
   }
-  if at + size > n { return 0; }
+  if at + size > n {
+    return 0;
+  }
   let mut k = 1;
   while k < size {
     let cc = s[at + k];
-    if (cc & 192) != 128 { return 0; }
+    if (cc & 192) != 128 {
+      return 0;
+    }
     cp = cp << 6 | (cc & 63) as u32;
     k = k + 1;
   }
@@ -615,12 +717,16 @@ fn f_call_args(mut f: F, n: Node) {
   put(mut f, "(");
   let mut i = 0;
   while i < n.args.len() {
-    if i > 0 { put(mut f, ", "); }
+    if i > 0 {
+      put(mut f, ", ");
+    }
     if len(n.arg_names.get(i).get()) > 0 {
       put(mut f, n.arg_names.get(i).get());
       put(mut f, ": ");
     }
-    if n.arg_mut.get(i).get() { put(mut f, "mut "); }
+    if n.arg_mut.get(i).get() {
+      put(mut f, "mut ");
+    }
     f_expr(mut f, n.args.get(i).get(), 0);
     i = i + 1;
   }
@@ -630,8 +736,12 @@ fn f_call_args(mut f: F, n: Node) {
 // (the printer's defensive default — parse guarantees the payload)
 fn opt_node(o: Option[Node]) -> Node {
   match o {
-    Option.Some(n) => { return n; },
-    Option.None => { return node(NodeKind.Int, lex.span(0, 0)); },
+    Option.Some(n) => {
+      return n;
+    },
+    Option.None => {
+      return node(NodeKind.Int, lex.span(0, 0));
+    },
   }
 }
 fn f_expr(mut f: F, n: Node, parent_prec: i32) {
@@ -659,7 +769,9 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
   if k == NodeKind.Path as i32 {
     let mut i = 0;
     while i < n.segs.len() {
-      if i > 0 { put(mut f, "."); }
+      if i > 0 {
+        put(mut f, ".");
+      }
       put(mut f, n.segs.get(i).get());
       i = i + 1;
     }
@@ -694,13 +806,17 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     f_expr(mut f, opt_node(n.lhs), 12);
     put(mut f, "[");
     match n.lo {
-      Option.Some(lo) => { f_expr(mut f, lo, 0); },
-      Option.None => {  },
+      Option.Some(lo) => {
+        f_expr(mut f, lo, 0);
+      },
+      Option.None => {},
     }
     put(mut f, "..");
     match n.hi {
-      Option.Some(hi) => { f_expr(mut f, hi, 0); },
-      Option.None => {  },
+      Option.Some(hi) => {
+        f_expr(mut f, hi, 0);
+      },
+      Option.None => {},
     }
     put(mut f, "]");
     return;
@@ -710,10 +826,14 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     // braces need their parentheses: `if P { … } == …` would
     // re-parse as a label
     let wrap = parent_prec > 0;
-    if wrap { put(mut f, "("); }
+    if wrap {
+      put(mut f, "(");
+    }
     let mut i = 0;
     while i < n.segs.len() {
-      if i > 0 { put(mut f, "."); }
+      if i > 0 {
+        put(mut f, ".");
+      }
       put(mut f, n.segs.get(i).get());
       i = i + 1;
     }
@@ -721,7 +841,9 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
       put(mut f, "[");
       let mut t = 0;
       while t < n.texprs.len() {
-        if t > 0 { put(mut f, ", "); }
+        if t > 0 {
+          put(mut f, ", ");
+        }
         put(mut f, render(n.texprs.get(t).get()));
         t = t + 1;
       }
@@ -730,22 +852,32 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     put(mut f, " { ");
     let mut v = 0;
     while v < n.fvals.len() {
-      if v > 0 { put(mut f, ", "); }
+      if v > 0 {
+        put(mut f, ", ");
+      }
       put(mut f, n.fnames.get(v).get());
       put(mut f, ": ");
       f_expr(mut f, n.fvals.get(v).get(), 0);
       v = v + 1;
     }
-    if n.fvals.len() > 0 { put(mut f, " "); }
+    if n.fvals.len() > 0 {
+      put(mut f, " ");
+    }
     put(mut f, "}");
-    if wrap { put(mut f, ")"); }
+    if wrap {
+      put(mut f, ")");
+    }
     return;
   }
   if k == NodeKind.Make as i32 {
     put(mut f, "make([]");
     match n.elem {
-      Option.Some(t) => { put(mut f, render(t)); },
-      Option.None => { put(mut f, "?"); },
+      Option.Some(t) => {
+        put(mut f, render(t));
+      },
+      Option.None => {
+        put(mut f, "?");
+      },
     }
     put(mut f, ", ");
     f_expr(mut f, opt_node(n.count), 0);
@@ -754,7 +886,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         put(mut f, ", ");
         f_expr(mut f, fill, 0);
       },
-      Option.None => {  },
+      Option.None => {},
     }
     put(mut f, ")");
     return;
@@ -763,7 +895,9 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     put(mut f, "[");
     let mut i = 0;
     while i < n.pats.len() {
-      if i > 0 { put(mut f, ", "); }
+      if i > 0 {
+        put(mut f, ", ");
+      }
       f_expr(mut f, n.pats.get(i).get(), 0);
       i = i + 1;
     }
@@ -784,13 +918,17 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
   if k == NodeKind.Binary as i32 {
     let p = prec_of(n.op);
     let paren = p < parent_prec;
-    if paren { put(mut f, "("); }
+    if paren {
+      put(mut f, "(");
+    }
     f_expr(mut f, opt_node(n.lhs), p);
     put(mut f, " ");
     put(mut f, n.op);
     put(mut f, " ");
     f_expr(mut f, opt_node(n.rhs), p + 1);
-    if paren { put(mut f, ")"); }
+    if paren {
+      put(mut f, ")");
+    }
     return;
   }
   if k == NodeKind.Closure as i32 {
@@ -801,7 +939,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         put(mut f, " -> ");
         put(mut f, render(t));
       },
-      Option.None => {  },
+      Option.None => {},
     }
     let b = opt_node(n.body);
     if block_inline_ok(b) {
@@ -821,7 +959,6 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
       leading(mut f, span_line(f, st.span), 1);
       put_indent(mut f, 1);
       f_stmt(mut f, st, 1);
-      on_line(mut f, node_end_line(f, st));
       put(mut f, "\n");
       i = i + 1;
     }
@@ -834,10 +971,9 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         } else {
           f_expr(mut f, t, 0);
         }
-        on_line(mut f, node_end_line(f, t));
         put(mut f, "\n");
       },
-      Option.None => {  },
+      Option.None => {},
     }
     put(mut f, "}");
     return;
@@ -852,14 +988,22 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     // (callers pass 12) or a parent at 11 must see parens or the
     // postfix would bind to the TYPE instead
     let paren = parent_prec >= 11;
-    if paren { put(mut f, "("); }
+    if paren {
+      put(mut f, "(");
+    }
     f_expr(mut f, opt_node(n.expr1), 11);
     put(mut f, " as ");
     match n.to {
-      Option.Some(t) => { put(mut f, render(t)); },
-      Option.None => { put(mut f, "?"); },
+      Option.Some(t) => {
+        put(mut f, render(t));
+      },
+      Option.None => {
+        put(mut f, "?");
+      },
     }
-    if paren { put(mut f, ")"); }
+    if paren {
+      put(mut f, ")");
+    }
     return;
   }
   if k == NodeKind.Panic as i32 {
@@ -869,91 +1013,34 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     return;
   }
   if k == NodeKind.If as i32 {
-    // an if EXPRESSION. Arms that CAN sit on one line print inline;
-    // arms carrying multi-line statements print in the statement
-    // form — blocks are expressions, so the multi-line shape
-    // re-parses in any expression position and the fixpoint holds
-    let then_b = opt_node(n.then_blk);
-    let else_ok = match n.else_blk { Option.Some(eb) => eb.kind as i32 == NodeKind.If as i32 || block_inline_ok(eb), Option.None => true, };
-    if !block_inline_ok(then_b) || !else_ok {
-      f_stmt(mut f, n, 0);
-      return;
-    }
-    put(mut f, "if ");
-    f_expr(mut f, opt_node(n.cond), 0);
-    put(mut f, " { ");
-    f_block_inline(mut f, then_b);
-    put(mut f, " }");
-    match n.else_blk {
-      Option.Some(eb) => {
-        put(mut f, " else ");
-        if eb.kind as i32 == NodeKind.If as i32 {
-          f_expr(mut f, eb, 0);
-        } else {
-          put(mut f, "{ ");
-          f_block_inline(mut f, eb);
-          put(mut f, " }");
-        }
-      },
-      Option.None => {  },
-    }
+    // an if EXPRESSION — W.R14 §3.1: the branches are blocks,
+    // their braces own their lines; the statement shape re-parses
+    // in any expression position (blocks are expressions), and the
+    // fixpoint holds either way
+    f_stmt(mut f, n, f.sdepth);
     return;
   }
   if k == NodeKind.Block as i32 {
-    if !block_inline_ok(n) {
-      // an unfoldable block EXPRESSION prints the brace-own-lines
-      // shape WITHOUT the terminating ';' (the enclosing statement
-      // supplies it — f_stmt's `};` form here would double it)
-      put(mut f, "{");
-      on_line(mut f, span_line(f, n.span));
-      put(mut f, "\n");
-      f_block(mut f, n, 0);
-      put_indent(mut f, 0);
-      put(mut f, "}");
-      return;
-    }
-    put(mut f, "{ ");
-    f_block_inline(mut f, n);
-    put(mut f, " }");
+    // a bare block EXPRESSION — W.R14 §3.1: it breaks, printed
+    // WITHOUT the terminating ';' (the enclosing statement
+    // supplies it — f_stmt's `};` form here would double it)
+    put(mut f, "{");
+    on_line(mut f, span_line(f, n.span));
+    put(mut f, "\n");
+    // the closing aligns with the statement that carries the
+    // block — the body's own printing moves sdepth, so the entry
+    // depth rides a local
+    let d = f.sdepth;
+    f_block(mut f, n, d);
+    put_indent(mut f, d);
+    put(mut f, "}");
     return;
   }
   if k == NodeKind.Match as i32 {
-    // an arm block carrying multi-line statements forces the
-    // statement shape (the closure/if law)
-    let mut arms_inline = true;
-    let mut i = 0;
-    while i < n.arms.len() {
-      let ab = opt_node(n.arms.get(i).get().body);
-      if ab.kind as i32 == NodeKind.Block as i32 && !block_inline_ok(ab) {
-        arms_inline = false;
-      }
-      i = i + 1;
-    }
-    if !arms_inline {
-      f_stmt(mut f, n, 0);
-      return;
-    }
-    put(mut f, "match ");
-    f_expr(mut f, opt_node(n.scrutinee), 0);
-    put(mut f, " { ");
-    let mut a = 0;
-    while a < n.arms.len() {
-      if a > 0 { put(mut f, " "); }
-      let arm = n.arms.get(a).get();
-      f_pat(mut f, opt_node(arm.lhs));
-      match arm.guard {
-        Option.Some(g) => {
-          put(mut f, " if ");
-          f_expr(mut f, g, 0);
-        },
-        Option.None => {  },
-      }
-      put(mut f, " => ");
-      f_arm_body_inline(mut f, opt_node(arm.body));
-      put(mut f, ",");
-      a = a + 1;
-    }
-    put(mut f, " }");
+    // a match EXPRESSION — W.R14 §5.2: one arm per line; the
+    // statement shape carries it (braceless arm bodies stay
+    // inline per §3.5)
+    f_stmt(mut f, n, f.sdepth);
     return;
   }
   put(mut f, "<expr>");
@@ -976,7 +1063,9 @@ fn f_pat(mut f: F, n: Node) {
   if k == NodeKind.PatOr as i32 {
     let mut i = 0;
     while i < n.pats.len() {
-      if i > 0 { put(mut f, " | "); }
+      if i > 0 {
+        put(mut f, " | ");
+      }
       f_pat(mut f, n.pats.get(i).get());
       i = i + 1;
     }
@@ -985,7 +1074,9 @@ fn f_pat(mut f: F, n: Node) {
   if k == NodeKind.PatVariant as i32 {
     let mut i = 0;
     while i < n.segs.len() {
-      if i > 0 { put(mut f, "."); }
+      if i > 0 {
+        put(mut f, ".");
+      }
       put(mut f, n.segs.get(i).get());
       i = i + 1;
     }
@@ -993,7 +1084,9 @@ fn f_pat(mut f: F, n: Node) {
       put(mut f, "(");
       let mut p = 0;
       while p < n.pats.len() {
-        if p > 0 { put(mut f, ", "); }
+        if p > 0 {
+          put(mut f, ", ");
+        }
         f_pat(mut f, n.pats.get(p).get());
         p = p + 1;
       }
@@ -1004,7 +1097,9 @@ fn f_pat(mut f: F, n: Node) {
       put(mut f, " { ");
       let mut b = 0;
       while b < n.fnames.len() {
-        if b > 0 { put(mut f, ", "); }
+        if b > 0 {
+          put(mut f, ", ");
+        }
         put(mut f, n.fnames.get(b).get());
         b = b + 1;
       }
@@ -1015,14 +1110,18 @@ fn f_pat(mut f: F, n: Node) {
   if k == NodeKind.PatStruct as i32 {
     let mut i = 0;
     while i < n.segs.len() {
-      if i > 0 { put(mut f, "."); }
+      if i > 0 {
+        put(mut f, ".");
+      }
       put(mut f, n.segs.get(i).get());
       i = i + 1;
     }
     put(mut f, " { ");
     let mut fp = 0;
     while fp < n.fpats.len() {
-      if fp > 0 { put(mut f, ", "); }
+      if fp > 0 {
+        put(mut f, ", ");
+      }
       put(mut f, n.fnames.get(fp).get());
       put(mut f, ": ");
       f_pat(mut f, n.fpats.get(fp).get());
@@ -1053,7 +1152,9 @@ fn ctrl_inline_ok(n: Node) -> bool {
         }
         return block_inline_ok(eb);
       },
-      Option.None => { return true; },
+      Option.None => {
+        return true;
+      },
     }
   }
   if k == NodeKind.Match as i32 {
@@ -1061,8 +1162,12 @@ fn ctrl_inline_ok(n: Node) -> bool {
     while i < n.arms.len() {
       let ab = opt_node(n.arms.get(i).get().body);
       if ab.kind as i32 == NodeKind.Block as i32 {
-        if !block_inline_ok(ab) { return false; }
-      } else if !ctrl_inline_ok(ab) { return false; }
+        if !block_inline_ok(ab) {
+          return false;
+        }
+      } else if !ctrl_inline_ok(ab) {
+        return false;
+      }
       i = i + 1;
     }
     return true;
@@ -1085,37 +1190,47 @@ fn block_inline_ok(b: Node) -> bool {
     i = i + 1;
   }
   match b.tail {
-    Option.Some(t) => { return ctrl_inline_ok(t); },
-    Option.None => { return true; },
+    Option.Some(t) => {
+      return ctrl_inline_ok(t);
+    },
+    Option.None => {
+      return true;
+    },
   }
 }
 fn f_block_inline(mut f: F, b: Node) {
   let mut i = 0;
   while i < b.stmts.len() {
-    if i > 0 { put(mut f, " "); }
+    if i > 0 {
+      put(mut f, " ");
+    }
     f_stmt_inline(mut f, b.stmts.get(i).get());
     i = i + 1;
   }
   match b.tail {
     Option.Some(t) => {
-      if b.stmts.len() > 0 { put(mut f, " "); }
+      if b.stmts.len() > 0 {
+        put(mut f, " ");
+      }
       f_expr(mut f, t, 0);
     },
-    Option.None => {  },
+    Option.None => {},
   }
 }
 fn f_stmt_inline(mut f: F, n: Node) {
   let k = n.kind as i32;
   if k == NodeKind.Let as i32 {
     put(mut f, "let ");
-    if n.is_mut { put(mut f, "mut "); }
+    if n.is_mut {
+      put(mut f, "mut ");
+    }
     put(mut f, n.name);
     match n.ty_ann {
       Option.Some(t) => {
         put(mut f, ": ");
         put(mut f, render(t));
       },
-      Option.None => {  },
+      Option.None => {},
     }
     put(mut f, " = ");
     f_expr(mut f, opt_node(n.init), 0);
@@ -1147,7 +1262,9 @@ fn f_stmt_inline(mut f: F, n: Node) {
         put(mut f, "return ");
         f_expr(mut f, e, 0);
       },
-      Option.None => { put(mut f, "return"); },
+      Option.None => {
+        put(mut f, "return");
+      },
     }
     put(mut f, ";");
     return;
@@ -1187,7 +1304,9 @@ fn f_block(mut f: F, b: Node, depth: i32) {
     leading(mut f, span_line(f, st.span), depth + 1);
     put_indent(mut f, depth + 1);
     f_stmt(mut f, st, depth + 1);
-    on_line(mut f, node_end_line(f, st));
+    // W.R14: no trailing drain for statements — a comment on a
+    // continuation line leads the NEXT statement (a trailing form
+    // would move on the re-parse and break the fixpoint)
     put(mut f, "\n");
     i = i + 1;
   }
@@ -1195,228 +1314,30 @@ fn f_block(mut f: F, b: Node, depth: i32) {
     Option.Some(t) => {
       leading(mut f, span_line(f, t.span), depth + 1);
       put_indent(mut f, depth + 1);
+      // the tail prints at this block's statement depth, so a
+      // control/block EXPRESSION tail breaks where it sits
+      f.sdepth = depth + 1;
       if t.kind as i32 == NodeKind.Match as i32 || t.kind as i32 == NodeKind.If as i32 || t.kind as i32 == NodeKind.While as i32 || t.kind as i32 == NodeKind.Loop as i32 {
         f_stmt(mut f, t, depth + 1);
       } else {
         f_expr(mut f, t, 0);
       }
-      on_line(mut f, node_end_line(f, t));
       put(mut f, "\n");
-    },
-    Option.None => {  },
-  }
-}
-// ---- W.R2: the short-block single-line law --------------------------------------------
-//
-// A statement-position if/while/loop/match whose block holds
-// EXACTLY ONE simple statement (no nested block, no control
-// statement, no tail) prints on one line when the whole line
-// (indent included) fits 60 columns; two statements always
-// expand. The expression-position densities (closures, match
-// arms, if expressions) keep their own block_inline_ok law.
-fn short_block_ok(b: Node) -> bool {
-  if b.stmts.len() != 1 { return false; }
-  match b.tail {
-    Option.Some(_) => { return false; },
-    Option.None => {  },
-  }
-  let k = b.stmts.get(0).get().kind as i32;
-  return k == NodeKind.Let as i32 || k == NodeKind.Assign as i32 || k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 || k == NodeKind.Defer as i32 || k == NodeKind.BreakK as i32 || k == NodeKind.ContinueK as i32;
-}
-// a statement if folds when its then-block is short and its else
-// (block or else-if chain) folds the same way
-fn short_if_ok(n: Node) -> bool {
-  if !short_block_ok(opt_node(n.then_blk)) { return false; }
-  match n.else_blk {
-    Option.Some(eb) => {
-      if eb.kind as i32 == NodeKind.If as i32 {
-        return short_if_ok(eb);
-      }
-      return short_block_ok(eb);
-    },
-    Option.None => { return true; },
-  }
-}
-// every arm of a statement match folds: expression bodies ride
-// as-is, block bodies are short blocks
-fn short_match_ok(n: Node) -> bool {
-  let mut i = 0;
-  while i < n.arms.len() {
-    let ab = opt_node(n.arms.get(i).get().body);
-    if ab.kind as i32 == NodeKind.Block as i32 {
-      if !short_block_ok(ab) { return false; }
-    }
-    i = i + 1;
-  }
-  return true;
-}
-// the one-line shapes (no indent — the caller measures first, then
-// commits; identical text to the multi-line forms' inner content)
-fn f_if_oneline(mut f: F, n: Node) {
-  put(mut f, "if ");
-  f_expr(mut f, opt_node(n.cond), 1);
-  put(mut f, " { ");
-  f_block_inline(mut f, opt_node(n.then_blk));
-  put(mut f, " }");
-  match n.else_blk {
-    Option.Some(eb) => {
-      put(mut f, " else ");
-      if eb.kind as i32 == NodeKind.If as i32 {
-        f_if_oneline(mut f, eb);
-      } else {
-        put(mut f, "{ ");
-        f_block_inline(mut f, eb);
-        put(mut f, " }");
-      }
-    },
-    Option.None => {  },
-  }
-}
-// W.R7: a statement-led arm body renders WITHOUT its ';' — the
-// arm's comma is the terminator (one delimiter law)
-fn arm_body_is_stmt(b: Node) -> bool {
-  let k = b.kind as i32;
-  return k == NodeKind.Return as i32 || k == NodeKind.Defer as i32
-      || k == NodeKind.BreakK as i32 || k == NodeKind.ContinueK as i32;
-}
-
-fn f_arm_stmt(mut f: F, n: Node) {
-  let k = n.kind as i32;
-  if k == NodeKind.Return as i32 {
-    put(mut f, "return");
-    match n.expr1 {
-      Option.Some(e) => {
-        put(mut f, " ");
-        f_expr(mut f, e, 0);
-      },
-      Option.None => {  },
-    }
-    return;
-  }
-  if k == NodeKind.Defer as i32 {
-    put(mut f, "defer ");
-    f_expr(mut f, opt_node(n.expr1), 0);
-    return;
-  }
-  if k == NodeKind.BreakK as i32 {
-    put(mut f, "break");
-  } else {
-    put(mut f, "continue");
-  }
-  if len(n.label) > 0 {
-    put(mut f, " ");
-    put(mut f, n.label);
-  }
-}
-
-fn f_arm_body_inline(mut f: F, b: Node) {
-  if b.kind as i32 == NodeKind.Block as i32 {
-    put(mut f, "{ ");
-    f_block_inline(mut f, b);
-    put(mut f, " }");
-  } else if arm_body_is_stmt(b) {
-    f_arm_stmt(mut f, b);
-  } else {
-    f_expr(mut f, b, 0);
-  }
-}
-
-fn f_for_oneline(mut f: F, n: Node) {
-  if len(n.label) > 0 {
-    put(mut f, n.label);
-    put(mut f, ": ");
-  }
-  put(mut f, "for ");
-  put(mut f, n.name);
-  put(mut f, " in ");
-  f_expr(mut f, opt_node(n.init), 1);
-  match n.hi {
-    Option.Some(h) => {
-      put(mut f, "..");
-      f_expr(mut f, h, 1);
     },
     Option.None => {},
   }
-  put(mut f, " { ");
-  f_block_inline(mut f, opt_node(n.body));
-  put(mut f, " }");
-}
-
-fn f_loop_oneline(mut f: F, n: Node) {
-  if len(n.label) > 0 {
-    put(mut f, n.label);
-    put(mut f, ": ");
-  }
-  if n.kind as i32 == NodeKind.While as i32 {
-    put(mut f, "while ");
-    f_expr(mut f, opt_node(n.cond), 1);
-  } else {
-    put(mut f, "loop");
-  }
-  put(mut f, " { ");
-  f_block_inline(mut f, opt_node(n.body));
-  put(mut f, " }");
-}
-fn f_match_oneline(mut f: F, n: Node) {
-  put(mut f, "match ");
-  f_expr(mut f, opt_node(n.scrutinee), 1);
-  put(mut f, " { ");
-  let mut a = 0;
-  while a < n.arms.len() {
-    if a > 0 { put(mut f, " "); }
-    let arm = n.arms.get(a).get();
-    f_pat(mut f, opt_node(arm.lhs));
-    match arm.guard {
-      Option.Some(g) => {
-        put(mut f, " if ");
-        f_expr(mut f, g, 0);
-      },
-      Option.None => {  },
-    }
-    put(mut f, " => ");
-    f_arm_body_inline(mut f, opt_node(arm.body));
-    put(mut f, ",");
-    a = a + 1;
-  }
-  put(mut f, " }");
-}
-// render the one-line candidate into a scratch builder and count
-// its bytes — the 60-column law measures before committing
-fn stmt_oneline_len(n: Node, f: F) -> i32 {
-  let s = f_new(f.text, f.comments);
-  let k = n.kind as i32;
-  if k == NodeKind.If as i32 {
-    f_if_oneline(mut s, n);
-  } else if k == NodeKind.While as i32 || k == NodeKind.Loop as i32 {
-    f_loop_oneline(mut s, n);
-  } else if k == NodeKind.For as i32 {
-    f_for_oneline(mut s, n);
-  } else {
-    f_match_oneline(mut s, n);
-  }
-  return s.buf.len() as i32;
-}
-// the fold gate: short blocks AND the line (indent included)
-// fits 60 columns
-const SHORT_LINE_COLS: i32 = 60;
-fn stmt_folds_oneline(n: Node, f: F, depth: i32) -> bool {
-  let k = n.kind as i32;
-  let ok = if k == NodeKind.If as i32 { short_if_ok(n) } else if k == NodeKind.While as i32 || k == NodeKind.Loop as i32 { short_block_ok(opt_node(n.body)) } else if k == NodeKind.Match as i32 { short_match_ok(n) } else { false };
-  if !ok { return false; }
-  return stmt_oneline_len(n, f) + depth * 2 <= SHORT_LINE_COLS;
 }
 fn f_stmt(mut f: F, n: Node, depth: i32) {
+  f.sdepth = depth;
   let k = n.kind as i32;
   if k == NodeKind.Let as i32 || k == NodeKind.Assign as i32 || k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 || k == NodeKind.Defer as i32 || k == NodeKind.BreakK as i32 || k == NodeKind.ContinueK as i32 {
     f_stmt_inline(mut f, n);
     return;
   }
   if k == NodeKind.If as i32 {
-    // W.R2: a short then/else folds onto one line when it fits
-    if stmt_folds_oneline(n, f, depth) {
-      f_if_oneline(mut f, n);
-      return;
-    }
+    // W.R14 (spec/formatting.md §3): the braces own their lines —
+    // no width ever decides a fold; else-if shares the closing
+    // line (§3.4)
     // statement-if: multi-line arms; else-if chains fold
     put(mut f, "if ");
     f_expr(mut f, opt_node(n.cond), 1);
@@ -1438,16 +1359,12 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
         f_block(mut f, eb, depth);
         put_indent(mut f, depth);
       },
-      Option.None => {  },
+      Option.None => {},
     }
     put(mut f, "}");
     return;
   }
   if k == NodeKind.While as i32 || k == NodeKind.Loop as i32 {
-    if stmt_folds_oneline(n, f, depth) {
-      f_loop_oneline(mut f, n);
-      return;
-    }
     if len(n.label) > 0 {
       put(mut f, n.label);
       put(mut f, ": ");
@@ -1467,19 +1384,8 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
     return;
   }
   if k == NodeKind.Block as i32 {
-    // W.R2: a short bare block folds with its terminator
-    if short_block_ok(n) {
-      let s = f_new(f.text, f.comments);
-      f_block_inline(mut s, n);
-      if s.buf.len() as i32 + depth * 2 <= SHORT_LINE_COLS + 3 {
-        put(mut f, "{ ");
-        f_block_inline(mut f, n);
-        put(mut f, " };");
-        return;
-      }
-    }
-    // a statement-position bare block that cannot fold onto one
-    // line: the braces own their lines exactly like a loop body.
+    // W.R14 (spec/formatting.md §3.1): a bare block breaks — the
+    // braces own their lines.
     // The trailing `;` terminates the statement — the parser cannot
     // know the block ends without it
     put(mut f, "{");
@@ -1492,11 +1398,7 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
   }
   if k == NodeKind.For as i32 {
     // W.R6: the surface keeps `for`; emission only ever sees the
-    // checker's desugared while
-    if stmt_folds_oneline(n, f, depth) {
-      f_for_oneline(mut f, n);
-      return;
-    }
+    // checker's desugared while. W.R14: braces always break.
     if len(n.label) > 0 {
       put(mut f, n.label);
       put(mut f, ": ");
@@ -1521,10 +1423,6 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
     return;
   }
   if k == NodeKind.Match as i32 {
-    if stmt_folds_oneline(n, f, depth) {
-      f_match_oneline(mut f, n);
-      return;
-    }
     put(mut f, "match ");
     f_expr(mut f, opt_node(n.scrutinee), 1);
     put(mut f, " {");
@@ -1541,20 +1439,20 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
           put(mut f, " if ");
           f_expr(mut f, g, 0);
         },
-        Option.None => {  },
+        Option.None => {},
       }
       put(mut f, " => ");
       let b = opt_node(arm.body);
-      if b.kind as i32 == NodeKind.Block as i32 && (b.stmts.len() > 1 || b.tail != Option.None) {
+      if b.kind as i32 == NodeKind.Block as i32 && b.stmts.len() == 0 && b.tail == Option.None {
+        // W.R14 §3.6: an empty arm body is `{}`
+        put(mut f, "{},");
+      } else if b.kind as i32 == NodeKind.Block as i32 {
+        // W.R14 §3.1: a braced arm body breaks — the braces own
+        // their lines
         put(mut f, "{\n");
         f_block(mut f, b, depth + 1);
         put_indent(mut f, depth + 1);
         put(mut f, "},");
-      } else if b.kind as i32 == NodeKind.Block as i32 {
-        // a single-statement arm keeps braces inline
-        put(mut f, "{ ");
-        f_block_inline(mut f, b);
-        put(mut f, " },");
       } else if arm_body_is_stmt(b) {
         f_arm_stmt(mut f, b);
         put(mut f, ",");
@@ -1562,7 +1460,6 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
         f_expr(mut f, b, 0);
         put(mut f, ",");
       }
-      on_line(mut f, node_end_line(f, arm));
       put(mut f, "\n");
       a = a + 1;
     }
@@ -1573,13 +1470,53 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
   f_expr(mut f, n, 0);
   put(mut f, ";");
 }
+// W.R7: a statement-led arm body renders WITHOUT its ';' — the
+// arm's comma is the terminator (one delimiter law)
+fn f_arm_stmt(mut f: F, n: Node) {
+  let k = n.kind as i32;
+  if k == NodeKind.Return as i32 {
+    put(mut f, "return");
+    match n.expr1 {
+      Option.Some(e) => {
+        put(mut f, " ");
+        f_expr(mut f, e, 0);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Defer as i32 {
+    put(mut f, "defer ");
+    f_expr(mut f, opt_node(n.expr1), 0);
+    return;
+  }
+  if k == NodeKind.BreakK as i32 || k == NodeKind.ContinueK as i32 {
+    if k == NodeKind.BreakK as i32 {
+      put(mut f, "break");
+    } else {
+      put(mut f, "continue");
+    }
+    if len(n.label) > 0 {
+      put(mut f, " ");
+      put(mut f, n.label);
+    }
+    return;
+  }
+  return;
+}
+fn arm_body_is_stmt(b: Node) -> bool {
+  let k = b.kind as i32;
+  return k == NodeKind.Return as i32 || k == NodeKind.Defer as i32 || k == NodeKind.BreakK as i32 || k == NodeKind.ContinueK as i32;
+}
 // ---- declarations ----------------------------------------------------------------------
 // `bare`: inside an impl — the member prints without the owner
 // prefix (the impl carries the target; `fn T.m` there would
 // re-parse as a struct method and change the meaning)
 fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
   put_indent(mut f, depth);
-  if n.is_pub { put(mut f, "pub "); }
+  if n.is_pub {
+    put(mut f, "pub ");
+  }
   put(mut f, "fn ");
   if len(n.owner) > 0 && !bare {
     put(mut f, n.owner);
@@ -1593,7 +1530,7 @@ fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
       put(mut f, " -> ");
       put(mut f, render(t));
     },
-    Option.None => {  },
+    Option.None => {},
   }
   put(mut f, " {");
   on_line(mut f, span_line(f, n.span));
@@ -1623,14 +1560,20 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
     } else if k == NodeKind.StructDecl as i32 {
       let mut field_line = dl + 1;
       put_indent(mut f, 0);
-      if d.is_pub { put(mut f, "pub "); }
+      if d.is_pub {
+        put(mut f, "pub ");
+      }
       put(mut f, "struct ");
       put(mut f, d.name);
       f_gparams(mut f, d.gparams);
       put(mut f, " {");
       on_line(mut f, dl);
       put(mut f, "\n");
-      let mut last_field_line = if d.end_line != 0 { d.end_line - 1 } else { field_line };
+      let mut last_field_line = if d.end_line != 0 {
+        d.end_line - 1
+      } else {
+        field_line
+      };
       let mut fi = 0;
       while fi < d.fields.len() {
         let fd = d.fields.get(fi).get();
@@ -1638,8 +1581,12 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         // a stamped field carries its real source line — comments
         // (and blank lines) between fields hold their places;
         // unstamped fields keep the consecutive-line model
-        if fd.line != 0 { fl = fd.line; }
-        if fl > last_field_line { fl = 0; }
+        if fd.line != 0 {
+          fl = fd.line;
+        }
+        if fl > last_field_line {
+          fl = 0;
+        }
         leading(mut f, fl, 1);
         put_indent(mut f, 1);
         put(mut f, fd.name);
@@ -1658,7 +1605,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, "\n");
     } else if k == NodeKind.EnumDecl as i32 {
       put_indent(mut f, 0);
-      if d.is_pub { put(mut f, "pub "); }
+      if d.is_pub {
+        put(mut f, "pub ");
+      }
       put(mut f, "enum ");
       put(mut f, d.name);
       f_gparams(mut f, d.gparams);
@@ -1668,7 +1617,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       while vi < d.variants.len() {
         let v = d.variants.get(vi).get();
         let mut vl = variant_line;
-        if v.line != 0 { vl = v.line; }
+        if v.line != 0 {
+          vl = v.line;
+        }
         leading(mut f, vl, 1);
         variant_line = vl + 1;
         put_indent(mut f, 1);
@@ -1677,7 +1628,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           put(mut f, "(");
           let mut t = 0;
           while t < v.tuple_tys.len() {
-            if t > 0 { put(mut f, ", "); }
+            if t > 0 {
+              put(mut f, ", ");
+            }
             put(mut f, render(v.tuple_tys.get(t).get()));
             t = t + 1;
           }
@@ -1686,7 +1639,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           put(mut f, " { ");
           let mut t = 0;
           while t < v.fields.len() {
-            if t > 0 { put(mut f, ", "); }
+            if t > 0 {
+              put(mut f, ", ");
+            }
             put(mut f, v.fields.get(t).get().name);
             put(mut f, ": ");
             put(mut f, render(v.fields.get(t).get().ty));
@@ -1700,7 +1655,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, "}\n");
     } else if k == NodeKind.TraitDecl as i32 {
       put_indent(mut f, 0);
-      if d.is_pub { put(mut f, "pub "); }
+      if d.is_pub {
+        put(mut f, "pub ");
+      }
       put(mut f, "trait ");
       put(mut f, d.name);
       put(mut f, " {\n");
@@ -1717,14 +1674,14 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             put(mut f, " -> ");
             put(mut f, render(t));
           },
-          Option.None => {  },
+          Option.None => {},
         }
         match mm.body {
           Option.Some(b) => {
             put(mut f, " ");
             f_expr(mut f, b, 0);
           },
-          Option.None => {  },
+          Option.None => {},
         }
         put(mut f, ",\n");
         m = m + 1;
@@ -1737,7 +1694,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, " ");
       let mut s = 0;
       while s < d.trait_segs.len() {
-        if s > 0 { put(mut f, "."); }
+        if s > 0 {
+          put(mut f, ".");
+        }
         put(mut f, d.trait_segs.get(s).get());
         s = s + 1;
       }
@@ -1747,7 +1706,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         put(mut f, "[");
         let mut t = 0;
         while t < d.targs.len() {
-          if t > 0 { put(mut f, ", "); }
+          if t > 0 {
+            put(mut f, ", ");
+          }
           put(mut f, d.targs.get(t).get());
           t = t + 1;
         }
@@ -1762,7 +1723,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, "}\n");
     } else if k == NodeKind.ConstDecl as i32 || k == NodeKind.StaticDecl as i32 || k == NodeKind.ExternDecl as i32 {
       put_indent(mut f, 0);
-      if d.is_pub { put(mut f, "pub "); }
+      if d.is_pub {
+        put(mut f, "pub ");
+      }
       if k == NodeKind.ConstDecl as i32 {
         put(mut f, "const ");
       } else if k == NodeKind.StaticDecl as i32 {
@@ -1785,27 +1748,33 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           put(mut f, ": ");
           put(mut f, render(t));
         },
-        Option.None => {  },
+        Option.None => {},
       }
       match d.init {
         Option.Some(init) => {
           put(mut f, " = ");
           f_expr(mut f, init, 0);
         },
-        Option.None => {  },
+        Option.None => {},
       }
       put(mut f, ";\n");
     } else if k == NodeKind.UseDecl as i32 {
       put_indent(mut f, 0);
-      if d.is_pub { put(mut f, "pub "); }
+      if d.is_pub {
+        put(mut f, "pub ");
+      }
       put(mut f, "use ");
       let mut s = 0;
       while s < d.use_segs.len() {
-        if s > 0 { put(mut f, "."); }
+        if s > 0 {
+          put(mut f, ".");
+        }
         put(mut f, d.use_segs.get(s).get());
         s = s + 1;
       }
-      if d.use_star { put(mut f, ".*"); }
+      if d.use_star {
+        put(mut f, ".*");
+      }
       if len(d.use_as) > 0 {
         put(mut f, " as ");
         put(mut f, d.use_as);

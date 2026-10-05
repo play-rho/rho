@@ -8,7 +8,7 @@ Commands, layout, and pipelines for working on rho itself.
 make                # build boot (build/rho) — clang, C11, -Wall -Wextra -Werror
 make test           # selftest + suites + corpus (the gate, once wired)
 
-./build/rho build <file.rho> -o out.wasm [--set name=value] [-g] [--emit-wat]
+./build/rho build <file.rho> -o out.wasm [--set name=value] [-g] [--emit-wat] [--export f] [--no-entry] [--initial-memory P] [--import-memory [--import-module M]]
 ./build/rho run   <file.rho> [--set name=value]
 ./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens (H0.1)] [--dump-types (H0.1)]
 ./build/rho fmt   <file.rho>                     # B8.1

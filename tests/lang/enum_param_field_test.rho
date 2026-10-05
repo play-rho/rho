@@ -24,18 +24,30 @@ fn via_param(k: K, n: i32) -> T {
 fn main() -> i32 {
   let a = via_local(4);
   match a.kind {
-    K.B(v) => { printf("local={} ", v); },
-    K.A => { printf("local-a "); },
+    K.B(v) => {
+      printf("local={} ", v);
+    },
+    K.A => {
+      printf("local-a ");
+    },
   }
   let b = via_param(K.B(5), 6);
   match b.kind {
-    K.B(v2) => { printf("param={}\n", v2); },
-    K.A => { printf("param-a "); },
+    K.B(v2) => {
+      printf("param={}\n", v2);
+    },
+    K.A => {
+      printf("param-a ");
+    },
   }
   let c = build_t(K.B(3), 7);
   match c.kind {
-    K.B(v3) => { printf("{} {}\n", v3, c.n); },
-    K.A => { printf("a "); },
+    K.B(v3) => {
+      printf("{} {}\n", v3, c.n);
+    },
+    K.A => {
+      printf("a ");
+    },
   }
   return 0;
 }

@@ -22,38 +22,70 @@ pub enum H {
 }
 fn main() -> i32 {
   match F.B(true) {
-    F.B(b) => { printf("{} ", b); },
-    _ => { printf("bo "); },
+    F.B(b) => {
+      printf("{} ", b);
+    },
+    _ => {
+      printf("bo ");
+    },
   }
   match F.B(false) {
-    F.B(b2) => { printf("{} ", b2); },
-    _ => { printf("bo2 "); },
+    F.B(b2) => {
+      printf("{} ", b2);
+    },
+    _ => {
+      printf("bo2 ");
+    },
   }
   match F.D(1.5) {
-    F.D(d) => { printf("{}\n", d); },
-    _ => { printf("do "); },
+    F.D(d) => {
+      printf("{}\n", d);
+    },
+    _ => {
+      printf("do ");
+    },
   }
   match G.I(7) {
-    G.I(i) => { printf("{} ", i); },
-    _ => { printf("io "); },
+    G.I(i) => {
+      printf("{} ", i);
+    },
+    _ => {
+      printf("io ");
+    },
   }
   match G.L(-9) {
-    G.L(l) => { printf("{} ", l); },
-    _ => { printf("lo "); },
+    G.L(l) => {
+      printf("{} ", l);
+    },
+    _ => {
+      printf("lo ");
+    },
   }
   let t = 1 == 1;
   match F.B(t) {
-    F.B(b3) => { printf("{}\n", b3); },
-    _ => { printf("bo3 "); },
+    F.B(b3) => {
+      printf("{}\n", b3);
+    },
+    _ => {
+      printf("bo3 ");
+    },
   }
   match H.Q(2.5) {
-    H.Q(q) => { printf("{} ", q); },
-    _ => { printf("qo "); },
+    H.Q(q) => {
+      printf("{} ", q);
+    },
+    _ => {
+      printf("qo ");
+    },
   }
   let neg: i64 = 0 - 7;
   match H.P(neg) {
-    H.P(p) => { printf("{}\n", p); },
-    _ => { printf("po "); },
+    H.P(p) => {
+      printf("{}\n", p);
+    },
+    _ => {
+      printf("po ");
+    },
   }
   return 0;
 }

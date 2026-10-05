@@ -21,7 +21,9 @@ fn apply2(g: fn(i32, i32) -> i32, x: i32, y: i32) -> i32 {
 }
 // a fn-typed return: the branch arms unify on the fn type
 fn pick(which: bool) -> fn(i32, i32) -> i32 {
-  if which { return add; }
+  if which {
+    return add;
+  }
   return sub;
 }
 struct Runner {

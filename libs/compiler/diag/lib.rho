@@ -33,7 +33,9 @@ pub fn Diags.has_errors(self) -> bool {
   let mut i = 0;
   while i < self.items.len() {
     let d = self.items.get(i).get();
-    if d.sev == Severity.Err { return true; }
+    if d.sev == Severity.Err {
+      return true;
+    }
     i = i + 1;
   }
   return false;
@@ -42,7 +44,10 @@ pub fn Diags.has_errors(self) -> bool {
 // Severity words and code widths are pinned; msg text is the
 // catalog's, never interpolated twice.
 pub fn render(d: Diag, file: string) -> string {
-  let sev = match d.sev { Severity.Err => "error", Severity.Warn => "warning", };
+  let sev = match d.sev {
+    Severity.Err => "error",
+    Severity.Warn => "warning",
+  };
   return format("{}:{}: {} {}: {}", file, d.span.off, sev, d.code, d.msg);
 }
 pub fn err(span: Span, code: i32, msg: string) -> Diag {

@@ -10,7 +10,15 @@ use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
 use backends.native.demo_exit_arm64;
 fn dump(machine: i32, code: []u8) {
-  let e = match elf_static(machine, code) { Result.Ok(b) => { b }, Result.Err(m) => { printf("ERR {}\n", m); return; }, };
+  let e = match elf_static(machine, code) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(m) => {
+      printf("ERR {}\n", m);
+      return;
+    },
+  };
   let mut i = 0;
   while i < len(e) as i32 {
     printf("{}\n", e[i] as i64);

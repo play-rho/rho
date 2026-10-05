@@ -13,8 +13,12 @@ fn mk(a: i32) -> Wide {
 }
 fn ninth(w: Wide) -> i32 {
   match w {
-    Wide.Big(a, b, c, d, e, f, g, h, i, j) => { return i; },
-    Wide.Empty => { return -1; },
+    Wide.Big(a, b, c, d, e, f, g, h, i, j) => {
+      return i;
+    },
+    Wide.Empty => {
+      return -1;
+    },
   }
   return -2;
 }

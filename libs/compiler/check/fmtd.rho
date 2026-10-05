@@ -24,7 +24,9 @@ pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
   let mut d = fmtd_default();
   let n = len(s) as i32;
   let mut i = 0;
-  if n == 0 { return Result.Ok(d); }
+  if n == 0 {
+    return Result.Ok(d);
+  }
   let c0 = s[0];
   if c0 == 60 || c0 == 62 || c0 == 94 {
     d.align = c0;
@@ -117,8 +119,12 @@ pub fn fmt_scan_holes(s: string) -> Result[Vec[FmtSpec], string] {
           k = k + 1;
         }
         match fmtd_parse(body) {
-          Result.Err(msg) => { return Result.Err("format string byte " + format("{}", i as i64) + ": " + msg); },
-          Result.Ok(d) => { holes.push(d); },
+          Result.Err(msg) => {
+            return Result.Err("format string byte " + format("{}", i as i64) + ": " + msg);
+          },
+          Result.Ok(d) => {
+            holes.push(d);
+          },
         }
         i = j + 1;
         continue;

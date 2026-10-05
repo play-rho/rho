@@ -10,7 +10,9 @@ fn main() -> i32 {
     },
     Result.Ok(b) => {
       match io.write_file(out, str_from_bytes(b, len(b) as i32)) {
-        Result.Ok(_) => { return 0; },
+        Result.Ok(_) => {
+          return 0;
+        },
         Result.Err(e2) => {
           printf("IO ERR: {}\n", e2);
           return 1;

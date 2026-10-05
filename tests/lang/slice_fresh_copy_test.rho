@@ -29,15 +29,27 @@ fn main() -> i32 {
   let mut it = v.items();
   it[0] = 200;
   it[63] = 201;
-  if it[0] as i32 != 200 { return 1; }
-  if it[63] as i32 != 201 { return 1; }
+  if it[0] as i32 != 200 {
+    return 1;
+  }
+  if it[63] as i32 != 201 {
+    return 1;
+  }
   printf("copy {} {}\n", it[0] as i32, it[63] as i32);
   // the source vec is untouched: a fresh items() mints copy B
-  if v.items()[0] as i32 != 0 { return 1; }
-  if v.items()[63] as i32 != 63 { return 1; }
+  if v.items()[0] as i32 != 0 {
+    return 1;
+  }
+  if v.items()[63] as i32 != 63 {
+    return 1;
+  }
   printf("src {} {}\n", v.items()[0] as i32, v.items()[63] as i32);
-  if !(neighbors.get(0).get() == "alpha") { return 1; }
-  if !(neighbors.get(1).get() == "beta") { return 1; }
+  if !(neighbors.get(0).get() == "alpha") {
+    return 1;
+  }
+  if !(neighbors.get(1).get() == "beta") {
+    return 1;
+  }
   printf("neighbors {} {}\n", neighbors.get(0).get(), neighbors.get(1).get());
   // churn: many bound copies written and discarded; the source and
   // neighbors must stay intact (no stray writes anywhere)
@@ -47,9 +59,15 @@ fn main() -> i32 {
     tmp[1] = c as u8;
     c = c + 1;
   }
-  if v.items()[1] as i32 != 1 { return 1; }
-  if !(neighbors.get(0).get() == "alpha") { return 1; }
-  if !(neighbors.get(1).get() == "beta") { return 1; }
+  if v.items()[1] as i32 != 1 {
+    return 1;
+  }
+  if !(neighbors.get(0).get() == "alpha") {
+    return 1;
+  }
+  if !(neighbors.get(1).get() == "beta") {
+    return 1;
+  }
   printf("churn-ok\n");
   // contrast lane: a chained FIELD store aliases the real buffer
   // (the field pair points into the vec's own data) — chain.rho's
@@ -57,12 +75,18 @@ fn main() -> i32 {
   let mut hv = Vec[Holder] { buf: [], n: 0 };
   hv.push(Holder { buf: make([]u8, 4, 7), n: 1 });
   hv.get(0).get().buf[0] = 90;
-  if hv.get(0).get().buf[0] as i32 != 90 { return 1; }
+  if hv.get(0).get().buf[0] as i32 != 90 {
+    return 1;
+  }
   // ...while a store through a fresh range-slice of it does not
   let mut hit = hv.get(0).get().buf[0..1];
   hit[0] = 99;
-  if hv.get(0).get().buf[0] as i32 != 90 { return 1; }
-  if hit[0] as i32 != 99 { return 1; }
+  if hv.get(0).get().buf[0] as i32 != 90 {
+    return 1;
+  }
+  if hit[0] as i32 != 99 {
+    return 1;
+  }
   printf("field-alias 90 copy-only 99\n");
   return 0;
 }

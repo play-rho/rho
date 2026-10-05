@@ -34,7 +34,11 @@ fn main() -> i32 {
   let half = 0.25;
   let bump = 1;
   let on = true;
-  let mix = fn() -> i64 { let m = if on { 1 as i64 } else { 0 as i64 }; return big * 2 + bump as i64 + m; };
+  let mix = fn() -> i64 { let m = if on {
+    1 as i64
+  } else {
+    0 as i64
+  }; return big * 2 + bump as i64 + m; };
   printf("{}\n", mix());
   // a string capture: the box owns the +1, the walker returns it
   let tag = "hi-";
@@ -87,7 +91,9 @@ fn main() -> i32 {
   let shared = 1;
   let ra = fn() -> i32 { return shared + 10; };
   let rb = fn() -> i32 { return shared + 20; };
-  if ra() == 11 { printf("{}\n", rb() - 30); }
+  if ra() == 11 {
+    printf("{}\n", rb() - 30);
+  }
   return 0;
 }
 struct Mk {

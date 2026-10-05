@@ -14,6 +14,10 @@ fn main() -> i32 {
   let inf = 1.0 / 0.0;
   printf("{} ", inf);
   let nan = 0.0 / 0.0;
-  if nan != nan { printf("1\n"); } else { printf("0\n"); }
+  if nan != nan {
+    printf("1\n");
+  } else {
+    printf("0\n");
+  }
   return 0;
 }

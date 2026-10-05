@@ -9,36 +9,55 @@ use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
 use backends.native.demo_exit_arm64;
 use battery_stmt.str_contains;
-
 test "elf: the ehdr is byte-pinned (ident, class, machine, layout)" {
   let e = match elf_static(EM_X86_64, demo_exit_amd64()) {
-    Result.Ok(b) => { b },
-    Result.Err(e) => { assert(false); return; },
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
   };
-  assert(len(e) == 132);                    // 64 + 56 + 12
+  // 64 + 56 + 12
+  assert(len(e) == 132);
   assert(e[0] == 127 && e[1] == 69 && e[2] == 76 && e[3] == 70);
   assert(e[4] == 2 && e[5] == 1 && e[6] == 1 && e[7] == 0);
-  assert(e[16] == 2 && e[17] == 0);         // ET_EXEC le
-  assert(e[18] == 62 && e[19] == 0);        // EM_X86_64 le
+  // ET_EXEC le
+  assert(e[16] == 2 && e[17] == 0);
+  // EM_X86_64 le
+  assert(e[18] == 62 && e[19] == 0);
   assert(e[20] == 1 && e[21] == 0 && e[22] == 0 && e[23] == 0);
-  assert(e[24] == 120 && e[25] == 0 && e[26] == 64
-         && e[27] == 0 && e[28] == 0 && e[29] == 0 && e[30] == 0
-         && e[31] == 0);                    // e_entry = 0x400078
-  assert(e[32] == 64 && e[33] == 0);        // e_phoff = 64
-  assert(e[56] == 1 && e[57] == 0);         // e_phnum = 1
+  assert(e[24] == 120 && e[25] == 0 && e[26] == 64 && e[27] == 0 && e[28] == 0 && e[29] == 0 && e[30] == 0 && e[31] == 0);
+  // e_entry = 0x400078
+  // e_phoff = 64
+  assert(e[32] == 64 && e[33] == 0);
+  // e_phnum = 1
+  assert(e[56] == 1 && e[57] == 0);
 }
-
 test "elf: the machine row is the only ISA delta (same payload)" {
   let a = match elf_static(EM_AARCH64, demo_exit_arm64()) {
-    Result.Ok(b) => { b },
-    Result.Err(e) => { assert(false); return; },
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
   };
   assert(len(a) == 132);
-  assert(a[18] == 183 && a[19] == 0);       // EM_AARCH64 le
-  assert(a[124] == 0xa8);                   // the arm64 payload rode through
+  // EM_AARCH64 le
+  assert(a[18] == 183 && a[19] == 0);
+  // the arm64 payload rode through
+  assert(a[124] == 168);
   let x = match elf_static(EM_X86_64, demo_exit_arm64()) {
-    Result.Ok(b) => { b },
-    Result.Err(e) => { assert(false); return; },
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
   };
   let mut i = 0;
   let mut diffs = 0;
@@ -48,30 +67,39 @@ test "elf: the machine row is the only ISA delta (same payload)" {
     }
     i = i + 1;
   }
-  assert(diffs == 1);                       // e_machine low byte only
+  // e_machine low byte only
+  assert(diffs == 1);
 }
-
 test "elf: the phdr is one R+X PT_LOAD over the whole file" {
   let e = match elf_static(EM_X86_64, demo_exit_amd64()) {
-    Result.Ok(b) => { b },
-    Result.Err(e) => { assert(false); return; },
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
   };
-  let p = 64;                               // phdr base
-  assert(e[p] == 1 && e[p + 4] == 5);       // PT_LOAD, R|X
+  // phdr base
+  let p = 64;
+  // PT_LOAD, R|X
+  assert(e[p] == 1 && e[p + 4] == 5);
   // p_vaddr = 0x400000 at p+16
-  assert(e[p + 16] == 0 && e[p + 17] == 0 && e[p + 18] == 64
-         && e[p + 19] == 0);
+  assert(e[p + 16] == 0 && e[p + 17] == 0 && e[p + 18] == 64 && e[p + 19] == 0);
   // p_filesz = p_memsz = 132 at p+32 and p+40
   assert(e[p + 32] == 132 && e[p + 40] == 132);
   // p_align = 4096 at p+48
   assert(e[p + 48] == 0 && e[p + 49] == 16);
   // the demo image rides at 120
-  assert(e[120] == 0xbf && e[125] == 0xb8);
+  assert(e[120] == 191 && e[125] == 184);
 }
-
 test "elf: unknown machines refuse by name" {
   match elf_static(3, demo_exit_amd64()) {
-    Result.Ok(b) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "unknown e_machine 3")); },
+    Result.Ok(b) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown e_machine 3"));
+    },
   }
 }

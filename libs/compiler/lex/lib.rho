@@ -141,102 +141,294 @@ pub fn ident_token(name: string, sp: Span) -> Token {
 // '…'` diagnostics and the dump renderer both render through it).
 pub fn tok_name(k: TokKind) -> string {
   match k {
-    TokKind.Eof => { return "eof"; },
-    TokKind.Int => { return "int"; },
-    TokKind.Float => { return "float"; },
-    TokKind.Str => { return "string"; },
-    TokKind.True => { return "true"; },
-    TokKind.False => { return "false"; },
-    TokKind.Ident => { return "ident"; },
-    TokKind.Fn => { return "fn"; },
-    TokKind.Let => { return "let"; },
-    TokKind.Mut => { return "mut"; },
-    TokKind.Const => { return "const"; },
-    TokKind.Static => { return "static"; },
-    TokKind.Extern => { return "extern"; },
-    TokKind.Struct => { return "struct"; },
-    TokKind.Enum => { return "enum"; },
-    TokKind.Trait => { return "trait"; },
-    TokKind.Impl => { return "impl"; },
-    TokKind.For => { return "for"; },
-    TokKind.Dyn => { return "dyn"; },
-    TokKind.TestT => { return "test"; },
-    TokKind.Use => { return "use"; },
-    TokKind.Pub => { return "pub"; },
-    TokKind.As => { return "as"; },
-    TokKind.If => { return "if"; },
-    TokKind.Else => { return "else"; },
-    TokKind.While => { return "while"; },
-    TokKind.Loop => { return "loop"; },
-    TokKind.Match => { return "match"; },
-    TokKind.Return => { return "return"; },
-    TokKind.Defer => { return "defer"; },
-    TokKind.Break => { return "break"; },
-    TokKind.Continue => { return "continue"; },
-    TokKind.Panic => { return "panic"; },
-    TokKind.Make => { return "make"; },
-    TokKind.Null => { return "null"; },
-    TokKind.SelfTy => { return "Self"; },
-    TokKind.Weak => { return "weak"; },
-    TokKind.I8 => { return "i8"; },
-    TokKind.I16 => { return "i16"; },
-    TokKind.I32 => { return "i32"; },
-    TokKind.I64 => { return "i64"; },
-    TokKind.U8 => { return "u8"; },
-    TokKind.U16 => { return "u16"; },
-    TokKind.U32 => { return "u32"; },
-    TokKind.U64 => { return "u64"; },
-    TokKind.Usize => { return "usize"; },
-    TokKind.F32 => { return "f32"; },
-    TokKind.F64 => { return "f64"; },
-    TokKind.BoolTy => { return "bool"; },
-    TokKind.StrTy => { return "string"; },
-    TokKind.LP => { return "("; },
-    TokKind.RP => { return ")"; },
-    TokKind.LBrace => { return "{"; },
-    TokKind.RBrace => { return "}"; },
-    TokKind.LBrack => { return "["; },
-    TokKind.RBrack => { return "]"; },
-    TokKind.Comma => { return ","; },
-    TokKind.Semi => { return ";"; },
-    TokKind.Colon => { return ":"; },
-    TokKind.Dot => { return "."; },
-    TokKind.DotDot => { return ".."; },
-    TokKind.Ellipsis => { return "..."; },
-    TokKind.Arrow => { return "->"; },
-    TokKind.FatArrow => { return "=>"; },
-    TokKind.Plus => { return "+"; },
-    TokKind.Minus => { return "-"; },
-    TokKind.Star => { return "*"; },
-    TokKind.Slash => { return "/"; },
-    TokKind.Percent => { return "%"; },
-    TokKind.Amp => { return "&"; },
-    TokKind.Pipe => { return "|"; },
-    TokKind.Caret => { return "^"; },
-    TokKind.Tilde => { return "~"; },
-    TokKind.Bang => { return "!"; },
-    TokKind.Shl => { return "<<"; },
-    TokKind.Shr => { return ">>"; },
-    TokKind.Lt => { return "<"; },
-    TokKind.Gt => { return ">"; },
-    TokKind.Le => { return "<="; },
-    TokKind.Ge => { return ">="; },
-    TokKind.EqEq => { return "=="; },
-    TokKind.Ne => { return "!="; },
-    TokKind.Eq => { return "="; },
-    TokKind.PlusEq => { return "+="; },
-    TokKind.MinusEq => { return "-="; },
-    TokKind.StarEq => { return "*="; },
-    TokKind.SlashEq => { return "/="; },
-    TokKind.ModEq => { return "%="; },
-    TokKind.AndEq => { return "&="; },
-    TokKind.OrEq => { return "|="; },
-    TokKind.XorEq => { return "^="; },
-    TokKind.ShlEq => { return "<<="; },
-    TokKind.ShrEq => { return ">>="; },
-    TokKind.AmpAmp => { return "&&"; },
-    TokKind.PipePipe => { return "||"; },
-    TokKind.Question => { return "?"; },
+    TokKind.Eof => {
+      return "eof";
+    },
+    TokKind.Int => {
+      return "int";
+    },
+    TokKind.Float => {
+      return "float";
+    },
+    TokKind.Str => {
+      return "string";
+    },
+    TokKind.True => {
+      return "true";
+    },
+    TokKind.False => {
+      return "false";
+    },
+    TokKind.Ident => {
+      return "ident";
+    },
+    TokKind.Fn => {
+      return "fn";
+    },
+    TokKind.Let => {
+      return "let";
+    },
+    TokKind.Mut => {
+      return "mut";
+    },
+    TokKind.Const => {
+      return "const";
+    },
+    TokKind.Static => {
+      return "static";
+    },
+    TokKind.Extern => {
+      return "extern";
+    },
+    TokKind.Struct => {
+      return "struct";
+    },
+    TokKind.Enum => {
+      return "enum";
+    },
+    TokKind.Trait => {
+      return "trait";
+    },
+    TokKind.Impl => {
+      return "impl";
+    },
+    TokKind.For => {
+      return "for";
+    },
+    TokKind.Dyn => {
+      return "dyn";
+    },
+    TokKind.TestT => {
+      return "test";
+    },
+    TokKind.Use => {
+      return "use";
+    },
+    TokKind.Pub => {
+      return "pub";
+    },
+    TokKind.As => {
+      return "as";
+    },
+    TokKind.If => {
+      return "if";
+    },
+    TokKind.Else => {
+      return "else";
+    },
+    TokKind.While => {
+      return "while";
+    },
+    TokKind.Loop => {
+      return "loop";
+    },
+    TokKind.Match => {
+      return "match";
+    },
+    TokKind.Return => {
+      return "return";
+    },
+    TokKind.Defer => {
+      return "defer";
+    },
+    TokKind.Break => {
+      return "break";
+    },
+    TokKind.Continue => {
+      return "continue";
+    },
+    TokKind.Panic => {
+      return "panic";
+    },
+    TokKind.Make => {
+      return "make";
+    },
+    TokKind.Null => {
+      return "null";
+    },
+    TokKind.SelfTy => {
+      return "Self";
+    },
+    TokKind.Weak => {
+      return "weak";
+    },
+    TokKind.I8 => {
+      return "i8";
+    },
+    TokKind.I16 => {
+      return "i16";
+    },
+    TokKind.I32 => {
+      return "i32";
+    },
+    TokKind.I64 => {
+      return "i64";
+    },
+    TokKind.U8 => {
+      return "u8";
+    },
+    TokKind.U16 => {
+      return "u16";
+    },
+    TokKind.U32 => {
+      return "u32";
+    },
+    TokKind.U64 => {
+      return "u64";
+    },
+    TokKind.Usize => {
+      return "usize";
+    },
+    TokKind.F32 => {
+      return "f32";
+    },
+    TokKind.F64 => {
+      return "f64";
+    },
+    TokKind.BoolTy => {
+      return "bool";
+    },
+    TokKind.StrTy => {
+      return "string";
+    },
+    TokKind.LP => {
+      return "(";
+    },
+    TokKind.RP => {
+      return ")";
+    },
+    TokKind.LBrace => {
+      return "{";
+    },
+    TokKind.RBrace => {
+      return "}";
+    },
+    TokKind.LBrack => {
+      return "[";
+    },
+    TokKind.RBrack => {
+      return "]";
+    },
+    TokKind.Comma => {
+      return ",";
+    },
+    TokKind.Semi => {
+      return ";";
+    },
+    TokKind.Colon => {
+      return ":";
+    },
+    TokKind.Dot => {
+      return ".";
+    },
+    TokKind.DotDot => {
+      return "..";
+    },
+    TokKind.Ellipsis => {
+      return "...";
+    },
+    TokKind.Arrow => {
+      return "->";
+    },
+    TokKind.FatArrow => {
+      return "=>";
+    },
+    TokKind.Plus => {
+      return "+";
+    },
+    TokKind.Minus => {
+      return "-";
+    },
+    TokKind.Star => {
+      return "*";
+    },
+    TokKind.Slash => {
+      return "/";
+    },
+    TokKind.Percent => {
+      return "%";
+    },
+    TokKind.Amp => {
+      return "&";
+    },
+    TokKind.Pipe => {
+      return "|";
+    },
+    TokKind.Caret => {
+      return "^";
+    },
+    TokKind.Tilde => {
+      return "~";
+    },
+    TokKind.Bang => {
+      return "!";
+    },
+    TokKind.Shl => {
+      return "<<";
+    },
+    TokKind.Shr => {
+      return ">>";
+    },
+    TokKind.Lt => {
+      return "<";
+    },
+    TokKind.Gt => {
+      return ">";
+    },
+    TokKind.Le => {
+      return "<=";
+    },
+    TokKind.Ge => {
+      return ">=";
+    },
+    TokKind.EqEq => {
+      return "==";
+    },
+    TokKind.Ne => {
+      return "!=";
+    },
+    TokKind.Eq => {
+      return "=";
+    },
+    TokKind.PlusEq => {
+      return "+=";
+    },
+    TokKind.MinusEq => {
+      return "-=";
+    },
+    TokKind.StarEq => {
+      return "*=";
+    },
+    TokKind.SlashEq => {
+      return "/=";
+    },
+    TokKind.ModEq => {
+      return "%=";
+    },
+    TokKind.AndEq => {
+      return "&=";
+    },
+    TokKind.OrEq => {
+      return "|=";
+    },
+    TokKind.XorEq => {
+      return "^=";
+    },
+    TokKind.ShlEq => {
+      return "<<=";
+    },
+    TokKind.ShrEq => {
+      return ">>=";
+    },
+    TokKind.AmpAmp => {
+      return "&&";
+    },
+    TokKind.PipePipe => {
+      return "||";
+    },
+    TokKind.Question => {
+      return "?";
+    },
   }
 }
 // ---- the scanner (H1.2) -------------------------------------------------------------
@@ -251,10 +443,18 @@ pub fn tok_name(k: TokKind) -> string {
 // Strings (escape set) and triple-quoted strings are slice 3 and
 // refuse with a named message until they land.
 pub fn is_kw(word: string) -> Option[TokKind] {
-  if word == "fn" { return Option.Some(TokKind.Fn); }
-  if word == "let" { return Option.Some(TokKind.Let); }
-  if word == "mut" { return Option.Some(TokKind.Mut); }
-  if word == "const" { return Option.Some(TokKind.Const); }
+  if word == "fn" {
+    return Option.Some(TokKind.Fn);
+  }
+  if word == "let" {
+    return Option.Some(TokKind.Let);
+  }
+  if word == "mut" {
+    return Option.Some(TokKind.Mut);
+  }
+  if word == "const" {
+    return Option.Some(TokKind.Const);
+  }
   if word == "static" {
     return Option.Some(TokKind.Static);
   }
@@ -264,48 +464,120 @@ pub fn is_kw(word: string) -> Option[TokKind] {
   if word == "struct" {
     return Option.Some(TokKind.Struct);
   }
-  if word == "enum" { return Option.Some(TokKind.Enum); }
-  if word == "trait" { return Option.Some(TokKind.Trait); }
-  if word == "impl" { return Option.Some(TokKind.Impl); }
-  if word == "for" { return Option.Some(TokKind.For); }
-  if word == "dyn" { return Option.Some(TokKind.Dyn); }
-  if word == "test" { return Option.Some(TokKind.TestT); }
-  if word == "use" { return Option.Some(TokKind.Use); }
-  if word == "pub" { return Option.Some(TokKind.Pub); }
-  if word == "as" { return Option.Some(TokKind.As); }
-  if word == "if" { return Option.Some(TokKind.If); }
-  if word == "else" { return Option.Some(TokKind.Else); }
-  if word == "while" { return Option.Some(TokKind.While); }
-  if word == "loop" { return Option.Some(TokKind.Loop); }
-  if word == "match" { return Option.Some(TokKind.Match); }
+  if word == "enum" {
+    return Option.Some(TokKind.Enum);
+  }
+  if word == "trait" {
+    return Option.Some(TokKind.Trait);
+  }
+  if word == "impl" {
+    return Option.Some(TokKind.Impl);
+  }
+  if word == "for" {
+    return Option.Some(TokKind.For);
+  }
+  if word == "dyn" {
+    return Option.Some(TokKind.Dyn);
+  }
+  if word == "test" {
+    return Option.Some(TokKind.TestT);
+  }
+  if word == "use" {
+    return Option.Some(TokKind.Use);
+  }
+  if word == "pub" {
+    return Option.Some(TokKind.Pub);
+  }
+  if word == "as" {
+    return Option.Some(TokKind.As);
+  }
+  if word == "if" {
+    return Option.Some(TokKind.If);
+  }
+  if word == "else" {
+    return Option.Some(TokKind.Else);
+  }
+  if word == "while" {
+    return Option.Some(TokKind.While);
+  }
+  if word == "loop" {
+    return Option.Some(TokKind.Loop);
+  }
+  if word == "match" {
+    return Option.Some(TokKind.Match);
+  }
   if word == "return" {
     return Option.Some(TokKind.Return);
   }
-  if word == "defer" { return Option.Some(TokKind.Defer); }
-  if word == "break" { return Option.Some(TokKind.Break); }
+  if word == "defer" {
+    return Option.Some(TokKind.Defer);
+  }
+  if word == "break" {
+    return Option.Some(TokKind.Break);
+  }
   if word == "continue" {
     return Option.Some(TokKind.Continue);
   }
-  if word == "panic" { return Option.Some(TokKind.Panic); }
-  if word == "make" { return Option.Some(TokKind.Make); }
-  if word == "null" { return Option.Some(TokKind.Null); }
-  if word == "Self" { return Option.Some(TokKind.SelfTy); }
-  if word == "weak" { return Option.Some(TokKind.Weak); }
-  if word == "true" { return Option.Some(TokKind.True); }
-  if word == "false" { return Option.Some(TokKind.False); }
-  if word == "i8" { return Option.Some(TokKind.I8); }
-  if word == "i16" { return Option.Some(TokKind.I16); }
-  if word == "i32" { return Option.Some(TokKind.I32); }
-  if word == "i64" { return Option.Some(TokKind.I64); }
-  if word == "u8" { return Option.Some(TokKind.U8); }
-  if word == "u16" { return Option.Some(TokKind.U16); }
-  if word == "u32" { return Option.Some(TokKind.U32); }
-  if word == "u64" { return Option.Some(TokKind.U64); }
-  if word == "usize" { return Option.Some(TokKind.Usize); }
-  if word == "f32" { return Option.Some(TokKind.F32); }
-  if word == "f64" { return Option.Some(TokKind.F64); }
-  if word == "bool" { return Option.Some(TokKind.BoolTy); }
-  if word == "string" { return Option.Some(TokKind.StrTy); }
+  if word == "panic" {
+    return Option.Some(TokKind.Panic);
+  }
+  if word == "make" {
+    return Option.Some(TokKind.Make);
+  }
+  if word == "null" {
+    return Option.Some(TokKind.Null);
+  }
+  if word == "Self" {
+    return Option.Some(TokKind.SelfTy);
+  }
+  if word == "weak" {
+    return Option.Some(TokKind.Weak);
+  }
+  if word == "true" {
+    return Option.Some(TokKind.True);
+  }
+  if word == "false" {
+    return Option.Some(TokKind.False);
+  }
+  if word == "i8" {
+    return Option.Some(TokKind.I8);
+  }
+  if word == "i16" {
+    return Option.Some(TokKind.I16);
+  }
+  if word == "i32" {
+    return Option.Some(TokKind.I32);
+  }
+  if word == "i64" {
+    return Option.Some(TokKind.I64);
+  }
+  if word == "u8" {
+    return Option.Some(TokKind.U8);
+  }
+  if word == "u16" {
+    return Option.Some(TokKind.U16);
+  }
+  if word == "u32" {
+    return Option.Some(TokKind.U32);
+  }
+  if word == "u64" {
+    return Option.Some(TokKind.U64);
+  }
+  if word == "usize" {
+    return Option.Some(TokKind.Usize);
+  }
+  if word == "f32" {
+    return Option.Some(TokKind.F32);
+  }
+  if word == "f64" {
+    return Option.Some(TokKind.F64);
+  }
+  if word == "bool" {
+    return Option.Some(TokKind.BoolTy);
+  }
+  if word == "string" {
+    return Option.Some(TokKind.StrTy);
+  }
   return Option.None;
 }
 fn is_ident_start(c: u8) -> bool {
@@ -435,8 +707,12 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
     }
     return Option.Some(punct(TokKind.Caret, 1));
   }
-  if a == 40 { return Option.Some(punct(TokKind.LP, 1)); }
-  if a == 41 { return Option.Some(punct(TokKind.RP, 1)); }
+  if a == 40 {
+    return Option.Some(punct(TokKind.LP, 1));
+  }
+  if a == 41 {
+    return Option.Some(punct(TokKind.RP, 1));
+  }
   if a == 123 {
     return Option.Some(punct(TokKind.LBrace, 1));
   }
@@ -452,7 +728,9 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
   if a == 44 {
     return Option.Some(punct(TokKind.Comma, 1));
   }
-  if a == 59 { return Option.Some(punct(TokKind.Semi, 1)); }
+  if a == 59 {
+    return Option.Some(punct(TokKind.Semi, 1));
+  }
   if a == 58 {
     return Option.Some(punct(TokKind.Colon, 1));
   }
@@ -476,9 +754,13 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
 // same division.
 fn big_of_u64(v: u64) -> Vec[u32] {
   let mut out = Vec[u32] { buf: [], n: 0 };
-  if v == 0 { return out; }
+  if v == 0 {
+    return out;
+  }
   out.push((v & 4294967295) as u32);
-  if v > 4294967295 { out.push((v >> 32) as u32); }
+  if v > 4294967295 {
+    out.push((v >> 32) as u32);
+  }
   return out;
 }
 fn big_is_zero(a: Vec[u32]) -> bool {
@@ -495,12 +777,16 @@ fn limb_bitlen(v: u32) -> i32 {
 }
 fn big_bitlen(a: Vec[u32]) -> i32 {
   let n = a.len();
-  if n == 0 { return 0; }
+  if n == 0 {
+    return 0;
+  }
   return (n - 1) * 32 + limb_bitlen(a.get(n - 1).get());
 }
 fn big_trim(a: Vec[u32]) -> Vec[u32] {
   let mut n = a.len();
-  while n > 0 && a.get(n - 1).get() == 0 { n = n - 1; }
+  while n > 0 && a.get(n - 1).get() == 0 {
+    n = n - 1;
+  }
   let mut out = Vec[u32] { buf: [], n: 0 };
   let mut i = 0;
   while i < n {
@@ -511,7 +797,9 @@ fn big_trim(a: Vec[u32]) -> Vec[u32] {
 }
 // a << bits, bits ≥ 0
 fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
-  if big_is_zero(a) { return Vec[u32] { buf: [], n: 0 }; }
+  if big_is_zero(a) {
+    return Vec[u32] { buf: [], n: 0 };
+  }
   let limbs = bits / 32;
   let shift = bits % 32;
   let mut out = Vec[u32] { buf: [], n: 0 };
@@ -538,7 +826,9 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
     carry = v >> back as u32;
     i1 = i1 + 1;
   }
-  if carry != 0 { out.push(carry); }
+  if carry != 0 {
+    out.push(carry);
+  }
   return out;
 }
 // a = a * m + add (m, add < 2^32); decimal accumulation
@@ -589,7 +879,9 @@ fn big_mul(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
 }
 fn big_cmp(a: Vec[u32], b: Vec[u32]) -> i32 {
   if a.len() != b.len() {
-    if a.len() > b.len() { return 1; }
+    if a.len() > b.len() {
+      return 1;
+    }
     return -1;
   }
   let mut i = a.len() - 1;
@@ -597,7 +889,9 @@ fn big_cmp(a: Vec[u32], b: Vec[u32]) -> i32 {
     let x = a.get(i).get();
     let y = b.get(i).get();
     if x != y {
-      if x > y { return 1; }
+      if x > y {
+        return 1;
+      }
       return -1;
     }
     i = i - 1;
@@ -612,7 +906,11 @@ fn big_sub(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
   let mut i = 0;
   while i < n {
     let av = a.get(i).get() as u64;
-    let bv: u64 = if i < b.len() { b.get(i).get() as u64 } else { 0 };
+    let bv: u64 = if i < b.len() {
+      b.get(i).get() as u64
+    } else {
+      0
+    };
     let take = bv + borrow;
     if av >= take {
       out.push((av - take) as u32);
@@ -727,13 +1025,19 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
   // strip leading zeros, then trailing zeros (the exponent
   // absorbs the stripped zeros)
   let mut s = 0;
-  while s < n && digits[s] == 48 { s = s + 1; }
+  while s < n && digits[s] == 48 {
+    s = s + 1;
+  }
   let mut e = n - 1;
   while e >= s && (digits[e] == 48 || digits[e] == 95) {
-    if digits[e] == 48 { ex = ex + 1; }
+    if digits[e] == 48 {
+      ex = ex + 1;
+    }
     e = e - 1;
   }
-  if e < s { return Result.Ok(0.0); }
+  if e < s {
+    return Result.Ok(0.0);
+  }
   // mantissa bignum from the remaining significant digits
   let mut m = Vec[u32] { buf: [], n: 0 };
   let mut i = s;
@@ -795,7 +1099,9 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
         st2 = true;
       }
     }
-    if g2 == 1 && (st2 || (ms & 1) == 1) { ms = ms + 1; }
+    if g2 == 1 && (st2 || (ms & 1) == 1) {
+      ms = ms + 1;
+    }
     if ms == 0 {
       return Result.Err("float literal out of range");
     }
@@ -832,12 +1138,18 @@ fn digit_val(c: u8, base: u64) -> i32 {
     v = (c - 48) as i32;
   } else if c >= 97 && c <= 102 {
     v = (c - 87) as i32;
-  } else if c >= 65 && c <= 70 { v = (c - 55) as i32; }
-  if v as u64 >= base { return -1; }
+  } else if c >= 65 && c <= 70 {
+    v = (c - 55) as i32;
+  }
+  if v as u64 >= base {
+    return -1;
+  }
   return v;
 }
 fn digit_next(src: string, at: i32, base: u64) -> bool {
-  if at >= len(src) as i32 { return false; }
+  if at >= len(src) as i32 {
+    return false;
+  }
   return digit_val(src[at], base) >= 0;
 }
 // digit-consumption state shared by the int/frac/exp scans: the
@@ -865,7 +1177,9 @@ fn eat_digits(src: string, base: u64, st: NumEat) -> NumEat {
       continue;
     }
     let dv = digit_val(c, base);
-    if dv < 0 { break; }
+    if dv < 0 {
+      break;
+    }
     let d = dv as u64;
     if s.val > (18446744073709551615 - d) / base {
       s.overflow = true;
@@ -1024,8 +1338,12 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
       break;
     } else if c == 92 {
       match scan_escape(src, i + 1, mut bytes) {
-        Result.Ok(next) => { i = next; },
-        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(next) => {
+          i = next;
+        },
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
       }
     } else {
       bytes.push(c);
@@ -1091,7 +1409,9 @@ pub fn normalize(src: string) -> Result[string, string] {
     } else {
       return Result.Err(utf8_err(i));
     }
-    if i + size > n { return Result.Err(utf8_err(i)); }
+    if i + size > n {
+      return Result.Err(utf8_err(i));
+    }
     let mut k = 1;
     while k < size {
       let cc = src[i + k];
@@ -1129,7 +1449,9 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       return Result.Ok(ScanOut { toks: out, comments: cms });
     }
     if ch == 32 || ch == 9 || ch == 10 {
-      if ch == 10 { line = line + 1; }
+      if ch == 10 {
+        line = line + 1;
+      }
       at = at + 1;
       continue;
     }
@@ -1140,13 +1462,17 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
           // verbatim triples may ride newlines — count them
           let mut si = at;
           while si < pair.end {
-            if src[si] == 10 { line = line + 1; }
+            if src[si] == 10 {
+              line = line + 1;
+            }
             si = si + 1;
           }
           at = pair.end;
           continue;
         },
-        Result.Err(e) => { return Result.Err(e); },
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
       }
     }
     if ch == 47 && at + 1 < n && src[at + 1] == 47 {
@@ -1195,8 +1521,12 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       }
       let word = src[start..at];
       match is_kw(word) {
-        Option.Some(k) => { out.push(token(k, span(start as u32, (at - start) as u32))); },
-        Option.None => { out.push(ident_token(word, span(start as u32, (at - start) as u32))); },
+        Option.Some(k) => {
+          out.push(token(k, span(start as u32, (at - start) as u32)));
+        },
+        Option.None => {
+          out.push(ident_token(word, span(start as u32, (at - start) as u32)));
+        },
       }
       continue;
     }
@@ -1204,9 +1534,15 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       let start = at;
       // hex / binary are integer-only forms
       if ch == 48 && at + 1 < n && (src[at + 1] == 120 || src[at + 1] == 88 || src[at + 1] == 98 || src[at + 1] == 66) {
-        let base: u64 = if src[at + 1] == 98 || src[at + 1] == 66 { 2 } else { 16 };
+        let base: u64 = if src[at + 1] == 98 || src[at + 1] == 66 {
+          2
+        } else {
+          16
+        };
         let mut hx = eat_digits(src, base, num_eat(at + 2));
-        if hx.err != "" { return Result.Err(hx.err); }
+        if hx.err != "" {
+          return Result.Err(hx.err);
+        }
         if !hx.any {
           if base == 16 {
             return Result.Err("malformed hex literal");
@@ -1238,10 +1574,14 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       if !is_float && st.at < n && (src[st.at] == 101 || src[st.at] == 69) {
         let c1ok = st.at + 1 < n && is_digit(src[st.at + 1]);
         let c2ok = st.at + 2 < n && (src[st.at + 1] == 43 || src[st.at + 1] == 45) && is_digit(src[st.at + 2]);
-        if c1ok || c2ok { is_float = true; }
+        if c1ok || c2ok {
+          is_float = true;
+        }
       }
       if !is_float {
-        if st.err != "" { return Result.Err(st.err); }
+        if st.err != "" {
+          return Result.Err(st.err);
+        }
         if !st.any {
           return Result.Err("malformed number literal");
         }
@@ -1270,7 +1610,9 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         }
         let dstart = st.at;
         st = eat_digits(src, 10, st);
-        if st.err != "" { return Result.Err(st.err); }
+        if st.err != "" {
+          return Result.Err(st.err);
+        }
         if !st.any || dstart == st.at {
           return Result.Err("malformed exponent");
         }
@@ -1280,12 +1622,16 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         while ei < st.at {
           if src[ei] != 95 {
             ev = ev * 10 + (src[ei] - 48) as i64;
-            if ev > 100000 { ev = 100000; }
+            if ev > 100000 {
+              ev = 100000;
+            }
           }
           ei = ei + 1;
         }
       }
-      if st.err != "" { return Result.Err(st.err); }
+      if st.err != "" {
+        return Result.Err(st.err);
+      }
       if st.at < n && is_ident_cont(src[st.at]) {
         return Result.Err("malformed number literal");
       }
@@ -1294,24 +1640,36 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       let mut plain = 0;
       let mut pi = start;
       while pi < st.at {
-        if src[pi] != 95 { plain = plain + 1; }
+        if src[pi] != 95 {
+          plain = plain + 1;
+        }
         pi = pi + 1;
       }
       if plain > 127 {
         return Result.Err("float literal too long");
       }
       // mantissa digits + decimal exponent into the value law
-      let dstr = if dot >= 0 { src[start..dot] + src[dot + 1..mant_end] } else { src[start..mant_end] };
+      let dstr = if dot >= 0 {
+        src[start..dot] + src[dot + 1..mant_end]
+      } else {
+        src[start..mant_end]
+      };
       let mut fcount = 0;
       if dot >= 0 {
         let mut fi = dot + 1;
         while fi < mant_end {
-          if src[fi] != 95 { fcount = fcount + 1; }
+          if src[fi] != 95 {
+            fcount = fcount + 1;
+          }
           fi = fi + 1;
         }
       }
       let mut e10: i64 = 0;
-      if ev_neg { e10 = -ev; } else { e10 = ev; }
+      if ev_neg {
+        e10 = -ev;
+      } else {
+        e10 = ev;
+      }
       e10 = e10 - fcount as i64;
       match f64_of_decimal(dstr, e10) {
         Result.Ok(v) => {
@@ -1321,7 +1679,9 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
           at = st.at;
           continue;
         },
-        Result.Err(e) => { return Result.Err(e); },
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
       }
     }
     match punct_kind(src, at) {
@@ -1350,7 +1710,11 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
 }
 pub fn scan(src: string) -> Result[Vec[Token], string] {
   match scan_full(src) {
-    Result.Ok(o) => { return Result.Ok(o.toks); },
-    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(o) => {
+      return Result.Ok(o.toks);
+    },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
   }
 }

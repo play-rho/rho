@@ -14,9 +14,15 @@ struct Holder {
 }
 fn describe(m: Msg) -> string {
   match m {
-    Msg.Text(s) => { return s; },
-    Msg.Code(c) => { return "code"; },
-    Msg.Empty => { return "empty"; },
+    Msg.Text(s) => {
+      return s;
+    },
+    Msg.Code(c) => {
+      return "code";
+    },
+    Msg.Empty => {
+      return "empty";
+    },
   }
 }
 fn main() -> i32 {

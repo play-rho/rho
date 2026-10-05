@@ -266,8 +266,10 @@ extern := 'extern' name ':' fn_type ';'
   parses, type-checks as a value, and emits nothing). A missing
   import at instantiation is the host's refusal. The build flags
   `--export f` (export a named fn), `--no-entry` (no `_start`),
-  and `--initial-memory P` (pages floor) are additive CLI
-  surface.
+  `--initial-memory P` (pages floor), and `--import-memory`
+  (the one memory rides the import section under `--import-module
+  M`, default `"env"` — wasm-only, and `rho run`'s interpreter
+  stands in as the host) are additive CLI surface.
 
 ### 4.4 use and pub use
 

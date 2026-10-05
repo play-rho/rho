@@ -353,6 +353,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | §6 --set face + folding/pruning | params |
 | §7 wasm32-wasi only; in-process run | gate |
 | §8 determinism + placement unobservable | gate (canary) |
+| FM-§3 fmt layout: braces always break, no width budget | gate (fmt fixpoint + leg 2e), boot fmttest, self battery |
 | §9 kernel exact set | kernel audit test |
 | §12 test protocol | the verb itself (self-hosted fixtures) |
 

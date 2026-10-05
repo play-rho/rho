@@ -15,141 +15,401 @@ use fmt.float_text;
 use std.collections.Vec;
 fn vt_name(t: ValT) -> string {
   match t {
-    ValT.I32 => { return "i32"; },
-    ValT.I64 => { return "i64"; },
-    ValT.F32 => { return "f32"; },
-    ValT.F64 => { return "f64"; },
+    ValT.I32 => {
+      return "i32";
+    },
+    ValT.I64 => {
+      return "i64";
+    },
+    ValT.F32 => {
+      return "f32";
+    },
+    ValT.F64 => {
+      return "f64";
+    },
   }
   return "?";
 }
 fn op_name(op: WOp) -> string {
   match op {
-    WOp.Unreachable => { return "unreachable"; },
-    WOp.Nop => { return "nop"; },
-    WOp.Block => { return "block"; },
-    WOp.Loop => { return "loop"; },
-    WOp.If => { return "if"; },
-    WOp.Else => { return "else"; },
-    WOp.End => { return "end"; },
-    WOp.Br => { return "br"; },
-    WOp.BrIf => { return "br_if"; },
-    WOp.BrTable => { return "br_table"; },
-    WOp.Return => { return "return"; },
-    WOp.Call => { return "call"; },
-    WOp.CallIndirect => { return "call_indirect"; },
-    WOp.Drop => { return "drop"; },
-    WOp.Select => { return "select"; },
-    WOp.LocalGet => { return "local.get"; },
-    WOp.LocalSet => { return "local.set"; },
-    WOp.LocalTee => { return "local.tee"; },
-    WOp.GlobalGet => { return "global.get"; },
-    WOp.GlobalSet => { return "global.set"; },
-    WOp.I32Const => { return "i32.const"; },
-    WOp.I64Const => { return "i64.const"; },
-    WOp.F32Const => { return "f32.const"; },
-    WOp.F64Const => { return "f64.const"; },
-    WOp.I32Load8U => { return "i32.load8_u"; },
-    WOp.I32Load16S => { return "i32.load16_s"; },
-    WOp.I32Load16U => { return "i32.load16_u"; },
-    WOp.I32Load => { return "i32.load"; },
-    WOp.I64Load => { return "i64.load"; },
-    WOp.F32Load => { return "f32.load"; },
-    WOp.F64Load => { return "f64.load"; },
-    WOp.I32Store8 => { return "i32.store8"; },
-    WOp.I32Store16 => { return "i32.store16"; },
-    WOp.I32Store => { return "i32.store"; },
-    WOp.I64Store => { return "i64.store"; },
-    WOp.F32Store => { return "f32.store"; },
-    WOp.F64Store => { return "f64.store"; },
-    WOp.MemorySize => { return "memory.size"; },
-    WOp.MemoryGrow => { return "memory.grow"; },
-    WOp.I32Eqz => { return "i32.eqz"; },
-    WOp.I32Eq => { return "i32.eq"; },
-    WOp.I32Ne => { return "i32.ne"; },
-    WOp.I32LtS => { return "i32.lt_s"; },
-    WOp.I32LtU => { return "i32.lt_u"; },
-    WOp.I32GtS => { return "i32.gt_s"; },
-    WOp.I32GtU => { return "i32.gt_u"; },
-    WOp.I32LeS => { return "i32.le_s"; },
-    WOp.I32LeU => { return "i32.le_u"; },
-    WOp.I32GeS => { return "i32.ge_s"; },
-    WOp.I32GeU => { return "i32.ge_u"; },
-    WOp.I32DivU => { return "i32.div_u"; },
-    WOp.I32RemU => { return "i32.rem_u"; },
-    WOp.I64Eqz => { return "i64.eqz"; },
-    WOp.I64Eq => { return "i64.eq"; },
-    WOp.I64Ne => { return "i64.ne"; },
-    WOp.I64LtS => { return "i64.lt_s"; },
-    WOp.I64LtU => { return "i64.lt_u"; },
-    WOp.I64GtS => { return "i64.gt_s"; },
-    WOp.I64GtU => { return "i64.gt_u"; },
-    WOp.I64LeS => { return "i64.le_s"; },
-    WOp.I64LeU => { return "i64.le_u"; },
-    WOp.I64GeS => { return "i64.ge_s"; },
-    WOp.I64GeU => { return "i64.ge_u"; },
-    WOp.I64DivU => { return "i64.div_u"; },
-    WOp.I64RemU => { return "i64.rem_u"; },
-    WOp.F32Eq => { return "f32.eq"; },
-    WOp.F32Ne => { return "f32.ne"; },
-    WOp.F32Lt => { return "f32.lt"; },
-    WOp.F32Gt => { return "f32.gt"; },
-    WOp.F32Le => { return "f32.le"; },
-    WOp.F32Ge => { return "f32.ge"; },
-    WOp.F64Eq => { return "f64.eq"; },
-    WOp.F64Ne => { return "f64.ne"; },
-    WOp.F64Lt => { return "f64.lt"; },
-    WOp.F64Gt => { return "f64.gt"; },
-    WOp.F64Le => { return "f64.le"; },
-    WOp.F64Ge => { return "f64.ge"; },
-    WOp.I32Add => { return "i32.add"; },
-    WOp.I32Sub => { return "i32.sub"; },
-    WOp.I32Mul => { return "i32.mul"; },
-    WOp.I32DivS => { return "i32.div_s"; },
-    WOp.I32RemS => { return "i32.rem_s"; },
-    WOp.I32And => { return "i32.and"; },
-    WOp.I32Or => { return "i32.or"; },
-    WOp.I32Xor => { return "i32.xor"; },
-    WOp.I32Shl => { return "i32.shl"; },
-    WOp.I32ShrS => { return "i32.shr_s"; },
-    WOp.I32ShrU => { return "i32.shr_u"; },
-    WOp.I64Add => { return "i64.add"; },
-    WOp.I64Sub => { return "i64.sub"; },
-    WOp.I64Mul => { return "i64.mul"; },
-    WOp.I64DivS => { return "i64.div_s"; },
-    WOp.I64RemS => { return "i64.rem_s"; },
-    WOp.I64And => { return "i64.and"; },
-    WOp.I64Or => { return "i64.or"; },
-    WOp.I64Xor => { return "i64.xor"; },
-    WOp.I64Shl => { return "i64.shl"; },
-    WOp.I64ShrS => { return "i64.shr_s"; },
-    WOp.I64ShrU => { return "i64.shr_u"; },
-    WOp.F32Add => { return "f32.add"; },
-    WOp.F32Sub => { return "f32.sub"; },
-    WOp.F32Mul => { return "f32.mul"; },
-    WOp.F32Div => { return "f32.div"; },
-    WOp.F64Add => { return "f64.add"; },
-    WOp.F64Sub => { return "f64.sub"; },
-    WOp.F64Mul => { return "f64.mul"; },
-    WOp.F64Div => { return "f64.div"; },
-    WOp.F32ConvertSI32 => { return "f32.convert_i32_s"; },
-    WOp.F64ConvertSI32 => { return "f64.convert_i32_s"; },
-    WOp.F64ConvertSI64 => { return "f64.convert_i64_s"; },
-    WOp.F32ConvertUI32 => { return "f32.convert_i32_u"; },
-    WOp.F64ConvertUI32 => { return "f64.convert_i32_u"; },
-    WOp.F64ConvertUI64 => { return "f64.convert_i64_u"; },
-    WOp.I32TruncSatF32 => { return "i32.trunc_sat_f32_s"; },
-    WOp.I32TruncSatF64 => { return "i32.trunc_sat_f64_s"; },
-    WOp.I64TruncSatF32 => { return "i64.trunc_sat_f32_s"; },
-    WOp.I64TruncSatF64 => { return "i64.trunc_sat_f64_s"; },
-    WOp.F32DemoteF64 => { return "f32.demote_f64"; },
-    WOp.F64PromoteF32 => { return "f64.promote_f32"; },
-    WOp.I32WrapI64 => { return "i32.wrap_i64"; },
-    WOp.I64ExtendI32S => { return "i64.extend_i32_s"; },
-    WOp.I64ExtendI32U => { return "i64.extend_i32_u"; },
-    WOp.I32ReinterpretF32 => { return "i32.reinterpret_f32"; },
-    WOp.I64ReinterpretF64 => { return "i64.reinterpret_f64"; },
-    WOp.F32ReinterpretI32 => { return "f32.reinterpret_i32"; },
-    WOp.F64ReinterpretI64 => { return "f64.reinterpret_i64"; },
+    WOp.Unreachable => {
+      return "unreachable";
+    },
+    WOp.Nop => {
+      return "nop";
+    },
+    WOp.Block => {
+      return "block";
+    },
+    WOp.Loop => {
+      return "loop";
+    },
+    WOp.If => {
+      return "if";
+    },
+    WOp.Else => {
+      return "else";
+    },
+    WOp.End => {
+      return "end";
+    },
+    WOp.Br => {
+      return "br";
+    },
+    WOp.BrIf => {
+      return "br_if";
+    },
+    WOp.BrTable => {
+      return "br_table";
+    },
+    WOp.Return => {
+      return "return";
+    },
+    WOp.Call => {
+      return "call";
+    },
+    WOp.CallIndirect => {
+      return "call_indirect";
+    },
+    WOp.Drop => {
+      return "drop";
+    },
+    WOp.Select => {
+      return "select";
+    },
+    WOp.LocalGet => {
+      return "local.get";
+    },
+    WOp.LocalSet => {
+      return "local.set";
+    },
+    WOp.LocalTee => {
+      return "local.tee";
+    },
+    WOp.GlobalGet => {
+      return "global.get";
+    },
+    WOp.GlobalSet => {
+      return "global.set";
+    },
+    WOp.I32Const => {
+      return "i32.const";
+    },
+    WOp.I64Const => {
+      return "i64.const";
+    },
+    WOp.F32Const => {
+      return "f32.const";
+    },
+    WOp.F64Const => {
+      return "f64.const";
+    },
+    WOp.I32Load8U => {
+      return "i32.load8_u";
+    },
+    WOp.I32Load16S => {
+      return "i32.load16_s";
+    },
+    WOp.I32Load16U => {
+      return "i32.load16_u";
+    },
+    WOp.I32Load => {
+      return "i32.load";
+    },
+    WOp.I64Load => {
+      return "i64.load";
+    },
+    WOp.F32Load => {
+      return "f32.load";
+    },
+    WOp.F64Load => {
+      return "f64.load";
+    },
+    WOp.I32Store8 => {
+      return "i32.store8";
+    },
+    WOp.I32Store16 => {
+      return "i32.store16";
+    },
+    WOp.I32Store => {
+      return "i32.store";
+    },
+    WOp.I64Store => {
+      return "i64.store";
+    },
+    WOp.F32Store => {
+      return "f32.store";
+    },
+    WOp.F64Store => {
+      return "f64.store";
+    },
+    WOp.MemorySize => {
+      return "memory.size";
+    },
+    WOp.MemoryGrow => {
+      return "memory.grow";
+    },
+    WOp.I32Eqz => {
+      return "i32.eqz";
+    },
+    WOp.I32Eq => {
+      return "i32.eq";
+    },
+    WOp.I32Ne => {
+      return "i32.ne";
+    },
+    WOp.I32LtS => {
+      return "i32.lt_s";
+    },
+    WOp.I32LtU => {
+      return "i32.lt_u";
+    },
+    WOp.I32GtS => {
+      return "i32.gt_s";
+    },
+    WOp.I32GtU => {
+      return "i32.gt_u";
+    },
+    WOp.I32LeS => {
+      return "i32.le_s";
+    },
+    WOp.I32LeU => {
+      return "i32.le_u";
+    },
+    WOp.I32GeS => {
+      return "i32.ge_s";
+    },
+    WOp.I32GeU => {
+      return "i32.ge_u";
+    },
+    WOp.I32DivU => {
+      return "i32.div_u";
+    },
+    WOp.I32RemU => {
+      return "i32.rem_u";
+    },
+    WOp.I64Eqz => {
+      return "i64.eqz";
+    },
+    WOp.I64Eq => {
+      return "i64.eq";
+    },
+    WOp.I64Ne => {
+      return "i64.ne";
+    },
+    WOp.I64LtS => {
+      return "i64.lt_s";
+    },
+    WOp.I64LtU => {
+      return "i64.lt_u";
+    },
+    WOp.I64GtS => {
+      return "i64.gt_s";
+    },
+    WOp.I64GtU => {
+      return "i64.gt_u";
+    },
+    WOp.I64LeS => {
+      return "i64.le_s";
+    },
+    WOp.I64LeU => {
+      return "i64.le_u";
+    },
+    WOp.I64GeS => {
+      return "i64.ge_s";
+    },
+    WOp.I64GeU => {
+      return "i64.ge_u";
+    },
+    WOp.I64DivU => {
+      return "i64.div_u";
+    },
+    WOp.I64RemU => {
+      return "i64.rem_u";
+    },
+    WOp.F32Eq => {
+      return "f32.eq";
+    },
+    WOp.F32Ne => {
+      return "f32.ne";
+    },
+    WOp.F32Lt => {
+      return "f32.lt";
+    },
+    WOp.F32Gt => {
+      return "f32.gt";
+    },
+    WOp.F32Le => {
+      return "f32.le";
+    },
+    WOp.F32Ge => {
+      return "f32.ge";
+    },
+    WOp.F64Eq => {
+      return "f64.eq";
+    },
+    WOp.F64Ne => {
+      return "f64.ne";
+    },
+    WOp.F64Lt => {
+      return "f64.lt";
+    },
+    WOp.F64Gt => {
+      return "f64.gt";
+    },
+    WOp.F64Le => {
+      return "f64.le";
+    },
+    WOp.F64Ge => {
+      return "f64.ge";
+    },
+    WOp.I32Add => {
+      return "i32.add";
+    },
+    WOp.I32Sub => {
+      return "i32.sub";
+    },
+    WOp.I32Mul => {
+      return "i32.mul";
+    },
+    WOp.I32DivS => {
+      return "i32.div_s";
+    },
+    WOp.I32RemS => {
+      return "i32.rem_s";
+    },
+    WOp.I32And => {
+      return "i32.and";
+    },
+    WOp.I32Or => {
+      return "i32.or";
+    },
+    WOp.I32Xor => {
+      return "i32.xor";
+    },
+    WOp.I32Shl => {
+      return "i32.shl";
+    },
+    WOp.I32ShrS => {
+      return "i32.shr_s";
+    },
+    WOp.I32ShrU => {
+      return "i32.shr_u";
+    },
+    WOp.I64Add => {
+      return "i64.add";
+    },
+    WOp.I64Sub => {
+      return "i64.sub";
+    },
+    WOp.I64Mul => {
+      return "i64.mul";
+    },
+    WOp.I64DivS => {
+      return "i64.div_s";
+    },
+    WOp.I64RemS => {
+      return "i64.rem_s";
+    },
+    WOp.I64And => {
+      return "i64.and";
+    },
+    WOp.I64Or => {
+      return "i64.or";
+    },
+    WOp.I64Xor => {
+      return "i64.xor";
+    },
+    WOp.I64Shl => {
+      return "i64.shl";
+    },
+    WOp.I64ShrS => {
+      return "i64.shr_s";
+    },
+    WOp.I64ShrU => {
+      return "i64.shr_u";
+    },
+    WOp.F32Add => {
+      return "f32.add";
+    },
+    WOp.F32Sub => {
+      return "f32.sub";
+    },
+    WOp.F32Mul => {
+      return "f32.mul";
+    },
+    WOp.F32Div => {
+      return "f32.div";
+    },
+    WOp.F64Add => {
+      return "f64.add";
+    },
+    WOp.F64Sub => {
+      return "f64.sub";
+    },
+    WOp.F64Mul => {
+      return "f64.mul";
+    },
+    WOp.F64Div => {
+      return "f64.div";
+    },
+    WOp.F32ConvertSI32 => {
+      return "f32.convert_i32_s";
+    },
+    WOp.F64ConvertSI32 => {
+      return "f64.convert_i32_s";
+    },
+    WOp.F64ConvertSI64 => {
+      return "f64.convert_i64_s";
+    },
+    WOp.F32ConvertUI32 => {
+      return "f32.convert_i32_u";
+    },
+    WOp.F64ConvertUI32 => {
+      return "f64.convert_i32_u";
+    },
+    WOp.F64ConvertUI64 => {
+      return "f64.convert_i64_u";
+    },
+    WOp.I32TruncSatF32 => {
+      return "i32.trunc_sat_f32_s";
+    },
+    WOp.I32TruncSatF64 => {
+      return "i32.trunc_sat_f64_s";
+    },
+    WOp.I64TruncSatF32 => {
+      return "i64.trunc_sat_f32_s";
+    },
+    WOp.I64TruncSatF64 => {
+      return "i64.trunc_sat_f64_s";
+    },
+    WOp.F32DemoteF64 => {
+      return "f32.demote_f64";
+    },
+    WOp.F64PromoteF32 => {
+      return "f64.promote_f32";
+    },
+    WOp.I32WrapI64 => {
+      return "i32.wrap_i64";
+    },
+    WOp.I64ExtendI32S => {
+      return "i64.extend_i32_s";
+    },
+    WOp.I64ExtendI32U => {
+      return "i64.extend_i32_u";
+    },
+    WOp.I32ReinterpretF32 => {
+      return "i32.reinterpret_f32";
+    },
+    WOp.I64ReinterpretF64 => {
+      return "i64.reinterpret_f64";
+    },
+    WOp.F32ReinterpretI32 => {
+      return "f32.reinterpret_i32";
+    },
+    WOp.F64ReinterpretI64 => {
+      return "f64.reinterpret_i64";
+    },
   }
   return "?";
 }
@@ -239,6 +499,11 @@ pub fn wat(m: WModule) -> string {
       i = i + 1;
     }
   };
+  if len(m.import_mem_mod) > 0 && m.mem_min >= 0 {
+    // W.R10: the imported memory renders as the memory-shaped
+    // import — no (memory N) line follows
+    parts.push("  (import \"" + m.import_mem_mod + "\" \"memory\" (memory " + format("{}", m.mem_min as i64) + "))\n");
+  }
   if table_size > 0 {
     parts.push("  (table " + format("{}", table_size as i64) + " funcref)\n");
   }
@@ -280,26 +545,48 @@ pub fn wat(m: WModule) -> string {
     let mut i = 0;
     while i < m.globals.len() {
       let g = m.globals.get(i).get();
-      let mutability = if g.mutability == 1 { "mut" } else { "const" };
+      let mutability = if g.mutability == 1 {
+        "mut"
+      } else {
+        "const"
+      };
       parts.push("  (global (;" + format("{}", i as i64) + ";) (" + vt_name(g.ty) + " " + mutability + ") (");
       match g.ty {
-        ValT.I32 => { parts.push("i32.const " + format("{}", ((g.init as u32) as i32) as i64)); },
-        ValT.I64 => { parts.push("i64.const " + format("{}", g.init as i64)); },
-        ValT.F32 => { parts.push("f32.const " + format("{}", (g.finit as f32) as f64)); },
-        ValT.F64 => { parts.push("f64.const " + format("{}", g.finit)); },
+        ValT.I32 => {
+          parts.push("i32.const " + format("{}", ((g.init as u32) as i32) as i64));
+        },
+        ValT.I64 => {
+          parts.push("i64.const " + format("{}", g.init as i64));
+        },
+        ValT.F32 => {
+          parts.push("f32.const " + format("{}", (g.finit as f32) as f64));
+        },
+        ValT.F64 => {
+          parts.push("f64.const " + format("{}", g.finit));
+        },
       }
       parts.push("))\n");
       i = i + 1;
     }
   };
-  if m.mem_min >= 0 {
+  if m.mem_min >= 0 && len(m.import_mem_mod) == 0 {
     parts.push("  (memory " + format("{}", m.mem_min as i64) + ")\n");
   }
   {
     let mut i = 0;
     while i < m.exports.len() {
       let ex = m.exports.get(i).get();
-      let kind = match ex.kind { ExpKind.Func => { "func" }, ExpKind.Mem => { "memory" }, ExpKind.Global => { "global" }, };
+      let kind = match ex.kind {
+        ExpKind.Func => {
+          "func"
+        },
+        ExpKind.Mem => {
+          "memory"
+        },
+        ExpKind.Global => {
+          "global"
+        },
+      };
       parts.push("  (export \"" + ex.name + "\" (" + kind + " " + format("{}", ex.idx as i64) + "))\n");
       i = i + 1;
     }
@@ -320,12 +607,24 @@ fn wat_body(mut parts: Vec[string], f: WFunc) {
   while pc < f.code.len() {
     let in2 = f.code.get(pc).get();
     match in2.op {
-      WOp.I32Const => { parts.push("    i32.const " + format("{}", ((in2.imm as u32) as i32) as i64) + "\n"); },
-      WOp.I64Const => { parts.push("    i64.const " + format("{}", in2.imm as i64) + "\n"); },
-      WOp.F32Const => { parts.push("    f32.const " + format("{}", (in2.fimm as f32) as f64) + "\n"); },
-      WOp.F64Const => { parts.push("    f64.const " + format("{}", in2.fimm) + "\n"); },
-      WOp.LocalGet | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet | WOp.Call | WOp.Br | WOp.BrIf => { parts.push("    " + op_name(in2.op) + " " + format("{}", in2.imm) + "\n"); },
-      WOp.CallIndirect => { parts.push(" call_indirect (type $t" + format("{}", in2.imm) + ")\n"); },
+      WOp.I32Const => {
+        parts.push("    i32.const " + format("{}", ((in2.imm as u32) as i32) as i64) + "\n");
+      },
+      WOp.I64Const => {
+        parts.push("    i64.const " + format("{}", in2.imm as i64) + "\n");
+      },
+      WOp.F32Const => {
+        parts.push("    f32.const " + format("{}", (in2.fimm as f32) as f64) + "\n");
+      },
+      WOp.F64Const => {
+        parts.push("    f64.const " + format("{}", in2.fimm) + "\n");
+      },
+      WOp.LocalGet | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet | WOp.Call | WOp.Br | WOp.BrIf => {
+        parts.push("    " + op_name(in2.op) + " " + format("{}", in2.imm) + "\n");
+      },
+      WOp.CallIndirect => {
+        parts.push(" call_indirect (type $t" + format("{}", in2.imm) + ")\n");
+      },
       WOp.BrTable => {
         parts.push("    br_table");
         let mut t = 0;
@@ -335,12 +634,24 @@ fn wat_body(mut parts: Vec[string], f: WFunc) {
         }
         parts.push(" " + format("{}", in2.targets.get(in2.imm as i32).get() as i64) + "\n");
       },
-      WOp.Block => { parts.push("    block\n"); },
-      WOp.Loop => { parts.push("    loop\n"); },
-      WOp.If => { parts.push("    if\n"); },
-      WOp.Else => { parts.push("    else\n"); },
-      WOp.End => { parts.push("    end\n"); },
-      _ => { parts.push("    " + op_name(in2.op) + "\n"); },
+      WOp.Block => {
+        parts.push("    block\n");
+      },
+      WOp.Loop => {
+        parts.push("    loop\n");
+      },
+      WOp.If => {
+        parts.push("    if\n");
+      },
+      WOp.Else => {
+        parts.push("    else\n");
+      },
+      WOp.End => {
+        parts.push("    end\n");
+      },
+      _ => {
+        parts.push("    " + op_name(in2.op) + "\n");
+      },
     }
     pc = pc + 1;
   }

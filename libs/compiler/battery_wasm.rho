@@ -151,7 +151,9 @@ pub fn ktest_fn_f64(mut m: WModule, name: string, mut body: Vec[WInstr], nparams
 pub fn wkld(m: WModule) -> WModule {
   let bin = write(m);
   match load(bin.items()) {
-    Result.Ok(lm) => { return lm; },
+    Result.Ok(lm) => {
+      return lm;
+    },
     Result.Err(e) => {
       printf("kernel load failed: {}\n", e);
       return wmod_new();
@@ -165,7 +167,9 @@ pub fn wrun_one(ld: WModule, name: string, args: Vec[u64]) -> u64 {
     printf("kernel run '{}' failed: {}\n", name, r.trap);
     return 4294967295;
   }
-  if r.results.len() > 0 { return r.results.get(0).get(); }
+  if r.results.len() > 0 {
+    return r.results.get(0).get();
+  }
   return 3735928559;
 }
 // ---- H1.11: the wasm backend — writer → loader → interpreter round-trips ----------------
@@ -200,7 +204,9 @@ test "wasm roundtrip: add(i32, i32) through writer, loader, executor" {
       assert(r.ok);
       assert((r.results.get(0).get() as u32) as i32 == 7);
     },
-    Result.Err(err) => { assert(false); },
+    Result.Err(err) => {
+      assert(false);
+    },
   }
 }
 test "wasm roundtrip: an iterative factorial through a loop" {
@@ -251,7 +257,9 @@ test "wasm roundtrip: an iterative factorial through a loop" {
       assert(r.ok);
       assert((r.results.get(0).get() as u32) as i32 == 120);
     },
-    Result.Err(err) => { assert(false); },
+    Result.Err(err) => {
+      assert(false);
+    },
   }
 }
 test "wasm wasi: fd_write captures, proc_exit stops" {
@@ -317,7 +325,98 @@ test "wasm wasi: fd_write captures, proc_exit stops" {
       assert(r.exit_code == 0);
       assert(r.out1 == "hello\n");
     },
-    Result.Err(err) => { assert(false); },
+    Result.Err(err) => {
+      assert(false);
+    },
+  }
+}
+// W.R10: --import-memory's writer surface — the memory rides the
+// import section (kind 0x02), no memory section exists, the loader
+// (acting as host) instantiates it and data segments still apply.
+// The same logical module and invariants as boot's wasmtest row.
+test "wasm writer: the imported memory rides the import section" {
+  let mut m = wmod_new();
+  m.mem_min = 2;
+  m.import_mem_mod = "hostmem";
+  let tv = WType { params: Vec[ValT] { buf: [], n: 0 }, results: Vec[ValT] { buf: [], n: 0 } };
+  m.types.push(tv);
+  let mut pe = Vec[ValT] { buf: [], n: 0 };
+  pe.push(ValT.I32);
+  let te = WType { params: pe, results: Vec[ValT] { buf: [], n: 0 } };
+  m.types.push(te);
+  let iex = WImport { module: "wasi_snapshot_preview1", field: "proc_exit", tyidx: 1 };
+  m.imports.push(iex);
+  let mut f = WFunc { tyidx: 0, locals: Vec[ValT] { buf: [], n: 0 }, code: Vec[WInstr] { buf: [], n: 0 }, name: "_start" };
+  // exit with the byte the data segment planted at 42
+  f.code.push(instr(WOp.I32Const, 42));
+  f.code.push(instr(WOp.I32Load8U, 0));
+  f.code.push(instr(WOp.Call, 0));
+  f.code.push(instr(WOp.End, 0));
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: "_start", idx: 1 };
+  m.exports.push(e);
+  let em = WExport { kind: ExpKind.Mem, name: "memory", idx: 0 };
+  m.exports.push(em);
+  let mut bytes = Vec[u8] { buf: [], n: 0 };
+  bytes.push(65);
+  let d = WData { offset: 42, bytes: bytes };
+  m.datas.push(d);
+  let bin = write(m);
+  // determinism: a second serialization is byte-identical
+  let bin2 = write(m);
+  assert(bin.len() == bin2.len());
+  // walk the sections: no memory section (id 5); the import
+  // section (id 2) carries hostmem/"memory"
+  let bs = bin.items();
+  let mut pos = 8;
+  let mut saw_mem_section = false;
+  let mut saw_hostmem = false;
+  while pos + 1 < len(bs) as i32 {
+    let id = bs[pos] as i32;
+    pos = pos + 1;
+    let mut size: u64 = 0;
+    let mut shift: u64 = 0;
+    let mut more = true;
+    while more && pos < len(bs) as i32 {
+      let b = bs[pos];
+      pos = pos + 1;
+      size = size | (b & 127) as u64 << shift;
+      shift = shift + 7;
+      if (b & 128) == 0 {
+        more = false;
+      }
+    }
+    if id == 5 {
+      saw_mem_section = true;
+    }
+    if id == 2 {
+      let mut k = pos;
+      while k + 7 <= pos + size as i32 {
+        // "hostmem": 104 111 115 116 109 101 109
+        if bs[k] == 104 && bs[k + 1] == 111 && bs[k + 2] == 115 && bs[k + 3] == 116 && bs[k + 4] == 109 && bs[k + 5] == 101 && bs[k + 6] == 109 {
+          saw_hostmem = true;
+        }
+        k = k + 1;
+      }
+    }
+    pos = pos + size as i32;
+  }
+  assert(saw_mem_section == false);
+  assert(saw_hostmem);
+  // the loader is the host: memory instantiates, data applies,
+  // _start exits with the planted byte
+  match load(bin.items()) {
+    Result.Ok(lm) => {
+      assert(lm.mem_min == 2);
+      assert(lm.import_mem_mod == "hostmem");
+      let args = Vec[u64] { buf: [], n: 0 };
+      let r = wasm_run(lm, "_start", args, 1 << 20);
+      assert(r.ok);
+      assert(r.exit_code == 65);
+    },
+    Result.Err(err) => {
+      assert(false);
+    },
   }
 }
 test "wasm depth cap: the trip is panic: stack overflow (exit 101)" {
@@ -347,7 +446,9 @@ test "wasm depth cap: the trip is panic: stack overflow (exit 101)" {
       assert(r.overflow);
       assert(r.out2 == "panic: stack overflow\n");
     },
-    Result.Err(err) => { assert(false); },
+    Result.Err(err) => {
+      assert(false);
+    },
   }
 }
 test "wasm loader: bad magic, truncated section, empty module" {
@@ -356,8 +457,12 @@ test "wasm loader: bad magic, truncated section, empty module" {
   notwasm.push(111);
   notwasm.push(116);
   match load(notwasm.items()) {
-    Result.Ok(lm) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "bad magic")); },
+    Result.Ok(lm) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "bad magic"));
+    },
   }
   let mut trunc = Vec[u8] { buf: [], n: 0 };
   trunc.push(0);
@@ -371,8 +476,12 @@ test "wasm loader: bad magic, truncated section, empty module" {
   trunc.push(1);
   trunc.push(200);
   match load(trunc.items()) {
-    Result.Ok(lm) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "malformed")); },
+    Result.Ok(lm) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "malformed"));
+    },
   }
   let mut empty = Vec[u8] { buf: [], n: 0 };
   empty.push(0);
@@ -384,8 +493,10 @@ test "wasm loader: bad magic, truncated section, empty module" {
   empty.push(0);
   empty.push(0);
   match load(empty.items()) {
-    Result.Ok(lm) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(lm) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
 }
 test "wasm call_indirect dispatches through the table" {
@@ -444,7 +555,9 @@ test "wasm call_indirect dispatches through the table" {
       assert(r2.ok);
       assert((r2.results.get(0).get() as u32) as i32 == 42);
     },
-    Result.Err(err) => { assert(false); },
+    Result.Err(err) => {
+      assert(false);
+    },
   }
 }
 test "wasm opcode bytes pinned against the spec" {

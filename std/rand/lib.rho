@@ -17,13 +17,11 @@
 pub struct Rng {
   state: u64,
 }
-
 // the canonical seeding: the state IS the seed; the first output
 // already mixes (SplitMix64's golden-ratio increment)
 pub fn new(seed: u64) -> Rng {
   return Rng { state: seed };
 }
-
 // advance the state and extract the output — the entire law:
 //   state += 0x9E3779B97F4A7C15
 //   z = state
@@ -33,21 +31,18 @@ pub fn new(seed: u64) -> Rng {
 pub fn next_u64(mut r: Rng) -> u64 {
   r.state += 11400714819323198485;
   let mut z = r.state;
-  z = (z ^ (z >> 30)) * 13787848793156543929;
-  z = (z ^ (z >> 27)) * 10723151780598845931;
-  return z ^ (z >> 31);
+  z = (z ^ z >> 30) * 13787848793156543929;
+  z = (z ^ z >> 27) * 10723151780598845931;
+  return z ^ z >> 31;
 }
-
 // a uniform value below n (0 when n is 0): raw % n, pinned
 pub fn below(mut r: Rng, n: u64) -> u64 {
   return next_u64(mut r) % n;
 }
-
 // the standard uniform in [0,1): the top 53 bits, scaled
 pub fn next_f64(mut r: Rng) -> f64 {
   return (next_u64(mut r) >> 11) as f64 / 9007199254740992.0;
 }
-
 // a fill helper: n words into a fresh slice
 pub fn fill(mut r: Rng, n: i32) -> []u64 {
   let mut out = make([]u64, n, 0);

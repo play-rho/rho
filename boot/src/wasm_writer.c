@@ -307,14 +307,24 @@ WBuf *wasm_write(WModule *m) {
     }
 
     // import section
-    if (ALEN(m->imports)) {
+    if (ALEN(m->imports) || (m->import_memory && m->mem_min)) {
         WBuf s = {0};
-        wbuf_leb(&s, ALEN(m->imports));
+        wbuf_leb(&s, ALEN(m->imports) + (m->import_memory && m->mem_min ? 1 : 0));
         for (usize i = 0; i < ALEN(m->imports); i++) {
             wbuf_str(&s, m->imports[i].module);
             wbuf_str(&s, m->imports[i].name);
             wbuf_u8(&s, 0x00);   // func import
             wbuf_leb(&s, m->imports[i].typeidx);
+        }
+        // W.R10: the imported memory rides last — kind 0x02 keeps
+        // every func import's index fixed; memory index 0 is the
+        // import either way (there is no defined memory then)
+        if (m->import_memory && m->mem_min) {
+            wbuf_str(&s, m->import_module ? m->import_module : "env");
+            wbuf_str(&s, "memory");
+            wbuf_u8(&s, 0x02);   // memory import
+            wbuf_u8(&s, 0x00);   // limits: no max
+            wbuf_leb(&s, m->mem_min);
         }
         write_section(out, 2, &s);
     }
@@ -341,8 +351,9 @@ WBuf *wasm_write(WModule *m) {
         write_section(out, 4, &s);
     }
 
-    // memory section (one memory, min pages)
-    if (m->mem_min) {
+    // memory section (one memory, min pages) — skipped when the
+    // memory rides the import section (W.R10 --import-memory)
+    if (m->mem_min && !m->import_memory) {
         WBuf s = {0};
         wbuf_leb(&s, 1);
         wbuf_u8(&s, 0x00);   // no max
@@ -701,6 +712,10 @@ const char *wasm_wat(WModule *m) {
                 "(type $t%u)))\n",
                 m->imports[i].module, m->imports[i].name, i,
                 m->imports[i].typeidx);
+    // the imported memory renders as the memory-shaped import
+    if (m->import_memory && m->mem_min)
+        wat_cat(&b, "  (import \"%s\" \"memory\" (memory %u))\n",
+                m->import_module ? m->import_module : "env", m->mem_min);
     if (table_size) wat_cat(&b, "  (table %zu funcref)\n", table_size);
     for (usize i = 0; i < ALEN(m->funcs); i++) {
         WFunc *f = &m->funcs[i];
@@ -785,7 +800,8 @@ const char *wasm_wat(WModule *m) {
         }
         wat_cat(&b, "))\n");
     }
-    if (m->mem_min) wat_cat(&b, "  (memory %u)\n", m->mem_min);
+    if (m->mem_min && !m->import_memory)
+        wat_cat(&b, "  (memory %u)\n", m->mem_min);
     for (usize i = 0; i < ALEN(m->exports); i++)
         wat_cat(&b, "  (export \"%s\" (%s %u))\n",
                 m->exports[i].name,

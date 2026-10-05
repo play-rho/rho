@@ -991,7 +991,9 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   put_str(mut state, K_MSG_HASHCYCLE, "hash cycle");
   let d = WData { offset: 0, bytes: state };
   m.datas.push(d);
-  if m.mem_min < 2 { m.mem_min = 2; }
+  if m.mem_min < 2 {
+    m.mem_min = 2;
+  }
   let ctx = KCtx { fd_write: imp_base, proc_exit: imp_base + 1, fd_read: imp_base + 2, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, nwalkers: nwalkers, walker_type: -1, buf_alloc: -1, buf_fill: -1, strcat2: -1, append: -1, append_ch: -1, srelease: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, fmt_digits: -1, fmt_digits_sprint: -1, path_open: -1, fd_close: -1 };
   // the drop-walker signature (i32) -> (): type 2, before any
   // kernel fn types — release dispatches through it

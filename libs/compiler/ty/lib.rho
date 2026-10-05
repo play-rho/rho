@@ -33,35 +33,71 @@ pub enum Ty {
 }
 pub fn render(t: Ty) -> string {
   match t {
-    Ty.Unit => { return "()"; },
-    Ty.Err => { return "<err>"; },
-    Ty.I8 => { return "i8"; },
-    Ty.I16 => { return "i16"; },
-    Ty.I32 => { return "i32"; },
-    Ty.I64 => { return "i64"; },
-    Ty.U8 => { return "u8"; },
-    Ty.U16 => { return "u16"; },
-    Ty.U32 => { return "u32"; },
-    Ty.U64 => { return "u64"; },
-    Ty.Usize => { return "usize"; },
-    Ty.F32 => { return "f32"; },
-    Ty.F64 => { return "f64"; },
-    Ty.Bool => { return "bool"; },
-    Ty.Str => { return "string"; },
+    Ty.Unit => {
+      return "()";
+    },
+    Ty.Err => {
+      return "<err>";
+    },
+    Ty.I8 => {
+      return "i8";
+    },
+    Ty.I16 => {
+      return "i16";
+    },
+    Ty.I32 => {
+      return "i32";
+    },
+    Ty.I64 => {
+      return "i64";
+    },
+    Ty.U8 => {
+      return "u8";
+    },
+    Ty.U16 => {
+      return "u16";
+    },
+    Ty.U32 => {
+      return "u32";
+    },
+    Ty.U64 => {
+      return "u64";
+    },
+    Ty.Usize => {
+      return "usize";
+    },
+    Ty.F32 => {
+      return "f32";
+    },
+    Ty.F64 => {
+      return "f64";
+    },
+    Ty.Bool => {
+      return "bool";
+    },
+    Ty.Str => {
+      return "string";
+    },
     Ty.Slice(els) => {
       // boot's ty_fmt: []T (the empty pair then the element)
-      if len(els) == 0 { return "[]"; }
+      if len(els) == 0 {
+        return "[]";
+      }
       return "[]" + render(els[0]);
     },
     Ty.Weak(e) => {
-      if len(e) == 0 { return "weak[]"; }
+      if len(e) == 0 {
+        return "weak[]";
+      }
       return "weak[" + render(e[0]) + "]";
     },
     Ty.Fn(ps, ret) => {
       let mut out = "fn(";
       let mut i = 0;
       while i < len(ps) as i32 {
-        if i > 0 { out = out + ", "; }
+        if i > 0 {
+          out = out + ", ";
+        }
         out = out + render(ps[i]);
         i = i + 1;
       }
@@ -77,18 +113,26 @@ pub fn render(t: Ty) -> string {
       return out + ")";
     },
     Ty.App(name, args) => {
-      if len(args) == 0 { return name; }
+      if len(args) == 0 {
+        return name;
+      }
       let mut out = name + "[";
       let mut i = 0;
       while i < len(args) as i32 {
-        if i > 0 { out = out + ", "; }
+        if i > 0 {
+          out = out + ", ";
+        }
         out = out + render(args[i]);
         i = i + 1;
       }
       return out + "]";
     },
-    Ty.Var(n) => { return n; },
-    Ty.SelfT => { return "Self"; },
+    Ty.Var(n) => {
+      return n;
+    },
+    Ty.SelfT => {
+      return "Self";
+    },
   }
 }
 // Weak rides H1.6 (weak views over struct references need the
@@ -106,58 +150,90 @@ pub fn same(a: Ty, b: Ty) -> bool {
     Ty.Slice(x) => {
       match b {
         Ty.Slice(y) => {
-          if len(x) != len(y) { return false; }
+          if len(x) != len(y) {
+            return false;
+          }
           let mut i = 0;
           while i < len(x) as i32 {
-            if !same(x[i], y[i]) { return false; }
+            if !same(x[i], y[i]) {
+              return false;
+            }
             i = i + 1;
           }
           return true;
         },
-        _ => { return false; },
+        _ => {
+          return false;
+        },
       }
     },
     Ty.Weak(x) => {
       match b {
         Ty.Weak(y) => {
-          if len(x) != len(y) { return false; }
-          if len(x) == 0 { return true; }
+          if len(x) != len(y) {
+            return false;
+          }
+          if len(x) == 0 {
+            return true;
+          }
           return same(x[0], y[0]);
         },
-        _ => { return false; },
+        _ => {
+          return false;
+        },
       }
     },
     Ty.Fn(p1, r1) => {
       match b {
         Ty.Fn(p2, r2) => {
-          if len(p1) != len(p2) { return false; }
+          if len(p1) != len(p2) {
+            return false;
+          }
           let mut i = 0;
           while i < len(p1) as i32 {
-            if !same(p1[i], p2[i]) { return false; }
+            if !same(p1[i], p2[i]) {
+              return false;
+            }
             i = i + 1;
           }
-          if len(r1) != len(r2) { return false; }
-          if len(r1) == 0 { return true; }
+          if len(r1) != len(r2) {
+            return false;
+          }
+          if len(r1) == 0 {
+            return true;
+          }
           return same(r1[0], r2[0]);
         },
-        _ => { return false; },
+        _ => {
+          return false;
+        },
       }
     },
     Ty.App(n1, a1) => {
       match b {
         Ty.App(n2, a2) => {
-          if n1 != n2 { return false; }
-          if len(a1) != len(a2) { return false; }
+          if n1 != n2 {
+            return false;
+          }
+          if len(a1) != len(a2) {
+            return false;
+          }
           let mut i = 0;
           while i < len(a1) as i32 {
-            if !same(a1[i], a2[i]) { return false; }
+            if !same(a1[i], a2[i]) {
+              return false;
+            }
             i = i + 1;
           }
           return true;
         },
-        _ => { return false; },
+        _ => {
+          return false;
+        },
       }
     },
-    _ => { return a as i32 == b as i32; },
+    _ => {
+      return a as i32 == b as i32;
+    },
   }
 }

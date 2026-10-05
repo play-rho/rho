@@ -85,10 +85,14 @@ use battery_ir.lower_pass;
 // the in-process interpreter (the floor's harness)
 pub fn self_run(path: string) -> WRun {
   match driver.build_wasm(path) {
-    Result.Err(e) => { panic("build " + path + ": " + e); },
+    Result.Err(e) => {
+      panic("build " + path + ": " + e);
+    },
     Result.Ok(bytes) => {
       match load(bytes) {
-        Result.Err(e2) => { panic("load " + path + ": " + e2); },
+        Result.Err(e2) => {
+          panic("load " + path + ": " + e2);
+        },
         Result.Ok(ld) => {
           let mut args = Vec[u64] { buf: [], n: 0 };
           return wasm_run(ld, "main", args, 1 << 23);
@@ -99,35 +103,49 @@ pub fn self_run(path: string) -> WRun {
 }
 test "the pipeline closes: hello world through self, boot-identical" {
   let r = self_run("tests/ir/hello.rho");
-  if !r.ok { panic("hello did not run: " + r.trap); }
+  if !r.ok {
+    panic("hello did not run: " + r.trap);
+  }
   assert(r.out1 == "Hello, world!\n");
   assert(r.results.get(0).get() == 0);
   // determinism: the same build is byte-identical
   match driver.build_wasm("tests/ir/hello.rho") {
-    Result.Err(e) => { panic(e); },
+    Result.Err(e) => {
+      panic(e);
+    },
     Result.Ok(b1) => {
       match driver.build_wasm("tests/ir/hello.rho") {
-        Result.Err(e2) => { panic(e2); },
-        Result.Ok(b2) => { assert(len(b1) == len(b2)); },
+        Result.Err(e2) => {
+          panic(e2);
+        },
+        Result.Ok(b2) => {
+          assert(len(b1) == len(b2));
+        },
       }
     },
   }
 }
 test "the floor's behavior rows: loops, calls, guards — boot-identical" {
   let r = self_run("tests/ir/behaviors.rho");
-  if !r.ok { panic("behaviors did not run: " + r.trap); }
+  if !r.ok {
+    panic("behaviors did not run: " + r.trap);
+  }
   assert(r.out1 == "Hello, world!\nsum: too big for now\n");
   // safe_div(10,2) - 5 + sum_to(4) = 5 - 5 + 10 = 10 (boot agrees)
   assert(r.results.get(0).get() == 10);
 }
 test "the comparison engine: struct == boot-identical through self" {
   let r = self_run("tests/ir/eqengine.rho");
-  if !r.ok { panic("eqengine did not run: " + r.trap); }
+  if !r.ok {
+    panic("eqengine did not run: " + r.trap);
+  }
   assert(str_contains(r.out1, "acc=101010017"));
 }
 test "impl dispatch at the operators: Eq replaces, Ord derives" {
   let r = self_run("tests/ir/implops.rho");
-  if !r.ok { panic("implops did not run: " + r.trap); }
+  if !r.ok {
+    panic("implops did not run: " + r.trap);
+  }
   // impl Eq replaces the default entirely (parity, not value; the
   // enum pair is tag-blind through row operands — defect 48's
   // law), != negates; impl Ord carries < and derives the other
@@ -136,7 +154,9 @@ test "impl dispatch at the operators: Eq replaces, Ord derives" {
 }
 test "managed payloads in enum rows: borrow law, span eq, hash" {
   let r = self_run("tests/ir/enumstr.rho");
-  if !r.ok { panic("enumstr did not run: " + r.trap); }
+  if !r.ok {
+    panic("enumstr did not run: " + r.trap);
+  }
   // string/slice payloads park as lane pairs in the row (no count
   // moves); == compares content in the live variant's own lanes
   // (defect 49: the engine read the pair's len at off+4 — under an
@@ -148,7 +168,9 @@ test "managed payloads in enum rows: borrow law, span eq, hash" {
 }
 test "a generic instance carries a managed payload" {
   let r = self_run("tests/ir/enumstr2.rho");
-  if !r.ok { panic("enumstr2 did not run: " + r.trap); }
+  if !r.ok {
+    panic("enumstr2 did not run: " + r.trap);
+  }
   // nested enum rows, a slice payload's ctor/match (the never-list
   // refuses its ==), and the Opt[string] instance: the instance's
   // own row carries the pair; eq/hash/match ride the borrow law
@@ -156,7 +178,9 @@ test "a generic instance carries a managed payload" {
 }
 test "managed slice elements: walkers, retains, pair cells" {
   let r = self_run("tests/ir/sliceelem.rho");
-  if !r.ok { panic("sliceelem did not run: " + r.trap); }
+  if !r.ok {
+    panic("sliceelem did not run: " + r.trap);
+  }
   // []string literals park pairs in 8-byte cells (no walker — the
   // counts leak until 0.2, boot's law); rc elements stamp the
   // per-kind walker (WalkStamp's table id assigns at gen); index
@@ -167,7 +191,9 @@ test "managed slice elements: walkers, retains, pair cells" {
 }
 test "the hash engine: every kind boot-identical through self" {
   let r = self_run("tests/ir/eqengine.rho");
-  if !r.ok { panic("eqengine did not run: " + r.trap); }
+  if !r.ok {
+    panic("eqengine did not run: " + r.trap);
+  }
   // the byte-law goldens (FNV-1a, floats normalized)
   assert(str_contains(r.out1, "3260635086596433184 1000385178204227360"));
   assert(str_contains(r.out1, "16654208175385433931"));
@@ -189,7 +215,9 @@ test "defect 43: unit-variant enum values compare" {
   // E.U == E.U used to trap (the nxt chain had no terminator); the
   // floor covers it structurally, this pins the bare value form
   let r = self_run("tests/ir/eqengine.rho");
-  if !r.ok { panic("eqengine did not run: " + r.trap); }
+  if !r.ok {
+    panic("eqengine did not run: " + r.trap);
+  }
   assert(str_contains(r.out1, "acc=101010017"));
 }
 test "the fold's trap law is observable: a zero divisor panics at run" {
@@ -201,20 +229,34 @@ test "the fold's trap law is observable: a zero divisor panics at run" {
 // ---- H1.10: comptime — folding, --set, pruning -------------------------------------------
 test "consts fold: literals, references, wrapping, content ==" {
   match check.check_src("const A = 4;\nconst B: i64 = A * 2;\nconst C = B as i32 + 1;\nconst S = \"hi\";\nconst EQ = S == \"hi\";\nconst WRAP: i8 = 127 + 1;\nconst MINUS: i8 = -128;\nfn main() { return; }") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("const A = B;\nconst B = A;\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "not comptime")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "not comptime"));
+    },
   }
   match check.check_src("fn f() -> i32 { return 1; }\nconst A = f();\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "not comptime")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "not comptime"));
+    },
   }
   match check.check_src("const A = 1 / 0;\nfn main() { return; }") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "division by zero is not comptime")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "division by zero is not comptime"));
+    },
   }
 }
 test "--set overrides root consts, range-checked" {
@@ -223,34 +265,50 @@ test "--set overrides root consts, range-checked" {
   let mut vals = Vec[string] { buf: [], n: 0 };
   vals.push("true");
   match check.check_src_set("const DEBUG: bool = false;\nconst N: i32 = 3;\nfn main() {\n  if DEBUG { let x = \"dead\"; }\n  let m = N * 2;\n  return;\n}\n", names, vals) {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   let mut bn = Vec[string] { buf: [], n: 0 };
   bn.push("N");
   let mut bv = Vec[string] { buf: [], n: 0 };
   bv.push("99999999999");
   match check.check_src_set("const N: i32 = 3;\nfn main() { return; }\n", bn, bv) {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "out of range")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "out of range"));
+    },
   }
   let mut un = Vec[string] { buf: [], n: 0 };
   un.push("NOPE");
   let mut uv = Vec[string] { buf: [], n: 0 };
   uv.push("1");
   match check.check_src_set("const N: i32 = 3;\nfn main() { return; }\n", un, uv) {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "not a root const")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "not a root const"));
+    },
   }
 }
 test "dead branches prune before checking" {
   match check.check_src("const OFF: bool = false;\nfn main() {\n  if OFF { let x: Wat = nope(); x.zzz; }\n  return;\n}\n") {
-    Result.Ok(ck) => {  },
-    Result.Err(e) => { assert(false); },
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
   }
   match check.check_src("const ON: bool = true;\nfn main() {\n  if ON { let x: Wat = 1; }\n  return;\n}\n") {
-    Result.Ok(ck) => { assert(false); },
-    Result.Err(e) => { assert(str_contains(e, "unknown type 'Wat'")); },
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown type 'Wat'"));
+    },
   }
 }
 // the first top-level fn with a name (the refusal rows)
@@ -258,7 +316,9 @@ pub fn fn_decl_of(ck: Ck, name: string) -> Node {
   let mut i = 0;
   while i < ck.g.root.pf.decls.len() {
     let d = ck.g.root.pf.decls.get(i).get();
-    if d.kind == NodeKind.Fn && d.name == name { return d; }
+    if d.kind == NodeKind.Fn && d.name == name {
+      return d;
+    }
     i = i + 1;
   }
   return ck.g.root.pf.decls.get(0).get();
@@ -266,8 +326,12 @@ pub fn fn_decl_of(ck: Ck, name: string) -> Node {
 // resolve a top-level struct's layout key (the battery's layout rows)
 pub fn layout_key_of(ck: Ck, name: string) -> string {
   match check.lookup_type(ck, ck.g.root, name) {
-    Option.Some(ts) => { return ir.layout_key(ts.home, ts.decl); },
-    Option.None => { return ""; },
+    Option.Some(ts) => {
+      return ir.layout_key(ts.home, ts.decl);
+    },
+    Option.None => {
+      return "";
+    },
   }
   return "";
 }
@@ -277,11 +341,15 @@ pub fn layout_key_of(ck: Ck, name: string) -> string {
 test "ir layouts: offsets, alignment, walker ids, the header pin" {
   assert(ir.LHDR == K_HDR_BYTES as u32);
   match check.check_src("struct A { a: i32, b: i64, c: i32 }\nstruct B { p: A, q: i32 }\nfn main() { return; }") {
-    Result.Err(e) => { panic("check: " + e); },
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
     Result.Ok(ck) => {
       let ls = ir.assign_layouts(ck);
       match ls.find(layout_key_of(ck, "A")) {
-        Option.None => { panic("no layout for A"); },
+        Option.None => {
+          panic("no layout for A");
+        },
         Option.Some(la) => {
           assert(la.offs.get(0).get() == 16);
           assert(la.offs.get(1).get() == 24);
@@ -291,7 +359,9 @@ test "ir layouts: offsets, alignment, walker ids, the header pin" {
         },
       }
       match ls.find(layout_key_of(ck, "B")) {
-        Option.None => { panic("no layout for B"); },
+        Option.None => {
+          panic("no layout for B");
+        },
         Option.Some(lb) => {
           // the embedded struct is a REFERENCE: 4 bytes, align 4
           assert(lb.offs.get(0).get() == 16);
@@ -367,7 +437,9 @@ test "lowering: the two append shapes hit k.append" {
       }
       j = j + 1;
     }
-    if same { hits = hits + 1; }
+    if same {
+      hits = hits + 1;
+    }
     i = i + 1;
   }
   if hits != 2 {
@@ -523,17 +595,25 @@ test "lowering: enum payload kinds route by their wave" {
   // H1.20 slice 7a: a string payload LOWERS (the pair parks into
   // the row's slots, the borrow law) — the span eq rides k.strequal
   match check.check_src("enum E { S(string) }\nfn main() -> i32 { let e = E.S(\"x\"); match e { E.S(s) => { printf(\"{}\", s); }, } return 0; }") {
-    Result.Err(e) => { panic("check: " + e); },
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
-        Result.Ok(f) => { assert(str_contains(ir.print_func(f), "slot_set")); },
-        Result.Err(e2) => { panic("the string-payload ctor refused: " + e2); },
+        Result.Ok(f) => {
+          assert(str_contains(ir.print_func(f), "slot_set"));
+        },
+        Result.Err(e2) => {
+          panic("the string-payload ctor refused: " + e2);
+        },
       }
     },
   }
   // weak and fn payloads still refuse in the layout (their waves)
   match check.check_src("struct B { b: i32 }\nenum E { R(B) }\nfn main() -> i32 { let a = E.R(B { b: 1 }); let c = E.R(B { b: 1 }); if a == c { return 1; } return 0; }") {
-    Result.Err(e) => { panic("check3: " + e); },
+    Result.Err(e) => {
+      panic("check3: " + e);
+    },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
         Result.Ok(f) => {
@@ -542,7 +622,9 @@ test "lowering: enum payload kinds route by their wave" {
           assert(str_contains(ir.print_func(f), "eq_step"));
           assert(str_contains(ir.print_func(f), "call @k.eq"));
         },
-        Result.Err(e2) => { panic("the struct-payload == refused: " + e2); },
+        Result.Err(e2) => {
+          panic("the struct-payload == refused: " + e2);
+        },
       }
     },
   }
@@ -550,34 +632,52 @@ test "lowering: enum payload kinds route by their wave" {
 // the foreign field kinds refuse BY NAME with their owning wave
 test "lowering: foreign field kinds refuse with the wave's name" {
   match check.check_src("struct S { s: string }\nfn main() -> i32 { let s = S { s: \"x\" }; return 0; }") {
-    Result.Err(e) => { panic("check: " + e); },
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
-        Result.Ok(f) => { assert(len(ir.print_func(f)) > 0); },
-        Result.Err(e2) => { panic("the string-field literal refused: " + e2); },
+        Result.Ok(f) => {
+          assert(len(ir.print_func(f)) > 0);
+        },
+        Result.Err(e2) => {
+          panic("the string-field literal refused: " + e2);
+        },
       }
     },
   }
   match check.check_src("struct S { s: []i32 }\nfn main() -> i32 { let x = S { s: [] }; return 0; }") {
-    Result.Err(e) => { panic("check2: " + e); },
+    Result.Err(e) => {
+      panic("check2: " + e);
+    },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
-        Result.Ok(f) => { assert(str_contains(ir.print_func(f), "store")); },
+        Result.Ok(f) => {
+          assert(str_contains(ir.print_func(f), "store"));
+        },
         // the slice-field law (H2.1): a managed pair field like a
         // string — the literal parks both lanes; the walker's
         // srelease covers the cell at death
-        Result.Err(e2) => { panic("the slice-field literal refused: " + e2); },
+        Result.Err(e2) => {
+          panic("the slice-field literal refused: " + e2);
+        },
       }
     },
   }
   match check.check_src("struct E { o: Option[i32] }\nfn main() -> i32 { let e = E { o: Option.Some(1) }; return 0; }") {
-    Result.Err(e) => { panic("check: " + e); },
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
     Result.Ok(ck) => {
       match ir.lower_fn(ck, ir.assign_layouts(ck), ir.assign_es(ck), ck.g.root, fn_decl_of(ck, "main")) {
-        Result.Ok(f) => { assert(str_contains(ir.print_func(f), "slot_set")); },
+        Result.Ok(f) => {
+          assert(str_contains(ir.print_func(f), "slot_set"));
+        },
         // H1.20 slice 5: an enum-typed field parks its whole slot
         // row in the block — slot_get/slot_set carry the lanes
-        Result.Err(e2) => { panic("the enum-field literal refused: " + e2); },
+        Result.Err(e2) => {
+          panic("the enum-field literal refused: " + e2);
+        },
       }
     },
   }
@@ -595,7 +695,9 @@ test "lowering + tco: defer runs LIFO and disables TCO" {
 // the floor's struct rows: boot-identical through self
 test "the floor's struct rows: literals, fields, methods, rc, defer" {
   let r = self_run("tests/ir/structs.rho");
-  if !r.ok { panic("structs did not run: " + r.trap); }
+  if !r.ok {
+    panic("structs did not run: " + r.trap);
+  }
   let want = "30\n32\n1498500\ninner 7\nreboxed 40\nd3\nd2\nd1\n";
   if r.out1 != want {
     panic("structs GOT:\n" + r.out1 + "WANT:\n" + want);
@@ -617,7 +719,9 @@ test "the floor's compound rows: every op, every lvalue, the div trap" {
 // enum rows, and buffers — boot-identical through the self pipeline
 test "the floor's value-expression rows: if/match/block joins" {
   let r = self_run("tests/ir/exprs.rho");
-  if !r.ok { panic("exprs did not run: " + r.trap); }
+  if !r.ok {
+    panic("exprs did not run: " + r.trap);
+  }
   let want = "1 -1 0 11\n9\n100 7\n6\nbig small\n30 4\n19\n8\n";
   if r.out1 != want {
     panic("exprs GOT:\n" + r.out1 + "WANT:\n" + want);
@@ -637,7 +741,9 @@ test "the floor's lang compound battery: syntax §5 through self" {
 // every kind, boot-identical through the self pipeline
 test "the floor's closure battery: capture boxes through self" {
   let r = self_run("tests/ir/closures.rho");
-  if !r.ok { panic("closures did not run: " + r.trap); }
+  if !r.ok {
+    panic("closures did not run: " + r.trap);
+  }
   let want = "13 34\n10\nhi-hi-hi-\n10\n7.5 7.5\n24\n5 100\n3\n55\n7\n18 9\n-9\n";
   if r.out1 != want {
     panic("closures GOT:\n" + r.out1 + "WANT:\n" + want);
@@ -647,7 +753,9 @@ test "the floor's closure battery: capture boxes through self" {
 // the corpus row: make_adder's returned closures, boot-identical
 test "the floor's closure corpus row: 051 through self" {
   let r = self_run("tests/corpus/051_closures_test.rho");
-  if !r.ok { panic("051 did not run: " + r.trap); }
+  if !r.ok {
+    panic("051 did not run: " + r.trap);
+  }
   assert(r.out1 == "15 17\n101\n102\n");
   assert(r.results.get(0).get() == 0);
 }
@@ -655,7 +763,9 @@ test "the floor's closure corpus row: 051 through self" {
 // boot-identical through the self pipeline
 test "the floor's labels battery: labeled break/continue through self" {
   let r = self_run("tests/ir/labels.rho");
-  if !r.ok { panic("labels did not run: " + r.trap); }
+  if !r.ok {
+    panic("labels did not run: " + r.trap);
+  }
   let want = "30\n3\n21\n40\n5\n3 false\n";
   if r.out1 != want {
     panic("labels GOT:\n" + r.out1 + "WANT:\n" + want);
@@ -666,7 +776,9 @@ test "the floor's labels battery: labeled break/continue through self" {
 // boot-identical through the self pipeline
 test "the floor's variadic corpus row: 052 through self" {
   let r = self_run("tests/corpus/052_variadic_test.rho");
-  if !r.ok { panic("052 did not run: " + r.trap); }
+  if !r.ok {
+    panic("052 did not run: " + r.trap);
+  }
   assert(r.out1 == "1\n6\n15\n");
   assert(r.results.get(0).get() == 0);
 }
@@ -674,7 +786,9 @@ test "the floor's variadic corpus row: 052 through self" {
 // read lengthwise and cellwise — boot-identical
 test "the floor's variadic battery: value-element rest slices through self" {
   let r = self_run("tests/ir/variadics.rho");
-  if !r.ok { panic("variadics did not run: " + r.trap); }
+  if !r.ok {
+    panic("variadics did not run: " + r.trap);
+  }
   let want = "1\n6\n15\n60\n2.5\n2\n12\n9\n";
   if r.out1 != want {
     panic("variadics GOT:\n" + r.out1 + "WANT:\n" + want);
@@ -687,7 +801,9 @@ test "the floor's variadic battery: value-element rest slices through self" {
 // the whole self pipeline, boot-identical output
 test "the floor's generic-fn battery: monomorphization through self" {
   let r = self_run("tests/ir/generics.rho");
-  if !r.ok { panic("generics did not run: " + r.trap); }
+  if !r.ok {
+    panic("generics did not run: " + r.trap);
+  }
   let want = "42\n7.5\n1\n";
   if r.out1 != want {
     panic("generics GOT:\n" + r.out1 + "WANT:\n" + want);
@@ -699,13 +815,19 @@ test "the floor's generic-fn battery: monomorphization through self" {
 // exactly three registered clones, named by their targs key
 test "the ginsts registry: first-use order, targs-keyed names, dedupe" {
   match modsys.load("tests/ir/g2mini.rho") {
-    Result.Err(e) => { panic("load: " + e); },
+    Result.Err(e) => {
+      panic("load: " + e);
+    },
     Result.Ok(g) => {
       match check.check_graph(g) {
-        Result.Err(e2) => { panic("graph: " + e2); },
+        Result.Err(e2) => {
+          panic("graph: " + e2);
+        },
         Result.Ok(ck0) => {
           match check.check_all(ck0) {
-            Result.Err(e3) => { panic("all: " + e3); },
+            Result.Err(e3) => {
+              panic("all: " + e3);
+            },
             Result.Ok(ck) => {
               assert(ck.ginsts.len() == 3);
               assert(ck.ginsts.get(0).get().clone.name == "id$i32");
@@ -741,13 +863,19 @@ test "the floor's generic-type battery: instances through self" {
 // the original owner
 test "the ginsts registry: method instances at owner args" {
   match modsys.load("tests/ir/gmethods.rho") {
-    Result.Err(e) => { panic("load: " + e); },
+    Result.Err(e) => {
+      panic("load: " + e);
+    },
     Result.Ok(g) => {
       match check.check_graph(g) {
-        Result.Err(e2) => { panic("graph: " + e2); },
+        Result.Err(e2) => {
+          panic("graph: " + e2);
+        },
         Result.Ok(ck0) => {
           match check.check_all(ck0) {
-            Result.Err(e3) => { panic("all: " + e3); },
+            Result.Err(e3) => {
+              panic("all: " + e3);
+            },
             Result.Ok(ck) => {
               assert(ck.ginsts.len() == 3);
               assert(ck.ginsts.get(0).get().clone.owner == "Option");
@@ -770,7 +898,9 @@ test "the ginsts registry: method instances at owner args" {
 // comparison-engine slice)
 test "the floor's weak battery: views and masked death through self" {
   let r = self_run("tests/ir/weak.rho");
-  if !r.ok { panic("weak did not run: " + r.trap); }
+  if !r.ok {
+    panic("weak did not run: " + r.trap);
+  }
   let want = "7\n-1\n";
   if r.out1 != want {
     panic("weak GOT:\n" + r.out1 + "WANT:\n" + want);
@@ -783,7 +913,9 @@ test "the floor's weak battery: views and masked death through self" {
 // boot-identical output
 test "the floor's statics battery: module state through self" {
   let r = self_run("tests/corpus/070_statics_test.rho");
-  if !r.ok { panic("070 did not run: " + r.trap); }
+  if !r.ok {
+    panic("070 did not run: " + r.trap);
+  }
   let want = "1 2 3\nstatic\n";
   if r.out1 != want {
     panic("070 GOT:\n" + r.out1 + "WANT:\n" + want);
@@ -794,25 +926,39 @@ test "the floor's statics battery: module state through self" {
 // per static with its comptime value; the key is home.name
 test "the statics registry: folded inits at module scope" {
   match modsys.load("tests/ir/statics.rho") {
-    Result.Err(e) => { panic("load: " + e); },
+    Result.Err(e) => {
+      panic("load: " + e);
+    },
     Result.Ok(g) => {
       match check.check_graph(g) {
-        Result.Err(e2) => { panic("graph: " + e2); },
+        Result.Err(e2) => {
+          panic("graph: " + e2);
+        },
         Result.Ok(ck0) => {
           match check.check_all(ck0) {
-            Result.Err(e3) => { panic("all: " + e3); },
+            Result.Err(e3) => {
+              panic("all: " + e3);
+            },
             Result.Ok(ck) => {
               assert(ck.statics.len() == 3);
               assert(ck.statics.get(0).get().name == "hits");
               match ck.statics.get(0).get().val {
-                check.CVal.VI(v0) => { assert(v0 == 40); },
-                _ => { panic("hits not an int"); },
+                check.CVal.VI(v0) => {
+                  assert(v0 == 40);
+                },
+                _ => {
+                  panic("hits not an int");
+                },
               }
               assert(ck.statics.get(1).get().name == "rate");
               assert(ck.statics.get(2).get().name == "flag");
               match ck.statics.get(2).get().val {
-                check.CVal.VB(v2) => { assert(v2); },
-                _ => { panic("flag not a bool"); },
+                check.CVal.VB(v2) => {
+                  assert(v2);
+                },
+                _ => {
+                  panic("flag not a bool");
+                },
               }
             },
           }
@@ -827,15 +973,25 @@ test "the statics registry: folded inits at module scope" {
 // live): canonical shapes, the comment law, the float text, and the
 // fixpoint/round-trip through the verb.
 pub fn fmt_once(src: string) -> string {
-  let norm = match lex.normalize(src) { Result.Ok(t) => t, Result.Err(e) => { panic("norm: " + e); }, };
+  let norm = match lex.normalize(src) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      panic("norm: " + e);
+    },
+  };
   match parse.parse_file(norm) {
-    Result.Err(e) => { panic("parse: " + e); },
-    Result.Ok(pf) => { return fmt.fmt_text(pf, norm); },
+    Result.Err(e) => {
+      panic("parse: " + e);
+    },
+    Result.Ok(pf) => {
+      return fmt.fmt_text(pf, norm);
+    },
   }
 }
 test "fmt: canonical shapes byte-identical to boot (the decl/stmt battery)" {
   let src = "struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n";
-  let want = "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n";
+  // W.R14: the short if breaks — braces own their lines
+  let want = "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n";
   let got = fmt_once(src);
   if got != want {
     printf("got:\n{}\nwant:\n{}\n", got, want);
@@ -853,10 +1009,15 @@ test "fmt: the comment law — leading blocks, trailing claims, the tail" {
 }
 test "fmt: the if-expression and closure statement shapes" {
   let src = "fn main() -> i32 {\n  let x = {\n    let a = 1;\n    let b = 2;\n    a + b\n  };\n  let y = if a > 1 {\n    let q = 5;\n    while q > 0 {\n      q = q - 1;\n    }\n    q\n  } else {\n    0\n  };\n  return x + y;\n}\n";
-  let want = "fn main() -> i32 {\n  let x = { let a = 1; let b = 2; a + b };\n  let y = if a > 1 {\n  let q = 5;\n  while q > 0 { q = q - 1; }\n  q\n} else {\n  0\n};\n  return x + y;\n}\n";
+  // W.R14: a bare block expression and every control body break —
+  // braces own their lines, at the statement's own depth
+  let want = "fn main() -> i32 {\n  let x = {\n    let a = 1;\n    let b = 2;\n    a + b\n  };\n  let y = if a > 1 {\n    let q = 5;\n    while q > 0 {\n      q = q - 1;\n    }\n    q\n  } else {\n    0\n  };\n  return x + y;\n}\n";
   assert(fmt_once(src) == want);
   let src3 = "fn main() -> i32 {\n  let m = match 5 {\n    1 => {\n      let a = 1;\n      a\n    },\n    _ => 0,\n  };\n  let f = fn(x: i32) -> i32 {\n    while x > 0 {\n      x = x - 1;\n    }\n    return x;\n  };\n  let g = fn() -> i32 { 1 };\n  return m + f(1) + g();\n}\n";
-  let want3 = "fn main() -> i32 {\n  let m = match 5 { 1 => { let a = 1; a }, _ => 0, };\n  let f = fn(x: i32) -> i32 {\n  while x > 0 { x = x - 1; }\n  return x;\n};\n  let g = fn() -> i32 { 1 };\n  return m + f(1) + g();\n}\n";
+  // W.R14: the match expression and its arm bodies break; the
+  // closure keeps its compact law (§3.5) but its inner while is a
+  // control body and breaks
+  let want3 = "fn main() -> i32 {\n  let m = match 5 {\n    1 => {\n      let a = 1;\n      a\n    },\n    _ => 0,\n  };\n  let f = fn(x: i32) -> i32 {\n  while x > 0 {\n    x = x - 1;\n  }\n  return x;\n};\n  let g = fn() -> i32 { 1 };\n  return m + f(1) + g();\n}\n";
   assert(fmt_once(src3) == want3);
 }
 test "fmt: float literals print the exact runtime text" {
@@ -873,40 +1034,64 @@ test "fmt: float literals print the exact runtime text" {
 }
 test "fmt: the verb's fixpoint and re-parse laws over the battery" {
   match driver.fmt_source("struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n") {
-    Result.Err(e) => { panic("fixpoint: " + e); },
-    Result.Ok(t) => { assert(t == "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n"); },
+    Result.Err(e) => {
+      panic("fixpoint: " + e);
+    },
+    Result.Ok(t) => {
+      assert(t == "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n");
+    },
   }
   match driver.fmt_source("// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n") {
-    Result.Err(e) => { panic("fixpoint: " + e); },
-    Result.Ok(t) => { assert(t == "// file head\nstruct S {\n  // before a\n  a: i32,\n  // after b\n  b: i32,\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  // trailing let\n  let x = 1;\n  // before return\n  return x;\n}\n// tail one\n// tail two\n"); },
+    Result.Err(e) => {
+      panic("fixpoint: " + e);
+    },
+    Result.Ok(t) => {
+      assert(t == "// file head\nstruct S {\n  // before a\n  a: i32,\n  // after b\n  b: i32,\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  // trailing let\n  let x = 1;\n  // before return\n  return x;\n}\n// tail one\n// tail two\n");
+    },
   }
 }
 test "fmt: a NUL byte in a string escapes hex (content survives)" {
   let src = "fn main() -> i32 { let s = \"a\\x00b\"; return len(s); }";
   match driver.fmt_source(src) {
-    Result.Err(e) => { panic("nul: " + e); },
-    Result.Ok(t) => { assert(t == "fn main() -> i32 {\n  let s = \"a\\x00b\";\n  return len(s);\n}\n"); },
+    Result.Err(e) => {
+      panic("nul: " + e);
+    },
+    Result.Ok(t) => {
+      assert(t == "fn main() -> i32 {\n  let s = \"a\\x00b\";\n  return len(s);\n}\n");
+    },
   }
 }
 test "fmt: a real file through the verb — hello.rho at the fixpoint" {
   match driver.fmt_file("tests/ir/hello.rho") {
-    Result.Err(e) => { panic("file: " + e); },
-    Result.Ok(t) => { assert(len(t) > 10); },
+    Result.Err(e) => {
+      panic("file: " + e);
+    },
+    Result.Ok(t) => {
+      assert(len(t) > 10);
+    },
   }
 }
 test "fmt: valid UTF-8 rides verbatim, invalid bytes escape hex" {
   // a well-formed sequence (e6 b0 b4) reprints itself raw
   let src = "fn main() -> i32 { let s = \"水\"; return len(s); }";
   match driver.fmt_source(src) {
-    Result.Err(e) => { panic("utf8: " + e); },
-    Result.Ok(t) => { assert(str_contains(t, "水")); },
+    Result.Err(e) => {
+      panic("utf8: " + e);
+    },
+    Result.Ok(t) => {
+      assert(str_contains(t, "水"));
+    },
   }
   // a lone 0xFF byte (from an \xff escape) cannot ride verbatim —
   // the output must re-parse, so it prints back as the escape
   let src2 = "fn main() -> i32 { let s = \"\\xff x\"; return len(s); }";
   match driver.fmt_source(src2) {
-    Result.Err(e) => { panic("badbyte: " + e); },
-    Result.Ok(t2) => { assert(str_contains(t2, "\\xff")); },
+    Result.Err(e) => {
+      panic("badbyte: " + e);
+    },
+    Result.Ok(t2) => {
+      assert(str_contains(t2, "\\xff"));
+    },
   }
 }
 // ---- the runner battery (H1.22) --------------------------------------------------------
@@ -917,7 +1102,9 @@ test "the self runner: blocks, file tests, must-fail, one report" {
   paths[2] = "tests/self/runner/file_expect_test.rho";
   paths[3] = "tests/modsys/payload_field_test.rho";
   match runner.run_paths(paths, "") {
-    Result.Err(e) => { panic("run_paths: " + e); },
+    Result.Err(e) => {
+      panic("run_paths: " + e);
+    },
     Result.Ok(r) => {
       // name-sorted: zebra < the failing case < middle < alpha ...
       // no — sorted: alpha first, file: rows, middle, the failing
@@ -943,7 +1130,9 @@ test "the self runner: the report lists rows name-SORTED (B1 pin)" {
   let mut paths = make([]string, 1, "");
   paths[0] = "testdata/runner/order_fixture.rho";
   match runner.run_paths(paths, "") {
-    Result.Err(e) => { panic("order: " + e); },
+    Result.Err(e) => {
+      panic("order: " + e);
+    },
     Result.Ok(r) => {
       assert(r.total == 4);
       assert(r.passed == 4);
@@ -965,7 +1154,9 @@ test "the self runner: a malformed // exit: pin refuses visibly (B2)" {
   let mut paths = make([]string, 1, "");
   paths[0] = "testdata/runner/exit_typo_test.rho";
   match runner.run_paths(paths, "") {
-    Result.Err(e) => { panic("b2: " + e); },
+    Result.Err(e) => {
+      panic("b2: " + e);
+    },
     Result.Ok(r) => {
       assert(r.total == 1);
       assert(r.passed == 0);
@@ -977,7 +1168,9 @@ test "the self runner: the substring filter and the honest zero-match" {
   let mut paths = make([]string, 1, "");
   paths[0] = "testdata/runner/blocks_fixture.rho";
   match runner.run_paths(paths, "alpha") {
-    Result.Err(e) => { panic("filter: " + e); },
+    Result.Err(e) => {
+      panic("filter: " + e);
+    },
     Result.Ok(r) => {
       assert(r.total == 1);
       assert(r.passed == 1);
@@ -985,7 +1178,9 @@ test "the self runner: the substring filter and the honest zero-match" {
     },
   }
   match runner.run_paths(paths, "zzz-no-match") {
-    Result.Err(e) => { panic("none: " + e); },
+    Result.Err(e) => {
+      panic("none: " + e);
+    },
     Result.Ok(r2) => {
       assert(r2.total == 0);
       assert(r2.passed == 0);
@@ -1000,7 +1195,9 @@ test "the self runner: the substring filter and the honest zero-match" {
   assert(runner.test_paths(one, "zzz-no-match") == 1);
   // the headers parse: out pins, exit pins, expect substrings
   match runner.collect_headers("tests/self/runner/file_ok_test.rho") {
-    Result.Err(e) => { panic("headers: " + e); },
+    Result.Err(e) => {
+      panic("headers: " + e);
+    },
     Result.Ok(h) => {
       assert(h.out_lines.len() == 2);
       assert(h.out_lines.get(0).get() == "hello 42");
@@ -1009,7 +1206,9 @@ test "the self runner: the substring filter and the honest zero-match" {
     },
   }
   match runner.collect_headers("tests/self/runner/file_expect_test.rho") {
-    Result.Err(e) => { panic("headers2: " + e); },
+    Result.Err(e) => {
+      panic("headers2: " + e);
+    },
     Result.Ok(h2) => {
       assert(h2.expects.len() == 1);
       assert(h2.expects.get(0).get() == "unknown type");
@@ -1019,7 +1218,9 @@ test "the self runner: the substring filter and the honest zero-match" {
 // ---- the symbol policy + determinism battery (H1.23) ------------------------------------
 test "the symbol policy: lib artifacts name pub fns, -g names all, cli none" {
   match driver.build_full("testdata/sym/lib.rho", false) {
-    Result.Err(e) => { panic("lib build: " + e); },
+    Result.Err(e) => {
+      panic("lib build: " + e);
+    },
     Result.Ok(b) => {
       let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
       assert(str_contains(s, "helper"));
@@ -1027,7 +1228,9 @@ test "the symbol policy: lib artifacts name pub fns, -g names all, cli none" {
     },
   }
   match driver.build_full("testdata/sym_app.rho", false) {
-    Result.Err(e) => { panic("app build: " + e); },
+    Result.Err(e) => {
+      panic("app build: " + e);
+    },
     Result.Ok(b) => {
       let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
       assert(!str_contains(s, "helper"));
@@ -1035,7 +1238,9 @@ test "the symbol policy: lib artifacts name pub fns, -g names all, cli none" {
     },
   }
   match driver.build_full("testdata/sym_app.rho", true) {
-    Result.Err(e) => { panic("app -g build: " + e); },
+    Result.Err(e) => {
+      panic("app -g build: " + e);
+    },
     Result.Ok(b) => {
       let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
       assert(str_contains(s, "helper"));
@@ -1055,7 +1260,6 @@ fn split_lines_t1(txt: string) -> Vec[string] {
   }
   return out;
 }
-
 test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
   // production-plan §5.5: [T: Eq] bounds dispatch statically. The
   // fixture's generic fn calls a == b through the bound on a struct
@@ -1063,7 +1267,9 @@ test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
   // `call`, and any call_indirect in the module sits inside a
   // KERNEL fn (k.release/k.eq/k.hash — the §9 walker channels).
   match driver.build_full("testdata/static_dispatch.rho", true) {
-    Result.Err(e) => { panic("t1 build: " + e); },
+    Result.Err(e) => {
+      panic("t1 build: " + e);
+    },
     Result.Ok(b) => {
       let w = emit_wat(b.m);
       assert(str_contains(w, "(func $"));
@@ -1087,10 +1293,11 @@ test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
     },
   }
 }
-
 test "the symbol policy: a bare fn name replaces the mangled one" {
   match driver.build_full("testdata/sym/lib.rho", false) {
-    Result.Err(e) => { panic("lib build: " + e); },
+    Result.Err(e) => {
+      panic("lib build: " + e);
+    },
     Result.Ok(b) => {
       let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
       // the full IR name (path-qualified) never rides the bytes
@@ -1100,7 +1307,9 @@ test "the symbol policy: a bare fn name replaces the mangled one" {
 }
 test "--emit-wat: the module's debug dump carries every section" {
   match driver.build_full("testdata/sym_app.rho", true) {
-    Result.Err(e) => { panic("wat build: " + e); },
+    Result.Err(e) => {
+      panic("wat build: " + e);
+    },
     Result.Ok(b) => {
       let w = emit_wat(b.m);
       assert(str_contains(w, "(module $module"));

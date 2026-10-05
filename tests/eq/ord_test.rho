@@ -17,10 +17,18 @@ impl Ord for V {
 fn main() -> i32 {
   let a = V { n: 1 };
   let b = V { n: 2 };
-  if a < b { printf("1"); }
-  if b > a { printf("1"); }
-  if a <= b { printf("1"); }
-  if b >= a { printf("1"); }
+  if a < b {
+    printf("1");
+  }
+  if b > a {
+    printf("1");
+  }
+  if a <= b {
+    printf("1");
+  }
+  if b >= a {
+    printf("1");
+  }
   printf("\n");
   return 0;
 }

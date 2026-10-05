@@ -7,7 +7,6 @@
 // out: 16294208416658607535
 // out: 0 0.026433771592597743
 use std.rand;
-
 fn main() -> i32 {
   let mut r = rand.new(42);
   printf("{} {} {}\n", rand.next_u64(mut r), rand.next_u64(mut r), rand.next_u64(mut r));

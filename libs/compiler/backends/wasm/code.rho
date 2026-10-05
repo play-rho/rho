@@ -35,7 +35,9 @@ pub fn encode_code(code: Vec[WInstr]) -> []u8 {
 }
 pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
   let b = op_bytes(in2.op);
-  if b.prefix != 0 { out.push(b.prefix); }
+  if b.prefix != 0 {
+    out.push(b.prefix);
+  }
   out.push(b.code);
   match in2.op {
     WOp.Block | WOp.Loop | WOp.If => {
@@ -45,7 +47,9 @@ pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
         out.push(valt_code(in2.bt));
       }
     },
-    WOp.Br | WOp.BrIf => { wasm.put_uleb(mut out, in2.imm); },
+    WOp.Br | WOp.BrIf => {
+      wasm.put_uleb(mut out, in2.imm);
+    },
     WOp.BrTable => {
       wasm.put_uleb(mut out, in2.imm);
       let mut i = 0;
@@ -54,13 +58,17 @@ pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
         i = i + 1;
       }
     },
-    WOp.Call => { wasm.put_uleb(mut out, in2.imm); },
+    WOp.Call => {
+      wasm.put_uleb(mut out, in2.imm);
+    },
     WOp.CallIndirect => {
       // the type index, then table 0
       wasm.put_uleb(mut out, in2.imm);
       out.push(0);
     },
-    WOp.LocalGet | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet => { wasm.put_uleb(mut out, in2.imm); },
+    WOp.LocalGet | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet => {
+      wasm.put_uleb(mut out, in2.imm);
+    },
     WOp.I32Load8U | WOp.I32Load16S | WOp.I32Load16U | WOp.I32Load | WOp.I64Load | WOp.F32Load | WOp.F64Load | WOp.I32Store8 | WOp.I32Store16 | WOp.I32Store | WOp.I64Store | WOp.F32Store | WOp.F64Store => {
       // align 0 (natural), then the offset (the emitter bakes
       // static offsets here; defect 26 pinned the immediates'
@@ -68,20 +76,34 @@ pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
       wasm.put_uleb(mut out, 0);
       wasm.put_uleb(mut out, in2.imm);
     },
-    WOp.MemorySize | WOp.MemoryGrow => { out.push(0); },
-    WOp.I32Const => { wasm.put_sleb(mut out, ((in2.imm as u32) as i32) as i64); },
-    WOp.I64Const => { wasm.put_sleb(mut out, in2.imm as i64); },
-    WOp.F32Const => { wasm.put_f32(mut out, in2.fimm as f32); },
-    WOp.F64Const => { wasm.put_f64(mut out, in2.fimm); },
-    _ => {  },
+    WOp.MemorySize | WOp.MemoryGrow => {
+      out.push(0);
+    },
+    WOp.I32Const => {
+      wasm.put_sleb(mut out, ((in2.imm as u32) as i32) as i64);
+    },
+    WOp.I64Const => {
+      wasm.put_sleb(mut out, in2.imm as i64);
+    },
+    WOp.F32Const => {
+      wasm.put_f32(mut out, in2.fimm as f32);
+    },
+    WOp.F64Const => {
+      wasm.put_f64(mut out, in2.fimm);
+    },
+    _ => {},
   }
 }
 // ---- decode ---------------------------------------------------------------------------
 // one byte or -1 at eof
 fn rdb(mut rd: Rd) -> i32 {
   match rd.byte() {
-    Result.Ok(v) => { return v as i32; },
-    Result.Err(_) => { return -1; },
+    Result.Ok(v) => {
+      return v as i32;
+    },
+    Result.Err(_) => {
+      return -1;
+    },
   }
   return -1;
 }
@@ -93,43 +115,94 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
   let mut depth = 0;
   let mut alive = true;
   while alive {
-    let first = match rd.byte() { Result.Ok(b) => b, Result.Err(_) => { return out; }, };
+    let first = match rd.byte() {
+      Result.Ok(b) => b,
+      Result.Err(_) => {
+        return out;
+      },
+    };
     let mut prefix: u8 = 0;
     let mut code = first;
     if first == 252 {
       prefix = 252;
-      code = match rd.byte() { Result.Ok(b) => b, Result.Err(_) => { return out; }, };
+      code = match rd.byte() {
+        Result.Ok(b) => b,
+        Result.Err(_) => {
+          return out;
+        },
+      };
     }
     let op = op_from_bytes(prefix, code);
     let mut in2 = instr(op, 0);
     match op {
       WOp.Block | WOp.Loop | WOp.If => {
         depth = depth + 1;
-        let bt = match rd.byte() { Result.Ok(b) => b, Result.Err(_) => { return out; }, };
+        let bt = match rd.byte() {
+          Result.Ok(b) => b,
+          Result.Err(_) => {
+            return out;
+          },
+        };
         if bt == 64 {
           in2.bt_void = true;
         } else {
           in2.bt = valt_of(bt);
         }
       },
-      WOp.Br | WOp.BrIf | WOp.Call | WOp.LocalGet | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet => { in2.imm = match rd.uleb() { Result.Ok(v) => v, Result.Err(_) => { return out; }, }; },
+      WOp.Br | WOp.BrIf | WOp.Call | WOp.LocalGet | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet => {
+        in2.imm = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => {
+            return out;
+          },
+        };
+      },
       WOp.CallIndirect => {
         // the type index, then the table byte
-        in2.imm = match rd.uleb() { Result.Ok(v) => v, Result.Err(_) => { return out; }, };
+        in2.imm = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => {
+            return out;
+          },
+        };
         let _ = rd.byte();
       },
       WOp.BrTable => {
-        let count = match rd.uleb() { Result.Ok(v) => v, Result.Err(_) => { return out; }, };
+        let count = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => {
+            return out;
+          },
+        };
         in2.imm = count;
         let mut i = 0;
         while i <= (count as i64) as i32 {
-          let t = match rd.uleb() { Result.Ok(v) => v as i32, Result.Err(_) => { return out; }, };
+          let t = match rd.uleb() {
+            Result.Ok(v) => v as i32,
+            Result.Err(_) => {
+              return out;
+            },
+          };
           in2.targets.push(t);
           i = i + 1;
         }
       },
-      WOp.I32Const => { in2.imm = match rd.sleb() { Result.Ok(v) => (v as u32) as u64, Result.Err(_) => { return out; }, }; },
-      WOp.I64Const => { in2.imm = match rd.sleb() { Result.Ok(v) => v as u64, Result.Err(_) => { return out; }, }; },
+      WOp.I32Const => {
+        in2.imm = match rd.sleb() {
+          Result.Ok(v) => (v as u32) as u64,
+          Result.Err(_) => {
+            return out;
+          },
+        };
+      },
+      WOp.I64Const => {
+        in2.imm = match rd.sleb() {
+          Result.Ok(v) => v as u64,
+          Result.Err(_) => {
+            return out;
+          },
+        };
+      },
       WOp.F32Const => {
         // four little-endian bytes assemble the bit pattern; the
         // exact value rides the f64 lane (f32 values are f64-exact)
@@ -137,7 +210,9 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         let mut k = 0;
         while k < 4 {
           let b = rdb(mut rd);
-          if b < 0 { return out; }
+          if b < 0 {
+            return out;
+          }
           bits = bits + b as f64 * pow2(k as i64 * 8);
           k = k + 1;
         }
@@ -148,7 +223,9 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         let mut k = 0;
         while k < 8 {
           let b = rdb(mut rd);
-          if b < 0 { return out; }
+          if b < 0 {
+            return out;
+          }
           bits = bits | b as u64 << k as u64 * 8;
           k = k + 1;
         }
@@ -156,9 +233,16 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
       },
       WOp.I32Load8U | WOp.I32Load16S | WOp.I32Load16U | WOp.I32Load | WOp.I64Load | WOp.F32Load | WOp.F64Load | WOp.I32Store8 | WOp.I32Store16 | WOp.I32Store | WOp.I64Store | WOp.F32Store | WOp.F64Store => {
         let _ = rd.uleb();
-        in2.imm = match rd.uleb() { Result.Ok(v) => v, Result.Err(_) => { return out; }, };
+        in2.imm = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => {
+            return out;
+          },
+        };
       },
-      WOp.MemorySize | WOp.MemoryGrow => { let _ = rd.byte(); },
+      WOp.MemorySize | WOp.MemoryGrow => {
+        let _ = rd.byte();
+      },
       WOp.End => {
         if depth == 0 {
           out.push(in2);
@@ -166,7 +250,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         }
         depth = depth - 1;
       },
-      _ => {  },
+      _ => {},
     }
     out.push(in2);
   }
@@ -200,14 +284,20 @@ pub fn f64_of_bits(bits: u64) -> f64 {
   let mant = bits & 4503599627370495;
   let mut v = 0.0;
   if exp == 2047 {
-    if mant == 0 { v = 1.0 / 0.0; } else { v = 0.0 / 0.0; }
+    if mant == 0 {
+      v = 1.0 / 0.0;
+    } else {
+      v = 0.0 / 0.0;
+    }
   } else if exp == 0 {
     v = mant as f64 * pow2(-1074);
   } else {
     let sig = 4503599627370496.0 + mant as f64;
     v = sig * pow2(exp as i64 - 1075);
   }
-  if sign == 1 { return -1.0 * v; }
+  if sign == 1 {
+    return -1.0 * v;
+  }
   // multiply by -1.0: bit-exact for -0.0 (0.0 - v gives +0.0)
   return v;
 }
@@ -218,14 +308,20 @@ pub fn f64_of_f32_bits(bits: u32) -> f64 {
   let mant = bits & 8388607;
   let mut v = 0.0;
   if exp == 255 {
-    if mant == 0 { v = 1.0 / 0.0; } else { v = 0.0 / 0.0; }
+    if mant == 0 {
+      v = 1.0 / 0.0;
+    } else {
+      v = 0.0 / 0.0;
+    }
   } else if exp == 0 {
     v = mant as f64 * pow2(-149);
   } else {
     let sig = 8388608.0 + mant as f64;
     v = sig * pow2(exp as i64 - 127 - 23);
   }
-  if sign == 1 { return -1.0 * v; }
+  if sign == 1 {
+    return -1.0 * v;
+  }
   // multiply by -1.0: bit-exact for -0.0 (0.0 - v gives +0.0)
   return v;
 }
@@ -314,7 +410,7 @@ pub fn resolve_targets(code: Vec[WInstr]) {
           }
         }
       },
-      _ => {  },
+      _ => {},
     }
     pc = pc + 1;
   }

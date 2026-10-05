@@ -85,7 +85,9 @@ const MEMO_ENT: i32 = 24;
 // the C loc() law
 fn decl_local(mut f: KFn, abs: i32, ty: ValT) {
   let li = abs - f.params.len() as i32;
-  while f.locals.len() <= li { f.locals.push(ValT.I32); }
+  while f.locals.len() <= li {
+    f.locals.push(ValT.I32);
+  }
   f.locals.set(li, ty);
 }
 // dst = mix(la, lb) — the two-key memo hash
@@ -291,7 +293,11 @@ fn build_memo_grow(mut f: KFn, off: i32, two_keys: bool, alloc: i32) {
     }
     i = i + 1;
   }
-  let color_off: i32 = if two_keys { 16 } else { 12 };
+  let color_off: i32 = if two_keys {
+    16
+  } else {
+    12
+  };
   k_ld(mut f, off, ES_MBASE);
   k(mut f, WOp.LocalSet, 0);
   k_ld(mut f, off, ES_MCAP);
@@ -481,7 +487,11 @@ fn build_memo_grey(mut f: KFn, off: i32, two_keys: bool, np: i32, grow_fn: i32) 
   decl_local(mut f, l_stamp, ValT.I64);
   decl_local(mut f, np + 6, ValT.I32);
   decl_local(mut f, l_steps, ValT.I32);
-  let color_off: i32 = if two_keys { 16 } else { 12 };
+  let color_off: i32 = if two_keys {
+    16
+  } else {
+    12
+  };
   k_ld(mut f, off, ES_MFILL);
   k(mut f, WOp.I32Const, 2);
   k(mut f, WOp.I32Mul, 0);

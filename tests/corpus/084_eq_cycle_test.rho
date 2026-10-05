@@ -10,7 +10,11 @@ fn main() -> i32 {
   let mut a = N { v: 1, next: Option.None };
   let b = N { v: 2, next: Option.Some(a) };
   a.next = Option.Some(b);
-  if a == a { printf("self-eq\n"); }
-  if a == b { printf("bad\n"); }
+  if a == a {
+    printf("self-eq\n");
+  }
+  if a == b {
+    printf("bad\n");
+  }
   return 0;
 }

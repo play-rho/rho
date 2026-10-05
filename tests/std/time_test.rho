@@ -15,7 +15,6 @@
 // out: badclock=time: clock out of range
 use std.time;
 use std.time.days_from_civil;
-
 fn main() -> i32 {
   printf("days={}\n", days_from_civil(2026, 10, 6));
   let c = time.civil_from_days(20732);
@@ -27,20 +26,36 @@ fn main() -> i32 {
   printf("leap={} {} {} {}\n", time.is_leap(1900), time.is_leap(2000), time.is_leap(2024), time.is_leap(2026));
   printf("dim={} {} {} {}\n", time.days_in_month(2024, 2), time.days_in_month(2026, 2), time.days_in_month(2026, 1), time.days_in_month(2026, 4));
   match time.parse_rfc3339("2026-10-06T12:34:56.5Z") {
-    Result.Ok(p) => { printf("parse={} {}\n", time.unix_secs(p), time.subsec_nanos(p)); },
-    Result.Err(e) => { printf("parse err {}\n", e); },
+    Result.Ok(p) => {
+      printf("parse={} {}\n", time.unix_secs(p), time.subsec_nanos(p));
+    },
+    Result.Err(e) => {
+      printf("parse err {}\n", e);
+    },
   }
   match time.parse_rfc3339("2026-13-06") {
-    Result.Ok(_) => { printf("badmonth=no\n"); },
-    Result.Err(e) => { printf("badmonth={}\n", e); },
+    Result.Ok(_) => {
+      printf("badmonth=no\n");
+    },
+    Result.Err(e) => {
+      printf("badmonth={}\n", e);
+    },
   }
   match time.parse_rfc3339("2026-02-30") {
-    Result.Ok(_) => { printf("badday=no\n"); },
-    Result.Err(e) => { printf("badday={}\n", e); },
+    Result.Ok(_) => {
+      printf("badday=no\n");
+    },
+    Result.Err(e) => {
+      printf("badday={}\n", e);
+    },
   }
   match time.parse_rfc3339("2026-10-06T25:00:00Z") {
-    Result.Ok(_) => { printf("badclock=no\n"); },
-    Result.Err(e) => { printf("badclock={}\n", e); },
+    Result.Ok(_) => {
+      printf("badclock=no\n");
+    },
+    Result.Err(e) => {
+      printf("badclock={}\n", e);
+    },
   }
   return 0;
 }

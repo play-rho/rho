@@ -10,7 +10,9 @@ fn work(n: i32) -> i32 {
   defer printf("exit {}\n", n);
   {
     defer printf("inner\n");
-    if n > 1 { return n * 10; }
+    if n > 1 {
+      return n * 10;
+    }
   };
   return n;
 }

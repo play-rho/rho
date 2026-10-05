@@ -4,6 +4,7 @@
 #include "selftest.h"
 #include "wasm.h"
 #include "diag.h"
+#include <string.h>
 
 static void vpush(ValType **a, ValType v) { APUSH(*a, v); }
 
@@ -372,6 +373,87 @@ static void opcode_pins(void) {
     }
 }
 
+// W.R10: --import-memory — the memory rides the import section
+// (kind 0x02); no memory section exists; the loader (acting as
+// host) instantiates it and data segments still apply
+static void imported_memory(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    m->mem_min = 2;
+    m->import_memory = true;
+    m->import_module = "hostmem";
+    WType t_void;
+    memset(&t_void, 0, sizeof t_void);
+    APUSH(m->types, t_void);
+    WFunc f;
+    memset(&f, 0, sizeof f);
+    f.typeidx = 0;
+    f.name = "_start";
+    f.idx = 0;
+    // exit with the byte the data segment planted at 42
+    WInstr seq[] = {
+        instr(OP_I32_CONST, 42), instr(OP_I32_LOAD8_U, 0),
+        instr(OP_CALL, 0), instr(OP_END, 0),
+    };
+    // need proc_exit as the call target: one import, then _start
+    WType t_exit;
+    memset(&t_exit, 0, sizeof t_exit);
+    vpush(&t_exit.params, VT_I32);
+    APUSH(m->types, t_exit);
+    WImport w_ex = { .module = "wasi_snapshot_preview1",
+                     .name = "proc_exit", .typeidx = 1 };
+    APUSH(m->imports, w_ex);
+    f.idx = 1;
+    for (usize i = 0; i < sizeof seq / sizeof seq[0]; i++) {
+        WInstr w = seq[i];
+        APUSH(f.code, w);
+    }
+    APUSH(m->funcs, f);
+    WExport e = { .kind = EXP_FUNC, .name = "_start", .idx = 1 };
+    APUSH(m->exports, e);
+    WExport em = { .kind = EXP_MEM, .name = "memory", .idx = 0 };
+    APUSH(m->exports, em);
+    const char *msg = "A";
+    WData d = { .bytes = (u8 *)msg, .len = 1, .offset = 42 };
+    APUSH(m->data, d);
+
+    WBuf *bin = wasm_write(m);
+    T_CHECK(bin != NULL);
+    if (!bin) return;
+    // no memory section (id 5) in the bytes; the import section
+    // carries hostmem/"memory"
+    bool saw_mem_section = false, saw_hostmem = false;
+    usize pos = 8;
+    while (pos + 1 < bin->len) {
+        u8 id = bin->buf[pos++];
+        u64 size = 0; usize shift = 0;
+        while (pos < bin->len) {
+            u8 byte = bin->buf[pos++];
+            size |= (u64)(byte & 0x7f) << shift;
+            shift += 7;
+            if (!(byte & 0x80)) break;
+        }
+        if (id == 5) saw_mem_section = true;
+        if (id == 2) {
+            for (usize k = pos; k + 7 <= pos + size; k++) {
+                if (memcmp(bin->buf + k, "hostmem", 7) == 0)
+                    saw_hostmem = true;
+            }
+        }
+        pos += size;
+    }
+    t_ok(!saw_mem_section, "no memory section under --import-memory");
+    t_ok(saw_hostmem, "the import section names hostmem");
+    // the loader is the host: memory instantiates, data applies,
+    // _start exits with the planted byte
+    WModule *loaded = wasm_load(bin->buf, bin->len);
+    T_CHECK(loaded != NULL);
+    if (!loaded) return;
+    WRun run;
+    T_CHECK(wasm_run(loaded, "_start", NULL, 0, 1 << 20, &run));
+    t_eq_i64((i64)run.exit_code, 65);
+}
+
 static Test tests[] = {
     { "roundtrip_add", roundtrip_add },
     { "loop_factorial", loop_factorial },
@@ -380,6 +462,7 @@ static Test tests[] = {
     { "malformed_refused", malformed_refused },
     { "indirect_call", indirect_call },
     { "opcode_pins", opcode_pins },
+    { "imported_memory", imported_memory },
     { 0, 0 },
 };
 

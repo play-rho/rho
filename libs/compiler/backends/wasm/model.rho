@@ -17,17 +17,31 @@ pub enum ValT {
 }
 pub fn valt_code(t: ValT) -> u8 {
   match t {
-    ValT.I32 => { return 127; },
-    ValT.I64 => { return 126; },
-    ValT.F32 => { return 125; },
-    ValT.F64 => { return 124; },
+    ValT.I32 => {
+      return 127;
+    },
+    ValT.I64 => {
+      return 126;
+    },
+    ValT.F32 => {
+      return 125;
+    },
+    ValT.F64 => {
+      return 124;
+    },
   }
   return 127;
 }
 pub fn valt_of(code: u8) -> ValT {
-  if code == 126 { return ValT.I64; }
-  if code == 125 { return ValT.F32; }
-  if code == 124 { return ValT.F64; }
+  if code == 126 {
+    return ValT.I64;
+  }
+  if code == 125 {
+    return ValT.F32;
+  }
+  if code == 124 {
+    return ValT.F64;
+  }
   return ValT.I32;
 }
 pub struct WType {
@@ -105,11 +119,14 @@ pub struct WModule {
   // -1 = no table/memory section
   table_min: i32,
   mem_min: i32,
-  // the symbol policy (H1.23): a main-less artifact is a lib
-  // (pub names survive); debug_names (-g) keeps every name
+  // W.R10: non-empty = the memory rides the import section under
+  // this module name (--import-memory's writer surface)
+  import_mem_mod: string,
+  // the symbol policy (H1.23, spec §7): a main-less artifact is a
+  // lib (pub names survive); debug_names (-g) keeps every name
   lib_artifact: bool,
   debug_names: bool,
 }
 pub fn wmod_new() -> WModule {
-  return WModule { types: Vec[WType] { buf: [], n: 0 }, imports: Vec[WImport] { buf: [], n: 0 }, funcs: Vec[WFunc] { buf: [], n: 0 }, globals: Vec[WGlobal] { buf: [], n: 0 }, exports: Vec[WExport] { buf: [], n: 0 }, elems: Vec[WElem] { buf: [], n: 0 }, datas: Vec[WData] { buf: [], n: 0 }, table_min: -1, mem_min: -1, lib_artifact: false, debug_names: false };
+  return WModule { types: Vec[WType] { buf: [], n: 0 }, imports: Vec[WImport] { buf: [], n: 0 }, funcs: Vec[WFunc] { buf: [], n: 0 }, globals: Vec[WGlobal] { buf: [], n: 0 }, exports: Vec[WExport] { buf: [], n: 0 }, elems: Vec[WElem] { buf: [], n: 0 }, datas: Vec[WData] { buf: [], n: 0 }, table_min: -1, mem_min: -1, import_mem_mod: "", lib_artifact: false, debug_names: false };
 }

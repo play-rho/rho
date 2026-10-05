@@ -30,8 +30,22 @@ impl Eq for Op {
   fn eq(self, o: Op) -> bool {
     // tag-blind: the payloads alone decide (the default span law
     // would refuse this pair — tags differ)
-    let a = match self { Op.Add(n) => { n }, Op.Mul(n) => { n }, };
-    let b = match o { Op.Add(n) => { n }, Op.Mul(n) => { n }, };
+    let a = match self {
+      Op.Add(n) => {
+        n
+      },
+      Op.Mul(n) => {
+        n
+      },
+    };
+    let b = match o {
+      Op.Add(n) => {
+        n
+      },
+      Op.Mul(n) => {
+        n
+      },
+    };
     return a == b;
   }
 }
@@ -44,11 +58,21 @@ fn main() -> i32 {
   // impl Ord carries <; the other three orderings derive
   let p = V { n: 1 };
   let q = V { n: 2 };
-  if p < q { printf("1"); }
-  if q > p { printf("1"); }
-  if p <= q { printf("1"); }
-  if q >= p { printf("1"); }
-  if p < p { printf("0"); }
+  if p < q {
+    printf("1");
+  }
+  if q > p {
+    printf("1");
+  }
+  if p <= q {
+    printf("1");
+  }
+  if q >= p {
+    printf("1");
+  }
+  if p < p {
+    printf("0");
+  }
   printf("\n");
   // V's own impl Eq rides == (value, not slotwise — same answer
   // here; the pair pins the dispatch itself)

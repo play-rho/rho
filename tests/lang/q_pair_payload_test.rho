@@ -5,7 +5,9 @@
 // out: 2 ok
 use std.collections.Vec;
 pub fn take2(v: Vec[u8], n: i32) -> Result[[]u8, string] {
-  if n > v.len() { return Result.Err("too far"); }
+  if n > v.len() {
+    return Result.Err("too far");
+  }
   return Result.Ok(v.items()[0..n]);
 }
 pub fn len_of(b: []u8) -> i32 {
@@ -20,7 +22,11 @@ fn run() -> Result[i32, string] {
 }
 fn main() {
   match run() {
-    Result.Ok(n) => { printf("{} ok\n", n); },
-    Result.Err(e) => { printf("err {}\n", e); },
+    Result.Ok(n) => {
+      printf("{} ok\n", n);
+    },
+    Result.Err(e) => {
+      printf("err {}\n", e);
+    },
   }
 }
