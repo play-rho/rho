@@ -550,9 +550,13 @@ arm_pat   := pattern ('|' pattern)*
 
 ## 8. Formatting (fmt)
 
-`rho fmt` prints the canonical form: 2-space indent, one statement per
-line, trailing struct/enum commas, a block's tail expression on its
-own line without a semicolon, normalized spacing per this
+`rho fmt` prints the canonical form of a program: 2-space indent,
+one statement per line, trailing commas, a block's tail expression
+on its own line without a semicolon, normalized spacing per this
 document. `rho fmt` then re-parse is byte-for-byte identity — fmt's
 output is a fixed point, and **comments survive verbatim** (never
 dropped, never edited, replayed per the side-table law of §1).
+
+That document — the layout law, the literal rewrites, and the
+output shape of each form — is `formatting.md`. This section fixes
+only the grammar the printer prints.

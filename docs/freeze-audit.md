@@ -1,6 +1,6 @@
 # The 0.1.0 freeze audit (F1.3)
 
-Written at the freeze: a section-by-section pass of the four law
+Written at the freeze: a section-by-section pass of the law
 documents against the implementation. Every rule either **lands**
 (names its holding suite/corpus case) or is **listed as 0.2.0
 self-host work** — nothing is silently deferred. The gate
@@ -75,7 +75,38 @@ bullet below reflects it.
   (diag/pattern_form).
 - §8 fmt: **lands** (B8.1; the fixpoint enforced in the verb,
   re-verified over every parseable fixture by the gate; the
-  corpus is fmt-clean by law).
+  corpus is fmt-clean by law). §8 now points at
+  `spec/formatting.md` for the canonical form itself.
+
+## spec/formatting.md
+
+Split out of `syntax.md` §8 after the freeze: the canonical form
+is the one contract **two** implementations mirror byte for byte
+(`boot/src/fmt.c` and `libs/compiler/fmt/lib.rho`, gate leg 2e),
+and it reaches across `syntax.md` §1 (comment replay), §2.2/§2.5
+(literal canonicalization), §5/§6/§7 (arm and statement shapes) —
+five sections with no address of their own.
+
+- §1 two printers, leg 2e: **lands** (the gate leg is the pin;
+  `battery_selfrun.rho` "canonical shapes byte-identical to boot").
+- §2 fixpoint + verbatim comment replay: **lands** (the §8 fmt
+  audit row above; `boot/src/fmttest.c`; battery rows "fmt's
+  fixpoint law over canonical text", "the comment law — leading
+  blocks, trailing claims, the tail", "the verb's fixpoint and
+  re-parse laws", "a real file through the verb").
+- §4 literal canonicalization — integers to decimal, floats to 17
+  significant digits, string re-escaping with the invalid-byte
+  `\xhh` fallback: **lands** (fmttest rows; battery rows "float
+  literals print the exact runtime text", "a NUL byte in a string
+  escapes hex (content survives)", "valid UTF-8 rides verbatim,
+  invalid bytes escape hex" — the last is defect 85's regression).
+- §5 shape choices and §6 parenthesization: **lands** (fmttest
+  canonical shapes; battery rows "canonical shapes byte-identical to
+  boot", "the if-expression and closure statement shapes").
+- §3 layout law (braces always break, no width budget): **NOT yet
+  landed** — 0.2.1 item **R14** (production-plan §6.1). The
+  printers still fold a short block under 60 columns; the document
+  carries the status and sizes the migration.
 
 ## spec/type-system.md
 

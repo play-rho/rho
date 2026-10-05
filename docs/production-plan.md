@@ -107,7 +107,7 @@ declarations.
 | **L10** | **Kernel bloat.** A float-free ~20-line program emits 6062 WAT lines, of which the f64 formatting family is **1930 (~32%)**. | `--emit-wat` |
 | **L11** | **No escape analysis.** Every struct literal is one `k.alloc`, every buffer one `k.buf_alloc`; the lowering has no frame-slot path. | `ir/lower.rho` |
 | **L12** | **Bounds checks are unconditional.** `emit_bounds_check` is a compare plus panic with no elision anywhere in the tree. | source |
-| **L13** | **Formatter verbosity.** `rho fmt` expands `if x > 0 { return 1; }` to three lines but leaves `match` arms on one line — two densities in one language — and gate leg 4 requires every file to be fmt-clean, so compact control flow is physically inexpressible. | `rho fmt` |
+| **L13** | **Formatter verbosity.** `rho fmt` expands `if x > 0 { return 1; }` to three lines but leaves `match` arms on one line — two densities in one language — and gate leg 4 requires every file to be fmt-clean, so compact control flow is physically inexpressible. **Owned by R14**; measured worse than recorded: the tree also folds **1,120** single-line control statements under a 60-column budget, so one character of editing reflows a line and the diff stops being trustworthy (§14 reproduces the count). | `rho fmt` |
 
 ### 1.3 Existing defects to fix in 0.2.1
 
@@ -132,7 +132,7 @@ Without these, "write efficient, safe wasm" is not achievable.
 | # | Item | Class | Acceptance |
 | --- | --- | --- | --- |
 | **R1** | Fix B1–B4, including a **new order-asserting test** for B1 | — | white-box + diag green |
-| **R2** | `fmt` short-block single-line law | non-language | tree fmt-clean, idempotence re-proven |
+| **R2** | `fmt` short-block single-line law — **superseded by R14**; the 60-column fold is withdrawn | non-language | — |
 | **R3** | Escape analysis / frame-slot allocation | A4 | M9 |
 | **R4** | On-demand emission, extended from the kernel **to user-type walkers** | A4 | M4 |
 | **R5** | Bounds-check elimination on checker-proven cases | A4 | M3 |
@@ -144,6 +144,7 @@ Without these, "write efficient, safe wasm" is not achievable.
 | **R11** | `unsafe` + `intrinsics.core` + `intrinsics.wasm` | A1/A3 | M2 |
 | **R12** | `std.time` (clock anchor + pure-integer calendar + format/parse) | A2 | M11 |
 | **R13** | `std.rand` (pinned PRNG + explicit seed + distributions) | A2 | M11 |
+| **R14** | `fmt` layout law: **braces always break**, no width budget (`spec/formatting.md` §3) | non-language | both printers byte-identical; tree re-fmt'd; idempotence re-proven |
 | **T1** | Static-dispatch law: white-box test proving a bound call emits a **direct call** | non-language | battery |
 | **D7** | Also in 0.2.1: `never` (contextual keyword) + two lints (`+=`, bare variant names) | A1 | — |
 
@@ -436,13 +437,30 @@ just the kernel — same wave, same canary re-pin.
 
 ## 6. Syntax and ergonomics
 
-### 6.1 `fmt` short-block single-line law (R2)
+### 6.1 `fmt` layout law (R14)
 
-When a block holds exactly one statement, stays within 60 columns, and
-contains no nested block, it stays on one line; two or more statements
-always expand. The rule must land on **both** formatters (`fmt/lib.rho` and
-`boot/src/fmt.c`) or gate leg 2e drifts. `syntax.md §8` gains the layout law
-so the two printers have one text to follow.
+A brace is not an opportunity to save a line. The `{` opening a
+block body and the `}` closing it each occupy their own line — for
+control bodies, for match-arm bodies, and for bare block
+expressions — and **no line width decides a fold**. A block
+containing a `let` always breaks (a binding is a name the reader
+must see standing alone); a braceless arm body stays inline
+(`Ok(v) => f(v),`); a struct/enum *literal* is not a block and
+keeps its one-line form.
+
+The law withdraws R2's 60-column fold rather than extending it: the
+cliff was the defect — **1,120** folded control statements in the
+tree, **105** of them sitting one character from a three-line
+reflow, which is a whitespace change wearing a semantic diff's
+clothes. One density, no exception clause, is also the smaller text
+for two implementations to mirror.
+
+The full law, its status, and the four literal/shape rules that
+were previously only in code comments now live in
+**`spec/formatting.md`** — the contract both printers share. As
+always the rule must land on **both** formatters
+(`libs/compiler/fmt/lib.rho` and `boot/src/fmt.c`) in the same
+wave, or gate leg 2e drifts.
 
 ### 6.2 `for` (R6)
 
@@ -738,9 +756,25 @@ printf 'fn g(o: Option[i32]) -> i32 {\n  match o {\n    Option.Some(v) => return
 printf '/* x */\nfn main() -> i32 { return 0; }\n' > /tmp/h.rho
 ./build/rho check /tmp/h.rho
 
-# formatter density (the `if` expands, the `match` arm does not)
+# formatter density: pre-R14 the one-line `if` folds to itself and
+# the braceless arms fold with it; R14 breaks the `if` and keeps the
+# arms (spec/formatting.md §3, §3.5)
 printf 'fn f(x: i32) -> i32 {\n  if x > 0 { return 1; }\n  match x { 0 => return 2, _ => return 3, }\n}\n' > /tmp/b.rho
 ./build/rho fmt /tmp/b.rho
+
+# the R14 migration sweep (spec/formatting.md §7 counts): the sites
+# that must re-flow once braces always break
+git ls-files '*.rho' | grep -v '^tests/diag/' > /tmp/rhofiles.txt
+xargs grep -hcE '^\s*(else )?(if|while|for|loop)\b[^{]*\{.*\}' < /tmp/rhofiles.txt \
+  | awk '{s+=$1} END {print "single-line control statements:", s}'   # 1120
+xargs grep -hcE '^\s*match\b.*\{.*\}' < /tmp/rhofiles.txt \
+  | awk '{s+=$1} END {print "single-line match statements:", s}'      # 143
+xargs grep -hoE '=> \{.*\}' < /tmp/rhofiles.txt | wc -l               # 2847 arms
+xargs grep -hoE '.+\{ [^{}]+ \}' < /tmp/rhofiles.txt \
+  | grep -v '=> {' | wc -l                                            # 2469 others
+xargs grep -hoE '\{ [^{}]+ \}' < /tmp/rhofiles.txt | grep -c 'let '   # 65 of them
+xargs grep -hE '^\s*(else )?(if|while|for|loop)\b[^{]*\{.*\}' \
+  < /tmp/rhofiles.txt | awk 'length($0)>=56 && length($0)<=59' | wc -l  # 105
 
 # kernel size (M4): a float-free ~20-line program still carries the
 # whole f64 formatting family
@@ -748,7 +782,10 @@ cat > /tmp/hot.rho <<'EOF'
 fn sum(xs: []i32, n: i32) -> i32 {
   let mut acc = 0;
   let mut i = 0;
-  while i < n { acc = acc + xs[i]; i = i + 1; }
+  while i < n {
+    acc = acc + xs[i];
+    i = i + 1;
+  }
   return acc;
 }
 struct P { x: i32, y: i32 }

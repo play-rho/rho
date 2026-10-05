@@ -27,17 +27,17 @@ silently swallowed.
 The restarted `master` carries documentation first; each directory
 below arrives with the wave that builds it.
 
-| path             | what                                              |
-| ---------------- | ------------------------------------------------- |
-| `boot/`          | the C seed compiler (reference compiler)          |
-| `boot/include/`  | headers: rho.h (shared), ast.h, …                 |
-| `boot/src/`      | compilation units, split under the 2000-line law  |
-| `spec/`          | the language law                                  |
-| `std/`           | standard packages (reserved directory)            |
-| `tests/`         | suites + runners                                  |
-| `tools/`         | gate.sh and helpers (planned: B9.3)                |
-| `corpus/`        | behavioral corpus (programs + goldens; B9.x)      |
-| `libs/`          | the self-hosted compiler (rho source; Phase H)    |
+| path            | what                                                          |
+| --------------- | ------------------------------------------------------------- |
+| `boot/`         | the C seed compiler (reference compiler)                      |
+| `boot/include/` | headers: rho.h (shared), ast.h, …                             |
+| `boot/src/`     | compilation units, split under the 2000-line law              |
+| `spec/`         | the language law (`syntax`, `types`, `modules`, `formatting`) |
+| `std/`          | standard packages (reserved directory)                        |
+| `tests/`        | suites + runners                                              |
+| `tools/`        | gate.sh and helpers (planned: B9.3)                           |
+| `corpus/`       | behavioral corpus (programs + goldens; B9.x)                  |
+| `libs/`         | the self-hosted compiler (rho source; Phase H)                |
 
 ## Testing law
 
@@ -45,7 +45,8 @@ below arrives with the wave that builds it.
   full gate, `tools/gate.sh`: rebuild + selftest, the suites, the
   determinism canary, the fmt fixpoint, wasm-validate over every
   emitted binary, a wasmtime run of the corpus, the conformance
-  map).
+  map). The fmt contract both printers mirror is
+  `spec/formatting.md`; leg 2e is what keeps them identical.
 - Corpus goldens are **regenerated from the seed**, never
   hand-written; the runner judges stdout byte-exact + exit code.
 - Diagnostic fixtures carry `// expect:` substrings; the harness

@@ -32,16 +32,16 @@ lives in `spec/`.
 
 ## Layout
 
-| path      | what                                          |
-| --------- | --------------------------------------------- |
-| `spec/`   | the language law: syntax, types, modules, spec |
-| `docs/`   | development guide, ecosystem plan             |
-| `boot/`   | the C seed compiler (lands with B0.1)         |
-| `std/`    | standard packages (io, collections, utf8, json) |
-| `tests/`  | suites (lang/modsys/eq/print/…) + runners     |
-| `tools/`  | gate, embed helpers (planned: B9.3)           |
-| `corpus/` | behavioral golden corpus (planned: B9.x)     |
-| `libs/`   | the self-hosted compiler (planned: Phase H)  |
+| path      | what                                                       |
+| --------- | ---------------------------------------------------------- |
+| `spec/`   | the language law: syntax, types, modules, formatting, spec |
+| `docs/`   | development guide, ecosystem plan                          |
+| `boot/`   | the C seed compiler (lands with B0.1)                      |
+| `std/`    | standard packages (io, collections, utf8, json)            |
+| `tests/`  | suites (lang/modsys/eq/print/…) + runners                  |
+| `tools/`  | gate, embed helpers (planned: B9.3)                        |
+| `corpus/` | behavioral golden corpus (planned: B9.x)                   |
+| `libs/`   | the self-hosted compiler (planned: Phase H)                |
 
 ## License
 
