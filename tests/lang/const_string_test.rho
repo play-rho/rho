@@ -1,0 +1,38 @@
+// spec: defect 78's const-string filing — a top-level `const`
+// string read flows downstream row readers (len's lane, ==,
+// slices) through row_base_of, whose non-Reg arm returns 0 (a
+// LEGAL row base — the first param's): a bare StrV immediate read
+// the wrong pair and len(A) printed A's pool offset. The const
+// read now materializes its Buf2 pair.
+// exit: 0
+// out: len 75
+// out: slice [aaaaaa]
+// out: eq true
+// out: tail [!end]
+
+const A: string = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const B: string = "abc";
+const C: string = "!end";
+
+fn take_len(s: string) -> i32 {
+  return len(s) as i32;
+}
+
+fn main() -> i32 {
+  printf("len {}\n", take_len(A));
+  printf("slice [{}]\n", A[0..6]);
+  if B == "abc" {
+    printf("eq true\n");
+  } else {
+    printf("eq false\n");
+    return 1;
+  }
+  printf("tail [{}]\n", C);
+  if len(B) as i32 != 3 {
+    return 1;
+  }
+  if A[74..75] != "a" {
+    return 1;
+  }
+  return 0;
+}

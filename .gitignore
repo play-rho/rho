@@ -11,3 +11,4 @@ vendor/
 !tests/canary/seed.self.wasm
 dist/
 packages/prettier-plugin-rho/rho.wasm
+zz_gate_fmt.rho

@@ -40,7 +40,7 @@ grep -q "0 failed" /tmp/gate-selftest.log || fail "selftest summary"
 leg 2 "rho test tests"
 cap 600 ./build/rho test tests > /tmp/gate-tests.log 2>&1 \
     || { tail -3 /tmp/gate-tests.log; fail "rho test tests"; }
-grep -q "148/148 passed" /tmp/gate-tests.log || fail "expected 148/148"
+grep -q "149/149 passed" /tmp/gate-tests.log || fail "expected 149/149"
 
 # ---- 2b: the self compiler's white-box blocks (H1.1+) ---------------------------------
 # the ported battery lives in the facade; legs 4/5 only COMPILE the

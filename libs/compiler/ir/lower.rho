@@ -1863,9 +1863,22 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       Option.Some(ce) => { return low_cap_read(mut lw, ce); },
       Option.None => {},
     }
-    // a folded const (comptime): its value IS the immediate
+    // a folded const (comptime): its value IS the immediate — a
+    // STRING const materializes its Buf2 pair: downstream row
+    // readers (len's lane, ==, slices) call row_base_of, whose
+    // non-Reg arm returns 0 — reg 0 is a legal row base (the
+    // first param's), so a bare StrV read the WRONG pair (defect
+    // 78's const-string filing: len(A) printed A's pool offset)
     match lw.ck.consts.get(name) {
-      Option.Some(v) => { return cval_of(v); },
+      Option.Some(v) => {
+        match v {
+          CVal.VS(sv) => {
+            return Val.Reg(materialize(mut lw, Val.StrV(sv),
+                                       IrTy.Buf2));
+          },
+          _ => { return cval_of(v); },
+        }
+      },
       Option.None => {},
     }
     // a static read (module state): the global's lanes
