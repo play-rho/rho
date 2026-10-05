@@ -57,6 +57,12 @@ static void emit_assign_target(Em *em, Node *lhs) {
                     e(em, OP_LOCAL_SET, new_slot(em, ty_new(TY_I64)));
                     e(em, OP_LOCAL_GET, em->nlocals_alloc - 1);
                     e(em, OP_GLOBAL_SET, base);
+                } else if (lane == VT_F32 || lane == VT_F64) {
+                    // the float value flows straight into the lane —
+                    // parking it in the default i32 temp mis-typed
+                    // every float-static store (type-invalid wasm the
+                    // lenient interpreter executed happily)
+                    e(em, OP_GLOBAL_SET, base);
                 } else {
                     e(em, OP_LOCAL_SET, new_slot(em, ty_new(TY_I32)));
                     e(em, OP_LOCAL_GET, em->nlocals_alloc - 1);

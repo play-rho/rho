@@ -33,3 +33,4 @@ tests/ir/hashcycle.rho
 tests/lang/slice_fresh_copy_test.rho
 tests/corpus/091_compose_test.rho
 tests/lang/closure_lanes_test.rho
+tests/lang/static_floats_test.rho

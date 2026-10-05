@@ -100,6 +100,20 @@ pub fn lane_of(t: IrTy) -> ValT {
   return ValT.I32;
 }
 
+// the inverse: the static GLOBAL's own ValT back to the IrTy that
+// shapes a stored immediate (a folded rhs must match the global's
+// lane — an i64 static's i32.const and an f32 static's f64.const
+// were both type-invalid stores)
+pub fn irty_of_lane(t: ValT) -> IrTy {
+  match t {
+    ValT.I64 => { return IrTy.I64; },
+    ValT.F32 => { return IrTy.F32; },
+    ValT.F64 => { return IrTy.F64; },
+    _ => { return IrTy.I32; },
+  }
+  return IrTy.I32;
+}
+
 // the narrow-lane wrap: after arithmetic the i32 lane re-truncates
 // to the kind's width (boot's law — lanes hold width-truncated
 // values, signed kinds sign-extend back)
@@ -283,10 +297,22 @@ pub fn emit_bin(mut g: Gen, k: BinKind, t: IrTy) {
       if w64 { g.code.push(instr(WOp.I64Xor, 0)); }
       else { g.code.push(instr(WOp.I32Xor, 0)); }
     },
-    BinKind.FAdd => { g.code.push(instr(WOp.F64Add, 0)); },
-    BinKind.FSub => { g.code.push(instr(WOp.F64Sub, 0)); },
-    BinKind.FMul => { g.code.push(instr(WOp.F64Mul, 0)); },
-    BinKind.FDiv => { g.code.push(instr(WOp.F64Div, 0)); },
+    BinKind.FAdd => {
+      if wf32 { g.code.push(instr(WOp.F32Add, 0)); }
+      else { g.code.push(instr(WOp.F64Add, 0)); }
+    },
+    BinKind.FSub => {
+      if wf32 { g.code.push(instr(WOp.F32Sub, 0)); }
+      else { g.code.push(instr(WOp.F64Sub, 0)); }
+    },
+    BinKind.FMul => {
+      if wf32 { g.code.push(instr(WOp.F32Mul, 0)); }
+      else { g.code.push(instr(WOp.F64Mul, 0)); }
+    },
+    BinKind.FDiv => {
+      if wf32 { g.code.push(instr(WOp.F32Div, 0)); }
+      else { g.code.push(instr(WOp.F64Div, 0)); }
+    },
   }
 }
 
@@ -946,15 +972,23 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
               li = li + 1;
             }
           },
-          Val.I64(x) => {
+          Val.I64(_) => {
             // a folded scalar immediate stores directly (the
-            // fold pass const-propagates the rhs)
-            g.code.push(instr(WOp.I32Const, x as u64));
+            // fold pass const-propagates the rhs); the GLOBAL's
+            // own lane shapes the immediate (load_val)
+            let wt = match g.m.globals.get(base) {
+              Option.Some(w) => { w.ty },
+              Option.None => { ValT.I32 },
+            };
+            load_val(mut g, v, irty_of_lane(wt));
             g.code.push(instr(WOp.GlobalSet, base as u64));
           },
-          Val.F64v(x) => {
-            g.code.push(instr(WOp.F64Const, 0));
-            g.code.get(g.code.len() - 1).get().fimm = x;
+          Val.F64v(_) => {
+            let wt = match g.m.globals.get(base) {
+              Option.Some(w) => { w.ty },
+              Option.None => { ValT.F64 },
+            };
+            load_val(mut g, v, irty_of_lane(wt));
             g.code.push(instr(WOp.GlobalSet, base as u64));
           },
           _ => {

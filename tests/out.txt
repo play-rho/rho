@@ -117,6 +117,7 @@ ok   file:tests/lang/shadow_test.rho
 ok   file:tests/lang/shortcircuit_test.rho
 ok   file:tests/lang/slice_fresh_copy_test.rho
 ok   file:tests/lang/slice_managed_test.rho
+ok   file:tests/lang/static_floats_test.rho
 ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/vec_heap_string_test.rho
@@ -151,4 +152,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-153/153 passed
+154/154 passed
