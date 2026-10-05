@@ -1,0 +1,8 @@
+// spec: syntax §5 (W.R6) — a range's bounds must be integers of
+// the same type
+// expect: a range's bounds must have the same type
+fn main() -> i32 {
+  let n: i32 = 3;
+  for i in 0..n as u64 { printf(""); }
+  return 0;
+}

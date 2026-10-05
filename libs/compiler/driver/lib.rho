@@ -511,6 +511,26 @@ fn dump_node(n: Node, d: i32) -> string {
     }
     return out;
   }
+  if k == NodeKind.For {
+    if n.label != "" {
+      out = out + "for label " + n.name + "\n";
+    } else {
+      out = out + "for " + n.name + "\n";
+    }
+    match n.init {
+      Option.Some(e) => { out = out + dump_node(e, d + 1); },
+      Option.None => {  },
+    }
+    match n.hi {
+      Option.Some(e) => { out = out + dump_node(e, d + 1); },
+      Option.None => {  },
+    }
+    match n.body {
+      Option.Some(e) => { out = out + dump_node(e, d + 1); },
+      Option.None => {  },
+    }
+    return out;
+  }
   if k == NodeKind.While {
     if n.label != "" {
       out = out + "while label\n";

@@ -395,6 +395,13 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         m->u.loop_.cond = clone_subst(c, n->u.loop_.cond, subs);
         m->u.loop_.body = clone_subst(c, n->u.loop_.body, subs);
         return m;
+    case ND_FOR:
+        m->u.for_.label = n->u.for_.label;
+        m->u.for_.var = n->u.for_.var;
+        m->u.for_.iter = clone_subst(c, n->u.for_.iter, subs);
+        m->u.for_.hi = clone_subst(c, n->u.for_.hi, subs);
+        m->u.for_.body = clone_subst(c, n->u.for_.body, subs);
+        return m;
     case ND_MATCH:
         m->u.match_.scrutinee = clone_subst(c, n->u.match_.scrutinee, subs);
         for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {

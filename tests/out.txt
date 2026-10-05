@@ -55,6 +55,10 @@ ok   file:tests/diag/fmt_dir_zero_test.rho
 ok   file:tests/diag/fmt_dir_zeroalign_test.rho
 ok   file:tests/diag/fmt_dir_zerowidth_test.rho
 ok   file:tests/diag/fmt_stray_brace_test.rho
+ok   file:tests/diag/for_not_slice_test.rho
+ok   file:tests/diag/for_range_mixed_test.rho
+ok   file:tests/diag/for_range_not_int_test.rho
+ok   file:tests/diag/for_var_immutable_test.rho
 ok   file:tests/diag/module_call_arg_type_test.rho
 ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/null_keyword_test.rho
@@ -95,6 +99,7 @@ ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/f32_cmp_lane_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
+ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/imm_lane_test.rho
@@ -153,4 +158,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-155/155 passed
+160/160 passed

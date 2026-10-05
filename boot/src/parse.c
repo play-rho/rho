@@ -545,6 +545,40 @@ Node *parse_block(P *p) {
     return n;
 }
 
+// W.R6: `[label ':'] 'for' ident 'in' expr ['..' expr] block` —
+// `in` is contextual (only after `for ident`), and the range's
+// `..` exists only here outside brackets, so the sequence was
+// impossible before the addition (A1-clean). Range mode has both
+// bounds; slice mode iterates `iter`'s elements.
+static Node *p_for(P *p, Sym label) {
+    Node *n = p_new(p, ND_FOR);
+    n->u.for_.label = label;
+    p->pos++;   // T_FOR
+    if (!p_at(p, T_IDENT) || sym_eq((p->toks + p->pos)->ident, intern("in"))) {
+        p_err(p, "expected a loop variable after 'for'");
+        return NULL;
+    }
+    n->u.for_.var = (p->toks + p->pos++)->ident;
+    if (!(p_kind(p) == T_IDENT
+          && sym_eq((p->toks + p->pos)->ident, intern("in")))) {
+        p_err(p, "expected 'in' after the loop variable");
+        return NULL;
+    }
+    p->pos++;   // 'in'
+    bool save = p->no_struct_lit;
+    p->no_struct_lit = true;
+    n->u.for_.iter = parse_expr(p);
+    if (p_at(p, T_DOTDOT)) {
+        p->pos++;
+        n->u.for_.hi = parse_expr(p);
+    }
+    p->no_struct_lit = save;
+    if (!n->u.for_.iter) return NULL;
+    n->u.for_.body = parse_block(p);
+    p_stamp_end(p, n);
+    return n;
+}
+
 Node *parse_stmt(P *p) {
     switch (p_kind(p)) {
     case T_LET: {
@@ -589,6 +623,8 @@ Node *parse_stmt(P *p) {
         p_stamp_end(p, n);
         return n;
     }
+    case T_FOR:
+        return p_for(p, SYM_NONE);
     case T_MATCH: {
         Node *n = p_new(p, ND_MATCH);
         p->pos++;
@@ -655,19 +691,20 @@ Node *parse_stmt(P *p) {
         p_expect(p, T_SEMI, "';'");
         p_stamp_end(p, n);
         return n;
-    }
-    default: {
+    }    default: {
         // labeled loop?
         if (p_kind(p) == T_IDENT && p->toks[p->pos + 1].kind == T_COLON) {
             if (p->toks[p->pos + 2].kind != T_WHILE
-                && p->toks[p->pos + 2].kind != T_LOOP) {
-                p_err(p, "a label may only prefix 'while' or 'loop' "
+                && p->toks[p->pos + 2].kind != T_LOOP
+                && p->toks[p->pos + 2].kind != T_FOR) {
+                p_err(p, "a label may only prefix 'while', 'loop', or 'for' "
                          "(or a struct literal in the condition above "
                          "must be parenthesized)");
                 return NULL;
             }
             Sym label = (p->toks + p->pos)->ident;
             p->pos += 2;
+            if (p_kind(p) == T_FOR) return p_for(p, label);
             bool is_while = p_kind(p) == T_WHILE;
             Node *n = p_new(p, is_while ? ND_WHILE : ND_LOOP);
             n->u.loop_.label = label;

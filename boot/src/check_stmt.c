@@ -1133,6 +1133,139 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
 
 // ---- statements ----------------------------------------------------------------------
 
+// ---- W.R6: the for desugar ------------------------------------------------------------
+//
+// `for v in a..b { body }` and `for v in slice { body }` rewrite,
+// in place, into the index loop the surface promises (§6.2): bounds
+// and the sequence each evaluate ONCE into span-named temps, the
+// length is snapshotted before the loop, the variable is an
+// immutable per-iteration copy, and the shape is exactly the
+// handwritten while — so emission, definite-exit, and the
+// differential floor (leg 2f) see only while. Names derive from the
+// for's span offset: unique per source position (nesting-safe) and
+// identical on both compilers.
+
+static Node *mk_path(Sym name) {
+    Node *n = node_new(ND_PATH, SPAN_NONE);
+    APUSH(n->u.path.segs, name);
+    return n;
+}
+
+static Node *mk_int(u64 v) {
+    Node *n = node_new(ND_INT, SPAN_NONE);
+    n->u.lit.ival = v;
+    return n;
+}
+
+static Node *mk_bin(Node *l, BinOp op, Node *r) {
+    Node *n = node_new(ND_BINARY, SPAN_NONE);
+    n->u.binary.l = l;
+    n->u.binary.op = op;
+    n->u.binary.r = r;
+    return n;
+}
+
+static Node *mk_let(Sym name, Node *init, bool is_mut, Ty *ty) {
+    Node *n = node_new(ND_LET, SPAN_NONE);
+    n->u.let_.is_mut = is_mut;
+    n->u.let_.name = name;
+    n->u.let_.ty = ty;
+    n->u.let_.init = init;
+    return n;
+}
+
+static Node *mk_while(Sym label, Node *cond, Node *body) {
+    Node *n = node_new(ND_WHILE, SPAN_NONE);
+    n->u.loop_.label = label;
+    n->u.loop_.cond = cond;
+    n->u.loop_.body = body;
+    return n;
+}
+
+static void desugar_for(Node *n) {
+    char nb[40];
+    snprintf(nb, sizeof nb, "__for%u_lo", n->span.off);
+    Sym lo_n = intern(nb);
+    snprintf(nb, sizeof nb, "__for%u_hi", n->span.off);
+    Sym hi_n = intern(nb);
+    snprintf(nb, sizeof nb, "__for%u_i", n->span.off);
+    Sym i_n = intern(nb);
+
+    // the loop body: `let v = <elem>; i = i + 1; <orig stmts>;` —
+    // the increment rides BEFORE the user code because `continue`
+    // skips the rest of the body (an end-placed increment would
+    // spin forever on a continue)
+    Node *vb = node_new(ND_BLOCK, SPAN_NONE);
+    Node *bind;
+    if (n->u.for_.hi) {
+        bind = mk_let(n->u.for_.var, mk_path(i_n), false, NULL);
+    } else {
+        Node *ix = node_new(ND_INDEX, SPAN_NONE);
+        ix->u.index.recv = mk_path(lo_n);   // lo_n carries the sequence
+        ix->u.index.idx = mk_path(i_n);
+        bind = mk_let(n->u.for_.var, ix, false, NULL);
+    }
+    APUSH(vb->u.block.stmts, bind);
+    Node *inc = node_new(ND_ASSIGN, SPAN_NONE);
+    inc->u.assign.lhs = mk_path(i_n);
+    inc->u.assign.plain = true;
+    inc->u.assign.rhs = mk_bin(mk_path(i_n), OP_ADD, mk_int(1));
+    APUSH(vb->u.block.stmts, inc);
+    Node *ob = n->u.for_.body;
+    for (usize k = 0; k < ALEN(ob->u.block.stmts); k++)
+        APUSH(vb->u.block.stmts, ob->u.block.stmts[k]);
+    if (ob->u.block.tail) {
+        Node *es = node_new(ND_EXPR_STMT, SPAN_NONE);
+        es->u.expr1 = ob->u.block.tail;
+        APUSH(vb->u.block.stmts, es);
+    }
+
+    Node *wh;
+    if (n->u.for_.hi) {
+        // range: let lo = a; let hi = b; let mut i = lo;
+        //        [label:] while i < hi { body }
+        wh = mk_while(n->u.for_.label, mk_bin(mk_path(i_n), OP_LT,
+                                              mk_path(hi_n)), vb);
+    } else {
+        // slice: let s = seq; let n = len(s); let mut i = 0;
+        //        [label:] while i < n { body }
+        wh = mk_while(n->u.for_.label, mk_bin(mk_path(i_n), OP_LT,
+                                              mk_path(hi_n)), vb);
+    }
+
+    // rewrite n in place: the enclosing block's stmts array keeps
+    // its node; everything downstream sees only the desugared shape
+    Node *blk = node_new(ND_BLOCK, n->span);
+    blk->end_line = n->end_line;
+    Node *s_lo = mk_let(lo_n, n->u.for_.iter, false, NULL);
+    APUSH(blk->u.block.stmts, s_lo);
+    if (n->u.for_.hi) {
+        Node *s_hi = mk_let(hi_n, n->u.for_.hi, false, NULL);
+        APUSH(blk->u.block.stmts, s_hi);
+        Node *s_i = mk_let(i_n, mk_path(lo_n), true, NULL);
+        APUSH(blk->u.block.stmts, s_i);
+    } else {
+        Node *len_call2 = node_new(ND_CALL, SPAN_NONE);
+        len_call2->u.call.callee = mk_path(intern("len"));
+        Node *arg = mk_path(lo_n);
+        APUSH(len_call2->u.call.args, arg);
+        Node *s_n = mk_let(hi_n, len_call2, false, NULL);
+        APUSH(blk->u.block.stmts, s_n);
+        Node *s_i = mk_let(i_n, mk_int(0), true, ty_new(TY_USIZE));
+        APUSH(blk->u.block.stmts, s_i);
+    }
+    APUSH(blk->u.block.stmts, wh);
+    NodeKind k = blk->kind;
+    Span sp = n->span;
+    u32 el = n->end_line;
+    bool pb = n->pub;
+    memcpy(&n->u, &blk->u, sizeof n->u);
+    n->kind = k;
+    n->span = sp;
+    n->end_line = el;
+    n->pub = pb;
+}
+
 static void ck_stmt(Ck *c, Node *s) {
     switch (s->kind) {
     case ND_LET: {
@@ -1217,6 +1350,40 @@ static void ck_stmt(Ck *c, Node *s) {
     case ND_LOOP:
         ck_stmt(c, s->u.loop_.body);
         return;
+    case ND_FOR: {
+        // W.R6: desugar re-checks every piece exactly once through
+        // the rewritten block; validation reads the temps' sems
+        // (stmts[0] = the sequence / lo bound, stmts[1] = the hi)
+        bool range_mode = s->u.for_.hi != NULL;
+        Span iter_span = s->u.for_.iter ? s->u.for_.iter->span : SPAN_NONE;
+        desugar_for(s);
+        // re-run the statement as its desugared block (the pieces
+        // each get checked exactly once, through the temps)
+        ck_stmt(c, s);
+        Ty *st = sem_of(s->u.block.stmts[0]->u.let_.init)->ty;
+        if (range_mode) {
+            Ty *ht = sem_of(s->u.block.stmts[1]->u.let_.init)->ty;
+            bool int_ok = st->kind == TY_I8 || st->kind == TY_I16
+                          || st->kind == TY_I32 || st->kind == TY_I64
+                          || st->kind == TY_U8 || st->kind == TY_U16
+                          || st->kind == TY_U32 || st->kind == TY_U64
+                          || st->kind == TY_USIZE;
+            if (!int_ok && !ty_is_err(st))
+                diag_err(iter_span,
+                         "a range's bounds must be integers, got '%s'",
+                         ty_fmt(st));
+            if (!ty_eq(st, ht) && !ty_is_err(ht) && !ty_is_err(st))
+                diag_err(s->u.block.stmts[1]->u.let_.init->span,
+                         "a range's bounds must have the same type "
+                         "('%s' vs '%s')", ty_fmt(st), ty_fmt(ht));
+        } else {
+            if (st->kind != TY_SLICE && !ty_is_err(st))
+                diag_err(iter_span,
+                         "'for' iterates a slice (or a range with '..'); "
+                         "'%s' is not one", ty_fmt(st));
+        }
+        return;
+    }
     case ND_MATCH:
         ck_match(c, s, NULL);   // exhaustiveness is B4.3's law
         return;
@@ -1345,6 +1512,11 @@ static bool walk_has_break(Node *n, Sym target, bool any) {
         if (!inner.id) return false;   // unlabeled inner swallows all breaks
         return false;
     }
+    case ND_FOR: {
+        Sym inner = n->u.for_.label;
+        if (inner.id && walk_has_break(n->u.for_.body, target, any)) return true;
+        return false;   // unlabeled inner swallows all breaks
+    }
     case ND_MATCH:
         if (walk_has_break(n->u.match_.scrutinee, target, any)) return true;
         for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
@@ -1417,6 +1589,11 @@ static void collect_labels_walk(Node *n, Sym **labels) {
             APUSH(*labels, n->u.loop_.label);
         }
         collect_labels_walk(n->u.loop_.body, labels);
+        return;
+    }
+    if (n->kind == ND_FOR) {
+        if (n->u.for_.label.id) APUSH(*labels, n->u.for_.label);
+        collect_labels_walk(n->u.for_.body, labels);
         return;
     }
     if (n->kind == ND_BLOCK) {

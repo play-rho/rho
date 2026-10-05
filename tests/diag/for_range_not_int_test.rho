@@ -1,0 +1,6 @@
+// spec: syntax §5 (W.R6) — the bounds must be integers
+// expect: a range's bounds must be integers
+fn main() -> i32 {
+  for i in 0.5..2.5 { printf(""); }
+  return 0;
+}

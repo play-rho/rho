@@ -1,0 +1,8 @@
+// spec: syntax §5 (W.R6) — for iterates a slice or an integer
+// range; anything else refuses by name
+// expect: 'for' iterates a slice (or a range with '..')
+fn main() -> i32 {
+  let s = "hello";
+  for c in s { printf(""); }
+  return 0;
+}

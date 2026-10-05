@@ -179,7 +179,7 @@ test "the B2.2 error battery is named" {
   }
   match parse.parse_file("fn f() { bad: x = 1; }") {
     Result.Ok(pf) => { assert(false); },
-    Result.Err(e) => { assert(e == "a label may only prefix 'while' or 'loop' (or a struct literal in the condition above must be parenthesized)"); },
+    Result.Err(e) => { assert(e == "a label may only prefix 'while', 'loop', or 'for' (or a struct literal in the condition above must be parenthesized)"); },
   }
   match parse.parse_file("fn f(x: i32) { let y: = x; }") {
     Result.Ok(pf) => { assert(false); },

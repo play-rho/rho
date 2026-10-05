@@ -60,6 +60,7 @@ typedef enum {
     ND_IF,          // u.if_
     ND_WHILE,       // u.loop_
     ND_LOOP,        // u.loop_
+    ND_FOR,         // u.for_       (W.R6; the checker desugars to while)
     ND_MATCH,       // u.match_
     ND_ARM,         // u.arm         (lives inside ND_MATCH)
     ND_RETURN,      // u.expr1
@@ -198,6 +199,14 @@ typedef struct {
 } LoopNode;
 
 typedef struct {
+    Sym label;           // SYM_NONE when unlabeled
+    Sym var;             // the loop variable (an immutable per-iter copy)
+    Node *iter;          // range mode: the lo bound; slice mode: the sequence
+    Node *hi;            // non-NULL = range mode (a..b)
+    Node *body;
+} ForNode;
+
+typedef struct {
     Node *scrutinee;
     Node **arms;         // ND_ARM
 } MatchNode;
@@ -314,6 +323,7 @@ struct Node {
         AssignNode assign;
         IfNode if_;
         LoopNode loop_;
+        ForNode for_;
         MatchNode match_;
         ArmNode arm;
         Node *expr1;     // RETURN (NULL = bare), DEFER, EXPR_STMT, WEAK_FROM,

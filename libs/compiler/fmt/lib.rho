@@ -1279,6 +1279,27 @@ fn f_if_oneline(mut f: F, n: Node) {
     Option.None => {  },
   }
 }
+fn f_for_oneline(mut f: F, n: Node) {
+  if len(n.label) > 0 {
+    put(mut f, n.label);
+    put(mut f, ": ");
+  }
+  put(mut f, "for ");
+  put(mut f, n.name);
+  put(mut f, " in ");
+  f_expr(mut f, opt_node(n.init), 1);
+  match n.hi {
+    Option.Some(h) => {
+      put(mut f, "..");
+      f_expr(mut f, h, 1);
+    },
+    Option.None => {},
+  }
+  put(mut f, " { ");
+  f_block_inline(mut f, opt_node(n.body));
+  put(mut f, " }");
+}
+
 fn f_loop_oneline(mut f: F, n: Node) {
   if len(n.label) > 0 {
     put(mut f, n.label);
@@ -1333,6 +1354,8 @@ fn stmt_oneline_len(n: Node, f: F) -> i32 {
     f_if_oneline(mut s, n);
   } else if k == NodeKind.While as i32 || k == NodeKind.Loop as i32 {
     f_loop_oneline(mut s, n);
+  } else if k == NodeKind.For as i32 {
+    f_for_oneline(mut s, n);
   } else {
     f_match_oneline(mut s, n);
   }
@@ -1430,6 +1453,36 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
     f_block(mut f, n, depth);
     put_indent(mut f, depth);
     put(mut f, "};");
+    return;
+  }
+  if k == NodeKind.For as i32 {
+    // W.R6: the surface keeps `for`; emission only ever sees the
+    // checker's desugared while
+    if stmt_folds_oneline(n, f, depth) {
+      f_for_oneline(mut f, n);
+      return;
+    }
+    if len(n.label) > 0 {
+      put(mut f, n.label);
+      put(mut f, ": ");
+    }
+    put(mut f, "for ");
+    put(mut f, n.name);
+    put(mut f, " in ");
+    f_expr(mut f, opt_node(n.init), 1);
+    match n.hi {
+      Option.Some(h) => {
+        put(mut f, "..");
+        f_expr(mut f, h, 1);
+      },
+      Option.None => {},
+    }
+    put(mut f, " {");
+    on_line(mut f, span_line(f, n.span));
+    put(mut f, "\n");
+    f_block(mut f, opt_node(n.body), depth);
+    put_indent(mut f, depth);
+    put(mut f, "}");
     return;
   }
   if k == NodeKind.Match as i32 {

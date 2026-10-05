@@ -300,6 +300,7 @@ ret    := 'return' [expr] ';'
 defer  := 'defer' expr ';'
 while  := [ident ':'] 'while' expr block
 loop   := [ident ':'] 'loop' block
+for    := [ident ':'] 'for' ident 'in' expr ['..' expr] block
 ```
 
 - **Every block has a value**: the optional final expression,
@@ -319,9 +320,24 @@ loop   := [ident ':'] 'loop' block
 - **Inner shadowing is allowed**; two `let`s of one name in the same
   scope are an error. A `let` may not shadow a root build parameter.
 - Assignment is a statement, not an expression.
-- Labels: plain identifier + `:` on `while`/`loop`; `break L;` /
+- Labels: plain identifier + `:` on `while`/`loop`/`for`; `break L;` /
   `continue L;`. Labels are function-unique, live in their own
   namespace (may share a name with a variable). No goto.
+- **`for` (0.2.x additive, W.R6)**: `for v in a..b { body }`
+  iterates the integer range `a..b` (both bounds evaluate exactly
+  once, integers of one type; `lo >= hi` iterates zero times);
+  `for v in slice { body }` iterates the slice's elements. The
+  loop variable is an **immutable per-iteration copy** (write
+  through with `for i in 0..len(s)`). The iteration snapshots the
+  sequence's length once — rebinding the iterated name inside the
+  loop does not extend it. The construct lowers to exactly the
+  handwritten index loop (leg 2f: byte-identical emission), so
+  `break`/`continue`/labels behave as on `while` and the kernel
+  grows nothing. `in` is contextual (only after `for` and a
+  variable); the range's `..` outside brackets exists only here.
+  Iterating anything but a slice or an integer range is a
+  compile-time refusal; iterating a `Vec` or an iterator protocol
+  is later 0.2.x surface.
 - `defer expr;` or `defer lvalue op= expr;` runs when the enclosing
   scope exits — LIFO across defers, every exit path except panic.
   The exit order holds across a tail-position `return f(…)` too:

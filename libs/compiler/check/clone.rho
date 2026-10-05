@@ -344,6 +344,9 @@ pub fn node_diverges(n: Node) -> bool {
   if k == NodeKind.Loop {
     return !loop_has_break(n.body.get());
   }
+  if k == NodeKind.For {
+    return !loop_has_break(n.body.get());
+  }
   return false;
 }
 pub fn loop_has_break(n: Node) -> bool {
@@ -370,6 +373,9 @@ pub fn loop_has_break(n: Node) -> bool {
     }
   }
   if k == NodeKind.While {
+    return loop_has_break(n.body.get());
+  }
+  if k == NodeKind.For {
     return loop_has_break(n.body.get());
   }
   return false;

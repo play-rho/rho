@@ -1,0 +1,90 @@
+// spec: syntax §5 (W.R6) — `for v in a..b { }` / `for v in slice { }`
+// lowers to the index loop: bounds and the sequence evaluate once,
+// the length is snapshotted, the variable is an immutable
+// per-iteration copy, labels/break/continue ride the while laws.
+// exit: 0
+// out: sum=10
+// out: bytes=abc
+// out: labeled=7
+// out: empty=0
+// out: neg=0
+// out: shadow=7
+// out: snap=1
+// out: nested=6
+use std.utf8.cp_to_str;
+
+fn main() -> i32 {
+  // the range law: 0..5 iterates five times
+  let mut sum = 0;
+  for i in 0..5 {
+    sum += i;
+  }
+  printf("sum={}\n", sum);
+
+  // slices iterate their elements ([]u8; a string is not a slice —
+  // that refusal is the diag row)
+  let mut bs = make([]u8, 3, 0);
+  bs[0] = 97;
+  bs[1] = 98;
+  bs[2] = 99;
+  let mut s = "";
+  for b in bs {
+    s = s + cp_to_str(b as i32);
+  }
+  printf("bytes={}\n", s);
+
+  // labels + continue/break bind exactly as on while
+  let mut labeled = 0;
+  outer: for i in 0..10 {
+    if i == 3 { continue outer; }
+    if i == 5 { break outer; }
+    labeled += i;
+  }
+  printf("labeled={}\n", labeled);
+
+  // an empty range iterates zero times
+  let mut empty = 0;
+  for k in 5..5 { empty += k + 1; }
+  printf("empty={}\n", empty);
+
+  // a descending range iterates zero times (lo >= hi)
+  let mut neg = 0;
+  for k in 3..1 { neg += k; }
+  printf("neg={}\n", neg);
+
+  // the loop variable shadows the outer binding and is a copy:
+  // writing it inside is a compile error (the diag row); the outer
+  // name is unchanged after the loop
+  let shadow = 7;
+  for shadow in 0..1 {
+    printf("");
+  }
+  printf("shadow={}\n", shadow);
+
+  // the snapshot law: rebinding the iterated variable inside the
+  // loop does not extend the iteration (the length was read once)
+  let mut xs = make([]i32, 1, 0);
+  xs[0] = 1;
+  let mut snap = 0;
+  for x in xs {
+    snap += 1;
+    let mut ys = make([]i32, 4, 0);
+    ys[0] = x;
+    ys[1] = x;
+    ys[2] = x;
+    ys[3] = x;
+    xs = ys;
+  }
+  printf("snap={}\n", snap);
+
+  // nested fors: independent counters, unlabeled break binds inner
+  let mut nested = 0;
+  for i in 0..3 {
+    for j in 0..3 {
+      if j > i { break; }
+      nested += 1;
+    }
+  }
+  printf("nested={}\n", nested);
+  return 0;
+}

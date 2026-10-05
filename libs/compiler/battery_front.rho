@@ -685,6 +685,23 @@ test "dump rendering is boot's byte format" {
   assert(driver.kind_name(TokKind.ShlEq) == "<<=");
   assert(driver.kind_name(TokKind.SelfTy) == "Self");
 }
+test "for parses into the model and dumps boot's byte format (W.R6)" {
+  let d = driver.dump_ast("t.rho", "fn f(xs: []i32) -> i32 { let mut s = 0; for x in xs { s += x; } outer: for i in 0..3 { if i == 2 { break outer; } s += i; } return s; }");
+  let want = "file t.rho\n  fn f [] (xs: []i32) -> i32\n    block\n      let mut s : _\n        int 0\n      for x\n        path xs\n        block\n          assign +=\n            path s\n            path x\n      for label i\n        int 0\n        int 3\n        block\n          if\n            binary ==\n              path i\n              int 2\n            block\n              break outer\n          assign +=\n            path s\n            path i\n      return\n        path s\n";
+  if d != want {
+    printf("got:\n{}want:\n{}\n", d, want);
+  }
+  assert(d == want);
+  // the refusals
+  match parse.parse_file("fn f() { for 3 in xs { } }") {
+    Result.Ok(_) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected a loop variable after 'for'"); },
+  }
+  match parse.parse_file("fn f() { for x of xs { } }") {
+    Result.Ok(_) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected 'in' after the loop variable"); },
+  }
+}
 test "the filter narrows by substring; empty matches everything" {
   assert(runner.matches_filter("alpha", ""));
   assert(runner.matches_filter("alpha", "alpha"));

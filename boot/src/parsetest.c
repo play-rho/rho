@@ -532,7 +532,7 @@ static void parse_errors(void) {
     parse_fail("fn f() { g(1,); }", "trailing comma in call arguments");
     parse_fail("fn f() { let x = [1,]; }", "trailing comma in slice literal");
     parse_fail("fn f() { null; }", "'null' never parses");
-    parse_fail("fn f() { bad: x = 1; }", "a label may only prefix 'while' or 'loop'");
+    parse_fail("fn f() { bad: x = 1; }", "a label may only prefix 'while', 'loop', or 'for'");
     parse_fail("fn f(c: bool, p: Pt) { if c == p { x: 1 } { } }",
                "must be parenthesized");
     parse_fail("fn f(x: i32) { let y: = x; }", "expected a type");

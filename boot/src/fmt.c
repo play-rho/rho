@@ -747,7 +747,8 @@ static bool ctrl_inline_ok(Node *n) {
 static bool block_inline_ok(Node *b) {
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
         NodeKind k = b->u.block.stmts[i]->kind;
-        if (k == ND_WHILE || k == ND_LOOP || k == ND_IF || k == ND_MATCH)
+        if (k == ND_WHILE || k == ND_LOOP || k == ND_IF || k == ND_MATCH
+            || k == ND_FOR)
             return false;
     }
     if (!ctrl_inline_ok(b->u.block.tail)) return false;
@@ -832,6 +833,20 @@ static void f_loop_oneline(F *f, Node *n) {
     f_str(f, " }");
 }
 
+static void f_for_oneline(F *f, Node *n) {
+    if (n->u.for_.label.id)
+        f_fmt(f, "%s: ", sym_str(n->u.for_.label));
+    f_fmt(f, "for %s in ", sym_str(n->u.for_.var));
+    f_expr(f, n->u.for_.iter, 1);
+    if (n->u.for_.hi) {
+        f_str(f, "..");
+        f_expr(f, n->u.for_.hi, 1);
+    }
+    f_str(f, " { ");
+    f_block_inline(f, n->u.for_.body);
+    f_str(f, " }");
+}
+
 static void f_match_oneline(F *f, Node *n) {
     f_str(f, "match ");
     f_expr(f, n->u.match_.scrutinee, 1);
@@ -866,6 +881,7 @@ static usize stmt_oneline_len(Node *n, F *f) {
     if (n->kind == ND_IF) f_if_oneline(&s, n);
     else if (n->kind == ND_WHILE || n->kind == ND_LOOP)
         f_loop_oneline(&s, n);
+    else if (n->kind == ND_FOR) f_for_oneline(&s, n);
     else f_match_oneline(&s, n);
     usize n_bytes = s.len;
     free(s.buf);
@@ -878,6 +894,7 @@ static bool stmt_folds_oneline(Node *n, F *f, int depth) {
     case ND_IF: ok = short_if_ok(n); break;
     case ND_WHILE:
     case ND_LOOP: ok = short_block_ok(n->u.loop_.body); break;
+    case ND_FOR: ok = short_block_ok(n->u.for_.body); break;
     case ND_MATCH: ok = short_match_ok(n); break;
     default: return false;
     }
@@ -1026,6 +1043,29 @@ static void f_stmt(F *f, Node *n, int depth) {
         f_on_line(f, span_line(f, n->span));
         f_str(f, "\n");
         f_block(f, n->u.loop_.body, depth);
+        f_indent(f, depth);
+        f_str(f, "}");
+        return;
+    }
+    case ND_FOR: {
+        // W.R6: the surface keeps `for`; emission only ever sees the
+        // checker's desugared while
+        if (stmt_folds_oneline(n, f, depth)) {
+            f_for_oneline(f, n);
+            return;
+        }
+        if (n->u.for_.label.id)
+            f_fmt(f, "%s: ", sym_str(n->u.for_.label));
+        f_fmt(f, "for %s in ", sym_str(n->u.for_.var));
+        f_expr(f, n->u.for_.iter, 1);
+        if (n->u.for_.hi) {
+            f_str(f, "..");
+            f_expr(f, n->u.for_.hi, 1);
+        }
+        f_str(f, " {");
+        f_on_line(f, span_line(f, n->span));
+        f_str(f, "\n");
+        f_block(f, n->u.for_.body, depth);
         f_indent(f, depth);
         f_str(f, "}");
         return;

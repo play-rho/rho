@@ -307,6 +307,13 @@ static void dump_node(Out *o, Node *n, int d) {
         o_fmt(o, "loop%s\n", n->u.loop_.label.id ? " label" : "");
         dump_node(o, n->u.loop_.body, d + 1);
         break;
+    case ND_FOR:
+        o_fmt(o, "for%s %s\n", n->u.for_.label.id ? " label" : "",
+              sym_str(n->u.for_.var));
+        dump_node(o, n->u.for_.iter, d + 1);
+        if (n->u.for_.hi) dump_node(o, n->u.for_.hi, d + 1);
+        dump_node(o, n->u.for_.body, d + 1);
+        break;
     case ND_MATCH:
         o_str(o, "match\n");
         dump_node(o, n->u.match_.scrutinee, d + 1);
@@ -553,6 +560,9 @@ static void types_stmts(Out *o, Node *n, int d) {
     case ND_WHILE:
     case ND_LOOP:
         types_stmts(o, n->u.loop_.body, d);
+        break;
+    case ND_FOR:
+        types_stmts(o, n->u.for_.body, d);
         break;
     case ND_MATCH:
         for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {

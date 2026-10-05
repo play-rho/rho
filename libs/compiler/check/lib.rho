@@ -112,6 +112,8 @@ use syms.TypeSym;
 use syms.Sem;
 use syms.Local;
 use syms.resolve_path;
+use lex;
+use lex.span;
 use lex.f64_of_decimal;
 use fmtd;
 use fmtd.FmtSpec;
@@ -2277,6 +2279,59 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
 }
 // ---- the statement floor -----------------------------------------------------------------
+
+// ---- W.R6: the for desugar (mirrors boot's check_stmt.c) ------------------------------
+//
+// `for v in a..b { body }` / `for v in slice { body }` rewrite, in
+// place, into the index loop the surface promises: bounds and the
+// sequence each evaluate ONCE into span-named temps, the length is
+// snapshotted, the variable is an immutable per-iteration copy,
+// and the shape is exactly the handwritten while (leg 2f). The
+// increment rides BEFORE the user code because `continue` skips
+// the rest of the body. Names derive from the for's span offset:
+// unique per source position and identical on both compilers.
+
+fn mk_path_1(name: string) -> Node {
+  let mut n = parse.node(NodeKind.Path, lex.span(0, 0));
+  n.segs.push(name);
+  return n;
+}
+
+fn mk_int_lit(v: u64) -> Node {
+  let mut n = parse.node(NodeKind.Int, lex.span(0, 0));
+  n.ival = v;
+  return n;
+}
+
+fn mk_bin_1(l: Node, op: string, r: Node) -> Node {
+  let mut n = parse.node(NodeKind.Binary, lex.span(0, 0));
+  n.lhs = Option.Some(l);
+  n.op = op;
+  n.rhs = Option.Some(r);
+  return n;
+}
+
+fn mk_let_1(name: string, init: Node, is_mut: bool, ty: Option[Ty]) -> Node {
+  let mut n = parse.node(NodeKind.Let, lex.span(0, 0));
+  n.name = name;
+  n.init = Option.Some(init);
+  n.is_mut = is_mut;
+  n.ty_ann = ty;
+  return n;
+}
+
+fn mk_while_1(label: string, cond: Node, body: Node) -> Node {
+  let mut n = parse.node(NodeKind.While, lex.span(0, 0));
+  n.label = label;
+  n.cond = Option.Some(cond);
+  n.body = Option.Some(body);
+  return n;
+}
+
+fn is_int_ty(t: Ty) -> bool {
+  return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32) || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
+}
+
 pub fn stmt_check(mut ck: Ck, mut s: Node) {
   if ck.err != "" { return; }
   let k = s.kind;
@@ -2359,6 +2414,102 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
   }
   if k == NodeKind.Block {
     check_block_scope(mut ck, mut s);
+    return;
+  }
+  if k == NodeKind.For {
+    // capture the mode + iter span before the rewrite drops them
+    let range_mode = s.hi != Option.None;
+    let mut iter_span = lex.span(0, 0);
+    match s.init {
+      Option.Some(it) => { iter_span = it.span; },
+      Option.None => {  },
+    }
+    // validate BEFORE the rewrite: bail is first-error-wins, so
+    // the range/slice law must speak before the desugared pieces'
+    // own typing errors can (boot accumulates; self does not)
+    if range_mode {
+      let lt = expr_ty(mut ck, s.init.get(), Option.None);
+      let ht = expr_ty(mut ck, s.hi.get(), Option.Some(lt));
+      if !is_int_ty(lt) && !ty_is_err(lt) {
+        bail(mut ck, "a range's bounds must be integers, got '" + render(lt) + "'");
+      }
+      if !same(lt, ht) && !ty_is_err(ht) && !ty_is_err(lt) {
+        bail(mut ck, "a range's bounds must have the same type ('" + render(lt) + "' vs '" + render(ht) + "')");
+      }
+    } else {
+      let st0 = expr_ty(mut ck, s.init.get(), Option.None);
+      let mut is_seq = false;
+      match st0 {
+        Ty.Slice(els) => { is_seq = true; },
+        _ => {  },
+      }
+      if !is_seq && !ty_is_err(st0) {
+        bail(mut ck, "'for' iterates a slice (or a range with '..'); '" + render(st0) + "' is not one");
+      }
+    }
+    if ck.err != "" { return; }
+    let label = s.label;
+    let var_name = s.name;
+    let base = "__for" + format("{}", s.span.off as i64);
+    let lo_n = base + "_lo";
+    let hi_n = base + "_hi";
+    let i_n = base + "_i";
+    // the loop body: `let v = <elem>; i = i + 1; <orig stmts>;`
+    let mut vb = parse.node(NodeKind.Block, lex.span(0, 0));
+    let bind = if range_mode {
+      mk_let_1(var_name, mk_path_1(i_n), false, Option.None)
+    } else {
+      let mut ix = parse.node(NodeKind.Index, lex.span(0, 0));
+      ix.lhs = Option.Some(mk_path_1(lo_n));
+      ix.idx = Option.Some(mk_path_1(i_n));
+      mk_let_1(var_name, ix, false, Option.None)
+    };
+    vb.stmts.push(bind);
+    let mut inc = parse.node(NodeKind.Assign, lex.span(0, 0));
+    inc.lhs = Option.Some(mk_path_1(i_n));
+    inc.plain = true;
+    inc.rhs = Option.Some(mk_bin_1(mk_path_1(i_n), "+", mk_int_lit(1)));
+    vb.stmts.push(inc);
+    match s.body {
+      Option.Some(ob) => {
+        let mut k2 = 0;
+        while k2 < ob.stmts.len() {
+          vb.stmts.push(ob.stmts.get(k2).get());
+          k2 = k2 + 1;
+        }
+        match ob.tail {
+          Option.Some(t) => {
+            let mut es = parse.node(NodeKind.ExprStmt, lex.span(0, 0));
+            es.expr1 = Option.Some(t);
+            vb.stmts.push(es);
+          },
+          Option.None => {  },
+        }
+      },
+      Option.None => {  },
+    }
+    let wh = mk_while_1(label, mk_bin_1(mk_path_1(i_n), "<", mk_path_1(hi_n)), vb);
+    // rewrite in place: the enclosing stmts array keeps this node;
+    // downstream sees only the desugared block
+    s.kind = NodeKind.Block;
+    let mut fresh = Vec[Node] { buf: [], n: 0 };
+    fresh.push(mk_let_1(lo_n, s.init.get(), false, Option.None));
+    if range_mode {
+      fresh.push(mk_let_1(hi_n, s.hi.get(), false, Option.None));
+      fresh.push(mk_let_1(i_n, mk_path_1(lo_n), true, Option.None));
+    } else {
+      let mut lc = parse.node(NodeKind.Call, lex.span(0, 0));
+      lc.callee = Option.Some(mk_path_1("len"));
+      lc.args.push(mk_path_1(lo_n));
+      fresh.push(mk_let_1(hi_n, lc, false, Option.None));
+      fresh.push(mk_let_1(i_n, mk_int_lit(0), true, Option.Some(Ty.Usize)));
+    }
+    fresh.push(wh);
+    s.stmts = fresh;
+    s.tail = Option.None;
+    // re-run as the desugared block (the pieces re-type through
+    // the temps — re-typing is the let law's own pattern)
+    stmt_check(mut ck, mut s);
     return;
   }
   if k == NodeKind.While {
