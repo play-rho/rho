@@ -1600,6 +1600,110 @@ Two 0.2.0 laws up front:
   (the ~120min trap was diagnosed this way: k.eq_memo_grow at
   1.97GiB, fault past 0x80000000).
 
+### 2026-10-05 (session 4 — the mut-param filing closed, defect 75
+### falsified at three shapes, the irgen split LANDS)
+
+- **The filed mut-param defect does NOT reproduce.** Every shape
+  is green through BOTH boot and self: second-position mut, two
+  muts, mut string, Vec[T] generic, overload sets, named args,
+  method + extra mut, cross-module std (put_uleb(mut out, …)),
+  local-module import, field-access argument. tests/lang/
+  mut_param_test.rho pins the family (suites 145/145; pins in
+  gate.sh/testruntest.c/tests/out.txt); the refusal direction
+  was already pinned by checktest's mark-missing/mark-extra rows.
+- **Defect 75's "ANY module-set growth hits it" claim is
+  FALSIFIED.** Three growth shapes, each running the FULL battery
+  in a staged tree copy: (1) two stub modules — green; (2) Gen +
+  14 leaf fns/consts carved out — green; (3) plus the emit family
+  (emit_bin/cmp/conv, lane-conv, callee_results…) — green. The
+  passing battery's RSS is flat (~263MB — no monotonic heap
+  climb), and the three originally-broken blocks sit MID-battery
+  with later blocks passing (not cumulative exhaustion). The
+  original trigger stays unknown; the defect stays OPEN but its
+  blocker argument is dead.
+- **The irgen 2000-line debt is PAID on that evidence**: the
+  carve landed as backends/wasm/irgen_base.rho (566 lines: Gen,
+  the lane/wrap primitives, the slot/hash-step leaves, the emit
+  family — every edge down); irgen.rho is 1977. A pure move:
+  selftest 1842/0, battery 184/184, BOTH canaries byte-identical,
+  diffself floor 26/26. A DEEPER carve is verified and staged:
+  the knot itself (gen_one/gen_body/gen_inst/gen_call/gen_call_fn
+  + set_args/load_row/load_val/pool_str/loop_depth) also moves
+  down — irgen 932, irgen_base 1637, battery green, canary
+  identical, floor 26/26 — landing with the lib.rho split below.
+  Remaining over-2000 after both: check/lib.rho 3052 (defect 66)
+  — the last blocked one.
+- **The lib.rho battery split is verified and staged** (lands
+  after the ring closes): lib.rho 5343 → a 9-line facade (it
+  re-exports nothing; consumers import subpackages directly) +
+  battery_{front,stmt,wasm,ir,selfrun}.rho (1172/1207/1491/616/
+  1170) on the collection law (kernel_battery.rho's precedent);
+  the shared helpers go pub where they live (str_contains/
+  load_check/vec1 in stmt; ktest_*/wkld/wrun_one in wasm;
+  lower_src_fn/lower_pass in ir; self_run/fn_decl_of/
+  layout_key_of/fmt_once in selfrun) with two cross-imports.
+  Verified: check green, battery 184/184 (same wall time — the
+  value is the law and the blast radius, not speed), canary
+  byte-identical, floor 26/26, fmt clean, facade validates.
+- The interp child leg DIED AT THE 4h ALARM (exit 142, ~226min
+  CPU, RSS waves 113–225MB — no leak explosion, the defect-74
+  guards hold under interpretation; artifact unwritten: the leg
+  needs >4h). Relaunch with a longer cap from the post-split
+  tree after the gate; the ring then closes on the split tree.
+- Tooling notes: rhowasm.js's staged-tree run() is a
+  selfcli.txt-safe harness for self-compiler probes (stage all of
+  std/ — the loader wants std/io/lib.rho; verbs build/fmt/run,
+  NOT check; stderr is not captured). rho check on a NESTED
+  facade (backends/wasm/lib.rho as root) cannot resolve up-level
+  uses by design — always check from libs/compiler/lib.rho.
+
+### 2026-10-05 (session 4, later — DEFECT 78 FILED: the grandchild
+### leg traps on entry; the child was never actually runnable)
+
+- The interp child leg died at BOTH caps (4h then 6h alarms,
+  exit 142 each, artifact unwritten — the leg needs > 6h under
+  interpretation; RSS waves 63–225MB, no leak blowup: the
+  defect-74 guards hold). Rather than burn another 12h producing
+  an artifact nobody has ever RUN, the ring was closed through
+  the wasmtime road: the mirror (boot-built, native) under
+  `wasmtime run --dir .` builds the child in ~3min (exit 0,
+  wasm-validate green, 2060496 bytes).
+- **The FIRST-EVER grandchild run traps on entry — defect 78,
+  PRE-EXISTING (not the split's doing).** Any request (even an
+  unknown verb, which never reads a source) dies:
+  `k.release ← k.srelease ← read_file ← main`, trap
+  "undefined element: out of bounds table access" at pc 0x3156.
+  The A/B is decisive: a child built from the PRE-SPLIT tree
+  (git HEAD~1 sources, staged in /tmp) traps IDENTICALLY (same
+  pcs, same table min). "The child completes and validates" was
+  build-completion + wasm-validate only — the child has never
+  executed a single request before today.
+- Numbers pinned: the child's funcref table min = **243** while
+  its name section lists **839** `k.walk.*` fns (the mirror:
+  table 533). table_min is `seg.len()` at irgen.rho:250 — the
+  walker/elem segment covers only what was registered when the
+  segment was laid. LEAD HYPOTHESIS: late-lowered generic
+  instantiations (the "generic clones lower after their callers"
+  family — planes_of's reason to exist) emit walker fns AFTER
+  the table segment is sized; boot's emitter registers them
+  (the mirror's table is right), self's does not. First walker
+  id ≥ 243 to dispatch = the trap; read_file's first string
+  release is that dispatch.
+- Repro (seconds): stage any tree with the child artifact, write
+  `build/selfcli.txt` = "frobnicate\nx\n", `wasmtime run --dir .
+  <child.wasm>` → 134. Artifacts kept: the live-tree child at
+  libs/compiler/zz_selfcli.wasm (post-split) and
+  /tmp/presplit/libs/compiler/zz_selfcli.wasm (pre-split).
+- The interp child leg is NOT relaunched until defect 78 is
+  fixed: 12h of interpretation would reproduce, byte-for-byte,
+  an artifact that cannot run — fix 78 first (it changes the
+  child's bytes), then run the ring whole. ring.sh's child cap
+  (7200s) is known-too-small anyway; the wasmtime child road
+  (~3min) is the fast diagnostic lane for 78's fix.
+- The lib.rho battery split and the deeper irgen carve (both
+  verified green in staged copies) WAIT on defect 78's landing
+  too — one moving part at a time on the shared tree.
+
 
 
 - The irgen.rho three-file split (base/inst, all edges down, check
