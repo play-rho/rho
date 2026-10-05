@@ -248,6 +248,7 @@ const  := 'const' name ':' type '=' expr ';'
         | 'const' name '=' expr ';'
 static := 'static' 'mut' name ':' type '=' expr ';'
 extern := 'extern' name ':' fn_type ';'
+        | 'extern' STRING STRING ':' fn_type ';'   // W.R10
 ```
 
 - `const` is immutable and folded at compile time. The annotation may
@@ -255,6 +256,18 @@ extern := 'extern' name ':' fn_type ';'
 - `static mut` is the only global state: module lifetime, mutable.
   Initializers must be acyclic and comptime-evaluable.
 - Root-file consts are build parameters (`spec.md` §6).
+- **The two-segment extern (0.2.x additive, W.R10)**: `extern
+  "mod" "name" : fn-type;` declares a REAL host import — the
+  module imports `name` from `mod` and calls it as a plain fn
+  (arguments and result are SCALARS; the annotation must be a fn
+  type). The grammar is target-neutral: on wasm `mod` is the
+  import module name; a native backend reads it as a library
+  hint. The one-segment form keeps the inert 0.2.0 shape (it
+  parses, type-checks as a value, and emits nothing). A missing
+  import at instantiation is the host's refusal. The build flags
+  `--export f` (export a named fn), `--no-entry` (no `_start`),
+  and `--initial-memory P` (pages floor) are additive CLI
+  surface.
 
 ### 4.4 use and pub use
 

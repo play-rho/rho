@@ -104,6 +104,20 @@ int cli_run(int argc, char **argv) {
             c.flag_tokens = true;
         } else if (strcmp(a, "--dump-types") == 0) {
             c.flag_types = true;
+        } else if (strcmp(a, "--no-entry") == 0) {
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--no-entry' is a build flag, not a '%s' flag",
+                               verb);
+            c.no_entry = true;
+        } else if (strcmp(a, "--initial-memory") == 0) {
+            if (i + 1 >= argc)
+                return refuse0("flag '--initial-memory' expects pages");
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--initial-memory' is a build flag, not a '%s' flag",
+                               verb);
+            c.initial_memory = strtol(argv[++i], NULL, 10);
+            if (c.initial_memory < 2 || c.initial_memory > 65536)
+                return refuse0("--initial-memory wants pages in 2..65536");
         } else if (strcmp(a, "--export") == 0) {
             if (i + 1 >= argc) return refuse0("flag '--export' expects a name");
             if (strcmp(verb, "build") != 0)

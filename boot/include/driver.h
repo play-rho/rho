@@ -26,6 +26,8 @@ typedef struct {
     const char *filter;      // test only: the trailing [filter] word
     bool flag_g, flag_wat, flag_ast, flag_tokens, flag_types;
     const char **exports;   // W.R10: --export f (repeatable, in order)
+    bool no_entry;          // W.R10: --no-entry (no _start synthesis)
+    long initial_memory;    // W.R10: --initial-memory pages (0 = default)
 } Cli;
 
 int cli_run(int argc, char **argv);   // returns the process exit code

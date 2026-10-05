@@ -71,6 +71,20 @@ static WModule *compile_path(const Cli *c) {
     // W.R10: --export f — export the named pub top-level fn by its
     // emitted symbol (the name section keeps pub names on lib
     // artifacts; without -g the export still rides the index)
+    // W.R10: --initial-memory floors the memory floor (the kernel
+    // keeps its own minimum); --no-entry drops the _start export
+    if (c->initial_memory > 0
+        && (u32)c->initial_memory > m->mem_min)
+        m->mem_min = (u32)c->initial_memory;
+    if (c->no_entry) {
+        WExport *kept = NULL;
+        for (usize xi = 0; xi < ALEN(m->exports); xi++) {
+            if (strcmp(m->exports[xi].name, "_start") == 0) continue;
+            WExport ke = m->exports[xi];
+            APUSH(kept, ke);
+        }
+        m->exports = kept;
+    }
     for (usize ei = 0; ei < ALEN(c->exports); ei++) {
         const char *want = c->exports[ei];
         bool hit = false;
