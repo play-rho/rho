@@ -78,4 +78,45 @@ cap 30 wasmtime run --dir . build/ring/hello2.wasm \
 cmp -s "$WORK/boot-hello.out" "$WORK/grand-hello.out" \
     || fail "grandchild hello output diverges from boot"
 
-echo "ring: green — boot == mirror == child(grandchild) on hello; all legs capped"
+# ---- the defect-80 row: the eq-memo abort lane, native both sides ---------------------
+# A 500k nested-struct abort loop: the pre-fix kernel leaks one
+# grey memo entry per aborted run — the fill drift is superlinear
+# (>120s at 500k under wasmtime; 50k = 1.08s, 100k = 4.11s) and
+# unbounded; the fixed kernel is linear (~10s). The 30s cap
+# separates them. (A flat-shape row would NOT catch it: 50k flat
+# passes pre-fix natively — the drift fits growable memory; only
+# the interpreter's 2-page virtual heap OOMed there.)
+EQAB=tests/self/ring_eqabort.rho
+cap 30 ./build/rho build "$EQAB" -o "$WORK/eqab-boot.wasm" \
+    || fail "eqabort boot build"
+cap 30 wasmtime run "$WORK/eqab-boot.wasm" > "$WORK/eqab-boot.out" \
+    || fail "eqabort boot run (regression: the abort-walk leak is back?)"
+rm -f "$WORK/eqab-src.rho" "$WORK/eqab-src.wasm"
+cp "$EQAB" "$WORK/eqab-src.rho"
+cap 200 env RHO_FUEL=68719476736 ./build/rho-self build "$WORK/eqab-src.rho" \
+    || fail "eqabort self build"
+cap 30 wasmtime run "$WORK/eqab-src.wasm" > "$WORK/eqab-self.out" \
+    || fail "eqabort self run (regression: the abort-walk leak is back?)"
+cmp -s "$WORK/eqab-boot.out" "$WORK/eqab-self.out" \
+    || fail "eqabort output diverges (boot vs self)"
+
+# ---- the defect-82 row: closure lanes, native both sides ------------------------------
+# The fold-pass CallFn bug (i64 closure traps, f64 closure emits
+# type-invalid wasm) is INVISIBLE to the interpreted re-host (the
+# self interpreter does not type-check call_indirect) — only a
+# native run catches it. Tiny program, both compilers.
+CLANES=tests/lang/closure_lanes_test.rho
+cap 30 ./build/rho build "$CLANES" -o "$WORK/cla-boot.wasm" \
+    || fail "closure-lanes boot build"
+cap 30 wasmtime run "$WORK/cla-boot.wasm" > "$WORK/cla-boot.out" \
+    || fail "closure-lanes boot run"
+rm -f "$WORK/cla-src.rho" "$WORK/cla-src.wasm"
+cp "$CLANES" "$WORK/cla-src.rho"
+cap 150 env RHO_FUEL=68719476736 ./build/rho-self build "$WORK/cla-src.rho" \
+    || fail "closure-lanes self build"
+cap 30 wasmtime run "$WORK/cla-src.wasm" > "$WORK/cla-self.out" \
+    || fail "closure-lanes self run (regression: the CallFn lane bug is back?)"
+cmp -s "$WORK/cla-boot.out" "$WORK/cla-self.out" \
+    || fail "closure-lanes output diverges (boot vs self)"
+
+echo "ring: green — boot == mirror == child(grandchild) on hello; the eq-memo abort lane linear both compilers; closure lanes native both compilers; all legs capped"

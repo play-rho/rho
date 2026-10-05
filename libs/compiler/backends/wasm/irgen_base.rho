@@ -51,6 +51,11 @@ pub struct Gen {
   blocal: i32,
   // data-pool bump (offsets from K_POOL_BASE)
   pool: i32,
+  // pooled-literal dedupe: content -> pool offset (boot's
+  // pool_by_key law — without it the self-built compiler pools
+  // ~590KB where boot's deduped pool needs ~20KB, and every
+  // duplicate literal walks defect 78's relocated heap)
+  pool_of: Map[i32, string],
   // fn-value name -> trampoline table slot (assigned by the
   // module pre-scan, in first-seen order)
   fnslots: Map[i32, string],
@@ -850,9 +855,16 @@ pub fn load_val(mut g: Gen, v: Val, t: IrTy) {
   }
 }
 
-// pool a string, returning its absolute offset
+// pool a string, returning its absolute offset; idempotent by
+// content — a repeated literal reuses its first pooling (boot's
+// law; the key is the content itself, never a hash alone)
 pub fn pool_str(mut g: Gen, s: string) -> i32 {
+  match g.pool_of.get(s) {
+    Option.Some(hit) => { return hit; },
+    Option.None => {},
+  }
   let off = K_POOL_BASE + g.pool;
+  g.pool_of.put(s, off);
   let mut d = Vec[u8] { buf: [], n: 0 };
   let mut i = 0;
   while i < len(s) as i32 {

@@ -79,6 +79,7 @@ ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/binder_shadow_pop_test.rho
+ok   file:tests/lang/closure_lanes_test.rho
 ok   file:tests/lang/compound_test.rho
 ok   file:tests/lang/const_int_ty_test.rho
 ok   file:tests/lang/const_string_test.rho
@@ -114,6 +115,7 @@ ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
 ok   file:tests/lang/shortcircuit_test.rho
+ok   file:tests/lang/slice_fresh_copy_test.rho
 ok   file:tests/lang/slice_managed_test.rho
 ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/u16_slice_test.rho
@@ -146,5 +148,7 @@ ok   file:tests/std/vec_growth_struct_test.rho
 ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
+ok   file:tests/strops/slicing_oob_hi_test.rho
+ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-149/149 passed
+153/153 passed

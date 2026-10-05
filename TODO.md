@@ -1657,6 +1657,254 @@ Two 0.2.0 laws up front:
   facade (backends/wasm/lib.rho as root) cannot resolve up-level
   uses by design — always check from libs/compiler/lib.rho.
 
+### 2026-10-05 (session 6 — DEFECT 79 CLOSED AS SPEC-CORRECT: fresh
+### owning slices; the slice-OOB pins; the make-count parity fix)
+
+- **DEFECT 79 IS NOT A BUG — it is spec §5, verbatim:** "Slicing
+  yields a **fresh owning slice** (the elements are copied;
+  managed elements are retained per §1.4) — **the source is never
+  aliased**." `Vec.items()` returns `self.buf[0..self.n]`; every
+  range-slice expression calls k.slice_copy and mints a FRESH
+  counted block. The "wild pair" (65752 vs 65928) was two legal
+  copies of the same source; the bound local's stores land in its
+  own copy and read back self-consistently. All three original
+  suspicions cleared: (1) the multi-value return wiring is
+  correct in the WAT (results pop in reverse push order —
+  `local.set 9; local.set 8` binds (ptr,len) exactly right);
+  (2) no corruption — a 200-iteration churn stress (64-elem
+  source, live string/i32 neighbors) keeps every original intact
+  under BOTH boot and the mirror; (3) the -g name section labels
+  are correct (the "main-like Vec.items" was the TCO loop
+  prologue every fn carries). The repro family
+  (c79a/b/c, chain/2/3) produces IDENTICAL output under boot and
+  the self mirror — behavioral parity on the whole family. The
+  earlier "silent store loss" filing (st.bytes.items()[k]=v)
+  dissolves into the same law: the store hits the transient copy
+  and is discarded — legal, C-like. chain.rho's
+  `v.get(0).get().buf[0] = 77` DOES land (the .buf field pair
+  points into the real buffer — field indexing aliases; only
+  range-slicing copies). Pin: tests/lang/slice_fresh_copy_test.rho
+  (copy-vs-source + churn + the field-alias contrast lane), on
+  the differential floor. Suites end the night at 152/152 (this
+  pin + the two slicing-OOB pins; the defect-80 row rides the
+  ring instead — see below).
+  A 0.2 consideration stays open: whether
+  the checker should warn on stores into fresh-copy temporaries
+  (x.items()[i] = v writes a discarded copy — legal, C-like, but
+  a likely authoring mistake); 0.1.0's frozen surface keeps
+  accepting them.
+- **Coverage gap found and closed:** the "slice out of bounds"
+  panic (both guard arms, emit_str.c) was emitted since the
+  slicing law landed but NEVER pinned in the file suites — 080
+  pins only index OOB. New pins: strops/slicing_oob_hi_test
+  (hi > len) and slicing_oob_rev_test (lo > hi), both exit 101 +
+  the panic line; slicing_test gains empty-range lanes (s[0..0],
+  s[6..6] → len 0). The emitted-panic catalog (3 kinds) is now
+  fully pinned; the kernel catalog was already complete.
+- **make() count parity closed (boot side):** boot accepted (and
+  silently wrapped) i64/u64 make counts; self refuses with "the
+  make count needs i32". No implicit conversions being a core
+  law, boot now rejects anything but i32/usize — check_expr.c
+  enforces after the hint check; checktest gains the i64/u64
+  refusal rows and a usize positive row.
+- **The i64-loop-local filing (type-invalid wasm from a huge
+  dispatch fn) does NOT reproduce:** synthetic sweeps — 5..2000
+  locals, TCO self-recursion with i64 params, match dispatch with
+  i64/u64 loop locals, the step-shaped dispatch fn — all validate
+  under wasm-tools, and the current tree's mirror validates. The
+  original trigger state was not preserved; filing stays open as
+  no-repro with a standing probe shape.
+- **The pool dedupe parity gap CLOSED (self side, staged by
+  session 5):** Gen.pool_of (Map keyed by content) dedupes
+  pooled literals — boot's pool_by_key law. The child shrinks
+  2.06MB → 1.98MB and every duplicate literal stops walking the
+  relocated heap. Canary refreshed per the 2f law:
+  b69112a2587f04da20a3f6872681da5a63d58dd8ff305bd8a233315d490c46b4
+  (25365 bytes, deterministic; battery 184/184 re-verified).
+- Tooling: the wasmtime fake-root trick runs the mirror without
+  touching build/selfcli.txt — stage build/selfcli.txt (the
+  request), the target, and the FULL std/ tree (the loader's root
+  detection wants std/io/lib.rho) in a /tmp root and
+  `wasmtime run --dir . mirror.wasm`. This unblocked self-side
+  probes DURING the interp leg.
+- Byte-level kernel parity debt (behaviorally green, observed on
+  identical programs): k.bn_cmp (self adds a max-length prologue),
+  k.hash (same locals renumbered around the i64 saved_run lane),
+  the sprint/print_f64 family, and k.release (self omits the
+  walker-dispatch tail — self's managed-field releases ride the
+  call sites; boot dispatches table[id] in release). The honest
+  fn-by-fn comparator also caught a NAMING divergence — self
+  prefixes per-program step fns (k.cmp.<path>.P vs boot's
+  k.cmp.P) — any future kernel diff must normalize names or the
+  step fns silently drop out of the comparison (tonight's first
+  two "identical engine" verdicts were false for exactly this
+  reason; the balanced-paren comparator with explicit name pairs
+  is the reliable one).
+- **DEFECT 82 FILED (self-only, closures): an i64 CLOSURE over a
+  static traps `indirect call type mismatch` in self-built
+  code.** corpus/091's `let bump = fn(x: i64) -> i64 { return
+  x + reports; }; bump(10)` — boot-built runs green under
+  wasmtime; the SELF-built binary prints the earlier lines then
+  traps at the bump call (wasm backtrace: fn 71 → fn 84,
+  indirect call type mismatch). Coverage hole: no gate leg runs
+  self-built binaries natively — the wasmtime corpus leg is
+  boot-built, the re-host interprets (the interpreter's
+  call_indirect checking evidently differs), and 091 is not on
+  the floor. Found by tonight's corrected fake-root methodology
+  (mirror BUILD + wasmtime run — the run-verb variant missed it
+  too, interpreter again). The other two superdiff2 "divergences"
+  were harness artifacts (083's in-process-vs-native
+  stack-overflow exit codes; io_test's absolute /tmp path outside
+  the fake-root preopen). Dig: the fn-value trampoline table's
+  signature wiring for closures (self's fnslots/closure
+  emission), the i64 lane specifically.
+  **FIXED the same night — in the IR fold pass (passes.rho), not
+  the trampolines (those were always lane-correct).** Root cause:
+  low_fn_value_call parks every arg in a TYPED reg (IrTy carries
+  no fn signature, so the emission types lanes off the register);
+  the fold pass then (a) copy-propagated the Const immediates
+  INTO the CallFn args and (b) dropped the defining Consts — and
+  gen_call_fn hardcodes i32 for immediate args, so an i64 closure
+  call pushed i32.const against the table's (i32,i64)->i64 entry
+  (trap) and an f64 call declared an i32 lane while pushing
+  f64.const (type-invalid module). i32 closures worked by
+  coincidence. Fix: subst no longer propagates into CallFn args,
+  and a Const whose reg any CallFn reads never folds (a
+  callfn_arg pre-scan, the ext_used pattern). All four probe
+  shapes green (i64-over-static 11, i32 11, f64 1.5, i64
+  no-capture 42) and 091 full-output under the rebuilt mirror;
+  091 joined the differential floor; canary re-refreshed
+  8a01eae9… (the fold change perturbs emission wherever consts
+  folded into fn-value calls); native superdiff 115 pass with
+  only the two harness artifacts left. boot is structurally
+  immune (no IR; the C emitter types from the AST).
+- **DEFECT 81 WITHDRAWN — not a compiler defect; a methodology
+  trap + a documented design property.** The filing claimed
+  self-built binaries cannot cold-read files. Forensics: every
+  static surface is byte-identical (kernel, import type, call
+  args — even runtime arg dumps showed a perfect (8192, 19, 0)),
+  yet "open failed" (errno 44) — until the self-COMPILED binary
+  ran DIRECTLY under wasmtime and read the same file perfectly
+  (ok len=6). The failing runs all went through the fake-root
+  MIRROR's "run" verb — which is the SELF-INTERPRETER
+  (backends/wasm/run.rho), whose in-process host virtualizes a
+  per-run FILE TABLE with NO host-fs access BY DESIGN
+  ("deterministic, isolated (no host-fs escape)"; host_path_open
+  returns 44 for any unknown read path — the interpreter's errno,
+  not wasmtime's EINVAL). io_test passes the re-host because it
+  WRITES then reads; std/wasm_test's missing boot= line under the
+  mirror-run is the same virtual-fs law, NOT the Phase-N fuel cut
+  (that cut's rationale deserves a re-check). LESSONS: (1) the
+  fake-root differential must run SELF-BUILT BINARIES under
+  wasmtime (build verb), never the mirror's run verb, for any
+  file-touching program; (2) errno 44 under rho-self = the
+  virtual fs's "no such file", easily misread as a wasi EINVAL.
+  No code change; no floor row (a cold-read row would fail the
+  re-host leg BY DESIGN).
+- **DEFECT 80 FILED (self-only, the eq-memo abort lane):** a
+  super-diff of ALL 152 file-suite programs through the fake-root
+  mirror (before the floor variant joined: suites were 152 then)
+  found 115 passing, 1 methodology artifact (std.wasm — see the
+  defect 81 withdrawal below), and ONE REAL DIVERGENCE:
+  tests/lang/eq_memo_leak_test.rho — boot exits 0 (acc=0
+  self=50000), the self-built binary PANICS "out of memory"
+  (exit 101). Bisection: struct churn without struct-eq is green;
+  the EQUAL path (a==c) alone is green at 50000; the ABORT path
+  (a==b, differing) alone is the broken lane — green at 500/5000,
+  progressively slower from ~10000 (probe chains lengthening =
+  the fill-drift saturation the test's own header describes),
+  OOM by 50000. The run-stamp/grey-empty/abort-walk blocks in
+  self's kernel_eq.rho diff instruction-for-instruction against
+  boot's kernel_eq.c — the defect is a subtle emission or
+  accounting divergence (suspects: memo_grow's keep/recount, the
+  abort interval's stride, or the claim path's fill accounting);
+  repro ladder parked at /tmp/fakework/tests/lang/eqp*.rho (the
+  fake-root mirror protocol above). NOT on the differential floor
+  — never exercised cross-compiler until tonight's sweep. Boot's
+  emission is the oracle; root-cause follows the leg protocol.
+  Late-night refinement: self's eq engine (k.eq, memo find/grow/
+  grey, scratch, k.cmp.*) diffs BYTE-IDENTICAL against boot's on
+  the same program — the engine is not the defect. The divergence
+  is the ROUTING + call-site protocol: boot inlines flat-struct
+  `==` (zero k.eq calls in main), self routes EVERYTHING through
+  k.eq; and boot's nested-struct abort loop (engine path) completes
+  green at 50000 under raised fuel — so the engine, driven by
+  boot's call sites, is correct. Prime suspect: the cmp-step
+  registry / elem-table wiring self builds around k.eq — the
+  long-observed "shrunk registry (16 vs 162)" parity gap,
+  previously judged benign, is now load-bearing (a wrong step id
+  or table entry breaks the grey-empty walk's find() and reproduces
+  fill drift exactly).
+  ROOT-CAUSE (same evening, instrumented): the defect is NOT
+  self-only — it is a SHARED kernel bug in BOTH emitters' eq
+  engine, earlier only because of the routing gap. Instrumented
+  self mirror (per-run state trace): ES_MFILL climbs +1 per
+  aborted run (flat) / +2 (nested) and never comes back — the
+  abort walk empties NOTHING. Boot's engine, timed under wasmtime
+  on the nested abort loop: 50k = 1.08s, 100k = 4.11s, 500k >
+  120s — the SAME superlinear fill drift, crossing the pain
+  threshold 10x later; boot's flat-== inline fast path masks it
+  on plain programs entirely. Mechanism (first pass): the walk
+  interval starts at nested_base = saved_sp - sbase + EQ_ENT,
+  which skips exactly the run's FIRST pushed entry (the root pair
+  at [saved_sp, saved_sp+16) when saved_sp = the bottom - 16) —
+  an off-by-one-entry; and covered entries' find(stamp==run)
+  still misses (+2/run with 2 covered) — the deeper half needs
+  boot-side tracing post-make. Fix touches kernel_eq.c AND
+  kernel_eq.rho (the walk interval, likely the grey/claim
+  accounting) + canary refresh + an abort-loop pin.
+  **FIXED THE SAME NIGHT (both emitters).** Root cause was
+  neither the interval nor the claim accounting: the walk called
+  find(a, b) on EVERY slot, but the slots an abort leaves are
+  SENTINELS — {step 0, grey_entry_addr, 0} — whose (addr, 0) is
+  never a pair key, so find() missed 100% and every aborted run
+  leaked its greys (fill +1/abort; +2 nested). The walk now
+  branches on the slot's step word: a sentinel empties the entry
+  AT its +4 directly (stamp=0, fill--, guarded on stamp != 0);
+  plain slots keep the legacy find as a no-op safety net (their
+  pairs were never grey-marked — greying happens at pop). The
+  interval (+EQ_ENT) and the claim/grow accounting were CORRECT
+  all along. Verified on an instrumented self mirror (per-run
+  state trace: fill flat at 0 across 20 runs, was +1/run):
+  eqhoist 50k, eqnest 50k, and the original eq_memo_leak_test
+  all green and fast; eq/hash cycle panics intact (084/085);
+  full superdiff 116/117 (the 1 = the known std.wasm Phase-N
+  cut); battery green; canary refreshed bb91fa33… The nested
+  abort loop also drops from quadratic to linear in BOTH
+  compilers (boot's engine path: 100k 4.11s → fixed fast). Pin:
+  a new ring row (tools/ring.sh + tests/self/ring_eqabort.rho, a
+  500k nested-abort loop) runs NATIVE under wasmtime through
+  BOTH compilers, capped at 30s — the pre-fix kernel is
+  superlinear native (>120s at 500k; 50k 1.08s, 100k 4.11s) so
+  any regression of the abort walk fails the ring; the fixed
+  kernel finishes in 0.12s at 500k (measured, self-built native —
+  the memo stays tiny when fill does not drift; >1000x margin
+  under the cap). DETECTION SHAPE MATTERS: a flat-struct
+  row at 50k passes pre-fix NATIVE (the ~1.2MB drift fits
+  growable memory — only the interpreter's 2-page virtual heap
+  OOMed; the leak is real but needs scale or confinement to
+  bite). The file suites/floor cannot carry the row: the re-host
+  legs interpret the program (double interpretation — the same
+  reason 031 and std.wasm were cut in H2.1), which is also why
+  the defect hid until tonight's native fake-root sweep.
+  boot's kernel_eq.c carries the identical fix (syntax-clean;
+  full selftest/suite after the leg's make window opens).
+  Related parity note (open, benign): self routes EVERY struct
+  `==` through the k.eq engine; boot inlines flat-struct compares
+  (the emit_eq span-compare fast path). Same results, different
+  cost — self-built programs pay the engine on every flat ==.
+  Porting the fast path to self's lowering is a 0.1.x perf
+  follow-up, not a correctness item.
+  Known residue (bounded, documented): a table GROW during a
+  run that then aborts relocates the run's greys; the sentinels'
+  raw addresses then point into the ABANDONED old table (grow
+  never frees it — pre-existing), so those empties are no-ops
+  and the relocated greys stay unclaimable (≤ the run's grey
+  count, vs the old UNBOUNDED per-abort leak). The safe fix
+  (sentinels carrying pair keys + re-find on empty/black-mark)
+  taxes the settle hot path — revisit only if a grow-window
+  abort loop ever shows up in practice.
+
 ### 2026-10-05 (session 5, continued — DEFECT 79 FILED: chain reads
 ### mis-address; the const-string tail closed; the staged splits land)
 

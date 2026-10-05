@@ -390,6 +390,8 @@ static void misc_laws(void) {
         "  let v = [1, 2, 3];\n"
         "  let m = make([]i32, 4);\n"
         "  let n = make([]P, 4, P { a: 1 });\n"
+        "  let cnt: usize = 4;\n"
+        "  let mu = make([]i32, cnt);\n"
         "  let p = P { a: 1 };\n"
         "  let w = weak.from(p);\n"
         "  return;\n"
@@ -398,6 +400,14 @@ static void misc_laws(void) {
     expect_fail("make-nonzero",
         "struct P { a: u32 }\nfn main() { let m = make([]P, 4); return; }\n",
                 "needs a zero-safe element");
+    // the count lane is i32/usize only (self's law; the 2026-10-05
+    // parity gap — boot silently wrapped i64/u64 counts)
+    expect_fail("make-count-i64",
+        "fn main() { let n: i64 = 4; let m = make([]i32, n); return; }\n",
+                "the make count needs i32");
+    expect_fail("make-count-u64",
+        "fn main() { let n: u64 = 4; let m = make([]i32, n); return; }\n",
+                "the make count needs i32");
     expect_fail("q-channel",
         "fn f(o: Option[i32]) -> i32 { let x = o?; return x; }\nfn main() { return; }\n",
                 "same channel");

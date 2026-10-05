@@ -1,11 +1,16 @@
-// spec: spec §5 — slicing makes a fresh owning copy; open ends
+// spec: spec §5 — slicing makes a fresh owning copy; open ends;
+// empty ranges at both ends are legal (a fresh zero-len block)
 // exit: 0
 // out: cd abcd ef
+// out: e1  e2  0 0
 fn main() -> i32 {
   let s = "abcdef";
   let mid = s[2..4];
   let head = s[..4];
   let tail = s[4..];
   printf("{} {} {}\n", mid, head, tail);
+  let e1 = s[0..0];
+  let e2 = s[6..6];
+  printf("e1 {} e2 {} {} {}\n", e1, e2, len(e1), len(e2));
   return 0;
 }

@@ -1031,6 +1031,36 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k_ld(mut f, K_OFF_EQ, ES_SP);
   k(mut f, WOp.I32GtS, 0);
   k(mut f, WOp.BrIf, 1);
+  // defect 80: a SENTINEL slot (step 0) carries the grey entry's
+  // ADDRESS at +4 — empty it directly; a plain slot's pair was
+  // never grey-marked (greying happens at pop) — the legacy
+  // find() is the no-op safety net
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Eqz, 0);
+  k_v(mut f, WOp.If);
+  // sentinel: entry = load(slot+4); if stamp != 0: empty + fill--
+  k(mut f, WOp.LocalGet, 9);
+  k(mut f, WOp.I32Const, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalSet, 11);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 11);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64Store, 0);
+  k_sa(mut f, K_OFF_EQ, ES_MFILL);
+  k_ld(mut f, K_OFF_EQ, ES_MFILL);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_end(mut f);
+  k(mut f, WOp.Else, 0);
+  // plain slot: the legacy find path
   k(mut f, WOp.LocalGet, 9);
   k(mut f, WOp.I32Const, 4);
   k(mut f, WOp.I32Add, 0);
@@ -1054,6 +1084,7 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.I32Sub, 0);
   k(mut f, WOp.I32Store, 0);
   k_end(mut f);
+  k_end(mut f);
   k(mut f, WOp.LocalGet, 9);
   k(mut f, WOp.I32Const, EQ_ENT as u64);
   k(mut f, WOp.I32Add, 0);
@@ -1075,6 +1106,7 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32,
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 12);
 }
+
 
 // ---- hash: push / engine -------------------------------------------------------------------
 

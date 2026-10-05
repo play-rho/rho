@@ -30,3 +30,6 @@ tests/corpus/070_statics_test.rho
 tests/ir/eqengine.rho
 tests/ir/eqcycle.rho
 tests/ir/hashcycle.rho
+tests/lang/slice_fresh_copy_test.rho
+tests/corpus/091_compose_test.rho
+tests/lang/closure_lanes_test.rho

@@ -162,6 +162,12 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts,
     lanes: Vec[ValT] { buf: [], n: 0 },
     blocal: 0,
     pool: 0,
+    pool_of: Map[i32, string] {
+      keys: make([]Option[string], 8, Option.None),
+      vals: make([]Option[i32], 8, Option.None),
+      state: make([]u8, 8, 0),
+      count: 0,
+    },
     fnslots: new_fnslots(),
     nres_of: new_iidx(),
     planes_of: Map[Vec[ValT], string] {

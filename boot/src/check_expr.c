@@ -1016,7 +1016,18 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             diag_err(e->span, "make takes a slice element type");
             return sem_set(e, ty_err())->ty;
         }
-        ck_expr(c, e->u.make.count, ty_new(TY_USIZE));
+        {
+            Ty *ct = ck_expr(c, e->u.make.count, ty_new(TY_USIZE));
+            // the count lane is i32/usize (self's law; no implicit
+            // conversions — boot silently wrapping an i64/u64 count
+            // to i32 was the parity gap filed 2026-10-05)
+            if (!ty_is_err(ct) && ct->kind != TY_I32
+                && ct->kind != TY_USIZE) {
+                diag_err(e->u.make.count->span,
+                         "the make count needs i32, got '%s'",
+                         ty_fmt(ct));
+            }
+        }
         if (e->u.make.fill) {
             Ty *ft = ck_expr(c, e->u.make.fill, el);
             if (!ty_eq(ft, el)) {

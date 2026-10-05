@@ -364,13 +364,13 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
       return IrOp.GSet(key, subst_val(v, sub));
     },
     IrOp.CallFn(pair, args, nret) => {
-      let mut out = Vec[Val] { buf: [], n: 0 };
-      let mut i = 0;
-      while i < args.len() {
-        out.push(subst_val(args.get(i).get(), sub));
-        i = i + 1;
-      }
-      return IrOp.CallFn(subst_val(pair, sub), out, nret);
+      // args stay UNsubstituted: the lowering parks every arg in
+      // a typed reg because IrTy carries no fn signature — an
+      // immediate here loses its param lane width, and
+      // call_indirect demands the exact table-entry type (defect
+      // 82: an i64 immediate became an i32 lane and trapped; an
+      // f64 one made the fn type-invalid)
+      return IrOp.CallFn(subst_val(pair, sub), args, nret);
     },
     IrOp.Load(t, a, off) => {
       return IrOp.Load(t, subst_val(a, sub), off);
@@ -484,6 +484,11 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
                                  n: nf.next_reg as i32 };
   let mut ext_used = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false),
                                  n: nf.next_reg as i32 };
+  // regs read as CallFn ARGUMENTS (defect 82): the emission types
+  // those lanes off the register (IrTy carries no fn signature),
+  // so their Const materializations must never fold into uses
+  let mut callfn_arg = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false),
+                                   n: nf.next_reg as i32 };
   {
     let mut bi0 = 0;
     while bi0 < nf.blocks.len() {
@@ -491,6 +496,21 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
       let mut ii0 = 0;
       while ii0 < b0.insts.len() {
         def_block.set(b0.insts.get(ii0).get().dst as i32, bi0);
+        match b0.insts.get(ii0).get().op {
+          IrOp.CallFn(_, args, _) => {
+            let mut ai0 = 0;
+            while ai0 < args.len() {
+              match args.get(ai0).get() {
+                Val.Reg(ar) => {
+                  callfn_arg.set(ar as i32, true);
+                },
+                _ => {},
+              }
+              ai0 = ai0 + 1;
+            }
+          },
+          _ => {},
+        }
         ii0 = ii0 + 1;
       }
       bi0 = bi0 + 1;
@@ -551,7 +571,8 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
             Val.StrV(_) => { false },
             _ => { true },
           };
-          if foldable && !ext_used.get(ins.dst as i32).get() {
+          if foldable && !ext_used.get(ins.dst as i32).get()
+             && !callfn_arg.get(ins.dst as i32).get() {
             sub.set(ins.dst as i32, Option.Some(v));
             ii = ii + 1;
             continue;
