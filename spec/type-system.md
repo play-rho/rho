@@ -556,3 +556,47 @@ There is no variant scope to fall back on (`use` imports types and
 items, not variants, `module-system.md` §2), so a bare constructor
 in a position with no determining consumer type is a compile error
 (annotate the consumer, or use the path form).
+
+## 19. The unsafe window and the intrinsics (0.2.x additive, W.R11)
+
+`unsafe { … }` is a **contextual keyword** block (`unsafe` remains a
+legal identifier everywhere else; only `unsafe {` at statement
+position opens a window) whose only semantic is the gate: inside it,
+the reserved `intrinsics.` namespace resolves. Nothing else about
+checking changes — the window is lexical (a closure inside it keeps
+the gate), its exit-ness is its body's, and the zero-UB promise of
+§1.2 covers exactly the safe subset: **inside unsafe, UB is the
+programmer's.**
+
+`ptr[T]` is a builtin type — a raw linear-memory address with a
+phantom element type. It is born only from the intrinsics (so
+"constructible only inside unsafe" holds by construction), it is
+never comparable (addresses are unobservable, §1.5), never
+printable, never hashable, and a struct slot of ptr type disables
+the slotwise Eq/Hash defaults like `fn` and slices do. It passes,
+returns, and stores like a scalar (an i32 lane).
+
+The intrinsic table is closed and target-split (`intrinsics.core`
+is the portable memory mechanism; `intrinsics.wasm` names wasm
+facts — the split exists so "grow the linear memory" never becomes
+a portable primitive):
+
+| entry | shape | law |
+| --- | --- | --- |
+| `core.alloc(n)` | `(i32) -> ptr[u8]` | a fresh zeroed raw block |
+| `core.free(p)` | `(ptr[T]) -> unit` | releases the block `p` was born from |
+| `core.realloc(p, old, new)` | `(ptr[T], i32, i32) -> ptr[u8]` | grow/move; `min(old, new)` bytes survive |
+| `core.memcpy(d, s, n)` / `memmove` | `(ptr, ptr, i32) -> unit` | byte copy; memmove is overlap-safe |
+| `core.memset(d, byte, n)` | `(ptr, i32) -> unit` | byte fill |
+| `core.size_of(v)` / `align_of(v)` | `(T) -> i32` | the layout constants of `v`'s type (the operand still evaluates) |
+| `core.load(p)` / `store(p, v)` | `(ptr[T]) -> T` / `(ptr[T], T) -> unit` | typed scalar access; the element must be a scalar |
+| `core.ptr_add(p, n)` | `(ptr[T], i32) -> ptr[T]` | byte offset |
+| `core.reinterpret(p)` | `(ptr[A]) -> ptr[B]` | B from the consumer's annotation — inference cannot pick it |
+| `wasm.memory_size()` | `() -> i32` | pages |
+| `wasm.memory_grow(d)` | `(i32) -> i32` | pages before, −1 on refusal |
+| `wasm.table_size()` | — | deferred: the table is kernel-internal; a later 0.2.x cut carries it |
+
+The kernel's `k.memcpy`/`k.memmove`/`k.memset`/`k.realloc` are the
+mechanism's audited growth (spec.md §9): raw bytes over the linear
+memory, outside the object world — a raw block carries no header
+discipline the compiler will defend.

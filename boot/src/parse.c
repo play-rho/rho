@@ -138,6 +138,16 @@ Ty *parse_type(P *p) {
         p_expect(p, T_RBRACK, "']' in weak type");
         return ty_weak(elem);
     }
+    if (k == T_IDENT && sym_eq((p->toks + p->pos)->ident, intern("ptr"))
+        && p->toks[p->pos + 1].kind == T_LBRACK) {
+        // W.R11: ptr[T] — contextual (only an IDENT followed by '['
+        // in type position); `ptr` stays a legal name elsewhere
+        p->pos += 2;
+        Ty *elem = parse_type(p);
+        if (!elem) return NULL;
+        p_expect(p, T_RBRACK, "']' in ptr type");
+        return ty_ptr(elem);
+    }
     if (k == T_FN) {
         p->pos++;
         p_expect(p, T_LP, "'(' in fn type");
@@ -764,6 +774,17 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
                 p->no_struct_lit = save;
             }
             n->u.loop_.body = parse_block(p);
+            p_stamp_end(p, n);
+            return n;
+        }
+        // W.R11: unsafe { ... } — contextual (IDENT 'unsafe' then
+        // '{' at statement position; `unsafe` stays a legal name)
+        if (p_kind(p) == T_IDENT
+            && sym_eq((p->toks + p->pos)->ident, intern("unsafe"))
+            && p->toks[p->pos + 1].kind == T_LBRACE) {
+            p->pos++;
+            Node *n = p_new(p, ND_UNSAFE);
+            n->u.expr1 = parse_block(p);
             p_stamp_end(p, n);
             return n;
         }

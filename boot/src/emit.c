@@ -658,8 +658,151 @@ static void emit_impl_method_call2(Em *em, Node *n, Node *fn, bool swap) {
     e(em, OP_CALL, (u32)(uintptr_t)idx);
 }
 
+// ---- W.R11: the intrinsics table --------------------------------------------------------
+//
+// Fixed instruction sequences; the SELF side mirrors them byte for
+// byte (the differential floor judges). size_of/align_of still
+// evaluate their operand (side effects are real) and drop it.
+
+static u32 ty_align_bytes(Ty *t) {
+    switch (t->kind) {
+    case TY_U8: case TY_BOOL: return 1;
+    case TY_I8: return 1;
+    case TY_I16: case TY_U16: return 2;
+    case TY_I64: case TY_U64: case TY_F64: return 8;
+    default: return 4;   // i32-class, pairs, ptr
+    }
+}
+
+static u32 ty_size_bytes(Em *em, Ty *t);
+
+static u32 struct_size_bytes(Em *em, Ty *t) {
+    TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
+    if (!ts || ts->decl->kind != ND_STRUCT) return 8;
+    Layout *L = layout_of(em, ts->decl, NULL, t);
+    return L ? L->size : 8;
+}
+
+static u32 ty_size_bytes(Em *em, Ty *t) {
+    if (!t) return 4;
+    switch (t->kind) {
+    case TY_U8: case TY_BOOL: case TY_I8: return 1;
+    case TY_I16: case TY_U16: return 2;
+    case TY_I64: case TY_U64: case TY_F64: return 8;
+    case TY_STRING: case TY_SLICE: return 8;   // the (ptr, len) pair
+    case TY_PTR: return 4;
+    case TY_APP: return struct_size_bytes(em, t);
+    default: return 4;
+    }
+}
+
+static Node *emit_intr_arg(Node *n, usize i) {
+    return n->kind == ND_CALL ? n->u.call.args[i] : n->u.method.args[i];
+}
+
+static void emit_intrinsic(Em *em, Node *n, int id) {
+    Node **args = n->kind == ND_CALL ? n->u.call.args : n->u.method.args;
+    usize na = ALEN(args);
+    (void)na;
+    Ty *a0 = na > 0 ? sem_of(emit_intr_arg(n, 0))->ty : NULL;
+    Ty *el = a0 && a0->kind == TY_PTR ? a0->u.elem : NULL;
+    switch (id) {
+    case INTR_ALLOC:
+        emit_expr(em, emit_intr_arg(n, 0));
+        e(em, OP_CALL, k_ids.alloc);
+        e(em, OP_I32_CONST, 16);
+        e(em, OP_I32_ADD, 0);
+        return;
+    case INTR_FREE:
+        emit_expr(em, emit_intr_arg(n, 0));
+        e(em, OP_I32_CONST, 16);
+        e(em, OP_I32_SUB, 0);
+        e(em, OP_CALL, k_ids.release);
+        return;
+    case INTR_REALLOC:
+        emit_expr(em, emit_intr_arg(n, 0));
+        e(em, OP_I32_CONST, 16);
+        e(em, OP_I32_SUB, 0);
+        emit_expr(em, emit_intr_arg(n, 1));
+        emit_expr(em, emit_intr_arg(n, 2));
+        e(em, OP_CALL, k_ids.realloc);
+        e(em, OP_I32_CONST, 16);
+        e(em, OP_I32_ADD, 0);
+        return;
+    case INTR_MEMCPY:
+    case INTR_MEMMOVE:
+        emit_expr(em, emit_intr_arg(n, 0));
+        emit_expr(em, emit_intr_arg(n, 1));
+        emit_expr(em, emit_intr_arg(n, 2));
+        e(em, OP_CALL, id == INTR_MEMCPY ? k_ids.memcpy : k_ids.memmove);
+        return;
+    case INTR_MEMSET:
+        emit_expr(em, emit_intr_arg(n, 0));
+        emit_expr(em, emit_intr_arg(n, 1));
+        emit_expr(em, emit_intr_arg(n, 2));
+        e(em, OP_CALL, k_ids.memset);
+        return;
+    case INTR_SIZE_OF:
+        emit_expr(em, emit_intr_arg(n, 0));
+        e(em, OP_DROP, 0);
+        e(em, OP_I32_CONST, ty_size_bytes(em, a0));
+        return;
+    case INTR_ALIGN_OF:
+        emit_expr(em, emit_intr_arg(n, 0));
+        e(em, OP_DROP, 0);
+        e(em, OP_I32_CONST, ty_align_bytes(a0));
+        return;
+    case INTR_LOAD:
+        emit_expr(em, emit_intr_arg(n, 0));
+        switch (el ? el->kind : TY_I32) {
+        case TY_U8: case TY_BOOL: e(em, OP_I32_LOAD8_U, 0); return;
+        case TY_I8: e(em, OP_I32_LOAD8_S, 0); return;
+        case TY_U16: e(em, OP_I32_LOAD16_U, 0); return;
+        case TY_I16: e(em, OP_I32_LOAD16_S, 0); return;
+        case TY_I64: case TY_U64: e(em, OP_I64_LOAD, 0); return;
+        case TY_F32: e(em, OP_F32_LOAD, 0); return;
+        case TY_F64: e(em, OP_F64_LOAD, 0); return;
+        default: e(em, OP_I32_LOAD, 0); return;
+        }
+    case INTR_STORE: {
+        emit_expr(em, emit_intr_arg(n, 0));
+        emit_expr(em, emit_intr_arg(n, 1));
+        switch (el ? el->kind : TY_I32) {
+        case TY_U8: case TY_BOOL: case TY_I8: e(em, OP_I32_STORE8, 0); return;
+        case TY_U16: case TY_I16: e(em, OP_I32_STORE16, 0); return;
+        case TY_I64: case TY_U64: e(em, OP_I64_STORE, 0); return;
+        case TY_F32: e(em, OP_F32_STORE, 0); return;
+        case TY_F64: e(em, OP_F64_STORE, 0); return;
+        default: e(em, OP_I32_STORE, 0); return;
+        }
+    }
+    case INTR_PTR_ADD:
+        emit_expr(em, emit_intr_arg(n, 0));
+        emit_expr(em, emit_intr_arg(n, 1));
+        e(em, OP_I32_ADD, 0);
+        return;
+    case INTR_REINTERPRET:
+        emit_expr(em, emit_intr_arg(n, 0));
+        return;
+    case INTR_MEM_SIZE:
+        e(em, OP_MEMORY_SIZE, 0);
+        return;
+    case INTR_MEM_GROW:
+        emit_expr(em, emit_intr_arg(n, 0));
+        e(em, OP_MEMORY_GROW, 0);
+        return;
+    default:
+        diag_err(n->span, "emit: unhandled intrinsic %d", id);
+        return;
+    }
+}
+
 static void emit_call(Em *em, Node *n) {
     Sem *s = sem_of(n);
+    if (s && s->intrinsic) {
+        emit_intrinsic(em, n, s->intrinsic);
+        return;
+    }
     if (s && s->fn_value_call) {
         emit_fn_value_call(em, n);
         return;

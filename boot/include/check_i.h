@@ -26,6 +26,8 @@ typedef struct Sem {
     Node *field;        // resolved field declaration (field access)
     Node *konst;        // a const/static declaration (module item)
     VariantDef *variant;// resolved enum variant (patterns, ctors)
+    int intrinsic;      // W.R11: the resolved intrinsics.* call id
+                        // (0 = not an intrinsic; the emitter reads it)
     Node *enum_decl;    // the owning enum of a resolved variant
     bool local;         // resolved to a local binding
     bool builtin_len;   // the len() builtin (a buffer operand)
@@ -112,8 +114,21 @@ struct Ck {
     Ty **slice_elem_list;    // the same in first-use order (walker ids
                              // are deterministic)
     bool in_decl_self;       // inside a trait member / impl method (Self legal)
+    bool in_unsafe;          // W.R11: inside an unsafe { } block — the
+                             // only place intrinsics.* resolve
     bool ok;
     // --set overrides ride B5.1
+};
+
+// W.R11: the intrinsic table ids (checker resolves, emitter emits;
+// the ids are the contract between them and across compilers)
+enum {
+    INTR_NONE = 0,
+    INTR_ALLOC, INTR_FREE, INTR_REALLOC,
+    INTR_MEMCPY, INTR_MEMMOVE, INTR_MEMSET,
+    INTR_SIZE_OF, INTR_ALIGN_OF,
+    INTR_LOAD, INTR_STORE, INTR_PTR_ADD, INTR_REINTERPRET,
+    INTR_MEM_SIZE, INTR_MEM_GROW, INTR_TABLE_SIZE,
 };
 
 struct Local {

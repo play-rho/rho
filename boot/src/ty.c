@@ -11,6 +11,7 @@ Ty *ty_new(TyKind kind) {
 
 Ty *ty_slice(Ty *elem) { Ty *t = ty_new(TY_SLICE); t->u.elem = elem; return t; }
 Ty *ty_weak(Ty *elem)  { Ty *t = ty_new(TY_WEAK);  t->u.elem = elem; return t; }
+Ty *ty_ptr(Ty *elem)   { Ty *t = ty_new(TY_PTR);   t->u.elem = elem; return t; }
 Ty *ty_var(Sym name)   { Ty *t = ty_new(TY_VAR);   t->u.var = name; return t; }
 
 Ty *ty_fn(Ty **params, Ty *ret) {
@@ -65,6 +66,7 @@ bool ty_eq(Ty *a, Ty *b) {
     switch (a->kind) {
     case TY_SLICE:
     case TY_WEAK:
+    case TY_PTR:
         return ty_eq(a->u.elem, b->u.elem);
     case TY_FN: {
         usize na = ALEN(a->u.fn.params), nb = ALEN(b->u.fn.params);
@@ -129,6 +131,8 @@ const char *ty_fmt(Ty *t) {
         return arena_sprintf(g_ar, "[]%s", ty_fmt(t->u.elem));
     case TY_WEAK:
         return arena_sprintf(g_ar, "weak[%s]", ty_fmt(t->u.elem));
+    case TY_PTR:
+        return arena_sprintf(g_ar, "ptr[%s]", ty_fmt(t->u.elem));
     case TY_FN:
         if (t->u.fn.ret->kind == TY_UNIT)
             return arena_sprintf(g_ar, "fn(%s)", ty_join(t->u.fn.params));

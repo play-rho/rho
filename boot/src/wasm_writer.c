@@ -92,6 +92,7 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_GLOBAL_GET: return 0x23;
     case OP_GLOBAL_SET: return 0x24;
     case OP_I32_LOAD8_U: return 0x2D;
+    case OP_I32_LOAD8_S: return 0x2C;
     case OP_I32_LOAD16_S: return 0x2E;
     case OP_I32_LOAD16_U: return 0x2F;
     case OP_I32_LOAD: return 0x28;
@@ -240,7 +241,7 @@ static void write_instr(WBuf *b, WInstr *in) {
     case OP_GLOBAL_GET: case OP_GLOBAL_SET:
         wbuf_leb(b, in->imm);
         break;
-    case OP_I32_LOAD8_U: case OP_I32_LOAD: case OP_I64_LOAD:
+    case OP_I32_LOAD8_U: case OP_I32_LOAD8_S: case OP_I32_LOAD: case OP_I64_LOAD:
     case OP_F32_LOAD: case OP_F64_LOAD:
     case OP_I32_STORE8: case OP_I32_STORE: case OP_I64_STORE:
     case OP_F32_STORE: case OP_F64_STORE:
@@ -546,6 +547,7 @@ static const char *wat_op(WOp op) {
     case OP_F32_CONST: return "f32.const";
     case OP_F64_CONST: return "f64.const";
     case OP_I32_LOAD8_U: return "i32.load8_u";
+    case OP_I32_LOAD8_S: return "i32.load8_s";
     case OP_I32_LOAD16_S: return "i32.load16_s";
     case OP_I32_LOAD16_U: return "i32.load16_u";
     case OP_I32_STORE16: return "i32.store16";

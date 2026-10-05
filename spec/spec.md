@@ -121,6 +121,11 @@ lives in a frame slot or a heap block is unobservable — §8.
 - **defer** runs on every scope exit path **except panic**.
 - `Result[T, E]` / `Option[T]` + `?` are the only error channel. `?`
   propagates; `match` consumes.
+- **The unsafe window (0.2.x additive, W.R11, type-system §19)**:
+  `unsafe { … }` opens the `intrinsics.` namespace and nothing else;
+  inside it **UB is the programmer's**. The zero-UB promise of §1.2
+  covers the whole safe subset — programs that never open the
+  window — and is unchanged by its existence.
 - **Advisories (0.2.x additive, W.D7)**: the compiler may emit
   `warning:` lines for programs that compile — rendered like a
   diagnostic but never counted, never an exit code, and never part
@@ -287,6 +292,10 @@ The prelude holds **exactly the mechanism-required kernel**:
   no runtime type descriptors, the walker table is the only type
   channel),
 - allocator + rc/weak glue,
+- the raw-memory mechanism (W.R11, audited growth): k.memcpy /
+  k.memmove / k.memset / k.realloc — byte loops over the linear
+  memory serving `intrinsics.core` (type-system §19); raw blocks
+  live outside the object world by design,
 - string primitives (concat, content equality),
 - raw per-target syscall tails (fd_write/proc_exit; file io and args
   grow with std.io / the CLI, per the kernel-grows-only-with-a-

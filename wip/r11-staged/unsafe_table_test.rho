@@ -1,0 +1,9 @@
+// spec: type-system §19 (W.R11) — the table's arity and names are
+// fixed; unknown entries and wrong arities refuse.
+// expect: unknown intrinsic 'intrinsics.core.nope'
+fn main() -> i32 {
+  unsafe {
+    let p = intrinsics.core.nope(1);
+    return 0;
+  }
+}

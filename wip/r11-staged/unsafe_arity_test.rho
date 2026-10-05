@@ -1,0 +1,8 @@
+// spec: type-system §19 (W.R11)
+// expect: intrinsics.core.alloc takes 1 arg
+fn main() -> i32 {
+  unsafe {
+    let p = intrinsics.core.alloc(1, 2);
+    return 0;
+  }
+}

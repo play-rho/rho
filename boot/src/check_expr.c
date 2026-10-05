@@ -69,7 +69,7 @@ static void record_cmp_refs(Ck *c, Ty *t) {
 
 static bool slot_disables_default(Ty *t) {
     if (!t) return true;
-    if (t->kind == TY_SLICE || t->kind == TY_FN) return true;
+    if (t->kind == TY_SLICE || t->kind == TY_FN || t->kind == TY_PTR) return true;
     if (t->kind == TY_APP) {
         const char *n = sym_str(t->u.app.name);
         if (strcmp(n, "Result") == 0) return true;
@@ -192,6 +192,12 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
         return false;
     case TY_FN:
         diag_err(at->span, "fn types are never comparable");
+        return false;
+    case TY_PTR:
+        // W.R11: addresses are unobservable (spec §1.5); a raw ptr
+        // compares to nothing — not even to itself
+        diag_err(at->span, "ptr types are never comparable (addresses "
+                 "are unobservable)");
         return false;
     case TY_WEAK:
         diag_err(at->span, "weak views are never comparable; compare get()");
@@ -430,6 +436,9 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
         return false;
     case TY_FN:
         diag_err(at->span, "fn values are never printable");
+        return false;
+    case TY_PTR:
+        diag_err(at->span, "ptr values are never printable");
         return false;
     case TY_WEAK:
         diag_err(at->span, "weak views are never printable");

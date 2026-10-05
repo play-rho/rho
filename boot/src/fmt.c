@@ -246,6 +246,11 @@ static void f_ty(F *f, Ty *t) {
         f_ty(f, t->u.elem);
         f_str(f, "]");
         return;
+    case TY_PTR:
+        f_str(f, "ptr[");
+        f_ty(f, t->u.elem);
+        f_str(f, "]");
+        return;
     case TY_VAR:
         f_str(f, sym_str(t->u.var));
         return;
@@ -906,6 +911,17 @@ static void f_stmt(F *f, Node *n, int depth) {
         f_on_line(f, span_line(f, n->span));
         f_str(f, "\n");
         f_block(f, n->u.for_.body, depth);
+        f_indent(f, depth);
+        f_str(f, "}");
+        return;
+    }
+    case ND_UNSAFE: {
+        // W.R11: the window prints like the block it carries — the
+        // braces own their lines (W.R14's law)
+        f_str(f, "unsafe {");
+        f_on_line(f, span_line(f, n->span));
+        f_str(f, "\n");
+        f_block(f, n->u.expr1, depth);
         f_indent(f, depth);
         f_str(f, "}");
         return;

@@ -27,6 +27,8 @@ typedef struct {
     u32 eq_step_type, hash_step_type;
     // std.io imports (S1.1)
     u32 fd_read, path_open, fd_close;
+    // W.R11: the raw-memory fns (realloc composes over memcpy)
+    u32 memcpy, memmove, memset;
 } KCtx;
 
 typedef struct {

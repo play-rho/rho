@@ -892,6 +892,11 @@ static void kernel_exact_set(void) {
         "k.io_open",
         "k.io_close",
         "k.io_write",
+        // W.R11: the unsafe memory mechanism (§9's audited growth)
+        "k.memcpy",
+        "k.memmove",
+        "k.memset",
+        "k.realloc",
         "k.eq_scratch",
         "k.eq_memo_find",
         "k.eq_memo_grow",

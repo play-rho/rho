@@ -735,6 +735,114 @@ static void build_buf_alloc(KFn *f, KCtx ctx) {
 }
 
 // k_buf_fill(dst_data, dst_off, src_data, n): n bytes src -> dst+off.
+// ---- W.R11: the raw-memory mechanism ---------------------------------------------------
+//
+// k_memcpy(dst, src, n) / k_memmove(dst, src, n) / k_memset(dst, byte, n):
+// byte loops over the linear memory (n is a byte count; the
+// unsafe window hands out payload addresses). memmove walks
+// backward when dst > src so overlapping ranges copy intact.
+
+static void build_memops(KFn *f, int op) {
+    // op: 0 memcpy, 1 memmove, 2 memset
+    f->nparams = 3;
+    for (int i = 0; i < 3; i++) f->params[i] = VT_I32;
+    f->nresults = 0;
+    f->n = 0;
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;   // local3: i
+    f->locals[1] = VT_I32;   // local4: unused (kept for shape parity)
+
+    if (op == 1) {
+        // memmove: overlap-safe — backward walk when dst > src,
+        // forward otherwise; each direction is its own loop
+        k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_GT_U, 0);
+        k_v(f, OP_IF);
+        // backward: i = n-1; while i >= 0 { copy; i-- }
+        k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+        k(f, OP_LOCAL_SET, 3);
+        k_v(f, OP_LOOP);
+        k(f, OP_LOCAL_GET, 3); k(f, OP_I32_CONST, 0); k(f, OP_I32_GE_S, 0);
+        k_v(f, OP_IF);
+        k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+        k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+        k(f, OP_I32_LOAD8_U, 0);
+        k(f, OP_I32_STORE8, 0);
+        k(f, OP_LOCAL_GET, 3); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+        k(f, OP_LOCAL_SET, 3);
+        k(f, OP_BR, 1);
+        k(f, OP_END, 0);
+        k(f, OP_END, 0);
+        k_v(f, OP_ELSE);
+        // forward: i = 0; while i < n { copy; i++ }
+        k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 3);
+        k_v(f, OP_LOOP);
+        k(f, OP_LOCAL_GET, 3); k(f, OP_LOCAL_GET, 2); k(f, OP_I32_LT_S, 0);
+        k_v(f, OP_IF);
+        k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+        k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+        k(f, OP_I32_LOAD8_U, 0);
+        k(f, OP_I32_STORE8, 0);
+        k(f, OP_LOCAL_GET, 3); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+        k(f, OP_LOCAL_SET, 3);
+        k(f, OP_BR, 1);
+        k(f, OP_END, 0);
+        k(f, OP_END, 0);
+        k(f, OP_END, 0);
+        return;
+    }
+    // forward byte loop (memcpy / memset / memmove-forward)
+    k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 3);
+    k_v(f, OP_LOOP);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_LOCAL_GET, 2); k(f, OP_I32_LT_S, 0);
+    k_v(f, OP_IF);
+    if (op == 2) {
+        k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+        k(f, OP_LOCAL_GET, 1);
+        k(f, OP_I32_STORE8, 0);
+    } else {
+        k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+        k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_ADD, 0);
+        k(f, OP_I32_LOAD8_U, 0);
+        k(f, OP_I32_STORE8, 0);
+    }
+    k(f, OP_LOCAL_GET, 3); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 3);
+    k(f, OP_BR, 1);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+}
+
+// k_realloc(pb, old, new) -> pb': header-level compose — fresh
+// alloc, byte copy of min(old, new), release of the old base.
+static void build_realloc(KFn *f, KCtx ctx) {
+    f->nparams = 3;
+    for (int i = 0; i < 3; i++) f->params[i] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;   // local3: q (new base)
+    f->locals[1] = VT_I32;   // local4: n = min(old, new)
+    // q = alloc(new)
+    k(f, OP_LOCAL_GET, 2); k(f, OP_CALL, ctx.alloc);
+    k(f, OP_LOCAL_SET, 3);
+    // n = min(old, new)
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_GET, 2); k(f, OP_I32_LT_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_LOCAL_SET, 4);
+    k_v(f, OP_ELSE);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_SET, 4);
+    k(f, OP_END, 0);
+    // memcpy(q+16, pb+16, n)
+    k(f, OP_LOCAL_GET, 3); k(f, OP_I32_CONST, 16); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 16); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 4);
+    k(f, OP_CALL, ctx.memcpy);
+    // release(pb); return q
+    k(f, OP_LOCAL_GET, 0); k(f, OP_CALL, ctx.release);
+    k(f, OP_LOCAL_GET, 3);
+}
+
 static void build_buf_fill(KFn *f) {
     f->nparams = 4;
     for (int i = 0; i < 4; i++) f->params[i] = VT_I32;
@@ -1396,6 +1504,24 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
         k(&g, OP_I32_CONST, 1840); k(&g, OP_I32_LOAD, 0);
         k_ids.io_write = k_emit(m, &g, "k.io_write");
     }
+
+    // W.R11: the raw-memory mechanism — memcpy first (realloc
+    // composes over it); the ids fill the ctx BEFORE realloc
+    memset(&f, 0, sizeof f);
+    build_memops(&f, 0);
+    ctx.memcpy = k_emit(m, &f, "k.memcpy");
+    memset(&f, 0, sizeof f);
+    build_memops(&f, 1);
+    ctx.memmove = k_emit(m, &f, "k.memmove");
+    memset(&f, 0, sizeof f);
+    build_memops(&f, 2);
+    ctx.memset = k_emit(m, &f, "k.memset");
+    memset(&f, 0, sizeof f);
+    build_realloc(&f, ctx);
+    k_ids.memcpy = ctx.memcpy;
+    k_ids.memmove = ctx.memmove;
+    k_ids.memset = ctx.memset;
+    k_ids.realloc = k_emit(m, &f, "k.realloc");
 
     // the comparison engines (B7.5): eq/hash with their step
     // dispatch types; k_ids.eq/eq_push/eq_fail/hash/h_* fill there

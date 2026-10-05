@@ -273,6 +273,11 @@ static void dump_node(Out *o, Node *n, int d) {
         dump_node(o, n->u.test_.body, d + 1);
         break;
     // statements & expressions
+    case ND_UNSAFE: {
+        o_str(o, "unsafe\n");
+        dump_node(o, n->u.expr1, d + 1);
+        break;
+    }
     case ND_BLOCK: {
         o_str(o, "block\n");
         for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
@@ -549,6 +554,9 @@ static void types_fn_body(Out *o, Node *fn, int d) {
 static void types_stmts(Out *o, Node *n, int d) {
     if (!n) return;
     switch (n->kind) {
+    case ND_UNSAFE:
+        types_stmts(o, n->u.expr1, d);
+        break;
     case ND_BLOCK:
         for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
             types_stmts(o, n->u.block.stmts[i], d);

@@ -131,13 +131,15 @@ typedef enum {
     TY_U8, TY_U16, TY_U32, TY_U64, TY_USIZE,
     TY_F32, TY_F64,
     TY_SLICE, TY_WEAK, TY_FN, TY_APP, TY_VAR, TY_SELF,
+    TY_PTR,   // W.R11: ptr[T] — a raw linear-memory address, born
+              // only from intrinsics inside unsafe; never Eq/Show
 } TyKind;
 
 typedef struct Ty Ty;
 struct Ty {
     TyKind kind;
     union {
-        Ty *elem;                                // TY_SLICE, TY_WEAK
+        Ty *elem;                                // TY_SLICE, TY_WEAK, TY_PTR
         struct { Ty **params; Ty *ret; } fn;     // TY_FN
         struct { Sym name; Ty **args; Node *decl; } app;  // TY_APP — decl: the resolved decl (annotation stamps it; ty_eq ignores it)
         Sym var;                                 // TY_VAR
@@ -147,6 +149,7 @@ struct Ty {
 Ty *ty_new(TyKind kind);                  // arena'd, zeroed payload
 Ty *ty_slice(Ty *elem);
 Ty *ty_weak(Ty *elem);
+Ty *ty_ptr(Ty *elem);                     // W.R11: ptr[T]
 Ty *ty_fn(Ty **params, Ty *ret);
 Ty *ty_app(Sym name, Ty **args);          // args NULL for non-generic
 Ty *ty_var(Sym name);

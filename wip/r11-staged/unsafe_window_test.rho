@@ -1,0 +1,8 @@
+// spec: type-system §19 (W.R11) — the intrinsics gate and the ptr
+// laws refuse by name: outside unsafe, unknown entries, ptr
+// equality, ptr printing, non-scalar loads.
+// expect: intrinsics are the unsafe window
+fn main() -> i32 {
+  let p = intrinsics.core.alloc(8);
+  return 0;
+}

@@ -427,9 +427,213 @@ static Ty *ck_bound_method(Ck *c, Node *e, Ty *rt, GParam *gps) {
     return NULL;
 }
 
-Ty *ck_call(Ck *c, Node *e, Ty *want) {
-    (void)want;
+
+// W.R11: the intrinsic table. Signatures are fixed; the ids ride
+// the Sem to the emitter. `reinterpret` takes its target from the
+// consumer's want (annotation) — inference alone cannot pick it.
+static const char *intr_seg(Sym s) { return sym_str(s); }
+
+// the ns/name of an intrinsics call, whichever parse shape it took
+static Node *intr_arg(Node *e, usize i) {
+    return e->kind == ND_CALL ? e->u.call.args[i] : e->u.method.args[i];
+}
+
+static bool ck_intr_parts(Node *e, const char **ns, const char **nm) {
+    if (e->kind == ND_METHOD
+        && e->u.method.recv->kind == ND_FIELD
+        && e->u.method.recv->u.field.recv->kind == ND_PATH
+        && ALEN(e->u.method.recv->u.field.recv->u.path.segs) == 1
+        && sym_eq(e->u.method.recv->u.field.recv->u.path.segs[0],
+                  intern("intrinsics"))) {
+        *ns = intr_seg(e->u.method.recv->u.field.name);
+        *nm = intr_seg(e->u.method.name);
+        return true;
+    }
+    if (e->kind == ND_METHOD && e->u.method.recv->kind == ND_PATH
+        && ALEN(e->u.method.recv->u.path.segs) == 2
+        && sym_eq(e->u.method.recv->u.path.segs[0], intern("intrinsics"))) {
+        *ns = intr_seg(e->u.method.recv->u.path.segs[1]);
+        *nm = intr_seg(e->u.method.name);
+        return true;
+    }
+    if (e->kind == ND_CALL && e->u.call.callee->kind == ND_PATH
+        && ALEN(e->u.call.callee->u.path.segs) == 3
+        && sym_eq(e->u.call.callee->u.path.segs[0], intern("intrinsics"))) {
+        *ns = intr_seg(e->u.call.callee->u.path.segs[1]);
+        *nm = intr_seg(e->u.call.callee->u.path.segs[2]);
+        return true;
+    }
+    return false;
+}
+
+static bool ck_is_intrinsic_call(Node *e) {
+    const char *ns, *nm;
+    return ck_intr_parts(e, &ns, &nm);
+}
+
+static Ty *ck_intrinsic(Ck *c, Node *e, Ty *want) {
     Sem *s = sem_of(e);
+    const char *ns = NULL, *nm = NULL;
+    ck_intr_parts(e, &ns, &nm);
+    usize na = e->kind == ND_CALL ? ALEN(e->u.call.args)
+                                  : ALEN(e->u.method.args);
+    if (!c->in_unsafe) {
+        diag_err(e->span, "intrinsics are the unsafe window: wrap the "
+                 "call in unsafe { ... }");
+        for (usize i = 0; i < na; i++) ck_expr(c, intr_arg(e, i), NULL);
+        return sem_set(e, ty_err())->ty;
+    }
+    int id = INTR_NONE;
+    bool core = strcmp(ns, "core") == 0;
+    bool wasm = strcmp(ns, "wasm") == 0;
+    if (core && strcmp(nm, "alloc") == 0) id = INTR_ALLOC;
+    else if (core && strcmp(nm, "free") == 0) id = INTR_FREE;
+    else if (core && strcmp(nm, "realloc") == 0) id = INTR_REALLOC;
+    else if (core && strcmp(nm, "memcpy") == 0) id = INTR_MEMCPY;
+    else if (core && strcmp(nm, "memmove") == 0) id = INTR_MEMMOVE;
+    else if (core && strcmp(nm, "memset") == 0) id = INTR_MEMSET;
+    else if (core && strcmp(nm, "size_of") == 0) id = INTR_SIZE_OF;
+    else if (core && strcmp(nm, "align_of") == 0) id = INTR_ALIGN_OF;
+    else if (core && strcmp(nm, "load") == 0) id = INTR_LOAD;
+    else if (core && strcmp(nm, "store") == 0) id = INTR_STORE;
+    else if (core && strcmp(nm, "ptr_add") == 0) id = INTR_PTR_ADD;
+    else if (core && strcmp(nm, "reinterpret") == 0) id = INTR_REINTERPRET;
+    else if (wasm && strcmp(nm, "memory_size") == 0) id = INTR_MEM_SIZE;
+    else if (wasm && strcmp(nm, "memory_grow") == 0) id = INTR_MEM_GROW;
+    else if (wasm && strcmp(nm, "table_size") == 0) {
+        // rides a later cut: table.size is a prefixed opcode (0xFC
+        // 0x10) the writers do not carry, and the table is kernel-
+        // internal today — recorded in the TODO tail
+        diag_err(e->span, "intrinsics.wasm.table_size rides a later "
+                 "0.2.x cut (the table is kernel-internal today)");
+        for (usize i = 0; i < na; i++) ck_expr(c, intr_arg(e, i), NULL);
+        return sem_set(e, ty_err())->ty;
+    }
+    else {
+        diag_err(e->span, "unknown intrinsic 'intrinsics.%s.%s'", ns, nm);
+        for (usize i = 0; i < na; i++) ck_expr(c, intr_arg(e, i), NULL);
+        return sem_set(e, ty_err())->ty;
+    }
+    // arity + argument typing per entry; the operand types ride the
+    // arg sems for the emitter (load/store pick the lane there)
+    Ty *a0 = NULL, *a1 = NULL;
+    switch (id) {
+    case INTR_ALLOC:
+        if (na != 1) { diag_err(e->span, "intrinsics.core.alloc takes 1 arg"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        if (!ty_is_int(a0) && !ty_is_err(a0)) { diag_err(e->span, "intrinsics.core.alloc wants an integer size"); goto bad; }
+        s->intrinsic = id;
+        return sem_set(e, ty_ptr(ty_new(TY_U8)))->ty;
+    case INTR_FREE:
+        if (na != 1) { diag_err(e->span, "intrinsics.core.free takes 1 arg"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) { diag_err(e->span, "intrinsics.core.free wants a ptr"); goto bad; }
+        s->intrinsic = id;
+        return sem_set(e, ty_unit())->ty;
+    case INTR_REALLOC:
+        if (na != 3) { diag_err(e->span, "intrinsics.core.realloc takes 3 args"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        ck_expr(c, intr_arg(e, 1), NULL);
+        ck_expr(c, intr_arg(e, 2), NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) { diag_err(e->span, "intrinsics.core.realloc wants a ptr first"); goto bad; }
+        s->intrinsic = id;
+        return sem_set(e, ty_ptr(ty_new(TY_U8)))->ty;
+    case INTR_MEMCPY:
+    case INTR_MEMMOVE:
+        if (na != 3) { diag_err(e->span, "intrinsics.core.%s takes 3 args", nm); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        a1 = ck_expr(c, intr_arg(e, 1), NULL);
+        ck_expr(c, intr_arg(e, 2), NULL);
+        if ((a0->kind != TY_PTR && !ty_is_err(a0))
+            || (a1->kind != TY_PTR && !ty_is_err(a1))) {
+            diag_err(e->span, "intrinsics.core.%s wants ptr, ptr, len", nm);
+            goto bad;
+        }
+        s->intrinsic = id;
+        return sem_set(e, ty_unit())->ty;
+    case INTR_MEMSET:
+        if (na != 3) { diag_err(e->span, "intrinsics.core.memset takes 3 args"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        ck_expr(c, intr_arg(e, 1), NULL);
+        ck_expr(c, intr_arg(e, 2), NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) { diag_err(e->span, "intrinsics.core.memset wants a ptr first"); goto bad; }
+        s->intrinsic = id;
+        return sem_set(e, ty_unit())->ty;
+    case INTR_SIZE_OF:
+    case INTR_ALIGN_OF:
+        if (na != 1) { diag_err(e->span, "intrinsics.core.%s takes 1 arg", nm); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        if (ty_is_err(a0)) goto bad;
+        s->intrinsic = id;
+        return sem_set(e, ty_new(TY_I32))->ty;
+    case INTR_LOAD:
+        if (na != 1) { diag_err(e->span, "intrinsics.core.load takes 1 arg"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) { diag_err(e->span, "intrinsics.core.load wants a ptr"); goto bad; }
+        if (a0->kind == TY_PTR && !ty_is_scalar(a0->u.elem)) {
+            diag_err(e->span, "intrinsics.core.load takes a SCALAR element "
+                     "ptr, got ptr[%s]", ty_fmt(a0->u.elem));
+            goto bad;
+        }
+        s->intrinsic = id;
+        return sem_set(e, a0->kind == TY_PTR ? a0->u.elem : ty_err())->ty;
+    case INTR_STORE:
+        if (na != 2) { diag_err(e->span, "intrinsics.core.store takes 2 args"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        a1 = ck_expr(c, intr_arg(e, 1),
+                     a0->kind == TY_PTR ? a0->u.elem : NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) { diag_err(e->span, "intrinsics.core.store wants a ptr first"); goto bad; }
+        if (a0->kind == TY_PTR && !ty_is_scalar(a0->u.elem)) {
+            diag_err(e->span, "intrinsics.core.store takes a SCALAR element "
+                     "ptr, got ptr[%s]", ty_fmt(a0->u.elem));
+            goto bad;
+        }
+        s->intrinsic = id;
+        return sem_set(e, ty_unit())->ty;
+    case INTR_PTR_ADD: {
+        if (na != 2) { diag_err(e->span, "intrinsics.core.ptr_add takes 2 args"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        ck_expr(c, intr_arg(e, 1), NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) { diag_err(e->span, "intrinsics.core.ptr_add wants a ptr first"); goto bad; }
+        s->intrinsic = id;
+        return sem_set(e, a0)->ty;
+    }
+    case INTR_REINTERPRET: {
+        if (na != 1) { diag_err(e->span, "intrinsics.core.reinterpret takes 1 arg"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) { diag_err(e->span, "intrinsics.core.reinterpret wants a ptr"); goto bad; }
+        if (!want || want->kind != TY_PTR) {
+            diag_err(e->span, "intrinsics.core.reinterpret needs the "
+                     "consumer's element type (annotate the binding)");
+            goto bad;
+        }
+        s->intrinsic = id;
+        return sem_set(e, want)->ty;
+    }
+    case INTR_MEM_SIZE:
+        if (na != 0) { diag_err(e->span, "intrinsics.wasm.%s takes no args", nm); goto bad; }
+        s->intrinsic = id;
+        return sem_set(e, ty_new(TY_I32))->ty;
+    case INTR_MEM_GROW:
+        if (na != 1) { diag_err(e->span, "intrinsics.wasm.memory_grow takes 1 arg"); goto bad; }
+        ck_expr(c, intr_arg(e, 0), NULL);
+        s->intrinsic = id;
+        return sem_set(e, ty_new(TY_I32))->ty;
+    }
+bad:
+    return sem_set(e, ty_err())->ty;
+}
+
+Ty *ck_call(Ck *c, Node *e, Ty *want) {
+    Sem *s = sem_of(e);
+    // W.R11: the intrinsics.* window — resolves ONLY inside unsafe;
+    // the table fixes argument and result shapes (type-system §19).
+    // Shape note: `intrinsics.core.alloc(...)` parses as ND_METHOD
+    // (recv = the [intrinsics, core] path, name = the entry); a
+    // parenthesized callee path would be ND_CALL with 3 segs.
+    if (ck_is_intrinsic_call(e)) {
+        return ck_intrinsic(c, e, want);
+    }
     // the len() builtin: one buffer operand, usize result
     {
         Node *recv0 = NULL;
@@ -1446,6 +1650,17 @@ static void ck_stmt(Ck *c, Node *s) {
     case ND_BLOCK:
         ck_block(c, s, NULL);
         return;
+    case ND_UNSAFE: {
+        // W.R11: the unsafe window — the body checks as a block
+        // with the intrinsic gate open; the flag is lexical (a
+        // closure inside still sees it — UB discipline is the
+        // programmer's, not the checker's job to intersect)
+        bool save = c->in_unsafe;
+        c->in_unsafe = true;
+        ck_block(c, s->u.expr1, NULL);
+        c->in_unsafe = save;
+        return;
+    }
     case ND_EXPR_STMT:
         ck_expr(c, s->u.expr1, NULL);
         return;
@@ -1498,6 +1713,9 @@ bool ck_never_continues(Ck *c, Node *stmt) {
         return true;
     case ND_EXPR_STMT:
         return sem_of(stmt->u.expr1)->diverges;
+    case ND_UNSAFE:
+        // W.R11: the window's exit-ness IS its body's
+        return block_never_continues(c, stmt->u.expr1);
     case ND_LET:
         return stmt->u.let_.init && sem_of(stmt->u.let_.init)->diverges;
     case ND_ASSIGN:
@@ -1555,6 +1773,8 @@ static bool walk_has_break(Node *n, Sym target, bool any) {
         for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
             if (walk_has_break(n->u.block.stmts[i], target, any)) return true;
         return walk_has_break(n->u.block.tail, target, any);
+    case ND_UNSAFE:
+        return walk_has_break(n->u.expr1, target, any);
     case ND_IF:
         return walk_has_break(n->u.if_.cond, target, any)
                || walk_has_break(n->u.if_.then_blk, target, any)

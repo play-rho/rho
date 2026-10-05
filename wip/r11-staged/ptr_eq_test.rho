@@ -1,0 +1,13 @@
+// spec: type-system §19 (W.R11) — addresses are unobservable; a
+// raw ptr compares to nothing.
+// expect: ptr types are never comparable
+fn main() -> i32 {
+  unsafe {
+    let a = intrinsics.core.alloc(4);
+    let b = intrinsics.core.alloc(4);
+    if a == b {
+      return 1;
+    }
+    return 0;
+  }
+}

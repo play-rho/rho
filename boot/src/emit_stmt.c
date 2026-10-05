@@ -366,6 +366,11 @@ void emit_stmt(Em *em, Node *n) {
     case ND_BLOCK:
         emit_block_void(em, n);
         return;
+    case ND_UNSAFE:
+        // W.R11: the window emits as its body — the gate is a
+        // compile-time law, not a runtime one
+        emit_block_void(em, n->u.expr1);
+        return;
     case ND_MATCH:
         emit_match(em, n, false);
         return;

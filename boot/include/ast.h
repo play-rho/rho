@@ -61,6 +61,8 @@ typedef enum {
     ND_WHILE,       // u.loop_
     ND_LOOP,        // u.loop_
     ND_FOR,         // u.for_       (W.R6; the checker desugars to while)
+    ND_UNSAFE,      // u.expr1      (W.R11: unsafe { body } — the
+                    // intrinsics gate; the body is a block)
     ND_MATCH,       // u.match_
     ND_ARM,         // u.arm         (lives inside ND_MATCH)
     ND_RETURN,      // u.expr1

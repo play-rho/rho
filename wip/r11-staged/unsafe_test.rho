@@ -1,0 +1,80 @@
+// spec: type-system §19 (W.R11) — unsafe { } is the intrinsics
+// gate; ptr[T] is a raw linear-memory address born only from
+// intrinsics; the core memory family and the wasm memory probes
+// run through both compilers with identical stdout.
+// exit: 0
+// out: arena=260
+// out: memops=77
+// out: realloc=57
+// out: bytes=1, 2, 4, 8
+// out: align=1, 2, 4, 8
+// out: grew=1
+fn arena_roundtrip() -> i32 {
+  unsafe {
+    let raw = intrinsics.core.alloc(8);
+    let p: ptr[i32] = intrinsics.core.reinterpret(raw);
+    intrinsics.core.store(p, 260);
+    let v = intrinsics.core.load(p);
+    intrinsics.core.free(raw);
+    return v;
+  }
+}
+fn memops_roundtrip() -> i32 {
+  unsafe {
+    let a = intrinsics.core.alloc(4);
+    let b = intrinsics.core.alloc(4);
+    intrinsics.core.memset(a, 77, 4);
+    intrinsics.core.memmove(b, a, 4);
+    let q: ptr[i32] = intrinsics.core.reinterpret(b);
+    let w = intrinsics.core.load(q);
+    intrinsics.core.free(a);
+    intrinsics.core.free(b);
+    return w & 255;
+  }
+}
+fn realloc_grows() -> i32 {
+  unsafe {
+    let a = intrinsics.core.alloc(4);
+    let p: ptr[i32] = intrinsics.core.reinterpret(a);
+    intrinsics.core.store(p, 57);
+    let b = intrinsics.core.realloc(a, 4, 8);
+    let q: ptr[i32] = intrinsics.core.reinterpret(b);
+    let v = intrinsics.core.load(q);
+    intrinsics.core.free(b);
+    return v;
+  }
+}
+fn sizes() -> i32 {
+  unsafe {
+    let one = intrinsics.core.size_of(0 as u8);
+    let two = intrinsics.core.size_of(0 as u16);
+    let four = intrinsics.core.size_of(0 as i32);
+    let eight = intrinsics.core.size_of(0 as i64);
+    printf("bytes={}, {}, {}, {}\n", one, two, four, eight);
+    let a1 = intrinsics.core.align_of(0 as u8);
+    let a2 = intrinsics.core.align_of(0 as u16);
+    let a4 = intrinsics.core.align_of(0 as i32);
+    let a8 = intrinsics.core.align_of(0 as i64);
+    printf("align={}, {}, {}, {}\n", a1, a2, a4, a8);
+    return 0;
+  }
+}
+fn grow_probe() -> i32 {
+  unsafe {
+    let before = intrinsics.wasm.memory_size();
+    let grew = intrinsics.wasm.memory_grow(1);
+    let after = intrinsics.wasm.memory_size();
+    if after == before + 1 {
+      return 1;
+    }
+    return 0;
+  }
+}
+fn main() -> i32 {
+  printf("arena={}\n", arena_roundtrip());
+  printf("memops={}\n", memops_roundtrip());
+  printf("realloc={}\n", realloc_grows());
+  sizes();
+  printf("grew={}\n", grow_probe());
+  return 0;
+}
