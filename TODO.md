@@ -1678,17 +1678,26 @@ Two 0.2.0 laws up front:
   pcs, same table min). "The child completes and validates" was
   build-completion + wasm-validate only — the child has never
   executed a single request before today.
-- Numbers pinned: the child's funcref table min = **243** while
-  its name section lists **839** `k.walk.*` fns (the mirror:
-  table 533). table_min is `seg.len()` at irgen.rho:250 — the
-  walker/elem segment covers only what was registered when the
-  segment was laid. LEAD HYPOTHESIS: late-lowered generic
-  instantiations (the "generic clones lower after their callers"
-  family — planes_of's reason to exist) emit walker fns AFTER
-  the table segment is sized; boot's emitter registers them
-  (the mirror's table is right), self's does not. First walker
-  id ≥ 243 to dispatch = the trap; read_file's first string
-  release is that dispatch.
+- Numbers pinned (CORRECTED after cleaning wasm-objdump's
+  repeated listings — count DISTINCT `^ - func\[N\]` name rows
+  only): walker FN counts nearly match (mirror 208, child 209 —
+  the walker region is fine) but the ELEM/table sizes diverge
+  hard: mirror table 533 = 1 + 208 walkers + ~324 slice/eq/hash
+  step entries; child table 243 = 1 + 209 + ~33. The child
+  UNDER-EMITS the step/slice segment (nsteps ≈ 16 at its emit
+  time vs boot's ≈ 162 for the same program), while stamped ids
+  in its code still reference the check-side registry's larger
+  id space — the first stamped id ≥ 243 dispatched (read_file's
+  first string release) is the trap. table_min = seg.len() at
+  irgen.rho:250; the seg loop iterates ls.cmp_lays/slice_elems
+  — so the child's ls registry itself is shrunk at emit time
+  even though its stamps use the full space: the check-side and
+  emit-side layout/step registries DIVERGE in the self compiler
+  at full scale (boot keeps them equal — its mirror is right).
+  That divergence (who shrinks ls between check and irgen —
+  late generic-instantiation layouts are the prime suspect,
+  same family as planes_of's late-lowering fallback) is the
+  next session's dig.
 - Repro (seconds): stage any tree with the child artifact, write
   `build/selfcli.txt` = "frobnicate\nx\n", `wasmtime run --dir .
   <child.wasm>` → 134. Artifacts kept: the live-tree child at
