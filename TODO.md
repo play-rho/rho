@@ -1656,6 +1656,61 @@ first). The additive law (plan §0) governs everything.
       sides (printer changes do not touch codegen). Conformance
       row FM-§3 + the // spec: formatting §3 anchor on
       tests/lang/match_test.
+- [ ] **W.R15** `fmt` closure path — §3.1 made exception-free.
+      R14 left the closure on the surviving inline branch, and that
+      branch now produces THREE shapes for one construct:
+      (1) compact, `fn() -> T { return tag + tag + tag; }` (29 sites);
+      (2) HALF-INLINE — new under R14, closures.rho:37: the header
+      opens `{` on the `let` line, an `if` EXPRESSION inside breaks
+      per §3.1, and the tail lands back on one line, i.e.
+      `let mix = fn() -> i64 { let m = if on { … }; return …; };` —
+      the multi-density disease R14 set out to kill, in a new place;
+      (3) broken but MIS-INDENTED. Two defects ride on that path:
+      (a) the broken path hardcodes depth 1 and emits the closing
+      `}` with no `f_indent` at all (fmt.c:499-531; the mirror
+      945-976) while every R14 block path uses `sdepth` — so the body
+      prints at the statement's depth and `};` at column 0, and the
+      DEEPER the closure sits the wrong it gets (depth 2 → body at
+      2 columns, should be 8); in-tree at tests/ir/closures.rho:61;
+      (b) §3.3 does not hold there — `block_inline_ok` (fmt.c:697)
+      does not refuse a `let`, so a binding still hides inline
+      (closures.rho:73). WHY THE GATE IS BLIND, worth remembering:
+      both printers carry the identical hardcoded depth, so leg 2e's
+      byte-compare AGREES; indentation is not semantic, so leg 4's
+      fixpoint holds; `braces_always_break` never tested a closure;
+      and the battery golden was captured FROM STDOUT, so
+      `want3` PINS the mis-indent — on a layout law, an
+      output-derived golden cannot catch a systematic layout error by
+      construction. DECISION: delete the branch rather than fix it —
+      `block_inline_ok` / `ctrl_inline_ok` / `f_block_inline` lose
+      their last caller (fmt.c:499), so closure bodies break like
+      every other block and §3.1 has no exception left. That also
+      retires shape (2) and the indent defect together, and makes
+      §3.5's parenthetical true as written (an aggregate literal is
+      not a block; a closure body IS one — §6.4). Scope: ~31 closure
+      literals, net ≈ +90 lines; the 3 `let`-in-`{` grep hits in
+      battery_selfrun.rho are string-literal GOLDEN TEXT, not
+      closures. ORDER (the R14 lesson): hand-write the new goldens
+      FIRST and watch them fail — closure bodies at depth 1 AND
+      depth 2 (this one is red today), the shape-(2) input, plus a
+      negative assertion that a closure body may never print
+      shallower than its `let`; then boot, then the mirror in the
+      same wave or leg 2e drifts; only re-fmt the tree once leg 2e is
+      green. Grep `block_inline|ctrl_inline` across boot/src and
+      libs first (clitest.c / interp.c may reference). Doc rows:
+      formatting.md §3.1 (drop the closure parenthetical), §3.5
+      (parenthetical reduces to literals — first time it is true),
+      §3.3 (text unchanged, now actually holding), §7 status +
+      scale; freeze-audit formatting.md §3 row; plan §2.1 R15 row;
+      the // spec: formatting §3 anchor. Verified: selftest,
+      suites, battery, superdiff (a printer change touches no
+      codegen — both canaries stay byte-stable), tokparity /
+      astparity / typarity, conformance map no empty rows, and
+      `make test` for leg 2e + leg 4, plus the whole-tree fixpoint
+      sweep (`fmt(f) == f` for every tracked .rho outside
+      tests/diag/). Acceptance: §3.1/§3.3/§3.7 all three truly
+      implemented on both printers, no `let` inside any inline body,
+      and closure goldens hand-written at two depths.
 - [x] **W.D7** (landed 2026-10-06, D7a + D7b; the `never`
       keyword deferred to 0.2.3 with the A1 analysis recorded
       below). **D7a — the advisory channel**: boot gains

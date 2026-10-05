@@ -37,12 +37,11 @@ comment moves only when the statement it is attached to moves. (The
 ## 3. Layout law
 
 > **Status.** Normative, **landed (W.R14)** on both printers; the
-> tree is conformant (the mass re-fmt re-flowed the counted sites,
-> and every tracked `.rho` file outside `tests/diag/` + `wip/`
-> sits at the fixpoint under this law). The pre-R14 60-column
-> fold is withdrawn, not extended. Gate leg 2e (self fmt over the
-> tree) and leg 4 (fmt fixpoint) are the arbiters; §7 records
-> the migration.
+> tree is conformant — with exactly one carve-out, the closure
+> literal (§3.5), tracked as **W.R15**; §7.1 records what it
+> costs. The pre-R14 60-column fold is withdrawn, not extended.
+> Gate leg 2e (self fmt over the tree) and leg 4 (fmt fixpoint) are
+> the arbiters; §7 records the migration.
 
 A brace is not an opportunity to save a line — the reverse holds.
 
@@ -63,7 +62,8 @@ contains a `let` expands, even with one statement — a control
 body, an arm body, or a bare block expression. A binding is a name
 the reader must see standing on its own line, and a `let` hidden
 inside a one-line body is the one statement whose loss the eye has
-to catch.
+to catch. A closure body is the one place this does not yet hold —
+that is the §3.5 carve-out, retired by W.R15 (§7.1).
 
 **3.4 `} else` shares the line.** An `else` (or `else if`) opens
 on the line that closes the `}` of the preceding body.
@@ -71,8 +71,12 @@ on the line that closes the `}` of the preceding body.
 **3.5 Braceless arm bodies stay inline.** `Ok(v) => f(v),` — a
 pattern and a bare expression body may share a line. It is the one
 arm shape that folds, and it folds because there is no brace to
-break after. (A closure literal and a struct or enum literal also
-keep their compact form; neither is a block — §5.1.)
+break after. An aggregate literal (struct or enum) also keeps its
+compact form — §3.1 governs blocks, and a literal is not one.
+
+A **closure literal is the law's one carve-out**: its body is a
+block by §6.4, so today it may still share a line. W.R15 retires
+the carve-out instead of justifying it (§7.1).
 
 **3.6 An empty arm body is `{}`** — never `{  }`.
 
@@ -175,6 +179,44 @@ if (P { x: 1 }) == (P { x: 1 }) {
 ```
 
 ## 7. Conformance
+
+### 7.1 The closure carve-out (W.R15, open)
+
+The closure literal is the one construct §3 does not govern yet,
+and it is where the R14 printers came out inconsistent. Three
+shapes exist for one construct:
+
+1. **compact** — `fn() -> T { return tag + tag + tag; }`, 29 sites;
+2. **half-inline** — new under R14: the header opens `{` on the
+   `let` line, a control-flow **expression** inside breaks per
+   §3.1, and the tail lands back on one line
+   (`tests/ir/closures.rho:37`);
+3. **broken, mis-indented** — the broken path prints at a fixed
+   depth 1 and emits the closing brace with no indent, so the body
+   lands at its statement's column and `};` at column 0, and the
+   deeper the closure sits the worse it gets
+   (`tests/ir/closures.rho:61`).
+
+§3.3 does not hold in shape 1 either: a closure body may still
+hide a `let` (`tests/ir/closures.rho:73`).
+
+Why the gate held green through all three: both printers carry the
+same fixed depth, so leg 2e's byte-compare **agrees**; indentation
+is not semantic, so leg 4's fixpoint holds; `braces_always_break`
+never exercised a closure; and the battery golden was captured from
+stdout, so it **pins** the mis-indent. On a layout law an
+output-derived golden cannot catch a systematic layout error by
+construction — recorded here so W.R15 writes its closure goldens
+from the law instead.
+
+W.R15 retires the carve-out by **deleting** the inline branch:
+`block_inline_ok` / `ctrl_inline_ok` / `f_block_inline` lose their
+last caller, closure bodies then break like every other block,
+§3.1 has no exception left, §3.5's paragraph above becomes true as
+written, and shapes 2 and 3 disappear with the branch. Scope: ~31
+closure literals, net ≈ +90 lines (TODO.md, W.1).
+
+### 7.2 What landed in W.R14
 
 §3 landed in W.R14: both printers break every control body, arm
 body, and bare block expression; no width is consulted anywhere.

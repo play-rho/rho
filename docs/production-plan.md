@@ -145,6 +145,7 @@ Without these, "write efficient, safe wasm" is not achievable.
 | **R12** | `std.time` (clock anchor + pure-integer calendar + format/parse) | A2 | M11 |
 | **R13** | `std.rand` (pinned PRNG + explicit seed + distributions) | A2 | M11 |
 | **R14** | `fmt` layout law: **braces always break**, no width budget (`spec/formatting.md` §3) | non-language | both printers byte-identical; tree re-fmt'd; idempotence re-proven |
+| **R15** | `fmt` closure path: §3.1 exception-free — retire the closure carve-out (`spec/formatting.md` §7.1) | non-language | both printers byte-identical; no `let` inside any inline body; closure goldens hand-written |
 | **T1** | Static-dispatch law: white-box test proving a bound call emits a **direct call** | non-language | battery |
 | **D7** | Also in 0.2.1: `never` (contextual keyword) + two lints (`+=`, bare variant names) | A1 | — |
 
@@ -460,7 +461,9 @@ were previously only in code comments now live in
 **`spec/formatting.md`** — the contract both printers share. As
 always the rule must land on **both** formatters
 (`libs/compiler/fmt/lib.rho` and `boot/src/fmt.c`) in the same
-wave, or gate leg 2e drifts.
+wave, or gate leg 2e drifts. One carve-out survived the landing:
+the closure literal (§3.5 of that document), which **R15** retires
+by deleting the inline branch rather than documenting it further.
 
 ### 6.2 `for` (R6)
 
