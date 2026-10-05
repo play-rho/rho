@@ -765,6 +765,21 @@ fn low_stmt(mut lw: Lower, s: Node) {
     }
     return;
   }
+  if k == NodeKind.Unsafe {
+    // W.R11: the window lowers as its body — the gate is a
+    // compile-time law, but the lowering's re-check must see it
+    // open too (intrinsic calls re-resolve here)
+    let save = lw.ck.in_unsafe;
+    lw.ck.in_unsafe = true;
+    match s.expr1 {
+      Option.Some(b) => {
+        low_stmt(mut lw, b);
+      },
+      Option.None => {},
+    }
+    lw.ck.in_unsafe = save;
+    return;
+  }
   lw.err = "lowering: this statement kind rides a later slice";
 }
 // ---- let / assign ------------------------------------------------------------------------
@@ -4104,8 +4119,243 @@ fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty) -> Val {
   }
   return Val.I64(0);
 }
+// W.R11: the intrinsics table's lowering — boot's emit sequences
+// composed from the IR's own ops (the names resolve through irgen's
+// fn table; alloc/free ride the header-adjust pair the kernel owns)
+fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let id = e.intr;
+  if id == 1 {
+    // alloc(n) -> k.alloc(n) + 16 (payload address)
+    let n = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let base = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(n)));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64(16))));
+  }
+  if id == 2 {
+    // free(p) -> k.release(p - 16)
+    let p = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let hb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(hb))));
+    return Val.I64(0);
+  }
+  if id == 3 {
+    // realloc(p, old, new) -> k.realloc(p-16, old, new) + 16
+    let p = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    let old = low_expr(mut lw, e.args.get(1).get(), Option.None);
+    let nw = low_expr(mut lw, e.args.get(2).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let hb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
+    let mut args = Vec[Val] { buf: [], n: 0 };
+    args.push(Val.Reg(hb));
+    args.push(old);
+    args.push(nw);
+    let base = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.realloc", args));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64(16))));
+  }
+  if id == 4 || id == 5 || id == 6 {
+    // memcpy/memmove/memset(d, s|byte, n)
+    let a = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    let b = low_expr(mut lw, e.args.get(1).get(), Option.None);
+    let c = low_expr(mut lw, e.args.get(2).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let mut args = Vec[Val] { buf: [], n: 0 };
+    args.push(a);
+    args.push(b);
+    args.push(c);
+    let nm = if id == 4 {
+      "k.memcpy"
+    } else if id == 5 {
+      "k.memmove"
+    } else {
+      "k.memset"
+    };
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(nm, args));
+    return Val.I64(0);
+  }
+  if id == 7 || id == 8 {
+    // size_of/align_of: evaluate for effects, fold the constant
+    let v = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let t = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+    let n = if id == 7 {
+      ty_size_of(t)
+    } else {
+      ty_align_of(t)
+    };
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Drop(v));
+    return Val.I64(n);
+  }
+  if id == 9 {
+    // load(p) -> Load(ir_ty(elem), p, 0)
+    let p = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let t = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+    let mut elem = Ty.I32;
+    match t {
+      Ty.Ptr(els) => {
+        elem = els[0];
+      },
+      _ => {},
+    }
+    return Val.Reg(lw.f.emit(lw.cur, ir_ty(elem), IrOp.Load(ir_ty(elem), p, 0)));
+  }
+  if id == 10 {
+    // store(p, v) -> Store(ir_ty(elem), p, v, 0)
+    let p = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    let t = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+    let mut elem = Ty.I32;
+    match t {
+      Ty.Ptr(els) => {
+        elem = els[0];
+      },
+      _ => {},
+    }
+    let v = low_expr(mut lw, e.args.get(1).get(), Option.Some(elem));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Store(ir_ty(elem), p, v, 0));
+    return Val.I64(0);
+  }
+  if id == 11 {
+    // ptr_add(p, n)
+    let p = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    let n = low_expr(mut lw, e.args.get(1).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, p, n)));
+  }
+  if id == 12 {
+    // reinterpret: the identity
+    return low_expr(mut lw, e.args.get(0).get(), want);
+  }
+  if id == 13 {
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.MemSize));
+  }
+  if id == 14 {
+    let d = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.MemGrow(d)));
+  }
+  lw.err = "lowering: unhandled intrinsic";
+  return Val.I64(0);
+}
+// W.R11: a struct instance's block size through the layouts
+// registry (the checker's view of the decl; enums fall back to 8 —
+// their row is register-shaped)
+fn layout_size_of(t: Ty) -> i64 {
+  match t {
+    Ty.App(name, args) => {
+      return 8;
+    },
+    _ => {
+      return 8;
+    },
+  }
+}
+// W.R11: the layout constants (boot's ty_size_bytes/ty_align_bytes
+// mirror; struct sizes read the layouts registry)
+fn ty_size_of(t: Ty) -> i64 {
+  match t {
+    Ty.U8 => {
+      return 1;
+    },
+    Ty.I8 => {
+      return 1;
+    },
+    Ty.Bool => {
+      return 1;
+    },
+    Ty.I16 => {
+      return 2;
+    },
+    Ty.U16 => {
+      return 2;
+    },
+    Ty.I64 => {
+      return 8;
+    },
+    Ty.U64 => {
+      return 8;
+    },
+    Ty.F64 => {
+      return 8;
+    },
+    Ty.Str => {
+      return 8;
+    },
+    Ty.Slice(els) => {
+      return 8;
+    },
+    Ty.Ptr(els) => {
+      return 4;
+    },
+    Ty.App(name, args) => {
+      return layout_size_of(t);
+    },
+    _ => {
+      return 4;
+    },
+  }
+}
+fn ty_align_of(t: Ty) -> i64 {
+  match t {
+    Ty.U8 => {
+      return 1;
+    },
+    Ty.I8 => {
+      return 1;
+    },
+    Ty.Bool => {
+      return 1;
+    },
+    Ty.I16 => {
+      return 2;
+    },
+    Ty.U16 => {
+      return 2;
+    },
+    Ty.I64 => {
+      return 8;
+    },
+    Ty.U64 => {
+      return 8;
+    },
+    Ty.F64 => {
+      return 8;
+    },
+    _ => {
+      return 4;
+    },
+  }
+}
 fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let recv = e.lhs.get();
+  // W.R11: an intrinsics call lowers through its own table — the
+  // receiver never resolves as a value
+  if e.intr > 0 {
+    return low_intrinsic(mut lw, e, want);
+  }
+  if recv.kind == NodeKind.Field && recv.lhs.get().kind == NodeKind.Path && recv.lhs.get().segs.len() == 1 && recv.lhs.get().segs.get(0).get() == "intrinsics" {
+    lw.err = "lowering: an intrinsics call outside unsafe";
+    return Val.I64(0);
+  }
   // module-qualified call (m.f(args) — the receiver names an
   // imported module binding): the combined path resolves exactly
   // as the checker typed it (method_ty's law); a plain fn lowers

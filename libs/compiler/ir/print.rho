@@ -127,6 +127,15 @@ fn op_text(op: IrOp) -> string {
     IrOp.WalkStamp(b, idx) => {
       return "walk_stamp " + render_val(b) + " #" + format("{}", idx as i64);
     },
+    IrOp.MemSize => {
+      return "mem_size";
+    },
+    IrOp.Drop(v) => {
+      return "drop " + render_val(v);
+    },
+    IrOp.MemGrow(d) => {
+      return "mem_grow " + render_val(d);
+    },
   }
   return "?";
 }

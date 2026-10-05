@@ -1211,6 +1211,21 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
     IrOp.Call(name, args) => {
       gen_call(mut g, name, args, ins.dst);
     },
+    IrOp.Drop(v) => {
+      load_val(mut g, v, IrTy.I32);
+      g.code.push(instr(WOp.Drop, 0));
+    },
+    IrOp.MemSize => {
+      g.code.push(instr(WOp.MemorySize, 0));
+      let dli = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.LocalSet, dli as u64));
+    },
+    IrOp.MemGrow(d) => {
+      load_val(mut g, d, IrTy.I32);
+      g.code.push(instr(WOp.MemoryGrow, 0));
+      let dli = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.LocalSet, dli as u64));
+    },
     IrOp.Load(t, addr, off) => {
       // runtime address, static offset; narrow lanes load their
       // width (i8 re-signs from the unsigned byte)

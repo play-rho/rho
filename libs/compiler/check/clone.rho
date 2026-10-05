@@ -369,6 +369,16 @@ pub fn node_diverges(n: Node) -> bool {
   if k == NodeKind.Return || k == NodeKind.Panic {
     return true;
   }
+  if k == NodeKind.Unsafe {
+    // W.R11: the window's exit-ness is its body's
+    match n.expr1 {
+      Option.Some(b) => {
+        return node_diverges(b);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
   if k == NodeKind.Block {
     let mut i = 0;
     while i < n.stmts.len() {
@@ -409,6 +419,15 @@ pub fn loop_has_break(n: Node) -> bool {
   let k = n.kind;
   if k == NodeKind.BreakK {
     return true;
+  }
+  if k == NodeKind.Unsafe {
+    match n.expr1 {
+      Option.Some(b) => {
+        return loop_has_break(b);
+      },
+      Option.None => {},
+    }
+    return false;
   }
   if k == NodeKind.Block {
     let mut i = 0;

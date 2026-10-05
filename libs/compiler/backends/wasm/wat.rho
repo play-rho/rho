@@ -107,6 +107,9 @@ fn op_name(op: WOp) -> string {
     WOp.I32Load8U => {
       return "i32.load8_u";
     },
+    WOp.I32Load8S => {
+      return "i32.load8_s";
+    },
     WOp.I32Load16S => {
       return "i32.load16_s";
     },

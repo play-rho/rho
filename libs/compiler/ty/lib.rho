@@ -26,6 +26,7 @@ pub enum Ty {
   Str,
   Slice([]Ty),
   Weak([]Ty),
+  Ptr([]Ty),
   Fn([]Ty, []Ty),
   App(string, []Ty),
   Var(string),
@@ -90,6 +91,12 @@ pub fn render(t: Ty) -> string {
         return "weak[]";
       }
       return "weak[" + render(e[0]) + "]";
+    },
+    Ty.Ptr(e) => {
+      if len(e) == 0 {
+        return "ptr[]";
+      }
+      return "ptr[" + render(e[0]) + "]";
     },
     Ty.Fn(ps, ret) => {
       let mut out = "fn(";
@@ -170,6 +177,22 @@ pub fn same(a: Ty, b: Ty) -> bool {
     Ty.Weak(x) => {
       match b {
         Ty.Weak(y) => {
+          if len(x) != len(y) {
+            return false;
+          }
+          if len(x) == 0 {
+            return true;
+          }
+          return same(x[0], y[0]);
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Ty.Ptr(x) => {
+      match b {
+        Ty.Ptr(y) => {
           if len(x) != len(y) {
             return false;
           }

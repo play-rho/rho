@@ -1383,6 +1383,17 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
     put(mut f, "}");
     return;
   }
+  if k == NodeKind.Unsafe as i32 {
+    // W.R11: the window prints like the block it carries — the
+    // braces own their lines (W.R14's law)
+    put(mut f, "unsafe {");
+    on_line(mut f, span_line(f, n.span));
+    put(mut f, "\n");
+    f_block(mut f, opt_node(n.expr1), depth);
+    put_indent(mut f, depth);
+    put(mut f, "}");
+    return;
+  }
   if k == NodeKind.Block as i32 {
     // W.R14 (spec/formatting.md §3.1): a bare block breaks — the
     // braces own their lines.

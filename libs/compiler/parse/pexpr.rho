@@ -33,6 +33,7 @@ pub enum NodeKind {
   For,
   Match,
   Arm,
+  Unsafe,
   Return,
   Defer,
   BreakK,
@@ -113,6 +114,9 @@ pub struct Node {
   span: Span,
   end_line: u32,
   is_pub: bool,
+  // W.R11: the resolved intrinsic id (0 = none; the checker sets,
+  // the irgen reads — 1..14 mirror boot's INTR_* table)
+  intr: i32,
   // names — decl names, the method name, the binder
   name: string,
   // `fn Owner.name` — "" when the fn is free
@@ -194,7 +198,7 @@ pub struct Node {
   fpats: Vec[Node],
 }
 pub fn node(kind: NodeKind, sp: Span) -> Node {
-  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, name: "", owner: "", gparams: Vec[GParam] { buf: [], n: 0 }, params: Vec[Param] { buf: [], n: 0 }, ret: Option.None, body: Option.None, fields: Vec[Field] { buf: [], n: 0 }, variants: Vec[VariantDef] { buf: [], n: 0 }, members: Vec[Node] { buf: [], n: 0 }, trait_segs: Vec[string] { buf: [], n: 0 }, target: "", targs: Vec[string] { buf: [], n: 0 }, methods: Vec[Node] { buf: [], n: 0 }, ty_ann: Option.None, init: Option.None, use_segs: Vec[string] { buf: [], n: 0 }, use_as: "", use_star: false, test_name: "", stmts: Vec[Node] { buf: [], n: 0 }, tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec[Node] { buf: [], n: 0 }, guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec[string] { buf: [], n: 0 }, texprs: Vec[Ty] { buf: [], n: 0 }, fnames: Vec[string] { buf: [], n: 0 }, fvals: Vec[Node] { buf: [], n: 0 }, callee: Option.None, args: Vec[Node] { buf: [], n: 0 }, arg_mut: Vec[bool] { buf: [], n: 0 }, arg_names: Vec[string] { buf: [], n: 0 }, idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec[Node] { buf: [], n: 0 }, fpats: Vec[Node] { buf: [], n: 0 } };
+  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, intr: 0, name: "", owner: "", gparams: Vec[GParam] { buf: [], n: 0 }, params: Vec[Param] { buf: [], n: 0 }, ret: Option.None, body: Option.None, fields: Vec[Field] { buf: [], n: 0 }, variants: Vec[VariantDef] { buf: [], n: 0 }, members: Vec[Node] { buf: [], n: 0 }, trait_segs: Vec[string] { buf: [], n: 0 }, target: "", targs: Vec[string] { buf: [], n: 0 }, methods: Vec[Node] { buf: [], n: 0 }, ty_ann: Option.None, init: Option.None, use_segs: Vec[string] { buf: [], n: 0 }, use_as: "", use_star: false, test_name: "", stmts: Vec[Node] { buf: [], n: 0 }, tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec[Node] { buf: [], n: 0 }, guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec[string] { buf: [], n: 0 }, texprs: Vec[Ty] { buf: [], n: 0 }, fnames: Vec[string] { buf: [], n: 0 }, fvals: Vec[Node] { buf: [], n: 0 }, callee: Option.None, args: Vec[Node] { buf: [], n: 0 }, arg_mut: Vec[bool] { buf: [], n: 0 }, arg_names: Vec[string] { buf: [], n: 0 }, idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec[Node] { buf: [], n: 0 }, fpats: Vec[Node] { buf: [], n: 0 } };
 }
 pub struct ParsedFile {
   decls: Vec[Node],
@@ -481,6 +485,24 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
   }
   if k as i32 == TokKind.Ident as i32 {
     let name = p.toks.get(p.pos).get().text;
+    // W.R11: ptr[T] — contextual (only IDENT + '[' in type position)
+    if name == "ptr" && p.toks.get(p.pos + 1).get().kind as i32 == TokKind.LBrack as i32 {
+      p.pos = p.pos + 2;
+      let elem = match parse_type(mut p) {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      match p_expect(mut p, TokKind.RBrack, "']' in ptr type") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      let one = make([]Ty, 1, elem);
+      return Result.Ok(Ty.Ptr(one));
+    }
     p.pos = p.pos + 1;
     let mut args = Vec[Ty] { buf: [], n: 0 };
     if p_at(p, TokKind.LBrack) {
@@ -1901,6 +1923,20 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     n.label = label;
     p.pos = p.pos + 1;
     return parse_loop_head(mut p, mut n, is_while);
+  }
+  // W.R11: unsafe { ... } — contextual (IDENT 'unsafe' then '{' at
+  // statement position; the word stays a legal name)
+  if k as i32 == TokKind.Ident as i32 && p.toks.get(p.pos).get().text == "unsafe" && p.toks.get(p.pos + 1).get().kind as i32 == TokKind.LBrace as i32 {
+    p.pos = p.pos + 1;
+    let mut n = node(NodeKind.Unsafe, p_span(p));
+    n.expr1 = Option.Some(match parse_block(mut p) {
+      Result.Ok(b) => b,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    });
+    p_stamp_end(p, mut n);
+    return Result.Ok(n);
   }
   if k as i32 == TokKind.LBrace as i32 {
     // a block expression in statement position

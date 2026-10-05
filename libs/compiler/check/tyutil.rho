@@ -72,6 +72,50 @@ pub fn float_fits(t: Ty, v: f64) -> bool {
   }
   return false;
 }
+// W.R11: the scalar kinds (ptr elements of load/store)
+pub fn ty_is_scalar(t: Ty) -> bool {
+  match t {
+    Ty.Bool => {
+      return true;
+    },
+    Ty.I8 => {
+      return true;
+    },
+    Ty.I16 => {
+      return true;
+    },
+    Ty.I32 => {
+      return true;
+    },
+    Ty.I64 => {
+      return true;
+    },
+    Ty.U8 => {
+      return true;
+    },
+    Ty.U16 => {
+      return true;
+    },
+    Ty.U32 => {
+      return true;
+    },
+    Ty.U64 => {
+      return true;
+    },
+    Ty.Usize => {
+      return true;
+    },
+    Ty.F32 => {
+      return true;
+    },
+    Ty.F64 => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
 pub fn ty_is_err(t: Ty) -> bool {
   return same(t, Ty.Err);
 }

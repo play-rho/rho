@@ -77,6 +77,7 @@ pub use impls.impl_show_to_str;
 use tyutil;
 use tyutil.ty_is_int;
 use tyutil.ty_is_float;
+use tyutil.ty_is_scalar;
 use tyutil.int_fits;
 use tyutil.float_fits;
 use tyutil.ty_is_err;
@@ -447,6 +448,12 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         },
         Ty.Fn(ps, rs) => {
           bail(mut ck, "fn values are never comparable");
+          return Ty.Err;
+        },
+        Ty.Ptr(els) => {
+          // W.R11: addresses are unobservable; a raw ptr compares
+          // to nothing — not even to itself
+          bail(mut ck, "ptr types are never comparable (addresses are unobservable)");
           return Ty.Err;
         },
         Ty.App(name, args) => {
@@ -2023,8 +2030,326 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
   }
 }
 // ---- methods ------------------------------------------------------------------------------
+// W.R11: the intrinsic table (type-system §19) — the boot mirror,
+// refusal text for refusal text. The resolved id rides the node's
+// `intr` field for the irgen.
+fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty]) -> Ty {
+  if !ck.in_unsafe {
+    bail(mut ck, "intrinsics are the unsafe window: wrap the call in unsafe { ... }");
+    let mut i = 0;
+    while i < e.args.len() {
+      expr_ty(mut ck, e.args.get(i).get(), Option.None);
+      i = i + 1;
+    }
+    return Ty.Err;
+  }
+  let na = e.args.len();
+  let core = ns == "core";
+  let wasm = ns == "wasm";
+  let mut id = -1;
+  if core && nm == "alloc" {
+    id = 1;
+  }
+  if core && nm == "free" {
+    id = 2;
+  }
+  if core && nm == "realloc" {
+    id = 3;
+  }
+  if core && nm == "memcpy" {
+    id = 4;
+  }
+  if core && nm == "memmove" {
+    id = 5;
+  }
+  if core && nm == "memset" {
+    id = 6;
+  }
+  if core && nm == "size_of" {
+    id = 7;
+  }
+  if core && nm == "align_of" {
+    id = 8;
+  }
+  if core && nm == "load" {
+    id = 9;
+  }
+  if core && nm == "store" {
+    id = 10;
+  }
+  if core && nm == "ptr_add" {
+    id = 11;
+  }
+  if core && nm == "reinterpret" {
+    id = 12;
+  }
+  if wasm && nm == "memory_size" {
+    id = 13;
+  }
+  if wasm && nm == "memory_grow" {
+    id = 14;
+  }
+  if wasm && nm == "table_size" {
+    bail(mut ck, "intrinsics.wasm.table_size rides a later 0.2.x cut (the table is kernel-internal today)");
+    return Ty.Err;
+  }
+  if id < 0 {
+    bail(mut ck, "unknown intrinsic 'intrinsics." + ns + "." + nm + "'");
+    let mut i = 0;
+    while i < e.args.len() {
+      expr_ty(mut ck, e.args.get(i).get(), Option.None);
+      i = i + 1;
+    }
+    return Ty.Err;
+  }
+  let mut a0: Ty = Ty.Err;
+  let u8p = make([]Ty, 1, Ty.U8);
+  if id == 1 {
+    if na != 1 {
+      bail(mut ck, "intrinsics.core.alloc takes 1 arg");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    match a0 {
+      Ty.I8 => {},
+      Ty.I16 => {},
+      Ty.I32 => {},
+      Ty.I64 => {},
+      Ty.U8 => {},
+      Ty.U16 => {},
+      Ty.U32 => {},
+      Ty.U64 => {},
+      Ty.Usize => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.core.alloc wants an integer size");
+        return Ty.Err;
+      },
+    }
+    e.intr = id;
+    return Ty.Ptr(u8p);
+  }
+  if id == 2 {
+    if na != 1 {
+      bail(mut ck, "intrinsics.core.free takes 1 arg");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    match a0 {
+      Ty.Ptr(els) => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.core.free wants a ptr");
+        return Ty.Err;
+      },
+    }
+    e.intr = id;
+    return Ty.Unit;
+  }
+  if id == 3 {
+    if na != 3 {
+      bail(mut ck, "intrinsics.core.realloc takes 3 args");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    expr_ty(mut ck, e.args.get(1).get(), Option.None);
+    expr_ty(mut ck, e.args.get(2).get(), Option.None);
+    match a0 {
+      Ty.Ptr(els) => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.core.realloc wants a ptr first");
+        return Ty.Err;
+      },
+    }
+    e.intr = id;
+    return Ty.Ptr(u8p);
+  }
+  if id == 4 || id == 5 {
+    if na != 3 {
+      bail(mut ck, "intrinsics.core." + nm + " takes 3 args");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    let a1 = expr_ty(mut ck, e.args.get(1).get(), Option.None);
+    expr_ty(mut ck, e.args.get(2).get(), Option.None);
+    let mut ok = true;
+    match a0 {
+      Ty.Ptr(els) => {},
+      Ty.Err => {},
+      _ => {
+        ok = false;
+      },
+    }
+    match a1 {
+      Ty.Ptr(els) => {},
+      Ty.Err => {},
+      _ => {
+        ok = false;
+      },
+    }
+    if !ok {
+      bail(mut ck, "intrinsics.core." + nm + " wants ptr, ptr, len");
+      return Ty.Err;
+    }
+    e.intr = id;
+    return Ty.Unit;
+  }
+  if id == 6 {
+    if na != 3 {
+      bail(mut ck, "intrinsics.core.memset takes 3 args");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    expr_ty(mut ck, e.args.get(1).get(), Option.None);
+    expr_ty(mut ck, e.args.get(2).get(), Option.None);
+    match a0 {
+      Ty.Ptr(els) => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.core.memset wants a ptr first");
+        return Ty.Err;
+      },
+    }
+    e.intr = id;
+    return Ty.Unit;
+  }
+  if id == 7 || id == 8 {
+    if na != 1 {
+      bail(mut ck, "intrinsics.core." + nm + " takes 1 arg");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    if ty_is_err(a0) {
+      return Ty.Err;
+    }
+    e.intr = id;
+    return Ty.I32;
+  }
+  if id == 9 {
+    if na != 1 {
+      bail(mut ck, "intrinsics.core.load takes 1 arg");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    match a0 {
+      Ty.Ptr(els) => {
+        if !ty_is_scalar(els[0]) {
+          bail(mut ck, "intrinsics.core.load takes a SCALAR element ptr, got ptr[" + render(els[0]) + "]");
+          return Ty.Err;
+        }
+        e.intr = id;
+        return els[0];
+      },
+      Ty.Err => {
+        return Ty.Err;
+      },
+      _ => {
+        bail(mut ck, "intrinsics.core.load wants a ptr");
+        return Ty.Err;
+      },
+    }
+  }
+  if id == 10 {
+    if na != 2 {
+      bail(mut ck, "intrinsics.core.store takes 2 args");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    match a0 {
+      Ty.Ptr(els) => {
+        if !ty_is_scalar(els[0]) {
+          bail(mut ck, "intrinsics.core.store takes a SCALAR element ptr, got ptr[" + render(els[0]) + "]");
+          return Ty.Err;
+        }
+        expr_ty(mut ck, e.args.get(1).get(), Option.Some(els[0]));
+        e.intr = id;
+        return Ty.Unit;
+      },
+      Ty.Err => {
+        expr_ty(mut ck, e.args.get(1).get(), Option.None);
+        return Ty.Err;
+      },
+      _ => {
+        bail(mut ck, "intrinsics.core.store wants a ptr first");
+        return Ty.Err;
+      },
+    }
+  }
+  if id == 11 {
+    if na != 2 {
+      bail(mut ck, "intrinsics.core.ptr_add takes 2 args");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    expr_ty(mut ck, e.args.get(1).get(), Option.None);
+    match a0 {
+      Ty.Ptr(els) => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.core.ptr_add wants a ptr first");
+        return Ty.Err;
+      },
+    }
+    e.intr = id;
+    return a0;
+  }
+  if id == 12 {
+    if na != 1 {
+      bail(mut ck, "intrinsics.core.reinterpret takes 1 arg");
+      return Ty.Err;
+    }
+    a0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    match a0 {
+      Ty.Ptr(els) => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.core.reinterpret wants a ptr");
+        return Ty.Err;
+      },
+    }
+    match want {
+      Option.Some(w) => {
+        match w {
+          Ty.Ptr(wels) => {
+            e.intr = id;
+            return w;
+          },
+          _ => {},
+        }
+      },
+      Option.None => {},
+    }
+    bail(mut ck, "intrinsics.core.reinterpret needs the consumer's element type (annotate the binding)");
+    return Ty.Err;
+  }
+  if id == 13 {
+    if na != 0 {
+      bail(mut ck, "intrinsics.wasm.memory_size takes no args");
+      return Ty.Err;
+    }
+    e.intr = id;
+    return Ty.I32;
+  }
+  if id == 14 {
+    if na != 1 {
+      bail(mut ck, "intrinsics.wasm.memory_grow takes 1 arg");
+      return Ty.Err;
+    }
+    expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    e.intr = id;
+    return Ty.I32;
+  }
+  return Ty.Err;
+}
 fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   let recv = e.lhs.get();
+  // W.R11: the intrinsics window — METHOD(name, recv =
+  // FIELD(ns, PATH[intrinsics])) resolves only inside unsafe
+  // (type-system §19)
+  if recv.kind == NodeKind.Field && recv.lhs.get().kind == NodeKind.Path && recv.lhs.get().segs.len() == 1 && recv.lhs.get().segs.get(0).get() == "intrinsics" {
+    return intrinsic_ty(mut ck, mut e, recv.name, e.name, want);
+  }
   // Enum.Variant(payload) — a variant constructor through the
   // method shape
   if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
@@ -2641,6 +2966,20 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
   }
   if k == NodeKind.Block {
     check_block_scope(mut ck, mut s);
+    return;
+  }
+  if k == NodeKind.Unsafe {
+    // W.R11: the window checks as its body with the gate open
+    // (lexical; a closure inside keeps it)
+    let save = ck.in_unsafe;
+    ck.in_unsafe = true;
+    match s.expr1 {
+      Option.Some(b) => {
+        check_block_scope(mut ck, mut b);
+      },
+      Option.None => {},
+    }
+    ck.in_unsafe = save;
     return;
   }
   if k == NodeKind.For {

@@ -421,6 +421,136 @@ fn build_retain(mut f: KFn) {
   k(mut f, WOp.LocalGet, 0);
 }
 // release(p): rc--; at 0 (and wrc 0) push to the free list
+// ---- W.R11: the raw-memory mechanism (boot's build_memops/build_realloc
+// mirrors, instruction for instruction — the differential floor judges) ----
+// op: 0 memcpy, 1 memmove, 2 memset
+fn build_memops(mut f: KFn, op: i32) {
+  f.params.push(I32);
+  f.params.push(I32);
+  f.params.push(I32);
+  f.locals.push(I32);
+  f.locals.push(I32);
+  if op == 1 {
+    // overlap-safe: backward walk when dst > src, forward otherwise
+    k(mut f, WOp.LocalGet, 0);
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.I32GtU, 0);
+    k_v(mut f, WOp.If);
+    k(mut f, WOp.LocalGet, 2);
+    k(mut f, WOp.I32Const, 1);
+    k(mut f, WOp.I32Sub, 0);
+    k(mut f, WOp.LocalSet, 3);
+    k_v(mut f, WOp.Loop);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Const, 0);
+    k(mut f, WOp.I32GeS, 0);
+    k_v(mut f, WOp.If);
+    k(mut f, WOp.LocalGet, 0);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I32Load8U, 0);
+    k(mut f, WOp.I32Store8, 0);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Const, 1);
+    k(mut f, WOp.I32Sub, 0);
+    k(mut f, WOp.LocalSet, 3);
+    k(mut f, WOp.Br, 1);
+    k_end(mut f);
+    k_end(mut f);
+    k_v(mut f, WOp.Else);
+    k(mut f, WOp.I32Const, 0);
+    k(mut f, WOp.LocalSet, 3);
+    k_v(mut f, WOp.Loop);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.LocalGet, 2);
+    k(mut f, WOp.I32LtS, 0);
+    k_v(mut f, WOp.If);
+    k(mut f, WOp.LocalGet, 0);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I32Load8U, 0);
+    k(mut f, WOp.I32Store8, 0);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Const, 1);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalSet, 3);
+    k(mut f, WOp.Br, 1);
+    k_end(mut f);
+    k_end(mut f);
+    k_end(mut f);
+    return;
+  }
+  // forward byte loop (memcpy / memset)
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.LocalSet, 3);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32LtS, 0);
+  k_v(mut f, WOp.If);
+  if op == 2 {
+    k(mut f, WOp.LocalGet, 0);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.I32Store8, 0);
+  } else {
+    k(mut f, WOp.LocalGet, 0);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.LocalGet, 3);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I32Load8U, 0);
+    k(mut f, WOp.I32Store8, 0);
+  }
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.Br, 1);
+  k_end(mut f);
+  k_end(mut f);
+}
+// k_realloc(pb, old, new) -> pb': alloc + copy min + release
+fn build_realloc(mut f: KFn, ctx: KCtx) {
+  f.params.push(I32);
+  f.params.push(I32);
+  f.params.push(I32);
+  f.results.push(ValT.I32);
+  f.locals.push(I32);
+  f.locals.push(I32);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.Call, ctx.alloc as u64);
+  k(mut f, WOp.LocalSet, 3);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32LtS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalSet, 4);
+  k_v(mut f, WOp.Else);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalSet, 4);
+  k_end(mut f);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.Call, ctx.memcpy as u64);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Call, ctx.release as u64);
+  k(mut f, WOp.LocalGet, 3);
+}
 fn build_release(mut f: KFn, ctx: KCtx) {
   f.params.push(I32);
   f.locals.push(I32);
@@ -994,7 +1124,7 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   if m.mem_min < 2 {
     m.mem_min = 2;
   }
-  let ctx = KCtx { fd_write: imp_base, proc_exit: imp_base + 1, fd_read: imp_base + 2, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, nwalkers: nwalkers, walker_type: -1, buf_alloc: -1, buf_fill: -1, strcat2: -1, append: -1, append_ch: -1, srelease: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, fmt_digits: -1, fmt_digits_sprint: -1, path_open: -1, fd_close: -1 };
+  let ctx = KCtx { memcpy: -1, memmove: -1, memset: -1, fd_write: imp_base, proc_exit: imp_base + 1, fd_read: imp_base + 2, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, nwalkers: nwalkers, walker_type: -1, buf_alloc: -1, buf_fill: -1, strcat2: -1, append: -1, append_ch: -1, srelease: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, fmt_digits: -1, fmt_digits_sprint: -1, path_open: -1, fd_close: -1 };
   // the drop-walker signature (i32) -> (): type 2, before any
   // kernel fn types — release dispatches through it
   let mut wp = Vec[ValT] { buf: [], n: 0 };
@@ -1173,6 +1303,23 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   f = knew();
   build_io_close(mut f, ctx2);
   ids.io_close = k_emit(mut m, mut f, "k.io_close");
+  // W.R11: the raw-memory mechanism — memcpy first (realloc
+  // composes over it)
+  f = knew();
+  build_memops(mut f, 0);
+  ctx2.memcpy = k_emit(mut m, mut f, "k.memcpy");
+  f = knew();
+  build_memops(mut f, 1);
+  ctx2.memmove = k_emit(mut m, mut f, "k.memmove");
+  f = knew();
+  build_memops(mut f, 2);
+  ctx2.memset = k_emit(mut m, mut f, "k.memset");
+  f = knew();
+  build_realloc(mut f, ctx2);
+  ids.realloc = k_emit(mut m, mut f, "k.realloc");
+  ids.memcpy = ctx2.memcpy;
+  ids.memmove = ctx2.memmove;
+  ids.memset = ctx2.memset;
   // the comparison engines (H1.20's B7.5 port): k.eq/k.hash with
   // their step dispatch types and the fnv fold family
   // the comparison engines (H1.20's B7.5 port): k.eq/k.hash with

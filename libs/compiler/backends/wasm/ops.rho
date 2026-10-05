@@ -34,6 +34,7 @@ pub enum WOp {
   F32Const,
   F64Const,
   I32Load8U,
+  I32Load8S,
   I32Load16S,
   I32Load16U,
   I32Load,
@@ -209,6 +210,9 @@ pub fn op_bytes(op: WOp) -> OpBytes {
     },
     WOp.I32Load8U => {
       return ob(0, 45);
+    },
+    WOp.I32Load8S => {
+      return ob(0, 44);
     },
     WOp.I32Load16S => {
       return ob(0, 46);
@@ -620,6 +624,9 @@ pub fn op_from_bytes(prefix: u8, code: u8) -> WOp {
   }
   if code == 45 {
     return WOp.I32Load8U;
+  }
+  if code == 44 {
+    return WOp.I32Load8S;
   }
   if code == 46 {
     return WOp.I32Load16S;

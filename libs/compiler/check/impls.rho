@@ -50,6 +50,10 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
     Ty.Fn(ps, rs) => {
       return true;
     },
+    Ty.Ptr(els) => {
+      // W.R11: a raw-address slot retires the slotwise defaults
+      return true;
+    },
     Ty.Weak(els) => {
       return false;
     },
@@ -460,6 +464,10 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
     },
     Ty.Fn(ps, rs) => {
       bail(mut ck, "fn values are never printable");
+      return false;
+    },
+    Ty.Ptr(els) => {
+      bail(mut ck, "ptr values are never printable");
       return false;
     },
     Ty.Weak(els) => {

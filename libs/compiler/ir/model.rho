@@ -326,6 +326,14 @@ pub enum IrOp {
   // the hash-step twin (H1.20 slice 5b): same registry, its ids
   // continue the eq region
   HashStep(u32),
+  // W.R11: the wasm memory probes — pages now, and grow-by-delta
+  // (returns the pages BEFORE, -1 on refusal)
+  MemSize,
+  MemGrow(Val),
+  // W.R11: evaluate-for-effects then discard (size_of/align_of
+  // still evaluate their operand; a scalar value is not a ref and
+  // must never ride k.release)
+  Drop(Val),
   // stamp a slice block's walker id (H1.20 slice 7b): the operand
   // is the block base, the payload the Layouts.slice_elems registry
   // INDEX — the table id (1 + the final walker count + idx)

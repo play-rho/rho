@@ -499,6 +499,16 @@ fn dump_node(n: Node, d: i32) -> string {
     return out;
   }
   // the minimal statement/expression floor (H1.4 grows this)
+  if k == NodeKind.Unsafe {
+    out = out + "unsafe\n";
+    match n.expr1 {
+      Option.Some(b) => {
+        out = out + dump_node(b, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
   if k == NodeKind.Block {
     out = out + "block\n";
     let mut i = 0;
@@ -1112,6 +1122,15 @@ fn dump_binder(out: string, kind: string, name: string, t: Option[Ty], d: i32) -
   }
 }
 fn dump_types_stmts(out: string, n: Node, d: i32) -> string {
+  if n.kind == NodeKind.Unsafe {
+    match n.expr1 {
+      Option.Some(b) => {
+        return dump_types_stmts(out, b, d);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
   if n.kind == NodeKind.Block {
     let mut i = 0;
     let mut o = out;

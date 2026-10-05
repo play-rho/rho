@@ -1630,11 +1630,32 @@ first). The additive law (plan §0) governs everything.
       self-CLI `--export` rides EXPORT:name request lines +
       build_full_exports (the decl-walk name match; wasmtime
       --invoke add 3 4 → 7 on the SELF-built artifact).
-- [ ] **W.R11** `unsafe` + `intrinsics.core` +
-      `intrinsics.wasm` (plan §6.7): contextual `unsafe { … }`,
-      `ptr[T]` constructible only inside, the two intrinsic
-      namespaces; type-system §19 + spec.md §1.2 widening land in
-      the same wave; gate leg 5b covers the fixtures.
+- [x] **W.R11** (landed 2026-10-06, both compilers): contextual
+      `unsafe { … }` (statement position; the word stays a legal
+      identifier), `ptr[T]` (born only from intrinsics — the
+      "constructible only inside unsafe" law holds by
+      construction; never comparable/printable; slots retire the
+      slotwise Eq/Hash defaults), the closed intrinsic table
+      (core: alloc/free/realloc/memcpy/memmove/memset/size_of/
+      align_of/load/store/ptr_add/reinterpret; wasm: memory_size/
+      memory_grow). table_size DEFERRED with a named refusal (the
+      0xFC-prefixed opcode the writers lack; the table is
+      kernel-internal — THIS is the remaining tail). Kernel grew
+      k.memcpy/k.memmove/k.memset/k.realloc (§9 audit row; the
+      boot audit list +4, both canaries re-pinned). The parse
+      shape note: `intrinsics.core.alloc(x)` arrives as
+      METHOD(alloc, recv = FIELD(core, PATH[intrinsics])) on both
+      parsers — the interception normalizes. The self side rides
+      Node.intr (checker sets, lower reads) + IrOp.MemSize/
+      MemGrow; the lowering re-check must see the gate open
+      (in_unsafe threads through Lower.ck). size_of over struct
+      instances folds 8 on the self side first cut (the layouts
+      registry read rides a later pass); scalars/ptr/pairs exact.
+      type-system §19 (the table's law) + spec.md §2 (the window
+      law) + §9 (the kernel growth row) landed with the surface.
+      Pins: tests/lang/unsafe_test through BOTH runners (arena/
+      memops/realloc/sizes/grow, wasmtime-verified), four diag
+      fixtures (window, table, arity, ptr-eq) through both.
 - [x] **W.R14** `fmt` layout law: braces always break, no width
       budget, no exceptions (spec/formatting.md §3). Both printers
       in one wave; the tree mass re-fmt'd (296 tracked files, 147

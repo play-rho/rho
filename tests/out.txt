@@ -65,6 +65,7 @@ ok   file:tests/diag/module_call_arg_type_test.rho
 ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/null_keyword_test.rho
 ok   file:tests/diag/pattern_form_test.rho
+ok   file:tests/diag/ptr_eq_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/rebind_test.rho
@@ -74,6 +75,9 @@ ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_satisfaction_test.rho
 ok   file:tests/diag/unit_bind_test.rho
 ok   file:tests/diag/unknown_name_test.rho
+ok   file:tests/diag/unsafe_arity_test.rho
+ok   file:tests/diag/unsafe_table_test.rho
+ok   file:tests/diag/unsafe_window_test.rho
 ok   file:tests/eq/enum_impl_test.rho
 ok   file:tests/eq/enum_str_payload_test.rho
 ok   file:tests/eq/hash_law_test.rho
@@ -133,6 +137,7 @@ ok   file:tests/lang/slice_managed_test.rho
 ok   file:tests/lang/static_floats_test.rho
 ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/u16_slice_test.rho
+ok   file:tests/lang/unsafe_test.rho
 ok   file:tests/lang/vec_heap_string_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
@@ -167,4 +172,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-169/169 passed
+174/174 passed

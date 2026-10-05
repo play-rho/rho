@@ -69,7 +69,7 @@ pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
     WOp.LocalGet | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet => {
       wasm.put_uleb(mut out, in2.imm);
     },
-    WOp.I32Load8U | WOp.I32Load16S | WOp.I32Load16U | WOp.I32Load | WOp.I64Load | WOp.F32Load | WOp.F64Load | WOp.I32Store8 | WOp.I32Store16 | WOp.I32Store | WOp.I64Store | WOp.F32Store | WOp.F64Store => {
+    WOp.I32Load8U | WOp.I32Load8S | WOp.I32Load16S | WOp.I32Load16U | WOp.I32Load | WOp.I64Load | WOp.F32Load | WOp.F64Load | WOp.I32Store8 | WOp.I32Store16 | WOp.I32Store | WOp.I64Store | WOp.F32Store | WOp.F64Store => {
       // align 0 (natural), then the offset (the emitter bakes
       // static offsets here; defect 26 pinned the immediates'
       // presence for EVERY memory op, the 16-bit family included)
@@ -231,7 +231,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         }
         in2.fimm = f64_of_bits(bits);
       },
-      WOp.I32Load8U | WOp.I32Load16S | WOp.I32Load16U | WOp.I32Load | WOp.I64Load | WOp.F32Load | WOp.F64Load | WOp.I32Store8 | WOp.I32Store16 | WOp.I32Store | WOp.I64Store | WOp.F32Store | WOp.F64Store => {
+      WOp.I32Load8U | WOp.I32Load8S | WOp.I32Load16S | WOp.I32Load16U | WOp.I32Load | WOp.I64Load | WOp.F32Load | WOp.F64Load | WOp.I32Store8 | WOp.I32Store16 | WOp.I32Store | WOp.I64Store | WOp.F32Store | WOp.F64Store => {
         let _ = rd.uleb();
         in2.imm = match rd.uleb() {
           Result.Ok(v) => v,
