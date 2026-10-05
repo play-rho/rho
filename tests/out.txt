@@ -99,6 +99,7 @@ ok   file:tests/lang/eprintf_test.rho
 ok   file:tests/lang/eq_memo_leak_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
+ok   file:tests/lang/extern_ffi_test.rho
 ok   file:tests/lang/f32_cmp_lane_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
@@ -165,4 +166,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-167/167 passed
+168/168 passed

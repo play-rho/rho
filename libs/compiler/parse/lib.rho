@@ -257,6 +257,42 @@ fn parse_const_static_extern(mut p: P) -> Result[Node, string] {
       Result.Err(e) => { return Result.Err(e); },
     }
   }
+  // W.R10: two-segment extern — `extern "mod" "name" : fn(...)...;`
+  // a real host import; one-segment keeps the inert 0.2.0 shape
+  if kind as i32 == NodeKind.ExternDecl as i32 && p_at(p, TokKind.Str) {
+    let mt = match p_expect(mut p, TokKind.Str, "the module string") {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    let nt = match p_expect(mut p, TokKind.Str, "the import name string") {
+      Result.Ok(t) => t,
+      Result.Err(e) => { return Result.Err(e); },
+    };
+    n.ext_mod = mt.text;
+    n.name = nt.text;
+    if p_eat(mut p, TokKind.Colon) {
+      n.ty_ann = Option.Some(match parse_type(mut p) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, });
+    }
+    let mut ok_ty = false;
+    match n.ty_ann {
+      Option.Some(t) => {
+        match t {
+          Ty.Fn(ps, r) => { ok_ty = true; },
+          _ => {  },
+        }
+      },
+      Option.None => {  },
+    }
+    if !ok_ty {
+      return Result.Err("a two-segment extern annotates a fn type");
+    }
+    match p_expect(mut p, TokKind.Semi, "';' after extern") {
+      Result.Ok(_) => {  },
+      Result.Err(e) => { return Result.Err(e); },
+    }
+    p_stamp_end(p, mut n);
+    return Result.Ok(n);
+  }
   n.name = match p_expect_ident(mut p, "a name") { Result.Ok(x) => x, Result.Err(e) => { return Result.Err(e); }, };
   if p_eat(mut p, TokKind.Colon) {
     n.ty_ann = Option.Some(match parse_type(mut p) { Result.Ok(t) => t, Result.Err(e) => { return Result.Err(e); }, });

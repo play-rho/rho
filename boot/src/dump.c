@@ -249,8 +249,13 @@ static void dump_node(Out *o, Node *n, int d) {
         dump_node(o, n->u.konst.init, d + 1);
         break;
     case ND_EXTERN:
-        o_fmt(o, "extern %s : %s\n", sym_str(n->u.konst.name),
-              n->u.konst.ty ? ty_fmt(n->u.konst.ty) : "?");
+        if (n->u.konst.ext_mod)
+            o_fmt(o, "extern \"%s\" \"%s\" : %s\n",
+                  n->u.konst.ext_mod, sym_str(n->u.konst.name),
+                  n->u.konst.ty ? ty_fmt(n->u.konst.ty) : "?");
+        else
+            o_fmt(o, "extern %s : %s\n", sym_str(n->u.konst.name),
+                  n->u.konst.ty ? ty_fmt(n->u.konst.ty) : "?");
         break;
     case ND_USE: {
         o_fmt(o, "use%s", n->pub ? " pub" : "");

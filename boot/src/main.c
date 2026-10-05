@@ -104,6 +104,13 @@ int cli_run(int argc, char **argv) {
             c.flag_tokens = true;
         } else if (strcmp(a, "--dump-types") == 0) {
             c.flag_types = true;
+        } else if (strcmp(a, "--export") == 0) {
+            if (i + 1 >= argc) return refuse0("flag '--export' expects a name");
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--export' is a build flag, not a '%s' flag",
+                               verb);
+            const char *e = argv[++i];
+            APUSH(c.exports, e);
         } else if (a[0] == '-' && a[1] != '\0') {
             return refuse1("unknown flag '%s'", a);
         } else {

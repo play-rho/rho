@@ -153,6 +153,8 @@ typedef struct {
     Sym name;            // const/static/extern name
     Ty *ty;              // annotation; NULL = infer (const without `:`)
     Node *init;          // initializer; NULL for extern
+    const char *ext_mod; // W.R10: two-segment extern's module string;
+                         // NULL = one-segment (the inert 0.2.0 shape)
 } Konst;
 
 typedef struct {

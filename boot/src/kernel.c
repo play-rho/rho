@@ -1005,7 +1005,13 @@ static void build_sb_cat(KFn *f, KCtx ctx) {
 u32 kernel_install(WModule *m, u32 nwalkers) {
     memset(&k_ids, 0, sizeof k_ids);
 
-    // imports first (fd_write, proc_exit) at indices 0 and 1
+    // W.R10: user host imports may already occupy the sections'
+    // heads — every kernel import AND type index rides the live
+    // bases (captured before anything here pushes)
+    const u32 IMP_BASE = (u32)ALEN(m->imports);
+    const u32 TY_BASE = (u32)ALEN(m->types);
+
+    // imports first (fd_write, proc_exit)
     WType tfd;
     memset(&tfd, 0, sizeof tfd);
     ValType *fdp = NULL;
@@ -1023,15 +1029,16 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     tex.params = exp_;
     APUSH(m->types, tex);
     WImport ifd = { .module = "wasi_snapshot_preview1",
-                    .name = "fd_write", .typeidx = 0 };
+                    .name = "fd_write", .typeidx = TY_BASE };
     APUSH(m->imports, ifd);
     WImport iex = { .module = "wasi_snapshot_preview1",
-                    .name = "proc_exit", .typeidx = 1 };
+                    .name = "proc_exit", .typeidx = TY_BASE + 1 };
     APUSH(m->imports, iex);
     WImport ird = { .module = "wasi_snapshot_preview1",
-                    .name = "fd_read", .typeidx = 0 };
+                    .name = "fd_read", .typeidx = TY_BASE };
     APUSH(m->imports, ird);
-    const u32 FD_WRITE = 0, PROC_EXIT = 1, FD_READ = 2;
+    const u32 FD_WRITE = IMP_BASE + 0, PROC_EXIT = IMP_BASE + 1,
+              FD_READ = IMP_BASE + 2;
 
     // state: bump/end init + classes table in a data segment
     memset(k_state, 0, sizeof k_state);
@@ -1047,10 +1054,10 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     if (m->mem_min < 2) m->mem_min = 2;
 
     KCtx ctx = { .fd_write = FD_WRITE, .proc_exit = PROC_EXIT,
-                 .fd_read = FD_READ, .path_open = 3, .fd_close = 4,
-                 .nwalkers = nwalkers };
-    // (import indexes: fd_write 0, proc_exit 1, fd_read 2,
-    //  path_open 3, fd_close 4)
+                 .fd_read = FD_READ, .path_open = IMP_BASE + 3,
+                 .fd_close = IMP_BASE + 4, .nwalkers = nwalkers };
+    // (import indexes: the live base + 0..4 for fd_write, proc_exit,
+    //  fd_read, path_open, fd_close)
     // the drop-walker signature (i32) -> (): type 2, before any
     // kernel fn types — release dispatches through it
     {
@@ -1061,7 +1068,7 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
         APUSH(wp, w0);
         tw.params = wp;
         APUSH(m->types, tw);
-        ctx.walker_type = 2;
+        ctx.walker_type = TY_BASE + 2;
     }
 
     // the std.io syscall imports (S1.1): path_open (8 args) and
@@ -1263,6 +1270,8 @@ u32 kernel_install(WModule *m, u32 nwalkers) {
     WExport mem = { .kind = EXP_MEM, .name = "memory", .idx = 0 };
     APUSH(m->exports, mem);
 
+    k_ids.fd_write = FD_WRITE;
+    k_ids.proc_exit = PROC_EXIT;
     k_ids.alloc = alloc;
     k_ids.retain = retain;
     k_ids.release = release;

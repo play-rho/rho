@@ -1374,7 +1374,14 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             if (d->kind == ND_CONST) f_str(&f, "const ");
             else if (d->kind == ND_STATIC) f_str(&f, "static mut ");
             else f_str(&f, "extern ");
-            f_str(&f, sym_str(d->u.konst.name));
+            if (d->u.konst.ext_mod) {
+                // W.R10: the two-segment form keeps its strings raw
+                f_fmt(&f, "\"%s\" \"", d->u.konst.ext_mod);
+                f_str(&f, sym_str(d->u.konst.name));
+                f_str(&f, "\" ");
+            } else {
+                f_str(&f, sym_str(d->u.konst.name));
+            }
             if (d->u.konst.ty) {
                 f_str(&f, ": ");
                 f_ty(&f, d->u.konst.ty);

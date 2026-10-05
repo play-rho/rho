@@ -167,7 +167,7 @@ static void emit_fd_write_pair(Em *em, int fd, u32 iov, u32 nwr) {
     e(em, OP_I32_CONST, iov);
     e(em, OP_I32_CONST, 1);
     e(em, OP_I32_CONST, nwr);
-    e(em, OP_CALL, 0);   // fd_write import index 0
+    e(em, OP_CALL, k_ids.fd_write);   // the live import index
     e(em, OP_DROP, 0);
 }
 
@@ -770,6 +770,15 @@ static void emit_call(Em *em, Node *n) {
         diag_err(n->span, "emit: callee '%s' was not emitted",
                  fn_display_name(fn));
         em->bad = true;
+        return;
+    }
+    // W.R10: a two-segment extern call — args in declaration order,
+    // then the import's index (no receiver, no variadics, no
+    // ownership: host scalars only)
+    if (fn->kind == ND_EXTERN) {
+        for (usize i = 0; i < ALEN(n->u.call.args); i++)
+            emit_expr(em, n->u.call.args[i]);
+        e(em, OP_CALL, (u64)(uintptr_t)idx - 1);
         return;
     }
     usize np = ALEN(fn->u.fn.params);

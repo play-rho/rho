@@ -25,6 +25,7 @@ typedef struct {
     SetArg *sets;            // --set pairs, in command-line order; ALEN(sets)
     const char *filter;      // test only: the trailing [filter] word
     bool flag_g, flag_wat, flag_ast, flag_tokens, flag_types;
+    const char **exports;   // W.R10: --export f (repeatable, in order)
 } Cli;
 
 int cli_run(int argc, char **argv);   // returns the process exit code

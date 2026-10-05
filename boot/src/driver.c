@@ -67,6 +67,27 @@ static WModule *compile_path(const Cli *c) {
     }
     if (!check_graph_set(g, names, values, ALEN(c->sets))) return NULL;
     WModule *m = emit_program(g);
+    if (!m) return NULL;
+    // W.R10: --export f — export the named pub top-level fn by its
+    // emitted symbol (the name section keeps pub names on lib
+    // artifacts; without -g the export still rides the index)
+    for (usize ei = 0; ei < ALEN(c->exports); ei++) {
+        const char *want = c->exports[ei];
+        bool hit = false;
+        for (usize fi = 0; fi < ALEN(m->funcs); fi++) {
+            if (m->funcs[fi].name && strcmp(m->funcs[fi].name, want) == 0) {
+                WExport ex = { .kind = EXP_FUNC, .name = want,
+                               .idx = (u32)(ALEN(m->imports) + fi) };
+                APUSH(m->exports, ex);
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) {
+            diag_say("rho: --export: '%s' is not an emitted fn", want);
+            return NULL;
+        }
+    }
     return m;
 }
 

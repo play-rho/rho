@@ -570,6 +570,26 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                              sym_str(nm));
                 return sem_set(e, ty_err())->ty;
             }
+            // W.R10: a two-segment extern call — the real host
+            // import; args type against the annotated fn type and
+            // the emitter resolves s->fn to the import's index
+            if (r->item && r->item->kind == ND_EXTERN
+                && r->item->u.konst.ext_mod) {
+                Ty *ct = r->item->u.konst.ty;
+                for (usize i = 0; i < ALEN(e->u.call.args); i++)
+                    ck_expr(c, e->u.call.args[i],
+                            i < ALEN(ct->u.fn.params) ? ct->u.fn.params[i]
+                                                      : NULL);
+                if (ALEN(e->u.call.args) != ALEN(ct->u.fn.params)) {
+                    diag_err(e->span, "'%s' takes %zu argument(s), got %zu",
+                             sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]),
+                             ALEN(ct->u.fn.params), ALEN(e->u.call.args));
+                    return sem_set(e, ty_err())->ty;
+                }
+                s->fn = r->item;
+                s->home = r->home;
+                return sem_set(e, ct->u.fn.ret)->ty;
+            }
             if (!r->fn) {
                 diag_err(callee->span, "'%s' is not callable here",
                          sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]));

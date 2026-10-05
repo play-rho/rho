@@ -816,6 +816,30 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
             x->exit_code = (int)(i32)(u32)args[0];
             return true;
         }
+        // W.R10: the user-import host shims — deterministic answers
+        // so the floor can pin programs that call them (the real
+        // clock under wasmtime differs; only rc/resolution pin)
+        if (strcmp(imp->name, "clock_time_get") == 0 && nargs == 3) {
+            // (clock_id, precision, out_ptr): write timestamp=1,
+            // resolution=1 — deterministic; rc 0
+            if (args[2] + 16 <= (u64)x->mem_pages * 65536ULL) {
+                u64 one = 1;
+                memcpy(x->mem + args[2], &one, 8);
+                memcpy(x->mem + args[2] + 8, &one, 8);
+            }
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
+        if (strcmp(imp->name, "random_get") == 0 && nargs == 2) {
+            // (buf, len): fill with a pinned non-random pattern
+            for (u64 i = 0; i < args[1]
+                 && args[0] + i < (u64)x->mem_pages * 65536ULL; i++)
+                x->mem[args[0] + i] = (u8)(0xA5 ^ (i & 0xFF));
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
         // fd_read(fd, iovs, iovs_len, nread_ptr) -> errno (std.io)
         if (strcmp(imp->name, "fd_read") == 0 && nargs == 4) {
             u64 got = 0;

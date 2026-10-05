@@ -1,0 +1,20 @@
+// spec: module-system (W.R10) — the two-segment extern is a REAL
+// host import: the module imports it and calls it; the one-segment
+// form stays the inert 0.2.0 shape. The rc pins cross-runtime
+// (wasmtime's real clock and the interpreter's deterministic shim
+// agree on success); the timestamps do NOT pin.
+// exit: 0
+// out: clock rc=0
+// out: rand rc=0
+extern "wasi_snapshot_preview1" "clock_time_get" : fn(i32, i64, i32) -> i32;
+extern "wasi_snapshot_preview1" "random_get" : fn(i32, i32) -> i32;
+
+fn main() -> i32 {
+  let ts = make([]u8, 16, 0);
+  let rc = clock_time_get(1, 0, slice_ptr(ts));
+  printf("clock rc={}\n", rc);
+  let rb = make([]u8, 8, 0);
+  let rc2 = random_get(slice_ptr(rb), 8);
+  printf("rand rc={}\n", rc2);
+  return 0;
+}

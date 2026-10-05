@@ -440,6 +440,28 @@ static Node *parse_const_static_extern(P *p, bool is_static) {
     Node *n = p_new(p, k);
     p->pos++;
     if (k == ND_STATIC) p_expect(p, T_MUT, "'mut' (statics are 'static mut')");
+    // W.R10: two-segment extern — `extern "mod" "name" : fn(...)...;`
+    // a real host import; one-segment keeps the inert 0.2.0 shape
+    if (k == ND_EXTERN && p_at(p, T_STRING)) {
+        Token *mt = p->toks + p->pos++;
+        if (!p_at(p, T_STRING)) {
+            p_err(p, "two-segment extern wants a module string and "
+                     "an import name string");
+            return n;
+        }
+        Token *nt = p->toks + p->pos++;
+        n->u.konst.ext_mod = mt->sval;
+        n->u.konst.name = intern_n(nt->sval, nt->slen);
+        if (p_eat(p, T_COLON)) {
+            n->u.konst.ty = parse_type(p);
+        }
+        if (!n->u.konst.ty || n->u.konst.ty->kind != TY_FN) {
+            p_err(p, "a two-segment extern annotates a fn type");
+        }
+        p_expect(p, T_SEMI, "';' after extern");
+        p_stamp_end(p, n);
+        return n;
+    }
     n->u.konst.name = p_expect_ident(p, "a name");
     if (p_eat(p, T_COLON)) {
         n->u.konst.ty = parse_type(p);

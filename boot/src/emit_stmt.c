@@ -750,6 +750,57 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         emit_cmp_assign_ids(&em, tbl);
     }
 
+    // W.R10: user host imports claim their func indices FIRST —
+    // appended to the import section before any fn reserves, so
+    // every later index accounts for them (the index law:
+    // ALEN(imports) + ALEN(funcs) at append time)
+    for (usize mi = 0; mi < ALEN(g->modules); mi++) {
+        Module *mod = g->modules[mi];
+        if (!mod->pf) continue;
+        for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
+            Node *d = mod->pf->decls[di];
+            if (d->kind != ND_EXTERN || !d->u.konst.ext_mod) continue;
+            if (map_get(em.fn_idx, ptr_key(d))) continue;
+            Ty *ct = d->u.konst.ty;
+            WType wt;
+            memset(&wt, 0, sizeof wt);
+            ValType *ps = NULL;
+            for (usize pi = 0; pi < ALEN(ct->u.fn.params); pi++) {
+                Ty *pt = ct->u.fn.params[pi];
+                ValType v = pt->kind == TY_I64 || pt->kind == TY_U64
+                                ? VT_I64
+                            : pt->kind == TY_F32 ? VT_F32
+                            : pt->kind == TY_F64 ? VT_F64
+                                                 : VT_I32;
+                APUSH(ps, v);
+            }
+            ValType *rs = NULL;
+            if (ct->u.fn.ret && ct->u.fn.ret->kind != TY_UNIT) {
+                Ty *rt = ct->u.fn.ret;
+                ValType v = rt->kind == TY_I64 || rt->kind == TY_U64
+                                ? VT_I64
+                            : rt->kind == TY_F32 ? VT_F32
+                            : rt->kind == TY_F64 ? VT_F64
+                                                 : VT_I32;
+                APUSH(rs, v);
+            }
+            wt.params = ps;
+            wt.results = rs;
+            u32 tidx = (u32)ALEN(em.m->types);
+            APUSH(em.m->types, wt);
+            WImport wi = { .module = d->u.konst.ext_mod,
+                           .name = sym_str(d->u.konst.name),
+                           .typeidx = tidx };
+            // store index+1: a 0 import index must not read as a
+            // missing entry (the fn paths never store 0 — fns sit
+            // after the whole import section)
+            u32 imp_idx = (u32)ALEN(em.m->imports);
+            APUSH(em.m->imports, wi);
+            map_put(em.fn_idx, ptr_key(d),
+                    (void *)(uintptr_t)(imp_idx + 1));
+        }
+    }
+
     em.nkernel = kernel_install(em.m,
                                 (u32)ALEN(em.walkers)
                                 + (u32)em.nclosure_walkers);
@@ -1019,7 +1070,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         } else {
             e(&em, OP_I32_CONST, 0);
         }
-        e(&em, OP_CALL, 1);   // proc_exit import index 1
+        e(&em, OP_CALL, k_ids.proc_exit);   // the live import index
         e(&em, OP_UNREACHABLE, 0);
         e(&em, OP_END, 0);
         wf.code = em.code;
