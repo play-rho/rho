@@ -1905,6 +1905,29 @@ Two 0.2.0 laws up front:
   taxes the settle hot path — revisit only if a grow-window
   abort loop ever shows up in practice.
 
+### 2026-10-05 (session 5, final — THE INTERP ROAD CLOSES: the ring
+### is green on BOTH roads; defect 78's speed dividend)
+
+- The relaunched interp child leg (`rho-self build zz_selfcli.rho
+  -g`, fuel 2^44) COMPLETED in 34 minutes, exit 0 — the prior
+  ">6h, dies at every alarm" estimate was a SYMPTOM of the
+  counting bugs (the pair-release family leaked and corrupted
+  counts, ballooning the allocator's arena the interpreter had to
+  walk); with defect 78 closed the interpretation is fast.
+- The interp-built child validates; the grandchild leg from it
+  builds and runs ("hello, rho"), and its artifact is
+  BYTE-IDENTICAL to the mirror's build on the same tree — the
+  ring now closes through BOTH the interpreter road and the
+  wasmtime road with agreeing bytes.
+- Self pool dedupe landed the same evening (pool_str keys content
+  to offset): the child's pool 590KB -> ~20KB, the artifact
+  2.06MB -> 1.98MB, matching boot's pool_by_key law.
+- The parallel session's in-flight defect-80 work (kernel_eq grey
+  memo + passes.rho + tests) rode into the dedupe commit via the
+  shared tree; the commit message discloses it, and the tree was
+  verified green as committed (selftest 0 failed, battery 184/184,
+  suites 153/153).
+
 ### 2026-10-05 (session 5, continued — DEFECT 79 FILED: chain reads
 ### mis-address; the const-string tail closed; the staged splits land)
 
