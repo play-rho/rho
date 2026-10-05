@@ -1698,6 +1698,16 @@ Two 0.2.0 laws up front:
   late generic-instantiation layouts are the prime suspect,
   same family as planes_of's late-lowering fallback) is the
   next session's dig.
+- Probe results (negative, all mirror-built then run under
+  wasmtime — GREEN): 200 plain structs w/ string fields (elem
+  203, runs); 50 and 100 structs EACH with its own Vec[Si]
+  instantiation + push (elem 151/301, run). Plain scale and
+  plain generics do NOT trigger it — the child's specific
+  feature mix (?-channel pairs, Option/Result payloads, deep
+  enums, impl-Eq dispatch, the eq memo) is the remaining
+  surface. Probes live in /tmp/d78/. NOTE for repro attempts:
+  200-instantiation builds exceed the default interp budget
+  (raise RHO_FUEL; ~7min+ and still slow).
 - Repro (seconds): stage any tree with the child artifact, write
   `build/selfcli.txt` = "frobnicate\nx\n", `wasmtime run --dir .
   <child.wasm>` → 134. Artifacts kept: the live-tree child at
