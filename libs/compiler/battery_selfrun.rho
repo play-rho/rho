@@ -1043,6 +1043,102 @@ test "fmt: the if-expression and closure statement shapes" {
   assert(!str_contains(got4, "i32 { return 7; }"));
   assert(!str_contains(got4, "\nreturn x + 1;\n};"));
 }
+test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
+  // `while i < len(s)` re-proves i before every iteration: the
+  // accesses before any write to i keep no check (the guard IS
+  // the proof); a write before the access, or a shadowing let,
+  // keeps it. The counter must be usize — the same-type law with
+  // the builtin's usize return is what makes non-negativity a
+  // given (the signed `as i32` idiom is NOT provable here and
+  // keeps its check — that rides a later cut).
+  let src = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5c2_probe.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  match driver.build_full("/tmp/wr5c2_probe.rho", false) {
+    Result.Err(e) => {
+      panic("build: " + e);
+    },
+    Result.Ok(b) => {
+      let s2 = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(!str_contains(s2, "index out of bounds"));
+    },
+  }
+  // the write comes FIRST — the access may see i == len
+  let src2 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    i += 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5c2_probe2.rho", src2) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/wr5c2_probe2.rho", false) {
+    Result.Err(e) => {
+      panic("build2: " + e);
+    },
+    Result.Ok(b2) => {
+      let s3 = str_from_bytes(b2.bytes, len(b2.bytes) as i32);
+      assert(str_contains(s3, "index out of bounds"));
+    },
+  }
+  // the access inside an if branch, before the increment
+  let src3 = "fn sum(xs: []i32, take: bool) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    if take {\n      t += xs[i];\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v, true));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5c2_probe3.rho", src3) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  match driver.build_full("/tmp/wr5c2_probe3.rho", false) {
+    Result.Err(e) => {
+      panic("build3: " + e);
+    },
+    Result.Ok(b3) => {
+      let s4 = str_from_bytes(b3.bytes, len(b3.bytes) as i32);
+      assert(!str_contains(s4, "index out of bounds"));
+    },
+  }
+  // a shadowing let stops the name from naming the guarded
+  // binding — the check stays
+  let src4 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    let i = 0;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5c2_probe4.rho", src4) {
+    Result.Err(e) => {
+      panic("write4: " + e);
+    },
+    Result.Ok(_w4) => {},
+  }
+  match driver.build_full("/tmp/wr5c2_probe4.rho", false) {
+    Result.Err(e) => {
+      panic("build4: " + e);
+    },
+    Result.Ok(b4) => {
+      let s5 = str_from_bytes(b4.bytes, len(b4.bytes) as i32);
+      assert(str_contains(s5, "index out of bounds"));
+    },
+  }
+  // the signed idiom (len as i32 with an i32 counter) is NOT
+  // provable — a negative i would slip the guard — the check
+  // stays on both compilers
+  let src5 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5c2_probe5.rho", src5) {
+    Result.Err(e) => {
+      panic("write5: " + e);
+    },
+    Result.Ok(_w5) => {},
+  }
+  match driver.build_full("/tmp/wr5c2_probe5.rho", false) {
+    Result.Err(e) => {
+      panic("build5: " + e);
+    },
+    Result.Ok(b5) => {
+      let s6 = str_from_bytes(b5.bytes, len(b5.bytes) as i32);
+      assert(str_contains(s6, "index out of bounds"));
+    },
+  }
+}
 test "fmt: float literals print the exact runtime text" {
   assert(fmt.float_text(1.0) == "1.0");
   assert(fmt.float_text(0.5) == "0.5");

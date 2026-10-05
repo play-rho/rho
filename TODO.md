@@ -1789,10 +1789,37 @@ first). The additive law (plan §0) governs everything.
       the trap message pools into the data segment iff a check
       exists; the WAT renders data as a note) + the self battery
       twin; for_test green under both runners; superdiff green.
-      REMAINING for M3: manual `s[i]` under a provable guard
-      (`while i < len(s)` dataflow), range-analysis cuts — the
-      checker-proof surface grows in later cuts, unproven accesses
-      always keep the check.
+      CUT 2 LANDED 2026-10-06 (both compilers, the `while i <
+      len(s)` dataflow): a guard of exactly `i < len(s)` — the
+      CALL form of len over a single-segment binding — proves
+      `s[i]` for the iteration prefix before any write to i or
+      rebinding of s; the checker marks Node.no_bcheck and the
+      emitters skip exactly that check. The proof's soundness
+      shape: the same-type law forces i to usize (non-negative by
+      the type), slices/strings are fixed-length values, only a
+      let/assign rebinds a local, and writes AFTER an access are
+      fine (the guard re-proves before every iteration). A
+      shadowing `let` counts as a write; exclusive branches union
+      their writes; closure and defer bodies never execute under
+      the guard and are not descended into; the signed idiom
+      (`i < len(s) as i32`) is deliberately NOT provable (a
+      negative i slips that guard) and the METHOD form `s.len()`
+      proves nothing (it may be a user len with a signed count)
+      — both keep their checks on both compilers. Pins: boot
+      checktest while_guard_check_free (drop/keep × write-order,
+      if-branch, shadow, signed idiom; red-first honored — 9 red
+      rows on the pre-change binary) + while_guard_fuzz (the
+      dedicated fuzz row: 120 random guard-loop programs built as
+      semantic twins — `len(s)` vs `len(s) + 0`, the +0 defeating
+      the syntactic matcher so its build keeps every check —
+      stdout+exit must match; an unsound elimination diverges);
+      the self battery's cut-2 row (5 probes through the self
+      compiler's own build_full). Canary byte-stable (the canary
+      has no guarded manual access). REMAINING for M3:
+      range-analysis cuts (const-width windows, `as i32` with
+      init/step tracking, if-guard forms) — the checker-proof
+      surface grows in later cuts, unproven accesses always keep
+      the check.
 
 ### W.2 — registered, later releases (not 0.2.1; mirrors plan §2.2–§2.4)
 
@@ -1853,6 +1880,22 @@ first). The additive law (plan §0) governs everything.
   home module" vs "the home module") was caught reviewing the
   stash diff before it could reach a commit — diag texts are
   parity-pinned; retype nothing.
+- **W.R5 CUT 2 LANDED same session** (the `while i < len(s)`
+  dataflow, both compilers): guard-proved manual accesses drop
+  their bounds check. The soundness shape is worth remembering:
+  the same-type law makes the counter usize (non-negative by
+  TYPE — no init/step tracking needed), only the CALL form of
+  len proves (a user method len may return a signed count), and
+  the signed `as i32` idiom is deliberately unprovable — that is
+  why the corpus's most common loop shape still carries its
+  check (a later cut with init/step tracking widens it). The
+  dedicated fuzz row is a TWIN differential: `len(s)` vs
+  `len(s) + 0` — semantically identical, syntactically
+  unmatched, so one build eliminates and the other keeps every
+  check; 120 random programs, stdout+exit must agree. Red-first
+  honored on the drop/keep row (9 red rows pre-change).
+  Selftest 1936/0, battery 195/195, suites 174/174, superdiff
+  172/0/2, canary byte-stable.
 
 ### 2026-10-04 (session 2 — Phases P/E land; the 2000-line debt mapped)
 

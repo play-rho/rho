@@ -1513,6 +1513,243 @@ static void desugar_for(Node *n) {
     n->pub = pb;
 }
 
+// ---- W.R5 cut 2: guard-proved index accesses ----------------------------------------
+//
+// `while i < len(s) { ... s[i] ... }` — the guard re-proves i
+// before every iteration, so an access may drop its bounds check
+// exactly when nothing has written i (or rebound s) between the
+// guard and the access in the body's statement order. A write
+// AFTER an access is fine (the next guard re-proves it); a
+// shadowing `let` counts as a write (the name stops naming the
+// guarded binding); exclusive branches (if/match arms) union
+// their writes conservatively; nested whiles re-run this pass at
+// their own check with their own fresh state, so this walk only
+// threads the OUTER pairs through them; closure and defer bodies
+// do not execute under the guard and are never descended into.
+// The base is deliberately restricted to a single-segment PATH —
+// a plain slice/string binding: slices are fixed-length values,
+// a local cannot be mutated by a method call, and nothing but a
+// let/assign can rebind it. Unhandled shapes simply stay checked
+// (sound by omission); the unproven-access law is untouched.
+
+typedef struct {
+    Sym ivar;       // the guarded index variable
+    Sym base;       // the slice/string binding len() measured
+} GuardPair;
+
+// `i < len(s)`: len must be THE builtin over a buffer binding
+// (an aggregate's own len() never proves indexing — and only the
+// CALL form proves anything: the method form `s.len()` may be a
+// user len returning a signed count, so both compilers refuse it
+// here and such loops simply keep their checks)
+static bool guard_pair_of(Node *cond, GuardPair *out) {
+    if (cond->kind != ND_BINARY || cond->u.binary.op != OP_LT)
+        return false;
+    Node *li = cond->u.binary.l, *le = cond->u.binary.r;
+    if (li->kind != ND_PATH || ALEN(li->u.path.segs) != 1)
+        return false;
+    if (le->kind != ND_CALL || le->u.call.callee->kind != ND_PATH
+        || ALEN(le->u.call.callee->u.path.segs) != 1
+        || !sym_eq(le->u.call.callee->u.path.segs[0], intern("len"))
+        || ALEN(le->u.call.args) != 1)
+        return false;
+    Node *arg = le->u.call.args[0];
+    if (arg->kind != ND_PATH || ALEN(arg->u.path.segs) != 1)
+        return false;
+    Sem *ls = sem_of(le);
+    if (!ls || !ls->builtin_len) return false;
+    Sem *as = sem_of(arg);
+    Ty *at = as ? as->ty : NULL;
+    if (!at || (at->kind != TY_SLICE && at->kind != TY_STRING))
+        return false;
+    out->ivar = li->u.path.segs[0];
+    out->base = arg->u.path.segs[0];
+    return true;
+}
+
+static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
+                               usize np, Sym **written);
+
+static void mark_guarded_expr(Node *e, const GuardPair *pairs,
+                              usize np, Sym **written) {
+    if (!e) return;
+    switch (e->kind) {
+    case ND_INDEX: {
+        Node *ix = e->u.index.idx;
+        if (ix && ix->kind == ND_PATH && ALEN(ix->u.path.segs) == 1) {
+            for (usize p = 0; p < np; p++) {
+                if (!sym_eq(ix->u.path.segs[0], pairs[p].ivar)) continue;
+                Node *rv = e->u.index.recv;
+                if (!rv || rv->kind != ND_PATH
+                    || ALEN(rv->u.path.segs) != 1
+                    || !sym_eq(rv->u.path.segs[0], pairs[p].base))
+                    continue;
+                bool bad = false;
+                for (usize w = 0; w < ALEN(*written); w++)
+                    if (sym_eq((*written)[w], pairs[p].ivar)
+                        || sym_eq((*written)[w], pairs[p].base)) {
+                        bad = true;
+                        break;
+                    }
+                if (!bad) e->no_bcheck = true;
+                break;
+            }
+        }
+        mark_guarded_expr(e->u.index.recv, pairs, np, written);
+        mark_guarded_expr(e->u.index.idx, pairs, np, written);
+        return;
+    }
+    case ND_BINARY:
+        mark_guarded_expr(e->u.binary.l, pairs, np, written);
+        mark_guarded_expr(e->u.binary.r, pairs, np, written);
+        return;
+    case ND_UNARY:
+        mark_guarded_expr(e->u.unary.opnd, pairs, np, written);
+        return;
+    case ND_CALL:
+        for (usize i = 0; i < ALEN(e->u.call.args); i++)
+            mark_guarded_expr(e->u.call.args[i], pairs, np, written);
+        return;
+    case ND_METHOD:
+        mark_guarded_expr(e->u.method.recv, pairs, np, written);
+        for (usize i = 0; i < ALEN(e->u.method.args); i++)
+            mark_guarded_expr(e->u.method.args[i], pairs, np, written);
+        return;
+    case ND_FIELD:
+        mark_guarded_expr(e->u.field.recv, pairs, np, written);
+        return;
+    case ND_SLICE:
+        mark_guarded_expr(e->u.range.recv, pairs, np, written);
+        mark_guarded_expr(e->u.range.lo, pairs, np, written);
+        mark_guarded_expr(e->u.range.hi, pairs, np, written);
+        return;
+    case ND_STRUCT_LIT:
+    case ND_VARIANT:
+        for (usize i = 0; i < ALEN(e->u.agg.fvals); i++)
+            mark_guarded_expr(e->u.agg.fvals[i], pairs, np, written);
+        return;
+    case ND_MAKE:
+        mark_guarded_expr(e->u.make.count, pairs, np, written);
+        mark_guarded_expr(e->u.make.fill, pairs, np, written);
+        return;
+    case ND_SLICE_LIT:
+        for (usize i = 0; i < ALEN(e->u.elems); i++)
+            mark_guarded_expr(e->u.elems[i], pairs, np, written);
+        return;
+    case ND_WEAK_FROM:
+    case ND_Q:
+    case ND_PANIC:
+        mark_guarded_expr(e->u.expr1, pairs, np, written);
+        return;
+    case ND_AS:
+        mark_guarded_expr(e->u.as_.expr, pairs, np, written);
+        return;
+    case ND_IF:
+        mark_guarded_expr(e->u.if_.cond, pairs, np, written);
+        mark_guarded_stmts(e->u.if_.then_blk, pairs, np, written);
+        if (e->u.if_.else_blk) {
+            if (e->u.if_.else_blk->kind == ND_IF)
+                mark_guarded_expr(e->u.if_.else_blk, pairs, np, written);
+            else
+                mark_guarded_stmts(e->u.if_.else_blk, pairs, np, written);
+        }
+        return;
+    case ND_MATCH:
+        mark_guarded_expr(e->u.match_.scrutinee, pairs, np, written);
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *a = e->u.match_.arms[i];
+            mark_guarded_expr(a->u.arm.guard, pairs, np, written);
+            if (a->u.arm.body && a->u.arm.body->kind == ND_BLOCK)
+                mark_guarded_stmts(a->u.arm.body, pairs, np, written);
+            else
+                mark_guarded_expr(a->u.arm.body, pairs, np, written);
+        }
+        return;
+    case ND_BLOCK:
+        mark_guarded_stmts(e, pairs, np, written);
+        return;
+    default:
+        // leaves, paths, closures (their bodies run elsewhere) —
+        // nothing to prove and nothing to descend into
+        return;
+    }
+}
+
+static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
+                               usize np, Sym **written) {
+    if (!b) return;
+    if (b->kind == ND_BLOCK) {
+        for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
+            Node *st = b->u.block.stmts[i];
+            switch (st->kind) {
+            case ND_LET:
+                mark_guarded_expr(st->u.let_.init, pairs, np, written);
+                // a shadowing let stops the name from naming the
+                // guarded binding — poison from here on
+                for (usize p = 0; p < np; p++)
+                    if (sym_eq(st->u.let_.name, pairs[p].ivar)
+                        || sym_eq(st->u.let_.name, pairs[p].base)) {
+                        APUSH(*written, st->u.let_.name);
+                        break;
+                    }
+                break;
+            case ND_ASSIGN: {
+                // the rhs evaluates before the target is written
+                mark_guarded_expr(st->u.assign.rhs, pairs, np, written);
+                mark_guarded_expr(st->u.assign.lhs, pairs, np, written);
+                Node *lhs = st->u.assign.lhs;
+                if (lhs && lhs->kind == ND_PATH
+                    && ALEN(lhs->u.path.segs) == 1)
+                    for (usize p = 0; p < np; p++)
+                        if (sym_eq(lhs->u.path.segs[0], pairs[p].ivar)
+                            || sym_eq(lhs->u.path.segs[0], pairs[p].base)) {
+                            APUSH(*written, lhs->u.path.segs[0]);
+                            break;
+                        }
+                break;
+            }
+            case ND_EXPR_STMT:
+            case ND_RETURN:
+                mark_guarded_expr(st->u.expr1, pairs, np, written);
+                break;
+            case ND_DEFER:
+                // runs at scope exit — not under the guard
+                break;
+            case ND_IF:
+                mark_guarded_expr(st, pairs, np, written);
+                break;
+            case ND_WHILE:
+                // this walk threads the OUTER pairs through the
+                // nested body (its guard still dominates); the
+                // nested while runs its own pass at its check
+                mark_guarded_expr(st->u.loop_.cond, pairs, np, written);
+                mark_guarded_stmts(st->u.loop_.body, pairs, np, written);
+                break;
+            case ND_LOOP:
+                mark_guarded_stmts(st->u.loop_.body, pairs, np, written);
+                break;
+            case ND_FOR:
+                mark_guarded_expr(st->u.for_.iter, pairs, np, written);
+                mark_guarded_stmts(st->u.for_.body, pairs, np, written);
+                break;
+            case ND_MATCH:
+                mark_guarded_expr(st, pairs, np, written);
+                break;
+            case ND_UNSAFE:
+                mark_guarded_stmts(st->u.expr1, pairs, np, written);
+                break;
+            default:
+                break;
+            }
+        }
+        if (b->u.block.tail)
+            mark_guarded_expr(b->u.block.tail, pairs, np, written);
+        return;
+    }
+    // a non-block statement routed here (arm bodies, else blocks)
+    mark_guarded_expr(b, pairs, np, written);
+}
+
 static void ck_stmt(Ck *c, Node *s) {
     switch (s->kind) {
     case ND_LET: {
@@ -1607,6 +1844,16 @@ static void ck_stmt(Ck *c, Node *s) {
         Ty *cond = ck_expr(c, s->u.loop_.cond, ty_new(TY_BOOL));
         if (cond->kind != TY_BOOL)
             diag_err(s->u.loop_.cond->span, "the condition must be bool");
+        // W.R5 cut 2: a `i < len(s)` guard proves `s[i]` for the
+        // iteration prefix before any write to i or rebinding of
+        // s — mark what proves, leave everything else checked
+        {
+            GuardPair gp;
+            if (guard_pair_of(s->u.loop_.cond, &gp)) {
+                Sym *written = NULL;
+                mark_guarded_stmts(s->u.loop_.body, &gp, 1, &written);
+            }
+        }
         ck_stmt(c, s->u.loop_.body);
         return;
     }

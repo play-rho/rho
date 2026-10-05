@@ -156,6 +156,10 @@ MARKS = {
                                               "D7b left this row unmarked; tests/lang/lints_test rides both runners"),
     ("check", "for_access_check_free"): ('facade:"W.R5: the for desugar\'s own access carries no bounds check"',
                                          "W.R5 cut 1 left this row unmarked"),
+    ("check", "while_guard_check_free"): ('facade:"W.R5 cut 2: a while len-guard proves the prefix\'s accesses"',
+                                           "the drop/keep pins; the signed-idiom negative rides both"),
+    ("check", "while_guard_fuzz"): ("skip: boot-internal twin differential at the CLI level (len(s) vs len(s) + 0 through rho run); the self side rides the battery cut-2 row",
+                                    ""),
     ("check", "cmp_steps_on_demand"): ("skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff",
                                        ""),
 }
