@@ -1387,16 +1387,42 @@ Two 0.2.0 laws up front:
       the // set: overrides, the fmt anchor law, Show routing,
       slice fields, the generics emit ladder, impl-Eq dispatch,
       the RHO_FUEL knob, the six-defect set — see the status log)
-- [ ] **H2.2** Self chain: mirror → child → grandchild, graded
+- [x] **H2.2** Self chain: mirror → child → grandchild, graded
       behaviorally; the ring (boot → self → hello → run) pinned and
       time-capped; boot retires to reference/trust root.
-- [ ] **H2.3** The 0.2.0 release: prebuilt `rho-boot` binaries for
+      (DONE 2026-10-05/06: both roads green and byte-identical —
+      the wasmtime road (tools/ring.sh: boot == mirror ==
+      child/grandchild on hello bytes + the defect-80 500k
+      eq-abort row + the closure-lanes native row, all capped) and
+      the interpreter road (the in-process child completes in
+      ~35 CPU-min post-d78/d80 — the >6h deaths were the defect-80
+      memo leak amplified inside the interpreter's own kernel;
+      the interp-built child is BYTE-IDENTICAL to the wasmtime
+      child, 1980861 bytes, verified on the final post-defect-83
+      tree). boot now serves as the reference/trust root; the
+      self compiler carries the language forward.)
+- [x] **H2.3** The 0.2.0 release: prebuilt `rho-boot` binaries for
       **darwin/aarch64** (Apple Silicon — macOS is aarch64-only; no
       darwin/amd64 artifact), **linux/arm64**, and **linux/amd64**,
       plus the compiler as one wasm module. Release gate: the full
       suite green on every platform and the determinism canary
       byte-compared across all three; SHA256SUMS; English
       RELEASE.md.
+
+      (DONE 2026-10-05/06: dist/ carries rho-boot-0.2.0-{darwin-aarch64,
+      linux-arm64, linux-amd64} + rho-0.2.0.wasm + SHA256SUMS, built by
+      tools/release.sh. The amd64 artifact builds inside alpine's
+      native musl gcc under qemu (the host musl cross is a broken
+      install); the arm64 through the messense cross; the wasm
+      determinism double-built byte-identical + wasm-validates.
+      VERIFICATION on every platform: hello smoke + the FULL suites
+      (154/154 under docker linux/amd64-qemu AND linux/arm64-native,
+      canary byte-compared against the committed pin on all three
+      builds). Getting there forced the portability set (musl GCC's
+      stricter analysis: format-truncation math, the negative-left-
+      shift UB in the sleb decoder, POSIX symbol visibility) and the
+      distributed-layout std/ fix (mods_std_dir probes beside-then-
+      parent). RELEASE.md documents the artifacts + the ring.)
 
 ## Phase P — rho-pkg (0.2.x; nothing starts before Phase H is green — 0.1.x is standard-library completion only)
 
@@ -1656,6 +1682,66 @@ Two 0.2.0 laws up front:
   NOT check; stderr is not captured). rho check on a NESTED
   facade (backends/wasm/lib.rho as root) cannot resolve up-level
   uses by design — always check from libs/compiler/lib.rho.
+
+### 2026-10-05/06 (session 7 — PHASE H EXIT: H2.2 + H2.3 DONE; defect
+### 83 found+fixed same night; the 0.2.0 release verified on three
+### platforms)
+
+- **DEFECT 83 (both compilers, found by the gate's wasm-validate
+  leg over the new closure-lanes pin, commit 7d2ebee):** float
+  statics and f32 arithmetic were mis-laned end to end. boot parked
+  a float static store in the default i32 temp (type-invalid since
+  B7.6 — no suite ever WROTE a float static, and the in-process
+  interpreter is lane-lenient so everything ran); self's GSet
+  immediate arms pushed i32.const into i64 statics and f64.const
+  into f32 statics; and self's emit_bin float-kind arms (FAdd/
+  FSub/FMul/FDiv) hardcoded the f64 lane — every UNFOLDED f32
+  arithmetic in a self-built module was type-invalid (existing f32
+  coverage folded, compared, or was f64; defect 75 fixed emit_cmp's
+  exact twin and the bin arms were missed). Pins:
+  lang/static_floats_test (floor row). Debug lesson: after the
+  maps-for-maps reasoning went in circles, a two-line printf in
+  gen_inst (enum `as i32` = tag) found the lane disagreement in
+  one run — instrument first when two immutable maps disagree.
+- **night4's staged kernel_eq.c d80 port carried one extra
+  OP_END** — unbalanced blocks; the selftest's bodies_end_cleanly
+  row named k.eq and 42 rows cascaded (the C twin of the verified
+  rho fix had a miscount; staged-but-never-executed fixes are
+  UNVERIFIED fixes). Fixed before any commit landed; the parallel
+  session's 294c92d swept it in with night4's staged set.
+- **H2.2 CLOSED — both roads, byte-identical:** the ring
+  (tools/ring.sh --skip-child on the final tree): boot == mirror
+  == child/grandchild on hello bytes, the defect-80 500k eq-abort
+  row linear on both compilers natively, closure lanes native on
+  both. The interpreter road: the in-process child finished in
+  35 wall-minutes (the >6h alarm deaths were defect-80's memo leak
+  amplified inside the interpreter's own kernel) and the interp
+  child is BYTE-IDENTICAL to the wasmtime child (1980861 bytes) —
+  determinism across engines at whole-compiler scale.
+- **H2.3 DONE — the 0.2.0 release verified on every platform:**
+  dist/ = rho-boot-0.2.0-darwin-aarch64 + linux-arm64 (musl cross)
+  + linux-amd64 (built INSIDE alpine's native musl gcc under qemu
+  — the host's musl-cross-make x86_64 install is an empty shell)
+  + rho-0.2.0.wasm (determinism double-build byte-identical,
+  wasm-validates) + SHA256SUMS. Each linux platform verified under
+  docker: hello smoke + the FULL suites 154/154 + the canary
+  byte-compared against the committed pin; darwin canary identical.
+  Design split made explicit: --selftest is a DEV-TREE surface
+  (perl/python3/wasmtime legs, ./build/rho paths); the distributed
+  binary's verification = suites + canary, fully self-contained.
+- **The portability set (musl GCC's stricter analysis; Apple clang
+  silent on all of it):** -Wformat-truncation buffer math (two
+  127-byte %s pastes vs cmd[256]), -Wparentheses on the (i64)-1
+  cast chain, the sleb decoder's negative left shift (real UB),
+  %llu/PRIu64, POSIX visibility (musl hides realpath behind
+  _POSIX_C_SOURCE; Apple hides mkdtemp behind ANY feature macro —
+  the fix is _DEFAULT_SOURCE under #if !defined(__APPLE__)), and
+  mods_std_dir now probes the binary's OWN directory for std/
+  before ../std (the released layout sits beside std/, and the
+  old ../std-only law broke every use-std program in it).
+- Network laws recorded for this host: docker hub unreachable —
+  docker.m.daocloud.io mirror; alpine's apk CDN hangs — the tuna
+  mirror; ~/cross aarch64 works, x86_64 is broken.
 
 ### 2026-10-05 (session 6 — DEFECT 79 CLOSED AS SPEC-CORRECT: fresh
 ### owning slices; the slice-OOB pins; the make-count parity fix)
