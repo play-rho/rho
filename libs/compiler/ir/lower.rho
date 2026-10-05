@@ -6071,8 +6071,76 @@ fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, stri
   }
   return Result.Err("the generic instance of '" + target.name + "' was not registered (checker/lowering drift)");
 }
+// W.R10: the extern signature key — "ext:<mod>:<name>:<params>><ret>"
+// with i32/i64/f32/f64 runes; irgen's pre-pass parses it back and
+// registers the import BEFORE the kernel (the index law)
+fn ext_key(mod_s: string, nm: string, ty: Ty) -> string {
+  let mut k = "ext:" + mod_s + ":" + nm + ":";
+  match ty {
+    Ty.Fn(ps, rs) => {
+      let mut i = 0;
+      while i < len(ps) as i32 {
+        k = k + ty_lane_rune(ps[i]);
+        i = i + 1;
+      }
+      k = k + ">";
+      if len(rs) > 0 { k = k + ty_lane_rune(rs[0]); }
+    },
+    _ => { k = k + "?"; },
+  }
+  return k;
+}
+
+fn ty_lane_rune(t: Ty) -> string {
+  match t {
+    Ty.I64 => { return "l"; },
+    Ty.U64 => { return "l"; },
+    Ty.F32 => { return "f"; },
+    Ty.F64 => { return "d"; },
+    _ => { return "i"; },
+  }
+}
+
 fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let callee = e.callee.get();
+  // W.R10: a two-segment extern call — args in declaration order,
+  // one IR call to the ext key (the ownership paths never touch a
+  // host scalar)
+  if callee.kind == NodeKind.Path && callee.segs.len() == 1 {
+    match resolve_path(lw.ck, lw.ck.cur_mod, callee.segs) {
+      Option.Some(sm) => {
+        match sm.item {
+          Option.Some(it) => {
+            if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
+              match it.ty_ann {
+                Option.Some(Ty.Fn(ps2, rs2)) => {
+                  let mut args = Vec[Val] { buf: [], n: 0 };
+                  let mut ai = 0;
+                  while ai < e.args.len() {
+                    let mut pw: Option[Ty] = Option.None;
+                    if ai < len(ps2) as i32 {
+                      pw = Option.Some(ps2[ai]);
+                    }
+                    args.push(low_expr(mut lw, e.args.get(ai).get(), pw));
+                    ai = ai + 1;
+                  }
+                  let key = ext_key(it.ext_mod, it.name, it.ty_ann.get());
+                  if len(rs2) > 0 {
+                    return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(key, args)));
+                  }
+                  let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(key, args));
+                  return Val.I64(0);
+                },
+                _ => {  },
+              }
+            }
+          },
+          Option.None => {  },
+        }
+      },
+      Option.None => {  },
+    }
+  }
   // Enum.Variant(payload) through the CALL shape: a two-segment
   // path whose first segment resolves to an enum
   if callee.kind == NodeKind.Path && callee.segs.len() == 2 {

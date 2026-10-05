@@ -935,7 +935,13 @@ fn build_strequal(mut f: KFn) {
 }
 // ---- install (slice 1: the core) ---------------------------------------------------------
 pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
+  // W.R10: user host imports may occupy the sections' heads — the
+  // kernel's import and type indices ride the live bases
+  let ty_base = m.types.len() as i32;
+  let imp_base = m.imports.len() as i32;
   let mut ids = new_kids();
+  ids.fd_write = imp_base;
+  ids.proc_exit = imp_base + 1;
   // imports first: fd_write 0, proc_exit 1, fd_read 2
   let mut fdp = Vec[ValT] { buf: [], n: 0 };
   fdp.push(I32);
@@ -950,11 +956,11 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   exp_.push(I32);
   let tex = WType { params: exp_, results: Vec[ValT] { buf: [], n: 0 } };
   m.types.push(tex);
-  let ifd = WImport { module: "wasi_snapshot_preview1", field: "fd_write", tyidx: 0 };
+  let ifd = WImport { module: "wasi_snapshot_preview1", field: "fd_write", tyidx: ty_base };
   m.imports.push(ifd);
-  let iex = WImport { module: "wasi_snapshot_preview1", field: "proc_exit", tyidx: 1 };
+  let iex = WImport { module: "wasi_snapshot_preview1", field: "proc_exit", tyidx: ty_base + 1 };
   m.imports.push(iex);
-  let ird = WImport { module: "wasi_snapshot_preview1", field: "fd_read", tyidx: 0 };
+  let ird = WImport { module: "wasi_snapshot_preview1", field: "fd_read", tyidx: ty_base };
   m.imports.push(ird);
   // state: bump/end init + the classes table + the cycle messages
   let mut state = Vec[u8] { buf: [], n: 0 };
@@ -986,7 +992,7 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   let d = WData { offset: 0, bytes: state };
   m.datas.push(d);
   if m.mem_min < 2 { m.mem_min = 2; }
-  let ctx = KCtx { fd_write: 0, proc_exit: 1, fd_read: 2, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, nwalkers: nwalkers, walker_type: -1, buf_alloc: -1, buf_fill: -1, strcat2: -1, append: -1, append_ch: -1, srelease: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, fmt_digits: -1, fmt_digits_sprint: -1, path_open: -1, fd_close: -1 };
+  let ctx = KCtx { fd_write: imp_base, proc_exit: imp_base + 1, fd_read: imp_base + 2, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, nwalkers: nwalkers, walker_type: -1, buf_alloc: -1, buf_fill: -1, strcat2: -1, append: -1, append_ch: -1, srelease: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, fmt_digits: -1, fmt_digits_sprint: -1, path_open: -1, fd_close: -1 };
   // the drop-walker signature (i32) -> (): type 2, before any
   // kernel fn types — release dispatches through it
   let mut wp = Vec[ValT] { buf: [], n: 0 };
@@ -994,7 +1000,7 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   let tw = WType { params: wp, results: Vec[ValT] { buf: [], n: 0 } };
   m.types.push(tw);
   let mut ctx2 = ctx;
-  ctx2.walker_type = 2;
+  ctx2.walker_type = ty_base + 2;
   // the syscall-tail imports: path_open (nine lanes) + fd_close,
   // imports 3 and 4; their types ride after the walker's
   let mut pop_ = Vec[ValT] { buf: [], n: 0 };
@@ -1023,8 +1029,8 @@ pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
   m.imports.push(ipo);
   let ifc = WImport { module: "wasi_snapshot_preview1", field: "fd_close", tyidx: tfc_idx };
   m.imports.push(ifc);
-  ctx2.path_open = 3;
-  ctx2.fd_close = 4;
+  ctx2.path_open = imp_base + 3;
+  ctx2.fd_close = imp_base + 4;
   let mut f = knew();
   build_class_of(mut f);
   ctx2.class_of = k_emit(mut m, mut f, "k.class_of");

@@ -130,9 +130,130 @@ pub fn gen_module(mut funcs: Vec[IrFunc], ls: Layouts) -> Result[WModule, string
   let ntests = Vec[TestExport] { buf: [], n: 0 };
   return gen_module_g(mut funcs, ls, none, ntests);
 }
+// W.R10: scan the IR for extern-call keys ("ext:<mod>:<name>:
+// <params>><ret>") — each distinct key (first-seen order) becomes
+// a wasm import registered BEFORE kernel_install, so every later
+// index accounts for it (the same law as boot's pre-pass)
+fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
+  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut fi = 0;
+  while fi < funcs.len() {
+    let f = funcs.get(fi).get();
+    let mut bi = 0;
+    while bi < f.blocks.len() {
+      let blk = f.blocks.get(bi).get();
+      let mut ii = 0;
+      while ii < blk.insts.len() {
+        let ins = blk.insts.get(ii).get();
+        match ins.op {
+          IrOp.Call(nm, args) => {
+            if len(nm) > 4 && nm[0] == 101 && nm[1] == 120 && nm[2] == 116 && nm[3] == 58 {
+              let mut known = false;
+              let mut k = 0;
+              while k < out.len() {
+                if out.get(k).get() == nm {
+                  known = true;
+                }
+                k = k + 1;
+              }
+              if !known {
+                out.push(nm);
+              }
+            }
+          },
+          _ => {  },
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  return out;
+}
+
+fn push_b(mut v: []u8, b: u8) -> []u8 {
+  let n = len(v) as i32;
+  let mut grown = make([]u8, n + 1, 0);
+  let mut i = 0;
+  while i < n {
+    grown[i] = v[i];
+    i = i + 1;
+  }
+  grown[n] = b;
+  return grown;
+}
+
+pub struct ExtImp {
+  module: string,
+  field: string,
+  params: Vec[ValT],
+  results: Vec[ValT],
+}
+
+fn rune_lane(r: u8) -> ValT {
+  if r == 108 { return I64; }
+  if r == 102 { return F32; }
+  if r == 100 { return F64; }
+  return I32;
+}
+
+// parse "ext:<mod>:<name>:<params>><ret>" into an import shape
+fn ext_import_of(key: string) -> Result[ExtImp, string] {
+  // walk: 'e' 'x' 't' ':' mod ':' name ':' params '>' ret
+  let n = len(key) as i32;
+  let mut at = 4;
+  let mut mb = make([]u8, 0, 0);
+  while at < n && key[at] != 58 {
+    mb = push_b(mut mb, key[at]);
+    at = at + 1;
+  }
+  at = at + 1;
+  let mut nb = make([]u8, 0, 0);
+  while at < n && key[at] != 58 {
+    nb = push_b(mut nb, key[at]);
+    at = at + 1;
+  }
+  at = at + 1;
+  let mod_s = str_from_bytes(mb, len(mb) as i32);
+  let nm = str_from_bytes(nb, len(nb) as i32);
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  let mut in_ret = false;
+  while at < n {
+    if key[at] == 62 {
+      in_ret = true;
+    } else {
+      if in_ret {
+        rs.push(rune_lane(key[at]));
+      } else {
+        ps.push(rune_lane(key[at]));
+      }
+    }
+    at = at + 1;
+  }
+  if len(mod_s) == 0 || len(nm) == 0 {
+    return Result.Err("irgen: malformed extern key '" + key + "'");
+  }
+  return Result.Ok(ExtImp { module: mod_s, field: nm, params: ps, results: rs });
+}
+
 fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: Vec[TestExport]) -> Result[WModule, string] {
   let nwalkers = ls.walkers.len() as i32;
   let mut m = model.wmod_new();
+  // W.R10: the user host imports claim their indices first
+  let exts = scan_ext_imports(funcs);
+  let mut ei = 0;
+  while ei < exts.len() {
+    match ext_import_of(exts.get(ei).get()) {
+      Result.Err(msg) => { return Result.Err(msg); },
+      Result.Ok(xi) => {
+        m.types.push(WType { params: xi.params, results: xi.results });
+        m.imports.push(WImport { module: xi.module, field: xi.field, tyidx: m.types.len() - 1 });
+      },
+    }
+    ei = ei + 1;
+  }
   let kids = kernel_install(mut m, nwalkers);
   let mut g = Gen { m: m, ids: kids, fidx: new_iidx(), f: funcs.get(0).get(), code: Vec[WInstr] { buf: [], n: 0 }, locs: Vec[i32] { buf: [], n: 0 }, lanes: Vec[ValT] { buf: [], n: 0 }, blocal: 0, pool: 0, pool_of: Map[i32, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i32], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map[Vec[ValT], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[ValT]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0 };
   // the statics' globals pre-create with their comptime inits
@@ -162,6 +283,13 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   while ki < g.m.funcs.len() {
     reg(mut g, g.m.funcs.get(ki).get().name, base + ki);
     ki = ki + 1;
+  }
+  // W.R10: the user host imports sit at the section's head — their
+  // ext keys resolve to their own import indices
+  let mut ei2 = 0;
+  while ei2 < exts.len() {
+    reg(mut g, exts.get(ei2).get(), ei2);
+    ei2 = ei2 + 1;
   }
   // the dispatch table: [0 = dummy (also the eq engine's step-0
   // black-marking sentinel)][drop walkers — k.release dispatches
@@ -417,7 +545,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     } else {
       sc.push(instr(WOp.I32Const, 0));
     }
-    sc.push(instr(WOp.Call, 1));
+    // proc_exit rides the LIVE import index (user host imports may
+    // occupy the section's head before the kernel's)
+    sc.push(instr(WOp.Call, g.ids.proc_exit as u64));
     sc.push(instr(WOp.Unreachable, 0));
     sc.push(instr(WOp.End, 0));
     let sps = Vec[ValT] { buf: [], n: 0 };

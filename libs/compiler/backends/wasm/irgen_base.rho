@@ -1496,7 +1496,44 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       // (generic clones lower after their callers) — fall back to
       // the pre-fix i32 form for those
       let fi2 = idx - g.m.imports.len() as i32;
-      let cparams = if fi2 >= 0 && fi2 < g.m.funcs.len() as i32 { let cty = g.m.funcs.get(fi2).get().tyidx; g.m.types.get(cty).get().params } else { match g.planes_of.get(name) { Option.Some(pl) => pl, Option.None => Vec[ValT] { buf: [], n: 0 }, } };
+      // W.R10: an extern import's key carries the signature — the
+      // runes after the second ':' are the param lanes (an i64
+      // immediate must park i64.const)
+      let cparams = if len(name) > 4 && name[0] == 101 && name[1] == 120 && name[2] == 116 && name[3] == 58 {
+        let mut colons = 0;
+        let mut at2 = 0;
+        let n2 = len(name) as i32;
+        while at2 < n2 {
+          if name[at2] == 58 {
+            colons = colons + 1;
+          }
+          at2 = at2 + 1;
+        }
+        let mut pl = Vec[ValT] { buf: [], n: 0 };
+        if colons >= 3 {
+          let mut c2 = 0;
+          let mut at3 = 0;
+          while at3 < n2 {
+            if name[at3] == 58 {
+              c2 = c2 + 1;
+            } else {
+              if c2 == 3 && name[at3] != 62 {
+                if name[at3] == 108 {
+                  pl.push(I64);
+                } else if name[at3] == 102 {
+                  pl.push(F32);
+                } else if name[at3] == 100 {
+                  pl.push(F64);
+                } else {
+                  pl.push(I32);
+                }
+              }
+            }
+            at3 = at3 + 1;
+          }
+        }
+        pl
+      } else if fi2 >= 0 && fi2 < g.m.funcs.len() as i32 { let cty = g.m.funcs.get(fi2).get().tyidx; g.m.types.get(cty).get().params } else { match g.planes_of.get(name) { Option.Some(pl) => pl, Option.None => Vec[ValT] { buf: [], n: 0 }, } };
       // the callee's WFunc is not materialized yet (a generic
       // clone lowering after its caller) — the IR pre-pass's
       // param-slot-lane table stands in, so lane conversions

@@ -382,7 +382,11 @@ fn dump_node(n: Node, d: i32) -> string {
     return out;
   }
   if k == NodeKind.ExternDecl {
-    out = out + "extern " + n.name + " : ";
+    if len(n.ext_mod) > 0 {
+      out = out + "extern \"" + n.ext_mod + "\" \"" + n.name + "\" : ";
+    } else {
+      out = out + "extern " + n.name + " : ";
+    }
     match n.ty_ann {
       Option.Some(t) => { out = out + check.render(t); },
       Option.None => { out = out + "?"; },

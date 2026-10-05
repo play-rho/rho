@@ -1770,7 +1770,16 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       } else {
         put(mut f, "extern ");
       }
-      put(mut f, d.name);
+      if len(d.ext_mod) > 0 {
+        // W.R10: the two-segment form keeps its strings raw
+        put(mut f, "\"");
+        put(mut f, d.ext_mod);
+        put(mut f, "\" \"");
+        put(mut f, d.name);
+        put(mut f, "\" ");
+      } else {
+        put(mut f, d.name);
+      }
       match d.ty_ann {
         Option.Some(t) => {
           put(mut f, ": ");

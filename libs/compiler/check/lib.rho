@@ -1435,6 +1435,47 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         }
       }
       let name = c.segs.get(c.segs.len() - 1).get();
+      // W.R10: a two-segment extern call — the real host import;
+      // args type against the annotated fn type (mirror of boot's
+      // ck_call branch; the lowering resolves the name to the
+      // import's index)
+      if c.segs.len() == 1 {
+        match resolve_path(ck, ck.cur_mod, c.segs) {
+          Option.Some(sm) => {
+            match sm.item {
+              Option.Some(it) => {
+                if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
+                  match it.ty_ann {
+                    Option.Some(Ty.Fn(ps2, rs2)) => {
+                      let mut i2 = 0;
+                      while i2 < e.args.len() {
+                        let mut pw2: Option[Ty] = Option.None;
+                        if i2 < len(ps2) as i32 {
+                          pw2 = Option.Some(ps2[i2]);
+                        }
+                        expr_ty(mut ck, e.args.get(i2).get(), pw2);
+                        i2 = i2 + 1;
+                      }
+                      if e.args.len() != len(ps2) as i32 {
+                        bail(mut ck, "'" + name + "' takes " + format("{}", len(ps2) as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
+                        return Ty.Err;
+                      }
+                      if len(rs2) > 0 { return rs2[0]; }
+                      return Ty.Unit;
+                    },
+                    _ => {
+                      bail(mut ck, "'" + name + "' is not callable");
+                      return Ty.Err;
+                    },
+                  }
+                }
+              },
+              Option.None => {  },
+            }
+          },
+          Option.None => {  },
+        }
+      }
       // the builtin len(): one slice or string operand
       if c.segs.len() == 1 && name == "len" && e.args.len() == 1 {
         let at = expr_ty(mut ck, e.args.get(0).get(), Option.None);
