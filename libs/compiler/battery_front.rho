@@ -1,0 +1,1172 @@
+// battery_front — the lex/diag/ty/driver-verb and parse/g17/dump-ast battery blocks (carved from lib.rho; the collection law sweeps every .rho under libs/compiler into `rho test libs/compiler`)
+use lex;
+use diag;
+use backends.wasm;
+use backends.wasm.WOp;
+use backends.wasm.emit_wat;
+use backends.wasm.OpBytes;
+use backends.wasm.instr;
+use backends.wasm.ValT;
+use backends.wasm.WType;
+use backends.wasm.WInstr;
+use backends.wasm.WImport;
+use backends.wasm.WFunc;
+use backends.wasm.WExport;
+use backends.wasm.WElem;
+use backends.wasm.WData;
+use backends.wasm.WModule;
+use backends.wasm.WRun;
+use backends.wasm.ExpKind;
+use backends.wasm.wmod_new;
+use backends.wasm.write;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use backends.wasm.op_bytes;
+use backends.wasm.op_from_bytes;
+use backends.wasm.kernel_install;
+use backends.wasm.KIds;
+use backends.wasm.WElem;
+use backends.wasm.knew;
+use backends.wasm.f64_of_bits;
+use backends.wasm.f64_of_f32_bits;
+use check;
+use parse;
+use modsys;
+use comptime;
+use ir;
+use ir.assign_es;
+use backends;
+use driver;
+use fmt;
+use runner;
+use lex.TokKind;
+use lex.Span;
+use lex.Token;
+use lex.ScanOut;
+use lex.Comment;
+use ty.Ty;
+use parse.Node;
+use parse.NodeKind;
+use parse.ParsedFile;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use ir.Val;
+use ir.IrParam;
+use ir.IrBlock;
+use ir.IrTy;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrOp;
+use ir.Term;
+use driver.Cli;
+use modsys.Module;
+use modsys.Binding;
+use modsys.Graph;
+use check.Ck;
+use check.GInst;
+use check.StaticSym;
+use check.CVal;
+use backends.wasm.K_HDR_BYTES;
+use ir.Layout;
+use ir.Layouts;
+use check.FnSym;
+use check.ModSyms;
+use check.Sem;
+use check.TypeSym;
+use std.collections.Vec;
+
+// white-box blocks live HERE — the facade is its own root, so
+// every sibling package resolves (a subpackage standing alone
+// cannot see its siblings: the two-base law)
+test "spans cover nested spans" {
+  let outer = lex.span(10, 40);
+  let inner = lex.span(12, 3);
+  let past = lex.span(50, 4);
+  assert(outer.covers(inner));
+  assert(!outer.covers(past));
+}
+test "tokens carry values not spellings" {
+  let a = lex.token(TokKind.Int, lex.span(0, 4));
+  let mut b = lex.token(TokKind.Int, lex.span(0, 4));
+  b.ival = 16;
+  let c = lex.token(TokKind.Int, lex.span(6, 2));
+  assert(c.kind == TokKind.Int);
+  assert(b.ival == 16);
+}
+test "the diag catalog renders deterministically" {
+  let d = diag.err(lex.span(42, 3), 102, "unknown escape");
+  let a = diag.render(d, "a.rho");
+  let b = diag.render(d, "a.rho");
+  assert(a == b);
+  assert(a == "a.rho:42: error 102: unknown escape");
+}
+test "diag errors are visible, warnings are not fatal" {
+  let mut ds = diag.diags_new();
+  ds.report(diag.warn(lex.span(0, 1), 1, "never-written mut"));
+  assert(!ds.has_errors());
+  ds.report(diag.err(lex.span(1, 1), 2, "bad"));
+  assert(ds.has_errors());
+  assert(ds.len() == 2);
+}
+test "ty renders canonically" {
+  assert(check.render(Ty.Unit) == "()");
+  assert(check.render(Ty.I32) == "i32");
+  assert(check.render(Ty.Slice(make([]Ty, 1, Ty.U8))) == "[]u8");
+  let mut v = make([]Ty, 1, Ty.I32);
+  v[0] = Ty.I32;
+  assert(check.render(Ty.App("Vec", v)) == "Vec[i32]");
+  let e = make([]Ty, 0, Ty.Unit);
+  assert(check.render(Ty.App("Pt", e)) == "Pt");
+}
+test "ty structural equality sees through nesting" {
+  assert(check.same(Ty.Slice(make([]Ty, 1, Ty.U8)), Ty.Slice(make([]Ty, 1, Ty.U8))));
+  assert(!check.same(Ty.Slice(make([]Ty, 1, Ty.U8)), Ty.Slice(make([]Ty, 1, Ty.I32))));
+  let v1 = make([]Ty, 1, Ty.I32);
+  let v2 = make([]Ty, 1, Ty.I32);
+  assert(check.same(Ty.App("Vec", v1), Ty.App("Vec", v2)));
+  let v3 = make([]Ty, 1, Ty.Str);
+  assert(!check.same(Ty.App("Vec", v1), Ty.App("Vec", v3)));
+  assert(!check.same(Ty.App("Vec", v1), Ty.App("Map", v2)));
+}
+test "comptime folds wrap at the lane width" {
+  match comptime.fold_int("+", 127, 1, 8) {
+    Result.Ok(v) => { assert(v == -128); },
+    Result.Err(e) => { assert(false); },
+  }
+  match comptime.fold_int("*", 32, 8, 8) {
+    Result.Ok(v) => { assert(v == 0); },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "comptime never folds defined panics" {
+  match comptime.fold_int("/", 5, 0, 32) {
+    Result.Ok(v) => { assert(false); },
+    Result.Err(e) => { assert(e == "division by zero is a compile error, not a fold"); },
+  }
+  match comptime.fold_int("%", 5, 0, 32) {
+    Result.Ok(v) => { assert(false); },
+    Result.Err(e) => { assert(true); },
+  }
+}
+test "shift counts mask to width-1" {
+  assert(comptime.mask_shift(9, 8) == 1);
+  assert(comptime.mask_shift(33, 32) == 1);
+}
+test "the pipeline is data — names in order, applied in order" {
+  let mut pl = ir.pipeline_new();
+  pl.add(ir.identity_pass("fold"));
+  pl.add(ir.identity_pass("tco"));
+  assert(pl.names() == "fold, tco");
+  // an unknown pass refuses honestly
+  let mut bad = ir.pipeline_new();
+  bad.add(ir.identity_pass("nope"));
+  let f = ir.func_new("z", IrTy.I32, false);
+  match bad.apply(f) {
+    Result.Ok(g) => { assert(false); },
+    Result.Err(e) => { assert(e == "unknown pass 'nope'"); },
+  }
+}
+test "ir values render deterministically" {
+  assert(ir.render_val(Val.Reg(12)) == "%12");
+  assert(ir.render_val(Val.I64(-3)) == "-3");
+  assert(ir.render_val(Val.StrV("hi")) == "\"hi\"");
+}
+test "targets render canonically" {
+  let t = backends.wasm32_wasi();
+  assert(backends.render_target(t) == "wasm32-wasi");
+}
+test "the backend refuses honestly until H1.15" {
+  let b = backends.wasm_backend();
+  assert(backends.render_target(b.target()) == "wasm32-wasi");
+  match b.emit(make([]u8, 1, 0)) {
+    Result.Ok(m) => { assert(false); },
+    Result.Err(e) => { assert(e == "wasm32-wasi emit lands with H1.15"); },
+  }
+}
+test "verbs parse with the program name first" {
+  // field reads through the parsed Cli wait on the filed emit
+  // interaction (defect 20); the parse + exit-code law is the
+  // pinned surface here
+  let mut args = make([]string, 3, "");
+  args[0] = "rho";
+  args[1] = "run";
+  args[2] = "hello.rho";
+  assert(driver.exit_code(driver.parse_args(mut args)) == 0);
+  assert(driver.verb_name(driver.parse_args(mut args).verb) == "run");
+}
+test "unknown verbs and missing paths refuse with 2" {
+  let mut args = make([]string, 2, "");
+  args[0] = "rho";
+  args[1] = "teleport";
+  assert(driver.exit_code(driver.parse_args(mut args)) == 2);
+  let mut bare = make([]string, 2, "");
+  bare[0] = "rho";
+  bare[1] = "check";
+  assert(driver.exit_code(driver.parse_args(mut bare)) == 2);
+}
+test "fmt's fixpoint law over canonical text" {
+  let once = "fn main() -> i32 {\n  return 0;\n}\n";
+  assert(fmt.fixpoint_ok(once, once));
+}
+test "the scanner resolves keywords against identifiers" {
+  match lex.scan("fn let main") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 4);
+      assert(ts.get(3).get().kind == TokKind.Eof);
+      assert(ts.get(0).get().kind == TokKind.Fn);
+      assert(ts.get(1).get().kind == TokKind.Let);
+      assert(ts.get(2).get().kind == TokKind.Ident);
+      assert(ts.get(2).get().text == "main");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "the keyword table is total" {
+  // every reserved word, one sweep: 30 words + 15 type words
+  let src = "fn let mut const static extern struct enum trait impl "
+          + "for dyn test use pub as if else while loop match return "
+          + "defer break continue panic make null Self weak "
+          + "true false i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 "
+          + "bool string";
+  match lex.scan(src) {
+    Result.Ok(ts) => {
+      assert(ts.len() == 46);
+      let mut kinds = make([]TokKind, 45, TokKind.Eof);
+      kinds[0] = TokKind.Fn;
+      kinds[1] = TokKind.Let;
+      kinds[2] = TokKind.Mut;
+      kinds[3] = TokKind.Const;
+      kinds[4] = TokKind.Static;
+      kinds[5] = TokKind.Extern;
+      kinds[6] = TokKind.Struct;
+      kinds[7] = TokKind.Enum;
+      kinds[8] = TokKind.Trait;
+      kinds[9] = TokKind.Impl;
+      kinds[10] = TokKind.For;
+      kinds[11] = TokKind.Dyn;
+      kinds[12] = TokKind.TestT;
+      kinds[13] = TokKind.Use;
+      kinds[14] = TokKind.Pub;
+      kinds[15] = TokKind.As;
+      kinds[16] = TokKind.If;
+      kinds[17] = TokKind.Else;
+      kinds[18] = TokKind.While;
+      kinds[19] = TokKind.Loop;
+      kinds[20] = TokKind.Match;
+      kinds[21] = TokKind.Return;
+      kinds[22] = TokKind.Defer;
+      kinds[23] = TokKind.Break;
+      kinds[24] = TokKind.Continue;
+      kinds[25] = TokKind.Panic;
+      kinds[26] = TokKind.Make;
+      kinds[27] = TokKind.Null;
+      kinds[28] = TokKind.SelfTy;
+      kinds[29] = TokKind.Weak;
+      kinds[30] = TokKind.True;
+      kinds[31] = TokKind.False;
+      kinds[32] = TokKind.I8;
+      kinds[33] = TokKind.I16;
+      kinds[34] = TokKind.I32;
+      kinds[35] = TokKind.I64;
+      kinds[36] = TokKind.U8;
+      kinds[37] = TokKind.U16;
+      kinds[38] = TokKind.U32;
+      kinds[39] = TokKind.U64;
+      kinds[40] = TokKind.Usize;
+      kinds[41] = TokKind.F32;
+      kinds[42] = TokKind.F64;
+      kinds[43] = TokKind.BoolTy;
+      kinds[44] = TokKind.StrTy;
+      let mut i = 0;
+      while i < 45 {
+        assert(ts.get(i).get().kind == kinds[i]);
+        i = i + 1;
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "int literals scan with boot's bases" {
+  match lex.scan("0 42 1_000 0x1F 0xff 0b1010 18446744073709551615") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 8);
+      assert(ts.get(0).get().kind == TokKind.Int);
+      assert(ts.get(0).get().ival == 0);
+      assert(ts.get(1).get().ival == 42);
+      assert(ts.get(2).get().ival == 1000);
+      assert(ts.get(3).get().ival == 31);
+      assert(ts.get(4).get().ival == 255);
+      assert(ts.get(5).get().ival == 10);
+      assert(ts.get(6).get().ival == 18446744073709551615);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // "1." and ".5" are not float literals; ".." between ints is DotDot
+  match lex.scan("1. .5 1..5") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 8);
+      assert(ts.get(0).get().kind == TokKind.Int);
+      assert(ts.get(1).get().kind == TokKind.Dot);
+      assert(ts.get(2).get().kind == TokKind.Dot);
+      assert(ts.get(3).get().kind == TokKind.Int);
+      assert(ts.get(4).get().kind == TokKind.Int);
+      assert(ts.get(5).get().kind == TokKind.DotDot);
+      assert(ts.get(6).get().kind == TokKind.Int);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "spans are byte offsets into the text" {
+  match lex.scan("let x") {
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().span.off == 0);
+      assert(ts.get(0).get().span.len == 3);
+      assert(ts.get(1).get().span.off == 4);
+      assert(ts.get(1).get().span.len == 1);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "the scanner takes the longest punctuation match" {
+  match lex.scan("<<= >>= .. ... == != => && |=") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 10);
+      assert(ts.get(0).get().kind == TokKind.ShlEq);
+      assert(ts.get(1).get().kind == TokKind.ShrEq);
+      assert(ts.get(2).get().kind == TokKind.DotDot);
+      assert(ts.get(3).get().kind == TokKind.Ellipsis);
+      assert(ts.get(4).get().kind == TokKind.EqEq);
+      assert(ts.get(5).get().kind == TokKind.Ne);
+      assert(ts.get(6).get().kind == TokKind.FatArrow);
+      assert(ts.get(7).get().kind == TokKind.AmpAmp);
+      assert(ts.get(8).get().kind == TokKind.OrEq);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "the punctuation inventory scans one-for-one" {
+  // every lexeme the grammar spells, in boot's own order; the
+  // adjacency (": . .. ..." then "-> =>") also re-proves longest
+  // match across the table
+  let src = "( ) { } [ ] , ; : . .. ... -> => + - * / % & | ^ ~ "
+          + "< > ! << >> < <= > >= == != = += -= *= /= %= &= |= ^= "
+          + "<<= >>= && || ?";
+  match lex.scan(src) {
+    Result.Ok(ts) => {
+      assert(ts.len() == 49);
+      let mut kinds = make([]TokKind, 48, TokKind.Eof);
+      kinds[0] = TokKind.LP;
+      kinds[1] = TokKind.RP;
+      kinds[2] = TokKind.LBrace;
+      kinds[3] = TokKind.RBrace;
+      kinds[4] = TokKind.LBrack;
+      kinds[5] = TokKind.RBrack;
+      kinds[6] = TokKind.Comma;
+      kinds[7] = TokKind.Semi;
+      kinds[8] = TokKind.Colon;
+      kinds[9] = TokKind.Dot;
+      kinds[10] = TokKind.DotDot;
+      kinds[11] = TokKind.Ellipsis;
+      kinds[12] = TokKind.Arrow;
+      kinds[13] = TokKind.FatArrow;
+      kinds[14] = TokKind.Plus;
+      kinds[15] = TokKind.Minus;
+      kinds[16] = TokKind.Star;
+      kinds[17] = TokKind.Slash;
+      kinds[18] = TokKind.Percent;
+      kinds[19] = TokKind.Amp;
+      kinds[20] = TokKind.Pipe;
+      kinds[21] = TokKind.Caret;
+      kinds[22] = TokKind.Tilde;
+      kinds[23] = TokKind.Lt;
+      kinds[24] = TokKind.Gt;
+      kinds[25] = TokKind.Bang;
+      kinds[26] = TokKind.Shl;
+      kinds[27] = TokKind.Shr;
+      kinds[28] = TokKind.Lt;
+      kinds[29] = TokKind.Le;
+      kinds[30] = TokKind.Gt;
+      kinds[31] = TokKind.Ge;
+      kinds[32] = TokKind.EqEq;
+      kinds[33] = TokKind.Ne;
+      kinds[34] = TokKind.Eq;
+      kinds[35] = TokKind.PlusEq;
+      kinds[36] = TokKind.MinusEq;
+      kinds[37] = TokKind.StarEq;
+      kinds[38] = TokKind.SlashEq;
+      kinds[39] = TokKind.ModEq;
+      kinds[40] = TokKind.AndEq;
+      kinds[41] = TokKind.OrEq;
+      kinds[42] = TokKind.XorEq;
+      kinds[43] = TokKind.ShlEq;
+      kinds[44] = TokKind.ShrEq;
+      kinds[45] = TokKind.AmpAmp;
+      kinds[46] = TokKind.PipePipe;
+      kinds[47] = TokKind.Question;
+      let mut i = 0;
+      while i < 48 {
+        assert(ts.get(i).get().kind == kinds[i]);
+        i = i + 1;
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // postfix ? and a label colon scan as their own kinds
+  match lex.scan("?i32 outer: loop") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 6);
+      assert(ts.get(0).get().kind == TokKind.Question);
+      assert(ts.get(1).get().kind == TokKind.I32);
+      assert(ts.get(2).get().kind == TokKind.Ident);
+      assert(ts.get(3).get().kind == TokKind.Colon);
+      assert(ts.get(4).get().kind == TokKind.Loop);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "number refusals are named" {
+  match lex.scan("1__0") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "misplaced '_' in number literal"); },
+  }
+  // no digits of the base at all: the named base refusal; a valid
+  // digit followed by an out-of-base digit is adjacency instead
+  match lex.scan("0b2") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed binary literal"); },
+  }
+  match lex.scan("0b12") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed number literal"); },
+  }
+  match lex.scan("5x") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed number literal"); },
+  }
+  match lex.scan("0x") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed hex literal"); },
+  }
+  // adjacency outranks range: boot checks the trailing identifier
+  // character before the u64 ceiling
+  match lex.scan("99999999999999999999999z") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed number literal"); },
+  }
+  match lex.scan("1e") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed number literal"); },
+  }
+  match lex.scan("1.5e") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed exponent"); },
+  }
+  match lex.scan("1e999") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "float literal out of range"); },
+  }
+  match lex.scan("1e-9999") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "float literal out of range"); },
+  }
+  // the u64 ceiling on its own (no trailing ident char to mask it)
+  match lex.scan("99999999999999999999999") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "integer literal out of range"); },
+  }
+  // exactly half the min subnormal: half-even rounds a nonzero
+  // literal to zero, and zero-from-nonzero refuses
+  match lex.scan("2.47e-324") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "float literal out of range"); },
+  }
+}
+test "floats scan with boot's shapes" {
+  // digits '.' digit | digits e[+-]digits; '.' without a digit
+  // after it is not a float (1. is Int Dot)
+  match lex.scan("1.5 1e5 2E+8 1.5e-3 1_0.5 3.0e0 1. .5") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 11);
+      assert(ts.get(0).get().kind == TokKind.Float);
+      assert(ts.get(1).get().kind == TokKind.Float);
+      assert(ts.get(2).get().kind == TokKind.Float);
+      assert(ts.get(3).get().kind == TokKind.Float);
+      assert(ts.get(4).get().kind == TokKind.Float);
+      assert(ts.get(5).get().kind == TokKind.Float);
+      assert(ts.get(6).get().kind == TokKind.Int);
+      assert(ts.get(7).get().kind == TokKind.Dot);
+      assert(ts.get(8).get().kind == TokKind.Dot);
+      assert(ts.get(9).get().kind == TokKind.Int);
+      assert(ts.get(0).get().fval == 1.5);
+      assert(ts.get(1).get().fval == 100000.0);
+      assert(ts.get(2).get().fval == 2e8);
+      assert(ts.get(3).get().fval == 1.5e-3);
+      assert(ts.get(4).get().fval == 10.5);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "float values round correctly (half-even on the exact value)" {
+  // the checker folds these literals through BOOT's strtod, so
+  // each == compares two independent rounding paths — a real law,
+  // not a tautology
+  match lex.scan("0.1 2.675 1e-3 2.5e-324 5e-324 2.6e-324") {
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().fval == 0.1);
+      assert(ts.get(1).get().fval == 2.675);
+      assert(ts.get(2).get().fval == 1e-3);
+      assert(ts.get(3).get().fval == 2.5e-324);
+      assert(ts.get(4).get().fval == 5e-324);
+      assert(ts.get(5).get().fval == 2.6e-324);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // the subnormal/normal boundary, one ulp apart; 2^53+1 rounds
+  // to 2^53 (the integer-exactness boundary); a 55-digit tie
+  match lex.scan("2.2250738585072011e-308 2.2250738585072013e-308 2.2250738585072014e-308 1.7976931348623157e308 9007199254740993.0") {
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().fval == 2.2250738585072011e-308);
+      assert(ts.get(1).get().fval == 2.2250738585072013e-308);
+      assert(ts.get(2).get().fval == 2.2250738585072014e-308);
+      assert(ts.get(3).get().fval == 1.7976931348623157e308);
+      assert(ts.get(4).get().fval == 9007199254740993.0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "zero mantissas never underflow (the exponent digits don't count)" {
+  match lex.scan("0e1 0.0e5 0e0 0e-1 0.000e999") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 6);
+      assert(ts.get(0).get().kind == TokKind.Float);
+      assert(ts.get(0).get().fval == 0.0);
+      assert(ts.get(4).get().fval == 0.0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "strings decode the escape set" {
+  match lex.scan("\"a\\nb\\tc\\\\d\\0e\\\"f\\x41g\"") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 2);
+      assert(ts.get(0).get().kind == TokKind.Str);
+      assert(ts.get(0).get().text == "a\nb\tc\\d\x00e\"fAg");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match lex.scan("\"\\u{48}\\u{e9}\\u{20ac}\\u{1F600}\"") {
+    Result.Ok(ts) => {
+      assert(ts.get(0).get().text == "H\u{e9}\u{20ac}\u{1f600}");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // triple-quoted: verbatim, no escapes, marked for fmt replay
+  match lex.scan("\"\"\"a\\nb\"c \"\"\"") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 2);
+      assert(ts.get(0).get().triple);
+      assert(ts.get(0).get().text == "a\\nb\"c ");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // the empty string and the adjacent-quote pair
+  match lex.scan("\"\" \"\"") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 3);
+      assert(ts.get(0).get().text == "");
+      assert(ts.get(1).get().text == "");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "string refusals are named" {
+  match lex.scan("\"\\q\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "unknown escape '\\q' in string literal"); },
+  }
+  match lex.scan("\"\\xzz\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed \\x escape"); },
+  }
+  match lex.scan("\"\\u{d800}\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "invalid code point in \\u escape"); },
+  }
+  match lex.scan("\"\\u{}\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed \\u escape"); },
+  }
+  match lex.scan("\"\\u{110000}\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "invalid code point in \\u escape"); },
+  }
+  // one hex digit is not an \x; \u without braces is malformed
+  match lex.scan("\"\\x4\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed \\x escape"); },
+  }
+  match lex.scan("\"\\u41\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "malformed \\u escape"); },
+  }
+  // a raw newline never rides a single-line string
+  match lex.scan("\"a\nb\"") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "raw newline in single-line string literal"); },
+  }
+  match lex.scan("\"open") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "unterminated string literal"); },
+  }
+  match lex.scan("\"\"\"open") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "unterminated triple-quoted string literal"); },
+  }
+}
+test "comments and whitespace never form tokens" {
+  match lex.scan("let x = 1; // the binding\nreturn x") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 8);
+      assert(ts.get(0).get().kind == TokKind.Let);
+      assert(ts.get(5).get().kind == TokKind.Return);
+      assert(ts.get(6).get().kind == TokKind.Ident);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "comments ride the side-table, never the stream" {
+  match lex.scan_full("x // first\ny // second one\n\nz") {
+    Result.Ok(o) => {
+      assert(o.toks.len() == 4);
+      assert(o.comments.len() == 2);
+      assert(o.comments.get(0).get().line == 1);
+      assert(o.comments.get(0).get().off == 2);
+      assert(o.comments.get(0).get().len == 8);
+      assert(o.comments.get(1).get().line == 2);
+      assert(o.comments.get(1).get().off == 13);
+      assert(o.comments.get(1).get().len == 13);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // a multi-line triple advances the line counter under a comment
+  match lex.scan_full("\"\"\"a\nb\nc\"\"\" // tail") {
+    Result.Ok(o) => {
+      assert(o.comments.len() == 1);
+      assert(o.comments.get(0).get().line == 3);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // an embedded NUL ends the stream early (boot's peek reads 0)
+  match lex.scan_full("let a\x00let b") {
+    Result.Ok(o) => {
+      assert(o.toks.len() == 3);
+      assert(o.toks.get(2).get().kind == TokKind.Eof);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "stray characters refuse in boot's three forms" {
+  match lex.scan("$") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "stray character '$'"); },
+  }
+  match lex.scan("\r") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "stray character (byte 0x0d)"); },
+  }
+  match lex.scan("\xc3\xa9") {
+    Result.Ok(ts) => { assert(false); },
+    Result.Err(e) => { assert(e == "stray character '\xc3\xa9'"); },
+  }
+}
+test "dump rendering is boot's byte format" {
+  // values not spellings: 0x10 and 16 print the same; floats are
+  // exact bit patterns; strings are length-prefixed escaped bytes
+  let d = driver.dump_tokens("t.rho", "let x = 0x10; let y = 16;\n");
+  let want = "file t.rho\nlet\nident x\n=\nint 16\n;\nlet\nident y\n=\nint 16\n;\neof\n";
+  assert(d == want);
+  let f = driver.dump_tokens("t.rho", "1.5");
+  assert(f == "file t.rho\nfloat 0x3ff8000000000000\neof\n");
+  let s = driver.dump_tokens("t.rho", "\"a\\\\b\"");
+  assert(s == "file t.rho\nstring 3 a\\\\b\neof\n");
+  assert(driver.kind_name(TokKind.ShlEq) == "<<=");
+  assert(driver.kind_name(TokKind.SelfTy) == "Self");
+}
+test "the filter narrows by substring; empty matches everything" {
+  assert(runner.matches_filter("alpha", ""));
+  assert(runner.matches_filter("alpha", "alpha"));
+  assert(runner.matches_filter("alpha", "alp"));
+  assert(!runner.matches_filter("alpha", "beta"));
+}
+test "collection is name-sorted" {
+  let mut names = make([]string, 3, "");
+  names[0] = "zebra";
+  names[1] = "alpha";
+  names[2] = "mid";
+  let s = runner.sorted_names(names);
+  assert(s[0] == "alpha");
+  assert(s[1] == "mid");
+  assert(s[2] == "zebra");
+}
+// ---- the parse battery (H1.3 — B2.1's declaration rows, ported) -----------------------
+
+test "fn forms parse into the model" {
+  match parse.parse_file("fn main() { return; }") {
+    Result.Ok(pf) => {
+      let d = pf.decls.get(0).get();
+      assert(d.kind == NodeKind.Fn);
+      assert(d.name == "main");
+      assert(d.owner == "");
+      assert(d.gparams.len() == 0);
+      assert(d.params.len() == 0);
+      assert(!d.is_pub);
+      assert(d.body.get().kind == NodeKind.Block);
+      let st = d.body.get().stmts.get(0).get();
+      assert(st.kind == NodeKind.Return);
+      match st.expr1 {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f(mut x: i32, rest: string...) -> i32 { return 0; }") {
+    Result.Ok(pf) => {
+      let d = pf.decls.get(0).get();
+      assert(d.params.len() == 2);
+      let p0 = d.params.get(0).get();
+      assert(p0.is_mut);
+      assert(p0.name == "x");
+      match p0.ty {
+        Option.Some(t) => { assert(check.render(t) == "i32"); },
+        Option.None => { assert(false); },
+      }
+      let p1 = d.params.get(1).get();
+      assert(!p1.is_mut);
+      assert(p1.variadic);
+      match p1.ty {
+        Option.Some(t) => { assert(check.render(t) == "string"); },
+        Option.None => { assert(false); },
+      }
+      match d.ret {
+        Option.Some(t) => { assert(check.render(t) == "i32"); },
+        Option.None => { assert(false); },
+      }
+      let st = d.body.get().stmts.get(0).get();
+      assert(st.kind == NodeKind.Return);
+      assert(st.expr1.get().kind == NodeKind.Int);
+      assert(st.expr1.get().ival == 0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // methods: bare `self` receivers carry no type
+  match parse.parse_file("fn Pt.scale(self, f: f64) { return; }") {
+    Result.Ok(pf) => {
+      let d = pf.decls.get(0).get();
+      assert(d.owner == "Pt");
+      assert(d.name == "scale");
+      let p0 = d.params.get(0).get();
+      assert(p0.name == "self");
+      match p0.ty {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+      assert(!p0.is_mut);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn Pt.set(mut self) { return; }") {
+    Result.Ok(pf) => {
+      let p0 = pf.decls.get(0).get().params.get(0).get();
+      assert(p0.is_mut);
+      assert(p0.name == "self");
+      match p0.ty {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // a TYPED self is not bare
+  match parse.parse_file("fn Pt.get(self: Option[i32]) -> i32 { return 0; }") {
+    Result.Ok(pf) => {
+      let p0 = pf.decls.get(0).get().params.get(0).get();
+      assert(p0.name == "self");
+      match p0.ty {
+        Option.Some(t) => { assert(check.render(t) == "Option[i32]"); },
+        Option.None => { assert(false); },
+      }
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "generics bounds grammar follows §4.1" {
+  // [A, B: Eq] = two parameters
+  match parse.parse_file("fn f[A, B: Eq](x: A, y: B) { return; }") {
+    Result.Ok(pf) => {
+      let gps = pf.decls.get(0).get().gparams;
+      assert(gps.len() == 2);
+      assert(gps.get(0).get().name == "A");
+      assert(gps.get(0).get().bounds.len() == 0);
+      assert(gps.get(1).get().name == "B");
+      assert(gps.get(1).get().bounds.len() == 1);
+      assert(gps.get(1).get().bounds.get(0).get() == "Eq");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // [T: Show, Eq] = one parameter, two bounds
+  match parse.parse_file("fn g[T: Show, Eq](x: T) { return; }") {
+    Result.Ok(pf) => {
+      let gps = pf.decls.get(0).get().gparams;
+      assert(gps.len() == 1);
+      assert(gps.get(0).get().name == "T");
+      assert(gps.get(0).get().bounds.len() == 2);
+      assert(gps.get(0).get().bounds.get(0).get() == "Show");
+      assert(gps.get(0).get().bounds.get(1).get() == "Eq");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // [A: Show, B] = one parameter with bounds Show and B
+  match parse.parse_file("fn h[A: Show, B](x: A) { return; }") {
+    Result.Ok(pf) => {
+      let gps = pf.decls.get(0).get().gparams;
+      assert(gps.len() == 1);
+      assert(gps.get(0).get().name == "A");
+      assert(gps.get(0).get().bounds.len() == 2);
+      assert(gps.get(0).get().bounds.get(0).get() == "Show");
+      assert(gps.get(0).get().bounds.get(1).get() == "B");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "aggregate declarations parse" {
+  let src = "struct Pair[A, B] { a: A, b: B, }\n"
+          + "enum Shape { Unit, Circle(f64), Rect { w: u32, h: u32 } }\n"
+          + "trait Show2 { fn to_str(self) -> string, fn d(self) { return; }, }\n"
+          + "impl[T: Eq, Hash] Eq for Vec[T] { fn eq(self, o: Self) -> bool { return true; } }";
+  match parse.parse_file(src) {
+    Result.Ok(pf) => {
+      assert(pf.decls.len() == 4);
+      let st = pf.decls.get(0).get();
+      assert(st.kind == NodeKind.StructDecl);
+      assert(st.name == "Pair");
+      assert(st.gparams.len() == 2);
+      assert(st.fields.len() == 2);
+      assert(st.fields.get(0).get().name == "a");
+      assert(check.render(st.fields.get(0).get().ty) == "A");
+      assert(st.fields.get(1).get().name == "b");
+      let en = pf.decls.get(1).get();
+      assert(en.kind == NodeKind.EnumDecl);
+      assert(en.name == "Shape");
+      assert(en.variants.len() == 3);
+      let v0 = en.variants.get(0).get();
+      assert(v0.name == "Unit");
+      assert(v0.form == 0);
+      let v1 = en.variants.get(1).get();
+      assert(v1.name == "Circle");
+      assert(v1.form == 1);
+      assert(check.render(v1.tuple_tys.get(0).get()) == "f64");
+      let v2 = en.variants.get(2).get();
+      assert(v2.name == "Rect");
+      assert(v2.form == 2);
+      assert(v2.fields.len() == 2);
+      assert(v2.fields.get(0).get().name == "w");
+      assert(check.render(v2.fields.get(0).get().ty) == "u32");
+      let tr = pf.decls.get(2).get();
+      assert(tr.kind == NodeKind.TraitDecl);
+      assert(tr.name == "Show2");
+      assert(tr.members.len() == 2);
+      assert(tr.members.get(0).get().name == "to_str");
+      match tr.members.get(0).get().body {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+      assert(tr.members.get(1).get().name == "d");
+      assert(tr.members.get(1).get().body.get().kind == NodeKind.Block);
+      let im = pf.decls.get(3).get();
+      assert(im.kind == NodeKind.ImplDecl);
+      assert(im.gparams.get(0).get().name == "T");
+      assert(im.gparams.get(0).get().bounds.len() == 2);
+      assert(im.trait_segs.get(0).get() == "Eq");
+      assert(im.target == "Vec");
+      assert(im.targs.get(0).get() == "T");
+      let m = im.methods.get(0).get();
+      assert(m.name == "eq");
+      assert(m.owner == "Vec");
+      assert(m.params.len() == 2);
+      match m.ret {
+        Option.Some(t) => { assert(check.render(t) == "bool"); },
+        Option.None => { assert(false); },
+      }
+      let body = m.body.get().stmts.get(0).get();
+      assert(body.kind == NodeKind.Return);
+      assert(body.expr1.get().kind == NodeKind.Bool);
+      assert(body.expr1.get().bval);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "const static extern use and test parse" {
+  let src = "const N = 4;\n"
+          + "const M: i64 = 8;\n"
+          + "static mut S: u32 = 0;\n"
+          + "extern putc: fn(u8);\n"
+          + "use geom.point;\n"
+          + "use geom.{a, b as c};\n"
+          + "pub use geom.*;\n"
+          + "pub use geom.Point as P;\n"
+          + "test \"demo\" { }";
+  match parse.parse_file(src) {
+    Result.Ok(pf) => {
+      // the use brace sugar expands: 4 value decls + 5 uses + 1 test
+      assert(pf.decls.len() == 10);
+      let c0 = pf.decls.get(0).get();
+      assert(c0.kind == NodeKind.ConstDecl);
+      assert(c0.name == "N");
+      match c0.ty_ann {
+        Option.Some(t) => { assert(false); },
+        Option.None => {},
+      }
+      assert(c0.init.get().ival == 4);
+      let c1 = pf.decls.get(1).get();
+      match c1.ty_ann {
+        Option.Some(t) => { assert(check.render(t) == "i64"); },
+        Option.None => { assert(false); },
+      }
+      assert(c1.init.get().ival == 8);
+      let s0 = pf.decls.get(2).get();
+      assert(s0.kind == NodeKind.StaticDecl);
+      match s0.ty_ann {
+        Option.Some(t) => { assert(check.render(t) == "u32"); },
+        Option.None => { assert(false); },
+      }
+      let x0 = pf.decls.get(3).get();
+      assert(x0.kind == NodeKind.ExternDecl);
+      assert(x0.name == "putc");
+      match x0.init {
+        Option.Some(x) => { assert(false); },
+        Option.None => {},
+      }
+      match x0.ty_ann {
+        Option.Some(t) => { assert(check.render(t) == "fn(u8)"); },
+        Option.None => { assert(false); },
+      }
+      let u0 = pf.decls.get(4).get();
+      assert(u0.kind == NodeKind.UseDecl);
+      assert(u0.use_segs.len() == 2);
+      assert(u0.use_segs.get(0).get() == "geom");
+      assert(u0.use_segs.get(1).get() == "point");
+      assert(!u0.is_pub);
+      assert(u0.use_as == "");
+      let u1 = pf.decls.get(5).get();
+      assert(u1.use_segs.len() == 2);
+      assert(u1.use_segs.get(1).get() == "a");
+      assert(u1.use_as == "");
+      let u2 = pf.decls.get(6).get();
+      assert(u2.use_segs.get(1).get() == "b");
+      assert(u2.use_as == "c");
+      let u3 = pf.decls.get(7).get();
+      assert(u3.is_pub);
+      assert(u3.use_star);
+      assert(u3.use_segs.len() == 1);
+      let u4 = pf.decls.get(8).get();
+      assert(u4.kind == NodeKind.UseDecl);
+      assert(u4.is_pub);
+      assert(!u4.use_star);
+      assert(u4.use_segs.get(1).get() == "Point");
+      assert(u4.use_as == "P");
+      // the test declaration rides the same expansion (index 9)
+      let t = pf.decls.get(9).get();
+      assert(t.kind == NodeKind.TestDecl);
+      assert(t.test_name == "demo");
+      assert(t.body.get().kind == NodeKind.Block);
+      assert(t.body.get().stmts.len() == 0);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+}
+test "the type grammar covers the frozen forms" {
+  let src = "struct S { a: ?i32, b: []u8, c: weak[Pt], d: fn(u8), "
+          + "e: fn(i32) -> string, f: Map[i32, string], g: Self, h: []?f64 }";
+  match parse.parse_file(src) {
+    Result.Ok(pf) => {
+      let fs = pf.decls.get(0).get().fields;
+      assert(fs.len() == 8);
+      assert(check.render(fs.get(0).get().ty) == "Option[i32]");
+      assert(check.render(fs.get(1).get().ty) == "[]u8");
+      assert(check.render(fs.get(2).get().ty) == "weak[Pt]");
+      assert(check.render(fs.get(3).get().ty) == "fn(u8)");
+      assert(check.render(fs.get(4).get().ty) == "fn(i32) -> string");
+      assert(check.render(fs.get(5).get().ty) == "Map[i32, string]");
+      assert(check.render(fs.get(6).get().ty) == "Self");
+      assert(check.render(fs.get(7).get().ty) == "[]Option[f64]");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // the unit ret on an arrow-less fn type is structural; weak and
+  // fn ride the fix-19 slice indirection (one-element payloads)
+  let r = make([]Ty, 1, Ty.Unit);
+  let ps = make([]Ty, 1, Ty.U8);
+  assert(check.same(Ty.Fn(ps, r), Ty.Fn(ps, r)));
+  let w1 = make([]Ty, 1, Ty.I32);
+  let w2 = make([]Ty, 1, Ty.U32);
+  assert(!check.same(Ty.Weak(w1), Ty.Weak(w2)));
+  assert(check.same(Ty.Weak(w1), Ty.Weak(w1)));
+}
+test "blocks parse statements and tail expressions" {
+  match parse.parse_file("fn f() -> i32 { 1 }") {
+    Result.Ok(pf) => {
+      let b = pf.decls.get(0).get().body.get();
+      assert(b.stmts.len() == 0);
+      assert(b.tail.get().kind == NodeKind.Int);
+      assert(b.tail.get().ival == 1);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f() { return; }") {
+    Result.Ok(pf) => {
+      let b = pf.decls.get(0).get().body.get();
+      assert(b.stmts.len() == 1);
+      match b.tail {
+        Option.Some(_) => { assert(false); },
+        Option.None => {},
+      }    },
+    Result.Err(e) => { assert(false); },
+  }
+  // float, bool, string, and path bodies ride the expression floor
+  match parse.parse_file("fn f() { return 1.5; }") {
+    Result.Ok(pf) => {
+      let e0 = pf.decls.get(0).get().body.get().stmts.get(0).get().expr1.get();
+      assert(e0.kind == NodeKind.Float);
+      assert(e0.fval == 1.5);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f() -> bool { true }") {
+    Result.Ok(pf) => {
+      assert(pf.decls.get(0).get().body.get().tail.get().bval);
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  match parse.parse_file("fn f() { return \"hi\\n\"; }") {
+    Result.Ok(pf) => {
+      let e0 = pf.decls.get(0).get().body.get().stmts.get(0).get().expr1.get();
+      assert(e0.kind == NodeKind.Str);
+      assert(e0.sval == "hi\n");
+    },
+    Result.Err(e) => { assert(false); },
+  }
+  // dotted access is a field chain in the full grammar: a.b.c =
+  // Field(c, Field(b, Path(a))) — postfix owns the dots
+  let d = driver.dump_ast("t.rho", "fn f() { return a.b.c; }");
+  let want = "file t.rho\n"
+    + "  fn f [] ()\n"
+    + "    block\n"
+    + "      return\n"
+    + "        field c\n"
+    + "          field b\n"
+    + "            path a\n";
+  assert(d == want);
+}
+test "declaration refusals are named" {
+  match parse.parse_file("fn f(x: i32,) { }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "trailing comma in parameter list"); },
+  }
+  match parse.parse_file("pub impl Eq for X { }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "'pub' does not apply to impl"); },
+  }
+  match parse.parse_file("use a..b;") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected ';' after use, found '..'"); },
+  }
+  match parse.parse_file("x") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected a declaration, found 'ident'"); },
+  }
+  match parse.parse_file("fn 3() { }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected a function name, found 'int'"); },
+  }
+  match parse.parse_file("fn f(x: ) { }") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => { assert(e == "expected a type, found ')'"); },
+  }
+  match parse.parse_file("static S: u32 = 0;") {
+    Result.Ok(pf) => { assert(false); },
+    Result.Err(e) => {
+      assert(e == "expected 'mut' (statics are 'static mut'), found 'ident'");
+    },
+  }
+}
+
+// ---- the g17 + dump-ast battery (H1.3 slice 2) -----------------------------------------
+
+test "g17 renders C's %.17g byte for byte" {
+  // pinned against clang's printf over the boundary zoo: the
+  // subnormal/normal edge, 2^53, the e+300 tail, %g's fixed-form
+  // window [-4, 17), trailing-zero trims, two-digit exponents
+  assert(driver.g17(1.0) == "1");
+  assert(driver.g17(0.5) == "0.5");
+  assert(driver.g17(0.1) == "0.10000000000000001");
+  assert(driver.g17(2.675) == "2.6749999999999998");
+  assert(driver.g17(1e300) == "1.0000000000000001e+300");
+  assert(driver.g17(1.5e-3) == "0.0015");
+  assert(driver.g17(2.2250738585072011e-308) == "2.2250738585072009e-308");
+  assert(driver.g17(2.2250738585072014e-308) == "2.2250738585072014e-308");
+  assert(driver.g17(9007199254740993.0) == "9007199254740992");
+  assert(driver.g17(2.5e-324) == "4.9406564584124654e-324");
+  assert(driver.g17(1.7976931348623157e308) == "1.7976931348623157e+308");
+  assert(driver.g17(3.141592653589793) == "3.1415926535897931");
+  assert(driver.g17(1e-4) == "0.0001");
+  assert(driver.g17(1e-5) == "1.0000000000000001e-05");
+  assert(driver.g17(123456789012345678.0) == "1.2345678901234568e+17");
+  assert(driver.g17(0.30000000000000004) == "0.30000000000000004");
+  assert(driver.g17(1e16) == "10000000000000000");
+  assert(driver.g17(1e17) == "1e+17");
+  assert(driver.g17(99999999999999999.0) == "1e+17");
+  assert(driver.g17(0.0) == "0");
+  // the exact-tie and deep-rounding edges: a dyadic with 13 exact
+  // digits, a 55-digit half-even boundary, and 17/19-digit integers
+  assert(driver.g17(3.814697265625e-06) == "3.814697265625e-06");
+  assert(driver.g17(0.500000000000000166533453693773481063544750213623046875)
+         == "0.50000000000000022");
+  assert(driver.g17(12345678901234567.0) == "12345678901234568");
+  assert(driver.g17(1234567890123456789.0) == "1.2345678901234568e+18");
+}
+test "dump-ast renders boot's byte format" {
+  let d = driver.dump_ast("t.rho", "fn f(mut x: i32, rest: string...) -> i32 { return 0; }");
+  let want = "file t.rho\n"
+    + "  fn f [] (mut x: i32 rest: string...) -> i32\n"
+    + "    block\n"
+    + "      return\n"
+    + "        int 0\n";
+  assert(d == want);
+  let a = driver.dump_ast("t.rho", "fn Pt.set(mut self) { return; }");
+  let want2 = "file t.rho\n"
+    + "  fn Pt.set [] (mut self: _bare)\n"
+    + "    block\n"
+    + "      return\n";
+  assert(a == want2);
+  let b = driver.dump_ast("t.rho", "const N = 4;\nuse geom.{a, b as c};\npub use geom.*;\ntest \"demo\" { }");
+  let want3 = "file t.rho\n"
+    + "  const N\n"
+    + "    int 4\n"
+    + "  use.geom.a\n"
+    + "  use.geom.b as c\n"
+    + "  use pub.geom.*\n"
+    + "  test \"demo\"\n"
+    + "    block\n";
+  assert(b == want3);
+  // floats ride g17; strings ride the uppercase-hex escape law
+  let c = driver.dump_ast("t.rho", "const F = 0.1;\nconst S = \"a\\nb\";");
+  let want4 = "file t.rho\n"
+    + "  const F\n"
+    + "    float 0.10000000000000001\n"
+    + "  const S\n"
+    + "    string \"a\\x0Ab\"\n";
+  assert(c == want4);
+}
