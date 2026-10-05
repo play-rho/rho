@@ -1,0 +1,18 @@
+// spec: std.rand (W.R13) — SplitMix64 pinned byte for byte: the
+// same seed yields the same stream on both compilers (the M11
+// pinnability row). Values cross-checked against an independent
+// Python implementation of the reference algorithm.
+// exit: 0
+// out: 13679457532755275413 2949826092126892291 5139283748462763858
+// out: 16294208416658607535
+// out: 0 0.026433771592597743
+use std.rand;
+
+fn main() -> i32 {
+  let mut r = rand.new(42);
+  printf("{} {} {}\n", rand.next_u64(mut r), rand.next_u64(mut r), rand.next_u64(mut r));
+  let mut r2 = rand.new(0);
+  printf("{}\n", rand.next_u64(mut r2));
+  printf("{} {}\n", rand.below(mut r2, 100), rand.next_f64(mut r2));
+  return 0;
+}

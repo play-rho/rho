@@ -1,0 +1,230 @@
+// std.time — pure-integer calendar math (W.R12, production-plan
+// §7). The clock ANCHOR (clock_time_get) rides the FFI wave
+// (R10); everything here is deterministic arithmetic: no libc,
+// no ambient timezone, no host clock. Civil-from-days follows
+// Hinnant's algorithm (days from 1970-01-01, proleptic Gregorian,
+// year 0 = 1 BCE); every conversion is exact over i64 seconds
+// (roughly ±292 billion years — out of range only at the edges,
+// where the defined panic of arithmetic applies).
+// i64 literal discipline: bare literals are i32 (L4 — the unification
+// is 0.3.0 register work), so the calendar's constants ride typed consts
+const D86400: i64 = 86400;
+const D3600: i64 = 3600;
+const D60: i64 = 60;
+const D2: i64 = 2;
+const D3: i64 = 3;
+const D4: i64 = 4;
+const D6: i64 = 6;
+const D5: i64 = 5;
+const D9: i64 = 9;
+const D10: i64 = 10;
+const D11: i64 = 11;
+const D12: i64 = 12;
+const D29: i64 = 29;
+const D28: i64 = 28;
+const D30: i64 = 30;
+const D31: i64 = 31;
+const D59: i64 = 59;
+const D60S: i64 = 60;
+const D23: i64 = 23;
+const D100: i64 = 100;
+const D153: i64 = 153;
+const D365: i64 = 365;
+const D400: i64 = 400;
+const D399: i64 = 399;
+const D1000: i64 = 1000;
+const D10000: i64 = 10000;
+const D1460: i64 = 1460;
+const D146096: i64 = 146096;
+const D146097: i64 = 146097;
+const D36524: i64 = 36524;
+const D719468: i64 = 719468;
+const DBILLION: i64 = 1000000000;
+const D100M: i64 = 100000000;
+const D7W: i64 = 7;
+const D1: i64 = 1;
+
+pub struct Time {
+  // nanoseconds since the unix epoch (may be negative)
+  nanos: i64,
+}
+
+pub fn from_unix(secs: i64, nanos: i64) -> Time {
+  return Time { nanos: secs * DBILLION + nanos };
+}
+
+pub fn from_unix_millis(ms: i64) -> Time {
+  return Time { nanos: ms * D1000 * D1000 };
+}
+
+pub fn unix_secs(t: Time) -> i64 {
+  return t.nanos / DBILLION;
+}
+
+pub fn subsec_nanos(t: Time) -> i64 {
+  return t.nanos % DBILLION;
+}
+
+pub fn is_leap(y: i64) -> bool {
+  return y % D4 == 0 && (y % D100 != 0 || y % D400 == 0);
+}
+
+pub fn days_in_month(y: i64, m: i64) -> i64 {
+  if m == D2 {
+    if is_leap(y) { return D29; }
+    return D28;
+  }
+  if m == D4 || m == D6 || m == D9 || m == D11 { return D30; }
+  return D31;
+}
+
+// days since 1970-01-01 of the civil date (m in 1..=12)
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+  let yy = if m <= D2 { y - 1 } else { y };
+  let era = (if yy >= 0 { yy } else { yy - D399 }) / D400;
+  let yoe = yy - era * D400;
+  let mp = (m + D9) % D12;
+  let doy = (D153 * mp + D2) / D5 + d - D1;
+  let doe = yoe * D365 + yoe / D4 - yoe / D100 + doy;
+  return era * D146097 + doe - D719468;
+}
+
+// the civil date of a days-since-epoch count
+pub fn civil_from_days(z: i64) -> CivilDate {
+  let z2 = z + D719468;
+  let era = (if z2 >= 0 { z2 } else { z2 - D146096 }) / D146097;
+  let doe = z2 - era * D146097;
+  let yoe = (doe - doe / D1460 + doe / D36524 - doe / D146096) / D365;
+  let y = yoe + era * D400;
+  let doy = doe - (D365 * yoe + yoe / D4 - yoe / D100);
+  let mp = (D5 * doy + D2) / D153;
+  let d = doy - (D153 * mp + D2) / D5 + D1;
+  let m = if mp < D10 { mp + D3 } else { mp - D9 };
+  let y2 = if m <= D2 { y + 1 } else { y };
+  return CivilDate { y: y2, m: m, d: d };
+}
+
+pub struct CivilDate {
+  y: i64,
+  m: i64,
+  d: i64,
+}
+
+pub struct CivilTime {
+  h: i64,
+  mi: i64,
+  s: i64,
+}
+
+fn civil_time_of(t: Time) -> CivilTime {
+  let secs = unix_secs(t);
+  let day = secs / D86400;
+  let rem = secs - day * D86400;
+  return CivilTime { h: rem / D3600, mi: (rem % D3600) / D60, s: rem % D60 };
+}
+
+// 0 = Thursday for 1970-01-01 (ISO weekday: Mon=1..Sun=7)
+pub fn iso_weekday(t: Time) -> i64 {
+  let days = unix_secs(t) / D86400;
+  let w = (days + D4) % D7W;
+  if w < 0 { return w + D7W; }
+  return w;
+}
+
+fn two(v: i64) -> string {
+  if v < D10 { return "0" + format("{}", v); }
+  return format("{}", v);
+}
+
+fn four(v: i64) -> string {
+  let neg = v < 0;
+  let a = if neg { -v } else { v };
+  let s = format("{}", a);
+  let mut pad = "";
+  let mut i = len(s) as i64;
+  while i < D4 {
+    pad = pad + "0";
+    i += 1;
+  }
+  if neg { return "-" + pad + s; }
+  return pad + s;
+}
+
+// UTC RFC3339 with fractional nanos omitted when zero (timezone is
+// never ambient — Z only; §7)
+pub fn format_rfc3339(t: Time) -> string {
+  let date = civil_from_days(unix_secs(t) / 86400);
+  let clock = civil_time_of(t);
+  let frac = subsec_nanos(t);
+  let base = four(date.y) + "-" + two(date.m) + "-" + two(date.d)
+           + "T" + two(clock.h) + ":" + two(clock.mi) + ":" + two(clock.s);
+  if frac == 0 { return base + "Z"; }
+  return base + "." + format("{}", frac) + "Z";
+}
+
+fn digit(c: u8) -> i64 {
+  return (c - 48) as i64;
+}
+
+fn is_digit(c: u8) -> bool {
+  return c >= 48 && c <= 57;
+}
+
+// parse "YYYY-MM-DDTHH:MM:SS[.fffffff][Z]" (the format_rfc3339
+// inverse; a missing time defaults 00:00:00)
+pub fn parse_rfc3339(s: string) -> Result[Time, string] {
+  let n = len(s) as i32;
+  if n < 10 { return Result.Err("time: want at least YYYY-MM-DD"); }
+  if !is_digit(s[0]) || !is_digit(s[1]) || !is_digit(s[2]) || !is_digit(s[3])
+      || s[4] != 45 || !is_digit(s[5]) || !is_digit(s[6]) || s[7] != 45
+      || !is_digit(s[8]) || !is_digit(s[9]) {
+    return Result.Err("time: malformed date");
+  }
+  let y = digit(s[0]) * D1000 + digit(s[1]) * D100 + digit(s[2]) * D10 + digit(s[3]);
+  let mo = digit(s[5]) * D10 + digit(s[6]);
+  let d = digit(s[8]) * D10 + digit(s[9]);
+  if mo < 1 || mo > D12 {
+    return Result.Err("time: month out of range");
+  }
+  if d < 1 || d > days_in_month(y, mo) {
+    return Result.Err("time: day out of range");
+  }
+  let mut h: i64 = 0;
+  let mut mi: i64 = 0;
+  let mut sec: i64 = 0;
+  let mut nanos: i64 = 0;
+  let mut at = 10;
+  if n >= 19 && (s[10] == 84 || s[10] == 32) {
+    if !is_digit(s[11]) || !is_digit(s[12]) || s[13] != 58
+        || !is_digit(s[14]) || !is_digit(s[15]) || s[16] != 58
+        || !is_digit(s[17]) || !is_digit(s[18]) {
+      return Result.Err("time: malformed clock");
+    }
+    h = digit(s[11]) * D10 + digit(s[12]);
+    mi = digit(s[14]) * D10 + digit(s[15]);
+    sec = digit(s[17]) * D10 + digit(s[18]);
+    if h > D23 || mi > D59 || sec > D60S {
+      return Result.Err("time: clock out of range");
+    }
+    at = 19;
+    if at < n && s[at] == 46 {
+      at += 1;
+      let mut scale = D100M;
+      let mut any = false;
+      while at < n && is_digit(s[at]) {
+        if scale > 0 {
+          nanos += digit(s[at]) * scale;
+          scale /= D10;
+        }
+        any = true;
+        at += 1;
+      }
+      if !any { return Result.Err("time: malformed fraction"); }
+    }
+    if at < n && s[at] == 90 { at += 1; }
+  }
+  if at != n { return Result.Err("time: trailing bytes"); }
+  let days = days_from_civil(y, mo, d);
+  let secs = days * D86400 + h * D3600 + mi * D60 + sec;
+  return Result.Ok(Time { nanos: secs * DBILLION + nanos });
+}

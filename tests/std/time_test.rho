@@ -1,0 +1,46 @@
+// spec: std.time (W.R12) — pure-integer calendar math, no libc,
+// no ambient timezone, no host clock (the clock anchor rides the
+// FFI wave). Values cross-checked against Python's datetime.
+// exit: 0
+// out: days=20732
+// out: back=2026-10-6
+// out: epoch=1970-01-01T00:00:00Z
+// out: frac=2026-10-06T12:34:56.123456789Z
+// out: wd=2
+// out: leap=false true true false
+// out: dim=29 28 31 30
+// out: parse=1791290096 500000000
+// out: badmonth=time: month out of range
+// out: badday=time: day out of range
+// out: badclock=time: clock out of range
+use std.time;
+use std.time.days_from_civil;
+
+fn main() -> i32 {
+  printf("days={}\n", days_from_civil(2026, 10, 6));
+  let c = time.civil_from_days(20732);
+  printf("back={}-{}-{}\n", c.y, c.m, c.d);
+  printf("epoch={}\n", time.format_rfc3339(time.from_unix(0, 0)));
+  let t = time.from_unix(days_from_civil(2026, 10, 6) * 86400 + 12 * 3600 + 34 * 60 + 56, 123456789);
+  printf("frac={}\n", time.format_rfc3339(t));
+  printf("wd={}\n", time.iso_weekday(time.from_unix(days_from_civil(2026, 10, 6) * 86400, 0)));
+  printf("leap={} {} {} {}\n", time.is_leap(1900), time.is_leap(2000), time.is_leap(2024), time.is_leap(2026));
+  printf("dim={} {} {} {}\n", time.days_in_month(2024, 2), time.days_in_month(2026, 2), time.days_in_month(2026, 1), time.days_in_month(2026, 4));
+  match time.parse_rfc3339("2026-10-06T12:34:56.5Z") {
+    Result.Ok(p) => { printf("parse={} {}\n", time.unix_secs(p), time.subsec_nanos(p)); },
+    Result.Err(e) => { printf("parse err {}\n", e); },
+  }
+  match time.parse_rfc3339("2026-13-06") {
+    Result.Ok(_) => { printf("badmonth=no\n"); },
+    Result.Err(e) => { printf("badmonth={}\n", e); },
+  }
+  match time.parse_rfc3339("2026-02-30") {
+    Result.Ok(_) => { printf("badday=no\n"); },
+    Result.Err(e) => { printf("badday={}\n", e); },
+  }
+  match time.parse_rfc3339("2026-10-06T25:00:00Z") {
+    Result.Ok(_) => { printf("badclock=no\n"); },
+    Result.Err(e) => { printf("badclock={}\n", e); },
+  }
+  return 0;
+}
