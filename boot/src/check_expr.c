@@ -243,6 +243,13 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
                     return false;
                 }
             }
+            // W.R4 T2: == on a struct records comparison demand so
+            // the step prescan seeds from USE, not from field shape
+            // (the mirror registers at its == lowering sites the
+            // same way). Managed instances ride the engine; a
+            // scalar-only instance compares inline and its step,
+            // if emitted, simply goes unreferenced.
+            record_cmp_refs(c, t);
             return true;
         }
         if (ts && ts->decl->kind == ND_ENUM) {

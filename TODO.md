@@ -1743,7 +1743,7 @@ first). The additive law (plan §0) governs everything.
 - [ ] **W.R3** Escape analysis / frame-slot allocation (A4, M9:
       0 heap allocations for a non-escaping aggregate). Self-side
       first, floor as judge, then synchronize boot (plan §10).
-- [ ] **W.R4** On-demand emission (M4). CUT 1 LANDED 2026-10-06
+- [x] **W.R4** On-demand emission (M4). CUT 1 LANDED 2026-10-06
       (both compilers): the kernel's f64 TEXT family installs only
       when a float flowed — the bn_* bignum six, k.fmt_f64_digits
       (+ its sprint twin), k.print_f64/k.sprint_f64, k.sprint_bits,
@@ -1758,9 +1758,23 @@ first). The additive law (plan §0) governs everything.
       free probe drops 6195 -> 3440 wat lines, f64-family 1946 ->
       3 (~0.09%, M4's <2% met). kerneltest row
       f64_family_on_demand pins the count (14) + the absence; boot
-      canary re-pinned (the kernel shrank). REMAINING for R4: the
-      user-type walker half (T2 — unused eq/hash walkers still
-      emit; rides the cmp_demand registry).
+      canary re-pinned (the kernel shrank). CUT 2 LANDED 2026-10-06
+      (T2, the user-type walker half, boot-only — the mirror was
+      already lazy: it registers cmp steps at its == lowering
+      sites): the == admission records struct operands in
+      cmp_demand (the one path that never marked — Option args,
+      enum payload graphs, and hash receivers always did), and the
+      step prescan seeds demand-ONLY (struct_has_nonscalar
+      deleted; the fixpoint closure for demanded children stays).
+      A never-compared, never-hashed struct emits NO k.cmp/k.hash
+      walkers — measured on the probe: 2 fns / 105 wat lines /
+      217 bytes gone; a scalar-only compared struct may carry an
+      unreferenced step (decl-level demand is instance-blind —
+      bounded by actual == use, the same shape as the mirror's
+      lowering-site registration). Pin: checktest
+      cmp_steps_on_demand (absent unused / present compared /
+      present hashed, via -g names). Canary re-pinned (emission
+      change). R4 CLOSED — M4's surface is on-demand end to end.
 - [ ] **W.R5** Bounds-check elimination on checker-proven cases
       (A4, M3; unproven ⇒ check stays; dedicated fuzz row).
       CUT 1 LANDED 2026-10-06 (both compilers): the for-desugar's
@@ -1831,6 +1845,14 @@ first). The additive law (plan §0) governs everything.
   operand (check_expr.c), the prescan seeds demand-only
   (emit_eq.c), a checktest row pins absent/present per use. In
   flight at this entry; the canary re-pin rides the landing.
+- **T2 LANDED same session**: selftest 1924/0 (the new
+  cmp_steps_on_demand row green; the canary row re-pinned
+  91298fab→cbc46841), suites 174/174, battery 194/194. Probe
+  metric: a never-used managed struct drops its 2 walkers (105
+  wat lines, 217 bytes). The accidental diag-text drift ("its
+  home module" vs "the home module") was caught reviewing the
+  stash diff before it could reach a commit — diag texts are
+  parity-pinned; retype nothing.
 
 ### 2026-10-04 (session 2 — Phases P/E land; the 2000-line debt mapped)
 

@@ -104,35 +104,15 @@ static CSlot *cmp_slots_of(Em *em, Node *decl, Ty *inst) {
 
 // ---- the step pre-pass ---------------------------------------------------------------
 //
-// Step set: every struct with at least one nonscalar field (an enum
-// field counts — its payloads may need engine pushes), every struct
-// referenced (as a field, or through enum payloads) by a step member
-// — a pushed child needs a step even when it is scalar-only — and
-// every struct the checker marked as comparison demand (== on enums
-// with struct-ref payloads compares the child through the engine).
-// A fixpoint over the module graph, then ids in prelude-then-BFS
-// decl order (deterministic).
-
-static bool struct_has_nonscalar(Em *em, Node *d, Ty *inst) {
-    Layout *L = layout_for(em, d, inst);
-    if (!L) return false;
-    for (usize i = 0; i < ALEN(d->u.struct_.fields); i++) {
-        Ty *ft = L->ftys && L->ftys[i] ? L->ftys[i]
-                                        : d->u.struct_.fields[i].ty;
-        if (!ft) continue;
-        if (ft->kind == TY_WEAK) continue;
-        // a fn slot is never-comparable (the checker refuses == on
-        // the struct); it never joins the engine's step set — the
-        // fn pair [slot, box] is not a struct reference
-        if (ft->kind == TY_FN) continue;
-        if (ft->kind == TY_STRING || ft->kind == TY_SLICE
-            || ty_is_rc(em, ft))
-            return true;
-        if (ft->kind == TY_APP && enum_decl_of(em, ft))
-            return true;
-    }
-    return false;
-}
+// Step set: every struct the checker marked as comparison demand —
+// == operands (W.R4 T2: including struct tops, whose admission now
+// records them), hash receivers, and the payload graphs those
+// reach (enum payloads compare through the child's step) — plus
+// every struct referenced (as a field, or through enum payloads)
+// by a step member: a pushed child needs a step even when it is
+// scalar-only. Demand seeds, a fixpoint over the module graph
+// closes the children, then ids in prelude-then-BFS decl order
+// (deterministic).
 
 // the checker's demand marks (== sites' payload graphs; hash
 // receivers join in part 2)
@@ -201,8 +181,7 @@ void emit_cmp_prescan(Em *em) {
     memset(in_set, 0, ALEN(cands) * sizeof(bool));
     for (usize i = 0; i < ALEN(cands); i++) {
         em->cur_mod = homes[i];
-        in_set[i] = struct_has_nonscalar(em, cands[i], insts[i])
-                    || decl_demanded(cands[i]);
+        in_set[i] = decl_demanded(cands[i]);
     }
     // fixpoint: referenced children join — struct fields, and struct
     // references reachable through enum payload graphs

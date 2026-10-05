@@ -54,6 +54,8 @@ MARKS = {
     ("wasm", "malformed_refused"): ('facade:"wasm loader: bad magic, truncated section, empty module"', ""),
     ("wasm", "indirect_call"): ('facade:"wasm call_indirect dispatches through the table"', ""),
     ("wasm", "opcode_pins"): ('facade:"wasm opcode bytes pinned against the spec"', ""),
+    ("wasm", "imported_memory"): ('facade:"wasm writer: the imported memory rides the import section"',
+                                  "W.R10\'s writer tail left this row unmarked"),
     ("lex", "keywords"): ('facade:"the keyword table is total"', ""),
     ("lex", "type_keywords"): ('facade:"the keyword table is total"',
                                "the 15 type words ride the same sweep"),
@@ -72,6 +74,8 @@ MARKS = {
     ("lex", "qmark_postfix_and_labels"): ('facade:"the punctuation inventory scans one-for-one"',
                                           "the trailing ?i32/label case"),
     ("lex", "comments_side_table"): ('facade:"comments ride the side-table, never the stream"', ""),
+    ("lex", "block_comments_side_table"): ("tests/lang/block_comments_test.rho (re-host floor row)",
+                                           "W.R8 landed the row without a counterpart; the floor grew to close it"),
     ("lex", "spans_are_bytes"): ('facade:"spans are byte offsets into the text"',
                                  "span.file is boot-internal (diag rendering); the self Span carries off/len"),
     ("lex", "crlf_normalized"): ('facade:"normalize rewrites CRLF and validates UTF-8"',
@@ -148,6 +152,12 @@ MARKS = {
     ("check", "set_overrides"): ('facade:"--set overrides root consts, range-checked"',
                                  "check_src_set over the same in-memory surface"),
     ("check", "dead_branch_pruning"): ('facade:"dead branches prune before checking"', ""),
+    ("check", "advisories_warn_not_refuse"): ('facade:"diag errors are visible, warnings are not fatal"',
+                                              "D7b left this row unmarked; tests/lang/lints_test rides both runners"),
+    ("check", "for_access_check_free"): ('facade:"W.R5: the for desugar\'s own access carries no bounds check"',
+                                         "W.R5 cut 1 left this row unmarked"),
+    ("check", "cmp_steps_on_demand"): ("skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff",
+                                       ""),
 }
 
 SUITE_FILES = [

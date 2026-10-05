@@ -833,8 +833,65 @@ static void for_access_check_free(void) {
     t_eq_i64((i64)sh(cmd), 0);
 }
 
+// W.R4 T2: the eq/hash walkers ride the cmp_demand registry — a
+// struct nobody compares or hashes emits NO step fns; a compared
+// one emits its pair (built with -g so the names ride the module)
+static void cmp_steps_on_demand(void) {
+    static char dbuf[] = "/tmp/wr4t2checkXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    char p1[256], p2[256], p3[256];
+    snprintf(p1, sizeof p1, "%s/a.rho", dbuf);
+    snprintf(p2, sizeof p2, "%s/b.rho", dbuf);
+    snprintf(p3, sizeof p3, "%s/c.rho", dbuf);
+    write_file(p1,
+        "struct S { name: string, n: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let a = S { name: \"x\", n: 1 };\n"
+        "  printf(\"{}\\n\", a.n);\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p2,
+        "struct S { name: string, n: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let a = S { name: \"x\", n: 1 };\n"
+        "  let b = S { name: \"y\", n: 2 };\n"
+        "  if a == b { printf(\"eq {}\\n\", a.n); }\n"
+        "  printf(\"{}\\n\", a.n);\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p3,
+        "struct S { name: string, n: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let a = S { name: \"x\", n: 1 };\n"
+        "  printf(\"{}\\n\", a.hash() as i64);\n"
+        "  return 0;\n"
+        "}\n");
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -g -o %s/a.wasm >/dev/null 2>&1", p1, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    // the never-used struct's walkers are absent (demand is empty)
+    snprintf(cmd, sizeof cmd, "grep -q 'k.cmp.S' %s/a.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 1);
+    snprintf(cmd, sizeof cmd, "grep -q 'k.hash.S' %s/a.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 1);
+    // a compared struct emits its eq step
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -g -o %s/b.wasm >/dev/null 2>&1", p2, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "grep -q 'k.cmp.S' %s/b.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    // a hashed struct emits its hash step
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -g -o %s/c.wasm >/dev/null 2>&1", p3, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "grep -q 'k.hash.S' %s/c.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+}
+
 static Test tests[] = {
     { "for_access_check_free (W.R5)", for_access_check_free },
+    { "cmp_steps_on_demand (W.R4 T2)", cmp_steps_on_demand },
     { "advisories_warn_not_refuse", advisories_warn_not_refuse },
     { "prelude_identity", prelude_identity },
     { "duplicate_type_refused", duplicate_type_refused },
