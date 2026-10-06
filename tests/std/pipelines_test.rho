@@ -1,0 +1,58 @@
+// spec: spec §9 (0.2.2 slice D) — the zero-allocation pipelines:
+// fold rides pure index arithmetic (no allocation at all), map
+// and filter build Vecs through the push grow (any element
+// type — a []U result would need a zeroed make); the callback
+// is a fn value, and fold's accumulator type is an independent
+// generic (A != T exercised by the string build)
+// exit: 0
+// out: sum 6
+// out: joined a-b-c
+// out: doubled 3 2 4 6
+// out: widths 3
+// out: kept 2 3 5
+// out: empty 0
+use std.collections.Vec;
+use std.collections.fold;
+use std.collections.map;
+use std.collections.filter;
+fn add(a: i32, b: i32) -> i32 {
+  return a + b;
+}
+fn cat(a: string, b: string) -> string {
+  if a == "" {
+    return b;
+  }
+  return a + "-" + b;
+}
+fn dbl(x: i32) -> i32 {
+  return x * 2;
+}
+fn tovec(x: i32) -> Vec[u8] {
+  let mut out = Vec[u8] { buf: [], n: 0 };
+  out.push(x as u8 + 10);
+  return out;
+}
+fn addlen(a: i32, b: Vec[u8]) -> i32 {
+  return a + b.len();
+}
+fn odd(x: i32) -> bool {
+  return x % 2 == 1;
+}
+fn never(x: i32) -> bool {
+  return false;
+}
+fn main() -> i32 {
+  let xs = [1, 2, 3];
+  printf("sum {}\n", fold(xs, 0, add));
+  let words = ["a", "b", "c"];
+  printf("joined {}\n", fold(words, "", cat));
+  let ds = map(xs, dbl);
+  printf("doubled {} {} {} {}\n", ds.len(), ds.get(0).get_or(0), ds.get(1).get_or(0), ds.get(2).get_or(0));
+  let mapped = map(xs, tovec);
+  printf("widths {}\n", fold(mapped.items(), 0, addlen));
+  let ks = filter([2, 3, 4, 5], odd);
+  printf("kept {} {} {}\n", ks.len(), ks.get(0).get_or(0), ks.get(1).get_or(0));
+  let es = filter(xs, never);
+  printf("empty {}\n", es.len());
+  return 0;
+}

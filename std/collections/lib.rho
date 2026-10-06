@@ -211,6 +211,44 @@ pub fn binary_search[T](xs: []T, target: T, less: fn(T, T) -> bool) -> Option[us
   }
   return Option.None;
 }
+// ---- the pipelines (0.2.2 slice D) --------------------------------------
+//
+// zero-allocation by the plan's own law: fold is pure index
+// arithmetic over the borrowed slice; map/filter build Vecs —
+// the push-based grow needs no zero-safe element, so U may be
+// any type (a []U result would need a zeroed make)
+pub fn fold[A, T](xs: []T, init: A, f: fn(A, T) -> A) -> A {
+  let mut acc = init;
+  let mut i: usize = 0;
+  let n = len(xs);
+  while i < n {
+    acc = f(acc, xs[i]);
+    i = i + 1;
+  }
+  return acc;
+}
+pub fn map[T, U](xs: []T, f: fn(T) -> U) -> Vec[U] {
+  let mut out = Vec[U] { buf: [], n: 0 };
+  let mut i: usize = 0;
+  let n = len(xs);
+  while i < n {
+    out.push(f(xs[i]));
+    i = i + 1;
+  }
+  return out;
+}
+pub fn filter[T](xs: []T, pred: fn(T) -> bool) -> Vec[T] {
+  let mut out = Vec[T] { buf: [], n: 0 };
+  let mut i: usize = 0;
+  let n = len(xs);
+  while i < n {
+    if pred(xs[i]) {
+      out.push(xs[i]);
+    }
+    i = i + 1;
+  }
+  return out;
+}
 pub struct Map[V, K: Eq, Hash] {
   keys: []Option[K],
   vals: []Option[V],

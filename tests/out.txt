@@ -179,6 +179,7 @@ ok   file:tests/std/collections_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/parse_test.rho
+ok   file:tests/std/pipelines_test.rho
 ok   file:tests/std/rand_os_test.rho
 ok   file:tests/std/rand_test.rho
 ok   file:tests/std/time_now_test.rho
@@ -191,4 +192,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-193/193 passed
+194/194 passed

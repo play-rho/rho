@@ -2431,6 +2431,32 @@ first). The additive law (plan §0) governs everything.
   the MIN, overflow past i64/u64 max, empty/sign-only/non-digit/
   leading-space refusals, the to_text forms — identical output
   under both compilers' binaries).
+- **DEFECTS 97 (FILED, OPEN) + 98 (CLOSED) — the std wave
+  keeps shaking the self checker out.** 97: impl_trait_method's
+  `!im.generic` excludes GENERIC impls from method resolution —
+  `impl[T: Show] Show for Vec[T]` is invisible on self
+  ("'Vec' is not printable", even with the module imported)
+  while boot resolves it with bounds verification; fixing it
+  means generic-impl method instantiation (targs substitution
+  at the call), a dedicated self-side wave — the corpus pins
+  avoid Vec printing until then. 98: a slice literal meeting a
+  []T-typed param at a call site force-ASSIGNED (unify_assign
+  T = i32 → refused) where boot lets the literal default and
+  the call-site unify BIND T — self's SliceLit now takes the
+  free path for a tvar-element want (empty literals keep their
+  want unconditionally); `filter([2,3,4,5], odd)` compiles
+  everywhere again.
+- **0.2.2 SLICE D LANDED** — std.collections: fold[A, T] (pure
+  index arithmetic, zero allocation, the accumulator an
+  independent generic), map[T, U]/filter[T] (Vec results — the
+  push grow needs no zero-safe element, so U may be any type;
+  a []U result would need a zeroed make). Pin
+  tests/std/pipelines (A≠T via the string join; U=Vec[u8] via
+  the nested map→fold; the empty filter; identical output both
+  compilers). NOTE the API shape the pin taught: fold takes a
+  SLICE — a Vec rides through .items() (slices are fresh
+  owning copies; the Vec-method friction dies with the privacy
+  sub-wave's constructors).
 - **DEFECT 94 FILED then CLOSED same session** — negated
   literals under unsigned wants: boot's ck_int_fits unsigned
   arm ignores the negated flag, so `let x: u8 = -1` gave 255

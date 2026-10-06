@@ -706,8 +706,38 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
   if k == NodeKind.SliceLit {
     // a slice literal: the elements (fvals) unify pairwise; a
-    // consumer slice types them
+    // consumer slice types them. A TVAR element (a []T param
+    // meeting the literal at a call site — defect 98) takes the
+    // free path: the elements default and the call-site unify
+    // binds T (boot's law); an empty literal takes its want
+    // whatever the element, as before
+    let mut strict_want: Option[Ty] = Option.None;
     match want {
+      Option.Some(w) => {
+        match w {
+          Ty.Slice(els) => {
+            if e.pats.len() == 0 {
+              return w;
+            }
+            let mut elem_is_var = false;
+            if len(els) > 0 {
+              match els[0] {
+                Ty.Var(vn2) => {
+                  elem_is_var = true;
+                },
+                _ => {},
+              }
+            }
+            if !elem_is_var {
+              strict_want = Option.Some(w);
+            }
+          },
+          _ => {},
+        }
+      },
+      Option.None => {},
+    }
+    match strict_want {
       Option.Some(w) => {
         match w {
           Ty.Slice(els) => {
