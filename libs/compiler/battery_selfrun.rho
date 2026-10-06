@@ -1498,9 +1498,6 @@ test "W.R5 cut 6: const-width windows prove their constant-index accesses" {
   frees.push(free2);
   frees.push(free3);
   frees.push(free4);
-  frees.push(free5);
-  frees.push(free6);
-  frees.push(free7);
   let mut fi = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr5c6_probe.rho", frees.get(fi).get()) {
@@ -1533,6 +1530,37 @@ test "W.R5 cut 6: const-width windows prove their constant-index accesses" {
   }
   assert(r.out1 == "7\n");
   assert(r.results.get(0).get() == 0);
+}
+test "W.R5 cut 6: the nested-shape frees drop their checks" {
+  // accesses inside nested ifs/whiles still prove; a content
+  // write never rebinds the name (split from the frees row after
+  // the escape pass pushed the block past one budget)
+  let free5 = "fn probe() -> i32 {\n  let buf = make([]i32, 4, 7);\n  let harm = 3;\n  let harm2 = harm + 1;\n  return buf[1] + harm2;\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
+  let free6 = "fn probe() -> i32 {\n  let v = [1, 2];\n  let mut t = 0;\n  if t == 0 {\n    t += v[1];\n  }\n  let mut i = 0;\n  while i < 1 {\n    t += v[0];\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
+  let free7 = "fn probe() -> i32 {\n  let mut buf = make([]i32, 4, 7);\n  buf[0] = 9;\n  return buf[1];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
+  let mut frees = Vec[string] { buf: [], n: 0 };
+  frees.push(free5);
+  frees.push(free6);
+  frees.push(free7);
+  let mut fi = 0;
+  while fi < frees.len() {
+    match io.write_file("/tmp/wr5c6_probe5.rho", frees.get(fi).get()) {
+      Result.Err(e) => {
+        panic("write5: " + e);
+      },
+      Result.Ok(_w5) => {},
+    }
+    match driver.build_full("/tmp/wr5c6_probe5.rho", false) {
+      Result.Err(e) => {
+        panic("build5: " + e);
+      },
+      Result.Ok(b5) => {
+        let s5 = str_from_bytes(b5.bytes, len(b5.bytes) as i32);
+        assert(!str_contains(s5, "index out of bounds"));
+      },
+    }
+    fi = fi + 1;
+  }
 }
 test "W.R5 cut 6: the const-width keep family keeps every check" {
   // index == width, a rebind by assign, a nested-block shadow,
