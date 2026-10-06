@@ -174,18 +174,64 @@ impl[T: Show] Show for Vec[T] {
 // and no allocation happens — the zero-allocation pipeline law
 // the plan's §2.2 names. The comparator is a fn value, so T
 // carries no trait bound.
+// stable bottom-up merge sort (O(n log n) comparisons and
+// moves; one scratch allocation of n elements, ping-ponged —
+// ties take the left run, the stability law the duplicate-key
+// rows pin). The insertion-cut predecessor was O(n^2) moves.
+fn merge_runs[T](mut dst: []T, src: []T, lo: usize, mid: usize, hi: usize, less: fn(T, T) -> bool) {
+  let mut a = lo;
+  let mut b = mid;
+  let mut o = lo;
+  while o < hi {
+    if b >= hi || a < mid && !less(src[b], src[a]) {
+      dst[o] = src[a];
+      a = a + 1;
+    } else {
+      dst[o] = src[b];
+      b = b + 1;
+    }
+    o = o + 1;
+  }
+}
 pub fn sort[T](mut xs: []T, less: fn(T, T) -> bool) {
   let n = len(xs);
-  let mut i: usize = 1;
-  while i < n {
-    let cur = xs[i];
-    let mut j = i;
-    while j > 0 && less(cur, xs[j - 1]) {
-      xs[j] = xs[j - 1];
-      j = j - 1;
+  if n < 2 {
+    return;
+  }
+  let mut scratch = make([]T, n, xs[0]);
+  // ping-pong: pass k merges runs of width 2^k from src into
+  // dst; an odd pass count leaves the result in scratch
+  let mut in_scratch = false;
+  let mut run: usize = 1;
+  while run < n {
+    let mut i: usize = 0;
+    while i < n {
+      let mid = i + run;
+      let hi2 = i + run * 2;
+      let mut m2 = mid;
+      if m2 > n {
+        m2 = n;
+      }
+      let mut h2 = hi2;
+      if h2 > n {
+        h2 = n;
+      }
+      if in_scratch {
+        merge_runs(mut xs, scratch, i, m2, h2, less);
+      } else {
+        merge_runs(mut scratch, xs, i, m2, h2, less);
+      }
+      i = i + run * 2;
     }
-    xs[j] = cur;
-    i = i + 1;
+    in_scratch = !in_scratch;
+    run = run * 2;
+  }
+  if in_scratch {
+    let mut k: usize = 0;
+    while k < n {
+      xs[k] = scratch[k];
+      k = k + 1;
+    }
   }
 }
 // binary_search over a slice sorted by the SAME comparator:

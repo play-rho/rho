@@ -9,6 +9,7 @@
 // out: eb none
 // out: sorted 1 2 2 3 5
 // out: stable a b1 b2
+// out: big true 512
 // out: bs 0 2 none 4
 // out: bytes ok ok ok
 use std.collections.sort;
@@ -42,6 +43,25 @@ fn main() -> i32 {
   let mut rows = [KV { key: 2, tag: "b1" }, KV { key: 1, tag: "a" }, KV { key: 2, tag: "b2" }];
   sort(mut rows, lt_kv);
   printf("stable {} {} {}\n", rows[0].tag, rows[1].tag, rows[2].tag);
+  // the merge path at scale: 512 reversed elements sort and
+  // binary-search clean (powers of two ride the ping-pong
+  // boundary; 513 crosses the final partial run)
+  let mut big = make([]i32, 513, 0);
+  let mut bi: usize = 0;
+  while bi < 513 {
+    big[bi] = 513 - bi as i32;
+    bi = bi + 1;
+  }
+  sort(mut big, lt_i32);
+  let ok_big = big[0] == 1 && big[512] == 513 && big[256] == 257;
+  match binary_search(big, 513, lt_i32) {
+    Option.Some(p) => {
+      printf("big {} {}\n", ok_big, p);
+    },
+    Option.None => {
+      printf("big none\n");
+    },
+  }
   match binary_search(xs, 1, lt_i32) {
     Option.Some(i) => {
       printf("bs {} ", i);
