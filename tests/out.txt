@@ -152,6 +152,7 @@ ok   file:tests/multiline/escapes_test.rho
 ok   file:tests/multiline/verbatim_test.rho
 ok   file:tests/params/comptime_width_set_test.rho
 ok   file:tests/params/comptime_width_test.rho
+ok   file:tests/params/comptime_width_u64_set_test.rho
 ok   file:tests/params/fold_prune_test.rho
 ok   file:tests/params/set_face_test.rho
 ok   file:tests/print/directives_test.rho
@@ -178,4 +179,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-180/180 passed
+181/181 passed

@@ -2759,7 +2759,11 @@ static void comptime_width_fuzz(void) {
         // the arithmetic leg: A + K rides the fold's width law
         u32 k = 0;
         if (wr5c6_next(2) == 0) k = 1 + wr5c6_next(7);
-        char lhs_fold[64], lhs_run[64];
+        // the cast leg: both operands cast to a second random
+        // type — the fold's as-case (vt = the cast target) meets
+        // the runtime truncation/extension
+        u32 tj = wr5c6_next(8);
+        char lhs_fold[96], lhs_run[96], rhs_fold[96], rhs_run[96];
         if (k) {
             snprintf(lhs_fold, sizeof lhs_fold, "A + %u", k);
             snprintf(lhs_run, sizeof lhs_run, "a + %u", k);
@@ -2767,25 +2771,37 @@ static void comptime_width_fuzz(void) {
             snprintf(lhs_fold, sizeof lhs_fold, "A");
             snprintf(lhs_run, sizeof lhs_run, "a");
         }
+        if (wr5c6_next(2) == 0) {
+            char f2[112], r2[112];
+            snprintf(f2, sizeof f2, "(%s as %s)", lhs_fold, tys[tj]);
+            snprintf(r2, sizeof r2, "(%s as %s)", lhs_run, tys[tj]);
+            snprintf(lhs_fold, sizeof lhs_fold, "%s", f2);
+            snprintf(lhs_run, sizeof lhs_run, "%s", r2);
+            snprintf(rhs_fold, sizeof rhs_fold, "B as %s", tys[tj]);
+            snprintf(rhs_run, sizeof rhs_run, "b as %s", tys[tj]);
+        } else {
+            snprintf(rhs_fold, sizeof rhs_fold, "B");
+            snprintf(rhs_run, sizeof rhs_run, "b");
+        }
         char prog[512], twin[512];
         if (uns) {
             snprintf(prog, sizeof prog,
                 "const A: %s = %llu;\n"
                 "const B: %s = %llu;\n"
                 "fn main() -> i32 {\n"
-                "  if %s %s B {\n"
+                "  if %s %s %s {\n"
                 "    printf(\"1\\n\");\n"
                 "  } else {\n"
                 "    printf(\"0\\n\");\n"
                 "  }\n"
                 "  return 0;\n"
                 "}\n", tys[ti], (unsigned long long)va,
-                tys[ti], (unsigned long long)vb, lhs_fold, op);
+                tys[ti], (unsigned long long)vb, lhs_fold, op, rhs_fold);
             snprintf(twin, sizeof twin,
                 "const A: %s = %llu;\n"
                 "const B: %s = %llu;\n"
                 "fn cmp2(a: %s, b: %s) -> i32 {\n"
-                "  if %s %s b {\n"
+                "  if %s %s %s {\n"
                 "    return 1;\n"
                 "  }\n"
                 "  return 0;\n"
@@ -2795,7 +2811,7 @@ static void comptime_width_fuzz(void) {
                 "  return 0;\n"
                 "}\n", tys[ti], (unsigned long long)va,
                 tys[ti], (unsigned long long)vb,
-                tys[ti], tys[ti], lhs_run, op);
+                tys[ti], tys[ti], lhs_run, op, rhs_run);
         } else {
             i64 sa = (i64)va, sb = (i64)vb;
             if (bits < 64) {   // sign-extend the masked reading
@@ -2810,19 +2826,19 @@ static void comptime_width_fuzz(void) {
                 "const A: %s = %lld;\n"
                 "const B: %s = %lld;\n"
                 "fn main() -> i32 {\n"
-                "  if %s %s B {\n"
+                "  if %s %s %s {\n"
                 "    printf(\"1\\n\");\n"
                 "  } else {\n"
                 "    printf(\"0\\n\");\n"
                 "  }\n"
                 "  return 0;\n"
                 "}\n", tys[ti], (long long)sa,
-                tys[ti], (long long)sb, lhs_fold, op);
+                tys[ti], (long long)sb, lhs_fold, op, rhs_fold);
             snprintf(twin, sizeof twin,
                 "const A: %s = %lld;\n"
                 "const B: %s = %lld;\n"
                 "fn cmp2(a: %s, b: %s) -> i32 {\n"
-                "  if %s %s b {\n"
+                "  if %s %s %s {\n"
                 "    return 1;\n"
                 "  }\n"
                 "  return 0;\n"
@@ -2832,7 +2848,7 @@ static void comptime_width_fuzz(void) {
                 "  return 0;\n"
                 "}\n", tys[ti], (long long)sa,
                 tys[ti], (long long)sb,
-                tys[ti], tys[ti], lhs_run, op);
+                tys[ti], tys[ti], lhs_run, op, rhs_run);
         }
         write_file(pa, prog);
         write_file(pb, twin);

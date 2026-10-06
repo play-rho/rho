@@ -1111,6 +1111,17 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         // comptime pruning (B5.1): only the live branch is checked
         bool live = false;
         if (ck_comptime_bool(c, e->u.if_.cond, &live)) {
+            // the CONDITION itself is live code: a comptime-
+            // foldable ill-typed mix once slipped through
+            // unchecked (defect 92 — `A + 3 as u32` over a const
+            // compiled while the let/param forms refused, and
+            // the self compiler refused it at lowering: a pure
+            // boot-vs-self divergence). The fold still drives
+            // the prune; the check catches the type error.
+            Ty *lc = ck_expr(c, e->u.if_.cond, ty_new(TY_BOOL));
+            if (lc->kind != TY_BOOL)
+                diag_err(e->u.if_.cond->span, "the condition must be "
+                         "bool, got '%s'", ty_fmt(lc));
             sem_of(e)->comptime_live = live ? 1 : -1;
             Ty *bt;
             if (live) {

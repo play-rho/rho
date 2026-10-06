@@ -573,6 +573,15 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     // the dead branch is parsed but its errors vanish
     match comptime_bool(mut ck, e.cond.get()) {
       Option.Some(live) => {
+        // the CONDITION itself is live code: a comptime-foldable
+        // ill-typed mix once slipped the check and died later at
+        // lowering (defect 92 — boot even COMPILED it, a pure
+        // differential divergence). The fold still drives the
+        // prune; the check catches the type error here.
+        let lc = expr_ty(mut ck, e.cond.get(), Option.Some(Ty.Bool));
+        if !same(lc, Ty.Bool) && !ty_is_err(lc) {
+          bail(mut ck, "the condition must be bool, got '" + render(lc) + "'");
+        }
         if live {
           let bt = block_ty(mut ck, e.then_blk.get(), want);
           return bt;
@@ -4939,9 +4948,15 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     return;
   }
   if k == NodeKind.If {
-    // comptime pruning: the dead branch is never checked
+    // comptime pruning: the dead branch is never checked (the
+    // condition is live code — defect 92: it type-checks even
+    // when it folds)
     match comptime_bool(mut ck, s.cond.get()) {
       Option.Some(live) => {
+        let lc = expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+        if !same(lc, Ty.Bool) && !ty_is_err(lc) {
+          bail(mut ck, "the condition must be bool, got '" + render(lc) + "'");
+        }
         if live {
           stmt_check(mut ck, mut s.then_blk.get());
         } else {

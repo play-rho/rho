@@ -1,0 +1,16 @@
+// spec: spec §6 — a comptime-if's CONDITION is live code: it
+// type-checks even when it folds (defect 92: a foldable ill-typed
+// mix once slipped through — `A + 3 as u32` over a const compiled
+// on boot while the let/param forms refused, and the self
+// compiler refused it at LOWERING — a pure differential
+// divergence; both now refuse at check with the same diagnostic)
+// expect: needs both sides the same type
+const A: u64 = 100;
+fn main() -> i32 {
+  if A + 3 as u32 > 7 {
+    printf("1\n");
+  } else {
+    printf("0\n");
+  }
+  return 0;
+}
