@@ -761,6 +761,35 @@ static void check_module_annotations(Ck *c, Module *m) {
             g_tvars_for = NULL;
             ck_enum_cycles(c, d);
             break;
+        case ND_CONST: {
+            // the let law's literal fit, mirrored on decls (defect
+            // 90): a const's init was never checked, so a bare
+            // out-of-range literal under a narrow annotation
+            // compiled and EMITTED its raw value (52171 under
+            // i16) while the fold read the wrapped reading — the
+            // folded and runtime forms of one program diverged.
+            // Non-literal inits keep the wrap law (127 + 1 folds
+            // to -128 at i8, like the runtime binop wraps).
+            Ty *kt = d->u.konst.ty;
+            Node *init = d->u.konst.init;
+            if (!kt || !ty_is_int(kt) || !init) break;
+            bool neg = false;
+            Node *lit = init;
+            if (init->kind == ND_UNARY && init->u.unary.op == UN_NEG
+                && init->u.unary.opnd
+                && init->u.unary.opnd->kind == ND_INT) {
+                neg = true;
+                lit = init->u.unary.opnd;
+            }
+            if (lit->kind != ND_INT) break;
+            if (!ck_int_fits(kt, lit->u.lit.ival, neg)) {
+                diag_err(init->span, "integer literal %s%llu does not "
+                         "fit '%s'", neg ? "-" : "",
+                         (unsigned long long)lit->u.lit.ival, ty_fmt(kt));
+                c->ok = false;
+            }
+            break;
+        }
         default:
             break;
         }

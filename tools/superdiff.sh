@@ -10,9 +10,13 @@
 # fake-root — the build verb + wasmtime law (defect 81's lesson:
 # never the run verb, which is the virtual-fs interpreter).
 #
-# Two known harness artifacts skip by name: io_test (absolute /tmp
-# paths outside the staged root) and 083 (in-process vs native
-# stack-overflow exit codes).
+# Known harness artifacts skip by name: io_test (absolute /tmp
+# paths outside the staged root), 083 (in-process vs native
+# stack-overflow exit codes), and the two §8.x anchor rows
+# time_now/rand_os (clock_time_get/random_get are REAL under
+# wasmtime — the environmental-nondeterminism law itself: the
+# anchors pin through the interpreted shims or the fake-clock
+# idiom, never cross-runtime).
 #
 # Usage: tools/superdiff.sh          (from the repo root, capped legs)
 set -u
@@ -35,7 +39,7 @@ cd /tmp/superroot
 pass=0; failn=0; skip=0
 for f in $(find tests -name '*_test.rho' | sort); do
   case "$f" in
-    *io_test*|*083*) skip=$((skip+1)); continue ;;
+    *io_test*|*083*|*time_now*|*rand_os*) skip=$((skip+1)); continue ;;
   esac
   rm -f build/prog.boot.wasm
   sw="${f%.rho}.wasm"; rm -f "$sw"

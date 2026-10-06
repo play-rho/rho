@@ -98,9 +98,14 @@ static u32 cv_bits(const Ty *t) {
 
 static u64 wrap_int(u64 v, const Ty *t) {
     switch (t ? t->kind : TY_I32) {
-    case TY_I8: return (u64)(u8)(i8)v;
-    case TY_I16: return (u64)(u16)(i16)v;
-    case TY_I32: return (u64)(u32)(i32)v;
+    // signed widths store their SIGN-EXTENDED reading (the lane
+    // convention: the emitter reads v.i raw, and a zero-extended
+    // negative narrow const once printed 255 for i8 -1 — defect
+    // 91; the fold's own paths re-truncate from the low bits, so
+    // they read either stored form the same)
+    case TY_I8: return (u64)(i64)(i8)v;
+    case TY_I16: return (u64)(i64)(i16)v;
+    case TY_I32: return (u64)(i64)(i32)(u32)v;
     case TY_I64: return v;
     case TY_U8: return v & 0xFF;
     case TY_U16: return v & 0xFFFF;

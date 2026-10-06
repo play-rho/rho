@@ -1,0 +1,13 @@
+// spec: spec §6 (T2's literal-fit law, mirrored on decls —
+// defect 90): a bare int literal (or its negation) under a
+// narrow annotation refuses exactly like the let form — the
+// const's init was never checked, so `const B: i16 = 52171`
+// once compiled and EMITTED the raw value while the fold read
+// the wrapped reading (folded vs runtime diverged on the same
+// program). Non-literal inits keep the wrap law (127 + 1 folds
+// to -128 at i8, like the runtime binop).
+// expect: does not fit
+const B: i16 = 52171;
+fn main() -> i32 {
+  return 0;
+}

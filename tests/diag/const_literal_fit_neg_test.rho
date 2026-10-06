@@ -1,0 +1,8 @@
+// spec: spec §6 — the negated literal form of defect 90's
+// refusal: -200 does not fit i8's -128..127 (the let form's
+// unary-neg check, mirrored on const decls)
+// expect: does not fit
+const N: i8 = -200;
+fn main() -> i32 {
+  return 0;
+}

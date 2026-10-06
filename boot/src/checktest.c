@@ -2799,9 +2799,12 @@ static void comptime_width_fuzz(void) {
         } else {
             i64 sa = (i64)va, sb = (i64)vb;
             if (bits < 64) {   // sign-extend the masked reading
+                // the shifts ride SIGNED lanes: u64 >> would
+                // zero-extend and the printed literal would go
+                // out of range (round 4's 52171 under i16)
                 u64 sh = 64 - bits;
-                sa = (i64)((va << sh) >> sh);
-                sb = (i64)((vb << sh) >> sh);
+                sa = (i64)((i64)(va << sh) >> sh);
+                sb = (i64)((i64)(vb << sh) >> sh);
             }
             snprintf(prog, sizeof prog,
                 "const A: %s = %lld;\n"

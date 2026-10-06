@@ -5498,6 +5498,38 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
       if d.kind == NodeKind.EnumDecl {
         check_enum_cycles(mut ck, d, m);
       }
+      if d.kind == NodeKind.ConstDecl {
+        // the let law's literal fit, mirrored on decls (defect
+        // 90): a bare out-of-range literal (or its negation)
+        // under a narrow annotation refuses — the init was never
+        // checked, so it once compiled and emitted its raw value
+        // while the fold read the wrapped reading. Non-literal
+        // inits keep the wrap law (127 + 1 folds to -128 at i8)
+        match d.ty_ann {
+          Option.None => {},
+          Option.Some(kt) => {
+            if ty_is_int(kt) {
+              match d.init {
+                Option.None => {},
+                Option.Some(init) => {
+                  let mut lit = init;
+                  let mut neg = false;
+                  if init.kind == NodeKind.Unary && init.op == "-" && init.expr1.get().kind == NodeKind.Int {
+                    lit = init.expr1.get();
+                    neg = true;
+                  }
+                  if lit.kind == NodeKind.Int {
+                    if !int_fits(kt, lit.ival, neg) {
+                      let sign = if neg { "-" } else { "" };
+                      bail(mut ck, "integer literal " + sign + format("{}", lit.ival) + " does not fit '" + render(kt) + "'");
+                    }
+                  }
+                },
+              }
+            }
+          },
+        }
+      }
       if d.kind == NodeKind.Fn {
         fn_check(mut ck, d);
       }
