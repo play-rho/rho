@@ -2384,6 +2384,31 @@ first). The additive law (plan §0) governs everything.
   ("index needs usize, got '<t>'"); self's site wants were i32
   (the `make` count's too) — now usize on both, so the big
   literal twins compile everywhere.
+- **DEFECT 95 FILED then CLOSED same session** — found by
+  WRITING the comparator API: self's unify_into had no Ty.Fn
+  arm, so a generic whose T appears inside a FN-VALUE parameter
+  (`fn sort[T](xs: []T, less: fn(T, T) -> bool)`, or the
+  minimal `fn app[T](f: fn(T) -> i32, x: T)`) never bound T —
+  the fallthrough `same(param, arg)` refused the overload while
+  boot's ck_unify descends TY_FN positionally. Fix: the mirrored
+  arm (params pairwise + each return, positional, boot's exact
+  law). This unblocks the whole comparator-algorithms family on
+  the self compiler.
+- **0.2.2 SLICE B LANDED** — std.collections: sort (STABLE
+  insertion sort in place over the caller's storage, comparator
+  as a fn value — no trait bound, no allocation) + binary_search
+  (the same comparator's equivalence: neither side less; usize
+  index per §20); std.utf8: bytes_starts_with/bytes_contains
+  (raw-byte prefix/substring, no decode). Pin
+  tests/std/algorithms (duplicate-key stability rows + the
+  four-way binary search + the byte helpers, verified identical
+  under both compilers' binaries). The items() copy law rode
+  the pin's design: slices are fresh owning copies, so a Vec's
+  sort goes through its items() RESULT, never in place through
+  the Vec — the privacy sub-wave's constructor story is where
+  that friction dies. Verified: selftest 2096/0, suites
+  191/191 (+1), self canary byte-stable, fmt fixpoint,
+  conformance clean, battery + superdiff green.
 - **DEFECT 94 FILED then CLOSED same session** — negated
   literals under unsigned wants: boot's ck_int_fits unsigned
   arm ignores the negated flag, so `let x: u8 = -1` gave 255

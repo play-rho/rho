@@ -1,0 +1,79 @@
+// spec: spec §9 (0.2.2 slice B) — the comparator algorithms:
+// sort is STABLE in place over the caller's storage (equal
+// keys keep arrival order — pinned by the duplicate-key rows),
+// binary_search rides the same comparator (equivalence =
+// neither side less); the byte helpers test prefix/substring
+// over raw []u8 sequences (strings themselves are unordered —
+// ==/!= only, so comparators ride structs and ints)
+// exit: 0
+// out: sorted 1 2 2 3 5
+// out: stable a b1 b2
+// out: bs 0 2 none 4
+// out: bytes ok ok ok
+use std.collections.sort;
+use std.collections.binary_search;
+use std.utf8.bytes_starts_with;
+use std.utf8.bytes_contains;
+fn lt_i32(a: i32, b: i32) -> bool {
+  return a < b;
+}
+struct KV {
+  key: i32,
+  tag: string,
+}
+fn lt_kv(a: KV, b: KV) -> bool {
+  return a.key < b.key;
+}
+fn main() -> i32 {
+  let mut xs = [3, 1, 2, 5, 2];
+  sort(mut xs, lt_i32);
+  printf("sorted {} {} {} {} {}\n", xs[0], xs[1], xs[2], xs[3], xs[4]);
+  let mut rows = [KV { key: 2, tag: "b1" }, KV { key: 1, tag: "a" }, KV { key: 2, tag: "b2" }];
+  sort(mut rows, lt_kv);
+  printf("stable {} {} {}\n", rows[0].tag, rows[1].tag, rows[2].tag);
+  match binary_search(xs, 1, lt_i32) {
+    Option.Some(i) => {
+      printf("bs {} ", i);
+    },
+    Option.None => {
+      printf("bs none ");
+    },
+  }
+  match binary_search(xs, 2, lt_i32) {
+    Option.Some(i) => {
+      printf("{} ", i);
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  match binary_search(xs, 4, lt_i32) {
+    Option.Some(_) => {
+      printf("some ");
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  match binary_search(xs, 5, lt_i32) {
+    Option.Some(i) => {
+      printf("{}\n", i);
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  let hayb: []u8 = [104, 101, 108, 108, 111];
+  let pre: []u8 = [104, 101];
+  if bytes_starts_with(hayb, pre) && !bytes_starts_with(pre, hayb[1..3]) {
+    printf("bytes ok ");
+  }
+  if bytes_contains(hayb, [108, 108]) && !bytes_contains(pre, [111]) {
+    printf("ok ");
+  }
+  let empty: []u8 = [];
+  if bytes_contains(hayb, empty) && !bytes_starts_with(hayb, [111]) {
+    printf("ok\n");
+  }
+  return 0;
+}

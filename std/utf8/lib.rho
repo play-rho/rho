@@ -183,3 +183,44 @@ pub fn valid(s: string) -> bool {
   }
   return true;
 }
+// ---- byte-sequence helpers (0.2.2 slice B) ------------------------------
+//
+// prefix and substring tests over the RAW bytes — no decoding,
+// no allocation
+pub fn bytes_starts_with(b: []u8, pre: []u8) -> bool {
+  let np = len(pre);
+  if len(b) < np {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < np {
+    if b[i] != pre[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+pub fn bytes_contains(hay: []u8, needle: []u8) -> bool {
+  let nn = len(needle);
+  if nn == 0 {
+    return true;
+  }
+  let nh = len(hay);
+  let mut i: usize = 0;
+  while i + nn <= nh {
+    let mut hit = true;
+    let mut j: usize = 0;
+    while j < nn {
+      if hay[i + j] != needle[j] {
+        hit = false;
+      }
+      j = j + 1;
+    }
+    if hit {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}

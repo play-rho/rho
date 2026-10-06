@@ -167,6 +167,50 @@ impl[T: Show] Show for Vec[T] {
     return out + "]";
   }
 }
+// ---- the comparator algorithms (0.2.2 slice B) --------------------------
+//
+// sort is a STABLE insertion sort over the slice's own storage
+// (the caller's block): equal elements keep their arrival order,
+// and no allocation happens — the zero-allocation pipeline law
+// the plan's §2.2 names. The comparator is a fn value, so T
+// carries no trait bound.
+pub fn sort[T](mut xs: []T, less: fn(T, T) -> bool) {
+  let n = len(xs);
+  let mut i: usize = 1;
+  while i < n {
+    let cur = xs[i];
+    let mut j = i;
+    while j > 0 && less(cur, xs[j - 1]) {
+      xs[j] = xs[j - 1];
+      j = j - 1;
+    }
+    xs[j] = cur;
+    i = i + 1;
+  }
+}
+// binary_search over a slice sorted by the SAME comparator:
+// Some(index) when an element equivalent to `target` sits there
+// (equivalence = neither less(t, e) nor less(e, t)), None when
+// absent — the slice must be sorted or the result is undefined;
+// the index is usize, the §20 currency
+pub fn binary_search[T](xs: []T, target: T, less: fn(T, T) -> bool) -> Option[usize] {
+  let mut lo: usize = 0;
+  let mut hi: usize = len(xs);
+  while lo < hi {
+    let mid = (lo + hi) / 2;
+    let e = xs[mid];
+    if less(e, target) {
+      lo = mid + 1;
+    } else {
+      if less(target, e) {
+        hi = mid;
+      } else {
+        return Option.Some(mid);
+      }
+    }
+  }
+  return Option.None;
+}
 pub struct Map[V, K: Eq, Hash] {
   keys: []Option[K],
   vals: []Option[V],
