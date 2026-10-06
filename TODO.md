@@ -2312,10 +2312,37 @@ on native/, so the tree was left exactly as found).
   answers ARE the contract the interpreted floor pins against.
   Pins: tests/std/time_now_test.rho + tests/std/rand_os_test.rho
   (both compilers, M11 style).
+- **DEFECTS 90 + 91 CLOSED (both compilers, 998cc25)** — found by
+  comptime_width_fuzz's first real run (7/120 twin divergences;
+  the fuzz row itself landed db00295 with a generator
+  sign-extension bug — u64 >> is logical — whose out-of-range
+  rounds manufactured the defect-90 programs that exposed the
+  hole; post-fix those rounds pin the REFUSAL parity instead).
+  90: a const's initializer was NEVER checked (no ND_CONST
+  branch in the module-bodies pass) — a bare out-of-range
+  literal under a narrow annotation compiled and EMITTED its raw
+  value (52171 under i16) while the fold read the wrapped
+  reading: the folded and runtime forms of one program diverged
+  (the let form always refused). Fix: the let law's literal fit
+  applied to const decls on BOTH compilers — bare literals and
+  their negations; non-literal inits keep the wrap law
+  (127 + 1 folds to -128 at i8, exactly like the runtime binop).
+  91 (boot, pre-existing): wrap_int zero-extended signed narrow
+  readings into the stored value and the emitter reads it raw —
+  a negative narrow const printed 255 for i8 -1 / 65533 for
+  i16 -3 (self and the let form were correct; the shape is rare
+  in real code). Signed widths now store the sign-extended lane
+  reading. superdiff's skip list gains the two §8.x anchor rows
+  (clock/random are REAL under wasmtime — the law itself).
+  Pins: tests/diag/const_literal_fit_test.rho + _neg_test.rho.
+  selftest 2096/0, suites 180/180, superdiff 176/0/4, both
+  canaries byte-stable.
 - Verified per landing: selftest 2095/0, suites 178/178, fmt
   fixpoint on every touched file, canary byte-stable. NOTE: a
   parallel session is in flight on N1.0 slice 3 (amd64 ISel,
-  backends/native) — left untouched.
+  backends/native) — left untouched; its landing (e7f734d)
+  raced the battery's W.R5c6 split out of the tree, restored
+  and recommitted (f7eb9ba) once verified green standalone.
 
 ### 2026-10-07 (session 11 — W.R5 cut 6 lands, W.R5 closes; W.R3 cut 2 lands)
 
