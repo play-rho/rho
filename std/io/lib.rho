@@ -3,6 +3,8 @@
 // anchors (io_read/io_write/io_open/io_close, str_ptr/slice_ptr/
 // str_from_bytes) carry them into rho. No new kernel surface beyond
 // the mechanism (the audit test pins it).
+use std.collections.ByteBuf;
+
 const chunk: i32 = 512;
 // Read a whole file as a string. Err on any failure.
 pub fn read_file(path: string) -> Result[string, string] {
@@ -10,15 +12,17 @@ pub fn read_file(path: string) -> Result[string, string] {
   if fd < 0 {
     return Result.Err("open failed");
   }
-  let mut out = "";
-  let buf = make([]u8, chunk, 0);
+  // the ByteBuf accumulator (0.2.2): appends amortize, where
+  // `out = out + piece` reallocated every chunk (spec §5's law)
+  let mut out = ByteBuf.new();
+  let mut buf = make([]u8, chunk, 0);
   let mut n = io_read(fd, slice_ptr(buf), chunk);
   while n > 0 {
-    out = out + str_from_bytes(buf, n);
+    out.push_bytes(buf[0..n]);
     n = io_read(fd, slice_ptr(buf), chunk);
   }
   io_close(fd);
-  return Result.Ok(out);
+  return Result.Ok(out.to_string());
 }
 // Write a whole file (create|trunc). Err on any failure.
 pub fn write_file(path: string, data: string) -> Result[bool, string] {

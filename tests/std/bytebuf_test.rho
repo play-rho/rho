@@ -5,8 +5,8 @@
 // exit: 0
 // out: build 3000 ab12
 // out: cap ok
-// out: clr 0
 // out: round hello world
+// out: clr 0
 use std.collections.ByteBuf;
 fn main() -> i32 {
   let mut b = ByteBuf.new();
