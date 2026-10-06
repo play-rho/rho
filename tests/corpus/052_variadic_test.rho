@@ -5,8 +5,8 @@
 // out: 15
 fn tally(first: i32, rest: i32...) -> i32 {
   let mut t = first;
-  let mut i = 0;
-  while i < len(rest) as i32 {
+  let mut i: usize = 0;
+  while i < len(rest) {
     t = t + rest[i];
     i = i + 1;
   }

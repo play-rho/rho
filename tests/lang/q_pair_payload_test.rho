@@ -10,10 +10,10 @@ pub fn take2(v: Vec[u8], n: i32) -> Result[[]u8, string] {
   }
   return Result.Ok(v.items()[0..n]);
 }
-pub fn len_of(b: []u8) -> i32 {
-  return len(b) as i32;
+pub fn len_of(b: []u8) -> usize {
+  return len(b);
 }
-fn run() -> Result[i32, string] {
+fn run() -> Result[usize, string] {
   let mut v = Vec[u8] { buf: make([]u8, 0, 0), n: 0 };
   v.push(65);
   v.push(66);

@@ -97,8 +97,8 @@ pub fn encode(j: Json) -> string {
     },
     Json.Arr(items) => {
       let mut out = "[";
-      let mut i = 0;
-      while i < len(items) as i32 {
+      let mut i: usize = 0;
+      while i < len(items) {
         if i > 0 {
           out = out + ",";
         }

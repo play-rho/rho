@@ -394,8 +394,8 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
 // the instance suffix of a type-argument list
 pub fn args_key(args: []Ty) -> string {
   let mut s = "";
-  let mut i = 0;
-  while i < len(args) as i32 {
+  let mut i: usize = 0;
+  while i < len(args) {
     if i > 0 {
       s = s + ",";
     }

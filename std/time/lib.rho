@@ -226,7 +226,7 @@ fn is_digit(c: u8) -> bool {
 // parse "YYYY-MM-DDTHH:MM:SS[.fffffff][Z]" (the format_rfc3339
 // inverse; a missing time defaults 00:00:00)
 pub fn parse_rfc3339(s: string) -> Result[Time, string] {
-  let n = len(s) as i32;
+  let n = len(s);
   if n < 10 {
     return Result.Err("time: want at least YYYY-MM-DD");
   }
@@ -246,7 +246,7 @@ pub fn parse_rfc3339(s: string) -> Result[Time, string] {
   let mut mi: i64 = 0;
   let mut sec: i64 = 0;
   let mut nanos: i64 = 0;
-  let mut at = 10;
+  let mut at: usize = 10;
   if n >= 19 && (s[10] == 84 || s[10] == 32) {
     if !is_digit(s[11]) || !is_digit(s[12]) || s[13] != 58 || !is_digit(s[14]) || !is_digit(s[15]) || s[16] != 58 || !is_digit(s[17]) || !is_digit(s[18]) {
       return Result.Err("time: malformed clock");

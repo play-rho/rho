@@ -180,9 +180,9 @@ pub fn ends_with(s: string, suf: string) -> bool {
   if len(s) < len(suf) {
     return false;
   }
-  let mut i = 0;
-  while i < len(suf) as i32 {
-    if s[len(s) as i32 - len(suf) as i32 + i] != suf[i] {
+  let mut i: usize = 0;
+  while i < len(suf) {
+    if s[len(s) - len(suf) + i] != suf[i] {
       return false;
     }
     i = i + 1;
@@ -972,8 +972,8 @@ pub fn pool_str(mut g: Gen, s: string) -> i32 {
   let off = K_POOL_BASE + g.pool;
   g.pool_of.put(s, off);
   let mut d = Vec[u8] { buf: [], n: 0 };
-  let mut i = 0;
-  while i < len(s) as i32 {
+  let mut i: usize = 0;
+  while i < len(s) {
     d.push(s[i]);
     i = i + 1;
   }
@@ -1741,8 +1741,8 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       // immediate must park i64.const)
       let cparams = if len(name) > 4 && name[0] == 101 && name[1] == 120 && name[2] == 116 && name[3] == 58 {
         let mut colons = 0;
-        let mut at2 = 0;
-        let n2 = len(name) as i32;
+        let mut at2: usize = 0;
+        let n2 = len(name);
         while at2 < n2 {
           if name[at2] == 58 {
             colons = colons + 1;
@@ -1752,7 +1752,7 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         let mut pl = Vec[ValT] { buf: [], n: 0 };
         if colons >= 3 {
           let mut c2 = 0;
-          let mut at3 = 0;
+          let mut at3: usize = 0;
           while at3 < n2 {
             if name[at3] == 58 {
               c2 = c2 + 1;

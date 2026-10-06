@@ -9,8 +9,8 @@ struct Pt {
 }
 fn sum(pts: []Pt) -> i32 {
   let mut s = 0;
-  let mut i = 0;
-  while i < len(pts) as i32 {
+  let mut i: usize = 0;
+  while i < len(pts) {
     s = s + pts[i].x + pts[i].y;
     i = i + 1;
   }
@@ -18,8 +18,8 @@ fn sum(pts: []Pt) -> i32 {
 }
 fn cats(ss: []string) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < len(ss) as i32 {
+  let mut i: usize = 0;
+  while i < len(ss) {
     out = out + ss[i];
     i = i + 1;
   }

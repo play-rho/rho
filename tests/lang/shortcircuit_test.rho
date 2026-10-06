@@ -9,10 +9,10 @@
 // out: 10
 pub struct Cursor {
   s: string,
-  at: i32,
+  at: usize,
 }
 fn Cursor.eof(self) -> bool {
-  return self.at >= len(self.s) as i32;
+  return self.at >= len(self.s);
 }
 fn Cursor.digit(self) -> bool {
   if self.eof() {
@@ -39,9 +39,9 @@ fn main() -> i32 {
   printf("{} {}\n", c, d);
   let mut cu = Cursor { s: "123x", at: 0 };
   printf("{} ", cu.digits());
-  let mut k = 0;
+  let mut k: usize = 0;
   let mut m = 0;
-  while k < len(s) as i32 && s[k] as i32 <= 57 {
+  while k < len(s) && s[k] as i32 <= 57 {
     k = k + 1;
     m = m + 1;
   }

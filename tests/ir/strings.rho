@@ -12,8 +12,8 @@ fn greet(name: string) -> string {
 fn both(a: string, b: string) -> string {
   return a + b;
 }
-fn first_len(s: string) -> i32 {
-  return len(s) as i32;
+fn first_len(s: string) -> usize {
+  return len(s);
 }
 // the accumulator at scale: the loop idiom stays O(total) —
 // k.append writes in place when the binding's +1 is the only
@@ -39,8 +39,8 @@ fn build2(n: i32) -> string {
 }
 fn sum_bytes(s: string) -> i32 {
   let mut t = 0;
-  let mut i = 0;
-  while i < len(s) as i32 {
+  let mut i: usize = 0;
+  while i < len(s) {
     t = t + s[i] as i32;
     i = i + 1;
   }

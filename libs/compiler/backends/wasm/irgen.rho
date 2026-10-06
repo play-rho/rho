@@ -172,9 +172,9 @@ fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
   return out;
 }
 fn push_b(mut v: []u8, b: u8) -> []u8 {
-  let n = len(v) as i32;
+  let n = len(v);
   let mut grown = make([]u8, n + 1, 0);
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < n {
     grown[i] = v[i];
     i = i + 1;
@@ -203,8 +203,8 @@ fn rune_lane(r: u8) -> ValT {
 // parse "ext:<mod>:<name>:<params>><ret>" into an import shape
 fn ext_import_of(key: string) -> Result[ExtImp, string] {
   // walk: 'e' 'x' 't' ':' mod ':' name ':' params '>' ret
-  let n = len(key) as i32;
-  let mut at = 4;
+  let n = len(key);
+  let mut at: usize = 4;
   let mut mb = make([]u8, 0, 0);
   while at < n && key[at] != 58 {
     mb = push_b(mut mb, key[at]);

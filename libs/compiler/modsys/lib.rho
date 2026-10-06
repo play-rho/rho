@@ -121,8 +121,8 @@ fn path_in_package(path: string, pkg: string) -> bool {
   if len(path) < len(pkg) {
     return false;
   }
-  let n = len(pkg) as i32;
-  let mut i = 0;
+  let n = len(pkg);
+  let mut i: usize = 0;
   while i < n {
     if path[i] != pkg[i] {
       return false;
@@ -213,8 +213,8 @@ fn load_file_into(mut m: Module) -> Result[bool, string] {
       return Result.Err("cannot read module '" + m.path + "'");
     },
   };
-  let n = len(raw) as i32;
-  let mut i = 0;
+  let n = len(raw);
+  let mut i: usize = 0;
   while i < n {
     if raw[i] == 0 {
       return Result.Err("source file '" + m.path + "' contains a NUL byte");

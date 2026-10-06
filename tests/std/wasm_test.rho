@@ -28,8 +28,8 @@ fn nib(c: u8) -> u8 {
 }
 fn from_hex(s: string) -> Vec[u8] {
   let mut out = Vec[u8] { buf: [], n: 0 };
-  let mut i = 0;
-  while i + 1 < len(s) as i32 {
+  let mut i: usize = 0;
+  while i + 1 < len(s) {
     out.push(nib(s[i]) << 4 | nib(s[i + 1]));
     i = i + 2;
   }
@@ -39,8 +39,8 @@ fn to_hex(b: []u8) -> string {
   // F1.5: the directive grammar replaces the nibble table — two
   // hex digits per byte, zero-filled to the byte's width
   let mut out = "";
-  let mut i = 0;
-  while i < len(b) as i32 {
+  let mut i: usize = 0;
+  while i < len(b) {
     out = out + format("{:02x}", b[i]);
     i = i + 1;
   }

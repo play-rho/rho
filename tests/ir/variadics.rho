@@ -12,8 +12,8 @@
 // out: 9
 fn tally(first: i32, rest: i32...) -> i32 {
   let mut t = first;
-  let mut i = 0;
-  while i < len(rest) as i32 {
+  let mut i: usize = 0;
+  while i < len(rest) {
     t = t + rest[i];
     i = i + 1;
   }
@@ -21,8 +21,8 @@ fn tally(first: i32, rest: i32...) -> i32 {
 }
 fn wide(first: i64, rest: i64...) -> i64 {
   let mut t = first;
-  let mut i = 0;
-  while i < len(rest) as i32 {
+  let mut i: usize = 0;
+  while i < len(rest) {
     t = t + rest[i];
     i = i + 1;
   }
@@ -30,8 +30,8 @@ fn wide(first: i64, rest: i64...) -> i64 {
 }
 fn total(first: f64, rest: f64...) -> f64 {
   let mut t = first;
-  let mut i = 0;
-  while i < len(rest) as i32 {
+  let mut i: usize = 0;
+  while i < len(rest) {
     t = t + rest[i];
     i = i + 1;
   }
@@ -42,8 +42,8 @@ fn count_true(first: bool, rest: bool...) -> i32 {
   if first {
     t = t + 1;
   }
-  let mut i = 0;
-  while i < len(rest) as i32 {
+  let mut i: usize = 0;
+  while i < len(rest) {
     if rest[i] {
       t = t + 1;
     }

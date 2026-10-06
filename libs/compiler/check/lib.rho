@@ -215,8 +215,8 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
           }
         },
       }
-      let mut i = 0;
-      while i < len(args) as i32 {
+      let mut i: usize = 0;
+      while i < len(args) {
         ty_validate(mut ck, args[i]);
         i = i + 1;
       }
@@ -1011,8 +1011,8 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
   }
   // an unbound inference leaves an error type: the call site has
   // already reported; clone nothing
-  let mut k = 0;
-  while k < len(targs) as i32 {
+  let mut k: usize = 0;
+  while k < len(targs) {
     if same(targs[k], Ty.Err) {
       return f;
     }
@@ -1027,8 +1027,8 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
   let mut self_inst: Option[Ty] = Option.None;
   if f.owner != "" && f.params.len() > 0 && f.params.get(0).get().ty == Option.None {
     let mut tvec = Vec[Ty] { buf: [], n: 0 };
-    let mut ti = 0;
-    while ti < len(targs) as i32 {
+    let mut ti: usize = 0;
+    while ti < len(targs) {
       tvec.push(targs[ti]);
       ti = ti + 1;
     }
@@ -1871,8 +1871,8 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         if pf.gparams.len() > 0 {
           let its = ptys.get(0).get();
           let mut bound = true;
-          let mut bi = 0;
-          while bi < len(its) as i32 {
+          let mut bi: usize = 0;
+          while bi < len(its) {
             if same(its[bi], Ty.Err) {
               bound = false;
             }
@@ -1924,8 +1924,8 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
           match w {
             Ty.App(wn, wa) => {
               if wn == decl.name {
-                let mut qi = 0;
-                while qi < len(wa) as i32 {
+                let mut qi: usize = 0;
+                while qi < len(wa) {
                   args.push(wa[qi]);
                   qi = qi + 1;
                 }
@@ -2712,8 +2712,8 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       // body never emits) — an abstract body's Var receiver
       // checks against the generic shape, no clone
       let mut concrete = true;
-      let mut gi2 = 0;
-      while gi2 < len(gargs) as i32 {
+      let mut gi2: usize = 0;
+      while gi2 < len(gargs) {
         match gargs[gi2] {
           Ty.Var(_) => {
             concrete = false;
@@ -3610,7 +3610,7 @@ fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
 // ---- W.R5 cut 3: the signed idiom's sign proof ------------------------
 //
 // the boot twin's law, mirrored statement for statement:
-// `while i < len(s) as i32` with a signed counter proves nothing
+// `while i < len(s)` with a signed counter proves nothing
 // by the guard alone (a negative i slips it); i >= 0 is an
 // inductive property of the binding — a non-negative literal at
 // the let, preserved by every write. Integers WRAP (two's

@@ -21,8 +21,8 @@ fn bag_sum(j: J) -> i64 {
   match j {
     J.Bag(xs) => {
       let mut s: i64 = 0;
-      let mut i = 0;
-      while i < len(xs) as i32 {
+      let mut i: usize = 0;
+      while i < len(xs) {
         s = s + xs[i] as i64;
         i = i + 1;
       }
@@ -51,8 +51,8 @@ fn main() -> i32 {
   match w {
     J.Bag(ys) => {
       let mut s2: i64 = 0;
-      let mut q = 0;
-      while q < len(ys) as i32 {
+      let mut q: usize = 0;
+      while q < len(ys) {
         s2 = s2 + ys[q] as i64;
         q = q + 1;
       }
@@ -65,8 +65,8 @@ fn main() -> i32 {
   match w {
     J.Bag(zs) => {
       let mut s3: i64 = 0;
-      let mut r = 0;
-      while r < len(zs) as i32 {
+      let mut r: usize = 0;
+      while r < len(zs) {
         s3 = s3 + zs[r] as i64;
         r = r + 1;
       }

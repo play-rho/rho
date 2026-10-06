@@ -368,16 +368,16 @@ test "wasm writer: the imported memory rides the import section" {
   // walk the sections: no memory section (id 5); the import
   // section (id 2) carries hostmem/"memory"
   let bs = bin.items();
-  let mut pos = 8;
+  let mut pos: usize = 8;
   let mut saw_mem_section = false;
   let mut saw_hostmem = false;
-  while pos + 1 < len(bs) as i32 {
+  while pos + 1 < len(bs) {
     let id = bs[pos] as i32;
     pos = pos + 1;
     let mut size: u64 = 0;
     let mut shift: u64 = 0;
     let mut more = true;
-    while more && pos < len(bs) as i32 {
+    while more && pos < len(bs) {
       let b = bs[pos];
       pos = pos + 1;
       size = size | (b & 127) as u64 << shift;
@@ -391,7 +391,7 @@ test "wasm writer: the imported memory rides the import section" {
     }
     if id == 2 {
       let mut k = pos;
-      while k + 7 <= pos + size as i32 {
+      while k + 7 <= pos + size as usize {
         // "hostmem": 104 111 115 116 109 101 109
         if bs[k] == 104 && bs[k + 1] == 111 && bs[k + 2] == 115 && bs[k + 3] == 116 && bs[k + 4] == 109 && bs[k + 5] == 101 && bs[k + 6] == 109 {
           saw_hostmem = true;
@@ -399,7 +399,7 @@ test "wasm writer: the imported memory rides the import section" {
         k = k + 1;
       }
     }
-    pos = pos + size as i32;
+    pos = pos + size as usize;
   }
   assert(saw_mem_section == false);
   assert(saw_hostmem);

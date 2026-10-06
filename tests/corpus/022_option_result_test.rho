@@ -10,11 +10,11 @@ fn half(t: i32) -> Option[i32] {
   }
   return Option.Some(t / 2);
 }
-fn parse_pos(s: string) -> Result[i32, string] {
+fn parse_pos(s: string) -> Result[usize, string] {
   if len(s) == 0 {
     return Result.Err("empty");
   }
-  return Result.Ok(len(s) as i32);
+  return Result.Ok(len(s));
 }
 fn main() -> i32 {
   let got = half(10);

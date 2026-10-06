@@ -154,12 +154,12 @@ fn new_syms() -> ModSyms {
 // the reserved namespaces (spec §3): `intrinsics.` and `__` are
 // the prelude's own — user modules never declare them
 fn name_reserved(n: string) -> bool {
-  if len(n) as i32 >= 2 {
+  if len(n) >= 2 {
     if n[0] == 95 && n[1] == 95 {
       return true;
     }
   }
-  if len(n) as i32 >= 11 {
+  if len(n) >= 11 {
     let mut k = 0;
     let pre = "intrinsics.";
     let mut hit = true;
@@ -869,8 +869,8 @@ pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string], mut tys: V
           if pn != an || len(pargs) != len(aargs) {
             return false;
           }
-          let mut k = 0;
-          while k < len(pargs) as i32 {
+          let mut k: usize = 0;
+          while k < len(pargs) {
             if !unify_into(mut ck, pargs[k], aargs[k], names, mut tys) {
               return false;
             }

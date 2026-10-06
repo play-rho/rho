@@ -243,7 +243,7 @@ pub fn write(m: WModule) -> Vec[u8] {
     let mut fi = 0;
     while fi < m.funcs.len() {
       let f = m.funcs.get(fi).get();
-      if len(f.name) as i32 > 0 && (m.debug_names || m.lib_artifact && f.pub_name) {
+      if len(f.name) > 0 && (m.debug_names || m.lib_artifact && f.pub_name) {
         named.push(m.imports.len() + fi);
         names.push(f.name);
       }

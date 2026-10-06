@@ -4650,8 +4650,8 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                   let inst = lw.ck.ginsts.get(gi).get();
                   if inst.f == target.f && len(inst.targs) == len(ra) {
                     let mut ok3 = true;
-                    let mut k3 = 0;
-                    while k3 < len(ra) as i32 {
+                    let mut k3: usize = 0;
+                    while k3 < len(ra) {
                       if !same(inst.targs[k3], ra[k3]) {
                         ok3 = false;
                       }
@@ -5207,7 +5207,7 @@ fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
 // {{ and }} fold to literal bytes. Type agreement is the
 // checker's law; this walk renders and pads.
 // a substring by byte range (the compiler's own strings)
-fn sub_str(s: string, lo: i32, hi: i32) -> string {
+fn sub_str(s: string, lo: usize, hi: usize) -> string {
   let mut out = "";
   let mut i = lo;
   while i < hi {
@@ -5509,20 +5509,20 @@ fn low_fmt_call(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
   let lit = a0.sval;
   // sb = k.buf_alloc(0, 64) — a builder with slack to start
   let sb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(64))));
-  let mut i = 0;
+  let mut i: usize = 0;
   let mut ai = 1;
-  let mut run_lo = 0;
+  let mut run_lo: usize = 0;
   let mut cur = sb;
-  while i < len(lit) as i32 {
+  while i < len(lit) {
     let ch = lit[i];
     if ch == 123 {
-      if i + 1 < len(lit) as i32 && lit[i + 1] == 123 {
+      if i + 1 < len(lit) && lit[i + 1] == 123 {
         cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i + 1));
         i = i + 2;
         run_lo = i;
         continue;
       }
-      if i + 1 < len(lit) as i32 && lit[i + 1] == 125 {
+      if i + 1 < len(lit) && lit[i + 1] == 125 {
         cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i));
         run_lo = i + 2;
         let d = fmtd_default();
@@ -5531,12 +5531,12 @@ fn low_fmt_call(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
         i = i + 2;
         continue;
       }
-      if i + 1 < len(lit) as i32 && lit[i + 1] == 58 {
-        let mut j = i + 2;
-        while j < len(lit) as i32 && lit[j] != 125 && lit[j] != 123 {
+      if i + 1 < len(lit) && lit[i + 1] == 58 {
+        let mut j: usize = i + 2;
+        while j < len(lit) && lit[j] != 125 && lit[j] != 123 {
           j = j + 1;
         }
-        if j >= len(lit) as i32 || lit[j] != 125 {
+        if j >= len(lit) || lit[j] != 125 {
           lw.err = "lowering: a '{:' directive has no closing '}'";
           return Val.I64(0);
         }
@@ -5559,7 +5559,7 @@ fn low_fmt_call(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
       return Val.I64(0);
     }
     if ch == 125 {
-      if i + 1 < len(lit) as i32 && lit[i + 1] == 125 {
+      if i + 1 < len(lit) && lit[i + 1] == 125 {
         cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i + 1));
         i = i + 2;
         run_lo = i;
@@ -5570,7 +5570,7 @@ fn low_fmt_call(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
     }
     i = i + 1;
   }
-  cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, len(lit) as i32));
+  cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, len(lit)));
   let fin = cur;
   if is_fmt {
     // the value: (sb, len@sb-8) — one +1 held by the block
@@ -5633,7 +5633,7 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
             // a generic enum's element rows per INSTANCE (H1.20)
-            if len(targs) as i32 > 0 {
+            if len(targs) > 0 {
               match elayout_of_inst(lw.ck, lw.ls, mut lw.es, ts.home, ts.decl, targs) {
                 Result.Ok(e2) => {
                   return Result.Ok(enum_row_width(e2));
@@ -7630,8 +7630,8 @@ fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, stri
       continue;
     }
     let mut ok2 = true;
-    let mut k = 0;
-    while k < len(tys) as i32 {
+    let mut k: usize = 0;
+    while k < len(tys) {
       if !same(inst.targs[k], tys[k]) {
         ok2 = false;
       }
@@ -7651,8 +7651,8 @@ fn ext_key(mod_s: string, nm: string, ty: Ty) -> string {
   let mut k = "ext:" + mod_s + ":" + nm + ":";
   match ty {
     Ty.Fn(ps, rs) => {
-      let mut i = 0;
-      while i < len(ps) as i32 {
+      let mut i: usize = 0;
+      while i < len(ps) {
         k = k + ty_lane_rune(ps[i]);
         i = i + 1;
       }
@@ -8229,8 +8229,8 @@ fn low_fn_value_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let mut pts = Vec[Ty] { buf: [], n: 0 };
   match ct {
     Ty.Fn(ps, rs) => {
-      let mut i = 0;
-      while i < len(ps) as i32 {
+      let mut i: usize = 0;
+      while i < len(ps) {
         pts.push(ps[i]);
         i = i + 1;
       }

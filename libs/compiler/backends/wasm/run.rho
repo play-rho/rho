@@ -331,8 +331,8 @@ fn trap(mut x: Exe, why: string) {
 // the defined panic line (spec §3): exactly `panic: <message>`
 fn panic_line(mut x: Exe, msg: string) {
   let line = "panic: " + msg + "\n";
-  let mut i = 0;
-  while i < len(line) as i32 {
+  let mut i: usize = 0;
+  while i < len(line) {
     x.cap2.push(line[i]);
     i = i + 1;
   }

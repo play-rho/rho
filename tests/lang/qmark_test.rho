@@ -12,13 +12,13 @@ fn via_qmark(t: i32) -> Option[i32] {
   let h = half_even(t)?;
   return Option.Some(h * 10);
 }
-fn parse_tag(s: string) -> Result[i32, string] {
+fn parse_tag(s: string) -> Result[usize, string] {
   if len(s) == 0 {
     return Result.Err("bad");
   }
-  return Result.Ok(len(s) as i32);
+  return Result.Ok(len(s));
 }
-fn via_result(s: string) -> Result[i32, string] {
+fn via_result(s: string) -> Result[usize, string] {
   let v = parse_tag(s)?;
   return Result.Ok(v * 10);
 }

@@ -24,12 +24,12 @@ use std.io;
 use std.collections.Vec;
 pub fn sorted_names(names: []string) -> []string {
   let mut out = make([]string, len(names), "");
-  let mut i = 0;
-  while i < len(names) as i32 {
+  let mut i: usize = 0;
+  while i < len(names) {
     out[i] = names[i];
     i = i + 1;
   }
-  let mut gap = len(out) as i32;
+  let mut gap: usize = len(out);
   let mut swapped = true;
   while swapped || gap > 1 {
     gap = gap * 10 / 13;
@@ -37,8 +37,8 @@ pub fn sorted_names(names: []string) -> []string {
       gap = 1;
     }
     swapped = false;
-    let mut k = 0;
-    while k + gap < len(out) as i32 {
+    let mut k: usize = 0;
+    while k + gap < len(out) {
       if str_gt(out[k], out[k + gap]) {
         let t = out[k];
         out[k] = out[k + gap];
@@ -67,14 +67,14 @@ pub fn str_gt(a: string, b: string) -> bool {
   return len(a) > len(b);
 }
 pub fn str_contains(hay: string, needle: string) -> bool {
-  let n = len(needle) as i32;
+  let n = len(needle);
   if n == 0 {
     return true;
   }
-  let mut i = 0;
-  while i + n <= len(hay) as i32 {
+  let mut i: usize = 0;
+  while i + n <= len(hay) {
     let mut hit = true;
-    let mut k = 0;
+    let mut k: usize = 0;
     while k < n {
       if hay[i + k] != needle[k] {
         hit = false;
@@ -133,8 +133,8 @@ pub struct Verdict {
 pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   let mut ctx = Ctx { mods: Vec[ModRef] { buf: [], n: 0 } };
   let mut rows = Vec[Row] { buf: [], n: 0 };
-  let mut pi = 0;
-  while pi < len(paths) as i32 {
+  let mut pi: usize = 0;
+  while pi < len(paths) {
     let p = paths[pi];
     let src = match io.read_file(p) {
       Result.Ok(s) => s,
@@ -185,7 +185,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
             }
             let hash = find_ch(nm, 35);
             let disp_name = if hash >= 0 {
-              take(nm, 0, hash)
+              take(nm, 0, hash as usize)
             } else {
               nm
             };
@@ -286,15 +286,17 @@ fn judge_run(r: WRun) -> Verdict {
 }
 // the display row's case-name tail (after the last ':')
 fn case_name(disp: string) -> string {
-  let mut at = -1;
-  let mut i = 0;
-  while i < len(disp) as i32 {
+  let mut at: usize = 0;
+  let mut seen = false;
+  let mut i: usize = 0;
+  while i < len(disp) {
     if disp[i] == 58 {
       at = i;
+      seen = true;
     }
     i = i + 1;
   }
-  if at < 0 {
+  if !seen {
     return disp;
   }
   return drop(disp, at + 1);
@@ -306,13 +308,13 @@ fn case_name(disp: string) -> string {
 // export dedup law)
 fn scan_test_blocks(src: string) -> Vec[string] {
   let mut out = Vec[string] { buf: [], n: 0 };
-  let n = len(src) as i32;
-  let mut i = 0;
+  let n = len(src);
+  let mut i: usize = 0;
   while i + 5 < n {
     if src[i] == 116 && src[i + 1] == 101 && src[i + 2] == 115 && src[i + 3] == 116 && src[i + 4] == 32 && src[i + 5] == 34 {
       let boundary = i == 0 || src[i - 1] == 10 || src[i - 1] == 32 || src[i - 1] == 9;
       if boundary {
-        let mut j = i + 6;
+        let mut j: usize = i + 6;
         while j < n && src[j] != 34 {
           j = j + 1;
         }
@@ -384,8 +386,8 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
         let kv = header_value(text, "// set:");
         let eq = find_ch(kv, 61);
         if eq > 0 {
-          h.set_names.push(take(kv, 0, eq));
-          h.set_vals.push(drop(kv, eq + 1));
+          h.set_names.push(take(kv, 0, eq as usize));
+          h.set_vals.push(drop(kv, (eq + 1) as usize));
         }
       }
     }
@@ -475,8 +477,8 @@ fn header_value(text: string, pre: string) -> string {
   if !starts_with(text, pre) {
     return "<none>";
   }
-  let mut v = drop(text, len(pre) as i32);
-  if len(v) as i32 > 0 && v[0] == 32 {
+  let mut v = drop(text, len(pre));
+  if len(v) > 0 && v[0] == 32 {
     v = drop(v, 1);
   }
   return v;
@@ -486,8 +488,8 @@ fn header_value(text: string, pre: string) -> string {
 // to pin exit 0 and green the case). Identical law + wording on
 // boot's side (testrun.c pin_exit).
 fn pin_i32(s: string) -> Result[i32, string] {
-  let n = len(s) as i32;
-  let mut at = 0;
+  let n = len(s);
+  let mut at: usize = 0;
   if n > 0 && (s[0] == 45 || s[0] == 43) {
     at = 1;
   }
@@ -514,11 +516,11 @@ fn pin_i32(s: string) -> Result[i32, string] {
   return Result.Ok(v as i32);
 }
 fn starts_with(s: string, pre: string) -> bool {
-  if len(s) as i32 < len(pre) as i32 {
+  if len(s) < len(pre) {
     return false;
   }
-  let mut i = 0;
-  while i < len(pre) as i32 {
+  let mut i: usize = 0;
+  while i < len(pre) {
     if s[i] != pre[i] {
       return false;
     }
@@ -527,36 +529,36 @@ fn starts_with(s: string, pre: string) -> bool {
   return true;
 }
 fn ends_with_str(s: string, suf: string) -> bool {
-  let n = len(suf) as i32;
-  if len(s) as i32 < n {
+  let n = len(suf);
+  if len(s) < n {
     return false;
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < n {
-    if s[len(s) as i32 - n + i] != suf[i] {
+    if s[len(s) - n + i] != suf[i] {
       return false;
     }
     i = i + 1;
   }
   return true;
 }
-fn drop(s: string, n: i32) -> string {
-  if n >= len(s) as i32 {
+fn drop(s: string, n: usize) -> string {
+  if n >= len(s) {
     return "";
   }
-  return s[n..len(s) as i32];
+  return s[n..];
 }
-fn take(s: string, off: i32, n: i32) -> string {
-  if off < 0 || off + n > len(s) as i32 {
+fn take(s: string, off: usize, n: usize) -> string {
+  if off + n > len(s) {
     return "";
   }
   return s[off..off + n];
 }
 fn find_ch(s: string, c: u8) -> i32 {
-  let mut i = 0;
-  while i < len(s) as i32 {
+  let mut i: usize = 0;
+  while i < len(s) {
     if s[i] == c {
-      return i;
+      return i as i32;
     }
     i = i + 1;
   }

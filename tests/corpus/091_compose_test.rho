@@ -14,20 +14,20 @@ impl Show for Stat {
 }
 static mut reports: i64 = 0;
 fn tally(words: []string) -> i32 {
-  let mut total = 0;
-  let mut i = 0;
-  while i < len(words) as i32 {
-    total = total + len(words[i]) as i32;
+  let mut total: usize = 0;
+  let mut i: usize = 0;
+  while i < len(words) {
+    total = total + len(words[i]);
     i = i + 1;
   }
-  return total;
+  return total as i32;
 }
 fn render(stats: []Stat) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < len(stats) as i32 {
+  let mut i: usize = 0;
+  while i < len(stats) {
     out = out + stats[i].to_str();
-    if i + 1 < len(stats) as i32 {
+    if i + 1 < len(stats) {
       out = out + ";";
     }
     i = i + 1;

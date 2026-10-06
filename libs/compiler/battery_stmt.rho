@@ -237,14 +237,14 @@ pub fn str_contains(hay: string, needle: string) -> bool {
 // first occurrence of needle in hay, -1 when absent (B1's order pin
 // needs positions, not just membership)
 pub fn str_index(hay: string, needle: string) -> i32 {
-  let n = len(hay) as i32;
-  let m = len(needle) as i32;
+  let n = len(hay);
+  let m = len(needle);
   if m == 0 {
     return 0;
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i + m <= n {
-    let mut j = 0;
+    let mut j: usize = 0;
     let mut same = true;
     while j < m {
       if hay[i + j] != needle[j] {
@@ -253,7 +253,7 @@ pub fn str_index(hay: string, needle: string) -> i32 {
       j = j + 1;
     }
     if same {
-      return i;
+      return i as i32;
     }
     i = i + 1;
   }

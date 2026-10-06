@@ -108,8 +108,8 @@ pub fn parse_args(mut args: []string) -> Cli {
     c.usage_error = true;
     return c;
   }
-  let mut i = 2;
-  while i < len(args) as i32 {
+  let mut i: usize = 2;
+  while i < len(args) {
     c.paths.push(args[i]);
     i = i + 1;
   }
@@ -153,8 +153,8 @@ fn byte_str(b: u8) -> string {
 // printables raw, everything else \x%02x (boot's dump law)
 fn dump_escape(s: string) -> string {
   let mut out = "";
-  let n = len(s) as i32;
-  let mut i = 0;
+  let n = len(s);
+  let mut i: usize = 0;
   while i < n {
     let b = s[i];
     if b == 34 {
@@ -226,8 +226,8 @@ fn ast_escape(s: string, triple: bool) -> string {
     out = "$";
   }
   out = out + "\"";
-  let n = len(s) as i32;
-  let mut i = 0;
+  let n = len(s);
+  let mut i: usize = 0;
   while i < n {
     let b = s[i];
     if b == 34 {
@@ -2064,7 +2064,7 @@ pub fn fmt_file(path: string) -> Result[string, string] {
 // files too large for one budget: the caller formats the OUTPUT
 // again in a second process and byte-compares (the second parse IS
 // the re-parse law; equal bytes ARE the fixpoint)
-pub fn fmt_file_out(path: string, out_path: string) -> Result[i32, string] {
+pub fn fmt_file_out(path: string, out_path: string) -> Result[usize, string] {
   let src = match io.read_file(path) {
     Result.Ok(s) => s,
     Result.Err(e) => {
@@ -2086,7 +2086,7 @@ pub fn fmt_file_out(path: string, out_path: string) -> Result[i32, string] {
   let out = fmt.fmt_text(pf, norm);
   match io.write_file(out_path, out) {
     Result.Ok(_) => {
-      return Result.Ok(len(out) as i32);
+      return Result.Ok(len(out));
     },
     Result.Err(e) => {
       return Result.Err(e);

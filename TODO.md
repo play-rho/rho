@@ -2182,7 +2182,7 @@ first). The additive law (plan §0) governs everything.
 
 ### W.2 — registered, later releases (not 0.2.1; mirrors plan §2.2–§2.5)
 
-- [ ] **W.R16** THE INDEX/`LEN` UNIFICATION TO `usize` — the first
+- [x] **W.R16** THE INDEX/`LEN` UNIFICATION TO `usize` — the first
       item of the 0.2.x line (recorded 2026-10-07, plan §2.2, D35:
       the one gap whose cost grows with every wave that touches an
       index). The tree is already ~80% there, so this is three
@@ -2259,6 +2259,54 @@ first). The additive law (plan §0) governs everything.
       divergence that predates and exceeds the index site (the
       comptime_width fuzz never generates it). Step 2 (spend
       the casts) remains OPEN.]
+      [step 2 landed 2026-10-07, session 14 (same day): the
+      honest inventory first — 303 true len-casts in the tree
+      (the register's ~1007 was ALL as-i32 including 1062 real
+      truncations that STAY); 172 spent across tests/std/
+      libs/compiler-minus-native (41+29+102), 111 kept as
+      documented boundary domains + ~20 in native/ for the
+      native session. THE DOMAIN LAW the landing taught: a
+      len-cast is spendable ONLY when every consumer of the
+      value goes usize with it — forward-walk counters (the
+      `let mut i = 0; while i < len(` idiom) annotate clean,
+      but (a) BACKWARD-SCAN SENTINELS are i32-correct and the
+      strip alone BREAKS them: modsys dir_of's `i = n - 1;
+      while i >= 0` under usize is `0 >= 0` always-true and
+      wraps to a huge index — every self-compile panicked
+      until read back (restored, with stem_of's twin); (b) the
+      additive law pins the STD/PRELUDE APIs at i32 — utf8.
+      step's `at`, Vec's `n` field + `get(i32)`/`set(i32)`,
+      Map's `count`, json Parser's `at`, Rd's `pos`, and the
+      kernel calls (str_from_bytes, io_write) — so their
+      feeding casts STAY until the 0.3.0 window; (c) fmt/
+      fmtd's digit engine is i32-dense (take/drop params,
+      9-pad arithmetic) — kept wholesale; (d) lex's cursor/
+      span plumbing rides the i32 at-domain (punct_kind,
+      scan_escape, NumEat) except the self-contained float
+      digit walk. Internals that DID go usize: runner's
+      take/drop/sorted_names/str_contains/scan_test_blocks/
+      pin_i32/find_ch + the -1 sentinels restructured to
+      seen-flags, lower's sub_str + the fmt-string walk,
+      selfcli's request parse + drop_ext, driver's arg walk +
+      dump escapes + fmt_file_out (Result[usize]), comptime's
+      --set walks, irgen's push_b/ext_import_of, modsys's
+      forward walks, pexpr's line_starts walk, Map.rehash +
+      the keys/each loops, time's parse_rfc3339 cursor,
+      wasm's put_name/hex walks. TOOLING LAW (twice bitten):
+      the strip pass had NO string-literal awareness — 37
+      casts inside battery/fixture EMBEDDED SOURCES were
+      stripped (the embedded programs then refused to compile
+      at battery runtime); every one restored. A tree-wide
+      text edit in rho needs a lexer-aware rewriter, not
+      find/replace. OUTPUT-NEUTRAL BY CONSTRUCTION: both
+      canaries byte-STABLE through the whole landing (the
+      register's "bytes move, both canaries re-pin" was the
+      prediction — the self compiler's emitted bytes for the
+      seed are algorithm-determined, and the cast spend
+      changes the compiler's own source, not its emission
+      rules; no re-pin was needed). Verified: selftest 2096/0,
+      suites 188/188, battery + superdiff green, fmt fixpoint
+      on every touched file.]
 - [ ] **W.next (0.2.2)** std productivity wave (Vec/Map API +
       private fields, ByteBuf, sort/binary_search/parse/to_text,
       fold/map/filter, std.fs/process/encoding/hash, std.wasi
@@ -2304,6 +2352,13 @@ first). The additive law (plan §0) governs everything.
   native session's arm64 ISel — it landed as 44d044c five
   seconds later; this session never touched native/ (its slice
   5+ design notes, 47c2428, rode in mid-flight, docs only).
+- **STEP 2 LANDED same session** (~06:00, see the W.R16 entry's
+  second bracket for the full domain law + the modsys
+  backward-scan regression + the string-literal tooling lesson
+  + the canary-stability correction to the register's own
+  prediction). 172 casts spent, boundary domains documented,
+  W.R16's checkbox flips CLOSED — the tightening (step 4) was
+  never this wave's to take.
 - **W.R16 STEPS 1+3 LANDED (both compilers).** Step 1: §20 (see
   the W.R16 entry). Step 3 PROBED FIRST — and the register's
   read-from-source account was optimistic:

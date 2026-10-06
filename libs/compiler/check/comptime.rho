@@ -51,8 +51,8 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty], visiting: []string) -> 
   }
   if k == NodeKind.Path && e.segs.len() == 1 {
     let name = e.segs.get(0).get();
-    let mut vi = 0;
-    while vi < len(visiting) as i32 {
+    let mut vi: usize = 0;
+    while vi < len(visiting) {
       if visiting[vi] == name {
         return Result.Err("the initializer of '" + name + "' is not comptime (a cycle)");
       }
@@ -472,13 +472,13 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
     let mut e10: i64 = 0;
     let mut seen_dot = false;
     let mut any = false;
-    let mut i = 0;
+    let mut i: usize = 0;
     let mut negs = false;
     if len(val) > 0 && (val[0] == 45 || val[0] == 43) {
       negs = val[0] == 45;
       i = 1;
     }
-    while i < len(val) as i32 {
+    while i < len(val) {
       let c = val[i];
       if c >= 48 && c <= 57 {
         digs.push(c);
@@ -492,15 +492,15 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
         } else {
           if (c == 101 || c == 69) && any {
             // the explicit exponent
-            let mut j = i + 1;
+            let mut j: usize = i + 1;
             let mut eneg = false;
-            if j < len(val) as i32 && (val[j] == 45 || val[j] == 43) {
+            if j < len(val) && (val[j] == 45 || val[j] == 43) {
               eneg = val[j] == 45;
               j = j + 1;
             }
             let mut ev: i64 = 0;
             let mut eany = false;
-            while j < len(val) as i32 {
+            while j < len(val) {
               if val[j] < 48 || val[j] > 57 {
                 return Result.Err("--set: '" + val + "' is not a float");
               }
@@ -516,7 +516,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
             } else {
               e10 = e10 + ev;
             }
-            i = len(val) as i32;
+            i = len(val);
             break;
           }
           return Result.Err("--set: '" + val + "' is not a float");
@@ -541,13 +541,13 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
   }
   // integer widths: parse decimal, range-check
   let mut v: u64 = 0;
-  let mut ci = 0;
+  let mut ci: usize = 0;
   let neg = len(val) > 0 && val[0] == 45;
   if neg {
     ci = 1;
   }
   let mut any = false;
-  while ci < len(val) as i32 {
+  while ci < len(val) {
     let c = val[ci];
     if c < 48 || c > 57 {
       return Result.Err("--set: '" + val + "' is not an integer");

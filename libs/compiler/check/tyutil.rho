@@ -162,8 +162,8 @@ pub fn targs_same(a: []Ty, b: []Ty) -> bool {
   if len(a) != len(b) {
     return false;
   }
-  let mut i = 0;
-  while i < len(a) as i32 {
+  let mut i: usize = 0;
+  while i < len(a) {
     if !same(a[i], b[i]) {
       return false;
     }
@@ -175,8 +175,8 @@ pub fn targs_same(a: []Ty, b: []Ty) -> bool {
 // clone-name discriminator)
 pub fn targs_key(args: []Ty) -> string {
   let mut s = "";
-  let mut i = 0;
-  while i < len(args) as i32 {
+  let mut i: usize = 0;
+  while i < len(args) {
     if i > 0 {
       s = s + ",";
     }
@@ -279,8 +279,8 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
         return t;
       }
       let mut out = make([]Ty, len(args), Ty.Err);
-      let mut k = 0;
-      while k < len(args) as i32 {
+      let mut k: usize = 0;
+      while k < len(args) {
         out[k] = ty_gsub(args[k], names, tys);
         k = k + 1;
       }
@@ -300,14 +300,14 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
     },
     Ty.Fn(ps, rs) => {
       let mut pos = make([]Ty, len(ps), Ty.Err);
-      let mut i = 0;
-      while i < len(ps) as i32 {
+      let mut i: usize = 0;
+      while i < len(ps) {
         pos[i] = ty_gsub(ps[i], names, tys);
         i = i + 1;
       }
       let mut outs = make([]Ty, len(rs), Ty.Err);
-      let mut j = 0;
-      while j < len(rs) as i32 {
+      let mut j: usize = 0;
+      while j < len(rs) {
         outs[j] = ty_gsub(rs[j], names, tys);
         j = j + 1;
       }
@@ -340,8 +340,8 @@ pub fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {
     },
     Ty.App(name, args) => {
       let mut out = make([]Ty, len(args), Ty.Err);
-      let mut i = 0;
-      while i < len(args) as i32 {
+      let mut i: usize = 0;
+      while i < len(args) {
         out[i] = ty_self_subst(args[i], self_ty);
         i = i + 1;
       }
@@ -349,14 +349,14 @@ pub fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {
     },
     Ty.Fn(ps, rs) => {
       let mut pos = make([]Ty, len(ps), Ty.Err);
-      let mut i = 0;
-      while i < len(ps) as i32 {
+      let mut i: usize = 0;
+      while i < len(ps) {
         pos[i] = ty_self_subst(ps[i], self_ty);
         i = i + 1;
       }
       let mut ros = make([]Ty, len(rs), Ty.Err);
-      let mut j = 0;
-      while j < len(rs) as i32 {
+      let mut j: usize = 0;
+      while j < len(rs) {
         ros[j] = ty_self_subst(rs[j], self_ty);
         j = j + 1;
       }
@@ -440,8 +440,8 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
         i = i + 1;
       }
       let mut out = make([]Ty, len(args), Ty.Err);
-      let mut k = 0;
-      while k < len(args) as i32 {
+      let mut k: usize = 0;
+      while k < len(args) {
         out[k] = ty_gparamize(args[k], gnames);
         k = k + 1;
       }
@@ -461,14 +461,14 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
     },
     Ty.Fn(ps, rs) => {
       let mut pos = make([]Ty, len(ps), Ty.Err);
-      let mut i = 0;
-      while i < len(ps) as i32 {
+      let mut i: usize = 0;
+      while i < len(ps) {
         pos[i] = ty_gparamize(ps[i], gnames);
         i = i + 1;
       }
       let mut outs = make([]Ty, len(rs), Ty.Err);
-      let mut j = 0;
-      while j < len(rs) as i32 {
+      let mut j: usize = 0;
+      while j < len(rs) {
         outs[j] = ty_gparamize(rs[j], gnames);
         j = j + 1;
       }

@@ -100,8 +100,8 @@ pub fn render(t: Ty) -> string {
     },
     Ty.Fn(ps, ret) => {
       let mut out = "fn(";
-      let mut i = 0;
-      while i < len(ps) as i32 {
+      let mut i: usize = 0;
+      while i < len(ps) {
         if i > 0 {
           out = out + ", ";
         }
@@ -124,8 +124,8 @@ pub fn render(t: Ty) -> string {
         return name;
       }
       let mut out = name + "[";
-      let mut i = 0;
-      while i < len(args) as i32 {
+      let mut i: usize = 0;
+      while i < len(args) {
         if i > 0 {
           out = out + ", ";
         }
@@ -160,8 +160,8 @@ pub fn same(a: Ty, b: Ty) -> bool {
           if len(x) != len(y) {
             return false;
           }
-          let mut i = 0;
-          while i < len(x) as i32 {
+          let mut i: usize = 0;
+          while i < len(x) {
             if !same(x[i], y[i]) {
               return false;
             }
@@ -212,8 +212,8 @@ pub fn same(a: Ty, b: Ty) -> bool {
           if len(p1) != len(p2) {
             return false;
           }
-          let mut i = 0;
-          while i < len(p1) as i32 {
+          let mut i: usize = 0;
+          while i < len(p1) {
             if !same(p1[i], p2[i]) {
               return false;
             }
@@ -241,8 +241,8 @@ pub fn same(a: Ty, b: Ty) -> bool {
           if len(a1) != len(a2) {
             return false;
           }
-          let mut i = 0;
-          while i < len(a1) as i32 {
+          let mut i: usize = 0;
+          while i < len(a1) {
             if !same(a1[i], a2[i]) {
               return false;
             }

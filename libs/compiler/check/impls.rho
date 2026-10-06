@@ -169,8 +169,8 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
             // arg disables the aggregate's default — and so does a
             // DECLARED variant payload (boot's slot_disables_default
             // walks every variant's tuple/field types; defect 51)
-            let mut i = 0;
-            while i < len(args) as i32 {
+            let mut i: usize = 0;
+            while i < len(args) {
               match args[i] {
                 Ty.Slice(els) => {
                   return Result.Err("never-comparable payload");
@@ -239,8 +239,8 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
       return Result.Err("weak views are never hashable");
     },
     Ty.App(name, args) => {
-      let mut i = 0;
-      while i < len(args) as i32 {
+      let mut i: usize = 0;
+      while i < len(args) {
         match args[i] {
           Ty.Slice(els) => {
             return Result.Err("never-hashable payload");

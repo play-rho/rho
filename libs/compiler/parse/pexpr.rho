@@ -243,8 +243,8 @@ pub struct P {
 pub fn p_new(toks: Vec[Token], text: string) -> P {
   let mut starts = Vec[u32] { buf: [], n: 0 };
   starts.push(0);
-  let n = len(text) as i32;
-  let mut i = 0;
+  let n = len(text);
+  let mut i: usize = 0;
   while i < n {
     if text[i] == 10 {
       starts.push((i + 1) as u32);

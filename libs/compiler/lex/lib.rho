@@ -1021,14 +1021,14 @@ fn build_sub_f64(ms: u64) -> f64 {
 // and a nonzero literal rounding to zero are out of range.
 pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
   let mut ex = e10;
-  let n = len(digits) as i32;
+  let n = len(digits);
   // strip leading zeros, then trailing zeros (the exponent
   // absorbs the stripped zeros)
-  let mut s = 0;
+  let mut s: usize = 0;
   while s < n && digits[s] == 48 {
     s = s + 1;
   }
-  let mut e = n - 1;
+  let mut e: usize = n - 1;
   while e >= s && (digits[e] == 48 || digits[e] == 95) {
     if digits[e] == 48 {
       ex = ex + 1;
@@ -1040,7 +1040,7 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
   }
   // mantissa bignum from the remaining significant digits
   let mut m = Vec[u32] { buf: [], n: 0 };
-  let mut i = s;
+  let mut i: usize = s;
   let mut dcount = 0;
   while i <= e {
     if digits[i] != 95 {

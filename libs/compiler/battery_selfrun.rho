@@ -427,10 +427,10 @@ b0(ref %0, ref %1):
 test "lowering: the two append shapes hit k.append" {
   let got = lower_src_fn("fn f() -> string { let mut s = \"a\"; s = s + \"b\"; s += \"c\"; return s; }", "f");
   let mut hits = 0;
-  let mut i = 0;
-  let n = len(got) as i32;
+  let mut i: usize = 0;
+  let n = len(got);
   while i + 15 <= n {
-    let mut j = 0;
+    let mut j: usize = 0;
     let mut same = true;
     while j < 15 {
       if got[i + j] != "call @k.append("[j] {
@@ -1142,7 +1142,7 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
   }
 }
 test "W.R5 cut 3: the signed idiom proves through the sign induction" {
-  // `while i < len(s) as i32` with a signed counter: the guard
+  // `while i < len(s)` with a signed counter: the guard
   // alone proves nothing (a negative i slips it) — the proof is
   // the induction over the binding (a non-negative literal at
   // the let, one `+1` per iteration, resets-only before the
@@ -1847,10 +1847,10 @@ test "the symbol policy: lib artifacts name pub fns, -g names all, cli none" {
 }
 fn split_lines_t1(txt: string) -> Vec[string] {
   let mut out = Vec[string] { buf: [], n: 0 };
-  let mut at = 0;
-  let mut start = 0;
-  while at <= len(txt) as i32 {
-    if at == len(txt) as i32 || txt[at] == 10 {
+  let mut at: usize = 0;
+  let mut start: usize = 0;
+  while at <= len(txt) {
+    if at == len(txt) || txt[at] == 10 {
       out.push(txt[start..at]);
       start = at + 1;
     }

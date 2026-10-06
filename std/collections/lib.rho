@@ -104,14 +104,14 @@ pub struct Map[V, K: Eq, Hash] {
 pub fn Map.len(self) -> i32 {
   return self.count;
 }
-fn Map.rehash(mut self, newcap: i32) {
+fn Map.rehash(mut self, newcap: usize) {
   let mut nkeys = make([]Option[K], newcap, Option.None);
   let mut nvals = make([]Option[V], newcap, Option.None);
   let mut nstate = make([]u8, newcap, 0);
-  let mut i = 0;
-  while i < len(self.state) as i32 {
+  let mut i: usize = 0;
+  while i < len(self.state) {
     if self.state[i] == 1 {
-      let mut j = (self.keys[i].get().hash() & (newcap - 1) as u64) as i32;
+      let mut j = (self.keys[i].get().hash() & (newcap - 1) as u64) as usize;
       while nstate[j] == 1 {
         j = j + 1 & newcap - 1;
       }
@@ -126,9 +126,9 @@ fn Map.rehash(mut self, newcap: i32) {
   self.state = nstate;
 }
 pub fn Map.put(mut self, k: K, v: V) {
-  if len(self.state) as i32 == 0 || self.count * 2 >= len(self.state) as i32 {
-    let cap = len(self.state) as i32;
-    let mut want = 8;
+  if len(self.state) == 0 || self.count * 2 >= len(self.state) as i32 {
+    let cap = len(self.state);
+    let mut want: usize = 8;
     if cap > 0 {
       want = cap * 2;
     }
@@ -219,8 +219,8 @@ pub fn Map.remove(mut self, k: K) -> bool {
 }
 pub fn Map.keys(self) -> Vec[K] {
   let mut out = Vec[K] { buf: [], n: 0 };
-  let mut i = 0;
-  while i < len(self.state) as i32 {
+  let mut i: usize = 0;
+  while i < len(self.state) {
     if self.state[i] == 1 {
       out.push(self.keys[i].get());
     }
@@ -229,8 +229,8 @@ pub fn Map.keys(self) -> Vec[K] {
   return out;
 }
 pub fn Map.each(self, f: fn(K, V)) {
-  let mut i = 0;
-  while i < len(self.state) as i32 {
+  let mut i: usize = 0;
+  while i < len(self.state) {
     if self.state[i] == 1 {
       f(self.keys[i].get(), self.vals[i].get());
     }
