@@ -1,0 +1,43 @@
+// spec: spec §9 (0.2.2 slice F) — FNV-1a 64 and the SHA-256
+// port of boot/src/sha256.c against the FIPS vectors: empty,
+// "abc", "foobar", 64 'a's (exactly one block) and 65 'a's (the
+// two-block padding path); the streaming form (update in three
+// pieces) must equal the one-shot digest
+// exit: 0
+// out: sha e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+// out: sha ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+// out: sha c3ab8ff13720e8ad9047dd39466b3c8974e592c2fa383d4a3960714caef0c4f2
+// out: sha ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb
+// out: sha 635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0
+// out: stream ok
+// out: fnv 14695981039346656037 9625390261332436968
+use std.hash.fnv1a64;
+use std.hash.sha256;
+use std.hash.sha_new;
+use std.hash.sha_update;
+use std.hash.sha_final;
+use std.encoding.to_hex;
+fn b64(c: u8, n: usize) -> []u8 {
+  return make([]u8, n, c);
+}
+fn main() -> i32 {
+  let empty: []u8 = [];
+  printf("sha {}\n", to_hex(sha256(empty)));
+  let abc: []u8 = [97, 98, 99];
+  printf("sha {}\n", to_hex(sha256(abc)));
+  let foobar: []u8 = [102, 111, 111, 98, 97, 114];
+  printf("sha {}\n", to_hex(sha256(foobar)));
+  printf("sha {}\n", to_hex(sha256(b64(97, 64))));
+  printf("sha {}\n", to_hex(sha256(b64(97, 65))));
+  let mut st = sha_new();
+  sha_update(mut st, foobar[0..2]);
+  sha_update(mut st, foobar[2..4]);
+  sha_update(mut st, foobar[4..6]);
+  if to_hex(sha_final(mut st)) == to_hex(sha256(foobar)) {
+    printf("stream ok\n");
+  } else {
+    printf("stream BAD\n");
+  }
+  printf("fnv {} {}\n", fnv1a64(empty), fnv1a64(foobar));
+  return 0;
+}

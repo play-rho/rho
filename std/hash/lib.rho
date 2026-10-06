@@ -1,0 +1,146 @@
+// std.hash — FNV-1a 64 and SHA-256 (0.2.2 slice F). The SHA-256
+// is a line-faithful port of boot/src/sha256.c (FIPS 180-4) —
+// the plan's own "seeded from the existing implementation, no
+// fresh correctness audit" — verified against the FIPS vectors
+// (empty, "abc", "foobar", 64 and 65 'a's: the block boundary
+// and the two-block padding paths).
+pub fn fnv1a64(b: []u8) -> u64 {
+  let mut h: u64 = 14695981039346656037;
+  let mut i: usize = 0;
+  let n = len(b);
+  while i < n {
+    h = h ^ b[i] as u64;
+    h = h * 1099511628211;
+    i = i + 1;
+  }
+  return h;
+}
+pub struct Sha256 {
+  h: []u32,
+  buf: []u8,
+  pend: usize,
+  len: u64,
+}
+fn ror32(x: u32, n: u32) -> u32 {
+  return x >> n | x << 32 - n;
+}
+fn kconst(i: usize) -> u32 {
+  // the K table as data (FIPS 180-4 §4.2.2)
+  let ks: []u32 = [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298];
+  return ks[i];
+}
+fn sha_block(mut st: Sha256, p: []u8) {
+  let mut w = make([]u32, 64, 0);
+  let mut i: usize = 0;
+  while i < 16 {
+    w[i] = p[i * 4] as u32 * 16777216 + p[i * 4 + 1] as u32 * 65536 + p[i * 4 + 2] as u32 * 256 + p[i * 4 + 3] as u32;
+    i = i + 1;
+  }
+  while i < 64 {
+    let s0 = ror32(w[i - 15], 7) ^ ror32(w[i - 15], 18) ^ w[i - 15] >> 3;
+    let s1 = ror32(w[i - 2], 17) ^ ror32(w[i - 2], 19) ^ w[i - 2] >> 10;
+    w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    i = i + 1;
+  }
+  let mut a = st.h[0];
+  let mut b = st.h[1];
+  let mut c = st.h[2];
+  let mut d = st.h[3];
+  let mut e = st.h[4];
+  let mut f = st.h[5];
+  let mut g = st.h[6];
+  let mut hh = st.h[7];
+  i = 0;
+  while i < 64 {
+    let s1 = ror32(e, 6) ^ ror32(e, 11) ^ ror32(e, 25);
+    let ch = e & f ^ ~e & g;
+    let t1 = hh + s1 + ch + kconst(i) + w[i];
+    let s0 = ror32(a, 2) ^ ror32(a, 13) ^ ror32(a, 22);
+    let maj = a & b ^ a & c ^ b & c;
+    let t2 = s0 + maj;
+    hh = g;
+    g = f;
+    f = e;
+    e = d + t1;
+    d = c;
+    c = b;
+    b = a;
+    a = t1 + t2;
+    i = i + 1;
+  }
+  st.h[0] = st.h[0] + a;
+  st.h[1] = st.h[1] + b;
+  st.h[2] = st.h[2] + c;
+  st.h[3] = st.h[3] + d;
+  st.h[4] = st.h[4] + e;
+  st.h[5] = st.h[5] + f;
+  st.h[6] = st.h[6] + g;
+  st.h[7] = st.h[7] + hh;
+}
+pub fn sha_new() -> Sha256 {
+  return Sha256 { h: [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225], buf: make([]u8, 64, 0), pend: 0, len: 0 };
+}
+pub fn sha_update(mut st: Sha256, data: []u8) {
+  let n = len(data);
+  st.len = st.len + n as u64;
+  let mut at: usize = 0;
+  if st.pend > 0 {
+    let mut take: usize = 64 - st.pend;
+    if take > n {
+      take = n;
+    }
+    let mut j: usize = 0;
+    while j < take {
+      st.buf[st.pend + j] = data[at + j];
+      j = j + 1;
+    }
+    st.pend = st.pend + take;
+    at = at + take;
+    if st.pend == 64 {
+      sha_block(mut st, st.buf);
+      st.pend = 0;
+    }
+  }
+  while n - at >= 64 {
+    sha_block(mut st, data[at..at + 64]);
+    at = at + 64;
+  }
+  if at < n {
+    let rest = n - at;
+    let mut j2: usize = 0;
+    while j2 < rest {
+      st.buf[j2] = data[at + j2];
+      j2 = j2 + 1;
+    }
+    st.pend = rest;
+  }
+}
+pub fn sha_final(mut st: Sha256) -> []u8 {
+  let bits = st.len * 8;
+  sha_update(mut st, [128]);
+  while st.pend != 56 {
+    sha_update(mut st, [0]);
+  }
+  let mut tail = make([]u8, 8, 0);
+  let mut i: usize = 0;
+  while i < 8 {
+    tail[i] = (bits >> 56 - 8 * (i as u64)) as u8;
+    i = i + 1;
+  }
+  sha_update(mut st, tail);
+  let mut out = make([]u8, 32, 0);
+  i = 0;
+  while i < 8 {
+    out[i * 4] = (st.h[i] >> 24) as u8;
+    out[i * 4 + 1] = (st.h[i] >> 16) as u8;
+    out[i * 4 + 2] = (st.h[i] >> 8) as u8;
+    out[i * 4 + 3] = st.h[i] as u8;
+    i = i + 1;
+  }
+  return out;
+}
+pub fn sha256(data: []u8) -> []u8 {
+  let mut st = sha_new();
+  sha_update(mut st, data);
+  return sha_final(mut st);
+}
