@@ -1607,6 +1607,30 @@ and `intrinsics.native` (D6).
       (SUBS/B.GT+2/B+3/RET arms, exit 7), and smoke legs for all
       four ISel images (amd64+arm64 × straight+branch; docker
       daemon down at landing — leg 2 SKIPs, byte images green).]
+      [SLICE 5+ DESIGN NOTES (written 2026-10-07 morning, for
+      the next session — zero code, planning only): (a) ISel
+      widening, the order that pays: 1. Load/Store over the
+      EXISTING spill helpers (amd64: 48 8B/[basereg+disp8/32]
+      with the SIB discipline for rsp bases; arm64: LDR/STR
+      Xd,[Xn,#imm12<<3] — the imm12 cap forces a MOVZ scratch
+      past 504 bytes, refuse-by-name first) — this unlocks demo
+      shapes over a static .data region without any heap;
+      2. block ARGS via parallel-move resolution (the arm64
+      cycle-breaker is MOV X16; amd64 leans on r10/r11 — both
+      already excluded from allocation, by design); 3. Call —
+      the wasm kernel fns are NOT native fns; the native runtime
+      needs its own tiny lib (exit+write first, syscalls
+      direct: amd64 write=1/exit=60, arm64 x8=64/93; printf
+      later); 4. floats (SSE2/NEON lane-table driven off
+      CLS_FPR — the allocator already carries the class).
+      (b) Mach-O (arm64-darwin): the ad-hoc codesign makes it
+      the HARDEST slice (LC_CODE_SIGNATURE = a SHA-256 over the
+      linkedit) — do ELF linux-arm64 end-to-end FIRST (the
+      writer exists, the docker leg exists), Mach-O after.
+      (c) Driver wiring: build --target native-amd64|native-
+      arm64 behind the SAME request protocol; the differential
+      native leg extends superdiff.sh with a native column once
+      Call lands.]
       [slice 2 landed 2026-10-05: the static ELF64 writer
       (backends/native/elf.rho) — one PT_LOAD carries
       ehdr+phdr+code, entry 0x400078, file offset 120;
