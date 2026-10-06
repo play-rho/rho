@@ -25,6 +25,20 @@ static void emit_lhs_load(Em *em, Node *lhs) {
 static void emit_assign_target(Em *em, Node *lhs) {
     // load address/pair parts and store back — scalars: plain set;
     // pairs: set both slots in reverse (len pushed last)
+    // W.R3: a store into a frame-slotted field parks in its temp
+    if (lhs->kind == ND_FIELD && lhs->u.field.recv
+        && lhs->u.field.recv->kind == ND_PATH
+        && ALEN(lhs->u.field.recv->u.path.segs) == 1) {
+        FrameSlot *fse = fs_active(em, lhs->u.field.recv->u.path.segs[0]);
+        Sem *fs2 = sem_of(lhs);
+        if (fse && fs2 && fs2->field) {
+            u32 fi = field_index(fse->decl, (Field *)fs2->field);
+            if (fi < fse->nfields) {
+                emit_store_local(em, fse->temps[fi], fs2->ty);
+                return;
+            }
+        }
+    }
     Sem *s = sem_of(lhs);
     if (lhs->kind == ND_PATH) {
         if (s && s->konst && s->konst->kind == ND_STATIC) {
@@ -180,6 +194,45 @@ void emit_stmt(Em *em, Node *n) {
     switch (n->kind) {
     case ND_LET: {
         Sem *s = sem_of(n);
+        // W.R3: the frame-slot path — each field parks in its own
+        // temp, the aggregate never allocates (the checker proved
+        // every later use is a field read/store)
+        if (n->no_alloc && n->u.let_.init
+            && n->u.let_.init->kind == ND_STRUCT_LIT) {
+            Sem *is = sem_of(n->u.let_.init);
+            Node *decl = is ? is->item : NULL;
+            Layout *L = decl && decl->kind == ND_STRUCT
+                            ? layout_of(em, decl, is->home, is->ty) : NULL;
+            if (decl && decl->kind == ND_STRUCT && L) {
+                FrameSlot ent;
+                memset(&ent, 0, sizeof ent);
+                ent.name = n->u.let_.name;
+                ent.decl = decl;
+                usize nf = ALEN(decl->u.struct_.fields);
+                for (usize i = 0; i < nf; i++) {
+                    Field *hit = &decl->u.struct_.fields[i];
+                    u32 fi = field_index(decl, hit);
+                    Ty *hty = L->ftys ? L->ftys[fi] : hit->ty;
+                    Node *val = NULL;
+                    for (usize k = 0; k < ALEN(n->u.let_.init->u.agg.fvals); k++)
+                        if (sym_eq(n->u.let_.init->u.agg.fnames[k], hit->name)) {
+                            val = n->u.let_.init->u.agg.fvals[k];
+                            break;
+                        }
+                    u32 t = new_slot(em, hty);
+                    if (val) {
+                        emit_expr(em, val);
+                        emit_store_local(em, t, hty);
+                    }
+                    ent.temps[fi] = t;
+                }
+                ent.nfields = nf;
+                APUSH(em->fs, ent);
+                // the live count tracks the array (blocks restore it)
+                em->nfs = (u32)ALEN(em->fs);
+                return;
+            }
+        }
         emit_expr(em, n->u.let_.init);   // +1 owned if rc
         // bind the checker's Local to a fresh slot and store
         Local *loc = s ? s->loc : NULL;
@@ -387,6 +440,7 @@ void emit_stmt(Em *em, Node *n) {
 
 void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty) {
     usize mark = em->nscopes;
+    usize fsmark = em->nfs;   // W.R3: frame-slot bindings unwind here
     scope_push(em);
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++)
         emit_stmt(em, b->u.block.stmts[i]);
@@ -397,6 +451,7 @@ void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty) {
     // tail values sit below the cleanup traffic — net stack zero
     emit_cleanup(em, mark);
     em->nscopes = mark;
+    em->nfs = fsmark;
 }
 
 // a block in statement position (if branches, loop bodies, bare
@@ -407,6 +462,7 @@ void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty) {
 // failed wasm-validation (the if_tail_discard suite).
 void emit_block_void(Em *em, Node *b) {
     usize mark = em->nscopes;
+    usize fsmark = em->nfs;   // W.R3: frame-slot bindings unwind here
     scope_push(em);
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++)
         emit_stmt(em, b->u.block.stmts[i]);
@@ -417,6 +473,7 @@ void emit_block_void(Em *em, Node *b) {
     }
     emit_cleanup(em, mark);
     em->nscopes = mark;
+    em->nfs = fsmark;
 }
 
 // ---- functions -----------------------------------------------------------------------------

@@ -199,6 +199,7 @@ void emit_closure_fn(Em *em, Node *closure) {
     em->nlocals_alloc = 0;
     em->nframes = 0;
     em->nscopes = 0;
+    em->nfs = 0;   // W.R3: the frame-slot table is per-fn
     em->slots = map_new();
     Node *saved_closure = em->cur_closure;
     em->cur_closure = closure;

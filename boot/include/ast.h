@@ -316,6 +316,11 @@ struct Node {
     bool no_bcheck;       // W.R5: the for desugar's own seq[i] access
                           // carries its proof (guard + snapshot +
                           // fixed-length slices)
+    bool no_alloc;        // W.R3: this let's scalar aggregate is
+                          // frame-slotted (every later use is a
+                          // field read/store; the name is declared
+                          // once fn-wide) — the emitter parks each
+                          // field in its own temp
     union {
         FnNode fn;
         StructNode struct_;

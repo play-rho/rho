@@ -1921,6 +1921,83 @@ test "W.R3 cut 1: a non-escaping scalar aggregate never allocates" {
   let ir2 = driver.dump_ir("/tmp/wr3_probe2.rho", "escape");
   assert(str_contains(ir2, "call @k.alloc(24)"));
 }
+test "W.R3 cut 2: cross-block forwarding eliminates loop- and branch-carried reads" {
+  // a load in ANOTHER block substitutes when every store that
+  // may be its last parked the same value (the IR is SSA, so a
+  // singleton may-set ran on every path to the load); the
+  // cross-block uses ride per-block retain aliases, which the
+  // alias fixpoint now accepts (dropping the whole retain/
+  // release bracket family is RC-neutral)
+  let free1 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  let mut t = 0;\n  let mut i = 0;\n  while i < 3 {\n    t += p.x;\n    i += 1;\n  }\n  return t + p.y;\n}\n";
+  let free2 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 7, y: 3 };\n  let c = 1;\n  if c > 0 {\n    return p.x;\n  }\n  return p.y;\n}\n";
+  let free3 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 5, y: 6 };\n  let mut t = 0;\n  let mut i = 0;\n  while i < 2 {\n    let mut j = 0;\n    while j < 2 {\n      t += p.y;\n      j += 1;\n    }\n    i += 1;\n  }\n  return t + p.x;\n}\n";
+  let mut frees = Vec[string] { buf: [], n: 0 };
+  frees.push(free1);
+  frees.push(free2);
+  frees.push(free3);
+  let mut fi = 0;
+  while fi < frees.len() {
+    match io.write_file("/tmp/wr3c2_probe.rho", frees.get(fi).get()) {
+      Result.Err(e) => {
+        panic("write: " + e);
+      },
+      Result.Ok(_w) => {},
+    }
+    let ir = driver.dump_ir("/tmp/wr3c2_probe.rho", "escape");
+    assert(!str_contains(ir, "k.alloc"));
+    fi = fi + 1;
+  }
+  // and the twins still run right through the self runner
+  // (5 / 7 / 29)
+  match io.write_file("/tmp/wr3c2_probe2.rho", free1) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  let r = self_run("/tmp/wr3c2_probe2.rho");
+  if !r.ok {
+    panic("run: " + r.trap);
+  }
+  assert(r.results.get(0).get() == 5);
+}
+test "W.R3 cut 2: the forwarding keep family keeps every block" {
+  // a store inside the loop (the load reads the prior
+  // iteration's store — a mixed may-set), a branch-phi pair of
+  // stores (10 vs 20 at the join), and the cut-1 escape (a call
+  // argument) all keep their heap blocks
+  let keep1 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1, y: 2 };\n  let mut i = 0;\n  while i < 3 {\n    p.x += 1;\n    i += 1;\n  }\n  return p.x;\n}\n";
+  let keep2 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1, y: 2 };\n  let c = 1;\n  if c > 0 {\n    p.x = 10;\n  } else {\n    p.x = 20;\n  }\n  return p.x;\n}\n";
+  let keep3 = "struct P { x: i32, y: i32 }\nfn get(p: P) -> i32 { return p.x; }\nfn main() -> i32 {\n  let p = P { x: 9, y: 2 };\n  let c = 1;\n  if c > 0 {\n    return get(p);\n  }\n  return 0;\n}\n";
+  let mut keeps = Vec[string] { buf: [], n: 0 };
+  keeps.push(keep1);
+  keeps.push(keep2);
+  keeps.push(keep3);
+  let mut ki = 0;
+  while ki < keeps.len() {
+    match io.write_file("/tmp/wr3c2_probe3.rho", keeps.get(ki).get()) {
+      Result.Err(e) => {
+        panic("write3: " + e);
+      },
+      Result.Ok(_w3) => {},
+    }
+    let ir3 = driver.dump_ir("/tmp/wr3c2_probe3.rho", "escape");
+    assert(str_contains(ir3, "call @k.alloc"));
+    ki = ki + 1;
+  }
+  // the loop-carried twin still computes 4 through the runner
+  match io.write_file("/tmp/wr3c2_probe4.rho", keep1) {
+    Result.Err(e) => {
+      panic("write4: " + e);
+    },
+    Result.Ok(_w4) => {},
+  }
+  let r2 = self_run("/tmp/wr3c2_probe4.rho");
+  if !r2.ok {
+    panic("run2: " + r2.trap);
+  }
+  assert(r2.results.get(0).get() == 4);
+}
 test "W.R5: the for desugar's own access carries no bounds check" {
   // the guard (i < hi) + the snapshot (hi = len(seq)) + fixed-
   // length slices prove the generated seq[i]; the emitted loop

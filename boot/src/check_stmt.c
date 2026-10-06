@@ -2269,6 +2269,412 @@ static void wr5_const_width_pass(Node *b) {
     }
 }
 
+// ---- W.R3 boot sync: frame-slot marking ------------------------------------------------
+//
+// A let whose init is a struct literal of ONLY single-slot
+// scalar fields (1..8 of them) and whose EVERY later mention in
+// the fn is a field read or a field store never allocates: the
+// emitter parks each field in its own wasm local. The name must
+// be declared exactly once fn-wide (params, lets, patterns,
+// closure params — no rebind, no shadow) and may never appear
+// as a bare path, inside a pattern, or inside a closure
+// (captures copy the reference; a temp has nothing to copy).
+// wasm locals are fn-scoped and mutable, so loops and branches
+// carry no phi debt — the marking is name-disciplined, not
+// block-disciplined.
+
+typedef struct {
+    Node *let_stmt;
+    Sym name;
+    bool ok;
+} FsCand;
+
+static bool fs_scalar_struct_lit(Node *init) {
+    if (!init || init->kind != ND_STRUCT_LIT) return false;
+    Sem *ls = sem_of(init);
+    // the decl rides the Sem's item (the emitter's own law; the
+    // ty's app.decl is only stamped on annotations)
+    Node *decl = ls ? ls->item : NULL;
+    if (!decl || decl->kind != ND_STRUCT) return false;
+    usize n = ALEN(decl->u.struct_.fields);
+    if (n == 0 || n > 8) return false;
+    for (usize i = 0; i < n; i++)
+        if (!ty_is_scalar(decl->u.struct_.fields[i].ty)) return false;
+    return true;
+}
+
+// every binder the fn declares (the declared-once law)
+static void fs_binders_pat(Node *pat, Sym **out) {
+    if (!pat) return;
+    switch (pat->kind) {
+    case ND_PAT_BIND:
+        APUSH(*out, pat->u.name);
+        return;
+    case ND_PAT_OR:
+        for (usize i = 0; i < ALEN(pat->u.elems); i++)
+            fs_binders_pat(pat->u.elems[i], out);
+        return;
+    case ND_PAT_VARIANT:
+        for (usize i = 0; i < ALEN(pat->u.pat_var.pats); i++)
+            fs_binders_pat(pat->u.pat_var.pats[i], out);
+        for (usize i = 0; i < ALEN(pat->u.pat_var.fpats); i++)
+            fs_binders_pat(pat->u.pat_var.fpats[i], out);
+        return;
+    case ND_PAT_STRUCT:
+        for (usize i = 0; i < ALEN(pat->u.pat_struct.fpats); i++)
+            fs_binders_pat(pat->u.pat_struct.fpats[i], out);
+        return;
+    default:
+        return;
+    }
+}
+
+static void fs_binders_stmt(Node *st, Sym **out);
+static void fs_binders_expr(Node *e, Sym **out);
+
+static void fs_binders_expr(Node *e, Sym **out) {
+    if (!e) return;
+    switch (e->kind) {
+    case ND_CLOSURE:
+        for (usize i = 0; i < ALEN(e->u.fn.params); i++)
+            APUSH(*out, e->u.fn.params[i].name);
+        fs_binders_stmt(e->u.fn.body, out);
+        return;
+    case ND_BLOCK:
+        fs_binders_stmt(e, out);
+        return;
+    case ND_IF:
+        fs_binders_expr(e->u.if_.cond, out);
+        fs_binders_expr(e->u.if_.then_blk, out);
+        fs_binders_expr(e->u.if_.else_blk, out);
+        return;
+    case ND_MATCH:
+        fs_binders_expr(e->u.match_.scrutinee, out);
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *a = e->u.match_.arms[i];
+            fs_binders_pat(a->u.arm.pat, out);
+            fs_binders_expr(a->u.arm.guard, out);
+            fs_binders_expr(a->u.arm.body, out);
+        }
+        return;
+    default:
+        return;
+    }
+}
+
+static void fs_binders_stmt(Node *st, Sym **out) {
+    if (!st) return;
+    switch (st->kind) {
+    case ND_LET:
+        if (st->u.let_.name.id) APUSH(*out, st->u.let_.name);
+        fs_binders_expr(st->u.let_.init, out);
+        return;
+    case ND_ASSIGN:
+        fs_binders_expr(st->u.assign.lhs, out);
+        fs_binders_expr(st->u.assign.rhs, out);
+        return;
+    case ND_EXPR_STMT:
+    case ND_RETURN:
+    case ND_DEFER:
+        fs_binders_expr(st->u.expr1, out);
+        return;
+    case ND_IF:
+    case ND_MATCH:
+        fs_binders_expr(st, out);
+        return;
+    case ND_WHILE:
+    case ND_LOOP:
+        fs_binders_expr(st->u.loop_.cond, out);
+        fs_binders_stmt(st->u.loop_.body, out);
+        return;
+    case ND_FOR:
+        if (st->u.for_.var.id) APUSH(*out, st->u.for_.var);
+        fs_binders_expr(st->u.for_.iter, out);
+        fs_binders_stmt(st->u.for_.body, out);
+        return;
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
+            fs_binders_stmt(st->u.block.stmts[i], out);
+        fs_binders_expr(st->u.block.tail, out);
+        return;
+    case ND_UNSAFE:
+        fs_binders_stmt(st->u.expr1, out);
+        return;
+    default:
+        return;
+    }
+}
+
+// the mention walk: outside the two field forms every mention
+// of a candidate name rejects it (reads through this table, so
+// it also covers the let's OWN init — a self-mention is
+// impossible, the name is not yet declared)
+static void fs_mention_stmt(Node *st, FsCand *cands, usize nc);
+
+static void fs_reject_path(Sym s, FsCand *cands, usize nc) {
+    for (usize i = 0; i < nc; i++)
+        if (cands[i].ok && sym_eq(cands[i].name, s))
+            cands[i].ok = false;
+}
+
+// inside a closure every candidate mention rejects (a capture
+// copies the reference; a temp has nothing to copy) — the field
+// form inside a closure is a read of the CAPTURED copy, not of
+// the frame-slotted binding
+static int fs_closure_depth = 0;
+
+// is this expr exactly `name.f` over a candidate?
+static bool fs_field_of_cand(Node *e, FsCand *cands, usize nc) {
+    if (!e || e->kind != ND_FIELD) return false;
+    if (fs_closure_depth > 0) return false;
+    Node *rv = e->u.field.recv;
+    if (!rv || rv->kind != ND_PATH || ALEN(rv->u.path.segs) != 1)
+        return false;
+    for (usize i = 0; i < nc; i++)
+        if (cands[i].ok && sym_eq(cands[i].name, rv->u.path.segs[0]))
+            return true;
+    return false;
+}
+
+static void fs_mention_val(Node *e, FsCand *cands, usize nc) {
+    if (!e) return;
+    // a value position: the candidate may only appear as `x.f`
+    if (e->kind == ND_PATH && ALEN(e->u.path.segs) == 1) {
+        fs_reject_path(e->u.path.segs[0], cands, nc);
+        return;
+    }
+    if (fs_field_of_cand(e, cands, nc)) return;
+    switch (e->kind) {
+    case ND_BINARY:
+        fs_mention_val(e->u.binary.l, cands, nc);
+        fs_mention_val(e->u.binary.r, cands, nc);
+        return;
+    case ND_UNARY:
+        fs_mention_val(e->u.unary.opnd, cands, nc);
+        return;
+    case ND_CALL:
+        fs_mention_val(e->u.call.callee, cands, nc);
+        for (usize i = 0; i < ALEN(e->u.call.args); i++)
+            fs_mention_val(e->u.call.args[i], cands, nc);
+        return;
+    case ND_METHOD:
+        fs_mention_val(e->u.method.recv, cands, nc);
+        for (usize i = 0; i < ALEN(e->u.method.args); i++)
+            fs_mention_val(e->u.method.args[i], cands, nc);
+        return;
+    case ND_FIELD:
+        fs_mention_val(e->u.field.recv, cands, nc);
+        return;
+    case ND_INDEX:
+        fs_mention_val(e->u.index.recv, cands, nc);
+        fs_mention_val(e->u.index.idx, cands, nc);
+        return;
+    case ND_SLICE:
+        fs_mention_val(e->u.range.recv, cands, nc);
+        fs_mention_val(e->u.range.lo, cands, nc);
+        fs_mention_val(e->u.range.hi, cands, nc);
+        return;
+    case ND_STRUCT_LIT:
+    case ND_VARIANT:
+        for (usize i = 0; i < ALEN(e->u.agg.fvals); i++)
+            fs_mention_val(e->u.agg.fvals[i], cands, nc);
+        return;
+    case ND_MAKE:
+        fs_mention_val(e->u.make.count, cands, nc);
+        fs_mention_val(e->u.make.fill, cands, nc);
+        return;
+    case ND_SLICE_LIT:
+        for (usize i = 0; i < ALEN(e->u.elems); i++)
+            fs_mention_val(e->u.elems[i], cands, nc);
+        return;
+    case ND_WEAK_FROM:
+    case ND_Q:
+    case ND_PANIC:
+    case ND_AS:
+        fs_mention_val(e->u.expr1, cands, nc);
+        return;
+    case ND_CLOSURE:
+        // a capture copies the reference — every mention inside
+        // the body rejects (field forms included)
+        fs_closure_depth++;
+        fs_mention_stmt(e->u.fn.body, cands, nc);
+        fs_closure_depth--;
+        return;
+    case ND_IF:
+        fs_mention_val(e->u.if_.cond, cands, nc);
+        if (e->u.if_.then_blk)
+            fs_mention_stmt(e->u.if_.then_blk, cands, nc);
+        if (e->u.if_.else_blk)
+            fs_mention_val(e->u.if_.else_blk, cands, nc);
+        return;
+    case ND_MATCH:
+        fs_mention_val(e->u.match_.scrutinee, cands, nc);
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *a = e->u.match_.arms[i];
+            fs_mention_val(a->u.arm.guard, cands, nc);
+            // defect 86's law: a pattern BINDS — any candidate
+            // name the arm's pattern binds is shadowed there
+            if (a->u.arm.pat)
+                for (usize k = 0; k < nc; k++)
+                    if (cands[k].ok
+                        && pat_binds_name(a->u.arm.pat, cands[k].name))
+                        cands[k].ok = false;
+            fs_mention_val(a->u.arm.body, cands, nc);
+        }
+        return;
+    case ND_BLOCK:
+        fs_mention_stmt(e, cands, nc);
+        return;
+    default:
+        return;
+    }
+}
+
+static void fs_mention_stmt(Node *st, FsCand *cands, usize nc) {
+    if (!st) return;
+    switch (st->kind) {
+    case ND_LET:
+        fs_mention_val(st->u.let_.init, cands, nc);
+        return;
+    case ND_ASSIGN: {
+        Node *lhs = st->u.assign.lhs;
+        // `x.f = v` / `x.f op= v` over a candidate is the store
+        // form; any other target walks as a value
+        if (!fs_field_of_cand(lhs, cands, nc))
+            fs_mention_val(lhs, cands, nc);
+        fs_mention_val(st->u.assign.rhs, cands, nc);
+        return;
+    }
+    case ND_EXPR_STMT:
+    case ND_RETURN:
+    case ND_DEFER:
+        fs_mention_val(st->u.expr1, cands, nc);
+        return;
+    case ND_IF:
+    case ND_MATCH:
+        fs_mention_val(st, cands, nc);
+        return;
+    case ND_WHILE:
+        fs_mention_val(st->u.loop_.cond, cands, nc);
+        fs_mention_stmt(st->u.loop_.body, cands, nc);
+        return;
+    case ND_LOOP:
+        fs_mention_stmt(st->u.loop_.body, cands, nc);
+        return;
+    case ND_FOR:
+        fs_mention_val(st->u.for_.iter, cands, nc);
+        fs_mention_stmt(st->u.for_.body, cands, nc);
+        return;
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
+            fs_mention_stmt(st->u.block.stmts[i], cands, nc);
+        fs_mention_val(st->u.block.tail, cands, nc);
+        return;
+    case ND_UNSAFE:
+        fs_mention_stmt(st->u.expr1, cands, nc);
+        return;
+    default:
+        return;
+    }
+}
+
+static void fs_collect_lets(Node *st, FsCand **out);
+static void fs_collect_expr(Node *e, FsCand **out);
+
+static void fs_collect_expr(Node *e, FsCand **out) {
+    if (!e) return;
+    switch (e->kind) {
+    case ND_CLOSURE:
+        return;   // a closure's own lets ride its own pass
+    case ND_IF:
+        fs_collect_expr(e->u.if_.cond, out);
+        fs_collect_expr(e->u.if_.then_blk, out);
+        fs_collect_expr(e->u.if_.else_blk, out);
+        return;
+    case ND_MATCH:
+        fs_collect_expr(e->u.match_.scrutinee, out);
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            fs_collect_expr(e->u.match_.arms[i]->u.arm.guard, out);
+            fs_collect_expr(e->u.match_.arms[i]->u.arm.body, out);
+        }
+        return;
+    case ND_BLOCK:
+        fs_collect_lets(e, out);
+        return;
+    default:
+        return;
+    }
+}
+
+static void fs_collect_lets(Node *st, FsCand **out) {
+    if (!st) return;
+    switch (st->kind) {
+    case ND_LET:
+        fs_collect_expr(st->u.let_.init, out);
+        if (st->u.let_.name.id && fs_scalar_struct_lit(st->u.let_.init)) {
+            FsCand c = { st, st->u.let_.name, true };
+            APUSH(*out, c);
+        }
+        return;
+    case ND_ASSIGN:
+        fs_collect_expr(st->u.assign.lhs, out);
+        fs_collect_expr(st->u.assign.rhs, out);
+        return;
+    case ND_EXPR_STMT:
+    case ND_RETURN:
+    case ND_DEFER:
+        fs_collect_expr(st->u.expr1, out);
+        return;
+    case ND_IF:
+    case ND_MATCH:
+        fs_collect_expr(st, out);
+        return;
+    case ND_WHILE:
+        fs_collect_expr(st->u.loop_.cond, out);
+        fs_collect_lets(st->u.loop_.body, out);
+        return;
+    case ND_LOOP:
+        fs_collect_lets(st->u.loop_.body, out);
+        return;
+    case ND_FOR:
+        fs_collect_expr(st->u.for_.iter, out);
+        fs_collect_lets(st->u.for_.body, out);
+        return;
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
+            fs_collect_lets(st->u.block.stmts[i], out);
+        fs_collect_expr(st->u.block.tail, out);
+        return;
+    case ND_UNSAFE:
+        fs_collect_lets(st->u.expr1, out);
+        return;
+    default:
+        return;
+    }
+}
+
+// the pass itself: run at the fn-body funnel — every candidate
+// whose name is declared once and whose every mention is a
+// field op gets no_alloc
+void wr3_frame_slot_pass(Node *body, Param *params, usize nparams) {
+    FsCand *cands = NULL;
+    Sym *binders = NULL;
+    fs_collect_lets(body, &cands);
+    if (!cands) return;
+    for (usize i = 0; i < nparams; i++)
+        APUSH(binders, params[i].name);
+    fs_binders_stmt(body, &binders);
+    for (usize i = 0; i < ALEN(cands); i++) {
+        usize hits = 0;
+        for (usize k = 0; k < ALEN(binders); k++)
+            if (sym_eq(binders[k], cands[i].name)) hits++;
+        if (hits != 1) cands[i].ok = false;   // declared-once law
+    }
+    fs_mention_stmt(body, cands, ALEN(cands));
+    for (usize i = 0; i < ALEN(cands); i++)
+        if (cands[i].ok) cands[i].let_stmt->no_alloc = true;
+}
+
 // ---- W.R5 cut 3: the signed idiom's sign proof --------------------------------------
 //
 // `while i < len(s) as i32` with a signed counter: the guard alone
@@ -3034,6 +3440,9 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
     }
 
     Ty *tail = ck_block(c, fn->u.fn.body, ret);
+    // W.R3 boot sync: the frame-slot marking runs once the whole
+    // body is checked (every mention is in hand)
+    wr3_frame_slot_pass(fn->u.fn.body, params, ALEN(params));
     bool diverges = sem_of(fn->u.fn.body)->diverges;
     if (ret->kind != TY_UNIT && !ty_eq(tail, ret) && !diverges
         && !ty_is_err(tail)) {

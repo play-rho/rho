@@ -2664,6 +2664,171 @@ static void const_width_fuzz(void) {
     t_ok(bad == 0, "%u/120 twin divergences", bad);
 }
 
+// W.R3 boot sync: frame-slot allocation. A let of an
+// all-single-slot-scalar-fields struct literal (1..8 fields)
+// whose name is declared once fn-wide and whose EVERY later
+// mention is a field read or a field store never allocates —
+// each field parks in its own wasm local. The detector: the
+// alloc call site inside main's WAT body (the kernel fn is
+// always installed; the CALL is the proof).
+static u32 fs_alloc_calls_in_main(const char *dbuf) {
+    char cmd[700], p[256];
+    snprintf(cmd, sizeof cmd,
+             "awk '/\\(export \"alloc\"/{if(match($0,/\\(func [0-9]+/))"
+             "{print substr($0,RSTART+6,RLENGTH-6)}}' %s/main.wat >%s/aidx",
+             dbuf, dbuf);
+    (void)sh(cmd);
+    snprintf(p, sizeof p, "%s/aidx", dbuf);
+    FILE *f = fopen(p, "r");
+    char aidx[32] = "";
+    if (f) {
+        if (fscanf(f, "%31s", aidx) != 1) aidx[0] = 0;
+        fclose(f);
+    }
+    if (!aidx[0]) return 999;
+    snprintf(cmd, sizeof cmd,
+             "awk '/\\(func .*main/{inmain=1} "
+             "inmain&&/^  \\(func/&&!/main/{inmain=0} "
+             "inmain&&$0~/call %s/{n++} END{print n+0}' "
+             "%s/main.wat >%s/acnt", aidx, dbuf, dbuf);
+    (void)sh(cmd);
+    snprintf(p, sizeof p, "%s/acnt", dbuf);
+    f = fopen(p, "r");
+    u32 n = 999;
+    if (f) {
+        if (fscanf(f, "%u", &n) != 1) n = 999;
+        fclose(f);
+    }
+    return n;
+}
+
+static void frame_slot_check_free(void) {
+    static char dbuf[] = "/tmp/wr3fscheckXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    char src[256], cmd[700];
+    // frees — the loop-invariant read, the branch read, AND the
+    // loop-carried read-modify-write + the branch-phi pair (wasm
+    // locals are mutable: no phi debt on this side)
+    const char *frees[] = {
+        "struct P { x: i32, y: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { x: 1, y: 2 };\n"
+        "  let mut t = 0;\n"
+        "  let mut i = 0;\n"
+        "  while i < 3 {\n"
+        "    t += p.x;\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t + p.y;\n"
+        "}\n",
+        "struct P { x: i32, y: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { x: 7, y: 3 };\n"
+        "  let c = 1;\n"
+        "  if c > 0 {\n"
+        "    return p.x;\n"
+        "  }\n"
+        "  return p.y;\n"
+        "}\n",
+        "struct P { x: i32, y: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let mut p = P { x: 1, y: 2 };\n"
+        "  let mut i = 0;\n"
+        "  while i < 3 {\n"
+        "    p.x += 1;\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return p.x;\n"
+        "}\n",
+        "struct P { x: i32, y: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let mut p = P { x: 1, y: 2 };\n"
+        "  let c = 1;\n"
+        "  if c > 0 {\n"
+        "    p.x = 10;\n"
+        "  } else {\n"
+        "    p.x = 20;\n"
+        "  }\n"
+        "  return p.x;\n"
+        "}\n",
+    };
+    for (usize i = 0; i < 4; i++) {
+        snprintf(src, sizeof src, "%s/src%zu.rho", dbuf, i);
+        write_file(src, frees[i]);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho build %s -o %s/main.wasm --emit-wat "
+                 ">/dev/null 2>&1 && mv %s/main.wasm.wat %s/main.wat",
+                 src, dbuf, dbuf, dbuf);
+        t_eq_i64((i64)sh(cmd), 0);
+        t_eq_i64((i64)fs_alloc_calls_in_main(dbuf), 0);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >/dev/null 2>&1", src);
+        t_eq_i64((i64)sh(cmd), (i64)(int[]){5, 7, 4, 10}[i]);
+    }
+    // keeps — a call argument, a closure CAPTURE, a shadowing
+    // let, a non-scalar field, a whole-value compare
+    const char *keeps[] = {
+        "struct P { x: i32, y: i32 }\n"
+        "fn get(p: P) -> i32 { return p.x; }\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { x: 9, y: 2 };\n"
+        "  let c = 1;\n"
+        "  if c > 0 {\n"
+        "    return get(p);\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n",
+        "struct P { x: i32, y: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { x: 5, y: 6 };\n"
+        "  let f = fn() -> i32 { return p.x; };\n"
+        "  return f();\n"
+        "}\n",
+        "struct P { x: i32, y: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { x: 1, y: 2 };\n"
+        "  let mut t = 0;\n"
+        "  if t == 0 {\n"
+        "    let p = P { x: 5, y: 6 };\n"
+        "    t += p.x;\n"
+        "  }\n"
+        "  return t + p.y;\n"
+        "}\n",
+        "struct P { x: i32, s: string }\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { x: 1, s: \"ab\" };\n"
+        "  return p.x + len(p.s) as i32;\n"
+        "}\n",
+        "struct P { x: i32, y: i32 }\n"
+        "impl Eq for P {\n"
+        "  fn eq(self, other: P) -> bool { return self.x == other.x; }\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { x: 1, y: 2 };\n"
+        "  let q = P { x: 1, y: 2 };\n"
+        "  if p == q {\n"
+        "    return p.x;\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n",
+    };
+    for (usize i = 0; i < 5; i++) {
+        snprintf(src, sizeof src, "%s/ksrc%zu.rho", dbuf, i);
+        write_file(src, keeps[i]);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho build %s -o %s/main.wasm --emit-wat "
+                 ">/dev/null 2>&1 && mv %s/main.wasm.wat %s/main.wat",
+                 src, dbuf, dbuf, dbuf);
+        t_eq_i64((i64)sh(cmd), 0);
+        t_ok(fs_alloc_calls_in_main(dbuf) >= 1,
+             "keep %zu: alloc call vanished (%u)", i,
+             fs_alloc_calls_in_main(dbuf));
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >/dev/null 2>&1", src);
+        t_eq_i64((i64)sh(cmd), (i64)(int[]){9, 5, 7, 3, 1}[i]);
+    }
+}
+
 static Test tests[] = {
     { "for_access_check_free (W.R5)", for_access_check_free },
     { "while_guard_check_free (W.R5 cut 2)", while_guard_check_free },
@@ -2677,6 +2842,7 @@ static Test tests[] = {
     { "const_width_check_free (W.R5 cut 6)", const_width_check_free },
     { "const_width_fuzz (W.R5 cut 6)", const_width_fuzz },
     { "pattern_shadow_keeps_check (defect 86)", pattern_shadow_keeps_check },
+    { "frame_slot_check_free (W.R3 boot sync)", frame_slot_check_free },
     { "cmp_steps_on_demand (W.R4 T2)", cmp_steps_on_demand },
     { "advisories_warn_not_refuse", advisories_warn_not_refuse },
     { "prelude_identity", prelude_identity },

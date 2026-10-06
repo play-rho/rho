@@ -32,6 +32,15 @@ typedef struct Layout {
 
 #define EM_NO_RES 0xFFFFFFFFu   // emit_block_res: tail stays on the stack
 
+// W.R3: an active frame-slot binding — a let whose scalar
+// aggregate never allocates; each field parks in its own temp
+typedef struct FrameSlot {
+    Sym name;
+    Node *decl;        // the struct decl
+    u32 temps[8];      // per-field temp slots (decl field order)
+    usize nfields;
+} FrameSlot;
+
 typedef struct Em {
     ModGraph *g;
     WModule *m;
@@ -68,6 +77,8 @@ typedef struct Em {
     usize n_cmp_steps;
     Scope *scopes;      // lexical scope stack (rc cleanups + defers)
     usize nscopes;
+    FrameSlot *fs;      // W.R3: active frame-slot bindings
+    usize nfs;          // (mark/restored at block boundaries)
     Map *pool_by_key;   // bytes+len -> offset
     WData *pool_segs;   // one segment per pooled string
     usize pool_top;
@@ -124,6 +135,7 @@ void emit_stmt(Em *em, Node *n);
 // emit_block with an optional result target: res != EM_NO_RES parks
 // the block's tail value into the res slots before the scope cleanup
 void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty);
+FrameSlot *fs_active(Em *em, Sym name);   // W.R3: innermost frame-slot binding
 
 // ---- the string pool (emit.c) -----------------------------------------------------
 

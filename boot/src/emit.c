@@ -1401,6 +1401,20 @@ void emit_expr(Em *em, Node *n) {
     }
     case ND_FIELD: {
         Sem *fs = sem_of(n);
+        // W.R3: a field read off a frame-slotted binding is a
+        // local.get of its temp (the checker marked every use)
+        if (n->u.field.recv && n->u.field.recv->kind == ND_PATH
+            && ALEN(n->u.field.recv->u.path.segs) == 1
+            && fs && fs->field) {
+            FrameSlot *fse = fs_active(em, n->u.field.recv->u.path.segs[0]);
+            if (fse) {
+                u32 fi = field_index(fse->decl, (Field *)fs->field);
+                if (fi < fse->nfields) {
+                    e(em, OP_LOCAL_GET, fse->temps[fi]);
+                    return;
+                }
+            }
+        }
         if (fs && fs->variant && fs->enum_decl) {
             // Enum.Unit through the dotted shape — a unit variant value
             emit_unit_variant(em, fs);
@@ -1557,4 +1571,11 @@ void emit_expr(Em *em, Node *n) {
         em->bad = true;
         return;
     }
+}
+
+// W.R3: the innermost active frame-slot binding for a name
+FrameSlot *fs_active(Em *em, Sym name) {
+    for (usize i = em->nfs; i > 0; i--)
+        if (sym_eq(em->fs[i - 1].name, name)) return &em->fs[i - 1];
+    return NULL;
 }

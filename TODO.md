@@ -1740,7 +1740,7 @@ first). The additive law (plan §0) governs everything.
       parses today as a user type named `never`, so the A1
       additive law cannot guarantee it breaks nothing. It rides
       0.2.3's traits wave, which touches §17 anyway.
-- [ ] **W.R3** Escape analysis / frame-slot allocation (A4, M9:
+- [x] **W.R3** Escape analysis / frame-slot allocation (A4, M9:
       0 heap allocations for a non-escaping aggregate). Self-side
       first, floor as judge, then synchronize boot (plan §10).
       CUT 1 LANDED 2026-10-06 (self-side): the `escape` IR pass
@@ -1774,8 +1774,88 @@ first). The additive law (plan §0) governs everything.
       (`call 7`) — names appear only on fn definitions, so a
       WAT-substring pin on "k.alloc" matches the installed
       kernel fn, never the call; the IR dump is the judge (the
-      first-draft WAT pin failed exactly there). REMAINING:
-      cross-block forwarding cuts + boot synchronization (§10).
+      first-draft WAT pin failed exactly there). CUT 2 LANDED
+      2026-10-06 (self-side, cross-block store-to-load
+      forwarding): a load in ANOTHER block substitutes when
+      every store that may be its last parked the SAME value —
+      the IR is SSA, so a store in a load's singleton may-set
+      ran on every path to the load and its value reg is
+      defined there. A forward may-set dataflow over the CFG
+      (sparse state: only stored lanes carry entries; a strong
+      update at each store; an unset predecessor contributes
+      the -1 zero-fresh sentinel; sets grow monotonically so
+      the sweeps terminate) answers every load site; the
+      decision substitutes a singleton's parked Val (or 0 for
+      the all-zero answer) and rejects the candidate on any
+      mixed set (a loop-carried store, a branch phi, a
+      zero-read mixed with stores). Loads/stores/releases may
+      now sit in ANY block, and the alias fixpoint accepts a
+      retain in ANY block (the generator borrows per use-block:
+      every cross-block read rides a fresh retain alias — the
+      whole retain/release bracket family drops together,
+      RC-neutral). The rewrite substitutes function-wide
+      (UNCONDITIONALLY per block: a consumer of a forwarded
+      load may sit in a block that drops nothing), and load
+      chains resolve to a fixpoint before the walk. Pins: the
+      battery's two cut-2 rows (frees: loop-invariant,
+      if-branch, nested-loop shapes drop every k.alloc + a
+      self_run value check; keeps: loop-carried store,
+      branch-phi stores, the call-argument escape keep their
+      blocks + a self_run value check) — probe-verified under
+      wasm-validate + wasmtime first (7 probes, exits 5/7/29/4/
+      10/9/1). Corpus: suites 174/174, superdiff 172/0/2,
+      battery 203/203 + the two rows, selftest 2052/0; the
+      self canary BYTE-STABLE (no cross-block shape in it);
+      the self-hosted module +9.8KiB (the pass's own code
+      outweighs the corpus's eliminations — the analysis is
+      compile-time only). PERF LAW LEARNED: the first dense
+      draft (cands×128 keys per block per sweep) exhausted the
+      interpreter's per-row budget on the eq/hash battery rows
+      (4 rows "instruction budget exhausted") — the sparse
+      state is not an optimization but a CORRECTNESS-OF-LANDING
+      requirement; also `Option[u32] as i32` silently yields
+      the enum TAG (Some=1) — every successor resolved to
+      block 1 and the dataflow looked dead; `.get(i).get()` is
+      the law. BOOT SYNC LANDED 2026-10-06 (W.R3 cut 3, the
+      frame-slot emitter): a let of an all-single-slot-scalar
+      struct literal (1..8 fields, no generics — a tyvar field
+      rejects) whose name is declared EXACTLY ONCE fn-wide
+      (params, lets, patterns, closure params, for-binders — no
+      rebind, no shadow) and whose every later mention is a
+      field read or a field store gets Node.no_alloc; the
+      emitter parks each field in its own wasm local (the
+      literal's omitted fields read 0 — locals zero-init),
+      reads are local.get, stores local.set, and the ref slot
+      stays unused (an all-scalar struct is not rc — no retain/
+      release traffic anywhere). BOOT IS STRONGER THAN SELF
+      HERE BY CONSTRUCTION: wasm locals are fn-scoped and
+      MUTABLE, so the loop-carried read-modify-write and the
+      branch-phi pair eliminate too (self's SSA pass needs a
+      phi and rejects them) — the free set differs by design,
+      behavior is identical. CLOSURES: every mention inside a
+      closure body rejects (a capture copies the reference; a
+      temp has nothing to copy — the field form inside a
+      closure is a read of the CAPTURED copy, so the walk
+      carries a closure depth and fs_field_of_cand refuses
+      inside it); a closure's own lets run their own pass.
+      Pins: checktest frame_slot_check_free (4 frees incl. the
+      loop-RMW + branch-phi shapes, exits 5/7/4/10; 5 keeps —
+      call argument, closure capture, shadowing let,
+      string-field, whole-value Eq — alloc call sites stay,
+      exits 9/5/7/3/1; the detector counts `call <alloc-idx>'
+      inside main's WAT body via --emit-wat, the awk's substr
+      offset law: `(func ` is SIX chars). DEBUG LESSONS: the
+      struct-lit decl rides Sem.item (ty.app.decl is
+      annotation-only — the emitter's own law); pattern nodes
+      are a SEPARATE union family (u.pat_var.pats/fpats,
+      u.pat_struct.fpats, u.name — walking them as u.elems
+      SIGBUSes); APUSH arrays carry their length in a header —
+      a parallel manual count must be set to ALEN after each
+      push. Corpus: suites 174/174, battery 205/205,
+      superdiff 172/0/2, selftest 2079/0; canaries byte-stable
+      both sides. W.R3 CLOSED on both compilers (M9: 0 heap
+      allocations for a non-escaping aggregate — same-block,
+      cross-block, and on boot loop-carried/phi shapes).
 - [x] **W.R4** On-demand emission (M4). CUT 1 LANDED 2026-10-06
       (both compilers): the kernel's f64 TEXT family installs only
       when a float flowed — the bn_* bignum six, k.fmt_f64_digits
@@ -2009,7 +2089,7 @@ first). The additive law (plan §0) governs everything.
 
 ## Status log
 
-### 2026-10-06 (session 11 — W.R5 cut 6 lands; M3 complete, W.R5 closes)
+### 2026-10-06 (session 11 — W.R5 cut 6 lands, W.R5 closes; W.R3 cut 2 lands)
 
 - inherited W.R5 cut 6 UNCOMMITTED from session 10 (the
   const-width window, both compilers, implementation only):
@@ -2033,7 +2113,15 @@ first). The additive law (plan §0) governs everything.
   new checktest cases. Canary refreshed (seed.wasm
   17953→17876B) per the 2f law. Verified: selftest 2052/0,
   suites 174/174, superdiff 172/0/2, battery_selfrun 68/68,
-  gate green.
+  gate green. NOTE: the gate's leg 2f guards a SECOND canary —
+  seed.self.wasm (the self-built one); an emission change on
+  EITHER side refreshes its own artifact in the same commit.
+- **W.R3 CUT 2 LANDED same session** (self-side, cross-block
+  store-to-load forwarding — see the W.R3 entry). The
+  budget-exhaustion failure mode is now on record: a dense
+  per-candidate dataflow state blew 4 battery rows; the
+  sparse state landed instead. `Option as i32` = the enum tag
+  (a silent, maddening wrong-successor bug).
 
 ### 2026-10-06 (session 10 — defect 86 closed; W.R5 cut 5 in flight)
 

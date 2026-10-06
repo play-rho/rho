@@ -1121,13 +1121,15 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                   }
                 }
                 if src >= 0 {
-                  if def_block.get(cands.get(src).get() as i32).get() == abi {
-                    if alias_cand.get(ains.dst as i32).get() != src {
-                      alias_cand.set(ains.dst as i32, src);
-                      changed = true;
-                    }
-                  } else {
-                    bad.set(src, true);
+                  // W.R3 cut 2: a retain in ANY block is an alias
+                  // (the scope's +1 borrow brackets — the generator
+                  // retains per use-block; dropping every retain
+                  // and release of the set is RC-neutral when the
+                  // original was, and any other use of the alias
+                  // still rejects in classification)
+                  if alias_cand.get(ains.dst as i32).get() != src {
+                    alias_cand.set(ains.dst as i32, src);
+                    changed = true;
                   }
                 }
               },
@@ -1160,12 +1162,10 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           ci = ci + 1;
           continue;
         }
-        if def_block.get(r as i32).get() != bi {
-          // used outside its defining block
-          bad.set(ci, true);
-          ci = ci + 1;
-          continue;
-        }
+        // W.R3 cut 2: loads/stores/releases may now sit in ANY
+        // block — the forwarding dataflow decides substitutability
+        // (a cross-block retain already rejected in the alias
+        // fixpoint; a cross-block store still parks its lane)
         match ins.op {
           IrOp.Retain(v) => {
             // the alias-creating retain (a same-block copy is an
@@ -1271,14 +1271,311 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       ci = ci + 1;
     }
   };
+  // ---- W.R3 cut 2: cross-block store-to-load forwarding -------------------
+  // A load substitutes when every store that may be its last
+  // parked the SAME value: the IR is SSA, so a store in a load's
+  // singleton may-set ran on every path to the load and its
+  // value reg is defined there. The state is SPARSE — only lanes
+  // with stores carry entries (an absent lane reads zero), so a
+  // sweep costs O(stored lanes), not O(candidates * 128). Store
+  // ids index the registry; -1 is the zero-fresh sentinel. Sets
+  // grow monotonically, so sweeps terminate.
+  // early-out: nothing live, or nothing to substitute or drop
+  {
+    let mut anylive = false;
+    let mut ci = 0;
+    while ci < cands.len() {
+      if !bad.get(ci).get() {
+        anylive = true;
+      }
+      ci = ci + 1;
+    }
+    if !anylive {
+      return nf;
+    }
+  };
+  // the store registry (live candidates only, program order)
+  let mut s_blk = Vec[u32] { buf: [], n: 0 };
+  let mut s_idx = Vec[i32] { buf: [], n: 0 };
+  let mut s_cand = Vec[i32] { buf: [], n: 0 };
+  let mut s_val = Vec[Val] { buf: [], n: 0 };
+  {
+    let mut bi = 0;
+    while bi < nf.blocks.len() {
+      let b = nf.blocks.get(bi).get();
+      let mut ii = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        match ins.op {
+          IrOp.Store(_, base, val, _) => {
+            match base {
+              Val.Reg(br) => {
+                let ci = esc_cand_of(br, cand_of, alias_cand);
+                if ci >= 0 && !bad.get(ci).get() {
+                  s_blk.push(bi as u32);
+                  s_idx.push(ii);
+                  s_cand.push(ci);
+                  s_val.push(val);
+                }
+              },
+              _ => {},
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+  };
+  // the load sites (live candidates only): block, idx, dst, cand
+  let mut ld_blk = Vec[u32] { buf: [], n: 0 };
+  let mut ld_idx = Vec[i32] { buf: [], n: 0 };
+  let mut ld_dst = Vec[u32] { buf: [], n: 0 };
+  let mut ld_cand = Vec[i32] { buf: [], n: 0 };
+  let mut ld_off = Vec[u32] { buf: [], n: 0 };
+  let mut ld_ans = Vec[Vec[i32]] { buf: [], n: 0 };
+  {
+    let mut bi = 0;
+    while bi < nf.blocks.len() {
+      let b = nf.blocks.get(bi).get();
+      let mut ii = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        match ins.op {
+          IrOp.Load(_, base, off) => {
+            match base {
+              Val.Reg(br) => {
+                let ci = esc_cand_of(br, cand_of, alias_cand);
+                if ci >= 0 && !bad.get(ci).get() {
+                  ld_blk.push(bi as u32);
+                  ld_idx.push(ii);
+                  ld_dst.push(ins.dst);
+                  ld_cand.push(ci);
+                  ld_off.push(off);
+                  ld_ans.push(Vec[i32] { buf: [], n: 0 });
+                }
+              },
+              _ => {},
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+  };
+  // successors per block (from the terminators)
+  let mut succs = Vec[Vec[u32]] { buf: [], n: 0 };
+  {
+    let mut bi = 0;
+    while bi < nf.blocks.len() {
+      let mut ss = Vec[u32] { buf: [], n: 0 };
+      match nf.blocks.get(bi).get().term {
+        Term.Br(bt, _) => {
+          ss.push(bt);
+        },
+        Term.BrIf(_, bt, _, be, _) => {
+          ss.push(bt);
+          ss.push(be);
+        },
+        _ => {},
+      }
+      succs.push(ss);
+      bi = bi + 1;
+    }
+  };
+  // the per-block in-states (sparse) and reachability
+  let nb = nf.blocks.len();
+  let mut reached = Vec[bool] { buf: make([]bool, nb, false), n: nb };
+  let mut instate = Vec[EscState] { buf: [], n: 0 };
+  {
+    let mut bi = 0;
+    while bi < nb {
+      instate.push(EscState { keys: Vec[i32] { buf: [], n: 0 }, sets: Vec[Vec[i32]] { buf: [], n: 0 } });
+      bi = bi + 1;
+    }
+  };
+  if nb > 0 {
+    reached.set(0, true);
+  }
+  let mut sweeping = true;
+  while sweeping {
+    sweeping = false;
+    let mut bi = 0;
+    while bi < nb {
+      if !reached.get(bi).get() {
+        bi = bi + 1;
+        continue;
+      }
+      let b = nf.blocks.get(bi).get();
+      // the local state starts as a copy of the in-state
+      let mut st = esc_sp_copy(instate.get(bi).get());
+      let mut ii = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        match ins.op {
+          IrOp.Store(_, base, _, off) => {
+            match base {
+              Val.Reg(br) => {
+                let ci = esc_cand_of(br, cand_of, alias_cand);
+                if ci >= 0 && !bad.get(ci).get() {
+                  // a strong update: this store is the only one
+                  // that may be last from here to the block's end
+                  let mut one = Vec[i32] { buf: [], n: 0 };
+                  one.push(esc_store_id(s_blk, s_idx, bi as u32, ii));
+                  esc_sp_set(mut st.keys, mut st.sets, ci * 128 + off as i32, one);
+                }
+              },
+              _ => {},
+            }
+          },
+          IrOp.Load(_, base, off) => {
+            match base {
+              Val.Reg(br) => {
+                let ci = esc_cand_of(br, cand_of, alias_cand);
+                if ci >= 0 && !bad.get(ci).get() {
+                  // record this load's may-set (the answer slot
+                  // re-writes each sweep; the loop stops only
+                  // when nothing changed, so the last write is
+                  // the converged set)
+                  let mut j = 0;
+                  while j < ld_dst.len() {
+                    if ld_blk.get(j).get() == bi as u32 && ld_idx.get(j).get() == ii {
+                      ld_ans.set(j, esc_sp_get(st.keys, st.sets, ci * 128 + off as i32));
+                      j = ld_dst.len();
+                    }
+                    j = j + 1;
+                  }
+                }
+              },
+              _ => {},
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      // propagate the exit state to the successors
+      let mut si = 0;
+      while si < succs.get(bi).get().len() {
+        let sb = succs.get(bi).get().get(si).get() as i32;
+        if sb < 0 || sb >= nb {
+          si = si + 1;
+          continue;
+        }
+        if !reached.get(sb).get() {
+          instate.set(sb, esc_sp_copy(st));
+          reached.set(sb, true);
+          sweeping = true;
+        } else {
+          if esc_sp_join(mut instate.get(sb).get(), st) {
+            sweeping = true;
+          }
+        }
+        si = si + 1;
+      }
+      bi = bi + 1;
+    }
+  }
+
+  // the per-load decision: singleton (or all-equal) sets
+  // substitute; anything else rejects the candidate
+  let mut sub = Vec[Option[Val]] { buf: make([]Option[Val], nr, Option.None), n: nr };
+  {
+    let mut j = 0;
+    while j < ld_dst.len() {
+      let ans = ld_ans.get(j).get();
+      let d = ld_dst.get(j).get();
+      let ci = ld_cand.get(j).get();
+      if ans.len() == 0 {
+        // an unreachable load site — the candidate keeps its block
+        bad.set(ci, true);
+        j = j + 1;
+        continue;
+      }
+      // the distinct ids in the answer
+      let mut ids = Vec[i32] { buf: [], n: 0 };
+      let mut q = 0;
+      while q < ans.len() {
+        esc_set_add(mut ids, ans.get(q).get());
+        q = q + 1;
+      }
+      if ids.len() == 1 && ids.get(0).get() == -1 {
+        // zero-fresh on every path (cut 1's law; F32 candidates
+        // never survive classification)
+        sub.set(d as i32, Option.Some(Val.I64(0)));
+      } else {
+        if ids.get(0).get() == -1 {
+          // a zero read mixes with stored values — no phi here
+          bad.set(ci, true);
+        } else {
+          let v0 = s_val.get(ids.get(0).get()).get();
+          let mut same = true;
+          let mut q2 = 1;
+          while q2 < ids.len() {
+            if !esc_val_eq(s_val.get(ids.get(q2).get()).get(), v0) {
+              same = false;
+            }
+            q2 = q2 + 1;
+          }
+          if same {
+            sub.set(d as i32, Option.Some(v0));
+          } else {
+            bad.set(ci, true);
+          }
+        }
+      }
+      j = j + 1;
+    }
+  };
+  // a load whose candidate went bad must not substitute: rebuild
+  // sub against the FINAL live set
+  {
+    let mut ci = 0;
+    while ci < cands.len() {
+      live.set(ci, !bad.get(ci).get());
+      ci = ci + 1;
+    }
+    let mut j = 0;
+    while j < ld_dst.len() {
+      if !live.get(ld_cand.get(j).get()).get() {
+        sub.set(ld_dst.get(j).get() as i32, Option.None);
+      }
+      j = j + 1;
+    }
+  };
+  // resolve chains: a substituted load may feed a store whose
+  // value substitutes another load (SSA keeps the graph acyclic;
+  // iterate to a fixpoint)
+  {
+    let mut resolving = true;
+    while resolving {
+      resolving = false;
+      let mut r = 0;
+      while r < nr {
+        match sub.get(r).get() {
+          Option.Some(Val.Reg(x)) => {
+            match sub.get(x as i32).get() {
+              Option.Some(v2) => {
+                sub.set(r, Option.Some(v2));
+                resolving = true;
+              },
+              Option.None => {},
+            }
+          },
+          _ => {},
+        }
+        r = r + 1;
+      }
+    }
+  };
+  // the rewrite walk: drop the live candidates' allocs, stores,
+  // retains, and releases; the loads vanish via sub
   let mut rw = 0;
   while rw < nf.blocks.len() {
     let b = nf.blocks.get(rw).get();
-    let mut sub = Vec[Option[Val]] { buf: make([]Option[Val], nr, Option.None), n: nr };
-    // lanes: (candidate, offset) -> value; keyed cand*1024 + off
-    let mut lane_key = Vec[u32] { buf: [], n: 0 };
-    let mut lane_val = Vec[Val] { buf: [], n: 0 };
-    let mut any = false;
     let mut kept = Vec[Inst] { buf: [], n: 0 };
     let mut ii = 0;
     while ii < b.insts.len() {
@@ -1290,41 +1587,26 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             let ci = cand_of.get(ins.dst as i32).get();
             if ci >= 0 && live.get(ci).get() {
               drop_inst = true;
-              any = true;
             }
           }
         },
-        IrOp.Load(_, base, off) => {
+        IrOp.Load(_, base, _) => {
           match base {
             Val.Reg(br) => {
               let ci = esc_cand_of(br, cand_of, alias_cand);
               if ci >= 0 && live.get(ci).get() {
-                let mut lv = esc_lane_find(lane_key, lane_val, ci, off);
-                match lv {
-                  Option.Some(v) => {
-                    sub.set(ins.dst as i32, Option.Some(v));
-                  },
-                  Option.None => {
-                    // zero-fresh: the zeroed block would read 0
-                    sub.set(ins.dst as i32, Option.Some(Val.I64(0)));
-                  },
-                }
                 drop_inst = true;
-                any = true;
               }
             },
             _ => {},
           }
         },
-        IrOp.Store(_, base, val, off) => {
+        IrOp.Store(_, base, _, _) => {
           match base {
             Val.Reg(br) => {
               let ci = esc_cand_of(br, cand_of, alias_cand);
               if ci >= 0 && live.get(ci).get() {
-                let sv = subst_val(val, sub);
-                esc_lane_set(mut lane_key, mut lane_val, ci, off, sv);
                 drop_inst = true;
-                any = true;
               }
             },
             _ => {},
@@ -1336,7 +1618,6 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
               let ci = esc_cand_of(br, cand_of, alias_cand);
               if ci >= 0 && live.get(ci).get() {
                 drop_inst = true;
-                any = true;
               }
             },
             _ => {},
@@ -1348,7 +1629,6 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
               let ci = esc_cand_of(br, cand_of, alias_cand);
               if ci >= 0 && live.get(ci).get() {
                 drop_inst = true;
-                any = true;
               }
             },
             _ => {},
@@ -1362,10 +1642,10 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       }
       ii = ii + 1;
     }
-    if any {
-      nf.blocks.get(rw).get().insts = kept;
-      nf.blocks.get(rw).get().term = subst_term(b.term, sub);
-    }
+    // the substitution is UNCONDITIONAL: a consumer of a
+    // substituted load may sit in a block that drops nothing
+    nf.blocks.get(rw).get().insts = kept;
+    nf.blocks.get(rw).get().term = subst_term(b.term, sub);
     rw = rw + 1;
   }
   return nf;
@@ -1543,27 +1823,175 @@ fn esc_lane_note(mut offs: Vec[Vec[u32]], mut tys: Vec[Vec[IrTy]], ci: i32, off:
   offs.get(ci).get().push(off);
   tys.get(ci).get().push(t);
 }
-fn esc_lane_find(keys: Vec[u32], vals: Vec[Val], cand: i32, off: u32) -> Option[Val] {
-  let key = cand as u32 * 1024 + off;
-  let mut i = 0;
-  while i < keys.len() {
-    if keys.get(i).get() == key {
-      return Option.Some(vals.get(i).get());
-    }
-    i = i + 1;
-  }
-  return Option.None;
+// ---- W.R3 cut 2 helpers ------------------------------------------------------
+// the sparse may-set state: only lanes with stores carry
+// entries (an absent lane reads zero)
+struct EscState {
+  keys: Vec[i32],
+  sets: Vec[Vec[i32]],
 }
-fn esc_lane_set(mut keys: Vec[u32], mut vals: Vec[Val], cand: i32, off: u32, v: Val) {
-  let key = cand as u32 * 1024 + off;
+fn esc_set_add(mut s: Vec[i32], id: i32) {
   let mut i = 0;
-  while i < keys.len() {
-    if keys.get(i).get() == key {
-      vals.set(i, v);
+  while i < s.len() {
+    if s.get(i).get() == id {
       return;
     }
     i = i + 1;
   }
+  s.push(id);
+}
+fn esc_sp_find(keys: Vec[i32], key: i32) -> i32 {
+  let mut i = 0;
+  while i < keys.len() {
+    if keys.get(i).get() == key {
+      return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+fn esc_sp_set(mut keys: Vec[i32], mut sets: Vec[Vec[i32]], key: i32, s: Vec[i32]) {
+  let i = esc_sp_find(keys, key);
+  if i >= 0 {
+    sets.set(i, s);
+    return;
+  }
   keys.push(key);
-  vals.push(v);
+  sets.push(s);
+}
+// the lane's may-set at this point (an absent lane reads zero)
+fn esc_sp_get(keys: Vec[i32], sets: Vec[Vec[i32]], key: i32) -> Vec[i32] {
+  let i = esc_sp_find(keys, key);
+  if i < 0 {
+    return Vec[i32] { buf: [], n: 0 };
+  }
+  let sv = sets.get(i).get();
+  let mut out = Vec[i32] { buf: [], n: 0 };
+  let mut q = 0;
+  while q < sv.len() {
+    out.push(sv.get(q).get());
+    q = q + 1;
+  }
+  return out;
+}
+fn esc_sp_copy(st: EscState) -> EscState {
+  let mut keys = Vec[i32] { buf: [], n: 0 };
+  let mut sets = Vec[Vec[i32]] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < st.keys.len() {
+    keys.push(st.keys.get(i).get());
+    let sv = st.sets.get(i).get();
+    let mut one = Vec[i32] { buf: [], n: 0 };
+    let mut q = 0;
+    while q < sv.len() {
+      one.push(sv.get(q).get());
+      q = q + 1;
+    }
+    sets.push(one);
+    i = i + 1;
+  }
+  return EscState { keys: keys, sets: sets };
+}
+// dst |= src: each src lane merges into dst (creating it); dst
+// lanes ABSENT in src gain the -1 zero-fresh sentinel (that
+// predecessor read zero); true when dst grew
+fn esc_sp_join(mut dst: EscState, src: EscState) -> bool {
+  let mut grew = false;
+  let mut i = 0;
+  while i < src.keys.len() {
+    let key = src.keys.get(i).get();
+    let sv = src.sets.get(i).get();
+    let j = esc_sp_find(dst.keys, key);
+    if j < 0 {
+      let mut one = Vec[i32] { buf: [], n: 0 };
+      let mut q = 0;
+      while q < sv.len() {
+        one.push(sv.get(q).get());
+        q = q + 1;
+      }
+      dst.keys.push(key);
+      dst.sets.push(one);
+      grew = true;
+    } else {
+      let before = dst.sets.get(j).get().len();
+      let mut q = 0;
+      while q < sv.len() {
+        esc_set_add(mut dst.sets.get(j).get(), sv.get(q).get());
+        q = q + 1;
+      }
+      if dst.sets.get(j).get().len() != before {
+        grew = true;
+      }
+    }
+    i = i + 1;
+  }
+  let mut j = 0;
+  while j < dst.keys.len() {
+    if esc_sp_find(src.keys, dst.keys.get(j).get()) < 0 {
+      let before = dst.sets.get(j).get().len();
+      esc_set_add(mut dst.sets.get(j).get(), -1);
+      if dst.sets.get(j).get().len() != before {
+        grew = true;
+      }
+    }
+    j = j + 1;
+  }
+  return grew;
+}
+fn esc_val_eq(a: Val, b: Val) -> bool {
+  match a {
+    Val.Reg(x) => {
+      match b {
+        Val.Reg(y) => {
+          return x == y;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Val.I64(x) => {
+      match b {
+        Val.I64(y) => {
+          return x == y;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Val.F64v(x) => {
+      match b {
+        Val.F64v(y) => {
+          return x == y;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Val.StrV(x) => {
+      match b {
+        Val.StrV(y) => {
+          return x == y;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+  }
+  return false;
+}
+// the registry id of the store at (bi, ii) — the registry was
+// built in program order, so the scan is deterministic
+fn esc_store_id(s_blk: Vec[u32], s_idx: Vec[i32], bi: u32, ii: i32) -> i32 {
+  let mut i = 0;
+  while i < s_blk.len() {
+    if s_blk.get(i).get() == bi && s_idx.get(i).get() == ii {
+      return i;
+    }
+    i = i + 1;
+  }
+  return -1;
 }
