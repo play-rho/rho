@@ -503,3 +503,28 @@ test "isel_arm64: the surface refuses floats, i32 lanes, and block args" {
     Result.Err(e) => { assert(str_contains(e, "block args")); },
   }
 }
+
+test "isel_arm64: wide constants ride the MOVZ+MOVK ladder" {
+  // 0x0123456789ABCDEF: MOVZ X0,#0xCDEF; MOVK X0,#0x89AB,lsl 16;
+  // MOVK X0,#0x4567,lsl 32; MOVK X0,#0x0123,lsl 48; RET
+  let mut i4 = Vec[Inst] { buf: [], n: 0 };
+  i4.push(Inst { dst: 0, op: IrOp.Const(Val.I64(81985529216486895)) });
+  let mut b4 = Vec[IrBlock] { buf: [], n: 0 };
+  b4.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i4, term: Term.Ret(Val.Reg(0)) });
+  let f = IrFunc { name: "wide", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b4, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("wide: " + e); },
+    Result.Ok(b) => {
+      // MOVZ X0, #0xCDEF (X0 is its own home — no MOV)
+      assert(b[0] == 0xE0 && b[1] == 0xBD && b[2] == 0x99 && b[3] == 0xD2);
+      // MOVK X0, #0x89AB, lsl 16
+      assert(b[4] == 0x60 && b[5] == 0x35 && b[6] == 0xB1 && b[7] == 0xF2);
+      // MOVK X0, #0x4567, lsl 32
+      assert(b[8] == 0xE0 && b[9] == 0xAC && b[10] == 0xC8 && b[11] == 0xF2);
+      // MOVK X0, #0x0123, lsl 48
+      assert(b[12] == 0x60 && b[13] == 0x24 && b[14] == 0xE0 && b[15] == 0xF2);
+      // RET
+      assert(b[16] == 0xC0 && b[17] == 0x03 && b[18] == 0x5F && b[19] == 0xD6);
+    },
+  }
+}

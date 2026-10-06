@@ -142,4 +142,27 @@ fn main() {
       dump(EM_X86_64, exit_tail(mut v2));
     },
   }
+  // the arm64 branch twin: 7 > 9 ? 9 : 7 = 7
+  match isel_arm64(fb) {
+    Result.Err(e) => { printf("ERR isel-arm-br {}\n", e); },
+    Result.Ok(code4) => {
+      let mut v4 = Vec[u8] { buf: [], n: 0 };
+      let mut m = 0;
+      while m < len(code4) as i32 {
+        v4.push(code4[m]);
+        m = m + 1;
+      }
+      let t2 = (0xD2800000 as i64) | ((93 as i64) << 5) | 8;
+      v4.push((t2 & 255) as u8);
+      v4.push((t2 >> 8 & 255) as u8);
+      v4.push((t2 >> 16 & 255) as u8);
+      v4.push((t2 >> 24 & 255) as u8);
+      v4.push(0x01);
+      v4.push(0x00);
+      v4.push(0x00);
+      v4.push(0xD4);
+      printf("=arm64iselbr\n");
+      dump(EM_AARCH64, v4.items());
+    },
+  }
 }
