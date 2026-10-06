@@ -10,6 +10,7 @@ use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
 use backends.native.demo_exit_arm64;
 use backends.native.isel_amd64;
+use backends.native.isel_arm64;
 use std.collections.Vec;
 use ir.IrFunc;
 use ir.IrBlock;
@@ -91,6 +92,31 @@ fn main() {
       }
       printf("=amd64isel\n");
       dump(EM_X86_64, exit_tail(mut v));
+    },
+  }
+  // the arm64 twin: 2*3 + 2 + 35 = 43 through isel_arm64
+  match isel_arm64(fa) {
+    Result.Err(e) => { printf("ERR isel-arm {}\n", e); },
+    Result.Ok(code3) => {
+      let mut v3 = Vec[u8] { buf: [], n: 0 };
+      let mut k = 0;
+      while k < len(code3) as i32 {
+        v3.push(code3[k]);
+        k = k + 1;
+      }
+      // the exit tail: MOV X8,#93; SVC #0 (the result already
+      // sits in X0 from the RET lowering)
+      let t1 = (0xD2800000 as i64) | ((93 as i64) << 5) | 8;
+      v3.push((t1 & 255) as u8);
+      v3.push((t1 >> 8 & 255) as u8);
+      v3.push((t1 >> 16 & 255) as u8);
+      v3.push((t1 >> 24 & 255) as u8);
+      v3.push(0x01);
+      v3.push(0x00);
+      v3.push(0x00);
+      v3.push(0xD4);
+      printf("=arm64isel\n");
+      dump(EM_AARCH64, v3.items());
     },
   }
   // 7 > 9 ? 9 : 7 = 7 (the fused-branch shape)

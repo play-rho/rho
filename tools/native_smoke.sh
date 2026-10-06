@@ -35,7 +35,7 @@ done
 # the ISel images (slice 3): real IR through isel_amd64 + the
 # ELF writer — a straight-line 2*3+2+35 (exit 43) and the fused
 # branch 7>9?9:7 (exit 7)
-for sec in amd64isel amd64iselbr; do
+for sec in amd64isel amd64iselbr arm64isel; do
   awk -v sec="=$sec" '
     $0 == sec { in_sec = 1; next }
     /^=/ { in_sec = 0; next }
@@ -70,16 +70,18 @@ for isa in amd64 arm64; do
   [ "$rc" = "42" ] || fail "$isa exec: expected rc=42, got '${rc:-none}' ($out)"
   say "leg 2 ok: $isa exit(42) under $platform"
 done
-# the ISel demos: amd64 linux only
-for sec in amd64isel amd64iselbr; do
+# the ISel demos
+for sec in amd64isel amd64iselbr arm64isel; do
   want=43
   [ "$sec" = "amd64iselbr" ] && want=7
+  plat=linux/amd64
+  [ "$sec" = "arm64isel" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
-  out=$(cap 55 docker run --rm --platform linux/amd64 \
+  out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
         sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
   rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
   [ "$rc" = "$want" ] || fail "$sec exec: expected rc=$want, got '${rc:-none}' ($out)"
-  say "leg 2 ok: $sec exit($want) under linux/amd64"
+  say "leg 2 ok: $sec exit($want) under $plat"
 done
 say "native_smoke: PASS"
