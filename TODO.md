@@ -1600,7 +1600,13 @@ and `intrinsics.native` (D6).
       rides the next docker-up run). RHO TYPING: every arm64
       instruction word >= 0x80000000 must ride an i64 let
       (int literals default i32 and refuse), and every
-      shift-composed operand needs its own (expr as i64).]
+      shift-composed operand needs its own (expr as i64). TAIL
+      (ef5b21a): the wide-constant MOVZ+MOVK ladder byte-pinned
+      (0x0123456789ABCDEF -> four exact words, the hw bits 1/2/3
+      verified), the arm64 branch demo image =arm64iselbr
+      (SUBS/B.GT+2/B+3/RET arms, exit 7), and smoke legs for all
+      four ISel images (amd64+arm64 × straight+branch; docker
+      daemon down at landing — leg 2 SKIPs, byte images green).]
       [slice 2 landed 2026-10-05: the static ELF64 writer
       (backends/native/elf.rho) — one PT_LOAD carries
       ehdr+phdr+code, entry 0x400078, file offset 120;
