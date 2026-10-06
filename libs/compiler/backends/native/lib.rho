@@ -646,6 +646,83 @@ fn emit_spill_load(mut a: Asm, dst: i32, slot: i32) {
   let d = 255 - (slot * 8 + 7);
   a.emit8(d as u8);
 }
+// mov r64, [base+disp] — SIB for rsp/r12 bases, disp8 under
+// 128, disp32 otherwise (REX from both regs)
+fn emit_amd64_load(mut a: Asm, dr: i32, br: i32, off: i32) {
+  if off < 128 {
+    if br == 4 || br == 12 {
+      let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+      a.emit8(rex as u8);
+      a.emit8(0x8B);
+      let m = (0x44 as i64) | (((dr & 7) << 3) as i64);
+      a.emit8(m as u8);
+      a.emit8(0x24);
+      a.emit8(off as u8);
+      return;
+    }
+    let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+    a.emit8(rex as u8);
+    a.emit8(0x8B);
+    let modrm = 0x40 | ((dr & 7) << 3) | (br & 7);
+    a.emit8(modrm as u8);
+    a.emit8(off as u8);
+    return;
+  }
+  if br == 4 || br == 12 {
+    let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+    a.emit8(rex as u8);
+    a.emit8(0x8B);
+    let m = (0x84 as i64) | (((dr & 7) << 3) as i64);
+    a.emit8(m as u8);
+    a.emit8(0x24);
+    a.emit32le(off as u32);
+    return;
+  }
+  let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x8B);
+  let modrm = 0x80 | ((dr & 7) << 3) | (br & 7);
+  a.emit8(modrm as u8);
+  a.emit32le(off as u32);
+}
+// mov [base+disp], r64 — the store twin
+fn emit_amd64_store(mut a: Asm, vr: i32, br: i32, off: i32) {
+  if off < 128 {
+    if br == 4 || br == 12 {
+      let rex = 0x48 | ((vr >> 3) << 2) | (br >> 3);
+      a.emit8(rex as u8);
+      a.emit8(0x89);
+      let m = (0x44 as i64) | (((vr & 7) << 3) as i64);
+      a.emit8(m as u8);
+      a.emit8(0x24);
+      a.emit8(off as u8);
+      return;
+    }
+    let rex = 0x48 | ((vr >> 3) << 2) | (br >> 3);
+    a.emit8(rex as u8);
+    a.emit8(0x89);
+    let modrm = 0x40 | ((vr & 7) << 3) | (br & 7);
+    a.emit8(modrm as u8);
+    a.emit8(off as u8);
+    return;
+  }
+  if br == 4 || br == 12 {
+    let rex = 0x48 | ((vr >> 3) << 2) | (br >> 3);
+    a.emit8(rex as u8);
+    a.emit8(0x89);
+    let m = (0x84 as i64) | (((vr & 7) << 3) as i64);
+    a.emit8(m as u8);
+    a.emit8(0x24);
+    a.emit32le(off as u32);
+    return;
+  }
+  let rex = 0x48 | ((vr >> 3) << 2) | (br >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x89);
+  let modrm = 0x80 | ((vr & 7) << 3) | (br & 7);
+  a.emit8(modrm as u8);
+  a.emit32le(off as u32);
+}
 // the vreg home tables (register or spill slot)
 struct Sel {
   reg_of: Vec[string],
@@ -785,6 +862,16 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
               return Result.Err("isel_amd64: float compares are a later slice");
             }
           },
+          IrOp.Load(_, _, off) => {
+            if off < 0 || off > 32760 {
+              return Result.Err("isel_amd64: load offset out of the slice");
+            }
+          },
+          IrOp.Store(_, _, _, off) => {
+            if off < 0 || off > 32760 {
+              return Result.Err("isel_amd64: store offset out of the slice");
+            }
+          },
           _ => {
             return Result.Err("isel_amd64: op not in the integer slice");
           },
@@ -833,7 +920,13 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
         let pos = bs + 1 + ii;
-        ivs.get(ins.dst as i32).get().start = pos;
+        // a Store defines nothing (its dst field is unused)
+        match ins.op {
+          IrOp.Store(_, _, _, _) => {},
+          _ => {
+            ivs.get(ins.dst as i32).get().start = pos;
+          },
+        }
         match ins.op {
           IrOp.Bin(_, x, y) => {
             match x {
@@ -851,6 +944,22 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
               _ => {},
             }
             match y {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+          },
+          IrOp.Load(_, base, _) => {
+            match base {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+          },
+          IrOp.Store(_, base, val, _) => {
+            match base {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+            match val {
               Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
               _ => {},
             }
@@ -1086,6 +1195,54 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
                               },
                             }
                           }
+                        },
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+        IrOp.Load(_, base, off) => {
+          match sel_opnd(mut sel, mut a, base) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(bs_) => {
+              let h = sel_home(mut sel, ins.dst);
+              match amd64_regcode(h.reg) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(dr) => {
+                  match amd64_regcode(bs_) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(br) => {
+                      // mov r64, [base+disp] — SIB when the base
+                      // IS rsp/rsp-encoded, else mod01/mod10
+                      emit_amd64_load(mut a, dr, br, off as i32);
+                      if h.scratch {
+                        sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+        IrOp.Store(_, base, val, off) => {
+          match sel_opnd(mut sel, mut a, base) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(bs_) => {
+              match sel_opnd(mut sel, mut a, val) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(vs) => {
+                  match amd64_regcode(bs_) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(br) => {
+                      match amd64_regcode(vs) {
+                        Result.Err(e) => { return Result.Err(e); },
+                        Result.Ok(vr) => {
+                          // mov [base+disp], r64
+                          emit_amd64_store(mut a, vr, br, off as i32);
                         },
                       }
                     },
@@ -1426,6 +1583,16 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
               return Result.Err("isel_arm64: float compares are a later slice");
             }
           },
+          IrOp.Load(_, _, off) => {
+            if off < 0 || off > 32760 || off % 8 != 0 {
+              return Result.Err("isel_arm64: load offset must be an 8-aligned imm12 word");
+            }
+          },
+          IrOp.Store(_, _, _, off) => {
+            if off < 0 || off > 32760 || off % 8 != 0 {
+              return Result.Err("isel_arm64: store offset must be an 8-aligned imm12 word");
+            }
+          },
           _ => {
             return Result.Err("isel_arm64: op not in the integer slice");
           },
@@ -1473,7 +1640,13 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
         let pos = bs + 1 + ii;
-        ivs.get(ins.dst as i32).get().start = pos;
+        // a Store defines nothing (its dst field is unused)
+        match ins.op {
+          IrOp.Store(_, _, _, _) => {},
+          _ => {
+            ivs.get(ins.dst as i32).get().start = pos;
+          },
+        }
         match ins.op {
           IrOp.Bin(_, x, y) => {
             match x {
@@ -1491,6 +1664,22 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
               _ => {},
             }
             match y {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+          },
+          IrOp.Load(_, base, _) => {
+            match base {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+          },
+          IrOp.Store(_, base, val, _) => {
+            match base {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+            match val {
               Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
               _ => {},
             }
@@ -1689,6 +1878,55 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
                               },
                             }
                           }
+                        },
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+        IrOp.Load(_, base, off) => {
+          match sel_opnd64(mut sel, mut a, base) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(bs_) => {
+              let h = sel_home(mut sel, ins.dst);
+              match arm64_regcode(h.reg) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(dr) => {
+                  match arm64_regcode(bs_) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(br) => {
+                      // LDR Xd, [Xn, #imm12<<3]
+                      let w = (0xF9400000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (dr as i64);
+                      a.emit32le(w as u32);
+                      if h.scratch {
+                        sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+        IrOp.Store(_, base, val, off) => {
+          match sel_opnd64(mut sel, mut a, base) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(bs_) => {
+              match sel_opnd64(mut sel, mut a, val) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(vs) => {
+                  match arm64_regcode(bs_) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(br) => {
+                      match arm64_regcode(vs) {
+                        Result.Err(e) => { return Result.Err(e); },
+                        Result.Ok(vr) => {
+                          // STR Xs, [Xn, #imm12<<3]
+                          let w = (0xF9000000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (vr as i64);
+                          a.emit32le(w as u32);
                         },
                       }
                     },

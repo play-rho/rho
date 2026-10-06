@@ -528,3 +528,64 @@ test "isel_arm64: wide constants ride the MOVZ+MOVK ladder" {
     },
   }
 }
+
+test "isel load/store: amd64 pins the SIB-less disp8 round-trip" {
+  // store [base+16] = val; load dst = [base+16]; ret dst —
+  // mov [rax+16],rdx (48 89 50 10) then mov rdx,[rax+16]
+  // (48 8B 50 10): the modrm 0x50 = mod01, reg=rdx, rm=rax
+  let mut p = Vec[IrParam] { buf: [], n: 0 };
+  p.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Store(IrTy.I64, Val.Reg(0), Val.Reg(1), 16) });
+  i1.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 16) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "ls", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f) {
+    Result.Err(e) => { panic("amd64 ls: " + e); },
+    Result.Ok(b) => {
+      // the store: 48 89 50 10
+      assert(b[10] == 0x48 && b[11] == 0x89 && b[12] == 0x50 && b[13] == 0x10);
+      // the load: 48 8B 50 10
+      assert(b[14] == 0x48 && b[15] == 0x8B && b[16] == 0x50 && b[17] == 0x10);
+    },
+  }
+  // an unaligned-or-huge offset refuses by name on arm64 only
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 12) });
+  let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
+  b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
+  let f2 = IrFunc { name: "unaligned", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f2) {
+    Result.Ok(_) => { panic("unaligned arm64 offset must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "8-aligned")); },
+  }
+  match isel_amd64(f2) {
+    Result.Ok(_) => {},
+    Result.Err(e) => { panic("amd64 takes byte offsets: " + e); },
+  }
+}
+test "isel load/store: arm64 pins the imm12 LDR/STR pair" {
+  let mut p = Vec[IrParam] { buf: [], n: 0 };
+  p.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Store(IrTy.I64, Val.Reg(0), Val.Reg(1), 16) });
+  i1.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 16) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "ls", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("arm64 ls: " + e); },
+    Result.Ok(b) => {
+      // STR X1, [X0, #16] = 01 08 00 F9
+      assert(b[0] == 0x01 && b[1] == 0x08 && b[2] == 0x00 && b[3] == 0xF9);
+      // LDR X1, [X0, #16] = 01 08 40 F9
+      assert(b[4] == 0x01 && b[5] == 0x08 && b[6] == 0x40 && b[7] == 0xF9);
+      // MOV X0, X1; RET
+      assert(b[8] == 0xE0 && b[9] == 0x03 && b[10] == 0x01 && b[11] == 0xAA);
+      assert(b[12] == 0xC0 && b[13] == 0x03 && b[14] == 0x5F && b[15] == 0xD6);
+    },
+  }
+}
