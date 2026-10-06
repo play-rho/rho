@@ -1,0 +1,19 @@
+// spec: spec §6 — --set on UNSIGNED annotations reads the full
+// 64-bit range (defect 87's unsigned leg: strtoll once clamped
+// every value >= 2^63 into a refusal on boot; the self side's
+// decimal accumulator was already correct — this row pins the
+// parity). The value rides a u64-typed const through a comptime-if.
+// set: MU=18446744073709551615
+// exit: 0
+// out: max-yes
+// out: half=9223372036854775807
+const MU: u64 = 0;
+fn main() -> i32 {
+  if MU > 9223372036854775807 {
+    printf("max-yes\n");
+  } else {
+    printf("max-no\n");
+  }
+  printf("half={}\n", MU / 2);
+  return 0;
+}
