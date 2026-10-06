@@ -1293,6 +1293,21 @@ void emit_expr(Em *em, Node *n) {
         emit_call(em, n);
         return;
     case ND_IF: {
+        // comptime pruning rides the checker's liveness mark (the
+        // value form folds to its live branch's value — the dead
+        // branch and the condition were never checked, so emitting
+        // them walks Sem-less nodes; defect 88)
+        Sem *cs = sem_of(n);
+        if (cs && (cs->comptime_live == 1 || cs->comptime_live == -1)) {
+            Node *live_blk = cs->comptime_live == 1 ? n->u.if_.then_blk
+                                                    : n->u.if_.else_blk;
+            if (!live_blk) return;   // no else: the value is unit
+            if (live_blk->kind == ND_IF) { emit_expr(em, live_blk); return; }
+            bool unit2 = !t || t->kind == TY_UNIT || t->kind == TY_ERR;
+            if (unit2) emit_block_void(em, live_blk);
+            else emit_block_res(em, live_blk, EM_NO_RES, NULL);
+            return;
+        }
         bool unit = !t || t->kind == TY_UNIT || t->kind == TY_ERR;
         // multi-slot values (pairs, enum rows) route through a result
         // temp: wasm blocks carry at most one inline result lane

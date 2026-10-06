@@ -1,0 +1,18 @@
+// spec: spec §6 — --set drives the comptime fold at the const's
+// full annotated width (defect 87's setter leg: a 64-bit positive
+// override once had no effect — the value parsed, the fold then
+// truncated it to i32); the fake-clock idiom pins this way
+// set: FAKE=1730000000000000000
+// exit: 0
+// out: fake=1730000000000000000
+const FAKE: i64 = -1;
+fn main() -> i32 {
+  let mut nanos: i64 = 0;
+  if FAKE > 0 {
+    nanos = FAKE;
+  } else {
+    nanos = -1;
+  }
+  printf("fake={}\n", nanos);
+  return 0;
+}

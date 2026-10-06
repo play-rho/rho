@@ -30,6 +30,8 @@ typedef struct CVal {
     bool b;
     const char *s;
     usize slen;
+    const Ty *vt;   // the value's annotated birth type (a const's
+                    // declaration); NULL = the i32 literal default
 } CVal;
 
 static Map *cvals;   // decl decimal key -> CVal*
@@ -52,6 +54,12 @@ CVal *ck_const_val(Node *d) {
 }
 
 void ck_set_const_val(Node *d, CVal v) {
+    // the stored value carries its birth width: the declaration's
+    // annotation (defect 87 — a comptime-if condition folds with a
+    // NULL ambient ctx; without the vt an i64/u64 const compared
+    // at the i32 default and 1730000000000000000 > 0 folded false)
+    if (!v.vt && d->kind == ND_CONST && d->u.konst.ty)
+        v.vt = d->u.konst.ty;
     CVal *p = arena_alloc(g_ar, sizeof *p, 16);
     *p = v;
     map_put(cvals, cv_key(d), p);
@@ -61,7 +69,7 @@ void ck_set_const_val(Node *d, CVal v) {
 
 // The signed reading of a width-truncated raw value (CV_INT stores
 // zero-extended width bits), and the type's width in bits.
-static i64 cv_sext(u64 v, Ty *t) {
+static i64 cv_sext(u64 v, const Ty *t) {
     switch (t ? t->kind : TY_I32) {
     case TY_I8: return (i64)(i8)(u8)v;
     case TY_I16: return (i64)(i16)(u16)v;
@@ -70,7 +78,7 @@ static i64 cv_sext(u64 v, Ty *t) {
     }
 }
 
-static bool cv_unsigned(Ty *t) {
+static bool cv_unsigned(const Ty *t) {
     switch (t ? t->kind : TY_I32) {
     case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
         return true;
@@ -79,7 +87,7 @@ static bool cv_unsigned(Ty *t) {
     }
 }
 
-static u32 cv_bits(Ty *t) {
+static u32 cv_bits(const Ty *t) {
     switch (t ? t->kind : TY_I32) {
     case TY_I8: case TY_U8: return 8;
     case TY_I16: case TY_U16: return 16;
@@ -88,7 +96,7 @@ static u32 cv_bits(Ty *t) {
     }
 }
 
-static u64 wrap_int(u64 v, Ty *t) {
+static u64 wrap_int(u64 v, const Ty *t) {
     switch (t ? t->kind : TY_I32) {
     case TY_I8: return (u64)(u8)(i8)v;
     case TY_I16: return (u64)(u16)(i16)v;
@@ -101,6 +109,25 @@ static u64 wrap_int(u64 v, Ty *t) {
     case TY_USIZE: return v & 0xFFFFFFFF;
     default: return v;
     }
+}
+
+// The effective integer context of a fold: the WIDEST of the
+// ambient ctx and the operands' annotated birth types wins (a
+// width tie prefers an operand's own type — the ambient ctx of a
+// comptime-if condition is NULL/i32). NULL when nothing is
+// annotated: the callers' cv_* helpers read that as the i32
+// literal default, which is the L4 law for bare literals.
+static const Ty *fold_eff_ty(const Ty *ctx, const Ty *a, const Ty *b) {
+    const Ty *cands[3] = { a, b, ctx };
+    const Ty *best = NULL;
+    u32 bw = 0;
+    for (usize i = 0; i < 3; i++) {
+        const Ty *t = cands[i];
+        if (!t || !ty_is_int((Ty *)t)) continue;
+        u32 w = cv_bits(t);
+        if (w > bw) { best = t; bw = w; }
+    }
+    return best;
 }
 
 // ---- the fold -----------------------------------------------------------------------------
@@ -142,7 +169,8 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
         case UN_NEG:
             if (v.kind == CV_INT) {
                 out->kind = CV_INT;
-                out->i = wrap_int(0 - v.i, ty_ctx);   // two's complement wrap
+                out->vt = fold_eff_ty(ty_ctx, v.vt, NULL);
+                out->i = wrap_int(0 - v.i, out->vt);   // two's complement wrap
                 return true;
             }
             if (v.kind == CV_FLOAT) {
@@ -161,7 +189,8 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
         case UN_BITNOT:
             if (v.kind == CV_INT) {
                 out->kind = CV_INT;
-                out->i = wrap_int(~v.i, ty_ctx);
+                out->vt = fold_eff_ty(ty_ctx, v.vt, NULL);
+                out->i = wrap_int(~v.i, out->vt);
                 return true;
             }
             return false;
@@ -222,16 +251,17 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
         }
         if (l.kind != CV_INT || r.kind != CV_INT) return false;
         u64 a = l.i, b = r.i;
-        bool uns = cv_unsigned(ty_ctx);
-        u32 bits = cv_bits(ty_ctx);
+        const Ty *eff = fold_eff_ty(ty_ctx, l.vt, r.vt);
+        bool uns = cv_unsigned(eff);
+        u32 bits = cv_bits(eff);
         u64 count_mask = bits - 1;   // shifts mask by the LEFT width
         switch (e->u.binary.op) {
-        case OP_ADD: out->i = wrap_int(a + b, ty_ctx); break;
-        case OP_SUB: out->i = wrap_int(a - b, ty_ctx); break;
-        case OP_MUL: out->i = wrap_int(a * b, ty_ctx); break;
+        case OP_ADD: out->i = wrap_int(a + b, eff); break;
+        case OP_SUB: out->i = wrap_int(a - b, eff); break;
+        case OP_MUL: out->i = wrap_int(a * b, eff); break;
         case OP_DIV:
         case OP_MOD: {
-            u64 bz = uns ? (b == 0) : (wrap_int(b, ty_ctx) == 0);
+            u64 bz = uns ? (b == 0) : (wrap_int(b, eff) == 0);
             if (bz) {
                 diag_err(e->span, "division by zero is not comptime");
                 c->ok = false;
@@ -239,33 +269,33 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
             }
             if (uns) {
                 // unsigned: plain width division, no MIN/-1 case
-                u64 wa = wrap_int(a, ty_ctx), wb = wrap_int(b, ty_ctx);
+                u64 wa = wrap_int(a, eff), wb = wrap_int(b, eff);
                 out->i = wrap_int(e->u.binary.op == OP_DIV ? wa / wb
                                                            : wa % wb,
-                                  ty_ctx);
+                                  eff);
             } else if (e->u.binary.op == OP_DIV) {
-                i64 sa = cv_sext(a, ty_ctx), sb = cv_sext(b, ty_ctx);
+                i64 sa = cv_sext(a, eff), sb = cv_sext(b, eff);
                 // MIN / -1 = MIN (spec §4)
                 u64 q = (sa == (i64)1 << 63 && sb == -1)
                         ? (u64)(i64)((u64)1 << 63) : (u64)(sa / sb);
-                out->i = wrap_int(q, ty_ctx);
+                out->i = wrap_int(q, eff);
             } else {
-                i64 sa = cv_sext(a, ty_ctx), sb = cv_sext(b, ty_ctx);
+                i64 sa = cv_sext(a, eff), sb = cv_sext(b, eff);
                 u64 r2 = (sa == (i64)((u64)1 << 63) && sb == -1)
                          ? 0 : (u64)(sa % sb);
-                out->i = wrap_int(r2, ty_ctx);
+                out->i = wrap_int(r2, eff);
             }
             break;
         }
-        case OP_SHL: out->i = wrap_int(a << (b & count_mask), ty_ctx); break;
+        case OP_SHL: out->i = wrap_int(a << (b & count_mask), eff); break;
         case OP_SHR:
             if (uns) {
-                out->i = wrap_int(wrap_int(a, ty_ctx) >> (b & count_mask),
-                                  ty_ctx);
+                out->i = wrap_int(wrap_int(a, eff) >> (b & count_mask),
+                                  eff);
             } else {
                 // arithmetic: sign-extend first, wrap back
-                i64 sa = cv_sext(a, ty_ctx);
-                out->i = wrap_int((u64)(sa >> (b & count_mask)), ty_ctx);
+                i64 sa = cv_sext(a, eff);
+                out->i = wrap_int((u64)(sa >> (b & count_mask)), eff);
             }
             break;
         case OP_BITAND: out->i = a & b; break;
@@ -283,11 +313,11 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
                         (int)uns);
             u64 wa, wb;
             if (uns) {
-                wa = wrap_int(a, ty_ctx);
-                wb = wrap_int(b, ty_ctx);
+                wa = wrap_int(a, eff);
+                wb = wrap_int(b, eff);
             } else {
-                wa = (u64)cv_sext(a, ty_ctx);
-                wb = (u64)cv_sext(b, ty_ctx);
+                wa = (u64)cv_sext(a, eff);
+                wb = (u64)cv_sext(b, eff);
             }
             out->kind = CV_BOOL;
             if (uns) {
@@ -318,6 +348,7 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
             return false;
         }
         out->kind = CV_INT;
+        out->vt = eff;   // arithmetic rides the effective width up
         return true;
     }
     case ND_AS: {
@@ -329,10 +360,11 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
             if (ty_is_float(to)) {
                 // int → float exact
                 out->kind = CV_FLOAT;
-                i64 sv = (i64)v.i;
+                i64 sv = (i64)cv_sext(v.i, v.vt);
                 out->f = to->kind == TY_F32 ? (double)(float)sv : (double)sv;
                 return true;
             }
+            out->vt = to;
             out->i = wrap_int(v.i, to);
             return true;
         }
@@ -347,6 +379,7 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
             if (isnan(v.f)) { out->i = 0; return true; }
             if (t >= 9223372036854775807.0) { out->i = UINT64_MAX; return true; }
             if (t <= -9223372036854775808.0) { out->i = (u64)(i64)INT64_MIN; return true; }
+            out->vt = to;
             out->i = wrap_int((u64)(i64)t, to);
             return true;
         }
@@ -433,14 +466,30 @@ bool ck_apply_set(Ck *c, const char *name, const char *value, Node **out) {
     } else if (ty_is_int(t)) {
         char *end = NULL;
         errno = 0;
-        long long parsed = strtoll(value, &end, 0);
+        unsigned long long parsed;
+        bool neg = false;
+        if (cv_unsigned(t)) {
+            // unsigned annotations read their full 64-bit range
+            // (strtoll clamps and refuses everything >= 2^63)
+            parsed = strtoull(value, &end, 0);
+            if (end && *end == '\0' && errno == 0
+                && memchr(value, '-', strlen(value))) {
+                diag_usage("--set %s: an unsigned integer, got '%s'",
+                           name, value);
+                return false;
+            }
+        } else {
+            long long s = strtoll(value, &end, 0);
+            neg = s < 0;
+            parsed = (unsigned long long)s;
+        }
         if (!end || *end != '\0' || errno != 0) {
             diag_usage("--set %s: an integer, got '%s'", name, value);
             return false;
         }
         // range check against the annotation
         Ty probe = *t;
-        if (!ck_int_fits(&probe, (u64)parsed, parsed < 0)) {
+        if (!ck_int_fits(&probe, (u64)parsed, neg)) {
             diag_usage("--set %s: %s out of range for '%s'", name, value,
                        ty_fmt(t));
             return false;

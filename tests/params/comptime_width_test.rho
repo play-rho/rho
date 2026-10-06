@@ -1,0 +1,88 @@
+// spec: spec §6 — comptime-if conditions fold at the OPERANDS'
+// width: an i64/u64 const comparison must not truncate to the
+// fold context's i32 default (defect 87: 1730000000000000000 > 0
+// once folded false — the low 32 bits are negative as i32); and a
+// VALUE-form if over a comptime-known condition emits its live
+// branch (defect 88: the value path re-emitted the condition and
+// the dead branch, both Sem-less after the prune)
+// exit: 0
+// out: big-yes
+// out: u64-yes
+// out: sum-yes
+// out: neg-no
+// out: val-yes
+// out: chain-49
+// out: multi-12
+// out: setneg-yes
+const BIG: i64 = 1730000000000000000;
+const M: u64 = 18446744073709551615;
+const NEG: i64 = -1730000000000000000;
+const MODE: i32 = 1;
+struct Pair {
+  x: i32,
+  y: i32,
+}
+fn mk(a: i32, b: i32) -> Pair {
+  return Pair { x: a, y: b };
+}
+fn main() -> i32 {
+  // a) the i64 compare folds at i64 width
+  if BIG > 0 {
+    printf("big-yes\n");
+  } else {
+    printf("big-no\n");
+  }
+  // b) the u64 max compares unsigned (>= 2^63 stays positive)
+  if M > 0 {
+    printf("u64-yes\n");
+  } else {
+    printf("u64-no\n");
+  }
+  // c) arithmetic rides the width too: the sum folds, not truncates
+  if BIG + 1 > 0 {
+    printf("sum-yes\n");
+  } else {
+    printf("sum-no\n");
+  }
+  // d) the negative side folds false at i64 width
+  if NEG > 0 {
+    printf("neg-yes\n");
+  } else {
+    printf("neg-no\n");
+  }
+  // e) a VALUE if over a comptime-known condition emits (only the
+  // live branch was checked; the emit must not revisit the rest)
+  let v = if MODE == 1 {
+    4
+  } else {
+    9
+  };
+  if v == 4 {
+    printf("val-yes\n");
+  } else {
+    printf("val-no\n");
+  }
+  // f) else-if chains fold through the value path
+  let w = if MODE == 2 {
+    1
+  } else if MODE == 1 {
+    49
+  } else {
+    7
+  };
+  printf("chain-{}\n", w);
+  // g) a MULTI-SLOT value (two field slots) folds the same way
+  let p = if MODE == 1 {
+    mk(1, 2)
+  } else {
+    mk(3, 4)
+  };
+  printf("multi-{}{}\n", p.x, p.y);
+  // h) full-width arithmetic rides the fold: -1.73e18 + 1.73e18+1
+  if NEG + 1730000000000000001 == 1 {
+    printf("setneg-yes\n");
+  } else {
+    printf("setneg-no\n");
+  }
+  return 0;
+}
