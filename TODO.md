@@ -1575,6 +1575,32 @@ and `intrinsics.native` (D6).
       importing package-absolute names (use ir.*) cannot host
       block cases (the as-root load fails) — its inline rows
       moved to battery_native.rho; reg_of went pub.]
+      [slice 4 landed 2026-10-07: the arm64 integer ISel —
+      isel_arm64, the amd64 twin over aapcs64: Const rides
+      MOVZ/MOVN + MOVK 16-bit slice ladders, Bin covers
+      add/sub/madd(and-xzr)/and/orr/eor + LSLV/LSRV/ASRV, Cmp is
+      SUBS XZR (fused into the BrIf, else CSET via CSINC with
+      the inverted cond), the empty-arg control flow is B/B.cond
+      patched through the builder's new note_branch/
+      finish_branches (rel26 for B, imm19<<5 for B.cond/CBNZ —
+      the patch must hand back the POST-patch view, items()
+      snapshots); the reduced file keeps caller-saved x0..x15
+      (x16/x17 the intra-call scratch, x18 the platform
+      register); spills ride [sp,#8k] behind a 16-aligned sub
+      sp with no FP/LR save (leaf fns only); params stay in
+      x0..x7. Pins: battery_native's four arm64 rows (the
+      two-param add's three exact words, the MOVZ+sub shape,
+      the fused-branch with PATCHED displacements +2/+3
+      verified byte-exact, the refusal family) + the
+      zz_native_demo =arm64isel image (11 words, hand-decoded:
+      MOVZ/MOVZ/MADD/MOVZ/ADD/MOVZ/ADD/MOV/RET/MOVZ X8,#93/
+      SVC #0 = exit 43) exec'd by native_smoke under
+      linux/arm64 (docker daemon down at landing — leg 2
+      SKIPs, the byte images pin green, the execution proof
+      rides the next docker-up run). RHO TYPING: every arm64
+      instruction word >= 0x80000000 must ride an i64 let
+      (int literals default i32 and refuse), and every
+      shift-composed operand needs its own (expr as i64).]
       [slice 2 landed 2026-10-05: the static ELF64 writer
       (backends/native/elf.rho) — one PT_LOAD carries
       ehdr+phdr+code, entry 0x400078, file offset 120;
@@ -2337,6 +2363,21 @@ on native/, so the tree was left exactly as found).
   Pins: tests/diag/const_literal_fit_test.rho + _neg_test.rho.
   selftest 2096/0, suites 180/180, superdiff 176/0/4, both
   canaries byte-stable.
+- **DEFECT 92 CLOSED (both compilers, 71c098d)** — found by the
+  fuzz's new cast leg (26/120 twin divergences): the comptime-if
+  path folded the condition FIRST and never type-checked it, so
+  a foldable ill-typed mix compiled in const context on boot
+  ((A + 3 as u32) > B as u32 — 'as' binds to the 3, a u64+u32
+  mix) while the let/param forms refused AND the self compiler
+  refused it at LOWERING ('lowering:' diagnostic) — a pure
+  boot-vs-self divergence plus an intra-boot inconsistency. Fix:
+  the fold still drives the prune but the condition checks in
+  the comptime arm on both compilers (the statement form routes
+  through the same ck_expr site on boot; self checks its expr
+  and stmt sites). Pin: tests/diag/comptime_cond_type_test.rho.
+  selftest 2096/0, suites 181/181, superdiff 178/0/4, both
+  canaries byte-stable. The fuzz now carries the cast leg
+  permanently (both operands through a second random type).
 - Verified per landing: selftest 2095/0, suites 178/178, fmt
   fixpoint on every touched file, canary byte-stable. NOTE: a
   parallel session is in flight on N1.0 slice 3 (amd64 ISel,
