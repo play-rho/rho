@@ -2089,6 +2089,66 @@ first). The additive law (plan §0) governs everything.
 
 ## Status log
 
+### 2026-10-07 (session 12 — defects 87/88/89 closed; the W.R12/R13 anchor tails land)
+
+- inherited the coverage-hardening tail UNCOMMITTED (session 11's
+  last edits): committed as 25b9a51 (checktest edge rows +
+  battery R5c3 budget split + the R3c2 in-loop reassign keep —
+  the inherited row was defined but never pushed, and a stray
+  duplicate rode the R5 family; both repaired before landing).
+- **DEFECTS 87 + 88 CLOSED (boot, 727e14e)** — found by probing
+  the fake-clock idiom. 87: a comptime-if condition folded with
+  a NULL ambient type and every width helper reads NULL as the
+  i32 default — an i64/u64 const comparison truncated to 32
+  bits (1730000000000000000 > 0 folded FALSE), a --set override
+  at 64-bit width silently took the dead branch, and --set on
+  unsigned annotations >= 2^63 was strtoll-clamped into refusals.
+  The self compiler compared at native width and was CORRECT —
+  a pure differential divergence no corpus row exposed. Fix:
+  CVal carries its annotated birth type (vt), the binary/unary/
+  as folds pick the widest of ambient + operand types
+  (signedness follows the winner), arithmetic propagates it.
+  88: a VALUE-form if over a comptime-known condition failed at
+  emit — emit_expr's ND_IF re-emitted the condition and BOTH
+  branches, walking Sem-less nodes ('emit: unresolvable name');
+  the value path now honors comptime_live like emit_stmt always
+  did (the live block emits as the value, any slot count).
+  Pins: tests/params/comptime_width_test.rho (8 rows) +
+  comptime_width_set_test.rho — both files run under BOTH
+  compilers (legs 2 + 2d), keeping the floor divergence-free
+  both ways.
+- **DEFECT 89 CLOSED (self, 180707d)** — exposed BY the d87 fix
+  (boot went right, self then went wrong on the NEGATIVE side):
+  the IR fold compared Cmp immediates wrapped at the
+  instruction's dst type — for a comparison that is the RESULT
+  type (Bool), and wrap_bits(-1, Bool) zero-extends into a
+  positive reading: `const NEG: i64 = -1; if NEG > 0` took the
+  then-arm while the checker's own const folds said false. The
+  immediates are extension-correct by invariant, so the Cmp fold
+  now compares the readings directly. d87 refinement in the same
+  landing: fold_expr's literal cases never wrote vt, so a
+  caller's UNINITIALIZED CVal leaked a stale Ty* into
+  fold_eff_ty — fuzz seed 153's (-51) >= 24 trap resurrected
+  (emtest int_width_law went red and caught it); fold_expr now
+  zeroes its out at entry.
+- **THE W.R12/R13 DEFERRED TAILS LANDED (180707d)** — the part of
+  W.R12/W.R13 that 'rode R10' fell through when R10's tail
+  closed: std.time.now() over the clock anchor (the extern lives
+  in the package, the 16-byte result assembled LE in pure safe
+  rho), from_unix_nanos for the FAKE-CLOCK IDIOM (root const +
+  comptime-if + --set; the anchor call prunes under the set, so
+  goldens hold on every runtime), std.rand.seed_from_os() over
+  random_get (the ONE explicit entropy entrance), and the self
+  runner's two host shims byte-matched to boot's interpreter
+  (ts=1/resolution=1; 0xA5 ^ (i & 0xFF)) — the deterministic
+  answers ARE the contract the interpreted floor pins against.
+  Pins: tests/std/time_now_test.rho + tests/std/rand_os_test.rho
+  (both compilers, M11 style).
+- Verified per landing: selftest 2095/0, suites 178/178, fmt
+  fixpoint on every touched file, canary byte-stable. NOTE: a
+  parallel session is in flight on N1.0 slice 3 (amd64 ISel,
+  backends/native) — left untouched.
+
 ### 2026-10-06 (session 11 — W.R5 cut 6 lands, W.R5 closes; W.R3 cut 2 lands)
 
 - inherited W.R5 cut 6 UNCOMMITTED from session 10 (the
