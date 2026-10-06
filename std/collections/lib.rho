@@ -407,3 +407,79 @@ pub fn Map.each(self, f: fn(K, V)) {
     i = i + 1;
   }
 }
+// ---- ByteBuf (0.2.2 slice G) --------------------------------------------
+//
+// the byte accumulator spec §5 promised: appends amortize O(1)
+// (doubling growth), where `s = s + piece` reallocated every
+// append; read_file's chunk loop rides it. Non-generic — the
+// constructor needs no inference.
+pub struct ByteBuf {
+  buf: []u8,
+  n: usize,
+}
+pub fn ByteBuf.new() -> ByteBuf {
+  return ByteBuf { buf: [], n: 0 };
+}
+pub fn ByteBuf.with_capacity(cap: usize) -> ByteBuf {
+  return ByteBuf { buf: make([]u8, cap, 0), n: 0 };
+}
+// room for `need` MORE bytes (the doubling law, 16 minimum)
+fn ByteBuf.ensure(mut self, need: usize) {
+  let cap = len(self.buf);
+  if self.n + need <= cap {
+    return;
+  }
+  let mut want: usize = 16;
+  if cap * 2 > want {
+    want = cap * 2;
+  }
+  while want < self.n + need {
+    want = want * 2;
+  }
+  let mut fresh = make([]u8, want, 0);
+  let mut i: usize = 0;
+  while i < self.n {
+    fresh[i] = self.buf[i];
+    i = i + 1;
+  }
+  self.buf = fresh;
+}
+pub fn ByteBuf.push(mut self, b: u8) {
+  self.ensure(1);
+  self.buf[self.n] = b;
+  self.n = self.n + 1;
+}
+pub fn ByteBuf.push_bytes(mut self, bs: []u8) {
+  let m = len(bs);
+  self.ensure(m);
+  let mut i: usize = 0;
+  while i < m {
+    self.buf[self.n + i] = bs[i];
+    i = i + 1;
+  }
+  self.n = self.n + m;
+}
+pub fn ByteBuf.push_str(mut self, s: string) {
+  let m = len(s);
+  self.ensure(m);
+  let mut i: usize = 0;
+  while i < m {
+    self.buf[self.n + i] = s[i];
+    i = i + 1;
+  }
+  self.n = self.n + m;
+}
+pub fn ByteBuf.len(self) -> usize {
+  return self.n;
+}
+pub fn ByteBuf.items(self) -> []u8 {
+  return self.buf[0..self.n];
+}
+pub fn ByteBuf.clear(mut self) {
+  self.n = 0;
+  self.buf = [];
+}
+pub fn ByteBuf.to_string(self) -> string {
+  let its = self.items();
+  return str_from_bytes(its, len(its) as i32);
+}

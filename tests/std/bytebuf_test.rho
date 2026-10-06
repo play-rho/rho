@@ -1,0 +1,41 @@
+// spec: spec §5 (0.2.2 slice G) — the byte accumulator: appends
+// amortize through doubling growth (the make-fill copy law),
+// push_str/push_bytes/push compose, to_string/items/len/clear
+// read back; a 3000-byte build crosses several growth doublings
+// exit: 0
+// out: build 3000 ab12
+// out: cap ok
+// out: clr 0
+// out: round hello world
+use std.collections.ByteBuf;
+fn main() -> i32 {
+  let mut b = ByteBuf.new();
+  let mut i: usize = 0;
+  while i < 1000 {
+    b.push_str("abc");
+    i = i + 1;
+  }
+  if b.len() == 3000 {
+    printf("build {}", b.len());
+  } else {
+    printf("build BAD");
+  }
+  let tail = b.items();
+  if tail[2997] == 97 && tail[2998] == 98 && tail[2999] == 99 {
+    printf(" ab12\n");
+  } else {
+    printf(" BAD\n");
+  }
+  let pre = ByteBuf.with_capacity(64);
+  if pre.len() == 0 {
+    printf("cap ok\n");
+  }
+  let mut c = ByteBuf.new();
+  c.push_bytes([104, 101, 108, 108, 111]);
+  c.push(32);
+  c.push_str("world");
+  printf("round {}\n", c.to_string());
+  c.clear();
+  printf("clr {}\n", c.len());
+  return 0;
+}
