@@ -3040,6 +3040,232 @@ fn wr5_pat_poisons(pat: Option[Node], p: Wr5Pair, mut written: Vec[string]) {
   }
 }
 
+// ---- W.R5 cut 5: the if-guard form --------------------------------------------------
+//
+// `if i < len(t) [as <signed>] { t[i] }` proves what the while
+// form proves, one-shot: the guard re-proves the RANGE at every
+// execution, so only the SIGN of i at the if needs a source. The
+// usize call form needs none (the same-type law pins i to usize
+// — non-negative by type) and proves at every block's own
+// top-level ifs; the signed (cast) form rides a validated sign
+// induction of an ENCLOSING while on the same name — and the
+// sign source GENERALIZES: entering a strict `<` body pins the
+// lhs <= MAX-1 whatever the rhs evaluates to (a signed strict
+// less-than always does), so ANY lhs-signed guard (the method
+// form included) validates the same anchor/region/body
+// discipline and feeds the nested if-guards. The comparison's
+// domain is the anchor's type: the same-type law pins the
+// guard's operands together and the region scan refused every
+// shadow between the anchor and the while (an un-annotated
+// literal-init let is i32).
+
+// mark one if's proved accesses; ivar "" = no sign source — only
+// the usize call form proves without one
+fn wr5_mark_one_if(mut e: Node, ivar: string) {
+  if e.kind as i32 != NodeKind.If as i32 {
+    return;
+  }
+  match e.cond {
+    Option.Some(cd) => {
+      // the first conjunct of an && chain is the guard
+      // (short-circuit: everything after it evaluates only when
+      // it held)
+      let mut first = cd;
+      let mut has_rest = false;
+      if cd.kind as i32 == NodeKind.Binary as i32 && cd.op == "&&" {
+        match cd.lhs {
+          Option.Some(l) => {
+            first = l;
+            has_rest = true;
+          },
+          Option.None => {},
+        }
+      }
+      match wr5_pair_of(first) {
+        Option.Some(gp) => {
+          if !gp.signed || (ivar != "" && gp.ivar == ivar) {
+            let mut written = Vec[string] { buf: [], n: 0 };
+            if has_rest {
+              match cd.rhs {
+                Option.Some(r) => {
+                  wr5_mark_expr(mut r, gp, mut written);
+                },
+                Option.None => {},
+              }
+            }
+            match e.then_blk {
+              Option.Some(tb) => {
+                wr5_mark_stmts(mut tb, gp, mut written);
+              },
+              Option.None => {},
+            }
+          }
+        },
+        Option.None => {},
+      }
+      // else-if chains carry their own guard tests
+      match e.else_blk {
+        Option.Some(eb) => {
+          if eb.kind as i32 == NodeKind.If as i32 {
+            wr5_mark_one_if(mut eb, ivar);
+          } else {
+            wr5_if_guards_expr(mut eb, ivar);
+          }
+        },
+        Option.None => {},
+      }
+    },
+    Option.None => {},
+  }
+}
+
+// the body-wide hunt for if-guards on the validated ivar
+fn wr5_if_guards_expr(mut e: Node, ivar: string) {
+  let k = e.kind as i32;
+  if k == NodeKind.If as i32 {
+    wr5_mark_one_if(mut e, ivar);
+    return;
+  }
+  if k == NodeKind.Match as i32 {
+    match e.scrutinee {
+      Option.Some(sc) => {
+        wr5_if_guards_expr(mut sc, ivar);
+      },
+      Option.None => {},
+    }
+    let mut i = 0;
+    while i < e.arms.len() {
+      let a = e.arms.get(i).get();
+      match a.guard {
+        Option.Some(g) => {
+          wr5_if_guards_expr(mut g, ivar);
+        },
+        Option.None => {},
+      }
+      match a.body {
+        Option.Some(bd) => {
+          if bd.kind as i32 == NodeKind.Block as i32 {
+            wr5_if_guards_stmt(mut bd, ivar);
+          } else {
+            if bd.kind as i32 == NodeKind.If as i32 {
+              wr5_mark_one_if(mut bd, ivar);
+            } else {
+              wr5_if_guards_expr(mut bd, ivar);
+            }
+          }
+        },
+        Option.None => {},
+      }
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Block as i32 {
+    wr5_if_guards_stmt(mut e, ivar);
+    return;
+  }
+}
+
+fn wr5_if_guards_stmt(mut st: Node, ivar: string) {
+  let k = st.kind as i32;
+  if k == NodeKind.Block as i32 {
+    let mut i = 0;
+    while i < st.stmts.len() {
+      wr5_if_guards_stmt(mut st.stmts.get(i).get(), ivar);
+      i = i + 1;
+    }
+    match st.tail {
+      Option.Some(t) => {
+        wr5_if_guards_expr(mut t, ivar);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.If as i32 || k == NodeKind.Match as i32 {
+    wr5_if_guards_expr(mut st, ivar);
+    return;
+  }
+  if k == NodeKind.While as i32 {
+    // no write to ivar can live inside a nested loop (the
+    // validated discipline refused it) — if-guards on ivar
+    // still prove there
+    match st.cond {
+      Option.Some(cd) => {
+        wr5_if_guards_expr(mut cd, ivar);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_if_guards_stmt(mut bd, ivar);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Loop as i32 || k == NodeKind.For as i32 {
+    if k == NodeKind.For as i32 {
+      match st.init {
+        Option.Some(iv) => {
+          wr5_if_guards_expr(mut iv, ivar);
+        },
+        Option.None => {},
+      }
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_if_guards_stmt(mut bd, ivar);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Let as i32 {
+    match st.init {
+      Option.Some(iv) => {
+        wr5_if_guards_expr(mut iv, ivar);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Assign as i32 {
+    match st.rhs {
+      Option.Some(r) => {
+        wr5_if_guards_expr(mut r, ivar);
+      },
+      Option.None => {},
+    }
+    match st.lhs {
+      Option.Some(l) => {
+        wr5_if_guards_expr(mut l, ivar);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_if_guards_expr(mut x, ivar);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Unsafe as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_if_guards_stmt(mut x, ivar);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  // defer runs at scope exits — not hunted
+}
+
 fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
   let k = e.kind as i32;
   if k == NodeKind.Index as i32 {
@@ -3687,6 +3913,14 @@ fn wr5_signed_block_pass(mut b: Node) {
   while w < b.stmts.len() {
     let mut st = b.stmts.get(w).get();
     if st.kind as i32 != NodeKind.While as i32 {
+      // W.R5 cut 5, the direct form: a top-level if whose first
+      // conjunct is the usize len call form proves without any
+      // induction — the same-type law makes i's type the sign
+      // proof (the signed cast form proves only under a
+      // validated induction, never here)
+      if st.kind as i32 == NodeKind.If as i32 {
+        wr5_mark_one_if(mut st, "");
+      }
       w = w + 1;
       continue;
     }
@@ -3740,6 +3974,9 @@ fn wr5_signed_block_pass(mut b: Node) {
                   match st.body {
                     Option.Some(bd) => {
                       wr5_mark_stmts(mut bd, gp, mut written);
+                      // cut 5: the induction proves every nested
+                      // if-guard on the tracked ivar too
+                      wr5_if_guards_stmt(mut bd, gp.ivar);
                     },
                     Option.None => {},
                   }
@@ -3751,6 +3988,88 @@ fn wr5_signed_block_pass(mut b: Node) {
         }
       },
       Option.None => {},
+    }
+    // W.R5 cut 5: the generalized sign source — a strict `<`
+    // whose LHS is a single-segment path of the anchor's signed
+    // type (the method form included; entering the body pins the
+    // lhs <= MAX-1 whatever the rhs evaluates to). Same anchor/
+    // region/body discipline; the induction feeds the nested
+    // if-guards and proves no range by itself.
+    if !handled {
+      match st.cond {
+        Option.Some(cd) => {
+          if cd.kind as i32 == NodeKind.Binary as i32 && cd.op == "<" {
+            match cd.lhs {
+              Option.Some(li) => {
+                if li.kind as i32 == NodeKind.Path as i32 && li.segs.len() == 1 {
+                  let iv = li.segs.get(0).get();
+                  // the anchor: the nearest preceding let of iv
+                  let mut a = -1;
+                  let mut k = w - 1;
+                  while k >= 0 {
+                    let p = b.stmts.get(k).get();
+                    if p.kind as i32 == NodeKind.Let as i32 && p.name == iv {
+                      a = k;
+                      break;
+                    }
+                    k = k - 1;
+                  }
+                  let mut anchored = false;
+                  if a >= 0 {
+                    let ast = b.stmts.get(a).get();
+                    match ast.init {
+                      Option.Some(iv0) => {
+                        // the comparison's domain is the anchor's
+                        // type: the same-type law pins the guard's
+                        // operands together and the region scan
+                        // refuses shadows (an un-annotated literal
+                        // let is i32)
+                        let mut ty_ok = true;
+                        match ast.ty_ann {
+                          Option.Some(t) => {
+                            ty_ok = is_signed_int_ty(t);
+                          },
+                          Option.None => {},
+                        }
+                        anchored = ty_ok && wr5_nonneg_int_lit(iv0);
+                      },
+                      Option.None => {},
+                    }
+                  }
+                  if anchored {
+                    let mut bad = Vec[bool] { buf: [], n: 0 };
+                    bad.push(false);
+                    let mut budget = Vec[u32] { buf: [], n: 0 };
+                    budget.push(0);
+                    let mut pk = a + 1;
+                    while pk < w {
+                      wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), iv, 0, false, mut bad, mut budget);
+                      pk = pk + 1;
+                    }
+                    match st.body {
+                      Option.Some(bd) => {
+                        wr5_sign_scan_stmt(mut bd, iv, 1, false, mut bad, mut budget);
+                      },
+                      Option.None => {},
+                    }
+                    if !bad.get(0).get() {
+                      handled = true;
+                      match st.body {
+                        Option.Some(bd) => {
+                          wr5_if_guards_stmt(mut bd, iv);
+                        },
+                        Option.None => {},
+                      }
+                    }
+                  }
+                }
+              },
+              Option.None => {},
+            }
+          }
+        },
+        Option.None => {},
+      }
     }
     // W.R5 cut 4: the snapshot form — `let n = len(s); ...
     // while i < n` proves exactly what the call form proves when

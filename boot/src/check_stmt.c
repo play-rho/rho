@@ -1645,6 +1645,29 @@ static bool pat_binds_name(Node *pat, Sym n) {
     }
 }
 
+// W.R5 cut 5: a strict signed `<` whose LHS is a single-segment
+// path — `i < <anything of i's signed type>`. Whatever the rhs
+// evaluates to, entering the guarded region pins i <= MAX-1
+// (i < v <= MAX in signed arithmetic), so the cut-3 write
+// discipline (`one +1 per iteration') stays wrap-free for ANY
+// rhs shape — the method form `i < v.len()` included. This is
+// the SIGN source for the nested if-guards; it proves no RANGE
+// by itself.
+static bool guard_lhs_signed(Node *cond, Sym *ivar) {
+    if (!cond || cond->kind != ND_BINARY || cond->u.binary.op != OP_LT)
+        return false;
+    Node *li = cond->u.binary.l;
+    if (!li || li->kind != ND_PATH || ALEN(li->u.path.segs) != 1)
+        return false;
+    Sem *s = sem_of(li);
+    if (!s || !s->ty) return false;
+    TyKind k = s->ty->kind;
+    if (k != TY_I8 && k != TY_I16 && k != TY_I32 && k != TY_I64)
+        return false;
+    *ivar = li->u.path.segs[0];
+    return true;
+}
+
 static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
                                usize np, Sym **written);
 
@@ -1839,6 +1862,146 @@ static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
     }
     // a non-block statement routed here (arm bodies, else blocks)
     mark_guarded_expr(b, pairs, np, written);
+}
+
+// ---- W.R5 cut 5: the if-guard form --------------------------------------------------
+//
+// `if i < len(t) [as <signed>] { t[i] }` proves exactly what the
+// while form proves, one-shot: the guard re-proves the RANGE at
+// every execution, so only the SIGN of i at the if needs a
+// source. Two sources:
+//   - the usize call form needs none (the same-type law pins i
+//     to usize — non-negative by type); the if is proved at any
+//     block's own pass;
+//   - the signed (cast) form rides a validated sign induction
+//     of an ENCLOSING while on the same name — the generalized
+//     lhs-signed guard (any rhs shape) plus the cut-3 anchor/
+//     region/body discipline gives i >= 0 at every point of the
+//     body, so every nested if-guard on that ivar proves. The
+//     corpus shape is exactly this: `let mut i = 0; while i <
+//     v.len() { if i < len(ps) as i32 { ps[i] } i = i + 1; }`.
+// An && chain admits the len guard as its FIRST conjunct — the
+// later conjuncts and the then-branch both evaluate only when it
+// held. The then-branch marking rides the shared order-rule walk
+// (pattern binds poison — defect 86's law). Else branches prove
+// nothing; else-if chains test their own guards. Closures are
+// never descended (their captured copies are frozen non-negative
+// but their bodies run elsewhere).
+
+// the first conjunct of an && chain (short-circuit: everything
+// after it evaluates only when it held), or the whole condition
+static Node *if_first_conjunct(Node *cond, Node **rest_out) {
+    *rest_out = NULL;
+    if (cond && cond->kind == ND_BINARY && cond->u.binary.op == OP_AND) {
+        *rest_out = cond->u.binary.r;
+        return cond->u.binary.l;
+    }
+    return cond;
+}
+
+static void wr5_mark_if_guards_expr(Node *e, Sym ivar);
+
+// mark one if's proved accesses; ivar.id 0 = no sign source —
+// only the usize call form proves without one
+static void wr5_mark_one_if(Node *e, Sym ivar) {
+    if (!e || e->kind != ND_IF || !e->u.if_.cond) return;
+    Node *rest = NULL;
+    Node *first = if_first_conjunct(e->u.if_.cond, &rest);
+    GuardPair gp;
+    if (guard_pair_of(first, &gp)
+        && (!gp.signed_form || (ivar.id && sym_eq(gp.ivar, ivar)))) {
+        // the pair to mark with: the usize form's own ivar (the
+        // type IS the proof); the signed form must name the
+        // validated induction's ivar
+        Sym *written = NULL;
+        if (rest) mark_guarded_expr(rest, &gp, 1, &written);
+        if (e->u.if_.then_blk)
+            mark_guarded_stmts(e->u.if_.then_blk, &gp, 1, &written);
+    }
+    // else-if chains carry their own guard tests
+    if (e->u.if_.else_blk) {
+        if (e->u.if_.else_blk->kind == ND_IF)
+            wr5_mark_one_if(e->u.if_.else_blk, ivar);
+        else
+            wr5_mark_if_guards_expr(e->u.if_.else_blk, ivar);
+    }
+}
+
+// the body-wide hunt for if-guards on the validated ivar
+static void wr5_mark_if_guards_stmt(Node *st, Sym ivar);
+
+static void wr5_mark_if_guards_expr(Node *e, Sym ivar) {
+    if (!e) return;
+    switch (e->kind) {
+    case ND_IF:
+        wr5_mark_one_if(e, ivar);
+        return;
+    case ND_MATCH:
+        wr5_mark_if_guards_expr(e->u.match_.scrutinee, ivar);
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *a = e->u.match_.arms[i];
+            wr5_mark_if_guards_expr(a->u.arm.guard, ivar);
+            if (a->u.arm.body) {
+                if (a->u.arm.body->kind == ND_BLOCK)
+                    wr5_mark_if_guards_stmt(a->u.arm.body, ivar);
+                else if (a->u.arm.body->kind == ND_IF)
+                    wr5_mark_one_if(a->u.arm.body, ivar);
+                else
+                    wr5_mark_if_guards_expr(a->u.arm.body, ivar);
+            }
+        }
+        return;
+    case ND_BLOCK:
+        wr5_mark_if_guards_stmt(e, ivar);
+        return;
+    default:
+        return;   // leaves and closures — nothing to hunt
+    }
+}
+
+static void wr5_mark_if_guards_stmt(Node *st, Sym ivar) {
+    if (!st) return;
+    switch (st->kind) {
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
+            wr5_mark_if_guards_stmt(st->u.block.stmts[i], ivar);
+        if (st->u.block.tail)
+            wr5_mark_if_guards_expr(st->u.block.tail, ivar);
+        return;
+    case ND_IF:
+    case ND_MATCH:
+        wr5_mark_if_guards_expr(st, ivar);
+        return;
+    case ND_WHILE:
+        // no write to ivar can live inside a nested loop (the
+        // validated discipline refused it) — if-guards on ivar
+        // still prove there
+        wr5_mark_if_guards_expr(st->u.loop_.cond, ivar);
+        wr5_mark_if_guards_stmt(st->u.loop_.body, ivar);
+        return;
+    case ND_LOOP:
+    case ND_FOR:
+        wr5_mark_if_guards_stmt(st->u.loop_.body, ivar);
+        if (st->kind == ND_FOR && st->u.for_.iter)
+            wr5_mark_if_guards_expr(st->u.for_.iter, ivar);
+        return;
+    case ND_LET:
+        wr5_mark_if_guards_expr(st->u.let_.init, ivar);
+        return;
+    case ND_ASSIGN:
+        wr5_mark_if_guards_expr(st->u.assign.rhs, ivar);
+        wr5_mark_if_guards_expr(st->u.assign.lhs, ivar);
+        return;
+    case ND_EXPR_STMT:
+    case ND_RETURN:
+        wr5_mark_if_guards_expr(st->u.expr1, ivar);
+        return;
+    case ND_UNSAFE:
+        wr5_mark_if_guards_stmt(st->u.expr1, ivar);
+        return;
+    default:
+        return;   // defer runs at scope exits — not hunted
+    }
 }
 
 // ---- W.R5 cut 3: the signed idiom's sign proof --------------------------------------
@@ -2161,62 +2324,92 @@ static void snap_scan_stmt(Node *st, Sym base, Sym snap, bool *bad) {
 // W.R5 cut 3: the signed idiom (the sign induction). W.R5 cut 4:
 // the snapshot form (`let n = len(s); ... while i < n` proves
 // exactly what the call form proves when nothing between the
-// snapshot and the while rebinds the measured binding).
+// snapshot and the while rebinds the measured binding). W.R5
+// cut 5: the if-guard form — the sign source generalizes to ANY
+// lhs-signed strict `<` while guard (the method form included:
+// entering the body pins i <= MAX-1 regardless of the rhs), and
+// the validated induction then proves every nested `if i <
+// len(t) as <signed>` on that ivar; the usize call form needs
+// no induction at all (the type is the proof) and proves at
+// every block's own top-level ifs.
 static void wr5_signed_block_pass(Node *b) {
     if (!b || b->kind != ND_BLOCK) return;
     usize n = ALEN(b->u.block.stmts);
     for (usize w = 0; w < n; w++) {
         Node *st = b->u.block.stmts[w];
-        if (!st || st->kind != ND_WHILE) continue;
-        GuardPair gp;
-        if (guard_pair_of(st->u.loop_.cond, &gp) && gp.signed_form) {
-            // the anchor: the nearest preceding let of i in this block
-            ssize_t a = -1;
+        if (st && st->kind == ND_WHILE) {
+            GuardPair gp;
+            Sym iv;
+            bool len_signed = st->u.loop_.cond
+                && guard_pair_of(st->u.loop_.cond, &gp) && gp.signed_form;
+            bool lhs_signed = !len_signed
+                && guard_lhs_signed(st->u.loop_.cond, &iv);
+            if (len_signed || lhs_signed) {
+                // the anchor: the nearest preceding let of the
+                // tracked ivar in this block
+                Sym ivar = len_signed ? gp.ivar : iv;
+                ssize_t a = -1;
+                for (ssize_t k = (ssize_t)w - 1; k >= 0; k--) {
+                    Node *p = b->u.block.stmts[k];
+                    if (p && p->kind == ND_LET
+                        && sym_eq(p->u.let_.name, ivar)) {
+                        a = k;
+                        break;
+                    }
+                }
+                if (a < 0 || !nonneg_int_lit(b->u.block.stmts[a]->u.let_.init))
+                    continue;
+                bool bad = false;
+                u32 budget = 0;
+                for (usize k = a + 1; k < w; k++)
+                    sign_scan_stmt(b->u.block.stmts[k], ivar, WR5_PRE, false,
+                                   &bad, &budget);
+                if (st->u.loop_.body)
+                    sign_scan_stmt(st->u.loop_.body, ivar, WR5_BODY, false,
+                                   &bad, &budget);
+                if (bad) continue;
+                if (len_signed && st->u.loop_.body) {
+                    // cut 3: the guard's own len form proves the
+                    // body's accesses of s[i]
+                    Sym *written = NULL;
+                    mark_guarded_stmts(st->u.loop_.body, &gp, 1, &written);
+                }
+                // cut 5: the induction proves every nested if-guard
+                // on the tracked ivar (i >= 0 at every body point)
+                wr5_mark_if_guards_stmt(st->u.loop_.body, ivar);
+                continue;
+            }
+            // the snapshot form: resolve n to its let
+            GuardPair sp;
+            if (!snapshot_pair_of(st->u.loop_.cond, &sp)) continue;
+            ssize_t ln = -1;
             for (ssize_t k = (ssize_t)w - 1; k >= 0; k--) {
                 Node *p = b->u.block.stmts[k];
                 if (p && p->kind == ND_LET
-                    && sym_eq(p->u.let_.name, gp.ivar)) {
-                    a = k;
+                    && sym_eq(p->u.let_.name, sp.snap)) {
+                    ln = k;
                     break;
                 }
             }
-            if (a < 0 || !nonneg_int_lit(b->u.block.stmts[a]->u.let_.init))
+            if (ln < 0 || b->u.block.stmts[ln]->u.let_.is_mut) continue;
+            if (!st->u.loop_.body) continue;
+            if (!len_call_base(b->u.block.stmts[ln]->u.let_.init, &sp.base))
                 continue;
             bool bad = false;
-            u32 budget = 0;
-            for (usize k = a + 1; k < w; k++)
-                sign_scan_stmt(b->u.block.stmts[k], gp.ivar, WR5_PRE, false,
-                               &bad, &budget);
-            if (st->u.loop_.body)
-                sign_scan_stmt(st->u.loop_.body, gp.ivar, WR5_BODY, false,
-                               &bad, &budget);
+            for (usize k = ln + 1; k < w; k++)
+                snap_scan_stmt(b->u.block.stmts[k], sp.base, sp.snap, &bad);
             if (bad) continue;
             Sym *written = NULL;
-            mark_guarded_stmts(st->u.loop_.body, &gp, 1, &written);
+            mark_guarded_stmts(st->u.loop_.body, &sp, 1, &written);
             continue;
         }
-        // the snapshot form: resolve n to its let
-        GuardPair sp;
-        if (!snapshot_pair_of(st->u.loop_.cond, &sp)) continue;
-        ssize_t ln = -1;
-        for (ssize_t k = (ssize_t)w - 1; k >= 0; k--) {
-            Node *p = b->u.block.stmts[k];
-            if (p && p->kind == ND_LET
-                && sym_eq(p->u.let_.name, sp.snap)) {
-                ln = k;
-                break;
-            }
-        }
-        if (ln < 0 || b->u.block.stmts[ln]->u.let_.is_mut) continue;
-        if (!st->u.loop_.body) continue;
-        if (!len_call_base(b->u.block.stmts[ln]->u.let_.init, &sp.base))
-            continue;
-        bool bad = false;
-        for (usize k = ln + 1; k < w; k++)
-            snap_scan_stmt(b->u.block.stmts[k], sp.base, sp.snap, &bad);
-        if (bad) continue;
-        Sym *written = NULL;
-        mark_guarded_stmts(st->u.loop_.body, &sp, 1, &written);
+        // cut 5, the direct form: a top-level if whose first
+        // conjunct is the usize len call form proves without any
+        // induction — the same-type law makes i's type the sign
+        // proof (the signed cast form proves only under a
+        // validated induction, never here)
+        if (st && st->kind == ND_IF)
+            wr5_mark_one_if(st, SYM_NONE);
     }
 }
 

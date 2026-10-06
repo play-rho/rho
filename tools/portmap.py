@@ -170,6 +170,10 @@ MARKS = {
                                               ""),
     ("check", "pattern_shadow_keeps_check"): ('facade:"defect 86: a pattern binding of a tracked name never forges a proof"',
                                               "the drop/keep matrix + the trap/run behavior; mirrored row in the same battery file"),
+    ("check", "if_guard_check_free"): ('facade:"W.R5 cut 5: an if len-guard proves its branch, the sign rides the enclosing while"',
+                                       "the drop/keep matrix + the run behavior; mirrored row in the same battery file"),
+    ("check", "if_guard_fuzz"): ("skip: boot-internal twin differential at the CLI level (if i < len(p) as i32 vs if i < len(p) as i32 + 0 through rho run); the self side rides the battery cut-5 row",
+                                 ""),
     ("check", "cmp_steps_on_demand"): ("skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff",
                                        ""),
 }

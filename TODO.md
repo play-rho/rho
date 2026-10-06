@@ -1910,9 +1910,44 @@ first). The additive law (plan §0) governs everything.
       len(s)` vs `let n = len(s) + 0` — the binop init defeats
       the matcher); the self battery's cut-4 row (8 probes + a
       self_run behavior check). Corpus impact: the 33 snapshot
-      sites drop their checks. Selftest 1975/0. REMAINING for
+      sites drop their checks. Selftest 1975/0. CUT 5 LANDED
+      2026-10-06 (both compilers, the if-guard form): `if i <
+      len(t) [as <signed>]` proves t[i] in the condition's
+      REMAINING conjuncts and the then-branch. The usize call
+      form needs no induction (the same-type law makes the type
+      the sign proof) and proves at every block's own top-level
+      ifs; the signed cast form rides a validated sign induction
+      of an enclosing while on the same name — and the sign
+      source GENERALIZED: entering ANY strict `<` body pins a
+      signed lhs <= MAX-1 whatever the rhs evaluates to (a
+      signed strict less-than always does), so the method form
+      `while i < v.len()` validates the same anchor/region/body
+      discipline (the corpus shape: `let mut i = 0; while i <
+      v.len() { if i < len(ps) as i32 { ps[i] } i = i + 1; }`).
+      An && chain admits the len guard as its FIRST conjunct
+      (short-circuit proves the rest); else branches prove
+      nothing (else-if chains test their own guards); the
+      then-branch marking rides the shared order-rule walk with
+      defect 86's pattern-poison law. The mirror reads the
+      comparison's domain off the anchor let (ty_ann, else the
+      literal's i32 default) — the same-type law pins the
+      guard's operands together and the region scan refuses
+      every shadow between. Pins: checktest if_guard_check_free
+      (4 free rows: corpus shape, conjunct, usize direct,
+      else-if chain; 8 keep rows: no anchor, region write, +2
+      step, write-first in the branch, base rebind, second
+      conjunct, nested-loop write, else-branch access) +
+      if_guard_fuzz (120 twins: `if i < len(p) as i32` vs `... +
+      0`, p often SHORTER than s so the guard genuinely guards);
+      the self battery's two cut-5 rows (the frees + run check;
+      the keep family — split after the one-row budget trap: 14
+      in-process builds exhausted a single block's interpreter
+      budget). Corpus impact: the 7 if-guard sites (tyutil ×3,
+      check/lib ×3, ir/lower ×1) drop their checks; the
+      self-hosted module shrank 70 bytes. Selftest 2015/0,
+      battery 201/201. REMAINING for
       M3: const-width windows (literal-backed bases, constant
-      indices) and if-guard forms (7 sites) — the
+      indices) — the
       checker-proof surface grows in later cuts, unproven
       accesses always keep the check.
 
@@ -1962,6 +1997,18 @@ first). The additive law (plan §0) governs everything.
   checktest harness's own sh() → /bin/sh grep is unaffected).
 - inherited W.R5 cut 4 UNCOMMITTED from session 9 (verified
   green, committed as 987ebb3 at the session's open).
+- **W.R5 CUT 5 LANDED same session** (the if-guard form, both
+  compilers, 7 corpus sites): the sign source generalized to
+  ANY lhs-signed strict-`<` while guard — entering the body
+  pins a signed lhs <= MAX-1 whatever the rhs evaluates to
+  (the method form now validates the same anchor/region/body
+  discipline as the len form). DISCIPLINE NOTE: the battery
+  row arrived as ONE block and exhausted the harness's
+  per-block interpreter budget (14 in-process builds) — split
+  frees/keeps into two rows; the budget is per row by design
+  (boot's fork-per-case law). The probe matrix ran FIRST on
+  both compilers before any pin was written (10 probes each,
+  identical verdicts).
 
 ### 2026-10-06 (session 9 — W.R3 cut 1 lands)
 
