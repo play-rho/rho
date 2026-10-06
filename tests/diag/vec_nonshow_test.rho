@@ -1,0 +1,14 @@
+// spec: type-system §16 — a Vec over a non-Show element never
+// prints: boot refuses at the use, self at the minted clone's
+// re-check (both name the element) — the generic Show impl
+// (defect 97) carries its element law both ways
+// expect: is not printable
+use std.collections.Vec;
+struct P {
+  x: i32,
+}
+fn main() -> i32 {
+  let v = Vec[P] { buf: [], n: 0 };
+  printf("{}\n", v);
+  return 0;
+}

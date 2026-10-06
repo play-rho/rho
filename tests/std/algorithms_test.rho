@@ -6,6 +6,7 @@
 // over raw []u8 sequences (strings themselves are unordered —
 // ==/!= only, so comparators ride structs and ints)
 // exit: 0
+// out: eb none
 // out: sorted 1 2 2 3 5
 // out: stable a b1 b2
 // out: bs 0 2 none 4
@@ -27,6 +28,16 @@ fn lt_kv(a: KV, b: KV) -> bool {
 fn main() -> i32 {
   let mut xs = [3, 1, 2, 5, 2];
   sort(mut xs, lt_i32);
+  let mut esort: []i32 = [];
+  sort(mut esort, lt_i32);
+  match binary_search(esort, 1, lt_i32) {
+    Option.Some(_) => {
+      printf("eb some\n");
+    },
+    Option.None => {
+      printf("eb none\n");
+    },
+  }
   printf("sorted {} {} {} {} {}\n", xs[0], xs[1], xs[2], xs[3], xs[4]);
   let mut rows = [KV { key: 2, tag: "b1" }, KV { key: 1, tag: "a" }, KV { key: 2, tag: "b2" }];
   sort(mut rows, lt_kv);
