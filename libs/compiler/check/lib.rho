@@ -3905,6 +3905,480 @@ fn wr5_sign_scan_stmts(mut b: Node, ivar: string, mode: i32, in_nested_loop: boo
 // runs after the block's statements are checked (the flags it
 // sets live until emission); only the block's OWN top-level
 // whiles — deeper blocks run their own pass at their own check
+
+// ---- W.R5 cut 6: the const-width window ---------------------------------
+//
+// A binding whose slice/string value has a CHECKER-KNOWN length
+// — make(T, N-literal, fill), a slice literal, a string literal
+// — proves every CONSTANT-index access x[C] with C < N while the
+// name points at that value: slices and strings are fixed-length
+// values, only a let/assign/pattern-bind rebinds the name
+// (defect 86's law), and the index literal is non-negative by
+// construction. One forward sweep per block.
+
+struct CwPair {
+  base: string,
+  width: i64,
+}
+
+fn wr5_const_width_of(init: Node) -> i64 {
+  if init.kind as i32 == NodeKind.Make as i32 {
+    match init.count {
+      Option.Some(c) => {
+        if c.kind as i32 == NodeKind.Int as i32 {
+          return c.ival as i64;
+        }
+      },
+      Option.None => {},
+    }
+    return 0;
+  }
+  if init.kind as i32 == NodeKind.SliceLit as i32 {
+    // the parser parks slice-literal elements in pats
+    return init.pats.len() as i64;
+  }
+  if init.kind as i32 == NodeKind.Str as i32 {
+    return len(init.sval) as i64;
+  }
+  return 0;
+}
+
+fn wr5_cw_written_has(mut written: Vec[string], n: string) -> bool {
+  let mut i = 0;
+  while i < written.len() {
+    if written.get(i).get() == n {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+
+fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
+  let k = e.kind as i32;
+  if k == NodeKind.Index as i32 {
+    match e.idx {
+      Option.Some(ix) => {
+        if ix.kind as i32 == NodeKind.Int as i32 {
+          match e.lhs {
+            Option.Some(rv) => {
+              if rv.kind as i32 == NodeKind.Path as i32 && rv.segs.len() == 1 {
+                let mut p = 0;
+                while p < pairs.len() {
+                  let pr = pairs.get(p).get();
+                  if rv.segs.get(0).get() == pr.base && pr.width > 0 && ix.ival as i64 < pr.width {
+                    if !wr5_cw_written_has(mut written, pr.base) {
+                      // the constant window proves this access
+                      e.no_bcheck = true;
+                    }
+                    p = pairs.len();
+                  }
+                  p = p + 1;
+                }
+              }
+            },
+            Option.None => {},
+          }
+        }
+      },
+      Option.None => {},
+    }
+    match e.lhs {
+      Option.Some(rv) => {
+        wr5_cw_mark_expr(mut rv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.idx {
+      Option.Some(ix) => {
+        wr5_cw_mark_expr(mut ix, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Binary as i32 {
+    match e.lhs {
+      Option.Some(l) => {
+        wr5_cw_mark_expr(mut l, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.rhs {
+      Option.Some(r) => {
+        wr5_cw_mark_expr(mut r, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Unary as i32 {
+    match e.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_expr(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Call as i32 {
+    let mut i = 0;
+    while i < e.args.len() {
+      wr5_cw_mark_expr(mut e.args.get(i).get(), pairs, mut written);
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Method as i32 || k == NodeKind.Field as i32 {
+    match e.lhs {
+      Option.Some(rv) => {
+        wr5_cw_mark_expr(mut rv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    let mut i = 0;
+    while i < e.args.len() {
+      wr5_cw_mark_expr(mut e.args.get(i).get(), pairs, mut written);
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Slice as i32 {
+    match e.lhs {
+      Option.Some(rv) => {
+        wr5_cw_mark_expr(mut rv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.lo {
+      Option.Some(lo) => {
+        wr5_cw_mark_expr(mut lo, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.hi {
+      Option.Some(hi) => {
+        wr5_cw_mark_expr(mut hi, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.StructLit as i32 || k == NodeKind.SliceLit as i32 {
+    let mut i = 0;
+    while i < e.fvals.len() {
+      wr5_cw_mark_expr(mut e.fvals.get(i).get(), pairs, mut written);
+      i = i + 1;
+    }
+    let mut j = 0;
+    while j < e.pats.len() {
+      wr5_cw_mark_expr(mut e.pats.get(j).get(), pairs, mut written);
+      j = j + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Make as i32 {
+    match e.count {
+      Option.Some(c) => {
+        wr5_cw_mark_expr(mut c, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.fill {
+      Option.Some(fl) => {
+        wr5_cw_mark_expr(mut fl, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.WeakFrom as i32 || k == NodeKind.Q as i32 || k == NodeKind.Panic as i32 {
+    match e.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_expr(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.As as i32 {
+    match e.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_expr(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.If as i32 {
+    match e.cond {
+      Option.Some(cd) => {
+        wr5_cw_mark_expr(mut cd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.then_blk {
+      Option.Some(tb) => {
+        if tb.kind as i32 == NodeKind.Block as i32 {
+          wr5_cw_mark_stmts(mut tb, pairs, mut written);
+        } else {
+          wr5_cw_mark_expr(mut tb, pairs, mut written);
+        }
+      },
+      Option.None => {},
+    }
+    match e.else_blk {
+      Option.Some(eb) => {
+        if eb.kind as i32 == NodeKind.Block as i32 {
+          wr5_cw_mark_stmts(mut eb, pairs, mut written);
+        } else {
+          wr5_cw_mark_expr(mut eb, pairs, mut written);
+        }
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Match as i32 {
+    match e.scrutinee {
+      Option.Some(sc) => {
+        wr5_cw_mark_expr(mut sc, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    let mut i = 0;
+    while i < e.arms.len() {
+      let a = e.arms.get(i).get();
+      match a.guard {
+        Option.Some(g) => {
+          wr5_cw_mark_expr(mut g, pairs, mut written);
+        },
+        Option.None => {},
+      }
+      // defect 86's law: a pattern binding of a tracked base
+      // stops the name from naming the value
+      match a.lhs {
+        Option.Some(pn) => {
+          let mut bnd = Vec[string] { buf: [], n: 0 };
+          collect_binders(pn, mut bnd);
+          let mut bi = 0;
+          while bi < bnd.len() {
+            let mut p = 0;
+            while p < pairs.len() {
+              if bnd.get(bi).get() == pairs.get(p).get().base {
+                written.push(bnd.get(bi).get());
+                p = pairs.len();
+              }
+              p = p + 1;
+            }
+            bi = bi + 1;
+          }
+        },
+        Option.None => {},
+      }
+      match a.body {
+        Option.Some(bd) => {
+          if bd.kind as i32 == NodeKind.Block as i32 {
+            wr5_cw_mark_stmts(mut bd, pairs, mut written);
+          } else {
+            wr5_cw_mark_expr(mut bd, pairs, mut written);
+          }
+        },
+        Option.None => {},
+      }
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Block as i32 {
+    wr5_cw_mark_stmts(mut e, pairs, mut written);
+    return;
+  }
+}
+
+fn wr5_cw_mark_stmts(mut b: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
+  if b.kind as i32 != NodeKind.Block as i32 {
+    wr5_cw_mark_one_stmt(mut b, pairs, mut written);
+    return;
+  }
+  let mut i = 0;
+  while i < b.stmts.len() {
+    wr5_cw_mark_one_stmt(mut b.stmts.get(i).get(), pairs, mut written);
+    i = i + 1;
+  }
+  match b.tail {
+    Option.Some(t) => {
+      wr5_cw_mark_expr(mut t, pairs, mut written);
+    },
+    Option.None => {},
+  }
+}
+
+fn wr5_cw_mark_one_stmt(mut st: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
+  let k = st.kind as i32;
+  if k == NodeKind.Let as i32 {
+    match st.init {
+      Option.Some(iv) => {
+        wr5_cw_mark_expr(mut iv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    // a rebind of a tracked name stops the fact
+    let mut p = 0;
+    while p < pairs.len() {
+      if st.name == pairs.get(p).get().base {
+        written.push(st.name);
+        p = pairs.len();
+      }
+      p = p + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Assign as i32 {
+    match st.rhs {
+      Option.Some(r) => {
+        wr5_cw_mark_expr(mut r, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match st.lhs {
+      Option.Some(l) => {
+        wr5_cw_mark_expr(mut l, pairs, mut written);
+        if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 {
+          let mut p = 0;
+          while p < pairs.len() {
+            if l.segs.get(0).get() == pairs.get(p).get().base {
+              written.push(l.segs.get(0).get());
+              p = pairs.len();
+            }
+            p = p + 1;
+          }
+        }
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_expr(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Defer as i32 {
+    // runs at scope exit — not under this sweep's order
+    return;
+  }
+  if k == NodeKind.If as i32 || k == NodeKind.Match as i32 {
+    wr5_cw_mark_expr(mut st, pairs, mut written);
+    return;
+  }
+  if k == NodeKind.While as i32 {
+    match st.cond {
+      Option.Some(cd) => {
+        wr5_cw_mark_expr(mut cd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_cw_mark_stmts(mut bd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Loop as i32 {
+    match st.body {
+      Option.Some(bd) => {
+        wr5_cw_mark_stmts(mut bd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.For as i32 {
+    match st.init {
+      Option.Some(iv) => {
+        wr5_cw_mark_expr(mut iv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_cw_mark_stmts(mut bd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Unsafe as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_stmts(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+}
+
+// the sweep itself: register the block's const-width lets in
+// declaration order and mark every constant-index access while
+// each name still points at its value (a rebind of an
+// already-tracked name only poisons — the by-name walk cannot
+// tell generations apart, so a shadow keeps its checks)
+fn wr5_const_width_pass(mut b: Node) {
+  if b.kind as i32 != NodeKind.Block as i32 {
+    return;
+  }
+  let mut pairs = Vec[CwPair] { buf: [], n: 0 };
+  let mut written = Vec[string] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < b.stmts.len() {
+    let st = b.stmts.get(i).get();
+    if st.kind as i32 == NodeKind.Let as i32 && st.name != "" {
+      let cw = wr5_const_width_of_stmt(st);
+      if cw > 0 {
+        let mut tracked = false;
+        let mut p = 0;
+        while p < pairs.len() {
+          if st.name == pairs.get(p).get().base {
+            tracked = true;
+            p = pairs.len();
+          }
+          p = p + 1;
+        }
+        if !tracked {
+          pairs.push(CwPair { base: st.name, width: cw });
+          match st.init {
+            Option.Some(iv) => {
+              wr5_cw_mark_expr(mut iv, pairs, mut written);
+            },
+            Option.None => {},
+          }
+          i = i + 1;
+          continue;
+        }
+      }
+    }
+    wr5_cw_mark_one_stmt(mut st, pairs, mut written);
+    i = i + 1;
+  }
+}
+
+fn wr5_const_width_of_stmt(st: Node) -> i64 {
+  match st.init {
+    Option.Some(iv) => {
+      return wr5_const_width_of(iv);
+    },
+    Option.None => {},
+  }
+  return 0;
+}
 fn wr5_signed_block_pass(mut b: Node) {
   if b.kind as i32 != NodeKind.Block as i32 {
     return;
@@ -4880,6 +5354,9 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
   // block's statement list (the anchor + the write region) is
   // in hand
   wr5_signed_block_pass(mut b);
+  // W.R5 cut 6: the const-width window sweep — the block's
+  // fixed-length bindings prove their constant-index accesses
+  wr5_const_width_pass(mut b);
 }
 // an if's else arm: a block, or a bare `else if` chain (boot's
 // law — the chain recurses through the expression typer)
@@ -4916,6 +5393,7 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   // block's statement list (the anchor + the write region) is
   // in hand
   wr5_signed_block_pass(mut b);
+  wr5_const_width_pass(mut b);
   return out;
 }
 // check every module's declarations over a loaded graph — the

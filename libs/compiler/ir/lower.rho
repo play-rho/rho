@@ -1008,8 +1008,12 @@ fn low_index_store(mut lw: Lower, s: Node) {
   }
   let idx = materialize(mut lw, iv, IrTy.I32);
   let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
-  let trap_b = oob_trap(mut lw, "index out of bounds");
-  bounds_check(mut lw, lenr, idx, trap_b);
+  // W.R5 cut 6: a checker-proved constant window stores without
+  // the check (the load path's own law)
+  if !lhs.no_bcheck {
+    let trap_b = oob_trap(mut lw, "index out of bounds");
+    bounds_check(mut lw, lenr, idx, trap_b);
+  }
   let fv = low_expr(mut lw, s.rhs.get(), Option.Some(el));
   if lw.err != "" || lw.dead {
     return;

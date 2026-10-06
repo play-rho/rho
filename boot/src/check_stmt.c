@@ -2004,6 +2004,271 @@ static void wr5_mark_if_guards_stmt(Node *st, Sym ivar) {
     }
 }
 
+// ---- W.R5 cut 6: the const-width window ----------------------------------------------
+//
+// A binding whose slice/string value has a CHECKER-KNOWN length
+// — `make(T, N-literal, fill)`, a slice literal, a string
+// literal — proves every CONSTANT-index access `x[C]` with
+// C < N for as long as the name points at that value: slices
+// and strings are fixed-length values (content writes never
+// resize), only a let/assign/pattern-bind rebinds the name
+// (defect 86's law), and the index is a non-negative literal
+// by construction (`-` is unary). One forward sweep per block
+// registers the bindings and marks the accesses until each
+// name is rebound. Closures are never descended into (their
+// captured copies are separate values).
+
+typedef struct {
+    Sym base;
+    u64 width;      // 0 = not a const-width value
+} CWidthPair;
+
+// the init's checker-known length, if any
+static u64 const_width_of(Node *init) {
+    if (!init) return 0;
+    if (init->kind == ND_MAKE) {
+        Node *c = init->u.make.count;
+        if (c && c->kind == ND_INT) return c->u.lit.ival;
+        return 0;
+    }
+    if (init->kind == ND_SLICE_LIT)
+        return ALEN(init->u.elems);
+    if (init->kind == ND_STRING)
+        return init->u.lit.slen;
+    return 0;
+}
+
+static void cwidth_mark_stmts(Node *b, CWidthPair *pairs, usize np,
+                              Sym **written);
+
+static void cwidth_mark_expr(Node *e, CWidthPair *pairs, usize np,
+                             Sym **written) {
+    if (!e) return;
+    switch (e->kind) {
+    case ND_INDEX: {
+        Node *ix = e->u.index.idx;
+        if (ix && ix->kind == ND_INT) {
+            Node *rv = e->u.index.recv;
+            if (rv && rv->kind == ND_PATH && ALEN(rv->u.path.segs) == 1) {
+                for (usize p = 0; p < np; p++) {
+                    if (!sym_eq(rv->u.path.segs[0], pairs[p].base))
+                        continue;
+                    if (pairs[p].width == 0) continue;
+                    if (ix->u.lit.ival >= pairs[p].width) continue;
+                    bool bad = false;
+                    for (usize w = 0; w < ALEN(*written); w++)
+                        if (sym_eq((*written)[w], pairs[p].base)) {
+                            bad = true;
+                            break;
+                        }
+                    if (!bad) e->no_bcheck = true;
+                    break;
+                }
+            }
+        }
+        cwidth_mark_expr(e->u.index.recv, pairs, np, written);
+        cwidth_mark_expr(e->u.index.idx, pairs, np, written);
+        return;
+    }
+    case ND_BINARY:
+        cwidth_mark_expr(e->u.binary.l, pairs, np, written);
+        cwidth_mark_expr(e->u.binary.r, pairs, np, written);
+        return;
+    case ND_UNARY:
+        cwidth_mark_expr(e->u.unary.opnd, pairs, np, written);
+        return;
+    case ND_CALL:
+        for (usize i = 0; i < ALEN(e->u.call.args); i++)
+            cwidth_mark_expr(e->u.call.args[i], pairs, np, written);
+        return;
+    case ND_METHOD:
+        cwidth_mark_expr(e->u.method.recv, pairs, np, written);
+        for (usize i = 0; i < ALEN(e->u.method.args); i++)
+            cwidth_mark_expr(e->u.method.args[i], pairs, np, written);
+        return;
+    case ND_FIELD:
+        cwidth_mark_expr(e->u.field.recv, pairs, np, written);
+        return;
+    case ND_SLICE:
+        cwidth_mark_expr(e->u.range.recv, pairs, np, written);
+        cwidth_mark_expr(e->u.range.lo, pairs, np, written);
+        cwidth_mark_expr(e->u.range.hi, pairs, np, written);
+        return;
+    case ND_STRUCT_LIT:
+    case ND_VARIANT:
+        for (usize i = 0; i < ALEN(e->u.agg.fvals); i++)
+            cwidth_mark_expr(e->u.agg.fvals[i], pairs, np, written);
+        return;
+    case ND_MAKE:
+        cwidth_mark_expr(e->u.make.count, pairs, np, written);
+        cwidth_mark_expr(e->u.make.fill, pairs, np, written);
+        return;
+    case ND_SLICE_LIT:
+        for (usize i = 0; i < ALEN(e->u.elems); i++)
+            cwidth_mark_expr(e->u.elems[i], pairs, np, written);
+        return;
+    case ND_WEAK_FROM:
+    case ND_Q:
+    case ND_PANIC:
+        cwidth_mark_expr(e->u.expr1, pairs, np, written);
+        return;
+    case ND_AS:
+        cwidth_mark_expr(e->u.as_.expr, pairs, np, written);
+        return;
+    case ND_IF:
+        cwidth_mark_expr(e->u.if_.cond, pairs, np, written);
+        if (e->u.if_.then_blk) {
+            if (e->u.if_.then_blk->kind == ND_BLOCK)
+                cwidth_mark_stmts(e->u.if_.then_blk, pairs, np, written);
+            else
+                cwidth_mark_expr(e->u.if_.then_blk, pairs, np, written);
+        }
+        if (e->u.if_.else_blk) {
+            if (e->u.if_.else_blk->kind == ND_IF)
+                cwidth_mark_expr(e->u.if_.else_blk, pairs, np, written);
+            else if (e->u.if_.else_blk->kind == ND_BLOCK)
+                cwidth_mark_stmts(e->u.if_.else_blk, pairs, np, written);
+            else
+                cwidth_mark_expr(e->u.if_.else_blk, pairs, np, written);
+        }
+        return;
+    case ND_MATCH:
+        cwidth_mark_expr(e->u.match_.scrutinee, pairs, np, written);
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *a = e->u.match_.arms[i];
+            cwidth_mark_expr(a->u.arm.guard, pairs, np, written);
+            // defect 86's law: a pattern binding of a tracked
+            // base stops the name from naming the value
+            if (a->u.arm.pat)
+                for (usize p = 0; p < np; p++)
+                    if (pat_binds_name(a->u.arm.pat, pairs[p].base))
+                        APUSH(*written, pairs[p].base);
+            if (a->u.arm.body) {
+                if (a->u.arm.body->kind == ND_BLOCK)
+                    cwidth_mark_stmts(a->u.arm.body, pairs, np, written);
+                else
+                    cwidth_mark_expr(a->u.arm.body, pairs, np, written);
+            }
+        }
+        return;
+    case ND_BLOCK:
+        cwidth_mark_stmts(e, pairs, np, written);
+        return;
+    default:
+        return;
+    }
+}
+
+static void cwidth_mark_one_stmt(Node *st, CWidthPair *pairs, usize np,
+                                 Sym **written);
+static void cwidth_mark_stmts(Node *b, CWidthPair *pairs, usize np,
+                              Sym **written) {
+    if (!b) return;
+    if (b->kind != ND_BLOCK) {
+        cwidth_mark_one_stmt(b, pairs, np, written);
+        return;
+    }
+    for (usize i = 0; i < ALEN(b->u.block.stmts); i++)
+        cwidth_mark_one_stmt(b->u.block.stmts[i], pairs, np, written);
+    if (b->u.block.tail)
+        cwidth_mark_expr(b->u.block.tail, pairs, np, written);
+}
+
+static void cwidth_mark_one_stmt(Node *st, CWidthPair *pairs, usize np,
+                                 Sym **written) {
+    if (!st) return;
+    {
+        switch (st->kind) {
+        case ND_LET:
+            cwidth_mark_expr(st->u.let_.init, pairs, np, written);
+            if (st->u.let_.name.id)
+                for (usize p = 0; p < np; p++)
+                    if (sym_eq(st->u.let_.name, pairs[p].base)) {
+                        APUSH(*written, st->u.let_.name);
+                        break;
+                    }
+            break;
+        case ND_ASSIGN: {
+            cwidth_mark_expr(st->u.assign.rhs, pairs, np, written);
+            cwidth_mark_expr(st->u.assign.lhs, pairs, np, written);
+            Node *lhs = st->u.assign.lhs;
+            if (lhs && lhs->kind == ND_PATH && ALEN(lhs->u.path.segs) == 1)
+                for (usize p = 0; p < np; p++)
+                    if (sym_eq(lhs->u.path.segs[0], pairs[p].base)) {
+                        APUSH(*written, lhs->u.path.segs[0]);
+                        break;
+                    }
+            break;
+        }
+        case ND_EXPR_STMT:
+        case ND_RETURN:
+            cwidth_mark_expr(st->u.expr1, pairs, np, written);
+            break;
+        case ND_DEFER:
+            // runs at scope exit — not under this sweep's order
+            break;
+        case ND_IF:
+        case ND_MATCH:
+            cwidth_mark_expr(st, pairs, np, written);
+            break;
+        case ND_WHILE:
+            cwidth_mark_expr(st->u.loop_.cond, pairs, np, written);
+            cwidth_mark_stmts(st->u.loop_.body, pairs, np, written);
+            break;
+        case ND_LOOP:
+            cwidth_mark_stmts(st->u.loop_.body, pairs, np, written);
+            break;
+        case ND_FOR:
+            cwidth_mark_expr(st->u.for_.iter, pairs, np, written);
+            cwidth_mark_stmts(st->u.for_.body, pairs, np, written);
+            break;
+        case ND_UNSAFE:
+            cwidth_mark_stmts(st->u.expr1, pairs, np, written);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+// the sweep itself: register the block's const-width lets in
+// declaration order and mark every constant-index access while
+// each name still points at its value
+static void wr5_const_width_pass(Node *b) {
+    if (!b || b->kind != ND_BLOCK) return;
+    CWidthPair pairs[32];
+    usize np = 0;
+    Sym *written = NULL;
+    usize n = ALEN(b->u.block.stmts);
+    for (usize i = 0; i < n; i++) {
+        Node *st = b->u.block.stmts[i];
+        if (!st) continue;
+        // the DECLARATION itself must not self-poison: register
+        // the binding and mark only its init (a rebind of an
+        // already-tracked name stays inside the generic walk,
+        // which poisons — the by-name walk cannot tell
+        // generations apart, so a shadow keeps its checks)
+        if (st->kind == ND_LET && st->u.let_.name.id && np < 32
+            && const_width_of(st->u.let_.init) > 0) {
+            bool tracked = false;
+            for (usize p = 0; p < np; p++)
+                if (sym_eq(st->u.let_.name, pairs[p].base)) {
+                    tracked = true;
+                    break;
+                }
+            if (!tracked) {
+                pairs[np].base = st->u.let_.name;
+                pairs[np].width = const_width_of(st->u.let_.init);
+                np++;
+                cwidth_mark_expr(st->u.let_.init, pairs, np, &written);
+                continue;
+            }
+        }
+        // mark this statement's accesses against every live pair
+        cwidth_mark_one_stmt(st, pairs, np, &written);
+    }
+}
+
 // ---- W.R5 cut 3: the signed idiom's sign proof --------------------------------------
 //
 // `while i < len(s) as i32` with a signed counter: the guard alone
@@ -2612,6 +2877,9 @@ Ty *ck_block(Ck *c, Node *b, Ty *want) {
     // block's statement list (the anchor + the write region) is
     // in hand
     wr5_signed_block_pass(b);
+    // W.R5 cut 6: the const-width window sweep — the block's
+    // fixed-length bindings prove their constant-index accesses
+    wr5_const_width_pass(b);
     c->cur->locals = marker.up;
     return sem_set(b, t)->ty;
 }

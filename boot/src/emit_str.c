@@ -809,7 +809,9 @@ void emit_index_store_target(Em *em, Node *lhs) {
     emit_expr(em, lhs->u.index.idx);
     u32 i = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, i);
-    emit_bounds_check(em, b + 1, i);
+    // W.R5 cut 6: a checker-proved constant window stores without
+    // the check (the load path's own law)
+    if (!lhs->no_bcheck) emit_bounds_check(em, b + 1, i);
     if (st_enum) {
         // the row overwrite: a borrow moves in (0.1.0 law) — no
         // old-cell release, lanes only

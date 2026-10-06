@@ -2324,6 +2324,346 @@ static void pattern_shadow_keeps_check(void) {
     t_eq_i64((i64)sh(cmd), 101);
 }
 
+// W.R5 cut 6: the const-width window. A binding whose value has
+// a checker-known length — make(T, N-literal, fill), a slice
+// literal, a string literal — proves every CONSTANT-index
+// access x[C] with C < N for as long as the name points at that
+// value; only a let/assign/pattern-bind rebinds the name
+// (defect 86's law), and unproven shapes keep the check.
+static void const_width_check_free(void) {
+    static char dbuf[] = "/tmp/wr5c6checkXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    char p1[256], p2[256], p3[256], p4[256];
+    char p5[256], p6[256], p7[256];
+    snprintf(p1, sizeof p1, "%s/a.rho", dbuf);
+    snprintf(p2, sizeof p2, "%s/b.rho", dbuf);
+    snprintf(p3, sizeof p3, "%s/c.rho", dbuf);
+    snprintf(p4, sizeof p4, "%s/d.rho", dbuf);
+    snprintf(p5, sizeof p5, "%s/e.rho", dbuf);
+    snprintf(p6, sizeof p6, "%s/f.rho", dbuf);
+    snprintf(p7, sizeof p7, "%s/g.rho", dbuf);
+    // the make window: a load at the last valid index
+    write_file(p1,
+        "fn probe() -> i32 {\n"
+        "  let buf = make([]i32, 4, 7);\n"
+        "  return buf[3];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    // a slice literal's window
+    write_file(p2,
+        "fn probe() -> i32 {\n"
+        "  let v = [10, 20, 30];\n"
+        "  return v[2];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    // a string literal's window (byte access)
+    write_file(p3,
+        "fn probe() -> i32 {\n"
+        "  let s = \"abc\";\n"
+        "  return s[1] as i32;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    // the store side: a constant-index STORE drops its check too
+    write_file(p4,
+        "fn probe() -> i32 {\n"
+        "  let mut buf = make([]i32, 4, 7);\n"
+        "  buf[2] = 5;\n"
+        "  return buf[2];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    // intervening harmless lets keep the window open
+    write_file(p5,
+        "fn probe() -> i32 {\n"
+        "  let buf = make([]i32, 4, 7);\n"
+        "  let harm = 3;\n"
+        "  let harm2 = harm + 1;\n"
+        "  return buf[1] + harm2;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    // accesses inside nested ifs and whiles still prove
+    write_file(p6,
+        "fn probe() -> i32 {\n"
+        "  let v = [1, 2];\n"
+        "  let mut t = 0;\n"
+        "  if t == 0 {\n"
+        "    t += v[1];\n"
+        "  }\n"
+        "  let mut i = 0;\n"
+        "  while i < 1 {\n"
+        "    t += v[0];\n"
+        "    i = i + 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    // a content write never rebinds the name
+    write_file(p7,
+        "fn probe() -> i32 {\n"
+        "  let mut buf = make([]i32, 4, 7);\n"
+        "  buf[0] = 9;\n"
+        "  return buf[1];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    char cmd[512];
+    // the frees: no bounds-check message pooled in the module
+    const char *frees[] = { p1, p2, p3, p4, p5, p6, p7 };
+    for (usize i = 0; i < 7; i++) {
+        char out[256];
+        snprintf(out, sizeof out, "%s/f%zu.wasm", dbuf, i);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho build %s -o %s >/dev/null 2>&1",
+                 frees[i], out);
+        t_eq_i64((i64)sh(cmd), 0);
+        snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s", out);
+        t_eq_i64((i64)sh(cmd), 1);
+    }
+    // the free programs still run right (7 / 30 / 98 / 5 / 11 / 3 / 7)
+    for (usize i = 0; i < 7; i++) {
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >/dev/null 2>&1", frees[i]);
+        t_eq_i64((i64)sh(cmd), 0);
+    }
+    // the keep family: index == width, a rebind by assign, a
+    // nested-block shadow, a variable index, a dynamic count, a
+    // param access, and a match-arm pattern binding the tracked
+    // name (defect 86's law — the arm's SHORTER value would trap
+    // if the outer window forged a proof)
+    char q1[256], q2[256], q3[256], q4[256];
+    char q5[256], q6[256], q7[256];
+    snprintf(q1, sizeof q1, "%s/h.rho", dbuf);
+    snprintf(q2, sizeof q2, "%s/i.rho", dbuf);
+    snprintf(q3, sizeof q3, "%s/j.rho", dbuf);
+    snprintf(q4, sizeof q4, "%s/k.rho", dbuf);
+    snprintf(q5, sizeof q5, "%s/l.rho", dbuf);
+    snprintf(q6, sizeof q6, "%s/m.rho", dbuf);
+    snprintf(q7, sizeof q7, "%s/n.rho", dbuf);
+    write_file(q1,
+        "fn probe() -> i32 {\n"
+        "  let buf = make([]i32, 4, 7);\n"
+        "  return buf[4];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(q2,
+        "fn probe() -> i32 {\n"
+        "  let mut buf = make([]i32, 4, 7);\n"
+        "  buf = make([]i32, 1, 7);\n"
+        "  return buf[2];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(q3,
+        "fn probe(n: i32) -> i32 {\n"
+        "  let buf = make([]i32, 4, 7);\n"
+        "  let mut t = 0;\n"
+        "  if n > 0 {\n"
+        "    let buf = make([]i32, 1, 7);\n"
+        "    t += buf[2];\n"
+        "  }\n"
+        "  return t + buf[0];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe(4));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(q4,
+        "fn probe() -> i32 {\n"
+        "  let buf = make([]i32, 4, 7);\n"
+        "  let i = 2;\n"
+        "  return buf[i];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(q5,
+        "fn probe(n: i32) -> i32 {\n"
+        "  let buf = make([]i32, n, 7);\n"
+        "  return buf[0];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe(4));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(q6,
+        "fn g(v: []i32) -> i32 {\n"
+        "  return v[0];\n"
+        "}\n"
+        "fn probe() -> i32 {\n"
+        "  return g([11]);\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(q7,
+        "fn probe(n: i32) -> i32 {\n"
+        "  let buf = make([]i32, 4, 7);\n"
+        "  match Option.Some([9]) {\n"
+        "    Option.Some(buf) => {\n"
+        "      return buf[2];\n"
+        "    },\n"
+        "    Option.None => {\n"
+        "      return 0;\n"
+        "    },\n"
+        "  }\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe(4));\n"
+        "  return 0;\n"
+        "}\n");
+    const char *keeps[] = { q1, q2, q3, q4, q5, q6, q7 };
+    for (usize i = 0; i < 7; i++) {
+        char out[256];
+        snprintf(out, sizeof out, "%s/k%zu.wasm", dbuf, i);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho build %s -o %s >/dev/null 2>&1",
+                 keeps[i], out);
+        t_eq_i64((i64)sh(cmd), 0);
+        snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s", out);
+        t_eq_i64((i64)sh(cmd), 0);
+    }
+    // the pattern-shadow keep genuinely traps at runtime (the
+    // arm's value has width 1; the access at 2 must check)
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s >/dev/null 2>&1", q7);
+    t_eq_i64((i64)sh(cmd), 101);
+}
+
+// W.R5 cut 6's dedicated fuzz row: random const-window programs
+// built as semantic twins — `make([]i32, W, F)` (the literal
+// count opens the window) vs `make([]i32, W + 0, F)` (the binop
+// count defeats the matcher, every check stays). The probe
+// index is sometimes OUT of bounds, so an unsound window that
+// proved a C >= W access would run one twin past the trap the
+// other still takes; stdout+exit must match.
+static u64 wr5c6_seed = 0xc0ffee20261006ULL;
+static u32 wr5c6_next(u32 bound) {
+    wr5c6_seed = wr5c6_seed * 6364136223846793005ULL
+                 + 1442695040888963407ULL;
+    return (u32)((wr5c6_seed >> 33) % bound);
+}
+
+static void const_width_fuzz(void) {
+    static char dbuf[] = "/tmp/wr5c6fuzzXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    char pa[256], pb[256];
+    snprintf(pa, sizeof pa, "%s/a.rho", dbuf);
+    snprintf(pb, sizeof pb, "%s/b.rho", dbuf);
+    u32 bad = 0;
+    for (u32 round = 0; round < 120; round++) {
+        u32 width = 1 + wr5c6_next(5);          // 1..5 elements
+        u32 idx = wr5c6_next(width + 2);        // sometimes >= width
+        u32 fill = 1 + wr5c6_next(9);
+        char mid[512];
+        usize mo = 0;
+        u32 nmid = wr5c6_next(3);
+        for (u32 m = 0; m < nmid; m++) {
+            u32 shape = wr5c6_next(4);
+            if (shape == 0) {
+                // a variable-index read: never provable, keeps
+                // its check in both twins
+                mo += (usize)snprintf(mid + mo, sizeof mid - mo,
+                        "  let r = %u;\n  t += buf[r - 1];\n",
+                        1 + wr5c6_next(width));
+            } else if (shape == 1) {
+                // a content write: never rebinds the name
+                mo += (usize)snprintf(mid + mo, sizeof mid - mo,
+                        "  buf[%u] = %u;\n",
+                        wr5c6_next(width), 1 + wr5c6_next(9));
+            } else if (shape == 2) {
+                // a harmless intervening let keeps the window
+                mo += (usize)snprintf(mid + mo, sizeof mid - mo,
+                        "  let harm = %u;\n  t += harm;\n",
+                        wr5c6_next(9));
+            } else {
+                // a REBIND closes the window: every access
+                // after it keeps its check in both twins
+                mo += (usize)snprintf(mid + mo, sizeof mid - mo,
+                        "  buf = make([]i32, 1, %u);\n", fill);
+            }
+        }
+        // the binding must be mut when any statement rebinds it
+        // (a rebind) or stores through it (a content write —
+        // rho stores require a mut binding)
+        bool mutbuf = strstr(mid, "buf = ") != NULL
+                      || strstr(mid, "buf[") != NULL;
+        char prog[1024], twin[1024];
+        snprintf(prog, sizeof prog,
+            "fn main() -> i32 {\n"
+            "  let %sbuf = make([]i32, %u, %u);\n"
+            "  let mut t = 0;\n"
+            "%s"
+            "  t += buf[%u];\n"
+            "  printf(\"{}\\n\", t);\n"
+            "  return 0;\n"
+            "}\n", mutbuf ? "mut " : "", width, fill, mid, idx);
+        snprintf(twin, sizeof twin,
+            "fn main() -> i32 {\n"
+            "  let %sbuf = make([]i32, %u + 0, %u);\n"
+            "  let mut t = 0;\n"
+            "%s"
+            "  t += buf[%u];\n"
+            "  printf(\"{}\\n\", t);\n"
+            "  return 0;\n"
+            "}\n", mutbuf ? "mut " : "", width, fill, mid, idx);
+        write_file(pa, prog);
+        write_file(pb, twin);
+        char cmd[600], ca[256], cb[256];
+        snprintf(ca, sizeof ca, "%s/a.out", dbuf);
+        snprintf(cb, sizeof cb, "%s/b.out", dbuf);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >%s 2>/dev/null", pa, ca);
+        int ra = sh(cmd);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >%s 2>/dev/null", pb, cb);
+        int rb = sh(cmd);
+        FILE *fa = fopen(ca, "rb"), *fb = fopen(cb, "rb");
+        char bufa[256], bufb[256];
+        bool same = ra == rb;
+        while (same && fa && fb) {
+            usize na = fread(bufa, 1, sizeof bufa, fa);
+            usize nb = fread(bufb, 1, sizeof bufb, fb);
+            if (na != nb || memcmp(bufa, bufb, na) != 0) same = false;
+            if (na == 0) break;
+        }
+        if (fa) fclose(fa);
+        if (fb) fclose(fb);
+        if (!same) {
+            bad++;
+            if (bad == 1)
+                t_ok(false, "twin divergence at round %u "
+                     "(rc %d vs %d):\n%s", round, ra, rb, prog);
+        }
+    }
+    t_ok(bad == 0, "%u/120 twin divergences", bad);
+}
+
 static Test tests[] = {
     { "for_access_check_free (W.R5)", for_access_check_free },
     { "while_guard_check_free (W.R5 cut 2)", while_guard_check_free },
@@ -2334,6 +2674,8 @@ static Test tests[] = {
     { "while_snapshot_guard_fuzz (W.R5 cut 4)", while_snapshot_guard_fuzz },
     { "if_guard_check_free (W.R5 cut 5)", if_guard_check_free },
     { "if_guard_fuzz (W.R5 cut 5)", if_guard_fuzz },
+    { "const_width_check_free (W.R5 cut 6)", const_width_check_free },
+    { "const_width_fuzz (W.R5 cut 6)", const_width_fuzz },
     { "pattern_shadow_keeps_check (defect 86)", pattern_shadow_keeps_check },
     { "cmp_steps_on_demand (W.R4 T2)", cmp_steps_on_demand },
     { "advisories_warn_not_refuse", advisories_warn_not_refuse },

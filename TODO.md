@@ -1808,7 +1808,7 @@ first). The additive law (plan §0) governs everything.
       cmp_steps_on_demand (absent unused / present compared /
       present hashed, via -g names). Canary re-pinned (emission
       change). R4 CLOSED — M4's surface is on-demand end to end.
-- [ ] **W.R5** Bounds-check elimination on checker-proven cases
+- [x] **W.R5** Bounds-check elimination on checker-proven cases
       (A4, M3; unproven ⇒ check stays; dedicated fuzz row).
       CUT 1 LANDED 2026-10-06 (both compilers): the for-desugar's
       OWN generated `seq[i]` access drops its check — the proof is
@@ -1945,11 +1945,52 @@ first). The additive law (plan §0) governs everything.
       budget). Corpus impact: the 7 if-guard sites (tyutil ×3,
       check/lib ×3, ir/lower ×1) drop their checks; the
       self-hosted module shrank 70 bytes. Selftest 2015/0,
-      battery 201/201. REMAINING for
-      M3: const-width windows (literal-backed bases, constant
-      indices) — the
-      checker-proof surface grows in later cuts, unproven
-      accesses always keep the check.
+      battery 201/201. CUT 6 LANDED 2026-10-06 (both compilers,
+      M3's closer — the const-width window): a binding whose
+      slice/string value has a CHECKER-KNOWN length —
+      make(T, N-literal, fill), a slice literal, a string
+      literal (cooked length; self reads len(sval), boot slen)
+      — proves every CONSTANT-index access x[C] with C < N for
+      as long as the name points at that value. Slices/strings
+      are fixed-length values (content writes never resize),
+      only a let/assign/pattern-bind rebinds a name (defect
+      86's law), and the index literal is non-negative by
+      construction (`-` is unary). One forward sweep per block
+      (ck_block / check_block_scope + block_ty) registers the
+      block's own top-level lets in declaration order and marks
+      accesses until each name is rebound; a rebind of an
+      already-tracked name only poisons (the by-name walk
+      cannot tell generations apart — a same-scope rebind is
+      illegal rho anyway, a nested-block shadow keeps its
+      checks); closures are never descended into; STORES share
+      the load path's law (emit_index_store_target /
+      low_index_store skip exactly the proved check); the arm
+      pattern poisons via the defect-86 binder walk (a pattern
+      binding the tracked name with a SHORTER value keeps the
+      check and genuinely traps). Pins: checktest
+      const_width_check_free (7 free rows: make load,
+      slice-literal, string-literal byte access, store,
+      intervening harmless lets, nested if/while, content
+      write; 7 keep rows: index==width, assign rebind,
+      nested-block shadow, variable index, dynamic count, param
+      access, pattern-bind of the tracked name) +
+      const_width_fuzz (120 twin rounds: make([]i32, W, F) vs
+      make([]i32, W+0, F) — the binop count defeats the matcher,
+      indices sometimes OOB so an unsound window diverges); the
+      self battery's two cut-6 rows (frees + a run check;
+      keeps + the pattern-shadow trap through self_run:
+      proc_exit 101, message on stderr — the panic helper
+      COMPLETES a run, never a wasm trap). Corpus impact: the
+      canary's three buf[C] sites drop their checks (seed.wasm
+      17953→17876B, refreshed per the 2f law); the self-hosted
+      module grew ~8.2KiB (the sweep's own code outweighs the
+      corpus's eliminated checks). Selftest 2052/0, suites
+      174/174, superdiff 172/0/2, battery 68/68 in
+      battery_selfrun. M3 COMPLETE — W.R5 CLOSES: cuts 1–6
+      (for-desugar, while len-guard, signed idiom, snapshot,
+      if-guard, const-width window) all landed on both
+      compilers with dedicated fuzz rows; the unproven-access
+      law held throughout (every keep row still checks).
 
 ### W.2 — registered, later releases (not 0.2.1; mirrors plan §2.2–§2.4)
 
@@ -1967,6 +2008,32 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-06 (session 11 — W.R5 cut 6 lands; M3 complete, W.R5 closes)
+
+- inherited W.R5 cut 6 UNCOMMITTED from session 10 (the
+  const-width window, both compilers, implementation only):
+  the self side did not even compile (`Node has no field
+  'elems'` — the self parser parks slice-literal elements in
+  `pats`, not `elems`; and `mut` is part of a param's type, so
+  `wr5_cw_written_has(mut written, ...)` must declare it). The
+  probe matrix ran FIRST on both compilers before any pin was
+  written (7 frees + 8 keeps each; ugrep false-negatives on
+  wasm binaries bit once — the interactive shell's grep must
+  be `command grep`).
+- **W.R5 CUT 6 LANDED same session** (see the W.R5 entry for
+  the full shape). The keep-family battery row taught the
+  trap idiom: a bounds panic is the kernel helper's
+  proc_exit(101) — the run COMPLETES (ok=true, exit_code=101,
+  message on stderr), never a wasm trap; assert on exit_code +
+  out2, not on trap.
+- **W.R5 CLOSED** (M3 complete): six cuts across two
+  compilers, each with drop/keep pins and a dedicated
+  semantic-twin fuzz row; portmap rows registered for the two
+  new checktest cases. Canary refreshed (seed.wasm
+  17953→17876B) per the 2f law. Verified: selftest 2052/0,
+  suites 174/174, superdiff 172/0/2, battery_selfrun 68/68,
+  gate green.
 
 ### 2026-10-06 (session 10 — defect 86 closed; W.R5 cut 5 in flight)
 

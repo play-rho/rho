@@ -174,6 +174,10 @@ MARKS = {
                                        "the drop/keep matrix + the run behavior; mirrored row in the same battery file"),
     ("check", "if_guard_fuzz"): ("skip: boot-internal twin differential at the CLI level (if i < len(p) as i32 vs if i < len(p) as i32 + 0 through rho run); the self side rides the battery cut-5 row",
                                  ""),
+    ("check", "const_width_check_free"): ('facade:"W.R5 cut 6: const-width windows prove their constant-index accesses"',
+                                          "the drop/keep matrix + the run behavior; mirrored rows in the same battery file"),
+    ("check", "const_width_fuzz"): ("skip: boot-internal twin differential at the CLI level (make([]i32, W, F) vs W + 0 through rho run); the self side rides the battery cut-6 rows",
+                                    ""),
     ("check", "cmp_steps_on_demand"): ("skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff",
                                        ""),
 }

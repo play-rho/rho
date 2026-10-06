@@ -127,6 +127,8 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | if_guard_check_free | facade:"W.R5 cut 5: an if len-guard proves its branch, the sign rides the enclosing while" | the drop/keep matrix + the run behavior; mirrored row in the same battery file |
 | check | if_guard_fuzz | skip: boot-internal twin differential at the CLI level (if i < len(p) as i32 vs if i < len(p) as i32 + 0 through rho run); the self side rides the battery cut-5 row |  |
 | check | pattern_shadow_keeps_check | facade:"defect 86: a pattern binding of a tracked name never forges a proof" | the drop/keep matrix + the trap/run behavior; mirrored row in the same battery file |
+| check | const_width_check_free | facade:"W.R5 cut 6: const-width windows prove their constant-index accesses" | the drop/keep matrix + the run behavior; mirrored rows in the same battery file |
+| check | const_width_fuzz | skip: boot-internal twin differential at the CLI level (make([]i32, W, F) vs W + 0 through rho run); the self side rides the battery cut-6 rows |  |
 | wasm | roundtrip_add | facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor" |  |
 | wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
 | wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |
