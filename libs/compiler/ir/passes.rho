@@ -1300,11 +1300,14 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       return nf;
     }
   };
-  // the store registry (live candidates only, program order)
-  let mut s_blk = Vec[u32] { buf: [], n: 0 };
-  let mut s_idx = Vec[i32] { buf: [], n: 0 };
+  // the store registry (live candidates only, program order) +
+  // the per-block FIRST registry id — the sweep walks blocks in
+  // the same program order, so a monotone cursor resolves each
+  // store's id in O(1) (the linear esc_store_id scan was the
+  // pass's quadratic term; measured: battery_selfrun 290s->177s)
   let mut s_cand = Vec[i32] { buf: [], n: 0 };
   let mut s_val = Vec[Val] { buf: [], n: 0 };
+  let mut s_first = Vec[i32] { buf: make([]i32, nf.blocks.len() as i32, -1), n: nf.blocks.len() as i32 };
   {
     let mut bi = 0;
     while bi < nf.blocks.len() {
@@ -1318,8 +1321,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
               Val.Reg(br) => {
                 let ci = esc_cand_of(br, cand_of, alias_cand);
                 if ci >= 0 && !bad.get(ci).get() {
-                  s_blk.push(bi as u32);
-                  s_idx.push(ii);
+                  if s_first.get(bi).get() < 0 {
+                    s_first.set(bi, s_cand.len() as i32);
+                  }
                   s_cand.push(ci);
                   s_val.push(val);
                 }
@@ -1418,6 +1422,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       let b = nf.blocks.get(bi).get();
       // the local state starts as a copy of the in-state
       let mut st = esc_sp_copy(instate.get(bi).get());
+      let mut scur = s_first.get(bi).get();
       let mut ii = 0;
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
@@ -1430,7 +1435,8 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                   // a strong update: this store is the only one
                   // that may be last from here to the block's end
                   let mut one = Vec[i32] { buf: [], n: 0 };
-                  one.push(esc_store_id(s_blk, s_idx, bi as u32, ii));
+                  one.push(scur);
+                  scur = scur + 1;
                   esc_sp_set(mut st.keys, mut st.sets, ci * 128 + off as i32, one);
                 }
               },
@@ -1987,16 +1993,4 @@ fn esc_val_eq(a: Val, b: Val) -> bool {
     },
   }
   return false;
-}
-// the registry id of the store at (bi, ii) — the registry was
-// built in program order, so the scan is deterministic
-fn esc_store_id(s_blk: Vec[u32], s_idx: Vec[i32], bi: u32, ii: i32) -> i32 {
-  let mut i = 0;
-  while i < s_blk.len() {
-    if s_blk.get(i).get() == bi && s_idx.get(i).get() == ii {
-      return i;
-    }
-    i = i + 1;
-  }
-  return -1;
 }
