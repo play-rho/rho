@@ -2,9 +2,11 @@
 // 0.3.0 tightening demands usize): an i64/u64-bound window
 // checks in the i64 domain, then wraps for the copy — open ends
 // and mixed lanes included
-// exit: 0
+// exit: 101
+// err: panic: slice out of bounds
 // out: 90
 // out: 20
+// out: 50
 fn main() -> i32 {
   let xs = [10, 20, 30, 40, 50];
   let a: i64 = 1;
@@ -19,5 +21,12 @@ fn main() -> i32 {
   printf("{}\n", s);
   let u = xs[a..];
   printf("{}\n", u[0]);
-  return 0;
+  // a MIXED window: an i64 low bound against a literal high —
+  // the i32 lane zexts into the i64 domain, and a negative i32
+  // bound there keeps the unsigned order (traps, never wraps)
+  let m = xs[a..3];
+  printf("{}\n", m[0] + m[1]);
+  let neg: i32 = -1;
+  let t2 = xs[a..neg];
+  return len(t2) as i32;
 }
