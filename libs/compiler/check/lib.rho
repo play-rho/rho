@@ -2996,6 +2996,50 @@ fn wr5_poison(p: Wr5Pair, n: string) -> bool {
   return false;
 }
 
+// defect 86: patterns are a binding form the walks must respect —
+// an arm pattern binding a tracked name shadows it inside the arm,
+// and a name-based marker would forge proofs for the shadow's
+// accesses. The arm's pattern rides lhs (the match walk's law).
+fn wr5_pat_binds(pat: Option[Node], n: string) -> bool {
+  match pat {
+    Option.Some(pn) => {
+      let mut bnd = Vec[string] { buf: [], n: 0 };
+      collect_binders(pn, mut bnd);
+      let mut i = 0;
+      while i < bnd.len() {
+        if bnd.get(i).get() == n {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Option.None => {},
+  }
+  return false;
+}
+
+// the mark walk's pattern half: every tracked name the arm's
+// pattern binds joins the poison set before the body walk (the
+// arm guard runs before the bind takes effect — it still proves)
+fn wr5_pat_poisons(pat: Option[Node], p: Wr5Pair, mut written: Vec[string]) {
+  match pat {
+    Option.Some(pn) => {
+      let mut bnd = Vec[string] { buf: [], n: 0 };
+      collect_binders(pn, mut bnd);
+      let mut i = 0;
+      while i < bnd.len() {
+        let n = bnd.get(i).get();
+        if wr5_poison(p, n) {
+          written.push(n);
+        }
+        i = i + 1;
+      }
+    },
+    Option.None => {},
+  }
+}
+
 fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
   let k = e.kind as i32;
   if k == NodeKind.Index as i32 {
@@ -3188,6 +3232,9 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
         },
         Option.None => {},
       }
+      // defect 86: a pattern binding of a tracked name shadows it
+      // for the arm's body — poison before the body walk
+      wr5_pat_poisons(a.lhs, p, mut written);
       match a.body {
         Option.Some(bd) => {
           if bd.kind as i32 == NodeKind.Block as i32 {
@@ -3396,6 +3443,11 @@ fn wr5_sign_scan_expr(mut e: Node, ivar: string, mode: i32, in_nested_loop: bool
     let mut i = 0;
     while i < e.arms.len() {
       let a = e.arms.get(i).get();
+      // defect 86: the arm pattern binds the tracked name — the
+      // binding is shadowed inside, refuse the induction
+      if wr5_pat_binds(a.lhs, ivar) {
+        bad.set(0, true);
+      }
       match a.guard {
         Option.Some(g) => {
           wr5_sign_scan_expr(mut g, ivar, mode, in_nested_loop, mut bad, mut budget);
@@ -3870,6 +3922,11 @@ fn wr5_snap_scan_expr(mut e: Node, base: string, snap: string, mut bad: Vec[bool
     let mut i = 0;
     while i < e.arms.len() {
       let a = e.arms.get(i).get();
+      // defect 86: the arm pattern binds the measured binding or
+      // the snapshot name — shadowed inside, refuse
+      if wr5_pat_binds(a.lhs, base) || wr5_pat_binds(a.lhs, snap) {
+        bad.set(0, true);
+      }
       match a.guard {
         Option.Some(g) => {
           wr5_snap_scan_expr(mut g, base, snap, mut bad);

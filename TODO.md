@@ -1933,6 +1933,36 @@ first). The additive law (plan §0) governs everything.
 
 ## Status log
 
+### 2026-10-06 (session 10 — defect 86 closed; W.R5 cut 5 in flight)
+
+- **DEFECT 86 FILED AND CLOSED same session** (a forged proof in
+  the W.R5 walks, both compilers): match-arm patterns BIND, and a
+  pattern binding a tracked name (`match o { Option.Some(i) =>
+  xs[i] }` under `while i < len(xs)`) shadows the counter inside
+  the arm — the name-based marker proved the SHADOW's accesses.
+  The probe was unambiguous: `Option.Some(999)` inside a cut-2
+  loop printed a silent garbage `0` and exited 0 where the
+  different-name twin trapped 101. Fix, both sides: a
+  pattern-binds walker (pat_binds_name / wr5_pat_binds over
+  PAT_BIND, PAT_OR, PAT_VARIANT, PAT_STRUCT — struct patterns
+  ride a later wave but the walker already covers them); the
+  mark walk poisons every tracked name the arm's pattern binds
+  (the arm GUARD still proves — it runs before the bind takes
+  effect); the sign and snapshot scans refuse outright. Precise,
+  not blanket: a pattern binding a DIFFERENT name still proves
+  the counter's accesses. Pins: checktest
+  pattern_shadow_keeps_check (variant shadow cut-2 + cut-3 rows
+  keep-and-trap, or-pattern shadow row, precision row) + the
+  battery's defect-86 row (3 keep probes + the free twin +
+  self_run trap/60 checks); portmap registered. Corpus clean:
+  suites 174/174, superdiff 172/0/2, battery 198/198 (199 with
+  the new row), selftest 1986/0. TOOLING NOTE: the interactive
+  shell's grep is ugrep, which false-negatives on wasm binaries
+  — byte checks there must use `command grep` or python (the
+  checktest harness's own sh() → /bin/sh grep is unaffected).
+- inherited W.R5 cut 4 UNCOMMITTED from session 9 (verified
+  green, committed as 987ebb3 at the session's open).
+
 ### 2026-10-06 (session 9 — W.R3 cut 1 lands)
 
 - inherited the escape pass UNCOMMITTED from session 8's

@@ -168,6 +168,8 @@ MARKS = {
                                               "the drop/keep matrix; mirrored row in the same battery file"),
     ("check", "while_snapshot_guard_fuzz"): ("skip: boot-internal twin differential at the CLI level (let n = len(s) vs let n = len(s) + 0 through rho run); the self side rides the corpus's 33 snapshot sites through superdiff",
                                               ""),
+    ("check", "pattern_shadow_keeps_check"): ('facade:"defect 86: a pattern binding of a tracked name never forges a proof"',
+                                              "the drop/keep matrix + the trap/run behavior; mirrored row in the same battery file"),
     ("check", "cmp_steps_on_demand"): ("skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff",
                                        ""),
 }

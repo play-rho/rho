@@ -1616,6 +1616,35 @@ static bool wr5_pair_poisons(const GuardPair *p, Sym n) {
            || (p->snap.id && sym_eq(n, p->snap));
 }
 
+// does the pattern bind the name? Patterns are a binding form the
+// W.R5 walks must respect (defect 86): an arm pattern binding a
+// tracked name shadows it inside the arm — the marker must stop
+// proving there, or the shadow's accesses ride a proof bought for
+// the tracked binding. Wildcards and literals bind nothing.
+static bool pat_binds_name(Node *pat, Sym n) {
+    if (!pat) return false;
+    switch (pat->kind) {
+    case ND_PAT_BIND:
+        return sym_eq(pat->u.name, n);
+    case ND_PAT_OR:
+        for (usize i = 0; i < ALEN(pat->u.elems); i++)
+            if (pat_binds_name(pat->u.elems[i], n)) return true;
+        return false;
+    case ND_PAT_VARIANT:
+        for (usize i = 0; i < ALEN(pat->u.pat_var.pats); i++)
+            if (pat_binds_name(pat->u.pat_var.pats[i], n)) return true;
+        for (usize i = 0; i < ALEN(pat->u.pat_var.fpats); i++)
+            if (pat_binds_name(pat->u.pat_var.fpats[i], n)) return true;
+        return false;
+    case ND_PAT_STRUCT:
+        for (usize i = 0; i < ALEN(pat->u.pat_struct.fpats); i++)
+            if (pat_binds_name(pat->u.pat_struct.fpats[i], n)) return true;
+        return false;
+    default:
+        return false;
+    }
+}
+
 static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
                                usize np, Sym **written);
 
@@ -1707,6 +1736,21 @@ static void mark_guarded_expr(Node *e, const GuardPair *pairs,
         for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
             Node *a = e->u.match_.arms[i];
             mark_guarded_expr(a->u.arm.guard, pairs, np, written);
+            // defect 86: a pattern binding of a tracked name
+            // shadows it for the arm's body — poison before the
+            // body walk (the guard runs before the bind takes
+            // effect, so it still proves)
+            if (a->u.arm.pat) {
+                for (usize p = 0; p < np; p++) {
+                    if (pat_binds_name(a->u.arm.pat, pairs[p].ivar))
+                        APUSH(*written, pairs[p].ivar);
+                    if (pat_binds_name(a->u.arm.pat, pairs[p].base))
+                        APUSH(*written, pairs[p].base);
+                    if (pairs[p].snap.id
+                        && pat_binds_name(a->u.arm.pat, pairs[p].snap))
+                        APUSH(*written, pairs[p].snap);
+                }
+            }
             if (a->u.arm.body && a->u.arm.body->kind == ND_BLOCK)
                 mark_guarded_stmts(a->u.arm.body, pairs, np, written);
             else
@@ -1855,6 +1899,10 @@ static void sign_scan_expr(Node *e, Sym ivar, int mode,
                            in_nested_loop, bad, budget);
         for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
             Node *a = e->u.match_.arms[i];
+            // defect 86: the arm pattern binds the tracked name —
+            // the binding is shadowed inside, refuse the induction
+            if (a->u.arm.pat && pat_binds_name(a->u.arm.pat, ivar))
+                *bad = true;
             if (a->u.arm.guard)
                 sign_scan_expr(a->u.arm.guard, ivar, mode, in_nested_loop,
                                bad, budget);
@@ -2026,6 +2074,12 @@ static void snap_scan_expr(Node *e, Sym base, Sym snap, bool *bad) {
             snap_scan_expr(e->u.match_.scrutinee, base, snap, bad);
         for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
             Node *a = e->u.match_.arms[i];
+            // defect 86: the arm pattern binds the measured binding
+            // or the snapshot name — shadowed inside, refuse
+            if (a->u.arm.pat
+                && (pat_binds_name(a->u.arm.pat, base)
+                    || pat_binds_name(a->u.arm.pat, snap)))
+                *bad = true;
             if (a->u.arm.guard)
                 snap_scan_expr(a->u.arm.guard, base, snap, bad);
             if (a->u.arm.body)

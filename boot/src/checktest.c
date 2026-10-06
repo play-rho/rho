@@ -1767,6 +1767,143 @@ static void while_snapshot_guard_fuzz(void) {
     t_ok(bad == 0, "%u/120 twin divergences", bad);
 }
 
+// defect 86: match-arm patterns BIND — a pattern binding a tracked
+// name shadows it inside the arm, and the name-based W.R5 marker
+// proved the SHADOW's accesses (a forged proof: the probe read
+// garbage silently where the unshadowed twin trapped). Every walk
+// now respects the bind: the mark walk poisons the bound name, the
+// sign and snapshot scans refuse outright. A pattern binding a
+// DIFFERENT name still proves the counter's accesses (precise,
+// not blanket).
+static void pattern_shadow_keeps_check(void) {
+    static char dbuf[] = "/tmp/d86checkXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    char p1[256], p2[256], p3[256], p4[256];
+    snprintf(p1, sizeof p1, "%s/a.rho", dbuf);
+    snprintf(p2, sizeof p2, "%s/b.rho", dbuf);
+    snprintf(p3, sizeof p3, "%s/c.rho", dbuf);
+    snprintf(p4, sizeof p4, "%s/d.rho", dbuf);
+    // the shadow row (cut 2 form): the arm binds `i` — xs[i] in
+    // the arm names the PAYLOAD (999), not the counter
+    write_file(p1,
+        "fn sum(xs: []i32, o: Option[usize]) -> i32 {\n"
+        "  let mut i: usize = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) {\n"
+        "    match o {\n"
+        "      Option.Some(i) => { t += xs[i]; },\n"
+        "      Option.None => { t += 1; },\n"
+        "    }\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [10, 20, 30];\n"
+        "  printf(\"{}\\n\", sum(v, Option.Some(999)));\n"
+        "  return 0;\n"
+        "}\n");
+    // the shadow row (cut 3 form): the sign scan refuses the
+    // induction when a pattern binds the tracked name
+    write_file(p2,
+        "fn sum(xs: []i32, o: Option[i32]) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    match o {\n"
+        "      Option.Some(i) => { t += xs[i]; },\n"
+        "      Option.None => { t += 1; },\n"
+        "    }\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [10, 20, 30];\n"
+        "  printf(\"{}\\n\", sum(v, Option.Some(999)));\n"
+        "  return 0;\n"
+        "}\n");
+    // the precision row: the arm binds k — xs[i] in the arm still
+    // names the counter and still proves
+    write_file(p3,
+        "fn sum(xs: []i32, o: Option[usize]) -> i32 {\n"
+        "  let mut i: usize = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) {\n"
+        "    match o {\n"
+        "      Option.Some(k) => { t += xs[i]; },\n"
+        "      Option.None => { t += 1; },\n"
+        "    }\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [10, 20, 30];\n"
+        "  printf(\"{}\\n\", sum(v, Option.Some(9)));\n"
+        "  return 0;\n"
+        "}\n");
+    // the or-pattern row: both alternatives bind the tracked name —
+    // the PAT_OR recursion walks the same poison path (struct
+    // patterns ride a later wave; when they land the field
+    // subpatterns join here)
+    write_file(p4,
+        "enum E { A(usize), B(usize), N }\n"
+        "fn sum(xs: []i32, e: E) -> i32 {\n"
+        "  let mut i: usize = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) {\n"
+        "    match e {\n"
+        "      E.A(i) | E.B(i) => { t += xs[i]; },\n"
+        "      E.N => { t += 1; },\n"
+        "    }\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [10, 20, 30];\n"
+        "  printf(\"{}\\n\", sum(v, E.A(999)));\n"
+        "  return 0;\n"
+        "}\n");
+    char cmd[512];
+    // p1: the check stays and the run traps (the unfixed compiler
+    // printed garbage and exited 0)
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -o %s/a.wasm >/dev/null 2>&1", p1, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/a.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s >/dev/null 2>&1", p1);
+    t_eq_i64((i64)sh(cmd), 101);
+    // p2: the sign scan refused — the check stays (compiled only)
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -o %s/b.wasm >/dev/null 2>&1", p2, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/b.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    // p3: precise — the counter's access still proves
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -o %s/c.wasm >/dev/null 2>&1", p3, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/c.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 1);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s >/dev/null 2>&1", p3);
+    t_eq_i64((i64)sh(cmd), 0);
+    // p4: the or-pattern binds the name in both alternatives —
+    // check stays and the run traps
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -o %s/d.wasm >/dev/null 2>&1", p4, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/d.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s >/dev/null 2>&1", p4);
+    t_eq_i64((i64)sh(cmd), 101);
+}
+
 static Test tests[] = {
     { "for_access_check_free (W.R5)", for_access_check_free },
     { "while_guard_check_free (W.R5 cut 2)", while_guard_check_free },
@@ -1775,6 +1912,7 @@ static Test tests[] = {
     { "while_signed_guard_fuzz (W.R5 cut 3)", while_signed_guard_fuzz },
     { "while_snapshot_check_free (W.R5 cut 4)", while_snapshot_check_free },
     { "while_snapshot_guard_fuzz (W.R5 cut 4)", while_snapshot_guard_fuzz },
+    { "pattern_shadow_keeps_check (defect 86)", pattern_shadow_keeps_check },
     { "cmp_steps_on_demand (W.R4 T2)", cmp_steps_on_demand },
     { "advisories_warn_not_refuse", advisories_warn_not_refuse },
     { "prelude_identity", prelude_identity },
