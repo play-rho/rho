@@ -2447,15 +2447,37 @@ first). The additive law (plan §0) governs everything.
   the MIN, overflow past i64/u64 max, empty/sign-only/non-digit/
   leading-space refusals, the to_text forms — identical output
   under both compilers' binaries).
-- **DEFECTS 97 (FILED, OPEN) + 98 (CLOSED) — the std wave
+- **0.2.2 SLICES E+F LANDED** — E (ed1a039): std.encoding,
+  to_hex/from_hex + to_base64/from_base64 (RFC 4648, '=' pad,
+  five refusal categories), the pin rides the RFC's own
+  vectors. F (1c0313a): std.hash, fnv1a64 + the SHA-256 port
+  of boot/src/sha256.c (line-faithful per the plan's
+  no-fresh-audit law) — streaming + one-shot, the FIPS vectors
+  pin the block boundary and two-block padding paths, the FNV
+  goldens cross-checked against python. Both identical under
+  the two compilers' binaries. NOTE for the pkg wave: boot's
+  lockfile digest can now ride std.hash through the self side.
+- **DEFECTS 97 + 98 (BOTH CLOSED same session) — the std wave
   keeps shaking the self checker out.** 97: impl_trait_method's
-  `!im.generic` excludes GENERIC impls from method resolution —
-  `impl[T: Show] Show for Vec[T]` is invisible on self
-  ("'Vec' is not printable", even with the module imported)
-  while boot resolves it with bounds verification; fixing it
-  means generic-impl method instantiation (targs substitution
-  at the call), a dedicated self-side wave — the corpus pins
-  avoid Vec printing until then. 98: a slice literal meeting a
+  `!im.generic` excluded GENERIC impls from method resolution —
+  `impl[T: Show] Show for Vec[T]` was invisible on self ("'Vec'
+  is not printable", even with the module imported) while boot
+  resolves it. Fix, three pieces riding the EXISTING
+  owner-method instantiation registry: (1) the lookup accepts a
+  generic impl when the receiver's App args match the impl's
+  targs arities (ImplSym carries targ_names/targ_bounds; the
+  impl decl's targs hold names only — the bounds verify at the
+  declaration, a non-Show element refuses at the clone's
+  lowering); (2) the printf check site MINTS the owner-method
+  clone (facade-side mint_generic_show — impls.rho cannot, the
+  module-cycle law keeps instantiate_method in the facade);
+  (3) the lowering's Show dispatch finds the clone in
+  ck.ginsts by template + targs and calls it (the template name
+  has no code). Vec[i32], Vec[string], Vec[Vec[i32]] and the
+  empty instance all print IDENTICALLY on both compilers — pin
+  tests/std/generic_show. THE FIRST `pub mut var` ATTEMPT died
+  on the grammar (no such surface); the re-derive-at-caller
+  shape is the idiomatic answer. 98: a slice literal meeting a
   []T-typed param at a call site force-ASSIGNED (unify_assign
   T = i32 → refused) where boot lets the literal default and
   the call-site unify BIND T — self's SliceLit now takes the

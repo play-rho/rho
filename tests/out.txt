@@ -177,6 +177,8 @@ ok   file:tests/std/algorithms_test.rho
 ok   file:tests/std/collections_api_test.rho
 ok   file:tests/std/collections_test.rho
 ok   file:tests/std/encoding_test.rho
+ok   file:tests/std/generic_show_test.rho
+ok   file:tests/std/hash_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/parse_test.rho
@@ -193,4 +195,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-195/195 passed
+197/197 passed

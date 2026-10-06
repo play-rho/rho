@@ -97,6 +97,7 @@ use tyutil.fn_ret_of;
 use tyutil.is_handle;
 use tyutil.ty_gparamize;
 pub use tyutil.ty_is_int;
+pub use tyutil.targs_same;
 pub use tyutil.ty_is_float;
 pub use tyutil.int_fits;
 pub use tyutil.float_fits;
@@ -1015,6 +1016,33 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
 // plain fn in the SITE's context — substituted types resolve
 // there — with the home's names still reachable through the use
 // closure when the site pulls the module in.
+// defect 97: when `at` prints through a GENERIC impl (e.g.
+// impl[T: Show] Show for Vec[T]), mint the owner-method clone
+// (Vec[i32]'s to_str$i32) into the ginsts registry — first use
+// dedupes; the lowering's Show dispatch looks the clone up
+fn mint_generic_show(mut ck: Ck, at: Ty) {
+  match at {
+    Ty.App(_, aargs) => {
+      match impl_show_to_str(ck, ck.cur_mod, at) {
+        Option.Some(im) => {
+          if im.generic && im.targ_names.len() == len(aargs) as i32 {
+            let mut fd = im.methods.get(0).get();
+            let mut j = 0;
+            while j < im.methods.len() {
+              if im.methods.get(j).get().name == "to_str" {
+                fd = im.methods.get(j).get();
+              }
+              j = j + 1;
+            }
+            let _cl = instantiate_method(mut ck, fd, im.home, im.targ_names, aargs);
+          }
+        },
+        Option.None => {},
+      }
+    },
+    _ => {},
+  }
+}
 pub fn instantiate(mut ck: Ck, f: Node, home: Module, targs: []Ty) -> Node {
   let mut names = Vec[string] { buf: [], n: 0 };
   let mut g = 0;
@@ -1386,6 +1414,11 @@ fn printf_anchor_ok(mut ck: Ck, e: Node) -> bool {
             if !ty_printable(mut ck, at) {
               ok = false;
             } else {
+              // defect 97: a GENERIC Show impl mints its
+              // owner-method clone here — the only mutable-ck
+              // moment; the lowering finds the clone in the
+              // ginsts registry by template + targs
+              mint_generic_show(mut ck, at);
               if !fmt_dir_type_ok(mut ck, holes.get(hi).get(), at) {
                 ok = false;
               }

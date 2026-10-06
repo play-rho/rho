@@ -38,9 +38,17 @@ pub struct ImplSym {
   target: string,
   methods: Vec[Node],
   home: Module,
-  // an impl with targs (`impl[T] ... for Vec[T]`) instantiates per
-  // use — the operator sites dispatch only plain impls
+  // an impl with targs (`impl[T] ... for Vec[T]`) instantiates
+  // per use (defect 97: the Show dispatch mints the owner-method
+  // clone at the check site, the lowering finds it in the
+  // registry) — plain impls dispatch as before
   generic: bool,
+  // the impl's own targs' names, in declaration order (the
+  // owner's gparams they bind)
+  targ_names: Vec[string],
+  // the impl's own targs' bounds (same order; empty strings =
+  // unbounded)
+  targ_bounds: Vec[Vec[string]],
 }
 pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
   match t {
@@ -357,7 +365,20 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
       if d.trait_segs.len() > 0 {
         tn = d.trait_segs.get(0).get();
       }
-      out.push(ImplSym { trait_name: tn, target: d.target, methods: ms, home: m, generic: d.targs.len() > 0 });
+      let mut tnames = Vec[string] { buf: [], n: 0 };
+      let mut tbounds = Vec[Vec[string]] { buf: [], n: 0 };
+      let mut ti = 0;
+      while ti < d.targs.len() {
+        // the impl decl's targs carry NAMES only (the bounds are
+        // checked at the impl's own declaration; an instantiation
+        // over a non-Show element refuses at the clone's lowering
+        // — the printable walk there)
+        tnames.push(d.targs.get(ti).get());
+        let empty = Vec[string] { buf: [], n: 0 };
+        tbounds.push(empty);
+        ti = ti + 1;
+      }
+      out.push(ImplSym { trait_name: tn, target: d.target, methods: ms, home: m, generic: d.targs.len() > 0, targ_names: tnames, targ_bounds: tbounds });
     }
     i = i + 1;
   }
@@ -417,7 +438,34 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
       let mut i = 0;
       while i < imps.len() {
         let im = imps.get(i).get();
-        if im.trait_name == trait_name && im.target == name && !im.generic {
+        if im.trait_name == trait_name && im.target == name {
+          // a GENERIC impl instantiates per use (defect 97): the
+          // receiver's type args become the impl's targs, and
+          // every bounded targ must satisfy its bound at this
+          // instantiation
+          if im.generic {
+            if im.targ_names.len() != len(args) as i32 {
+              i = i + 1;
+              continue;
+            }
+            let mut bounds_ok = true;
+            let mut bi = 0;
+            while bi < im.targ_names.len() {
+              let bs = im.targ_bounds.get(bi).get();
+              let mut b2 = 0;
+              while b2 < bs.len() {
+                if bs.get(b2).get() != "" && !satisfies(ck, from, args[bi], bs.get(b2).get()) {
+                  bounds_ok = false;
+                }
+                b2 = b2 + 1;
+              }
+              bi = bi + 1;
+            }
+            if !bounds_ok {
+              i = i + 1;
+              continue;
+            }
+          }
           let mut j = 0;
           while j < im.methods.len() {
             let f = im.methods.get(j).get();
@@ -480,7 +528,7 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
         return false;
       }
       match impl_show_to_str(ck, ck.cur_mod, t) {
-        Option.Some(f) => {
+        Option.Some(im) => {
           return true;
         },
         Option.None => {},

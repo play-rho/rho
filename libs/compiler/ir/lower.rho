@@ -40,6 +40,7 @@ use check.CVal;
 use check.Local;
 use check.Ty;
 use check.same;
+use check.targs_same;
 use check.render;
 use check.ty_gparamize;
 use check.unify_into;
@@ -5431,11 +5432,31 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: i32) -> u32 {
                 }
                 j = j + 1;
               }
+              // defect 97: a GENERIC impl's check site minted
+              // the owner-method clone into ginsts — dispatch to
+              // the clone (Vec[i32] prints via to_str$i32), the
+              // template name alone has no code
+              let mut call_fn = fd2;
+              if im.generic {
+                match at {
+                  Ty.App(_, aargs) => {
+                    let mut gi = 0;
+                    while gi < lw.ck.ginsts.len() {
+                      let g2 = lw.ck.ginsts.get(gi).get();
+                      if g2.f == fd2 && targs_same(g2.targs, aargs) {
+                        call_fn = g2.clone;
+                      }
+                      gi = gi + 1;
+                    }
+                  },
+                  _ => {},
+                }
+              }
               let v = low_expr(mut lw, arg, Option.Some(at));
               if lw.err != "" || lw.dead {
                 return sb;
               }
-              let ir_name = ir_fn_name(im.home, fd2);
+              let ir_name = ir_fn_name(im.home, call_fn);
               let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
               lw.f.emit_at(lw.cur, pb, IrOp.Call(ir_name, vec1(v)));
               owned = true;

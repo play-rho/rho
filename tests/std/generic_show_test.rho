@@ -1,0 +1,18 @@
+// spec: type-system §16 (defect 97's proof) — a GENERIC impl
+// (`impl[T: Show] Show for Vec[T]`) prints at any instantiation:
+// the check site mints the owner-method clone, the dispatch
+// calls it; nested and empty instances included, identical on
+// both compilers
+// exit: 0
+// out: [1, 2] [x, yz] [[1, 2], [1, 2]]
+// out: empty []
+use std.collections.Vec;
+fn main() -> i32 {
+  let v = Vec[i32] { buf: [1, 2], n: 2 };
+  let s = Vec[string] { buf: ["x", "yz"], n: 2 };
+  let nested = Vec[Vec[i32]] { buf: [v, v], n: 2 };
+  printf("{} {} {}\n", v, s, nested);
+  let e = Vec[i32] { buf: [], n: 0 };
+  printf("empty {}\n", e);
+  return 0;
+}
