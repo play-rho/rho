@@ -1607,6 +1607,22 @@ and `intrinsics.native` (D6).
       (SUBS/B.GT+2/B+3/RET arms, exit 7), and smoke legs for all
       four ISel images (amd64+arm64 × straight+branch; docker
       daemon down at landing — leg 2 SKIPs, byte images green).]
+      [slice 5a landed 2026-10-07 (f9738e3): ISel Load/Store on
+      BOTH ISAs — amd64 disp8/disp32 with the SIB law (rsp/r12
+      bases), arm64 8-aligned imm12 LDR/STR (misaligned or huge
+      refuses by name); a Store DEFINES NOTHING (its dst field
+      is unused — the interval filler skips it); byte-pinned
+      store/load round-trips on both. slice 5b (09b6a91): Br
+      block args — the parallel-move resolver (independent-pair
+      sweep, cycles broken through the r11 scratch — amd64 side;
+      arm64's twin still refuses Br args, x16 breaker pending),
+      block params def at the block base, term args use at the
+      term position, the per-edge arity law; CONDITIONAL edges
+      still refuse args (the landing pads are the next slice —
+      the then-moves cannot run before the branch). Rho gotchas
+      added to the pile: Result[[], string] does not exist (use
+      i32); `a.emit8((0xNN | expr) as u8)` types the literal AS
+      u8 in context — park in a let.]
       [SLICE 5+ DESIGN NOTES (written 2026-10-07 morning, for
       the next session — zero code, planning only): (a) ISel
       widening, the order that pays: 1. Load/Store over the
