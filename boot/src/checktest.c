@@ -970,9 +970,11 @@ static void while_guard_check_free(void) {
         "  printf(\"{}\\n\", sum(v));\n"
         "  return 0;\n"
         "}\n");
-    // the signed idiom (len as i32 with an i32 counter) is NOT
-    // provable — a negative i would slip the guard — the check
-    // stays on both compilers
+    // W.R5 cut 3 flipped this row's expectation: the signed
+    // idiom with the canonical shape (a non-negative literal
+    // init and one `+1` per iteration) now PROVES — the check
+    // drops (the sign induction; before cut 3 a negative i
+    // could slip the guard, so the check stayed)
     char p5[256];
     snprintf(p5, sizeof p5, "%s/e.rho", dbuf);
     write_file(p5,
@@ -1017,11 +1019,210 @@ static void while_guard_check_free(void) {
     t_eq_i64((i64)sh(cmd), 0);
     snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/d.wasm", dbuf);
     t_eq_i64((i64)sh(cmd), 0);
+    // p5: cut 3 proves the canonical signed shape — check-free
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -o %s/e.wasm >/dev/null 2>&1", p5, dbuf);
     t_eq_i64((i64)sh(cmd), 0);
     snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/e.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 1);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s >/dev/null 2>&1", p5);
     t_eq_i64((i64)sh(cmd), 0);
+}
+
+// W.R5 cut 3: the signed idiom's proof matrix — the sign
+// induction drops the check only for the canonical write
+// discipline; every shape that could wrap, run unboundedly
+// often, or lose the name keeps its check (compiled only,
+// never run)
+static void while_signed_check_free(void) {
+    static char dbuf[] = "/tmp/wr5c3checkXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    // the free family: pre-loop const reset + if-branch access
+    char p1[256], p2[256];
+    snprintf(p1, sizeof p1, "%s/a.rho", dbuf);
+    snprintf(p2, sizeof p2, "%s/b.rho", dbuf);
+    write_file(p1,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  i = 2;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    t += xs[i];\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p2,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    if t == 0 {\n"
+        "      t += xs[i];\n"
+        "    }\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    // the keep family: negative init, non-+1 step, nested-loop
+    // write, deferred write, body shadow, accumulating pre-loop
+    // write, write-first order
+    char p3[256], p4[256], p5[256], p6[256], p7[256], p8[256], p9[256];
+    snprintf(p3, sizeof p3, "%s/c.rho", dbuf);
+    snprintf(p4, sizeof p4, "%s/d.rho", dbuf);
+    snprintf(p5, sizeof p5, "%s/e.rho", dbuf);
+    snprintf(p6, sizeof p6, "%s/f.rho", dbuf);
+    snprintf(p7, sizeof p7, "%s/g.rho", dbuf);
+    snprintf(p8, sizeof p8, "%s/h.rho", dbuf);
+    snprintf(p9, sizeof p9, "%s/i.rho", dbuf);
+    write_file(p3,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = -1;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    t += xs[i];\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p4,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    t += xs[i];\n"
+        "    i = i + 2;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p5,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    while t < 3 {\n"
+        "      i += 1;\n"
+        "    }\n"
+        "    t += xs[i];\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p6,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    defer i = i + 1;\n"
+        "    t += xs[i];\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p7,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    let i = 1;\n"
+        "    t += xs[i];\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p8,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  i = i + 3;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    t += xs[i];\n"
+        "    i += 1;\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    write_file(p9,
+        "fn sum(xs: []i32) -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let mut t = 0;\n"
+        "  while i < len(xs) as i32 {\n"
+        "    i += 1;\n"
+        "    t += xs[i];\n"
+        "  }\n"
+        "  return t;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let v = [1, 2, 3];\n"
+        "  printf(\"{}\\n\", sum(v));\n"
+        "  return 0;\n"
+        "}\n");
+    char cmd[512];
+    // p1/p2: check-free (the proof held)
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -o %s/a.wasm >/dev/null 2>&1", p1, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/a.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 1);
+    snprintf(cmd, sizeof cmd, "./build/rho run %s >/dev/null 2>&1", p1);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s -o %s/b.wasm >/dev/null 2>&1", p2, dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/b.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 1);
+    // p3..p9: the check stays
+    static const struct { const char *tag; } keep[] = {
+        { "c" }, { "d" }, { "e" }, { "f" }, { "g" }, { "h" }, { "i" },
+    };
+    for (usize i = 0; i < sizeof keep / sizeof keep[0]; i++) {
+        char src[256], out[256];
+        snprintf(src, sizeof src, "%s/%s.rho", dbuf, keep[i].tag);
+        snprintf(out, sizeof out, "%s/%s.wasm", dbuf, keep[i].tag);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho build %s -o %s >/dev/null 2>&1", src, out);
+        t_eq_i64((i64)sh(cmd), 0);
+        snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s", out);
+        t_eq_i64((i64)sh(cmd), 0);
+    }
 }
 
 // W.R5 cut 2's dedicated fuzz row: random guard-loop programs,
@@ -1146,10 +1347,131 @@ static void while_guard_fuzz(void) {
     t_ok(bad == 0, "%u/120 twin divergences", bad);
 }
 
+// W.R5 cut 3's dedicated fuzz row: the signed idiom as semantic
+// twins — `while i < len(s) as i32` vs `while i < len(s) as i32
+// + 0`. The +0 form is semantically identical but the rhs is a
+// binop, not the cast form, so its build keeps every bounds
+// check; stdout+exit must match across both twins (an unsound
+// sign induction would let one twin run past an access the
+// other traps on). Bodies always end with `i += 1` so every
+// loop terminates.
+static u64 wr5fs_seed = 0x5eed20261007ULL;
+static u32 wr5fs_next(u32 bound) {
+    wr5fs_seed = wr5fs_seed * 6364136223846793005ULL
+                 + 1442695040888963407ULL;
+    return (u32)((wr5fs_seed >> 33) % bound);
+}
+
+static void while_signed_guard_fuzz(void) {
+    static char dbuf[] = "/tmp/wr5sfuzzXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    char pa[256], pb[256];
+    snprintf(pa, sizeof pa, "%s/a.rho", dbuf);
+    snprintf(pb, sizeof pb, "%s/b.rho", dbuf);
+    u32 bad = 0;
+    for (u32 round = 0; round < 120; round++) {
+        u32 slen = 1 + wr5fs_next(5);          // 1..5 elements
+        u32 iinit = wr5fs_next(slen + 2);      // sometimes == len
+        char body[512];
+        usize bo = 0;
+        bo += (usize)snprintf(body + bo, sizeof body - bo,
+                              "    t += s[i];\n");
+        u32 nmid = wr5fs_next(3);
+        for (u32 m = 0; m < nmid; m++) {
+            u32 shape = wr5fs_next(4);
+            if (shape == 0) {
+                // an early write: the following access keeps its
+                // check (the sound-but-unproven shape)
+                bo += (usize)snprintf(body + bo, sizeof body - bo,
+                                      "    i += %u;\n    t += s[i];\n",
+                                      1 + wr5fs_next(2));
+            } else if (shape == 1) {
+                bo += (usize)snprintf(body + bo, sizeof body - bo,
+                        "    if t %% 2 == 0 {\n      t += s[i];\n    }\n");
+            } else if (shape == 2) {
+                bo += (usize)snprintf(body + bo, sizeof body - bo,
+                        "    while j < len(s) {\n"
+                        "      t += s[j];\n      j += 1;\n    }\n");
+            } else {
+                bo += (usize)snprintf(body + bo, sizeof body - bo,
+                                      "    t += s[i];\n");
+            }
+        }
+        bo += (usize)snprintf(body + bo, sizeof body - bo,
+                              "    i += 1;\n");
+        char prog[1024], twin[1024];
+        char elems[64];
+        usize eo = 0;
+        for (u32 e = 0; e < slen; e++)
+            eo += (usize)snprintf(elems + eo, sizeof elems - eo,
+                                  "%s%u", e ? ", " : "",
+                                  1 + wr5fs_next(9));
+        snprintf(prog, sizeof prog,
+            "fn main() -> i32 {\n"
+            "  let s = [%s];\n"
+            "  let mut i = %u;\n"
+            "  let mut j: usize = 0;\n"
+            "  let mut t = 0;\n"
+            "  while i < len(s) as i32 {\n"
+            "%s"
+            "  }\n"
+            "  printf(\"{} {}\\n\", i, t);\n"
+            "  return 0;\n"
+            "}\n", elems, iinit, body);
+        snprintf(twin, sizeof twin,
+            "fn main() -> i32 {\n"
+            "  let s = [%s];\n"
+            "  let mut i = %u;\n"
+            "  let mut j: usize = 0;\n"
+            "  let mut t = 0;\n"
+            "  while i < len(s) as i32 + 0 {\n"
+            "%s"
+            "  }\n"
+            "  printf(\"{} {}\\n\", i, t);\n"
+            "  return 0;\n"
+            "}\n", elems, iinit, body);
+        write_file(pa, prog);
+        write_file(pb, twin);
+        char cmd[512], ca[256], cb[256];
+        snprintf(ca, sizeof ca, "%s/a.out", dbuf);
+        snprintf(cb, sizeof cb, "%s/b.out", dbuf);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >%s 2>/dev/null", pa, ca);
+        int ra = sh(cmd);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >%s 2>/dev/null", pb, cb);
+        int rb = sh(cmd);
+        FILE *fa = fopen(ca, "rb"), *fb = fopen(cb, "rb");
+        char bufb[256];
+        bool same = ra == rb;
+        while (same && fa && fb) {
+            usize na = fread(bufb, 1, sizeof bufb, fa);
+            usize nb2 = fread(body, 1, sizeof body, fb);
+            if (memcmp(bufb, body, na < nb2 ? na : nb2) != 0
+                || na != nb2) {
+                same = false;
+                break;
+            }
+            if (na == 0) break;
+        }
+        if (fa) fclose(fa);
+        if (fb) fclose(fb);
+        if (!same) {
+            bad++;
+            if (bad == 1)
+                t_ok(false, "twin divergence at round %u "
+                     "(rc %d vs %d):\n%s", round, ra, rb, prog);
+        }
+    }
+    t_ok(bad == 0, "%u/120 twin divergences", bad);
+}
+
 static Test tests[] = {
     { "for_access_check_free (W.R5)", for_access_check_free },
     { "while_guard_check_free (W.R5 cut 2)", while_guard_check_free },
     { "while_guard_fuzz (W.R5 cut 2)", while_guard_fuzz },
+    { "while_signed_check_free (W.R5 cut 3)", while_signed_check_free },
+    { "while_signed_guard_fuzz (W.R5 cut 3)", while_signed_guard_fuzz },
     { "cmp_steps_on_demand (W.R4 T2)", cmp_steps_on_demand },
     { "advisories_warn_not_refuse", advisories_warn_not_refuse },
     { "prelude_identity", prelude_identity },

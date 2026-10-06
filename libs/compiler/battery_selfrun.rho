@@ -1049,8 +1049,8 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
   // the proof); a write before the access, or a shadowing let,
   // keeps it. The counter must be usize — the same-type law with
   // the builtin's usize return is what makes non-negativity a
-  // given (the signed `as i32` idiom is NOT provable here and
-  // keeps its check — that rides a later cut).
+  // given (the signed `as i32` idiom proved via cut 3's sign
+  // induction; its probe below flipped free with that cut).
   let src = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   match io.write_file("/tmp/wr5c2_probe.rho", src) {
     Result.Err(e) => {
@@ -1119,9 +1119,11 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
       assert(str_contains(s5, "index out of bounds"));
     },
   }
-  // the signed idiom (len as i32 with an i32 counter) is NOT
-  // provable — a negative i would slip the guard — the check
-  // stays on both compilers
+  // W.R5 cut 3 flipped this row's expectation: the signed idiom
+  // with the canonical shape (a non-negative literal init and
+  // one `+1` per iteration) now PROVES via the sign induction —
+  // check-free (before cut 3 a negative i could slip the guard,
+  // so the check stayed)
   let src5 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   match io.write_file("/tmp/wr5c2_probe5.rho", src5) {
     Result.Err(e) => {
@@ -1135,9 +1137,94 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
     },
     Result.Ok(b5) => {
       let s6 = str_from_bytes(b5.bytes, len(b5.bytes) as i32);
-      assert(str_contains(s6, "index out of bounds"));
+      assert(!str_contains(s6, "index out of bounds"));
     },
   }
+}
+test "W.R5 cut 3: the signed idiom proves through the sign induction" {
+  // `while i < len(s) as i32` with a signed counter: the guard
+  // alone proves nothing (a negative i slips it) — the proof is
+  // the induction over the binding (a non-negative literal at
+  // the let, one `+1` per iteration, resets-only before the
+  // loop; integers wrap, so the write discipline is what keeps
+  // the sign). Every other shape keeps its check.
+  let free1 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let free2 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  i = 2;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let free3 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    if t == 0 {\n      t += xs[i];\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let mut fi = 0;
+  let mut frees = Vec[string] { buf: [], n: 0 };
+  frees.push(free1);
+  frees.push(free2);
+  frees.push(free3);
+  while fi < frees.len() {
+    match io.write_file("/tmp/wr5c3_probe.rho", frees.get(fi).get()) {
+      Result.Err(e) => {
+        panic("write: " + e);
+      },
+      Result.Ok(_w) => {},
+    }
+    match driver.build_full("/tmp/wr5c3_probe.rho", false) {
+      Result.Err(e) => {
+        panic("build: " + e);
+      },
+      Result.Ok(b) => {
+        let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+        assert(!str_contains(s, "index out of bounds"));
+      },
+    }
+    fi = fi + 1;
+  }
+  // the keep family: negative init, a non-+1 step, a nested-
+  // loop write, a deferred write, a body shadow, an accumulating
+  // pre-loop write, write-first order
+  let keep1 = "fn sum(xs: []i32) -> i32 {\n  let mut i = -1;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep2 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep3 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    while t < 3 {\n      i += 1;\n    }\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep4 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    defer i = i + 1;\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep5 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    let i = 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep6 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  i = i + 3;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep7 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    i += 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let mut keeps = Vec[string] { buf: [], n: 0 };
+  keeps.push(keep1);
+  keeps.push(keep2);
+  keeps.push(keep3);
+  keeps.push(keep4);
+  keeps.push(keep5);
+  keeps.push(keep6);
+  keeps.push(keep7);
+  let mut ki = 0;
+  while ki < keeps.len() {
+    match io.write_file("/tmp/wr5c3_probe2.rho", keeps.get(ki).get()) {
+      Result.Err(e) => {
+        panic("write2: " + e);
+      },
+      Result.Ok(_w2) => {},
+    }
+    match driver.build_full("/tmp/wr5c3_probe2.rho", false) {
+      Result.Err(e) => {
+        panic("build2: " + e);
+      },
+      Result.Ok(b2) => {
+        let s2 = str_from_bytes(b2.bytes, len(b2.bytes) as i32);
+        assert(str_contains(s2, "index out of bounds"));
+      },
+    }
+    ki = ki + 1;
+  }
+  // and the free twin still RUNS right (the elimination is
+  // behavior-preserving: sum([1,2,3]) = 6, exit 0)
+  match io.write_file("/tmp/wr5c3_probe3.rho", free1) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  let r = self_run("/tmp/wr5c3_probe3.rho");
+  if !r.ok {
+    panic("run: " + r.trap);
+  }
+  assert(r.out1 == "6\n");
+  assert(r.results.get(0).get() == 0);
 }
 test "fmt: float literals print the exact runtime text" {
   assert(fmt.float_text(1.0) == "1.0");

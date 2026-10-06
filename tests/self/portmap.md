@@ -118,8 +118,10 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | advisories_warn_not_refuse | facade:"diag errors are visible, warnings are not fatal" | D7b left this row unmarked; tests/lang/lints_test rides both runners |
 | check | for_access_check_free | facade:"W.R5: the for desugar's own access carries no bounds check" | W.R5 cut 1 left this row unmarked |
 | check | cmp_steps_on_demand | skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff |  |
-| check | while_guard_check_free | facade:"W.R5 cut 2: a while len-guard proves the prefix's accesses" | the drop/keep pins; the signed-idiom negative rides both |
+| check | while_guard_check_free | facade:"W.R5 cut 2: a while len-guard proves the prefix's accesses" | the drop/keep pins; the signed-idiom row flipped free by cut 3 |
+| check | while_signed_check_free | facade:"W.R5 cut 3: the signed idiom proves through the sign induction" | the drop/keep matrix; mirrored row in the same battery file |
 | check | while_guard_fuzz | skip: boot-internal twin differential at the CLI level (len(s) vs len(s) + 0 through rho run); the self side rides the battery cut-2 row |  |
+| check | while_signed_guard_fuzz | skip: boot-internal twin differential at the CLI level (len(s) as i32 vs len(s) as i32 + 0 through rho run); the self side rides the corpus's 98 signed sites through superdiff |  |
 | wasm | roundtrip_add | facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor" |  |
 | wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
 | wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |

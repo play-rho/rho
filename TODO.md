@@ -1848,11 +1848,50 @@ first). The additive law (plan §0) governs everything.
       stdout+exit must match; an unsound elimination diverges);
       the self battery's cut-2 row (5 probes through the self
       compiler's own build_full). Canary byte-stable (the canary
-      has no guarded manual access). REMAINING for M3:
-      range-analysis cuts (const-width windows, `as i32` with
-      init/step tracking, if-guard forms) — the checker-proof
-      surface grows in later cuts, unproven accesses always keep
-      the check.
+      has no guarded manual access). CUT 3 LANDED 2026-10-06
+      (both compilers, the signed idiom): a guard of exactly
+      `i < len(s) as <signed int>` proves `s[i]` for the
+      iteration prefix when the sign of i is an inductive
+      property of the binding — the anchor is the nearest
+      preceding `let i = <non-negative literal>` in the same
+      block, writes between anchor and while may only reset to
+      non-negative literals, and the body writes i at most once
+      per iteration as exactly `i = i + 1` / `i += 1`, never
+      from inside a nested loop or a defer. THE WRAP LAW is why
+      the discipline is this tight: integers are two's
+      complement and WRAP, so `i = i + C` preserves i >= 0 only
+      when it cannot wrap — the guard pins i <= MAX-1 before
+      each iteration, so one +1 is wrap-free (a +C with C > 1,
+      or an unbounded-multiplicity write, could wrap negative
+      and slip the next guard). The range side is modular:
+      len(s) as <W-bit signed> >= 0 implies i < (len mod 2^W)
+      <= len, so the proof holds for every signed width. The
+      proof runs as a block-level pass at the end of the
+      block's check (boot ck_block; self check_block_scope +
+      block_ty — the only two funnels) because the anchor and
+      the write region belong to the enclosing block; writes
+      are tracked BY NAME (closures capture by value — never
+      descended into; name confusion only refuses, never
+      forges). Cut 2's p5 pin and the battery twin FLIPPED free
+      with this cut (their "signed keeps its check" rows were
+      pinning cut 2's own limitation). Pins: checktest
+      while_signed_check_free (3 free rows incl. the pre-loop
+      const reset and the if-branch access; 7 keep rows:
+      negative init, +2 step, nested-loop write, deferred
+      write, body shadow, accumulating pre-loop write,
+      write-first order) + while_signed_guard_fuzz (120 signed
+      twins: `len(s) as i32` vs `len(s) as i32 + 0` — the +0
+      makes the rhs a binop so the matcher refuses; stdout+exit
+      must match); the self battery's cut-3 row (10 probes
+      through build_full + a self_run behavior check). Corpus
+      impact: the 98 signed sites across tests/std/libs all
+      drop their checks; suites 174/174, superdiff 172/0/2,
+      battery 197/197, selftest 1957/0. REMAINING for M3: the
+      snapshot form (`let n = len(s); while i < n`, 33 sites),
+      const-width windows (literal-backed bases, constant
+      indices), and if-guard forms (7 sites) — the
+      checker-proof surface grows in later cuts, unproven
+      accesses always keep the check.
 
 ### W.2 — registered, later releases (not 0.2.1; mirrors plan §2.2–§2.4)
 
@@ -1895,6 +1934,23 @@ first). The additive law (plan §0) governs everything.
   the pass to stop at) earned its keep twice in one session —
   root-causing the WAT pin took one IR dump, not an emitter
   instrumentation pass.
+- **W.R5 CUT 3 LANDED same session** (the signed idiom `i <
+  len(s) as i32`, both compilers — the corpus's most common
+  loop shape, 98 sites, now check-free): the proof is a sign
+  INDUCTION over the binding (anchor + write discipline), not a
+  guard reading — the guard alone proves nothing for a signed
+  counter. The wrap law drove the discipline: one `+1` per
+  iteration is exactly what cannot wrap (the guard pins
+  i <= MAX-1); everything looser could wrap negative and slip
+  the next guard. Two expectation flips landed WITH the cut
+  (checktest p5 + the battery cut-2 twin) — they were pinning
+  cut 2's limitation, and watching them go red was the
+  red-first evidence for the cut itself. MIRROR BUG worth
+  remembering: self's `assign_op` carries the TOKEN name
+  (`"+="`), not the operator (`"+"`) — the first mirror
+  compiled clean and silently proved nothing until the probe
+  matrix caught it (the matrix also caught the battery-file
+  `let frees` missing `mut` — 62 cascade failures, one fix).
 
 ### 2026-10-06 (session 8 — W.R15 lands; W.R4 T2 + W.R5 cuts in
 ### flight)

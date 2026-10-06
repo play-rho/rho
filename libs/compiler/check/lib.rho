@@ -2872,6 +2872,9 @@ fn mk_while_1(label: string, cond: Node, body: Node) -> Node {
 fn is_int_ty(t: Ty) -> bool {
   return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32) || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
 }
+fn is_signed_int_ty(t: Ty) -> bool {
+  return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32) || same(t, Ty.I64);
+}
 // ---- W.R5 cut 2: guard-proved index accesses ------------------------
 //
 // the boot twin's law, mirrored statement for statement: a
@@ -2890,6 +2893,7 @@ fn is_int_ty(t: Ty) -> bool {
 struct Wr5Pair {
   ivar: string,
   base: string,
+  signed: bool,
 }
 
 fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
@@ -2911,7 +2915,35 @@ fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
         Option.None => {
           return Option.None;
         },
-        Option.Some(le) => {
+        Option.Some(le0) => {
+          // W.R5 cut 3: `i < len(s) as I<N>` — the cast form. The
+          // same-type law pins the counter to the cast's (signed)
+          // target, so the guard alone proves nothing; the sign
+          // induction runs from the enclosing block, which owns
+          // the anchor
+          let mut le = le0;
+          let mut signed = false;
+          if le.kind as i32 == NodeKind.As as i32 {
+            let mut tgt_ok = false;
+            match le.to {
+              Option.Some(t) => {
+                tgt_ok = is_signed_int_ty(t);
+              },
+              Option.None => {},
+            }
+            if !tgt_ok {
+              return Option.None;
+            }
+            signed = true;
+            match le.expr1 {
+              Option.Some(inner) => {
+                le = inner;
+              },
+              Option.None => {
+                return Option.None;
+              },
+            }
+          }
           if le.kind as i32 != NodeKind.Call as i32 {
             return Option.None;
           }
@@ -2930,7 +2962,7 @@ fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
               if arg.kind as i32 != NodeKind.Path as i32 || arg.segs.len() != 1 {
                 return Option.None;
               }
-              return Option.Some(Wr5Pair { ivar: li.segs.get(0).get(), base: arg.segs.get(0).get() });
+              return Option.Some(Wr5Pair { ivar: li.segs.get(0).get(), base: arg.segs.get(0).get(), signed: signed });
             },
           }
         },
@@ -3276,6 +3308,391 @@ fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
     Option.None => {},
   }
 }
+// ---- W.R5 cut 3: the signed idiom's sign proof ------------------------
+//
+// the boot twin's law, mirrored statement for statement:
+// `while i < len(s) as i32` with a signed counter proves nothing
+// by the guard alone (a negative i slips it); i >= 0 is an
+// inductive property of the binding — a non-negative literal at
+// the let, preserved by every write. Integers WRAP (two's
+// complement, spec), so preservation must hold per write shape
+// AND per multiplicity: the guard pins i <= MAX-1 before each
+// iteration, so ONE `+1` per iteration cannot wrap; a write
+// inside a nested loop has unbounded multiplicity, and a
+// deferred write runs at scope exits between iterations — both
+// refuse. The range side is modular: len(s) as <W-bit signed>
+// >= 0 implies i < (len mod 2^W) <= len, so i >= 0 at the
+// access is in range for every signed width. The anchor is the
+// nearest preceding let of i in the SAME block; writes between
+// anchor and while may only reset to non-negative literals.
+// Writes are tracked BY NAME: closures capture by value (their
+// writes cannot touch the binding) and are never descended
+// into; name confusion only ever adds phantom writes —
+// refusing proofs, never forging them.
+
+fn wr5_nonneg_int_lit(e: Node) -> bool {
+  if e.kind as i32 != NodeKind.Int as i32 {
+    return false;
+  }
+  return e.ival <= 9223372036854775807;
+}
+
+// scan modes: PRE = the anchor-to-while region (writes may only
+// reset to a non-negative literal); BODY = the loop body (at
+// most one `+1`, and never from inside a nested loop); DEFER =
+// a deferred body (its writes run at scope exits — any write or
+// binding of the name refuses)
+fn wr5_sign_scan_expr(mut e: Node, ivar: string, mode: i32, in_nested_loop: bool, mut bad: Vec[bool], mut budget: Vec[u32]) {
+  // assignments are statements; only statement-bearing shapes
+  // walk (closures are skipped — captures are by value)
+  let k = e.kind as i32;
+  if k == NodeKind.If as i32 {
+    match e.cond {
+      Option.Some(cd) => {
+        wr5_sign_scan_expr(mut cd, ivar, mode, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    match e.then_blk {
+      Option.Some(tb) => {
+        wr5_sign_scan_stmt(mut tb, ivar, mode, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    match e.else_blk {
+      Option.Some(eb) => {
+        wr5_sign_scan_stmt(mut eb, ivar, mode, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Match as i32 {
+    match e.scrutinee {
+      Option.Some(sc) => {
+        wr5_sign_scan_expr(mut sc, ivar, mode, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    let mut i = 0;
+    while i < e.arms.len() {
+      let a = e.arms.get(i).get();
+      match a.guard {
+        Option.Some(g) => {
+          wr5_sign_scan_expr(mut g, ivar, mode, in_nested_loop, mut bad, mut budget);
+        },
+        Option.None => {},
+      }
+      match a.body {
+        Option.Some(bd) => {
+          wr5_sign_scan_stmt(mut bd, ivar, mode, in_nested_loop, mut bad, mut budget);
+        },
+        Option.None => {},
+      }
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Block as i32 {
+    wr5_sign_scan_stmts(mut e, ivar, mode, in_nested_loop, mut bad, mut budget);
+    return;
+  }
+}
+
+fn wr5_sign_scan_stmt(mut st: Node, ivar: string, mode: i32, in_nested_loop: bool, mut bad: Vec[bool], mut budget: Vec[u32]) {
+  if bad.get(0).get() {
+    return;
+  }
+  let k = st.kind as i32;
+  if k == NodeKind.Block as i32 {
+    wr5_sign_scan_stmts(mut st, ivar, mode, in_nested_loop, mut bad, mut budget);
+    return;
+  }
+  if k == NodeKind.Let as i32 {
+    // any let of the name re-binds it — the tracked binding's
+    // writes are no longer nameable; refuse
+    if st.name == ivar {
+      bad.set(0, true);
+    }
+    match st.init {
+      Option.Some(iv) => {
+        wr5_sign_scan_expr(mut iv, ivar, mode, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Assign as i32 {
+    match st.rhs {
+      Option.Some(r) => {
+        wr5_sign_scan_expr(mut r, ivar, mode, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    match st.lhs {
+      Option.Some(l) => {
+        if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 && l.segs.get(0).get() == ivar {
+          if mode == 2 {
+            // deferred writes run between iterations
+            bad.set(0, true);
+          } else {
+            if mode == 0 {
+              // pre-loop: a plain reset to a non-negative literal
+              let mut ok = st.plain;
+              if ok {
+                match st.rhs {
+                  Option.Some(r) => {
+                    ok = wr5_nonneg_int_lit(r);
+                  },
+                  Option.None => {
+                    ok = false;
+                  },
+                }
+              }
+              if !ok {
+                bad.set(0, true);
+              }
+            } else {
+              if in_nested_loop {
+                // unbounded multiplicity
+                bad.set(0, true);
+              } else {
+                // body: exactly `i = i + 1` / `i += 1`, once
+                let mut ok = false;
+                if st.plain {
+                  match st.rhs {
+                    Option.Some(r) => {
+                      if r.kind as i32 == NodeKind.Binary as i32 && r.op == "+" {
+                        match r.lhs {
+                          Option.Some(a) => {
+                            match r.rhs {
+                              Option.Some(b2) => {
+                                if a.kind as i32 == NodeKind.Path as i32 && a.segs.len() == 1 && a.segs.get(0).get() == ivar && b2.kind as i32 == NodeKind.Int as i32 && b2.ival == 1 {
+                                  ok = true;
+                                }
+                                if b2.kind as i32 == NodeKind.Path as i32 && b2.segs.len() == 1 && b2.segs.get(0).get() == ivar && a.kind as i32 == NodeKind.Int as i32 && a.ival == 1 {
+                                  ok = true;
+                                }
+                              },
+                              Option.None => {},
+                            }
+                          },
+                          Option.None => {},
+                        }
+                      }
+                    },
+                    Option.None => {},
+                  }
+                }
+                if !st.plain && st.assign_op == "+=" {
+                  match st.rhs {
+                    Option.Some(r) => {
+                      if r.kind as i32 == NodeKind.Int as i32 && r.ival == 1 {
+                        ok = true;
+                      }
+                    },
+                    Option.None => {},
+                  }
+                }
+                if !ok {
+                  bad.set(0, true);
+                } else {
+                  budget.set(0, budget.get(0).get() + 1);
+                  if budget.get(0).get() > 1 {
+                    bad.set(0, true);
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Defer as i32 {
+    // runs at a scope exit — inside the body that is between
+    // iterations; write timing is scope-dependent, so any
+    // write/binding inside refuses
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_sign_scan_stmt(mut x, ivar, 2, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.While as i32 {
+    match st.cond {
+      Option.Some(cd) => {
+        wr5_sign_scan_expr(mut cd, ivar, mode, true, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Loop as i32 {
+    match st.body {
+      Option.Some(bd) => {
+        wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.For as i32 {
+    match st.init {
+      Option.Some(iv) => {
+        wr5_sign_scan_expr(mut iv, ivar, mode, true, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.If as i32 || k == NodeKind.Match as i32 {
+    wr5_sign_scan_expr(mut st, ivar, mode, in_nested_loop, mut bad, mut budget);
+    return;
+  }
+  if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_sign_scan_expr(mut x, ivar, mode, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Unsafe as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_sign_scan_stmt(mut x, ivar, mode, in_nested_loop, mut bad, mut budget);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+}
+
+fn wr5_sign_scan_stmts(mut b: Node, ivar: string, mode: i32, in_nested_loop: bool, mut bad: Vec[bool], mut budget: Vec[u32]) {
+  if b.kind as i32 != NodeKind.Block as i32 {
+    // a non-block statement routed here (arm bodies, else blocks)
+    wr5_sign_scan_expr(mut b, ivar, mode, in_nested_loop, mut bad, mut budget);
+    return;
+  }
+  let mut i = 0;
+  while i < b.stmts.len() {
+    wr5_sign_scan_stmt(mut b.stmts.get(i).get(), ivar, mode, in_nested_loop, mut bad, mut budget);
+    i = i + 1;
+  }
+  match b.tail {
+    Option.Some(t) => {
+      wr5_sign_scan_expr(mut t, ivar, mode, in_nested_loop, mut bad, mut budget);
+    },
+    Option.None => {},
+  }
+}
+
+// runs after the block's statements are checked (the flags it
+// sets live until emission); only the block's OWN top-level
+// whiles — deeper blocks run their own pass at their own check
+fn wr5_signed_block_pass(mut b: Node) {
+  if b.kind as i32 != NodeKind.Block as i32 {
+    return;
+  }
+  let mut w = 0;
+  while w < b.stmts.len() {
+    let mut st = b.stmts.get(w).get();
+    if st.kind as i32 != NodeKind.While as i32 {
+      w = w + 1;
+      continue;
+    }
+    match st.cond {
+      Option.None => {
+        w = w + 1;
+        continue;
+      },
+      Option.Some(cd) => {
+        match wr5_pair_of(cd) {
+          Option.None => {
+            w = w + 1;
+            continue;
+          },
+          Option.Some(gp) => {
+            if !gp.signed {
+              w = w + 1;
+              continue;
+            }
+            // the anchor: the nearest preceding let of i in this block
+            let mut a = -1;
+            let mut k = w - 1;
+            while k >= 0 {
+              let p = b.stmts.get(k).get();
+              if p.kind as i32 == NodeKind.Let as i32 && p.name == gp.ivar {
+                a = k;
+                break;
+              }
+              k = k - 1;
+            }
+            let mut anchored = false;
+            if a >= 0 {
+              match b.stmts.get(a).get().init {
+                Option.Some(iv) => {
+                  anchored = wr5_nonneg_int_lit(iv);
+                },
+                Option.None => {},
+              }
+            }
+            if !anchored {
+              w = w + 1;
+              continue;
+            }
+            let mut bad = Vec[bool] { buf: [], n: 0 };
+            bad.push(false);
+            let mut budget = Vec[u32] { buf: [], n: 0 };
+            budget.push(0);
+            let mut pk = a + 1;
+            while pk < w {
+              wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), gp.ivar, 0, false, mut bad, mut budget);
+              pk = pk + 1;
+            }
+            match st.body {
+              Option.Some(bd) => {
+                wr5_sign_scan_stmt(mut bd, gp.ivar, 1, false, mut bad, mut budget);
+              },
+              Option.None => {},
+            }
+            if bad.get(0).get() {
+              w = w + 1;
+              continue;
+            }
+            let mut written = Vec[string] { buf: [], n: 0 };
+            match st.body {
+              Option.Some(bd) => {
+                wr5_mark_stmts(mut bd, gp, mut written);
+              },
+              Option.None => {},
+            }
+          },
+        }
+      },
+    }
+    w = w + 1;
+  }
+}
+
 pub fn stmt_check(mut ck: Ck, mut s: Node) {
   if ck.err != "" {
     return;
@@ -3495,11 +3912,16 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
     // W.R5 cut 2: a `i < len(s)` guard proves `s[i]` for the
     // iteration prefix before any write to i or rebinding of
-    // s — mark what proves, leave everything else checked
+    // s — mark what proves, leave everything else checked.
+    // The signed (cast) form proves nothing HERE — cut 3's
+    // block-level pass owns it (the sign induction needs the
+    // anchor and the write region of the enclosing block)
     match wr5_pair_of(s.cond.get()) {
       Option.Some(gp) => {
-        let mut written = Vec[string] { buf: [], n: 0 };
-        wr5_mark_stmts(mut s.body.get(), gp, mut written);
+        if !gp.signed {
+          let mut written = Vec[string] { buf: [], n: 0 };
+          wr5_mark_stmts(mut s.body.get(), gp, mut written);
+        }
       },
       Option.None => {},
     }
@@ -3747,6 +4169,10 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
     j = j + 1;
   }
   ck.scope_floor = outer;
+  // W.R5 cut 3: the signed idiom's proof runs here, where the
+  // block's statement list (the anchor + the write region) is
+  // in hand
+  wr5_signed_block_pass(mut b);
 }
 // an if's else arm: a block, or a bare `else if` chain (boot's
 // law — the chain recurses through the expression typer)
@@ -3779,6 +4205,10 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
     j = j + 1;
   }
   ck.scope_floor = outer;
+  // W.R5 cut 3: the signed idiom's proof runs here, where the
+  // block's statement list (the anchor + the write region) is
+  // in hand
+  wr5_signed_block_pass(mut b);
   return out;
 }
 // check every module's declarations over a loaded graph — the

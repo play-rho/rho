@@ -1535,19 +1535,34 @@ static void desugar_for(Node *n) {
 typedef struct {
     Sym ivar;       // the guarded index variable
     Sym base;       // the slice/string binding len() measured
+    bool signed_form;   // W.R5 cut 3: `i < len(s) as <signed>` —
+                        // the sign proof rides the block pass
 } GuardPair;
 
 // `i < len(s)`: len must be THE builtin over a buffer binding
 // (an aggregate's own len() never proves indexing — and only the
 // CALL form proves anything: the method form `s.len()` may be a
 // user len returning a signed count, so both compilers refuse it
-// here and such loops simply keep their checks)
+// here and such loops simply keep their checks). W.R5 cut 3 also
+// admits the cast form `i < len(s) as I<N>`: the same-type law
+// pins the counter to the cast's (signed) target, so the guard
+// alone proves nothing — the proof needs the sign induction and
+// runs from the enclosing block, which owns the anchor.
 static bool guard_pair_of(Node *cond, GuardPair *out) {
     if (cond->kind != ND_BINARY || cond->u.binary.op != OP_LT)
         return false;
     Node *li = cond->u.binary.l, *le = cond->u.binary.r;
     if (li->kind != ND_PATH || ALEN(li->u.path.segs) != 1)
         return false;
+    bool signed_form = false;
+    if (le->kind == ND_AS) {
+        Ty *to = le->u.as_.to;
+        if (!to || (to->kind != TY_I8 && to->kind != TY_I16
+                    && to->kind != TY_I32 && to->kind != TY_I64))
+            return false;
+        signed_form = true;
+        le = le->u.as_.expr;
+    }
     if (le->kind != ND_CALL || le->u.call.callee->kind != ND_PATH
         || ALEN(le->u.call.callee->u.path.segs) != 1
         || !sym_eq(le->u.call.callee->u.path.segs[0], intern("len"))
@@ -1564,6 +1579,7 @@ static bool guard_pair_of(Node *cond, GuardPair *out) {
         return false;
     out->ivar = li->u.path.segs[0];
     out->base = arg->u.path.segs[0];
+    out->signed_form = signed_form;
     return true;
 }
 
@@ -1750,6 +1766,226 @@ static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
     mark_guarded_expr(b, pairs, np, written);
 }
 
+// ---- W.R5 cut 3: the signed idiom's sign proof --------------------------------------
+//
+// `while i < len(s) as i32` with a signed counter: the guard alone
+// proves nothing (a negative i slips it), but i >= 0 is an
+// inductive property of the binding — a non-negative literal at
+// the let, preserved by every write. Integers WRAP (two's
+// complement, spec), so preservation must hold per write shape AND
+// per multiplicity: the guard pins i <= MAX-1 before each
+// iteration, so ONE `+1` per iteration cannot wrap; a write inside
+// a nested loop has unbounded multiplicity, and a deferred write
+// runs at scope exits between iterations — both refuse. The range
+// side is modular: len(s) as <W-bit signed> >= 0 implies
+// i < (len mod 2^W) <= len, so i >= 0 at the access is in range
+// for every signed width. The anchor is the nearest preceding let
+// of i in the SAME block (a shadow between it and the while
+// re-anchors there); writes between anchor and while may only
+// reset to non-negative literals (no accumulation, nothing to
+// wrap). Writes are tracked BY NAME: closures capture by value
+// (their writes cannot touch the binding) and are never descended
+// into; name confusion only ever adds phantom writes — refusing
+// proofs, never forging them.
+
+static bool nonneg_int_lit(Node *e) {
+    return e && e->kind == ND_INT
+           && e->u.lit.ival <= 0x7fffffffffffffffULL;
+}
+
+// scan modes: PRE = the anchor-to-while region (writes may only
+// reset to a non-negative literal); BODY = the loop body (at most
+// one `+1`, and never from inside a nested loop); DEFER = a
+// deferred body (its writes run at scope exits — any write or
+// binding of the name refuses)
+enum { WR5_PRE = 0, WR5_BODY = 1, WR5_DEFER = 2 };
+
+static void sign_scan_stmt(Node *st, Sym ivar, int mode,
+                           bool in_nested_loop, bool *bad, u32 *budget);
+
+static void sign_scan_expr(Node *e, Sym ivar, int mode,
+                           bool in_nested_loop, bool *bad, u32 *budget) {
+    // assignments are statements; only statement-bearing shapes
+    // walk (closures are skipped — captures are by value)
+    if (!e) return;
+    switch (e->kind) {
+    case ND_IF:
+        sign_scan_expr(e->u.if_.cond, ivar, mode, in_nested_loop,
+                       bad, budget);
+        sign_scan_stmt(e->u.if_.then_blk, ivar, mode, in_nested_loop,
+                       bad, budget);
+        if (e->u.if_.else_blk)
+            sign_scan_stmt(e->u.if_.else_blk, ivar, mode, in_nested_loop,
+                           bad, budget);
+        return;
+    case ND_MATCH:
+        if (e->u.match_.scrutinee)
+            sign_scan_expr(e->u.match_.scrutinee, ivar, mode,
+                           in_nested_loop, bad, budget);
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *a = e->u.match_.arms[i];
+            if (a->u.arm.guard)
+                sign_scan_expr(a->u.arm.guard, ivar, mode, in_nested_loop,
+                               bad, budget);
+            if (a->u.arm.body)
+                sign_scan_stmt(a->u.arm.body, ivar, mode, in_nested_loop,
+                               bad, budget);
+        }
+        return;
+    case ND_BLOCK:
+        sign_scan_stmt(e, ivar, mode, in_nested_loop, bad, budget);
+        return;
+    default:
+        return;
+    }
+}
+
+static void sign_scan_stmt(Node *st, Sym ivar, int mode,
+                           bool in_nested_loop, bool *bad, u32 *budget) {
+    if (!st || *bad) return;
+    switch (st->kind) {
+    case ND_BLOCK: {
+        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
+            sign_scan_stmt(st->u.block.stmts[i], ivar, mode,
+                           in_nested_loop, bad, budget);
+        if (st->u.block.tail)
+            sign_scan_expr(st->u.block.tail, ivar, mode, in_nested_loop,
+                           bad, budget);
+        return;
+    }
+    case ND_LET:
+        // any let of the name re-binds it — the tracked binding's
+        // writes are no longer nameable; refuse
+        if (sym_eq(st->u.let_.name, ivar)) *bad = true;
+        sign_scan_expr(st->u.let_.init, ivar, mode, in_nested_loop,
+                       bad, budget);
+        return;
+    case ND_ASSIGN: {
+        Node *lhs = st->u.assign.lhs;
+        Node *rhs = st->u.assign.rhs;
+        sign_scan_expr(rhs, ivar, mode, in_nested_loop, bad, budget);
+        if (lhs && lhs->kind == ND_PATH && ALEN(lhs->u.path.segs) == 1
+            && sym_eq(lhs->u.path.segs[0], ivar)) {
+            if (mode == WR5_DEFER) {
+                *bad = true;   // deferred writes run between iterations
+            } else if (mode == WR5_PRE) {
+                if (!st->u.assign.plain || !nonneg_int_lit(rhs))
+                    *bad = true;
+            } else {
+                if (in_nested_loop) {
+                    *bad = true;   // unbounded multiplicity
+                } else {
+                    bool ok = false;
+                    if (st->u.assign.plain && rhs
+                        && rhs->kind == ND_BINARY
+                        && rhs->u.binary.op == OP_ADD) {
+                        Node *a = rhs->u.binary.l, *b2 = rhs->u.binary.r;
+                        if (a && b2) {
+                            if (a->kind == ND_PATH
+                                && ALEN(a->u.path.segs) == 1
+                                && sym_eq(a->u.path.segs[0], ivar)
+                                && b2->kind == ND_INT
+                                && b2->u.lit.ival == 1)
+                                ok = true;
+                            if (b2->kind == ND_PATH
+                                && ALEN(b2->u.path.segs) == 1
+                                && sym_eq(b2->u.path.segs[0], ivar)
+                                && a->kind == ND_INT
+                                && a->u.lit.ival == 1)
+                                ok = true;
+                        }
+                    }
+                    if (!st->u.assign.plain && st->u.assign.op == OP_ADD
+                        && rhs && rhs->kind == ND_INT
+                        && rhs->u.lit.ival == 1)
+                        ok = true;
+                    if (!ok || ++*budget > 1) *bad = true;
+                }
+            }
+        }
+        return;
+    }
+    case ND_DEFER:
+        // runs at a scope exit — inside the body that is between
+        // iterations; write timing is scope-dependent, so any
+        // write/binding inside refuses
+        if (st->u.expr1)
+            sign_scan_stmt(st->u.expr1, ivar, WR5_DEFER, in_nested_loop,
+                           bad, budget);
+        return;
+    case ND_WHILE:
+        if (st->u.loop_.cond)
+            sign_scan_expr(st->u.loop_.cond, ivar, mode, true, bad,
+                           budget);
+        sign_scan_stmt(st->u.loop_.body, ivar, mode, true, bad, budget);
+        return;
+    case ND_LOOP:
+        sign_scan_stmt(st->u.loop_.body, ivar, mode, true, bad, budget);
+        return;
+    case ND_FOR:
+        if (st->u.for_.iter)
+            sign_scan_expr(st->u.for_.iter, ivar, mode, true, bad,
+                           budget);
+        if (st->u.for_.body)
+            sign_scan_stmt(st->u.for_.body, ivar, mode, true, bad,
+                           budget);
+        return;
+    case ND_IF:
+    case ND_MATCH:
+        sign_scan_expr(st, ivar, mode, in_nested_loop, bad, budget);
+        return;
+    case ND_EXPR_STMT:
+    case ND_RETURN:
+        sign_scan_expr(st->u.expr1, ivar, mode, in_nested_loop, bad,
+                       budget);
+        return;
+    case ND_UNSAFE:
+        if (st->u.expr1)
+            sign_scan_stmt(st->u.expr1, ivar, mode, in_nested_loop, bad,
+                           budget);
+        return;
+    default:
+        return;
+    }
+}
+
+// runs after the block's statements are checked (the flags it
+// sets live until emission); only the block's OWN top-level
+// whiles — deeper blocks run their own pass at their own check
+static void wr5_signed_block_pass(Node *b) {
+    if (!b || b->kind != ND_BLOCK) return;
+    usize n = ALEN(b->u.block.stmts);
+    for (usize w = 0; w < n; w++) {
+        Node *st = b->u.block.stmts[w];
+        if (!st || st->kind != ND_WHILE) continue;
+        GuardPair gp;
+        if (!guard_pair_of(st->u.loop_.cond, &gp) || !gp.signed_form)
+            continue;
+        // the anchor: the nearest preceding let of i in this block
+        ssize_t a = -1;
+        for (ssize_t k = (ssize_t)w - 1; k >= 0; k--) {
+            Node *p = b->u.block.stmts[k];
+            if (p && p->kind == ND_LET && sym_eq(p->u.let_.name, gp.ivar)) {
+                a = k;
+                break;
+            }
+        }
+        if (a < 0 || !nonneg_int_lit(b->u.block.stmts[a]->u.let_.init))
+            continue;
+        bool bad = false;
+        u32 budget = 0;
+        for (usize k = a + 1; k < w; k++)
+            sign_scan_stmt(b->u.block.stmts[k], gp.ivar, WR5_PRE, false,
+                           &bad, &budget);
+        if (st->u.loop_.body)
+            sign_scan_stmt(st->u.loop_.body, gp.ivar, WR5_BODY, false,
+                           &bad, &budget);
+        if (bad) continue;
+        Sym *written = NULL;
+        mark_guarded_stmts(st->u.loop_.body, &gp, 1, &written);
+    }
+}
+
 static void ck_stmt(Ck *c, Node *s) {
     switch (s->kind) {
     case ND_LET: {
@@ -1846,10 +2082,13 @@ static void ck_stmt(Ck *c, Node *s) {
             diag_err(s->u.loop_.cond->span, "the condition must be bool");
         // W.R5 cut 2: a `i < len(s)` guard proves `s[i]` for the
         // iteration prefix before any write to i or rebinding of
-        // s — mark what proves, leave everything else checked
+        // s — mark what proves, leave everything else checked.
+        // The signed (cast) form proves nothing HERE — cut 3's
+        // block-level pass owns it (the sign induction needs the
+        // anchor and the write region of the enclosing block)
         {
             GuardPair gp;
-            if (guard_pair_of(s->u.loop_.cond, &gp)) {
+            if (guard_pair_of(s->u.loop_.cond, &gp) && !gp.signed_form) {
                 Sym *written = NULL;
                 mark_guarded_stmts(s->u.loop_.body, &gp, 1, &written);
             }
@@ -1942,6 +2181,10 @@ Ty *ck_block(Ck *c, Node *b, Ty *want) {
                 break;
             }
     }
+    // W.R5 cut 3: the signed idiom's proof runs here, where the
+    // block's statement list (the anchor + the write region) is
+    // in hand
+    wr5_signed_block_pass(b);
     c->cur->locals = marker.up;
     return sem_set(b, t)->ty;
 }
