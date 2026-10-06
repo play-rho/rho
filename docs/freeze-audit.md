@@ -258,3 +258,25 @@ five sections with no address of their own.
   placeholders). Coverage: tests/lang/eprintf_test.rho (stderr
   goldens, empty stdout, main's exit); the audit's §5 row above
   now names it.
+
+- **The 0.2.2 std wave's modules (W.R16 + slices A-G, landed
+  2026-10-07)** — all PURELY ADDITIVE std surface (A3), no
+  prelude growth (the canaries never moved): std.collections'
+  receiver family (Vec.pop/insert/remove_at/first/last/clear,
+  Map.reserve), the comparator algorithms (sort STABLE insertion
+  — O(n²) moves, documented; binary_search, usize index), the
+  pipelines (fold[A,T] zero-alloc; map/filter → Vec — the push
+  grow carries no zero-safe requirement), ByteBuf (the §5 byte
+  accumulator; read_file rides it); std.utf8's parse_i64/
+  parse_u64 (strict [+-]?digits, the i64 MIN the one accepted
+  wrap) + to_text[T: Show] + bytes_starts_with/bytes_contains;
+  std.encoding (hex + RFC 4648 base64, five refusal categories);
+  std.hash (fnv1a64 + the SHA-256 port of boot's sha256.c — the
+  no-fresh-audit seed, FIPS-vector-pinned). Coverage:
+  tests/std/{collections_api,algorithms,pipelines,bytebuf,parse,
+  encoding,hash,generic_show} + tests/params/neg_unsigned +
+  tests/diag/{index_bool,generic_slice_bound,vec_nonshow} +
+  tests/lang/{index_lanes,index_lanes_trap,index_usize_lit,
+  slice_lanes,slice_lanes_trap}. The compiler-side divergences
+  the wave exposed and closed: defects 93-98 (see TODO.md's
+  session-14 log).
