@@ -2756,6 +2756,16 @@ static void comptime_width_fuzz(void) {
                  ^ (u64)wr5c6_next(0x80000000) ^ wr5c6_next(7);
         u64 va = ra & mask, vb = rb & mask;
         const char *op = ops[wr5c6_next(6)];
+        // defect 94's leg: the negated literal under an UNSIGNED
+        // annotation wraps (the const FOLD vs the runtime LET —
+        // pre-alignment self refused what boot wrapped; both now
+        // read the same lane value)
+        bool neg = uns && wr5c6_next(4) == 0;
+        char ainit[32];
+        if (neg)
+            snprintf(ainit, sizeof ainit, "-%llu", (unsigned long long)va);
+        else
+            snprintf(ainit, sizeof ainit, "%llu", (unsigned long long)va);
         // the arithmetic leg: A + K rides the fold's width law
         u32 k = 0;
         if (wr5c6_next(2) == 0) k = 1 + wr5c6_next(7);
@@ -2786,7 +2796,7 @@ static void comptime_width_fuzz(void) {
         char prog[512], twin[512];
         if (uns) {
             snprintf(prog, sizeof prog,
-                "const A: %s = %llu;\n"
+                "const A: %s = %s;\n"
                 "const B: %s = %llu;\n"
                 "fn main() -> i32 {\n"
                 "  if %s %s %s {\n"
@@ -2795,10 +2805,29 @@ static void comptime_width_fuzz(void) {
                 "    printf(\"0\\n\");\n"
                 "  }\n"
                 "  return 0;\n"
-                "}\n", tys[ti], (unsigned long long)va,
+                "}\n", tys[ti], ainit,
                 tys[ti], (unsigned long long)vb, lhs_fold, op, rhs_fold);
+            if (neg) {
+                // the runtime twin binds the negated literal as a
+                // LET — the wrap law must agree with the fold
+                snprintf(twin, sizeof twin,
+                    "const B: %s = %llu;\n"
+                    "fn cmp2(a: %s, b: %s) -> i32 {\n"
+                    "  if %s %s %s {\n"
+                    "    return 1;\n"
+                    "  }\n"
+                    "  return 0;\n"
+                    "}\n"
+                    "fn main() -> i32 {\n"
+                    "  let a: %s = %s;\n"
+                    "  printf(\"{}\\n\", cmp2(a, B));\n"
+                    "  return 0;\n"
+                    "}\n", tys[ti], (unsigned long long)vb,
+                    tys[ti], tys[ti], lhs_run, op, rhs_run,
+                    tys[ti], ainit);
+            } else {
             snprintf(twin, sizeof twin,
-                "const A: %s = %llu;\n"
+                "const A: %s = %s;\n"
                 "const B: %s = %llu;\n"
                 "fn cmp2(a: %s, b: %s) -> i32 {\n"
                 "  if %s %s %s {\n"
@@ -2809,9 +2838,10 @@ static void comptime_width_fuzz(void) {
                 "fn main() -> i32 {\n"
                 "  printf(\"{}\\n\", cmp2(A, B));\n"
                 "  return 0;\n"
-                "}\n", tys[ti], (unsigned long long)va,
+                "}\n", tys[ti], ainit,
                 tys[ti], (unsigned long long)vb,
                 tys[ti], tys[ti], lhs_run, op, rhs_run);
+            }
         } else {
             i64 sa = (i64)va, sb = (i64)vb;
             if (bits < 64) {   // sign-extend the masked reading

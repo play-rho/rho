@@ -19,7 +19,11 @@ pub fn ty_is_float(t: Ty) -> bool {
 }
 pub fn int_fits(t: Ty, v: u64, negated: bool) -> bool {
   if negated {
-    // the MIN envelope: the negated literal fits one power up
+    // the MIN envelope: the negated literal fits one power up;
+    // an UNSIGNED target keeps its own max — the negated flag
+    // never tightens an unsigned bound, the value wraps (boot's
+    // ck_int_fits law, defect 94's alignment: `let x: u8 = -1`
+    // compiles and gives 255 on both compilers)
     if same(t, Ty.I8) {
       return v <= 128;
     }
@@ -31,6 +35,21 @@ pub fn int_fits(t: Ty, v: u64, negated: bool) -> bool {
     }
     if same(t, Ty.I64) {
       return v <= 9223372036854775808;
+    }
+    if same(t, Ty.U8) {
+      return v <= 255;
+    }
+    if same(t, Ty.U16) {
+      return v <= 65535;
+    }
+    if same(t, Ty.U32) {
+      return v <= 4294967295;
+    }
+    if same(t, Ty.Usize) {
+      return v <= 4294967295;
+    }
+    if same(t, Ty.U64) {
+      return true;
     }
     return false;
   }
@@ -214,6 +233,10 @@ pub fn wrap_u64(v: u64, t: Ty) -> u64 {
     return v % 65536;
   }
   if same(t, Ty.U32) {
+    return v % 4294967296;
+  }
+  if same(t, Ty.Usize) {
+    // the wasm32 word
     return v % 4294967296;
   }
   return v;

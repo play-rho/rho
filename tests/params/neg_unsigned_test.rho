@@ -1,0 +1,24 @@
+// spec: type-system §1 — the negated literal under an UNSIGNED
+// annotation wraps (defect 94's alignment: boot's ck_int_fits
+// unsigned arm never tightens for the negated form — self
+// refused while boot wrapped); the FOLDED const and the RUNTIME
+// let read the SAME lane value (defect 90's twin invariant), and
+// the wrap rides the width's arithmetic
+// exit: 0
+// out: 255 65534 4294967293 18446744073709551615
+// out: fold 255 run 255
+// out: z 4294967295
+// out: arith 0
+const N8: u8 = -1;
+const N16: u16 = -2;
+const N32: u32 = -3;
+const N64: u64 = -1;
+fn main() -> i32 {
+  printf("{} {} {} {}\n", N8, N16, N32, N64);
+  let r8: u8 = -1;
+  printf("fold {} run {}\n", N8, r8);
+  let z: usize = -1;
+  printf("z {}\n", z);
+  printf("arith {}\n", N8 + 1 + (r8 + 1));
+  return 0;
+}

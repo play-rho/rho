@@ -2358,7 +2358,7 @@ first). The additive law (plan §0) governs everything.
   + the canary-stability correction to the register's own
   prediction). 172 casts spent, boundary domains documented,
   W.R16's checkbox flips CLOSED — the tightening (step 4) was
-  never this wave's to take.
+  never this wave's to take. Commit f6d0110.
 - **W.R16 STEPS 1+3 LANDED (both compilers).** Step 1: §20 (see
   the W.R16 entry). Step 3 PROBED FIRST — and the register's
   read-from-source account was optimistic:
@@ -2384,15 +2384,25 @@ first). The additive law (plan §0) governs everything.
   ("index needs usize, got '<t>'"); self's site wants were i32
   (the `make` count's too) — now usize on both, so the big
   literal twins compile everywhere.
-- **DEFECT 94 FILED (OPEN)** — negated literals under unsigned
-  wants: boot's ck_int_fits ignores the negated flag in its
-  unsigned arm, so `let x: u8 = -1` gives 255 and `xs[-1]`
-  compiles (traps 101 via the wrap), while self refuses with
-  "does not fit". §0.2 bans making boot refuse, so the align
-  direction is self wrap-accepts — that touches the 90/91
-  unified literal-fit check and its pins, not to be rushed
-  inside this landing. The fuzz never generates the shape
-  (worth a leg when it lands).
+- **DEFECT 94 FILED then CLOSED same session** — negated
+  literals under unsigned wants: boot's ck_int_fits unsigned
+  arm ignores the negated flag, so `let x: u8 = -1` gave 255
+  and `xs[-1]` compiled (traps 101 via the wrap) while self
+  refused "does not fit". §0.2 bans making boot refuse, so the
+  alignment is self wrap-accepts: int_fits's negated arm now
+  keeps each unsigned width's own max (the signed MIN envelope
+  is untouched — defect 90's -200-under-i8 pins stay green),
+  and fold_consts stores the LANE READING per the 90/91 law
+  (unsigned annotations wrap through wrap_u64 — which gained
+  its Usize case — signed keep the sign-extended reading;
+  `const N: u8 = -1` folds to 255 on both, the pre-fix self
+  fold printed the raw u64 -1). Pins: params/neg_unsigned
+  (the four widths' wrapped readings + the fold/let twin +
+  the u8 wrap arithmetic + the usize word) + the comptime
+  fuzz's new negated-under-unsigned leg (const FOLD vs
+  runtime LET, boot-internal 120 rounds). Verified: selftest
+  2096/0, suites 189/189 (+1), self canary byte-stable, fmt
+  fixpoint, conformance clean, battery + superdiff green.
 - Pins: lang/index_lanes{,_trap}, index_usize_lit,
   slice_lanes{,_trap} + diag/index_bool (§11 row T20; goldens
   verified under wasmtime on BOTH compilers' binaries — the

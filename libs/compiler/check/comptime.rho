@@ -364,7 +364,35 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
         }
         match eval_const(mut ck, d.init.get(), want, vis.items()) {
           Result.Ok(v) => {
-            ck.consts.put(d.name, v);
+            // defects 90/91's store law + defect 94's alignment:
+            // a width-annotated const stores its LANE READING —
+            // a signed width keeps the sign-extended reading, an
+            // unsigned width stores the wrapped unsigned reading
+            // (`const N: u8 = -1` stores 255, boot's ck_int_fits
+            // acceptance mirrored on the fold side)
+            let mut sv = v;
+            match want {
+              Option.Some(t) => {
+                if ty_is_int(t) {
+                  let uns = same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.Usize) || same(t, Ty.U64);
+                  match v {
+                    CVal.VI(iv) => {
+                      if uns {
+                        sv = CVal.VU(wrap_u64(iv as u64, t));
+                      } else {
+                        sv = CVal.VI(wrap_i64(iv, t));
+                      }
+                    },
+                    CVal.VU(uv) => {
+                      sv = CVal.VU(wrap_u64(uv, t));
+                    },
+                    _ => {},
+                  }
+                }
+              },
+              Option.None => {},
+            }
+            ck.consts.put(d.name, sv);
           },
           // the value rides the table; an unannotated const's
           // node keeps NO type — the dump prints <inferred>
