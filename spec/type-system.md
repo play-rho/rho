@@ -600,3 +600,34 @@ The kernel's `k.memcpy`/`k.memmove`/`k.memset`/`k.realloc` are the
 mechanism's audited growth (spec.md §9): raw bytes over the linear
 memory, outside the object world — a raw block carries no header
 discipline the compiler will defend.
+
+## 20. `usize` is the index currency (W.R16, 0.2.x)
+
+`len` returns `usize`. An index position, a slice bound, and the
+`make` count are `usize` positions: the site's consumer type is
+`usize`, so a bare literal there adapts (`xs[3]` types `3` as
+`usize`; `make([]T, n)` accepts `i32` and `usize` counts, the
+2026-10-05 alignment).
+
+Until the 0.3.0 tightening, **every integer width rides** at the
+index and bound sites — `xs[i64var]` compiles — under two laws:
+
+- **widths never mix implicitly** (§1 and §13 unchanged): the
+  index expression keeps its own width; the access reads the
+  element type of the receiver, never the index's width. An
+  i64-lane value checks against the length in the **i64 domain
+  before** its i32 wrap, so `xs[2³²+k]` traps at the runtime
+  check — it never silently reads `xs[k]` (defect 93: the
+  pre-alignment boot emission produced an *invalid module* here,
+  an i64 fed to an i32 local).
+- **a non-integer index of a slice is a compile error**
+  (`index needs usize, got '<t>'` — bool included). Two
+  historical acceptances ride until 0.3.0 removes them, both now
+  with defined behavior instead of broken output: a *string*
+  receiver accepts any index lane (a float saturates onto the
+  i32 lane), and unchecked *slice bounds* saturate the same way.
+
+Every access keeps its runtime bounds check; elision covers only
+the proven forms (W.R5). The 0.3.0 native wave is the single
+breaking window that demands `usize` exactly — index and bounds
+alike (plan §2.2 step 4).

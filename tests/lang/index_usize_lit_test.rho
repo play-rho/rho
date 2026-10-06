@@ -1,0 +1,10 @@
+// spec: type-system §20 — the index site's want is usize (literals
+// adapt): 3000000000 compiles as a usize index and traps at the
+// runtime check — the literal-parity twin of the width matrix
+// (the pre-alignment self want was i32 and refused the literal)
+// exit: 101
+// err: panic: index out of bounds
+fn main() -> i32 {
+  let xs = [10, 20, 30];
+  return xs[3000000000];
+}

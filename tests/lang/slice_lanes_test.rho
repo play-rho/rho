@@ -1,0 +1,23 @@
+// spec: type-system §20 — slice bounds ride any integer width (the
+// 0.3.0 tightening demands usize): an i64/u64-bound window
+// checks in the i64 domain, then wraps for the copy — open ends
+// and mixed lanes included
+// exit: 0
+// out: 90
+// out: 20
+fn main() -> i32 {
+  let xs = [10, 20, 30, 40, 50];
+  let a: i64 = 1;
+  let b: u64 = 4;
+  let t = xs[a..b];
+  let mut s = 0;
+  let mut k = 0;
+  while k < len(t) as i32 {
+    s = s + t[k];
+    k = k + 1;
+  }
+  printf("{}\n", s);
+  let u = xs[a..];
+  printf("{}\n", u[0]);
+  return 0;
+}

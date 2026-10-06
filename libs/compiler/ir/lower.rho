@@ -1002,18 +1002,16 @@ fn low_index_store(mut lw: Lower, s: Node) {
     return;
   }
   let base = row_base_of(b);
-  let iv = low_expr(mut lw, lhs.idx.get(), Option.Some(Ty.I32));
-  if lw.err != "" || lw.dead {
-    return;
-  }
-  let idx = materialize(mut lw, iv, IrTy.I32);
-  let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
   // W.R5 cut 6: a checker-proved constant window stores without
-  // the check (the load path's own law)
-  if !lhs.no_bcheck {
-    let trap_b = oob_trap(mut lw, "index out of bounds");
-    bounds_check(mut lw, lenr, idx, trap_b);
-  }
+  // the check (the load path's own law); the lane law is the
+  // load path's own (W.R16)
+  let idx = match low_idx_slot(mut lw, lhs.idx.get(), base, !lhs.no_bcheck) {
+    Result.Err(m) => {
+      lw.err = m;
+      return;
+    },
+    Result.Ok(r) => r,
+  };
   let fv = low_expr(mut lw, s.rhs.get(), Option.Some(el));
   if lw.err != "" || lw.dead {
     return;
@@ -5734,6 +5732,64 @@ fn elem_addr(mut lw: Lower, base: u32, idx: u32, sz: u32) -> u32 {
   let muled = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(idx), Val.I64(sz as i64)));
   return lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(muled)));
 }
+// W.R16: an index/bound value may ride any integer width (plus a
+// string receiver's historical float) — land it on the i32 lane:
+// floats saturate (defect 57's law), narrow ints keep their bits
+fn lane_to_i32(mut lw: Lower, v: Val, it: Ty) -> u32 {
+  let own = ir_ty(it);
+  let r0 = materialize(mut lw, v, own);
+  if own == IrTy.I32 || own == IrTy.U32 || own == IrTy.Bool {
+    return r0;
+  }
+  return lw.f.emit(lw.cur, IrTy.I32, IrOp.Cast(IrTy.I32, Val.Reg(r0)));
+}
+// the i64 lane, zero-extended: every i32-lane bound compares
+// unsigned (the i32 path's own law), so the retype rides u32
+// before the widening — a plain i32 would sign-extend
+fn lane_to_i64(mut lw: Lower, v: Val, it: Ty) -> u32 {
+  if same(it, Ty.I64) || same(it, Ty.U64) {
+    return materialize(mut lw, v, IrTy.I64);
+  }
+  let r32 = lane_to_i32(mut lw, v, it);
+  let rw = lw.f.emit(lw.cur, IrTy.U32, IrOp.Cast(IrTy.U32, Val.Reg(r32)));
+  return lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, Val.Reg(rw)));
+}
+// an index site: emit the idx expr, bounds-check in the VALUE's
+// own lane (an i64-lane idx checks BEFORE its wrap — 2^32+k must
+// trap, never silently read k), land on the i32 address lane;
+// the allocation order (idx, then len) is the historical one —
+// the common i32-lane path stays byte-identical
+fn low_idx_slot(mut lw: Lower, e_idx: Node, base: u32, check: bool) -> Result[u32, string] {
+  let it = expr_ty(mut lw.ck, e_idx, Option.Some(Ty.Usize));
+  if lw.ck.err != "" {
+    return Result.Err("lowering: " + lw.ck.err);
+  }
+  let iv = low_expr(mut lw, e_idx, Option.Some(it));
+  if lw.err != "" || lw.dead {
+    return Result.Err(lw.err);
+  }
+  if same(it, Ty.I64) || same(it, Ty.U64) {
+    let w = materialize(mut lw, iv, IrTy.I64);
+    let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
+    if check {
+      let len64 = lane_to_i64(mut lw, Val.Reg(lenr), Ty.Usize);
+      let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(w), Val.Reg(len64)));
+      let trap_b = oob_trap(mut lw, "index out of bounds");
+      let ok_b = new_block(mut lw);
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec[Val] { buf: [], n: 0 }, ok_b, Vec[Val] { buf: [], n: 0 }));
+      lw.cur = ok_b;
+      lw.dead = false;
+    }
+    return Result.Ok(lw.f.emit(lw.cur, IrTy.I32, IrOp.Cast(IrTy.I32, Val.Reg(w))));
+  }
+  let idx = lane_to_i32(mut lw, iv, it);
+  let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
+  if check {
+    let trap_b = oob_trap(mut lw, "index out of bounds");
+    bounds_check(mut lw, lenr, idx, trap_b);
+  }
+  return Result.Ok(idx);
+}
 // s[i]: bounds-checked load (string bytes are u8; slice elements
 // load per lane — enum rows lane by lane)
 fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
@@ -5747,19 +5803,16 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     return Val.I64(0);
   }
   let base = row_base_of(b);
-  let iv = low_expr(mut lw, e.idx.get(), Option.Some(Ty.I32));
-  if lw.err != "" || lw.dead {
-    return Val.I64(0);
-  }
-  let idx = materialize(mut lw, iv, IrTy.I32);
-  let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
   // W.R5: the for desugar's own access carries its proof (the
   // guard + the snapshot + fixed-length slices); every other
-  // access keeps the check
-  if !e.no_bcheck {
-    let trap_b = oob_trap(mut lw, "index out of bounds");
-    bounds_check(mut lw, lenr, idx, trap_b);
-  }
+  // access keeps the check — in the idx's own lane (W.R16)
+  let idx = match low_idx_slot(mut lw, e.idx.get(), base, !e.no_bcheck) {
+    Result.Err(m) => {
+      lw.err = m;
+      return Val.I64(0);
+    },
+    Result.Ok(r) => r,
+  };
   // the element kind
   let el: Ty = match st {
     Ty.Slice(els) => {
@@ -5896,42 +5949,100 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   let base = row_base_of(b);
   let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
-  let lo: u32 = match e.lo {
-    Option.Some(lo0) => {
-      let v = low_expr(mut lw, lo0, Option.Some(Ty.I32));
-      if lw.err != "" || lw.dead {
-        return Val.I64(0);
-      }
-      materialize(mut lw, v, IrTy.I32)
-    },
-    Option.None => {
-      lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)))
-    },
+  // W.R16: a bound rides any lane today (the tightening is
+  // 0.3.0's) — type each present bound first; an i64-lane bound
+  // takes the whole window into the i64 domain (i32 lanes zext,
+  // so every unsigned comparison is preserved), everything else
+  // lands on the i32 lane as before
+  let lot: Ty = match e.lo {
+    Option.Some(lo0) => expr_ty(mut lw.ck, lo0, Option.Some(Ty.Usize)),
+    Option.None => Ty.Usize,
   };
-  let hi: u32 = match e.hi {
-    Option.Some(hi0) => {
-      let v = low_expr(mut lw, hi0, Option.Some(Ty.I32));
-      if lw.err != "" || lw.dead {
-        return Val.I64(0);
-      }
-      materialize(mut lw, v, IrTy.I32)
-    },
-    Option.None => {
-      lenr
-    },
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let hit2: Ty = match e.hi {
+    Option.Some(hi0) => expr_ty(mut lw.ck, hi0, Option.Some(Ty.Usize)),
+    Option.None => Ty.Usize,
   };
-  // 0 <= lo <= hi <= len (two unsigned guards)
-  let trap_b = oob_trap(mut lw, "slice out of bounds");
-  let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(hi), Val.Reg(lo)));
-  let ok1 = new_block(mut lw);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad1), trap_b, Vec[Val] { buf: [], n: 0 }, ok1, Vec[Val] { buf: [], n: 0 }));
-  lw.cur = ok1;
-  lw.dead = false;
-  let bad2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(hi), Val.Reg(lenr)));
-  let ok2 = new_block(mut lw);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad2), trap_b, Vec[Val] { buf: [], n: 0 }, ok2, Vec[Val] { buf: [], n: 0 }));
-  lw.cur = ok2;
-  lw.dead = false;
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let wide = same(lot, Ty.I64) || same(lot, Ty.U64) || (same(hit2, Ty.I64) || same(hit2, Ty.U64));
+  let mut lo: u32 = 0;
+  let mut hi: u32 = 0;
+  if wide {
+    let lo_w: u32 = match e.lo {
+      Option.Some(lo0) => {
+        let v = low_expr(mut lw, lo0, Option.Some(lot));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        lane_to_i64(mut lw, v, lot)
+      },
+      Option.None => lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(0))),
+    };
+    let hi_w: u32 = match e.hi {
+      Option.Some(hi0) => {
+        let v = low_expr(mut lw, hi0, Option.Some(hit2));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        lane_to_i64(mut lw, v, hit2)
+      },
+      Option.None => lane_to_i64(mut lw, Val.Reg(lenr), Ty.Usize),
+    };
+    // 0 <= lo <= hi <= len (two unsigned guards, in the i64 lane)
+    let trap_b = oob_trap(mut lw, "slice out of bounds");
+    let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(hi_w), Val.Reg(lo_w)));
+    let ok1 = new_block(mut lw);
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad1), trap_b, Vec[Val] { buf: [], n: 0 }, ok1, Vec[Val] { buf: [], n: 0 }));
+    lw.cur = ok1;
+    lw.dead = false;
+    let len64 = lane_to_i64(mut lw, Val.Reg(lenr), Ty.Usize);
+    let bad2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(hi_w), Val.Reg(len64)));
+    let ok2 = new_block(mut lw);
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad2), trap_b, Vec[Val] { buf: [], n: 0 }, ok2, Vec[Val] { buf: [], n: 0 }));
+    lw.cur = ok2;
+    lw.dead = false;
+    lo = lw.f.emit(lw.cur, IrTy.I32, IrOp.Cast(IrTy.I32, Val.Reg(lo_w)));
+    hi = lw.f.emit(lw.cur, IrTy.I32, IrOp.Cast(IrTy.I32, Val.Reg(hi_w)));
+  } else {
+    lo = match e.lo {
+      Option.Some(lo0) => {
+        let v = low_expr(mut lw, lo0, Option.Some(lot));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        lane_to_i32(mut lw, v, lot)
+      },
+      Option.None => lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0))),
+    };
+    hi = match e.hi {
+      Option.Some(hi0) => {
+        let v = low_expr(mut lw, hi0, Option.Some(hit2));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        lane_to_i32(mut lw, v, hit2)
+      },
+      Option.None => lenr,
+    };
+    // 0 <= lo <= hi <= len (two unsigned guards)
+    let trap_b = oob_trap(mut lw, "slice out of bounds");
+    let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(hi), Val.Reg(lo)));
+    let ok1 = new_block(mut lw);
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad1), trap_b, Vec[Val] { buf: [], n: 0 }, ok1, Vec[Val] { buf: [], n: 0 }));
+    lw.cur = ok1;
+    lw.dead = false;
+    let bad2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(hi), Val.Reg(lenr)));
+    let ok2 = new_block(mut lw);
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad2), trap_b, Vec[Val] { buf: [], n: 0 }, ok2, Vec[Val] { buf: [], n: 0 }));
+    lw.cur = ok2;
+    lw.dead = false;
+  }
   // slice_copy(src, lo*sz, hi*sz) -> data; the pair len = hi-lo
   let p0 = buf_lane(mut lw, base, 0, IrTy.I32);
   let mut a2 = lo;
@@ -6065,7 +6176,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     },
   };
-  let cv = low_expr(mut lw, e.count.get(), Option.Some(Ty.I32));
+  let cv = low_expr(mut lw, e.count.get(), Option.Some(Ty.Usize));
   if lw.err != "" || lw.dead {
     return Val.I64(0);
   }

@@ -1,0 +1,11 @@
+// spec: type-system §20 — the panic catalog's i64-lane twin: an i64-lane index checks in
+// its OWN domain before the i32 wrap (defect 93's law: 2^32+k
+// must trap, never silently read xs[k] — the pre-fix emission
+// was an INVALID module, local.set i32 fed an i64)
+// exit: 101
+// err: panic: index out of bounds
+fn main() -> i32 {
+  let xs = [10, 20, 30];
+  let i: i64 = 4294967296 + 1;
+  return xs[i];
+}

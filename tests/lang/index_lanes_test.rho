@@ -1,0 +1,28 @@
+// spec: type-system §20 — an index rides ANY integer width today (the
+// 0.3.0 tightening demands usize exactly): the i64 lane checks
+// in its own domain before the wrap, narrow lanes keep their
+// bits on the i32 lane; a string receiver's float index and
+// float slice bounds saturate onto the lane (the historical
+// acceptance, defect 93's defined behavior until 0.3.0 refuses)
+// exit: 0
+// out: widths 30 20 10 40
+// out: store 119
+// out: fbound 119
+// out: sfloat 98
+fn main() -> i32 {
+  let mut xs = [10, 20, 30, 40, 50];
+  let a: i64 = 2;
+  let b: u64 = 1;
+  let c: i8 = 0;
+  let d: u16 = 3;
+  printf("widths {} {} {} {}\n", xs[a], xs[b], xs[c], xs[d]);
+  xs[a] = 99;
+  let sum = xs[a] + xs[b];
+  printf("store {}\n", sum);
+  let t = xs[1.5..3.5];
+  let s = t[0] + t[1];
+  printf("fbound {}\n", s);
+  let s2 = "abc";
+  printf("sfloat {}\n", s2[1.5] as i32);
+  return 0;
+}

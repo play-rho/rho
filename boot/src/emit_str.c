@@ -130,9 +130,46 @@ static void emit_bounds_check(Em *em, u32 len_slot, u32 idx_slot) {
     e(em, OP_END, 0);
 }
 
+// the i64-lane twin (W.R16): an i64/u64 index checks in its own
+// lane — 2^32+k must trap, not silently wrap to k — then lands
+// on the i32 address lane
+static void emit_bounds_check64(Em *em, u32 len_slot, u32 idx64_slot) {
+    e(em, OP_LOCAL_GET, idx64_slot);
+    e(em, OP_LOCAL_GET, len_slot);
+    e(em, OP_I64_EXTEND_I32_U, 0);
+    e(em, OP_I64_GE_U, 0);
+    ebtv(em, OP_IF);
+    emit_panic(em, "index out of bounds");
+    e(em, OP_END, 0);
+}
+
+// emit an index expression and land it on the i32 address lane
+// (W.R16: every integer width indexes — the i64 lane checks
+// before its wrap, a float lane saturates onto the lane; the
+// string receiver's historical float acceptance rides until the
+// 0.3.0 tightening). check=false rides the W.R5 proof.
+static u32 emit_idx_slot(Em *em, Node *idx, u32 len_slot, bool check) {
+    Sem *is = sem_of(idx);
+    ValType lt = is && is->ty ? lane_of(is->ty) : VT_I32;
+    emit_expr(em, idx);
+    if (lt == VT_I64) {
+        u32 w = new_slot(em, ty_new(TY_I64));
+        e(em, OP_LOCAL_SET, w);
+        if (check) emit_bounds_check64(em, len_slot, w);
+        e(em, OP_LOCAL_GET, w);
+        e(em, OP_I32_WRAP_I64, 0);
+    } else {
+        if (lt == VT_F64) e(em, OP_I32_TRUNC_SAT_F64, 0);
+        else if (lt == VT_F32) e(em, OP_I32_TRUNC_SAT_F32, 0);
+    }
+    u32 i = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, i);
+    if (lt != VT_I64 && check) emit_bounds_check(em, len_slot, i);
+    return i;
+}
+
 // a lane-width load at (base + idx*scale); scale is 1/2/4/8
-static void emit_elem_addr(Em *em, u32 base, u32 idx, u32 scale) {
-    e(em, OP_LOCAL_GET, base);
+static void emit_elem_addr(Em *em, u32 base, u32 idx, u32 scale) {    e(em, OP_LOCAL_GET, base);
     e(em, OP_LOCAL_GET, idx);
     if (scale == 8) {
         e(em, OP_I32_CONST, 3);
@@ -179,12 +216,7 @@ void emit_index(Em *em, Node *n) {
     Sem *ss = sem_of(n->u.index.recv);
     Ty *st = ss ? ss->ty : NULL;
     u32 b = park_pair(em, n->u.index.recv);
-    emit_expr(em, n->u.index.idx);
-    u32 i = new_slot(em, ty_new(TY_I32));
-    e(em, OP_LOCAL_SET, i);
-    // W.R5: the for desugar's own access carries its proof; every
-    // other access keeps the check
-    if (!n->no_bcheck) emit_bounds_check(em, b + 1, i);
+    u32 i = emit_idx_slot(em, n->u.index.idx, b + 1, !n->no_bcheck);
     Ty *el = st->kind == TY_STRING ? NULL : st->u.elem;
     if (!el) {
         e(em, OP_LOCAL_GET, b);
@@ -314,6 +346,16 @@ static void emit_elem_scale(Em *em, u32 sz) {
     }
 }
 
+// land a stack value of lane lt onto the i64 lane, zero-extended
+// (every i32-lane bound compares unsigned, matching the i32 path;
+// floats saturate first — the historical acceptance until 0.3.0)
+static void emit_lane_to_i64(Em *em, ValType lt) {
+    if (lt == VT_I64) return;
+    if (lt == VT_F64) e(em, OP_I32_TRUNC_SAT_F64, 0);
+    else if (lt == VT_F32) e(em, OP_I32_TRUNC_SAT_F32, 0);
+    e(em, OP_I64_EXTEND_I32_U, 0);
+}
+
 void emit_slice(Em *em, Node *n) {
     Sem *ss = sem_of(n->u.range.recv);
     Ty *st = ss ? ss->ty : NULL;
@@ -321,8 +363,60 @@ void emit_slice(Em *em, Node *n) {
     u32 sz = st->kind == TY_STRING ? 1 : elem_width(em, st->u.elem);
     u32 lo = new_slot(em, ty_new(TY_I32));
     u32 hi = new_slot(em, ty_new(TY_I32));
+    // W.R16: a bound rides any lane today (the tightening is
+    // 0.3.0's) — an i64-lane bound checks in its own lane (both
+    // bounds park on i64, i32 lanes zext), a float saturates
+    Sem *ls = n->u.range.lo ? sem_of(n->u.range.lo) : NULL;
+    Sem *hs = n->u.range.hi ? sem_of(n->u.range.hi) : NULL;
+    bool wide = (ls && ls->ty && lane_of(ls->ty) == VT_I64)
+                || (hs && hs->ty && lane_of(hs->ty) == VT_I64);
+    if (wide) {
+        u32 lo_w = new_slot(em, ty_new(TY_I64));
+        u32 hi_w = new_slot(em, ty_new(TY_I64));
+        if (n->u.range.lo) {
+            emit_expr(em, n->u.range.lo);
+            emit_lane_to_i64(em, ls && ls->ty ? lane_of(ls->ty) : VT_I32);
+            e(em, OP_LOCAL_SET, lo_w);
+        } else {
+            e(em, OP_I64_CONST, 0);
+            e(em, OP_LOCAL_SET, lo_w);
+        }
+        if (n->u.range.hi) {
+            emit_expr(em, n->u.range.hi);
+            emit_lane_to_i64(em, hs && hs->ty ? lane_of(hs->ty) : VT_I32);
+            e(em, OP_LOCAL_SET, hi_w);
+        } else {
+            e(em, OP_LOCAL_GET, b + 1);
+            e(em, OP_I64_EXTEND_I32_U, 0);
+            e(em, OP_LOCAL_SET, hi_w);
+        }
+        // 0 <= lo <= hi <= len, else the panic (two void ifs, i64)
+        e(em, OP_LOCAL_GET, hi_w);
+        e(em, OP_LOCAL_GET, lo_w);
+        e(em, OP_I64_LT_U, 0);
+        ebtv(em, OP_IF);
+        emit_panic(em, "slice out of bounds");
+        e(em, OP_END, 0);
+        e(em, OP_LOCAL_GET, hi_w);
+        e(em, OP_LOCAL_GET, b + 1);
+        e(em, OP_I64_EXTEND_I32_U, 0);
+        e(em, OP_I64_GT_U, 0);
+        ebtv(em, OP_IF);
+        emit_panic(em, "slice out of bounds");
+        e(em, OP_END, 0);
+        e(em, OP_LOCAL_GET, lo_w);
+        e(em, OP_I32_WRAP_I64, 0);
+        e(em, OP_LOCAL_SET, lo);
+        e(em, OP_LOCAL_GET, hi_w);
+        e(em, OP_I32_WRAP_I64, 0);
+        e(em, OP_LOCAL_SET, hi);
+    } else {
     if (n->u.range.lo) {
         emit_expr(em, n->u.range.lo);
+        if (ls && ls->ty) {
+            if (lane_of(ls->ty) == VT_F64) e(em, OP_I32_TRUNC_SAT_F64, 0);
+            else if (lane_of(ls->ty) == VT_F32) e(em, OP_I32_TRUNC_SAT_F32, 0);
+        }
         e(em, OP_LOCAL_SET, lo);
     } else {
         e(em, OP_I32_CONST, 0);
@@ -330,6 +424,10 @@ void emit_slice(Em *em, Node *n) {
     }
     if (n->u.range.hi) {
         emit_expr(em, n->u.range.hi);
+        if (hs && hs->ty) {
+            if (lane_of(hs->ty) == VT_F64) e(em, OP_I32_TRUNC_SAT_F64, 0);
+            else if (lane_of(hs->ty) == VT_F32) e(em, OP_I32_TRUNC_SAT_F32, 0);
+        }
         e(em, OP_LOCAL_SET, hi);
     } else {
         e(em, OP_LOCAL_GET, b + 1);
@@ -348,6 +446,7 @@ void emit_slice(Em *em, Node *n) {
     ebtv(em, OP_IF);
     emit_panic(em, "slice out of bounds");
     e(em, OP_END, 0);
+    }
     // slice_copy(src, lo*sz, hi*sz) -> data; the pair's len = hi-lo
     e(em, OP_LOCAL_GET, b);
     e(em, OP_LOCAL_GET, lo);
@@ -745,10 +844,7 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     }
     bool st_enum = el->kind == TY_APP && enum_decl_of(em, el);
     u32 b = park_pair(em, lhs->u.index.recv);
-    emit_expr(em, lhs->u.index.idx);
-    u32 i = new_slot(em, ty_new(TY_I32));
-    e(em, OP_LOCAL_SET, i);
-    emit_bounds_check(em, b + 1, i);
+    u32 i = emit_idx_slot(em, lhs->u.index.idx, b + 1, true);
     emit_expr(em, rhs);
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
@@ -806,12 +902,9 @@ void emit_index_store_target(Em *em, Node *lhs) {
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
     u32 b = park_pair(em, lhs->u.index.recv);
-    emit_expr(em, lhs->u.index.idx);
-    u32 i = new_slot(em, ty_new(TY_I32));
-    e(em, OP_LOCAL_SET, i);
     // W.R5 cut 6: a checker-proved constant window stores without
     // the check (the load path's own law)
-    if (!lhs->no_bcheck) emit_bounds_check(em, b + 1, i);
+    u32 i = emit_idx_slot(em, lhs->u.index.idx, b + 1, !lhs->no_bcheck);
     if (st_enum) {
         // the row overwrite: a borrow moves in (0.1.0 law) — no
         // old-cell release, lanes only

@@ -645,9 +645,19 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
   if k == NodeKind.Index {
     let rt = expr_ty(mut ck, e.lhs.get(), Option.None);
-    let it = expr_ty(mut ck, e.idx.get(), Option.Some(Ty.I32));
-    if !ty_is_err(it) && !same(it, Ty.I32) && !same(it, Ty.Usize) {
-      bail(mut ck, "an index needs i32, got '" + render(it) + "'");
+    // W.R16: the site's want is usize (literals adapt), and every
+    // integer width indexes a slice — the i64 lane checks in its
+    // own lane at emission (2^32+k traps, never wraps to k). A
+    // string receiver keeps boot's historical any-lane acceptance
+    // (floats saturate onto the lane) until the 0.3.0 tightening.
+    let it = expr_ty(mut ck, e.idx.get(), Option.Some(Ty.Usize));
+    match rt {
+      Ty.Slice(_) => {
+        if !ty_is_err(it) && !is_int_ty(it) {
+          bail(mut ck, "index needs usize, got '" + render(it) + "'");
+        }
+      },
+      _ => {},
     }
     match rt {
       Ty.Slice(els) => {
@@ -671,7 +681,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     let rt = expr_ty(mut ck, e.lhs.get(), Option.None);
     if !same(rt, Ty.Str) {
       match rt {
-        Ty.Slice(els) => {},
+        Ty.Slice(_) => {},
         _ => {
           if !ty_is_err(rt) {
             bail(mut ck, "only slices and strings slice, got '" + render(rt) + "'");
@@ -682,13 +692,13 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     }
     match e.lo {
       Option.Some(lo) => {
-        expr_ty(mut ck, lo, Option.Some(Ty.I32));
+        expr_ty(mut ck, lo, Option.Some(Ty.Usize));
       },
       Option.None => {},
     }
     match e.hi {
       Option.Some(hi) => {
-        expr_ty(mut ck, hi, Option.Some(Ty.I32));
+        expr_ty(mut ck, hi, Option.Some(Ty.Usize));
       },
       Option.None => {},
     }
@@ -880,7 +890,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     }
     elem = ty_gparamize(elem, gp_names);
     ty_validate(mut ck, elem);
-    let ct = expr_ty(mut ck, e.count.get(), Option.Some(Ty.I32));
+    let ct = expr_ty(mut ck, e.count.get(), Option.Some(Ty.Usize));
     if !ty_is_err(ct) && !same(ct, Ty.I32) && !same(ct, Ty.Usize) {
       bail(mut ck, "the make count needs i32, got '" + render(ct) + "'");
     }
@@ -2898,14 +2908,12 @@ fn is_signed_int_ty(t: Ty) -> bool {
 // counts as a write; closure and defer bodies never run under
 // the guard and are not descended into; unhandled shapes stay
 // checked (sound by omission).
-
 struct Wr5Pair {
   ivar: string,
   base: string,
   signed: bool,
   snap: string,
 }
-
 fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
   if cond.kind as i32 != NodeKind.Binary as i32 {
     return Option.None;
@@ -2980,7 +2988,6 @@ fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
     },
   }
 }
-
 fn wr5_written_has(written: Vec[string], n: string) -> bool {
   let mut i = 0;
   while i < written.len() {
@@ -2991,7 +2998,6 @@ fn wr5_written_has(written: Vec[string], n: string) -> bool {
   }
   return false;
 }
-
 fn wr5_poison(p: Wr5Pair, n: string) -> bool {
   if n == p.ivar || n == p.base {
     return true;
@@ -3004,7 +3010,6 @@ fn wr5_poison(p: Wr5Pair, n: string) -> bool {
   }
   return false;
 }
-
 // defect 86: patterns are a binding form the walks must respect —
 // an arm pattern binding a tracked name shadows it inside the arm,
 // and a name-based marker would forge proofs for the shadow's
@@ -3027,7 +3032,6 @@ fn wr5_pat_binds(pat: Option[Node], n: string) -> bool {
   }
   return false;
 }
-
 // the mark walk's pattern half: every tracked name the arm's
 // pattern binds joins the poison set before the body walk (the
 // arm guard runs before the bind takes effect — it still proves)
@@ -3048,7 +3052,6 @@ fn wr5_pat_poisons(pat: Option[Node], p: Wr5Pair, mut written: Vec[string]) {
     Option.None => {},
   }
 }
-
 // ---- W.R5 cut 5: the if-guard form --------------------------------------------------
 //
 // `if i < len(t) [as <signed>] { t[i] }` proves what the while
@@ -3067,7 +3070,6 @@ fn wr5_pat_poisons(pat: Option[Node], p: Wr5Pair, mut written: Vec[string]) {
 // guard's operands together and the region scan refused every
 // shadow between the anchor and the while (an un-annotated
 // literal-init let is i32).
-
 // mark one if's proved accesses; ivar "" = no sign source — only
 // the usize call form proves without one
 fn wr5_mark_one_if(mut e: Node, ivar: string) {
@@ -3092,7 +3094,7 @@ fn wr5_mark_one_if(mut e: Node, ivar: string) {
       }
       match wr5_pair_of(first) {
         Option.Some(gp) => {
-          if !gp.signed || (ivar != "" && gp.ivar == ivar) {
+          if !gp.signed || ivar != "" && gp.ivar == ivar {
             let mut written = Vec[string] { buf: [], n: 0 };
             if has_rest {
               match cd.rhs {
@@ -3127,7 +3129,6 @@ fn wr5_mark_one_if(mut e: Node, ivar: string) {
     Option.None => {},
   }
 }
-
 // the body-wide hunt for if-guards on the validated ivar
 fn wr5_if_guards_expr(mut e: Node, ivar: string) {
   let k = e.kind as i32;
@@ -3174,7 +3175,6 @@ fn wr5_if_guards_expr(mut e: Node, ivar: string) {
     return;
   }
 }
-
 fn wr5_if_guards_stmt(mut st: Node, ivar: string) {
   let k = st.kind as i32;
   if k == NodeKind.Block as i32 {
@@ -3272,9 +3272,8 @@ fn wr5_if_guards_stmt(mut st: Node, ivar: string) {
     }
     return;
   }
-  // defer runs at scope exits — not hunted
 }
-
+// defer runs at scope exits — not hunted
 fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
   let k = e.kind as i32;
   if k == NodeKind.Index as i32 {
@@ -3484,10 +3483,9 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     }
     return;
   }
-  // leaves, paths, closures (their bodies run elsewhere) —
-  // nothing to prove and nothing to descend into
 }
-
+// leaves, paths, closures (their bodies run elsewhere) —
+// nothing to prove and nothing to descend into
 fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
   if b.kind as i32 != NodeKind.Block as i32 {
     // a non-block statement routed here (arm bodies, else blocks)
@@ -3540,8 +3538,8 @@ fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
           }
         } else {
           if k == NodeKind.Defer as i32 {
-            // runs at scope exit — not under the guard
           } else {
+            // runs at scope exit — not under the guard
             if k == NodeKind.If as i32 || k == NodeKind.Match as i32 {
               wr5_mark_expr(mut st, p, mut written);
             } else {
@@ -3630,14 +3628,12 @@ fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
 // writes cannot touch the binding) and are never descended
 // into; name confusion only ever adds phantom writes —
 // refusing proofs, never forging them.
-
 fn wr5_nonneg_int_lit(e: Node) -> bool {
   if e.kind as i32 != NodeKind.Int as i32 {
     return false;
   }
   return e.ival <= 9223372036854775807;
 }
-
 // scan modes: PRE = the anchor-to-while region (writes may only
 // reset to a non-negative literal); BODY = the loop body (at
 // most one `+1`, and never from inside a nested loop); DEFER =
@@ -3704,7 +3700,6 @@ fn wr5_sign_scan_expr(mut e: Node, ivar: string, mode: i32, in_nested_loop: bool
     return;
   }
 }
-
 fn wr5_sign_scan_stmt(mut st: Node, ivar: string, mode: i32, in_nested_loop: bool, mut bad: Vec[bool], mut budget: Vec[u32]) {
   if bad.get(0).get() {
     return;
@@ -3891,7 +3886,6 @@ fn wr5_sign_scan_stmt(mut st: Node, ivar: string, mode: i32, in_nested_loop: boo
     return;
   }
 }
-
 fn wr5_sign_scan_stmts(mut b: Node, ivar: string, mode: i32, in_nested_loop: bool, mut bad: Vec[bool], mut budget: Vec[u32]) {
   if b.kind as i32 != NodeKind.Block as i32 {
     // a non-block statement routed here (arm bodies, else blocks)
@@ -3910,11 +3904,9 @@ fn wr5_sign_scan_stmts(mut b: Node, ivar: string, mode: i32, in_nested_loop: boo
     Option.None => {},
   }
 }
-
 // runs after the block's statements are checked (the flags it
 // sets live until emission); only the block's OWN top-level
 // whiles — deeper blocks run their own pass at their own check
-
 // ---- W.R5 cut 6: the const-width window ---------------------------------
 //
 // A binding whose slice/string value has a CHECKER-KNOWN length
@@ -3924,12 +3916,10 @@ fn wr5_sign_scan_stmts(mut b: Node, ivar: string, mode: i32, in_nested_loop: boo
 // values, only a let/assign/pattern-bind rebinds the name
 // (defect 86's law), and the index literal is non-negative by
 // construction. One forward sweep per block.
-
 struct CwPair {
   base: string,
   width: i64,
 }
-
 fn wr5_const_width_of(init: Node) -> i64 {
   if init.kind as i32 == NodeKind.Make as i32 {
     match init.count {
@@ -3951,7 +3941,6 @@ fn wr5_const_width_of(init: Node) -> i64 {
   }
   return 0;
 }
-
 fn wr5_cw_written_has(mut written: Vec[string], n: string) -> bool {
   let mut i = 0;
   while i < written.len() {
@@ -3962,7 +3951,6 @@ fn wr5_cw_written_has(mut written: Vec[string], n: string) -> bool {
   }
   return false;
 }
-
 fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
   let k = e.kind as i32;
   if k == NodeKind.Index as i32 {
@@ -4204,7 +4192,6 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
     return;
   }
 }
-
 fn wr5_cw_mark_stmts(mut b: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
   if b.kind as i32 != NodeKind.Block as i32 {
     wr5_cw_mark_one_stmt(mut b, pairs, mut written);
@@ -4222,7 +4209,6 @@ fn wr5_cw_mark_stmts(mut b: Node, pairs: Vec[CwPair], mut written: Vec[string]) 
     Option.None => {},
   }
 }
-
 fn wr5_cw_mark_one_stmt(mut st: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
   let k = st.kind as i32;
   if k == NodeKind.Let as i32 {
@@ -4334,7 +4320,6 @@ fn wr5_cw_mark_one_stmt(mut st: Node, pairs: Vec[CwPair], mut written: Vec[strin
     return;
   }
 }
-
 // the sweep itself: register the block's const-width lets in
 // declaration order and mark every constant-index access while
 // each name still points at its value (a rebind of an
@@ -4378,7 +4363,6 @@ fn wr5_const_width_pass(mut b: Node) {
     i = i + 1;
   }
 }
-
 fn wr5_const_width_of_stmt(st: Node) -> i64 {
   match st.init {
     Option.Some(iv) => {
@@ -4621,7 +4605,6 @@ fn wr5_signed_block_pass(mut b: Node) {
     w = w + 1;
   }
 }
-
 // `while i < n` with both single-segment paths: a snapshot pair
 // candidate — the caller resolves n to its let (the init must
 // be the builtin len over the base binding; that shape IS the
@@ -4657,7 +4640,6 @@ fn wr5_snapshot_pair_of(cond: Node) -> Option[Wr5Pair] {
     },
   }
 }
-
 // the len side: THE builtin call form over a single-segment
 // binding (shape-shared with wr5_pair_of)
 fn wr5_len_call_base(le: Node) -> Option[string] {
@@ -4683,7 +4665,6 @@ fn wr5_len_call_base(le: Node) -> Option[string] {
     },
   }
 }
-
 // W.R5 cut 4: the snapshot's pre-region — nothing between the
 // snapshot let and the while may rebind the measured binding or
 // shadow the snapshot name (the snapshot is frozen; an access is
@@ -4750,7 +4731,6 @@ fn wr5_snap_scan_expr(mut e: Node, base: string, snap: string, mut bad: Vec[bool
     return;
   }
 }
-
 fn wr5_snap_scan_stmt(mut st: Node, base: string, snap: string, mut bad: Vec[bool]) {
   if bad.get(0).get() {
     return;
@@ -4864,7 +4844,6 @@ fn wr5_snap_scan_stmt(mut st: Node, base: string, snap: string, mut bad: Vec[boo
     return;
   }
 }
-
 fn wr5_snap_scan_stmts(mut b: Node, base: string, snap: string, mut bad: Vec[bool]) {
   if b.kind as i32 != NodeKind.Block as i32 {
     wr5_snap_scan_expr(mut b, base, snap, mut bad);
@@ -4882,7 +4861,6 @@ fn wr5_snap_scan_stmts(mut b: Node, base: string, snap: string, mut bad: Vec[boo
     Option.None => {},
   }
 }
-
 pub fn stmt_check(mut ck: Ck, mut s: Node) {
   if ck.err != "" {
     return;
@@ -5535,7 +5513,11 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
                   }
                   if lit.kind == NodeKind.Int {
                     if !int_fits(kt, lit.ival, neg) {
-                      let sign = if neg { "-" } else { "" };
+                      let sign = if neg {
+                        "-"
+                      } else {
+                        ""
+                      };
                       bail(mut ck, "integer literal " + sign + format("{}", lit.ival) + " does not fit '" + render(kt) + "'");
                     }
                   }

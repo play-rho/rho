@@ -1,0 +1,11 @@
+// spec: type-system §20 — the panic catalog's slice twin: an i64-lane slice bound
+// checks in its own domain — hi = 2^32+3 traps, never wraps to
+// a silent 3-element window (defect 93's slice twin)
+// exit: 101
+// err: panic: slice out of bounds
+fn main() -> i32 {
+  let xs = [10, 20, 30];
+  let hi: i64 = 4294967296 + 3;
+  let t = xs[..hi];
+  return len(t) as i32;
+}

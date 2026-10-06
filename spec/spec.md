@@ -440,6 +440,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | T12 `?` channel law | lang/qmark, diag |
 | T14 mut view (stores, receivers, markers) | lang/mut, diag |
 | T16/§16 Show printable law | lang/print |
+| T20/§20 `usize` index currency; every width rides; i64 checks in its own lane | lang/index_lanes, lang/slice_lanes, diag |
 | T17 block/unit values, arm typing, divergence, definite-exit | lang/expr, lang/panic |
 | §1 memory: rc/weak/zeroed/counting/reclaim | corpus + lang/rc |
 | §2/§3 panic catalog + exit codes | corpus + lang/panic |

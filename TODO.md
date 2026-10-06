@@ -2211,6 +2211,54 @@ first). The additive law (plan §0) governs everything.
       every non-`usize` index keeps its runtime check (bounds-check
       elision only covers the proven forms), so no step here is a
       soundness hole — step 4 buys compile-time diagnostics.
+      [steps 1+3 landed 2026-10-07, session 14: §20 is the law
+      section (the usize currency, the every-width transitional
+      ride, the i64-checks-in-its-own-lane rule, the two
+      historical acceptances with their 0.3.0 removal clause) +
+      the §11 map row T20. Step 3 probed BEFORE writing (the
+      register's read-from-source account understated it): the
+      gap was worse than a diagnostic divergence — DEFECT 93,
+      boot's checker accepted i64/u64 indices (and float string
+      indices / float slice bounds) that the EMITTER fed into an
+      i32 local: the build succeeded and produced an INVALID
+      module (local.set type mismatch), `rho run` exited 20 with
+      nothing; self emitted the same invalid module for the
+      unchecked float bounds. Fix, both compilers: the index
+      site materializes onto the i32 lane WITH the check in the
+      value's own domain — the i64 lane checks idx >= zext(len)
+      in i64 FIRST, then wraps (2^32+k traps, never silently
+      reads xs[k]); floats saturate (trunc_sat, defect 57's
+      law); narrow lanes pass their bits. Slice bounds: either
+      bound on the i64 lane takes the whole window into the i64
+      domain (both bounds zext'd, the two unsigned guards in
+      i64, then wrap for slice_copy) — the all-i32 fast path is
+      BYTE-IDENTICAL (allocation order preserved: idx, then
+      len), both canaries stable, no re-pin needed. Self's
+      checker widens to every integer width on a slice receiver
+      (`index needs usize, got '<t>'` — the aligned text; was
+      "an index needs i32"), keeps boot's string-receiver
+      acceptance (any lane; the 0.3.0 tightening removes it on
+      both), and the site wants are now usize on BOTH (self's
+      was i32 — `xs[3000000000]` and `make([]u8, 3000000000)`
+      compiled on boot and refused on self; make's count want
+      aligned the same way, the i32|usize acceptance itself was
+      already the 2026-10-05 law). Pins: lang/index_lanes (the
+      width matrix + i64 store + float bounds + the string
+      float, goldens hand-verified under wasmtime BOTH sides),
+      lang/index_lanes_trap (THE 2^32+1 trap), lang/
+      index_usize_lit (the usize-literal want), lang/slice_lanes
+      + slice_lanes_trap (i64/u64 windows + the huge-hi trap),
+      diag/index_bool (the aligned refusal). Verified:
+      selftest 2096/0, suites 188/188, superdiff 184/0/4, both
+      canaries byte-stable, conformance no-empty-rows. FOUND,
+      NOT FIXED HERE (defect 94, OPEN): the negated literal
+      under an UNSIGNED want — boot wraps-accepts (`xs[-1]`
+      compiles, traps 101; `let x: u8 = -1` gives 255) while
+      self refuses ("does not fit 'usize'") — ck_int_fits's
+      unsigned arm ignores the negated flag; a literal-law
+      divergence that predates and exceeds the index site (the
+      comptime_width fuzz never generates it). Step 2 (spend
+      the casts) remains OPEN.]
 - [ ] **W.next (0.2.2)** std productivity wave (Vec/Map API +
       private fields, ByteBuf, sort/binary_search/parse/to_text,
       fold/map/filter, std.fs/process/encoding/hash, std.wasi
@@ -2249,6 +2297,59 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-07 (session 14 — W.R16 steps 1+3: the law text + the compiler alignment; defects 93 closed, 94 filed)
+
+- opened 05:10. The uncommitted tree at open was the parallel
+  native session's arm64 ISel — it landed as 44d044c five
+  seconds later; this session never touched native/ (its slice
+  5+ design notes, 47c2428, rode in mid-flight, docs only).
+- **W.R16 STEPS 1+3 LANDED (both compilers).** Step 1: §20 (see
+  the W.R16 entry). Step 3 PROBED FIRST — and the register's
+  read-from-source account was optimistic:
+- **DEFECT 93 CLOSED (both compilers)** — the registered
+  "parity gap" was a miscompile, not a diagnostic divergence:
+  boot accepted `xs[i64var]` (load AND store), `s[1.5]`, and
+  `xs[1.5..2]` (self: the float bounds only), and every one of
+  them emitted an INVALID module — the idx value fed an i32
+  local verbatim (local.set type mismatch; `rho run` exits 20
+  silently, wasm-validate names the byte). The fix is the lane
+  law now in §20: the index site checks in the VALUE's own
+  domain, then lands on the i32 address lane — emit_idx_slot +
+  emit_bounds_check64 (boot), low_idx_slot/lane_to_i32/
+  lane_to_i64 (self) over all four sites (load, both stores,
+  the slice window — an i64-lane bound takes the whole window
+  to the i64 domain; zext'd i32 lanes keep every unsigned
+  comparison). THE LAW THAT MATTERS: 2^32+k TRAPS, it never
+  silently reads xs[k] — pinned as the trap twin. The all-i32
+  fast path is byte-identical (the allocation order idx-then-
+  len is load-bearing; the first cut swapped it and moved the
+  self canary — restored, both canaries stable through the
+  whole landing). Self's refusal text aligned to boot's
+  ("index needs usize, got '<t>'"); self's site wants were i32
+  (the `make` count's too) — now usize on both, so the big
+  literal twins compile everywhere.
+- **DEFECT 94 FILED (OPEN)** — negated literals under unsigned
+  wants: boot's ck_int_fits ignores the negated flag in its
+  unsigned arm, so `let x: u8 = -1` gives 255 and `xs[-1]`
+  compiles (traps 101 via the wrap), while self refuses with
+  "does not fit". §0.2 bans making boot refuse, so the align
+  direction is self wrap-accepts — that touches the 90/91
+  unified literal-fit check and its pins, not to be rushed
+  inside this landing. The fuzz never generates the shape
+  (worth a leg when it lands).
+- Pins: lang/index_lanes{,_trap}, index_usize_lit,
+  slice_lanes{,_trap} + diag/index_bool (§11 row T20; goldens
+  verified under wasmtime on BOTH compilers' binaries — the
+  13-shape probe matrix exited identically everywhere before
+  anything was pinned). fmt fixpoint: check/lib.rho and
+  lower.rho were ALSO carrying foreign drift (pre-existing,
+  lines far from this session's edits) — fmt applied whole-
+  file, mechanical. Verified: selftest 2096/0, suites
+  188/188 (+6), superdiff 184/0/4, conformance no-empty-rows,
+  both canaries byte-stable, fmt fixpoint on every touched
+  file. Step 2 (spend the ~1007 casts) is W.R16's open tail —
+  the 4 native/ files with casts stay for the native session.
 
 ### 2026-10-07 (session 13 — the route directive: 0.2.x finishes the language, 0.3.0 = native, 0.4.0 = register)
 

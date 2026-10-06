@@ -1,0 +1,8 @@
+// spec: type-system §20 — a slice index must be an integer (any width
+// rides until 0.3.0); bool is not one — the refusal text is the
+// aligned pair's own (was "an index needs i32" on self)
+// expect: index needs usize, got 'bool'
+fn main() -> i32 {
+  let xs = [10, 20, 30];
+  return xs[true];
+}
