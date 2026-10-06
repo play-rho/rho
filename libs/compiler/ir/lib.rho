@@ -64,6 +64,7 @@ pub fn default_pipeline() -> Pipeline {
   p.add(Pass { name: "fold" });
   p.add(Pass { name: "tco" });
   p.add(Pass { name: "concat" });
+  p.add(Pass { name: "escape" });
   return p;
 }
 pub fn Pipeline.add(mut self, p: Pass) {
@@ -105,4 +106,5 @@ pub use passes.run_pass;
 pub use passes.fold_func;
 pub use passes.tco_func;
 pub use passes.concat_flat;
+pub use passes.escape_func;
 pub use passes.pass_names;

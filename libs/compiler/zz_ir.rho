@@ -1,0 +1,11 @@
+use driver;
+use std.io;
+const path: string = "";
+const out: string = "";
+const after: string = "";
+fn main() -> i32 {
+  match io.write_file(out, driver.dump_ir(path, after)) {
+    Result.Ok(_) => { return 0; },
+    Result.Err(e) => { printf("io err: {}\n", e); return 1; },
+  }
+}

@@ -1743,6 +1743,39 @@ first). The additive law (plan §0) governs everything.
 - [ ] **W.R3** Escape analysis / frame-slot allocation (A4, M9:
       0 heap allocations for a non-escaping aggregate). Self-side
       first, floor as judge, then synchronize boot (plan §10).
+      CUT 1 LANDED 2026-10-06 (self-side): the `escape` IR pass
+      (pipeline position: after concat) scalar-replaces same-block
+      never-escaping scalar aggregates. A candidate is the dst of
+      a k.alloc of at most 64 bytes whose EVERY use sits in its
+      defining block and is one of Load(base), Store(base, clean
+      value), Release, or Retain (the scope's +1 alias copies,
+      resolved to a fixpoint — they are the same block of memory).
+      The rewrite drops the alloc, its stores, its loads, and
+      every retain/release of the aggregate; each load is
+      substituted by the value its lane's most recent store
+      parked (or the zero a zero-fresh block would have read).
+      Everything else is sound by rejection: a use in another
+      block (terminators included), a call/CallFn argument, a
+      load whose dst feeds a CallFn arg (the emission types those
+      lanes off the register — defect 82's law), managed fields
+      (a store at offset 8 is the walker stamp), an F32 zero-
+      fresh load (no honest immediate shape), a store INTO
+      another block, aggregates over 64 bytes. Pin: the battery
+      row on driver.dump_ir(path, "escape") — the probe's dump
+      carries `bin add 1, 2` and no k.alloc (the bin-add row is
+      the vacuous-pass guard: a loaderror dump matches neither);
+      the escaping twin keeps `call @k.alloc(24)`. 12 edge probes
+      verified under wasm-validate + wasmtime: loop-carried,
+      returned, closure-captured, stored-into-aggregate, 68-byte,
+      managed-field, CallFn-arg-fed, and if-block uses all keep
+      their blocks and behavior; the alias (let q = p) and
+      mutation-then-read shapes eliminate and behave (exit 3/82).
+      PIN LESSON: the WAT renders kernel CALL SITES by index
+      (`call 7`) — names appear only on fn definitions, so a
+      WAT-substring pin on "k.alloc" matches the installed
+      kernel fn, never the call; the IR dump is the judge (the
+      first-draft WAT pin failed exactly there). REMAINING:
+      cross-block forwarding cuts + boot synchronization (§10).
 - [x] **W.R4** On-demand emission (M4). CUT 1 LANDED 2026-10-06
       (both compilers): the kernel's f64 TEXT family installs only
       when a float flowed — the bn_* bignum six, k.fmt_f64_digits
@@ -1837,6 +1870,31 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-06 (session 9 — W.R3 cut 1 lands)
+
+- inherited the escape pass UNCOMMITTED from session 8's
+  follow-on (pass + pipeline wiring + battery row + the zz_ir
+  dump tool). The pass itself was already correct on both of its
+  own probes — the battery row was what was red: it pinned
+  `!str_contains(wat, "k.alloc")`, but the WAT renders kernel
+  call sites BY INDEX (`call 7`); the name string only ever
+  appears on the fn definition, so the assert matched the
+  always-installed kernel fn and failed while the elimination
+  had actually happened (the escaping twin's assert passed
+  trivially through the same def). Re-pinned on
+  driver.dump_ir(path, "escape") with a vacuous-pass guard.
+- 12 soundness probes then covered the guard surface end to end
+  (loop-carried, returned, closure-captured, stored-into-
+  aggregate, 68-byte, managed-field, CallFn-arg-fed, if-block,
+  alias, mutation-then-read): classification correct on all,
+  behavior byte-checked under wasm-validate + wasmtime. The
+  canary seed eliminates nothing (4 k.alloc before and after) —
+  both canaries byte-stable, no re-pin.
+- DEBUG TOOLING: zz_ir.rho (the --dump-ir wrapper, `after` names
+  the pass to stop at) earned its keep twice in one session —
+  root-causing the WAT pin took one IR dump, not an emitter
+  instrumentation pass.
 
 ### 2026-10-06 (session 8 — W.R15 lands; W.R4 T2 + W.R5 cuts in
 ### flight)
