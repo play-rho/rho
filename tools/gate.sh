@@ -51,9 +51,11 @@ m=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/
 
 # ---- 2b: the self compiler's white-box blocks (H1.1+) ---------------------------------
 # the ported battery lives in the facade; legs 4/5 only COMPILE the
-# libs — this leg is the one that RUNS them
+# libs — this leg is the one that RUNS them. Measured 2026-10-07:
+# the grown battery (six files, selfrun alone 235s unloaded) needs
+# ~340s wall unloaded — the cap guards against wedges, not growth
 leg "2b" "self white-box blocks"
-cap 300 ./build/rho test libs/compiler > /tmp/gate-selftest-blocks.log 2>&1 \
+cap 600 ./build/rho test libs/compiler > /tmp/gate-selftest-blocks.log 2>&1 \
     || { tail -3 /tmp/gate-selftest-blocks.log; fail "rho test libs/compiler"; }
 tail -1 /tmp/gate-selftest-blocks.log
 

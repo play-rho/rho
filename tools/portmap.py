@@ -178,6 +178,8 @@ MARKS = {
                                           "the drop/keep matrix + the run behavior; mirrored rows in the same battery file"),
     ("check", "const_width_fuzz"): ("skip: boot-internal twin differential at the CLI level (make([]i32, W, F) vs W + 0 through rho run); the self side rides the battery cut-6 rows",
                                     ""),
+    ("check", "comptime_width_fuzz"): ("skip: boot-internal twin differential at the CLI level (the folded comptime-if vs the same values through fn params, rho run); the self side rides tests/params/comptime_width_test.rho under both runners (legs 2 + 2d)",
+                                       ""),
     ("check", "frame_slot_check_free"): ("skip: boot-side of W.R3 (the frame-slot emitter law); the self side is the escape IR pass, pinned by the battery's cut-1/cut-2 rows",
                                          ""),
     ("check", "cmp_steps_on_demand"): ("skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff",

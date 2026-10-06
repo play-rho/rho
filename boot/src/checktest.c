@@ -2725,6 +2725,144 @@ static void const_width_fuzz(void) {
     t_ok(bad == 0, "%u/120 twin divergences", bad);
 }
 
+// defects 87/89: comptime-if conditions must fold at the
+// operands' annotated width — a random type×value×op matrix run
+// as SEMANTIC TWINS: the folded form (the comparison rides a
+// comptime-if over annotated consts) vs the runtime form (the
+// same values through fn params, defeating the fold). An i32-
+// truncated or result-typed fold diverges from the runtime
+// compare; stdout+exit must agree.
+static void comptime_width_fuzz(void) {
+    static char dbuf[] = "/tmp/d879fuzzXXXXXX";
+    if (!mkdtemp(dbuf)) { t_ok(false, "mkdtemp"); return; }
+    static const char *tys[] = { "i8", "u8", "i16", "u16",
+                                 "i32", "u32", "i64", "u64" };
+    static const u32 bits_of[] = { 8, 8, 16, 16, 32, 32, 64, 64 };
+    static const bool uns_of[] = { false, true, false, true,
+                                   false, true, false, true };
+    static const char *ops[] = { "<", "<=", ">", ">=", "==", "!=" };
+    char pa[256], pb[256];
+    snprintf(pa, sizeof pa, "%s/a.rho", dbuf);
+    snprintf(pb, sizeof pb, "%s/b.rho", dbuf);
+    u32 bad = 0;
+    for (u32 round = 0; round < 120; round++) {
+        u32 ti = wr5c6_next(8);
+        u32 bits = bits_of[ti];
+        bool uns = uns_of[ti];
+        u64 mask = bits == 64 ? ~0ULL : ((1ULL << bits) - 1);
+        u64 ra = ((u64)wr5c6_next(0x80000000) << 31)
+                 ^ (u64)wr5c6_next(0x80000000) ^ wr5c6_next(7);
+        u64 rb = ((u64)wr5c6_next(0x80000000) << 31)
+                 ^ (u64)wr5c6_next(0x80000000) ^ wr5c6_next(7);
+        u64 va = ra & mask, vb = rb & mask;
+        const char *op = ops[wr5c6_next(6)];
+        // the arithmetic leg: A + K rides the fold's width law
+        u32 k = 0;
+        if (wr5c6_next(2) == 0) k = 1 + wr5c6_next(7);
+        char lhs_fold[64], lhs_run[64];
+        if (k) {
+            snprintf(lhs_fold, sizeof lhs_fold, "A + %u", k);
+            snprintf(lhs_run, sizeof lhs_run, "a + %u", k);
+        } else {
+            snprintf(lhs_fold, sizeof lhs_fold, "A");
+            snprintf(lhs_run, sizeof lhs_run, "a");
+        }
+        char prog[512], twin[512];
+        if (uns) {
+            snprintf(prog, sizeof prog,
+                "const A: %s = %llu;\n"
+                "const B: %s = %llu;\n"
+                "fn main() -> i32 {\n"
+                "  if %s %s B {\n"
+                "    printf(\"1\\n\");\n"
+                "  } else {\n"
+                "    printf(\"0\\n\");\n"
+                "  }\n"
+                "  return 0;\n"
+                "}\n", tys[ti], (unsigned long long)va,
+                tys[ti], (unsigned long long)vb, lhs_fold, op);
+            snprintf(twin, sizeof twin,
+                "const A: %s = %llu;\n"
+                "const B: %s = %llu;\n"
+                "fn cmp2(a: %s, b: %s) -> i32 {\n"
+                "  if %s %s b {\n"
+                "    return 1;\n"
+                "  }\n"
+                "  return 0;\n"
+                "}\n"
+                "fn main() -> i32 {\n"
+                "  printf(\"{}\\n\", cmp2(A, B));\n"
+                "  return 0;\n"
+                "}\n", tys[ti], (unsigned long long)va,
+                tys[ti], (unsigned long long)vb,
+                tys[ti], tys[ti], lhs_run, op);
+        } else {
+            i64 sa = (i64)va, sb = (i64)vb;
+            if (bits < 64) {   // sign-extend the masked reading
+                u64 sh = 64 - bits;
+                sa = (i64)((va << sh) >> sh);
+                sb = (i64)((vb << sh) >> sh);
+            }
+            snprintf(prog, sizeof prog,
+                "const A: %s = %lld;\n"
+                "const B: %s = %lld;\n"
+                "fn main() -> i32 {\n"
+                "  if %s %s B {\n"
+                "    printf(\"1\\n\");\n"
+                "  } else {\n"
+                "    printf(\"0\\n\");\n"
+                "  }\n"
+                "  return 0;\n"
+                "}\n", tys[ti], (long long)sa,
+                tys[ti], (long long)sb, lhs_fold, op);
+            snprintf(twin, sizeof twin,
+                "const A: %s = %lld;\n"
+                "const B: %s = %lld;\n"
+                "fn cmp2(a: %s, b: %s) -> i32 {\n"
+                "  if %s %s b {\n"
+                "    return 1;\n"
+                "  }\n"
+                "  return 0;\n"
+                "}\n"
+                "fn main() -> i32 {\n"
+                "  printf(\"{}\\n\", cmp2(A, B));\n"
+                "  return 0;\n"
+                "}\n", tys[ti], (long long)sa,
+                tys[ti], (long long)sb,
+                tys[ti], tys[ti], lhs_run, op);
+        }
+        write_file(pa, prog);
+        write_file(pb, twin);
+        char cmd[600], ca[256], cb[256];
+        snprintf(ca, sizeof ca, "%s/a.out", dbuf);
+        snprintf(cb, sizeof cb, "%s/b.out", dbuf);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >%s 2>/dev/null", pa, ca);
+        int r1 = sh(cmd);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >%s 2>/dev/null", pb, cb);
+        int r2 = sh(cmd);
+        FILE *fa = fopen(ca, "rb"), *fb = fopen(cb, "rb");
+        char bufa[256], bufb[256];
+        bool same = r1 == r2;
+        while (same && fa && fb) {
+            usize na = fread(bufa, 1, sizeof bufa, fa);
+            usize nb = fread(bufb, 1, sizeof bufb, fb);
+            if (na != nb || memcmp(bufa, bufb, na) != 0) same = false;
+            if (na == 0) break;
+        }
+        if (fa) fclose(fa);
+        if (fb) fclose(fb);
+        if (!same) {
+            bad++;
+            if (bad == 1)
+                t_ok(false, "twin divergence at round %u "
+                     "(rc %d vs %d):\n%s", round, r1, r2, prog);
+        }
+    }
+    t_ok(bad == 0, "%u/120 twin divergences", bad);
+}
+
 // W.R3 boot sync: frame-slot allocation. A let of an
 // all-single-slot-scalar-fields struct literal (1..8 fields)
 // whose name is declared once fn-wide and whose EVERY later
@@ -2931,6 +3069,7 @@ static Test tests[] = {
     { "if_guard_fuzz (W.R5 cut 5)", if_guard_fuzz },
     { "const_width_check_free (W.R5 cut 6)", const_width_check_free },
     { "const_width_fuzz (W.R5 cut 6)", const_width_fuzz },
+    { "comptime_width_fuzz (defects 87/89)", comptime_width_fuzz },
     { "pattern_shadow_keeps_check (defect 86)", pattern_shadow_keeps_check },
     { "frame_slot_check_free (W.R3 boot sync)", frame_slot_check_free },
     { "cmp_steps_on_demand (W.R4 T2)", cmp_steps_on_demand },
