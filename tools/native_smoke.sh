@@ -32,13 +32,27 @@ for isa in amd64 arm64; do
   size=$(wc -c < "$TMP/demo_$isa" | tr -d ' ')
   [ "$size" = 132 ] || fail "$isa image is $size bytes, not 132"
 done
-say "leg 1 ok: both images written (132 bytes each)"
+# the ISel images (slice 3): real IR through isel_amd64 + the
+# ELF writer — a straight-line 2*3+2+35 (exit 43) and the fused
+# branch 7>9?9:7 (exit 7)
+for sec in amd64isel amd64iselbr; do
+  awk -v sec="=$sec" '
+    $0 == sec { in_sec = 1; next }
+    /^=/ { in_sec = 0; next }
+    in_sec { printf "%c", $1 }
+  ' "$TMP/bytes.txt" > "$TMP/demo_$sec"
+  [ -s "$TMP/demo_$sec" ] || fail "no bytes for $sec"
+done
+say "leg 1 ok: both demo images (132 bytes) + both ISel images written"
 
 # ---- leg 2: exec under linux -------------------------------------------------
 have_docker=1
 command -v docker >/dev/null 2>&1 || have_docker=0
+if [ "$have_docker" = 1 ] && ! cap 30 docker info >/dev/null 2>&1; then
+  have_docker=0
+fi
 if [ "$have_docker" = 0 ]; then
-  say "native_smoke: SKIP leg 2 (no docker on PATH)"
+  say "native_smoke: SKIP leg 2 (no docker daemon; the ISel images' execution proof rides the next run with docker up)"
   exit 0
 fi
 
@@ -55,5 +69,17 @@ for isa in amd64 arm64; do
   rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
   [ "$rc" = "42" ] || fail "$isa exec: expected rc=42, got '${rc:-none}' ($out)"
   say "leg 2 ok: $isa exit(42) under $platform"
+done
+# the ISel demos: amd64 linux only
+for sec in amd64isel amd64iselbr; do
+  want=43
+  [ "$sec" = "amd64iselbr" ] && want=7
+  cp "$TMP/demo_$sec" "$TMP/demo"
+  out=$(cap 55 docker run --rm --platform linux/amd64 \
+        -v "$TMP:/smoke" "$ALPINE" \
+        sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+  rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+  [ "$rc" = "$want" ] || fail "$sec exec: expected rc=$want, got '${rc:-none}' ($out)"
+  say "leg 2 ok: $sec exit($want) under linux/amd64"
 done
 say "native_smoke: PASS"

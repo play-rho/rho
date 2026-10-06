@@ -9,6 +9,18 @@ use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
 use backends.native.demo_exit_arm64;
+use backends.native.isel_amd64;
+use std.collections.Vec;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.Inst;
+use ir.IrOp;
+use ir.Term;
+use ir.Val;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrTy;
 fn dump(machine: i32, code: []u8) {
   let e = match elf_static(machine, code) {
     Result.Ok(b) => {
@@ -25,9 +37,83 @@ fn dump(machine: i32, code: []u8) {
     i = i + 1;
   }
 }
+// the ISel demo payload: real IR -> amd64 bytes -> the exit
+// syscall tail (mov rdi,rax; mov rax,60; syscall)
+fn exit_tail(mut code: Vec[u8]) -> []u8 {
+  code.push(0x48);
+  code.push(0x89);
+  code.push(0xC7);
+  code.push(0x48);
+  code.push(0xC7);
+  code.push(0xC0);
+  code.push(0x3C);
+  code.push(0x00);
+  code.push(0x00);
+  code.push(0x00);
+  code.push(0x0F);
+  code.push(0x05);
+  return code.items();
+}
+fn lanes1(n: i32) -> Vec[u32] {
+  let mut v = Vec[u32] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < n {
+    v.push(1);
+    i = i + 1;
+  }
+  return v;
+}
 fn main() {
   printf("=amd64\n");
   dump(EM_X86_64, demo_exit_amd64());
   printf("=arm64\n");
   dump(EM_AARCH64, demo_exit_arm64());
+  // 2*3 + 2 + 35 = 43 through the integer ISel
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.I64(2)) });
+  i1.push(Inst { dst: 1, op: IrOp.Const(Val.I64(3)) });
+  i1.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Mul, Val.Reg(0), Val.Reg(1)) });
+  i1.push(Inst { dst: 3, op: IrOp.Const(Val.I64(2)) });
+  i1.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Add, Val.Reg(2), Val.Reg(3)) });
+  i1.push(Inst { dst: 5, op: IrOp.Const(Val.I64(35)) });
+  i1.push(Inst { dst: 6, op: IrOp.Bin(BinKind.Add, Val.Reg(4), Val.Reg(5)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(6)) });
+  let fa = IrFunc { name: "demo_isel", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 7, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(7), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(fa) {
+    Result.Err(e) => { printf("ERR isel {}\n", e); },
+    Result.Ok(code) => {
+      let mut v = Vec[u8] { buf: [], n: 0 };
+      let mut i = 0;
+      while i < len(code) as i32 {
+        v.push(code[i]);
+        i = i + 1;
+      }
+      printf("=amd64isel\n");
+      dump(EM_X86_64, exit_tail(mut v));
+    },
+  }
+  // 7 > 9 ? 9 : 7 = 7 (the fused-branch shape)
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 0, op: IrOp.Const(Val.I64(7)) });
+  i2.push(Inst { dst: 1, op: IrOp.Const(Val.I64(9)) });
+  i2.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.GtS, Val.Reg(0), Val.Reg(1)) });
+  let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
+  b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.BrIf(Val.Reg(2), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+  b2.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(1)) });
+  b2.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
+  let fb = IrFunc { name: "demo_br", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(fb) {
+    Result.Err(e) => { printf("ERR isel2 {}\n", e); },
+    Result.Ok(code2) => {
+      let mut v2 = Vec[u8] { buf: [], n: 0 };
+      let mut j = 0;
+      while j < len(code2) as i32 {
+        v2.push(code2[j]);
+        j = j + 1;
+      }
+      printf("=amd64iselbr\n");
+      dump(EM_X86_64, exit_tail(mut v2));
+    },
+  }
 }

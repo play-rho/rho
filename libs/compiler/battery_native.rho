@@ -3,12 +3,35 @@
 // end-to-end execution proof (demo payloads under docker linux)
 // is tools/native_smoke.sh — a shell leg, like the ring.
 use backends.native;
+use backends.native.target_arm64_darwin;
+use backends.native.target_amd64_linux;
+use backends.native.target_amd64_windows;
+use backends.native.target_arm64_linux;
+use backends.native.linear_scan;
+use backends.native.Asm;
+use backends.native.Interval;
+use backends.native.CLS_GPR;
+use backends.native.CLS_FPR;
+use backends.native.isel_amd64;
+use backends.native.reg_of;
 use backends.native.elf_static;
 use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
 use backends.native.demo_exit_arm64;
 use battery_stmt.str_contains;
+use std.collections.Vec;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.Inst;
+use ir.IrOp;
+use ir.Term;
+use ir.Val;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrTy;
+
 test "elf: the ehdr is byte-pinned (ident, class, machine, layout)" {
   let e = match elf_static(EM_X86_64, demo_exit_amd64()) {
     Result.Ok(b) => {
@@ -100,6 +123,273 @@ test "elf: unknown machines refuse by name" {
     },
     Result.Err(e) => {
       assert(str_contains(e, "unknown e_machine 3"));
+    },
+  }
+}
+
+fn iv64(n: i32) -> Vec[u32] {
+  let mut v = Vec[u32] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < n {
+    v.push(1);
+    i = i + 1;
+  }
+  return v;
+}
+
+// ---- tests ---------------------------------------------------------------------
+test "native: the arm64 target table is the canonical law" {
+  let t = target_arm64_darwin();
+  assert(t.abi.name == "aapcs64");
+  assert(t.abi.arg_regs[0] == "x0" && t.abi.arg_regs[7] == "x7");
+  assert(t.abi.ret_reg == "x0");
+  assert(t.abi.shadow_space == 0);
+  assert(t.abi.stack_align == 16);
+  // x0..x30 + v0..v31
+  assert(t.regs.len() == 63);
+  assert(reg_of(t, 18).name == "x18" && reg_of(t, 18).reserved);
+  assert(reg_of(t, 29).name == "x29" && reg_of(t, 29).reserved);
+  assert(reg_of(t, 19).callee_saved && !reg_of(t, 19).reserved);
+  assert(reg_of(t, 39).name == "v8" && reg_of(t, 39).fpr && reg_of(t, 39).callee_saved);
+  assert(t.ptr_bits == 64);
+}
+test "native: the amd64 sysv vs win64 rows differ where the law says" {
+  let l = target_amd64_linux();
+  let w = target_amd64_windows();
+  assert(l.abi.name == "sysv" && w.abi.name == "win64");
+  assert(l.abi.arg_regs[0] == "rdi" && w.abi.arg_regs[0] == "rcx");
+  assert(l.abi.shadow_space == 0 && w.abi.shadow_space == 32);
+  assert(l.abi.farg_regs[4] == "xmm4" && len(w.abi.farg_regs) as i32 == 4);
+  // linux-arm64 is the matrix combination: same machine, another OS
+  let a = target_arm64_linux();
+  assert(a.abi.name == "aapcs64" && a.os == "linux");
+  assert(a.regs.len() == target_arm64_darwin().regs.len());
+}
+test "native: linear scan without pressure assigns in canonical order" {
+  let t = target_arm64_darwin();
+  let mut ivs = make([]Interval, 3, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 9 });
+  ivs[1] = Interval { vreg: 1, cls: CLS_GPR, start: 2, end: 5 };
+  ivs[2] = Interval { vreg: 2, cls: CLS_GPR, start: 4, end: 8 };
+  let r = linear_scan(t, ivs);
+  assert(len(r) as i32 == 3);
+  assert(r[0].vreg == 0 && r[0].reg == "x0" && !r[0].spill);
+  assert(r[1].vreg == 1 && r[1].reg == "x1");
+  assert(r[2].vreg == 2 && r[2].reg == "x2");
+  assert(r[0].slot == -1);
+}
+test "native: expiry releases registers back" {
+  let t = target_amd64_linux();
+  let mut ivs = make([]Interval, 2, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 3 });
+  ivs[1] = Interval { vreg: 1, cls: CLS_GPR, start: 4, end: 9 };
+  let r = linear_scan(t, ivs);
+  // reused
+  assert(r[0].reg == "rax" && r[1].reg == "rax");
+}
+test "native: the float class rides its own registers" {
+  let t = target_arm64_darwin();
+  let mut ivs = make([]Interval, 2, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 9 });
+  ivs[1] = Interval { vreg: 1, cls: CLS_FPR, start: 0, end: 9 };
+  let r = linear_scan(t, ivs);
+  assert(r[0].reg == "x0");
+  assert(r[1].reg == "v0");
+}
+test "native: pressure spills the furthest end" {
+  let t = target_amd64_linux();
+  // fill every non-reserved GPR (14: rax..r11, rbx, r12..r15 minus
+  // rbp/rsp) with long intervals, then one short late interval
+  let mut ivs = Vec[Interval] { buf: [], n: 0 };
+  let mut i = 0;
+  while i < 14 {
+    ivs.push(Interval { vreg: i, cls: CLS_GPR, start: 0, end: 100 - i });
+    i = i + 1;
+  }
+  // vreg 14 starts latest and ends EARLIEST; the furthest active
+  // (vreg 0, end 100) spills instead of it
+  ivs.push(Interval { vreg: 14, cls: CLS_GPR, start: 50, end: 60 });
+  let r = linear_scan(t, ivs.items());
+  assert(!r[14].spill && r[14].reg != "");
+  assert(r[0].spill && r[0].reg == "" && r[0].slot == 0);
+}
+test "native: the asm builder patches rel32 fixups" {
+  let mut a = Asm.new();
+  a.emit8(1);
+  a.rel32("done", 0);
+  a.emit8(2);
+  a.label("done");
+  a.emit8(3);
+  match a.finish() {
+    Result.Err(e) => {
+      panic("finish refused: " + e);
+    },
+    Result.Ok(bs) => {
+      assert(len(bs) as i32 == 7);
+      // bytes: 1 | d0 d1 d2 d3 | 2 3 ; disp = off(6) - (1 + 4) = 1
+      assert(bs[0] == 1 && bs[5] == 2 && bs[6] == 3);
+      assert(bs[1] == 1 && bs[2] == 0 && bs[3] == 0 && bs[4] == 0);
+    },
+  }
+}
+test "native: an unknown label refuses by name" {
+  let mut a = Asm.new();
+  a.rel32("nowhere", 0);
+  match a.finish() {
+    Result.Ok(_) => {
+      panic("unknown label must refuse");
+    },
+    Result.Err(e) => {
+      assert(len(e) > 0);
+    },
+  }
+}
+// ---- the ELF64 writer (slice 2) -------------------------------------------------
+test "isel_amd64: the two-param add pins its exact bytes" {
+  // add(a: i64, b: i64): push rbp; mov rbp,rsp; the params land
+  // rax/rdx (rcx is the shift-count register — excluded); the
+  // dst takes rsi; mov+add+mov; leave; ret
+  let mut p = Vec[IrParam] { buf: [], n: 0 };
+  p.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "add", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f) {
+    Result.Err(e) => { panic("isel: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 21);
+      // prologue; params rax/rdx; mov rsi,rax; add rsi,rdx; mov
+      // rax,rsi; leave; ret
+      assert(b[0] == 0x55);
+      assert(b[4] == 0x48 && b[5] == 0x89 && b[6] == 0xF8);
+      assert(b[13] == 0x48 && b[14] == 0x01 && b[15] == 0xD6);
+      assert(b[16] == 0x48 && b[17] == 0x89 && b[18] == 0xF0);
+      assert(b[19] == 0xC9 && b[20] == 0xC3);
+    },
+  }
+}
+test "isel_amd64: consts movabs and the sub is reg-reg" {
+  // fn() -> 10 - 4: movabs rax,10; movabs rdx,4; mov rsi,rax;
+  // sub rsi,rdx; mov rax,rsi; leave; ret
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 0, op: IrOp.Const(Val.I64(10)) });
+  i2.push(Inst { dst: 1, op: IrOp.Const(Val.I64(4)) });
+  i2.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Sub, Val.Reg(0), Val.Reg(1)) });
+  let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
+  b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "sub", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f) {
+    Result.Err(e) => { panic("isel2: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 35);
+      assert(b[4] == 0x48 && b[5] == 0xB8 && b[6] == 0x0A);
+      assert(b[14] == 0x48 && b[15] == 0xBA && b[16] == 0x04);
+      assert(b[27] == 0x48 && b[28] == 0x29 && b[29] == 0xD6);
+      assert(b[33] == 0xC9 && b[34] == 0xC3);
+    },
+  }
+}
+test "isel_amd64: a trailing cmp fuses into the branch (no setcc)" {
+  // 7 > 9 ? 9 : 7: the compare sets flags; jg rel32 -> b1; jmp
+  // rel32 -> b2; each arm movs its home into rax and leaves.
+  // A materialized (unfused) cmp would carry xor+setcc — 52
+  // bytes, not 48
+  let mut bb0 = Vec[Inst] { buf: [], n: 0 };
+  bb0.push(Inst { dst: 0, op: IrOp.Const(Val.I64(7)) });
+  bb0.push(Inst { dst: 1, op: IrOp.Const(Val.I64(9)) });
+  bb0.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.GtS, Val.Reg(0), Val.Reg(1)) });
+  let mut b3 = Vec[IrBlock] { buf: [], n: 0 };
+  b3.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: bb0, term: Term.BrIf(Val.Reg(2), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+  b3.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(1)) });
+  b3.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
+  let f = IrFunc { name: "br", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b3, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f) {
+    Result.Err(e) => { panic("isel3: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 48);
+      // the compare: cmp rax, rdx
+      assert(b[24] == 0x48 && b[25] == 0x39 && b[26] == 0xD0);
+      // the fused take-branch: jg rel32
+      assert(b[27] == 0x0F && b[28] == 0x8F);
+      // the fallthrough: jmp rel32
+      assert(b[33] == 0xE9);
+      // the arms: mov rax,rdx / mov rax,rax then leave;ret
+      assert(b[38] == 0x48 && b[39] == 0x89 && b[40] == 0xD0);
+      assert(b[41] == 0xC9 && b[42] == 0xC3);
+      assert(b[43] == 0x48 && b[44] == 0x89 && b[45] == 0xC0);
+      assert(b[46] == 0xC9 && b[47] == 0xC3);
+    },
+  }
+}
+test "isel_amd64: the surface refuses float ops, i32 lanes, and block args" {
+  // a float bin refuses by name
+  let mut fb = Vec[Inst] { buf: [], n: 0 };
+  fb.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FAdd, Val.Reg(0), Val.Reg(1)) });
+  let mut bf = Vec[IrBlock] { buf: [], n: 0 };
+  bf.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: fb, term: Term.Ret(Val.Reg(2)) });
+  let ff = IrFunc { name: "f", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(ff) {
+    Result.Ok(_) => { panic("float bin must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "integer slice")); },
+  }
+  // an i32-lane register refuses (the slice is i64-only)
+  let mut i32r = Vec[u32] { buf: [], n: 0 };
+  i32r.push(0);
+  i32r.push(1);
+  i32r.push(1);
+  let mut ab = Vec[Inst] { buf: [], n: 0 };
+  ab.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  let mut bb = Vec[IrBlock] { buf: [], n: 0 };
+  bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ab, term: Term.Ret(Val.Reg(2)) });
+  let af = IrFunc { name: "a", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: i32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(af) {
+    Result.Ok(_) => { panic("i32 lanes must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "i64-only")); },
+  }
+  // a br with block args refuses
+  let mut av = Vec[Val] { buf: [], n: 0 };
+  av.push(Val.Reg(0));
+  let mut cb = Vec[IrBlock] { buf: [], n: 0 };
+  cb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Br(1, av) });
+  cb.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
+  let cf = IrFunc { name: "c", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: cb, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(cf) {
+    Result.Ok(_) => { panic("block args must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "block args")); },
+  }
+}
+test "isel_amd64: pressure spills through the frame (sub rsp present)" {
+  // thirteen simultaneously-live constants over twelve
+  // allocatable GPRs: one spill, the prologue grows sub rsp imm32
+  let mut iv = Vec[Inst] { buf: [], n: 0 };
+  let mut k = 0;
+  while k < 13 {
+    iv.push(Inst { dst: k as u32, op: IrOp.Const(Val.I64((k + 1) as i64)) });
+    k = k + 1;
+  }
+  // the sum chain consumes them in order (all live at the adds)
+  let acc = 13;
+  let mut q = 0;
+  while q < 13 {
+    iv.push(Inst { dst: (acc + 1 + q) as u32, op: IrOp.Bin(BinKind.Add, Val.Reg((acc + q) as u32), Val.Reg(q as u32)) });
+    q = q + 1;
+  }
+  let mut bb = Vec[IrBlock] { buf: [], n: 0 };
+  bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iv, term: Term.Ret(Val.Reg((acc + 13) as u32)) });
+  let mut lv = Vec[u32] { buf: [], n: 0 };
+  let mut z = 0;
+  while z < 27 {
+    lv.push(1);
+    z = z + 1;
+  }
+  let f = IrFunc { name: "sp", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 27, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f) {
+    Result.Err(e) => { panic("spill: " + e); },
+    Result.Ok(b) => {
+      // the prologue: push rbp; mov rbp,rsp; sub rsp, imm32
+      assert(b[4] == 0x48 && b[5] == 0x81 && b[6] == 0xEC);
+      let imm = (b[7] as i64) | (b[8] as i64) << 8;
+      assert(imm >= 16);
     },
   }
 }

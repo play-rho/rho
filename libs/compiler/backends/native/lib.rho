@@ -235,7 +235,7 @@ fn sort_intervals(ivs: []Interval) -> []Interval {
   }
   return out;
 }
-fn reg_of(target: Target, idx: i32) -> Reg {
+pub fn reg_of(target: Target, idx: i32) -> Reg {
   return target.regs.get(idx).get();
 }
 pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
@@ -413,110 +413,715 @@ pub fn Asm.finish(mut self) -> Result[[]u8, string] {
   }
   return Result.Ok(self.bytes.items());
 }
-// ---- tests ---------------------------------------------------------------------
-test "native: the arm64 target table is the canonical law" {
-  let t = target_arm64_darwin();
-  assert(t.abi.name == "aapcs64");
-  assert(t.abi.arg_regs[0] == "x0" && t.abi.arg_regs[7] == "x7");
-  assert(t.abi.ret_reg == "x0");
-  assert(t.abi.shadow_space == 0);
-  assert(t.abi.stack_align == 16);
-  // x0..x30 + v0..v31
-  assert(t.regs.len() == 63);
-  assert(reg_of(t, 18).name == "x18" && reg_of(t, 18).reserved);
-  assert(reg_of(t, 29).name == "x29" && reg_of(t, 29).reserved);
-  assert(reg_of(t, 19).callee_saved && !reg_of(t, 19).reserved);
-  assert(reg_of(t, 39).name == "v8" && reg_of(t, 39).fpr && reg_of(t, 39).callee_saved);
-  assert(t.ptr_bits == 64);
+
+// ---- N1.0 slice 3: amd64 instruction selection ---------------------------------------
+//
+// Lowers the INTEGER i64 subset of an IrFunc to amd64 machine
+// code through the Asm builder: Const (mov/movabs), Bin
+// (add/sub/imul/and/or/xor/shl/sar/shr), Cmp (flags; fused into
+// a following BrIf when the comparison's dst has no other use,
+// else materialized via setcc), and the empty-arg control flow
+// (Br = jmp; BrIf = jcc + jmp; Ret = mov rax + leave + ret).
+// Live intervals are global (def pos -> last use pos over a
+// flattened numbering); linear_scan allocates from a REDUCED
+// register file (rcx is the shift-count register, r10/r11 the
+// spill scratchs — never handed to vregs); spills ride
+// [rbp-8k] slots with scratch reloads around their uses. The
+// slice is i64-ONLY by refusal (every reg lane must be 1);
+// float ops, calls, loads/stores, and block ARGS refuse by
+// name — later slices.
+
+use ir.IrFunc;
+use ir.IrParam;
+use ir.Inst;
+use ir.IrOp;
+use ir.Term;
+use ir.Val;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrTy;
+
+// the dst home for a DEF: its register, or the r11 scratch when
+// spilled (the store-back follows the op)
+struct SelHome {
+  reg: string,
+  scratch: bool,
 }
-test "native: the amd64 sysv vs win64 rows differ where the law says" {
-  let l = target_amd64_linux();
-  let w = target_amd64_windows();
-  assert(l.abi.name == "sysv" && w.abi.name == "win64");
-  assert(l.abi.arg_regs[0] == "rdi" && w.abi.arg_regs[0] == "rcx");
-  assert(l.abi.shadow_space == 0 && w.abi.shadow_space == 32);
-  assert(l.abi.farg_regs[4] == "xmm4" && len(w.abi.farg_regs) as i32 == 4);
-  // linux-arm64 is the matrix combination: same machine, another OS
-  let a = target_arm64_linux();
-  assert(a.abi.name == "aapcs64" && a.os == "linux");
-  assert(a.regs.len() == target_arm64_darwin().regs.len());
+// the amd64 GPR encoding of a register name (modrm reg/rm bits)
+fn amd64_regcode(name: string) -> Result[i32, string] {
+  if name == "rax" { return Result.Ok(0); }
+  if name == "rcx" { return Result.Ok(1); }
+  if name == "rdx" { return Result.Ok(2); }
+  if name == "rbx" { return Result.Ok(3); }
+  if name == "rsp" { return Result.Ok(4); }
+  if name == "rbp" { return Result.Ok(5); }
+  if name == "rsi" { return Result.Ok(6); }
+  if name == "rdi" { return Result.Ok(7); }
+  if name == "r8" { return Result.Ok(8); }
+  if name == "r9" { return Result.Ok(9); }
+  if name == "r10" { return Result.Ok(10); }
+  if name == "r11" { return Result.Ok(11); }
+  if name == "r12" { return Result.Ok(12); }
+  if name == "r13" { return Result.Ok(13); }
+  if name == "r14" { return Result.Ok(14); }
+  return Result.Ok(15);
 }
-test "native: linear scan without pressure assigns in canonical order" {
-  let t = target_arm64_darwin();
-  let mut ivs = make([]Interval, 3, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 9 });
-  ivs[1] = Interval { vreg: 1, cls: CLS_GPR, start: 2, end: 5 };
-  ivs[2] = Interval { vreg: 2, cls: CLS_GPR, start: 4, end: 8 };
-  let r = linear_scan(t, ivs);
-  assert(len(r) as i32 == 3);
-  assert(r[0].vreg == 0 && r[0].reg == "x0" && !r[0].spill);
-  assert(r[1].vreg == 1 && r[1].reg == "x1");
-  assert(r[2].vreg == 2 && r[2].reg == "x2");
-  assert(r[0].slot == -1);
+// the SysV argument register for param i
+fn sysv_argreg(i: i32) -> string {
+  if i == 0 { return "rdi"; }
+  if i == 1 { return "rsi"; }
+  if i == 2 { return "rdx"; }
+  if i == 3 { return "rcx"; }
+  if i == 4 { return "r8"; }
+  return "r9";
 }
-test "native: expiry releases registers back" {
-  let t = target_amd64_linux();
-  let mut ivs = make([]Interval, 2, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 3 });
-  ivs[1] = Interval { vreg: 1, cls: CLS_GPR, start: 4, end: 9 };
-  let r = linear_scan(t, ivs);
-  // reused
-  assert(r[0].reg == "rax" && r[1].reg == "rax");
+// the condition-code low nibble for a CmpKind (jcc 0x80+cc,
+// setcc 0x90+cc)
+fn cmp_cc(k: CmpKind) -> i32 {
+  match k {
+    CmpKind.Eq => { return 4; },
+    CmpKind.Ne => { return 5; },
+    CmpKind.LtS => { return 12; },
+    CmpKind.GeS => { return 13; },
+    CmpKind.LeS => { return 14; },
+    CmpKind.GtS => { return 15; },
+    CmpKind.LtU => { return 2; },
+    CmpKind.GeU => { return 3; },
+    CmpKind.LeU => { return 6; },
+    CmpKind.GtU => { return 7; },
+    _ => { return 0; },
+  }
+  return 0;
 }
-test "native: the float class rides its own registers" {
-  let t = target_arm64_darwin();
-  let mut ivs = make([]Interval, 2, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 9 });
-  ivs[1] = Interval { vreg: 1, cls: CLS_FPR, start: 0, end: 9 };
-  let r = linear_scan(t, ivs);
-  assert(r[0].reg == "x0");
-  assert(r[1].reg == "v0");
+fn cmp_is_int(k: CmpKind) -> bool {
+  match k {
+    CmpKind.Eq => { return true; },
+    CmpKind.Ne => { return true; },
+    CmpKind.LtS => { return true; },
+    CmpKind.GeS => { return true; },
+    CmpKind.LeS => { return true; },
+    CmpKind.GtS => { return true; },
+    CmpKind.LtU => { return true; },
+    CmpKind.GeU => { return true; },
+    CmpKind.LeU => { return true; },
+    CmpKind.GtU => { return true; },
+    _ => { return false; },
+  }
+  return false;
 }
-test "native: pressure spills the furthest end" {
-  let t = target_amd64_linux();
-  // fill every non-reserved GPR (14: rax..r11, rbx, r12..r15 minus
-  // rbp/rsp) with long intervals, then one short late interval
+// the integer op subset of BinKind
+fn bin_isel_ok(k: BinKind) -> bool {
+  match k {
+    BinKind.Add => { return true; },
+    BinKind.Sub => { return true; },
+    BinKind.Mul => { return true; },
+    BinKind.And => { return true; },
+    BinKind.Or => { return true; },
+    BinKind.Xor => { return true; },
+    BinKind.Shl => { return true; },
+    BinKind.ShrS => { return true; },
+    BinKind.ShrU => { return true; },
+    _ => { return false; },
+  }
+  return false;
+}
+// the D3 /ext opcode extension for the cl-group shifts
+fn shift_ext(k: BinKind) -> i32 {
+  match k {
+    BinKind.Shl => { return 4; },
+    BinKind.ShrU => { return 5; },
+    _ => { return 7; },
+  }
+  return 7;
+}
+// the r/m64 <- r64 opcode for the two-operand int group
+fn bin_rm_r_opcode(k: BinKind) -> i32 {
+  match k {
+    BinKind.Add => { return 0x01; },
+    BinKind.Or => { return 0x09; },
+    BinKind.And => { return 0x21; },
+    BinKind.Sub => { return 0x29; },
+    BinKind.Xor => { return 0x31; },
+    _ => { return 0x01; },
+  }
+  return 0x01;
+}
+// REX.W + mod=11 /r: reg = src field, rm = dst field
+fn emit_rr(mut a: Asm, opcode: i32, src: i32, rm: i32) {
+  let rex = 0x48 | ((src >> 3) << 2) | (rm >> 3);
+  a.emit8(rex as u8);
+  a.emit8(opcode as u8);
+  let m = 0xC0 | ((src & 7) << 3) | (rm & 7);
+  a.emit8(m as u8);
+}
+// REX.W movabs r64, imm64
+fn emit_movabs(mut a: Asm, rm: i32, v: i64) {
+  let r1 = 0x48 | (rm >> 3);
+  let r2 = 0xB8 | (rm & 7);
+  a.emit8(r1 as u8);
+  a.emit8(r2 as u8);
+  let mut sh = 0;
+  while sh < 64 {
+    let byte = v >> (sh as i64) & 255;
+    a.emit8(byte as u8);
+    sh = sh + 8;
+  }
+}
+// mov [rbp-8(slot)-...], src — a spill store through a GPR
+fn emit_spill_store(mut a: Asm, src: i32, slot: i32) {
+  let r1 = 0x48 | (src >> 3);
+  let r2 = 0x45 | ((src & 7) << 3);
+  a.emit8(r1 as u8);
+  a.emit8(0x89);
+  a.emit8(r2 as u8);
+  let d = 255 - (slot * 8 + 7);
+  a.emit8(d as u8);
+}
+// mov dst, [rbp-8(slot)-...] — a spill load into a GPR
+fn emit_spill_load(mut a: Asm, dst: i32, slot: i32) {
+  let r1 = 0x48 | (dst >> 3);
+  let r2 = 0x45 | ((dst & 7) << 3);
+  a.emit8(r1 as u8);
+  a.emit8(0x8B);
+  a.emit8(r2 as u8);
+  let d = 255 - (slot * 8 + 7);
+  a.emit8(d as u8);
+}
+// the vreg home tables (register or spill slot)
+struct Sel {
+  reg_of: Vec[string],
+  slot_of: Vec[i32],
+  frameslots: i32,
+}
+// a value operand: its home register, reloading spills through
+// the r10 scratch (the reload dies at this instruction)
+fn sel_opnd(mut sel: Sel, mut a: Asm, v: Val) -> Result[string, string] {
+  match v {
+    Val.Reg(r) => {
+      let home = sel.reg_of.get(r as i32).get();
+      if home != "" {
+        return Result.Ok(home);
+      }
+      let slot = sel.slot_of.get(r as i32).get();
+      emit_spill_load(mut a, 10, slot);
+      return Result.Ok("r10");
+    },
+    _ => {
+      return Result.Err("isel_amd64: operand must be a register value");
+    },
+  }
+  return Result.Err("isel_amd64: operand must be a register value");
+}
+// a dst DEF site: its home register, or the r11 scratch when
+// spilled (the store-back follows the op)
+fn sel_home(mut sel: Sel, dst: u32) -> SelHome {
+  let home = sel.reg_of.get(dst as i32).get();
+  if home != "" {
+    return SelHome { reg: home, scratch: false };
+  }
+  return SelHome { reg: "r11", scratch: true };
+}
+fn sel_store_back(mut sel: Sel, mut a: Asm, dst: u32, live: string) {
+  let home = sel.reg_of.get(dst as i32).get();
+  if home != "" {
+    return;
+  }
+  let slot = sel.slot_of.get(dst as i32).get();
+  match amd64_regcode(live) {
+    Result.Ok(lr) => {
+      emit_spill_store(mut a, lr, slot);
+    },
+    Result.Err(_) => {},
+  }
+}
+// the total uses of register r across every operand (the fusion
+// test: a compare whose dst feeds ONLY the branch)
+fn isel_count_uses(f: IrFunc, r: u32) -> i32 {
+  let mut n = 0;
+  let mut bi = 0;
+  while bi < f.blocks.len() {
+    let b = f.blocks.get(bi).get();
+    let mut ii = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      match ins.op {
+        IrOp.Bin(_, x, y) => {
+          if x == Val.Reg(r) { n = n + 1; }
+          if y == Val.Reg(r) { n = n + 1; }
+        },
+        IrOp.Cmp(_, x, y) => {
+          if x == Val.Reg(r) { n = n + 1; }
+          if y == Val.Reg(r) { n = n + 1; }
+        },
+        _ => {},
+      }
+      ii = ii + 1;
+    }
+    match b.term {
+      Term.Ret(v) => {
+        if v == Val.Reg(r) { n = n + 1; }
+      },
+      Term.BrIf(c, _, _, _, _) => {
+        if c == Val.Reg(r) { n = n + 1; }
+      },
+      _ => {},
+    }
+    bi = bi + 1;
+  }
+  return n;
+}
+pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
+  if f.params.len() > 6 {
+    return Result.Err("isel_amd64: stack args are a later slice");
+  }
+  // the i64-only law (every register lane must be 1)
+  {
+    let mut li = 0;
+    while li < f.reg_lanes.len() {
+      if f.reg_lanes.get(li).get() != 1 {
+        return Result.Err("isel_amd64: the first slice is i64-only");
+      }
+      li = li + 1;
+    }
+  };
+  // flatten: block b's insts occupy base+1..base+n, its term
+  // base+1+n; params (block-0 only in this slice) def at base 0
+  let mut base = Vec[i32] { buf: [], n: 0 };
+  {
+    let mut acc = 0;
+    let mut bi = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      base.push(acc);
+      acc = acc + b.insts.len() as i32 + 2;
+      bi = bi + 1;
+    }
+  };
+  // validate the op surface
+  {
+    let mut bi = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      if b.params.len() > 0 {
+        return Result.Err("isel_amd64: block args are a later slice");
+      }
+      let mut ii = 0;
+      while ii < b.insts.len() {
+        match b.insts.get(ii).get().op {
+          IrOp.Const(v) => {
+            match v {
+              Val.I64(_) => {},
+              _ => {
+                return Result.Err("isel_amd64: only i64 constants");
+              },
+            }
+          },
+          IrOp.Bin(k, _, _) => {
+            if !bin_isel_ok(k) {
+              return Result.Err("isel_amd64: op not in the integer slice");
+            }
+          },
+          IrOp.Cmp(k, _, _) => {
+            if !cmp_is_int(k) {
+              return Result.Err("isel_amd64: float compares are a later slice");
+            }
+          },
+          _ => {
+            return Result.Err("isel_amd64: op not in the integer slice");
+          },
+        }
+        ii = ii + 1;
+      }
+      match b.term {
+        Term.Ret(_) => {},
+        Term.Br(_, args) => {
+          if args.len() > 0 {
+            return Result.Err("isel_amd64: block args are a later slice");
+          }
+        },
+        Term.BrIf(c, _, at, _, ae) => {
+          if at.len() > 0 || ae.len() > 0 {
+            return Result.Err("isel_amd64: block args are a later slice");
+          }
+          match c {
+            Val.Reg(_) => {},
+            _ => {
+              return Result.Err("isel_amd64: brif needs a register condition");
+            },
+          }
+        },
+        _ => {
+          return Result.Err("isel_amd64: term not in the slice");
+        },
+      }
+      bi = bi + 1;
+    }
+  };
+  // live intervals
+  let nr = f.next_reg as i32;
   let mut ivs = Vec[Interval] { buf: [], n: 0 };
-  let mut i = 0;
-  while i < 14 {
-    ivs.push(Interval { vreg: i, cls: CLS_GPR, start: 0, end: 100 - i });
-    i = i + 1;
-  }
-  // vreg 14 starts latest and ends EARLIEST; the furthest active
-  // (vreg 0, end 100) spills instead of it
-  ivs.push(Interval { vreg: 14, cls: CLS_GPR, start: 50, end: 60 });
-  let r = linear_scan(t, ivs.items());
-  assert(!r[14].spill && r[14].reg != "");
-  assert(r[0].spill && r[0].reg == "" && r[0].slot == 0);
-}
-test "native: the asm builder patches rel32 fixups" {
+  {
+    let mut r = 0;
+    while r < nr {
+      ivs.push(Interval { vreg: r, cls: CLS_GPR, start: 0, end: 0 });
+      r = r + 1;
+    }
+    let mut bi = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      let bs = base.get(bi).get();
+      let mut ii = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        let pos = bs + 1 + ii;
+        ivs.get(ins.dst as i32).get().start = pos;
+        match ins.op {
+          IrOp.Bin(_, x, y) => {
+            match x {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+            match y {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+          },
+          IrOp.Cmp(_, x, y) => {
+            match x {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+            match y {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              _ => {},
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      let tpos = bs + 1 + b.insts.len() as i32;
+      match b.term {
+        Term.Ret(v) => {
+          match v {
+            Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+            _ => {},
+          }
+        },
+        Term.BrIf(c, _, _, _, _) => {
+          match c {
+            Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+            _ => {},
+          }
+        },
+        _ => {},
+      }
+      bi = bi + 1;
+    }
+    // params def at 0; an unused def lives one position
+    let mut pr = 0;
+    while pr < nr {
+      if ivs.get(pr).get().end < ivs.get(pr).get().start {
+        ivs.get(pr).get().end = ivs.get(pr).get().start;
+      }
+      pr = pr + 1;
+    }
+  };
+  // allocate from the reduced file (rcx shifts, r10/r11 scratch)
+  let tgt = target_amd64_linux();
+  let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec[Reg] { buf: [], n: 0 }, ptr_bits: tgt.ptr_bits };
+  {
+    let mut ri = 0;
+    while ri < tgt.regs.len() {
+      let row = tgt.regs.get(ri).get();
+      if !row.fpr && row.name != "rcx" && row.name != "r10" && row.name != "r11" {
+        reduced.regs.push(row);
+      }
+      ri = ri + 1;
+    }
+  };
+  let assigns = linear_scan(reduced, ivs.items());
+  let mut sel = Sel { reg_of: Vec[string] { buf: [], n: 0 }, slot_of: Vec[i32] { buf: [], n: 0 }, frameslots: 0 };
+  {
+    let mut r = 0;
+    while r < nr {
+      sel.reg_of.push("");
+      sel.slot_of.push(-1);
+      r = r + 1;
+    }
+    let mut ai = 0;
+    while ai < len(assigns) as i32 {
+      let a = assigns[ai];
+      if a.spill {
+        sel.slot_of.set(a.vreg, sel.frameslots);
+        sel.frameslots = sel.frameslots + 1;
+      } else {
+        sel.reg_of.set(a.vreg, a.reg);
+      }
+      ai = ai + 1;
+    }
+  };
   let mut a = Asm.new();
-  a.emit8(1);
-  a.rel32("done", 0);
-  a.emit8(2);
-  a.label("done");
-  a.emit8(3);
-  match a.finish() {
-    Result.Err(e) => {
-      panic("finish refused: " + e);
-    },
-    Result.Ok(bs) => {
-      assert(len(bs) as i32 == 7);
-      // bytes: 1 | d0 d1 d2 d3 | 2 3 ; disp = off(6) - (1 + 4) = 1
-      assert(bs[0] == 1 && bs[5] == 2 && bs[6] == 3);
-      assert(bs[1] == 1 && bs[2] == 0 && bs[3] == 0 && bs[4] == 0);
-    },
+  // prologue: push rbp; mov rbp,rsp; sub rsp, framesz (aligned)
+  a.emit8(0x55);
+  a.emit8(0x48);
+  a.emit8(0x89);
+  a.emit8(0xE5);
+  if sel.frameslots > 0 {
+    let mut fs = sel.frameslots * 8;
+    while fs % 16 != 0 {
+      fs = fs + 8;
+    }
+    a.emit8(0x48);
+    a.emit8(0x81);
+    a.emit8(0xEC);
+    a.emit32le(fs as u32);
   }
-}
-test "native: an unknown label refuses by name" {
-  let mut a = Asm.new();
-  a.rel32("nowhere", 0);
-  match a.finish() {
-    Result.Ok(_) => {
-      panic("unknown label must refuse");
-    },
-    Result.Err(e) => {
-      assert(len(e) > 0);
-    },
+  // params: SysV argreg -> home (register or spill slot)
+  {
+    let mut pi = 0;
+    while pi < f.params.len() {
+      let vreg = f.params.get(pi).get().reg;
+      let areg = amd64_regcode(sysv_argreg(pi));
+      match areg {
+        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(ar) => {
+          let home = sel.reg_of.get(vreg as i32).get();
+          if home != "" {
+            match amd64_regcode(home) {
+              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(hr) => { emit_rr(mut a, 0x89, ar, hr); },
+            }
+          } else {
+            let slot = sel.slot_of.get(vreg as i32).get();
+            emit_spill_store(mut a, ar, slot);
+          }
+        },
+      }
+      pi = pi + 1;
+    }
+  };
+  // blocks
+  let mut bi = 0;
+  while bi < f.blocks.len() {
+    let b = f.blocks.get(bi).get();
+    a.label("b" + format("{}", bi as i64));
+    let mut ii = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      match ins.op {
+        IrOp.Const(v) => {
+          match v {
+            Val.I64(x) => {
+              let h = sel_home(mut sel, ins.dst);
+              match amd64_regcode(h.reg) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(hr) => {
+                  emit_movabs(mut a, hr, x);
+                  if h.scratch {
+                    sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                  }
+                },
+              }
+            },
+            _ => {},
+          }
+        },
+        IrOp.Bin(k, x, y) => {
+          match sel_opnd(mut sel, mut a, x) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(xs) => {
+              match sel_opnd(mut sel, mut a, y) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(ys) => {
+                  let h = sel_home(mut sel, ins.dst);
+                  match amd64_regcode(h.reg) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(dr) => {
+                      match amd64_regcode(xs) {
+                        Result.Err(e) => { return Result.Err(e); },
+                        Result.Ok(xr) => {
+                          match amd64_regcode(ys) {
+                            Result.Err(e) => { return Result.Err(e); },
+                            Result.Ok(yr) => {
+                              // mov dst, x; op dst, y (shifts park
+                              // the count in rcx first)
+                              emit_rr(mut a, 0x89, xr, dr);
+                              if k == BinKind.Shl || k == BinKind.ShrS || k == BinKind.ShrU {
+                                emit_rr(mut a, 0x89, yr, 1);
+                                let r1 = 0x48 | (dr >> 3);
+                                let r2 = 0xC0 | (shift_ext(k) << 3) | (dr & 7);
+                                a.emit8(r1 as u8);
+                                a.emit8(0xD3);
+                                a.emit8(r2 as u8);
+                              } else {
+                                if k == BinKind.Mul {
+                                  let r1 = 0x48 | ((yr >> 3) << 2) | (dr >> 3);
+                                  let r2 = 0xC0 | ((yr & 7) << 3) | (dr & 7);
+                                  a.emit8(r1 as u8);
+                                  a.emit8(0x0F);
+                                  a.emit8(0xAF);
+                                  a.emit8(r2 as u8);
+                                } else {
+                                  emit_rr(mut a, bin_rm_r_opcode(k), yr, dr);
+                                }
+                              }
+                              if h.scratch {
+                                sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                              }
+                            },
+                          }
+                        },
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+        IrOp.Cmp(k, x, y) => {
+          // fuse into this block's brif when the dst feeds
+          // NOTHING else
+          let mut fuse = false;
+          match b.term {
+            Term.BrIf(c, _, _, _, _) => {
+              if c == Val.Reg(ins.dst) && isel_count_uses(f, ins.dst) == 1 {
+                fuse = true;
+              }
+            },
+            _ => {},
+          }
+          match sel_opnd(mut sel, mut a, x) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(xs) => {
+              match sel_opnd(mut sel, mut a, y) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(ys) => {
+                  match amd64_regcode(xs) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(xr) => {
+                      match amd64_regcode(ys) {
+                        Result.Err(e) => { return Result.Err(e); },
+                        Result.Ok(yr) => {
+                          // cmp x, y (r/m = x, reg = y)
+                          emit_rr(mut a, 0x39, yr, xr);
+                          if !fuse {
+                            let h = sel_home(mut sel, ins.dst);
+                            match amd64_regcode(h.reg) {
+                              Result.Err(e) => { return Result.Err(e); },
+                              Result.Ok(dr) => {
+                                // xor dst,dst (32-bit zeroes
+                                // everything); setcc dst_l
+                                let x1 = 0xC0 | ((dr & 7) << 3) | (dr & 7);
+                                let x2 = 0x90 + cmp_cc(k);
+                                let x3 = 0xC0 | (dr & 7);
+                                a.emit8(0x31);
+                                a.emit8(x1 as u8);
+                                a.emit8(0x0F);
+                                a.emit8(x2 as u8);
+                                a.emit8(x3 as u8);
+                                if h.scratch {
+                                  sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                                }
+                              },
+                            }
+                          }
+                        },
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+        _ => {
+          return Result.Err("isel_amd64: unreachable op");
+        },
+      }
+      ii = ii + 1;
+    }
+    match b.term {
+      Term.Ret(v) => {
+        match v {
+          Val.Reg(r) => {
+            match sel_opnd(mut sel, mut a, Val.Reg(r)) {
+              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(h) => {
+                match amd64_regcode(h) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(hr) => { emit_rr(mut a, 0x89, hr, 0); },
+                }
+              },
+            }
+          },
+          _ => {},
+        }
+        a.emit8(0xC9);
+        a.emit8(0xC3);
+      },
+      Term.Br(bt, _) => {
+        a.emit8(0xE9);
+        a.rel32("b" + format("{}", bt as i64), 0);
+      },
+      Term.BrIf(c, bt, _, be, _) => {
+        // the trailing compare already set the flags when its
+        // dst IS the condition (the fusion case); else test the
+        // bool register against zero
+        let mut fused_here = false;
+        let mut cc = 5;
+        if b.insts.len() > 0 {
+          let last = b.insts.get(b.insts.len() - 1).get();
+          match last.op {
+            IrOp.Cmp(k, _, _) => {
+              if c == Val.Reg(last.dst) && isel_count_uses(f, last.dst) == 1 {
+                fused_here = true;
+                cc = cmp_cc(k);
+              }
+            },
+            _ => {},
+          }
+        }
+        if !fused_here {
+          match c {
+            Val.Reg(r) => {
+              match sel_opnd(mut sel, mut a, Val.Reg(r)) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(h) => {
+                  match amd64_regcode(h) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(hr) => {
+                      // cmp r, 0 (jne takes the true branch)
+                      let r1 = 0x48 | (hr >> 3);
+                      let r2 = 0xF8 | (hr & 7);
+                      a.emit8(r1 as u8);
+                      a.emit8(0x83);
+                      a.emit8(r2 as u8);
+                      a.emit8(0x00);
+                    },
+                  }
+                },
+              }
+            },
+            _ => {},
+          }
+        }
+        let ccb = 0x80 + cc;
+        a.emit8(0x0F);
+        a.emit8(ccb as u8);
+        a.rel32("b" + format("{}", bt as i64), 0);
+        a.emit8(0xE9);
+        a.rel32("b" + format("{}", be as i64), 0);
+      },
+      _ => {},
+    }
+    bi = bi + 1;
   }
+  return a.finish();
 }
+
+// n lanes of 1 (the i64 lane) for the hand-built test fns
 // ---- the ELF64 writer (slice 2) -------------------------------------------------
 pub use elf.elf_static;
 pub use elf.EM_X86_64;
@@ -525,3 +1130,4 @@ pub use elf.ELF_BASE;
 pub use elf.CODE_OFF;
 pub use elf.demo_exit_amd64;
 pub use elf.demo_exit_arm64;
+
