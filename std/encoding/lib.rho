@@ -1,0 +1,164 @@
+// std.encoding — byte-text codecs (0.2.2 slice E): hex and
+// base64 over []u8, the standard RFC 4648 alphabet with '='
+// padding. Round-trip laws: decode(encode(b)) == b for every b;
+// every malformed input REFUSES (odd hex length, non-hex hex,
+// bad padding length, non-alphabet base64).
+const B64: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+fn hex_digit(v: u8) -> u8 {
+  if v < 10 {
+    return v + 48;
+  }
+  return v - 10 + 97;
+}
+fn hex_val(c: u8) -> Result[u8, string] {
+  if c >= 48 && c <= 57 {
+    return Result.Ok(c - 48);
+  }
+  if c >= 97 && c <= 102 {
+    return Result.Ok(c - 97 + 10);
+  }
+  if c >= 65 && c <= 70 {
+    return Result.Ok(c - 65 + 10);
+  }
+  return Result.Err("hex: byte is not a hex digit");
+}
+pub fn to_hex(b: []u8) -> string {
+  let n = len(b);
+  let mut out = make([]u8, n * 2, 0);
+  let mut i: usize = 0;
+  while i < n {
+    let v = b[i];
+    out[i * 2] = hex_digit(v / 16);
+    out[i * 2 + 1] = hex_digit(v % 16);
+    i = i + 1;
+  }
+  return str_from_bytes(out, len(out) as i32);
+}
+pub fn from_hex(s: string) -> Result[[]u8, string] {
+  let n = len(s);
+  if n % 2 != 0 {
+    return Result.Err("hex: odd length " + format("{}", n));
+  }
+  let mut out = make([]u8, n / 2, 0);
+  let mut i: usize = 0;
+  while i < n / 2 {
+    match hex_val(s[i * 2]) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(hi) => {
+        match hex_val(s[i * 2 + 1]) {
+          Result.Err(e2) => {
+            return Result.Err(e2);
+          },
+          Result.Ok(lo) => {
+            out[i] = hi * 16 + lo;
+          },
+        }
+      },
+    }
+    i = i + 1;
+  }
+  return Result.Ok(out);
+}
+fn b64_digit(c: u8) -> Result[u8, string] {
+  if c >= 65 && c <= 90 {
+    return Result.Ok(c - 65);
+  }
+  if c >= 97 && c <= 122 {
+    return Result.Ok(c - 97 + 26);
+  }
+  if c >= 48 && c <= 57 {
+    return Result.Ok(c - 48 + 52);
+  }
+  if c == 43 {
+    return Result.Ok(62);
+  }
+  if c == 47 {
+    return Result.Ok(63);
+  }
+  return Result.Err("base64: byte is not in the alphabet");
+}
+fn b64_char(v: u8) -> u8 {
+  // the table rides the string's bytes; the index is in range
+  // by construction (v <= 63)
+  return B64[v as usize];
+}
+pub fn to_base64(b: []u8) -> string {
+  let n = len(b);
+  let full = n / 3;
+  let tail = n % 3;
+  let mut out = make([]u8, (full + 1) * 4, 0);
+  let mut oi: usize = 0;
+  let mut i: usize = 0;
+  while i < full {
+    let v = b[i * 3] as u32 * 65536 + b[i * 3 + 1] as u32 * 256 + b[i * 3 + 2] as u32;
+    out[oi] = b64_char((v / 262144) as u8);
+    out[oi + 1] = b64_char((v / 4096 % 64) as u8);
+    out[oi + 2] = b64_char((v / 64 % 64) as u8);
+    out[oi + 3] = b64_char((v % 64) as u8);
+    oi = oi + 4;
+    i = i + 1;
+  }
+  if tail == 1 {
+    let v2 = b[n - 1] as u32 * 65536;
+    out[oi] = b64_char((v2 / 262144) as u8);
+    out[oi + 1] = b64_char((v2 / 4096 % 64) as u8);
+    out[oi + 2] = 61;
+    out[oi + 3] = 61;
+    oi = oi + 4;
+  }
+  if tail == 2 {
+    let v3 = b[n - 2] as u32 * 65536 + b[n - 1] as u32 * 256;
+    out[oi] = b64_char((v3 / 262144) as u8);
+    out[oi + 1] = b64_char((v3 / 4096 % 64) as u8);
+    out[oi + 2] = b64_char((v3 / 64 % 64) as u8);
+    out[oi + 3] = 61;
+    oi = oi + 4;
+  }
+  return str_from_bytes(out[0..oi], len(out[0..oi]) as i32);
+}
+pub fn from_base64(s: string) -> Result[[]u8, string] {
+  let mut npad = 0;
+  let mut n = len(s);
+  while n > 0 && s[n - 1] == 61 {
+    npad = npad + 1;
+    n = n - 1;
+  }
+  if npad > 2 {
+    return Result.Err("base64: more than two '=' pads");
+  }
+  if (n + npad as usize) % 4 != 0 {
+    return Result.Err("base64: length " + format("{}", len(s)) + " is not a quad");
+  }
+  let groups = (n + npad as usize) / 4;
+  let mut out = make([]u8, groups * 3, 0);
+  let mut oi: usize = 0;
+  let mut i: usize = 0;
+  while i < n {
+    let mut acc: u32 = 0;
+    let mut k: usize = 0;
+    while k < 4 {
+      let at = i + k;
+      let mut dv: u32 = 0;
+      if at < n {
+        match b64_digit(s[at]) {
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+          Result.Ok(d) => {
+            dv = d as u32;
+          },
+        }
+      }
+      acc = acc * 64 + dv;
+      k = k + 1;
+    }
+    out[oi] = (acc / 65536) as u8;
+    out[oi + 1] = (acc / 256 % 256) as u8;
+    out[oi + 2] = (acc % 256) as u8;
+    oi = oi + 3;
+    i = i + 4;
+  }
+  return Result.Ok(out[0..groups * 3 - npad as usize]);
+}

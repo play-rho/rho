@@ -1,0 +1,105 @@
+// spec: spec §9 (0.2.2 slice E) — the byte-text codecs: hex and
+// RFC 4648 base64 (standard alphabet, '=' padding); the pins
+// ride the RFC's own vectors plus round-trips and the refusal
+// family (odd hex, non-hex, non-quad, non-alphabet, excess pad)
+// exit: 0
+// out: h 666f6f626172
+// out: rt ok
+// out: b Zm9vYmFy
+// out: b3 Zm8= Zm9v
+// out: b4 YWJjZA== eA==
+// out: rt2 ok
+// out: e1 e2 e3 e4 e5
+use std.encoding.to_hex;
+use std.encoding.from_hex;
+use std.encoding.to_base64;
+use std.encoding.from_base64;
+fn eqb(a: []u8, b: []u8) -> bool {
+  if len(a) != len(b) {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < len(a) {
+    if a[i] != b[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+fn main() -> i32 {
+  let foobar: []u8 = [102, 111, 111, 98, 97, 114];
+  printf("h {}\n", to_hex(foobar));
+  match from_hex(to_hex(foobar)) {
+    Result.Ok(back) => {
+      if eqb(back, foobar) {
+        printf("rt ok\n");
+      } else {
+        printf("rt BAD\n");
+      }
+    },
+    Result.Err(e) => {
+      printf("rtE\n");
+    },
+  }
+  printf("b {}\n", to_base64(foobar));
+  let f: []u8 = [102, 111];
+  let foo: []u8 = [102, 111, 111];
+  printf("b3 {} {}\n", to_base64(f), to_base64(foo));
+  let abcd: []u8 = [97, 98, 99, 100];
+  let x: []u8 = [120];
+  printf("b4 {} {}\n", to_base64(abcd), to_base64(x));
+  match from_base64("Zm9vYmFy") {
+    Result.Ok(back2) => {
+      if eqb(back2, foobar) {
+        printf("rt2 ok\n");
+      } else {
+        printf("rt2 BAD\n");
+      }
+    },
+    Result.Err(e2) => {
+      printf("rt2E\n");
+    },
+  }
+  match from_hex("abc") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e1 ");
+    },
+  }
+  match from_hex("zz") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e2 ");
+    },
+  }
+  match from_base64("A") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e3 ");
+    },
+  }
+  match from_base64("AB*=") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e4 ");
+    },
+  }
+  match from_base64("A===") {
+    Result.Ok(_) => {
+      printf("ok\n");
+    },
+    Result.Err(_) => {
+      printf("e5\n");
+    },
+  }
+  return 0;
+}
