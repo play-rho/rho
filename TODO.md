@@ -49,8 +49,10 @@ The delivery order is fixed:
    so this is post-self-host work.
 5. **LSP and editor plugins** (0.2.x+) — on the frozen grammar;
    lands before the native backends (re-ordered 2026-10-01).
-6. **native backend** (0.2.x+) — self-hosted side only (std-library
-   components; the language never changes).
+6. **native backends** (**0.3.0**; scheduled 2026-10-07, was "0.2.x+"
+   by label only) — self-hosted side only (std-library components;
+   the language never changes). Followed by the **0.4.0 register**
+   (`W.register`).
 
 ## Reset — the from-zero restart
 
@@ -1522,7 +1524,15 @@ Two 0.2.0 laws up front:
       compiler bytes are not the law — behavior parity is); the
       fixpoint through the wasm; refusals refuse loudly.]
 
-## Phase N — native backends (0.2.x+; after Phase E; self-hosted side only; the language never changes)
+## Phase N — native backends (0.3.0; after Phase E; self-hosted side only; the language never changes)
+
+Scheduled as the 0.3.0 release on 2026-10-07 (plan §2.4, D35); until
+then this phase carried only the "0.2.x+" label and no date, which is
+why it sits ABOVE Phase W in this file — the position is historical
+(2026-10-01 directive, logged below), the version is 0.3.0. Two surface
+moves ride the wave (plan §2.2 step 4, §2.4): the index **tightening**
+to `usize`-exactly — the single breaking window of the 0.2.x line —
+and `intrinsics.native` (D6).
 
 - [ ] **N1.0** Backend internals land per the H1.1 interface: shared
       regalloc + ABI tables + asm infra extracted from the wasm
@@ -1544,12 +1554,24 @@ Two 0.2.0 laws up front:
       scan (canonical order, expiry reuse, the float class, the
       spill law), the fixup math. NOT yet wired into the driver —
       instruction selection and the object formats are the next
-      slices; the differential native leg rides with them.]
-- [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign), amd64-linux +
+      slices; the differential native leg rides with them.
+      [slice 2 landed 2026-10-05: the static ELF64 writer
+      (backends/native/elf.rho) — one PT_LOAD carries
+      ehdr+phdr+code, entry 0x400078, file offset 120;
+      machine-conditional bytes are e_machine only. 4 battery rows
+      + tools/native_smoke.sh, which execs two demo images under
+      docker alpine (amd64 under qemu, arm64 native) and requires
+      exit 42. THE DEMO BYTES ARE HAND-WRITTEN, not compiler output
+      — no real rho program has been compiled natively yet, and
+      native_smoke is NOT a gate leg (it SKIPs without docker), so
+      nothing guards slices 1-2 automatically.]
+- [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
+      format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
       std-library components (`std.native…`), consumed through rho-pkg.
       Ring: self build → native hello → ring child rebuilds corpus,
-      as a time-capped CI step.
+      as a time-capped CI step. `std.regex`/`std.net`/`std.term` wait
+      for this wave and are then the 0.4.0 register's last row.
 
 ## Phase W — the production line (0.2.1; docs/production-plan.md is the law; after Phase H exit — status merged into this file 2026-10-06)
 
@@ -2082,22 +2104,138 @@ first). The additive law (plan §0) governs everything.
       compilers with dedicated fuzz rows; the unproven-access
       law held throughout (every keep row still checks).
 
-### W.2 — registered, later releases (not 0.2.1; mirrors plan §2.2–§2.4)
+### W.2 — registered, later releases (not 0.2.1; mirrors plan §2.2–§2.5)
 
+- [ ] **W.R16** THE INDEX/`LEN` UNIFICATION TO `usize` — the first
+      item of the 0.2.x line (recorded 2026-10-07, plan §2.2, D35:
+      the one gap whose cost grows with every wave that touches an
+      index). The tree is already ~80% there, so this is three
+      A2-safe steps plus one breaking step that does NOT belong here:
+      (1) THE LAW — `spec/type-system.md` gains a section: `len`
+      returns `usize`, an index / slice bound / `make` count is
+      `usize`, integer widths never mix implicitly (§1 and §3 already
+      imply it; today type-system.md says neither — it has zero
+      `usize` and zero `index`). (2) SPEND THE CASTS — the ~1007
+      `as i32` (71 files, almost all `len(x) as i32`) go away and
+      counters become `usize`; behavior-neutral (`len` is already
+      `usize`, the cast only re-widened), bytes move, both canaries
+      re-pin. (3) ALIGN THE COMPILERS — boot's `ty_is_int` accepts
+      every integer width, self accepts `i32|usize` (a real parity
+      gap: `xs[i64var]` compiles on boot, is refused by self — no
+      portmap skip covers it), and slice bounds carry NO check on
+      either (`xs[true..false]` compiles). Boot is not wired to the
+      driver here and self is not run in the same tree as an active
+      gate (the one-tree-one-writer law), so the gap is read from
+      source, not probed. (4) TIGHTENING — index demands `usize`
+      exactly, slice bounds included — IS FORBIDDEN inside 0.2.x: it
+      adds a refusal, which §0.2 bans (A1 admits new token sequences,
+      A2 admits new compiling programs, neither admits "this used to
+      compile"). It is the single breaking window of the 0.3.0 native
+      wave, where `xs[i64var]` is an out-of-bounds read. Until then
+      every non-`usize` index keeps its runtime check (bounds-check
+      elision only covers the proven forms), so no step here is a
+      soundness hole — step 4 buys compile-time diagnostics.
 - [ ] **W.next (0.2.2)** std productivity wave (Vec/Map API +
       private fields, ByteBuf, sort/binary_search/parse/to_text,
       fold/map/filter, std.fs/process/encoding/hash, std.wasi
-      completion) — plan §2.2 governs.
+      completion) — plan §2.2 governs. **W.R16 rides FIRST**, ahead of
+      every std item: the std packages are where the casts and the
+      counters live.
 - [ ] **W.next (0.2.3)** the big three: fixed ABI (§3, D29–D34),
       threads + capability gating (§4), traits/resources/Drop/
-      Default/marker traits/derive (§5), `become` + Iterator,
-      intrinsics.v128/native — plan §2.3 governs.
-- [ ] **W.register (0.3.0)** the 0.3.0 register stays recorded,
-      never scheduled (plan §2.4).
+      Default/marker traits/derive (§5), `Clone` (moved here from the
+      register: §3.4 keeps the ABI free of a generic deep copy and
+      D11's vtable pointer is user-registered, so `Clone` is not an
+      ABI dependency — but shipping `Drop` without it leaves every
+      copy site hand-written), method-level type parameters (already
+      promised by freeze-audit.md for the generic-`E` tail of
+      `ok_or`; associated types sit on it), `become` + Iterator,
+      intrinsics.v128 (intrinsics.native moved to 0.3.0, D6) —
+      plan §2.3 governs.
+- [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
+      release (plan §2.4) — see Phase N above.
+- [ ] **W.register (0.4.0)** the breaking register, now ordered and
+      scheduled after native (plan §2.5, D35; promoted from the old
+      unscheduled 0.3.0 register). In dependency order: (1) tuples
+      — multi-field inline values already exist as enum payloads, so
+      this needs a type identity (Eq/Hash/Show/Ord, generics, walker
+      demand), not a new value model, A2; (2) associated types (on
+      the 0.2.3 gparams wave), A2; (3) `#[repr(C)]` by-value
+      aggregates — needs #1 plus a D30/D34 opening (pointers-only
+      today), A2 + D34 revision; (4) `dyn`/trait objects — needs #3
+      plus a **T1 revision** (T1 pins "no `call_indirect` outside the
+      kernel", landed 84ebf23; §5.5 records static dispatch as an
+      asset), A2 + T1 revision; (5) `std.regex`/`std.net`/`std.term`
+      — after native, A3. NOT SCHEDULED: automatic `Ord` derivation
+      (D27 keeps `Ord` non-derived, type-system.md §15 states "no
+      lexicographic auto-derive"; a reconsideration item).
 
 ---
 
 ## Status log
+
+### 2026-10-07 (session 13 — the route directive: 0.2.x finishes the language, 0.3.0 = native, 0.4.0 = register)
+
+DOCS-ONLY COMMIT, no code touched (a concurrent session was mid-slice
+on native/, so the tree was left exactly as found).
+- **THE ROUTE (plan §2 + §11 D35, recorded 2026-10-07).** The 0.2.x
+  line now finishes the BASIC LANGUAGE first; the two later releases
+  are scheduled instead of parked:
+  - **0.2.x** — the index/`len` unification to `usize` is the
+    **FIRST item of the line** (new `W.R16`, ahead of every std item
+    in `W.next (0.2.2)`), plus `Clone` and method-level gparams made
+    explicit in `W.next (0.2.3)`.
+  - **0.3.0** — the native backends (Phase N, previously "0.2.x+"
+    by label only: a header tag with no date, which is why it sits
+    above Phase W in this file; the position is historical, the
+    version is now 0.3.0). Two surface moves ride it:
+    `intrinsics.native` (D6, which had no consumer in 0.2.3) and the
+    index **tightening** (plan §2.2 step 4).
+  - **0.4.0** — the old unscheduled 0.3.0 register, now **ordered by
+    dependency and classified** (`W.register`, plan §2.5): tuples →
+    associated types → `#[repr(C)]` by-value → `dyn` → the three std
+    packages. **Automatic `Ord` derivation is NOT scheduled** — D27
+    keeps `Ord` non-derived and `type-system.md §15` states "no
+    lexicographic auto-derive"; it is recorded as a reconsideration
+    item.
+- **WHY THE TIGHTENING CANNOT RIDE 0.2.x** (the load-bearing
+  finding): `xs[i64var]` compiling today and being REFUSED tomorrow is
+  an added refusal, which §0.2 bans outright — A1 admits new token
+  sequences, A2 admits new *compiling* programs, and neither admits
+  "this used to compile". It is also the only genuinely valuable part
+  left: natively `xs[i64var]` is an out-of-bounds read, so the
+  breaking window belongs with the backend that makes it a safety
+  matter. Until it lands, nothing is unsound — the runtime check
+  stays on every non-`usize` index (bounds-check elision only ever
+  covers the *proven* forms), and `xs[-1]` traps 101 today.
+- **L4's baseline measurement was wrong in two of three clauses.**
+  `std/collections` has no `len` method at all (no `fn len`, no
+  `.len()`), and the builtin `len` returns `usize` on BOTH compilers
+  — so the mismatch was never in `len`. The casts are 1007 now (869
+  at baseline), nearly all `len(x) as i32`. A dated correction block
+  sits under the L4 row; the baseline number stays untouched per
+  §14.
+- **THREE PARITY/CITATION DEFECTS FOUND, all fixed here or recorded:**
+  (a) the index rules differ per position AND per compiler — boot
+  `ty_is_int` (any integer width), self `i32|usize`, slice bounds
+  unchecked on both (`xs[true..false]` compiles); no portmap skip
+  covers it. Read from source, NOT probed on the self side: boot was
+  not wired to the driver at the time and `rho-self` shares
+  `build/selfcli.txt`, which the one-tree-one-writer law forbids
+  touching while another session works. (b) `plan` §0.2 said
+  "Anything in §4 (the 0.3.0 register)" — §4 is threads, the register
+  is §2.5; a reader would have read it as "0.2.x must not contain
+  threads". (c) `check_expr.c` carries two contradictory diagnostics
+  for one concept: "index needs usize" vs "the make count needs
+  i32".
+- Phase N's entries also gained **slice 2** (`b7ccb12`, the static
+  ELF64 writer + docker exec smoke), never recorded before, with its
+  honest limits: the demo bytes are hand-written (no real rho program
+  has been compiled natively yet) and `native_smoke.sh` is not a
+  gate leg — it SKIPs without docker, so nothing guards slices 1–2.
+- session 11's log header was dated 2026-10-06 while both of its
+  commits are 2026-10-07 00:31/01:59 (the session crossed midnight);
+  corrected to 2026-10-07.
 
 ### 2026-10-07 (session 12 — defects 87/88/89 closed; the W.R12/R13 anchor tails land)
 
@@ -2159,7 +2297,7 @@ first). The additive law (plan §0) governs everything.
   parallel session is in flight on N1.0 slice 3 (amd64 ISel,
   backends/native) — left untouched.
 
-### 2026-10-06 (session 11 — W.R5 cut 6 lands, W.R5 closes; W.R3 cut 2 lands)
+### 2026-10-07 (session 11 — W.R5 cut 6 lands, W.R5 closes; W.R3 cut 2 lands)
 
 - inherited W.R5 cut 6 UNCOMMITTED from session 10 (the
   const-width window, both compilers, implementation only):

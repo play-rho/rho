@@ -2,7 +2,17 @@
 
 **Status**: approved plan. Target release **0.2.1**; the whole line stays in
 **0.2.x** until the language is genuinely production-usable. **0.3.0 is
-not scheduled** — breaking work is registered in §4 and left there.
+the native backends** (§2.4) and **0.4.0 is the breaking register**
+(§2.5) — both now scheduled, in that order.
+
+**Route (recorded 2026-10-07)**: the line finishes the basic language
+first. **The index/`len` unification to `usize` is the FIRST item of
+0.2.x** (§2.2) — the one gap whose cost grows with every wave that
+touches it — and the register splits: `usize` and `Clone` move into
+0.2.x, the rest become the ordered 0.4.0 register (§2.5). `Ord`
+auto-derive stays out on D27. The index **tightening** (index demands
+`usize` exactly) is the single breaking window of the 0.3.0 native
+wave — see §2.2 for why it cannot ride inside A1/A2.
 
 **Baseline**: `HEAD = 9c21342` (H2.2 + H2.3 DONE — 0.2.0 released as
 `rho-boot` for darwin-aarch64 / linux-arm64 / linux-amd64 plus
@@ -31,7 +41,7 @@ must be able to grow without ever changing what an existing program means.
 | Class | Condition | Examples |
 | --- | --- | --- |
 | **A1 source-additive** | New syntax may only consist of token sequences that are impossible today. A new word is either **already reserved** (`for`) or a **contextual keyword** (`unsafe`, `ptr`, `never`, `intrinsics`) — never a hard reservation, which would break 0.2.0 programs using it as an identifier | `for`, `/* */`, `=> return e,` |
-| **A2 behavior-additive** | Programs refused today may start compiling; programs that compile today keep their exact meaning | `?` cross-channel, `.ok_or`, two-segment `extern`, `Drop`, marker traits, `derive` opt-in |
+| **A2 behavior-additive** | Programs refused today may start compiling; programs that compile today keep their exact meaning | `?` cross-channel, `.ok_or`, two-segment `extern`, `Drop`, `Clone`, marker traits, `derive` opt-in, tuples |
 | **A3 new surface** | Additive only: new CLI flags, new std/kernel APIs, new codegen flags | `--export`, `--emit-header`, `-O`, `Vec.new()`, `intrinsics.*` |
 | **A4 non-semantic optimization** | Product bytes may move; behavior (stdout + exit) must not | escape analysis, kernel/walker trimming, bounds-check elision |
 
@@ -40,7 +50,11 @@ must be able to grow without ever changing what an existing program means.
 - Any change to the type, evaluation, emission semantics, or **diagnostic
   strictness** of a program that compiles today.
 - Any removal or semantic change, including "deprecate now, delete later".
-- Anything in §4 (the 0.3.0 register).
+- Anything in §2.5 (the 0.4.0 register).
+- Anything that **adds a refusal** to a program that compiles today.
+  A1 admits new token sequences, A2 admits new *compiling* programs;
+  neither admits "this used to compile, now it does not" — that is a
+  breaking window (§2.2), never an in-line 0.2.x change.
 
 ### 0.3 The three compatibility promises (written into `spec.md §10`)
 
@@ -109,6 +123,23 @@ declarations.
 | **L12** | **Bounds checks are unconditional.** `emit_bounds_check` is a compare plus panic with no elision anywhere in the tree. | source |
 | **L13** | **Formatter verbosity.** `rho fmt` expands `if x > 0 { return 1; }` to three lines but leaves `match` arms on one line — two densities in one language — and gate leg 4 requires every file to be fmt-clean, so compact control flow is physically inexpressible. **Owned by R14**; measured worse than recorded: the tree also folds **1,120** single-line control statements under a 60-column budget, so one character of editing reflows a line and the diff stops being trustworthy (§14 reproduces the count). | `rho fmt` |
 
+> **L4 measured correction (2026-10-07)** — the L4 row is the
+> baseline (`9c21342`) measurement, and **two of its three clauses no
+> longer describe the tree**. (a) `std/collections` has **no `len`
+> method at all** (no `fn len`, no `.len()`), so the named APIs do not
+> exist; (b) the **builtin `len` returns `usize` on both compilers**
+> (`boot/src/check_stmt.c`, `check/lib.rho`) — the mismatch was never
+> in `len`, it is in the counters and the residual casts; (c) the
+> casts are **1007 across 71 files** now (869 at baseline), almost
+> all of the form `len(x) as i32` — the workaround `type-system.md §3`
+> already prescribes ("`as` is the only conversion"), not a missing
+> type feature. What genuinely remains is what §2.2 fixes: the casts,
+> the absent `type-system.md` law (`usize` and `index` appear **zero**
+> times in that document today), and three inconsistent index rules —
+> boot `ty_is_int` (any integer width), self `i32|usize`, slice
+> bounds unchecked on both. The baseline numbers stay as recorded per
+> §14; this block is the dated correction.
+
 ### 1.3 Existing defects to fix in 0.2.1
 
 - **B1** `runner.run_paths` uses an insertion sort that never displaces the
@@ -149,8 +180,31 @@ Without these, "write efficient, safe wasm" is not achievable.
 | **T1** | Static-dispatch law: white-box test proving a bound call emits a **direct call** | non-language | battery |
 | **D7** | Also in 0.2.1: `never` (contextual keyword) + two lints (`+=`, bare variant names) | A1 | — |
 
-### 2.2 0.2.2 — standard-library productivity
+### 2.2 0.2.2 — the index unification, then standard-library productivity
 
+- **The index/`len` unification to `usize` — the FIRST item of the
+  0.2.x line** (recorded 2026-10-07; it is the one gap whose cost
+  grows with every wave that touches an index). Shape, in three
+  A2-safe steps: (1) **write the law** — `type-system.md` gains a
+  section stating that `len` returns `usize`, that an index /
+  slice bound / `make` count is `usize`, and that integer widths
+  never mix implicitly (§1 and §3 already imply it; the law is
+  simply absent). (2) **spend the casts** — the ~1007 `as i32`
+  disappear and counters become `usize`, which is behavior-neutral
+  (`len` is already `usize`, the cast only re-widened it) and
+  byte-neutral in behavior, though the corpus bytes move. (3)
+  **align the two compilers** — boot's `ty_is_int` accepts every
+  integer width while self accepts `i32|usize`, and slice bounds
+  carry no check at all on either; one rule lands (self widening is
+  A2; boot narrowing is NOT and waits for step 4). **Step 4 — index
+  demands `usize` exactly, slice bounds included — is the single
+  breaking window of the 0.3.0 wave (§2.4)**: it adds a refusal, so
+  §0.2 forbids it inside 0.2.x, and natively `xs[i64var]` is an
+  out-of-bounds read, which is the hard reason it rides the native
+  wave rather than a later register. Until step 4 the runtime check
+  stays on every non-`usize` index (bounds-check elision only ever
+  applies to the *proven* forms), so nothing here is a soundness
+  hole — step 4 buys compile-time diagnostics, not safety.
 - `Vec.new/with_capacity/pop/insert/remove_at`, `Map` entry API + `reserve`,
   **fields made private** (kills the 602 representation literals).
 - `ByteBuf` + `push_str`; `read_file`/`read_line` rewritten on it — this is
@@ -175,16 +229,46 @@ The largest wave, isolated on purpose (§11 D20).
   `--emit-header`.
 - **Threads and capability gating** (§4).
 - **Traits and resources** (§5): `Drop`, marker traits, `derive` opt-in,
-  `Default`.
+  `Default`, and **`Clone`** — the deep-copy trait the register used
+  to hold back. It is not an ABI dependency (§3.4: "the ABI does not
+  gain a generic deep copy"; D11's vtable pointer is user-registered),
+  but shipping `Drop` without it leaves every copy site hand-written,
+  so it rides this wave as A2 alongside `Drop`.
+- **Method-level type parameters** — already promised by
+  `freeze-audit.md` (the generic-`E` tail of `ok_or`); made explicit
+  here because associated types (0.4.0) sit on top of it.
 - `become` (tail call with frame reuse) and the `Iterator` protocol with
   `for`-in.
-- `intrinsics.v128` (SIMD minimal set) and `intrinsics.native`.
+- `intrinsics.v128` (SIMD minimal set).
 
-### 2.4 The 0.3.0 register (recorded, not scheduled)
+### 2.4 0.3.0 — the native backends
 
-Index/`len` unification to `usize`; tuples; `Clone`; `#[repr(C)]` by-value
-aggregates; `dyn`/trait objects; associated types; automatic `Ord`
-derivation; `std.regex`; `std.net`; `std.term`.
+`TODO.md` Phase N in full, scheduled now (recorded 2026-10-07; it was
+"0.2.x+" by label only and never scheduled): the amd64 + arm64
+instruction selection, the IR→asm lowering, the object formats
+(static ELF64 for linux, **Mach-O for darwin/arm64**), the own
+assemblers, `std.native…` through rho-pkg, and the differential native
+leg over the corpus plus the ring CI step. Self-hosted side only; the
+language never changes for it (§4's counting amendment exists exactly
+because of that). **Two surface moves ride this wave**: the index
+**tightening** from §2.2 step 4 (the one breaking window), and
+`intrinsics.native` (D6) — which had no consumer while it sat in
+0.2.3.
+
+### 2.5 The 0.4.0 register (recorded, ordered, not all scheduled)
+
+Promoted out of the old unscheduled 0.3.0 register by the 2026-10-07
+route. Ordered by dependency, and each item now carries a classification
+(§0.1):
+
+| # | Item | Depends on | Class / note |
+| --- | --- | --- | --- |
+| 1 | **tuples** | nothing — multi-field inline values already exist (enum payloads), so a tuple needs a *type identity* (Eq/Hash/Show/Ord, generics, walker demand), not a new value model | A2 |
+| 2 | **associated types** | the 0.2.3 method-gparams wave | A2 |
+| 3 | **`#[repr(C)]` by-value aggregates** | #1, plus opening D30/D34 (pointers-only today) | A2 + D34 revision |
+| 4 | **`dyn` / trait objects** | #3, plus **a T1 revision** — T1 pins "no `call_indirect` outside the kernel" (`TODO.md`, landed `84ebf23`) and §5.5 records static dispatch as an asset | A2 + T1 revision |
+| 5 | **`std.regex`**, **`std.net`**, **`std.term`** | native (0.3.0) — they "depend on target capabilities"; `std.regex` also needs a step-limit panic | A3 |
+| — | **automatic `Ord` derivation** | — | **NOT SCHEDULED.** D27 keeps `Ord` non-derived and `type-system.md §15` states "no lexicographic auto-derive"; the old register listed it anyway. Reopening it needs a D27 revision plus a float/NaN law. Recorded as a reconsideration item. |
 
 ---
 
@@ -309,8 +393,9 @@ The ABI becomes an executable contract rather than a documentation promise.
 
 ## 4. Threads and capability gating (0.2.x)
 
-`TODO.md:1525` fixes the Phase N policy: native backends are "self-hosted
-side only; **the language never changes**". Therefore the counting law must
+`TODO.md`'s Phase N fixes the policy: native backends are "self-hosted
+side only; **the language never changes**" (and now, recorded
+2026-10-07, they are the 0.3.0 release — §2.4). Therefore the counting law must
 be amended now, and thread availability must be a **build-time capability**,
 not a runtime probe.
 
@@ -486,8 +571,9 @@ Semantics fixed now, unchangeable inside 0.2.x:
 5. it lowers to an index loop → **zero kernel growth**, satisfying §9.
 
 `for` is also the main cure for L4: a loop variable needs no cast, which
-removes most of the 869 `as i32` **without touching the type system** — the
-actual unification waits in the 0.3.0 register.
+removes most of the `as i32` casts **without touching the type system** —
+and it has: the unification is now the FIRST 0.2.x item (§2.2), with
+`for` having already done most of the work.
 
 ### 6.3 Statements in match arms (R7)
 
@@ -537,7 +623,9 @@ intrinsics.core.{alloc, free, realloc, memcpy, memmove, memset,
 intrinsics.wasm.{memory_size, memory_grow, table_size}
 ```
 
-`intrinsics.v128` and `intrinsics.native` land in 0.2.3. The split exists so
+`intrinsics.v128` and `intrinsics.native` land with the native wave —
+`v128` in 0.2.3, `native` in **0.3.0** (recorded 2026-10-07;
+`intrinsics.native` had no consumer while it sat in 0.2.3). The split exists so
 that "grow the linear memory" — a concept that does not exist natively — never
 becomes a portable primitive.
 
@@ -586,7 +674,7 @@ random source**, and calendar conversion must be pure integer math.
 | --- | --- | --- |
 | **0.2.1** | `std.time`, `std.rand` | §7's three constraints; also the fixtures for legs 2f and 5b need them |
 | **0.2.2** | `std.fs`, `std.process`, `std.encoding`, `std.hash` | `std.io` has 3 public functions today; any real CLI needs the rest. sha256 reuses `boot/src/sha256.c` |
-| **0.3.0 / after native** | `std.regex` (needs a step limit → panic), `std.net`, `std.term` | depend on target capabilities |
+| **0.4.0 (after native)** | `std.regex` (needs a step limit → panic), `std.net`, `std.term` | depend on target capabilities |
 | **Never** | implicit-entropy `rand`, implicit local timezone, libc-based calendar/formatting | each would break §8 |
 
 New anchors `clock_time_get` and `random_get` join the same additive wave as
@@ -634,7 +722,7 @@ R10/R11, so the canary is re-pinned once.
 | Risk | Severity | Mitigation |
 | --- | --- | --- |
 | Re-cutting 0.2.x surface breaks the 0.2.0 promise | high | the additive law (§0), one-segment `extern` stays inert, `for` was pre-reserved, leg 2f |
-| The 869-cast `usize` migration | medium | deferred to the 0.3.0 register; `for` removes most casts without a type change |
+| The `usize` migration (cast spend + law) | medium | **now the first 0.2.x item** (§2.2); the cast spend is A2-safe, the index tightening rides 0.3.0 as the one breaking window |
 | Escape analysis introduces memory corruption | high | do it self-side first with the floor as judge, then synchronize; extend corpus memory-pressure rows |
 | Walker/kernel trimming drops something reachable | medium | the decision is a pure function of the IR; floor + size leg + robustness suites |
 | Bounds-check elision mis-proves | high | only checker-produced conservative proofs; unproven ⇒ check; dedicated fuzz |
@@ -648,7 +736,10 @@ R10/R11, so the canary is re-pinned once.
 
 ## 11. Decision register
 
-All decisions below are **accepted**. Numbering is final.
+All decisions below are **accepted**. Numbering is final: D1–D34 keep
+their numbers and their meanings. **D35** (recorded 2026-10-07) records the
+release route after the fact — it schedules the native backends as 0.3.0 and
+the old unscheduled 0.3.0 register as 0.4.0 (§2.5); it reopens no decision.
 
 | # | Decision | Resolution |
 | --- | --- | --- |
@@ -657,20 +748,20 @@ All decisions below are **accepted**. Numbering is final.
 | **D3** | Are threads in scope? | **Yes, in 0.2.x**, gated by runtime capability, with a defined answer for thread-less environments (§4) |
 | **D4** | Additive language surface on both compilers? | **Yes** (§0.4) |
 | **D5** | `for x in slice` binding | An **immutable copy**; write through with `for i in 0..len(s)` |
-| **D6** | `intrinsics` surface in 0.2.1 | **core + wasm**; `v128` and `native` in 0.2.3 |
+| **D6** | `intrinsics` surface in 0.2.1 | **core + wasm**; `v128` in 0.2.3, `native` in 0.3.0 (§2.4) |
 | **D7** | 0.2.1 extras | `never` + the two lints only; flags slip to 0.2.2 |
 | **D8** | Which PRNG does `std.rand` pin? | **SplitMix64** |
 | **D9** | What does the ABI expose? | Header layout + ptr+len strings + allocator entry points + **a per-type vtable pointer** in the header |
 | **D10** | Cross-boundary pointer validity | **Borrow = frozen**; `rho_pin` for longer-lived copies (§3.5) |
 | **D11** | Deep copy across the boundary | **§1.5 is kept**; the vtable carries a user-registered `clone` pointer |
 | **D12** | May C allocate? | **No** — `rho_alloc` only; `free()` is forbidden |
-| **D13** | ABI versioning | `rho_abi_version()`; frozen for 0.2.x; changes only in 0.3.0 |
+| **D13** | ABI versioning | `rho_abi_version()`; frozen for 0.2.x; changes with the 0.3.0 native wave |
 | **D14** | Width parameterization | **Parameterized** by `ptr_bits`, with identical field order and semantics; stride carried explicitly |
 | **D15** | Counting model | **(B)** explicit `Shared[T]`/`Atomic[T]`; ordinary objects keep plain counting |
 | **D16** | Can `weak` cross threads? | **No** — thread-affine; sharing is a compile error |
 | **D17** | Multithreading vs the deterministic floor | **Excluded**, with a `// concurrent: true` header and repeat-run invariants |
 | **D18** | Capability detection | **Both** — compile-time capability root consts (pruned by §6) plus a runtime named panic |
-| **D19** | Target profiles | **Three**: `wasm32-wasi`, `wasm32-wasi-threads`, native |
+| **D19** | Target profiles | **Three**: `wasm32-wasi` (0.2.0), `wasm32-wasi-threads` (0.2.3), native (0.3.0) |
 | **D20** | Which release carries the ABI + threads? | **0.2.3** |
 | **D21** | Additive surface on boot + self | **Synchronized** (§0.4) |
 | **D22** | New gate legs | **Approved** (§9) |
@@ -678,14 +769,15 @@ All decisions below are **accepted**. Numbering is final.
 | **D24** | `Drop`? | **Yes, in 0.2.3. Not run on panic paths** (matching `defer`); no resurrect; it is a hook, not a default replacement |
 | **D25** | Marker traits | **Compile-time only**, nothing in the §9 kernel surface; naming `Sendable`/`Syncable` pending review |
 | **D26** | Walker trimming | **Folded into R4**, one additive wave, one canary re-pin |
-| **D27** | `derive` opt-in | **`derive Eq, Hash` yes**; **`Ord` stays non-derived** (§15) |
+| **D27** | `derive` opt-in | **`derive Eq, Hash` yes**; **`Ord` stays non-derived** (`type-system.md §15`); the 0.4.0 register's `Ord` row is a reconsideration item, not work |
 | **D28** | `Default` trait | **Yes, in 0.2.3** |
 | **D29** | ABI shape | **Borrow the C ABI with a minimal extension** (§3) |
 | **D30** | FFI signature whitelist | Scalars, pointers, `string`, enums; **no by-value aggregates, no variadics** |
 | **D31** | vtable form | **Pointer** (unifies wasm and native; tooling-friendly) |
 | **D32** | ABI conformance gate leg | **Yes** (§3.7) |
 | **D33** | Header flag | **`--emit-header`** |
-| **D34** | `#[repr(C)]` by-value aggregates in 0.2.x | **No** — pointers only; a clear diagnostic, registered for 0.3.0 |
+| **D34** | `#[repr(C)]` by-value aggregates in 0.2.x | **No** — pointers only; a clear diagnostic, registered for 0.4.0 (§2.5 #3) |
+| **D35** | Release route: 0.2.x finishes the language, 0.3.0 = native, 0.4.0 = register | **Recorded 2026-10-07.** The `usize` index/`len` unification is the first 0.2.x item (§2.2) and `Clone` joins the 0.2.3 traits wave; the index *tightening* is the one breaking window and rides 0.3.0; the old unscheduled 0.3.0 register becomes the ordered 0.4.0 register (§2.5), with automatic `Ord` derivation excluded on D27. D1–D34 keep their numbers and their meanings — this row records the route, it reopens no decision. |
 
 ---
 
@@ -848,4 +940,6 @@ R3/R5) — plus the syntax and standard library that make ordinary code
 readable and fast. Everything else keeps the promises that make rho worth
 caring about: zero UB on the safe subset, byte-level determinism, a kernel
 that grows only with a mechanism, and a test law where every clause has an
-anchor. All of it fits inside **0.2.x**; nothing here requires 0.3.0.
+anchor. All of the 0.2.x work fits inside **0.2.x**; the two later
+releases are the native backends (**0.3.0**, §2.4) and the breaking
+register (**0.4.0**, §2.5), both scheduled after it.

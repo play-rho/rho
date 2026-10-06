@@ -19,7 +19,8 @@ self-hosts — the compiler rewritten in rho and compiled by boot to
 one wasm module — and releases `rho-boot` prebuilt for
 darwin/aarch64, linux/arm64, and linux/amd64. Later, the package
 manager `rho-pkg` lands, then the LSP and editor/site plugins, and
-then native backends join as std-library components.
+then — as the **0.3.0** release — the native backends join as
+std-library components (the breaking register follows as 0.4.0).
 
 **Status: 0.2.0 released.** The self-hosting ring is closed (the
 compiler rewritten in rho, compiled by boot; mirror → child →
