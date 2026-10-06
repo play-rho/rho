@@ -839,7 +839,27 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
     while bi < f.blocks.len() {
       let b = f.blocks.get(bi).get();
       if b.params.len() > 0 {
-        return Result.Err("isel_amd64: block args are a later slice");
+        // every incoming edge's arg count must match (arity law)
+        let mut pj = 0;
+        while pj < f.blocks.len() {
+          match f.blocks.get(pj).get().term {
+            Term.Br(bt, args) => {
+              if bt == bi as u32 && args.len() != b.params.len() {
+                return Result.Err("isel_amd64: block arg arity mismatch");
+              }
+            },
+            Term.BrIf(_, bt, at, be, ae) => {
+              if bt == bi as u32 && at.len() != b.params.len() {
+                return Result.Err("isel_amd64: block arg arity mismatch");
+              }
+              if be == bi as u32 && ae.len() != b.params.len() {
+                return Result.Err("isel_amd64: block arg arity mismatch");
+              }
+            },
+            _ => {},
+          }
+          pj = pj + 1;
+        }
       }
       let mut ii = 0;
       while ii < b.insts.len() {
@@ -881,13 +901,22 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
       match b.term {
         Term.Ret(_) => {},
         Term.Br(_, args) => {
-          if args.len() > 0 {
-            return Result.Err("isel_amd64: block args are a later slice");
+          let mut ai = 0;
+          while ai < args.len() {
+            match args.get(ai).get() {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_amd64: block args must be register values");
+              },
+            }
+            ai = ai + 1;
           }
         },
         Term.BrIf(c, _, at, _, ae) => {
+          // Br-with-args landed; the conditional edges' landing
+          // pads are the next slice
           if at.len() > 0 || ae.len() > 0 {
-            return Result.Err("isel_amd64: block args are a later slice");
+            return Result.Err("isel_amd64: conditional block args are a later slice");
           }
           match c {
             Val.Reg(_) => {},
@@ -916,6 +945,14 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
     while bi < f.blocks.len() {
       let b = f.blocks.get(bi).get();
       let bs = base.get(bi).get();
+      // block params define at the block's base
+      {
+        let mut qi = 0;
+        while qi < b.params.len() {
+          ivs.get(b.params.get(qi).get().reg as i32).get().start = bs;
+          qi = qi + 1;
+        }
+      };
       let mut ii = 0;
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
@@ -976,10 +1013,36 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
             _ => {},
           }
         },
-        Term.BrIf(c, _, _, _, _) => {
+        Term.Br(_, args) => {
+          let mut qi = 0;
+          while qi < args.len() {
+            match args.get(qi).get() {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              _ => {},
+            }
+            qi = qi + 1;
+          }
+        },
+        Term.BrIf(c, _, at, _, ae) => {
           match c {
             Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
             _ => {},
+          }
+          let mut qi = 0;
+          while qi < at.len() {
+            match at.get(qi).get() {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              _ => {},
+            }
+            qi = qi + 1;
+          }
+          let mut ri = 0;
+          while ri < ae.len() {
+            match ae.get(ri).get() {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              _ => {},
+            }
+            ri = ri + 1;
           }
         },
         _ => {},
@@ -1277,7 +1340,24 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
         a.emit8(0xC9);
         a.emit8(0xC3);
       },
-      Term.Br(bt, _) => {
+      Term.Br(bt, args) => {
+        // the parallel move into the successor's params
+        let tgt = f.blocks.get(bt as i32).get();
+        let mut pairs = Vec[PmPair] { buf: [], n: 0 };
+        let mut qi = 0;
+        while qi < args.len() {
+          match args.get(qi).get() {
+            Val.Reg(r) => {
+              pairs.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r as i32).get(), done: false });
+            },
+            _ => {},
+          }
+          qi = qi + 1;
+        }
+        match pm_amd64(mut a, pairs) {
+          Result.Err(e) => { return Result.Err(e); },
+          Result.Ok(_) => {},
+        }
         a.emit8(0xE9);
         a.rel32("b" + format("{}", bt as i64), 0);
       },
@@ -1338,6 +1418,137 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
 }
 
 // n lanes of 1 (the i64 lane) for the hand-built test fns
+
+// ---- the parallel move resolver (block args) ------------------------------
+//
+// Targets whose home is ALSO a pending source cannot move first
+// (someone still reads it); the resolver sweeps the independent
+// pairs, then breaks any remaining cycle through the scratch
+// register (amd64 r11 / arm64 x16 — both excluded from
+// allocation by design).
+struct PmPair {
+  dst: string,
+  src: string,
+  done: bool,
+}
+fn pm_emit_rr_amd64(mut a: Asm, dr: i32, sr: i32) {
+  let rex = 0x48 | ((sr >> 3) << 2) | (dr >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x89);
+  let modrm = 0xC0 | ((sr & 7) << 3) | (dr & 7);
+  a.emit8(modrm as u8);
+}
+fn pm_emit_mov_amd64(mut a: Asm, dst: string, src: string) -> Result[bool, string] {
+  if dst == src {
+    return Result.Ok(false);
+  }
+  match amd64_regcode(dst) {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(dr) => {
+      match amd64_regcode(src) {
+        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(sr) => {
+          pm_emit_rr_amd64(mut a, dr, sr);
+          return Result.Ok(true);
+        },
+      }
+    },
+  }
+  return Result.Ok(false);
+}
+pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
+  let mut left = pairs.len();
+  // the independent sweep: a dst that no pending src reads
+  let mut progress = true;
+  while progress && left > 0 {
+    progress = false;
+    let mut i = 0;
+    while i < pairs.len() {
+      let pr = pairs.get(i).get();
+      if pr.done {
+        i = i + 1;
+        continue;
+      }
+      let mut needed = false;
+      let mut j = 0;
+      while j < pairs.len() {
+        let q = pairs.get(j).get();
+        if !q.done && q.src == pr.dst && q.src != q.dst {
+          needed = true;
+        }
+        j = j + 1;
+      }
+      if !needed {
+        match pm_emit_mov_amd64(mut a, pr.dst, pr.src) {
+          Result.Err(e) => { return Result.Err(e); },
+          Result.Ok(_) => {},
+        }
+        pairs.get(i).get().done = true;
+        left = left - 1;
+        progress = true;
+      }
+      i = i + 1;
+    }
+  }
+  if left == 0 {
+    return Result.Ok(0);
+  }
+  // a cycle remains: park one value in r11, sweep again, then
+  // deliver r11 last
+  let mut park_idx = -1;
+  {
+    let mut i = 0;
+    while i < pairs.len() {
+      if !pairs.get(i).get().done {
+        park_idx = i;
+        i = pairs.len();
+      }
+      i = i + 1;
+    }
+  };
+  if park_idx < 0 {
+    return Result.Ok(0);
+  }
+  match pm_emit_mov_amd64(mut a, "r11", pairs.get(park_idx).get().src) {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(_) => {},
+  }
+  pairs.get(park_idx).get().src = "r11";
+  // the swept remainder (the cycle minus the parked slot is a
+  // chain now)
+  let mut chain = true;
+  while chain && left > 0 {
+    chain = false;
+    let mut i = 0;
+    while i < pairs.len() {
+      let pr = pairs.get(i).get();
+      if pr.done {
+        i = i + 1;
+        continue;
+      }
+      let mut needed = false;
+      let mut j = 0;
+      while j < pairs.len() {
+        let q = pairs.get(j).get();
+        if !q.done && q.src == pr.dst && q.src != q.dst {
+          needed = true;
+        }
+        j = j + 1;
+      }
+      if !needed {
+        match pm_emit_mov_amd64(mut a, pr.dst, pr.src) {
+          Result.Err(e) => { return Result.Err(e); },
+          Result.Ok(_) => {},
+        }
+        pairs.get(i).get().done = true;
+        left = left - 1;
+        chain = true;
+      }
+      i = i + 1;
+    }
+  }
+  return Result.Ok(0);
+}
 
 // ---- N1.0 slice 4: arm64 instruction selection ---------------------------------------
 //
@@ -1560,7 +1771,27 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
     while bi < f.blocks.len() {
       let b = f.blocks.get(bi).get();
       if b.params.len() > 0 {
-        return Result.Err("isel_arm64: block args are a later slice");
+        // every incoming edge's arg count must match (arity law)
+        let mut pj = 0;
+        while pj < f.blocks.len() {
+          match f.blocks.get(pj).get().term {
+            Term.Br(bt, args) => {
+              if bt == bi as u32 && args.len() != b.params.len() {
+                return Result.Err("isel_arm64: block arg arity mismatch");
+              }
+            },
+            Term.BrIf(_, bt, at, be, ae) => {
+              if bt == bi as u32 && at.len() != b.params.len() {
+                return Result.Err("isel_arm64: block arg arity mismatch");
+              }
+              if be == bi as u32 && ae.len() != b.params.len() {
+                return Result.Err("isel_arm64: block arg arity mismatch");
+              }
+            },
+            _ => {},
+          }
+          pj = pj + 1;
+        }
       }
       let mut ii = 0;
       while ii < b.insts.len() {
@@ -1602,13 +1833,22 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
       match b.term {
         Term.Ret(_) => {},
         Term.Br(_, args) => {
-          if args.len() > 0 {
-            return Result.Err("isel_arm64: block args are a later slice");
+          let mut ai = 0;
+          while ai < args.len() {
+            match args.get(ai).get() {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_arm64: block args must be register values");
+              },
+            }
+            ai = ai + 1;
           }
         },
         Term.BrIf(c, _, at, _, ae) => {
+          // Br-with-args landed; the conditional edges' landing
+          // pads are the next slice
           if at.len() > 0 || ae.len() > 0 {
-            return Result.Err("isel_arm64: block args are a later slice");
+            return Result.Err("isel_arm64: conditional block args are a later slice");
           }
           match c {
             Val.Reg(_) => {},
@@ -1636,6 +1876,14 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
     while bi < f.blocks.len() {
       let b = f.blocks.get(bi).get();
       let bs = base.get(bi).get();
+      // block params define at the block's base
+      {
+        let mut qi = 0;
+        while qi < b.params.len() {
+          ivs.get(b.params.get(qi).get().reg as i32).get().start = bs;
+          qi = qi + 1;
+        }
+      };
       let mut ii = 0;
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
@@ -1696,10 +1944,36 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
             _ => {},
           }
         },
-        Term.BrIf(c, _, _, _, _) => {
+        Term.Br(_, args) => {
+          let mut qi = 0;
+          while qi < args.len() {
+            match args.get(qi).get() {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              _ => {},
+            }
+            qi = qi + 1;
+          }
+        },
+        Term.BrIf(c, _, at, _, ae) => {
           match c {
             Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
             _ => {},
+          }
+          let mut qi = 0;
+          while qi < at.len() {
+            match at.get(qi).get() {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              _ => {},
+            }
+            qi = qi + 1;
+          }
+          let mut ri = 0;
+          while ri < ae.len() {
+            match ae.get(ri).get() {
+              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              _ => {},
+            }
+            ri = ri + 1;
           }
         },
         _ => {},
