@@ -11,6 +11,8 @@
 // out: insdel 200 ok
 // out: parse 200 ok
 // out: b64 200 ok
+// out: hex 200 ok
+// out: sha 100 ok
 use std.collections.Vec;
 use std.collections.sort;
 use std.collections.binary_search;
@@ -19,6 +21,12 @@ use std.utf8.parse_u64;
 use std.utf8.to_text;
 use std.encoding.to_base64;
 use std.encoding.from_base64;
+use std.encoding.to_hex;
+use std.encoding.from_hex;
+use std.hash.sha256;
+use std.hash.sha_new;
+use std.hash.sha_update;
+use std.hash.sha_final;
 fn lt_i32(a: i32, b: i32) -> bool {
   return a < b;
 }
@@ -278,6 +286,71 @@ fn main() -> i32 {
     round = round + 1;
   }
   printf("b64 200 {}\n", if b64_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // hex round-trip over the same random bytes
+  let mut hex_ok = true;
+  round = 0;
+  while round < 200 {
+    seed = lcg(seed);
+    let n = (seed % 41) as usize;
+    let mut bs = make([]u8, n, 0);
+    let mut i: usize = 0;
+    while i < n {
+      seed = lcg(seed);
+      bs[i] = (seed % 256) as u8;
+      i = i + 1;
+    }
+    match from_hex(to_hex(bs)) {
+      Result.Ok(back) => {
+        if len(back) != n {
+          hex_ok = false;
+        }
+        i = 0;
+        while i < n {
+          if back[i] != bs[i] {
+            hex_ok = false;
+          }
+          i = i + 1;
+        }
+      },
+      Result.Err(_) => {
+        hex_ok = false;
+      },
+    }
+    round = round + 1;
+  }
+  printf("hex 200 {}\n", if hex_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // sha256: the streaming law at random split points
+  let mut sha_ok = true;
+  round = 0;
+  while round < 100 {
+    seed = lcg(seed);
+    let n = (seed % 97) as usize;
+    let mut bs = make([]u8, n, 0);
+    let mut i: usize = 0;
+    while i < n {
+      seed = lcg(seed);
+      bs[i] = (seed % 256) as u8;
+      i = i + 1;
+    }
+    seed = lcg(seed);
+    let split = (seed % ((n + 1) as u64)) as usize;
+    let mut st = sha_new();
+    sha_update(mut st, bs[0..split]);
+    sha_update(mut st, bs[split..]);
+    if to_hex(sha_final(mut st)) != to_hex(sha256(bs)) {
+      sha_ok = false;
+    }
+    round = round + 1;
+  }
+  printf("sha 100 {}\n", if sha_ok {
     "ok"
   } else {
     "BAD"
