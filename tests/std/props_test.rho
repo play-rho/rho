@@ -13,6 +13,7 @@
 // out: b64 200 ok
 // out: hex 200 ok
 // out: sha 100 ok
+// out: map 100 ok
 use std.collections.Vec;
 use std.collections.sort;
 use std.collections.binary_search;
@@ -27,6 +28,7 @@ use std.hash.sha256;
 use std.hash.sha_new;
 use std.hash.sha_update;
 use std.hash.sha_final;
+use std.collections.Map;
 fn lt_i32(a: i32, b: i32) -> bool {
   return a < b;
 }
@@ -351,6 +353,97 @@ fn main() -> i32 {
     round = round + 1;
   }
   printf("sha 100 {}\n", if sha_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // Map over random op sequences: get() reads the last put,
+  // remove() flips to None, len() counts live keys, keys() has
+  // no duplicates — across rehash boundaries
+  let mut map_ok = true;
+  round = 0;
+  while round < 100 {
+    seed = lcg(seed);
+    let mut m = Map[i64, i64] { keys: [], vals: [], state: [], count: 0 };
+    // a shadow model over the small key space 0..23
+    let mut shadow = make([]i64, 24, 0);
+    let mut live = make([]bool, 24, false);
+    let mut ops = 0;
+    while ops < 60 {
+      seed = lcg(seed);
+      let k = (seed % 24) as i64;
+      seed = lcg(seed);
+      let choice = seed % 3;
+      if choice == 0 {
+        seed = lcg(seed);
+        let v = (seed % 1000) as i64;
+        if !live[k] {
+          shadow[k] = v;
+          live[k] = true;
+        } else {
+          shadow[k] = v;
+        }
+        m.put(k, v);
+      } else {
+        if choice == 1 {
+          let before = m.len();
+          let removed = m.remove(k);
+          if removed != live[k] {
+            map_ok = false;
+          }
+          live[k] = false;
+          if m.len() != before - if removed {
+            1
+          } else {
+            0
+          } as i32 {
+            map_ok = false;
+          }
+        } else {
+          match m.get(k) {
+            Option.Some(got) => {
+              if !live[k] {
+                map_ok = false;
+              }
+              if got != shadow[k] {
+                map_ok = false;
+              }
+            },
+            Option.None => {
+              if live[k] {
+                map_ok = false;
+              }
+            },
+          }
+        }
+      }
+      ops = ops + 1;
+    }
+    // keys(): exactly the live set, no duplicates
+    let ks = m.keys();
+    if ks.len() != m.len() {
+      map_ok = false;
+    }
+    let mut seen = make([]bool, 24, false);
+    let mut ki: i32 = 0;
+    while ki < ks.len() {
+      let kv = ks.get(ki).get();
+      if kv < 0 || kv >= 24 {
+        map_ok = false;
+      } else {
+        if seen[kv] {
+          map_ok = false;
+        }
+        if !live[kv] {
+          map_ok = false;
+        }
+        seen[kv] = true;
+      }
+      ki = ki + 1;
+    }
+    round = round + 1;
+  }
+  printf("map 100 {}\n", if map_ok {
     "ok"
   } else {
     "BAD"

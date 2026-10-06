@@ -338,7 +338,9 @@ The prelude holds **exactly the mechanism-required kernel**:
 **The kernel grows only when a mechanism grows** — a language
 mechanism, or (through 0.1.x) a std mechanism (spec §10).
 Everything else — collections, io (read_line lives in std.io, not
-the kernel), json, utf-8 — is a package in `std/`.
+the kernel), json, utf-8 — is a package in `std/`; 0.2.2's
+additions (encoding, hash) followed the same law: hex/base64 and
+FNV/SHA-256 are ordinary rho over existing kernels — no growth.
 
 The 0.2.1 additive growth, argued per that law: `Option.ok_or` /
 `ok_or_else` (W.R9) are ordinary prelude rho over the existing
