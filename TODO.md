@@ -1552,9 +1552,29 @@ and `intrinsics.native` (D6).
       labels and rel32 fixups, patched deterministically, unknown
       labels refuse by name). 8 white-box rows: the table laws, the
       scan (canonical order, expiry reuse, the float class, the
-      spill law), the fixup math. NOT yet wired into the driver —
-      instruction selection and the object formats are the next
-      slices; the differential native leg rides with them.
+      spill law), the fixup math. [slice 3 landed 2026-10-07
+      (e7f734d): the amd64 integer ISel — isel_amd64 lowers
+      Const (mov/movabs), Bin (add/sub/imul/and/or/xor and the
+      rcx-counted shifts), Cmp (FUSED into a following BrIf when
+      its dst feeds nothing else — no setcc; else xor+setcc),
+      and the empty-arg control flow over GLOBAL live intervals
+      through linear_scan on a REDUCED file (rcx/r10/r11 never
+      reach vregs — the shift count and the spill scratchs);
+      spills ride [rbp-8k] behind a 16-aligned sub rsp; params
+      land from the SysV argregs; everything else refuses BY
+      NAME (floats, i32 lanes, calls, loads/stores, block args,
+      >6 params). Pins: battery_native's five isel rows (the
+      add's 21 exact bytes, movabs+sub, the 48-byte fused
+      branch where a materialized cmp would run 52, the refusal
+      family, the 13-live pressure row growing sub rsp) + the
+      zz_native_demo =amd64isel (exit 43, hand-decoded) and
+      =amd64iselbr (exit 7) images; native_smoke.sh execs both
+      under docker amd64 (a DOWN daemon SKIPs leg 2 — the
+      execution proof rides the next docker-up run; leg 1's
+      byte images are already green). STRUCTURE LAW: a module
+      importing package-absolute names (use ir.*) cannot host
+      block cases (the as-root load fails) — its inline rows
+      moved to battery_native.rho; reg_of went pub.]
       [slice 2 landed 2026-10-05: the static ELF64 writer
       (backends/native/elf.rho) — one PT_LOAD carries
       ehdr+phdr+code, entry 0x400078, file offset 120;
