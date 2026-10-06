@@ -12,6 +12,7 @@
 // (surrogate PAIRS are accepted: a high surrogate followed by a
 // low surrogate combines; an unpaired one substitutes U+FFFD).
 use std.collections.Map;
+use std.collections.ByteBuf;
 use std.collections.Vec;
 use std.utf8;
 use std.utf8.Step;
@@ -23,20 +24,20 @@ pub enum Json {
   Arr([]Json),
   Obj(Map[Json, string]),
 }
-fn hex4_str(v: i32) -> string {
+// the encoder writes into a ByteBuf (0.2.2): every append
+// amortizes — the string-concat predecessor copied the whole
+// prefix per element, O(total^2) for arrays and objects
+fn hex4_into(mut b: ByteBuf, v: i32) {
   let digits = "0123456789abcdef";
-  let mut out = "";
   let mut shift = 12;
   while shift >= 0 {
     let d = v >> shift & 15;
-    out = out + digits[d..d + 1];
+    b.push_str(digits[d..d + 1]);
     shift = shift - 4;
   }
-  return out;
 }
-// ---- encoding -------------------------------------------------------------------------
-fn esc(s: string) -> string {
-  let mut out = "\"";
+fn esc_into(mut b: ByteBuf, s: string) {
+  b.push(34);
   let mut at = 0;
   let n = len(s) as i32;
   while at < n {
@@ -44,24 +45,25 @@ fn esc(s: string) -> string {
       Option.Some(st) => {
         let cp = st.cp;
         if cp == 34 {
-          out = out + "\\\"";
+          b.push_str("\\\"");
         } else {
           if cp == 92 {
-            out = out + "\\\\";
+            b.push_str("\\\\");
           } else {
             if cp == 10 {
-              out = out + "\\n";
+              b.push_str("\\n");
             } else {
               if cp == 9 {
-                out = out + "\\t";
+                b.push_str("\\t");
               } else {
                 if cp == 13 {
-                  out = out + "\\r";
+                  b.push_str("\\r");
                 } else {
                   if cp < 32 {
-                    out = out + "\\u" + hex4_str(cp);
+                    b.push_str("\\u");
+                    hex4_into(mut b, cp);
                   } else {
-                    out = out + utf8.cp_to_str(cp);
+                    b.push_str(utf8.cp_to_str(cp));
                   }
                 }
               }
@@ -71,56 +73,64 @@ fn esc(s: string) -> string {
         at = at + st.width;
       },
       Option.None => {
-        out = out + "�";
+        b.push_str("�");
         at = at + 1;
       },
     }
   }
-  return out + "\"";
+  b.push(34);
 }
-pub fn encode(j: Json) -> string {
+fn enc_into(mut b: ByteBuf, j: Json) {
   match j {
     Json.Null => {
-      return "null";
+      b.push_str("null");
     },
-    Json.Bool(b) => {
-      if b {
-        return "true";
+    Json.Bool(bl) => {
+      if bl {
+        b.push_str("true");
+      } else {
+        b.push_str("false");
       }
-      return "false";
     },
     Json.Num(v) => {
-      return format("{}", v);
+      b.push_str(format("{}", v));
     },
-    Json.Str(s) => {
-      return esc(s);
+    Json.Str(sv) => {
+      esc_into(mut b, sv);
     },
     Json.Arr(items) => {
-      let mut out = "[";
+      b.push(91);
       let mut i: usize = 0;
       while i < len(items) {
         if i > 0 {
-          out = out + ",";
+          b.push(44);
         }
-        out = out + encode(items[i]);
+        enc_into(mut b, items[i]);
         i = i + 1;
       }
-      return out + "]";
+      b.push(93);
     },
     Json.Obj(m) => {
-      let mut out = "{";
+      b.push(123);
       let ks = m.keys();
       let mut i = 0;
       while i < ks.len() {
         if i > 0 {
-          out = out + ",";
+          b.push(44);
         }
-        out = out + esc(ks.get(i).get()) + ":" + encode(m.get(ks.get(i).get()).get());
+        esc_into(mut b, ks.get(i).get());
+        b.push(58);
+        enc_into(mut b, m.get(ks.get(i).get()).get());
         i = i + 1;
       }
-      return out + "}";
+      b.push(125);
     },
   }
+}
+pub fn encode(j: Json) -> string {
+  let mut b = ByteBuf.new();
+  enc_into(mut b, j);
+  return b.to_string();
 }
 // ---- decoding -------------------------------------------------------------------------
 pub struct Parser {
