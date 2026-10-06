@@ -2537,6 +2537,67 @@ static void const_width_check_free(void) {
         "  printf(\"{}\\n\", probe(4));\n"
         "  return 0;\n"
         "}\n");
+    // edge frees: an ESCAPED string literal's window rides the
+    // COOKED length (a\nbc = 4 bytes, index 3 = 'c'), and a
+    // width-1 slice literal proves its only index
+    char r1[256], r2[256];
+    snprintf(r1, sizeof r1, "%s/o.rho", dbuf);
+    snprintf(r2, sizeof r2, "%s/p.rho", dbuf);
+    write_file(r1,
+        "fn probe() -> i32 {\n"
+        "  let s = \"a\\nbc\";\n"
+        "  return s[3] as i32;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  return probe();\n"
+        "}\n");
+    write_file(r2,
+        "fn probe() -> i32 {\n"
+        "  let v = [42];\n"
+        "  return v[0];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  return probe();\n"
+        "}\n");
+    const char *frees2[] = { r1, r2 };
+    for (usize i = 0; i < 2; i++) {
+        char out[256];
+        snprintf(out, sizeof out, "%s/g%zu.wasm", dbuf, i);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho build %s -o %s >/dev/null 2>&1",
+                 frees2[i], out);
+        t_eq_i64((i64)sh(cmd), 0);
+        snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s", out);
+        t_eq_i64((i64)sh(cmd), 1);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >/dev/null 2>&1", frees2[i]);
+        t_eq_i64((i64)sh(cmd), (i64)(int[]){99, 42}[i]);
+    }
+    // edge keep: a width-0 make never proves an access (its [0]
+    // keeps the check and genuinely traps)
+    char r3[256];
+    snprintf(r3, sizeof r3, "%s/q.rho", dbuf);
+    write_file(r3,
+        "fn probe() -> i32 {\n"
+        "  let buf = make([]i32, 0, 7);\n"
+        "  return buf[0];\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"{}\\n\", probe());\n"
+        "  return 0;\n"
+        "}\n");
+    {
+        char out[256];
+        snprintf(out, sizeof out, "%s/kq.wasm", dbuf);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho build %s -o %s >/dev/null 2>&1", r3, out);
+        t_eq_i64((i64)sh(cmd), 0);
+        snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s", out);
+        t_eq_i64((i64)sh(cmd), 0);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho run %s >/dev/null 2>&1", r3);
+        t_eq_i64((i64)sh(cmd), 101);
+    }
     const char *keeps[] = { q1, q2, q3, q4, q5, q6, q7 };
     for (usize i = 0; i < 7; i++) {
         char out[256];
@@ -2811,8 +2872,25 @@ static void frame_slot_check_free(void) {
         "  }\n"
         "  return 0;\n"
         "}\n",
+        // a defer mention: the cleanup emission runs while the
+        // block's temps are live, so the defer's read rides them
+        // — a FREE row asserted after this loop
+        "struct P { x: i32, y: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { x: 4, y: 2 };\n"
+        "  defer printf(\"{}\\n\", p.x);\n"
+        "  return p.y;\n"
+        "}\n",
+        // nine fields: past the 8-field cap, keeps the block
+        "struct P { a: i32, b: i32, c: i32, d: i32, e: i32, f: i32,"
+        " g: i32, h: i32, j: i32 }\n"
+        "fn main() -> i32 {\n"
+        "  let p = P { a: 1, b: 1, c: 1, d: 1, e: 1, f: 1, g: 1,"
+        " h: 1, j: 1 };\n"
+        "  return p.a + p.j;\n"
+        "}\n",
     };
-    for (usize i = 0; i < 5; i++) {
+    for (usize i = 0; i < 7; i++) {
         snprintf(src, sizeof src, "%s/ksrc%zu.rho", dbuf, i);
         write_file(src, keeps[i]);
         snprintf(cmd, sizeof cmd,
@@ -2820,12 +2898,24 @@ static void frame_slot_check_free(void) {
                  ">/dev/null 2>&1 && mv %s/main.wasm.wat %s/main.wat",
                  src, dbuf, dbuf, dbuf);
         t_eq_i64((i64)sh(cmd), 0);
-        t_ok(fs_alloc_calls_in_main(dbuf) >= 1,
-             "keep %zu: alloc call vanished (%u)", i,
-             fs_alloc_calls_in_main(dbuf));
+        // the defer row (5) eliminates — asserted after the loop
+        if (i != 5)
+            t_ok(fs_alloc_calls_in_main(dbuf) >= 1,
+                 "keep %zu: alloc call vanished (%u)", i,
+                 fs_alloc_calls_in_main(dbuf));
         snprintf(cmd, sizeof cmd,
                  "./build/rho run %s >/dev/null 2>&1", src);
-        t_eq_i64((i64)sh(cmd), (i64)(int[]){9, 5, 7, 3, 1}[i]);
+        t_eq_i64((i64)sh(cmd), (i64)(int[]){9, 5, 7, 3, 1, 2, 2}[i]);
+    }
+    // the defer row (index 5) eliminates: assert it directly
+    {
+        snprintf(src, sizeof src, "%s/ksrc5.rho", dbuf);
+        snprintf(cmd, sizeof cmd,
+                 "./build/rho build %s -o %s/main.wasm --emit-wat "
+                 ">/dev/null 2>&1 && mv %s/main.wasm.wat %s/main.wat",
+                 src, dbuf, dbuf, dbuf);
+        t_eq_i64((i64)sh(cmd), 0);
+        t_eq_i64((i64)fs_alloc_calls_in_main(dbuf), 0);
     }
 }
 

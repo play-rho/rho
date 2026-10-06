@@ -1174,9 +1174,26 @@ test "W.R5 cut 3: the signed idiom proves through the sign induction" {
     }
     fi = fi + 1;
   }
+  // and the free twin still RUNS right (the elimination is
+  // behavior-preserving: sum([1,2,3]) = 6, exit 0)
+  match io.write_file("/tmp/wr5c3_probe3.rho", free1) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  let r = self_run("/tmp/wr5c3_probe3.rho");
+  if !r.ok {
+    panic("run: " + r.trap);
+  }
+  assert(r.out1 == "6\n");
+  assert(r.results.get(0).get() == 0);
+}
+test "W.R5 cut 3: the signed keep family keeps every check" {
   // the keep family: negative init, a non-+1 step, a nested-
   // loop write, a deferred write, a body shadow, an accumulating
-  // pre-loop write, write-first order
+  // pre-loop write, write-first order (split from the frees row
+  // after the escape pass pushed the block past one budget)
   let keep1 = "fn sum(xs: []i32) -> i32 {\n  let mut i = -1;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let keep2 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let keep3 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    while t < 3 {\n      i += 1;\n    }\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
@@ -1211,20 +1228,6 @@ test "W.R5 cut 3: the signed idiom proves through the sign induction" {
     }
     ki = ki + 1;
   }
-  // and the free twin still RUNS right (the elimination is
-  // behavior-preserving: sum([1,2,3]) = 6, exit 0)
-  match io.write_file("/tmp/wr5c3_probe3.rho", free1) {
-    Result.Err(e) => {
-      panic("write3: " + e);
-    },
-    Result.Ok(_w3) => {},
-  }
-  let r = self_run("/tmp/wr5c3_probe3.rho");
-  if !r.ok {
-    panic("run: " + r.trap);
-  }
-  assert(r.out1 == "6\n");
-  assert(r.results.get(0).get() == 0);
 }
 test "W.R5 cut 4: a snapshot let n = len(s) proves like the call form" {
   // `let n = len(s); ... while i < n { s[i] }` — the snapshot
@@ -1969,10 +1972,15 @@ test "W.R3 cut 2: the forwarding keep family keeps every block" {
   let keep1 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1, y: 2 };\n  let mut i = 0;\n  while i < 3 {\n    p.x += 1;\n    i += 1;\n  }\n  return p.x;\n}\n";
   let keep2 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1, y: 2 };\n  let c = 1;\n  if c > 0 {\n    p.x = 10;\n  } else {\n    p.x = 20;\n  }\n  return p.x;\n}\n";
   let keep3 = "struct P { x: i32, y: i32 }\nfn get(p: P) -> i32 { return p.x; }\nfn main() -> i32 {\n  let p = P { x: 9, y: 2 };\n  let c = 1;\n  if c > 0 {\n    return get(p);\n  }\n  return 0;\n}\n";
+  // the aggregate REASSIGNED inside the loop, read after the
+  // join: the may-set at the read mixes the pre-loop zero store
+  // with the in-loop fresh store — no single same-block source
+  let keep4 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 0, y: 0 };\n  let mut i = 0;\n  while i < 3 {\n    p = P { x: i, y: 2 };\n    i += 1;\n  }\n  return p.x;\n}\n";
   let mut keeps = Vec[string] { buf: [], n: 0 };
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);
+  keeps.push(keep4);
   let mut ki = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/wr3c2_probe3.rho", keeps.get(ki).get()) {
