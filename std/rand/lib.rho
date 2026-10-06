@@ -3,10 +3,12 @@
 //
 // Determinism law: the same seed yields the same value sequence
 // on every compiler and platform — the state transition and the
-// output extraction below are the whole law. There is NO ambient
-// entropy here: `seed_from_os` does not exist in this package
-// (it would be the one determinism-breaking entrance and rides
-// the std.wasi random_get anchor, R10's wave).
+// output extraction below are the whole law. The ONE entrance to
+// ambient entropy is `seed_from_os` (W.R13's deferred tail over
+// R10's random_get anchor): explicit opt-in, never used by the
+// gate, never implicit. Under `rho run` the interpreter's shim
+// answers a pinned pattern (0xA5 ^ i), so even it reproduces
+// interpreted; under an external runtime it is real entropy.
 //
 // Distributions over the raw stream are pinned too: `below(n)`
 // is the raw word modulo n (the bias at 2^64-scale is specified
@@ -16,6 +18,27 @@
 // uniform in [0,1)).
 pub struct Rng {
   state: u64,
+}
+// the random_get anchor: a REAL host import (R10's two-segment
+// extern), private to this package
+extern "wasi_snapshot_preview1" "random_get" : fn(i32, i32) -> i32;
+// the explicit entropy entrance: 8 anchor bytes as the seed.
+// Determinism-breaking BY DESIGN — the caller opted in; the gate
+// never rides it unpinned (interpreted shims make even this
+// reproducible under `rho run`)
+pub fn seed_from_os() -> Rng {
+  let b = make([]u8, 8, 0);
+  let rc = random_get(slice_ptr(b), 8);
+  if rc != 0 {
+    panic("rand: random_get failed");
+  }
+  let mut s: u64 = 0;
+  let mut i = 0;
+  while i < 8 {
+    s = s | b[i] as u64 << (i * 8) as u64;
+    i += 1;
+  }
+  return new(s);
 }
 // the canonical seeding: the state IS the seed; the first output
 // already mixes (SplitMix64's golden-ratio increment)

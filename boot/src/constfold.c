@@ -116,14 +116,20 @@ static u64 wrap_int(u64 v, const Ty *t) {
 // width tie prefers an operand's own type — the ambient ctx of a
 // comptime-if condition is NULL/i32). NULL when nothing is
 // annotated: the callers' cv_* helpers read that as the i32
-// literal default, which is the L4 law for bare literals.
+// literal default, which is the L4 law for bare literals. A
+// non-integer ambient (Bool — the comptime_bool entry, or a
+// bool-annotated const decl) passes through untouched: the cv_*
+// switches treat it as the 64-bit no-wrap default, which is the
+// pre-existing reading and the correct one for `const P: bool =
+// NEG == -1;` (wrapping -1 at an i32 default zero-extends it
+// into a positive reading and the compare flips).
 static const Ty *fold_eff_ty(const Ty *ctx, const Ty *a, const Ty *b) {
     const Ty *cands[3] = { a, b, ctx };
     const Ty *best = NULL;
     u32 bw = 0;
     for (usize i = 0; i < 3; i++) {
         const Ty *t = cands[i];
-        if (!t || !ty_is_int((Ty *)t)) continue;
+        if (!t) continue;
         u32 w = cv_bits(t);
         if (w > bw) { best = t; bw = w; }
     }
@@ -133,6 +139,12 @@ static const Ty *fold_eff_ty(const Ty *ctx, const Ty *a, const Ty *b) {
 // ---- the fold -----------------------------------------------------------------------------
 
 static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
+    // the literal cases below write only their own fields — vt
+    // must read as NULL for them, never as the caller's stale
+    // stack (a leftover Ty* once rode l.vt into fold_eff_ty and
+    // (-51) >= 24 folded true through cv_sext's no-truncation
+    // default — fuzz seed 153's trap, resurrected)
+    memset(out, 0, sizeof *out);
     switch (e->kind) {
     case ND_INT:
         out->kind = CV_INT;
@@ -169,8 +181,9 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
         case UN_NEG:
             if (v.kind == CV_INT) {
                 out->kind = CV_INT;
-                out->vt = fold_eff_ty(ty_ctx, v.vt, NULL);
-                out->i = wrap_int(0 - v.i, out->vt);   // two's complement wrap
+                { const Ty *ne = fold_eff_ty(ty_ctx, v.vt, NULL);
+                  out->i = wrap_int(0 - v.i, ne);   // two's complement wrap
+                  out->vt = ne && ty_is_int((Ty *)ne) ? ne : NULL; }
                 return true;
             }
             if (v.kind == CV_FLOAT) {
@@ -189,8 +202,9 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
         case UN_BITNOT:
             if (v.kind == CV_INT) {
                 out->kind = CV_INT;
-                out->vt = fold_eff_ty(ty_ctx, v.vt, NULL);
-                out->i = wrap_int(~v.i, out->vt);
+                { const Ty *ne = fold_eff_ty(ty_ctx, v.vt, NULL);
+                  out->i = wrap_int(~v.i, ne);
+                  out->vt = ne && ty_is_int((Ty *)ne) ? ne : NULL; }
                 return true;
             }
             return false;
@@ -348,7 +362,9 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
             return false;
         }
         out->kind = CV_INT;
-        out->vt = eff;   // arithmetic rides the effective width up
+        // arithmetic rides the effective width up (vt stays an
+        // integer type: a Bool ambient means no-wrap, not a type)
+        out->vt = eff && ty_is_int((Ty *)eff) ? eff : NULL;
         return true;
     }
     case ND_AS: {

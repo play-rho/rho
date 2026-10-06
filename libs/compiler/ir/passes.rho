@@ -302,9 +302,16 @@ fn try_fold(op: IrOp, dst_ty: IrTy) -> Result[Option[Val], string] {
         _ => {},
       }
       // signed kinds compare the sign-extended lanes; unsigned
-      // kinds compare the zero-extended lanes as u64
-      let sx = wrap_bits(x, dst_ty);
-      let sy = wrap_bits(y, dst_ty);
+      // kinds compare the zero-extended lanes as u64. The
+      // immediates ARE the extension-correct readings by
+      // invariant (literals/consts arrive extended; Bin folds
+      // wrap at their own OPERAND type) — wrapping at this
+      // instruction's dst_ty is wrong for Cmp, whose dst is the
+      // RESULT type (Bool): wrap_bits(-1, Bool) zero-extends the
+      // i64 into a positive i32 reading and GtS flipped (defect
+      // 89: `const NEG: i64 = -1; if NEG > 0` took the then-arm)
+      let sx = x;
+      let sy = y;
       match k {
         CmpKind.LtS => {
           return Result.Ok(Option.Some(bval(sx < sy)));
@@ -1012,7 +1019,6 @@ pub fn concat_flat(f: IrFunc) -> IrFunc {
   }
   return nf;
 }
-
 // ---- W.R3 cut 1: escape analysis (scalar replacement) --------------------------
 //
 // A never-escaping SCALAR aggregate lives in registers instead of
@@ -1185,7 +1191,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match base {
               Val.Reg(br) => {
                 if esc_in_set(br, r, cand_of, alias_cand) {
-                  if !esc_lane_ok(coffs.get(ci).get(), ctys.get(ci).get(), off, t) || (t == IrTy.F32 && !esc_has_store(coffs.get(ci).get(), off)) {
+                  if !esc_lane_ok(coffs.get(ci).get(), ctys.get(ci).get(), off, t) || t == IrTy.F32 && !esc_has_store(coffs.get(ci).get(), off) {
                     bad.set(ci, true);
                   } else {
                     ldsts.get(ci).get().push(ins.dst);
@@ -1479,7 +1485,6 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       bi = bi + 1;
     }
   }
-
   // the per-load decision: singleton (or all-equal) sets
   // substitute; anything else rejects the candidate
   let mut sub = Vec[Option[Val]] { buf: make([]Option[Val], nr, Option.None), n: nr };

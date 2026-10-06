@@ -1,13 +1,22 @@
 // std.time — pure-integer calendar math (W.R12, production-plan
-// §7). The clock ANCHOR (clock_time_get) rides the FFI wave
-// (R10); everything here is deterministic arithmetic: no libc,
-// no ambient timezone, no host clock. Civil-from-days follows
-// Hinnant's algorithm (days from 1970-01-01, proleptic Gregorian,
-// year 0 = 1 BCE); every conversion is exact over i64 seconds
-// (roughly ±292 billion years — out of range only at the edges,
-// where the defined panic of arithmetic applies).
+// §7). The clock ANCHOR (clock_time_get, W.R12's deferred tail):
+// a REAL host import (R10's two-segment extern) — under `rho run`
+// the interpreter's deterministic shim answers (timestamp=1,
+// resolution=1); under an external runtime it is the real clock,
+// so an anchor reading is NEVER pinned cross-runtime: goldens run
+// interpreted (both compilers' shims agree) or pin through the
+// FAKE-CLOCK IDIOM — a root `const fake_clock_nanos: i64 = -1;`
+// plus a comptime-if around now(), driven by `--set
+// fake_clock_nanos=<v>` (the `// set:` header form rides file
+// tests). Everything else here is deterministic arithmetic: no
+// libc, no ambient timezone, no host clock. Civil-from-days
+// follows Hinnant's algorithm (days from 1970-01-01, proleptic
+// Gregorian, year 0 = 1 BCE); every conversion is exact over i64
+// seconds (roughly ±292 billion years — out of range only at the
+// edges, where the defined panic of arithmetic applies).
 // i64 literal discipline: bare literals are i32 (L4 — the unification
 // is 0.3.0 register work), so the calendar's constants ride typed consts
+extern "wasi_snapshot_preview1" "clock_time_get" : fn(i32, i64, i32) -> i32;
 const D86400: i64 = 86400;
 const D3600: i64 = 3600;
 const D60: i64 = 60;
@@ -52,6 +61,34 @@ pub fn from_unix(secs: i64, nanos: i64) -> Time {
 }
 pub fn from_unix_millis(ms: i64) -> Time {
   return Time { nanos: ms * D1000 * D1000 };
+}
+// the fake-clock idiom's constructor: whole nanoseconds since the
+// epoch (the comptime-if's live branch under --set)
+pub fn from_unix_nanos(n: i64) -> Time {
+  return Time { nanos: n };
+}
+// little-endian u64 at b[off..off+8] — the wasi clock writes its
+// 16-byte result as seconds then nanoseconds, both LE u64
+fn le_u64(b: []u8, off: i32) -> u64 {
+  let mut v: u64 = 0;
+  let mut i = 0;
+  while i < 8 {
+    let j = i + off;
+    v = v | b[j] as u64 << (i * 8) as u64;
+    i += 1;
+  }
+  return v;
+}
+// the wall clock (realtime, nanosecond precision request), read
+// through the anchor — the ONE entrance to host time in std.time.
+// The deterministic floor never calls it unpinned (see the header)
+pub fn now() -> Time {
+  let ts = make([]u8, 16, 0);
+  let rc = clock_time_get(0, 1, slice_ptr(ts));
+  if rc != 0 {
+    panic("time: clock_time_get failed");
+  }
+  return from_unix(le_u64(ts, 0) as i64, le_u64(ts, 8) as i64);
 }
 pub fn unix_secs(t: Time) -> i64 {
   return t.nanos / DBILLION;

@@ -14,10 +14,14 @@
 // out: chain-49
 // out: multi-12
 // out: setneg-yes
+// out: negval-8
+// out: booleq-true
 const BIG: i64 = 1730000000000000000;
 const M: u64 = 18446744073709551615;
 const NEG: i64 = -1730000000000000000;
+const NEG1: i64 = -1;
 const MODE: i32 = 1;
+const BOOLEQ: bool = NEG1 == -1;
 struct Pair {
   x: i32,
   y: i32,
@@ -84,5 +88,20 @@ fn main() -> i32 {
   } else {
     printf("setneg-no\n");
   }
+  // i) a NEGATIVE const condition picks the else arm through the
+  // value path too (defect 89: the self IR fold once wrapped the
+  // operands at the cmp's RESULT type — Bool — and -1 read
+  // positive, flipping the branch on BOTH the statement and
+  // value forms)
+  let nv = if NEG1 > 0 {
+    7
+  } else {
+    8
+  };
+  printf("negval-{}\n", nv);
+  // j) the equality twin as a bool-annotated const decl (the
+  // boot regression shape: -1 once wrapped to a positive i32
+  // reading under the Bool ambient)
+  printf("booleq-{}\n", BOOLEQ);
   return 0;
 }

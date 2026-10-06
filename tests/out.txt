@@ -164,7 +164,9 @@ ok   file:tests/self/runner/file_ok_test.rho
 ok   file:tests/std/collections_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
+ok   file:tests/std/rand_os_test.rho
 ok   file:tests/std/rand_test.rho
+ok   file:tests/std/time_now_test.rho
 ok   file:tests/std/time_test.rho
 ok   file:tests/std/utf8_test.rho
 ok   file:tests/std/vec_growth_struct_test.rho
@@ -174,4 +176,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-176/176 passed
+178/178 passed

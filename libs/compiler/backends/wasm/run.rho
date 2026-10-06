@@ -353,6 +353,31 @@ fn m32(v: u64) -> u64 {
   return v & 4294967295;
 }
 // ---- wasi hosts -----------------------------------------------------------------------
+// the W.R12/R13 anchors, matching boot's interpreter shims byte
+// for byte (the deterministic answers are the CONTRACT — the
+// interpreted legs of the floor pin against them on both
+// compilers): clock_time_get writes timestamp=1, resolution=1;
+// random_get fills the pinned pattern 0xA5 ^ (i & 0xFF)
+fn host_clock_time_get(mut x: Exe, a0: u64, a1: u64, a2: u64) -> u64 {
+  let out = a2;
+  if out + 16 <= mem_size(x) as u64 {
+    wr_u32(mut x.mem, out, 1);
+    wr_u32(mut x.mem, out + 4, 0);
+    wr_u32(mut x.mem, out + 8, 1);
+    wr_u32(mut x.mem, out + 12, 0);
+  }
+  return 0;
+}
+fn host_random_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
+  let buf = a0;
+  let ln = a1;
+  let mut i: u64 = 0;
+  while i < ln && buf + i < mem_size(x) as u64 {
+    x.mem[(buf + i) as i32] = (165 ^ (i & 255) as u8) as u8;
+    i = i + 1;
+  }
+  return 0;
+}
 // fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno; fds 1/2
 // append into the capture buffers
 fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
@@ -421,6 +446,12 @@ fn call_import(mut x: Exe, imp_idx: i32, args: []u64) -> Result[u64, string] {
     x.exited = true;
     x.exit_code = (args[0] as u32) as i32;
     return Result.Ok(0);
+  }
+  if im.field == "clock_time_get" {
+    return Result.Ok(host_clock_time_get(mut x, args[0], args[1], args[2]));
+  }
+  if im.field == "random_get" {
+    return Result.Ok(host_random_get(mut x, args[0], args[1]));
   }
   return Result.Err("unknown host import");
 }

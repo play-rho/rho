@@ -1,0 +1,15 @@
+// spec: spec §8.x (W.R13's deferred tail) — seed_from_os is the
+// ONE explicit entropy entrance: 8 random_get bytes as the seed.
+// Under both compilers' interpreters the shim answers the pinned
+// pattern (0xA5 ^ i), so the derived stream is byte-identical
+// across compilers (M11); under an external runtime it is real
+// entropy — the value is never pinned cross-runtime, only the
+// interpreted contract.
+// exit: 0
+// out: word=6048174869441530415
+use std.rand;
+fn main() -> i32 {
+  let r = rand.seed_from_os();
+  printf("word={}\n", rand.next_u64(r));
+  return 0;
+}
