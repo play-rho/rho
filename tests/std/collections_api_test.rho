@@ -1,0 +1,120 @@
+// spec: spec §9 (0.2.2 slice A) — the receiver API family:
+// pop/insert/remove_at/first/last/clear on Vec (the shift laws
+// and the empty-tail contracts) and reserve on Map (the
+// load-factor growth); every method is additive — the literal
+// construction surface is unchanged
+// exit: 0
+// out: pop 3 2 1 none
+// out: ins 9 5 1 2 3
+// out: ins-oob-ok
+// out: rm 5 3 none
+// out: ends none 1 3 none clr 0 none
+// out: map-cap-ok 41
+use std.collections.Vec;
+use std.collections.Map;
+fn main() -> i32 {
+  let mut v = Vec[i32] { buf: [1, 2, 3], n: 3 };
+  match v.pop() {
+    Option.Some(a) => {
+      printf("pop {} ", a);
+    },
+    Option.None => {
+      printf("pop none ");
+    },
+  }
+  match v.pop() {
+    Option.Some(b) => {
+      printf("{} ", b);
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  match v.pop() {
+    Option.Some(c) => {
+      printf("{} ", c);
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  match v.pop() {
+    Option.Some(_) => {
+      printf("some\n");
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  let mut w = Vec[i32] { buf: [5, 1, 2], n: 3 };
+  if w.insert(0, 9) && w.insert(4, 3) {
+    printf("ins {} {} {} {} {}\n", w.get(0).get_or(0), w.get(1).get_or(0), w.get(2).get_or(0), w.get(3).get_or(0), w.get(4).get_or(0));
+  }
+  if !w.insert(-1, 0) && !w.insert(99, 0) {
+    printf("ins-oob-ok\n");
+  }
+  match w.remove_at(1) {
+    Option.Some(x) => {
+      printf("rm {} ", x);
+    },
+    Option.None => {
+      printf("rm none ");
+    },
+  }
+  match w.remove_at(3) {
+    Option.Some(y) => {
+      printf("{} ", y);
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  match w.remove_at(-3) {
+    Option.Some(_) => {
+      printf("some\n");
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  let mut e = Vec[i32] { buf: [], n: 0 };
+  match e.first() {
+    Option.Some(_) => {
+      printf("ends some ");
+    },
+    Option.None => {
+      printf("ends none ");
+    },
+  }
+  let f2 = Vec[i32] { buf: [1, 2, 3], n: 3 };
+  printf("{} {} ", f2.first().get_or(0), f2.last().get_or(0));
+  match e.last() {
+    Option.Some(_) => {
+      printf("some ");
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  let mut g = Vec[string] { buf: ["a"], n: 1 };
+  g.clear();
+  printf("clr {} ", g.len());
+  match g.first() {
+    Option.Some(_) => {
+      printf("some\n");
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  let mut m = Map[string, i32] { keys: [], vals: [], state: [], count: 0 };
+  m.reserve(41);
+  printf("map-cap-ok ");
+  let mut i = 0;
+  while i < 41 {
+    m.put(i, "x");
+    i = i + 1;
+  }
+  printf("{}\n", m.len());
+  return 0;
+}
