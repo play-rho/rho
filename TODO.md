@@ -1573,13 +1573,23 @@ first). The additive law (plan §0) governs everything.
       (W.R10); type-system.md §12 `?` same-channel + ok_or law
       (W.R9); freeze-audit rows per landing (ok_or, eprintf,
       formatting.md); spec/formatting.md itself (8d61cd7).
-- [ ] **W.SPEC** The remaining plan-§12 law text: spec.md §10 the
+- [x] **W.SPEC** The remaining plan-§12 law text: spec.md §10 the
       0.2.x additive clause (three promises + landing rule);
       spec.md §8 the environmental-nondeterminism law (the
       `--set`/`seed_from_os` entrances); spec.md §9 the kernel-
       growth arguments for ok_or, the intrinsics split, the
       clock/random anchors; spec.md §7 exported-symbols-never-
       minified. Each lands with the wave that needs it, not before.
+      [landed 2026-10-07, session 12: all four sections written
+      AFTER the W.R12/R13 anchor tails closed, so the law text
+      describes the shipped surface — §7's never-minified exports
+      + the ABI artifact list; §8's system-toolchain clause + the
+      new §8.x (the two entrances, the fake-clock idiom, the
+      interpreted-shim contract); §9's argued 0.2.1 growth
+      (ok_or = no growth, the raw-memory four, the two anchors);
+      §10's additive-era clause (the three promises + the landing
+      rule). Two §11 map rows added (fold width + §8.x), no empty
+      rows — conformance.py green]
 
 ### W.1 — the 0.2.1 release scope (plan §2.1)
 

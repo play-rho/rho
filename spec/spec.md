@@ -249,7 +249,12 @@ weak back-edge pattern never meets these panics.
 - Symbol policy: lib artifacts keep public names and minify
   internals; cli/app artifacts minify everything but `main`/
   `_start`; diagnostics never reference mangled names; `-g` keeps
-  full names.
+  full names. **Exported symbols are never minified (0.2.1)**: a
+  two-segment `extern` import's module/name pair and an
+  `--export`ed definition keep their exact bytes in every
+  artifact shape — they are the ABI surface a host links against.
+  The ABI artifact list: the module/name pairs a module imports,
+  the names `--export` marks, and `_start`.
 
 ## 8. Determinism
 
@@ -273,6 +278,35 @@ weak back-edge pattern never meets these panics.
   frame-sits either.
 - Library containers have a deterministic, documented iteration
   order (std.collections).
+- **Product bytes are pinned; the system toolchain is a declared
+  external input** — the native-canary form, reserved for when
+  native emission lands (Phase N): a native artifact's bytes are
+  pinned against the declared toolchain versions, never against
+  whatever happens to be installed.
+
+### 8.x Environmental nondeterminism (0.2.1 — W.R12/R13)
+
+The only entrances to environmental nondeterminism are:
+
+- **`--set` build parameters** (§6) — pinnable, usable in goldens
+  (the `// set:` file-test header form).
+- **`std.rand.seed_from_os()`** — the one explicit entropy
+  entrance: opt-in by name, never implicit, never used by an
+  unpinned gate row.
+
+Libraries must not implicitly read host time, entropy, timezone,
+or a random source; calendar conversion is pure integer math
+(`std.time`, no libc). `std.time.now()` reads the clock anchor
+(`clock_time_get`) and is pinned exactly two ways: through the
+**fake-clock idiom** — a root `const fake_clock_nanos: i64 = -1;`
+plus a comptime-if around `now()`, driven by `--set` (the anchor
+call prunes under the set, so the golden holds on every runtime) —
+or through the **interpreted contract**: `rho run`'s deterministic
+host shims answer `clock_time_get` with timestamp=1 /
+resolution=1 and `random_get` with the pinned pattern
+`0xA5 ^ (i & 0xFF)`, identically on both compilers — the answers
+are the contract, byte-identical release over release. A wall
+reading under an external runtime is never pinned cross-runtime.
 
 ## 9. Kernel boundary
 
@@ -306,6 +340,16 @@ mechanism, or (through 0.1.x) a std mechanism (spec §10).
 Everything else — collections, io (read_line lives in std.io, not
 the kernel), json, utf-8 — is a package in `std/`.
 
+The 0.2.1 additive growth, argued per that law: `Option.ok_or` /
+`ok_or_else` (W.R9) are ordinary prelude rho over the existing
+Result machinery — no kernel growth; the raw-memory mechanism
+(W.R11) grew `k.memcpy`/`k.memmove`/`k.memset`/`k.realloc` as
+audited byte loops serving `intrinsics.core`; the clock/random
+anchors (W.R10/R12/R13) grew the syscall tails `clock_time_get`
+and `random_get` — mechanism-required by `std.time`/`std.rand`,
+each byte-pinned by the interpreted host shims (§8.x). The ABI
+runtime surface is 0.2.3 registered work, not yet growth.
+
 ## 10. Version policy
 
 **0.1.0 — the boot-era language, frozen.** Tagged when boot's gate
@@ -332,6 +376,38 @@ compiler**, and only after it can compile itself; the differential
 floor keeps boot and the self-hosted compiler in agreement on every
 0.1.0 program. Words reserved but unused in 0.1.0 (`dyn`) mark
 planned future surface.
+
+**0.2.x — the additive era** (production-plan §0, the law of the
+0.2.1+ line). The surface may only grow additively:
+
+- New syntax must consist of token sequences that are impossible
+  today — a new word is either already reserved (`for`) or a
+  contextual keyword (`unsafe`, `ptr`, `never`, `intrinsics`),
+  never a new hard reservation.
+- Programs refused today may start compiling; programs that
+  compile today keep their exact meaning (types, evaluation,
+  emission semantics, diagnostic strictness).
+- New CLI/std/kernel surface is additive; optimizations may move
+  product bytes but never behavior (stdout + exit).
+
+**The three compatibility promises.** (1) Permanent, all
+versions: zero UB on the safe subset, byte-level determinism
+(§8), the kernel boundary law (§9), and the completeness of the
+panic catalog (§3) — no release may relax these. (2) The 0.2.0
+floor: any program that compiles under 0.2.0 and produces output
+X still compiles and still produces X under every 0.2.x — held by
+the corpus, the pinned canaries, and the self-host ring, release
+over release. (3) Diagnostics are exempt: free to change and to
+improve.
+
+**The landing rule.** Additive surface lands on **both**
+compilers — the differential floor (boot vs self, identical
+stdout + exit) is the only surviving oracle, and std must stay
+compilable by boot to enter the floor; the three parity legs
+(`--dump-tokens` / `--dump-ast` / `--dump-types`) require
+identical trees. Semantic change beyond the 0.2.0 surface lands
+on the self-hosted compiler only, with the 0.2.0 floor kept
+green.
 
 ## 11. Conformance map — every rule → the suite that holds it
 
@@ -370,8 +446,10 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | §4 wrap/MIN/shift-mask/IEEE | corpus + lang/arith |
 | §5 strings byte semantics + printable law | strops |
 | §6 --set face + folding/pruning | params |
+| §6 folds ride the operands' width; the value-if emits its live branch | params/comptime_width |
 | §7 wasm32-wasi only; in-process run | gate |
 | §8 determinism + placement unobservable | gate (canary) |
+| §8.x environmental nondeterminism: anchors, fake-clock idiom, seed_from_os | std/time_now, std/rand_os |
 | FM-§3 fmt layout: braces always break, no width budget | gate (fmt fixpoint + leg 2e), boot fmttest, self battery |
 | §2 advisories: string '+=', prelude-variant binding names | lang/lints (both runners, stdout/exit unchanged) |
 | §9 kernel exact set | kernel audit test |
