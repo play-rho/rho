@@ -1226,6 +1226,85 @@ test "W.R5 cut 3: the signed idiom proves through the sign induction" {
   assert(r.out1 == "6\n");
   assert(r.results.get(0).get() == 0);
 }
+test "W.R5 cut 4: a snapshot let n = len(s) proves like the call form" {
+  // `let n = len(s); ... while i < n { s[i] }` — the snapshot
+  // proves exactly what the call form proves when it is an
+  // immutable len call and nothing between the snapshot and the
+  // while rebinds the measured binding; inside the body the
+  // order rule applies (and a shadow of n poisons from there
+  // on). Every other shape keeps its check.
+  let free1 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let free2 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let mut t = 0;\n  let mut i: usize = 0;\n  while i < n {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let mut frees = Vec[string] { buf: [], n: 0 };
+  frees.push(free1);
+  frees.push(free2);
+  let mut fi = 0;
+  while fi < frees.len() {
+    match io.write_file("/tmp/wr5c4_probe.rho", frees.get(fi).get()) {
+      Result.Err(e) => {
+        panic("write: " + e);
+      },
+      Result.Ok(_w) => {},
+    }
+    match driver.build_full("/tmp/wr5c4_probe.rho", false) {
+      Result.Err(e) => {
+        panic("build: " + e);
+      },
+      Result.Ok(b) => {
+        let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+        assert(!str_contains(s, "index out of bounds"));
+      },
+    }
+    fi = fi + 1;
+  }
+  // the keep family: mut snapshot, non-len init, base shadow
+  // between, base reassign, body shadow of n, write-first order
+  let keep1 = "fn sum(xs: []i32) -> i32 {\n  let mut n = len(xs);\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep2 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs) + 0;\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep3 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let xs = [9, 9];\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep4 = "fn sum(v: []i32, w: []i32) -> i32 {\n  let mut s = v;\n  let n = len(s);\n  s = w;\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    t += s[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let a = [1, 2, 3];\n  let b = [7];\n  printf(\"{}\\n\", sum(a, b));\n  return 0;\n}\n";
+  let keep5 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    let n = 9;\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep6 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    i += 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let mut keeps = Vec[string] { buf: [], n: 0 };
+  keeps.push(keep1);
+  keeps.push(keep2);
+  keeps.push(keep3);
+  keeps.push(keep4);
+  keeps.push(keep5);
+  keeps.push(keep6);
+  let mut ki = 0;
+  while ki < keeps.len() {
+    match io.write_file("/tmp/wr5c4_probe2.rho", keeps.get(ki).get()) {
+      Result.Err(e) => {
+        panic("write2: " + e);
+      },
+      Result.Ok(_w2) => {},
+    }
+    match driver.build_full("/tmp/wr5c4_probe2.rho", false) {
+      Result.Err(e) => {
+        panic("build2: " + e);
+      },
+      Result.Ok(b2) => {
+        let s2 = str_from_bytes(b2.bytes, len(b2.bytes) as i32);
+        assert(str_contains(s2, "index out of bounds"));
+      },
+    }
+    ki = ki + 1;
+  }
+  // and the free twin still RUNS right (sum([1,2,3]) = 6)
+  match io.write_file("/tmp/wr5c4_probe3.rho", free1) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  let r = self_run("/tmp/wr5c4_probe3.rho");
+  if !r.ok {
+    panic("run: " + r.trap);
+  }
+  assert(r.out1 == "6\n");
+  assert(r.results.get(0).get() == 0);
+}
 test "fmt: float literals print the exact runtime text" {
   assert(fmt.float_text(1.0) == "1.0");
   assert(fmt.float_text(0.5) == "0.5");

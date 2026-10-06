@@ -1537,6 +1537,9 @@ typedef struct {
     Sym base;       // the slice/string binding len() measured
     bool signed_form;   // W.R5 cut 3: `i < len(s) as <signed>` —
                         // the sign proof rides the block pass
+    Sym snap;       // W.R5 cut 4: `while i < n` with n the
+                    // snapshot `let n = len(s)` — the mark walk
+                    // poisons its shadows too (id 0 = none)
 } GuardPair;
 
 // `i < len(s)`: len must be THE builtin over a buffer binding
@@ -1580,7 +1583,37 @@ static bool guard_pair_of(Node *cond, GuardPair *out) {
     out->ivar = li->u.path.segs[0];
     out->base = arg->u.path.segs[0];
     out->signed_form = signed_form;
+    out->snap.id = 0;
     return true;
+}
+
+// the len side shared with the snapshot form: THE builtin over a
+// single-segment buffer binding
+static bool len_call_base(Node *le, Sym *base_out) {
+    if (le->kind != ND_CALL || le->u.call.callee->kind != ND_PATH
+        || ALEN(le->u.call.callee->u.path.segs) != 1
+        || !sym_eq(le->u.call.callee->u.path.segs[0], intern("len"))
+        || ALEN(le->u.call.args) != 1)
+        return false;
+    Node *arg = le->u.call.args[0];
+    if (arg->kind != ND_PATH || ALEN(arg->u.path.segs) != 1)
+        return false;
+    Sem *ls = sem_of(le);
+    if (!ls || !ls->builtin_len) return false;
+    Sem *as = sem_of(arg);
+    Ty *at = as ? as->ty : NULL;
+    if (!at || (at->kind != TY_SLICE && at->kind != TY_STRING))
+        return false;
+    *base_out = arg->u.path.segs[0];
+    return true;
+}
+
+// does the pair track this name for poisoning? (the snapshot
+// binding rides along with the base — a shadow of it inside the
+// body stops the name from naming the snapshot)
+static bool wr5_pair_poisons(const GuardPair *p, Sym n) {
+    return sym_eq(n, p->ivar) || sym_eq(n, p->base)
+           || (p->snap.id && sym_eq(n, p->snap));
 }
 
 static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
@@ -1602,8 +1635,7 @@ static void mark_guarded_expr(Node *e, const GuardPair *pairs,
                     continue;
                 bool bad = false;
                 for (usize w = 0; w < ALEN(*written); w++)
-                    if (sym_eq((*written)[w], pairs[p].ivar)
-                        || sym_eq((*written)[w], pairs[p].base)) {
+                    if (wr5_pair_poisons(&pairs[p], (*written)[w])) {
                         bad = true;
                         break;
                     }
@@ -1703,8 +1735,7 @@ static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
                 // a shadowing let stops the name from naming the
                 // guarded binding — poison from here on
                 for (usize p = 0; p < np; p++)
-                    if (sym_eq(st->u.let_.name, pairs[p].ivar)
-                        || sym_eq(st->u.let_.name, pairs[p].base)) {
+                    if (wr5_pair_poisons(&pairs[p], st->u.let_.name)) {
                         APUSH(*written, st->u.let_.name);
                         break;
                     }
@@ -1717,8 +1748,8 @@ static void mark_guarded_stmts(Node *b, const GuardPair *pairs,
                 if (lhs && lhs->kind == ND_PATH
                     && ALEN(lhs->u.path.segs) == 1)
                     for (usize p = 0; p < np; p++)
-                        if (sym_eq(lhs->u.path.segs[0], pairs[p].ivar)
-                            || sym_eq(lhs->u.path.segs[0], pairs[p].base)) {
+                        if (wr5_pair_poisons(&pairs[p],
+                                             lhs->u.path.segs[0])) {
                             APUSH(*written, lhs->u.path.segs[0]);
                             break;
                         }
@@ -1949,9 +1980,134 @@ static void sign_scan_stmt(Node *st, Sym ivar, int mode,
     }
 }
 
+// `while i < n` with both single-segment paths: a snapshot pair
+// candidate — the caller resolves n to its let (the init must be
+// the builtin len over the base binding). n's usize (len's
+// return) forces i to usize by the same-type law — non-negative
+// by TYPE, so no sign induction rides this form.
+static bool snapshot_pair_of(Node *cond, GuardPair *out) {
+    if (cond->kind != ND_BINARY || cond->u.binary.op != OP_LT)
+        return false;
+    Node *li = cond->u.binary.l, *le = cond->u.binary.r;
+    if (li->kind != ND_PATH || ALEN(li->u.path.segs) != 1)
+        return false;
+    if (le->kind != ND_PATH || ALEN(le->u.path.segs) != 1)
+        return false;
+    Sem *ns = sem_of(le);
+    if (!ns || !ns->ty || ns->ty->kind != TY_USIZE) return false;
+    out->ivar = li->u.path.segs[0];
+    out->snap = le->u.path.segs[0];
+    out->signed_form = false;
+    out->base.id = 0;   // the caller fills it from the let's init
+    return true;
+}
+
+// W.R5 cut 4: the snapshot's pre-region — nothing between the
+// snapshot let and the while may rebind the measured binding or
+// shadow the snapshot name (the snapshot is frozen; an access is
+// only proved against the binding it measured). Content writes
+// (`s[i] = x`) and field writes never rebind a local — slices
+// are fixed-length values. Defers are conservatively included
+// (their write timing is scope-dependent). Closures capture by
+// value and are never descended into.
+static void snap_scan_stmt(Node *st, Sym base, Sym snap, bool *bad);
+
+static void snap_scan_expr(Node *e, Sym base, Sym snap, bool *bad) {
+    if (!e) return;
+    switch (e->kind) {
+    case ND_IF:
+        snap_scan_expr(e->u.if_.cond, base, snap, bad);
+        snap_scan_stmt(e->u.if_.then_blk, base, snap, bad);
+        if (e->u.if_.else_blk)
+            snap_scan_stmt(e->u.if_.else_blk, base, snap, bad);
+        return;
+    case ND_MATCH:
+        if (e->u.match_.scrutinee)
+            snap_scan_expr(e->u.match_.scrutinee, base, snap, bad);
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *a = e->u.match_.arms[i];
+            if (a->u.arm.guard)
+                snap_scan_expr(a->u.arm.guard, base, snap, bad);
+            if (a->u.arm.body)
+                snap_scan_stmt(a->u.arm.body, base, snap, bad);
+        }
+        return;
+    case ND_BLOCK:
+        snap_scan_stmt(e, base, snap, bad);
+        return;
+    default:
+        return;
+    }
+}
+
+static void snap_scan_stmt(Node *st, Sym base, Sym snap, bool *bad) {
+    if (!st || *bad) return;
+    switch (st->kind) {
+    case ND_BLOCK: {
+        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
+            snap_scan_stmt(st->u.block.stmts[i], base, snap, bad);
+        if (st->u.block.tail)
+            snap_scan_expr(st->u.block.tail, base, snap, bad);
+        return;
+    }
+    case ND_LET:
+        if (sym_eq(st->u.let_.name, base) || sym_eq(st->u.let_.name, snap))
+            *bad = true;
+        snap_scan_expr(st->u.let_.init, base, snap, bad);
+        return;
+    case ND_ASSIGN: {
+        Node *lhs = st->u.assign.lhs;
+        snap_scan_expr(st->u.assign.rhs, base, snap, bad);
+        if (lhs && lhs->kind == ND_PATH && ALEN(lhs->u.path.segs) == 1
+            && (sym_eq(lhs->u.path.segs[0], base)
+                || sym_eq(lhs->u.path.segs[0], snap)))
+            *bad = true;
+        return;
+    }
+    case ND_DEFER:
+        // conservative: a deferred rebind's timing is scope-
+        // dependent, and refusing is always sound
+        if (st->u.expr1)
+            snap_scan_stmt(st->u.expr1, base, snap, bad);
+        return;
+    case ND_WHILE:
+        if (st->u.loop_.cond)
+            snap_scan_expr(st->u.loop_.cond, base, snap, bad);
+        snap_scan_stmt(st->u.loop_.body, base, snap, bad);
+        return;
+    case ND_LOOP:
+        snap_scan_stmt(st->u.loop_.body, base, snap, bad);
+        return;
+    case ND_FOR:
+        if (st->u.for_.iter)
+            snap_scan_expr(st->u.for_.iter, base, snap, bad);
+        if (st->u.for_.body)
+            snap_scan_stmt(st->u.for_.body, base, snap, bad);
+        return;
+    case ND_IF:
+    case ND_MATCH:
+        snap_scan_expr(st, base, snap, bad);
+        return;
+    case ND_EXPR_STMT:
+    case ND_RETURN:
+        snap_scan_expr(st->u.expr1, base, snap, bad);
+        return;
+    case ND_UNSAFE:
+        if (st->u.expr1)
+            snap_scan_stmt(st->u.expr1, base, snap, bad);
+        return;
+    default:
+        return;
+    }
+}
+
 // runs after the block's statements are checked (the flags it
 // sets live until emission); only the block's OWN top-level
-// whiles — deeper blocks run their own pass at their own check
+// whiles — deeper blocks run their own pass at their own check.
+// W.R5 cut 3: the signed idiom (the sign induction). W.R5 cut 4:
+// the snapshot form (`let n = len(s); ... while i < n` proves
+// exactly what the call form proves when nothing between the
+// snapshot and the while rebinds the measured binding).
 static void wr5_signed_block_pass(Node *b) {
     if (!b || b->kind != ND_BLOCK) return;
     usize n = ALEN(b->u.block.stmts);
@@ -1959,30 +2115,54 @@ static void wr5_signed_block_pass(Node *b) {
         Node *st = b->u.block.stmts[w];
         if (!st || st->kind != ND_WHILE) continue;
         GuardPair gp;
-        if (!guard_pair_of(st->u.loop_.cond, &gp) || !gp.signed_form)
+        if (guard_pair_of(st->u.loop_.cond, &gp) && gp.signed_form) {
+            // the anchor: the nearest preceding let of i in this block
+            ssize_t a = -1;
+            for (ssize_t k = (ssize_t)w - 1; k >= 0; k--) {
+                Node *p = b->u.block.stmts[k];
+                if (p && p->kind == ND_LET
+                    && sym_eq(p->u.let_.name, gp.ivar)) {
+                    a = k;
+                    break;
+                }
+            }
+            if (a < 0 || !nonneg_int_lit(b->u.block.stmts[a]->u.let_.init))
+                continue;
+            bool bad = false;
+            u32 budget = 0;
+            for (usize k = a + 1; k < w; k++)
+                sign_scan_stmt(b->u.block.stmts[k], gp.ivar, WR5_PRE, false,
+                               &bad, &budget);
+            if (st->u.loop_.body)
+                sign_scan_stmt(st->u.loop_.body, gp.ivar, WR5_BODY, false,
+                               &bad, &budget);
+            if (bad) continue;
+            Sym *written = NULL;
+            mark_guarded_stmts(st->u.loop_.body, &gp, 1, &written);
             continue;
-        // the anchor: the nearest preceding let of i in this block
-        ssize_t a = -1;
+        }
+        // the snapshot form: resolve n to its let
+        GuardPair sp;
+        if (!snapshot_pair_of(st->u.loop_.cond, &sp)) continue;
+        ssize_t ln = -1;
         for (ssize_t k = (ssize_t)w - 1; k >= 0; k--) {
             Node *p = b->u.block.stmts[k];
-            if (p && p->kind == ND_LET && sym_eq(p->u.let_.name, gp.ivar)) {
-                a = k;
+            if (p && p->kind == ND_LET
+                && sym_eq(p->u.let_.name, sp.snap)) {
+                ln = k;
                 break;
             }
         }
-        if (a < 0 || !nonneg_int_lit(b->u.block.stmts[a]->u.let_.init))
+        if (ln < 0 || b->u.block.stmts[ln]->u.let_.is_mut) continue;
+        if (!st->u.loop_.body) continue;
+        if (!len_call_base(b->u.block.stmts[ln]->u.let_.init, &sp.base))
             continue;
         bool bad = false;
-        u32 budget = 0;
-        for (usize k = a + 1; k < w; k++)
-            sign_scan_stmt(b->u.block.stmts[k], gp.ivar, WR5_PRE, false,
-                           &bad, &budget);
-        if (st->u.loop_.body)
-            sign_scan_stmt(st->u.loop_.body, gp.ivar, WR5_BODY, false,
-                           &bad, &budget);
+        for (usize k = ln + 1; k < w; k++)
+            snap_scan_stmt(b->u.block.stmts[k], sp.base, sp.snap, &bad);
         if (bad) continue;
         Sym *written = NULL;
-        mark_guarded_stmts(st->u.loop_.body, &gp, 1, &written);
+        mark_guarded_stmts(st->u.loop_.body, &sp, 1, &written);
     }
 }
 

@@ -1886,10 +1886,33 @@ first). The additive law (plan §0) governs everything.
       through build_full + a self_run behavior check). Corpus
       impact: the 98 signed sites across tests/std/libs all
       drop their checks; suites 174/174, superdiff 172/0/2,
-      battery 197/197, selftest 1957/0. REMAINING for M3: the
-      snapshot form (`let n = len(s); while i < n`, 33 sites),
-      const-width windows (literal-backed bases, constant
-      indices), and if-guard forms (7 sites) — the
+      battery 197/197, selftest 1957/0. CUT 4 LANDED 2026-10-06
+      (both compilers, the snapshot form): `let n = len(s); ...
+      while i < n { s[i] }` proves exactly what the call form
+      proves when (a) the snapshot is an IMMUTABLE let whose
+      init is the builtin len call form over a single-segment
+      binding (the shape IS the usize proof — no sign induction
+      rides this form; the same-type law forces i to usize),
+      (b) nothing between the snapshot and the while rebinds
+      the measured binding or shadows the snapshot name (a
+      region scan — content writes `s[i] = x` and field writes
+      never rebind a local; defers conservatively included;
+      closures never descended into), and (c) inside the body
+      the cut-2 order rule holds with the snapshot name added
+      to the poison set (a shadow of n stops the name from
+      naming the snapshot). The resolution runs in the same
+      block-level pass as cut 3 (the nearest preceding let of n
+      in the block). Pins: checktest while_snapshot_check_free
+      (2 free rows incl. intervening harmless lets; 6 keep
+      rows: mut snapshot, len+0 init, base shadow between, base
+      reassign, body shadow of n, write-first order) +
+      while_snapshot_guard_fuzz (120 snapshot twins: `let n =
+      len(s)` vs `let n = len(s) + 0` — the binop init defeats
+      the matcher); the self battery's cut-4 row (8 probes + a
+      self_run behavior check). Corpus impact: the 33 snapshot
+      sites drop their checks. Selftest 1975/0. REMAINING for
+      M3: const-width windows (literal-backed bases, constant
+      indices) and if-guard forms (7 sites) — the
       checker-proof surface grows in later cuts, unproven
       accesses always keep the check.
 
@@ -1951,6 +1974,22 @@ first). The additive law (plan §0) governs everything.
   compiled clean and silently proved nothing until the probe
   matrix caught it (the matrix also caught the battery-file
   `let frees` missing `mut` — 62 cascade failures, one fix).
+- **W.R5 CUT 4 LANDED same session** (the snapshot form `let n
+  = len(s); while i < n`, both compilers, 33 sites): rides the
+  cut-3 block pass with a region scan instead of a sign
+  induction — the len-call init shape IS the usize proof. TWO
+  mirror bugs caught by the probe matrix before any pin was
+  written: (a) a python-rewritten function span silently
+  DELETED the snapshot helpers between the pass and its caller
+  — the self build failed with stderr swallowed and a STALE
+  wasm answered the probe (always check the build rc, never
+  trust an artifact you didn't watch get written); (b) the
+  self mark walk's access check tested only ivar/base while
+  boot had been refactored to a poison-set test — the body-
+  shadow-of-n row (neg5) diverged self=free/boot=keep until the
+  twin was aligned. The matrix-first discipline (run the
+  probes, THEN write the pins from the observed matrix) is what
+  caught both.
 
 ### 2026-10-06 (session 8 — W.R15 lands; W.R4 T2 + W.R5 cuts in
 ### flight)

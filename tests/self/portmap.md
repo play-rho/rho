@@ -122,6 +122,8 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | while_signed_check_free | facade:"W.R5 cut 3: the signed idiom proves through the sign induction" | the drop/keep matrix; mirrored row in the same battery file |
 | check | while_guard_fuzz | skip: boot-internal twin differential at the CLI level (len(s) vs len(s) + 0 through rho run); the self side rides the battery cut-2 row |  |
 | check | while_signed_guard_fuzz | skip: boot-internal twin differential at the CLI level (len(s) as i32 vs len(s) as i32 + 0 through rho run); the self side rides the corpus's 98 signed sites through superdiff |  |
+| check | while_snapshot_check_free | facade:"W.R5 cut 4: a snapshot let n = len(s) proves like the call form" | the drop/keep matrix; mirrored row in the same battery file |
+| check | while_snapshot_guard_fuzz | skip: boot-internal twin differential at the CLI level (let n = len(s) vs let n = len(s) + 0 through rho run); the self side rides the corpus's 33 snapshot sites through superdiff |  |
 | wasm | roundtrip_add | facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor" |  |
 | wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
 | wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |

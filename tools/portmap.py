@@ -164,6 +164,10 @@ MARKS = {
                                            "the drop/keep matrix; mirrored row in the same battery file"),
     ("check", "while_signed_guard_fuzz"): ("skip: boot-internal twin differential at the CLI level (len(s) as i32 vs len(s) as i32 + 0 through rho run); the self side rides the corpus's 98 signed sites through superdiff",
                                            ""),
+    ("check", "while_snapshot_check_free"): ('facade:"W.R5 cut 4: a snapshot let n = len(s) proves like the call form"',
+                                              "the drop/keep matrix; mirrored row in the same battery file"),
+    ("check", "while_snapshot_guard_fuzz"): ("skip: boot-internal twin differential at the CLI level (let n = len(s) vs let n = len(s) + 0 through rho run); the self side rides the corpus's 33 snapshot sites through superdiff",
+                                              ""),
     ("check", "cmp_steps_on_demand"): ("skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff",
                                        ""),
 }

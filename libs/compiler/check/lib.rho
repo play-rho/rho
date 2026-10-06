@@ -2894,6 +2894,7 @@ struct Wr5Pair {
   ivar: string,
   base: string,
   signed: bool,
+  snap: string,
 }
 
 fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
@@ -2962,7 +2963,7 @@ fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
               if arg.kind as i32 != NodeKind.Path as i32 || arg.segs.len() != 1 {
                 return Option.None;
               }
-              return Option.Some(Wr5Pair { ivar: li.segs.get(0).get(), base: arg.segs.get(0).get(), signed: signed });
+              return Option.Some(Wr5Pair { ivar: li.segs.get(0).get(), base: arg.segs.get(0).get(), signed: signed, snap: "" });
             },
           }
         },
@@ -2983,7 +2984,16 @@ fn wr5_written_has(written: Vec[string], n: string) -> bool {
 }
 
 fn wr5_poison(p: Wr5Pair, n: string) -> bool {
-  return n == p.ivar || n == p.base;
+  if n == p.ivar || n == p.base {
+    return true;
+  }
+  // the snapshot binding rides along with the base — a shadow
+  // of it inside the body stops the name from naming the
+  // snapshot
+  if p.snap != "" && n == p.snap {
+    return true;
+  }
+  return false;
 }
 
 fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
@@ -2995,7 +3005,16 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
           match e.lhs {
             Option.Some(rv) => {
               if rv.kind as i32 == NodeKind.Path as i32 && rv.segs.len() == 1 && rv.segs.get(0).get() == p.base {
-                if !wr5_written_has(written, p.ivar) && !wr5_written_has(written, p.base) {
+                let mut wbad = false;
+                let mut wi = 0;
+                while wi < written.len() {
+                  if wr5_poison(p, written.get(wi).get()) {
+                    wbad = true;
+                    break;
+                  }
+                  wi = wi + 1;
+                }
+                if !wbad {
                   // the guard proves this access — the check drops
                   e.no_bcheck = true;
                 }
@@ -3619,77 +3638,389 @@ fn wr5_signed_block_pass(mut b: Node) {
       w = w + 1;
       continue;
     }
+    // W.R5 cut 3: the signed idiom — the sign induction (the
+    // anchor + the write region belong to this block)
+    let mut handled = false;
     match st.cond {
-      Option.None => {
-        w = w + 1;
-        continue;
-      },
       Option.Some(cd) => {
         match wr5_pair_of(cd) {
-          Option.None => {
-            w = w + 1;
-            continue;
-          },
           Option.Some(gp) => {
-            if !gp.signed {
-              w = w + 1;
-              continue;
-            }
-            // the anchor: the nearest preceding let of i in this block
-            let mut a = -1;
-            let mut k = w - 1;
-            while k >= 0 {
-              let p = b.stmts.get(k).get();
-              if p.kind as i32 == NodeKind.Let as i32 && p.name == gp.ivar {
-                a = k;
-                break;
+            if gp.signed {
+              handled = true;
+              // the anchor: the nearest preceding let of i in this block
+              let mut a = -1;
+              let mut k = w - 1;
+              while k >= 0 {
+                let p = b.stmts.get(k).get();
+                if p.kind as i32 == NodeKind.Let as i32 && p.name == gp.ivar {
+                  a = k;
+                  break;
+                }
+                k = k - 1;
               }
-              k = k - 1;
-            }
-            let mut anchored = false;
-            if a >= 0 {
-              match b.stmts.get(a).get().init {
-                Option.Some(iv) => {
-                  anchored = wr5_nonneg_int_lit(iv);
-                },
-                Option.None => {},
+              let mut anchored = false;
+              if a >= 0 {
+                match b.stmts.get(a).get().init {
+                  Option.Some(iv) => {
+                    anchored = wr5_nonneg_int_lit(iv);
+                  },
+                  Option.None => {},
+                }
               }
-            }
-            if !anchored {
-              w = w + 1;
-              continue;
-            }
-            let mut bad = Vec[bool] { buf: [], n: 0 };
-            bad.push(false);
-            let mut budget = Vec[u32] { buf: [], n: 0 };
-            budget.push(0);
-            let mut pk = a + 1;
-            while pk < w {
-              wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), gp.ivar, 0, false, mut bad, mut budget);
-              pk = pk + 1;
-            }
-            match st.body {
-              Option.Some(bd) => {
-                wr5_sign_scan_stmt(mut bd, gp.ivar, 1, false, mut bad, mut budget);
-              },
-              Option.None => {},
-            }
-            if bad.get(0).get() {
-              w = w + 1;
-              continue;
-            }
-            let mut written = Vec[string] { buf: [], n: 0 };
-            match st.body {
-              Option.Some(bd) => {
-                wr5_mark_stmts(mut bd, gp, mut written);
-              },
-              Option.None => {},
+              if anchored {
+                let mut bad = Vec[bool] { buf: [], n: 0 };
+                bad.push(false);
+                let mut budget = Vec[u32] { buf: [], n: 0 };
+                budget.push(0);
+                let mut pk = a + 1;
+                while pk < w {
+                  wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), gp.ivar, 0, false, mut bad, mut budget);
+                  pk = pk + 1;
+                }
+                match st.body {
+                  Option.Some(bd) => {
+                    wr5_sign_scan_stmt(mut bd, gp.ivar, 1, false, mut bad, mut budget);
+                  },
+                  Option.None => {},
+                }
+                if !bad.get(0).get() {
+                  let mut written = Vec[string] { buf: [], n: 0 };
+                  match st.body {
+                    Option.Some(bd) => {
+                      wr5_mark_stmts(mut bd, gp, mut written);
+                    },
+                    Option.None => {},
+                  }
+                }
+              }
             }
           },
+          Option.None => {},
         }
       },
+      Option.None => {},
+    }
+    // W.R5 cut 4: the snapshot form — `let n = len(s); ...
+    // while i < n` proves exactly what the call form proves when
+    // nothing between the snapshot and the while rebinds the
+    // measured binding
+    if !handled {
+      match st.cond {
+        Option.Some(cd) => {
+          match wr5_snapshot_pair_of(cd) {
+            Option.Some(sp0) => {
+              let mut sp = sp0;
+              // resolve the snapshot: the nearest preceding let of n
+              let mut ln = -1;
+              let mut k = w - 1;
+              while k >= 0 {
+                let p = b.stmts.get(k).get();
+                if p.kind as i32 == NodeKind.Let as i32 && p.name == sp.snap {
+                  ln = k;
+                  break;
+                }
+                k = k - 1;
+              }
+              let mut resolvable = false;
+              if ln >= 0 {
+                let lnd = b.stmts.get(ln).get();
+                if !lnd.is_mut {
+                  match lnd.init {
+                    Option.Some(iv) => {
+                      match wr5_len_call_base(iv) {
+                        Option.Some(bs) => {
+                          sp.base = bs;
+                          resolvable = true;
+                        },
+                        Option.None => {},
+                      }
+                    },
+                    Option.None => {},
+                  }
+                }
+              }
+              if resolvable {
+                let mut bad = Vec[bool] { buf: [], n: 0 };
+                bad.push(false);
+                let mut pk = ln + 1;
+                while pk < w {
+                  wr5_snap_scan_stmt(mut b.stmts.get(pk).get(), sp.base, sp.snap, mut bad);
+                  pk = pk + 1;
+                }
+                if !bad.get(0).get() {
+                  match st.body {
+                    Option.Some(bd) => {
+                      let mut written = Vec[string] { buf: [], n: 0 };
+                      wr5_mark_stmts(mut bd, sp, mut written);
+                    },
+                    Option.None => {},
+                  }
+                }
+              }
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
     }
     w = w + 1;
+  }
+}
+
+// `while i < n` with both single-segment paths: a snapshot pair
+// candidate — the caller resolves n to its let (the init must
+// be the builtin len over the base binding; that shape IS the
+// usize proof — len's return makes n usize, and the same-type
+// law forces i to usize — non-negative by TYPE, no sign
+// induction rides this form)
+fn wr5_snapshot_pair_of(cond: Node) -> Option[Wr5Pair] {
+  if cond.kind as i32 != NodeKind.Binary as i32 {
+    return Option.None;
+  }
+  if cond.op != "<" {
+    return Option.None;
+  }
+  match cond.lhs {
+    Option.None => {
+      return Option.None;
+    },
+    Option.Some(li) => {
+      if li.kind as i32 != NodeKind.Path as i32 || li.segs.len() != 1 {
+        return Option.None;
+      }
+      match cond.rhs {
+        Option.None => {
+          return Option.None;
+        },
+        Option.Some(le) => {
+          if le.kind as i32 != NodeKind.Path as i32 || le.segs.len() != 1 {
+            return Option.None;
+          }
+          return Option.Some(Wr5Pair { ivar: li.segs.get(0).get(), base: "", signed: false, snap: le.segs.get(0).get() });
+        },
+      }
+    },
+  }
+}
+
+// the len side: THE builtin call form over a single-segment
+// binding (shape-shared with wr5_pair_of)
+fn wr5_len_call_base(le: Node) -> Option[string] {
+  if le.kind as i32 != NodeKind.Call as i32 {
+    return Option.None;
+  }
+  match le.callee {
+    Option.None => {
+      return Option.None;
+    },
+    Option.Some(ca) => {
+      if ca.kind as i32 != NodeKind.Path as i32 || ca.segs.len() != 1 || ca.segs.get(0).get() != "len" {
+        return Option.None;
+      }
+      if le.args.len() != 1 {
+        return Option.None;
+      }
+      let arg = le.args.get(0).get();
+      if arg.kind as i32 != NodeKind.Path as i32 || arg.segs.len() != 1 {
+        return Option.None;
+      }
+      return Option.Some(arg.segs.get(0).get());
+    },
+  }
+}
+
+// W.R5 cut 4: the snapshot's pre-region — nothing between the
+// snapshot let and the while may rebind the measured binding or
+// shadow the snapshot name (the snapshot is frozen; an access is
+// only proved against the binding it measured). Content writes
+// and field writes never rebind a local — slices are
+// fixed-length values. Defers are conservatively included.
+// Closures capture by value and are never descended into.
+fn wr5_snap_scan_expr(mut e: Node, base: string, snap: string, mut bad: Vec[bool]) {
+  let k = e.kind as i32;
+  if k == NodeKind.If as i32 {
+    match e.cond {
+      Option.Some(cd) => {
+        wr5_snap_scan_expr(mut cd, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    match e.then_blk {
+      Option.Some(tb) => {
+        wr5_snap_scan_stmt(mut tb, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    match e.else_blk {
+      Option.Some(eb) => {
+        wr5_snap_scan_stmt(mut eb, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Match as i32 {
+    match e.scrutinee {
+      Option.Some(sc) => {
+        wr5_snap_scan_expr(mut sc, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    let mut i = 0;
+    while i < e.arms.len() {
+      let a = e.arms.get(i).get();
+      match a.guard {
+        Option.Some(g) => {
+          wr5_snap_scan_expr(mut g, base, snap, mut bad);
+        },
+        Option.None => {},
+      }
+      match a.body {
+        Option.Some(bd) => {
+          wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
+        },
+        Option.None => {},
+      }
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Block as i32 {
+    wr5_snap_scan_stmts(mut e, base, snap, mut bad);
+    return;
+  }
+}
+
+fn wr5_snap_scan_stmt(mut st: Node, base: string, snap: string, mut bad: Vec[bool]) {
+  if bad.get(0).get() {
+    return;
+  }
+  let k = st.kind as i32;
+  if k == NodeKind.Block as i32 {
+    wr5_snap_scan_stmts(mut st, base, snap, mut bad);
+    return;
+  }
+  if k == NodeKind.Let as i32 {
+    if st.name == base || st.name == snap {
+      bad.set(0, true);
+    }
+    match st.init {
+      Option.Some(iv) => {
+        wr5_snap_scan_expr(mut iv, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Assign as i32 {
+    match st.rhs {
+      Option.Some(r) => {
+        wr5_snap_scan_expr(mut r, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    match st.lhs {
+      Option.Some(l) => {
+        if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 {
+          if l.segs.get(0).get() == base || l.segs.get(0).get() == snap {
+            bad.set(0, true);
+          }
+        }
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Defer as i32 {
+    // conservative: a deferred rebind's timing is scope-
+    // dependent, and refusing is always sound
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_snap_scan_stmt(mut x, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.While as i32 {
+    match st.cond {
+      Option.Some(cd) => {
+        wr5_snap_scan_expr(mut cd, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Loop as i32 {
+    match st.body {
+      Option.Some(bd) => {
+        wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.For as i32 {
+    match st.init {
+      Option.Some(iv) => {
+        wr5_snap_scan_expr(mut iv, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.If as i32 || k == NodeKind.Match as i32 {
+    wr5_snap_scan_expr(mut st, base, snap, mut bad);
+    return;
+  }
+  if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_snap_scan_expr(mut x, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Unsafe as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_snap_scan_stmt(mut x, base, snap, mut bad);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+}
+
+fn wr5_snap_scan_stmts(mut b: Node, base: string, snap: string, mut bad: Vec[bool]) {
+  if b.kind as i32 != NodeKind.Block as i32 {
+    wr5_snap_scan_expr(mut b, base, snap, mut bad);
+    return;
+  }
+  let mut i = 0;
+  while i < b.stmts.len() {
+    wr5_snap_scan_stmt(mut b.stmts.get(i).get(), base, snap, mut bad);
+    i = i + 1;
+  }
+  match b.tail {
+    Option.Some(t) => {
+      wr5_snap_scan_expr(mut t, base, snap, mut bad);
+    },
+    Option.None => {},
   }
 }
 
