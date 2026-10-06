@@ -2447,6 +2447,22 @@ first). The additive law (plan §0) governs everything.
   the MIN, overflow past i64/u64 max, empty/sign-only/non-digit/
   leading-space refusals, the to_text forms — identical output
   under both compilers' binaries).
+- **SESSION TOTALS by ~07:40** — 18 commits: W.R16 CLOSED
+  (steps 1+3 as 6482500, step 2 as f6d0110), defects 93/94/95/
+  96/97/98 all filed AND closed the same session, 0.2.2 slices
+  A-G (Vec/Map receiver family d6adebf; comparator algorithms
+  67d68c1; parse/to_text a2dcd60; pipelines 857da92; encoding
+  ed1a039; hash 1c0313a; ByteBuf dde4d2d + read_file 27dbb92),
+  coverage rows (d8ea540, 5278ca0, 09a8219), the freeze-audit
+  entry + read chunk 4096 (622365c), and sort's mergesort
+  upgrade (fbd5013). Suites 199/199, selftest 2096/0, battery
+  220/220, superdiff green, both canaries byte-stable
+  throughout (no re-pin ever needed — the compiler's own source
+  changes never move its emission). The 0.2.2 line's remaining
+  items are the KERNEL wave (std.fs/process/wasi — new syscalls
+  on both kernels; deliberately NOT started: the parallel
+  native session's slice-5 notes are designing the syscall
+  floor and the one-tree-one-writer law says wait).
 - **0.2.2 SLICES E+F LANDED** — E (ed1a039): std.encoding,
   to_hex/from_hex + to_base64/from_base64 (RFC 4648, '=' pad,
   five refusal categories), the pin rides the RFC's own
