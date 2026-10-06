@@ -7901,13 +7901,17 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let b = materialize(mut lw, pv, IrTy.Buf2);
       let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
       let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 1));
-      let _rp = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
       let wv = low_expr(mut lw, e.args.get(1).get(), Option.Some(Ty.Bool));
       if lw.err != "" || lw.dead {
         return Val.I64(0);
       }
       let wb = materialize(mut lw, wv, IrTy.Bool);
-      return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.io_open", vec3(Val.Reg(p0), Val.Reg(p1), Val.Reg(wb)))));
+      let opened = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.io_open", vec3(Val.Reg(p0), Val.Reg(p1), Val.Reg(wb))));
+      // the pair outlives the open (the kernel READS the path
+      // bytes — releasing first freed an inline slice argument's
+      // block mid-call, defect 99's twin)
+      let _rp = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
+      return Val.Reg(opened);
     }
   }
   if name == "io_close" {
@@ -7937,13 +7941,17 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         }
         let b = materialize(mut lw, bv, IrTy.Buf2);
         let src = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
-        let _rb = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
         let nv = low_expr(mut lw, e.args.get(1).get(), Option.Some(Ty.I32));
         if lw.err != "" || lw.dead {
           return Val.I64(0);
         }
         let n2 = materialize(mut lw, nv, IrTy.I32);
         let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.slice_copy", vec3(Val.Reg(src), Val.I64(0), Val.Reg(n2))));
+        // the pair's +1 outlives the BORROWING copy (defect 99:
+        // releasing before slice_copy freed the block — an
+        // inline slice argument read zeros after the free; a
+        // let-bound argument survived on its binding's count)
+        let _rb = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
         let row = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(row), Val.Reg(d), 0));
         let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(row), Val.Reg(n2), 1));

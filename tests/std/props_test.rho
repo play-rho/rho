@@ -1,0 +1,286 @@
+// spec: spec §9 (0.2.2 hardening) — property rows over the new
+// std surface, deterministic LCG-driven (no --set, no clock):
+// sort's output is sorted AND a permutation of the input;
+// binary_search agrees with linear search at every probe; the
+// Vec push/pop stack law; insert/remove_at round-trips; the
+// parse/to_text and base64 round-trips over random widths
+// exit: 0
+// out: sort-props 200 ok
+// out: bs-props 600 ok
+// out: stack 200 ok
+// out: insdel 200 ok
+// out: parse 200 ok
+// out: b64 200 ok
+use std.collections.Vec;
+use std.collections.sort;
+use std.collections.binary_search;
+use std.utf8.parse_i64;
+use std.utf8.parse_u64;
+use std.utf8.to_text;
+use std.encoding.to_base64;
+use std.encoding.from_base64;
+fn lt_i32(a: i32, b: i32) -> bool {
+  return a < b;
+}
+fn lcg(x: u64) -> u64 {
+  return x * 6364136223846793005 + 1442695040888963407;
+}
+fn count_of(xs: []i32, v: i32) -> i32 {
+  let mut c = 0;
+  let mut i: usize = 0;
+  while i < len(xs) {
+    if xs[i] == v {
+      c = c + 1;
+    }
+    i = i + 1;
+  }
+  return c;
+}
+fn main() -> i32 {
+  let mut seed: u64 = 12345;
+  // sort: sorted + permutation (multiset equal over 0..99)
+  let mut round = 0;
+  let mut sort_ok = true;
+  while round < 200 {
+    seed = lcg(seed);
+    let n = (seed % 41) as usize;
+    let mut xs = make([]i32, n, 0);
+    let mut i: usize = 0;
+    while i < n {
+      seed = lcg(seed);
+      xs[i] = (seed % 100) as i32;
+      i = i + 1;
+    }
+    let mut orig = make([]i32, n, 0);
+    i = 0;
+    while i < n {
+      orig[i] = xs[i];
+      i = i + 1;
+    }
+    sort(mut xs, lt_i32);
+    i = 1;
+    while i < n {
+      if xs[i - 1] > xs[i] {
+        sort_ok = false;
+      }
+      i = i + 1;
+    }
+    let mut v: i32 = 0;
+    while v < 100 {
+      if count_of(xs, v) != count_of(orig, v) {
+        sort_ok = false;
+      }
+      v = v + 1;
+    }
+    round = round + 1;
+  }
+  printf("sort-props 200 {}\n", if sort_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // binary_search vs linear at hit and miss probes
+  let mut bs_ok = true;
+  round = 0;
+  while round < 200 {
+    seed = lcg(seed);
+    let n = (seed % 41) as usize;
+    let mut xs = make([]i32, n, 0);
+    let mut i: usize = 0;
+    while i < n {
+      seed = lcg(seed);
+      xs[i] = (seed % 100) as i32 * 2;
+      i = i + 1;
+    }
+    sort(mut xs, lt_i32);
+    let mut probe_i: i32 = 0;
+    while probe_i < 3 {
+      seed = lcg(seed);
+      let want = (seed % 250) as i32;
+      let mut lin = false;
+      i = 0;
+      while i < n {
+        if xs[i] == want {
+          lin = true;
+        }
+        i = i + 1;
+      }
+      match binary_search(xs, want, lt_i32) {
+        Option.Some(_) => {
+          if !lin {
+            bs_ok = false;
+          }
+        },
+        Option.None => {
+          if lin {
+            bs_ok = false;
+          }
+        },
+      }
+      probe_i = probe_i + 1;
+    }
+    round = round + 1;
+  }
+  printf("bs-props 600 {}\n", if bs_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // the push/pop stack law + insert/remove round-trip
+  let mut stack_ok = true;
+  let mut ins_ok = true;
+  round = 0;
+  while round < 200 {
+    seed = lcg(seed);
+    let mut vv = Vec[i64] { buf: [], n: 0 };
+    let n = (seed % 30) as i32;
+    let mut rec = make([]i64, n, 0);
+    let mut i: i32 = 0;
+    while i < n {
+      seed = lcg(seed);
+      let val = (seed % 1000) as i64;
+      vv.push(val);
+      rec[i] = val;
+      i = i + 1;
+    }
+    i = n - 1;
+    while i >= 0 {
+      match vv.pop() {
+        Option.Some(x) => {
+          if x != rec[i] {
+            stack_ok = false;
+          }
+          if vv.len() != i {
+            stack_ok = false;
+          }
+        },
+        Option.None => {
+          stack_ok = false;
+        },
+      }
+      i = i - 1;
+    }
+    match vv.pop() {
+      Option.Some(_) => {
+        stack_ok = false;
+      },
+      Option.None => {},
+    }
+    // insert then remove_at the same slot: identity
+    let mut w = Vec[i32] { buf: [10, 20, 30, 40], n: 4 };
+    seed = lcg(seed);
+    let at = (seed % 5) as i32;
+    seed = lcg(seed);
+    let val = (seed % 100) as i32;
+    if at <= 4 {
+      if !w.insert(at, val) {
+        ins_ok = false;
+      }
+      match w.remove_at(at) {
+        Option.Some(got) => {
+          if got != val {
+            ins_ok = false;
+          }
+          let expect = Vec[i32] { buf: [10, 20, 30, 40], n: 4 };
+          if w.len() != expect.len() {
+            ins_ok = false;
+          }
+          let mut k: i32 = 0;
+          while k < 4 {
+            if w.get(k).get_or(0) != expect.get(k).get_or(0) {
+              ins_ok = false;
+            }
+            k = k + 1;
+          }
+        },
+        Option.None => {
+          ins_ok = false;
+        },
+      }
+    }
+    round = round + 1;
+  }
+  printf("stack 200 {}\n", if stack_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  printf("insdel 200 {}\n", if ins_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // parse(to_text(x)) == x over random i64 and u64
+  let mut parse_ok = true;
+  round = 0;
+  while round < 200 {
+    seed = lcg(seed);
+    let x = (seed >> 2) as i64;
+    match parse_i64(to_text(x)) {
+      Result.Ok(back) => {
+        if back != x {
+          parse_ok = false;
+        }
+      },
+      Result.Err(_) => {
+        parse_ok = false;
+      },
+    }
+    seed = lcg(seed);
+    let u = seed >> 2;
+    match parse_u64(to_text(u)) {
+      Result.Ok(back2) => {
+        if back2 != u {
+          parse_ok = false;
+        }
+      },
+      Result.Err(_) => {
+        parse_ok = false;
+      },
+    }
+    round = round + 1;
+  }
+  printf("parse 200 {}\n", if parse_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // base64 round-trip over random byte strings (len 0..40)
+  let mut b64_ok = true;
+  round = 0;
+  while round < 200 {
+    seed = lcg(seed);
+    let n = (seed % 41) as usize;
+    let mut bs = make([]u8, n, 0);
+    let mut i: usize = 0;
+    while i < n {
+      seed = lcg(seed);
+      bs[i] = (seed % 256) as u8;
+      i = i + 1;
+    }
+    match from_base64(to_base64(bs)) {
+      Result.Ok(back) => {
+        if len(back) != n {
+          b64_ok = false;
+        }
+        i = 0;
+        while i < n {
+          if back[i] != bs[i] {
+            b64_ok = false;
+          }
+          i = i + 1;
+        }
+      },
+      Result.Err(_) => {
+        b64_ok = false;
+      },
+    }
+    round = round + 1;
+  }
+  printf("b64 200 {}\n", if b64_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  return 0;
+}

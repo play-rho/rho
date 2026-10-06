@@ -83,6 +83,7 @@ ok   file:tests/diag/unknown_name_test.rho
 ok   file:tests/diag/unsafe_arity_test.rho
 ok   file:tests/diag/unsafe_table_test.rho
 ok   file:tests/diag/unsafe_window_test.rho
+ok   file:tests/diag/vec_nonshow_test.rho
 ok   file:tests/eq/enum_impl_test.rho
 ok   file:tests/eq/enum_str_payload_test.rho
 ok   file:tests/eq/hash_law_test.rho
@@ -184,6 +185,7 @@ ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/parse_test.rho
 ok   file:tests/std/pipelines_test.rho
+ok   file:tests/std/props_test.rho
 ok   file:tests/std/rand_os_test.rho
 ok   file:tests/std/rand_test.rho
 ok   file:tests/std/time_now_test.rho
@@ -196,4 +198,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-198/198 passed
+200/200 passed

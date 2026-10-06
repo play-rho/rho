@@ -2447,6 +2447,23 @@ first). The additive law (plan §0) governs everything.
   the MIN, overflow past i64/u64 max, empty/sign-only/non-digit/
   leading-space refusals, the to_text forms — identical output
   under both compilers' binaries).
+- **DEFECT 99 FILED then CLOSED (self, pre-existing — the
+  property suite's first catch)** — an INLINE slice expression
+  as str_from_bytes' argument read ALL ZEROS: the anchor's
+  lowering did SlotGet(ptr) → Release(pair) → k.slice_copy —
+  the release FREED the block before the borrowing copy read
+  it (a let-bound argument survived on its binding's own
+  count, which is why the corpus never saw it; boot's anchor
+  keeps the pair alive through the call). Twin fixed in
+  io_open (the kernel READS the path bytes — same
+  release-before-use); slice_ptr/str_ptr keep their documented
+  contract (the argument must outlive the call — a binding
+  holds the count). Pins: tests/std/props (the deterministic
+  LCG property suite that FOUND it — 200 random arrays through
+  sort's permutation+monotone laws, 600 binary-search-vs-linear
+  probes, the push/pop stack law, insert/remove round-trips,
+  parse(to_text(x)) == x over i64/u64, base64 round-trips —
+  identical on both compilers post-fix).
 - **SESSION TOTALS by ~07:40** — 18 commits: W.R16 CLOSED
   (steps 1+3 as 6482500, step 2 as f6d0110), defects 93/94/95/
   96/97/98 all filed AND closed the same session, 0.2.2 slices
