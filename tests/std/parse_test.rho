@@ -1,0 +1,122 @@
+// spec: spec §9 (0.2.2 slice C) — strict numeric text: [+-]?
+// digits over the WHOLE string, range-checked at the width; the
+// i64 MIN literal is the one accepted wrap; to_text is the Show
+// conversion outside printf
+// exit: 0
+// out: p 42 -7 0
+// out: min -9223372036854775808
+// out: e1 e2 e3 e4 e5
+// out: u 18446744073709551615 5
+// out: e6 e7
+// out: t 12 -3 hello
+use std.utf8.parse_i64;
+use std.utf8.parse_u64;
+use std.utf8.to_text;
+fn main() -> i32 {
+  match parse_i64("42") {
+    Result.Ok(v) => {
+      printf("p {} ", v);
+    },
+    Result.Err(e) => {
+      printf("pE ");
+    },
+  }
+  match parse_i64("-7") {
+    Result.Ok(v) => {
+      printf("{} ", v);
+    },
+    Result.Err(e) => {
+      printf("pE ");
+    },
+  }
+  match parse_i64("+0") {
+    Result.Ok(v) => {
+      printf("{}\n", v);
+    },
+    Result.Err(e) => {
+      printf("pE\n");
+    },
+  }
+  match parse_i64("-9223372036854775808") {
+    Result.Ok(v) => {
+      printf("min {}\n", v);
+    },
+    Result.Err(e) => {
+      printf("minE {}\n", e);
+    },
+  }
+  match parse_i64("") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e1 ");
+    },
+  }
+  match parse_i64("-") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e2 ");
+    },
+  }
+  match parse_i64("4x2") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e3 ");
+    },
+  }
+  match parse_i64(" 42") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e4 ");
+    },
+  }
+  match parse_i64("9223372036854775808") {
+    Result.Ok(_) => {
+      printf("ok\n");
+    },
+    Result.Err(_) => {
+      printf("e5\n");
+    },
+  }
+  match parse_u64("18446744073709551615") {
+    Result.Ok(v) => {
+      printf("u {} ", v);
+    },
+    Result.Err(_) => {
+      printf("uE ");
+    },
+  }
+  match parse_u64("+5") {
+    Result.Ok(v) => {
+      printf("{}\n", v);
+    },
+    Result.Err(_) => {
+      printf("uE\n");
+    },
+  }
+  match parse_u64("-1") {
+    Result.Ok(_) => {
+      printf("ok ");
+    },
+    Result.Err(_) => {
+      printf("e6 ");
+    },
+  }
+  match parse_u64("18446744073709551616") {
+    Result.Ok(_) => {
+      printf("ok\n");
+    },
+    Result.Err(_) => {
+      printf("e7\n");
+    },
+  }
+  printf("t {} {} {}\n", to_text(12), to_text(-3), to_text("hello"));
+  return 0;
+}

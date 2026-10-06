@@ -1,0 +1,14 @@
+// spec: type-system §8 — bounds verify per instantiation: a
+// slice satisfies no operator trait, and the refusal must be a
+// DIAGNOSTIC — the pre-fix checker read the slice element off a
+// tvar consumer's union arm and segfaulted (defect 96: any
+// [T: Show/Eq/Hash] generic called with a slice literal crashed
+// rho itself)
+// expect: []i32
+fn f[T: Show](v: T) -> string {
+  return format("{}", v);
+}
+fn main() -> i32 {
+  printf("{}\n", f([1, 2]));
+  return 0;
+}

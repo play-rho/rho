@@ -224,3 +224,77 @@ pub fn bytes_contains(hay: []u8, needle: []u8) -> bool {
   }
   return false;
 }
+// ---- numeric text (0.2.2 slice C) --------------------------------------
+//
+// parse: strict [+-]?digits over the whole string, range-checked
+// at the width (the // exit: pin law's own shape); to_text is
+// the Show conversion outside printf
+pub fn parse_i64(s: string) -> Result[i64, string] {
+  let n = len(s);
+  let mut at: usize = 0;
+  let mut neg = false;
+  if n > 0 && (s[0] == 45 || s[0] == 43) {
+    neg = s[0] == 45;
+    at = 1;
+  }
+  if at >= n {
+    return Result.Err("parse_i64: '" + s + "' is not an integer");
+  }
+  // accumulate unsigned, then bound at the width: positives fit
+  // 2^63-1, the literal MIN is exactly 2^63
+  let mut v: u64 = 0;
+  let lim: u64 = 9223372036854775807;
+  while at < n {
+    let c = s[at];
+    if c < 48 || c > 57 {
+      return Result.Err("parse_i64: '" + s + "' is not an integer");
+    }
+    let d = (c - 48) as u64;
+    if v > (lim + 1 - d) / 10 {
+      return Result.Err("parse_i64: '" + s + "' does not fit i64");
+    }
+    v = v * 10 + d;
+    at = at + 1;
+  }
+  if v > lim + 1 || !neg && v > lim {
+    return Result.Err("parse_i64: '" + s + "' does not fit i64");
+  }
+  if neg {
+    if v == lim + 1 {
+      return Result.Ok(0 - lim as i64 - 1);
+    }
+    return Result.Ok(0 - v as i64);
+  }
+  return Result.Ok(v as i64);
+}
+pub fn parse_u64(s: string) -> Result[u64, string] {
+  let n = len(s);
+  let mut at: usize = 0;
+  if n > 0 && s[0] == 43 {
+    at = 1;
+  }
+  if n > 0 && s[0] == 45 {
+    return Result.Err("parse_u64: '" + s + "' is negative");
+  }
+  if at >= n {
+    return Result.Err("parse_u64: '" + s + "' is not an integer");
+  }
+  let mut v: u64 = 0;
+  let lim: u64 = 18446744073709551615;
+  while at < n {
+    let c = s[at];
+    if c < 48 || c > 57 {
+      return Result.Err("parse_u64: '" + s + "' is not an integer");
+    }
+    let d = (c - 48) as u64;
+    if v > (lim - d) / 10 {
+      return Result.Err("parse_u64: '" + s + "' does not fit u64");
+    }
+    v = v * 10 + d;
+    at = at + 1;
+  }
+  return Result.Ok(v);
+}
+pub fn to_text[T: Show](v: T) -> string {
+  return format("{}", v);
+}

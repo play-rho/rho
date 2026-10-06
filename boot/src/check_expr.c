@@ -1010,7 +1010,12 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             diag_err(e->span, "an empty slice literal needs a consumer type");
             return sem_set(e, ty_err())->ty;
         }
-        Ty *el = ck_expr(c, e->u.elems[0], want ? want->u.elem : NULL);
+        // the consumer may be a tvar (a generic's T): no element
+        // type flows from it — reading u.elem off a non-slice want
+        // once dereferenced the union's wrong arm and crashed the
+        // checker (defect 96)
+        Ty *el = ck_expr(c, e->u.elems[0],
+                         want && want->kind == TY_SLICE ? want->u.elem : NULL);
         for (usize i = 1; i < ALEN(e->u.elems); i++) {
             Ty *t = ck_expr(c, e->u.elems[i], el);
             if (!ty_eq(el, t)) {

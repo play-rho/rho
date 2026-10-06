@@ -2409,6 +2409,28 @@ first). The additive law (plan §0) governs everything.
   that friction dies. Verified: selftest 2096/0, suites
   191/191 (+1), self canary byte-stable, fmt fixpoint,
   conformance clean, battery + superdiff green.
+- **DEFECT 96 FILED then CLOSED same session (boot)** — found
+  by WRITING to_text: ANY operator-trait-bounded generic called
+  with a slice literal SEGFAULTED the checker itself — ND_SLICE_
+  LIT read `want->u.elem` whenever want was non-NULL, and a
+  tvar consumer (the generic's T) put a Sym in that union arm:
+  the symbol id dereferenced as a Ty*. `rho check`, `rho run`,
+  and the EMITTED module all died (the last under wasmtime —
+  the crash was pre-emission, check-phase). Fix: the element
+  want flows only from a TY_SLICE consumer (the empty-literal
+  branch already guarded; the element branch now does too).
+  Self was never vulnerable (its SliceLit matches Ty.Slice(_)
+  before reading). Pin: diag/generic_slice_bound (the refusal
+  IS the fix's proof; the two compilers phrase bounds refusals
+  differently — boot names the bound, self names the
+  instantiation — the expect rides the shared []i32).
+- **0.2.2 SLICE C LANDED** — std.utf8: parse_i64/parse_u64
+  (strict [+-]?digits over the whole string, u64-accumulator
+  range law with the i64 MIN literal as the one accepted wrap)
+  + to_text[T: Show]. Pin tests/std/parse (18 rows: both signs,
+  the MIN, overflow past i64/u64 max, empty/sign-only/non-digit/
+  leading-space refusals, the to_text forms — identical output
+  under both compilers' binaries).
 - **DEFECT 94 FILED then CLOSED same session** — negated
   literals under unsigned wants: boot's ck_int_fits unsigned
   arm ignores the negated flag, so `let x: u8 = -1` gave 255

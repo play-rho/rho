@@ -63,6 +63,7 @@ ok   file:tests/diag/for_not_slice_test.rho
 ok   file:tests/diag/for_range_mixed_test.rho
 ok   file:tests/diag/for_range_not_int_test.rho
 ok   file:tests/diag/for_var_immutable_test.rho
+ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/index_bool_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
 ok   file:tests/diag/module_call_arg_type_test.rho
@@ -177,6 +178,7 @@ ok   file:tests/std/collections_api_test.rho
 ok   file:tests/std/collections_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
+ok   file:tests/std/parse_test.rho
 ok   file:tests/std/rand_os_test.rho
 ok   file:tests/std/rand_test.rho
 ok   file:tests/std/time_now_test.rho
@@ -189,4 +191,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-191/191 passed
+193/193 passed
