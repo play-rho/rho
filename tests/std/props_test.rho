@@ -10,8 +10,14 @@
 // out: stack 200 ok
 // out: insdel 200 ok
 // out: parse 200 ok
+// out: utf8-rand 60 ok
 use std.collections.Vec;
 use std.collections.sort;
+use std.utf8.valid;
+use std.utf8.cp_to_str;
+use std.utf8.step;
+use std.utf8.cp_count;
+use std.utf8.chars;
 use std.collections.binary_search;
 use std.utf8.parse_i64;
 use std.utf8.parse_u64;
@@ -238,6 +244,92 @@ fn main() -> i32 {
     round = round + 1;
   }
   printf("parse 200 {}\n", if parse_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // utf8: random code points across all four width classes
+  // (surrogates D800..DFFF skipped — cp_to_str refuses them
+  // by construction here): cp_to_str -> step/chars must
+  // recover the point and its width; a random CONCATENATION of
+  // k points decodes back in order
+  let mut utf_ok = true;
+  round = 0;
+  while round < 60 {
+    let mut cps = make([]i32, 12, 0);
+    let mut s = "";
+    let mut k: usize = 0;
+    while k < 12 {
+      seed = lcg(seed);
+      let cls = seed % 4;
+      let mut cp: i64 = 0;
+      if cls == 0 {
+        seed = lcg(seed);
+        cp = (seed % 128) as i64;
+      } else {
+        if cls == 1 {
+          seed = lcg(seed);
+          cp = 128 + (seed % 1920) as i64;
+        } else {
+          if cls == 2 {
+            seed = lcg(seed);
+            cp = 4096 + (seed % 61440) as i64;
+          } else {
+            seed = lcg(seed);
+            cp = 65536 + (seed % 1048576) as i64;
+          }
+        }
+      }
+      let piece = cp_to_str(cp as i32);
+      if cp_count(piece) != 1 {
+        utf_ok = false;
+      }
+      match step(piece, 0) {
+        Option.Some(st2) => {
+          if st2.cp != cp as i32 {
+            utf_ok = false;
+          }
+          if cls == 0 && st2.width != 1 {
+            utf_ok = false;
+          }
+          if cls == 1 && st2.width != 2 {
+            utf_ok = false;
+          }
+          if cls == 2 && st2.width != 3 {
+            utf_ok = false;
+          }
+          if cls == 3 && st2.width != 4 {
+            utf_ok = false;
+          }
+        },
+        Option.None => {
+          utf_ok = false;
+        },
+      }
+      cps[k] = cp as i32;
+      s = s + piece;
+      k = k + 1;
+    }
+    if cp_count(s) != 12 {
+      utf_ok = false;
+    }
+    let back = chars(s);
+    if back.len() != 12 {
+      utf_ok = false;
+    }
+    k = 0;
+    while k < 12 {
+      if back.items()[k] != cps[k] {
+        utf_ok = false;
+      }
+      k = k + 1;
+    }
+    if !valid(s) {
+      utf_ok = false;
+    }
+    round = round + 1;
+  }
+  printf("utf8-rand 60 {}\n", if utf_ok {
     "ok"
   } else {
     "BAD"
