@@ -280,3 +280,26 @@ five sections with no address of their own.
   slice_lanes,slice_lanes_trap}. The compiler-side divergences
   the wave exposed and closed: defects 93-98 (see TODO.md's
   session-14 log).
+
+- **The 0.2.2 kernel wave (fs/process/wasi, landed 2026-10-07
+  evening)** — all A3-additive std surface over the EXTERN route
+  (§6.4): no prelude growth, no kernel tails, canaries never moved.
+  std.fs (metadata/exists/kinds/size, mkdir/rename/remove family,
+  read_dir with the cookie loop, append_file, seek/tell), std.process
+  (args/environ/getenv/exit/stdio consts), std.wasi (fd_stat/
+  fd_size/poll_read). The wave's laws: the errno folds use WASI's
+  own table so Err texts agree across runtimes; the host-out
+  ALIGNMENT law (u64 out-pointers round to 8); the portable append
+  idiom (seek END precedes the write — fdflags APPEND is not
+  honored uniformly); ONE extern owner per syscall name. The
+  interpreted hosts grew shims: boot's interp.c (the fs syscall
+  set, wasmtime-layout dirents — tight-packed) and the self
+  runner's VFS (directories: kind/deleted on FileEnt, fd-stable
+  indices, subtree rename, implicit-top-down ancestors). Coverage:
+  tests/std/{fs,fs2,process,process_exit,wasi} + tools/fs_crossrt.sh
+  (the gate's 6c leg) + tests/print/fmt_base_nofloat (defect 101).
+  Compiler defects the wave exposed and closed: 101 (sprint_bits
+  behind the float gate — an invalid module from '{:x}' in a
+  float-free program) and 102 (walkers with hardcoded tyidx 2 under
+  extern-shifted type tables — invalid modules; KIds.walker_type).
+  The 0.2.2 line is COMPLETE per plan §2.2.

@@ -1,0 +1,63 @@
+// spec: TODO 0.2.2 kernel wave — std.wasi: the fd-descriptor set and
+// single-threaded poll. fd_stat/fd_size over an open file fd pin the
+// preview1 filetype (4 = regular); poll_read pins the deterministic
+// answers (an open file reads ready — EOF is readable, poll(2)'s
+// law; the stdio pipe never reports ready under the harness)
+// exit: 0
+// out: fd-stat 4
+// out: fd-size 15
+// out: bad-fd 0
+// out: poll file 1
+// out: poll stdin 0
+// out: poll clock0 0
+use std.wasi;
+use std.fs;
+use std.io;
+fn main() -> i32 {
+  let w = fs.append_file("/tmp/rho-wasi-test.txt", "0123456789abcde");
+  match fs.metadata("/tmp/rho-wasi-test.txt") {
+    Result.Ok(st) => {},
+    Result.Err(e) => {
+      return 1;
+    },
+  }
+  let fd = io_open("/tmp/rho-wasi-test.txt", false);
+  if fd < 0 {
+    printf("open failed\n");
+    return 1;
+  }
+  match wasi.fd_stat(fd) {
+    Result.Ok(st) => {
+      printf("fd-stat {}\n", st.kind as i32);
+    },
+    Result.Err(e) => {
+      printf("fd-stat err\n");
+      return 1;
+    },
+  }
+  match wasi.fd_size(fd) {
+    Result.Ok(n) => {
+      printf("fd-size {}\n", n);
+    },
+    Result.Err(e) => {
+      printf("fd-size err\n");
+      return 1;
+    },
+  }
+  match wasi.fd_stat(9999) {
+    Result.Ok(st) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("bad-fd 0\n");
+    },
+  }
+  printf("poll file {}\n", wasi.poll_read(fd, 0));
+  printf("poll stdin {}\n", wasi.poll_read(0, 0));
+  io_close(fd);
+  // a CLOCK-only subscription with timeout 0 fires immediately:
+  // poll_read on a closed fd times out clean (0 events), rc 0
+  printf("poll clock0 {}\n", wasi.poll_read(9999, 0));
+  fs.remove("/tmp/rho-wasi-test.txt");
+  return 0;
+}

@@ -15,6 +15,7 @@
 #include <inttypes.h>
 #include <sys/stat.h>
 #include <dirent.h>
+#include <poll.h>
 #include <string.h>
 #include <stdlib.h>
 #include "wasm.h"
@@ -1130,6 +1131,11 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
                 return true;
             }
             int dupfd = dup((int)args[0]);
+            // rewind BEFORE fdopendir: the dup inherits the fd's
+            // mid-directory position (page 1 read ahead), and the
+            // cookie skip below walks from the START — without the
+            // rewind the two skips compound (fs3's 128-of-200)
+            if (dupfd >= 0) lseek(dupfd, 0, SEEK_SET);
             DIR *d = dupfd >= 0 ? fdopendir(dupfd) : NULL;
             if (!d) {
                 if (dupfd >= 0) close(dupfd);
@@ -1256,6 +1262,80 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
             return true;
         }
         if (strcmp(imp->name, "environ_get") == 0 && nargs == 2) {
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
+        // poll_oneoff(in, out, nsubscriptions, nevents_ptr) -> errno
+        // (single-threaded: fd_read readiness via poll(2), a clock
+        // subscription caps the wait at its timeout; subscriptions
+        // the buffer cannot hold are EINVAL)
+        if (strcmp(imp->name, "poll_oneoff") == 0 && nargs == 4) {
+            u64 mem_end = (u64)x->mem_pages * 65536ULL;
+            if (args[0] + args[2] * 48 > mem_end
+                || args[1] + args[2] * 32 > mem_end
+                || args[3] + 4 > mem_end) {
+                *result = 28;
+                *has_result = true;
+                return true;
+            }
+            struct pollfd pfds[64];
+            u32 n = (u32)args[2];
+            u32 nfds = 0;
+            i64 timeout_ns = -1;
+            bool have_clock = false;
+            for (u32 i = 0; i < n && i < 64; i++) {
+                u64 sub = args[0] + (u64)i * 48;
+                u32 tag;
+                memcpy(&tag, x->mem + sub + 8, 4);
+                if (tag == 0) {
+                    u64 t;
+                    memcpy(&t, x->mem + sub + 24, 8);
+                    if (!have_clock || (i64)t < timeout_ns)
+                        timeout_ns = (i64)t;
+                    have_clock = true;
+                } else if (tag == 1 && nfds < 64) {
+                    i32 fd;
+                    memcpy(&fd, x->mem + sub + 16, 4);
+                    pfds[nfds].fd = fd;
+                    pfds[nfds].events = POLLIN;
+                    pfds[nfds].revents = 0;
+                    nfds++;
+                }
+            }
+            int tmo_ms = have_clock
+                         ? (int)(timeout_ns / 1000000) : -1;
+            if (tmo_ms < 0) tmo_ms = 0;   // a 0-timeout clock waits 0
+            int rc = poll(pfds, (nfds_t)nfds, tmo_ms);
+            (void)rc;
+            u32 wrote = 0;
+            for (u32 i = 0; i < n; i++) {
+                u64 sub = args[0] + (u64)i * 48;
+                u32 tag;
+                memcpy(&tag, x->mem + sub + 8, 4);
+                bool ready = false;
+                if (tag == 0) {
+                    ready = true;   // the clock fired (0-timeout law)
+                } else if (tag == 1) {
+                    i32 sfd;
+                    memcpy(&sfd, x->mem + sub + 16, 4);
+                    for (u32 k = 0; k < nfds; k++) {
+                        if (pfds[k].fd == sfd
+                            && (pfds[k].revents & POLLIN)) {
+                            ready = true;
+                            break;
+                        }
+                    }
+                }
+                if (!ready) continue;
+                u64 ev = args[1] + (u64)wrote * 32;
+                memset(x->mem + ev, 0, 32);
+                memcpy(x->mem + ev, x->mem + sub, 8);   // userdata
+                u16 ty = tag == 0 ? 0 : 1;
+                memcpy(x->mem + ev + 10, &ty, 2);
+                wrote++;
+            }
+            memcpy(x->mem + args[3], &wrote, 4);
             *result = 0;
             *has_result = true;
             return true;

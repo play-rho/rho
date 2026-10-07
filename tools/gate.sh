@@ -329,6 +329,10 @@ fi
 leg "6b" "std.io cross-runtime"
 cap 120 sh tools/io_crossrt.sh || fail "std.io cross-runtime divergence"
 
+# ---- 6c: std.fs across both runtimes (0.2.2 kernel wave) ------------------------------
+leg "6c" "std.fs cross-runtime"
+cap 120 sh tools/fs_crossrt.sh || fail "std.fs cross-runtime divergence"
+
 # ---- 7: the conformance map ----------------------------------------------------------
 leg 7 "conformance map"
 cap 60 python3 tools/conformance.py > /tmp/gate-map.log \

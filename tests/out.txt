@@ -181,6 +181,7 @@ ok   file:tests/std/collections_api_test.rho
 ok   file:tests/std/collections_test.rho
 ok   file:tests/std/encoding_test.rho
 ok   file:tests/std/fs2_test.rho
+ok   file:tests/std/fs3_test.rho
 ok   file:tests/std/fs_test.rho
 ok   file:tests/std/generic_show_test.rho
 ok   file:tests/std/hash_test.rho
@@ -188,6 +189,8 @@ ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/parse_test.rho
 ok   file:tests/std/pipelines_test.rho
+ok   file:tests/std/process_exit_test.rho
+ok   file:tests/std/process_test.rho
 ok   file:tests/std/props2_test.rho
 ok   file:tests/std/props_test.rho
 ok   file:tests/std/rand_os_test.rho
@@ -196,10 +199,11 @@ ok   file:tests/std/time_now_test.rho
 ok   file:tests/std/time_test.rho
 ok   file:tests/std/utf8_test.rho
 ok   file:tests/std/vec_growth_struct_test.rho
+ok   file:tests/std/wasi_test.rho
 ok   file:tests/std/wasm_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-204/204 passed
+208/208 passed

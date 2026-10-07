@@ -2323,12 +2323,47 @@ first). The additive law (plan §0) governs everything.
       rules; no re-pin was needed). Verified: selftest 2096/0,
       suites 188/188, battery + superdiff green, fmt fixpoint
       on every touched file.]
-- [ ] **W.next (0.2.2)** std productivity wave (Vec/Map API +
+- [x] **W.next (0.2.2)** std productivity wave (Vec/Map API +
       private fields, ByteBuf, sort/binary_search/parse/to_text,
       fold/map/filter, std.fs/process/encoding/hash, std.wasi
       completion) — plan §2.2 governs. **W.R16 rides FIRST**, ahead of
       every std item: the std packages are where the casts and the
-      counters live.
+      counters live. [CLOSED 2026-10-07 evening, session 15: the
+      KERNEL wave lands as slices H/I/J over the EXTERN route
+      (R10's surface — no new kernel tails, canaries never moved):
+      std.fs (metadata/exists/is_dir/is_file/size, mkdir/rename/
+      remove_file/remove_dir/remove, read_dir with the cookie
+      pagination loop, append_file, seek/tell), std.process
+      (args/environ/getenv/exit/stdio consts; the deterministic
+      EMPTY shims interpreted, real under external runtimes),
+      std.wasi (fd_stat/fd_size/poll_read over fdstat/filestat/
+      poll_oneoff; ONE extern owner per syscall name — time owns
+      the clock, rand owns entropy, process owns argv/env, fs owns
+      the path set). Both interpreted hosts grew the syscall
+      shims: boot's interp.c (wasmtime-layout tight-packed dirents,
+      the rewind law — fdopendir inherits the dirfd's read-ahead
+      position and the cookie skip compounds without it, caught by
+      fs3's 200-file pagination pin) and the self runner's VFS
+      (directories with fd-stable node indices, subtree rename,
+      implicit top-down ancestors). New laws the wave taught: the
+      errno folds use WASI's own table (Err texts agree across
+      runtimes), the host-out ALIGNMENT law (u64 out-pointers
+      round to 8 — wasmtime refuses unaligned), the portable
+      append idiom (seek END precedes the write; fdflags APPEND is
+      not honored uniformly — wasmtime writes at 0). Defects 101
+      ('{:x}' in a float-free module emitted an invalid module —
+      sprint_bits wrongly parked behind the float gate) and 102
+      (walkers hardcoded tyidx 2 under extern-shifted type tables
+      — invalid modules, KIds.walker_type) filed and closed
+      same-session. Pins: tests/std/{fs,fs2,fs3,process,
+      process_exit,wasi} + tests/print/fmt_base_nofloat; every
+      std file verified IDENTICAL under the self compiler's own
+      binary (fs/process/wasi rows ride RHO_FUEL above the self
+      interpreter's per-run instruction ceiling — the known
+      self-infra limit, the props/props2 law); tools/fs_crossrt.sh
+      pins boot-vs-wasmtime agreement as the gate's 6c leg.
+      0.2.2 is COMPLETE per plan §2.2 — the release tag rides the
+      next session's hygiene pass.]
 - [ ] **W.next (0.2.3)** the big three: fixed ABI (§3, D29–D34),
       threads + capability gating (§4), traits/resources/Drop/
       Default/marker traits/derive (§5), `Clone` (moved here from the
@@ -2361,6 +2396,97 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-07 evening (session 15 — the KERNEL wave closes 0.2.2: std.fs/process/wasi over the extern route; defects 101/102 filed and closed)
+
+- opened 18:15. The uncommitted tree at open was CLEAN (both
+  parallel sessions had settled; the native session's last commit
+  was 09b6a91 at 07:11 — the one-tree-one-writer wait for the
+  syscall-floor design was over: slice 5+'s notes had landed as
+  47c2428, exit+write direct syscalls for the NATIVE runtime,
+  orthogonal to the wasm kernel's extern surface).
+- **THE ROUTE DECISION**: the kernel wave rode R10's two-segment
+  EXTERN surface, not new k.* tails — the same route std.time/
+  std.rand already take. No prelude growth, no kernel-template
+  changes, both canaries byte-stable throughout. Probe-verified
+  FIRST: a module declaring extern path_open alongside the
+  kernel's own import (the duplicate name) links and runs under
+  BOTH runtimes.
+- **DEFECT 101 (boot, found by the wave's first probe)**: printf
+  '{:x}' kin in a FLOAT-FREE module emitted the sprint_bits call
+  through k_ids.sprint_bits = 0 — an INVALID module
+  (wasm-validate: expected [i32 x4] got [i64,...]; the interp
+  died 'stack underflow'). sprint_bits is an INTEGER render tail
+  wrongly parked behind the float gate (F1.5 lumped it in). Fix:
+  the kernel emits it when a base directive was seen
+  (ck_note_base_directive; W.R4's saw_float flag gains a sibling).
+  Self never had the bug. Pin: tests/print/fmt_base_nofloat.
+- **DEFECT 102 (self, found by fs_test under rho-self)**: a
+  module combining EXTERNS + WALKERS (a Vec[string] local and an
+  fd_readdir call) emitted k.walk.* fns with HARDCODED tyidx 2 —
+  but extern types occupy the type table's head, shifting the
+  kernel's walker type off 2 — an invalid module ("implicit
+  return, expected [i32] but got []") that the lenient interp
+  ran into 'panic: unwrap on empty'. kernel_install_f was
+  W.R10-aware (dynamic bases); the three walker generators in
+  irgen.rho were not. Fix: KIds carries walker_type from the live
+  base. Minimized over a dozen probes (m8/sp-series); the self
+  canary stays byte-stable (ty_base=0 without externs).
+- **SLICE H (std.fs)**: metadata/exists/is_dir/is_file/size,
+  mkdir/rename/remove_file/remove_dir/remove, read_dir (Vec of
+  names, . and .. never surface, the cookie pagination loop),
+  append_file, seek/tell. The errno folds use WASI's own table
+  (44/20/55/54/31/2/63/29) so Err texts agree across runtimes.
+  Two portability laws the landing taught: the host-out
+  ALIGNMENT law (wasmtime refuses unaligned u64 out-pointers —
+  every buffer rounds up to 8 with slack) and the portable
+  append idiom (fdflags APPEND is not honored uniformly —
+  wasmtime writes at position 0 — so seek END precedes the
+  write).
+- **BOTH HOSTS**: boot's interp.c grew the fs syscall shims
+  (fd_seek/tell with the whence law, fdstat/filestat in the
+  preview1 layouts, fd_readdir with TIGHT-PACKED dirents —
+  wasmtime's own layout, hexdump-verified, no tail padding — and
+  the REWIND law: fdopendir inherits the dirfd's read-ahead
+  position and the cookie skip compounds without an lseek-to-0
+  first; caught by fs3's 200-file pagination pin, which read
+  128-of-200 before the fix), path_open honors the full preview1
+  bit law (DIRECTORY/EXCL oflags, APPEND fdflags, TRUNC as its
+  OWN bit — the kernel tail's 9 keeps its historical bytes),
+  args/environ answer DETERMINISTICALLY EMPTY (the clock's
+  never-pin law). The self runner's VFS grew DIRECTORIES:
+  FileEnt carries kind + deleted (fd indices stay stable through
+  removal), children walk by path prefix, rename moves the
+  subtree, mkdir grows ancestors implicitly (top-down), the
+  virtual cwd "." is a real dir node (defect 24's empty-read law
+  preserved).
+- **SLICE I (std.process)**: args/environ/getenv/exit + the
+  stdio handle consts. The unit-result extern (proc_exit:
+  fn(i32)) parses and links on both compilers. Externs are NOT
+  first-class values ('static has no storage') — the shared
+  raw_list takes a bool selector. exit stops execution at the
+  call (exit: 7 pin; wasmtime agrees). Verified under wasmtime
+  with REAL argv (argc 3 with trailing words) and --env.
+- **SLICE J (std.wasi)**: fd_stat/fd_size/poll_read over
+  fd_fdstat_get/fd_filestat_get/poll_oneoff. The ONE-OWNER map:
+  time owns clock_time_get, rand owns random_get, process owns
+  args/environ/proc_exit, fs owns the path set + seek/tell/
+  readdir — wasi owns the fd-descriptor set + poll (no
+  re-exports: no cross-package aliasing exists). poll is
+  single-threaded by law; the deterministic shims: a 0-timeout
+  clock fires, an open file fd reads ready (EOF is readable —
+  poll(2)'s law), the stdio pipes never do.
+- **THE GATE**: leg 6c (tools/fs_crossrt.sh) pins boot-vs-wasmtime
+  agreement on the fs surface (stdout + exit + the on-disk tree)
+  beside io_crossrt's 6b. Full gate green (rerun clean after a
+  concurrent-run flake — running the suites while a background
+  gate leg swaps the binary can fail a fork; the gate is
+  exclusive now).
+- Open observations filed, not fixed (pre-existing, unpinned
+  edges): boot's host_fd_write returns errno 8 WITHOUT writing
+  the nwritten cell on a failed file write — the k.io_write tail
+  then reads a stale count (fd 1/2 writes basically never fail;
+  disk-full on a file fd is the reachable case).
 
 ### 2026-10-07 (session 14 — W.R16 steps 1+3: the law text + the compiler alignment; defects 93 closed, 94 filed)
 

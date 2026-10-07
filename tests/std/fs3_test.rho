@@ -1,0 +1,119 @@
+// spec: TODO 0.2.2 kernel wave — std.fs part 3: the readdir COOKIE
+// PAGINATION path — a directory whose dirents exceed one 4K page
+// (200 files, ~7KB of entries) forces the loop's second call with a
+// resume cookie; the count and the first/last names pin it (fs2's
+// law: the split rides the self interpreter's per-run budget)
+// exit: 0
+// out: page-count 200
+// out: edges 1 1
+// out: gone 0
+use std.fs;
+use std.collections.Vec;
+fn has(xs: Vec[string], want: string) -> bool {
+  let mut i = 0;
+  while i < xs.len() {
+    if xs.get(i).get_or("") == want {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+fn main() -> i32 {
+  let root = "/tmp/rho-fs3-test";
+  fs.remove_dir(root);
+  fs.remove(root);
+  let m = fs.mkdir(root);
+  let mut i = 0;
+  while i < 200 {
+    let w = fs.append_file(root + "/file-" + pad3(i), "x");
+    i = i + 1;
+  }
+  match fs.read_dir(root) {
+    Result.Ok(names) => {
+      printf("page-count {}\n", names.len());
+      printf("edges {} {}\n", if has(names, "file-000") {
+        1
+      } else {
+        0
+      }, if has(names, "file-199") {
+          1
+        } else {
+          0
+        });
+    },
+    Result.Err(e) => {
+      printf("readdir failed {}\n", e);
+      return 1;
+    },
+  }
+  let mut j = 0;
+  while j < 200 {
+    fs.remove(root + "/file-" + pad3(j));
+    j = j + 1;
+  }
+  match fs.remove_dir(root) {
+    Result.Ok(v) => {
+      printf("gone {}\n", if fs.exists(root) {
+        1
+      } else {
+        0
+      });
+    },
+    Result.Err(e) => {
+      return 1;
+    },
+  }
+  return 0;
+}
+fn pad3(n: i32) -> string {
+  if n < 10 {
+    return "00" + to_text(n);
+  }
+  if n < 100 {
+    return "0" + to_text(n);
+  }
+  return to_text(n);
+}
+fn to_text(n: i32) -> string {
+  if n == 0 {
+    return "0";
+  }
+  let mut digits = "";
+  let mut v = n;
+  while v > 0 {
+    digits = string_from_digit(v % 10) + digits;
+    v = v / 10;
+  }
+  return digits;
+}
+fn string_from_digit(d: i32) -> string {
+  if d == 0 {
+    return "0";
+  }
+  if d == 1 {
+    return "1";
+  }
+  if d == 2 {
+    return "2";
+  }
+  if d == 3 {
+    return "3";
+  }
+  if d == 4 {
+    return "4";
+  }
+  if d == 5 {
+    return "5";
+  }
+  if d == 6 {
+    return "6";
+  }
+  if d == 7 {
+    return "7";
+  }
+  if d == 8 {
+    return "8";
+  }
+  return "9";
+}

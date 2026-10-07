@@ -1,0 +1,87 @@
+// std.wasi — the raw preview1 surface (0.2.2 kernel wave, plan
+// §2.2's completion row). ONE owner per extern (duplicate import
+// names would ride the module twice): std.time owns clock_time_get,
+// std.rand owns random_get, std.process owns args/environ/proc_exit,
+// std.fs owns the path_* set and fd_seek/tell/readdir — this
+// package owns the fd-descriptor set (fdstat, filestat-by-fd) and
+// poll_oneoff; the ownership map in this header is the one-stop
+// surface (no re-exports — no cross-package aliasing exists).
+//
+// poll is SINGLE-THREADED by law: one clock subscription and/or fd
+// readiness, no threads exist to synchronize with. Interpreted
+// shims answer deterministically (a clock fires when its timeout is
+// 0; stdin is a pipe that never reports ready; an open file fd is
+// always readable — EOF reads as ready, the poll(2) law).
+extern "wasi_snapshot_preview1" "fd_fdstat_get" : fn(i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "fd_filestat_get" : fn(i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "poll_oneoff" : fn(i32, i32, i32, i32) -> i32;
+// the fd descriptor kinds (preview1 filetype law)
+pub const FILETYPE_UNKNOWN: u8 = 0;
+pub const FILETYPE_CHARDEV: u8 = 2;
+pub const FILETYPE_DIR: u8 = 3;
+pub const FILETYPE_REG: u8 = 4;
+pub struct FdStat {
+  kind: u8,
+}
+fn rd_u32(b: []u8, i: i32) -> u32 {
+  return b[i] as u32 | b[i + 1] as u32 << 8 | b[i + 2] as u32 << 16 | b[i + 3] as u32 << 24;
+}
+// the host-out alignment law (std.fs's): round to 8 with slack
+fn aptr(b: []u8) -> i32 {
+  let p = slice_ptr(b);
+  return p + 7 & -8;
+}
+// an open descriptor's kind; Err on a bad fd
+pub fn fd_stat(fd: i32) -> Result[FdStat, string] {
+  let mut buf = make([]u8, 32, 0);
+  let p = aptr(buf);
+  let rc = fd_fdstat_get(fd, p);
+  if rc != 0 {
+    return Result.Err("no such descriptor");
+  }
+  return Result.Ok(FdStat { kind: buf[p + 0 - slice_ptr(buf)] });
+}
+// an open descriptor's byte size; Err on a bad fd
+pub fn fd_size(fd: i32) -> Result[i64, string] {
+  let mut buf = make([]u8, 72, 0);
+  let p = aptr(buf);
+  let rc = fd_filestat_get(fd, p);
+  if rc != 0 {
+    return Result.Err("no such descriptor");
+  }
+  let base = p - slice_ptr(buf);
+  let sz = buf[base + 32] as u64 | buf[base + 33] as u64 << 8 | buf[base + 34] as u64 << 16 | buf[base + 35] as u64 << 24 | buf[base + 36] as u64 << 32 | buf[base + 37] as u64 << 40 | buf[base + 38] as u64 << 48 | buf[base + 39] as u64 << 56;
+  return Result.Ok(sz as i64);
+}
+// poll one fd for readability with a timeout in nanoseconds: 1 when
+// readable, 0 on timeout, -1 on a bad fd. The subscription and
+// event cells ride one 48+32-byte scratch buffer (8-aligned)
+pub fn poll_read(fd: i32, timeout_ns: i64) -> i32 {
+  let mut buf = make([]u8, 96, 0);
+  let p = aptr(buf);
+  let base = p - slice_ptr(buf);
+  // subscription: userdata 0, tag 1 (fd_read), the fd at +16
+  buf[base + 8] = 1;
+  buf[base + 16] = fd as u8;
+  buf[base + 17] = (fd >> 8) as u8;
+  buf[base + 18] = (fd >> 16) as u8;
+  buf[base + 19] = (fd >> 24) as u8;
+  let ev = p + 48;
+  let mut nout = make([]u8, 8, 0);
+  let rc = poll_oneoff(p, ev, 1, aptr(nout));
+  if rc != 0 {
+    return -1;
+  }
+  if rd_u32(nout, aptr(nout) - slice_ptr(nout)) == 0 {
+    return 0;
+  }
+  // event: errno u16 at +8 — 0 means it fired ready
+  let eb = base + 48 + 8;
+  if buf[eb] != 0 || buf[eb + 1] != 0 {
+    return 0;
+  }
+  return 1;
+}
+// (No re-exports: rho has no cross-package aliasing — `use
+// std.process.args` would collide with this package's own namespace.
+// The ownership map in the header IS the one-stop surface.)

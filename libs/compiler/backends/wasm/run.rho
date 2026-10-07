@@ -496,7 +496,56 @@ fn call_import(mut x: Exe, imp_idx: i32, args: []u64) -> Result[u64, string] {
   if im.field == "environ_get" {
     return Result.Ok(0);
   }
+  if im.field == "poll_oneoff" {
+    return Result.Ok(host_poll_oneoff(mut x, args[0], args[1], args[2], args[3]));
+  }
   return Result.Err("unknown host import");
+}
+// poll_oneoff(in, out, nsubscriptions, nevents_ptr) -> errno — the
+// deterministic answers (the CONTRACT): a clock subscription fires
+// (0-timeout law), an OPEN node fd reads ready (EOF is readable,
+// poll(2)'s law), the stdio pipes never do
+fn host_poll_oneoff(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+  if a0 + a2 * 48 > mem_size(x) as u64 || a1 + a2 * 32 > mem_size(x) as u64 || a3 + 4 > mem_size(x) as u64 {
+    return 28;
+  }
+  let mut wrote: u64 = 0;
+  let mut i: u64 = 0;
+  while i < a2 {
+    let sub = a0 + i * 48;
+    let tag = rd_u32(x.mem, sub + 8);
+    let ready = if tag == 0 {
+      true
+    } else {
+      if tag == 1 {
+        let fd = rd_u32(x.mem, sub + 16) as i64;
+        fd >= 4 && (fd - 4) < x.files.len() as i64 && x.files.get((fd - 4) as i32).get().open
+      } else {
+        false
+      }
+    };
+    if ready {
+      let ev = a1 + wrote * 32;
+      let mut k = 0;
+      while k < 32 {
+        x.mem[(ev + k as u64) as i32] = 0;
+        k = k + 1;
+      }
+      let mut j = 0;
+      while j < 8 {
+        x.mem[(ev + j as u64) as i32] = x.mem[(sub + j as u64) as i32];
+        j = j + 1;
+      }
+      if tag == 1 {
+        // event: errno u16 @8 stays 0, type u16 @10 = fd_read
+        x.mem[(ev + 10) as i32] = 1;
+      }
+      wrote = wrote + 1;
+    }
+    i = i + 1;
+  }
+  wr_u32(mut x.mem, a3, wrote as u32);
+  return 0;
 }
 // ---- the virtual filesystem (the syscall-tail host) --------------------------------------
 //
@@ -827,7 +876,9 @@ fn host_fd_fdstat_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
 // fd_readdir(fd, buf, buf_len, cookie:i64, bufused_ptr) -> errno.
 // The tight pack (24-byte head + name, no tail pad — wasmtime's
 // layout), sequential d_next over the SKIPPED-dot entries (boot's
-// law — the std layer never sees . or ..), d_ino = node index + 1
+// law — the std layer never sees . or ..), d_ino = node index + 1.
+// The node table IS the position (no read-ahead, no rewind needed
+// — the virtual fs has no dirfd cursor to compound with the skip)
 fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
   if a1 + a2 > mem_size(x) as u64 || a4 + 4 > mem_size(x) as u64 {
     return 8;

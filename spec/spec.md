@@ -339,8 +339,15 @@ The prelude holds **exactly the mechanism-required kernel**:
 mechanism, or (through 0.1.x) a std mechanism (spec §10).
 Everything else — collections, io (read_line lives in std.io, not
 the kernel), json, utf-8 — is a package in `std/`; 0.2.2's
-additions (encoding, hash) followed the same law: hex/base64 and
-FNV/SHA-256 are ordinary rho over existing kernels — no growth.
+additions followed the same law: hex/base64 and FNV/SHA-256
+(encoding, hash) are ordinary rho over existing kernels, and the
+fs/process/wasi kernel wave rode the extern surface (§6.4's
+two-segment form) — the preview1 syscall set (path_open's full bit
+law, fd_seek/tell/readdir, the path_* mutators, filestat, args/
+environ, proc_exit, poll_oneoff) imports per-use with NO new kernel
+tails; the interpreted hosts answer the deterministic shims (the
+empty-args/environ law, the 0-timeout poll law), one extern owner
+per syscall name.
 
 The 0.2.1 additive growth, argued per that law: `Option.ok_or` /
 `ok_or_else` (W.R9) are ordinary prelude rho over the existing
