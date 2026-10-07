@@ -1,0 +1,8 @@
+// spec: syntax §7 (W.0.2.3b) — a tuple pattern matches the arity
+// expect: element(s)
+fn main() -> i32 {
+  match (1, 2, 3) {
+    (a, b) => { return a; },
+  }
+  return 0;
+}

@@ -101,6 +101,24 @@ static Node *parse_postfix(P *p, Node *e) {
         }
         if (p_at(p, T_DOT)) {
             p->pos++;
+            // W.0.2.3b: an integer after the dot is the positional
+            // tuple projection t.0 — field and method names stay
+            // identifiers, so this cannot collide with either
+            if (p_at(p, T_INT)) {
+                Node *n = p_new(p, ND_TUP_IX);
+                n->span = e->span;
+                n->u.tup_ix.recv = e;
+                u64 ix = p_cur(p)->ival;
+                p->pos++;
+                if (ix > 0xffffffffu) {
+                    p_err(p, "tuple index %llu is out of range",
+                          (unsigned long long)ix);
+                }
+                n->u.tup_ix.idx = (u32)ix;
+                p_stamp_end(p, n);
+                e = n;
+                continue;
+            }
             Sym name = p_expect_ident(p, "a field or method name");
             if (name.id == 0) return e;
             if (p_at(p, T_LP)) {
@@ -401,10 +419,44 @@ static Node *parse_primary(P *p) {
     }
     case T_LP: {
         p->pos++;
+        if (p_at(p, T_RP)) {
+            // `()` never parses — the unit value has no literal
+            p_err(p, "'()' never parses: the unit value has no "
+                 "literal and the unit type is unnameable");
+            p->pos++;
+            return NULL;
+        }
         bool save = p->no_struct_lit;
         p->no_struct_lit = false;
         Node *e = parse_expr(p);
         p->no_struct_lit = save;
+        if (!e) return NULL;
+        if (p_at(p, T_COMMA)) {
+            // W.0.2.3b: a tuple literal — two or more expressions,
+            // or exactly one with a trailing comma (the 1-tuple);
+            // multi-element literals refuse the trailing comma (the
+            // slice-literal law)
+            Node *n = p_new(p, ND_TUPLE);
+            n->span = e->span;
+            APUSH(n->u.elems, e);
+            while (p_eat(p, T_COMMA)) {
+                if (p_at(p, T_RP)) {
+                    if (ALEN(n->u.elems) > 1)
+                        p_err(p, "trailing comma in tuple literal "
+                             "(only the 1-tuple carries one)");
+                    break;
+                }
+                bool s2 = p->no_struct_lit;
+                p->no_struct_lit = false;
+                Node *el = parse_expr(p);
+                p->no_struct_lit = s2;
+                if (!el) return n;
+                APUSH(n->u.elems, el);
+            }
+            p_expect(p, T_RP, "')' in tuple literal");
+            p_stamp_end(p, n);
+            return n;
+        }
         p_expect(p, T_RP, "')'");
         return e;
     }
@@ -459,11 +511,14 @@ static Node *parse_primary(P *p) {
 
 // ---- patterns (§7) ---------------------------------------------------------------------
 //
-// pattern   := literal | ident | '_' | variant | struct_pat
+// pattern   := literal | ident | '_' | variant | struct_pat | tuple_pat
 // variant   := path '(' patterns? ')' | path '{' binders? '}'
 // struct_pat := path '{' ident ':' pattern (',' …)* ','? '}'
-// A '{' with `ident ':'` inside is a struct pattern; bare `ident`s
-// are the variant shorthand (binds payload fields by name).
+// tuple_pat := '(' pattern ',' … ')' — ≥2, or 1 with a trailing
+//              comma; binders inside a tuple pattern may carry
+//              `mut` (let position only — the checker refuses it
+//              in match arms); a bare '(' never starts anything
+//              else in pattern position (W.0.2.3b)
 
 Node *parse_pattern(P *p) {
     switch (p_kind(p)) {
@@ -471,6 +526,48 @@ Node *parse_pattern(P *p) {
         Node *lit = parse_primary(p);
         Node *n = p_new(p, ND_PAT_LIT);
         n->u.expr1 = lit;
+        return n;
+    }
+    case T_LP: {
+        p->pos++;
+        if (p_at(p, T_RP)) {
+            p_err(p, "'()' never parses: the unit value has no "
+                 "literal and the unit type is unnameable");
+            p->pos++;
+            return NULL;
+        }
+        Node *n = p_new(p, ND_PAT_TUPLE);
+        for (;;) {
+            bool m = p_eat(p, T_MUT);
+            Node *sub;
+            if (m && p_at(p, T_IDENT)) {
+                // the mut binder (let position only — the checker
+                // refuses it in match arms)
+                Sym nm = (p->toks + p->pos)->ident;
+                p->pos++;
+                sub = p_new(p, ND_PAT_BIND);
+                sub->u.name = nm;
+            } else {
+                // the general element: binder, '_', literal, nested
+                // tuple, variant — the full pattern grammar
+                sub = parse_pattern(p);
+            }
+            if (!sub) return NULL;
+            if (m) {
+                if (sub->kind != ND_PAT_BIND)
+                    p_err(p, "'mut' marks a binder, not a sub-pattern");
+                sub->pmut = true;
+            }
+            APUSH(n->u.elems, sub);
+            if (!p_eat(p, T_COMMA)) break;
+            if (p_at(p, T_RP)) {
+                if (ALEN(n->u.elems) > 1)
+                    p_err(p, "trailing comma in tuple pattern "
+                         "(only the 1-tuple carries one)");
+                break;
+            }
+        }
+        p_expect(p, T_RP, "')' in tuple pattern");
         return n;
     }
     case T_IDENT: {

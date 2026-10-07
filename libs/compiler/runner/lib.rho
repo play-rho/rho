@@ -353,17 +353,42 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       return Result.Err(e);
     },
   };
-  let pf = match parse.parse_file(norm) {
-    Result.Ok(p) => p,
-    Result.Err(e) => {
-      return Result.Err("parse: " + e);
+  // W.0.2.3b: a parse-refusal fixture still judges ITSELF — the
+  // header scan is textual when the parse fails (boot's runner
+  // scans text; the must-fail build below re-reports the parse
+  // error for the substring law)
+  let mut comments = Vec[string] { buf: [], n: 0 };
+  match parse.parse_file(norm) {
+    Result.Ok(p2) => {
+      let mut ci = 0;
+      while ci < p2.comments.len() {
+        comments.push(comment_text(norm, p2.comments.get(ci).get()));
+        ci = ci + 1;
+      }
     },
-  };
+    Result.Err(e2) => {
+      let mut ln: usize = 0;
+      let n = len(norm);
+      while ln < n {
+        let mut e3: usize = ln;
+        while e3 < n && norm[e3] != 10 {
+          e3 = e3 + 1;
+        }
+        let mut k = ln;
+        while k + 1 < e3 && (norm[k] == 32 || norm[k] == 9) {
+          k = k + 1;
+        }
+        if k + 1 < e3 && norm[k] == 47 && norm[k + 1] == 47 {
+          comments.push(take(norm, k, e3 - k));
+        }
+        ln = e3 + 1;
+      }
+    },
+  }
   let mut h = Headers { out_lines: Vec[string] { buf: [], n: 0 }, err_lines: Vec[string] { buf: [], n: 0 }, expects: Vec[string] { buf: [], n: 0 }, set_names: Vec[string] { buf: [], n: 0 }, set_vals: Vec[string] { buf: [], n: 0 }, exit_code: 0 };
   let mut i = 0;
-  while i < pf.comments.len() {
-    let c = pf.comments.get(i).get();
-    let text = comment_text(norm, c);
+  while i < comments.len() {
+    let text = comments.get(i).get();
     let v_out = header_value(text, "// out:");
     if v_out != "<none>" {
       h.out_lines.push(v_out);

@@ -85,7 +85,7 @@ void emit_discard_value(Em *em, Ty *t) {
 static u32 elem_size(Ty *t);
 
 // the byte width of a slice cell: scalars by kind, a struct ref one
-// i32 lane (4), an enum its lane row
+// i32 lane (4), an enum or a tuple its lane row (W.0.2.3b)
 static u32 elem_width(Em *em, Ty *t) {
     if (!t) return 4;
     if (t->kind == TY_APP) {
@@ -98,6 +98,14 @@ static u32 elem_width(Em *em, Ty *t) {
             return w;
         }
         return 4;   // a struct reference
+    }
+    if (t->kind == TY_TUPLE) {
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, t, &ln);
+        u32 w = 0;
+        for (u32 k = 0; k < ln; k++)
+            w += (u32)emit_lane_bytes(ls[k]);
+        return w;
     }
     return elem_size(t);
 }
@@ -240,11 +248,14 @@ void emit_index(Em *em, Node *n) {
         e(em, OP_I32_CONST, 4);
         e(em, OP_I32_ADD, 0);
         e(em, OP_I32_LOAD, 0);
-    } else if (el->kind == TY_APP && enum_decl_of(em, el)) {
-        // an enum element: the row loads with the lanes converted.
-        // The row's memory order IS the value's lane order (tag
-        // first, payload lanes after — the ctor and the element
-        // store both write it that way); fill the temps forward.
+    } else if ((el->kind == TY_APP && enum_decl_of(em, el))
+               || el->kind == TY_TUPLE) {
+        // an enum or tuple element (W.0.2.3b): the row loads with
+        // the lanes converted. The row's memory order IS the
+        // value's lane order (tag first, payload lanes after — the
+        // ctor and the element store both write it that way; a
+        // tuple is the same row without the tag); fill the temps
+        // forward.
         u32 ln;
         ValType *ls = lanes_of_ty(em, el, &ln);
         u32 r = new_slots_for(em, el);
@@ -842,7 +853,8 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
         em->bad = true;
         return;
     }
-    bool st_enum = el->kind == TY_APP && enum_decl_of(em, el);
+    bool st_enum = (el->kind == TY_APP && enum_decl_of(em, el))
+                || el->kind == TY_TUPLE;   // W.0.2.3b: the row element
     u32 b = park_pair(em, lhs->u.index.recv);
     u32 i = emit_idx_slot(em, lhs->u.index.idx, b + 1, true);
     emit_expr(em, rhs);
@@ -898,7 +910,8 @@ void emit_index_store_target(Em *em, Node *lhs) {
         em->bad = true;
         return;
     }
-    bool st_enum = el->kind == TY_APP && enum_decl_of(em, el);
+    bool st_enum = (el->kind == TY_APP && enum_decl_of(em, el))
+                || el->kind == TY_TUPLE;   // W.0.2.3b: the row element
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
     u32 b = park_pair(em, lhs->u.index.recv);
@@ -1066,6 +1079,150 @@ static void emit_bool_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
 
 // one placeholder: render the value's text, then pad/cat per the
 // directive (the checker guarantees the type agreements)
+static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb);
+
+// W.0.2.3b: render a value PARKED at slots a0+j0.. into the builder
+// `sub` — the tuple rendering's per-element walk (scalars sprint,
+// strings cat bare, Show impls call to_str on a retained receiver,
+// nested tuples recurse; the parked lanes are a borrow, so the only
+// +1s are the ones the renders themselves create and release)
+static void emit_show_parked(Em *em, Ty *st, u32 a0, ValType *lanes,
+                             u32 j0, u32 sub) {
+    if (!st) { em->bad = true; return; }
+    if (st->kind == TY_STRING) {
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_LOCAL_GET, a0 + j0);
+        emit_lane_conv(em, lanes[j0], VT_I32);
+        e(em, OP_LOCAL_GET, a0 + j0 + 1);
+        emit_lane_conv(em, lanes[j0 + 1], VT_I32);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+        return;
+    }
+    if (st->kind == TY_BOOL) {
+        e(em, OP_LOCAL_GET, a0 + j0);
+        ebtv(em, OP_IF);
+        frame_open(em, 2, SYM_NONE);
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, "true", 4));
+        e(em, OP_I32_CONST, 4);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+        e(em, OP_ELSE, 0);
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, "false", 5));
+        e(em, OP_I32_CONST, 5);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+        e(em, OP_END, 0);
+        frame_close(em);
+        return;
+    }
+    if (st->kind == TY_TUPLE) {
+        static const char open_[2] = "(";
+        static const char sep_[3] = ", ";
+        static const char close_[2] = ")";
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, open_, 1));
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+        u32 j = 0;
+        for (usize i = 0; i < ALEN(st->u.tuple.elems); i++) {
+            Ty *et = st->u.tuple.elems[i];
+            u32 ln;
+            (void)lanes_of_ty(em, et, &ln);
+            if (i) {
+                e(em, OP_LOCAL_GET, sub);
+                e(em, OP_I32_CONST, POOL_BASE + pool_add(em, sep_, 2));
+                e(em, OP_I32_CONST, 2);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sub);
+            }
+            emit_show_parked(em, et, a0, lanes, j0 + j, sub);
+            j += ln;
+        }
+        // the 1-tuple closes with ',)' — the trailing comma is the
+        // only distinguishing syntax (formatting §5.1b)
+        if (ALEN(st->u.tuple.elems) == 1) {
+            e(em, OP_LOCAL_GET, sub);
+            e(em, OP_I32_CONST, POOL_BASE + pool_add(em, ",", 1));
+            e(em, OP_I32_CONST, 1);
+            e(em, OP_CALL, k_ids.sb_cat);
+            e(em, OP_LOCAL_SET, sub);
+        }
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, close_, 1));
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+        return;
+    }
+    if (st->kind == TY_APP) {
+        // a Show impl's to_str over the parked value: struct-ref
+        // receivers retain for the call (the row is a borrow), enum
+        // receivers push their row; the result pair releases after
+        Node *ts = ck_impl_method(g_ck, "Show", st, em->cur_mod,
+                                  "to_str");
+        if (!ts) {
+            em->bad = true;
+            return;
+        }
+        void *idx = map_get(em->fn_idx, ptr_key(ts));
+        if (!idx) {
+            em->bad = true;
+            return;
+        }
+        u32 ln;
+        (void)lanes_of_ty(em, st, &ln);
+        for (u32 k = 0; k < ln; k++)
+            e(em, OP_LOCAL_GET, a0 + j0 + k);
+        if (ty_is_rc(em, st)) e(em, OP_CALL, k_ids.retain);
+        e(em, OP_CALL, (u32)(uintptr_t)idx);
+        u32 P = new_slot(em, ty_new(TY_I32));
+        u32 L = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_LOCAL_GET, P);
+        e(em, OP_LOCAL_GET, L);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+        e(em, OP_LOCAL_GET, P);
+        e(em, OP_CALL, k_ids.srelease);
+        return;
+    }
+    // scalars: the sprint family into (P, L), then cat
+    {
+        u32 P = new_slot(em, ty_new(TY_I32));
+        u32 L = new_slot(em, ty_new(TY_I32));
+        bool sig = st->kind == TY_I8 || st->kind == TY_I16
+                   || st->kind == TY_I32 || st->kind == TY_I64;
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_LOCAL_GET, a0 + j0);
+        emit_lane_conv(em, lanes[j0], lane_of(st));
+        if (st->kind == TY_F64) {
+            e(em, OP_CALL, k_ids.sprint_f64);
+        } else if (st->kind == TY_F32) {
+            e(em, OP_F64_PROMOTE_F32, 0);
+            e(em, OP_CALL, k_ids.sprint_f64);
+        } else if (st->kind == TY_I64 || st->kind == TY_U64) {
+            e(em, OP_CALL, sig ? k_ids.sprint_i64 : k_ids.sprint_u64);
+        } else {
+            if (sig) e(em, OP_I64_EXTEND_I32_S, 0);
+            else e(em, OP_I64_EXTEND_I32_U, 0);
+            e(em, OP_CALL, sig ? k_ids.sprint_i64 : k_ids.sprint_u64);
+        }
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_LOCAL_GET, P);
+        e(em, OP_LOCAL_GET, L);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+    }
+}
+
 static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
     Sem *as = sem_of(arg);
     Ty *at = as ? as->ty : NULL;
@@ -1136,6 +1293,29 @@ static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
         e(em, OP_LOCAL_SET, P);
     } else if (kind == TY_STRING) {
         emit_expr(em, arg);
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+        pair_owned = true;
+    } else if (kind == TY_TUPLE) {
+        // W.0.2.3b: the builtin '{}' rendering — a nested builder
+        // collects '(' elem (', ' elem)* ')', then the generic tail
+        // pads/cats it as one text and releases the block
+        u32 ns;
+        ValType *ls = lanes_of_ty(em, at, &ns);
+        emit_expr(em, arg);
+        u32 b = new_slots_for(em, at);
+        for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, b + k - 1);
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_I32_CONST, 16);
+        e(em, OP_CALL, k_ids.buf_alloc);
+        u32 sub = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, sub);
+        emit_show_parked(em, at, b, ls, 0, sub);
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_I32_CONST, 8);
+        e(em, OP_I32_SUB, 0);
+        e(em, OP_I32_LOAD, 0);
         e(em, OP_LOCAL_SET, L);
         e(em, OP_LOCAL_SET, P);
         pair_owned = true;

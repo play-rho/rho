@@ -648,6 +648,24 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) ->
     Ty.Var(_) | Ty.SelfT => {
       return Result.Err("a type variable rides H1.20 (generics)");
     },
+    Ty.Tuple(elems) => {
+      // W.0.2.3b: the tag-less row — the element slot counts,
+      // summed in order
+      let mut n2: u32 = 0;
+      let mut i: usize = 0;
+      while i < len(elems) {
+        match payload_slots(ck, ls, mut es, home, elems[i]) {
+          Result.Ok(w) => {
+            n2 = n2 + w;
+          },
+          Result.Err(msg) => {
+            return Result.Err(msg);
+          },
+        }
+        i = i + 1;
+      }
+      return Result.Ok(n2);
+    },
     _ => {
       return Result.Ok(1);
     },
@@ -691,6 +709,26 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
           return Result.Err("type '" + name + "' resolves nowhere");
         },
       }
+    },
+    Ty.Tuple(elems) => {
+      // W.0.2.3b: the lane of the sub-element covering `slot`
+      let mut off: u32 = 0;
+      let mut i: usize = 0;
+      while i < len(elems) {
+        match payload_slots(ck, ls, mut es, home, elems[i]) {
+          Result.Ok(w) => {
+            if slot < off + w {
+              return payload_lane(ck, ls, mut es, home, elems[i], slot - off);
+            }
+            off = off + w;
+          },
+          Result.Err(msg) => {
+            return Result.Err(msg);
+          },
+        }
+        i = i + 1;
+      }
+      return Result.Ok(0);
     },
     _ => {
       return Result.Ok(0);

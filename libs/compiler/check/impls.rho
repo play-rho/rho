@@ -52,6 +52,18 @@ pub struct ImplSym {
 }
 pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
   match t {
+    Ty.Tuple(els) => {
+      // W.0.2.3b: a tuple slot disables exactly when an element
+      // does — inherited, never rescued
+      let mut i: usize = 0;
+      while i < len(els) {
+        if slot_disables_default(ck, els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
     Ty.Slice(els) => {
       return true;
     },
@@ -144,6 +156,21 @@ pub fn lookup_type_admission(ck: Ck, name: string) -> Option[TypeSym] {
 }
 pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
   match t {
+    Ty.Tuple(els) => {
+      // W.0.2.3b: slotwise default, elementwise — a disabling
+      // element disables the whole tuple and no impl can rescue
+      let mut i: usize = 0;
+      while i < len(els) {
+        match default_eq_ok(ck, els[i], word) {
+          Result.Ok(_) => {},
+          Result.Err(e) => {
+            return Result.Err("tuple '" + render(t) + "' has a never-comparable element ('" + render(els[i]) + "')");
+          },
+        }
+        i = i + 1;
+      }
+      return Result.Ok(true);
+    },
     Ty.App(name, args) => {
       match lookup_type_admission(ck, name) {
         Option.Some(ts) => {
@@ -237,6 +264,20 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
 }
 pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
   match t {
+    Ty.Tuple(els) => {
+      // W.0.2.3b: hashable exactly when comparable (elementwise)
+      let mut i: usize = 0;
+      while i < len(els) {
+        match ty_hashable(ck, els[i], word) {
+          Result.Ok(_) => {},
+          Result.Err(e) => {
+            return Result.Err("tuple '" + render(t) + "' has a never-hashable element ('" + render(els[i]) + "')");
+          },
+        }
+        i = i + 1;
+      }
+      return Result.Ok(true);
+    },
     Ty.Slice(els) => {
       return Result.Err("slices are never hashable");
     },
@@ -506,6 +547,18 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
     return true;
   }
   match t {
+    Ty.Tuple(els) => {
+      // W.0.2.3b: the builtin rendering — printable exactly when
+      // every element is
+      let mut i: usize = 0;
+      while i < len(els) {
+        if !ty_printable(mut ck, els[i]) {
+          return false;
+        }
+        i = i + 1;
+      }
+      return true;
+    },
     Ty.Slice(els) => {
       bail(mut ck, "slices are never printable");
       return false;

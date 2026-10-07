@@ -70,6 +70,13 @@ static void record_cmp_refs(Ck *c, Ty *t) {
 static bool slot_disables_default(Ty *t) {
     if (!t) return true;
     if (t->kind == TY_SLICE || t->kind == TY_FN || t->kind == TY_PTR) return true;
+    if (t->kind == TY_TUPLE) {
+        // W.0.2.3b: a tuple slot disables exactly when an element
+        // does — the refusal is inherited, never rescued
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            if (slot_disables_default(t->u.tuple.elems[i])) return true;
+        return false;
+    }
     if (t->kind == TY_APP) {
         const char *n = sym_str(t->u.app.name);
         if (strcmp(n, "Result") == 0) return true;
@@ -115,7 +122,9 @@ Map *ck_slice_elems(Ck *c) {
 
 // record a managed slice element kind (the emitter's per-kind
 // slice walker family); struct refs need per-element release at the
-// block's death. Enum rows are borrows (0.1.0) and register none.
+// block's death. Enum rows are borrows (0.1.0) and register none —
+// and so do tuples (W.0.2.3b): the non-TY_APP gate below is the
+// tag-less row's borrow law too.
 void ck_record_slice_elem(Ck *c, Ty *elem) {
     if (!elem || elem->kind != TY_APP) return;
     TypeSym *ts = ck_lookup_type(c, c->cur_mod, elem->u.app.name);
@@ -199,6 +208,21 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
         diag_err(at->span, "ptr types are never comparable (addresses "
                  "are unobservable)");
         return false;
+    case TY_TUPLE: {
+        // W.0.2.3b: slotwise default, elementwise — a disabling
+        // element disables the whole tuple and no impl can rescue
+        // it (operator-trait impls target struct/enum only)
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            if (slot_disables_default(t->u.tuple.elems[i])) {
+                diag_err(at->span, "tuple '%s' has a never-comparable "
+                         "element ('%s')", ty_fmt(t),
+                         ty_fmt(t->u.tuple.elems[i]));
+                return false;
+            }
+            record_cmp_refs(c, t->u.tuple.elems[i]);
+        }
+        return true;
+    }
     case TY_WEAK:
         diag_err(at->span, "weak views are never comparable; compare get()");
         return false;
@@ -338,6 +362,20 @@ bool ck_hashable(Ck *c, Ty *t, Node *at) {
     case TY_WEAK:
         diag_err(at->span, "weak views are never hashable");
         return false;
+    case TY_TUPLE: {
+        // W.0.2.3b: the congruent default — hashable exactly when
+        // comparable (a disabling element disables both)
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            if (slot_disables_default(t->u.tuple.elems[i])) {
+                diag_err(at->span, "tuple '%s' has a never-hashable "
+                         "element ('%s')", ty_fmt(t),
+                         ty_fmt(t->u.tuple.elems[i]));
+                return false;
+            }
+            record_cmp_refs(c, t->u.tuple.elems[i]);
+        }
+        return true;
+    }
     case TY_APP: {
         const char *n = sym_str(t->u.app.name);
         if (strcmp(n, "Result") == 0) {
@@ -450,6 +488,14 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
     case TY_WEAK:
         diag_err(at->span, "weak views are never printable");
         return false;
+    case TY_TUPLE: {
+        // W.0.2.3b: the builtin rendering — printable exactly when
+        // every element is (never overridable; no impl can target
+        // a tuple)
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            if (!ck_ty_printable(c, t->u.tuple.elems[i], at)) return false;
+        return true;
+    }
     case TY_APP: {
         const char *n = sym_str(t->u.app.name);
         if (strcmp(n, "Option") == 0 || strcmp(n, "Result") == 0) {
@@ -988,6 +1034,45 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         }
         diag_err(e->span, "'%s' cannot be indexed", ty_fmt(t));
         return sem_set(e, ty_err())->ty;
+    }
+
+    case ND_TUPLE: {
+        // W.0.2.3b: each element types independently (unlike a
+        // slice, elements share nothing); a tuple-typed consumer
+        // threads its element types down per position. A tvar want
+        // (a generic's T) threads nothing — defect 96's law
+        Ty **elems = NULL;
+        Ty *wt = want && want->kind == TY_TUPLE ? want : NULL;
+        if (wt && ALEN(wt->u.tuple.elems) != ALEN(e->u.elems)) {
+            diag_err(e->span, "tuple consumer '%s' has %zu element(s) "
+                     "but the literal has %zu", ty_fmt(wt),
+                     ALEN(wt->u.tuple.elems), ALEN(e->u.elems));
+            wt = NULL;
+        }
+        for (usize i = 0; i < ALEN(e->u.elems); i++) {
+            Ty *ew = wt ? wt->u.tuple.elems[i] : NULL;
+            Ty *t = ck_expr(c, e->u.elems[i], ew);
+            if (!ty_is_err(t)) APUSH(elems, t);
+        }
+        return sem_set(e, ty_tuple(elems))->ty;
+    }
+
+    case ND_TUP_IX: {
+        Ty *t = ck_expr(c, e->u.tup_ix.recv, NULL);
+        if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        if (t->kind != TY_TUPLE) {
+            diag_err(e->span, "a positional projection '.%u' needs a "
+                     "tuple receiver, found '%s'", e->u.tup_ix.idx,
+                     ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        if (e->u.tup_ix.idx >= ALEN(t->u.tuple.elems)) {
+            diag_err(e->span, "tuple index %u is out of range for '%s' "
+                     "(arity %zu)", e->u.tup_ix.idx, ty_fmt(t),
+                     ALEN(t->u.tuple.elems));
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, t->u.tuple.elems[e->u.tup_ix.idx])->ty;
     }
 
     case ND_SLICE: {

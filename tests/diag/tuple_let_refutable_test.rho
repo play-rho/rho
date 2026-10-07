@@ -1,0 +1,7 @@
+// spec: syntax §5 (W.0.2.3b) — a destructuring let pattern must be
+// irrefutable (a literal element is refutable)
+// expect: must be irrefutable
+fn main() -> i32 {
+  let (1, b) = (1, 2);
+  return b;
+}

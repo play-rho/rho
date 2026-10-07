@@ -190,10 +190,63 @@ static bool frame_has_pending_defer(Em *em) {
     return false;
 }
 
+// W.0.2.3b: bind a destructuring pattern's binders out of the parked
+// tuple row at base+off — wildcards skip, nested tuples recurse at
+// their lane offsets (the match-bind borrow law: lane copies, no
+// retains, no scope tracking)
+static void tuple_bind_pat(Em *em, Node *p, Ty *t, u32 base,
+                           ValType *lanes, u32 off) {
+    if (!p || !t || t->kind != TY_TUPLE) return;
+    u32 j = off;
+    for (usize i = 0; i < ALEN(p->u.elems)
+                     && i < ALEN(t->u.tuple.elems); i++) {
+        Node *sub = p->u.elems[i];
+        Ty *et = t->u.tuple.elems[i];
+        u32 ln;
+        (void)lanes_of_ty(em, et, &ln);
+        if (sub->kind == ND_PAT_BIND) {
+            Local *loc = sem_of(sub)->loc;
+            if (loc) {
+                u32 bn;
+                ValType *bl = lanes_of_ty(em, loc->ty, &bn);
+                u32 bs = slot_of(em, loc);
+                for (u32 k = 0; k < ln && k < bn; k++) {
+                    emit_slot_load_conv(em, base + j + k, lanes[j + k],
+                                        bl[k]);
+                    e(em, OP_LOCAL_SET, bs + k);
+                }
+            }
+        } else if (sub->kind == ND_PAT_TUPLE) {
+            tuple_bind_pat(em, sub, et, base, lanes, j);
+        }
+        j += ln;
+    }
+}
+
 void emit_stmt(Em *em, Node *n) {
     switch (n->kind) {
     case ND_LET: {
         Sem *s = sem_of(n);
+        // W.0.2.3b: the destructuring let — park the initializer's
+        // row, copy each binder's element lanes into its slots (the
+        // match-bind borrow law: no retains, no scope tracking)
+        if (n->u.let_.pat) {
+            Ty *t = s ? s->ty : NULL;
+            if (!t || t->kind != TY_TUPLE) {
+                diag_err(n->span, "emit: destructuring let without a "
+                         "tuple type");
+                em->bad = true;
+                return;
+            }
+            u32 ns;
+            ValType *lanes = lanes_of_ty(em, t, &ns);
+            emit_expr(em, n->u.let_.init);
+            u32 base = new_slots_for(em, t);
+            for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, base + k - 1);
+            u32 off = 0;
+            tuple_bind_pat(em, n->u.let_.pat, t, base, lanes, off);
+            return;
+        }
         // W.R3: the frame-slot path — each field parks in its own
         // temp, the aggregate never allocates (the checker proved
         // every later use is a field read/store)

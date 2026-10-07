@@ -123,6 +123,36 @@ Ty *parse_type(P *p) {
         APUSH(args, inner);
         return ty_app(intern("Option"), args);
     }
+    if (k == T_LP) {
+        // W.0.2.3b: a tuple type — two or more types, or exactly
+        // one type with a trailing comma. `()` and `(T)` never
+        // parse (the unit is unnameable; there is no parenthesized
+        // type — write the type alone)
+        p->pos++;
+        if (p_at(p, T_RP)) {
+            p_err(p, "'()' never parses: the unit type is unnameable");
+            p->pos++;
+            return NULL;
+        }
+        Ty *first = parse_type(p);
+        if (!first) return NULL;
+        if (p_at(p, T_COMMA)) {
+            Ty **elems = NULL;
+            APUSH(elems, first);
+            while (p_eat(p, T_COMMA)) {
+                if (p_at(p, T_RP)) break;   // the trailing comma
+                Ty *t = parse_type(p);
+                if (!t) return NULL;
+                APUSH(elems, t);
+            }
+            p_expect(p, T_RP, "')' in tuple type");
+            return ty_tuple(elems);
+        }
+        p_err(p, "'(' never groups one type — write the type alone; "
+             "a 1-tuple takes a trailing comma '(T,)'");
+        p_expect(p, T_RP, "')'");
+        return NULL;
+    }
     if (k == T_LBRACK) {
         p->pos++;   // '['
         p_expect(p, T_RBRACK, "']' (slice type)");
@@ -639,6 +669,19 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
     case T_LET: {
         Node *n = p_new(p, ND_LET);
         p->pos++;
+        if (p_at(p, T_LP)) {
+            // W.0.2.3b: the destructuring let — an irrefutable tuple
+            // pattern heads the binding (mut lives on the pattern's
+            // binders, never the whole head)
+            n->u.let_.pat = parse_pattern(p);
+            if (!n->u.let_.pat) return n;
+            if (p_eat(p, T_COLON)) n->u.let_.ty = parse_type(p);
+            p_expect(p, T_EQ, "'=' and an initializer (let requires one)");
+            n->u.let_.init = parse_expr(p);
+            p_expect(p, T_SEMI, "';' after let");
+            p_stamp_end(p, n);
+            return n;
+        }
         n->u.let_.is_mut = p_eat(p, T_MUT);
         n->u.let_.name = p_expect_ident(p, "a binding name");
         if (p_eat(p, T_COLON)) n->u.let_.ty = parse_type(p);

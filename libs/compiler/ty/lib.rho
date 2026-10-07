@@ -31,6 +31,9 @@ pub enum Ty {
   App(string, []Ty),
   Var(string),
   SelfT,
+  // W.0.2.3b: the tag-less row — the enum payload row without the
+  // tag; >=1 element ((T,) is the 1-tuple, () never parses)
+  Tuple([]Ty),
 }
 pub fn render(t: Ty) -> string {
   match t {
@@ -140,6 +143,24 @@ pub fn render(t: Ty) -> string {
     Ty.SelfT => {
       return "Self";
     },
+    Ty.Tuple(els) => {
+      // the 1-tuple keeps its trailing comma — the only thing
+      // distinguishing it from the parenthesized form (boot's
+      // ty_fmt law)
+      if len(els) == 1 {
+        return "(" + render(els[0]) + ",)";
+      }
+      let mut out = "(";
+      let mut i: usize = 0;
+      while i < len(els) {
+        if i > 0 {
+          out = out + ", ";
+        }
+        out = out + render(els[i]);
+        i = i + 1;
+      }
+      return out + ")";
+    },
   }
 }
 // Weak rides H1.6 (weak views over struct references need the
@@ -244,6 +265,26 @@ pub fn same(a: Ty, b: Ty) -> bool {
           let mut i: usize = 0;
           while i < len(a1) {
             if !same(a1[i], a2[i]) {
+              return false;
+            }
+            i = i + 1;
+          }
+          return true;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Ty.Tuple(x) => {
+      match b {
+        Ty.Tuple(y) => {
+          if len(x) != len(y) {
+            return false;
+          }
+          let mut i: usize = 0;
+          while i < len(x) {
+            if !same(x[i], y[i]) {
               return false;
             }
             i = i + 1;

@@ -1,0 +1,7 @@
+// spec: syntax §5 (W.0.2.3b) — the destructuring let needs a tuple
+// initializer
+// expect: needs a tuple initializer
+fn main() -> i32 {
+  let (a, b) = 5;
+  return a;
+}

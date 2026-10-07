@@ -119,6 +119,9 @@ struct Ck {
     bool in_decl_self;       // inside a trait member / impl method (Self legal)
     bool in_unsafe;          // W.R11: inside an unsafe { } block — the
                              // only place intrinsics.* resolve
+    bool let_pat;            // W.0.2.3b: inside a destructuring let's
+                             // pattern — the one place `mut` binders
+                             // are legal (match arms refuse them)
     bool ok;
     // --set overrides ride B5.1
 };

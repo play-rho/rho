@@ -449,6 +449,16 @@ void ck_fold_all(Ck *c) {
             Node *n = mod->pf->decls[d];
             if (n->kind != ND_CONST && n->kind != ND_STATIC) continue;
             if (map_get(cvals, cv_key(n))) continue;
+            if (n->u.konst.init
+                && n->u.konst.init->kind == ND_TUPLE) {
+                // W.0.2.3b: the named refusal — the fold substitutes
+                // Const nodes only; never a silent non-fold
+                diag_err(n->span, "the initializer of '%s' is a tuple "
+                         "literal — a tuple literal is not a comptime "
+                         "value", sym_str(n->u.konst.name));
+                c->ok = false;
+                continue;
+            }
             diag_err(n->span, "the initializer of '%s' is not comptime "
                      "(a cycle or a non-constant form)",
                      sym_str(n->u.konst.name));

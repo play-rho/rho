@@ -67,6 +67,11 @@ pub enum NodeKind {
   PatVariant,
   PatStruct,
   PatOr,
+  // W.0.2.3b — appended (the kind numbers are internal; the dumps
+  // match by name)
+  Tuple,
+  TupIx,
+  PatTuple,
 }
 // [T : Eq, Hash] — once a ':' introduces a bound list, every comma-
 // separated identifier up to ']' is a bound of that parameter
@@ -221,7 +226,7 @@ pub fn is_expr(n: Node) -> bool {
   if k == NodeKind.Int as i32 || k == NodeKind.Float as i32 || k == NodeKind.Bool as i32 || k == NodeKind.Str as i32 || k == NodeKind.Path as i32 {
     return true;
   }
-  if k == NodeKind.Call as i32 || k == NodeKind.Method as i32 || k == NodeKind.Field as i32 || k == NodeKind.Index as i32 || k == NodeKind.Slice as i32 || k == NodeKind.StructLit as i32 || k == NodeKind.Make as i32 || k == NodeKind.SliceLit as i32 || k == NodeKind.WeakFrom as i32 || k == NodeKind.Unary as i32 || k == NodeKind.Binary as i32 || k == NodeKind.Closure as i32 || k == NodeKind.Q as i32 || k == NodeKind.As as i32 || k == NodeKind.Panic as i32 {
+  if k == NodeKind.Call as i32 || k == NodeKind.Method as i32 || k == NodeKind.Field as i32 || k == NodeKind.Index as i32 || k == NodeKind.Slice as i32 || k == NodeKind.StructLit as i32 || k == NodeKind.Make as i32 || k == NodeKind.SliceLit as i32 || k == NodeKind.Tuple as i32 || k == NodeKind.TupIx as i32 || k == NodeKind.WeakFrom as i32 || k == NodeKind.Unary as i32 || k == NodeKind.Binary as i32 || k == NodeKind.Closure as i32 || k == NodeKind.Q as i32 || k == NodeKind.As as i32 || k == NodeKind.Panic as i32 {
     return true;
   }
   return false;
@@ -389,6 +394,58 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
     };
     let args = make([]Ty, 1, inner);
     return Result.Ok(Ty.App("Option", args));
+  }
+  if k as i32 == TokKind.LP as i32 {
+    // W.0.2.3b: a tuple type — two or more types, or exactly one
+    // with a trailing comma. '()' and '(T)' never parse (the unit
+    // is unnameable; there is no parenthesized type)
+    p.pos = p.pos + 1;
+    if p_at(p, TokKind.RP) {
+      p.pos = p.pos + 1;
+      return Result.Err(("'()' never parses: the unit "
+        + "type is unnameable"));
+    }
+    let first = match parse_type(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    if p_eat(mut p, TokKind.Comma) {
+      let mut elems = Vec[Ty] { buf: [], n: 0 };
+      elems.push(first);
+      loop {
+        if p_at(p, TokKind.RP) {
+          break;
+        }
+        let t = match parse_type(mut p) {
+          Result.Ok(t) => t,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        };
+        elems.push(t);
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+      }
+      match p_expect(mut p, TokKind.RP, "')' in tuple type") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      return Result.Ok(Ty.Tuple(elems.items()));
+    }
+    match p_expect(mut p, TokKind.RP, "')'") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    return Result.Err(("'(' never groups one type — "
+      + "write the type alone; a 1-tuple takes a trailing comma "
+      + "'(T,)'"));
   }
   if k as i32 == TokKind.LBrack as i32 {
     p.pos = p.pos + 1;
@@ -774,6 +831,17 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
     }
     if p_at(p, TokKind.Dot) {
       p.pos = p.pos + 1;
+      // W.0.2.3b: an integer after the dot is the positional tuple
+      // projection t.0 — field and method names stay identifiers
+      if p_at(p, TokKind.Int) {
+        let mut n = node(NodeKind.TupIx, cur.span);
+        n.ival = p.toks.get(p.pos).get().ival;
+        p.pos = p.pos + 1;
+        n.lhs = Option.Some(cur);
+        p_stamp_end(p, mut n);
+        cur = n;
+        continue;
+      }
       let name = match p_expect_ident(mut p, "a field or method name") {
         Result.Ok(x) => x,
         Result.Err(er) => {
@@ -1249,6 +1317,12 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.LP as i32 {
     p.pos = p.pos + 1;
+    if p_at(p, TokKind.RP) {
+      // '()' never parses — the unit value has no literal
+      p.pos = p.pos + 1;
+      return Result.Err("'()' never parses: the unit value has no "
+        + "literal and the unit type is unnameable");
+    }
     let save = p.no_struct_lit;
     p.no_struct_lit = false;
     let e = match parse_expr(mut p) {
@@ -1259,6 +1333,45 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
       },
     };
     p.no_struct_lit = save;
+    if p_at(p, TokKind.Comma) {
+      // W.0.2.3b: a tuple literal — two or more expressions, or
+      // exactly one with a trailing comma (the 1-tuple); multi-
+      // element literals refuse the trailing comma (the
+      // slice-literal law)
+      let mut n = node(NodeKind.Tuple, e.span);
+      n.pats.push(e);
+      loop {
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        if p_at(p, TokKind.RP) {
+          if n.pats.len() > 1 {
+            return Result.Err("trailing comma in tuple literal "
+              + "(only the 1-tuple carries one)");
+          }
+          break;
+        }
+        let s2 = p.no_struct_lit;
+        p.no_struct_lit = false;
+        let el = match parse_expr(mut p) {
+          Result.Ok(e2) => e2,
+          Result.Err(er) => {
+            p.no_struct_lit = s2;
+            return Result.Err(er);
+          },
+        };
+        p.no_struct_lit = s2;
+        n.pats.push(el);
+      }
+      match p_expect(mut p, TokKind.RP, "')' in tuple literal") {
+        Result.Ok(_) => {},
+        Result.Err(e2) => {
+          return Result.Err(e2);
+        },
+      }
+      p_stamp_end(p, mut n);
+      return Result.Ok(n);
+    }
     match p_expect(mut p, TokKind.RP, "')'") {
       Result.Ok(_) => {},
       Result.Err(e) => {
@@ -1334,6 +1447,58 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
 // variant shorthand (binds payload fields by name).
 pub fn parse_pattern(mut p: P) -> Result[Node, string] {
   let k = p_kind(p);
+  if k as i32 == TokKind.LP as i32 {
+    // W.0.2.3b: a tuple pattern — >=2 elements, or 1 with a
+    // trailing comma; 'mut' marks binders (let position only —
+    // the checker refuses it in match arms); elements otherwise
+    // take the full pattern grammar (literals, variants, nesting)
+    p.pos = p.pos + 1;
+    if p_at(p, TokKind.RP) {
+      p.pos = p.pos + 1;
+      return Result.Err("'()' never parses: the unit value has no "
+        + "literal and the unit type is unnameable");
+    }
+    let mut n = node(NodeKind.PatTuple, p_span(p));
+    loop {
+      let m = p_eat(mut p, TokKind.Mut);
+      let sub = if m && p_at(p, TokKind.Ident) {
+        let mut b = node(NodeKind.PatBind, p_span(p));
+        b.name = p_text(p, 0);
+        b.is_mut = true;
+        p.pos = p.pos + 1;
+        b
+      } else {
+        match parse_pattern(mut p) {
+          Result.Ok(s2) => s2,
+          Result.Err(er) => {
+            return Result.Err(er);
+          },
+        }
+      };
+      if m && sub.kind as i32 != NodeKind.PatBind as i32 {
+        return Result.Err("'mut' marks a binder, not a sub-pattern");
+      }
+      n.pats.push(sub);
+      if !p_eat(mut p, TokKind.Comma) {
+        break;
+      }
+      if p_at(p, TokKind.RP) {
+        if n.pats.len() > 1 {
+          return Result.Err("trailing comma in tuple pattern "
+            + "(only the 1-tuple carries one)");
+        }
+        break;
+      }
+    }
+    match p_expect(mut p, TokKind.RP, "')' in tuple pattern") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    p_stamp_end(p, mut n);
+    return Result.Ok(n);
+  }
   if k as i32 == TokKind.Int as i32 || k as i32 == TokKind.Float as i32 || k as i32 == TokKind.True as i32 || k as i32 == TokKind.False as i32 || k as i32 == TokKind.Str as i32 {
     let mut n = node(NodeKind.PatLit, p_span(p));
     n.expr1 = Option.Some(match parse_primary(mut p) {
@@ -1661,6 +1826,45 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   if k as i32 == TokKind.Let as i32 {
     let mut n = node(NodeKind.Let, p_span(p));
     p.pos = p.pos + 1;
+    if p_at(p, TokKind.LP) {
+      // W.0.2.3b: the destructuring let — an irrefutable tuple
+      // pattern heads the binding (mut lives on the pattern's
+      // binders, never the whole head)
+      n.lhs = Option.Some(match parse_pattern(mut p) {
+        Result.Ok(pt) => pt,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      });
+      if p_eat(mut p, TokKind.Colon) {
+        n.ty_ann = Option.Some(match parse_type(mut p) {
+          Result.Ok(t) => t,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        });
+      }
+      match p_expect(mut p, TokKind.Eq, "'=' and an initializer (let requires one)") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      n.init = Option.Some(match parse_expr(mut p) {
+        Result.Ok(e) => e,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      });
+      match p_expect(mut p, TokKind.Semi, "';' after let") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      p_stamp_end(p, mut n);
+      return Result.Ok(n);
+    }
     n.is_mut = p_eat(mut p, TokKind.Mut);
     n.name = match p_expect_ident(mut p, "a binding name") {
       Result.Ok(x) => x,

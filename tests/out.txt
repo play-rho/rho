@@ -80,6 +80,21 @@ ok   file:tests/diag/same_type_law_test.rho
 ok   file:tests/diag/static_privacy_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_satisfaction_test.rho
+ok   file:tests/diag/tuple_comptime_test.rho
+ok   file:tests/diag/tuple_exhaustive_test.rho
+ok   file:tests/diag/tuple_let_mut_head_test.rho
+ok   file:tests/diag/tuple_let_refutable_test.rho
+ok   file:tests/diag/tuple_mut_arm_test.rho
+ok   file:tests/diag/tuple_not_tuple_init_test.rho
+ok   file:tests/diag/tuple_paren_type_test.rho
+ok   file:tests/diag/tuple_pat_arity_test.rho
+ok   file:tests/diag/tuple_print_slice_elem_test.rho
+ok   file:tests/diag/tuple_proj_non_tuple_test.rho
+ok   file:tests/diag/tuple_proj_oob_test.rho
+ok   file:tests/diag/tuple_slice_elem_eq_test.rho
+ok   file:tests/diag/tuple_unit_lit_test.rho
+ok   file:tests/diag/tuple_unit_type_test.rho
+ok   file:tests/diag/tuple_weak_elem_test.rho
 ok   file:tests/diag/unit_bind_test.rho
 ok   file:tests/diag/unknown_name_test.rho
 ok   file:tests/diag/unsafe_arity_test.rho
@@ -150,6 +165,7 @@ ok   file:tests/lang/slice_lanes_trap_test.rho
 ok   file:tests/lang/slice_managed_test.rho
 ok   file:tests/lang/static_floats_test.rho
 ok   file:tests/lang/statics_bool_test.rho
+ok   file:tests/lang/tuple_test.rho
 ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/unsafe_test.rho
 ok   file:tests/lang/vec_heap_string_test.rho
@@ -212,4 +228,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-214/214 passed
+230/230 passed

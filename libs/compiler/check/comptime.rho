@@ -362,6 +362,13 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
           },
           Option.None => {},
         }
+        // W.0.2.3b: a tuple initializer refuses BY NAME (the fold
+        // substitutes Const nodes only; never a silent non-fold)
+        if d.init.get().kind == NodeKind.Tuple {
+          bail(mut ck, "the initializer of '" + d.name + "' is a tuple literal — a tuple literal is not a comptime value");
+          di = di + 1;
+          continue;
+        }
         match eval_const(mut ck, d.init.get(), want, vis.items()) {
           Result.Ok(v) => {
             // defects 90/91's store law + defect 94's alignment:

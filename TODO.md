@@ -2424,7 +2424,7 @@ first). The additive law (plan §0) governs everything.
       tests/lang/method_gparams_test (owner+own mix over Option
       and a struct owner, E from arg, E in ret) + diag rows
       (shadow refusal, cannot-infer refusal).
-- [ ] **W.0.2.3b** TUPLES — the register's item 1, PULLED FORWARD
+- [x] **W.0.2.3b** TUPLES — the register's item 1, PULLED FORWARD
       (2026-10-07 evening, plan §2.3 + D35; §2.5 #1 now points here).
       **WHY IT SITS HERE AND NOT IN 0.4.0**: (a) it has NO
       prerequisite and needs no pin reopened — it is pure **A2**, so
@@ -2748,6 +2748,28 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   emit buffer's growth paths, string-pool staging, arena_grow's
   in-place branch under fork. Follow-up: a debug-build arena
   with guard blocks/scribble to catch the writer red-handed.
+
+- **DEFECT 104 (CLOSED, the W.0.2.3b session) — self's
+  --dump-types dropped the owner graft on owner-method rows**:
+  `fn Option.or_wrap[E]` printed `[E]` (not boot's grafted
+  `[T, E]`) and `self: <inferred>` (not `self: Option[T]`) — the
+  typarity leg had been RED since c9c348e shipped W.0.2.3a (its
+  gate note claimed green; single-fixture repro confirms the
+  drift existed at that commit). FIRST FIX ATTEMPT (reverted):
+  grafting onto the METHOD NODE in the checker broke the
+  monomorphization (the lowering's own-parameter counting read
+  the mutated gparams; Result$i32,E's Err payload kept a raw
+  Var). THE FIX: the dump renders the grafted VIEW without
+  mutating (driver's dump_types_decl_ck prepends the owner's
+  non-clash names and resolves a GENERIC owner's bare self to
+  Ty.App[Vars]; a plain owner's bare self keeps printing
+  'self' — boot's dump law). typarity 116/116 green.
+
+- **DEFECT 103 recurrence note (the W.0.2.3b session)**: the
+  suite flake fired once under CONCURRENT battery+suite runs
+  (the fork-under-load law the session notes already pin — never
+  run two boot-suite processes together); serial reruns green.
+  The writer remains unidentified.
 
 - **OPEN (the kernel wave's superdiff tail)**: three std tests
   fail the NATIVE differential (mirror-built artifacts under

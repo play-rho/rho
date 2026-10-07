@@ -904,6 +904,43 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     put(mut f, "]");
     return;
   }
+  if k == NodeKind.Tuple as i32 {
+    // W.0.2.3b: one line, ", " separators; the 1-tuple keeps its
+    // trailing comma (formatting §5.1b)
+    put(mut f, "(");
+    let mut i = 0;
+    while i < n.pats.len() {
+      if i > 0 {
+        put(mut f, ", ");
+      }
+      f_expr(mut f, n.pats.get(i).get(), 0);
+      i = i + 1;
+    }
+    if n.pats.len() == 1 {
+      put(mut f, ",");
+    }
+    put(mut f, ")");
+    return;
+  }
+  if k == NodeKind.TupIx as i32 {
+    // W.0.2.3b: chained projections parenthesize — the lexer reads
+    // `0.1` as one float, so `(t.0).1` is the only form
+    match n.lhs {
+      Option.Some(r) => {
+        if r.kind as i32 == NodeKind.TupIx as i32 {
+          put(mut f, "(");
+          f_expr(mut f, r, 0);
+          put(mut f, ")");
+        } else {
+          f_expr(mut f, r, 12);
+        }
+      },
+      Option.None => {},
+    }
+    put(mut f, ".");
+    put(mut f, format("{}", n.ival));
+    return;
+  }
   if k == NodeKind.WeakFrom as i32 {
     put(mut f, "weak.from(");
     f_expr(mut f, opt_node(n.expr1), 0);
@@ -1047,6 +1084,27 @@ fn f_pat(mut f: F, n: Node) {
     }
     return;
   }
+  if k == NodeKind.PatTuple as i32 {
+    // W.0.2.3b: the mut binder (let position only) prints inside
+    put(mut f, "(");
+    let mut i = 0;
+    while i < n.pats.len() {
+      if i > 0 {
+        put(mut f, ", ");
+      }
+      let sub = n.pats.get(i).get();
+      if sub.kind as i32 == NodeKind.PatBind as i32 && sub.is_mut {
+        put(mut f, "mut ");
+      }
+      f_pat(mut f, sub);
+      i = i + 1;
+    }
+    if n.pats.len() == 1 {
+      put(mut f, ",");
+    }
+    put(mut f, ")");
+    return;
+  }
   if k == NodeKind.PatVariant as i32 {
     let mut i = 0;
     while i < n.segs.len() {
@@ -1113,10 +1171,18 @@ fn f_stmt_inline(mut f: F, n: Node) {
   let k = n.kind as i32;
   if k == NodeKind.Let as i32 {
     put(mut f, "let ");
-    if n.is_mut {
-      put(mut f, "mut ");
+    match n.lhs {
+      Option.Some(pt) => {
+        // W.0.2.3b: the destructuring head (mut lives inside)
+        f_pat(mut f, pt);
+      },
+      Option.None => {
+        if n.is_mut {
+          put(mut f, "mut ");
+        }
+        put(mut f, n.name);
+      },
     }
-    put(mut f, n.name);
     match n.ty_ann {
       Option.Some(t) => {
         put(mut f, ": ");

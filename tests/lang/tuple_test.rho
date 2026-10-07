@@ -1,0 +1,131 @@
+// spec: type-system §22 (W.0.2.3b) — tuples: the inline positional
+// aggregate (the enum payload row without the tag). This pin walks
+// every shape: literals, the 1-tuple's trailing comma, projection
+// t.0, chained projections parenthesized (the lexer's float law),
+// destructuring let (with per-binder mut and nesting), match tuple
+// patterns (binder, literal-element, nested inside variant
+// payloads), the ==/hash defaults (slotwise, congruent), the {}
+// builtin rendering, generic instantiation (Vec[(i32, i64)],
+// Option[(A, B)]), and assignment's row copy.
+// exit: 0
+// out: basic=1 2 x
+// out: one=7
+// out: chain=1 2
+// out: destructure=10 30 50
+// out: mutb=11
+// out: swap=10 20
+// out: pat=1 x
+// out: litpat=zero
+// out: nested=5 6
+// out: guard=1
+// out: orpat=y
+// out: eq=1
+// out: ne=1
+// out: bad=0
+// out: hash=true true false
+// out: show=(1, x, 2.5, true)
+// out: shown=((1, 2), (3.5, nested))
+// out: one-show=(7,)
+// out: width=[  (1, x)   ]
+// out: gen=2 3
+// out: opt=8
+// out: copy=1 99
+// out: arg=3
+// out: ret=9 8
+use std.collections.Vec;
+struct Pt { x: i32, y: i32 }
+impl Show for Pt {
+  fn to_str(self) -> string { return "Pt"; }
+}
+fn sum2(t: (i32, i64)) -> i32 {
+  return t.0 as i32 + t.1 as i32;
+}
+fn mk(a: i32, b: i32) -> (i32, i32) {
+  return (a, b);
+}
+fn main() -> i32 {
+  // literals + projection + the string element
+  let t: (i32, i64, string) = (1, 2, "x");
+  printf("basic={} {} {}\n", t.0, t.1, t.2);
+  // the 1-tuple: exactly one element and the trailing comma
+  let one: (i32,) = (7,);
+  printf("one={}\n", one.0);
+  // nested tuples chain through parens ((t.0).1): the lexer reads
+  // `0.1` as one float — syntax §6.2's law
+  let h: ((i32, i32), i64) = ((1, 2), 3);
+  printf("chain={} {}\n", (h.0).0, (h.0).1);
+  // destructuring: plain, nested, annotation-free
+  let (a, b) = (10, 20);
+  let ((c, d), e) = ((30, 40), 50);
+  printf("destructure={} {} {}\n", a, c, e);
+  // per-binder mut (the whole-head `let mut (…)` does not parse)
+  let (mut m, _) = (10, 20);
+  m = m + 1;
+  printf("mutb={}\n", m);
+  // a swap through destructure (the classic pair idiom)
+  let (mut p, mut q) = (10, 20);
+  let (q2, p2) = (q, p);
+  p = p2;
+  q = q2;
+  printf("swap={} {}\n", p, q);
+  // match: the irrefutable arm, a literal element, nesting inside
+  // a variant payload, a guard, and an or-pattern
+  let s = (1, "x");
+  match s {
+    (n, x) => { printf("pat={} {}\n", n, x); },
+  }
+  match (0, "zero") {
+    (1, w) => { printf("litpat={}\n", w); },
+    (0, w) => { printf("litpat={}\n", w); },
+    _ => { printf("litpat=none\n"); },
+  }
+  let o = Option.Some((5, 6));
+  match o {
+    Option.Some((x, y)) => { printf("nested={} {}\n", x, y); },
+    Option.None => { printf("nested=none\n"); },
+  }
+  match (1, 2) {
+    (n, _) if n > 0 => { printf("guard={}\n", n); },
+    _ => { printf("guard=0\n"); },
+  }
+  // or-patterns bind the identical name set (the §7 law) — the
+  // tuple element carries it
+  match (1, "y") {
+    (0, w) | (1, w) => { printf("orpat={}\n", w); },
+    _ => { printf("orpat=none\n"); },
+  }
+  // == and hash: slotwise defaults, hash congruent with ==
+  let u = (1, "x");
+  let v2 = (1, "y");
+  if s == u { printf("eq=1\n"); } else { printf("eq=0\n"); }
+  if s != v2 { printf("ne=1\n"); } else { printf("ne=0\n"); }
+  if s == v2 { printf("bad=1\n"); } else { printf("bad=0\n"); }
+  printf("hash={} {} {}\n", s.hash() == u.hash(),
+         s.hash() == s.hash(), s.hash() == v2.hash());
+  // the {} builtin rendering: bare strings, nested tuples, the
+  // 1-tuple's comma, and the width/align directives around it
+  printf("show={}\n", (1, "x", 2.5, true));
+  printf("shown={}\n", ((1, 2), (3.5, "nested")));
+  printf("one-show={}\n", one);
+  printf("width=[{:^11}]\n", (1, "x"));
+  // generics: a Vec of tuples, Option of a tuple
+  let mut xs = Vec[(i32, i64)] { buf: [], n: 0 };
+  xs.push((2, 3));
+  xs.push((4, 5));
+  let row = xs.get(0).get_or((0, 0));
+  printf("gen={} {}\n", row.0, row.1 as i32);
+  let po: Option[(i32, i32)] = Option.Some((8, 9));
+  match po {
+    Option.Some((x, y)) => { printf("opt={}\n", x); },
+    Option.None => { printf("opt=none\n"); },
+  }
+  // assignment copies the row (the enum-value law: lanes, borrows)
+  let mut cp = (1, 2);
+  cp = (1, 99);
+  printf("copy={} {}\n", cp.0, cp.1);
+  // tuples as arguments and returns
+  printf("arg={}\n", sum2((1, 2)));
+  let r = mk(9, 8);
+  printf("ret={} {}\n", r.0, r.1);
+  return 0;
+}

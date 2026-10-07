@@ -580,6 +580,32 @@ static void emit_field_eq_v(Em *em, Ty *st, CmpSide a, CmpSide b,
                             side_at(b, lanes, j0), lanes + j0);
         return;
     }
+    if (st->kind == TY_TUPLE) {
+        // W.0.2.3b: elementwise, no tag — the AND chain shape the
+        // variant fields use, over the concatenated element lanes
+        CmpSide ta = side_at(a, lanes, j0), tb = side_at(b, lanes, j0);
+        u32 t = new_slot(em, ty_new(TY_BOOL));
+        bool any = false;
+        u32 j = 0;
+        for (usize i = 0; i < ALEN(st->u.tuple.elems); i++) {
+            Ty *et = st->u.tuple.elems[i];
+            u32 ln;
+            (void)lanes_of_ty(em, et, &ln);
+            emit_field_eq_v(em, et, ta, tb, lanes + j0, j);
+            if (!any) {
+                e(em, OP_LOCAL_SET, t);
+                any = true;
+            } else {
+                e(em, OP_LOCAL_GET, t);
+                e(em, OP_I32_AND, 0);
+                e(em, OP_LOCAL_SET, t);
+            }
+            j += ln;
+        }
+        if (any) e(em, OP_LOCAL_GET, t);
+        else e(em, OP_I32_CONST, 1);
+        return;
+    }
     ValType want = lane_of(st);
     cmp_lane_get(em, a, lanes, j0);
     emit_lane_conv(em, lanes[j0], want);
@@ -729,6 +755,33 @@ void emit_enum_span_eq(Em *em, Ty *inst, u32 a0, u32 b0,
                        ValType *lanes) {
     CmpSide a = { false, a0, 0 }, b = { false, b0, 0 };
     emit_enum_span_eq_m(em, inst, a, b, lanes);
+}
+
+// W.0.2.3b: the top-level tuple == entry — elementwise over the
+// parked rows, no tag lane to compare first
+void emit_tuple_span_eq(Em *em, Ty *t, u32 a0, u32 b0,
+                        ValType *lanes) {
+    CmpSide a = { false, a0, 0 }, b = { false, b0, 0 };
+    u32 tmp = new_slot(em, ty_new(TY_BOOL));
+    bool any = false;
+    u32 j = 0;
+    for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+        Ty *et = t->u.tuple.elems[i];
+        u32 ln;
+        (void)lanes_of_ty(em, et, &ln);
+        emit_field_eq_v(em, et, a, b, lanes, j);
+        if (!any) {
+            e(em, OP_LOCAL_SET, tmp);
+            any = true;
+        } else {
+            e(em, OP_LOCAL_GET, tmp);
+            e(em, OP_I32_AND, 0);
+            e(em, OP_LOCAL_SET, tmp);
+        }
+        j += ln;
+    }
+    if (any) e(em, OP_LOCAL_GET, tmp);
+    else e(em, OP_I32_CONST, 1);
 }
 
 // a == b on struct references: both operands are +1 expressions;
@@ -1028,6 +1081,19 @@ static void emit_span_field_hash(Em *em, Ty *st, u32 a0,
         emit_enum_span_hash(em, st, a0 + j0, lanes + j0, acc);
         return;
     }
+    if (st->kind == TY_TUPLE) {
+        // W.0.2.3b: fold the elements in order (no tag — §22's law:
+        // the same values == compares)
+        u32 j = 0;
+        for (usize i = 0; i < ALEN(st->u.tuple.elems); i++) {
+            Ty *et = st->u.tuple.elems[i];
+            u32 ln;
+            (void)lanes_of_ty(em, et, &ln);
+            emit_span_field_hash(em, et, a0, lanes, j0 + j, acc);
+            j += ln;
+        }
+        return;
+    }
     // scalar: fold by the field's own width
     e(em, OP_LOCAL_GET, acc);
     e(em, OP_LOCAL_GET, a0 + j0);
@@ -1144,6 +1210,28 @@ void emit_builtin_hash(Em *em, Node *n) {
         }
         diag_err(n->span, "emit: cannot hash '%s'", ty_fmt(t));
         em->bad = true;
+        return;
+    }
+    case TY_TUPLE: {
+        // W.0.2.3b: fold the parked row's elements in order
+        u32 ns;
+        ValType *ls = lanes_of_ty(em, t, &ns);
+        emit_expr(em, recv);
+        u32 b = new_slots_for(em, t);
+        for (u32 k2 = ns; k2 > 0; k2--)
+            e(em, OP_LOCAL_SET, b + k2 - 1);
+        u32 acc = new_slot(em, ty_new(TY_I64));
+        e(em, OP_I64_CONST, K_FNV_OFFSET);
+        e(em, OP_LOCAL_SET, acc);
+        u32 j = 0;
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            Ty *et = t->u.tuple.elems[i];
+            u32 ln;
+            (void)lanes_of_ty(em, et, &ln);
+            emit_span_field_hash(em, et, b, ls, j, acc);
+            j += ln;
+        }
+        e(em, OP_LOCAL_GET, acc);
         return;
     }
     default:

@@ -117,6 +117,9 @@ void  *map_val(const Map *m, usize i);
 //   TY_APP    named aggregate (struct/enum, prelude included) + type
 //             args (`?T` parses straight to Option[T]; args may be
 //             NULL for non-generic aggregates)
+//   TY_TUPLE  positional inline aggregate — the enum payload row
+//             without the tag (W.0.2.3b; ≥1 element; `(T,)` is the
+//             1-tuple, `()` never parses — the unit is unnameable)
 //   TY_VAR    a generic parameter during checking (named)
 //   TY_UNIT   the unnameable unit — block/`->`-less return type
 //   TY_ERR    poisoned subtree: absorbs further errors, reports once
@@ -133,6 +136,7 @@ typedef enum {
     TY_SLICE, TY_WEAK, TY_FN, TY_APP, TY_VAR, TY_SELF,
     TY_PTR,   // W.R11: ptr[T] — a raw linear-memory address, born
               // only from intrinsics inside unsafe; never Eq/Show
+    TY_TUPLE, // W.0.2.3b: (A, B) — the tag-less payload row
 } TyKind;
 
 typedef struct Ty Ty;
@@ -142,6 +146,7 @@ struct Ty {
         Ty *elem;                                // TY_SLICE, TY_WEAK, TY_PTR
         struct { Ty **params; Ty *ret; } fn;     // TY_FN
         struct { Sym name; Ty **args; Node *decl; } app;  // TY_APP — decl: the resolved decl (annotation stamps it; ty_eq ignores it)
+        struct { Ty **elems; } tuple;            // TY_TUPLE (≥1)
         Sym var;                                 // TY_VAR
     } u;
 };
@@ -152,6 +157,7 @@ Ty *ty_weak(Ty *elem);
 Ty *ty_ptr(Ty *elem);                     // W.R11: ptr[T]
 Ty *ty_fn(Ty **params, Ty *ret);
 Ty *ty_app(Sym name, Ty **args);          // args NULL for non-generic
+Ty *ty_tuple(Ty **elems);                 // W.0.2.3b; elems ≥1
 Ty *ty_var(Sym name);
 Ty *ty_unit(void);                        // the shared TY_UNIT
 Ty *ty_err(void);                         // the shared TY_ERR

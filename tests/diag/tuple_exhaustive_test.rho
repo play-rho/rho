@@ -1,0 +1,9 @@
+// spec: syntax §7 (W.0.2.3b) — a tuple scrutinee is covered by '_'
+// or one irrefutable tuple-pattern arm (the struct law)
+// expect: irrefutable
+fn main() -> i32 {
+  match (1, 2) {
+    (1, b) => { return b; },
+  }
+  return 0;
+}

@@ -86,6 +86,8 @@ typedef enum {
     ND_VARIANT,     // u.agg        (Shape.Circle(r) | Rect(w: 7) | unit)
     ND_MAKE,        // u.make       (make([]T, n[, fill]))
     ND_SLICE_LIT,   // u.elems      ([a, b, c]; empty needs a consumer)
+    ND_TUPLE,       // u.elems      ((a, b); the 1-tuple (a,) — W.0.2.3b)
+    ND_TUP_IX,      // u.tup_ix     (t.0 — positional projection; W.0.2.3b)
     ND_WEAK_FROM,   // u.expr1      (weak.from(p))
     ND_UNARY,       // u.unary
     ND_BINARY,      // u.binary
@@ -101,6 +103,7 @@ typedef enum {
     ND_PAT_VARIANT, // u.pat_var
     ND_PAT_STRUCT,  // u.pat_struct
     ND_PAT_OR,      // u.elems
+    ND_PAT_TUPLE,   // u.elems      ((a, b) — positional; W.0.2.3b)
 } NodeKind;
 
 // ---- payloads
@@ -178,9 +181,12 @@ typedef struct {
 
 typedef struct {
     bool is_mut;
-    Sym name;
+    Sym name;            // SYM_NONE when a destructuring pattern heads
     Ty *ty;              // NULL = inferred
     Node *init;          // required (syntax §5)
+    Node *pat;           // W.0.2.3b: the destructure head (ND_PAT_TUPLE)
+                         // — an irrefutable tuple pattern; the named
+                         // form above carries name != SYM_NONE
 } LetNode;
 
 typedef struct {
@@ -261,6 +267,11 @@ typedef struct {
 
 typedef struct {
     Node *recv;
+    u32 idx;             // W.0.2.3b: t.<idx> — the positional projection
+} TupIxNode;
+
+typedef struct {
+    Node *recv;
     Node *lo;            // NULL = open (..n)
     Node *hi;            // NULL = open (n..)
 } RangeNode;
@@ -313,9 +324,13 @@ struct Node {
     u32 end_line;         // fmt stamping (B2.3): 1-based line of the
                           // construct's last token; 0 = un-stamped
     bool pub;
-    bool no_bcheck;       // W.R5: the for desugar's own seq[i] access
-                          // carries its proof (guard + snapshot +
-                          // fixed-length slices)
+    bool pmut;          // W.0.2.3b: a `mut` binder inside a let
+                        // destructure pattern (let (mut a, b) = …);
+                        // meaningful only on ND_PAT_BIND under a
+                        // let's ND_PAT_TUPLE head
+    bool no_bcheck;     // W.R5: the for desugar's own seq[i] access
+                        // carries its proof (guard + snapshot +
+                        // fixed-length slices)
     bool no_alloc;        // W.R3: this let's scalar aggregate is
                           // frame-slotted (every later use is a
                           // field read/store; the name is declared
@@ -347,6 +362,7 @@ struct Node {
         MethodNode method;
         FieldNode field;
         IndexNode index;
+        TupIxNode tup_ix; // TUP_IX (t.0)
         RangeNode range;
         AggNode agg;
         MakeNode make;

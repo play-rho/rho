@@ -1,0 +1,7 @@
+// spec: syntax §5 (W.0.2.3b) — mut lives on the pattern's binders,
+// never the whole head
+// expect: a binding name
+fn main() -> i32 {
+  let mut (a, b) = (1, 2);
+  return a;
+}

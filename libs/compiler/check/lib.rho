@@ -471,6 +471,18 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             }
           }
         },
+        Ty.Tuple(elems) => {
+          // W.0.2.3b: slotwise default, elementwise — a disabling
+          // element disables the whole tuple (no impl can rescue)
+          let mut ei: usize = 0;
+          while ei < len(elems) {
+            if slot_disables_default(ck, elems[ei]) {
+              bail(mut ck, "tuple '" + render(l) + "' has a never-comparable element ('" + render(elems[ei]) + "')");
+              return Ty.Err;
+            }
+            ei = ei + 1;
+          }
+        },
         _ => {},
       }
       return Ty.Bool;
@@ -707,6 +719,79 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       Option.None => {},
     }
     return rt;
+  }
+  if k == NodeKind.Tuple {
+    // W.0.2.3b: each element types independently; a tuple-typed
+    // consumer threads its element types per position; a tvar want
+    // threads nothing (defect 96's law)
+    let mut wt: Option[Ty] = Option.None;
+    match want {
+      Option.Some(w) => {
+        match w {
+          Ty.Tuple(els) => {
+            if len(els) as i32 != e.pats.len() {
+              bail(mut ck, "tuple consumer '" + render(w) + "' has "
+                + format("{}", len(els)) + " element(s) but the literal has "
+                + format("{}", e.pats.len()));
+            } else {
+              wt = Option.Some(w);
+            }
+          },
+          _ => {},
+        }
+      },
+      Option.None => {},
+    }
+    let mut elems = Vec[Ty] { buf: [], n: 0 };
+    let mut i = 0;
+    while i < e.pats.len() {
+      let ew: Option[Ty] = match wt {
+        Option.Some(Ty.Tuple(els)) => {
+          if i < len(els) as i32 {
+            Option.Some(els[i])
+          } else {
+            Option.None
+          }
+        },
+        _ => {
+          Option.None
+        },
+      };
+      let et = expr_ty(mut ck, e.pats.get(i).get(), ew);
+      elems.push(et);
+      i = i + 1;
+    }
+    return Ty.Tuple(elems.items());
+  }
+  if k == NodeKind.TupIx {
+    // W.0.2.3b: the positional projection — receiver tuple, index
+    // within arity
+    let recv = match e.lhs {
+      Option.Some(r) => r,
+      Option.None => {
+        return Ty.Err;
+      },
+    };
+    let rt = expr_ty(mut ck, recv, Option.None);
+    match rt {
+      Ty.Tuple(els) => {
+        if e.ival >= len(els) as u64 {
+          bail(mut ck, "tuple index " + format("{}", e.ival)
+            + " is out of range for '" + render(rt) + "' (arity "
+            + format("{}", len(els)) + ")");
+          return Ty.Err;
+        }
+        return els[e.ival as usize];
+      },
+      Ty.Err => {
+        return Ty.Err;
+      },
+      _ => {
+        bail(mut ck, "a positional projection '." + format("{}", e.ival)
+          + "' needs a tuple receiver, found '" + render(rt) + "'");
+        return Ty.Err;
+      },
+    }
   }
   if k == NodeKind.SliceLit {
     // a slice literal: the elements (fvals) unify pairwise; a
@@ -5041,6 +5126,72 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
   }
   let k = s.kind;
   if k == NodeKind.Let {
+    // W.0.2.3b: the destructuring let — the initializer types the
+    // tuple, the pattern binds its elements (irrefutable only)
+    match s.lhs {
+      Option.Some(pt) => {
+        let mut dt = Ty.Err;
+        match s.ty_ann {
+          Option.Some(a) => {
+            let mut gp_names_d = Vec[string] { buf: [], n: 0 };
+            let mut gjd = 0;
+            while gjd < ck.cur_gps.len() {
+              gp_names_d.push(ck.cur_gps.get(gjd).get().name);
+              gjd = gjd + 1;
+            }
+            dt = ty_gparamize(a, gp_names_d);
+            ty_validate(mut ck, dt);
+          },
+          Option.None => {
+            dt = expr_ty(mut ck, s.init.get(), Option.None);
+          },
+        }
+        if s.ty_ann != Option.None {
+          let got = expr_ty(mut ck, s.init.get(), Option.Some(dt));
+          unify_assign(mut ck, dt, got, "the let annotation");
+        }
+        if ty_is_err(dt) {
+          return;
+        }
+        // pin the tuple type (the types dump reads the node)
+        s.ty_ann = Option.Some(dt);
+        if same(dt, Ty.Unit) {
+          bail(mut ck, "unit cannot be bound");
+          return;
+        }
+        match dt {
+          Ty.Tuple(els) => {
+            // binder-name laws: duplicates within the pattern refuse
+            // by name (the declare pass would give the scope text)
+            let names = pat.binder_names(pt);
+            let mut ni = 0;
+            while ni < names.len() {
+              let mut mi = ni + 1;
+              while mi < names.len() {
+                if names.get(ni).get() == names.get(mi).get() {
+                  bail(mut ck, "binder '" + names.get(ni).get()
+                    + "' appears twice in one pattern");
+                }
+                mi = mi + 1;
+              }
+              ni = ni + 1;
+            }
+            if !pat.pat_irrefutable(pt, dt, ck) {
+              bail(mut ck, "a destructuring 'let' pattern must be irrefutable (binders, '_', or nested irrefutable tuple patterns)");
+            }
+            ck.let_pat = true;
+            pat.pat_binders(mut ck, mut pt, dt);
+            ck.let_pat = false;
+            return;
+          },
+          _ => {
+            bail(mut ck, "a destructuring 'let' needs a tuple initializer, found '" + render(dt) + "'");
+            return;
+          },
+        }
+      },
+      Option.None => {},
+    }
     let mut t = Ty.Err;
     match s.ty_ann {
       Option.Some(a) => {

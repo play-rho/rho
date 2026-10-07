@@ -52,6 +52,16 @@ Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs) {
         }
         return changed ? ty_app(t->u.app.name, as) : t;
     }
+    case TY_TUPLE: {
+        bool changed = false;
+        Ty **es = NULL;
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            Ty *e2 = ck_subst_ty(c, t->u.tuple.elems[i], subs);
+            if (e2 != t->u.tuple.elems[i]) changed = true;
+            APUSH(es, e2);
+        }
+        return changed ? ty_tuple(es) : t;
+    }
     default:
         return t;
     }

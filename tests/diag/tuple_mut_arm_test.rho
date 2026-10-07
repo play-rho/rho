@@ -1,0 +1,9 @@
+// spec: syntax §7 (W.0.2.3b) — 'mut' binders live in a
+// destructuring let, not a match arm
+// expect: live in a destructuring let
+fn main() -> i32 {
+  match (1, 2) {
+    (mut a, _) => { return a; },
+  }
+  return 0;
+}

@@ -1,0 +1,11 @@
+// spec: type-system §22 law 3 — a never-comparable element
+// disables '==' for the whole tuple and no impl can rescue it
+// expect: never-comparable element
+fn main() -> i32 {
+  let a = (1, [1, 2]);
+  let b = (1, [1, 2]);
+  if a == b {
+    return 1;
+  }
+  return 0;
+}

@@ -1103,6 +1103,8 @@ void ck_record_param_locals(Node *fn, Local **locals);
 static void check_binder_laws(Ck *c, Node *p);
 static void check_pattern_form(Ck *c, Node *p, VariantDef *v);
 static void check_exhaustive(Ck *c, Node *e, Ty *sc);
+static Sym *binder_set(Node *p);
+static bool pattern_is_irrefutable_tuple(Ck *c, Node *p);
 
 static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse);
 
@@ -1126,6 +1128,10 @@ static void collect_binders(Ck *c, Node *p, Map *into) {
     case ND_PAT_STRUCT:
         for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++)
             collect_binders(c, p->u.pat_struct.fpats[i], into);
+        return;
+    case ND_PAT_TUPLE:
+        for (usize i = 0; i < ALEN(p->u.elems); i++)
+            collect_binders(c, p->u.elems[i], into);
         return;
     default:
         return;
@@ -1179,7 +1185,11 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
                 return;
             }
         }
-        sem_of(p)->loc = push_local(c, p->u.name, t, false, NULL);
+        if (p->pmut && !c->let_pat) {
+            diag_err(p->span, "'mut' binders live in a destructuring "
+                     "let, not a match arm");
+        }
+        sem_of(p)->loc = push_local(c, p->u.name, t, p->pmut, NULL);
         sem_of(p)->local = true;
         return;
     }
@@ -1197,6 +1207,24 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
         Map *overlay = reuse ? reuse : first;
         for (usize i = 1; i < ALEN(p->u.elems); i++)
             bind_pattern(c, p->u.elems[i], t, overlay);
+        return;
+    }
+    case ND_PAT_TUPLE: {
+        // W.0.2.3b: elementwise against the tuple scrutinee
+        if (!t || t->kind != TY_TUPLE) {
+            if (!ty_is_err(t))
+                diag_err(p->span, "a tuple pattern needs a tuple "
+                         "scrutinee, found '%s'", ty_fmt(t));
+            return;
+        }
+        if (ALEN(p->u.elems) != ALEN(t->u.tuple.elems)) {
+            diag_err(p->span, "tuple pattern has %zu element(s) but '%s' "
+                     "has %zu", ALEN(p->u.elems), ty_fmt(t),
+                     ALEN(t->u.tuple.elems));
+            return;
+        }
+        for (usize i = 0; i < ALEN(p->u.elems); i++)
+            bind_pattern(c, p->u.elems[i], t->u.tuple.elems[i], reuse);
         return;
     }
     case ND_PAT_VARIANT: {
@@ -3100,6 +3128,54 @@ static void wr5_signed_block_pass(Node *b) {
 static void ck_stmt(Ck *c, Node *s) {
     switch (s->kind) {
     case ND_LET: {
+        if (s->u.let_.pat) {
+            // W.0.2.3b: the destructuring let — the initializer types
+            // the tuple, the pattern binds its elements (irrefutable)
+            if (s->u.let_.ty) check_annotation_pub(c, s, s->u.let_.ty);
+            Ty *ann = s->u.let_.ty;
+            Ty *t = ck_expr(c, s->u.let_.init, ann);
+            if (ann && !ty_eq(ann, t) && !ty_is_err(t)) {
+                diag_err(s->span, "let is annotated '%s' but the "
+                         "initializer has type '%s'", ty_fmt(ann),
+                         ty_fmt(t));
+                t = ann;
+            }
+            if (t->kind == TY_UNIT) {
+                diag_err(s->span, "unit cannot be bound");
+                t = ty_err();
+            }
+            if (t->kind != TY_TUPLE && !ty_is_err(t)) {
+                diag_err(s->span, "a destructuring 'let' needs a tuple "
+                         "initializer, found '%s'", ty_fmt(t));
+                t = ty_err();
+            }
+            sem_of(s)->ty = t;
+            // irrefutability + binder-name laws + the bindings
+            check_binder_laws(c, s->u.let_.pat);
+            if (!pattern_is_irrefutable_tuple(c, s->u.let_.pat)) {
+                diag_err(s->u.let_.pat->span, "a destructuring 'let' "
+                         "pattern must be irrefutable (binders, '_', or "
+                         "nested irrefutable tuple patterns)");
+                c->ok = false;
+            }
+            // same-scope collisions with prior names (the pattern's
+            // own duplicates are check_binder_laws' error above);
+            // syntactic — the bindings do not exist yet
+            Sym *names = binder_set(s->u.let_.pat);
+            for (Local *l = c->cur->locals; l && l->scope_marker != 1;
+                 l = l->up)
+                for (usize i = 0; i < ALEN(names); i++)
+                    if (sym_eq(l->name, names[i])) {
+                        diag_err(s->span, "'%s' is declared twice in "
+                                 "this scope", sym_str(names[i]));
+                        break;
+                    }
+            bool save = c->let_pat;
+            c->let_pat = true;
+            bind_pattern(c, s->u.let_.pat, t, NULL);
+            c->let_pat = save;
+            return;
+        }
         if (s->u.let_.ty) check_annotation_pub(c, s, s->u.let_.ty);
         Ty *ann = s->u.let_.ty;
         Ty *t = ck_expr(c, s->u.let_.init, ann);
@@ -3655,6 +3731,10 @@ static void count_binders(Node *p, BindCount **acc) {
         for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++)
             count_binders(p->u.pat_struct.fpats[i], acc);
         return;
+    case ND_PAT_TUPLE:
+        for (usize i = 0; i < ALEN(p->u.elems); i++)
+            count_binders(p->u.elems[i], acc);
+        return;
     case ND_PAT_OR:
         for (usize i = 0; i < ALEN(p->u.elems); i++)
             count_binders(p->u.elems[i], acc);
@@ -3735,11 +3815,13 @@ static void check_pattern_form(Ck *c, Node *p, VariantDef *v) {
 // Exhaustiveness by scrutinee kind. Guards never close; refutable
 // arms never open coverage.
 static bool pattern_is_irrefutable_struct(Ck *c, Node *p, Ty *t);
+static bool pattern_is_irrefutable_tuple(Ck *c, Node *p);
 
 static bool field_pat_irrefutable(Ck *c, Node *sub) {
     if (!sub) return false;
     if (sub->kind == ND_PAT_WILD || sub->kind == ND_PAT_BIND) return true;
     if (sub->kind == ND_PAT_STRUCT) return pattern_is_irrefutable_struct(c, sub, NULL);
+    if (sub->kind == ND_PAT_TUPLE) return pattern_is_irrefutable_tuple(c, sub);
     return false;
 }
 
@@ -3748,6 +3830,13 @@ static bool pattern_is_irrefutable_struct(Ck *c, Node *p, Ty *t) {
     if (!p || p->kind != ND_PAT_STRUCT) return false;
     for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++)
         if (!field_pat_irrefutable(c, p->u.pat_struct.fpats[i])) return false;
+    return true;
+}
+
+static bool pattern_is_irrefutable_tuple(Ck *c, Node *p) {
+    if (!p || p->kind != ND_PAT_TUPLE) return false;
+    for (usize i = 0; i < ALEN(p->u.elems); i++)
+        if (!field_pat_irrefutable(c, p->u.elems[i])) return false;
     return true;
 }
 
@@ -3807,6 +3896,20 @@ static void check_exhaustive(Ck *c, Node *e, Ty *sc) {
             c->ok = false;
             return;
         }
+    }
+    if (sc->kind == TY_TUPLE) {
+        // W.0.2.3b: the struct law — '_' or one irrefutable
+        // tuple-pattern arm closes coverage
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++) {
+            Node *arm = e->u.match_.arms[i];
+            if (arm->u.arm.guard) continue;
+            if (pattern_is_irrefutable_tuple(c, arm->u.arm.pat)) return;
+        }
+        diag_err(e->u.match_.scrutinee->span,
+                 "match on a tuple needs '_' or an irrefutable "
+                 "tuple-pattern arm");
+        c->ok = false;
+        return;
     }
     if (sc->kind == TY_BOOL) {
         bool t = false, f = false;

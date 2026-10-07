@@ -89,7 +89,8 @@ static void dump_pat(Out *o, Node *n, int d) {
         o_str(o, "pat-wild\n");
         break;
     case ND_PAT_BIND:
-        o_fmt(o, "pat-bind %s\n", sym_str(n->u.name));
+        o_fmt(o, "pat-bind %s%s\n", n->pmut ? "mut " : "",
+              sym_str(n->u.name));
         break;
     case ND_PAT_LIT:
         o_str(o, "pat-lit\n");
@@ -124,6 +125,11 @@ static void dump_pat(Out *o, Node *n, int d) {
     }
     case ND_PAT_OR:
         o_str(o, "pat-or\n");
+        for (usize i = 0; i < ALEN(n->u.elems); i++)
+            dump_pat(o, n->u.elems[i], d + 1);
+        break;
+    case ND_PAT_TUPLE:
+        o_str(o, "pat-tuple\n");
         for (usize i = 0; i < ALEN(n->u.elems); i++)
             dump_pat(o, n->u.elems[i], d + 1);
         break;
@@ -290,6 +296,15 @@ static void dump_node(Out *o, Node *n, int d) {
         break;
     }
     case ND_LET:
+        if (n->u.let_.pat) {
+            // the destructuring let: the pattern, then the initializer
+            o_str(o, "let-pat : ");
+            o_str(o, n->u.let_.ty ? ty_fmt(n->u.let_.ty) : "_");
+            o_str(o, "\n");
+            dump_pat(o, n->u.let_.pat, d + 1);
+            dump_node(o, n->u.let_.init, d + 1);
+            break;
+        }
         o_fmt(o, "let %s%s : ", n->u.let_.is_mut ? "mut " : "",
               sym_str(n->u.let_.name));
         o_str(o, n->u.let_.ty ? ty_fmt(n->u.let_.ty) : "_");
@@ -440,6 +455,15 @@ static void dump_node(Out *o, Node *n, int d) {
         for (usize i = 0; i < ALEN(n->u.elems); i++)
             dump_node(o, n->u.elems[i], d + 1);
         break;
+    case ND_TUPLE:
+        o_str(o, "tuple-lit\n");
+        for (usize i = 0; i < ALEN(n->u.elems); i++)
+            dump_node(o, n->u.elems[i], d + 1);
+        break;
+    case ND_TUP_IX:
+        o_fmt(o, "tuple-ix %u\n", n->u.tup_ix.idx);
+        dump_node(o, n->u.tup_ix.recv, d + 1);
+        break;
     case ND_WEAK_FROM:
         o_str(o, "weak.from\n");
         dump_node(o, n->u.expr1, d + 1);
@@ -542,6 +566,34 @@ static void types_binder(Out *o, const char *kind, Sym name, Ty *t, int d) {
           t ? ty_fmt(t) : "<inferred>");
 }
 
+// W.0.2.3b: a destructuring let's binders — one row per pattern
+// binder, in pattern order (the checker's sems carry each binder's
+// element type)
+static void types_pat_binders(Out *o, Node *p, int d) {
+    if (!p) return;
+    switch (p->kind) {
+    case ND_PAT_BIND:
+        types_binder(o, "let", p->u.name,
+                     sem_of(p)->loc ? sem_of(p)->loc->ty : sem_of(p)->ty, d);
+        break;
+    case ND_PAT_TUPLE:
+    case ND_PAT_OR:
+        for (usize i = 0; i < ALEN(p->u.elems); i++)
+            types_pat_binders(o, p->u.elems[i], d);
+        break;
+    case ND_PAT_VARIANT:
+        for (usize i = 0; i < ALEN(p->u.pat_var.pats); i++)
+            types_pat_binders(o, p->u.pat_var.pats[i], d);
+        break;
+    case ND_PAT_STRUCT:
+        for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++)
+            types_pat_binders(o, p->u.pat_struct.fpats[i], d);
+        break;
+    default:
+        break;
+    }
+}
+
 static void types_stmts(Out *o, Node *n, int d);
 
 static void types_fn_body(Out *o, Node *fn, int d) {
@@ -562,6 +614,11 @@ static void types_stmts(Out *o, Node *n, int d) {
             types_stmts(o, n->u.block.stmts[i], d);
         break;
     case ND_LET:
+        if (n->u.let_.pat) {
+            // one binder row per pattern binder, in pattern order
+            types_pat_binders(o, n->u.let_.pat, d);
+            break;
+        }
         types_binder(o, "let", n->u.let_.name,
                      n->u.let_.ty ? n->u.let_.ty
                      : sem_of(n) ? sem_of(n)->ty : NULL, d);

@@ -330,11 +330,13 @@ Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
             APUSH(L->ftys, t);
         }
         // enum-typed fields size by their uniform slot row (an 8-byte
-        // slot widens both the field's size and its alignment)
+        // slot widens both the field's size and its alignment); a
+        // tuple field is the same row without the tag (W.0.2.3b)
         u32 ln = 0;
         ValType *fl = NULL;
-        if (ft && ft->kind == TY_APP && ft->u.app.name.id
-            && enum_decl_of(em, ft)) {
+        if (ft && ((ft->kind == TY_APP && ft->u.app.name.id
+                    && enum_decl_of(em, ft))
+                   || ft->kind == TY_TUPLE)) {
             fl = lanes_of_ty(em, ft, &ln);
         }
         u32 a = ty_field_align(ft), sz = a;
@@ -1206,6 +1208,11 @@ void emit_expr(Em *em, Node *n) {
                 emit_enum_eq(em, n, op == OP_NE);
                 return;
             }
+            if (et && et->kind == TY_TUPLE) {
+                // W.0.2.3b: slotwise elementwise through the row lanes
+                emit_tuple_eq(em, n, op == OP_NE);
+                return;
+            }
         }
         Ty *lt = sem_of(n->u.binary.l) ? sem_of(n->u.binary.l)->ty : NULL;
         // a visible impl Ord carries <: a<b is a.lt(b), a>b is
@@ -1532,6 +1539,12 @@ void emit_expr(Em *em, Node *n) {
         return;
     case ND_SLICE_LIT:
         emit_slice_lit(em, n);
+        return;
+    case ND_TUPLE:
+        emit_tuple_lit(em, n);
+        return;
+    case ND_TUP_IX:
+        emit_tuple_ix(em, n);
         return;
     case ND_CLOSURE:
         emit_closure_value(em, n);

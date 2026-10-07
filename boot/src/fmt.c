@@ -239,6 +239,18 @@ static void f_ty(F *f, Ty *t) {
         f_str(f, "[]");
         f_ty(f, t->u.elem);
         return;
+    case TY_TUPLE: {
+        // W.0.2.3b: the 1-tuple keeps its trailing comma (the only
+        // distinguishing syntax — formatting §5.1b)
+        f_str(f, "(");
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            if (i) f_str(f, ", ");
+            f_ty(f, t->u.tuple.elems[i]);
+        }
+        if (ALEN(t->u.tuple.elems) == 1) f_str(f, ",");
+        f_str(f, ")");
+        return;
+    }
     case TY_WEAK:
         f_str(f, "weak[");
         f_ty(f, t->u.elem);
@@ -470,6 +482,32 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         }
         f_str(f, "]");
         return;
+    case ND_TUPLE: {
+        // W.0.2.3b: one line, ", " separators; the 1-tuple keeps
+        // its trailing comma (formatting §5.1b)
+        f_str(f, "(");
+        for (usize i = 0; i < ALEN(n->u.elems); i++) {
+            if (i) f_str(f, ", ");
+            f_expr(f, n->u.elems[i], 0);
+        }
+        if (ALEN(n->u.elems) == 1) f_str(f, ",");
+        f_str(f, ")");
+        return;
+    }
+    case ND_TUP_IX: {
+        // W.0.2.3b: chained projections parenthesize — the lexer
+        // reads `0.1` as one float, so `(t.0).1` is the only form
+        if (n->u.tup_ix.recv
+            && n->u.tup_ix.recv->kind == ND_TUP_IX) {
+            f_str(f, "(");
+            f_expr(f, n->u.tup_ix.recv, 0);
+            f_str(f, ")");
+        } else {
+            f_expr(f, n->u.tup_ix.recv, 12);
+        }
+        f_fmt(f, ".%u", n->u.tup_ix.idx);
+        return;
+    }
     case ND_WEAK_FROM:
         f_str(f, "weak.from(");
         f_expr(f, n->u.expr1, 0);
@@ -628,6 +666,20 @@ static void f_pat(F *f, Node *n) {
         }
         f_str(f, " }");
         return;
+    case ND_PAT_TUPLE: {
+        // W.0.2.3b: the mut binder (let position only) prints inside
+        f_str(f, "(");
+        for (usize i = 0; i < ALEN(n->u.elems); i++) {
+            if (i) f_str(f, ", ");
+            if (n->u.elems[i]->kind == ND_PAT_BIND
+                && n->u.elems[i]->pmut)
+                f_str(f, "mut ");
+            f_pat(f, n->u.elems[i]);
+        }
+        if (ALEN(n->u.elems) == 1) f_str(f, ",");
+        f_str(f, ")");
+        return;
+    }
     default:
         f_str(f, "<pat>");
         return;
@@ -673,8 +725,13 @@ static void f_stmt_inline(F *f, Node *n) {
     switch (n->kind) {
     case ND_LET:
         f_str(f, "let ");
-        if (n->u.let_.is_mut) f_str(f, "mut ");
-        f_fmt(f, "%s", sym_str(n->u.let_.name));
+        if (n->u.let_.pat) {
+            // W.0.2.3b: the destructuring head (mut lives inside)
+            f_pat(f, n->u.let_.pat);
+        } else {
+            if (n->u.let_.is_mut) f_str(f, "mut ");
+            f_fmt(f, "%s", sym_str(n->u.let_.name));
+        }
         if (n->u.let_.ty) {
             f_str(f, ": ");
             f_ty(f, n->u.let_.ty);

@@ -1,0 +1,7 @@
+// spec: syntax §3 (W.0.2.3b) — '(T)' is not a type: there is no
+// parenthesized type; the 1-tuple takes a trailing comma
+// expect: never groups one type
+fn main() -> i32 {
+  let x: (i32) = 0;
+  return 0;
+}

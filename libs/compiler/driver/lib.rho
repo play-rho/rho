@@ -570,6 +570,30 @@ fn dump_node(n: Node, d: i32) -> string {
   }
   // ---- statements & expressions (B2.2) ----
   if k == NodeKind.Let {
+    match n.lhs {
+      Option.Some(pt) => {
+        // W.0.2.3b: the destructuring let — pattern, then init
+        out = out + "let-pat : ";
+        match n.ty_ann {
+          Option.Some(t) => {
+            out = out + check.render(t);
+          },
+          Option.None => {
+            out = out + "_";
+          },
+        }
+        out = out + "\n";
+        out = out + dump_pat(pt, d + 1);
+        match n.init {
+          Option.Some(e) => {
+            out = out + dump_node(e, d + 1);
+          },
+          Option.None => {},
+        }
+        return out;
+      },
+      Option.None => {},
+    }
     out = out + "let ";
     if n.is_mut {
       out = out + "mut ";
@@ -890,6 +914,25 @@ fn dump_node(n: Node, d: i32) -> string {
     }
     return out;
   }
+  if k == NodeKind.Tuple {
+    out = out + "tuple-lit\n";
+    let mut i = 0;
+    while i < n.pats.len() {
+      out = out + dump_node(n.pats.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.TupIx {
+    out = out + "tuple-ix " + format("{}", n.ival) + "\n";
+    match n.lhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
   if k == NodeKind.WeakFrom {
     out = out + "weak.from\n";
     match n.expr1 {
@@ -1012,6 +1055,9 @@ fn dump_pat(n: Node, d: i32) -> string {
     return out + "pat-wild\n";
   }
   if k == NodeKind.PatBind {
+    if n.is_mut {
+      return out + "pat-bind mut " + n.name + "\n";
+    }
     return out + "pat-bind " + n.name + "\n";
   }
   if k == NodeKind.PatLit {
@@ -1080,6 +1126,15 @@ fn dump_pat(n: Node, d: i32) -> string {
     }
     return o;
   }
+  if k == NodeKind.PatTuple {
+    let mut o = out + "pat-tuple\n";
+    let mut i = 0;
+    while i < n.pats.len() {
+      o = o + dump_pat(n.pats.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return o;
+  }
   return out + "pat-?\n";
 }
 // ---- the types dump (H1.7's parity leg) --------------------------------------------------
@@ -1110,6 +1165,40 @@ fn ty_or_self(t: Option[Ty]) -> string {
 fn render_ty(t: Ty) -> string {
   return ty.render(t);
 }
+fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
+  let k = n.kind;
+  if k == NodeKind.PatBind {
+    return dump_binder(out, "let", n.name, n.ty_ann, d);
+  }
+  if k == NodeKind.PatTuple || k == NodeKind.PatOr {
+    let mut o = out;
+    let mut i = 0;
+    while i < n.pats.len() {
+      o = dump_types_pat_binders(o, n.pats.get(i).get(), d);
+      i = i + 1;
+    }
+    return o;
+  }
+  if k == NodeKind.PatVariant {
+    let mut o = out;
+    let mut i = 0;
+    while i < n.pats.len() {
+      o = dump_types_pat_binders(o, n.pats.get(i).get(), d);
+      i = i + 1;
+    }
+    return o;
+  }
+  if k == NodeKind.PatStruct {
+    let mut o = out;
+    let mut i = 0;
+    while i < n.fpats.len() {
+      o = dump_types_pat_binders(o, n.fpats.get(i).get(), d);
+      i = i + 1;
+    }
+    return o;
+  }
+  return out;
+}
 fn dump_binder(out: string, kind: string, name: string, t: Option[Ty], d: i32) -> string {
   let line = indent_of(d) + kind + " " + name + ": ";
   match t {
@@ -1121,11 +1210,11 @@ fn dump_binder(out: string, kind: string, name: string, t: Option[Ty], d: i32) -
     },
   }
 }
-fn dump_types_stmts(out: string, n: Node, d: i32) -> string {
+fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
   if n.kind == NodeKind.Unsafe {
     match n.expr1 {
       Option.Some(b) => {
-        return dump_types_stmts(out, b, d);
+        return dump_types_stmts(out, b, d, ck);
       },
       Option.None => {},
     }
@@ -1135,60 +1224,93 @@ fn dump_types_stmts(out: string, n: Node, d: i32) -> string {
     let mut i = 0;
     let mut o = out;
     while i < n.stmts.len() {
-      o = dump_types_stmts(o, n.stmts.get(i).get(), d);
+      o = dump_types_stmts(o, n.stmts.get(i).get(), d, ck);
       i = i + 1;
     }
     return o;
   }
   if n.kind == NodeKind.Let {
+    match n.lhs {
+      Option.Some(pt) => {
+        // W.0.2.3b: one row per pattern binder, in pattern order
+        return dump_types_pat_binders(out, pt, d);
+      },
+      Option.None => {},
+    }
     return dump_binder(out, "let", n.name, n.ty_ann, d);
   }
   if n.kind == NodeKind.If {
-    let mut o = dump_types_stmts(out, n.then_blk.get(), d);
+    let mut o = dump_types_stmts(out, n.then_blk.get(), d, ck);
     match n.else_blk {
       Option.Some(e) => {
-        o = dump_types_stmts(o, e, d);
+        o = dump_types_stmts(o, e, d, ck);
       },
       Option.None => {},
     }
     return o;
   }
   if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
-    return dump_types_stmts(out, n.body.get(), d);
+    return dump_types_stmts(out, n.body.get(), d, ck);
   }
   if n.kind == NodeKind.Match {
     let mut o = out;
     let mut i = 0;
     while i < n.arms.len() {
-      o = dump_types_stmts(o, n.arms.get(i).get().body.get(), d);
+      o = dump_types_stmts(o, n.arms.get(i).get().body.get(), d, ck);
       i = i + 1;
     }
     return o;
   }
   if n.kind == NodeKind.Defer {
-    return dump_types_stmts(out, n.expr1.get(), d);
+    return dump_types_stmts(out, n.expr1.get(), d, ck);
   }
   if n.kind == NodeKind.Closure {
-    return dump_types_fn_body(out, n, d);
+    return dump_types_fn_body(out, n, d, ck);
   }
   return out;
 }
-fn dump_types_fn_body(out: string, f: Node, d: i32) -> string {
+fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
   let mut o = out;
   let mut i = 0;
   while i < f.params.len() {
-    o = dump_binder(o, "param", f.params.get(i).get().name, f.params.get(i).get().ty, d);
+    // defect 104: a GENERIC owner's bare self prints its resolved
+    // instance on the param row too (boot stamps the annotation)
+    let mut pt = f.params.get(i).get().ty;
+    let mut pt_none = false;
+    match pt {
+      Option.None => {
+        pt_none = true;
+      },
+      Option.Some(_) => {},
+    }
+    if i == 0 && pt_none && f.owner != "" && f.params.get(0).get().name == "self" {
+      match check.lookup_type(ck, ck.cur_mod, f.owner) {
+        Option.Some(ots2) => {
+          if ots2.decl.gparams.len() > 0 {
+            let mut targs = Vec[Ty] { buf: [], n: 0 };
+            let mut si = 0;
+            while si < ots2.decl.gparams.len() {
+              targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
+              si = si + 1;
+            }
+            pt = Option.Some(Ty.App(f.owner, targs.items()));
+          }
+        },
+        Option.None => {},
+      }
+    }
+    o = dump_binder(o, "param", f.params.get(i).get().name, pt, d);
     i = i + 1;
   }
   match f.body {
     Option.Some(b) => {
-      o = dump_types_stmts(o, b, d);
+      o = dump_types_stmts(o, b, d, ck);
     },
     Option.None => {},
   }
   return o;
 }
-fn dump_types_decl(out: string, n: Node) -> string {
+fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
   let k = n.kind;
   if k == NodeKind.Fn {
     let mut o = out + "fn ";
@@ -1196,14 +1318,50 @@ fn dump_types_decl(out: string, n: Node) -> string {
       o = o + n.owner + ".";
     }
     o = o + n.name;
-    if n.gparams.len() > 0 {
+    // defect 104 (the W.0.2.3a dump-parity tail): boot's checker
+    // grafts the owner's names onto the METHOD NODE — the dump
+    // reads the mutated gparams (owner's first, own appended).
+    // The self checker grafts into its context only; the dump
+    // renders the grafted VIEW without mutating (the lowering's
+    // own-parameter counting reads the raw node — mutating here
+    // broke the monomorphization's substitution)
+    let mut gnames = Vec[string] { buf: [], n: 0 };
+    if n.owner != "" {
+      match check.lookup_type(ck, ck.cur_mod, n.owner) {
+        Option.Some(ots) => {
+          let mut gi = 0;
+          while gi < ots.decl.gparams.len() {
+            let og = ots.decl.gparams.get(gi).get();
+            let mut clash = false;
+            let mut hj = 0;
+            while hj < n.gparams.len() {
+              if n.gparams.get(hj).get().name == og.name {
+                clash = true;
+              }
+              hj = hj + 1;
+            }
+            if !clash {
+              gnames.push(og.name);
+            }
+            gi = gi + 1;
+          }
+        },
+        Option.None => {},
+      }
+    }
+    let mut ni2 = 0;
+    while ni2 < n.gparams.len() {
+      gnames.push(n.gparams.get(ni2).get().name);
+      ni2 = ni2 + 1;
+    }
+    if gnames.len() > 0 {
       o = o + " [";
       let mut i = 0;
-      while i < n.gparams.len() {
+      while i < gnames.len() {
         if i > 0 {
           o = o + ", ";
         }
-        o = o + n.gparams.get(i).get().name;
+        o = o + gnames.get(i).get();
         i = i + 1;
       }
       o = o + "]";
@@ -1214,7 +1372,34 @@ fn dump_types_decl(out: string, n: Node) -> string {
       if j > 0 {
         o = o + ", ";
       }
-      o = o + n.params.get(j).get().name + ": " + ty_or_self(n.params.get(j).get().ty);
+      // the bare self of a GENERIC owner prints its resolved
+      // instance (boot stamps the annotation; a plain owner's
+      // bare self prints 'self')
+      let mut pt = n.params.get(j).get().ty;
+      let mut pt_none = false;
+      match pt {
+        Option.None => {
+          pt_none = true;
+        },
+        Option.Some(_) => {},
+      }
+      if j == 0 && pt_none && n.owner != "" && n.params.get(0).get().name == "self" {
+        match check.lookup_type(ck, ck.cur_mod, n.owner) {
+          Option.Some(ots2) => {
+            if ots2.decl.gparams.len() > 0 {
+              let mut targs = Vec[Ty] { buf: [], n: 0 };
+              let mut si = 0;
+              while si < ots2.decl.gparams.len() {
+                targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
+                si = si + 1;
+              }
+              pt = Option.Some(Ty.App(n.owner, targs.items()));
+            }
+          },
+          Option.None => {},
+        }
+      }
+      o = o + n.params.get(j).get().name + ": " + ty_or_self(pt);
       j = j + 1;
     }
     o = o + ") -> ";
@@ -1227,7 +1412,7 @@ fn dump_types_decl(out: string, n: Node) -> string {
       },
     }
     o = o + "\n";
-    return dump_types_fn_body(o, n, 1);
+    return dump_types_fn_body(o, n, 1, ck);
   }
   if k == NodeKind.StructDecl {
     let mut o = out + "struct " + n.name;
@@ -1319,7 +1504,7 @@ fn dump_types_decl(out: string, n: Node) -> string {
     o = o + "\n";
     let mut j = 0;
     while j < n.methods.len() {
-      o = dump_types_decl(o + "  ", n.methods.get(j).get());
+      o = dump_types_decl_ck(o + "  ", n.methods.get(j).get(), ck);
       j = j + 1;
     }
     return o;
@@ -1985,7 +2170,7 @@ pub fn dump_types(path: string) -> string {
                 out = out + "module " + m.path + "\n";
                 let mut di = 0;
                 while di < m.pf.decls.len() {
-                  out = dump_types_decl(out, m.pf.decls.get(di).get());
+                  out = dump_types_decl_ck(out, m.pf.decls.get(di).get(), ck);
                   di = di + 1;
                 }
                 mi = mi + 1;

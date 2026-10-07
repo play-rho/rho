@@ -1,0 +1,7 @@
+// spec: type-system §22 — a tuple literal in a const initializer
+// refuses BY NAME (the fold substitutes Const nodes only)
+// expect: a tuple literal is not a comptime value
+const T: (i32, i64) = (1, 2);
+fn main() -> i32 {
+  return T.0;
+}

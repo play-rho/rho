@@ -435,7 +435,10 @@ is no truthiness.
   than its arity (`type-system.md` §22). An integer after the dot
   parses only as a tuple projection — field and method names stay
   identifiers, so `x.0` on a non-tuple is a compile error, never
-  a field lookup
+  a field lookup. **Chained projections parenthesize** (`(t.0).1`):
+  unparenthesized `t.0.1` never parses — the lexer reads `0.1` as
+  one float literal (§2.3), a law older than tuples; fmt prints
+  the parenthesized form
 - slicing `s[a..b]`, either end open (`s[..n]`, `s[n..]`)
 - parenthesized `(e)`; **tuple literals** `(e1, e2, …)` and the
   1-tuple `(e,)` (W.0.2.3b): two or more comma-separated

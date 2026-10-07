@@ -1,0 +1,6 @@
+// spec: type-system §22 (W.0.2.3b) — t.0 needs a tuple receiver
+// expect: needs a tuple receiver
+fn main() -> i32 {
+  let x = 5;
+  return x.0;
+}

@@ -112,6 +112,45 @@ use lower_state.lanes00;
 // call args) routes through this — one law for both families.
 pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Option[Vec[u32]], string] {
   match t {
+    Ty.Tuple(elems) => {
+      // W.0.2.3b: the tag-less row — each element's own lanes,
+      // concatenated in element order; weak and fn elements refuse
+      // (the enum-payload law)
+      let mut out = Vec[u32] { buf: [], n: 0 };
+      let mut i: usize = 0;
+      while i < len(elems) {
+        match elems[i] {
+          Ty.Weak(_) => {
+            return Result.Err("tuple '" + render(t) + "': weak and fn elements ride the weak-views wave");
+          },
+          Ty.Fn(_, _) => {
+            return Result.Err("tuple '" + render(t) + "': weak and fn elements ride the weak-views wave");
+          },
+          _ => {},
+        }
+        match row_lanes_of(ck, ls, mut es, elems[i]) {
+          Result.Ok(o) => {
+            match o {
+              Option.Some(sub) => {
+                let mut j = 0;
+                while j < sub.len() {
+                  out.push(sub.get(j).get());
+                  j = j + 1;
+                }
+              },
+              Option.None => {
+                out.push(lane_k(ir_ty(elems[i])));
+              },
+            }
+          },
+          Result.Err(msg) => {
+            return Result.Err(msg);
+          },
+        }
+        i = i + 1;
+      }
+      return Result.Ok(Option.Some(out));
+    },
     Ty.Str => {
       let mut ls2 = Vec[u32] { buf: [], n: 0 };
       ls2.push(0);
@@ -789,6 +828,43 @@ fn low_stmt(mut lw: Lower, s: Node) {
 }
 // ---- let / assign ------------------------------------------------------------------------
 fn low_let(mut lw: Lower, s: Node) {
+  // W.0.2.3b: the destructuring let — park the initializer's row,
+  // bind each binder's element lanes (the match-bind borrow law:
+  // lane copies, no retains)
+  match s.lhs {
+    Option.Some(pt) => {
+      match s.ty_ann {
+        Option.Some(Ty.Tuple(elems)) => {
+          let v = low_expr(mut lw, s.init.get(), Option.Some(s.ty_ann.get()));
+          if lw.err != "" || lw.dead {
+            return;
+          }
+          let mut tlanes = Vec[u32] { buf: [], n: 0 };
+          let mut i = 0;
+          while i < len(elems) as i32 {
+            let el = tuple_elem_lanes(mut lw, elems[i as usize]);
+            let mut j = 0;
+            while j < el.len() {
+              tlanes.push(el.get(j).get());
+              j = j + 1;
+            }
+            i = i + 1;
+          }
+          if lw.err != "" {
+            return;
+          }
+          let base = materialize(mut lw, v, row_ir_ty_of(s.ty_ann.get(), tlanes));
+          tuple_bind_pat(mut lw, pt, Ty.Tuple(elems), base, tlanes, 0);
+          return;
+        },
+        _ => {
+          lw.err = "lowering: a destructuring let without a tuple type";
+          return;
+        },
+      }
+    },
+    Option.None => {},
+  }
   let mut want: Option[Ty] = Option.None;
   match s.ty_ann {
     Option.Some(a) => {
@@ -1022,6 +1098,35 @@ fn low_index_store(mut lw: Lower, s: Node) {
     return;
   }
   let addr = elem_addr(mut lw, base, idx, sz);
+  let el_is_tuple = match el {
+    Ty.Tuple(_) => true,
+    _ => false,
+  };
+  if el_is_tuple {
+    // W.0.2.3b: a tuple cell — the row's lanes store in order (a
+    // borrow moves in; no old-cell release, the enum-row law)
+    let tl = tuple_elem_lanes(mut lw, el);
+    if lw.err != "" {
+      return;
+    }
+    let vb = materialize(mut lw, fv, row_ir_ty_of(el, tl));
+    let mut bo2: u32 = 0;
+    let mut li2 = 0;
+    while li2 < tl.len() {
+      let lk = tl.get(li2).get();
+      let lt = ty_of_lane(lk);
+      let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(vb), li2 as u32));
+      let a3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo2 as i64)));
+      let _w3 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a3), Val.Reg(lv), 0));
+      if lk == 1 || lk == 3 {
+        bo2 = bo2 + 8;
+      } else {
+        bo2 = bo2 + 4;
+      }
+      li2 = li2 + 1;
+    }
+    return;
+  }
   match el_lanes {
     Option.Some(sub) => {
       let mut bo: u32 = 0;
@@ -1796,6 +1901,12 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   if k == NodeKind.SliceLit {
     return low_slice_lit(mut lw, e, want);
+  }
+  if k == NodeKind.Tuple {
+    return low_tuple_lit(mut lw, e, want);
+  }
+  if k == NodeKind.TupIx {
+    return low_tuple_ix(mut lw, e, want);
   }
   if k == NodeKind.Closure {
     return low_closure(mut lw, e, want);
@@ -2918,6 +3029,15 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         return low_impl_eq(mut lw, e, im, ot, op == "!=");
       },
       Option.None => {},
+    }
+  }
+  // W.0.2.3b: tuples — == / != elementwise through the row lanes
+  if op == "==" || op == "!=" {
+    match ot {
+      Ty.Tuple(_) => {
+        return low_tuple_eq(mut lw, e, op == "!=");
+      },
+      _ => {},
     }
   }
   // enums: == / != by the span law (tag first, then the LIVE
@@ -4483,6 +4603,23 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           Result.Ok(Option.Some(_)) => true,
           _ => false,
         };
+        match ht {
+          Ty.Tuple(_) => {
+            // W.0.2.3b: fold the parked row's elements in order
+            let v = low_expr(mut lw, recv, Option.Some(ht));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let lanes = tuple_elem_lanes(mut lw, ht);
+            if lw.err != "" {
+              return Val.I64(0);
+            }
+            let b = materialize(mut lw, v, row_ir_ty_of(ht, lanes));
+            let off = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(-3750763034362895579)));
+            return Val.Reg(hash_fold_tuple(mut lw, off, b, ht, lanes));
+          },
+          _ => {},
+        }
         if is_row || same(ht, Ty.Str) || !is_rc(lw, ht) && !is_slice_ty(ht) {
           return low_scalar_hash(mut lw, e, ht);
         }
@@ -5438,6 +5575,112 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: i32) -> u32 {
     lw.dead = false;
     return jsb;
   }
+  // W.0.2.3b: a tuple arg — a nested builder collects
+  // '(' elem (', ' elem)* ')', then the generic tail pads/cats it
+  // as one text and releases the block
+  match at {
+    Ty.Tuple(_) => {
+      let lanes = tuple_elem_lanes(mut lw, at);
+      if lw.err != "" {
+        return sb;
+      }
+      let v = low_expr(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return sb;
+      }
+      let row = materialize(mut lw, v, row_ir_ty_of(at, lanes));
+      let sub0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(16))));
+      let sub = tuple_show_parked(mut lw, at, row, lanes, 0, sub0);
+      if lw.err != "" {
+        return sb;
+      }
+      // the value: (sub, len@sub-8)
+      let subm = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(sub), Val.I64(8)));
+      let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(subm), 0));
+      let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+      let _s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pb), Val.Reg(sub), 0));
+      let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pb), Val.Reg(lv), 1));
+      let p0 = buf_lane(mut lw, pb, 0, IrTy.I32);
+      let p1 = buf_lane(mut lw, pb, 1, IrTy.I32);
+      let align_t: u8 = if d.align == 0 {
+        60
+      } else {
+        d.align
+      };
+      let mut sb2 = sb;
+      if d.width > 0 && (align_t == 62 || align_t == 94) {
+        // pad-before: width minus the text's own length (boot's
+        // emit_sb_fill law), half before for center
+        let rest = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+        let cnt = if align_t == 62 {
+          rest
+        } else {
+          let half = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.DivU, Val.Reg(rest), Val.I64(2)));
+          half
+        };
+        let pos = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(cnt), Val.I64(0)));
+        let pad_b = new_block(mut lw);
+        let nop_b = new_block(mut lw);
+        let pj = new_block(mut lw);
+        let pjsb = lw.f.block_param(pj, IrTy.I32);
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(pos), pad_b, Vec[Val] { buf: [], n: 0 }, nop_b, Vec[Val] { buf: [], n: 0 }));
+        lw.cur = pad_b;
+        lw.dead = false;
+        let padded = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_fill", vec3(Val.Reg(sb2), Val.I64(32), Val.Reg(cnt))));
+        let mut pargs = Vec[Val] { buf: [], n: 0 };
+        pargs.push(Val.Reg(padded));
+        lw.f.set_term(lw.cur, Term.Br(pj, pargs));
+        lw.dead = true;
+        lw.cur = nop_b;
+        lw.dead = false;
+        let mut nargs2 = Vec[Val] { buf: [], n: 0 };
+        nargs2.push(Val.Reg(sb2));
+        lw.f.set_term(lw.cur, Term.Br(pj, nargs2));
+        lw.dead = true;
+        lw.cur = pj;
+        lw.dead = false;
+        sb2 = pjsb;
+      }
+      let sb3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_cat", vec3(Val.Reg(sb2), Val.Reg(p0), Val.Reg(p1))));
+      let _rel = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(p0))));
+      let mut sb4 = sb3;
+      if d.width > 0 && (align_t == 60 || align_t == 94) {
+        // pad-after: the remainder of width minus the text length
+        let rest2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+        let cnt2 = if align_t == 60 {
+          rest2
+        } else {
+          let half2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.DivU, Val.Reg(rest2), Val.I64(2)));
+          let back = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(rest2), Val.Reg(half2)));
+          back
+        };
+        let pos2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(cnt2), Val.I64(0)));
+        let pad_b2 = new_block(mut lw);
+        let nop_b2 = new_block(mut lw);
+        let pj2 = new_block(mut lw);
+        let pjsb2 = lw.f.block_param(pj2, IrTy.I32);
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(pos2), pad_b2, Vec[Val] { buf: [], n: 0 }, nop_b2, Vec[Val] { buf: [], n: 0 }));
+        lw.cur = pad_b2;
+        lw.dead = false;
+        let padded2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_fill", vec3(Val.Reg(sb4), Val.I64(32), Val.Reg(cnt2))));
+        let mut pargs2 = Vec[Val] { buf: [], n: 0 };
+        pargs2.push(Val.Reg(padded2));
+        lw.f.set_term(lw.cur, Term.Br(pj2, pargs2));
+        lw.dead = true;
+        lw.cur = nop_b2;
+        lw.dead = false;
+        let mut nargs3 = Vec[Val] { buf: [], n: 0 };
+        nargs3.push(Val.Reg(sb4));
+        lw.f.set_term(lw.cur, Term.Br(pj2, nargs3));
+        lw.dead = true;
+        lw.cur = pj2;
+        lw.dead = false;
+        sb4 = pjsb2;
+      }
+      return sb4;
+    },
+    _ => {},
+  }
   // render (P, L) by kind
   let is_int = ty_is_int(at);
   let is_flt = ty_is_float(at);
@@ -5819,6 +6062,25 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
     },
     // an 8-byte (slot, box) pair per cell; no walker (boot's
     // law — the cell counts leak until 0.2)
+    Ty.Tuple(elems) => {
+      // W.0.2.3b: the tag-less row — the packed lane widths
+      let lanes = tuple_elem_lanes(mut lw, Ty.Tuple(elems));
+      if lw.err != "" {
+        return Result.Err(lw.err);
+      }
+      let mut w: u32 = 0;
+      let mut i = 0;
+      while i < lanes.len() {
+        let lk = lanes.get(i).get();
+        if lk == 1 || lk == 3 {
+          w = w + 8;
+        } else {
+          w = w + 4;
+        }
+        i = i + 1;
+      }
+      return Result.Ok(w);
+    },
     _ => {
       return Result.Err("this element kind rides a later wave");
     },
@@ -6012,6 +6274,35 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               },
             };
             let addr2 = elem_addr(mut lw, base, idx, sz2);
+            let el_is_tuple = match el {
+              Ty.Tuple(_) => true,
+              _ => false,
+            };
+            if el_is_tuple {
+              // W.0.2.3b: a tuple cell — the tag-less row loads
+              // lane by lane at the stride
+              let tl = tuple_elem_lanes(mut lw, el);
+              if lw.err != "" {
+                return Val.I64(0);
+              }
+              let trow = lw.f.vregs_typed(row_ir_ty_of(el, tl), tl);
+              let mut bo2: u32 = 0;
+              let mut li2 = 0;
+              while li2 < tl.len() {
+                let lk = tl.get(li2).get();
+                let lt = ty_of_lane(lk);
+                let a3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr2), Val.I64(bo2 as i64)));
+                let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(a3), 0));
+                let _w3 = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(trow), Val.Reg(lv), li2 as u32));
+                if lk == 1 || lk == 3 {
+                  bo2 = bo2 + 8;
+                } else {
+                  bo2 = bo2 + 4;
+                }
+                li2 = li2 + 1;
+              }
+              out = Val.Reg(trow);
+            } else {
             if same(el, Ty.Str) {
               // a string cell: the (ptr, len) pair loads side by
               // side into a fresh Buf2, the ptr's +1 riding the
@@ -6030,6 +6321,7 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 let _rt2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(v2)));
               }
               out = Val.Reg(v2);
+            }
             }
           },
         }
@@ -6498,6 +6790,13 @@ fn span_of(mut lw: Lower, t: Ty) -> u32 {
   if same(t, Ty.Str) || is_slice_ty(t) {
     return 2;
   }
+  match t {
+    Ty.Tuple(_) => {
+      // W.0.2.3b: the tag-less row's slot count
+      return tuple_elem_lanes(mut lw, t).len() as u32;
+    },
+    _ => {},
+  }
   match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
     Result.Ok(Option.Some(sub)) => {
       return sub.nslots;
@@ -6635,6 +6934,35 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
               }
               slot = slot + 2;
             } else {
+              let is_tup = match ft {
+                Ty.Tuple(_) => true,
+                _ => false,
+              };
+              if is_tup {
+                // W.0.2.3b: a tuple payload parks its whole row
+                let tel = tuple_elem_lanes(mut lw, ft);
+                if lw.err != "" {
+                  return Val.I64(0);
+                }
+                if ai >= 0 {
+                  let pv3 = low_expr(mut lw, args.get(ai).get(), Option.Some(ft));
+                  if lw.err != "" || lw.dead {
+                    return Val.I64(0);
+                  }
+                  match pv3 {
+                    Val.Reg(pb3) => {
+                      copy_row(mut lw, pb3, tel, 0, base, e.lanes, slot, tel.len() as u32);
+                    },
+                    _ => {
+                      lw.err = "lowering: the payload did not lower to a row";
+                      return Val.I64(0);
+                    },
+                  }
+                } else {
+                  zero_row_span(mut lw, base, e.lanes, slot, tel.len() as u32);
+                }
+                slot = slot + tel.len() as u32;
+              } else {
               let kk = e.lanes.get(slot as i32).get();
               if ai >= 0 {
                 let v2 = low_expr(mut lw, args.get(ai).get(), Option.Some(ft));
@@ -6649,6 +6977,7 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
                 zero_row_slot(mut lw, base, e.lanes, slot);
               }
               slot = slot + 1;
+              }
             }
           },
         }
@@ -6728,7 +7057,16 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       slanes = el.lanes;
     },
     Option.None => {
-      slanes.push(lane_k(ir_ty(st)));
+      match st {
+        Ty.Tuple(_) => {
+          // W.0.2.3b: the scrutinee parks as a row — the tag-less
+          // lanes of the tuple
+          slanes = tuple_elem_lanes(mut lw, st);
+        },
+        _ => {
+          slanes.push(lane_k(ir_ty(st)));
+        },
+      }
     },
   }
   // the arm blocks, the join, the unreachable tail
@@ -6954,7 +7292,37 @@ fn low_pattern(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes:
     low_pat_or(mut lw, pat, sbase, sopt, slanes, st, fail_b);
     return;
   }
+  if k == NodeKind.PatTuple {
+    // W.0.2.3b: elementwise — sub-patterns test at their slot
+    // offsets in the parked row
+    low_pat_tuple(mut lw, pat, sbase, slanes, st, fail_b);
+    return;
+  }
   lw.err = "lowering: this pattern kind rides a later slice";
+}
+// one tuple pattern at (row base): per element, the sub-pattern at
+// its slot offset (binds copy lanes — the match-bind borrow law)
+fn low_pat_tuple(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], st: Ty, fail_b: u32) {
+  match st {
+    Ty.Tuple(elems) => {
+      let mut slot: u32 = 0;
+      let mut i = 0;
+      while i < pat.pats.len() && i < len(elems) as i32 {
+        let et = elems[i as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return;
+        }
+        low_subpat(mut lw, pat.pats.get(i).get(), sbase, slanes, slot, et, fail_b, Option.None);
+        slot = slot + el.len() as u32;
+        i = i + 1;
+      }
+      return;
+    },
+    _ => {
+      lw.err = "lowering: a tuple pattern on a non-tuple scrutinee";
+    },
+  }
 }
 // a literal against one slot: read the slot, compare, branch.
 // The continuation is ok_b (a fresh block for a lone pattern, the
@@ -7146,6 +7514,25 @@ fn low_subpat(mut lw: Lower, sub: Node, sbase: u32, slanes: Vec[u32], slot: u32,
     }
     return;
   }
+  if k == NodeKind.PatTuple {
+    // W.0.2.3b: a nested tuple element — copy the sub-row out,
+    // then test elementwise
+    match ft {
+      Ty.Tuple(_) => {
+        let el = tuple_elem_lanes(mut lw, ft);
+        if lw.err != "" {
+          return;
+        }
+        let nb = lw.f.vregs_row(el);
+        copy_row(mut lw, sbase, slanes, slot, nb, el, 0, el.len() as u32);
+        low_pat_tuple(mut lw, sub, nb, el, ft, fail_b);
+      },
+      _ => {
+        lw.err = "lowering: a tuple subpattern on a non-tuple element";
+      },
+    }
+    return;
+  }
   lw.err = "lowering: this payload pattern rides a later slice";
 }
 // bind a name to one payload slot (scalar lanes read out through
@@ -7155,12 +7542,29 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], slot:
   // a managed pair payload (string/slice): a fresh Buf2 row with
   // the two lanes copied out — the borrow law (no count moves)
   let is_pair = same(ft, Ty.Str) || is_slice_ty(ft);
+  let is_tuple = match ft {
+    Ty.Tuple(_) => true,
+    _ => false,
+  };
   match oj {
     Option.None => {
       if is_pair {
         let nb2 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         copy_row(mut lw, sbase, slanes, slot, nb2, lanes00(), 0, 2);
         lw.binds.push(Bind { name: name, reg: nb2, ty: ft, borrow: true });
+        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
+        return;
+      }
+      if is_tuple {
+        // W.0.2.3b: a tuple payload binds a copied sub-row (the
+        // match-bind borrow law)
+        let el = tuple_elem_lanes(mut lw, ft);
+        if lw.err != "" {
+          return;
+        }
+        let nt = lw.f.vregs_typed(row_ir_ty_of(ft, el), el);
+        copy_row(mut lw, sbase, slanes, slot, nt, el, 0, el.len() as u32);
+        lw.binds.push(Bind { name: name, reg: nt, ty: ft, borrow: true });
         lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
         return;
       }
@@ -7185,6 +7589,17 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], slot:
         let nb3 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         copy_row(mut lw, sbase, slanes, slot, nb3, lanes00(), 0, 2);
         o.temps.push(nb3);
+        o.tnames.push(name);
+        return;
+      }
+      if is_tuple {
+        let el = tuple_elem_lanes(mut lw, ft);
+        if lw.err != "" {
+          return;
+        }
+        let nt = lw.f.vregs_typed(row_ir_ty_of(ft, el), el);
+        copy_row(mut lw, sbase, slanes, slot, nt, el, 0, el.len() as u32);
+        o.temps.push(nt);
         o.tnames.push(name);
         return;
       }
@@ -7259,6 +7674,23 @@ fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut nam
     }
     return;
   }
+  if k == NodeKind.PatTuple {
+    // W.0.2.3b: elementwise binder collection
+    match st {
+      Ty.Tuple(elems) => {
+        let mut i = 0;
+        while i < pat.pats.len() && i < len(elems) as i32 {
+          let et = elems[i as usize];
+          collect_binders(mut lw, pat.pats.get(i).get(), elay_opt(mut lw, et), et, mut names, mut tys);
+          i = i + 1;
+        }
+        return;
+      },
+      _ => {
+        return;
+      },
+    }
+  }
 }
 // or-patterns: try each alternative; all bind one name set — the
 // FIRST alternative's binders name the shared ok block's params,
@@ -7276,6 +7708,28 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
   let mut ni = 0;
   while ni < names.len() {
     let bt = tys.get(ni).get();
+    let bt_pair = same(bt, Ty.Str) || is_slice_ty(bt);
+    let bt_tuple = match bt {
+      Ty.Tuple(_) => true,
+      _ => false,
+    };
+    if bt_pair {
+      // W.0.2.3b: a pair binder joins as a Buf2 row param
+      let pr = lw.f.block_param_row(ok_b, IrTy.Buf2, lanes00());
+      pregs.push(pr);
+      ni = ni + 1;
+      continue;
+    }
+    if bt_tuple {
+      let el = tuple_elem_lanes(mut lw, bt);
+      if lw.err != "" {
+        return;
+      }
+      let pr = lw.f.block_param_row(ok_b, row_ir_ty_of(bt, el), el);
+      pregs.push(pr);
+      ni = ni + 1;
+      continue;
+    }
     match elay_of_ty(lw.ck, lw.ls, mut lw.es, bt) {
       Result.Err(msg) => {
         lw.err = "lowering: " + msg;
@@ -7312,8 +7766,62 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
       if alt.kind == NodeKind.PatLit {
         low_pat_lit(mut lw, alt, sbase, slanes, 0, next_b, ok_b, ir_ty(st));
       } else {
-        lw.err = "lowering: this or-alternative rides a later slice";
-        return;
+        if alt.kind == NodeKind.PatTuple {
+          // W.0.2.3b: a tuple alternative — elementwise sub-pattern
+          // tests against the parked row, temps through the join
+          let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec[u32] { buf: [], n: 0 }, tnames: Vec[string] { buf: [], n: 0 } };
+          let mut slot: u32 = 0;
+          match st {
+            Ty.Tuple(elems) => {
+              let mut i = 0;
+              while i < alt.pats.len() && i < len(elems) as i32 {
+                let et = elems[i as usize];
+                let el = tuple_elem_lanes(mut lw, et);
+                if lw.err != "" {
+                  return;
+                }
+                low_subpat(mut lw, alt.pats.get(i).get(), sbase, slanes, slot, et, next_b, Option.Some(oj));
+                if lw.err != "" {
+                  return;
+                }
+                slot = slot + el.len() as u32;
+                i = i + 1;
+              }
+            },
+            _ => {
+              lw.err = "lowering: a tuple alternative on a non-tuple scrutinee";
+              return;
+            },
+          }
+          // matched: the temps flow to the join (the variant
+          // alternative's tail shape)
+          if !lw.dead {
+            let mut args = Vec[Val] { buf: [], n: 0 };
+            let mut ni2 = 0;
+            while ni2 < oj.names.len() {
+              let nm = oj.names.get(ni2).get();
+              let mut ti = 0;
+              let mut found = -1;
+              while ti < oj.tnames.len() {
+                if oj.tnames.get(ti).get() == nm {
+                  found = ti;
+                }
+                ti = ti + 1;
+              }
+              if found >= 0 {
+                args.push(Val.Reg(oj.temps.get(found).get()));
+              } else {
+                args.push(Val.I64(0));
+              }
+              ni2 = ni2 + 1;
+            }
+            lw.f.set_term(lw.cur, Term.Br(oj.ok_b, args));
+            lw.dead = true;
+          }
+        } else {
+          lw.err = "lowering: this or-alternative rides a later slice";
+          return;
+        }
       }
     }
     if lw.err != "" {
@@ -7465,6 +7973,647 @@ fn st_name(t: Ty) -> string {
 // variant's own lanes, never the unified row (a mixed slot would
 // compare raw lanes). Struct-ref payloads ride H1.20's derived
 // eq; string payloads H1.18.
+
+// ---- W.0.2.3b: the tuple row lowering ---------------------------------------------------
+//
+// A tuple is the enum payload row without the tag: each element's
+// own lanes, concatenated. Literals park the elements then push the
+// row; projections park the row then read the element's lanes
+// (retaining for managed elements — an ordinary read out of a
+// borrowed row, the struct-field-read law); eq and hash walk the
+// same spans elementwise (no tag dispatch).
+
+fn tuple_elem_lanes(mut lw: Lower, et: Ty) -> Vec[u32] {
+  // W.0.2.3b: weak and fn elements refuse — the enum-payload law
+  match et {
+    Ty.Weak(_) => {
+      lw.err = "lowering: tuple '" + render(et) + "': weak and fn elements ride the weak-views wave";
+      let mut one = Vec[u32] { buf: [], n: 0 };
+      one.push(0);
+      return one;
+    },
+    Ty.Fn(_, _) => {
+      lw.err = "lowering: tuple '" + render(et) + "': weak and fn elements ride the weak-views wave";
+      let mut one = Vec[u32] { buf: [], n: 0 };
+      one.push(0);
+      return one;
+    },
+    _ => {},
+  }
+  match row_lanes_of(lw.ck, lw.ls, mut lw.es, et) {
+    Result.Ok(o) => {
+      match o {
+        Option.Some(ls2) => {
+          return ls2;
+        },
+        Option.None => {
+          let mut one = Vec[u32] { buf: [], n: 0 };
+          one.push(lane_k(ir_ty(et)));
+          return one;
+        },
+      }
+    },
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      let mut one = Vec[u32] { buf: [], n: 0 };
+      one.push(0);
+      return one;
+    },
+  }
+  return lanes0();
+}
+// the slot offset (and slot count) of element `idx`
+fn low_tuple_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let t = expr_ty(mut lw.ck, e, want);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  match t {
+    Ty.Tuple(elems) => {
+      let mut lanes = Vec[u32] { buf: [], n: 0 };
+      let mut i = 0;
+      while i < len(elems) as i32 {
+        let el = tuple_elem_lanes(mut lw, elems[i as usize]);
+        let mut j = 0;
+        while j < el.len() {
+          lanes.push(el.get(j).get());
+          j = j + 1;
+        }
+        i = i + 1;
+      }
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      let base = lw.f.vregs_typed(IrTy.EnumAs(lanes.len() as u32), lanes);
+      let mut slot: u32 = 0;
+      let mut ei = 0;
+      while ei < e.pats.len() && ei < len(elems) as i32 {
+        let et = elems[ei as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return Val.I64(0);
+        }
+        let v = low_expr(mut lw, e.pats.get(ei).get(), Option.Some(et));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) { Result.Ok(Option.None) => true, _ => false } {
+          let rv = materialize(mut lw, v, ir_ty(et));
+          let _ = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotSet(el.get(0).get(), Val.Reg(base), Val.Reg(rv), slot));
+        } else {
+          let rt = row_ir_ty_of(et, el);
+          let b = materialize(mut lw, v, rt);
+          let mut j2: u32 = 0;
+          while j2 < el.len() as u32 {
+            let lk = el.get(j2 as i32).get();
+            let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(b), j2));
+            let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(base), Val.Reg(lv), slot + j2));
+            j2 = j2 + 1;
+          }
+        }
+        slot = slot + el.len() as u32;
+        ei = ei + 1;
+      }
+      return Val.Reg(base);
+    },
+    _ => {
+      lw.err = "lowering: a tuple literal without a tuple type";
+      return Val.I64(0);
+    },
+  }
+  return Val.I64(0);
+}
+fn low_tuple_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
+  let recv = match e.lhs {
+    Option.Some(r) => r,
+    Option.None => {
+      lw.err = "lowering: a projection without a receiver";
+      return Val.I64(0);
+    },
+  };
+  let tt = expr_ty(mut lw.ck, recv, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  match tt {
+    Ty.Tuple(elems) => {
+      if e.ival >= len(elems) as u64 {
+        lw.err = "lowering: tuple index out of range";
+        return Val.I64(0);
+      }
+      let idx = e.ival as usize;
+      let et = elems[idx];
+      let el = tuple_elem_lanes(mut lw, et);
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      // the row's own lanes (the recv's full row)
+      let mut tlanes = Vec[u32] { buf: [], n: 0 };
+      let mut i = 0;
+      while i < len(elems) as i32 {
+        let el2 = tuple_elem_lanes(mut lw, elems[i as usize]);
+        let mut j = 0;
+        while j < el2.len() {
+          tlanes.push(el2.get(j).get());
+          j = j + 1;
+        }
+        i = i + 1;
+      }
+      let mut off: u32 = 0;
+      let mut i2: usize = 0;
+      while i2 < idx {
+        off = off + tuple_elem_lanes(mut lw, elems[i2]).len() as u32;
+        i2 = i2 + 1;
+      }
+      let v = low_expr(mut lw, recv, Option.Some(tt));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      let base = materialize(mut lw, v, row_ir_ty_of(tt, tlanes));
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) { Result.Ok(Option.None) => true, _ => false } {
+        let lk = tlanes.get(off as i32).get();
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
+      }
+      // a row element: copy the lanes into a fresh row of the
+      // element's own kind, retaining for managed elements (the
+      // read owns +1 — boot's projection law)
+      let rt = row_ir_ty_of(et, el);
+      let dst = lw.f.vregs_typed(rt, el);
+      let mut j3: u32 = 0;
+      while j3 < el.len() as u32 {
+        let lk = tlanes.get((off + j3) as i32).get();
+        let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), off + j3));
+        let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j3));
+        j3 = j3 + 1;
+      }
+      if is_buf_ty(et) {
+        let p0 = buf_lane(mut lw, dst, 0, IrTy.I32);
+        let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(p0))));
+      } else {
+        if is_rc(lw, et) {
+          let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(dst), 0));
+          let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(p1))));
+        }
+      }
+      return Val.Reg(dst);
+    },
+    _ => {
+      lw.err = "lowering: a positional projection on a non-tuple";
+      return Val.I64(0);
+    },
+  }
+  return Val.I64(0);
+}
+
+
+// bind a destructuring pattern's binders out of the parked tuple
+// row at base+off — wildcards skip, nested tuples recurse (the
+// match-bind borrow law)
+
+// the tuple == walk: elementwise over the parked rows, no tag
+// (nested rows recurse — enums through enum_row_eq, tuples
+// through here; strings by content; struct refs through the
+// engine, borrowed reads off both rows)
+fn tuple_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> u32 {
+  let mut acc: Option[u32] = Option.None;
+  match t {
+    Ty.Tuple(elems) => {
+      let mut slot: u32 = 0;
+      let mut i = 0;
+      while i < len(elems) as i32 {
+        let et = elems[i as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return 0;
+        }
+        let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+          Result.Ok(o) => o,
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return 0;
+          },
+        };
+        let is_tuple = match et {
+          Ty.Tuple(_) => true,
+          _ => false,
+        };
+        match fe {
+          Option.Some(sub) => {
+            let lsub = lw.f.vregs_row(sub.lanes);
+            copy_row(mut lw, lb, lanes, slot, lsub, sub.lanes, 0, sub.nslots);
+            let rsub = lw.f.vregs_row(sub.lanes);
+            copy_row(mut lw, rb, lanes, slot, rsub, sub.lanes, 0, sub.nslots);
+            let se = enum_row_eq(mut lw, lsub, rsub, sub);
+            if lw.err != "" {
+              return 0;
+            }
+            acc = and_acc(mut lw, acc, se);
+            slot = slot + sub.nslots;
+          },
+          Option.None => {
+            if is_tuple {
+              let lsub = lw.f.vregs_row(el);
+              copy_row(mut lw, lb, lanes, slot, lsub, el, 0, el.len() as u32);
+              let rsub = lw.f.vregs_row(el);
+              copy_row(mut lw, rb, lanes, slot, rsub, el, 0, el.len() as u32);
+              let se = tuple_row_eq(mut lw, lsub, rsub, et, el);
+              if lw.err != "" {
+                return 0;
+              }
+              acc = and_acc(mut lw, acc, se);
+              slot = slot + el.len() as u32;
+            } else {
+              if same(et, Ty.Str) || is_slice_ty(et) {
+                let kp = lanes.get(slot as i32).get();
+                let kl = lanes.get((slot + 1) as i32).get();
+                let ap = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(lb), slot));
+                let al = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(lb), slot + 1));
+                let bp = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(rb), slot));
+                let bl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(rb), slot + 1));
+                let ceq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.strequal", vec4(Val.Reg(ap), Val.Reg(al), Val.Reg(bp), Val.Reg(bl))));
+                acc = and_acc(mut lw, acc, ceq);
+                slot = slot + 2;
+              } else {
+                if is_rc(lw, et) {
+                  match layout_for(mut lw, et) {
+                    Result.Err(msg2) => {
+                      lw.err = "lowering: " + msg2;
+                      return 0;
+                    },
+                    Result.Ok(cl) => {
+                      let ci = cmp_register_for(mut lw, cl);
+                      if lw.err != "" {
+                        return 0;
+                      }
+                      let st2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.EqStep(ci as u32));
+                      let al = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(lb), slot));
+                      let bl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(rb), slot));
+                      let eq2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.eq", vec3(Val.Reg(st2), Val.Reg(al), Val.Reg(bl))));
+                      acc = and_acc(mut lw, acc, eq2);
+                      slot = slot + 1;
+                    },
+                  }
+                } else {
+                  let kk = lanes.get(slot as i32).get();
+                  let lt2 = ty_of_lane(kk);
+                  let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(kk, Val.Reg(lb), slot));
+                  let rv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(kk, Val.Reg(rb), slot));
+                  let ceq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(lv), Val.Reg(rv)));
+                  acc = and_acc(mut lw, acc, ceq);
+                  slot = slot + 1;
+                }
+              }
+            }
+          },
+        }
+        i = i + 1;
+      }
+    },
+    _ => {},
+  }
+  match acc {
+    Option.Some(a) => {
+      return a;
+    },
+    Option.None => {
+      let t0 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Const(Val.I64(1)));
+      return t0;
+    },
+  }
+}
+fn low_tuple_eq(mut lw: Lower, e: Node, ne: bool) -> Val {
+  let ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let l = low_expr(mut lw, e.lhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let r = low_expr(mut lw, e.rhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let lanes = tuple_elem_lanes(mut lw, ot);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let lb = materialize(mut lw, l, row_ir_ty_of(ot, lanes));
+  let rb = materialize(mut lw, r, row_ir_ty_of(ot, lanes));
+  let b = tuple_row_eq(mut lw, lb, rb, ot, lanes);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  if ne {
+    let nr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(b), Val.I64(0)));
+    return Val.Reg(nr);
+  }
+  return Val.Reg(b);
+}
+// the tuple hash walk: fold the elements in order (§22's law —
+// the same values == compares)
+fn hash_fold_tuple(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]) -> u32 {
+  let mut acc2 = acc;
+  match t {
+    Ty.Tuple(elems) => {
+      let mut slot: u32 = 0;
+      let mut i = 0;
+      while i < len(elems) as i32 {
+        let et = elems[i as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return 0;
+        }
+        let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+          Result.Ok(o) => o,
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return 0;
+          },
+        };
+        let is_tuple = match et {
+          Ty.Tuple(_) => true,
+          _ => false,
+        };
+        match fe {
+          Option.Some(sub) => {
+            let lsub = lw.f.vregs_row(sub.lanes);
+            copy_row(mut lw, row, lanes, slot, lsub, sub.lanes, 0, sub.nslots);
+            acc2 = hash_fold_row(mut lw, acc2, lsub, sub);
+            slot = slot + sub.nslots;
+          },
+          Option.None => {
+            if is_tuple {
+              let lsub = lw.f.vregs_row(el);
+              copy_row(mut lw, row, lanes, slot, lsub, el, 0, el.len() as u32);
+              acc2 = hash_fold_tuple(mut lw, acc2, lsub, et, el);
+              slot = slot + el.len() as u32;
+            } else {
+              if same(et, Ty.Str) {
+                let kp = lanes.get(slot as i32).get();
+                let kl = lanes.get((slot + 1) as i32).get();
+                let sp = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(row), slot));
+                let sl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(row), slot + 1));
+                acc2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fnv_str", vec3(Val.Reg(acc2), Val.Reg(sp), Val.Reg(sl))));
+                slot = slot + 2;
+              } else {
+                if is_rc(lw, et) {
+                  match layout_for(mut lw, et) {
+                    Result.Err(msg2) => {
+                      lw.err = "lowering: " + msg2;
+                      return 0;
+                    },
+                    Result.Ok(cl) => {
+                      let ci = cmp_register_for(mut lw, cl);
+                      if lw.err != "" {
+                        return 0;
+                      }
+                      let st2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.HashStep(ci as u32));
+                      let rv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(row), slot));
+                      let h2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.hash", vec2(Val.Reg(st2), Val.Reg(rv))));
+                      acc2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fnv_i64", vec2(Val.Reg(acc2), Val.Reg(h2))));
+                      slot = slot + 1;
+                    },
+                  }
+                } else {
+                  let kk = lanes.get(slot as i32).get();
+                  let lt2 = ty_of_lane(kk);
+                  let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(kk, Val.Reg(row), slot));
+                  acc2 = hash_fold_scalar(mut lw, acc2, lv, et);
+                  slot = slot + 1;
+                }
+              }
+            }
+          },
+        }
+        i = i + 1;
+      }
+    },
+    _ => {},
+  }
+  return acc2;
+}
+
+// W.0.2.3b: render a value PARKED at (row, lanes, off) of type st
+// into the builder `sub` — the tuple rendering's per-element walk
+// (scalars sprint, strings cat bare, Show impls call to_str on the
+// parked value, nested tuples recurse; the parked lanes are a
+// borrow, so the only +1s are the ones the renders create and
+// release)
+fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, sub: u32) -> u32 {
+  if same(st, Ty.Str) {
+    let kp = lanes.get(off as i32).get();
+    let kl = lanes.get((off + 1) as i32).get();
+    let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(row), off));
+    let l0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(row), off + 1));
+    return lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_cat", vec3(Val.Reg(sub), Val.Reg(p0), Val.Reg(l0))));
+  }
+  if same(st, Ty.Bool) {
+    let bv = lw.f.emit(lw.cur, IrTy.Bool, IrOp.SlotGet(0, Val.Reg(row), off));
+    let t_b = new_block(mut lw);
+    let f_b = new_block(mut lw);
+    let j = new_block(mut lw);
+    let jsb = lw.f.block_param(j, IrTy.I32);
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bv), t_b, Vec[Val] { buf: [], n: 0 }, f_b, Vec[Val] { buf: [], n: 0 }));
+    let mut ti = 0;
+    while ti < 2 {
+      let cur2 = if ti == 0 {
+        t_b
+      } else {
+        f_b
+      };
+      lw.cur = cur2;
+      lw.dead = false;
+      let txt = if ti == 0 {
+        "true"
+      } else {
+        "false"
+      };
+      let jsb2 = fmt_cat_lit(mut lw, sub, txt);
+      let mut args = Vec[Val] { buf: [], n: 0 };
+      args.push(Val.Reg(jsb2));
+      lw.f.set_term(lw.cur, Term.Br(j, args));
+      lw.dead = true;
+      ti = ti + 1;
+    }
+    lw.cur = j;
+    lw.dead = false;
+    return jsb;
+  }
+  match st {
+    Ty.Tuple(elems) => {
+      let mut s2 = fmt_cat_lit(mut lw, sub, "(");
+      let mut slot = off;
+      let mut i = 0;
+      while i < len(elems) as i32 {
+        let et = elems[i as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return s2;
+        }
+        if i > 0 {
+          s2 = fmt_cat_lit(mut lw, s2, ", ");
+        }
+        s2 = tuple_show_parked(mut lw, et, row, lanes, slot, s2);
+        if lw.err != "" {
+          return s2;
+        }
+        slot = slot + el.len() as u32;
+        i = i + 1;
+      }
+      // the 1-tuple closes with ',)' — the trailing comma is the
+      // only distinguishing syntax (formatting 5.1b)
+      if len(elems) == 1 {
+        s2 = fmt_cat_lit(mut lw, s2, ",");
+      }
+      s2 = fmt_cat_lit(mut lw, s2, ")");
+      return s2;
+    },
+    Ty.App(_, _) => {
+      match impl_show_to_str(lw.ck, lw.ck.cur_mod, st) {
+        Option.Some(im) => {
+          let mut fd2 = im.methods.get(0).get();
+          let mut j = 0;
+          while j < im.methods.len() {
+            if im.methods.get(j).get().name == "to_str" {
+              fd2 = im.methods.get(j).get();
+            }
+            j = j + 1;
+          }
+          let mut call_fn = fd2;
+          if im.generic {
+            match st {
+              Ty.App(_, aargs) => {
+                let mut gi = 0;
+                while gi < lw.ck.ginsts.len() {
+                  let g2 = lw.ck.ginsts.get(gi).get();
+                  if g2.f == fd2 && targs_same(g2.targs, aargs) {
+                    call_fn = g2.clone;
+                  }
+                  gi = gi + 1;
+                }
+              },
+              _ => {},
+            }
+          }
+          let ir_name = ir_fn_name(im.home, call_fn);
+          let mut fe: Option[ELay] = Option.None;
+          match elay_of_ty(lw.ck, lw.ls, mut lw.es, st) {
+            Result.Ok(o2) => {
+              fe = o2;
+            },
+            Result.Err(_) => {},
+          }
+          let out = match fe {
+            Option.Some(sub_el) => {
+              let nb = lw.f.vregs_row(sub_el.lanes);
+              copy_row(mut lw, row, lanes, off, nb, sub_el.lanes, 0, sub_el.nslots);
+              let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+              lw.f.emit_at(lw.cur, pb, IrOp.Call(ir_name, vec1(Val.Reg(nb))));
+              pb
+            },
+            Option.None => {
+              let rv = lw.f.emit(lw.cur, IrTy.Ref, IrOp.SlotGet(0, Val.Reg(row), off));
+              let _rt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(rv))));
+              let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+              lw.f.emit_at(lw.cur, pb, IrOp.Call(ir_name, vec1(Val.Reg(rv))));
+              pb
+            },
+          };
+          let p0 = buf_lane(mut lw, out, 0, IrTy.I32);
+          let p1 = buf_lane(mut lw, out, 1, IrTy.I32);
+          let nsb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_cat", vec3(Val.Reg(sub), Val.Reg(p0), Val.Reg(p1))));
+          let _rl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(p0))));
+          return nsb;
+        },
+        Option.None => {
+          lw.err = "lowering: a '{}' argument must be printable (a text kind or a type with a Show impl)";
+          return sub;
+        },
+      }
+    },
+    _ => {},
+  }
+  // scalars: the sprint family into (P, L), then cat
+  let kk = lanes.get(off as i32).get();
+  let lt2 = ty_of_lane(kk);
+  let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(kk, Val.Reg(row), off));
+  let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+  if same(st, Ty.F64) {
+    lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_f64", vec2(Val.I64(0), Val.Reg(lv))));
+  } else {
+    if same(st, Ty.F32) {
+      let up = lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, Val.Reg(lv)));
+      lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_f64", vec2(Val.I64(0), Val.Reg(up))));
+    } else {
+      if same(st, Ty.I64) || same(st, Ty.U64) {
+        lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_i64", vec2(Val.I64(0), Val.Reg(lv))));
+      } else {
+        let sig = same(st, Ty.I8) || same(st, Ty.I16) || same(st, Ty.I32);
+        let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, Val.Reg(lv)));
+        lw.f.emit_at(lw.cur, pb, IrOp.Call(if sig {
+          "k.sprint_i64"
+        } else {
+          "k.sprint_u64"
+        }, vec2(Val.I64(0), Val.Reg(wide))));
+      }
+    }
+  }
+  let p0 = buf_lane(mut lw, pb, 0, IrTy.I32);
+  let p1 = buf_lane(mut lw, pb, 1, IrTy.I32);
+  let nsb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_cat", vec3(Val.Reg(sub), Val.Reg(p0), Val.Reg(p1))));
+  let _rl2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(p0))));
+  return nsb;
+}
+fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32], off: u32) {
+  match t {
+    Ty.Tuple(elems) => {
+      let mut slot = off;
+      let mut i = 0;
+      while i < p.pats.len() && i < len(elems) as i32 {
+        let sub = p.pats.get(i).get();
+        let et = elems[i as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return;
+        }
+        if sub.kind == NodeKind.PatBind {
+          if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) { Result.Ok(Option.None) => true, _ => false } {
+            let kk = tlanes.get(slot as i32).get();
+            let pv = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(kk, Val.Reg(base), slot));
+            lw.binds.push(Bind { name: sub.name, reg: pv, ty: et, borrow: true });
+            lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut });
+          } else {
+            let rt = row_ir_ty_of(et, el);
+            let dst = lw.f.vregs_typed(rt, el);
+            let mut j: u32 = 0;
+            while j < el.len() as u32 {
+              let lk = tlanes.get((slot + j) as i32).get();
+              let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), slot + j));
+              let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j));
+              j = j + 1;
+            }
+            lw.binds.push(Bind { name: sub.name, reg: dst, ty: et, borrow: true });
+            lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut });
+          }
+        } else {
+          if sub.kind == NodeKind.PatTuple {
+            tuple_bind_pat(mut lw, sub, et, base, tlanes, slot);
+          }
+        }
+        slot = slot + el.len() as u32;
+        i = i + 1;
+      }
+      return;
+    },
+    _ => {
+      return;
+    },
+  }
+}
 fn low_enum_eq(mut lw: Lower, e: Node, el: ELay, ne: bool) -> Val {
   let ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
   if lw.ck.err != "" {

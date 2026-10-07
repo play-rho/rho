@@ -315,6 +315,16 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       }
       return t;
     },
+    Ty.Tuple(els) => {
+      // W.0.2.3b: elementwise substitution
+      let mut out = make([]Ty, len(els), Ty.Err);
+      let mut i: usize = 0;
+      while i < len(els) {
+        out[i] = ty_gsub(els[i], names, tys);
+        i = i + 1;
+      }
+      return Ty.Tuple(out);
+    },
     Ty.Weak(els) => {
       if len(els) > 0 {
         return Ty.Weak(make([]Ty, 1, ty_gsub(els[0], names, tys)));

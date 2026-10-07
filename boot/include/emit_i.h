@@ -211,6 +211,11 @@ void emit_match(Em *em, Node *n, bool want_value);
 void emit_q(Em *em, Node *n);                       // e? propagation
 void emit_enum_eq(Em *em, Node *n, bool ne);        // == / != slotwise
 bool emit_enum_as_tag(Em *em, Node *n);             // enum as i32 (tag)
+void emit_tuple_lit(Em *em, Node *n);               // W.0.2.3b: (a, b)
+void emit_tuple_ix(Em *em, Node *n);                // W.0.2.3b: t.0
+void emit_tuple_eq(Em *em, Node *n, bool ne);       // W.0.2.3b: == elementwise
+void emit_tuple_span_eq(Em *em, Ty *t, u32 a0, u32 b0,
+                        ValType *lanes);             // parked-row tuple ==
 
 Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst);
 

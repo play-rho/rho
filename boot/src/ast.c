@@ -16,6 +16,7 @@ bool node_is_expr(Node *n) {
     case ND_INT: case ND_FLOAT: case ND_BOOL: case ND_STRING: case ND_PATH:
     case ND_CALL: case ND_METHOD: case ND_FIELD: case ND_INDEX: case ND_SLICE:
     case ND_STRUCT_LIT: case ND_VARIANT: case ND_MAKE: case ND_SLICE_LIT:
+    case ND_TUPLE: case ND_TUP_IX:
     case ND_WEAK_FROM: case ND_UNARY: case ND_BINARY: case ND_CLOSURE:
     case ND_Q: case ND_AS: case ND_PANIC:
         return true;

@@ -28,6 +28,12 @@ Ty *ty_app(Sym name, Ty **args) {
     return t;
 }
 
+Ty *ty_tuple(Ty **elems) {
+    Ty *t = ty_new(TY_TUPLE);
+    t->u.tuple.elems = elems;
+    return t;
+}
+
 Ty *ty_unit(void) {
     static Ty unit = { .kind = TY_UNIT };
     return &unit;
@@ -81,6 +87,13 @@ bool ty_eq(Ty *a, Ty *b) {
         if (na != nb) return false;
         for (usize i = 0; i < na; i++)
             if (!ty_eq(a->u.app.args[i], b->u.app.args[i])) return false;
+        return true;
+    }
+    case TY_TUPLE: {
+        usize na = ALEN(a->u.tuple.elems), nb = ALEN(b->u.tuple.elems);
+        if (na != nb) return false;
+        for (usize i = 0; i < na; i++)
+            if (!ty_eq(a->u.tuple.elems[i], b->u.tuple.elems[i])) return false;
         return true;
     }
     case TY_VAR:
@@ -145,6 +158,18 @@ const char *ty_fmt(Ty *t) {
                              sym_str(t->u.app.name), ty_join(t->u.app.args));
     case TY_VAR:
         return sym_str(t->u.var);
+    case TY_TUPLE: {
+        // the 1-tuple keeps its trailing comma — it is the only
+        // thing distinguishing it from the parenthesized form
+        usize n = ALEN(t->u.tuple.elems);
+        if (n == 1) return arena_sprintf(g_ar, "(%s,)",
+                                         ty_fmt(t->u.tuple.elems[0]));
+        const char *acc = ty_fmt(t->u.tuple.elems[0]);
+        for (usize i = 1; i < n; i++)
+            acc = arena_sprintf(g_ar, "%s, %s", acc,
+                                ty_fmt(t->u.tuple.elems[i]));
+        return arena_sprintf(g_ar, "(%s)", acc);
+    }
     default:
         return "?";
     }

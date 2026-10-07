@@ -1,0 +1,7 @@
+// spec: type-system §22 (W.0.2.3b) — '()' never parses: the unit
+// type is unnameable (syntax §3)
+// expect: never parses
+fn main() -> i32 {
+  let x: () = 0;
+  return 0;
+}

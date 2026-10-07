@@ -191,6 +191,25 @@ static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
         ValType a = VT_I32, b = VT_I32;
         APUSH(ls, a);
         APUSH(ls, b);
+    } else if (t->kind == TY_TUPLE) {
+        // W.0.2.3b: the tag-less row — each element's own lanes,
+        // concatenated in element order (no cross-element widening:
+        // there is no variant unification to do). weak and fn
+        // elements refuse, the enum-payload law (B7.5 part 3)
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            Ty *et = t->u.tuple.elems[i];
+            if (et && (et->kind == TY_WEAK || et->kind == TY_FN)) {
+                diag_err(SPAN_NONE, "tuple '%s': weak and fn "
+                         "elements ride the weak-views wave",
+                         ty_fmt(t));
+                em->bad = true;
+            }
+        }
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            u32 ln;
+            ValType *els = payload_lanes(em, t->u.tuple.elems[i], &ln);
+            for (u32 j = 0; j < ln; j++) APUSH(ls, els[j]);
+        }
     } else if (t->kind == TY_APP && t->u.app.name.id) {
         ELayout *E = elayout_of(em, t, NULL);
         if (!E) { ValType a = VT_I32; APUSH(ls, a); }
@@ -248,6 +267,12 @@ int slots_of_ty(Em *em, Ty *t) {
     if (t && t->kind == TY_FN) return 2;   // [fnidx, box]
     if (t && t->kind == TY_APP && t->u.app.name.id
         && enum_decl_of(em, t)) {
+        payload_lanes(em, t, &n);
+        return (int)n;
+    }
+    if (t && t->kind == TY_TUPLE) {
+        // W.0.2.3b: the tag-less row — the concatenation of the
+        // element lanes
         payload_lanes(em, t, &n);
         return (int)n;
     }
@@ -542,6 +567,26 @@ static void emit_pat_test(Em *em, Node *pat, u32 sb, ValType *row,
         diag_err(pat->span, "emit: struct patterns ride a later wave");
         em->bad = true;
         return;
+    case ND_PAT_TUPLE: {
+        // W.0.2.3b: elementwise — sub-patterns test at their lane
+        // offsets in the parked row (binders copy lanes, the
+        // match-bind borrow law)
+        if (!st || st->kind != TY_TUPLE) {
+            em->bad = true;
+            return;
+        }
+        u32 off = 0;
+        for (usize k = 0; k < ALEN(pat->u.elems)
+                         && k < ALEN(st->u.tuple.elems); k++) {
+            Ty *ft = st->u.tuple.elems[k];
+            u32 ln;
+            (void)payload_lanes(em, ft, &ln);
+            emit_pat_test(em, pat->u.elems[k], sb + off, row + off,
+                          ft, arm_depth);
+            off += ln;
+        }
+        return;
+    }
     default:
         diag_err(pat->span, "emit: pattern form rides a later wave");
         em->bad = true;
@@ -754,3 +799,96 @@ bool emit_enum_as_tag(Em *em, Node *n) {
 
 // lane byte width (struct-field sizing in emit.c)
 int emit_lane_bytes(ValType v) { return lane_bytes(v); }
+
+// ---- tuples (W.0.2.3b): the tag-less row ------------------------------------------------
+//
+// A tuple value is the enum payload row without the tag: each
+// element's own lanes, concatenated in element order. Literals park
+// the elements then push the row; projections park the row then push
+// the element's lanes (retaining for managed elements — an ordinary
+// read out of a borrowed row, the struct-field-read law). Eq rides
+// emit_eq.c's span walker (elementwise, no tag dispatch); hash folds
+// the same values (emit_eq.c's span hasher).
+
+// the lane offset of element k (elements may span lanes themselves);
+// *eln gets the element's own lane count
+static u32 tuple_elem_lane_off(Em *em, Ty *t, u32 k, u32 *eln) {
+    u32 off = 0;
+    for (u32 i = 0; i < k; i++) {
+        u32 ln;
+        (void)payload_lanes(em, t->u.tuple.elems[i], &ln);
+        off += ln;
+    }
+    (void)payload_lanes(em, t->u.tuple.elems[k], eln);
+    return off;
+}
+
+void emit_tuple_lit(Em *em, Node *n) {
+    Ty *t = sem_of(n) ? sem_of(n)->ty : NULL;
+    if (!t || t->kind != TY_TUPLE) {
+        em->bad = true;
+        return;
+    }
+    u32 ns;
+    (void)payload_lanes(em, t, &ns);
+    u32 base = new_slots_for(em, t);
+    u32 off = 0;
+    for (usize i = 0; i < ALEN(n->u.elems); i++) {
+        Sem *es = sem_of(n->u.elems[i]);
+        Ty *et = es ? es->ty : NULL;
+        u32 ln = 1;
+        if (et) (void)payload_lanes(em, et, &ln);
+        emit_expr(em, n->u.elems[i]);
+        for (u32 k = ln; k > 0; k--) e(em, OP_LOCAL_SET, base + off + k - 1);
+        off += ln;
+    }
+    for (u32 k = 0; k < ns; k++) e(em, OP_LOCAL_GET, base + k);
+}
+
+void emit_tuple_ix(Em *em, Node *n) {
+    Sem *rs = sem_of(n->u.tup_ix.recv);
+    Ty *tt = rs ? rs->ty : NULL;
+    if (!tt || tt->kind != TY_TUPLE
+        || n->u.tup_ix.idx >= ALEN(tt->u.tuple.elems)) {
+        em->bad = true;
+        return;
+    }
+    Ty *et = tt->u.tuple.elems[n->u.tup_ix.idx];
+    u32 eln;
+    u32 off = tuple_elem_lane_off(em, tt, n->u.tup_ix.idx, &eln);
+    emit_expr(em, n->u.tup_ix.recv);
+    u32 ns;
+    (void)payload_lanes(em, tt, &ns);
+    u32 base = new_slots_for(em, tt);
+    for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, base + k - 1);
+    // the read owns +1 for managed elements (an ordinary expression
+    // read out of a borrowed row: buffers retain between the pair's
+    // pushes, struct refs retain after the lane push)
+    if (ty_is_buf(et)) {
+        e(em, OP_LOCAL_GET, base + off);
+        e(em, OP_CALL, k_ids.sretain);
+        e(em, OP_LOCAL_GET, base + off + 1);
+    } else {
+        for (u32 k = 0; k < eln; k++) e(em, OP_LOCAL_GET, base + off + k);
+        if (ty_is_rc(em, et)) e(em, OP_CALL, k_ids.retain);
+    }
+}
+
+void emit_tuple_eq(Em *em, Node *n, bool ne) {
+    Ty *t = sem_of(n->u.binary.l)
+            ? sem_of(n->u.binary.l)->ty : NULL;
+    if (!t || t->kind != TY_TUPLE) {
+        em->bad = true;
+        return;
+    }
+    u32 ns;
+    ValType *lanes = payload_lanes(em, t, &ns);
+    emit_expr(em, n->u.binary.l);
+    u32 lb = new_slots_for(em, t);
+    for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, lb + k - 1);
+    emit_expr(em, n->u.binary.r);
+    u32 rb = new_slots_for(em, t);
+    for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, rb + k - 1);
+    emit_tuple_span_eq(em, t, lb, rb, lanes);
+    if (ne) e(em, OP_I32_EQZ, 0);
+}

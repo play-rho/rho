@@ -1,0 +1,7 @@
+// spec: type-system §22 (W.0.2.3b) — the index must be smaller
+// than the arity
+// expect: out of range
+fn main() -> i32 {
+  let t = (1, 2);
+  return t.2;
+}
