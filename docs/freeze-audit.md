@@ -348,3 +348,28 @@ five sections with no address of their own.
   rows; both compilers green under both runners; BOTH canaries
   re-pinned in the landing commit (emission changes). Spec:
   type-system §22, syntax §3/§5/§6.2/§7, formatting §5.1b.
+
+## 0.2.3 additive wave (W.0.2.3b tail — defect 105, 2026-10-08)
+
+- **Tuples in the comparison engines' field/payload seats** — the
+  landing wave taught the SPAN path (top-level tuple values) but
+  the struct-engine seats never learned the row: a struct FIELD
+  of tuple type and a single tuple-typed ENUM PAYLOAD compared
+  and hashed as one i32 of the row's leading bytes (defect 105,
+  both compilers identically). Closed by flattening, no new slot
+  kinds: a tuple's engine steps are its elements' steps at their
+  packed lane offsets (boot: cmp_slots_push_ty + the mem fail/
+  fold walkers + the demand closure through tuple nesting —
+  record_cmp_refs and the prescan's leaf collection; self:
+  cmp_tuple_steps under cmp_plan_of/cmp_enum_plan). Same commit
+  carries the field-surface tail on self: struct tuple fields
+  layout/store/load (lay.rho's elem_lane_row resolves enum
+  elements; low_struct_lit/low_field_store/low_field), enum
+  tuple payloads in hash_fold_row/enum_row_eq, and FEq for
+  float elements in tuple_row_eq. Spec: §22 laws 3/4 gain the
+  field/payload sentence (declarative only — the law was always
+  elementwise; the engines had drifted). Pin: tests/lang/
+  tuple_field_test, both runners byte-identical. Canary check:
+  the boot seed program carries no tuple field/payload seats, so
+  no digest moves (verified by the gate's determinism leg);
+  the self canary re-pins (lower.rho emission changed).

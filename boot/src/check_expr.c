@@ -48,7 +48,15 @@ bool ck_float_fits(Ty *t, double v) {
 // graph need engine steps (enum payloads compare through the child's
 // step); record them for the emitter's comparison prescan
 static void record_cmp_refs(Ck *c, Ty *t) {
-    if (!t || t->kind != TY_APP || !t->u.app.name.id) return;
+    if (!t) return;
+    if (t->kind == TY_TUPLE) {
+        // defect 105: a tuple operand's struct elements need engine
+        // steps too — walk through the elements
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            record_cmp_refs(c, t->u.tuple.elems[i]);
+        return;
+    }
+    if (t->kind != TY_APP || !t->u.app.name.id) return;
     TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
     if (!ts) return;
     if (ts->decl->kind == ND_STRUCT) {
@@ -66,7 +74,6 @@ static void record_cmp_refs(Ck *c, Ty *t) {
         }
     }
 }
-
 static bool slot_disables_default(Ty *t) {
     if (!t) return true;
     if (t->kind == TY_SLICE || t->kind == TY_FN || t->kind == TY_PTR) return true;

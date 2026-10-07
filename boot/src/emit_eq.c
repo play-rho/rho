@@ -53,6 +53,19 @@ static u32 lane_off(ValType *lanes, u32 j) {
 static Layout *layout_pub(Em *em, Node *decl);
 static CSlot *cmp_slots_of(Em *em, Node *decl, Ty *inst);
 
+// defect 105: a type's leaf list through tuple nesting — the
+// prescan's child closure walks struct refs hidden inside tuple
+// fields and tuple-typed enum payloads
+static void collect_leaf_tys(Ty *t, Ty ***out) {
+    if (!t) return;
+    if (t->kind == TY_TUPLE) {
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            collect_leaf_tys(t->u.tuple.elems[i], out);
+        return;
+    }
+    APUSH(*out, t);
+}
+
 static Node *struct_decl_of(Em *em, Ty *t) {
     if (!t || t->kind != TY_APP || !t->u.app.name.id) return NULL;
     TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
@@ -60,6 +73,57 @@ static Node *struct_decl_of(Em *em, Ty *t) {
 }
 
 // ---- the slot list ------------------------------------------------------------------
+
+// defect 105 (W.0.2.3b tail): push the comparison slots of one
+// tuple ELEMENT at its packed base — the flattening a tuple field
+// needs to compare/hash elementwise through the struct engine
+// (strings their adjacent pair, enums their row, struct refs the
+// child step, nested tuples recurse at their lane offsets)
+static void cmp_slots_push_ty(Em *em, CSlot **slots, Ty *ft, u32 off) {
+    CSlot s;
+    memset(&s, 0, sizeof s);
+    s.off = off;
+    s.ty = ft;
+    if (ft->kind == TY_WEAK) return;
+    if (ft->kind == TY_TUPLE) {
+        u32 bo = 0;
+        for (usize k = 0; k < ALEN(ft->u.tuple.elems); k++) {
+            Ty *et = ft->u.tuple.elems[k];
+            u32 eln;
+            ValType *els = lanes_of_ty(em, et, &eln);
+            if (et && et->kind != TY_WEAK)
+                cmp_slots_push_ty(em, slots, et, off + bo);
+            if (els)
+                for (u32 q = 0; q < eln; q++)
+                    bo += (u32)emit_lane_bytes(els[q]);
+        }
+        return;
+    }
+    if (ty_is_rc(em, ft)) {
+        s.k = CS_REF;
+        s.decl = struct_decl_of(em, ft);
+        APUSH(*slots, s);
+        return;
+    }
+    if (ft->kind == TY_STRING) {
+        s.k = CS_STR;
+        APUSH(*slots, s);
+        return;
+    }
+    if (ft->kind == TY_APP && enum_decl_of(em, ft)) {
+        s.k = CS_ENUM;
+        APUSH(*slots, s);
+        return;
+    }
+    switch (ft->kind) {
+    case TY_I64: case TY_U64: s.k = CS_INT8; break;
+    case TY_F64: s.k = CS_F64; break;
+    case TY_F32: s.k = CS_F32; break;
+    case TY_BOOL: s.k = CS_BOOL; break;
+    default: s.k = CS_INT4; break;
+    }
+    APUSH(*slots, s);
+}
 
 static CSlot *cmp_slots_of(Em *em, Node *decl, Ty *inst) {
     CSlot *slots = NULL;
@@ -74,6 +138,12 @@ static CSlot *cmp_slots_of(Em *em, Node *decl, Ty *inst) {
         s.off = L->offs[i];
         s.ty = ft;
         if (ft->kind == TY_WEAK) continue;   // invisible to == and hash
+        if (ft->kind == TY_TUPLE) {
+            // defect 105: a tuple field flattens into its elements'
+            // slots at their packed lane offsets
+            cmp_slots_push_ty(em, &slots, ft, L->offs[i]);
+            continue;
+        }
         if (ty_is_rc(em, ft)) {
             s.k = CS_REF;
             s.decl = struct_decl_of(em, ft);
@@ -196,41 +266,51 @@ void emit_cmp_prescan(Em *em) {
             for (usize f = 0; f < ALEN(d->u.struct_.fields); f++) {
                 Ty *ft = cl && cl->ftys && cl->ftys[f] ? cl->ftys[f]
                         : d->u.struct_.fields[f].ty;
-                if (!ft || ft->kind != TY_APP || !ft->u.app.name.id)
-                    continue;
-                TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod,
-                                             ft->u.app.name);
-                if (!ts) continue;
-                if (ts->decl->kind == ND_STRUCT) {
-                    for (usize j = 0; j < ALEN(cands); j++)
-                        if (cands[j] == ts->decl && !in_set[j]
-                            && (!ft->u.app.args
-                                || !insts[j]
-                                || ty_eq(ft, insts[j]))) {
-                            in_set[j] = true;
-                            changed = true;
-                        }
-                } else if (ts->decl->kind == ND_ENUM) {
-                    // walk the enum's payload graph: every struct
-                    // reference joins the step set
-                    for (usize vi = 0;
-                         vi < ALEN(ts->decl->u.enum_.variants); vi++) {
-                        VariantDef *v = &ts->decl->u.enum_.variants[vi];
-                        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
-                                  : v->form == 2 ? ALEN(v->fields) : 0;
-                        for (usize k = 0; k < nf; k++) {
-                            Ty *pt = v->form == 1 ? v->tuple_tys[k]
-                                    : v->fields[k].ty;
-                            Node *pd = struct_decl_of(em, pt);
-                            if (!pd) continue;
-                            for (usize j = 0; j < ALEN(cands); j++)
-                                if (cands[j] == pd && !in_set[j]
-                                    && (!pt->u.app.args
-                                        || !insts[j]
-                                        || ty_eq(pt, insts[j]))) {
-                                    in_set[j] = true;
-                                    changed = true;
+                Ty **leaves = NULL;
+                collect_leaf_tys(ft, &leaves);
+                for (usize li = 0; li < ALEN(leaves); li++) {
+                    Ty *lt = leaves[li];
+                    if (!lt || lt->kind != TY_APP || !lt->u.app.name.id)
+                        continue;
+                    TypeSym *ts = ck_lookup_type(g_ck, em->cur_mod,
+                                                 lt->u.app.name);
+                    if (!ts) continue;
+                    if (ts->decl->kind == ND_STRUCT) {
+                        for (usize j = 0; j < ALEN(cands); j++)
+                            if (cands[j] == ts->decl && !in_set[j]
+                                && (!lt->u.app.args
+                                    || !insts[j]
+                                    || ty_eq(lt, insts[j]))) {
+                                in_set[j] = true;
+                                changed = true;
+                            }
+                    } else if (ts->decl->kind == ND_ENUM) {
+                        // walk the enum's payload graph: every struct
+                        // reference joins the step set (tuple payloads
+                        // recurse through their elements — defect 105)
+                        for (usize vi = 0;
+                             vi < ALEN(ts->decl->u.enum_.variants); vi++) {
+                            VariantDef *v = &ts->decl->u.enum_.variants[vi];
+                            usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                                      : v->form == 2 ? ALEN(v->fields) : 0;
+                            for (usize k = 0; k < nf; k++) {
+                                Ty *pt = v->form == 1 ? v->tuple_tys[k]
+                                        : v->fields[k].ty;
+                                Ty **pleaves = NULL;
+                                collect_leaf_tys(pt, &pleaves);
+                                for (usize pi = 0; pi < ALEN(pleaves); pi++) {
+                                    Node *pd = struct_decl_of(em, pleaves[pi]);
+                                    if (!pd) continue;
+                                    for (usize j = 0; j < ALEN(cands); j++)
+                                        if (cands[j] == pd && !in_set[j]
+                                            && (!pleaves[pi]->u.app.args
+                                                || !insts[j]
+                                                || ty_eq(pleaves[pi], insts[j]))) {
+                                            in_set[j] = true;
+                                            changed = true;
+                                        }
                                 }
+                            }
                         }
                     }
                 }
@@ -306,6 +386,23 @@ static void emit_mem_field_fail(Em *em, Ty *st, u32 ab, u32 bb, u32 off,
         emit_load(em, bb, off2, CS_INT4);
         e(em, OP_CALL, k_ids.strequal);
         emit_eq_fail_if(em, OP_I32_EQZ);
+        return;
+    }
+    if (st->kind == TY_TUPLE) {
+        // defect 105: a tuple payload fails elementwise at its
+        // packed lane offsets (strings pair-adjacent inside the row)
+        u32 bo = 0;
+        for (usize k = 0; k < ALEN(st->u.tuple.elems); k++) {
+            Ty *et = st->u.tuple.elems[k];
+            u32 eln;
+            ValType *els = lanes_of_ty(em, et, &eln);
+            if (et && et->kind != TY_WEAK)
+                emit_mem_field_fail(em, et, ab, bb, off + bo,
+                                    off + bo + 4);
+            if (els)
+                for (u32 q = 0; q < eln; q++)
+                    bo += (u32)emit_lane_bytes(els[q]);
+        }
         return;
     }
     if (ty_is_rc(em, st)) {
@@ -415,6 +512,23 @@ static void emit_mem_field_fold(Em *em, Ty *st, u32 base, u32 off,
         emit_load(em, base, off2, CS_INT4);
         e(em, OP_CALL, k_ids.fnv_str);
         hash_acc_store(em, t_frame, t_acc);
+        return;
+    }
+    if (st->kind == TY_TUPLE) {
+        // defect 105: a tuple payload folds elementwise at its
+        // packed lane offsets (the eq face's twin)
+        u32 bo = 0;
+        for (usize k = 0; k < ALEN(st->u.tuple.elems); k++) {
+            Ty *et = st->u.tuple.elems[k];
+            u32 eln;
+            ValType *els = lanes_of_ty(em, et, &eln);
+            if (et && et->kind != TY_WEAK)
+                emit_mem_field_fold(em, et, base, off + bo,
+                                    off + bo + 4, t_frame, t_acc);
+            if (els)
+                for (u32 q = 0; q < eln; q++)
+                    bo += (u32)emit_lane_bytes(els[q]);
+        }
         return;
     }
     if (ty_is_rc(em, st)) {
@@ -683,6 +797,9 @@ static bool decl_is_scalar_only(Em *em, Node *decl) {
             return false;
         if (ft->kind == TY_APP && enum_decl_of(em, ft))
             return false;   // enum fields ride the engine dispatch
+        if (ft->kind == TY_TUPLE)
+            return false;   // defect 105: tuple fields flatten in the
+                            // engine's step slots, not the inline loop
     }
     return true;
 }

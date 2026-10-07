@@ -165,6 +165,7 @@ ok   file:tests/lang/slice_lanes_trap_test.rho
 ok   file:tests/lang/slice_managed_test.rho
 ok   file:tests/lang/static_floats_test.rho
 ok   file:tests/lang/statics_bool_test.rho
+ok   file:tests/lang/tuple_field_test.rho
 ok   file:tests/lang/tuple_test.rho
 ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/unsafe_test.rho
@@ -228,4 +229,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-230/230 passed
+231/231 passed

@@ -1,0 +1,186 @@
+// spec: type-system §22 (W.0.2.3b tail, defect 105) — tuples as
+// STRUCT FIELDS and ENUM PAYLOADS through the engines that had
+// only ever seen them as values: the layout parks the whole lane
+// row (packed widths, no walker — rows are borrows), the literal
+// and the field store write it lane by lane, the field read loads
+// it back out, and ==/hash flatten the row into per-element steps
+// (a tuple field in the comparison engine is its elements' slots,
+// never one i32 of the first lane). The enum face: a SINGLE
+// tuple-typed payload (Tup((i64, i64))) compares and hashes
+// elementwise through the struct engine too.
+// exit: 0
+// out: A=11 22
+// out: B=33 [bs]
+// out: C=[cs] 44
+// out: E=1 66 [es] 2
+// out: opt=8
+// out: nested=1 2 3.5
+// out: asgn=7 9
+// out: gen=5 [five] 1
+// out: gen2=1.5 2.5
+// out: seq=1
+// out: sne=1
+// out: shash=true false
+// out: seq2=1
+// out: sne2=1
+// out: shash2=true false
+// out: peq=1
+// out: pne2=1
+// out: pne1=1
+// out: phash=true false false
+// out: feq=1
+// out: fne=1
+struct Pt {
+  x: i32,
+  y: i32,
+}
+struct A {
+  t: (i64, i64),
+}
+struct B {
+  t: (i32, string),
+}
+struct C {
+  t: (string, i64),
+}
+struct E {
+  x: i64,
+  t: (i32, string),
+  y: i64,
+}
+struct S {
+  t: (i32, Pt),
+}
+enum Opt {
+  Some(i32),
+  None,
+}
+struct H {
+  t: (i32, Opt),
+}
+enum P {
+  Tup((i64, i64)),
+  Unit,
+}
+struct F {
+  e: P,
+  n: i32,
+}
+fn main() -> i32 {
+  // the lane-row field: write through the literal, read back
+  let a = A { t: (11, 22) };
+  printf("A={} {}\n", a.t.0, a.t.1);
+  let b = B { t: (33, "bs") };
+  printf("B={} [{}]\n", b.t.0, b.t.1);
+  let c = C { t: ("cs", 44) };
+  printf("C=[{}] {}\n", c.t.0, c.t.1);
+  // surrounding fields keep their offsets around the parked row
+  let e = E { x: 1, t: (66, "es"), y: 2 };
+  printf("E={} {} [{}] {}\n", e.x, e.t.0, e.t.1, e.y);
+  // an enum ELEMENT inside the field's row (its whole slot row
+  // parks inline — bind out, then match)
+  let h = H { t: (7, Opt.Some(8)) };
+  let (hn, ho) = h.t;
+  match ho {
+    Opt.Some(v) => {
+      printf("opt={}\n", v);
+    },
+    Opt.None => {
+      printf("opt=none\n");
+    },
+  }
+  // a nested tuple field
+  let n = ((1, Opt.Some(2)), 3.5);
+  let inner = n.0;
+  let (np, no) = inner;
+  match no {
+    Opt.Some(q) => {
+      printf("nested={} {} {}\n", np, q, n.1);
+    },
+    Opt.None => {
+      printf("nested={} none {}\n", np, n.1);
+    },
+  }
+  // the field assignment overwrites the whole row
+  let mut m = A { t: (1, 2) };
+  m.t = (7, 9);
+  printf("asgn={} {}\n", m.t.0, m.t.1);
+  // a generic struct instance over a tuple field type
+  let g = Box2[(i32, string)] { v: (5, "five"), n: 1 };
+  printf("gen={} [{}] {}\n", g.v.0, g.v.1, g.n);
+  let g2 = Box2[(f64, f64)] { v: (1.5, 2.5), n: 2 };
+  printf("gen2={} {}\n", g2.v.0, g2.v.1);
+  // defect 105 face 1: a struct field of tuple type through the
+  // comparison engine — every element compares and hashes, not
+  // just the first 4 bytes
+  let s1 = S { t: (1, Pt { x: 2, y: 3 }) };
+  let s2 = S { t: (1, Pt { x: 2, y: 3 }) };
+  let s3 = S { t: (1, Pt { x: 2, y: 4 }) };
+  if s1 == s2 {
+    printf("seq=1\n");
+  } else {
+    printf("seq=0\n");
+  }
+  if s1 != s3 {
+    printf("sne=1\n");
+  } else {
+    printf("sne=0\n");
+  }
+  printf("shash={} {}\n", s1.hash() == s2.hash(), s1.hash() == s3.hash());
+  // the string element face (the pair must fold by content)
+  if b == (B { t: (33, "bs") }) {
+    printf("seq2=1\n");
+  } else {
+    printf("seq2=0\n");
+  }
+  if b != (B { t: (33, "bt") }) {
+    printf("sne2=1\n");
+  } else {
+    printf("sne2=0\n");
+  }
+  printf("shash2={} {}\n", b.hash() == (B { t: (33, "bs") }).hash(), b.hash() == (B { t: (33, "bt") }).hash());
+  // defect 105 face 2: a SINGLE tuple-typed enum payload through
+  // the struct engine — the second element counts
+  let f1 = F { e: P.Tup((1, 2)), n: 7 };
+  let f2 = F { e: P.Tup((1, 2)), n: 7 };
+  let f3 = F { e: P.Tup((1, 99)), n: 7 };
+  let f4 = F { e: P.Tup((9, 2)), n: 7 };
+  if f1 == f2 {
+    printf("peq=1\n");
+  } else {
+    printf("peq=0\n");
+  }
+  if f1 != f3 {
+    printf("pne2=1\n");
+  } else {
+    printf("pne2=0\n");
+  }
+  if f1 != f4 {
+    printf("pne1=1\n");
+  } else {
+    printf("pne1=0\n");
+  }
+  printf("phash={} {} {}\n", f1.hash() == f2.hash(), f1.hash() == f3.hash(), f1.hash() == f4.hash());
+  // floats inside a field's tuple compare in their own kind (FEq)
+  let w1 = W { t: (1.5, 2.5) };
+  let w2 = W { t: (1.5, 2.5) };
+  let w3 = W { t: (1.5, 2.75) };
+  if w1 == w2 {
+    printf("feq=1\n");
+  } else {
+    printf("feq=0\n");
+  }
+  if w1 != w3 {
+    printf("fne=1\n");
+  } else {
+    printf("fne=0\n");
+  }
+  return 0;
+}
+struct Box2[T] {
+  v: T,
+  n: i32,
+}
+struct W {
+  t: (f64, f64),
+}

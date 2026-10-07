@@ -688,12 +688,17 @@ identity. Six laws:
    rescue it** — operator-trait impls target user structs and
    enums only (§15), so a tuple's comparability is fixed by its
    elements for good. Float elements carry the IEEE exception.
-   `!=` is `!(==)`.
+   `!=` is `!(==)`. The law holds wherever the tuple sits — as a
+   value, an enum payload row, or a struct field: a struct's
+   derived `==` compares a tuple field's elements in order, never
+   the row's leading bytes alone.
 4. **`hash` folds the same values `==` compares** — 64-bit FNV-1a
    over the elements in order, recursively (§15's byte law
    elementwise; a struct-reference element folds the referenced
    object's subhash, an enum element folds tag then payload).
-   Hashable exactly when comparable.
+   Hashable exactly when comparable. A tuple inside a struct
+   field or an enum payload row folds through the containing
+   object's derived hash the same elementwise way.
 5. **`{}` prints `(e0, e1, …)`** — a builtin rendering, elements
    through their own printable form (`1, abc` for `(i32, string)` —
    text kinds print bare, Show impls route through their `to_str`);

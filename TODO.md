@@ -2771,6 +2771,41 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   run two boot-suite processes together); serial reruns green.
   The writer remains unidentified.
 
+- **DEFECT 105 (CLOSED, session 19 — the W.0.2.3b tail: tuples
+  as struct fields/enum payloads in the comparison engines)**:
+  a struct field of tuple type, or a single tuple-typed enum
+  payload, compared and hashed as ONE i32 (the first 4 bytes of
+  the row) on BOTH compilers — `S { t: (1, Pt{y:3}) } == S { t:
+  (1, Pt{y:4}) }` judged TRUE and their hashes collided; the
+  same for `E.Tup((1, 2))` vs `E.Tup((1, 99))` through a struct
+  field's engine. Root cause: the comparison engines never
+  learned the row — boot's cmp_slots_of/emit_mem_field_fail/
+  emit_mem_field_fold fell through to the scalar arm, self's
+  cmp_plan_of and cmp_enum_plan payload loop did the same (the
+  span path emit_field_eq_v HAD learned tuples, so top-level
+  tuple VALUES were fine — only the field/payload faces broke).
+  THE FIX is flattening, no new slot kinds: a tuple's steps are
+  its ELEMENTS' steps at their packed lane offsets (strings
+  their adjacent pair, enums their row, struct refs the child
+  step, nested tuples recurse) — boot flattens in cmp_slots_of
+  (cmp_slots_push_ty) + emit_mem_field_fail + emit_mem_field_fold,
+  and the demand closure learned to walk through tuple nesting
+  (record_cmp_refs recurses elements; the prescan's collect_
+  leaf_tys walks tuple fields and tuple-typed enum payloads);
+  self flattens in cmp_plan_of + cmp_enum_plan (cmp_tuple_
+  steps). Also landed in the same commit — the tail the
+  uncommitted tree carried: struct tuple fields on self
+  (lay.rho's elem_lane_row now resolves enum elements through
+  their ELay — the layout mirror of row_lanes_of; low_struct_
+  lit + low_field_store write the row lane by lane; low_field
+  loads it), enum tuple payloads in self's hash_fold_row/
+  enum_row_eq, and tuple_row_eq comparing float elements in
+  their own kind (FEq, not integer Eq). Pin: tests/lang/
+  tuple_field_test (23 out-rows: layout/store/load, enum
+  elements, nesting, assignment, generic instances, both defect
+  faces eq+hash, float fields) green under BOTH runners
+  byte-identically.
+
 - **OPEN (the kernel wave's superdiff tail)**: three std tests
   fail the NATIVE differential (mirror-built artifacts under
   wasmtime): process_exit rc=1/7, process rc=1/0, props_fs

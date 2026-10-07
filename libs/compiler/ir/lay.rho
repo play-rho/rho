@@ -167,6 +167,88 @@ pub fn layout_key(home: Module, decl: Node) -> string {
 // generic instances H1.20.
 // fn-typed fields are pairs (slot, box): 8 bytes, managed through
 // the box lane (H1.19)
+// W.0.2.3b: the lane row of a tuple ELEMENT type in pure layout
+// terms (scalars/f32 by kind, buffers and fn values their pair,
+// enum rows via their ELay, nested tuples recursively) — the
+// layout-side mirror of the lowering's row_lanes_of (lay cannot
+// import lower; the two must stay in lockstep, byte for byte)
+fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], string] {
+  match t {
+    Ty.I64 | Ty.U64 => {
+      let mut r = Vec[u32] { buf: [], n: 0 };
+      r.push(1);
+      return Result.Ok(r);
+    },
+    Ty.F64 => {
+      let mut r = Vec[u32] { buf: [], n: 0 };
+      r.push(3);
+      return Result.Ok(r);
+    },
+    Ty.F32 => {
+      let mut r = Vec[u32] { buf: [], n: 0 };
+      r.push(2);
+      return Result.Ok(r);
+    },
+    Ty.Str | Ty.Slice(_) | Ty.Fn(_, _) => {
+      let mut r = Vec[u32] { buf: [], n: 0 };
+      r.push(0);
+      r.push(0);
+      return Result.Ok(r);
+    },
+    Ty.Tuple(elems) => {
+      let mut out: Vec[u32] = Vec[u32] { buf: [], n: 0 };
+      let mut i: usize = 0;
+      while i < len(elems) {
+        match elem_lane_row(ck, ls, home, elems[i]) {
+          Result.Ok(sub) => {
+            let mut j = 0;
+            while j < sub.len() {
+              out.push(sub.get(j).get());
+              j = j + 1;
+            }
+          },
+          Result.Err(msg) => {
+            return Result.Err(msg);
+          },
+        }
+        i = i + 1;
+      }
+      return Result.Ok(out);
+    },
+    Ty.App(name, targs) => {
+      // an enum element parks its whole slot row (the same law as
+      // an enum-TYPED field); anything else is a single ref slot
+      match lookup_type_closure(ck, home, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            match enum_field_lay(ck, ls, home, name, targs) {
+              Result.Ok(el) => {
+                return Result.Ok(el.lanes);
+              },
+              Result.Err(msg) => {
+                return Result.Err(msg);
+              },
+            }
+          }
+          let mut r = Vec[u32] { buf: [], n: 0 };
+          r.push(0);
+          return Result.Ok(r);
+        },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
+      }
+    },
+    _ => {
+      let mut r = Vec[u32] { buf: [], n: 0 };
+      r.push(0);
+      return Result.Ok(r);
+    },
+  }
+  let mut r = Vec[u32] { buf: [], n: 0 };
+  r.push(0);
+  return Result.Ok(r);
+}
 fn field_refusal(t: Ty) -> string {
   match t {
     Ty.Slice(els) => {
@@ -337,6 +419,40 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
     }
     let mut a = field_align(ft);
     match ft {
+      Ty.Tuple(elems) => {
+        // W.0.2.3b: a tuple field parks its whole lane row in the
+        // block (packed lane widths, the enum-row law; rows are
+        // borrows — the field never forces a walker)
+        let mut w: u32 = 0;
+        let mut ea: u32 = 4;
+        let mut ti = 0;
+        while ti < len(elems) as i32 {
+          match elem_lane_row(ck, ls, home, elems[ti as usize]) {
+            Result.Ok(el) => {
+              let mut lj = 0;
+              while lj < el.len() {
+                let lk = el.get(lj).get();
+                let lw2: u32 = if lk == 1 || lk == 3 {
+                  8
+                } else {
+                  4
+                };
+                if lw2 > ea {
+                  ea = lw2;
+                }
+                w = w + lw2;
+                lj = lj + 1;
+              }
+            },
+            Result.Err(msg) => {
+              return Result.Err("layout: the field '" + f.name + "' of '" + decl.name + "' " + msg);
+            },
+          }
+          ti = ti + 1;
+        }
+        sz = w;
+        a = ea;
+      },
       Ty.App(name, targs) => {
         match lookup_type(ck, home, name) {
           Option.Some(ts) => {

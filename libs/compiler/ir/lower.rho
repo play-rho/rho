@@ -1219,8 +1219,12 @@ fn low_field_store(mut lw: Lower, s: Node) {
       // an enum-typed field overwrites its whole row (a borrow —
       // no counts move); every other kind materializes BEFORE the
       // receiver lowers (the emission order is golden-pinned)
+      let ft_is_tuple = match ft {
+        Ty.Tuple(_) => true,
+        _ => false,
+      };
       let mut fe: Option[ELay] = Option.None;
-      if !same(ft, Ty.Str) && !is_slice_ty(ft) && !is_fn_ty(ft) {
+      if !same(ft, Ty.Str) && !is_slice_ty(ft) && !is_fn_ty(ft) && !ft_is_tuple {
         match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
@@ -1233,7 +1237,11 @@ fn low_field_store(mut lw: Lower, s: Node) {
       }
       let rv: u32 = match fe {
         Option.Some(_) => 0,
-        Option.None => materialize(mut lw, v, ir_ty(ft)),
+        Option.None => if ft_is_tuple {
+        0
+      } else {
+        materialize(mut lw, v, ir_ty(ft))
+      },
       };
       let r = low_expr(mut lw, lhs.lhs.get(), Option.Some(rt));
       if lw.err != "" || lw.dead {
@@ -1254,6 +1262,37 @@ fn low_field_store(mut lw: Lower, s: Node) {
           return;
         },
         Option.None => {},
+      }
+      if ft_is_tuple {
+        // W.0.2.3b: a tuple field overwrites its whole row (a
+        // borrow — no counts move, the enum-row law)
+        let tl = tuple_elem_lanes(mut lw, ft);
+        if lw.err != "" {
+          return;
+        }
+        if !is_row_val(v) {
+          lw.err = "lowering: the field store's value did not " + "lower to a row";
+          return;
+        }
+        let b = row_base_of(v);
+        let mut bo: u32 = 0;
+        let mut li = 0;
+        while li < tl.len() {
+          let lk = tl.get(li).get();
+          let lt2 = ty_of_lane(lk);
+          let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(lk, Val.Reg(b), li as u32));
+          let _w4 = lw.f.emit(lw.cur, lt2, IrOp.Store(lt2, Val.Reg(rr), Val.Reg(lv), off + bo));
+          if lk == 1 || lk == 3 {
+            bo = bo + 8;
+          } else {
+            bo = bo + 4;
+          }
+          li = li + 1;
+        }
+        if is_rc(lw, rt) {
+          let _rb5 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
+        }
+        return;
       }
       if same(ft, Ty.Str) || is_slice_ty(ft) {
         // a buffer field's overwrite (a string or a slice): the
@@ -3647,7 +3686,22 @@ fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
                 slot = slot + sub.nslots;
               },
               Option.None => {
-                if same(ft, Ty.Str) {
+                let ft_is_tuple = match ft {
+                  Ty.Tuple(_) => true,
+                  _ => false,
+                };
+                if ft_is_tuple {
+                  // W.0.2.3b: a tuple payload — copy the sub-row
+                  // out, fold it elementwise
+                  let tel = tuple_elem_lanes(mut lw, ft);
+                  if lw.err != "" {
+                    return 0;
+                  }
+                  let lsub = lw.f.vregs_row(tel);
+                  copy_row(mut lw, row, el.lanes, slot, lsub, tel, 0, tel.len() as u32);
+                  accb = hash_fold_tuple(mut lw, accb, lsub, ft, tel);
+                  slot = slot + tel.len() as u32;
+                } else if same(ft, Ty.Str) {
                   // a string payload folds by content through the
                   // fnv family (borrowed lane reads, no counts) —
                   // each lane read through ITS OWN unified lane kind
@@ -3772,6 +3826,98 @@ fn cmp_scalar_slot(t: Ty, off: u32) -> CmpSlot {
   }
   return CmpSlot.CI32(off);
 }
+// defect 105 (W.0.2.3b tail): the flattened steps of one tuple at
+// base — each element its own slot kind at its packed lane offset
+// (strings their adjacent pair, enums their row, struct refs the
+// child step, nested tuples recurse). A tuple field/payload rides
+// these steps; nothing new for the emitters to learn
+fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], string] {
+  let mut out = Vec[CmpSlot] { buf: [], n: 0 };
+  match t {
+    Ty.Tuple(elems) => {
+      let mut bo: u32 = 0;
+      let mut i: usize = 0;
+      while i < len(elems) {
+        let et = elems[i];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return Result.Err(lw.err);
+        }
+        match et {
+          Ty.Weak(_) => {},
+          Ty.Tuple(_) => {
+            match cmp_tuple_steps(mut lw, et, base + bo) {
+              Result.Ok(sub) => {
+                let mut q = 0;
+                while q < sub.len() {
+                  out.push(sub.get(q).get());
+                  q = q + 1;
+                }
+              },
+              Result.Err(msg) => {
+                return Result.Err(msg);
+              },
+            }
+          },
+          _ => {
+            match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+              Result.Err(msg) => {
+                return Result.Err(msg);
+              },
+              Result.Ok(fe) => {
+                match fe {
+                  Option.Some(sub) => {
+                    match cmp_enum_plan(mut lw, sub, base + bo) {
+                      Result.Ok(cs) => {
+                        out.push(cs);
+                      },
+                      Result.Err(e2) => {
+                        return Result.Err(e2);
+                      },
+                    }
+                  },
+                  Option.None => {
+                    if same(et, Ty.Str) {
+                      out.push(CmpSlot.CStr(base + bo, base + bo + 4));
+                    } else if is_rc(lw, et) {
+                      match layout_for(mut lw, et) {
+                        Result.Err(msg2) => {
+                          return Result.Err(msg2);
+                        },
+                        Result.Ok(cl) => {
+                          let ci = cmp_register_for(mut lw, cl);
+                          if lw.err != "" {
+                            return Result.Err(lw.err);
+                          }
+                          out.push(CmpSlot.CRef(base + bo, ci));
+                        },
+                      }
+                    } else {
+                      out.push(cmp_scalar_slot(et, base + bo));
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+        let mut q2 = 0;
+        while q2 < el.len() {
+          let lk = el.get(q2).get();
+          if lk == 1 || lk == 3 {
+            bo = bo + 8;
+          } else {
+            bo = bo + 4;
+          }
+          q2 = q2 + 1;
+        }
+        i = i + 1;
+      }
+    },
+    _ => {},
+  }
+  return Result.Ok(out);
+}
 // the plan for one enum row at base: per variant, the payload
 // slots at their packed absolute offsets
 fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] {
@@ -3804,7 +3950,27 @@ fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] 
               slot = slot + sub.nslots;
             },
             Option.None => {
-              if same(ft, Ty.Str) {
+              let ft_is_tuple = match ft {
+                Ty.Tuple(_) => true,
+                _ => false,
+              };
+              if ft_is_tuple {
+                // defect 105: a tuple payload flattens into its
+                // elements' steps at the packed lane offsets
+                match cmp_tuple_steps(mut lw, ft, off) {
+                  Result.Ok(steps) => {
+                    let mut q = 0;
+                    while q < steps.len() {
+                      vp.push(steps.get(q).get());
+                      q = q + 1;
+                    }
+                  },
+                  Result.Err(msg2) => {
+                    return Result.Err(msg2);
+                  },
+                }
+                slot = slot + tuple_elem_lanes(mut lw, ft).len() as u32;
+              } else if same(ft, Ty.Str) {
                 // a (ptr, len) payload: the two lanes at the unified
                 // row's own slot offsets (defect 49 — the len lane
                 // may sit +8, not +4, under an i64 slot); the hash
@@ -3870,6 +4036,23 @@ fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
       // (one i32) — content equality rides the impl Eq dispatch
       // at the == site
       Ty.Weak(_) => {},
+      Ty.Tuple(_) => {
+        // defect 105: a tuple field flattens into its elements'
+        // steps at the packed lane offsets (the engine walks the
+        // same plan for eq and hash)
+        match cmp_tuple_steps(mut lw, ft, off) {
+          Result.Ok(steps) => {
+            let mut q = 0;
+            while q < steps.len() {
+              plan.push(steps.get(q).get());
+              q = q + 1;
+            }
+          },
+          Result.Err(msg2) => {
+            return Result.Err(msg2);
+          },
+        }
+      },
       _ => {
         match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
           Result.Err(msg) => {
@@ -4000,8 +4183,40 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               enum_row_store(mut lw, b, sub, Val.Reg(p), off);
             },
             Option.None => {
-              let rv = materialize(mut lw, v, ir_ty(ft));
-              let _ = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Store(ir_ty(ft), Val.Reg(p), Val.Reg(rv), off));
+              match ft {
+                Ty.Tuple(_) => {
+                  // W.0.2.3b: a tuple field parks its row lane by
+                  // lane (a borrow — no counts move, the enum-row
+                  // law; byte offsets per the packed lane widths)
+                  let tl = tuple_elem_lanes(mut lw, ft);
+                  if lw.err != "" {
+                    return Val.I64(0);
+                  }
+                  if !is_row_val(v) {
+                    lw.err = "lowering: the field '" + fname + "' did not lower to a row";
+                    return Val.I64(0);
+                  }
+                  let b = row_base_of(v);
+                  let mut bo: u32 = 0;
+                  let mut li = 0;
+                  while li < tl.len() {
+                    let lk = tl.get(li).get();
+                    let lt2 = ty_of_lane(lk);
+                    let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(lk, Val.Reg(b), li as u32));
+                    let _w3 = lw.f.emit(lw.cur, lt2, IrOp.Store(lt2, Val.Reg(p), Val.Reg(lv), off + bo));
+                    if lk == 1 || lk == 3 {
+                      bo = bo + 8;
+                    } else {
+                      bo = bo + 4;
+                    }
+                    li = li + 1;
+                  }
+                },
+                _ => {
+                  let rv = materialize(mut lw, v, ir_ty(ft));
+                  let _ = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Store(ir_ty(ft), Val.Reg(p), Val.Reg(rv), off));
+                },
+              }
             },
           }
         }
@@ -4196,6 +4411,36 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             Option.None => {},
           }
         },
+      }
+      match ft {
+        Ty.Tuple(_) => {
+          // W.0.2.3b: a tuple field loads its whole lane row out
+          // (a borrow — no retains, the enum-row law)
+          let tl = tuple_elem_lanes(mut lw, ft);
+          if lw.err != "" {
+            return Val.I64(0);
+          }
+          let out = lw.f.vregs_typed(row_ir_ty_of(ft, tl), tl);
+          let mut bo: u32 = 0;
+          let mut li = 0;
+          while li < tl.len() {
+            let lk = tl.get(li).get();
+            let lt2 = ty_of_lane(lk);
+            let lv = lw.f.emit(lw.cur, lt2, IrOp.Load(lt2, Val.Reg(rr), off + bo));
+            let _w2 = lw.f.emit(lw.cur, lt2, IrOp.SlotSet(lk, Val.Reg(out), Val.Reg(lv), li as u32));
+            if lk == 1 || lk == 3 {
+              bo = bo + 8;
+            } else {
+              bo = bo + 4;
+            }
+            li = li + 1;
+          }
+          if is_rc(lw, rt) {
+            let _rb3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
+          }
+          return Val.Reg(out);
+        },
+        _ => {},
       }
       let v = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Load(ir_ty(ft), Val.Reg(rr), off));
       // the receiver's +1 was a temporary borrow for this load
@@ -6963,20 +7208,20 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
                 }
                 slot = slot + tel.len() as u32;
               } else {
-              let kk = e.lanes.get(slot as i32).get();
-              if ai >= 0 {
-                let v2 = low_expr(mut lw, args.get(ai).get(), Option.Some(ft));
-                if lw.err != "" || lw.dead {
-                  return Val.I64(0);
+                let kk = e.lanes.get(slot as i32).get();
+                if ai >= 0 {
+                  let v2 = low_expr(mut lw, args.get(ai).get(), Option.Some(ft));
+                  if lw.err != "" || lw.dead {
+                    return Val.I64(0);
+                  }
+                  // the value keeps its own lane; the store converts
+                  // into the slot's unified lane (bit-exact parking)
+                  let rv = materialize(mut lw, v2, ir_ty(ft));
+                  let _ = lw.f.emit(lw.cur, ty_of_lane(kk), IrOp.SlotSet(kk, Val.Reg(base), Val.Reg(rv), slot));
+                } else {
+                  zero_row_slot(mut lw, base, e.lanes, slot);
                 }
-                // the value keeps its own lane; the store converts
-                // into the slot's unified lane (bit-exact parking)
-                let rv = materialize(mut lw, v2, ir_ty(ft));
-                let _ = lw.f.emit(lw.cur, ty_of_lane(kk), IrOp.SlotSet(kk, Val.Reg(base), Val.Reg(rv), slot));
-              } else {
-                zero_row_slot(mut lw, base, e.lanes, slot);
-              }
-              slot = slot + 1;
+                slot = slot + 1;
               }
             }
           },
@@ -7973,7 +8218,6 @@ fn st_name(t: Ty) -> string {
 // variant's own lanes, never the unified row (a mixed slot would
 // compare raw lanes). Struct-ref payloads ride H1.20's derived
 // eq; string payloads H1.18.
-
 // ---- W.0.2.3b: the tuple row lowering ---------------------------------------------------
 //
 // A tuple is the enum payload row without the tag: each element's
@@ -7982,7 +8226,6 @@ fn st_name(t: Ty) -> string {
 // (retaining for managed elements — an ordinary read out of a
 // borrowed row, the struct-field-read law); eq and hash walk the
 // same spans elementwise (no tag dispatch).
-
 fn tuple_elem_lanes(mut lw: Lower, et: Ty) -> Vec[u32] {
   // W.0.2.3b: weak and fn elements refuse — the enum-payload law
   match et {
@@ -8166,12 +8409,9 @@ fn low_tuple_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   return Val.I64(0);
 }
-
-
 // bind a destructuring pattern's binders out of the parked tuple
 // row at base+off — wildcards skip, nested tuples recurse (the
 // match-bind borrow law)
-
 // the tuple == walk: elementwise over the parked rows, no tag
 // (nested rows recurse — enums through enum_row_eq, tuples
 // through here; strings by content; struct refs through the
@@ -8260,7 +8500,14 @@ fn tuple_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> u32 
                   let lt2 = ty_of_lane(kk);
                   let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(kk, Val.Reg(lb), slot));
                   let rv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(kk, Val.Reg(rb), slot));
-                  let ceq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(lv), Val.Reg(rv)));
+                  // the comparison runs in the element's own kind
+                  // (the slot lane only parks the bits)
+                  let ck3 = if ty_is_float(et) {
+                    CmpKind.FEq
+                  } else {
+                    CmpKind.Eq
+                  };
+                  let ceq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck3, Val.Reg(lv), Val.Reg(rv)));
                   acc = and_acc(mut lw, acc, ceq);
                   slot = slot + 1;
                 }
@@ -8396,7 +8643,6 @@ fn hash_fold_tuple(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]) ->
   }
   return acc2;
 }
-
 // W.0.2.3b: render a value PARKED at (row, lanes, off) of type st
 // into the builder `sub` — the tuple rendering's per-element walk
 // (scalars sprint, strings cat bare, Show impls call to_str on the
@@ -8715,6 +8961,28 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                 slot = slot + sub.nslots;
               },
               Option.None => {
+                let ft_is_tuple = match ft {
+                  Ty.Tuple(_) => true,
+                  _ => false,
+                };
+                if ft_is_tuple {
+                  // W.0.2.3b: a tuple payload — copy the sub-row
+                  // out on both sides, compare elementwise
+                  let tel = tuple_elem_lanes(mut lw, ft);
+                  if lw.err != "" {
+                    return 0;
+                  }
+                  let lsub = lw.f.vregs_row(tel);
+                  copy_row(mut lw, lb, el.lanes, slot, lsub, tel, 0, tel.len() as u32);
+                  let rsub = lw.f.vregs_row(tel);
+                  copy_row(mut lw, rb, el.lanes, slot, rsub, tel, 0, tel.len() as u32);
+                  let se = tuple_row_eq(mut lw, lsub, rsub, ft, tel);
+                  if lw.err != "" {
+                    return 0;
+                  }
+                  acc = and_acc(mut lw, acc, se);
+                  slot = slot + tel.len() as u32;
+                } else {
                 if same(ft, Ty.Str) || is_slice_ty(ft) {
                   // a string or slice payload compares by content
                   // (boot's span law — the (ptr, len) pair against
@@ -8766,6 +9034,7 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                   let eq2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck3, Val.Reg(lgv), Val.Reg(rgv)));
                   acc = and_acc(mut lw, acc, eq2);
                   slot = slot + 1;
+                }
                 }
               },
             }

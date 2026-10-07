@@ -113,6 +113,10 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
     if pat.is_mut && !ck.let_pat {
       bail(mut ck, "'mut' binders live in a destructuring let, not a match arm");
     }
+    // defect 105 tail: pin the binder's element type on the node —
+    // the types dump reads it (boot's law: the binder's row prints
+    // the RESOLVED local type, never '<inferred>')
+    pat.ty_ann = Option.Some(t);
     declare(mut ck, pat.name, t, pat.is_mut);
     return;
   }
