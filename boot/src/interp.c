@@ -1301,6 +1301,12 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
                 } else if (tag == 1 && nfds < 64) {
                     i32 fd;
                     memcpy(&fd, x->mem + sub + 16, 4);
+                    // the stdio pipes never report ready (the self
+                    // VFS's law, machine-independent goldens): fd
+                    // 0/1/2's host shape varies — a tty sits idle,
+                    // docker's /dev/null is ALWAYS readable — so
+                    // the shim answers the law, not the host
+                    if (fd >= 0 && fd < 3) continue;
                     pfds[nfds].fd = fd;
                     pfds[nfds].events = POLLIN;
                     pfds[nfds].revents = 0;
