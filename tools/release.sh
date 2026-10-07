@@ -113,7 +113,11 @@ for bin in "$DIST"/rho-boot-*; do
                 -v "$sc":/w docker.m.daocloud.io/library/alpine:3.20 sh -c \
                 'cd /w && ./rho-boot run tests/corpus/001_hello_test.rho || exit 1
                  ./rho-boot test tests >/tmp/s.log 2>&1 || { tail -3 /tmp/s.log; exit 1; }
-                 grep -q "154/154 passed" /tmp/s.log || { tail -3 /tmp/s.log; exit 1; }
+                 last=$(tail -1 /tmp/s.log)
+                 n=$(printf "%s\n" "$last" | sed -n "s/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/\1/p")
+                 m=$(printf "%s\n" "$last" | sed -n "s/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/\2/p")
+                 [ -n "$n" ] && [ "$n" = "$m" ] && [ "$n" -gt 0 ] || { echo "suites red: $last"; exit 1; }
+                 echo "suites: $n/$m passed"
                  ./rho-boot build tests/canary/seed.rho -o mine.wasm \
                  && cmp mine.wasm tests/canary/seed.wasm \
                  && echo "linux/'"$arch"': suites + canary OK"' \

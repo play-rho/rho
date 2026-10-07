@@ -22,11 +22,17 @@ manager `rho-pkg` lands, then the LSP and editor/site plugins, and
 then — as the **0.3.0** release — the native backends join as
 std-library components (the breaking register follows as 0.4.0).
 
-**Status: 0.2.0 released.** The self-hosting ring is closed (the
+**Status: 0.2.2 released.** The self-hosting ring is closed (the
 compiler rewritten in rho, compiled by boot; mirror → child →
 grandchild byte-identical) and `rho-boot` ships prebuilt for
-darwin/aarch64, linux/arm64, and linux/amd64. The 0.2.x line is the
-production plan — [docs/production-plan.md](docs/production-plan.md)
+darwin/aarch64, linux/arm64, and linux/amd64. The 0.2.x production
+line's first two waves are in — the production floor (`for`-in,
+`?`, host FFI via the extern route, `unsafe` + intrinsics, escape
+analysis, the fmt layout law) and the library/kernel wave (usize
+index unification, the full `std.collections`/`encoding`/`hash`
+surface, `std.fs`/`process`/`wasi` over WASI syscalls) — see
+[RELEASE.md](RELEASE.md) and
+[docs/production-plan.md](docs/production-plan.md)
 (additive only) — with the phased roadmap that binds every
 implementation decision in [TODO.md](TODO.md). The language law
 lives in `spec/`.
@@ -37,12 +43,12 @@ lives in `spec/`.
 | --------- | ---------------------------------------------------------- |
 | `spec/`   | the language law: syntax, types, modules, formatting, spec |
 | `docs/`   | development guide, ecosystem plan                          |
-| `boot/`   | the C seed compiler (lands with B0.1)                      |
-| `std/`    | standard packages (io, collections, utf8, json)            |
+| `boot/`   | the C seed compiler (the trust root)                      |
+| `std/`    | standard packages (io, collections, time, rand, fs, process, wasi, encoding, hash, json, utf8, wasm) |
 | `tests/`  | suites (lang/modsys/eq/print/…) + runners                  |
-| `tools/`  | gate, embed helpers (planned: B9.3)                        |
-| `corpus/` | behavioral golden corpus (planned: B9.x)                   |
-| `libs/`   | the self-hosted compiler (planned: Phase H)                |
+| `tools/`  | the gate, parity/fuzz legs, release + cross-runtime probes |
+| `parity/` | differential manifests (boot vs self host surfaces)       |
+| `libs/`   | the self-hosted compiler + its driver                      |
 
 ## License
 

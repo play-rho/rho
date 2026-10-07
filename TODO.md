@@ -2374,7 +2374,46 @@ first). The additive law (plan §0) governs everything.
       promised by freeze-audit.md for the generic-`E` tail of
       `ok_or`; associated types sit on it), `become` + Iterator,
       intrinsics.v128 (intrinsics.native moved to 0.3.0, D6) —
-      plan §2.3 governs.
+      plan §2.3 governs. Expanded into slices 2026-10-07 evening
+      (the working protocol's expand-before-start law); order is
+      smallest-unblock-first:
+- [ ] **W.0.2.3a** method-level type parameters, both compilers.
+      The grafting law change: an owner method's own `[E]` rides
+      BESIDE the owner's grafted params (owner's first, own
+      appended; a method param may not shadow the owner's —
+      refusal), the bare receiver still defaults to the owner
+      instance over the owner's vars only, call sites infer E from
+      the arguments (boot's unify path already threads it once
+      gparams carry both; self's method-call loop gains the
+      unify_into treatment the free-fn path has, and
+      instantiate_with must slice self's instance to the owner's
+      count). Impl-methods keep today's refusal (own gparams on
+      an impl method — separate slice if a consumer appears).
+      Prelude: `ok_or`/`ok_or_else` grow the generic E (the
+      freeze-audit promise); prelude growth re-pins BOTH canaries
+      in the same commit. Spec: type-system §12's parenthetical
+      becomes the landed law + a §21 method-gparams section;
+      syntax.md's method paragraph gains the `[E]` form. Pins:
+      tests/lang/method_gparams_test (owner+own mix over Option
+      and a struct owner, E from arg, E in ret) + diag rows
+      (shadow refusal, cannot-infer refusal).
+- [ ] **W.0.2.3b** traits/resources I: `Drop` (§5.1 — the RAII
+      gap; panic paths skip it, no-resurrect law, hook-not-
+      replacement asymmetry vs Eq written down). The walker-engine
+      sketch under wip/ is the design input for the release-walker
+      side (iterative, per-variant enum walkers).
+- [ ] **W.0.2.3c** traits/resources II: `Default` (§5.4), the
+      `derive Eq, Hash` opt-in (§5.3 — changes no default; Ord
+      stays non-derived), marker traits (§5.2, compile-time only).
+- [ ] **W.0.2.3d** `Clone` (A2 rider on the traits wave).
+- [ ] **W.0.2.3e** the fixed ABI (§3): rho_obj header first-field
+      law, the 7-entry vtable (walker table widened), the exported
+      runtime surface, `--emit-header`, the FFI whitelist refusals.
+- [ ] **W.0.2.3f** threads + capability gating (§4): Shared[T]/
+      Atomic[T], weak thread-affinity, `// concurrent: true`
+      protocol, capability consts + the named host refusal.
+- [ ] **W.0.2.3g** `become` + the Iterator protocol with for-in.
+- [ ] **W.0.2.3h** intrinsics.v128 (the SIMD minimal set).
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.
 - [ ] **W.register (0.4.0)** the breaking register, now ordered and
