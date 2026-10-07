@@ -7786,7 +7786,11 @@ fn ext_key(mod_s: string, nm: string, ty: Ty) -> string {
         i = i + 1;
       }
       k = k + ">";
-      if len(rs) > 0 {
+      // the ABI law: unit rides the void lane — a unit return is
+      // NO result (the arrow-less fn-type annotation parses with
+      // rs = [Unit]; a rune for it fabricated (i32)->(i32) imports
+      // the host then refuses to instantiate — the superdiff tail)
+      if len(rs) > 0 && !same(rs[0], Ty.Unit) {
         k = k + ty_lane_rune(rs[0]);
       }
     },
@@ -7839,7 +7843,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                     ai = ai + 1;
                   }
                   let key = ext_key(it.ext_mod, it.name, it.ty_ann.get());
-                  if len(rs2) > 0 {
+                  if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
                     return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(key, args)));
                   }
                   let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(key, args));

@@ -1437,6 +1437,12 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats) {
         k(&g, OP_I32_STORE, 0);
         k(&g, OP_I32_CONST, 1836); k(&g, OP_LOCAL_GET, 2);
         k(&g, OP_I32_STORE, 0);
+        // zero the nread cell BEFORE the call: a failed fd_read
+        // does not write it (wasmtime's EBADF), and a stale cell
+        // fakes a count — the fd_write twin's law (the superdiff
+        // tail: boot survived by scratch-history luck, self read 6)
+        k(&g, OP_I32_CONST, 1840); k(&g, OP_I32_CONST, 0);
+        k(&g, OP_I32_STORE, 0);
         k(&g, OP_LOCAL_GET, 0);
         k(&g, OP_I32_CONST, 1832);
         k(&g, OP_I32_CONST, 1);

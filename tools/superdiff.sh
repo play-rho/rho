@@ -11,12 +11,15 @@
 # never the run verb, which is the virtual-fs interpreter).
 #
 # Known harness artifacts skip by name: io_test (absolute /tmp
-# paths outside the staged root), 083 (in-process vs native
-# stack-overflow exit codes), and the two §8.x anchor rows
-# time_now/rand_os (clock_time_get/random_get are REAL under
-# wasmtime — the environmental-nondeterminism law itself: the
-# anchors pin through the interpreted shims or the fake-clock
-# idiom, never cross-runtime).
+# paths outside the staged root), process_test (wasmtime injects
+# the ARTIFACT PATH as argv[0] — the two lanes differ by
+# construction, probe-verified 2026-10-07: the only diff was
+# 'arg0 [process_test.wasm]' vs 'arg0 [prog.boot.wasm]'), 083
+# (in-process vs native stack-overflow exit codes), and the two
+# §8.x anchor rows time_now/rand_os (clock_time_get/random_get
+# are REAL under wasmtime — the environmental-nondeterminism law
+# itself: the anchors pin through the interpreted shims or the
+# fake-clock idiom, never cross-runtime).
 #
 # Usage: tools/superdiff.sh          (from the repo root, capped legs)
 set -u
@@ -39,7 +42,7 @@ cd /tmp/superroot
 pass=0; failn=0; skip=0
 for f in $(find tests -name '*_test.rho' | sort); do
   case "$f" in
-    *io_test*|*083*|*time_now*|*rand_os*) skip=$((skip+1)); continue ;;
+    *io_test*|*process_test*|*083*|*time_now*|*rand_os*) skip=$((skip+1)); continue ;;
   esac
   rm -f build/prog.boot.wasm
   sw="${f%.rho}.wasm"; rm -f "$sw"

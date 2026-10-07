@@ -39,6 +39,14 @@ pub fn build_io_read(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, K_IO_IOV as u64 + 4);
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Store, 0);
+  // zero the nread cell BEFORE the call: a failed fd_read does
+  // not write it (wasmtime's EBADF) and a stale cell fakes a
+  // count — the fd_write twin's law (the superdiff tail: this
+  // kernel read 6 from an old scratch write and the seek family
+  // looped until the linear memory ran out)
+  k(mut f, WOp.I32Const, K_IO_N as u64);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Const, K_IO_IOV as u64);
   k(mut f, WOp.I32Const, 1);
