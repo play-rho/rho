@@ -1,0 +1,8 @@
+// spec: type-system §23 law 7 — a computed index refuses by name,
+// pointing at .as_slice() (the dynamic view)
+// expect: array indexing is comptime in 0.2.x
+fn main() -> i32 {
+  let a: [i32; 2] = [1, 2];
+  let i = 1;
+  return a[i];
+}

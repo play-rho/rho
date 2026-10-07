@@ -1,0 +1,7 @@
+// spec: syntax §3 — [T; 0] never parses (there is no empty array,
+// the unit-stays-unnameable twin)
+// expect: array length is at least 1
+fn main() -> i32 {
+  let a: [i32; 0] = [0; 1];
+  return a[0];
+}

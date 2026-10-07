@@ -336,7 +336,8 @@ Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
         ValType *fl = NULL;
         if (ft && ((ft->kind == TY_APP && ft->u.app.name.id
                     && enum_decl_of(em, ft))
-                   || ft->kind == TY_TUPLE)) {
+                   || ft->kind == TY_TUPLE
+                   || ft->kind == TY_ARRAY)) {
             fl = lanes_of_ty(em, ft, &ln);
         }
         u32 a = ty_field_align(ft), sz = a;
@@ -820,6 +821,13 @@ static void emit_call(Em *em, Node *n) {
         emit_value_release(em, sem_of(recv)->ty, b);
         return;
     }
+    if (s && s->builtin_as_slice) {
+        // a.as_slice(): the array's dynamic view — a heap slice
+        // COPY of the row (buf_alloc + per-cell retain for managed
+        // elements, the make-with-fill law; scalars ride lanes)
+        emit_as_slice(em, n);
+        return;
+    }
     if (s && s->builtin_weak_get) {
         // w.get(): the read's wrc +1 dies after the probe
         u32 p2 = new_slot(em, ty_new(TY_I32));
@@ -1213,6 +1221,11 @@ void emit_expr(Em *em, Node *n) {
                 emit_tuple_eq(em, n, op == OP_NE);
                 return;
             }
+            if (et && et->kind == TY_ARRAY) {
+                // W.0.2.3c: positionwise through the row lanes
+                emit_array_eq(em, n, op == OP_NE);
+                return;
+            }
         }
         Ty *lt = sem_of(n->u.binary.l) ? sem_of(n->u.binary.l)->ty : NULL;
         // a visible impl Ord carries <: a<b is a.lt(b), a>b is
@@ -1538,7 +1551,16 @@ void emit_expr(Em *em, Node *n) {
         emit_make(em, n);
         return;
     case ND_SLICE_LIT:
+        // W.0.2.3c: an array-typed list literal parks lanes, no heap
+        if (sem_of(n) && sem_of(n)->ty
+            && sem_of(n)->ty->kind == TY_ARRAY) {
+            emit_array_lit(em, n);
+            return;
+        }
         emit_slice_lit(em, n);
+        return;
+    case ND_ARRAY_REP:
+        emit_array_rep(em, n);
         return;
     case ND_TUPLE:
         emit_tuple_lit(em, n);

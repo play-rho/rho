@@ -34,6 +34,13 @@ Ty *ty_tuple(Ty **elems) {
     return t;
 }
 
+Ty *ty_array(Ty *elem, u32 n) {
+    Ty *t = ty_new(TY_ARRAY);
+    t->u.array.elem = elem;
+    t->u.array.n = n;
+    return t;
+}
+
 Ty *ty_unit(void) {
     static Ty unit = { .kind = TY_UNIT };
     return &unit;
@@ -96,6 +103,9 @@ bool ty_eq(Ty *a, Ty *b) {
             if (!ty_eq(a->u.tuple.elems[i], b->u.tuple.elems[i])) return false;
         return true;
     }
+    case TY_ARRAY:
+        return a->u.array.n == b->u.array.n
+               && ty_eq(a->u.array.elem, b->u.array.elem);
     case TY_VAR:
         return sym_eq(a->u.var, b->u.var);
     default:
@@ -158,6 +168,9 @@ const char *ty_fmt(Ty *t) {
                              sym_str(t->u.app.name), ty_join(t->u.app.args));
     case TY_VAR:
         return sym_str(t->u.var);
+    case TY_ARRAY:
+        return arena_sprintf(g_ar, "[%s; %u]",
+                             ty_fmt(t->u.array.elem), t->u.array.n);
     case TY_TUPLE: {
         // the 1-tuple keeps its trailing comma — it is the only
         // thing distinguishing it from the parenthesized form

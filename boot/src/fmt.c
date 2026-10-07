@@ -251,6 +251,12 @@ static void f_ty(F *f, Ty *t) {
         f_str(f, ")");
         return;
     }
+    case TY_ARRAY:
+        // W.0.2.3c: '[T; N]' with '; ' (formatting §5.1c)
+        f_str(f, "[");
+        f_ty(f, t->u.array.elem);
+        f_fmt(f, "; %u]", t->u.array.n);
+        return;
     case TY_WEAK:
         f_str(f, "weak[");
         f_ty(f, t->u.elem);
@@ -494,6 +500,12 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         f_str(f, ")");
         return;
     }
+    case ND_ARRAY_REP:
+        // W.0.2.3c: the semicolon shape keeps itself (§5.1c)
+        f_str(f, "[");
+        f_expr(f, n->u.arep.val, 0);
+        f_fmt(f, "; %u]", n->u.arep.n);
+        return;
     case ND_TUP_IX: {
         // W.0.2.3b: chained projections parenthesize — the lexer
         // reads `0.1` as one float, so `(t.0).1` is the only form

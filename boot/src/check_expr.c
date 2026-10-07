@@ -49,6 +49,11 @@ bool ck_float_fits(Ty *t, double v) {
 // step); record them for the emitter's comparison prescan
 static void record_cmp_refs(Ck *c, Ty *t) {
     if (!t) return;
+    if (t->kind == TY_ARRAY) {
+        // W.0.2.3c: an array's struct elements need engine steps
+        record_cmp_refs(c, t->u.array.elem);
+        return;
+    }
     if (t->kind == TY_TUPLE) {
         // defect 105: a tuple operand's struct elements need engine
         // steps too — walk through the elements
@@ -83,6 +88,11 @@ static bool slot_disables_default(Ty *t) {
         for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
             if (slot_disables_default(t->u.tuple.elems[i])) return true;
         return false;
+    }
+    if (t->kind == TY_ARRAY) {
+        // W.0.2.3c: the positional twin — an array of a disabling
+        // element disables, never rescued
+        return slot_disables_default(t->u.array.elem);
     }
     if (t->kind == TY_APP) {
         const char *n = sym_str(t->u.app.name);
@@ -149,6 +159,12 @@ void ck_record_slice_elem(Ck *c, Ty *elem) {
 static bool slot_disables_pure(Ty *t) {
     if (!t) return true;
     if (t->kind == TY_SLICE || t->kind == TY_FN) return true;
+    if (t->kind == TY_ARRAY) return slot_disables_pure(t->u.array.elem);
+    if (t->kind == TY_TUPLE) {
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            if (slot_disables_pure(t->u.tuple.elems[i])) return true;
+        return false;
+    }
     if (t->kind == TY_APP) {
         const char *n = sym_str(t->u.app.name);
         if (strcmp(n, "Result") == 0) return true;
@@ -228,6 +244,19 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
             }
             record_cmp_refs(c, t->u.tuple.elems[i]);
         }
+        return true;
+    }
+    case TY_ARRAY: {
+        // W.0.2.3c: slotwise in element order — the tuple law
+        // applied to N identical positions (no impl can target an
+        // array)
+        if (slot_disables_default(t->u.array.elem)) {
+            diag_err(at->span, "array '%s' has a never-comparable "
+                     "element ('%s')", ty_fmt(t),
+                     ty_fmt(t->u.array.elem));
+            return false;
+        }
+        record_cmp_refs(c, t->u.array.elem);
         return true;
     }
     case TY_WEAK:
@@ -383,6 +412,17 @@ bool ck_hashable(Ck *c, Ty *t, Node *at) {
         }
         return true;
     }
+    case TY_ARRAY: {
+        // W.0.2.3c: the congruent default, positionally
+        if (slot_disables_default(t->u.array.elem)) {
+            diag_err(at->span, "array '%s' has a never-hashable "
+                     "element ('%s')", ty_fmt(t),
+                     ty_fmt(t->u.array.elem));
+            return false;
+        }
+        record_cmp_refs(c, t->u.array.elem);
+        return true;
+    }
     case TY_APP: {
         const char *n = sym_str(t->u.app.name);
         if (strcmp(n, "Result") == 0) {
@@ -503,6 +543,9 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
             if (!ck_ty_printable(c, t->u.tuple.elems[i], at)) return false;
         return true;
     }
+    case TY_ARRAY:
+        // W.0.2.3c: the slice-literal rendering law, positionally
+        return ck_ty_printable(c, t->u.array.elem, at);
     case TY_APP: {
         const char *n = sym_str(t->u.app.name);
         if (strcmp(n, "Option") == 0 || strcmp(n, "Result") == 0) {
@@ -1039,6 +1082,26 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             }
             return sem_set(e, t->u.elem)->ty;
         }
+        if (t->kind == TY_ARRAY) {
+            // W.0.2.3c: indexing is comptime in 0.2.x — an integer
+            // LITERAL in bounds (the OOB refusal names the bound);
+            // a computed index takes the .as_slice() view
+            Node *ix = e->u.index.idx;
+            if (ix->kind != ND_INT) {
+                diag_err(ix->span, "array indexing is comptime in "
+                         "0.2.x: the index must be an integer literal "
+                         "(take .as_slice() for a computed index)");
+                return sem_set(e, ty_err())->ty;
+            }
+            if (ix->u.lit.ival >= t->u.array.n) {
+                diag_err(ix->span, "array index %llu is out of range "
+                         "for '%s' (arity %u)",
+                         (unsigned long long)ix->u.lit.ival,
+                         ty_fmt(t), t->u.array.n);
+                return sem_set(e, ty_err())->ty;
+            }
+            return sem_set(e, t->u.array.elem)->ty;
+        }
         diag_err(e->span, "'%s' cannot be indexed", ty_fmt(t));
         return sem_set(e, ty_err())->ty;
     }
@@ -1096,7 +1159,43 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         return sem_set(e, t)->ty;   // a fresh owning slice of the same type
     }
 
+    case ND_ARRAY_REP: {
+        // W.0.2.3c: [v; N] — the fill types the element (or rides
+        // the consumer's element); the value evaluates ONCE per
+        // position at emit, never re-evaluated
+        Ty *el = want && want->kind == TY_ARRAY ? want->u.array.elem : NULL;
+        Ty *vt = ck_expr(c, e->u.arep.val, el);
+        if (ty_is_err(vt)) return sem_set(e, ty_err())->ty;
+        if (el && !ty_eq(el, vt)) {
+            diag_err(e->u.arep.val->span,
+                     "array fill must be '%s', got '%s'",
+                     ty_fmt(el), ty_fmt(vt));
+        }
+        return sem_set(e, ty_array(vt, e->u.arep.n))->ty;
+    }
     case ND_SLICE_LIT: {
+        // W.0.2.3c: under an array-typed consumer the same comma
+        // list is an ARRAY literal — the elements type against the
+        // array's element and the arity must match exactly
+        if (want && want->kind == TY_ARRAY) {
+            Ty *el = want->u.array.elem;
+            if (ALEN(e->u.elems) != want->u.array.n) {
+                diag_err(e->span, "array consumer '%s' has arity %u "
+                         "but the literal has %zu element(s)",
+                         ty_fmt(want), want->u.array.n,
+                         ALEN(e->u.elems));
+                return sem_set(e, ty_err())->ty;
+            }
+            for (usize i = 0; i < ALEN(e->u.elems); i++) {
+                Ty *t = ck_expr(c, e->u.elems[i], el);
+                if (!ty_eq(el, t)) {
+                    diag_err(e->u.elems[i]->span,
+                             "array elements must be '%s', got '%s'",
+                             ty_fmt(el), ty_fmt(t));
+                }
+            }
+            return sem_set(e, want)->ty;
+        }
         if (ALEN(e->u.elems) == 0) {
             if (want && want->kind == TY_SLICE) return sem_set(e, want)->ty;
             diag_err(e->span, "an empty slice literal needs a consumer type");

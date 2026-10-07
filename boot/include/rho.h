@@ -137,6 +137,7 @@ typedef enum {
     TY_PTR,   // W.R11: ptr[T] — a raw linear-memory address, born
               // only from intrinsics inside unsafe; never Eq/Show
     TY_TUPLE, // W.0.2.3b: (A, B) — the tag-less payload row
+    TY_ARRAY, // W.0.2.3c: [T; N] — the fixed-arity lane row
 } TyKind;
 
 typedef struct Ty Ty;
@@ -147,6 +148,7 @@ struct Ty {
         struct { Ty **params; Ty *ret; } fn;     // TY_FN
         struct { Sym name; Ty **args; Node *decl; } app;  // TY_APP — decl: the resolved decl (annotation stamps it; ty_eq ignores it)
         struct { Ty **elems; } tuple;            // TY_TUPLE (≥1)
+        struct { Ty *elem; u32 n; } array;       // TY_ARRAY (n ≥ 1, comptime literal)
         Sym var;                                 // TY_VAR
     } u;
 };
@@ -158,6 +160,7 @@ Ty *ty_ptr(Ty *elem);                     // W.R11: ptr[T]
 Ty *ty_fn(Ty **params, Ty *ret);
 Ty *ty_app(Sym name, Ty **args);          // args NULL for non-generic
 Ty *ty_tuple(Ty **elems);                 // W.0.2.3b; elems ≥1
+Ty *ty_array(Ty *elem, u32 n);            // W.0.2.3c; n ≥ 1 comptime
 Ty *ty_var(Sym name);
 Ty *ty_unit(void);                        // the shared TY_UNIT
 Ty *ty_err(void);                         // the shared TY_ERR

@@ -36,6 +36,13 @@ ok   file:tests/corpus/090_modules_test.rho
 ok   file:tests/corpus/091_compose_test.rho
 ok   file:tests/corpus/092_multiline_test.rho
 ok   file:tests/diag/arity_test.rho
+ok   file:tests/diag/array_cap_test.rho
+ok   file:tests/diag/array_comptime_test.rho
+ok   file:tests/diag/array_dyn_index_test.rho
+ok   file:tests/diag/array_named_len_test.rho
+ok   file:tests/diag/array_nevereq_test.rho
+ok   file:tests/diag/array_oob_test.rho
+ok   file:tests/diag/array_zero_test.rho
 ok   file:tests/diag/bare_ctor_arity_test.rho
 ok   file:tests/diag/bare_ctor_infer_test.rho
 ok   file:tests/diag/bare_variant_payload_test.rho
@@ -109,6 +116,7 @@ ok   file:tests/eq/instance_steps_test.rho
 ok   file:tests/eq/ord_test.rho
 ok   file:tests/eq/slotwise_test.rho
 ok   file:tests/lang/arith_test.rho
+ok   file:tests/lang/array_test.rho
 ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/binder_shadow_pop_test.rho
@@ -229,4 +237,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-231/231 passed
+239/239 passed

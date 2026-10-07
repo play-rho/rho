@@ -72,6 +72,8 @@ pub enum NodeKind {
   Tuple,
   TupIx,
   PatTuple,
+  // W.0.2.3c — appended ([v; N]: expr1 the fill, ival the arity)
+  ArrayRep,
 }
 // [T : Eq, Hash] — once a ':' introduces a bound list, every comma-
 // separated identifier up to ']' is a bound of that parameter
@@ -226,7 +228,7 @@ pub fn is_expr(n: Node) -> bool {
   if k == NodeKind.Int as i32 || k == NodeKind.Float as i32 || k == NodeKind.Bool as i32 || k == NodeKind.Str as i32 || k == NodeKind.Path as i32 {
     return true;
   }
-  if k == NodeKind.Call as i32 || k == NodeKind.Method as i32 || k == NodeKind.Field as i32 || k == NodeKind.Index as i32 || k == NodeKind.Slice as i32 || k == NodeKind.StructLit as i32 || k == NodeKind.Make as i32 || k == NodeKind.SliceLit as i32 || k == NodeKind.Tuple as i32 || k == NodeKind.TupIx as i32 || k == NodeKind.WeakFrom as i32 || k == NodeKind.Unary as i32 || k == NodeKind.Binary as i32 || k == NodeKind.Closure as i32 || k == NodeKind.Q as i32 || k == NodeKind.As as i32 || k == NodeKind.Panic as i32 {
+  if k == NodeKind.Call as i32 || k == NodeKind.Method as i32 || k == NodeKind.Field as i32 || k == NodeKind.Index as i32 || k == NodeKind.Slice as i32 || k == NodeKind.StructLit as i32 || k == NodeKind.Make as i32 || k == NodeKind.SliceLit as i32 || k == NodeKind.Tuple as i32 || k == NodeKind.TupIx as i32 || k == NodeKind.ArrayRep as i32 || k == NodeKind.WeakFrom as i32 || k == NodeKind.Unary as i32 || k == NodeKind.Binary as i32 || k == NodeKind.Closure as i32 || k == NodeKind.Q as i32 || k == NodeKind.As as i32 || k == NodeKind.Panic as i32 {
     return true;
   }
   return false;
@@ -449,20 +451,51 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
   }
   if k as i32 == TokKind.LBrack as i32 {
     p.pos = p.pos + 1;
-    match p_expect(mut p, TokKind.RBrack, "']' (slice type)") {
-      Result.Ok(_) => {},
-      Result.Err(e) => {
-        return Result.Err(e);
-      },
+    if p_at(p, TokKind.RBrack) {
+      // W.0.2.3c: '[]T' the slice, '[T; N]' the array — the empty
+      // bracket opens the slice, a type then ';' the array
+      p.pos = p.pos + 1;
+      let elem = match parse_type(mut p) {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      let els = make([]Ty, 1, elem);
+      return Result.Ok(Ty.Slice(els));
     }
+    // the array type: N an integer literal (0.2.x law; 0 refuses)
     let elem = match parse_type(mut p) {
       Result.Ok(t) => t,
       Result.Err(e) => {
         return Result.Err(e);
       },
     };
+    match p_expect(mut p, TokKind.Semi, "';' in array type") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    if !p_at(p, TokKind.Int) {
+      return Result.Err("array length is a comptime integer literal in 0.2.x (a named length rides a later wave)");
+    }
+    let n = p.toks.get(p.pos).get().ival;
+    if n == 0 {
+      return Result.Err("array length is at least 1 ('[T; 0]' never parses — there is no empty array)");
+    }
+    if n > 0xffffffff {
+      return Result.Err("array length overflows u32");
+    }
+    p.pos = p.pos + 1;
+    match p_expect(mut p, TokKind.RBrack, "']' in array type") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
     let els = make([]Ty, 1, elem);
-    return Result.Ok(Ty.Slice(els));
+    return Result.Ok(Ty.Array(els, n as u32));
   }
   if k as i32 == TokKind.Weak as i32 {
     p.pos = p.pos + 1;
@@ -1381,9 +1414,56 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     return Result.Ok(e);
   }
   if k as i32 == TokKind.LBrack as i32 {
+    // W.0.2.3c: '[' opens two bracket expressions — the comma list
+    // (slice or array literal, typed by context) and the repeat
+    // '[v; N]' (the semicolon shape, never a slice)
     let mut n = node(NodeKind.SliceLit, p_span(p));
     p.pos = p.pos + 1;
-    if !p_at(p, TokKind.RBrack) {
+    if p_at(p, TokKind.RBrack) {
+      p.pos = p.pos + 1;
+      p_stamp_end(p, mut n);
+      return Result.Ok(n);
+    }
+    let save0 = p.no_struct_lit;
+    p.no_struct_lit = false;
+    let first = match parse_expr(mut p) {
+      Result.Ok(e) => e,
+      Result.Err(er) => {
+        p.no_struct_lit = save0;
+        return Result.Err(er);
+      },
+    };
+    p.no_struct_lit = save0;
+    if p_at(p, TokKind.Semi) {
+      p.pos = p.pos + 1;
+      let mut r = node(NodeKind.ArrayRep, n.span);
+      r.expr1 = Option.Some(first);
+      if !p_at(p, TokKind.Int) {
+        return Result.Err("array length is a comptime integer literal in 0.2.x");
+      }
+      let rn = p.toks.get(p.pos).get().ival;
+      if rn == 0 {
+        return Result.Err("array length is at least 1 (there is no empty array)");
+      }
+      if rn > 0xffffffff {
+        return Result.Err("array length overflows u32");
+      }
+      r.ival = rn;
+      p.pos = p.pos + 1;
+      match p_expect(mut p, TokKind.RBrack, "']' in array repeat literal") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      p_stamp_end(p, mut r);
+      return Result.Ok(r);
+    }
+    n.pats.push(first);
+    if p_eat(mut p, TokKind.Comma) {
+      if p_at(p, TokKind.RBrack) {
+        return Result.Err("trailing comma in slice literal");
+      }
       loop {
         let save = p.no_struct_lit;
         p.no_struct_lit = false;

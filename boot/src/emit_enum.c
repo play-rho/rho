@@ -210,6 +210,31 @@ static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
             ValType *els = payload_lanes(em, t->u.tuple.elems[i], &ln);
             for (u32 j = 0; j < ln; j++) APUSH(ls, els[j]);
         }
+    } else if (t->kind == TY_ARRAY) {
+        // W.0.2.3c: the fixed-arity row — the element's lanes
+        // repeated N times, no cross-element widening. The CAP
+        // enforces here (the emitter is the one that can size an
+        // enum element): total lanes <= 128, total bytes <= 512
+        Ty *el = t->u.array.elem;
+        if (el && (el->kind == TY_WEAK || el->kind == TY_FN)) {
+            diag_err(SPAN_NONE, "array '%s': weak and fn elements "
+                     "ride the weak-views wave", ty_fmt(t));
+            em->bad = true;
+        }
+        u32 ln;
+        ValType *els = payload_lanes(em, el, &ln);
+        u32 bytes = 0;
+        for (u32 j = 0; j < ln; j++) bytes += (u32)emit_lane_bytes(els[j]);
+        u32 total = ln * t->u.array.n;
+        if (total > 128 || bytes * t->u.array.n > 512) {
+            diag_err(SPAN_NONE, "array '%s' exceeds the inline cap "
+                     "(N x element width <= 512 bytes and lanes "
+                     "<= 128); a heap buffer (make, slices) is the "
+                     "large path", ty_fmt(t));
+            em->bad = true;
+        }
+        for (u32 i = 0; i < t->u.array.n; i++)
+            for (u32 j = 0; j < ln; j++) APUSH(ls, els[j]);
     } else if (t->kind == TY_APP && t->u.app.name.id) {
         ELayout *E = elayout_of(em, t, NULL);
         if (!E) { ValType a = VT_I32; APUSH(ls, a); }
@@ -273,6 +298,11 @@ int slots_of_ty(Em *em, Ty *t) {
     if (t && t->kind == TY_TUPLE) {
         // W.0.2.3b: the tag-less row — the concatenation of the
         // element lanes
+        payload_lanes(em, t, &n);
+        return (int)n;
+    }
+    if (t && t->kind == TY_ARRAY) {
+        // W.0.2.3c: the fixed-arity row
         payload_lanes(em, t, &n);
         return (int)n;
     }
@@ -892,3 +922,121 @@ void emit_tuple_eq(Em *em, Node *n, bool ne) {
     emit_tuple_span_eq(em, t, lb, rb, lanes);
     if (ne) e(em, OP_I32_EQZ, 0);
 }
+
+// ---- W.0.2.3c: the array emitters -----------------------------------------------------
+
+// an array literal (the list form; typed by context in the checker)
+void emit_array_lit(Em *em, Node *n) {
+    Ty *t = sem_of(n) ? sem_of(n)->ty : NULL;
+    if (!t || t->kind != TY_ARRAY) {
+        em->bad = true;
+        return;
+    }
+    u32 ns;
+    (void)payload_lanes(em, t, &ns);
+    u32 base = new_slots_for(em, t);
+    u32 off = 0;
+    for (usize i = 0; i < ALEN(n->u.elems); i++) {
+        Sem *es = sem_of(n->u.elems[i]);
+        Ty *et = es ? es->ty : NULL;
+        u32 ln = 1;
+        if (et) (void)payload_lanes(em, et, &ln);
+        emit_expr(em, n->u.elems[i]);
+        for (u32 k = ln; k > 0; k--) e(em, OP_LOCAL_SET, base + off + k - 1);
+        off += ln;
+    }
+    for (u32 k = 0; k < ns; k++) e(em, OP_LOCAL_GET, base + k);
+}
+
+// [v; N] — the fill evaluates ONCE, its lanes copied per position
+void emit_array_rep(Em *em, Node *n) {
+    Ty *t = sem_of(n) ? sem_of(n)->ty : NULL;
+    if (!t || t->kind != TY_ARRAY) {
+        em->bad = true;
+        return;
+    }
+    Sem *vs = sem_of(n->u.arep.val);
+    Ty *et = vs ? vs->ty : NULL;
+    u32 ln = 1;
+    if (et) (void)payload_lanes(em, et, &ln);
+    emit_expr(em, n->u.arep.val);
+    u32 v = new_slots_for(em, et ? et : ty_new(TY_I32));
+    emit_store_local(em, v, et ? et : ty_new(TY_I32));
+    u32 ns;
+    (void)payload_lanes(em, t, &ns);
+    u32 base = new_slots_for(em, t);
+    for (u32 i = 0; i < n->u.arep.n; i++)
+        for (u32 j = 0; j < ln; j++) {
+            e(em, OP_LOCAL_GET, v + j);
+            e(em, OP_LOCAL_SET, base + i * ln + j);
+        }
+    for (u32 k = 0; k < ns; k++) e(em, OP_LOCAL_GET, base + k);
+}
+
+// a[k] — the comptime index reads the element's lanes out of the
+// parked row (an ordinary expression read: managed elements retain,
+// the projection law)
+void emit_array_ix(Em *em, Node *n) {
+    Sem *rs = sem_of(n->u.index.recv);
+    Ty *at = rs ? rs->ty : NULL;
+    if (!at || at->kind != TY_ARRAY || n->u.index.idx->kind != ND_INT) {
+        em->bad = true;
+        return;
+    }
+    u32 k = (u32)n->u.index.idx->u.lit.ival;
+    Ty *et = at->u.array.elem;
+    u32 eln;
+    (void)payload_lanes(em, et, &eln);
+    // locals park by SLOT INDEX (base+i), never byte width — the
+    // row's positions sit at k * eln
+    u32 off = k * eln;
+    emit_expr(em, n->u.index.recv);
+    u32 ns;
+    (void)payload_lanes(em, at, &ns);
+    u32 base = new_slots_for(em, at);
+    for (u32 q = ns; q > 0; q--) e(em, OP_LOCAL_SET, base + q - 1);
+    if (ty_is_buf(et)) {
+        e(em, OP_LOCAL_GET, base + off);
+        e(em, OP_CALL, k_ids.sretain);
+        e(em, OP_LOCAL_GET, base + off + 1);
+    } else {
+        for (u32 q = 0; q < eln; q++) e(em, OP_LOCAL_GET, base + off + q);
+        if (ty_is_rc(em, et)) e(em, OP_CALL, k_ids.retain);
+    }
+}
+
+// a[k] = v — the local binding's own slots take the element's lanes
+// (a borrow row: no old-cell release, the enum-row law)
+void emit_array_ix_store(Em *em, Node *lhs, Node *rhs) {
+    Sem *rs = sem_of(lhs->u.index.recv);
+    Ty *at = rs ? rs->ty : NULL;
+    if (!at || at->kind != TY_ARRAY || lhs->u.index.idx->kind != ND_INT
+        || lhs->u.index.recv->kind != ND_PATH
+        || ALEN(lhs->u.index.recv->u.path.segs) != 1) {
+        diag_err(lhs->span, "emit: array element store on a non-local "
+                 "receiver");
+        em->bad = true;
+        return;
+    }
+    u32 k = (u32)lhs->u.index.idx->u.lit.ival;
+    Ty *et = at->u.array.elem;
+    u32 eln;
+    (void)payload_lanes(em, et, &eln);
+    u32 off = k * eln;   // slot index, never byte width
+    Local *loc = rs->loc;
+    if (!loc) {
+        diag_err(lhs->span, "emit: array element store without a local");
+        em->bad = true;
+        return;
+    }
+    u32 base = slot_of(em, loc);
+    emit_expr(em, rhs);
+    u32 v = new_slots_for(em, et);
+    emit_store_local(em, v, et);
+    for (u32 j = 0; j < eln; j++) {
+        e(em, OP_LOCAL_GET, v + j);
+        e(em, OP_LOCAL_SET, base + off + j);
+    }
+}
+
+

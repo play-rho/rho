@@ -325,6 +325,13 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       }
       return Ty.Tuple(out);
     },
+    Ty.Array(aels, n) => {
+      // W.0.2.3c: the element substitutes, the arity rides
+      if len(aels) > 0 {
+        return Ty.Array(make([]Ty, 1, ty_gsub(aels[0], names, tys)), n);
+      }
+      return t;
+    },
     Ty.Weak(els) => {
       if len(els) > 0 {
         return Ty.Weak(make([]Ty, 1, ty_gsub(els[0], names, tys)));

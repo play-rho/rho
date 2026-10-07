@@ -1,0 +1,150 @@
+// spec: type-system §23 (W.0.2.3c) — array types [T; N]: the
+// fixed-arity inline value aggregate (the enum-payload row law
+// applied to N identical elements — a tuple whose elements share
+// one type). This pin walks every shape: the LIST literal under
+// an array-typed consumer (the comma law, context-typed), the
+// REPEAT literal [v; N] (the fill evaluates once), comptime-index
+// reads and stores (the literal-only 0.2.x law — no runtime check
+// exists), the lane-row copy on assignment/passing/return, the
+// slotwise ==/hash defaults (congruent, float elements FEq), the
+// [e0, e1, …] {} rendering, the .as_slice() dynamic view, struct
+// fields (layout parks the row; the comparison engine flattens
+// it), enum payloads, generic instantiation (Vec[[i32; 4]]), and
+// the never-list inheritance ([]T elements disable == — an array
+// of slices never compares).
+// exit: 0
+// out: a=1 2 3 4
+// out: z=0 0 0
+// out: m=10 99
+// out: copy=1 4
+// out: eq=1
+// out: ne=1
+// out: hash=true false
+// out: show=[1, 2, 3, 4]
+// out: rep=[7, 7, 7]
+// out: width=[ [1, 2, 3]  ]
+// out: slice=3 len=4
+// out: sum=11
+// out: ret=5 6
+// out: gen=5 8
+// out: floats=2.5
+// out: strs=x y
+// out: seq=1
+// out: field=7 8 9 n=1
+// out: fseq=1
+// out: fsne=1
+// out: fhash=true false
+// out: enum=11 12
+// out: tuplemix=3 4
+// out: nested=1
+use std.collections.Vec;
+fn sum4(a: [i32; 4]) -> i32 {
+  return a[0] + a[1] + a[2] + a[3];
+}
+fn mk2() -> [i32; 2] {
+  return [5, 6];
+}
+fn main() -> i32 {
+  // the list literal under an array-typed consumer + reads
+  let a: [i32; 4] = [1, 2, 3, 4];
+  printf("a={} {} {} {}\n", a[0], a[1], a[2], a[3]);
+  // the repeat fill
+  let z = [0; 3];
+  printf("z={} {} {}\n", z[0], z[1], z[2]);
+  // comptime-index stores through a mut binding
+  let mut m: [i64; 2] = [10, 20];
+  m[1] = 99;
+  printf("m={} {}\n", m[0], m[1]);
+  // assignment copies the row (the enum-value law)
+  let b = a;
+  printf("copy={} {}\n", b[0], b[3]);
+  // slotwise == / congruent hash
+  if a == b {
+    printf("eq=1\n");
+  } else {
+    printf("eq=0\n");
+  }
+  let c: [i32; 4] = [1, 2, 3, 5];
+  if a != c {
+    printf("ne=1\n");
+  } else {
+    printf("ne=0\n");
+  }
+  printf("hash={} {}\n", a.hash() == b.hash(), a.hash() == c.hash());
+  // the {} rendering + the width directive around it
+  printf("show={}\n", a);
+  printf("rep={}\n", [7; 3]);
+  let wid: [i32; 3] = [1, 2, 3];
+  printf("width=[{:^12}]\n", wid);
+  // the dynamic view: as_slice() then the slice's computed index
+  let s = a.as_slice();
+  printf("slice={} len={}\n", s[2], len(s));
+  // args and returns copy the row
+  printf("sum={}\n", sum4([1, 2, 3, 5]));
+  let r = mk2();
+  printf("ret={} {}\n", r[0], r[1]);
+  // generic instantiation: Vec over an array element type
+  let mut xs = Vec[[i32; 4]] { buf: [], n: 0 };
+  xs.push([1, 2, 3, 4]);
+  xs.push([5, 6, 7, 8]);
+  let cell = xs.get(1).get_or([0; 4]);
+  printf("gen={} {}\n", cell[0], cell[3]);
+  // floats compare FEq, fold congruently
+  let f: [f64; 2] = [1.5, 2.5];
+  let g: [f64; 2] = [1.5, 2.5];
+  if f == g {
+    printf("floats={}\n", f[0] + f[1] - 1.5);
+  }
+  // string elements borrow lanes; == compares by content
+  let strs: [string; 2] = ["x", "y"];
+  printf("strs={} {}\n", strs[0], strs[1]);
+  let t2: [string; 2] = ["x", "y"];
+  if strs == t2 {
+    printf("seq=1\n");
+  } else {
+    printf("seq=0\n");
+  }
+  // a struct field: the layout parks the row, the engine flattens
+  let p = Pair { a: [7, 8, 9], n: 1 };
+  printf("field={} {} {} n={}\n", p.a[0], p.a[1], p.a[2], p.n);
+  let q = Pair { a: [7, 8, 9], n: 1 };
+  if p == q {
+    printf("fseq=1\n");
+  } else {
+    printf("fseq=0\n");
+  }
+  let w = Pair { a: [7, 8, 99], n: 1 };
+  if p != w {
+    printf("fsne=1\n");
+  } else {
+    printf("fsne=0\n");
+  }
+  printf("fhash={} {}\n", p.hash() == q.hash(), p.hash() == w.hash());
+  // an enum payload row
+  let e = E.Bag([11, 12]);
+  match e {
+    E.Bag(bg) => {
+      printf("enum={} {}\n", bg[0], bg[1]);
+    },
+    E.Unit => {
+      printf("enum=unit\n");
+    },
+  }
+  // arrays nest inside tuples and arrays
+  let tu: [(i32, i64); 2] = [(1, 2), (3, 4)];
+  printf("tuplemix={} {}\n", tu[1].0, tu[1].1);
+  let nn: [[i32; 2]; 2] = [[1; 2]; 2];
+  printf("nested={}\n", nn[1][1]);
+  return 0;
+}
+struct Pair {
+  a: [i32; 3],
+  n: i64,
+}
+enum E {
+  Bag([i64; 2]),
+  Unit,
+}
+struct Pair2 {
+  unused: i32,
+}

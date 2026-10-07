@@ -464,6 +464,11 @@ static void dump_node(Out *o, Node *n, int d) {
         o_fmt(o, "tuple-ix %u\n", n->u.tup_ix.idx);
         dump_node(o, n->u.tup_ix.recv, d + 1);
         break;
+    case ND_ARRAY_REP:
+        // W.0.2.3c: the repeat fill — the value, then the arity
+        o_fmt(o, "array-rep %u\n", n->u.arep.n);
+        dump_node(o, n->u.arep.val, d + 1);
+        break;
     case ND_WEAK_FROM:
         o_str(o, "weak.from\n");
         dump_node(o, n->u.expr1, d + 1);

@@ -34,6 +34,9 @@ pub enum Ty {
   // W.0.2.3b: the tag-less row — the enum payload row without the
   // tag; >=1 element ((T,) is the 1-tuple, () never parses)
   Tuple([]Ty),
+  // W.0.2.3c: the fixed-arity row — the element type repeated N
+  // times (N a comptime literal, >=1, under the inline cap)
+  Array([]Ty, u32),
 }
 pub fn render(t: Ty) -> string {
   match t {
@@ -161,6 +164,13 @@ pub fn render(t: Ty) -> string {
       }
       return out + ")";
     },
+    Ty.Array(els, n) => {
+      // W.0.2.3c: '[T; N]' (boot's ty_fmt law)
+      if len(els) > 0 {
+        return "[" + render(els[0]) + "; " + format("{}", n) + "]";
+      }
+      return "[<err>; " + format("{}", n) + "]";
+    },
   }
 }
 // Weak rides H1.6 (weak views over struct references need the
@@ -268,6 +278,22 @@ pub fn same(a: Ty, b: Ty) -> bool {
               return false;
             }
             i = i + 1;
+          }
+          return true;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Ty.Array(x, xn) => {
+      match b {
+        Ty.Array(y, yn) => {
+          if xn != yn {
+            return false;
+          }
+          if len(x) > 0 && len(y) > 0 {
+            return same(x[0], y[0]);
           }
           return true;
         },

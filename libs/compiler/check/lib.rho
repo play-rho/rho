@@ -230,6 +230,25 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
         ty_validate(mut ck, els[0]);
       }
     },
+    Ty.Array(aels, n) => {
+      // W.0.2.3c: weak and fn elements refuse (the enum-payload
+      // law); the early lane cap catches huge arities
+      if len(aels) > 0 {
+        match aels[0] {
+          Ty.Weak(_) => {
+            bail(mut ck, "array '" + render(t) + "': weak and fn elements ride the weak-views wave");
+          },
+          Ty.Fn(_, _) => {
+            bail(mut ck, "array '" + render(t) + "': weak and fn elements ride the weak-views wave");
+          },
+          _ => {},
+        }
+        if n > 128 {
+          bail(mut ck, "array '" + render(t) + "' exceeds the inline cap (N x element width <= 512 bytes and lanes <= 128); a heap buffer (make, slices) is the large path");
+        }
+        ty_validate(mut ck, aels[0]);
+      }
+    },
     Ty.Weak(els) => {
       if len(els) > 0 {
         ty_validate(mut ck, els[0]);
@@ -483,6 +502,15 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             ei = ei + 1;
           }
         },
+        Ty.Array(aels, _) => {
+          // W.0.2.3c: the positional twin
+          if len(aels) > 0 {
+            if slot_disables_default(ck, aels[0]) {
+              bail(mut ck, "array '" + render(l) + "' has a never-comparable element ('" + render(aels[0]) + "')");
+              return Ty.Err;
+            }
+          }
+        },
         _ => {},
       }
       return Ty.Bool;
@@ -685,6 +713,24 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       Ty.Str => {
         return Ty.U8;
       },
+      Ty.Array(aels, an) => {
+        // W.0.2.3c: indexing is comptime in 0.2.x — an integer
+        // LITERAL in bounds (OOB refuses at compile time naming
+        // the bound); a computed index takes .as_slice()
+        let ixn = e.idx.get();
+        if ixn.kind != NodeKind.Int {
+          bail(mut ck, "array indexing is comptime in 0.2.x: the index must be an integer literal (take .as_slice() for a computed index)");
+          return Ty.Err;
+        }
+        if ixn.ival >= an as u64 {
+          bail(mut ck, "array index " + format("{}", ixn.ival) + " is out of range for '" + render(rt) + "' (arity " + format("{}", an as i64) + ")");
+          return Ty.Err;
+        }
+        if len(aels) > 0 {
+          return aels[0];
+        }
+        return Ty.Err;
+      },
       _ => {
         if !ty_is_err(rt) {
           bail(mut ck, "only slices and strings index, got '" + render(rt) + "'");
@@ -793,7 +839,62 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       },
     }
   }
+  if k == NodeKind.ArrayRep {
+    // W.0.2.3c: [v; N] — the fill types the element (or rides the
+    // consumer's element); evaluated ONCE per position at emit
+    let mut el: Option[Ty] = Option.None;
+    match want {
+      Option.Some(w) => {
+        match w {
+          Ty.Array(aels, _) => {
+            if len(aels) > 0 {
+              el = Option.Some(aels[0]);
+            }
+          },
+          _ => {},
+        }
+      },
+      Option.None => {},
+    }
+    let vt = expr_ty(mut ck, e.expr1.get(), el);
+    if ty_is_err(vt) {
+      return Ty.Err;
+    }
+    match el {
+      Option.Some(wantel) => {
+        unify_assign(mut ck, wantel, vt, "the array fill");
+      },
+      Option.None => {},
+    }
+    return Ty.Array(make([]Ty, 1, vt), e.ival as u32);
+  }
   if k == NodeKind.SliceLit {
+    // W.0.2.3c: under an array-typed consumer the same comma list
+    // is an ARRAY literal — elements type against the array's
+    // element, the arity must match exactly
+    match want {
+      Option.Some(w) => {
+        match w {
+          Ty.Array(aels, an) => {
+            if e.pats.len() as u32 != an {
+              bail(mut ck, "array consumer '" + render(w) + "' has arity " + format("{}", an as i64) + " but the literal has " + format("{}", e.pats.len() as i64) + " element(s)");
+              return Ty.Err;
+            }
+            if len(aels) > 0 {
+              let mut ai = 0;
+              while ai < e.pats.len() {
+                let at = expr_ty(mut ck, e.pats.get(ai).get(), Option.Some(aels[0]));
+                unify_assign(mut ck, aels[0], at, "the array element");
+                ai = ai + 1;
+              }
+            }
+            return w;
+          },
+          _ => {},
+        }
+      },
+      Option.None => {},
+    }
     // a slice literal: the elements (fvals) unify pairwise; a
     // consumer slice types them. A TVAR element (a []T param
     // meeting the literal at a call site — defect 98) takes the
@@ -2723,6 +2824,19 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       },
       Ty.Str => {
         return Ty.Usize;
+      },
+      _ => {},
+    }
+  }
+  // a.as_slice(): the array's dynamic view — a heap slice COPY
+  // (W.0.2.3c; the slice literal's +1 ownership law)
+  if e.name == "as_slice" {
+    match rt {
+      Ty.Array(aels, _) => {
+        if len(aels) > 0 {
+          return Ty.Slice(make([]Ty, 1, aels[0]));
+        }
+        return Ty.Err;
       },
       _ => {},
     }

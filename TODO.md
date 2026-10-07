@@ -2489,10 +2489,40 @@ first). The additive law (plan §0) governs everything.
       emits no k.walk), a comptime row, the refusal rows, and
       `portmap` registration. **BOTH canaries re-pin in the landing
       commit** (emission changes).
-- [ ] **W.0.2.3c** ARRAY TYPES `[N]T` — a language gap found by
+- [x] **W.0.2.3c** ARRAY TYPES `[N]T` — a language gap found by
       the 2026-10-07 review, **NOT a register item** (no version ever
       carried it) and, on the evidence, the most load-bearing
-      aggregate feature still missing. The spec has **zero** array
+      aggregate feature still missing. [landed 2026-10-08 (session
+      19), docs-first then both compilers in one commit: the type
+      `[T; N]` (N a comptime integer literal, u32, >=1; named
+      lengths and `[T; 0]` refuse by name), the list literal typed
+      by context, the repeat `[v; N]` (fill evaluates once),
+      COMPTIME indexing (literal k; OOB is a compile error naming
+      the bound; computed k refuses pointing at .as_slice(), the
+      builtin heap-copy view), the 512-byte/128-lane inline cap
+      (refusal names both + the heap path), the §22 operator
+      defaults applied positionwise (slotwise == never rescued,
+      congruent FNV hash with floats in their own kind, the
+      '[e0, e1, …]' {} rendering, no Ord, never-list inheritance),
+      the enum-value borrow law on copies, and every aggregate
+      seat a tuple sits in (struct fields with engine flattening,
+      enum payloads, generics Vec[[i32; 4]], slice cells, tuple
+      elements; element STORES target local bindings only — the
+      copy-vanish law). Boot rides the row engine (payload_lanes
+      N-repeats + the array emitters in emit_enum/emit_eq/
+      emit_str); self mirrors across ty/parse/check/ir/fmt/dumps
+      (NodeKind.ArrayRep; row_lanes_of repeats element lanes in
+      their OWN kinds — the i64-lane fallback was the hash-parity
+      catch; lay's elem_lane_row/payload_slots/payload_lane;
+      lower's lit/rep/ix/ix-store/eq/hash/show/as_slice + field
+      and ctor seats + the cmp flatten through the synthetic
+      1-tuple wrap). Pins: tests/lang/array_test (25 out-rows) +
+      7 diag rows, both runners byte-identical; astparity 159/159,
+      typarity 117/117, suites 239/239, self battery 220/220;
+      NEITHER canary moved (no existing construct's emission
+      changed — the re-pin law's condition did not fire). Element
+      access is `a[k]` comptime + `.as_slice()` dynamic; dynamic
+      lane-index ladders and named lengths ride later waves.] The spec has **zero** array
       types: no `[N]T`, and `make(T, n, fill)` is the only
       fixed-size allocation **and it lives on the heap** — so there is
       no way to put a buffer in a frame slot by type, and every

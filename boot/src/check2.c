@@ -62,6 +62,11 @@ Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs) {
         }
         return changed ? ty_tuple(es) : t;
     }
+    case TY_ARRAY: {
+        Ty *e2 = ck_subst_ty(c, t->u.array.elem, subs);
+        if (e2 != t->u.array.elem) return ty_array(e2, t->u.array.n);
+        return t;
+    }
     default:
         return t;
     }

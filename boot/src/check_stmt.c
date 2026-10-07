@@ -24,6 +24,11 @@ static Local *push_local(Ck *c, Sym name, Ty *ty, bool is_mut, Node *let) {
 
 bool ck_zero_safe(Ck *c, Ty *t) {
     if (!t) return false;
+    if (t->kind == TY_ARRAY) {
+        // W.0.2.3c: an array is zero-safe exactly when its element
+        // is (N zeroed positions)
+        return ck_zero_safe(c, t->u.array.elem);
+    }
     switch (t->kind) {
     case TY_BOOL: case TY_F32: case TY_F64:
     case TY_I8: case TY_I16: case TY_I32: case TY_I64:
@@ -685,6 +690,20 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             return sem_set(e, ty_app(intern("Option"), args))->ty;
         }
         // a non-weak receiver falls through to method resolution
+    }
+    // a.as_slice(): the array's dynamic view — a heap slice COPY
+    // (the slice literal's +1 ownership law; W.0.2.3c)
+    if (e->kind == ND_METHOD && sym_eq(e->u.method.name, intern("as_slice"))
+        && ALEN(e->u.method.args) == 0) {
+        Ty *rt3 = ck_expr(c, e->u.method.recv, NULL);
+        if (ty_is_err(rt3)) return sem_set(e, ty_err())->ty;
+        if (rt3->kind == TY_ARRAY) {
+            s->builtin_as_slice = true;
+            Ty *sl = ty_slice(rt3->u.array.elem);
+            ck_record_slice_elem(c, rt3->u.array.elem);
+            return sem_set(e, sl)->ty;
+        }
+        // a non-array receiver falls through to method resolution
     }
     // the default hash: x.hash() with no arguments routes natively
     // when no user impl Hash is visible for the receiver's type (an
@@ -3212,6 +3231,20 @@ static void ck_stmt(Ck *c, Node *s) {
         ck_assign_mut_law(c, s);
         // lvalue type
         Node *lhs = s->u.assign.lhs;
+        // W.0.2.3c: an array element store targets the binding's
+        // own slots — the receiver must be a local path (a row
+        // read through a field or element would store into the
+        // copy and vanish)
+        if (lhs->kind == ND_INDEX) {
+            Sem *as0 = sem_of(lhs->u.index.recv);
+            if (as0 && as0->ty && as0->ty->kind == TY_ARRAY
+                && !(lhs->u.index.recv->kind == ND_PATH
+                     && ALEN(lhs->u.index.recv->u.path.segs) == 1)) {
+                diag_err(lhs->span, "an array element store targets a "
+                         "local binding in 0.2.x (the receiver here is "
+                         "not one; load it into a local first)");
+            }
+        }
         Ty *lt = ck_expr(c, lhs, NULL);
         Ty *rt = ck_expr(c, s->u.assign.rhs, lt);
         if (!ty_eq(lt, rt) && !ty_is_err(lt) && !ty_is_err(rt)) {
@@ -3966,6 +3999,28 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at) {
 // comptime-dead branches).
 void check_annotation_pub(Ck *c, Node *at, Ty *t) {
     if (!t) return;
+    if (t->kind == TY_ARRAY) {
+        // W.0.2.3c: the early lane cap + the element refusals at
+        // the BODY annotation site too (the decl walker has its
+        // own copy — this one serves let/param annotations)
+        Ty *el = t->u.array.elem;
+        if (el && (el->kind == TY_WEAK || el->kind == TY_FN)) {
+            diag_err(at->span, "array '%s': weak and fn elements "
+                     "ride the weak-views wave", ty_fmt(t));
+            c->ok = false;
+            return;
+        }
+        if (t->u.array.n > 128) {
+            diag_err(at->span, "array '%s' exceeds the inline cap "
+                     "(N x element width <= 512 bytes and lanes "
+                     "<= 128); a heap buffer (make, slices) is the "
+                     "large path", ty_fmt(t));
+            c->ok = false;
+            return;
+        }
+        check_annotation_pub(c, at, el);
+        return;
+    }
     if (t->kind == TY_APP) {
         // generic-context tvars pass through untouched at body level
         if (c->cur && c->cur->fn && ALEN(c->cur->fn->u.fn.gparams)) {

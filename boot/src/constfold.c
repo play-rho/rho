@@ -459,6 +459,17 @@ void ck_fold_all(Ck *c) {
                 c->ok = false;
                 continue;
             }
+            if (n->u.konst.init
+                && n->u.konst.init->kind == ND_ARRAY_REP) {
+                // W.0.2.3c: the array twin of the tuple refusal (the
+                // repeat form is unambiguously an array; a comma
+                // list has no type here and keeps the generic text)
+                diag_err(n->span, "the initializer of '%s' is an array "
+                         "literal — an array literal is not a comptime "
+                         "value", sym_str(n->u.konst.name));
+                c->ok = false;
+                continue;
+            }
             diag_err(n->span, "the initializer of '%s' is not comptime "
                      "(a cycle or a non-constant form)",
                      sym_str(n->u.konst.name));

@@ -914,6 +914,17 @@ fn dump_node(n: Node, d: i32) -> string {
     }
     return out;
   }
+  if k == NodeKind.ArrayRep {
+    // W.0.2.3c: the repeat fill — the value, then the arity
+    out = out + "array-rep " + format("{}", n.ival) + "\n";
+    match n.expr1 {
+      Option.Some(v0) => {
+        out = out + dump_node(v0, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
   if k == NodeKind.Tuple {
     out = out + "tuple-lit\n";
     let mut i = 0;

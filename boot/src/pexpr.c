@@ -461,26 +461,70 @@ static Node *parse_primary(P *p) {
         return e;
     }
     case T_LBRACK: {
-        Node *n = p_new(p, ND_SLICE_LIT);
+        // W.0.2.3c: '[' opens two bracket expressions — the comma
+        // list (slice or array literal, typed by context) and the
+        // repeat '[v; N]' (the semicolon shape, never a slice)
         p->pos++;
-        if (!p_at(p, T_RBRACK)) {
-            for (;;) {
-                bool save = p->no_struct_lit;
-                p->no_struct_lit = false;
-                Node *e = parse_expr(p);
-                p->no_struct_lit = save;
-                if (!e) return n;
-                APUSH(n->u.elems, e);
-                if (!p_eat(p, T_COMMA)) break;
+        if (p_at(p, T_RBRACK)) {   // the empty slice, consumer-typed
+            Node *n = p_new(p, ND_SLICE_LIT);
+            p->pos++;
+            p_stamp_end(p, n);
+            return n;
+        }
+        {
+            bool save = p->no_struct_lit;
+            p->no_struct_lit = false;
+            Node *first = parse_expr(p);
+            p->no_struct_lit = save;
+            if (!first) {
+                Node *n2 = p_new(p, ND_SLICE_LIT);
+                return n2;   // the error is already reported
+            }
+            if (p_at(p, T_SEMI)) {
+                p->pos++;
+                Node *n = p_new(p, ND_ARRAY_REP);
+                n->u.arep.val = first;
+                if (!p_at(p, T_INT)) {
+                    p_err(p, "array length is a comptime integer "
+                         "literal in 0.2.x");
+                    return NULL;
+                }
+                u64 rn = (p->toks + p->pos)->ival;
+                if (rn == 0) {
+                    p_err(p, "array length is at least 1 (there is "
+                         "no empty array)");
+                    p->pos++;
+                    return NULL;
+                }
+                if (rn > 0xffffffffu) {
+                    p_err(p, "array length overflows u32");
+                    p->pos++;
+                    return NULL;
+                }
+                n->u.arep.n = (u32)rn;
+                p->pos++;
+                p_expect(p, T_RBRACK, "']' in array repeat literal");
+                p_stamp_end(p, n);
+                return n;
+            }
+            Node *n = p_new(p, ND_SLICE_LIT);
+            APUSH(n->u.elems, first);
+            while (p_eat(p, T_COMMA)) {
                 if (p_at(p, T_RBRACK)) {
                     p_err(p, "trailing comma in slice literal");
                     break;
                 }
+                bool save2 = p->no_struct_lit;
+                p->no_struct_lit = false;
+                Node *e = parse_expr(p);
+                p->no_struct_lit = save2;
+                if (!e) return n;
+                APUSH(n->u.elems, e);
             }
+            p_expect(p, T_RBRACK, "']' in slice literal");
+            p_stamp_end(p, n);
+            return n;
         }
-        p_expect(p, T_RBRACK, "']' in slice literal");
-        p_stamp_end(p, n);
-        return n;
     }
     case T_LBRACE:
         return parse_block(p);

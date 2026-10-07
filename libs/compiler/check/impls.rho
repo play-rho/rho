@@ -52,6 +52,14 @@ pub struct ImplSym {
 }
 pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
   match t {
+    Ty.Array(aels, _) => {
+      // W.0.2.3c: the positional twin — an array of a disabling
+      // element disables, never rescued
+      if len(aels) > 0 {
+        return slot_disables_default(ck, aels[0]);
+      }
+      return false;
+    },
     Ty.Tuple(els) => {
       // W.0.2.3b: a tuple slot disables exactly when an element
       // does — inherited, never rescued
@@ -156,6 +164,19 @@ pub fn lookup_type_admission(ck: Ck, name: string) -> Option[TypeSym] {
 }
 pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
   match t {
+    Ty.Array(aels, _) => {
+      // W.0.2.3c: slotwise in element order (no impl can target
+      // an array)
+      if len(aels) > 0 {
+        match default_eq_ok(ck, aels[0], word) {
+          Result.Ok(_) => {},
+          Result.Err(_) => {
+            return Result.Err("array '" + render(t) + "' has a never-comparable element ('" + render(aels[0]) + "')");
+          },
+        }
+      }
+      return Result.Ok(true);
+    },
     Ty.Tuple(els) => {
       // W.0.2.3b: slotwise default, elementwise — a disabling
       // element disables the whole tuple and no impl can rescue
@@ -264,6 +285,13 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
 }
 pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
   match t {
+    Ty.Array(aels, _) => {
+      // W.0.2.3c: the congruent default, positionally
+      if len(aels) > 0 {
+        return ty_hashable(ck, aels[0], word);
+      }
+      return Result.Ok(true);
+    },
     Ty.Tuple(els) => {
       // W.0.2.3b: hashable exactly when comparable (elementwise)
       let mut i: usize = 0;
@@ -547,6 +575,13 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
     return true;
   }
   match t {
+    Ty.Array(aels, _) => {
+      // W.0.2.3c: the slice-literal rendering law, positionally
+      if len(aels) > 0 {
+        return ty_printable(mut ck, aels[0]);
+      }
+      return true;
+    },
     Ty.Tuple(els) => {
       // W.0.2.3b: the builtin rendering — printable exactly when
       // every element is

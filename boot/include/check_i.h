@@ -33,6 +33,7 @@ typedef struct Sem {
     bool builtin_len;   // the len() builtin (a buffer operand)
     bool builtin_hash;  // the default hash (Hash native satisfaction)
     bool builtin_weak_get;   // w.get() — the masked-death probe
+    bool builtin_as_slice;   // a.as_slice() — the array's dynamic view
     bool fn_value_call; // callee is a fn-typed value (table dispatch)
     struct Local *loc;  // the local (locals + captures)
 } Sem;

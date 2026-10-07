@@ -214,6 +214,12 @@ bool emit_enum_as_tag(Em *em, Node *n);             // enum as i32 (tag)
 void emit_tuple_lit(Em *em, Node *n);               // W.0.2.3b: (a, b)
 void emit_tuple_ix(Em *em, Node *n);                // W.0.2.3b: t.0
 void emit_tuple_eq(Em *em, Node *n, bool ne);       // W.0.2.3b: == elementwise
+void emit_array_eq(Em *em, Node *n, bool ne);       // W.0.2.3c: == positionwise
+void emit_array_lit(Em *em, Node *n);               // W.0.2.3c: the list literal
+void emit_array_rep(Em *em, Node *n);               // W.0.2.3c: [v; N]
+void emit_array_ix(Em *em, Node *n);                // W.0.2.3c: a[k] read
+void emit_array_ix_store(Em *em, Node *lhs, Node *rhs);  // W.0.2.3c
+void emit_as_slice(Em *em, Node *n);                // W.0.2.3c: the dynamic view
 void emit_tuple_span_eq(Em *em, Ty *t, u32 a0, u32 b0,
                         ValType *lanes);             // parked-row tuple ==
 

@@ -1,0 +1,8 @@
+// spec: type-system §23 law 1 — N is a comptime integer literal;
+// a named length refuses by name in 0.2.x
+// expect: array length is a comptime integer literal
+const N: i32 = 4;
+fn main() -> i32 {
+  let a: [i32; N] = [0; 4];
+  return a[0];
+}

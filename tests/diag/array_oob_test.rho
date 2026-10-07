@@ -1,0 +1,7 @@
+// spec: type-system §23 law 7 — a comptime index out of bounds is
+// a COMPILE error naming the bound (there is no runtime check)
+// expect: array index 5 is out of range for '[i32; 2]' (arity 2)
+fn main() -> i32 {
+  let a: [i32; 2] = [1, 2];
+  return a[5];
+}

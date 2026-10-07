@@ -63,6 +63,11 @@ static void collect_leaf_tys(Ty *t, Ty ***out) {
             collect_leaf_tys(t->u.tuple.elems[i], out);
         return;
     }
+    if (t->kind == TY_ARRAY) {
+        // W.0.2.3c: struct refs inside array-typed fields join too
+        collect_leaf_tys(t->u.array.elem, out);
+        return;
+    }
     APUSH(*out, t);
 }
 
@@ -85,6 +90,18 @@ static void cmp_slots_push_ty(Em *em, CSlot **slots, Ty *ft, u32 off) {
     s.off = off;
     s.ty = ft;
     if (ft->kind == TY_WEAK) return;
+    if (ft->kind == TY_ARRAY) {
+        // W.0.2.3c: N copies of the element's slots at their
+        // strided offsets
+        u32 eln;
+        ValType *els = lanes_of_ty(em, ft->u.array.elem, &eln);
+        u32 span = 0;
+        for (u32 q = 0; q < eln; q++) span += (u32)emit_lane_bytes(els[q]);
+        for (u32 i = 0; i < ft->u.array.n; i++)
+            cmp_slots_push_ty(em, slots, ft->u.array.elem,
+                              off + i * span);
+        return;
+    }
     if (ft->kind == TY_TUPLE) {
         u32 bo = 0;
         for (usize k = 0; k < ALEN(ft->u.tuple.elems); k++) {
@@ -138,9 +155,9 @@ static CSlot *cmp_slots_of(Em *em, Node *decl, Ty *inst) {
         s.off = L->offs[i];
         s.ty = ft;
         if (ft->kind == TY_WEAK) continue;   // invisible to == and hash
-        if (ft->kind == TY_TUPLE) {
-            // defect 105: a tuple field flattens into its elements'
-            // slots at their packed lane offsets
+        if (ft->kind == TY_TUPLE || ft->kind == TY_ARRAY) {
+            // defect 105 + W.0.2.3c: a tuple or array field flattens
+            // into its elements' slots at their packed lane offsets
             cmp_slots_push_ty(em, &slots, ft, L->offs[i]);
             continue;
         }
@@ -405,6 +422,18 @@ static void emit_mem_field_fail(Em *em, Ty *st, u32 ab, u32 bb, u32 off,
         }
         return;
     }
+    if (st->kind == TY_ARRAY) {
+        // W.0.2.3c: the positions fail through the element walker
+        // at their strided offsets
+        u32 eln;
+        ValType *els = lanes_of_ty(em, st->u.array.elem, &eln);
+        u32 span = 0;
+        for (u32 q = 0; q < eln; q++) span += (u32)emit_lane_bytes(els[q]);
+        for (u32 i = 0; i < st->u.array.n; i++)
+            emit_mem_field_fail(em, st->u.array.elem, ab, bb,
+                                off + i * span, off + i * span + 4);
+        return;
+    }
     if (ty_is_rc(em, st)) {
         u32 step = eq_step_id(em, struct_decl_of(em, st), st);
         if (!step) {
@@ -529,6 +558,18 @@ static void emit_mem_field_fold(Em *em, Ty *st, u32 base, u32 off,
                 for (u32 q = 0; q < eln; q++)
                     bo += (u32)emit_lane_bytes(els[q]);
         }
+        return;
+    }
+    if (st->kind == TY_ARRAY) {
+        // W.0.2.3c: the positions fold through the element walker
+        u32 eln;
+        ValType *els = lanes_of_ty(em, st->u.array.elem, &eln);
+        u32 span = 0;
+        for (u32 q = 0; q < eln; q++) span += (u32)emit_lane_bytes(els[q]);
+        for (u32 i = 0; i < st->u.array.n; i++)
+            emit_mem_field_fold(em, st->u.array.elem, base,
+                                off + i * span, off + i * span + 4,
+                                t_frame, t_acc);
         return;
     }
     if (ty_is_rc(em, st)) {
@@ -720,6 +761,29 @@ static void emit_field_eq_v(Em *em, Ty *st, CmpSide a, CmpSide b,
         else e(em, OP_I32_CONST, 1);
         return;
     }
+    if (st->kind == TY_ARRAY) {
+        // W.0.2.3c: positionwise, the element's own span walker at
+        // every position (the tuple chain over one element type)
+        CmpSide aa = side_at(a, lanes, j0), ab = side_at(b, lanes, j0);
+        u32 t2 = new_slot(em, ty_new(TY_BOOL));
+        bool any2 = false;
+        u32 aln;
+        ValType *aels = lanes_of_ty(em, st->u.array.elem, &aln);
+        for (u32 i = 0; i < st->u.array.n; i++) {
+            emit_field_eq_v(em, st->u.array.elem, aa, ab, aels, 0);
+            if (!any2) {
+                e(em, OP_LOCAL_SET, t2);
+                any2 = true;
+            } else {
+                e(em, OP_LOCAL_GET, t2);
+                e(em, OP_I32_AND, 0);
+                e(em, OP_LOCAL_SET, t2);
+            }
+        }
+        if (any2) e(em, OP_LOCAL_GET, t2);
+        else e(em, OP_I32_CONST, 1);   // unreachable: n >= 1
+        return;
+    }
     ValType want = lane_of(st);
     cmp_lane_get(em, a, lanes, j0);
     emit_lane_conv(em, lanes[j0], want);
@@ -800,6 +864,8 @@ static bool decl_is_scalar_only(Em *em, Node *decl) {
         if (ft->kind == TY_TUPLE)
             return false;   // defect 105: tuple fields flatten in the
                             // engine's step slots, not the inline loop
+        if (ft->kind == TY_ARRAY)
+            return false;   // W.0.2.3c: the positional twin
     }
     return true;
 }
@@ -899,6 +965,45 @@ void emit_tuple_span_eq(Em *em, Ty *t, u32 a0, u32 b0,
     }
     if (any) e(em, OP_LOCAL_GET, tmp);
     else e(em, OP_I32_CONST, 1);
+}
+
+// W.0.2.3c: a == b on arrays — elementwise through the row lanes,
+// the element's own span walker at each position (§23's law: the
+// same values hash folds)
+void emit_array_eq(Em *em, Node *n, bool ne) {
+    Ty *t = sem_of(n->u.binary.l)
+            ? sem_of(n->u.binary.l)->ty : NULL;
+    if (!t || t->kind != TY_ARRAY) {
+        em->bad = true;
+        return;
+    }
+    u32 ns;
+    (void)lanes_of_ty(em, t, &ns);
+    emit_expr(em, n->u.binary.l);
+    u32 lb = new_slots_for(em, t);
+    for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, lb + k - 1);
+    emit_expr(em, n->u.binary.r);
+    u32 rb = new_slots_for(em, t);
+    for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, rb + k - 1);
+    u32 tmp = new_slot(em, ty_new(TY_BOOL));
+    bool any = false;
+    u32 ln;
+    ValType *els = lanes_of_ty(em, t->u.array.elem, &ln);
+    for (u32 i = 0; i < t->u.array.n; i++) {
+        CmpSide a = { false, lb + i * ln, 0 }, b = { false, rb + i * ln, 0 };
+        emit_field_eq_v(em, t->u.array.elem, a, b, els, 0);
+        if (!any) {
+            e(em, OP_LOCAL_SET, tmp);
+            any = true;
+        } else {
+            e(em, OP_LOCAL_GET, tmp);
+            e(em, OP_I32_AND, 0);
+            e(em, OP_LOCAL_SET, tmp);
+        }
+    }
+    if (any) e(em, OP_LOCAL_GET, tmp);
+    else e(em, OP_I32_CONST, 1);   // unreachable: n >= 1
+    if (ne) e(em, OP_I32_EQZ, 0);
 }
 
 // a == b on struct references: both operands are +1 expressions;
@@ -1211,6 +1316,16 @@ static void emit_span_field_hash(Em *em, Ty *st, u32 a0,
         }
         return;
     }
+    if (st->kind == TY_ARRAY) {
+        // W.0.2.3c: fold the positions in order (§23's law: the
+        // same values == compares)
+        u32 aln;
+        (void)lanes_of_ty(em, st->u.array.elem, &aln);
+        for (u32 i = 0; i < st->u.array.n; i++)
+            emit_span_field_hash(em, st->u.array.elem, a0, lanes,
+                                 j0 + i * aln, acc);
+        return;
+    }
     // scalar: fold by the field's own width
     e(em, OP_LOCAL_GET, acc);
     e(em, OP_LOCAL_GET, a0 + j0);
@@ -1287,6 +1402,25 @@ void emit_builtin_hash(Em *em, Node *n) {
         emit_expr(em, recv);
         e(em, OP_CALL, k_ids.fnv_str);
         return;
+    case TY_ARRAY: {
+        // W.0.2.3c: park the row, fold the positions (§23)
+        u32 ns;
+        ValType *ls = lanes_of_ty(em, t, &ns);
+        if (!ls) {
+            em->bad = true;
+            return;
+        }
+        emit_expr(em, recv);
+        u32 b = new_slots_for(em, t);
+        for (u32 k2 = ns; k2 > 0; k2--)
+            e(em, OP_LOCAL_SET, b + k2 - 1);
+        u32 acc = new_slot(em, ty_new(TY_I64));
+        e(em, OP_I64_CONST, K_FNV_OFFSET);
+        e(em, OP_LOCAL_SET, acc);
+        emit_span_field_hash(em, t, b, ls, 0, acc);
+        e(em, OP_LOCAL_GET, acc);
+        return;
+    }
     case TY_APP: {
         if (ty_is_rc(em, t)) {
             Node *d = struct_decl_of(em, t);

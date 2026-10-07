@@ -107,6 +107,10 @@ static u32 elem_width(Em *em, Ty *t) {
             w += (u32)emit_lane_bytes(ls[k]);
         return w;
     }
+    if (t->kind == TY_ARRAY) {
+        // W.0.2.3c: N cells of the element's width
+        return t->u.array.n * elem_width(em, t->u.array.elem);
+    }
     return elem_size(t);
 }
 
@@ -223,6 +227,12 @@ static WOp elem_store(Ty *el) {
 void emit_index(Em *em, Node *n) {
     Sem *ss = sem_of(n->u.index.recv);
     Ty *st = ss ? ss->ty : NULL;
+    if (st && st->kind == TY_ARRAY) {
+        // W.0.2.3c: the comptime index — a lane read off the parked
+        // row (no pair, no bounds check; the checker proved k)
+        emit_array_ix(em, n);
+        return;
+    }
     u32 b = park_pair(em, n->u.index.recv);
     u32 i = emit_idx_slot(em, n->u.index.idx, b + 1, !n->no_bcheck);
     Ty *el = st->kind == TY_STRING ? NULL : st->u.elem;
@@ -249,7 +259,7 @@ void emit_index(Em *em, Node *n) {
         e(em, OP_I32_ADD, 0);
         e(em, OP_I32_LOAD, 0);
     } else if ((el->kind == TY_APP && enum_decl_of(em, el))
-               || el->kind == TY_TUPLE) {
+               || el->kind == TY_TUPLE || el->kind == TY_ARRAY) {
         // an enum or tuple element (W.0.2.3b): the row loads with
         // the lanes converted. The row's memory order IS the
         // value's lane order (tag first, payload lanes after — the
@@ -666,6 +676,83 @@ void emit_slice_lit(Em *em, Node *n) {
     e(em, OP_I32_CONST, cnt);
 }
 
+// a.as_slice() — the array's dynamic view (W.0.2.3c): a heap
+// slice COPY of the parked row. The row is a borrow, so EVERY
+// managed cell retains (unlike make-with-fill, whose cell 0 rides
+// the fill's own +1); enum-row elements are borrows (0.1.0) — no
+// retains, the make law
+void emit_as_slice(Em *em, Node *n) {
+    Sem *rs = sem_of(n->u.method.recv);
+    Ty *at = rs ? rs->ty : NULL;
+    if (!at || at->kind != TY_ARRAY) {
+        em->bad = true;
+        return;
+    }
+    Ty *el = at->u.array.elem;
+    u32 cnt = at->u.array.n;
+    u32 sz = elem_width(em, el);
+    u32 nbytes = cnt * sz;
+    e(em, OP_I32_CONST, nbytes);
+    e(em, OP_I32_CONST, nbytes);
+    e(em, OP_CALL, k_ids.buf_alloc);
+    u32 d = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, d);
+    emit_stamp_slice_walker(em, d, el);
+    emit_expr(em, n->u.method.recv);
+    u32 ns;
+    (void)lanes_of_ty(em, at, &ns);
+    u32 base = new_slots_for(em, at);
+    for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, base + k - 1);
+    u32 ln;
+    ValType *els = lanes_of_ty(em, el, &ln);
+    for (u32 i = 0; i < cnt; i++) {
+        for (u32 j = 0; j < ln; j++) e(em, OP_LOCAL_GET, base + i * ln + j);
+        u32 v = new_slots_for(em, el);
+        emit_store_local(em, v, el);
+        if (ln > 1) {
+            u32 bo = 0;
+            for (u32 j = 0; j < ln; j++) {
+                e(em, OP_LOCAL_GET, d);
+                e(em, OP_I32_CONST, i * sz + bo);
+                e(em, OP_I32_ADD, 0);
+                e(em, OP_LOCAL_GET, v + j);
+                switch (els[j]) {
+                case VT_I64: e(em, OP_I64_STORE, 0); break;
+                case VT_F64: e(em, OP_F64_STORE, 0); break;
+                case VT_F32: e(em, OP_F32_STORE, 0); break;
+                default: e(em, OP_I32_STORE, 0); break;
+                }
+                bo += (u32)emit_lane_bytes(els[j]);
+            }
+        } else {
+            e(em, OP_LOCAL_GET, d);
+            e(em, OP_I32_CONST, i * sz);
+            e(em, OP_I32_ADD, 0);
+            e(em, OP_LOCAL_GET, v);
+            e(em, elem_store(el), 0);
+        }
+        if (el->kind == TY_WEAK) {
+            e(em, OP_LOCAL_GET, v);
+            e(em, OP_CALL, k_ids.wretain);
+            e(em, OP_DROP, 0);
+        } else if (ty_is_buf(el)) {
+            e(em, OP_LOCAL_GET, v);
+            e(em, OP_CALL, k_ids.sretain);
+            e(em, OP_DROP, 0);
+        } else if (el->kind == TY_FN) {
+            e(em, OP_LOCAL_GET, v + 1);
+            e(em, OP_CALL, k_ids.retain);
+            e(em, OP_DROP, 0);
+        } else if (ty_is_rc(em, el)) {
+            e(em, OP_LOCAL_GET, v);
+            e(em, OP_CALL, k_ids.retain);
+            e(em, OP_DROP, 0);
+        }
+    }
+    e(em, OP_LOCAL_GET, d);
+    e(em, OP_I32_CONST, cnt);
+}
+
 // ---- equality and concatenation --------------------------------------------------------
 
 // content ==/!= over (data,len) pairs — k.strequal
@@ -847,6 +934,11 @@ void emit_append_stmt(Em *em, Local *loc, Node *tail) {
 void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     Sem *ss = sem_of(lhs->u.index.recv);
     Ty *st = ss ? ss->ty : NULL;
+    if (st && st->kind == TY_ARRAY) {
+        // W.0.2.3c: the binding's own slots take the lanes
+        emit_array_ix_store(em, lhs, rhs);
+        return;
+    }
     Ty *el = st && st->kind == TY_SLICE ? st->u.elem : NULL;
     if (!el) {
         diag_err(lhs->span, "emit: string elements do not store");
@@ -854,7 +946,8 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
         return;
     }
     bool st_enum = (el->kind == TY_APP && enum_decl_of(em, el))
-                || el->kind == TY_TUPLE;   // W.0.2.3b: the row element
+                || el->kind == TY_TUPLE    // W.0.2.3b: the row element
+                || el->kind == TY_ARRAY;    // W.0.2.3c: the array cell
     u32 b = park_pair(em, lhs->u.index.recv);
     u32 i = emit_idx_slot(em, lhs->u.index.idx, b + 1, true);
     emit_expr(em, rhs);
@@ -904,6 +997,33 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
 void emit_index_store_target(Em *em, Node *lhs) {
     Sem *ss = sem_of(lhs->u.index.recv);
     Ty *st = ss ? ss->ty : NULL;
+    if (st && st->kind == TY_ARRAY) {
+        // W.0.2.3c: the plain-assign flow — the value parks first,
+        // then the binding's slots take its lanes (a borrow row: no
+        // old-cell release, the enum-row law)
+        Ty *ael = st->u.array.elem;
+        u32 v = new_slots_for(em, ael);
+        emit_store_local(em, v, ael);
+        if (lhs->u.index.idx->kind != ND_INT
+            || lhs->u.index.recv->kind != ND_PATH
+            || ALEN(lhs->u.index.recv->u.path.segs) != 1
+            || !ss->loc) {
+            diag_err(lhs->span, "emit: array element store on a "
+                     "non-local receiver");
+            em->bad = true;
+            return;
+        }
+        u32 k = (u32)lhs->u.index.idx->u.lit.ival;
+        u32 eln;
+        (void)lanes_of_ty(em, ael, &eln);
+        u32 off = k * eln;   // slot index, never byte width
+        u32 base = slot_of(em, ss->loc);
+        for (u32 j = 0; j < eln; j++) {
+            e(em, OP_LOCAL_GET, v + j);
+            e(em, OP_LOCAL_SET, base + off + j);
+        }
+        return;
+    }
     Ty *el = st && st->kind == TY_SLICE ? st->u.elem : NULL;
     if (!el) {
         diag_err(lhs->span, "emit: string elements do not store");
@@ -911,7 +1031,8 @@ void emit_index_store_target(Em *em, Node *lhs) {
         return;
     }
     bool st_enum = (el->kind == TY_APP && enum_decl_of(em, el))
-                || el->kind == TY_TUPLE;   // W.0.2.3b: the row element
+                || el->kind == TY_TUPLE    // W.0.2.3b: the row element
+                || el->kind == TY_ARRAY;    // W.0.2.3c: the array cell
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
     u32 b = park_pair(em, lhs->u.index.recv);
@@ -1118,6 +1239,36 @@ static void emit_show_parked(Em *em, Ty *st, u32 a0, ValType *lanes,
         frame_close(em);
         return;
     }
+    if (st->kind == TY_ARRAY) {
+        // W.0.2.3c: the slice-literal rendering law — '[e0, e1, …]'
+        static const char aopen_[2] = "[";
+        static const char asep_[3] = ", ";
+        static const char aclose_[2] = "]";
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, aopen_, 1));
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+        u32 aln;
+        (void)lanes_of_ty(em, st->u.array.elem, &aln);
+        for (u32 i = 0; i < st->u.array.n; i++) {
+            if (i) {
+                e(em, OP_LOCAL_GET, sub);
+                e(em, OP_I32_CONST, POOL_BASE + pool_add(em, asep_, 2));
+                e(em, OP_I32_CONST, 2);
+                e(em, OP_CALL, k_ids.sb_cat);
+                e(em, OP_LOCAL_SET, sub);
+            }
+            emit_show_parked(em, st->u.array.elem, a0, lanes,
+                             j0 + i * aln, sub);
+        }
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_I32_CONST, POOL_BASE + pool_add(em, aclose_, 1));
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_CALL, k_ids.sb_cat);
+        e(em, OP_LOCAL_SET, sub);
+        return;
+    }
     if (st->kind == TY_TUPLE) {
         static const char open_[2] = "(";
         static const char sep_[3] = ", ";
@@ -1300,6 +1451,28 @@ static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
         // W.0.2.3b: the builtin '{}' rendering — a nested builder
         // collects '(' elem (', ' elem)* ')', then the generic tail
         // pads/cats it as one text and releases the block
+        u32 ns;
+        ValType *ls = lanes_of_ty(em, at, &ns);
+        emit_expr(em, arg);
+        u32 b = new_slots_for(em, at);
+        for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, b + k - 1);
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_I32_CONST, 16);
+        e(em, OP_CALL, k_ids.buf_alloc);
+        u32 sub = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, sub);
+        emit_show_parked(em, at, b, ls, 0, sub);
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_LOCAL_GET, sub);
+        e(em, OP_I32_CONST, 8);
+        e(em, OP_I32_SUB, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_LOCAL_SET, L);
+        e(em, OP_LOCAL_SET, P);
+        pair_owned = true;
+    } else if (kind == TY_ARRAY) {
+        // W.0.2.3c: the slice-literal rendering law — a nested
+        // builder collects '[e0, e1, …]' (§5.1c)
         u32 ns;
         ValType *ls = lanes_of_ty(em, at, &ns);
         emit_expr(em, arg);

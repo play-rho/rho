@@ -215,6 +215,30 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
       }
       return Result.Ok(out);
     },
+    Ty.Array(aels, n) => {
+      // W.0.2.3c: the element's lane row repeated N times (the
+      // cap refuses at the lowering's sizing site)
+      let mut out: Vec[u32] = Vec[u32] { buf: [], n: 0 };
+      if len(aels) > 0 {
+        match elem_lane_row(ck, ls, home, aels[0]) {
+          Result.Ok(sub) => {
+            let mut i: u32 = 0;
+            while i < n {
+              let mut j = 0;
+              while j < sub.len() {
+                out.push(sub.get(j).get());
+                j = j + 1;
+              }
+              i = i + 1;
+            }
+          },
+          Result.Err(msg) => {
+            return Result.Err(msg);
+          },
+        }
+      }
+      return Result.Ok(out);
+    },
     Ty.App(name, targs) => {
       // an enum element parks its whole slot row (the same law as
       // an enum-TYPED field); anything else is a single ref slot
@@ -452,6 +476,35 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
         }
         sz = w;
         a = ea;
+      },
+      Ty.Array(_, _) => {
+        // W.0.2.3c: an array field parks its whole lane row (the
+        // element's lanes repeated N; elem_lane_row expands it)
+        match elem_lane_row(ck, ls, home, ft) {
+          Result.Ok(el) => {
+            let mut w: u32 = 0;
+            let mut ea: u32 = 4;
+            let mut lj = 0;
+            while lj < el.len() {
+              let lk = el.get(lj).get();
+              let lw2: u32 = if lk == 1 || lk == 3 {
+                8
+              } else {
+                4
+              };
+              if lw2 > ea {
+                ea = lw2;
+              }
+              w = w + lw2;
+              lj = lj + 1;
+            }
+            sz = w;
+            a = ea;
+          },
+          Result.Err(msg) => {
+            return Result.Err("layout: the field '" + f.name + "' of '" + decl.name + "' " + msg);
+          },
+        }
       },
       Ty.App(name, targs) => {
         match lookup_type(ck, home, name) {
@@ -782,6 +835,20 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) ->
       }
       return Result.Ok(n2);
     },
+    Ty.Array(aels, n3) => {
+      // W.0.2.3c: the fixed-arity row — the element's slots x N
+      if len(aels) > 0 {
+        match payload_slots(ck, ls, mut es, home, aels[0]) {
+          Result.Ok(w) => {
+            return Result.Ok(w * n3);
+          },
+          Result.Err(msg) => {
+            return Result.Err(msg);
+          },
+        }
+      }
+      return Result.Ok(n3);
+    },
     _ => {
       return Result.Ok(1);
     },
@@ -843,6 +910,22 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
           },
         }
         i = i + 1;
+      }
+      return Result.Ok(0);
+    },
+    Ty.Array(aels, _) => {
+      // W.0.2.3c: every position shares the element's lane law
+      if len(aels) > 0 {
+        match payload_slots(ck, ls, mut es, home, aels[0]) {
+          Result.Ok(w) => {
+            if w > 0 {
+              return payload_lane(ck, ls, mut es, home, aels[0], slot % w);
+            }
+          },
+          Result.Err(msg) => {
+            return Result.Err(msg);
+          },
+        }
       }
       return Result.Ok(0);
     },

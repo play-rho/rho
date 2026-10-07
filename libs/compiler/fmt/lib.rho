@@ -904,6 +904,15 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     put(mut f, "]");
     return;
   }
+  if k == NodeKind.ArrayRep as i32 {
+    // W.0.2.3c: the semicolon shape keeps itself (§5.1c)
+    put(mut f, "[");
+    f_expr(mut f, n.expr1.get(), 0);
+    put(mut f, "; ");
+    put(mut f, format("{}", n.ival));
+    put(mut f, "]");
+    return;
+  }
   if k == NodeKind.Tuple as i32 {
     // W.0.2.3b: one line, ", " separators; the 1-tuple keeps its
     // trailing comma (formatting §5.1b)

@@ -1,0 +1,7 @@
+// spec: type-system §23 law 1 — the inline cap: N x element width
+// <= 512 and lanes <= 128; beyond it the TYPE refuses by name
+// expect: exceeds the inline cap
+fn main() -> i32 {
+  let a: [i32; 200] = [0; 200];
+  return a[0];
+}

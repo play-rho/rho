@@ -1,0 +1,7 @@
+// spec: type-system §23 — an array literal in a const initializer
+// refuses BY NAME (the fold substitutes Const nodes only)
+// expect: an array literal is not a comptime value
+const A: [i32; 2] = [1; 2];
+fn main() -> i32 {
+  return A[0];
+}

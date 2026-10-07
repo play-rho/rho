@@ -373,3 +373,51 @@ five sections with no address of their own.
   the boot seed program carries no tuple field/payload seats, so
   no digest moves (verified by the gate's determinism leg);
   the self canary re-pins (lower.rho emission changed).
+
+## 0.2.3 additive wave (W.0.2.3c — array types, 2026-10-08)
+
+- **Array types `[T; N]`** — the fixed-arity inline value aggregate,
+  the enum-payload row law applied to N identical elements (a
+  tuple whose elements share one type). Pure A2: no existing
+  program changes meaning. New surface: the TYPE (`[T; N]`; N a
+  comptime integer literal, u32, ≥ 1 — a named length refuses by
+  name, `[T; 0]` never parses), the LIST literal (the slice
+  literal's comma law typed by context — an array-typed want makes
+  it an array), the REPEAT literal `[v; N]` (the fill evaluates
+  ONCE), and COMPTIME INDEXING `a[k]` (an integer-literal k in
+  bounds — OOB is a compile error naming the bound, W.R5 cut-6's
+  elision realized as law; a computed k refuses by name pointing
+  at `.as_slice()`, the builtin heap-copy view — iteration rides
+  as_slice + len until W.0.2.3i's Iterator protocol). The CAP: N ×
+  element width ≤ 512 bytes and lanes ≤ 128, refusal names both
+  and the heap path (make/slices; the ABI wave owns the
+  frame-memory revisit). The operator defaults are §22's applied
+  positionwise: slotwise == (never rescued — no impl can target an
+  array), the congruent FNV hash (floats FEq/fnv in their own
+  kind), the `[e0, e1, …]` `{}` rendering, no Ord ever, and the
+  never-list inheritance (an array of slices never compares). A
+  copy copies the lanes (the enum-value borrow law). Arrays sit in
+  every aggregate seat a tuple sits in: struct fields (the layout
+  parks the row; the comparison engine flattens it into per-
+  position steps — defect 105's machinery carried forward), enum
+  payload rows (slots, lanes, ctor packing, span eq/hash), generic
+  arguments (Vec[[i32; 4]]), slice cells, tuple elements. Boot
+  rides the row engine (payload_lanes/slots_of_ty/slots>1 stores
+  + elem_width N×; the array emitters in emit_enum.c, the span
+  walkers in emit_eq.c, the printf walk + as_slice in
+  emit_str.c); self mirrors across ty/parse/check (ArrayRep in
+  the Node model; the admission laws elementwise) /ir (row_lanes_
+  of repeats the element's lanes in their OWN kinds; lay's
+  elem_lane_row/payload_slots/payload_lane; lower's array
+  lit/rep/ix/ix-store/eq/hash/show/as_slice + the field and ctor
+  seats + cmp flatten)/fmt (the semicolon shape §5.1c)/dumps
+  (array-rep row). Element stores target LOCAL BINDINGS only (a
+  row read through a field would store into the copy — the
+  checker refuses by name). Pins: tests/lang/array_test (25
+  out-rows) + 7 diag rows (OOB, dynamic index, cap, [T;0], named
+  length, comptime, never-list), green under BOTH runners
+  byte-identically; astparity 159/159 and typarity 117/117 carry
+  the new fixtures; NEITHER canary moved (seed.rho rides no array
+  seat and no existing construct's emission changed — the re-pin
+  law's deliberate-emission-change condition did not fire).
+  Spec: type-system §23, syntax §3/§6.2, formatting §5.1c.

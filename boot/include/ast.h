@@ -86,6 +86,7 @@ typedef enum {
     ND_VARIANT,     // u.agg        (Shape.Circle(r) | Rect(w: 7) | unit)
     ND_MAKE,        // u.make       (make([]T, n[, fill]))
     ND_SLICE_LIT,   // u.elems      ([a, b, c]; empty needs a consumer)
+    ND_ARRAY_REP,   // u.arep       ([v; N] — the repeat fill; W.0.2.3c)
     ND_TUPLE,       // u.elems      ((a, b); the 1-tuple (a,) — W.0.2.3b)
     ND_TUP_IX,      // u.tup_ix     (t.0 — positional projection; W.0.2.3b)
     ND_WEAK_FROM,   // u.expr1      (weak.from(p))
@@ -290,6 +291,11 @@ typedef struct {
 } MakeNode;
 
 typedef struct {
+    Node *val;           // the fill value, evaluated ONCE
+    u32 n;               // the comptime arity (≥ 1)
+} ArrayRepNode;                          // W.0.2.3c
+
+typedef struct {
     Node *opnd;
     UnOp op;
 } UnaryNode;
@@ -366,6 +372,7 @@ struct Node {
         RangeNode range;
         AggNode agg;
         MakeNode make;
+        ArrayRepNode arep; // ARRAY_REP ([v; N])
         Node **elems;    // SLICE_LIT elements, PAT_OR alternatives
         UnaryNode unary;
         BinaryNode binary;

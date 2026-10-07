@@ -695,6 +695,28 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         check_annotation(c, at, t->u.elem);
         return;
     }
+    if (t->kind == TY_ARRAY) {
+        // W.0.2.3c: weak and fn elements refuse (the enum-payload
+        // law, the tuple's twin); the early lane cap catches the
+        // huge arities before any sizing work
+        Ty *el = t->u.array.elem;
+        if (el && (el->kind == TY_WEAK || el->kind == TY_FN)) {
+            diag_err(at->span, "array '%s': weak and fn elements "
+                     "ride the weak-views wave", ty_fmt(t));
+            c->ok = false;
+            return;
+        }
+        if (t->u.array.n > 128) {
+            diag_err(at->span, "array '%s' exceeds the inline cap "
+                     "(N x element width <= 512 bytes and lanes "
+                     "<= 128); a heap buffer (make, slices) is the "
+                     "large path", ty_fmt(t));
+            c->ok = false;
+            return;
+        }
+        check_annotation(c, at, el);
+        return;
+    }
     if (t->kind == TY_FN) {
         for (usize i = 0; i < ALEN(t->u.fn.params); i++)
             check_annotation(c, at, t->u.fn.params[i]);

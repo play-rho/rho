@@ -155,10 +155,40 @@ Ty *parse_type(P *p) {
     }
     if (k == T_LBRACK) {
         p->pos++;   // '['
-        p_expect(p, T_RBRACK, "']' (slice type)");
+        if (p_at(p, T_RBRACK)) {
+            // W.0.2.3c: '[]T' the slice type, '[T; N]' the array —
+            // the empty bracket opens the slice, a type then ';'
+            // opens the array
+            p->pos++;
+            Ty *elem = parse_type(p);
+            if (!elem) return NULL;
+            return ty_slice(elem);
+        }
+        // the array type '[T; N]': N an integer literal (0.2.x
+        // law — a named length rides a later wave; 0 refuses)
         Ty *elem = parse_type(p);
         if (!elem) return NULL;
-        return ty_slice(elem);
+        p_expect(p, T_SEMI, "';' in array type");
+        if (!p_at(p, T_INT)) {
+            p_err(p, "array length is a comptime integer literal "
+                 "in 0.2.x (a named length rides a later wave)");
+            return NULL;
+        }
+        u64 n = (p->toks + p->pos)->ival;
+        if (n == 0) {
+            p_err(p, "array length is at least 1 ('[T; 0]' never "
+                 "parses — there is no empty array)");
+            p->pos++;
+            return NULL;
+        }
+        if (n > 0xffffffffu) {
+            p_err(p, "array length overflows u32");
+            p->pos++;
+            return NULL;
+        }
+        p->pos++;
+        p_expect(p, T_RBRACK, "']' in array type");
+        return ty_array(elem, (u32)n);
     }
     if (k == T_WEAK) {
         p->pos++;

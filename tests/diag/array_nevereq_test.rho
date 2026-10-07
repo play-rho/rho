@@ -1,0 +1,10 @@
+// spec: type-system §23 law 4 + the never-list inheritance — an
+// array of a never-comparable element never compares and no impl
+// rescues it (an array of slices)
+// expect: has a never-comparable element
+fn main() -> i32 {
+  let xs: []i32 = [1, 2];
+  let a: [[]i32; 1] = [xs];
+  if a == a { return 0; }
+  return a[0][0];
+}
