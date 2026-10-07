@@ -384,9 +384,11 @@ static void build_wretain(KFn *f) {
     k(f, OP_LOCAL_GET, 0);
 }
 
-// weak_get(p) -> (tag, ref): None once the object died (rc == 0 —
-// masked death, the block stays pinned while wrc > 0); Some carries
-// a peek the consumer's keep owns (an rc retain under it).
+// weak_get(p) -> (tag, ref): None once the object died (rc <= 0 —
+// masked death, the block stays pinned while wrc > 0; the <= reads
+// the §24 sentinel as dead: a dying object is dead to weak views
+// for the duration of its own drop); Some carries a peek the
+// consumer's keep owns (an rc retain under it).
 static void build_weak_get(KFn *f, u32 retain) {
     f->nparams = 1;
     f->params[0] = VT_I32;
@@ -394,9 +396,14 @@ static void build_weak_get(KFn *f, u32 retain) {
     f->results[0] = VT_I32;
     f->results[1] = VT_I32;
     f->n = 0;
+    f->nlocals = 1;
+    f->locals[0] = VT_I32;
     k(f, OP_LOCAL_GET, 0);
     K_MEM_LOAD();               // rc at +0
-    k(f, OP_I32_EQZ, 0);
+    k(f, OP_LOCAL_SET, 1);      // keep the loaded rc
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_I32_LE_S, 0);       // dead iff rc <= 0
     k_t(f, OP_IF, VT_I32);
     k(f, OP_I32_CONST, 0);      // None
     k(f, OP_ELSE, 0);

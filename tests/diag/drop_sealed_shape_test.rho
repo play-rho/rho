@@ -1,0 +1,7 @@
+// spec: type-system §24-7 — the death shape is sealed to the
+// prelude's Drop trait and its impls
+// expect: sealed
+trait Sneaky {
+  fn drop(mut self),
+}
+fn main() -> i32 { return 0; }

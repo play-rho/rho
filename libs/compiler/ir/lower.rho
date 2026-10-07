@@ -2822,7 +2822,7 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       wi2 = wi2 + 1;
     }
-    lw.ls.walkers.push(Layout { key: fname, decl: e, home: lw.ck.cur_mod, offs: woffs, ftys: wtys, size: off, walker: wid });
+    lw.ls.walkers.push(Layout { key: fname, decl: e, home: lw.ck.cur_mod, offs: woffs, ftys: wtys, size: off, walker: wid, drop_m: Option.None });
   }
   // the body fn (appended to the shared bag)
   match low_closure_fn(mut lw, e, fname, caps) {

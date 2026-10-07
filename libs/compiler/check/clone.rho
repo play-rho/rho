@@ -369,6 +369,17 @@ pub fn node_diverges(n: Node) -> bool {
   if k == NodeKind.Return || k == NodeKind.Panic {
     return true;
   }
+  if k == NodeKind.ExprStmt {
+    // a trailing `panic(..);` statement diverges like a return
+    // (boot's law; the parity gap surfaced by the drop panic pin)
+    match n.expr1 {
+      Option.Some(e) => {
+        return node_diverges(e);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
   if k == NodeKind.Unsafe {
     // W.R11: the window's exit-ness is its body's
     match n.expr1 {

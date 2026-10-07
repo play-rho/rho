@@ -51,6 +51,15 @@ ok   file:tests/diag/bounds_arity_test.rho
 ok   file:tests/diag/comptime_cond_type_test.rho
 ok   file:tests/diag/const_literal_fit_neg_test.rho
 ok   file:tests/diag/const_literal_fit_test.rho
+ok   file:tests/diag/drop_bad_shape_test.rho
+ok   file:tests/diag/drop_enum_target_test.rho
+ok   file:tests/diag/drop_escape_arg_test.rho
+ok   file:tests/diag/drop_escape_let_test.rho
+ok   file:tests/diag/drop_explicit_call_test.rho
+ok   file:tests/diag/drop_foreign_home_test.rho
+ok   file:tests/diag/drop_generic_target_test.rho
+ok   file:tests/diag/drop_missing_member_test.rho
+ok   file:tests/diag/drop_sealed_shape_test.rho
 ok   file:tests/diag/enum_recursion_test.rho
 ok   file:tests/diag/enum_slice_payload_test.rho
 ok   file:tests/diag/escape_bad_test.rho
@@ -127,6 +136,8 @@ ok   file:tests/lang/const_int_ty_test.rho
 ok   file:tests/lang/const_string_test.rho
 ok   file:tests/lang/const_test.rho
 ok   file:tests/lang/defer_test.rho
+ok   file:tests/lang/drop_panic_test.rho
+ok   file:tests/lang/drop_test.rho
 ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/enum_lanes_test.rho
 ok   file:tests/lang/enum_param_field_test.rho
@@ -237,4 +248,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-239/239 passed
+250/250 passed

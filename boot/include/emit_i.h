@@ -28,6 +28,8 @@ typedef struct Layout {
     u32 *offs;          // per-field byte offsets (data at +K_HDR_BYTES)
     u32 size;           // total block bytes
     u32 walker;         // walker id (0 = no rc fields)
+    Node *drop_fn;      // §24: the Drop impl's method (NULL = none)
+                        // — the walker calls it before the releases
 } Layout;
 
 #define EM_NO_RES 0xFFFFFFFFu   // emit_block_res: tail stays on the stack

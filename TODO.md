@@ -2638,10 +2638,45 @@ first). The additive law (plan §0) governs everything.
       builtin/slice target, non-home module, generic target→d2,
       the sealed shape on a user trait, explicit call, the
       no-resurrect positions, missing member) — green under BOTH
-      runners byte-identically.] The walker-engine sketch under
-      wip/ remains the design input for the RELEASE-walker side
-      (iterative, per-variant enum walkers — §24 law 10 parks it
-      with the ABI wave).
+      runners byte-identically.] [d1 landed 2026-10-08 session 20:
+      the prelude trait, the checker laws on both compilers
+      (targets/home/concrete/shape/call-refusal — owner-keyed so
+      a same-named owner-method refuses too, convergently on
+      both — the seal on trait declarations, the no-resurrect
+      syntactic walk), the walker hook with the rc=-2 SENTINEL
+      (boot: the walker body prepends sentinel/call/restore with
+      the fn_idx lookup; self: gen_walker_fn pushes a DropHook
+      patch task whose Call immediate resolves after the user
+      fns register — walkers generate BEFORE user fns on self,
+      and the patch indexes m.funcs by wfn MINUS imports), the
+      weak_get aliveness widening (rc == 0 → rc <= 0; the one
+      kernel byte change — both canaries re-pinned same-commit),
+      and the W.R3 frame-slot exclusion (a Drop struct never
+      parks in frame slots — the death check needs the block).
+      TWO PARITY-GAP fixes rode along: DEFECT 106 (boot's
+      concrete owner-method receivers leaked +1 — emit_fn now
+      falls back to the param LOCAL's resolved type; the seed's
+      stdout verified identical pre/post) and self's node_
+      diverges missing the ExprStmt case (a trailing `panic(..);`
+      statement now diverges like boot's law). Pins:
+      tests/lang/drop_test (25 out-rows: LIFO deaths incl. the
+      main-exit reverse tail, parent-hook-before-field-release,
+      exactly-once under shared owners, overwrite deaths, defer
+      interleave, closure-capture deaths, weak post-death) +
+      drop_panic_test (the panic skip, exit 101) + 9 diag rows
+      (enum target, escape-arg, escape-let, explicit call,
+      sealed shape, missing member, generic target→d2, bad impl
+      shape, foreign home) — ALL green under BOTH runners
+      byte-identically, and drop_test agrees under wasmtime. The
+      weak-reads-dead-DURING-drop law pins white-box (kerneltest
+      weak_sentinel: rc=1 alive / rc=-2 dead / rc=0 dead) — the
+      language surface cannot build a weak-to-self field (the
+      bootstrap hole: a weak[W] field of W needs a W to exist
+      first), recorded here so the d2 review remembers why.
+      Slice/Vec CELL deaths pin nowhere (defect 107, open).]
+      The walker-engine sketch under wip/ remains the design
+      input for the RELEASE-walker side (iterative, per-variant
+      enum walkers — §24 law 10 parks it with the ABI wave).
 - [ ] **W.0.2.3e** traits/resources II: `Default` (§5.4), the
       `derive Eq, Hash` opt-in (§5.3 — changes no default; Ord
       stays non-derived), marker traits (§5.2, compile-time only).
@@ -2685,6 +2720,47 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-08 (session 20 — W.0.2.3d1: `Drop` lands on both compilers; defects 103 and 106 closed, 107 filed)
+
+- **DEFECT 103 CLOSED first** (the uncommitted session-19 tail,
+  committed 99b7808): the suite flake's writer was the LEXER's
+  unterminated string decodes — see the defect-103 entry.
+- **W.0.2.3d docs-first** (865cb69): type-system §24 (ten laws)
+  + spec.md §1.1's death-check amendment; the settlements beyond
+  plan §5.1's three: walker-seated at the DEATH CHECK (never a
+  non-final owner's scope exit), the two-sided no-resurrect
+  (syntactic refusal + the rc=-2 sentinel with weak-aliveness
+  widened to `rc > 0`), `drop` cannot be called, the shape is
+  sealed, concrete targets in d1 with d2 = generic targets
+  registered inside the wave.
+- **W.0.2.3d1 landed**: both compilers, byte-identical pins.
+  Boot: the prelude trait, check2.c's laws + the noresurrect
+  walk, the walker's sentinel/call/restore, layout_of's
+  drop_fn, the frame-slot exclusion, weak_get's LE_S. Self:
+  impls.rho's drop_method_of/drop_impl_exists/is_drop_method,
+  lib.rho's impl laws + seal + the walk + three call-refusal
+  sites, lay.rho's Layout.drop_m, irgen's DropHook patch (the
+  walkers-generate-first ordering — patch after registration,
+  indexing m.funcs by wfn - imports; the first cut's
+  last-hook-wfn overwrite corrupted innocent walkers: the
+  t10/t11 stack underflow), kernel_core's weak_get twin.
+  Parity-gap fixes riding the wave: defect 106 (boot's owner-
+  method receiver leak — the param LOCAL fallback in emit_fn +
+  TCO rebind) and self's node_diverges ExprStmt case.
+- **Verification**: selftest 2099/0 (the weak_sentinel kerneltest
+  row); suites 250/250; self battery 220/220; tokparity 156/156;
+  astparity 161/161; typarity 119/119; fuzzleg 407/407;
+  superdiff 245/0/5; conformance + portmap (re-run after the
+  selftest count grew) + io/fs cross-runtime; fmt fixpoint both
+  printers; drop_test byte-agrees boot/self/wasmtime; BOTH
+  canaries re-pinned (weak_get is a kernel byte change; the
+  seed's stdout identical pre/post). Full gate GREEN (see the
+  landing commit).
+- **DEFECT 107 FILED**: slice/Vec cell releases never fire (the
+  weak-provable pre-existing leak); the container-death rows
+  pin nothing until it closes — it is the walker-engine
+  family's next head.
 
 ### 2026-10-07 night (session 17 — the aggregate-value directive: array types join 0.2.x beside tuples; and the "is `dyn` a 0.3.0 foundation?" question, answered NO)
 
@@ -2916,7 +2992,46 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   elements, nesting, assignment, generic instances, both defect
   faces eq+hash, float fields) green under BOTH runners
   byte-identically.
+- **DEFECT 106 (CLOSED, session 20 — the W.0.2.3d1 session:
+  owner-method receivers leaked their +1)**: every call of a
+  NON-generic struct owner-method (`fn T.bump(mut self)`) leaked
+  one retain — the callee released its receiver at NO exit,
+  because emit_fn read the receiver's type off the PARAM NODE
+  (bare `self` keeps ty NULL there; the checker resolves it into
+  the param LOCAL, never onto the node — only GENERIC owner
+  methods and impl methods get node stamps) and scope_track keyed
+  on that NULL. Provable with weak: a T whose method was called
+  read ALIVE after its last owner died (t8 pattern); with Drop it
+  surfaced as a missing death (the walker never fired). std's
+  Vec.push et al. ride the GENERIC path (stamped, correct); the
+  leak was the concrete-owner lane. THE FIX: emit_fn (both the
+  signature loop and the param-scope loop) and the TCO rebind
+  fall back to the param LOCAL's resolved type when the node
+  carries none — variadic rest locals already ride their slice
+  type (the fallback must not double-slice). Emission changed for
+  every concrete owner-method (the param release now emits) →
+  both canaries re-pinned in the same commit; the seed's stdout
+  verified IDENTICAL pre/post (leaks were never observable
+  output). Self never had the bug (its impl/owner methods stamp
+  the receiver type at check time — defect 48's law applied
+  there), so the fix is boot-only; the differential floor
+  (superdiff 245/0) holds the agreement.
 
+- **DEFECT 107 (OPEN) — slice/Vec CELL releases never fire**: a
+  managed slice element's retain leaks at the buffer's death —
+  `make([]C, 1, fill)` keeps `fill` alive after every owner died
+  (weak-provable on HEAD~ and on the tree, both compilers agree —
+  boot AND self through the interp; verified pre-Drop so it is
+  NOT a W.0.2.3d regression). The per-kind slice walkers exist
+  (k.walk.slice.* / the 7b family) but the release chain from a
+  dead local slice (or a Vec's grown buf) to the cells' walker
+  does not complete — suspected sites: the buf block's walker-id
+  stamp on the GROWTH path (buf_alloc zeroes it; the grower must
+  re-stamp) and/or the local's srelease lane. W.0.2.3d's
+  container-death rows pin nothing (the test comment says so);
+  the fix belongs to the walker-engine family (the wip sketch's
+  layer 2) — a Drop impl on a cell type does not observe its
+  slice death until 107 closes.
 - **OPEN (the kernel wave's superdiff tail)**: three std tests
   fail the NATIVE differential (mirror-built artifacts under
   wasmtime): process_exit rc=1/7, process rc=1/0, props_fs

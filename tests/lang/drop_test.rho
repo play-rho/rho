@@ -1,0 +1,123 @@
+// spec: type-system §24 — Drop: the death hook at rc→0, walker-
+// seated before the field releases, exactly once at the last
+// owner's exit, LIFO among scope bindings, overwrite and container
+// deaths route through it, defers run before the deaths of their
+// scope, and a self-helper call inside the body never re-fires
+// the walker (the sentinel law). (Slice/Vec CELL deaths ride
+// defect 107 — the pre-existing slice-cell release gap — and pin
+// nowhere here.)
+// exit: 0
+// out: mid
+// out: drop 2
+// out: end
+// out: --
+// out: --
+// out: inner 1 dead
+// out: after overwrite
+// out: --
+// out: shared once
+// out: drop 7
+// out: --
+// out: helper ran
+// out: drop 4
+// out: --
+// out: deferred
+// out: drop 5
+// out: --
+// out: use=8
+// out: drop 8
+// out: --
+// out: weak post-death=true
+// out: inner 2 dead
+// out: outer box dying
+// out: inner 9 dead
+// out: drop 1
+struct Guard { n: i32 }
+impl Drop for Guard {
+  fn drop(mut self) {
+    printf("drop {}\n", self.n);
+  }
+}
+fn Guard.close(mut self) -> i32 {
+  // an ordinary helper method the hook may call (the transient
+  // receiver retain rides the sentinel — no re-fire)
+  printf("helper ran\n");
+  return 0;
+}
+fn scoped() -> i32 {
+  let b = Guard{n: 2};
+  printf("mid\n");
+  return 0;
+}
+struct Inner { n: i32 }
+impl Drop for Inner {
+  fn drop(mut self) {
+    printf("inner {} dead\n", self.n);
+  }
+}
+struct Outer { tag: string, kid: Inner }
+impl Drop for Outer {
+  fn drop(mut self) {
+    // the hook sees its fields alive: the kid's own death prints
+    // only after this body returns (§24-1)
+    printf("outer {} dying\n", self.tag);
+  }
+}
+fn shared() -> i32 {
+  let a = Guard{n: 7};
+  let b = a;
+  printf("shared once\n");
+  return 0;
+}
+fn helper_probe() -> i32 {
+  let mut g = Guard{n: 4};
+  g.close();
+  return 0;
+}
+struct Deferred { n: i32 }
+impl Drop for Deferred {
+  fn drop(mut self) {
+    printf("drop {}\n", self.n);
+  }
+}
+fn defer_scope() -> i32 {
+  let d = Deferred{n: 5};
+  defer printf("deferred\n");
+  return 0;
+}
+fn captured() -> i32 {
+  let g = Guard{n: 8};
+  let f = fn() -> i32 {
+    return g.n;
+  };
+  printf("use={}\n", f());
+  return 0;
+}
+struct WeakTarget { n: i32 }
+fn mkweak() -> weak[WeakTarget] {
+  let t = WeakTarget{n: 3};
+  return weak.from(t);
+}
+fn main() -> i32 {
+  let a = Guard{n: 1};
+  scoped();
+  printf("end\n");
+  printf("--\n");
+  let o = Outer{tag: "box", kid: Inner{n: 9}};
+  printf("--\n");
+  let mut x = Inner{n: 1};
+  x = Inner{n: 2};
+  printf("after overwrite\n");
+  printf("--\n");
+  shared();
+  printf("--\n");
+  helper_probe();
+  printf("--\n");
+  defer_scope();
+  printf("--\n");
+  captured();
+  printf("--\n");
+  let w = mkweak();
+  printf("weak post-death={}\n", w.get() == Option.None);
+  return 0;
+}

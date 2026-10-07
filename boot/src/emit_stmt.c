@@ -388,9 +388,13 @@ void emit_stmt(Em *em, Node *n) {
             }
             emit_cleanup(em, 0);   // releases the old params
             // rebind: param slot regions in order
+            extern Local **ck_param_locals_of(Node *fn);
+            Local **tpl = ck_param_locals_of(em->cur_fn);
             u32 pslot = 0;
             for (usize i = 0; i < ALEN(em->cur_fn->u.fn.params); i++) {
                 Ty *pt = em->cur_fn->u.fn.params[i].ty;
+                if (!pt && tpl && ALEN(tpl) > i && tpl[i])
+                    pt = tpl[i]->ty;   // defect 106: bare self
                 if (em->cur_fn->u.fn.params[i].variadic
                     && i + 1 == ALEN(em->cur_fn->u.fn.params)) {
                     pslot += 2;
@@ -560,11 +564,23 @@ static u32 emit_fn(Em *em, Node *fn) {
     WType t;
     memset(&t, 0, sizeof t);
     ValType *ps = NULL, *rs = NULL;
+    // defect 106: a bare-self receiver's node type stays NULL (the
+    // checker resolves it into the param LOCAL, never onto the
+    // node — the pin-the-node law stops short of dump-visible
+    // stamps); the emitter reads the resolved type from the local
+    // so the receiver rides the counting law like any param
+    extern Local **ck_param_locals_of(Node *fn);
+    Local **pl106 = ck_param_locals_of(fn);
     for (usize i = 0; i < ALEN(fn->u.fn.params); i++) {
         Ty *pt = fn->u.fn.params[i].ty;
-        if (fn->u.fn.params[i].variadic
-            && i + 1 == ALEN(fn->u.fn.params))
+        if (!pt && pl106 && ALEN(pl106) > i && pl106[i]) {
+            // defect 106: the checker's resolved type (a variadic
+            // rest local already rides its slice type)
+            pt = pl106[i]->ty;
+        } else if (fn->u.fn.params[i].variadic
+                   && i + 1 == ALEN(fn->u.fn.params)) {
             pt = ty_slice(pt);   // the rest rides as a (ptr, len) pair
+        }
         u32 ln;
         ValType *ls = lanes_of_ty(em, pt, &ln);
         for (u32 k = 0; k < ln; k++) APUSH(ps, ls[k]);
@@ -613,14 +629,16 @@ static u32 emit_fn(Em *em, Node *fn) {
     // the parameter scope: callee-owned copies (arg reads moved
     // their +1 in), released at every exit
     scope_push(em);
-    extern Local **ck_param_locals_of(Node *fn);
-    Local **pl = ck_param_locals_of(fn);
+    Local **pl = pl106;
     u32 pslot = 0;
     for (usize i = 0; i < ALEN(fn->u.fn.params); i++) {
         Ty *pt = fn->u.fn.params[i].ty;
-        if (fn->u.fn.params[i].variadic
-            && i + 1 == ALEN(fn->u.fn.params))
+        if (!pt && pl && ALEN(pl) > i && pl[i]) {
+            pt = pl[i]->ty;   // defect 106: the bare-self receiver
+        } else if (fn->u.fn.params[i].variadic
+                   && i + 1 == ALEN(fn->u.fn.params)) {
             pt = ty_slice(pt);
+        }
         if (pl && ALEN(pl) > i && pl[i]) {
             map_put(em->slots, ptr_key(pl[i]),
                     (void *)(uintptr_t)(pslot + 1));
@@ -1236,6 +1254,31 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
             // directly; weak wreleases. Enum fields are borrows
             // (0.1.0) and release nothing. The layout's field list
             // is the INSTANCE's (substituted).
+            // §24: the death hook rides first — the sentinel parks
+            // rc at -2 while the body runs (transient retains never
+            // re-fire the walker; weak reads see rc <= 0 as dead),
+            // the call passes the raw block reference with NO
+            // retain (the death path is the authority — the body's
+            // own param release lands on the sentinel, and the
+            // restore below rewrites rc to exactly 0)
+            if (L->drop_fn) {
+                void *didx = map_get(em.fn_idx, ptr_key(L->drop_fn));
+                if (!didx) {
+                    diag_err(L->drop_fn->span,
+                             "emit: the drop method '%s' was not emitted",
+                             fn_display_name(L->drop_fn));
+                    em.bad = true;
+                    return NULL;
+                }
+                e(&em, OP_LOCAL_GET, 0);
+                e(&em, OP_I32_CONST, (u64)(u32)(i32)-2);
+                e(&em, OP_I32_STORE, 0);
+                e(&em, OP_LOCAL_GET, 0);
+                e(&em, OP_CALL, (u32)(uintptr_t)didx);
+                e(&em, OP_LOCAL_GET, 0);
+                e(&em, OP_I32_CONST, 0);
+                e(&em, OP_I32_STORE, 0);
+            }
             for (usize fi = 0; fi < ALEN(L->decl->u.struct_.fields); fi++) {
                 Ty *ft = L->ftys ? L->ftys[fi]
                                 : L->decl->u.struct_.fields[fi].ty;

@@ -838,6 +838,13 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                                           e->u.call.arg_mut,
                                           ALEN(e->u.call.args));
             if (!hit) return sem_set(e, ty_err())->ty;
+            // §24-8: the death-check hook is never callable by name
+            if (ck_is_drop_method(c, hit->fn)) {
+                diag_err(e->span, "'drop' runs at the death check and "
+                         "cannot be called — write a second, ordinary "
+                         "method for explicit close");
+                return sem_set(e, ty_err())->ty;
+            }
             s->fn = hit->fn;
             s->home = hit->home;
             Ty *rt = hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit();
@@ -882,6 +889,13 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             APUSH(combined, s3);
             Sem *q = ck_resolve_path(c, c->cur_mod, combined);
             if (q && q->fn) {
+                // §24-8: the death-check hook is never callable
+                if (ck_is_drop_method(c, q->fn)) {
+                    diag_err(e->span, "'drop' runs at the death check and "
+                             "cannot be called — write a second, ordinary "
+                             "method for explicit close");
+                    return sem_set(e, ty_err())->ty;
+                }
                 s->fn = q->fn;
                 s->home = q->home;
                 Ty *ft = fn_type_of(c, q->fn);
@@ -1088,6 +1102,14 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         return sem_set(e, ty_err())->ty;
     }
     Node *mfn = hit->fn;
+    // §24-8: the death-check hook is never callable by name (the
+    // receiver path — x.drop() and self.drop() inside a body alike)
+    if (ck_is_drop_method(c, mfn)) {
+        diag_err(e->span, "'drop' runs at the death check and cannot "
+                 "be called — write a second, ordinary method for "
+                 "explicit close and call it from 'drop'");
+        return sem_set(e, ty_err())->ty;
+    }
     if (ALEN(mfn->u.fn.gparams)) {
         Ty **tgs = subst_targets(c, mfn, hit_subs);
         bool generic_ctx = c->cur && c->cur->fn
@@ -2347,6 +2369,9 @@ static bool fs_scalar_struct_lit(Node *init) {
     // ty's app.decl is only stamped on annotations)
     Node *decl = ls ? ls->item : NULL;
     if (!decl || decl->kind != ND_STRUCT) return false;
+    // §24: a Drop impl's death check is observable — the block must
+    // live and die for real, never in frame slots
+    if (g_ck && ck_drop_method_of(g_ck, decl, ls->home)) return false;
     usize n = ALEN(decl->u.struct_.fields);
     if (n == 0 || n > 8) return false;
     for (usize i = 0; i < n; i++)

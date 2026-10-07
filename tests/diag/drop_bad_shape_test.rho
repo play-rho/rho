@@ -1,0 +1,8 @@
+// spec: type-system §24-7 — the Drop method's shape is sealed
+// expect: shape is sealed
+struct F { n: i32 }
+impl Drop for F {
+  fn drop(mut self, extra: i32) {
+  }
+}
+fn main() -> i32 { return 0; }

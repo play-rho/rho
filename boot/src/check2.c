@@ -187,6 +187,21 @@ static bool is_operator_shape(Node *m) {
     return false;
 }
 
+// the death shape (§24-7): `fn drop(mut self)` — exactly one
+// bare-self param (mut or not; mut is permission, not resolution)
+// and a unit return
+static bool is_drop_shape(Node *m) {
+    if (!sym_eq(m->u.fn.name, intern("drop"))) return false;
+    if (ALEN(m->u.fn.params) != 1) return false;
+    Param *p0 = &m->u.fn.params[0];
+    if (!sym_eq(p0->name, intern("self")) || p0->ty) return false;
+    return !m->u.fn.ret || m->u.fn.ret->kind == TY_UNIT;
+}
+
+static bool is_drop_trait(Ck *c, Node *trait) {
+    return trait == prelude_trait(c, "Drop");
+}
+
 void ck_check_trait_decl(Ck *c, Node *tr) {
     for (usize i = 0; i < ALEN(tr->u.trait_.members); i++) {
         Node *m = tr->u.trait_.members[i];
@@ -199,6 +214,15 @@ void ck_check_trait_decl(Ck *c, Node *tr) {
                          "sealed to the prelude's traits and their impls");
                 c->ok = false;
             }
+        }
+        // the death shape seals the same way (§24-7): a user trait
+        // declaring `drop(mut self)` could never be satisfied — its
+        // impl's method would violate the seal
+        if (is_drop_shape(m) && tr != prelude_trait(c, "Drop")
+            && c->cur_mod != c->prelude) {
+            diag_err(m->span, "the death shape ('drop(mut self)') is sealed "
+                     "to the prelude's Drop trait and its impls");
+            c->ok = false;
         }
     }
 }
@@ -258,7 +282,40 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     TypeSym *tts = ck_lookup_type(c, home, target);
     bool op_or_show = is_operator_trait(c, trait)
                       || trait == prelude_trait(c, "Show");
-    if (op_or_show) {
+    // the Drop laws (§24-6): a user struct, in its home module,
+    // concrete in this cut — d2 owns the generic targets
+    if (is_drop_trait(c, trait)) {
+        if (!tts || tts->decl->kind != ND_STRUCT) {
+            diag_err(im->span, "a Drop impl targets a user struct ('%s' "
+                     "is not one; enums are inline values with no death "
+                     "check, builtins and slices carry no hook)",
+                     sym_str(target));
+            c->ok = false;
+            return;
+        }
+        if (tts->home != home) {
+            diag_err(im->span, "a Drop impl lives in the target's home "
+                     "module ('%s' lives in '%s')",
+                     sym_str(target), tts->home->path);
+            c->ok = false;
+        }
+        if (ALEN(im->u.impl_.targs)) {
+            diag_err(im->span, "a generic Drop target rides the follow-up "
+                     "cut (W.0.2.3d2); this cut targets concrete structs");
+            c->ok = false;
+        }
+        // the sealed shape: every provided `drop` must carry the
+        // death shape (coverage below forces one to exist)
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            Node *f = im->u.impl_.methods[k];
+            if (sym_eq(f->u.fn.name, intern("drop")) && !is_drop_shape(f)) {
+                diag_err(f->span, "the Drop method's shape is sealed: "
+                         "'fn drop(mut self)' — no further parameters, "
+                         "unit return");
+                c->ok = false;
+            }
+        }
+    } else if (op_or_show) {
         // builtins satisfy natively; operator/Show impls target user
         // aggregates — anything else is the dead door
         if (!tts || (tts->decl->kind != ND_STRUCT && tts->decl->kind != ND_ENUM)) {
@@ -321,6 +378,179 @@ Node *ck_impl_of_method(Node *method) {
             if (im->u.impl_.methods[k] == method) return im;
     }
     return NULL;
+}
+
+// ---- the Drop hook (§24) ----------------------------------------------------------------
+
+// the drop method of a CONCRETE struct decl, matched by target
+// name + home module (the home-module law makes the pair unique);
+// NULL when the struct carries no Drop impl. The home-module law
+// is enforced at the impl declaration, so a foreign impl never
+// reaches a walker.
+Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home) {
+    Node *drop_trait = prelude_trait(c, "Drop");
+    if (!drop_trait) return NULL;
+    for (usize i = 0; i < ALEN(all_impls); i++) {
+        if (all_impls[i]->trait_decl != drop_trait) continue;
+        if (all_impls[i]->home != home) continue;
+        if (!sym_eq(all_impls[i]->target_name,
+                    struct_decl->u.struct_.name)) continue;
+        Node *im = all_impls[i]->impl;
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
+            if (sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop")))
+                return im->u.impl_.methods[k];
+    }
+    return NULL;
+}
+
+// a resolved method is death-check-only (§24-8) when it is named
+// `drop` and its owner carries a Drop impl — owner-keyed so the
+// refusal covers the impl's method and any same-named owner-method
+// alike (the name belongs to the death check on that type)
+bool ck_is_drop_method(Ck *c, Node *method) {
+    Node *drop_trait = prelude_trait(c, "Drop");
+    if (!drop_trait || !sym_eq(method->u.fn.name, intern("drop")))
+        return false;
+    if (!method->u.fn.owner.id) return false;
+    for (usize i = 0; i < ALEN(all_impls); i++) {
+        if (all_impls[i]->trait_decl != drop_trait) continue;
+        if (sym_eq(all_impls[i]->target_name, method->u.fn.owner))
+            return true;
+    }
+    return false;
+}
+
+// the no-resurrect walk (§24-5): inside a drop body the bare name
+// `self` may appear ONLY as a field-access base or a method-call
+// receiver. Every other position is a named refusal — an escape
+// would leave a stored alias watching a dead block (the walker's
+// sentinel protects the check, not the program's meaning).
+static void noresurrect_walk(Ck *c, Node *n, bool self_ok) {
+    if (!n) return;
+    switch (n->kind) {
+    case ND_PATH:
+        if (!self_ok && ALEN(n->u.path.segs) == 1
+            && sym_eq(n->u.path.segs[0], intern("self"))) {
+            diag_err(n->span, "the no-resurrect law: 'self' may not leave "
+                     "a drop body — only 'self.field' reads and 'self.'"
+                     "method() calls are legal here");
+            c->ok = false;
+        }
+        return;
+    case ND_FIELD:
+        noresurrect_walk(c, n->u.field.recv, true);
+        return;
+    case ND_METHOD:
+        noresurrect_walk(c, n->u.method.recv, true);
+        for (usize i = 0; i < ALEN(n->u.method.args); i++)
+            noresurrect_walk(c, n->u.method.args[i], false);
+        return;
+    case ND_TUP_IX:
+        noresurrect_walk(c, n->u.tup_ix.recv, true);
+        return;
+    case ND_CALL:
+        noresurrect_walk(c, n->u.call.callee, false);
+        for (usize i = 0; i < ALEN(n->u.call.args); i++)
+            noresurrect_walk(c, n->u.call.args[i], false);
+        return;
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
+            noresurrect_walk(c, n->u.block.stmts[i], false);
+        noresurrect_walk(c, n->u.block.tail, false);
+        return;
+    case ND_LET:
+        if (n->u.let_.pat) noresurrect_walk(c, n->u.let_.pat, false);
+        noresurrect_walk(c, n->u.let_.init, false);
+        return;
+    case ND_ASSIGN:
+        noresurrect_walk(c, n->u.assign.lhs, false);
+        noresurrect_walk(c, n->u.assign.rhs, false);
+        return;
+    case ND_IF:
+        noresurrect_walk(c, n->u.if_.cond, false);
+        noresurrect_walk(c, n->u.if_.then_blk, false);
+        noresurrect_walk(c, n->u.if_.else_blk, false);
+        return;
+    case ND_WHILE: case ND_LOOP:
+        noresurrect_walk(c, n->u.loop_.cond, false);
+        noresurrect_walk(c, n->u.loop_.body, false);
+        return;
+    case ND_FOR:
+        noresurrect_walk(c, n->u.for_.iter, false);
+        if (n->u.for_.hi) noresurrect_walk(c, n->u.for_.hi, false);
+        noresurrect_walk(c, n->u.for_.body, false);
+        return;
+    case ND_MATCH:
+        noresurrect_walk(c, n->u.match_.scrutinee, false);
+        for (usize i = 0; i < ALEN(n->u.match_.arms); i++)
+            noresurrect_walk(c, n->u.match_.arms[i], false);
+        return;
+    case ND_ARM:
+        noresurrect_walk(c, n->u.arm.pat, false);
+        noresurrect_walk(c, n->u.arm.guard, false);
+        noresurrect_walk(c, n->u.arm.body, false);
+        return;
+    case ND_RETURN: case ND_DEFER: case ND_EXPR_STMT:
+    case ND_UNSAFE: case ND_Q: case ND_PANIC:
+        noresurrect_walk(c, n->u.expr1, false);
+        return;
+    case ND_INDEX:
+        noresurrect_walk(c, n->u.index.recv, false);
+        noresurrect_walk(c, n->u.index.idx, false);
+        return;
+    case ND_SLICE:
+        noresurrect_walk(c, n->u.range.recv, false);
+        noresurrect_walk(c, n->u.range.lo, false);
+        noresurrect_walk(c, n->u.range.hi, false);
+        return;
+    case ND_STRUCT_LIT: case ND_VARIANT:
+        for (usize i = 0; i < ALEN(n->u.agg.fvals); i++)
+            noresurrect_walk(c, n->u.agg.fvals[i], false);
+        return;
+    case ND_MAKE:
+        noresurrect_walk(c, n->u.make.count, false);
+        noresurrect_walk(c, n->u.make.fill, false);
+        return;
+    case ND_SLICE_LIT: case ND_TUPLE: case ND_PAT_OR: case ND_PAT_TUPLE:
+        for (usize i = 0; i < ALEN(n->u.elems); i++)
+            noresurrect_walk(c, n->u.elems[i], false);
+        return;
+    case ND_ARRAY_REP:
+        noresurrect_walk(c, n->u.arep.val, false);
+        return;
+    case ND_WEAK_FROM:
+        noresurrect_walk(c, n->u.expr1, false);
+        return;
+    case ND_UNARY:
+        noresurrect_walk(c, n->u.unary.opnd, false);
+        return;
+    case ND_BINARY:
+        noresurrect_walk(c, n->u.binary.l, false);
+        noresurrect_walk(c, n->u.binary.r, false);
+        return;
+    case ND_CLOSURE:
+        if (n->u.fn.body) noresurrect_walk(c, n->u.fn.body, false);
+        return;
+    case ND_AS:
+        noresurrect_walk(c, n->u.as_.expr, false);
+        return;
+    case ND_PAT_VARIANT:
+        for (usize i = 0; i < ALEN(n->u.pat_var.pats); i++)
+            noresurrect_walk(c, n->u.pat_var.pats[i], false);
+        for (usize i = 0; i < ALEN(n->u.pat_var.fpats); i++)
+            noresurrect_walk(c, n->u.pat_var.fpats[i], false);
+        return;
+    case ND_PAT_STRUCT:
+        for (usize i = 0; i < ALEN(n->u.pat_struct.fpats); i++)
+            noresurrect_walk(c, n->u.pat_struct.fpats[i], false);
+        return;
+    default:
+        return;
+    }
+}
+
+void ck_check_drop_body(Ck *c, Node *method) {
+    if (method->u.fn.body) noresurrect_walk(c, method->u.fn.body, false);
 }
 
 void ck_register_impl(Ck *c, Node *im, Module *home) {

@@ -8,6 +8,7 @@ use syms;
 use syms.call_candidates;
 use syms.unify_into;
 use impls.bounds_ok;
+use impls.is_drop_method;
 use syms.prelude_variant_owner;
 use impls.ty_printable;
 use impls.fmt_dir_type_ok;
@@ -71,6 +72,9 @@ use impls.impl_trait_method;
 use impls.impl_show_to_str;
 use impls.has_visible_impl;
 pub use impls.ImplSym;
+pub use impls.drop_method_of;
+pub use impls.drop_impl_exists;
+pub use impls.is_drop_method;
 pub use impls.visible_impls;
 pub use impls.impl_trait_method;
 pub use impls.impl_show_to_str;
@@ -1374,6 +1378,324 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
 // the (trait, target) impl table is per graph — but per-module
 // uniqueness refuses at declaration; visible_impls serves the
 // dispatch questions
+// the §24-5 no-resurrect walk: inside a drop body the bare name
+// `self` may appear only as a field-access base or a method-call
+// receiver — every other position is a named refusal
+fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
+  if n.kind == NodeKind.Path {
+    if !self_ok && n.segs.len() == 1 && n.segs.get(0).get() == "self" {
+      bail(mut ck, "the no-resurrect law: 'self' may not leave a drop body — only 'self.field' reads and 'self.'method() calls are legal here");
+    }
+    return;
+  }
+  if n.kind == NodeKind.Field || n.kind == NodeKind.TupIx {
+    match n.lhs {
+      Option.Some(b) => {
+        noresurrect(mut ck, b, true);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Method {
+    match n.lhs {
+      Option.Some(b) => {
+        noresurrect(mut ck, b, true);
+      },
+      Option.None => {},
+    }
+    let mut i = 0;
+    while i < n.args.len() {
+      noresurrect(mut ck, n.args.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Call {
+    match n.callee {
+      Option.Some(cl) => {
+        noresurrect(mut ck, cl, false);
+      },
+      Option.None => {},
+    }
+    let mut i = 0;
+    while i < n.args.len() {
+      noresurrect(mut ck, n.args.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Block {
+    let mut i = 0;
+    while i < n.stmts.len() {
+      noresurrect(mut ck, n.stmts.get(i).get(), false);
+      i = i + 1;
+    }
+    match n.tail {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Let {
+    match n.init {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Assign {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.If {
+    match n.cond {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.then_blk {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
+    match n.cond {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.For {
+    match n.init {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.hi {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Match {
+    match n.scrutinee {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    let mut i = 0;
+    while i < n.arms.len() {
+      noresurrect(mut ck, n.arms.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Arm {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.guard {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom {
+    match n.expr1 {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Index {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.idx {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Slice {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.lo {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.hi {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.StructLit {
+    let mut i = 0;
+    while i < n.fvals.len() {
+      noresurrect(mut ck, n.fvals.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Make {
+    match n.count {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.fill {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.SliceLit || n.kind == NodeKind.Tuple || n.kind == NodeKind.PatOr || n.kind == NodeKind.PatTuple {
+    let mut i = 0;
+    while i < n.pats.len() {
+      noresurrect(mut ck, n.pats.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.ArrayRep {
+    match n.expr1 {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Unary {
+    match n.expr1 {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Binary {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Closure {
+    match n.body {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.As {
+    match n.expr1 {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
+    let mut i = 0;
+    while i < n.pats.len() {
+      noresurrect(mut ck, n.pats.get(i).get(), false);
+      i = i + 1;
+    }
+    let mut j = 0;
+    while j < n.fpats.len() {
+      noresurrect(mut ck, n.fpats.get(j).get(), false);
+      j = j + 1;
+    }
+    return;
+  }
+}
 fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   let mut tn = "";
   if d.trait_segs.len() > 0 {
@@ -1423,6 +1745,35 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       bail(mut ck, "unknown impl target '" + d.target + "'");
       return;
     },
+  }
+  // the Drop laws (§24-6): a user struct, concrete in this cut —
+  // d2 owns the generic targets; the shape is sealed
+  if tn == "Drop" {
+    match lookup_type(ck, m, d.target) {
+      Option.Some(ts) => {
+        if ts.decl.kind != NodeKind.StructDecl {
+          bail(mut ck, "a Drop impl targets a user struct ('" + d.target + "' is not one; enums are inline values with no death check, builtins and slices carry no hook)");
+          return;
+        }
+      },
+      Option.None => {},
+    }
+    if d.targs.len() > 0 {
+      bail(mut ck, "a generic Drop target rides the follow-up cut (W.0.2.3d2); this cut targets concrete structs");
+      return;
+    }
+    let mut dj = 0;
+    while dj < d.methods.len() {
+      let f = d.methods.get(dj).get();
+      if f.name == "drop" {
+        let shape_ok = f.params.len() == 1 && f.params.get(0).get().name == "self" && f.params.get(0).get().ty == Option.None && (f.ret == Option.None || same(f.ret.get(), Ty.Unit));
+        if !shape_ok {
+          bail(mut ck, "the Drop method's shape is sealed: 'fn drop(mut self)' — no further parameters, unit return");
+          return;
+        }
+      }
+      dj = dj + 1;
+    }
   }
   // satisfaction: every body-less member implemented; defaults fill
   match lookup_type(ck, m, tn) {
@@ -1565,7 +1916,17 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // the methods themselves check as fns
   let mut k2 = 0;
   while k2 < d.methods.len() {
-    fn_check(mut ck, d.methods.get(k2).get());
+    let mf = d.methods.get(k2).get();
+    fn_check(mut ck, mf);
+    // the §24-5 no-resurrect walk rides the same pass
+    if tn == "Drop" && mf.name == "drop" {
+      match mf.body {
+        Option.Some(b) => {
+          noresurrect(mut ck, b, false);
+        },
+        Option.None => {},
+      }
+    }
     k2 = k2 + 1;
   }
 }
@@ -1578,7 +1939,11 @@ fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
     let mem = d.members.get(i).get();
     if mem.name == "eq" || mem.name == "lt" || mem.name == "hash" || mem.name == "to_str" {
       bail(mut ck, "the operator trait shapes are sealed to the prelude: '" + mem.name + "'");
-      return;
+    }
+    // the death shape seals the same way (§24-7): a user trait
+    // declaring `drop(mut self)` could never be satisfied
+    if d.name != "Drop" && mem.name == "drop" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && (mem.ret == Option.None || same(mem.ret.get(), Ty.Unit)) {
+      bail(mut ck, "the death shape ('drop(mut self)') is sealed to the prelude's Drop trait and its impls");
     }
     i = i + 1;
   }
@@ -2130,6 +2495,12 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         // order); the call's own typing already flowed through
         // the substituted ret
         let pf = picks.get(0).get();
+        // §24-8: the death-check hook is never callable by name
+        if is_drop_method(ck, pf) {
+          bail(mut ck, "'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'");
+          return rets.get(0).get();
+        }
+
         if pf.gparams.len() > 0 {
           let its = ptys.get(0).get();
           let mut bound = true;
@@ -2665,6 +3036,11 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       Option.Some(s) => {
         match s.f {
           Option.Some(f) => {
+            // §24-8: the death-check hook is never callable
+            if is_drop_method(ck, f) {
+              bail(mut ck, "'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'");
+              return Ty.Err;
+            }
             if e.args.len() != f.params.len() {
               bail(mut ck, "'" + e.name + "' expects " + format("{}", f.params.len() as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
               return Ty.Err;
@@ -3055,6 +3431,12 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   if picks.len() == 1 {
     let picked = picks.get(0).get().f;
     let _ = rets.get(0).get();
+    // §24-8: the death-check hook is never callable by name
+    if is_drop_method(ck, picked) {
+      bail(mut ck, "'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'");
+      return Ty.Err;
+    }
+
     // a GENERIC OWNER or a method with OWN parameters instantiates
     // at this call (H1.20 + W.0.2.3a: first-use registry order is
     // the driver's lowering order, exactly the free-fn law)

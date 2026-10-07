@@ -651,15 +651,21 @@ fn build_wretain(mut f: KFn) {
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-// weak_get(p) -> (tag, ref): None once the object died (masked
-// death); Some carries a peek the consumer's keep owns
+// weak_get(p) -> (tag, ref): None once the object died (rc <= 0 —
+// masked death; the <= reads the §24 sentinel as dead: a dying
+// object is dead to weak views for the duration of its own drop);
+// Some carries a peek the consumer's keep owns
 fn build_weak_get(mut f: KFn, retain: i32) {
   f.params.push(I32);
   f.results.push(I32);
   f.results.push(I32);
+  f.locals.push(I32);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Load, 0);
-  k(mut f, WOp.I32Eqz, 0);
+  k(mut f, WOp.LocalSet, 1);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32LeS, 0);
   k_t(mut f, WOp.If, I32);
   // None
   k(mut f, WOp.I32Const, 0);

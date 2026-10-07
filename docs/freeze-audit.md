@@ -447,3 +447,29 @@ five sections with no address of their own.
   CUTS: d1 concrete targets both compilers; d2 generic targets
   (`impl[T]`), registered inside the wave, refusal text points
   at it.
+
+## 0.2.3 additive wave (W.0.2.3d1 — `Drop` lands, 2026-10-08)
+
+- **`Drop`, cut d1 (concrete struct targets), both compilers.**
+  The prelude declares `trait Drop { fn drop(mut self), }`; the
+  impl laws refuse enums/builtins/slices by name, non-home
+  modules, generic targets (d2), non-death shapes, and explicit
+  calls (owner-keyed: on a type with a Drop impl the NAME `drop`
+  is the death check's). The hook seats in the walker: sentinel
+  rc := -2, raw-pointer call (no retain — the death path is the
+  authority; the body's own param release lands on the sentinel),
+  restore rc := 0, then the default field releases unchanged
+  (hook-not-replacement). weak_get's aliveness widens to
+  `rc > 0` — the ONE kernel byte change; both canary digests
+  re-pinned in this commit. The no-resurrect law enforces
+  syntactically: inside a drop body `self` may appear only as a
+  field-access base or method receiver. W.R3 frame slots exclude
+  Drop structs (the death check needs the block). Riding fixes:
+  DEFECT 106 (boot owner-method receiver leak — emit_fn's param
+  LOCAL fallback) and self's node_diverges ExprStmt case (a
+  trailing `panic(..);` diverges). Pins: drop_test + drop_panic
+  + 9 diag rows, green under BOTH runners byte-identically;
+  drop_test agrees under wasmtime; the weak-sentinel kernel law
+  pins white-box (kerneltest weak_sentinel). Slice/Vec CELL
+  deaths pin nowhere — defect 107 (open). Spec: type-system §24,
+  spec.md §1.1.

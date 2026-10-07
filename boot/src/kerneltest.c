@@ -128,6 +128,49 @@ static void retain_release_reuse(void) {
     t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 3);
 }
 
+// §24-5's runtime face: while a drop body runs, rc sits at the
+// negative sentinel and weak_get must read the block as DEAD —
+// aliveness is rc > 0, not rc == 0 (the language surface cannot
+// build a weak-to-self field, so the kernel law pins here)
+static void weak_sentinel(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    kernel_install(m, 0);
+    // scenario: p = alloc(16); mem[p] = 1 (alive); (t1,_) = weak_get(p)
+    //           mem[p] = -2 (the drop sentinel); (t2,_) = weak_get(p)
+    //           mem[p] = 0 (dead); (t3,_) = weak_get(p)
+    // return t1*4 + t2*2 + t3   -> want 4 (alive, dead, dead)
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 16); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 1);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 1);
+        s(&q, OP_I32_STORE, 0);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_CALL, k_ids.weak_get);
+        s(&q, OP_DROP, 0); s(&q, OP_LOCAL_SET, 2);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, (u64)(u32)(i32)-2);
+        s(&q, OP_I32_STORE, 0);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_CALL, k_ids.weak_get);
+        s(&q, OP_DROP, 0); s(&q, OP_LOCAL_SET, 3);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 0);
+        s(&q, OP_I32_STORE, 0);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_CALL, k_ids.weak_get);
+        s(&q, OP_DROP, 0); s(&q, OP_LOCAL_SET, 4);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_CONST, 4);
+        s(&q, OP_I32_MUL, 0);
+        s(&q, OP_LOCAL_GET, 3); s(&q, OP_I32_CONST, 2);
+        s(&q, OP_I32_MUL, 0);
+        s(&q, OP_I32_ADD, 0);
+        s(&q, OP_LOCAL_GET, 4); s(&q, OP_I32_ADD, 0);
+        add_test_fn(m, "scenario", &q, 0, 4);
+    }
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    T_CHECK(ld != NULL);
+    if (!ld) return;
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 4);
+}
+
 static void weak_pinning(void) {
     diag_reset();
     WModule *m = wmod_new();
@@ -973,6 +1016,7 @@ static Test tests[] = {
     { "kernel_exact_set", kernel_exact_set },
     { "retain_release_reuse", retain_release_reuse },
     { "weak_pinning", weak_pinning },
+    { "weak_sentinel", weak_sentinel },
     { "panic_exit", panic_exit },
     { "decimal_printer", decimal_printer },
     { "float_printer", float_printer },

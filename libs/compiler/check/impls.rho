@@ -141,6 +141,54 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
 // item-imported type's slot graph stays UNWALKED here, so its
 // default ==/hash admits (the emitter's elementwise walkers own
 // the slice-slot law; the use site reported boot's Vec behavior)
+// ---- the Drop hook (§24) ----------------------------------------------------------------
+//
+// does a Drop impl exist for this target name (any module — the
+// home-module law makes the pair unique)? The explicit-call
+// refusal keys on it: on a type with a Drop impl the NAME `drop`
+// belongs to the death check alone
+pub fn drop_impl_exists(ck: Ck, target: string) -> bool {
+  let mut mi = 0;
+  while mi < ck.g.modules.len() {
+    let imps = impls_of_module(ck, ck.g.modules.get(mi).get());
+    let mut ii = 0;
+    while ii < imps.len() {
+      let im = imps.get(ii).get();
+      if im.trait_name == "Drop" && im.target == target {
+        return true;
+      }
+      ii = ii + 1;
+    }
+    mi = mi + 1;
+  }
+  return false;
+}
+// a resolved method is death-check-only when it is named `drop`
+// and its owner carries a Drop impl
+pub fn is_drop_method(ck: Ck, f: Node) -> bool {
+  return f.name == "drop" && f.owner != "" && drop_impl_exists(ck, f.owner);
+}
+// the drop method of a CONCRETE struct decl (matched by target
+// name + home module — the home law makes the pair unique); the
+// lowering keys the walker's hook off it
+pub fn drop_method_of(ck: Ck, home: Module, name: string) -> Option[Node] {
+  let imps = impls_of_module(ck, home);
+  let mut i = 0;
+  while i < imps.len() {
+    let im = imps.get(i).get();
+    if im.trait_name == "Drop" && im.target == name && !im.generic {
+      let mut j = 0;
+      while j < im.methods.len() {
+        if im.methods.get(j).get().name == "drop" {
+          return Option.Some(im.methods.get(j).get());
+        }
+        j = j + 1;
+      }
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
 pub fn lookup_type_admission(ck: Ck, name: string) -> Option[TypeSym] {
   match syms_of(ck, ck.cur_mod) {
     Option.Some(ms) => {

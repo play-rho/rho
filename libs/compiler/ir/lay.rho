@@ -19,6 +19,7 @@ use check.lookup_type;
 use check.lookup_type_closure;
 use check.TypeSym;
 use check.ty_gsub;
+use check.drop_method_of;
 use check.render;
 use parse;
 use parse.Node;
@@ -46,6 +47,10 @@ pub struct Layout {
   size: u32,
   // 0 = no managed fields; else the walker-table id
   walker: u32,
+  // §24: the Drop impl's method node (None = no hook) — the
+  // walker calls it before the field releases; irgen computes the
+  // lowered fn name (home rides this Layout)
+  drop_m: Option[Node],
 }
 // ---- the comparison-step plans (H1.20 slice 5) ----------------------------------------------
 //
@@ -548,7 +553,20 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
     i = i + 1;
   }
   let size = (off + 7) / 8 * 8;
-  let out = Layout { key: key, decl: decl, home: home, offs: offs, ftys: ftys, size: size, walker: walker };
+  // §24: a Drop impl seats the walker even when no field needs
+  // one (the hook is the only work) — concrete targets in this
+  // cut, so the decl lookup suffices
+  let mut drop_m: Option[Node] = Option.None;
+  if decl.gparams.len() == 0 {
+    match drop_method_of(ck, home, decl.name) {
+      Option.Some(df) => {
+        drop_m = Option.Some(df);
+        walker = 1;
+      },
+      Option.None => {},
+    }
+  }
+  let out = Layout { key: key, decl: decl, home: home, offs: offs, ftys: ftys, size: size, walker: walker, drop_m: drop_m };
   ls.entries.push(out);
   return Result.Ok(out);
 }

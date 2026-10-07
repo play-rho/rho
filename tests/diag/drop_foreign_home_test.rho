@@ -1,0 +1,9 @@
+// spec: type-system §24-6 — a Drop impl lives in the target's home
+// module (death is a property of the type, like ==)
+// expect: home module
+use dropmod.Foreign;
+impl Drop for Foreign {
+  fn drop(mut self) {
+  }
+}
+fn main() -> i32 { return 0; }

@@ -994,6 +994,9 @@ static void check_impl_bodies(Ck *c, Module *m) {
             Ty *ret = ck_subst_ty(c, f->u.fn.ret, subs);
             if (!ret) ret = ty_unit();
             ck_fn_body(c, f, ps, ret, f->u.fn.params, false);
+            // the §24-5 no-resurrect walk rides the same pass (a
+            // pure syntactic refusal over the checked body)
+            if (ck_is_drop_method(c, f)) ck_check_drop_body(c, f);
         }
     }
 }

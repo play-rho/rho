@@ -28,6 +28,12 @@ trait Hash {
 trait Show {
   fn to_str(self) -> string,
 }
+// The death hook (type-system §24): a struct's walker runs this
+// before the field releases, at the death check only — never on
+// panic paths, never callable by name.
+trait Drop {
+  fn drop(mut self),
+}
 // The accessors ride B7.5's value receivers on generic enums: the
 // owner's variables are the method's own (implicit owner-generics),
 // bound at the call site by the receiver's instance.

@@ -18,6 +18,7 @@
 // unreachable; Ret loads its value and returns.
 use irgen_base;
 use irgen_base.Gen;
+use irgen_base.DropHook;
 use irgen_base.gen_one;
 use irgen_base.gen_call_fn;
 use irgen_base.gen_call;
@@ -76,6 +77,7 @@ use kernel_base.K_OFF_BUMP;
 use kernel_base.K_OFF_END;
 use kernel_base.K_OFF_POOLTOP;
 use kernel_core.kernel_install;
+use ir.ir_fn_name;
 use ir.IrParam;
 use ir.IrBlock;
 use ir.lane_count;
@@ -258,7 +260,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     ei = ei + 1;
   }
   let kids = kernel_install(mut m, nwalkers);
-  let mut g = Gen { m: m, ids: kids, fidx: new_iidx(), f: funcs.get(0).get(), code: Vec[WInstr] { buf: [], n: 0 }, locs: Vec[i32] { buf: [], n: 0 }, lanes: Vec[ValT] { buf: [], n: 0 }, blocal: 0, pool: 0, pool_of: Map[i32, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i32], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map[Vec[ValT], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[ValT]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0 };
+  let mut g = Gen { m: m, ids: kids, drop_hooks: Vec[DropHook] { buf: [], n: 0 }, fidx: new_iidx(), f: funcs.get(0).get(), code: Vec[WInstr] { buf: [], n: 0 }, locs: Vec[i32] { buf: [], n: 0 }, lanes: Vec[ValT] { buf: [], n: 0 }, blocal: 0, pool: 0, pool_of: Map[i32, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i32], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map[Vec[ValT], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[ValT]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0 };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
   // the pool
@@ -308,8 +310,8 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let mut wi = 0;
     while wi < nwalkers {
       let wl = ls.walkers.get(wi).get();
-      let wf = gen_walker_fn(mut g, wl);
       widx = g.m.imports.len() + g.m.funcs.len();
+      let wf = gen_walker_fn(mut g, wl, widx);
       g.m.funcs.push(wf);
       seg.push(widx);
       wi = wi + 1;
@@ -483,6 +485,23 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     g.m.funcs.push(body);
     reg(mut g, f.name, idx);
     fi = fi + 1;
+  }
+  // §24: the drop hooks' Call immediates resolve now — every user
+  // fn (the drop methods included) is registered above
+  if g.drop_hooks.len() > 0 {
+    let mut hi = 0;
+    while hi < g.drop_hooks.len() {
+      let h = g.drop_hooks.get(hi).get();
+      match g.fidx.get(h.name) {
+        Option.Some(tidx) => {
+          g.m.funcs.get(h.wfn - g.m.imports.len()).get().code.get(h.at).get().imm = tidx as u64;
+        },
+        Option.None => {
+          return Result.Err("irgen: the drop method '" + h.name + "' was not lowered");
+        },
+      }
+      hi = hi + 1;
+    }
   }
   // the trampolines ride after every user fn (their targets are
   // registered); the table grows and the elem segment extends
@@ -699,8 +718,32 @@ fn gen_walker_dummy(mut g: Gen) -> WFunc {
   code.push(instr(WOp.End, 0));
   return WFunc { tyidx: g.ids.walker_type, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.walk.0", pub_name: false };
 }
-fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
+// gen_walker_fn's Drop hook: -1 = no hook (nothing to patch),
+// else the CODE INDEX of the Call whose immediate needs the
+// post-registration fn index
+fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
   let mut code = Vec[WInstr] { buf: [], n: 0 };
+  // §24: the death hook rides first — the sentinel parks rc at -2
+  // while the body runs (transient retains never re-fire the
+  // walker; weak reads see rc <= 0 as dead), the call passes the
+  // raw block reference with NO retain, and the restore rewrites
+  // rc to exactly 0. The Call's index patches after the user fns
+  // register (they generate after this segment).
+  match l.drop_m {
+    Option.Some(dm) => {
+      code.push(instr(WOp.LocalGet, 0));
+      code.push(instr(WOp.I32Const, 4294967294));
+      code.push(instr(WOp.I32Store, 0));
+      code.push(instr(WOp.LocalGet, 0));
+      code.push(instr(WOp.Call, 0));
+      let hook_at = code.len() as i32 - 1;
+      code.push(instr(WOp.LocalGet, 0));
+      code.push(instr(WOp.I32Const, 0));
+      code.push(instr(WOp.I32Store, 0));
+      g.drop_hooks.push(DropHook { wfn: my_idx, at: hook_at, name: ir_fn_name(l.home, dm) });
+    },
+    Option.None => {},
+  }
   // is the field rc? replay the layout's resolution (the loop
   // rides ftys/offs alone — closure-box walkers carry no decl)
   let mut fi = 0;
