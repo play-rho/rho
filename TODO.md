@@ -2547,6 +2547,45 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   2,000-line debt (10 files over the law) is still unmapped by any
   slice and is the review's top-but-one risk.
 
+### 2026-10-07 night (session 16 — 0.2.2 RELEASED: the hygiene pass as bug-catcher; the property tail lands first)
+
+- **props_fs** (session 15's last work) committed: the fs property
+  families (tree round-trip 40 / append 60 / rename 40 / seek 60)
+  over the deterministic LCG — suites 210/210.
+- **THE RELEASE CUT, v0.2.2** (tag on this commit): gate green →
+  ring green → release.sh green → dist/ staged (three rho-boot
+  binaries + rho-0.2.2.wasm + SHA256SUMS, all verified per
+  platform: hello + full suites + canary byte-compare, linux
+  under docker arm64-native/amd64-qemu). The cut CAUGHT THREE
+  REAL HOLES, which is the hygiene pass doing its job: (1) the
+  R5 wave's musl portability set — ssize_t in an AST-only
+  translation unit, checktest's missing _DEFAULT_SOURCE, the
+  W.R5c6 fuzz round's copy-back growth buffers (rewritten as
+  generational; musl-GCC's format-truncation math cannot be
+  sized shut) — no cross build had run since 0.2.0 because no
+  release had; (2) ring.sh never created build/ring/ (a gate
+  make-clean wipes it; the grandchild staging died with the
+  child already built — mkdir -p now); (3) the stdio-poll
+  host-shape dependency — docker's /dev/null stdin flipped
+  wasi_test's 'poll stdin 0' golden to 1 inside the container;
+  boot's poll shim now answers the self VFS's documented
+  never-ready law for fd 0/1/2 (machine-independent goldens,
+  the clock's never-pin family). release.sh's stale hardcoded
+  154/154 became the discovered N/M law (gate leg 2's edit
+  finally mirrored). RELEASE.md rewritten for the production
+  line; README's status + layout current.
+- **OPEN ITEM (monitor)**: an intermittent suite flake —
+  'unknown host import' traps under fork-load, twice tonight,
+  never reproducible standalone or on rerun; the trap now NAMES
+  the module.member (the diagnosability fix landed with the
+  portability batch). Next occurrence self-identifies.
+- **Coverage audit (read-only pass)**: three pub fns with zero
+  pins anywhere — fs.is_file, io.read_line, time.from_unix_
+  millis; queued for the coverage slice.
+- W.next expanded into the 0.2.3 slice ladder (a–h,
+  smallest-unblock-first); 0.2.3a (method-level type
+  parameters) fully designed, probes drafted.
+
 ### 2026-10-07 evening (session 15 — the KERNEL wave closes 0.2.2: std.fs/process/wasi over the extern route; defects 101/102 filed and closed)
 
 - opened 18:15. The uncommitted tree at open was CLEAN (both
