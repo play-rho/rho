@@ -10,9 +10,13 @@ first. **The index/`len` unification to `usize` is the FIRST item of
 0.2.x** (§2.2) — the one gap whose cost grows with every wave that
 touches it — and the register splits: `usize` and `Clone` move into
 0.2.x, the rest become the ordered 0.4.0 register (§2.5). `Ord`
-auto-derive stays out on D27. The index **tightening** (index demands
-`usize` exactly) is the single breaking window of the 0.3.0 native
-wave — see §2.2 for why it cannot ride inside A1/A2.
+auto-derive stays out on D27. **One register item moved forward the
+same evening: `tuples` is now `W.0.2.3b`, the second slice of
+0.2.3** (§2.3) — it is pure A2, so it lands before the migration-
+heavy ABI and counting-law slices rather than after them, and the
+Iterator protocol below needs its pairs. The index **tightening**
+(index demands `usize` exactly) is the single breaking window of the
+0.3.0 native wave — see §2.2 for why it cannot ride inside A1/A2.
 
 **Baseline**: `HEAD = 9c21342` (H2.2 + H2.3 DONE — 0.2.0 released as
 `rho-boot` for darwin-aarch64 / linux-arm64 / linux-amd64 plus
@@ -225,6 +229,33 @@ Without these, "write efficient, safe wasm" is not achievable.
 
 The largest wave, isolated on purpose (§11 D20).
 
+**Slice ladder** (expanded 2026-10-07 evening into `W.0.2.3a`–`i`,
+smallest-unblock-first; `TODO.md` governs each slice's pins):
+
+- **W.0.2.3b TUPLES — first, deliberately** (2026-10-07 evening;
+  the register's item 1, pulled forward from §2.5 #1). Four reasons
+  it precedes the two migration-heavy slices below: it is pure **A2**,
+  so it touches **zero** existing programs and can therefore land
+  BEFORE the counting-law amendment rather than after it; it is the
+  **head of the 0.4.0 chain** (tuples → `#[repr(C)]` by-value →
+  `dyn`), so deferring it defers the item that needs a T1 revision;
+  the friction is **daily and already visible** — `Map` ships
+  `keys()` and no `entries()` because an entry IS a `(K, V)` pair;
+  and the Iterator protocol (W.0.2.3h) is pair-shaped throughout
+  (`next() -> Option[(K, V)]`, `zip`/`enumerate` yielding `(i, T)`).
+  NOT a value-model change: enum payload slots are already inline
+  multi-field values (`type-system.md §15`), so this is a type
+  identity plus the tuple literal as a new expression kind.
+  **Design decisions to settle before code** (each is a spec
+  question): element access form (the language has **no** positional
+  access today — every field read is named); destructuring and tuple
+  patterns in the pattern grammar; `(e)` vs `(T,)` disambiguation;
+  comptime behaviour (fold or refuse by name, never silently);
+  fmt/dump shape; and **where the code lives** — this wave must touch
+  `check/lib.rho` (5.7k lines) and `ir/lower.rho` (8.3k), both
+  already over the file-size law, so the tuple code lands in NEW
+  files and the wave repays part of that debt.
+
 - **The fixed ABI** (§3) — C ABI plus the minimal extension, plus
   `--emit-header`.
 - **Threads and capability gating** (§4).
@@ -263,7 +294,7 @@ route. Ordered by dependency, and each item now carries a classification
 
 | # | Item | Depends on | Class / note |
 | --- | --- | --- | --- |
-| 1 | **tuples** | nothing — multi-field inline values already exist (enum payloads), so a tuple needs a *type identity* (Eq/Hash/Show/Ord, generics, walker demand), not a new value model | A2 |
+| 1 | **tuples** | nothing — multi-field inline values already exist (enum payloads), so a tuple needs a *type identity* (Eq/Hash/Show/Ord, generics, walker demand), not a new value model | **PULLED FORWARD into 0.2.x** (2026-10-07 evening) as `W.0.2.3b`, ahead of the migration-heavy slices — pure A2, chain head, `Map` has no `entries()` without it, and the Iterator protocol is pair-shaped. It stays the head of this chain, so §2.5 #3 and #4 still wait on it. |
 | 2 | **associated types** | the 0.2.3 method-gparams wave | A2 |
 | 3 | **`#[repr(C)]` by-value aggregates** | #1, plus opening D30/D34 (pointers-only today) | A2 + D34 revision |
 | 4 | **`dyn` / trait objects** | #3, plus **a T1 revision** — T1 pins "no `call_indirect` outside the kernel" (`TODO.md`, landed `84ebf23`) and §5.5 records static dispatch as an asset | A2 + T1 revision |
@@ -777,7 +808,7 @@ the old unscheduled 0.3.0 register as 0.4.0 (§2.5); it reopens no decision.
 | **D32** | ABI conformance gate leg | **Yes** (§3.7) |
 | **D33** | Header flag | **`--emit-header`** |
 | **D34** | `#[repr(C)]` by-value aggregates in 0.2.x | **No** — pointers only; a clear diagnostic, registered for 0.4.0 (§2.5 #3) |
-| **D35** | Release route: 0.2.x finishes the language, 0.3.0 = native, 0.4.0 = register | **Recorded 2026-10-07.** The `usize` index/`len` unification is the first 0.2.x item (§2.2) and `Clone` joins the 0.2.3 traits wave; the index *tightening* is the one breaking window and rides 0.3.0; the old unscheduled 0.3.0 register becomes the ordered 0.4.0 register (§2.5), with automatic `Ord` derivation excluded on D27. D1–D34 keep their numbers and their meanings — this row records the route, it reopens no decision. |
+| **D35** | Release route: 0.2.x finishes the language, 0.3.0 = native, 0.4.0 = register | **Recorded 2026-10-07; amended the same evening.** The `usize` index/`len` unification is the first 0.2.x item (§2.2) and `Clone` joins the 0.2.3 traits wave; the index *tightening* is the one breaking window and rides 0.3.0; the old unscheduled 0.3.0 register becomes the ordered 0.4.0 register (§2.5), with automatic `Ord` derivation excluded on D27. **Amendment**: `tuples` moves OUT of the 0.4.0 register and into the 0.2.3 slice ladder as `W.0.2.3b` (§2.3) — pure A2, the head of the register chain, and a daily-friction item the landed std API is already routing around; §2.5 #3 and #4 still depend on it, so the chain is unchanged, only its first link moved a release earlier. D1–D34 keep their numbers and their meanings — this row records the route, it reopens no decision. |
 
 ---
 

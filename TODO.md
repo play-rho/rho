@@ -2376,7 +2376,9 @@ first). The additive law (plan §0) governs everything.
       intrinsics.v128 (intrinsics.native moved to 0.3.0, D6) —
       plan §2.3 governs. Expanded into slices 2026-10-07 evening
       (the working protocol's expand-before-start law); order is
-      smallest-unblock-first:
+      smallest-unblock-first. The ladder is `W.0.2.3a`–`i`, and its
+      second slot is **tuples** — the 0.4.0 register's item 1, pulled
+      forward (plan §2.3, D35):
 - [ ] **W.0.2.3a** method-level type parameters, both compilers.
       The grafting law change: an owner method's own `[E]` rides
       BESIDE the owner's grafted params (owner's first, own
@@ -2397,31 +2399,88 @@ first). The additive law (plan §0) governs everything.
       tests/lang/method_gparams_test (owner+own mix over Option
       and a struct owner, E from arg, E in ret) + diag rows
       (shadow refusal, cannot-infer refusal).
-- [ ] **W.0.2.3b** traits/resources I: `Drop` (§5.1 — the RAII
+- [ ] **W.0.2.3b** TUPLES — the register's item 1, PULLED FORWARD
+      (2026-10-07 evening, plan §2.3 + D35; §2.5 #1 now points here).
+      **WHY IT SITS HERE AND NOT IN 0.4.0**: (a) it has NO
+      prerequisite and needs no pin reopened — it is pure **A2**, so
+      zero existing program changes, which means it can land BEFORE
+      the two migration-heavy slices below (the ABI header layout and
+      the counting-law amendment) instead of after them; (b) it is the
+      HEAD of the 0.4.0 chain — tuples → `#[repr(C)]` by-value →
+      `dyn` — so delaying it delays the item that needs a T1
+      revision; (c) the friction is DAILY and is already visible in
+      the landed 0.2.2 API: `Map` has `keys()` and **no `entries()`**,
+      because an entry IS a `(K, V)` pair, and (d) `W.0.2.3h`'s
+      Iterator protocol is pair-shaped throughout (`next() ->
+      Option[(K, V)]`, `zip`/`enumerate` yielding `(i, T)`) — an
+      Iterator without tuples is a protocol bolted onto parallel
+      iteration.
+      NOT a value-model change: multi-field inline values already
+      exist as enum payload slots (`type-system.md §15`: "tag, then
+      payload slots"), so this needs a TYPE IDENTITY (Eq/Hash/Show
+      slotwise defaults ride §15 unchanged; `Ord` stays
+      non-derived on D27), generics, walker demand (R4/T2's registry
+      already carries user-type walkers), and the tuple literal as a
+      new expression kind.
+      **OPEN DECISIONS — settle before the first line of code**
+      (each is a spec question, not an implementation detail):
+      1. ELEMENT ACCESS: `t.0` or `t[0]`? The language has **no
+         positional access today** (zero `x.0` sites in the tree) and
+         every field read is named. `t.0` is A1-legal (it cannot
+         parse today: a `.` must be followed by an identifier) but it
+         is a new field grammar; `t[0]` collides with indexing. Pick
+         one and write it down.
+      2. DESTRUCTURING + PATTERNS: `let (a, b) = t` and `match t {
+         (a, b) => … }` — tuple patterns in the pattern grammar
+         (today's variant patterns bind by name: `Option.Some(i)`).
+      3. `(e)` DISAMBIGUATION: `(T,)` trailing comma for the
+         1-tuple vs the parenthesized expression.
+      4. COMPTIME: a tuple literal inside `const`/`static` — the fold
+         pass substitutes `Const` nodes only, so either it folds or
+         it refuses BY NAME. No silent non-fold.
+      5. FMT/DUMP: tuples ride the "literal prints on one line" law
+         (`formatting.md` §— struct/enum literals today); both
+         printers must agree byte-for-byte.
+      6. WHERE THE CODE LIVES: this touches `check/lib.rho` (5767
+         lines) and `ir/lower.rho` (8339) — both already over the
+         2000-line file law (R3 in the review). Land the tuple code in
+         NEW files (`check/tuple.rho`) rather than growing the two
+         biggest files in the tree; that also starts repaying the
+         debt with the one wave that must edit them anyway.
+      PINS (both compilers, mandatory before the checkbox flips):
+      parse/print/dump/type round-trips for every shape above, the
+      four operator-trait defaults (`==`/`hash`/`{}`/no `Ord`),
+      walker-on-demand (a tuple in a float-free, never-compared module
+      emits no k.walk), a comptime row, the refusal rows, and
+      `portmap` registration. **BOTH canaries re-pin in the landing
+      commit** (emission changes).
+- [ ] **W.0.2.3c** traits/resources I: `Drop` (§5.1 — the RAII
       gap; panic paths skip it, no-resurrect law, hook-not-
       replacement asymmetry vs Eq written down). The walker-engine
       sketch under wip/ is the design input for the release-walker
       side (iterative, per-variant enum walkers).
-- [ ] **W.0.2.3c** traits/resources II: `Default` (§5.4), the
+- [ ] **W.0.2.3d** traits/resources II: `Default` (§5.4), the
       `derive Eq, Hash` opt-in (§5.3 — changes no default; Ord
       stays non-derived), marker traits (§5.2, compile-time only).
-- [ ] **W.0.2.3d** `Clone` (A2 rider on the traits wave).
-- [ ] **W.0.2.3e** the fixed ABI (§3): rho_obj header first-field
+- [ ] **W.0.2.3e** `Clone` (A2 rider on the traits wave).
+- [ ] **W.0.2.3f** the fixed ABI (§3): rho_obj header first-field
       law, the 7-entry vtable (walker table widened), the exported
       runtime surface, `--emit-header`, the FFI whitelist refusals.
-- [ ] **W.0.2.3f** threads + capability gating (§4): Shared[T]/
+- [ ] **W.0.2.3g** threads + capability gating (§4): Shared[T]/
       Atomic[T], weak thread-affinity, `// concurrent: true`
       protocol, capability consts + the named host refusal.
-- [ ] **W.0.2.3g** `become` + the Iterator protocol with for-in.
-- [ ] **W.0.2.3h** intrinsics.v128 (the SIMD minimal set).
+- [ ] **W.0.2.3h** `become` + the Iterator protocol with for-in.
+- [ ] **W.0.2.3i** intrinsics.v128 (the SIMD minimal set).
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.
 - [ ] **W.register (0.4.0)** the breaking register, now ordered and
       scheduled after native (plan §2.5, D35; promoted from the old
-      unscheduled 0.3.0 register). In dependency order: (1) tuples
-      — multi-field inline values already exist as enum payloads, so
-      this needs a type identity (Eq/Hash/Show/Ord, generics, walker
-      demand), not a new value model, A2; (2) associated types (on
+      unscheduled 0.3.0 register). **Item (1) tuples was PULLED
+      FORWARD into 0.2.3 on 2026-10-07 evening — it is now
+      `W.0.2.3b`** (pure A2, chain head, `Map` has no `entries()`
+      without it, and the Iterator protocol is pair-shaped); it is
+      still the chain's first link, so the items below keep waiting on
+      it. In dependency order: (2) associated types (on
       the 0.2.3 gparams wave), A2; (3) `#[repr(C)]` by-value
       aggregates — needs #1 plus a D30/D34 opening (pointers-only
       today), A2 + D34 revision; (4) `dyn`/trait objects — needs #3
@@ -2435,6 +2494,58 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-07 evening (session 16 — the tuple directive: `tuples` pulled forward into 0.2.3 as `W.0.2.3b`)
+
+DOCS-ONLY (the review thread; zero code touched, tree left as found).
+- **`tuples` LEAVES the 0.4.0 register** (plan §2.5 #1) and becomes
+  the **second slice of the 0.2.3 ladder**, `W.0.2.3b` — which
+  renumbers the old b–h ladder to c–i. Nothing outside the ladder
+  referenced those ids (checked before renumbering), so the shift
+  broke no reference; the `W.0.2.3c` `Drop` entry is byte-identical
+  after the shift.
+- **WHY, in one line: it is the only register item that is pure A2,
+  so it can land BEFORE the migration-heavy slices instead of after
+  them.** The 0.2.3 ladder's own ordering principle is
+  smallest-unblock-first; this is the biggest unblock in the tree.
+  Four supports, in the order they decided it:
+  1. **Zero migration surface.** The counting-law amendment (§4) and
+     the ABI header layout (W.0.2.3f/g) both MOVE existing code. A
+     pure-addition wave before them keeps their regression surfaces
+     attributable — the alternative is finding out which of nine
+     slices broke a fixture.
+  2. **Chain head.** `tuples → #[repr(C)] by-value → dyn`, and `dyn`
+     is the item that needs a **T1 revision** (reversing "no
+     `call_indirect` outside the kernel", landed 84ebf23). Delaying
+     the head delays the most expensive design conversation.
+  3. **Daily friction, visible in the shipped API.** `Map` today has
+     `keys()` and **no `entries()`** — an entry IS a `(K, V)` pair, so
+     the landed 0.2.2 collection API is visibly routing around the
+     missing tuple.
+  4. **The Iterator protocol needs pairs.** W.0.2.3h's `for`-in is
+     pair-shaped throughout (`next() -> Option[(K, V)]`, `zip` /
+     `enumerate` yielding `(i, T)`); without tuples the protocol
+     degrades into parallel iteration.
+- **COST CORRECTION, recorded because the review got it wrong
+  first**: this is NOT a one-commit cut. It is a new expression kind
+  across both compilers (parse / check / fmt / dump / emit / comptime
+  / walkers) — W.R6/W.R7 class, not a slice-class change. Six
+  decisions are open and are listed as an explicit pre-code checklist
+  in the entry; the two that are genuinely spec questions: **element
+  access form** (the language has NO positional access today — zero
+  `x.0` sites in the tree, every field read is named; `t.0` is
+  A1-legal because it cannot parse today, but it is a new field
+  grammar, and `t[0]` collides with indexing) and **tuple patterns**
+  in the pattern grammar (today's variant patterns bind by name).
+- **FILE-SIZE LAW, decided in advance rather than after**: this wave
+  must touch `check/lib.rho` (5,767 lines) and `ir/lower.rho`
+  (8,339) — both already over the project's own 2,000-line law, and
+  `ir/lower.rho` is the single largest source in the tree at 4.2x.
+  The tuple code lands in **NEW files** (`check/tuple.rho` and its
+  lowering sibling), so the one wave that must edit those files
+  repays part of the debt instead of deepening it. The wider
+  2,000-line debt (10 files over the law) is still unmapped by any
+  slice and is the review's top-but-one risk.
 
 ### 2026-10-07 evening (session 15 — the KERNEL wave closes 0.2.2: std.fs/process/wasi over the extern route; defects 101/102 filed and closed)
 
