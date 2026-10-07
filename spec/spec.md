@@ -15,6 +15,13 @@ exact header layout is the implementation's, not law.
 
 - `rc` — strong count. `rc → 0` runs the block's drop walker, which
   releases every managed field and element; the block is then dead.
+  When the type carries an `impl Drop` (type-system §24), the
+  walker runs that hook FIRST — the body sees the fields alive —
+  and the field releases follow unchanged (`Drop` is a hook, not
+  a replacement). While the hook runs, `rc` sits at a negative
+  sentinel: weak views read the block as dead (`weak.get()` is
+  `None` — aliveness is `rc > 0`), and no transient retain can
+  re-fire the walker. The hook never runs on panic paths.
 - `wrc` — weak count: the number of live weak views. A weak view
   is a **managed value** — every copy of it retains (`wrc` += 1)
   and every destruction of it releases (`wrc` -= 1), the same

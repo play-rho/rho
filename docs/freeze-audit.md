@@ -421,3 +421,29 @@ five sections with no address of their own.
   seat and no existing construct's emission changed — the re-pin
   law's deliberate-emission-change condition did not fire).
   Spec: type-system §23, syntax §3/§6.2, formatting §5.1c.
+
+## 0.2.3 additive wave (W.0.2.3d — `Drop`, docs-first 2026-10-08)
+
+- **`Drop` — the death hook** (type-system §24, ten laws). DOCS
+  FIRST: the spec section + spec.md §1.1's death-check amendment
+  land before any code. The load-bearing settlements beyond plan
+  §5.1's three laws: the hook seats IN THE WALKER, before the
+  field releases, and runs at the DEATH CHECK — never at a
+  non-final owner's scope exit (the count is the trigger, not the
+  syntax; overwrite/container/closure deaths all fire it); the
+  no-resurrect law is ENFORCED two ways — syntactically (inside
+  the body `self` may only be a field-access base or a method
+  receiver; every other position refuses by name) and at runtime
+  (a negative-rc sentinel while the body runs, so `self.helper()`
+  never re-fires the walker and `weak.get()` reads the dying
+  block as dead — aliveness widens from `rc == 0` to `rc <= 0`,
+  invisible pre-Drop, the ONE kernel byte change, so both canary
+  digests re-pin in the landing commit); `drop` cannot be called
+  (explicit `x.drop()` refuses — a type writes a second ordinary
+  method for explicit close); the death shape is sealed like the
+  operator shapes; targets are user structs in the home module
+  (enums/builtins/slices refuse by name); panic paths skip the
+  hook (the defer law) and a panicking body traps mid-hook.
+  CUTS: d1 concrete targets both compilers; d2 generic targets
+  (`impl[T]`), registered inside the wave, refusal text points
+  at it.

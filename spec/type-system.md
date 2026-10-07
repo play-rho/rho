@@ -799,3 +799,98 @@ never-listed element inherits the element's refusal. `weak` and
 `comptime` refuses array literals by name — `an array literal
 is not a comptime value` (the fold pass substitutes `Const`
 nodes only).
+
+## 24. `Drop` — the death hook (W.0.2.3d, 0.2.x additive)
+
+The prelude declares the resource hook:
+
+```
+trait Drop { fn drop(mut self); }
+```
+
+`Drop` is the user's seat at the **death check** — the release
+that takes a block's `rc` to 0 (`spec.md` §1.1/§1.4). It is the
+RAII surface: a guard type closes its handle, logs its exit,
+releases its lock — as a property of the type, at the moment the
+last owner lets go, wherever that is (scope exit, overwrite,
+container death, process wind-down). Ten laws:
+
+1. **The hook seats in the walker, before the field releases.**
+   At `rc → 0` the block's drop walker runs the satisfying
+   `drop` FIRST — the body sees every field still alive — and
+   then releases the managed fields exactly as the default
+   walker always did. **`Drop` is a hook, not a replacement**:
+   a type without an impl keeps the default walker unchanged.
+   This is deliberately the opposite of `Eq` (§15), whose impl
+   replaces the default comparison entirely; the asymmetry is
+   law because the two defaults mean different things — one is
+   an observation the type may redefine, the other is ownership
+   bookkeeping the type may only observe.
+2. **Exactly once, at the death check — never at scope exit of a
+   non-final owner.** `let b = a;` does not run `drop` at `b`'s
+   exit unless `b` is the last owner; the check is the count,
+   not the syntax. Overwrites, container deaths, and closure-
+   environment deaths all route through the same check and so
+   all run the hook.
+3. **Order at a scope exit**: the scope's deferred statements
+   run LIFO among themselves, then the scope's bindings die LIFO
+   (each death check firing its hook); inner scopes unwind
+   entirely before outer ones. `defer` registered before a
+   binding runs after that binding's death.
+4. **Panic paths skip it.** A panic is process-fatal (there is
+   no unwinding); drops of live locals do not run — the same law
+   `defer` rides. Stack overflow and out-of-memory are panics.
+5. **No resurrect — enforced.** Inside a `drop` body the name
+   `self` may appear ONLY as the base of a field access or as
+   the receiver of a method call; any other occurrence (an
+   argument, an assignment right side, a return value, a
+   closure capture, a match scrutinee) is a compile error by
+   name. The death check cannot re-enter: while the body runs
+   the block's `rc` sits at a negative sentinel, so balanced
+   transient retains (`self.helper()`) never re-fire the walker,
+   and `weak.get()` on any view of the dying block reads `None`
+   — **a dying object is dead to weak views for the duration of
+   its own drop** (weak aliveness is `rc > 0`). When the body
+   returns, the walker restores `rc` to 0 and the field releases
+   proceed; a stored alias fabricated against these laws would
+   watch a dead block — the refusal closes the door at the
+   source. A helper that stores its own receiver (transitive
+   escape) is a contract violation the compiler does not detect,
+   the same stance §15 takes on `eq`'s equivalence contract.
+6. **Targets are user structs, in the home module** — the same
+   two pinned rules as the operator traits (§15): death is a
+   property of the type, identical in every module. Enum
+   targets, builtin targets, and slice targets refuse by name
+   (enums are inline values with no death check; builtins and
+   slices carry no user hook — a slice's cells die through
+   their own types' hooks). In 0.2.3's first cut the target is
+   a CONCRETE struct: a generic target (`impl[T] Drop for
+   Box[T]`) refuses by name pointing at the follow-up cut.
+7. **The shape is sealed**: a member named `drop` with the
+   death shape (`mut self`, no further parameters, unit return)
+   may be declared in exactly two places — the prelude's own
+   `Drop` trait and a `Drop` impl's method. A user trait
+   declaring it is a dead door closed at the declaration (the
+   §15 operator-shape seal, applied to the hook).
+8. **`drop` cannot be called.** The method exists for the death
+   check alone; an explicit `x.drop()` (or `self.drop()` inside
+   a drop body — double death) is a compile error by name. A
+   type that needs an explicit close writes a second,
+   ordinary method and calls it from `drop`.
+9. **A drop body that panics traps the process** — the remaining
+   field releases of that block and the drops of any other live
+   values do not run (law 4 applied mid-hook). The walker runs
+   no cleanup of its own: panic is fatal.
+10. **Death recursion rides the call stack**: a parent's field
+    release may run a child's hook, transitively; the depth cap
+    is the call-stack cap (the comparison walkers' law). The
+    iterative-walker design stays with the ABI wave's
+    frame-memory revisit.
+
+Satisfaction is the §4 impl-block law; `Drop` declares no
+default body, so the impl must provide `drop`. `Drop` interacts
+with no operator: it adds no `==`/`hash`/`Show` behavior, and an
+`impl Eq` (say) beside an `impl Drop` is two independent impls.
+A `weak[T]` field of a dropping block releases as the default
+walker always released it — the hook sees the weak alive (law
+5's sentinel governs the dying block itself, not its fields).

@@ -2602,11 +2602,46 @@ first). The additive law (plan §0) governs everything.
       law, and dump rows; `portmap` registration; BOTH canaries
       re-pin in the landing commit (emission changes).
 
-- [ ] **W.0.2.3d** traits/resources I: `Drop` (§5.1 — the RAII
-      gap; panic paths skip it, no-resurrect law, hook-not-
-      replacement asymmetry vs Eq written down). The walker-engine
-      sketch under wip/ is the design input for the release-walker
-      side (iterative, per-variant enum walkers).
+- [ ] **W.0.2.3d** traits/resources I: `Drop` (plan §5.1 — the RAII
+      gap). [docs-first settled 2026-10-08; type-system §24 is the
+      law: ten laws — the hook seats in the WALKER before the field
+      releases (hook-not-replacement, the deliberate opposite of
+      Eq), exactly-once at the DEATH CHECK (never at a non-final
+      owner's scope exit; overwrite/container/closure deaths all
+      route through it), scope-exit order = defers LIFO then
+      binding deaths LIFO inner-scopes-first, panic paths SKIP it
+      (the defer law), NO-RESURRECT enforced syntactically (self
+      appears only as field-access base or method receiver inside
+      the body) + the negative-rc SENTINEL while the body runs
+      (transient retains never re-fire the walker; weak views read
+      the dying block as dead — aliveness becomes `rc > 0`, the
+      one kernel byte change, weak_get's test) + transitive escapes
+      are the contract's business (Eq's stance), targets = user
+      structs in the home module (the §15 twin; enums/builtins/
+      slices refuse by name), the SHAPE is sealed (`drop(mut
+      self)` only in the prelude trait and Drop impls), `drop`
+      CANNOT be called (explicit x.drop() refuses by name — write
+      a second ordinary method for explicit close), a panicking
+      drop body traps mid-hook, and death recursion rides the call
+      stack (the iterative walker stays with the ABI wave). CUTS:
+      d1 = concrete targets on both compilers (the prelude trait,
+      the checker laws, the walker sentinel hook, the weak_get
+      aliveness widening re-pinning BOTH canaries — a kernel byte
+      change fires the re-pin law); d2 (registered follow-up, same
+      wave) = GENERIC targets (impl[T] Drop for Box[T] — forces
+      drop-method instantiation off struct instances, not calls:
+      boot's ck_inst recording + self's decl cloning). Pins:
+      tests/lang/drop_test (order: LIFO deaths, parent-before-
+      child fields, exactly-once under shared owners, overwrite
+      deaths, container deaths, defer interleave, the panic skip,
+      weak-reads-dead-during-drop) + diag rows (enum target,
+      builtin/slice target, non-home module, generic target→d2,
+      the sealed shape on a user trait, explicit call, the
+      no-resurrect positions, missing member) — green under BOTH
+      runners byte-identically.] The walker-engine sketch under
+      wip/ remains the design input for the RELEASE-walker side
+      (iterative, per-variant enum walkers — §24 law 10 parks it
+      with the ABI wave).
 - [ ] **W.0.2.3e** traits/resources II: `Default` (§5.4), the
       `derive Eq, Hash` opt-in (§5.3 — changes no default; Ord
       stays non-derived), marker traits (§5.2, compile-time only).
