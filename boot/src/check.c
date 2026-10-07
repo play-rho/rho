@@ -46,6 +46,11 @@ Sem *sem_of(Node *n) {
 // "a float flowed" is exactly "the family may be called")
 static bool g_saw_float;
 
+// defect 101: a base directive ({:x} and kin) renders through
+// k.sprint_bits — an INTEGER tail wrongly parked behind the float
+// gate; a no-float module that formats a base still needs it
+static bool g_saw_base;
+
 Sem *sem_set(Node *n, Ty *ty) {
     Sem *s = sem_of(n);
     s->ty = ty;
@@ -55,6 +60,10 @@ Sem *sem_set(Node *n, Ty *ty) {
 }
 
 bool ck_saw_float(void) { return g_saw_float; }
+
+void ck_note_base_directive(void) { g_saw_base = true; }
+
+bool ck_saw_base(void) { return g_saw_base; }
 
 // The enum recursion law: a variant payload may not embed its own
 // enum (transitively, through other enums' payloads) WITHOUT an
@@ -1037,6 +1046,7 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
                      usize nsets) {
     g_saw_float = false;   // W.R4: per-compile reset (the driver's
                            // real entry — check_graph delegates here)
+    g_saw_base = false;
     // arena-lived so g_ck stays valid after the pass (tests, driver)
     Ck *ck = arena_alloc(g_ar, sizeof *ck, 16);
     memset(ck, 0, sizeof *ck);

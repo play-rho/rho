@@ -13,6 +13,10 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <inttypes.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include <string.h>
+#include <stdlib.h>
 #include "wasm.h"
 #include "diag.h"
 
@@ -806,6 +810,86 @@ static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
     return 0;
 }
 
+// ---- the 0.2.2 fs shim helpers -------------------------------------------------------
+//
+// preview1 filetype law: unknown 0, block 1, char 2, directory 3,
+// regular 4, socket_dgram 5, socket_stream 6, symlink 7 (fifo and
+// other exotics fold to unknown — nothing pins them)
+static u8 wasi_filetype(mode_t m) {
+    if (S_ISDIR(m)) return 3;
+    if (S_ISREG(m)) return 4;
+    if (S_ISLNK(m)) return 7;
+    if (S_ISCHR(m)) return 2;
+    if (S_ISBLK(m)) return 1;
+    if (S_ISSOCK(m)) return 6;
+    return 0;
+}
+
+static u8 wasi_dirent_type(u8 dt) {
+    switch (dt) {
+    case DT_DIR: return 3;
+    case DT_REG: return 4;
+    case DT_LNK: return 7;
+    case DT_BLK: return 1;
+    case DT_SOCK: return 6;
+    case DT_FIFO:
+    case DT_CHR: return 2;
+    default: return 0;
+    }
+}
+
+// the 64-byte preview1 filestat: dev, ino, filetype u8 + pad,
+// nlink, size, atim/mtim/ctim (whole seconds — the nanosecond
+// halves never leave the host; goldens never pin times)
+static void put_filestat(u8 *out, const struct stat *st) {
+    memset(out, 0, 64);
+    u64 v;
+    v = (u64)st->st_dev;
+    memcpy(out + 0, &v, 8);
+    v = (u64)st->st_ino;
+    memcpy(out + 8, &v, 8);
+    out[16] = wasi_filetype(st->st_mode);
+    v = (u64)st->st_nlink;
+    memcpy(out + 24, &v, 8);
+    v = (u64)st->st_size;
+    memcpy(out + 32, &v, 8);
+#ifdef __APPLE__
+    v = (u64)st->st_atimespec.tv_sec;
+    memcpy(out + 40, &v, 8);
+    v = (u64)st->st_mtimespec.tv_sec;
+    memcpy(out + 48, &v, 8);
+    v = (u64)st->st_ctimespec.tv_sec;
+    memcpy(out + 56, &v, 8);
+#else
+    v = (u64)st->st_atime;
+    memcpy(out + 40, &v, 8);
+    v = (u64)st->st_mtime;
+    memcpy(out + 48, &v, 8);
+    v = (u64)st->st_ctime;
+    memcpy(out + 56, &v, 8);
+#endif
+}
+
+// the three-lane path mutators: kind 0 mkdir, 1 unlink, 2 rmdir
+// (dirfd is the preopen 3 = cwd, resolved by the host's cwd — the
+// path_open shim's law)
+static u32 host_path_op(Exe *x, u64 *args, usize nargs, void *unused,
+                        int kind, u64 unused2) {
+    (void)unused;
+    (void)unused2;
+    if (nargs != 3 || args[2] > 4096
+        || args[1] + args[2] > (u64)x->mem_pages * 65536ULL) return 8;
+    char path[4097];
+    memcpy(path, x->mem + args[1], (size_t)args[2]);
+    path[args[2]] = 0;
+    int rc = kind == 0 ? mkdir(path, 0755)
+            : kind == 1 ? unlink(path)
+                        : rmdir(path);
+    if (rc == 0) return 0;
+    return errno == ENOENT ? 44
+           : (errno == EEXIST || errno == ENOTEMPTY) ? 39 : 8;
+}
+
 static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
                         u64 *result, bool *has_result) {
     WImport *imp = &x->m->imports[imp_idx];
@@ -893,8 +977,12 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
         //     -> errno (std.io; the preopen dirfd 3 maps to the
         //     host cwd; wasmtime 40's nine-lane linkage verified
         //     empirically — the fd-out pointer is the LAST lane)
+        // 0.2.2: oflags bit1 (DIRECTORY) and fdflags bit2 (APPEND)
+        // are honored for the std.fs extern route — the kernel
+        // tail's 9/0 oflags lanes keep their historical behavior
         if (strcmp(imp->name, "path_open") == 0 && (nargs == 8 || nargs == 9)) {
             u64 fd_out = nargs == 9 ? args[8] : args[7];
+            u64 fdflags = nargs == 9 ? args[7] : 0;
             u32 fd = (u32)~0u;
             if (args[3] > 4096
                 || args[2] + args[3] > (u64)x->mem_pages * 65536ULL) {
@@ -905,11 +993,21 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
             char path[4097];
             memcpy(path, x->mem + args[2], args[3]);
             path[args[3]] = 0;
-            int flags = (args[4] & 1) ? (O_CREAT | O_TRUNC | O_WRONLY)
-                                      : O_RDONLY;
+            u32 oflags = (u32)args[4];
+            bool write = (oflags & 1) || (fdflags & 4);   // creat or append
+            int flags = write ? O_WRONLY : O_RDONLY;
+            if (oflags & 1) flags |= O_CREAT;
+            // the kernel tail folds TRUNC into its creat mode (oflags
+            // 9); a plain creat keeps TRUNC too (preview1 semantics:
+            // TRUNC is its own bit, but no caller passes creat without
+            // trunc yet — std.fs appends with fdflags instead)
+            if (oflags & 1) flags |= O_TRUNC;
+            if (oflags & 2) flags |= O_DIRECTORY;
+            if (oflags & 4) flags |= O_EXCL;
+            if (fdflags & 4) flags |= O_APPEND;
             int host = open(path, flags, 0644);
             if (host < 0) {
-                *result = 44;   // errno-ish: no such file
+                *result = errno == ENOENT ? 44 : 8;
             } else {
                 fd = (u32)host;
                 *result = 0;
@@ -922,6 +1020,235 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
         // fd_close(fd) -> errno
         if (strcmp(imp->name, "fd_close") == 0 && nargs == 1) {
             close((int)args[0]);
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
+        // ---- the std.fs / std.process syscall shims (0.2.2) -----------------------
+        // fd_seek(fd, offset:i64, whence, newoffset_ptr) -> errno
+        // (whence: 0 set, 1 cur, 2 end; preview1's law)
+        if (strcmp(imp->name, "fd_seek") == 0 && nargs == 4) {
+            static const int wh[3] = { SEEK_SET, SEEK_CUR, SEEK_END };
+            int w = args[2] < 3 ? wh[args[2]] : SEEK_SET;
+            off_t r = lseek((int)args[0], (off_t)(i64)args[1], w);
+            if (r < 0) {
+                *result = 8;
+            } else {
+                u64 pos = (u64)r;
+                if (args[3] + 8 <= (u64)x->mem_pages * 65536ULL)
+                    memcpy(x->mem + args[3], &pos, 8);
+                *result = 0;
+            }
+            *has_result = true;
+            return true;
+        }
+        // fd_tell(fd, offset_ptr) -> errno
+        if (strcmp(imp->name, "fd_tell") == 0 && nargs == 2) {
+            off_t r = lseek((int)args[0], 0, SEEK_CUR);
+            if (r < 0) {
+                *result = 8;
+            } else {
+                u64 pos = (u64)r;
+                if (args[1] + 8 <= (u64)x->mem_pages * 65536ULL)
+                    memcpy(x->mem + args[1], &pos, 8);
+                *result = 0;
+            }
+            *has_result = true;
+            return true;
+        }
+        // fd_fdstat_get(fd, buf) -> errno — 24 bytes: filetype u8,
+        // flags u16, rights_base u64, rights_inh u64 (rights stay 0:
+        // the interp shim is deterministic, never a rights oracle)
+        if (strcmp(imp->name, "fd_fdstat_get") == 0 && nargs == 2) {
+            struct stat st;
+            memset(&st, 0, sizeof st);
+            if (args[1] + 24 > (u64)x->mem_pages * 65536ULL
+                || fstat((int)args[0], &st) != 0) {
+                *result = 8;
+            } else {
+                memset(x->mem + args[1], 0, 24);
+                u16 zero16 = 0;
+                memcpy(x->mem + args[1] + 2, &zero16, 2);
+                x->mem[args[1]] = wasi_filetype(st.st_mode);
+                *result = 0;
+            }
+            *has_result = true;
+            return true;
+        }
+        // path_filestat_get(fd, flags, path, path_len, buf) -> errno
+        // (the 64-byte filestat: dev, ino, filetype, nlink, size,
+        // atim/mtim/ctim — seconds only, never pinned by goldens)
+        if (strcmp(imp->name, "path_filestat_get") == 0 && nargs == 5) {
+            if (args[3] > 4096
+                || args[2] + args[3] > (u64)x->mem_pages * 65536ULL
+                || args[4] + 64 > (u64)x->mem_pages * 65536ULL) {
+                *result = 8;
+                *has_result = true;
+                return true;
+            }
+            char path[4097];
+            memcpy(path, x->mem + args[2], args[3]);
+            path[args[3]] = 0;
+            struct stat st;
+            if (stat(path, &st) != 0) {
+                *result = 44;
+            } else {
+                put_filestat(x->mem + args[4], &st);
+                *result = 0;
+            }
+            *has_result = true;
+            return true;
+        }
+        // fd_filestat_get(fd, buf) -> errno
+        if (strcmp(imp->name, "fd_filestat_get") == 0 && nargs == 2) {
+            struct stat st;
+            if (args[1] + 64 > (u64)x->mem_pages * 65536ULL
+                || fstat((int)args[0], &st) != 0) {
+                *result = 8;
+            } else {
+                put_filestat(x->mem + args[1], &st);
+                *result = 0;
+            }
+            *has_result = true;
+            return true;
+        }
+        // fd_readdir(fd, buf, buf_len, cookie:i64, bufused_ptr) -> errno
+        // (preview1 dirent layout: d_next u64, d_ino u64, d_namlen
+        // u32, d_type u8, name at 24; entry k carries d_next = k so
+        // the resume cookie is the count consumed; . and .. skipped)
+        if (strcmp(imp->name, "fd_readdir") == 0 && nargs == 5) {
+            if (args[1] + args[2] > (u64)x->mem_pages * 65536ULL
+                || args[4] + 4 > (u64)x->mem_pages * 65536ULL) {
+                *result = 8;
+                *has_result = true;
+                return true;
+            }
+            int dupfd = dup((int)args[0]);
+            DIR *d = dupfd >= 0 ? fdopendir(dupfd) : NULL;
+            if (!d) {
+                if (dupfd >= 0) close(dupfd);
+                *result = 8;
+                *has_result = true;
+                return true;
+            }
+            u64 skip = args[3];     // entries with d_next <= cookie
+            u64 wrote = 0, next = args[3];
+            struct dirent *de;
+            while ((de = readdir(d)) != NULL) {
+                if (strcmp(de->d_name, ".") == 0
+                    || strcmp(de->d_name, "..") == 0) continue;
+                if (skip > 0) {
+                    skip--;
+                    continue;
+                }
+                u64 namlen = strlen(de->d_name);
+                // tight pack, no tail padding — wasmtime's own
+                // layout (the caller recomputes the stride from
+                // d_namlen; there is no d_reclen field)
+                u64 entlen = 24 + namlen;
+                if (wrote + entlen > args[2]) {
+                    if (wrote == 0) {
+                        // nothing fit at all: NOSPC, nothing consumed
+                        closedir(d);
+                        *result = 70;
+                        *has_result = true;
+                        return true;
+                    }
+                    break;
+                }
+                next++;
+                memcpy(x->mem + args[1] + wrote, &next, 8);      // d_next
+                u64 ino = (u64)de->d_ino;
+                memcpy(x->mem + args[1] + wrote + 8, &ino, 8);   // d_ino
+                u32 nl = (u32)namlen;
+                memcpy(x->mem + args[1] + wrote + 16, &nl, 4);   // d_namlen
+                u8 ty = wasi_dirent_type(de->d_type);
+                memcpy(x->mem + args[1] + wrote + 20, &ty, 1);  // d_type
+                memset(x->mem + args[1] + wrote + 21, 0, 3);    // pad
+                memcpy(x->mem + args[1] + wrote + 24, de->d_name, namlen);
+                wrote += entlen;
+            }
+            closedir(d);
+            u32 w32 = (u32)wrote;
+            memcpy(x->mem + args[4], &w32, 4);
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
+        // path_create_directory(fd, path, path_len) -> errno
+        if (strcmp(imp->name, "path_create_directory") == 0 && nargs == 3) {
+            *result = host_path_op(x, args, nargs, NULL, 0, 0);
+            *has_result = true;
+            return true;
+        }
+        // path_rename(fd, old, old_len, new_fd, new, new_len) -> errno
+        if (strcmp(imp->name, "path_rename") == 0 && nargs == 6) {
+            char oldp[4097], newp[4097];
+            if (args[2] > 4096 || args[1] + args[2] > (u64)x->mem_pages * 65536ULL
+                || args[5] > 4096
+                || args[4] + args[5] > (u64)x->mem_pages * 65536ULL) {
+                *result = 8;
+                *has_result = true;
+                return true;
+            }
+            memcpy(oldp, x->mem + args[1], args[2]);
+            oldp[args[2]] = 0;
+            memcpy(newp, x->mem + args[4], args[5]);
+            newp[args[5]] = 0;
+            *result = rename(oldp, newp) == 0 ? 0 : (errno == ENOENT ? 44 : 8);
+            *has_result = true;
+            return true;
+        }
+        // path_unlink_file(fd, path, path_len) -> errno
+        if (strcmp(imp->name, "path_unlink_file") == 0 && nargs == 3) {
+            *result = host_path_op(x, args, nargs, NULL, 1, 0);
+            *has_result = true;
+            return true;
+        }
+        // path_remove_directory(fd, path, path_len) -> errno
+        if (strcmp(imp->name, "path_remove_directory") == 0 && nargs == 3) {
+            *result = host_path_op(x, args, nargs, NULL, 2, 0);
+            *has_result = true;
+            return true;
+        }
+        // args_sizes_get(argc_ptr, bufsize_ptr) -> errno — the
+        // deterministic shim: interpreted runs see NO argv (the
+        // goldens stay machine-independent; external runtimes see
+        // the real argv — the same never-pin law as the clock)
+        if (strcmp(imp->name, "args_sizes_get") == 0 && nargs == 2) {
+            if (args[0] + 4 <= (u64)x->mem_pages * 65536ULL) {
+                u32 z = 0;
+                memcpy(x->mem + args[0], &z, 4);
+            }
+            if (args[1] + 4 <= (u64)x->mem_pages * 65536ULL) {
+                u32 z = 0;
+                memcpy(x->mem + args[1], &z, 4);
+            }
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
+        if (strcmp(imp->name, "args_get") == 0 && nargs == 2) {
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
+        // environ_sizes_get(envc_ptr, bufsize_ptr) -> errno — the
+        // deterministic empty-environ shim (same law as args)
+        if (strcmp(imp->name, "environ_sizes_get") == 0 && nargs == 2) {
+            if (args[0] + 4 <= (u64)x->mem_pages * 65536ULL) {
+                u32 z = 0;
+                memcpy(x->mem + args[0], &z, 4);
+            }
+            if (args[1] + 4 <= (u64)x->mem_pages * 65536ULL) {
+                u32 z = 0;
+                memcpy(x->mem + args[1], &z, 4);
+            }
+            *result = 0;
+            *has_result = true;
+            return true;
+        }
+        if (strcmp(imp->name, "environ_get") == 0 && nargs == 2) {
             *result = 0;
             *has_result = true;
             return true;

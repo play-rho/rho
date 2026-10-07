@@ -866,7 +866,12 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     em.nkernel = kernel_install_f(em.m,
                                   (u32)ALEN(em.walkers)
                                   + (u32)em.nclosure_walkers,
-                                  ck_saw_float());
+                                  // defect 101: sprint_bits is an
+                                  // integer render tail wrongly parked
+                                  // behind the float gate — a no-float
+                                  // module with a base directive still
+                                  // calls it
+                                  ck_saw_float() || ck_saw_base());
 
     // fn-index pre-pass (B8.3): reserve every non-generic fn's
     // index in emission order BEFORE any body emits, so forward

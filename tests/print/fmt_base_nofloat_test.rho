@@ -1,0 +1,14 @@
+// spec: TODO defect 101 — base directives ({:x} kin) in a FLOAT-FREE
+// module: k.sprint_bits was parked behind the float gate, so a no-float
+// module emitted the call to function index 0 — an INVALID module
+// (local.set type mismatch under wasm-validate; the interpreter died
+// 'stack underflow'). The kernel now emits sprint_bits whenever a base
+// directive was seen (self never had the bug — this pins the boot fix)
+// exit: 0
+// out: 5 FF FF 101 10 00ff
+fn main() -> i32 {
+  printf("{:x} {:X} {:X} {:b} {:o} ", 5, 255, 255, 5, 8);
+  printf("{:04x}", 255);
+  printf("\n");
+  return 0;
+}

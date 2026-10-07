@@ -168,6 +168,7 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                 u32 holes = 0;
                 for (u32 k = 0; k < nev; k++) {
                     if (!evs[k].is_hole) continue;
+                    if (evs[k].dir.base) ck_note_base_directive();
                     holes++;
                     if (holes > nargs - 1) continue;   // the count check reports
                     Ty *t = ck_expr(c, args[holes], NULL);
