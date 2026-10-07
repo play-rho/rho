@@ -63,7 +63,10 @@ command -v wasm-validate >/dev/null 2>&1 \
 # ---- the grandchild: child under wasmtime builds hello ---------------------------------
 # the child reads its request from build/selfcli.txt (the
 # language has no argv) and resolves every source path through
-# the preopen — stage INSIDE the repo (io_crossrt's --dir law)
+# the preopen — stage INSIDE the repo (io_crossrt's --dir law);
+# build/ may be FRESH (a gate leg-1 make clean wipes it) — the
+# staging dir is ours to create
+mkdir -p build/ring
 cp "$HELLO" build/ring/hello2.rho
 rm -f build/ring/hello2.wasm
 printf 'build\nbuild/ring/hello2.rho\n' > build/selfcli.txt

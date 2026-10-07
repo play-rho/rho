@@ -1,6 +1,7 @@
 // checktest.c — the checker battery. B4.1: the symbol layer —
 // prelude identity, tables, resolution ladder, method candidates.
 
+#define _DEFAULT_SOURCE   // mkdtemp: hidden on strict-C11 musl
 #include "selftest.h"
 #include "check.h"
 #include "check_i.h"
@@ -32,7 +33,7 @@ static Sym *syms2(Sym a, Sym b) { Sym *v = NULL; APUSH(v, a); APUSH(v, b); retur
 
 static Ck *build_inner(const char *name, const char *main_src) {
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-%s", name);
-    char cmd[512];
+    char cmd[1024];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("main.rho", main_src);
@@ -102,7 +103,7 @@ static void method_candidates_native(void) {
 static void method_candidates_extension_scoped(void) {
     // extension methods participate only through the use closure
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-ext");
-    char cmd[512];
+    char cmd[1024];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("main.rho", "use ext;\nstruct S { a: u32 }\nfn main() { return; }\n");
@@ -132,7 +133,7 @@ static void method_candidates_extension_scoped(void) {
 static void resolution_ladder(void) {
     // module items resolve; root consts visible from other modules
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-ladder");
-    char cmd[512];
+    char cmd[1024];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("main.rho", "use side;\nconst TOP: i32 = 7;\nfn main() { return; }\n");
@@ -603,7 +604,7 @@ static void operator_trait_laws(void) {
     T_CHECK(ck != NULL);   // the impl replaces the disabled default
     // the home-module law: an impl of Eq for another module's type
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-op-home");
-    char cmd[512];
+    char cmd[1024];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("evil.rho",
@@ -688,7 +689,7 @@ static void folding_basics(void) {
 static void set_overrides(void) {
     // via the CLI surface: check with --set
     snprintf(tree, sizeof tree, "/tmp/rho-checktest-setov");
-    char cmd[512];
+    char cmd[1024];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", tree, tree);
     system(cmd);
     wf("main.rho",
@@ -818,7 +819,7 @@ static void for_access_check_free(void) {
         "  printf(\"{}\\n\", at(v, 1));\n"
         "  return 0;\n"
         "}\n");
-    char cmd[512];
+    char cmd[1024];
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -o %s/a.wasm >/dev/null 2>&1", p1, dbuf);
     t_eq_i64((i64)sh(cmd), 0);
@@ -866,7 +867,7 @@ static void cmp_steps_on_demand(void) {
         "  printf(\"{}\\n\", a.hash() as i64);\n"
         "  return 0;\n"
         "}\n");
-    char cmd[512];
+    char cmd[1024];
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -g -o %s/a.wasm >/dev/null 2>&1", p1, dbuf);
     t_eq_i64((i64)sh(cmd), 0);
@@ -992,7 +993,7 @@ static void while_guard_check_free(void) {
         "  printf(\"{}\\n\", sum(v));\n"
         "  return 0;\n"
         "}\n");
-    char cmd[512];
+    char cmd[1024];
     // p1/p3: no bounds-check message in the module (the guard
     // proved every access — the only index in each program)
     snprintf(cmd, sizeof cmd,
@@ -1195,7 +1196,7 @@ static void while_signed_check_free(void) {
         "  printf(\"{}\\n\", sum(v));\n"
         "  return 0;\n"
         "}\n");
-    char cmd[512];
+    char cmd[1024];
     // p1/p2: check-free (the proof held)
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -o %s/a.wasm >/dev/null 2>&1", p1, dbuf);
@@ -1311,7 +1312,7 @@ static void while_guard_fuzz(void) {
             "}\n", elems, iinit, body);
         write_file(pa, prog);
         write_file(pb, twin);
-        char cmd[512], ca[256], cb[256];
+        char cmd[1024], ca[256], cb[256];
         snprintf(ca, sizeof ca, "%s/a.out", dbuf);
         snprintf(cb, sizeof cb, "%s/b.out", dbuf);
         snprintf(cmd, sizeof cmd,
@@ -1432,7 +1433,7 @@ static void while_signed_guard_fuzz(void) {
             "}\n", elems, iinit, body);
         write_file(pa, prog);
         write_file(pb, twin);
-        char cmd[512], ca[256], cb[256];
+        char cmd[1024], ca[256], cb[256];
         snprintf(ca, sizeof ca, "%s/a.out", dbuf);
         snprintf(cb, sizeof cb, "%s/b.out", dbuf);
         snprintf(cmd, sizeof cmd,
@@ -1622,7 +1623,7 @@ static void while_snapshot_check_free(void) {
         "  printf(\"{}\\n\", sum(v));\n"
         "  return 0;\n"
         "}\n");
-    char cmd[512];
+    char cmd[1024];
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -o %s/a.wasm >/dev/null 2>&1", p1, dbuf);
     t_eq_i64((i64)sh(cmd), 0);
@@ -1733,7 +1734,7 @@ static void while_snapshot_guard_fuzz(void) {
             "}\n", elems, iinit, body);
         write_file(pa, prog);
         write_file(pb, twin);
-        char cmd[512], ca[256], cb[256];
+        char cmd[1024], ca[256], cb[256];
         snprintf(ca, sizeof ca, "%s/a.out", dbuf);
         snprintf(cb, sizeof cb, "%s/b.out", dbuf);
         snprintf(cmd, sizeof cmd,
@@ -2015,7 +2016,7 @@ static void if_guard_check_free(void) {
         "  printf(\"{}\\n\", get(v, 1));\n"
         "  return 0;\n"
         "}\n");
-    char cmd[512];
+    char cmd[1024];
     // p1..p4: no bounds-check message (the guard proved every
     // access — each program's only index)
     const char *frees[] = { p1, p2, p3, p4 };
@@ -2153,7 +2154,7 @@ static void if_guard_fuzz(void) {
             "}\n", selem, pelem, tbody);
         write_file(pa, prog);
         write_file(pb, twin);
-        char cmd[512], ca[256], cb[256];
+        char cmd[1024], ca[256], cb[256];
         snprintf(ca, sizeof ca, "%s/a.out", dbuf);
         snprintf(cb, sizeof cb, "%s/b.out", dbuf);
         snprintf(cmd, sizeof cmd,
@@ -2286,7 +2287,7 @@ static void pattern_shadow_keeps_check(void) {
         "  printf(\"{}\\n\", sum(v, E.A(999)));\n"
         "  return 0;\n"
         "}\n");
-    char cmd[512];
+    char cmd[1024];
     // p1: the check stays and the run traps (the unfixed compiler
     // printed garbage and exited 0)
     snprintf(cmd, sizeof cmd,
@@ -2425,7 +2426,7 @@ static void const_width_check_free(void) {
         "  printf(\"{}\\n\", probe());\n"
         "  return 0;\n"
         "}\n");
-    char cmd[512];
+    char cmd[1024];
     // the frees: no bounds-check message pooled in the module
     const char *frees[] = { p1, p2, p3, p4, p5, p6, p7 };
     for (usize i = 0; i < 7; i++) {
@@ -2771,28 +2772,33 @@ static void comptime_width_fuzz(void) {
         if (wr5c6_next(2) == 0) k = 1 + wr5c6_next(7);
         // the cast leg: both operands cast to a second random
         // type — the fold's as-case (vt = the cast target) meets
-        // the runtime truncation/extension
+        // the runtime truncation/extension. Generational buffers,
+        // never copied back: each snprintf's sources are bounded
+        // by the PREVIOUS generation's declared size, so the
+        // musl-GCC truncation sums close (a copy-back growth
+        // pattern cannot be sized shut)
         u32 tj = wr5c6_next(8);
-        char lhs_fold[96], lhs_run[96], rhs_fold[96], rhs_run[96];
+        char lf0[32], lr0[32], rf0[32], rr0[32];
+        char lf1[48], lr1[48], rf1[48], rr1[48];
+        snprintf(lf0, sizeof lf0, "A");
+        snprintf(lr0, sizeof lr0, "a");
+        snprintf(rf0, sizeof rf0, "B");
+        snprintf(rr0, sizeof rr0, "b");
         if (k) {
-            snprintf(lhs_fold, sizeof lhs_fold, "A + %u", k);
-            snprintf(lhs_run, sizeof lhs_run, "a + %u", k);
-        } else {
-            snprintf(lhs_fold, sizeof lhs_fold, "A");
-            snprintf(lhs_run, sizeof lhs_run, "a");
+            snprintf(lf0, sizeof lf0, "A + %u", k);
+            snprintf(lr0, sizeof lr0, "a + %u", k);
         }
-        if (wr5c6_next(2) == 0) {
-            char f2[112], r2[112];
-            snprintf(f2, sizeof f2, "(%s as %s)", lhs_fold, tys[tj]);
-            snprintf(r2, sizeof r2, "(%s as %s)", lhs_run, tys[tj]);
-            snprintf(lhs_fold, sizeof lhs_fold, "%s", f2);
-            snprintf(lhs_run, sizeof lhs_run, "%s", r2);
-            snprintf(rhs_fold, sizeof rhs_fold, "B as %s", tys[tj]);
-            snprintf(rhs_run, sizeof rhs_run, "b as %s", tys[tj]);
-        } else {
-            snprintf(rhs_fold, sizeof rhs_fold, "B");
-            snprintf(rhs_run, sizeof rhs_run, "b");
+        bool casted = wr5c6_next(2) == 0;
+        if (casted) {
+            snprintf(lf1, sizeof lf1, "(%s as %s)", lf0, tys[tj]);
+            snprintf(lr1, sizeof lr1, "(%s as %s)", lr0, tys[tj]);
+            snprintf(rf1, sizeof rf1, "%s as %s", rf0, tys[tj]);
+            snprintf(rr1, sizeof rr1, "%s as %s", rr0, tys[tj]);
         }
+        const char *lhs_fold = casted ? lf1 : lf0;
+        const char *lhs_run = casted ? lr1 : lr0;
+        const char *rhs_fold = casted ? rf1 : rf0;
+        const char *rhs_run = casted ? rr1 : rr0;
         char prog[512], twin[512];
         if (uns) {
             snprintf(prog, sizeof prog,

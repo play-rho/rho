@@ -1345,7 +1345,13 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
             return true;
         }
     }
-    trap(x, "unknown host import");
+    // name the import: the suite flake (an intermittent trap under
+    // fork-load, not reproducible standalone) is undiagnosable
+    // without it
+    char ibuf[160];
+    snprintf(ibuf, sizeof ibuf, "unknown host import %s.%s",
+             imp->module, imp->name);
+    trap(x, ibuf);
     return false;
 }
 

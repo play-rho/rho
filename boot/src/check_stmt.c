@@ -3018,18 +3018,25 @@ static void wr5_signed_block_pass(Node *b) {
                 && guard_lhs_signed(st->u.loop_.cond, &iv);
             if (len_signed || lhs_signed) {
                 // the anchor: the nearest preceding let of the
-                // tracked ivar in this block
+                // tracked ivar in this block (usize throughout —
+                // the backward walk rides the k-- > 0 idiom; a
+                // plain signed index drags ssize_t in, which
+                // strict-C11 musl does not define in AST-only
+                // translation units — the 0.2.2 cross-build catch)
                 Sym ivar = len_signed ? gp.ivar : iv;
-                ssize_t a = -1;
-                for (ssize_t k = (ssize_t)w - 1; k >= 0; k--) {
+                usize a = 0;
+                bool anchored = false;
+                for (usize k = w; k-- > 0; ) {
                     Node *p = b->u.block.stmts[k];
                     if (p && p->kind == ND_LET
                         && sym_eq(p->u.let_.name, ivar)) {
                         a = k;
+                        anchored = true;
                         break;
                     }
                 }
-                if (a < 0 || !nonneg_int_lit(b->u.block.stmts[a]->u.let_.init))
+                if (!anchored
+                    || !nonneg_int_lit(b->u.block.stmts[a]->u.let_.init))
                     continue;
                 bool bad = false;
                 u32 budget = 0;
@@ -3054,16 +3061,18 @@ static void wr5_signed_block_pass(Node *b) {
             // the snapshot form: resolve n to its let
             GuardPair sp;
             if (!snapshot_pair_of(st->u.loop_.cond, &sp)) continue;
-            ssize_t ln = -1;
-            for (ssize_t k = (ssize_t)w - 1; k >= 0; k--) {
+            usize ln = 0;
+            bool lfound = false;
+            for (usize k = w; k-- > 0; ) {
                 Node *p = b->u.block.stmts[k];
                 if (p && p->kind == ND_LET
                     && sym_eq(p->u.let_.name, sp.snap)) {
                     ln = k;
+                    lfound = true;
                     break;
                 }
             }
-            if (ln < 0 || b->u.block.stmts[ln]->u.let_.is_mut) continue;
+            if (!lfound || b->u.block.stmts[ln]->u.let_.is_mut) continue;
             if (!st->u.loop_.body) continue;
             if (!len_call_base(b->u.block.stmts[ln]->u.let_.init, &sp.base))
                 continue;
