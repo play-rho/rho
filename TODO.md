@@ -2482,6 +2482,15 @@ first). The additive law (plan §0) governs everything.
   concurrent-run flake — running the suites while a background
   gate leg swaps the binary can fail a fork; the gate is
   exclusive now).
+- **THE PROPERTY TAIL**: tests/std/props_fs joins the property
+  suite (props2's deterministic-LCG pattern, its own file — the
+  budget law): four families — the tree round-trip (40 distinct
+  names, read_dir is exactly the set, sizes match, remove-all
+  reads empty), append's length law (60 rounds of three random
+  pieces, size == the sum), rename's existence invariant (old
+  gone, new present, content preserved through the move), and
+  seek's suffix law (read-after-seek(p) == content from p, 60
+  rounds). Identical output under the self compiler's own binary.
 - **The audit pass (post-wave)**: fs4_test pinned the remaining
   refusal/clamp edges and the shake-out FIXED three more real
   holes — the self VFS's rename(a,a) DELETED the node (POSIX says

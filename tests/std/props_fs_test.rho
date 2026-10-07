@@ -1,0 +1,277 @@
+// spec: spec §9 (0.2.2 hardening, tail) — the fs property families
+// over the deterministic LCG (props2's pattern; a separate file —
+// the self interpreter's per-run budget law): a random tree
+// round-trips (create N, read_dir is exactly the set, sizes match,
+// remove all, the dir reads empty), append's length law (size ==
+// the sum of the pieces), rename's existence invariant (old gone,
+// new present, content preserved), and seek's suffix law (read
+// after seek(p) == content from p)
+// exit: 0
+// out: tree 40 ok
+// out: append 60 ok
+// out: rename 40 ok
+// out: seek 60 ok
+use std.fs;
+use std.io;
+use std.collections.Vec;
+fn lcg(x: u64) -> u64 {
+  return x * 6364136223846793005 + 1442695040888963407;
+}
+fn has(xs: Vec[string], want: string) -> bool {
+  let mut i = 0;
+  while i < xs.len() {
+    if xs.get(i).get_or("") == want {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+// a name from three digits: 000..999, zero-padded
+fn name_of(v: u64) -> string {
+  return d3(v / 100) + d3(v / 10 % 10) + d3(v % 10);
+}
+fn d3(d: u64) -> string {
+  if d == 0 {
+    return "0";
+  }
+  if d == 1 {
+    return "1";
+  }
+  if d == 2 {
+    return "2";
+  }
+  if d == 3 {
+    return "3";
+  }
+  if d == 4 {
+    return "4";
+  }
+  if d == 5 {
+    return "5";
+  }
+  if d == 6 {
+    return "6";
+  }
+  if d == 7 {
+    return "7";
+  }
+  if d == 8 {
+    return "8";
+  }
+  return "9";
+}
+fn main() -> i32 {
+  let root = "/tmp/rho-props-fs";
+  fs.remove_dir(root);
+  fs.remove(root);
+  let m = fs.mkdir(root);
+  let mut seed: u64 = 777001;
+  // family 1: the tree round-trip — 40 distinct names, sizes 0..40
+  let mut tree_ok = true;
+  let mut names = Vec[string] { buf: [], n: 0 };
+  while names.len() < 40 {
+    seed = lcg(seed);
+    let nm = name_of(seed % 1000);
+    if has(names, nm) {
+      continue;
+    }
+    names.push(nm);
+    seed = lcg(seed);
+    let n = (seed % 41) as usize;
+    let mut bs = make([]u8, n, 0);
+    let mut i: usize = 0;
+    while i < n {
+      seed = lcg(seed);
+      bs[i] = (97 as u64 + seed % 26) as u8;
+      i = i + 1;
+    }
+    let path = root + "/" + nm;
+    let w = fs.append_file(path, str_from_bytes(bs, n as i32));
+    match w {
+      Result.Ok(v) => {},
+      Result.Err(e) => {
+        tree_ok = false;
+      },
+    }
+    match fs.size(path) {
+      Result.Ok(sz) => {
+        if sz != n as i64 {
+          tree_ok = false;
+        }
+      },
+      Result.Err(e) => {
+        tree_ok = false;
+      },
+    }
+  }
+  match fs.read_dir(root) {
+    Result.Ok(got) => {
+      if got.len() != names.len() {
+        tree_ok = false;
+      }
+      let mut i = 0;
+      while i < names.len() {
+        if !has(got, names.get(i).get_or("")) {
+          tree_ok = false;
+        }
+        i = i + 1;
+      }
+    },
+    Result.Err(e) => {
+      tree_ok = false;
+    },
+  }
+  let mut j = 0;
+  while j < names.len() {
+    fs.remove(root + "/" + names.get(j).get_or(""));
+    j = j + 1;
+  }
+  match fs.read_dir(root) {
+    Result.Ok(got) => {
+      if got.len() != 0 {
+        tree_ok = false;
+      }
+    },
+    Result.Err(e) => {
+      tree_ok = false;
+    },
+  }
+  printf("tree {} {}\n", 40, if tree_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // family 2: append's length law — three random pieces, size == sum
+  let mut append_ok = true;
+  let mut round = 0;
+  while round < 60 {
+    let path = root + "-ap" + name_of(round as u64);
+    fs.remove(path);
+    let mut total: i64 = 0;
+    let mut piece = 0;
+    while piece < 3 {
+      seed = lcg(seed);
+      let n = (seed % 17) as usize;
+      let mut bs = make([]u8, n, 0);
+      let mut i: usize = 0;
+      while i < n {
+        seed = lcg(seed);
+        bs[i] = (97 as u64 + seed % 26) as u8;
+        i = i + 1;
+      }
+      let w = fs.append_file(path, str_from_bytes(bs, n as i32));
+      total = total + n as i64;
+      piece = piece + 1;
+    }
+    match fs.size(path) {
+      Result.Ok(sz) => {
+        if sz != total {
+          append_ok = false;
+        }
+      },
+      Result.Err(e) => {
+        append_ok = false;
+      },
+    }
+    fs.remove(path);
+    round = round + 1;
+  }
+  printf("append {} {}\n", 60, if append_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // family 3: rename's existence invariant — content preserved
+  let mut rename_ok = true;
+  round = 0;
+  while round < 40 {
+    seed = lcg(seed);
+    let a = name_of(seed % 1000);
+    seed = lcg(seed);
+    let b = name_of(seed % 1000);
+    let pa = root + "/" + a;
+    let pb = root + "/" + b;
+    fs.remove(pa);
+    fs.remove(pb);
+    seed = lcg(seed);
+    let n = (seed % 33) as usize;
+    let mut bs = make([]u8, n, 0);
+    let mut i: usize = 0;
+    while i < n {
+      seed = lcg(seed);
+      bs[i] = (97 as u64 + seed % 26) as u8;
+      i = i + 1;
+    }
+    let content = str_from_bytes(bs, n as i32);
+    let w = fs.append_file(pa, content);
+    match fs.rename(pa, pb) {
+      Result.Ok(v) => {},
+      Result.Err(e) => {
+        rename_ok = false;
+      },
+    }
+    if fs.exists(pa) || !fs.exists(pb) {
+      rename_ok = false;
+    }
+    match io.read_file(pb) {
+      Result.Ok(txt) => {
+        if txt != content {
+          rename_ok = false;
+        }
+      },
+      Result.Err(e) => {
+        rename_ok = false;
+      },
+    }
+    fs.remove(pb);
+    round = round + 1;
+  }
+  printf("rename {} {}\n", 40, if rename_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // family 4: seek's suffix law — read after seek(p) == content[p..]
+  let mut seek_ok = true;
+  round = 0;
+  while round < 60 {
+    seed = lcg(seed);
+    let n = 20 as usize + (seed % 41) as usize;
+    let mut bs = make([]u8, n, 0);
+    let mut i: usize = 0;
+    while i < n {
+      seed = lcg(seed);
+      bs[i] = (97 as u64 + seed % 26) as u8;
+      i = i + 1;
+    }
+    let content = str_from_bytes(bs, n as i32);
+    let path = root + "-sk";
+    fs.remove(path);
+    let w = fs.append_file(path, content);
+    seed = lcg(seed);
+    let p = (seed % (n as u64)) as i32;
+    let fd = io_open(path, false);
+    let got_pos = fs.seek(fd, p as i64);
+    let mut tail = "";
+    let mut buf = make([]u8, 8, 0);
+    let mut rn = io_read(fd, slice_ptr(buf), 8);
+    while rn > 0 {
+      tail = tail + str_from_bytes(buf, rn);
+      rn = io_read(fd, slice_ptr(buf), 8);
+    }
+    io_close(fd);
+    fs.remove(path);
+    if got_pos != p as i64 || tail != content[p..n as i32] {
+      seek_ok = false;
+    }
+    round = round + 1;
+  }
+  printf("seek {} {}\n", 60, if seek_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  fs.remove_dir(root);
+  return 0;
+}
