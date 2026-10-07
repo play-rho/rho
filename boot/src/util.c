@@ -88,6 +88,16 @@ void *arena_grow(Arena *a, void *p, usize old_n, usize new_n, usize align) {
         ArenaBlock *b = a->blocks;
         usize start = (usize)((char *)p - (char *)b - BLOCK_DATA_OFF);
         if (start + new_n <= b->cap) {
+            // defect-103 guard: the in-place extension must only
+            // move `used` FORWARD — a rewind would re-expose live
+            // chunks to the next allocation (the fork-load writer)
+            if (start + new_n < b->used) {
+                fprintf(stderr,
+                        "ARENA REWIND: start=%zu new_n=%zu used=%zu "
+                        "old_n=%zu\n",
+                        start, new_n, b->used, old_n);
+                abort();
+            }
             b->used = start + new_n;
             return p;
         }

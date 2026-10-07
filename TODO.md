@@ -2790,20 +2790,37 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   154/154 became the discovered N/M law (gate leg 2's edit
   finally mirrored). RELEASE.md rewritten for the production
   line; README's status + layout current.
-- **DEFECT 103 (OPEN, mitigated) — the suite flake's arena
+- **DEFECT 103 (CLOSED, session 19) — the suite flake's arena
   corruption**: intermittent 'unknown host import <garbage>'
   traps under full-suite load (~55% of runs; never standalone;
   fork-per-case). The garbage was STRING-LITERAL CONTENT ('d'
   runs, multibyte halves) painted over the arena-allocated
   import-name strings; MallocScribble changed the garbage
-  (heap-layout sensitivity). MITIGATION: import names load into
-  private malloc copies (one-shot processes only — driver/testrun;
-  the LSP never interprets); 8 clean full-suite runs post-fix
-  where ~half failed before. THE WRITER REMAINS UNIDENTIFIED —
-  some arena chunk takes string-content bytes; candidates: the
-  emit buffer's growth paths, string-pool staging, arena_grow's
-  in-place branch under fork. Follow-up: a debug-build arena
-  with guard blocks/scribble to catch the writer red-handed.
+  (heap-layout sensitivity). MITIGATION (kept): import names load
+  into private malloc copies (one-shot processes only —
+  driver/testrun; the LSP never interprets). THE WRITER, CAUGHT
+  RED-HANDED 2026-10-08: the LEXER's decoded string-literal bytes
+  carried NO NUL TERMINATOR — emit_string parked the raw decode
+  array as t.sval, and every C-string consumer (extern module
+  names -> the wasm import table, wbuf_str's strlen) read PAST
+  the content into the arena block's uninitialized tail. Standalone
+  runs read fresh malloc pages (zeroed) and stopped exactly at
+  the content; forked suite children inherit the parent's
+  recycled free chunks (literal bytes in them) and strlen ran on
+  into the garbage — hence never-standalone, load-timing
+  sensitive, and MallocScribble-sensitive all at once (the
+  recurrence under the heavier W.0.2.3c suite failed ~2/3 of
+  lang+std runs — enough signal to corner it). THE FIX: the
+  decode array closes with an explicit NUL (slen unchanged —
+  length-aware readers untouched); a rewind guard also stays in
+  arena_grow's in-place branch (the fast path must only move
+  `used` FORWARD — it never fired falsely, kept as the
+  invariant). Post-fix: 8/8 lang+std rounds and 4/4 full-suite
+  runs clean where ~half failed before; selftest 2096/0; both
+  canaries unmoved (the terminator is invisible to emission).
+  The "candidates" paragraph above was wrong in every entry —
+  the emit buffer, the pool staging, and arena_grow were all
+  innocent.
 
 - **DEFECT 104 (CLOSED, the W.0.2.3b session) — self's
   --dump-types dropped the owner graft on owner-method rows**:
@@ -2825,7 +2842,10 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   suite flake fired once under CONCURRENT battery+suite runs
   (the fork-under-load law the session notes already pin — never
   run two boot-suite processes together); serial reruns green.
-  The writer remains unidentified.
+  The writer remains unidentified. [CLOSED 2026-10-08 (session
+  19), see the defect-103 entry below — the recurrence under the
+  heavier W.0.2.3c suite (8 more fixtures, ~2/3 of lang+std runs
+  failing) is what made the writer reproducible on demand.]
 
 - **DEFECT 105 (CLOSED, session 19 — the W.0.2.3b tail: tuples
   as struct fields/enum payloads in the comparison engines)**:

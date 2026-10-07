@@ -327,7 +327,15 @@ static void emit_string(Lx *lx, usize start, u8 *bytes, bool triple) {
     memset(&t, 0, sizeof t);
     t.kind = T_STRING;
     t.span = span_of(lx, start);
-    t.slen = ALEN(bytes);
+    // defect 103: the decoded bytes NUL-terminate — sval crosses
+    // into C-string contexts (extern module names, the import
+    // table) and strlen ran into the arena's uninitialized tail
+    // (zero pages stand alone, recycled malloc chunks under load
+    // carry string-literal garbage — the fork-load flake since
+    // v0.2.2)
+    u8 z = 0;
+    APUSH(bytes, z);
+    t.slen = ALEN(bytes) - 1;
     t.sval = t.slen ? (const char *)bytes : "";
     t.triple = triple;
     APUSH(lx->toks, t);
