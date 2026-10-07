@@ -244,7 +244,7 @@ Without these, "write efficient, safe wasm" is not achievable.
 
 The largest wave, isolated on purpose (§11 D20).
 
-**Slice ladder** (expanded 2026-10-07 evening into `W.0.2.3a`–`i`,
+**Slice ladder** (expanded 2026-10-07 evening into `W.0.2.3a`–`j`,
 smallest-unblock-first; `TODO.md` governs each slice's pins):
 
 - **W.0.2.3b TUPLES — first, deliberately** (2026-10-07 evening;
@@ -270,6 +270,28 @@ smallest-unblock-first; `TODO.md` governs each slice's pins):
   `check/lib.rho` (5.7k lines) and `ir/lower.rho` (8.3k), both
   already over the file-size law, so the tuple code lands in NEW
   files and the wave repays part of that debt.
+- **W.0.2.3c ARRAY TYPES `[N]T` — third, and the one gap that was
+  never on any register** (found by the 2026-10-07 review). The spec
+  has **zero** array types and `make` is the only fixed-size
+  allocation, **on the heap** — so there is no way to put a buffer in
+  a frame slot *by type*. For a language that calls itself
+  systems-level that is the capability, not a nicety, and it is why
+  this lands with the same reasoning as tuples: pure **A2**, an
+  aggregate-value identity change, sharing their implementation
+  surface, and ahead of the two migration-heavy slices. It even has a
+  free synergy — W.R5's const-width pass already proves constant
+  indices on a literal-backed value, which is exactly what
+  `let buf = [0; 4]` is. **The decision that matters** is where an
+  array lives: wasm has no vector locals, so it is either a
+  **frame-slot block** (generalizing W.R3's frame-slot emitter),
+  always heap (today's only path), or scalarized when small. That
+  choice decides whether arrays are worth having on wasm at all, so
+  it is settled first, in the open, before any code. The rest of the
+  checklist (repeat-literal folding against the existing `comptime`
+  machinery, the three-way `[` grammar, N's domain and cap,
+  copy-vs-reference on assignment, the §15-slotwise operator defaults
+  with `Ord` still non-derived, and new-file placement against the
+  file-size law) is in the `TODO.md` entry.
 
 - **The fixed ABI** (§3) — C ABI plus the minimal extension, plus
   `--emit-header`.
@@ -311,8 +333,8 @@ route. Ordered by dependency, and each item now carries a classification
 | --- | --- | --- | --- |
 | 1 | **tuples** | nothing — multi-field inline values already exist (enum payloads), so a tuple needs a *type identity* (Eq/Hash/Show/Ord, generics, walker demand), not a new value model | **PULLED FORWARD into 0.2.x** (2026-10-07 evening) as `W.0.2.3b`, ahead of the migration-heavy slices — pure A2, chain head, `Map` has no `entries()` without it, and the Iterator protocol is pair-shaped. It stays the head of this chain, so §2.5 #3 and #4 still wait on it. |
 | 2 | **associated types** | the 0.2.3 method-gparams wave | A2 |
-| 3 | **`#[repr(C)]` by-value aggregates** | #1, plus opening D30/D34 (pointers-only today) | A2 + D34 revision |
-| 4 | **`dyn` / trait objects** | #3, plus **a T1 revision** — T1 pins "no `call_indirect` outside the kernel" (`TODO.md`, landed `84ebf23`) and §5.5 records static dispatch as an asset | A2 + T1 revision |
+| 3 | **`#[repr(C)]` by-value aggregates** | #1 plus a D30/D34 opening (pointers-only today) | A2 + D34 revision. **Recommended to move into 0.2.x** (2026-10-07 night): additive, its prerequisite is landing in 0.2.3, the §3 ABI is **pointer-based by design** (`rho_obj` is the first field of every user object; the conversion is a cast), so nothing waits on it — and it unlocks the most common real C-interop shape after strings. Pending an explicit D30/D34 revision. |
+| 4 | **`dyn` / trait objects** | #3, plus **a T1 revision** — T1 pins "no `call_indirect` outside the kernel" (`TODO.md`, landed `84ebf23`) and §5.5 records static dispatch as an asset. Note it also carries the runtime-inspection half this project has never had (no `type_name`, no downcast, no `is` anywhere in the spec) | A2 + T1 revision. **Stays after native**: nothing in 0.3.0's remaining path (Call, floats, the object formats, driver wiring, the differential leg) needs `dyn`, and the T1 story is stronger once a second backend constrains indirect calls by a real ABI |
 | 5 | **`std.regex`**, **`std.net`**, **`std.term`** | native (0.3.0) — they "depend on target capabilities"; `std.regex` also needs a step-limit panic | A3 |
 | — | **automatic `Ord` derivation** | — | **NOT SCHEDULED.** D27 keeps `Ord` non-derived and `type-system.md §15` states "no lexicographic auto-derive"; the old register listed it anyway. Reopening it needs a D27 revision plus a float/NaN law. Recorded as a reconsideration item. |
 
@@ -823,7 +845,7 @@ the old unscheduled 0.3.0 register as 0.4.0 (§2.5); it reopens no decision.
 | **D32** | ABI conformance gate leg | **Yes** (§3.7) |
 | **D33** | Header flag | **`--emit-header`** |
 | **D34** | `#[repr(C)]` by-value aggregates in 0.2.x | **No** — pointers only; a clear diagnostic, registered for 0.4.0 (§2.5 #3) |
-| **D35** | Release route: 0.2.x finishes the language, 0.3.0 = native, 0.4.0 = register | **Recorded 2026-10-07; amended the same evening.** The `usize` index/`len` unification is the first 0.2.x item (§2.2) and `Clone` joins the 0.2.3 traits wave; the index *tightening* is the one breaking window and rides 0.3.0; the old unscheduled 0.3.0 register becomes the ordered 0.4.0 register (§2.5), with automatic `Ord` derivation excluded on D27. **Amendment**: `tuples` moves OUT of the 0.4.0 register and into the 0.2.3 slice ladder as `W.0.2.3b` (§2.3) — pure A2, the head of the register chain, and a daily-friction item the landed std API is already routing around; §2.5 #3 and #4 still depend on it, so the chain is unchanged, only its first link moved a release earlier. D1–D34 keep their numbers and their meanings — this row records the route, it reopens no decision. |
+| **D35** | Release route: 0.2.x finishes the language, 0.3.0 = native, 0.4.0 = register | **Recorded 2026-10-07; amended twice the same day.** The `usize` index/`len` unification is the first 0.2.x item (§2.2) and `Clone` joins the 0.2.3 traits wave; the index *tightening* is the one breaking window and rides 0.3.0; the old unscheduled 0.3.0 register becomes the ordered 0.4.0 register (§2.5), with automatic `Ord` derivation excluded on D27. **First amendment**: `tuples` moves out of the register into the 0.2.3 ladder as `W.0.2.3b` (§2.3) — pure A2, the chain head, and a daily-friction item the shipped std API already routes around; §2.5 #3 and #4 still depend on it, so only the first link moved a release earlier. **Second amendment**: **array types `[N]T`** — a gap that was on NO register at all — join 0.2.x as `W.0.2.3c`, immediately beside tuples, for the same reasons plus the shared implementation surface. **Also decided**: `#[repr(C)]` by-value (§2.5 #3) is *recommended* into 0.2.x pending a D30/D34 revision, while `dyn` (#4) **stays in 0.4.0** — neither is a foundation for 0.3.0: 0.3.0's remaining path is Call, floats, the object formats, driver wiring and the differential leg, and the §3 ABI is pointer-based by design. D1–D34 keep their numbers and their meanings — this row records the route, it reopens no decision. |
 
 ---
 

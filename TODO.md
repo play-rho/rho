@@ -2376,7 +2376,7 @@ first). The additive law (plan §0) governs everything.
       intrinsics.v128 (intrinsics.native moved to 0.3.0, D6) —
       plan §2.3 governs. Expanded into slices 2026-10-07 evening
       (the working protocol's expand-before-start law); order is
-      smallest-unblock-first. The ladder is `W.0.2.3a`–`i`, and its
+      smallest-unblock-first. The ladder is `W.0.2.3a`–`j`, and its
       second slot is **tuples** — the 0.4.0 register's item 1, pulled
       forward (plan §2.3, D35):
 - [ ] **W.0.2.3a** method-level type parameters, both compilers.
@@ -2410,7 +2410,7 @@ first). The additive law (plan §0) governs everything.
       `dyn` — so delaying it delays the item that needs a T1
       revision; (c) the friction is DAILY and is already visible in
       the landed 0.2.2 API: `Map` has `keys()` and **no `entries()`**,
-      because an entry IS a `(K, V)` pair, and (d) `W.0.2.3h`'s
+      because an entry IS a `(K, V)` pair, and (d) `W.0.2.3i`'s
       Iterator protocol is pair-shaped throughout (`next() ->
       Option[(K, V)]`, `zip`/`enumerate` yielding `(i, T)`) — an
       Iterator without tuples is a protocol bolted onto parallel
@@ -2454,23 +2454,80 @@ first). The additive law (plan §0) governs everything.
       emits no k.walk), a comptime row, the refusal rows, and
       `portmap` registration. **BOTH canaries re-pin in the landing
       commit** (emission changes).
-- [ ] **W.0.2.3c** traits/resources I: `Drop` (§5.1 — the RAII
+- [ ] **W.0.2.3c** ARRAY TYPES `[N]T` — a language gap found by
+      the 2026-10-07 review, **NOT a register item** (no version ever
+      carried it) and, on the evidence, the most load-bearing
+      aggregate feature still missing. The spec has **zero** array
+      types: no `[N]T`, and `make(T, n, fill)` is the only
+      fixed-size allocation **and it lives on the heap** — so there is
+      no way to put a buffer in a frame slot by type, and every
+      fixed-size thing pays a heap allocation plus a bounds-checked
+      access. For a language that calls itself systems-level, "data
+      on the stack" is the capability, not a nicety.
+      **Same placement reasoning as tuples** (`W.0.2.3b`, one slot
+      earlier): pure **A2** (no existing program changes), a value-
+      aggregate identity change, and it must land BEFORE the two
+      migration-heavy slices (`W.0.2.3g` ABI header layout,
+      `W.0.2.3h` counting-law amendment) rather than after them. It
+      also shares their implementation surface, so the two waves are
+      cheaper together than apart.
+      **FREE SYNERGY WORTH NAMING**: W.R5's cut-6 const-width pass
+      already proves constant-index accesses on a literal-backed
+      value; a `let buf = [0; 4]` is exactly that shape, so `buf[0]`
+      elides its check the day arrays exist.
+      **OPEN DECISIONS — settle before code** (the first is the one
+      that decides whether arrays are worth having on wasm at all):
+      1. WHERE DOES AN ARRAY LIVE? wasm has no vector locals. (a) a
+         frame-slot block — W.R3's frame-slot emitter already parks
+         struct fields in locals, and a fixed-size block is the
+         natural generalization; (b) always heap (today's only path);
+         (c) small arrays scalarized into locals, large ones framed.
+         This decides both the emission story and whether `let mut b:
+         [256]u8` is stack data.
+      2. REPEAT LITERAL + comptime N: `[0; 256]` must fold —
+         `comptime_width` + `--set` machinery already exists, and the
+         fold pass substitutes `Const` nodes only, so the repeat form
+         folds or refuses BY NAME.
+      3. SYNTAX: `[` now carries three meanings — slice literal
+         `[1, 2]`, array type `[i32; 4]`, repeat literal `[0; 4]` —
+         and the grammar note must disambiguate all three (the tuple
+         wave disambiguates `(` for the same reason).
+      4. N's DOMAIN: `usize`/`u32` comptime, with the cap and the
+         refusal named.
+      5. COPY OR REFERENCE on assignment and argument passing: an
+         inline array that copies on every `f(a)` is a cost model
+         decision (structs are non-null references; arrays are inline
+         values like enum payloads — say so).
+      6. EQUALITY/HASH/SHOW defaults: slotwise and recursive, exactly
+         like enum payload slots (`type-system.md §15`); `Ord` stays
+         non-derived (D27).
+      7. WHERE THE CODE LIVES: new files again, for the same reason
+         as tuples — `check/lib.rho` (5.7k) and `ir/lower.rho`
+         (8.3k) are both over the file-size law and this wave would
+         otherwise deepen the largest file in the tree.
+      PINS: both compilers — construction/zeroing, `for x in arr`,
+      the fold rows, the const-width elision twin, the OOB refusal,
+      Eq/Hash/Show round-trips, no `Ord`, and the frame-vs-heap
+      classification where (a)/(c) is chosen; `portmap` registration;
+      BOTH canaries re-pin in the landing commit (emission changes).
+
+- [ ] **W.0.2.3d** traits/resources I: `Drop` (§5.1 — the RAII
       gap; panic paths skip it, no-resurrect law, hook-not-
       replacement asymmetry vs Eq written down). The walker-engine
       sketch under wip/ is the design input for the release-walker
       side (iterative, per-variant enum walkers).
-- [ ] **W.0.2.3d** traits/resources II: `Default` (§5.4), the
+- [ ] **W.0.2.3e** traits/resources II: `Default` (§5.4), the
       `derive Eq, Hash` opt-in (§5.3 — changes no default; Ord
       stays non-derived), marker traits (§5.2, compile-time only).
-- [ ] **W.0.2.3e** `Clone` (A2 rider on the traits wave).
-- [ ] **W.0.2.3f** the fixed ABI (§3): rho_obj header first-field
+- [ ] **W.0.2.3f** `Clone` (A2 rider on the traits wave).
+- [ ] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field
       law, the 7-entry vtable (walker table widened), the exported
       runtime surface, `--emit-header`, the FFI whitelist refusals.
-- [ ] **W.0.2.3g** threads + capability gating (§4): Shared[T]/
+- [ ] **W.0.2.3h** threads + capability gating (§4): Shared[T]/
       Atomic[T], weak thread-affinity, `// concurrent: true`
       protocol, capability consts + the named host refusal.
-- [ ] **W.0.2.3h** `become` + the Iterator protocol with for-in.
-- [ ] **W.0.2.3i** intrinsics.v128 (the SIMD minimal set).
+- [ ] **W.0.2.3i** `become` + the Iterator protocol with for-in.
+- [ ] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set).
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.
 - [ ] **W.register (0.4.0)** the breaking register, now ordered and
@@ -2483,10 +2540,18 @@ first). The additive law (plan §0) governs everything.
       it. In dependency order: (2) associated types (on
       the 0.2.3 gparams wave), A2; (3) `#[repr(C)]` by-value
       aggregates — needs #1 plus a D30/D34 opening (pointers-only
-      today), A2 + D34 revision; (4) `dyn`/trait objects — needs #3
+      today), A2 + D34 revision, and **recommended to move into
+      0.2.x too** (2026-10-07 night: it is additive, its prerequisite
+      is landing, the ABI is pointer-based by design so nothing waits
+      on it, and it unlocks the most common C-interop shape after
+      strings — pending an explicit D30/D34 revision);
+      (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the
       kernel", landed 84ebf23; §5.5 records static dispatch as an
-      asset), A2 + T1 revision; (5) `std.regex`/`std.net`/`std.term`
+      asset), A2 + T1 revision, and it **stays after native**: the
+      T1 story is easier to argue once a second backend constrains
+      indirect calls by a real ABI, and nothing in 0.3.0's remaining
+      path needs `dyn`; (5) `std.regex`/`std.net`/`std.term`
       — after native, A3. NOT SCHEDULED: automatic `Ord` derivation
       (D27 keeps `Ord` non-derived, type-system.md §15 states "no
       lexicographic auto-derive"; a reconsideration item).
@@ -2495,14 +2560,74 @@ first). The additive law (plan §0) governs everything.
 
 ## Status log
 
+### 2026-10-07 night (session 17 — the aggregate-value directive: array types join 0.2.x beside tuples; and the "is `dyn` a 0.3.0 foundation?" question, answered NO)
+
+DOCS-ONLY (the review thread; zero code touched).
+- **ARRAY TYPES `[N]T` ENTER 0.2.x** as `W.0.2.3c` — third in the
+  0.2.3 ladder, immediately after tuples (`W.0.2.3b`); the old c–i
+  ladder shifts to d–j and every in-text id reference was updated
+  (two in the tuple entry and the session-16 log pointed at the
+  Iterator slice, the ABI/counting reference at the old f/g). **This
+  gap was on NO register at any version** — no version ever carried
+  it — and it is the most load-bearing aggregate feature still
+  missing: the spec has zero array types, `make` is the only
+  fixed-size allocation and it is on the heap, so **there is no way
+  to put a buffer in a frame slot by type**. Same placement reasoning
+  as tuples (pure A2, zero migration surface, aggregate-value
+  identity) plus one extra reason: they share the same implementation
+  surface, so two waves are cheaper together than apart. And a free
+  synergy worth recording: W.R5 cut 6's const-width pass already
+  proves constant indices on a literal-backed value, which is exactly
+  `let buf = [0; 4]`.
+- **THE FIRST OPEN DECISION IS THE ONE THAT DECIDES THE FEATURE**:
+  where an array lives. wasm has no vector locals, so the options are
+  a frame-slot block (generalizing W.R3's frame-slot emitter),
+  always heap (today's only path), or scalarized when small. If it
+  turns out to be heap either way, arrays buy ergonomics but not
+  "data on the stack", and that should be said out loud before the
+  wave is scoped.
+- **QUESTION ASKED: are `dyn` and `repr(C)` by-value a FOUNDATION for
+  0.3.0? ANSWER: no — on the evidence, and not as a matter of taste.**
+  Checked against the plan rather than assumed:
+  - The §3 ABI is **pointer-based by design** — `rho_obj` must be
+    the FIRST field of every user object "so the conversion is a cast
+    and not an offset lookup", and D30's whitelist carries pointers,
+    scalars, `string` and enums. So `repr(C)` by-value is not a
+    prerequisite of the ABI wave, and the ABI needs it no more than
+    the native backend does.
+  - 0.3.0's remaining path is **Call** (the wasm kernel fns are not
+    native fns — the native runtime needs its own tiny library),
+    floats, the object formats' second half (Mach-O), driver wiring
+    and the differential leg. None of that needs runtime
+    polymorphism.
+  - The one place a collision looked likely — the native runtime's
+    "printf later", against D30's no-variadics rule — is already
+    solved by the existing design: the wasm kernel prints through
+    FIXED-ARITY tails (`k.print_i64/u64/f64`, `k.sprint_bits`,
+    `k.sprint_i64/u64`), not variadics. A native formatter rides the
+    same shape.
+  - `dyn`'s real blocker is a **T1 revision** (reversing "no
+    `call_indirect` outside the kernel"), which is a compiler
+    invariant, not a backend question — and the story for relaxing it
+    is stronger once a second backend constrains indirect calls by a
+    real ABI.
+  **DECIDED**: `#[repr(C)]` by-value is **recommended into 0.2.x**,
+  pending an explicit D30/D34 revision (additive, its prerequisite is
+  landing, and it unlocks the most common real C-interop shape after
+  strings). `dyn` **stays in 0.4.0**. Neither is grouped with 0.3.0:
+  grouping them there would make the long-pole release wait on the T1
+  decision for no gain.
+
 ### 2026-10-07 evening (session 16 — the tuple directive: `tuples` pulled forward into 0.2.3 as `W.0.2.3b`)
 
 DOCS-ONLY (the review thread; zero code touched, tree left as found).
 - **`tuples` LEAVES the 0.4.0 register** (plan §2.5 #1) and becomes
   the **second slice of the 0.2.3 ladder**, `W.0.2.3b` — which
-  renumbers the old b–h ladder to c–i. Nothing outside the ladder
+  renumbered the old b–h ladder to c–i at the time. (Session 17
+  inserted array types at c and shifted it again to d–j; the in-text
+  ids below are the post-shift ones.) Nothing outside the ladder
   referenced those ids (checked before renumbering), so the shift
-  broke no reference; the `W.0.2.3c` `Drop` entry is byte-identical
+  broke no reference; the `Drop` entry is byte-identical
   after the shift.
 - **WHY, in one line: it is the only register item that is pure A2,
   so it can land BEFORE the migration-heavy slices instead of after
@@ -2510,7 +2635,7 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   smallest-unblock-first; this is the biggest unblock in the tree.
   Four supports, in the order they decided it:
   1. **Zero migration surface.** The counting-law amendment (§4) and
-     the ABI header layout (W.0.2.3f/g) both MOVE existing code. A
+     the ABI header layout (W.0.2.3g/h) both MOVE existing code. A
      pure-addition wave before them keeps their regression surfaces
      attributable — the alternative is finding out which of nine
      slices broke a fixture.
@@ -2522,7 +2647,7 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
      `keys()` and **no `entries()`** — an entry IS a `(K, V)` pair, so
      the landed 0.2.2 collection API is visibly routing around the
      missing tuple.
-  4. **The Iterator protocol needs pairs.** W.0.2.3h's `for`-in is
+  4. **The Iterator protocol needs pairs.** W.0.2.3i's `for`-in is
      pair-shaped throughout (`next() -> Option[(K, V)]`, `zip` /
      `enumerate` yielding `(i, T)`); without tuples the protocol
      degrades into parallel iteration.
