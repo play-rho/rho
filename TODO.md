@@ -2510,41 +2510,67 @@ first). The additive law (plan §0) governs everything.
       already proves constant-index accesses on a literal-backed
       value; a `let buf = [0; 4]` is exactly that shape, so `buf[0]`
       elides its check the day arrays exist.
-      **OPEN DECISIONS — settle before code** (the first is the one
-      that decides whether arrays are worth having on wasm at all):
-      1. WHERE DOES AN ARRAY LIVE? wasm has no vector locals. (a) a
-         frame-slot block — W.R3's frame-slot emitter already parks
-         struct fields in locals, and a fixed-size block is the
-         natural generalization; (b) always heap (today's only path);
-         (c) small arrays scalarized into locals, large ones framed.
-         This decides both the emission story and whether `let mut b:
-         [256]u8` is stack data.
-      2. REPEAT LITERAL + comptime N: `[0; 256]` must fold —
-         `comptime_width` + `--set` machinery already exists, and the
-         fold pass substitutes `Const` nodes only, so the repeat form
-         folds or refuses BY NAME.
-      3. SYNTAX: `[` now carries three meanings — slice literal
-         `[1, 2]`, array type `[i32; 4]`, repeat literal `[0; 4]` —
-         and the grammar note must disambiguate all three (the tuple
-         wave disambiguates `(` for the same reason).
-      4. N's DOMAIN: `usize`/`u32` comptime, with the cap and the
-         refusal named.
-      5. COPY OR REFERENCE on assignment and argument passing: an
-         inline array that copies on every `f(a)` is a cost model
-         decision (structs are non-null references; arrays are inline
-         values like enum payloads — say so).
-      6. EQUALITY/HASH/SHOW defaults: slotwise and recursive, exactly
-         like enum payload slots (`type-system.md §15`); `Ord` stays
-         non-derived (D27).
-      7. WHERE THE CODE LIVES: new files again, for the same reason
-         as tuples — `check/lib.rho` (5.7k) and `ir/lower.rho`
-         (8.3k) are both over the file-size law and this wave would
-         otherwise deepen the largest file in the tree.
-      PINS: both compilers — construction/zeroing, `for x in arr`,
-      the fold rows, the const-width elision twin, the OOB refusal,
-      Eq/Hash/Show round-trips, no `Ord`, and the frame-vs-heap
-      classification where (a)/(c) is chosen; `portmap` registration;
-      BOTH canaries re-pin in the landing commit (emission changes).
+      **OPEN DECISIONS — SETTLED 2026-10-08 (session 19), spec
+      written before the first line of code** (each was a spec
+      question, not an implementation detail):
+      1. WHERE DOES AN ARRAY LIVE? **inline lane rows** — the
+         enum-payload law applied to N identical elements: the
+         value IS its lane row (locals in boot, vreg rows in
+         self), exactly a tuple whose elements all have one type.
+         On wasm that IS the frame (locals are the only frame
+         there is); `let mut b: [16]u8` is stack data with zero
+         allocs. The CAP: N × element width ≤ 512 bytes AND total
+         lanes ≤ 128 — beyond it the TYPE refuses by name, naming
+         both caps and the heap path (`make`/slices stay the
+         large-buffer story; a compiler-managed memory frame
+         rides the ABI wave W.0.2.3g, which owns the revisit).
+      2. REPEAT LITERAL + comptime N: `[0; 4]` — **N is an
+         integer literal** (a named const length refuses BY NAME
+         in 0.2.x — no const-generic surface yet); the lowering
+         fills the lanes (a lowering-time fill, NOT a comptime
+         value: comptime refuses array literals with the tuple's
+         text shape).
+      3. SYNTAX: the TYPE is `[T; N]`; the LIST literal rides the
+         slice-literal node typed by context (an array-typed want
+         makes it an array — the Rust comma law, no parser change
+         for the list form); `[v; N]` parses as the repeat form
+         (the semicolon disambiguates). `[T; 0]` refuses — no
+         empty array (the unit-stays-unnameable twin).
+      4. N's DOMAIN: u32 integer literal, 1 ≤ N, cap per 1.
+      5. COPY OR REFERENCE: **the enum-value row law** —
+         assignment and argument passing copy the lanes; managed
+         elements ride borrows (exactly the tuple law of §22-6).
+      6. EQUALITY/HASH/SHOW: slotwise recursive in element order
+         (§15's law elementwise — the tuple law); float elements
+         compare FEq; **no Ord** (D27); a never-X element disables
+         X for the array (the inheritance law). `{}` prints
+         `[e0, e1, …]` — the slice-literal rendering law.
+      7. WHERE THE CODE LIVES: boot rides the row engine
+         (emit_enum.c's payload-lane layer IS the array row);
+         self lands `parse/array.rho` + `check/array.rho` (the
+         file-size law) with the IR additions kept inside the
+         existing row engine files (lay/lower own the lane
+         helpers; a third file would fragment them).
+      8. INDEXING IS COMPTIME in 0.2.x: `a[k]` requires an
+         integer-literal k; OOB refuses AT COMPILE TIME naming
+         the bound N (better than a runtime panic — there is no
+         runtime check to elide, which is W.R5 cut-6's synergy
+         realized); a dynamic k refuses BY NAME pointing at
+         `.as_slice()` — the builtin array method producing a
+         heap slice COPY (the slice literal's +1 ownership law).
+         Iteration rides `as_slice()` + `len` + the existing
+         while forms; `for x in arr` arrives with W.0.2.3i's
+         protocol (it does not exist today for any type).
+      PINS (both compilers, mandatory before the checkbox flips):
+      construction (list + repeat), the lane-row copy on
+      assignment/passing/return, const-index reads + stores, the
+      OOB compile refusal, the dynamic-index refusal, the cap
+      refusal, Eq/Hash/Show round-trips, no `Ord`, struct fields
+      of array type (layout + engine flattening), enum payloads
+      of array type, generic instantiation (Vec[[4]i32]),
+      as_slice round-trip, comptime refusal, the fmt one-line
+      law, and dump rows; `portmap` registration; BOTH canaries
+      re-pin in the landing commit (emission changes).
 
 - [ ] **W.0.2.3d** traits/resources I: `Drop` (§5.1 — the RAII
       gap; panic paths skip it, no-resurrect law, hook-not-

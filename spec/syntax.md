@@ -117,10 +117,11 @@ An unterminated triple-quoted string is a compile error.
 ## 3. Types
 
 ```
-type    := builtin | opt | slice | fn_type | app | weak | tuple | 'Self'
+type    := builtin | opt | slice | array | fn_type | app | weak | tuple | 'Self'
 builtin := i8|i16|i32|i64|u8|u16|u32|u64|usize|f32|f64|bool|string
 opt     := '?' type
 slice   := '[' ']' type
+array   := '[' type ';' int ']'
 fn_type := 'fn' '(' [types] ')' ['->' type]
 app     := ident ['[' types ']']
 weak    := 'weak' '[' type ']'
@@ -144,6 +145,15 @@ types   := type (',' type)* ','?
   `(T)` without a comma never parses (there is no parenthesized
   type — write the type alone). `type-system.md` §22 carries the
   laws.
+- **Array types** `[T; N]` (W.0.2.3c, 0.2.x additive) are
+  fixed-arity inline aggregates — the element type, a semicolon,
+  and a comptime integer literal arity. `[` therefore opens THREE
+  forms: `[]T` the slice type (empty bracket), `[T; N]` the
+  array type (a type then a semicolon), and the bracket
+  expression `[e, …]`/`[v; N]` (§6) — the empty-bracket and
+  semicolon shapes disambiguate the type forms; the expression
+  forms disambiguate by the same two shapes plus the comma law
+  (§6). `type-system.md` §23 carries the laws.
 - `Self` parses as a type only in trait/impl contexts (§4.2);
   elsewhere it is an unknown type.
 
@@ -469,6 +479,17 @@ is no truthiness.
   falls back to ordinary name/function resolution; with no
   determining consumer a bare constructor is an error.
 - slice literals `[a, b, c]` (type `[]T`); empty `[]` with a consumer
+- **array literals** (W.0.2.3c): the LIST form `[a, b, c]` under an
+  array-typed consumer — the same comma law as the slice literal,
+  typed by context (everywhere else it stays a slice literal); the
+  REPEAT form `[v; N]` — one expression, a semicolon, a comptime
+  integer literal arity, filling every position with `v`. The
+  semicolon shape cannot be a slice literal, so the repeat form
+  needs no consumer to disambiguate. `[v; 0]` never parses as an
+  array (arity ≥ 1). Indexing `a[k]` on an array takes an integer
+  LITERAL `k` in 0.2.x — out of bounds is a compile error naming
+  the bound; a computed index refuses by name, pointing at
+  `.as_slice()` (`type-system.md` §23)
 - `weak.from(p)` — the weak view of a reference (`type-system.md` §9)
 - **Arm statements (0.2.x additive, W.R7)**: an arm body may be
   `return`, `defer`, `break`, or `continue` — written WITHOUT the

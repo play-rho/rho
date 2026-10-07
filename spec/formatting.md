@@ -154,6 +154,14 @@ holds in patterns (`(k, _)`, `(a,)`) and — for the type printers —
 in types (`(i32, i64)`, `(i32,)`): one form everywhere, both
 printers byte-identical (the gate's parity legs hold it).
 
+**5.1c Arrays (W.0.2.3c).** An array literal prints on one line
+under the slice-literal law — elements separated by `, `, no
+trailing comma: `[a, b, c]`; the repeat form keeps its semicolon
+shape `[v; N]` (the semicolon is the form's only distinguishing
+syntax). Types print `[T; N]` with `; ` between the element type
+and the arity. One form everywhere, both printers byte-identical
+(the gate's parity legs hold it).
+
 **5.2 A match's arms.** One arm per line (a consequence of §3),
 and a trailing comma after the last arm whether or not the source
 wrote one — that comma is in force today.

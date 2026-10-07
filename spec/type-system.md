@@ -732,3 +732,70 @@ folding may arrive later as an additive change, never silently).
 The never-list extends: a tuple **containing** a never-listed
 element inherits the element's refusal — a tuple with a slice
 element never compares, never hashes, never prints.
+
+## 23. Array types `[T; N]` (W.0.2.3c, 0.2.x additive)
+
+An array `[T; N]` is a **fixed-arity inline value aggregate** — N
+elements of one type parked as a lane row (§15's payload-slot law
+applied to N identical positions; a tuple whose elements all share
+one type). Seven laws, four of them §22's applied positionally:
+
+1. **Identity is `(T, N)`**: the element type and the literal
+   arity; `[T; 4] ≠ [T; 5]` and `[T; N] ≠ []T` (a slice is a
+   heap-backed (ptr, len) pair — a different value model, the
+   dynamically indexed buffer). **N is a comptime integer
+   literal**, `u32`, `1 ≤ N`; a named length refuses by name in
+   0.2.x (no const-generic surface). The CAP: `N ×` the element's
+   parked byte width ≤ **512** and the total lane count ≤ **128**
+   — beyond either the type refuses by name, naming both bounds
+   and the heap path (`make`, slices) as the large-buffer story;
+   the ABI wave (§3's fixed header) owns the frame-memory
+   revisit.
+2. **Where it lives**: the value IS its lane row — locals under
+   the wasm compilers (that is the frame there), zero
+   allocations, exactly like an enum value's payload row. No
+   header, no walker, no heap traffic.
+3. **Construction**: the LIST literal `[a, b, c]` types by
+   context — under an array-typed want it is an array literal
+   (elementwise unification), everywhere else a slice literal
+   (the comma law rides the existing grammar unchanged); the
+   REPEAT literal `[v; N]` fills every position with `v` (the
+   same literal-only N). `[T; 0]` and `[v; 0]` refuse — there is
+   no empty array (the unit-stays-unnameable twin).
+4. **`==`/`hash` are slotwise in element order, forever** — §22's
+   laws 3 and 4 applied to positions: elementwise, recursively;
+   a never-comparable element disables `==` for the whole array
+   and no impl can rescue it (impls cannot target an array);
+   `hash` folds the same values (FNV-1a, element order); floats
+   compare/fold through the IEEE exception. **`Ord` never
+   exists.**
+5. **`{}` prints `[e0, e1, …]`** — the slice-literal rendering
+   law (elements through their own printable form); printable
+   exactly when every element is.
+6. **A copy copies the lanes** — the enum-value law (§22-6):
+   assignment, argument passing, and returns copy the lane row
+   without per-element retains; managed elements ride borrows.
+   The walker-engine work owns the lifetime revisit for all
+   inline aggregates alike.
+7. **Indexing is comptime in 0.2.x**: `a[k]` requires an
+   integer-literal `k`; within bounds the element type is `T`,
+   out of bounds it is a COMPILE error naming the bound (there
+   is no runtime check — W.R5 cut-6's elision realized as a
+   law). A computed index refuses by name, pointing at
+   `.as_slice()` — the builtin array method producing a heap
+   slice COPY (the slice literal's +1 ownership law); iteration
+   rides `as_slice()` + `len` + the loop forms (`for`-in arrives
+   with the Iterator protocol).
+
+Arrays sit in every aggregate seat a tuple sits in: struct
+fields, enum payload rows, generic arguments (`Vec[[4]i32]`),
+slice elements, tuple elements — with the same flattened
+engine steps (a `[4]i32` field compares as four i32 steps; a
+`[(i32, string); 2]` field as the two tuples' steps).
+
+The never-list extends positionally: an array **of** a
+never-listed element inherits the element's refusal. `weak` and
+`fn` elements refuse at the type (the enum-payload law).
+`comptime` refuses array literals by name — `an array literal
+is not a comptime value` (the fold pass substitutes `Const`
+nodes only).
