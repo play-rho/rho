@@ -185,6 +185,7 @@ ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/parse_test.rho
 ok   file:tests/std/pipelines_test.rho
+ok   file:tests/std/props2_test.rho
 ok   file:tests/std/props_test.rho
 ok   file:tests/std/rand_os_test.rho
 ok   file:tests/std/rand_test.rho
@@ -198,4 +199,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-200/200 passed
+201/201 passed
