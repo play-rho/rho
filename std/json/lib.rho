@@ -171,6 +171,22 @@ fn Parser.lit(mut self, word: string) -> bool {
 fn digit(c: i32) -> i32 {
   return c - 48;
 }
+// exact f64 powers of ten for k <= 22 (5^k < 2^53 — the value
+// is representable exactly, so mantissa / pow10 is ONE rounding,
+// i.e. correctly rounded)
+fn pow10_f64(k: i32) -> f64 {
+  let table: []f64 = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0, 1000000000.0, 10000000000.0, 100000000000.0, 1000000000000.0, 10000000000000.0, 100000000000000.0, 1000000000000000.0, 10000000000000000.0, 100000000000000000.0, 1000000000000000000.0, 10000000000000000000.0, 100000000000000000000.0, 1e21, 1e22];
+  if k >= 0 && k <= 22 {
+    return table[k];
+  }
+  let mut v = 1.0;
+  let mut i = 0;
+  while i < k {
+    v = v * 10.0;
+    i = i + 1;
+  }
+  return v;
+}
 fn Parser.number(mut self) -> Option[Json] {
   let start = self.at;
   let mut neg = false;
@@ -178,10 +194,20 @@ fn Parser.number(mut self) -> Option[Json] {
     neg = true;
     self.at = self.at + 1;
   }
-  let mut val = 0.0;
+  // the digits (integer and fraction alike) accumulate into a
+  // u64 MANTISSA while it fits 2^53 — one final division by the
+  // exact 10^frac is correctly rounded (defect 100: the old
+  // scaled-add loop misrounded 124999.875 to ...0001)
+  let mut mant: u64 = 0;
+  let mut exact = true;
   let mut any = false;
   while self.peek() >= 48 && self.peek() <= 57 {
-    val = val * 10.0 + digit(self.peek()) as f64;
+    let d = digit(self.peek()) as u64;
+    if exact && mant <= 900719925474099 {
+      mant = mant * 10 + d;
+    } else {
+      exact = false;
+    }
     self.at = self.at + 1;
     any = true;
   }
@@ -189,13 +215,18 @@ fn Parser.number(mut self) -> Option[Json] {
     self.at = start;
     return Option.None;
   }
+  let mut frac = 0;
   if self.peek() == 46 {
     self.at = self.at + 1;
-    let mut scale = 0.10000000000000001;
     let mut frac_any = false;
     while self.peek() >= 48 && self.peek() <= 57 {
-      val = val + digit(self.peek()) as f64 * scale;
-      scale = scale / 10.0;
+      let d2 = digit(self.peek()) as u64;
+      if exact && mant <= 900719925474099 {
+        mant = mant * 10 + d2;
+        frac = frac + 1;
+      } else {
+        exact = false;
+      }
       self.at = self.at + 1;
       frac_any = true;
     }
@@ -203,6 +234,31 @@ fn Parser.number(mut self) -> Option[Json] {
       self.at = start;
       return Option.None;
     }
+  }
+  let mut val = 0.0;
+  if exact {
+    val = mant as f64 / pow10_f64(frac);
+  } else {
+    // beyond 2^53: the legacy accumulation (documented lossy —
+    // inputs this wide are rare and the encoder prints 17
+    // digits regardless)
+    let save = self.at;
+    self.at = start;
+    val = 0.0;
+    while self.peek() >= 48 && self.peek() <= 57 {
+      val = val * 10.0 + digit(self.peek()) as f64;
+      self.at = self.at + 1;
+    }
+    if self.peek() == 46 {
+      self.at = self.at + 1;
+      let mut scale = 0.10000000000000001;
+      while self.peek() >= 48 && self.peek() <= 57 {
+        val = val + digit(self.peek()) as f64 * scale;
+        scale = scale / 10.0;
+        self.at = self.at + 1;
+      }
+    }
+    self.at = save;
   }
   let c = self.peek();
   if c == 101 || c == 69 {
@@ -227,14 +283,22 @@ fn Parser.number(mut self) -> Option[Json] {
       self.at = start;
       return Option.None;
     }
-    let mut k = 0;
-    while k < e {
+    if e <= 22 {
       if eneg {
-        val = val / 10.0;
+        val = val / pow10_f64(e);
       } else {
-        val = val * 10.0;
+        val = val * pow10_f64(e);
       }
-      k = k + 1;
+    } else {
+      let mut k = 0;
+      while k < e {
+        if eneg {
+          val = val / 10.0;
+        } else {
+          val = val * 10.0;
+        }
+        k = k + 1;
+      }
     }
   }
   if neg {

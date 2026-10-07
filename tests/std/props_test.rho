@@ -16,6 +16,7 @@
 // out: map 100 ok
 // out: bytebuf 100 ok
 // out: utf8 100 ok
+// out: json 60 ok
 use std.collections.Vec;
 use std.collections.sort;
 use std.collections.binary_search;
@@ -35,6 +36,8 @@ use std.collections.ByteBuf;
 use std.utf8.valid;
 use std.utf8.cp_count;
 use std.utf8.chars;
+use std.json;
+use std.json.Json;
 fn lt_i32(a: i32, b: i32) -> bool {
   return a < b;
 }
@@ -534,6 +537,57 @@ fn main() -> i32 {
     round = round + 1;
   }
   printf("utf8 100 {}\n", if u8_ok {
+    "ok"
+  } else {
+    "BAD"
+  });
+  // json: parse(encode(t)) == t over random DEPTH-2 trees with
+  // escape-heavy strings — the encoder's ByteBuf rewrite must
+  // stay byte-identical through the parser
+  let mut json_ok = true;
+  round = 0;
+  while round < 60 {
+    seed = lcg(seed);
+    let mut items = make([]Json, 5, Json.Null);
+    let mut i: usize = 0;
+    while i < 5 {
+      seed = lcg(seed);
+      let choice = seed % 4;
+      if choice == 0 {
+        seed = lcg(seed);
+        items[i] = Json.Num((seed % 1000000) as f64 / 8.0);
+      } else {
+        if choice == 1 {
+          items[i] = Json.Str("a\"b\\c\nd\te");
+        } else {
+          if choice == 2 {
+            items[i] = Json.Bool(seed % 2 == 0);
+          } else {
+            seed = lcg(seed);
+            let mut inner = make([]Json, 2, Json.Null);
+            inner[0] = Json.Num((seed % 100) as f64);
+            inner[1] = Json.Str("x");
+            items[i] = Json.Arr(inner);
+          }
+        }
+      }
+      i = i + 1;
+    }
+    let tree = Json.Arr(items);
+    let text = json.encode(tree);
+    match json.parse(text) {
+      Option.Some(back) => {
+        if json.encode(back) != text {
+          json_ok = false;
+        }
+      },
+      Option.None => {
+        json_ok = false;
+      },
+    }
+    round = round + 1;
+  }
+  printf("json 60 {}\n", if json_ok {
     "ok"
   } else {
     "BAD"

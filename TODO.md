@@ -2464,6 +2464,19 @@ first). The additive law (plan §0) governs everything.
   probes, the push/pop stack law, insert/remove round-trips,
   parse(to_text(x)) == x over i64/u64, base64 round-trips —
   identical on both compilers post-fix).
+- **DEFECT 100 FILED then CLOSED (std.json, both compilers'
+  surface, self+boot identical)** — the json property family's
+  first run: parse misrounded decimals — 124999.875 parsed to
+  124999.87500000001 (the scaled-add loop accumulated two ulps;
+  the fixed-corpus pins only used ≤3-digit fractions). Fix: the
+  digits accumulate into a u64 MANTISSA while it fits 2^53, one
+  final division by the EXACT f64 10^k table (k <= 22, 5^k <
+  2^53) — a single rounding, i.e. correctly rounded; exponents
+  <= 22 ride the same table; wider mantissas keep the legacy
+  path, documented lossy. Pins: props' json family (60 random
+  depth-2 trees with escape-heavy strings round-trip
+  encode(parse(t)) == t) + the per-case MISMATCH probe's
+  124999.875 now clean.
 - **SESSION TOTALS by ~07:40** — 18 commits: W.R16 CLOSED
   (steps 1+3 as 6482500, step 2 as f6d0110), defects 93/94/95/
   96/97/98 all filed AND closed the same session, 0.2.2 slices
