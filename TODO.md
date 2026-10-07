@@ -2757,10 +2757,15 @@ first). The additive law (plan §0) governs everything.
   canaries re-pinned (weak_get is a kernel byte change; the
   seed's stdout identical pre/post). Full gate GREEN (see the
   landing commit).
-- **DEFECT 107 FILED**: slice/Vec cell releases never fire (the
-  weak-provable pre-existing leak); the container-death rows
-  pin nothing until it closes — it is the walker-engine
-  family's next head.
+- **DEFECT 107 CLOSED (post-d1)**: the "leak" was BOOT'S
+  INTERPRETER — non-param locals read stale lpool bytes at
+  frame entry (wasm zeroed-locals law missed on both call
+  paths); the emitter-built slice walkers loop on an
+  un-initialized counter, so the recycled garbage skipped the
+  whole loop. Wasmtime always agreed (the emission was right);
+  self's interp zero-init'd properly. Fix = zero the locals on
+  entry; drop_test's container rows re-joined (reverse cell
+  order, pinned across all three runners).
 
 ### 2026-10-07 night (session 17 — the aggregate-value directive: array types join 0.2.x beside tuples; and the "is `dyn` a 0.3.0 foundation?" question, answered NO)
 
@@ -3017,21 +3022,29 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   there), so the fix is boot-only; the differential floor
   (superdiff 245/0) holds the agreement.
 
-- **DEFECT 107 (OPEN) — slice/Vec CELL releases never fire**: a
-  managed slice element's retain leaks at the buffer's death —
-  `make([]C, 1, fill)` keeps `fill` alive after every owner died
-  (weak-provable on HEAD~ and on the tree, both compilers agree —
-  boot AND self through the interp; verified pre-Drop so it is
-  NOT a W.0.2.3d regression). The per-kind slice walkers exist
-  (k.walk.slice.* / the 7b family) but the release chain from a
-  dead local slice (or a Vec's grown buf) to the cells' walker
-  does not complete — suspected sites: the buf block's walker-id
-  stamp on the GROWTH path (buf_alloc zeroes it; the grower must
-  re-stamp) and/or the local's srelease lane. W.0.2.3d's
-  container-death rows pin nothing (the test comment says so);
-  the fix belongs to the walker-engine family (the wip sketch's
-  layer 2) — a Drop impl on a cell type does not observe its
-  slice death until 107 closes.
+- **DEFECT 107 (CLOSED, session 20 — an INTERP bug, not an
+  emission bug)**: slice/Vec CELL releases never fired UNDER
+  BOOT'S INTERPRETER — `make([]C, 1, fill)` kept `fill` alive
+  after every owner died, on any cell-bearing buffer with no
+  struct/closure walkers in the module. The emitted code was
+  ALWAYS CORRECT (wasmtime released the cells; the walkers were
+  stamped and dispatched). ROOT CAUSE: the interp's OP_CALL and
+  OP_CALL_INDIRECT frame entry copied the params into the lpool
+  frame but left the NON-PARAM LOCALS reading the pool's stale
+  bytes — wasm guarantees locals start at ZERO, and the
+  emitter-built k.walk.slice.* walkers (unlike the kernel's own
+  hand-initialized fns) loop on an UN-INITIALIZED counter
+  (`local.get 1` before any set), so the recycled garbage
+  (65632 in the trace) sat above the cell count and the loop
+  body never ran. THE FIX: zero the non-param locals at frame
+  entry on both call paths (one loop each). Self's interpreter
+  was never exposed (it builds a fresh zeroed locals Vec per
+  frame). Probes: weak-after-death on make/literal/Vec cells now
+  read dead under the interp, agreeing with wasmtime byte-for-
+  byte; drop_test's container rows re-joined the pin (the cell
+  deaths are observable — and deterministically REVERSE order,
+  pinned across boot/self/wasmtime). The walker-engine sketch's
+  layer-2 work (enum payload death) remains its own wave.
 - **OPEN (the kernel wave's superdiff tail)**: three std tests
   fail the NATIVE differential (mirror-built artifacts under
   wasmtime): process_exit rc=1/7, process rc=1/0, props_fs

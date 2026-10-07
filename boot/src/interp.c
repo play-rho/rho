@@ -1496,6 +1496,12 @@ static bool step(Exe *x) {
         nf->locals = (u64 *)(x->lpool + x->ltop);
         x->ltop += (nf->nlocals + 1) * 8;
         if (x->ltop > x->lcap) { trap(x, "locals pool exhausted"); return false; }
+        // defect 107: wasm locals start at ZERO — the lpool is
+        // recycled stack, and a stale non-param local (an emitter
+        // walker's un-initialized loop counter) reads garbage that
+        // skips the whole loop (the emitted code was always right;
+        // wasmtime agreed)
+        for (usize k = np; k < nf->nlocals; k++) nf->locals[k] = 0;
         for (usize k = 0; k < np; k++)
             nf->locals[k] = x->vs.vals[x->vs.top - np + k];
         x->vs.top -= np;
@@ -1534,6 +1540,9 @@ static bool step(Exe *x) {
         nf->locals = (u64 *)(x->lpool + x->ltop);
         x->ltop += (nf->nlocals + 1) * 8;
         if (x->ltop > x->lcap) { trap(x, "locals pool exhausted"); return false; }
+        // defect 107: same zero-law on the indirect path (the
+        // kernel's walker dispatch lands here)
+        for (usize k = np; k < nf->nlocals; k++) nf->locals[k] = 0;
         for (usize k = 0; k < np; k++)
             nf->locals[k] = x->vs.vals[x->vs.top - np + k];
         x->vs.top -= np;

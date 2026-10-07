@@ -3,9 +3,9 @@
 // owner's exit, LIFO among scope bindings, overwrite and container
 // deaths route through it, defers run before the deaths of their
 // scope, and a self-helper call inside the body never re-fires
-// the walker (the sentinel law). (Slice/Vec CELL deaths ride
-// defect 107 — the pre-existing slice-cell release gap — and pin
-// nowhere here.)
+// the walker (the sentinel law). Slice/Vec CELL deaths ride the
+// defect-107 fix (the interp's missing local zeroing — the
+// emitter was always right) and pin the container law here.
 // exit: 0
 // out: mid
 // out: drop 2
@@ -23,6 +23,10 @@
 // out: --
 // out: deferred
 // out: drop 5
+// out: --
+// out: vec body done
+// out: cell 20 dead
+// out: cell 10 dead
 // out: --
 // out: use=8
 // out: drop 8
@@ -85,6 +89,20 @@ fn defer_scope() -> i32 {
   defer printf("deferred\n");
   return 0;
 }
+use std.collections.Vec;
+struct Cell { v: i32 }
+impl Drop for Cell {
+  fn drop(mut self) {
+    printf("cell {} dead\n", self.v);
+  }
+}
+fn container() -> i32 {
+  let mut v = Vec[Cell] { buf: [], n: 0 };
+  v.push(Cell{v: 10});
+  v.push(Cell{v: 20});
+  printf("vec body done\n");
+  return 0;
+}
 fn captured() -> i32 {
   let g = Guard{n: 8};
   let f = fn() -> i32 {
@@ -114,6 +132,8 @@ fn main() -> i32 {
   helper_probe();
   printf("--\n");
   defer_scope();
+  printf("--\n");
+  container();
   printf("--\n");
   captured();
   printf("--\n");
