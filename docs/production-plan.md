@@ -105,8 +105,14 @@ declarations.
   lines at the baseline) holds target descriptors with **calling conventions as data**
   (aapcs64 / sysv / win64, win64's shadow space included), a deterministic
   linear-scan register allocator, and a byte-level asm builder with rel32
-  fixups — 8 white-box rows, plus a native differential leg already
-  running.
+  fixups — 8 white-box rows. **Since then it has grown into real
+  codegen** (integer ISel for amd64 and arm64, load/store on both, block
+  arguments) and a static **ELF64** writer whose two hand-written demo
+  images `exit(42)` under docker. **No real rho program has been
+  compiled natively yet, and there is no differential native leg** —
+  `tools/native_smoke.sh` runs hand-written byte blobs, is **not** a
+  gate leg, and SKIPs without docker. The remaining path (Call first —
+  the wasm kernel fns are not native fns) is the 0.3.0 release (§2.4).
 - **Size**: 45.9k lines of rho in `libs/`, 36.6k lines of C in `boot/`.
 
 ### 1.2 Gaps that block production
@@ -133,16 +139,14 @@ declarations.
 > method at all** (no `fn len`, no `.len()`), so the named APIs do not
 > exist; (b) the **builtin `len` returns `usize` on both compilers**
 > (`boot/src/check_stmt.c`, `check/lib.rho`) — the mismatch was never
-> in `len`, it is in the counters and the residual casts; (c) the
-> casts are **1007 across 71 files** now (869 at baseline), almost
-> all of the form `len(x) as i32` — the workaround `type-system.md §3`
-> already prescribes ("`as` is the only conversion"), not a missing
-> type feature. What genuinely remains is what §2.2 fixes: the casts,
-> the absent `type-system.md` law (`usize` and `index` appear **zero**
-> times in that document today), and three inconsistent index rules —
-> boot `ty_is_int` (any integer width), self `i32|usize`, slice
-> bounds unchecked on both. The baseline numbers stay as recorded per
-> §14; this block is the dated correction.
+> in `len`, it is in the counters and the residual casts; (c) the casts
+> are **939 across 69 files** now (1007 at the correction, 869 at
+> baseline), and **172 of them were spent by W.R16** — the residue is
+> mostly unrelated to `len` (`num as i32` in arithmetic), so "spend
+> all the casts" was always the wrong target; what §2.2 fixes is the
+> LAW, the counter annotations, and the two compilers' agreement.
+> The baseline numbers stay as recorded per §14; this block is the
+> dated correction.
 
 ### 1.3 Existing defects to fix in 0.2.1
 
@@ -188,27 +192,38 @@ Without these, "write efficient, safe wasm" is not achievable.
 
 - **The index/`len` unification to `usize` — the FIRST item of the
   0.2.x line** (recorded 2026-10-07; it is the one gap whose cost
-  grows with every wave that touches an index). Shape, in three
-  A2-safe steps: (1) **write the law** — `type-system.md` gains a
-  section stating that `len` returns `usize`, that an index /
-  slice bound / `make` count is `usize`, and that integer widths
-  never mix implicitly (§1 and §3 already imply it; the law is
-  simply absent). (2) **spend the casts** — the ~1007 `as i32`
-  disappear and counters become `usize`, which is behavior-neutral
-  (`len` is already `usize`, the cast only re-widened it) and
-  byte-neutral in behavior, though the corpus bytes move. (3)
-  **align the two compilers** — boot's `ty_is_int` accepts every
-  integer width while self accepts `i32|usize`, and slice bounds
-  carry no check at all on either; one rule lands (self widening is
-  A2; boot narrowing is NOT and waits for step 4). **Step 4 — index
-  demands `usize` exactly, slice bounds included — is the single
-  breaking window of the 0.3.0 wave (§2.4)**: it adds a refusal, so
-  §0.2 forbids it inside 0.2.x, and natively `xs[i64var]` is an
-  out-of-bounds read, which is the hard reason it rides the native
-  wave rather than a later register. Until step 4 the runtime check
-  stays on every non-`usize` index (bounds-check elision only ever
-  applies to the *proven* forms), so nothing here is a soundness
-  hole — step 4 buys compile-time diagnostics, not safety.
+  grows with every wave that touches an index). **LANDED IN STEPS
+  1-3 as `W.R16`, 2026-10-07; step 4 below is what remains.**
+  (1) **THE LAW** — `type-system.md` §20 landed: `len` returns
+  `usize`, an index / slice bound / `make` count is a `usize`
+  position whose consumer type adapts literals, widths never mix
+  implicitly (§1/§13), a non-integer slice index is a compile error,
+  and two **transitional acceptances** ride until 0.3.0 — a `string`
+  receiver accepts any index lane, and unchecked slice bounds
+  saturate — each now with defined behavior instead of broken output.
+  (2) **SPEND THE CASTS** — 172 landed (not the ~1007 first estimated:
+  most `as i32` sites are arithmetic, not `len`). (3) **ALIGN THE
+  COMPILERS** — this is where the plan's own pre-landing reading was
+  wrong twice over, and the correction is the interesting part: the
+  divergence was **not** a diagnostic difference but a **miscompile**.
+  Boot accepted `xs[i64var]` (load AND store), `s[1.5]` and
+  `xs[1.5..2]`; the emitter fed the index into an **i32 local**, so
+  the build succeeded and produced an **invalid module**
+  (`local.set` type mismatch; `rho run` exits 20 silently,
+  `wasm-validate` names the byte), and self emitted the same invalid
+  module for the unchecked float bounds — **defect 93**. The fix is
+  the lane law now in §20: the index site checks in the VALUE's own
+  domain and then lands on the i32 address lane, so `xs[2³²+k]`
+  **traps and never silently reads `xs[k]`**; both compilers now agree
+  that every integer width RIDES, and self's refusal text matches
+  boot's. **Step 4 — index demands `usize` exactly, slice bounds
+  included — is the single breaking window of the 0.3.0 wave
+  (§2.4)**: it adds a refusal, so §0.2 forbids it inside 0.2.x, and
+  natively `xs[i64var]` is an out-of-bounds read, which is the hard
+  reason it rides the native wave rather than a later register.
+  Until step 4 nothing is unsound — the runtime check stays on every
+  non-`usize` index (bounds-check elision only ever covers the proven
+  forms) — so step 4 buys compile-time diagnostics, not safety.
 - `Vec.new/with_capacity/pop/insert/remove_at`, `Map` entry API + `reserve`,
   **fields made private** (kills the 602 representation literals).
 - `ByteBuf` + `push_str`; `read_file`/`read_line` rewritten on it — this is

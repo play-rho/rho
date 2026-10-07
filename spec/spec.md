@@ -418,6 +418,38 @@ identical trees. Semantic change beyond the 0.2.0 surface lands
 on the self-hosted compiler only, with the 0.2.0 floor kept
 green.
 
+**0.2.x — the production line (additive only).** The 0.2.x releases
+add surface; they never change the meaning of a program that
+compiles today, and they never add a refusal to one. Two waves have
+shipped (0.2.1 the production floor, 0.2.2 the index unification
+plus the standard-library and kernel waves); 0.2.3 carries the fixed
+ABI, threads with capability gating, the traits/resources family
+(`Drop`, `Default`, `derive Eq, Hash`, marker traits, `Clone`),
+method-level type parameters, `become` with an `Iterator` protocol,
+and the SIMD intrinsic set. **ONE exception is carved out and it is
+scheduled, not immediate**: the index **tightening** — an index
+position must be `usize` exactly, slice bounds included. It is the
+single breaking change in the whole line, it lands with 0.3.0, and
+§20 records the two transitional acceptances it removes. Nothing
+else in 0.2.x may relax a diagnostic into a refusal.
+
+**0.3.0 — the native backends.** A target, not a language change:
+the language law above is unchanged, and the counting model stays
+exactly as the 0.2.x waves left it. The index tightening rides this
+release (see above) because a wide index is a compile-time
+looseness on wasm and an out-of-bounds read natively. The self-hosted
+compiler owns the native emitters; boot retires further and never
+grows a second backend.
+
+**0.4.0 — the breaking register.** Recorded, ordered, and only
+partly scheduled: tuples (already pulled forward into 0.2.3),
+associated types, `#[repr(C)]` by-value aggregates, `dyn` with trait
+objects, and three std packages that depend on target capabilities.
+Automatic `Ord` derivation is explicitly **not** on the list — the
+no-auto-derive law in `type-system.md §15` stands. A 0.4.x release
+breaks the 0.2.0 floor by definition; until one is scheduled, the
+register is documentation of intent, not a promise.
+
 ## 11. Conformance map — every rule → the suite that holds it
 
 Suites live in `tests/` (directories of `.rho` cases with expected

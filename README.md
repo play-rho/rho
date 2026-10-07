@@ -28,9 +28,11 @@ grandchild byte-identical) and `rho-boot` ships prebuilt for
 darwin/aarch64, linux/arm64, and linux/amd64. The 0.2.x production
 line's first two waves are in — the production floor (`for`-in,
 `?`, host FFI via the extern route, `unsafe` + intrinsics, escape
-analysis, the fmt layout law) and the library/kernel wave (usize
-index unification, the full `std.collections`/`encoding`/`hash`
-surface, `std.fs`/`process`/`wasi` over WASI syscalls) — see
+analysis, the fmt layout law) and the library/kernel wave (the
+`usize` index **law** — `type-system.md` §20, with the index
+tightening itself scheduled for 0.3.0 — plus the full
+`std.collections`/`encoding`/`hash` surface and
+`std.fs`/`process`/`wasi` over WASI syscalls) — see
 [RELEASE.md](RELEASE.md) and
 [docs/production-plan.md](docs/production-plan.md)
 (additive only) — with the phased roadmap that binds every
