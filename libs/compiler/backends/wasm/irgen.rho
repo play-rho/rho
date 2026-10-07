@@ -300,7 +300,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // IrOp.EqStep]. Trampolines join after (the fn-value pre-scan).
   let nsteps = ls.cmp_lays.len() as i32;
   if nwalkers > 0 || nsteps > 0 || ls.slice_elems.len() > 0 {
-    let dummy = gen_walker_dummy();
+    let dummy = gen_walker_dummy(mut g);
     let mut widx = g.m.imports.len() + g.m.funcs.len();
     g.m.funcs.push(dummy);
     let mut seg = Vec[i32] { buf: [], n: 0 };
@@ -694,10 +694,10 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
 // One fn per walker id over the kernel's walker type (i32) -> ():
 // release each rc field (string/slice/weak fields refuse in the
 // layout — their release kinds land with their waves).
-fn gen_walker_dummy() -> WFunc {
+fn gen_walker_dummy(mut g: Gen) -> WFunc {
   let mut code = Vec[WInstr] { buf: [], n: 0 };
   code.push(instr(WOp.End, 0));
-  return WFunc { tyidx: 2, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.walk.0", pub_name: false };
+  return WFunc { tyidx: g.ids.walker_type, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.walk.0", pub_name: false };
 }
 fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
   let mut code = Vec[WInstr] { buf: [], n: 0 };
@@ -748,7 +748,7 @@ fn gen_walker_fn(mut g: Gen, l: Layout) -> WFunc {
     fi = fi + 1;
   }
   code.push(instr(WOp.End, 0));
-  return WFunc { tyidx: 2, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.walk." + l.key, pub_name: false };
+  return WFunc { tyidx: g.ids.walker_type, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.walk." + l.key, pub_name: false };
 }
 // a managed-element slice walker (slice 7b): param 0 is the block
 // BASE — len@+16 is the block's BYTE length, cells = len >> 2 (rc
@@ -820,7 +820,7 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
   let mut ls2 = Vec[ValT] { buf: [], n: 0 };
   ls2.push(ValT.I32);
   ls2.push(ValT.I32);
-  return WFunc { tyidx: 2, locals: ls2, code: code, name: "k.walk.slice." + render(el), pub_name: false };
+  return WFunc { tyidx: g.ids.walker_type, locals: ls2, code: code, name: "k.walk.slice." + render(el), pub_name: false };
 }
 // ---- the eq steps (H1.20 slice 5) ------------------------------------------------------
 //

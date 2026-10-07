@@ -1,0 +1,294 @@
+// std.fs — the filesystem package (0.2.2 kernel wave, plan §2.2).
+// The raw preview1 surface rides R10's two-segment externs (the same
+// route std.time/std.rand take); the ergonomic layer folds errno to
+// Result. Paths resolve against the host cwd (the preopen dirfd 3):
+// under `rho run` absolute paths reach the real fs; an external
+// runtime sandboxes them to its preopen dir (io_crossrt's law — pin
+// relative paths when a golden must hold on both).
+//
+// Errno law: the refusal classes map to WASI's own table (44 noent,
+// 20 exist, 55 notempty, 31 isdir, 54 notdir, 2 acces, 29 io) so the
+// Err text agrees across runtimes; anything unmapped reads as io.
+//
+// No times, no entropy: filestat surfaces size/kind/nlink only (the
+// timestamp lanes exist in the raw buffer but nothing pins them —
+// std's determinism law, §8).
+extern "wasi_snapshot_preview1" "path_open" : fn(i32, i32, i32, i32, i32, i64, i64, i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "fd_seek" : fn(i32, i64, i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "fd_tell" : fn(i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "fd_readdir" : fn(i32, i32, i32, i64, i32) -> i32;
+extern "wasi_snapshot_preview1" "path_create_directory" : fn(i32, i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "path_rename" : fn(i32, i32, i32, i32, i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "path_unlink_file" : fn(i32, i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "path_remove_directory" : fn(i32, i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "path_filestat_get" : fn(i32, i32, i32, i32, i32) -> i32;
+use std.collections.Vec;
+// the preview1 filetype bytes (raw surface; the predicates below
+// are the readable forms)
+pub const KIND_UNKNOWN: u8 = 0;
+pub const KIND_CHARDEV: u8 = 2;
+pub const KIND_DIR: u8 = 3;
+pub const KIND_REG: u8 = 4;
+pub const KIND_SYMLINK: u8 = 7;
+pub struct FileStat {
+  size: i64,
+  kind: u8,
+  nlink: i64,
+}
+fn rd_u32(b: []u8, i: i32) -> u32 {
+  return b[i] as u32 | b[i + 1] as u32 << 8 | b[i + 2] as u32 << 16 | b[i + 3] as u32 << 24;
+}
+fn rd_u64(b: []u8, i: i32) -> u64 {
+  return b[i] as u64 | b[i + 1] as u64 << 8 | b[i + 2] as u64 << 16 | b[i + 3] as u64 << 24 | b[i + 4] as u64 << 32 | b[i + 5] as u64 << 40 | b[i + 6] as u64 << 48 | b[i + 7] as u64 << 56;
+}
+// read a byte at absolute address p inside b
+fn read_at(b: []u8, p: i32, at: i32) -> u8 {
+  return b[p + at - slice_ptr(b)];
+}
+fn rd_u64_off(b: []u8, p: i32, at: i32) -> u64 {
+  return rd_u64(b, p + at - slice_ptr(b));
+}
+// the host-out alignment law: preview1 hosts (wasmtime) refuse an
+// unaligned pointer where a u64 lands (filestat, seek, dirents) —
+// round a buffer's data pointer up to 8 (callers allocate +8 slack)
+fn aptr(b: []u8) -> i32 {
+  let p = slice_ptr(b);
+  return p + 7 & -8;
+}
+// copy a path string's bytes into a scratch buffer; returns the len
+fn put_path(mut b: []u8, s: string) -> i32 {
+  let mut i = 0;
+  while i < len(s) as i32 {
+    b[i] = s[i] as u8;
+    i = i + 1;
+  }
+  return i;
+}
+fn err_text(rc: i32) -> string {
+  if rc == 44 {
+    return "no such path";
+  }
+  if rc == 20 {
+    return "already exists";
+  }
+  if rc == 55 {
+    return "not empty";
+  }
+  if rc == 31 {
+    return "is a directory";
+  }
+  if rc == 54 {
+    return "not a directory";
+  }
+  if rc == 2 {
+    return "access refused";
+  }
+  if rc == 63 {
+    return "not permitted";
+  }
+  return "io error";
+}
+// open a path with explicit oflags/fdflags; -1 on any failure
+fn open_raw(path: string, oflags: i32, fdflags: i32, write: bool) -> i32 {
+  let mut pb = make([]u8, 4096, 0);
+  let pl = put_path(mut pb, path);
+  let out = make([]u8, 4, 0);
+  let rights: i64 = if write {
+    102
+  } else {
+    38
+  };
+  let rc = path_open(3, 0, slice_ptr(pb), pl, oflags, rights, 0, fdflags, slice_ptr(out));
+  if rc != 0 {
+    return -1;
+  }
+  return rd_u32(out, 0) as i32;
+}
+// metadata by path (stat, no open); Err carries the errno class
+pub fn metadata(path: string) -> Result[FileStat, string] {
+  let mut pb = make([]u8, 4096, 0);
+  let pl = put_path(mut pb, path);
+  let st = make([]u8, 72, 0);
+  let sp = aptr(st);
+  let rc = path_filestat_get(3, 0, slice_ptr(pb), pl, sp);
+  if rc != 0 {
+    return Result.Err(err_text(rc));
+  }
+  return Result.Ok(FileStat { size: rd_u64_off(st, sp, 32) as i64, kind: read_at(st, sp, 16), nlink: rd_u64_off(st, sp, 24) as i64 });
+}
+pub fn exists(path: string) -> bool {
+  match metadata(path) {
+    Result.Ok(st) => {
+      return true;
+    },
+    Result.Err(e) => {
+      return false;
+    },
+  }
+}
+pub fn is_dir(path: string) -> bool {
+  match metadata(path) {
+    Result.Ok(st) => {
+      return st.kind == KIND_DIR;
+    },
+    Result.Err(e) => {
+      return false;
+    },
+  }
+}
+pub fn is_file(path: string) -> bool {
+  match metadata(path) {
+    Result.Ok(st) => {
+      return st.kind == KIND_REG;
+    },
+    Result.Err(e) => {
+      return false;
+    },
+  }
+}
+pub fn size(path: string) -> Result[i64, string] {
+  match metadata(path) {
+    Result.Ok(st) => {
+      return Result.Ok(st.size);
+    },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  }
+}
+// create a directory (Err when it exists or a parent is missing)
+pub fn mkdir(path: string) -> Result[bool, string] {
+  let mut pb = make([]u8, 4096, 0);
+  let pl = put_path(mut pb, path);
+  let rc = path_create_directory(3, slice_ptr(pb), pl);
+  if rc != 0 {
+    return Result.Err(err_text(rc));
+  }
+  return Result.Ok(true);
+}
+// rename/move within the preopen tree
+pub fn rename(old: string, new: string) -> Result[bool, string] {
+  let mut ob = make([]u8, 4096, 0);
+  let ol = put_path(mut ob, old);
+  let mut nb = make([]u8, 4096, 0);
+  let nl = put_path(mut nb, new);
+  let rc = path_rename(3, slice_ptr(ob), ol, 3, slice_ptr(nb), nl);
+  if rc != 0 {
+    return Result.Err(err_text(rc));
+  }
+  return Result.Ok(true);
+}
+// remove a file (refuses a directory: is a directory)
+pub fn remove_file(path: string) -> Result[bool, string] {
+  let mut pb = make([]u8, 4096, 0);
+  let pl = put_path(mut pb, path);
+  let rc = path_unlink_file(3, slice_ptr(pb), pl);
+  if rc != 0 {
+    return Result.Err(err_text(rc));
+  }
+  return Result.Ok(true);
+}
+// remove an EMPTY directory (refuses a file: not a directory)
+pub fn remove_dir(path: string) -> Result[bool, string] {
+  let mut pb = make([]u8, 4096, 0);
+  let pl = put_path(mut pb, path);
+  let rc = path_remove_directory(3, slice_ptr(pb), pl);
+  if rc != 0 {
+    return Result.Err(err_text(rc));
+  }
+  return Result.Ok(true);
+}
+// remove either kind (file first, then the empty-dir fallback)
+pub fn remove(path: string) -> Result[bool, string] {
+  match remove_file(path) {
+    Result.Ok(v) => {
+      return Result.Ok(v);
+    },
+    Result.Err(e) => {},
+  }
+  return remove_dir(path);
+}
+// the directory listing: names in HOST order (never pinned unsorted;
+// . and .. never appear — the std layer's law, both runtimes agree).
+// One 4K page at a time; the cookie resumes where the page stopped
+pub fn read_dir(path: string) -> Result[Vec[string], string] {
+  let mut pb = make([]u8, 4096, 0);
+  let pl = put_path(mut pb, path);
+  let out = make([]u8, 12, 0);
+  let orc = path_open(3, 0, slice_ptr(pb), pl, 2, 38, 0, 0, aptr(out));
+  if orc != 0 {
+    return Result.Err(err_text(orc));
+  }
+  let dfd = rd_u32(out, aptr(out) - slice_ptr(out)) as i32;
+  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut rbuf = make([]u8, 4104, 0);
+  let rp = aptr(rbuf);
+  let mut used = make([]u8, 12, 0);
+  let up = aptr(used);
+  let mut cookie: i64 = 0;
+  let mut fail = "";
+  loop {
+    let rc = fd_readdir(dfd, rp, 4096, cookie, up);
+    if rc != 0 {
+      fail = err_text(rc);
+      break;
+    }
+    let n = rd_u32(used, up - slice_ptr(used)) as i32;
+    if n == 0 {
+      break;
+    }
+    let mut off = 0;
+    while off < n {
+      let dnext = rd_u64(rbuf, rp - slice_ptr(rbuf) + off);
+      let namlen = rd_u32(rbuf, rp - slice_ptr(rbuf) + off + 16) as i32;
+      let base = rp - slice_ptr(rbuf) + off;
+      let name = str_from_bytes(rbuf[base + 24..base + 24 + namlen], namlen);
+      if name != "." && name != ".." {
+        names.push(name);
+      }
+      cookie = dnext as i64;
+      off = off + 24 + namlen;
+    }
+  }
+  io_close(dfd);
+  if fail != "" {
+    return Result.Err(fail);
+  }
+  return Result.Ok(names);
+}
+// append to a file (creates it; never truncates). The portability
+// law: fdflags APPEND alone is not honored uniformly across preview1
+// hosts (wasmtime writes at position 0), so the position is set
+// EXPLICITLY — seek END after the open, the universal append idiom
+pub fn append_file(path: string, data: string) -> Result[bool, string] {
+  let fd = open_raw(path, 1, 4, true);
+  if fd < 0 {
+    return Result.Err("open failed");
+  }
+  let sink = make([]u8, 16, 0);
+  fd_seek(fd, 0, 2, aptr(sink));
+  let n = io_write(fd, str_ptr(data), len(data) as i32);
+  io_close(fd);
+  if n != len(data) as i32 {
+    return Result.Err("short write");
+  }
+  return Result.Ok(true);
+}
+// reposition an open fd (whence set); the new offset, or -1
+pub fn seek(fd: i32, pos: i64) -> i64 {
+  let out = make([]u8, 16, 0);
+  let rc = fd_seek(fd, pos, 0, aptr(out));
+  if rc != 0 {
+    return -1;
+  }
+  return rd_u64_off(out, aptr(out), 0) as i64;
+}
+// the current offset of an open fd, or -1
+pub fn tell(fd: i32) -> i64 {
+  let out = make([]u8, 16, 0);
+  let rc = fd_tell(fd, aptr(out));
+  if rc != 0 {
+    return -1;
+  }
+  return rd_u64_off(out, aptr(out), 0) as i64;
+}

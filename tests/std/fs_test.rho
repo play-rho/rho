@@ -1,0 +1,141 @@
+// spec: TODO 0.2.2 kernel wave — std.fs part 1: metadata/exists/
+// mkdir/read_dir/rename over the preview1 externs, plus the refusal
+// edges (mkdir-again, read_dir-on-file). Runs against the real host
+// fs under boot's runner and the virtual fs under the self runner —
+// listing order is host-defined, so names pin by MEMBERSHIP (sorted
+// output needs std.collections.sort; the membership form keeps the
+// self-compile inside the interpreter's instruction budget)
+// exit: 0
+// out: exists ok
+// out: kinds 4 1
+// out: size 11
+// out: missing no such path
+// out: mkdir ok again already exists
+// out: dir has 2 1 1 0
+// out: file-in-dir not a directory
+// out: moved ok gone
+use std.fs;
+use std.collections.Vec;
+fn has(xs: Vec[string], want: string) -> bool {
+  let mut i = 0;
+  while i < xs.len() {
+    if xs.get(i).get_or("") == want {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+fn main() -> i32 {
+  let root = "/tmp/rho-fs-test";
+  // a clean slate (a prior run may have died mid-way)
+  fs.remove(root + "/a.txt");
+  fs.remove(root + "/moved");
+  fs.remove(root + "/z.txt");
+  fs.remove_dir(root);
+  fs.remove(root);
+  match fs.mkdir(root) {
+    Result.Ok(v) => {
+      printf("exists ok\n");
+    },
+    Result.Err(e) => {
+      printf("mkdir failed {}\n", e);
+      return 1;
+    },
+  }
+  let w1 = fs.append_file(root + "/a.txt", "hello ");
+  match fs.metadata(root + "/a.txt") {
+    Result.Ok(st) => {
+      printf("kinds {} {}\n", st.kind as i32, if fs.is_dir(root) {
+        1
+      } else {
+        0
+      });
+    },
+    Result.Err(e) => {
+      printf("stat failed {}\n", e);
+      return 1;
+    },
+  }
+  match fs.append_file(root + "/a.txt", "world") {
+    Result.Ok(v) => {},
+    Result.Err(e) => {
+      return 1;
+    },
+  }
+  match fs.size(root + "/a.txt") {
+    Result.Ok(n) => {
+      printf("size {}\n", n);
+    },
+    Result.Err(e) => {
+      return 1;
+    },
+  }
+  match fs.size(root + "/gone.txt") {
+    Result.Ok(n) => {
+      printf("unexpected {}\n", n);
+    },
+    Result.Err(e) => {
+      printf("missing {}\n", e);
+    },
+  }
+  if !fs.exists(root + "/a.txt") || fs.exists(root + "/gone.txt") {
+    printf("exists broken\n");
+    return 1;
+  }
+  match fs.mkdir(root) {
+    Result.Ok(v) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("mkdir ok again {}\n", e);
+    },
+  }
+  let w2 = fs.append_file(root + "/z.txt", "x");
+  match fs.read_dir(root) {
+    Result.Ok(names) => {
+      printf("dir has {} {} {} {}\n", names.len(), if has(names, "a.txt") {
+        1
+      } else {
+        0
+      }, if has(names, "z.txt") {
+          1
+        } else {
+          0
+        }, if has(names, "nope") {
+            1
+          } else {
+            0
+          });
+    },
+    Result.Err(e) => {
+      printf("readdir failed {}\n", e);
+      return 1;
+    },
+  }
+  match fs.read_dir(root + "/a.txt") {
+    Result.Ok(names) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("file-in-dir {}\n", e);
+    },
+  }
+  match fs.rename(root + "/a.txt", root + "/moved") {
+    Result.Ok(v) => {
+      printf("moved ok {}\n", if fs.exists(root + "/a.txt") {
+        "still"
+      } else {
+        "gone"
+      });
+    },
+    Result.Err(e) => {
+      printf("rename failed {}\n", e);
+      return 1;
+    },
+  }
+  fs.remove(root + "/moved");
+  fs.remove(root + "/z.txt");
+  fs.remove_dir(root);
+  return 0;
+}

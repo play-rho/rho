@@ -118,10 +118,13 @@ pub struct KIds {
   // call_indirect types; the generated steps share them)
   eq_step_type: i32,
   hash_step_type: i32,
+  // the drop-walker fn type ((i32) -> ()): the generated walkers
+  // declare it — extern types may shift the live base (defect 102)
+  walker_type: i32,
   n: i32,
 }
 pub fn new_kids() -> KIds {
-  return KIds { fd_write: -1, proc_exit: -1, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, wretain: -1, weak_get: -1, wrelease: -1, print_i64: -1, print_u64: -1, strequal: -1, strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1, slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1, print_f64: -1, sprint_i64: -1, sprint_u64: -1, sprint_f64: -1, sprint_bits: -1, sprint_f64_fix: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, io_read: -1, memcpy: -1, memmove: -1, memset: -1, realloc: -1, io_write: -1, io_open: -1, io_close: -1, sb_fill: -1, sb_zfill: -1, eq: -1, eq_push: -1, eq_fail: -1, hash: -1, h_push: -1, fnv_bool: -1, fnv_i32: -1, fnv_i64: -1, fnv_f32: -1, fnv_f64: -1, fnv_str: -1, eq_step_type: -1, hash_step_type: -1, n: 0 };
+  return KIds { fd_write: -1, proc_exit: -1, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, wretain: -1, weak_get: -1, wrelease: -1, print_i64: -1, print_u64: -1, strequal: -1, strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1, slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1, print_f64: -1, sprint_i64: -1, sprint_u64: -1, sprint_f64: -1, sprint_bits: -1, sprint_f64_fix: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, io_read: -1, memcpy: -1, memmove: -1, memset: -1, realloc: -1, io_write: -1, io_open: -1, io_close: -1, sb_fill: -1, sb_zfill: -1, eq: -1, eq_push: -1, eq_fail: -1, hash: -1, h_push: -1, fnv_bool: -1, fnv_i32: -1, fnv_i64: -1, fnv_f32: -1, fnv_f64: -1, fnv_str: -1, eq_step_type: -1, hash_step_type: -1, walker_type: -1, n: 0 };
 }
 // ---- the builder --------------------------------------------------------------------
 pub struct KFn {

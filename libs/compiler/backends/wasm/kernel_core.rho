@@ -1140,6 +1140,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
   m.types.push(tw);
   let mut ctx2 = ctx;
   ctx2.walker_type = ty_base + 2;
+  ids.walker_type = ty_base + 2;
   // the syscall-tail imports: path_open (nine lanes) + fd_close,
   // imports 3 and 4; their types ride after the walker's
   let mut pop_ = Vec[ValT] { buf: [], n: 0 };

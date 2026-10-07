@@ -887,7 +887,11 @@ static u32 host_path_op(Exe *x, u64 *args, usize nargs, void *unused,
                         : rmdir(path);
     if (rc == 0) return 0;
     return errno == ENOENT ? 44
-           : (errno == EEXIST || errno == ENOTEMPTY) ? 39 : 8;
+           : errno == EEXIST ? 20
+           : errno == ENOTEMPTY ? 55
+           : errno == ENOTDIR ? 54
+           : errno == EISDIR ? 31
+           : errno == EACCES ? 2 : 29;
 }
 
 static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
@@ -997,17 +1001,19 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
             bool write = (oflags & 1) || (fdflags & 4);   // creat or append
             int flags = write ? O_WRONLY : O_RDONLY;
             if (oflags & 1) flags |= O_CREAT;
-            // the kernel tail folds TRUNC into its creat mode (oflags
-            // 9); a plain creat keeps TRUNC too (preview1 semantics:
-            // TRUNC is its own bit, but no caller passes creat without
-            // trunc yet — std.fs appends with fdflags instead)
-            if (oflags & 1) flags |= O_TRUNC;
+            // preview1's own bit law: TRUNC is bit 3 (the kernel tail
+            // passes 9 = creat|trunc; std.fs appends with creat alone)
+            if (oflags & 8) flags |= O_TRUNC;
             if (oflags & 2) flags |= O_DIRECTORY;
             if (oflags & 4) flags |= O_EXCL;
             if (fdflags & 4) flags |= O_APPEND;
             int host = open(path, flags, 0644);
             if (host < 0) {
-                *result = errno == ENOENT ? 44 : 8;
+                *result = errno == ENOENT ? 44
+                    : errno == EISDIR ? 31
+                    : errno == ENOTDIR ? 54
+                    : errno == EPERM ? 63
+                    : errno == EACCES ? 2 : 29;
             } else {
                 fd = (u32)host;
                 *result = 0;
@@ -1150,7 +1156,7 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
                     if (wrote == 0) {
                         // nothing fit at all: NOSPC, nothing consumed
                         closedir(d);
-                        *result = 70;
+                        *result = 51;
                         *has_result = true;
                         return true;
                     }
@@ -1195,7 +1201,8 @@ static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
             oldp[args[2]] = 0;
             memcpy(newp, x->mem + args[4], args[5]);
             newp[args[5]] = 0;
-            *result = rename(oldp, newp) == 0 ? 0 : (errno == ENOENT ? 44 : 8);
+            *result = rename(oldp, newp) == 0 ? 0
+                : (errno == ENOENT ? 44 : 29);
             *has_result = true;
             return true;
         }

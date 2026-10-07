@@ -1,0 +1,115 @@
+// spec: TODO 0.2.2 kernel wave — std.fs part 2: append (the fdflags
+// law: create without truncate), seek/tell over an open fd, the
+// remove family (file / dir / either-kind), and the rmdir-on-file
+// edge (the file splits from fs_test to stay inside the self
+// interpreter's per-run instruction budget — the props/props2 law)
+// exit: 0
+// out: append 12
+// out: append-read abcdefghijkl
+// out: seek 4 1 98 -1
+// out: remove refused
+// out: remove dir not empty
+// out: removed both ok gone
+// out: rmdir-file not a directory
+use std.fs;
+use std.io;
+fn main() -> i32 {
+  let root = "/tmp/rho-fs2-test";
+  fs.remove(root + "-ap.txt");
+  fs.remove(root);
+  // append across three writes (create, extend, extend)
+  let ap = fs.append_file(root + "-ap.txt", "abc");
+  let ap2 = fs.append_file(root + "-ap.txt", "defg");
+  let ap3 = fs.append_file(root + "-ap.txt", "hijkl");
+  match fs.size(root + "-ap.txt") {
+    Result.Ok(n) => {
+      printf("append {}\n", n);
+    },
+    Result.Err(e) => {
+      return 1;
+    },
+  }
+  match io.read_file(root + "-ap.txt") {
+    Result.Ok(txt) => {
+      printf("append-read {}\n", txt);
+    },
+    Result.Err(e) => {
+      return 1;
+    },
+  }
+  // seek/tell over the same fd: read 4, tell, seek back to 1, read 1
+  let fd = io_open(root + "-ap.txt", false);
+  if fd < 0 {
+    printf("open failed\n");
+    return 1;
+  }
+  let buf = make([]u8, 4, 0);
+  let n = io_read(fd, slice_ptr(buf), 4);
+  let mid = fs.tell(fd);
+  let back = fs.seek(fd, 1);
+  let n2 = io_read(fd, slice_ptr(buf), 1);
+  let second = buf[0];
+  io_close(fd);
+  // a bogus fd refuses: -1 (never a trap); fd 1's seekability is
+  // environment surface (pipe, tty, file) — never pinned
+  printf("seek {} {} {} {}\n", mid, back, second, fs.seek(9999, 0));
+  // the remove family over a fresh tree
+  let m = fs.mkdir(root);
+  let w1 = fs.append_file(root + "/a.txt", "x");
+  let w2 = fs.append_file(root + "/b.txt", "y");
+  // unlink(dir): EPERM on darwin, EISDIR on linux — pin the refusal
+  // neutrally (the text is platform surface, not law)
+  match fs.remove_file(root) {
+    Result.Ok(v) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("remove refused\n");
+    },
+  }
+  match fs.remove_dir(root) {
+    Result.Ok(v) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("remove dir {}\n", e);
+    },
+  }
+  match fs.remove(root + "/a.txt") {
+    Result.Ok(v) => {},
+    Result.Err(e) => {
+      printf("remove a failed {}\n", e);
+      return 1;
+    },
+  }
+  match fs.remove(root + "/b.txt") {
+    Result.Ok(v) => {
+      printf("removed both ok ");
+    },
+    Result.Err(e) => {
+      return 1;
+    },
+  }
+  match fs.remove_dir(root) {
+    Result.Ok(v) => {
+      printf("gone\n");
+    },
+    Result.Err(e) => {
+      printf("rmdir failed {}\n", e);
+      return 1;
+    },
+  }
+  // remove_dir on a FILE: not a directory (stable on both unixes)
+  let wf = fs.append_file(root + "-f.txt", "x");
+  match fs.remove_dir(root + "-f.txt") {
+    Result.Ok(v) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("rmdir-file {}\n", e);
+    },
+  }
+  fs.remove(root + "-f.txt");
+  fs.remove(root + "-ap.txt");
+  return 0;
+}

@@ -166,6 +166,7 @@ ok   file:tests/params/fold_prune_test.rho
 ok   file:tests/params/neg_unsigned_test.rho
 ok   file:tests/params/set_face_test.rho
 ok   file:tests/print/directives_test.rho
+ok   file:tests/print/fmt_base_nofloat_test.rho
 ok   file:tests/print/format_directives_test.rho
 ok   file:tests/print/show_routing_test.rho
 ok   file:tests/print/text_kinds_test.rho
@@ -179,6 +180,8 @@ ok   file:tests/std/bytebuf_test.rho
 ok   file:tests/std/collections_api_test.rho
 ok   file:tests/std/collections_test.rho
 ok   file:tests/std/encoding_test.rho
+ok   file:tests/std/fs2_test.rho
+ok   file:tests/std/fs_test.rho
 ok   file:tests/std/generic_show_test.rho
 ok   file:tests/std/hash_test.rho
 ok   file:tests/std/io_test.rho
@@ -199,4 +202,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-201/201 passed
+204/204 passed
