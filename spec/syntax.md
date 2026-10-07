@@ -177,6 +177,11 @@ parameter with two bounds; `[A: Show, B]` = one parameter with bounds
   **method** of that parameter's type and must be named
   `fn Owner.name(...)`. A `fn T.name` whose first parameter is not
   `self` is an **associated function**, called `T.name(args)`.
+- A method may declare type parameters of its own —
+  `fn Owner.name[E](self, e: E)`: they ride beside the owner's
+  grafted ones (owner's first, own appended; no shadowing), bind
+  from the arguments at the call site, and never enter the bare
+  receiver's shape (`type-system.md` §21, W.0.2.3a).
 - Receivers: the receiver's type is the annotated type, or for the
   bare forms the owner type itself — `self` (read-only view) or
   `mut self` (writable). For **struct** owners the receiver is a

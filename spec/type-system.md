@@ -258,11 +258,12 @@ inside a function returning `Option`, or the converse — is a compile
 error in both directions.
 
 **The explicit crossing (0.2.x additive, W.R9)**: the prelude's
-`Option.ok_or(e: string)` / `ok_or_else(f: fn() -> string)` turn
-an Option into `Result[T, string]`, after which `?` propagates it
+`Option.ok_or[E](e: E)` / `ok_or_else[E](f: fn() -> E)` turn an
+Option into `Result[T, E]`, after which `?` propagates it
 same-channel — the bridge is the call, never an implicit
-conversion. (The generic-`E` form waits for method-level type
-parameters, 0.2.3.)
+conversion. (The generic-`E` form landed with method-level type
+parameters, §21 / W.0.2.3a; the W.R9 first cut pinned `E = string`
+only.)
 
 ## 13. Operator typing
 
@@ -631,3 +632,32 @@ Every access keeps its runtime bounds check; elision covers only
 the proven forms (W.R5). The 0.3.0 native wave is the single
 breaking window that demands `usize` exactly — index and bounds
 alike (plan §2.2 step 4).
+
+## 21. Method-level type parameters (W.0.2.3a, 0.2.x additive)
+
+A method may declare type parameters of its own —
+`fn Option.or_wrap[E](self, e: E) -> Result[T, E]`. The owner's
+grafted parameters come first, the method's own appended: inside
+the body `T` still names the owner's variable and `E` the method's,
+and the instantiation site binds them in that order. Four laws:
+
+1. **No shadowing**: a method's own parameter may not reuse an
+   owner parameter's name — the owner's names are reserved on its
+   methods (a compile error, both compilers, identical text).
+2. **The receiver binds only the owner's**: a bare `self` defaults
+   to the owner instance over the owner's variables
+   (`Option[T]`, never `Option[T, E]`); the method's own
+   parameters bind from the **arguments** at the call site — the
+   free-fn inference law, receiver first.
+3. **Bounds verify per instantiation** exactly like any generic:
+   `[E: Show]` on the method refuses a non-Show `E` with the §8
+   diagnostic.
+4. **Unbound is refusal**: a method parameter that no argument
+   mentions (appearing only in the return type, or nowhere)
+   cannot be inferred — `cannot infer the type argument(s) of
+   'Owner.method'`, the free-fn text; inside another generic's
+   template body the unbound variable passes through and the
+   clone's re-check binds it (the H1.20 law).
+
+Impl methods may not declare own parameters yet — the refusal
+stands (the surface opens if a consumer appears).

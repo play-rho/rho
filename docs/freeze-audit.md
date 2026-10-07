@@ -303,3 +303,21 @@ five sections with no address of their own.
   float-free program) and 102 (walkers with hardcoded tyidx 2 under
   extern-shifted type tables — invalid modules; KIds.walker_type).
   The 0.2.2 line is COMPLETE per plan §2.2.
+
+## 0.2.3 additive wave (W.0.2.3a — method-level type parameters, 2026-10-07 night)
+
+- The prelude's `Option.ok_or` / `ok_or_else` grew their generic
+  `[E]` (the W.R9 promise; the first cut's `E = string` pinning
+  retires — string call sites infer identically, `tests/lang/
+  ok_or_test` unchanged and green). Coverage:
+  `tests/lang/method_gparams_test` (owner+own mix over the enum
+  owner and a struct owner, E from the argument, E in the return,
+  two instantiations of one method at different E, the `?` channel
+  end to end, and the template-body pass-through where E binds the
+  outer tvar) + `tests/diag/method_gparam_{shadow,unbound}_test`
+  (the no-shadow law and the cannot-infer refusal, both compilers,
+  identical texts). Impl methods keep the own-parameters refusal
+  (type-system §21 records it). Prelude growth re-pinned BOTH
+  canaries in the same commit. Spec: type-system §21 + §12's
+  parenthetical resolved; syntax.md's method paragraph.
+

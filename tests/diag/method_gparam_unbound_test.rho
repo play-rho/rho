@@ -1,0 +1,11 @@
+// spec: type-system §21 (W.0.2.3a) — a method's own type
+// parameter that no argument mentions cannot be inferred at the
+// call site (the receiver binds only the owner's)
+// expect: cannot infer
+fn Option.ephemeral[E](self) -> i32 {
+  return 1;
+}
+fn main() -> i32 {
+  let n = Option.Some(2).ephemeral();
+  return n;
+}

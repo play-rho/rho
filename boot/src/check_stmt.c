@@ -1045,10 +1045,13 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         for (usize a = 0; a < np && ok; a++) {
             Ty *t = NULL;
             Ty *want2 = ck_subst_ty(c, fn->u.fn.params[a + 1].ty, subs);
-            if (!arg_matches(c, e->u.method.args[a],
-                             want2 ? want2 : ty_err(), &t))
-                ok = false;
-            if (ok && want2 && !ck_unify(want2, t, &subs)) ok = false;
+            // the free-fn call law (ck_call): arg_matches types the
+            // argument (its strict ty_eq is not the verdict — a
+            // tvar want binds through unify, W.0.2.3a's method-own
+            // parameters arrive here as unbound tvars)
+            arg_matches(c, e->u.method.args[a],
+                        want2 ? want2 : ty_err(), &t);
+            if (want2 && !ck_unify(want2, t, &subs)) ok = false;
         }
         if (ok) {
             hit = &cands[i];

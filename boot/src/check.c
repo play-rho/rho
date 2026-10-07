@@ -717,12 +717,16 @@ static void check_module_annotations(Ck *c, Module *m) {
         Node *d = m->pf->decls[i];
         switch (d->kind) {
         case ND_FN:
-            // implicit owner-generics (B7.5): a method on a generic
-            // owner carries the owner's parameters — grafted before
-            // the signature resolves so the owner's variables name
-            // the method's own tvars; the bare receiver takes the
-            // owner instance over those variables
-            if (d->u.fn.owner.id && !ALEN(d->u.fn.gparams)) {
+            // implicit owner-generics (B7.5) + method-level type
+            // parameters (W.0.2.3a): a method on a generic owner
+            // carries the owner's parameters FIRST, its own
+            // appended — grafted before the signature resolves so
+            // both sets of variables name the method's tvars; a
+            // method's own parameter may not shadow the owner's
+            // (the owner's names are reserved on its methods).
+            // The bare receiver takes the owner instance over the
+            // OWNER's variables only (never the method's own)
+            if (d->u.fn.owner.id) {
                 TypeSym *ots = ck_lookup_type(c, m, d->u.fn.owner);
                 GParam *ogps = ots && ots->decl->kind == ND_STRUCT
                                ? ots->decl->u.struct_.gparams
@@ -730,9 +734,25 @@ static void check_module_annotations(Ck *c, Module *m) {
                                ? ots->decl->u.enum_.gparams : NULL;
                 if (ogps && ALEN(ogps)) {
                     for (usize g = 0; g < ALEN(ogps); g++) {
-                        GParam gp = ogps[g];
-                        APUSH(d->u.fn.gparams, gp);
+                        for (usize h = 0; h < ALEN(d->u.fn.gparams); h++) {
+                            if (sym_eq(ogps[g].name,
+                                       d->u.fn.gparams[h].name)) {
+                                diag_err(d->span,
+                                         "the method's type parameter "
+                                         "'%s' shadows the owner's",
+                                         sym_str(ogps[g].name));
+                                c->ok = false;
+                            }
+                        }
                     }
+                    // the owner's parameters ride FIRST (the
+                    // instantiation order: owner args then own)
+                    GParam *merged = NULL;
+                    for (usize g = 0; g < ALEN(ogps); g++)
+                        APUSH(merged, ogps[g]);
+                    for (usize h = 0; h < ALEN(d->u.fn.gparams); h++)
+                        APUSH(merged, d->u.fn.gparams[h]);
+                    d->u.fn.gparams = merged;
                     if (ALEN(d->u.fn.params)
                         && sym_eq(d->u.fn.params[0].name, intern("self"))
                         && !d->u.fn.params[0].ty) {

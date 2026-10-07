@@ -1,0 +1,141 @@
+// spec: type-system §21 (W.0.2.3a) — method-level type
+// parameters: an owner method may carry its OWN generics beside
+// the owner's grafted ones (owner's first, own appended); the
+// call site infers them from the arguments. The prelude's
+// ok_or[E] is the canonical rider.
+// exit: 0
+// out: int=41
+// out: code=7
+// out: swapped=0
+// out: swapped=never
+// out: code2=99
+// out: lazy=n/a
+// out: q=13
+// out: qerr=42
+// out: w=5
+// out: we=none
+fn Option.or_wrap[E](self, e: E) -> Result[T, E] {
+  return match self {
+    Option.Some(v) => Result.Ok(v),
+    Option.None => Result.Err(e),
+  };
+}
+struct Holder[T] {
+  v: T,
+}
+fn Holder.swap_with[E](self, e: E) -> Result[T, E] {
+  if false {
+    return Result.Ok(self.v);
+  }
+  return Result.Err(e);
+}
+fn fetch_code(o: Option[i32]) -> Result[i32, i32] {
+  let v = o.ok_or(42)?;
+  return Result.Ok(v);
+}
+// law 4: inside another generic's template body the unbound E
+// passes through — here E binds the OUTER tvar T; the clone's
+// re-check binds it concrete at the instantiation
+fn wrap[T](o: Option[T], d: T) -> Result[T, T] {
+  let v = o.ok_or(d)?;
+  return Result.Ok(v);
+}
+fn main() -> i32 {
+  // E from the argument; T from the receiver (i32)
+  let x = Option.Some(41);
+  match x.or_wrap("gone") {
+    Result.Ok(v) => {
+      printf("int={}\n", v);
+    },
+    Result.Err(m) => {
+      printf("err={}\n", m);
+    },
+  }
+  // the None arm carries E; a different E at the same owner
+  let y: Option[string] = Option.None;
+  match y.or_wrap(7) {
+    Result.Ok(v) => {
+      printf("str={}\n", v);
+    },
+    Result.Err(m) => {
+      printf("code={}\n", m);
+    },
+  }
+  // a struct owner: T=receiver, E=argument
+  let h = Holder { v: 5 };
+  match h.swap_with(0) {
+    Result.Ok(v) => {
+      printf("kept={}\n", v);
+    },
+    Result.Err(m) => {
+      printf("swapped={}\n", m);
+    },
+  }
+  // a second instantiation of the same method at a different E
+  let h2 = Holder { v: 9 };
+  match h2.swap_with("never") {
+    Result.Ok(v) => {
+      printf("kept={}\n", v);
+    },
+    Result.Err(m) => {
+      printf("swapped={}\n", m);
+    },
+  }
+  // the prelude rider: generic-E ok_or at a non-string error
+  let o: Option[i32] = Option.None;
+  match o.ok_or(99) {
+    Result.Ok(v) => {
+      printf("some={}\n", v);
+    },
+    Result.Err(c) => {
+      printf("code2={}\n", c);
+    },
+  }
+  // ...and the string form still works (the corpus's dominant E)
+  let o2: Option[i32] = Option.None;
+  let r = o2.ok_or("n/a");
+  match r {
+    Result.Ok(v) => {
+      printf("some={}\n", v);
+    },
+    Result.Err(m) => {
+      printf("lazy={}\n", m);
+    },
+  }
+  // the ? channel rides the inferred E end to end
+  match fetch_code(Option.Some(13)) {
+    Result.Ok(v) => {
+      printf("q={}\n", v);
+    },
+    Result.Err(c) => {
+      printf("qerr={}\n", c);
+    },
+  }
+  match fetch_code(Option.None) {
+    Result.Ok(v) => {
+      printf("q={}\n", v);
+    },
+    Result.Err(c) => {
+      printf("qerr={}\n", c);
+    },
+  }
+  let a: Option[i32] = Option.Some(5);
+  match wrap(a, 0) {
+    Result.Ok(v) => {
+      printf("w={}\n", v);
+    },
+    Result.Err(e) => {
+      printf("we={}\n", e);
+    },
+  }
+  let b: Option[string] = Option.None;
+  match wrap(b, "none") {
+    Result.Ok(v) => {
+      printf("w={}\n", v);
+    },
+    Result.Err(e) => {
+      printf("we={}\n", e);
+    },
+  }
+  return 0;
+}

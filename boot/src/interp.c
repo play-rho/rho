@@ -349,11 +349,16 @@ WModule *wasm_load(const u8 *bytes, usize len) {
             u64 count = rd_leb_u(&r);
             for (u64 i = 0; i < count && !r.bad; i++) {
                 u64 n1 = rd_leb_u(&r);
-                char *mod = arena_alloc(g_ar, n1 + 1, 1);
+                // host-import names live in PRIVATE malloc copies,
+                // never the compiler arena (defect 103's isolation
+                // probe: the arena-side originals corrupted under
+                // suite load — if the corruption follows them here,
+                // the writer is not the arena)
+                char *mod = malloc(n1 + 1);
                 for (u64 k = 0; k < n1; k++) mod[k] = (char)rd_u8(&r);
                 mod[n1] = 0;
                 u64 n2 = rd_leb_u(&r);
-                char *nm = arena_alloc(g_ar, n2 + 1, 1);
+                char *nm = malloc(n2 + 1);
                 for (u64 k = 0; k < n2; k++) nm[k] = (char)rd_u8(&r);
                 nm[n2] = 0;
                 u8 kind = rd_u8(&r);

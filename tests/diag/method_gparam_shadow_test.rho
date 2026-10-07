@@ -1,0 +1,13 @@
+// spec: type-system §21 (W.0.2.3a) — a method's own type
+// parameter may not shadow the owner's (the grafting law keeps
+// the owner's names reserved on the method)
+// expect: shadows the owner's
+fn Option.bad[T](self, e: T) -> Result[T, T] {
+  return match self {
+    Option.Some(v) => Result.Ok(v),
+    Option.None => Result.Err(e),
+  };
+}
+fn main() -> i32 {
+  return 0;
+}

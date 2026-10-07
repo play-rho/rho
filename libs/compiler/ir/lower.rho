@@ -43,7 +43,11 @@ use check.same;
 use check.targs_same;
 use check.render;
 use check.ty_gparamize;
+use check.ty_gsub;
+use check.ty_is_err;
 use check.unify_into;
+use check.pt_is_var;
+use check.var_name;
 use check.GInst;
 use check.StaticSym;
 use check.ty_is_int;
@@ -4646,10 +4650,107 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           match rty {
             Ty.App(rn, ra) => {
               if rn == target.f.owner {
+                // W.0.2.3a: the registry key is the receiver's owner
+                // args ++ the method's OWN args — rebuild the own
+                // half by the checker's inference (the args bind
+                // what the receiver cannot)
+                // the OWN parameters only: an impl method's
+                // f.gparams carry the impl's graft — names the
+                // owner already binds are not the method's own
+                let mut ogp = 0;
+                let mut nown: usize = 0;
+                while ogp < target.f.gparams.len() {
+                  let ogpn = target.f.gparams.get(ogp).get().name;
+                  let mut dupe2 = false;
+                  let mut dj2 = 0;
+                  while dj2 < ots.decl.gparams.len() {
+                    if ots.decl.gparams.get(dj2).get().name == ogpn {
+                      dupe2 = true;
+                    }
+                    dj2 = dj2 + 1;
+                  }
+                  if !dupe2 {
+                    nown = nown + 1;
+                  }
+                  ogp = ogp + 1;
+                }
+                let mut own_tys = make([]Ty, nown, Ty.Err);
+                if nown > 0 {
+                  let mut onames = Vec[string] { buf: [], n: 0 };
+                  let mut own_tysv = Vec[Ty] { buf: [], n: 0 };
+                  let mut on = 0;
+                  while on < target.f.gparams.len() {
+                    let onm2 = target.f.gparams.get(on).get().name;
+                    let mut dupe3 = false;
+                    let mut dj3 = 0;
+                    while dj3 < ots.decl.gparams.len() {
+                      if ots.decl.gparams.get(dj3).get().name == onm2 {
+                        dupe3 = true;
+                      }
+                      dj3 = dj3 + 1;
+                    }
+                    if !dupe3 {
+                      onames.push(onm2);
+                      own_tysv.push(Ty.Err);
+                    }
+                    on = on + 1;
+                  }
+                  let mut gnames = Vec[string] { buf: [], n: 0 };
+                  let mut gn = 0;
+                  while gn < ots.decl.gparams.len() {
+                    gnames.push(ots.decl.gparams.get(gn).get().name);
+                    gn = gn + 1;
+                  }
+                  // gparamize over owner AND own names: the method's
+                  // own variables must reach Var form to bind
+                  let mut cnames = Vec[string] { buf: [], n: 0 };
+                  let mut cn = 0;
+                  while cn < gnames.len() {
+                    cnames.push(gnames.get(cn).get());
+                    cn = cn + 1;
+                  }
+                  let mut cn2 = 0;
+                  while cn2 < onames.len() {
+                    cnames.push(onames.get(cn2).get());
+                    cn2 = cn2 + 1;
+                  }
+                  let mut pi2 = 1;
+                  while pi2 < target.f.params.len() {
+                    match target.f.params.get(pi2).get().ty {
+                      Option.Some(pt0) => {
+                        let pts = ty_gsub(ty_gparamize(pt0, cnames), gnames, ra);
+                        if pi2 - 1 < e.args.len() {
+                          let at2 = expr_ty(mut lw.ck, e.args.get(pi2 - 1).get(), Option.Some(pts));
+                          if !ty_is_err(at2) {
+                            if pt_is_var(pts) {
+                              let vn = var_name(pts);
+                              let mut vi2 = 0;
+                              while vi2 < onames.len() {
+                                if onames.get(vi2).get() == vn {
+                                  own_tysv.set(vi2, at2);
+                                }
+                                vi2 = vi2 + 1;
+                              }
+                            } else {
+                              let _ = unify_into(mut lw.ck, pts, at2, onames, mut own_tysv);
+                            }
+                          }
+                        }
+                      },
+                      Option.None => {},
+                    }
+                    pi2 = pi2 + 1;
+                  }
+                  let mut oi4 = 0;
+                  while oi4 < own_tysv.len() {
+                    own_tys[oi4 as usize] = own_tysv.get(oi4).get();
+                    oi4 = oi4 + 1;
+                  }
+                }
                 let mut gi = 0;
                 while gi < lw.ck.ginsts.len() && !found {
                   let inst = lw.ck.ginsts.get(gi).get();
-                  if inst.f == target.f && len(inst.targs) == len(ra) {
+                  if inst.f == target.f && len(inst.targs) == len(ra) + len(own_tys) {
                     let mut ok3 = true;
                     let mut k3: usize = 0;
                     while k3 < len(ra) {
@@ -4657,6 +4758,13 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                         ok3 = false;
                       }
                       k3 = k3 + 1;
+                    }
+                    let mut k4: usize = 0;
+                    while k4 < len(own_tys) {
+                      if !same(inst.targs[len(ra) as usize + k4], own_tys[k4]) {
+                        ok3 = false;
+                      }
+                      k4 = k4 + 1;
                     }
                     if ok3 {
                       target = FnSym { f: inst.clone, home: inst.home };

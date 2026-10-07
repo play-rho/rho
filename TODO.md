@@ -2379,7 +2379,32 @@ first). The additive law (plan §0) governs everything.
       smallest-unblock-first. The ladder is `W.0.2.3a`–`j`, and its
       second slot is **tuples** — the 0.4.0 register's item 1, pulled
       forward (plan §2.3, D35):
-- [ ] **W.0.2.3a** method-level type parameters, both compilers.
+- [x] **W.0.2.3a** method-level type parameters, both compilers.
+      [landed 2026-10-07 night: boot's graft law prepends the
+      owner's parameters before the method's own (shadowing
+      refused, targeted text both compilers); the method-call
+      unify law mirrors the free-fn path (arg_matches types, unify
+      decides — a tvar want binds instead of rejecting); self's
+      method-call loop gained the free-fn inference (pt_is_var
+      bind + unify_into) with receiver-first owner binding and
+      BOUND-only ret substitution, instantiate_with slices the
+      bare receiver to the OWNER's count, and the lowering's
+      registry key grew the method's own args (rebuilt by the
+      same inference — the checker/lowering drift the first cut
+      hit). The impl-method dedup: an impl method's f.gparams
+      carry the IMPL's graft — own-parameter counting excludes
+      owner names or the registry key doubles and every impl
+      method's instance goes missing (superdiff caught it live:
+      collections_test's Vec.to_str). The unbound refusal fires
+      only in the CHECK phase (emit_ladder gate — the lowering's
+      re-walk re-resolves with an empty cur_gps and must not
+      refuse). Prelude ok_or/ok_or_else grew [E]; both canaries
+      re-pinned same-commit. Pins: method_gparams_test (incl. the
+      template-body E=T pass-through) + diag shadow/unbound, all
+      green under BOTH runners; superdiff 206 pass with the three
+      PRE-EXISTING kernel-wave native failures (see the open
+      superdiff tail below) — zero new. Spec: type-system §21,
+      syntax's method paragraph, freeze-audit entry.]
       The grafting law change: an owner method's own `[E]` rides
       BESIDE the owner's grafted params (owner's first, own
       appended; a method param may not shadow the owner's —
@@ -2699,11 +2724,30 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   154/154 became the discovered N/M law (gate leg 2's edit
   finally mirrored). RELEASE.md rewritten for the production
   line; README's status + layout current.
-- **OPEN ITEM (monitor)**: an intermittent suite flake —
-  'unknown host import' traps under fork-load, twice tonight,
-  never reproducible standalone or on rerun; the trap now NAMES
-  the module.member (the diagnosability fix landed with the
-  portability batch). Next occurrence self-identifies.
+- **DEFECT 103 (OPEN, mitigated) — the suite flake's arena
+  corruption**: intermittent 'unknown host import <garbage>'
+  traps under full-suite load (~55% of runs; never standalone;
+  fork-per-case). The garbage was STRING-LITERAL CONTENT ('d'
+  runs, multibyte halves) painted over the arena-allocated
+  import-name strings; MallocScribble changed the garbage
+  (heap-layout sensitivity). MITIGATION: import names load into
+  private malloc copies (one-shot processes only — driver/testrun;
+  the LSP never interprets); 8 clean full-suite runs post-fix
+  where ~half failed before. THE WRITER REMAINS UNIDENTIFIED —
+  some arena chunk takes string-content bytes; candidates: the
+  emit buffer's growth paths, string-pool staging, arena_grow's
+  in-place branch under fork. Follow-up: a debug-build arena
+  with guard blocks/scribble to catch the writer red-handed.
+
+- **OPEN (the kernel wave's superdiff tail)**: three std tests
+  fail the NATIVE differential (mirror-built artifacts under
+  wasmtime): process_exit rc=1/7, process rc=1/0, props_fs
+  rc=134/0 — verified IDENTICAL at the v0.2.2 tag (predate the
+  method-gparams slice); the interp route (rho-self test) is
+  green on all three. The defect-82 class: interp leniency
+  hiding native-only breakage (proc_exit codes, the args shim,
+  an abort in props_fs). Queued for the next session's first
+  slice.
 - **Coverage audit (read-only pass)**: three pub fns with zero
   pins anywhere — fs.is_file, io.read_line, time.from_unix_
   millis; queued for the coverage slice.

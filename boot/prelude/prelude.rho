@@ -37,13 +37,13 @@ fn Option.get_or(self, d: T) -> T {
     Option.None => d,
   };
 }
-fn Option.ok_or(self, e: string) -> Result[T, string] {
+fn Option.ok_or[E](self, e: E) -> Result[T, E] {
   return match self {
     Option.Some(v) => Result.Ok(v),
     Option.None => Result.Err(e),
   };
 }
-fn Option.ok_or_else(self, f: fn() -> string) -> Result[T, string] {
+fn Option.ok_or_else[E](self, f: fn() -> E) -> Result[T, E] {
   return match self {
     Option.Some(v) => Result.Ok(v),
     Option.None => Result.Err(f()),

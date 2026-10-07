@@ -104,6 +104,9 @@ pub use tyutil.float_fits;
 pub use tyutil.ty_gsub;
 pub use tyutil.targs_key;
 pub use tyutil.ty_gparamize;
+pub use tyutil.ty_is_err;
+pub use tyutil.pt_is_var;
+pub use tyutil.var_name;
 use syms.Ck;
 use syms.GInst;
 use syms.StaticSym;
@@ -1081,12 +1084,22 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
   cl.owner = f.owner;
   // a generic-owner method's bare SELF carries no annotation: its
   // type IS the owner instance (the receiver's args, H1.20) — the
-  // clone's re-check binds self at the concrete instance
+  // clone's re-check binds self at the concrete instance. The
+  // receiver rides the OWNER's variables only (W.0.2.3a): a
+  // method's own type parameters never enter its shape, so targs
+  // slices to the owner's count
   let mut self_inst: Option[Ty] = Option.None;
   if f.owner != "" && f.params.len() > 0 && f.params.get(0).get().ty == Option.None {
+    let mut og: usize = len(targs);
+    match lookup_type_closure(ck, ck.cur_mod, f.owner) {
+      Option.Some(ots) => {
+        og = ots.decl.gparams.len() as usize;
+      },
+      Option.None => {},
+    }
     let mut tvec = Vec[Ty] { buf: [], n: 0 };
     let mut ti: usize = 0;
-    while ti < len(targs) {
+    while ti < og && ti < len(targs) {
       tvec.push(targs[ti]);
       ti = ti + 1;
     }
@@ -2722,6 +2735,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   }
   let mut picks = Vec[FnSym] { buf: [], n: 0 };
   let mut rets = Vec[Ty] { buf: [], n: 0 };
+  let mut ptys = Vec[[]Ty] { buf: [], n: 0 };
   let mut ci = 0;
   while ci < cands.len() {
     let f = cands.get(ci).get().f;
@@ -2735,59 +2749,156 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       ci = ci + 1;
       continue;
     }
+    // W.0.2.3a — the method's OWN type parameters ride beside the
+    // owner's (owner's first, own appended — boot's graft order):
+    // the owner's bind from the receiver, the method's own from
+    // the arguments, the free-fn inference law
+    // the OWN parameters only: an impl method's f.gparams carry
+    // the IMPL's graft (the same names as the owner's) — a name
+    // already in gnames is not the method's own
+    let mut onames = Vec[string] { buf: [], n: 0 };
+    let mut oi = 0;
+    while oi < f.gparams.len() {
+      let onm = f.gparams.get(oi).get().name;
+      let mut dupe = false;
+      let mut dj = 0;
+      while dj < gnames.len() {
+        if gnames.get(dj).get() == onm {
+          dupe = true;
+        }
+        dj = dj + 1;
+      }
+      if !dupe {
+        onames.push(onm);
+      }
+      oi = oi + 1;
+    }
+    let mut all_names = Vec[string] { buf: [], n: 0 };
+    let mut all_tys = Vec[Ty] { buf: [], n: 0 };
+    let mut gi3 = 0;
+    while gi3 < gnames.len() {
+      all_names.push(gnames.get(gi3).get());
+      if gi3 < len(gargs) as i32 {
+        all_tys.push(gargs[gi3 as usize]);
+      } else {
+        all_tys.push(Ty.Err);
+      }
+      gi3 = gi3 + 1;
+    }
+    let mut oi2 = 0;
+    while oi2 < onames.len() {
+      all_names.push(onames.get(oi2).get());
+      all_tys.push(Ty.Err);
+      oi2 = oi2 + 1;
+    }
     let mut fits = true;
     let mut i = 1;
     while i < need {
       let mut pt = Ty.Err;
       match f.params.get(i).get().ty {
         Option.Some(t) => {
-          pt = ty_gsub(ty_gparamize(t, gnames), gnames, gargs);
+          pt = ty_gsub(ty_gparamize(t, all_names), gnames, gargs);
         },
         Option.None => {},
       }
       let at = expr_ty(mut ck, e.args.get(i - 1).get(), Option.Some(pt));
-      if ty_is_err(at) || !same(pt, at) {
+      if ty_is_err(at) {
         fits = false;
+      } else {
+        if pt_is_var(pt) {
+          // bind the variable to the arg's type (an owner var left
+          // open by a non-App receiver binds here too)
+          let vn = var_name(pt);
+          let mut vi = 0;
+          while vi < all_names.len() {
+            if all_names.get(vi).get() == vn {
+              all_tys.set(vi, at);
+            }
+            vi = vi + 1;
+          }
+        } else {
+          if !unify_into(mut ck, pt, at, all_names, mut all_tys) {
+            fits = false;
+          }
+        }
       }
       i = i + 1;
     }
     if fits {
       picks.push(cands.get(ci).get());
+      // the ret substitutes the BOUND variables only (an unbound
+      // own var in a template context stays generic, never Err)
+      let mut bnames = Vec[string] { buf: [], n: 0 };
+      let mut btys = Vec[Ty] { buf: [], n: 0 };
+      let mut bi2 = 0;
+      while bi2 < all_names.len() {
+        match all_tys.get(bi2).get() {
+          Ty.Err => {},
+          _ => {
+            bnames.push(all_names.get(bi2).get());
+            btys.push(all_tys.get(bi2).get());
+          },
+        }
+        bi2 = bi2 + 1;
+      }
       match f.ret {
         Option.Some(r) => {
-          rets.push(ty_gsub(ty_gparamize(r, gnames), gnames, gargs));
+          rets.push(ty_gsub(ty_gparamize(r, bnames), bnames, btys.items()));
         },
         Option.None => {
           rets.push(Ty.Unit);
         },
       }
+      ptys.push(all_tys.items());
     }
     ci = ci + 1;
   }
   if picks.len() == 1 {
     let picked = picks.get(0).get().f;
     let _ = rets.get(0).get();
-    // a GENERIC OWNER instantiates the method at this receiver
-    // (H1.20: implicit owner-generics — first-use registry order
-    // is the driver's lowering order, exactly the free-fn law)
-    if gnames.len() > 0 && len(gargs) as i32 == gnames.len() {
+    // a GENERIC OWNER or a method with OWN parameters instantiates
+    // at this call (H1.20 + W.0.2.3a: first-use registry order is
+    // the driver's lowering order, exactly the free-fn law)
+    let wants_inst = gnames.len() > 0 || picked.gparams.len() > 0;
+    if wants_inst {
       // instantiate only at CONCRETE args (boot's law: the raw
       // body never emits) — an abstract body's Var receiver
       // checks against the generic shape, no clone
+      let its = ptys.get(0).get();
       let mut concrete = true;
-      let mut gi2: usize = 0;
-      while gi2 < len(gargs) {
-        match gargs[gi2] {
+      let mut bi: usize = 0;
+      while bi < len(its) {
+        if same(its[bi], Ty.Err) {
+          concrete = false;
+        }
+        match its[bi] {
           Ty.Var(_) => {
             concrete = false;
           },
           _ => {},
         }
-        gi2 = gi2 + 1;
+        bi = bi + 1;
+      }
+      if !concrete && ck.cur_gps.len() == 0 && !ck.emit_ladder {
+        // the free-fn law: unbound variables outside a template
+        // body are inference failure, never a lowering drift
+        bail(mut ck, "cannot infer the type argument(s) of '" + picked.owner + "." + picked.name + "'");
+        return rets.get(0).get();
       }
       if concrete {
         let mhome = picks.get(0).get().home;
-        let _mcl = instantiate_method(mut ck, picked, mhome, gnames, gargs);
+        let mut inames = Vec[string] { buf: [], n: 0 };
+        let mut gi4 = 0;
+        while gi4 < gnames.len() {
+          inames.push(gnames.get(gi4).get());
+          gi4 = gi4 + 1;
+        }
+        let mut oi3 = 0;
+        while oi3 < picked.gparams.len() {
+          inames.push(picked.gparams.get(oi3).get().name);
+          oi3 = oi3 + 1;
+        }
+        let _mcl = instantiate_method(mut ck, picked, mhome, inames, its);
       }
     }
     // a mut receiver demands a mut root binding (§14)
@@ -5203,6 +5314,34 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     return;
   }
 }
+// W.0.2.3a — a module-level method's OWN type parameters may not
+// shadow the owner's (boot's graft law; the targeted refusal sits
+// here so the message agrees byte for byte). Impl methods never
+// pass through — their gparams ride the impl graft, where an
+// owner-named param IS the same variable
+fn owner_shadow_refusal(mut ck: Ck, f: Node) {
+  if f.owner == "" || f.gparams.len() == 0 {
+    return;
+  }
+  match lookup_type(ck, ck.cur_mod, f.owner) {
+    Option.Some(ots) => {
+      let mut g = 0;
+      while g < ots.decl.gparams.len() {
+        let on = ots.decl.gparams.get(g).get().name;
+        let mut h = 0;
+        while h < f.gparams.len() {
+          if f.gparams.get(h).get().name == on {
+            bail(mut ck, "the method's type parameter '" + on + "' shadows the owner's");
+            return;
+          }
+          h = h + 1;
+        }
+        g = g + 1;
+      }
+    },
+    Option.None => {},
+  }
+}
 pub fn fn_check(mut ck: Ck, f: Node) {
   let mark = ck.locals.len();
   let mut gnames = Vec[string] { buf: [], n: 0 };
@@ -5591,6 +5730,7 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
         }
       }
       if d.kind == NodeKind.Fn {
+        owner_shadow_refusal(mut ck, d);
         fn_check(mut ck, d);
       }
       if d.kind == NodeKind.ImplDecl {
@@ -5697,6 +5837,7 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
   while j < root.pf.decls.len() {
     let d = root.pf.decls.get(j).get();
     if d.kind == NodeKind.Fn {
+      owner_shadow_refusal(mut ck, d);
       fn_check(mut ck, d);
     }
     if d.kind == NodeKind.ImplDecl {
@@ -5750,6 +5891,7 @@ pub fn check_src(src: string) -> Result[Ck, string] {
   while j < root.pf.decls.len() {
     let d = root.pf.decls.get(j).get();
     if d.kind == NodeKind.Fn {
+      owner_shadow_refusal(mut ck, d);
       fn_check(mut ck, d);
     }
     if d.kind == NodeKind.ImplDecl {
