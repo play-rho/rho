@@ -1,70 +1,141 @@
 # Development
 
-Commands, layout, and pipelines for working on rho itself.
+Commands, layout, and pipelines for working on rho itself. The
+language law is in `spec/`; the binding roadmap is `TODO.md`; the
+release scope is `docs/production-plan.md`.
 
-## Commands
+## Build
 
 ```bash
-make                # build boot (build/rho) — clang, C11, -Wall -Wextra -Werror
-make test           # selftest + suites + corpus (the gate, once wired)
-
-./build/rho build <file.rho> -o out.wasm [--set name=value] [-g] [--emit-wat] [--export f] [--no-entry] [--initial-memory P] [--import-memory [--import-module M]]
-./build/rho run   <file.rho> [--set name=value] [--no-warn (W.D7a)]
-./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens (H0.1)] [--dump-types (H0.1)]
-./build/rho fmt   <file.rho>                     # B8.1
-./build/rho test  <path>… [filter]
+make                # build/rho — the C seed compiler (clang, C11, -Wall -Wextra -Werror)
+make test           # the full gate (tools/gate.sh) — this IS the test command
+make selftest       # boot's own white-box rows only
 ```
 
-`build` writes the wasm binary directly (boot's own serializer); with
-`--emit-wat` it also writes the WAT text form beside the output. `run` and `test` execute the produced module **in boot's own
-in-process wasm interpreter** — no external runtime on any default
-path. Executable outputs go through a temp file + rename. Unknown
-flags and malformed invocations refuse with exit 2 — nothing is
-silently swallowed.
+`make` links `build/rho`, writes the `build/rho-self` shim (a shell
+wrapper that drives the self-hosted compiler through boot's
+interpreter — the language has no argv, so the wrapper IS the CLI),
+and `build/rho-pkg` as a symlink to `build/rho` (`rho pkg …` ==
+`rho-pkg …`).
+
+## The two compilers
+
+| | what | how it is graded |
+| --- | --- | --- |
+| **boot** (`boot/`, C) | the trust root; implements the frozen 0.1.0 language exactly; retired from language growth | `rho --selftest` (2,096 rows) + the suites |
+| **self** (`libs/compiler/`, rho) | the live compiler — all language evolution happens here | the **differential floor**: same program → same stdout + exit, plus the self-host ring (mirror → child → grandchild byte-identical) |
+
+`build/rho-self <verb> …` runs the same verbs through the
+self-hosted compiler, which is how the floor's self-side legs
+(2b/2d/2e/2f/2g) and the cross-compiler parity legs (10/11/13) work.
+**One tree, one writer**: `build/selfcli.txt` is shared global state,
+so never run `rho-self` while a gate or another session is mid-flight.
+
+## Verbs
+
+```bash
+./build/rho build <file.rho> -o out.wasm [--set name=value] [-g] [--emit-wat]
+                 [--export f]… [--no-entry] [--initial-memory P]
+                 [--import-memory] [--import-module M]
+./build/rho run   <file.rho> [--set name=value] [--no-warn]
+./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens] [--dump-types]
+./build/rho fmt   <file.rho>
+./build/rho test  <path>… [filter]
+./build/rho pkg   init|add|install|lock|vendor|build      # also: build/rho-pkg
+./build/rho --selftest
+```
+
+`build` writes the wasm binary directly (boot's own serializer);
+`--emit-wat` also writes the WAT text beside the output. `run` and
+`test` execute the module **in boot's own in-process wasm
+interpreter** — no external runtime on any default path.
+Executable outputs go through a temp file + rename. Unknown flags
+and malformed invocations refuse with exit 2 — nothing is silently
+swallowed. Diagnostics are **errors only**; the two advisory lints
+(`+=`, bare variant names) ride `--no-warn` and never refuse.
+
+`fmt` is byte-stable by law (`spec/formatting.md`); the tree is
+fmt-clean and gate leg 4 proves the fixpoint.
 
 ## Layout
 
-The restarted `master` carries documentation first; each directory
-below arrives with the wave that builds it.
+| path | what |
+| --- | --- |
+| `spec/` | the language law: `syntax.md`, `type-system.md`, `module-system.md`, `formatting.md`, `spec.md` |
+| `docs/` | this file, `ecosystem.md` (pkg / LSP / plugins / native), `production-plan.md`, `freeze-audit.md` |
+| `boot/` | the C seed compiler (trust root) — `src/` units, `include/` headers, plus the embedded prelude and the sha256 the std port reuses |
+| `libs/compiler/` | the self-hosted compiler — `lex`, `parse`, `check`, `ir`, `fmt`, `test`, `driver`, `backends/{wasm,native}`, `battery_*.rho` (the self-side white-box suites) |
+| `std/` | 12 standard packages: collections, io, json, utf8, wasm, time, rand, encoding, hash, fs, process, wasi |
+| `tests/` | suites by law-area (`corpus/`, `lang/`, `diag/`, `eq/`, `ir/`, `print/`, `modsys/`, `multiline/`, `params/`, `robust/`, `std/`, `strops/`, `self/`) + `tests/canary/` (the two pinned seeds) + `tests/self/` |
+| `tools/` | `gate.sh` plus the leg scripts it invokes (`fuzzleg.sh` as leg 12, `io_crossrt.sh`/`fs_crossrt.sh` as 6b/6c, `native_smoke.sh` — **not** a gate leg) and the standalone verification runners (`superdiff.sh`, `diffself.sh`, `ring.sh`, `release.sh`) + `portmap.py` / `conformance.py` |
+| `parity/` | differential manifests (boot vs self host surfaces) |
+| `packages/` | `prettier-plugin-rho` (embeds one compiler generation as `rho.wasm`) |
+| `testdata/` | release-time fixtures |
+| `wip/` | design sketches — not part of any build |
 
-| path            | what                                                          |
-| --------------- | ------------------------------------------------------------- |
-| `boot/`         | the C seed compiler (reference compiler)                      |
-| `boot/include/` | headers: rho.h (shared), ast.h, …                             |
-| `boot/src/`     | compilation units, split under the 2000-line law              |
-| `spec/`         | the language law (`syntax`, `types`, `modules`, `formatting`) |
-| `std/`          | standard packages (reserved directory)                        |
-| `tests/`        | suites + runners                                              |
-| `tools/`        | gate.sh and helpers (planned: B9.3)                           |
-| `corpus/`       | behavioral corpus (programs + goldens; B9.x)                  |
-| `libs/`         | the self-hosted compiler (rho source; Phase H)                |
+**File-size law**: no source file exceeds 2,000 lines. The law is
+**currently violated** — ten files are over it, `ir/lower.rho`
+(8,339) and `check/lib.rho` (5,767) worst — and no slice has been
+scheduled to repay it. New surface lands in new files for that
+reason (the `W.0.2.3b` tuple slice is the first to be planned that
+way).
+
+## The gate — `make test` (`tools/gate.sh`, 20 legs)
+
+| leg | what it holds |
+| --- | --- |
+| 1 | rebuild from C sources + `rho --selftest` |
+| 2 | `rho test tests` (the suites) |
+| 2b | the self-side white-box blocks (`battery_*.rho`) |
+| 2c | `wasm-validate` over self-built modules |
+| 2d | the self compiler re-hosts the floor suites under its own runner |
+| 2e | the self `fmt` over the whole tree (fixpoint + re-parse) |
+| 2f | the self determinism canary (byte-identical rebuild) |
+| 2g | the self symbol policy + `--emit-wat` |
+| 2h | the editor plugins (fmt + build byte-identity) |
+| 3 | the boot determinism canary |
+| 4 | the fmt fixpoint |
+| 6b | `std.io` across both runtimes (interp vs wasmtime) |
+| 6c | `std.fs` across both runtimes |
+| 7 | the conformance map (every law → a suite; no empty rows) |
+| 8 | dump determinism (tokens + types) |
+| 9 | the port map (`portmap.py` — every boot test row's self-side counterpart or a recorded skip) |
+| 10 / 11 / 13 | self lexer / parser / checker dump parity against boot |
+| 12 | truncation fuzz — corpus fixtures cut at a ladder of byte offsets must stay defined |
+
+Every leg is time-capped; no unbounded waits. **Not gate legs, but
+run as release verification**: `tools/superdiff.sh` (the cross-
+compiler corpus column), `tools/ring.sh` (the self-host ring) and
+`tools/native_smoke.sh`.
 
 ## Testing law
 
-- Every commit carries its tests, and they pass (`make test` = the
-  full gate, `tools/gate.sh`: rebuild + selftest, the suites, the
-  determinism canary, the fmt fixpoint, wasm-validate over every
-  emitted binary, a wasmtime run of the corpus, the conformance
-  map). The fmt contract both printers mirror is
-  `spec/formatting.md`; leg 2e is what keeps them identical.
+- **Every commit carries its tests, and they pass.** A red test
+  blocks the commit; no skipped or known-failure markers, ever.
 - Corpus goldens are **regenerated from the seed**, never
   hand-written; the runner judges stdout byte-exact + exit code.
 - Diagnostic fixtures carry `// expect:` substrings; the harness
   checks both the failure and the message.
-- Every runner is time-capped; no unbounded waits.
-- The gate keeps two **external legs** once B9.3 wires it:
-  `wasm-validate` over every emitted binary and a `wasmtime` run
-  of the corpus — the in-process interpreter is lenient by design,
-  and these legs are what catches illegal wasm. Both tools are
-  required development dependencies.
-- Determinism: rebuilding the same input twice must produce
-  byte-identical output — the gate pins it.
-- Truncation fuzz (gate leg 12, `tools/fuzzleg.sh`): corpus
-  fixtures truncated at a ladder of byte offsets must stay defined
-  through `rho run` (exit 0/1/101, never a raw wasm trap or a
-  signal) and through the self-hosted parser (`driver.dump_ast`
-  returns for every input) — the sweep that caught defect 23,
-  made permanent.
+- **Determinism**: the same input twice must produce byte-identical
+  output — two pinned canaries (`tests/canary/seed.wasm` for boot,
+  `seed.self.wasm` for the self compiler) plus leg 2f.
+- **External legs are required development dependencies**:
+  `wasm-validate` over every emitted binary, and a `wasmtime` run of
+  the corpus (6b/6c are cross-runtime for std.io/std.fs). The
+  in-process interpreter is lenient by design — it has let invalid
+  modules through more than once (defects 93/101/102 were all
+  caught by `wasm-validate`, not by it).
+- **Fuzzing is twin-differential where it can be**: a semantic
+  pair where one side defeats the syntactic matcher (e.g. `len(s)`
+  vs `len(s) + 0`, so one build eliminates a check and the other
+  keeps it) — stdout + exit must agree. Six such rows ride the
+  checker (`tools/fuzzleg.sh` covers parser truncation).
+- **Property suites** (`tests/std/props*.rho`) run deterministic-LCG
+  random families — they are what found defect 99 (a use-after-free
+  in the self lowering) and defect 100 (json decimal misrounding).
+- New features are written **probe-matrix-first**: the behavior
+  matrix runs on both compilers before any pin is written, and the
+  pins come from the observed matrix.
 
 ## Reference project
 

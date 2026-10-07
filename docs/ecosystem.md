@@ -15,7 +15,11 @@ strictly 0.1.0 rho, compiled by boot to one wasm module, with
 linux/amd64 (macOS is aarch64-only). boot then retires to the
 reference compiler and trust root; language evolution (0.2+) happens
 only on the self-hosted compiler, and the differential floor keeps
-every 0.1.0 program behaving identically under both. Published
+every 0.1.0 program behaving identically under both. **0.2.x is the
+production line** (additive only; its one carved-out breaking change
+— the index tightening — is scheduled with 0.3.0). **0.3.0 is the
+native backends**, 0.4.0 the breaking register (`spec.md §10` holds
+the full ladder). Published
 artifacts *of* the toolchain carry their own independent semver; a
 package release never retags the compiler, and every artifact pins
 the exact compiler generation it was built from.
@@ -72,3 +76,39 @@ wasm asset pipeline respectively.
 is byte-identical to `rho fmt`; compiled wasm is byte-identical to
 the CLI's for the same flags; each release pins the embedded
 compiler generation.
+
+## 4. Native backends (0.3.0)
+
+**Goal.** A real rho program compiled to a real machine binary —
+linux/amd64, linux/arm64 (static ELF, raw syscalls) and
+arm64-darwin (Mach-O with ad-hoc codesign) — through the same
+deterministic pipeline as the wasm target, with a differential leg
+grading native output against the wasm/interp output for the same
+program.
+
+**Depends on.** The self-hosted compiler (green — the native
+emitters are self-side only, which is why boot never grows a second
+backend); rho-pkg (§1) for the `std.native…` components; and the
+0.2.x counting law, because the native runtime's syscall floor is
+where retain/release traffic becomes visible in a profile.
+
+**Shape.** `libs/compiler/backends/native` holds the target
+descriptors with calling conventions as data, the deterministic
+linear-scan register allocator, the byte-level assembler with rel32
+fixups, the integer instruction selectors for amd64 and arm64, and
+the static ELF64 writer. What remains before any program can be
+compiled at all is **Call** — the wasm kernel functions are not
+native functions, so the native runtime needs its own tiny library
+(exit + write first) — then floats, then the object formats'
+remaining half (Mach-O, whose ad-hoc signature is a SHA-256 over
+the linkedit), the `--target` driver wiring, and the differential
+leg.
+
+**Acceptance law.** The same corpus program compiled natively
+produces the **same stdout and the same exit code** as under the wasm
+target or boot's interpreter; the native build is as deterministic
+as the wasm one (same input → byte-identical binary, target named in
+the canary); every refusal the wasm path can produce is a refusal on
+the native path (no narrower panic catalog); and boot never produces
+a native binary. The ring gains a final step — self build → native
+hello → ring child rebuilds the corpus — as a time-capped CI stage.
