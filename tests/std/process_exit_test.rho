@@ -1,0 +1,12 @@
+// spec: TODO 0.2.2 kernel wave — std.process.exit: execution stops
+// at the call (the panic law's quiet sibling — the statement after
+// never runs), the code becomes the process exit status
+// exit: 7
+// out: before
+use std.process;
+fn main() -> i32 {
+  printf("before\n");
+  process.exit(7);
+  printf("after\n");
+  return 0;
+}

@@ -1,0 +1,60 @@
+// spec: TODO 0.2.2 kernel wave — std.process: args/environ/getenv
+// under the DETERMINISTIC shim (empty interpreted — the clock's
+// never-pin law; an external runtime sees the real process), the
+// stdio handle consts ride io_write, and getenv walks the K=V list
+// exit: 0
+// out: argc 0
+// out: arg0 none
+// out: envc 0
+// out: path none
+// out: stdout-hello
+// out: split 1 two words
+use std.process;
+use std.process.STDOUT_FD;
+use std.collections.Vec;
+fn main() -> i32 {
+  let argv = process.args();
+  printf("argc {}\n", argv.len());
+  match argv.get(0) {
+    Option.Some(a) => {
+      printf("arg0 [{}]\n", a);
+    },
+    Option.None => {
+      printf("arg0 none\n");
+    },
+  }
+  let env = process.environ();
+  printf("envc {}\n", env.len());
+  match process.getenv("PATH") {
+    Option.Some(v) => {
+      printf("path [{}]\n", v);
+    },
+    Option.None => {
+      printf("path none\n");
+    },
+  }
+  // the stdio handles are the raw fd lanes: write through STDOUT_FD
+  let msg = "stdout-hello\n";
+  let n = io_write(STDOUT_FD, str_ptr(msg), len(msg) as i32);
+  // the K=V walk's edge cases, exercised directly on a literal list
+  let mut pairs = Vec[string] { buf: [], n: 0 };
+  pairs.push("A=1");
+  pairs.push("B=two words");
+  printf("split {} {}\n", find_val(pairs, "A"), find_val(pairs, "B"));
+  return 0;
+}
+fn find_val(xs: Vec[string], key: string) -> string {
+  let want = key + "=";
+  let mut i = 0;
+  while i < xs.len() {
+    let e = xs.get(i).get_or("");
+    if len(e) as i32 > len(want) as i32 {
+      let head = e[0..len(want) as i32];
+      if head == want {
+        return e[len(want) as i32..len(e) as i32];
+      }
+    }
+    i = i + 1;
+  }
+  return "missing";
+}

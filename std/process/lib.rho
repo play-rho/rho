@@ -1,0 +1,101 @@
+// std.process — the process surface (0.2.2 kernel wave, plan §2.2):
+// argv, environ, exit codes, stdio handles. The raw lane rides R10
+// externs; under `rho run` the interpreter's DETERMINISTIC shim
+// answers args/environ EMPTY (the clock's never-pin law: interpreted
+// goldens stay machine-independent; an external runtime sees the
+// real process — pin nothing cross-runtime here).
+//
+// exit(code) is the process's end: execution stops at the call (the
+// panic law's quiet sibling — statements after it never run).
+extern "wasi_snapshot_preview1" "args_sizes_get" : fn(i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "args_get" : fn(i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "environ_sizes_get" : fn(i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "environ_get" : fn(i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "proc_exit" : fn(i32);
+use std.collections.Vec;
+// the stdio handle set (io_read/io_write's fd lanes)
+pub const STDIN_FD: i32 = 0;
+pub const STDOUT_FD: i32 = 1;
+pub const STDERR_FD: i32 = 2;
+fn rd_u32(b: []u8, i: i32) -> u32 {
+  return b[i] as u32 | b[i + 1] as u32 << 8 | b[i + 2] as u32 << 16 | b[i + 3] as u32 << 24;
+}
+fn sizes_split(pair: []u8) -> i32 {
+  return rd_u32(pair, 0) as i32;
+}
+fn pair_second(pair: []u8) -> i32 {
+  return rd_u32(pair, 4) as i32;
+}
+// the shared get: sizes (count, bufsize) then the two buffers; the
+// strings walk the buf NUL-separated in order (the ptrs lane is
+// host-private addressing — the byte walk is the portable read;
+// the selector is a bool — externs are not first-class values)
+fn raw_list(count: i32, bufsize: i32, want_args: bool) -> Vec[string] {
+  let mut out = Vec[string] { buf: [], n: 0 };
+  if count <= 0 {
+    return out;
+  }
+  let mut ptrs = make([]u8, count * 4 + 8, 0);
+  let mut buf = make([]u8, bufsize + 8, 0);
+  if want_args {
+    args_get(slice_ptr(ptrs), slice_ptr(buf));
+  } else {
+    environ_get(slice_ptr(ptrs), slice_ptr(buf));
+  }
+  let mut i = 0;
+  let mut at = 0;
+  while i < count && at < bufsize {
+    let mut end = at;
+    while end < bufsize && buf[end] != 0 {
+      end = end + 1;
+    }
+    out.push(str_from_bytes(buf[at..end], end - at));
+    at = end + 1;
+    i = i + 1;
+  }
+  return out;
+}
+// the argv list (empty interpreted; real under an external runtime)
+pub fn args() -> Vec[string] {
+  let mut pair = make([]u8, 8, 0);
+  args_sizes_get(slice_ptr(pair), slice_ptr(pair) + 4);
+  return raw_list(sizes_split(pair), pair_second(pair), true);
+}
+// the environment as "KEY=VALUE" entries
+pub fn environ() -> Vec[string] {
+  let mut pair = make([]u8, 8, 0);
+  environ_sizes_get(slice_ptr(pair), slice_ptr(pair) + 4);
+  return raw_list(sizes_split(pair), pair_second(pair), false);
+}
+// one variable's value (None when absent or malformed)
+pub fn getenv(name: string) -> Option[string] {
+  let env = environ();
+  let want = name + "=";
+  let mut i = 0;
+  while i < env.len() {
+    let entry = env.get(i).get_or("");
+    if starts_with(entry, want) {
+      return Option.Some(entry[len(want) as i32..len(entry) as i32]);
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+// byte-wise prefix (strings compare only by content)
+fn starts_with(s: string, pre: string) -> bool {
+  if len(s) < len(pre) {
+    return false;
+  }
+  let mut i = 0;
+  while i < len(pre) as i32 {
+    if s[i] != pre[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+// end the process with `code` as its exit status
+pub fn exit(code: i32) {
+  proc_exit(code);
+}
