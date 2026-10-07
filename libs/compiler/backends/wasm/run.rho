@@ -386,10 +386,12 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   let iovs_len = a2;
   let nwr = a3;
   if fd != 1 && fd != 2 && fd < 4 {
+    wr_u32(mut x.mem, nwr, 0);
     return 8;
   }
   let fidx = (fd - 4) as i32;
   if fd >= 4 && (fidx >= x.files.len() || !x.files.get(fidx).get().open) {
+    wr_u32(mut x.mem, nwr, 0);
     return 8;
   }
   let mut written: u64 = 0;
@@ -519,7 +521,7 @@ fn host_poll_oneoff(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     } else {
       if tag == 1 {
         let fd = rd_u32(x.mem, sub + 16) as i64;
-        fd >= 4 && (fd - 4) < x.files.len() as i64 && x.files.get((fd - 4) as i32).get().open
+        fd >= 4 && fd - 4 < x.files.len() as i64 && x.files.get((fd - 4) as i32).get().open
       } else {
         false
       }
@@ -743,7 +745,11 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       break;
     }
     let mut ent = x.files.get(idx).get();
-    let avail = ent.data.len() - ent.cur;
+    let avail = if ent.cur >= ent.data.len() {
+      0
+    } else {
+      ent.data.len() - ent.cur
+    };
     let n: u32 = if ln as i32 > avail {
       avail as u32
     } else {
@@ -766,9 +772,10 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   }
   return err;
 }
-// fd_seek(fd, offset:i64, whence, newoffset_ptr) -> errno (whence
-// 0 set, 1 cur, 2 end; the position clamps into [0, len] — the
-// virtual fs never models extend-on-write)
+// fd_seek(fd, offset:i64, whence, newoffset_ptr) -> errno — the
+// POSIX law boot's lseek answers: a negative result is EINVAL (8),
+// beyond-EOF positions are LEGAL (reads there yield EOF); the
+// extend-on-write tail stays unmodeled
 fn host_fd_seek(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   if a0 < 4 || (a0 - 4) as i32 >= x.files.len() || !x.files.get((a0 - 4) as i32).get().open {
     return 8;
@@ -782,10 +789,7 @@ fn host_fd_seek(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     pos = ln + a1 as i64;
   }
   if pos < 0 {
-    pos = 0;
-  }
-  if pos > ln {
-    pos = ln;
+    return 8;
   }
   ent.cur = pos as i32;
   if a3 + 8 <= mem_size(x) as u64 {
@@ -981,12 +985,15 @@ fn host_path_rename(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
   }
   let old = host_path_of(x, a1, a2);
   let new = host_path_of(x, a4, a5);
+  if old == new {
+    return 0;
+  }
   let idx = vfs_find(x, old);
   if idx < 0 {
     return 44;
   }
   let tgt = vfs_find(x, new);
-  if tgt >= 0 {
+  if tgt >= 0 && tgt != idx {
     let mut t = x.files.get(tgt).get();
     t.deleted = true;
   }

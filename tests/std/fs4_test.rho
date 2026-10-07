@@ -1,0 +1,116 @@
+// spec: TODO 0.2.2 kernel wave — std.fs part 4: the refusal and
+// clamp edges — rename(a,a) is a POSIX no-op (the node SURVIVES;
+// the self VFS once deleted it), rename moves a DIRECTORY with its
+// subtree, read_dir on a missing path, seek follows the POSIX law
+// (negative refuses -1, beyond-EOF positions are legal), the empty
+// path reads as missing, a >4K path refuses io
+// exit: 0
+// out: self-rename kept 1
+// out: dir-move 2 1 0
+// out: read-missing no such path
+// out: clamps -1 100 8
+// out: empty no such path
+// out: deep io error
+use std.fs;
+use std.io;
+fn long_path() -> string {
+  let mut s = "/tmp/rho-fs4-deep";
+  let mut i = 0;
+  while i < 600 {
+    s = s + "/segment";
+    i = i + 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let root = "/tmp/rho-fs4-test";
+  fs.remove(root + "/d/b.txt");
+  fs.remove(root + "/d/a.txt");
+  fs.remove_dir(root + "/d");
+  fs.remove_dir(root + "/moved");
+  fs.remove_dir(root);
+  fs.remove(root);
+  let m = fs.mkdir(root);
+  let d = fs.mkdir(root + "/d");
+  let w1 = fs.append_file(root + "/d/a.txt", "aa");
+  let w2 = fs.append_file(root + "/d/b.txt", "bb");
+  // rename onto ITSELF: a no-op, the node survives
+  match fs.rename(root + "/d/a.txt", root + "/d/a.txt") {
+    Result.Ok(v) => {
+      printf("self-rename kept {}\n", if fs.exists(root + "/d/a.txt") {
+        1
+      } else {
+        0
+      });
+    },
+    Result.Err(e) => {
+      printf("self-rename failed {}\n", e);
+      return 1;
+    },
+  }
+  // rename a DIRECTORY: the subtree rides along
+  match fs.rename(root + "/d", root + "/moved") {
+    Result.Ok(v) => {},
+    Result.Err(e) => {
+      printf("dir-move failed {}\n", e);
+      return 1;
+    },
+  }
+  match fs.read_dir(root + "/moved") {
+    Result.Ok(names) => {
+      printf("dir-move {} {} {}\n", names.len(), if fs.exists(root + "/moved/a.txt") {
+        1
+      } else {
+        0
+      }, if fs.exists(root + "/d/a.txt") {
+          1
+        } else {
+          0
+        });
+    },
+    Result.Err(e) => {
+      printf("readdir failed\n");
+      return 1;
+    },
+  }
+  fs.remove(root + "/moved/a.txt");
+  fs.remove(root + "/moved/b.txt");
+  // read_dir on a missing path
+  match fs.read_dir(root + "/nope") {
+    Result.Ok(names) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("read-missing {}\n", e);
+    },
+  }
+  // seek clamps: negative to 0, past-EOF to the length
+  let wf = fs.append_file(root + "/f.txt", "01234567");
+  let fd = io_open(root + "/f.txt", false);
+  let lo = fs.seek(fd, -5);
+  let n1 = io_read(fd, slice_ptr(make([]u8, 8, 0)), 8);
+  let hi = fs.seek(fd, 100);
+  io_close(fd);
+  printf("clamps {} {} {}\n", lo, hi, n1);
+  // the empty path and a >4K path both refuse (io)
+  match fs.metadata("") {
+    Result.Ok(st) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("empty {}\n", e);
+    },
+  }
+  match fs.metadata(long_path()) {
+    Result.Ok(st) => {
+      printf("unexpected\n");
+    },
+    Result.Err(e) => {
+      printf("deep {}\n", e);
+    },
+  }
+  fs.remove(root + "/f.txt");
+  fs.remove_dir(root + "/moved");
+  fs.remove_dir(root);
+  return 0;
+}

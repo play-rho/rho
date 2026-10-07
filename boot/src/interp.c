@@ -782,6 +782,10 @@ static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
                 if (getenv("RHO_TRACE_HOST"))
                     fprintf(stderr, "[host] write(%" PRIu64 ") failed: %s\n",
                             fd, strerror(errno));
+                if (nwr + 4 <= (u64)x->mem_pages * 65536ULL) {
+                    u32 z = 0;
+                    memcpy(x->mem + nwr, &z, 4);
+                }
                 return 8;
             }
             written += (u64)n;

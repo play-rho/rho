@@ -2482,11 +2482,20 @@ first). The additive law (plan §0) governs everything.
   concurrent-run flake — running the suites while a background
   gate leg swaps the binary can fail a fork; the gate is
   exclusive now).
-- Open observations filed, not fixed (pre-existing, unpinned
-  edges): boot's host_fd_write returns errno 8 WITHOUT writing
-  the nwritten cell on a failed file write — the k.io_write tail
-  then reads a stale count (fd 1/2 writes basically never fail;
-  disk-full on a file fd is the reachable case).
+- **The audit pass (post-wave)**: fs4_test pinned the remaining
+  refusal/clamp edges and the shake-out FIXED three more real
+  holes — the self VFS's rename(a,a) DELETED the node (POSIX says
+  a no-op; the tgt==idx guard), both hosts' fd_write left the
+  nwritten cell STALE on a failed write (the k.io_write tail reads
+  it after dropping the errno — now zeroed first; the pre-existing
+  disk-full edge), and the self VFS's seek CLAMPED where boot's
+  lseek answers POSIX (negative = EINVAL refusal, beyond-EOF
+  positions legal with reads yielding EOF — fd_read guards the
+  cursor); std.fs gained the >4K path guard (put_path's -1
+  sentinel threaded through every caller — a long path once
+  walked OFF the 4096 scratch buffer into a checked-store panic).
+  Perf: the fs path buffers size to the PATH (was a fixed 4096
+  zero-fill per operation — O(len) now).
 
 ### 2026-10-07 (session 14 — W.R16 steps 1+3: the law text + the compiler alignment; defects 93 closed, 94 filed)
 

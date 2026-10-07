@@ -182,6 +182,7 @@ ok   file:tests/std/collections_test.rho
 ok   file:tests/std/encoding_test.rho
 ok   file:tests/std/fs2_test.rho
 ok   file:tests/std/fs3_test.rho
+ok   file:tests/std/fs4_test.rho
 ok   file:tests/std/fs_test.rho
 ok   file:tests/std/generic_show_test.rho
 ok   file:tests/std/hash_test.rho
@@ -206,4 +207,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-208/208 passed
+209/209 passed

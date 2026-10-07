@@ -55,8 +55,12 @@ fn aptr(b: []u8) -> i32 {
   let p = slice_ptr(b);
   return p + 7 & -8;
 }
-// copy a path string's bytes into a scratch buffer; returns the len
+// copy a path string's bytes into a scratch buffer; the len, or -1
+// when it cannot fit (the host's 4K path law — callers refuse)
 fn put_path(mut b: []u8, s: string) -> i32 {
+  if len(s) as i32 > 4095 {
+    return -1;
+  }
   let mut i = 0;
   while i < len(s) as i32 {
     b[i] = s[i] as u8;
@@ -90,7 +94,7 @@ fn err_text(rc: i32) -> string {
 }
 // open a path with explicit oflags/fdflags; -1 on any failure
 fn open_raw(path: string, oflags: i32, fdflags: i32, write: bool) -> i32 {
-  let mut pb = make([]u8, 4096, 0);
+  let mut pb = make([]u8, len(path) as i32 + 1, 0);
   let pl = put_path(mut pb, path);
   let out = make([]u8, 4, 0);
   let rights: i64 = if write {
@@ -106,8 +110,11 @@ fn open_raw(path: string, oflags: i32, fdflags: i32, write: bool) -> i32 {
 }
 // metadata by path (stat, no open); Err carries the errno class
 pub fn metadata(path: string) -> Result[FileStat, string] {
-  let mut pb = make([]u8, 4096, 0);
+  let mut pb = make([]u8, len(path) as i32 + 1, 0);
   let pl = put_path(mut pb, path);
+  if pl < 0 {
+    return Result.Err("io error");
+  }
   let st = make([]u8, 72, 0);
   let sp = aptr(st);
   let rc = path_filestat_get(3, 0, slice_ptr(pb), pl, sp);
@@ -158,8 +165,11 @@ pub fn size(path: string) -> Result[i64, string] {
 }
 // create a directory (Err when it exists or a parent is missing)
 pub fn mkdir(path: string) -> Result[bool, string] {
-  let mut pb = make([]u8, 4096, 0);
+  let mut pb = make([]u8, len(path) as i32 + 1, 0);
   let pl = put_path(mut pb, path);
+  if pl < 0 {
+    return Result.Err("io error");
+  }
   let rc = path_create_directory(3, slice_ptr(pb), pl);
   if rc != 0 {
     return Result.Err(err_text(rc));
@@ -168,10 +178,13 @@ pub fn mkdir(path: string) -> Result[bool, string] {
 }
 // rename/move within the preopen tree
 pub fn rename(old: string, new: string) -> Result[bool, string] {
-  let mut ob = make([]u8, 4096, 0);
+  let mut ob = make([]u8, len(old) as i32 + 1, 0);
   let ol = put_path(mut ob, old);
-  let mut nb = make([]u8, 4096, 0);
+  let mut nb = make([]u8, len(new) as i32 + 1, 0);
   let nl = put_path(mut nb, new);
+  if ol < 0 || nl < 0 {
+    return Result.Err("io error");
+  }
   let rc = path_rename(3, slice_ptr(ob), ol, 3, slice_ptr(nb), nl);
   if rc != 0 {
     return Result.Err(err_text(rc));
@@ -180,8 +193,11 @@ pub fn rename(old: string, new: string) -> Result[bool, string] {
 }
 // remove a file (refuses a directory: is a directory)
 pub fn remove_file(path: string) -> Result[bool, string] {
-  let mut pb = make([]u8, 4096, 0);
+  let mut pb = make([]u8, len(path) as i32 + 1, 0);
   let pl = put_path(mut pb, path);
+  if pl < 0 {
+    return Result.Err("io error");
+  }
   let rc = path_unlink_file(3, slice_ptr(pb), pl);
   if rc != 0 {
     return Result.Err(err_text(rc));
@@ -190,8 +206,11 @@ pub fn remove_file(path: string) -> Result[bool, string] {
 }
 // remove an EMPTY directory (refuses a file: not a directory)
 pub fn remove_dir(path: string) -> Result[bool, string] {
-  let mut pb = make([]u8, 4096, 0);
+  let mut pb = make([]u8, len(path) as i32 + 1, 0);
   let pl = put_path(mut pb, path);
+  if pl < 0 {
+    return Result.Err("io error");
+  }
   let rc = path_remove_directory(3, slice_ptr(pb), pl);
   if rc != 0 {
     return Result.Err(err_text(rc));
@@ -212,8 +231,11 @@ pub fn remove(path: string) -> Result[bool, string] {
 // . and .. never appear — the std layer's law, both runtimes agree).
 // One 4K page at a time; the cookie resumes where the page stopped
 pub fn read_dir(path: string) -> Result[Vec[string], string] {
-  let mut pb = make([]u8, 4096, 0);
+  let mut pb = make([]u8, len(path) as i32 + 1, 0);
   let pl = put_path(mut pb, path);
+  if pl < 0 {
+    return Result.Err("io error");
+  }
   let out = make([]u8, 12, 0);
   let orc = path_open(3, 0, slice_ptr(pb), pl, 2, 38, 0, 0, aptr(out));
   if orc != 0 {
