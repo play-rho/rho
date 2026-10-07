@@ -117,13 +117,14 @@ An unterminated triple-quoted string is a compile error.
 ## 3. Types
 
 ```
-type    := builtin | opt | slice | fn_type | app | weak | 'Self'
+type    := builtin | opt | slice | fn_type | app | weak | tuple | 'Self'
 builtin := i8|i16|i32|i64|u8|u16|u32|u64|usize|f32|f64|bool|string
 opt     := '?' type
 slice   := '[' ']' type
 fn_type := 'fn' '(' [types] ')' ['->' type]
 app     := ident ['[' types ']']
 weak    := 'weak' '[' type ']'
+tuple   := '(' type ',' type (',' type)* ','? ')' | '(' type ',' ')'
 types   := type (',' type)* ','?
 ```
 
@@ -136,6 +137,13 @@ types   := type (',' type)* ','?
 - `usize` is the unsigned word type of the target (u32 on wasm32).
 - `weak[T]` is the non-owning view over a struct reference; `T` must
   be a struct type (`type-system.md` §9).
+- **Tuple types** `(A, B)` (W.0.2.3b, 0.2.x additive) are inline
+  positional aggregates — two or more types separated by commas, or
+  exactly one type followed by a trailing comma for the 1-tuple
+  `(T,)`. `()` never parses (the unit type is unnameable) and
+  `(T)` without a comma never parses (there is no parenthesized
+  type — write the type alone). `type-system.md` §22 carries the
+  laws.
 - `Self` parses as a type only in trait/impl contexts (§4.2);
   elsewhere it is an unknown type.
 
@@ -318,6 +326,9 @@ stmt   := letstmt | assign | if | while | loop | match | ret
         | expr ';'
 letstmt := 'let' ['mut'] ident ':' type '=' expr ';'
         | 'let' ['mut'] ident '=' expr ';'
+        | 'let' tuple_pat [':' type] '=' expr ';'   (W.0.2.3b)
+tuple_pat := '(' pat_elem (',' pat_elem)* ','? ')'
+pat_elem  := ['mut'] (ident | '_' | tuple_pat)
 assign := lvalue ('=' | '+=' | '-=' | '*=' | '/=' | '%='
         | '&=' | '|=' | '^=' | '<<=' | '>>=') expr ';'
 lvalue := ident | lvalue '.' ident | lvalue '[' expr ']'
@@ -343,6 +354,17 @@ for    := [ident ':'] 'for' ident 'in' expr ['..' expr] block
 - `let` requires an initializer; the annotation may be omitted when
   the initializer's type is determined (an annotation is a
   consumer for literals).
+- **Tuple destructuring `let` (W.0.2.3b, 0.2.x additive)**: the
+  binding head may be a tuple pattern — `let (a, b) = t;`, `let
+  (mut a, _) = t;`, nested `let ((a, b), c) = t;`, with an optional
+  annotation `let (a, b): (i32, i64) = t;`. The pattern must be
+  **irrefutable** (§7's law: every element sub-pattern a binder,
+  `_`, or a nested irrefutable tuple pattern). `mut` is legal on
+  the pattern's binders (`let (mut a, b)`) — the whole-head `let
+  mut (a, b)` does not parse; match-arm patterns never carry
+  `mut`. Every binder is a fresh binding in the enclosing scope
+  (shadowing and name-uniqueness per the ordinary `let` laws);
+  the same binder twice in one pattern is an error.
 - **Inner shadowing is allowed**; two `let`s of one name in the same
   scope are an error. A `let` may not shadow a root build parameter.
 - Assignment is a statement, not an expression.
@@ -407,9 +429,19 @@ is no truthiness.
   argument's own binding must be `mut`; method calls `x.m(args)`;
   associated calls `T.m(args)`
 - field access `p.x` (loads through the reference); indexing `s[i]`
-  (index type `usize`)
+  (index type `usize`); **tuple projection `t.0`** (W.0.2.3b) — a
+  non-negative integer literal after the dot names an element by
+  position; the receiver must be a tuple and the index smaller
+  than its arity (`type-system.md` §22). An integer after the dot
+  parses only as a tuple projection — field and method names stay
+  identifiers, so `x.0` on a non-tuple is a compile error, never
+  a field lookup
 - slicing `s[a..b]`, either end open (`s[..n]`, `s[n..]`)
-- parenthesized `(e)`
+- parenthesized `(e)`; **tuple literals** `(e1, e2, …)` and the
+  1-tuple `(e,)` (W.0.2.3b): two or more comma-separated
+  expressions, or exactly one expression followed by a trailing
+  comma. `()` never parses (the unit value has no literal) and
+  `(e)` without a comma is the ordinary parenthesized expression
 - **struct literals** `Pt { x: 1, y: 2 }`, with optional explicit
   generics (`Pair[i32, i64] { … }`). The literal's type is the
   struct type — a fresh reference to a new object. Fields of
@@ -506,10 +538,12 @@ constrain the unified type — the divergence law is
 ## 7. Patterns
 
 ```
-pattern   := literal | ident | '_' | variant | struct_pat
+pattern   := literal | ident | '_' | variant | struct_pat | tuple_pat
 variant   := path '(' patterns? ')' | path '{' binders? '}'
 binders   := ident (',' ident)* ','?
 struct_pat := path '{' ident ':' pattern (',' …)* ','? '}'
+tuple_pat := '(' pattern ',' pattern (',' pattern)* ','? ')'
+          | '(' pattern ',' ')'
 literal   := int | float | bool | string (single-line)
 match     := 'match' expr '{' arm (',' arm)* ','? '}'
 arm       := arm_pat ['if' expr] '=>' (expr | block | arm_stmt)
@@ -519,6 +553,15 @@ arm_pat   := pattern ('|' pattern)*
 
 - `ident` binds; the same binder twice in one pattern is an error;
   `_` matches anything.
+- **Tuple patterns** (W.0.2.3b) are parenthesized positional
+  sub-pattern lists — two or more, or one with a trailing comma
+  (`(a, _)`, `((x, y), 0)`). A tuple pattern matches a tuple
+  scrutinee of the same arity, elementwise. It is **irrefutable**
+  when every element sub-pattern is irrefutable (a binder, `_`, or
+  a nested irrefutable tuple/struct pattern); a literal or variant
+  element makes the arm refutable. Tuple patterns nest inside
+  variant payloads (`Some((k, v))`) and struct-pattern fields. A
+  bare `(` never starts anything else in pattern position.
 - Enum variants appear by full path (`Shape.Circle(r)`) or bare by
   the scrutinee's type. A bare identifier whose name is a variant of
   the scrutinee's enum is that variant, in every payload form —
@@ -551,9 +594,10 @@ arm_pat   := pattern ('|' pattern)*
   scrutinee (bool included — its two variants) is covered when
   every variant is matched or `_` is present; a **struct**
   scrutinee is covered by `_` or one irrefutable struct-pattern
-  arm; every other scrutinee (integers, floats, strings)
-  requires `_` — no set of literal arms is exhaustive. Guarded
-  arms never close exhaustiveness.
+  arm; a **tuple** scrutinee (W.0.2.3b) is covered by `_` or one
+  irrefutable tuple-pattern arm; every other scrutinee (integers,
+  floats, strings) requires `_` — no set of literal arms is
+  exhaustive. Guarded arms never close exhaustiveness.
 
 ## 8. Formatting (fmt)
 

@@ -2447,31 +2447,41 @@ first). The additive law (plan §0) governs everything.
       non-derived on D27), generics, walker demand (R4/T2's registry
       already carries user-type walkers), and the tuple literal as a
       new expression kind.
-      **OPEN DECISIONS — settle before the first line of code**
-      (each is a spec question, not an implementation detail):
-      1. ELEMENT ACCESS: `t.0` or `t[0]`? The language has **no
-         positional access today** (zero `x.0` sites in the tree) and
-         every field read is named. `t.0` is A1-legal (it cannot
-         parse today: a `.` must be followed by an identifier) but it
-         is a new field grammar; `t[0]` collides with indexing. Pick
-         one and write it down.
-      2. DESTRUCTURING + PATTERNS: `let (a, b) = t` and `match t {
-         (a, b) => … }` — tuple patterns in the pattern grammar
-         (today's variant patterns bind by name: `Option.Some(i)`).
-      3. `(e)` DISAMBIGUATION: `(T,)` trailing comma for the
-         1-tuple vs the parenthesized expression.
-      4. COMPTIME: a tuple literal inside `const`/`static` — the fold
-         pass substitutes `Const` nodes only, so either it folds or
-         it refuses BY NAME. No silent non-fold.
-      5. FMT/DUMP: tuples ride the "literal prints on one line" law
-         (`formatting.md` §— struct/enum literals today); both
-         printers must agree byte-for-byte.
-      6. WHERE THE CODE LIVES: this touches `check/lib.rho` (5767
-         lines) and `ir/lower.rho` (8339) — both already over the
-         2000-line file law (R3 in the review). Land the tuple code in
-         NEW files (`check/tuple.rho`) rather than growing the two
-         biggest files in the tree; that also starts repaying the
-         debt with the one wave that must edit them anyway.
+      **DECISIONS — SETTLED 2026-10-08 night (session 18), spec
+      written before the first line of code** (each was a spec
+      question, not an implementation detail):
+      1. ELEMENT ACCESS: **`t.0`** — a non-negative integer after
+         the dot, a new postfix grammar form (an identifier stays
+         the only field/method name form, so `x.0` on a non-tuple
+         is a compile error, never a field lookup; `t[0]` was
+         rejected — it collides with slice indexing).
+      2. DESTRUCTURING + PATTERNS: **both** — `let (a, b) = t;`
+         (irrefutable pattern required; per-binder `mut`, whole-head
+         `let mut (…)` does not parse; annotation form legal) and
+         tuple patterns in match arms, nesting inside variant
+         payloads and struct-pattern fields; exhaustiveness for a
+         tuple scrutinee = `_` or one irrefutable tuple-pattern arm
+         (the struct law).
+      3. `(e)` DISAMBIGUATION: `(T,)` / `(e,)` trailing comma is
+         the 1-tuple; `()` never parses (the unit is unnameable);
+         `(T)`/`(e)` without a comma is the parenthesized form (a
+         bare type is written alone — there is no parenthesized
+         type).
+      4. COMPTIME: **refuses BY NAME** — `a tuple literal is not a
+         comptime value` (the fold pass substitutes Const nodes
+         only; folding may arrive later as an additive change).
+      5. FMT/DUMP: one-line literal law (formatting §5.1b) —
+         `(a, b)` no trailing comma, EXCEPT the 1-tuple keeps
+         `(a,)`; same law in patterns and type printing; both
+         printers byte-identical.
+      6. WHERE THE CODE LIVES: boot's row engine (emit_enum.c —
+         the payload-lane layer IS the tag-less tuple row); the
+         SELF side in NEW files `parse/tuple.rho` + `check/
+         tuple.rho` (the file-size law — check/lib.rho and
+         ir/lower.rho stay unwed).
+      Spec: type-system §22 + syntax §3/§5/§6.2/§7 + formatting
+      §5.1b + freeze-audit entry (landed docs-first, the decisions
+      commit).
       PINS (both compilers, mandatory before the checkbox flips):
       parse/print/dump/type round-trips for every shape above, the
       four operator-trait defaults (`==`/`hash`/`{}`/no `Ord`),

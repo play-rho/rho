@@ -661,3 +661,69 @@ and the instantiation site binds them in that order. Four laws:
 
 Impl methods may not declare own parameters yet — the refusal
 stands (the surface opens if a consumer appears).
+
+## 22. Tuples (W.0.2.3b, 0.2.x additive)
+
+A tuple `(A, B)` is an **inline positional value aggregate** — the
+enum payload row (`§15`: "tag, then payload slots") without the tag.
+It is not a value-model change: multi-field inline values already
+exist as enum payload slots; a tuple gives that shape a type
+identity. Six laws:
+
+1. **Identity is structural**: arity, order, and element types
+   `(A, B) = (A, B)` — and nothing else; `(A, B) ≠ (B, A)` and
+   `(A,) ≠ A`. Tuples nest (`((A, B), C)`) and instantiate
+   generics (`Map[K, (V, u32)]`, `Option[(A, B)]` — an enum
+   payload row may be a tuple).
+2. **Elements ride the enum-payload laws**: any type legal in an
+   enum payload is legal in a tuple; `weak[T]` and `fn` types
+   refuse (the same refusal, the same text shape). A tuple is
+   zero-safe exactly when every element is (§1.3's law applied
+   elementwise — a struct field of tuple type may be omitted only
+   then).
+3. **`==` is the slotwise default, forever**: elementwise in
+   order, recursively (§15's derivation law applied to elements);
+   a never-comparable element (slice, `fn`, `Result`, `ptr`,
+   `weak`) disables `==` for the whole tuple and **no impl can
+   rescue it** — operator-trait impls target user structs and
+   enums only (§15), so a tuple's comparability is fixed by its
+   elements for good. Float elements carry the IEEE exception.
+   `!=` is `!(==)`.
+4. **`hash` folds the same values `==` compares** — 64-bit FNV-1a
+   over the elements in order, recursively (§15's byte law
+   elementwise; a struct-reference element folds the referenced
+   object's subhash, an enum element folds tag then payload).
+   Hashable exactly when comparable.
+5. **`{}` prints `(e0, e1, …)`** — a builtin rendering, elements
+   through their own printable form (`1, abc` for `(i32, string)` —
+   text kinds print bare, Show impls route through their `to_str`);
+   not overridable (no impl can target a tuple), printable exactly
+   when every element is. **`Ord` never exists** on a tuple (§15's
+   no-auto-derive law, permanent for the same no-impl reason).
+6. **A tuple borrows its managed elements** — the enum-value law
+   (0.1.0): assigning or passing a tuple copies the slot row
+   without per-element retains, exactly as an enum value copies
+   its payload row; reading an element by projection `t.0` is an
+   ordinary expression read (a reference element yields its +1).
+   The walker-engine work (`W.0.2.3d`) owns the revisit for all
+   inline aggregates alike.
+
+**Projection** `t.0` is a compile-time position (the token after
+the dot is an integer literal): the receiver must be a tuple and
+the index smaller than its arity, else a compile error naming the
+receiver's type and arity. The element type is the indexed
+element's.
+
+**Patterns**: tuple patterns match elementwise (§7); a
+destructuring `let (a, b) = t;` requires an irrefutable pattern.
+Binders are fresh immutable (or `mut`-marked, let position only)
+bindings of the element types.
+
+**Comptime refusal**: a tuple literal in a `const`/`static`
+initializer is a compile error by name — `a tuple literal is not a
+comptime value` (the fold pass substitutes `Const` nodes only;
+folding may arrive later as an additive change, never silently).
+
+The never-list extends: a tuple **containing** a never-listed
+element inherits the element's refusal — a tuple with a slice
+element never compares, never hashes, never prints.

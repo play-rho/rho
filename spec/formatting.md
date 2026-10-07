@@ -145,6 +145,15 @@ literal is not a block:
 return P { x: a, y: a + 1 };
 ```
 
+**5.1b Tuples (W.0.2.3b).** A tuple literal prints on one line,
+elements separated by `, `, no trailing comma — except the 1-tuple,
+which **keeps** its trailing comma (it is the 1-tuple's only
+distinguishing syntax; dropping it changes the program back to a
+parenthesized expression): `(a, b + 1)` and `(a,)`. The same law
+holds in patterns (`(k, _)`, `(a,)`) and — for the type printers —
+in types (`(i32, i64)`, `(i32,)`): one form everywhere, both
+printers byte-identical (the gate's parity legs hold it).
+
 **5.2 A match's arms.** One arm per line (a consequence of §3),
 and a trailing comma after the last arm whether or not the source
 wrote one — that comma is in force today.

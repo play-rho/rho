@@ -425,7 +425,8 @@ shipped (0.2.1 the production floor, 0.2.2 the index unification
 plus the standard-library and kernel waves); 0.2.3 carries the fixed
 ABI, threads with capability gating, the traits/resources family
 (`Drop`, `Default`, `derive Eq, Hash`, marker traits, `Clone`),
-method-level type parameters, `become` with an `Iterator` protocol,
+method-level type parameters, **tuples (`type-system.md` §22,
+W.0.2.3b)**, `become` with an `Iterator` protocol,
 and the SIMD intrinsic set. **ONE exception is carved out and it is
 scheduled, not immediate**: the index **tightening** — an index
 position must be `usize` exactly, slice bounds included. It is the
@@ -482,6 +483,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | T14 mut view (stores, receivers, markers) | lang/mut, diag |
 | T16/§16 Show printable law | lang/print |
 | T20/§20 `usize` index currency; every width rides; i64 checks in its own lane | lang/index_lanes, lang/slice_lanes, diag |
+| T22/§22 tuples: identity, projection, patterns/destructuring, defaults, comptime refusal | lang/tuple, diag |
 | T17 block/unit values, arm typing, divergence, definite-exit | lang/expr, lang/panic |
 | §1 memory: rc/weak/zeroed/counting/reclaim | corpus + lang/rc |
 | §2/§3 panic catalog + exit codes | corpus + lang/panic |

@@ -321,3 +321,30 @@ five sections with no address of their own.
   canaries in the same commit. Spec: type-system §21 + §12's
   parenthetical resolved; syntax.md's method paragraph.
 
+
+## 0.2.3 additive wave (W.0.2.3b — tuples, 2026-10-07 night)
+
+- **Tuples `(A, B)`** — the 0.4.0 register's item 1 pulled forward
+  (pure A2: no existing program changes meaning, no pin reopens
+  beyond the emission canaries). New surface: the tuple TYPE
+  (`(A, B)`, `(T,)`; `()` and `(T)` refuse — the unit stays
+  unnameable), the tuple LITERAL (same comma law), POSITIONAL
+  PROJECTION `t.0` (an integer after the dot — a new postfix
+  grammar form; identifier names are unaffected), TUPLE PATTERNS
+  in match arms and variant payloads, and the destructuring `let
+  (a, b) = t;` with per-binder `mut`. The operator defaults ride
+  §15/§16 elementwise — slotwise `==`, the congruent FNV-1a
+  `hash`, the builtin `{}` rendering `(e0, e1, …)`, and **no Ord,
+  forever** (no impl can target a tuple). A tuple borrows its
+  managed elements (the enum-value law; the walker-engine work
+  owns the revisit). comptime refuses tuple literals by name.
+  Where the code lives: boot's row engine (emit_enum.c's
+  payload-lane layer) carries tuples as the tag-less row; the
+  checker's admission law extends ty_comparable/ck_hashable/the
+  print lane; the SELF side lands in check/tuple.rho + parse/
+  tuple.rho (the file-size law — check/lib.rho and ir/lower.rho
+  stay unwed). Coverage: tests/lang/tuple_test + tests/diag/
+  tuple_{unit_paren,noproj,mixed_lane,nevereq,comptime,letpat}*
+  rows; both compilers green under both runners; BOTH canaries
+  re-pinned in the landing commit (emission changes). Spec:
+  type-system §22, syntax §3/§5/§6.2/§7, formatting §5.1b.
