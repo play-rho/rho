@@ -143,6 +143,24 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
 // the slice-slot law; the use site reported boot's Vec behavior)
 // ---- the Drop hook (§24) ----------------------------------------------------------------
 //
+// the Drop impl for a target name (any module — the home-module
+// law makes the pair unique); None when the type carries no hook
+pub fn drop_impl_for(ck: Ck, target: string) -> Option[ImplSym] {
+  let mut mi = 0;
+  while mi < ck.g.modules.len() {
+    let imps = impls_of_module(ck, ck.g.modules.get(mi).get());
+    let mut ii = 0;
+    while ii < imps.len() {
+      let im = imps.get(ii).get();
+      if im.trait_name == "Drop" && im.target == target {
+        return Option.Some(im);
+      }
+      ii = ii + 1;
+    }
+    mi = mi + 1;
+  }
+  return Option.None;
+}
 // does a Drop impl exist for this target name (any module — the
 // home-module law makes the pair unique)? The explicit-call
 // refusal keys on it: on a type with a Drop impl the NAME `drop`

@@ -1,0 +1,64 @@
+// spec: type-system §24-6 (d2) — GENERIC Drop targets: the impl's
+// method instantiates per struct instance (the walker's demand is
+// the instance, not a call), each instance's walker hooks its own
+// clone, bounds ride the impl, and instances of one impl drop
+// independently.
+// exit: 0
+// out: a=1 b=hey
+// out: wrap(token) dead
+// out: box dead
+// out: box dead
+// out: --
+// out: made 5
+// out: inner box dead
+// out: box dead
+// out: --
+// out: boxes 3 dead
+struct Box[T] { v: T }
+impl[T] Drop for Box[T] {
+  fn drop(mut self) {
+    printf("box dead\n");
+  }
+}
+struct Wrap[T] { inner: T }
+impl[T: Show] Drop for Wrap[T] {
+  fn drop(mut self) {
+    printf("wrap({}) dead\n", self.inner);
+  }
+}
+struct Outer[T] { kid: Box[T] }
+impl[T] Drop for Outer[T] {
+  fn drop(mut self) {
+    printf("inner box dead\n");
+  }
+}
+fn two() -> i32 {
+  let a = Box[i32] { v: 1 };
+  let b = Box[string] { v: "hey" };
+  let w = Wrap[string] { inner: "token" };
+  printf("a={} b={}\n", a.v, b.v);
+  return 0;
+}
+fn nested() -> i32 {
+  let o = Outer[i32] { kid: Box[i32] { v: 5 } };
+  printf("made {}\n", o.kid.v);
+  return 0;
+}
+struct Count[T] { items: T, n: i32 }
+impl[T] Drop for Count[T] {
+  fn drop(mut self) {
+    printf("boxes {} dead\n", self.n);
+  }
+}
+fn counted() -> i32 {
+  let c = Count[i32] { items: 0, n: 3 };
+  return 0;
+}
+fn main() -> i32 {
+  two();
+  printf("--\n");
+  nested();
+  printf("--\n");
+  counted();
+  return 0;
+}

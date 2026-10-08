@@ -1,8 +1,0 @@
-// spec: type-system §24-6 — generic Drop targets ride the d2 cut
-// expect: follow-up cut
-struct G[T] { v: T }
-impl[T] Drop for G[T] {
-  fn drop(mut self) {
-  }
-}
-fn main() -> i32 { return 0; }

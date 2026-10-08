@@ -360,10 +360,12 @@ Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
             L->walker = 1;   // needs a walker (id assigned later)
     }
     // §24: a Drop impl seats the walker even when no field needs
-    // one (the hook is the only work) — concrete targets in this
-    // cut, so the decl lookup suffices for every instance
-    if (g_ck && !decl->u.struct_.gparams)
-        L->drop_fn = ck_drop_method_of(g_ck, decl, home);
+    // one (the hook is the only work); a generic impl rides the
+    // instance (d2 — the check side pre-recorded the clone when
+    // the instance was recorded; the bare template decl keeps no
+    // hook of its own)
+    if (g_ck && (!decl->u.struct_.gparams || inst))
+        L->drop_fn = ck_drop_method_of(g_ck, decl, home, inst);
     if (L->drop_fn) L->walker = 1;
     L->size = (off + 7) & ~(u32)7;
     map_put(em->layouts, lkey, L);

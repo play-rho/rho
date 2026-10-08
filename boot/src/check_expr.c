@@ -131,6 +131,11 @@ void ck_record_struct_inst(Ck *c, Node *decl, Ty *inst) {
         APUSH(ia.args, a);
     }
     APUSH(il->items, ia);
+    // d2: the instance's generic Drop method instantiates NOW (the
+    // walker's demand is the instance, not a call — nothing else
+    // would trigger the clone, and the emitter reserves instances
+    // before bodies emit)
+    ck_drop_inst_for(c, decl, inst);
 }
 
 Map *ck_slice_elems(Ck *c) {

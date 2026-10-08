@@ -299,11 +299,6 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
                      sym_str(target), tts->home->path);
             c->ok = false;
         }
-        if (ALEN(im->u.impl_.targs)) {
-            diag_err(im->span, "a generic Drop target rides the follow-up "
-                     "cut (W.0.2.3d2); this cut targets concrete structs");
-            c->ok = false;
-        }
         // the sealed shape: every provided `drop` must carry the
         // death shape (coverage below forces one to exist)
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
@@ -382,12 +377,17 @@ Node *ck_impl_of_method(Node *method) {
 
 // ---- the Drop hook (§24) ----------------------------------------------------------------
 
-// the drop method of a CONCRETE struct decl, matched by target
-// name + home module (the home-module law makes the pair unique);
-// NULL when the struct carries no Drop impl. The home-module law
-// is enforced at the impl declaration, so a foreign impl never
-// reaches a walker.
-Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home) {
+// the drop method of a struct decl, matched by target name +
+// home module (the home-module law makes the pair unique); NULL
+// when the struct carries no Drop impl. A GENERIC impl (d2)
+// instantiates for the instance — ck_instantiate is idempotent,
+// and the check side pre-records the instantiation when the
+// struct instance is recorded (ck_record_struct_inst), so the
+// emit-time lookup here only HITS the existing clone. A generic
+// impl without an instance (the bare template decl) returns
+// NULL: the raw body never emits.
+Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home,
+                        Ty *inst) {
     Node *drop_trait = prelude_trait(c, "Drop");
     if (!drop_trait) return NULL;
     for (usize i = 0; i < ALEN(all_impls); i++) {
@@ -396,11 +396,42 @@ Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home) {
         if (!sym_eq(all_impls[i]->target_name,
                     struct_decl->u.struct_.name)) continue;
         Node *im = all_impls[i]->impl;
-        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
-            if (sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop")))
-                return im->u.impl_.methods[k];
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            if (!sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop")))
+                continue;
+            Node *m = im->u.impl_.methods[k];
+            if (!ALEN(im->u.impl_.targs)) return m;
+            if (!inst || ALEN(inst->u.app.args)
+                          != ALEN(im->u.impl_.targs))
+                return NULL;
+            return ck_instantiate(c, m, all_impls[i]->home,
+                                  inst->u.app.args);
+        }
     }
     return NULL;
+}
+
+// d2: a newly recorded struct instance pre-instantiates its
+// generic Drop method (the walker's demand is the INSTANCE, not
+// a call — nothing else would trigger the clone)
+void ck_drop_inst_for(Ck *c, Node *decl, Ty *inst) {
+    Node *drop_trait = prelude_trait(c, "Drop");
+    if (!drop_trait || !inst) return;
+    for (usize i = 0; i < ALEN(all_impls); i++) {
+        if (all_impls[i]->trait_decl != drop_trait) continue;
+        if (!sym_eq(all_impls[i]->target_name,
+                    decl->u.struct_.name)) continue;
+        if (!ALEN(all_impls[i]->impl->u.impl_.targs)) continue;
+        if (ALEN(inst->u.app.args)
+            != ALEN(all_impls[i]->impl->u.impl_.targs)) continue;
+        Node *im = all_impls[i]->impl;
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
+            if (sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop"))) {
+                ck_instantiate(c, im->u.impl_.methods[k],
+                               all_impls[i]->home, inst->u.app.args);
+                return;
+            }
+    }
 }
 
 // a resolved method is death-check-only (§24-8) when it is named

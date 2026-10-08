@@ -2602,7 +2602,7 @@ first). The additive law (plan §0) governs everything.
       law, and dump rows; `portmap` registration; BOTH canaries
       re-pin in the landing commit (emission changes).
 
-- [ ] **W.0.2.3d** traits/resources I: `Drop` (plan §5.1 — the RAII
+- [x] **W.0.2.3d** traits/resources I: `Drop` (plan §5.1 — the RAII
       gap). [docs-first settled 2026-10-08; type-system §24 is the
       law: ten laws — the hook seats in the WALKER before the field
       releases (hook-not-replacement, the deliberate opposite of
@@ -2674,6 +2674,33 @@ first). The additive law (plan §0) governs everything.
       bootstrap hole: a weak[W] field of W needs a W to exist
       first), recorded here so the d2 review remembers why.
       Slice/Vec CELL deaths pin nowhere (defect 107, open).]
+      [d2 landed 2026-10-08 session 20: GENERIC targets. Boot:
+      the refusal removed; ck_drop_method_of takes the INSTANCE
+      (a generic impl instantiates through the idempotent
+      ck_instantiate; the bare template decl keeps no hook); the
+      check side pre-records the instantiation when a struct
+      instance is recorded (ck_drop_inst_for at ck_record_
+      struct_inst — the walker's demand is the instance, not a
+      call, so nothing else would trigger the clone, and the
+      emitter reserves instances before bodies emit); the
+      frame-slot exclusion passes the literal's own instance.
+      Self: mint_generic_drop (the mint_generic_show precedent)
+      fires at the generic struct literal's typing when every
+      targ is concrete; find_drop_clone resolves the minted
+      clone in the ginsts registry (name+owner+home+targs — no
+      node identity: Node carries slices and never == compares);
+      layout_of_inst sets drop_m + the walker flag on the
+      instance layout (the suffixed decl clone hides the name,
+      so the lookup is explicit). Pins: tests/lang/
+      drop_generic_test (two instances of one impl, the bounded
+      impl[T: Show], the nested generic owner with the
+      field-release order, the multi-field count) — green under
+      BOTH runners byte-identically and under wasmtime; the d2
+      diag row (generic-target refusal) REMOVED with the refusal.
+      Both canaries unmoved (no existing fixture rides a generic
+      Drop impl). Defect 107 closed before d2 landed — the
+      container-death rows re-joined drop_test in the same
+      session, so the wave closes complete.]
       The walker-engine sketch under wip/ remains the design
       input for the RELEASE-walker side (iterative, per-variant
       enum walkers — §24 law 10 parks it with the ABI wave).
@@ -2757,6 +2784,14 @@ first). The additive law (plan §0) governs everything.
   canaries re-pinned (weak_get is a kernel byte change; the
   seed's stdout identical pre/post). Full gate GREEN (see the
   landing commit).
+- **W.0.2.3d2 landed** (same session): generic Drop targets —
+  boot pre-instantiates the drop clone when the struct instance
+  is recorded (the walker's demand is the instance, not a
+  call); self mints at the struct literal's typing (the
+  mint_generic_show precedent) and lay's layout_of_inst resolves
+  the clone by name+owner+home+targs. Pin: drop_generic_test,
+  both runners + wasmtime. Both canaries unmoved. **W.0.2.3d is
+  now CLOSED complete** (d1 concrete + d2 generic).
 - **DEFECT 107 CLOSED (post-d1)**: the "leak" was BOOT'S
   INTERPRETER — non-param locals read stale lpool bytes at
   frame entry (wasm zeroed-locals law missed on both call

@@ -20,6 +20,7 @@ use check.lookup_type_closure;
 use check.TypeSym;
 use check.ty_gsub;
 use check.drop_method_of;
+use check.find_drop_clone;
 use check.render;
 use parse;
 use parse.Node;
@@ -664,6 +665,16 @@ pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: [
       l
     },
   };
+  // §24 d2: the instance's generic Drop hook — the check side
+  // minted the method clone when the instance was typed; the
+  // suffixed decl clone hides the name, so the lookup is explicit
+  match check.find_drop_clone(ck, decl.name, args) {
+    Option.Some(dm) => {
+      out.drop_m = Option.Some(dm);
+      out.walker = 1;
+    },
+    Option.None => {},
+  }
   if out.walker > 0 {
     // the lazy id: assign now, in creation order (the pre-pass's
     // renumbering already ran)

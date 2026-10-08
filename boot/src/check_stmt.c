@@ -2370,8 +2370,10 @@ static bool fs_scalar_struct_lit(Node *init) {
     Node *decl = ls ? ls->item : NULL;
     if (!decl || decl->kind != ND_STRUCT) return false;
     // §24: a Drop impl's death check is observable — the block must
-    // live and die for real, never in frame slots
-    if (g_ck && ck_drop_method_of(g_ck, decl, ls->home)) return false;
+    // live and die for real, never in frame slots (ls->ty carries
+    // the literal's own instance for generic targets — d2)
+    if (g_ck && ck_drop_method_of(g_ck, decl, ls->home, ls->ty))
+        return false;
     usize n = ALEN(decl->u.struct_.fields);
     if (n == 0 || n > 8) return false;
     for (usize i = 0; i < n; i++)

@@ -473,3 +473,24 @@ five sections with no address of their own.
   pins white-box (kerneltest weak_sentinel). Slice/Vec CELL
   deaths pin nowhere — defect 107 (open). Spec: type-system §24,
   spec.md §1.1.
+
+## 0.2.3 additive wave (W.0.2.3d2 — generic `Drop` targets, 2026-10-08)
+
+- **Generic Drop impls** (`impl[T] Drop for Box[T]`, bounds ride
+  the impl): the walker's demand is the INSTANCE, not a call —
+  boot pre-instantiates the drop-method clone when the struct
+  instance is recorded (ck_drop_inst_for at the record site; the
+  emitter reserves instances before bodies emit, so the emit-time
+  lookup only hits existing clones through the idempotent
+  ck_instantiate); self mints at the generic struct literal's
+  typing (mint_generic_drop, the mint_generic_show precedent) and
+  lay's layout_of_inst resolves the clone in the ginsts registry
+  by name+owner+home+targs (node identity is unavailable — Node
+  carries slices). Pin: tests/lang/drop_generic_test (two
+  instances of one impl, the bounded impl[T: Show] printing its
+  field, the nested generic owner with the hook-before-field
+  order, the multi-field counter) — green under both runners
+  byte-identically and under wasmtime; the generic-target diag
+  refusal removed with the refusal. Both canaries unmoved. With
+  d1 + d2 + the defect-107 fix (cell deaths observable again),
+  W.0.2.3d closes complete.

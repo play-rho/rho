@@ -237,7 +237,8 @@ Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs);
 Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at);
 Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs);
 usize ck_inst_list(Node ***clones, Module ***ctxs, Module ***homes);
-Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home);
+Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home, Ty *inst);
+void ck_drop_inst_for(Ck *c, Node *decl, Ty *inst);
 bool ck_is_drop_method(Ck *c, Node *method);
 void ck_check_drop_body(Ck *c, Node *method);
 

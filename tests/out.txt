@@ -57,7 +57,6 @@ ok   file:tests/diag/drop_escape_arg_test.rho
 ok   file:tests/diag/drop_escape_let_test.rho
 ok   file:tests/diag/drop_explicit_call_test.rho
 ok   file:tests/diag/drop_foreign_home_test.rho
-ok   file:tests/diag/drop_generic_target_test.rho
 ok   file:tests/diag/drop_missing_member_test.rho
 ok   file:tests/diag/drop_sealed_shape_test.rho
 ok   file:tests/diag/enum_recursion_test.rho
@@ -136,6 +135,7 @@ ok   file:tests/lang/const_int_ty_test.rho
 ok   file:tests/lang/const_string_test.rho
 ok   file:tests/lang/const_test.rho
 ok   file:tests/lang/defer_test.rho
+ok   file:tests/lang/drop_generic_test.rho
 ok   file:tests/lang/drop_panic_test.rho
 ok   file:tests/lang/drop_test.rho
 ok   file:tests/lang/enum_elements_test.rho

@@ -1045,6 +1045,24 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           }
           fi = fi + 1;
         }
+        // d2: a concrete instance mints its generic Drop clone
+        let mut allc = true;
+        let mut ti2 = 0;
+        while ti2 < targs.len() {
+          match targs.get(ti2).get() {
+            Ty.Err => {
+              allc = false;
+            },
+            Ty.Var(_) => {
+              allc = false;
+            },
+            _ => {},
+          }
+          ti2 = ti2 + 1;
+        }
+        if allc && ts.decl.gparams.len() > 0 {
+          mint_generic_drop(mut ck, Ty.App(tname, targs.items()));
+        }
         // every unmentioned field must be zero-safe
         let mut di = 0;
         while di < ts.decl.fields.len() {
@@ -1213,6 +1231,64 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
 // impl[T: Show] Show for Vec[T]), mint the owner-method clone
 // (Vec[i32]'s to_str$i32) into the ginsts registry — first use
 // dedupes; the lowering's Show dispatch looks the clone up
+// d2: a GENERIC Drop impl mints its method clone when an INSTANCE
+// comes into existence (the walker's demand is the instance, not a
+// call — nothing else would trigger the clone; the driver lowers
+// ginsts entries, and lay's layout_of_inst finds the clone below)
+fn mint_generic_drop(mut ck: Ck, at: Ty) {
+  match at {
+    Ty.App(tname, aargs) => {
+      match impls.drop_impl_for(ck, tname) {
+        Option.Some(im) => {
+          if im.generic && im.targ_names.len() == len(aargs) as i32 {
+            let mut fd = im.methods.get(0).get();
+            let mut j = 0;
+            while j < im.methods.len() {
+              if im.methods.get(j).get().name == "drop" {
+                fd = im.methods.get(j).get();
+              }
+              j = j + 1;
+            }
+            let _cl = instantiate_method(mut ck, fd, im.home, im.targ_names, aargs);
+          }
+        },
+        Option.None => {},
+      }
+    },
+    _ => {},
+  }
+}
+// the minted drop-method clone for an instance (the ginsts lookup
+// by template + targs; None when the type carries no generic hook)
+pub fn find_drop_clone(ck: Ck, tname: string, targs: []Ty) -> Option[Node] {
+  match impls.drop_impl_for(ck, tname) {
+    Option.Some(im) => {
+      if !im.generic || im.targ_names.len() != len(targs) as i32 {
+        return Option.None;
+      }
+      let mut fd = im.methods.get(0).get();
+      let mut j = 0;
+      while j < im.methods.len() {
+        if im.methods.get(j).get().name == "drop" {
+          fd = im.methods.get(j).get();
+        }
+        j = j + 1;
+      }
+      let mut i = 0;
+      while i < ck.ginsts.len() {
+        let gi = ck.ginsts.get(i).get();
+        if gi.f.name == fd.name && gi.f.owner == fd.owner && gi.home.path == im.home.path && targs_same(gi.targs, targs) {
+          return Option.Some(gi.clone);
+        }
+        i = i + 1;
+      }
+      return Option.None;
+    },
+    Option.None => {
+      return Option.None;
+    },
+  }
+}
 fn mint_generic_show(mut ck: Ck, at: Ty) {
   match at {
     Ty.App(_, aargs) => {
@@ -1757,10 +1833,6 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         }
       },
       Option.None => {},
-    }
-    if d.targs.len() > 0 {
-      bail(mut ck, "a generic Drop target rides the follow-up cut (W.0.2.3d2); this cut targets concrete structs");
-      return;
     }
     let mut dj = 0;
     while dj < d.methods.len() {
