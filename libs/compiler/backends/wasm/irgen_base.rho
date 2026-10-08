@@ -113,6 +113,10 @@ pub fn lane_of(t: IrTy) -> ValT {
     IrTy.F64 => {
       return ValT.F64;
     },
+    IrTy.V128 => {
+      // W.0.2.3j: the SIMD register lane
+      return ValT.V128;
+    },
     _ => {
       return ValT.I32;
     },
@@ -513,6 +517,11 @@ pub fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
     return;
   }
   match sl {
+    // W.0.2.3j: the register lane converts to nothing (the
+    // placement laws refuse the mixed shapes it could meet)
+    ValT.V128 => {
+      return;
+    },
     ValT.I32 => {
       match tl {
         ValT.I64 => {
@@ -620,8 +629,8 @@ pub fn callee_results(g: Gen, idx: i32) -> i32 {
   return g.m.types.get(g.m.funcs.get(fi).get().tyidx).get().results.len();
 }
 // the row-lane type the lowering records on SlotGet/SlotSet/ctor
-// rows: k is 0 i32, 1 i64, 2 f32, 3 f64 (the unify order's rank
-// pairs, expressed as a small int)
+// rows: k is 0 i32, 1 i64, 2 f32, 3 f64, 4 v128 (the unify
+// order's rank pairs, expressed as a small int)
 pub fn ty_of_k(k: u32) -> IrTy {
   if k == 1 {
     return IrTy.I64;
@@ -631,6 +640,10 @@ pub fn ty_of_k(k: u32) -> IrTy {
   }
   if k == 3 {
     return IrTy.F64;
+  }
+  if k == 4 {
+    // W.0.2.3j: the SIMD register lane
+    return IrTy.V128;
   }
   return IrTy.I32;
 }
@@ -645,6 +658,10 @@ pub fn vt_of_k(k: u32) -> ValT {
   if k == 3 {
     return ValT.F64;
   }
+  if k == 4 {
+    // W.0.2.3j: the SIMD register lane
+    return ValT.V128;
+  }
   return ValT.I32;
 }
 // bit-exact lane conversion, boot's exact pairing (emit_lane_conv):
@@ -653,6 +670,12 @@ pub fn vt_of_k(k: u32) -> ValT {
 // boot does (mixed float-width slots answer identity)
 pub fn emit_lane_conv_w(mut g: Gen, from: ValT, to: ValT) {
   if from == to {
+    return;
+  }
+  if from == ValT.V128 || to == ValT.V128 {
+    // W.0.2.3j: the register lane converts to nothing (boot's
+    // emit_lane_conv mirror — the placement laws refuse the mixed
+    // shapes it could meet)
     return;
   }
   if from == ValT.I32 && to == ValT.I64 {
@@ -1224,6 +1247,55 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
     },
     IrOp.Call(name, args) => {
       gen_call(mut g, name, args, ins.dst);
+    },
+    IrOp.Simd(sub, lane, ops) => {
+      // W.0.2.3j: the operands load first, their types derived
+      // from the subopcode (splat takes the lane type; replace
+      // takes v128 then the lane type; the rest take v128s)
+      let lt = if sub == 0x11 {
+        IrTy.I32
+      } else if sub == 0x12 {
+        IrTy.I64
+      } else if sub == 0x13 {
+        IrTy.F32
+      } else if sub == 0x14 {
+        IrTy.F64
+      } else {
+        IrTy.V128
+      };
+      let mut oi = 0;
+      while oi < ops.len() {
+        let mut lty = lt;
+        if (sub == 0x1C || sub == 0x1E || sub == 0x20 || sub == 0x22) && oi == 1 {
+          lty = if sub == 0x1C {
+            IrTy.I32
+          } else if sub == 0x1E {
+            IrTy.I64
+          } else if sub == 0x20 {
+            IrTy.F32
+          } else {
+            IrTy.F64
+          };
+        }
+        load_val(mut g, ops.get(oi).get(), lty);
+        oi = oi + 1;
+      }
+      let mut wi = instr(WOp.Simd, sub);
+      wi.t1 = lane;
+      g.code.push(wi);
+      let dli = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.LocalSet, dli as u64));
+    },
+    IrOp.SimdV128Load(addr) => {
+      load_val(mut g, addr, IrTy.I32);
+      g.code.push(instr(WOp.SimdV128Load, 0));
+      let dli = g.locs.get(ins.dst as i32).get();
+      g.code.push(instr(WOp.LocalSet, dli as u64));
+    },
+    IrOp.SimdV128Store(addr, v) => {
+      load_val(mut g, addr, IrTy.I32);
+      load_val(mut g, v, IrTy.V128);
+      g.code.push(instr(WOp.SimdV128Store, 0));
     },
     IrOp.Drop(v) => {
       load_val(mut g, v, IrTy.I32);

@@ -1,0 +1,8 @@
+// spec: type-system §19.1 (W.0.2.3j) — v128 is a register value:
+// bindings, parameters, results only in this cut; a slice element
+// refuses (the layout wave)
+// expect: v128 is a register value
+fn s(v: []v128) -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

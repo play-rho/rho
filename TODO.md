@@ -3039,7 +3039,60 @@ first). The additive law (plan §0) governs everything.
       rows (cross-fn, not-tail, not-call), both runners
       byte-identical. **W.0.2.3i is COMPLETE** (the generic-trait
       prerequisite, i1, landed session 21).]
-- [ ] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set).
+- [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set).
+      [docs-first settled: type-system §19.1 — v128 is a builtin
+      REGISTER VALUE (the lane arrangement is the operator's,
+      never the type's), born only from the intrinsics.v128
+      table inside unsafe, zero-safe, bitwise-copying, never
+      printable/hashable/Eq, refused by the FFI whitelist; in
+      this cut it lives only in bindings, params, results —
+      struct fields, array rows, tuple lanes, slice elements
+      refuse with a named diagnostic (16-byte alignment rides the
+      layout wave). The table: splat/extract/replace over four
+      lane widths (i32x4, i64x2, f32x4, f64x2 — the narrow
+      i8x16/i16x8 lanes ride the follow-up wave), lane-wise
+      add/sub/mul (integer wraps, float IEEE), shape-free
+      bitand/bitor/bitxor, load/store of 16 bytes through a raw
+      ptr (the §1.2 panic law); the lane index is a comptime
+      literal; the set is closed (no comparisons, no any_true,
+      no shuffle, no conversions — lanes come out as scalars and
+      compare there).
+      LANDED 2026-10-09 session 23 on both compilers: boot — the
+      T_V128TY keyword, TY_V128, the INTR_V128_* id block
+      (append-only, ids 16..44), the §19.1 typing walks (splat
+      wants its lane type, extract/replace want v128 + a literal
+      lane in range, arith/bitwise want (v128,v128), load wants a
+      ptr, store (ptr,v128)->unit), the placement refusals
+      (annotation walk: slice/array/tuple/struct-field; the FFI
+      whitelist rows), never-comparable/never-printable, the
+      OP_SIMD emission family (0xFD + LEB subopcode, the lane
+      immediate rides t1, 0xFFFFFFFF = none) and the interpreter
+      mirror (a v128 rides the u64 stack as an index into Exe's
+      pair pool — every arity walk stays width-1); self — the
+      Ty.V128/TokKind.V128Ty rows, the same typing/placement
+      walks, IrTy.V128 + IrOp.Simd(sub, lane, ops)/
+      SimdV128Load/SimdV128Store, the v128_subop table (boot's
+      calibrated numbers), the WOp family with the 0xFD
+      encode/decode paths, run.rho's step_simd mirror.
+      DEFECT FOUND + FIXED AT LANDING (the session's own catch):
+      self's lane_k domain (the row-lane int 0 i32/1 i64/2 f32/
+      3 f64) had no v128 arm — every v128 register's reg_lanes
+      recorded 0, so the emitted wasm seated v128 locals as i32
+      and the module FAILED wasm-validate (~60 type mismatches);
+      the lenient self interpreter (u64 stack) ran it happily,
+      and gate leg 2c only validated eqengine — the bug class
+      "self emission invalid, interpreter green" had no leg. Fix:
+      lane_k 4 = v128 threaded through vt_of_k/ty_of_k/ty_of_lane
+      + emit_lane_conv_w's V128 no-op (boot's emit_lane_conv
+      mirror); gate leg 2c now parameterizes its driver (--set
+      path) and validates the self-built v128 module too.
+      Pins: v128_test (all four widths through splat/extract/
+      replace/add/sub/mul/bitand/bitor/bitxor, fn params +
+      results, load/store round-trip through a raw block; green
+      under boot + self runners BYTE-IDENTICALLY, and under
+      wasmtime on BOTH builds) + 9 diag rows (gated, lane range,
+      never-compare, placement x4, ffi, never-print), the
+      differential floor grows the v128 row, suites 298/298.]
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.
 - [ ] **W.register (0.4.0)** the breaking register, now ordered and
@@ -3071,6 +3124,26 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing)
+
+- The SIMD minimal set per type-system §19.1: v128 the register
+  value (bindings/params/results only; the placement refusals),
+  the splat/extract/replace/add/sub/mul/bitand/bitor/bitxor/
+  load/store table over four lane widths, both compilers, both
+  interpreters, 1 lang test + 9 diag rows, suites 298/298.
+- The defect the landing itself caught: self's lane_k row-lane
+  domain had no v128 arm — every v128 wasm local was seated i32
+  and the self-built module FAILED wasm-validate while the
+  lenient self interpreter ran it green. Fixed in the same
+  landing (lane_k 4 = v128 through vt_of_k/ty_of_k/ty_of_lane,
+  emit_lane_conv_w's V128 no-op) and the gate grew the teeth:
+  leg 2c's driver is now --set-parameterized and validates the
+  self-built v128 module; the differential floor grows the v128
+  row.
+- The v128 lane follow-up (i8x16/i16x8, the closed-set rest:
+  comparisons/any_true/shuffle/conversions) rides this table's
+  template as a later 0.2.x cut.
 
 ### 2026-10-08 (session 22 — W.0.2.3i COMPLETE: i2 for-in over an Iterator + i3 become land on both compilers)
 

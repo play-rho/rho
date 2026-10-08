@@ -305,7 +305,258 @@ struct Exe {
   trace: bool,
   tcount: i32,
   files: Vec[FileEnt],
+  // W.0.2.3j: the v128 pool — a v128 rides the u64 stack as an
+  // index into this pair list (16 bytes per entry)
+  vpool: Vec[u64],
 }
+// ---- W.0.2.3j: the SIMD family (boot's step_simd mirror) -----------------
+//
+// A v128 value is an index into Exe's pool (two u64s, LE lanes).
+
+fn push_v128(mut x: Exe, lo: u64, hi: u64) {
+  x.vpool.push(lo);
+  x.vpool.push(hi);
+  push(mut x, (x.vpool.len() / 2 - 1) as u64);
+}
+
+fn v_lo(x: Exe, i: u64) -> u64 {
+  return x.vpool.get((i * 2) as i32).get();
+}
+
+fn v_hi(x: Exe, i: u64) -> u64 {
+  return x.vpool.get((i * 2 + 1) as i32).get();
+}
+
+fn lane32(lo: u64, hi: u64, l: i32) -> u32 {
+  if l < 2 {
+    return ((lo >> (l as u64 * 32)) & 0xFFFFFFFF) as u32;
+  }
+  return ((hi >> ((l as u64 - 2) * 32)) & 0xFFFFFFFF) as u32;
+}
+
+fn pack2(a: u32, b: u32) -> u64 {
+  return (a as u64) | ((b as u64) << 32);
+}
+
+fn f32_of_bits(b: u32) -> f32 {
+  // bit-exact through the u32 domain (f32 bits ride u64 lanes);
+  // the f64 domain holds every f32 exactly, the cast rounds back
+  return f64_of_f32_bits(b) as f32;
+}
+
+fn bits_of_f32(f: f32) -> u32 {
+  return wasm.f32_bits(f);
+}
+
+fn step_simd(mut x: Exe, sub: u64, lane: i32) -> i32 {
+  if sub == 0x11 {
+    // i32x4.splat
+    let a = pop(mut x) & 0xFFFFFFFF;
+    push_v128(mut x, pack2(a as u32, a as u32), pack2(a as u32, a as u32));
+    return 0;
+  }
+  if sub == 0x12 {
+    // i64x2.splat
+    let a = pop(mut x);
+    push_v128(mut x, a, a);
+    return 0;
+  }
+  if sub == 0x13 {
+    // f32x4.splat (bits)
+    let f = (pop(mut x) & 0xFFFFFFFF) as u32;
+    let p = pack2(f, f);
+    push_v128(mut x, p, p);
+    return 0;
+  }
+  if sub == 0x14 {
+    // f64x2.splat (bits)
+    let a = pop(mut x);
+    push_v128(mut x, a, a);
+    return 0;
+  }
+  if sub == 0x1B || sub == 0x1F {
+    // i32x4/f32x4 extract (bits)
+    let a = pop(mut x);
+    push(mut x, lane32(v_lo(x, a), v_hi(x, a), lane) as u64);
+    return 0;
+  }
+  if sub == 0x1D || sub == 0x21 {
+    // i64x2/f64x2 extract (bits)
+    let a = pop(mut x);
+    if lane == 0 {
+      push(mut x, v_lo(x, a));
+    } else {
+      push(mut x, v_hi(x, a));
+    }
+    return 0;
+  }
+  if sub == 0x1C || sub == 0x20 {
+    // i32x4/f32x4 replace (bits)
+    let v = (pop(mut x) & 0xFFFFFFFF) as u32;
+    let a = pop(mut x);
+    let lo = v_lo(x, a);
+    let hi = v_hi(x, a);
+    let mut l0 = lane32(lo, hi, 0);
+    let mut l1 = lane32(lo, hi, 1);
+    let mut l2 = lane32(lo, hi, 2);
+    let mut l3 = lane32(lo, hi, 3);
+    if lane == 0 {
+      l0 = v;
+    } else if lane == 1 {
+      l1 = v;
+    } else if lane == 2 {
+      l2 = v;
+    } else {
+      l3 = v;
+    }
+    push_v128(mut x, pack2(l0, l1), pack2(l2, l3));
+    return 0;
+  }
+  if sub == 0x1E || sub == 0x22 {
+    // i64x2/f64x2 replace (bits)
+    let v = pop(mut x);
+    let a = pop(mut x);
+    let lo = v_lo(x, a);
+    let hi = v_hi(x, a);
+    if lane == 0 {
+      push_v128(mut x, v, hi);
+    } else {
+      push_v128(mut x, lo, v);
+    }
+    return 0;
+  }
+  if sub == 0xAE || sub == 0xB1 || sub == 0xB5 || sub == 0xCE || sub == 0xD1 || sub == 0xD5 {
+    // integer add/sub/mul, lane-wise, wrapping at the lane width
+    let w64 = sub == 0xCE || sub == 0xD1 || sub == 0xD5;
+    let b = pop(mut x);
+    let a = pop(mut x);
+    let alo = v_lo(x, a);
+    let ahi = v_hi(x, a);
+    let blo = v_lo(x, b);
+    let bhi = v_hi(x, b);
+    if w64 {
+      let mut r0: u64 = 0;
+      let mut r1: u64 = 0;
+      if sub == 0xCE {
+        r0 = alo + blo;
+        r1 = ahi + bhi;
+      } else if sub == 0xD1 {
+        r0 = alo - blo;
+        r1 = ahi - bhi;
+      } else {
+        r0 = alo * blo;
+        r1 = ahi * bhi;
+      }
+      push_v128(mut x, r0, r1);
+      return 0;
+    }
+    let mut p0 = lane32(alo, ahi, 0);
+    let mut p1 = lane32(alo, ahi, 1);
+    let mut p2 = lane32(alo, ahi, 2);
+    let mut p3 = lane32(alo, ahi, 3);
+    let q0 = lane32(blo, bhi, 0);
+    let q1 = lane32(blo, bhi, 1);
+    let q2 = lane32(blo, bhi, 2);
+    let q3 = lane32(blo, bhi, 3);
+    let mut r0: u32 = 0;
+    let mut r1: u32 = 0;
+    let mut r2: u32 = 0;
+    let mut r3: u32 = 0;
+    if sub == 0xAE {
+      r0 = p0 + q0;
+      r1 = p1 + q1;
+      r2 = p2 + q2;
+      r3 = p3 + q3;
+    } else if sub == 0xB1 {
+      r0 = p0 - q0;
+      r1 = p1 - q1;
+      r2 = p2 - q2;
+      r3 = p3 - q3;
+    } else {
+      r0 = p0 * q0;
+      r1 = p1 * q1;
+      r2 = p2 * q2;
+      r3 = p3 * q3;
+    }
+    push_v128(mut x, pack2(r0, r1), pack2(r2, r3));
+    return 0;
+  }
+  if sub == 0xE4 || sub == 0xE5 || sub == 0xE6 {
+    // f32x4 add/sub/mul
+    let b = pop(mut x);
+    let a = pop(mut x);
+    let alo = v_lo(x, a);
+    let ahi = v_hi(x, a);
+    let blo = v_lo(x, b);
+    let bhi = v_hi(x, b);
+    let mut out: []u32 = make([]u32, 4, 0);
+    let mut k = 0;
+    while k < 4 {
+      let fp = f32_of_bits(lane32(alo, ahi, k));
+      let fq = f32_of_bits(lane32(blo, bhi, k));
+      let fr = if sub == 0xE4 {
+        fp + fq
+      } else if sub == 0xE5 {
+        fp - fq
+      } else {
+        fp * fq
+      };
+      out[k] = bits_of_f32(fr);
+      k = k + 1;
+    }
+    push_v128(mut x, pack2(out[0], out[1]), pack2(out[2], out[3]));
+    return 0;
+  }
+  if sub == 0xF0 || sub == 0xF1 || sub == 0xF2 {
+    // f64x2 add/sub/mul
+    let b = pop(mut x);
+    let a = pop(mut x);
+    let al0 = v_lo(x, a);
+    let al1 = v_hi(x, a);
+    let bl0 = v_lo(x, b);
+    let bl1 = v_hi(x, b);
+    let p0 = f64_of_bits(al0);
+    let p1 = f64_of_bits(al1);
+    let q0 = f64_of_bits(bl0);
+    let q1 = f64_of_bits(bl1);
+    let r0 = if sub == 0xF0 {
+      p0 + q0
+    } else if sub == 0xF1 {
+      p0 - q0
+    } else {
+      p0 * q0
+    };
+    let r1 = if sub == 0xF0 {
+      p1 + q1
+    } else if sub == 0xF1 {
+      p1 - q1
+    } else {
+      p1 * q1
+    };
+    push_v128(mut x, wasm.f64_bits(r0), wasm.f64_bits(r1));
+    return 0;
+  }
+  if sub == 0x4E || sub == 0x50 || sub == 0x51 {
+    // v128 and/or/xor
+    let b = pop(mut x);
+    let a = pop(mut x);
+    let alo = v_lo(x, a);
+    let ahi = v_hi(x, a);
+    let blo = v_lo(x, b);
+    let bhi = v_hi(x, b);
+    if sub == 0x4E {
+      push_v128(mut x, alo & blo, ahi & bhi);
+    } else if sub == 0x50 {
+      push_v128(mut x, alo | blo, ahi | bhi);
+    } else {
+      push_v128(mut x, alo ^ blo, ahi ^ bhi);
+    }
+    return 0;
+  }
+  trap(mut x, "wasm: unhandled SIMD subopcode");
+  return 1;
+}
+
 fn push(mut x: Exe, v: u64) {
   if x.top < x.vs.len() {
     x.vs.set(x.top, v);
@@ -1531,6 +1782,51 @@ fn step(mut x: Exe) -> i32 {
       push(mut x, bool2(a >= b));
       return 0;
     },
+    WOp.Simd => {
+      return step_simd(mut x, in2.imm, in2.t1);
+    },
+    WOp.SimdV128Load => {
+      let a = pop(mut x);
+      if a + 16 > (x.mem_pages as u64) * 65536 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      let mut lo: u64 = 0;
+      let mut hi: u64 = 0;
+      let mut k: u64 = 0;
+      while k < 8 {
+        lo = lo | ((x.mem[(a + k) as usize] as u64) << (k * 8));
+        k = k + 1;
+      }
+      let mut k2: u64 = 0;
+      while k2 < 8 {
+        hi = hi | ((x.mem[(a + 8 + k2) as usize] as u64) << (k2 * 8));
+        k2 = k2 + 1;
+      }
+      push_v128(mut x, lo, hi);
+      return 0;
+    },
+    WOp.SimdV128Store => {
+      let vi = pop(mut x);
+      let a = pop(mut x);
+      if a + 16 > (x.mem_pages as u64) * 65536 {
+        trap(mut x, "out of bounds memory access");
+        return 2;
+      }
+      let lo = x.vpool.get((vi * 2) as i32).get();
+      let hi = x.vpool.get((vi * 2 + 1) as i32).get();
+      let mut k: u64 = 0;
+      while k < 8 {
+        x.mem[(a + k) as usize] = ((lo >> (k * 8)) & 0xFF) as u8;
+        k = k + 1;
+      }
+      let mut k2: u64 = 0;
+      while k2 < 8 {
+        x.mem[(a + 8 + k2) as usize] = ((hi >> (k2 * 8)) & 0xFF) as u8;
+        k2 = k2 + 1;
+      }
+      return 0;
+    },
     WOp.I32Add => {
       let b = pop(mut x);
       let a = pop(mut x);
@@ -2114,7 +2410,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     out.trap = "wasm: '" + export_name + "' takes " + format("{}", ty.params.len() as i64) + " args, got " + format("{}", args.len() as i64);
     return out;
   }
-  let mut x = Exe { m: m, mem: make([]u8, 0, 0), mem_pages: m.mem_min, globals: Vec[u64] { buf: [], n: 0 }, ftable: Vec[i32] { buf: [], n: 0 }, vs: Vec[u64] { buf: [], n: 0 }, top: 0, frames: Vec[Frame] { buf: [], n: 0 }, nframes: 0, fuel: fuel, trapped: false, trap: "", exit_code: -1, exited: false, cap1: Vec[u8] { buf: [], n: 0 }, cap2: Vec[u8] { buf: [], n: 0 }, trace: wtrace, tcount: 0, files: Vec[FileEnt] { buf: [], n: 0 } };
+  let mut x = Exe { m: m, mem: make([]u8, 0, 0), mem_pages: m.mem_min, globals: Vec[u64] { buf: [], n: 0 }, ftable: Vec[i32] { buf: [], n: 0 }, vs: Vec[u64] { buf: [], n: 0 }, top: 0, frames: Vec[Frame] { buf: [], n: 0 }, nframes: 0, fuel: fuel, trapped: false, trap: "", exit_code: -1, exited: false, cap1: Vec[u8] { buf: [], n: 0 }, cap2: Vec[u8] { buf: [], n: 0 }, trace: wtrace, tcount: 0, files: Vec[FileEnt] { buf: [], n: 0 }, vpool: Vec[u64] { buf: [], n: 0 } };
   if x.mem_pages < 0 {
     x.mem_pages = 0;
   }

@@ -14,6 +14,8 @@ pub enum ValT {
   I64,
   F32,
   F64,
+  // W.0.2.3j: the SIMD register lane
+  V128,
 }
 pub fn valt_code(t: ValT) -> u8 {
   match t {
@@ -29,10 +31,17 @@ pub fn valt_code(t: ValT) -> u8 {
     ValT.F64 => {
       return 124;
     },
+    ValT.V128 => {
+      // W.0.2.3j: the SIMD register lane
+      return 123;
+    },
   }
   return 127;
 }
 pub fn valt_of(code: u8) -> ValT {
+  if code == 123 {
+    return ValT.V128;
+  }
   if code == 126 {
     return ValT.I64;
   }

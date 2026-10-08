@@ -71,6 +71,9 @@ static void wbuf_f64(WBuf *b, double f) {
 static u8 opcode_of(WOp op, u8 *prefix) {
     *prefix = 0;
     switch (op) {
+    case OP_SIMD: case OP_SIMD_V128_LOAD: case OP_SIMD_V128_STORE:
+        return 0xFF;   // W.0.2.3j: serialized by write_instr's own
+                      // prefix path (0xFD + LEB subopcode)
     case OP_UNREACHABLE: return 0x00;
     case OP_NOP: return 0x01;
     case OP_BLOCK: return 0x02;
@@ -208,11 +211,27 @@ static u8 valtype_code(ValType t) {
     case VT_I64: return 0x7E;
     case VT_F32: return 0x7D;
     case VT_F64: return 0x7C;
+    case VT_V128: return 0x7B;   // W.0.2.3j
     }
     return 0x7F;
 }
 
 static void write_instr(WBuf *b, WInstr *in) {
+    if (in->op == OP_SIMD) {
+        // W.0.2.3j: the 0xFD prefix + LEB subopcode; the lane
+        // immediate (extract/replace) rides t1
+        wbuf_u8(b, 0xFD);
+        wbuf_leb(b, in->imm);
+        if (in->t1 != 0xFFFFFFFFu) wbuf_u8(b, (u8)in->t1);
+        return;
+    }
+    if (in->op == OP_SIMD_V128_LOAD || in->op == OP_SIMD_V128_STORE) {
+        wbuf_u8(b, 0xFD);
+        wbuf_leb(b, in->op == OP_SIMD_V128_LOAD ? 0x00 : 0x0B);
+        wbuf_leb(b, 4);   // align: log2(16), the natural
+        wbuf_leb(b, 0);   // offset
+        return;
+    }
     u8 prefix;
     u8 op = opcode_of(in->op, &prefix);
     if (prefix) wbuf_u8(b, prefix);
@@ -516,6 +535,7 @@ static const char *vt_name(ValType t) {
     case VT_I64: return "i64";
     case VT_F32: return "f32";
     case VT_F64: return "f64";
+    case VT_V128: return "v128";
     }
     return "?";
 }

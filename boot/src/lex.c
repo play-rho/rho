@@ -31,6 +31,7 @@ static const char *const TOKEN_NAMES[] = {
     "&=", "|=", "^=", "<<=", ">>=",
     "&&", "||",
     "?",
+    "v128",
 };
 
 const char *tok_str(TokenKind k) {
@@ -62,6 +63,7 @@ static const KwEntry KEYWORDS[] = {
     { "u8", T_U8 }, { "u16", T_U16 }, { "u32", T_U32 }, { "u64", T_U64 },
     { "usize", T_USIZE }, { "f32", T_F32 }, { "f64", T_F64 },
     { "bool", T_BOOLTY }, { "string", T_STRINGTY },
+    { "v128", T_V128TY },
 };
 
 static TokenKind kw_lookup(const char *s, usize n) {

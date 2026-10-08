@@ -135,6 +135,7 @@ static const char *ty_kind_name(TyKind k) {
     case TY_F32:    return "f32";
     case TY_F64:    return "f64";
     case TY_SELF:   return "Self";
+    case TY_V128:   return "v128";
     default:        return NULL;
     }
 }

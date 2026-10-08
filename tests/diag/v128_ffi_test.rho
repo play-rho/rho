@@ -1,0 +1,8 @@
+// spec: type-system §1.6 (W.0.2.3g + W.0.2.3j) — the FFI
+// whitelist: v128 never crosses the boundary (a register value is
+// a rho-internal shape)
+// expect: the FFI whitelist
+extern "wasi_snapshot_preview1" "x" : fn(v128) -> i32;
+fn main() -> i32 {
+  return 0;
+}

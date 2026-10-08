@@ -30,6 +30,9 @@ pub enum Ty {
   // W.0.2.3h (§27): the shared/atomic cells
   Shared([]Ty),
   Atomic([]Ty),
+  // W.0.2.3j (§19.1): the SIMD register value — bindings, params,
+  // results only in this cut
+  V128,
   Fn([]Ty, []Ty),
   App(string, []Ty),
   Var(string),
@@ -81,6 +84,9 @@ pub fn render(t: Ty) -> string {
     },
     Ty.F64 => {
       return "f64";
+    },
+    Ty.V128 => {
+      return "v128";
     },
     Ty.Bool => {
       return "bool";
@@ -200,6 +206,16 @@ pub fn render(t: Ty) -> string {
 // this into the real unify)
 pub fn same(a: Ty, b: Ty) -> bool {
   match a {
+    Ty.V128 => {
+      match b {
+        Ty.V128 => {
+          return true;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
     Ty.Slice(x) => {
       match b {
         Ty.Slice(y) => {

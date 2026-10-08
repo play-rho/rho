@@ -68,6 +68,8 @@ pub enum IrTy {
   // with the masked-death count in its header; retain/release route
   // to k.wretain/k.wrelease
   Weak,
+  // W.0.2.3j (§19.1): the SIMD register — one v128 lane
+  V128,
 }
 pub fn ty_name(t: IrTy) -> string {
   match t {
@@ -118,6 +120,9 @@ pub fn ty_name(t: IrTy) -> string {
     },
     IrTy.Weak => {
       return "weak";
+    },
+    IrTy.V128 => {
+      return "v128";
     },
   }
   return "?";
@@ -282,6 +287,13 @@ pub enum IrOp {
   Cast(IrTy, Val),
   Neg(Val),
   Not(Val),
+  // W.0.2.3j (§19.1): the SIMD family — the subopcode, the lane
+  // immediate (-1 = none), and the operand registers (their load
+  // types derive from the subopcode); the memarg pair for
+  // load/store
+  Simd(u64, i32, Vec[Val]),
+  SimdV128Load(Val),
+  SimdV128Store(Val, Val),
   Call(string, Vec[Val]),
   // module statics (H1.20 slice 6): a mutable global per scalar
   // lane, keyed "home.name"; a string static is a (ptr, len) pair
@@ -394,8 +406,9 @@ pub struct IrFunc {
   // signature already is the call convention; no trampoline)
   takes_box: bool,
 }
-// the row-lane int of a scalar IrTy (0 i32, 1 i64, 2 f32, 3 f64;
-// EnumAs answers 0 — row registers take their lanes from reg_lanes)
+// the row-lane int of a scalar IrTy (0 i32, 1 i64, 2 f32, 3 f64,
+// 4 v128 — W.0.2.3j; EnumAs answers 0 — row registers take their
+// lanes from reg_lanes)
 pub fn lane_k(t: IrTy) -> u32 {
   match t {
     IrTy.I64 => {
@@ -409,6 +422,13 @@ pub fn lane_k(t: IrTy) -> u32 {
     },
     IrTy.F64 => {
       return 3;
+    },
+    IrTy.V128 => {
+      // W.0.2.3j: the SIMD register's own lane — without it every
+      // v128 local seats an i32 slot and the module stops
+      // validating (defect caught by wasm-validate, not the
+      // lenient self interpreter)
+      return 4;
     },
     _ => {
       return 0;

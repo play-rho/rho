@@ -26,6 +26,13 @@ Token *p_expect(P *p, TokenKind k, const char *what) {
 
 Sym p_expect_ident(P *p, const char *what) {
     if (p_kind(p) == T_IDENT) return (p->toks + p->pos++)->ident;
+    // W.0.2.3j: the v128 type keyword doubles as the intrinsics
+    // namespace segment (intrinsics.v128.*) — a dotted suffix may
+    // name it
+    if (p_kind(p) == T_V128TY) {
+        p->pos++;
+        return intern("v128");
+    }
     p_err(p, "expected %s, found '%s'", what, tok_str(p_kind(p)));
     return SYM_NONE;
 }
@@ -98,6 +105,7 @@ static Ty *ty_of_type_keyword(TokenKind k) {
     switch (k) {
     case T_BOOLTY: return ty_new(TY_BOOL);
     case T_STRINGTY: return ty_new(TY_STRING);
+    case T_V128TY: return ty_new(TY_V128);   // W.0.2.3j: §19.1
     case T_I8: return ty_new(TY_I8);
     case T_I16: return ty_new(TY_I16);
     case T_I32: return ty_new(TY_I32);

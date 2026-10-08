@@ -233,6 +233,7 @@ static void f_ty(F *f, Ty *t) {
     case TY_USIZE: f_str(f, "usize"); return;
     case TY_F32: f_str(f, "f32"); return;
     case TY_F64: f_str(f, "f64"); return;
+    case TY_V128: f_str(f, "v128"); return;
     case TY_UNIT: f_str(f, "()"); return;
     case TY_SELF: f_str(f, "Self"); return;
     case TY_SLICE:

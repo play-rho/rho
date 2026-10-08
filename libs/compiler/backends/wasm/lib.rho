@@ -194,6 +194,18 @@ pub fn write(m: WModule) -> Vec[u8] {
         wasm.put_f64(mut init, g.finit);
         init.push(11);
       },
+      // W.0.2.3j: no v128 globals exist (the register value never
+      // seats a global in this cut); zeroed bytes if one ever does
+      ValT.V128 => {
+        init.push(253);
+        wasm.put_uleb(mut init, 12);
+        let mut zi = 0;
+        while zi < 16 {
+          init.push(0);
+          zi = zi + 1;
+        }
+        init.push(11);
+      },
     }
     let wg = Global { ty: valt_code(g.ty), mutability: g.mutability, init: init };
     sm.globals.push(wg);

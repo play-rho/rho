@@ -1,0 +1,11 @@
+// spec: type-system §19.1 + §16 (W.0.2.3j) — v128 is never
+// printable: the lane arrangement is the operator's, never the
+// type's — extract the lanes and print those
+// expect: v128 values are never printable
+fn main() -> i32 {
+  unsafe {
+    let a = intrinsics.v128.splat_i32x4(5);
+    printf("{}\n", a);
+  }
+  return 0;
+}

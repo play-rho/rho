@@ -1,0 +1,8 @@
+// spec: type-system §19.1 (W.0.2.3j) — v128 is a register value:
+// bindings, parameters, results only in this cut; an array row
+// refuses (16-byte lane alignment rides the layout wave)
+// expect: v128 is a register value
+fn z() -> [v128; 2] { unreachable() }
+fn main() -> i32 {
+  return 0;
+}

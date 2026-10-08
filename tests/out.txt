@@ -144,6 +144,15 @@ ok   file:tests/diag/unknown_name_test.rho
 ok   file:tests/diag/unsafe_arity_test.rho
 ok   file:tests/diag/unsafe_table_test.rho
 ok   file:tests/diag/unsafe_window_test.rho
+ok   file:tests/diag/v128_arr_test.rho
+ok   file:tests/diag/v128_ffi_test.rho
+ok   file:tests/diag/v128_gated_test.rho
+ok   file:tests/diag/v128_lane_test.rho
+ok   file:tests/diag/v128_never_test.rho
+ok   file:tests/diag/v128_placement_test.rho
+ok   file:tests/diag/v128_print_test.rho
+ok   file:tests/diag/v128_slice_test.rho
+ok   file:tests/diag/v128_tuple_test.rho
 ok   file:tests/diag/vec_nonshow_test.rho
 ok   file:tests/eq/enum_impl_test.rho
 ok   file:tests/eq/enum_str_payload_test.rho
@@ -226,6 +235,7 @@ ok   file:tests/lang/tuple_field_test.rho
 ok   file:tests/lang/tuple_test.rho
 ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/unsafe_test.rho
+ok   file:tests/lang/v128_test.rho
 ok   file:tests/lang/vec_heap_string_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
@@ -286,4 +296,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-288/288 passed
+298/298 passed

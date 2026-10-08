@@ -693,7 +693,30 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         return;
     }
     if (t->kind == TY_SLICE || t->kind == TY_WEAK) {
+        if (t->u.elem && t->u.elem->kind == TY_V128 && t->kind == TY_SLICE) {
+            // W.0.2.3j §19.1: a register value — bindings, params,
+            // results only in this cut
+            diag_err(at->span, "v128 is a register value: bindings, "
+                     "parameters, results — never a slice element "
+                     "(the layout wave)");
+            c->ok = false;
+            return;
+        }
         check_annotation(c, at, t->u.elem);
+        return;
+    }
+    if (t->kind == TY_TUPLE) {
+        // W.0.2.3j: tuple lanes refuse the register value (16-byte
+        // lane alignment rides the layout wave)
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            if (t->u.tuple.elems[i]->kind == TY_V128) {
+                diag_err(at->span, "v128 is a register value: bindings, "
+                         "parameters, results — never a tuple lane "
+                         "(the layout wave)");
+                c->ok = false;
+                return;
+            }
+        }
         return;
     }
     if (t->kind == TY_SHARED || t->kind == TY_ATOMIC) {
@@ -735,6 +758,15 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         if (el && (el->kind == TY_WEAK || el->kind == TY_FN)) {
             diag_err(at->span, "array '%s': weak and fn elements "
                      "ride the weak-views wave", ty_fmt(t));
+            c->ok = false;
+            return;
+        }
+        if (el && el->kind == TY_V128) {
+            // W.0.2.3j §19.1: 16-byte lane alignment rides the
+            // layout wave
+            diag_err(at->span, "v128 is a register value: bindings, "
+                     "parameters, results — never an array row "
+                     "(the layout wave)");
             c->ok = false;
             return;
         }
@@ -845,8 +877,18 @@ static void check_module_annotations(Ck *c, Module *m) {
         }
         case ND_STRUCT:
             g_tvars_for = d->u.struct_.gparams;
-            for (usize f = 0; f < ALEN(d->u.struct_.fields); f++)
+            for (usize f = 0; f < ALEN(d->u.struct_.fields); f++) {
+                if (d->u.struct_.fields[f].ty
+                    && d->u.struct_.fields[f].ty->kind == TY_V128) {
+                    // W.0.2.3j §19.1: 16-byte field alignment rides
+                    // the layout wave
+                    diag_err(d->span, "v128 is a register value: "
+                             "bindings, parameters, results — never "
+                             "a struct field (the layout wave)");
+                    c->ok = false;
+                }
                 check_annotation(c, d, d->u.struct_.fields[f].ty);
+            }
             g_tvars_for = NULL;
             break;
         case ND_ENUM:
@@ -904,7 +946,7 @@ static void check_module_annotations(Ck *c, Module *m) {
                 Ty *pt = ft->u.fn.params[p];
                 if (pt->kind == TY_TUPLE || pt->kind == TY_FN
                     || pt->kind == TY_WEAK || pt->kind == TY_SHARED
-                    || pt->kind == TY_ATOMIC) {
+                    || pt->kind == TY_ATOMIC || pt->kind == TY_V128) {
                     diag_err(d->span, "the FFI whitelist: '%s' never "
                              "crosses the boundary%s", ty_fmt(pt),
                              pt->kind == TY_TUPLE
@@ -919,7 +961,7 @@ static void check_module_annotations(Ck *c, Module *m) {
             if (rt && rt->kind != TY_UNIT
                 && (rt->kind == TY_TUPLE || rt->kind == TY_FN
                     || rt->kind == TY_WEAK || rt->kind == TY_SHARED
-                    || rt->kind == TY_ATOMIC)) {
+                    || rt->kind == TY_ATOMIC || rt->kind == TY_V128)) {
                 diag_err(d->span, "the FFI whitelist: '%s' never "
                          "crosses the boundary%s", ty_fmt(rt),
                          rt->kind == TY_TUPLE

@@ -85,6 +85,10 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
       // W.R11: a raw-address slot retires the slotwise defaults
       return true;
     },
+    Ty.V128 => {
+      // W.0.2.3j §19.1: the register value retires them the same
+      return true;
+    },
     Ty.Weak(els) => {
       return false;
     },
@@ -694,6 +698,10 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
     },
     Ty.Ptr(els) => {
       bail(mut ck, "ptr values are never printable");
+      return false;
+    },
+    Ty.V128 => {
+      bail(mut ck, "v128 values are never printable (extract the lanes and print those)");
       return false;
     },
     Ty.Weak(els) => {

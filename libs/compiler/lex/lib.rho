@@ -58,6 +58,7 @@ pub enum TokKind {
   F64,
   BoolTy,
   StrTy,
+  V128Ty,
   LP,
   RP,
   LBrace,
@@ -291,6 +292,9 @@ pub fn tok_name(k: TokKind) -> string {
     },
     TokKind.BoolTy => {
       return "bool";
+    },
+    TokKind.V128Ty => {
+      return "v128";
     },
     TokKind.StrTy => {
       return "string";
@@ -581,6 +585,9 @@ pub fn is_kw(word: string) -> Option[TokKind] {
   }
   if word == "bool" {
     return Option.Some(TokKind.BoolTy);
+  }
+  if word == "v128" {
+    return Option.Some(TokKind.V128Ty);
   }
   if word == "string" {
     return Option.Some(TokKind.StrTy);

@@ -35,6 +35,8 @@ typedef struct ELayout {
 // prefer the integer kind so float bits park, never the converse)
 static int lane_rank(ValType v) {
     switch (v) {
+    case VT_V128: return 4;   // W.0.2.3j: never unified in practice
+                             // (v128 payload lanes are refused)
     case VT_I64: return 3;
     case VT_F64: return 2;
     case VT_I32: return 1;
@@ -342,6 +344,9 @@ u32 new_slots_for(Em *em, Ty *t) {
 void emit_lane_conv(Em *em, ValType from, ValType to) {
     if (from == to) return;
     switch (from) {
+    case VT_V128: return;   // W.0.2.3j: the register lane converts
+                            // to nothing (placement laws refuse the
+                            // mixed shapes it could meet)
     case VT_I32:
         switch (to) {
         case VT_I64: e(em, OP_I64_EXTEND_I32_S, 0); return;

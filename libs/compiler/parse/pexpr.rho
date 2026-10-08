@@ -339,6 +339,13 @@ pub fn p_expect_ident(mut p: P, what: string) -> Result[string, string] {
     p.pos = p.pos + 1;
     return Result.Ok(name);
   }
+  // W.0.2.3j: the v128 type keyword doubles as the intrinsics
+  // namespace segment (intrinsics.v128.*) — a dotted suffix may
+  // name it
+  if p_at(p, TokKind.V128Ty) {
+    p.pos = p.pos + 1;
+    return Result.Ok("v128");
+  }
   return Result.Err("expected " + what + ", found '" + lex.tok_name(p_kind(p)) + "'");
 }
 pub fn p_text(p: P, off: i32) -> string {
@@ -388,6 +395,9 @@ fn ty_of_keyword(k: TokKind) -> Option[Ty] {
   }
   if k as i32 == TokKind.F64 as i32 {
     return Option.Some(Ty.F64);
+  }
+  if k as i32 == TokKind.V128Ty as i32 {
+    return Option.Some(Ty.V128);
   }
   return Option.None;
 }

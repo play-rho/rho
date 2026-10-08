@@ -1,0 +1,79 @@
+// spec: type-system §19.1 (W.0.2.3j) — the v128 register value:
+// born only from intrinsics.v128 inside unsafe, four lane widths
+// (i32x4, i64x2, f32x4, f64x2) for splat/extract/replace/add/sub/
+// mul, shape-free bitand/bitor/bitxor, and load/store through a
+// raw ptr. v128 passes as a fn parameter and returns as a value;
+// the placement laws (struct fields, array rows, tuple lanes,
+// slice elements) refuse in this cut — their diag rows.
+// exit: 0
+// out: 12 12 12 12
+// out: 99
+// out: 36
+// out: 12
+// out: 268
+// out: 108
+// out: 42
+// out: 6.0
+// out: 0.75
+// out: 21
+// out: -6
+// out: 402
+fn sum2(v: v128) -> i64 {
+  unsafe {
+    return intrinsics.v128.extract_i64x2(v, 0) + intrinsics.v128.extract_i64x2(v, 1);
+  }
+}
+fn widen(x: i32) -> v128 {
+  unsafe {
+    return intrinsics.v128.splat_i32x4(x);
+  }
+}
+fn main() -> i32 {
+  unsafe {
+    let a = intrinsics.v128.splat_i32x4(5);
+    let b = intrinsics.v128.splat_i32x4(7);
+    let c = intrinsics.v128.add_i32x4(a, b);
+    printf("{} {} {} {}\n",
+      intrinsics.v128.extract_i32x4(c, 0),
+      intrinsics.v128.extract_i32x4(c, 1),
+      intrinsics.v128.extract_i32x4(c, 2),
+      intrinsics.v128.extract_i32x4(c, 3));
+    let d = intrinsics.v128.replace_i32x4(c, 2, 99);
+    printf("{}\n", intrinsics.v128.extract_i32x4(d, 2));
+    let e = intrinsics.v128.mul_i32x4(d, intrinsics.v128.splat_i32x4(3));
+    printf("{}\n", intrinsics.v128.extract_i32x4(e, 3));
+    let f = intrinsics.v128.bitand(d, intrinsics.v128.splat_i32x4(0xFF));
+    printf("{}\n", intrinsics.v128.extract_i32x4(f, 0));
+    let g = intrinsics.v128.bitor(d, intrinsics.v128.splat_i32x4(0x100));
+    printf("{}\n", intrinsics.v128.extract_i32x4(g, 1));
+    let h = intrinsics.v128.bitxor(d, intrinsics.v128.splat_i32x4(0xF));
+    printf("{}\n", intrinsics.v128.extract_i32x4(h, 2));
+    // the i64x2 shape: a param, a sub, and lane replacement
+    let w = intrinsics.v128.splat_i64x2(21);
+    printf("{}\n", sum2(w));
+    // the float shapes
+    let fd = intrinsics.v128.mul_f64x2(intrinsics.v128.splat_f64x2(1.5),
+                                       intrinsics.v128.splat_f64x2(4.0));
+    printf("{}\n", intrinsics.v128.extract_f64x2(fd, 1));
+    let fs = intrinsics.v128.add_f32x4(intrinsics.v128.splat_f32x4(0.5),
+                                       intrinsics.v128.splat_f32x4(0.25));
+    printf("{}\n", intrinsics.v128.extract_f32x4(fs, 3));
+    // load/store round-trips through a raw block (§19's ptr law)
+    let p = intrinsics.core.alloc(32);
+    intrinsics.v128.store(p, w);
+    let back = intrinsics.v128.load(p);
+    printf("{}\n", intrinsics.v128.extract_i64x2(back, 0));
+    intrinsics.core.free(p);
+    // sub_i64x2 + replace_i64x2 through a fn RESULT (the value
+    // path): (30, 30) - (33, 33) = (-3, -3); lane 1 becomes 201;
+    // widened 201-199=... keep it simple arithmetic
+    let neg = intrinsics.v128.sub_i64x2(intrinsics.v128.splat_i64x2(30),
+                                        intrinsics.v128.splat_i64x2(33));
+    printf("{}\n", intrinsics.v128.extract_i64x2(neg, 0) + intrinsics.v128.extract_i64x2(neg, 1));
+    let rep = intrinsics.v128.replace_i64x2(neg, 1, 201);
+    let got = intrinsics.v128.extract_i32x4(intrinsics.v128.mul_i32x4(widen(2), widen(3)), 0)
+              + (intrinsics.v128.extract_i64x2(rep, 1) as i32);
+    printf("{}\n", got + 195);
+  }
+  return 0;
+}

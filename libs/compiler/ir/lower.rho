@@ -335,6 +335,10 @@ pub fn ir_ty(t: Ty) -> IrTy {
     Ty.Usize => {
       return IrTy.U32;
     },
+    // W.0.2.3j: the SIMD register
+    Ty.V128 => {
+      return IrTy.V128;
+    },
     Ty.F32 => {
       return IrTy.F32;
     },
@@ -4776,6 +4780,10 @@ fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty) -> Val {
 // fn table; alloc/free ride the header-adjust pair the kernel owns)
 fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let id = e.intr;
+  // W.0.2.3j (§19.1): the v128 table rides its own lowering
+  if id >= 16 {
+    return low_intrinsic_v128(mut lw, e, id);
+  }
   if id == 1 {
     // alloc(n) -> k.alloc(n) + 16 (payload address)
     let n = low_expr(mut lw, e.args.get(0).get(), Option.None);
@@ -4997,6 +5005,175 @@ fn ty_align_of(t: Ty) -> i64 {
     },
   }
 }
+// W.0.2.3j (§19.1): the v128 table's lowering — one Simd op per
+// entry; the lane literal rides the instruction (subop codes are
+// the calibrated wasm SIMD numbers)
+fn v128_subop(id: i32) -> u64 {
+  // splats
+  if id == 16 {
+    return 0x11;
+  }
+  if id == 17 {
+    return 0x12;
+  }
+  if id == 18 {
+    return 0x13;
+  }
+  if id == 19 {
+    return 0x14;
+  }
+  // extract
+  if id == 20 {
+    return 0x1B;
+  }
+  if id == 21 {
+    return 0x1D;
+  }
+  if id == 22 {
+    return 0x1F;
+  }
+  if id == 23 {
+    return 0x21;
+  }
+  // replace
+  if id == 24 {
+    return 0x1C;
+  }
+  if id == 25 {
+    return 0x1E;
+  }
+  if id == 26 {
+    return 0x20;
+  }
+  if id == 27 {
+    return 0x22;
+  }
+  // add
+  if id == 28 {
+    return 0xAE;
+  }
+  if id == 29 {
+    return 0xCE;
+  }
+  if id == 30 {
+    return 0xE4;
+  }
+  if id == 31 {
+    return 0xF0;
+  }
+  // sub
+  if id == 32 {
+    return 0xB1;
+  }
+  if id == 33 {
+    return 0xD1;
+  }
+  if id == 34 {
+    return 0xE5;
+  }
+  if id == 35 {
+    return 0xF1;
+  }
+  // mul
+  if id == 36 {
+    return 0xB5;
+  }
+  if id == 37 {
+    return 0xD5;
+  }
+  if id == 38 {
+    return 0xE6;
+  }
+  if id == 39 {
+    return 0xF2;
+  }
+  // bitwise
+  if id == 40 {
+    return 0x4E;
+  }
+  if id == 41 {
+    return 0x50;
+  }
+  return 0x51;
+}
+
+fn low_intrinsic_v128(mut lw: Lower, e: Node, id: i32) -> Val {
+  if id == 43 {
+    // load(ptr) -> v128
+    let a = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.SimdV128Load(a)));
+  }
+  if id == 44 {
+    // store(ptr, v)
+    let a = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    let v = low_expr(mut lw, e.args.get(1).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.SimdV128Store(a, v));
+    return Val.I64(0);
+  }
+  if id >= 16 && id <= 19 {
+    // splat: the operand's lane type
+    let want = match id {
+      16 => Ty.I32,
+      17 => Ty.I64,
+      18 => Ty.F32,
+      _ => Ty.F64,
+    };
+    let v = low_expr(mut lw, e.args.get(0).get(), Option.Some(want));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.Simd(v128_subop(id), -1, vec1(v))));
+  }
+  if id >= 20 && id <= 27 {
+    // extract/replace: (v128, lane-lit[, value])
+    let v = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let lane = e.args.get(1).get().ival as i32;
+    let repl = id >= 24;
+    if repl {
+      let want = match id {
+        24 => Ty.I32,
+        25 => Ty.I64,
+        26 => Ty.F32,
+        _ => Ty.F64,
+      };
+      let x = low_expr(mut lw, e.args.get(2).get(), Option.Some(want));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      let mut ops2 = Vec[Val] { buf: [], n: 0 };
+      ops2.push(v);
+      ops2.push(x);
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.Simd(v128_subop(id), lane, ops2)));
+    }
+    let out_t = match id {
+      20 => IrTy.I32,
+      21 => IrTy.I64,
+      22 => IrTy.F32,
+      _ => IrTy.F64,
+    };
+    return Val.Reg(lw.f.emit(lw.cur, out_t, IrOp.Simd(v128_subop(id), lane, vec1(v))));
+  }
+  // 28..42: the (v128, v128) family
+  let a = low_expr(mut lw, e.args.get(0).get(), Option.None);
+  let b = low_expr(mut lw, e.args.get(1).get(), Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let mut ops2 = Vec[Val] { buf: [], n: 0 };
+  ops2.push(a);
+  ops2.push(b);
+  return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.Simd(v128_subop(id), -1, ops2)));
+}
+
 fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let recv = e.lhs.get();
   // W.R11: an intrinsics call lowers through its own table — the
@@ -7489,7 +7666,9 @@ fn elay_opt(mut lw: Lower, t: Ty) -> Option[ELay] {
   }
   return Option.None;
 }
-// the IrTy of a row-lane int (0 i32 / 1 i64 / 2 f32 / 3 f64)
+// the IrTy of a row-lane int (0 i32 / 1 i64 / 2 f32 / 3 f64 /
+// 4 v128 — W.0.2.3j; the placement laws keep v128 out of the
+// slot rows, the arm keeps the domain total)
 fn ty_of_lane(k: u32) -> IrTy {
   if k == 1 {
     return IrTy.I64;
@@ -7499,6 +7678,9 @@ fn ty_of_lane(k: u32) -> IrTy {
   }
   if k == 3 {
     return IrTy.F64;
+  }
+  if k == 4 {
+    return IrTy.V128;
   }
   return IrTy.I32;
 }

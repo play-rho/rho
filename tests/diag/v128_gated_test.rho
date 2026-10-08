@@ -1,0 +1,7 @@
+// spec: type-system §19 (W.R11) — the intrinsics namespace
+// resolves only inside unsafe { ... }; v128 rides the same gate
+// expect: intrinsics are the unsafe window
+fn main() -> i32 {
+  let a = intrinsics.v128.splat_i32x4(5);
+  return 0;
+}

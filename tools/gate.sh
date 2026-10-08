@@ -64,13 +64,17 @@ tail -1 /tmp/gate-selftest-blocks.log
 # wasm-validate quirks (bn_shl's void-if, bn_mul10's i64 cond, the
 # print_f64/sprint_f64 shift operands) — fixed with H1.20 slice 5;
 # this leg pins every self-built module against the external
-# validator (the self interpreter is lenient by design)
+# validator (the self interpreter is lenient by design). W.0.2.3j
+# added the v128 row: the lane_k defect (v128 locals seated i32)
+# sailed through the lenient interpreter and only the external
+# validator caught it
 leg "2c" "wasm-validate over self-built modules"
 cat > libs/compiler/zz_gate.rho <<'DRV'
 use driver;
 use std.io;
+const path: string = "";
 fn main() -> i32 {
-  match driver.build_wasm("tests/ir/eqengine.rho") {
+  match driver.build_wasm(path) {
     Result.Err(e) => { printf("build err: {}\n", e); return 1; },
     Result.Ok(b) => {
       match io.write_file("/tmp/gate-self.wasm", str_from_bytes(b, len(b) as i32)) {
@@ -82,14 +86,17 @@ fn main() -> i32 {
   return 0;
 }
 DRV
-cap 120 ./build/rho run libs/compiler/zz_gate.rho > /tmp/gate-selfdump.log 2>&1 \
-    || { cat /tmp/gate-selfdump.log; rm -f libs/compiler/zz_gate.rho; fail "self module dump"; }
+for gm in tests/ir/eqengine.rho tests/lang/v128_test.rho; do
+    cap 120 ./build/rho run libs/compiler/zz_gate.rho --set path="$gm" \
+        > /tmp/gate-selfdump.log 2>&1 \
+        || { cat /tmp/gate-selfdump.log; rm -f libs/compiler/zz_gate.rho; fail "self module dump: $gm"; }
+    if command -v wasm-validate >/dev/null 2>&1; then
+        wasm-validate /tmp/gate-self.wasm || { rm -f libs/compiler/zz_gate.rho; fail "self-built module does not validate: $gm"; }
+    else
+        echo "  (wasm-validate absent — skipped)"
+    fi
+done
 rm -f libs/compiler/zz_gate.rho
-if command -v wasm-validate >/dev/null 2>&1; then
-    wasm-validate /tmp/gate-self.wasm || fail "self-built module does not validate"
-else
-    echo "  (wasm-validate absent — skipped)"
-fi
 
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
 # the floor manifest's *_test.rho rows as FILE cases through

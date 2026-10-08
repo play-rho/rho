@@ -1,0 +1,9 @@
+// spec: type-system §19.1 (W.0.2.3j) — the lane index is a comptime
+// literal in range (0..3 for x4 widths, 0..1 for x2)
+// expect: the lane index is a literal 0..3
+fn main() -> i32 {
+  unsafe {
+    let a = intrinsics.v128.splat_i32x4(5);
+    return intrinsics.v128.extract_i32x4(a, 4);
+  }
+}

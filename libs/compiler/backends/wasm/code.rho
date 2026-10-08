@@ -34,6 +34,27 @@ pub fn encode_code(code: Vec[WInstr]) -> []u8 {
   return out.items();
 }
 pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
+  if in2.op == WOp.Simd {
+    // W.0.2.3j: the 0xFD prefix + LEB subopcode; the lane
+    // immediate (extract/replace) rides t1 (-1 = none)
+    out.push(253);
+    wasm.put_uleb(mut out, in2.imm);
+    if in2.t1 >= 0 {
+      out.push(in2.t1 as u8);
+    }
+    return;
+  }
+  if in2.op == WOp.SimdV128Load || in2.op == WOp.SimdV128Store {
+    out.push(253);
+    if in2.op == WOp.SimdV128Load {
+      wasm.put_uleb(mut out, 0);
+    } else {
+      wasm.put_uleb(mut out, 11);
+    }
+    wasm.put_uleb(mut out, 4);
+    wasm.put_uleb(mut out, 0);
+    return;
+  }
   let b = op_bytes(in2.op);
   if b.prefix != 0 {
     out.push(b.prefix);
@@ -123,6 +144,39 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
     };
     let mut prefix: u8 = 0;
     let mut code = first;
+    if first == 253 {
+      // W.0.2.3j: the SIMD family — the subopcode rides a uleb;
+      // extract/replace carry a lane byte; the load family
+      // (subop <= 0x0B) carries align+offset
+      let sub = match rd.uleb() {
+        Result.Ok(v) => v,
+        Result.Err(_) => {
+          return out;
+        },
+      };
+      let mut sin = instr(WOp.Simd, sub);
+      sin.t1 = -1;
+      if sub == 0x1B || sub == 0x1C || sub == 0x1D || sub == 0x1E || sub == 0x1F || sub == 0x20 || sub == 0x21 || sub == 0x22 {
+        sin.t1 = match rd.byte() {
+          Result.Ok(b) => b as i32,
+          Result.Err(_) => {
+            return out;
+          },
+        };
+      } else if sub <= 0x0B {
+        // the load family carries align+offset immediates — read
+        // and drop both (distinct discard names: '_' binds once)
+        let _align = rd.uleb();
+        let _off = rd.uleb();
+        if sub == 0x00 {
+          sin.op = WOp.SimdV128Load;
+        } else if sub == 0x0B {
+          sin.op = WOp.SimdV128Store;
+        }
+      }
+      out.push(sin);
+      continue;
+    }
     if first == 252 {
       prefix = 252;
       code = match rd.byte() {

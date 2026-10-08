@@ -35,3 +35,6 @@ tests/corpus/091_compose_test.rho
 tests/lang/closure_lanes_test.rho
 tests/lang/static_floats_test.rho
 tests/lang/block_comments_test.rho
+
+# W.0.2.3j: the SIMD register value rides the differential floor
+tests/lang/v128_test.rho

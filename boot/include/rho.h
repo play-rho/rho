@@ -141,6 +141,9 @@ typedef enum {
     TY_SHARED, // W.0.2.3h: Shared[T] — the atomic-counting wrapper
                // (T a struct ref); never emitted on wasm32-wasi
     TY_ATOMIC, // W.0.2.3h: Atomic[T] — the atomic scalar slot
+    TY_V128,   // W.0.2.3j: v128 — the SIMD register value (§19.1);
+               // born only from intrinsics.v128 inside unsafe;
+               // bindings/params/results only in this cut
 } TyKind;
 
 typedef struct Ty Ty;

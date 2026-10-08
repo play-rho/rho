@@ -604,6 +604,46 @@ mechanism's audited growth (spec.md §9): raw bytes over the linear
 memory, outside the object world — a raw block carries no header
 discipline the compiler will defend.
 
+### 19.1 The `v128` register value (W.0.2.3j, 0.2.x additive)
+
+`v128` is a builtin **register value** type: a fixed 128-bit
+SIMD register whose lane arrangement the OPERATOR names, never the
+type (the type carries no shape). It is born only from the
+`intrinsics.v128` table, and its laws mirror `ptr`'s minus the
+address: it is never printable (§16), never hashable, never Eq
+(no slotwise default — a hypothetical slot would disable it), and
+refused by the FFI whitelist (§1.6). It is **zero-safe** (zeroed
+lanes are legal) and copies bitwise with no refcount — a value,
+not an object.
+
+In this cut `v128` lives only in **bindings, parameters, and
+results** — `let` bindings, fn params, fn returns, and temporary
+values. Struct fields, array rows (`[N]v128`), tuple lanes, and
+slice elements refuse with a named diagnostic: 16-byte alignment
+rides the layout wave. The operand of an index, a comparison, or
+any operator other than the table below is a compile error.
+
+The `intrinsics.v128` table (the SIMD minimal set): four lane
+widths — `i32x4`, `i64x2`, `f32x4`, `f64x2` — for the lane
+operations (the narrow `i8x16`/`i16x8` lanes ride the follow-up
+wave on this table's template); the lane index is a comptime
+literal:
+
+| entry | shape | law |
+| --- | --- | --- |
+| `v128.splat_i32x4(n)` / `splat_i64x2` / `splat_f32x4` / `splat_f64x2` | `(lane) -> v128` | every lane holds the operand |
+| `v128.extract_i32x4(v, l)` / `extract_i64x2` / `extract_f32x4` / `extract_f64x2` | `(v128, lane-idx) -> lane` | reads lane `l` (0-based; comptime) |
+| `v128.replace_i32x4(v, l, x)` / `replace_i64x2` / `replace_f32x4` / `replace_f64x2` | `(v128, lane-idx, lane) -> v128` | lane `l` becomes `x` |
+| `v128.add_i32x4(a, b)` … `add_i64x2`, `add_f32x4`, `add_f64x2` (and `sub_`, `mul_`) | `(v128, v128) -> v128` | lane-wise; integer mul wraps, float follows IEEE |
+| `v128.bitand(a, b)` / `bitor` / `bitxor` | `(v128, v128) -> v128` | shape-free whole-register bitwise |
+| `v128.load(p)` | `(ptr) -> v128` | 16 bytes at `p` (in-bounds, the §1.2 panic law) |
+| `v128.store(p, v)` | `(ptr, v128) -> unit` | writes 16 bytes at `p` |
+
+The set is closed: no comparisons, no `any_true`, no shuffle, no
+conversions — lanes come out as scalars and compare there (the
+minimal set's answer to masking; the follow-up wave carries the
+rest on this table's template).
+
 ## 20. `usize` is the index currency (W.R16, 0.2.x)
 
 `len` returns `usize`. An index position, a slice bound, and the

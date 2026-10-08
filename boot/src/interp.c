@@ -233,8 +233,8 @@ static void rd_instrs(Rd *r, WInstr **out) {
         u8 first = rd_u8(r);
         if (r->bad) return;
         u8 prefix = 0, code = first;
-        if (first == 0xFC) {
-            prefix = 0xFC;
+        if (first == 0xFC || first == 0xFD) {
+            prefix = first;
             code = rd_u8(r);
             if (r->bad) return;
         }
@@ -242,6 +242,30 @@ static void rd_instrs(Rd *r, WInstr **out) {
         WInstr in;
         memset(&in, 0, sizeof in);
         in.op = op;
+        if (prefix == 0xFD) {
+            // W.0.2.3j: the SIMD family — one WOp carries the
+            // subopcode (imm) and the lane immediate (t1); the
+            // memarg forms read their align/offset pair
+            in.op = OP_SIMD;
+            in.imm = code;
+            if (code == 0x1B || code == 0x1C || code == 0x1D
+                || code == 0x1E || code == 0x1F || code == 0x20
+                || code == 0x21 || code == 0x22) {
+                in.t1 = rd_u8(r);
+                if (r->bad) return;
+            } else {
+                in.t1 = 0xFFFFFFFFu;
+                if (code <= 0x0B) {   // the load family + v128.store
+                    rd_leb_u(r);      // align
+                    rd_leb_u(r);      // offset
+                    if (code == 0x0B) in.op = OP_SIMD_V128_STORE;
+                    else if (code == 0x00) in.op = OP_SIMD_V128_LOAD;
+                    else { /* other loads ride a later cut */ }
+                }
+            }
+            APUSH(*out, in);
+            continue;
+        }
         switch (op) {
         case OP_BLOCK: case OP_LOOP: case OP_IF: {
             depth++;
@@ -249,7 +273,8 @@ static void rd_instrs(Rd *r, WInstr **out) {
             if (r->bad) return;
             if (bt == 0x40) in.bt_void = true;
             else in.bt = bt == 0x7F ? VT_I32 : bt == 0x7E ? VT_I64
-                   : bt == 0x7D ? VT_F32 : VT_F64;
+                   : bt == 0x7D ? VT_F32 : bt == 0x7C ? VT_F64
+                   : VT_V128;
             break;
         }
         case OP_BR: case OP_BR_IF: case OP_CALL: case OP_LOCAL_GET:
@@ -331,14 +356,16 @@ WModule *wasm_load(const u8 *bytes, usize len) {
                 for (u64 k = 0; k < np && !r.bad; k++) {
                     u8 vt = rd_u8(&r);
                     ValType v = vt == 0x7F ? VT_I32 : vt == 0x7E ? VT_I64
-                             : vt == 0x7D ? VT_F32 : VT_F64;
+                             : vt == 0x7D ? VT_F32 : vt == 0x7C ? VT_F64
+                             : VT_V128;
                     APUSH(t.params, v);
                 }
                 u64 nr = rd_leb_u(&r);
                 for (u64 k = 0; k < nr && !r.bad; k++) {
                     u8 vt = rd_u8(&r);
                     ValType v = vt == 0x7F ? VT_I32 : vt == 0x7E ? VT_I64
-                             : vt == 0x7D ? VT_F32 : VT_F64;
+                             : vt == 0x7D ? VT_F32 : vt == 0x7C ? VT_F64
+                             : VT_V128;
                     APUSH(t.results, v);
                 }
                 APUSH(m->types, t);
@@ -449,7 +476,8 @@ WModule *wasm_load(const u8 *bytes, usize len) {
                 memset(&g, 0, sizeof g);
                 u8 vt = rd_u8(&r);
                 g.ty = vt == 0x7F ? VT_I32 : vt == 0x7E ? VT_I64
-                     : vt == 0x7D ? VT_F32 : VT_F64;
+                     : vt == 0x7D ? VT_F32 : vt == 0x7C ? VT_F64
+                     : VT_V128;
                 g.mut = rd_u8(&r) == 1;
                 u8 initop = rd_u8(&r);
                 if (initop == 0x41) g.init = (u64)(u32)(i32)rd_leb_s(&r);
@@ -491,7 +519,8 @@ WModule *wasm_load(const u8 *bytes, usize len) {
                     u64 cnt = rd_leb_u(&r);
                     u8 vt = rd_u8(&r);
                     ValType v = vt == 0x7F ? VT_I32 : vt == 0x7E ? VT_I64
-                             : vt == 0x7D ? VT_F32 : VT_F64;
+                             : vt == 0x7D ? VT_F32 : vt == 0x7C ? VT_F64
+                             : VT_V128;
                     for (u64 k = 0; k < cnt; k++) APUSH(m->funcs[i].locals, v);
                 }
                 rd_instrs(&r, &m->funcs[i].code);
@@ -670,6 +699,11 @@ typedef struct {
     bool trapped;
     int exit_code;
     bool exited;
+    // W.0.2.3j: the v128 pool — a v128 value rides the u64 value
+    // stack as an INDEX into this pair array (one slot per value,
+    // every arity walk stays width-1)
+    u64 *vpool;
+    usize vpool_n, vpool_cap;
 } Exe;
 
 static double f64_of(u64 v);
@@ -1395,6 +1429,201 @@ static bool do_br(Exe *x, u32 depth) {
     return true;
 }
 
+// ---- W.0.2.3j: the SIMD family ---------------------------------------------------------
+//
+// A v128 value is an index into Exe's pool (two u64s = 16 bytes,
+// little-endian lanes: i32x4 lanes 0..3 live in lo,lo,hi,hi; i64x2
+// lane 0 is lo; f32/f64 lanes are their bits).
+
+static void push_v128(Exe *x, u64 lo, u64 hi) {
+    if (x->vpool_n == x->vpool_cap) {
+        usize ncap = x->vpool_cap ? x->vpool_cap * 2 : 256;
+        x->vpool = arena_grow(g_ar, x->vpool, x->vpool_cap * 16,
+                              ncap * 16, 16);
+        x->vpool_cap = ncap;
+    }
+    x->vpool[x->vpool_n * 2] = lo;
+    x->vpool[x->vpool_n * 2 + 1] = hi;
+    push(x, (u64)x->vpool_n);
+    x->vpool_n++;
+}
+
+static void v128_at(Exe *x, u64 idx, u64 *lo, u64 *hi) {
+    *lo = x->vpool[idx * 2];
+    *hi = x->vpool[idx * 2 + 1];
+}
+
+static u32 lane32(u64 lo, u64 hi, int l) {
+    return l < 2 ? (u32)(lo >> (32 * l)) : (u32)(hi >> (32 * (l - 2)));
+}
+
+static u64 mk2lane64(u32 a, u32 b) {
+    return (u64)a | ((u64)b << 32);
+}
+
+static bool step_simd(Exe *x, u64 sub, u32 lane) {
+    u64 a, b, alo, ahi, blo, bhi;
+    u32 l32[4];
+    switch (sub) {
+    case 0x11:   // i32x4.splat
+        a = pop(x) & 0xFFFFFFFFu;
+        push_v128(x, mk2lane64((u32)a, (u32)a), mk2lane64((u32)a, (u32)a));
+        return true;
+    case 0x12:   // i64x2.splat
+        a = pop(x);
+        push_v128(x, a, a);
+        return true;
+    case 0x13: { // f32x4.splat (bits)
+        u32 f = (u32)pop(x);
+        u64 p = mk2lane64(f, f);
+        push_v128(x, p, p);
+        return true;
+    }
+    case 0x14:   // f64x2.splat (bits)
+        a = pop(x);
+        push_v128(x, a, a);
+        return true;
+    case 0x1B:   // i32x4.extract_lane
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        push(x, lane32(alo, ahi, (int)lane));
+        return true;
+    case 0x1D:   // i64x2.extract_lane
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        push(x, lane == 0 ? alo : ahi);
+        return true;
+    case 0x1F: { // f32x4.extract_lane (bits)
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        push(x, lane32(alo, ahi, (int)lane));
+        return true;
+    }
+    case 0x21:   // f64x2.extract_lane (bits)
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        push(x, lane == 0 ? alo : ahi);
+        return true;
+    case 0x1C: { // i32x4.replace_lane
+        u32 v = (u32)pop(x);
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        l32[0] = lane32(alo, ahi, 0);
+        l32[1] = lane32(alo, ahi, 1);
+        l32[2] = lane32(alo, ahi, 2);
+        l32[3] = lane32(alo, ahi, 3);
+        l32[lane] = v;
+        push_v128(x, mk2lane64(l32[0], l32[1]), mk2lane64(l32[2], l32[3]));
+        return true;
+    }
+    case 0x1E: { // i64x2.replace_lane
+        u64 v = pop(x);
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        if (lane == 0) alo = v; else ahi = v;
+        push_v128(x, alo, ahi);
+        return true;
+    }
+    case 0x20: { // f32x4.replace_lane (bits)
+        u32 v = (u32)pop(x);
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        l32[0] = lane32(alo, ahi, 0);
+        l32[1] = lane32(alo, ahi, 1);
+        l32[2] = lane32(alo, ahi, 2);
+        l32[3] = lane32(alo, ahi, 3);
+        l32[lane] = v;
+        push_v128(x, mk2lane64(l32[0], l32[1]), mk2lane64(l32[2], l32[3]));
+        return true;
+    }
+    case 0x22: { // f64x2.replace_lane (bits)
+        u64 v = pop(x);
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        if (lane == 0) alo = v; else ahi = v;
+        push_v128(x, alo, ahi);
+        return true;
+    }
+    case 0xAE: case 0xB1: case 0xB5:   // i32x4 add/sub/mul
+    case 0xCE: case 0xD1: case 0xD5: { // i64x2 add/sub/mul
+        bool w64 = sub == 0xCE || sub == 0xD1 || sub == 0xD5;
+        b = pop(x);
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        v128_at(x, b, &blo, &bhi);
+        if (w64) {
+            u64 r0, r1;
+            if (sub == 0xCE) { r0 = alo + blo; r1 = ahi + bhi; }
+            else if (sub == 0xD1) { r0 = alo - blo; r1 = ahi - bhi; }
+            else { r0 = alo * blo; r1 = ahi * bhi; }
+            push_v128(x, r0, r1);
+        } else {
+            u32 p0 = lane32(alo, ahi, 0), p1 = lane32(alo, ahi, 1);
+            u32 p2 = lane32(alo, ahi, 2), p3 = lane32(alo, ahi, 3);
+            u32 q0 = lane32(blo, bhi, 0), q1 = lane32(blo, bhi, 1);
+            u32 q2 = lane32(blo, bhi, 2), q3 = lane32(blo, bhi, 3);
+            u32 r0, r1, r2, r3;
+            if (sub == 0xAE) {
+                r0 = p0 + q0; r1 = p1 + q1; r2 = p2 + q2; r3 = p3 + q3;
+            } else if (sub == 0xB1) {
+                r0 = p0 - q0; r1 = p1 - q1; r2 = p2 - q2; r3 = p3 - q3;
+            } else {
+                r0 = p0 * q0; r1 = p1 * q1; r2 = p2 * q2; r3 = p3 * q3;
+            }
+            push_v128(x, mk2lane64(r0, r1), mk2lane64(r2, r3));
+        }
+        return true;
+    }
+    case 0xE4: case 0xE5: case 0xE6: { // f32x4 add/sub/mul
+        b = pop(x);
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        v128_at(x, b, &blo, &bhi);
+        for (int k = 0; k < 4; k++) {
+            u32 p = lane32(alo, ahi, k), q = lane32(blo, bhi, k);
+            float fp, fq;
+            memcpy(&fp, &p, 4);
+            memcpy(&fq, &q, 4);
+            float fr = sub == 0xE4 ? fp + fq : sub == 0xE5 ? fp - fq
+                                                       : fp * fq;
+            memcpy(&l32[k], &fr, 4);
+        }
+        push_v128(x, mk2lane64(l32[0], l32[1]), mk2lane64(l32[2], l32[3]));
+        return true;
+    }
+    case 0xF0: case 0xF1: case 0xF2: { // f64x2 add/sub/mul
+        b = pop(x);
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        v128_at(x, b, &blo, &bhi);
+        u64 outs[2];
+        u64 al[2] = { alo, ahi }, bl[2] = { blo, bhi };
+        for (int k = 0; k < 2; k++) {
+            double p, q;
+            memcpy(&p, &al[k], 8);
+            memcpy(&q, &bl[k], 8);
+            double r = sub == 0xF0 ? p + q : sub == 0xF1 ? p - q : p * q;
+            memcpy(&outs[k], &r, 8);
+        }
+        push_v128(x, outs[0], outs[1]);
+        return true;
+    }
+    case 0x4E: case 0x50: case 0x51: { // v128 and/or/xor
+        b = pop(x);
+        a = pop(x);
+        v128_at(x, a, &alo, &ahi);
+        v128_at(x, b, &blo, &bhi);
+        if (sub == 0x4E) push_v128(x, alo & blo, ahi & bhi);
+        else if (sub == 0x50) push_v128(x, alo | blo, ahi | bhi);
+        else push_v128(x, alo ^ blo, ahi ^ bhi);
+        return true;
+    }
+    default:
+        trap(x, "wasm: unhandled SIMD subopcode");
+        return false;
+    }
+}
+
 static bool step(Exe *x) {
     Frame *f = &x->frames[x->nframes - 1];
     WInstr *in = &f->code[f->pc++];
@@ -1598,6 +1827,26 @@ static bool step(Exe *x) {
         push(x, bits);
         return true;
     }
+    case OP_SIMD_V128_LOAD: {
+        u64 a = pop(x);
+        if (a + 16 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
+        u64 lo = 0, hi = 0;
+        for (int k = 0; k < 8; k++) lo |= (u64)x->mem[a + k] << (8 * k);
+        for (int k = 0; k < 8; k++) hi |= (u64)x->mem[a + 8 + k] << (8 * k);
+        push_v128(x, lo, hi);
+        return true;
+    }
+    case OP_SIMD_V128_STORE: {
+        u64 vi = pop(x);
+        u64 a = pop(x);
+        if (a + 16 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
+        u64 lo = x->vpool[vi * 2], hi = x->vpool[vi * 2 + 1];
+        for (int k = 0; k < 8; k++) x->mem[a + k] = (u8)(lo >> (8 * k));
+        for (int k = 0; k < 8; k++) x->mem[a + 8 + k] = (u8)(hi >> (8 * k));
+        return true;
+    }
+    case OP_SIMD:
+        return step_simd(x, in->imm, in->t1);
     case OP_I32_LOAD8_U: {
         a = pop(x);
         if (a >= x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }

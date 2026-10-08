@@ -81,7 +81,8 @@ static void record_cmp_refs(Ck *c, Ty *t) {
 }
 static bool slot_disables_default(Ty *t) {
     if (!t) return true;
-    if (t->kind == TY_SLICE || t->kind == TY_FN || t->kind == TY_PTR) return true;
+    if (t->kind == TY_SLICE || t->kind == TY_FN || t->kind == TY_PTR
+        || t->kind == TY_V128) return true;   // W.0.2.3j: the register value
     if (t->kind == TY_TUPLE) {
         // W.0.2.3b: a tuple slot disables exactly when an element
         // does — the refusal is inherited, never rescued
@@ -235,6 +236,12 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
         // compares to nothing — not even to itself
         diag_err(at->span, "ptr types are never comparable (addresses "
                  "are unobservable)");
+        return false;
+    case TY_V128:
+        // W.0.2.3j: the lane arrangement is the operator's, never
+        // the type's — a register compares lane-wise or not at all
+        diag_err(at->span, "v128 values are never comparable "
+                 "(extract the lanes and compare there)");
         return false;
     case TY_TUPLE: {
         // W.0.2.3b: slotwise default, elementwise — a disabling
@@ -547,6 +554,10 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
         return false;
     case TY_PTR:
         diag_err(at->span, "ptr values are never printable");
+        return false;
+    case TY_V128:
+        diag_err(at->span, "v128 values are never printable (extract "
+                 "the lanes and print those)");
         return false;
     case TY_WEAK:
         diag_err(at->span, "weak views are never printable");

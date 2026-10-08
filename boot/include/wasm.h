@@ -13,7 +13,7 @@
 
 #include "rho.h"
 
-typedef enum { VT_I32, VT_I64, VT_F32, VT_F64 } ValType;
+typedef enum { VT_I32, VT_I64, VT_F32, VT_F64, VT_V128 } ValType;
 
 typedef struct WType {
     ValType *params;
@@ -57,6 +57,9 @@ typedef enum {
     OP_I32_WRAP_I64, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U,
     OP_I32_REINTERPRET_F32, OP_I64_REINTERPRET_F64,
     OP_F32_REINTERPRET_I32, OP_F64_REINTERPRET_I64,
+    // W.0.2.3j: the SIMD family — 0xFD-prefixed; imm carries the
+    // subopcode, t1 the lane immediate (extract/replace)
+    OP_SIMD, OP_SIMD_V128_LOAD, OP_SIMD_V128_STORE,
 } WOp;
 
 typedef struct WInstr {

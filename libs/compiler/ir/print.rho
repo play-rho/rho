@@ -58,6 +58,24 @@ fn op_text(op: IrOp) -> string {
     IrOp.Const(v) => {
       return "const " + val_or_none(v);
     },
+    IrOp.Simd(sub, lane, ops) => {
+      let mut s = "simd " + format("{:x}", sub as i64);
+      if lane >= 0 {
+        s = s + " lane " + format("{}", lane as i64);
+      }
+      let mut i = 0;
+      while i < ops.len() {
+        s = s + " " + render_val(ops.get(i).get());
+        i = i + 1;
+      }
+      return s;
+    },
+    IrOp.SimdV128Load(a) => {
+      return "v128.load " + render_val(a);
+    },
+    IrOp.SimdV128Store(a, v) => {
+      return "v128.store " + render_val(a) + ", " + render_val(v);
+    },
     IrOp.Bin(k, a, b) => {
       return "bin " + bin_name(k) + " " + render_val(a) + ", " + render_val(b);
     },

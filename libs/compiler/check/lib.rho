@@ -238,7 +238,27 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
     },
     Ty.Slice(els) => {
       if len(els) > 0 {
+        // W.0.2.3j §19.1: a register value — never a slice element
+        match els[0] {
+          Ty.V128 => {
+            bail(mut ck, "v128 is a register value: bindings, parameters, results — never a slice element (the layout wave)");
+          },
+          _ => {},
+        }
         ty_validate(mut ck, els[0]);
+      }
+    },
+    Ty.Tuple(tels) => {
+      // W.0.2.3j: tuple lanes refuse the register value
+      let mut ti: usize = 0;
+      while ti < len(tels) {
+        match tels[ti] {
+          Ty.V128 => {
+            bail(mut ck, "v128 is a register value: bindings, parameters, results — never a tuple lane (the layout wave)");
+          },
+          _ => {},
+        }
+        ti = ti + 1;
       }
     },
     Ty.Array(aels, n) => {
@@ -251,6 +271,11 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
           },
           Ty.Fn(_, _) => {
             bail(mut ck, "array '" + render(t) + "': weak and fn elements ride the weak-views wave");
+          },
+          Ty.V128 => {
+            // W.0.2.3j §19.1: 16-byte lane alignment rides the
+            // layout wave
+            bail(mut ck, "v128 is a register value: bindings, parameters, results — never an array row (the layout wave)");
           },
           _ => {},
         }
@@ -548,6 +573,12 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           // W.R11: addresses are unobservable; a raw ptr compares
           // to nothing — not even to itself
           bail(mut ck, "ptr types are never comparable (addresses are unobservable)");
+          return Ty.Err;
+        },
+        Ty.V128 => {
+          // W.0.2.3j §19.1: the lane arrangement is the operator's,
+          // never the type's
+          bail(mut ck, "v128 values are never comparable (extract the lanes and compare there)");
           return Ty.Err;
         },
         Ty.App(name, args) => {
@@ -3053,6 +3084,96 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
   if wasm && nm == "memory_grow" {
     id = 14;
   }
+  // W.0.2.3j (§19.1): the v128 minimal set — the ids are boot's
+  // INTR_* numbers (append-only, the cross-compiler contract)
+  let v128ns = ns == "v128";
+  if v128ns && nm == "splat_i32x4" {
+    id = 16;
+  }
+  if v128ns && nm == "splat_i64x2" {
+    id = 17;
+  }
+  if v128ns && nm == "splat_f32x4" {
+    id = 18;
+  }
+  if v128ns && nm == "splat_f64x2" {
+    id = 19;
+  }
+  if v128ns && nm == "extract_i32x4" {
+    id = 20;
+  }
+  if v128ns && nm == "extract_i64x2" {
+    id = 21;
+  }
+  if v128ns && nm == "extract_f32x4" {
+    id = 22;
+  }
+  if v128ns && nm == "extract_f64x2" {
+    id = 23;
+  }
+  if v128ns && nm == "replace_i32x4" {
+    id = 24;
+  }
+  if v128ns && nm == "replace_i64x2" {
+    id = 25;
+  }
+  if v128ns && nm == "replace_f32x4" {
+    id = 26;
+  }
+  if v128ns && nm == "replace_f64x2" {
+    id = 27;
+  }
+  if v128ns && nm == "add_i32x4" {
+    id = 28;
+  }
+  if v128ns && nm == "add_i64x2" {
+    id = 29;
+  }
+  if v128ns && nm == "add_f32x4" {
+    id = 30;
+  }
+  if v128ns && nm == "add_f64x2" {
+    id = 31;
+  }
+  if v128ns && nm == "sub_i32x4" {
+    id = 32;
+  }
+  if v128ns && nm == "sub_i64x2" {
+    id = 33;
+  }
+  if v128ns && nm == "sub_f32x4" {
+    id = 34;
+  }
+  if v128ns && nm == "sub_f64x2" {
+    id = 35;
+  }
+  if v128ns && nm == "mul_i32x4" {
+    id = 36;
+  }
+  if v128ns && nm == "mul_i64x2" {
+    id = 37;
+  }
+  if v128ns && nm == "mul_f32x4" {
+    id = 38;
+  }
+  if v128ns && nm == "mul_f64x2" {
+    id = 39;
+  }
+  if v128ns && nm == "bitand" {
+    id = 40;
+  }
+  if v128ns && nm == "bitor" {
+    id = 41;
+  }
+  if v128ns && nm == "bitxor" {
+    id = 42;
+  }
+  if v128ns && nm == "load" {
+    id = 43;
+  }
+  if v128ns && nm == "store" {
+    id = 44;
+  }
   if wasm && nm == "table_size" {
     bail(mut ck, "intrinsics.wasm.table_size rides a later 0.2.x cut (the table is kernel-internal today)");
     return Ty.Err;
@@ -3303,6 +3424,153 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
     expr_ty(mut ck, e.args.get(0).get(), Option.None);
     e.intr = id;
     return Ty.I32;
+  }
+  // W.0.2.3j (§19.1): the v128 minimal set's typing
+  if id >= 16 && id <= 19 {
+    // splat_X(lane) -> v128
+    if na != 1 {
+      bail(mut ck, "intrinsics.v128.splat takes 1 arg");
+      return Ty.Err;
+    }
+    let want = match id {
+      16 => Ty.I32,
+      17 => Ty.I64,
+      18 => Ty.F32,
+      _ => Ty.F64,
+    };
+    let at = expr_ty(mut ck, e.args.get(0).get(), Option.Some(want));
+    if !same(at, want) && !ty_is_err(at) {
+      bail(mut ck, "the splat wants '" + render(want) + "', got '" + render(at) + "'");
+      return Ty.Err;
+    }
+    e.intr = id;
+    return Ty.V128;
+  }
+  if id >= 20 && id <= 27 {
+    // extract/replace: (v128, lane-lit[, lane]) -> lane|v128
+    let repl = id >= 24;
+    let want_n = if repl {
+      3
+    } else {
+      2
+    };
+    if na != want_n {
+      bail(mut ck, "the lane op takes " + format("{}", want_n as i64) + " arg(s)");
+      return Ty.Err;
+    }
+    let vt = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    match vt {
+      Ty.V128 => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "the lane op wants a v128 first");
+        return Ty.Err;
+      },
+    }
+    let lanes: u32 = if id == 21 || id == 23 || id == 25 || id == 27 {
+      2
+    } else {
+      4
+    };
+    let ln = e.args.get(1).get();
+    if ln.kind != NodeKind.Int || ln.ival >= lanes as u64 {
+      bail(mut ck, "the lane index is a literal 0.." + format("{}", lanes as i64 - 1));
+      return Ty.Err;
+    }
+    if repl {
+      let want2 = match id {
+        24 => Ty.I32,
+        25 => Ty.I64,
+        26 => Ty.F32,
+        _ => Ty.F64,
+      };
+      let at2 = expr_ty(mut ck, e.args.get(2).get(), Option.Some(want2));
+      if !same(at2, want2) && !ty_is_err(at2) {
+        bail(mut ck, "the replace wants '" + render(want2) + "', got '" + render(at2) + "'");
+        return Ty.Err;
+      }
+      e.intr = id;
+      return Ty.V128;
+    }
+    e.intr = id;
+    return match id {
+      20 => Ty.I32,
+      21 => Ty.I64,
+      22 => Ty.F32,
+      _ => Ty.F64,
+    };
+  }
+  if id >= 28 && id <= 42 {
+    // arith + bitwise: (v128, v128) -> v128
+    if na != 2 {
+      bail(mut ck, "intrinsics.v128 lane ops take 2 args");
+      return Ty.Err;
+    }
+    let v0 = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    let v1 = expr_ty(mut ck, e.args.get(1).get(), Option.None);
+    match v0 {
+      Ty.V128 => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "the lane op wants (v128, v128)");
+        return Ty.Err;
+      },
+    }
+    match v1 {
+      Ty.V128 => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "the lane op wants (v128, v128)");
+        return Ty.Err;
+      },
+    }
+    e.intr = id;
+    return Ty.V128;
+  }
+  if id == 43 {
+    // load(ptr) -> v128
+    if na != 1 {
+      bail(mut ck, "intrinsics.v128.load takes 1 arg");
+      return Ty.Err;
+    }
+    let at = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    match at {
+      Ty.Ptr(_) => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.v128.load wants a ptr (16 in-bounds bytes are read)");
+        return Ty.Err;
+      },
+    }
+    e.intr = id;
+    return Ty.V128;
+  }
+  if id == 44 {
+    // store(ptr, v128) -> unit
+    if na != 2 {
+      bail(mut ck, "intrinsics.v128.store takes 2 args");
+      return Ty.Err;
+    }
+    let at = expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    let vt = expr_ty(mut ck, e.args.get(1).get(), Option.None);
+    match at {
+      Ty.Ptr(_) => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.v128.store wants a ptr first");
+        return Ty.Err;
+      },
+    }
+    match vt {
+      Ty.V128 => {},
+      Ty.Err => {},
+      _ => {
+        bail(mut ck, "intrinsics.v128.store wants a v128 second (16 bytes are written)");
+        return Ty.Err;
+      },
+    }
+    e.intr = id;
+    return Ty.Unit;
   }
   return Ty.Err;
 }
@@ -7001,6 +7269,14 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
         if d.kind == NodeKind.StructDecl {
           let mut fi2 = 0;
           while fi2 < d.fields.len() {
+            // W.0.2.3j §19.1: 16-byte field alignment rides the
+            // layout wave
+            match d.fields.get(fi2).get().ty {
+              Ty.V128 => {
+                bail(mut ck, "v128 is a register value: bindings, parameters, results — never a struct field (the layout wave)");
+              },
+              _ => {},
+            }
             ty_validate(mut ck, d.fields.get(fi2).get().ty);
             fi2 = fi2 + 1;
           }
@@ -7134,6 +7410,7 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
                       Ty.Weak(_) => " (rho-internal shape)",
                       Ty.Shared(_) => " (rho-internal shape)",
                       Ty.Atomic(_) => " (rho-internal shape)",
+                      Ty.V128 => " (rho-internal shape)",
                       _ => "",
                     };
                     if bad != "" {
@@ -7149,6 +7426,7 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
                   Ty.Weak(_) => " (rho-internal shape)",
                   Ty.Shared(_) => " (rho-internal shape)",
                   Ty.Atomic(_) => " (rho-internal shape)",
+                  Ty.V128 => " (rho-internal shape)",
                   _ => "",
                 };
                 if bad2 != "" {

@@ -39,6 +39,7 @@ bool ck_zero_safe(Ck *c, Ty *t) {
     case TY_BOOL: case TY_F32: case TY_F64:
     case TY_I8: case TY_I16: case TY_I32: case TY_I64:
     case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
+    case TY_V128:   // W.0.2.3j §19.1: zeroed lanes are legal
         return true;
     case TY_APP: {
         const char *n = sym_str(t->u.app.name);
@@ -512,6 +513,39 @@ static Ty *ck_intrinsic(Ck *c, Node *e, Ty *want) {
     else if (core && strcmp(nm, "reinterpret") == 0) id = INTR_REINTERPRET;
     else if (wasm && strcmp(nm, "memory_size") == 0) id = INTR_MEM_SIZE;
     else if (wasm && strcmp(nm, "memory_grow") == 0) id = INTR_MEM_GROW;
+    else if (strcmp(ns, "v128") == 0) {
+        // W.0.2.3j (§19.1): the SIMD minimal set — four lane
+        // widths; the id table is append-only
+        if (strcmp(nm, "splat_i32x4") == 0) id = INTR_V128_SPLAT_I32X4;
+        else if (strcmp(nm, "splat_i64x2") == 0) id = INTR_V128_SPLAT_I64X2;
+        else if (strcmp(nm, "splat_f32x4") == 0) id = INTR_V128_SPLAT_F32X4;
+        else if (strcmp(nm, "splat_f64x2") == 0) id = INTR_V128_SPLAT_F64X2;
+        else if (strcmp(nm, "extract_i32x4") == 0) id = INTR_V128_EXTRACT_I32X4;
+        else if (strcmp(nm, "extract_i64x2") == 0) id = INTR_V128_EXTRACT_I64X2;
+        else if (strcmp(nm, "extract_f32x4") == 0) id = INTR_V128_EXTRACT_F32X4;
+        else if (strcmp(nm, "extract_f64x2") == 0) id = INTR_V128_EXTRACT_F64X2;
+        else if (strcmp(nm, "replace_i32x4") == 0) id = INTR_V128_REPLACE_I32X4;
+        else if (strcmp(nm, "replace_i64x2") == 0) id = INTR_V128_REPLACE_I64X2;
+        else if (strcmp(nm, "replace_f32x4") == 0) id = INTR_V128_REPLACE_F32X4;
+        else if (strcmp(nm, "replace_f64x2") == 0) id = INTR_V128_REPLACE_F64X2;
+        else if (strcmp(nm, "add_i32x4") == 0) id = INTR_V128_ADD_I32X4;
+        else if (strcmp(nm, "add_i64x2") == 0) id = INTR_V128_ADD_I64X2;
+        else if (strcmp(nm, "add_f32x4") == 0) id = INTR_V128_ADD_F32X4;
+        else if (strcmp(nm, "add_f64x2") == 0) id = INTR_V128_ADD_F64X2;
+        else if (strcmp(nm, "sub_i32x4") == 0) id = INTR_V128_SUB_I32X4;
+        else if (strcmp(nm, "sub_i64x2") == 0) id = INTR_V128_SUB_I64X2;
+        else if (strcmp(nm, "sub_f32x4") == 0) id = INTR_V128_SUB_F32X4;
+        else if (strcmp(nm, "sub_f64x2") == 0) id = INTR_V128_SUB_F64X2;
+        else if (strcmp(nm, "mul_i32x4") == 0) id = INTR_V128_MUL_I32X4;
+        else if (strcmp(nm, "mul_i64x2") == 0) id = INTR_V128_MUL_I64X2;
+        else if (strcmp(nm, "mul_f32x4") == 0) id = INTR_V128_MUL_F32X4;
+        else if (strcmp(nm, "mul_f64x2") == 0) id = INTR_V128_MUL_F64X2;
+        else if (strcmp(nm, "bitand") == 0) id = INTR_V128_BITAND;
+        else if (strcmp(nm, "bitor") == 0) id = INTR_V128_BITOR;
+        else if (strcmp(nm, "bitxor") == 0) id = INTR_V128_BITXOR;
+        else if (strcmp(nm, "load") == 0) id = INTR_V128_LOAD;
+        else if (strcmp(nm, "store") == 0) id = INTR_V128_STORE;
+    }
     else if (wasm && strcmp(nm, "table_size") == 0) {
         // rides a later cut: table.size is a prefixed opcode (0xFC
         // 0x10) the writers do not carry, and the table is kernel-
@@ -631,6 +665,119 @@ static Ty *ck_intrinsic(Ck *c, Node *e, Ty *want) {
         ck_expr(c, intr_arg(e, 0), NULL);
         s->intrinsic = id;
         return sem_set(e, ty_new(TY_I32))->ty;
+    case INTR_V128_SPLAT_I32X4: case INTR_V128_SPLAT_I64X2:
+    case INTR_V128_SPLAT_F32X4: case INTR_V128_SPLAT_F64X2: {
+        // §19.1: every lane holds the operand
+        if (na != 1) { diag_err(e->span, "intrinsics.v128.%s takes 1 arg", nm); goto bad; }
+        Ty *want = id == INTR_V128_SPLAT_I32X4 ? ty_new(TY_I32)
+                 : id == INTR_V128_SPLAT_I64X2 ? ty_new(TY_I64)
+                 : id == INTR_V128_SPLAT_F32X4 ? ty_new(TY_F32)
+                 : ty_new(TY_F64);
+        Ty *at = ck_expr(c, intr_arg(e, 0), want);
+        if (!ty_eq(at, want) && !ty_is_err(at)) {
+            diag_err(e->span, "intrinsics.v128.%s wants '%s', got '%s'",
+                     nm, ty_fmt(want), ty_fmt(at));
+            goto bad;
+        }
+        s->intrinsic = id;
+        return sem_set(e, ty_new(TY_V128))->ty;
+    }
+    case INTR_V128_EXTRACT_I32X4: case INTR_V128_EXTRACT_I64X2:
+    case INTR_V128_EXTRACT_F32X4: case INTR_V128_EXTRACT_F64X2:
+    case INTR_V128_REPLACE_I32X4: case INTR_V128_REPLACE_I64X2:
+    case INTR_V128_REPLACE_F32X4: case INTR_V128_REPLACE_F64X2: {
+        // §19.1: (v128, lane-lit) -> lane / (v128, lane-lit, lane) -> v128
+        bool repl = id >= INTR_V128_REPLACE_I32X4
+                    && id <= INTR_V128_REPLACE_F64X2;
+        usize want_n = repl ? 3 : 2;
+        if (na != want_n) {
+            diag_err(e->span, "intrinsics.v128.%s takes %zu arg(s)",
+                     nm, want_n);
+            goto bad;
+        }
+        Ty *vt = ck_expr(c, intr_arg(e, 0), NULL);
+        if (vt->kind != TY_V128 && !ty_is_err(vt)) {
+            diag_err(e->span, "intrinsics.v128.%s wants a v128 first",
+                     nm);
+            goto bad;
+        }
+        // the lane index is a comptime literal in range
+        Node *ln = intr_arg(e, 1);
+        u32 lanes = (id == INTR_V128_EXTRACT_I64X2
+                     || id == INTR_V128_EXTRACT_F64X2
+                     || id == INTR_V128_REPLACE_I64X2
+                     || id == INTR_V128_REPLACE_F64X2) ? 2 : 4;
+        if (ln->kind != ND_INT || ln->u.lit.ival >= lanes) {
+            diag_err(e->span, "intrinsics.v128.%s: the lane index is "
+                     "a literal 0..%u", nm, lanes - 1);
+            goto bad;
+        }
+        if (repl) {
+            Ty *want = id == INTR_V128_REPLACE_I32X4 ? ty_new(TY_I32)
+                     : id == INTR_V128_REPLACE_I64X2 ? ty_new(TY_I64)
+                     : id == INTR_V128_REPLACE_F32X4 ? ty_new(TY_F32)
+                     : ty_new(TY_F64);
+            Ty *at = ck_expr(c, intr_arg(e, 2), want);
+            if (!ty_eq(at, want) && !ty_is_err(at)) {
+                diag_err(e->span, "intrinsics.v128.%s wants '%s', got "
+                         "'%s'", nm, ty_fmt(want), ty_fmt(at));
+                goto bad;
+            }
+            s->intrinsic = id;
+            return sem_set(e, ty_new(TY_V128))->ty;
+        }
+        s->intrinsic = id;
+        Ty *out = id == INTR_V128_EXTRACT_I32X4 ? ty_new(TY_I32)
+                : id == INTR_V128_EXTRACT_I64X2 ? ty_new(TY_I64)
+                : id == INTR_V128_EXTRACT_F32X4 ? ty_new(TY_F32)
+                : ty_new(TY_F64);
+        return sem_set(e, out)->ty;
+    }
+    case INTR_V128_ADD_I32X4: case INTR_V128_ADD_I64X2:
+    case INTR_V128_ADD_F32X4: case INTR_V128_ADD_F64X2:
+    case INTR_V128_SUB_I32X4: case INTR_V128_SUB_I64X2:
+    case INTR_V128_SUB_F32X4: case INTR_V128_SUB_F64X2:
+    case INTR_V128_MUL_I32X4: case INTR_V128_MUL_I64X2:
+    case INTR_V128_MUL_F32X4: case INTR_V128_MUL_F64X2:
+    case INTR_V128_BITAND: case INTR_V128_BITOR: case INTR_V128_BITXOR: {
+        // §19.1: lane-wise (or shape-free bitwise), both v128
+        if (na != 2) { diag_err(e->span, "intrinsics.v128.%s takes 2 args", nm); goto bad; }
+        Ty *v0 = ck_expr(c, intr_arg(e, 0), NULL);
+        Ty *v1 = ck_expr(c, intr_arg(e, 1), NULL);
+        if ((v0->kind != TY_V128 && !ty_is_err(v0))
+            || (v1->kind != TY_V128 && !ty_is_err(v1))) {
+            diag_err(e->span, "intrinsics.v128.%s wants (v128, v128)",
+                     nm);
+            goto bad;
+        }
+        s->intrinsic = id;
+        return sem_set(e, ty_new(TY_V128))->ty;
+    }
+    case INTR_V128_LOAD:
+        if (na != 1) { diag_err(e->span, "intrinsics.v128.load takes 1 arg"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) {
+            diag_err(e->span, "intrinsics.v128.load wants a ptr (16 "
+                     "in-bounds bytes are read)");
+            goto bad;
+        }
+        s->intrinsic = id;
+        return sem_set(e, ty_new(TY_V128))->ty;
+    case INTR_V128_STORE:
+        if (na != 2) { diag_err(e->span, "intrinsics.v128.store takes 2 args"); goto bad; }
+        a0 = ck_expr(c, intr_arg(e, 0), NULL);
+        Ty *v = ck_expr(c, intr_arg(e, 1), NULL);
+        if (a0->kind != TY_PTR && !ty_is_err(a0)) {
+            diag_err(e->span, "intrinsics.v128.store wants a ptr first");
+            goto bad;
+        }
+        if (v->kind != TY_V128 && !ty_is_err(v)) {
+            diag_err(e->span, "intrinsics.v128.store wants a v128 "
+                     "second (16 bytes are written)");
+            goto bad;
+        }
+        s->intrinsic = id;
+        return sem_set(e, ty_unit())->ty;
     }
 bad:
     return sem_set(e, ty_err())->ty;

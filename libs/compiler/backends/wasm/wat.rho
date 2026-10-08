@@ -27,11 +27,23 @@ fn vt_name(t: ValT) -> string {
     ValT.F64 => {
       return "f64";
     },
+    ValT.V128 => {
+      return "v128";
+    },
   }
   return "?";
 }
 fn op_name(op: WOp) -> string {
   match op {
+    WOp.Simd => {
+      return "simd";
+    },
+    WOp.SimdV128Load => {
+      return "v128.load";
+    },
+    WOp.SimdV128Store => {
+      return "v128.store";
+    },
     WOp.Unreachable => {
       return "unreachable";
     },
@@ -555,6 +567,9 @@ pub fn wat(m: WModule) -> string {
       };
       parts.push("  (global (;" + format("{}", i as i64) + ";) (" + vt_name(g.ty) + " " + mutability + ") (");
       match g.ty {
+        ValT.V128 => {
+          parts.push("v128.const i32x4 0 0 0 0");
+        },
         ValT.I32 => {
           parts.push("i32.const " + format("{}", ((g.init as u32) as i32) as i64));
         },

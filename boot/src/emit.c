@@ -79,6 +79,7 @@ ValType lane_of(Ty *t) {
     case TY_I64: case TY_U64: return VT_I64;
     case TY_F32: return VT_F32;
     case TY_F64: return VT_F64;
+    case TY_V128: return VT_V128;   // W.0.2.3j: the register lane
     default: return VT_I32;   // ints, bool, pairs, enum rows ride i32
     }
 }
@@ -711,6 +712,17 @@ static Node *emit_intr_arg(Node *n, usize i) {
     return n->kind == ND_CALL ? n->u.call.args[i] : n->u.method.args[i];
 }
 
+// W.0.2.3j: push one SIMD instruction — the subopcode in imm, the
+// lane immediate in t1 (0xFFFFFFFF = none; extract/replace carry it)
+static void simd(Em *em, u64 subop, u32 lane) {
+    WInstr in;
+    memset(&in, 0, sizeof in);
+    in.op = OP_SIMD;
+    in.imm = subop;
+    in.t1 = lane;
+    APUSH(em->code, in);
+}
+
 static void emit_intrinsic(Em *em, Node *n, int id) {
     Node **args = n->kind == ND_CALL ? n->u.call.args : n->u.method.args;
     usize na = ALEN(args);
@@ -802,6 +814,75 @@ static void emit_intrinsic(Em *em, Node *n, int id) {
         emit_expr(em, emit_intr_arg(n, 0));
         e(em, OP_MEMORY_GROW, 0);
         return;
+    case INTR_V128_SPLAT_I32X4: case INTR_V128_SPLAT_I64X2:
+    case INTR_V128_SPLAT_F32X4: case INTR_V128_SPLAT_F64X2:
+        emit_expr(em, emit_intr_arg(n, 0));
+        simd(em, id == INTR_V128_SPLAT_I32X4 ? 0x11
+           : id == INTR_V128_SPLAT_I64X2 ? 0x12
+           : id == INTR_V128_SPLAT_F32X4 ? 0x13 : 0x14, 0xFFFFFFFFu);
+        return;
+    case INTR_V128_EXTRACT_I32X4: case INTR_V128_EXTRACT_I64X2:
+    case INTR_V128_EXTRACT_F32X4: case INTR_V128_EXTRACT_F64X2: {
+        emit_expr(em, emit_intr_arg(n, 0));
+        u32 lane = (u32)emit_intr_arg(n, 1)->u.lit.ival;
+        simd(em, id == INTR_V128_EXTRACT_I32X4 ? 0x1B
+           : id == INTR_V128_EXTRACT_I64X2 ? 0x1D
+           : id == INTR_V128_EXTRACT_F32X4 ? 0x1F : 0x21, lane);
+        return;
+    }
+    case INTR_V128_REPLACE_I32X4: case INTR_V128_REPLACE_I64X2:
+    case INTR_V128_REPLACE_F32X4: case INTR_V128_REPLACE_F64X2: {
+        emit_expr(em, emit_intr_arg(n, 0));
+        emit_expr(em, emit_intr_arg(n, 2));
+        u32 lane = (u32)emit_intr_arg(n, 1)->u.lit.ival;
+        simd(em, id == INTR_V128_REPLACE_I32X4 ? 0x1C
+           : id == INTR_V128_REPLACE_I64X2 ? 0x1E
+           : id == INTR_V128_REPLACE_F32X4 ? 0x20 : 0x22, lane);
+        return;
+    }
+    case INTR_V128_ADD_I32X4: case INTR_V128_ADD_I64X2:
+    case INTR_V128_ADD_F32X4: case INTR_V128_ADD_F64X2:
+    case INTR_V128_SUB_I32X4: case INTR_V128_SUB_I64X2:
+    case INTR_V128_SUB_F32X4: case INTR_V128_SUB_F64X2:
+    case INTR_V128_MUL_I32X4: case INTR_V128_MUL_I64X2:
+    case INTR_V128_MUL_F32X4: case INTR_V128_MUL_F64X2: {
+        emit_expr(em, emit_intr_arg(n, 0));
+        emit_expr(em, emit_intr_arg(n, 1));
+        u64 sub = 0;
+        int op = (id - INTR_V128_ADD_I32X4) / 4;   // 0 add, 1 sub, 2 mul
+        int shp = (id - INTR_V128_ADD_I32X4) % 4;  // i32x4 i64x2 f32x4 f64x2
+        static const u64 tbl[3][4] = {
+            { 0xAE, 0xCE, 0xE4, 0xF0 },   // add
+            { 0xB1, 0xD1, 0xE5, 0xF1 },   // sub
+            { 0xB5, 0xD5, 0xE6, 0xF2 },   // mul
+        };
+        sub = tbl[op][shp];
+        simd(em, sub, 0xFFFFFFFFu);
+        return;
+    }
+    case INTR_V128_BITAND: case INTR_V128_BITOR: case INTR_V128_BITXOR:
+        emit_expr(em, emit_intr_arg(n, 0));
+        emit_expr(em, emit_intr_arg(n, 1));
+        simd(em, id == INTR_V128_BITAND ? 0x4E
+           : id == INTR_V128_BITOR ? 0x50 : 0x51, 0xFFFFFFFFu);
+        return;
+    case INTR_V128_LOAD: {
+        WInstr in;
+        memset(&in, 0, sizeof in);
+        in.op = OP_SIMD_V128_LOAD;
+        emit_expr(em, emit_intr_arg(n, 0));
+        APUSH(em->code, in);
+        return;
+    }
+    case INTR_V128_STORE: {
+        WInstr in;
+        memset(&in, 0, sizeof in);
+        in.op = OP_SIMD_V128_STORE;
+        emit_expr(em, emit_intr_arg(n, 0));
+        emit_expr(em, emit_intr_arg(n, 1));
+        APUSH(em->code, in);
+        return;
+    }
     default:
         diag_err(n->span, "emit: unhandled intrinsic %d", id);
         return;

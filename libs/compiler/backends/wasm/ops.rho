@@ -136,6 +136,11 @@ pub enum WOp {
   I64ReinterpretF64,
   F32ReinterpretI32,
   F64ReinterpretI64,
+  // W.0.2.3j: the SIMD family — serialized by encode_instr's own
+  // 0xFD path (imm = the subopcode, t1 = the lane, -1 = none)
+  Simd,
+  SimdV128Load,
+  SimdV128Store,
 }
 // the spec bytes of one opcode: prefix 0 = single byte, 0xFC the
 // sat-trunc family (their codes ride a uleb that stays one byte)
@@ -528,6 +533,18 @@ pub fn op_bytes(op: WOp) -> OpBytes {
     },
     WOp.I64TruncSatF64 => {
       return ob(252, 6);
+    },
+    // W.0.2.3j: the SIMD family never reaches here (encode_instr
+    // serializes the 0xFD path itself); the marker keeps the match
+    // exhaustive
+    WOp.Simd => {
+      return ob(253, 0);
+    },
+    WOp.SimdV128Load => {
+      return ob(253, 0);
+    },
+    WOp.SimdV128Store => {
+      return ob(253, 11);
     },
   }
   return ob(0, 255);

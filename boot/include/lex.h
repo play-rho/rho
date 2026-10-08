@@ -61,6 +61,7 @@ typedef enum {
     T_ANDEQ, T_OREQ, T_XOREQ, T_SHLEQ, T_SHREQ,
     T_AMPAMP, T_PIPEPIPE,
     T_QUESTION,
+    T_V128TY,   // W.0.2.3j: the v128 builtin type name
 } TokenKind;
 
 const char *tok_str(TokenKind k);
