@@ -1779,6 +1779,30 @@ and `intrinsics.native` (D6).
       =amd64fnan (FNe(NaN,4)=true AND FEq(NaN,NaN)=false, exit
       42 — the NaN law at runtime). native_smoke SEVENTEEN
       images PASS.]
+      [slice 7b landed 2026-10-09 session 24: the F64 lane on
+      arm64 — the 7a twin over NEON/aapcs64. The V file
+      allocates v0..v7 + v16..v29 (v8..v15 the callee-saved low
+      halves, never touched); v30 the reload scratch, v31 the
+      def park. Consts ladder into x17 then FMOV Dd, X17; Bin
+      seats FMOV + the scalar D-ops; spills ride the D-width
+      STR/LDR over the same [sp,#8k] slots; params/args seat per
+      class (v0..v7 counted apart from x0..x7); ret seats v0;
+      the pm resolver moves float pairs through FMOV with the
+      v30 cycle park. THE NaN LAW IS NATIVE on arm64: unordered
+      FCMP sets N=0 Z=0 C=1 V=1, so EVERY condition (eq reads
+      Z, ne reads Z, gt/ge read N==V) is the IEEE verdict
+      directly — no swap fixups, no arithmetic law; the lt/le
+      SWAP keeps encoding symmetry with 7a; all six kinds may
+      fuse into brifs. Two UNDEFINED-encoding defects the FIRST
+      NATIVE exec caught: FMOV Dd, Xn's base is 0x9E670000 (the
+      drafted 0x9E6704xx bit-10 form SIGILLs on real silicon),
+      and FCMP's REGISTER form carries ZERO low bits (the 31
+      pattern belongs to the #0.0 form — 0x1E6020xx1F is
+      undefined; a truncation/NOP bisect over the running image
+      isolated both). Pins: battery_native 49/49 (the six 7b
+      rows). Exec: =arm64fadd/=arm64flt/=arm64fnan under
+      linux/arm64 NATIVE on this host — the NaN law verified on
+      REAL HARDWARE. native_smoke TWENTY images PASS.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
@@ -3271,6 +3295,16 @@ first). The additive law (plan §0) governs everything.
 - The exec-proof discipline held: every one of these was caught
   by an image that RUNS, pinned the same day, and the battery
   grew a row per law.
+- 7b (arm64 F64): the NEON twin of 7a, landed the same session.
+  The NaN law needs no fixups on arm64 (the plain conditions
+  are the IEEE verdicts over FCMP's unordered flags) — the
+  whole slice mirrors 7a's machinery over the V file. TWO more
+  encoding defects caught by the FIRST native exec: the FMOV
+  Dd,Xn bit-10 form and the FCMP register-form's low bits (both
+  undefined on real silicon, both isolated by truncation/NOP
+  bisects over the running image). battery_native 49/49;
+  native_smoke TWENTY images PASS — the three arm64 float
+  images run NATIVE on this host (real hardware).
 
 ### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing; N1.0 native: the docker-up proofs, 5c/6a/6b)
 

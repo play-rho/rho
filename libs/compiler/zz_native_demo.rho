@@ -505,5 +505,33 @@ fn main() {
         dump(EM_X86_64, entry_stub_amd64(c));
       },
     }
+    // the arm64 twins (7b — native exec on the arm64 host: the
+    // REAL-hardware float proofs, no emulator in the loop)
+    {
+      let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+      fns.push(fmf);
+      fns.push(fhf);
+      match isel_module_arm64(fns) {
+        Result.Err(e) => { printf("ERR fadd-arm {}\n", e); },
+        Result.Ok(c) => {
+          printf("=arm64fadd\n");
+          dump(EM_AARCH64, entry_stub_arm64(c));
+        },
+      }
+    };
+    match isel_arm64(ffl) {
+      Result.Err(e) => { printf("ERR flt-arm {}\n", e); },
+      Result.Ok(c) => {
+        printf("=arm64flt\n");
+        dump(EM_AARCH64, entry_stub_arm64(c));
+      },
+    }
+    match isel_arm64(fnan) {
+      Result.Err(e) => { printf("ERR fnan-arm {}\n", e); },
+      Result.Ok(c) => {
+        printf("=arm64fnan\n");
+        dump(EM_AARCH64, entry_stub_arm64(c));
+      },
+    }
   };
 }

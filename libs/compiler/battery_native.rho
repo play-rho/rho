@@ -545,15 +545,18 @@ test "isel_arm64: the fused branch emits SUBS + B.cond with patched displacement
     },
   }
 }
-test "isel_arm64: the surface refuses floats, i32 lanes, and block args" {
+test "isel_arm64: the surface refuses i32/f32 lanes and block-arg consts" {
+  // float bins COMPILE now (7b); the F32 lane refuses — the
+  // lane law is 1/3 only (the 7a twin)
+  let mut f32r = Vec[u32] { buf: [2, 2, 2], n: 3 };
   let mut fb = Vec[Inst] { buf: [], n: 0 };
-  fb.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FAdd, Val.Reg(0), Val.Reg(1)) });
+  fb.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
   let mut bf = Vec[IrBlock] { buf: [], n: 0 };
   bf.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: fb, term: Term.Ret(Val.Reg(2)) });
-  let ff = IrFunc { name: "f", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  let ff = IrFunc { name: "f", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: f32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(ff) {
-    Result.Ok(_) => { panic("float bin must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "integer slice")); },
+    Result.Ok(_) => { panic("f32 lanes must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
   }
   let mut i32r = Vec[u32] { buf: [], n: 0 };
   i32r.push(0);
@@ -566,7 +569,7 @@ test "isel_arm64: the surface refuses floats, i32 lanes, and block args" {
   let af = IrFunc { name: "a", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: i32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(af) {
     Result.Ok(_) => { panic("i32 lanes must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "i64-only")); },
+    Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
   }
   // CONDITIONAL args ride the landing pads now (5d); a CONST
   // conditional arg still refuses (register values only)
@@ -1125,6 +1128,10 @@ fn eq_bytes(code: []u8, want: []u8) -> bool {
   }
   return true;
 }
+// the LE 32-bit word at byte offset i (the arm64 rows pin words)
+fn wd(code: []u8, i: i32) -> i64 {
+  return (code[i] as i64) | (code[i + 1] as i64) << 8 | (code[i + 2] as i64) << 16 | (code[i + 3] as i64) << 24;
+}
 fn has_bytes(code: []u8, want: []u8) -> bool {
   if len(want) as i32 > len(code) as i32 {
     return false;
@@ -1432,6 +1439,179 @@ test "isel_amd64 7a: float block args cycle through the xmm14 park" {
     Result.Ok(b) => {
       let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F, 0x66, 0x49, 0x0F, 0x6E, 0xC2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x40, 0x66, 0x49, 0x0F, 0x6E, 0xCA, 0x66, 0x44, 0x0F, 0x28, 0xF1, 0x66, 0x0F, 0x28, 0xC8, 0x66, 0x41, 0x0F, 0x28, 0xC6, 0xE9, 0x00, 0x00, 0x00, 0x00, 0x66, 0x0F, 0x28, 0xD0, 0xF2, 0x0F, 0x58, 0xD1, 0x66, 0x0F, 0x28, 0xC2, 0xC9, 0xC3], n: 67 };
       assert(eq_bytes(b, want.items()));
+    },
+  }
+}
+
+// ---- slice 7b: the F64 lane on arm64 -------------------------------------------
+//
+// The v-file allocates v0..v7 + v16..v29 (v8..v15 the aapcs64
+// callee-saved low halves — never touched); v30 the reload
+// scratch, v31 the def park. EVERY arm64 condition is NaN-safe
+// directly (unordered sets N=0 Z=0 C=1 V=1: eq reads false, ne
+// true, gt/ge read N==V false) — no arithmetic law needed; the
+// lt/le swap keeps symmetry with 7a.
+test "isel_arm64 7b: f64 params seat v0/v1 and the add rides FMOV+FADD" {
+  // FMOV D2,D0; FADD D2,D2,D1; FMOV D0,D2 (the f64 ret); RET —
+  // the params' argregs ARE their homes (no seat words)
+  let mut ps = Vec[IrParam] { buf: [], n: 0 };
+  ps.push(IrParam { reg: 0, ty: IrTy.F64 });
+  ps.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FAdd, Val.Reg(0), Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "fa", params: ps, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("fadd64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 16);
+      assert(wd(b, 0) == 0x1E604002);
+      assert(wd(b, 4) == 0x1E612842);
+      assert(wd(b, 8) == 0x1E604040);
+      assert(wd(b, 12) == 0xD65F03C0);
+    },
+  }
+}
+test "isel_arm64 7b: f64 consts ladder into x17 then FMOV; FMUL" {
+  // 2.5*1.5: MOVZ X17,#0; MOVK X17,#0x4004,LSL#48; FMOV D0,X17;
+  // MOVZ X17,#0; MOVK X17,#0x3FF8,LSL#48; FMOV D1,X17; FMOV
+  // D2,D0; FMUL D2,D2,D1; FMOV D0,D2; RET
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(2.5)) });
+  i1.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(1.5)) });
+  i1.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FMul, Val.Reg(0), Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "fm", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("fmul64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 40);
+      assert(wd(b, 0) == 0xD2800011);
+      assert(wd(b, 4) == 0xF2E80091);
+      assert(wd(b, 8) == 0x9E670220);
+      assert(wd(b, 16) == 0xF2E7FF11);
+      assert(wd(b, 20) == 0x9E670221);
+      assert(wd(b, 28) == 0x1E610842);
+      assert(wd(b, 32) == 0x1E604040);
+      assert(wd(b, 36) == 0xD65F03C0);
+    },
+  }
+}
+test "isel_arm64 7b: the float conds are the IEEE verdicts directly (FCMP + CSET)" {
+  // FNe over 4.0/5.0: FCMP D0,D1; CSET X0,NE (CSINC ...,EQ) —
+  // unordered sets N=0 Z=0 C=1 V=1 so eq reads Z=0 (false), ne
+  // true: NaN-correct with NO fixups (the amd64 arithmetic law
+  // has no arm64 twin because none is needed)
+  let lv = Vec[u32] { buf: [3, 3, 1], n: 3 };
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(4.0)) });
+  i1.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(5.0)) });
+  i1.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.FNe, Val.Reg(0), Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "fn", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("fne64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 36);
+      assert(wd(b, 24) == 0x1E612000);
+      assert(wd(b, 28) == 0x9A9F07E0);
+      assert(wd(b, 32) == 0xD65F03C0);
+    },
+  }
+}
+test "isel_arm64 7b: the ordered compare swaps (FCMP y,x) and fuses (b.gt)" {
+  // 1.5 < 2.5 fused: FCMP D1,D0 (the SWAP); B.GT .true; B
+  // .false; the two MOVZ/RET arms
+  let lv = Vec[u32] { buf: [3, 3, 1, 1, 1], n: 5 };
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(1.5)) });
+  i1.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(2.5)) });
+  i1.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.FLt, Val.Reg(0), Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.BrIf(Val.Reg(2), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+  let mut ia = Vec[Inst] { buf: [], n: 0 };
+  ia.push(Inst { dst: 3, op: IrOp.Const(Val.I64(42)) });
+  b1.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: ia, term: Term.Ret(Val.Reg(3)) });
+  let mut ib = Vec[Inst] { buf: [], n: 0 };
+  ib.push(Inst { dst: 4, op: IrOp.Const(Val.I64(7)) });
+  b1.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: ib, term: Term.Ret(Val.Reg(4)) });
+  let f = IrFunc { name: "fl", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("flt64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 52);
+      assert(wd(b, 24) == 0x1E602020);
+      // B.GT (cond 12) + the patched +2 displacement
+      assert(wd(b, 28) == 0x5400004C);
+      assert(wd(b, 32) == 0x14000003);
+      assert(wd(b, 36) == 0xD2800540);
+    },
+  }
+}
+test "isel_arm64 7b: float spills ride the D-width STR/LDR through v30/v31" {
+  // 24 chain-live f64 consts over the 22-wide v-file: the
+  // spills park in v31 (FMOV D31,X17 / the add's seat FMOV
+  // D31,D0), store STR D31,[sp,#8k], reload LDR D30,[sp,#8k],
+  // seat FMOV D0,D30, chain FADD D0,..
+  let n = 27;
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  let mut k = 0;
+  while k < 24 {
+    i1.push(Inst { dst: k as u32, op: IrOp.Const(Val.F64v((k + 1) as f64)) });
+    k = k + 1;
+  }
+  i1.push(Inst { dst: 24, op: IrOp.Bin(BinKind.FAdd, Val.Reg(0), Val.Reg(1)) });
+  k = 2;
+  while k < 24 {
+    i1.push(Inst { dst: 25, op: IrOp.Bin(BinKind.FAdd, Val.Reg(24), Val.Reg(k as u32)) });
+    k = k + 1;
+  }
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(25)) });
+  let f = IrFunc { name: "fp", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: n as u32, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes64(n), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("fpress64: " + e); },
+    Result.Ok(b) => {
+      // the prologue grew the frame (sub sp,sp,#16)
+      assert(wd(b, 0) == 0xD10083FF);
+      // the spilled const: FMOV D31,X17; STR D31,[sp,#0]
+      let mut s1 = Vec[u8] { buf: [0x3F, 0x02, 0x67, 0x9E, 0xFF, 0x03, 0x00, 0xFD], n: 8 };
+      assert(has_bytes(b, s1.items()));
+      // the spilled add: FMOV D31,D0; FADD D31,D31,D1; STR
+      // D31,[sp,#16] (slot 2); LDR D30,[sp,#16]; FMOV D0,D30
+      let mut s2 = Vec[u8] { buf: [0x1F, 0x40, 0x60, 0x1E, 0xFF, 0x2B, 0x61, 0x1E, 0xFF, 0x0B, 0x00, 0xFD, 0xFE, 0x0B, 0x40, 0xFD, 0xC0, 0x43, 0x60, 0x1E], n: 20 };
+      assert(has_bytes(b, s2.items()));
+    },
+  }
+}
+test "isel_arm64 7b: float block args cycle through the v30 park" {
+  // (1.5, 2.5) crossing: FMOV D30,D1 (the park); FMOV D1,D0;
+  // FMOV D0,D30; B; FADD D2,D0,D1; FMOV D0,D2; RET
+  let lv = Vec[u32] { buf: [3, 3, 3, 3, 3], n: 5 };
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(1.5)) });
+  i1.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(2.5)) });
+  let mut args = Vec[Val] { buf: [], n: 0 };
+  args.push(Val.Reg(1));
+  args.push(Val.Reg(0));
+  let mut ps = Vec[IrParam] { buf: [], n: 0 };
+  ps.push(IrParam { reg: 2, ty: IrTy.F64 });
+  ps.push(IrParam { reg: 3, ty: IrTy.F64 });
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 4, op: IrOp.Bin(BinKind.FAdd, Val.Reg(2), Val.Reg(3)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Br(1, args) });
+  b1.push(IrBlock { id: 1, params: ps, insts: i2, term: Term.Ret(Val.Reg(4)) });
+  let f = IrFunc { name: "fs", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("fswap64: " + e); },
+    Result.Ok(b) => {
+      // after the consts: FMOV D30,D1; FMOV D1,D0; FMOV D0,D30
+      let mut s1 = Vec[u8] { buf: [0x3E, 0x40, 0x60, 0x1E, 0x01, 0x40, 0x60, 0x1E, 0xC0, 0x43, 0x60, 0x1E], n: 12 };
+      assert(has_bytes(b, s1.items()));
     },
   }
 }
