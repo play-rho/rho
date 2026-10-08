@@ -3080,18 +3080,20 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   deaths are observable — and deterministically REVERSE order,
   pinned across boot/self/wasmtime). The walker-engine sketch's
   layer-2 work (enum payload death) remains its own wave.
-- **OPEN (the kernel wave's superdiff tail)**: three std tests
-  fail the NATIVE differential (mirror-built artifacts under
-  wasmtime): process_exit rc=1/7, process rc=1/0, props_fs
-  rc=134/0 — verified IDENTICAL at the v0.2.2 tag (predate the
-  method-gparams slice); the interp route (rho-self test) is
-  green on all three. The defect-82 class: interp leniency
-  hiding native-only breakage (proc_exit codes, the args shim,
-  an abort in props_fs). Queued for the next session's first
-  slice.
-- **Coverage audit (read-only pass)**: three pub fns with zero
-  pins anywhere — fs.is_file, io.read_line, time.from_unix_
-  millis; queued for the coverage slice.
+- **RESOLVED (session 20, verified)**: the kernel wave's
+  superdiff tail — process_exit and props_fs now PASS the native
+  differential (superdiff 245/0/5 on this tree; the later
+  kernel-wave fixes — defect 102's errno folding and the aligned
+  host-out paths — healed both faces), and the third face
+  (process_test) is the documented by-construction argv[0] skip
+  (the harness note in tools/superdiff.sh: wasmtime injects the
+  artifact path as argv[0]; the lanes differ by construction,
+  probe-verified 2026-10-07). Nothing owed.
+- **DONE (session 16's gaps_test, verified session 20)**: the
+  coverage audit's three zero-pin pub fns — fs.is_file,
+  io.read_line (the EOF contract under the harness), and
+  time.from_unix_millis — all pin in tests/std/gaps_test,
+  green.
 - W.next expanded into the 0.2.3 slice ladder (a–h,
   smallest-unblock-first); 0.2.3a (method-level type
   parameters) fully designed, probes drafted.
