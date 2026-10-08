@@ -361,5 +361,47 @@ fn main() {
         }
       },
     }
+  };
+  // slice 5d: conditional-edge args through the landing pads —
+  // 1 < 2 ? (2,1)->b1 : (1,2)->b2, both edges swapping; the true
+  // arm computes 1-2 = -1 -> exit 255
+  let mut ci0 = Vec[Inst] { buf: [], n: 0 };
+  ci0.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  ci0.push(Inst { dst: 1, op: IrOp.Const(Val.I64(2)) });
+  ci0.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.LtS, Val.Reg(0), Val.Reg(1)) });
+  let mut cat = Vec[Val] { buf: [], n: 0 };
+  cat.push(Val.Reg(1));
+  cat.push(Val.Reg(0));
+  let mut cae = Vec[Val] { buf: [], n: 0 };
+  cae.push(Val.Reg(0));
+  cae.push(Val.Reg(1));
+  let mut cp1 = Vec[IrParam] { buf: [], n: 0 };
+  cp1.push(IrParam { reg: 3, ty: IrTy.I64 });
+  cp1.push(IrParam { reg: 4, ty: IrTy.I64 });
+  let mut ci1 = Vec[Inst] { buf: [], n: 0 };
+  ci1.push(Inst { dst: 5, op: IrOp.Bin(BinKind.Sub, Val.Reg(4), Val.Reg(3)) });
+  let mut cp2 = Vec[IrParam] { buf: [], n: 0 };
+  cp2.push(IrParam { reg: 6, ty: IrTy.I64 });
+  cp2.push(IrParam { reg: 7, ty: IrTy.I64 });
+  let mut ci2 = Vec[Inst] { buf: [], n: 0 };
+  ci2.push(Inst { dst: 8, op: IrOp.Bin(BinKind.Sub, Val.Reg(7), Val.Reg(6)) });
+  let mut cbl = Vec[IrBlock] { buf: [], n: 0 };
+  cbl.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ci0, term: Term.BrIf(Val.Reg(2), 1, cat, 2, cae) });
+  cbl.push(IrBlock { id: 1, params: cp1, insts: ci1, term: Term.Ret(Val.Reg(5)) });
+  cbl.push(IrBlock { id: 2, params: cp2, insts: ci2, term: Term.Ret(Val.Reg(8)) });
+  let fc2 = IrFunc { name: "cswap", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: cbl, next_reg: 9, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(9), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(fc2) {
+    Result.Err(e) => { printf("ERR cswap {}\n", e); },
+    Result.Ok(cd) => {
+      printf("=amd64cswap\n");
+      dump(EM_X86_64, entry_stub_amd64(cd));
+    },
+  }
+  match isel_arm64(fc2) {
+    Result.Err(e) => { printf("ERR cswap-arm {}\n", e); },
+    Result.Ok(cd2) => {
+      printf("=arm64cswap\n");
+      dump(EM_AARCH64, entry_stub_arm64(cd2));
+    },
   }
 }

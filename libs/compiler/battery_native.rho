@@ -378,18 +378,18 @@ test "isel_amd64: the surface refuses float ops, i32 lanes, and block args" {
     Result.Err(e) => { assert(str_contains(e, "i64-only")); },
   }
   // a br with block args refuses
-  // CONDITIONAL block args refuse (Br args are legal now); a
-  // plain-Br arity mismatch refuses too
+  // CONDITIONAL args ride the landing pads now (5d); a CONST
+  // conditional arg still refuses (register values only)
   let mut av = Vec[Val] { buf: [], n: 0 };
-  av.push(Val.Reg(0));
+  av.push(Val.I64(1));
   let mut cb = Vec[IrBlock] { buf: [], n: 0 };
   cb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.BrIf(Val.Reg(0), 1, av, 2, Vec[Val] { buf: [], n: 0 }) });
   cb.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
   cb.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
   let cf = IrFunc { name: "c", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: cb, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(cf) {
-    Result.Ok(_) => { panic("conditional block args must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "conditional block args")); },
+    Result.Ok(_) => { panic("a const conditional arg must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "block args must be register values")); },
   }
   let mut av2 = Vec[Val] { buf: [], n: 0 };
   av2.push(Val.Reg(0));
@@ -503,8 +503,9 @@ test "isel_arm64: the fused branch emits SUBS + B.cond with patched displacement
       assert(len(b) as i32 == 32);
       // SUBS XZR, X0, X1
       assert(b[8] == 0x1F && b[9] == 0x00 && b[10] == 0x01 && b[11] == 0xEB);
-      // B.GT +2 (cond 0xC in bits 15:12)
-      assert(b[12] == 0x40 && b[13] == 0xC0 && b[14] == 0x00 && b[15] == 0x54);
+      // B.GT +2 (cond 0xC in bits 3:0 — the slice-4 defect's
+      // own pin: cond rode bits 15:12 until 5d's 1<2 exposed it)
+      assert(b[12] == 0x4C && b[13] == 0x00 && b[14] == 0x00 && b[15] == 0x54);
       // B +3
       assert(b[16] == 0x03 && b[17] == 0x00 && b[18] == 0x00 && b[19] == 0x14);
       // b1: MOV X0, X1; RET
@@ -538,18 +539,18 @@ test "isel_arm64: the surface refuses floats, i32 lanes, and block args" {
     Result.Ok(_) => { panic("i32 lanes must refuse"); },
     Result.Err(e) => { assert(str_contains(e, "i64-only")); },
   }
-  // CONDITIONAL block args refuse (Br args are legal now); a
-  // plain-Br arity mismatch refuses too
+  // CONDITIONAL args ride the landing pads now (5d); a CONST
+  // conditional arg still refuses (register values only)
   let mut av = Vec[Val] { buf: [], n: 0 };
-  av.push(Val.Reg(0));
+  av.push(Val.I64(1));
   let mut cb = Vec[IrBlock] { buf: [], n: 0 };
   cb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.BrIf(Val.Reg(0), 1, av, 2, Vec[Val] { buf: [], n: 0 }) });
   cb.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
   cb.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
   let cf = IrFunc { name: "c", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: cb, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(cf) {
-    Result.Ok(_) => { panic("conditional block args must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "conditional block args")); },
+    Result.Ok(_) => { panic("a const conditional arg must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "block args must be register values")); },
   }
   let mut av2 = Vec[Val] { buf: [], n: 0 };
   av2.push(Val.Reg(0));
@@ -972,5 +973,96 @@ test "rt: a module may call its runtime fns by name" {
   match isel_module_rt_amd64(fns, empty) {
     Result.Err(e) => { assert(str_contains(e, "outside the module")); },
     Result.Ok(_) => { panic("the rt-less module must refuse nwrite"); },
+  }
+}
+// ---- slice 5d: conditional-edge block args (the landing pads) -------------
+fn mk_cswap() -> IrFunc {
+  // 1 < 2 ? (2,1)->b1 : (1,2)->b2 — both edges carry a SWAP
+  // through their pads; the taken arm computes its (p_hi - p_lo)
+  // difference: the true path exits -1 (255 truncated)
+  let mut i0 = Vec[Inst] { buf: [], n: 0 };
+  i0.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  i0.push(Inst { dst: 1, op: IrOp.Const(Val.I64(2)) });
+  i0.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.LtS, Val.Reg(0), Val.Reg(1)) });
+  let mut at = Vec[Val] { buf: [], n: 0 };
+  at.push(Val.Reg(1));
+  at.push(Val.Reg(0));
+  let mut ae = Vec[Val] { buf: [], n: 0 };
+  ae.push(Val.Reg(0));
+  ae.push(Val.Reg(1));
+  let mut p1 = Vec[IrParam] { buf: [], n: 0 };
+  p1.push(IrParam { reg: 3, ty: IrTy.I64 });
+  p1.push(IrParam { reg: 4, ty: IrTy.I64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 5, op: IrOp.Bin(BinKind.Sub, Val.Reg(4), Val.Reg(3)) });
+  let mut p2 = Vec[IrParam] { buf: [], n: 0 };
+  p2.push(IrParam { reg: 6, ty: IrTy.I64 });
+  p2.push(IrParam { reg: 7, ty: IrTy.I64 });
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 8, op: IrOp.Bin(BinKind.Sub, Val.Reg(7), Val.Reg(6)) });
+  let mut blocks = Vec[IrBlock] { buf: [], n: 0 };
+  blocks.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i0, term: Term.BrIf(Val.Reg(2), 1, at, 2, ae) });
+  blocks.push(IrBlock { id: 1, params: p1, insts: i1, term: Term.Ret(Val.Reg(5)) });
+  blocks.push(IrBlock { id: 2, params: p2, insts: i2, term: Term.Ret(Val.Reg(8)) });
+  return IrFunc { name: "cswap", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 9, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(9), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+}
+test "isel_amd64: a brif's args ride its landing pads (5d)" {
+  let f = mk_cswap();
+  match isel_amd64(f) {
+    Result.Err(e) => { panic("cswap: " + e); },
+    Result.Ok(b) => {
+      // 74 bytes: prologue; the consts; the FUSED cmp+jl pair;
+      // the false pad (no-op moves — just its jmp); the true pad
+      // (the r11 park + chain + its jmp); both arms in full
+      assert(len(b) as i32 == 74);
+      assert(b[24] == 0x48 && b[25] == 0x39 && b[26] == 0xD0);
+      assert(b[27] == 0x0F && b[28] == 0x8C);
+      let jdisp = (b[29] as i64) | (b[30] as i64) << 8 | (b[31] as i64) << 16 | (b[32] as i64) << 24;
+      assert(jdisp == 5);
+      // the false pad's jmp (empty move set)
+      assert(b[33] == 0xE9);
+      let fdisp = (b[34] as i64) | (b[35] as i64) << 8 | (b[36] as i64) << 16 | (b[37] as i64) << 24;
+      assert(fdisp == 25);
+      // the true pad: mov r11,rdx; mov rdx,rax; mov rax,r11
+      assert(b[38] == 0x49 && b[39] == 0x89 && b[40] == 0xD3);
+      assert(b[41] == 0x48 && b[42] == 0x89 && b[43] == 0xC2);
+      assert(b[44] == 0x4C && b[45] == 0x89 && b[46] == 0xD8);
+      assert(b[47] == 0xE9);
+      let tdisp = (b[48] as i64) | (b[49] as i64) << 8 | (b[50] as i64) << 16 | (b[51] as i64) << 24;
+      assert(tdisp == 0);
+      // both arms: sub rsi,rdx/rax then the ret tail (b1 at 52,
+      // b2 at 63 — the false pad's jmp lands on b2)
+      assert(b[52] == 0x48 && b[53] == 0x89 && b[54] == 0xD6);
+      assert(b[63] == 0x48 && b[64] == 0x89 && b[65] == 0xD6);
+      assert(b[72] == 0xC9 && b[73] == 0xC3);
+    },
+  }
+}
+test "isel_arm64: a brif's args ride its landing pads (5d)" {
+  let f = mk_cswap();
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("cswap64: " + e); },
+    Result.Ok(b) => {
+      // 15 words: movz/movz/SUBS(fused); B.cond .padt; B .b2 (the
+      // empty false pad); the true pad (x16 park + chain + B .b1);
+      // b1 (sub/mov/ret); b2 (sub/mov/ret)
+      assert(len(b) as i32 == 60);
+      let wd = fn(k: i32) -> i64 {
+        return (b[k] as i64) | (b[k + 1] as i64) << 8 | (b[k + 2] as i64) << 16 | (b[k + 3] as i64) << 24;
+      };
+      assert(wd(0) == 0xD2800020);
+      assert(wd(4) == 0xD2800041);
+      assert(wd(8) == 0xEB01001F);
+      // the empty false pad: B +8 lands on b2 (word 12)
+      assert(wd(16) == 0x14000008);
+      // the true pad: park x16<-x1; x1<-x0; x0<-x16; B +1 -> b1
+      assert(wd(20) == 0xAA0103F0);
+      assert(wd(24) == 0xAA0003E1);
+      assert(wd(28) == 0xAA1003E0);
+      assert(wd(32) == 0x14000001);
+      // b1: sub x2,x1,x0; b2: sub x2,x1,x0 (the swapped reads)
+      assert(wd(36) == 0xCB000022);
+      assert(wd(48) == 0xCB000022);
+    },
   }
 }

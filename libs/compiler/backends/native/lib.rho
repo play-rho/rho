@@ -959,10 +959,27 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           }
         },
         Term.BrIf(c, _, at, _, ae) => {
-          // Br-with-args landed; the conditional edges' landing
-          // pads are the next slice
-          if at.len() > 0 || ae.len() > 0 {
-            return Result.Err("isel_amd64: conditional block args are a later slice");
+          // conditional args ride the landing pads (slice 5d):
+          // register values only, the arity law above
+          let mut ti = 0;
+          while ti < at.len() {
+            match at.get(ti).get() {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_amd64: block args must be register values");
+              },
+            }
+            ti = ti + 1;
+          }
+          let mut ei = 0;
+          while ei < ae.len() {
+            match ae.get(ei).get() {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_amd64: block args must be register values");
+              },
+            }
+            ei = ei + 1;
           }
           match c {
             Val.Reg(_) => {},
@@ -1567,7 +1584,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         a.emit8(0xE9);
         a.rel32(lp + "b" + format("{}", bt as i64), 0);
       },
-      Term.BrIf(c, bt, _, be, _) => {
+      Term.BrIf(c, bt, at, be, ae) => {
         // the trailing compare already set the flags when its
         // dst IS the condition (the fusion case); else test the
         // bool register against zero
@@ -1609,12 +1626,68 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             _ => {},
           }
         }
-        let ccb = 0x80 + cc;
-        a.emit8(0x0F);
-        a.emit8(ccb as u8);
-        a.rel32(lp + "b" + format("{}", bt as i64), 0);
-        a.emit8(0xE9);
-        a.rel32(lp + "b" + format("{}", be as i64), 0);
+        if at.len() == 0 && ae.len() == 0 {
+          // the argless shape: jcc .bt; jmp .be
+          let ccb = 0x80 + cc;
+          a.emit8(0x0F);
+          a.emit8(ccb as u8);
+          a.rel32(lp + "b" + format("{}", bt as i64), 0);
+          a.emit8(0xE9);
+          a.rel32(lp + "b" + format("{}", be as i64), 0);
+        } else {
+          // slice 5d: the landing pads — jcc .padT; the false
+          // pad falls through (its moves, then jmp .be); the
+          // true pad (its moves, then jmp .bt). Each edge's
+          // parallel move runs only on its own path
+          let padf = lp + "pad" + format("{}", bi as i64) + "f";
+          let padt = lp + "pad" + format("{}", bi as i64) + "t";
+          let ccb = 0x80 + cc;
+          a.emit8(0x0F);
+          a.emit8(ccb as u8);
+          a.rel32(padt, 0);
+          a.label(padf);
+          let mut pf = Vec[PmPair] { buf: [], n: 0 };
+          {
+            let tgt = f.blocks.get(be as i32).get();
+            let mut qi = 0;
+            while qi < ae.len() {
+              match ae.get(qi).get() {
+                Val.Reg(r2) => {
+                  pf.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r2 as i32).get(), done: false });
+                },
+                _ => {},
+              }
+              qi = qi + 1;
+            }
+          };
+          match pm_amd64(mut a, pf) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(_) => {},
+          }
+          a.emit8(0xE9);
+          a.rel32(lp + "b" + format("{}", be as i64), 0);
+          a.label(padt);
+          let mut pt = Vec[PmPair] { buf: [], n: 0 };
+          {
+            let tgt = f.blocks.get(bt as i32).get();
+            let mut qi = 0;
+            while qi < at.len() {
+              match at.get(qi).get() {
+                Val.Reg(r2) => {
+                  pt.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r2 as i32).get(), done: false });
+                },
+                _ => {},
+              }
+              qi = qi + 1;
+            }
+          };
+          match pm_amd64(mut a, pt) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(_) => {},
+          }
+          a.emit8(0xE9);
+          a.rel32(lp + "b" + format("{}", bt as i64), 0);
+        }
       },
       _ => {},
     }
@@ -2210,10 +2283,27 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           }
         },
         Term.BrIf(c, _, at, _, ae) => {
-          // Br-with-args landed; the conditional edges' landing
-          // pads are the next slice
-          if at.len() > 0 || ae.len() > 0 {
-            return Result.Err("isel_arm64: conditional block args are a later slice");
+          // conditional args ride the landing pads (slice 5d):
+          // register values only, the arity law above
+          let mut ti = 0;
+          while ti < at.len() {
+            match at.get(ti).get() {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_arm64: block args must be register values");
+              },
+            }
+            ti = ti + 1;
+          }
+          let mut ei = 0;
+          while ei < ae.len() {
+            match ae.get(ei).get() {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_arm64: block args must be register values");
+              },
+            }
+            ei = ei + 1;
           }
           match c {
             Val.Reg(_) => {},
@@ -2817,7 +2907,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         // B .bt (rel26; patched in finish)
         a.note_branch(lp + "b" + format("{}", bt as i64), (0x14000000 as u32), 26);
       },
-      Term.BrIf(c, bt, _, be, _) => {
+      Term.BrIf(c, bt, at, be, ae) => {
         let mut fused_here = false;
         let mut cc = 1;
         if b.insts.len() > 0 {
@@ -2832,32 +2922,103 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             _ => {},
           }
         }
-        if !fused_here {
-          match c {
-            Val.Reg(r) => {
-              match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(h) => {
-                  match arm64_regcode(h) {
-                    Result.Err(e) => { return Result.Err(e); },
-                    Result.Ok(hr) => {
-                      // CBNZ Xs, .skip (skip the else-branch B)
-                      a.note_branch(lp + "b" + format("{}", bt as i64), (0xB4000000 as u32) | ((hr as u32) << 5), 19);
-                      // fallthrough guard: the B below is the
-                      // else; CBNZ must jump PAST it (+2 words)
-                    },
-                  }
-                },
-              }
-            },
-            _ => {},
+        if at.len() == 0 && ae.len() == 0 {
+          // the argless shape: CBNZ/B.cond .bt (skipping the
+          // else-B by +2 words), then B .be
+          if !fused_here {
+            match c {
+              Val.Reg(r) => {
+                match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(h) => {
+                    match arm64_regcode(h) {
+                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Ok(hr) => {
+                        // CBNZ Xs, .skip (skip the else-branch B)
+                        a.note_branch(lp + "b" + format("{}", bt as i64), (0xB4000000 as u32) | ((hr as u32) << 5), 19);
+                        // fallthrough guard: the B below is the
+                        // else; CBNZ must jump PAST it (+2 words)
+                      },
+                    }
+                  },
+                }
+              },
+              _ => {},
+            }
+          } else {
+            // B.cond .bt (imm19)
+            a.note_branch(lp + "b" + format("{}", bt as i64), (0x54000000 as i64 | ((cc & 15) as i64)) as u32, 19);
           }
+          // B .be
+          a.note_branch(lp + "b" + format("{}", be as i64), (0x14000000 as u32), 26);
         } else {
-          // B.cond .bt (imm19)
-          a.note_branch(lp + "b" + format("{}", bt as i64), (0x54000000 as i64 | (((cc & 15) << 12) as i64)) as u32, 19);
+          // slice 5d: the landing pads (the amd64 twin) — the
+          // conditional targets the TRUE pad (patched label, the
+          // +2-word guard does not apply); the false pad falls
+          // through with its moves, then the true pad with its
+          let padf = lp + "pad" + format("{}", bi as i64) + "f";
+          let padt = lp + "pad" + format("{}", bi as i64) + "t";
+          if !fused_here {
+            match c {
+              Val.Reg(r) => {
+                match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(h) => {
+                    match arm64_regcode(h) {
+                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Ok(hr) => {
+                        a.note_branch(padt, (0xB4000000 as u32) | ((hr as u32) << 5), 19);
+                      },
+                    }
+                  },
+                }
+              },
+              _ => {},
+            }
+          } else {
+            a.note_branch(padt, (0x54000000 as i64 | ((cc & 15) as i64)) as u32, 19);
+          }
+          a.label(padf);
+          let mut pf = Vec[PmPair] { buf: [], n: 0 };
+          {
+            let tgt = f.blocks.get(be as i32).get();
+            let mut qi = 0;
+            while qi < ae.len() {
+              match ae.get(qi).get() {
+                Val.Reg(r2) => {
+                  pf.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r2 as i32).get(), done: false });
+                },
+                _ => {},
+              }
+              qi = qi + 1;
+            }
+          };
+          match pm_arm64(mut a, pf) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(_) => {},
+          }
+          a.note_branch(lp + "b" + format("{}", be as i64), (0x14000000 as u32), 26);
+          a.label(padt);
+          let mut pt = Vec[PmPair] { buf: [], n: 0 };
+          {
+            let tgt = f.blocks.get(bt as i32).get();
+            let mut qi = 0;
+            while qi < at.len() {
+              match at.get(qi).get() {
+                Val.Reg(r2) => {
+                  pt.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r2 as i32).get(), done: false });
+                },
+                _ => {},
+              }
+              qi = qi + 1;
+            }
+          };
+          match pm_arm64(mut a, pt) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(_) => {},
+          }
+          a.note_branch(lp + "b" + format("{}", bt as i64), (0x14000000 as u32), 26);
         }
-        // B .be
-        a.note_branch(lp + "b" + format("{}", be as i64), (0x14000000 as u32), 26);
       },
       _ => {},
     }
