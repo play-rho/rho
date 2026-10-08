@@ -1847,6 +1847,17 @@ and `intrinsics.native` (D6).
       kernels on BOTH arches (=rhoflt-amd64/=rhoflt-arm64).
       battery_native 52/52; native_smoke TWENTY-FOUR images
       PASS.]
+      [slice 8d landed 2026-10-09 session 24: loops through
+      REAL source. The seam's literal materialization extends
+      to the TERM args (Br/BrIf — the while-header's entry edge
+      carries the initial counter values as const block args);
+      native_fixup_calls grew the term walk. tests/ir/
+      native4.rho: while i <= 10 { sum += i } -> sum(1..10) = 55
+      — the back edge, the loop-header param cycles (the pm
+      resolvers), and the fused le compare all reached from
+      rho source; exit 55 under real kernels on BOTH arches
+      (=rholoop-amd64/=rholoop-arm64). battery_native 53/53;
+      native_smoke TWENTY-SIX images PASS.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
@@ -3364,6 +3375,10 @@ first). The additive law (plan §0) governs everything.
   materialize instead of returning garbage. The first FLOAT
   program from real rho source execs 42 on both arches.
   battery_native 52/52; native_smoke TWENTY-FOUR images PASS.
+- 8d: loops from real source — the term-arg materialization
+  (while headers' const block args) lands; sum(1..10)=55 execs
+  on both arches. battery_native 53/53; native_smoke TWENTY-SIX
+  images PASS.
 
 ### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing; N1.0 native: the docker-up proofs, 5c/6a/6b)
 

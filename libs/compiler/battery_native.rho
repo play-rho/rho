@@ -1757,3 +1757,23 @@ test "native seam 8c: the float lane through real rho source; literals materiali
     },
   }
 }
+test "native seam 8d: loops from real rho source (the back edge + const block args materialize)" {
+  // native4: while i <= 10 { sum += i; i += 1 } -> 55 — the
+  // loop-header params ride Br args (the entry edge's CONST
+  // args materialize in the seam), the fused le compare
+  // branches the back edge
+  match build_native("tests/ir/native4.rho", "amd64") {
+    Result.Err(e) => { panic("loop-seam-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+    },
+  }
+  match build_native("tests/ir/native4.rho", "arm64") {
+    Result.Err(e) => { panic("loop-seam-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 183 && b[19] == 0);
+    },
+  }
+}

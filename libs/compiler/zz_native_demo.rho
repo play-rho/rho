@@ -534,4 +534,30 @@ fn main() {
       }
     },
   }
+  // 8d: loops from real source — while i <= 10 { sum += i } —
+  // the back-edge, the loop-header block params (the initial
+  // edges carry const args, materialized by the seam), the
+  // fused compare: sum(1..10) = 55
+  match build_native("tests/ir/native4.rho", "amd64") {
+    Result.Err(e) => { printf("ERR loop-amd64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rholoop-amd64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
+  match build_native("tests/ir/native4.rho", "arm64") {
+    Result.Err(e) => { printf("ERR loop-arm64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rholoop-arm64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
 }

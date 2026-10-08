@@ -1597,12 +1597,96 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
 // anything richer refuses BY NAME (the honest gate while the
 // surface grows).
 fn native_fixup_calls(mut f: IrFunc) {
-  // a Call's literal args become Const insts (the vregs ride
-  // lane 1 / lane 3 by the literal's kind)
+  // literal args become Const insts — Call args AND the Br/
+  // BrIf term args (the loop headers' first edges carry the
+  // initial counter values as literals); the vregs ride lane
+  // 1 / lane 3 by the literal's kind
   let mut bi = 0;
   while bi < f.blocks.len() {
-    let b = f.blocks.get(bi).get();
+    let mut b = f.blocks.get(bi).get();
     let mut ni = Vec[Inst] { buf: [], n: 0 };
+    // the term's args materialize into the block's tail insts
+    match b.term {
+      Term.Br(bt, targs) => {
+        let mut nargs = Vec[Val] { buf: [], n: 0 };
+        let mut ci = 0;
+        while ci < targs.len() {
+          match targs.get(ci).get() {
+            Val.I64(x) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(1);
+              b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
+              nargs.push(Val.Reg(vreg));
+            },
+            Val.F64v(x) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(3);
+              b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
+              nargs.push(Val.Reg(vreg));
+            },
+            _ => {
+              nargs.push(targs.get(ci).get());
+            },
+          }
+          ci = ci + 1;
+        }
+        b.term = Term.Br(bt, nargs);
+      },
+      Term.BrIf(c, bt, at, be, ae) => {
+        let mut nat = Vec[Val] { buf: [], n: 0 };
+        let mut ci = 0;
+        while ci < at.len() {
+          match at.get(ci).get() {
+            Val.I64(x) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(1);
+              b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
+              nat.push(Val.Reg(vreg));
+            },
+            Val.F64v(x) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(3);
+              b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
+              nat.push(Val.Reg(vreg));
+            },
+            _ => {
+              nat.push(at.get(ci).get());
+            },
+          }
+          ci = ci + 1;
+        }
+        let mut nae = Vec[Val] { buf: [], n: 0 };
+        let mut cj = 0;
+        while cj < ae.len() {
+          match ae.get(cj).get() {
+            Val.I64(x) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(1);
+              b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
+              nae.push(Val.Reg(vreg));
+            },
+            Val.F64v(x) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(3);
+              b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
+              nae.push(Val.Reg(vreg));
+            },
+            _ => {
+              nae.push(ae.get(cj).get());
+            },
+          }
+          cj = cj + 1;
+        }
+        b.term = Term.BrIf(c, bt, nat, be, nae);
+      },
+      _ => {},
+    }
     let mut ii = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
