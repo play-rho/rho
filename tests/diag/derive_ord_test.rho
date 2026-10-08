@@ -1,0 +1,5 @@
+// spec: type-system §25 — only Eq and Hash derive
+// expect: only Eq and Hash derive
+struct Pt { x: i32 }
+derive Ord for Pt;
+fn main() -> i32 { return 0; }

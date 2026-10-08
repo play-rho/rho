@@ -1,0 +1,28 @@
+// spec: type-system §25 — marker traits: member-less traits whose
+// empty impl blocks satisfy §8 bounds; nothing is generated (the
+// bound gates composition — markers have no members to call).
+// exit: 0
+// out: sent=5
+// out: both=6
+// out: chain=5
+trait Sendable { }
+struct Msg { v: i32 }
+impl Sendable for Msg { }
+trait Tagged { }
+impl Tagged for Msg { }
+fn send[T: Sendable](m: T) -> i32 {
+  return 5;
+}
+fn both[T: Sendable, Tagged](m: T) -> i32 {
+  return send(m) + 1;
+}
+fn chain[T: Sendable](m: T) -> i32 {
+  return send(m);
+}
+fn main() -> i32 {
+  let m = Msg{v: 5};
+  printf("sent={}\n", send(m));
+  printf("both={}\n", both(m));
+  printf("chain={}\n", chain(m));
+  return 0;
+}

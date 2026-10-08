@@ -435,9 +435,10 @@ bool ck_hashable(Ck *c, Ty *t, Node *at) {
             return false;
         }
         // an impl Eq retires the default hash (§15) — a USER impl,
-        // not the native default satisfaction
+        // not the native default satisfaction (a derived Eq IS the
+        // default — §25's exception)
         TypeSym *eqts = map_get(c->pre->types, "Eq");
-        if (eqts && ck_impl_visible(c, eqts->decl, t, c->cur_mod)) {
+        if (eqts && ck_impl_visible_hand(c, eqts->decl, t, c->cur_mod)) {
             diag_err(at->span, "'%s' has an impl Eq without an impl "
                      "Hash — the default hash is retired", n);
             return false;

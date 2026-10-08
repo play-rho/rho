@@ -51,6 +51,12 @@ ok   file:tests/diag/bounds_arity_test.rho
 ok   file:tests/diag/comptime_cond_type_test.rho
 ok   file:tests/diag/const_literal_fit_neg_test.rho
 ok   file:tests/diag/const_literal_fit_test.rho
+ok   file:tests/diag/default_bad_shape_test.rho
+ok   file:tests/diag/default_sealed_test.rho
+ok   file:tests/diag/derive_dup_test.rho
+ok   file:tests/diag/derive_never_test.rho
+ok   file:tests/diag/derive_ord_test.rho
+ok   file:tests/diag/derive_show_test.rho
 ok   file:tests/diag/drop_bad_shape_test.rho
 ok   file:tests/diag/drop_enum_target_test.rho
 ok   file:tests/diag/drop_escape_arg_test.rho
@@ -134,7 +140,9 @@ ok   file:tests/lang/compound_test.rho
 ok   file:tests/lang/const_int_ty_test.rho
 ok   file:tests/lang/const_string_test.rho
 ok   file:tests/lang/const_test.rho
+ok   file:tests/lang/default_test.rho
 ok   file:tests/lang/defer_test.rho
+ok   file:tests/lang/derive_test.rho
 ok   file:tests/lang/drop_generic_test.rho
 ok   file:tests/lang/drop_panic_test.rho
 ok   file:tests/lang/drop_test.rho
@@ -161,6 +169,7 @@ ok   file:tests/lang/lints_test.rho
 ok   file:tests/lang/literals_test.rho
 ok   file:tests/lang/loop_exit_edge_test.rho
 ok   file:tests/lang/loop_exit_test.rho
+ok   file:tests/lang/marker_test.rho
 ok   file:tests/lang/match_arm_stmt_test.rho
 ok   file:tests/lang/match_test.rho
 ok   file:tests/lang/method_gparams_test.rho
@@ -248,4 +257,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-250/250 passed
+259/259 passed

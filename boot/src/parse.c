@@ -911,6 +911,45 @@ static void parse_decl(P *p, Node ***decls) {
             p_err(p, "'pub' does not apply to %s", tok_str(p_kind(p)));
         }
     }
+    // §25: the contextual `derive` keyword — `derive Eq, Hash for T;`
+    // desugars to one derived impl node per trait (A1-legal: the
+    // word parses as an unknown ident today)
+    if (p_at(p, T_IDENT)
+        && sym_eq(p_cur(p)->ident, intern("derive"))
+        && p->toks[p->pos + 1].kind == T_IDENT) {
+        p->pos++;
+        Sym *tnames = NULL;
+        for (;;) {
+            Sym tname = p_expect_ident(p, "a trait name after 'derive'");
+            if (tname.id == 0) return;
+            APUSH(tnames, tname);
+            if (!p_eat(p, T_COMMA)) break;
+            if (!p_at(p, T_IDENT)) {
+                p_err(p, "a trait name after ',' in derive");
+                break;
+            }
+        }
+        p_expect(p, T_FOR, "'for' in derive");
+        Sym target = p_expect_ident(p, "a target name in derive");
+        if (target.id == 0) return;
+        if (p_at(p, T_LBRACK)) {
+            p_err(p, "a derive target is concrete in 0.2.x "
+                   "(no bracket contents)");
+        }
+        p_expect(p, T_SEMI, "';' after the derive");
+        for (usize i = 0; i < ALEN(tnames); i++) {
+            Node *n = p_new(p, ND_IMPL);
+            n->u.impl_.derived = true;
+            Sym *segs = NULL;
+            APUSH(segs, tnames[i]);
+            Node *tp = p_new(p, ND_PATH);
+            tp->u.path.segs = segs;
+            n->u.impl_.trait_path = tp;
+            n->u.impl_.target = target;
+            APUSH(*decls, n);
+        }
+        return;
+    }
     switch (p_kind(p)) {
     case T_FN: {
         Node *n = parse_fn(p);

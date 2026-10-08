@@ -1123,6 +1123,20 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             break;
         }
         case ND_IMPL: {
+            if (d->u.impl_.derived) {
+                // §25: the derived impl prints as its one-line
+                // derive (the desugar is one trait per node)
+                f_indent(&f, 0);
+                f_str(&f, "derive ");
+                for (usize k = 0; k < ALEN(d->u.impl_.trait_path->u.path.segs); k++) {
+                    if (k) f_str(&f, ".");
+                    f_str(&f, sym_str(d->u.impl_.trait_path->u.path.segs[k]));
+                }
+                f_str(&f, " for ");
+                f_str(&f, sym_str(d->u.impl_.target));
+                f_str(&f, ";\n");
+                break;
+            }
             f_indent(&f, 0);
             f_str(&f, "impl");
             f_gparams(&f, d->u.impl_.gparams);

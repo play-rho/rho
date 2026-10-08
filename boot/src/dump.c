@@ -225,7 +225,7 @@ static void dump_node(Out *o, Node *n, int d) {
             dump_node(o, n->u.trait_.members[i], d + 1);
         break;
     case ND_IMPL:
-        o_str(o, "impl ");
+        o_str(o, n->u.impl_.derived ? "derive impl " : "impl ");
         dump_gparams(o, n->u.impl_.gparams);
         o_str(o, " ");
         for (usize i = 0; i < ALEN(n->u.impl_.trait_path->u.path.segs); i++)
@@ -729,7 +729,8 @@ static void types_decl(Out *o, Node *n) {
         break;
     }
     case ND_IMPL: {
-        o_fmt(o, "impl for %s", sym_str(n->u.impl_.target));
+        o_fmt(o, "%s for %s", n->u.impl_.derived ? "derive" : "impl",
+              sym_str(n->u.impl_.target));
         if (ALEN(n->u.impl_.targs)) {
             o_str(o, " [");
             for (usize i = 0; i < ALEN(n->u.impl_.targs); i++)

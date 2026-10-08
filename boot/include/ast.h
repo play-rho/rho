@@ -153,6 +153,8 @@ typedef struct {
     Sym target;          // impltype: ident ['[' ident, ... ']']
     Sym *targs;          // target bracket contents (fresh variable names)
     Node **methods;      // ND_FN
+    bool derived;        // §25: a `derive Trait for T;` desugar — no
+                        // members, the native default IS the body
 } ImplNode;
 
 typedef struct {

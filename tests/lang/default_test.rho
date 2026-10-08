@@ -1,0 +1,34 @@
+// spec: type-system §25 — Default: the self-less associated
+// constructor. T.default() builds a legal value; Self binds the
+// impl's target; nothing runs it implicitly.
+// exit: 0
+// out: n=0 tag=zero
+// out: mode=true
+// out: d2=14
+struct Counter { n: i32, tag: string }
+impl Default for Counter {
+  fn default() -> Self {
+    return Counter { n: 0, tag: "zero" };
+  }
+}
+enum Mode { Off, On(i32) }
+impl Default for Mode {
+  fn default() -> Self {
+    return Mode.Off;
+  }
+}
+struct Two { a: i32, b: i32 }
+impl Default for Two {
+  fn default() -> Self {
+    return Two { a: 7, b: 7 };
+  }
+}
+fn main() -> i32 {
+  let c = Counter.default();
+  printf("n={} tag={}\n", c.n, c.tag);
+  let m = Mode.default();
+  printf("mode={}\n", m == Mode.Off);
+  let t = Two.default();
+  printf("d2={}\n", t.a + t.b);
+  return 0;
+}

@@ -870,6 +870,25 @@ static void check_impl_bodies(Ck *c, Module *m) {
                         .to = ty_var(im->u.impl_.targs[t]) };
             APUSH(subs, s);
         }
+        // §15/§25: Self names the target throughout the impl —
+        // declared methods substitute it like the default-body
+        // clones always did (params, rets, and bodies alike)
+        if (tts) {
+            Subst sf = { .name = SYM_NONE, .to = NULL };
+            if (ALEN(im->u.impl_.targs)) {
+                Ty **tinst = NULL;
+                for (usize t = 0; t < ALEN(im->u.impl_.targs); t++) {
+                    Ty *tv = ty_var(im->u.impl_.targs[t]);
+                    APUSH(tinst, tv);
+                }
+                sf.to = ty_app(im->u.impl_.target, tinst);
+            } else {
+                sf.to = ck_subst_ty(c, ty_app(im->u.impl_.target, NULL),
+                                    tts->decl->kind == ND_STRUCT ? subs
+                                                                 : NULL);
+            }
+            if (sf.to) APUSH(subs, sf);
+        }
         // the receiver instance: a generic impl's bracket idents
         // ARE the target's type arguments (Cell[T], never Cell[])
         Ty *self_ty = NULL;
@@ -983,15 +1002,25 @@ static void check_impl_bodies(Ck *c, Module *m) {
         }
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
             Node *f = im->u.impl_.methods[k];
+            // pin-the-node (§25): Self in a declared signature
+            // substitutes onto the NODE (params and ret) — call
+            // sites and the emitter see the concrete target (the
+            // pin-the-node law, defect 48/104's; raw Self never
+            // escapes the impl)
+            for (usize p = 0; p < ALEN(f->u.fn.params); p++)
+                if (f->u.fn.params[p].ty)
+                    f->u.fn.params[p].ty =
+                        ck_subst_ty(c, f->u.fn.params[p].ty, subs);
+            if (f->u.fn.ret)
+                f->u.fn.ret = ck_subst_ty(c, f->u.fn.ret, subs);
             Ty **ps = NULL;
             for (usize p = 0; p < ALEN(f->u.fn.params); p++) {
                 Ty *t = f->u.fn.params[p].ty;
                 if (!t) t = self_ty;   // bare self binds the target
-                else t = ck_subst_ty(c, t, subs);
                 if (!t) t = ty_err();
                 APUSH(ps, t);
             }
-            Ty *ret = ck_subst_ty(c, f->u.fn.ret, subs);
+            Ty *ret = f->u.fn.ret;
             if (!ret) ret = ty_unit();
             ck_fn_body(c, f, ps, ret, f->u.fn.params, false);
             // the §24-5 no-resurrect walk rides the same pass (a

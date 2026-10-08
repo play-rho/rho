@@ -149,6 +149,9 @@ pub struct Node {
   target: string,
   targs: Vec[string],
   methods: Vec[Node],
+  // §25: a `derive Trait for T;` desugar — no members, the
+  // native default IS the body
+  derived: bool,
   // const / static / extern
   ty_ann: Option[Ty],
   init: Option[Node],
@@ -210,7 +213,7 @@ pub struct Node {
   fpats: Vec[Node],
 }
 pub fn node(kind: NodeKind, sp: Span) -> Node {
-  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec[GParam] { buf: [], n: 0 }, params: Vec[Param] { buf: [], n: 0 }, ret: Option.None, body: Option.None, fields: Vec[Field] { buf: [], n: 0 }, variants: Vec[VariantDef] { buf: [], n: 0 }, members: Vec[Node] { buf: [], n: 0 }, trait_segs: Vec[string] { buf: [], n: 0 }, target: "", targs: Vec[string] { buf: [], n: 0 }, methods: Vec[Node] { buf: [], n: 0 }, ty_ann: Option.None, init: Option.None, use_segs: Vec[string] { buf: [], n: 0 }, use_as: "", use_star: false, test_name: "", stmts: Vec[Node] { buf: [], n: 0 }, tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec[Node] { buf: [], n: 0 }, guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec[string] { buf: [], n: 0 }, texprs: Vec[Ty] { buf: [], n: 0 }, fnames: Vec[string] { buf: [], n: 0 }, fvals: Vec[Node] { buf: [], n: 0 }, callee: Option.None, args: Vec[Node] { buf: [], n: 0 }, arg_mut: Vec[bool] { buf: [], n: 0 }, arg_names: Vec[string] { buf: [], n: 0 }, idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec[Node] { buf: [], n: 0 }, fpats: Vec[Node] { buf: [], n: 0 } };
+  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec[GParam] { buf: [], n: 0 }, params: Vec[Param] { buf: [], n: 0 }, ret: Option.None, body: Option.None, fields: Vec[Field] { buf: [], n: 0 }, variants: Vec[VariantDef] { buf: [], n: 0 }, members: Vec[Node] { buf: [], n: 0 }, trait_segs: Vec[string] { buf: [], n: 0 }, target: "", targs: Vec[string] { buf: [], n: 0 }, methods: Vec[Node] { buf: [], n: 0 }, derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec[string] { buf: [], n: 0 }, use_as: "", use_star: false, test_name: "", stmts: Vec[Node] { buf: [], n: 0 }, tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec[Node] { buf: [], n: 0 }, guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec[string] { buf: [], n: 0 }, texprs: Vec[Ty] { buf: [], n: 0 }, fnames: Vec[string] { buf: [], n: 0 }, fvals: Vec[Node] { buf: [], n: 0 }, callee: Option.None, args: Vec[Node] { buf: [], n: 0 }, arg_mut: Vec[bool] { buf: [], n: 0 }, arg_names: Vec[string] { buf: [], n: 0 }, idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec[Node] { buf: [], n: 0 }, fpats: Vec[Node] { buf: [], n: 0 } };
 }
 pub struct ParsedFile {
   decls: Vec[Node],

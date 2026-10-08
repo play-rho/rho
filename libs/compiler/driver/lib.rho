@@ -380,7 +380,11 @@ fn dump_node(n: Node, d: i32) -> string {
     return out;
   }
   if k == NodeKind.ImplDecl {
-    out = out + "impl " + render_gparams(n.gparams) + " ";
+    out = out + (if n.derived {
+      "derive impl "
+    } else {
+      "impl "
+    }) + render_gparams(n.gparams) + " ";
     let mut i = 0;
     while i < n.trait_segs.len() {
       if i > 0 {
@@ -1499,7 +1503,11 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     return o + " }\n";
   }
   if k == NodeKind.ImplDecl {
-    let mut o = out + "impl for " + n.target;
+    let mut o = out + (if n.derived {
+      "derive for "
+    } else {
+      "impl for "
+    }) + n.target;
     if n.targs.len() > 0 {
       o = o + " [";
       let mut i = 0;

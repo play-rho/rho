@@ -507,3 +507,26 @@ five sections with no address of their own.
   bound-visible, zero emission. The prelude grows the Default
   trait (a DECLARATION — emits nothing, both canaries expected
   unmoved).
+
+## 0.2.3 additive wave (W.0.2.3e — `Default` + `derive` + markers land, 2026-10-08)
+
+- All three §25 surfaces on both compilers. Default rides the
+  LATENT SELF-SUBSTITUTION FIX: declared impl methods never
+  substituted Self (existing tests all wrote concrete names);
+  the pin-the-node stamp now lands in both compilers' impl-body
+  passes and sig_matches accepts Self-on-both-sides. derive
+  desugars to per-trait derived impl nodes (contextual keyword,
+  A1-legal); ck_impl_visible_hand splits the hand-written view
+  from satisfaction so the retire law and .hash() routing look
+  through derived impls while bounds see them; == needed no
+  dispatch change (a derived impl has no method to find).
+  DEFECT 108 closed with the wave (self's .hash() never
+  dispatched hand-written impls — checker routes them to method
+  resolution, lowering consults impl_method_for first; the enum
+  assoc-call lane gated on variant_index_of). Generic Default
+  impls registered as the open follow-up (assoc-fn bound
+  dispatch on tvars). Pins: default_test + derive_test +
+  marker_test + 6 diag rows, both runners byte-identical;
+  suites 259/259; parity legs green; superdiff 254/0/5; BOTH
+  canaries unmoved (the Default trait declaration emits
+  nothing).

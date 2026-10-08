@@ -1,0 +1,5 @@
+// spec: type-system §25 — Show has no compiler-generated body
+// expect: only Eq and Hash derive
+struct Pt { x: i32 }
+derive Show for Pt;
+fn main() -> i32 { return 0; }

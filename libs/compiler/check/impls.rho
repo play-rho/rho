@@ -38,6 +38,9 @@ pub struct ImplSym {
   target: string,
   methods: Vec[Node],
   home: Module,
+  // §25: a derived impl (no members — the native default IS the
+  // body); the hand-visible predicates skip these
+  derived: bool,
   // an impl with targs (`impl[T] ... for Vec[T]`) instantiates
   // per use (defect 97: the Show dispatch mints the owner-method
   // clone at the check site, the lowering finds it in the
@@ -513,7 +516,7 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
         tbounds.push(empty);
         ti = ti + 1;
       }
-      out.push(ImplSym { trait_name: tn, target: d.target, methods: ms, home: m, generic: d.targs.len() > 0, targ_names: tnames, targ_bounds: tbounds });
+      out.push(ImplSym { trait_name: tn, target: d.target, methods: ms, home: m, derived: d.derived, generic: d.targs.len() > 0, targ_names: tnames, targ_bounds: tbounds });
     }
     i = i + 1;
   }
@@ -626,6 +629,21 @@ pub fn has_visible_impl(ck: Ck, from: Module, trait_name: string, target: string
   let mut i = 0;
   while i < imps.len() {
     if imps.get(i).get().trait_name == trait_name && imps.get(i).get().target == target {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+// §25: a visible HAND-WRITTEN impl — the retire law and the
+// .hash() routing look through derived impls (the default's own
+// satisfaction)
+pub fn has_visible_impl_hand(ck: Ck, from: Module, trait_name: string, target: string) -> bool {
+  let imps = visible_impls(ck, from);
+  let mut i = 0;
+  while i < imps.len() {
+    let im = imps.get(i).get();
+    if !im.derived && im.trait_name == trait_name && im.target == target {
       return true;
     }
     i = i + 1;

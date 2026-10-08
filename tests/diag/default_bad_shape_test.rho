@@ -1,0 +1,9 @@
+// spec: type-system §25 — the Default member's shape is sealed
+// expect: shape is sealed
+struct F { n: i32 }
+impl Default for F {
+  fn default(x: i32) -> Self {
+    return F{n: x};
+  }
+}
+fn main() -> i32 { return 0; }

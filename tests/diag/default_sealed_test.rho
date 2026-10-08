@@ -1,0 +1,7 @@
+// spec: type-system §25 — the default shape is sealed to the
+// prelude's Default trait and its impls
+// expect: sealed
+trait Factory {
+  fn default() -> Self,
+}
+fn main() -> i32 { return 0; }

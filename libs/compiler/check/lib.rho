@@ -71,6 +71,7 @@ use impls.satisfies;
 use impls.impl_trait_method;
 use impls.impl_show_to_str;
 use impls.has_visible_impl;
+use impls.has_visible_impl_hand;
 pub use impls.ImplSym;
 pub use impls.drop_method_of;
 pub use impls.drop_impl_exists;
@@ -1804,7 +1805,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     i = i + 1;
   }
   if same_pair > 1 {
-    bail(mut ck, "second impl of '" + tn + "' for '" + d.target + "' in this module");
+    bail(mut ck, "a second impl of '" + tn + "' for '" + d.target + "' in one module duplicates every method");
     return;
   }
   // the home-module law: operator-trait impls for types live in
@@ -1821,6 +1822,87 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       bail(mut ck, "unknown impl target '" + d.target + "'");
       return;
     },
+  }
+  // §25: a derived impl materializes the default as the
+  // satisfaction — Eq/Hash only, aggregate target, home module,
+  // every slot default-safe, no hand-written twin
+  if d.derived {
+    let okt = tn == "Eq" || tn == "Hash";
+    if !okt {
+      bail(mut ck, "only Eq and Hash derive (the §25 law; '" + tn + "' has no compiler-generated body)");
+      return;
+    }
+    match lookup_type(ck, m, d.target) {
+      Option.Some(ts) => {
+        if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
+          bail(mut ck, "a derive targets a user struct or enum ('" + d.target + "' is not one)");
+          return;
+        }
+      },
+      Option.None => {},
+    }
+    let mut safe = false;
+    if tn == "Eq" {
+      match default_eq_ok(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err)), "derive") {
+        Result.Ok(b) => {
+          safe = b;
+        },
+        Result.Err(_) => {
+          safe = false;
+        },
+      }
+    } else {
+      match ty_hashable(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err)), "derive") {
+        Result.Ok(b2) => {
+          safe = b2;
+        },
+        Result.Err(_) => {
+          safe = false;
+        },
+      }
+    }
+    if !safe {
+      bail(mut ck, "the byte law cannot derive '" + tn + "' — a never-listed or disabling slot refuses; hand-write the impls instead");
+      return;
+    }
+    if tn == "Hash" {
+      let imps = impls_of_module(ck, m);
+      let mut hi = 0;
+      while hi < imps.len() {
+        let im = imps.get(hi).get();
+        if !im.derived && im.trait_name == "Eq" && im.target == d.target {
+          bail(mut ck, "derive Hash beside a hand-written impl Eq refuses — the hand eq retires the default fold; hand-write Hash too");
+          return;
+        }
+        hi = hi + 1;
+      }
+    }
+    return;
+  }
+  // the Default laws (§25): user aggregates, home module, the
+  // sealed shape
+  if tn == "Default" {
+    match lookup_type(ck, m, d.target) {
+      Option.Some(ts) => {
+        if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
+          bail(mut ck, "a Default impl targets a user struct or enum ('" + d.target + "' is not one)");
+          return;
+        }
+      },
+      Option.None => {},
+    }
+    let mut dj = 0;
+    while dj < d.methods.len() {
+      let f = d.methods.get(dj).get();
+      if f.name == "default" {
+        let shape_ok = f.params.len() == 0 && f.ret != Option.None && same(f.ret.get(), Ty.SelfT);
+        if !shape_ok {
+          bail(mut ck, "the Default member's shape is sealed: 'fn default() -> Self' — no parameters");
+          return;
+        }
+      }
+      dj = dj + 1;
+    }
   }
   // the Drop laws (§24-6): a user struct, concrete in this cut —
   // d2 owns the generic targets; the shape is sealed
@@ -1988,7 +2070,26 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // the methods themselves check as fns
   let mut k2 = 0;
   while k2 < d.methods.len() {
-    let mf = d.methods.get(k2).get();
+    let mut mf = d.methods.get(k2).get();
+    // §25 pin-the-node: Self in a declared signature substitutes
+    // onto the NODE (params and ret — boot's law; raw Self never
+    // escapes the impl to call sites or the lowering)
+    let mut pi3 = 0;
+    while pi3 < mf.params.len() {
+      match mf.params.get(pi3).get().ty {
+        Option.Some(t) => {
+          mf.params.get(pi3).get().ty = Option.Some(ty_self_subst(t, self_ty));
+        },
+        Option.None => {},
+      }
+      pi3 = pi3 + 1;
+    }
+    match mf.ret {
+      Option.Some(r2) => {
+        mf.ret = Option.Some(ty_self_subst(r2, self_ty));
+      },
+      Option.None => {},
+    }
     fn_check(mut ck, mf);
     // the §24-5 no-resurrect walk rides the same pass
     if tn == "Drop" && mf.name == "drop" {
@@ -2016,6 +2117,10 @@ fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
     // declaring `drop(mut self)` could never be satisfied
     if d.name != "Drop" && mem.name == "drop" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && (mem.ret == Option.None || same(mem.ret.get(), Ty.Unit)) {
       bail(mut ck, "the death shape ('drop(mut self)') is sealed to the prelude's Drop trait and its impls");
+    }
+    // the initial-value shape seals the same way (§25)
+    if d.name != "Default" && mem.name == "default" && mem.params.len() == 0 && mem.ret != Option.None && same(mem.ret.get(), Ty.SelfT) {
+      bail(mut ck, "the default shape ('fn default() -> Self') is sealed to the prelude's Default trait and its impls");
     }
     i = i + 1;
   }
@@ -3292,21 +3397,35 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   // the hash intercept: never-hashable kinds refuse (impl Eq
   // retiring the default hash rides the traits slice)
   if e.name == "hash" {
-    // impl Eq retires the default hash (impl Hash may restore it)
+    // §25 + defect 108: a visible HAND-written impl Hash routes
+    // to method resolution (boot's law — the intercept is the
+    // native fold's gate only); a derived impl IS the fold
     match rt {
       Ty.App(name, args) => {
-        if has_visible_impl(ck, ck.cur_mod, "Eq", name) && !has_visible_impl(ck, ck.cur_mod, "Hash", name) {
-          bail(mut ck, "the default hash is retired by impl Eq for '" + name + "' (impl Hash to restore it)");
-          return Ty.Err;
+        if has_visible_impl_hand(ck, ck.cur_mod, "Hash", name) {
+          // fall through to the method path below
+        } else {
+          if has_visible_impl_hand(ck, ck.cur_mod, "Eq", name) {
+            bail(mut ck, "the default hash is retired by impl Eq for '" + name + "' (impl Hash to restore it)");
+            return Ty.Err;
+          }
+          match ty_hashable(ck, rt, "slot") {
+            Result.Ok(_) => {},
+            Result.Err(he) => {
+              bail(mut ck, he);
+              return Ty.Err;
+            },
+          }
         }
       },
-      _ => {},
-    }
-    match ty_hashable(ck, rt, "slot") {
-      Result.Ok(v) => {},
-      Result.Err(he) => {
-        bail(mut ck, he);
-        return Ty.Err;
+      _ => {
+        match ty_hashable(ck, rt, "slot") {
+          Result.Ok(_) => {},
+          Result.Err(he2) => {
+            bail(mut ck, he2);
+            return Ty.Err;
+          },
+        }
       },
     }
     return Ty.U64;

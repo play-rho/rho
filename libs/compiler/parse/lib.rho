@@ -705,6 +705,59 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
     }
   }
   let k = p_kind(p);
+  // §25: the contextual `derive` keyword — `derive Eq, Hash for T;`
+  // desugars to one derived impl node per trait
+  if k as i32 == TokKind.Ident as i32 && p_text(p, 0) == "derive" && p.toks.get(p.pos + 1).get().kind as i32 == TokKind.Ident as i32 {
+    p.pos = p.pos + 1;
+    let mut tnames = Vec[string] { buf: [], n: 0 };
+    loop {
+      match p_expect_ident(mut p, "a trait name after 'derive'") {
+        Result.Ok(t) => {
+          tnames.push(t);
+        },
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      if !p_eat(mut p, TokKind.Comma) {
+        break;
+      }
+      if p_kind(p) as i32 != TokKind.Ident as i32 {
+        return Result.Err("a trait name after ',' in derive");
+      }
+    }
+    match p_expect(mut p, TokKind.For, "'for' in derive") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    let target = match p_expect_ident(mut p, "a target name in derive") {
+      Result.Ok(t) => t,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    if p_kind(p) as i32 == TokKind.LBrack as i32 {
+      return Result.Err("a derive target is concrete in 0.2.x (no bracket contents)");
+    }
+    match p_expect(mut p, TokKind.Semi, "';' after the derive") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    let mut i = 0;
+    while i < tnames.len() {
+      let mut n = node(NodeKind.ImplDecl, p_span(p));
+      n.derived = true;
+      n.trait_segs.push(tnames.get(i).get());
+      n.target = target;
+      out.push(n);
+      i = i + 1;
+    }
+    return Result.Ok(out);
+  }
   if k as i32 == TokKind.Fn as i32 {
     let mut n = match parse_fn(mut p) {
       Result.Ok(n) => n,

@@ -1,0 +1,11 @@
+// spec: type-system §25 — a derived trait may not also be
+// hand-implemented in the module
+// expect: duplicates every method
+struct Pt { x: i32 }
+derive Eq for Pt;
+impl Eq for Pt {
+  fn eq(self, o: Pt) -> bool {
+    return self.x == o.x;
+  }
+}
+fn main() -> i32 { return 0; }

@@ -718,9 +718,12 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         bool impl_visible = rt->kind == TY_APP;
         if (impl_visible) {
             TypeSym *hts = map_get(c->pre->types, "Hash");
+            // §25: a derived Hash IS the default — the native fold
+            // keeps answering (only a hand-written impl routes to
+            // a method below)
             impl_visible = hts
-                           && ck_impl_visible(c, hts->decl, rt,
-                                              c->cur_mod);
+                           && ck_impl_visible_hand(c, hts->decl, rt,
+                                                   c->cur_mod);
         }
         if (!impl_visible) {
             if (!ck_hashable(c, rt, e))

@@ -5150,6 +5150,23 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       lw.err = "lowering: " + lw.ck.err;
       return Val.I64(0);
     }
+    // §25 + defect 108: a visible HAND-written impl Hash serves
+    // the call (boot's law — the intercept is the native fold's
+    // route only); a derived impl has no member and falls to the
+    // fold below
+    match impl_method_for(mut lw, ht, "Hash", "hash") {
+      Option.Some(im) => {
+        let rv0 = low_expr(mut lw, recv, Option.Some(ht));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let rv = Val.Reg(materialize(mut lw, rv0, IrTy.Ref));
+        let name2 = ir_fn_name(im.home, im.m);
+        let r = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(name2, vec1(rv)));
+        return Val.Reg(r);
+      },
+      Option.None => {},
+    }
     // a struct receiver: through the engine — the receiver's +1
     // is a temporary borrow for the walk
     match layout_for(mut lw, ht) {
@@ -5262,14 +5279,19 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             },
             _ => {},
           }
-          match elay_for(mut lw, Ty.App(ename, ls_empty())) {
-            Result.Ok(el) => {
-              return low_variant_ctor(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
-            },
-            Result.Err(msg) => {
-              lw.err = "lowering: " + msg;
-              return Val.I64(0);
-            },
+          // §25: only a real VARIANT name rides the ctor — an
+          // associated call on an enum owner (Mode.default())
+          // falls through to the method path
+          if variant_index_of(ts.decl, e.name) >= 0 {
+            match elay_for(mut lw, Ty.App(ename, ls_empty())) {
+              Result.Ok(el) => {
+                return low_variant_ctor(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
+              },
+              Result.Err(msg) => {
+                lw.err = "lowering: " + msg;
+                return Val.I64(0);
+              },
+            }
           }
         }
         owner = ename;

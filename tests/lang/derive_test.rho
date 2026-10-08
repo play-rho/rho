@@ -1,0 +1,30 @@
+// spec: type-system §25 — derive Eq, Hash: the explicit default.
+// Bounds see real impls; the operators keep the native slotwise
+// emission (byte-for-byte the underived fold).
+// exit: 0
+// out: eq=true neq=false
+// out: bound=true
+// out: h1=true h2=true h3=false
+// out: enum-eq=true
+// out: cross=true
+struct Pt { x: i32, y: i64 }
+derive Eq, Hash for Pt;
+enum Shape { Dot, Sq(i32, i32) }
+derive Eq, Hash for Shape;
+fn needs_eq[T: Eq](a: T, b: T) -> bool {
+  return a == b;
+}
+fn needs_hash[T: Hash](a: T) -> bool {
+  return a.hash() == a.hash();
+}
+fn main() -> i32 {
+  let a = Pt{x: 1, y: 2};
+  let b = Pt{x: 1, y: 2};
+  let c = Pt{x: 1, y: 3};
+  printf("eq={} neq={}\n", a == b, a == c);
+  printf("bound={}\n", needs_eq(a, b));
+  printf("h1={} h2={} h3={}\n", a.hash() == b.hash(), needs_hash(a), a.hash() == c.hash());
+  printf("enum-eq={}\n", Shape.Sq(1, 2) == Shape.Sq(1, 2));
+  printf("cross={}\n", needs_eq(Shape.Dot, Shape.Dot));
+  return 0;
+}

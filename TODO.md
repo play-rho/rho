@@ -2704,7 +2704,7 @@ first). The additive law (plan §0) governs everything.
       The walker-engine sketch under wip/ remains the design
       input for the RELEASE-walker side (iterative, per-variant
       enum walkers — §24 law 10 parks it with the ABI wave).
-- [ ] **W.0.2.3e** traits/resources II: `Default` (§5.4), the
+- [x] **W.0.2.3e** traits/resources II: `Default` (§5.4), the
       `derive Eq, Hash` opt-in (§5.3 — changes no default; Ord
       stays non-derived), marker traits (§5.2, compile-time only).
       [docs-first settled 2026-10-08 session 20; type-system §25:
@@ -2731,6 +2731,48 @@ first). The additive law (plan §0) governs everything.
       duplicate-impl refusal) + marker_test (an empty trait
       bound-checks, an empty impl satisfies it, the emission
       carries nothing new — canaries unmoved) + diag rows.]
+      [landed 2026-10-08 session 20: all three surfaces, both
+      compilers. Default: the prelude trait + the shape seal +
+      aggregate/home targets; the LATENT SELF-SUBSTITUTION GAP
+      fixed under it (declared impl methods never substituted
+      Self — params/rets stayed TY_SELF into call sites and the
+      emitter; the pin-the-node stamp now lands in
+      check_impl_bodies/check_impl_decl on BOTH compilers, and
+      sig_matches accepts Self-on-both-sides). derive: the
+      contextual-keyword parse (desugars to one derived impl node
+      per trait — fmt re-prints them as N one-line derives, the
+      fixpoint holds), the admission laws (Eq/Hash only,
+      aggregate+home, default-safe slots via the byte-law walks,
+      derive-Hash-beside-hand-Eq refuses),
+      ck_impl_visible_hand/has_visible_impl_hand (the retire law
+      and the .hash() routing look THROUGH derived impls —
+      satisfaction keeps the plain predicate so bounds see them),
+      and no dispatch changes for == (a derived impl has no
+      method to find). Markers: the §4 machinery already carried
+      them — pins only. DEFECT 108 CLOSED (pre-existing, surfaced
+      by the wave): self refused x.hash() on a hand-impl'd type
+      ("never-hashable slot") and its LOWERING routed every
+      no-arg .hash() through the engine fold — the hand-written
+      hash method was never called (h=engine-FNV under self vs
+      (self.a*10) as u64 under boot); the checker's intercept now
+      routes HAND-written impl Hash to method resolution and the
+      lowering consults impl_method_for("Hash","hash") first;
+      plus low_method's enum-receiver path unconditionally took
+      the variant-ctor lane (Mode.default() errored "has no
+      variant 'default'") — gated on variant_index_of now; and
+      self's duplicate-impl message aligned to boot's "duplicates
+      every method" wording. Generic Default impls registered as
+      the wave's open follow-up (needs assoc-fn bound dispatch on
+      tvars — T.default() with [T: Default]); nothing in §25's
+      law depends on them. Pins: default_test (struct+enum
+      targets, Self binding) + derive_test (bounds satisfied,
+      byte-identical defaults, enum derive) + marker_test (the
+      gating composition) + 6 diag rows — green under BOTH
+      runners byte-identically, wasmtime agrees; suites 259/259;
+      battery 220/220; tokparity 160/160, astparity 165/165,
+      typarity 122/122; superdiff 254/0/5; BOTH canaries unmoved
+      (the Default trait DECL emits nothing). Spec: type-system
+      §25.]
 - [ ] **W.0.2.3f** `Clone` (A2 rider on the traits wave).
 - [ ] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field
       law, the 7-entry vtable (walker table widened), the exported
@@ -2808,6 +2850,15 @@ first). The additive law (plan §0) governs everything.
   canaries re-pinned (weak_get is a kernel byte change; the
   seed's stdout identical pre/post). Full gate GREEN (see the
   landing commit).
+- **W.0.2.3e landed** (same session): Default + derive Eq,Hash +
+  markers — plus the latent Self-substitution gap fixed under it
+  (declared impl methods never substituted Self; the stamp now
+  lands on both compilers) and DEFECT 108 closed (self's .hash()
+  never dispatched hand impls — the checker routes them to
+  method resolution and the lowering consults impl_method_for
+  first; the enum assoc-call lane gated on variant_index_of).
+  Generic Default impls registered as the follow-up (assoc-fn
+  bound dispatch on tvars). Suites 259/259; canaries unmoved.
 - **W.0.2.3d2 landed** (same session): generic Drop targets —
   boot pre-instantiates the drop clone when the struct instance
   is recorded (the walker's demand is the instance, not a
@@ -3056,6 +3107,22 @@ DOCS-ONLY (the review thread; zero code touched, tree left as found).
   elements, nesting, assignment, generic instances, both defect
   faces eq+hash, float fields) green under BOTH runners
   byte-identically.
+- **DEFECT 108 (CLOSED, session 20 — the W.0.2.3e wave): self
+  refused `x.hash()` on a hand-impl'd type** ("never-hashable
+  slot") where boot dispatched the method — and its LOWERING
+  routed EVERY no-arg .hash() through the engine fold, so even
+  where the checker passed, the hand-written hash method was
+  never called (a struct with []i32 slots + impl Eq + impl Hash
+  hashed to the slotwise FNV under self, (self.a*10) as u64
+  under boot). Never caught because no fixture called .hash()
+  directly on a hand-impl'd disabling-slot type. THE FIX: the
+  checker's hash intercept routes HAND-written impl Hash to
+  method resolution (has_visible_impl_hand looks through the new
+  derived impls at the same time), and the lowering consults
+  impl_method_for("Hash","hash") before the engine fold. The
+  same wave gated low_method's enum-receiver variant-ctor lane
+  on variant_index_of (Mode.default() previously errored "has
+  no variant 'default'").
 - **DEFECT 106 (CLOSED, session 20 — the W.0.2.3d1 session:
   owner-method receivers leaked their +1)**: every call of a
   NON-generic struct owner-method (`fn T.bump(mut self)`) leaked

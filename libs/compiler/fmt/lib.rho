@@ -1666,39 +1666,56 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       }
       put(mut f, "}\n");
     } else if k == NodeKind.ImplDecl as i32 {
-      put_indent(mut f, 0);
-      put(mut f, "impl");
-      f_gparams(mut f, d.gparams);
-      put(mut f, " ");
-      let mut s = 0;
-      while s < d.trait_segs.len() {
-        if s > 0 {
-          put(mut f, ".");
-        }
-        put(mut f, d.trait_segs.get(s).get());
-        s = s + 1;
-      }
-      put(mut f, " for ");
-      put(mut f, d.target);
-      if d.targs.len() > 0 {
-        put(mut f, "[");
-        let mut t = 0;
-        while t < d.targs.len() {
-          if t > 0 {
-            put(mut f, ", ");
+      // §25: a derived impl prints as its one-line derive
+      if d.derived {
+        put_indent(mut f, 0);
+        put(mut f, "derive ");
+        let mut s0 = 0;
+        while s0 < d.trait_segs.len() {
+          if s0 > 0 {
+            put(mut f, ".");
           }
-          put(mut f, d.targs.get(t).get());
-          t = t + 1;
+          put(mut f, d.trait_segs.get(s0).get());
+          s0 = s0 + 1;
         }
-        put(mut f, "]");
+        put(mut f, " for ");
+        put(mut f, d.target);
+        put(mut f, ";\n");
+      } else {
+        put_indent(mut f, 0);
+        put(mut f, "impl");
+        f_gparams(mut f, d.gparams);
+        put(mut f, " ");
+        let mut s = 0;
+        while s < d.trait_segs.len() {
+          if s > 0 {
+            put(mut f, ".");
+          }
+          put(mut f, d.trait_segs.get(s).get());
+          s = s + 1;
+        }
+        put(mut f, " for ");
+        put(mut f, d.target);
+        if d.targs.len() > 0 {
+          put(mut f, "[");
+          let mut t = 0;
+          while t < d.targs.len() {
+            if t > 0 {
+              put(mut f, ", ");
+            }
+            put(mut f, d.targs.get(t).get());
+            t = t + 1;
+          }
+          put(mut f, "]");
+        }
+        put(mut f, " {\n");
+        let mut m = 0;
+        while m < d.methods.len() {
+          f_fn_decl_bare(mut f, d.methods.get(m).get(), 1, true);
+          m = m + 1;
+        }
+        put(mut f, "}\n");
       }
-      put(mut f, " {\n");
-      let mut m = 0;
-      while m < d.methods.len() {
-        f_fn_decl_bare(mut f, d.methods.get(m).get(), 1, true);
-        m = m + 1;
-      }
-      put(mut f, "}\n");
     } else if k == NodeKind.ConstDecl as i32 || k == NodeKind.StaticDecl as i32 || k == NodeKind.ExternDecl as i32 {
       put_indent(mut f, 0);
       if d.is_pub {

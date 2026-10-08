@@ -146,6 +146,23 @@ bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from) {
     return false;
 }
 
+// §25: a visible HAND-WRITTEN impl — a derived impl is the
+// default's own satisfaction (no body, the native emission), so
+// the retire law and the .hash() dispatch gate must look through
+// it; bounds and §4 satisfaction still see it (ck_impl_visible)
+bool ck_impl_visible_hand(Ck *c, Node *trait, Ty *t, Module *from) {
+    if (!trait || !t || t->kind != TY_APP) return false;
+    ImplSym **hits = impls_for(c, trait, t->u.app.name);
+    for (usize i = 0; i < ALEN(hits); i++) {
+        if (hits[i]->impl->u.impl_.derived) continue;
+        Module *home = hits[i]->home;
+        if (home == from) return true;
+        for (usize k = 0; k < ALEN(from->closure); k++)
+            if (from->closure[k] == home) return true;
+    }
+    return false;
+}
+
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from) {
     if (!trait || !t) return false;
     // native: builtins against the prelude's own
@@ -202,6 +219,18 @@ static bool is_drop_trait(Ck *c, Node *trait) {
     return trait == prelude_trait(c, "Drop");
 }
 
+// the initial-value shape (§25): `fn default() -> Self` — zero
+// parameters, a Self return, sealed to the prelude's trait+impls
+static bool is_default_shape(Node *m) {
+    if (!sym_eq(m->u.fn.name, intern("default"))) return false;
+    if (ALEN(m->u.fn.params) != 0) return false;
+    return m->u.fn.ret && m->u.fn.ret->kind == TY_SELF;
+}
+
+static bool is_default_trait(Ck *c, Node *trait) {
+    return trait == prelude_trait(c, "Default");
+}
+
 void ck_check_trait_decl(Ck *c, Node *tr) {
     for (usize i = 0; i < ALEN(tr->u.trait_.members); i++) {
         Node *m = tr->u.trait_.members[i];
@@ -224,6 +253,14 @@ void ck_check_trait_decl(Ck *c, Node *tr) {
                      "to the prelude's Drop trait and its impls");
             c->ok = false;
         }
+        // the initial-value shape seals the same way (§25)
+        if (is_default_shape(m) && tr != prelude_trait(c, "Default")
+            && c->cur_mod != c->prelude) {
+            diag_err(m->span, "the default shape ('fn default() -> Self') "
+                     "is sealed to the prelude's Default trait and its "
+                     "impls");
+            c->ok = false;
+        }
     }
 }
 
@@ -240,7 +277,9 @@ static bool sig_matches(Node *want, Node *got, Sym target_name) {
             continue;
         }
         if (wt->kind == TY_SELF) {
-            // Self binds the target: any target-named app matches
+            // Self binds the target: any target-named app matches,
+            // and a Self in the impl's own signature is the same
+            // shape (§25's Default writes `fn default() -> Self`)
             if (gt->kind != TY_APP || !sym_eq(gt->u.app.name, target_name))
                 if (gt->kind != TY_SELF) return false;
             continue;
@@ -250,7 +289,10 @@ static bool sig_matches(Node *want, Node *got, Sym target_name) {
     Ty *wr = want->u.fn.ret, *gr = got->u.fn.ret;
     if (!wr || !gr) return !wr && !gr;
     if (wr->kind == TY_SELF)
-        return gr->kind == TY_APP && sym_eq(gr->u.app.name, target_name);
+        return (gr->kind == TY_APP && sym_eq(gr->u.app.name, target_name))
+               || gr->kind == TY_SELF;
+    if (gr->kind == TY_SELF)
+        return wr->kind == TY_APP && sym_eq(wr->u.app.name, target_name);
     return ty_eq(wr, gr);
 }
 
@@ -282,6 +324,32 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     TypeSym *tts = ck_lookup_type(c, home, target);
     bool op_or_show = is_operator_trait(c, trait)
                       || trait == prelude_trait(c, "Show");
+    // the Default laws (§25): user aggregates, home module, the
+    // sealed shape (§15's twin for the constructor)
+    if (is_default_trait(c, trait)) {
+        if (!tts || (tts->decl->kind != ND_STRUCT
+                     && tts->decl->kind != ND_ENUM)) {
+            diag_err(im->span, "a Default impl targets a user struct or "
+                     "enum ('%s' is not one)", sym_str(target));
+            c->ok = false;
+            return;
+        }
+        if (tts->home != home) {
+            diag_err(im->span, "a Default impl lives in the target's home "
+                     "module ('%s' lives in '%s')",
+                     sym_str(target), tts->home->path);
+            c->ok = false;
+        }
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            Node *f = im->u.impl_.methods[k];
+            if (sym_eq(f->u.fn.name, intern("default"))
+                && !is_default_shape(f)) {
+                diag_err(f->span, "the Default member's shape is sealed: "
+                         "'fn default() -> Self' — no parameters");
+                c->ok = false;
+            }
+        }
+    }
     // the Drop laws (§24-6): a user struct, in its home module,
     // concrete in this cut — d2 owns the generic targets
     if (is_drop_trait(c, trait)) {
@@ -328,6 +396,61 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
         // Show may live in any module (§16) — presentation, not semantics
     } else {
         // user traits may target builtins (satisfaction via impl block)
+    }
+    // §25: a derived impl materializes the default as the
+    // satisfaction — Eq/Hash only, aggregate target, home module,
+    // every slot default-safe, and no hand-written twin in the
+    // module (the duplicate-impl law below covers the pair)
+    if (im->u.impl_.derived) {
+        bool ok_trait = trait == prelude_trait(c, "Eq")
+                        || trait == prelude_trait(c, "Hash");
+        if (!ok_trait) {
+            diag_err(im->span, "only Eq and Hash derive (the §25 law; "
+                     "'%s' has no compiler-generated body)",
+                     sym_str(tsegs[ALEN(tsegs) - 1]));
+            c->ok = false;
+            return;
+        }
+        if (!tts || (tts->decl->kind != ND_STRUCT
+                     && tts->decl->kind != ND_ENUM)) {
+            diag_err(im->span, "a derive targets a user struct or enum "
+                     "('%s' is not one)", sym_str(target));
+            c->ok = false;
+            return;
+        }
+        if (tts->home != home) {
+            diag_err(im->span, "a derive lives in the target's home "
+                     "module ('%s' lives in '%s')",
+                     sym_str(target), tts->home->path);
+            c->ok = false;
+            return;
+        }
+        Ty *tt = ty_app(target, NULL);
+        bool safe = trait == prelude_trait(c, "Eq")
+                    ? ck_default_eq_ok(c, tt)
+                    : ck_default_hash_ok(c, tt);
+        if (!safe) {
+            diag_err(im->span, "the byte law cannot derive '%s' — a "
+                     "never-listed or disabling slot refuses; hand-write "
+                     "the impls instead",
+                     sym_str(tsegs[ALEN(tsegs) - 1]));
+            c->ok = false;
+            return;
+        }
+        // derive Hash beside a HAND-written Eq refuses (the retire
+        // law: the hand eq retires the default fold this derive IS)
+        if (trait == prelude_trait(c, "Hash")) {
+            ImplSym **eqs = impls_for(c, prelude_trait(c, "Eq"), target);
+            for (usize i = 0; i < ALEN(eqs); i++)
+                if (eqs[i]->home == home && !eqs[i]->impl->u.impl_.derived) {
+                    diag_err(im->span, "derive Hash beside a hand-written "
+                             "impl Eq refuses — the hand eq retires the "
+                             "default fold; hand-write Hash too");
+                    c->ok = false;
+                    return;
+                }
+        }
+        return;   // no members to cover: the default IS the body
     }
     // Ord requires Eq in the same module
     if (trait == prelude_trait(c, "Ord")) {

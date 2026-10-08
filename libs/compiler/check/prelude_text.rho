@@ -34,6 +34,12 @@ trait Show {
 trait Drop {
   fn drop(mut self),
 }
+// The initial-value trait (type-system §25): a self-less
+// associated constructor — T.default() builds a legal value; the
+// language never runs it implicitly.
+trait Default {
+  fn default() -> Self,
+}
 // The accessors ride B7.5's value receivers on generic enums: the
 // owner's variables are the method's own (implicit owner-generics),
 // bound at the call site by the receiver's instance.

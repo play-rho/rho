@@ -226,6 +226,7 @@ bool ck_default_hash_ok(Ck *c, Ty *t);          // pure: default hash applies
 void ck_check_trait_decl(Ck *c, Node *tr);
 void ck_enum_cycles(Ck *c, Node *d);   // the no-direct-recursion law
 void ck_check_impl_decl(Ck *c, Node *im, Module *home);
+bool ck_impl_visible_hand(Ck *c, Node *trait, Ty *t, Module *from);
 void ck_register_impl(Ck *c, Node *im, Module *home);
 Subst *ck_tvar_subst(Ck *c, GParam *gps);
 void ck_check_generic_fn(Ck *c, Node *fn);
