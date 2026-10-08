@@ -404,4 +404,106 @@ fn main() {
       dump(EM_AARCH64, entry_stub_arm64(cd2));
     },
   }
+  // slice 7a: the F64 lane end-to-end — hf(a,b) = a*b over the
+  // xmm params (mulsd, ret xmm0); main: t = hf(2.5, 1.5) = 3.75
+  // (the float args park in slots, seat the xmm argregs, the
+  // dst lands from xmm0); u = t + 2.5 = 6.25; the NaN-safe FEq
+  // against 6.25 -> 42 : 7
+  {
+    let lv_hf = Vec[u32] { buf: [3, 3, 3], n: 3 };
+    let ph_f = Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.F64 }, IrParam { reg: 1, ty: IrTy.F64 }], n: 2 };
+    let mut ih = Vec[Inst] { buf: [], n: 0 };
+    ih.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FMul, Val.Reg(0), Val.Reg(1)) });
+    let mut bh = Vec[IrBlock] { buf: [], n: 0 };
+    bh.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ih, term: Term.Ret(Val.Reg(2)) });
+    let fhf = IrFunc { name: "hf", params: ph_f, ret: IrTy.F64, ret_void: false, blocks: bh, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv_hf, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    let lv_m = Vec[u32] { buf: [3, 3, 3, 3, 3, 1, 1, 1], n: 8 };
+    let mut im = Vec[Inst] { buf: [], n: 0 };
+    im.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(2.5)) });
+    im.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(1.5)) });
+    let mut ca_f = Vec[Val] { buf: [], n: 0 };
+    ca_f.push(Val.Reg(0));
+    ca_f.push(Val.Reg(1));
+    im.push(Inst { dst: 2, op: IrOp.Call("hf", ca_f) });
+    im.push(Inst { dst: 3, op: IrOp.Bin(BinKind.FAdd, Val.Reg(2), Val.Reg(0)) });
+    im.push(Inst { dst: 4, op: IrOp.Const(Val.F64v(6.25)) });
+    im.push(Inst { dst: 5, op: IrOp.Cmp(CmpKind.FEq, Val.Reg(3), Val.Reg(4)) });
+    let mut bm0 = Vec[IrBlock] { buf: [], n: 0 };
+    bm0.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im, term: Term.BrIf(Val.Reg(5), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+    let mut it1 = Vec[Inst] { buf: [], n: 0 };
+    it1.push(Inst { dst: 6, op: IrOp.Const(Val.I64(42)) });
+    bm0.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: it1, term: Term.Ret(Val.Reg(6)) });
+    let mut it2 = Vec[Inst] { buf: [], n: 0 };
+    it2.push(Inst { dst: 7, op: IrOp.Const(Val.I64(7)) });
+    bm0.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: it2, term: Term.Ret(Val.Reg(7)) });
+    let fmf = IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bm0, next_reg: 8, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv_m, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    {
+      let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+      fns.push(fmf);
+      fns.push(fhf);
+      match isel_module_amd64(fns) {
+        Result.Err(e) => { printf("ERR fadd {}\n", e); },
+        Result.Ok(c) => {
+          printf("=amd64fadd\n");
+          dump(EM_X86_64, entry_stub_amd64(c));
+        },
+      }
+    };
+    // the fused ordered compare: 1.5 < 2.5 swaps the ucomisd
+    // and branches ja -> 42 : 7
+    let lv_l = Vec[u32] { buf: [3, 3, 1, 1, 1], n: 5 };
+    let mut il = Vec[Inst] { buf: [], n: 0 };
+    il.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(1.5)) });
+    il.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(2.5)) });
+    il.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.FLt, Val.Reg(0), Val.Reg(1)) });
+    let mut bl0 = Vec[IrBlock] { buf: [], n: 0 };
+    bl0.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: il, term: Term.BrIf(Val.Reg(2), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+    let mut it3 = Vec[Inst] { buf: [], n: 0 };
+    it3.push(Inst { dst: 3, op: IrOp.Const(Val.I64(42)) });
+    bl0.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: it3, term: Term.Ret(Val.Reg(3)) });
+    let mut it4 = Vec[Inst] { buf: [], n: 0 };
+    it4.push(Inst { dst: 4, op: IrOp.Const(Val.I64(7)) });
+    bl0.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: it4, term: Term.Ret(Val.Reg(4)) });
+    let ffl = IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bl0, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv_l, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(ffl) {
+      Result.Err(e) => { printf("ERR flt {}\n", e); },
+      Result.Ok(c) => {
+        printf("=amd64flt\n");
+        dump(EM_X86_64, entry_stub_amd64(c));
+      },
+    }
+    // the NaN law at runtime: nan = 0.0/0.0 (the demo source
+    // computes it); FNe(nan, 4.0) must be TRUE (the setne|setp
+    // fixup) and FEq(nan, nan) must be FALSE (sete&setnp) —
+    // exit 42 only if both hold
+    let z: f64 = 0.0;
+    let nan: f64 = z / z;
+    let lv_n = Vec[u32] { buf: [3, 3, 1, 1, 1, 1, 1], n: 7 };
+    let mut bn = Vec[IrBlock] { buf: [], n: 0 };
+    let mut i0 = Vec[Inst] { buf: [], n: 0 };
+    i0.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(nan)) });
+    i0.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(4.0)) });
+    i0.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.FNe, Val.Reg(0), Val.Reg(1)) });
+    bn.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i0, term: Term.BrIf(Val.Reg(2), 1, Vec[Val] { buf: [], n: 0 }, 4, Vec[Val] { buf: [], n: 0 }) });
+    let mut i1 = Vec[Inst] { buf: [], n: 0 };
+    i1.push(Inst { dst: 3, op: IrOp.Cmp(CmpKind.FEq, Val.Reg(0), Val.Reg(0)) });
+    bn.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.BrIf(Val.Reg(3), 2, Vec[Val] { buf: [], n: 0 }, 3, Vec[Val] { buf: [], n: 0 }) });
+    let mut i2 = Vec[Inst] { buf: [], n: 0 };
+    i2.push(Inst { dst: 4, op: IrOp.Const(Val.I64(55)) });
+    bn.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(4)) });
+    let mut i3 = Vec[Inst] { buf: [], n: 0 };
+    i3.push(Inst { dst: 5, op: IrOp.Const(Val.I64(42)) });
+    bn.push(IrBlock { id: 3, params: Vec[IrParam] { buf: [], n: 0 }, insts: i3, term: Term.Ret(Val.Reg(5)) });
+    let mut i4 = Vec[Inst] { buf: [], n: 0 };
+    i4.push(Inst { dst: 6, op: IrOp.Const(Val.I64(7)) });
+    bn.push(IrBlock { id: 4, params: Vec[IrParam] { buf: [], n: 0 }, insts: i4, term: Term.Ret(Val.Reg(6)) });
+    let fnan = IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bn, next_reg: 7, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv_n, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(fnan) {
+      Result.Err(e) => { printf("ERR fnan {}\n", e); },
+      Result.Ok(c) => {
+        printf("=amd64fnan\n");
+        dump(EM_X86_64, entry_stub_amd64(c));
+      },
+    }
+  };
 }

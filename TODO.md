@@ -1734,6 +1734,51 @@ and `intrinsics.native` (D6).
       boot's interpreter (zz_native_demo at ~420 lines); hoisting
       the fn to top level sidesteps it — size-dependent, not yet
       minimized; the self runner untested for the same shape.]
+      [slice 7a landed 2026-10-09 session 24: the F64 lane on
+      amd64 — SSE2 ISel driven off the reg_lanes row (1 = i64, 3
+      = f64). Const bridges movabs r10 + movq; Bin rides
+      movapd-seat + F2 0F scalar ops (add/sub/mul/div); the
+      ordered compares SWAP the ucomisd operands (a<b as b>a) so
+      ja/jae carry the NaN law and FUSE into brifs; eq/ne never
+      fuse and ride THE ARITHMETIC LAW (subsd, movq rcx, shl 1,
+      setcc over INTEGER flags — NaN never lands ±0, -0.0-+0.0
+      loses its sign to the shift); params/args seat per class
+      (each class counts its own argregs); spills/reloads/parks
+      ride movsd through the xmm14/xmm15 scratch pair (the
+      r10/r11 twins); pm resolves float pairs through movapd
+      with the xmm14 cycle park; ret seats xmm0. The
+      both-spilled-operand law: the SECOND operand rides its own
+      slot in memory (cmp [rbp-8k], r10 / ucomisd xmm14, [slot])
+      — the old load-load-op shape silently clobbered the first
+      reload through the shared scratch. The load-at-use law:
+      x seats in dst BEFORE y's reload (Bin, both classes). The
+      >15-slot frame refuses (the spill disp8 ceiling). FOUR
+      LATENT DEFECTS the landing caught: (1) the int setcc path
+      wrote NO REX for a spilled dst parked in r11 — the xor
+      zeroed ebx and the setcc wrote bl, clobbering a callee-
+      saved register into the bargain; (2) emit_spill_store/load
+      set REX.B for a REG-field operand (r13's slot store
+      addressed [r13-8] through the wrong rex leg); (3)
+      amd64_regcode's naked default returned Ok(15) for ANY
+      unknown name — every xmm name silently decoded as r15; (4)
+      the draft's emit_movapd preset the REX.R bit (a low-dst/
+      high-src move landed in xmm8). TWO EMULATOR DEFECTS the
+      exec proofs surfaced (both recorded here for the later
+      slices): docker's amd64 layer on arm64 hosts (Rosetta)
+      mis-executes AND/OR over REX-extended BYTE registers
+      (or(0,0) computed 1) and translates ucomisd's unordered
+      PF/CF position-dependently; qemu-user clears CF on the
+      unordered ucomisd — hence the integer-flags arithmetic law
+      for eq/ne (real-silicon-exact, emulator-clean). Pins:
+      battery_native 43/43 (the nine 7a rows: params/consts, the
+      eq/ne law, the swapped fused compare, movsd spills, the
+      r11-REX cmp dst, both-spilled int and float forms, the
+      float pm cycle). Exec: THREE new images under real
+      kernels — =amd64fadd (hf(2.5,1.5)*call path + addsd +
+      eq, exit 42), =amd64flt (the fused swapped ja, exit 42),
+      =amd64fnan (FNe(NaN,4)=true AND FEq(NaN,NaN)=false, exit
+      42 — the NaN law at runtime). native_smoke SEVENTEEN
+      images PASS.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
@@ -3201,6 +3246,31 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-09 (session 24 — N1.0 7a: the amd64 F64 lane lands; four latent slice-3 defects + two emulator defects caught at the first exec)
+
+- 7a (amd64 F64/SSE2): the lane law over reg_lanes (1/3), the
+  per-class register files and argregs, movsd spill/park
+  discipline, the both-spilled memory-operand law, load-at-use
+  operand seating, the swapped-operand fused ordered compares,
+  and the ARITHMETIC eq/ne law. battery_native 43/43; three new
+  exec images (fadd/flt/fnan — the NaN law verified at runtime);
+  native_smoke SEVENTEEN images PASS.
+- The landing's defect harvest (the byte-pinned-never-executed
+  class again): the int setcc REX.B omission (r11 dsts wrote
+  bl), the spill-store/load REX.B-for-reg-field leg, the
+  amd64_regcode naked Ok(15) default (every xmm silently r15),
+  and the draft movapd's preset REX.R.
+- The emulator findings (documented for the later native
+  slices): Rosetta byte-AND/OR over REX byte registers computes
+  garbage (or(0,0)=1); Rosetta's ucomisd unordered PF/CF is
+  position-dependent; qemu-user clears CF on the unordered
+  ucomisd. eq/ne therefore ride integer flags through the
+  subsd/movq/shl law — exact on real silicon AND under both
+  layers.
+- The exec-proof discipline held: every one of these was caught
+  by an image that RUNS, pinned the same day, and the battery
+  grew a row per law.
 
 ### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing; N1.0 native: the docker-up proofs, 5c/6a/6b)
 
