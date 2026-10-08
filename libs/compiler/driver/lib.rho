@@ -33,6 +33,19 @@ use ir;
 use ir.IrFunc;
 use ir.Layouts;
 use ir.ELay;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use ir.Term;
+use ir.IrBlock;
+use ir.IrParam;
+use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.elf_static;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
 use backends.wasm.gen_module;
 use backends.wasm.gen_module2;
 use backends.wasm.TestExport;
@@ -1570,6 +1583,272 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
 // text; after = the pass to stop at ("fold" prints post-fold) —
 // the debug verbs H1.14 owes. Refusals print as named notes so a
 // sweep over the corpus stays honest about the lowered subset.
+
+// ---- N1.0 slice 8: the native driver seam --------------------------------------
+//
+// build_native: the first REAL rho source compiled natively —
+// load, check, lower (the same default pass pipeline), then the
+// reachability filter from the entry (the prelude's plain fns
+// lower into every program; only what main reaches rides the
+// image), const call args materialize as Const insts (the
+// native isel's args-are-registers law), the entry orders
+// first, and isel_module_rt + elf_static produce the executable
+// for arch "amd64"|"arm64". The op surface stays the isel's:
+// anything richer refuses BY NAME (the honest gate while the
+// surface grows).
+fn native_fixup_calls(mut f: IrFunc) {
+  // a Call's literal args become Const insts (the vregs ride
+  // lane 1 / lane 3 by the literal's kind)
+  let mut bi = 0;
+  while bi < f.blocks.len() {
+    let b = f.blocks.get(bi).get();
+    let mut ni = Vec[Inst] { buf: [], n: 0 };
+    let mut ii = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      let mut rewrote = false;
+      match ins.op {
+        IrOp.Call(cname, cargs) => {
+          let mut nargs = Vec[Val] { buf: [], n: 0 };
+          let mut ci = 0;
+          let mut any_const = false;
+          while ci < cargs.len() {
+            match cargs.get(ci).get() {
+              Val.I64(x) => {
+                let vreg = f.next_reg;
+                f.next_reg = f.next_reg + 1;
+                f.reg_lanes.push(1);
+                ni.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
+                nargs.push(Val.Reg(vreg));
+                any_const = true;
+              },
+              Val.F64v(x) => {
+                let vreg = f.next_reg;
+                f.next_reg = f.next_reg + 1;
+                f.reg_lanes.push(3);
+                ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
+                nargs.push(Val.Reg(vreg));
+                any_const = true;
+              },
+              _ => {
+                nargs.push(cargs.get(ci).get());
+              },
+            }
+            ci = ci + 1;
+          }
+          if any_const {
+            ni.push(Inst { dst: ins.dst, op: IrOp.Call(cname, nargs) });
+            rewrote = true;
+          }
+        },
+        _ => {},
+      }
+      if !rewrote {
+        ni.push(ins);
+      }
+      ii = ii + 1;
+    }
+    f.blocks.get(bi).get().insts = ni;
+    bi = bi + 1;
+  }
+}
+pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
+  match modsys.load(path) {
+    Result.Err(e) => {
+      return Result.Err("load: " + e);
+    },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e) => {
+          return Result.Err("check: " + e);
+        },
+        Result.Ok(c0) => {
+          match check.check_all(c0) {
+            Result.Err(e) => {
+              return Result.Err("check: " + e);
+            },
+            Result.Ok(ck) => {
+              let ls = ir.assign_layouts(ck);
+              let es = ir.assign_es(ck);
+              let mut funcs = Vec[IrFunc] { buf: [], n: 0 };
+              // the same lower walks as build_wasm_g (no test
+              // wrappers on the native road): every module, the
+              // prelude's plain fns, the generic instances
+              let mut mi = 0;
+              while mi < ck.g.modules.len() {
+                let m = ck.g.modules.get(mi).get();
+                let mut di = 0;
+                while di < m.pf.decls.len() {
+                  let d = m.pf.decls.get(di).get();
+                  if d.kind == NodeKind.Fn {
+                    if d.gparams.len() > 0 {
+                      di = di + 1;
+                      continue;
+                    }
+                    if d.owner != "" {
+                      match lookup_type(ck, m, d.owner) {
+                        Option.Some(ots) => {
+                          if ots.decl.gparams.len() > 0 {
+                            di = di + 1;
+                            continue;
+                          }
+                        },
+                        Option.None => {},
+                      }
+                    }
+                    let le = lower_into(mut funcs, ck, ls, es, m, d, d.name);
+                    if le != "" {
+                      return Result.Err(le);
+                    }
+                  }
+                  if d.kind == NodeKind.ImplDecl {
+                    let mut ki = 0;
+                    while ki < d.methods.len() {
+                      let mm = d.methods.get(ki).get();
+                      if mm.gparams.len() == 0 {
+                        let le2 = lower_into(mut funcs, ck, ls, es, m, mm, mm.owner + "." + mm.name);
+                        if le2 != "" {
+                          return Result.Err(le2);
+                        }
+                      }
+                      ki = ki + 1;
+                    }
+                  }
+                  di = di + 1;
+                }
+                mi = mi + 1;
+              }
+              {
+                let pm = ck.prelude;
+                let mut di2 = 0;
+                while di2 < pm.pf.decls.len() {
+                  let d2 = pm.pf.decls.get(di2).get();
+                  if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
+                    di2 = di2 + 1;
+                    continue;
+                  }
+                  if d2.owner != "" {
+                    match lookup_type(ck, pm, d2.owner) {
+                      Option.Some(ots) => {
+                        if ots.decl.gparams.len() > 0 {
+                          di2 = di2 + 1;
+                          continue;
+                        }
+                      },
+                      Option.None => {},
+                    }
+                  }
+                  let le5 = lower_into(mut funcs, ck, ls, es, pm, d2, d2.name);
+                  if le5 != "" {
+                    return Result.Err(le5);
+                  }
+                  di2 = di2 + 1;
+                }
+              };
+              {
+                let mut ii2 = 0;
+                while ii2 < ck.ginsts.len() {
+                  let inst = ck.ginsts.get(ii2).get();
+                  let le3 = lower_into(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name);
+                  if le3 != "" {
+                    return Result.Err(le3);
+                  }
+                  ii2 = ii2 + 1;
+                }
+              };
+              // const call args materialize
+              {
+                let mut fi = 0;
+                while fi < funcs.len() {
+                  native_fixup_calls(mut funcs.get(fi).get());
+                  fi = fi + 1;
+                }
+              };
+              // reachability from the entry (BFS over Call
+              // targets; the prelude's dead fns drop out)
+              let entry = path + ".main";
+              let mut ordered = Vec[IrFunc] { buf: [], n: 0 };
+              let mut seen = Vec[string] { buf: [], n: 0 };
+              let mut queue = Vec[string] { buf: [], n: 0 };
+              queue.push(entry);
+              seen.push(entry);
+              let mut head = 0;
+              while head < queue.len() {
+                let want = queue.get(head).get();
+                head = head + 1;
+                let mut fi2 = 0;
+                while fi2 < funcs.len() {
+                  if funcs.get(fi2).get().name == want {
+                    let f2 = funcs.get(fi2).get();
+                    let mut bi3 = 0;
+                    while bi3 < f2.blocks.len() {
+                      let b3 = f2.blocks.get(bi3).get();
+                      let mut ii3 = 0;
+                      while ii3 < b3.insts.len() {
+                        match b3.insts.get(ii3).get().op {
+                          IrOp.Call(tn, _) => {
+                            let mut known2 = false;
+                            let mut si3 = 0;
+                            while si3 < seen.len() {
+                              if seen.get(si3).get() == tn {
+                                known2 = true;
+                              }
+                              si3 = si3 + 1;
+                            }
+                            if !known2 {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          _ => {},
+                        }
+                        ii3 = ii3 + 1;
+                      }
+                      bi3 = bi3 + 1;
+                    }
+                    ordered.push(f2);
+                  }
+                  fi2 = fi2 + 1;
+                }
+              }
+              if ordered.len() == 0 {
+                return Result.Err("native: no '" + entry + "' (the entry fn must exist)");
+              }
+              let mut rt = Vec[string] { buf: [], n: 0 };
+              rt.push("nwrite");
+              rt.push("nexit");
+              if arch == "amd64" {
+                match isel_module_rt_amd64(ordered, rt) {
+                  Result.Err(e) => { return Result.Err("native: " + e); },
+                  Result.Ok(code0) => {
+                    match elf_static(EM_X86_64, entry_stub_amd64(code0)) {
+                      Result.Err(e) => { return Result.Err("elf: " + e); },
+                      Result.Ok(img) => { return Result.Ok(img); },
+                    }
+                  },
+                }
+              }
+              if arch == "arm64" {
+                match isel_module_rt_arm64(ordered, rt) {
+                  Result.Err(e) => { return Result.Err("native: " + e); },
+                  Result.Ok(code0) => {
+                    match elf_static(EM_AARCH64, entry_stub_arm64(code0)) {
+                      Result.Err(e) => { return Result.Err("elf: " + e); },
+                      Result.Ok(img) => { return Result.Ok(img); },
+                    }
+                  },
+                }
+              }
+              return Result.Err("native: unknown arch '" + arch + "' (amd64|arm64)");
+            },
+          }
+        },
+      }
+    },
+  }
+  return Result.Err("native: unreachable");
+}
+
 pub fn dump_ir(path: string, after: string) -> string {
   match modsys.load(path) {
     Result.Err(e) => {

@@ -23,6 +23,7 @@ use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
 use backends.native.demo_exit_arm64;
 use battery_stmt.str_contains;
+use driver.build_native;
 use std.collections.Vec;
 use ir.IrFunc;
 use ir.IrBlock;
@@ -1613,5 +1614,47 @@ test "isel_arm64 7b: float block args cycle through the v30 park" {
       let mut s1 = Vec[u8] { buf: [0x3E, 0x40, 0x60, 0x1E, 0x01, 0x40, 0x60, 0x1E, 0xC0, 0x43, 0x60, 0x1E], n: 12 };
       assert(has_bytes(b, s1.items()));
     },
+  }
+}
+
+// ---- slice 8: the native driver seam --------------------------------------------
+//
+// build_native: the first REAL rho source compiled natively —
+// check + lower + the pass pipeline, const call args
+// materialize, the reachability filter from the entry (the
+// prelude's dead fns drop out), the entry orders first, the
+// entry stub wraps, isel_module_rt + elf_static emit. Anything
+// richer than the isel's op surface refuses BY NAME.
+test "native seam: a real rho source compiles to ELF on both arches; out-of-surface refuses by name" {
+  match build_native("tests/ir/native1.rho", "amd64") {
+    Result.Err(e) => { panic("seam-amd64: " + e); },
+    Result.Ok(b) => {
+      // ELF magic + a 64-bit ET_EXEC
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[4] == 2 && b[5] == 1);
+      assert(b[18] == 62 && b[19] == 0);
+      // the entry stub: call rel32 +12
+      assert(b[120] == 0xE8 && b[121] == 12);
+    },
+  }
+  match build_native("tests/ir/native1.rho", "arm64") {
+    Result.Err(e) => { panic("seam-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      // EM_AARCH64 = 183
+      assert(b[18] == 183 && b[19] == 0);
+      // the entry stub: bl +3
+      assert(b[120] == 0x03 && b[121] == 0x00 && b[123] == 0x94);
+    },
+  }
+  // a program whose IR leaves the slice (string len lowers a
+  // Ref lane) refuses BY NAME — the honest gate
+  match build_native("tests/ir/native2.rho", "amd64") {
+    Result.Ok(_) => { panic("the string program must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
+  }
+  match build_native("tests/ir/native1.rho", "riscv") {
+    Result.Ok(_) => { panic("unknown arch must refuse"); },
+    Result.Err(e) => { assert(str_contains(e, "unknown arch")); },
   }
 }

@@ -15,6 +15,9 @@ use backends.native.isel_module_amd64;
 use backends.native.isel_module_arm64;
 use backends.native.isel_module_rt_amd64;
 use backends.native.isel_module_rt_arm64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use driver.build_native;
 use std.collections.Vec;
 use ir.IrFunc;
 use ir.IrBlock;
@@ -52,59 +55,6 @@ fn dump(machine: i32, code: []u8) {
 // rax,60 (7) + syscall (2) = 17 bytes, the function follows the
 // stub so rel32 = 17; arm64 `bl +3` (the function sits 12 bytes
 // on) + MOV X8,#93 + SVC #0 = 3 words, x30 lands on the tail
-fn entry_stub_amd64(code: []u8) -> []u8 {
-  let mut out = Vec[u8] { buf: [], n: 0 };
-  // call rel32: the function follows the WHOLE stub (17 bytes),
-  // and rel32 counts from the call's own end (stub+5) -> 12
-  out.push(0xE8);
-  out.push(12);
-  out.push(0);
-  out.push(0);
-  out.push(0);
-  out.push(0x48);
-  out.push(0x89);
-  out.push(0xC7);
-  out.push(0x48);
-  out.push(0xC7);
-  out.push(0xC0);
-  out.push(0x3C);
-  out.push(0x00);
-  out.push(0x00);
-  out.push(0x00);
-  out.push(0x0F);
-  out.push(0x05);
-  let mut i = 0;
-  while i < len(code) as i32 {
-    out.push(code[i]);
-    i = i + 1;
-  }
-  return out.items();
-}
-fn entry_stub_arm64(code: []u8) -> []u8 {
-  let mut out = Vec[u8] { buf: [], n: 0 };
-  // bl +3 (0x94000003, LE)
-  out.push(0x03);
-  out.push(0x00);
-  out.push(0x00);
-  out.push(0x94);
-  // MOVZ X8,#93
-  let t1 = (0xD2800000 as i64) | ((93 as i64) << 5) | 8;
-  out.push((t1 & 255) as u8);
-  out.push((t1 >> 8 & 255) as u8);
-  out.push((t1 >> 16 & 255) as u8);
-  out.push((t1 >> 24 & 255) as u8);
-  // SVC #0
-  out.push(0x01);
-  out.push(0x00);
-  out.push(0x00);
-  out.push(0xD4);
-  let mut i = 0;
-  while i < len(code) as i32 {
-    out.push(code[i]);
-    i = i + 1;
-  }
-  return out.items();
-}
 fn lanes1(n: i32) -> Vec[u32] {
   let mut v = Vec[u32] { buf: [], n: 0 };
   let mut i = 0;
@@ -534,4 +484,29 @@ fn main() {
       },
     }
   };
+  // slice 8: the driver seam — a REAL rho source file through
+  // check + lower + the reachability filter to native ELF (the
+  // entry stub rides inside build_native now)
+  match build_native("tests/ir/native1.rho", "amd64") {
+    Result.Err(e) => { printf("ERR src-amd64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhosrc-amd64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
+  match build_native("tests/ir/native1.rho", "arm64") {
+    Result.Err(e) => { printf("ERR src-arm64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhosrc-arm64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
 }

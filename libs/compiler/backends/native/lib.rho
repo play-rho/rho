@@ -4200,6 +4200,61 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
 // module fns authored as bytes: nwrite(fd, buf, len) returns the
 // byte count, nexit(code) never returns.
 
+// the ELF entry stubs (the docker-up defect's fix): isel output
+// is a CALLED fn (prologue/epilogue) — a bare ret at the entry
+// pops argc as its target. The stub CALLS the first fn, then
+// exits with its result: amd64 call rel32 (the fn follows the
+// whole 17-byte stub, rel32 = 12) + mov rdi,rax + mov rax,60 +
+// syscall; arm64 bl +3 (the fn sits 12 bytes on) + MOV X8,#93 +
+// SVC #0, x30 lands on the tail
+pub fn entry_stub_amd64(code: []u8) -> []u8 {
+  let mut out = Vec[u8] { buf: [], n: 0 };
+  out.push(0xE8);
+  out.push(12);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0x48);
+  out.push(0x89);
+  out.push(0xC7);
+  out.push(0x48);
+  out.push(0xC7);
+  out.push(0xC0);
+  out.push(0x3C);
+  out.push(0x00);
+  out.push(0x00);
+  out.push(0x00);
+  out.push(0x0F);
+  out.push(0x05);
+  let mut i = 0;
+  while i < len(code) as i32 {
+    out.push(code[i]);
+    i = i + 1;
+  }
+  return out.items();
+}
+pub fn entry_stub_arm64(code: []u8) -> []u8 {
+  let mut out = Vec[u8] { buf: [], n: 0 };
+  // bl +3 (the fn 12 bytes on); mov x8,#93; svc #0
+  out.push(0x03);
+  out.push(0x00);
+  out.push(0x00);
+  out.push(0x94);
+  out.push(0xA8);
+  out.push(0x0B);
+  out.push(0x80);
+  out.push(0xD2);
+  out.push(0x01);
+  out.push(0x00);
+  out.push(0x00);
+  out.push(0xD4);
+  let mut i = 0;
+  while i < len(code) as i32 {
+    out.push(code[i]);
+    i = i + 1;
+  }
+  return out.items();
+}
 pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret

@@ -1803,6 +1803,29 @@ and `intrinsics.native` (D6).
       rows). Exec: =arm64fadd/=arm64flt/=arm64fnan under
       linux/arm64 NATIVE on this host — the NaN law verified on
       REAL HARDWARE. native_smoke TWENTY images PASS.]
+      [slice 8 landed 2026-10-09 session 24: the driver seam —
+      the first REAL rho source compiled natively.
+      driver.build_native(path, arch): load + check + the
+      default pass pipeline, then the native-side fixups — const
+      call args materialize as Const insts (the isel's
+      args-are-registers law), the reachability filter from the
+      entry (the prelude's plain fns lower into every program;
+      only what main reaches rides the image), the entry orders
+      first, the entry stub (moved into backends.native as a pub
+      fn — the demo driver dedupes onto it) wraps, and
+      isel_module_rt + elf_static emit the executable. Anything
+      richer than the isel's op surface refuses BY NAME (the
+      honest gate while the surface grows: a string-using main
+      refuses "the slice is i64/f64-only"). Fixtures:
+      tests/ir/native1.rho (fn add + fn main -> add(20,22) = 42
+      — the IR prints as pure bin/call/ret, fully in-surface)
+      and native2.rho (the refusal). Pin: battery_native's seam
+      row (the ELF magics, both machines, the stub's first
+      bytes, the two refusals). Exec: =rhosrc-amd64 and
+      =rhosrc-arm64 under real kernels, exit 42 — the milestone
+      the slice-2 note dreamed about ("no real rho program has
+      been compiled natively yet"). native_smoke TWENTY-TWO
+      images PASS.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
@@ -3305,6 +3328,13 @@ first). The additive law (plan §0) governs everything.
   bisects over the running image). battery_native 49/49;
   native_smoke TWENTY images PASS — the three arm64 float
   images run NATIVE on this host (real hardware).
+- 8 (the driver seam): driver.build_native — a REAL rho source
+  (tests/ir/native1.rho) compiles check->lower->reachability->
+  isel->ELF and exits 42 under real kernels on BOTH arches. The
+  native backends are now reachable from rho source, not just
+  hand-built IR; out-of-surface programs refuse by name. The
+  entry stubs moved into backends.native (one home). native_smoke
+  TWENTY-TWO images PASS; battery_native 50/50.
 
 ### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing; N1.0 native: the docker-up proofs, 5c/6a/6b)
 
