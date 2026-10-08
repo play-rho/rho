@@ -1657,6 +1657,68 @@ and `intrinsics.native` (D6).
       — no real rho program has been compiled natively yet, and
       native_smoke is NOT a gate leg (it SKIPs without docker), so
       nothing guards slices 1-2 automatically.]
+      [DOCKER-UP EXECUTION PROOFS landed 2026-10-09 session 23
+      (645e029): docker came up and native_smoke leg 2 ran for the
+      first time since the ISel slices — TWO LATENT DEFECTS fell
+      out, both the byte-pinned-never-executed class. (1) the
+      four ISel demo images appended the exit tail AFTER the fn's
+      leave/ret — a bare ret at the ELF entry pops argc as its
+      target, SIGSEGV; the demos now wrap ISel output in a CALL
+      STUB (amd64 call rel32 + tail, the fn after the whole
+      17-byte stub so rel32 = 12; arm64 bl +3 with x30 landing on
+      the MOV X8,#93; SVC tail) — the prologue/epilogue now run
+      as a real call frame. (2) isel_amd64's Mul encoded 0F AF /r
+      with the destination in r/m — the 0F form carries the DST
+      in reg, so the product landed in the source's home (the
+      2*3+2+35 demo exited 39); pinned by battery_native's mul
+      row (the 0F AF F2 byte law). All six images exec: PASS.]
+      [slice 5c landed 2026-10-09 session 23 (523d620): Br block
+      args on arm64 — pm_arm64 (the pm_amd64 twin; MOV Xd,Xs as
+      ORR Xd,XZR,Xs, cycles parked in x16, excluded from
+      allocation beside x17/x18). The slice-5b surface is now
+      symmetric; CONDITIONAL edges still refuse args on both
+      (the landing pads are the next slice). Pin: the nine-word
+      byte law (MOVZ/MOVZ, park 0xAA0103F0, chain 0xAA0003E1
+      then 0xAA1003E0, B +1, SUB, ret tail). Exec proof: the two
+      swap images ((v0,v1) crossing into (p2,p3), exit 255)
+      under linux/amd64 + linux/arm64.]
+      [slice 6a landed 2026-10-09 session 23 (c1db3ee): in-module
+      Call on both ISAs — isel_amd64/isel_arm64 refactor into
+      isel_one_*(shared Asm, fn, known-fns, label-prefix) +
+      isel_module_amd64/arm64 (fns sequential, stamped fn_<name>,
+      first fn = entry, duplicates refuse). The Call lowering:
+      args <= argregs (6 SysV / 8 aapcs64), Reg-only, the
+      THROUGH-MEMORY discipline — args and live-across values
+      park in pre-assigned frame slots (before the prologue sizes
+      the frame), argregs load from memory (no source/target
+      collisions), call rel32 / BL, dst seats from rax/x0,
+      live-across reload. Calls outside the module refuse by
+      name. arm64's NON-LEAF LAW: a calling fn parks x30 at
+      [sp,#fs] and restores it (its own bl else eats the caller
+      return — infinite loop at exit, caught by hand-trace).
+      THIRD latent defect (slice-4 vintage): arm64 ADD/SUB
+      immediates are RAW bytes — the spill prologue encoded
+      fsz/8 (sub sp,sp,#4 for a 32-byte frame) misaligning every
+      spill access (SIGBUS at the first frame execution); fixed
+      with the 4095 raw cap; STR/LDR imm12 is the scaled one.
+      Exec: four module images (h(20,22)=42; the live-across
+      chain t=h1(2,3); u=h1(t,4); t+u=14) both ISAs.]
+      [slice 6b landed 2026-10-09 session 23 (d484fd8): the tiny
+      native runtime — rt_fn_bytes_amd64/arm64 (nwrite: mov eax,1
+      / movz x8,#64 + svc + ret; nexit: 60 / 93, never returns)
+      + isel_module_rt_* appending declared rt fns after the user
+      fns and opening the Call surface to them. The write demos:
+      main calls nwrite(1, msg, 3) then returns 42; the message
+      rides the image tail (two-pass emission — movabs fixed
+      width on amd64; the arm64 probe keeps the MOVZ+MOVK ladder
+      shape so both passes emit equal lengths). FIRST STDOUT-
+      PRODUCING native images ('Hi' + exit 42, both ISAs, real
+      kernels). native_smoke: fourteen images exec, PASS.
+      DEFECT OBSERVED (filed, unfixed): a struct-returning
+      CLOSURE at the tail of a very large main traps OOB under
+      boot's interpreter (zz_native_demo at ~420 lines); hoisting
+      the fn to top level sidesteps it — size-dependent, not yet
+      minimized; the self runner untested for the same shape.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
@@ -3125,7 +3187,7 @@ first). The additive law (plan §0) governs everything.
 
 ## Status log
 
-### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing)
+### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing; N1.0 native: the docker-up proofs, 5c/6a/6b)
 
 - The SIMD minimal set per type-system §19.1: v128 the register
   value (bindings/params/results only; the placement refusals),
@@ -3144,6 +3206,20 @@ first). The additive law (plan §0) governs everything.
 - The v128 lane follow-up (i8x16/i16x8, the closed-set rest:
   comparisons/any_true/shuffle/conversions) rides this table's
   template as a later 0.2.x cut.
+- N1.0 native (docker UP this session — the standing execution-
+  proof debt repaid): the proofs caught TWO latent slice-3/4
+  defects (the ISel demo entry stub's bare ret → SIGSEGV; the
+  imul reg/rm swap — exit 39 for a 43 program), then 5c (arm64
+  Br args through the x16-broken pm resolver), 6a (in-module
+  Call both ISAs — the through-memory discipline, arm64's
+  non-leaf LR law, and the arm64 ADD/SUB-units defect: the
+  spill prologue encoded fsz/8, misaligning every frame access),
+  6b (the tiny native runtime nwrite/nexit; the first
+  stdout-producing native images: 'Hi' + exit 42 on both ISAs
+  under real kernels). battery_native 32/32; native_smoke
+  fourteen images PASS. DEFECT FILED: struct-returning closure
+  at a large main's tail traps OOB under boot's interpreter
+  (size-dependent, hoisting sidesteps; unfixed).
 
 ### 2026-10-08 (session 22 — W.0.2.3i COMPLETE: i2 for-in over an Iterator + i3 become land on both compilers)
 
