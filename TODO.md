@@ -1703,6 +1703,21 @@ and `intrinsics.native` (D6).
       with the 4095 raw cap; STR/LDR imm12 is the scaled one.
       Exec: four module images (h(20,22)=42; the live-across
       chain t=h1(2,3); u=h1(t,4); t+u=14) both ISAs.]
+      [slice 5d landed 2026-10-09 session 23 (0a89474):
+      conditional-edge block args via LANDING PADS on both ISAs —
+      the conditional targets the true pad (a patched label); the
+      false pad falls through with its parallel move then jumps;
+      the true pad runs its move then jumps (amd64 jcc/jmp, arm64
+      B.cond/CBNZ + B through the pm resolvers). FOURTH latent
+      defect of the session (slice-4 vintage): arm64 B.cond
+      carried cond at bits 15:12 — the encoding wants bits 3:0
+      (imm19 owns 23:5); the slice-4 pin's 7>9 operand choice
+      masked it (false condition == mis-encoded EQ), 5d's 1<2
+      exposed it (true pad never ran, exit 1). Fixed at both
+      sites; the slice-4 pin re-pinned (0x5400004C). Pins: two 5d
+      battery rows (the 74-byte amd64 law, the 15-word arm64 law);
+      exec: =amd64cswap/=arm64cswap exit 255 under real kernels.
+      battery_native 34/34; native_smoke SIXTEEN images PASS.]
       [slice 6b landed 2026-10-09 session 23 (d484fd8): the tiny
       native runtime — rt_fn_bytes_amd64/arm64 (nwrite: mov eax,1
       / movz x8,#64 + svc + ret; nexit: 60 / 93, never returns)
@@ -3206,6 +3221,10 @@ first). The additive law (plan §0) governs everything.
 - The v128 lane follow-up (i8x16/i16x8, the closed-set rest:
   comparisons/any_true/shuffle/conversions) rides this table's
   template as a later 0.2.x cut.
+- 5d (conditional-edge args): the landing pads on both ISAs, and
+  the FOURTH latent defect — arm64 B.cond's cond field rode bits
+  15:12 (the encoding wants 3:0); slice-4's 7>9 operand choice
+  had masked it, 5d's 1<2 exposed it.
 - N1.0 native (docker UP this session — the standing execution-
   proof debt repaid): the proofs caught TWO latent slice-3/4
   defects (the ISel demo entry stub's bare ret → SIGSEGV; the
