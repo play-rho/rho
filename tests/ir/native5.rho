@@ -1,0 +1,37 @@
+fn idiv(a: i64, b: i64) -> i64 {
+  return a / b;
+}
+fn irem(a: i64, b: i64) -> i64 {
+  return a % b;
+}
+fn udiv(a: u64, b: u64) -> u64 {
+  return a / b;
+}
+fn urem(a: u64, b: u64) -> u64 {
+  return a % b;
+}
+fn main() -> i32 {
+  // the signed family: 17/5=3, 17%5=2; the negative dividend
+  // under trunc semantics: -17/5=-3, -17%5=-2. The divs route
+  // through fns — the checker const-folds literal-literal bins,
+  // which would defeat the isel; the results feed their compares
+  // immediately (nothing lives across a call)
+  if idiv(17, 5) == 3 {
+    if irem(17, 5) == 2 {
+      if idiv(0 - 17, 5) == 0 - 3 {
+        if irem(0 - 17, 5) == 0 - 2 {
+          // the unsigned family over a dividend whose signed
+          // reading is negative (2^63+1): div/rem must take the
+          // UNSIGNED view — (2^63+1)/5 = 1844674407370955161,
+          // rem 4 (idiv would give -1844674407370955161 rem -2)
+          if udiv(9223372036854775807 + 2, 5) == 1844674407370955161 {
+            if urem(9223372036854775807 + 2, 5) == 4 {
+              return 42;
+            }
+          }
+        }
+      }
+    }
+  }
+  return 7;
+}

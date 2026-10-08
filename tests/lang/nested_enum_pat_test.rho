@@ -1,0 +1,70 @@
+// spec: syntax §6 — a variant pattern may name a NESTED enum
+// constant in payload position (`Op.Bin(Kin.Add, _, _)`). The
+// nested tag rides the parent slot's UNIFIED lane: a sibling
+// variant's i64/f64 payload may own the slot, so the constructor
+// widens the tag in and the pattern test must convert back (the
+// bare i32.eq over an i64 slot was INVALID wasm — caught by the
+// plugin leg's WebAssembly.compile, not the lenient interpreter;
+// the 8e fn_has_div defect)
+// exit: 0
+enum Kin {
+  Add,
+  Sub,
+  Mul,
+}
+enum Op {
+  Bin(Kin, i64, i64),
+  Other(i64),
+}
+enum FOp {
+  FBin(Kin, f64),
+  FOther(f64),
+}
+fn probe(ops: []Op) -> i32 {
+  let mut got = 0;
+  let mut i = 0;
+  while i < len(ops) as i32 {
+    match ops[i] {
+      Op.Bin(Kin.Add, _, _) => { got = got * 10 + 1; },
+      Op.Bin(Kin.Sub, _, _) => { got = got * 10 + 2; },
+      Op.Bin(Kin.Mul, _, _) => { got = got * 10 + 3; },
+      Op.Other(_) => { got = got * 10 + 4; },
+    }
+    i = i + 1;
+  }
+  return got;
+}
+fn fprobe(ops: []FOp) -> i32 {
+  let mut got = 0;
+  let mut i = 0;
+  while i < len(ops) as i32 {
+    match ops[i] {
+      FOp.FBin(Kin.Add, _) => { got = got * 10 + 1; },
+      FOp.FBin(Kin.Sub, _) => { got = got * 10 + 2; },
+      FOp.FOther(_) => { got = got * 10 + 4; },
+    }
+    i = i + 1;
+  }
+  return got;
+}
+fn main() -> i32 {
+  // the i64-unified slot: Add's tag seats widened into slot 1
+  // (Other's i64 owns the lane); the tests wrap back — 1 2 3 4
+  let mut ops = make([]Op, 4, Op.Other(9));
+  ops[0] = Op.Bin(Kin.Add, 1, 2);
+  ops[1] = Op.Bin(Kin.Sub, 3, 4);
+  ops[2] = Op.Bin(Kin.Mul, 5, 6);
+  if probe(ops) != 1234 {
+    printf("int row {}\n", probe(ops));
+    return 1;
+  }
+  // the f64-unified slot (the reinterpret law both ways)
+  let mut fops = make([]FOp, 3, FOp.FOther(1.5));
+  fops[0] = FOp.FBin(Kin.Add, 2.5);
+  fops[1] = FOp.FBin(Kin.Sub, 3.5);
+  if fprobe(fops) != 124 {
+    printf("f64 row {}\n", fprobe(fops));
+    return 1;
+  }
+  return 0;
+}

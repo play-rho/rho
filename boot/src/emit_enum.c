@@ -550,7 +550,11 @@ static void emit_pat_test(Em *em, Node *pat, u32 sb, ValType *row,
             em->bad = true;
             return;
         }
-        e(em, OP_LOCAL_GET, sb);
+        // the tag rides the slot's UNIFIED lane (an i64/f64 payload
+        // in a sibling variant may own this slot — the ctor widened
+        // the tag into it); the test converts back to i32, the
+        // ctor's emit_slot_load_conv inverted (bit-exact both ways)
+        emit_slot_load_conv(em, sb, row[0], VT_I32);
         e(em, OP_I32_CONST, variant_index(decl, v));
         e(em, OP_I32_EQ, 0);
         e(em, OP_I32_EQZ, 0);

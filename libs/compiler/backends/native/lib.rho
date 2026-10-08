@@ -599,6 +599,12 @@ fn bin_isel_ok(k: BinKind) -> bool {
     BinKind.Shl => { return true; },
     BinKind.ShrS => { return true; },
     BinKind.ShrU => { return true; },
+    // 8e: the integer divide/remainder family (cqo+idiv on
+    // amd64, SDIV/UDIV+MSUB on arm64)
+    BinKind.DivS => { return true; },
+    BinKind.DivU => { return true; },
+    BinKind.RemS => { return true; },
+    BinKind.RemU => { return true; },
     _ => { return false; },
   }
   return false;
@@ -885,6 +891,91 @@ fn emit_shl1_rcx(mut a: Asm) {
 // own positions — a mixed call runs the two counters apart)
 fn sysv_fargreg(i: i32) -> string {
   return "xmm" + format("{}", i as i64);
+}
+// the integer divide family (8e). amd64's idiv/div demand the
+// fixed rax:rdx pair — a fn that uses them excludes BOTH from
+// allocation (the rcx/r10/r11 discipline's cousins: two fewer
+// allocatable GPRs for such fns, deterministic and safe)
+fn fn_has_div(f: IrFunc) -> bool {
+  let mut bi = 0;
+  while bi < f.blocks.len() {
+    let b = f.blocks.get(bi).get();
+    let mut ii = 0;
+    while ii < b.insts.len() {
+      match b.insts.get(ii).get().op {
+        IrOp.Bin(BinKind.DivS, _, _) => { return true; },
+        IrOp.Bin(BinKind.DivU, _, _) => { return true; },
+        IrOp.Bin(BinKind.RemS, _, _) => { return true; },
+        IrOp.Bin(BinKind.RemU, _, _) => { return true; },
+        _ => {},
+      }
+      ii = ii + 1;
+    }
+    bi = bi + 1;
+  }
+  return false;
+}
+// mov rax, dr; cqo| xor edx; idiv|div y; mov dr, rax|rdx — the
+// amd64 divide sequence (rax/rdx never allocated here). The
+// dividend rides dr (the load-at-use seat: `mov dr, xr` already
+// ran before y's fetch — xr itself may be stale in r10 when the
+// operands share the reload/literal scratch)
+fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32) {
+  emit_rr(mut a, 0x89, dr, 0);
+  if signed {
+    // cqo: sign-extend rax into rdx:rax
+    a.emit8(0x48);
+    a.emit8(0x99);
+  } else {
+    // xor edx,edx
+    a.emit8(0x31);
+    a.emit8(0xD2);
+  }
+  // idiv/div rm: F7 /7 (idiv) or F7 /6 (div)
+  let r1 = 0x48 | (yr >> 3);
+  a.emit8(r1 as u8);
+  a.emit8(0xF7);
+  let m = if signed {
+    0xF8 | (yr & 7)
+  } else {
+    0xF0 | (yr & 7)
+  };
+  a.emit8(m as u8);
+  if rem {
+    emit_rr(mut a, 0x89, 2, dr);
+  } else {
+    emit_rr(mut a, 0x89, 0, dr);
+  }
+}
+// arm64: SDIV/UDIV Xd, Xn, Xm (three-register, no fixed file)
+fn arm64_sdiv(mut a: Asm, signed: bool, d: i32, n: i32, m: i32) {
+  let base = 0x9AC00800 as i64;
+  if signed {
+    let w = (0x9AC00C00 as i64) | ((m << 16) as i64) | ((n << 5) as i64) | (d as i64);
+    a.emit32le(w as u32);
+    return;
+  }
+  let w = base | ((m << 16) as i64) | ((n << 5) as i64) | (d as i64);
+  a.emit32le(w as u32);
+}
+// rem: q = sdiv x16; MSUB Xd, X16, Xm, Xn (Xd = Xn - q*Xm) —
+// x16 free at a mid-block bin
+fn arm64_srem(mut a: Asm, signed: bool, d: i32, n: i32, m: i32) {
+  arm64_sdiv(mut a, signed, 16, n, m);
+  arm64_srem_tail(mut a, d, 16, n, m);
+}
+// the msub over an EXISTING quotient q (the both-spilled path
+// divides straight into dr; MSUB Xd, Xq, Xm, Xn reads the
+// operands before the write, q == d is fine)
+fn arm64_srem_tail(mut a: Asm, d: i32, q: i32, n: i32, m: i32) {
+  let w = (0x9B008000 as i64) | ((m << 16) as i64) | ((n << 10) as i64) | ((q << 5) as i64) | (d as i64);
+  a.emit32le(w as u32);
+}
+// MOV Xd, Xs as ORR Xd, XZR, Xs (one word — the pm idiom seated
+// in a helper; the int both-literal law's seat)
+fn arm64_mov_gpr(mut a: Asm, dr: i32, sr: i32) {
+  let w = (0xAA0003E0 as i64) | ((sr << 16) as i64) | (dr as i64);
+  a.emit32le(w as u32);
 }
 // REX.W movabs r64, imm64
 fn emit_movabs(mut a: Asm, rm: i32, v: i64) {
@@ -1569,12 +1660,17 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   let tgt = target_amd64_linux();
   let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec[Reg] { buf: [], n: 0 }, ptr_bits: tgt.ptr_bits };
   let mut freduced = Target { name: tgt.name + "-fisel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec[Reg] { buf: [], n: 0 }, ptr_bits: tgt.ptr_bits };
+  // a fn that divides excludes rax/rdx from allocation (the
+  // fixed idiv pair becomes scratch)
+  let has_div = fn_has_div(f);
   {
     let mut ri = 0;
     while ri < tgt.regs.len() {
       let row = tgt.regs.get(ri).get();
       if !row.fpr && row.name != "rcx" && row.name != "r10" && row.name != "r11" {
-        reduced.regs.push(row);
+        if !has_div || (row.name != "rax" && row.name != "rdx") {
+          reduced.regs.push(row);
+        }
       }
       if row.fpr && row.name != "xmm14" && row.name != "xmm15" {
         freduced.regs.push(row);
@@ -1701,8 +1797,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   }
   // params: SysV argregs -> homes — the classes count their own
   // argreg positions apart (a mixed signature seats rdi.. AND
-  // xmm0.. independently; 7a)
+  // xmm0.. independently; 7a). A div fn's file loses rax/rdx and
+  // the homes shift ONTO the argregs (v0->rsi while rsi still
+  // holds v1's incoming value) — the register landings ride the
+  // pm resolver; the spill stores run FIRST (a store only READS
+  // its argreg, so every read completes before any move breaks a
+  // cycle; 8e)
   {
+    let mut pairs = Vec[PmPair] { buf: [], n: 0 };
     let mut pi = 0;
     let mut gi = 0;
     let mut fi = 0;
@@ -1714,10 +1816,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           Result.Ok(ar) => {
             let home = sel.reg_of.get(vreg as i32).get();
             if home != "" {
-              match amd64_xmmcode(home) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(hr) => { emit_movapd(mut a, hr, ar); },
-              }
+              pairs.push(PmPair { dst: home, src: sysv_fargreg(fi), done: false });
             } else {
               let slot = sel.slot_of.get(vreg as i32).get();
               emit_f64_store(mut a, ar, slot);
@@ -1731,10 +1830,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           Result.Ok(ar) => {
             let home = sel.reg_of.get(vreg as i32).get();
             if home != "" {
-              match amd64_regcode(home) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(hr) => { emit_rr(mut a, 0x89, ar, hr); },
-              }
+              pairs.push(PmPair { dst: home, src: sysv_argreg(gi), done: false });
             } else {
               let slot = sel.slot_of.get(vreg as i32).get();
               emit_spill_store(mut a, ar, slot);
@@ -1744,6 +1840,10 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         gi = gi + 1;
       }
       pi = pi + 1;
+    }
+    match pm_amd64(mut a, pairs) {
+      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(_) => {},
     }
   };
   // blocks
@@ -1847,6 +1947,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                             match amd64_regcode(ys) {
                               Result.Err(e) => { return Result.Err(e); },
                               Result.Ok(yr) => {
+                                if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
+                                  emit_amd64_divrem(mut a, k == BinKind.DivS || k == BinKind.RemS, k == BinKind.RemS || k == BinKind.RemU, yr, dr);
+                                } else {
                                 if k == BinKind.Shl || k == BinKind.ShrS || k == BinKind.ShrU {
                                   emit_rr(mut a, 0x89, yr, 1);
                                   let r1 = 0x48 | (dr >> 3);
@@ -1872,6 +1975,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                                   } else {
                                     emit_rr(mut a, bin_rm_r_opcode(k), yr, dr);
                                   }
+                                }
                                 }
                                 if h.scratch {
                                   sel_store_back(mut sel, mut a, ins.dst, h.reg);
@@ -2803,7 +2907,8 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
 // XZR; fused into a following BrIf when the dst feeds nothing
 // else, else CSET), and the empty-arg control flow (B/B.cond
 // patched through the builder's arm64 branch notes). The
-// reduced file keeps only caller-saved x0..x15 (x16/x17 the
+// reduced file keeps only caller-saved x0..x9 + x12..x15
+// (x10/x11 the reload scratch and def park, x16/x17 the
 // intra-call scratch pair, x18 the platform register — never
 // allocated); spills ride [sp, #8k]; the frame is a 16-aligned
 // sub sp with no FP/LR save (leaf fns only — the demo shapes).
@@ -3462,8 +3567,10 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     }
   };
   // reduced files, one per class (7b): the GPRs keep the
-  // caller-saved x0..x15 (x16/x17 the intra-call scratch, x18
-  // the platform register); the V file keeps the caller-saved
+  // caller-saved x0..x9 + x12..x15 (x10 the reload scratch, x11
+  // the def park — never allocated, the v30/v31 discipline's GPR
+  // twins; x16/x17 the intra-call scratch, x18 the platform
+  // register); the V file keeps the caller-saved
   // v0..v7 + v16..v29 (v8..v15 are the aapcs64 callee-saved low
   // halves — never touched, the x19+ twins), v30/v31 the reload
   // and def parks. The two scans share ONE spill-slot counter
@@ -3474,7 +3581,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     let mut ri = 0;
     while ri < tgt.regs.len() {
       let row = tgt.regs.get(ri).get();
-      if !row.fpr && !row.reserved && !row.callee_saved && row.name != "x16" && row.name != "x17" && row.name != "x18" {
+      if !row.fpr && !row.reserved && !row.callee_saved && row.name != "x10" && row.name != "x11" && row.name != "x16" && row.name != "x17" && row.name != "x18" {
         reduced.regs.push(row);
       }
       if row.fpr && !row.reserved && !row.callee_saved && row.name != "v30" && row.name != "v31" {
@@ -3772,9 +3879,15 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                   match arm64_regcode(h.reg) {
                     Result.Err(e) => { return Result.Err(e); },
                     Result.Ok(dr) => {
-                      arm64_spill_load_r(mut a, 10, xslot2 * 8);
-                      arm64_spill_load_r(mut a, 17, yslot2 * 8);
-                      arm64_bin(mut a, k, dr, 10, 17);
+                      if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
+                        let sg2 = k == BinKind.DivS || k == BinKind.RemS;
+                        arm64_sdiv(mut a, sg2, dr, 10, 17);
+                        if k == BinKind.RemS || k == BinKind.RemU {
+                          arm64_srem_tail(mut a, dr, dr, 10, 17);
+                        }
+                      } else {
+                        arm64_bin(mut a, k, dr, 10, 17);
+                      }
                       if h.scratch {
                         sel_store_back64(mut sel, mut a, ins.dst, h.reg);
                       }
@@ -3787,13 +3900,38 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       match arm64_regcode(xs) {
                         Result.Err(e) => { return Result.Err(e); },
                         Result.Ok(xr) => {
+                          // the int both-literal law (8e): x17 is
+                          // the literal scratch for BOTH operands —
+                          // y's ladder would clobber x's copy. Seat
+                          // x in dst first (the float path's fmov
+                          // law, the amd64 seat's twin)
+                          let mut sxr = xr;
+                          let mut ylit = false;
+                          match y {
+                            Val.I64(_) => { ylit = true; },
+                            _ => {},
+                          }
+                          if ylit && xs == "x17" {
+                            arm64_mov_gpr(mut a, dr, xr);
+                            sxr = dr;
+                          }
                           match sel_opnd64(mut sel, mut a, y) {
                             Result.Err(e) => { return Result.Err(e); },
                             Result.Ok(ys) => {
                               match arm64_regcode(ys) {
                                 Result.Err(e) => { return Result.Err(e); },
                                 Result.Ok(yr) => {
-                                  arm64_bin(mut a, k, dr, xr, yr);
+                                  if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
+                                    let sg = k == BinKind.DivS || k == BinKind.RemS;
+                                    let rm2 = k == BinKind.RemS || k == BinKind.RemU;
+                                    if rm2 {
+                                      arm64_srem(mut a, sg, dr, sxr, yr);
+                                    } else {
+                                      arm64_sdiv(mut a, sg, dr, sxr, yr);
+                                    }
+                                  } else {
+                                    arm64_bin(mut a, k, dr, sxr, yr);
+                                  }
                                   if h.scratch {
                                     sel_store_back64(mut sel, mut a, ins.dst, h.reg);
                                   }

@@ -560,4 +560,29 @@ fn main() {
       }
     },
   }
+  // 8e: the divide family through real source — idiv/irem/
+  // udiv/urem fns called from main; signed trunc semantics and
+  // the unsigned view over 2^63+1 (div, not idiv) -> 42
+  match build_native("tests/ir/native5.rho", "amd64") {
+    Result.Err(e) => { printf("ERR div-amd64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhodiv-amd64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
+  match build_native("tests/ir/native5.rho", "arm64") {
+    Result.Err(e) => { printf("ERR div-arm64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhodiv-arm64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
 }

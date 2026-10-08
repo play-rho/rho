@@ -1858,10 +1858,148 @@ and `intrinsics.native` (D6).
       rho source; exit 55 under real kernels on BOTH arches
       (=rholoop-amd64/=rholoop-arm64). battery_native 53/53;
       native_smoke TWENTY-SIX images PASS.]
+      [slice 8e landed 2026-10-09 session 25: the integer
+      divide family — DivS/DivU/RemS/RemU on BOTH ISAs. amd64:
+      cqo|xor edx + F7 /7 idiv (or /6 div), mov dr,rax|rdx; a fn
+      that divides excludes rax/rdx from allocation (fn_has_div
+      — the rcx/r10/r11 discipline's cousins). arm64: SDIV/UDIV
+      three-register (no fixed file) + the MSUB rem tail (q
+      seats x16, free mid-block; MSUB Xd,Xq,Xm,Xn = n - q*m,
+      reads before the write so q==d is fine). FOUR DEFECTS the
+      review+first-exec caught (the draft sat uncommitted and
+      byte-verified but never run): (1) amd64 read the dividend
+      from xr — STALE through r10 when both operands share the
+      literal/reload scratch (the both-literal `17/5` shape
+      computes y/y); the dividend now reads the dst SEAT
+      (emit_amd64_divrem's mov rax,dr); (2) arm64 int
+      both-literal collision — x17 is BOTH literals' scratch,
+      y's ladder clobbers x's copy; the int else-branch seats x
+      in dst first (ORR Xd,XZR,X17 — the float path's fmov law,
+      latent since 8c, every prior fixture had a register x);
+      (3) arm64 x10/x11 (the reload scratch + def park) were
+      ALLOCATABLE homes — excluded from the reduced file (the
+      float side already excluded v30/v31 at 7b; the int twin
+      was missed — a spill reload would clobber an x10 home
+      under 11+ pressure); (4) a div fn's param LANDING
+      collision: rax/rdx leaving the file shifts the homes ONTO
+      the argregs (v0->rsi while rsi still holds v1's incoming
+      value — the landings destroyed args before seating them);
+      the register landings now ride the pm resolver with the
+      spill stores FIRST (a store only reads its argreg);
+      identity pairs emit nothing (the two idempotent-movapd
+      pins refreshed — dead bytes gone). Fixture:
+      tests/ir/native5.rho — idiv/irem/udiv/urem fns called
+      from main (the checker const-folds literal-literal bins,
+      so a brif on `17/5==3` sees a const condition and the
+      isel refuses "brif needs a register condition" — the divs
+      route through fns, which also exercises the const-call-arg
+      materialization and the div-fn landings); signed trunc
+      (17/5=3, 17%5=2, -17/5=-3, -17%5=-2) AND the unsigned
+      view over 2^63+1 ((2^63+1)/5 = 1844674407370955161 rem 4
+      — idiv would read the dividend negative). Pins:
+      battery_native 57/57 (the four 8e rows: the three amd64
+      byte laws incl. the pm-broken landing (mov r11,rdi park),
+      the three arm64 word laws incl. the both-literal ORR seat
+      word, the 11-live pressure row (the 11th home pins X12,
+      0xD280016C — never x10/x11), the seam row (ELF law + the
+      cqo|idiv and xor|div byte pairs present in the amd64
+      image, the SDIV/UDIV words in the arm64 one). Exec:
+      =rhodiv-amd64/=rhodiv-arm64 exit 42 under real kernels on
+      BOTH arches. native_smoke TWENTY-EIGHT images PASS.
+      Honest boundary, filed: /0 and MIN/-1 SIGFPE natively
+      (the wasm side maps the trap to a panic; the trap->panic
+      runtime mapping rides a later slice), and the u32-lane
+      div question (wasm's u32 word vs the 64-bit div over a
+      whole GPR) rides the i32 cut. FIFTH DEFECT — BOOT-side,
+      caught by the plugin leg's WebAssembly.compile (the
+      lenient interpreter and every validation leg missed it):
+      fn_has_div's NESTED ENUM-CONSTANT patterns (IrOp.Bin(
+      BinKind.DivS, _, _) — the first use of the shape in the
+      tree) emitted INVALID wasm: the nested tag's parent slot
+      is UNIFIED (a sibling variant's i64 payload owns the
+      lane — rank promotion), the ctor seats the tag WIDENED
+      (emit_slot_load_conv, bit-exact), but the pattern test
+      read the slot RAW into a fixed i32.eq ([i64, i32] for
+      i32.eq). Fix: emit_enum.c's ND_PAT_VARIANT converts the
+      slot back (emit_slot_load_conv(sb, row[0], VT_I32) — the
+      ctor's inverse; ND_PAT_LIT already adapted to the lane,
+      the variant test now does too). The SELF compiler is
+      clean (its IR lowering converts lanes before wasm
+      emission — the minimal repro built+validated through
+      rho-self). Pin: tests/lang/nested_enum_pat_test.rho —
+      i64- and f64-unified slots, all nested arms, exit 0
+      through run + wasm-validate + wasmtime.]
+
+      [slice 9 REGISTERED 2026-10-09 session 26 (docs-only — the
+      plan's "own assemblers" row (docs/production-plan.md §2.4,
+      TODO.md N1.x) carried NO numbered slice, the same gap
+      W.0.2.3c closed for arrays: a delivery named by the plan and
+      reachable by nobody. Zero code landed with this
+      registration.]: THE ASSEMBLER. Slice 1's byte-level encoder
+      emits bytes; slice 6b's runtime fns are HAND-AUTHORED BYTE
+      ARRAYS (`v.push(0xB8); v.push(1); …` — lib.rho's
+      rt_fn_bytes_amd64/arm64, the entry stubs). That is viable for
+      two syscalls and dies at the third: the allocator (native
+      code has NO linear memory — there is nothing to malloc over),
+      memcpy/memset (a memcpy fold in the compiler will want one),
+      printf, abort/panic (spec §7's defined-panic law needs real
+      code), the FPU helpers, the h4 wasi-threads primitives.
+      CUTS: **9a** = the mnemonic layer — per-ISA opcode tables
+      over slice 1's labels/rel32/rel26 fixups, NO new relocation
+      kinds (the assembler is a FRONT end; the ISel stays the back
+      end). Its FIRST acceptance is the ZERO-BEHAVIOR REWRITE:
+      nwrite/nexit/the entry stubs re-authored as mnemonics with a
+      BYTE-IDENTICAL ELF on both arches — both canaries unmoved
+      (the re-pin law's condition does not fire), so "is the
+      assembler right" never shares a commit with "is the backend
+      right". **9b** = the runtime lib proper — the allocator over
+      mmap/brk, memcpy/memset, printf, abort — each refusal BY
+      NAME until its own cut lands. **9c** = `std.native…` as
+      std-library components through rho-pkg (plan §2.4's own
+      wording), WHICH HAS A HARD PREREQUISITE NOBODY HAS
+      REGISTERED: slice 6a is IN-MODULE Call and the backend
+      carries no import handling today (slice 8's reachability
+      filter walks one module's fns) — a component consumed through
+      rho-pkg is a SECOND module, so cross-module Call lands before
+      9c or 9c has nothing to consume. Self-hosted side only.]
+
+      [slice 10 REGISTERED 2026-10-09 session 26 (docs-only — the
+      same unregistered-row gap as slice 9: the plan names it, no
+      slice claimed it. Zero code landed.):] the index TIGHTENING
+      (plan §2.2 step 4 / §2.4 / D35) — the SINGLE BREAKING
+      WINDOW of the 0.2.x line. W.R16's ADDITIVE half is CLOSED
+      (steps 1+3 landed both compilers: §20's `usize`-currency law,
+      the checker's `usize` index wants on BOTH sides, defect 93's
+      i64-domain check, and 172 casts spent across the corpus); step
+      4 was never taken ("never this wave's to take"). It removes
+      BOTH transitional acceptances (§20's second bullet, both
+      defined-behaviour today, both 0.3.0-expiring): a string
+      receiver's any-lane index (a float saturating onto the i32
+      lane) and unchecked slice bounds saturating the same way.
+      Index AND bounds alike demand `usize` exactly, one refusal
+      text, both compilers; the corpus migration rides the same
+      cast-spend ledger W.R16 used. It rides WITH the native wave
+      because that is the only moment the breaking cost is already
+      being paid (D35's own reason). Both compilers land it in one
+      commit — a one-sided breaking window is not a window, it is a
+      bug report.]
+
+      [REMAINING UNREGISTERED ROWS of this wave, named here so the
+      gap is deliberate rather than invisible (each still rides
+      N1.0/N1.x prose until it is registered like slices 9/10):
+      the differential native leg over the full corpus (superdiff's
+      native column — today only the demo + tests/ir/native{1..5}
+      images exec), the ring CI step, cross-module Call (slice 9c's
+      prerequisite), `intrinsics.native` (D6 — still consumerless),
+      and Mach-O + ad-hoc codesign (N1.x's head, the
+      LC_CODE_SIGNATURE SHA-256 over linkedit, the hardest slice by
+      its own design note).]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
-      std-library components (`std.native…`), consumed through rho-pkg.
+      std-library components (`std.native…`), consumed through rho-pkg
+      (registered as **N1.0 slice 9**, whose 9c carries this row's
+      wording; the cross-module Call it needs is not registered yet).
       Ring: self build → native hello → ring child rebuilds corpus,
       as a time-capped CI step. `std.regex`/`std.net`/`std.term` wait
       for this wave and are then the 0.4.0 register's last row.
