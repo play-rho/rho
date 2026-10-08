@@ -942,3 +942,43 @@ Three additive surfaces, one law each:
    non-empty trait is not a marker (its members must be provided).
    The prelude declares no markers in 0.2.3 — the thread-affinity
    family rides W.0.2.3h with its `Shared[T]` laws.
+
+## 26. `Clone` — the deep-copy trait (W.0.2.3f, 0.2.x additive)
+
+The prelude declares the copying constructor:
+
+```
+trait Clone { fn clone(self) -> Self }
+```
+
+§11's law stands — there is no deep-copy OPERATOR; `Clone`
+formalizes the hand-written constructor idiom (a fresh `T { … }`
+built from the fields) as a satisfiable trait, so generic code
+can demand it: `[T: Clone]` is an ordinary §8 bound with static
+dispatch, `x.clone()` an ordinary method call. Five laws:
+
+1. **The shape is sealed**: `clone` with exactly one `self`
+   parameter (no `mut` — a copy does not mutate its source) and
+   a `Self` return may be declared only in the prelude's trait
+   and its impls (§15's seal, §24-7's twin).
+2. **Targets are user structs and enums, in the home module**
+   — the §15 family law (a copy is a property of the type).
+   Builtin targets refuse by name (a `string` or slice copy is
+   concatenation-into-a-fresh-buffer, an ordinary library fn's
+   business, not a trait seat).
+3. **A Clone impl may not target an enum whose any variant
+   payload refuses as a field** — the body constructs variants;
+   the never-list does not apply (the impl is user-written and
+   may compare or copy however it likes), but `weak` and `fn`
+   payloads refuse at the layout as always.
+4. **No derive, no default**: `derive Clone` never parses (§25's
+   Eq/Hash-only law); the compiler generates no copy — the
+   impl's body IS the copy (typically `T { f: self.f, … }`,
+   recursing through `.clone()` on managed fields).
+5. **`Clone` interacts with no operator and no death path**: no
+   `==`, no hash, no walker seat; a `Drop` impl beside a
+   `Clone` impl is two independent impls (the copy is born
+   zero-fresh like any literal and dies by the same counting).
+
+Generic impls (`impl[T: Clone] Clone for Pair[T]`) ride §4's
+generic-impl law unchanged.

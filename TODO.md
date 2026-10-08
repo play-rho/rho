@@ -2774,6 +2774,18 @@ first). The additive law (plan §0) governs everything.
       (the Default trait DECL emits nothing). Spec: type-system
       §25.]
 - [ ] **W.0.2.3f** `Clone` (A2 rider on the traits wave).
+      [docs-first settled 2026-10-08 session 20; type-system §26
+      (five laws): the sealed shape `fn clone(self) -> Self` (no
+      mut — a copy does not mutate its source), user-aggregate
+      targets in the home module (builtins refuse by name), no
+      derive and no compiler default (the impl body IS the copy),
+      no operator/walker interaction, and generic impls ride §4.
+      Pins: tests/lang/clone_test (a struct with managed fields
+      deep-copied — the copy's mutation does not touch the
+      source; a generic Pair[T: Clone]; a Clone beside Drop —
+      the copy dies independently; the recursive-list shape) +
+      diag rows (sealed shape on a user trait, builtin target,
+      non-home module).]
 - [ ] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field
       law, the 7-entry vtable (walker table widened), the exported
       runtime surface, `--emit-header`, the FFI whitelist refusals.

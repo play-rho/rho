@@ -530,3 +530,10 @@ five sections with no address of their own.
   suites 259/259; parity legs green; superdiff 254/0/5; BOTH
   canaries unmoved (the Default trait declaration emits
   nothing).
+
+## 0.2.3 additive wave (W.0.2.3f — `Clone`, docs-first 2026-10-08)
+
+- DOCS FIRST: type-system §26 — the sealed shape (no mut, Self
+  ret), aggregate home-module targets, no derive/no default (the
+  impl body IS the copy), no operator/walker interaction,
+  generic impls ride §4.
