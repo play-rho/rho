@@ -369,9 +369,10 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
     Result.Ok(_) => { panic("f32 lanes must refuse"); },
     Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
   }
-  // an i32-lane register refuses (the slice is i64/f64)
+  // a v128-lane register refuses (lanes 2/4 ride later cuts;
+  // lane 0 — the bools — seats the GPR file since 8c)
   let mut i32r = Vec[u32] { buf: [], n: 0 };
-  i32r.push(0);
+  i32r.push(4);
   i32r.push(1);
   i32r.push(1);
   let mut ab = Vec[Inst] { buf: [], n: 0 };
@@ -380,7 +381,7 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
   bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ab, term: Term.Ret(Val.Reg(2)) });
   let af = IrFunc { name: "a", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: i32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(af) {
-    Result.Ok(_) => { panic("i32 lanes must refuse"); },
+    Result.Ok(_) => { panic("v128 lanes must refuse"); },
     Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
   }
   // a br with block args refuses
@@ -560,7 +561,7 @@ test "isel_arm64: the surface refuses i32/f32 lanes and block-arg consts" {
     Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
   }
   let mut i32r = Vec[u32] { buf: [], n: 0 };
-  i32r.push(0);
+  i32r.push(4);
   i32r.push(1);
   i32r.push(1);
   let mut ab = Vec[Inst] { buf: [], n: 0 };
@@ -569,7 +570,7 @@ test "isel_arm64: the surface refuses i32/f32 lanes and block-arg consts" {
   bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ab, term: Term.Ret(Val.Reg(2)) });
   let af = IrFunc { name: "a", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: i32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(af) {
-    Result.Ok(_) => { panic("i32 lanes must refuse"); },
+    Result.Ok(_) => { panic("v128 lanes must refuse"); },
     Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
   }
   // CONDITIONAL args ride the landing pads now (5d); a CONST
@@ -1249,7 +1250,7 @@ test "isel_amd64 7a: the ordered compares swap (ucomisd y,x) and fuse (ja)" {
   match isel_amd64(f) {
     Result.Err(e) => { panic("flt: " + e); },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F, 0x66, 0x49, 0x0F, 0x6E, 0xC2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x40, 0x66, 0x49, 0x0F, 0x6E, 0xCA, 0x66, 0x0F, 0x2E, 0xC8, 0x0F, 0x87, 0x05, 0x00, 0x00, 0x00, 0xE9, 0x02, 0x00, 0x00, 0x00, 0xC9, 0xC3, 0xC9, 0xC3], n: 53 };
+      let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F, 0x66, 0x49, 0x0F, 0x6E, 0xC2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x40, 0x66, 0x49, 0x0F, 0x6E, 0xCA, 0x66, 0x0F, 0x2E, 0xC8, 0x0F, 0x87, 0x05, 0x00, 0x00, 0x00, 0xE9, 0x0C, 0x00, 0x00, 0x00, 0x48, 0xB8, 0x2A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC9, 0xC3, 0x48, 0xB8, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC9, 0xC3], n: 73 };
       assert(eq_bytes(b, want.items()));
     },
   }
@@ -1651,7 +1652,7 @@ test "native seam: a real rho source compiles to ELF on both arches; out-of-surf
   // Ref lane) refuses BY NAME — the honest gate
   match build_native("tests/ir/native2.rho", "amd64") {
     Result.Ok(_) => { panic("the string program must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
+    Result.Err(e) => { assert(str_contains(e, "not in")); },
   }
   match build_native("tests/ir/native1.rho", "riscv") {
     Result.Ok(_) => { panic("unknown arch must refuse"); },
@@ -1692,7 +1693,7 @@ test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/st
     match isel_amd64(f) {
       Result.Err(e) => { panic("fs64: " + e); },
       Result.Ok(b) => {
-        let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x48, 0x89, 0xF8, 0x66, 0x0F, 0x28, 0xC0, 0xF2, 0x0F, 0x11, 0x40, 0x10, 0xC9, 0xC3], n: 18 };
+        let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x48, 0x89, 0xF8, 0x66, 0x0F, 0x28, 0xC0, 0xF2, 0x0F, 0x11, 0x40, 0x10, 0x48, 0xB8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC9, 0xC3], n: 28 };
         assert(eq_bytes(b, want.items()));
       },
     }
@@ -1730,8 +1731,29 @@ test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/st
       Result.Err(e) => { panic("fs64a: " + e); },
       Result.Ok(b) => {
         assert(wd(b, 0) == 0xFD000800);
-        assert(wd(b, 4) == 0xD65F03C0);
+        assert(wd(b, 4) == 0xD2800000);
+        assert(wd(b, 8) == 0xD65F03C0);
       },
     }
+  }
+}
+test "native seam 8c: the float lane through real rho source; literals materialize at their use" {
+  // native3: scale(2.5,1.5)+2.5 == 6.25 -> 42 — f64 params,
+  // fmul/fadd over literal operands, the eq law, const rets
+  match build_native("tests/ir/native3.rho", "amd64") {
+    Result.Err(e) => { panic("flt-seam-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+      assert(b[120] == 0xE8 && b[121] == 12);
+    },
+  }
+  match build_native("tests/ir/native3.rho", "arm64") {
+    Result.Err(e) => { panic("flt-seam-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 183 && b[19] == 0);
+      assert(b[120] == 0x03 && b[123] == 0x94);
+    },
   }
 }

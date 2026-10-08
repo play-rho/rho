@@ -1832,6 +1832,21 @@ and `intrinsics.native` (D6).
       conditional REX; arm64: the D-width LDR/STR over a GPR
       base; the Load's dst lane and the Store's VAL lane govern
       the class). battery_native 51/51.]
+      [slice 8c landed 2026-10-09 session 24: the literal
+      surface + the float lane through REAL source. The lane law
+      accepts 0 (bools — they seat whole GPRs); literal operands
+      (I64/F64v) materialize into the class's scratch AT THEIR
+      USE on both ISAs (the real lowering inlines consts into
+      Bin/Cmp operands — the hand-built battery IR always
+      pre-materialized them); const RETs materialize into
+      rax/x0 (and xmm0/v0 via the bits bridge) instead of
+      silently returning garbage. The FIRST FLOAT PROGRAM from
+      real source: tests/ir/native3.rho (scale(2.5,1.5)+2.5 ==
+      6.25 -> 42 — f64 params, fmul/fadd over literals, the eq
+      law, const rets, bools in brifs) execs exit 42 under real
+      kernels on BOTH arches (=rhoflt-amd64/=rhoflt-arm64).
+      battery_native 52/52; native_smoke TWENTY-FOUR images
+      PASS.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
@@ -3344,6 +3359,11 @@ first). The additive law (plan §0) governs everything.
 - 8b: the f64 memory tails — float Load/Store on both ISAs
   (movsd / the D-width LDR-STR), closing the 7a/7b memory
   surface symmetrically. battery_native 51/51.
+- 8c: the literal surface — lane 0 (bools) seats the GPR file;
+  literal operands materialize at their use; const rets
+  materialize instead of returning garbage. The first FLOAT
+  program from real rho source execs 42 on both arches.
+  battery_native 52/52; native_smoke TWENTY-FOUR images PASS.
 
 ### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing; N1.0 native: the docker-up proofs, 5c/6a/6b)
 

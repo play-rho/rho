@@ -509,4 +509,29 @@ fn main() {
       }
     },
   }
+  // 8c: the float lane through real source — scale(2.5,1.5)+2.5
+  // == 6.25 -> 42 (the arithmetic eq law on amd64, FCMP+CSET on
+  // arm64 — all reached from rho source, no hand-built IR)
+  match build_native("tests/ir/native3.rho", "amd64") {
+    Result.Err(e) => { printf("ERR flt-amd64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhoflt-amd64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
+  match build_native("tests/ir/native3.rho", "arm64") {
+    Result.Err(e) => { printf("ERR flt-arm64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhoflt-arm64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
 }

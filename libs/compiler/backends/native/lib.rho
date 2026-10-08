@@ -1134,6 +1134,18 @@ fn sel_opnd(mut sel: Sel, mut a: Asm, v: Val) -> Result[string, string] {
       emit_spill_load(mut a, 10, slot);
       return Result.Ok("r10");
     },
+    // a literal operand materializes into the class's scratch at
+    // its use (the real lowering inlines consts — 8c)
+    Val.I64(x) => {
+      emit_movabs(mut a, 10, x);
+      return Result.Ok("r10");
+    },
+    Val.F64v(x) => {
+      let bits = f64_bits(x) as i64;
+      emit_movabs(mut a, 10, bits);
+      emit_movq_xmm_gpr(mut a, 14, 10);
+      return Result.Ok("xmm14");
+    },
     _ => {
       return Result.Err("isel_amd64: operand must be a register value");
     },
@@ -1236,13 +1248,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   if f.params.len() > 6 {
     return Result.Err("isel_amd64: stack args are a later slice");
   }
-  // the lane law (7a): 1 = i64, 3 = f64 (f32's lane 2 rides a
-  // later cut — the IR has no F32 constants yet)
+  // the lane law (7a): 0/1 = the GPR file (bools ride 0, i64
+  // rides 1 — both seat whole registers), 3 = f64 (f32's lane 2
+  // and v128's 4 ride later cuts)
   {
     let mut li = 0;
     while li < f.reg_lanes.len() {
       let lk = f.reg_lanes.get(li).get();
-      if lk != 1 && lk != 3 {
+      if lk != 0 && lk != 1 && lk != 3 {
         return Result.Err("isel_amd64: the slice is i64/f64-only");
       }
       li = li + 1;
@@ -2308,6 +2321,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     match b.term {
       Term.Ret(v) => {
         match v {
+          Val.I64(x) => {
+            emit_movabs(mut a, 0, x);
+          },
+          Val.F64v(x) => {
+            let bits = f64_bits(x) as i64;
+            emit_movabs(mut a, 10, bits);
+            emit_movq_xmm_gpr(mut a, 0, 10);
+          },
           Val.Reg(r) => {
             // f64 returns seat in xmm0 (movapd), i64 in rax
             if lane_at(f, r as i32) == 3 {
@@ -2956,6 +2977,18 @@ fn sel_opnd64(mut sel: Sel, mut a: Asm, v: Val) -> Result[string, string] {
       arm64_spill_load(mut a, sel.slot_of.get(r as i32).get() * 8);
       return Result.Ok("x10");
     },
+    // a literal operand materializes into the class's scratch at
+    // its use (the real lowering inlines consts — 8c)
+    Val.I64(x) => {
+      arm64_load_imm(mut a, 17, x);
+      return Result.Ok("x17");
+    },
+    Val.F64v(x) => {
+      let bits = f64_bits(x) as i64;
+      arm64_load_imm(mut a, 17, bits);
+      arm64_fmov_from_gpr(mut a, 30, 17);
+      return Result.Ok("v30");
+    },
     _ => {
       return Result.Err("isel_arm64: operand must be a register value");
     },
@@ -3121,11 +3154,12 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     return Result.Err("isel_arm64: stack args are a later slice");
   }
   {
-    // the lane law (7b): 1 = i64, 3 = f64 (the 7a twin)
+    // the lane law (7b): 0/1 = the GPR file (bools ride 0), 3 =
+    // f64 (the 7a twin)
     let mut li = 0;
     while li < f.reg_lanes.len() {
       let lk = f.reg_lanes.get(li).get();
-      if lk != 1 && lk != 3 {
+      if lk != 0 && lk != 1 && lk != 3 {
         return Result.Err("isel_arm64: the slice is i64/f64-only");
       }
       li = li + 1;
@@ -4131,6 +4165,14 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     match b.term {
       Term.Ret(v) => {
         match v {
+          Val.I64(x) => {
+            arm64_load_imm(mut a, 0, x);
+          },
+          Val.F64v(x) => {
+            let bits = f64_bits(x) as i64;
+            arm64_load_imm(mut a, 17, bits);
+            arm64_fmov_from_gpr(mut a, 0, 17);
+          },
           Val.Reg(r) => {
             // f64 returns seat v0 (FMOV), i64 x0 (ORR)
             if lane_at(f, r as i32) == 3 {

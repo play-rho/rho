@@ -44,7 +44,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            amd64cswap arm64cswap \
            amd64fadd amd64flt amd64fnan \
            arm64fadd arm64flt arm64fnan \
-           rhosrc-amd64 rhosrc-arm64; do
+           rhosrc-amd64 rhosrc-arm64 \
+           rhoflt-amd64 rhoflt-arm64; do
   awk -v sec="=$sec" '
     $0 == sec { in_sec = 1; next }
     /^=/ { in_sec = 0; next }
@@ -87,7 +88,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            amd64cswap arm64cswap \
            amd64fadd amd64flt amd64fnan \
            arm64fadd arm64flt arm64fnan \
-           rhosrc-amd64 rhosrc-arm64; do
+           rhosrc-amd64 rhosrc-arm64 \
+           rhoflt-amd64 rhoflt-arm64; do
   want=43
   [ "$sec" = "amd64iselbr" ] && want=7
   [ "$sec" = "arm64iselbr" ] && want=7
@@ -109,6 +111,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "arm64fnan" ] && want=42
   [ "$sec" = "rhosrc-amd64" ] && want=42
   [ "$sec" = "rhosrc-arm64" ] && want=42
+  [ "$sec" = "rhoflt-amd64" ] && want=42
+  [ "$sec" = "rhoflt-arm64" ] && want=42
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
@@ -121,6 +125,7 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "arm64flt" ] && plat=linux/arm64
   [ "$sec" = "arm64fnan" ] && plat=linux/arm64
   [ "$sec" = "rhosrc-arm64" ] && plat=linux/arm64
+  [ "$sec" = "rhoflt-arm64" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
