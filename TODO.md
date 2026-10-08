@@ -2961,7 +2961,7 @@ first). The additive law (plan §0) governs everything.
       fixpoint both printers. h3 DEFERRED with rationale: the
       // concurrent: true runner has nothing to run until h4's
       spawn surface exists; the protocol text is law (§12).]
-- [ ] **W.0.2.3i** `become` + the Iterator protocol with for-in.
+- [x] **W.0.2.3i** `become` + the Iterator protocol with for-in.
       [docs-first settled 2026-10-08 session 21: type-system §28
       (become's six laws — self-recursion reuses the frame via the
       tco loop, cross-fn refuses at emission in this cut riding
@@ -2990,12 +2990,55 @@ first). The additive law (plan §0) governs everything.
       exhausted None) + 2 diag rows. Verification: selftest
       2099/0; suites 281/281; battery 220/220; superdiff 276/0/5;
       typarity 126/126; astparity 169/169; BOTH canaries unmoved;
-      fmt fixpoint both printers. i2 (the prelude Iterator decl +
-      for-in desugar) and i3 (become) follow; OPEN: trait
+      fmt fixpoint both printers. OPEN: trait
       DEFAULT members referencing T (the materialization
       substitutes Self only — boot side); bounds carrying trait
       targs ([T: Iterator[i32]]) — deferred with the associated-
-      types wave.]
+      types wave.
+      i2 LANDED 2026-10-08 session 22 (the for-in desugar): the
+      prelude's `trait Iterator[T] { fn next(mut self) ->
+      Option[T] }` (one source of truth, both embeddings); a
+      visible Iterator impl takes the protocol desugar
+      (`loop { match it.next() { Some(x) => body, None => break
+      } }`) — boot probes the operand's type with diagnostics
+      HELD (diag_hold_begin/end, the new probe channel; the real
+      check through the temp reports each error exactly once),
+      self's pre-type IS the probe (bail short-circuits); the
+      advancement SHAPE seals to the prelude's trait (§26's twin
+      — generic_trait_test's Feed renamed next->take, the law's
+      own consequence); the operand MOVE law (§28.2-2): Local
+      gains 'consumed' — reads after the for refuse, a store
+      rebinds and clears, an alias taken before the for still
+      reads the shared object. Pins: for_in_iterator_test +
+      2 diag rows, both runners byte-identical.
+      i3 LANDED 2026-10-08 session 22 (become, §28.1's six laws):
+      the parser grows T_BECOME (a RETURN carrying is_become —
+      every existing walk treats it as the return it desugars
+      into); the operand-is-a-call law + the TAIL-POSITION law
+      (the tail-set walk: the body's last statement, through
+      if/else blocks, match arms, blocks, unsafe windows, and an
+      if/match tail EXPRESSION's branches — a become-ending
+      branch never yields); self-recursion lowers through the
+      TCO machinery — boot: the become path takes the
+      park/cleanup/rebind/branch sequence WITHOUT the defer
+      guard (§28.1-4 makes the death path first the law's own
+      order); self: the lowering rewrites the trailing self-Call
+      to Term.Br(0, args) DIRECTLY (the block law — the call
+      dropped by its dst register AFTER the unwind appended the
+      defer replays; the first cut dropped the last instruction
+      and the defer pin caught it); cross-fn refuses at
+      emission/lowering with the named cut (the tail-call
+      proposal follow-up) — the checker accepts the shape so
+      libraries can carry it. fmt round-trips become (statement
+      + arm forms), the ast dump names it, tokparity carries the
+      keyword. Pins: become_test (the M5 10^6 depth verified
+      under boot AND wasmtime; the suite pins 2*10^4 — a depth
+      every runner completes, far past the stack-overflow line;
+      the self interpreter's per-instruction overhead is the
+      known self-infra limit, the fs/process props law) + 3 diag
+      rows (cross-fn, not-tail, not-call), both runners
+      byte-identical. **W.0.2.3i is COMPLETE** (the generic-trait
+      prerequisite, i1, landed session 21).]
 - [ ] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set).
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.
@@ -3028,6 +3071,29 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-08 (session 22 — W.0.2.3i COMPLETE: i2 for-in over an Iterator + i3 become land on both compilers)
+
+- i2 (for-in + the protocol desugar): the prelude Iterator[T]
+  declaration, the diagnostics-held mode probe on boot (the new
+  diag_hold channel — probes re-check an expression the real walk
+  checks again; exactly-once reporting), self's validate-before-
+  rewrite as the probe, the advancement-shape seal, the operand
+  move law (consumed/clear-on-store/rebind-escape), 1 test + 2
+  diag rows, Feed renamed next->take (the seal's consequence).
+- i3 (become): T_BECOME + is_become on ND_RETURN, the tail-set
+  walk (if/match tail EXPRESSIONS included), boot's TCO path
+  minus the defer guard (the death-path-first law), self's
+  direct Br(0, args) rewrite (dst-register call drop — the
+  positional drop lost the race to the unwind's defer replays,
+  caught by the LIFO pin), the cross-fn named refusal at
+  emission, M5 10^6 verified boot+wasmtime.
+- Verification (both landings): FULL GATE GREEN (22 legs;
+  selftest 2099/0; suites 284/284 then 288/288; self battery
+  220/220; both canaries unmoved; fmt fixpoint both printers;
+  tokparity 166/166, astparity 171/171, typarity 128/128;
+  wasmtime corpus; portmap regenerated). All new tests green
+  under BOTH runners byte-identically.
 
 ### 2026-10-08 (session 21, evening — W.0.2.3g: the fixed ABI lands COMPLETE in four slices)
 
