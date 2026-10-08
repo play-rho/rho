@@ -1,0 +1,6 @@
+// spec: spec.md §1.6 — Option[T] is a payload enum: tag+row is
+// multi-lane, one lane per boundary seat (pass the payload
+// scalars or a struct reference)
+// expect: one lane per boundary seat
+extern "env" "take_opt": fn(Option[i32]) -> i32;
+fn main() -> i32 { return 0; }
