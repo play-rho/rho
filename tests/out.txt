@@ -48,6 +48,10 @@ ok   file:tests/diag/bare_ctor_infer_test.rho
 ok   file:tests/diag/bare_variant_payload_test.rho
 ok   file:tests/diag/block_comment_unterminated_test.rho
 ok   file:tests/diag/bounds_arity_test.rho
+ok   file:tests/diag/clone_bad_shape_test.rho
+ok   file:tests/diag/clone_builtin_target_test.rho
+ok   file:tests/diag/clone_foreign_home_test.rho
+ok   file:tests/diag/clone_sealed_test.rho
 ok   file:tests/diag/comptime_cond_type_test.rho
 ok   file:tests/diag/const_literal_fit_neg_test.rho
 ok   file:tests/diag/const_literal_fit_test.rho
@@ -135,6 +139,7 @@ ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/binder_shadow_pop_test.rho
 ok   file:tests/lang/block_comments_test.rho
+ok   file:tests/lang/clone_test.rho
 ok   file:tests/lang/closure_lanes_test.rho
 ok   file:tests/lang/compound_test.rho
 ok   file:tests/lang/const_int_ty_test.rho
@@ -257,4 +262,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-259/259 passed
+264/264 passed

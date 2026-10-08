@@ -1,0 +1,8 @@
+// spec: type-system §26 — a builtin is never a Clone target: a
+// string/slice copy is a library fn's business (the grammar's
+// dead door refuses the builtin name at the impl target)
+// expect: impl target
+impl Clone for string {
+  fn clone(self) -> Self { return self; }
+}
+fn main() -> i32 { return 0; }

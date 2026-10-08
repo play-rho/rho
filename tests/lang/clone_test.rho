@@ -1,0 +1,132 @@
+// spec: type-system §26 — Clone: the deep-copy trait. The impl's
+// body IS the copy: managed fields are rebuilt fresh (a shallow
+// ref copy shares them — the contrast row), generic impls ride
+// §4's bounds (the bound's method dispatches on the tvar), a
+// Clone beside a Drop is two independent impls (the copy is born
+// zero-fresh and dies by the same counting), and the recursive
+// list recurses through .clone() on its own tail.
+// exit: 0
+// out: orig=1 cp=5
+// out: shared=9
+// out: shape=true
+// out: pair q.a.x=1 q.b.y=4
+// out: copied label=a
+// out: guard(a) dead
+// out: guard(a) dead
+// out: --
+// out: sum=60
+// out: after-mutate n1=10 c.val=99
+struct Inner { n: i32 }
+struct Outer { inner: Inner }
+impl Clone for Outer {
+  fn clone(self) -> Self {
+    return Outer { inner: Inner { n: self.inner.n } };
+  }
+}
+fn deep() -> i32 {
+  let orig = Outer { inner: Inner { n: 1 } };
+  let mut cp = orig.clone();
+  cp.inner.n = 5;
+  printf("orig={} cp={}\n", orig.inner.n, cp.inner.n);
+  let mut shallow = orig;
+  shallow.inner.n = 9;
+  printf("shared={}\n", orig.inner.n);
+  return 0;
+}
+enum Shape { Cir(i32), Sq(i32) }
+impl Clone for Shape {
+  fn clone(self) -> Self {
+    return match self {
+      Shape.Cir(r) => Shape.Cir(r),
+      Shape.Sq(s) => Shape.Sq(s),
+    };
+  }
+}
+fn shapes() -> i32 {
+  let a = Shape.Cir(4);
+  let b = a.clone();
+  printf("shape={}\n", a == b);
+  return 0;
+}
+struct Pt { x: i32, y: i32 }
+impl Clone for Pt {
+  fn clone(self) -> Self {
+    return Pt { x: self.x, y: self.y };
+  }
+}
+struct Pair[T] { a: T, b: T }
+impl[T: Clone] Clone for Pair[T] {
+  fn clone(self) -> Self {
+    return Pair[T] { a: self.a.clone(), b: self.b.clone() };
+  }
+}
+fn pairs() -> i32 {
+  let p = Pair[Pt] { a: Pt { x: 1, y: 2 }, b: Pt { x: 3, y: 4 } };
+  let q = p.clone();
+  printf("pair q.a.x={} q.b.y={}\n", q.a.x, q.b.y);
+  return 0;
+}
+struct Guard { label: string }
+impl Drop for Guard {
+  fn drop(mut self) {
+    printf("guard({}) dead\n", self.label);
+  }
+}
+impl Clone for Guard {
+  fn clone(self) -> Self {
+    return Guard { label: self.label };
+  }
+}
+fn guards() -> i32 {
+  let g = Guard { label: "a" };
+  let cp = g.clone();
+  printf("copied label={}\n", cp.label);
+  return 0;
+}
+struct Node { val: i32, next: ?Node }
+impl Clone for Node {
+  fn clone(self) -> Self {
+    match self.next {
+      Option.Some(n) => {
+        return Node { val: self.val, next: Option.Some(n.clone()) };
+      },
+      Option.None => {
+        return Node { val: self.val, next: Option.None };
+      },
+    }
+  }
+}
+fn list() -> i32 {
+  let n3 = Node { val: 30, next: Option.None };
+  let n2 = Node { val: 20, next: Option.Some(n3) };
+  let n1 = Node { val: 10, next: Option.Some(n2) };
+  let mut c = n1.clone();
+  let mut sum = 0;
+  let mut cur = c;
+  let mut guard = 0;
+  while guard < 10 {
+    sum = sum + cur.val;
+    match cur.next {
+      Option.Some(nx) => {
+        cur = nx;
+      },
+      Option.None => {
+        guard = 10;
+      },
+    }
+    guard = guard + 1;
+  }
+  printf("sum={}\n", sum);
+  c.val = 99;
+  printf("after-mutate n1={} c.val={}\n", n1.val, c.val);
+  return 0;
+}
+fn main() -> i32 {
+  deep();
+  shapes();
+  pairs();
+  guards();
+  printf("--\n");
+  list();
+  return 0;
+}

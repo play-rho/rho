@@ -1,0 +1,9 @@
+// spec: type-system §26 — the Clone member's shape is sealed
+// expect: shape is sealed
+struct F { n: i32 }
+impl Clone for F {
+  fn clone(self, extra: i32) -> Self {
+    return F{n: extra};
+  }
+}
+fn main() -> i32 { return 0; }

@@ -1,0 +1,8 @@
+// spec: type-system §26 — the clone shape is sealed to the
+// prelude's Clone trait and its impls (a user trait declaring it
+// would mint a second Clone)
+// expect: sealed
+trait Copier {
+  fn clone(self) -> Self,
+}
+fn main() -> i32 { return 0; }

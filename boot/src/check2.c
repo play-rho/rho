@@ -231,6 +231,21 @@ static bool is_default_trait(Ck *c, Node *trait) {
     return trait == prelude_trait(c, "Default");
 }
 
+// the copying shape (§26): `fn clone(self) -> Self` — one non-mut
+// bare self, a Self return
+static bool is_clone_shape(Node *m) {
+    if (!sym_eq(m->u.fn.name, intern("clone"))) return false;
+    if (ALEN(m->u.fn.params) != 1) return false;
+    Param *p0 = &m->u.fn.params[0];
+    if (!sym_eq(p0->name, intern("self")) || p0->ty || p0->is_mut)
+        return false;
+    return m->u.fn.ret && m->u.fn.ret->kind == TY_SELF;
+}
+
+static bool is_clone_trait(Ck *c, Node *trait) {
+    return trait == prelude_trait(c, "Clone");
+}
+
 void ck_check_trait_decl(Ck *c, Node *tr) {
     for (usize i = 0; i < ALEN(tr->u.trait_.members); i++) {
         Node *m = tr->u.trait_.members[i];
@@ -258,6 +273,14 @@ void ck_check_trait_decl(Ck *c, Node *tr) {
             && c->cur_mod != c->prelude) {
             diag_err(m->span, "the default shape ('fn default() -> Self') "
                      "is sealed to the prelude's Default trait and its "
+                     "impls");
+            c->ok = false;
+        }
+        // the copying shape seals the same way (§26)
+        if (is_clone_shape(m) && tr != prelude_trait(c, "Clone")
+            && c->cur_mod != c->prelude) {
+            diag_err(m->span, "the clone shape ('fn clone(self) -> Self') "
+                     "is sealed to the prelude's Clone trait and its "
                      "impls");
             c->ok = false;
         }
@@ -324,6 +347,35 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     TypeSym *tts = ck_lookup_type(c, home, target);
     bool op_or_show = is_operator_trait(c, trait)
                       || trait == prelude_trait(c, "Show");
+    // the Clone laws (§26): user aggregates, home module, the
+    // sealed shape
+    if (is_clone_trait(c, trait)) {
+        if (!tts || (tts->decl->kind != ND_STRUCT
+                     && tts->decl->kind != ND_ENUM)) {
+            diag_err(im->span, "a Clone impl targets a user struct or "
+                     "enum ('%s' is not one; a builtin copy is a library "
+                     "fn's business)", sym_str(target));
+            c->ok = false;
+            return;
+        }
+        if (tts->home != home) {
+            diag_err(im->span, "a Clone impl lives in the target's home "
+                     "module ('%s' lives in '%s')",
+                     sym_str(target), tts->home->path);
+            c->ok = false;
+            return;
+        }
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            Node *f = im->u.impl_.methods[k];
+            if (sym_eq(f->u.fn.name, intern("clone"))
+                && !is_clone_shape(f)) {
+                diag_err(f->span, "the Clone member's shape is sealed: "
+                         "'fn clone(self) -> Self' — one immutable self, "
+                         "no further parameters");
+                c->ok = false;
+            }
+        }
+    }
     // the Default laws (§25): user aggregates, home module, the
     // sealed shape (§15's twin for the constructor)
     if (is_default_trait(c, trait)) {

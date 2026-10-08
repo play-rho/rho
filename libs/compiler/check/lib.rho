@@ -1904,6 +1904,32 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       dj = dj + 1;
     }
   }
+  // the Clone laws (§26): user aggregates, the sealed shape
+  // (the home-module law rides the generic trait-impl law above)
+  if tn == "Clone" {
+    match lookup_type(ck, m, d.target) {
+      Option.Some(ts) => {
+        if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
+          bail(mut ck, "a Clone impl targets a user struct or enum ('" + d.target + "' is not one; a builtin copy is a library fn's business)");
+          return;
+        }
+      },
+      Option.None => {},
+    }
+    let mut dj = 0;
+    while dj < d.methods.len() {
+      let f = d.methods.get(dj).get();
+      if f.name == "clone" {
+        let p0 = f.params.get(0).get();
+        let shape_ok = f.params.len() == 1 && p0.name == "self" && p0.ty == Option.None && !p0.is_mut && f.ret != Option.None && same(f.ret.get(), Ty.SelfT);
+        if !shape_ok {
+          bail(mut ck, "the Clone member's shape is sealed: 'fn clone(self) -> Self' — one immutable self, no further parameters");
+          return;
+        }
+      }
+      dj = dj + 1;
+    }
+  }
   // the Drop laws (§24-6): a user struct, concrete in this cut —
   // d2 owns the generic targets; the shape is sealed
   if tn == "Drop" {
@@ -2121,6 +2147,11 @@ fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
     // the initial-value shape seals the same way (§25)
     if d.name != "Default" && mem.name == "default" && mem.params.len() == 0 && mem.ret != Option.None && same(mem.ret.get(), Ty.SelfT) {
       bail(mut ck, "the default shape ('fn default() -> Self') is sealed to the prelude's Default trait and its impls");
+    }
+    // the copying shape seals the same way (§26): a user trait
+    // declaring `clone(self) -> Self` would mint a second Clone
+    if d.name != "Clone" && mem.name == "clone" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && !mem.params.get(0).get().is_mut && mem.ret != Option.None && same(mem.ret.get(), Ty.SelfT) {
+      bail(mut ck, "the clone shape ('fn clone(self) -> Self') is sealed to the prelude's Clone trait and its impls");
     }
     i = i + 1;
   }

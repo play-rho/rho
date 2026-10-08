@@ -1,0 +1,8 @@
+// spec: type-system §26 — a Clone impl lives in the target's home
+// module (copy shape is a property of the type, like ==)
+// expect: home module
+use clonemod.Foreign;
+impl Clone for Foreign {
+  fn clone(self) -> Self { return Foreign { n: self.n }; }
+}
+fn main() -> i32 { return 0; }

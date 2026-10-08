@@ -34,6 +34,12 @@ trait Drop {
 trait Default {
   fn default() -> Self,
 }
+// The deep-copy trait (type-system §26): the hand-written
+// constructor idiom formalized — no operator, no derive, the
+// impl's body IS the copy.
+trait Clone {
+  fn clone(self) -> Self,
+}
 // The accessors ride B7.5's value receivers on generic enums: the
 // owner's variables are the method's own (implicit owner-generics),
 // bound at the call site by the receiver's instance.

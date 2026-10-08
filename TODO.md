@@ -2773,19 +2773,37 @@ first). The additive law (plan §0) governs everything.
       typarity 122/122; superdiff 254/0/5; BOTH canaries unmoved
       (the Default trait DECL emits nothing). Spec: type-system
       §25.]
-- [ ] **W.0.2.3f** `Clone` (A2 rider on the traits wave).
+- [x] **W.0.2.3f** `Clone` (A2 rider on the traits wave).
       [docs-first settled 2026-10-08 session 20; type-system §26
       (five laws): the sealed shape `fn clone(self) -> Self` (no
       mut — a copy does not mutate its source), user-aggregate
       targets in the home module (builtins refuse by name), no
       derive and no compiler default (the impl body IS the copy),
       no operator/walker interaction, and generic impls ride §4.
-      Pins: tests/lang/clone_test (a struct with managed fields
-      deep-copied — the copy's mutation does not touch the
-      source; a generic Pair[T: Clone]; a Clone beside Drop —
-      the copy dies independently; the recursive-list shape) +
-      diag rows (sealed shape on a user trait, builtin target,
-      non-home module).]
+      LANDED 2026-10-08 session 21 on both compilers: the prelude
+      declares `trait Clone { fn clone(self) -> Self }` (one
+      source of truth, both embeddings regenerated); boot's
+      check2 carries is_clone_shape/is_clone_trait with the
+      trait-decl seal, the aggregate+home target laws, and the
+      member-shape seal; self's check/lib.rho mirrors all three
+      (the home law rides its generic trait-impl law). NO
+      dispatch or lowering work: the §25 pin-the-node stamp and
+      the defect-108 method-resolution intercept already carry
+      `x.clone()` (struct and enum receivers), the bound call
+      `self.a.clone()` inside `impl[T: Clone]` rides §4's bounds,
+      and the copy's death rides the existing walker counting.
+      Pins: tests/lang/clone_test (managed-field deep copy with
+      the shallow-share CONTRAST row, enum target, the generic
+      bound, Clone-beside-Drop independence, the recursive list
+      with mutation isolation) + 4 diag rows (sealed shape on a
+      user trait, bad member shape, builtin target — the parse
+      door, non-home module). Green under BOTH runners
+      byte-identically and wasmtime; suites 264/264; battery
+      220/220; tokparity 161/161, astparity 166/166, typarity
+      123/123; superdiff 259/0/5; BOTH canaries unmoved (the
+      Clone trait DECL emits nothing — no existing fixture rides
+      a Clone impl, the re-pin law's condition did not fire).
+      Spec: type-system §26.]
 - [ ] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field
       law, the 7-entry vtable (walker table widened), the exported
       runtime surface, `--emit-header`, the FFI whitelist refusals.
@@ -2825,6 +2843,19 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-08 (session 21 — W.0.2.3f: `Clone` lands on both compilers)
+
+- The wave closes COMPLETE with no checker-machinery gaps: the
+  traits-II waves' accumulated surface (the §25 pin-the-node
+  Self stamp, defect 108's hand-impl method-resolution routing,
+  §4's bound dispatch, §24's walker counting) already carries
+  every Clone call shape — the landing is the prelude decl (both
+  embeddings), boot's three laws in check2.c, self's mirror in
+  check/lib.rho, five behavioral pins, four diag rows.
+- The shallow-share CONTRAST row (a plain `let` copies the ref
+  and shares the Inner object — `shared=9` beside `orig=1`) pins
+  §26's reason to exist in one output block.
 
 ### 2026-10-08 (session 20 — W.0.2.3d1: `Drop` lands on both compilers; defects 103 and 106 closed, 107 filed)
 
