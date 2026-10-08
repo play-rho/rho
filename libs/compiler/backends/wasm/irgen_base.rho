@@ -91,6 +91,8 @@ pub struct Gen {
   // the FINAL struct-walker count (slice 7b): WalkStamp's table
   // id = 1 + nwalk + the slice-elem registry index
   nwalk: i32,
+  // W.0.2.3g: the pool's base — past the vtable records
+  pool_base: i32,
 }
 pub fn void_ctrl(op: WOp) -> WInstr {
   let mut i = instr(op, 0);
@@ -981,7 +983,7 @@ pub fn pool_str(mut g: Gen, s: string) -> i32 {
     },
     Option.None => {},
   }
-  let off = K_POOL_BASE + g.pool;
+  let off = g.pool_base + g.pool;
   g.pool_of.put(s, off);
   let mut d = Vec[u8] { buf: [], n: 0 };
   let mut i: usize = 0;
@@ -1478,20 +1480,41 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // the operand is the slice block's DATA pointer; the walker
       // header word rides the block base (+8 = data - 16). The
       // table id assigns here: 1 + the final struct-walker count
-      // + the registry index
+      // + the registry index. W.0.2.3g (§1.6): the stamp is the
+      // VTABLE RECORD's offset, not the bare id
       match b {
         Val.Reg(r4) => {
           let li4 = g.locs.get(r4 as i32).get();
           let wid: i32 = 1 + g.nwalk + idx4 as i32;
+          let rec_off4: i32 = 8192 + 32 * wid;
           g.code.push(instr(WOp.LocalGet, li4 as u64));
           // -16 as u32 (the LEB writer narrows back to i32)
           g.code.push(instr(WOp.I32Const, 4294967280));
           g.code.push(instr(WOp.I32Add, 0));
-          g.code.push(instr(WOp.I32Const, wid as u64));
+          g.code.push(instr(WOp.I32Const, rec_off4 as u64));
           g.code.push(instr(WOp.I32Store, 0));
         },
         _ => {
           g.err = "irgen: walk_stamp on an immediate";
+        },
+      }
+    },
+    IrOp.WalkStampId(b5, id6) => {
+      // W.0.2.3g (§1.6): an explicit walker id (struct literals,
+      // closure boxes); the operand is the block BASE — stamp the
+      // vtable record's data offset at +8
+      match b5 {
+        Val.Reg(r5) => {
+          let li5 = g.locs.get(r5 as i32).get();
+          let rec_off: i32 = 8192 + 32 * (id6 as i32);
+          g.code.push(instr(WOp.LocalGet, li5 as u64));
+          g.code.push(instr(WOp.I32Const, 8));
+          g.code.push(instr(WOp.I32Add, 0));
+          g.code.push(instr(WOp.I32Const, rec_off as u64));
+          g.code.push(instr(WOp.I32Store, 0));
+        },
+        _ => {
+          g.err = "irgen: walk_stamp_id on an immediate";
         },
       }
     },

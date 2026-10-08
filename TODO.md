@@ -2877,9 +2877,10 @@ first). The additive law (plan §0) governs everything.
       k.alloc/buf_alloc fresh+recycle paths stamping vt=8192 so
       no block ever carries an invalid 0 record pointer, the
       three stamp sites (struct literal, slice buffer, closure
-      box) writing record offsets, POOL_BASE dynamic (K_POOL_BASE
-     _OF; the statics walk MOVED after the prescan — the walker
-      count is final there and statics pool constants). The boot
+      box) writing record offsets, POOL_BASE dynamic
+      (K_POOL_BASE_OF; the statics walk MOVED after the prescan —
+      the walker count is final there and statics pool
+      constants). The boot
       canary REFRESHED per the re-pin law (seed.wasm + sha256);
       the SELF canary unmoved (the self compiler's emission is
       g4). tools/abicheck.py + gate leg 9b: the records law

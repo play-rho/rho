@@ -220,7 +220,8 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.Br, 1);
   k_end(mut f);
   k_end(mut f);
-  // rc, wrc, walker read zero
+  // rc, wrc read zero; vt@8 = the zero-record (§1.6: a recycled
+  // block must never carry its previous life's record pointer)
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.I32Store, 0);
@@ -232,7 +233,7 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, 8);
   k(mut f, WOp.I32Add, 0);
-  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Const, 8192);
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.Return, 0);
@@ -382,7 +383,9 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Shl, 0);
   k(mut f, WOp.I32Store, 0);
   k_end(mut f);
-  // bump = need; header size = need - ptr (total block bytes)
+  // bump = need; header size = need - ptr (total block bytes);
+  // vt@8 = the zero-record (§1.6: fresh bump memory reads 0 — an
+  // invalid record offset; the stamp sites overwrite after)
   k(mut f, WOp.I32Const, K_OFF_BUMP as u64);
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.I32Store, 0);
@@ -392,6 +395,11 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Store, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Const, 8192);
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 2);
 }
@@ -579,15 +587,20 @@ fn build_release(mut f: KFn, ctx: KCtx) {
   k_v(mut f, WOp.If);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
-  // drop walker: walker_id = mem[p+8]; != 0 -> walkers[id](p) via
-  // call_indirect on table 0 (the lowering registers per-type
-  // walkers; id 0 = no managed fields; no walkers = no table)
+  // drop walker through the vtable record (§1.6, W.0.2.3g): vt@8
+  // is the record's data offset; the drop seat (record+8) holds
+  // the walker's table index — 0 = no walker (record 0)
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Const, 8);
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.LocalSet, 1);
   if ctx.nwalkers > 0 {
+    k(mut f, WOp.LocalGet, 1);
+    k(mut f, WOp.I32Const, 8);
+    k(mut f, WOp.I32Add, 0);
+    k(mut f, WOp.I32Load, 0);
+    k(mut f, WOp.LocalSet, 1);
     k(mut f, WOp.LocalGet, 1);
     k_v(mut f, WOp.If);
     k(mut f, WOp.LocalGet, 0);
@@ -1134,6 +1147,29 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
   put_str(mut state, K_MSG_HASHCYCLE, "hash cycle");
   let d = WData { offset: 0, bytes: state };
   m.datas.push(d);
+  // W.0.2.3g (§1.6): the vtable records — one per walker id plus
+  // the all-zero record 0, 8 u32 seats; the drop seat (word 2)
+  // is the record's own walker id. The string pool shifts past
+  // (irgen's pool base)
+  {
+    let mut recs = Vec[u8] { buf: [], n: 0 };
+    let mut ri = 0;
+    while ri < 32 * (1 + nwalkers) {
+      recs.push(0);
+      ri = ri + 1;
+    }
+    let mut r = 1;
+    while r <= nwalkers {
+      let at = 32 * r + 8;
+      recs.set(at, (r & 255) as u8);
+      recs.set(at + 1, (r >> 8 & 255) as u8);
+      recs.set(at + 2, (r >> 16 & 255) as u8);
+      recs.set(at + 3, (r >> 24 & 255) as u8);
+      r = r + 1;
+    }
+    let rv = WData { offset: 8192, bytes: recs };
+    m.datas.push(rv);
+  };
   if m.mem_min < 2 {
     m.mem_min = 2;
   }

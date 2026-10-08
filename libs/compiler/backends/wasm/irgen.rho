@@ -259,8 +259,12 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     }
     ei = ei + 1;
   }
-  let kids = kernel_install(mut m, nwalkers);
-  let mut g = Gen { m: m, ids: kids, drop_hooks: Vec[DropHook] { buf: [], n: 0 }, fidx: new_iidx(), f: funcs.get(0).get(), code: Vec[WInstr] { buf: [], n: 0 }, locs: Vec[i32] { buf: [], n: 0 }, lanes: Vec[ValT] { buf: [], n: 0 }, blocal: 0, pool: 0, pool_of: Map[i32, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i32], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map[Vec[ValT], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[ValT]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0 };
+  // W.0.2.3g: the records must cover EVERY walker id — the struct
+  // + closure walkers (1..nwalkers) AND the slice-elem family
+  // (nwalkers+1..nwalkers+slice_elems) the codegen assigns later
+  let nwalk_total = nwalkers + ls.slice_elems.len() as i32;
+  let kids = kernel_install(mut m, nwalk_total);
+  let mut g = Gen { m: m, ids: kids, drop_hooks: Vec[DropHook] { buf: [], n: 0 }, fidx: new_iidx(), f: funcs.get(0).get(), code: Vec[WInstr] { buf: [], n: 0 }, locs: Vec[i32] { buf: [], n: 0 }, lanes: Vec[ValT] { buf: [], n: 0 }, blocal: 0, pool: 0, pool_of: Map[i32, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i32], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map[Vec[ValT], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[ValT]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0, pool_base: 8192 + 32 * (1 + nwalk_total) };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
   // the pool
@@ -628,7 +632,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // the first alloc's need covers the raised bump, so memory.grow
   // still lands right
   {
-    let pool_top = K_POOL_BASE + g.pool;
+    let pool_top = g.pool_base + g.pool;
     let mut base2 = K_HEAP_BASE;
     if pool_top > K_HEAP_BASE {
       base2 = (pool_top + 7) / 8 * 8;

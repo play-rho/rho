@@ -483,6 +483,9 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
     IrOp.WalkStamp(b, idx) => {
       return IrOp.WalkStamp(subst_val(b, sub), idx);
     },
+    IrOp.WalkStampId(b3, id3) => {
+      return IrOp.WalkStampId(subst_val(b3, sub), id3);
+    },
     IrOp.Release(v) => {
       return IrOp.Release(subst_val(v, sub));
     },
@@ -825,6 +828,10 @@ fn op_uses(op: IrOp, r: u32) -> bool {
     IrOp.WalkStamp(b, idx) => {
       let i2 = idx;
       return val_uses(b, r);
+    },
+    IrOp.WalkStampId(b4, id4) => {
+      let i3 = id4;
+      return val_uses(b4, r);
     },
     _ => {
       return false;
@@ -1780,6 +1787,10 @@ fn esc_op_mentions(op: IrOp, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) ->
     },
     IrOp.WalkStamp(v, idx) => {
       return esc_hit(v, r, cand_of, alias_cand);
+    },
+    IrOp.WalkStampId(v2, id5) => {
+      let i4 = id5;
+      return esc_hit(v2, r, cand_of, alias_cand);
     },
     _ => {
       return false;

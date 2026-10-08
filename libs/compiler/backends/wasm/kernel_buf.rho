@@ -40,14 +40,15 @@ pub fn build_buf_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, 1);
   k(mut f, WOp.I32Store, 0);
-  // walker@8 = 0: a recycled block carries its previous life's
-  // stamp (or data) at +8, and a string/plain slice never stamps —
-  // releasing it would dispatch the stale id through k.release's
-  // table hop (defect 78's grandchild entry trap)
+  // vt@8 = the zero-record (§1.6): a recycled block carries its
+  // previous life's stamp at +8, and a string/plain slice never
+  // stamps — releasing it would dispatch the stale record's drop
+  // seat through k.release's table hop (defect 78's grandchild
+  // entry trap, carried forward)
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, 8);
   k(mut f, WOp.I32Add, 0);
-  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Const, 8192);
   k(mut f, WOp.I32Store, 0);
   // len@16, cap@20, size@12 (allocator classing)
   k(mut f, WOp.LocalGet, 2);

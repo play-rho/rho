@@ -339,6 +339,10 @@ pub enum IrOp {
   // INDEX — the table id (1 + the final walker count + idx)
   // assigns at gen time, exactly EqStep's law
   WalkStamp(Val, u32),
+  // W.0.2.3g (§1.6): stamp the vtable record for an EXPLICIT
+  // walker id (the struct-literal and closure-box shapes — the
+  // id was final at lower time); the operand is the block BASE
+  WalkStampId(Val, u32),
 }
 pub struct Inst {
   dst: u32,

@@ -2842,7 +2842,7 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   let boxr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(off as i64))));
   if wid > 0 {
-    let _ws = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.I64(wid as i64), 8));
+    let _ws = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampId(Val.Reg(boxr), wid));
   }
   let mut fi = 0;
   while fi < caps.len() {
@@ -4358,7 +4358,9 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Result.Ok(l) => {
       let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(l.size as i64))));
       if l.walker > 0 {
-        let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(p), Val.I64(l.walker as i64), 8));
+        // W.0.2.3g (§1.6): the stamp is the vtable record op —
+        // the codegen writes the record offset at base+8
+        let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampId(Val.Reg(p), l.walker));
       }
       let mut i = 0;
       while i < e.fvals.len() {
