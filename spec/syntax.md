@@ -290,9 +290,22 @@ extern := 'extern' name ':' fn_type ';'
   import at instantiation is the host's refusal. The build flags
   `--export f` (export a named fn), `--no-entry` (no `_start`),
   `--initial-memory P` (pages floor), and `--import-memory`
-  (the one memory rides the import section under `--import-module
-  M`, default `"env"` — wasm-only, and `rho run`'s interpreter
-  stands in as the host) are additive CLI surface.
+  (the one memory rides the import section under
+  `--import-module M`, default `"env"` — wasm-only, and
+  `rho run`'s interpreter stands in as the host) are additive
+  CLI surface.
+- **The FFI whitelist (0.2.3g, spec.md §1.6)**: an extern fn
+  type's parameters accept scalars, enums, `ptr[T]`, `string`,
+  `[]T`, and struct references (a reference IS the pointer;
+  `string`/`[]T` pass the block pointer, with length/capacity
+  readable through the published header offsets). **Refused with
+  a named diagnostic**: variadics (the parse-level refusal,
+  standing), tuple parameters or results (rho's by-value
+  aggregate shape — pass a struct reference or separate
+  scalars), any multi-lane result (until an sret lowering
+  exists), and `fn`/`weak` parameter or result types (never in
+  the whitelist; a closure's captures and a weak view are
+  rho-internal shapes).
 
 ### 4.4 use and pub use
 

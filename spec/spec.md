@@ -8,10 +8,15 @@ The four documents together are the law: `syntax.md`,
 ### 1.1 References and counting
 
 Reference counting with weak views. Struct objects and managed
-buffers (strings, slices) are reference-counted; every block carries
-a header — the strong count `rc`, the weak count `wrc`, the drop
-walker, and for data blocks the element count and capacity. The
-exact header layout is the implementation's, not law.
+buffers (strings, slices) are reference-counted; every **heap**
+block carries a header — the strong count `rc`, the weak count
+`wrc`, the vtable pointer `vt` (§1.6), and the size-class word
+plus, for data blocks, the element count and capacity. The first
+three fields are **law** (§1.6, the object ABI): `rc` at offset 0,
+`wrc` at 4, `vt` at 8 — every further field is the
+implementation's, not law. Pool literals (interned read-only
+strings) carry no header at all: release on them is a no-op, and
+they are distinguishable by address (below the pool top).
 
 - `rc` — strong count. `rc → 0` runs the block's drop walker, which
   releases every managed field and element; the block is then dead.
@@ -115,6 +120,66 @@ passing share the object (a retain); copies never duplicate the
 object. There is no `null`, no address-of, no dereference operator,
 and no pointer arithmetic. `?T` is `Option[T]`. Whether an object
 lives in a frame slot or a heap block is unobservable — §8.
+
+### 1.6 The object ABI (fixed, 0.2.3g)
+
+The object header's first three fields are law, so a C caller can
+hold, inspect, and release a rho object without copying:
+
+```c
+/* rho/abi.h — published by `rho build --emit-header` */
+typedef struct rho_obj {            /* MUST be the FIRST field of
+                                     * every heap block, so rho_obj*
+                                     * aliases any object pointer */
+    uint32_t rc, wrc;               /* exact counts, §1.1 */
+    const struct rho_vtable *vt;
+} rho_obj;
+
+typedef struct rho_str { const uint8_t *data; size_t len; } rho_str;
+
+struct rho_vtable {                 /* the walker table, widened */
+    void     (*release)(void *self);
+    void     (*retain) (void *self);
+    void     (*drop)   (void *self);   /* the drop walker, §1.1 */
+    uint64_t (*hash)   (void *self);   /* hand impl or slotwalker */
+    int      (*eq)     (void *a, void *b);
+    void     (*show)   (void *self, rho_str *out);  /* 0 if none */
+    size_t   (*stride) (void);          /* payload bytes */
+    void     (*clone)  (void *self, void *dst); /* §1.5: the
+                                     user-registered Clone impl,
+                                     0 when the type has none */
+};
+```
+
+- **wasm repr**: `vt` is a 4-byte **data-section offset** of the
+  vtable record; natively it is the record's address. A record's
+  entries are function-table indices on wasm and code pointers
+  natively; an entry with no function is 0. Every heap block —
+  struct object, buffer, closure environment — points at one
+  record; `release`/`retain` name the kernel lanes, `drop` the
+  walker the old walker id selected.
+- **The exported runtime surface** (C names; the wasm module
+  exports the same shapes): `rho_abi_version`, `rho_alloc`,
+  `rho_retain`, `rho_release`, `rho_size_of`, `rho_pin`,
+  `rho_panic`.
+- **The FFI whitelist**: extern fn types accept scalars, enums,
+  `ptr[T]`, `string`, `[]T`, and struct references (a reference IS
+  the pointer). **Refused**: variadics (parse-level, standing),
+  tuple parameters or results (rho's by-value aggregate shape —
+  pass a struct reference or separate scalars), any multi-lane
+  result (until an sret lowering exists), and `fn`/`weak` types
+  on either side — never in the whitelist.
+- **Borrow validity**: a `(ptr, len)` handed across the boundary
+  is valid **until the next rho call that can allocate or grow**;
+  a caller that needs it longer calls `rho_pin` for an
+  independent copy. The string pool reallocates and moves.
+- C never `free()`s a rho object — only `rho_release`. No
+  unwinding crosses the boundary: a panic crossing it terminates
+  the process after one stderr line.
+
+`spec.md` §9's walker-table sentence is amended by this section:
+the table is now the **vtable record**, still the only type
+channel.
 
 ## 2. Errors
 
@@ -331,7 +396,8 @@ The prelude holds **exactly the mechanism-required kernel**:
   cycle state; the per-type slot walkers are codegened and
   registered alongside the drop walkers (`type-system.md` §10 —
   no runtime type descriptors, the walker table is the only type
-  channel),
+  channel; §1.6 widens the table into the vtable record — same
+  channel, more seats),
 - allocator + rc/weak glue,
 - the raw-memory mechanism (W.R11, audited growth): k.memcpy /
   k.memmove / k.memset / k.realloc — byte loops over the linear
@@ -363,8 +429,9 @@ Result machinery — no kernel growth; the raw-memory mechanism
 audited byte loops serving `intrinsics.core`; the clock/random
 anchors (W.R10/R12/R13) grew the syscall tails `clock_time_get`
 and `random_get` — mechanism-required by `std.time`/`std.rand`,
-each byte-pinned by the interpreted host shims (§8.x). The ABI
-runtime surface is 0.2.3 registered work, not yet growth.
+  each byte-pinned by the interpreted host shims (§8.x). The ABI
+  runtime surface grew with W.0.2.3g (§1.6): the vtable records
+  and the exported runtime names are kernel surface now.
 
 ## 10. Version policy
 

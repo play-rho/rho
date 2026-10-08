@@ -2807,6 +2807,34 @@ first). The additive law (plan §0) governs everything.
 - [ ] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field
       law, the 7-entry vtable (walker table widened), the exported
       runtime surface, `--emit-header`, the FFI whitelist refusals.
+      [docs-first settled 2026-10-08 session 21: spec.md §1.1's
+      header-layout sentence is now LAW (rc@0, wrc@4, vt@8 —
+      everything after is implementation); spec.md §1.6 "the
+      object ABI" holds the rho_obj/rho_str/vtable C shapes, the
+      wasm repr (vt = 4-byte data-section offset; entries = u32
+      table indices, 0 = absent; the stride seat carries the
+      payload size directly — no per-type thunk), the 8-entry
+      record (7 runtime-owned seats + the user-registered clone
+      seat, which W.0.2.3f's Clone impls fill; 0 when none), the
+      exported runtime names (rho_abi_version/rho_alloc/
+      rho_retain/rho_release/rho_size_of/rho_pin/rho_panic), the
+      borrow-until-next-allocate law (rho_pin), and C-never-frees;
+      syntax.md §4.3 carries the FFI whitelist — params: scalars,
+      enums, ptr[T], string, []T, struct refs; REFUSED: variadics
+      (parse-level, standing), tuple params/results (rho's
+      by-value aggregate), multi-lane results, fn/weak either
+      side. Session 21's probes found the standing divergence
+      the whitelist closes: the checker accepted tuple-returning,
+      fn-param'd, weak-param'd externs silently. SLICES: g1 =
+      docs-first (this); g2 = the whitelist refusals + the
+      variadic pin + --emit-header (rho/abi.h text; NO emission
+      change, canaries unmoved); g3 = the header law in emission
+      on BOTH compilers (walker id@8 → vt data offset, the vtable
+      records in the data section, k_release routing through the
+      record's drop seat; canaries REFRESH in the same commit by
+      the re-pin law) + the wasm-side structural conformance leg
+      (header offsets + record shape asserted on an emitted
+      binary; the C gate leg waits for native 0.3.0).]
 - [ ] **W.0.2.3h** threads + capability gating (§4): Shared[T]/
       Atomic[T], weak thread-affinity, `// concurrent: true`
       protocol, capability consts + the named host refusal.
