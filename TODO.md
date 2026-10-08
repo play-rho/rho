@@ -2804,7 +2804,7 @@ first). The additive law (plan §0) governs everything.
       Clone trait DECL emits nothing — no existing fixture rides
       a Clone impl, the re-pin law's condition did not fire).
       Spec: type-system §26.]
-- [ ] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field
+- [x] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field
       law, the 7-entry vtable (walker table widened), the exported
       runtime surface, `--emit-header`, the FFI whitelist refusals.
       [docs-first settled 2026-10-08 session 21: spec.md §1.1's
@@ -2889,7 +2889,30 @@ first). The additive law (plan §0) governs everything.
       the C leg waits for native. Verification: selftest 2099/0
       (post-refresh); suites 271/271; battery 220/220; superdiff
       266/0/5; wasm-validate + wasmtime green on the walker-heavy
-      set; boot-built behavior byte-identical to pre-change.]
+      set; boot-built behavior byte-identical to pre-change.
+      [g4 LANDED 2026-10-08 session 21 (the self mirror — W.0.2.3g
+      COMPLETE): the self kernel templates (kernel_core/buf)
+      carry the same three stamps + the record-mediated dispatch;
+      the records segment in kernel_install_f sized 1 + the
+      struct/closure walkers + the slice-elem family (the TOTAL
+      the codegen assigns — the first cut counted only
+      ls.walkers, the slice stamps wrote past the region into
+      the pool, trapping on garbage table indices); the pool
+      base dynamic on Gen; the IR gains WalkStampId(Val, u32) —
+      an EXPLICIT walker id for the struct-literal and
+      closure-box stamps (final at lower time), so every header
+      stamp flows through a dedicated op the codegens own —
+      model/print/passes/irgen_base all carry the case; the
+      slice codegen and WalkStampId write K_VT_BASE + 32*id. The
+      SELF canary REFRESHED (rebuild deterministic); abicheck
+      green on self-built artifacts + wasmtime runs them — the
+      records law holds on BOTH compilers' output. Verification:
+      battery 220/220; superdiff 266/0/5; selftest 2099/0;
+      suites 271/271; typarity 124/124; astparity 167/167; self
+      fmt fixpoint over every edited file. OPEN follow-ups: the
+      records' stride/clone seats read 0 this cut (the
+      emitter-side fill); the exported rho_* runtime surface
+      (module exports) + the C gate leg wait for native 0.3.0.]
 - [ ] **W.0.2.3h** threads + capability gating (§4): Shared[T]/
       Atomic[T], weak thread-affinity, `// concurrent: true`
       protocol, capability consts + the named host refusal.
@@ -2926,6 +2949,27 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-08 (session 21, evening — W.0.2.3g: the fixed ABI lands COMPLETE in four slices)
+
+- g1 docs-first (7c56be9): spec.md §1.1's header amendment + §1.6
+  (the object ABI) + syntax.md §4.3's FFI whitelist.
+- g2 (5138ef6): the whitelist refusals (kind-level tuple/fn/weak
+  in both checkers + the one-lane-per-seat emitter backstop) and
+  --emit-header (the published header compiles under clang
+  -Werror with the §3.7 static asserts). NO emission change.
+- g3-boot (fd718b1): the header law in emission — the records
+  segment at 8192, k_release dispatching through the drop seat,
+  the vt stamps, POOL_BASE dynamic, the statics walk moved past
+  the prescan; the BOOT canary refreshed; abicheck.py + gate leg
+  9b assert the records law on emitted binaries.
+- g4 (19b587a): the self mirror — kernel templates, the IR's
+  WalkStampId op, the records total including the slice-elem
+  family; the SELF canary refreshed. The records law holds on
+  BOTH compilers' output.
+- Open follow-ups recorded in the wave's entry: the stride/clone
+  seat fill, the exported rho_* module surface, the C gate leg
+  (all native-0.3.0 riders).
 
 ### 2026-10-08 (session 21 — W.0.2.3f: `Clone` lands on both compilers)
 
