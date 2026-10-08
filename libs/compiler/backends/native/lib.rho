@@ -1187,8 +1187,15 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
                                 a.emit8(r2 as u8);
                               } else {
                                 if k == BinKind.Mul {
-                                  let r1 = 0x48 | ((yr >> 3) << 2) | (dr >> 3);
-                                  let r2 = 0xC0 | ((yr & 7) << 3) | (dr & 7);
+                                  // imul dst, src: the 0F AF /r
+                                  // form carries the DESTINATION in
+                                  // reg and the source in r/m (the
+                                  // slice-3 defect — reg/rm were
+                                  // swapped, the product landed in
+                                  // the source's home; caught by
+                                  // the first docker-up exec)
+                                  let r1 = 0x48 | ((dr >> 3) << 2) | (yr >> 3);
+                                  let r2 = 0xC0 | ((dr & 7) << 3) | (yr & 7);
                                   a.emit8(r1 as u8);
                                   a.emit8(0x0F);
                                   a.emit8(0xAF);

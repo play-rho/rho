@@ -290,6 +290,34 @@ test "isel_amd64: consts movabs and the sub is reg-reg" {
     },
   }
 }
+test "isel_amd64: mul's 0F AF carries the dst in reg (the docker-up defect's pin)" {
+  // fn() -> 6 * 3: movabs rax,6; movabs rdx,3; mov rsi,rax;
+  // imul rsi,rdx; mov rax,rsi; leave; ret. The 0F AF /r form
+  // puts the DESTINATION in reg — the first docker-up exec
+  // caught the swapped encoding (product in the source's home,
+  // exit 39 for a 43 program)
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 0, op: IrOp.Const(Val.I64(6)) });
+  i2.push(Inst { dst: 1, op: IrOp.Const(Val.I64(3)) });
+  i2.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Mul, Val.Reg(0), Val.Reg(1)) });
+  let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
+  b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "mul", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f) {
+    Result.Err(e) => { panic("isel-mul: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 36);
+      assert(b[4] == 0x48 && b[5] == 0xB8 && b[6] == 0x06);
+      assert(b[14] == 0x48 && b[15] == 0xBA && b[16] == 0x03);
+      // mov rsi,rax then imul rsi,rdx: 48 0F AF F2 (reg = rsi
+      // the DST home, rm = rdx the right operand)
+      assert(b[24] == 0x48 && b[25] == 0x89 && b[26] == 0xC6);
+      assert(b[27] == 0x48 && b[28] == 0x0F && b[29] == 0xAF && b[30] == 0xF2);
+      assert(b[31] == 0x48 && b[32] == 0x89 && b[33] == 0xF0);
+      assert(b[34] == 0xC9 && b[35] == 0xC3);
+    },
+  }
+}
 test "isel_amd64: a trailing cmp fuses into the branch (no setcc)" {
   // 7 > 9 ? 9 : 7: the compare sets flags; jg rel32 -> b1; jmp
   // rel32 -> b2; each arm movs its home into rax and leaves.
