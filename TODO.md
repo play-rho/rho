@@ -1826,6 +1826,12 @@ and `intrinsics.native` (D6).
       the slice-2 note dreamed about ("no real rho program has
       been compiled natively yet"). native_smoke TWENTY-TWO
       images PASS.]
+      [slice 8b landed 2026-10-09 session 24: the f64 memory
+      tails — Load/Store over the float lane on BOTH ISAs
+      (amd64: movsd [base+disp] with the SIB law and the
+      conditional REX; arm64: the D-width LDR/STR over a GPR
+      base; the Load's dst lane and the Store's VAL lane govern
+      the class). battery_native 51/51.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
@@ -3335,6 +3341,9 @@ first). The additive law (plan §0) governs everything.
   hand-built IR; out-of-surface programs refuse by name. The
   entry stubs moved into backends.native (one home). native_smoke
   TWENTY-TWO images PASS; battery_native 50/50.
+- 8b: the f64 memory tails — float Load/Store on both ISAs
+  (movsd / the D-width LDR-STR), closing the 7a/7b memory
+  surface symmetrically. battery_native 51/51.
 
 ### 2026-10-09 (session 23 — W.0.2.3j: intrinsics.v128 lands COMPLETE on both compilers; the lane_k defect caught at landing; N1.0 native: the docker-up proofs, 5c/6a/6b)
 

@@ -962,6 +962,105 @@ fn emit_amd64_load(mut a: Asm, dr: i32, br: i32, off: i32) {
   a.emit8(modrm as u8);
   a.emit32le(off as u32);
 }
+// movsd xmm, [base+disp] — the f64 load (F2 0F 10; the SIB
+// law for rsp/r12 bases, disp8 under 128, REX from both regs)
+fn emit_amd64_fload(mut a: Asm, dr: i32, br: i32, off: i32) {
+  a.emit8(0xF2);
+  if off < 128 {
+    if br == 4 || br == 12 {
+      if dr > 7 || br > 7 {
+        let rex = 0x40 | ((dr >> 3) << 2) | (br >> 3);
+        a.emit8(rex as u8);
+      }
+      a.emit8(0x0F);
+      a.emit8(0x10);
+      let m = 0x44 | ((dr & 7) << 3);
+      a.emit8(m as u8);
+      a.emit8(0x24);
+      a.emit8(off as u8);
+      return;
+    }
+    if dr > 7 || br > 7 {
+      let rex = 0x40 | ((dr >> 3) << 2) | (br >> 3);
+      a.emit8(rex as u8);
+    }
+    a.emit8(0x0F);
+    a.emit8(0x10);
+    let modrm = 0x40 | ((dr & 7) << 3) | (br & 7);
+    a.emit8(modrm as u8);
+    a.emit8(off as u8);
+    return;
+  }
+  if br == 4 || br == 12 {
+    if dr > 7 || br > 7 {
+      let rex = 0x40 | ((dr >> 3) << 2) | (br >> 3);
+      a.emit8(rex as u8);
+    }
+    a.emit8(0x0F);
+    a.emit8(0x10);
+    let m = 0x84 | ((dr & 7) << 3);
+    a.emit8(m as u8);
+    a.emit8(0x24);
+    a.emit32le(off as u32);
+    return;
+  }
+  let rex = 0x40 | ((dr >> 3) << 2) | (br >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x0F);
+  a.emit8(0x10);
+  let modrm = 0x80 | ((dr & 7) << 3) | (br & 7);
+  a.emit8(modrm as u8);
+  a.emit32le(off as u32);
+}
+// movsd [base+disp], xmm — the f64 store twin
+fn emit_amd64_fstore(mut a: Asm, vr: i32, br: i32, off: i32) {
+  a.emit8(0xF2);
+  if off < 128 {
+    if br == 4 || br == 12 {
+      if vr > 7 || br > 7 {
+        let rex = 0x40 | ((vr >> 3) << 2) | (br >> 3);
+        a.emit8(rex as u8);
+      }
+      a.emit8(0x0F);
+      a.emit8(0x11);
+      let m = 0x44 | ((vr & 7) << 3);
+      a.emit8(m as u8);
+      a.emit8(0x24);
+      a.emit8(off as u8);
+      return;
+    }
+    if vr > 7 || br > 7 {
+      let rex = 0x40 | ((vr >> 3) << 2) | (br >> 3);
+      a.emit8(rex as u8);
+    }
+    a.emit8(0x0F);
+    a.emit8(0x11);
+    let modrm = 0x40 | ((vr & 7) << 3) | (br & 7);
+    a.emit8(modrm as u8);
+    a.emit8(off as u8);
+    return;
+  }
+  if br == 4 || br == 12 {
+    if vr > 7 || br > 7 {
+      let rex = 0x40 | ((vr >> 3) << 2) | (br >> 3);
+      a.emit8(rex as u8);
+    }
+    a.emit8(0x0F);
+    a.emit8(0x11);
+    let m = 0x84 | ((vr & 7) << 3);
+    a.emit8(m as u8);
+    a.emit8(0x24);
+    a.emit32le(off as u32);
+    return;
+  }
+  let rex = 0x40 | ((vr >> 3) << 2) | (br >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x0F);
+  a.emit8(0x11);
+  let modrm = 0x80 | ((vr & 7) << 3) | (br & 7);
+  a.emit8(modrm as u8);
+  a.emit32le(off as u32);
+}
 // mov [base+disp], r64 — the store twin
 fn emit_amd64_store(mut a: Asm, vr: i32, br: i32, off: i32) {
   if off < 128 {
@@ -1983,21 +2082,43 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             Result.Err(e) => { return Result.Err(e); },
             Result.Ok(bs_) => {
               let h = sel_home(mut sel, ins.dst);
-              match amd64_regcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(dr) => {
-                  match amd64_regcode(bs_) {
-                    Result.Err(e) => { return Result.Err(e); },
-                    Result.Ok(br) => {
-                      // mov r64, [base+disp] — SIB when the base
-                      // IS rsp/rsp-encoded, else mod01/mod10
-                      emit_amd64_load(mut a, dr, br, off as i32);
-                      if h.scratch {
-                        sel_store_back(mut sel, mut a, ins.dst, h.reg);
-                      }
-                    },
-                  }
-                },
+              // the f64 lane rides movsd (7a's memory tail)
+              let flt = lane_at(f, ins.dst as i32) == 3;
+              let mut didf = false;
+              if flt {
+                match amd64_xmmcode(h.reg) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(dr) => {
+                    match amd64_regcode(bs_) {
+                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Ok(br) => {
+                        emit_amd64_fload(mut a, dr, br, off as i32);
+                        if h.scratch {
+                          sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                        }
+                        didf = true;
+                      },
+                    }
+                  },
+                }
+              }
+              if !didf {
+                match amd64_regcode(h.reg) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(dr) => {
+                    match amd64_regcode(bs_) {
+                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Ok(br) => {
+                        // mov r64, [base+disp] — SIB when the base
+                        // IS rsp/rsp-encoded, else mod01/mod10
+                        emit_amd64_load(mut a, dr, br, off as i32);
+                        if h.scratch {
+                          sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
               }
             },
           }
@@ -2012,12 +2133,24 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                   match amd64_regcode(bs_) {
                     Result.Err(e) => { return Result.Err(e); },
                     Result.Ok(br) => {
-                      match amd64_regcode(vs) {
-                        Result.Err(e) => { return Result.Err(e); },
+                      // the f64 lane rides movsd (7a's memory
+                      // tail; the VAL's lane governs)
+                      let mut didf = false;
+                      match amd64_xmmcode(vs) {
+                        Result.Err(_) => {},
                         Result.Ok(vr) => {
-                          // mov [base+disp], r64
-                          emit_amd64_store(mut a, vr, br, off as i32);
+                          emit_amd64_fstore(mut a, vr, br, off as i32);
+                          didf = true;
                         },
+                      }
+                      if !didf {
+                        match amd64_regcode(vs) {
+                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Ok(vr) => {
+                            // mov [base+disp], r64
+                            emit_amd64_store(mut a, vr, br, off as i32);
+                          },
+                        }
                       }
                     },
                   }
@@ -3778,22 +3911,46 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           match sel_opnd64(mut sel, mut a, base) {
             Result.Err(e) => { return Result.Err(e); },
             Result.Ok(bs_) => {
-              let h = sel_home(mut sel, ins.dst);
-              match arm64_regcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(dr) => {
-                  match arm64_regcode(bs_) {
-                    Result.Err(e) => { return Result.Err(e); },
-                    Result.Ok(br) => {
-                      // LDR Xd, [Xn, #imm12<<3]
-                      let w = (0xF9400000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (dr as i64);
-                      a.emit32le(w as u32);
-                      if h.scratch {
-                        sel_store_back64(mut sel, mut a, ins.dst, h.reg);
-                      }
-                    },
-                  }
-                },
+              let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+              // the f64 lane rides the D-width LDR (7b's memory
+              // tail)
+              let flt = lane_at(f, ins.dst as i32) == 3;
+              let mut didf = false;
+              if flt {
+                match arm64_vcode(h.reg) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(dr) => {
+                    match arm64_regcode(bs_) {
+                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Ok(br) => {
+                        let w = (0xFD400000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (dr as i64);
+                        a.emit32le(w as u32);
+                        if h.scratch {
+                          sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                        }
+                        didf = true;
+                      },
+                    }
+                  },
+                }
+              }
+              if !didf {
+                match arm64_regcode(h.reg) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(dr) => {
+                    match arm64_regcode(bs_) {
+                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Ok(br) => {
+                        // LDR Xd, [Xn, #imm12<<3]
+                        let w = (0xF9400000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (dr as i64);
+                        a.emit32le(w as u32);
+                        if h.scratch {
+                          sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
               }
             },
           }
@@ -3808,13 +3965,26 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                   match arm64_regcode(bs_) {
                     Result.Err(e) => { return Result.Err(e); },
                     Result.Ok(br) => {
-                      match arm64_regcode(vs) {
-                        Result.Err(e) => { return Result.Err(e); },
+                      // the f64 lane rides the D-width STR (the
+                      // VAL's lane governs)
+                      let mut didf = false;
+                      match arm64_vcode(vs) {
+                        Result.Err(_) => {},
                         Result.Ok(vr) => {
-                          // STR Xs, [Xn, #imm12<<3]
-                          let w = (0xF9000000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (vr as i64);
+                          let w = (0xFD000000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (vr as i64);
                           a.emit32le(w as u32);
+                          didf = true;
                         },
+                      }
+                      if !didf {
+                        match arm64_regcode(vs) {
+                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Ok(vr) => {
+                            // STR Xs, [Xn, #imm12<<3]
+                            let w = (0xF9000000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (vr as i64);
+                            a.emit32le(w as u32);
+                          },
+                        }
                       }
                     },
                   }
