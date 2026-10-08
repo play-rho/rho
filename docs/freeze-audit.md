@@ -494,3 +494,16 @@ five sections with no address of their own.
   refusal removed with the refusal. Both canaries unmoved. With
   d1 + d2 + the defect-107 fix (cell deaths observable again),
   W.0.2.3d closes complete.
+
+## 0.2.3 additive wave (W.0.2.3e — `Default` + `derive` + markers, docs-first 2026-10-08)
+
+- DOCS FIRST: type-system §25 + the §15 derive note. Default =
+  the self-less associated constructor (zero-param, Self-return,
+  sealed shape, home-module aggregate targets, never run
+  implicitly). derive Eq, Hash = the explicit default
+  (satisfaction materialized, native emission kept — no body to
+  call; never-list refuses; Ord never derives; no duplicate
+  hand-impl). Markers = member-less traits, empty impl blocks,
+  bound-visible, zero emission. The prelude grows the Default
+  trait (a DECLARATION — emits nothing, both canaries expected
+  unmoved).

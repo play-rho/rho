@@ -2707,6 +2707,30 @@ first). The additive law (plan §0) governs everything.
 - [ ] **W.0.2.3e** traits/resources II: `Default` (§5.4), the
       `derive Eq, Hash` opt-in (§5.3 — changes no default; Ord
       stays non-derived), marker traits (§5.2, compile-time only).
+      [docs-first settled 2026-10-08 session 20; type-system §25:
+      Default is the SELF-LESS associated constructor
+      (`trait Default { fn default() -> Self }`, called as
+      `T.default()`, shape sealed like the operator shapes,
+      targets = user aggregates in the home module, and NOTHING
+      runs it implicitly — no walker, no zero-init change);
+      derive Eq, Hash is the EXPLICIT DEFAULT (a `derive Eq,
+      Hash for T;` declaration materializing the §15 defaults as
+      §4 satisfactions while the operators keep the native
+      slotwise emission — a derived impl has no body to call;
+      refuses by name on any never-listed/disabling slot, derive
+      Ord never parses, and a derived trait may not also be
+      hand-implemented in the module); markers are member-less
+      traits whose empty impl blocks satisfy §8 bounds and
+      generate NOTHING (no vtable, no emission — the prelude
+      declares none until W.0.2.3h's thread family). Pins:
+      tests/lang/default_test (T.default() shapes, generic
+      owners, Self binding, the sealed-shape and non-home
+      refusals) + derive_test (a derived type satisfies [T: Eq]
+      bounds and ==/hash stay byte-identical to the underived
+      default; the never-slot refusal; the Ord never-parse; the
+      duplicate-impl refusal) + marker_test (an empty trait
+      bound-checks, an empty impl satisfies it, the emission
+      carries nothing new — canaries unmoved) + diag rows.]
 - [ ] **W.0.2.3f** `Clone` (A2 rider on the traits wave).
 - [ ] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field
       law, the 7-entry vtable (walker table widened), the exported

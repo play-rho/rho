@@ -398,7 +398,9 @@ the exception.
 
 **The never-list is locked**: `fn` types, slices `[]T`, `weak[T]`,
 and `Result[T, E]` are never comparable and never hashable, and no
-impl can unlock them.
+impl can unlock them. The `derive Eq, Hash` opt-in (§25) can
+materialize these defaults as explicit satisfactions but never
+extends them past the never-list.
 
 Bounds follow §4–§8 unchanged: `[T: Eq]`/`[T: Ord]`/`[T: Hash]` as
 ordinary §8 bounds with static dispatch.
@@ -894,3 +896,49 @@ with no operator: it adds no `==`/`hash`/`Show` behavior, and an
 A `weak[T]` field of a dropping block releases as the default
 walker always released it — the hook sees the weak alive (law
 5's sentinel governs the dying block itself, not its fields).
+
+## 25. `Default`, `derive`, and marker traits (W.0.2.3e, 0.2.x additive)
+
+Three additive surfaces, one law each:
+
+1. **`Default` — the initial-value trait.** The prelude declares
+   `trait Default { fn default() -> Self }` — a SELF-LESS member
+   (an associated constructor, not a method: no receiver value
+   exists yet). An impl provides it; the call form is the
+   associated call `T.default()` (`Vec[i32].default()`), and
+   `Self` binds the impl's target per §4. The shape is sealed to
+   the prelude's trait and its impls exactly like the operator
+   shapes and the death shape (§15, §24-7): `default` with zero
+   parameters and a `Self` return may be declared nowhere else.
+   Targets follow the operator-traits law (§15): user structs and
+   enums, in the home module. `default()` is ordinary code — it
+   may allocate, print, or panic; nothing runs it implicitly (a
+   `Default` impl seats no walker, hooks no death, and changes no
+   zero-initialization law: `make`'s zeroed form still requires a
+   zero-safe element).
+2. **`derive Eq, Hash` — the explicit default.** A declaration
+   `derive Eq, Hash for T;` (the contextual keyword `derive`,
+   legal only at declaration position) MATERIALIZES the §15
+   defaults as satisfactions: bounds and §4 lookup see real impls
+   of exactly the traits named, while the operators keep emitting
+   the slotwise default (a derived impl has no body to call —
+   `a == b` and `x.hash()` route natively, byte-for-byte the
+   underived default). `derive` REFUSES by name when any slot is
+   on the never-list (or disables through nesting): the byte law
+   cannot derive a never-comparable value — hand-write both impls
+   instead (the retire law still binds a hand-written `Eq`).
+   `derive Ord` never parses — Ord stays non-derived (§15's
+   no-auto-derive law). A derived trait may not also be
+   hand-implemented in the same module (the duplicate-impl law);
+   `derive` of a non-operator trait or of `Show`/`Drop`/`Default`
+   refuses by name (they have no compiler-generated body).
+3. **Marker traits — compile-time only.** A trait may declare no
+   members: `trait Sendable { }`. Satisfaction is the ordinary §4
+   impl block (`impl Sendable for T { }`, empty), visible to §8
+   bounds like any trait. A marker generates NOTHING: no vtable
+   entry, no walker, no emission, no method — its only use is the
+   bound. A marker impl with methods is an ordinary impl (the
+   methods are the target's, per §4's extra-methods law); a
+   non-empty trait is not a marker (its members must be provided).
+   The prelude declares no markers in 0.2.3 — the thread-affinity
+   family rides W.0.2.3h with its `Shared[T]` laws.
