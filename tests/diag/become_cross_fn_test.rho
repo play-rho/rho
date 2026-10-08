@@ -1,0 +1,15 @@
+// spec: type-system §28.1-3 (W.0.2.3i3) — a cross-function
+// 'become' refuses AT EMISSION in this cut (frame reuse across
+// fns rides the wasm tail-call proposal, a registered follow-up);
+// the checker accepts the shape so libraries can carry it — the
+// program fails only when emitted
+// expect: 'become' across functions rides
+fn helper(n: i32) -> i32 {
+  return n + 1;
+}
+fn crossy(n: i32) -> i32 {
+  become helper(n);
+}
+fn main() -> i32 {
+  return 0;
+}

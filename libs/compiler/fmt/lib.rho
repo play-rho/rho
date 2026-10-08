@@ -1224,6 +1224,14 @@ fn f_stmt_inline(mut f: F, n: Node) {
     return;
   }
   if k == NodeKind.Return as i32 {
+    if n.is_become {
+      // W.0.2.3i3: the guaranteed tail call — the operand is
+      // required by the surface
+      put(mut f, "become ");
+      f_expr(mut f, n.expr1.get(), 0);
+      put(mut f, ";");
+      return;
+    }
     match n.expr1 {
       Option.Some(e) => {
         put(mut f, "return ");
@@ -1453,6 +1461,17 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
 fn f_arm_stmt(mut f: F, n: Node) {
   let k = n.kind as i32;
   if k == NodeKind.Return as i32 {
+    if n.is_become {
+      put(mut f, "become");
+      match n.expr1 {
+        Option.Some(e) => {
+          put(mut f, " ");
+          f_expr(mut f, e, 0);
+        },
+        Option.None => {},
+      }
+      return;
+    }
     put(mut f, "return");
     match n.expr1 {
       Option.Some(e) => {

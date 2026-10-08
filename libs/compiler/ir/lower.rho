@@ -29,6 +29,7 @@ use model.IrOp;
 use model.Term;
 use model.IrFunc;
 use model.IrParam;
+use model.Inst;
 use model.IrBlock;
 use model.func_new;
 use model.lane_count;
@@ -800,6 +801,61 @@ fn low_stmt(mut lw: Lower, s: Node) {
       Option.None => {},
     }
     if lw.err != "" || lw.dead {
+      return;
+    }
+    if s.is_become {
+      // W.0.2.3i3 (§28.1): the guaranteed tail call. The operand
+      // lowered as the trailing self-Call — anything else (a
+      // cross-function callee, a fn value, a method form, a
+      // variadic spread) refuses HERE, the named cut: frame reuse
+      // across fns rides the wasm tail-call proposal.
+      let mut cargs: Option[Vec[Val]] = Option.None;
+      // the call's dst identifies it after the unwind appends the
+      // death-path replays (the drop is by register, not position)
+      let mut call_dst: i32 = -1;
+      let tb = lw.f.blocks.get(lw.cur as i32).get();
+      if tb.insts.len() > 0 {
+        let inst = tb.insts.get(tb.insts.len() - 1).get();
+        match inst.op {
+          IrOp.Call(nm, avs) => {
+            if nm == lw.f.name && avs.len() == lw.f.params.len() {
+              cargs = Option.Some(avs);
+              call_dst = inst.dst as i32;
+            }
+          },
+          _ => {},
+        }
+      }
+      match cargs {
+        Option.None => {
+          lw.err = "'become' across functions rides the wasm tail-call proposal (a registered follow-up); self-recursion only in this cut";
+          return;
+        },
+        Option.Some(_) => {},
+      }
+      // §28.1-4: the scope's death path runs FIRST — defers LIFO
+      // and releases (unwind_to), exactly as a return through the
+      // same tail; then the branch to the entry with the new
+      // param row (the block law: block 0's params mirror the fn
+      // params — the same registers)
+      if lw.nscopes > 0 {
+        unwind_to(mut lw, -1);
+      }
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let mut b2 = lw.f.blocks.get(lw.cur as i32).get();
+      let mut kept = Vec[Inst] { buf: [], n: 0 };
+      let mut ki = 0;
+      while ki < b2.insts.len() {
+        if b2.insts.get(ki).get().dst as i32 != call_dst {
+          kept.push(b2.insts.get(ki).get());
+        }
+        ki = ki + 1;
+      }
+      b2.insts = kept;
+      lw.f.set_term(lw.cur, Term.Br(0, cargs.get()));
+      lw.dead = true;
       return;
     }
     // the value holds its own +1 (the caller's); the scopes the

@@ -341,6 +341,11 @@ struct Node {
     bool no_bcheck;     // W.R5: the for desugar's own seq[i] access
                         // carries its proof (guard + snapshot +
                         // fixed-length slices)
+    bool is_become;     // W.0.2.3i3: an ND_RETURN parsed from
+                        // 'become' (§28.1) — the guaranteed tail
+                        // call; checker laws + emission differ,
+                        // every other walk treats it as the return
+                        // it desugars into
     bool no_alloc;        // W.R3: this let's scalar aggregate is
                           // frame-slotted (every later use is a
                           // field read/store; the name is declared

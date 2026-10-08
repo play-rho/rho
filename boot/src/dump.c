@@ -346,7 +346,7 @@ static void dump_node(Out *o, Node *n, int d) {
             dump_arm(o, n->u.match_.arms[i], d + 1);
         break;
     case ND_RETURN:
-        o_str(o, "return\n");
+        o_str(o, n->is_become ? "become\n" : "return\n");
         if (n->u.expr1) dump_node(o, n->u.expr1, d + 1);
         break;
     case ND_DEFER:

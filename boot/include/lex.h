@@ -43,6 +43,7 @@ typedef enum {
     T_FN, T_LET, T_MUT, T_CONST, T_STATIC, T_EXTERN, T_STRUCT, T_ENUM,
     T_TRAIT, T_IMPL, T_FOR, T_DYN, T_TEST, T_USE, T_PUB, T_AS,
     T_IF, T_ELSE, T_WHILE, T_LOOP, T_MATCH, T_RETURN, T_DEFER,
+    T_BECOME,   // W.0.2.3i3: the guaranteed tail call
     T_BREAK, T_CONTINUE, T_PANIC, T_MAKE, T_NULL, T_SELFTY, T_WEAK,
     // builtin type names (reserved words)
     T_I8, T_I16, T_I32, T_I64, T_U8, T_U16, T_U32, T_U64, T_USIZE,

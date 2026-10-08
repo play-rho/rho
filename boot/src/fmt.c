@@ -776,6 +776,12 @@ static void f_stmt_inline(F *f, Node *n) {
         f_str(f, ";");
         return;
     case ND_RETURN:
+        if (n->is_become) {
+            f_str(f, "become ");
+            f_expr(f, n->u.expr1, 0);
+            f_str(f, ";");
+            return;
+        }
         if (n->u.expr1) {
             f_str(f, "return ");
             f_expr(f, n->u.expr1, 0);

@@ -6049,6 +6049,35 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     return;
   }
   if k == NodeKind.Return {
+    if s.is_become {
+      // §28.1-1: the operand is a call
+      match s.expr1 {
+        Option.Some(x) => {
+          if x.kind != NodeKind.Call && x.kind != NodeKind.Method {
+            bail(mut ck, "a 'become' operand is a call ('become f(args);')");
+            return;
+          }
+        },
+        Option.None => {
+          bail(mut ck, "a 'become' operand is a call ('become f(args);')");
+          return;
+        },
+      }
+      // §28.1-5: tail position only — the last statement of the
+      // fn's value path
+      let mut in_tail = false;
+      let mut ti = 0;
+      while ti < ck.tail_offs.len() {
+        if ck.tail_offs.get(ti).get() == s.span.off {
+          in_tail = true;
+        }
+        ti = ti + 1;
+      }
+      if !in_tail {
+        bail(mut ck, "a 'become' is legal only in tail position (the last statement of the fn's value path — where a 'return' could stand as the fn's answer)");
+        return;
+      }
+    }
     let mut rv: Option[Node] = Option.None;
     match s.expr1 {
       Option.Some(x) => {
@@ -6411,6 +6440,82 @@ fn owner_shadow_refusal(mut ck: Ck, f: Node) {
     Option.None => {},
   }
 }
+// W.0.2.3i3 (§28.1-5): the tail-position set — the statements a
+// 'become' may occupy. The fn body's last statement is one; the
+// tail-transparent statements (if/else blocks, match arms, plain
+// blocks, unsafe windows) pass it to their own last statements.
+// A block with a tail expression descends only through an
+// if/match VALUE (a become-ending branch never yields — the
+// other arm's type IS the value); loop and defer bodies never
+// carry it; closures establish their own frame and set.
+fn tail_set_walk(n: Node, mut offs: Vec[u32]) {
+  match n.kind {
+    NodeKind.Block => {
+      match n.tail {
+        Option.Some(t) => {
+          if t.kind == NodeKind.If || t.kind == NodeKind.Match {
+            tail_set_walk(t, mut offs);
+          }
+          return;
+        },
+        Option.None => {},
+      }
+      if n.stmts.len() == 0 {
+        return;
+      }
+      let last = n.stmts.get(n.stmts.len() - 1).get();
+      offs.push(last.span.off);
+      tail_set_walk(last, mut offs);
+      return;
+    },
+    NodeKind.If => {
+      match n.then_blk {
+        Option.Some(tb) => {
+          tail_set_walk(tb, mut offs);
+        },
+        Option.None => {},
+      }
+      match n.else_blk {
+        Option.Some(eb) => {
+          tail_set_walk(eb, mut offs);
+        },
+        Option.None => {},
+      }
+      return;
+    },
+    NodeKind.Match => {
+      let mut i = 0;
+      while i < n.arms.len() {
+        match n.arms.get(i).get().body {
+          Option.Some(b) => {
+            // statement-led arms (W.R7): the bare statement IS the
+            // tail; only a return can be a become among them
+            if b.kind == NodeKind.Return {
+              offs.push(b.span.off);
+            } else {
+              tail_set_walk(b, mut offs);
+            }
+          },
+          Option.None => {},
+        }
+        i = i + 1;
+      }
+      return;
+    },
+    NodeKind.Unsafe => {
+      match n.expr1 {
+        Option.Some(u) => {
+          tail_set_walk(u, mut offs);
+        },
+        Option.None => {},
+      }
+      return;
+    },
+    _ => {
+      return;
+    },
+  }
+}
 pub fn fn_check(mut ck: Ck, f: Node) {
   let mark = ck.locals.len();
   let mut gnames = Vec[string] { buf: [], n: 0 };
@@ -6569,8 +6674,10 @@ pub fn fn_check(mut ck: Ck, f: Node) {
   }
   let mut body_t = Ty.Unit;
   let mut body_div = false;
+  ck.tail_offs = Vec[u32] { buf: [], n: 0 };
   match f.body {
     Option.Some(b) => {
+      tail_set_walk(b, mut ck.tail_offs);
       body_t = block_ty(mut ck, b, Option.Some(ret_t));
       body_div = node_diverges(b);
     },

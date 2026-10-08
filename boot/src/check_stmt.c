@@ -3383,6 +3383,27 @@ static void ck_stmt(Ck *c, Node *s) {
     }
     case ND_RETURN: {
         Ty *ret = c->cur->ret;
+        if (s->is_become) {
+            // §28.1-1: the operand is a call
+            if (!s->u.expr1 || (s->u.expr1->kind != ND_CALL
+                                && s->u.expr1->kind != ND_METHOD)) {
+                diag_err(s->span, "a 'become' operand is a call "
+                         "('become f(args);')");
+                c->ok = false;
+            }
+            // §28.1-5: tail position only — the last statement of
+            // the fn's value path
+            bool in_tail = false;
+            for (usize i = 0; i < ALEN(c->cur->tail_stmts); i++)
+                if (c->cur->tail_stmts[i] == s) { in_tail = true; break; }
+            if (!in_tail) {
+                diag_err(s->span, "a 'become' is legal only in tail "
+                         "position (the last statement of the fn's "
+                         "value path — where a 'return' could stand "
+                         "as the fn's answer)");
+                c->ok = false;
+            }
+        }
         if (s->u.expr1) {
             Ty *t = ck_expr(c, s->u.expr1, ret);
             if (!ty_eq(t, ret) && !ty_is_err(t))
@@ -3681,6 +3702,55 @@ bool loop_has_break(Node *loop) {
 
 static void collect_labels_walk(Node *n, Sym **labels);
 
+// W.0.2.3i3 (§28.1-5): the tail-position set — the statements a
+// 'become' may occupy. The fn body's last statement is one; the
+// tail-transparent statements (if/else blocks, match arms, plain
+// blocks, unsafe windows) pass it to their own last statements.
+// A block with a tail expression marks nothing (its value
+// speaks); loop and defer bodies never carry it (a become there
+// is mid-flight, not the fn's tail); closures establish their
+// own frame and their own set at their own ck_fn_body.
+static void tail_set_walk(Node *n, Node ***out) {
+    if (!n) return;
+    switch (n->kind) {
+    case ND_BLOCK: {
+        if (n->u.block.tail) {
+            // the block's value: an if/match EXPRESSION's branch
+            // blocks still carry the fn's tail (a become-ending
+            // branch never yields — the other arm's type IS the
+            // value; anything else speaks for itself)
+            Node *t = n->u.block.tail;
+            if (t->kind == ND_IF || t->kind == ND_MATCH)
+                tail_set_walk(t, out);
+            return;
+        }
+        if (!ALEN(n->u.block.stmts)) return;
+        Node *last = n->u.block.stmts[ALEN(n->u.block.stmts) - 1];
+        APUSH(*out, last);
+        tail_set_walk(last, out);
+        return;
+    }
+    case ND_IF:
+        tail_set_walk(n->u.if_.then_blk, out);
+        tail_set_walk(n->u.if_.else_blk, out);
+        return;
+    case ND_MATCH:
+        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+            Node *b = n->u.match_.arms[i]->u.arm.body;
+            // statement-led arms (W.R7): the bare statement IS the
+            // tail; only a return can be a become among them
+            if (b && b->kind == ND_RETURN) APUSH(*out, b);
+            else tail_set_walk(b, out);
+        }
+        return;
+    case ND_UNSAFE:
+        tail_set_walk(n->u.expr1, out);
+        return;
+    default:
+        return;
+    }
+}
+
 void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
                 bool inherit_locals) {
     CkFn cf;
@@ -3699,6 +3769,8 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
         c->cur->labels = NULL;
         collect_labels_walk(fn->u.fn.body, &c->cur->labels);
     }
+    c->cur->tail_stmts = NULL;
+    tail_set_walk(fn->u.fn.body, &c->cur->tail_stmts);
 
     for (usize i = 0; i < ALEN(params); i++) {
         Ty *t = param_tys ? param_tys[i] : params[i].ty;

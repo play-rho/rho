@@ -529,7 +529,12 @@ fn dump_node(n: Node, d: i32) -> string {
     return out;
   }
   if k == NodeKind.Return {
-    out = out + "return\n";
+    // W.0.2.3i3: the dump names the become form (boot's twin)
+    if n.is_become {
+      out = out + "become\n";
+    } else {
+      out = out + "return\n";
+    }
     match n.expr1 {
       Option.Some(e) => {
         out = out + dump_node(e, d + 1);

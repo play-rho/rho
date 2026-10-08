@@ -48,6 +48,9 @@ ok   file:tests/diag/atomic_managed_test.rho
 ok   file:tests/diag/bare_ctor_arity_test.rho
 ok   file:tests/diag/bare_ctor_infer_test.rho
 ok   file:tests/diag/bare_variant_payload_test.rho
+ok   file:tests/diag/become_cross_fn_test.rho
+ok   file:tests/diag/become_not_call_test.rho
+ok   file:tests/diag/become_not_tail_test.rho
 ok   file:tests/diag/block_comment_unterminated_test.rho
 ok   file:tests/diag/bounds_arity_test.rho
 ok   file:tests/diag/clone_bad_shape_test.rho
@@ -153,6 +156,7 @@ ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/array_test.rho
 ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/bare_variants_test.rho
+ok   file:tests/lang/become_test.rho
 ok   file:tests/lang/binder_shadow_pop_test.rho
 ok   file:tests/lang/block_comments_test.rho
 ok   file:tests/lang/clone_test.rho
@@ -282,4 +286,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-284/284 passed
+288/288 passed

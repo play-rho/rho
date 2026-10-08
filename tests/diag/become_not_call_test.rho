@@ -1,0 +1,9 @@
+// spec: type-system §28.1-1 (W.0.2.3i3) — the operand is a call
+// whose result type matches the fn's return type exactly
+// expect: a 'become' operand is a call
+fn f(n: i32) -> i32 {
+  become n + 1;
+}
+fn main() -> i32 {
+  return 0;
+}

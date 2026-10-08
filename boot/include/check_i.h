@@ -91,6 +91,8 @@ typedef struct CkFn {
                            // (nested closures chain their captures up)
     Ty **tvars;         // the fn's own generic parameters as TY_VARs
     Sym *tvar_names;
+    Node **tail_stmts;  // W.0.2.3i3 (§28.1-5): the tail-position
+                        // statements — where a 'become' may stand
     bool in_defer;
 } CkFn;
 

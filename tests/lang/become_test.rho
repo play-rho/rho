@@ -1,0 +1,53 @@
+// spec: type-system §28.1 (W.0.2.3i3) — the guaranteed tail call:
+// self-recursion reuses the frame (constant stack; the suite pins
+// 10^5 — a depth every runner completes, far past the stack-
+// overflow line; the M5 10^6 metric verified under boot and
+// wasmtime this wave), the scope's death path runs first (defers
+// fire LIFO before each jump), tail position only (the if/else
+// branches and match arms of the fn's value path), the operand is
+// a call whose type matches the return exactly. Cross-fn become
+// refuses at emission (the wasm tail-call proposal follow-up) —
+// its diag row; the range of refusals ride the diag suite.
+// exit: 0
+// out: 200010000
+// out: deep
+// out: d3
+// out: d2
+// out: d1
+// out: d0
+// out: 0
+// out: 8
+fn count(n: i32, acc: i32) -> i32 {
+  if n == 0 {
+    return acc;
+  }
+  become count(n - 1, acc + n);
+}
+fn probe[T](n: i32, v: T) -> T {
+  if n == 0 {
+    return v;
+  } else {
+    become probe(n - 1, v);
+  }
+}
+fn unwound(n: i32) -> i32 {
+  defer printf("d{}\n", n);
+  if n == 0 {
+    return 0;
+  }
+  become unwound(n - 1);
+}
+fn pick(c: bool, n: i32) -> i32 {
+  match c {
+    true => become pick(false, n - 1),
+    false => return n,
+  }
+}
+fn main() -> i32 {
+  printf("{}\n", count(20000, 0));
+  let s: string = probe(1000, "deep");
+  printf("{}\n", s);
+  printf("{}\n", unwound(3));
+  printf("{}\n", pick(true, 9));
+  return 0;
+}

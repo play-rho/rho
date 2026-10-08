@@ -106,6 +106,10 @@ pub struct Ck {
   g: Graph,
   prelude: Module,
   pre: ModSyms,
+  // W.0.2.3i3 (§28.1-5): the span offsets of the tail-position
+  // statements — where a 'become' may stand (identity by source
+  // position; the tree has no node identity)
+  tail_offs: Vec[u32],
   // per-module symbol tables, keyed by module path
   syms: Map[ModSyms, string],
   // the checking state (H1.7): the module under check, the scope
@@ -346,7 +350,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, let_pat: false };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, let_pat: false };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;

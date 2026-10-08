@@ -1,0 +1,13 @@
+// spec: type-system §28.1-5 (W.0.2.3i3) — a 'become' anywhere but
+// tail position is a compile error naming the position: mid
+// block, inside a loop body, an arm that falls through
+// expect: a 'become' is legal only in tail position
+fn f(n: i32) -> i32 {
+  loop {
+    become f(n - 1);
+  }
+  return 0;
+}
+fn main() -> i32 {
+  return 0;
+}

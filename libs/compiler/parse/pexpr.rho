@@ -211,9 +211,13 @@ pub struct Node {
   // patterns: positional subpatterns / field subpatterns
   pats: Vec[Node],
   fpats: Vec[Node],
+  // W.0.2.3i3: a Return parsed from 'become' (§28.1) — the
+  // guaranteed tail call; checker laws + lowering differ, every
+  // other walk treats it as the return it desugars into
+  is_become: bool,
 }
 pub fn node(kind: NodeKind, sp: Span) -> Node {
-  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec[GParam] { buf: [], n: 0 }, params: Vec[Param] { buf: [], n: 0 }, ret: Option.None, body: Option.None, fields: Vec[Field] { buf: [], n: 0 }, variants: Vec[VariantDef] { buf: [], n: 0 }, members: Vec[Node] { buf: [], n: 0 }, trait_segs: Vec[string] { buf: [], n: 0 }, target: "", targs: Vec[string] { buf: [], n: 0 }, methods: Vec[Node] { buf: [], n: 0 }, derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec[string] { buf: [], n: 0 }, use_as: "", use_star: false, test_name: "", stmts: Vec[Node] { buf: [], n: 0 }, tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec[Node] { buf: [], n: 0 }, guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec[string] { buf: [], n: 0 }, texprs: Vec[Ty] { buf: [], n: 0 }, fnames: Vec[string] { buf: [], n: 0 }, fvals: Vec[Node] { buf: [], n: 0 }, callee: Option.None, args: Vec[Node] { buf: [], n: 0 }, arg_mut: Vec[bool] { buf: [], n: 0 }, arg_names: Vec[string] { buf: [], n: 0 }, idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec[Node] { buf: [], n: 0 }, fpats: Vec[Node] { buf: [], n: 0 } };
+  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec[GParam] { buf: [], n: 0 }, params: Vec[Param] { buf: [], n: 0 }, ret: Option.None, body: Option.None, fields: Vec[Field] { buf: [], n: 0 }, variants: Vec[VariantDef] { buf: [], n: 0 }, members: Vec[Node] { buf: [], n: 0 }, trait_segs: Vec[string] { buf: [], n: 0 }, target: "", targs: Vec[string] { buf: [], n: 0 }, methods: Vec[Node] { buf: [], n: 0 }, derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec[string] { buf: [], n: 0 }, use_as: "", use_star: false, test_name: "", stmts: Vec[Node] { buf: [], n: 0 }, tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec[Node] { buf: [], n: 0 }, guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec[string] { buf: [], n: 0 }, texprs: Vec[Ty] { buf: [], n: 0 }, fnames: Vec[string] { buf: [], n: 0 }, fvals: Vec[Node] { buf: [], n: 0 }, callee: Option.None, args: Vec[Node] { buf: [], n: 0 }, arg_mut: Vec[bool] { buf: [], n: 0 }, arg_names: Vec[string] { buf: [], n: 0 }, idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec[Node] { buf: [], n: 0 }, fpats: Vec[Node] { buf: [], n: 0 }, is_become: false };
 }
 pub struct ParsedFile {
   decls: Vec[Node],
@@ -1819,6 +1823,8 @@ pub fn parse_block(mut p: P) -> Result[Node, string] {
 fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
   let mut n = node(if p_kind(p) as i32 == TokKind.Return as i32 {
     NodeKind.Return
+  } else if p_kind(p) as i32 == TokKind.Become as i32 {
+    NodeKind.Return
   } else if p_kind(p) as i32 == TokKind.Defer as i32 {
     NodeKind.Defer
   } else if p_kind(p) as i32 == TokKind.Break as i32 {
@@ -1826,10 +1832,21 @@ fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
   } else {
     NodeKind.ContinueK
   }, p_span(p));
+  if p_kind(p) as i32 == TokKind.Become as i32 {
+    n.is_become = true;
+  }
   let kind = n.kind;
   p.pos = p.pos + 1;
   if kind == NodeKind.Return {
-    if !p_at(p, TokKind.Comma) && !p_at(p, TokKind.RBrace) {
+    if n.is_become {
+      let e2 = match parse_expr(mut p) {
+        Result.Ok(x) => x,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      n.expr1 = Option.Some(e2);
+    } else if !p_at(p, TokKind.Comma) && !p_at(p, TokKind.RBrace) {
       let e = match parse_expr(mut p) {
         Result.Ok(x) => x,
         Result.Err(e) => {
@@ -2100,7 +2117,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
             return Result.Err(e);
           },
         });
-      } else if p_kind(p) as i32 == TokKind.Return as i32 || p_kind(p) as i32 == TokKind.Defer as i32 || p_kind(p) as i32 == TokKind.Break as i32 || p_kind(p) as i32 == TokKind.Continue as i32 {
+      } else if p_kind(p) as i32 == TokKind.Return as i32 || p_kind(p) as i32 == TokKind.Become as i32 || p_kind(p) as i32 == TokKind.Defer as i32 || p_kind(p) as i32 == TokKind.Break as i32 || p_kind(p) as i32 == TokKind.Continue as i32 {
         arm.body = Option.Some(match parse_arm_stmt(mut p) {
           Result.Ok(st) => st,
           Result.Err(e) => {
@@ -2126,6 +2143,27 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     }
     match p_expect(mut p, TokKind.RBrace, "'}' in match") {
       Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    p_stamp_end(p, mut n);
+    return Result.Ok(n);
+  }
+  if k as i32 == TokKind.Become as i32 {
+    // W.0.2.3i3: the guaranteed tail call (§28.1) — a return
+    // carrying the become flag; the operand is required
+    let mut n = node(NodeKind.Return, p_span(p));
+    n.is_become = true;
+    p.pos = p.pos + 1;
+    n.expr1 = Option.Some(match parse_expr(mut p) {
+      Result.Ok(e) => e,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    });
+    match p_expect(mut p, TokKind.Semi, "';' after become") {
+      Result.Ok(t) => t,
       Result.Err(e) => {
         return Result.Err(e);
       },

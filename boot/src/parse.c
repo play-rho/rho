@@ -710,6 +710,11 @@ static Node *parse_arm_stmt(P *p) {
         p->pos++;
         if (!p_at(p, T_COMMA) && !p_at(p, T_RBRACE))
             n->u.expr1 = parse_expr(p);
+    } else if (p_kind(p) == T_BECOME) {
+        n = p_new(p, ND_RETURN);
+        n->is_become = true;
+        p->pos++;
+        n->u.expr1 = parse_expr(p);
     } else if (p_kind(p) == T_DEFER) {
         n = p_new(p, ND_DEFER);
         p->pos++;
@@ -796,7 +801,8 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
             p_expect(p, T_FATARROW, "'=>' in match arm");
             if (p_at(p, T_LBRACE)) arm->u.arm.body = parse_block(p);
             else if (p_at(p, T_RETURN) || p_at(p, T_DEFER)
-                     || p_at(p, T_BREAK) || p_at(p, T_CONTINUE))
+                     || p_at(p, T_BREAK) || p_at(p, T_CONTINUE)
+                     || p_at(p, T_BECOME))
                 arm->u.arm.body = parse_arm_stmt(p);
             else arm->u.arm.body = parse_expr(p);
             p_stamp_end(p, arm);
@@ -813,6 +819,17 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
         p->pos++;
         if (!p_at(p, T_SEMI)) n->u.expr1 = parse_expr(p);
         p_expect(p, T_SEMI, "';' after return");
+        p_stamp_end(p, n);
+        return n;
+    }
+    case T_BECOME: {
+        // W.0.2.3i3: the guaranteed tail call (§28.1) — a return
+        // carrying the become flag; the operand is required
+        Node *n = p_new(p, ND_RETURN);
+        n->is_become = true;
+        p->pos++;
+        n->u.expr1 = parse_expr(p);
+        p_expect(p, T_SEMI, "';' after become");
         p_stamp_end(p, n);
         return n;
     }

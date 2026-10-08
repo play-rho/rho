@@ -370,10 +370,27 @@ void emit_stmt(Em *em, Node *n) {
         // params, branch to the fn's loop head — the call consumes
         // no stack (spec: the loop idiom is O(1) frames). Only when
         // no `defer` is live: frame reuse would reorder it.
-        if (n->u.expr1 && n->u.expr1->kind == ND_CALL
-            && sem_of(n->u.expr1) && sem_of(n->u.expr1)->fn
-            && sem_of(n->u.expr1)->fn == em->cur_fn
-            && !frame_has_pending_defer(em)) {
+        // W.0.2.3i3: a 'become' takes the same path WITHOUT the
+        // defer guard — §28.1-4 makes the death path (defers
+        // first) run before the jump the law's own order — and
+        // refuses cross-function callees at emission (the wasm
+        // tail-call proposal is a registered follow-up; the
+        // checker accepted the shape so libraries can carry it).
+        bool become_self = n->is_become
+                           && n->u.expr1 && n->u.expr1->kind == ND_CALL
+                           && sem_of(n->u.expr1)->fn == em->cur_fn;
+        if (n->is_become && !become_self) {
+            diag_err(n->span, "emit: 'become' across functions rides "
+                     "the wasm tail-call proposal (a registered "
+                     "follow-up); self-recursion only in this cut");
+            em->bad = true;
+            return;
+        }
+        if ((become_self
+             || (n->u.expr1 && n->u.expr1->kind == ND_CALL
+                 && sem_of(n->u.expr1) && sem_of(n->u.expr1)->fn
+                 && sem_of(n->u.expr1)->fn == em->cur_fn
+                 && !frame_has_pending_defer(em))) && n->u.expr1) {
             Node *call = n->u.expr1;
             usize na = ALEN(call->u.call.args);
             u32 *ab = NULL;

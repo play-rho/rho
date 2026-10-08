@@ -37,6 +37,7 @@ pub enum TokKind {
   Match,
   Return,
   Defer,
+  Become,
   Break,
   Continue,
   Panic,
@@ -230,6 +231,9 @@ pub fn tok_name(k: TokKind) -> string {
     },
     TokKind.Defer => {
       return "defer";
+    },
+    TokKind.Become => {
+      return "become";
     },
     TokKind.Break => {
       return "break";
@@ -511,6 +515,9 @@ pub fn is_kw(word: string) -> Option[TokKind] {
   }
   if word == "defer" {
     return Option.Some(TokKind.Defer);
+  }
+  if word == "become" {
+    return Option.Some(TokKind.Become);
   }
   if word == "break" {
     return Option.Some(TokKind.Break);
