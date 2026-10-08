@@ -167,4 +167,37 @@ fn main() {
       dump(EM_AARCH64, entry_stub_arm64(code4));
     },
   }
+  // slice 5c: Br block args through the parallel-move resolvers —
+  // the 2-cycle swap (v0=1, v1=2 crossing into p2,p3; the sub
+  // p3-p2 = 1-2 = -1 -> exit 255), amd64 breaking through r11,
+  // arm64 through x16
+  let mut i3 = Vec[Inst] { buf: [], n: 0 };
+  i3.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  i3.push(Inst { dst: 1, op: IrOp.Const(Val.I64(2)) });
+  let mut asw = Vec[Val] { buf: [], n: 0 };
+  asw.push(Val.Reg(1));
+  asw.push(Val.Reg(0));
+  let mut psw = Vec[IrParam] { buf: [], n: 0 };
+  psw.push(IrParam { reg: 2, ty: IrTy.I64 });
+  psw.push(IrParam { reg: 3, ty: IrTy.I64 });
+  let mut isw = Vec[Inst] { buf: [], n: 0 };
+  isw.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Sub, Val.Reg(3), Val.Reg(2)) });
+  let mut bsw = Vec[IrBlock] { buf: [], n: 0 };
+  bsw.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i3, term: Term.Br(1, asw) });
+  bsw.push(IrBlock { id: 1, params: psw, insts: isw, term: Term.Ret(Val.Reg(4)) });
+  let fc = IrFunc { name: "swap", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bsw, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(fc) {
+    Result.Err(e) => { printf("ERR isel3 {}\n", e); },
+    Result.Ok(code5) => {
+      printf("=amd64iselswap\n");
+      dump(EM_X86_64, entry_stub_amd64(code5));
+    },
+  }
+  match isel_arm64(fc) {
+    Result.Err(e) => { printf("ERR isel-arm-swap {}\n", e); },
+    Result.Ok(code6) => {
+      printf("=arm64iselswap\n");
+      dump(EM_AARCH64, entry_stub_arm64(code6));
+    },
+  }
 }

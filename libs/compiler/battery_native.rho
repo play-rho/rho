@@ -714,3 +714,48 @@ test "isel: a Br's block args resolve through the parallel-move sweep" {
     },
   }
 }
+test "isel_arm64: a Br's block args resolve through the x16-broken sweep (5c)" {
+  // the same swap shape as the amd64 row: v0@x0, v1@x1 cross
+  // into p2@x0, p3@x1 — a 2-cycle. The resolver parks pair0's
+  // source (x1) in x16 (ORR X16,XZR,X1 = 0xAA0103F0), delivers
+  // x1<-x0 (0xAA0003E1), then x0<-x16 (0xAA1003E0); B .b1
+  // follows, then SUB X2,X1,X0 and the ret tail
+  let mut i0 = Vec[Inst] { buf: [], n: 0 };
+  i0.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  i0.push(Inst { dst: 1, op: IrOp.Const(Val.I64(2)) });
+  let mut ab = Vec[Val] { buf: [], n: 0 };
+  ab.push(Val.Reg(1));
+  ab.push(Val.Reg(0));
+  let mut p1 = Vec[IrParam] { buf: [], n: 0 };
+  p1.push(IrParam { reg: 2, ty: IrTy.I64 });
+  p1.push(IrParam { reg: 3, ty: IrTy.I64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Sub, Val.Reg(3), Val.Reg(2)) });
+  let mut blocks = Vec[IrBlock] { buf: [], n: 0 };
+  blocks.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i0, term: Term.Br(1, ab) });
+  blocks.push(IrBlock { id: 1, params: p1, insts: i1, term: Term.Ret(Val.Reg(4)) });
+  let f = IrFunc { name: "swap64", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("swap64: " + e); },
+    Result.Ok(b) => {
+      // MOVZ X0,#1; MOVZ X1,#2; the three resolver words; B +1;
+      // SUB X2,X1,X0; ORR X0,XZR,X2; RET — nine words
+      assert(len(b) as i32 == 36);
+      assert(b[0] == 0x20 && b[1] == 0x00 && b[2] == 0x80 && b[3] == 0xD2);
+      assert(b[4] == 0x41 && b[5] == 0x00 && b[6] == 0x80 && b[7] == 0xD2);
+      // park: ORR X16,XZR,X1
+      assert(b[8] == 0xF0 && b[9] == 0x03 && b[10] == 0x01 && b[11] == 0xAA);
+      // x1 <- x0
+      assert(b[12] == 0xE1 && b[13] == 0x03 && b[14] == 0x00 && b[15] == 0xAA);
+      // x0 <- x16
+      assert(b[16] == 0xE0 && b[17] == 0x03 && b[18] == 0x10 && b[19] == 0xAA);
+      // B .b1 (+1 word)
+      assert(b[20] == 0x01 && b[21] == 0x00 && b[22] == 0x00 && b[23] == 0x14);
+      // SUB X2,X1,X0 (Rn=x1<<5 | Rd=2)
+      assert(b[24] == 0x22 && b[25] == 0x00 && b[26] == 0x00 && b[27] == 0xCB);
+      // ORR X0,XZR,X2 (the ret move); RET
+      assert(b[28] == 0xE0 && b[29] == 0x03 && b[30] == 0x02 && b[31] == 0xAA);
+      assert(b[32] == 0xC0 && b[33] == 0x03 && b[34] == 0x5F && b[35] == 0xD6);
+    },
+  }
+}

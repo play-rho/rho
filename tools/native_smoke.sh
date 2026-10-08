@@ -34,8 +34,11 @@ for isa in amd64 arm64; do
 done
 # the ISel images (slice 3): real IR through isel_amd64 + the
 # ELF writer — a straight-line 2*3+2+35 (exit 43) and the fused
-# branch 7>9?9:7 (exit 7)
-for sec in amd64isel amd64iselbr arm64isel arm64iselbr; do
+# branch 7>9?9:7 (exit 7); slice 5c adds the two swap images
+# (Br block args through the parallel-move cycle breakers, exit
+# 255 = (1-2) truncated)
+for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
+           amd64iselswap arm64iselswap; do
   awk -v sec="=$sec" '
     $0 == sec { in_sec = 1; next }
     /^=/ { in_sec = 0; next }
@@ -71,13 +74,17 @@ for isa in amd64 arm64; do
   say "leg 2 ok: $isa exit(42) under $platform"
 done
 # the ISel demos
-for sec in amd64isel amd64iselbr arm64isel arm64iselbr; do
+for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
+           amd64iselswap arm64iselswap; do
   want=43
   [ "$sec" = "amd64iselbr" ] && want=7
   [ "$sec" = "arm64iselbr" ] && want=7
+  [ "$sec" = "amd64iselswap" ] && want=255
+  [ "$sec" = "arm64iselswap" ] && want=255
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
+  [ "$sec" = "arm64iselswap" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \

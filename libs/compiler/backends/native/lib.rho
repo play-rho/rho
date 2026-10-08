@@ -1556,6 +1556,90 @@ pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
   }
   return Result.Ok(0);
 }
+// the arm64 twin of the resolver (slice 5c): MOV Xd, Xs is
+// ORR Xd, XZR, Xs (one word), and the cycle breaker parks in x16
+// — excluded from allocation beside x17/x18 by the reduced file
+fn pm_mov_arm64(mut a: Asm, dst: string, src: string) -> Result[bool, string] {
+  if dst == src {
+    return Result.Ok(false);
+  }
+  match arm64_regcode(dst) {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(dr) => {
+      match arm64_regcode(src) {
+        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(sr) => {
+          let w = (0xAA0003E0 as i64) | ((sr << 16) as i64) | (dr as i64);
+          a.emit32le(w as u32);
+          return Result.Ok(true);
+        },
+      }
+    },
+  }
+  return Result.Ok(false);
+}
+pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
+  let mut left = pairs.len();
+  let mut round = 0;
+  while round < 2 && left > 0 {
+    if round == 1 {
+      // a cycle remains: park the first pending pair's value in
+      // x16, re-point its source, sweep the now-chain
+      let mut park = -1;
+      {
+        let mut i = 0;
+        while i < pairs.len() {
+          if !pairs.get(i).get().done {
+            park = i;
+            i = pairs.len();
+          }
+          i = i + 1;
+        }
+      };
+      if park < 0 {
+        return Result.Ok(0);
+      }
+      match pm_mov_arm64(mut a, "x16", pairs.get(park).get().src) {
+        Result.Err(e) => { return Result.Err(e); },
+        Result.Ok(_) => {},
+      }
+      pairs.get(park).get().src = "x16";
+    }
+    let mut progress = true;
+    while progress && left > 0 {
+      progress = false;
+      let mut i = 0;
+      while i < pairs.len() {
+        let pr = pairs.get(i).get();
+        if pr.done {
+          i = i + 1;
+          continue;
+        }
+        let mut needed = false;
+        let mut j = 0;
+        while j < pairs.len() {
+          let q = pairs.get(j).get();
+          if !q.done && q.src == pr.dst && q.src != q.dst {
+            needed = true;
+          }
+          j = j + 1;
+        }
+        if !needed {
+          match pm_mov_arm64(mut a, pr.dst, pr.src) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(_) => {},
+          }
+          pairs.get(i).get().done = true;
+          left = left - 1;
+          progress = true;
+        }
+        i = i + 1;
+      }
+    }
+    round = round + 1;
+  }
+  return Result.Ok(0);
+}
 
 // ---- N1.0 slice 4: arm64 instruction selection ---------------------------------------
 //
@@ -2255,7 +2339,25 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
         // RET (returns through x30, untouched — leaf fns)
         a.emit32le(0xD65F03C0 as u32);
       },
-      Term.Br(bt, _) => {
+      Term.Br(bt, args) => {
+        // the parallel move into the successor's params (the
+        // amd64 twin; cycles break through x16)
+        let tgt = f.blocks.get(bt as i32).get();
+        let mut pairs = Vec[PmPair] { buf: [], n: 0 };
+        let mut qi = 0;
+        while qi < args.len() {
+          match args.get(qi).get() {
+            Val.Reg(r) => {
+              pairs.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r as i32).get(), done: false });
+            },
+            _ => {},
+          }
+          qi = qi + 1;
+        }
+        match pm_arm64(mut a, pairs) {
+          Result.Err(e) => { return Result.Err(e); },
+          Result.Ok(_) => {},
+        }
         // B .bt (rel26; patched in finish)
         a.note_branch("b" + format("{}", bt as i64), (0x14000000 as u32), 26);
       },
