@@ -27,6 +27,9 @@ pub enum Ty {
   Slice([]Ty),
   Weak([]Ty),
   Ptr([]Ty),
+  // W.0.2.3h (§27): the shared/atomic cells
+  Shared([]Ty),
+  Atomic([]Ty),
   Fn([]Ty, []Ty),
   App(string, []Ty),
   Var(string),
@@ -103,6 +106,18 @@ pub fn render(t: Ty) -> string {
         return "ptr[]";
       }
       return "ptr[" + render(e[0]) + "]";
+    },
+    Ty.Shared(e2) => {
+      if len(e2) == 0 {
+        return "Shared[]";
+      }
+      return "Shared[" + render(e2[0]) + "]";
+    },
+    Ty.Atomic(e3) => {
+      if len(e3) == 0 {
+        return "Atomic[]";
+      }
+      return "Atomic[" + render(e3[0]) + "]";
     },
     Ty.Fn(ps, ret) => {
       let mut out = "fn(";
@@ -231,6 +246,32 @@ pub fn same(a: Ty, b: Ty) -> bool {
             return true;
           }
           return same(x[0], y[0]);
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Ty.Shared(x2) => {
+      match b {
+        Ty.Shared(y2) => {
+          if len(x2) == 0 || len(y2) == 0 {
+            return true;
+          }
+          return same(x2[0], y2[0]);
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Ty.Atomic(x3) => {
+      match b {
+        Ty.Atomic(y3) => {
+          if len(x3) == 0 || len(y3) == 0 {
+            return true;
+          }
+          return same(x3[0], y3[0]);
         },
         _ => {
           return false;

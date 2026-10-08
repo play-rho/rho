@@ -29,6 +29,12 @@ bool ck_zero_safe(Ck *c, Ty *t) {
         // is (N zeroed positions)
         return ck_zero_safe(c, t->u.array.elem);
     }
+    if (t->kind == TY_ATOMIC) {
+        // W.0.2.3h §27-4: the atomic slot is zero-safe exactly
+        // when its scalar is; Shared never (a reference)
+        return ck_zero_safe(c, t->u.elem);
+    }
+    if (t->kind == TY_SHARED) return false;
     switch (t->kind) {
     case TY_BOOL: case TY_F32: case TY_F64:
     case TY_I8: case TY_I16: case TY_I32: case TY_I64:
@@ -3735,7 +3741,9 @@ void ck_note_capture(Ck *c, Local *loc, Span sp) {
     bool managed = loc->ty && (loc->ty->kind == TY_STRING
                                || loc->ty->kind == TY_SLICE
                                || loc->ty->kind == TY_WEAK
-                               || loc->ty->kind == TY_FN);
+                               || loc->ty->kind == TY_FN
+                               || loc->ty->kind == TY_SHARED
+                               || loc->ty->kind == TY_ATOMIC);
     if (!managed && loc->ty && loc->ty->kind == TY_APP) {
         // struct references are managed; enums are values
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, loc->ty->u.app.name);

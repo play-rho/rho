@@ -161,6 +161,17 @@ pub fn ty_zero_safe(t: Ty) -> bool {
     Ty.Weak(els) => {
       return false;
     },
+    Ty.Shared(_) => {
+      // W.0.2.3h §27-4: a reference, never zero-safe
+      return false;
+    },
+    Ty.Atomic(els2) => {
+      // the slot is zero-safe exactly when its scalar is
+      if len(els2) > 0 {
+        return ty_zero_safe(els2[0]);
+      }
+      return false;
+    },
     Ty.Fn(ps, rs) => {
       return false;
     },
@@ -338,6 +349,18 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       }
       return t;
     },
+    Ty.Shared(els3) => {
+      if len(els3) > 0 {
+        return Ty.Shared(make([]Ty, 1, ty_gsub(els3[0], names, tys)));
+      }
+      return t;
+    },
+    Ty.Atomic(els4) => {
+      if len(els4) > 0 {
+        return Ty.Atomic(make([]Ty, 1, ty_gsub(els4[0], names, tys)));
+      }
+      return t;
+    },
     Ty.Fn(ps, rs) => {
       let mut pos = make([]Ty, len(ps), Ty.Err);
       let mut i: usize = 0;
@@ -375,6 +398,18 @@ pub fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {
     Ty.Weak(els) => {
       if len(els) > 0 {
         return Ty.Weak(make([]Ty, 1, ty_self_subst(els[0], self_ty)));
+      }
+      return t;
+    },
+    Ty.Shared(els5) => {
+      if len(els5) > 0 {
+        return Ty.Shared(make([]Ty, 1, ty_self_subst(els5[0], self_ty)));
+      }
+      return t;
+    },
+    Ty.Atomic(els6) => {
+      if len(els6) > 0 {
+        return Ty.Atomic(make([]Ty, 1, ty_self_subst(els6[0], self_ty)));
       }
       return t;
     },
@@ -496,6 +531,18 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
     Ty.Weak(els) => {
       if len(els) > 0 {
         return Ty.Weak(make([]Ty, 1, ty_gparamize(els[0], gnames)));
+      }
+      return t;
+    },
+    Ty.Shared(els7) => {
+      if len(els7) > 0 {
+        return Ty.Shared(make([]Ty, 1, ty_gparamize(els7[0], gnames)));
+      }
+      return t;
+    },
+    Ty.Atomic(els8) => {
+      if len(els8) > 0 {
+        return Ty.Atomic(make([]Ty, 1, ty_gparamize(els8[0], gnames)));
       }
       return t;
     },

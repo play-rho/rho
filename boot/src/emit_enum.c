@@ -241,6 +241,18 @@ static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
         else {
             for (u32 k = 0; k < E->nslots; k++) APUSH(ls, E->lanes[k]);
         }
+    } else if (t && (t->kind == TY_SHARED || t->kind == TY_ATOMIC)) {
+        // W.0.2.3h §27-6/7: the wasm32-wasi profile carries no
+        // atomics — a module using them would fail validation.
+        // The refusal is the named diagnostic here, never a raw
+        // validation failure; the surface rides the wasi-threads
+        // profile (or a --set have_threads dead branch prunes it)
+        diag_err(SPAN_NONE, "the wasm32-wasi profile carries no "
+                 "atomics: '%s' needs the wasi-threads profile "
+                 "(type-system §27)", ty_fmt(t));
+        em->bad = true;
+        ValType a = VT_I32;
+        APUSH(ls, a);
     } else {
         ValType a = lane_of(t);
         APUSH(ls, a);

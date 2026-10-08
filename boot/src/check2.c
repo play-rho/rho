@@ -29,6 +29,14 @@ Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs) {
         Ty *e = ck_subst_ty(c, t->u.elem, subs);
         return e == t->u.elem ? t : ty_weak(e);
     }
+    case TY_SHARED: {
+        Ty *e = ck_subst_ty(c, t->u.elem, subs);
+        return e == t->u.elem ? t : ty_shared(e);
+    }
+    case TY_ATOMIC: {
+        Ty *e = ck_subst_ty(c, t->u.elem, subs);
+        return e == t->u.elem ? t : ty_atomic(e);
+    }
     case TY_FN: {
         bool changed = false;
         Ty **ps = NULL;
@@ -1194,7 +1202,9 @@ bool ck_unify(Ty *param, Ty *arg, Subst **subs) {
     }
     if (param->kind == TY_SLICE && arg->kind == TY_SLICE)
         return ck_unify(param->u.elem, arg->u.elem, subs);
-    if (param->kind == TY_WEAK && arg->kind == TY_WEAK)
+    if ((param->kind == TY_WEAK && arg->kind == TY_WEAK)
+        || (param->kind == TY_SHARED && arg->kind == TY_SHARED)
+        || (param->kind == TY_ATOMIC && arg->kind == TY_ATOMIC))
         return ck_unify(param->u.elem, arg->u.elem, subs);
     if (param->kind == TY_FN && arg->kind == TY_FN) {
         usize np = ALEN(param->u.fn.params), na = ALEN(arg->u.fn.params);

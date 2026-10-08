@@ -208,6 +208,19 @@ Ty *parse_type(P *p) {
         p_expect(p, T_RBRACK, "']' in ptr type");
         return ty_ptr(elem);
     }
+    if (k == T_IDENT && p->toks[p->pos + 1].kind == T_LBRACK
+        && (sym_eq((p->toks + p->pos)->ident, intern("Shared"))
+            || sym_eq((p->toks + p->pos)->ident, intern("Atomic")))) {
+        // W.0.2.3h: Shared[T]/Atomic[T] — contextual type formers
+        // (§27); the names stay legal elsewhere. The element laws
+        // (a struct ref / a scalar) bind at check
+        bool sh = sym_eq((p->toks + p->pos)->ident, intern("Shared"));
+        p->pos += 2;
+        Ty *elem = parse_type(p);
+        if (!elem) return NULL;
+        p_expect(p, T_RBRACK, "']' in shared/atomic type");
+        return sh ? ty_shared(elem) : ty_atomic(elem);
+    }
     if (k == T_FN) {
         p->pos++;
         p_expect(p, T_LP, "'(' in fn type");

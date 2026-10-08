@@ -1,0 +1,5 @@
+// spec: type-system §27-2 — Atomic[T] holds one integer or bool;
+// a managed value rides Shared
+// expect: holds one integer or bool
+struct W { cell: Atomic[string] }
+fn main() -> i32 { return 0; }

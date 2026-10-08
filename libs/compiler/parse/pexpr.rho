@@ -601,6 +601,30 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
       let one = make([]Ty, 1, elem);
       return Result.Ok(Ty.Ptr(one));
     }
+    // W.0.2.3h (§27): Shared[T]/Atomic[T] — contextual type
+    // formers (the names stay legal elsewhere); the element laws
+    // bind at check
+    if (name == "Shared" || name == "Atomic") && p.toks.get(p.pos + 1).get().kind as i32 == TokKind.LBrack as i32 {
+      let sh = name == "Shared";
+      p.pos = p.pos + 2;
+      let elem = match parse_type(mut p) {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      match p_expect(mut p, TokKind.RBrack, "']' in shared/atomic type") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      let one2 = make([]Ty, 1, elem);
+      if sh {
+        return Result.Ok(Ty.Shared(one2));
+      }
+      return Result.Ok(Ty.Atomic(one2));
+    }
     p.pos = p.pos + 1;
     let mut args = Vec[Ty] { buf: [], n: 0 };
     if p_at(p, TokKind.LBrack) {

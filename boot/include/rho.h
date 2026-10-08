@@ -138,6 +138,9 @@ typedef enum {
               // only from intrinsics inside unsafe; never Eq/Show
     TY_TUPLE, // W.0.2.3b: (A, B) — the tag-less payload row
     TY_ARRAY, // W.0.2.3c: [T; N] — the fixed-arity lane row
+    TY_SHARED, // W.0.2.3h: Shared[T] — the atomic-counting wrapper
+               // (T a struct ref); never emitted on wasm32-wasi
+    TY_ATOMIC, // W.0.2.3h: Atomic[T] — the atomic scalar slot
 } TyKind;
 
 typedef struct Ty Ty;
@@ -157,6 +160,8 @@ Ty *ty_new(TyKind kind);                  // arena'd, zeroed payload
 Ty *ty_slice(Ty *elem);
 Ty *ty_weak(Ty *elem);
 Ty *ty_ptr(Ty *elem);                     // W.R11: ptr[T]
+Ty *ty_shared(Ty *elem);                  // W.0.2.3h: Shared[T]
+Ty *ty_atomic(Ty *elem);                  // W.0.2.3h: Atomic[T]
 Ty *ty_fn(Ty **params, Ty *ret);
 Ty *ty_app(Sym name, Ty **args);          // args NULL for non-generic
 Ty *ty_tuple(Ty **elems);                 // W.0.2.3b; elems ≥1

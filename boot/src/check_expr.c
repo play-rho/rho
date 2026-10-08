@@ -267,6 +267,11 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
     case TY_WEAK:
         diag_err(at->span, "weak views are never comparable; compare get()");
         return false;
+    case TY_SHARED:
+    case TY_ATOMIC:
+        diag_err(at->span, "'%s' is never comparable (the §27 "
+                 "never-list)", ty_fmt(t));
+        return false;
     case TY_APP: {
         const char *n = sym_str(t->u.app.name);
         if (strcmp(n, "Result") == 0) {
@@ -402,6 +407,11 @@ bool ck_hashable(Ck *c, Ty *t, Node *at) {
         return false;
     case TY_WEAK:
         diag_err(at->span, "weak views are never hashable");
+        return false;
+    case TY_SHARED:
+    case TY_ATOMIC:
+        diag_err(at->span, "'%s' is never hashable (the §27 "
+                 "never-list)", ty_fmt(t));
         return false;
     case TY_TUPLE: {
         // W.0.2.3b: the congruent default — hashable exactly when
@@ -540,6 +550,11 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
         return false;
     case TY_WEAK:
         diag_err(at->span, "weak views are never printable");
+        return false;
+    case TY_SHARED:
+    case TY_ATOMIC:
+        diag_err(at->span, "'%s' is never printable (the §27 "
+                 "never-list)", ty_fmt(t));
         return false;
     case TY_TUPLE: {
         // W.0.2.3b: the builtin rendering — printable exactly when
@@ -935,7 +950,8 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 }
             }
             if (l->kind == TY_APP || l->kind == TY_SLICE || l->kind == TY_WEAK
-                || l->kind == TY_FN) {
+                || l->kind == TY_FN || l->kind == TY_SHARED
+                || l->kind == TY_ATOMIC) {
                 diag_err(e->span, "ordering on '%s' requires impl Ord", ty_fmt(l));
                 return sem_set(e, ty_err())->ty;
             }

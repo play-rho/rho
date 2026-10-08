@@ -43,6 +43,8 @@ ok   file:tests/diag/array_named_len_test.rho
 ok   file:tests/diag/array_nevereq_test.rho
 ok   file:tests/diag/array_oob_test.rho
 ok   file:tests/diag/array_zero_test.rho
+ok   file:tests/diag/atomic_eq_test.rho
+ok   file:tests/diag/atomic_managed_test.rho
 ok   file:tests/diag/bare_ctor_arity_test.rho
 ok   file:tests/diag/bare_ctor_infer_test.rho
 ok   file:tests/diag/bare_variant_payload_test.rho
@@ -51,6 +53,7 @@ ok   file:tests/diag/bounds_arity_test.rho
 ok   file:tests/diag/clone_bad_shape_test.rho
 ok   file:tests/diag/clone_builtin_target_test.rho
 ok   file:tests/diag/clone_foreign_home_test.rho
+ok   file:tests/diag/clone_mut_self_test.rho
 ok   file:tests/diag/clone_sealed_test.rho
 ok   file:tests/diag/comptime_cond_type_test.rho
 ok   file:tests/diag/const_literal_fit_neg_test.rho
@@ -75,6 +78,7 @@ ok   file:tests/diag/escape_bad_test.rho
 ok   file:tests/diag/exhaustive_test.rho
 ok   file:tests/diag/extern_ffi_fn_param_test.rho
 ok   file:tests/diag/extern_ffi_multilane_test.rho
+ok   file:tests/diag/extern_ffi_option_param_test.rho
 ok   file:tests/diag/extern_ffi_tuple_param_test.rho
 ok   file:tests/diag/extern_ffi_tuple_result_test.rho
 ok   file:tests/diag/extern_ffi_variadic_test.rho
@@ -108,6 +112,8 @@ ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/rebind_test.rho
 ok   file:tests/diag/same_type_law_test.rho
+ok   file:tests/diag/shared_ffi_test.rho
+ok   file:tests/diag/shared_nonstruct_test.rho
 ok   file:tests/diag/static_privacy_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_satisfaction_test.rho
@@ -198,6 +204,7 @@ ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
+ok   file:tests/lang/shared_atomic_decl_test.rho
 ok   file:tests/lang/shortcircuit_test.rho
 ok   file:tests/lang/slice_fresh_copy_test.rho
 ok   file:tests/lang/slice_lanes_test.rho
@@ -269,4 +276,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-271/271 passed
+278/278 passed

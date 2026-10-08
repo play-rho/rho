@@ -384,6 +384,12 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
     Ty.Weak(els) => {
       return Result.Err("weak views are never hashable");
     },
+    Ty.Shared(_) => {
+      return Result.Err("Shared cells are never hashable (the §27 never-list)");
+    },
+    Ty.Atomic(_) => {
+      return Result.Err("Atomic cells are never hashable (the §27 never-list)");
+    },
     Ty.App(name, args) => {
       let mut i: usize = 0;
       while i < len(args) {
@@ -692,6 +698,14 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
     },
     Ty.Weak(els) => {
       bail(mut ck, "weak views are never printable");
+      return false;
+    },
+    Ty.Shared(_) => {
+      bail(mut ck, "Shared cells are never printable (the §27 never-list)");
+      return false;
+    },
+    Ty.Atomic(_) => {
+      bail(mut ck, "Atomic cells are never printable (the §27 never-list)");
       return false;
     },
     Ty.App(name, args) => {

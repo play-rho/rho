@@ -75,7 +75,8 @@ bool ck_saw_base(void) { return g_saw_base; }
 static bool enum_payload_cycles(Ck *c, Node *decl, Node **stack,
                                 usize nstack, Ty *t, Span sp) {
     if (!t) return false;
-    if (t->kind == TY_SLICE || t->kind == TY_WEAK) return false;
+    if (t->kind == TY_SLICE || t->kind == TY_WEAK
+        || t->kind == TY_SHARED || t->kind == TY_ATOMIC) return false;
     if (t->kind != TY_APP || !t->u.app.name.id) return false;
     TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
     if (!ts) return false;
@@ -695,6 +696,37 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         check_annotation(c, at, t->u.elem);
         return;
     }
+    if (t->kind == TY_SHARED || t->kind == TY_ATOMIC) {
+        // W.0.2.3h §27: the element laws — Shared wraps a struct
+        // reference; Atomic holds one integer or bool (Managed
+        // values never sit in the slot; Shared is the shared form)
+        check_annotation(c, at, t->u.elem);
+        if (!t->u.elem) return;
+        if (t->kind == TY_ATOMIC) {
+            Ty *el = t->u.elem;
+            bool scalar = el->kind == TY_BOOL || ty_is_int(el);
+            if (!scalar) {
+                diag_err(at->span, "Atomic[%s] holds one integer or "
+                         "bool (type-system §27-2); a managed value "
+                         "rides Shared", ty_fmt(el));
+                c->ok = false;
+            }
+        } else {
+            Ty *el = t->u.elem;
+            bool ref = el->kind == TY_APP && el->u.app.name.id;
+            if (ref) {
+                TypeSym *ts = ck_lookup_type(c, c->cur_mod,
+                                             el->u.app.name);
+                ref = ts && ts->decl->kind == ND_STRUCT;
+            }
+            if (!ref) {
+                diag_err(at->span, "Shared[%s] wraps a struct "
+                         "reference (type-system §27-1)", ty_fmt(el));
+                c->ok = false;
+            }
+        }
+        return;
+    }
     if (t->kind == TY_ARRAY) {
         // W.0.2.3c: weak and fn elements refuse (the enum-payload
         // law, the tuple's twin); the early lane cap catches the
@@ -854,7 +886,8 @@ static void check_module_annotations(Ck *c, Module *m) {
             for (usize p = 0; p < ALEN(ft->u.fn.params); p++) {
                 Ty *pt = ft->u.fn.params[p];
                 if (pt->kind == TY_TUPLE || pt->kind == TY_FN
-                    || pt->kind == TY_WEAK) {
+                    || pt->kind == TY_WEAK || pt->kind == TY_SHARED
+                    || pt->kind == TY_ATOMIC) {
                     diag_err(d->span, "the FFI whitelist: '%s' never "
                              "crosses the boundary%s", ty_fmt(pt),
                              pt->kind == TY_TUPLE
@@ -868,7 +901,8 @@ static void check_module_annotations(Ck *c, Module *m) {
             Ty *rt = ft->u.fn.ret;
             if (rt && rt->kind != TY_UNIT
                 && (rt->kind == TY_TUPLE || rt->kind == TY_FN
-                    || rt->kind == TY_WEAK)) {
+                    || rt->kind == TY_WEAK || rt->kind == TY_SHARED
+                    || rt->kind == TY_ATOMIC)) {
                 diag_err(d->span, "the FFI whitelist: '%s' never "
                          "crosses the boundary%s", ty_fmt(rt),
                          rt->kind == TY_TUPLE

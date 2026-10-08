@@ -1,0 +1,6 @@
+// spec: type-system §27-4 + spec.md §1.6 — the shared/atomic
+// cells never cross the FFI boundary
+// expect: rho-internal shape
+struct P { x: i32 }
+extern "env" "take_sh": fn(Shared[P]) -> i32;
+fn main() -> i32 { return 0; }

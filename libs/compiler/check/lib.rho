@@ -259,6 +259,51 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
         ty_validate(mut ck, els[0]);
       }
     },
+    Ty.Shared(sels) => {
+      // W.0.2.3h §27-1: Shared wraps a struct reference
+      if len(sels) > 0 {
+        ty_validate(mut ck, sels[0]);
+        let el = sels[0];
+        let mut ref = false;
+        match el {
+          Ty.App(sname, _) => {
+            match lookup_type(ck, ck.cur_mod, sname) {
+              Option.Some(ts2) => {
+                ref = ts2.decl.kind == NodeKind.StructDecl;
+              },
+              Option.None => {},
+            }
+          },
+          _ => {},
+        }
+        if !ref {
+          bail(mut ck, "Shared[" + render(el) + "] wraps a struct reference (type-system §27-1)");
+        }
+      }
+    },
+    Ty.Atomic(aels) => {
+      // W.0.2.3h §27-2: the slot holds one integer or bool
+      if len(aels) > 0 {
+        ty_validate(mut ck, aels[0]);
+        let el2 = aels[0];
+        let scalar = match el2 {
+          Ty.Bool => true,
+          Ty.I8 => true,
+          Ty.I16 => true,
+          Ty.I32 => true,
+          Ty.I64 => true,
+          Ty.U8 => true,
+          Ty.U16 => true,
+          Ty.U32 => true,
+          Ty.U64 => true,
+          Ty.Usize => true,
+          _ => false,
+        };
+        if !scalar {
+          bail(mut ck, "Atomic[" + render(el2) + "] holds one integer or bool (type-system §27-2); a managed value rides Shared");
+        }
+      }
+    },
     _ => {},
   }
 }
@@ -472,6 +517,14 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         },
         Ty.Weak(els) => {
           bail(mut ck, "weak views are never comparable");
+          return Ty.Err;
+        },
+        Ty.Shared(_) => {
+          bail(mut ck, "Shared cells are never comparable (the §27 never-list)");
+          return Ty.Err;
+        },
+        Ty.Atomic(_) => {
+          bail(mut ck, "Atomic cells are never comparable (the §27 never-list)");
           return Ty.Err;
         },
         Ty.Fn(ps, rs) => {
@@ -6646,6 +6699,86 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
       if d.kind == NodeKind.EnumDecl {
         check_enum_cycles(mut ck, d, m);
       }
+      if d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl {
+        // the annotation walk (boot's check_module_annotations
+        // mirror): field/payload types validate — unknown names
+        // and the Shared/Atomic element laws (§27) refuse here,
+        // under the decl's OWN gparams (a bare T is the tvar)
+        let saved_gps3 = ck.cur_gps;
+        ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
+        let mut gi4 = 0;
+        while gi4 < d.gparams.len() {
+          ck.cur_gps.push(d.gparams.get(gi4).get());
+          gi4 = gi4 + 1;
+        }
+        if d.kind == NodeKind.StructDecl {
+          let mut fi2 = 0;
+          while fi2 < d.fields.len() {
+            ty_validate(mut ck, d.fields.get(fi2).get().ty);
+            fi2 = fi2 + 1;
+          }
+        } else {
+          let mut vi2 = 0;
+          while vi2 < d.variants.len() {
+            let vd2 = d.variants.get(vi2).get();
+            let mut ti3 = 0;
+            while ti3 < vd2.tuple_tys.len() {
+              ty_validate(mut ck, vd2.tuple_tys.get(ti3).get());
+              ti3 = ti3 + 1;
+            }
+            let mut fi3 = 0;
+            while fi3 < vd2.fields.len() {
+              ty_validate(mut ck, vd2.fields.get(fi3).get().ty);
+              fi3 = fi3 + 1;
+            }
+            vi2 = vi2 + 1;
+          }
+        }
+        ck.cur_gps = saved_gps3;
+      }
+      if d.kind == NodeKind.Fn {
+        // the signature's annotations validate under the fn's OWN
+        // gparams (a bare T in the signature is the tvar, not an
+        // unknown name — the same context fn_check establishes)
+        let saved_gps2 = ck.cur_gps;
+        ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
+        // the implicit owner-generics ride FIRST (B7.5's law —
+        // the graft fn_check does has not run yet at walk time)
+        if d.owner != "" {
+          match lookup_type(ck, m, d.owner) {
+            Option.Some(ots2) => {
+              let mut og3 = 0;
+              while og3 < ots2.decl.gparams.len() {
+                ck.cur_gps.push(ots2.decl.gparams.get(og3).get());
+                og3 = og3 + 1;
+              }
+            },
+            Option.None => {},
+          }
+        }
+        let mut gi3 = 0;
+        while gi3 < d.gparams.len() {
+          ck.cur_gps.push(d.gparams.get(gi3).get());
+          gi3 = gi3 + 1;
+        }
+        let mut pi4 = 0;
+        while pi4 < d.params.len() {
+          match d.params.get(pi4).get().ty {
+            Option.Some(pt3) => {
+              ty_validate(mut ck, pt3);
+            },
+            Option.None => {},
+          }
+          pi4 = pi4 + 1;
+        }
+        match d.ret {
+          Option.Some(rt3) => {
+            ty_validate(mut ck, rt3);
+          },
+          Option.None => {},
+        }
+        ck.cur_gps = saved_gps2;
+      }
       if d.kind == NodeKind.ConstDecl {
         // the let law's literal fit, mirrored on decls (defect
         // 90): a bare out-of-range literal (or its negation)
@@ -6712,6 +6845,8 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
                       Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — pass a struct reference or separate scalars)",
                       Ty.Fn(_, _) => " (rho-internal shape)",
                       Ty.Weak(_) => " (rho-internal shape)",
+                      Ty.Shared(_) => " (rho-internal shape)",
+                      Ty.Atomic(_) => " (rho-internal shape)",
                       _ => "",
                     };
                     if bad != "" {
@@ -6725,6 +6860,8 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
                   Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)",
                   Ty.Fn(_, _) => " (rho-internal shape)",
                   Ty.Weak(_) => " (rho-internal shape)",
+                  Ty.Shared(_) => " (rho-internal shape)",
+                  Ty.Atomic(_) => " (rho-internal shape)",
                   _ => "",
                 };
                 if bad2 != "" {

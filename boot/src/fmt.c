@@ -267,6 +267,17 @@ static void f_ty(F *f, Ty *t) {
         f_ty(f, t->u.elem);
         f_str(f, "]");
         return;
+    case TY_SHARED:
+        f_str(f, "Shared[");
+        f_ty(f, t->u.elem);
+        f_str(f, "]");
+        return;
+    case TY_ATOMIC:
+        f_str(f, "Atomic[");
+        f_ty(f, t->u.elem);
+        f_str(f, "]");
+        return;
+        return;
     case TY_VAR:
         f_str(f, sym_str(t->u.var));
         return;
