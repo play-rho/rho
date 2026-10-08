@@ -1,0 +1,5 @@
+// spec: spec.md §1.6 — no variadics across the boundary (the
+// parse-level refusal, standing)
+// expect: found '...'
+extern "env" "vary": fn(i32...) -> i32;
+fn main() -> i32 { return 0; }

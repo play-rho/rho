@@ -841,12 +841,50 @@ static void check_module_annotations(Ck *c, Module *m) {
             }
             break;
         }
+        case ND_EXTERN: {
+            // the FFI whitelist (spec.md §1.6): a two-segment
+            // extern is the real boundary — rho's by-value
+            // aggregate (the tuple), fn values, and weak views
+            // never cross. Kind-level here on the parsed
+            // annotation (no resolution needed); the emitter's
+            // lane walk is the multi-lane backstop (wide enums)
+            if (!d->u.konst.ext_mod) break;   // one-segment stays inert
+            Ty *ft = d->u.konst.ty;
+            if (!ft || ft->kind != TY_FN) break;
+            for (usize p = 0; p < ALEN(ft->u.fn.params); p++) {
+                Ty *pt = ft->u.fn.params[p];
+                if (pt->kind == TY_TUPLE || pt->kind == TY_FN
+                    || pt->kind == TY_WEAK) {
+                    diag_err(d->span, "the FFI whitelist: '%s' never "
+                             "crosses the boundary%s", ty_fmt(pt),
+                             pt->kind == TY_TUPLE
+                             ? " (a tuple is rho's by-value aggregate "
+                               "— pass a struct reference or separate "
+                               "scalars)"
+                             : " (rho-internal shape)");
+                    c->ok = false;
+                }
+            }
+            Ty *rt = ft->u.fn.ret;
+            if (rt && rt->kind != TY_UNIT
+                && (rt->kind == TY_TUPLE || rt->kind == TY_FN
+                    || rt->kind == TY_WEAK)) {
+                diag_err(d->span, "the FFI whitelist: '%s' never "
+                         "crosses the boundary%s", ty_fmt(rt),
+                         rt->kind == TY_TUPLE
+                         ? " (a tuple is rho's by-value aggregate "
+                           "— return a struct reference or take an "
+                           "out-pointer)"
+                         : " (rho-internal shape)");
+                c->ok = false;
+            }
+            break;
+        }
         default:
             break;
         }
     }
 }
-
 
 // Impl method bodies: Self binds the target; a generic impl's
 // bracket idents bind fresh tvars over the target's arguments.

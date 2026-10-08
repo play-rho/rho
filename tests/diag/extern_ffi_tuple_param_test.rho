@@ -1,0 +1,5 @@
+// spec: spec.md §1.6 — the FFI whitelist: a tuple (rho's
+// by-value aggregate) never crosses the boundary
+// expect: never crosses the boundary
+extern "env" "take_t": fn((i32, i32)) -> i32;
+fn main() -> i32 { return 0; }

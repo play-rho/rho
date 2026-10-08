@@ -2834,7 +2834,36 @@ first). The additive law (plan §0) governs everything.
       record's drop seat; canaries REFRESH in the same commit by
       the re-pin law) + the wasm-side structural conformance leg
       (header offsets + record shape asserted on an emitted
-      binary; the C gate leg waits for native 0.3.0).]
+      binary; the C gate leg waits for native 0.3.0).
+      [g2 LANDED 2026-10-08 session 21 on both compilers: the
+      kind refusals (tuple/fn/weak, param and result sides) in
+      boot's check_module_annotations ND_EXTERN arm and self's
+      check_all mirror (byte-identical messages); the LANE
+      BACKSTOP — one lane per boundary seat, string/[]T crossing
+      as the block pointer — in boot's emit_stmt import walk and
+      self's ffi_seat/ffi_lanes checker counter (self's message
+      names the same N); the probes' finds recorded: the old
+      import walk mapped EVERY param to one ValType so a tuple
+      or payload-enum seat SILENTLY DROPPED its tail lanes, and
+      string/slice seats lowered to the pointer alone (now law).
+      --emit-header on boot: rho_abi_header() writes <stem>.abi.h
+      beside the artifact (temp+rename, the wat law); the emitted
+      header compiles under clang -std=c11 -Wall -Wextra -Werror
+      and carries the plan §3.7 static asserts (rc@0, wrc@4,
+      vt@8, rho_str = 2 ptrs) — verified green. Pins:
+      tests/lang/extern_whitelist_test (the accepted surface on
+      REAL preview1 signatures, declare-only, green under the
+      interpreter AND wasmtime instantiation) + 6 diag rows
+      (tuple param, tuple result, fn param, weak param, the
+      payload-enum lane law, the variadic parse refusal). The
+      first cut of the positive pin (env.* declare-only) broke
+      superdiff — wasmtime refuses unsatisfied imports; the wasi-
+      signature reshape fixed it. Verification: selftest 2099/0;
+      suites 271/271; battery 220/220; tokparity 162/162,
+      astparity 167/167, typarity 124/124; superdiff 266/0/5;
+      conformance + portmap clean; fmt fixpoint both printers;
+      BOTH canaries unmoved (the whitelist adds refusals only,
+      the emission path is byte-identical).]
 - [ ] **W.0.2.3h** threads + capability gating (§4): Shared[T]/
       Atomic[T], weak thread-affinity, `// concurrent: true`
       protocol, capability consts + the named host refusal.

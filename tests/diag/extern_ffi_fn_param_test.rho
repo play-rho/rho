@@ -1,0 +1,5 @@
+// spec: spec.md §1.6 — the FFI whitelist: fn values are
+// rho-internal shapes
+// expect: rho-internal shape
+extern "env" "call_it": fn(fn() -> i32) -> i32;
+fn main() -> i32 { return 0; }

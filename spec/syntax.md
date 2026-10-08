@@ -295,17 +295,18 @@ extern := 'extern' name ':' fn_type ';'
   `rho run`'s interpreter stands in as the host) are additive
   CLI surface.
 - **The FFI whitelist (0.2.3g, spec.md §1.6)**: an extern fn
-  type's parameters accept scalars, enums, `ptr[T]`, `string`,
-  `[]T`, and struct references (a reference IS the pointer;
-  `string`/`[]T` pass the block pointer, with length/capacity
-  readable through the published header offsets). **Refused with
-  a named diagnostic**: variadics (the parse-level refusal,
-  standing), tuple parameters or results (rho's by-value
-  aggregate shape — pass a struct reference or separate
-  scalars), any multi-lane result (until an sret lowering
-  exists), and `fn`/`weak` parameter or result types (never in
-  the whitelist; a closure's captures and a weak view are
-  rho-internal shapes).
+  type's parameters accept scalars, payload-free enums (the
+  C-enum shape), `ptr[T]`, `string`, `[]T`, and struct
+  references (a reference IS the pointer; `string`/`[]T` pass
+  the block pointer — one seat, with length/capacity readable
+  through the published header offsets). **Refused with a named
+  diagnostic**: variadics (the parse-level refusal, standing),
+  tuple parameters or results (rho's by-value aggregate shape —
+  pass a struct reference or separate scalars), any multi-lane
+  seat — a payload enum's tag+row or a wide row (until an sret
+  lowering exists) — and `fn`/`weak` parameter or result types
+  (never in the whitelist; a closure's captures and a weak view
+  are rho-internal shapes).
 
 ### 4.4 use and pub use
 

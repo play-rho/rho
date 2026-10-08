@@ -1,0 +1,7 @@
+// spec: spec.md §1.6 — the FFI lane law: one lane per boundary
+// seat — a payload enum's tag+row must not silently drop its
+// tail lanes (the import once lowered it to the tag alone)
+// expect: one lane per boundary seat
+enum E { A, B(i32) }
+extern "env" "take_e2": fn(E) -> E;
+fn main() -> i32 { return 0; }

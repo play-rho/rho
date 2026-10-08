@@ -113,6 +113,57 @@ static WModule *compile_path(const Cli *c) {
     return m;
 }
 
+// W.0.2.3g: the published ABI header (spec.md §1.6) — the C
+// shapes of the object law. Deterministic text, one version
+// string; the canonical install name is rho/abi.h
+const char *rho_abi_header(void) {
+    return
+"/* rho/abi.h — the object ABI (spec.md §1.6), emitted by\n"
+" * `rho build --emit-header`. The header must be the FIRST field\n"
+" * of every heap block, so rho_obj* aliases any object pointer. */\n"
+"#ifndef RHO_ABI_H\n"
+"#define RHO_ABI_H\n"
+"#include <stddef.h>\n"
+"#include <stdint.h>\n"
+"#define RHO_ABI_VERSION \"0.2.3\"\n"
+"\n"
+"typedef struct rho_obj {\n"
+"    uint32_t rc, wrc;               /* exact counts, spec §1.1 */\n"
+"    const struct rho_vtable *vt;    /* offsetof 8 */\n"
+"} rho_obj;\n"
+"\n"
+"typedef struct rho_str { const uint8_t *data; size_t len; } rho_str;\n"
+"\n"
+"struct rho_vtable {                 /* the walker table, widened */\n"
+"    void     (*release)(void *self);\n"
+"    void     (*retain) (void *self);\n"
+"    void     (*drop)   (void *self);   /* the drop walker */\n"
+"    uint64_t (*hash)   (void *self);   /* hand impl or slotwalker */\n"
+"    int      (*eq)     (void *a, void *b);\n"
+"    void     (*show)   (void *self, rho_str *out);  /* 0 if none */\n"
+"    size_t   (*stride) (void);          /* payload bytes */\n"
+"    void     (*clone)  (void *self, void *dst); /* user-registered,\n"
+"                                     0 when the type has no impl */\n"
+"};\n"
+"\n"
+"/* the exported runtime surface (C signature; the wasm module\n"
+" * exports the same shapes) */\n"
+"const char *rho_abi_version(void);\n"
+"void       *rho_alloc(size_t n);\n"
+"void        rho_retain(void *p);\n"
+"void        rho_release(void *p);\n"
+"size_t      rho_size_of(const void *p);\n"
+"void        rho_pin(const void *p, void *out, size_t n);\n"
+"void        rho_panic(const char *msg);\n"
+"\n"
+"/* Borrow validity: a (ptr, len) handed across the boundary is\n"
+" * valid until the next rho call that can allocate or grow —\n"
+" * rho_pin for an independent copy. C never free()s a rho\n"
+" * object; only rho_release. No unwinding crosses the boundary. */\n"
+"\n"
+"#endif /* RHO_ABI_H */\n";
+}
+
 int drv_build(const Cli *c) {
     g_emit_debug_names = c->flag_g;
     WModule *m = compile_path(c);
@@ -144,6 +195,24 @@ int drv_build(const Cli *c) {
             fputs(wasm_wat(m), w);
             fclose(w);
             rename(tmp, wat_path);
+        }
+    }
+    // W.0.2.3g: the ABI header beside the artifact (spec.md §1.6;
+    // the canonical install name is rho/abi.h — a packaging step
+    // renames, the bytes are the contract)
+    if (c->flag_header) {
+        char *hpath = arena_sprintf(g_ar, "%s", out);
+        char *wam = strstr(hpath, ".wasm");
+        if (wam) {
+            *wam = 0;
+            hpath = arena_sprintf(g_ar, "%s.abi.h", hpath);
+        }
+        char *tmp = arena_sprintf(g_ar, "%s.tmp", hpath);
+        FILE *w = fopen(tmp, "w");
+        if (w) {
+            fputs(rho_abi_header(), w);
+            fclose(w);
+            rename(tmp, hpath);
         }
     }
     return 0;

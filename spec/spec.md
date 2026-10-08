@@ -127,7 +127,9 @@ The object header's first three fields are law, so a C caller can
 hold, inspect, and release a rho object without copying:
 
 ```c
-/* rho/abi.h — published by `rho build --emit-header` */
+/* rho/abi.h — the object ABI's published shape; `rho build
+ * --emit-header` writes it beside the artifact as
+ * <stem>.abi.h (the canonical install name is rho/abi.h) */
 typedef struct rho_obj {            /* MUST be the FIRST field of
                                      * every heap block, so rho_obj*
                                      * aliases any object pointer */
@@ -162,13 +164,14 @@ struct rho_vtable {                 /* the walker table, widened */
   exports the same shapes): `rho_abi_version`, `rho_alloc`,
   `rho_retain`, `rho_release`, `rho_size_of`, `rho_pin`,
   `rho_panic`.
-- **The FFI whitelist**: extern fn types accept scalars, enums,
-  `ptr[T]`, `string`, `[]T`, and struct references (a reference IS
-  the pointer). **Refused**: variadics (parse-level, standing),
-  tuple parameters or results (rho's by-value aggregate shape —
-  pass a struct reference or separate scalars), any multi-lane
-  result (until an sret lowering exists), and `fn`/`weak` types
-  on either side — never in the whitelist.
+- **The FFI whitelist**: extern fn types accept scalars,
+  payload-free enums (the C-enum shape — a payload enum's
+  tag+row is multi-lane), `ptr[T]`, `string`, `[]T`, and struct
+  references (a reference IS the pointer). **Refused**: variadics
+  (parse-level, standing), tuple parameters or results (rho's
+  by-value aggregate shape — pass a struct reference or separate
+  scalars), any multi-lane seat (until an sret lowering exists),
+  and `fn`/`weak` types on either side — never in the whitelist.
 - **Borrow validity**: a `(ptr, len)` handed across the boundary
   is valid **until the next rho call that can allocate or grow**;
   a caller that needs it longer calls `rho_pin` for an

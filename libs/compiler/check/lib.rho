@@ -6549,6 +6549,90 @@ fn check_enum_cycles(mut ck: Ck, d: Node, m: Module) {
     vi = vi + 1;
   }
 }
+// the FFI lane-law counter (spec.md §1.6): a type's width under
+// the wasm value model — mirrors boot's payload_lanes (string/
+// slice the ptr+len pair, fn the [idx, box] pair, an enum the
+// tag plus its widest variant row, a struct ref one lane)
+fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
+  match t {
+    Ty.Str => {
+      return 2;
+    },
+    Ty.Slice(_) => {
+      return 2;
+    },
+    Ty.Fn(_, _) => {
+      return 2;
+    },
+    Ty.Tuple(els) => {
+      let mut n = 0;
+      let mut i: usize = 0;
+      while i < len(els) {
+        n = n + ffi_lanes(ck, els[i]);
+        i = i + 1;
+      }
+      return n;
+    },
+    Ty.Array(aels, cnt) => {
+      if len(aels) == 1 {
+        return ffi_lanes(ck, aels[0]) * (cnt as i32);
+      }
+      return cnt as i32;
+    },
+    Ty.App(name, _) => {
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            let mut widest = 0;
+            let mut vi = 0;
+            while vi < ts.decl.variants.len() {
+              let v = ts.decl.variants.get(vi).get();
+              let mut row = 0;
+              let mut ti = 0;
+              while ti < v.tuple_tys.len() {
+                row = row + ffi_lanes(ck, v.tuple_tys.get(ti).get());
+                ti = ti + 1;
+              }
+              let mut fi = 0;
+              while fi < v.fields.len() {
+                row = row + ffi_lanes(ck, v.fields.get(fi).get().ty);
+                fi = fi + 1;
+              }
+              if row > widest {
+                widest = row;
+              }
+              vi = vi + 1;
+            }
+            return 1 + widest;
+          }
+        },
+        Option.None => {},
+      }
+      return 1;
+    },
+    _ => {
+      return 1;
+    },
+  }
+  return 1;
+}
+// the boundary seat: one lane per seat — string/[]T cross as the
+// block POINTER (len/cap readable through the published header);
+// every other type rides its value-model width
+fn ffi_seat(ck: Ck, t: Ty) -> i32 {
+  match t {
+    Ty.Str => {
+      return 1;
+    },
+    Ty.Slice(_) => {
+      return 1;
+    },
+    _ => {
+      return ffi_lanes(ck, t);
+    },
+  }
+  return 1;
+}
 pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
   let mut mi = 0;
   while mi < ck.g.modules.len() {
@@ -6596,6 +6680,82 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
               }
             }
           },
+        }
+      }
+      if d.kind == NodeKind.ExternDecl {
+        // the FFI whitelist (spec.md §1.6): a two-segment extern
+        // is the real boundary — rho's by-value aggregate (the
+        // tuple), fn values, and weak views never cross. Kind
+        // level here on the parsed annotation; the wasm-side
+        // lane walk is the multi-lane backstop (payload enums)
+        if len(d.ext_mod) > 0 {
+          let mut fty: Option[Ty] = Option.None;
+          match d.ty_ann {
+            Option.Some(t) => {
+              match t {
+                Ty.Fn(_, _) => {
+                  fty = Option.Some(t);
+                },
+                _ => {},
+              }
+            },
+            Option.None => {},
+          }
+          match fty {
+            Option.Some(ft) => {
+              match ft {
+                Ty.Fn(ps, rs) => {
+                  let mut pi: usize = 0;
+                  while pi < len(ps) {
+                    let pt = ps[pi];
+                    let bad = match pt {
+                      Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — pass a struct reference or separate scalars)",
+                      Ty.Fn(_, _) => " (rho-internal shape)",
+                      Ty.Weak(_) => " (rho-internal shape)",
+                      _ => "",
+                    };
+                    if bad != "" {
+                      bail(mut ck, "the FFI whitelist: '" + render(pt) + "' never crosses the boundary" + bad);
+                    }
+                    pi = pi + 1;
+                  }
+              if len(rs) == 1 {
+                let rt = rs[0];
+                let bad2 = match rt {
+                  Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)",
+                  Ty.Fn(_, _) => " (rho-internal shape)",
+                  Ty.Weak(_) => " (rho-internal shape)",
+                  _ => "",
+                };
+                if bad2 != "" {
+                  bail(mut ck, "the FFI whitelist: '" + render(rt) + "' never crosses the boundary" + bad2);
+                }
+              }
+              // the lane backstop (the emitter-side walk in boot):
+              // one lane per boundary seat — a payload enum's
+              // tag+row must not silently drop its tail lanes
+              let mut pi2: usize = 0;
+              while pi2 < len(ps) {
+                let pt2 = ps[pi2];
+                let seats = ffi_seat(ck, pt2);
+                if seats != 1 {
+                  bail(mut ck, "the FFI whitelist: extern '" + d.name + "' argument " + format("{}", pi2 + 1) + " lowers to " + format("{}", seats) + " lanes — one lane per boundary seat (pass a pointer or split the scalars)");
+                }
+                pi2 = pi2 + 1;
+              }
+              if len(rs) == 1 {
+                let rt2 = rs[0];
+                let seats2 = ffi_seat(ck, rt2);
+                if seats2 != 1 {
+                  bail(mut ck, "the FFI whitelist: extern '" + d.name + "' result lowers to " + format("{}", seats2) + " lanes — no sret lowering exists; return one lane");
+                }
+              }
+                },
+                _ => {},
+              }
+            },
+            Option.None => {},
+          }
         }
       }
       if d.kind == NodeKind.Fn {

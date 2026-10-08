@@ -895,6 +895,40 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
             if (d->kind != ND_EXTERN || !d->u.konst.ext_mod) continue;
             if (map_get(em.fn_idx, ptr_key(d))) continue;
             Ty *ct = d->u.konst.ty;
+            // the FFI lane law (spec.md §1.6): every boundary
+            // seat lowers to EXACTLY ONE lane — the checker's
+            // kind pass refuses tuple/fn/weak; this walk is the
+            // multi-lane backstop (a payload enum's tag+row or a
+            // wide row must not silently drop its tail lanes).
+            // string/[]T cross as the block POINTER (one seat;
+            // len/cap readable through the published header)
+            for (usize pi = 0; pi < ALEN(ct->u.fn.params); pi++) {
+                Ty *pt = ct->u.fn.params[pi];
+                u32 pln = 1;
+                if (pt->kind != TY_STRING && pt->kind != TY_SLICE)
+                    (void)lanes_of_ty(&em, pt, &pln);
+                if (pln != 1) {
+                    diag_err(d->span, "the FFI whitelist: extern '%s' "
+                             "argument %zu lowers to %u lanes — one "
+                             "lane per boundary seat (pass a pointer "
+                             "or split the scalars)",
+                             sym_str(d->u.konst.name), pi + 1, pln);
+                    em.bad = true;
+                }
+            }
+            if (ct->u.fn.ret && ct->u.fn.ret->kind != TY_UNIT) {
+                Ty *rt = ct->u.fn.ret;
+                u32 rln = 1;
+                if (rt->kind != TY_STRING && rt->kind != TY_SLICE)
+                    (void)lanes_of_ty(&em, rt, &rln);
+                if (rln != 1) {
+                    diag_err(d->span, "the FFI whitelist: extern '%s' "
+                             "result lowers to %u lanes — no sret "
+                             "lowering exists; return one lane",
+                             sym_str(d->u.konst.name), rln);
+                    em.bad = true;
+                }
+            }
             WType wt;
             memset(&wt, 0, sizeof wt);
             ValType *ps = NULL;

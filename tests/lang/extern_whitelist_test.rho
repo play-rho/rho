@@ -1,0 +1,21 @@
+// spec: spec.md §1.6 — the FFI whitelist's ACCEPTED surface: a
+// two-segment extern's seats are scalars, payload-free enums,
+// ptr[T], string, []T, and struct references (a reference IS the
+// pointer; string/[]T cross as the block pointer). The externs
+// ride real preview1 signatures (never called — the pin holds
+// the compile+link surface and the instantiation under both
+// runtimes; the behavioral crossing needs a host that speaks
+// the ABI, W.0.2.3g's native leg).
+// exit: 0
+// out: declared 5
+enum Flag { Off, On }
+struct P { x: i32 }
+extern "wasi_snapshot_preview1" "fd_close": fn(string) -> i32;
+extern "wasi_snapshot_preview1" "fd_sync": fn([]u8) -> i32;
+extern "wasi_snapshot_preview1" "fd_tell": fn(P, Flag) -> i32;
+extern "wasi_snapshot_preview1" "sched_yield": fn() -> Flag;
+extern "wasi_snapshot_preview1" "random_get": fn(ptr[u8], i32) -> bool;
+fn main() -> i32 {
+  printf("declared 5\n");
+  return 0;
+}

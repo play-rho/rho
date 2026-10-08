@@ -73,6 +73,12 @@ ok   file:tests/diag/enum_recursion_test.rho
 ok   file:tests/diag/enum_slice_payload_test.rho
 ok   file:tests/diag/escape_bad_test.rho
 ok   file:tests/diag/exhaustive_test.rho
+ok   file:tests/diag/extern_ffi_fn_param_test.rho
+ok   file:tests/diag/extern_ffi_multilane_test.rho
+ok   file:tests/diag/extern_ffi_tuple_param_test.rho
+ok   file:tests/diag/extern_ffi_tuple_result_test.rho
+ok   file:tests/diag/extern_ffi_variadic_test.rho
+ok   file:tests/diag/extern_ffi_weak_param_test.rho
 ok   file:tests/diag/float_fit_test.rho
 ok   file:tests/diag/float_toolong_test.rho
 ok   file:tests/diag/fmt_dir_base_test.rho
@@ -159,6 +165,7 @@ ok   file:tests/lang/eq_memo_leak_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/extern_ffi_test.rho
+ok   file:tests/lang/extern_whitelist_test.rho
 ok   file:tests/lang/f32_cmp_lane_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
@@ -262,4 +269,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-264/264 passed
+271/271 passed

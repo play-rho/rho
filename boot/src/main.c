@@ -21,7 +21,7 @@ static bool known_verb(const char *v) {
 
 static void usage_line(void) {
     diag_say("usage:");
-    diag_say("  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat]");
+    diag_say("  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]");
     diag_say("  rho run   <file.rho> [--set k=v]");
     diag_say("  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]");
     diag_say("  rho fmt   <file.rho>");
@@ -98,6 +98,11 @@ int cli_run(int argc, char **argv) {
                 return refuse1("'--emit-wat' is a build flag, not a '%s' flag",
                                verb);
             c.flag_wat = true;
+        } else if (strcmp(a, "--emit-header") == 0) {
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--emit-header' is a build flag, not a '%s' "
+                               "flag", verb);
+            c.flag_header = true;
         } else if (strcmp(a, "--dump-ast") == 0) {
             c.flag_ast = true;
         } else if (strcmp(a, "--dump-tokens") == 0) {
