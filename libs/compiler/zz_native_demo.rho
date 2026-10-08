@@ -11,6 +11,8 @@ use backends.native.demo_exit_amd64;
 use backends.native.demo_exit_arm64;
 use backends.native.isel_amd64;
 use backends.native.isel_arm64;
+use backends.native.isel_module_amd64;
+use backends.native.isel_module_arm64;
 use std.collections.Vec;
 use ir.IrFunc;
 use ir.IrBlock;
@@ -199,5 +201,84 @@ fn main() {
       printf("=arm64iselswap\n");
       dump(EM_AARCH64, entry_stub_arm64(code6));
     },
+  }
+  // slice 6a: in-module Call. main = t:h(20,22) -> exit 42; then
+  // the live-across shape main2 = t:h1(2,3); u:h1(t,4); t+u -> 14
+  // (t parks across the second call and reloads)
+  let mut im = Vec[Inst] { buf: [], n: 0 };
+  im.push(Inst { dst: 0, op: IrOp.Const(Val.I64(20)) });
+  im.push(Inst { dst: 1, op: IrOp.Const(Val.I64(22)) });
+  let mut ca = Vec[Val] { buf: [], n: 0 };
+  ca.push(Val.Reg(0));
+  ca.push(Val.Reg(1));
+  im.push(Inst { dst: 2, op: IrOp.Call("h", ca) });
+  let mut bm = Vec[IrBlock] { buf: [], n: 0 };
+  bm.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im, term: Term.Ret(Val.Reg(2)) });
+  let ph = Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }], n: 2 };
+  let mut ih = Vec[Inst] { buf: [], n: 0 };
+  ih.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  let mut bh = Vec[IrBlock] { buf: [], n: 0 };
+  bh.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ih, term: Term.Ret(Val.Reg(2)) });
+  let fh = IrFunc { name: "h", params: ph, ret: IrTy.I64, ret_void: false, blocks: bh, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  let fmain = IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  // main2: t = h1(2,3) (=5); u = h1(t,4) (=9); ret t+u = 14
+  let mut im2 = Vec[Inst] { buf: [], n: 0 };
+  im2.push(Inst { dst: 0, op: IrOp.Const(Val.I64(2)) });
+  im2.push(Inst { dst: 1, op: IrOp.Const(Val.I64(3)) });
+  let mut c1 = Vec[Val] { buf: [], n: 0 };
+  c1.push(Val.Reg(0));
+  c1.push(Val.Reg(1));
+  im2.push(Inst { dst: 2, op: IrOp.Call("h1", c1) });
+  im2.push(Inst { dst: 3, op: IrOp.Const(Val.I64(4)) });
+  let mut c2 = Vec[Val] { buf: [], n: 0 };
+  c2.push(Val.Reg(2));
+  c2.push(Val.Reg(3));
+  im2.push(Inst { dst: 4, op: IrOp.Call("h1", c2) });
+  im2.push(Inst { dst: 5, op: IrOp.Bin(BinKind.Add, Val.Reg(2), Val.Reg(4)) });
+  let mut bm2 = Vec[IrBlock] { buf: [], n: 0 };
+  bm2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im2, term: Term.Ret(Val.Reg(5)) });
+  let fh1 = IrFunc { name: "h1", params: ph, ret: IrTy.I64, ret_void: false, blocks: bh, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  let fmain2 = IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bm2, next_reg: 6, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(6), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  {
+    let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+    fns.push(fmain);
+    fns.push(fh);
+    match isel_module_amd64(fns) {
+      Result.Err(e) => { printf("ERR mod {}\n", e); },
+      Result.Ok(code7) => {
+        printf("=amd64call\n");
+        dump(EM_X86_64, entry_stub_amd64(code7));
+      },
+    }
+    let mut fns2 = Vec[IrFunc] { buf: [], n: 0 };
+    fns2.push(fmain2);
+    fns2.push(fh1);
+    match isel_module_amd64(fns2) {
+      Result.Err(e) => { printf("ERR mod2 {}\n", e); },
+      Result.Ok(code8) => {
+        printf("=amd64call2\n");
+        dump(EM_X86_64, entry_stub_amd64(code8));
+      },
+    }
+    let mut fns3 = Vec[IrFunc] { buf: [], n: 0 };
+    fns3.push(fmain);
+    fns3.push(fh);
+    match isel_module_arm64(fns3) {
+      Result.Err(e) => { printf("ERR mod-arm {}\n", e); },
+      Result.Ok(code9) => {
+        printf("=arm64call\n");
+        dump(EM_AARCH64, entry_stub_arm64(code9));
+      },
+    }
+    let mut fns4 = Vec[IrFunc] { buf: [], n: 0 };
+    fns4.push(fmain2);
+    fns4.push(fh1);
+    match isel_module_arm64(fns4) {
+      Result.Err(e) => { printf("ERR mod-arm2 {}\n", e); },
+      Result.Ok(code10) => {
+        printf("=arm64call2\n");
+        dump(EM_AARCH64, entry_stub_arm64(code10));
+      },
+    }
   }
 }

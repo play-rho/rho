@@ -14,6 +14,8 @@ use backends.native.CLS_GPR;
 use backends.native.CLS_FPR;
 use backends.native.isel_amd64;
 use backends.native.isel_arm64;
+use backends.native.isel_module_amd64;
+use backends.native.isel_module_arm64;
 use backends.native.reg_of;
 use backends.native.elf_static;
 use backends.native.EM_X86_64;
@@ -757,5 +759,129 @@ test "isel_arm64: a Br's block args resolve through the x16-broken sweep (5c)" {
       assert(b[28] == 0xE0 && b[29] == 0x03 && b[30] == 0x02 && b[31] == 0xAA);
       assert(b[32] == 0xC0 && b[33] == 0x03 && b[34] == 0x5F && b[35] == 0xD6);
     },
+  }
+}
+// ---- slice 6a: in-module Call (the through-memory discipline) -------------
+fn mk_call_mod() -> Vec[IrFunc] {
+  // main: t = h(20, 22); ret t — h(a,b) = a+b
+  let mut im = Vec[Inst] { buf: [], n: 0 };
+  im.push(Inst { dst: 0, op: IrOp.Const(Val.I64(20)) });
+  im.push(Inst { dst: 1, op: IrOp.Const(Val.I64(22)) });
+  let mut ca = Vec[Val] { buf: [], n: 0 };
+  ca.push(Val.Reg(0));
+  ca.push(Val.Reg(1));
+  im.push(Inst { dst: 2, op: IrOp.Call("h", ca) });
+  let mut bm = Vec[IrBlock] { buf: [], n: 0 };
+  bm.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im, term: Term.Ret(Val.Reg(2)) });
+  let ph = Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }], n: 2 };
+  let mut ih = Vec[Inst] { buf: [], n: 0 };
+  ih.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  let mut bh = Vec[IrBlock] { buf: [], n: 0 };
+  bh.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ih, term: Term.Ret(Val.Reg(2)) });
+  let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+  fns.push(IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  fns.push(IrFunc { name: "h", params: ph, ret: IrTy.I64, ret_void: false, blocks: bh, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  return fns;
+}
+test "isel module: a call parks its args, loads the argregs, calls, seats rax" {
+  let fns = mk_call_mod();
+  match isel_module_amd64(fns) {
+    Result.Err(e) => { panic("mod: " + e); },
+    Result.Ok(b) => {
+      // main: prologue; sub rsp,16 (the two call slots);
+      // movabs rax,20; movabs rdx,22; the parks ([rbp-8]/[rbp-16]);
+      // the argreg loads (rdi/rsi); call +8; mov rsi,rax (the
+      // dst home); mov rax,rsi; leave; ret — then h's 21 bytes
+      assert(len(b) as i32 == 81);
+      // sub rsp,16 (the two call slots)
+      assert(b[4] == 0x48 && b[5] == 0x81 && b[6] == 0xEC && b[7] == 16);
+      assert(b[11] == 0x48 && b[12] == 0xB8 && b[13] == 20);
+      assert(b[21] == 0x48 && b[22] == 0xBA && b[23] == 22);
+      // park v0: mov [rbp-8],rax
+      assert(b[31] == 0x48 && b[32] == 0x89 && b[33] == 0x45 && b[34] == 0xF8);
+      // park v1: mov [rbp-16],rdx
+      assert(b[35] == 0x48 && b[36] == 0x89 && b[37] == 0x55 && b[38] == 0xF0);
+      // rdi <- slot0; rsi <- slot1
+      assert(b[39] == 0x48 && b[40] == 0x8B && b[41] == 0x7D && b[42] == 0xF8);
+      assert(b[43] == 0x48 && b[44] == 0x8B && b[45] == 0x75 && b[46] == 0xF0);
+      // call rel32 +8 (h sits right after main's 60 bytes)
+      assert(b[47] == 0xE8);
+      let disp = (b[48] as i64) | (b[49] as i64) << 8 | (b[50] as i64) << 16 | (b[51] as i64) << 24;
+      assert(disp == 8);
+      // dst home rsi <- rax; the ret move; leave; ret
+      assert(b[52] == 0x48 && b[53] == 0x89 && b[54] == 0xC6);
+      assert(b[55] == 0x48 && b[56] == 0x89 && b[57] == 0xF0);
+      assert(b[58] == 0xC9 && b[59] == 0xC3);
+      // h: param landing rax<-rdi, rdx<-rsi, mov+add, leave, ret
+      assert(b[60] == 0x55 && b[61] == 0x48 && b[62] == 0x89 && b[63] == 0xE5);
+      assert(b[64] == 0x48 && b[65] == 0x89 && b[66] == 0xF8);
+      assert(b[67] == 0x48 && b[68] == 0x89 && b[69] == 0xF2);
+    },
+  }
+}
+test "isel module: arm64's non-leaf law saves LR across its own bl" {
+  let fns = mk_call_mod();
+  match isel_module_arm64(fns) {
+    Result.Err(e) => { panic("mod64: " + e); },
+    Result.Ok(b) => {
+      // main: sub sp,sp,#32 (RAW imm12 — the units law); str
+      // x30,[sp,#16] (the SCALED ldr/str imm12); movz x0,#20;
+      // movz x1,#22; parks; argreg loads; bl +6; the dst/ret
+      // moves; ldr x30; add sp,#32; ret — then h's three words
+      assert(len(b) as i32 == 68);
+      let wd = fn(k: i32) -> i64 {
+        return (b[k] as i64) | (b[k + 1] as i64) << 8 | (b[k + 2] as i64) << 16 | (b[k + 3] as i64) << 24;
+      };
+      assert(wd(0) == 0xD10083FF);
+      assert(wd(4) == 0xF9000BFE);
+      assert(wd(8) == 0xD2800280);
+      assert(wd(12) == 0xD28002C1);
+      assert(wd(16) == 0xF90003E0);
+      assert(wd(20) == 0xF90007E1);
+      assert(wd(24) == 0xF94003E0);
+      assert(wd(28) == 0xF94007E1);
+      // bl +6 — h sits after main's 14 words
+      assert(wd(32) == 0x94000006);
+      assert(wd(36) == 0xAA0003E2);
+      assert(wd(40) == 0xAA0203E0);
+      // the LR park back, the frame drop, the ret
+      assert(wd(44) == 0xF9400BFE);
+      assert(wd(48) == 0x910083FF);
+      assert(wd(52) == 0xD65F03C0);
+      // h: add x2,x0,x1; mov x0,x2; ret
+      assert(wd(56) == 0x8B010002);
+    },
+  }
+}
+test "isel module: unknown and duplicate call targets refuse by name" {
+  let fns = mk_call_mod();
+  // an out-of-module target: strip h from the known set by
+  // renaming it
+  let mut bad = Vec[IrFunc] { buf: [], n: 0 };
+  let mut fi = 0;
+  while fi < fns.len() {
+    let mut g = fns.get(fi).get();
+    if g.name == "h" {
+      g.name = "h2";
+    }
+    bad.push(g);
+    fi = fi + 1;
+  }
+  match isel_module_amd64(bad) {
+    Result.Err(e) => {
+      assert(str_contains(e, "outside the module"));
+    },
+    Result.Ok(_) => { panic("the unknown target must refuse"); },
+  }
+  // duplicates refuse
+  let fns2 = mk_call_mod();
+  let mut dup = Vec[IrFunc] { buf: [], n: 0 };
+  dup.push(fns2.get(0).get());
+  dup.push(fns2.get(0).get());
+  match isel_module_amd64(dup) {
+    Result.Err(e) => {
+      assert(str_contains(e, "duplicate fn"));
+    },
+    Result.Ok(_) => { panic("the duplicate must refuse"); },
   }
 }

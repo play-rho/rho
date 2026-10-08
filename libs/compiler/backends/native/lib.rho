@@ -789,6 +789,13 @@ fn isel_count_uses(f: IrFunc, r: u32) -> i32 {
           if x == Val.Reg(r) { n = n + 1; }
           if y == Val.Reg(r) { n = n + 1; }
         },
+        IrOp.Call(_, cargs) => {
+          let mut ci = 0;
+          while ci < cargs.len() {
+            if cargs.get(ci).get() == Val.Reg(r) { n = n + 1; }
+            ci = ci + 1;
+          }
+        },
         _ => {},
       }
       ii = ii + 1;
@@ -807,6 +814,19 @@ fn isel_count_uses(f: IrFunc, r: u32) -> i32 {
   return n;
 }
 pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let no_fns = Vec[string] { buf: [], n: 0 };
+  match isel_one_amd64(mut a, f, no_fns, "") {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(_) => { return a.finish(); },
+  }
+  return Result.Err("isel_amd64: unreachable");
+}
+// one fn's body into the (shared) asm; lp namespaces the block
+// labels so a module's fns coexist; known is the module's fn-name
+// set — a Call refuses outside it (the wasm kernel fns are not
+// native fns; the native runtime grows its own lib)
+pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> Result[bool, string] {
   if f.params.len() > 6 {
     return Result.Err("isel_amd64: stack args are a later slice");
   }
@@ -890,6 +910,32 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
           IrOp.Store(_, _, _, off) => {
             if off < 0 || off > 32760 {
               return Result.Err("isel_amd64: store offset out of the slice");
+            }
+          },
+          IrOp.Call(name, cargs) => {
+            if cargs.len() > 6 {
+              return Result.Err("isel_amd64: stack args are a later slice");
+            }
+            let mut ci = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(_) => {},
+                _ => {
+                  return Result.Err("isel_amd64: call args must be register values");
+                },
+              }
+              ci = ci + 1;
+            }
+            let mut hit = false;
+            let mut ki = 0;
+            while ki < known.len() {
+              if known.get(ki).get() == name {
+                hit = true;
+              }
+              ki = ki + 1;
+            }
+            if !hit {
+              return Result.Err("isel_amd64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
             }
           },
           _ => {
@@ -1001,6 +1047,18 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
               _ => {},
             }
           },
+          IrOp.Call(_, cargs) => {
+            // a call USES its args (the dst's def rides the
+            // generic non-Store arm above)
+            let mut ci = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+          },
           _ => {},
         }
         ii = ii + 1;
@@ -1092,7 +1150,55 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
       ai = ai + 1;
     }
   };
-  let mut a = Asm.new();
+  // the call slots ride the same frame: every Call's args and
+  // live-across values need a slot BEFORE the prologue sizes the
+  // frame (the through-memory discipline — a reg-homed value
+  // parks across the call, the argregs load from memory, no
+  // source/target collisions to resolve)
+  {
+    let mut bi2 = 0;
+    while bi2 < f.blocks.len() {
+      let b2 = f.blocks.get(bi2).get();
+      let bs2 = base.get(bi2).get();
+      let mut ii2 = 0;
+      while ii2 < b2.insts.len() {
+        match b2.insts.get(ii2).get().op {
+          IrOp.Call(_, cargs) => {
+            let cpos = bs2 + 1 + ii2;
+            let mut ri = 0;
+            while ri < nr {
+              let iv = ivs.get(ri).get();
+              let mut needs = false;
+              // an arg: its value feeds an argreg load
+              let mut ci = 0;
+              while ci < cargs.len() {
+                match cargs.get(ci).get() {
+                  Val.Reg(r2) => {
+                    if r2 as i32 == ri { needs = true; }
+                  },
+                  _ => {},
+                }
+                ci = ci + 1;
+              }
+              // live across (defined at/before, used after; the
+              // dst itself is born at the call)
+              if ri != b2.insts.get(ii2).get().dst as i32 && iv.start <= cpos && iv.end > cpos {
+                needs = true;
+              }
+              if needs && sel.reg_of.get(ri).get() != "" && sel.slot_of.get(ri).get() < 0 {
+                sel.slot_of.set(ri, sel.frameslots);
+                sel.frameslots = sel.frameslots + 1;
+              }
+              ri = ri + 1;
+            }
+          },
+          _ => {},
+        }
+        ii2 = ii2 + 1;
+      }
+      bi2 = bi2 + 1;
+    }
+  };
   // prologue: push rbp; mov rbp,rsp; sub rsp, framesz (aligned)
   a.emit8(0x55);
   a.emit8(0x48);
@@ -1136,7 +1242,7 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
   let mut bi = 0;
   while bi < f.blocks.len() {
     let b = f.blocks.get(bi).get();
-    a.label("b" + format("{}", bi as i64));
+    a.label(lp + "b" + format("{}", bi as i64));
     let mut ii = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
@@ -1322,6 +1428,99 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
             },
           }
         },
+        IrOp.Call(name, cargs) => {
+          // the through-memory discipline: park the args and the
+          // live-across values in their (pre-assigned) slots,
+          // load the argregs from memory, call, reload, and
+          // seat the result
+          let cpos = base.get(bi).get() + 1 + ii;
+          let mut ri = 0;
+          while ri < nr {
+            let iv = ivs.get(ri).get();
+            let mut park = false;
+            let mut ci = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r2) => {
+                  if r2 as i32 == ri {
+                    park = true;
+                  }
+                },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+            if ri != ins.dst as i32 && iv.start <= cpos && iv.end > cpos {
+              park = true;
+            }
+            if park && sel.reg_of.get(ri).get() != "" {
+              let home = sel.reg_of.get(ri).get();
+              match amd64_regcode(home) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(hr) => {
+                  emit_spill_store(mut a, hr, sel.slot_of.get(ri).get());
+                },
+              }
+            }
+            ri = ri + 1;
+          }
+          // the argregs load from the slots
+          {
+            let mut ci = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r2) => {
+                  let ar = amd64_regcode(sysv_argreg(ci));
+                  match ar {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(arc) => {
+                      emit_spill_load(mut a, arc, sel.slot_of.get(r2 as i32).get());
+                    },
+                  }
+                },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+          };
+          // call rel32 fn_<name>
+          a.emit8(0xE8);
+          a.rel32("fn_" + name, 0);
+          // the dst: home <- rax (or its slot)
+          {
+            let home = sel.reg_of.get(ins.dst as i32).get();
+            if home != "" {
+              match amd64_regcode(home) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(hr) => {
+                  if hr != 0 {
+                    emit_rr(mut a, 0x89, 0, hr);
+                  }
+                },
+              }
+            } else {
+              emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as i32).get());
+            }
+          };
+          // the live-across reloads (the args that died at the
+          // call stay parked; their slots are dead)
+          {
+            let mut ri = 0;
+            while ri < nr {
+              let iv = ivs.get(ri).get();
+              if ri != ins.dst as i32 && iv.start <= cpos && iv.end > cpos && sel.reg_of.get(ri).get() != "" {
+                let home = sel.reg_of.get(ri).get();
+                match amd64_regcode(home) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(hr) => {
+                    emit_spill_load(mut a, hr, sel.slot_of.get(ri).get());
+                  },
+                }
+              }
+              ri = ri + 1;
+            }
+          };
+        },
         _ => {
           return Result.Err("isel_amd64: unreachable op");
         },
@@ -1366,7 +1565,7 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
           Result.Ok(_) => {},
         }
         a.emit8(0xE9);
-        a.rel32("b" + format("{}", bt as i64), 0);
+        a.rel32(lp + "b" + format("{}", bt as i64), 0);
       },
       Term.BrIf(c, bt, _, be, _) => {
         // the trailing compare already set the flags when its
@@ -1413,13 +1612,51 @@ pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
         let ccb = 0x80 + cc;
         a.emit8(0x0F);
         a.emit8(ccb as u8);
-        a.rel32("b" + format("{}", bt as i64), 0);
+        a.rel32(lp + "b" + format("{}", bt as i64), 0);
         a.emit8(0xE9);
-        a.rel32("b" + format("{}", be as i64), 0);
+        a.rel32(lp + "b" + format("{}", be as i64), 0);
       },
       _ => {},
     }
     bi = bi + 1;
+  }
+  return Result.Ok(true);
+}
+// a whole module of fns into one image (slice 6a): fns lay out
+// sequentially, each stamped fn_<name> at its first byte (the
+// call targets); the first fn is the entry. Duplicate names
+// refuse; a Call may only target a module fn
+pub fn isel_module_amd64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  {
+    let mut fi = 0;
+    while fi < funcs.len() {
+      let nm = funcs.get(fi).get().name;
+      let mut dup = false;
+      let mut ni = 0;
+      while ni < names.len() {
+        if names.get(ni).get() == nm {
+          dup = true;
+        }
+        ni = ni + 1;
+      }
+      if dup {
+        return Result.Err("isel_module_amd64: duplicate fn '" + nm + "'");
+      }
+      names.push(nm);
+      fi = fi + 1;
+    }
+  };
+  let mut a = Asm.new();
+  let mut fi = 0;
+  while fi < funcs.len() {
+    let f = funcs.get(fi).get();
+    a.label("fn_" + f.name);
+    match isel_one_amd64(mut a, f, names, "fn_" + f.name + "_") {
+      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(_) => {},
+    }
+    fi = fi + 1;
   }
   return a.finish();
 }
@@ -1834,6 +2071,17 @@ fn sel_store_back64(mut sel: Sel, mut a: Asm, dst: u32, live: string) {
   }
 }
 pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let no_fns = Vec[string] { buf: [], n: 0 };
+  match isel_one_arm64(mut a, f, no_fns, "") {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(_) => { return a.finish_branches(); },
+  }
+  return Result.Err("isel_arm64: unreachable");
+}
+// one fn's body into the shared asm (the amd64 twin); lp
+// namespaces the block labels, known gates the call targets
+pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> Result[bool, string] {
   if f.params.len() > 8 {
     return Result.Err("isel_arm64: stack args are a later slice");
   }
@@ -1913,6 +2161,32 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
           IrOp.Store(_, _, _, off) => {
             if off < 0 || off > 32760 || off % 8 != 0 {
               return Result.Err("isel_arm64: store offset must be an 8-aligned imm12 word");
+            }
+          },
+          IrOp.Call(name, cargs) => {
+            if cargs.len() > 8 {
+              return Result.Err("isel_arm64: stack args are a later slice");
+            }
+            let mut ci = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(_) => {},
+                _ => {
+                  return Result.Err("isel_arm64: call args must be register values");
+                },
+              }
+              ci = ci + 1;
+            }
+            let mut hit = false;
+            let mut ki = 0;
+            while ki < known.len() {
+              if known.get(ki).get() == name {
+                hit = true;
+              }
+              ki = ki + 1;
+            }
+            if !hit {
+              return Result.Err("isel_arm64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
             }
           },
           _ => {
@@ -2023,6 +2297,18 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
               _ => {},
             }
           },
+          IrOp.Call(_, cargs) => {
+            // a call USES its args (the dst's def rides the
+            // generic non-Store arm above)
+            let mut ci = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+          },
           _ => {},
         }
         ii = ii + 1;
@@ -2113,14 +2399,93 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
       ai = ai + 1;
     }
   };
-  let mut a = Asm.new();
-  // prologue: sub sp, sp, #framesz (16-aligned)
-  if sel.frameslots > 0 {
-    let mut fs = sel.frameslots * 8;
-    while fs % 16 != 0 {
-      fs = fs + 8;
+  // (the shared asm arrives pre-built; the prologue follows)
+  // the call slots ride the same frame (the amd64 twin): every
+  // Call's args and live-across values need a slot BEFORE the
+  // prologue sizes the frame
+  {
+    let mut bi2 = 0;
+    while bi2 < f.blocks.len() {
+      let b2 = f.blocks.get(bi2).get();
+      let bs2 = base.get(bi2).get();
+      let mut ii2 = 0;
+      while ii2 < b2.insts.len() {
+        match b2.insts.get(ii2).get().op {
+          IrOp.Call(_, cargs) => {
+            let cpos = bs2 + 1 + ii2;
+            let mut ri = 0;
+            while ri < nr {
+              let iv = ivs.get(ri).get();
+              let mut needs = false;
+              let mut ci = 0;
+              while ci < cargs.len() {
+                match cargs.get(ci).get() {
+                  Val.Reg(r2) => {
+                    if r2 as i32 == ri {
+                      needs = true;
+                    }
+                  },
+                  _ => {},
+                }
+                ci = ci + 1;
+              }
+              if ri != b2.insts.get(ii2).get().dst as i32 && iv.start <= cpos && iv.end > cpos {
+                needs = true;
+              }
+              if needs && sel.reg_of.get(ri).get() != "" && sel.slot_of.get(ri).get() < 0 {
+                sel.slot_of.set(ri, sel.frameslots);
+                sel.frameslots = sel.frameslots + 1;
+              }
+              ri = ri + 1;
+            }
+          },
+          _ => {},
+        }
+        ii2 = ii2 + 1;
+      }
+      bi2 = bi2 + 1;
     }
-    let w = (0xD1000000 as i64) | (((fs / 8) << 10) as i64) | ((31 << 5) as i64) | (31) as i64;
+  };
+  // a fn that CALLS is non-leaf: x30 (LR) must survive its own
+  // bl — the frame grows a 16-aligned LR slot at [sp,#fs]
+  let mut any_call = false;
+  {
+    let mut bi3 = 0;
+    while bi3 < f.blocks.len() {
+      let mut ii3 = 0;
+      while ii3 < f.blocks.get(bi3).get().insts.len() {
+        match f.blocks.get(bi3).get().insts.get(ii3).get().op {
+          IrOp.Call(_, _) => { any_call = true; },
+          _ => {},
+        }
+        ii3 = ii3 + 1;
+      }
+      bi3 = bi3 + 1;
+    }
+  };
+  let mut fsz = sel.frameslots * 8;
+  while fsz % 16 != 0 {
+    fsz = fsz + 8;
+  }
+  let lr_at = fsz;
+  if any_call {
+    fsz = fsz + 16;
+  }
+  // prologue: sub sp, sp, #frame (+ the LR park when non-leaf)
+  if fsz > 0 {
+    // ADD/SUB immediates are RAW bytes (STR/LDR imm12 is the
+    // one scaled by 8) — the slice-4 units defect, caught by the
+    // first spill-frame execution (sub sp,sp,#4 misaligned the
+    // frame; str [sp+16] faulted)
+    if fsz > 4095 {
+      return Result.Err("isel_arm64: frame over the imm12 raw cap (a later slice)");
+    }
+    let w = (0xD1000000 as i64) | ((fsz << 10) as i64) | ((31 << 5) as i64) | (31) as i64;
+    a.emit32le(w as u32);
+  }
+  if any_call {
+    // STR X30, [sp, #lr_at]
+    let w = (0xF9000000 as i64) | (((lr_at / 8) << 10) as i64) | ((31 << 5) as i64) | (30) as i64;
     a.emit32le(w as u32);
   }
   // params: x0..x7 -> homes (MOV or STR)
@@ -2149,7 +2514,7 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
   let mut bi = 0;
   while bi < f.blocks.len() {
     let b = f.blocks.get(bi).get();
-    a.label("b" + format("{}", bi as i64));
+    a.label(lp + "b" + format("{}", bi as i64));
     let mut ii = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
@@ -2301,6 +2666,95 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
             },
           }
         },
+        IrOp.Call(name, cargs) => {
+          // the through-memory discipline (the amd64 twin): park
+          // the args and live-across values, load x0..x7 from
+          // memory, BL the callee, reload, seat x0
+          let cpos = base.get(bi).get() + 1 + ii;
+          let mut ri = 0;
+          while ri < nr {
+            let iv = ivs.get(ri).get();
+            let mut park = false;
+            let mut ci = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r2) => {
+                  if r2 as i32 == ri {
+                    park = true;
+                  }
+                },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+            if ri != ins.dst as i32 && iv.start <= cpos && iv.end > cpos {
+              park = true;
+            }
+            if park && sel.reg_of.get(ri).get() != "" {
+              let home = sel.reg_of.get(ri).get();
+              match arm64_regcode(home) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(hr) => {
+                  arm64_spill_store(mut a, hr, sel.slot_of.get(ri).get() * 8);
+                },
+              }
+            }
+            ri = ri + 1;
+          }
+          // the argregs load from the slots: LDR Xt, [sp,#off]
+          {
+            let mut ci = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r2) => {
+                  let off = sel.slot_of.get(r2 as i32).get() * 8;
+                  let w = (0xF9400000 as i64) | (((off / 8 & 4095) as i64) << 10) | ((31 << 5) as i64) | (ci as i64);
+                  a.emit32le(w as u32);
+                },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+          };
+          // BL fn_<name> (rel26)
+          a.note_branch("fn_" + name, (0x94000000 as u32), 26);
+          // the dst: home <- x0 (ORR), or its slot
+          {
+            let home = sel.reg_of.get(ins.dst as i32).get();
+            if home != "" {
+              match arm64_regcode(home) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(hr) => {
+                  if hr != 0 {
+                    let w = (0xAA0003E0 as i64) | ((hr) as i64);
+                    a.emit32le(w as u32);
+                  }
+                },
+              }
+            } else {
+              arm64_spill_store(mut a, 0, sel.slot_of.get(ins.dst as i32).get() * 8);
+            }
+          };
+          // the live-across reloads: LDR Xhome, [sp,#off]
+          {
+            let mut ri = 0;
+            while ri < nr {
+              let iv = ivs.get(ri).get();
+              if ri != ins.dst as i32 && iv.start <= cpos && iv.end > cpos && sel.reg_of.get(ri).get() != "" {
+                let home = sel.reg_of.get(ri).get();
+                match arm64_regcode(home) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(hr) => {
+                    let off = sel.slot_of.get(ri).get() * 8;
+                    let w = (0xF9400000 as i64) | (((off / 8 & 4095) as i64) << 10) | ((31 << 5) as i64) | (hr as i64);
+                    a.emit32le(w as u32);
+                  },
+                }
+              }
+              ri = ri + 1;
+            }
+          };
+        },
         _ => {
           return Result.Err("isel_arm64: unreachable op");
         },
@@ -2328,15 +2782,17 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
           },
           _ => {},
         }
-        if sel.frameslots > 0 {
-          let mut fs = sel.frameslots * 8;
-          while fs % 16 != 0 {
-            fs = fs + 8;
-          }
-          let w = (0x91000000 as i64) | (((fs / 8) << 10) as i64) | ((31 << 5) as i64) | (31) as i64;
+        // epilogue: the LR park back, then the frame drop
+        if any_call {
+          // LDR X30, [sp, #lr_at]
+          let w = (0xF9400000 as i64) | (((lr_at / 8) << 10) as i64) | ((31 << 5) as i64) | (30) as i64;
           a.emit32le(w as u32);
         }
-        // RET (returns through x30, untouched — leaf fns)
+        if fsz > 0 {
+          let w = (0x91000000 as i64) | ((fsz << 10) as i64) | ((31 << 5) as i64) | (31) as i64;
+          a.emit32le(w as u32);
+        }
+        // RET (through x30 — restored for non-leaf fns)
         a.emit32le(0xD65F03C0 as u32);
       },
       Term.Br(bt, args) => {
@@ -2359,7 +2815,7 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
           Result.Ok(_) => {},
         }
         // B .bt (rel26; patched in finish)
-        a.note_branch("b" + format("{}", bt as i64), (0x14000000 as u32), 26);
+        a.note_branch(lp + "b" + format("{}", bt as i64), (0x14000000 as u32), 26);
       },
       Term.BrIf(c, bt, _, be, _) => {
         let mut fused_here = false;
@@ -2386,7 +2842,7 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
                     Result.Err(e) => { return Result.Err(e); },
                     Result.Ok(hr) => {
                       // CBNZ Xs, .skip (skip the else-branch B)
-                      a.note_branch("b" + format("{}", bt as i64), (0xB4000000 as u32) | ((hr as u32) << 5), 19);
+                      a.note_branch(lp + "b" + format("{}", bt as i64), (0xB4000000 as u32) | ((hr as u32) << 5), 19);
                       // fallthrough guard: the B below is the
                       // else; CBNZ must jump PAST it (+2 words)
                     },
@@ -2398,14 +2854,51 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
           }
         } else {
           // B.cond .bt (imm19)
-          a.note_branch("b" + format("{}", bt as i64), (0x54000000 as i64 | (((cc & 15) << 12) as i64)) as u32, 19);
+          a.note_branch(lp + "b" + format("{}", bt as i64), (0x54000000 as i64 | (((cc & 15) << 12) as i64)) as u32, 19);
         }
         // B .be
-        a.note_branch("b" + format("{}", be as i64), (0x14000000 as u32), 26);
+        a.note_branch(lp + "b" + format("{}", be as i64), (0x14000000 as u32), 26);
       },
       _ => {},
     }
     bi = bi + 1;
+  }
+  return Result.Ok(true);
+}
+// a whole module of fns into one image (the amd64 twin): fns
+// lay out sequentially, each stamped fn_<name>, the first fn is
+// the entry; the BL notes resolve at the one finish_branches
+pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  {
+    let mut fi = 0;
+    while fi < funcs.len() {
+      let nm = funcs.get(fi).get().name;
+      let mut dup = false;
+      let mut ni = 0;
+      while ni < names.len() {
+        if names.get(ni).get() == nm {
+          dup = true;
+        }
+        ni = ni + 1;
+      }
+      if dup {
+        return Result.Err("isel_module_arm64: duplicate fn '" + nm + "'");
+      }
+      names.push(nm);
+      fi = fi + 1;
+    }
+  };
+  let mut a = Asm.new();
+  let mut fi = 0;
+  while fi < funcs.len() {
+    let f = funcs.get(fi).get();
+    a.label("fn_" + f.name);
+    match isel_one_arm64(mut a, f, names, "fn_" + f.name + "_") {
+      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(_) => {},
+    }
+    fi = fi + 1;
   }
   return a.finish_branches();
 }
