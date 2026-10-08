@@ -982,3 +982,52 @@ dispatch, `x.clone()` an ordinary method call. Five laws:
 
 Generic impls (`impl[T: Clone] Clone for Pair[T]`) ride §4's
 generic-impl law unchanged.
+
+## 27. Threads and capability gating (W.0.2.3h, 0.2.x additive)
+
+Sharing is **explicit**, and thread availability is a **build-time
+capability, never a runtime probe**. Eight laws:
+
+1. **`Shared[T]` — the atomic-counting wrapper** (a builtin type
+   former, `T` a struct type): a value that crosses a thread
+   boundary lives in `Shared[T]`; every retain/release the
+   counting law (spec §1.4) inserts on it is an **atomic RMW**
+   (`Shared.from(v)` wraps, `s.get()` borrows under the shared
+   count). Ordinary objects are untouched — single-threaded
+   programs pay nothing.
+2. **`Atomic[T]` — the atomic slot** (a builtin type former,
+   `T` one of the integer or bool types): `Atomic.new(v)`,
+   `a.load()`, `a.store(v)`, `a.fetch_add(n)`, `a.fetch_sub(n)`,
+   `a.cas(expect, want) -> bool` — each a single atomic lane.
+   Nothing else may sit in the slot (no Managed values: the
+   counting law owns those, and `Shared` is the shared form).
+3. **`weak` is thread-affine**: a `weak[T]` view may be used only
+   by the thread that created it; passing one across a spawn
+   boundary is a compile error (weak death observation stays
+   deterministic — spec §8).
+4. **`Shared`/`Atomic` are never-listed**: never comparable,
+   never hashable, never printable, no impls, never FFI seats
+   (§16's family; §1.6's whitelist). `Atomic[T]` is zero-safe
+   exactly when `T` is; `Shared[T]` is not zero-safe (a
+   reference).
+5. **Capability is a root const**: `have_threads: bool` is a
+   build parameter (`spec` §6, `--set have_threads=false`);
+   dead-branch pruning removes the unavailable path at compile
+   time — zero size, zero runtime cost. When a program spawns on
+   a host that refuses, the **named panic** `thread: spawn
+   refused by host` closes the gap (both halves: compile-time
+   pruning for size, the runtime panic for honesty).
+6. **The spawn surface is a prelude anchor** (`thread_spawn`),
+   like the io syscall anchors — call sites desugar to the
+   target's tail; on `wasm32-wasi` (no atomics — the module would
+   fail validation) the anchor is inert and spawning is the
+   refusal above or a `have_threads=false` compile error.
+7. **Target profiles** (plan §4.5/D19): `wasm32-wasi` — no
+   atomics; `wasm32-wasi-threads` — shared memory + atomics;
+   native — atomics. A module using atomics on a non-threads
+   target fails validation, so this is known at BUILD time.
+8. **Multithreaded programs sit outside the deterministic
+   floor**: interleaving is nondeterministic; `// concurrent:
+   true` marks such tests (spec §12) — verified by repeat-run
+   invariants (run N times, compare final state), excluded from
+   the canary and byte comparison.

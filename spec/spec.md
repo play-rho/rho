@@ -106,7 +106,14 @@ Retains/releases are inserted mechanically:
 Objects are born **zero-fresh** (`rc` 0) — the consumer's retain is
 the only owner, so every keep/release pair balances and `rc` reaches
 exactly 0 at the last owner's exit; exact counts are law because
-weak death is observable. A container (a struct, slice, or
+weak death is observable.
+
+**The shared amendment (W.0.2.3h)**: on ordinary objects the
+insertion stays pure-local as above. On `Shared[T]` (type-system
+§27) every inserted retain/release is an **atomic RMW** — the
+insertion is mechanical exactly as before, only atomic at shared
+points; counts stay exact, and single-threaded programs pay
+nothing. A container (a struct, slice, or
 closure environment owning managed fields) walks its elements
 only at the **death check** —
 the release that takes `rc` to 0. Redundant retain/release pairs may
@@ -171,7 +178,8 @@ struct rho_vtable {                 /* the walker table, widened */
   (parse-level, standing), tuple parameters or results (rho's
   by-value aggregate shape — pass a struct reference or separate
   scalars), any multi-lane seat (until an sret lowering exists),
-  and `fn`/`weak` types on either side — never in the whitelist.
+  and `fn`/`weak`/`Shared`/`Atomic` types on either side —
+  never in the whitelist.
 - **Borrow validity**: a `(ptr, len)` handed across the boundary
   is valid **until the next rho call that can allocate or grow**;
   a caller that needs it longer calls `rho_pin` for an
@@ -223,6 +231,7 @@ channel.
 | `eq cycle`            | default `==` met a strong reference cycle  |
 | `hash cycle`          | default `hash` met a strong reference cycle |
 | `unwrap on empty`     | prelude `Option.get` / `Result.unwrap` on None |
+| `thread: spawn refused by host` | a spawn reached a host with no threads (W.0.2.3h; the capability const prunes the path at compile time — this panic is the honesty backstop) |
 
 Stack overflow is a **defined panic** (exit 101, message `panic:
 stack overflow`), detected by the executing **rho runtime's** own
@@ -303,6 +312,11 @@ weak back-edge pattern never meets these panics.
   the live branch is checked and emitted; dead branches are skipped
   whole (parsed, not checked). `use` statements in dead branches are
   pruned (reachability prunes modules).
+- **Capability consts** (W.0.2.3h): `have_threads: bool` is the
+  thread capability — an ordinary overridable root const whose
+  dead branches prune whole (`--set have_threads=false`); a spawn
+  on a refusing host is the named panic in §3, never a silent
+  no-op.
 
 ## 7. Compilation model
 
@@ -337,6 +351,11 @@ weak back-edge pattern never meets these panics.
   **byte-identical output**: the wasm module, diagnostics, symbol
   order, folded constants — all of it. No timestamps, no hash-seed
   order, no environment-dependent behavior.
+- **Multithreaded programs sit outside the byte floor**
+  (W.0.2.3h): interleaving is nondeterministic, so output
+  comparison cannot apply — the `// concurrent: true` protocol
+  (§12) verifies repeat-run invariants instead; `weak` death
+  observation stays single-threaded by §27-3's affinity law.
 - Different backends / different compilers (boot vs self-hosted):
   bytes differ, **behavior must match** — stdout + exit code.
 - **Object placement is unobservable**: addresses are never values,
@@ -591,3 +610,9 @@ cap, and the verb exits 1 on any failure **including when nothing
 matched**. Test blocks are checked in every mode, emitted only under
 the verb. No kernel growth, no new mechanisms: the protocol lowers
 through build parameters and the existing panic law.
+**`// concurrent: true`** (W.0.2.3h) marks a file test whose
+program uses threads: `// out:` pinning does not apply (interleaving
+is nondeterministic); the runner verifies **repeat-run invariants**
+instead — the program runs N times, every run must exit cleanly
+and agree on any `// final:` lines (state, not schedule). Such
+cases are excluded from the canary and from byte comparison.

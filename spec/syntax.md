@@ -304,9 +304,10 @@ extern := 'extern' name ':' fn_type ';'
   tuple parameters or results (rho's by-value aggregate shape —
   pass a struct reference or separate scalars), any multi-lane
   seat — a payload enum's tag+row or a wide row (until an sret
-  lowering exists) — and `fn`/`weak` parameter or result types
-  (never in the whitelist; a closure's captures and a weak view
-  are rho-internal shapes).
+  lowering exists) — and `fn`/`weak`/`Shared`/`Atomic` parameter
+  or result types (never in the whitelist; a closure's captures,
+  a weak view, and the shared/atomic cells are rho-internal
+  shapes).
 
 ### 4.4 use and pub use
 

@@ -2916,6 +2916,32 @@ first). The additive law (plan §0) governs everything.
 - [ ] **W.0.2.3h** threads + capability gating (§4): Shared[T]/
       Atomic[T], weak thread-affinity, `// concurrent: true`
       protocol, capability consts + the named host refusal.
+      [docs-first settled 2026-10-08 session 21: type-system §27
+      (eight laws — Shared[T] the atomic-counting wrapper over
+      struct refs with Shared.from/get, Atomic[T] the scalar slot
+      with new/load/store/fetch_add/fetch_sub/cas, weak's
+      thread affinity as a COMPILE error at spawn boundaries,
+      the never-list seat + zero-safety split, the have_threads
+      capability const with dead-branch pruning + the
+      'thread: spawn refused by host' named panic, the
+      thread_spawn PRELUDE ANCHOR (inert on wasm32-wasi where
+      atomics fail validation — the surface desugars per
+      target), the D19 profile table, and the
+      outside-the-deterministic-floor law); spec.md amended in
+      FIVE places (§1.4 the shared amendment — atomic RMW at
+      shared points, counts stay exact; §3 the panic row; §6
+      the capability const; §8 the concurrent exclusion; §12 the
+      // concurrent: true + // final: repeat-run protocol);
+      §1.6/syntax §4.3 whitelist gains Shared/Atomic refusals.
+      SLICES: h1 = docs-first (this); h2 = the checker surface
+      (Shared/Atomic type formers + their never-list seats +
+      the spawn-boundary weak refusal + capability const) with
+      NO emission (the types refuse to emit on wasm32-wasi by
+      the profile law — a clean named diagnostic, not a
+      validation failure); h3 = the concurrent test-protocol
+      runner leg (// concurrent: true + // final: repeats);
+      h4 = the wasi-threads profile (shared memory + the atomic
+      lanes) — may ride native 0.3.0's timeline.]
 - [ ] **W.0.2.3i** `become` + the Iterator protocol with for-in.
 - [ ] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set).
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
