@@ -1,0 +1,13 @@
+// spec: type-system §28-2 — the trait's arguments are
+// arity-checked at the impl
+// expect: trait argument(s)
+trait Feed[T] {
+  fn next(mut self) -> Option[T],
+}
+struct C { n: i32 }
+impl Feed for C {
+  fn next(mut self) -> Option[i32] {
+    return Option.None;
+  }
+}
+fn main() -> i32 { return 0; }

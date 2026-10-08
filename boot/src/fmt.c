@@ -1112,6 +1112,7 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             if (d->pub) f_str(&f, "pub ");
             f_str(&f, "trait ");
             f_str(&f, sym_str(d->u.trait_.name));
+            f_gparams(&f, d->u.trait_.gparams);
             f_str(&f, " {\n");
             for (usize k = 0; k < ALEN(d->u.trait_.members); k++) {
                 Node *m = d->u.trait_.members[k];
@@ -1155,6 +1156,15 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             for (usize k = 0; k < ALEN(d->u.impl_.trait_path->u.path.segs); k++) {
                 if (k) f_str(&f, ".");
                 f_str(&f, sym_str(d->u.impl_.trait_path->u.path.segs[k]));
+            }
+            // W.0.2.3i: the trait's own type args
+            if (ALEN(d->u.impl_.trait_targs)) {
+                f_str(&f, "[");
+                for (usize k = 0; k < ALEN(d->u.impl_.trait_targs); k++) {
+                    if (k) f_str(&f, ", ");
+                    f_ty(&f, d->u.impl_.trait_targs[k]);
+                }
+                f_str(&f, "]");
             }
             f_str(&f, " for ");
             f_str(&f, sym_str(d->u.impl_.target));

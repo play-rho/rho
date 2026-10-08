@@ -116,6 +116,8 @@ ok   file:tests/diag/shared_ffi_test.rho
 ok   file:tests/diag/shared_nonstruct_test.rho
 ok   file:tests/diag/static_privacy_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
+ok   file:tests/diag/trait_arg_arity_test.rho
+ok   file:tests/diag/trait_no_args_test.rho
 ok   file:tests/diag/trait_satisfaction_test.rho
 ok   file:tests/diag/tuple_comptime_test.rho
 ok   file:tests/diag/tuple_exhaustive_test.rho
@@ -176,6 +178,7 @@ ok   file:tests/lang/f32_cmp_lane_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/for_test.rho
+ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/imm_lane_test.rho
@@ -276,4 +279,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-278/278 passed
+281/281 passed

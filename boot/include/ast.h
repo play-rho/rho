@@ -144,12 +144,14 @@ typedef struct {
 
 typedef struct {
     Sym name;
+    GParam *gparams;     // W.0.2.3i: the trait's own parameters
     Node **members;      // ND_FN: body-less = signature, with body = default
 } TraitNode;
 
 typedef struct {
     GParam *gparams;     // the impl's own generics prefix
     Node *trait_path;    // ND_PATH
+    Ty **trait_targs;    // W.0.2.3i: the trait's own type args
     Sym target;          // impltype: ident ['[' ident, ... ']']
     Sym *targs;          // target bracket contents (fresh variable names)
     Node **methods;      // ND_FN

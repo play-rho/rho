@@ -1031,3 +1031,66 @@ capability, never a runtime probe**. Eight laws:
    true` marks such tests (spec §12) — verified by repeat-run
    invariants (run N times, compare final state), excluded from
    the canary and byte comparison.
+
+## 28. `become` and the Iterator protocol (W.0.2.3i, 0.2.x additive)
+
+### 28.1 `become` — the guaranteed tail call
+
+```
+become := 'become' expr ';'
+```
+
+A **statement** legal only in tail position: the last statement of
+a fn's body (or of a block whose value is the fn's value), where a
+`return` could stand. Six laws:
+
+1. **The operand is a call** whose result type matches the fn's
+   return type exactly (no coercion, no `as`).
+2. **Self-recursion reuses the frame**: `become f(...)` where the
+   callee is the ENCLOSING fn (through a generic instance: the
+   same emitted clone) lowers to the block-parameter loop —
+   constant stack, the M5 metric (≥ 10⁶ depth) holds.
+3. **Cross-fn `become` refuses at emission in this cut** with a
+   named diagnostic — frame reuse across fns rides the wasm
+   tail-call proposal (a registered follow-up); the checker still
+   accepts the shape so libraries can carry it.
+4. **The scope's death path runs first**: `become` is a scope exit
+   — the frame's managed locals release (and `defer`s fire) before
+   the jump, exactly as a `return` through the same tail.
+5. **Not in tail position refuses**: a `become` anywhere else (mid
+   block, inside a loop body that continues, an arm that falls
+   through) is a compile error naming the position.
+6. **`become` interacts with no other surface**: no value (the
+   statement is unit), no divergence change (§17 counts it a
+   definite exit exactly like `return`).
+
+### 28.2 The Iterator protocol
+
+```
+trait Iterator[T] { fn next(mut self) -> Option[T] }
+```
+
+The prelude declares it; an impl targets a user struct in its home
+module (the §15 family law). `next` advances the iterator and
+answers `Option[T]` — `Some(item)` or `None` (exhausted). The
+shape is sealed (`next` with exactly one `mut self`, an
+`Option[T]` return, declares only here and its impls — §26's twin
+seal). Five laws:
+
+1. **`for x in it` over an Iterator** desugars to `loop { match
+   it.next() { Some(x) => { body }, None => break } }` — the
+   iterator is consumed; the range/slice/Vec forms (the R6 index
+   loop, zero kernel growth) keep their existing lowering.
+2. The iterator value is **moved into the loop** (a `mut` binding
+   the desugar owns); using it after the `for` is an error.
+3. The element type `T` rides the trait's generic parameter (§4's
+   ordinary machinery — associated types are 0.4.0); `for` binds
+   `x: T` fresh per iteration (an immutable copy, R6's law).
+4. **No default, no derive**: the impl's body IS the advancement
+   (§25/§26's law); marker-less — an Iterator with no impl
+   satisfies nothing.
+5. `next` may not be called after `None` (a capacity the impl may
+   assume; the prelude's adapters never do it).
+
+The prelude grows no adapters in this wave — `Map.entries`,
+`Vec.iter`, and the combinators are std surface for later waves.

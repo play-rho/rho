@@ -2962,6 +2962,40 @@ first). The additive law (plan §0) governs everything.
       // concurrent: true runner has nothing to run until h4's
       spawn surface exists; the protocol text is law (§12).]
 - [ ] **W.0.2.3i** `become` + the Iterator protocol with for-in.
+      [docs-first settled 2026-10-08 session 21: type-system §28
+      (become's six laws — self-recursion reuses the frame via the
+      tco loop, cross-fn refuses at emission in this cut riding
+      the wasm tail-call proposal follow-up, the scope's death
+      path runs first, tail-position-only, no value, §17 counts
+      it a definite exit; the Iterator protocol — trait
+      Iterator[T] { fn next(mut self) -> Option[T] }, the shape
+      sealed, for-in desugars to the next() loop, the iterator
+      moved into the loop, T rides §4's ordinary machinery, no
+      default/derive, no next-after-None) + syntax.md's become/
+      for-in rows. THE DISCOVERY: GENERIC TRAITS did not exist —
+      the prerequisite surface.
+      i1 LANDED 2026-10-08 session 21 on both compilers: generic
+      trait DECLS parse (trait Feed[T] — the trait's own
+      gparams), impls bind them (impl Feed[i32] for C; the trait
+      targs as TYPES, an impl-level tvar legal), member sigs
+      validate under the trait's tvar context (boot's annotation
+      walk gained the ND_TRAIT arm — members were never walked;
+      in_decl_self finally SET, it was a dead flag), boot's
+      satisfaction substitutes the trait's targs in the shape
+      compare (sig_matches carries the subs), self's arity
+      checks both ways (missing args, args on a parameter-less
+      trait), both fmt printers round-trip the new forms.
+      Pins: generic_trait_test (concrete targ, the generic
+      impl[T] Feed[T] for Wrap[T], dispatch through both, the
+      exhausted None) + 2 diag rows. Verification: selftest
+      2099/0; suites 281/281; battery 220/220; superdiff 276/0/5;
+      typarity 126/126; astparity 169/169; BOTH canaries unmoved;
+      fmt fixpoint both printers. i2 (the prelude Iterator decl +
+      for-in desugar) and i3 (become) follow; OPEN: trait
+      DEFAULT members referencing T (the materialization
+      substitutes Self only — boot side); bounds carrying trait
+      targs ([T: Iterator[i32]]) — deferred with the associated-
+      types wave.]
 - [ ] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set).
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.

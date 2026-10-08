@@ -363,7 +363,18 @@ defer  := 'defer' expr ';'
 while  := [ident ':'] 'while' expr block
 loop   := [ident ':'] 'loop' block
 for    := [ident ':'] 'for' ident 'in' expr ['..' expr] block
+become := 'become' expr ';'
 ```
+
+- **`become` (W.0.2.3i, 0.2.x additive)**: the guaranteed tail
+  call — a statement legal only where a `return` could stand
+  (type-system §28-1's position law); `become f(args);` reuses
+  the frame on self-recursion, refuses at emission cross-fn in
+  this cut (the tail-call proposal follow-up).
+- **`for x in it` over an Iterator (W.0.2.3i)**: when the
+  operand's type implements `Iterator[T]`, the statement desugars
+  to the `next()` loop (type-system §28-2); range/slice/Vec
+  operands keep the R6 index-loop lowering unchanged.
 
 - **Every block has a value**: the optional final expression,
   written without a semicolon, is the block's value; a block with

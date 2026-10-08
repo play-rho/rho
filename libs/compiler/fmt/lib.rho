@@ -1638,6 +1638,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       }
       put(mut f, "trait ");
       put(mut f, d.name);
+      f_gparams(mut f, d.gparams);
       put(mut f, " {\n");
       let mut m = 0;
       while m < d.members.len() {
@@ -1693,6 +1694,19 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           }
           put(mut f, d.trait_segs.get(s).get());
           s = s + 1;
+        }
+        // W.0.2.3i: the trait's own type args
+        if d.texprs.len() > 0 {
+          put(mut f, "[");
+          let mut t2 = 0;
+          while t2 < d.texprs.len() {
+            if t2 > 0 {
+              put(mut f, ", ");
+            }
+            put(mut f, render(d.texprs.get(t2).get()));
+            t2 = t2 + 1;
+          }
+          put(mut f, "]");
         }
         put(mut f, " for ");
         put(mut f, d.target);

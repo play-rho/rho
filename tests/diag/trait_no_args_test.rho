@@ -1,0 +1,13 @@
+// spec: type-system §28-2 — a parameter-less trait takes no
+// trait arguments at the impl
+// expect: takes no trait arguments
+trait Plain {
+  fn ping(self) -> i32,
+}
+struct C { n: i32 }
+impl Plain[i32] for C {
+  fn ping(self) -> i32 {
+    return self.n;
+  }
+}
+fn main() -> i32 { return 0; }

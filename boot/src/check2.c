@@ -297,11 +297,15 @@ void ck_check_trait_decl(Ck *c, Node *tr) {
 
 // ---- impl declaration checking --------------------------------------------------------
 
-static bool sig_matches(Node *want, Node *got, Sym target_name) {
+// W.0.2.3i: the trait's own targs substitute into the WANT before
+// the compare (`impl It[i32]`: Option[T] wants Option[i32])
+static bool sig_matches(Node *want, Node *got, Sym target_name,
+                          Subst *tsubs, Ck *c) {
     if (!sym_eq(want->u.fn.name, got->u.fn.name)) return false;
     if (ALEN(want->u.fn.params) != ALEN(got->u.fn.params)) return false;
     for (usize i = 0; i < ALEN(want->u.fn.params); i++) {
-        Ty *wt = want->u.fn.params[i].ty;
+        Ty *wt0 = want->u.fn.params[i].ty;
+        Ty *wt = tsubs ? ck_subst_ty(c, wt0, tsubs) : wt0;
         Ty *gt = got->u.fn.params[i].ty;
         if (!wt || !gt) {
             if (wt != gt && !(wt && wt->kind == TY_SELF)) return false;
@@ -317,7 +321,8 @@ static bool sig_matches(Node *want, Node *got, Sym target_name) {
         }
         if (!ty_eq(wt, gt)) return false;
     }
-    Ty *wr = want->u.fn.ret, *gr = got->u.fn.ret;
+    Ty *wr0 = want->u.fn.ret, *gr = got->u.fn.ret;
+    Ty *wr = tsubs ? ck_subst_ty(c, wr0, tsubs) : wr0;
     if (!wr || !gr) return !wr && !gr;
     if (wr->kind == TY_SELF)
         return (gr->kind == TY_APP && sym_eq(gr->u.app.name, target_name))
@@ -523,13 +528,41 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
             c->ok = false;
         }
     }
+    // W.0.2.3i: the trait's own arguments substitute into the
+    // member signatures (arity-checked)
+    Subst *tsubs = NULL;
+    if (!ALEN(trait->u.trait_.gparams)
+        && ALEN(im->u.impl_.trait_targs)) {
+        diag_err(im->span, "'%s' takes no trait arguments",
+                 sym_str(trait->u.trait_.name));
+        c->ok = false;
+        return;
+    }
+    if (ALEN(trait->u.trait_.gparams)) {
+        if (ALEN(im->u.impl_.trait_targs)
+            != ALEN(trait->u.trait_.gparams)) {
+            diag_err(im->span, "impl of '%s' wants %zu trait "
+                     "argument(s), got %zu",
+                     sym_str(trait->u.trait_.name),
+                     ALEN(trait->u.trait_.gparams),
+                     ALEN(im->u.impl_.trait_targs));
+            c->ok = false;
+            return;
+        }
+        for (usize g = 0; g < ALEN(trait->u.trait_.gparams); g++) {
+            Subst ss = { .name = trait->u.trait_.gparams[g].name,
+                         .to = im->u.impl_.trait_targs[g] };
+            APUSH(tsubs, ss);
+        }
+    }
     // coverage: every non-default member provided with a matching shape
     for (usize i = 0; i < ALEN(trait->u.trait_.members); i++) {
         Node *m = trait->u.trait_.members[i];
         if (m->u.fn.body) continue;   // default: omission resolves to it
         bool found = false;
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
-            if (sig_matches(m, im->u.impl_.methods[k], target)) found = true;
+            if (sig_matches(m, im->u.impl_.methods[k], target,
+                              tsubs, c)) found = true;
         if (!found) {
             diag_err(im->span, "impl is missing '%s' (required by the trait)",
                      sym_str(m->u.fn.name));

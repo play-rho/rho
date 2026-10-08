@@ -826,6 +826,23 @@ static void check_module_annotations(Ck *c, Module *m) {
             check_annotation(c, d, d->u.fn.ret);
             g_tvars_for = NULL;
             break;
+        case ND_TRAIT: {
+            // W.0.2.3i: member signatures reference the TRAIT's own
+            // parameters (`trait It[T] { fn next(mut self) ->
+            // Option[T] }`) — the tvar context the fn/struct arms
+            // establish for their own declarations
+            g_tvars_for = d->u.trait_.gparams;
+            c->in_decl_self = true;
+            for (usize mm = 0; mm < ALEN(d->u.trait_.members); mm++) {
+                Node *m = d->u.trait_.members[mm];
+                for (usize pp = 0; pp < ALEN(m->u.fn.params); pp++)
+                    check_annotation(c, d, m->u.fn.params[pp].ty);
+                check_annotation(c, d, m->u.fn.ret);
+            }
+            c->in_decl_self = false;
+            g_tvars_for = NULL;
+            break;
+        }
         case ND_STRUCT:
             g_tvars_for = d->u.struct_.gparams;
             for (usize f = 0; f < ALEN(d->u.struct_.fields); f++)

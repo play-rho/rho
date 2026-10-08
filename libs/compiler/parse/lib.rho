@@ -317,6 +317,13 @@ fn parse_trait(mut p: P) -> Result[Node, string] {
       return Result.Err(e);
     },
   };
+  // W.0.2.3i: the trait's own parameters — `trait It[T] { ... }`
+  n.gparams = match parse_generics(mut p) {
+    Result.Ok(g2) => g2,
+    Result.Err(e2) => {
+      return Result.Err(e2);
+    },
+  };
   match p_expect(mut p, TokKind.LBrace, "'{' in trait") {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -377,6 +384,34 @@ fn parse_impl(mut p: P) -> Result[Node, string] {
     segs.push(s);
   }
   n.trait_segs = segs;
+  // W.0.2.3i: the trait's own type args — `impl It[i32] for X`
+  // (each arg a type; rides the node's texprs slot — impl nodes
+  // never read it as call-site args)
+  if p_eat(mut p, TokKind.LBrack) {
+    if !p_at(p, TokKind.RBrack) {
+      loop {
+        let ta = match parse_type(mut p) {
+          Result.Ok(t2) => t2,
+          Result.Err(e3) => {
+            return Result.Err(e3);
+          },
+        };
+        n.texprs.push(ta);
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        if p_at(p, TokKind.RBrack) {
+          break;
+        }
+      }
+    }
+    match p_expect(mut p, TokKind.RBrack, "']' in impl trait args") {
+      Result.Ok(_) => {},
+      Result.Err(e4) => {
+        return Result.Err(e4);
+      },
+    }
+  }
   match p_expect(mut p, TokKind.For, "'for' in impl") {
     Result.Ok(_) => {},
     Result.Err(e) => {

@@ -466,6 +466,8 @@ static Node *parse_trait(P *p) {
     Node *n = p_new(p, ND_TRAIT);
     p->pos++;
     n->u.trait_.name = p_expect_ident(p, "a trait name");
+    // W.0.2.3i: the trait's own parameters — `trait It[T] { ... }`
+    parse_generics(p, &n->u.trait_.gparams);
     p_expect(p, T_LBRACE, "'{' in trait");
     if (!p_at(p, T_RBRACE)) {
         for (;;) {
@@ -493,6 +495,19 @@ static Node *parse_impl(P *p) {
         if (s.id) APUSH(tpath->u.path.segs, s);
     }
     n->u.impl_.trait_path = tpath;
+    // W.0.2.3i: the trait's own type args — `impl It[i32] for X`;
+    // each arg is a TYPE (concrete or an impl-level tvar)
+    if (p_eat(p, T_LBRACK)) {
+        if (!p_at(p, T_RBRACK)) {
+            for (;;) {
+                Ty *ta = parse_type(p);
+                if (ta) APUSH(n->u.impl_.trait_targs, ta);
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_RBRACK)) break;
+            }
+        }
+        p_expect(p, T_RBRACK, "']' in impl trait args");
+    }
     p_expect(p, T_FOR, "'for' in impl");
     n->u.impl_.target = p_expect_ident(p, "an impl target type");
     if (p_eat(p, T_LBRACK)) {

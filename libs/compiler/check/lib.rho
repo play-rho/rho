@@ -2011,6 +2011,17 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // satisfaction: every body-less member implemented; defaults fill
   match lookup_type(ck, m, tn) {
     Option.Some(ts) => {
+      // W.0.2.3i: the trait's own arguments — arity-checked (the
+      // member-signature substitution rides boot's shape compare;
+      // self's satisfaction is name-keyed)
+      if ts.decl.gparams.len() > 0 && d.texprs.len() != ts.decl.gparams.len() {
+        bail(mut ck, "'" + tn + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " trait argument(s), got " + format("{}", d.texprs.len() as i64));
+        return;
+      }
+      if ts.decl.gparams.len() == 0 && d.texprs.len() > 0 {
+        bail(mut ck, "'" + tn + "' takes no trait arguments");
+        return;
+      }
       let mut mi = 0;
       while mi < ts.decl.members.len() {
         let mem = ts.decl.members.get(mi).get();
@@ -6698,6 +6709,39 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
       let d = m.pf.decls.get(di).get();
       if d.kind == NodeKind.EnumDecl {
         check_enum_cycles(mut ck, d, m);
+      }
+      if d.kind == NodeKind.TraitDecl {
+        // W.0.2.3i: member signatures reference the TRAIT's own
+        // parameters — the tvar context, with Self legal
+        let saved_gps4 = ck.cur_gps;
+        ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
+        let mut gi5 = 0;
+        while gi5 < d.gparams.len() {
+          ck.cur_gps.push(d.gparams.get(gi5).get());
+          gi5 = gi5 + 1;
+        }
+        let mut mi2 = 0;
+        while mi2 < d.members.len() {
+          let mm2 = d.members.get(mi2).get();
+          let mut pi5 = 0;
+          while pi5 < mm2.params.len() {
+            match mm2.params.get(pi5).get().ty {
+              Option.Some(pt4) => {
+                ty_validate(mut ck, pt4);
+              },
+              Option.None => {},
+            }
+            pi5 = pi5 + 1;
+          }
+          match mm2.ret {
+            Option.Some(rt4) => {
+              ty_validate(mut ck, rt4);
+            },
+            Option.None => {},
+          }
+          mi2 = mi2 + 1;
+        }
+        ck.cur_gps = saved_gps4;
       }
       if d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl {
         // the annotation walk (boot's check_module_annotations
