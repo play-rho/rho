@@ -39,7 +39,8 @@ done
 # 255 = (1-2) truncated)
 for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            amd64iselswap arm64iselswap \
-           amd64call amd64call2 arm64call arm64call2; do
+           amd64call amd64call2 arm64call arm64call2 \
+           amd64write arm64write; do
   awk -v sec="=$sec" '
     $0 == sec { in_sec = 1; next }
     /^=/ { in_sec = 0; next }
@@ -77,7 +78,8 @@ done
 # the ISel demos
 for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            amd64iselswap arm64iselswap \
-           amd64call amd64call2 arm64call arm64call2; do
+           amd64call amd64call2 arm64call arm64call2 \
+           amd64write arm64write; do
   want=43
   [ "$sec" = "amd64iselbr" ] && want=7
   [ "$sec" = "arm64iselbr" ] && want=7
@@ -87,18 +89,29 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "amd64call2" ] && want=14
   [ "$sec" = "arm64call" ] && want=42
   [ "$sec" = "arm64call2" ] && want=14
+  [ "$sec" = "amd64write" ] && want=42
+  [ "$sec" = "arm64write" ] && want=42
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
   [ "$sec" = "arm64iselswap" ] && plat=linux/arm64
   [ "$sec" = "arm64call" ] && plat=linux/arm64
   [ "$sec" = "arm64call2" ] && plat=linux/arm64
+  [ "$sec" = "arm64write" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
         sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
   rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
   [ "$rc" = "$want" ] || fail "$sec exec: expected rc=$want, got '${rc:-none}' ($out)"
+  # the write demos print "Hi" before exiting (slice 6b: the
+  # first stdout-producing native images)
+  case "$sec" in
+    amd64write|arm64write)
+      printf '%s\n' "$out" | head -1 | grep -q '^Hi$' \
+        || fail "$sec stdout: expected Hi, got ($out)"
+      ;;
+  esac
   say "leg 2 ok: $sec exit($want) under $plat"
 done
 say "native_smoke: PASS"

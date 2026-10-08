@@ -885,3 +885,92 @@ test "isel module: unknown and duplicate call targets refuse by name" {
     Result.Ok(_) => { panic("the duplicate must refuse"); },
   }
 }
+// ---- slice 6b: the tiny native runtime ------------------------------------
+use backends.native.rt_fn_bytes_amd64;
+use backends.native.rt_fn_bytes_arm64;
+use backends.native.isel_module_rt_amd64;
+test "rt: the syscall fn bytes pin exactly (write/exit, both ISAs)" {
+  match rt_fn_bytes_amd64("nwrite") {
+    Result.Err(e) => { panic("rt: " + e); },
+    Result.Ok(b) => {
+      // mov eax,1; syscall; ret
+      assert(len(b) as i32 == 8);
+      assert(b[0] == 0xB8 && b[1] == 1);
+      assert(b[5] == 0x0F && b[6] == 0x05 && b[7] == 0xC3);
+    },
+  }
+  match rt_fn_bytes_amd64("nexit") {
+    Result.Err(e) => { panic("rt2: " + e); },
+    Result.Ok(b) => {
+      // mov eax,60; syscall
+      assert(len(b) as i32 == 7);
+      assert(b[0] == 0xB8 && b[1] == 60);
+      assert(b[5] == 0x0F && b[6] == 0x05);
+    },
+  }
+  match rt_fn_bytes_arm64("nwrite") {
+    Result.Err(e) => { panic("rt3: " + e); },
+    Result.Ok(b) => {
+      // movz x8,#64; svc #0; ret
+      assert(len(b) as i32 == 12);
+      assert(b[0] == 0x08 && b[1] == 0x08 && b[2] == 0x80 && b[3] == 0xD2);
+      assert(b[4] == 0x01 && b[5] == 0x00 && b[6] == 0x00 && b[7] == 0xD4);
+      assert(b[8] == 0xC0 && b[9] == 0x03 && b[10] == 0x5F && b[11] == 0xD6);
+    },
+  }
+  match rt_fn_bytes_arm64("nexit") {
+    Result.Err(e) => { panic("rt4: " + e); },
+    Result.Ok(b) => {
+      // movz x8,#93; svc #0
+      assert(len(b) as i32 == 8);
+      assert(b[0] == 0xA8 && b[1] == 0x0B && b[2] == 0x80 && b[3] == 0xD2);
+      assert(b[4] == 0x01 && b[5] == 0x00 && b[6] == 0x00 && b[7] == 0xD4);
+    },
+  }
+  match rt_fn_bytes_amd64("nope") {
+    Result.Err(e) => { assert(str_contains(e, "unknown runtime fn")); },
+    Result.Ok(_) => { panic("the unknown rt fn must refuse"); },
+  }
+}
+test "rt: a module may call its runtime fns by name" {
+  // main: nwrite(1, addr, 3); ret 42 — the call surface accepts
+  // the rt names and the rt fns append after the user fns
+  let mut iw = Vec[Inst] { buf: [], n: 0 };
+  iw.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  iw.push(Inst { dst: 1, op: IrOp.Const(Val.I64(0x400100)) });
+  iw.push(Inst { dst: 2, op: IrOp.Const(Val.I64(3)) });
+  let mut cw = Vec[Val] { buf: [], n: 0 };
+  cw.push(Val.Reg(0));
+  cw.push(Val.Reg(1));
+  cw.push(Val.Reg(2));
+  iw.push(Inst { dst: 3, op: IrOp.Call("nwrite", cw) });
+  iw.push(Inst { dst: 4, op: IrOp.Const(Val.I64(42)) });
+  let mut bw2 = Vec[IrBlock] { buf: [], n: 0 };
+  bw2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iw, term: Term.Ret(Val.Reg(4)) });
+  let f = IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bw2, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+  fns.push(f);
+  let rt = Vec[string] { buf: ["nwrite", "nexit"], n: 2 };
+  match isel_module_rt_amd64(fns, rt) {
+    Result.Err(e) => { panic("rt-mod: " + e); },
+    Result.Ok(b) => {
+      // the module compiles; the rt tail carries nwrite's pinned
+      // mov eax,1 opener somewhere after main's bytes
+      let mut has_syscall = false;
+      let mut i = 0;
+      while i + 6 < len(b) as i32 {
+        if b[i] == 0xB8 && b[i + 1] == 1 && b[i + 5] == 0x0F && b[i + 6] == 0x05 {
+          has_syscall = true;
+        }
+        i = i + 1;
+      }
+      assert(has_syscall);
+    },
+  }
+  // a module WITHOUT the rt declaration refuses the call
+  let empty = Vec[string] { buf: [], n: 0 };
+  match isel_module_rt_amd64(fns, empty) {
+    Result.Err(e) => { assert(str_contains(e, "outside the module")); },
+    Result.Ok(_) => { panic("the rt-less module must refuse nwrite"); },
+  }
+}

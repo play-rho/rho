@@ -2903,6 +2903,188 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
   return a.finish_branches();
 }
 
+// ---- slice 6b: the tiny native runtime -----------------------------------
+//
+// The wasm kernel fns are NOT native fns; the native runtime
+// grows its own lib — exit+write first, linux raw syscalls
+// (amd64 write=1/exit=60; arm64 x8=64/93). The runtime fns are
+// module fns authored as bytes: nwrite(fd, buf, len) returns the
+// byte count, nexit(code) never returns.
+
+pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
+  if name == "nwrite" {
+    // mov eax,1; syscall; ret
+    let mut v = Vec[u8] { buf: [], n: 0 };
+    v.push(0xB8);
+    v.push(1);
+    v.push(0);
+    v.push(0);
+    v.push(0);
+    v.push(0x0F);
+    v.push(0x05);
+    v.push(0xC3);
+    return Result.Ok(v.items());
+  }
+  if name == "nexit" {
+    // mov eax,60; syscall (never returns)
+    let mut v = Vec[u8] { buf: [], n: 0 };
+    v.push(0xB8);
+    v.push(60);
+    v.push(0);
+    v.push(0);
+    v.push(0);
+    v.push(0x0F);
+    v.push(0x05);
+    return Result.Ok(v.items());
+  }
+  return Result.Err("rt_amd64: unknown runtime fn '" + name + "'");
+}
+pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
+  if name == "nwrite" {
+    // movz x8,#64; svc #0; ret
+    let mut v = Vec[u8] { buf: [], n: 0 };
+    let w1 = (0xD2800000 as i64) | ((64 as i64) << 5) | 8;
+    v.push((w1 & 255) as u8);
+    v.push((w1 >> 8 & 255) as u8);
+    v.push((w1 >> 16 & 255) as u8);
+    v.push((w1 >> 24 & 255) as u8);
+    v.push(0x01);
+    v.push(0x00);
+    v.push(0x00);
+    v.push(0xD4);
+    v.push(0xC0);
+    v.push(0x03);
+    v.push(0x5F);
+    v.push(0xD6);
+    return Result.Ok(v.items());
+  }
+  if name == "nexit" {
+    // movz x8,#93; svc #0 (never returns)
+    let mut v = Vec[u8] { buf: [], n: 0 };
+    let w1 = (0xD2800000 as i64) | ((93 as i64) << 5) | 8;
+    v.push((w1 & 255) as u8);
+    v.push((w1 >> 8 & 255) as u8);
+    v.push((w1 >> 16 & 255) as u8);
+    v.push((w1 >> 24 & 255) as u8);
+    v.push(0x01);
+    v.push(0x00);
+    v.push(0x00);
+    v.push(0xD4);
+    return Result.Ok(v.items());
+  }
+  return Result.Err("rt_arm64: unknown runtime fn '" + name + "'");
+}
+// a module + its runtime fns (each stamped fn_<name> after the
+// user fns; the Call surface accepts the rt names too)
+pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8, string] {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  {
+    let mut fi = 0;
+    while fi < funcs.len() {
+      names.push(funcs.get(fi).get().name);
+      fi = fi + 1;
+    }
+    let mut ri = 0;
+    while ri < rt.len() {
+      names.push(rt.get(ri).get());
+      ri = ri + 1;
+    }
+    let mut i = 0;
+    while i < names.len() {
+      let mut j = 0;
+      while j < names.len() {
+        if i != j && names.get(i).get() == names.get(j).get() {
+          return Result.Err("isel_module_rt_amd64: duplicate fn '" + names.get(i).get() + "'");
+        }
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+  };
+  let mut a = Asm.new();
+  let mut fi = 0;
+  while fi < funcs.len() {
+    let f = funcs.get(fi).get();
+    a.label("fn_" + f.name);
+    match isel_one_amd64(mut a, f, names, "fn_" + f.name + "_") {
+      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(_) => {},
+    }
+    fi = fi + 1;
+  }
+  let mut ri = 0;
+  while ri < rt.len() {
+    let nm = rt.get(ri).get();
+    match rt_fn_bytes_amd64(nm) {
+      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(bs) => {
+        a.label("fn_" + nm);
+        let mut bi = 0;
+        while bi < len(bs) as i32 {
+          a.emit8(bs[bi]);
+          bi = bi + 1;
+        }
+      },
+    }
+    ri = ri + 1;
+  }
+  return a.finish();
+}
+pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8, string] {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  {
+    let mut fi = 0;
+    while fi < funcs.len() {
+      names.push(funcs.get(fi).get().name);
+      fi = fi + 1;
+    }
+    let mut ri = 0;
+    while ri < rt.len() {
+      names.push(rt.get(ri).get());
+      ri = ri + 1;
+    }
+    let mut i = 0;
+    while i < names.len() {
+      let mut j = 0;
+      while j < names.len() {
+        if i != j && names.get(i).get() == names.get(j).get() {
+          return Result.Err("isel_module_rt_arm64: duplicate fn '" + names.get(i).get() + "'");
+        }
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+  };
+  let mut a = Asm.new();
+  let mut fi = 0;
+  while fi < funcs.len() {
+    let f = funcs.get(fi).get();
+    a.label("fn_" + f.name);
+    match isel_one_arm64(mut a, f, names, "fn_" + f.name + "_") {
+      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(_) => {},
+    }
+    fi = fi + 1;
+  }
+  let mut ri = 0;
+  while ri < rt.len() {
+    let nm = rt.get(ri).get();
+    match rt_fn_bytes_arm64(nm) {
+      Result.Err(e) => { return Result.Err(e); },
+      Result.Ok(bs) => {
+        a.label("fn_" + nm);
+        let mut bi = 0;
+        while bi < len(bs) as i32 {
+          a.emit8(bs[bi]);
+          bi = bi + 1;
+        }
+      },
+    }
+    ri = ri + 1;
+  }
+  return a.finish_branches();
+}
+
 // ---- the ELF64 writer (slice 2) -------------------------------------------------
 pub use elf.elf_static;
 pub use elf.EM_X86_64;

@@ -13,6 +13,8 @@ use backends.native.isel_amd64;
 use backends.native.isel_arm64;
 use backends.native.isel_module_amd64;
 use backends.native.isel_module_arm64;
+use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_arm64;
 use std.collections.Vec;
 use ir.IrFunc;
 use ir.IrBlock;
@@ -111,6 +113,21 @@ fn lanes1(n: i32) -> Vec[u32] {
     i = i + 1;
   }
   return v;
+}
+fn mk_write_main(addr: i64) -> IrFunc {
+  let mut iw = Vec[Inst] { buf: [], n: 0 };
+  iw.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  iw.push(Inst { dst: 1, op: IrOp.Const(Val.I64(addr)) });
+  iw.push(Inst { dst: 2, op: IrOp.Const(Val.I64(3)) });
+  let mut cw = Vec[Val] { buf: [], n: 0 };
+  cw.push(Val.Reg(0));
+  cw.push(Val.Reg(1));
+  cw.push(Val.Reg(2));
+  iw.push(Inst { dst: 3, op: IrOp.Call("nwrite", cw) });
+  iw.push(Inst { dst: 4, op: IrOp.Const(Val.I64(42)) });
+  let mut bw2 = Vec[IrBlock] { buf: [], n: 0 };
+  bw2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iw, term: Term.Ret(Val.Reg(4)) });
+  return IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bw2, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
 }
 fn main() {
   printf("=amd64\n");
@@ -278,6 +295,70 @@ fn main() {
       Result.Ok(code10) => {
         printf("=arm64call2\n");
         dump(EM_AARCH64, entry_stub_arm64(code10));
+      },
+    }
+  };
+  // slice 6b: the tiny runtime — main calls nwrite(1, msg, 3)
+  // then returns 42; the msg rides the image tail (two-pass
+  // emission: the movabs width is fixed, so pass 1 measures the
+  // code and pass 2 plants the real address)
+  {
+    let rt = Vec[string] { buf: ["nwrite", "nexit"], n: 2 };
+    let msg = Vec[u8] { buf: [72, 105, 10], n: 3 };
+    // amd64: stub 17 bytes
+    let mut fns5 = Vec[IrFunc] { buf: [], n: 0 };
+    fns5.push(mk_write_main(0x400000));
+    match isel_module_rt_amd64(fns5, rt) {
+      Result.Err(e) => { printf("ERR rt {}\n", e); },
+      Result.Ok(c1) => {
+        let addr = (0x400078 + 17) as i64 + (len(c1) as i64);
+        let mut fns6 = Vec[IrFunc] { buf: [], n: 0 };
+        fns6.push(mk_write_main(addr));
+        match isel_module_rt_amd64(fns6, rt) {
+          Result.Err(e2) => { printf("ERR rt2 {}\n", e2); },
+          Result.Ok(c2) => {
+            let mut body = Vec[u8] { buf: [], n: 0 };
+            let mut k = 0;
+            while k < len(entry_stub_amd64(c2)) as i32 {
+              body.push(entry_stub_amd64(c2)[k]);
+              k = k + 1;
+            }
+            body.push(msg.get(0).get());
+            body.push(msg.get(1).get());
+            body.push(msg.get(2).get());
+            printf("=amd64write\n");
+            dump(EM_X86_64, body.items());
+          },
+        }
+      },
+    }
+    // arm64: stub 12 bytes; the probe keeps the MOVZ+MOVK ladder
+    // shape (the real addr's low slice is nonzero — len > 0 and
+    // 4-aligned — so the pass-1 width equals pass-2's)
+    let mut fns7 = Vec[IrFunc] { buf: [], n: 0 };
+    fns7.push(mk_write_main(0x4000CC));
+    match isel_module_rt_arm64(fns7, rt) {
+      Result.Err(e) => { printf("ERR rt-arm {}\n", e); },
+      Result.Ok(c3) => {
+        let addr = (0x400078 + 12) as i64 + (len(c3) as i64);
+        let mut fns8 = Vec[IrFunc] { buf: [], n: 0 };
+        fns8.push(mk_write_main(addr));
+        match isel_module_rt_arm64(fns8, rt) {
+          Result.Err(e2) => { printf("ERR rt-arm2 {}\n", e2); },
+          Result.Ok(c4) => {
+            let mut body = Vec[u8] { buf: [], n: 0 };
+            let mut k = 0;
+            while k < len(entry_stub_arm64(c4)) as i32 {
+              body.push(entry_stub_arm64(c4)[k]);
+              k = k + 1;
+            }
+            body.push(msg.get(0).get());
+            body.push(msg.get(1).get());
+            body.push(msg.get(2).get());
+            printf("=arm64write\n");
+            dump(EM_AARCH64, body.items());
+          },
+        }
       },
     }
   }
