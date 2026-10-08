@@ -52,4 +52,12 @@ void diag_say(const char *fmt, ...)
 void diag_set_sink(char *buf, usize cap);
 void diag_reset(void);
 
+// W.0.2.3i2: the probe channel — while the suppression depth is
+// positive, diag_err renders nothing and counts nothing (warnings
+// too). For checker probes that re-check an expression the real
+// walk will check again: each error reports exactly once, at the
+// real site. Pairs must nest; the counter never goes negative.
+void diag_hold_begin(void);
+void diag_hold_end(void);
+
 #endif // DIAG_H

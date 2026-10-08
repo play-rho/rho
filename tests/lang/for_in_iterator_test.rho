@@ -1,0 +1,71 @@
+// spec: type-system §28.2 (W.0.2.3i2) — for-in over an Iterator:
+// the operand's type implements the prelude's Iterator[T] (a
+// visible impl), and the statement desugars to the next() loop —
+// `loop { match it.next() { Some(x) => body, None => break } }`.
+// The operand moves into the loop's own mut binding; reads of the
+// named binding after the for refuse (the moved diag row), a
+// store rebinds and clears the mark, and an alias taken before
+// the for still reads the shared object. Range/slice for-loops
+// keep the R6 lowering (their suites unchanged).
+// exit: 0
+// out: n=3
+// out: n=2
+// out: n=1
+// out: done
+// out: w=hey
+// out: w=hey
+// out: early-9
+// out: reborn-7
+struct Countdown { n: i32 }
+impl Iterator[i32] for Countdown {
+  fn next(mut self) -> Option[i32] {
+    if self.n > 0 {
+      self.n = self.n - 1;
+      return Option.Some(self.n + 1);
+    }
+    return Option.None;
+  }
+}
+struct Wrap[T] { v: T, times: i32 }
+impl[T] Iterator[T] for Wrap[T] {
+  fn next(mut self) -> Option[T] {
+    if self.times > 0 {
+      self.times = self.times - 1;
+      return Option.Some(self.v);
+    }
+    return Option.None;
+  }
+}
+fn main() -> i32 {
+  let c = Countdown { n: 3 };
+  for x in c {
+    printf("n={}\n", x);
+  }
+  printf("done\n");
+  let w = Wrap[string] { v: "hey", times: 2 };
+  for s in w {
+    printf("w={}\n", s);
+  }
+  // break and continue ride the desugared loop: break leaves it,
+  // continue re-runs next() at the loop head; the alias taken
+  // before the for observes the shared object after the break
+  let mut c2 = Countdown { n: 12 };
+  let watch = c2;
+  for x in c2 {
+    if x > 10 {
+      continue;
+    }
+    break;
+  }
+  printf("early-{}\n", watch.n);
+  // the rebind escape hatch (§28.2-2): a store lands a fresh
+  // value in the consumed binding and the name is usable again
+  c2 = Countdown { n: 7 };
+  for x in c2 {
+    if x < 7 {
+      continue;
+    }
+    printf("reborn-{}\n", x);
+  }
+  return 0;
+}

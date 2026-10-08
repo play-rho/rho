@@ -1,0 +1,19 @@
+// spec: type-system §28.2-2 (W.0.2.3i2) — the Iterator operand
+// moves into the loop (the desugar's own mut binding); using the
+// named binding after the 'for' refuses — rebind a copy before
+// the loop to keep it
+// expect: was moved into its 'for' loop
+struct C { n: i32 }
+impl Iterator[i32] for C {
+  fn next(mut self) -> Option[i32] {
+    return Option.None;
+  }
+}
+fn main() -> i32 {
+  let c = C { n: 0 };
+  for x in c {
+    printf("{}\n", x);
+  }
+  printf("{}\n", c.n);
+  return 0;
+}

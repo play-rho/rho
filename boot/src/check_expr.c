@@ -828,6 +828,15 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             // capture: the binding lives beyond the closure frame
             ck_note_path_capture(c, r, e);
         }
+        if (r && r->local && r->loc && r->loc->consumed) {
+            // §28.2-2: the Iterator operand moved into its for —
+            // the value is exhausted (or still driving the loop);
+            // rebind with a fresh 'let' before the 'for' to keep it
+            diag_err(e->span, "'%s' was moved into its 'for' loop — "
+                     "rebind a copy before the loop to use it after",
+                     sym_str(e->u.path.segs[ALEN(e->u.path.segs) - 1]));
+            return sem_set(e, ty_err())->ty;
+        }
         if (!r) r = try_variant_path(c, e);
         // a bare variant constructor by the consumer type (None, Red)
         if (!r && ALEN(e->u.path.segs) == 1)

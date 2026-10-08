@@ -520,7 +520,7 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
         lw.binds.push(Bind { name: pr.name, reg: r, ty: t, borrow: false });
       },
     }
-    lw.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut });
+    lw.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut, consumed: false });
     pi = pi + 1;
   }
   // the body: statements then the value tail
@@ -548,7 +548,7 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
   }
   let mut j = mark;
   while j < lw.ck.locals.len() {
-    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
     j = j + 1;
   }
   if lw.err != "" {
@@ -959,7 +959,7 @@ fn low_let(mut lw: Lower, s: Node) {
       }
       let r = materialize(mut lw, v, ir_ty(t));
       lw.binds.push(Bind { name: s.name, reg: r, ty: t, borrow: false });
-      lw.ck.locals.push(Local { name: s.name, ty: t, is_mut: s.is_mut });
+      lw.ck.locals.push(Local { name: s.name, ty: t, is_mut: s.is_mut, consumed: false });
     },
     Option.None => {
       lw.err = "lowering: a let without an init";
@@ -3034,7 +3034,7 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
   let mut cci = 0;
   while cci < caps.len() {
     let ce = caps.get(cci).get();
-    lw2.ck.locals.push(Local { name: ce.name, ty: ce.ty, is_mut: false });
+    lw2.ck.locals.push(Local { name: ce.name, ty: ce.ty, is_mut: false, consumed: false });
     cci = cci + 1;
   }
   let mut pi = 0;
@@ -3070,7 +3070,7 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
         lw2.binds.push(Bind { name: pr.name, reg: r, ty: t, borrow: false });
       },
     }
-    lw2.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut });
+    lw2.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut, consumed: false });
     pi = pi + 1;
   }
   match e.body {
@@ -3096,7 +3096,7 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
   lw.ck.cur_ret = saved_ret;
   let mut j = mark;
   while j < lw.ck.locals.len() {
-    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
     j = j + 1;
   }
   if lw2.err != "" {
@@ -7956,7 +7956,7 @@ fn low_pattern(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes:
   }
   if k == NodeKind.PatBind {
     lw.binds.push(Bind { name: pat.name, reg: sbase, ty: st, borrow: false });
-    lw.ck.locals.push(Local { name: pat.name, ty: st, is_mut: false });
+    lw.ck.locals.push(Local { name: pat.name, ty: st, is_mut: false, consumed: false });
     return;
   }
   if k == NodeKind.PatLit {
@@ -8233,7 +8233,7 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], slot:
         let nb2 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         copy_row(mut lw, sbase, slanes, slot, nb2, lanes00(), 0, 2);
         lw.binds.push(Bind { name: name, reg: nb2, ty: ft, borrow: true });
-        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
+        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
         return;
       }
       if is_tuple {
@@ -8246,7 +8246,7 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], slot:
         let nt = lw.f.vregs_typed(row_ir_ty_of(ft, el), el);
         copy_row(mut lw, sbase, slanes, slot, nt, el, 0, el.len() as u32);
         lw.binds.push(Bind { name: name, reg: nt, ty: ft, borrow: true });
-        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
+        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
         return;
       }
       match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
@@ -8254,13 +8254,13 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], slot:
           let nb = lw.f.vregs_row(sub.lanes);
           copy_row(mut lw, sbase, slanes, slot, nb, sub_el_lanes(sub), 0, sub.nslots);
           lw.binds.push(Bind { name: name, reg: nb, ty: ft, borrow: true });
-          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
+          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
         },
         _ => {
           let kk = slanes.get(slot as i32).get();
           let pv = lw.f.emit(lw.cur, ir_ty(ft), IrOp.SlotGet(kk, Val.Reg(sbase), slot));
           lw.binds.push(Bind { name: name, reg: pv, ty: ft, borrow: true });
-          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false });
+          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
         },
       }
     },
@@ -8518,7 +8518,7 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
   ni = 0;
   while ni < names.len() {
     lw.binds.push(Bind { name: names.get(ni).get(), reg: pregs.get(ni).get(), ty: tys.get(ni).get(), borrow: true });
-    lw.ck.locals.push(Local { name: names.get(ni).get(), ty: tys.get(ni).get(), is_mut: false });
+    lw.ck.locals.push(Local { name: names.get(ni).get(), ty: tys.get(ni).get(), is_mut: false, consumed: false });
     ni = ni + 1;
   }
 }
@@ -9777,7 +9777,7 @@ fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32], of
             let kk = tlanes.get(slot as i32).get();
             let pv = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(kk, Val.Reg(base), slot));
             lw.binds.push(Bind { name: sub.name, reg: pv, ty: et, borrow: true });
-            lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut });
+            lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut, consumed: false });
           } else {
             let rt = row_ir_ty_of(et, el);
             let dst = lw.f.vregs_typed(rt, el);
@@ -9789,7 +9789,7 @@ fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32], of
               j = j + 1;
             }
             lw.binds.push(Bind { name: sub.name, reg: dst, ty: et, borrow: true });
-            lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut });
+            lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut, consumed: false });
           }
         } else {
           if sub.kind == NodeKind.PatTuple {

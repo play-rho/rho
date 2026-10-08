@@ -181,7 +181,7 @@ pub fn push_scope(mut lw: Lower) -> i32 {
 pub fn blank_locals_from(mut lw: Lower, lfloor: i32) {
   let mut j = lfloor;
   while j < lw.ck.locals.len() as i32 {
-    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
     j = j + 1;
   }
 }

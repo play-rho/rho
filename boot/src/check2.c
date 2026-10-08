@@ -86,7 +86,7 @@ static ImplSym **all_impls;
 
 // Trait identity is the declaration node. The prelude's operator
 // traits and Show are addressed by pointer identity.
-static Node *prelude_trait(Ck *c, const char *name) {
+Node *prelude_trait(Ck *c, const char *name) {
     TypeSym *ts = map_get(c->pre->types, name);
     return ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
 }
@@ -254,6 +254,39 @@ static bool is_clone_trait(Ck *c, Node *trait) {
     return trait == prelude_trait(c, "Clone");
 }
 
+// the advancement shape (§28.2): `fn next(mut self) ->
+// Option[_]` — exactly one bare MUT self and a one-arg Option
+// return; sealed to the prelude's Iterator trait and its impls
+// (§26's twin seal: for-in resolves the prelude's own trait, so
+// any other trait with this shape is a dead door)
+static bool is_iterator_shape(Node *m) {
+    if (!sym_eq(m->u.fn.name, intern("next"))) return false;
+    if (ALEN(m->u.fn.params) != 1) return false;
+    Param *p0 = &m->u.fn.params[0];
+    if (!sym_eq(p0->name, intern("self")) || p0->ty || !p0->is_mut)
+        return false;
+    Ty *r = m->u.fn.ret;
+    if (!r || r->kind != TY_APP) return false;
+    if (!sym_eq(r->u.app.name, intern("Option"))) return false;
+    return ALEN(r->u.app.args) == 1;
+}
+
+static bool is_iterator_trait(Ck *c, Node *trait) {
+    return trait == prelude_trait(c, "Iterator");
+}
+
+// the seal arm of ck_check_trait_decl (kept beside its siblings'
+// inline arms for one law, one place)
+static void iterator_seal_check(Ck *c, Node *tr, Node *m) {
+    if (is_iterator_shape(m) && !is_iterator_trait(c, tr)
+        && c->cur_mod != c->prelude) {
+        diag_err(m->span, "the iterator shape ('fn next(mut self) -> "
+                 "Option[T]') is sealed to the prelude's Iterator "
+                 "trait and its impls");
+        c->ok = false;
+    }
+}
+
 void ck_check_trait_decl(Ck *c, Node *tr) {
     for (usize i = 0; i < ALEN(tr->u.trait_.members); i++) {
         Node *m = tr->u.trait_.members[i];
@@ -292,6 +325,10 @@ void ck_check_trait_decl(Ck *c, Node *tr) {
                      "impls");
             c->ok = false;
         }
+        // the advancement shape seals the same way (§28.2): a user
+        // trait declaring `next(mut self) -> Option[_]` could never
+        // back a for-in — the desugar resolves the prelude's trait
+        iterator_seal_check(c, tr, m);
     }
 }
 

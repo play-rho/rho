@@ -18,10 +18,16 @@ pub use comptime.parse_set_value;
 use syms.unify_assign;
 use syms.declare;
 use syms.lookup_local;
+use syms.local_consumed;
+use syms.local_consume;
+use syms.local_unconsume;
 use syms.advise;
 pub use syms.unify_assign;
 pub use syms.declare;
 pub use syms.lookup_local;
+use syms.local_consumed;
+use syms.local_consume;
+use syms.local_unconsume;
 use pat;
 use pat.refine_bare_variant;
 use pat.pat_binders;
@@ -359,6 +365,13 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     let name = e.segs.get(e.segs.len() - 1).get();
     match lookup_local(ck, name) {
       Option.Some(t) => {
+        // §28.2-2: the Iterator operand moved into its for — the
+        // value is exhausted (or still driving the loop); rebind
+        // a copy before the 'for' to use it after
+        if e.segs.len() == 1 && local_consumed(ck, name) {
+          bail(mut ck, "'" + name + "' was moved into its 'for' loop — rebind a copy before the loop to use it after");
+          return Ty.Err;
+        }
         return t;
       },
       Option.None => {},
@@ -1265,7 +1278,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     // pop the closure's params and binders
     let mut j = closure_floor;
     while j < ck.locals.len() {
-      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
       j = j + 1;
     }
     ck.scope_floor = outer_floor;
@@ -2217,6 +2230,28 @@ fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
     if d.name != "Clone" && mem.name == "clone" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && !mem.params.get(0).get().is_mut && mem.ret != Option.None && same(mem.ret.get(), Ty.SelfT) {
       bail(mut ck, "the clone shape ('fn clone(self) -> Self') is sealed to the prelude's Clone trait and its impls");
     }
+    // the advancement shape seals the same way (§28.2): a user
+    // trait declaring `next(mut self) -> Option[_]` could never
+    // back a for-in — the desugar resolves the prelude's trait
+    if d.name != "Iterator" && mem.name == "next" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && mem.params.get(0).get().is_mut {
+      let mut iter_shape = false;
+      match mem.ret {
+        Option.Some(r2) => {
+          match r2 {
+            Ty.App(rn, rargs) => {
+              if rn == "Option" && len(rargs) == 1 {
+                iter_shape = true;
+              }
+            },
+            _ => {},
+          }
+        },
+        Option.None => {},
+      }
+      if iter_shape {
+        bail(mut ck, "the iterator shape ('fn next(mut self) -> Option[T]') is sealed to the prelude's Iterator trait and its impls");
+      }
+    }
     i = i + 1;
   }
 }
@@ -2306,6 +2341,11 @@ fn assign_check(mut ck: Ck, s: Node) {
       bail(mut ck, "storing through '" + name + "' requires a mut binding ('let mut')");
     }
     if idx >= 0 && lhs.kind == NodeKind.Path && !is_handle(ck.locals.get(idx).get().ty) {
+    }
+    // §28.2-2: a store rebinds the slot — a consumed Iterator
+    // binding is usable again once a fresh value lands in it
+    if idx >= 0 && lhs.kind == NodeKind.Path {
+      local_unconsume(mut ck, name);
     }
     // rebinding any kind is fine; the mut check above already
     // applied — value rebinds ride the same law
@@ -2411,7 +2451,7 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     // pop the arm's binders
     let mut j = outer_locals;
     while j < ck.locals.len() {
-      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
       j = j + 1;
     }
     ck.scope_floor = outer_floor;
@@ -6087,6 +6127,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
   if k == NodeKind.For {
     // capture the mode + iter span before the rewrite drops them
     let range_mode = s.hi != Option.None;
+    let mut iter_mode = false;
     let mut iter_span = lex.span(0, 0);
     match s.init {
       Option.Some(it) => {
@@ -6108,18 +6149,113 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       }
     } else {
       let st0 = expr_ty(mut ck, s.init.get(), Option.None);
-      let mut is_seq = false;
+      // §28.2-1: an Iterator operand takes the protocol desugar —
+      // the pre-type above IS the mode probe (self validates before
+      // the rewrite; boot probes with diagnostics held)
       match st0 {
-        Ty.Slice(els) => {
-          is_seq = true;
+        Ty.App(tname, targs) => {
+          if has_visible_impl(ck, ck.cur_mod, "Iterator", tname) {
+            iter_mode = true;
+          }
         },
         _ => {},
       }
-      if !is_seq && !ty_is_err(st0) {
-        bail(mut ck, "'for' iterates a slice (or a range with '..'); '" + render(st0) + "' is not one");
+      if !iter_mode {
+        let mut is_seq = false;
+        match st0 {
+          Ty.Slice(els) => {
+            is_seq = true;
+          },
+          _ => {},
+        }
+        if !is_seq && !ty_is_err(st0) {
+          bail(mut ck, "'for' iterates a slice (or a range with '..'); '" + render(st0) + "' is not one");
+        }
       }
     }
     if ck.err != "" {
+      return;
+    }
+    if iter_mode {
+      // the protocol desugar: `for x in it` becomes
+      //   let mut __it = it;
+      //   [label:] loop { match __it.next() {
+      //       Some(x) => { body }, None => break } }
+      // The temp IS the mut binding the law says the desugar owns
+      // (§28.2-2); the operand moves into it exactly once
+      let base = "__for" + format("{}", s.span.off as i64);
+      let it_n = base + "_it";
+      let mut ab = parse.node(NodeKind.Block, lex.span(0, 0));
+      match s.body {
+        Option.Some(ob) => {
+          let mut k3 = 0;
+          while k3 < ob.stmts.len() {
+            ab.stmts.push(ob.stmts.get(k3).get());
+            k3 = k3 + 1;
+          }
+          match ob.tail {
+            Option.Some(t) => {
+              let mut es = parse.node(NodeKind.ExprStmt, lex.span(0, 0));
+              es.expr1 = Option.Some(t);
+              ab.stmts.push(es);
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+      let mut pv = parse.node(NodeKind.PatVariant, lex.span(0, 0));
+      pv.segs.push("Option");
+      pv.segs.push("Some");
+      pv.ival = 1;
+      let mut pb = parse.node(NodeKind.PatBind, lex.span(0, 0));
+      pb.name = s.name;
+      pv.pats.push(pb);
+      let mut arm_some = parse.node(NodeKind.Arm, lex.span(0, 0));
+      arm_some.lhs = Option.Some(pv);
+      arm_some.body = Option.Some(ab);
+      let mut pn = parse.node(NodeKind.PatVariant, lex.span(0, 0));
+      pn.segs.push("Option");
+      pn.segs.push("None");
+      pn.ival = 0;
+      let mut arm_none = parse.node(NodeKind.Arm, lex.span(0, 0));
+      arm_none.lhs = Option.Some(pn);
+      arm_none.body = Option.Some(parse.node(NodeKind.BreakK, lex.span(0, 0)));
+      let mut call = parse.node(NodeKind.Method, lex.span(0, 0));
+      call.name = "next";
+      call.lhs = Option.Some(mk_path_1(it_n));
+      let mut mt = parse.node(NodeKind.Match, lex.span(0, 0));
+      mt.scrutinee = Option.Some(call);
+      mt.arms.push(arm_some);
+      mt.arms.push(arm_none);
+      let mut lb = parse.node(NodeKind.Block, lex.span(0, 0));
+      lb.stmts.push(mt);
+      let mut lp = parse.node(NodeKind.Loop, lex.span(0, 0));
+      lp.label = s.label;
+      lp.cond = Option.None;
+      lp.body = Option.Some(lb);
+      // §28.2-2: the operand's value moved into the loop — the
+      // binding it named reads-after-refuses (a store rebinds
+      // and clears the mark); capture the name BEFORE the rewrite
+      let mut moved_name = "";
+      match s.init {
+        Option.Some(ie) => {
+          if ie.kind == NodeKind.Path && ie.segs.len() == 1 {
+            moved_name = ie.segs.get(0).get();
+          }
+        },
+        Option.None => {},
+      }
+      s.kind = NodeKind.Block;
+      let mut fresh = Vec[Node] { buf: [], n: 0 };
+      fresh.push(mk_let_1(it_n, s.init.get(), true, Option.None));
+      fresh.push(lp);
+      s.stmts = fresh;
+      s.tail = Option.None;
+      stmt_check(mut ck, mut s);
+      if moved_name != "" && lookup_local(ck, moved_name) != Option.None {
+        local_consume(mut ck, moved_name);
+      }
       return;
     }
     let label = s.label;
@@ -6449,7 +6585,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
   }
   let mut j = mark;
   while j < ck.locals.len() {
-    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
     j = j + 1;
   }
   ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
@@ -6474,7 +6610,7 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
   // the block's binders die with it (blank-pop, the arm idiom)
   let mut j = floor;
   while j < ck.locals.len() {
-    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
     j = j + 1;
   }
   ck.scope_floor = outer;
@@ -6513,7 +6649,7 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   // the block's binders die with it (blank-pop, the arm idiom)
   let mut j = floor;
   while j < ck.locals.len() {
-    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false });
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
     j = j + 1;
   }
   ck.scope_floor = outer;

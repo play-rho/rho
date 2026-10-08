@@ -20,6 +20,7 @@ static char *sink_buf;
 static usize sink_cap, sink_len;
 static bool capturing;
 static bool warnings_on = true;   // W.D7a: --no-warn mutes
+static int hold_depth;           // W.0.2.3i2: probe suppression
 
 static void emit_raw(const char *s, usize n) {
     if (capturing) {
@@ -78,6 +79,7 @@ void diag_register_file(const char *name, const char *text) {
 }
 
 void diag_err(Span sp, const char *fmt, ...) {
+    if (hold_depth > 0) return;
     if (sp.file) {
         int line, col;
         file_line_col(sp.file, sp.off, &line, &col);
@@ -102,7 +104,7 @@ int diag_errors(void) { return err_count; }
 // A warning never feeds diag_errors(), so the driver's exit codes
 // and the 0.2.0 floor cannot see it.
 void diag_warn(Span sp, const char *fmt, ...) {
-    if (!warnings_on) return;
+    if (!warnings_on || hold_depth > 0) return;
     if (sp.file) {
         int line, col;
         file_line_col(sp.file, sp.off, &line, &col);
@@ -163,4 +165,10 @@ void diag_reset(void) {
     sink_buf = NULL;
     sink_cap = sink_len = 0;
     warnings_on = true;
+    hold_depth = 0;
 }
+
+// W.0.2.3i2: the probe channel — see diag.h. Depth pairs must nest;
+// a stray end is clamped so a checker bug cannot mute the suite.
+void diag_hold_begin(void) { hold_depth++; }
+void diag_hold_end(void) { if (hold_depth > 0) hold_depth--; }

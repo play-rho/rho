@@ -71,6 +71,9 @@ pub struct Local {
   name: string,
   ty: Ty,
   is_mut: bool,
+  // W.0.2.3i2: an Iterator operand moved into its for — reads
+  // after the loop refuse (§28.2-2); a store rebinds and clears
+  consumed: bool,
 }
 // one monomorphized generic-fn instance (the registry's dedupe
 // key: the decl pointer + the type-argument list)
@@ -744,7 +747,7 @@ pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
     }
     i = i - 1;
   }
-  ck.locals.push(Local { name: name, ty: t, is_mut: mutable });
+  ck.locals.push(Local { name: name, ty: t, is_mut: mutable, consumed: false });
 }
 pub fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
   let mut i = ck.locals.len() - 1;
@@ -755,6 +758,42 @@ pub fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
     i = i - 1;
   }
   return Option.None;
+}
+// W.0.2.3i2 (§28.2-2): the Iterator operand moved into its for —
+// is this name a consumed local binding?
+pub fn local_consumed(ck: Ck, name: string) -> bool {
+  let mut i = ck.locals.len() - 1;
+  while i >= 0 {
+    if ck.locals.get(i).get().name == name {
+      return ck.locals.get(i).get().consumed;
+    }
+    i = i - 1;
+  }
+  return false;
+}
+// §28.2-2: mark the operand's binding consumed (the innermost
+// live entry with the name — shadowing bindings above it are
+// tombstoned by the time the for's check returns)
+pub fn local_consume(mut ck: Ck, name: string) {
+  let mut i = ck.locals.len() - 1;
+  while i >= 0 {
+    if ck.locals.get(i).get().name == name {
+      ck.locals.get(i).get().consumed = true;
+      return;
+    }
+    i = i - 1;
+  }
+}
+// a store rebinds the slot — the consumed mark clears
+pub fn local_unconsume(mut ck: Ck, name: string) {
+  let mut i = ck.locals.len() - 1;
+  while i >= 0 {
+    if ck.locals.get(i).get().name == name {
+      ck.locals.get(i).get().consumed = false;
+      return;
+    }
+    i = i - 1;
+  }
 }
 pub fn unify_assign(mut ck: Ck, want_t: Ty, got: Ty, what: string) -> bool {
   if ty_is_err(got) {

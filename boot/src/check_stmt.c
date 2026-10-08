@@ -1508,7 +1508,10 @@ static Node *mk_while(Sym label, Node *cond, Node *body) {
     return n;
 }
 
-static void desugar_for(Node *n) {
+static void desugar_for(Node *n, bool iter_mode);
+static Local *lvalue_root_local(Ck *c, Node *lhs, bool *through_handle);
+
+static void desugar_for(Node *n, bool iter_mode) {
     char nb[40];
     snprintf(nb, sizeof nb, "__for%u_lo", n->span.off);
     Sym lo_n = intern(nb);
@@ -1516,6 +1519,79 @@ static void desugar_for(Node *n) {
     Sym hi_n = intern(nb);
     snprintf(nb, sizeof nb, "__for%u_i", n->span.off);
     Sym i_n = intern(nb);
+
+    if (iter_mode) {
+        // §28.2-1: the protocol desugar — `for x in it` becomes
+        //   let mut __it = it;
+        //   [label:] loop { match __it.next() {
+        //       Some(x) => { body }, None => break } }
+        // The temp IS the mut binding the law says the desugar
+        // owns; the operand's value moves into it exactly once.
+        snprintf(nb, sizeof nb, "__for%u_it", n->span.off);
+        Sym it_n = intern(nb);
+
+        Node *ab = node_new(ND_BLOCK, SPAN_NONE);   // the Some arm
+        Node *pv = node_new(ND_PAT_VARIANT, SPAN_NONE);
+        Sym o_seg = intern("Option"), s_seg = intern("Some");
+        APUSH(pv->u.pat_var.segs, o_seg);
+        APUSH(pv->u.pat_var.segs, s_seg);
+        pv->u.pat_var.form = 1;
+        Node *bind = node_new(ND_PAT_BIND, SPAN_NONE);
+        bind->u.name = n->u.for_.var;
+        APUSH(pv->u.pat_var.pats, bind);
+        Node *ob = n->u.for_.body;
+        for (usize k = 0; k < ALEN(ob->u.block.stmts); k++)
+            APUSH(ab->u.block.stmts, ob->u.block.stmts[k]);
+        if (ob->u.block.tail) {
+            Node *es = node_new(ND_EXPR_STMT, SPAN_NONE);
+            es->u.expr1 = ob->u.block.tail;
+            APUSH(ab->u.block.stmts, es);
+        }
+        Node *arm_some = node_new(ND_ARM, SPAN_NONE);
+        arm_some->u.arm.pat = pv;
+        arm_some->u.arm.body = ab;
+
+        Node *pn = node_new(ND_PAT_VARIANT, SPAN_NONE);
+        Sym on_seg = intern("Option"), n_seg = intern("None");
+        APUSH(pn->u.pat_var.segs, on_seg);
+        APUSH(pn->u.pat_var.segs, n_seg);
+        pn->u.pat_var.form = 0;
+        Node *arm_none = node_new(ND_ARM, SPAN_NONE);
+        arm_none->u.arm.pat = pn;
+        arm_none->u.arm.body = node_new(ND_BREAK, SPAN_NONE);
+
+        Node *call = node_new(ND_METHOD, SPAN_NONE);
+        call->u.method.recv = mk_path(it_n);
+        Sym next_n = intern("next");
+        call->u.method.name = next_n;
+        Node *mt = node_new(ND_MATCH, SPAN_NONE);
+        mt->u.match_.scrutinee = call;
+        APUSH(mt->u.match_.arms, arm_some);
+        APUSH(mt->u.match_.arms, arm_none);
+
+        Node *lb = node_new(ND_BLOCK, SPAN_NONE);
+        APUSH(lb->u.block.stmts, mt);
+        Node *lp = node_new(ND_LOOP, SPAN_NONE);
+        lp->u.loop_.label = n->u.for_.label;
+        lp->u.loop_.cond = NULL;
+        lp->u.loop_.body = lb;
+
+        Node *blk = node_new(ND_BLOCK, n->span);
+        blk->end_line = n->end_line;
+        Node *it_let = mk_let(it_n, n->u.for_.iter, true, NULL);
+        APUSH(blk->u.block.stmts, it_let);
+        APUSH(blk->u.block.stmts, lp);
+        NodeKind k = blk->kind;
+        Span sp = n->span;
+        u32 el = n->end_line;
+        bool pb = n->pub;
+        memcpy(&n->u, &blk->u, sizeof n->u);
+        n->kind = k;
+        n->span = sp;
+        n->end_line = el;
+        n->pub = pb;
+        return;
+    }
 
     // the loop body: `let v = <elem>; i = i + 1; <orig stmts>;` —
     // the increment rides BEFORE the user code because `continue`
@@ -3267,6 +3343,13 @@ static void ck_stmt(Ck *c, Node *s) {
         ck_assign_mut_law(c, s);
         // lvalue type
         Node *lhs = s->u.assign.lhs;
+        // §28.2-2: a store rebinds the slot — a consumed Iterator
+        // binding is usable again once a fresh value lands in it
+        if (lhs && lhs->kind == ND_PATH && ALEN(lhs->u.path.segs) == 1) {
+            bool through = false;
+            Local *root = lvalue_root_local(c, lhs, &through);
+            if (root) root->consumed = false;
+        }
         // W.0.2.3c: an array element store targets the binding's
         // own slots — the receiver must be a local path (a row
         // read through a field or element would store into the
@@ -3361,10 +3444,40 @@ static void ck_stmt(Ck *c, Node *s) {
         // (stmts[0] = the sequence / lo bound, stmts[1] = the hi)
         bool range_mode = s->u.for_.hi != NULL;
         Span iter_span = s->u.for_.iter ? s->u.for_.iter->span : SPAN_NONE;
-        desugar_for(s);
+        bool iter_mode = false;
+        Local *moved = NULL;
+        if (!range_mode && s->u.for_.iter) {
+            // §28.2-1: an Iterator operand takes the protocol
+            // desugar. The mode rides a probe of the operand's
+            // type with diagnostics HELD — the real check through
+            // the temp reports each error exactly once (the probe
+            // is side-effect-idempotent: sems set, instantiations,
+            // instance records and captures all dedupe)
+            diag_hold_begin();
+            Ty *st = ck_expr(c, s->u.for_.iter, NULL);
+            diag_hold_end();
+            Node *it_trait = prelude_trait(c, "Iterator");
+            if (st && st->kind == TY_APP && it_trait
+                && ck_impl_visible(c, it_trait, st, c->cur_mod)) {
+                iter_mode = true;
+                if (s->u.for_.iter->kind == ND_PATH
+                    && ALEN(s->u.for_.iter->u.path.segs) == 1) {
+                    Sem *r = sem_of(s->u.for_.iter);
+                    if (r && r->local && r->loc) moved = r->loc;
+                }
+            }
+        }
+        desugar_for(s, iter_mode);
         // re-run the statement as its desugared block (the pieces
         // each get checked exactly once, through the temps)
         ck_stmt(c, s);
+        if (iter_mode) {
+            // §28.2-2: the operand's value moved into the loop —
+            // the binding it named reads-after-refuses (a store
+            // rebinds and clears the mark)
+            if (moved) moved->consumed = true;
+            return;
+        }
         Ty *st = sem_of(s->u.block.stmts[0]->u.let_.init)->ty;
         if (range_mode) {
             Ty *ht = sem_of(s->u.block.stmts[1]->u.let_.init)->ty;

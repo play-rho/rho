@@ -3,17 +3,19 @@
 // it (`impl Feed[i32] for C`, `impl[T] Feed[T] for Wrap[T]`);
 // member signatures carry the parameter (Option[T]); satisfaction
 // substitutes the trait's argument (boot's shape compare) and
-// method dispatch routes through the impl unchanged.
+// method dispatch routes through the impl unchanged. (W.0.2.3i2
+// note: the member is `take`, not `next` — the next/Option shape
+// is now sealed to the prelude's Iterator, §28.2's twin seal.)
 // exit: 0
 // out: v=2
 // out: s=hey
 // out: none
 trait Feed[T] {
-  fn next(mut self) -> Option[T],
+  fn take(mut self) -> Option[T],
 }
 struct C { n: i32 }
 impl Feed[i32] for C {
-  fn next(mut self) -> Option[i32] {
+  fn take(mut self) -> Option[i32] {
     if self.n > 0 {
       return Option.Some(self.n);
     }
@@ -22,7 +24,7 @@ impl Feed[i32] for C {
 }
 struct Wrap[T] { v: T, n: i32 }
 impl[T] Feed[T] for Wrap[T] {
-  fn next(mut self) -> Option[T] {
+  fn take(mut self) -> Option[T] {
     if self.n > 0 {
       return Option.Some(self.v);
     }
@@ -31,17 +33,17 @@ impl[T] Feed[T] for Wrap[T] {
 }
 fn main() -> i32 {
   let mut c = C { n: 2 };
-  match c.next() {
+  match c.take() {
     Option.Some(v) => { printf("v={}\n", v); },
     Option.None => { printf("none-c\n"); },
   }
   let mut w = Wrap[string] { v: "hey", n: 1 };
-  match w.next() {
+  match w.take() {
     Option.Some(s) => { printf("s={}\n", s); },
     Option.None => { printf("none-w\n"); },
   }
   let mut dead = Wrap[i32] { v: 9, n: 0 };
-  match dead.next() {
+  match dead.take() {
     Option.Some(x) => { printf("x={}\n", x); },
     Option.None => { printf("none\n"); },
   }

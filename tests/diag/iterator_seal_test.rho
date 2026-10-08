@@ -1,0 +1,12 @@
+// spec: type-system §28.2 (W.0.2.3i2) — the advancement shape
+// (`fn next(mut self) -> Option[T]`) is sealed to the prelude's
+// Iterator trait and its impls: for-in resolves the prelude's own
+// trait, so any other trait with this shape is a dead door
+// (§26's twin seal)
+// expect: the iterator shape ('fn next(mut self) -> Option[T]') is sealed
+trait Feed[T] {
+  fn next(mut self) -> Option[T],
+}
+fn main() -> i32 {
+  return 0;
+}

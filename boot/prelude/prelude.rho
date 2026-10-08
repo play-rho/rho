@@ -40,6 +40,12 @@ trait Default {
 trait Clone {
   fn clone(self) -> Self,
 }
+// The advancement protocol (type-system §28): for-in's operand —
+// `next` advances the iterator and answers Some(item) or None
+// (exhausted); the shape is sealed here and in its impls.
+trait Iterator[T] {
+  fn next(mut self) -> Option[T],
+}
 // The accessors ride B7.5's value receivers on generic enums: the
 // owner's variables are the method's own (implicit owner-generics),
 // bound at the call site by the receiver's instance.

@@ -100,6 +100,8 @@ ok   file:tests/diag/for_range_not_int_test.rho
 ok   file:tests/diag/for_var_immutable_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/index_bool_test.rho
+ok   file:tests/diag/iterator_moved_test.rho
+ok   file:tests/diag/iterator_seal_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
 ok   file:tests/diag/method_gparam_shadow_test.rho
 ok   file:tests/diag/method_gparam_unbound_test.rho
@@ -177,6 +179,7 @@ ok   file:tests/lang/extern_whitelist_test.rho
 ok   file:tests/lang/f32_cmp_lane_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
+ok   file:tests/lang/for_in_iterator_test.rho
 ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
@@ -279,4 +282,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-281/281 passed
+284/284 passed

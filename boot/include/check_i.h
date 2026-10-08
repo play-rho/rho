@@ -142,6 +142,9 @@ struct Local {
     Sym name;
     Ty *ty;
     bool is_mut;
+    bool consumed;           // W.0.2.3i2: an Iterator operand moved into
+                             // its for — reads after the loop refuse
+                             // (§28.2-2); a store rebinds and clears it
     Node *let;
     int scope_marker;        // 1 = block frame marker (not a binding)
     struct Local *up;
@@ -200,6 +203,8 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at);   // §16: the printable law
 bool ck_hashable(Ck *c, Ty *t, Node *at);       // §15: the hash law
 bool ck_default_eq_ok(Ck *c, Ty *t);            // pure: default == applies
 bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from);
+Node *prelude_trait(Ck *c, const char *name);   // the prelude's own
+                                                // trait decl (identity key)
 Node *ck_impl_method(Ck *c, const char *trait, Ty *t, Module *from,
                      const char *mname);
 void ck_record_struct_inst(Ck *c, Node *decl, Ty *inst);
