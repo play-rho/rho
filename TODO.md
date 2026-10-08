@@ -2941,7 +2941,26 @@ first). The additive law (plan §0) governs everything.
       validation failure); h3 = the concurrent test-protocol
       runner leg (// concurrent: true + // final: repeats);
       h4 = the wasi-threads profile (shared memory + the atomic
-      lanes) — may ride native 0.3.0's timeline.]
+      lanes) — may ride native 0.3.0's timeline.
+      [h2 LANDED 2026-10-08 session 21 on both compilers (95f174a):
+      the contextual type formers parse on both; the ELEMENT LAWS
+      (Atomic one integer/bool; Shared a struct reference); the
+      §27 never-list seats with their own messages; zero-safety
+      (Atomic iff its scalar, Shared never); the FFI whitelist
+      refusals; the EMISSION GUARD in payload_lanes (unreachable
+      today — no constructor expression — the h4 backstop); the
+      fmt printers render both. THE SELF SIDE GAINED A
+      DECL-ANNOTATION WALK (struct fields, enum payloads, fn
+      sigs under the decl's OWN gparams + the owner-generics
+      graft) — closing a PRE-EXISTING gap: self silently
+      accepted unknown field types where boot refuses. Pins:
+      shared_atomic_decl_test + 4 diag rows. Verification:
+      selftest 2099/0; suites 278/278; battery 220/220 (after
+      the owner-generics graft fix); superdiff 273/0/5; typarity
+      125/125; astparity 168/168; BOTH canaries unmoved; fmt
+      fixpoint both printers. h3 DEFERRED with rationale: the
+      // concurrent: true runner has nothing to run until h4's
+      spawn surface exists; the protocol text is law (§12).]
 - [ ] **W.0.2.3i** `become` + the Iterator protocol with for-in.
 - [ ] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set).
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
