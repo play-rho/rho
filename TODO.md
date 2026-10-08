@@ -2863,7 +2863,32 @@ first). The additive law (plan §0) governs everything.
       astparity 167/167, typarity 124/124; superdiff 266/0/5;
       conformance + portmap clean; fmt fixpoint both printers;
       BOTH canaries unmoved (the whitelist adds refusals only,
-      the emission path is byte-identical).]
+      the emission path is byte-identical).
+      [g3-boot LANDED 2026-10-08 session 21 (the self mirror is
+      g4, still open): the header law in emission — word 2 of
+      every block header is now the VTABLE RECORD's data offset
+      (K_VT_BASE 8192 + 32*walker_id; the all-zero record 0 for
+      walker-less blocks), the records segment emitted by
+      kernel_install_f (1+nwalkers records, drop seat = the
+      record's own walker id — the identity the old header word
+      held; the other seats read 0 this cut, stride/clone fill is
+      the emitter follow-up), k_release dispatching through the
+      record's drop seat (one extra load on the death path), the
+      k.alloc/buf_alloc fresh+recycle paths stamping vt=8192 so
+      no block ever carries an invalid 0 record pointer, the
+      three stamp sites (struct literal, slice buffer, closure
+      box) writing record offsets, POOL_BASE dynamic (K_POOL_BASE
+     _OF; the statics walk MOVED after the prescan — the walker
+      count is final there and statics pool constants). The boot
+      canary REFRESHED per the re-pin law (seed.wasm + sha256);
+      the SELF canary unmoved (the self compiler's emission is
+      g4). tools/abicheck.py + gate leg 9b: the records law
+      asserted on emitted binaries (records at 8192, drop seats
+      hold ids, pool shifted past) — the wasm cut of plan §3.7;
+      the C leg waits for native. Verification: selftest 2099/0
+      (post-refresh); suites 271/271; battery 220/220; superdiff
+      266/0/5; wasm-validate + wasmtime green on the walker-heavy
+      set; boot-built behavior byte-identical to pre-change.]
 - [ ] **W.0.2.3h** threads + capability gating (§4): Shared[T]/
       Atomic[T], weak thread-affinity, `// concurrent: true`
       protocol, capability consts + the named host refusal.

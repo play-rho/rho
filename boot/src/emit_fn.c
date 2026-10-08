@@ -319,7 +319,7 @@ void emit_closure_value(Em *em, Node *n) {
         e(em, OP_LOCAL_GET, box);
         e(em, OP_I32_CONST, 8);
         e(em, OP_I32_ADD, 0);
-        e(em, OP_I32_CONST, walker);
+        e(em, OP_I32_CONST, K_VT_BASE + K_VT_REC * walker);
         e(em, OP_I32_STORE, 0);
         e(em, OP_LOCAL_GET, box);
         e(em, OP_I32_CONST, 12);

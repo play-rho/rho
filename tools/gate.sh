@@ -364,6 +364,23 @@ exit $bad' || fail "dump determinism"
 leg 9 "port map"
 cap 60 python3 tools/portmap.py --check || fail "port map drift"
 
+# ---- 9b: the wasm-side ABI conformance leg (W.0.2.3g, plan §3.7's
+# wasm cut): the vtable-record law asserted on an EMITTED binary —
+# records at 8192, drop seats hold their walker ids, the pool
+# shifted past. The C leg (clang + the static asserts) waits for
+# the native runtime (0.3.0)
+leg "9b" "ABI records on emitted binaries"
+cap 60 sh -c '
+for f in tests/lang/drop_generic_test.rho tests/lang/clone_test.rho \
+         tests/canary/seed.rho; do
+    ./build/rho build "$f" -o /tmp/gate-abi.wasm >/dev/null 2>&1 \
+        || { echo "build $f failed"; exit 1; }
+    python3 tools/abicheck.py /tmp/gate-abi.wasm >/dev/null \
+        || { echo "abicheck $f failed"; exit 1; }
+done
+echo "  records law holds on walker-heavy binaries"' \
+    || fail "the ABI records law"
+
 # ---- 10: --dump-tokens byte-parity, boot vs self (H1.2) ------------------------------
 leg 10 "self lexer --dump-tokens parity"
 cap 600 ./tools/tokparity.sh > /tmp/gate-tokparity.log 2>&1 \

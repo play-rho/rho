@@ -715,25 +715,6 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     em.pool_by_key = map_new();
     em.static_globals = map_new();
 
-    // statics (B7.6): module state as mutable globals with
-    // comptime-folded initializers (module privacy held at check)
-    {
-        Module *pre = g_ck ? g_ck->prelude : NULL;
-        if (pre)
-            for (usize di = 0; di < ALEN(pre->pf->decls); di++) {
-                Node *d = pre->pf->decls[di];
-                if (d->kind != ND_STATIC) continue;
-                if (!emit_static_global(&em, d, pre)) return NULL;
-            }
-        for (usize mi = 0; mi < ALEN(g->modules); mi++)
-            for (usize di = 0; di < ALEN(g->modules[mi]->pf->decls); di++) {
-                Node *d = g->modules[mi]->pf->decls[di];
-                if (d->kind != ND_STATIC) continue;
-                if (!emit_static_global(&em, d, g->modules[mi]))
-                    return NULL;
-            }
-    }
-
     // walker pre-pass: every struct in prelude-then-BFS module order
     // with rc fields gets the next walker id (0 = none). Generic
     // structs walk per REGISTERED INSTANCE — instances size and
@@ -859,6 +840,31 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         emit_closure_prescan(&em);
     }
 
+    // W.0.2.3g: the walker count is final here — the vtable
+    // records region sizes the pool's base (the statics walk
+    // below pools string constants, so this MUST precede it)
+    em.pool_base = K_POOL_BASE_OF((u32)ALEN(em.walkers)
+                                  + (u32)em.nclosure_walkers);
+
+    // statics (B7.6): module state as mutable globals with
+    // comptime-folded initializers (module privacy held at check)
+    {
+        Module *pre2 = g_ck ? g_ck->prelude : NULL;
+        if (pre2)
+            for (usize di = 0; di < ALEN(pre2->pf->decls); di++) {
+                Node *d = pre2->pf->decls[di];
+                if (d->kind != ND_STATIC) continue;
+                if (!emit_static_global(&em, d, pre2)) return NULL;
+            }
+        for (usize mi = 0; mi < ALEN(g->modules); mi++)
+            for (usize di = 0; di < ALEN(g->modules[mi]->pf->decls); di++) {
+                Node *d = g->modules[mi]->pf->decls[di];
+                if (d->kind != ND_STATIC) continue;
+                if (!emit_static_global(&em, d, g->modules[mi]))
+                    return NULL;
+            }
+    }
+
     // comparison steps (B7.5): the step set in deterministic order.
     // Table ids are assigned NOW — the base is fully determined by
     // the walker segment (dummy + walkers + slicebuf + closure
@@ -977,6 +983,9 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                                   // module with a base directive still
                                   // calls it
                                   ck_saw_float() || ck_saw_base());
+    // (the pool base was set right after the prescan — the walker
+    // count the records sizing rides is final there, before the
+    // statics walk pools its constants)
 
     // fn-index pre-pass (B8.3): reserve every non-generic fn's
     // index in emission order BEFORE any body emits, so forward
@@ -1443,7 +1452,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     // exact, and the first alloc's need covers the raised bump so
     // memory.grow still lands right
     {
-        u32 pool_top = K_POOL_BASE + (u32)em.pool_top;
+        u32 pool_top = em.pool_base + (u32)em.pool_top;
         u32 base = K_HEAP_BASE;
         if (pool_top > K_HEAP_BASE) base = (pool_top + 7u) & ~7u;
         // words 0/1 = the heap's bump/end start, word 2 = the pool

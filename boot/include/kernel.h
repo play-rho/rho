@@ -39,12 +39,20 @@
 #define K_NCLASS       15
 #define K_OFF_HEADS     (16 + K_NCLASS * 4)   // 76
 
-// Block header (words): rc, wrc, walker_id, size → data at +16.
+// Block header (words): rc, wrc, vt, size → data at +16.
+// §1.6 (W.0.2.3g): word 2 is the VTABLE POINTER — a data-section
+// offset of the block type's vtable record (8 u32 seats; seat 2
+// is the drop walker's table index, the value the old walker id
+// held). The records sit at K_VT_BASE, one per walker id plus the
+// all-zero record 0; the string pool shifts past them.
 #define K_HDR_WORDS    4
 #define K_HDR_BYTES    16
 
 #define K_HEAP_BASE    65536
-#define K_POOL_BASE    8192
+#define K_VT_BASE      8192
+#define K_VT_REC       32
+// the pool's base once the records region is sized (1 + nwalkers)
+#define K_POOL_BASE_OF(nw) (K_VT_BASE + K_VT_REC * (1 + (u32)(nw)))
 
 // ---- the comparison engines (B7.5, kernel_eq.c) -----------------------------------
 //

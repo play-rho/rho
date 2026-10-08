@@ -15,7 +15,7 @@
 #include "fmtdir.h"
 #include "diag.h"
 
-#define POOL_BASE K_POOL_BASE   // 8192: after the kernel state block
+#define POOL_BASE (em->pool_base)   // W.0.2.3g: past the vtable records
 
 bool ty_is_buf(Ty *t) {
     return t && (t->kind == TY_STRING || t->kind == TY_SLICE);
@@ -336,8 +336,9 @@ u32 slice_walker_of(Em *em, Ty *el) {
     return hit ? (u32)(uintptr_t)hit : 0;
 }
 
-// stamp the block's walker header (walker@data-24+8) for a managed
-// element kind; the fresh block rides the family's per-element walk
+// stamp the block's vtable record (vt@data-24+8, §1.6) for a
+// managed element kind; the fresh block rides the family's
+// per-element walk through the record's drop seat
 void emit_stamp_slice_walker(Em *em, u32 d, Ty *el) {
     u32 w = slice_walker_of(em, el);
     if (!w) return;
@@ -346,7 +347,7 @@ void emit_stamp_slice_walker(Em *em, u32 d, Ty *el) {
     e(em, OP_I32_SUB, 0);
     e(em, OP_I32_CONST, 8);
     e(em, OP_I32_ADD, 0);
-    e(em, OP_I32_CONST, w);
+    e(em, OP_I32_CONST, K_VT_BASE + K_VT_REC * w);
     e(em, OP_I32_STORE, 0);
 }
 

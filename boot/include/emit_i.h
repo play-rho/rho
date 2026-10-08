@@ -84,6 +84,7 @@ typedef struct Em {
     Map *pool_by_key;   // bytes+len -> offset
     WData *pool_segs;   // one segment per pooled string
     usize pool_top;
+    u32 pool_base;      // W.0.2.3g: dynamic — past the vtable records
     u32 nkernel;
     // current function
     WInstr *code;

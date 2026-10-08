@@ -208,12 +208,13 @@ static void build_alloc(KFn *f, KCtx ctx) {
     k(f, OP_BR, 1);
     k(f, OP_END, 0);
     k(f, OP_END, 0);
-    // rc, wrc, walker read zero
+    // rc, wrc read zero; vt@8 = the zero-record (§1.6: a recycled
+    // block must never carry its previous life's record pointer)
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 0); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_CONST, 0); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_CONST, 0); K_MEM_STORE();
+    k(f, OP_I32_CONST, K_VT_BASE); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2); k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
     k(f, OP_END, 0);
@@ -264,11 +265,15 @@ static void build_alloc(KFn *f, KCtx ctx) {
     K_MEM_STORE();
     k(f, OP_END, 0);
 
-    // bump = need; header size = need - ptr (total block bytes)
+    // bump = need; header size = need - ptr (total block bytes);
+    // vt@8 = the zero-record (fresh bump memory reads 0 — an
+    // invalid record offset; every stamp site overwrites after)
     k(f, OP_I32_CONST, K_OFF_BUMP); k(f, OP_LOCAL_GET, 3); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 12); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 3); k(f, OP_LOCAL_GET, 2); k(f, OP_I32_SUB, 0);
     K_MEM_STORE();
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, K_VT_BASE); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2);
 }
 
@@ -329,12 +334,17 @@ static void build_release(KFn *f, KCtx ctx) {
     k_v(f, OP_IF);
     k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
-    // drop walker: walker_id = mem[p+8]; != 0 -> walkers[id](p) via
-    // call_indirect on table 0 (the emitter registers per-type
-    // walkers; id 0 = no managed fields; no walkers = no table)
+    // drop walker through the vtable record (§1.6): vt@8 is the
+    // record's data offset; the drop seat (record + 8) holds the
+    // walker's table index — 0 = no walker (record 0). The old
+    // form dispatched on the header word itself; the ABI seats
+    // now own it
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
     K_MEM_LOAD(); k(f, OP_LOCAL_SET, 1);
     if (ctx.nwalkers) {
+        // drop = mem[vt + 8]
+        k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+        K_MEM_LOAD(); k(f, OP_LOCAL_SET, 1);
         k(f, OP_LOCAL_GET, 1);
         k_v(f, OP_IF);
         k(f, OP_LOCAL_GET, 0);
@@ -722,12 +732,13 @@ static void build_buf_alloc(KFn *f, KCtx ctx) {
     k(f, OP_LOCAL_GET, 2);
     k(f, OP_I32_CONST, 1);
     K_MEM_STORE();
-    // walker@8 = 0: a recycled block carries its previous life's
-    // stamp (or data) at +8, and a string/plain slice never stamps
-    // — releasing it would dispatch the stale id through
-    // k.release's table hop (defect 78's grandchild entry trap)
+    // vt@8 = the zero-record (§1.6): a recycled block carries its
+    // previous life's stamp at +8, and a string/plain slice never
+    // stamps — releasing it would dispatch the stale record's
+    // drop seat through k.release's table hop (defect 78's
+    // grandchild entry trap, carried forward)
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_CONST, 0); K_MEM_STORE();
+    k(f, OP_I32_CONST, K_VT_BASE); K_MEM_STORE();
     // len@16, cap@20, size@12 (allocator classing)
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 16); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 0); K_MEM_STORE();
@@ -1174,6 +1185,29 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats) {
     put_str(K_MSG_HASHCYCLE, "hash cycle");
     WData d = { .bytes = k_state, .len = 8192, .offset = 0 };
     APUSH(m->data, d);
+    // the vtable records (§1.6, W.0.2.3g): one per walker id plus
+    // the all-zero record 0, 8 u32 seats each; the drop seat
+    // (word 2) is the record's own walker id — the identity the
+    // old header word held. The other seats read 0 in this cut
+    // (stride/clone fill is the emitter's follow-up); a C host
+    // walks header.vt -> record -> drop through the published
+    // offsets. The string pool shifts past this region
+    // (K_POOL_BASE_OF on the emitter side)
+    {
+        u32 nrec = 1 + nwalkers;
+        u8 *recs = arena_alloc(g_ar, (usize)nrec * K_VT_REC, 8);
+        memset(recs, 0, (usize)nrec * K_VT_REC);
+        for (u32 i = 1; i <= nwalkers; i++) {
+            usize at = (usize)i * K_VT_REC + 8;
+            recs[at] = (u8)(i & 0xff);
+            recs[at + 1] = (u8)((i >> 8) & 0xff);
+            recs[at + 2] = (u8)((i >> 16) & 0xff);
+            recs[at + 3] = (u8)((i >> 24) & 0xff);
+        }
+        WData rv = { .bytes = recs, .len = nrec * K_VT_REC,
+                     .offset = K_VT_BASE };
+        APUSH(m->data, rv);
+    }
     if (m->mem_min < 2) m->mem_min = 2;
 
     KCtx ctx = { .fd_write = FD_WRITE, .proc_exit = PROC_EXIT,

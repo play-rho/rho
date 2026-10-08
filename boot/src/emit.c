@@ -124,7 +124,7 @@ u32 slot_of(Em *em, Local *loc) {
 
 // ---- the string pool ------------------------------------------------------------------
 
-#define POOL_BASE K_POOL_BASE   // 8192: after the kernel state block
+#define POOL_BASE (em->pool_base)   // W.0.2.3g: past the vtable records
 
 // Key by a full-content FNV-1a hash (hex) + length: two pooled strings
 // sharing a 40-byte prefix must never collide into one entry.
@@ -1378,13 +1378,15 @@ void emit_expr(Em *em, Node *n) {
         }
         Layout *L = layout_of(em, decl, ls->home, ls->ty);
         if (!L) return;
-        // alloc (zero-fresh: rc 0), stamp the walker id at +8
+        // alloc (zero-fresh: rc 0), stamp the vtable record's
+        // offset at +8 (§1.6: record L->walker; its drop seat
+        // holds the walker's table index)
         e(em, OP_I32_CONST, L->size);
         e(em, OP_CALL, k_ids.alloc);
         u32 p = new_slot(em, ty_new(TY_I32));
         e(em, OP_LOCAL_SET, p);
         e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, 8); e(em, OP_I32_ADD, 0);
-        e(em, OP_I32_CONST, L->walker);
+        e(em, OP_I32_CONST, K_VT_BASE + K_VT_REC * L->walker);
         e(em, OP_I32_STORE, 0);
         e(em, OP_LOCAL_GET, p);   // the reference flows to the fields
         // fields: eval (+1 owned), store, keep ptr on top
