@@ -791,15 +791,20 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
   if k == NodeKind.Index {
     let rt = expr_ty(mut ck, e.lhs.get(), Option.None);
-    // W.R16: the site's want is usize (literals adapt), and every
-    // integer width indexes a slice — the i64 lane checks in its
-    // own lane at emission (2^32+k traps, never wraps to k). A
-    // string receiver keeps boot's historical any-lane acceptance
-    // (floats saturate onto the lane) until the 0.3.0 tightening.
+    // N1.0 slice 10: the breaking window's tightening — index
+    // AND bounds alike demand usize exactly (literals adapt
+    // through the want; the any-int and float-saturating
+    // transitional acceptances are gone)
     let it = expr_ty(mut ck, e.idx.get(), Option.Some(Ty.Usize));
+    let bad_idx = !ty_is_err(it) && !same(it, Ty.Usize);
     match rt {
       Ty.Slice(_) => {
-        if !ty_is_err(it) && !is_int_ty(it) {
+        if bad_idx {
+          bail(mut ck, "index needs usize, got '" + render(it) + "'");
+        }
+      },
+      Ty.Str => {
+        if bad_idx {
           bail(mut ck, "index needs usize, got '" + render(it) + "'");
         }
       },
@@ -854,15 +859,23 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         },
       }
     }
+    // slice 10: the bounds are the index law's twin — usize
+    // exactly (literals adapt through the want)
     match e.lo {
       Option.Some(lo) => {
-        expr_ty(mut ck, lo, Option.Some(Ty.Usize));
+        let lot = expr_ty(mut ck, lo, Option.Some(Ty.Usize));
+        if !ty_is_err(lot) && !same(lot, Ty.Usize) {
+          bail(mut ck, "slice bound needs usize, got '" + render(lot) + "'");
+        }
       },
       Option.None => {},
     }
     match e.hi {
       Option.Some(hi) => {
-        expr_ty(mut ck, hi, Option.Some(Ty.Usize));
+        let hit = expr_ty(mut ck, hi, Option.Some(Ty.Usize));
+        if !ty_is_err(hit) && !same(hit, Ty.Usize) {
+          bail(mut ck, "slice bound needs usize, got '" + render(hit) + "'");
+        }
       },
       Option.None => {},
     }
@@ -896,7 +909,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       let ew: Option[Ty] = match wt {
         Option.Some(Ty.Tuple(els)) => {
           if i < len(els) as i32 {
-            Option.Some(els[i])
+            Option.Some(els[i as usize])
           } else {
             Option.None
           }
@@ -2522,7 +2535,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             while i < e.args.len() {
               let mut pw: Option[Ty] = Option.None;
               if i < len(ps) as i32 {
-                pw = Option.Some(ps[i]);
+                pw = Option.Some(ps[i as usize]);
               }
               expr_ty(mut ck, e.args.get(i).get(), pw);
               i = i + 1;
@@ -2557,7 +2570,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                       while i2 < e.args.len() {
                         let mut pw2: Option[Ty] = Option.None;
                         if i2 < len(ps2) as i32 {
-                          pw2 = Option.Some(ps2[i2]);
+                          pw2 = Option.Some(ps2[i2 as usize]);
                         }
                         expr_ty(mut ck, e.args.get(i2).get(), pw2);
                         i2 = i2 + 1;
@@ -2613,7 +2626,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                 while i < e.args.len() {
                   let mut pw: Option[Ty] = Option.None;
                   if i < len(ps) as i32 {
-                    pw = Option.Some(ps[i]);
+                    pw = Option.Some(ps[i as usize]);
                   }
                   expr_ty(mut ck, e.args.get(i).get(), pw);
                   i = i + 1;

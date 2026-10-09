@@ -1,0 +1,8 @@
+// spec: type-system §20 (slice 10) — a string receiver's index
+// demands usize exactly: the historical float-saturating
+// acceptance (s[1.5] read byte 1) is gone, 0.3.0's window
+// expect: index needs usize, got 'f64'
+fn main() -> i32 {
+  let s = "abc";
+  return s[1.5] as i32;
+}

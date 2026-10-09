@@ -646,7 +646,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let srcb = st.bytes.items();
     let mut bi = 0;
     while bi < st.bytes.len() {
-      nb.push(srcb[bi]);
+      nb.push(srcb[bi as usize]);
       bi = bi + 1;
     }
     let words = vec3w(K_OFF_BUMP, K_OFF_END, K_OFF_POOLTOP);

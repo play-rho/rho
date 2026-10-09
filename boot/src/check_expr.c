@@ -1111,14 +1111,19 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         Ty *t = ck_expr(c, e->u.index.recv, NULL);
         Ty *i = ck_expr(c, e->u.index.idx, ty_new(TY_USIZE));
         if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        // N1.0 slice 10: the 0.2.x line's single breaking window —
+        // index AND bounds alike demand usize exactly (literals
+        // adapt through the want above; the any-int and float-
+        // saturating transitional acceptances are gone)
         if (t->kind == TY_STRING) {
-            if (!ty_is_int(i) || ty_is_float(i)) {
-                // usize demanded; literals adapt
+            if (i->kind != TY_USIZE && !ty_is_err(i)) {
+                diag_err(e->u.index.idx->span,
+                         "index needs usize, got '%s'", ty_fmt(i));
             }
             return sem_set(e, ty_new(TY_U8))->ty;
         }
         if (t->kind == TY_SLICE) {
-            if (!ty_is_int(i)) {
+            if (i->kind != TY_USIZE && !ty_is_err(i)) {
                 diag_err(e->u.index.idx->span, "index needs usize, got '%s'",
                          ty_fmt(i));
             }
@@ -1189,8 +1194,22 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
 
     case ND_SLICE: {
         Ty *t = ck_expr(c, e->u.range.recv, NULL);
-        if (e->u.range.lo) ck_expr(c, e->u.range.lo, ty_new(TY_USIZE));
-        if (e->u.range.hi) ck_expr(c, e->u.range.hi, ty_new(TY_USIZE));
+        // slice 10: the bounds are the index law's twin — usize
+        // exactly (literals adapt through the want)
+        if (e->u.range.lo) {
+            Ty *lt = ck_expr(c, e->u.range.lo, ty_new(TY_USIZE));
+            if (lt->kind != TY_USIZE && !ty_is_err(lt)) {
+                diag_err(e->u.range.lo->span,
+                         "slice bound needs usize, got '%s'", ty_fmt(lt));
+            }
+        }
+        if (e->u.range.hi) {
+            Ty *ht = ck_expr(c, e->u.range.hi, ty_new(TY_USIZE));
+            if (ht->kind != TY_USIZE && !ty_is_err(ht)) {
+                diag_err(e->u.range.hi->span,
+                         "slice bound needs usize, got '%s'", ty_fmt(ht));
+            }
+        }
         if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
         if (t->kind != TY_STRING && t->kind != TY_SLICE) {
             diag_err(e->span, "'%s' cannot be sliced", ty_fmt(t));

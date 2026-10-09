@@ -1,0 +1,9 @@
+// spec: type-system §20 (slice 10) — the index site demands
+// usize exactly: the 0.2.x any-int acceptance (every width
+// checked in its own lane) is gone, 0.3.0's breaking window
+// expect: index needs usize, got 'i64'
+fn main() -> i32 {
+  let xs = [10, 20, 30];
+  let a: i64 = 2;
+  return xs[a];
+}

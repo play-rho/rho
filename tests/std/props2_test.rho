@@ -157,21 +157,21 @@ fn main() -> i32 {
       if choice == 0 {
         seed = lcg(seed);
         let v = (seed % 1000) as i64;
-        if !live[k] {
-          shadow[k] = v;
-          live[k] = true;
+        if !live[k as usize] {
+          shadow[k as usize] = v;
+          live[k as usize] = true;
         } else {
-          shadow[k] = v;
+          shadow[k as usize] = v;
         }
         m.put(k, v);
       } else {
         if choice == 1 {
           let before = m.len();
           let removed = m.remove(k);
-          if removed != live[k] {
+          if removed != live[k as usize] {
             map_ok = false;
           }
-          live[k] = false;
+          live[k as usize] = false;
           if m.len() != before - if removed {
             1
           } else {
@@ -182,15 +182,15 @@ fn main() -> i32 {
         } else {
           match m.get(k) {
             Option.Some(got) => {
-              if !live[k] {
+              if !live[k as usize] {
                 map_ok = false;
               }
-              if got != shadow[k] {
+              if got != shadow[k as usize] {
                 map_ok = false;
               }
             },
             Option.None => {
-              if live[k] {
+              if live[k as usize] {
                 map_ok = false;
               }
             },
@@ -211,13 +211,13 @@ fn main() -> i32 {
       if kv < 0 || kv >= 24 {
         map_ok = false;
       } else {
-        if seen[kv] {
+        if seen[kv as usize] {
           map_ok = false;
         }
-        if !live[kv] {
+        if !live[kv as usize] {
           map_ok = false;
         }
-        seen[kv] = true;
+        seen[kv as usize] = true;
       }
       ki = ki + 1;
     }

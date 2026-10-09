@@ -174,7 +174,7 @@ fn name_reserved(n: string) -> bool {
     let pre = "intrinsics.";
     let mut hit = true;
     while k < 11 {
-      if n[k] != pre[k] {
+      if n[k as usize] != pre[k as usize] {
         hit = false;
       }
       k = k + 1;

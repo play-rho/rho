@@ -1,0 +1,9 @@
+// spec: type-system §20 (slice 10) — slice bounds demand usize
+// exactly: the float bounds' saturating acceptance (xs[1.5..3.5]
+// cut a 2-element window) is gone, 0.3.0's breaking window
+// expect: slice bound needs usize, got 'f64'
+fn main() -> i32 {
+  let xs = [10, 20, 30, 40, 50];
+  let t = xs[1.5..3.5];
+  return len(t) as i32;
+}

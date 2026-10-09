@@ -8,7 +8,7 @@ pub fn take2(v: Vec[u8], n: i32) -> Result[[]u8, string] {
   if n > v.len() {
     return Result.Err("too far");
   }
-  return Result.Ok(v.items()[0..n]);
+  return Result.Ok(v.items()[0..n as usize]);
 }
 pub fn len_of(b: []u8) -> usize {
   return len(b);

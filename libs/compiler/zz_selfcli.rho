@@ -20,7 +20,7 @@ fn split_lines(txt: string) -> Vec[string] {
       let mut piece = txt[start..at];
       // strip a trailing \r (the wrapper may come from another tool)
       if len(piece) > 0 && piece[len(piece) - 1] == 13 {
-        piece = piece[0..len(piece) as i32 - 1];
+        piece = piece[0..(len(piece) as i32 - 1) as usize];
       }
       out.push(piece);
       start = at + 1;
@@ -92,14 +92,14 @@ fn main() -> i32 {
         // TARGET: (no value) is the wrapper's --target= typo
         let is_target = len(l) >= 7 && l[0] == 84 && l[1] == 65 && l[2] == 82 && l[3] == 71 && l[4] == 69 && l[5] == 84 && l[6] == 58;
         if is_filter {
-          filter = l[7..len(l) as i32];
+          filter = l[7..len(l) as usize];
         } else {
           if is_flags {
-            flags = flags + l[6..len(l) as i32];
+            flags = flags + l[6..len(l) as usize];
           } else {
             if is_set {
               // SET:k=v — one override per line
-              let rest = l[4..len(l) as i32];
+              let rest = l[4..len(l) as usize];
               let mut eq: usize = 0;
               let mut seen = false;
               let mut q: usize = 0;
@@ -112,20 +112,20 @@ fn main() -> i32 {
               }
               if seen && eq > 0 {
                 setn.push(rest[0..eq]);
-                setv.push(rest[eq + 1..len(rest) as i32]);
+                setv.push(rest[eq + 1..len(rest) as usize]);
               }
             } else {
               if is_export {
-                exports.push(l[7..len(l) as i32]);
+                exports.push(l[7..len(l) as usize]);
               } else {
                 if is_target {
                   target_seen = true;
                   if len(l) > 7 {
-                    target = l[7..len(l) as i32];
+                    target = l[7..len(l) as usize];
                   }
                 } else {
                   if len(l) > 0 {
-                    paths[npaths] = l;
+                    paths[npaths as usize] = l;
                     npaths = npaths + 1;
                   }
                 }
@@ -135,7 +135,7 @@ fn main() -> i32 {
         }
         i = i + 1;
       }
-      let live = paths[0..npaths];
+      let live = paths[0..npaths as usize];
       // the target rides the BUILD verb only — a TARGET line with
       // run/test/fmt is a user error, never silently ignored (the
       // wrapper translates --target= for every verb)
@@ -173,7 +173,7 @@ fn main() -> i32 {
         // the runner's chmod, the io surface has no mode call);
         // g/w/export ride the wasm lane only and are ignored here
         if target == "native-amd64" || target == "native-arm64" {
-          let arch = target[7..len(target) as i32];
+          let arch = target[7..len(target) as usize];
           match driver.build_native(live[0], arch) {
             Result.Err(e) => {
               eprintf("{}: {}\n", live[0], e);

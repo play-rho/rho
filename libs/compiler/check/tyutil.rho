@@ -273,7 +273,7 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       while i < names.len() {
         if names.get(i).get() == n {
           if i < len(tys) as i32 {
-            return tys[i];
+            return tys[i as usize];
           }
           return t;
         }
@@ -286,7 +286,7 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       while i < names.len() {
         if names.get(i).get() == "Self" {
           if i < len(tys) as i32 {
-            return tys[i];
+            return tys[i as usize];
           }
         }
         i = i + 1;
@@ -304,7 +304,7 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
         while i < names.len() {
           if names.get(i).get() == name {
             if i < len(tys) as i32 {
-              return tys[i];
+              return tys[i as usize];
             }
             return t;
           }

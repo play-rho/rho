@@ -1,0 +1,10 @@
+// spec: type-system §20 (slice 10) — slice bounds demand usize
+// exactly: the i64-bound window (checked in its own lane, then
+// wrapped for the copy) is gone, 0.3.0's breaking window
+// expect: slice bound needs usize, got 'i64'
+fn main() -> i32 {
+  let xs = [10, 20, 30, 40, 50];
+  let a: i64 = 1;
+  let t = xs[a..3];
+  return len(t) as i32;
+}

@@ -80,7 +80,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
         let mut i = 0;
         while i < pat.pats.len() {
           let mut sub = pat.pats.get(i).get();
-          pat_binders(mut ck, mut sub, els[i]);
+          pat_binders(mut ck, mut sub, els[i as usize]);
           i = i + 1;
         }
         return;
@@ -387,7 +387,7 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
         while i < pat.pats.len() {
           let mut et = Ty.Err;
           if i < len(els) as i32 {
-            et = els[i];
+            et = els[i as usize];
           }
           if !pat_irrefutable(pat.pats.get(i).get(), et, ck) {
             return false;

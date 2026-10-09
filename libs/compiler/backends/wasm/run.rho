@@ -501,7 +501,7 @@ fn step_simd(mut x: Exe, sub: u64, lane: i32) -> i32 {
       } else {
         fp * fq
       };
-      out[k] = bits_of_f32(fr);
+      out[k as usize] = bits_of_f32(fr);
       k = k + 1;
     }
     push_v128(mut x, pack2(out[0], out[1]), pack2(out[2], out[3]));
@@ -624,7 +624,7 @@ fn host_random_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
   let ln = a1;
   let mut i: u64 = 0;
   while i < ln && buf + i < mem_size(x) as u64 {
-    x.mem[(buf + i) as i32] = (165 ^ (i & 255) as u8) as u8;
+    x.mem[(buf + i) as usize] = (165 ^ (i & 255) as u8) as u8;
     i = i + 1;
   }
   return 0;
@@ -659,7 +659,7 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     }
     let mut k = 0;
     while k < ln as i32 {
-      let b = x.mem[ptr as i32 + k];
+      let b = x.mem[(ptr as i32 + k) as usize];
       if fd == 1 {
         x.cap1.push(b);
       } else if fd == 2 {
@@ -781,17 +781,17 @@ fn host_poll_oneoff(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       let ev = a1 + wrote * 32;
       let mut k = 0;
       while k < 32 {
-        x.mem[(ev + k as u64) as i32] = 0;
+        x.mem[(ev + k as u64) as usize] = 0;
         k = k + 1;
       }
       let mut j = 0;
       while j < 8 {
-        x.mem[(ev + j as u64) as i32] = x.mem[(sub + j as u64) as i32];
+        x.mem[(ev + j as u64) as usize] = x.mem[(sub + j as u64) as usize];
         j = j + 1;
       }
       if tag == 1 {
         // event: errno u16 @8 stays 0, type u16 @10 = fd_read
-        x.mem[(ev + 10) as i32] = 1;
+        x.mem[(ev + 10) as usize] = 1;
       }
       wrote = wrote + 1;
     }
@@ -839,27 +839,27 @@ fn vfs_child_name(dir: string, p: string) -> Option[string] {
   if pre == 0 {
     return Option.None;
   }
-  if dir[pre - 1] == 47 {
+  if dir[(pre - 1) as usize] == 47 {
     return Option.None;
   }
-  if len(p) as i32 <= pre + 1 || p[pre] != 47 {
+  if len(p) as i32 <= pre + 1 || p[pre as usize] != 47 {
     return Option.None;
   }
   let mut j = pre + 1;
   while j < len(p) as i32 {
-    if p[j] == 47 {
+    if p[j as usize] == 47 {
       return Option.None;
     }
     j = j + 1;
   }
-  return Option.Some(p[pre + 1..len(p) as i32]);
+  return Option.Some(p[(pre + 1) as usize..len(p) as usize]);
 }
 // the parent path (up to the last '/', "" when none)
 fn vfs_parent(path: string) -> string {
   let mut at = -1;
   let mut i = 0;
   while i < len(path) as i32 {
-    if path[i] == 47 {
+    if path[i as usize] == 47 {
       at = i;
     }
     i = i + 1;
@@ -867,7 +867,7 @@ fn vfs_parent(path: string) -> string {
   if at <= 0 {
     return "";
   }
-  return path[0..at];
+  return path[0..at as usize];
 }
 // an ancestor component exists as a FILE (mkdir/rmdir under it
 // refuses not-a-directory)
@@ -907,7 +907,7 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
   let mut pb = make([]u8, plen as i32, 0);
   let mut i: u64 = 0;
   while i < plen {
-    pb[i as i32] = x.mem[(a2 + i) as i32];
+    pb[i as usize] = x.mem[(a2 + i) as usize];
     i = i + 1;
   }
   let path = str_from_bytes(pb, plen as i32);
@@ -1008,7 +1008,7 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     };
     let mut k = 0;
     while k < n as i32 {
-      x.mem[ptr as i32 + k] = ent.data.get(ent.cur + k).get();
+      x.mem[(ptr as i32 + k) as usize] = ent.data.get(ent.cur + k).get();
       k = k + 1;
     }
     ent.cur = ent.cur + n as i32;
@@ -1068,13 +1068,13 @@ fn put_filestat(mut x: Exe, out: u64, idx: i32) {
   let ent = x.files.get(idx).get();
   let mut k = 0;
   while k < 64 {
-    x.mem[(out + k as u64) as i32] = 0;
+    x.mem[(out + k as u64) as usize] = 0;
     k = k + 1;
   }
   let ino = (idx + 1) as u64;
   wr_u32(mut x.mem, out + 8, ino as u32);
   wr_u32(mut x.mem, out + 12, (ino >> 32) as u32);
-  x.mem[out as i32 + 16] = ent.kind;
+  x.mem[(out as i32 + 16) as usize] = ent.kind;
   wr_u32(mut x.mem, out + 24, 1);
   let sz = ent.data.len() as u64;
   wr_u32(mut x.mem, out + 32, sz as u32);
@@ -1089,7 +1089,7 @@ fn host_path_filestat_get(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u6
   let mut pb = make([]u8, plen as i32, 0);
   let mut i: u64 = 0;
   while i < plen {
-    pb[i as i32] = x.mem[(a2 + i) as i32];
+    pb[i as usize] = x.mem[(a2 + i) as usize];
     i = i + 1;
   }
   let path = str_from_bytes(pb, plen as i32);
@@ -1117,14 +1117,14 @@ fn host_fd_fdstat_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
   }
   let mut k = 0;
   while k < 24 {
-    x.mem[(a1 + k as u64) as i32] = 0;
+    x.mem[(a1 + k as u64) as usize] = 0;
     k = k + 1;
   }
   if a0 >= 4 {
     if (a0 - 4) as i32 >= x.files.len() {
       return 8;
     }
-    x.mem[a1 as i32] = x.files.get((a0 - 4) as i32).get().kind;
+    x.mem[a1 as usize] = x.files.get((a0 - 4) as i32).get().kind;
   }
   return 0;
 }
@@ -1179,10 +1179,10 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
         wr_u32(mut x.mem, a1 + wrote + 8, ino as u32);
         wr_u32(mut x.mem, a1 + wrote + 12, (ino >> 32) as u32);
         wr_u32(mut x.mem, a1 + wrote + 16, namlen as u32);
-        x.mem[(a1 + wrote + 20) as i32] = n.kind;
+        x.mem[(a1 + wrote + 20) as usize] = n.kind;
         let mut c = 0;
         while c < namlen as i32 {
-          x.mem[(a1 + wrote + 24 + c as u64) as i32] = name[c] as u8;
+          x.mem[(a1 + wrote + 24 + c as u64) as usize] = name[c as usize] as u8;
           c = c + 1;
         }
         wrote = wrote + entlen;
@@ -1199,7 +1199,7 @@ fn host_path_of(x: Exe, a1: u64, a2: u64) -> string {
   let mut pb = make([]u8, a2 as i32, 0);
   let mut i: u64 = 0;
   while i < a2 {
-    pb[i as i32] = x.mem[(a1 + i) as i32];
+    pb[i as usize] = x.mem[(a1 + i) as usize];
     i = i + 1;
   }
   return str_from_bytes(pb, a2 as i32);
@@ -1258,8 +1258,8 @@ fn host_path_rename(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
     if !n.deleted && n.path != old {
       let np = len(n.path) as i32;
       let pp = len(pre) as i32;
-      if np > pp && n.path[0..pp] == pre {
-        let tail = n.path[pp..np];
+      if np > pp && n.path[0..pp as usize] == pre {
+        let tail = n.path[pp as usize..np as usize];
         n.path = new + "/" + tail;
       }
     }
@@ -1334,7 +1334,7 @@ fn rd_u32(mem: []u8, at: u64) -> u32 {
   let mut v: u32 = 0;
   let mut k = 0;
   while k < 4 {
-    v = v | mem[at as i32 + k] as u32 << k as u32 * 8;
+    v = v | mem[(at as i32 + k) as usize] as u32 << k as u32 * 8;
     k = k + 1;
   }
   return v;
@@ -1343,7 +1343,7 @@ fn rd_u64(mem: []u8, at: u64) -> u64 {
   let mut v: u64 = 0;
   let mut k = 0;
   while k < 8 {
-    v = v | mem[at as i32 + k] as u64 << k as u64 * 8;
+    v = v | mem[(at as i32 + k) as usize] as u64 << k as u64 * 8;
     k = k + 1;
   }
   return v;
@@ -1351,14 +1351,14 @@ fn rd_u64(mem: []u8, at: u64) -> u64 {
 fn wr_u32(mut mem: []u8, at: u64, v: u32) {
   let mut k = 0;
   while k < 4 {
-    mem[at as i32 + k] = (v >> k as u32 * 8 & 255) as u8;
+    mem[(at as i32 + k) as usize] = (v >> k as u32 * 8 & 255) as u8;
     k = k + 1;
   }
 }
 fn wr_u64(mut mem: []u8, at: u64, v: u64) {
   let mut k = 0;
   while k < 8 {
-    mem[at as i32 + k] = (v >> k as u64 * 8 & 255) as u8;
+    mem[(at as i32 + k) as usize] = (v >> k as u64 * 8 & 255) as u8;
     k = k + 1;
   }
 }
@@ -1460,13 +1460,13 @@ fn step(mut x: Exe) -> i32 {
       let mut keep = make([]u64, arity, 0);
       let mut k = 0;
       while k < arity {
-        keep[k] = x.vs.get(x.top - arity + k).get();
+        keep[k as usize] = x.vs.get(x.top - arity + k).get();
         k = k + 1;
       }
       x.top = f.base + lab.height;
       k = 0;
       while k < arity {
-        push(mut x, keep[k]);
+        push(mut x, keep[k as usize]);
         k = k + 1;
       }
       f.pc = lab.pc;
@@ -1550,7 +1550,7 @@ fn step(mut x: Exe) -> i32 {
         trap(mut x, "out of bounds memory access");
         return 2;
       }
-      push(mut x, x.mem[a as i32] as u64);
+      push(mut x, x.mem[a as usize] as u64);
       return 0;
     },
     WOp.I32Load16S => {
@@ -1559,7 +1559,7 @@ fn step(mut x: Exe) -> i32 {
         trap(mut x, "out of bounds memory access");
         return 2;
       }
-      let v = x.mem[a as i32] as u64 | x.mem[a as i32 + 1] as u64 << 8;
+      let v = x.mem[a as usize] as u64 | x.mem[(a as i32 + 1) as usize] as u64 << 8;
       push(mut x, (((v as u16) as i16) as i64) as u64);
       return 0;
     },
@@ -1569,7 +1569,7 @@ fn step(mut x: Exe) -> i32 {
         trap(mut x, "out of bounds memory access");
         return 2;
       }
-      let v = x.mem[a as i32] as u64 | x.mem[a as i32 + 1] as u64 << 8;
+      let v = x.mem[a as usize] as u64 | x.mem[(a as i32 + 1) as usize] as u64 << 8;
       push(mut x, v & 65535);
       return 0;
     },
@@ -1598,7 +1598,7 @@ fn step(mut x: Exe) -> i32 {
         trap(mut x, "out of bounds memory access");
         return 2;
       }
-      x.mem[a as i32] = v as u8;
+      x.mem[a as usize] = v as u8;
       return 0;
     },
     WOp.I32Store16 => {
@@ -1608,8 +1608,8 @@ fn step(mut x: Exe) -> i32 {
         trap(mut x, "out of bounds memory access");
         return 2;
       }
-      x.mem[a as i32] = (v & 255) as u8;
-      x.mem[a as i32 + 1] = (v >> 8 & 255) as u8;
+      x.mem[a as usize] = (v & 255) as u8;
+      x.mem[(a as i32 + 1) as usize] = (v >> 8 & 255) as u8;
       return 0;
     },
     WOp.I32Store | WOp.F32Store => {
@@ -1646,7 +1646,7 @@ fn step(mut x: Exe) -> i32 {
       let mut nm = make([]u8, (old as u64 + delta) as i32 * PAGE, 0);
       let mut i = 0;
       while i < old as i32 * PAGE {
-        nm[i] = x.mem[i];
+        nm[i as usize] = x.mem[i as usize];
         i = i + 1;
       }
       x.mem = nm;
@@ -2280,13 +2280,13 @@ fn step(mut x: Exe) -> i32 {
       let mut keep = make([]u64, arity, 0);
       let mut k = 0;
       while k < arity {
-        keep[k] = x.vs.get(x.top - arity + k).get();
+        keep[k as usize] = x.vs.get(x.top - arity + k).get();
         k = k + 1;
       }
       x.top = f.base + lab.height;
       k = 0;
       while k < arity {
-        push(mut x, keep[k]);
+        push(mut x, keep[k as usize]);
         k = k + 1;
       }
       f.pc = lab.pc;
@@ -2321,7 +2321,7 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
     let mut lanes = make([]u64, np, 0);
     let mut k = np - 1;
     while k >= 0 {
-      lanes[k] = pop(mut x);
+      lanes[k as usize] = pop(mut x);
       k = k - 1;
     }
     match call_import(mut x, target, lanes) {
@@ -2454,7 +2454,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     }
     let mut k = 0;
     while k < d.bytes.len() {
-      x.mem[d.offset + k] = d.bytes.get(k).get();
+      x.mem[(d.offset + k) as usize] = d.bytes.get(k).get();
       k = k + 1;
     }
     di = di + 1;
@@ -2490,7 +2490,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
       let mut keep = make([]u64, nr, 0);
       let mut k2 = 0;
       while k2 < nr {
-        keep[k2] = x.vs.get(x.top - nr + k2).get();
+        keep[k2 as usize] = x.vs.get(x.top - nr + k2).get();
         k2 = k2 + 1;
       }
       x.top = done.base;
@@ -2498,14 +2498,14 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
       if x.nframes == 0 {
         k2 = 0;
         while k2 < nr {
-          out.results.push(keep[k2]);
+          out.results.push(keep[k2 as usize]);
           k2 = k2 + 1;
         }
         break;
       }
       k2 = 0;
       while k2 < nr {
-        push(mut x, keep[k2]);
+        push(mut x, keep[k2 as usize]);
         k2 = k2 + 1;
       }
     }

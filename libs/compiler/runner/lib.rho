@@ -59,8 +59,8 @@ pub fn str_gt(a: string, b: string) -> bool {
   }
   let mut i = 0;
   while i < n as i32 {
-    if a[i] != b[i] {
-      return a[i] > b[i];
+    if a[i as usize] != b[i as usize] {
+      return a[i as usize] > b[i as usize];
     }
     i = i + 1;
   }
@@ -494,7 +494,7 @@ fn run_file_case(path: string) -> Verdict {
 }
 // the comment's own text (bytes from the normalized source)
 fn comment_text(text: string, c: Comment) -> string {
-  return text[c.off as i32..(c.off + c.len) as i32];
+  return text[c.off as usize..(c.off + c.len) as usize];
 }
 // the value after "// <word>:" with one leading space stripped;
 // "<none>" when this comment is not that header

@@ -32,14 +32,14 @@ pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
     d.align = c0;
     i = 1;
   }
-  if i < n && s[i] == 48 {
+  if i < n && s[i as usize] == 48 {
     d.zero = true;
     i = i + 1;
   }
   let mut w: i64 = 0;
   let mut has_w = false;
-  while i < n && s[i] >= 48 && s[i] <= 57 {
-    w = w * 10 + (s[i] - 48) as i64;
+  while i < n && s[i as usize] >= 48 && s[i as usize] <= 57 {
+    w = w * 10 + (s[i as usize] - 48) as i64;
     has_w = true;
     i = i + 1;
     if w > 1024 {
@@ -50,12 +50,12 @@ pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
     return Result.Err("the '0' flag needs a width");
   }
   d.width = w as i32;
-  if i < n && s[i] == 46 {
+  if i < n && s[i as usize] == 46 {
     i = i + 1;
     let mut p: i64 = 0;
     let mut any = false;
-    while i < n && s[i] >= 48 && s[i] <= 57 {
-      p = p * 10 + (s[i] - 48) as i64;
+    while i < n && s[i as usize] >= 48 && s[i as usize] <= 57 {
+      p = p * 10 + (s[i as usize] - 48) as i64;
       any = true;
       i = i + 1;
       if p > 99 {
@@ -69,7 +69,7 @@ pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
     d.prec = p as i32;
   }
   if i < n {
-    let c = s[i];
+    let c = s[i as usize];
     if c == 120 || c == 88 || c == 111 || c == 98 {
       d.base_ch = c;
       i = i + 1;
@@ -93,29 +93,29 @@ pub fn fmt_scan_holes(s: string) -> Result[Vec[FmtSpec], string] {
   let n = len(s) as i32;
   let mut i = 0;
   while i < n {
-    let c = s[i];
+    let c = s[i as usize];
     if c == 123 {
-      if i + 1 < n && s[i + 1] == 123 {
+      if i + 1 < n && s[(i + 1) as usize] == 123 {
         i = i + 2;
         continue;
       }
-      if i + 1 < n && s[i + 1] == 125 {
+      if i + 1 < n && s[(i + 1) as usize] == 125 {
         holes.push(fmtd_default());
         i = i + 2;
         continue;
       }
-      if i + 1 < n && s[i + 1] == 58 {
+      if i + 1 < n && s[(i + 1) as usize] == 58 {
         let mut j = i + 2;
-        while j < n && s[j] != 125 && s[j] != 123 {
+        while j < n && s[j as usize] != 125 && s[j as usize] != 123 {
           j = j + 1;
         }
-        if j >= n || s[j] != 125 {
+        if j >= n || s[j as usize] != 125 {
           return Result.Err("format string byte " + format("{}", i as i64) + ": a '{:' directive has no closing '}'");
         }
         let mut body = "";
         let mut k = i + 2;
         while k < j {
-          body = body + char_str(s[k]);
+          body = body + char_str(s[k as usize]);
           k = k + 1;
         }
         match fmtd_parse(body) {
@@ -132,7 +132,7 @@ pub fn fmt_scan_holes(s: string) -> Result[Vec[FmtSpec], string] {
       return Result.Err("format string byte " + format("{}", i as i64) + ": stray '{' (write '{{' for a literal brace)");
     }
     if c == 125 {
-      if i + 1 < n && s[i + 1] == 125 {
+      if i + 1 < n && s[(i + 1) as usize] == 125 {
         i = i + 2;
         continue;
       }

@@ -143,14 +143,14 @@ fn main() -> i32 {
       seed = lcg(seed);
       let val = (seed % 1000) as i64;
       vv.push(val);
-      rec[i] = val;
+      rec[i as usize] = val;
       i = i + 1;
     }
     i = n - 1;
     while i >= 0 {
       match vv.pop() {
         Option.Some(x) => {
-          if x != rec[i] {
+          if x != rec[i as usize] {
             stack_ok = false;
           }
           if vv.len() != i {

@@ -91,7 +91,7 @@ test "elf: the machine row is the only ISA delta (same payload)" {
       return;
     },
   };
-  let mut i = 0;
+  let mut i: usize = 0;
   let mut diffs = 0;
   while i < 132 {
     if a[i] != x[i] {
@@ -115,13 +115,13 @@ test "elf: the phdr is one R+X PT_LOAD over the whole file" {
   // phdr base
   let p = 64;
   // PT_LOAD, R|X
-  assert(e[p] == 1 && e[p + 4] == 5);
+  assert(e[p as usize] == 1 && e[(p + 4) as usize] == 5);
   // p_vaddr = 0x400000 at p+16
-  assert(e[p + 16] == 0 && e[p + 17] == 0 && e[p + 18] == 64 && e[p + 19] == 0);
+  assert(e[(p + 16) as usize] == 0 && e[(p + 17) as usize] == 0 && e[(p + 18) as usize] == 64 && e[(p + 19) as usize] == 0);
   // p_filesz = p_memsz = 132 at p+32 and p+40
-  assert(e[p + 32] == 132 && e[p + 40] == 132);
+  assert(e[(p + 32) as usize] == 132 && e[(p + 40) as usize] == 132);
   // p_align = 4096 at p+48
-  assert(e[p + 48] == 0 && e[p + 49] == 16);
+  assert(e[(p + 48) as usize] == 0 && e[(p + 49) as usize] == 16);
   // the demo image rides at 120
   assert(e[120] == 191 && e[125] == 184);
 }
@@ -444,7 +444,7 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
         let mut has_d32 = false;
         let mut q = 0;
         while q + 4 <= len(b) as i32 {
-          if b[q] == 0x4C && b[q + 1] == 0x89 && b[q + 2] == 0x9D {
+          if b[q as usize] == 0x4C && b[(q + 1) as usize] == 0x89 && b[(q + 2) as usize] == 0x9D {
             has_d32 = true;
           }
           q = q + 1;
@@ -760,7 +760,7 @@ test "isel: a Br's block args resolve through the parallel-move sweep" {
       let mut has_r11_park = false;
       let mut i = 0;
       while i + 2 < len(b2) as i32 {
-        if b2[i] == 0x49 && b2[i + 1] == 0x89 && b2[i + 2] == 0xD3 {
+        if b2[i as usize] == 0x49 && b2[(i + 1) as usize] == 0x89 && b2[(i + 2) as usize] == 0xD3 {
           has_r11_park = true;
         }
         i = i + 1;
@@ -883,7 +883,7 @@ test "isel module: arm64's non-leaf law saves LR across its own bl" {
       // moves; ldr x30; add sp,#32; ret — then h's three words
       assert(len(b) as i32 == 68);
       let wd = fn(k: i32) -> i64 {
-        return (b[k] as i64) | (b[k + 1] as i64) << 8 | (b[k + 2] as i64) << 16 | (b[k + 3] as i64) << 24;
+        return (b[k as usize] as i64) | (b[(k + 1) as usize] as i64) << 8 | (b[(k + 2) as usize] as i64) << 16 | (b[(k + 3) as usize] as i64) << 24;
       };
       assert(wd(0) == 0xD10083FF);
       assert(wd(4) == 0xF9000BFE);
@@ -1012,7 +1012,7 @@ test "rt: a module may call its runtime fns by name" {
       let mut has_syscall = false;
       let mut i = 0;
       while i + 6 < len(b) as i32 {
-        if b[i] == 0xB8 && b[i + 1] == 1 && b[i + 5] == 0x0F && b[i + 6] == 0x05 {
+        if b[i as usize] == 0xB8 && b[(i + 1) as usize] == 1 && b[(i + 5) as usize] == 0x0F && b[(i + 6) as usize] == 0x05 {
           has_syscall = true;
         }
         i = i + 1;
@@ -1100,7 +1100,7 @@ test "isel_arm64: a brif's args ride its landing pads (5d)" {
       // b1 (sub/mov/ret); b2 (sub/mov/ret)
       assert(len(b) as i32 == 60);
       let wd = fn(k: i32) -> i64 {
-        return (b[k] as i64) | (b[k + 1] as i64) << 8 | (b[k + 2] as i64) << 16 | (b[k + 3] as i64) << 24;
+        return (b[k as usize] as i64) | (b[(k + 1) as usize] as i64) << 8 | (b[(k + 2) as usize] as i64) << 16 | (b[(k + 3) as usize] as i64) << 24;
       };
       assert(wd(0) == 0xD2800020);
       assert(wd(4) == 0xD2800041);
@@ -1141,7 +1141,7 @@ fn eq_bytes(code: []u8, want: []u8) -> bool {
   }
   let mut i = 0;
   while i < len(code) as i32 {
-    if code[i] != want[i] {
+    if code[i as usize] != want[i as usize] {
       return false;
     }
     i = i + 1;
@@ -1150,7 +1150,7 @@ fn eq_bytes(code: []u8, want: []u8) -> bool {
 }
 // the LE 32-bit word at byte offset i (the arm64 rows pin words)
 fn wd(code: []u8, i: i32) -> i64 {
-  return (code[i] as i64) | (code[i + 1] as i64) << 8 | (code[i + 2] as i64) << 16 | (code[i + 3] as i64) << 24;
+  return (code[i as usize] as i64) | (code[(i + 1) as usize] as i64) << 8 | (code[(i + 2) as usize] as i64) << 16 | (code[(i + 3) as usize] as i64) << 24;
 }
 fn has_bytes(code: []u8, want: []u8) -> bool {
   if len(want) as i32 > len(code) as i32 {
@@ -1161,7 +1161,7 @@ fn has_bytes(code: []u8, want: []u8) -> bool {
     let mut ok = true;
     let mut k = 0;
     while k < len(want) as i32 {
-      if code[at + k] != want[k] {
+      if code[(at + k) as usize] != want[k as usize] {
         ok = false;
       }
       k = k + 1;
@@ -2006,10 +2006,10 @@ test "native seam 8e: the divide family through real rho source (both arches)" {
       let mut has_u = false;
       let mut i = 0;
       while i + 4 < len(b) as i32 {
-        if b[i] == 0x48 && b[i + 1] == 0x99 && b[i + 2] == 0x48 && b[i + 3] == 0xF7 {
+        if b[i as usize] == 0x48 && b[(i + 1) as usize] == 0x99 && b[(i + 2) as usize] == 0x48 && b[(i + 3) as usize] == 0xF7 {
           has_s = true;
         }
-        if b[i] == 0x31 && b[i + 1] == 0xD2 && b[i + 2] == 0x48 && b[i + 3] == 0xF7 {
+        if b[i as usize] == 0x31 && b[(i + 1) as usize] == 0xD2 && b[(i + 2) as usize] == 0x48 && b[(i + 3) as usize] == 0xF7 {
           has_u = true;
         }
         i = i + 1;
@@ -2088,13 +2088,13 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
       let mut has_mcmp = false;
       let mut i = 0;
       while i + 4 <= len(b) as i32 {
-        if b[i] == 0x48 && b[i + 1] == 0x81 && b[i + 2] == 0xEC {
+        if b[i as usize] == 0x48 && b[(i + 1) as usize] == 0x81 && b[(i + 2) as usize] == 0xEC {
           has_frame = true;
         }
-        if b[i] == 0x48 && b[i + 1] == 0x89 && b[i + 2] == 0x75 && b[i + 3] == 0xF8 {
+        if b[i as usize] == 0x48 && b[(i + 1) as usize] == 0x89 && b[(i + 2) as usize] == 0x75 && b[(i + 3) as usize] == 0xF8 {
           has_store = true;
         }
-        if b[i] == 0x4C && b[i + 1] == 0x39 && b[i + 2] == 0x55 && b[i + 3] == 0xB8 {
+        if b[i as usize] == 0x4C && b[(i + 1) as usize] == 0x39 && b[(i + 2) as usize] == 0x55 && b[(i + 3) as usize] == 0xB8 {
           has_mcmp = true;
         }
         i = i + 1;
@@ -2145,7 +2145,7 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
       let mut has_disp32 = false;
       let mut i = 0;
       while i + 7 <= len(b) as i32 {
-        if b[i] == 0x4C && b[i + 1] == 0x89 && b[i + 2] == 0x9D && b[i + 3] == 0xD0 && b[i + 4] == 0xFE && b[i + 5] == 0xFF && b[i + 6] == 0xFF {
+        if b[i as usize] == 0x4C && b[(i + 1) as usize] == 0x89 && b[(i + 2) as usize] == 0x9D && b[(i + 3) as usize] == 0xD0 && b[(i + 4) as usize] == 0xFE && b[(i + 5) as usize] == 0xFF && b[(i + 6) as usize] == 0xFF {
           has_disp32 = true;
         }
         i = i + 1;

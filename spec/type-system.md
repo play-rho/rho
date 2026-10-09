@@ -644,7 +644,7 @@ conversions — lanes come out as scalars and compare there (the
 minimal set's answer to masking; the follow-up wave carries the
 rest on this table's template).
 
-## 20. `usize` is the index currency (W.R16, 0.2.x)
+## 20. `usize` is the index currency (W.R16 + N1.0 slice 10)
 
 `len` returns `usize`. An index position, a slice bound, and the
 `make` count are `usize` positions: the site's consumer type is
@@ -652,28 +652,27 @@ rest on this table's template).
 `usize`; `make([]T, n)` accepts `i32` and `usize` counts, the
 2026-10-05 alignment).
 
-Until the 0.3.0 tightening, **every integer width rides** at the
-index and bound sites — `xs[i64var]` compiles — under two laws:
-
-- **widths never mix implicitly** (§1 and §13 unchanged): the
-  index expression keeps its own width; the access reads the
-  element type of the receiver, never the index's width. An
-  i64-lane value checks against the length in the **i64 domain
-  before** its i32 wrap, so `xs[2³²+k]` traps at the runtime
-  check — it never silently reads `xs[k]` (defect 93: the
-  pre-alignment boot emission produced an *invalid module* here,
-  an i64 fed to an i32 local).
-- **a non-integer index of a slice is a compile error**
-  (`index needs usize, got '<t>'` — bool included). Two
-  historical acceptances ride until 0.3.0 removes them, both now
-  with defined behavior instead of broken output: a *string*
-  receiver accepts any index lane (a float saturates onto the
-  i32 lane), and unchecked *slice bounds* saturate the same way.
+The index and bound sites demand **`usize` exactly**. The 0.2.x
+line's transitional acceptance — every integer width riding at
+the index and bound sites — and the two historical saturating
+forms it carried (a *string* receiver accepting any index lane,
+a float saturating onto the i32 lane; unchecked float *slice
+bounds* saturating the same way) were removed in the 0.3.0
+native wave's single breaking window (plan §2.2 step 4, taken
+as N1.0 slice 10, 2026-10-10): `xs[i64var]`, `s[1.5]`, and
+`xs[1.5..3.5]` are compile errors on both compilers with the one
+refusal text — `index needs usize, got '<t>'` /
+`slice bound needs usize, got '<t>'` (bool and every other
+non-`usize` type included). Widths never mix implicitly (§1 and
+§13 unchanged): an index of another width adapts only through an
+explicit cast (`xs[i as usize]`).
 
 Every access keeps its runtime bounds check; elision covers only
-the proven forms (W.R5). The 0.3.0 native wave is the single
-breaking window that demands `usize` exactly — index and bounds
-alike (plan §2.2 step 4).
+the proven forms (W.R5 — the guard proofs ride `usize` counters,
+non-negative by type). `usize` rides the i32 address lane under
+an **unsigned** runtime check: the largest `usize` index
+(`2³²−1`) traps — it never wraps to a silent negative-lane read
+(defect 93's law, carried to the `usize` lane).
 
 ## 21. Method-level type parameters (W.0.2.3a, 0.2.x additive)
 

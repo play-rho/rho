@@ -32,7 +32,7 @@ fn hex4_into(mut b: ByteBuf, v: i32) {
   let mut shift = 12;
   while shift >= 0 {
     let d = v >> shift & 15;
-    b.push_str(digits[d..d + 1]);
+    b.push_str(digits[d as usize..(d + 1) as usize]);
     shift = shift - 4;
   }
 }
@@ -144,7 +144,7 @@ fn Parser.peek(self) -> i32 {
   if self.eof() {
     return -1;
   }
-  return self.src[self.at] as i32;
+  return self.src[self.at as usize] as i32;
 }
 fn Parser.ws(mut self) {
   while !self.eof() {
@@ -161,7 +161,7 @@ fn Parser.lit(mut self, word: string) -> bool {
   if len(self.src) as i32 - self.at < len(word) as i32 {
     return false;
   }
-  let seg = self.src[self.at..self.at + len(word) as i32];
+  let seg = self.src[self.at as usize..(self.at + len(word) as i32) as usize];
   if seg == word {
     self.at = self.at + len(word) as i32;
     return true;
@@ -177,7 +177,7 @@ fn digit(c: i32) -> i32 {
 fn pow10_f64(k: i32) -> f64 {
   let table: []f64 = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0, 1000000000.0, 10000000000.0, 100000000000.0, 1000000000000.0, 10000000000000.0, 100000000000000.0, 1000000000000000.0, 10000000000000000.0, 100000000000000000.0, 1000000000000000000.0, 10000000000000000000.0, 100000000000000000000.0, 1e21, 1e22];
   if k >= 0 && k <= 22 {
-    return table[k];
+    return table[k as usize];
   }
   let mut v = 1.0;
   let mut i = 0;

@@ -84,11 +84,11 @@ pub fn dir_of(p: string) -> string {
   let n = len(p) as i32;
   let mut i = n - 1;
   while i >= 0 {
-    if p[i] == 47 {
+    if p[i as usize] == 47 {
       if i == 0 {
         return "/";
       }
-      return p[0..i];
+      return p[0..i as usize];
     }
     i = i - 1;
   }
@@ -101,13 +101,13 @@ fn stem_of(p: string) -> string {
     base = p;
   } else {
     let cut = (len(dir) + 1) as i32;
-    base = p[cut..len(p) as i32];
+    base = p[cut as usize..len(p) as usize];
   }
   let n = len(base) as i32;
   let mut i = n - 1;
   while i > 0 {
-    if base[i] == 46 {
-      return base[0..i];
+    if base[i as usize] == 46 {
+      return base[0..i as usize];
     }
     i = i - 1;
   }

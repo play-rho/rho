@@ -71,9 +71,9 @@ pub fn from_unix_nanos(n: i64) -> Time {
 // 16-byte result as seconds then nanoseconds, both LE u64
 fn le_u64(b: []u8, off: i32) -> u64 {
   let mut v: u64 = 0;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < 8 {
-    let j = i + off;
+    let j = i + off as usize;
     v = v | b[j] as u64 << (i * 8) as u64;
     i += 1;
   }

@@ -2293,6 +2293,53 @@ and `intrinsics.native` (D6).
       commit — a one-sided breaking window is not a window, it is a
       bug report.]
 
+      [slice 10 LANDED 2026-10-10 session 28: index AND bounds
+      alike demand `usize` exactly — §20 rewritten to the tightened
+      law, both compilers in the one commit. The checker halves:
+      boot's ND_INDEX/ND_SLICE sites take `i->kind != TY_USIZE`
+      (the want still adapts literals), self's Index/Slice rows
+      the `same(it, Ty.Usize)` twin; the refusal texts — `index
+      needs usize, got '<t>'` / `slice bound needs usize, got
+      '<t>'` — byte-identical on both sides. The corpus migration
+      spent ~380 `as usize` casts across std/, libs/compiler
+      (every battery and zz_ root included), tests/ (the
+      cast-spend ledger W.R16 used); the trap twins moved to
+      the `usize` edge itself: 4294967295 traps
+      under the UNSIGNED lane check, never wraps to -1
+      (index_lanes_trap / slice_lanes_trap; the 2³²+k class no
+      longer compiles), and a NEW lang trap row pins the
+      explicit-cast wrap — a negative i32 through `as usize`
+      becomes the huge lane value and traps under the same
+      unsigned check (the cast is the programmer's, the trap is
+      the law's; index_cast_wrap_trap, verified through both
+      roads). Four new diag rows pin the window's
+      refusals (i64 index, f64 string index, i64 slice bound,
+      f64 slice bounds). THE W.R5 SIGN-INDUCTION FAMILY RETIRED
+      WITH THE IDIOM IT POLICED: cuts 3/5's signed `as i32`
+      guard forms can no longer reach a proof (a signed counter
+      cannot sit at an index site), so the migrated fixture
+      matrix re-pins the guard law's ORDER rule over the retyped
+      usize shapes — the negative-init class became refusal rows
+      (the type law subsumes it), the +2-step/defer/pre-loop-
+      write shapes FLIPPED to check-free (their old keeps were
+      the sign induction's stricter write discipline, not the
+      guard's), the nested-write/body-shadow/write-first shapes
+      keep their checks, and the cut-5 param/region/+2/nested
+      shapes moved to the frees (none falls between a guard and
+      its access; the if-guard is its own one-shot proof point).
+      The unreachable machinery itself (guard_pair_of's signed
+      branch, the block-pass sign scans, cut 5's sign sources —
+      both compilers) stays as inert defense-in-depth, REGISTERED
+      BELOW as the wave's N1.x hygiene row. if_guard_fuzz's
+      generator rides the usize forms (`len(p)` vs `len(p) + 0`
+      twins — it had been passing VACUOUSLY, two refusals
+      comparing equal). battery_selfrun's cut-2/3/5 rows mirror
+      the C migration (the signed probes now assert the refusal
+      text through build_full; the usize canonical still runs
+      `6\n`/exit 0 through self_run — the migration's own
+      behavior-preservation proof). selftest 2095/2095; suites
+      304/304 (the cast-wrap trap row included).]
+
       [REMAINING UNREGISTERED ROWS of this wave, named here so the
       gap is deliberate rather than invisible (each still rides
       N1.0/N1.x prose until it is registered like slices 9/10): the
@@ -2307,7 +2354,14 @@ and `intrinsics.native` (D6).
       hand-built isel's `known` surface, not the seam), `intrin-
       sics.native` (D6 — still consumerless), and Mach-O + ad-hoc
       codesign (N1.x's head, the LC_CODE_SIGNATURE SHA-256 over
-      linkedit, the hardest slice by its own design note).
+      linkedit, the hardest slice by its own design note), and
+      the slice-10 HYGIENE row: the W.R5 sign-induction machinery
+      both compilers still carry (guard_pair_of's signed branch,
+      the block-pass sign scans, cut 5's sign sources) is now
+      unreachable by type — a signed counter cannot sit at an
+      index site — kept as inert defense-in-depth by slice 10's
+      own landing; its removal (or its re-arming behind an
+      explicit register opt-in) is N1.x cleanup, NOT language law.
       MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
       on darwin 25.2 arm64 — recorded here for the slice, ZERO
       rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's
@@ -3815,6 +3869,59 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-10 (session 28 — N1.0 slice 10: the index tightening — the 0.2.x line's single breaking window, taken)
+
+- Slice 10 lands complete on BOTH compilers in one commit:
+  index AND slice bounds alike demand `usize` exactly (the
+  site's want still adapts literals), one refusal text per site
+  (`index needs usize, got '<t>'` / `slice bound needs usize,
+  got '<t>'`), §20 rewritten from the transitional law to the
+  tightened one. The 0.2.x any-width acceptance and both
+  saturating forms (a string receiver's float index, float
+  slice bounds) are gone; the trap twins moved to the `usize`
+  edge (4294967295 traps under the unsigned lane check), and
+  four new diag rows pin the refusals.
+- The corpus migration spent ~380 `as usize` casts (std/,
+  libs/compiler — every battery and zz_ root included — and
+  tests/) on W.R16's ledger; the self canary stayed
+  BYTE-IDENTICAL through all of it (the casts are
+  emission-neutral).
+- The session's own defect harvest — the review before the
+  commit caught FOUR latent problems in the working tree:
+  (1) the C fixture matrix (checktest.c, six W.R5 families)
+  still rode the signed idiom — 53 selftest rows red; every
+  family migrated to the usize law with the sign-induction
+  rows converted to refusal pins. (2) battery_selfrun's
+  W.R5 cut-2/3/5 probes rode it too (would have redden leg 2b)
+  — mirrored the C migration, and the cut-5 duplicate keep
+  row deleted outright. (3) if_guard_fuzz had been passing
+  VACUOUSLY since the checker change (two refusals comparing
+  equal — 120 rounds of nothing); its generator now rides the
+  usize forms (`len(p)` vs `len(p) + 0`). (4) the corpus
+  migration itself was INCOMPLETE — a full-root sweep (every
+  battery and zz_ driver through the checker) surfaced 300+
+  un-migrated index/bound sites across battery_front, lex,
+  wasm/run, fmt, fmtd, modsys, runner, ir/lower, and the
+  native backends; native_smoke caught zz_native_demo (the
+  demo driver would not run). All spent on the cast ledger;
+  the self canary byte-identical throughout.
+- The migrated matrix re-derived every expectation from the
+  guard law's ORDER rule (empirically classified, each verdict
+  checked against the law before pinning): the +2-step, defer,
+  and pre-loop-write shapes FLIPPED to check-free (their old
+  keeps were the sign induction's write discipline, not the
+  guard's); the param, region-write, and nested-write if-guard
+  shapes moved to the frees (the if-guard is its own one-shot
+  proof point — writes before it never defeat it); the
+  nested-write/body-shadow/write-first keeps stand.
+- The sign-induction machinery itself stays as inert
+  defense-in-depth (unreachable by type, both compilers) —
+  REGISTERED as the wave's N1.x hygiene row, removal-or-re-arm
+  deferred there by name.
+- selftest 2095/2095; suites 304/304; battery 260/260;
+  typarity 130/130; both canaries byte-identical; native_smoke
+  PASS; the full gate in the commit.
 
 ### 2026-10-09 (session 24 — N1.0 7a: the amd64 F64 lane lands; four latent slice-3 defects + two emulator defects caught at the first exec)
 

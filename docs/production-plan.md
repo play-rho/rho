@@ -193,7 +193,8 @@ Without these, "write efficient, safe wasm" is not achievable.
 - **The index/`len` unification to `usize` — the FIRST item of the
   0.2.x line** (recorded 2026-10-07; it is the one gap whose cost
   grows with every wave that touches an index). **LANDED IN STEPS
-  1-3 as `W.R16`, 2026-10-07; step 4 below is what remains.**
+  1-3 as `W.R16`, 2026-10-07, AND STEP 4 as N1.0 slice 10,
+  2026-10-10 — the row is COMPLETE.**
   (1) **THE LAW** — `type-system.md` §20 landed: `len` returns
   `usize`, an index / slice bound / `make` count is a `usize`
   position whose consumer type adapts literals, widths never mix

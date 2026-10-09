@@ -1270,7 +1270,7 @@ test "kernel float printer: exact round-trip text of 15 values" {
     let mut args = Vec[u64] { buf: [], n: 0 };
     // fd 1 — captured, asserted below
     args.push(1);
-    args.push(bits[i]);
+    args.push(bits[i as usize]);
     let r = wasm_run(ld, "print_f64", args, 1 << 22);
     let got = r.out1;
     if !r.ok || got != want {
@@ -1344,7 +1344,7 @@ test "kernel sprint twins: i64, u64, f64 value forms match the printers" {
   let mut i = 0;
   while i < 4 {
     let mut args = Vec[u64] { buf: [], n: 0 };
-    args.push(ivals[i] as u64);
+    args.push(ivals[i as usize] as u64);
     let r = wasm_run(ld, "sp_i", args, 1 << 22);
     if !r.ok || r.out1 != iwants.get(i).get() {
       printf("sprint_i64 row {} got [{}] want [{}] ok={}\n", i, r.out1, iwants.get(i).get(), r.ok);
@@ -1364,7 +1364,7 @@ test "kernel sprint twins: i64, u64, f64 value forms match the printers" {
   i = 0;
   while i < 3 {
     let mut args = Vec[u64] { buf: [], n: 0 };
-    args.push(uvals[i]);
+    args.push(uvals[i as usize]);
     let r = wasm_run(ld, "sp_u", args, 1 << 22);
     if !r.ok || r.out1 != uwants.get(i).get() {
       printf("sprint_u64 row {} got [{}] want [{}] ok={}\n", i, r.out1, uwants.get(i).get(), r.ok);
@@ -1385,7 +1385,7 @@ test "kernel sprint twins: i64, u64, f64 value forms match the printers" {
   i = 0;
   while i < 2 {
     let mut args = Vec[u64] { buf: [], n: 0 };
-    args.push(fbits[i]);
+    args.push(fbits[i as usize]);
     let r = wasm_run(ld, "sp_f", args, 1 << 22);
     if !r.ok || r.out1 != fwants.get(i).get() {
       printf("sprint_f64 row {} got [{}] want [{}] ok={}\n", i, r.out1, fwants.get(i).get(), r.ok);

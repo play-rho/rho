@@ -33,7 +33,7 @@ pub fn seed_from_os() -> Rng {
     panic("rand: random_get failed");
   }
   let mut s: u64 = 0;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < 8 {
     s = s | b[i] as u64 << (i * 8) as u64;
     i += 1;
@@ -69,8 +69,8 @@ pub fn next_f64(mut r: Rng) -> f64 {
 // a fill helper: n words into a fresh slice
 pub fn fill(mut r: Rng, n: i32) -> []u64 {
   let mut out = make([]u64, n, 0);
-  let mut i = 0;
-  while i < n {
+  let mut i: usize = 0;
+  while i < n as usize {
     out[i] = next_u64(mut r);
     i += 1;
   }

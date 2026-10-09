@@ -24,7 +24,7 @@ pub struct FdStat {
   kind: u8,
 }
 fn rd_u32(b: []u8, i: i32) -> u32 {
-  return b[i] as u32 | b[i + 1] as u32 << 8 | b[i + 2] as u32 << 16 | b[i + 3] as u32 << 24;
+  return b[i as usize] as u32 | b[(i + 1) as usize] as u32 << 8 | b[(i + 2) as usize] as u32 << 16 | b[(i + 3) as usize] as u32 << 24;
 }
 // the host-out alignment law (std.fs's): round to 8 with slack
 fn aptr(b: []u8) -> i32 {
@@ -39,7 +39,7 @@ pub fn fd_stat(fd: i32) -> Result[FdStat, string] {
   if rc != 0 {
     return Result.Err("no such descriptor");
   }
-  return Result.Ok(FdStat { kind: buf[p + 0 - slice_ptr(buf)] });
+  return Result.Ok(FdStat { kind: buf[(p + 0 - slice_ptr(buf)) as usize] });
 }
 // an open descriptor's byte size; Err on a bad fd
 pub fn fd_size(fd: i32) -> Result[i64, string] {
@@ -50,7 +50,7 @@ pub fn fd_size(fd: i32) -> Result[i64, string] {
     return Result.Err("no such descriptor");
   }
   let base = p - slice_ptr(buf);
-  let sz = buf[base + 32] as u64 | buf[base + 33] as u64 << 8 | buf[base + 34] as u64 << 16 | buf[base + 35] as u64 << 24 | buf[base + 36] as u64 << 32 | buf[base + 37] as u64 << 40 | buf[base + 38] as u64 << 48 | buf[base + 39] as u64 << 56;
+  let sz = buf[(base + 32) as usize] as u64 | buf[(base + 33) as usize] as u64 << 8 | buf[(base + 34) as usize] as u64 << 16 | buf[(base + 35) as usize] as u64 << 24 | buf[(base + 36) as usize] as u64 << 32 | buf[(base + 37) as usize] as u64 << 40 | buf[(base + 38) as usize] as u64 << 48 | buf[(base + 39) as usize] as u64 << 56;
   return Result.Ok(sz as i64);
 }
 // poll one fd for readability with a timeout in nanoseconds: 1 when
@@ -61,11 +61,11 @@ pub fn poll_read(fd: i32, timeout_ns: i64) -> i32 {
   let p = aptr(buf);
   let base = p - slice_ptr(buf);
   // subscription: userdata 0, tag 1 (fd_read), the fd at +16
-  buf[base + 8] = 1;
-  buf[base + 16] = fd as u8;
-  buf[base + 17] = (fd >> 8) as u8;
-  buf[base + 18] = (fd >> 16) as u8;
-  buf[base + 19] = (fd >> 24) as u8;
+  buf[(base + 8) as usize] = 1;
+  buf[(base + 16) as usize] = fd as u8;
+  buf[(base + 17) as usize] = (fd >> 8) as u8;
+  buf[(base + 18) as usize] = (fd >> 16) as u8;
+  buf[(base + 19) as usize] = (fd >> 24) as u8;
   let ev = p + 48;
   let mut nout = make([]u8, 8, 0);
   let rc = poll_oneoff(p, ev, 1, aptr(nout));
@@ -77,7 +77,7 @@ pub fn poll_read(fd: i32, timeout_ns: i64) -> i32 {
   }
   // event: errno u16 at +8 — 0 means it fired ready
   let eb = base + 48 + 8;
-  if buf[eb] != 0 || buf[eb + 1] != 0 {
+  if buf[eb as usize] != 0 || buf[(eb + 1) as usize] != 0 {
     return 0;
   }
   return 1;

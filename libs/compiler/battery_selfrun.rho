@@ -1049,8 +1049,8 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
   // the proof); a write before the access, or a shadowing let,
   // keeps it. The counter must be usize — the same-type law with
   // the builtin's usize return is what makes non-negativity a
-  // given (the signed `as i32` idiom proved via cut 3's sign
-  // induction; its probe below flipped free with that cut).
+  // given (the signed `as i32` idiom that cut 3's sign induction
+  // once proved is now REFUSED below — slice 10's window).
   let src = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   match io.write_file("/tmp/wr5c2_probe.rho", src) {
     Result.Err(e) => {
@@ -1103,7 +1103,7 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
   }
   // a shadowing let stops the name from naming the guarded
   // binding — the check stays
-  let src4 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    let i = 0;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let src4 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    let i: usize = 0;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   match io.write_file("/tmp/wr5c2_probe4.rho", src4) {
     Result.Err(e) => {
       panic("write4: " + e);
@@ -1119,11 +1119,11 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
       assert(str_contains(s5, "index out of bounds"));
     },
   }
-  // W.R5 cut 3 flipped this row's expectation: the signed idiom
-  // with the canonical shape (a non-negative literal init and
-  // one `+1` per iteration) now PROVES via the sign induction —
-  // check-free (before cut 3 a negative i could slip the guard,
-  // so the check stayed)
+  // W.R5 cut 3 once flipped this probe's expectation (the signed
+  // idiom with the canonical shape PROVED via the sign
+  // induction); N1.0 slice 10 ends the story: the signed idiom
+  // no longer COMPILES — the refusal text is the probe's own pin
+  // (the type law subsumes the sign induction)
   let src5 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   match io.write_file("/tmp/wr5c2_probe5.rho", src5) {
     Result.Err(e) => {
@@ -1133,29 +1133,103 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
   }
   match driver.build_full("/tmp/wr5c2_probe5.rho", false) {
     Result.Err(e) => {
-      panic("build5: " + e);
+      assert(str_contains(e, "index needs usize, got 'i32'"));
     },
-    Result.Ok(b5) => {
-      let s6 = str_from_bytes(b5.bytes, len(b5.bytes) as i32);
-      assert(!str_contains(s6, "index out of bounds"));
+    Result.Ok(_b5) => {
+      panic("the signed idiom compiled (slice 10's window is open)");
     },
   }
 }
-test "W.R5 cut 3: the signed idiom proves through the sign induction" {
-  // `while i < len(s)` with a signed counter: the guard
-  // alone proves nothing (a negative i slips it) — the proof is
-  // the induction over the binding (a non-negative literal at
-  // the let, one `+1` per iteration, resets-only before the
-  // loop; integers wrap, so the write discipline is what keeps
-  // the sign). Every other shape keeps its check.
-  let free1 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let free2 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  i = 2;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let free3 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    if t == 0 {\n      t += xs[i];\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let mut fi = 0;
+test "W.R5 cut 3 (slice 10): the signed idiom is refused, the usize twin runs" {
+  // the sign induction retired with the idiom it policed: every
+  // signed shape — the canonical form, the pre-loop reset, the
+  // if-branch access — is REFUSED with the index law's text;
+  // the retyped usize canonical still builds check-free and
+  // runs right through the self runner (the migration's own
+  // behavior-preservation proof: sum([1,2,3]) = 6, exit 0)
+  let refused1 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let refused2 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  i = 2;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let refused3 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    if t == 0 {\n      t += xs[i];\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let mut refuses = Vec[string] { buf: [], n: 0 };
+  refuses.push(refused1);
+  refuses.push(refused2);
+  refuses.push(refused3);
+  let mut ri = 0;
+  while ri < refuses.len() {
+    match io.write_file("/tmp/wr5c3_probe.rho", refuses.get(ri).get()) {
+      Result.Err(e) => {
+        panic("write: " + e);
+      },
+      Result.Ok(_w) => {},
+    }
+    match driver.build_full("/tmp/wr5c3_probe.rho", false) {
+      Result.Err(e) => {
+        assert(str_contains(e, "index needs usize, got 'i32'"));
+      },
+      Result.Ok(_b) => {
+        panic("the signed idiom compiled (slice 10's window is open)");
+      },
+    }
+    ri = ri + 1;
+  }
+  // the retyped canonical: check-free and behavior-preserving
+  // through the self runner
+  let canonical = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5c3_probe3.rho", canonical) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  match driver.build_full("/tmp/wr5c3_probe3.rho", false) {
+    Result.Err(e) => {
+      panic("build3: " + e);
+    },
+    Result.Ok(b3) => {
+      let s3 = str_from_bytes(b3.bytes, len(b3.bytes) as i32);
+      assert(!str_contains(s3, "index out of bounds"));
+    },
+  }
+  let r = self_run("/tmp/wr5c3_probe3.rho");
+  if !r.ok {
+    panic("run: " + r.trap);
+  }
+  assert(r.out1 == "6\n");
+  assert(r.results.get(0).get() == 0);
+}
+test "W.R5 cut 3 (slice 10): the shape matrix over the retyped guards" {
+  // the sign induction's write discipline retired with the
+  // idiom; what the retyped shapes still pin is the guard law's
+  // ORDER rule — the access is check-free exactly when no write
+  // to i or shadow of the names falls between the guard and it.
+  // The negative init is the refusal pin (the type law subsumes
+  // the negative class); the +2 step, the deferred write, and
+  // the accumulating pre-loop write all land AFTER the access
+  // (free); the nested-loop write, the body shadow, and the
+  // write-first order fall between (keep).
+  let refused1 = "fn sum(xs: []i32) -> i32 {\n  let mut i = -1;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5c3_refuse.rho", refused1) {
+    Result.Err(e) => {
+      panic("write0: " + e);
+    },
+    Result.Ok(_w0) => {},
+  }
+  match driver.build_full("/tmp/wr5c3_refuse.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "index needs usize, got 'i32'"));
+    },
+    Result.Ok(_b0) => {
+      panic("the negative-init idiom compiled (slice 10's window is open)");
+    },
+  }
+  let free1 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let free2 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    defer i = i + 1;\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let free3 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  i = i + 3;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let mut frees = Vec[string] { buf: [], n: 0 };
   frees.push(free1);
   frees.push(free2);
   frees.push(free3);
+  let mut fi = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr5c3_probe.rho", frees.get(fi).get()) {
       Result.Err(e) => {
@@ -1174,41 +1248,16 @@ test "W.R5 cut 3: the signed idiom proves through the sign induction" {
     }
     fi = fi + 1;
   }
-  // and the free twin still RUNS right (the elimination is
-  // behavior-preserving: sum([1,2,3]) = 6, exit 0)
-  match io.write_file("/tmp/wr5c3_probe3.rho", free1) {
-    Result.Err(e) => {
-      panic("write3: " + e);
-    },
-    Result.Ok(_w3) => {},
-  }
-  let r = self_run("/tmp/wr5c3_probe3.rho");
-  if !r.ok {
-    panic("run: " + r.trap);
-  }
-  assert(r.out1 == "6\n");
-  assert(r.results.get(0).get() == 0);
-}
-test "W.R5 cut 3: the signed keep family keeps every check" {
-  // the keep family: negative init, a non-+1 step, a nested-
-  // loop write, a deferred write, a body shadow, an accumulating
-  // pre-loop write, write-first order (split from the frees row
-  // after the escape pass pushed the block past one budget)
-  let keep1 = "fn sum(xs: []i32) -> i32 {\n  let mut i = -1;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let keep2 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let keep3 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    while t < 3 {\n      i += 1;\n    }\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let keep4 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    defer i = i + 1;\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let keep5 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    let i = 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let keep6 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  i = i + 3;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let keep7 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    i += 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  // the keeps: a nested-loop write, a body shadow, a
+  // write-first order (split from the frees row after the
+  // escape pass pushed the block past one budget)
+  let keep1 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    while t < 3 {\n      i += 1;\n    }\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep2 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    let i: usize = 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
+  let keep3 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    i += 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let mut keeps = Vec[string] { buf: [], n: 0 };
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);
-  keeps.push(keep4);
-  keeps.push(keep5);
-  keeps.push(keep6);
-  keeps.push(keep7);
   let mut ki = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/wr5c3_probe2.rho", keeps.get(ki).get()) {
@@ -1320,7 +1369,6 @@ test "defect 86: a pattern binding of a tracked name never forges a proof" {
   let frees = "fn sum(xs: []i32, o: Option[usize]) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    match o {\n      Option.Some(k) => { t += xs[i]; },\n      Option.None => { t += 1; },\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", sum(v, Option.Some(9)));\n  return 0;\n}\n";
   let mut keeps = Vec[string] { buf: [], n: 0 };
   keeps.push(keep1);
-  keeps.push(keep2);
   keeps.push(keep3);
   let mut ki = 0;
   while ki < keeps.len() {
@@ -1340,6 +1388,23 @@ test "defect 86: a pattern binding of a tracked name never forges a proof" {
       },
     }
     ki = ki + 1;
+  }
+  // the signed twin (cut 3's sign-scan case) no longer compiles
+  // under slice 10 — the type law subsumes the scan's whole case
+  // load; the refusal text is the pin
+  match io.write_file("/tmp/d86_probe4.rho", keep2) {
+    Result.Err(e) => {
+      panic("write4: " + e);
+    },
+    Result.Ok(_w4) => {},
+  }
+  match driver.build_full("/tmp/d86_probe4.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "index needs usize, got 'i32'"));
+    },
+    Result.Ok(_b4) => {
+      panic("the signed shadow row compiled (slice 10's window is open)");
+    },
   }
   match io.write_file("/tmp/d86_probe2.rho", frees) {
     Result.Err(e) => {
@@ -1375,23 +1440,31 @@ test "defect 86: a pattern binding of a tracked name never forges a proof" {
   assert(r2.out1 == "60\n");
   assert(r2.results.get(0).get() == 0);
 }
-test "W.R5 cut 5: an if len-guard proves its branch, the sign rides the enclosing while" {
-  // `if i < len(t) [as i32]` proves t[i] in the remaining
-  // conjuncts and the then-branch. The usize call form proves
-  // everywhere (the type is the sign proof); the signed form
-  // rides a validated sign induction of an enclosing while —
-  // and the sign source is now ANY lhs-signed strict `<` guard
-  // (the method form included: entering the body pins i <=
-  // MAX-1 whatever the rhs evaluates to).
-  let free1 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3));\n  return 0;\n}\n";
-  let free2 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 && ps[i] == 20 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3));\n  return 0;\n}\n";
+test "W.R5 cut 5 (slice 10): the usize if len-guard proves its branch" {
+  // `if i < len(t)` proves t[i] in the remaining conjuncts and
+  // the then-branch — the type is the sign proof, no induction
+  // rides (the signed `as i32` forms are refused under slice
+  // 10). Slice 10 also moved four former keeps here — the
+  // param index (no anchor needed), the region write, the +2
+  // step, and the nested-loop write: none falls between a guard
+  // and its access.
+  let free1 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3));\n  return 0;\n}\n";
+  let free2 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) && ps[i] == 20 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3));\n  return 0;\n}\n";
   let free3 = "fn get(ps: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  if i < len(ps) {\n    t += ps[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v));\n  return 0;\n}\n";
-  let free4 = "fn get(ps: []i32, n: i32, f: bool) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if f {\n      t += 1;\n    } else if i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3, false));\n  return 0;\n}\n";
+  let free4 = "fn get(ps: []i32, n: usize, f: bool) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if f {\n      t += 1;\n    } else if i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3, false));\n  return 0;\n}\n";
+  let free5 = "fn get(ps: []i32, i: usize) -> i32 {\n  let mut t = 0;\n  if i < len(ps) {\n    t += ps[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 0));\n  return 0;\n}\n";
+  let free6 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  i = i + 1;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
+  let free7 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3));\n  return 0;\n}\n";
+  let free8 = "fn get(ps: []i32, n: usize, m: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    let mut j: usize = 0;\n    while j < m {\n      i = i + 1;\n      j = j + 1;\n    }\n    if i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1, 1));\n  return 0;\n}\n";
   let mut frees = Vec[string] { buf: [], n: 0 };
   frees.push(free1);
   frees.push(free2);
   frees.push(free3);
   frees.push(free4);
+  frees.push(free5);
+  frees.push(free6);
+  frees.push(free7);
+  frees.push(free8);
   let mut fi = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr5c5_probe.rho", frees.get(fi).get()) {
@@ -1411,18 +1484,6 @@ test "W.R5 cut 5: an if len-guard proves its branch, the sign rides the enclosin
     }
     fi = fi + 1;
   }
-  // the keep family: no anchor (i is a parameter), a region
-  // write, a +2 step, a write inside the then-branch before the
-  // access, a base rebind, the guard as the SECOND conjunct, a
-  // nested-loop write, an else-branch access
-  let keep1 = "fn get(ps: []i32, i: i32) -> i32 {\n  let mut t = 0;\n  if i < len(ps) as i32 {\n    t += ps[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 0));\n  return 0;\n}\n";
-  let keep2 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  i = i - 1;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
-  let keep3 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3));\n  return 0;\n}\n";
-  let keep4 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      i += 1;\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
-  let keep5 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      let ps = [9, 9, 9, 9, 9];\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
-  let keep6 = "fn get(ps: []i32, n: i32, f: bool) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if f && i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1, true));\n  return 0;\n}\n";
-  let keep7 = "fn get(ps: []i32, n: i32, m: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    let mut j = 0;\n    while j < m {\n      i = i + 1;\n      j = j + 1;\n    }\n    if i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1, 1));\n  return 0;\n}\n";
-  let keep8 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      t += 1;\n    } else {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
   // and the corpus-shape twin still RUNS right (sum = 60)
   match io.write_file("/tmp/wr5c5_probe3.rho", free1) {
     Result.Err(e) => {
@@ -1437,30 +1498,20 @@ test "W.R5 cut 5: an if len-guard proves its branch, the sign rides the enclosin
   assert(r.out1 == "60\n");
   assert(r.results.get(0).get() == 0);
 }
-test "W.R5 cut 5: the if-guard keep family keeps every check" {
-  // every shape without a sign source, with an induction-breaking
-  // write, or with a poisoning write before the access keeps its
-  // check: no anchor (i is a parameter), a region write, a +2
-  // step, a write inside the then-branch before the access, a
-  // base rebind, the guard as the SECOND conjunct, a nested-loop
-  // write, an else-branch access
-  let keep1 = "fn get(ps: []i32, i: i32) -> i32 {\n  let mut t = 0;\n  if i < len(ps) as i32 {\n    t += ps[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 0));\n  return 0;\n}\n";
-  let keep2 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  i = i - 1;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
-  let keep3 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3));\n  return 0;\n}\n";
-  let keep4 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      i += 1;\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
-  let keep5 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      let ps = [9, 9, 9, 9, 9];\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
-  let keep6 = "fn get(ps: []i32, n: i32, f: bool) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if f && i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1, true));\n  return 0;\n}\n";
-  let keep7 = "fn get(ps: []i32, n: i32, m: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    let mut j = 0;\n    while j < m {\n      i = i + 1;\n      j = j + 1;\n    }\n    if i < len(ps) as i32 {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1, 1));\n  return 0;\n}\n";
-  let keep8 = "fn get(ps: []i32, n: i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) as i32 {\n      t += 1;\n    } else {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
+test "W.R5 cut 5 (slice 10): the if-guard keep family keeps every check" {
+  // the keeps: a write inside the then-branch before the access,
+  // a base rebind, the guard as the SECOND conjunct, an
+  // else-branch access (split from the frees row — one
+  // interpreter budget per row, the escape-pass law)
+  let keep1 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      i += 1;\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
+  let keep2 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      let ps = [9, 9, 9, 9, 9];\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
+  let keep3 = "fn get(ps: []i32, n: usize, f: bool) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if f && i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1, true));\n  return 0;\n}\n";
+  let keep4 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      t += 1;\n    } else {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
   let mut keeps = Vec[string] { buf: [], n: 0 };
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);
   keeps.push(keep4);
-  keeps.push(keep5);
-  keeps.push(keep6);
-  keeps.push(keep7);
-  keeps.push(keep8);
   let mut ki = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/wr5c5_probe2.rho", keeps.get(ki).get()) {
@@ -1571,7 +1622,7 @@ test "W.R5 cut 6: the const-width keep family keeps every check" {
   let keep1 = "fn probe() -> i32 {\n  let buf = make([]i32, 4, 7);\n  return buf[4];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let keep2 = "fn probe() -> i32 {\n  let mut buf = make([]i32, 4, 7);\n  buf = make([]i32, 1, 7);\n  return buf[2];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let keep3 = "fn probe(n: i32) -> i32 {\n  let buf = make([]i32, 4, 7);\n  let mut t = 0;\n  if n > 0 {\n    let buf = make([]i32, 1, 7);\n    t += buf[2];\n  }\n  return t + buf[0];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe(4));\n  return 0;\n}\n";
-  let keep4 = "fn probe() -> i32 {\n  let buf = make([]i32, 4, 7);\n  let i = 2;\n  return buf[i];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
+  let keep4 = "fn probe() -> i32 {\n  let buf = make([]i32, 4, 7);\n  let i: usize = 2;\n  return buf[i];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let keep5 = "fn probe(n: i32) -> i32 {\n  let buf = make([]i32, n, 7);\n  return buf[0];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe(4));\n  return 0;\n}\n";
   let keep6 = "fn g(v: []i32) -> i32 {\n  return v[0];\n}\nfn probe() -> i32 {\n  return g([11]);\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let keep7 = "fn probe(n: i32) -> i32 {\n  let buf = make([]i32, 4, 7);\n  match Option.Some([9]) {\n    Option.Some(buf) => {\n      return buf[2];\n    },\n    Option.None => {\n      return 0;\n    },\n  }\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe(4));\n  return 0;\n}\n";
@@ -2066,7 +2117,7 @@ test "W.R5: the for desugar's own access carries no bounds check" {
     },
   }
   // the manual index keeps the check
-  let src2 = "fn at(xs: []i32, i: i32) -> i32 {\n  return xs[i];\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", at(v, 1));\n  return 0;\n}\n";
+  let src2 = "fn at(xs: []i32, i: usize) -> i32 {\n  return xs[i];\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", at(v, 1));\n  return 0;\n}\n";
   match io.write_file("/tmp/wr5_probe2.rho", src2) {
     Result.Err(e) => {
       panic("write2: " + e);

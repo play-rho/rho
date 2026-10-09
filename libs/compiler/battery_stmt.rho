@@ -138,7 +138,7 @@ test "every compound assignment parses" {
   ops[9] = ">>=";
   let mut i = 0;
   while i < 10 {
-    want = want + "      assign " + ops[i] + "\n        path x\n        int 1\n";
+    want = want + "      assign " + ops[i as usize] + "\n        path x\n        int 1\n";
     i = i + 1;
   }
   assert(d == want);

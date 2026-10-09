@@ -49,9 +49,9 @@ fn find_val(xs: Vec[string], key: string) -> string {
   while i < xs.len() {
     let e = xs.get(i).get_or("");
     if len(e) as i32 > len(want) as i32 {
-      let head = e[0..len(want) as i32];
+      let head = e[0..len(want)];
       if head == want {
-        return e[len(want) as i32..len(e) as i32];
+        return e[len(want)..len(e)];
       }
     }
     i = i + 1;

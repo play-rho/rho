@@ -10448,7 +10448,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                   while ai < e.args.len() {
                     let mut pw: Option[Ty] = Option.None;
                     if ai < len(ps2) as i32 {
-                      pw = Option.Some(ps2[ai]);
+                      pw = Option.Some(ps2[ai as usize]);
                     }
                     args.push(low_expr(mut lw, e.args.get(ai).get(), pw));
                     ai = ai + 1;

@@ -602,7 +602,7 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
               let bs = im.targ_bounds.get(bi).get();
               let mut b2 = 0;
               while b2 < bs.len() {
-                if bs.get(b2).get() != "" && !satisfies(ck, from, args[bi], bs.get(b2).get()) {
+                if bs.get(b2).get() != "" && !satisfies(ck, from, args[bi as usize], bs.get(b2).get()) {
                   bounds_ok = false;
                 }
                 b2 = b2 + 1;

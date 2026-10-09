@@ -262,7 +262,7 @@ fn main() -> i32 {
     }
     io_close(fd);
     fs.remove(path);
-    if got_pos != p as i64 || tail != content[p..n as i32] {
+    if got_pos != p as i64 || tail != content[p as usize..n as usize] {
       seek_ok = false;
     }
     round = round + 1;

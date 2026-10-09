@@ -466,7 +466,7 @@ fn join_parts(parts: Vec[string]) -> string {
     let s = parts.get(j).get();
     let mut k: usize = 0;
     while k < len(s) {
-      buf[at] = s[k];
+      buf[at as usize] = s[k];
       at = at + 1;
       k = k + 1;
     }

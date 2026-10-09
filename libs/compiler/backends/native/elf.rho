@@ -155,7 +155,7 @@ pub fn elf_static_rw(machine: i32, code: []u8, bsssz: i64) -> Result[[]u8, strin
   // the image itself
   let mut i = 0;
   while i < len(code) as i32 {
-    w8(mut w, code[i] as u64);
+    w8(mut w, code[i as usize] as u64);
     i = i + 1;
   }
   return Result.Ok(w.b.items());

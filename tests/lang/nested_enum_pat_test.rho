@@ -22,8 +22,8 @@ enum FOp {
 }
 fn probe(ops: []Op) -> i32 {
   let mut got = 0;
-  let mut i = 0;
-  while i < len(ops) as i32 {
+  let mut i: usize = 0;
+  while i < len(ops) {
     match ops[i] {
       Op.Bin(Kin.Add, _, _) => { got = got * 10 + 1; },
       Op.Bin(Kin.Sub, _, _) => { got = got * 10 + 2; },
@@ -36,8 +36,8 @@ fn probe(ops: []Op) -> i32 {
 }
 fn fprobe(ops: []FOp) -> i32 {
   let mut got = 0;
-  let mut i = 0;
-  while i < len(ops) as i32 {
+  let mut i: usize = 0;
+  while i < len(ops) {
     match ops[i] {
       FOp.FBin(Kin.Add, _) => { got = got * 10 + 1; },
       FOp.FBin(Kin.Sub, _) => { got = got * 10 + 2; },

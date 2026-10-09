@@ -613,69 +613,69 @@ fn punct(kind: TokKind, len: i32) -> Punct {
 // one punctuation lexeme: the kind and its length, longest match
 // first; None when the byte starts no punctuation
 fn punct_kind(src: string, at: i32) -> Option[Punct] {
-  let a = src[at];
+  let a = src[at as usize];
   let b = at + 1 < len(src) as i32;
   let c2 = at + 2 < len(src) as i32;
   if a == 38 {
-    if b && src[at + 1] == 38 {
+    if b && src[(at + 1) as usize] == 38 {
       return Option.Some(punct(TokKind.AmpAmp, 2));
     }
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.AndEq, 2));
     }
     return Option.Some(punct(TokKind.Amp, 1));
   }
   if a == 124 {
-    if b && src[at + 1] == 124 {
+    if b && src[(at + 1) as usize] == 124 {
       return Option.Some(punct(TokKind.PipePipe, 2));
     }
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.OrEq, 2));
     }
     return Option.Some(punct(TokKind.Pipe, 1));
   }
   if a == 60 {
-    if b && src[at + 1] == 60 {
-      if c2 && src[at + 2] == 61 {
+    if b && src[(at + 1) as usize] == 60 {
+      if c2 && src[(at + 2) as usize] == 61 {
         return Option.Some(punct(TokKind.ShlEq, 3));
       }
       return Option.Some(punct(TokKind.Shl, 2));
     }
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.Le, 2));
     }
     return Option.Some(punct(TokKind.Lt, 1));
   }
   if a == 62 {
-    if b && src[at + 1] == 62 {
-      if c2 && src[at + 2] == 61 {
+    if b && src[(at + 1) as usize] == 62 {
+      if c2 && src[(at + 2) as usize] == 61 {
         return Option.Some(punct(TokKind.ShrEq, 3));
       }
       return Option.Some(punct(TokKind.Shr, 2));
     }
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.Ge, 2));
     }
     return Option.Some(punct(TokKind.Gt, 1));
   }
   if a == 61 {
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.EqEq, 2));
     }
-    if b && src[at + 1] == 62 {
+    if b && src[(at + 1) as usize] == 62 {
       return Option.Some(punct(TokKind.FatArrow, 2));
     }
     return Option.Some(punct(TokKind.Eq, 1));
   }
   if a == 33 {
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.Ne, 2));
     }
     return Option.Some(punct(TokKind.Bang, 1));
   }
   if a == 46 {
-    if b && src[at + 1] == 46 {
-      if c2 && src[at + 2] == 46 {
+    if b && src[(at + 1) as usize] == 46 {
+      if c2 && src[(at + 2) as usize] == 46 {
         return Option.Some(punct(TokKind.Ellipsis, 3));
       }
       return Option.Some(punct(TokKind.DotDot, 2));
@@ -683,40 +683,40 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
     return Option.Some(punct(TokKind.Dot, 1));
   }
   if a == 45 {
-    if b && src[at + 1] == 62 {
+    if b && src[(at + 1) as usize] == 62 {
       return Option.Some(punct(TokKind.Arrow, 2));
     }
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.MinusEq, 2));
     }
     return Option.Some(punct(TokKind.Minus, 1));
   }
   if a == 43 {
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.PlusEq, 2));
     }
     return Option.Some(punct(TokKind.Plus, 1));
   }
   if a == 42 {
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.StarEq, 2));
     }
     return Option.Some(punct(TokKind.Star, 1));
   }
   if a == 47 {
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.SlashEq, 2));
     }
     return Option.Some(punct(TokKind.Slash, 1));
   }
   if a == 37 {
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.ModEq, 2));
     }
     return Option.Some(punct(TokKind.Percent, 1));
   }
   if a == 94 {
-    if b && src[at + 1] == 61 {
+    if b && src[(at + 1) as usize] == 61 {
       return Option.Some(punct(TokKind.XorEq, 2));
     }
     return Option.Some(punct(TokKind.Caret, 1));
@@ -1164,7 +1164,7 @@ fn digit_next(src: string, at: i32, base: u64) -> bool {
   if at >= len(src) as i32 {
     return false;
   }
-  return digit_val(src[at], base) >= 0;
+  return digit_val(src[at as usize], base) >= 0;
 }
 // digit-consumption state shared by the int/frac/exp scans: the
 // between-digits '_' law, ≥1 digit, u64 accumulation with an
@@ -1181,7 +1181,7 @@ fn eat_digits(src: string, base: u64, st: NumEat) -> NumEat {
   let mut s = st;
   let n = len(src) as i32;
   while s.at < n {
-    let c = src[s.at];
+    let c = src[s.at as usize];
     if c == 95 {
       // legal only between two digits of this base
       if (!s.any || !digit_next(src, s.at + 1, base)) && s.err == "" {
@@ -1248,7 +1248,7 @@ fn scan_escape(src: string, at: i32, mut out: Vec[u8]) -> Result[i32, string] {
   if at >= n {
     return Result.Err("unknown escape (byte 0x00) in string literal");
   }
-  let e = src[at];
+  let e = src[at as usize];
   if e == 110 {
     out.push(10);
     return Result.Ok(at + 1);
@@ -1271,9 +1271,9 @@ fn scan_escape(src: string, at: i32, mut out: Vec[u8]) -> Result[i32, string] {
   }
   if e == 120 {
     // \x: exactly two hex digits
-    if at + 1 < n && is_hex_byte(src[at + 1]) && at + 2 < n && is_hex_byte(src[at + 2]) {
-      let hi = digit_val(src[at + 1], 16);
-      let lo = digit_val(src[at + 2], 16);
+    if at + 1 < n && is_hex_byte(src[(at + 1) as usize]) && at + 2 < n && is_hex_byte(src[(at + 2) as usize]) {
+      let hi = digit_val(src[(at + 1) as usize], 16);
+      let lo = digit_val(src[(at + 2) as usize], 16);
       out.push((hi * 16 + lo) as u8);
       return Result.Ok(at + 3);
     }
@@ -1281,23 +1281,23 @@ fn scan_escape(src: string, at: i32, mut out: Vec[u8]) -> Result[i32, string] {
   }
   if e == 117 {
     // \u{hex}: 1..6 digits, a scalar value (surrogates refused)
-    if at + 1 >= n || src[at + 1] != 123 {
+    if at + 1 >= n || src[(at + 1) as usize] != 123 {
       return Result.Err("malformed \\u escape");
     }
     let mut i = at + 2;
     let mut cp: i32 = 0;
     let mut any = false;
     let mut bad = false;
-    while i < n && is_hex_byte(src[i]) {
+    while i < n && is_hex_byte(src[i as usize]) {
       any = true;
       if cp <= 1114111 {
-        cp = cp * 16 + digit_val(src[i], 16);
+        cp = cp * 16 + digit_val(src[i as usize], 16);
       } else {
         bad = true;
       }
       i = i + 1;
     }
-    if i >= n || src[i] != 125 || !any {
+    if i >= n || src[i as usize] != 125 || !any {
       bad = true;
     } else {
       i = i + 1;
@@ -1319,9 +1319,9 @@ fn scan_escape(src: string, at: i32, mut out: Vec[u8]) -> Result[i32, string] {
 fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
   let n = len(src) as i32;
   // triple-quoted: verbatim to the first subsequent """
-  if start + 2 < n && src[start + 1] == 34 && src[start + 2] == 34 {
+  if start + 2 < n && src[(start + 1) as usize] == 34 && src[(start + 2) as usize] == 34 {
     let mut i = start + 3;
-    while i + 2 < n && !(src[i] == 34 && src[i + 1] == 34 && src[i + 2] == 34) {
+    while i + 2 < n && !(src[i as usize] == 34 && src[(i + 1) as usize] == 34 && src[(i + 2) as usize] == 34) {
       i = i + 1;
     }
     if i + 2 >= n {
@@ -1330,7 +1330,7 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
     let mut bytes = Vec[u8] { buf: [], n: 0 };
     let mut k = start + 3;
     while k < i {
-      bytes.push(src[k]);
+      bytes.push(src[k as usize]);
       k = k + 1;
     }
     let mut t = token(TokKind.Str, span(start as u32, (i + 3 - start) as u32));
@@ -1343,7 +1343,7 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
   let mut i = start + 1;
   let mut closed = -1;
   while i < n && closed < 0 {
-    let c = src[i];
+    let c = src[i as usize];
     if c == 34 {
       closed = i;
     } else if c == 10 {
@@ -1397,9 +1397,9 @@ pub fn normalize(src: string) -> Result[string, string] {
   let mut out = Vec[u8] { buf: [], n: 0 };
   let mut i = 0;
   while i < n {
-    let c = src[i];
+    let c = src[i as usize];
     if c < 128 {
-      if c == 13 && i + 1 < n && src[i + 1] == 10 {
+      if c == 13 && i + 1 < n && src[(i + 1) as usize] == 10 {
         // drop the \r of a \r\n pair
         i = i + 2;
         out.push(10);
@@ -1428,7 +1428,7 @@ pub fn normalize(src: string) -> Result[string, string] {
     }
     let mut k = 1;
     while k < size {
-      let cc = src[i + k];
+      let cc = src[(i + k) as usize];
       if (cc & 192) != 128 {
         return Result.Err(utf8_err(i));
       }
@@ -1441,7 +1441,7 @@ pub fn normalize(src: string) -> Result[string, string] {
     }
     let mut j = 0;
     while j < size {
-      out.push(src[i + j]);
+      out.push(src[(i + j) as usize]);
       j = j + 1;
     }
     i = i + size;
@@ -1457,7 +1457,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
   let mut line: u32 = 1;
   let n = len(src) as i32;
   while at < n {
-    let ch = src[at];
+    let ch = src[at as usize];
     if ch == 0 {
       out.push(token(TokKind.Eof, span(at as u32, 0)));
       return Result.Ok(ScanOut { toks: out, comments: cms });
@@ -1476,7 +1476,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
           // verbatim triples may ride newlines — count them
           let mut si = at;
           while si < pair.end {
-            if src[si] == 10 {
+            if src[si as usize] == 10 {
               line = line + 1;
             }
             si = si + 1;
@@ -1489,18 +1489,18 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         },
       }
     }
-    if ch == 47 && at + 1 < n && src[at + 1] == 47 {
+    if ch == 47 && at + 1 < n && src[(at + 1) as usize] == 47 {
       // a comment: side-table entry, never a token (the trailing
       // newline rides the whitespace step, which counts the line)
       let coff = at;
       let cline = line;
-      while at < n && src[at] != 10 && src[at] != 0 {
+      while at < n && src[at as usize] != 10 && src[at as usize] != 0 {
         at = at + 1;
       }
       cms.push(Comment { line: cline, off: coff as u32, len: (at - coff) as u32 });
       continue;
     }
-    if ch == 47 && at + 1 < n && src[at + 1] == 42 {
+    if ch == 47 && at + 1 < n && src[(at + 1) as usize] == 42 {
       // W.R8: a block comment — nested, side-table like line
       // comments; '/' followed by '*' is impossible as a token
       // sequence today, so the addition is A1-clean
@@ -1509,17 +1509,17 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       at = at + 2;
       let mut depth = 1;
       while depth > 0 {
-        if at >= n || src[at] == 0 {
+        if at >= n || src[at as usize] == 0 {
           return Result.Err("unterminated block comment");
         }
-        if src[at] == 47 && at + 1 < n && src[at + 1] == 42 {
+        if src[at as usize] == 47 && at + 1 < n && src[(at + 1) as usize] == 42 {
           depth = depth + 1;
           at = at + 2;
-        } else if src[at] == 42 && at + 1 < n && src[at + 1] == 47 {
+        } else if src[at as usize] == 42 && at + 1 < n && src[(at + 1) as usize] == 47 {
           depth = depth - 1;
           at = at + 2;
         } else {
-          if src[at] == 10 {
+          if src[at as usize] == 10 {
             line = line + 1;
           }
           at = at + 1;
@@ -1530,10 +1530,10 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
     }
     if is_ident_start(ch) {
       let start = at;
-      while at < n && is_ident_cont(src[at]) {
+      while at < n && is_ident_cont(src[at as usize]) {
         at = at + 1;
       }
-      let word = src[start..at];
+      let word = src[start as usize..at as usize];
       match is_kw(word) {
         Option.Some(k) => {
           out.push(token(k, span(start as u32, (at - start) as u32)));
@@ -1547,8 +1547,8 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
     if is_digit(ch) {
       let start = at;
       // hex / binary are integer-only forms
-      if ch == 48 && at + 1 < n && (src[at + 1] == 120 || src[at + 1] == 88 || src[at + 1] == 98 || src[at + 1] == 66) {
-        let base: u64 = if src[at + 1] == 98 || src[at + 1] == 66 {
+      if ch == 48 && at + 1 < n && (src[(at + 1) as usize] == 120 || src[(at + 1) as usize] == 88 || src[(at + 1) as usize] == 98 || src[(at + 1) as usize] == 66) {
+        let base: u64 = if src[(at + 1) as usize] == 98 || src[(at + 1) as usize] == 66 {
           2
         } else {
           16
@@ -1563,7 +1563,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
           }
           return Result.Err("malformed binary literal");
         }
-        if hx.at < n && is_ident_cont(src[hx.at]) {
+        if hx.at < n && is_ident_cont(src[hx.at as usize]) {
           return Result.Err("malformed number literal");
         }
         if hx.overflow {
@@ -1579,15 +1579,15 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       let mut st = eat_digits(src, 10, num_eat(at));
       let mut is_float = false;
       let mut dot = -1;
-      if st.at + 1 < n && src[st.at] == 46 && is_digit(src[st.at + 1]) {
+      if st.at + 1 < n && src[st.at as usize] == 46 && is_digit(src[(st.at + 1) as usize]) {
         is_float = true;
         dot = st.at;
         st.at = st.at + 1;
         st = eat_digits(src, 10, st);
       }
-      if !is_float && st.at < n && (src[st.at] == 101 || src[st.at] == 69) {
-        let c1ok = st.at + 1 < n && is_digit(src[st.at + 1]);
-        let c2ok = st.at + 2 < n && (src[st.at + 1] == 43 || src[st.at + 1] == 45) && is_digit(src[st.at + 2]);
+      if !is_float && st.at < n && (src[st.at as usize] == 101 || src[st.at as usize] == 69) {
+        let c1ok = st.at + 1 < n && is_digit(src[(st.at + 1) as usize]);
+        let c2ok = st.at + 2 < n && (src[(st.at + 1) as usize] == 43 || src[(st.at + 1) as usize] == 45) && is_digit(src[(st.at + 2) as usize]);
         if c1ok || c2ok {
           is_float = true;
         }
@@ -1599,7 +1599,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         if !st.any {
           return Result.Err("malformed number literal");
         }
-        if st.at < n && is_ident_cont(src[st.at]) {
+        if st.at < n && is_ident_cont(src[st.at as usize]) {
           return Result.Err("malformed number literal");
         }
         if st.overflow {
@@ -1616,10 +1616,10 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       let mant_end = st.at;
       let mut ev: i64 = 0;
       let mut ev_neg = false;
-      if st.at < n && (src[st.at] == 101 || src[st.at] == 69) {
+      if st.at < n && (src[st.at as usize] == 101 || src[st.at as usize] == 69) {
         st.at = st.at + 1;
-        if st.at < n && (src[st.at] == 43 || src[st.at] == 45) {
-          ev_neg = src[st.at] == 45;
+        if st.at < n && (src[st.at as usize] == 43 || src[st.at as usize] == 45) {
+          ev_neg = src[st.at as usize] == 45;
           st.at = st.at + 1;
         }
         let dstart = st.at;
@@ -1634,8 +1634,8 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         // window (boot's strtod sees the same refusals)
         let mut ei = dstart;
         while ei < st.at {
-          if src[ei] != 95 {
-            ev = ev * 10 + (src[ei] - 48) as i64;
+          if src[ei as usize] != 95 {
+            ev = ev * 10 + (src[ei as usize] - 48) as i64;
             if ev > 100000 {
               ev = 100000;
             }
@@ -1646,7 +1646,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       if st.err != "" {
         return Result.Err(st.err);
       }
-      if st.at < n && is_ident_cont(src[st.at]) {
+      if st.at < n && is_ident_cont(src[st.at as usize]) {
         return Result.Err("malformed number literal");
       }
       // boot's strtod buffer is 128 bytes: the underscore-stripped
@@ -1654,7 +1654,7 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       let mut plain = 0;
       let mut pi = start;
       while pi < st.at {
-        if src[pi] != 95 {
+        if src[pi as usize] != 95 {
           plain = plain + 1;
         }
         pi = pi + 1;
@@ -1664,15 +1664,15 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       }
       // mantissa digits + decimal exponent into the value law
       let dstr = if dot >= 0 {
-        src[start..dot] + src[dot + 1..mant_end]
+        src[start as usize..dot as usize] + src[(dot + 1) as usize..mant_end as usize]
       } else {
-        src[start..mant_end]
+        src[start as usize..mant_end as usize]
       };
       let mut fcount = 0;
       if dot >= 0 {
         let mut fi = dot + 1;
         while fi < mant_end {
-          if src[fi] != 95 {
+          if src[fi as usize] != 95 {
             fcount = fcount + 1;
           }
           fi = fi + 1;
@@ -1707,10 +1707,10 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
       Option.None => {
         if ch >= 128 {
           let mut send = at + 1;
-          while send < n && src[send] >= 128 && src[send] < 192 {
+          while send < n && src[send as usize] >= 128 && src[send as usize] < 192 {
             send = send + 1;
           }
-          return Result.Err("stray character '" + src[at..send] + "'");
+          return Result.Err("stray character '" + src[at as usize..send as usize] + "'");
         }
         if ch >= 32 && ch < 127 {
           return Result.Err("stray character '" + one_byte_str(ch) + "'");

@@ -20,7 +20,7 @@ pub fn step(s: string, at: i32) -> Option[Step] {
   if at < 0 || at >= n {
     return Option.None;
   }
-  let b0 = s[at] as i32;
+  let b0 = s[at as usize] as i32;
   if b0 < 128 {
     return Option.Some(Step { cp: b0, width: 1 });
   }
@@ -44,7 +44,7 @@ pub fn step(s: string, at: i32) -> Option[Step] {
   }
   let mut k = 1;
   while k <= need {
-    let b = s[at + k] as i32;
+    let b = s[(at + k) as usize] as i32;
     if (b & 192) != 128 {
       return Option.None;
     }
@@ -77,7 +77,7 @@ pub fn cp_count(s: string) -> i32 {
   let n = len(s) as i32;
   while i < n {
     let mut width = 1;
-    let b = s[i] as i32;
+    let b = s[i as usize] as i32;
     if b >= 240 {
       width = 4;
     } else {
@@ -194,7 +194,7 @@ pub fn bytes_starts_with(b: []u8, pre: []u8) -> bool {
   }
   let mut i: usize = 0;
   while i < np {
-    if b[i] != pre[i] {
+    if b[i as usize] != pre[i as usize] {
       return false;
     }
     i = i + 1;
@@ -212,7 +212,7 @@ pub fn bytes_contains(hay: []u8, needle: []u8) -> bool {
     let mut hit = true;
     let mut j: usize = 0;
     while j < nn {
-      if hay[i + j] != needle[j] {
+      if hay[(i + j) as usize] != needle[j as usize] {
         hit = false;
       }
       j = j + 1;
@@ -245,7 +245,7 @@ pub fn parse_i64(s: string) -> Result[i64, string] {
   let mut v: u64 = 0;
   let lim: u64 = 9223372036854775807;
   while at < n {
-    let c = s[at];
+    let c = s[at as usize];
     if c < 48 || c > 57 {
       return Result.Err("parse_i64: '" + s + "' is not an integer");
     }
@@ -282,7 +282,7 @@ pub fn parse_u64(s: string) -> Result[u64, string] {
   let mut v: u64 = 0;
   let lim: u64 = 18446744073709551615;
   while at < n {
-    let c = s[at];
+    let c = s[at as usize];
     if c < 48 || c > 57 {
       return Result.Err("parse_u64: '" + s + "' is not an integer");
     }

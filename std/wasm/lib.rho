@@ -420,7 +420,7 @@ pub fn Rd.byte(mut self) -> Result[u8, string] {
   if self.pos >= len(self.b) as i32 {
     return Result.Err("eof");
   }
-  let v = self.b[self.pos];
+  let v = self.b[self.pos as usize];
   self.pos = self.pos + 1;
   return Result.Ok(v);
 }
@@ -477,7 +477,7 @@ pub fn Rd.take(mut self, n: i32) -> Result[[]u8, string] {
   if n < 0 || self.pos + n > len(self.b) as i32 {
     return Result.Err("slice out of range");
   }
-  let out = self.b[self.pos..self.pos + n];
+  let out = self.b[self.pos as usize..(self.pos + n) as usize];
   self.pos = self.pos + n;
   return Result.Ok(out);
 }

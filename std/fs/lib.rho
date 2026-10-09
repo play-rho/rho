@@ -36,14 +36,14 @@ pub struct FileStat {
   nlink: i64,
 }
 fn rd_u32(b: []u8, i: i32) -> u32 {
-  return b[i] as u32 | b[i + 1] as u32 << 8 | b[i + 2] as u32 << 16 | b[i + 3] as u32 << 24;
+  return b[i as usize] as u32 | b[(i + 1) as usize] as u32 << 8 | b[(i + 2) as usize] as u32 << 16 | b[(i + 3) as usize] as u32 << 24;
 }
 fn rd_u64(b: []u8, i: i32) -> u64 {
-  return b[i] as u64 | b[i + 1] as u64 << 8 | b[i + 2] as u64 << 16 | b[i + 3] as u64 << 24 | b[i + 4] as u64 << 32 | b[i + 5] as u64 << 40 | b[i + 6] as u64 << 48 | b[i + 7] as u64 << 56;
+  return b[i as usize] as u64 | b[(i + 1) as usize] as u64 << 8 | b[(i + 2) as usize] as u64 << 16 | b[(i + 3) as usize] as u64 << 24 | b[(i + 4) as usize] as u64 << 32 | b[(i + 5) as usize] as u64 << 40 | b[(i + 6) as usize] as u64 << 48 | b[(i + 7) as usize] as u64 << 56;
 }
 // read a byte at absolute address p inside b
 fn read_at(b: []u8, p: i32, at: i32) -> u8 {
-  return b[p + at - slice_ptr(b)];
+  return b[(p + at - slice_ptr(b)) as usize];
 }
 fn rd_u64_off(b: []u8, p: i32, at: i32) -> u64 {
   return rd_u64(b, p + at - slice_ptr(b));
@@ -61,12 +61,12 @@ fn put_path(mut b: []u8, s: string) -> i32 {
   if len(s) as i32 > 4095 {
     return -1;
   }
-  let mut i = 0;
-  while i < len(s) as i32 {
+  let mut i: usize = 0;
+  while i < len(s) {
     b[i] = s[i] as u8;
     i = i + 1;
   }
-  return i;
+  return i as i32;
 }
 fn err_text(rc: i32) -> string {
   if rc == 44 {
@@ -264,7 +264,7 @@ pub fn read_dir(path: string) -> Result[Vec[string], string] {
       let dnext = rd_u64(rbuf, rp - slice_ptr(rbuf) + off);
       let namlen = rd_u32(rbuf, rp - slice_ptr(rbuf) + off + 16) as i32;
       let base = rp - slice_ptr(rbuf) + off;
-      let name = str_from_bytes(rbuf[base + 24..base + 24 + namlen], namlen);
+      let name = str_from_bytes(rbuf[(base + 24) as usize..(base + 24 + namlen) as usize], namlen);
       if name != "." && name != ".." {
         names.push(name);
       }

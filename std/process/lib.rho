@@ -18,7 +18,7 @@ pub const STDIN_FD: i32 = 0;
 pub const STDOUT_FD: i32 = 1;
 pub const STDERR_FD: i32 = 2;
 fn rd_u32(b: []u8, i: i32) -> u32 {
-  return b[i] as u32 | b[i + 1] as u32 << 8 | b[i + 2] as u32 << 16 | b[i + 3] as u32 << 24;
+  return b[i as usize] as u32 | b[(i + 1) as usize] as u32 << 8 | b[(i + 2) as usize] as u32 << 16 | b[(i + 3) as usize] as u32 << 24;
 }
 fn sizes_split(pair: []u8) -> i32 {
   return rd_u32(pair, 0) as i32;
@@ -46,10 +46,10 @@ fn raw_list(count: i32, bufsize: i32, want_args: bool) -> Vec[string] {
   let mut at = 0;
   while i < count && at < bufsize {
     let mut end = at;
-    while end < bufsize && buf[end] != 0 {
+    while end < bufsize && buf[end as usize] != 0 {
       end = end + 1;
     }
-    out.push(str_from_bytes(buf[at..end], end - at));
+    out.push(str_from_bytes(buf[at as usize..end as usize], end - at));
     at = end + 1;
     i = i + 1;
   }
@@ -75,7 +75,7 @@ pub fn getenv(name: string) -> Option[string] {
   while i < env.len() {
     let entry = env.get(i).get_or("");
     if starts_with(entry, want) {
-      return Option.Some(entry[len(want) as i32..len(entry) as i32]);
+      return Option.Some(entry[len(want)..len(entry)]);
     }
     i = i + 1;
   }
@@ -86,8 +86,8 @@ fn starts_with(s: string, pre: string) -> bool {
   if len(s) < len(pre) {
     return false;
   }
-  let mut i = 0;
-  while i < len(pre) as i32 {
+  let mut i: usize = 0;
+  while i < len(pre) {
     if s[i] != pre[i] {
       return false;
     }

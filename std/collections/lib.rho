@@ -34,14 +34,14 @@ fn next_cap(cur: i32) -> i32 {
 pub fn Vec.push(mut self, v: T) {
   if self.n >= len(self.buf) as i32 {
     let mut fresh = make([]T, next_cap(self.n), v);
-    let mut i = 0;
-    while i < self.n {
+    let mut i: usize = 0;
+    while i < self.n as usize {
       fresh[i] = self.buf[i];
       i = i + 1;
     }
     self.buf = fresh;
   }
-  self.buf[self.n] = v;
+  self.buf[self.n as usize] = v;
   self.n = self.n + 1;
 }
 // the shared growth step (0.2.2): grow a full buffer by the
@@ -50,8 +50,8 @@ pub fn Vec.push(mut self, v: T) {
 fn Vec.ensure(mut self, fill: T) {
   if self.n >= len(self.buf) as i32 {
     let mut fresh = make([]T, next_cap(self.n), fill);
-    let mut i = 0;
-    while i < self.n {
+    let mut i: usize = 0;
+    while i < self.n as usize {
       fresh[i] = self.buf[i];
       i = i + 1;
     }
@@ -65,7 +65,7 @@ pub fn Vec.pop(mut self) -> Option[T] {
     return Option.None;
   }
   self.n = self.n - 1;
-  return Option.Some(self.buf[self.n]);
+  return Option.Some(self.buf[self.n as usize]);
 }
 // insert at index `at`, shifting the tail right; false (and no
 // effect) when at is outside 0..=n
@@ -76,10 +76,10 @@ pub fn Vec.insert(mut self, at: i32, v: T) -> bool {
   self.ensure(v);
   let mut i = self.n;
   while i > at {
-    self.buf[i] = self.buf[i - 1];
+    self.buf[i as usize] = self.buf[(i - 1) as usize];
     i = i - 1;
   }
-  self.buf[at] = v;
+  self.buf[at as usize] = v;
   self.n = self.n + 1;
   return true;
 }
@@ -89,10 +89,10 @@ pub fn Vec.remove_at(mut self, at: i32) -> Option[T] {
   if at < 0 || at >= self.n {
     return Option.None;
   }
-  let out = self.buf[at];
+  let out = self.buf[at as usize];
   let mut i = at;
   while i + 1 < self.n {
-    self.buf[i] = self.buf[i + 1];
+    self.buf[i as usize] = self.buf[(i + 1) as usize];
     i = i + 1;
   }
   self.n = self.n - 1;
@@ -108,7 +108,7 @@ pub fn Vec.last(self) -> Option[T] {
   if self.n <= 0 {
     return Option.None;
   }
-  return Option.Some(self.buf[self.n - 1]);
+  return Option.Some(self.buf[(self.n - 1) as usize]);
 }
 // length to zero; the buffer's memory returns through the
 // counted-block overwrite law (the empty slice assignment)
@@ -123,17 +123,17 @@ pub fn Vec.get(self, i: i32) -> Option[T] {
   if i < 0 || i >= self.n {
     return Option.None;
   }
-  return Option.Some(self.buf[i]);
+  return Option.Some(self.buf[i as usize]);
 }
 pub fn Vec.set(mut self, i: i32, v: T) {
-  self.buf[i] = v;
+  self.buf[i as usize] = v;
 }
 pub fn Vec.items(self) -> []T {
-  return self.buf[0..self.n];
+  return self.buf[0..self.n as usize];
 }
 pub fn Vec.each(self, f: fn(T)) {
-  let mut i = 0;
-  while i < self.n {
+  let mut i: usize = 0;
+  while i < self.n as usize {
     f(self.buf[i]);
     i = i + 1;
   }
@@ -143,8 +143,8 @@ impl[T: Eq] Eq for Vec[T] {
     if self.n != other.n {
       return false;
     }
-    let mut i = 0;
-    while i < self.n {
+    let mut i: usize = 0;
+    while i < self.n as usize {
       if !(self.buf[i] == other.buf[i]) {
         return false;
       }
@@ -156,8 +156,8 @@ impl[T: Eq] Eq for Vec[T] {
 impl[T: Show] Show for Vec[T] {
   fn to_str(self) -> string {
     let mut out = "[";
-    let mut i = 0;
-    while i < self.n {
+    let mut i: usize = 0;
+    while i < self.n as usize {
       if i > 0 {
         out = out + ", ";
       }
@@ -355,24 +355,24 @@ pub fn Map.put(mut self, k: K, v: V) {
   let mut hole = -1;
   let mut probing = true;
   while probing {
-    if self.state[i] == 1 {
-      if self.keys[i].get() == k {
-        self.vals[i] = Option.Some(v);
+    if self.state[i as usize] == 1 {
+      if self.keys[i as usize].get() == k {
+        self.vals[i as usize] = Option.Some(v);
         return;
       }
     } else {
       if hole < 0 {
         hole = i;
       }
-      if self.state[i] == 0 {
+      if self.state[i as usize] == 0 {
         probing = false;
       }
     }
     i = i + 1 & cap - 1;
   }
-  self.keys[hole] = Option.Some(k);
-  self.vals[hole] = Option.Some(v);
-  self.state[hole] = 1;
+  self.keys[hole as usize] = Option.Some(k);
+  self.vals[hole as usize] = Option.Some(v);
+  self.state[hole as usize] = 1;
   self.count = self.count + 1;
 }
 pub fn Map.get(self, k: K) -> Option[V] {
@@ -383,12 +383,12 @@ pub fn Map.get(self, k: K) -> Option[V] {
   let mut i = (k.hash() & (cap - 1) as u64) as i32;
   let mut steps = 0;
   while steps < cap {
-    if self.state[i] == 1 {
-      if self.keys[i].get() == k {
-        return self.vals[i];
+    if self.state[i as usize] == 1 {
+      if self.keys[i as usize].get() == k {
+        return self.vals[i as usize];
       }
     } else {
-      if self.state[i] == 0 {
+      if self.state[i as usize] == 0 {
         return Option.None;
       }
     }
@@ -415,16 +415,16 @@ pub fn Map.remove(mut self, k: K) -> bool {
   let mut i = (k.hash() & (cap - 1) as u64) as i32;
   let mut steps = 0;
   while steps < cap {
-    if self.state[i] == 1 {
-      if self.keys[i].get() == k {
-        self.keys[i] = Option.None;
-        self.vals[i] = Option.None;
-        self.state[i] = 2;
+    if self.state[i as usize] == 1 {
+      if self.keys[i as usize].get() == k {
+        self.keys[i as usize] = Option.None;
+        self.vals[i as usize] = Option.None;
+        self.state[i as usize] = 2;
         self.count = self.count - 1;
         return true;
       }
     } else {
-      if self.state[i] == 0 {
+      if self.state[i as usize] == 0 {
         return false;
       }
     }

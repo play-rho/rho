@@ -1,11 +1,12 @@
-// spec: type-system §20 — the panic catalog's i64-lane twin: an i64-lane index checks in
-// its OWN domain before the i32 wrap (defect 93's law: 2^32+k
-// must trap, never silently read xs[k] — the pre-fix emission
-// was an INVALID module, local.set i32 fed an i64)
+// spec: type-system §20 (slice 10 tightened) — the panic catalog's
+// edge twin: the LARGEST usize index traps under the UNSIGNED
+// check (4294967295 must never wrap to -1 on the i32 address
+// lane — the defect-93 law's usize-lane form; the 2^32+k class
+// no longer compiles, the any-int acceptance is gone)
 // exit: 101
 // err: panic: index out of bounds
 fn main() -> i32 {
   let xs = [10, 20, 30];
-  let i: i64 = 4294967296 + 1;
+  let i: usize = 4294967295;
   return xs[i];
 }

@@ -184,7 +184,7 @@ pub fn put_u32(mut state: Vec[u8], off: i32, v: u32) {
 pub fn put_str(mut state: Vec[u8], off: i32, s: string) {
   let mut i = 0;
   while i < len(s) as i32 {
-    state.set(off + i, s[i]);
+    state.set(off + i, s[i as usize]);
     i = i + 1;
   }
   state.set(off + len(s) as i32, 0);

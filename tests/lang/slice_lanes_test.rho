@@ -1,16 +1,15 @@
-// spec: type-system §20 — slice bounds ride any integer width (the
-// 0.3.0 tightening demands usize): an i64/u64-bound window
-// checks in the i64 domain, then wraps for the copy — open ends
-// and mixed lanes included
-// exit: 101
-// err: panic: slice out of bounds
+// spec: type-system §20 (slice 10 tightened) — slice bounds
+// demand usize exactly: windows, open ends, and the fresh-copy
+// law ride one width (the i64/u64-bound matrix and the float
+// bounds moved to tests/diag — 0.3.0's window)
+// exit: 0
 // out: 90
 // out: 20
 // out: 50
 fn main() -> i32 {
   let xs = [10, 20, 30, 40, 50];
-  let a: i64 = 1;
-  let b: u64 = 4;
+  let a: usize = 1;
+  let b: usize = 4;
   let t = xs[a..b];
   let mut s = 0;
   let mut k: usize = 0;
@@ -21,12 +20,7 @@ fn main() -> i32 {
   printf("{}\n", s);
   let u = xs[a..];
   printf("{}\n", u[0]);
-  // a MIXED window: an i64 low bound against a literal high —
-  // the i32 lane zexts into the i64 domain, and a negative i32
-  // bound there keeps the unsigned order (traps, never wraps)
   let m = xs[a..3];
   printf("{}\n", m[0] + m[1]);
-  let neg: i32 = -1;
-  let t2 = xs[a..neg];
-  return len(t2) as i32;
+  return 0;
 }

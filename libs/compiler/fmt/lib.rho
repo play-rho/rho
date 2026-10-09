@@ -45,7 +45,7 @@ fn take(s: string, off: i32, n: i32) -> string {
   while i < n {
     let at = off + i;
     if at >= 0 && at < len(s) as i32 {
-      out = out + str_from_bytes(make([]u8, 1, s[at]), 1);
+      out = out + str_from_bytes(make([]u8, 1, s[at as usize]), 1);
     }
     i = i + 1;
   }
@@ -188,7 +188,7 @@ fn g17_round(digits: string) -> G17Rounded {
     let mut rest_nonzero = false;
     let mut i = 1;
     while i < len(lo) as i32 {
-      if lo[i] != 48 {
+      if lo[i as usize] != 48 {
         rest_nonzero = true;
       }
       i = i + 1;
@@ -207,16 +207,16 @@ fn g17_round(digits: string) -> G17Rounded {
   let mut bytes = make([]u8, 17, 48);
   let mut i2 = 0;
   while i2 < 17 {
-    bytes[i2] = hi[i2];
+    bytes[i2 as usize] = hi[i2 as usize];
     i2 = i2 + 1;
   }
   let mut k = 16;
   while k >= 0 {
-    if bytes[k] == 57 {
-      bytes[k] = 48;
+    if bytes[k as usize] == 57 {
+      bytes[k as usize] = 48;
       k = k - 1;
     } else {
-      bytes[k] = bytes[k] + 1;
+      bytes[k as usize] = bytes[k as usize] + 1;
       k = -1;
     }
   }
@@ -357,12 +357,12 @@ fn g17_trim(s: string) -> string {
     return s;
   }
   let mut end = len(s) as i32;
-  while end > 0 && s[end - 1] == 48 {
+  while end > 0 && s[(end - 1) as usize] == 48 {
     // only the FRACTION trims: stop at '.' or a nonzero
     let mut has_dot = false;
     let mut i = 0;
     while i < end - 1 {
-      if s[i] == 46 {
+      if s[i as usize] == 46 {
         has_dot = true;
       }
       i = i + 1;
@@ -372,7 +372,7 @@ fn g17_trim(s: string) -> string {
     }
     end = end - 1;
   }
-  if end > 0 && s[end - 1] == 46 {
+  if end > 0 && s[(end - 1) as usize] == 46 {
     end = end - 1;
   }
   return take(s, 0, end);
@@ -392,7 +392,7 @@ pub fn float_text(x: f64) -> string {
   let x10 = e.x10;
   // trim trailing zeros (never below one digit)
   let mut nd = len(digs_all) as i32;
-  while nd > 1 && digs_all[nd - 1] == 48 {
+  while nd > 1 && digs_all[(nd - 1) as usize] == 48 {
     nd = nd - 1;
   }
   let digs = take(digs_all, 0, nd);
@@ -454,7 +454,7 @@ fn f_new(text: string, comments: Vec[Comment]) -> F {
   let n = len(text) as i32;
   let mut i = 0;
   while i < n {
-    if text[i] == 10 {
+    if text[i as usize] == 10 {
       starts.push((i + 1) as u32);
     }
     i = i + 1;
@@ -465,7 +465,7 @@ fn put(mut f: F, s: string) {
   let n = len(s) as i32;
   let mut i = 0;
   while i < n {
-    f.buf.push(s[i]);
+    f.buf.push(s[i as usize]);
     i = i + 1;
   }
 }
@@ -483,7 +483,7 @@ fn put_indent(mut f: F, depth: i32) {
 fn put_comment(mut f: F, c: Comment) {
   let mut i = 0;
   while i < c.len as i32 {
-    f.buf.push(f.text[c.off as i32 + i]);
+    f.buf.push(f.text[(c.off as i32 + i) as usize]);
     i = i + 1;
   }
 }
@@ -634,7 +634,7 @@ fn f_string_lit(mut f: F, s: string, triple: bool) {
   let n = len(s) as i32;
   let mut i = 0;
   while i < n {
-    let c = s[i];
+    let c = s[i as usize];
     if c == 34 || c == 92 {
       put_ch(mut f, 92);
       put_ch(mut f, c);
@@ -659,7 +659,7 @@ fn f_string_lit(mut f: F, s: string, triple: bool) {
       let sz = utf8_seq_len(s, i, n);
       let mut k = 0;
       while k < sz {
-        put_ch(mut f, s[i + k]);
+        put_ch(mut f, s[(i + k) as usize]);
         k = k + 1;
       }
       i = i + sz - 1;
@@ -674,7 +674,7 @@ fn f_string_lit(mut f: F, s: string, triple: bool) {
 // bytes are not one; the law is lex.normalize's: no overlong, no
 // surrogate, no out-of-range, no truncated tail)
 fn utf8_seq_len(s: string, at: i32, n: i32) -> i32 {
-  let c = s[at];
+  let c = s[at as usize];
   let mut size: i32 = 0;
   let mut cp: u32 = 0;
   if (c & 224) == 192 {
@@ -694,7 +694,7 @@ fn utf8_seq_len(s: string, at: i32, n: i32) -> i32 {
   }
   let mut k = 1;
   while k < size {
-    let cc = s[at + k];
+    let cc = s[(at + k) as usize];
     if (cc & 192) != 128 {
       return 0;
     }
@@ -710,8 +710,8 @@ fn utf8_seq_len(s: string, at: i32, n: i32) -> i32 {
 fn put_hex_escape(mut f: F, c: u8) {
   put(mut f, "\\x");
   let hex = "0123456789abcdef";
-  put_ch(mut f, hex[(c >> 4 & 15) as i32]);
-  put_ch(mut f, hex[(c & 15) as i32]);
+  put_ch(mut f, hex[(c >> 4 & 15) as usize]);
+  put_ch(mut f, hex[(c & 15) as usize]);
 }
 fn f_call_args(mut f: F, n: Node) {
   put(mut f, "(");

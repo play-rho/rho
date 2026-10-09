@@ -225,18 +225,18 @@ fn sort_intervals(ivs: []Interval) -> []Interval {
   let mut out = make([]Interval, len(ivs) as i32, ivs[0]);
   let mut i = 0;
   while i < len(ivs) as i32 {
-    out[i] = ivs[i];
+    out[i as usize] = ivs[i as usize];
     i = i + 1;
   }
   let mut q = 1;
   while q < len(out) as i32 {
-    let cur = out[q];
+    let cur = out[q as usize];
     let mut j = q;
-    while j > 0 && iv_less(cur, out[j - 1]) {
-      out[j] = out[j - 1];
+    while j > 0 && iv_less(cur, out[(j - 1) as usize]) {
+      out[j as usize] = out[(j - 1) as usize];
       j = j - 1;
     }
-    out[j] = cur;
+    out[j as usize] = cur;
     q = q + 1;
   }
   return out;
@@ -258,17 +258,17 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
   let mut nspills = 0;
   let mut si = 0;
   while si < len(sorted) as i32 {
-    let iv = sorted[si];
+    let iv = sorted[si as usize];
     // expire: release actives whose end < iv.start (in end order)
     let mut k = 0;
     while k < act_n {
-      if act_end[k] < iv.start {
-        free[act_idx[k]] = true;
+      if act_end[k as usize] < iv.start {
+        free[(act_idx[k as usize]) as usize] = true;
         let mut j = k;
         while j + 1 < act_n {
-          act_idx[j] = act_idx[j + 1];
-          act_end[j] = act_end[j + 1];
-          act_vreg[j] = act_vreg[j + 1];
+          act_idx[j as usize] = act_idx[(j + 1) as usize];
+          act_end[j as usize] = act_end[(j + 1) as usize];
+          act_vreg[j as usize] = act_vreg[(j + 1) as usize];
           j = j + 1;
         }
         act_n = act_n - 1;
@@ -281,51 +281,51 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
     let mut r = 0;
     while r < nregs {
       let reg_row = reg_of(target, r);
-      if free[r] && !reg_row.reserved && reg_row.fpr == (iv.cls == CLS_FPR) {
+      if free[r as usize] && !reg_row.reserved && reg_row.fpr == (iv.cls == CLS_FPR) {
         pick = r;
         break;
       }
       r = r + 1;
     }
     if pick >= 0 {
-      free[pick] = false;
-      act_idx[act_n] = pick;
-      act_end[act_n] = iv.end;
-      act_vreg[act_n] = iv.vreg;
+      free[pick as usize] = false;
+      act_idx[act_n as usize] = pick;
+      act_end[act_n as usize] = iv.end;
+      act_vreg[act_n as usize] = iv.vreg;
       act_n = act_n + 1;
-      out[si] = Assign { vreg: iv.vreg, reg: reg_of(target, pick).name, spill: false, slot: -1 };
+      out[si as usize] = Assign { vreg: iv.vreg, reg: reg_of(target, pick).name, spill: false, slot: -1 };
     } else {
       // pressure: spill the active (or current) with the furthest end
       let mut worst = -1;
       let mut worst_end = iv.end;
       let mut k = 0;
       while k < act_n {
-        if act_end[k] > worst_end {
-          worst_end = act_end[k];
+        if act_end[k as usize] > worst_end {
+          worst_end = act_end[k as usize];
           worst = k;
         }
         k = k + 1;
       }
       if worst < 0 {
         // the current interval itself ends furthest: it spills
-        out[si] = Assign { vreg: iv.vreg, reg: "", spill: true, slot: nspills };
+        out[si as usize] = Assign { vreg: iv.vreg, reg: "", spill: true, slot: nspills };
         nspills = nspills + 1;
       } else {
         // the furthest active spills; the current takes its register
         let mut vr = 0;
         while vr < si {
-          if out[vr].vreg == act_vreg[worst] && !out[vr].spill {
+          if out[vr as usize].vreg == act_vreg[worst as usize] && !out[vr as usize].spill {
             break;
           }
           vr = vr + 1;
         }
         if vr < si {
-          out[vr] = Assign { vreg: out[vr].vreg, reg: "", spill: true, slot: nspills };
+          out[vr as usize] = Assign { vreg: out[vr as usize].vreg, reg: "", spill: true, slot: nspills };
           nspills = nspills + 1;
         }
-        out[si] = Assign { vreg: iv.vreg, reg: reg_of(target, act_idx[worst]).name, spill: false, slot: -1 };
-        act_end[worst] = iv.end;
-        act_vreg[worst] = iv.vreg;
+        out[si as usize] = Assign { vreg: iv.vreg, reg: reg_of(target, act_idx[worst as usize]).name, spill: false, slot: -1 };
+        act_end[worst as usize] = iv.end;
+        act_vreg[worst as usize] = iv.vreg;
       }
     }
     si = si + 1;
@@ -336,8 +336,8 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
   while qi < len(ivs) as i32 {
     let mut sj = 0;
     while sj < len(sorted) as i32 {
-      if sorted[sj].vreg == ivs[qi].vreg {
-        res[qi] = out[sj];
+      if sorted[sj as usize].vreg == ivs[qi as usize].vreg {
+        res[qi as usize] = out[sj as usize];
         break;
       }
       sj = sj + 1;
@@ -431,10 +431,10 @@ pub fn Asm.finish_branches(mut self) -> Result[[]u8, string] {
   }
 }
 fn Asm.patch_word(mut self, at: i32, w: u32) {
-  self.bytes.buf[at] = (w & 255) as u8;
-  self.bytes.buf[at + 1] = (w >> 8 & 255) as u8;
-  self.bytes.buf[at + 2] = (w >> 16 & 255) as u8;
-  self.bytes.buf[at + 3] = (w >> 24 & 255) as u8;
+  self.bytes.buf[at as usize] = (w & 255) as u8;
+  self.bytes.buf[(at + 1) as usize] = (w >> 8 & 255) as u8;
+  self.bytes.buf[(at + 2) as usize] = (w >> 16 & 255) as u8;
+  self.bytes.buf[(at + 3) as usize] = (w >> 24 & 255) as u8;
 }
 pub fn Asm.emit8(mut self, b: u8) {
   self.bytes.push(b);
@@ -477,10 +477,10 @@ pub fn Asm.finish(mut self) -> Result[[]u8, string] {
       },
       Option.Some(off) => {
         let disp = off - (fx.at + 4) + fx.addend;
-        self.bytes.buf[fx.at] = (disp & 255) as u8;
-        self.bytes.buf[fx.at + 1] = (disp >> 8 & 255) as u8;
-        self.bytes.buf[fx.at + 2] = (disp >> 16 & 255) as u8;
-        self.bytes.buf[fx.at + 3] = (disp >> 24 & 255) as u8;
+        self.bytes.buf[fx.at as usize] = (disp & 255) as u8;
+        self.bytes.buf[(fx.at + 1) as usize] = (disp >> 8 & 255) as u8;
+        self.bytes.buf[(fx.at + 2) as usize] = (disp >> 16 & 255) as u8;
+        self.bytes.buf[(fx.at + 3) as usize] = (disp >> 24 & 255) as u8;
       },
     }
     fi = fi + 1;
@@ -1719,7 +1719,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     }
     let mut ai = 0;
     while ai < len(assigns) as i32 {
-      let a = assigns[ai];
+      let a = assigns[ai as usize];
       if a.spill {
         sel.slot_of.set(a.vreg, sel.frameslots);
         sel.frameslots = sel.frameslots + 1;
@@ -1730,7 +1730,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     }
     let mut fi = 0;
     while fi < len(fassigns) as i32 {
-      let a = fassigns[fi];
+      let a = fassigns[fi as usize];
       if a.spill {
         sel.slot_of.set(a.vreg, sel.frameslots);
         sel.frameslots = sel.frameslots + 1;
@@ -2614,7 +2614,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         {
           let mut z = 0;
           while z < len(full) as i32 {
-            a.emit8(full[z]);
+            a.emit8(full[z as usize]);
             z = z + 1;
           }
         };
@@ -3430,7 +3430,7 @@ fn arm64_vcode(name: string) -> Result[i32, string] {
   let mut i = 1;
   let mut n = 0;
   while i < len(name) as i32 {
-    let c = name[i] as i64;
+    let c = name[i as usize] as i64;
     if c < 48 || c > 57 {
       return Result.Err("isel_arm64: not a v-register: " + name);
     }
@@ -3907,7 +3907,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     }
     let mut ai = 0;
     while ai < len(assigns) as i32 {
-      let a2 = assigns[ai];
+      let a2 = assigns[ai as usize];
       if a2.spill {
         sel.slot_of.set(a2.vreg, sel.frameslots);
         sel.frameslots = sel.frameslots + 1;
@@ -3918,7 +3918,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     }
     let mut fi = 0;
     while fi < len(fassigns) as i32 {
-      let a2 = fassigns[fi];
+      let a2 = fassigns[fi as usize];
       if a2.spill {
         sel.slot_of.set(a2.vreg, sel.frameslots);
         sel.frameslots = sel.frameslots + 1;
@@ -4682,7 +4682,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         {
           let mut z = 0;
           while z < len(full) as i32 {
-            a.emit8(full[z]);
+            a.emit8(full[z as usize]);
             z = z + 1;
           }
           // pad to the 4-alignment B demands (the padding never
@@ -5249,7 +5249,7 @@ pub fn entry_stub_amd64(code: []u8) -> Result[[]u8, string] {
   a.label("entry_tail_amd64");
   let mut i = 0;
   while i < len(code) as i32 {
-    a.emit8(code[i]);
+    a.emit8(code[i as usize]);
     i = i + 1;
   }
   return a.finish();
@@ -5264,7 +5264,7 @@ pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
   a.label("entry_tail_arm64");
   let mut i = 0;
   while i < len(code) as i32 {
-    a.emit8(code[i]);
+    a.emit8(code[i as usize]);
     i = i + 1;
   }
   return a.finish_branches();
@@ -5548,7 +5548,7 @@ pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
         a.label("fn_" + nm);
         let mut bi = 0;
         while bi < len(bs) as i32 {
-          a.emit8(bs[bi]);
+          a.emit8(bs[bi as usize]);
           bi = bi + 1;
         }
       },
@@ -5602,7 +5602,7 @@ pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
         a.label("fn_" + nm);
         let mut bi = 0;
         while bi < len(bs) as i32 {
-          a.emit8(bs[bi]);
+          a.emit8(bs[bi as usize]);
           bi = bi + 1;
         }
       },

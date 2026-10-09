@@ -18,7 +18,7 @@ pub fn read_file(path: string) -> Result[string, string] {
   let mut buf = make([]u8, chunk, 0);
   let mut n = io_read(fd, slice_ptr(buf), chunk);
   while n > 0 {
-    out.push_bytes(buf[0..n]);
+    out.push_bytes(buf[0..n as usize]);
     n = io_read(fd, slice_ptr(buf), chunk);
   }
   io_close(fd);

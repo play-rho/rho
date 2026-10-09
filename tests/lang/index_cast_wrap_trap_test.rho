@@ -1,0 +1,11 @@
+// spec: type-system §20 (slice 10) — an explicit cast reinterprets:
+// a negative i32 becomes the huge usize on the same lane, and the
+// UNSIGNED runtime check traps it (never a silent negative-lane
+// read) — the cast is the programmer's, the trap is the law's
+// exit: 101
+// err: panic: index out of bounds
+fn main() -> i32 {
+  let xs = [10, 20, 30];
+  let n: i32 = -1;
+  return xs[n as usize];
+}
