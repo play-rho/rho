@@ -585,4 +585,35 @@ fn main() {
       }
     },
   }
+  // 8i: the spill slots under real source — native7b (nine
+  // carried lives over amd64's nine div-free homes: the exit
+  // pairs + body temps pressure the file, the furthest-end law
+  // parks the div's operands sum/g in slots, the closing div
+  // reads BOTH from spill slots) -> 42
+  match build_native("tests/ir/native7b.rho", "amd64") {
+    Result.Err(e) => { printf("ERR spill-amd64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhospill-amd64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
+  // native7 (sixteen lives over arm64's fourteen homes — amd64's
+  // 15-slot disp8 ceiling refuses this shape by name, pinned in
+  // the battery): the both-spilled div + the slot-slot edge
+  // bridges -> 42
+  match build_native("tests/ir/native7.rho", "arm64") {
+    Result.Err(e) => { printf("ERR spill-arm64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhospill-arm64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
 }

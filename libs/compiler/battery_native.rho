@@ -2049,3 +2049,79 @@ test "native seam 8h: cross-module call through real source (the reachability fi
     },
   }
 }
+test "native seam 8i: the spill slots under real source (the edge pm + the both-spilled div)" {
+  // native7b on amd64: nine carried lives over nine div-free
+  // homes — the header params ride slots, the loop compare reads
+  // i from ITS slot against the literal 4 in r10 (the 8i cmp
+  // fix: cmp [rbp-disp8], r10 — the plain r10/r10 shape compared
+  // the scratch with itself and spun forever), the closing div
+  // reads both operands from slots
+  match build_native("tests/ir/native7b.rho", "amd64") {
+    Result.Err(e) => { panic("spill-seam-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+      // the frame is real (sub rsp, imm32)
+      let mut has_frame = false;
+      // the entry-edge pm stores a homed const into a param slot
+      // (mov [rbp-8], rsi)
+      let mut has_store = false;
+      // the loop compare rides memory (cmp [rbp-0x48], r10)
+      let mut has_mcmp = false;
+      let mut i = 0;
+      while i + 4 <= len(b) as i32 {
+        if b[i] == 0x48 && b[i + 1] == 0x81 && b[i + 2] == 0xEC {
+          has_frame = true;
+        }
+        if b[i] == 0x48 && b[i + 1] == 0x89 && b[i + 2] == 0x75 && b[i + 3] == 0xF8 {
+          has_store = true;
+        }
+        if b[i] == 0x4C && b[i + 1] == 0x39 && b[i + 2] == 0x55 && b[i + 3] == 0xB8 {
+          has_mcmp = true;
+        }
+        i = i + 1;
+      }
+      assert(has_frame);
+      assert(has_store);
+      assert(has_mcmp);
+    },
+  }
+  // native7 on arm64: sixteen lives over fourteen homes — the
+  // params spill, the slot-slot bridge rides x10 (LDR x10,[sp,
+  // #imm]; STR x10,[sp,#imm2]), the both-spilled div reads its
+  // operands from slots (SDIV over the x10/x17 reloads)
+  match build_native("tests/ir/native7.rho", "arm64") {
+    Result.Err(e) => { panic("spill-seam-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 183 && b[19] == 0);
+      let mut has_bridge = false;
+      let mut has_sdiv = false;
+      let mut i = 0;
+      while i + 8 <= len(b) as i32 {
+        // LDR x10, [sp, #0xb0]; STR x10, [sp, #0x90] (the p pair)
+        if wd(b, i) == 0xF9405BEA && wd(b, i + 4) == 0xF9004BEA {
+          has_bridge = true;
+        }
+        // sdiv Xd, x10, x17 — the both-spilled operands ride the
+        // two reload scratches (0x9AD10D40 = sdiv x0, x10, x17;
+        // NOT native5's homed-operand word)
+        if wd(b, i) == 0x9AD10D40 {
+          has_sdiv = true;
+        }
+        i = i + 1;
+      }
+      assert(has_bridge);
+      assert(has_sdiv);
+    },
+  }
+  // the honest boundary, pinned: amd64's 15-slot disp8 ceiling
+  // refuses native7's sixteen lives BY NAME (the disp32 frame
+  // rides a later slice)
+  match build_native("tests/ir/native7.rho", "amd64") {
+    Result.Ok(_) => { panic("spill-ceiling: sixteen lives must refuse on amd64"); },
+    Result.Err(e) => {
+      assert(str_contains(e, "frame over 15 slots"));
+    },
+  }
+}

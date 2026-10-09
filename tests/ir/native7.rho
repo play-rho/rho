@@ -1,0 +1,60 @@
+fn main() -> i32 {
+  // sixteen loop-carried lives (the header block's params all def
+  // together — pressure over BOTH files' allocatable sets: eleven
+  // homed GPRs on amd64 minus the div pair, fourteen on arm64)
+  // with the div consuming the two longest-lived at the END: the
+  // both-spilled div path under real source. The expression if
+  // over two carried vars puts Reg args on a BrIf's EDGES (the
+  // landing-pad pms ride the same slot law)
+  let mut i: i64 = 1;
+  let mut a: i64 = 2;
+  let mut b: i64 = 3;
+  let mut c: i64 = 5;
+  let mut d: i64 = 7;
+  let mut e: i64 = 11;
+  let mut f: i64 = 13;
+  let mut g: i64 = 17;
+  let mut h: i64 = 19;
+  let mut j: i64 = 23;
+  let mut k: i64 = 29;
+  let mut m: i64 = 0;
+  let mut n: i64 = 0;
+  let mut o: i64 = 0;
+  let mut p: i64 = 0;
+  let mut sum: i64 = 0;
+  while i <= 4 {
+    sum = sum + a + b + c + d + e + f + g + h + j + k;
+    a = a + 1;
+    b = b + 2;
+    c = c + 3;
+    d = d + 4;
+    e = e + 5;
+    f = f + 6;
+    g = g + 7;
+    h = h + 8;
+    j = j + 9;
+    k = if k > 100 {
+      k - 1
+    } else {
+      k + 10
+    };
+    m = m + 1;
+    n = n + 2;
+    o = o + 3;
+    p = p + 4;
+    i = i + 1;
+  }
+  // m,n,o,p must have ridden the loop untouched-by-sum: 4+8+12+16
+  if m + n + o + p == 40 {
+    // the div operands (sum, k) live the longest, so they ride
+    // the spill slots (the interpreter agrees on the values)
+    let q: i64 = sum / k;
+    let r: i64 = sum % k;
+    if q == 12 {
+      if r == 18 {
+        return 42;
+      }
+    }
+  }
+  return 7;
+}

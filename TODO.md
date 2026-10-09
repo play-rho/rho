@@ -1986,7 +1986,61 @@ and `intrinsics.native` (D6).
       ignores before — the wrapper translates --target= for every
       verb).]
 
-      [slice 9 REGISTERED 2026-10-09 session 26 (docs-only — the
+      [slice 8i landed 2026-10-09 session 26: the spill
+      slots under real source — the edge pm's frame law + FOUR
+      defects the first execs caught (the 8h tail left the seam
+      one Br wiring short of honest). THE EDGE PM: pm_edge_amd64/
+      arm64 now ride ALL FOUR arg-carrying sites (Br terms + both
+      BrIf landing pads, both ISAs — the draft had wired amd64's
+      Br only; arm64's Br and every pad still fed the register pm
+      EMPTY names: a both-empty pair hit the identity skip — the
+      move SILENTLY never happened — a one-sided empty name
+      refused "not a gpr/an xmm: ''"). The law: spilled DSTs
+      store first (slots are per-vreg unique — a store never
+      clobbers a source), the register pm rides between, spilled
+      SRCs load into their homed dsts LAST (loads overwrite homes
+      the pm already consumed); slot-slot bridges ride r10/x10
+      (gpr) and xmm14/v30 (f64) — all excluded from allocation.
+      THE FOUR DEFECTS: (1) arm64 Bin both-spilled — the branch
+      read (x10, x17) but y's x17 LOAD WAS MISSING: every
+      both-spilled int op read x17 STALE (the loop compare's
+      literal ladder); fixed with the explicit LDR (the arm64
+      exec went 7 -> 42). (2) amd64 Cmp's literal shapes — a
+      spilled reload and a literal bridge BOTH seat r10, the cmp
+      compared r10 with ITSELF (always equal): the loop compare
+      `i <= 4` with i spilled SPUN FOREVER (the first amd64 exec
+      wedged its container; killed at 7min). Fixed: x rides its
+      slot in memory (cmp [rbp-d8], r10 — the existing 0x39 mem
+      form), the literal-x mirror through the NEW 0x3B form
+      (emit_cmp_rmem), the both-literal shape seats y in r11 (the
+      park). (3) FEq/FNe y-literal — the literal bridged through
+      xmm14, the SAME register holding x's seat: subsd y-y, eq
+      ALWAYS TRUE (native3 passed by luck — both sides were
+      6.25); the literal now bridges through xmm15. (4) the
+      ucomisd mixed shapes (spill-or-literal on EITHER side —
+      both seat xmm14): ucomisd xmm14,xmm14; now x seats xmm14,
+      y xmm15 whenever either side is spill-or-literal (the
+      both-homed shape keeps its exact old bytes — native3's
+      pins held). FIXTURES: tests/ir/native7.rho (SIXTEEN
+      loop-carried lives — every header param spills on arm64's
+      fourteen homes; the entry edge's sixteen consts hold the
+      file, the exit pairs and body temps take it back) and
+      native7b.rho (nine lives over amd64's NINE div-free homes
+      — the furthest-end law parks the div's operands sum/g in
+      their slots; the closing div reads BOTH from spill slots);
+      the interpreter agrees 42 on both. Exec: =rhospill-amd64/
+      arm64 exit 42 under real kernels (native_smoke THIRTY-TWO
+      images PASS); native_diff 15/15 (native7b both arches,
+      native7 arm64); battery_native 59/59 (the 8i row: the
+      frame, the entry-edge pm store, the mem-cmp bytes 4C 39 55
+      B8, the slot-bridge word pair F9405BEA+F9004BEA, the
+      both-spilled SDIV word 9AD10D40 = sdiv x0,x10,x17 — NOT
+      native5's homed-operand word — and the ceiling refusal).
+      HONEST BOUNDARY, pinned: native7's sixteen lives exceed
+      amd64's 15-slot disp8 frame ceiling — the build REFUSES BY
+      NAME ("frame over 15 slots", the disp32 frame rides a
+      later slice); the arm64 twin carries that pressure.]
+            [slice 9 REGISTERED 2026-10-09 session 26 (docs-only — the
       plan's "own assemblers" row (docs/production-plan.md §2.4,
       TODO.md N1.x) carried NO numbered slice, the same gap
       W.0.2.3c closed for arrays: a delivery named by the plan and

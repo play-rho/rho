@@ -498,6 +498,7 @@ pub fn Asm.finish(mut self) -> Result[[]u8, string] {
 
 use ir.IrFunc;
 use ir.IrParam;
+use ir.IrBlock;
 use ir.Inst;
 use ir.IrOp;
 use ir.Term;
@@ -809,6 +810,17 @@ fn emit_cmp_mem(mut a: Asm, yr: i32, xslot: i32) {
   let m = 0x45 | ((yr & 7) << 3);
   a.emit8(m as u8);
   let d = 255 - (xslot * 8 + 7);
+  a.emit8(d as u8);
+}
+// cmp r64, [rbp-slot*8-8] — the 0x3B mirror (reg minus memory):
+// a literal x seated in r10 against a spilled y (8i)
+fn emit_cmp_rmem(mut a: Asm, xr: i32, yslot: i32) {
+  let rex = 0x48 | ((xr >> 3) << 2);
+  a.emit8(rex as u8);
+  a.emit8(0x3B);
+  let m = 0x45 | ((xr & 7) << 3);
+  a.emit8(m as u8);
+  let d = 255 - (yslot * 8 + 7);
   a.emit8(d as u8);
 }
 // xor r32, r32 (the zeroing discipline — 32-bit writes zero the
@@ -2064,12 +2076,27 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                   if yspill {
                     emit_subsd_mem(mut a, yslot);
                   } else {
-                    match sel_opnd(mut sel, mut a, y) {
-                      Result.Err(e) => { return Result.Err(e); },
-                      Result.Ok(ys) => {
-                        match amd64_xmmcode(ys) {
+                    // a literal y bridges through sel_opnd's
+                    // xmm14 — the SAME register that holds x's
+                    // seat: the subsd would read y-y and eq
+                    // would always hold (8i). Bridge the literal
+                    // through xmm15 (the def park — free here)
+                    match y {
+                      Val.F64v(yv) => {
+                        let bits = f64_bits(yv) as i64;
+                        emit_movabs(mut a, 10, bits);
+                        emit_movq_xmm_gpr(mut a, 15, 10);
+                        emit_f64_rr(mut a, 0x5C, 14, 15);
+                      },
+                      _ => {
+                        match sel_opnd(mut sel, mut a, y) {
                           Result.Err(e) => { return Result.Err(e); },
-                          Result.Ok(yr) => { emit_f64_rr(mut a, 0x5C, 14, yr); },
+                          Result.Ok(ys) => {
+                            match amd64_xmmcode(ys) {
+                              Result.Err(e) => { return Result.Err(e); },
+                              Result.Ok(yr) => { emit_f64_rr(mut a, 0x5C, 14, yr); },
+                            }
+                          },
                         }
                       },
                     }
@@ -2106,30 +2133,71 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 emit_ucomisd_mem(mut a, 14, yslot);
               }
             } else {
-              match sel_opnd(mut sel, mut a, x) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(xs) => {
-                  match sel_opnd(mut sel, mut a, y) {
-                    Result.Err(e) => { return Result.Err(e); },
-                    Result.Ok(ys) => {
-                      match amd64_xmmcode(xs) {
-                        Result.Err(e) => { return Result.Err(e); },
-                        Result.Ok(xr) => {
-                          match amd64_xmmcode(ys) {
-                            Result.Err(e) => { return Result.Err(e); },
-                            Result.Ok(yr) => {
-                              if f64_cmp_swap(k) {
-                                emit_ucomisd_rr(mut a, yr, xr);
-                              } else {
-                                emit_ucomisd_rr(mut a, xr, yr);
-                              }
-                            },
-                          }
-                        },
-                      }
-                    },
-                  }
-                },
+              // the mixed shapes (8i): a spill reload and a
+              // literal bridge BOTH seat in xmm14 — the plain
+              // path would ucomisd xmm14 with itself (always
+              // equal, the NaN flags never right). Whenever
+              // EITHER side is spilled-or-literal, x seats in
+              // xmm14 and y in xmm15; the both-homed shape keeps
+              // its exact old bytes
+              let mut xsh = xspill;
+              match x {
+                Val.F64v(_) => { xsh = true; },
+                _ => {},
+              }
+              let mut ysh = yspill;
+              match y {
+                Val.F64v(_) => { ysh = true; },
+                _ => {},
+              }
+              if xsh && ysh {
+                match x {
+                  Val.F64v(xv) => {
+                    let bits = f64_bits(xv) as i64;
+                    emit_movabs(mut a, 10, bits);
+                    emit_movq_xmm_gpr(mut a, 14, 10);
+                  },
+                  _ => { emit_f64_load(mut a, 14, xslot); },
+                }
+                match y {
+                  Val.F64v(yv) => {
+                    let bits = f64_bits(yv) as i64;
+                    emit_movabs(mut a, 10, bits);
+                    emit_movq_xmm_gpr(mut a, 15, 10);
+                  },
+                  _ => { emit_f64_load(mut a, 15, yslot); },
+                }
+                if f64_cmp_swap(k) {
+                  emit_ucomisd_rr(mut a, 15, 14);
+                } else {
+                  emit_ucomisd_rr(mut a, 14, 15);
+                }
+              } else {
+                match sel_opnd(mut sel, mut a, x) {
+                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(xs) => {
+                    match sel_opnd(mut sel, mut a, y) {
+                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Ok(ys) => {
+                        match amd64_xmmcode(xs) {
+                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Ok(xr) => {
+                            match amd64_xmmcode(ys) {
+                              Result.Err(e) => { return Result.Err(e); },
+                              Result.Ok(yr) => {
+                                if f64_cmp_swap(k) {
+                                  emit_ucomisd_rr(mut a, yr, xr);
+                                } else {
+                                  emit_ucomisd_rr(mut a, xr, yr);
+                                }
+                              },
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
               }
             }
             if !fuse {
@@ -2152,26 +2220,80 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               emit_spill_load(mut a, 10, yslot);
               emit_cmp_mem(mut a, 10, xslot);
             } else {
-              match sel_opnd(mut sel, mut a, x) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(xs) => {
-                  match sel_opnd(mut sel, mut a, y) {
-                    Result.Err(e) => { return Result.Err(e); },
-                    Result.Ok(ys) => {
-                      match amd64_regcode(xs) {
-                        Result.Err(e) => { return Result.Err(e); },
-                        Result.Ok(xr) => {
-                          match amd64_regcode(ys) {
-                            Result.Err(e) => { return Result.Err(e); },
-                            Result.Ok(yr) => {
-                              emit_rr(mut a, 0x39, yr, xr);
-                            },
-                          }
-                        },
-                      }
+              // the literal shapes (8i): a spilled reload and a
+              // literal bridge BOTH seat in r10 — the plain path
+              // would cmp r10 with itself, always equal (the
+              // loop compare `i <= 4` with i spilled spun
+              // forever). x rides its slot in memory against a
+              // literal y in r10; a literal x in r10 rides
+              // against y's slot; the both-literal shape seats
+              // y in r11 (the park — free mid-block)
+              let mut xlit = false;
+              match x {
+                Val.I64(_) => { xlit = true; },
+                _ => {},
+              }
+              let mut ylit = false;
+              match y {
+                Val.I64(_) => { ylit = true; },
+                _ => {},
+              }
+              if xspill && ylit {
+                match y {
+                  Val.I64(yv) => {
+                    emit_movabs(mut a, 10, yv);
+                    emit_cmp_mem(mut a, 10, xslot);
+                  },
+                  _ => {},
+                }
+              } else {
+                if xlit && yspill {
+                  match x {
+                    Val.I64(xv) => {
+                      emit_movabs(mut a, 10, xv);
+                      emit_cmp_rmem(mut a, 10, yslot);
                     },
+                    _ => {},
                   }
-                },
+                } else {
+                  if xlit && ylit {
+                    match x {
+                      Val.I64(xv) => {
+                        match y {
+                          Val.I64(yv) => {
+                            emit_movabs(mut a, 10, xv);
+                            emit_movabs(mut a, 11, yv);
+                            emit_rr(mut a, 0x39, 11, 10);
+                          },
+                          _ => {},
+                        }
+                      },
+                      _ => {},
+                    }
+                  } else {
+                    match sel_opnd(mut sel, mut a, x) {
+                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Ok(xs) => {
+                        match sel_opnd(mut sel, mut a, y) {
+                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Ok(ys) => {
+                            match amd64_regcode(xs) {
+                              Result.Err(e) => { return Result.Err(e); },
+                              Result.Ok(xr) => {
+                                match amd64_regcode(ys) {
+                                  Result.Err(e) => { return Result.Err(e); },
+                                  Result.Ok(yr) => {
+                                    emit_rr(mut a, 0x39, yr, xr);
+                                  },
+                                }
+                              },
+                            }
+                          },
+                        }
+                      },
+                    }
+                  }
+                }
               }
             }
             if !fuse {
@@ -2463,20 +2585,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         a.emit8(0xC3);
       },
       Term.Br(bt, args) => {
-        // the parallel move into the successor's params
+        // the slot-aware parallel move into the successor's
+        // params (8i: spilled args/params ride the frame law,
+        // never an empty pm name)
         let tgt = f.blocks.get(bt as i32).get();
-        let mut pairs = Vec[PmPair] { buf: [], n: 0 };
-        let mut qi = 0;
-        while qi < args.len() {
-          match args.get(qi).get() {
-            Val.Reg(r) => {
-              pairs.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r as i32).get(), done: false });
-            },
-            _ => {},
-          }
-          qi = qi + 1;
-        }
-        match pm_amd64(mut a, pairs) {
+        match pm_edge_amd64(mut sel, mut a, tgt, args) {
           Result.Err(e) => { return Result.Err(e); },
           Result.Ok(_) => {},
         }
@@ -2549,45 +2662,23 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           a.emit8(ccb as u8);
           a.rel32(padt, 0);
           a.label(padf);
-          let mut pf = Vec[PmPair] { buf: [], n: 0 };
           {
             let tgt = f.blocks.get(be as i32).get();
-            let mut qi = 0;
-            while qi < ae.len() {
-              match ae.get(qi).get() {
-                Val.Reg(r2) => {
-                  pf.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r2 as i32).get(), done: false });
-                },
-                _ => {},
-              }
-              qi = qi + 1;
+            match pm_edge_amd64(mut sel, mut a, tgt, ae) {
+              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(_) => {},
             }
           };
-          match pm_amd64(mut a, pf) {
-            Result.Err(e) => { return Result.Err(e); },
-            Result.Ok(_) => {},
-          }
           a.emit8(0xE9);
           a.rel32(lp + "b" + format("{}", be as i64), 0);
           a.label(padt);
-          let mut pt = Vec[PmPair] { buf: [], n: 0 };
           {
             let tgt = f.blocks.get(bt as i32).get();
-            let mut qi = 0;
-            while qi < at.len() {
-              match at.get(qi).get() {
-                Val.Reg(r2) => {
-                  pt.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r2 as i32).get(), done: false });
-                },
-                _ => {},
-              }
-              qi = qi + 1;
+            match pm_edge_amd64(mut sel, mut a, tgt, at) {
+              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(_) => {},
             }
           };
-          match pm_amd64(mut a, pt) {
-            Result.Err(e) => { return Result.Err(e); },
-            Result.Ok(_) => {},
-          }
           a.emit8(0xE9);
           a.rel32(lp + "b" + format("{}", bt as i64), 0);
         }
@@ -2689,7 +2780,93 @@ fn pm_emit_mov_amd64(mut a: Asm, dst: string, src: string) -> Result[bool, strin
       }
     },
   }
-  return Result.Ok(false);
+  // defensive tail (unreachable through the arms above, which all
+  // return): the realistic empty-name pair ("" == "") was caught
+  // EARLIER by the identity skip above — a silent no-op that left
+  // the move undone, the actual 8i defect. Everything else that
+  // decodes as neither class refuses through the arms (8i)
+  return Result.Err("pm_amd64: mixed or unknown move classes: " + dst + " <- " + src);
+}
+// the slot-aware parallel move over Br/BrIf edges (all four
+// sites: Br terms and both BrIf landing pads, both ISAs): a
+// spilled arg or target param fed the register pm an EMPTY name
+// before — the both-empty pair hit the identity skip (the move
+// silently never happened), a one-sided empty name refused
+// ("not a gpr/an xmm: ''").
+// The law: spilled DSTs store first (their sources are pristine,
+// a store never clobbers), the register pm rides in between
+// (cycles through the park as before), spilled SRCs load into
+// their homed dsts last (their slots were never touched, and the
+// dst homes are no pm targets so nothing overwrites them)
+fn pm_edge_amd64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Result[i32, string] {
+  let mut pairs = Vec[PmPair] { buf: [], n: 0 };
+  let mut qi = 0;
+  while qi < args.len() {
+    match args.get(qi).get() {
+      Val.Reg(r) => {
+        let dhome = sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get();
+        let dslot = sel.slot_of.get(tgt.params.get(qi).get().reg as i32).get();
+        let shome = sel.reg_of.get(r as i32).get();
+        let sslot = sel.slot_of.get(r as i32).get();
+        if dhome == "" {
+          if shome != "" {
+            match amd64_regcode(shome) {
+              Result.Ok(sr) => { emit_spill_store(mut a, sr, dslot); },
+              Result.Err(_) => {
+                match amd64_xmmcode(shome) {
+                  Result.Ok(fr) => { emit_f64_store(mut a, fr, dslot); },
+                  Result.Err(e) => { return Result.Err(e); },
+                }
+              },
+            }
+          } else {
+            if sel.lane_of.get(r as i32).get() == 3 {
+              emit_f64_load(mut a, 14, sslot);
+              emit_f64_store(mut a, 14, dslot);
+            } else {
+              emit_spill_load(mut a, 10, sslot);
+              emit_spill_store(mut a, 10, dslot);
+            }
+          }
+        } else {
+          if shome != "" {
+            pairs.push(PmPair { dst: dhome, src: shome, done: false });
+          }
+        }
+      },
+      _ => {},
+    }
+    qi = qi + 1;
+  }
+  match pm_amd64(mut a, pairs) {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(_) => {},
+  }
+  let mut q2 = 0;
+  while q2 < args.len() {
+    match args.get(q2).get() {
+      Val.Reg(r) => {
+        let dhome = sel.reg_of.get(tgt.params.get(q2).get().reg as i32).get();
+        let sslot = sel.slot_of.get(r as i32).get();
+        if dhome != "" && sel.reg_of.get(r as i32).get() == "" {
+          if sel.lane_of.get(r as i32).get() == 3 {
+            match amd64_xmmcode(dhome) {
+              Result.Ok(dr) => { emit_f64_load(mut a, dr, sslot); },
+              Result.Err(e) => { return Result.Err(e); },
+            }
+          } else {
+            match amd64_regcode(dhome) {
+              Result.Ok(dr) => { emit_spill_load(mut a, dr, sslot); },
+              Result.Err(e) => { return Result.Err(e); },
+            }
+          }
+        }
+      },
+      _ => {},
+    }
+    q2 = q2 + 1;
+  }
+  return Result.Ok(0);
 }
 pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
   let mut left = pairs.len();
@@ -2828,6 +3005,80 @@ fn pm_mov_arm64(mut a: Asm, dst: string, src: string) -> Result[bool, string] {
     },
   }
   return Result.Ok(false);
+}
+// the arm64 twin of pm_edge_amd64 (8i's law: spilled dsts store
+// first, the register pm between, spilled srcs load last — the
+// slot-slot bridge rides x10/x17-free paths: LDR x10, [sp]; STR
+// x10, [sp], the float bridge through v30)
+fn pm_edge_arm64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Result[i32, string] {
+  let mut pairs = Vec[PmPair] { buf: [], n: 0 };
+  let mut qi = 0;
+  while qi < args.len() {
+    match args.get(qi).get() {
+      Val.Reg(r) => {
+        let dhome = sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get();
+        let dslot = sel.slot_of.get(tgt.params.get(qi).get().reg as i32).get();
+        let shome = sel.reg_of.get(r as i32).get();
+        let sslot = sel.slot_of.get(r as i32).get();
+        if dhome == "" {
+          if shome != "" {
+            match arm64_regcode(shome) {
+              Result.Ok(sr) => { arm64_spill_store(mut a, sr, dslot * 8); },
+              Result.Err(_) => {
+                match arm64_vcode(shome) {
+                  Result.Ok(fr) => { arm64_dspill_store(mut a, fr, dslot * 8); },
+                  Result.Err(e) => { return Result.Err(e); },
+                }
+              },
+            }
+          } else {
+            if sel.lane_of.get(r as i32).get() == 3 {
+              arm64_dspill_load(mut a, 30, sslot * 8);
+              arm64_dspill_store(mut a, 30, dslot * 8);
+            } else {
+              arm64_spill_load_r(mut a, 10, sslot * 8);
+              arm64_spill_store(mut a, 10, dslot * 8);
+            }
+          }
+        } else {
+          if shome != "" {
+            pairs.push(PmPair { dst: dhome, src: shome, done: false });
+          }
+        }
+      },
+      _ => {},
+    }
+    qi = qi + 1;
+  }
+  match pm_arm64(mut a, pairs) {
+    Result.Err(e) => { return Result.Err(e); },
+    Result.Ok(_) => {},
+  }
+  let mut q2 = 0;
+  while q2 < args.len() {
+    match args.get(q2).get() {
+      Val.Reg(r) => {
+        let dhome = sel.reg_of.get(tgt.params.get(q2).get().reg as i32).get();
+        let sslot = sel.slot_of.get(r as i32).get();
+        if dhome != "" && sel.reg_of.get(r as i32).get() == "" {
+          if sel.lane_of.get(r as i32).get() == 3 {
+            match arm64_vcode(dhome) {
+              Result.Ok(dr) => { arm64_dspill_load(mut a, dr, sslot * 8); },
+              Result.Err(e) => { return Result.Err(e); },
+            }
+          } else {
+            match arm64_regcode(dhome) {
+              Result.Ok(dr) => { arm64_spill_load_r(mut a, dr, sslot * 8); },
+              Result.Err(e) => { return Result.Err(e); },
+            }
+          }
+        }
+      },
+      _ => {},
+    }
+    q2 = q2 + 1;
+  }
+  return Result.Ok(0);
 }
 pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
   let mut left = pairs.len();
@@ -3879,6 +4130,13 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                   match arm64_regcode(h.reg) {
                     Result.Err(e) => { return Result.Err(e); },
                     Result.Ok(dr) => {
+                      // y's load into the second scratch — the
+                      // branch's whole reason to exist (8i: the
+                      // load was MISSING, the bin read x17 stale
+                      // — the cmp's literal ladder, the div the
+                      // loop counter — every both-spilled int op
+                      // computed garbage)
+                      arm64_spill_load_r(mut a, 17, yslot2 * 8);
                       if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
                         let sg2 = k == BinKind.DivS || k == BinKind.RemS;
                         arm64_sdiv(mut a, sg2, dr, 10, 17);
@@ -4360,21 +4618,10 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         a.emit32le(0xD65F03C0 as u32);
       },
       Term.Br(bt, args) => {
-        // the parallel move into the successor's params (the
-        // amd64 twin; cycles break through x16)
+        // the slot-aware parallel move into the successor's
+        // params (the amd64 twin; cycles break through x16)
         let tgt = f.blocks.get(bt as i32).get();
-        let mut pairs = Vec[PmPair] { buf: [], n: 0 };
-        let mut qi = 0;
-        while qi < args.len() {
-          match args.get(qi).get() {
-            Val.Reg(r) => {
-              pairs.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r as i32).get(), done: false });
-            },
-            _ => {},
-          }
-          qi = qi + 1;
-        }
-        match pm_arm64(mut a, pairs) {
+        match pm_edge_arm64(mut sel, mut a, tgt, args) {
           Result.Err(e) => { return Result.Err(e); },
           Result.Ok(_) => {},
         }
@@ -4457,44 +4704,22 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             a.note_branch(padt, (0x54000000 as i64 | ((cc & 15) as i64)) as u32, 19);
           }
           a.label(padf);
-          let mut pf = Vec[PmPair] { buf: [], n: 0 };
           {
             let tgt = f.blocks.get(be as i32).get();
-            let mut qi = 0;
-            while qi < ae.len() {
-              match ae.get(qi).get() {
-                Val.Reg(r2) => {
-                  pf.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r2 as i32).get(), done: false });
-                },
-                _ => {},
-              }
-              qi = qi + 1;
+            match pm_edge_arm64(mut sel, mut a, tgt, ae) {
+              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(_) => {},
             }
           };
-          match pm_arm64(mut a, pf) {
-            Result.Err(e) => { return Result.Err(e); },
-            Result.Ok(_) => {},
-          }
           a.note_branch(lp + "b" + format("{}", be as i64), (0x14000000 as u32), 26);
           a.label(padt);
-          let mut pt = Vec[PmPair] { buf: [], n: 0 };
           {
             let tgt = f.blocks.get(bt as i32).get();
-            let mut qi = 0;
-            while qi < at.len() {
-              match at.get(qi).get() {
-                Val.Reg(r2) => {
-                  pt.push(PmPair { dst: sel.reg_of.get(tgt.params.get(qi).get().reg as i32).get(), src: sel.reg_of.get(r2 as i32).get(), done: false });
-                },
-                _ => {},
-              }
-              qi = qi + 1;
+            match pm_edge_arm64(mut sel, mut a, tgt, at) {
+              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(_) => {},
             }
           };
-          match pm_arm64(mut a, pt) {
-            Result.Err(e) => { return Result.Err(e); },
-            Result.Ok(_) => {},
-          }
           a.note_branch(lp + "b" + format("{}", bt as i64), (0x14000000 as u32), 26);
         }
       },

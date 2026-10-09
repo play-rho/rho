@@ -1,0 +1,44 @@
+fn main() -> i32 {
+  // nine loop-carried lives over the amd64 file's nine div-free
+  // homes (main divides: rax/rdx leave the file): the exit
+  // block's param pairs and the body temps pressure the file
+  // past nine, and the furthest-end spill law parks the div's
+  // operands (sum, g — the longest-lived) in their slots — the
+  // closing div reads BOTH operands from spill slots under real
+  // source. The arm64 twin of this pressure lives in native7.rho
+  // (sixteen lives over fourteen homes; amd64's frame ceiling
+  // refuses sixteen)
+  let mut i: i64 = 1;
+  let mut a: i64 = 2;
+  let mut b: i64 = 3;
+  let mut c: i64 = 5;
+  let mut d: i64 = 7;
+  let mut e: i64 = 11;
+  let mut f: i64 = 13;
+  let mut g: i64 = 17;
+  let mut sum: i64 = 0;
+  while i <= 4 {
+    sum = sum + a + b + c + d + e + f + g;
+    a = a + 1;
+    b = b + 2;
+    c = c + 3;
+    d = d + 4;
+    e = e + 5;
+    f = f + 6;
+    g = if g > 100 {
+      g - 1
+    } else {
+      g + 7
+    };
+    i = i + 1;
+  }
+  // sum = 400, g = 45 (four iterations of +7): both ride slots
+  let q: i64 = sum / g;
+  let r: i64 = sum % g;
+  if q == 8 {
+    if r == 40 {
+      return 42;
+    }
+  }
+  return 7;
+}
