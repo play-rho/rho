@@ -8,6 +8,7 @@ use ty.Ty;
 use tyutil;
 use tyutil.ty_is_err;
 use tyutil.ty_is_int;
+use tyutil.int_suffix_ty;
 use tyutil.ty_gsub;
 use tyutil.ty_gparamize;
 use tyutil.targs_same;
@@ -276,6 +277,32 @@ pub fn fn_type_of(f: Node) -> Ty {
   }
   return Ty.Fn(ps.items(), rs.items());
 }
+// CUT 11c: the width an integer expression CARRIES by its literals'
+// suffixes — a suffixed literal, a negated one, or arithmetic whose
+// LEFT operand chain carries one (the binop law: the left side
+// determines, a bare right adapts — so the leftmost suffix is the
+// expression's width). Option.None = the i32 default. The walk is
+// for CONST INFERENCE (boot's folded-value birth type, mirrored);
+// expression typing itself goes through check's int_suffix_ty.
+pub fn suffix_ty_of(e: Node) -> Option[Ty] {
+  if e.kind == NodeKind.Int {
+    return int_suffix_ty(e.name);
+  }
+  if e.kind == NodeKind.Unary && e.op == "-" {
+    return suffix_ty_of(e.expr1.get());
+  }
+  if e.kind == NodeKind.Binary {
+    let l = suffix_ty_of(e.lhs.get());
+    match l {
+      Option.Some(_) => {
+        return l;
+      },
+      Option.None => {},
+    }
+    return suffix_ty_of(e.rhs.get());
+  }
+  return Option.None;
+}
 fn const_ty_of(ck: Ck, k: Node) -> Ty {
   match k.ty_ann {
     Option.Some(t) => {
@@ -291,6 +318,20 @@ fn const_ty_of(ck: Ck, k: Node) -> Ty {
       Option.Some(v) => {
         match v {
           CVal.VI(_) => {
+            // CUT 11c: a width-carrying init (a suffixed literal or
+            // arithmetic over them) infers that width — boot's
+            // folded-value birth type, mirrored
+            match k.init {
+              Option.Some(init) => {
+                match suffix_ty_of(init) {
+                  Option.Some(st) => {
+                    return st;
+                  },
+                  Option.None => {},
+                }
+              },
+              Option.None => {},
+            }
             return Ty.I32;
           },
           CVal.VU(_) => {

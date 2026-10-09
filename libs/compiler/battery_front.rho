@@ -483,7 +483,7 @@ test "number refusals are named" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(e == "malformed number literal");
+      assert(e == "unknown integer suffix '2'");
     },
   }
   match lex.scan("5x") {
@@ -491,7 +491,7 @@ test "number refusals are named" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(e == "malformed number literal");
+      assert(e == "unknown integer suffix 'x'");
     },
   }
   match lex.scan("0x") {
@@ -509,7 +509,7 @@ test "number refusals are named" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(e == "malformed number literal");
+      assert(e == "unknown integer suffix 'z'");
     },
   }
   match lex.scan("1e") {
@@ -517,7 +517,7 @@ test "number refusals are named" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(e == "malformed number literal");
+      assert(e == "unknown integer suffix 'e'");
     },
   }
   match lex.scan("1.5e") {
@@ -1416,4 +1416,55 @@ test "dump-ast renders boot's byte format" {
   let c = driver.dump_ast("t.rho", "const F = 0.1;\nconst S = \"a\\nb\";");
   let want4 = "file t.rho\n" + "  const F\n" + "    float 0.10000000000000001\n" + "  const S\n" + "    string \"a\\x0Ab\"\n";
   assert(c == want4);
+}
+test "CUT 11c: integer literals carry an optional width suffix" {
+  // the suffix rides the token's text ("" = bare); the span covers
+  // digits + suffix; a non-suffix ident run keeps the malformed
+  // refusal
+  match lex.scan("0usize 0xFFu64 0b101u8 7 0x1_0i16") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 6);   // five tokens + eof
+      assert(ts.get(0).get().kind == TokKind.Int);
+      assert(ts.get(0).get().ival == 0);
+      assert(ts.get(0).get().text == "usize");
+      assert(ts.get(0).get().span.len == 6);
+      assert(ts.get(1).get().ival == 255);
+      assert(ts.get(1).get().text == "u64");
+      assert(ts.get(1).get().span.len == 7);
+      assert(ts.get(2).get().ival == 5);
+      assert(ts.get(2).get().text == "u8");
+      assert(ts.get(3).get().ival == 7);
+      assert(ts.get(3).get().text == "");
+      assert(ts.get(4).get().ival == 16);
+      assert(ts.get(4).get().text == "i16");
+    },
+    Result.Err(e) => {
+      panic("scan: " + e);
+    },
+  }
+  // CUT 11c law 8: an unknown suffix run refuses BY NAME
+  match lex.scan("1i33") {
+    Result.Ok(_ts) => {
+      panic("1i33 scanned (the suffix table is open)");
+    },
+    Result.Err(e) => {
+      assert(e == "unknown integer suffix 'i33'");
+    },
+  }
+  match lex.scan("0usizex") {
+    Result.Ok(_ts2) => {
+      panic("0usizex scanned (the run must be exact)");
+    },
+    Result.Err(e2) => {
+      assert(e2 == "unknown integer suffix 'usizex'");
+    },
+  }
+  match lex.scan("1.5f64") {
+    Result.Ok(_ts3) => {
+      panic("1.5f64 scanned (floats take no suffix)");
+    },
+    Result.Err(e3) => {
+      assert(e3 == "malformed number literal");
+    },
+  }
 }

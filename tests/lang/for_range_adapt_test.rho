@@ -4,9 +4,9 @@
 // `0..n` (n: usize) compile cast-free (the canonical index loop
 // needs no `as usize`); a typed lo with a literal hi (`n..5`) rides
 // the same law; wide/narrow lanes adapt by the other bound; a
-// negative literal follows the §3 wrap law under an unsigned other
-// bound (the huge value makes the range empty); both-literal ranges
-// keep the i32 default (for_test.rho's rows).
+// negative literal under an unsigned other bound REFUSES (11c law
+// 3's adaptive arm — for_range_neg_unsigned_test.rho); both-literal
+// ranges keep the i32 default (for_test.rho's rows).
 // exit: 0
 // out: lens=60
 // out: un=60
@@ -14,7 +14,6 @@
 // out: zero=0
 // out: wide=10
 // out: neg=7
-// out: negwrap=0
 // out: tiny=4
 fn main() -> i32 {
   // the headline idiom: i is usize, xs[i] needs no cast
@@ -57,13 +56,6 @@ fn main() -> i32 {
     neg += i;
   }
   printf("neg={}\n", neg);
-  // a negated literal under an unsigned other bound wraps by §3:
-  // -1 as usize is the huge value, the range is empty
-  let mut negwrap = 0;
-  for i in -1..n {
-    negwrap += 1;
-  }
-  printf("negwrap={}\n", negwrap);
   // a narrow lane: 0 adapts to u8
   let k: u8 = 4;
   let mut tiny = 0;

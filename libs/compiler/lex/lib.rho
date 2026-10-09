@@ -1207,6 +1207,30 @@ fn eat_digits(src: string, base: u64, st: NumEat) -> NumEat {
 fn num_eat(at: i32) -> NumEat {
   return NumEat { at: at, any: false, err: "", overflow: false, val: 0 };
 }
+// CUT 11c: the width suffix after an integer literal's digits — the
+// maximal run must be empty or exactly one of the nine width names
+// (`0usizex` stays malformed); anything else keeps the same
+// malformed-number refusal as before. Ok(None) = bare, Ok(Some) =
+// the suffix spelling, Err = the refusal.
+fn int_suffix_at(src: string, at: i32) -> Result[Option[string], string] {
+  let n = len(src) as i32;
+  if at >= n {
+    return Result.Ok(Option.None);
+  }
+  if !is_ident_cont(src[at as usize]) {
+    return Result.Ok(Option.None);
+  }
+  let mut end = at;
+  while end < n && is_ident_cont(src[end as usize]) {
+    end = end + 1;
+  }
+  let run = src[at as usize..end as usize];
+  if run == "i8" || run == "i16" || run == "i32" || run == "i64" || run == "u8" || run == "u16" || run == "u32" || run == "u64" || run == "usize" {
+    return Result.Ok(Option.Some(run));
+  }
+  // CUT 11c law 8: the run names a suffix that does not exist
+  return Result.Err("unknown integer suffix '" + run + "'");
+}
 // ---- string literals (H1.2 slice 3) ------------------------------------
 //
 // Single-line: the exact escape set (\n \r \t \\ \0 \" \xHH
@@ -1563,16 +1587,29 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
           }
           return Result.Err("malformed binary literal");
         }
-        if hx.at < n && is_ident_cont(src[hx.at as usize]) {
-          return Result.Err("malformed number literal");
+        let mut t = token(TokKind.Int, span(start as u32, (hx.at - start) as u32));
+        t.ival = hx.val;
+        let mut after = hx.at;
+        match int_suffix_at(src, hx.at) {
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+          Result.Ok(suff) => {
+            match suff {
+              Option.Some(s) => {
+                t.text = s;
+                after = hx.at + len(s) as i32;
+                t.span = span(start as u32, (after - start) as u32);
+              },
+              Option.None => {},
+            }
+          },
         }
+        out.push(t);
+        at = after;
         if hx.overflow {
           return Result.Err("integer literal out of range");
         }
-        let mut t = token(TokKind.Int, span(start as u32, (hx.at - start) as u32));
-        t.ival = hx.val;
-        out.push(t);
-        at = hx.at;
         continue;
       }
       // decimal: integer or float (digits '.' digit | digits exp)
@@ -1599,16 +1636,29 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         if !st.any {
           return Result.Err("malformed number literal");
         }
-        if st.at < n && is_ident_cont(src[st.at as usize]) {
-          return Result.Err("malformed number literal");
+        let mut t = token(TokKind.Int, span(start as u32, (st.at - start) as u32));
+        t.ival = st.val;
+        let mut after = st.at;
+        match int_suffix_at(src, st.at) {
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+          Result.Ok(suff) => {
+            match suff {
+              Option.Some(s) => {
+                t.text = s;
+                after = st.at + len(s) as i32;
+                t.span = span(start as u32, (after - start) as u32);
+              },
+              Option.None => {},
+            }
+          },
         }
+        out.push(t);
+        at = after;
         if st.overflow {
           return Result.Err("integer literal out of range");
         }
-        let mut t = token(TokKind.Int, span(start as u32, (st.at - start) as u32));
-        t.ival = st.val;
-        out.push(t);
-        at = st.at;
         continue;
       }
       // exponent part; the mantissa ends here (the underflow law

@@ -87,6 +87,7 @@ pub use impls.impl_trait_method;
 pub use impls.impl_show_to_str;
 use tyutil;
 use tyutil.ty_is_int;
+use tyutil.int_suffix_ty;
 use tyutil.ty_is_float;
 use tyutil.ty_is_scalar;
 use tyutil.int_fits;
@@ -345,6 +346,20 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
   let k = e.kind;
   if k == NodeKind.Int {
+    // CUT 11c: an explicit width suffix TYPES the literal — no i32
+    // default, no want-adaptation (explicit is explicit; `1usize`
+    // at an i32 site is a width mismatch), the fit rule rides the
+    // suffix as its own consumer
+    match int_suffix_ty(e.name) {
+      Option.Some(st) => {
+        if !int_fits(st, e.ival, false) {
+          bail(mut ck, "integer literal " + format("{}", e.ival) + " does not fit '" + render(st) + "'");
+          return Ty.Err;
+        }
+        return st;
+      },
+      Option.None => {},
+    }
     let mut t = Ty.I32;
     match want {
       Option.Some(w) => {
@@ -465,6 +480,25 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     }
   }
   if k == NodeKind.Unary {
+    if e.op == "-" && e.expr1.get().kind == NodeKind.Int {
+      // CUT 11c: the negated suffixed literal — the suffix types it
+      // outright, the want never applies. Law 3: an unsigned suffix
+      // has no negative value to name
+      match int_suffix_ty(e.expr1.get().name) {
+        Option.Some(st) => {
+          if same(st, Ty.U8) || same(st, Ty.U16) || same(st, Ty.U32) || same(st, Ty.U64) || same(st, Ty.Usize) {
+            bail(mut ck, "a negated literal cannot be '" + render(st) + "'");
+            return Ty.Err;
+          }
+          if !int_fits(st, e.expr1.get().ival, true) {
+            bail(mut ck, "integer literal -" + format("{}", e.expr1.get().ival) + " does not fit '" + render(st) + "'");
+            return Ty.Err;
+          }
+          return st;
+        },
+        Option.None => {},
+      }
+    }
     if e.op == "-" && e.expr1.get().kind == NodeKind.Int {
       match want {
         Option.Some(w) => {
@@ -6476,6 +6510,19 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
           expr_ty(mut ck, s.init.get(), Option.None)
         };
         if is_int_ty(other) && !ty_is_err(other) {
+          // CUT 11c law 3's adaptive arm: a NEGATED literal cannot
+          // adopt an unsigned type at the range position
+          let lit_side = if lo_lit {
+            s.init.get()
+          } else {
+            s.hi.get()
+          };
+          let neg = lit_side.kind == NodeKind.Unary && lit_side.op == "-";
+          let uns = same(other, Ty.U8) || same(other, Ty.U16) || same(other, Ty.U32) || same(other, Ty.U64) || same(other, Ty.Usize);
+          if neg && uns {
+            bail(mut ck, "a negated literal cannot be '" + render(other) + "'");
+            return;
+          }
           if lo_lit {
             lo_ann = Option.Some(other);
           } else {

@@ -23,7 +23,9 @@
 // "raw newline in single-line string literal", "malformed \\x
 // escape", "malformed \\u escape", "invalid code point in \\u
 // escape", "stray character …", "misplaced '_' in number literal",
-// "malformed number literal", "integer literal out of range",
+// "malformed number literal", "unknown integer suffix '<run>'"
+// (CUT 11c — ints only; floats keep the malformed text),
+// "integer literal out of range",
 // "float literal out of range", "source is not valid UTF-8",
 // "malformed binary literal", "malformed hex literal", "malformed
 // exponent".
@@ -69,7 +71,8 @@ const char *tok_str(TokenKind k);
 typedef struct {
     TokenKind kind;
     Span span;
-    Sym ident;              // T_IDENT
+    Sym ident;              // T_IDENT; T_INT reuses it for the CUT 11c
+                            // width suffix ("0usize" — SYM_NONE if bare)
     u64 ival;               // T_INT — non-negative; '-' is an operator
     double fval;            // T_FLOAT
     const char *sval;       // T_STRING — decoded bytes (arena)

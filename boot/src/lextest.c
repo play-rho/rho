@@ -317,8 +317,8 @@ static void diag_numbers(void) {
     with_diag("0x", "malformed hex literal");
     with_diag("0b", "malformed binary literal");
     with_diag("0b2", "malformed binary literal");
-    with_diag("12abc", "malformed number literal");
-    with_diag("0xFFg", "malformed number literal");
+    with_diag("12abc", "unknown integer suffix 'abc'");
+    with_diag("0xFFg", "unknown integer suffix 'g'");
     with_diag("99999999999999999999999", "integer literal out of range");
     with_diag("1e999", "float literal out of range");
     with_diag("1e-9999", "float literal out of range");

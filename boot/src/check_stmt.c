@@ -3662,8 +3662,25 @@ static void ck_stmt(Ck *c, Node *s) {
                                               : s->u.for_.iter, NULL);
                 diag_hold_end();
                 if (ty_is_int(other)) {
-                    if (lo_lit) lo_ann = other;
-                    else hi_ann = other;
+                    // CUT 11c law 3's adaptive arm: a NEGATED literal
+                    // cannot adopt an unsigned type at the range
+                    // position (11a's window is hours old — no legacy
+                    // program sits here; make's count rides 0.3.0)
+                    Node *lit_side = lo_lit ? s->u.for_.iter : s->u.for_.hi;
+                    bool neg = lit_side->kind == ND_UNARY
+                               && lit_side->u.unary.op == UN_NEG;
+                    if (neg && (other->kind == TY_U8
+                                || other->kind == TY_U16
+                                || other->kind == TY_U32
+                                || other->kind == TY_U64
+                                || other->kind == TY_USIZE)) {
+                        diag_err(lit_side->span,
+                                 "a negated literal cannot be '%s'",
+                                 ty_fmt(other));
+                    } else {
+                        if (lo_lit) lo_ann = other;
+                        else hi_ann = other;
+                    }
                 }
             }
         }

@@ -747,7 +747,11 @@ fn opt_node(o: Option[Node]) -> Node {
 fn f_expr(mut f: F, n: Node, parent_prec: i32) {
   let k = n.kind as i32;
   if k == NodeKind.Int as i32 {
+    // CUT 11c: the width suffix round-trips (the node's name)
     put(mut f, format("{}", n.ival));
+    if n.name != "" {
+      put(mut f, n.name);
+    }
     return;
   }
   if k == NodeKind.Float as i32 {
@@ -910,6 +914,9 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     f_expr(mut f, n.expr1.get(), 0);
     put(mut f, "; ");
     put(mut f, format("{}", n.ival));
+    if n.name != "" {
+      put(mut f, n.name);
+    }
     put(mut f, "]");
     return;
   }
@@ -948,6 +955,9 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     }
     put(mut f, ".");
     put(mut f, format("{}", n.ival));
+    if n.name != "" {
+      put(mut f, n.name);
+    }
     return;
   }
   if k == NodeKind.WeakFrom as i32 {

@@ -1377,7 +1377,12 @@ Ty *ck_const_ty(Node *k) {
     void *v = ck_const_val_public(k);
     if (!v) return ty_err();
     u8 kind = *(u8 *)ck_const_val_public(k);
-    if (kind == 1) return ty_new(TY_I32);   // CV_INT
+    if (kind == 1) {   // CV_INT — the value's birth width, i32 default
+                       // (CUT 11c: a suffixed init infers its width)
+        extern const Ty *ck_const_val_ty_public(Node *d);
+        const Ty *vt = ck_const_val_ty_public(k);
+        return vt ? (Ty *)vt : ty_new(TY_I32);
+    }
     if (kind == 2) return ty_new(TY_F64);   // CV_FLOAT
     if (kind == 3) return ty_new(TY_BOOL);  // CV_BOOL
     if (kind == 4) return ty_new(TY_STRING);

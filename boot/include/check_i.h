@@ -206,6 +206,7 @@ bool module_visible(Ck *c, Module *m);
 
 // constfold.c — comptime (B5.1)
 bool ck_int_fits(Ty *t, u64 v, bool negated);
+Ty *ty_of_int_suffix(Sym s);   // CUT 11c: the literal's width suffix -> Ty
 void ck_fold_all(Ck *c);
 bool ck_apply_set(Ck *c, const char *name, const char *value, Node **out);
 bool ck_comptime_bool(Ck *c, Node *e, bool *val);

@@ -1,0 +1,11 @@
+// spec: type-system §2.2+§20 (CUT 11c) — the suffix is explicit:
+// no adaptation applies to it. A suffixed range bound against a
+// bare-literal bound of a different width refuses by the range's
+// one-type law (write the suffix on both bounds)
+// expect: a range's bounds must have the same type
+fn main() -> i32 {
+  for i in 0usize..5 {
+    printf("");
+  }
+  return 0;
+}

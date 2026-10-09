@@ -1,0 +1,74 @@
+// spec: type-system §2.2 (CUT 11c) — an integer literal may carry
+// an explicit width suffix (0usize, 0xFFu64, 0b101u8; the nine
+// widths). The suffix TYPES the literal: no i32 default, no
+// want-adaptation, the value must fit — so `let mut i = 0usize`
+// types the cursor usize and every index use on it compiles with
+// ZERO casts (the declaration-side fix the count corpus wants);
+// arithmetic over suffixed literals carries the width (the fold
+// wraps at it), and an unannotated const whose init carries a
+// width infers that width.
+// exit: 0
+// out: sum=60
+// out: k=42
+// out: hex=255
+// out: bin=5
+// out: wrap=0
+// out: neg=-3
+// out: idx=30
+// an unannotated const infers the init's width (module-level law)
+const K = 2usize * 21usize;
+fn main() -> i32 {
+  // the headline: a usize cursor from the literal alone
+  let xs = [10, 20, 30];
+  let mut i = 0usize;
+  let mut sum = 0;
+  while i < len(xs) {
+    sum += xs[i];
+    i = i + 1;
+  }
+  printf("sum={}\n", sum);
+  // a suffixed literal at the index site directly
+  if xs[1usize] != 20 {
+    return 1;
+  }
+  if K != 42usize {
+    return 2;
+  }
+  printf("k={}\n", K);
+  // decimal suffixed literals (fmt normalizes 0xFFu64 to this
+  // form — the suffix survives, the base does not; the hex/bin
+  // suffix shapes ride the lexer battery row)
+  let h = 255u64;
+  let b = 5u8;
+  if h != 255 {
+    return 3;
+  }
+  if b != 5 {
+    return 4;
+  }
+  printf("hex={}\n", h);
+  printf("bin={}\n", b);
+  // the fold wraps at the SUFFIX's width, not the i32 default
+  let w = 4294967295u32 + 1u32;
+  if w != 0u32 {
+    return 5;
+  }
+  printf("wrap={}\n", w);
+  // the negated suffixed literal
+  let n = -3i64;
+  if n != -3 {
+    return 6;
+  }
+  printf("neg={}\n", n);
+  // a suffixed range lo against len's usize (cut 11a's law with an
+  // explicitly typed bound)
+  let mut hits = 0;
+  for j in 1usize..len(xs) {
+    hits += 1;
+  }
+  if hits != 2 {
+    return 7;
+  }
+  printf("idx={}\n", xs[2usize]);
+  return 0;
+}

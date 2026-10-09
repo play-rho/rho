@@ -328,6 +328,7 @@ static Node *parse_primary(P *p) {
     case T_INT: {
         Node *n = p_new(p, ND_INT);
         n->u.lit.ival = p_cur(p)->ival;
+        n->u.lit.isuff = p_cur(p)->ident;   // CUT 11c width suffix
         p->pos++;
         return n;
     }

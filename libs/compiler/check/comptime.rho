@@ -10,6 +10,7 @@ use syms.CVal;
 use syms.StaticSym;
 use syms.bail;
 use syms.lookup_type;
+use syms.suffix_ty_of;
 use ty;
 use ty.Ty;
 use ty.same;
@@ -193,7 +194,19 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty], visiting: []string) -> 
             if (op == "/" || op == "%") && b == 0 {
               return Result.Err("division by zero is not comptime");
             }
-            return Result.Ok(eval_ibin(op, a, b, want));
+            // CUT 11c: the operands' suffix width outranks the
+            // ambient want — boot's fold_eff_ty operand-first law
+            let eff = match suffix_ty_of(e) {
+              Option.Some(st) => {
+                if ty_is_int(st) {
+                  Option.Some(st)
+                } else {
+                  want
+                }
+              },
+              Option.None => want,
+            };
+            return Result.Ok(eval_ibin(op, a, b, eff));
           },
           _ => {
             return Result.Err("the initializer is not comptime");

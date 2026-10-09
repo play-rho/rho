@@ -364,7 +364,12 @@ static void dump_node(Out *o, Node *n, int d) {
         dump_node(o, n->u.expr1, d + 1);
         break;
     case ND_INT:
-        o_fmt(o, "int %llu\n", (unsigned long long)n->u.lit.ival);
+        if (n->u.lit.isuff.id) {
+            o_fmt(o, "int %llu %s\n", (unsigned long long)n->u.lit.ival,
+                  sym_str(n->u.lit.isuff));
+        } else {
+            o_fmt(o, "int %llu\n", (unsigned long long)n->u.lit.ival);
+        }
         break;
     case ND_FLOAT:
         o_fmt(o, "float %.17g\n", n->u.lit.fval);
@@ -528,7 +533,12 @@ const char *dump_tokens(const char *fname, const char *norm) {
             o_fmt(&o, "ident %s\n", sym_str(t->ident));
             break;
         case T_INT:
-            o_fmt(&o, "int %llu\n", (unsigned long long)t->ival);
+            if (t->ident.id) {
+                o_fmt(&o, "int %llu %s\n", (unsigned long long)t->ival,
+                      sym_str(t->ident));
+            } else {
+                o_fmt(&o, "int %llu\n", (unsigned long long)t->ival);
+            }
             break;
         case T_FLOAT: {
             u64 bits;

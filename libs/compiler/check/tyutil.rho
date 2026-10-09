@@ -17,6 +17,38 @@ pub fn ty_is_int(t: Ty) -> bool {
 pub fn ty_is_float(t: Ty) -> bool {
   return same(t, Ty.F32) || same(t, Ty.F64);
 }
+// CUT 11c: the width suffix's type — Option.None for a bare literal
+// ("" — the i32-default/want-adaptation law keeps governing it)
+pub fn int_suffix_ty(s: string) -> Option[Ty] {
+  if s == "i8" {
+    return Option.Some(Ty.I8);
+  }
+  if s == "i16" {
+    return Option.Some(Ty.I16);
+  }
+  if s == "i32" {
+    return Option.Some(Ty.I32);
+  }
+  if s == "i64" {
+    return Option.Some(Ty.I64);
+  }
+  if s == "u8" {
+    return Option.Some(Ty.U8);
+  }
+  if s == "u16" {
+    return Option.Some(Ty.U16);
+  }
+  if s == "u32" {
+    return Option.Some(Ty.U32);
+  }
+  if s == "u64" {
+    return Option.Some(Ty.U64);
+  }
+  if s == "usize" {
+    return Option.Some(Ty.Usize);
+  }
+  return Option.None;
+}
 pub fn int_fits(t: Ty, v: u64, negated: bool) -> bool {
   if negated {
     // the MIN envelope: the negated literal fits one power up;

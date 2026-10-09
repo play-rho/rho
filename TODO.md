@@ -2683,6 +2683,62 @@ and `intrinsics.native` (D6).
       sign-induction family its landing note retired. No trait. The
       cast is a symptom of the DECLARATION; fix it there.
 
+      CUT 11c LANDED 2026-10-10 session 29: the width suffix, both
+      compilers, syntax §2.2's nine laws whole. THE LEXER: the run
+      after the digits must be empty or one of the nine names —
+      anything else refuses BY NAME (law 8:
+      `unknown integer suffix 'i33'` — the float tail keeps the
+      malformed text; the run scan rides BOTH int paths and runs
+      BEFORE the overflow check on both sides, the adjacency order
+      the `999…z` row pins). The suffix rides t->ident (boot) /
+      t.text (self) — INT tokens have no other use for the field;
+      the AST node carries it (boot LitNode.isuff / self Node.name
+      on Int kinds) and the parse plumbs it through. THE CHECKER:
+      the suffix IS the type (law 1 — no default, NO want-adaptation;
+      `f(0usize)` at an i32 site is a width refusal; law 4's
+      unique-overload property falls out — a typed expr exact-matches
+      one candidate), fit rides the suffix as its own consumer (law
+      2, the annotated-let text verbatim), and law 3: an unsigned
+      suffix has no negative value to name — `-1usize` refuses
+      (`a negated literal cannot be 'usize'`), and the ADAPTIVE arm
+      refuses the negated BARE literal adopting an unsigned type at
+      the RANGE position — 11a's own `-1..n` window, hours old and
+      corpus-empty, closes here (the negwrap row in
+      for_range_adapt_test FLIPPED to the refusal row
+      for_range_neg_unsigned_test; make's count arm rides 0.3.0 with
+      11b per the production-plan note — `let x: usize = -1` keeps
+      §3's wrap until then). THE FOLD: a suffixed literal carries
+      its BIRTH WIDTH (boot: CVal.vt from the literal + the arith
+      eff law already in place; the missing piece was the CONST
+      INFERENCE — ck_const_ty mapped every CV_INT to i32, so
+      `const K = 1usize + 2usize` typed K i32; now the folded
+      value's birth type infers, boot via ck_const_val_ty_public
+      and self via suffix_ty_of — the left-chain walk mirroring
+      fold_eff_ty's operand-first law, threaded into eval_ibin's
+      want so `4294967295u32 + 1u32` folds 0 on both sides). THE
+      RENDERERS: dump-tokens/dump-ast print `int 3 usize`; fmt
+      round-trips the suffix at every int site (the expr printer,
+      the array-type length, the tuple index); hex/bin still
+      normalize to decimal (the pre-existing bytes-not-spellings
+      law — the fixture writes 255u64 and the lexer battery holds
+      the 0xFFu64 shapes). PINS: battery_front's 11c row (values,
+      suffix spellings, spans covering digits+suffix, the three
+      refusal texts) + the four existing refusal pins re-texted
+      (0b12 → '2', 5x → 'x', 999…z → 'z', 1e → 'e' — law 8's
+      mechanics, boot's lextest twins re-pinned); battery_selfrun's
+      11c row (the zero-cast cursor + const inference + u32 wrap
+      through self build+run "6\n42\n0\n", the range-mixed and
+      negated-suffix and fit refusals); tests/lang/
+      int_suffix_test.rho (the headline cursor idiom, K, hex/bin
+      decimal forms, the u32 fold wrap, -3i64, the suffixed range
+      lo, xs[2usize] — three roads); three diag rows (the law-8
+      text, the law-3 suffixed text, the law-3 range arm — all
+      byte-agreed). The selftest's embedded suites row grew its
+      output buffer past 16k (the suites count crossed 300; the
+      truncation read as 6 failures — harness, not law). Gate
+      green: selftest 2095/2095, suites 313/313, batteries 267/267
+      — the full 17 legs, zero drift.
+
       [OVERLOADING, decided 2026-10-10 — NO i32 overloads on any
       count-shaped signature, for a MECHANICAL reason, not taste.
       rho has function overloading (§5 exact-match-unique), so the

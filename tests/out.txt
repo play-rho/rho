@@ -100,12 +100,17 @@ ok   file:tests/diag/fmt_stray_brace_test.rho
 ok   file:tests/diag/for_not_slice_test.rho
 ok   file:tests/diag/for_range_lit_too_big_test.rho
 ok   file:tests/diag/for_range_mixed_test.rho
+ok   file:tests/diag/for_range_neg_unsigned_test.rho
 ok   file:tests/diag/for_range_not_int_test.rho
 ok   file:tests/diag/for_var_immutable_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/index_bool_test.rho
 ok   file:tests/diag/index_float_string_test.rho
 ok   file:tests/diag/index_width_tighten_test.rho
+ok   file:tests/diag/int_suffix_fit_test.rho
+ok   file:tests/diag/int_suffix_malformed_test.rho
+ok   file:tests/diag/int_suffix_neg_unsigned_test.rho
+ok   file:tests/diag/int_suffix_range_mixed_test.rho
 ok   file:tests/diag/iterator_moved_test.rho
 ok   file:tests/diag/iterator_seal_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
@@ -204,10 +209,12 @@ ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/imm_lane_test.rho
+ok   file:tests/lang/index_cast_wrap_inbounds_test.rho
 ok   file:tests/lang/index_cast_wrap_trap_test.rho
 ok   file:tests/lang/index_lanes_test.rho
 ok   file:tests/lang/index_lanes_trap_test.rho
 ok   file:tests/lang/index_usize_lit_test.rho
+ok   file:tests/lang/int_suffix_test.rho
 ok   file:tests/lang/labels_test.rho
 ok   file:tests/lang/lints_test.rho
 ok   file:tests/lang/literals_test.rho
@@ -304,4 +311,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-306/306 passed
+313/313 passed

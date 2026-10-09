@@ -1,0 +1,9 @@
+// spec: syntax §2.2 (CUT 11c law 3) — an unsigned suffix has no
+// negative value to name: the negated suffixed literal refuses BY
+// NAME (binary minus on unsigned operands keeps §4's wrap — only
+// the unary form refuses)
+// expect: a negated literal cannot be 'usize'
+fn main() -> i32 {
+  let m = -1usize;
+  return 0;
+}

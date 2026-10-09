@@ -13,6 +13,30 @@
 // envelope: under a unary minus a signed consumer accepts one more
 // power of two (i8: 128) so `let x: i8 = -128;` parses as one law.
 
+// CUT 11c: the width suffix's type ("usize" -> TY_USIZE …), NULL for
+// SYM_NONE (a bare literal — the i32-default/want-adaptation law)
+// CUT 11c law 3: the unsigned widths (a negated literal refuses)
+static bool ty_unsigned(Ty *t) {
+    return t->kind == TY_U8 || t->kind == TY_U16
+           || t->kind == TY_U32 || t->kind == TY_U64
+           || t->kind == TY_USIZE;
+}
+
+Ty *ty_of_int_suffix(Sym s) {
+    if (!s.id) return NULL;
+    const char *n = sym_str(s);
+    if (strcmp(n, "i8") == 0) return ty_new(TY_I8);
+    if (strcmp(n, "i16") == 0) return ty_new(TY_I16);
+    if (strcmp(n, "i32") == 0) return ty_new(TY_I32);
+    if (strcmp(n, "i64") == 0) return ty_new(TY_I64);
+    if (strcmp(n, "u8") == 0) return ty_new(TY_U8);
+    if (strcmp(n, "u16") == 0) return ty_new(TY_U16);
+    if (strcmp(n, "u32") == 0) return ty_new(TY_U32);
+    if (strcmp(n, "u64") == 0) return ty_new(TY_U64);
+    if (strcmp(n, "usize") == 0) return ty_new(TY_USIZE);
+    return NULL;
+}
+
 bool ck_int_fits(Ty *t, u64 v, bool negated) {
     u64 bits = 0;
     bool sign = true;
@@ -807,6 +831,21 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
 
     switch (e->kind) {
     case ND_INT: {
+    {
+        // CUT 11c: an explicit width suffix TYPES the literal — no
+        // i32 default, no want-adaptation (explicit is explicit;
+        // `1usize` at an i32 site is a width mismatch by §1/§13),
+        // and the fit rule rides the suffix as its own consumer
+        Ty *suf_t = ty_of_int_suffix(e->u.lit.isuff);
+        if (suf_t) {
+            if (!ck_int_fits(suf_t, e->u.lit.ival, false)) {
+                diag_err(e->span, "integer literal %llu does not fit '%s'",
+                         (unsigned long long)e->u.lit.ival, ty_fmt(suf_t));
+                return sem_set(e, ty_err())->ty;
+            }
+            return sem_set(e, suf_t)->ty;
+        }
+    }
         Ty *t = want && ty_is_int(want) ? want : NULL;
         if (!t) {
             t = ty_new(TY_I32);   // no consumer: i32 default
@@ -875,6 +914,31 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     }
 
     case ND_UNARY: {
+        if (e->u.unary.op == UN_NEG
+            && e->u.unary.opnd->kind == ND_INT) {
+            // CUT 11c: the negated suffixed literal — the suffix
+            // types it outright, the want never applies. Law 3: an
+            // unsigned suffix has no negative value to name
+            Ty *suf_t = ty_of_int_suffix(e->u.unary.opnd->u.lit.isuff);
+            if (suf_t) {
+                if (ty_unsigned(suf_t)) {
+                    diag_err(e->span, "a negated literal cannot be '%s'",
+                             ty_fmt(suf_t));
+                    return sem_set(e, ty_err())->ty;
+                }
+                if (!ck_int_fits(suf_t, e->u.unary.opnd->u.lit.ival, true)) {
+                    diag_err(e->span, "integer literal -%llu does not fit "
+                             "'%s'", (unsigned long long)
+                             e->u.unary.opnd->u.lit.ival, ty_fmt(suf_t));
+                    return sem_set(e, ty_err())->ty;
+                }
+                // the inner literal types too — the emitter seats it
+                // by its own sem (an untyped inner once rode the i32
+                // lane into an i64 neg-by-mul; the module refused)
+                sem_set(e->u.unary.opnd, suf_t)->literal_consumer = true;
+                return sem_set(e, suf_t)->ty;
+            }
+        }
         if (e->u.unary.op == UN_NEG
             && e->u.unary.opnd->kind == ND_INT && want && ty_is_int(want)) {
             // the MIN envelope: the negated literal fits one power up

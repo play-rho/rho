@@ -1190,6 +1190,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Int, t.span);
     n.ival = t.ival;
+    n.name = t.text;   // CUT 11c: the width suffix, "" when bare
     p_stamp_end(p, mut n);
     return Result.Ok(n);
   }

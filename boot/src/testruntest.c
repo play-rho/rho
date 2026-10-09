@@ -550,7 +550,7 @@ static void entry_wasm_validates(void) {
 // DISCOVERED from the report's own total (production-plan §9 leg
 // 2 edit: a hardcoded total forced a gate edit per added file).
 static void suites_green_fmt_clean_map_full(void) {
-    static char out[16384];
+    static char out[262144];  // the suites + their stderr grew past 64k
     int code = run_test("tests", NULL, out, sizeof out);
     t_eq_i64((i64)code, 0);
     // the report's own last NON-EMPTY line is "N/M passed":

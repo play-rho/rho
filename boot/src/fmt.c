@@ -403,6 +403,7 @@ static void f_expr(F *f, Node *n, int parent_prec) {
     switch (n->kind) {
     case ND_INT:
         f_fmt(f, "%llu", (unsigned long long)n->u.lit.ival);
+        if (n->u.lit.isuff.id) f_str(f, sym_str(n->u.lit.isuff));
         return;
     case ND_FLOAT: {
         char tmp[64];

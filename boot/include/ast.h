@@ -239,6 +239,8 @@ typedef struct {
     const char *sval;    // decoded bytes (arena)
     usize slen;
     bool triple;         // verbatim triple-quoted source (fmt replay only)
+    Sym isuff;           // CUT 11c: the literal's width suffix
+                         // ("0usize"), SYM_NONE when bare
 } LitNode;
 
 typedef struct {

@@ -2186,3 +2186,72 @@ test "CUT 11a: a bare literal range bound adapts to the other bound's type" {
     },
   }
 }
+test "CUT 11c: the width suffix — the zero-cast cursor through the closed pipeline" {
+  // the headline idiom compiles AND runs through the self compiler:
+  // `let mut i = 0usize` types the cursor, xs[i] needs no cast, the
+  // unannotated const infers usize, and the fold wraps at the
+  // suffix's width (4294967295u32 + 1u32 = 0)
+  let src = "const K = 2usize * 21usize;\nfn sum4(xs: []i32) -> i32 {\n  let mut i = 0usize;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum4(v));\n  printf(\"{}\\n\", K);\n  let w = 4294967295u32 + 1u32;\n  printf(\"{}\\n\", w);\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11c_run.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  let r = self_run("/tmp/cut11c_run.rho");
+  if !r.ok {
+    panic("the suffixed cursor did not run: " + r.trap);
+  }
+  assert(r.out1 == "6\n42\n0\n");
+  assert(r.results.get(0).get() == 0);
+  // the suffix is explicit: no adaptation at the range position
+  // (the suffixed bound against a bare bound of another width
+  // refuses by the one-type law)
+  let bad = "fn main() -> i32 {\n  for i in 0usize..5 {\n    printf(\"\");\n  }\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11c_bad.rho", bad) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/cut11c_bad.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "a range's bounds must have the same type"));
+    },
+    Result.Ok(_b) => {
+      panic("the suffixed/bare range compiled (explicit is explicit)");
+    },
+  }
+  // CUT 11c law 3: an unsigned suffix has no negative value
+  let neg = "fn main() -> i32 {\n  let m = -1usize;\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11c_neg.rho", neg) {
+    Result.Err(e) => {
+      panic("write4: " + e);
+    },
+    Result.Ok(_w4) => {},
+  }
+  match driver.build_full("/tmp/cut11c_neg.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "a negated literal cannot be 'usize'"));
+    },
+    Result.Ok(_b3) => {
+      panic("the negated unsigned suffix compiled (law 3)");
+    },
+  }
+  // the fit law rides the suffix
+  let big = "fn main() -> i32 {\n  let b = 300u8;\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11c_big.rho", big) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  match driver.build_full("/tmp/cut11c_big.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "integer literal 300 does not fit 'u8'"));
+    },
+    Result.Ok(_b2) => {
+      panic("the oversized suffix compiled (the fit law was skipped)");
+    },
+  }
+}

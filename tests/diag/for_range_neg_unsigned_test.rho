@@ -1,0 +1,12 @@
+// spec: syntax §2.2 (CUT 11c law 3) + §20 — the adaptive arm: a
+// negated bare literal cannot adopt an unsigned type at the range
+// position (11a would adapt it; the wrap would put a huge count
+// where the author wrote "minus one")
+// expect: a negated literal cannot be 'usize'
+fn main() -> i32 {
+  let n: usize = 3;
+  for i in -1..n {
+    printf("");
+  }
+  return 0;
+}

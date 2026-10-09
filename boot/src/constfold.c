@@ -154,6 +154,10 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
     case ND_INT:
         out->kind = CV_INT;
         out->i = e->u.lit.ival;
+        // CUT 11c: a suffixed literal carries its birth type — the
+        // fold's width law (fold_eff_ty) must see `1usize + 2usize`
+        // as usize, not the bare-literal i32 default
+        out->vt = ty_of_int_suffix(e->u.lit.isuff);
         return true;
     case ND_FLOAT:
         out->kind = CV_FLOAT;
@@ -589,4 +593,13 @@ bool ck_const_value(Node *decl, CkCv *out) {
 void *ck_const_val_public(Node *d) {
     CVal *v = map_get(cvals, cv_key(d));
     return v ? (void *)v : NULL;
+}
+
+// CUT 11c: the folded value's birth type for inference — an
+// unannotated const whose init carries a width (a suffixed literal
+// or arithmetic over them) infers that width, not the i32 default
+const Ty *ck_const_val_ty_public(Node *d) {
+    CVal *v = map_get(cvals, cv_key(d));
+    return v && v->kind == CV_INT && ty_is_int((Ty *)v->vt) ? v->vt
+                                                           : NULL;
 }

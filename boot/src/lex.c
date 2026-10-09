@@ -212,13 +212,41 @@ static bool consume_digits(Lx *lx, int base, u64 *val, bool *overflow,
     return any;
 }
 
-static void finish_number(Lx *lx, usize start) {
-    // a number immediately followed by an identifier character is malformed
+// CUT 11c: an optional width suffix on an integer literal (`0usize`,
+// `0x1Fi64`, `0b101u8`) — the run after the digits must be empty or
+// exactly one of the nine width names; anything else keeps the same
+// malformed-number refusal as before. The suffix rides *suff (an INT
+// token carries it in t->ident, which it has no other use for;
+// SYM_NONE = unsuffixed). The float tail calls with suff == NULL —
+// floats take no suffix (`1.5f64` stays malformed).
+static const char *const INT_SUFFIXES[] = {
+    "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize",
+};
+
+static void finish_number(Lx *lx, usize start, Sym *suff) {
+    if (suff) *suff = SYM_NONE;
+    // a number immediately followed by an identifier character is
+    // malformed unless the whole run is a width suffix
     char nx = peek(lx, 0);
-    if (is_ident_char(nx)) {
-        while (is_ident_char(peek(lx, 0))) adv(lx);
-        LEX_ERR(lx, start, "malformed number literal");
+    if (!is_ident_char(nx)) return;
+    usize rstart = lx->pos;
+    while (is_ident_char(peek(lx, 0))) adv(lx);
+    usize rlen = lx->pos - rstart;
+    if (suff) {
+        for (usize i = 0;
+             i < sizeof INT_SUFFIXES / sizeof *INT_SUFFIXES; i++) {
+            if (rlen == strlen(INT_SUFFIXES[i])
+                && strncmp(lx->src + rstart, INT_SUFFIXES[i], rlen) == 0) {
+                *suff = intern(INT_SUFFIXES[i]);
+                return;
+            }
+        }
+        // CUT 11c law 8: the run names a suffix that does not exist
+        LEX_ERR(lx, start, "unknown integer suffix '%.*s'",
+                (int)rlen, lx->src + rstart);
+        return;
     }
+    LEX_ERR(lx, start, "malformed number literal");
 }
 
 static void lex_number(Lx *lx) {
@@ -234,7 +262,8 @@ static void lex_number(Lx *lx) {
                                          : "malformed binary literal");
             return;
         }
-        finish_number(lx, start);
+        Sym suff = SYM_NONE;
+        finish_number(lx, start, &suff);
         if (overflow) {
             LEX_ERR(lx, start, "integer literal out of range");
             return;
@@ -244,6 +273,7 @@ static void lex_number(Lx *lx) {
         t.kind = T_INT;
         t.span = span_of(lx, start);
         t.ival = v;
+        t.ident = suff;   // CUT 11c: the width suffix, SYM_NONE if bare
         APUSH(lx->toks, t);
         return;
     }
@@ -265,7 +295,8 @@ static void lex_number(Lx *lx) {
     }
 
     if (!is_float) {
-        finish_number(lx, start);
+        Sym suff = SYM_NONE;
+        finish_number(lx, start, &suff);
         if (overflow) {
             LEX_ERR(lx, start, "integer literal out of range");
             return;
@@ -275,6 +306,7 @@ static void lex_number(Lx *lx) {
         t.kind = T_INT;
         t.span = span_of(lx, start);
         t.ival = v;
+        t.ident = suff;   // CUT 11c: the width suffix, SYM_NONE if bare
         APUSH(lx->toks, t);
         return;
     }
@@ -291,7 +323,7 @@ static void lex_number(Lx *lx) {
             return;
         }
     }
-    finish_number(lx, start);
+    finish_number(lx, start, NULL);
 
     // value: strip underscores, strtod. A literal longer than the
     // buffer is a named refusal, never a silently truncated value.

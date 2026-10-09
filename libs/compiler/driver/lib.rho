@@ -200,7 +200,12 @@ pub fn dump_tokens(fname: string, src: string) -> string {
         if t.kind == TokKind.Ident {
           out = out + "ident " + t.text + "\n";
         } else if t.kind == TokKind.Int {
-          out = out + "int " + format("{}", t.ival) + "\n";
+          // CUT 11c: the width suffix rides the token's text
+          if t.text != "" {
+            out = out + "int " + format("{}", t.ival) + " " + t.text + "\n";
+          } else {
+            out = out + "int " + format("{}", t.ival) + "\n";
+          }
         } else if t.kind == TokKind.Float {
           out = out + "float 0x" + format("{:016x}", wasm.f64_bits(t.fval)) + "\n";
         } else if t.kind == TokKind.Str {
@@ -567,6 +572,10 @@ fn dump_node(n: Node, d: i32) -> string {
     return out;
   }
   if k == NodeKind.Int {
+    // CUT 11c: the width suffix rides the node's name
+    if n.name != "" {
+      return out + "int " + format("{}", n.ival) + " " + n.name + "\n";
+    }
     return out + "int " + format("{}", n.ival) + "\n";
   }
   if k == NodeKind.Float {
