@@ -1,0 +1,17 @@
+// native8.rho — the UNFUSED brif through real source: the while
+// condition is a bool LOCAL (not a compare), so the arm64 isel
+// rides its CBNZ path (the 9b-cut-2 review catch: the slice-4
+// encoding read CBZ x0 with the register smeared into imm19 —
+// every prior fixture's brif was cmp-fused onto B.cond). The
+// fused path rides too: the inner `n == 5` compare. rc = 5.
+fn main() -> i32 {
+  let mut flag: bool = true;
+  let mut n: i32 = 0;
+  while flag {
+    n = n + 1;
+    if n == 5 {
+      flag = false;
+    }
+  }
+  return n;
+}

@@ -32,7 +32,7 @@ pass=0; failn=0
 # 8i + the disp32 slice: the spill corpus rides BOTH arches —
 # native7b (nine lives) and native7 (sixteen lives, its slots
 # past 15 on amd64 through the mod=10 disp32 tail)
-for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir/native5.rho tests/ir/native6.rho tests/ir/native7.rho tests/ir/native7b.rho; do
+for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir/native5.rho tests/ir/native6.rho tests/ir/native7.rho tests/ir/native7b.rho tests/ir/native8.rho; do
   base=$(basename "$f" .rho)
   # the wasm lane: boot builds, wasmtime runs (the exit law)
   cap 60 ./build/rho build "$f" -o "$TMP/$base.wasm" >/dev/null 2>&1 \
