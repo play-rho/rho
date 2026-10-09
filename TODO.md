@@ -2029,10 +2029,52 @@ and `intrinsics.native` (D6).
       the whole suite — the in-surface parity images are a separate,
       smaller thing), the ring CI step (N1.x's "self build → native
       hello → ring child rebuilds corpus"), cross-module Call
-      (slice 9c's prerequisite), `intrinsics.native` (D6 — still
-      consumerless), and Mach-O + ad-hoc codesign (N1.x's head, the
-      LC_CODE_SIGNATURE SHA-256 over linkedit, the hardest slice by
-      its own design note).]
+      (slice 9c's prerequisite — OBSERVED WORKING 2026-10-09: the
+      seam lowers every module's plain fns into the one image and
+      reachability filters from main, so a `use`d module's pub fn
+      calls exec (rc=42 under linux/arm64); the row is about the
+      hand-built isel's `known` surface, not the seam), `intrin-
+      sics.native` (D6 — still consumerless), and Mach-O + ad-hoc
+      codesign (N1.x's head, the LC_CODE_SIGNATURE SHA-256 over
+      linkedit, the hardest slice by its own design note).
+      MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
+      on darwin 25.2 arm64 — recorded here for the slice, ZERO
+      rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's
+      own -static LC_UNIXTHREAD output is SIGKILLed even after a
+      codesign(1) ad-hoc signature; the dyld route is mandatory.
+      (b) dyld's hard laws (each isolated by bisecting a reduced
+      clang image): LC_LOAD_DYLINKER required (name.offset = 12
+      — the string starts AFTER the 3-u32 command head), at
+      least one LC_LOAD_DYLIB (libSystem), LC_SYMTAB with a real
+      string table, LC_UUID, __LINKEDIT, __TEXT with nsects
+      consistent with its section structs, flags 0x200085
+      (PIE|NOUNDEFS|DYLDLINK|TWOLEVEL); droppable: BUILD_VERSION,
+      SOURCE_VERSION, FUNCTION_STARTS, DATA_IN_CODE, DYSYMTAB,
+      DYLD_CHAINED_FIXUPS, DYLD_EXPORTS_TRIE. (c) THE AD-HOC CODE
+      SIGNATURE, fully reverse-engineered and VERIFIED (codesign
+      -v green over a self-written blob): the CS blobs are
+      BIG-ENDIAN; SuperBlob count=3 (CodeDirectory, requirements
+      [the 12-byte empty set fade0c01..], info [the 8-byte empty
+      fade0b01..]) with the CD AFTER the 12+8*count index; CD
+      v0x20400, flags=2 (CS_ADHOC), identOffset=88, nSpecial=2
+      (slot -1 = sha256(empty-requirements), slot -2 = 32 zero
+      bytes); the hashSize/hashType/platform/pageSize byte-quad
+      packs hashSize in the HIGH byte (32<<24|2<<16|0<<8|14 —
+      getting this backwards reads as "digest algorithm not
+      supported"); execSegBase=0, execSegLimit=__TEXT vmsize,
+      execSegFlags=1 (CS_EXECSEG_MAIN) — the kernel rejects zeros
+      here; pages are 16K (pageSize log2=14), each SHA256'd, the
+      LAST page hashed RAW at codeLimit with NO zero padding;
+      codeLimit=dataoff (the blob, 16-aligned in linkedit).
+      (d) THE REMAINING BLOCKER: even codesign-signed, the
+      hand-built container WEDGES THE KERNEL — the exec leaves an
+      unkillable UNE-state zombie (stuck in the kernel's exit
+      path), so the last container delta vs the known-good
+      reduced-clang image (symtab entry count, section set) needs
+      isolation under a VM/kernel trace — NOT on a dev host; each
+      wedged process leaks kernel state. The raw darwin syscalls
+      themselves are fine (exit=0x2000001/write=0x2000004 via x16
+      + svc #0x80 execs 42 from a C test).]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
