@@ -933,12 +933,63 @@ fn fn_has_div(f: IrFunc) -> bool {
   }
   return false;
 }
+// the shared trap tail (cut 5's extraction of cut 4's Term.Trap
+// sequence): "panic: <msg>\n" rides the image inline behind a
+// jmp-over; the address rides RIP-relative lea — the one
+// addressing mode that needs no image-offset knowledge — then
+// write(2) + exit(101). Never returns. Byte-identical to the
+// inline form it was cut from
+fn emit_amd64_trap_seq(mut a: Asm, full: string, ml: string) {
+  let ov = ml + "over";
+  a.emit8(0xE9);
+  a.rel32(ov, 0);
+  a.label(ml);
+  {
+    let mut z = 0;
+    while z < len(full) as i32 {
+      a.emit8(full[z as usize]);
+      z = z + 1;
+    }
+  };
+  a.label(ov);
+  // lea rsi, [rip+disp32] (48 8D 35 — mod=00 rm=101, the
+  // same rel32 fixups the branches ride)
+  a.emit8(0x48);
+  a.emit8(0x8D);
+  a.emit8(0x35);
+  a.rel32(ml, 0);
+  mn_mov_r64_imm32(mut a, 7, 2);
+  mn_mov_r64_imm32(mut a, 2, len(full) as i32);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  mn_mov_r64_imm32(mut a, 7, 101);
+  mn_mov_r32_imm(mut a, 0, 60);
+  mn_syscall(mut a);
+}
+
 // mov rax, dr; cqo| xor edx; idiv|div y; mov dr, rax|rdx — the
 // amd64 divide sequence (rax/rdx never allocated here). The
 // dividend rides dr (the load-at-use seat: `mov dr, xr` already
 // ran before y's fetch — xr itself may be stale in r10 when the
-// operands share the reload/literal scratch)
-fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32) {
+// operands share the reload/literal scratch). dzp keys the
+// runtime-zero check's labels (the wasm lane's inline check,
+// cut 5: cmp the divisor, branch around the trap sequence, then
+// divide — a zero divisor panics "division by zero", never
+// SIGFPEs)
+fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32, dzp: string) {
+  // cmp yr, 0; jnz .div (the divisor's runtime-zero check —
+  // the trap sequence sits between, zero falls into it)
+  let cr1 = 0x48 | (yr >> 3);
+  let cr2 = 0xF8 | (yr & 7);
+  a.emit8(cr1 as u8);
+  a.emit8(0x83);
+  a.emit8(cr2 as u8);
+  a.emit8(0x00);
+  a.emit8(0x0F);
+  a.emit8(0x85);
+  a.rel32(dzp + "div", 0);
+  emit_amd64_trap_seq(mut a, "panic: division by zero\n", dzp + "m");
+  a.label(dzp + "div");
   emit_rr(mut a, 0x89, dr, 0);
   if signed {
     // cqo: sign-extend rax into rdx:rax
@@ -965,6 +1016,60 @@ fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32) {
     emit_rr(mut a, 0x89, 0, dr);
   }
 }
+// the shared arm64 trap tail (cut 5's extraction of cut 4's
+// Term.Trap sequence): "panic: <msg>\n" rides inline behind a
+// B-over (padded to the 4-alignment B demands — the padding
+// never prints); the address rides ADR — PC-relative,
+// byte-granular, the width-21 patch (no image-offset
+// knowledge, the rip-lea law's twin). Never returns
+fn emit_arm64_trap_seq(mut a: Asm, full: string, ml: string) {
+  let ov = ml + "over";
+  a.note_branch(ov, (0x14000000 as u32), 26);
+  a.label(ml);
+  {
+    let mut z = 0;
+    while z < len(full) as i32 {
+      a.emit8(full[z as usize]);
+      z = z + 1;
+    }
+    // pad to the 4-alignment B demands (the padding never
+    // prints — the write's len covers the real bytes only)
+    let mut pad = 4 - len(full) as i32 % 4;
+    if pad == 4 {
+      pad = 0;
+    }
+    let mut q = 0;
+    while q < pad {
+      a.emit8(0);
+      q = q + 1;
+    }
+  };
+  a.label(ov);
+  // ADR X1, .msg (0x10000000 base; imm21 rides the note)
+  a.note_branch(ml, (0x10000000 as u32) | ((1 as u32) & 31), 21);
+  // movz w0,#2 (fd 2 — the 32-bit movz zeroes the top);
+  // movz w2,#len (the Rd rides bits 4:0)
+  let wfd = (0x52800000 as i64) | ((2 as i64) << 5);
+  a.emit32le(wfd as u32);
+  let wln = (0x52800000 as i64) | ((len(full) as i64) << 5) | 2;
+  a.emit32le(wln as u32);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+  mn_movz(mut a, 0, 101);
+  mn_movz(mut a, 8, 93);
+  mn_svc(mut a, 0);
+}
+
+// the divisor's runtime-zero check (cut 5): CBNZ Xm, .div — the
+// trap sequence sits between, zero falls into it; nonzero
+// branches past to the division (the wasm lane's inline check,
+// the amd64 cmp/jnz law's twin)
+fn emit_arm64_divcheck(mut a: Asm, m: i32, dzp: string) {
+  mn_cbnz(mut a, m, dzp + "div");
+  emit_arm64_trap_seq(mut a, "panic: division by zero\n", dzp + "m");
+  a.label(dzp + "div");
+}
+
 // arm64: SDIV/UDIV Xd, Xn, Xm (three-register, no fixed file)
 fn arm64_sdiv(mut a: Asm, signed: bool, d: i32, n: i32, m: i32) {
   let base = 0x9AC00800 as i64;
@@ -1963,7 +2068,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                               Result.Err(e) => { return Result.Err(e); },
                               Result.Ok(yr) => {
                                 if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
-                                  emit_amd64_divrem(mut a, k == BinKind.DivS || k == BinKind.RemS, k == BinKind.RemS || k == BinKind.RemU, yr, dr);
+                                  emit_amd64_divrem(mut a, k == BinKind.DivS || k == BinKind.RemS, k == BinKind.RemS || k == BinKind.RemU, yr, dr, lp + "dz" + format("{}", bi as i64) + "_" + format("{}", ii as i64));
                                 } else {
                                 if k == BinKind.Shl || k == BinKind.ShrS || k == BinKind.ShrU {
                                   emit_rr(mut a, 0x89, yr, 1);
@@ -2601,37 +2706,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       },
       Term.Trap(msg) => {
         // spec §7's panic law, the wasm lane's exact bytes:
-        // "panic: " + msg + "\n" to fd 2, then exit(101). The
-        // message rides the image inline behind a jmp-over; the
-        // address rides RIP-relative lea — the one addressing
-        // mode that needs no image-offset knowledge
-        let full = "panic: " + msg + "\n";
-        let ml = lp + "trap" + format("{}", bi as i64);
-        let ov = ml + "over";
-        a.emit8(0xE9);
-        a.rel32(ov, 0);
-        a.label(ml);
-        {
-          let mut z = 0;
-          while z < len(full) as i32 {
-            a.emit8(full[z as usize]);
-            z = z + 1;
-          }
-        };
-        a.label(ov);
-        // lea rsi, [rip+disp32] (48 8D 35 — mod=00 rm=101, the
-        // same rel32 fixups the branches ride)
-        a.emit8(0x48);
-        a.emit8(0x8D);
-        a.emit8(0x35);
-        a.rel32(ml, 0);
-        mn_mov_r64_imm32(mut a, 7, 2);
-        mn_mov_r64_imm32(mut a, 2, len(full) as i32);
-        mn_mov_r32_imm(mut a, 0, 1);
-        mn_syscall(mut a);
-        mn_mov_r64_imm32(mut a, 7, 101);
-        mn_mov_r32_imm(mut a, 0, 60);
-        mn_syscall(mut a);
+        // "panic: " + msg + "\n" to fd 2, then exit(101) — the
+        // shared trap tail (cut 5 factored it out; the divrem
+        // check is the second caller)
+        emit_amd64_trap_seq(mut a, "panic: " + msg + "\n",
+                            lp + "trap" + format("{}", bi as i64));
       },
       Term.BrIf(c, bt, at, be, ae) => {
         // the trailing compare already set the flags when its
@@ -3211,8 +3290,8 @@ fn arm64_cond(k: CmpKind) -> i32 {
     CmpKind.GeS => { return 10; },
     CmpKind.LeS => { return 13; },
     CmpKind.GtS => { return 12; },
-    CmpKind.LtU => { return 2; },
-    CmpKind.GeU => { return 3; },
+    CmpKind.LtU => { return 3; },
+    CmpKind.GeU => { return 2; },
     CmpKind.LeU => { return 9; },
     CmpKind.GtU => { return 8; },
     _ => { return 0; },
@@ -4179,6 +4258,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       arm64_spill_load_r(mut a, 17, yslot2 * 8);
                       if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
                         let sg2 = k == BinKind.DivS || k == BinKind.RemS;
+                        emit_arm64_divcheck(mut a, 17, lp + "dz" + format("{}", bi as i64) + "_" + format("{}", ii as i64));
                         arm64_sdiv(mut a, sg2, dr, 10, 17);
                         if k == BinKind.RemS || k == BinKind.RemU {
                           arm64_srem_tail(mut a, dr, dr, 10, 17);
@@ -4222,6 +4302,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                                   if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
                                     let sg = k == BinKind.DivS || k == BinKind.RemS;
                                     let rm2 = k == BinKind.RemS || k == BinKind.RemU;
+                                    emit_arm64_divcheck(mut a, yr, lp + "dz" + format("{}", bi as i64) + "_" + format("{}", ii as i64));
                                     if rm2 {
                                       arm64_srem(mut a, sg, dr, sxr, yr);
                                     } else {
@@ -4670,48 +4751,10 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       },
       Term.Trap(msg) => {
         // the amd64 twin: "panic: " + msg + "\n" to fd 2, then
-        // exit(101). The message rides inline behind a B-over;
-        // the address rides ADR — PC-relative, byte-granular,
-        // the width-21 patch (no image-offset knowledge, the
-        // rip-lea law's twin)
-        let full = "panic: " + msg + "\n";
-        let ml = lp + "trap" + format("{}", bi as i64);
-        let ov = ml + "over";
-        a.note_branch(ov, (0x14000000 as u32), 26);
-        a.label(ml);
-        {
-          let mut z = 0;
-          while z < len(full) as i32 {
-            a.emit8(full[z as usize]);
-            z = z + 1;
-          }
-          // pad to the 4-alignment B demands (the padding never
-          // prints — the write's len covers the real bytes only)
-          let mut pad = 4 - len(full) as i32 % 4;
-          if pad == 4 {
-            pad = 0;
-          }
-          let mut q = 0;
-          while q < pad {
-            a.emit8(0);
-            q = q + 1;
-          }
-        };
-        a.label(ov);
-        // ADR X1, .msg (0x10000000 base; imm21 rides the note)
-        a.note_branch(ml, (0x10000000 as u32) | ((1 as u32) & 31), 21);
-        // movz w0,#2 (fd 2 — the 32-bit movz zeroes the top);
-        // movz w2,#len (the Rd rides bits 4:0 — the first-exec
-        // catch: the draft's len movz also wrote w0)
-        let wfd = (0x52800000 as i64) | ((2 as i64) << 5);
-        a.emit32le(wfd as u32);
-        let wln = (0x52800000 as i64) | ((len(full) as i64) << 5) | 2;
-        a.emit32le(wln as u32);
-        mn_movz(mut a, 8, 64);
-        mn_svc(mut a, 0);
-        mn_movz(mut a, 0, 101);
-        mn_movz(mut a, 8, 93);
-        mn_svc(mut a, 0);
+        // exit(101) — the shared trap tail (cut 5 factored it
+        // out; the divcheck is the second caller)
+        emit_arm64_trap_seq(mut a, "panic: " + msg + "\n",
+                            lp + "trap" + format("{}", bi as i64));
       },
       Term.BrIf(c, bt, at, be, ae) => {
         let mut fused_here = false;

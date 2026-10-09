@@ -232,9 +232,11 @@ if [ -x ./build/rho-self ]; then
   say "leg 3 ok: unknown targets refuse by name"
   # the panic law through the CLI seam: native9's constant-zero
   # divisor lowers to Term.Trap — the wasm lane's exact stderr
-  # line + exit 101 on both arches
-  for arch in amd64 arm64; do
-    cp tests/ir/native9.rho "$TMP/cli9_$arch.rho"
+  # line + exit 101 on both arches; native10 (9b cut 5) rides the
+  # same law through a RUNTIME zero — the isel's own inline check
+  for probe in native9 native10; do
+   for arch in amd64 arm64; do
+    cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
         >"$TMP/cli9_$arch.log" 2>&1 \
         || fail "rho-self native9 build $arch: $(tail -1 "$TMP/cli9_$arch.log")"
@@ -248,7 +250,8 @@ if [ -x ./build/rho-self ]; then
     [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
     printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
       || fail "cli9 $arch: the panic line is missing ($out)"
-    say "leg 3 ok: native9 $arch panics identically (rc=101 + the line)"
+    say "leg 3 ok: $probe $arch panics identically (rc=101 + the line)"
+   done
   done
 else
   say "native_smoke: SKIP leg 3 (build/rho-self not built; make build/rho-self)"

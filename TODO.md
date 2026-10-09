@@ -2254,6 +2254,64 @@ and `intrinsics.native` (D6).
       65/65 (the cut-4 row: both fns' exact bytes — the jmp +24,
       the rip-disp -0x1f, the ADR 0x10FFFF41, the two movz with
       their Rd fields, both exit sequences).]
+      [slice 9b cut 5 REGISTERED 2026-10-10 session 28: the
+      RUNTIME-ZERO divisor — cut 4's own open tail ("runtime-zero
+      divisors still SIGFPE on both roads"). The wasm lane checks
+      inline before every div/rem (emit.c: "division by zero",
+      rc 101); the native lane SIGFPEs. THE CUT: the native
+      DivS/DivU/RemS/RemU sites gain the wasm lane's twin —
+      cmp/cbz the divisor, branch around cut 4's INLINE TRAP
+      SEQUENCE (factored into a shared helper; Term.Trap's
+      emission is the extraction's first caller and must stay
+      byte-identical), then the division. One check per SITE
+      (labels bi+ii-keyed — a block may carry several divs);
+      division-free images byte-identical (both canaries
+      unmoved). The signal-handler route is SUPERSEDED by this
+      — the inline check is the wasm lane's own shape, no
+      kernel-dependent semantics. Acceptance: a real-source
+      runtime-zero fixture (tests/ir/native10.rho — the divisor
+      rides a loop-carried value, invisible to the const
+      envelope) execs rc 101 + the byte-identical stderr line
+      on BOTH arches under the smoke; native_diff grows the row;
+      battery_native pins the check+trap bytes on both ISAs.]
+      [slice 9b cut 5 LANDED 2026-10-10 session 28: the runtime-
+      zero divisor panics definedly on BOTH roads — cut 4's own
+      open tail closed. Cut 4's inline trap sequence factored
+      into shared helpers (emit_amd64_trap_seq /
+      emit_arm64_trap_seq; Term.Trap's emission is the first
+      caller and stayed byte-identical — the trap-row pins held
+      untouched), and every DivS/DivU/RemS/RemU site in both
+      isels gains the wasm lane's inline-check twin: cmp the
+      divisor / jnz-or-CBNZ around the trap, then divide
+      (labels bi+ii-keyed — several divs per block sit clean);
+      amd64's one emit_amd64_divrem covers every seating, the
+      arm64 twin rides three sites through the shared
+      emit_arm64_divcheck. Division-free images byte-identical
+      (both canaries unmoved). Fixtures: tests/ir/native10.rho
+      (the loop-carried divisor — invisible to the const
+      envelope) execs rc=101 + the byte-identical stderr line on
+      BOTH arches; native_diff's row tripled (24 pass); smoke
+      leg 3 covers both panic probes; battery_native 66/66 (the
+      8e div rows re-pinned — the check rides inside every
+      pinned shape; the new cut-5 row pins the dz image: the
+      check, the message, the write/exit tail, the division
+      after). THE CUT'S DEFECT HARVEST (defect 108, found at
+      the FIRST exec of the fixture): arm64_cond's LtU and GeU
+      rows were SWAPPED — LtU carried 2 (HS = unsigned ≥) and
+      GeU carried 3 (LO = unsigned <), so EVERY unsigned
+      brif-able compare branched inverted on arm64: a usize
+      loop (`while i < 3`) never entered its body (v6 probe:
+      a body-written flag never landed; the wasm road and the
+      i32-counter arm64 road both right — every prior fixture's
+      condition was signed or a bool local, the exact blind
+      spot), and the lower's own bounds checks (Cmp GeU) would
+      have trapped IN-bounds reads. One-line swap to the true
+      codes (LtU=3/LO, GeU=2/HS; LeU=9/LS and GtU=8/HI were
+      already right). The amd64 cmp_cc table was correct
+      throughout. THE LESSON (the third encoding-law catch of
+      the native wave): a condition-code TABLE is law — the
+      re-pinned rows now carry CBNZ over the divisor seat; a
+      dedicated unsigned-brif battery row rides the next cut.]
       [slice 8j landed 2026-10-09 session 26: the disp32 frame
       — amd64's 15-slot disp8 ceiling LIFTED. Every slot-addressing
       helper (spill load/store, f64 load/store, ucomisd/subsd
@@ -3869,6 +3927,31 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-10 (session 28, later — N1.0 9b cut 5: the runtime-zero divisor panics definedly; DEFECT 108 closed same-session)
+
+- Cut 5: every native division site (DivS/DivU/RemS/RemU, both
+  isels) gains the wasm lane's inline-check twin — cmp/cbnz the
+  divisor around cut 4's inline trap sequence (factored into
+  shared helpers, Term.Trap byte-identical as the first caller),
+  then divide. tests/ir/native10.rho (loop-carried zero —
+  invisible to the const envelope) execs rc 101 + the wasm
+  lane's exact stderr line on BOTH arches; native_diff 24 pass;
+  smoke leg 3 doubled; battery_native 66/66 with the 8e rows
+  re-pinned.
+- DEFECT 108 (found at the fixture's first exec, closed in the
+  same commit): arm64_cond's LtU/GeU rows were swapped — every
+  unsigned brif-able compare branched inverted on arm64. A
+  usize loop never entered its body (the wasm road and every
+  signed-condition fixture were right — the exact blind spot);
+  the lower's GeU bounds checks would have trapped in-bounds
+  reads. One-line swap (LtU=3/LO, GeU=2/HS); amd64's table was
+  correct throughout. Third condition-code-law catch of the
+  native wave: a cc TABLE is law; a dedicated unsigned-brif
+  battery row rides the next cut.
+- Session tally: slice 10 (the index tightening — the 0.2.x
+  line's single breaking window) landed earlier this session
+  with its own four-defect harvest; see its entry above.
 
 ### 2026-10-10 (session 28 — N1.0 slice 10: the index tightening — the 0.2.x line's single breaking window, taken)
 

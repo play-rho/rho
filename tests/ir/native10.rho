@@ -1,0 +1,15 @@
+// native10.rho — the RUNTIME-zero divisor (9b cut 5): the
+// divisor rides a loop-carried binding, invisible to the const
+// envelope — the passes cannot turn it into Term.Trap, so the
+// NATIVE isel's own inline check fires: "panic: division by
+// zero\n" on fd 2 + exit 101, the wasm lane's exact bytes (spec
+// §7 on both roads; before the cut the native road SIGFPEd).
+fn main() -> i32 {
+  let mut d: i32 = 1;
+  let mut i: usize = 0;
+  while i < 3 {
+    d = d * 0;
+    i = i + 1;
+  }
+  return 100 / d;
+}

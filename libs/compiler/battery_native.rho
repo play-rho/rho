@@ -40,7 +40,6 @@ use ir.Val;
 use ir.BinKind;
 use ir.CmpKind;
 use ir.IrTy;
-
 test "elf: the ehdr is byte-pinned (ident, class, machine, layout)" {
   let e = match elf_static(EM_X86_64, demo_exit_amd64()) {
     Result.Ok(b) => {
@@ -135,7 +134,6 @@ test "elf: unknown machines refuse by name" {
     },
   }
 }
-
 fn iv64(n: i32) -> Vec[u32] {
   let mut v = Vec[u32] { buf: [], n: 0 };
   let mut i = 0;
@@ -145,7 +143,6 @@ fn iv64(n: i32) -> Vec[u32] {
   }
   return v;
 }
-
 // ---- tests ---------------------------------------------------------------------
 test "native: the arm64 target table is the canonical law" {
   let t = target_arm64_darwin();
@@ -264,16 +261,18 @@ test "isel_amd64: the two-param add pins its exact bytes" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "add", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("isel: " + e); },
+    Result.Err(e) => {
+      panic("isel: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 21);
       // prologue; params rax/rdx; mov rsi,rax; add rsi,rdx; mov
       // rax,rsi; leave; ret
-      assert(b[0] == 0x55);
-      assert(b[4] == 0x48 && b[5] == 0x89 && b[6] == 0xF8);
-      assert(b[13] == 0x48 && b[14] == 0x01 && b[15] == 0xD6);
-      assert(b[16] == 0x48 && b[17] == 0x89 && b[18] == 0xF0);
-      assert(b[19] == 0xC9 && b[20] == 0xC3);
+      assert(b[0] == 85);
+      assert(b[4] == 72 && b[5] == 137 && b[6] == 248);
+      assert(b[13] == 72 && b[14] == 1 && b[15] == 214);
+      assert(b[16] == 72 && b[17] == 137 && b[18] == 240);
+      assert(b[19] == 201 && b[20] == 195);
     },
   }
 }
@@ -288,13 +287,15 @@ test "isel_amd64: consts movabs and the sub is reg-reg" {
   b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "sub", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("isel2: " + e); },
+    Result.Err(e) => {
+      panic("isel2: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 35);
-      assert(b[4] == 0x48 && b[5] == 0xB8 && b[6] == 0x0A);
-      assert(b[14] == 0x48 && b[15] == 0xBA && b[16] == 0x04);
-      assert(b[27] == 0x48 && b[28] == 0x29 && b[29] == 0xD6);
-      assert(b[33] == 0xC9 && b[34] == 0xC3);
+      assert(b[4] == 72 && b[5] == 184 && b[6] == 10);
+      assert(b[14] == 72 && b[15] == 186 && b[16] == 4);
+      assert(b[27] == 72 && b[28] == 41 && b[29] == 214);
+      assert(b[33] == 201 && b[34] == 195);
     },
   }
 }
@@ -312,17 +313,19 @@ test "isel_amd64: mul's 0F AF carries the dst in reg (the docker-up defect's pin
   b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "mul", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("isel-mul: " + e); },
+    Result.Err(e) => {
+      panic("isel-mul: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 36);
-      assert(b[4] == 0x48 && b[5] == 0xB8 && b[6] == 0x06);
-      assert(b[14] == 0x48 && b[15] == 0xBA && b[16] == 0x03);
+      assert(b[4] == 72 && b[5] == 184 && b[6] == 6);
+      assert(b[14] == 72 && b[15] == 186 && b[16] == 3);
       // mov rsi,rax then imul rsi,rdx: 48 0F AF F2 (reg = rsi
       // the DST home, rm = rdx the right operand)
-      assert(b[24] == 0x48 && b[25] == 0x89 && b[26] == 0xC6);
-      assert(b[27] == 0x48 && b[28] == 0x0F && b[29] == 0xAF && b[30] == 0xF2);
-      assert(b[31] == 0x48 && b[32] == 0x89 && b[33] == 0xF0);
-      assert(b[34] == 0xC9 && b[35] == 0xC3);
+      assert(b[24] == 72 && b[25] == 137 && b[26] == 198);
+      assert(b[27] == 72 && b[28] == 15 && b[29] == 175 && b[30] == 242);
+      assert(b[31] == 72 && b[32] == 137 && b[33] == 240);
+      assert(b[34] == 201 && b[35] == 195);
     },
   }
 }
@@ -341,20 +344,22 @@ test "isel_amd64: a trailing cmp fuses into the branch (no setcc)" {
   b3.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
   let f = IrFunc { name: "br", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b3, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("isel3: " + e); },
+    Result.Err(e) => {
+      panic("isel3: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 48);
       // the compare: cmp rax, rdx
-      assert(b[24] == 0x48 && b[25] == 0x39 && b[26] == 0xD0);
+      assert(b[24] == 72 && b[25] == 57 && b[26] == 208);
       // the fused take-branch: jg rel32
-      assert(b[27] == 0x0F && b[28] == 0x8F);
+      assert(b[27] == 15 && b[28] == 143);
       // the fallthrough: jmp rel32
-      assert(b[33] == 0xE9);
+      assert(b[33] == 233);
       // the arms: mov rax,rdx / mov rax,rax then leave;ret
-      assert(b[38] == 0x48 && b[39] == 0x89 && b[40] == 0xD0);
-      assert(b[41] == 0xC9 && b[42] == 0xC3);
-      assert(b[43] == 0x48 && b[44] == 0x89 && b[45] == 0xC0);
-      assert(b[46] == 0xC9 && b[47] == 0xC3);
+      assert(b[38] == 72 && b[39] == 137 && b[40] == 208);
+      assert(b[41] == 201 && b[42] == 195);
+      assert(b[43] == 72 && b[44] == 137 && b[45] == 192);
+      assert(b[46] == 201 && b[47] == 195);
     },
   }
 }
@@ -371,8 +376,12 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
   bf.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: fb, term: Term.Ret(Val.Reg(2)) });
   let ff = IrFunc { name: "f", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: f32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(ff) {
-    Result.Ok(_) => { panic("f32 lanes must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
+    Result.Ok(_) => {
+      panic("f32 lanes must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "i64/f64-only"));
+    },
   }
   // a v128-lane register refuses (lanes 2/4 ride later cuts;
   // lane 0 — the bools — seats the GPR file since 8c)
@@ -386,8 +395,12 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
   bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ab, term: Term.Ret(Val.Reg(2)) });
   let af = IrFunc { name: "a", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: i32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(af) {
-    Result.Ok(_) => { panic("v128 lanes must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
+    Result.Ok(_) => {
+      panic("v128 lanes must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "i64/f64-only"));
+    },
   }
   // a br with block args refuses
   // CONDITIONAL args ride the landing pads now (5d); a CONST
@@ -400,8 +413,12 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
   cb.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
   let cf = IrFunc { name: "c", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: cb, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(cf) {
-    Result.Ok(_) => { panic("a const conditional arg must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "block args must be register values")); },
+    Result.Ok(_) => {
+      panic("a const conditional arg must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "block args must be register values"));
+    },
   }
   let mut av2 = Vec[Val] { buf: [], n: 0 };
   av2.push(Val.Reg(0));
@@ -413,8 +430,12 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
   db.push(IrBlock { id: 1, params: p2, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
   let df = IrFunc { name: "d", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: db, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(2), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(df) {
-    Result.Ok(_) => { panic("arity mismatch must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "arity")); },
+    Result.Ok(_) => {
+      panic("arity mismatch must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "arity"));
+    },
   }
   // the wide frame (8j): 17 simultaneous spills ride [rbp-136]
   // and PAST it through the mod=10 disp32 tail — the build now
@@ -437,14 +458,16 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
     bb2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iv2, term: Term.Ret(Val.Reg(29)) });
     let big = IrFunc { name: "big", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb2, next_reg: 30, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(30), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(big) {
-      Result.Err(e) => { panic("the 17-spill frame must build (8j): " + e); },
+      Result.Err(e) => {
+        panic("the 17-spill frame must build (8j): " + e);
+      },
       Result.Ok(b) => {
         // the past-15 slots ride the disp32 tail: REX 4C 89 9D
         // (mov [rbp-disp32], r11) with the FE FF FF sign tail
         let mut has_d32 = false;
         let mut q = 0;
         while q + 4 <= len(b) as i32 {
-          if b[q as usize] == 0x4C && b[(q + 1) as usize] == 0x89 && b[(q + 2) as usize] == 0x9D {
+          if b[q as usize] == 76 && b[(q + 1) as usize] == 137 && b[(q + 2) as usize] == 157 {
             has_d32 = true;
           }
           q = q + 1;
@@ -480,16 +503,17 @@ test "isel_amd64: pressure spills through the frame (sub rsp present)" {
   }
   let f = IrFunc { name: "sp", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 27, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("spill: " + e); },
+    Result.Err(e) => {
+      panic("spill: " + e);
+    },
     Result.Ok(b) => {
       // the prologue: push rbp; mov rbp,rsp; sub rsp, imm32
-      assert(b[4] == 0x48 && b[5] == 0x81 && b[6] == 0xEC);
-      let imm = (b[7] as i64) | (b[8] as i64) << 8;
+      assert(b[4] == 72 && b[5] == 129 && b[6] == 236);
+      let imm = b[7] as i64 | b[8] as i64 << 8;
       assert(imm >= 16);
     },
   }
 }
-
 test "isel_arm64: the two-param add pins its exact words" {
   // ADD X2,X0,X1; MOV X0,X2; RET — the params stay in place
   // (x0/x1 ARE their homes), three words, twelve bytes
@@ -502,15 +526,17 @@ test "isel_arm64: the two-param add pins its exact words" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "add", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("isel_arm64: " + e); },
+    Result.Err(e) => {
+      panic("isel_arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 12);
       // ADD X2, X0, X1
-      assert(b[0] == 0x02 && b[1] == 0x00 && b[2] == 0x01 && b[3] == 0x8B);
+      assert(b[0] == 2 && b[1] == 0 && b[2] == 1 && b[3] == 139);
       // MOV X0, X2
-      assert(b[4] == 0xE0 && b[5] == 0x03 && b[6] == 0x02 && b[7] == 0xAA);
+      assert(b[4] == 224 && b[5] == 3 && b[6] == 2 && b[7] == 170);
       // RET
-      assert(b[8] == 0xC0 && b[9] == 0x03 && b[10] == 0x5F && b[11] == 0xD6);
+      assert(b[8] == 192 && b[9] == 3 && b[10] == 95 && b[11] == 214);
     },
   }
 }
@@ -524,13 +550,15 @@ test "isel_arm64: consts ride MOVZ and sub is register-register" {
   b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "sub", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("isel_arm64 sub: " + e); },
+    Result.Err(e) => {
+      panic("isel_arm64 sub: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 20);
-      assert(b[0] == 0x40 && b[1] == 0x01 && b[2] == 0x80 && b[3] == 0xD2);
-      assert(b[4] == 0x81 && b[5] == 0x00 && b[6] == 0x80 && b[7] == 0xD2);
-      assert(b[8] == 0x02 && b[9] == 0x00 && b[10] == 0x01 && b[11] == 0xCB);
-      assert(b[16] == 0xC0 && b[17] == 0x03 && b[18] == 0x5F && b[19] == 0xD6);
+      assert(b[0] == 64 && b[1] == 1 && b[2] == 128 && b[3] == 210);
+      assert(b[4] == 129 && b[5] == 0 && b[6] == 128 && b[7] == 210);
+      assert(b[8] == 2 && b[9] == 0 && b[10] == 1 && b[11] == 203);
+      assert(b[16] == 192 && b[17] == 3 && b[18] == 95 && b[19] == 214);
     },
   }
 }
@@ -547,21 +575,23 @@ test "isel_arm64: the fused branch emits SUBS + B.cond with patched displacement
   b3.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
   let f = IrFunc { name: "br", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b3, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("isel_arm64 br: " + e); },
+    Result.Err(e) => {
+      panic("isel_arm64 br: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 32);
       // SUBS XZR, X0, X1
-      assert(b[8] == 0x1F && b[9] == 0x00 && b[10] == 0x01 && b[11] == 0xEB);
+      assert(b[8] == 31 && b[9] == 0 && b[10] == 1 && b[11] == 235);
       // B.GT +2 (cond 0xC in bits 3:0 — the slice-4 defect's
       // own pin: cond rode bits 15:12 until 5d's 1<2 exposed it)
-      assert(b[12] == 0x4C && b[13] == 0x00 && b[14] == 0x00 && b[15] == 0x54);
+      assert(b[12] == 76 && b[13] == 0 && b[14] == 0 && b[15] == 84);
       // B +3
-      assert(b[16] == 0x03 && b[17] == 0x00 && b[18] == 0x00 && b[19] == 0x14);
+      assert(b[16] == 3 && b[17] == 0 && b[18] == 0 && b[19] == 20);
       // b1: MOV X0, X1; RET
-      assert(b[20] == 0xE0 && b[21] == 0x03 && b[22] == 0x01 && b[23] == 0xAA);
-      assert(b[24] == 0xC0 && b[25] == 0x03 && b[26] == 0x5F && b[27] == 0xD6);
+      assert(b[20] == 224 && b[21] == 3 && b[22] == 1 && b[23] == 170);
+      assert(b[24] == 192 && b[25] == 3 && b[26] == 95 && b[27] == 214);
       // b2: RET (x0 already home)
-      assert(b[28] == 0xC0 && b[29] == 0x03 && b[30] == 0x5F && b[31] == 0xD6);
+      assert(b[28] == 192 && b[29] == 3 && b[30] == 95 && b[31] == 214);
     },
   }
 }
@@ -575,8 +605,12 @@ test "isel_arm64: the surface refuses i32/f32 lanes and block-arg consts" {
   bf.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: fb, term: Term.Ret(Val.Reg(2)) });
   let ff = IrFunc { name: "f", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: f32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(ff) {
-    Result.Ok(_) => { panic("f32 lanes must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
+    Result.Ok(_) => {
+      panic("f32 lanes must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "i64/f64-only"));
+    },
   }
   let mut i32r = Vec[u32] { buf: [], n: 0 };
   i32r.push(4);
@@ -588,8 +622,12 @@ test "isel_arm64: the surface refuses i32/f32 lanes and block-arg consts" {
   bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ab, term: Term.Ret(Val.Reg(2)) });
   let af = IrFunc { name: "a", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: i32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(af) {
-    Result.Ok(_) => { panic("v128 lanes must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "i64/f64-only")); },
+    Result.Ok(_) => {
+      panic("v128 lanes must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "i64/f64-only"));
+    },
   }
   // CONDITIONAL args ride the landing pads now (5d); a CONST
   // conditional arg still refuses (register values only)
@@ -601,8 +639,12 @@ test "isel_arm64: the surface refuses i32/f32 lanes and block-arg consts" {
   cb.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
   let cf = IrFunc { name: "c", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: cb, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(cf) {
-    Result.Ok(_) => { panic("a const conditional arg must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "block args must be register values")); },
+    Result.Ok(_) => {
+      panic("a const conditional arg must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "block args must be register values"));
+    },
   }
   let mut av2 = Vec[Val] { buf: [], n: 0 };
   av2.push(Val.Reg(0));
@@ -614,11 +656,14 @@ test "isel_arm64: the surface refuses i32/f32 lanes and block-arg consts" {
   db.push(IrBlock { id: 1, params: p2, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
   let df = IrFunc { name: "d", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: db, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(2), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(df) {
-    Result.Ok(_) => { panic("arity mismatch must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "arity")); },
+    Result.Ok(_) => {
+      panic("arity mismatch must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "arity"));
+    },
   }
 }
-
 test "isel_arm64: wide constants ride the MOVZ+MOVK ladder" {
   // 0x0123456789ABCDEF: MOVZ X0,#0xCDEF; MOVK X0,#0x89AB,lsl 16;
   // MOVK X0,#0x4567,lsl 32; MOVK X0,#0x0123,lsl 48; RET
@@ -628,22 +673,23 @@ test "isel_arm64: wide constants ride the MOVZ+MOVK ladder" {
   b4.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i4, term: Term.Ret(Val.Reg(0)) });
   let f = IrFunc { name: "wide", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b4, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("wide: " + e); },
+    Result.Err(e) => {
+      panic("wide: " + e);
+    },
     Result.Ok(b) => {
       // MOVZ X0, #0xCDEF (X0 is its own home — no MOV)
-      assert(b[0] == 0xE0 && b[1] == 0xBD && b[2] == 0x99 && b[3] == 0xD2);
+      assert(b[0] == 224 && b[1] == 189 && b[2] == 153 && b[3] == 210);
       // MOVK X0, #0x89AB, lsl 16
-      assert(b[4] == 0x60 && b[5] == 0x35 && b[6] == 0xB1 && b[7] == 0xF2);
+      assert(b[4] == 96 && b[5] == 53 && b[6] == 177 && b[7] == 242);
       // MOVK X0, #0x4567, lsl 32
-      assert(b[8] == 0xE0 && b[9] == 0xAC && b[10] == 0xC8 && b[11] == 0xF2);
+      assert(b[8] == 224 && b[9] == 172 && b[10] == 200 && b[11] == 242);
       // MOVK X0, #0x0123, lsl 48
-      assert(b[12] == 0x60 && b[13] == 0x24 && b[14] == 0xE0 && b[15] == 0xF2);
+      assert(b[12] == 96 && b[13] == 36 && b[14] == 224 && b[15] == 242);
       // RET
-      assert(b[16] == 0xC0 && b[17] == 0x03 && b[18] == 0x5F && b[19] == 0xD6);
+      assert(b[16] == 192 && b[17] == 3 && b[18] == 95 && b[19] == 214);
     },
   }
 }
-
 test "isel load/store: amd64 pins the SIB-less disp8 round-trip" {
   // store [base+16] = val; load dst = [base+16]; ret dst —
   // mov [rax+16],rdx (48 89 50 10) then mov rdx,[rax+16]
@@ -658,12 +704,14 @@ test "isel load/store: amd64 pins the SIB-less disp8 round-trip" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "ls", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("amd64 ls: " + e); },
+    Result.Err(e) => {
+      panic("amd64 ls: " + e);
+    },
     Result.Ok(b) => {
       // the store: 48 89 50 10
-      assert(b[10] == 0x48 && b[11] == 0x89 && b[12] == 0x50 && b[13] == 0x10);
+      assert(b[10] == 72 && b[11] == 137 && b[12] == 80 && b[13] == 16);
       // the load: 48 8B 50 10
-      assert(b[14] == 0x48 && b[15] == 0x8B && b[16] == 0x50 && b[17] == 0x10);
+      assert(b[14] == 72 && b[15] == 139 && b[16] == 80 && b[17] == 16);
     },
   }
   // an unaligned-or-huge offset refuses by name on arm64 only
@@ -673,12 +721,18 @@ test "isel load/store: amd64 pins the SIB-less disp8 round-trip" {
   b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
   let f2 = IrFunc { name: "unaligned", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f2) {
-    Result.Ok(_) => { panic("unaligned arm64 offset must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "8-aligned")); },
+    Result.Ok(_) => {
+      panic("unaligned arm64 offset must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "8-aligned"));
+    },
   }
   match isel_amd64(f2) {
     Result.Ok(_) => {},
-    Result.Err(e) => { panic("amd64 takes byte offsets: " + e); },
+    Result.Err(e) => {
+      panic("amd64 takes byte offsets: " + e);
+    },
   }
 }
 test "isel load/store: arm64 pins the imm12 LDR/STR pair" {
@@ -692,19 +746,20 @@ test "isel load/store: arm64 pins the imm12 LDR/STR pair" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "ls", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("arm64 ls: " + e); },
+    Result.Err(e) => {
+      panic("arm64 ls: " + e);
+    },
     Result.Ok(b) => {
       // STR X1, [X0, #16] = 01 08 00 F9
-      assert(b[0] == 0x01 && b[1] == 0x08 && b[2] == 0x00 && b[3] == 0xF9);
+      assert(b[0] == 1 && b[1] == 8 && b[2] == 0 && b[3] == 249);
       // LDR X1, [X0, #16] = 01 08 40 F9
-      assert(b[4] == 0x01 && b[5] == 0x08 && b[6] == 0x40 && b[7] == 0xF9);
+      assert(b[4] == 1 && b[5] == 8 && b[6] == 64 && b[7] == 249);
       // MOV X0, X1; RET
-      assert(b[8] == 0xE0 && b[9] == 0x03 && b[10] == 0x01 && b[11] == 0xAA);
-      assert(b[12] == 0xC0 && b[13] == 0x03 && b[14] == 0x5F && b[15] == 0xD6);
+      assert(b[8] == 224 && b[9] == 3 && b[10] == 1 && b[11] == 170);
+      assert(b[12] == 192 && b[13] == 3 && b[14] == 95 && b[15] == 214);
     },
   }
 }
-
 test "isel: a Br's block args resolve through the parallel-move sweep" {
   // b0: r0 = const 5; br b1(r0) — b1(param r1): r2 = r1 + r1;
   // ret r2. r1 reuses rax (r0 died), so the move set is EMPTY:
@@ -722,16 +777,18 @@ test "isel: a Br's block args resolve through the parallel-move sweep" {
   blocks.push(IrBlock { id: 1, params: p1, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "ba", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("ba: " + e); },
+    Result.Err(e) => {
+      panic("ba: " + e);
+    },
     Result.Ok(b) => {
       // movabs rax,5 then jmp +0 (straight into b1) — NO move
-      assert(b[4] == 0x48 && b[5] == 0xB8 && b[6] == 0x05);
-      assert(b[14] == 0xE9);
-      let disp = (b[15] as i64) | (b[16] as i64) << 8 | (b[17] as i64) << 16 | (b[18] as i64) << 24;
+      assert(b[4] == 72 && b[5] == 184 && b[6] == 5);
+      assert(b[14] == 233);
+      let disp = b[15] as i64 | b[16] as i64 << 8 | b[17] as i64 << 16 | b[18] as i64 << 24;
       assert(disp == 0);
       // b1: mov rdx,rax; add rdx,rax; mov rax,rdx; leave; ret
-      assert(b[19] == 0x48 && b[20] == 0x89 && b[21] == 0xC2);
-      assert(b[22] == 0x48 && b[23] == 0x01 && b[24] == 0xC2);
+      assert(b[19] == 72 && b[20] == 137 && b[21] == 194);
+      assert(b[22] == 72 && b[23] == 1 && b[24] == 194);
     },
   }
   // a real swap (the cycle case) breaks through r11: two params
@@ -752,7 +809,9 @@ test "isel: a Br's block args resolve through the parallel-move sweep" {
   bb.push(IrBlock { id: 1, params: p1b, insts: i1b, term: Term.Ret(Val.Reg(4)) });
   let fb = IrFunc { name: "swap", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(fb) {
-    Result.Err(e) => { panic("swap: " + e); },
+    Result.Err(e) => {
+      panic("swap: " + e);
+    },
     Result.Ok(b2) => {
       // the cycle: p2<-r1(rdx), p3<-r0(rax) where p2 home=rax,
       // p3 home=rdx — mov r11, rdx; mov rdx, rax; mov rax, r11
@@ -760,7 +819,7 @@ test "isel: a Br's block args resolve through the parallel-move sweep" {
       let mut has_r11_park = false;
       let mut i = 0;
       while i + 2 < len(b2) as i32 {
-        if b2[i as usize] == 0x49 && b2[(i + 1) as usize] == 0x89 && b2[(i + 2) as usize] == 0xD3 {
+        if b2[i as usize] == 73 && b2[(i + 1) as usize] == 137 && b2[(i + 2) as usize] == 211 {
           has_r11_park = true;
         }
         i = i + 1;
@@ -791,26 +850,28 @@ test "isel_arm64: a Br's block args resolve through the x16-broken sweep (5c)" {
   blocks.push(IrBlock { id: 1, params: p1, insts: i1, term: Term.Ret(Val.Reg(4)) });
   let f = IrFunc { name: "swap64", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("swap64: " + e); },
+    Result.Err(e) => {
+      panic("swap64: " + e);
+    },
     Result.Ok(b) => {
       // MOVZ X0,#1; MOVZ X1,#2; the three resolver words; B +1;
       // SUB X2,X1,X0; ORR X0,XZR,X2; RET — nine words
       assert(len(b) as i32 == 36);
-      assert(b[0] == 0x20 && b[1] == 0x00 && b[2] == 0x80 && b[3] == 0xD2);
-      assert(b[4] == 0x41 && b[5] == 0x00 && b[6] == 0x80 && b[7] == 0xD2);
+      assert(b[0] == 32 && b[1] == 0 && b[2] == 128 && b[3] == 210);
+      assert(b[4] == 65 && b[5] == 0 && b[6] == 128 && b[7] == 210);
       // park: ORR X16,XZR,X1
-      assert(b[8] == 0xF0 && b[9] == 0x03 && b[10] == 0x01 && b[11] == 0xAA);
+      assert(b[8] == 240 && b[9] == 3 && b[10] == 1 && b[11] == 170);
       // x1 <- x0
-      assert(b[12] == 0xE1 && b[13] == 0x03 && b[14] == 0x00 && b[15] == 0xAA);
+      assert(b[12] == 225 && b[13] == 3 && b[14] == 0 && b[15] == 170);
       // x0 <- x16
-      assert(b[16] == 0xE0 && b[17] == 0x03 && b[18] == 0x10 && b[19] == 0xAA);
+      assert(b[16] == 224 && b[17] == 3 && b[18] == 16 && b[19] == 170);
       // B .b1 (+1 word)
-      assert(b[20] == 0x01 && b[21] == 0x00 && b[22] == 0x00 && b[23] == 0x14);
+      assert(b[20] == 1 && b[21] == 0 && b[22] == 0 && b[23] == 20);
       // SUB X2,X1,X0 (Rn=x1<<5 | Rd=2)
-      assert(b[24] == 0x22 && b[25] == 0x00 && b[26] == 0x00 && b[27] == 0xCB);
+      assert(b[24] == 34 && b[25] == 0 && b[26] == 0 && b[27] == 203);
       // ORR X0,XZR,X2 (the ret move); RET
-      assert(b[28] == 0xE0 && b[29] == 0x03 && b[30] == 0x02 && b[31] == 0xAA);
-      assert(b[32] == 0xC0 && b[33] == 0x03 && b[34] == 0x5F && b[35] == 0xD6);
+      assert(b[28] == 224 && b[29] == 3 && b[30] == 2 && b[31] == 170);
+      assert(b[32] == 192 && b[33] == 3 && b[34] == 95 && b[35] == 214);
     },
   }
 }
@@ -839,7 +900,9 @@ fn mk_call_mod() -> Vec[IrFunc] {
 test "isel module: a call parks its args, loads the argregs, calls, seats rax" {
   let fns = mk_call_mod();
   match isel_module_amd64(fns) {
-    Result.Err(e) => { panic("mod: " + e); },
+    Result.Err(e) => {
+      panic("mod: " + e);
+    },
     Result.Ok(b) => {
       // main: prologue; sub rsp,16 (the two call slots);
       // movabs rax,20; movabs rdx,22; the parks ([rbp-8]/[rbp-16]);
@@ -847,35 +910,37 @@ test "isel module: a call parks its args, loads the argregs, calls, seats rax" {
       // dst home); mov rax,rsi; leave; ret — then h's 21 bytes
       assert(len(b) as i32 == 81);
       // sub rsp,16 (the two call slots)
-      assert(b[4] == 0x48 && b[5] == 0x81 && b[6] == 0xEC && b[7] == 16);
-      assert(b[11] == 0x48 && b[12] == 0xB8 && b[13] == 20);
-      assert(b[21] == 0x48 && b[22] == 0xBA && b[23] == 22);
+      assert(b[4] == 72 && b[5] == 129 && b[6] == 236 && b[7] == 16);
+      assert(b[11] == 72 && b[12] == 184 && b[13] == 20);
+      assert(b[21] == 72 && b[22] == 186 && b[23] == 22);
       // park v0: mov [rbp-8],rax
-      assert(b[31] == 0x48 && b[32] == 0x89 && b[33] == 0x45 && b[34] == 0xF8);
+      assert(b[31] == 72 && b[32] == 137 && b[33] == 69 && b[34] == 248);
       // park v1: mov [rbp-16],rdx
-      assert(b[35] == 0x48 && b[36] == 0x89 && b[37] == 0x55 && b[38] == 0xF0);
+      assert(b[35] == 72 && b[36] == 137 && b[37] == 85 && b[38] == 240);
       // rdi <- slot0; rsi <- slot1
-      assert(b[39] == 0x48 && b[40] == 0x8B && b[41] == 0x7D && b[42] == 0xF8);
-      assert(b[43] == 0x48 && b[44] == 0x8B && b[45] == 0x75 && b[46] == 0xF0);
+      assert(b[39] == 72 && b[40] == 139 && b[41] == 125 && b[42] == 248);
+      assert(b[43] == 72 && b[44] == 139 && b[45] == 117 && b[46] == 240);
       // call rel32 +8 (h sits right after main's 60 bytes)
-      assert(b[47] == 0xE8);
-      let disp = (b[48] as i64) | (b[49] as i64) << 8 | (b[50] as i64) << 16 | (b[51] as i64) << 24;
+      assert(b[47] == 232);
+      let disp = b[48] as i64 | b[49] as i64 << 8 | b[50] as i64 << 16 | b[51] as i64 << 24;
       assert(disp == 8);
       // dst home rsi <- rax; the ret move; leave; ret
-      assert(b[52] == 0x48 && b[53] == 0x89 && b[54] == 0xC6);
-      assert(b[55] == 0x48 && b[56] == 0x89 && b[57] == 0xF0);
-      assert(b[58] == 0xC9 && b[59] == 0xC3);
+      assert(b[52] == 72 && b[53] == 137 && b[54] == 198);
+      assert(b[55] == 72 && b[56] == 137 && b[57] == 240);
+      assert(b[58] == 201 && b[59] == 195);
       // h: param landing rax<-rdi, rdx<-rsi, mov+add, leave, ret
-      assert(b[60] == 0x55 && b[61] == 0x48 && b[62] == 0x89 && b[63] == 0xE5);
-      assert(b[64] == 0x48 && b[65] == 0x89 && b[66] == 0xF8);
-      assert(b[67] == 0x48 && b[68] == 0x89 && b[69] == 0xF2);
+      assert(b[60] == 85 && b[61] == 72 && b[62] == 137 && b[63] == 229);
+      assert(b[64] == 72 && b[65] == 137 && b[66] == 248);
+      assert(b[67] == 72 && b[68] == 137 && b[69] == 242);
     },
   }
 }
 test "isel module: arm64's non-leaf law saves LR across its own bl" {
   let fns = mk_call_mod();
   match isel_module_arm64(fns) {
-    Result.Err(e) => { panic("mod64: " + e); },
+    Result.Err(e) => {
+      panic("mod64: " + e);
+    },
     Result.Ok(b) => {
       // main: sub sp,sp,#32 (RAW imm12 — the units law); str
       // x30,[sp,#16] (the SCALED ldr/str imm12); movz x0,#20;
@@ -883,26 +948,26 @@ test "isel module: arm64's non-leaf law saves LR across its own bl" {
       // moves; ldr x30; add sp,#32; ret — then h's three words
       assert(len(b) as i32 == 68);
       let wd = fn(k: i32) -> i64 {
-        return (b[k as usize] as i64) | (b[(k + 1) as usize] as i64) << 8 | (b[(k + 2) as usize] as i64) << 16 | (b[(k + 3) as usize] as i64) << 24;
+        return b[k as usize] as i64 | b[(k + 1) as usize] as i64 << 8 | b[(k + 2) as usize] as i64 << 16 | b[(k + 3) as usize] as i64 << 24;
       };
-      assert(wd(0) == 0xD10083FF);
-      assert(wd(4) == 0xF9000BFE);
-      assert(wd(8) == 0xD2800280);
-      assert(wd(12) == 0xD28002C1);
-      assert(wd(16) == 0xF90003E0);
-      assert(wd(20) == 0xF90007E1);
-      assert(wd(24) == 0xF94003E0);
-      assert(wd(28) == 0xF94007E1);
+      assert(wd(0) == 3506471935);
+      assert(wd(4) == 4177529854);
+      assert(wd(8) == 3531604608);
+      assert(wd(12) == 3531604673);
+      assert(wd(16) == 4177527776);
+      assert(wd(20) == 4177528801);
+      assert(wd(24) == 4181722080);
+      assert(wd(28) == 4181723105);
       // bl +6 — h sits after main's 14 words
-      assert(wd(32) == 0x94000006);
-      assert(wd(36) == 0xAA0003E2);
-      assert(wd(40) == 0xAA0203E0);
+      assert(wd(32) == 2483027974);
+      assert(wd(36) == 2852127714);
+      assert(wd(40) == 2852258784);
       // the LR park back, the frame drop, the ret
-      assert(wd(44) == 0xF9400BFE);
-      assert(wd(48) == 0x910083FF);
-      assert(wd(52) == 0xD65F03C0);
+      assert(wd(44) == 4181724158);
+      assert(wd(48) == 2432730111);
+      assert(wd(52) == 3596551104);
       // h: add x2,x0,x1; mov x0,x2; ret
-      assert(wd(56) == 0x8B010002);
+      assert(wd(56) == 2332098562);
     },
   }
 }
@@ -924,7 +989,9 @@ test "isel module: unknown and duplicate call targets refuse by name" {
     Result.Err(e) => {
       assert(str_contains(e, "outside the module"));
     },
-    Result.Ok(_) => { panic("the unknown target must refuse"); },
+    Result.Ok(_) => {
+      panic("the unknown target must refuse");
+    },
   }
   // duplicates refuse
   let fns2 = mk_call_mod();
@@ -935,7 +1002,9 @@ test "isel module: unknown and duplicate call targets refuse by name" {
     Result.Err(e) => {
       assert(str_contains(e, "duplicate fn"));
     },
-    Result.Ok(_) => { panic("the duplicate must refuse"); },
+    Result.Ok(_) => {
+      panic("the duplicate must refuse");
+    },
   }
 }
 // ---- slice 6b: the tiny native runtime ------------------------------------
@@ -944,45 +1013,57 @@ use backends.native.rt_fn_bytes_arm64;
 use backends.native.isel_module_rt_amd64;
 test "rt: the syscall fn bytes pin exactly (write/exit, both ISAs)" {
   match rt_fn_bytes_amd64("nwrite") {
-    Result.Err(e) => { panic("rt: " + e); },
+    Result.Err(e) => {
+      panic("rt: " + e);
+    },
     Result.Ok(b) => {
       // mov eax,1; syscall; ret
       assert(len(b) as i32 == 8);
-      assert(b[0] == 0xB8 && b[1] == 1);
-      assert(b[5] == 0x0F && b[6] == 0x05 && b[7] == 0xC3);
+      assert(b[0] == 184 && b[1] == 1);
+      assert(b[5] == 15 && b[6] == 5 && b[7] == 195);
     },
   }
   match rt_fn_bytes_amd64("nexit") {
-    Result.Err(e) => { panic("rt2: " + e); },
+    Result.Err(e) => {
+      panic("rt2: " + e);
+    },
     Result.Ok(b) => {
       // mov eax,60; syscall
       assert(len(b) as i32 == 7);
-      assert(b[0] == 0xB8 && b[1] == 60);
-      assert(b[5] == 0x0F && b[6] == 0x05);
+      assert(b[0] == 184 && b[1] == 60);
+      assert(b[5] == 15 && b[6] == 5);
     },
   }
   match rt_fn_bytes_arm64("nwrite") {
-    Result.Err(e) => { panic("rt3: " + e); },
+    Result.Err(e) => {
+      panic("rt3: " + e);
+    },
     Result.Ok(b) => {
       // movz x8,#64; svc #0; ret
       assert(len(b) as i32 == 12);
-      assert(b[0] == 0x08 && b[1] == 0x08 && b[2] == 0x80 && b[3] == 0xD2);
-      assert(b[4] == 0x01 && b[5] == 0x00 && b[6] == 0x00 && b[7] == 0xD4);
-      assert(b[8] == 0xC0 && b[9] == 0x03 && b[10] == 0x5F && b[11] == 0xD6);
+      assert(b[0] == 8 && b[1] == 8 && b[2] == 128 && b[3] == 210);
+      assert(b[4] == 1 && b[5] == 0 && b[6] == 0 && b[7] == 212);
+      assert(b[8] == 192 && b[9] == 3 && b[10] == 95 && b[11] == 214);
     },
   }
   match rt_fn_bytes_arm64("nexit") {
-    Result.Err(e) => { panic("rt4: " + e); },
+    Result.Err(e) => {
+      panic("rt4: " + e);
+    },
     Result.Ok(b) => {
       // movz x8,#93; svc #0
       assert(len(b) as i32 == 8);
-      assert(b[0] == 0xA8 && b[1] == 0x0B && b[2] == 0x80 && b[3] == 0xD2);
-      assert(b[4] == 0x01 && b[5] == 0x00 && b[6] == 0x00 && b[7] == 0xD4);
+      assert(b[0] == 168 && b[1] == 11 && b[2] == 128 && b[3] == 210);
+      assert(b[4] == 1 && b[5] == 0 && b[6] == 0 && b[7] == 212);
     },
   }
   match rt_fn_bytes_amd64("nope") {
-    Result.Err(e) => { assert(str_contains(e, "unknown runtime fn")); },
-    Result.Ok(_) => { panic("the unknown rt fn must refuse"); },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown runtime fn"));
+    },
+    Result.Ok(_) => {
+      panic("the unknown rt fn must refuse");
+    },
   }
 }
 test "rt: a module may call its runtime fns by name" {
@@ -990,7 +1071,7 @@ test "rt: a module may call its runtime fns by name" {
   // the rt names and the rt fns append after the user fns
   let mut iw = Vec[Inst] { buf: [], n: 0 };
   iw.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
-  iw.push(Inst { dst: 1, op: IrOp.Const(Val.I64(0x400100)) });
+  iw.push(Inst { dst: 1, op: IrOp.Const(Val.I64(4194560)) });
   iw.push(Inst { dst: 2, op: IrOp.Const(Val.I64(3)) });
   let mut cw = Vec[Val] { buf: [], n: 0 };
   cw.push(Val.Reg(0));
@@ -1005,14 +1086,16 @@ test "rt: a module may call its runtime fns by name" {
   fns.push(f);
   let rt = Vec[string] { buf: ["nwrite", "nexit"], n: 2 };
   match isel_module_rt_amd64(fns, rt) {
-    Result.Err(e) => { panic("rt-mod: " + e); },
+    Result.Err(e) => {
+      panic("rt-mod: " + e);
+    },
     Result.Ok(b) => {
       // the module compiles; the rt tail carries nwrite's pinned
       // mov eax,1 opener somewhere after main's bytes
       let mut has_syscall = false;
       let mut i = 0;
       while i + 6 < len(b) as i32 {
-        if b[i as usize] == 0xB8 && b[(i + 1) as usize] == 1 && b[(i + 5) as usize] == 0x0F && b[(i + 6) as usize] == 0x05 {
+        if b[i as usize] == 184 && b[(i + 1) as usize] == 1 && b[(i + 5) as usize] == 15 && b[(i + 6) as usize] == 5 {
           has_syscall = true;
         }
         i = i + 1;
@@ -1023,8 +1106,12 @@ test "rt: a module may call its runtime fns by name" {
   // a module WITHOUT the rt declaration refuses the call
   let empty = Vec[string] { buf: [], n: 0 };
   match isel_module_rt_amd64(fns, empty) {
-    Result.Err(e) => { assert(str_contains(e, "outside the module")); },
-    Result.Ok(_) => { panic("the rt-less module must refuse nwrite"); },
+    Result.Err(e) => {
+      assert(str_contains(e, "outside the module"));
+    },
+    Result.Ok(_) => {
+      panic("the rt-less module must refuse nwrite");
+    },
   }
 }
 // ---- slice 5d: conditional-edge block args (the landing pads) -------------
@@ -1061,64 +1148,67 @@ fn mk_cswap() -> IrFunc {
 test "isel_amd64: a brif's args ride its landing pads (5d)" {
   let f = mk_cswap();
   match isel_amd64(f) {
-    Result.Err(e) => { panic("cswap: " + e); },
+    Result.Err(e) => {
+      panic("cswap: " + e);
+    },
     Result.Ok(b) => {
       // 74 bytes: prologue; the consts; the FUSED cmp+jl pair;
       // the false pad (no-op moves — just its jmp); the true pad
       // (the r11 park + chain + its jmp); both arms in full
       assert(len(b) as i32 == 74);
-      assert(b[24] == 0x48 && b[25] == 0x39 && b[26] == 0xD0);
-      assert(b[27] == 0x0F && b[28] == 0x8C);
-      let jdisp = (b[29] as i64) | (b[30] as i64) << 8 | (b[31] as i64) << 16 | (b[32] as i64) << 24;
+      assert(b[24] == 72 && b[25] == 57 && b[26] == 208);
+      assert(b[27] == 15 && b[28] == 140);
+      let jdisp = b[29] as i64 | b[30] as i64 << 8 | b[31] as i64 << 16 | b[32] as i64 << 24;
       assert(jdisp == 5);
       // the false pad's jmp (empty move set)
-      assert(b[33] == 0xE9);
-      let fdisp = (b[34] as i64) | (b[35] as i64) << 8 | (b[36] as i64) << 16 | (b[37] as i64) << 24;
+      assert(b[33] == 233);
+      let fdisp = b[34] as i64 | b[35] as i64 << 8 | b[36] as i64 << 16 | b[37] as i64 << 24;
       assert(fdisp == 25);
       // the true pad: mov r11,rdx; mov rdx,rax; mov rax,r11
-      assert(b[38] == 0x49 && b[39] == 0x89 && b[40] == 0xD3);
-      assert(b[41] == 0x48 && b[42] == 0x89 && b[43] == 0xC2);
-      assert(b[44] == 0x4C && b[45] == 0x89 && b[46] == 0xD8);
-      assert(b[47] == 0xE9);
-      let tdisp = (b[48] as i64) | (b[49] as i64) << 8 | (b[50] as i64) << 16 | (b[51] as i64) << 24;
+      assert(b[38] == 73 && b[39] == 137 && b[40] == 211);
+      assert(b[41] == 72 && b[42] == 137 && b[43] == 194);
+      assert(b[44] == 76 && b[45] == 137 && b[46] == 216);
+      assert(b[47] == 233);
+      let tdisp = b[48] as i64 | b[49] as i64 << 8 | b[50] as i64 << 16 | b[51] as i64 << 24;
       assert(tdisp == 0);
       // both arms: sub rsi,rdx/rax then the ret tail (b1 at 52,
       // b2 at 63 — the false pad's jmp lands on b2)
-      assert(b[52] == 0x48 && b[53] == 0x89 && b[54] == 0xD6);
-      assert(b[63] == 0x48 && b[64] == 0x89 && b[65] == 0xD6);
-      assert(b[72] == 0xC9 && b[73] == 0xC3);
+      assert(b[52] == 72 && b[53] == 137 && b[54] == 214);
+      assert(b[63] == 72 && b[64] == 137 && b[65] == 214);
+      assert(b[72] == 201 && b[73] == 195);
     },
   }
 }
 test "isel_arm64: a brif's args ride its landing pads (5d)" {
   let f = mk_cswap();
   match isel_arm64(f) {
-    Result.Err(e) => { panic("cswap64: " + e); },
+    Result.Err(e) => {
+      panic("cswap64: " + e);
+    },
     Result.Ok(b) => {
       // 15 words: movz/movz/SUBS(fused); B.cond .padt; B .b2 (the
       // empty false pad); the true pad (x16 park + chain + B .b1);
       // b1 (sub/mov/ret); b2 (sub/mov/ret)
       assert(len(b) as i32 == 60);
       let wd = fn(k: i32) -> i64 {
-        return (b[k as usize] as i64) | (b[(k + 1) as usize] as i64) << 8 | (b[(k + 2) as usize] as i64) << 16 | (b[(k + 3) as usize] as i64) << 24;
+        return b[k as usize] as i64 | b[(k + 1) as usize] as i64 << 8 | b[(k + 2) as usize] as i64 << 16 | b[(k + 3) as usize] as i64 << 24;
       };
-      assert(wd(0) == 0xD2800020);
-      assert(wd(4) == 0xD2800041);
-      assert(wd(8) == 0xEB01001F);
+      assert(wd(0) == 3531604000);
+      assert(wd(4) == 3531604033);
+      assert(wd(8) == 3942711327);
       // the empty false pad: B +8 lands on b2 (word 12)
-      assert(wd(16) == 0x14000008);
+      assert(wd(16) == 335544328);
       // the true pad: park x16<-x1; x1<-x0; x0<-x16; B +1 -> b1
-      assert(wd(20) == 0xAA0103F0);
-      assert(wd(24) == 0xAA0003E1);
-      assert(wd(28) == 0xAA1003E0);
-      assert(wd(32) == 0x14000001);
+      assert(wd(20) == 2852193264);
+      assert(wd(24) == 2852127713);
+      assert(wd(28) == 2853176288);
+      assert(wd(32) == 335544321);
       // b1: sub x2,x1,x0; b2: sub x2,x1,x0 (the swapped reads)
-      assert(wd(36) == 0xCB000022);
-      assert(wd(48) == 0xCB000022);
+      assert(wd(36) == 3405774882);
+      assert(wd(48) == 3405774882);
     },
   }
 }
-
 // ---- slice 7a: the F64 lane on amd64 -------------------------------------------
 //
 // The xmm file allocates xmm0..xmm13 (xmm14 the reload scratch,
@@ -1150,7 +1240,7 @@ fn eq_bytes(code: []u8, want: []u8) -> bool {
 }
 // the LE 32-bit word at byte offset i (the arm64 rows pin words)
 fn wd(code: []u8, i: i32) -> i64 {
-  return (code[i as usize] as i64) | (code[(i + 1) as usize] as i64) << 8 | (code[(i + 2) as usize] as i64) << 16 | (code[(i + 3) as usize] as i64) << 24;
+  return code[i as usize] as i64 | code[(i + 1) as usize] as i64 << 8 | code[(i + 2) as usize] as i64 << 16 | code[(i + 3) as usize] as i64 << 24;
 }
 fn has_bytes(code: []u8, want: []u8) -> bool {
   if len(want) as i32 > len(code) as i32 {
@@ -1191,9 +1281,11 @@ test "isel_amd64 7a: f64 params seat from xmm0/xmm1 and the add rides movapd+add
   // dst=xmm2; movapd xmm2,xmm0; addsd xmm2,xmm1; movapd xmm0,xmm2
   // (the f64 return); leave; ret
   match isel_amd64(mk_fadd_fn()) {
-    Result.Err(e) => { panic("fadd: " + e); },
+    Result.Err(e) => {
+      panic("fadd: " + e);
+    },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x66, 0x0F, 0x28, 0xD0, 0xF2, 0x0F, 0x58, 0xD1, 0x66, 0x0F, 0x28, 0xC2, 0xC9, 0xC3], n: 18 };
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 102, 15, 40, 208, 242, 15, 88, 209, 102, 15, 40, 194, 201, 195], n: 18 };
       assert(eq_bytes(b, want.items()));
     },
   }
@@ -1210,9 +1302,11 @@ test "isel_amd64 7a: f64 consts bridge movabs r10 + movq; the mul rides mulsd" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "fm", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("fmul: " + e); },
+    Result.Err(e) => {
+      panic("fmul: " + e);
+    },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x40, 0x66, 0x49, 0x0F, 0x6E, 0xC2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F, 0x66, 0x49, 0x0F, 0x6E, 0xCA, 0x66, 0x0F, 0x28, 0xD0, 0xF2, 0x0F, 0x59, 0xD1, 0x66, 0x0F, 0x28, 0xC2, 0xC9, 0xC3], n: 48 };
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 4, 64, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 248, 63, 102, 73, 15, 110, 202, 102, 15, 40, 208, 242, 15, 89, 209, 102, 15, 40, 194, 201, 195], n: 48 };
       assert(eq_bytes(b, want.items()));
     },
   }
@@ -1236,18 +1330,22 @@ test "isel_amd64 7a: eq/ne ride the arithmetic NaN law (subsd + integer flags)" 
   // flags: Rosetta garbles PF/CF position-dependently, qemu
   // clears CF — the 7a exec proofs caught both)
   match isel_amd64(mk_feq_fn(4.0, CmpKind.FEq)) {
-    Result.Err(e) => { panic("feq: " + e); },
+    Result.Err(e) => {
+      panic("feq: " + e);
+    },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [85,72,137,229,73,186,0,0,0,0,0,0,16,64,102,73,15,110,194,73,186,0,0,0,0,0,0,16,64,102,73,15,110,202,102,68,15,40,240,242,68,15,92,241,102,76,15,126,241,49,192,72,209,225,15,148,192,72,137,192,201,195], n: 62 };
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 202, 102, 68, 15, 40, 240, 242, 68, 15, 92, 241, 102, 76, 15, 126, 241, 49, 192, 72, 209, 225, 15, 148, 192, 72, 137, 192, 201, 195], n: 62 };
       assert(eq_bytes(b, want.items()));
     },
   }
   // ne: NaN-4.0 stays NaN -> the shifted bits differ from zero
   // -> setne
   match isel_amd64(mk_feq_fn(5.0, CmpKind.FNe)) {
-    Result.Err(e) => { panic("fne: " + e); },
+    Result.Err(e) => {
+      panic("fne: " + e);
+    },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [85,72,137,229,73,186,0,0,0,0,0,0,16,64,102,73,15,110,194,73,186,0,0,0,0,0,0,20,64,102,73,15,110,202,102,68,15,40,240,242,68,15,92,241,102,76,15,126,241,49,192,72,209,225,15,149,192,72,137,192,201,195], n: 62 };
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 20, 64, 102, 73, 15, 110, 202, 102, 68, 15, 40, 240, 242, 68, 15, 92, 241, 102, 76, 15, 126, 241, 49, 192, 72, 209, 225, 15, 149, 192, 72, 137, 192, 201, 195], n: 62 };
       assert(eq_bytes(b, want.items()));
     },
   }
@@ -1267,9 +1365,11 @@ test "isel_amd64 7a: the ordered compares swap (ucomisd y,x) and fuse (ja)" {
   b1.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(7)) });
   let f = IrFunc { name: "fl", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("flt: " + e); },
+    Result.Err(e) => {
+      panic("flt: " + e);
+    },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F, 0x66, 0x49, 0x0F, 0x6E, 0xC2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x40, 0x66, 0x49, 0x0F, 0x6E, 0xCA, 0x66, 0x0F, 0x2E, 0xC8, 0x0F, 0x87, 0x05, 0x00, 0x00, 0x00, 0xE9, 0x0C, 0x00, 0x00, 0x00, 0x48, 0xB8, 0x2A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC9, 0xC3, 0x48, 0xB8, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC9, 0xC3], n: 73 };
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 248, 63, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 4, 64, 102, 73, 15, 110, 202, 102, 15, 46, 200, 15, 135, 5, 0, 0, 0, 233, 12, 0, 0, 0, 72, 184, 42, 0, 0, 0, 0, 0, 0, 0, 201, 195, 72, 184, 7, 0, 0, 0, 0, 0, 0, 0, 201, 195], n: 73 };
       assert(eq_bytes(b, want.items()));
     },
   }
@@ -1296,23 +1396,25 @@ test "isel_amd64 7a: float spills ride movsd through the xmm14/xmm15 scratch pai
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(16)) });
   let f = IrFunc { name: "fp", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: n as u32, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes64(n), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("fpress: " + e); },
+    Result.Err(e) => {
+      panic("fpress: " + e);
+    },
     Result.Ok(b) => {
       // the prologue grew the frame: sub rsp, 16
-      let mut seg0 = Vec[u8] { buf: [0x48, 0x81, 0xEC, 0x10, 0x00, 0x00, 0x00], n: 7 };
+      let mut seg0 = Vec[u8] { buf: [72, 129, 236, 16, 0, 0, 0], n: 7 };
       assert(has_bytes(b, seg0.items()));
       // the spilled const def: movq xmm15, r10 then movsd
       // [rbp-8], xmm15 (F2 44 0F 11 7D F8)
-      let mut seg1 = Vec[u8] { buf: [0x66, 0x4D, 0x0F, 0x6E, 0xFA, 0xF2, 0x44, 0x0F, 0x11, 0x7D, 0xF8], n: 11 };
+      let mut seg1 = Vec[u8] { buf: [102, 77, 15, 110, 250, 242, 68, 15, 17, 125, 248], n: 11 };
       assert(has_bytes(b, seg1.items()));
       // the spilled add def: movapd xmm15, xmm0; addsd xmm15,
       // xmm1; movsd [rbp-16], xmm15
-      let mut seg2 = Vec[u8] { buf: [0x66, 0x44, 0x0F, 0x28, 0xF8, 0xF2, 0x44, 0x0F, 0x58, 0xF9, 0xF2, 0x44, 0x0F, 0x11, 0x7D, 0xF0], n: 16 };
+      let mut seg2 = Vec[u8] { buf: [102, 68, 15, 40, 248, 242, 68, 15, 88, 249, 242, 68, 15, 17, 125, 240], n: 16 };
       assert(has_bytes(b, seg2.items()));
       // the chain reload: movsd xmm14, [rbp-16]; movapd xmm0,
       // xmm14 (REX 0x41 — B for the rm only: the movapd REX law
       // the draft's preset-R form broke); addsd xmm0, xmm1
-      let mut seg3 = Vec[u8] { buf: [0xF2, 0x44, 0x0F, 0x10, 0x75, 0xF0, 0x66, 0x41, 0x0F, 0x28, 0xC6, 0xF2, 0x41, 0x0F, 0x58, 0xC1], n: 16 };
+      let mut seg3 = Vec[u8] { buf: [242, 68, 15, 16, 117, 240, 102, 65, 15, 40, 198, 242, 65, 15, 88, 193], n: 16 };
       assert(has_bytes(b, seg3.items()));
     },
   }
@@ -1343,13 +1445,15 @@ test "isel_amd64 7a: a spilled cmp dst writes its REX bytes (the slice-3 latent 
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(21)) });
   let f = IrFunc { name: "ic", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 22, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(22), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("icmpdst: " + e); },
+    Result.Err(e) => {
+      panic("icmpdst: " + e);
+    },
     Result.Ok(b) => {
       // cmp rax, rdx; xor r11d, r11d; setl r11b; mov [rbp-8], r11
-      let mut seg = Vec[u8] { buf: [0x48, 0x39, 0xD0, 0x45, 0x31, 0xDB, 0x41, 0x0F, 0x9C, 0xC3, 0x4C, 0x89, 0x5D, 0xF8], n: 14 };
+      let mut seg = Vec[u8] { buf: [72, 57, 208, 69, 49, 219, 65, 15, 156, 195, 76, 137, 93, 248], n: 14 };
       assert(has_bytes(b, seg.items()));
       // the use reloads through r10 with its own REX.R
-      let mut seg2 = Vec[u8] { buf: [0x4C, 0x8B, 0x55, 0xF8], n: 4 };
+      let mut seg2 = Vec[u8] { buf: [76, 139, 85, 248], n: 4 };
       assert(has_bytes(b, seg2.items()));
     },
   }
@@ -1380,11 +1484,13 @@ test "isel_amd64 7a: both-spilled operands seat between the reloads (the load-at
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(22)) });
   let f = IrFunc { name: "ib", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 23, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(23), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("iboth: " + e); },
+    Result.Err(e) => {
+      panic("iboth: " + e);
+    },
     Result.Ok(b) => {
       // load x (c0, [rbp-8]); mov rax, r10 (the seat); load y
       // (c1, [rbp-16]); add rax, r10
-      let mut seg = Vec[u8] { buf: [0x4C, 0x8B, 0x55, 0xF8, 0x4C, 0x89, 0xD0, 0x4C, 0x8B, 0x55, 0xF0, 0x4C, 0x01, 0xD0], n: 14 };
+      let mut seg = Vec[u8] { buf: [76, 139, 85, 248, 76, 137, 208, 76, 139, 85, 240, 76, 1, 208], n: 14 };
       assert(has_bytes(b, seg.items()));
     },
   }
@@ -1425,11 +1531,13 @@ test "isel_amd64 7a: a both-spilled float cmp rides the slot in memory" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(29)) });
   let f = IrFunc { name: "fb", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 30, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("fboth: " + e); },
+    Result.Err(e) => {
+      panic("fboth: " + e);
+    },
     Result.Ok(b) => {
       // movsd xmm14, [rbp-16] (y=c1); ucomisd xmm14, [rbp-8]
       // (x=c0, the memory rm); xor eax,eax; setae al; ret
-      let mut seg = Vec[u8] { buf: [0xF2, 0x44, 0x0F, 0x10, 0x75, 0xF0, 0x66, 0x44, 0x0F, 0x2E, 0x75, 0xF8, 0x31, 0xC0, 0x0F, 0x93, 0xC0, 0x48, 0x89, 0xC0, 0xC9, 0xC3], n: 22 };
+      let mut seg = Vec[u8] { buf: [242, 68, 15, 16, 117, 240, 102, 68, 15, 46, 117, 248, 49, 192, 15, 147, 192, 72, 137, 192, 201, 195], n: 22 };
       assert(has_bytes(b, seg.items()));
     },
   }
@@ -1456,14 +1564,15 @@ test "isel_amd64 7a: float block args cycle through the xmm14 park" {
   b1.push(IrBlock { id: 1, params: ps, insts: i2, term: Term.Ret(Val.Reg(4)) });
   let f = IrFunc { name: "fs", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(f) {
-    Result.Err(e) => { panic("fswap: " + e); },
+    Result.Err(e) => {
+      panic("fswap: " + e);
+    },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F, 0x66, 0x49, 0x0F, 0x6E, 0xC2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x40, 0x66, 0x49, 0x0F, 0x6E, 0xCA, 0x66, 0x44, 0x0F, 0x28, 0xF1, 0x66, 0x0F, 0x28, 0xC8, 0x66, 0x41, 0x0F, 0x28, 0xC6, 0xE9, 0x00, 0x00, 0x00, 0x00, 0x66, 0x0F, 0x28, 0xD0, 0xF2, 0x0F, 0x58, 0xD1, 0x66, 0x0F, 0x28, 0xC2, 0xC9, 0xC3], n: 67 };
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 248, 63, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 4, 64, 102, 73, 15, 110, 202, 102, 68, 15, 40, 241, 102, 15, 40, 200, 102, 65, 15, 40, 198, 233, 0, 0, 0, 0, 102, 15, 40, 208, 242, 15, 88, 209, 102, 15, 40, 194, 201, 195], n: 67 };
       assert(eq_bytes(b, want.items()));
     },
   }
 }
-
 // ---- slice 7b: the F64 lane on arm64 -------------------------------------------
 //
 // The v-file allocates v0..v7 + v16..v29 (v8..v15 the aapcs64
@@ -1484,13 +1593,15 @@ test "isel_arm64 7b: f64 params seat v0/v1 and the add rides FMOV+FADD" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "fa", params: ps, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("fadd64: " + e); },
+    Result.Err(e) => {
+      panic("fadd64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 16);
-      assert(wd(b, 0) == 0x1E604002);
-      assert(wd(b, 4) == 0x1E612842);
-      assert(wd(b, 8) == 0x1E604040);
-      assert(wd(b, 12) == 0xD65F03C0);
+      assert(wd(b, 0) == 509624322);
+      assert(wd(b, 4) == 509683778);
+      assert(wd(b, 8) == 509624384);
+      assert(wd(b, 12) == 3596551104);
     },
   }
 }
@@ -1506,17 +1617,19 @@ test "isel_arm64 7b: f64 consts ladder into x17 then FMOV; FMUL" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "fm", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("fmul64: " + e); },
+    Result.Err(e) => {
+      panic("fmul64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 40);
-      assert(wd(b, 0) == 0xD2800011);
-      assert(wd(b, 4) == 0xF2E80091);
-      assert(wd(b, 8) == 0x9E670220);
-      assert(wd(b, 16) == 0xF2E7FF11);
-      assert(wd(b, 20) == 0x9E670221);
-      assert(wd(b, 28) == 0x1E610842);
-      assert(wd(b, 32) == 0x1E604040);
-      assert(wd(b, 36) == 0xD65F03C0);
+      assert(wd(b, 0) == 3531603985);
+      assert(wd(b, 4) == 4075290769);
+      assert(wd(b, 8) == 2657550880);
+      assert(wd(b, 16) == 4075290385);
+      assert(wd(b, 20) == 2657550881);
+      assert(wd(b, 28) == 509675586);
+      assert(wd(b, 32) == 509624384);
+      assert(wd(b, 36) == 3596551104);
     },
   }
 }
@@ -1534,12 +1647,14 @@ test "isel_arm64 7b: the float conds are the IEEE verdicts directly (FCMP + CSET
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "fn", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("fne64: " + e); },
+    Result.Err(e) => {
+      panic("fne64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 36);
-      assert(wd(b, 24) == 0x1E612000);
-      assert(wd(b, 28) == 0x9A9F07E0);
-      assert(wd(b, 32) == 0xD65F03C0);
+      assert(wd(b, 24) == 509681664);
+      assert(wd(b, 28) == 2594113504);
+      assert(wd(b, 32) == 3596551104);
     },
   }
 }
@@ -1561,14 +1676,16 @@ test "isel_arm64 7b: the ordered compare swaps (FCMP y,x) and fuses (b.gt)" {
   b1.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: ib, term: Term.Ret(Val.Reg(4)) });
   let f = IrFunc { name: "fl", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("flt64: " + e); },
+    Result.Err(e) => {
+      panic("flt64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 52);
-      assert(wd(b, 24) == 0x1E602020);
+      assert(wd(b, 24) == 509616160);
       // B.GT (cond 12) + the patched +2 displacement
-      assert(wd(b, 28) == 0x5400004C);
-      assert(wd(b, 32) == 0x14000003);
-      assert(wd(b, 36) == 0xD2800540);
+      assert(wd(b, 28) == 1409286220);
+      assert(wd(b, 32) == 335544323);
+      assert(wd(b, 36) == 3531605312);
     },
   }
 }
@@ -1594,16 +1711,18 @@ test "isel_arm64 7b: float spills ride the D-width STR/LDR through v30/v31" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(25)) });
   let f = IrFunc { name: "fp", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: n as u32, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes64(n), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("fpress64: " + e); },
+    Result.Err(e) => {
+      panic("fpress64: " + e);
+    },
     Result.Ok(b) => {
       // the prologue grew the frame (sub sp,sp,#16)
-      assert(wd(b, 0) == 0xD10083FF);
+      assert(wd(b, 0) == 3506471935);
       // the spilled const: FMOV D31,X17; STR D31,[sp,#0]
-      let mut s1 = Vec[u8] { buf: [0x3F, 0x02, 0x67, 0x9E, 0xFF, 0x03, 0x00, 0xFD], n: 8 };
+      let mut s1 = Vec[u8] { buf: [63, 2, 103, 158, 255, 3, 0, 253], n: 8 };
       assert(has_bytes(b, s1.items()));
       // the spilled add: FMOV D31,D0; FADD D31,D31,D1; STR
       // D31,[sp,#16] (slot 2); LDR D30,[sp,#16]; FMOV D0,D30
-      let mut s2 = Vec[u8] { buf: [0x1F, 0x40, 0x60, 0x1E, 0xFF, 0x2B, 0x61, 0x1E, 0xFF, 0x0B, 0x00, 0xFD, 0xFE, 0x0B, 0x40, 0xFD, 0xC0, 0x43, 0x60, 0x1E], n: 20 };
+      let mut s2 = Vec[u8] { buf: [31, 64, 96, 30, 255, 43, 97, 30, 255, 11, 0, 253, 254, 11, 64, 253, 192, 67, 96, 30], n: 20 };
       assert(has_bytes(b, s2.items()));
     },
   }
@@ -1628,15 +1747,16 @@ test "isel_arm64 7b: float block args cycle through the v30 park" {
   b1.push(IrBlock { id: 1, params: ps, insts: i2, term: Term.Ret(Val.Reg(4)) });
   let f = IrFunc { name: "fs", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("fswap64: " + e); },
+    Result.Err(e) => {
+      panic("fswap64: " + e);
+    },
     Result.Ok(b) => {
       // after the consts: FMOV D30,D1; FMOV D1,D0; FMOV D0,D30
-      let mut s1 = Vec[u8] { buf: [0x3E, 0x40, 0x60, 0x1E, 0x01, 0x40, 0x60, 0x1E, 0xC0, 0x43, 0x60, 0x1E], n: 12 };
+      let mut s1 = Vec[u8] { buf: [62, 64, 96, 30, 1, 64, 96, 30, 192, 67, 96, 30], n: 12 };
       assert(has_bytes(b, s1.items()));
     },
   }
 }
-
 // ---- slice 8: the native driver seam --------------------------------------------
 //
 // build_native: the first REAL rho source compiled natively —
@@ -1647,35 +1767,47 @@ test "isel_arm64 7b: float block args cycle through the v30 park" {
 // richer than the isel's op surface refuses BY NAME.
 test "native seam: a real rho source compiles to ELF on both arches; out-of-surface refuses by name" {
   match build_native("tests/ir/native1.rho", "amd64") {
-    Result.Err(e) => { panic("seam-amd64: " + e); },
+    Result.Err(e) => {
+      panic("seam-amd64: " + e);
+    },
     Result.Ok(b) => {
       // ELF magic + a 64-bit ET_EXEC
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[4] == 2 && b[5] == 1);
       assert(b[18] == 62 && b[19] == 0);
       // the entry stub: call rel32 +12
-      assert(b[120] == 0xE8 && b[121] == 12);
+      assert(b[120] == 232 && b[121] == 12);
     },
   }
   match build_native("tests/ir/native1.rho", "arm64") {
-    Result.Err(e) => { panic("seam-arm64: " + e); },
+    Result.Err(e) => {
+      panic("seam-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       // EM_AARCH64 = 183
       assert(b[18] == 183 && b[19] == 0);
       // the entry stub: bl +3
-      assert(b[120] == 0x03 && b[121] == 0x00 && b[123] == 0x94);
+      assert(b[120] == 3 && b[121] == 0 && b[123] == 148);
     },
   }
   // a program whose IR leaves the slice (string len lowers a
   // Ref lane) refuses BY NAME — the honest gate
   match build_native("tests/ir/native2.rho", "amd64") {
-    Result.Ok(_) => { panic("the string program must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "not in")); },
+    Result.Ok(_) => {
+      panic("the string program must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "not in"));
+    },
   }
   match build_native("tests/ir/native1.rho", "riscv") {
-    Result.Ok(_) => { panic("unknown arch must refuse"); },
-    Result.Err(e) => { assert(str_contains(e, "unknown arch")); },
+    Result.Ok(_) => {
+      panic("unknown arch must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown arch"));
+    },
   }
 }
 test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/store tails)" {
@@ -1691,9 +1823,11 @@ test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/st
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
     let f = IrFunc { name: "fl", params: ps, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(f) {
-      Result.Err(e) => { panic("fl64: " + e); },
+      Result.Err(e) => {
+        panic("fl64: " + e);
+      },
       Result.Ok(b) => {
-        let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x48, 0x89, 0xF8, 0xF2, 0x0F, 0x10, 0x40, 0x08, 0x66, 0x0F, 0x28, 0xC0, 0xC9, 0xC3], n: 18 };
+        let mut want = Vec[u8] { buf: [85, 72, 137, 229, 72, 137, 248, 242, 15, 16, 64, 8, 102, 15, 40, 192, 201, 195], n: 18 };
         assert(eq_bytes(b, want.items()));
       },
     }
@@ -1711,9 +1845,11 @@ test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/st
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.I64(0)) });
     let f = IrFunc { name: "fs", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(f) {
-      Result.Err(e) => { panic("fs64: " + e); },
+      Result.Err(e) => {
+        panic("fs64: " + e);
+      },
       Result.Ok(b) => {
-        let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x48, 0x89, 0xF8, 0xF2, 0x0F, 0x11, 0x40, 0x10, 0x48, 0xB8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC9, 0xC3], n: 24 };
+        let mut want = Vec[u8] { buf: [85, 72, 137, 229, 72, 137, 248, 242, 15, 17, 64, 16, 72, 184, 0, 0, 0, 0, 0, 0, 0, 0, 201, 195], n: 24 };
         assert(eq_bytes(b, want.items()));
       },
     }
@@ -1729,10 +1865,12 @@ test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/st
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
     let f = IrFunc { name: "fl", params: ps, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_arm64(f) {
-      Result.Err(e) => { panic("fl64a: " + e); },
+      Result.Err(e) => {
+        panic("fl64a: " + e);
+      },
       Result.Ok(b) => {
-        assert(wd(b, 0) == 0xFD400400);
-        assert(wd(b, 4) == 0xD65F03C0);
+        assert(wd(b, 0) == 4248830976);
+        assert(wd(b, 4) == 3596551104);
       },
     }
   };
@@ -1748,11 +1886,13 @@ test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/st
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.I64(0)) });
     let f = IrFunc { name: "fs", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_arm64(f) {
-      Result.Err(e) => { panic("fs64a: " + e); },
+      Result.Err(e) => {
+        panic("fs64a: " + e);
+      },
       Result.Ok(b) => {
-        assert(wd(b, 0) == 0xFD000800);
-        assert(wd(b, 4) == 0xD2800000);
-        assert(wd(b, 8) == 0xD65F03C0);
+        assert(wd(b, 0) == 4244637696);
+        assert(wd(b, 4) == 3531603968);
+        assert(wd(b, 8) == 3596551104);
       },
     }
   }
@@ -1761,19 +1901,23 @@ test "native seam 8c: the float lane through real rho source; literals materiali
   // native3: scale(2.5,1.5)+2.5 == 6.25 -> 42 — f64 params,
   // fmul/fadd over literal operands, the eq law, const rets
   match build_native("tests/ir/native3.rho", "amd64") {
-    Result.Err(e) => { panic("flt-seam-amd64: " + e); },
+    Result.Err(e) => {
+      panic("flt-seam-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 62 && b[19] == 0);
-      assert(b[120] == 0xE8 && b[121] == 12);
+      assert(b[120] == 232 && b[121] == 12);
     },
   }
   match build_native("tests/ir/native3.rho", "arm64") {
-    Result.Err(e) => { panic("flt-seam-arm64: " + e); },
+    Result.Err(e) => {
+      panic("flt-seam-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 183 && b[19] == 0);
-      assert(b[120] == 0x03 && b[123] == 0x94);
+      assert(b[120] == 3 && b[123] == 148);
     },
   }
 }
@@ -1783,14 +1927,18 @@ test "native seam 8d: loops from real rho source (the back edge + const block ar
   // args materialize in the seam), the fused le compare
   // branches the back edge
   match build_native("tests/ir/native4.rho", "amd64") {
-    Result.Err(e) => { panic("loop-seam-amd64: " + e); },
+    Result.Err(e) => {
+      panic("loop-seam-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 62 && b[19] == 0);
     },
   }
   match build_native("tests/ir/native4.rho", "arm64") {
-    Result.Err(e) => { panic("loop-seam-arm64: " + e); },
+    Result.Err(e) => {
+      panic("loop-seam-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 183 && b[19] == 0);
@@ -1816,9 +1964,11 @@ test "isel div 8e: amd64 idiv/div ride the seat law (cqo|xor edx; the dividend r
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
     let f = IrFunc { name: "dq", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(f) {
-      Result.Err(e) => { panic("divs-rr: " + e); },
+      Result.Err(e) => {
+        panic("divs-rr: " + e);
+      },
       Result.Ok(b) => {
-        let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x49, 0x89, 0xFB, 0x48, 0x89, 0xF7, 0x4C, 0x89, 0xDE, 0x49, 0x89, 0xF0, 0x4C, 0x89, 0xC0, 0x48, 0x99, 0x48, 0xF7, 0xFF, 0x49, 0x89, 0xC0, 0x4C, 0x89, 0xC0, 0xC9, 0xC3], n: 32 };
+        let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 137, 251, 72, 137, 247, 76, 137, 222, 73, 137, 240, 72, 131, 255, 0, 15, 133, 71, 0, 0, 0, 233, 24, 0, 0, 0, 112, 97, 110, 105, 99, 58, 32, 100, 105, 118, 105, 115, 105, 111, 110, 32, 98, 121, 32, 122, 101, 114, 111, 10, 72, 141, 53, 225, 255, 255, 255, 72, 199, 199, 2, 0, 0, 0, 72, 199, 194, 24, 0, 0, 0, 184, 1, 0, 0, 0, 15, 5, 72, 199, 199, 101, 0, 0, 0, 184, 60, 0, 0, 0, 15, 5, 76, 137, 192, 72, 153, 72, 247, 255, 73, 137, 192, 76, 137, 192, 201, 195], n: 113 };
         assert(eq_bytes(b, want.items()));
       },
     }
@@ -1836,9 +1986,11 @@ test "isel div 8e: amd64 idiv/div ride the seat law (cqo|xor edx; the dividend r
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(0)) });
     let f = IrFunc { name: "rl", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(f) {
-      Result.Err(e) => { panic("rems-ll: " + e); },
+      Result.Err(e) => {
+        panic("rems-ll: " + e);
+      },
       Result.Ok(b) => {
-        let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x49, 0xBA, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4C, 0x89, 0xD6, 0x49, 0xBA, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x48, 0x89, 0xF0, 0x48, 0x99, 0x49, 0xF7, 0xFA, 0x48, 0x89, 0xD6, 0x48, 0x89, 0xF0, 0xC9, 0xC3], n: 43 };
+        let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 17, 0, 0, 0, 0, 0, 0, 0, 76, 137, 214, 73, 186, 5, 0, 0, 0, 0, 0, 0, 0, 73, 131, 250, 0, 15, 133, 71, 0, 0, 0, 233, 24, 0, 0, 0, 112, 97, 110, 105, 99, 58, 32, 100, 105, 118, 105, 115, 105, 111, 110, 32, 98, 121, 32, 122, 101, 114, 111, 10, 72, 141, 53, 225, 255, 255, 255, 72, 199, 199, 2, 0, 0, 0, 72, 199, 194, 24, 0, 0, 0, 184, 1, 0, 0, 0, 15, 5, 72, 199, 199, 101, 0, 0, 0, 184, 60, 0, 0, 0, 15, 5, 72, 137, 240, 72, 153, 73, 247, 250, 72, 137, 214, 72, 137, 240, 201, 195], n: 124 };
         assert(eq_bytes(b, want.items()));
       },
     }
@@ -1856,17 +2008,20 @@ test "isel div 8e: amd64 idiv/div ride the seat law (cqo|xor edx; the dividend r
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
     let f = IrFunc { name: "du", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(f) {
-      Result.Err(e) => { panic("divu-rl: " + e); },
+      Result.Err(e) => {
+        panic("divu-rl: " + e);
+      },
       Result.Ok(b) => {
-        let mut want = Vec[u8] { buf: [0x55, 0x48, 0x89, 0xE5, 0x48, 0x89, 0xFE, 0x48, 0x89, 0xF7, 0x49, 0xBA, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x48, 0x89, 0xF8, 0x31, 0xD2, 0x49, 0xF7, 0xF2, 0x48, 0x89, 0xC7, 0x48, 0x89, 0xF8, 0xC9, 0xC3], n: 36 };
+        let mut want = Vec[u8] { buf: [85, 72, 137, 229, 72, 137, 254, 72, 137, 247, 73, 186, 4, 0, 0, 0, 0, 0, 0, 0, 73, 131, 250, 0, 15, 133, 71, 0, 0, 0, 233, 24, 0, 0, 0, 112, 97, 110, 105, 99, 58, 32, 100, 105, 118, 105, 115, 105, 111, 110, 32, 98, 121, 32, 122, 101, 114, 111, 10, 72, 141, 53, 225, 255, 255, 255, 72, 199, 199, 2, 0, 0, 0, 72, 199, 194, 24, 0, 0, 0, 184, 1, 0, 0, 0, 15, 5, 72, 199, 199, 101, 0, 0, 0, 184, 60, 0, 0, 0, 15, 5, 72, 137, 248, 49, 210, 73, 247, 242, 72, 137, 199, 72, 137, 248, 201, 195], n: 117 };
         assert(eq_bytes(b, want.items()));
       },
     }
-  };
+  }
 }
 test "isel div 8e: arm64 SDIV/UDIV three-register + the MSUB rem tail; the int both-literal seat" {
-  // reg-reg DivS: SDIV X2,X0,X1 (0x9AC10C02) — no fixed file,
-  // the params ARE their homes, one word
+  // reg-reg DivS: CBNZ X1,.div (the runtime-zero check, cut 5)
+  // skips the 15-word trap tail; SDIV X2,X0,X1 (0x9AC10C02) —
+  // no fixed file, the params ARE their homes
   {
     let lv = Vec[u32] { buf: [1, 1, 1], n: 3 };
     let mut ps = Vec[IrParam] { buf: [], n: 0 };
@@ -1878,12 +2033,34 @@ test "isel div 8e: arm64 SDIV/UDIV three-register + the MSUB rem tail; the int b
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
     let f = IrFunc { name: "dq", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_arm64(f) {
-      Result.Err(e) => { panic("divs-rr-a: " + e); },
+      Result.Err(e) => {
+        panic("divs-rr-a: " + e);
+      },
       Result.Ok(b) => {
-        assert(len(b) as i32 == 12);
-        assert(wd(b, 0) == 0x9AC10C02);
-        assert(wd(b, 4) == 0xAA0203E0);
-        assert(wd(b, 8) == 0xD65F03C0);
+        assert(len(b) as i32 == 76);
+        // CBNZ X1, +16 words
+        assert(wd(b, 0) == 3036676609);
+        // B +7 (over the msg)
+        assert(wd(b, 4) == 335544327);
+        // ADR X1, -24
+        assert(wd(b, 32) == 285212481);
+        // movz w0,#2
+        assert(wd(b, 36) == 1384120384);
+        // movz w2,#24
+        assert(wd(b, 40) == 1384121090);
+        // movz x8,#64
+        assert(wd(b, 44) == 3531606024);
+        // svc (write)
+        assert(wd(b, 48) == 3556769793);
+        // movz x0,#101
+        assert(wd(b, 52) == 3531607200);
+        // movz x8,#93
+        assert(wd(b, 56) == 3531606952);
+        // svc (exit)
+        assert(wd(b, 60) == 3556769793);
+        assert(wd(b, 64) == 2596342786);
+        assert(wd(b, 68) == 2852258784);
+        assert(wd(b, 72) == 3596551104);
       },
     }
   };
@@ -1901,15 +2078,19 @@ test "isel div 8e: arm64 SDIV/UDIV three-register + the MSUB rem tail; the int b
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(0)) });
     let f = IrFunc { name: "rl", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_arm64(f) {
-      Result.Err(e) => { panic("rems-ll-a: " + e); },
+      Result.Err(e) => {
+        panic("rems-ll-a: " + e);
+      },
       Result.Ok(b) => {
-        assert(len(b) as i32 == 24);
-        assert(wd(b, 0) == 0xD2800231);
-        assert(wd(b, 4) == 0xAA1103E0);
-        assert(wd(b, 8) == 0xD28000B1);
-        assert(wd(b, 12) == 0x9AD10C10);
-        assert(wd(b, 16) == 0x9B118200);
-        assert(wd(b, 20) == 0xD65F03C0);
+        assert(len(b) as i32 == 88);
+        assert(wd(b, 0) == 3531604529);
+        assert(wd(b, 4) == 2853241824);
+        assert(wd(b, 8) == 3531604145);
+        // CBNZ X17, +16 words
+        assert(wd(b, 12) == 3036676625);
+        assert(wd(b, 76) == 2597391376);
+        assert(wd(b, 80) == 2601615872);
+        assert(wd(b, 84) == 3596551104);
       },
     }
   };
@@ -1926,16 +2107,20 @@ test "isel div 8e: arm64 SDIV/UDIV three-register + the MSUB rem tail; the int b
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
     let f = IrFunc { name: "du", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_arm64(f) {
-      Result.Err(e) => { panic("divu-rl-a: " + e); },
+      Result.Err(e) => {
+        panic("divu-rl-a: " + e);
+      },
       Result.Ok(b) => {
-        assert(len(b) as i32 == 16);
-        assert(wd(b, 0) == 0xD2800091);
-        assert(wd(b, 4) == 0x9AD10801);
-        assert(wd(b, 8) == 0xAA0103E0);
-        assert(wd(b, 12) == 0xD65F03C0);
+        assert(len(b) as i32 == 80);
+        assert(wd(b, 0) == 3531604113);
+        // CBNZ X17, +16 words
+        assert(wd(b, 4) == 3036676625);
+        assert(wd(b, 68) == 2597390337);
+        assert(wd(b, 72) == 2852193248);
+        assert(wd(b, 76) == 3596551104);
       },
     }
-  };
+  }
 }
 test "isel_arm64 8e: the reload/def parks (x10/x11) never seat homes" {
   // eleven simultaneous i64 lives over the fourteen allocatable
@@ -1967,23 +2152,25 @@ test "isel_arm64 8e: the reload/def parks (x10/x11) never seat homes" {
   }
   let f = IrFunc { name: "p11", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 21, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("p11: " + e); },
+    Result.Err(e) => {
+      panic("p11: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) as i32 == 88);
       // the const ladder: homes x0..x9, then X12 for the 11th
       let mut i = 0;
       while i < 10 {
-        let lw = ((i + 1) << 5) + i;
+        let lw = (i + 1 << 5) + i;
         let off = i * 4;
-        assert(wd(b, off) == 0xD2800000 + lw as i64);
+        assert(wd(b, off) == 3531603968 + lw as i64);
         i = i + 1;
       }
-      assert(wd(b, 40) == 0xD280016C);
+      assert(wd(b, 40) == 3531604332);
       // the chain's first add seats in x13 (x10/x11 still parks),
       // and the last word consumes X12
-      assert(wd(b, 44) == 0x8B01000D);
-      assert(wd(b, 80) == 0x8B0C0020);
-      assert(wd(b, 84) == 0xD65F03C0);
+      assert(wd(b, 44) == 2332098573);
+      assert(wd(b, 80) == 2332819488);
+      assert(wd(b, 84) == 3596551104);
     },
   }
 }
@@ -1996,20 +2183,22 @@ test "native seam 8e: the divide family through real rho source (both arches)" {
   // entry stub; the div encodings themselves ride the exec proof
   // (native_smoke's =rhodiv legs, exit 42 under real kernels)
   match build_native("tests/ir/native5.rho", "amd64") {
-    Result.Err(e) => { panic("div-seam-amd64: " + e); },
+    Result.Err(e) => {
+      panic("div-seam-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 62 && b[19] == 0);
-      assert(b[120] == 0xE8 && b[121] == 12);
+      assert(b[120] == 232 && b[121] == 12);
       // the cqo|idiv pair and the xor|div pair both ride the image
       let mut has_s = false;
       let mut has_u = false;
       let mut i = 0;
       while i + 4 < len(b) as i32 {
-        if b[i as usize] == 0x48 && b[(i + 1) as usize] == 0x99 && b[(i + 2) as usize] == 0x48 && b[(i + 3) as usize] == 0xF7 {
+        if b[i as usize] == 72 && b[(i + 1) as usize] == 153 && b[(i + 2) as usize] == 72 && b[(i + 3) as usize] == 247 {
           has_s = true;
         }
-        if b[i as usize] == 0x31 && b[(i + 1) as usize] == 0xD2 && b[(i + 2) as usize] == 0x48 && b[(i + 3) as usize] == 0xF7 {
+        if b[i as usize] == 49 && b[(i + 1) as usize] == 210 && b[(i + 2) as usize] == 72 && b[(i + 3) as usize] == 247 {
           has_u = true;
         }
         i = i + 1;
@@ -2019,20 +2208,22 @@ test "native seam 8e: the divide family through real rho source (both arches)" {
     },
   }
   match build_native("tests/ir/native5.rho", "arm64") {
-    Result.Err(e) => { panic("div-seam-arm64: " + e); },
+    Result.Err(e) => {
+      panic("div-seam-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 183 && b[19] == 0);
-      assert(b[120] == 0x03 && b[123] == 0x94);
+      assert(b[120] == 3 && b[123] == 148);
       // SDIV (0x9AC10C02) and UDIV (0x9AC10802) words present
       let mut has_s = false;
       let mut has_u = false;
       let mut i = 0;
       while i + 4 <= len(b) as i32 {
-        if wd(b, i) == 0x9AC10C02 {
+        if wd(b, i) == 2596342786 {
           has_s = true;
         }
-        if wd(b, i) == 0x9AC10802 {
+        if wd(b, i) == 2596341762 {
           has_u = true;
         }
         i = i + 4;
@@ -2051,19 +2242,23 @@ test "native seam 8h: cross-module call through real source (the reachability fi
   // per-IMAGE, not per-source-module). Exit parity rides the
   // native_diff legs
   match build_native("tests/ir/native6.rho", "amd64") {
-    Result.Err(e) => { panic("mod-seam-amd64: " + e); },
+    Result.Err(e) => {
+      panic("mod-seam-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 62 && b[19] == 0);
-      assert(b[120] == 0xE8 && b[121] == 12);
+      assert(b[120] == 232 && b[121] == 12);
     },
   }
   match build_native("tests/ir/native6.rho", "arm64") {
-    Result.Err(e) => { panic("mod-seam-arm64: " + e); },
+    Result.Err(e) => {
+      panic("mod-seam-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 183 && b[19] == 0);
-      assert(b[120] == 0x03 && b[123] == 0x94);
+      assert(b[120] == 3 && b[123] == 148);
     },
   }
 }
@@ -2075,7 +2270,9 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
   // the scratch with itself and spun forever), the closing div
   // reads both operands from slots
   match build_native("tests/ir/native7b.rho", "amd64") {
-    Result.Err(e) => { panic("spill-seam-amd64: " + e); },
+    Result.Err(e) => {
+      panic("spill-seam-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 62 && b[19] == 0);
@@ -2088,13 +2285,13 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
       let mut has_mcmp = false;
       let mut i = 0;
       while i + 4 <= len(b) as i32 {
-        if b[i as usize] == 0x48 && b[(i + 1) as usize] == 0x81 && b[(i + 2) as usize] == 0xEC {
+        if b[i as usize] == 72 && b[(i + 1) as usize] == 129 && b[(i + 2) as usize] == 236 {
           has_frame = true;
         }
-        if b[i as usize] == 0x48 && b[(i + 1) as usize] == 0x89 && b[(i + 2) as usize] == 0x75 && b[(i + 3) as usize] == 0xF8 {
+        if b[i as usize] == 72 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 117 && b[(i + 3) as usize] == 248 {
           has_store = true;
         }
-        if b[i as usize] == 0x4C && b[(i + 1) as usize] == 0x39 && b[(i + 2) as usize] == 0x55 && b[(i + 3) as usize] == 0xB8 {
+        if b[i as usize] == 76 && b[(i + 1) as usize] == 57 && b[(i + 2) as usize] == 85 && b[(i + 3) as usize] == 184 {
           has_mcmp = true;
         }
         i = i + 1;
@@ -2109,7 +2306,9 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
   // #imm]; STR x10,[sp,#imm2]), the both-spilled div reads its
   // operands from slots (SDIV over the x10/x17 reloads)
   match build_native("tests/ir/native7.rho", "arm64") {
-    Result.Err(e) => { panic("spill-seam-arm64: " + e); },
+    Result.Err(e) => {
+      panic("spill-seam-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 183 && b[19] == 0);
@@ -2118,13 +2317,13 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
       let mut i = 0;
       while i + 8 <= len(b) as i32 {
         // LDR x10, [sp, #0xb0]; STR x10, [sp, #0x90] (the p pair)
-        if wd(b, i) == 0xF9405BEA && wd(b, i + 4) == 0xF9004BEA {
+        if wd(b, i) == 4181744618 && wd(b, i + 4) == 4177546218 {
           has_bridge = true;
         }
         // sdiv Xd, x10, x17 — the both-spilled operands ride the
         // two reload scratches (0x9AD10D40 = sdiv x0, x10, x17;
         // NOT native5's homed-operand word)
-        if wd(b, i) == 0x9AD10D40 {
+        if wd(b, i) == 2597391680 {
           has_sdiv = true;
         }
         i = i + 1;
@@ -2138,14 +2337,16 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
   // disp32 tail (e.g. 4C 89 9D D0 FE FF FF = mov [rbp-0x130], r11),
   // the ceiling refusal moved to the 4096-slot sanity cap
   match build_native("tests/ir/native7.rho", "amd64") {
-    Result.Err(e) => { panic("spill-wide-amd64: " + e); },
+    Result.Err(e) => {
+      panic("spill-wide-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
       assert(b[18] == 62 && b[19] == 0);
       let mut has_disp32 = false;
       let mut i = 0;
       while i + 7 <= len(b) as i32 {
-        if b[i as usize] == 0x4C && b[(i + 1) as usize] == 0x89 && b[(i + 2) as usize] == 0x9D && b[(i + 3) as usize] == 0xD0 && b[(i + 4) as usize] == 0xFE && b[(i + 5) as usize] == 0xFF && b[(i + 6) as usize] == 0xFF {
+        if b[i as usize] == 76 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 157 && b[(i + 3) as usize] == 208 && b[(i + 4) as usize] == 254 && b[(i + 5) as usize] == 255 && b[(i + 6) as usize] == 255 {
           has_disp32 = true;
         }
         i = i + 1;
@@ -2159,69 +2360,79 @@ test "native 9a: the mnemonic layer — the entry stubs pin their whole bytes" {
   // target the tail label; the fixups patch to +12 rel32 / +3
   // rel26 words — the exact positional constants the hand-pushed
   // bytes carried): the whole stub bytes pin, payload rides after
-  let pl = Vec[u8] { buf: [0xC3, 0x90], n: 2 };
+  let pl = Vec[u8] { buf: [195, 144], n: 2 };
   match entry_stub_amd64(pl.items()) {
-    Result.Err(e) => { panic("stub-amd64: " + e); },
+    Result.Err(e) => {
+      panic("stub-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 19);
       // call .tail (rel32 = 12); mov rdi,rax; mov rax,60; syscall
-      assert(b[0] == 0xE8);
+      assert(b[0] == 232);
       assert(b[1] == 12 && b[2] == 0 && b[3] == 0 && b[4] == 0);
-      assert(b[5] == 0x48 && b[6] == 0x89 && b[7] == 0xC7);
-      assert(b[8] == 0x48 && b[9] == 0xC7 && b[10] == 0xC0);
+      assert(b[5] == 72 && b[6] == 137 && b[7] == 199);
+      assert(b[8] == 72 && b[9] == 199 && b[10] == 192);
       assert(b[11] == 60 && b[12] == 0 && b[13] == 0 && b[14] == 0);
-      assert(b[15] == 0x0F && b[16] == 0x05);
-      assert(b[17] == 0xC3 && b[18] == 0x90);
+      assert(b[15] == 15 && b[16] == 5);
+      assert(b[17] == 195 && b[18] == 144);
     },
   }
-  let pl2 = Vec[u8] { buf: [0xC0, 0x03, 0x5F, 0xD6], n: 4 };
+  let pl2 = Vec[u8] { buf: [192, 3, 95, 214], n: 4 };
   match entry_stub_arm64(pl2.items()) {
-    Result.Err(e) => { panic("stub-arm64: " + e); },
+    Result.Err(e) => {
+      panic("stub-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 16);
       // bl .tail (imm26 = 3); movz x8,#93; svc #0; the payload ret
-      assert(b[0] == 0x03 && b[1] == 0x00 && b[2] == 0x00 && b[3] == 0x94);
-      assert(b[4] == 0xA8 && b[5] == 0x0B && b[6] == 0x80 && b[7] == 0xD2);
-      assert(b[8] == 0x01 && b[9] == 0x00 && b[10] == 0x00 && b[11] == 0xD4);
-      assert(b[12] == 0xC0 && b[13] == 0x03 && b[14] == 0x5F && b[15] == 0xD6);
+      assert(b[0] == 3 && b[1] == 0 && b[2] == 0 && b[3] == 148);
+      assert(b[4] == 168 && b[5] == 11 && b[6] == 128 && b[7] == 210);
+      assert(b[8] == 1 && b[9] == 0 && b[10] == 0 && b[11] == 212);
+      assert(b[12] == 192 && b[13] == 3 && b[14] == 95 && b[15] == 214);
     },
   }
 }
 test "native 9b: the runtime lib's first cut (memcpy/memset/abort, both ISAs)" {
   // nmemcpy amd64: mov rax,rdi; mov rcx,rdx; rep movsb; ret
   match rt_fn_bytes_amd64("nmemcpy") {
-    Result.Err(e) => { panic("rt9b-memcpy-amd64: " + e); },
+    Result.Err(e) => {
+      panic("rt9b-memcpy-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 9);
-      assert(b[0] == 0x48 && b[1] == 0x89 && b[2] == 0xF8);
-      assert(b[3] == 0x48 && b[4] == 0x89 && b[5] == 0xD1);
-      assert(b[6] == 0xF3 && b[7] == 0xA4);
-      assert(b[8] == 0xC3);
+      assert(b[0] == 72 && b[1] == 137 && b[2] == 248);
+      assert(b[3] == 72 && b[4] == 137 && b[5] == 209);
+      assert(b[6] == 243 && b[7] == 164);
+      assert(b[8] == 195);
     },
   }
   // nmemset amd64: r8 parks dst; rcx=len; al=sil; rep stosb; rax=r8; ret
   match rt_fn_bytes_amd64("nmemset") {
-    Result.Err(e) => { panic("rt9b-memset-amd64: " + e); },
+    Result.Err(e) => {
+      panic("rt9b-memset-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 15);
-      assert(b[0] == 0x49 && b[1] == 0x89 && b[2] == 0xF8);
-      assert(b[3] == 0x48 && b[4] == 0x89 && b[5] == 0xD1);
-      assert(b[6] == 0x40 && b[7] == 0x88 && b[8] == 0xF0);
-      assert(b[9] == 0xF3 && b[10] == 0xAA);
-      assert(b[11] == 0x4C && b[12] == 0x89 && b[13] == 0xC0);
-      assert(b[14] == 0xC3);
+      assert(b[0] == 73 && b[1] == 137 && b[2] == 248);
+      assert(b[3] == 72 && b[4] == 137 && b[5] == 209);
+      assert(b[6] == 64 && b[7] == 136 && b[8] == 240);
+      assert(b[9] == 243 && b[10] == 170);
+      assert(b[11] == 76 && b[12] == 137 && b[13] == 192);
+      assert(b[14] == 195);
     },
   }
   // nabort amd64: exit(101) — spec §7's panic code (the message
   // rides the print/strings cut)
   match rt_fn_bytes_amd64("nabort") {
-    Result.Err(e) => { panic("rt9b-abort-amd64: " + e); },
+    Result.Err(e) => {
+      panic("rt9b-abort-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 14);
-      assert(b[0] == 0x48 && b[1] == 0xC7 && b[2] == 0xC7);
+      assert(b[0] == 72 && b[1] == 199 && b[2] == 199);
       assert(b[3] == 101);
-      assert(b[7] == 0xB8 && b[8] == 60);
-      assert(b[12] == 0x0F && b[13] == 0x05);
+      assert(b[7] == 184 && b[8] == 60);
+      assert(b[12] == 15 && b[13] == 5);
     },
   }
   // nmemcpy arm64: the byte-index loop — movz x3,#0; the
@@ -2229,40 +2440,45 @@ test "native 9b: the runtime lib's first cut (memcpy/memset/abort, both ISAs)" {
   // ride the labels (word[1]'s imm19 and word[6]'s imm26 are
   // small backwards/forwards hops)
   match rt_fn_bytes_arm64("nmemcpy") {
-    Result.Err(e) => { panic("rt9b-memcpy-arm64: " + e); },
+    Result.Err(e) => {
+      panic("rt9b-memcpy-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 32);
-      assert(wd(b, 0) == 0xD2800003);
-      assert(wd(b, 4) == 0xEB02007F);
-      assert(wd(b, 12) == 0x38636829);
-      assert(wd(b, 16) == 0x38236809);
-      assert(wd(b, 20) == 0x91000463);
-      assert(wd(b, 28) == 0xD65F03C0);
+      assert(wd(b, 0) == 3531603971);
+      assert(wd(b, 4) == 3942776959);
+      assert(wd(b, 12) == 946038825);
+      assert(wd(b, 16) == 941844489);
+      assert(wd(b, 20) == 2432697443);
+      assert(wd(b, 28) == 3596551104);
     },
   }
   // nmemset arm64: the store-only loop
   match rt_fn_bytes_arm64("nmemset") {
-    Result.Err(e) => { panic("rt9b-memset-arm64: " + e); },
+    Result.Err(e) => {
+      panic("rt9b-memset-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 28);
-      assert(wd(b, 0) == 0xD2800003);
+      assert(wd(b, 0) == 3531603971);
       // strb w1, [x0, x3] — the byte arg stores direct
-      assert(wd(b, 12) == 0x38236801);
-      assert(wd(b, 24) == 0xD65F03C0);
+      assert(wd(b, 12) == 941844481);
+      assert(wd(b, 24) == 3596551104);
     },
   }
   // nabort arm64: movz x0,#101; movz x8,#93; svc #0
   match rt_fn_bytes_arm64("nabort") {
-    Result.Err(e) => { panic("rt9b-abort-arm64: " + e); },
+    Result.Err(e) => {
+      panic("rt9b-abort-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 12);
-      assert(wd(b, 0) == (0xD2800000 | (101 << 5)));
-      assert(wd(b, 4) == 0xD2800BA8);
-      assert(wd(b, 8) == 0xD4000001);
+      assert(wd(b, 0) == (3531603968 | 101 << 5));
+      assert(wd(b, 4) == 3531606952);
+      assert(wd(b, 8) == 3556769793);
     },
   }
 }
-
 test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
   // nalloc amd64: movabs rax,BSS_BASE; mov rcx,[rax]; test/jne
   // the lazy init (rcx=8, past the next-free cell itself); then
@@ -2272,63 +2488,80 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
   // returned (size=4: two calls give the same address); the
   // arm64 twin carried the +7 all along
   match rt_fn_bytes_amd64("nalloc") {
-    Result.Err(e) => { panic("rt9c-alloc-amd64: " + e); },
+    Result.Err(e) => {
+      panic("rt9c-alloc-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 52);
       // movabs rax, 0x600000 (LE: 00 00 60 then five zeros)
-      assert(b[0] == 0x48 && b[1] == 0xB8);
-      assert(b[2] == 0x00 && b[3] == 0x00 && b[4] == 0x60);
+      assert(b[0] == 72 && b[1] == 184);
+      assert(b[2] == 0 && b[3] == 0 && b[4] == 96);
       assert(b[5] == 0 && b[6] == 0 && b[7] == 0);
       assert(b[8] == 0 && b[9] == 0);
       // mov rcx,[rax]; test rcx,rcx
-      assert(b[10] == 0x48 && b[11] == 0x8B && b[12] == 0x08);
-      assert(b[13] == 0x48 && b[14] == 0x85 && b[15] == 0xC9);
+      assert(b[10] == 72 && b[11] == 139 && b[12] == 8);
+      assert(b[13] == 72 && b[14] == 133 && b[15] == 201);
       // jne rel32 — the fixup patches to +7 (over the lazy-init mov)
-      assert(b[16] == 0x0F && b[17] == 0x85);
+      assert(b[16] == 15 && b[17] == 133);
       assert(b[18] == 7 && b[19] == 0 && b[20] == 0 && b[21] == 0);
       // mov rcx,8 (the first-free seat)
-      assert(b[22] == 0x48 && b[23] == 0xC7 && b[24] == 0xC1 && b[25] == 8);
+      assert(b[22] == 72 && b[23] == 199 && b[24] == 193 && b[25] == 8);
       // add rdi,7 — THE EPSILON (bytes 29..32; 26..28 the imm32 tail)
-      assert(b[29] == 0x48 && b[30] == 0x83 && b[31] == 0xC7 && b[32] == 7);
+      assert(b[29] == 72 && b[30] == 131 && b[31] == 199 && b[32] == 7);
       // lea rdx,[rcx+rdi]; and rdx,-8 (the align-UP)
-      assert(b[33] == 0x48 && b[34] == 0x8D && b[35] == 0x14 && b[36] == 0x0F);
-      assert(b[37] == 0x48 && b[38] == 0x81 && b[39] == 0xE2 && b[40] == 0xF8);
+      assert(b[33] == 72 && b[34] == 141 && b[35] == 20 && b[36] == 15);
+      assert(b[37] == 72 && b[38] == 129 && b[39] == 226 && b[40] == 248);
       // mov [rax],rdx (the new next-free); lea rax,[rax+rcx]
       // (SIB index=rax base=rcx = 0x01); ret
-      assert(b[44] == 0x48 && b[45] == 0x89 && b[46] == 0x10);
-      assert(b[47] == 0x48 && b[48] == 0x8D && b[49] == 0x04 && b[50] == 0x01);
-      assert(b[51] == 0xC3);
+      assert(b[44] == 72 && b[45] == 137 && b[46] == 16);
+      assert(b[47] == 72 && b[48] == 141 && b[49] == 4 && b[50] == 1);
+      assert(b[51] == 195);
     },
   }
   // nalloc arm64: x9 = the bss cell, x10 the offset, the +7/BIC
   // align-up, x11 the new next-free, x0 the returned block
   match rt_fn_bytes_arm64("nalloc") {
-    Result.Err(e) => { panic("rt9c-alloc-arm64: " + e); },
+    Result.Err(e) => {
+      panic("rt9c-alloc-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 48);
-      assert(wd(b, 0) == 0xD2800009);  // movz x9,#0
-      assert(wd(b, 4) == 0xF2A00C09);  // movk x9,#0x60,lsl#16 -> 0x600000
-      assert(wd(b, 8) == 0xF940012A);  // ldr x10,[x9]
+      // movz x9,#0
+      assert(wd(b, 0) == 3531603977);
+      // movk x9,#0x60,lsl#16 -> 0x600000
+      assert(wd(b, 4) == 4070575113);
+      // ldr x10,[x9]
+      assert(wd(b, 8) == 4181721386);
       // CBNZ x10,+2 — 0xB5 base (0xB4 is CBZ, the INVERTED
       // test) with Rt RAW at bits 4:0 (the draft's rt<<5 smeared
       // the register into imm19 and the word read CBZ x0):
       // 0xB5000000 | 2<<5 | 10
-      assert(wd(b, 12) == 0xB500004A);
-      assert(wd(b, 16) == 0xD280010A); // movz x10,#8
-      assert(wd(b, 20) == 0x8B00014B); // add x11,x10,x0
-      assert(wd(b, 24) == 0x91001D6B); // add x11,x11,#7 (the epsilon twin)
-      assert(wd(b, 28) == 0xD28000EC); // movz x12,#7
-      assert(wd(b, 32) == 0x8A2C016B); // bic x11,x11,x12
-      assert(wd(b, 36) == 0xF900012B); // str x11,[x9]
-      assert(wd(b, 40) == 0x8B0A0120); // add x0,x9,x10 (rm=10<<16)
-      assert(wd(b, 44) == 0xD65F03C0); // ret
+      assert(wd(b, 12) == 3036676170);
+      // movz x10,#8
+      assert(wd(b, 16) == 3531604234);
+      // add x11,x10,x0
+      assert(wd(b, 20) == 2332033355);
+      // add x11,x11,#7 (the epsilon twin)
+      assert(wd(b, 24) == 2432703851);
+      // movz x12,#7
+      assert(wd(b, 28) == 3531604204);
+      // bic x11,x11,x12
+      assert(wd(b, 32) == 2318139755);
+      // str x11,[x9]
+      assert(wd(b, 36) == 4177527083);
+      // add x0,x9,x10 (rm=10<<16)
+      assert(wd(b, 40) == 2332688672);
+      // ret
+      assert(wd(b, 44) == 3596551104);
     },
   }
   // the RW bss segment law: e_phnum 2, e_entry moved to +176,
   // the second phdr PT_LOAD R|W at BSS_BASE with memsz only
   let code = demo_exit_amd64();
   match elf_static_rw(EM_X86_64, code, 4096) {
-    Result.Err(e) => { panic("rt9c-elf-rw: " + e); },
+    Result.Err(e) => {
+      panic("rt9c-elf-rw: " + e);
+    },
     Result.Ok(img) => {
       // 64 + 2*56 + 12
       assert(len(img) == 188);
@@ -2336,7 +2569,7 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
       // e_phnum == 2
       assert(img[56] == 2 && img[57] == 0);
       // e_entry == ELF_BASE + 176 = 0x4000B0
-      assert(img[24] == 0xB0 && img[25] == 0x00 && img[26] == 0x40);
+      assert(img[24] == 176 && img[25] == 0 && img[26] == 64);
       assert(img[27] == 0 && img[28] == 0 && img[29] == 0 && img[30] == 0 && img[31] == 0);
       // phdr2 at 120: PT_LOAD(1), flags R|W(6)
       assert(img[120] == 1 && img[121] == 0 && img[122] == 0 && img[123] == 0);
@@ -2345,36 +2578,45 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
       assert(img[128] == 0 && img[129] == 0 && img[130] == 0 && img[131] == 0);
       assert(img[132] == 0 && img[133] == 0 && img[134] == 0 && img[135] == 0);
       // p_vaddr = p_paddr = BSS_BASE = 0x600000
-      assert(img[136] == 0 && img[137] == 0 && img[138] == 0x60);
+      assert(img[136] == 0 && img[137] == 0 && img[138] == 96);
       assert(img[139] == 0 && img[140] == 0 && img[141] == 0 && img[142] == 0 && img[143] == 0);
-      assert(img[144] == 0 && img[145] == 0 && img[146] == 0x60);
+      assert(img[144] == 0 && img[145] == 0 && img[146] == 96);
       assert(img[147] == 0 && img[148] == 0 && img[149] == 0 && img[150] == 0 && img[151] == 0);
       // p_filesz = 0 (8 bytes)
       assert(img[152] == 0 && img[153] == 0 && img[154] == 0 && img[155] == 0);
       assert(img[156] == 0 && img[157] == 0 && img[158] == 0 && img[159] == 0);
       // p_memsz = p_align = 4096
-      assert(img[160] == 0 && img[161] == 0x10);
+      assert(img[160] == 0 && img[161] == 16);
       assert(img[162] == 0 && img[163] == 0 && img[164] == 0 && img[165] == 0);
-      assert(img[168] == 0 && img[169] == 0x10);
+      assert(img[168] == 0 && img[169] == 16);
     },
   }
   // bsssz 0 is byte-identical to the historical one-segment writer
   match elf_static(EM_X86_64, code) {
-    Result.Err(e) => { panic("rt9c-elf-one: " + e); },
+    Result.Err(e) => {
+      panic("rt9c-elf-one: " + e);
+    },
     Result.Ok(one) => {
       match elf_static_rw(EM_X86_64, code, 0) {
-        Result.Err(e2) => { panic("rt9c-elf-zero: " + e2); },
-        Result.Ok(zero) => { assert(eq_bytes(one, zero)); },
+        Result.Err(e2) => {
+          panic("rt9c-elf-zero: " + e2);
+        },
+        Result.Ok(zero) => {
+          assert(eq_bytes(one, zero));
+        },
       }
     },
   }
   // the 64MiB sanity cap refuses BY NAME
   match elf_static_rw(EM_X86_64, code, 67108865) {
-    Result.Ok(b) => { panic("the bss cap must refuse, got " + format("{}", len(b) as i64)); },
-    Result.Err(e) => { assert(str_contains(e, "64MiB")); },
+    Result.Ok(b) => {
+      panic("the bss cap must refuse, got " + format("{}", len(b) as i64));
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "64MiB"));
+    },
   }
 }
-
 test "isel_arm64: the unfused brif rides CBNZ (0xB5 base, Rt raw)" {
   // a Reg condition (no fused Cmp): Const(1) then BrIf — the
   // slice-4 shape (0xB4|hr<<5) read as CBZ x0 with the register
@@ -2394,17 +2636,18 @@ test "isel_arm64: the unfused brif rides CBNZ (0xB5 base, Rt raw)" {
   b1.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: ib, term: Term.Ret(Val.Reg(2)) });
   let f = IrFunc { name: "ub", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f) {
-    Result.Err(e) => { panic("ubrif: " + e); },
+    Result.Err(e) => {
+      panic("ubrif: " + e);
+    },
     Result.Ok(b) => {
       // w0: movz x0,#1 (the const); w1: CBNZ x0,+2 (over the
       // else-B); w2: B .be (+3); then the two arms
-      assert(wd(b, 0) == 0xD2800020);
-      assert(wd(b, 4) == 0xB5000040);
-      assert(wd(b, 8) == 0x14000003);
+      assert(wd(b, 0) == 3531604000);
+      assert(wd(b, 4) == 3036676160);
+      assert(wd(b, 8) == 335544323);
     },
   }
 }
-
 test "native 9b cut 3: nprint_i64 (the decimal i64 formatter, both ISAs)" {
   // amd64: the reverse-fill over [rsp-1] downward — lea r10,
   // [rsp-1]; mov rax,rdi; the sign (test/jns, neg); the do-while
@@ -2412,44 +2655,46 @@ test "native 9b cut 3: nprint_i64 (the decimal i64 formatter, both ISAs)" {
   // dec r10; jne); the '-' plant; lea rsi,[r10+1]; len = rsp-rsi;
   // write(1,..); ret. MIN64 rides the NEG-wrap magnitude law
   match rt_fn_bytes_amd64("nprint_i64") {
-    Result.Err(e) => { panic("rt9d-print-amd64: " + e); },
+    Result.Err(e) => {
+      panic("rt9d-print-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 109);
       // lea r10,[rsp-1] (the SIB form; REX.R carries the r10 —
       // REX.B would extend the BASE); mov rax,rdi; mov r11,0
-      assert(b[0] == 0x4C && b[1] == 0x8D && b[2] == 0x54 && b[3] == 0x24 && b[4] == 0xFF);
-      assert(b[5] == 0x48 && b[6] == 0x89 && b[7] == 0xF8);
-      assert(b[8] == 0x49 && b[9] == 0xC7 && b[10] == 0xC3 && b[11] == 0);
+      assert(b[0] == 76 && b[1] == 141 && b[2] == 84 && b[3] == 36 && b[4] == 255);
+      assert(b[5] == 72 && b[6] == 137 && b[7] == 248);
+      assert(b[8] == 73 && b[9] == 199 && b[10] == 195 && b[11] == 0);
       // test rax,rax; jns +10 (over the sign block to 0x22)
-      assert(b[15] == 0x48 && b[16] == 0x85 && b[17] == 0xC0);
-      assert(b[18] == 0x0F && b[19] == 0x89 && b[20] == 10);
+      assert(b[15] == 72 && b[16] == 133 && b[17] == 192);
+      assert(b[18] == 15 && b[19] == 137 && b[20] == 10);
       // mov r11,1; neg rax (F7 /3 — /4 is MUL, the squaring
       // defect the first exec caught); mov rcx,10 (the preheader)
-      assert(b[24] == 0x49 && b[25] == 0xC7 && b[26] == 0xC3 && b[27] == 1);
-      assert(b[31] == 0x48 && b[32] == 0xF7 && b[33] == 0xD8);
-      assert(b[34] == 0x48 && b[35] == 0xC7 && b[36] == 0xC1 && b[37] == 10);
+      assert(b[24] == 73 && b[25] == 199 && b[26] == 195 && b[27] == 1);
+      assert(b[31] == 72 && b[32] == 247 && b[33] == 216);
+      assert(b[34] == 72 && b[35] == 199 && b[36] == 193 && b[37] == 10);
       // the digit loop head at 0x29: mov edx,0; div rcx
-      assert(b[41] == 0xBA && b[42] == 0 && b[43] == 0 && b[44] == 0 && b[45] == 0);
-      assert(b[46] == 0x48 && b[47] == 0xF7 && b[48] == 0xF1);
+      assert(b[41] == 186 && b[42] == 0 && b[43] == 0 && b[44] == 0 && b[45] == 0);
+      assert(b[46] == 72 && b[47] == 247 && b[48] == 241);
       // add dl,'0'; mov [r10],dl; dec r10; test; jne -26 (the back edge)
-      assert(b[49] == 0x80 && b[50] == 0xC2 && b[51] == 48);
-      assert(b[52] == 0x41 && b[53] == 0x88 && b[54] == 0x12);
-      assert(b[55] == 0x49 && b[56] == 0xFF && b[57] == 0xCA);
-      assert(b[61] == 0x0F && b[62] == 0x85 && b[63] == 0xE6 && b[64] == 0xFF);
+      assert(b[49] == 128 && b[50] == 194 && b[51] == 48);
+      assert(b[52] == 65 && b[53] == 136 && b[54] == 18);
+      assert(b[55] == 73 && b[56] == 255 && b[57] == 202);
+      assert(b[61] == 15 && b[62] == 133 && b[63] == 230 && b[64] == 255);
       // test r11,r11; je +8 (skip the '-'); mov byte [r10],0x2D
-      assert(b[67] == 0x4D && b[68] == 0x85 && b[69] == 0xDB);
-      assert(b[70] == 0x0F && b[71] == 0x84 && b[72] == 8);
-      assert(b[76] == 0x41 && b[77] == 0xC6 && b[78] == 0x42 && b[79] == 0 && b[80] == 45);
+      assert(b[67] == 77 && b[68] == 133 && b[69] == 219);
+      assert(b[70] == 15 && b[71] == 132 && b[72] == 8);
+      assert(b[76] == 65 && b[77] == 198 && b[78] == 66 && b[79] == 0 && b[80] == 45);
       // lea rsi,[r10+1] (rsi = reg 6 — the draft's reg-7 read as
       // RDI and the fd load clobbered the buffer pointer); mov
       // rdx,rsp; sub rdx,rsi; the write args
-      assert(b[84] == 0x49 && b[85] == 0x8D && b[86] == 0x72 && b[87] == 1);
-      assert(b[88] == 0x48 && b[89] == 0x89 && b[90] == 0xE2);
-      assert(b[91] == 0x48 && b[92] == 0x29 && b[93] == 0xF2);
-      assert(b[94] == 0x48 && b[95] == 0xC7 && b[96] == 0xC7 && b[97] == 1);
-      assert(b[101] == 0xB8 && b[102] == 1);
-      assert(b[106] == 0x0F && b[107] == 0x05);
-      assert(b[108] == 0xC3);
+      assert(b[84] == 73 && b[85] == 141 && b[86] == 114 && b[87] == 1);
+      assert(b[88] == 72 && b[89] == 137 && b[90] == 226);
+      assert(b[91] == 72 && b[92] == 41 && b[93] == 242);
+      assert(b[94] == 72 && b[95] == 199 && b[96] == 199 && b[97] == 1);
+      assert(b[101] == 184 && b[102] == 1);
+      assert(b[106] == 15 && b[107] == 5);
+      assert(b[108] == 195);
     },
   }
   // arm64: the twin — ADD X9,SP,#0 / SUB #1 (the cursor), CMP
@@ -2457,35 +2702,58 @@ test "native 9b cut 3: nprint_i64 (the decimal i64 formatter, both ISAs)" {
   // (the div/rem pair — the 8e words), the CBNZ back edge, CBZ
   // over the '-' plant, len = SP-X9, write(64), ret
   match rt_fn_bytes_arm64("nprint_i64") {
-    Result.Err(e) => { panic("rt9d-print-arm64: " + e); },
+    Result.Err(e) => {
+      panic("rt9d-print-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 112);
-      assert(wd(b, 0) == 0x910003E9);  // add x9,sp,#0
-      assert(wd(b, 4) == 0xD1000529);  // sub x9,x9,#1
-      assert(wd(b, 8) == 0xAA0003EA);  // mov x10,x0
-      assert(wd(b, 16) == 0xEB1F015F); // cmp x10,xzr
-      assert(wd(b, 20) == 0x54000065); // b.pl +3
-      assert(wd(b, 24) == 0xD280002B); // movz x11,#1
-      assert(wd(b, 28) == 0xCB0A03EA); // sub x10,xzr,x10 (NEG)
-      assert(wd(b, 32) == 0xD280014D); // movz x13,#10
-      assert(wd(b, 36) == 0x9ACD094C); // udiv x12,x10,x13
-      assert(wd(b, 40) == 0x9B0DA98E); // msub x14,x12,x13,x10
-      assert(wd(b, 44) == 0x9100C1CE); // add x14,x14,#48
-      assert(wd(b, 48) == 0x3900012E); // strb w14,[x9]
-      assert(wd(b, 56) == 0xAA0C03EA); // mov x10,x12
-      assert(wd(b, 60) == 0xB5FFFF4A); // cbnz x10,-6 (the back edge to udiv)
-      assert(wd(b, 64) == 0xB400008B); // cbz x11,+4 (skip the '-')
-      assert(wd(b, 68) == 0xD28005AF); // movz x15,#45
-      assert(wd(b, 80) == 0x91000529); // add x9,x9,#1 (the MSB)
-      assert(wd(b, 84) == 0x910003E2); // add x2,sp,#0
-      assert(wd(b, 88) == 0xCB090042); // sub x2,x2,x9 (len)
-      assert(wd(b, 100) == 0xD2800808); // movz x8,#64 (write)
-      assert(wd(b, 104) == 0xD4000001); // svc #0
-      assert(wd(b, 108) == 0xD65F03C0); // ret
+      // add x9,sp,#0
+      assert(wd(b, 0) == 2432697321);
+      // sub x9,x9,#1
+      assert(wd(b, 4) == 3506439465);
+      // mov x10,x0
+      assert(wd(b, 8) == 2852127722);
+      // cmp x10,xzr
+      assert(wd(b, 16) == 3944677727);
+      // b.pl +3
+      assert(wd(b, 20) == 1409286245);
+      // movz x11,#1
+      assert(wd(b, 24) == 3531604011);
+      // sub x10,xzr,x10 (NEG)
+      assert(wd(b, 28) == 3406431210);
+      // movz x13,#10
+      assert(wd(b, 32) == 3531604301);
+      // udiv x12,x10,x13
+      assert(wd(b, 36) == 2597128524);
+      // msub x14,x12,x13,x10
+      assert(wd(b, 40) == 2601363854);
+      // add x14,x14,#48
+      assert(wd(b, 44) == 2432745934);
+      // strb w14,[x9]
+      assert(wd(b, 48) == 956301614);
+      // mov x10,x12
+      assert(wd(b, 56) == 2852914154);
+      // cbnz x10,-6 (the back edge to udiv)
+      assert(wd(b, 60) == 3053453130);
+      // cbz x11,+4 (skip the '-')
+      assert(wd(b, 64) == 3019899019);
+      // movz x15,#45
+      assert(wd(b, 68) == 3531605423);
+      // add x9,x9,#1 (the MSB)
+      assert(wd(b, 80) == 2432697641);
+      // add x2,sp,#0
+      assert(wd(b, 84) == 2432697314);
+      // sub x2,x2,x9 (len)
+      assert(wd(b, 88) == 3406364738);
+      // movz x8,#64 (write)
+      assert(wd(b, 100) == 3531606024);
+      // svc #0
+      assert(wd(b, 104) == 3556769793);
+      // ret
+      assert(wd(b, 108) == 3596551104);
     },
   }
 }
-
 test "native 9b cut 4: Term.Trap lowers inline (the panic law, both ISAs)" {
   // an empty fn ending in Trap("division by zero"): the message
   // "panic: division by zero\n" rides the image inline behind a
@@ -2497,49 +2765,131 @@ test "native 9b cut 4: Term.Trap lowers inline (the panic law, both ISAs)" {
   // amd64: prologue; jmp +24 (over the 24-byte message); the
   // message; lea rsi,[rip-0x1f]; write; exit(101)
   match isel_amd64(f) {
-    Result.Err(e) => { panic("trap-amd64: " + e); },
+    Result.Err(e) => {
+      panic("trap-amd64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 75);
-      assert(b[0] == 0x55 && b[1] == 0x48 && b[2] == 0x89 && b[3] == 0xE5);
-      assert(b[4] == 0xE9 && b[5] == 24 && b[6] == 0 && b[7] == 0 && b[8] == 0);
+      assert(b[0] == 85 && b[1] == 72 && b[2] == 137 && b[3] == 229);
+      assert(b[4] == 233 && b[5] == 24 && b[6] == 0 && b[7] == 0 && b[8] == 0);
       // the message starts at 9: "panic: "
       assert(b[9] == 112 && b[10] == 97 && b[11] == 110 && b[12] == 105 && b[13] == 99 && b[14] == 58 && b[15] == 32);
       // ...and ends "\n" at 32
       assert(b[32] == 10);
       // lea rsi,[rip-0x1f] (48 8D 35 e1ffffff)
-      assert(b[33] == 0x48 && b[34] == 0x8D && b[35] == 0x35 && b[36] == 0xE1 && b[37] == 0xFF);
+      assert(b[33] == 72 && b[34] == 141 && b[35] == 53 && b[36] == 225 && b[37] == 255);
       // mov rdi,2; mov rdx,24; mov eax,1; syscall
-      assert(b[40] == 0x48 && b[41] == 0xC7 && b[42] == 0xC7 && b[43] == 2);
-      assert(b[47] == 0x48 && b[48] == 0xC7 && b[49] == 0xC2 && b[50] == 24);
-      assert(b[54] == 0xB8 && b[55] == 1);
-      assert(b[59] == 0x0F && b[60] == 0x05);
+      assert(b[40] == 72 && b[41] == 199 && b[42] == 199 && b[43] == 2);
+      assert(b[47] == 72 && b[48] == 199 && b[49] == 194 && b[50] == 24);
+      assert(b[54] == 184 && b[55] == 1);
+      assert(b[59] == 15 && b[60] == 5);
       // mov rdi,101; mov eax,60; syscall
-      assert(b[61] == 0x48 && b[62] == 0xC7 && b[63] == 0xC7 && b[64] == 101);
-      assert(b[68] == 0xB8 && b[69] == 60);
-      assert(b[73] == 0x0F && b[74] == 0x05);
+      assert(b[61] == 72 && b[62] == 199 && b[63] == 199 && b[64] == 101);
+      assert(b[68] == 184 && b[69] == 60);
+      assert(b[73] == 15 && b[74] == 5);
     },
   }
   // arm64: B +7 (over the six message words); the message; ADR
   // X1,-24 (the width-21 patch, byte-granular); movz w0,#2 /
   // w2,#24 / x8,#64; svc; exit(101)
   match isel_arm64(f) {
-    Result.Err(e) => { panic("trap-arm64: " + e); },
+    Result.Err(e) => {
+      panic("trap-arm64: " + e);
+    },
     Result.Ok(b) => {
       assert(len(b) == 60);
-      assert(wd(b, 0) == 0x14000007);
+      assert(wd(b, 0) == 335544327);
       // "pani" LE
-      assert(wd(b, 4) == 0x696E6170);
-      assert(wd(b, 24) == 0x0A6F7265);
+      assert(wd(b, 4) == 1768841584);
+      assert(wd(b, 24) == 175075941);
       // ADR X1, -24 (0x10FFFF41: immlo=0, immhi=0x7FFFA)
-      assert(wd(b, 28) == 0x10FFFF41);
-      assert(wd(b, 32) == 0x52800040); // movz w0,#2
-      assert(wd(b, 36) == 0x52800302); // movz w2,#24 (Rd=2)
-      assert(wd(b, 40) == 0xD2800808); // movz x8,#64
-      assert(wd(b, 44) == 0xD4000001); // svc
-      assert(wd(b, 48) == 0xD2800CA0); // movz x0,#101
-      assert(wd(b, 52) == 0xD2800BA8); // movz x8,#93
-      assert(wd(b, 56) == 0xD4000001); // svc
+      assert(wd(b, 28) == 285212481);
+      // movz w0,#2
+      assert(wd(b, 32) == 1384120384);
+      // movz w2,#24 (Rd=2)
+      assert(wd(b, 36) == 1384121090);
+      // movz x8,#64
+      assert(wd(b, 40) == 3531606024);
+      // svc
+      assert(wd(b, 44) == 3556769793);
+      // movz x0,#101
+      assert(wd(b, 48) == 3531607200);
+      // movz x8,#93
+      assert(wd(b, 52) == 3531606952);
+      // svc
+      assert(wd(b, 56) == 3556769793);
     },
   }
 }
-
+test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)" {
+  // the wasm lane's inline-check twin: cmp/cbnz the divisor,
+  // branch around cut 4's inline trap sequence, then divide —
+  // a zero divisor writes "panic: division by zero\n" to fd 2
+  // and exits 101, the wasm lane's EXACT bytes (the exec proof
+  // is tests/ir/native10.rho through native_smoke/native_diff —
+  // the loop-carried divisor hides the zero from the const
+  // envelope, so THIS check is the one that fires)
+  let mut b0 = Vec[IrBlock] { buf: [], n: 0 };
+  let mut ins = Vec[Inst] { buf: [], n: 0 };
+  ins.push(Inst { dst: 2, op: IrOp.Bin(BinKind.DivS, Val.Reg(0), Val.Reg(1)) });
+  b0.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ins, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "dz", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b0, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [], n: 0 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  // amd64: the check (cmp rdi,0; jne +0x47 — around the 71-byte
+  // trap), the trap (jmp-over + msg + rip-lea + write + exit
+  // 101), then the division (mov rax,r8; cqo; idiv rdi)
+  match isel_amd64(f) {
+    Result.Err(e) => {
+      panic("dz-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 104);
+      assert(b[7] == 72 && b[8] == 131 && b[9] == 255 && b[10] == 0);
+      assert(b[11] == 15 && b[12] == 133 && b[13] == 71);
+      // the message at 22 (behind the 5-byte jmp-over):
+      // "panic: division by zero\n"
+      assert(b[22] == 112 && b[23] == 97 && b[24] == 110);
+      assert(b[41] == 122 && b[42] == 101 && b[43] == 114 && b[44] == 111 && b[45] == 10);
+      // lea rsi,[rip-0x1f]; write(2, rsi, 24); exit(101)
+      assert(b[46] == 72 && b[47] == 141 && b[48] == 53 && b[49] == 225);
+      assert(b[53] == 72 && b[54] == 199 && b[55] == 199 && b[56] == 2);
+      assert(b[60] == 72 && b[61] == 199 && b[62] == 194 && b[63] == 24);
+      assert(b[74] == 72 && b[75] == 199 && b[76] == 199 && b[77] == 101);
+      assert(b[86] == 15 && b[87] == 5);
+      // the division after the trap: mov rax,r8; cqo; idiv rdi
+      assert(b[88] == 76 && b[89] == 137 && b[90] == 192);
+      assert(b[91] == 72 && b[92] == 153);
+      assert(b[93] == 72 && b[94] == 247 && b[95] == 255);
+    },
+  }
+  // arm64: CBNZ X1,.div skips the 15-word trap; SDIV; MOV; RET
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("dz-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(len(b2) == 76);
+      // CBNZ X1, .div (+16 words)
+      assert(wd(b2, 0) == 3036676609);
+      // B +7 over the message
+      assert(wd(b2, 4) == 335544327);
+      // ADR X1, -24
+      assert(wd(b2, 32) == 285212481);
+      // movz w0,#2 (fd 2)
+      assert(wd(b2, 36) == 1384120384);
+      // movz w2,#24
+      assert(wd(b2, 40) == 1384121090);
+      // movz x8,#64 (write)
+      assert(wd(b2, 44) == 3531606024);
+      // movz x0,#101
+      assert(wd(b2, 52) == 3531607200);
+      // movz x8,#93 (exit)
+      assert(wd(b2, 56) == 3531606952);
+      // SDIV X2,X0,X1
+      assert(wd(b2, 64) == 2596342786);
+      // MOV X0,X2
+      assert(wd(b2, 68) == 2852258784);
+      // RET
+      assert(wd(b2, 72) == 3596551104);
+    },
+  }
+}

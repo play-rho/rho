@@ -116,5 +116,37 @@ for arch in amd64 arm64; do
     failn=$((failn + 1))
   fi
 done
+# native10 (9b cut 5): the RUNTIME-zero divisor — the loop-
+# carried binding hides the zero from the const envelope, so the
+# isel's own inline check fires; rc + stderr byte-compared across
+# all three lanes
+cap 60 ./build/rho build tests/ir/native10.rho -o "$TMP/n10.wasm" >/dev/null 2>&1
+werr=$(cap 60 wasmtime run "$TMP/n10.wasm" 2>&1 >/dev/null); wrc=$?
+if [ "$wrc" = 101 ] && printf '%s\n' "$werr" | grep -q '^panic: division by zero$'; then
+  pass=$((pass + 1))
+else
+  echo "FAIL: native10's wasm lane must panic (rc=$wrc err=$werr)"
+  failn=$((failn + 1))
+fi
+for arch in amd64 arm64; do
+  cp tests/ir/native10.rho "$TMP/n10.$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n10.$arch.rho" --target=native-$arch \
+      >"$TMP/n10.$arch.log" 2>&1 && [ -s "$TMP/n10.$arch.$arch" ]; then
+    cp "$TMP/n10.$arch.$arch" "$TMP/demo"
+    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+    out=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+    nrc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+    if [ "$nrc" = 101 ] && printf '%s\n' "$out" | grep -q '^panic: division by zero$'; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL: native10 $arch must panic identically (rc='${nrc:-none}' out=$out)"
+      failn=$((failn + 1))
+    fi
+  else
+    echo "FAIL native build: native10 $arch: $(tail -1 "$TMP/n10.$arch.log")"
+    failn=$((failn + 1))
+  fi
+done
 echo "native_diff: $pass pass, $failn fail"
 [ "$failn" = 0 ] || exit 1
