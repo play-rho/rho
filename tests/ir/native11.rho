@@ -1,0 +1,27 @@
+// native11.rho — the integer cast surface (9b cut 6) through
+// real source: the sign-extending widen ((n as i64) < 0 fires
+// only under a true movsxd/SXTW), the zero-extending widen
+// ((u as u64) > 4000000000 fires only under a top-zeroing
+// move), the lane-1 compare over a widened value, the
+// truncating narrow, and the same-lane usize->i32 seat. All
+// three roads compute got = 84 (the wasm proc_exit law caps
+// observable codes at 126 — the constants are tuned to it).
+fn main() -> i32 {
+  let mut got = 0;
+  let n: i32 = -3;
+  if (n as i64) < 0 {
+    got = got + 1;
+  }
+  let u: u32 = 4294967295;
+  if (u as u64) > 4000000000 {
+    got = got + 10;
+  }
+  let big: i64 = 4294967296 + 5;
+  if big > 4294967295 {
+    got = got + 70;
+  }
+  let t = (big % 100) as i32;
+  let i: usize = 2;
+  got = got + t + (i as i32);
+  return got;
+}

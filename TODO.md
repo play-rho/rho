@@ -2312,6 +2312,51 @@ and `intrinsics.native` (D6).
       the native wave): a condition-code TABLE is law — the
       re-pinned rows now carry CBNZ over the divisor seat; a
       dedicated unsigned-brif battery row rides the next cut.]
+      [slice 9b cut 6 REGISTERED 2026-10-10 session 28: the
+      INTEGER CAST surface — the native isels refused every
+      IrOp.Cast ("op not in the integer slice"; any native
+      program writing `i as i32` or accumulating `x as i64`
+      died at the build). THE CUT: both isels lower the integer
+      casts — same-lane a plain move; lane 1 → lane 0 a 32-bit
+      move (the truncation); lane 0 → lane 1 extends by the
+      SOURCE's recorded IrTy sign (i-class sign-extends:
+      amd64 movsxd / arm64 SXTW; u-class zero-extends: amd64
+      32-bit mov / arm64 the W-form ORR whose write zeroes the
+      top). Float/vector casts and the sub-32 TRUNCATION targets
+      (I8/I16/U8/U16 — the wasm lane truncates there, the native
+      reg class does not exist yet) refuse BY NAME. Acceptance:
+      tests/ir/native11.rho exercises all four shapes through
+      real source and execs on both arches (wasm road compared);
+      battery_native pins the cast bytes on both ISAs; the
+      defect-108 unsigned-brif regression row rides this cut
+      (the cut-5 landing's promise).]
+      [slice 9b cut 6 LANDED 2026-10-10 session 28: the INTEGER
+      CAST surface on both isels. The law: a same-lane cast is a
+      plain move (amd64 mov / arm64 MOV); a lane-1 target from
+      lane 0 extends by the SOURCE's recorded IrTy sign — the
+      i-class through amd64 movsxd / arm64 SXTW (SBFM #0,#31),
+      the u-class through the top-zeroing 32-bit move (amd64
+      mov r32 / arm64 the W-form ORR whose write zeroes Xd's
+      top); a lane-0 target truncates through the same 32-bit
+      forms. Float/vector targets and the sub-32 truncation
+      classes refuse BY NAME ("...ride later cuts" — the wasm
+      lane truncates there, the native reg class does not
+      exist). Fixtures: tests/ir/native11.rho — the branches are
+      TUNED to make the encodings observable ((n as i64) < 0
+      fires only under a true sign-extend; (u as u64) > 4e9 only
+      under a top-zero) and the constants land got=84 inside the
+      wasm proc_exit law's [0..126] window (the draft's 67416
+      wasmtime-errored outside it — the wasm roads mask, the
+      external engine refuses); rc 84 on all three roads,
+      native_diff 27/27, smoke leg 3 tripled. battery_native
+      68/68: the cut-6 row pins movsxd 48 63 /r, SXTW 0x93407C00,
+      the W-ORR 0x2A0003E0, and both by-name refusals; the
+      defect-108 unsigned-brif regression row (cut 5's promise)
+      rides here too — B.LO/B.HS masked-pin over the fused brif.
+      ONE first-exec catch: the hand-built battery fns carry
+      empty reg_tys — the emit path now guards ty_of by the
+      vec's own length (the lower always records; the literal
+      constructor does not).]
       [slice 8j landed 2026-10-09 session 26: the disp32 frame
       — amd64's 15-slot disp8 ceiling LIFTED. Every slot-addressing
       helper (spill load/store, f64 load/store, ucomisd/subsd
@@ -3927,6 +3972,20 @@ first). The additive law (plan §0) governs everything.
 ---
 
 ## Status log
+
+### 2026-10-10 (session 28, latest — N1.0 9b cut 6: the integer cast surface lands on both isels)
+
+- Cut 6: IrOp.Cast lowers natively — the lane law (same-lane
+  move; sign-extend movsxd/SXTW by the source's recorded IrTy;
+  zero-extend and truncate through the 32-bit forms) with
+  float/sub-32 refusals by name. native11's branches are tuned
+  to make each encoding observable (rc 84 on all three roads —
+  the wasm proc_exit [0..126] window is part of the fixture's
+  own law); native_diff 27/27; battery 68/68 with the cut-6 pin
+  row AND the defect-108 unsigned-brif regression row (cut 5's
+  promise, delivered).
+- One first-exec catch: hand-built battery fns carry empty
+  reg_tys — the emit path guards ty_of by the vec's length.
 
 ### 2026-10-10 (session 28, later — N1.0 9b cut 5: the runtime-zero divisor panics definedly; DEFECT 108 closed same-session)
 

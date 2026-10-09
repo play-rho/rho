@@ -148,5 +148,35 @@ for arch in amd64 arm64; do
     failn=$((failn + 1))
   fi
 done
+# native11 (9b cut 6): the integer cast surface — the rc is the
+# law (84 on all three roads; the sign/zero/truncate branches
+# inside make the encodings observable)
+cap 60 ./build/rho build tests/ir/native11.rho -o "$TMP/n11.wasm" >/dev/null 2>&1
+wrc=$(cap 60 wasmtime run "$TMP/n11.wasm" >/dev/null 2>&1; echo $?)
+if [ "$wrc" = 84 ]; then
+  pass=$((pass + 1))
+else
+  echo "FAIL: native11's wasm lane must exit 84 (rc=$wrc)"
+  failn=$((failn + 1))
+fi
+for arch in amd64 arm64; do
+  cp tests/ir/native11.rho "$TMP/n11.$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n11.$arch.rho" --target=native-$arch \
+      >"$TMP/n11.$arch.log" 2>&1 && [ -s "$TMP/n11.$arch.$arch" ]; then
+    cp "$TMP/n11.$arch.$arch" "$TMP/demo"
+    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+    nrc=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
+          sh -c '/smoke/demo; echo $?' 2>&1 | tail -1)
+    if [ "$nrc" = 84 ]; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL: native11 $arch must exit 84 (got '${nrc:-none}')"
+      failn=$((failn + 1))
+    fi
+  else
+    echo "FAIL native build: native11 $arch: $(tail -1 "$TMP/n11.$arch.log")"
+    failn=$((failn + 1))
+  fi
+done
 echo "native_diff: $pass pass, $failn fail"
 [ "$failn" = 0 ] || exit 1

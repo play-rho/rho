@@ -648,6 +648,45 @@ fn emit_rr(mut a: Asm, opcode: i32, src: i32, rm: i32) {
   let m = 0xC0 | ((src & 7) << 3) | (rm & 7);
   a.emit8(m as u8);
 }
+// the 32-bit reg-reg form (no REX.W; the REX rides only the
+// B/R bits a high register demands) — the cast surface's move
+fn emit_rr32(mut a: Asm, opcode: i32, src: i32, rm: i32) {
+  let rex = 0x40 | ((src >> 3) << 2) | (rm >> 3);
+  if rex != 0x40 {
+    a.emit8(rex as u8);
+  }
+  a.emit8(opcode as u8);
+  let m = 0xC0 | ((src & 7) << 3) | (rm & 7);
+  a.emit8(m as u8);
+}
+// movsxd r64, r32 (REX.W 63 /r) — the sign-extending widen
+fn emit_movsxd(mut a: Asm, src: i32, rm: i32) {
+  let rex = 0x48 | ((src >> 3) << 2) | (rm >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x63);
+  let m = 0xC0 | ((src & 7) << 3) | (rm & 7);
+  a.emit8(m as u8);
+}
+// the integer-cast router (9b cut 6): same-lane a move; a lane-1
+// target from lane 0 extends by the SOURCE's sign (movsxd / the
+// top-zeroing 32-bit move); a lane-0 target truncates
+fn emit_amd64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32, dr: i32) {
+  let tl = match to {
+    IrTy.I64 => { 1 },
+    IrTy.U64 => { 1 },
+    _ => { 0 },
+  };
+  if tl == 1 && src_lane == 1 {
+    emit_rr(mut a, 0x89, sr, dr);
+    return;
+  }
+  if tl == 1 && src_lane == 0 && src_sign {
+    emit_movsxd(mut a, sr, dr);
+    return;
+  }
+  emit_rr32(mut a, 0x89, sr, dr);
+}
+
 // ---- slice 7a: the F64 lane helpers (amd64 SSE2) ---------------------------
 //
 // The xmm file allocates xmm0..xmm13; xmm14 is the reload
@@ -933,6 +972,51 @@ fn fn_has_div(f: IrFunc) -> bool {
   }
   return false;
 }
+// the integer-cast law (9b cut 6): the cast's TARGET must seat
+// an existing register class — the 32-bit class (I32/U32/Usize/
+// Bool) and the 64-bit class (I64/U64); float/vector targets and
+// the sub-32 truncation classes (the wasm lane truncates there,
+// the native reg class does not exist) refuse by name
+fn cast_int_ok(to: IrTy) -> bool {
+  match to {
+    IrTy.I32 => { return true; },
+    IrTy.U32 => { return true; },
+    IrTy.I64 => { return true; },
+    IrTy.U64 => { return true; },
+    _ => { return false; },
+  }
+  return false;
+}
+fn ir_ty_name(t: IrTy) -> string {
+  match t {
+    IrTy.I8 => { return "i8"; },
+    IrTy.I16 => { return "i16"; },
+    IrTy.I32 => { return "i32"; },
+    IrTy.I64 => { return "i64"; },
+    IrTy.U8 => { return "u8"; },
+    IrTy.U16 => { return "u16"; },
+    IrTy.U32 => { return "u32"; },
+    IrTy.U64 => { return "u64"; },
+    IrTy.F32 => { return "f32"; },
+    IrTy.F64 => { return "f64"; },
+    IrTy.Bool => { return "bool"; },
+    _ => { return "ty"; },
+  }
+  return "";
+}
+// the SOURCE-side extension kind for a lane-0 -> lane-1 cast:
+// the i-class sign-extends, everything else zero-extends (the
+// recorded reg_tys carry the sign)
+fn ty_sign_extends(t: IrTy) -> bool {
+  match t {
+    IrTy.I8 => { return true; },
+    IrTy.I16 => { return true; },
+    IrTy.I32 => { return true; },
+    _ => { return false; },
+  }
+  return false;
+}
+
 // the shared trap tail (cut 5's extraction of cut 4's Term.Trap
 // sequence): "panic: <msg>\n" rides the image inline behind a
 // jmp-over; the address rides RIP-relative lea — the one
@@ -1100,6 +1184,31 @@ fn arm64_mov_gpr(mut a: Asm, dr: i32, sr: i32) {
   let w = (0xAA0003E0 as i64) | ((sr << 16) as i64) | (dr as i64);
   a.emit32le(w as u32);
 }
+// the integer-cast router (9b cut 6), the amd64 twin's law: a
+// same-lane move; a lane-1 target from lane 0 extends by the
+// SOURCE's sign (SXTW / the W-form ORR whose write zeroes the
+// top of Xd); a lane-0 target truncates through the W form
+fn emit_arm64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32, dr: i32) {
+  let tl = match to {
+    IrTy.I64 => { 1 },
+    IrTy.U64 => { 1 },
+    _ => { 0 },
+  };
+  if tl == 1 && src_lane == 1 {
+    arm64_mov_gpr(mut a, dr, sr);
+    return;
+  }
+  if tl == 1 && src_lane == 0 && src_sign {
+    // SXTW Xd, Wn (SBFM Xd, Xn, #0, #31)
+    let w = (0x93407C00 as i64) | ((sr as i64) << 5) | (dr as i64);
+    a.emit32le(w as u32);
+    return;
+  }
+  // ORR Wd, WZR, Ws — the W form (truncates; zeroes the top)
+  let w = (0x2A0003E0 as i64) | ((sr as i64) << 16) | (dr as i64);
+  a.emit32le(w as u32);
+}
+
 // REX.W movabs r64, imm64
 fn emit_movabs(mut a: Asm, rm: i32, v: i64) {
   let r1 = 0x48 | (rm >> 3);
@@ -1568,6 +1677,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               return Result.Err("isel_amd64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
             }
           },
+          IrOp.Cast(to, _) => {
+            // the integer cast surface (9b cut 6): same-lane and
+            // 32<->64 moves; float/vector targets and the sub-32
+            // truncation classes refuse BY NAME
+            if !cast_int_ok(to) {
+              return Result.Err("isel_amd64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
+            }
+          },
           _ => {
             return Result.Err("isel_amd64: op not in the integer slice");
           },
@@ -1975,6 +2092,41 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
       match ins.op {
+        IrOp.Cast(to, cv) => {
+          // the integer cast (9b cut 6): the operand seats at
+          // its use, the lane/sign law routes the encoding
+          let h = sel_home(mut sel, ins.dst);
+          match amd64_regcode(h.reg) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(dr) => {
+              match sel_opnd(mut sel, mut a, cv) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(ys) => {
+                  match amd64_regcode(ys) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(sr) => {
+                      let mut sl = 1;
+                      let mut sgn = true;
+                      match cv {
+                        Val.Reg(r) => {
+                          sl = lane_at(f, r as i32);
+                          if r < f.reg_tys.len() as u32 {
+                            sgn = ty_sign_extends(f.ty_of(r));
+                          }
+                        },
+                        _ => {},
+                      }
+                      emit_amd64_cast(mut a, to, sl, sgn, sr, dr);
+                      if h.scratch {
+                        sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
         IrOp.Const(v) => {
           match v {
             Val.I64(x) => {
@@ -3733,6 +3885,11 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               return Result.Err("isel_arm64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
             }
           },
+          IrOp.Cast(to, _) => {
+            if !cast_int_ok(to) {
+              return Result.Err("isel_arm64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
+            }
+          },
           _ => {
             return Result.Err("isel_arm64: op not in the integer slice");
           },
@@ -4149,6 +4306,41 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
       match ins.op {
+        IrOp.Cast(to, cv) => {
+          // the integer cast (9b cut 6): the operand seats at
+          // its use, the lane/sign law routes the encoding
+          let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+          match arm64_regcode(h.reg) {
+            Result.Err(e) => { return Result.Err(e); },
+            Result.Ok(dr) => {
+              match sel_opnd64(mut sel, mut a, cv) {
+                Result.Err(e) => { return Result.Err(e); },
+                Result.Ok(ys) => {
+                  match arm64_regcode(ys) {
+                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Ok(sr) => {
+                      let mut sl = 1;
+                      let mut sgn = true;
+                      match cv {
+                        Val.Reg(r) => {
+                          sl = lane_at(f, r as i32);
+                          if r < f.reg_tys.len() as u32 {
+                            sgn = ty_sign_extends(f.ty_of(r));
+                          }
+                        },
+                        _ => {},
+                      }
+                      emit_arm64_cast(mut a, to, sl, sgn, sr, dr);
+                      if h.scratch {
+                        sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
         IrOp.Const(v) => {
           match v {
             Val.I64(x) => {

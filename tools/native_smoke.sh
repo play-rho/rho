@@ -234,7 +234,9 @@ if [ -x ./build/rho-self ]; then
   # divisor lowers to Term.Trap — the wasm lane's exact stderr
   # line + exit 101 on both arches; native10 (9b cut 5) rides the
   # same law through a RUNTIME zero — the isel's own inline check
-  for probe in native9 native10; do
+  # native11 (9b cut 6): the integer cast surface — rc 84 on all
+  # three roads
+  for probe in native9 native10 native11; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -247,10 +249,15 @@ if [ -x ./build/rho-self ]; then
           -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
     rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
-    [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
-    printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
-      || fail "cli9 $arch: the panic line is missing ($out)"
-    say "leg 3 ok: $probe $arch panics identically (rc=101 + the line)"
+    if [ "$probe" = native11 ]; then
+      [ "$rc" = 84 ] || fail "cli11 $arch: expected rc=84, got '${rc:-none}' ($out)"
+      say "leg 3 ok: native11 $arch exits 84 (the cast surface)"
+    else
+      [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
+        || fail "cli9 $arch: the panic line is missing ($out)"
+      say "leg 3 ok: $probe $arch panics identically (rc=101 + the line)"
+    fi
    done
   done
 else

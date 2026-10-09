@@ -363,6 +363,83 @@ test "isel_amd64: a trailing cmp fuses into the branch (no setcc)" {
     },
   }
 }
+test "native (defect 108's pin): the unsigned branch codes ride their true conditions" {
+  // arm64_cond's LtU/GeU rows were swapped (defect 108: every
+  // unsigned brif-able compare branched inverted — a usize loop
+  // never entered its body). The pin: LtU branches on LO (arm64)
+  // / jb (amd64), GeU on HS / jae — the CONDITION CODES, one
+  // fused brif per kind per arch
+  let mut bb0 = Vec[Inst] { buf: [], n: 0 };
+  bb0.push(Inst { dst: 0, op: IrOp.Const(Val.I64(7)) });
+  bb0.push(Inst { dst: 1, op: IrOp.Const(Val.I64(9)) });
+  bb0.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.LtU, Val.Reg(0), Val.Reg(1)) });
+  let mut b3 = Vec[IrBlock] { buf: [], n: 0 };
+  b3.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: bb0, term: Term.BrIf(Val.Reg(2), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+  b3.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(1)) });
+  b3.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
+  let f = IrFunc { name: "br", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b3, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f) {
+    Result.Err(e) => {
+      panic("ltu-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // the fused take-branch: jb rel32 (0F 82 — code 2)
+      assert(b[27] == 15 && b[28] == 130);
+    },
+  }
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("ltu-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // B.LO rides cond 3 (bits 3:0; the imm19 displaces the
+      // middle) — 0x54000043 in this shape, masked to the code
+      let mut found = false;
+      let mut wi: usize = 0;
+      while wi + 3 < len(b) {
+        if wd(b, wi as i32) >> 24 == 84 && (wd(b, wi as i32) & 15) == 3 {
+          found = true;
+        }
+        wi += 4;
+      }
+      assert(found);
+    },
+  }
+  // GeU: jae (0F 83 — code 3) / B.HS (0x54000002)
+  let mut gb0 = Vec[Inst] { buf: [], n: 0 };
+  gb0.push(Inst { dst: 0, op: IrOp.Const(Val.I64(7)) });
+  gb0.push(Inst { dst: 1, op: IrOp.Const(Val.I64(9)) });
+  gb0.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.GeU, Val.Reg(0), Val.Reg(1)) });
+  let mut g3 = Vec[IrBlock] { buf: [], n: 0 };
+  g3.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: gb0, term: Term.BrIf(Val.Reg(2), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+  g3.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(1)) });
+  g3.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
+  let g = IrFunc { name: "bg", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: g3, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(g) {
+    Result.Err(e) => {
+      panic("geu-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[27] == 15 && b[28] == 131);
+    },
+  }
+  match isel_arm64(g) {
+    Result.Err(e) => {
+      panic("geu-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      let mut found = false;
+      let mut wi: usize = 0;
+      while wi + 3 < len(b) {
+        if wd(b, wi as i32) >> 24 == 84 && (wd(b, wi as i32) & 15) == 2 {
+          found = true;
+        }
+        wi += 4;
+      }
+      assert(found);
+    },
+  }
+}
 test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the disp8 frame ceiling" {
   // a float bin now COMPILES (7a); the F32 lane still refuses —
   // the IR has no f32 constants, the lane law is 1/3 only
@@ -2891,5 +2968,133 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
       // RET
       assert(wd(b2, 72) == 3596551104);
     },
+  }
+}
+test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refusals" {
+  // the lane law: a same-lane cast is a move; a lane-1 target
+  // from lane 0 extends by the SOURCE's recorded sign (i32
+  // sign-extends through movsxd/SXTW — S1; u-class zero-extends
+  // through the top-zeroing 32-bit move — Z1); a lane-0 target
+  // truncates (T1). Float/vector targets and the sub-32
+  // truncation classes refuse BY NAME (the exec proof is
+  // tests/ir/native11.rho: the sign/zero/truncate branches make
+  // the encodings observable, rc 84 on all three roads)
+  {
+    let mut ps = Vec[IrParam] { buf: [], n: 0 };
+    ps.push(IrParam { reg: 0, ty: IrTy.I32 });
+    let mut i1 = Vec[Inst] { buf: [], n: 0 };
+    i1.push(Inst { dst: 1, op: IrOp.Cast(IrTy.I64, Val.Reg(0)) });
+    let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+    b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
+    let f = IrFunc { name: "cs", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [IrTy.I32, IrTy.I64], n: 2 }, reg_lanes: Vec[u32] { buf: [0, 1], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Err(e) => {
+        panic("cs-amd64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 15);
+        // movsxd rax, rdi? no — the param lands first (48 89 f8),
+        // then movsxd rax, eax (48 63 c0)
+        assert(b[7] == 72 && b[8] == 99 && b[9] == 192);
+      },
+    }
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cs-arm64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 8);
+        // SXTW X0, W0 (SBFM X0, X0, #0, #31)
+        assert(wd(b, 0) == 2470476800);
+        assert(wd(b, 4) == 3596551104);
+      },
+    }
+  };
+  {
+    let mut ps = Vec[IrParam] { buf: [], n: 0 };
+    ps.push(IrParam { reg: 0, ty: IrTy.U32 });
+    let mut i1 = Vec[Inst] { buf: [], n: 0 };
+    i1.push(Inst { dst: 1, op: IrOp.Cast(IrTy.I64, Val.Reg(0)) });
+    let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+    b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
+    let f = IrFunc { name: "cz", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [IrTy.U32, IrTy.I64], n: 2 }, reg_lanes: Vec[u32] { buf: [0, 1], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Err(e) => {
+        panic("cz-amd64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 14);
+        // mov eax, eax — the top-zeroing 32-bit move (89 C0)
+        assert(b[7] == 137 && b[8] == 192);
+      },
+    }
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cz-arm64: " + e);
+      },
+      Result.Ok(b) => {
+        // ORR W0, WZR, W0 — the W write zeroes X0's top
+        assert(wd(b, 0) == 704644064);
+      },
+    }
+  };
+  {
+    let mut ps = Vec[IrParam] { buf: [], n: 0 };
+    ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+    let mut i1 = Vec[Inst] { buf: [], n: 0 };
+    i1.push(Inst { dst: 1, op: IrOp.Cast(IrTy.I32, Val.Reg(0)) });
+    let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+    b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
+    let f = IrFunc { name: "ct", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [IrTy.I64, IrTy.I64], n: 2 }, reg_lanes: Vec[u32] { buf: [1, 0], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Err(e) => {
+        panic("ct-amd64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 14);
+        assert(b[7] == 137 && b[8] == 192);
+      },
+    }
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("ct-arm64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(wd(b, 0) == 704644064);
+      },
+    }
+  };
+  // the by-name refusals: a float target, a sub-32 truncation
+  {
+    let mut ps = Vec[IrParam] { buf: [], n: 0 };
+    ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+    let mut i1 = Vec[Inst] { buf: [], n: 0 };
+    i1.push(Inst { dst: 1, op: IrOp.Cast(IrTy.F64, Val.Reg(0)) });
+    let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+    b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
+    let ff = IrFunc { name: "cf", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [1, 3], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(ff) {
+      Result.Ok(_) => {
+        panic("the f64 cast must refuse");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "float/vector casts"));
+      },
+    }
+    let mut ps2 = Vec[IrParam] { buf: [], n: 0 };
+    ps2.push(IrParam { reg: 0, ty: IrTy.I64 });
+    let mut i2 = Vec[Inst] { buf: [], n: 0 };
+    i2.push(Inst { dst: 1, op: IrOp.Cast(IrTy.U8, Val.Reg(0)) });
+    let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
+    b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(1)) });
+    let fu = IrFunc { name: "cu", params: ps2, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [1, 0], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_arm64(fu) {
+      Result.Ok(_) => {
+        panic("the u8 truncation must refuse");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "sub-32 truncations"));
+      },
+    }
   }
 }
