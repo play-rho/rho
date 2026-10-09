@@ -1,0 +1,12 @@
+// spec: type-system §3+§20 (slice 10 companion) — an explicit cast
+// wraps: a positive i64 through `as usize` keeps only the low 32
+// bits, so 4294967297 lands on index 1 — an IN-BOUNDS read, no
+// trap, the wrong element BY THE CAST'S OWN LAW (documented by
+// §3's wrap, not UB); the sibling negative-i32 shape traps
+// (index_cast_wrap_trap_test.rho)
+// exit: 20
+fn main() -> i32 {
+  let xs = [10, 20, 30];
+  let n: i64 = 4294967297;
+  return xs[n as usize];
+}

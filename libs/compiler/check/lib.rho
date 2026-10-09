@@ -4250,6 +4250,15 @@ fn mk_while_1(label: string, cond: Node, body: Node) -> Node {
   n.body = Option.Some(body);
   return n;
 }
+// CUT 11a: a bare integer literal range bound (or its negated
+// form) — the shape the want-adaptation may retype to the other
+// bound's type at the range position
+fn range_bound_is_literal(e: Node) -> bool {
+  if e.kind == NodeKind.Int {
+    return true;
+  }
+  return e.kind == NodeKind.Unary && e.op == "-" && e.expr1.get().kind == NodeKind.Int;
+}
 fn is_int_ty(t: Ty) -> bool {
   return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32) || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
 }
@@ -6448,9 +6457,36 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     // validate BEFORE the rewrite: bail is first-error-wins, so
     // the range/slice law must speak before the desugared pieces'
     // own typing errors can (boot accumulates; self does not)
+    // CUT 11a: a BARE LITERAL range bound adapts to the other
+    // bound's type — the §20 want-adaptation granted at index
+    // sites, extended to the range position (`0..n` with n: usize
+    // types 0 as usize; both-literal ranges keep the i32 default).
+    // The annotation rides the desugared temp's let so the re-type
+    // through the temps sees the same want.
+    let mut lo_ann: Option[Ty] = Option.None;
+    let mut hi_ann: Option[Ty] = Option.None;
     if range_mode {
-      let lt = expr_ty(mut ck, s.init.get(), Option.None);
-      let ht = expr_ty(mut ck, s.hi.get(), Option.Some(lt));
+      let lo_lit = range_bound_is_literal(s.init.get());
+      let hi_lit = range_bound_is_literal(s.hi.get());
+      if lo_lit != hi_lit {
+        // exactly one side bare-literal: the other side determines
+        let other = if lo_lit {
+          expr_ty(mut ck, s.hi.get(), Option.None)
+        } else {
+          expr_ty(mut ck, s.init.get(), Option.None)
+        };
+        if is_int_ty(other) && !ty_is_err(other) {
+          if lo_lit {
+            lo_ann = Option.Some(other);
+          } else {
+            hi_ann = Option.Some(other);
+          }
+        }
+      }
+    }
+    if range_mode {
+      let lt = expr_ty(mut ck, s.init.get(), lo_ann);
+      let ht = expr_ty(mut ck, s.hi.get(), hi_ann);
       if !is_int_ty(lt) && !ty_is_err(lt) {
         bail(mut ck, "a range's bounds must be integers, got '" + render(lt) + "'");
       }
@@ -6616,9 +6652,9 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     // downstream sees only the desugared block
     s.kind = NodeKind.Block;
     let mut fresh = Vec[Node] { buf: [], n: 0 };
-    fresh.push(mk_let_1(lo_n, s.init.get(), false, Option.None));
+    fresh.push(mk_let_1(lo_n, s.init.get(), false, lo_ann));
     if range_mode {
-      fresh.push(mk_let_1(hi_n, s.hi.get(), false, Option.None));
+      fresh.push(mk_let_1(hi_n, s.hi.get(), false, hi_ann));
       fresh.push(mk_let_1(i_n, mk_path_1(lo_n), true, Option.None));
     } else {
       let mut lc = parse.node(NodeKind.Call, lex.span(0, 0));

@@ -1,0 +1,75 @@
+// spec: type-system §20 (CUT 11a) — a BARE LITERAL range bound
+// adapts to the other bound's type: the want-adaptation §20 grants
+// at index sites, extended to the range position. `0..len(xs)` and
+// `0..n` (n: usize) compile cast-free (the canonical index loop
+// needs no `as usize`); a typed lo with a literal hi (`n..5`) rides
+// the same law; wide/narrow lanes adapt by the other bound; a
+// negative literal follows the §3 wrap law under an unsigned other
+// bound (the huge value makes the range empty); both-literal ranges
+// keep the i32 default (for_test.rho's rows).
+// exit: 0
+// out: lens=60
+// out: un=60
+// out: hi=2
+// out: zero=0
+// out: wide=10
+// out: neg=7
+// out: negwrap=0
+// out: tiny=4
+fn main() -> i32 {
+  // the headline idiom: i is usize, xs[i] needs no cast
+  let xs = [10, 20, 30];
+  let mut lens = 0;
+  for i in 0..len(xs) {
+    lens += xs[i];
+  }
+  printf("lens={}\n", lens);
+  // a usize binding as the hi bound
+  let n: usize = 3;
+  let mut un = 0;
+  for i in 0..n {
+    un += xs[i];
+  }
+  printf("un={}\n", un);
+  // the mirror direction: typed lo, bare literal hi
+  let mut hits = 0;
+  for i in n..5 {
+    hits += 1;
+  }
+  printf("hi={}\n", hits);
+  // an empty adapted range iterates zero times
+  let z: usize = 0;
+  let mut zero = 0;
+  for i in 0..z {
+    zero += 1;
+  }
+  printf("zero={}\n", zero);
+  // the i64 lane: 0 adapts to the other bound's width
+  let big: i64 = 5;
+  let mut wide: i64 = 0;
+  for i in 0..big {
+    wide += i;
+  }
+  printf("wide={}\n", wide);
+  // a negated literal is a bare literal too: -2 adapts to i64
+  let mut neg: i64 = 0;
+  for i in -2..big {
+    neg += i;
+  }
+  printf("neg={}\n", neg);
+  // a negated literal under an unsigned other bound wraps by §3:
+  // -1 as usize is the huge value, the range is empty
+  let mut negwrap = 0;
+  for i in -1..n {
+    negwrap += 1;
+  }
+  printf("negwrap={}\n", negwrap);
+  // a narrow lane: 0 adapts to u8
+  let k: u8 = 4;
+  let mut tiny = 0;
+  for i in 0..k {
+    tiny += 1;
+  }
+  printf("tiny={}\n", tiny);
+  return 0;
+}

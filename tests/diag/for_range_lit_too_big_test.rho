@@ -1,0 +1,12 @@
+// spec: type-system §20 (CUT 11a) — a bare literal bound adapting
+// to the other bound's type must FIT that type (the
+// want-adaptation's own law, the same text as an annotated let);
+// 300 cannot be u8
+// expect: integer literal 300 does not fit 'u8'
+fn main() -> i32 {
+  let k: u8 = 4;
+  for i in 300..k {
+    printf("");
+  }
+  return 0;
+}

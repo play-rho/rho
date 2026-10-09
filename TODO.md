@@ -2518,17 +2518,24 @@ and `intrinsics.native` (D6).
       `Map.len -> i32`, plus the library cursors (std.utf8.at,
       std.json.at, std.wasm.pos …). A non-negative quantity typed
       signed is why slice 10's migration had to SPEND ~380 casts
-      rather than delete them — the corpus now carries 439 (libs)
-      + 103 (std) + 30 (tests) `as usize`, and the RATIO is the
-      finding: they come from a HANDFUL of cursor declarations
-      (`i` alone 92, then `z` 24 / `k` 23 / `at` 16 / `r` 15;
-      libs holds 17 explicit `let …: i32` cursor declarations in
-      all). So the real cost is one annotation per cursor, paid at
-      EVERY use site thereafter. Measured 2026-10-10:
+      rather than delete them — the corpus now carries 440 (libs)
+      + 103 (std) + 34 (tests) `as usize` (libs+tests move with the
+      in-flight 11a; std has not moved), and the RATIO is the
+      finding: they come from a few cursor DECLARATIONS, not from
+      use sites — `i` alone accounts for 92, then `z` 24 / `k` 23 /
+      `at` 16 / `r` 15. On the declaration side libs holds 18
+      explicit `let …: i32` bindings AND 1,210 bare
+      `let mut x = <integer>;` bindings, every one of which infers
+      i32 under §2.2's default (not all of them are cursors — but
+      the suffix targets exactly that shape). So the real cost is
+      ONE character per cursor, paid once at the declaration instead
+      of at every use. Measured 2026-10-10:
       `let mut i: usize = 0` then `xs[i]` compiles with ZERO
       casts (verified).]
 
-      CUT 11a — **A2, 0.2.x, do first**: the range/for-in index
+      CUT 11a — **A2, 0.2.x** (11c is cheaper and independent; either may
+      go first — 11a unbreaks `for i in 0..n`, 11c unbreaks the
+      bare `let mut i = 0` cursor): the range/for-in index
       idiom is BROKEN as slice 10 left it. `for i in 0..len(xs)`
       and `for i in 0..n` (n: usize) both refuse with FOUR
       errors — "a range's bounds must have the same type ('i32'
@@ -2538,7 +2545,20 @@ and `intrinsics.native` (D6).
       bound adapts to the other bound's type — the want-adaptation
       §20 already grants at index sites, extended to the range
       position; `0..n` then types 0 as usize, `i` is usize, and
-      `xs[i]` compiles. PURELY ADDITIVE under plan §0.2 (programs
+      `xs[i]` compiles. TWO REFINEMENTS the in-flight 11a
+      implementation showed the registration missed, recorded here
+      so the landing note does not have to rediscover them:
+      **(a) ADAPTATION IS SUBJECT TO §2.2's FIT RULE, in the
+      ADAPTED type** — a literal that does not fit its consumer is a
+      compile error, so `0..255u8` refuses rather than wrapping (the
+      `for_range_lit_too_big` row). **(b) THE NEGATED FORM IS ALSO
+      A LITERAL** — `-1..n` must adapt as a unit, so the literal test
+      covers `ND_UNARY`/`UN_NEG` over an `ND_INT`, not just a bare
+      `ND_INT`. And note the fix reaches the DESUGAR, not only the
+      checker: `desugar_for` must thread the bound's annotated type
+      into the synthetic `let` it emits for the loop variable, or
+      the retype never reaches `i`.
+      PURELY ADDITIVE under plan §0.2 (programs
       refused today start compiling; nothing that compiles
       changes meaning) — so it is 0.2.x-legal, unlike 11b. Do NOT
       widen the accept to i32 AT the index site: `xs[i]` with
@@ -2548,20 +2568,233 @@ and `intrinsics.native` (D6).
       The automation the corpus wants is the RANGE FORM, not a
       second index width.
 
-      CUT 11b — **A2-BREAKING, 0.3.0**: the count type itself.
-      `Vec.n`/`len`/`get`/`set`, `Map.len` and the library cursors
-      → `usize`. Widths never mix (§1/§13), so every
-      `let n: i32 = v.len()` stops compiling — §0.2's absolute bar
-      ("never an in-line 0.2.x change"), hence the 0.3.0 window.
-      Honest sizing: **with 11a landed, 11b buys TYPE HONESTNESS,
-      not ergonomics** — `xs[v.len()]` compiles either way, and a
-      negative length becomes unrepresentable instead of caught by
-      the body's `if i < 0`. If the project judges that not worth a
-      breaking window, 11b may be dropped outright — recorded here
-      so the row closes rather than orphans. PERMANENTLY EXCLUDED
-      (POSIX contracts, never usize): fd, errno, exit code,
-      read/write ssize_t counts — a negative write count is an
-      error and `usize` cannot hold it.
+      CUT 11a LANDED 2026-10-10 session 29: the bare-literal range
+      bound adapts to the other bound's type — both compilers, one
+      law, both registered refinements included. The shape: when
+      exactly ONE bound is bare-literal (the integer literal or its
+      negated UN_NEG form — refinement (b)) and the OTHER bound's
+      probed type is an integer type, the literal's desugared temp
+      let carries the other bound's type as its annotation — the
+      want flows into the literal exactly as at index sites, the
+      re-check through the temps types lo/hi/i identically, and §
+      2.2's fit rule rides the ADAPTED type (refinement (a):
+      `300..k` with k: u8 refuses "integer literal 300 does not
+      fit 'u8'"). boot (check_stmt.c): the annotation computes via
+      a HELD probe of the non-literal bound (the iter-mode probe's
+      own idempotence law) and rides desugar_for's two new Ty*
+      params — the desugar threading the registration's own note
+      demands; self (check/lib.rho): the For handler pre-types the
+      non-literal bound (the slice-mode st0 probe's own pattern)
+      and passes the Ty through mk_let_1's ty_ann — the same
+      annotation shape the slice-mode counter temp already carries.
+      BOTH directions open (`0..n` AND `n..5` with n: usize — the
+      self side's pre-rewrite Some(lt) want on the hi bound was
+      cosmetic: the desugared temp re-typed the literal to the i32
+      default, so both compilers refused both directions before);
+      both-literal ranges keep the i32 default (11a-r2's window);
+      a negated literal under an unsigned other bound follows §3's
+      wrap (`-1..n` is the empty range — the `let x: usize = -1`
+      law, unchanged, verified). Spec: syntax §5's one-type
+      sentence + type-system §20's range-position paragraph.
+      Fixtures: tests/lang/for_range_adapt_test.rho (EIGHT rows —
+      the len idiom, the usize binding, the mirror direction, the
+      empty range, the i64 lane, the negated literal, the §3 wrap,
+      u8 — exit 0 through all three roads: boot's interpreter,
+      wasmtime over the built module, self's build+run),
+      tests/diag/for_range_mixed_test.rho RE-AUTHORED (its old
+      shape `0..n as u64` is the additive window working as
+      designed — that program now compiles; the row re-pins the
+      SURVIVING law: two computed bounds of different widths),
+      tests/diag/for_range_lit_too_big_test.rho (the fit rule's
+      text, both compilers byte-agreed), battery_selfrun's CUT 11a
+      row (self build+run "6\n2\n" + both refusal texts through
+      build_full). dump-types parity hand-verified on the new
+      fixture BEFORE the gate (the annotated temps render
+      byte-identically — `__for841_lo: usize` on both sides);
+      gate green: selftest 2095/2095, suites 306/306 at the gate's
+      run (307/307 re-verified after the companion row below
+      landed), self batteries 265/265, 195 validated binaries,
+      typarity 133/133 — the full 17-leg run, zero drift anywhere.
+
+      [WHY LITERALS CANNOT DISAMBIGUATE OVERLOADS — measured
+      2026-10-10, and the reason no i32 overload exists above.
+      With `fn g(x: usize)` + `fn g(x: i32)`: `g(0)` is
+      `ambiguous call to 'g' — 2 overloads match`, while
+      `g(0 as usize)`, `g(0 as i32)`, `g(v)` with v: usize, and
+      `g(v)` with `let v = 0` all resolve. §5 applies literal
+      adaptation PER CANDIDATE ("against each candidate … two
+      distinct signatures both exact-match after literal adaptation
+      ⇒ ambiguous"), so adaptation can only CREATE ambiguity, never
+      break it — the only disambiguator is a NON-LITERAL argument's
+      exact type. That is a deliberate safety property (no silent
+      candidate picking), and it is why overload sets and literal
+      calls cannot coexist: every literal call to an overloaded fn
+      is ambiguous by construction.]
+
+      [RANGE DEFAULT, two cuts — 11a as registered does NOT cover
+      the both-literals case, and that gap was found by asking what
+      `1..10` means (measured: `for i in 1..10 { s += i }` with
+      s: i32 COMPILES today; `for i in 1..2 { … xs[i] … }` REFUSES
+      with "index needs usize, got 'i32'"). **11a (A2, 0.2.x)**
+      covers ONE bare literal against a typed bound (`0..n`, n:
+      usize ⇒ 0 becomes usize). It cannot cover `1..10`: both
+      bounds are bare, there is no typed bound to adapt to, and both
+      fall to §2.2's `i32` default. **11a-r2 (BREAKING, 0.3.0,
+      needs its own landing note)**: when BOTH bounds are bare
+      literals the range defaults to `usize`, not `i32` — breaking
+      because every `for i in 1..10 { s += i }` with an i32
+      accumulator stops compiling, which is the same A2-break the
+      rest of 11b pays. Escape hatch, and the reason the suffix is
+      worth its cut: `1..10i32` stays available. FINAL RANGE
+      SURFACE under 11c + 11a + 11a-r2: `1..10usize` ✓ usize range
+      (the zero-ceremony index loop, works on 11c alone); `1..10` ✓
+      usize range once 11a-r2 lands, i32 range before; `1..10i32` ✓
+      explicit i32; `1..10u8` ✓ u8 range — and `xs[i]` correctly
+      REFUSES (u8 is not an index type; widths never mix).]
+
+      CUT 11c — **A1, 0.2.x, the cheapest lever, ONE CHARACTER.**
+      The root cause is one sentence of §2.2: "with no consumer an
+      integer defaults to **`i32`** (and must fit `i32`)". So
+      `let mut i = 0` types the cursor `i32` and EVERY index use
+      pays `as usize` — 440 cast sites in libs from a few cursor
+      declarations, i.e. the tax is entirely a DECLARATION-side
+      default, never a use-site problem. Fix: an explicit width
+      SUFFIX on integer literals (`0usize`, `0i64`, `0u64`). The
+      grammar today is `int_lit := dec | hex | bin` — no suffix,
+      and `1usize` is currently `malformed number literal`, so the
+      token sequence is IMPOSSIBLE today: §0.1's A1 test passes on
+      its own terms ("new syntax may only consist of token sequences
+      that are impossible today"), no identifier is reserved
+      (`usize` is already a builtin type name), and nothing that
+      compiles today changes meaning. `let mut i = 0usize;` then
+      deletes every `i as usize` on that cursor.
+      **WHY NOT A TRAIT, recorded so it is not re-litigated**: traits
+      dispatch on the RECEIVER, never on an argument's width.
+      `trait Indexable[T] { fn at(self, i: i32) -> T }` is today's
+      `Vec.get` renamed — it removes no cast, it only moves the
+      same i32 parameter behind a nicer name. The one trait-shaped
+      mechanism that WOULD work — making the index operation
+      GENERIC over the index width (`fn index[I]` bounded to the
+      integer widths) — fails three ways: rho has no integer-width
+      trait (the widths are builtin types, not impls), every index
+      site would monomorphize an instance per width, and it KEEPS the
+      i32 index alive — which is exactly what slice 10 removed on
+      purpose, reviving the `if at < 0` runtime checks and the
+      sign-induction family its landing note retired. No trait. The
+      cast is a symptom of the DECLARATION; fix it there.
+
+      [OVERLOADING, decided 2026-10-10 — NO i32 overloads on any
+      count-shaped signature, for a MECHANICAL reason, not taste.
+      rho has function overloading (§5 exact-match-unique), so the
+      question is real; measured: `fn g(x: usize)` + `fn g(x: i32)`
+      then `g(0)` is `ambiguous call to 'g' — 2 overloads match`,
+      because a bare literal EXACT-matches every integer width and
+      §5 says two exact matches after literal adaptation are
+      ambiguous. Adding an i32 overload therefore makes EVERY
+      literal call ambiguous — `v.get(0)`, `v.set(0, x)`,
+      `make([]i32, 4)` — while the single-signature form resolves
+      today by the consumer rule (verified). Two more reasons line
+      up: it re-opens the negative hole (`v.get(-1)` compiles again,
+      caught at runtime by `if i < 0` — the exact thing 11b
+      deletes), and a count's whole meaning is that a negative is
+      UNREPRESENTABLE; an overload hands that back to a runtime
+      check. FINAL SURFACE, all six faces:
+      (1) integer literal — `int_lit := dec suffix? | hex suffix? |
+      bin suffix?`, `suffix := i8|i16|i32|i64|u8|u16|u32|u64|usize`
+      (A1, 0.2.x — 11c); (2) range bounds — a bare literal bound
+      adapts to the other bound's type, so `0..n` types 0 as n's
+      (A2, 0.2.x — 11a); (3) index + slice-bound SITES — `usize`
+      exactly, no overload (slice 10, landed); (4) `make`'s count —
+      want `usize` exactly, the 2026-10-05 i32 acceptance STRUCK
+      from §20, message `the make count needs usize, got '<t>'`;
+      (5) std's eight count surfaces — `usize`; (6) NOT counts —
+      `fs.seek/tell(fd: i32, pos: i64)`, `process.exit(code: i32)`,
+      `utf8.cp_to_str(cp: i32)`, `wasi.fd_*(fd: i32)`, errno,
+      read/write ssize_t counts — untouched.]
+
+      CUT 11b — **A2-BREAKING, 0.3.0, and it is a DEFECT FIX, not a
+      nicety.** The argument is NOT ergonomics; it is that the type
+      law should SUBSUME a runtime check. `Vec.get(self, i: i32)`
+      compiles for `v.get(-1)` — the negative case is caught by a
+      RUNTIME `if i < 0` in the body (lib.rho:122-126), because a
+      length typed SIGNED admits a value no length can have. This
+      is the SAME class slice 10 closed two days ago: its landing
+      note records the negative-init guard family "became refusal
+      rows (**the type law subsumes it**)". A signed length is the
+      identical argument — prohibitions live in types and refuse-by-
+      name in this project, and `n: usize` turns a runtime check
+      into an UNREPRESENTABLE value. (Secondary: `self.buf[self.n
+      as usize]` becomes `self.buf[self.n]` — 34 of collections'
+      casts go, and `next_cap(self.n)` stops straddling a width.)
+      `Vec.n: i32` types a length signed, and the sign propagates
+      through EVERY count-shaped surface in std — not just Vec.
+      FULL INVENTORY, measured 2026-10-10 (`^pub fn .*\(.*: i32`
+      over std/*/lib.rho, 15 hits, classified):
+      **COUNTS (→ usize, all ELEVEN)** —
+      std.collections, eight: `Vec.n` (the field), `Vec.len -> i32`,
+      `Vec.get(i: i32)`, `Vec.set(i: i32, v)`,
+      `Vec.insert(at: i32, v) -> bool`, `Vec.remove_at(at: i32)`,
+      `Map.len -> i32`, `Map.reserve(want: i32)`; plus three outside
+      it: `rand.fill(r, n: i32) -> []u64` (a pure count of values to
+      produce); `utf8.step(s: string, at: i32)` (a byte OFFSET into a
+      string — §20's index law in spirit, just not at an index site);
+      `wasm.Rd.take(n: i32)` (how many bytes to read).
+      **THE LANGUAGE-LEVEL SITE, `make`, IS THE TWELFTH AND THE
+      LOUDEST**
+      (measured 2026-10-10, both compilers agree): `make([]T, n)`
+      takes an **i32 want that additionally accepts `usize`** —
+      `i32` compiles, `usize` compiles, `i64`/`u32` refuse — and the
+      refusal text names the WRONG type: `the make count needs i32,
+      got 'i64'`. Four of each string on each side (index needs usize
+      ×4, slice bound needs usize ×4, the make count needs i32 ×4) —
+      so after slice 10 tightened the two SITES to `usize`, `make`
+      is the one count position still TYPED i32, and its diagnostic
+      actively teaches the type the law rejects. Under the positional
+      law above there is nothing to narrow: the want becomes `usize`
+      exactly, and the 2026-10-05 i32 acceptance is struck from §20.
+      The TEXT rides the TYPE — a message saying `needs usize` while
+      the i32 acceptance still lived would be wrong the other way, so
+      neither half lands without the other. **AND IT MAKES 11a
+      MANDATORY, NOT OPTIONAL**: range bounds are counts, so both are
+      `usize`, so `0..n` REQUIRES the bare-literal adaptation 11a
+      registers — the two cuts are one change seen from two ends.
+      **NOT COUNTS (stay as they are, for the reasons recorded)** —
+      `fs.seek(fd, pos: i64) -> i64` / `fs.tell(fd) -> i64` (fd is a
+      handle, pos an OFFSET), `process.exit(code: i32)`,
+      `utf8.cp_to_str(cp: i32)` (a code POINT, not a count),
+      `wasi.fd_stat/fd_size/poll_read(fd: i32, …)` (fd handles).
+      THREE of the eight are TOTAL functions whose negative branch
+      becomes DEAD CODE under `usize` — `get`/`insert`/`remove_at`
+      each open with `if at < 0 || at >= self.n`, and the `< 0`
+      half is unrepresentable once the parameter is usize. That is
+      the literal form of "the type law subsumes it": the branch is
+      deleted from the source, and `Option.None` / `false` then
+      means exactly ONE thing (index >= len). Name that in the
+      landing note — it is the cleanest evidence the cut is right.
+      PRE-EXISTING ASYMMETRY, surfaced not fixed: `Vec.set(i, v)`
+      is PARTIAL (no check — `self.buf[i as usize] = v` traps
+      through the slice bounds check) while `get`/`insert`/
+      `remove_at` are TOTAL. The type change does not decide that;
+      a landing note must say whether `set` stays partial.
+      LAW, proposed with the cut (the point is to stop the NEXT
+      `n: i32` from appearing, not only to fix this one): type-
+      system §20 grows "**a count OF things is `usize`**" beside
+      the existing index-currency law, carrying the inventory table
+      above — index site, slice bound, `make` count, `len`, and
+      every length/capacity/byte-count a library hands back. §20 is
+      already three-quarters implemented (index sites, bounds,
+      `make`, `len`); std is the holdout, and the two rows that
+      keep i32 are exactly the two rows §20 must name as NOT
+      counts. SURFACE SIZING, measured: rho has NO field visibility
+      — the grammar is `field := ident ':' type` (syntax.md §struct)
+      and module-system.md's two tiers cover ITEMS (fn/struct/enum/
+      trait/const/impl) plus always-private statics, not fields — so
+      every struct field is PUBLIC and frozen. `Vec.n` is readable
+      from any importer, and every USER struct following the `n:
+      i32` idiom is in the same window. Hence §0.2's bar and the
+      0.3.0 slot. PERMANENTLY EXCLUDED (POSIX contracts, never
+      usize): fd, errno, exit code, read/write ssize_t counts — a
+      negative write count is an error and `usize` cannot hold it.
 
       [companion to 11b, decidable now (docs-only either way): §3
       gives `as` between integers wrap/truncate, and §20's third
@@ -2573,7 +2806,12 @@ and `intrinsics.native` (D6).
       it is the one shape where a cast, no trap, and a wrong
       element coincide. Either widen slice 10's
       `index_cast_wrap_trap` to it, or record it as a named sharp
-      edge.]
+      edge. DECIDED 2026-10-10 (session 29, with cut 11a): widened
+      — pinned as its own row, tests/lang/
+      index_cast_wrap_inbounds_test.rho (exit 20 through boot,
+      self, and wasmtime; fmt-stable): a pinned §3 behavior beats
+      a named edge — the row holds the law the day someone makes
+      casts trapping.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —

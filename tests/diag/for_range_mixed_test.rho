@@ -1,8 +1,15 @@
-// spec: syntax §5 (W.R6) — a range's bounds must be integers of
-// the same type
+// spec: syntax §5 (W.R6) + type-system §20 (CUT 11a) — a range's
+// bounds must be integers of the same type; the 11a adaptation is
+// only for a BARE LITERAL bound adopting the other bound's type
+// (that shape moved to the lang suite: `0..(n as u64)` now compiles
+// cast-free). Two computed bounds of different widths have nothing
+// to adapt.
 // expect: a range's bounds must have the same type
 fn main() -> i32 {
-  let n: i32 = 3;
-  for i in 0..n as u64 { printf(""); }
+  let a: i32 = 0;
+  let b: u64 = 5;
+  for i in a..b {
+    printf("");
+  }
   return 0;
 }

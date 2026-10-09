@@ -98,11 +98,14 @@ ok   file:tests/diag/fmt_dir_zeroalign_test.rho
 ok   file:tests/diag/fmt_dir_zerowidth_test.rho
 ok   file:tests/diag/fmt_stray_brace_test.rho
 ok   file:tests/diag/for_not_slice_test.rho
+ok   file:tests/diag/for_range_lit_too_big_test.rho
 ok   file:tests/diag/for_range_mixed_test.rho
 ok   file:tests/diag/for_range_not_int_test.rho
 ok   file:tests/diag/for_var_immutable_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/index_bool_test.rho
+ok   file:tests/diag/index_float_string_test.rho
+ok   file:tests/diag/index_width_tighten_test.rho
 ok   file:tests/diag/iterator_moved_test.rho
 ok   file:tests/diag/iterator_seal_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
@@ -119,6 +122,8 @@ ok   file:tests/diag/rebind_test.rho
 ok   file:tests/diag/same_type_law_test.rho
 ok   file:tests/diag/shared_ffi_test.rho
 ok   file:tests/diag/shared_nonstruct_test.rho
+ok   file:tests/diag/slice_bound_float_test.rho
+ok   file:tests/diag/slice_bound_width_test.rho
 ok   file:tests/diag/static_privacy_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_arg_arity_test.rho
@@ -193,11 +198,13 @@ ok   file:tests/lang/f32_cmp_lane_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/for_in_iterator_test.rho
+ok   file:tests/lang/for_range_adapt_test.rho
 ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/imm_lane_test.rho
+ok   file:tests/lang/index_cast_wrap_trap_test.rho
 ok   file:tests/lang/index_lanes_test.rho
 ok   file:tests/lang/index_lanes_trap_test.rho
 ok   file:tests/lang/index_usize_lit_test.rho
@@ -297,4 +304,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-299/299 passed
+306/306 passed

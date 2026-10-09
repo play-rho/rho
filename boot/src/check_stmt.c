@@ -1655,10 +1655,19 @@ static Node *mk_while(Sym label, Node *cond, Node *body) {
     return n;
 }
 
-static void desugar_for(Node *n, bool iter_mode);
+static void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann);
 static Local *lvalue_root_local(Ck *c, Node *lhs, bool *through_handle);
 
-static void desugar_for(Node *n, bool iter_mode) {
+// CUT 11a: a bare integer literal range bound (or its negated form)
+// — the shape the want-adaptation may retype to the other bound
+static bool range_bound_is_literal(Node *e) {
+    if (!e) return false;
+    if (e->kind == ND_INT) return true;
+    return e->kind == ND_UNARY && e->u.unary.op == UN_NEG
+           && e->u.unary.opnd->kind == ND_INT;
+}
+
+static void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann) {
     char nb[40];
     snprintf(nb, sizeof nb, "__for%u_lo", n->span.off);
     Sym lo_n = intern(nb);
@@ -1789,10 +1798,10 @@ static void desugar_for(Node *n, bool iter_mode) {
     // its node; everything downstream sees only the desugared shape
     Node *blk = node_new(ND_BLOCK, n->span);
     blk->end_line = n->end_line;
-    Node *s_lo = mk_let(lo_n, n->u.for_.iter, false, NULL);
+    Node *s_lo = mk_let(lo_n, n->u.for_.iter, false, lo_ann);
     APUSH(blk->u.block.stmts, s_lo);
     if (n->u.for_.hi) {
-        Node *s_hi = mk_let(hi_n, n->u.for_.hi, false, NULL);
+        Node *s_hi = mk_let(hi_n, n->u.for_.hi, false, hi_ann);
         APUSH(blk->u.block.stmts, s_hi);
         Node *s_i = mk_let(i_n, mk_path(lo_n), true, NULL);
         APUSH(blk->u.block.stmts, s_i);
@@ -3635,7 +3644,30 @@ static void ck_stmt(Ck *c, Node *s) {
                 }
             }
         }
-        desugar_for(s, iter_mode);
+        // CUT 11a: a BARE LITERAL range bound adapts to the other
+        // bound's type — the §20 want-adaptation granted at index
+        // sites, extended to the range position (`0..n` with n:
+        // usize types 0 as usize; both-literal ranges keep the i32
+        // default). The temp's let annotation carries the want into
+        // the desugared bound; the probe is side-effect-idempotent
+        // (the iter-mode probe's own law — sems set, instantiations,
+        // instance records and captures all dedupe).
+        Ty *lo_ann = NULL, *hi_ann = NULL;
+        if (range_mode) {
+            bool lo_lit = range_bound_is_literal(s->u.for_.iter);
+            bool hi_lit = range_bound_is_literal(s->u.for_.hi);
+            if (lo_lit != hi_lit) {
+                diag_hold_begin();
+                Ty *other = ck_expr(c, lo_lit ? s->u.for_.hi
+                                              : s->u.for_.iter, NULL);
+                diag_hold_end();
+                if (ty_is_int(other)) {
+                    if (lo_lit) lo_ann = other;
+                    else hi_ann = other;
+                }
+            }
+        }
+        desugar_for(s, iter_mode, lo_ann, hi_ann);
         // re-run the statement as its desugared block (the pieces
         // each get checked exactly once, through the temps)
         ck_stmt(c, s);

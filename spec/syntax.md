@@ -409,7 +409,9 @@ become := 'become' expr ';'
   namespace (may share a name with a variable). No goto.
 - **`for` (0.2.x additive, W.R6)**: `for v in a..b { body }`
   iterates the integer range `a..b` (both bounds evaluate exactly
-  once, integers of one type; `lo >= hi` iterates zero times);
+  once, integers of one type — a **bare literal** bound adopts the
+  other bound's type, type-system §20; `lo >= hi` iterates zero
+  times);
   `for v in slice { body }` iterates the slice's elements. The
   loop variable is an **immutable per-iteration copy** (write
   through with `for i in 0..len(s)`). The iteration snapshots the

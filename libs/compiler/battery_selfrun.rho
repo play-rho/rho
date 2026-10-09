@@ -2134,3 +2134,55 @@ test "W.R5: the for desugar's own access carries no bounds check" {
     },
   }
 }
+test "CUT 11a: a bare literal range bound adapts to the other bound's type" {
+  // the §20 want-adaptation at index sites, extended to the range
+  // position: `0..len(xs)` and `n..5` compile cast-free through the
+  // self checker AND run right (sum=6, hits=2); two computed bounds
+  // of different widths still refuse; a literal too big for the
+  // other bound's type refuses by the fits law
+  let src = "fn sum3(xs: []i32) -> i32 {\n  let mut t = 0;\n  for i in 0..len(xs) {\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum3(v));\n  let n: usize = 3;\n  let mut h = 0;\n  for i in n..5 {\n    h += 1;\n  }\n  printf(\"{}\\n\", h);\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11a_run.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  let r = self_run("/tmp/cut11a_run.rho");
+  if !r.ok {
+    panic("the adapted range did not run: " + r.trap);
+  }
+  assert(r.out1 == "6\n2\n");
+  assert(r.results.get(0).get() == 0);
+  // two computed bounds of different widths: nothing to adapt
+  let bad = "fn main() -> i32 {\n  let a: i32 = 0;\n  let b: u64 = 5;\n  for i in a..b {\n    printf(\"\");\n  }\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11a_bad.rho", bad) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/cut11a_bad.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "a range's bounds must have the same type"));
+    },
+    Result.Ok(_b) => {
+      panic("the mixed computed bounds compiled (11a adapts literals only)");
+    },
+  }
+  // the fits law rides the adaptation: 300 cannot be u8
+  let big = "fn main() -> i32 {\n  let k: u8 = 4;\n  for i in 300..k {\n    printf(\"\");\n  }\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11a_big.rho", big) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  match driver.build_full("/tmp/cut11a_big.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "integer literal 300 does not fit 'u8'"));
+    },
+    Result.Ok(_b2) => {
+      panic("the oversized literal compiled (the fits law was skipped)");
+    },
+  }
+}

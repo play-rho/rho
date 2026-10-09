@@ -667,6 +667,16 @@ non-`usize` type included). Widths never mix implicitly (§1 and
 §13 unchanged): an index of another width adapts only through an
 explicit cast (`xs[i as usize]`).
 
+The range position rides the same adaptation (N1.0 slice 11a,
+2026-10-10): a **bare literal** range bound — the literal or its
+negated form, against an integer-typed other bound — adopts that
+bound's type (`for i in 0..len(xs)` and `for i in n..5` with
+`n: usize` type the literals as `usize`; the loop variable follows).
+The literal must fit the adopted type (the `let`-annotation fits
+law); two computed bounds of different types still refuse (§5's
+one-type law); a negative literal under an unsigned adopted type
+follows §3's wrap (`for i in -1..n` is the empty range).
+
 Every access keeps its runtime bounds check; elision covers only
 the proven forms (W.R5 — the guard proofs ride `usize` counters,
 non-negative by type). `usize` rides the i32 address lane under
