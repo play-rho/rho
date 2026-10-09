@@ -1,0 +1,15 @@
+use native6lib.twice;
+use native6lib.thrice;
+fn offset(base: i64, k: i64) -> i64 {
+  return base + k;
+}
+fn main() -> i32 {
+  // twice (module fn) + thrice (UNREACHED — the filter drops it)
+  // + offset (same-module helper): 2*20 + (40+2) == 82
+  let t: i64 = twice(20);
+  let o: i64 = offset(t, 2);
+  if o == 42 {
+    return 42;
+  }
+  return 7;
+}

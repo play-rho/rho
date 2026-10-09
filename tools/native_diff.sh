@@ -29,15 +29,19 @@ TMP=$(mktemp -d /tmp/native_diff.XXXXXX)
 trap 'rm -rf "$TMP"' EXIT
 
 pass=0; failn=0
-for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir/native5.rho; do
+for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir/native5.rho tests/ir/native6.rho; do
   base=$(basename "$f" .rho)
   # the wasm lane: boot builds, wasmtime runs (the exit law)
   cap 60 ./build/rho build "$f" -o "$TMP/$base.wasm" >/dev/null 2>&1 \
       || { echo "FAIL wasm build: $f"; failn=$((failn+1)); continue; }
   cap 60 wasmtime run "$TMP/$base.wasm" >/dev/null 2>&1; wrc=$?
-  # the native lane: the CLI seam, both arches
+  # the native lane: the CLI seam, both arches (the fixture's
+  # module siblings ride along — a `use` resolves beside the file)
   for arch in amd64 arm64; do
     cp "$f" "$TMP/$base.$arch.rho"
+    if [ -f "tests/ir/${base}lib.rho" ]; then
+      cp "tests/ir/${base}lib.rho" "$TMP/${base}lib.rho"
+    fi
     cap 120 ./build/rho-self build "$TMP/$base.$arch.rho" --target=native-$arch \
         >"$TMP/$base.$arch.log" 2>&1 \
         || { echo "FAIL native build: $f $arch: $(tail -1 "$TMP/$base.$arch.log")"; failn=$((failn+1)); continue; }

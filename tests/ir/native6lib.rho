@@ -1,0 +1,9 @@
+// the cross-module fixture's library half: a pub fn through a
+// `use` — the seam lowers every module's plain fns into the one
+// image and the reachability filter keeps what main calls
+pub fn twice(x: i64) -> i64 {
+  return x * 2;
+}
+pub fn thrice(x: i64) -> i64 {
+  return x * 3;
+}

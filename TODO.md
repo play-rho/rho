@@ -1967,6 +1967,24 @@ and `intrinsics.native` (D6).
       and held unchanged (battery 57/57). The stdout column
       activates when the native print runtime lands;
       wasmtime/docker/rho-self absent = SKIP (the smoke law).]
+      [slice 8h landed 2026-10-09 session 25: the cross-module
+      fixture + the CLI target's negative edges. tests/ir/
+      native6.rho + native6lib.rho: a `use`d module's pub fn
+      (twice), an UNREACHED pub fn (thrice — the reachability
+      filter drops it), and a same-module helper — OBSERVED: the
+      seam ALREADY lowers every module's plain fns into the one
+      image and the isel's "in-module" Call surface is per-IMAGE,
+      not per-source-module (the remaining-rows note's
+      "cross-module Call" was about the hand-built isel demos);
+      native_diff grew the corpus row (12/12 — the runner copies
+      the fixture's module siblings beside the importer, a `use`
+      resolves beside the file) and battery_native the seam row
+      (58/58). The request protocol's TARGET: law tightened: a
+      bare TARGET: (the wrapper's --target= typo) refuses "target
+      needs a value", and a TARGET line with run/test/fmt refuses
+      "the target rides the build verb only" (both were silent
+      ignores before — the wrapper translates --target= for every
+      verb).]
 
       [slice 9 REGISTERED 2026-10-09 session 26 (docs-only — the
       plan's "own assemblers" row (docs/production-plan.md §2.4,

@@ -2024,3 +2024,28 @@ test "native seam 8e: the divide family through real rho source (both arches)" {
     },
   }
 }
+test "native seam 8h: cross-module call through real source (the reachability filter)" {
+  // native6 + native6lib: a `use`d module's pub fn (twice) plus
+  // an UNREACHED pub fn (thrice) and a same-module helper — the
+  // seam lowers every module's plain fns into the one image, the
+  // filter keeps only what main reaches, and the module's fn
+  // lands in the isel's known set (the 6a "in-module" surface is
+  // per-IMAGE, not per-source-module). Exit parity rides the
+  // native_diff legs
+  match build_native("tests/ir/native6.rho", "amd64") {
+    Result.Err(e) => { panic("mod-seam-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+      assert(b[120] == 0xE8 && b[121] == 12);
+    },
+  }
+  match build_native("tests/ir/native6.rho", "arm64") {
+    Result.Err(e) => { panic("mod-seam-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 183 && b[19] == 0);
+      assert(b[120] == 0x03 && b[123] == 0x94);
+    },
+  }
+}
