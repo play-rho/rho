@@ -86,5 +86,35 @@ else
     failn=$((failn + 1))
   fi
 fi
+# native9: the panic law — BOTH the exit code (101) and the
+# stderr line must match across lanes ("panic: division by
+# zero\n", the wasm lane's exact bytes)
+cap 60 ./build/rho build tests/ir/native9.rho -o "$TMP/n9.wasm" >/dev/null 2>&1
+werr=$(cap 60 wasmtime run "$TMP/n9.wasm" 2>&1 >/dev/null); wrc=$?
+if [ "$wrc" = 101 ] && printf '%s\n' "$werr" | grep -q '^panic: division by zero$'; then
+  pass=$((pass + 1))
+else
+  echo "FAIL: native9's wasm lane must panic (rc=$wrc err=$werr)"
+  failn=$((failn + 1))
+fi
+for arch in amd64 arm64; do
+  cp tests/ir/native9.rho "$TMP/n9.$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n9.$arch.rho" --target=native-$arch >"$TMP/n9.$arch.log" 2>&1; then
+    cp "$TMP/n9.$arch.$arch" "$TMP/demo"
+    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+    out=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+    nrc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+    if [ "$nrc" = 101 ] && printf '%s\n' "$out" | grep -q '^panic: division by zero$'; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL: native9 $arch must panic identically (rc='${nrc:-none}' out=$out)"
+      failn=$((failn + 1))
+    fi
+  else
+    echo "FAIL native build: native9 $arch: $(tail -1 "$TMP/n9.$arch.log")"
+    failn=$((failn + 1))
+  fi
+done
 echo "native_diff: $pass pass, $failn fail"
 [ "$failn" = 0 ] || exit 1

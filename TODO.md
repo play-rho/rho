@@ -2227,6 +2227,33 @@ and `intrinsics.native` (D6).
       native_diff's stdout column still waits for the string/
       data surface (real-source print); the panic-message
       nabort consumer rides the next cut.]
+      [slice 9b cut 4 landed 2026-10-09 session 27: Term.Trap
+      lowers INLINE on both ISAs — spec §7's defined-panic law
+      reaches native code. The message "panic: " + msg + "\n"
+      rides the image inline behind a jmp/B-over (arm64 pads to
+      the 4-alignment B demands; the padding never prints — the
+      write's len covers the real bytes); the address rides the
+      one PC-relative form that needs NO image-offset
+      knowledge: amd64 lea rsi,[rip+disp32] over the SAME rel32
+      fixups the branches ride; arm64 ADR Xd,label — the Asm
+      builder's new width-21 patch (byte-granular to-at, immlo
+      at 30:29, immhi at 23:5, +-1MiB). Then write(2, msg, len)
+      + exit(101) inline — the wasm lane's EXACT bytes (the
+      passes' envelope law turns a named const-zero divisor
+      into Term.Trap; runtime-zero divisors still SIGFPE on
+      both roads — the signal-handler mapping stays open).
+      ONE defect the first exec caught (arm64, strace showed
+      write(24,"",0)=EBADF): the len movz never OR'd its Rd —
+      both movz wrote w0; the Rd rides bits 4:0 (the session's
+      register-numbering lesson a THIRD time). Fixtures:
+      tests/ir/native9.rho (the const-zero divisor) — native
+      rc=101 + the byte-identical stderr line on BOTH arches;
+      native_diff grew the panic row (21 pass: rc AND stderr
+      compared across lanes); native_smoke leg 3 builds+execs
+      native9 through the CLI seam on both arches. battery_native
+      65/65 (the cut-4 row: both fns' exact bytes — the jmp +24,
+      the rip-disp -0x1f, the ADR 0x10FFFF41, the two movz with
+      their Rd fields, both exit sequences).]
       [slice 8j landed 2026-10-09 session 26: the disp32 frame
       — amd64's 15-slot disp8 ceiling LIFTED. Every slot-addressing
       helper (spill load/store, f64 load/store, ucomisd/subsd

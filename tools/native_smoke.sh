@@ -230,6 +230,26 @@ if [ -x ./build/rho-self ]; then
   grep -q "unknown target 'native-riscv'" "$TMP/cliref.log" \
       || fail "the refusal does not name the target"
   say "leg 3 ok: unknown targets refuse by name"
+  # the panic law through the CLI seam: native9's constant-zero
+  # divisor lowers to Term.Trap — the wasm lane's exact stderr
+  # line + exit 101 on both arches
+  for arch in amd64 arm64; do
+    cp tests/ir/native9.rho "$TMP/cli9_$arch.rho"
+    cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
+        >"$TMP/cli9_$arch.log" 2>&1 \
+        || fail "rho-self native9 build $arch: $(tail -1 "$TMP/cli9_$arch.log")"
+    [ -s "$TMP/cli9_$arch.$arch" ] || fail "no native9 $arch artifact"
+    case "$arch" in amd64) platform=linux/amd64 ;; arm64) platform=linux/arm64 ;; esac
+    cp "$TMP/cli9_$arch.$arch" "$TMP/demo"
+    out=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+    rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+    [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
+    printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
+      || fail "cli9 $arch: the panic line is missing ($out)"
+    say "leg 3 ok: native9 $arch panics identically (rc=101 + the line)"
+  done
 else
   say "native_smoke: SKIP leg 3 (build/rho-self not built; make build/rho-self)"
 fi

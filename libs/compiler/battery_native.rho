@@ -2486,3 +2486,60 @@ test "native 9b cut 3: nprint_i64 (the decimal i64 formatter, both ISAs)" {
   }
 }
 
+test "native 9b cut 4: Term.Trap lowers inline (the panic law, both ISAs)" {
+  // an empty fn ending in Trap("division by zero"): the message
+  // "panic: division by zero\n" rides the image inline behind a
+  // jmp/B-over, then write(2, msg, 24) + exit(101) — the wasm
+  // lane's EXACT bytes (k.panic's stderr line + rc 101)
+  let mut b0 = Vec[IrBlock] { buf: [], n: 0 };
+  b0.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Trap("division by zero") });
+  let f = IrFunc { name: "tz", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b0, next_reg: 0, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [], n: 0 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  // amd64: prologue; jmp +24 (over the 24-byte message); the
+  // message; lea rsi,[rip-0x1f]; write; exit(101)
+  match isel_amd64(f) {
+    Result.Err(e) => { panic("trap-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 75);
+      assert(b[0] == 0x55 && b[1] == 0x48 && b[2] == 0x89 && b[3] == 0xE5);
+      assert(b[4] == 0xE9 && b[5] == 24 && b[6] == 0 && b[7] == 0 && b[8] == 0);
+      // the message starts at 9: "panic: "
+      assert(b[9] == 112 && b[10] == 97 && b[11] == 110 && b[12] == 105 && b[13] == 99 && b[14] == 58 && b[15] == 32);
+      // ...and ends "\n" at 32
+      assert(b[32] == 10);
+      // lea rsi,[rip-0x1f] (48 8D 35 e1ffffff)
+      assert(b[33] == 0x48 && b[34] == 0x8D && b[35] == 0x35 && b[36] == 0xE1 && b[37] == 0xFF);
+      // mov rdi,2; mov rdx,24; mov eax,1; syscall
+      assert(b[40] == 0x48 && b[41] == 0xC7 && b[42] == 0xC7 && b[43] == 2);
+      assert(b[47] == 0x48 && b[48] == 0xC7 && b[49] == 0xC2 && b[50] == 24);
+      assert(b[54] == 0xB8 && b[55] == 1);
+      assert(b[59] == 0x0F && b[60] == 0x05);
+      // mov rdi,101; mov eax,60; syscall
+      assert(b[61] == 0x48 && b[62] == 0xC7 && b[63] == 0xC7 && b[64] == 101);
+      assert(b[68] == 0xB8 && b[69] == 60);
+      assert(b[73] == 0x0F && b[74] == 0x05);
+    },
+  }
+  // arm64: B +7 (over the six message words); the message; ADR
+  // X1,-24 (the width-21 patch, byte-granular); movz w0,#2 /
+  // w2,#24 / x8,#64; svc; exit(101)
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("trap-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 60);
+      assert(wd(b, 0) == 0x14000007);
+      // "pani" LE
+      assert(wd(b, 4) == 0x696E6170);
+      assert(wd(b, 24) == 0x0A6F7265);
+      // ADR X1, -24 (0x10FFFF41: immlo=0, immhi=0x7FFFA)
+      assert(wd(b, 28) == 0x10FFFF41);
+      assert(wd(b, 32) == 0x52800040); // movz w0,#2
+      assert(wd(b, 36) == 0x52800302); // movz w2,#24 (Rd=2)
+      assert(wd(b, 40) == 0xD2800808); // movz x8,#64
+      assert(wd(b, 44) == 0xD4000001); // svc
+      assert(wd(b, 48) == 0xD2800CA0); // movz x0,#101
+      assert(wd(b, 52) == 0xD2800BA8); // movz x8,#93
+      assert(wd(b, 56) == 0xD4000001); // svc
+    },
+  }
+}
+

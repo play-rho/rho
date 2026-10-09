@@ -1,0 +1,10 @@
+// native9.rho — the panic law through real source: the named
+// const-zero divisor becomes Term.Trap in the passes (the
+// envelope law), and the native isel lowers it INLINE — the
+// wasm lane's exact bytes "panic: division by zero\n" on fd 2 +
+// exit 101 (spec §7's defined-panic law on both roads).
+fn main() -> i32 {
+  let z: i32 = 0;
+  let n: i32 = 17;
+  return n / z;
+}
