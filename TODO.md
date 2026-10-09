@@ -3979,7 +3979,27 @@ first). The additive law (plan §0) governs everything.
 
 ## Status log
 
-### 2026-10-10 (session 28, latest — N1.0 9b cut 6: the integer cast surface lands on both isels)
+### 2026-10-10 (session 28, latest — cut 6 + the audits: a coverage gap closed, a build-time quadratic removed)
+
+- The session-28 audits, per the working protocol's coverage/
+  optimization sweep: (1) COVERAGE — cut 5's runtime-zero check
+  had no row forcing SPILLED div operands; a 20-live mid-body
+  div row now pins the behavioral property (battery 69/69).
+  (2) OPTIMIZATION — the isel's BrIf-fusion single-use test
+  scanned the WHOLE function PER BrIf (O(k·n); isel_count_uses
+  at four sites); a one-pass use-count row now rides Sel and the
+  four lookups are O(1) — the counts' semantics byte-match the
+  scanner's (the same use sites counted), and the proof is the
+  usual one: every battery byte pin held, the self canary
+  stayed byte-identical, native_smoke execs green. The dead
+  scanner was removed (one counting law, one implementation).
+  (3) FILE-SIZE census re-read: battery_selfrun 2136,
+  battery_native 3179, check/lib.rho 7653, boot/checktest.c
+  3196 — the standing registered debt (session 2's map), now
+  grown by this wave's rows; the split candidates are named in
+  the debt row below and ride N1.x hygiene, not this session.
+
+### 2026-10-10 (session 28 — N1.0 9b cut 6: the integer cast surface lands on both isels)
 
 - Cut 6: IrOp.Cast lowers natively — the lane law (same-lane
   move; sign-extend movsxd/SXTW by the source's recorded IrTy;

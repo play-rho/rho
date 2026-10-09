@@ -263,7 +263,7 @@ pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
     let mut k = 0;
     while k < act_n {
       if act_end[k as usize] < iv.start {
-        free[(act_idx[k as usize]) as usize] = true;
+        free[act_idx[k as usize] as usize] = true;
         let mut j = k;
         while j + 1 < act_n {
           act_idx[j as usize] = act_idx[(j + 1) as usize];
@@ -405,7 +405,7 @@ pub fn Asm.finish_branches(mut self) -> Result[[]u8, string] {
             let width = self.br_widths.get(bi).get();
             let disp = (to - at) / 4;
             if width == 26 {
-              let full = w | ((disp & 67108863) as u32);
+              let full = w | (disp & 67108863) as u32;
               self.patch_word(at, full);
             } else {
               if width == 21 {
@@ -413,10 +413,10 @@ pub fn Asm.finish_branches(mut self) -> Result[[]u8, string] {
                 // immlo at 30:29, immhi at 23:5, +-1MiB — the
                 // trap messages' PC-relative address
                 let bdisp = to - at;
-                let full = w | (((bdisp & 3) as u32) << 29) | ((((bdisp >> 2) & 524287) as u32) << 5);
+                let full = w | (bdisp & 3) as u32 << 29 | (bdisp >> 2 & 524287) as u32 << 5;
                 self.patch_word(at, full);
               } else {
-                let full = w | (((disp & 524287) << 5) as u32);
+                let full = w | ((disp & 524287) << 5) as u32;
                 self.patch_word(at, full);
               }
             }
@@ -487,7 +487,6 @@ pub fn Asm.finish(mut self) -> Result[[]u8, string] {
   }
   return Result.Ok(self.bytes.items());
 }
-
 // ---- N1.0 slice 3: amd64 instruction selection ---------------------------------------
 //
 // Lowers the INTEGER i64 subset of an IrFunc to amd64 machine
@@ -504,7 +503,6 @@ pub fn Asm.finish(mut self) -> Result[[]u8, string] {
 // slice is i64-ONLY by refusal (every reg lane must be 1);
 // float ops, calls, loads/stores, and block ARGS refuse by
 // name — later slices.
-
 use ir.IrFunc;
 use ir.IrParam;
 use ir.IrBlock;
@@ -515,7 +513,6 @@ use ir.Val;
 use ir.BinKind;
 use ir.CmpKind;
 use ir.IrTy;
-
 // the dst home for a DEF: its register, or the r11 scratch when
 // spilled (the store-back follows the op)
 struct SelHome {
@@ -524,147 +521,293 @@ struct SelHome {
 }
 // the amd64 GPR encoding of a register name (modrm reg/rm bits)
 fn amd64_regcode(name: string) -> Result[i32, string] {
-  if name == "rax" { return Result.Ok(0); }
-  if name == "rcx" { return Result.Ok(1); }
-  if name == "rdx" { return Result.Ok(2); }
-  if name == "rbx" { return Result.Ok(3); }
-  if name == "rsp" { return Result.Ok(4); }
-  if name == "rbp" { return Result.Ok(5); }
-  if name == "rsi" { return Result.Ok(6); }
-  if name == "rdi" { return Result.Ok(7); }
-  if name == "r8" { return Result.Ok(8); }
-  if name == "r9" { return Result.Ok(9); }
-  if name == "r10" { return Result.Ok(10); }
-  if name == "r11" { return Result.Ok(11); }
-  if name == "r12" { return Result.Ok(12); }
-  if name == "r13" { return Result.Ok(13); }
-  if name == "r14" { return Result.Ok(14); }
-  if name == "r15" { return Result.Ok(15); }
+  if name == "rax" {
+    return Result.Ok(0);
+  }
+  if name == "rcx" {
+    return Result.Ok(1);
+  }
+  if name == "rdx" {
+    return Result.Ok(2);
+  }
+  if name == "rbx" {
+    return Result.Ok(3);
+  }
+  if name == "rsp" {
+    return Result.Ok(4);
+  }
+  if name == "rbp" {
+    return Result.Ok(5);
+  }
+  if name == "rsi" {
+    return Result.Ok(6);
+  }
+  if name == "rdi" {
+    return Result.Ok(7);
+  }
+  if name == "r8" {
+    return Result.Ok(8);
+  }
+  if name == "r9" {
+    return Result.Ok(9);
+  }
+  if name == "r10" {
+    return Result.Ok(10);
+  }
+  if name == "r11" {
+    return Result.Ok(11);
+  }
+  if name == "r12" {
+    return Result.Ok(12);
+  }
+  if name == "r13" {
+    return Result.Ok(13);
+  }
+  if name == "r14" {
+    return Result.Ok(14);
+  }
+  if name == "r15" {
+    return Result.Ok(15);
+  }
   return Result.Err("isel_amd64: not a gpr: " + name);
 }
 // the SysV argument register for param i
 fn sysv_argreg(i: i32) -> string {
-  if i == 0 { return "rdi"; }
-  if i == 1 { return "rsi"; }
-  if i == 2 { return "rdx"; }
-  if i == 3 { return "rcx"; }
-  if i == 4 { return "r8"; }
+  if i == 0 {
+    return "rdi";
+  }
+  if i == 1 {
+    return "rsi";
+  }
+  if i == 2 {
+    return "rdx";
+  }
+  if i == 3 {
+    return "rcx";
+  }
+  if i == 4 {
+    return "r8";
+  }
   return "r9";
 }
 // the condition-code low nibble for a CmpKind (jcc 0x80+cc,
 // setcc 0x90+cc)
 fn cmp_cc(k: CmpKind) -> i32 {
   match k {
-    CmpKind.Eq => { return 4; },
-    CmpKind.Ne => { return 5; },
-    CmpKind.LtS => { return 12; },
-    CmpKind.GeS => { return 13; },
-    CmpKind.LeS => { return 14; },
-    CmpKind.GtS => { return 15; },
-    CmpKind.LtU => { return 2; },
-    CmpKind.GeU => { return 3; },
-    CmpKind.LeU => { return 6; },
-    CmpKind.GtU => { return 7; },
-    _ => { return 0; },
+    CmpKind.Eq => {
+      return 4;
+    },
+    CmpKind.Ne => {
+      return 5;
+    },
+    CmpKind.LtS => {
+      return 12;
+    },
+    CmpKind.GeS => {
+      return 13;
+    },
+    CmpKind.LeS => {
+      return 14;
+    },
+    CmpKind.GtS => {
+      return 15;
+    },
+    CmpKind.LtU => {
+      return 2;
+    },
+    CmpKind.GeU => {
+      return 3;
+    },
+    CmpKind.LeU => {
+      return 6;
+    },
+    CmpKind.GtU => {
+      return 7;
+    },
+    _ => {
+      return 0;
+    },
   }
   return 0;
 }
 fn cmp_is_float(k: CmpKind) -> bool {
   match k {
-    CmpKind.FEq => { return true; },
-    CmpKind.FNe => { return true; },
-    CmpKind.FLt => { return true; },
-    CmpKind.FGt => { return true; },
-    CmpKind.FLe => { return true; },
-    CmpKind.FGe => { return true; },
-    _ => { return false; },
+    CmpKind.FEq => {
+      return true;
+    },
+    CmpKind.FNe => {
+      return true;
+    },
+    CmpKind.FLt => {
+      return true;
+    },
+    CmpKind.FGt => {
+      return true;
+    },
+    CmpKind.FLe => {
+      return true;
+    },
+    CmpKind.FGe => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
 fn cmp_is_int(k: CmpKind) -> bool {
   match k {
-    CmpKind.Eq => { return true; },
-    CmpKind.Ne => { return true; },
-    CmpKind.LtS => { return true; },
-    CmpKind.GeS => { return true; },
-    CmpKind.LeS => { return true; },
-    CmpKind.GtS => { return true; },
-    CmpKind.LtU => { return true; },
-    CmpKind.GeU => { return true; },
-    CmpKind.LeU => { return true; },
-    CmpKind.GtU => { return true; },
-    _ => { return false; },
+    CmpKind.Eq => {
+      return true;
+    },
+    CmpKind.Ne => {
+      return true;
+    },
+    CmpKind.LtS => {
+      return true;
+    },
+    CmpKind.GeS => {
+      return true;
+    },
+    CmpKind.LeS => {
+      return true;
+    },
+    CmpKind.GtS => {
+      return true;
+    },
+    CmpKind.LtU => {
+      return true;
+    },
+    CmpKind.GeU => {
+      return true;
+    },
+    CmpKind.LeU => {
+      return true;
+    },
+    CmpKind.GtU => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
 // the integer op subset of BinKind
 fn bin_isel_ok(k: BinKind) -> bool {
   match k {
-    BinKind.Add => { return true; },
-    BinKind.Sub => { return true; },
-    BinKind.Mul => { return true; },
-    BinKind.And => { return true; },
-    BinKind.Or => { return true; },
-    BinKind.Xor => { return true; },
-    BinKind.Shl => { return true; },
-    BinKind.ShrS => { return true; },
-    BinKind.ShrU => { return true; },
+    BinKind.Add => {
+      return true;
+    },
+    BinKind.Sub => {
+      return true;
+    },
+    BinKind.Mul => {
+      return true;
+    },
+    BinKind.And => {
+      return true;
+    },
+    BinKind.Or => {
+      return true;
+    },
+    BinKind.Xor => {
+      return true;
+    },
+    BinKind.Shl => {
+      return true;
+    },
+    BinKind.ShrS => {
+      return true;
+    },
+    BinKind.ShrU => {
+      return true;
+    },
     // 8e: the integer divide/remainder family (cqo+idiv on
     // amd64, SDIV/UDIV+MSUB on arm64)
-    BinKind.DivS => { return true; },
-    BinKind.DivU => { return true; },
-    BinKind.RemS => { return true; },
-    BinKind.RemU => { return true; },
-    _ => { return false; },
+    BinKind.DivS => {
+      return true;
+    },
+    BinKind.DivU => {
+      return true;
+    },
+    BinKind.RemS => {
+      return true;
+    },
+    BinKind.RemU => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
 // the D3 /ext opcode extension for the cl-group shifts
 fn shift_ext(k: BinKind) -> i32 {
   match k {
-    BinKind.Shl => { return 4; },
-    BinKind.ShrU => { return 5; },
-    _ => { return 7; },
+    BinKind.Shl => {
+      return 4;
+    },
+    BinKind.ShrU => {
+      return 5;
+    },
+    _ => {
+      return 7;
+    },
   }
   return 7;
 }
 // the r/m64 <- r64 opcode for the two-operand int group
 fn bin_rm_r_opcode(k: BinKind) -> i32 {
   match k {
-    BinKind.Add => { return 0x01; },
-    BinKind.Or => { return 0x09; },
-    BinKind.And => { return 0x21; },
-    BinKind.Sub => { return 0x29; },
-    BinKind.Xor => { return 0x31; },
-    _ => { return 0x01; },
+    BinKind.Add => {
+      return 1;
+    },
+    BinKind.Or => {
+      return 9;
+    },
+    BinKind.And => {
+      return 33;
+    },
+    BinKind.Sub => {
+      return 41;
+    },
+    BinKind.Xor => {
+      return 49;
+    },
+    _ => {
+      return 1;
+    },
   }
-  return 0x01;
+  return 1;
 }
 // REX.W + mod=11 /r: reg = src field, rm = dst field
 fn emit_rr(mut a: Asm, opcode: i32, src: i32, rm: i32) {
-  let rex = 0x48 | ((src >> 3) << 2) | (rm >> 3);
+  let rex = 72 | src >> 3 << 2 | rm >> 3;
   a.emit8(rex as u8);
   a.emit8(opcode as u8);
-  let m = 0xC0 | ((src & 7) << 3) | (rm & 7);
+  let m = 192 | (src & 7) << 3 | rm & 7;
   a.emit8(m as u8);
 }
 // the 32-bit reg-reg form (no REX.W; the REX rides only the
 // B/R bits a high register demands) — the cast surface's move
 fn emit_rr32(mut a: Asm, opcode: i32, src: i32, rm: i32) {
-  let rex = 0x40 | ((src >> 3) << 2) | (rm >> 3);
-  if rex != 0x40 {
+  let rex = 64 | src >> 3 << 2 | rm >> 3;
+  if rex != 64 {
     a.emit8(rex as u8);
   }
   a.emit8(opcode as u8);
-  let m = 0xC0 | ((src & 7) << 3) | (rm & 7);
+  let m = 192 | (src & 7) << 3 | rm & 7;
   a.emit8(m as u8);
 }
 // movsxd r64, r32 (REX.W 63 /r) — the sign-extending widen
 fn emit_movsxd(mut a: Asm, src: i32, rm: i32) {
-  let rex = 0x48 | ((src >> 3) << 2) | (rm >> 3);
+  let rex = 72 | src >> 3 << 2 | rm >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x63);
-  let m = 0xC0 | ((src & 7) << 3) | (rm & 7);
+  a.emit8(99);
+  let m = 192 | (src & 7) << 3 | rm & 7;
   a.emit8(m as u8);
 }
 // the integer-cast router (9b cut 6): same-lane a move; a lane-1
@@ -672,43 +815,80 @@ fn emit_movsxd(mut a: Asm, src: i32, rm: i32) {
 // top-zeroing 32-bit move); a lane-0 target truncates
 fn emit_amd64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32, dr: i32) {
   let tl = match to {
-    IrTy.I64 => { 1 },
-    IrTy.U64 => { 1 },
-    _ => { 0 },
+    IrTy.I64 => {
+      1
+    },
+    IrTy.U64 => {
+      1
+    },
+    _ => {
+      0
+    },
   };
   if tl == 1 && src_lane == 1 {
-    emit_rr(mut a, 0x89, sr, dr);
+    emit_rr(mut a, 137, sr, dr);
     return;
   }
   if tl == 1 && src_lane == 0 && src_sign {
     emit_movsxd(mut a, sr, dr);
     return;
   }
-  emit_rr32(mut a, 0x89, sr, dr);
+  emit_rr32(mut a, 137, sr, dr);
 }
-
 // ---- slice 7a: the F64 lane helpers (amd64 SSE2) ---------------------------
 //
 // The xmm file allocates xmm0..xmm13; xmm14 is the reload
 // scratch, xmm15 the def park (the r10/r11 discipline's twins).
 // Spill slots are the same [rbp-8k] bytes both classes share.
 fn amd64_xmmcode(name: string) -> Result[i32, string] {
-  if name == "xmm0" { return Result.Ok(0); }
-  if name == "xmm1" { return Result.Ok(1); }
-  if name == "xmm2" { return Result.Ok(2); }
-  if name == "xmm3" { return Result.Ok(3); }
-  if name == "xmm4" { return Result.Ok(4); }
-  if name == "xmm5" { return Result.Ok(5); }
-  if name == "xmm6" { return Result.Ok(6); }
-  if name == "xmm7" { return Result.Ok(7); }
-  if name == "xmm8" { return Result.Ok(8); }
-  if name == "xmm9" { return Result.Ok(9); }
-  if name == "xmm10" { return Result.Ok(10); }
-  if name == "xmm11" { return Result.Ok(11); }
-  if name == "xmm12" { return Result.Ok(12); }
-  if name == "xmm13" { return Result.Ok(13); }
-  if name == "xmm14" { return Result.Ok(14); }
-  if name == "xmm15" { return Result.Ok(15); }
+  if name == "xmm0" {
+    return Result.Ok(0);
+  }
+  if name == "xmm1" {
+    return Result.Ok(1);
+  }
+  if name == "xmm2" {
+    return Result.Ok(2);
+  }
+  if name == "xmm3" {
+    return Result.Ok(3);
+  }
+  if name == "xmm4" {
+    return Result.Ok(4);
+  }
+  if name == "xmm5" {
+    return Result.Ok(5);
+  }
+  if name == "xmm6" {
+    return Result.Ok(6);
+  }
+  if name == "xmm7" {
+    return Result.Ok(7);
+  }
+  if name == "xmm8" {
+    return Result.Ok(8);
+  }
+  if name == "xmm9" {
+    return Result.Ok(9);
+  }
+  if name == "xmm10" {
+    return Result.Ok(10);
+  }
+  if name == "xmm11" {
+    return Result.Ok(11);
+  }
+  if name == "xmm12" {
+    return Result.Ok(12);
+  }
+  if name == "xmm13" {
+    return Result.Ok(13);
+  }
+  if name == "xmm14" {
+    return Result.Ok(14);
+  }
+  if name == "xmm15" {
+    return Result.Ok(15);
+  }
   return Result.Err("isel_amd64: not an xmm: " + name);
 }
 // movsd xmm, [rbp-8(slot)-...] — a spill load
@@ -718,65 +898,75 @@ fn amd64_xmmcode(name: string) -> Result[i32, string] {
 fn emit_slot_modrm(mut a: Asm, regbits: i32, slot: i32) {
   let d = -8 * slot - 8;
   if d >= -128 {
-    let m = 0x45 | ((regbits & 7) << 3);
+    let m = 69 | (regbits & 7) << 3;
     a.emit8(m as u8);
     a.emit8(d as u8);
   } else {
-    let m = 0x85 | ((regbits & 7) << 3);
+    let m = 133 | (regbits & 7) << 3;
     a.emit8(m as u8);
     a.emit32le(d as u32);
   }
 }
 fn emit_f64_load(mut a: Asm, dst: i32, slot: i32) {
-  a.emit8(0xF2);
+  a.emit8(242);
   if dst > 7 {
-    a.emit8(0x44);
+    a.emit8(68);
   }
-  a.emit8(0x0F);
-  a.emit8(0x10);
+  a.emit8(15);
+  a.emit8(16);
   emit_slot_modrm(mut a, dst, slot);
 }
 // movsd [rbp-8(slot)-...], xmm — a spill store
 fn emit_f64_store(mut a: Asm, src: i32, slot: i32) {
-  a.emit8(0xF2);
+  a.emit8(242);
   if src > 7 {
-    a.emit8(0x44);
+    a.emit8(68);
   }
-  a.emit8(0x0F);
-  a.emit8(0x11);
+  a.emit8(15);
+  a.emit8(17);
   emit_slot_modrm(mut a, src, slot);
 }
 // movapd xmm_dst, xmm_src
 fn emit_movapd(mut a: Asm, dst: i32, src: i32) {
-  a.emit8(0x66);
+  a.emit8(102);
   if dst > 7 || src > 7 {
-    let rex = 0x40 | ((dst >> 3) << 2) | (src >> 3);
+    let rex = 64 | dst >> 3 << 2 | src >> 3;
     a.emit8(rex as u8);
   }
-  a.emit8(0x0F);
-  a.emit8(0x28);
-  let m = 0xC0 | ((dst & 7) << 3) | (src & 7);
+  a.emit8(15);
+  a.emit8(40);
+  let m = 192 | (dst & 7) << 3 | src & 7;
   a.emit8(m as u8);
 }
 // movq xmm, r64 (the GPR-bits bridge for constants)
 fn emit_movq_xmm_gpr(mut a: Asm, dst: i32, src: i32) {
-  a.emit8(0x66);
-  let rex = 0x48 | ((dst >> 3) << 2) | (src >> 3);
+  a.emit8(102);
+  let rex = 72 | dst >> 3 << 2 | src >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x0F);
-  a.emit8(0x6E);
-  let m = 0xC0 | ((dst & 7) << 3) | (src & 7);
+  a.emit8(15);
+  a.emit8(110);
+  let m = 192 | (dst & 7) << 3 | src & 7;
   a.emit8(m as u8);
 }
 // the scalar F64 binop opcode byte (F2 0F ..): the IR's own
 // FAdd/FSub/FMul/FDiv kinds name the float ops
 fn f64_bin_op(k: BinKind) -> Result[i32, string] {
   match k {
-    BinKind.FAdd => { return Result.Ok(0x58); },
-    BinKind.FSub => { return Result.Ok(0x5C); },
-    BinKind.FMul => { return Result.Ok(0x59); },
-    BinKind.FDiv => { return Result.Ok(0x5E); },
-    _ => { return Result.Err("isel_amd64: f64 binop not in the slice"); },
+    BinKind.FAdd => {
+      return Result.Ok(88);
+    },
+    BinKind.FSub => {
+      return Result.Ok(92);
+    },
+    BinKind.FMul => {
+      return Result.Ok(89);
+    },
+    BinKind.FDiv => {
+      return Result.Ok(94);
+    },
+    _ => {
+      return Result.Err("isel_amd64: f64 binop not in the slice");
+    },
   }
   return Result.Err("isel_amd64: f64 binop not in the slice");
 }
@@ -810,87 +1000,97 @@ fn cmp_may_fuse(k: CmpKind) -> bool {
 // the float binop gate (the validation side of the lane law)
 fn bin_f64_ok(k: BinKind) -> bool {
   match k {
-    BinKind.FAdd => { return true; },
-    BinKind.FSub => { return true; },
-    BinKind.FMul => { return true; },
-    BinKind.FDiv => { return true; },
-    _ => { return false; },
+    BinKind.FAdd => {
+      return true;
+    },
+    BinKind.FSub => {
+      return true;
+    },
+    BinKind.FMul => {
+      return true;
+    },
+    BinKind.FDiv => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
 // F2 0F .. /r — the scalar SSE2 ops (addsd 58 / subsd 5C /
 // mulsd 59 / divsd 5E) and ucomisd's twin encoding shape
 fn emit_f64_rr(mut a: Asm, opcode: i32, dr: i32, sr: i32) {
-  a.emit8(0xF2);
+  a.emit8(242);
   if dr > 7 || sr > 7 {
-    let rex = 0x40 | ((dr >> 3) << 2) | (sr >> 3);
+    let rex = 64 | dr >> 3 << 2 | sr >> 3;
     a.emit8(rex as u8);
   }
-  a.emit8(0x0F);
+  a.emit8(15);
   a.emit8(opcode as u8);
-  let m = 0xC0 | ((dr & 7) << 3) | (sr & 7);
+  let m = 192 | (dr & 7) << 3 | sr & 7;
   a.emit8(m as u8);
 }
 // ucomisd a(reg), b(rm) — 66 0F 2E; the flags, nothing else
 fn emit_ucomisd_rr(mut a: Asm, ar: i32, br: i32) {
-  a.emit8(0x66);
+  a.emit8(102);
   if ar > 7 || br > 7 {
-    let rex = 0x40 | ((ar >> 3) << 2) | (br >> 3);
+    let rex = 64 | ar >> 3 << 2 | br >> 3;
     a.emit8(rex as u8);
   }
-  a.emit8(0x0F);
-  a.emit8(0x2E);
-  let m = 0xC0 | ((ar & 7) << 3) | (br & 7);
+  a.emit8(15);
+  a.emit8(46);
+  let m = 192 | (ar & 7) << 3 | br & 7;
   a.emit8(m as u8);
 }
 // ucomisd a(reg), [rbp-8(slot)-8] — the both-spilled form (the
 // rm operand rides its own slot in memory; the reload scratch
 // stays owned by the other side)
 fn emit_ucomisd_mem(mut a: Asm, ar: i32, slot: i32) {
-  a.emit8(0x66);
+  a.emit8(102);
   if ar > 7 {
-    a.emit8(0x44);
+    a.emit8(68);
   }
-  a.emit8(0x0F);
-  a.emit8(0x2E);
+  a.emit8(15);
+  a.emit8(46);
   emit_slot_modrm(mut a, ar, slot);
 }
 // cmp [rbp-8(slot)-8], r64 — the both-spilled INT form (x rides
 // its slot; y's reload owns r10)
 fn emit_cmp_mem(mut a: Asm, yr: i32, xslot: i32) {
-  let rex = 0x48 | ((yr >> 3) << 2);
+  let rex = 72 | yr >> 3 << 2;
   a.emit8(rex as u8);
-  a.emit8(0x39);
+  a.emit8(57);
   emit_slot_modrm(mut a, yr, xslot);
 }
 // cmp r64, [rbp-slot*8-8] — the 0x3B mirror (reg minus memory):
 // a literal x seated in r10 against a spilled y (8i)
 fn emit_cmp_rmem(mut a: Asm, xr: i32, yslot: i32) {
-  let rex = 0x48 | ((xr >> 3) << 2);
+  let rex = 72 | xr >> 3 << 2;
   a.emit8(rex as u8);
-  a.emit8(0x3B);
+  a.emit8(59);
   emit_slot_modrm(mut a, xr, yslot);
 }
 // xor r32, r32 (the zeroing discipline — 32-bit writes zero the
 // whole register, REX for the high files)
 fn emit_xor32(mut a: Asm, r: i32) {
   if r > 7 {
-    let rex = 0x40 | ((r >> 3) << 2) | (r >> 3);
+    let rex = 64 | r >> 3 << 2 | r >> 3;
     a.emit8(rex as u8);
   }
-  a.emit8(0x31);
-  let m = 0xC0 | ((r & 7) << 3) | (r & 7);
+  a.emit8(49);
+  let m = 192 | (r & 7) << 3 | r & 7;
   a.emit8(m as u8);
 }
 // setcc r8 — REX.B carries the high files (r10b/r11b)
 fn emit_setcc(mut a: Asm, cc: i32, r: i32) {
   if r > 7 {
-    a.emit8(0x41);
+    a.emit8(65);
   }
-  a.emit8(0x0F);
-  let b = 0x90 + cc;
+  a.emit8(15);
+  let b = 144 + cc;
   a.emit8(b as u8);
-  let m = 0xC0 | (r & 7);
+  let m = 192 | r & 7;
   a.emit8(m as u8);
 }
 // the NaN fixup's 32-bit merge (dst32 OP ecx). NEVER the byte
@@ -901,48 +1101,48 @@ fn emit_setcc(mut a: Asm, cc: i32, r: i32) {
 // the temp (rcx is the shift reserve, free at a cmp site)
 fn emit_merge32(mut a: Asm, opcode: i32, dst: i32) {
   if dst > 7 {
-    a.emit8(0x41);
+    a.emit8(65);
   }
   a.emit8(opcode as u8);
-  let m = 0xC0 | 0x08 | (dst & 7);
+  let m = 192 | 8 | dst & 7;
   a.emit8(m as u8);
 }
 // xor r32, 1 — the invert (upper bits are zero by the xor32
 // discipline, so the 32-bit form is exact)
 fn emit_xor32_1(mut a: Asm, r: i32) {
   if r > 7 {
-    a.emit8(0x41);
+    a.emit8(65);
   }
-  a.emit8(0x83);
-  let m = 0xF0 | (r & 7);
+  a.emit8(131);
+  let m = 240 | r & 7;
   a.emit8(m as u8);
-  a.emit8(0x01);
+  a.emit8(1);
 }
 // subsd xmm14, [rbp-8(slot)-8] — the both-spilled eq/ne arm (the
 // second operand rides its slot; the first owns the reload
 // scratch)
 fn emit_subsd_mem(mut a: Asm, slot: i32) {
-  a.emit8(0xF2);
-  a.emit8(0x44);
-  a.emit8(0x0F);
-  a.emit8(0x5C);
+  a.emit8(242);
+  a.emit8(68);
+  a.emit8(15);
+  a.emit8(92);
   emit_slot_modrm(mut a, 14, slot);
 }
 // movq rcx, xmm14 (the bits bridge — 66 REX.W+R 0F 7E /r)
 fn emit_movq_gpr_xmm14(mut a: Asm) {
-  a.emit8(0x66);
-  a.emit8(0x4C);
-  a.emit8(0x0F);
-  a.emit8(0x7E);
-  let m = 0xC0 | ((14 & 7) << 3) | 1;
+  a.emit8(102);
+  a.emit8(76);
+  a.emit8(15);
+  a.emit8(126);
+  let m = 192 | (14 & 7) << 3 | 1;
   a.emit8(m as u8);
 }
 // shl rcx, 1 — drops the sign bit (+-0 both test as zero);
 // the shift's own ZF carries the verdict
 fn emit_shl1_rcx(mut a: Asm) {
-  a.emit8(0x48);
-  a.emit8(0xD1);
-  a.emit8(0xE1);
+  a.emit8(72);
+  a.emit8(209);
+  a.emit8(225);
 }
 // the SysV float argregs seat per class (each class counts its
 // own positions — a mixed call runs the two counters apart)
@@ -960,10 +1160,18 @@ fn fn_has_div(f: IrFunc) -> bool {
     let mut ii = 0;
     while ii < b.insts.len() {
       match b.insts.get(ii).get().op {
-        IrOp.Bin(BinKind.DivS, _, _) => { return true; },
-        IrOp.Bin(BinKind.DivU, _, _) => { return true; },
-        IrOp.Bin(BinKind.RemS, _, _) => { return true; },
-        IrOp.Bin(BinKind.RemU, _, _) => { return true; },
+        IrOp.Bin(BinKind.DivS, _, _) => {
+          return true;
+        },
+        IrOp.Bin(BinKind.DivU, _, _) => {
+          return true;
+        },
+        IrOp.Bin(BinKind.RemS, _, _) => {
+          return true;
+        },
+        IrOp.Bin(BinKind.RemU, _, _) => {
+          return true;
+        },
         _ => {},
       }
       ii = ii + 1;
@@ -979,28 +1187,62 @@ fn fn_has_div(f: IrFunc) -> bool {
 // the native reg class does not exist) refuse by name
 fn cast_int_ok(to: IrTy) -> bool {
   match to {
-    IrTy.I32 => { return true; },
-    IrTy.U32 => { return true; },
-    IrTy.I64 => { return true; },
-    IrTy.U64 => { return true; },
-    _ => { return false; },
+    IrTy.I32 => {
+      return true;
+    },
+    IrTy.U32 => {
+      return true;
+    },
+    IrTy.I64 => {
+      return true;
+    },
+    IrTy.U64 => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
 fn ir_ty_name(t: IrTy) -> string {
   match t {
-    IrTy.I8 => { return "i8"; },
-    IrTy.I16 => { return "i16"; },
-    IrTy.I32 => { return "i32"; },
-    IrTy.I64 => { return "i64"; },
-    IrTy.U8 => { return "u8"; },
-    IrTy.U16 => { return "u16"; },
-    IrTy.U32 => { return "u32"; },
-    IrTy.U64 => { return "u64"; },
-    IrTy.F32 => { return "f32"; },
-    IrTy.F64 => { return "f64"; },
-    IrTy.Bool => { return "bool"; },
-    _ => { return "ty"; },
+    IrTy.I8 => {
+      return "i8";
+    },
+    IrTy.I16 => {
+      return "i16";
+    },
+    IrTy.I32 => {
+      return "i32";
+    },
+    IrTy.I64 => {
+      return "i64";
+    },
+    IrTy.U8 => {
+      return "u8";
+    },
+    IrTy.U16 => {
+      return "u16";
+    },
+    IrTy.U32 => {
+      return "u32";
+    },
+    IrTy.U64 => {
+      return "u64";
+    },
+    IrTy.F32 => {
+      return "f32";
+    },
+    IrTy.F64 => {
+      return "f64";
+    },
+    IrTy.Bool => {
+      return "bool";
+    },
+    _ => {
+      return "ty";
+    },
   }
   return "";
 }
@@ -1009,14 +1251,21 @@ fn ir_ty_name(t: IrTy) -> string {
 // recorded reg_tys carry the sign)
 fn ty_sign_extends(t: IrTy) -> bool {
   match t {
-    IrTy.I8 => { return true; },
-    IrTy.I16 => { return true; },
-    IrTy.I32 => { return true; },
-    _ => { return false; },
+    IrTy.I8 => {
+      return true;
+    },
+    IrTy.I16 => {
+      return true;
+    },
+    IrTy.I32 => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
   return false;
 }
-
 // the shared trap tail (cut 5's extraction of cut 4's Term.Trap
 // sequence): "panic: <msg>\n" rides the image inline behind a
 // jmp-over; the address rides RIP-relative lea — the one
@@ -1025,7 +1274,7 @@ fn ty_sign_extends(t: IrTy) -> bool {
 // inline form it was cut from
 fn emit_amd64_trap_seq(mut a: Asm, full: string, ml: string) {
   let ov = ml + "over";
-  a.emit8(0xE9);
+  a.emit8(233);
   a.rel32(ov, 0);
   a.label(ml);
   {
@@ -1038,9 +1287,9 @@ fn emit_amd64_trap_seq(mut a: Asm, full: string, ml: string) {
   a.label(ov);
   // lea rsi, [rip+disp32] (48 8D 35 — mod=00 rm=101, the
   // same rel32 fixups the branches ride)
-  a.emit8(0x48);
-  a.emit8(0x8D);
-  a.emit8(0x35);
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(53);
   a.rel32(ml, 0);
   mn_mov_r64_imm32(mut a, 7, 2);
   mn_mov_r64_imm32(mut a, 2, len(full) as i32);
@@ -1050,7 +1299,6 @@ fn emit_amd64_trap_seq(mut a: Asm, full: string, ml: string) {
   mn_mov_r32_imm(mut a, 0, 60);
   mn_syscall(mut a);
 }
-
 // mov rax, dr; cqo| xor edx; idiv|div y; mov dr, rax|rdx — the
 // amd64 divide sequence (rax/rdx never allocated here). The
 // dividend rides dr (the load-at-use seat: `mov dr, xr` already
@@ -1063,41 +1311,41 @@ fn emit_amd64_trap_seq(mut a: Asm, full: string, ml: string) {
 fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32, dzp: string) {
   // cmp yr, 0; jnz .div (the divisor's runtime-zero check —
   // the trap sequence sits between, zero falls into it)
-  let cr1 = 0x48 | (yr >> 3);
-  let cr2 = 0xF8 | (yr & 7);
+  let cr1 = 72 | yr >> 3;
+  let cr2 = 248 | yr & 7;
   a.emit8(cr1 as u8);
-  a.emit8(0x83);
+  a.emit8(131);
   a.emit8(cr2 as u8);
-  a.emit8(0x00);
-  a.emit8(0x0F);
-  a.emit8(0x85);
+  a.emit8(0);
+  a.emit8(15);
+  a.emit8(133);
   a.rel32(dzp + "div", 0);
   emit_amd64_trap_seq(mut a, "panic: division by zero\n", dzp + "m");
   a.label(dzp + "div");
-  emit_rr(mut a, 0x89, dr, 0);
+  emit_rr(mut a, 137, dr, 0);
   if signed {
     // cqo: sign-extend rax into rdx:rax
-    a.emit8(0x48);
-    a.emit8(0x99);
+    a.emit8(72);
+    a.emit8(153);
   } else {
     // xor edx,edx
-    a.emit8(0x31);
-    a.emit8(0xD2);
+    a.emit8(49);
+    a.emit8(210);
   }
   // idiv/div rm: F7 /7 (idiv) or F7 /6 (div)
-  let r1 = 0x48 | (yr >> 3);
+  let r1 = 72 | yr >> 3;
   a.emit8(r1 as u8);
-  a.emit8(0xF7);
+  a.emit8(247);
   let m = if signed {
-    0xF8 | (yr & 7)
+    248 | yr & 7
   } else {
-    0xF0 | (yr & 7)
+    240 | yr & 7
   };
   a.emit8(m as u8);
   if rem {
-    emit_rr(mut a, 0x89, 2, dr);
+    emit_rr(mut a, 137, 2, dr);
   } else {
-    emit_rr(mut a, 0x89, 0, dr);
+    emit_rr(mut a, 137, 0, dr);
   }
 }
 // the shared arm64 trap tail (cut 5's extraction of cut 4's
@@ -1108,7 +1356,7 @@ fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32, dzp:
 // knowledge, the rip-lea law's twin). Never returns
 fn emit_arm64_trap_seq(mut a: Asm, full: string, ml: string) {
   let ov = ml + "over";
-  a.note_branch(ov, (0x14000000 as u32), 26);
+  a.note_branch(ov, 335544320 as u32, 26);
   a.label(ml);
   {
     let mut z = 0;
@@ -1130,12 +1378,12 @@ fn emit_arm64_trap_seq(mut a: Asm, full: string, ml: string) {
   };
   a.label(ov);
   // ADR X1, .msg (0x10000000 base; imm21 rides the note)
-  a.note_branch(ml, (0x10000000 as u32) | ((1 as u32) & 31), 21);
+  a.note_branch(ml, 268435456 as u32 | 1 as u32 & 31, 21);
   // movz w0,#2 (fd 2 — the 32-bit movz zeroes the top);
   // movz w2,#len (the Rd rides bits 4:0)
-  let wfd = (0x52800000 as i64) | ((2 as i64) << 5);
+  let wfd = 1384120320 as i64 | 2 as i64 << 5;
   a.emit32le(wfd as u32);
-  let wln = (0x52800000 as i64) | ((len(full) as i64) << 5) | 2;
+  let wln = 1384120320 as i64 | len(full) as i64 << 5 | 2;
   a.emit32le(wln as u32);
   mn_movz(mut a, 8, 64);
   mn_svc(mut a, 0);
@@ -1143,7 +1391,6 @@ fn emit_arm64_trap_seq(mut a: Asm, full: string, ml: string) {
   mn_movz(mut a, 8, 93);
   mn_svc(mut a, 0);
 }
-
 // the divisor's runtime-zero check (cut 5): CBNZ Xm, .div — the
 // trap sequence sits between, zero falls into it; nonzero
 // branches past to the division (the wasm lane's inline check,
@@ -1153,16 +1400,15 @@ fn emit_arm64_divcheck(mut a: Asm, m: i32, dzp: string) {
   emit_arm64_trap_seq(mut a, "panic: division by zero\n", dzp + "m");
   a.label(dzp + "div");
 }
-
 // arm64: SDIV/UDIV Xd, Xn, Xm (three-register, no fixed file)
 fn arm64_sdiv(mut a: Asm, signed: bool, d: i32, n: i32, m: i32) {
-  let base = 0x9AC00800 as i64;
+  let base = 2596276224 as i64;
   if signed {
-    let w = (0x9AC00C00 as i64) | ((m << 16) as i64) | ((n << 5) as i64) | (d as i64);
+    let w = 2596277248 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
     a.emit32le(w as u32);
     return;
   }
-  let w = base | ((m << 16) as i64) | ((n << 5) as i64) | (d as i64);
+  let w = base | (m << 16) as i64 | (n << 5) as i64 | d as i64;
   a.emit32le(w as u32);
 }
 // rem: q = sdiv x16; MSUB Xd, X16, Xm, Xn (Xd = Xn - q*Xm) —
@@ -1175,13 +1421,13 @@ fn arm64_srem(mut a: Asm, signed: bool, d: i32, n: i32, m: i32) {
 // divides straight into dr; MSUB Xd, Xq, Xm, Xn reads the
 // operands before the write, q == d is fine)
 fn arm64_srem_tail(mut a: Asm, d: i32, q: i32, n: i32, m: i32) {
-  let w = (0x9B008000 as i64) | ((m << 16) as i64) | ((n << 10) as i64) | ((q << 5) as i64) | (d as i64);
+  let w = 2600501248 as i64 | (m << 16) as i64 | (n << 10) as i64 | (q << 5) as i64 | d as i64;
   a.emit32le(w as u32);
 }
 // MOV Xd, Xs as ORR Xd, XZR, Xs (one word — the pm idiom seated
 // in a helper; the int both-literal law's seat)
 fn arm64_mov_gpr(mut a: Asm, dr: i32, sr: i32) {
-  let w = (0xAA0003E0 as i64) | ((sr << 16) as i64) | (dr as i64);
+  let w = 2852127712 as i64 | (sr << 16) as i64 | dr as i64;
   a.emit32le(w as u32);
 }
 // the integer-cast router (9b cut 6), the amd64 twin's law: a
@@ -1190,9 +1436,15 @@ fn arm64_mov_gpr(mut a: Asm, dr: i32, sr: i32) {
 // top of Xd); a lane-0 target truncates through the W form
 fn emit_arm64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32, dr: i32) {
   let tl = match to {
-    IrTy.I64 => { 1 },
-    IrTy.U64 => { 1 },
-    _ => { 0 },
+    IrTy.I64 => {
+      1
+    },
+    IrTy.U64 => {
+      1
+    },
+    _ => {
+      0
+    },
   };
   if tl == 1 && src_lane == 1 {
     arm64_mov_gpr(mut a, dr, sr);
@@ -1200,24 +1452,23 @@ fn emit_arm64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32,
   }
   if tl == 1 && src_lane == 0 && src_sign {
     // SXTW Xd, Wn (SBFM Xd, Xn, #0, #31)
-    let w = (0x93407C00 as i64) | ((sr as i64) << 5) | (dr as i64);
+    let w = 2470476800 as i64 | sr as i64 << 5 | dr as i64;
     a.emit32le(w as u32);
     return;
   }
   // ORR Wd, WZR, Ws — the W form (truncates; zeroes the top)
-  let w = (0x2A0003E0 as i64) | ((sr as i64) << 16) | (dr as i64);
+  let w = 704644064 as i64 | sr as i64 << 16 | dr as i64;
   a.emit32le(w as u32);
 }
-
 // REX.W movabs r64, imm64
 fn emit_movabs(mut a: Asm, rm: i32, v: i64) {
-  let r1 = 0x48 | (rm >> 3);
-  let r2 = 0xB8 | (rm & 7);
+  let r1 = 72 | rm >> 3;
+  let r2 = 184 | rm & 7;
   a.emit8(r1 as u8);
   a.emit8(r2 as u8);
   let mut sh = 0;
   while sh < 64 {
-    let byte = v >> (sh as i64) & 255;
+    let byte = v >> sh as i64 & 255;
     a.emit8(byte as u8);
     sh = sh + 8;
   }
@@ -1227,17 +1478,17 @@ fn emit_movabs(mut a: Asm, rm: i32, v: i64) {
 // the slice-3 form set was the wrong rex leg, caught at 7a's
 // first high-reg spill)
 fn emit_spill_store(mut a: Asm, src: i32, slot: i32) {
-  let r1 = 0x48 | ((src >> 3) << 2);
+  let r1 = 72 | src >> 3 << 2;
   a.emit8(r1 as u8);
-  a.emit8(0x89);
+  a.emit8(137);
   emit_slot_modrm(mut a, src, slot);
 }
 // mov dst, [rbp-8(slot)-...] — a spill load into a GPR (same
 // REX.R law: the dst rides the reg field)
 fn emit_spill_load(mut a: Asm, dst: i32, slot: i32) {
-  let r1 = 0x48 | ((dst >> 3) << 2);
+  let r1 = 72 | dst >> 3 << 2;
   a.emit8(r1 as u8);
-  a.emit8(0x8B);
+  a.emit8(139);
   emit_slot_modrm(mut a, dst, slot);
 }
 // mov r64, [base+disp] — SIB for rsp/r12 bases, disp8 under
@@ -1245,136 +1496,136 @@ fn emit_spill_load(mut a: Asm, dst: i32, slot: i32) {
 fn emit_amd64_load(mut a: Asm, dr: i32, br: i32, off: i32) {
   if off < 128 {
     if br == 4 || br == 12 {
-      let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+      let rex = 72 | dr >> 3 << 2 | br >> 3;
       a.emit8(rex as u8);
-      a.emit8(0x8B);
-      let m = (0x44 as i64) | (((dr & 7) << 3) as i64);
+      a.emit8(139);
+      let m = 68 as i64 | ((dr & 7) << 3) as i64;
       a.emit8(m as u8);
-      a.emit8(0x24);
+      a.emit8(36);
       a.emit8(off as u8);
       return;
     }
-    let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+    let rex = 72 | dr >> 3 << 2 | br >> 3;
     a.emit8(rex as u8);
-    a.emit8(0x8B);
-    let modrm = 0x40 | ((dr & 7) << 3) | (br & 7);
+    a.emit8(139);
+    let modrm = 64 | (dr & 7) << 3 | br & 7;
     a.emit8(modrm as u8);
     a.emit8(off as u8);
     return;
   }
   if br == 4 || br == 12 {
-    let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+    let rex = 72 | dr >> 3 << 2 | br >> 3;
     a.emit8(rex as u8);
-    a.emit8(0x8B);
-    let m = (0x84 as i64) | (((dr & 7) << 3) as i64);
+    a.emit8(139);
+    let m = 132 as i64 | ((dr & 7) << 3) as i64;
     a.emit8(m as u8);
-    a.emit8(0x24);
+    a.emit8(36);
     a.emit32le(off as u32);
     return;
   }
-  let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+  let rex = 72 | dr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x8B);
-  let modrm = 0x80 | ((dr & 7) << 3) | (br & 7);
+  a.emit8(139);
+  let modrm = 128 | (dr & 7) << 3 | br & 7;
   a.emit8(modrm as u8);
   a.emit32le(off as u32);
 }
 // movsd xmm, [base+disp] — the f64 load (F2 0F 10; the SIB
 // law for rsp/r12 bases, disp8 under 128, REX from both regs)
 fn emit_amd64_fload(mut a: Asm, dr: i32, br: i32, off: i32) {
-  a.emit8(0xF2);
+  a.emit8(242);
   if off < 128 {
     if br == 4 || br == 12 {
       if dr > 7 || br > 7 {
-        let rex = 0x40 | ((dr >> 3) << 2) | (br >> 3);
+        let rex = 64 | dr >> 3 << 2 | br >> 3;
         a.emit8(rex as u8);
       }
-      a.emit8(0x0F);
-      a.emit8(0x10);
-      let m = 0x44 | ((dr & 7) << 3);
+      a.emit8(15);
+      a.emit8(16);
+      let m = 68 | (dr & 7) << 3;
       a.emit8(m as u8);
-      a.emit8(0x24);
+      a.emit8(36);
       a.emit8(off as u8);
       return;
     }
     if dr > 7 || br > 7 {
-      let rex = 0x40 | ((dr >> 3) << 2) | (br >> 3);
+      let rex = 64 | dr >> 3 << 2 | br >> 3;
       a.emit8(rex as u8);
     }
-    a.emit8(0x0F);
-    a.emit8(0x10);
-    let modrm = 0x40 | ((dr & 7) << 3) | (br & 7);
+    a.emit8(15);
+    a.emit8(16);
+    let modrm = 64 | (dr & 7) << 3 | br & 7;
     a.emit8(modrm as u8);
     a.emit8(off as u8);
     return;
   }
   if br == 4 || br == 12 {
     if dr > 7 || br > 7 {
-      let rex = 0x40 | ((dr >> 3) << 2) | (br >> 3);
+      let rex = 64 | dr >> 3 << 2 | br >> 3;
       a.emit8(rex as u8);
     }
-    a.emit8(0x0F);
-    a.emit8(0x10);
-    let m = 0x84 | ((dr & 7) << 3);
+    a.emit8(15);
+    a.emit8(16);
+    let m = 132 | (dr & 7) << 3;
     a.emit8(m as u8);
-    a.emit8(0x24);
+    a.emit8(36);
     a.emit32le(off as u32);
     return;
   }
-  let rex = 0x40 | ((dr >> 3) << 2) | (br >> 3);
+  let rex = 64 | dr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x0F);
-  a.emit8(0x10);
-  let modrm = 0x80 | ((dr & 7) << 3) | (br & 7);
+  a.emit8(15);
+  a.emit8(16);
+  let modrm = 128 | (dr & 7) << 3 | br & 7;
   a.emit8(modrm as u8);
   a.emit32le(off as u32);
 }
 // movsd [base+disp], xmm — the f64 store twin
 fn emit_amd64_fstore(mut a: Asm, vr: i32, br: i32, off: i32) {
-  a.emit8(0xF2);
+  a.emit8(242);
   if off < 128 {
     if br == 4 || br == 12 {
       if vr > 7 || br > 7 {
-        let rex = 0x40 | ((vr >> 3) << 2) | (br >> 3);
+        let rex = 64 | vr >> 3 << 2 | br >> 3;
         a.emit8(rex as u8);
       }
-      a.emit8(0x0F);
-      a.emit8(0x11);
-      let m = 0x44 | ((vr & 7) << 3);
+      a.emit8(15);
+      a.emit8(17);
+      let m = 68 | (vr & 7) << 3;
       a.emit8(m as u8);
-      a.emit8(0x24);
+      a.emit8(36);
       a.emit8(off as u8);
       return;
     }
     if vr > 7 || br > 7 {
-      let rex = 0x40 | ((vr >> 3) << 2) | (br >> 3);
+      let rex = 64 | vr >> 3 << 2 | br >> 3;
       a.emit8(rex as u8);
     }
-    a.emit8(0x0F);
-    a.emit8(0x11);
-    let modrm = 0x40 | ((vr & 7) << 3) | (br & 7);
+    a.emit8(15);
+    a.emit8(17);
+    let modrm = 64 | (vr & 7) << 3 | br & 7;
     a.emit8(modrm as u8);
     a.emit8(off as u8);
     return;
   }
   if br == 4 || br == 12 {
     if vr > 7 || br > 7 {
-      let rex = 0x40 | ((vr >> 3) << 2) | (br >> 3);
+      let rex = 64 | vr >> 3 << 2 | br >> 3;
       a.emit8(rex as u8);
     }
-    a.emit8(0x0F);
-    a.emit8(0x11);
-    let m = 0x84 | ((vr & 7) << 3);
+    a.emit8(15);
+    a.emit8(17);
+    let m = 132 | (vr & 7) << 3;
     a.emit8(m as u8);
-    a.emit8(0x24);
+    a.emit8(36);
     a.emit32le(off as u32);
     return;
   }
-  let rex = 0x40 | ((vr >> 3) << 2) | (br >> 3);
+  let rex = 64 | vr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x0F);
-  a.emit8(0x11);
-  let modrm = 0x80 | ((vr & 7) << 3) | (br & 7);
+  a.emit8(15);
+  a.emit8(17);
+  let modrm = 128 | (vr & 7) << 3 | br & 7;
   a.emit8(modrm as u8);
   a.emit32le(off as u32);
 }
@@ -1382,37 +1633,37 @@ fn emit_amd64_fstore(mut a: Asm, vr: i32, br: i32, off: i32) {
 fn emit_amd64_store(mut a: Asm, vr: i32, br: i32, off: i32) {
   if off < 128 {
     if br == 4 || br == 12 {
-      let rex = 0x48 | ((vr >> 3) << 2) | (br >> 3);
+      let rex = 72 | vr >> 3 << 2 | br >> 3;
       a.emit8(rex as u8);
-      a.emit8(0x89);
-      let m = (0x44 as i64) | (((vr & 7) << 3) as i64);
+      a.emit8(137);
+      let m = 68 as i64 | ((vr & 7) << 3) as i64;
       a.emit8(m as u8);
-      a.emit8(0x24);
+      a.emit8(36);
       a.emit8(off as u8);
       return;
     }
-    let rex = 0x48 | ((vr >> 3) << 2) | (br >> 3);
+    let rex = 72 | vr >> 3 << 2 | br >> 3;
     a.emit8(rex as u8);
-    a.emit8(0x89);
-    let modrm = 0x40 | ((vr & 7) << 3) | (br & 7);
+    a.emit8(137);
+    let modrm = 64 | (vr & 7) << 3 | br & 7;
     a.emit8(modrm as u8);
     a.emit8(off as u8);
     return;
   }
   if br == 4 || br == 12 {
-    let rex = 0x48 | ((vr >> 3) << 2) | (br >> 3);
+    let rex = 72 | vr >> 3 << 2 | br >> 3;
     a.emit8(rex as u8);
-    a.emit8(0x89);
-    let m = (0x84 as i64) | (((vr & 7) << 3) as i64);
+    a.emit8(137);
+    let m = 132 as i64 | ((vr & 7) << 3) as i64;
     a.emit8(m as u8);
-    a.emit8(0x24);
+    a.emit8(36);
     a.emit32le(off as u32);
     return;
   }
-  let rex = 0x48 | ((vr >> 3) << 2) | (br >> 3);
+  let rex = 72 | vr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x89);
-  let modrm = 0x80 | ((vr & 7) << 3) | (br & 7);
+  a.emit8(137);
+  let modrm = 128 | (vr & 7) << 3 | br & 7;
   a.emit8(modrm as u8);
   a.emit32le(off as u32);
 }
@@ -1424,6 +1675,10 @@ struct Sel {
   slot_of: Vec[i32],
   lane_of: Vec[i32],
   frameslots: i32,
+  // the one-pass use counts (the BrIf fusion's single-use test):
+  // isel_count_uses scanned the whole fn PER CALL — O(k*n) over
+  // the brifs; this row is filled once per isel and looked up
+  use_of: Vec[i32],
 }
 // the class of vreg r: the lane row, GPR past its end (the
 // hand-built test fns' shorter rows)
@@ -1507,8 +1762,12 @@ fn sel_store_back(mut sel: Sel, mut a: Asm, dst: u32, live: string) {
 }
 // the total uses of register r across every operand (the fusion
 // test: a compare whose dst feeds ONLY the branch)
-fn isel_count_uses(f: IrFunc, r: u32) -> i32 {
-  let mut n = 0;
+// the same counts, one pass: a row per register, incremented at
+// every use site the scanner counts (Bin/Cmp operands, call
+// args, Ret and BrIf conds) — filled once per isel, looked up
+// by the fusion tests
+fn isel_use_counts(f: IrFunc) -> Vec[i32] {
+  let mut out = make([]i32, f.next_reg as i32, 0);
   let mut bi = 0;
   while bi < f.blocks.len() {
     let b = f.blocks.get(bi).get();
@@ -1517,17 +1776,42 @@ fn isel_count_uses(f: IrFunc, r: u32) -> i32 {
       let ins = b.insts.get(ii).get();
       match ins.op {
         IrOp.Bin(_, x, y) => {
-          if x == Val.Reg(r) { n = n + 1; }
-          if y == Val.Reg(r) { n = n + 1; }
+          match x {
+            Val.Reg(r) => {
+              out[r as usize] = out[r as usize] + 1;
+            },
+            _ => {},
+          }
+          match y {
+            Val.Reg(r) => {
+              out[r as usize] = out[r as usize] + 1;
+            },
+            _ => {},
+          }
         },
         IrOp.Cmp(_, x, y) => {
-          if x == Val.Reg(r) { n = n + 1; }
-          if y == Val.Reg(r) { n = n + 1; }
+          match x {
+            Val.Reg(r) => {
+              out[r as usize] = out[r as usize] + 1;
+            },
+            _ => {},
+          }
+          match y {
+            Val.Reg(r) => {
+              out[r as usize] = out[r as usize] + 1;
+            },
+            _ => {},
+          }
         },
         IrOp.Call(_, cargs) => {
           let mut ci = 0;
           while ci < cargs.len() {
-            if cargs.get(ci).get() == Val.Reg(r) { n = n + 1; }
+            match cargs.get(ci).get() {
+              Val.Reg(r) => {
+                out[r as usize] = out[r as usize] + 1;
+              },
+              _ => {},
+            }
             ci = ci + 1;
           }
         },
@@ -1537,23 +1821,37 @@ fn isel_count_uses(f: IrFunc, r: u32) -> i32 {
     }
     match b.term {
       Term.Ret(v) => {
-        if v == Val.Reg(r) { n = n + 1; }
+        match v {
+          Val.Reg(r) => {
+            out[r as usize] = out[r as usize] + 1;
+          },
+          _ => {},
+        }
       },
       Term.BrIf(c, _, _, _, _) => {
-        if c == Val.Reg(r) { n = n + 1; }
+        match c {
+          Val.Reg(r) => {
+            out[r as usize] = out[r as usize] + 1;
+          },
+          _ => {},
+        }
       },
       _ => {},
     }
     bi = bi + 1;
   }
-  return n;
+  return Vec[i32] { buf: out, n: f.next_reg as i32 };
 }
 pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
   let mut a = Asm.new();
   let no_fns = Vec[string] { buf: [], n: 0 };
   match isel_one_amd64(mut a, f, no_fns, "") {
-    Result.Err(e) => { return Result.Err(e); },
-    Result.Ok(_) => { return a.finish(); },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {
+      return a.finish();
+    },
   }
   return Result.Err("isel_amd64: unreachable");
 }
@@ -1735,9 +2033,8 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             },
           }
         },
-        Term.Trap(_) => {
-          // the panic law lowers inline (the emission walk)
-        },
+        Term.Trap(_) => {},
+        // the panic law lowers inline (the emission walk)
         _ => {
           return Result.Err("isel_amd64: term not in the slice");
         },
@@ -1788,37 +2085,65 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         match ins.op {
           IrOp.Bin(_, x, y) => {
             match x {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
             match y {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
           },
           IrOp.Cmp(_, x, y) => {
             match x {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
             match y {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
           },
           IrOp.Load(_, base, _) => {
             match base {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
           },
           IrOp.Store(_, base, val, _) => {
             match base {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
             match val {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
           },
@@ -1828,7 +2153,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             let mut ci = 0;
             while ci < cargs.len() {
               match cargs.get(ci).get() {
-                Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+                Val.Reg(r) => {
+                  if ivs.get(r as i32).get().end < pos {
+                    ivs.get(r as i32).get().end = pos;
+                  }
+                },
                 _ => {},
               }
               ci = ci + 1;
@@ -1842,7 +2171,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       match b.term {
         Term.Ret(v) => {
           match v {
-            Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+            Val.Reg(r) => {
+              if ivs.get(r as i32).get().end < tpos {
+                ivs.get(r as i32).get().end = tpos;
+              }
+            },
             _ => {},
           }
         },
@@ -1850,7 +2183,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           let mut qi = 0;
           while qi < args.len() {
             match args.get(qi).get() {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < tpos {
+                  ivs.get(r as i32).get().end = tpos;
+                }
+              },
               _ => {},
             }
             qi = qi + 1;
@@ -1858,13 +2195,21 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         },
         Term.BrIf(c, _, at, _, ae) => {
           match c {
-            Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+            Val.Reg(r) => {
+              if ivs.get(r as i32).get().end < tpos {
+                ivs.get(r as i32).get().end = tpos;
+              }
+            },
             _ => {},
           }
           let mut qi = 0;
           while qi < at.len() {
             match at.get(qi).get() {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < tpos {
+                  ivs.get(r as i32).get().end = tpos;
+                }
+              },
               _ => {},
             }
             qi = qi + 1;
@@ -1872,7 +2217,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           let mut ri = 0;
           while ri < ae.len() {
             match ae.get(ri).get() {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < tpos {
+                  ivs.get(r as i32).get().end = tpos;
+                }
+              },
               _ => {},
             }
             ri = ri + 1;
@@ -1905,7 +2254,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     while ri < tgt.regs.len() {
       let row = tgt.regs.get(ri).get();
       if !row.fpr && row.name != "rcx" && row.name != "r10" && row.name != "r11" {
-        if !has_div || (row.name != "rax" && row.name != "rdx") {
+        if !has_div || row.name != "rax" && row.name != "rdx" {
           reduced.regs.push(row);
         }
       }
@@ -1930,7 +2279,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   };
   let assigns = linear_scan(reduced, givs.items());
   let fassigns = linear_scan(freduced, fivs.items());
-  let mut sel = Sel { reg_of: Vec[string] { buf: [], n: 0 }, slot_of: Vec[i32] { buf: [], n: 0 }, lane_of: Vec[i32] { buf: [], n: 0 }, frameslots: 0 };
+  let mut sel = Sel { reg_of: Vec[string] { buf: [], n: 0 }, slot_of: Vec[i32] { buf: [], n: 0 }, lane_of: Vec[i32] { buf: [], n: 0 }, frameslots: 0, use_of: isel_use_counts(f) };
   {
     let mut r = 0;
     while r < nr {
@@ -1986,7 +2335,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               while ci < cargs.len() {
                 match cargs.get(ci).get() {
                   Val.Reg(r2) => {
-                    if r2 as i32 == ri { needs = true; }
+                    if r2 as i32 == ri {
+                      needs = true;
+                    }
                   },
                   _ => {},
                 }
@@ -2018,18 +2369,18 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     return Result.Err("isel_amd64: frame over 4096 slots (the 32KB frame ceiling)");
   }
   // prologue: push rbp; mov rbp,rsp; sub rsp, framesz (aligned)
-  a.emit8(0x55);
-  a.emit8(0x48);
-  a.emit8(0x89);
-  a.emit8(0xE5);
+  a.emit8(85);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(229);
   if sel.frameslots > 0 {
     let mut fs = sel.frameslots * 8;
     while fs % 16 != 0 {
       fs = fs + 8;
     }
-    a.emit8(0x48);
-    a.emit8(0x81);
-    a.emit8(0xEC);
+    a.emit8(72);
+    a.emit8(129);
+    a.emit8(236);
     a.emit32le(fs as u32);
   }
   // params: SysV argregs -> homes — the classes count their own
@@ -2049,7 +2400,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       let vreg = f.params.get(pi).get().reg;
       if lane_at(f, vreg as i32) == 3 {
         match amd64_xmmcode(sysv_fargreg(fi)) {
-          Result.Err(e) => { return Result.Err(e); },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
           Result.Ok(ar) => {
             let home = sel.reg_of.get(vreg as i32).get();
             if home != "" {
@@ -2063,7 +2416,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         fi = fi + 1;
       } else {
         match amd64_regcode(sysv_argreg(gi)) {
-          Result.Err(e) => { return Result.Err(e); },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
           Result.Ok(ar) => {
             let home = sel.reg_of.get(vreg as i32).get();
             if home != "" {
@@ -2079,7 +2434,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       pi = pi + 1;
     }
     match pm_amd64(mut a, pairs) {
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
       Result.Ok(_) => {},
     }
   };
@@ -2097,13 +2454,19 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           // its use, the lane/sign law routes the encoding
           let h = sel_home(mut sel, ins.dst);
           match amd64_regcode(h.reg) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(dr) => {
               match sel_opnd(mut sel, mut a, cv) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(ys) => {
                   match amd64_regcode(ys) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(sr) => {
                       let mut sl = 1;
                       let mut sgn = true;
@@ -2132,7 +2495,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             Val.I64(x) => {
               let h = sel_home(mut sel, ins.dst);
               match amd64_regcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(hr) => {
                   emit_movabs(mut a, hr, x);
                   if h.scratch {
@@ -2146,7 +2511,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               // the spill store-back rides movsd
               let h = sel_home(mut sel, ins.dst);
               match amd64_xmmcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(hr) => {
                   let bits = f64_bits(x) as i64;
                   emit_movabs(mut a, 10, bits);
@@ -2167,26 +2534,38 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           // silently clobbered x's reload; 7a's law)
           let flt = lane_at(f, ins.dst as i32) == 3;
           match sel_opnd(mut sel, mut a, x) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(xs) => {
               let h = sel_home(mut sel, ins.dst);
               if flt {
                 match amd64_xmmcode(h.reg) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(dr) => {
                     match amd64_xmmcode(xs) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(xr) => {
                         // movapd dst, x; then the F2 0F op dst, y
                         emit_movapd(mut a, dr, xr);
                         match sel_opnd(mut sel, mut a, y) {
-                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
                           Result.Ok(ys) => {
                             match amd64_xmmcode(ys) {
-                              Result.Err(e) => { return Result.Err(e); },
+                              Result.Err(e) => {
+                                return Result.Err(e);
+                              },
                               Result.Ok(yr) => {
                                 match f64_bin_op(k) {
-                                  Result.Err(e) => { return Result.Err(e); },
+                                  Result.Err(e) => {
+                                    return Result.Err(e);
+                                  },
                                   Result.Ok(op) => {
                                     emit_f64_rr(mut a, op, dr, yr);
                                     if h.scratch {
@@ -2204,50 +2583,58 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 }
               } else {
                 match amd64_regcode(h.reg) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(dr) => {
                     match amd64_regcode(xs) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(xr) => {
                         // mov dst, x FIRST (x is safe before y's
                         // reload); op dst, y (shifts park the
                         // count in rcx)
-                        emit_rr(mut a, 0x89, xr, dr);
+                        emit_rr(mut a, 137, xr, dr);
                         match sel_opnd(mut sel, mut a, y) {
-                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
                           Result.Ok(ys) => {
                             match amd64_regcode(ys) {
-                              Result.Err(e) => { return Result.Err(e); },
+                              Result.Err(e) => {
+                                return Result.Err(e);
+                              },
                               Result.Ok(yr) => {
                                 if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
                                   emit_amd64_divrem(mut a, k == BinKind.DivS || k == BinKind.RemS, k == BinKind.RemS || k == BinKind.RemU, yr, dr, lp + "dz" + format("{}", bi as i64) + "_" + format("{}", ii as i64));
                                 } else {
-                                if k == BinKind.Shl || k == BinKind.ShrS || k == BinKind.ShrU {
-                                  emit_rr(mut a, 0x89, yr, 1);
-                                  let r1 = 0x48 | (dr >> 3);
-                                  let r2 = 0xC0 | (shift_ext(k) << 3) | (dr & 7);
-                                  a.emit8(r1 as u8);
-                                  a.emit8(0xD3);
-                                  a.emit8(r2 as u8);
-                                } else {
-                                  if k == BinKind.Mul {
-                                    // imul dst, src: the 0F AF /r
-                                    // form carries the DESTINATION in
-                                    // reg and the source in r/m (the
-                                    // slice-3 defect — reg/rm were
-                                    // swapped, the product landed in
-                                    // the source's home; caught by
-                                    // the first docker-up exec)
-                                    let r1 = 0x48 | ((dr >> 3) << 2) | (yr >> 3);
-                                    let r2 = 0xC0 | ((dr & 7) << 3) | (yr & 7);
+                                  if k == BinKind.Shl || k == BinKind.ShrS || k == BinKind.ShrU {
+                                    emit_rr(mut a, 137, yr, 1);
+                                    let r1 = 72 | dr >> 3;
+                                    let r2 = 192 | shift_ext(k) << 3 | dr & 7;
                                     a.emit8(r1 as u8);
-                                    a.emit8(0x0F);
-                                    a.emit8(0xAF);
+                                    a.emit8(211);
                                     a.emit8(r2 as u8);
                                   } else {
-                                    emit_rr(mut a, bin_rm_r_opcode(k), yr, dr);
+                                    if k == BinKind.Mul {
+                                      // imul dst, src: the 0F AF /r
+                                      // form carries the DESTINATION in
+                                      // reg and the source in r/m (the
+                                      // slice-3 defect — reg/rm were
+                                      // swapped, the product landed in
+                                      // the source's home; caught by
+                                      // the first docker-up exec)
+                                      let r1 = 72 | dr >> 3 << 2 | yr >> 3;
+                                      let r2 = 192 | (dr & 7) << 3 | yr & 7;
+                                      a.emit8(r1 as u8);
+                                      a.emit8(15);
+                                      a.emit8(175);
+                                      a.emit8(r2 as u8);
+                                    } else {
+                                      emit_rr(mut a, bin_rm_r_opcode(k), yr, dr);
+                                    }
                                   }
-                                }
                                 }
                                 if h.scratch {
                                   sel_store_back(mut sel, mut a, ins.dst, h.reg);
@@ -2271,7 +2658,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           let mut fuse = false;
           match b.term {
             Term.BrIf(c, _, _, _, _) => {
-              if c == Val.Reg(ins.dst) && isel_count_uses(f, ins.dst) == 1 && cmp_may_fuse(k) {
+              if c == Val.Reg(ins.dst) && sel.use_of.get(ins.dst as i32).get() == 1 && cmp_may_fuse(k) {
                 fuse = true;
               }
             },
@@ -2314,7 +2701,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             // never fuse (no branch-side ucomisd exists here)
             let h = sel_home(mut sel, ins.dst);
             match amd64_regcode(h.reg) {
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
               Result.Ok(dr) => {
                 if both {
                   emit_f64_load(mut a, 14, xslot);
@@ -2324,11 +2713,17 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                     emit_f64_load(mut a, 14, xslot);
                   } else {
                     match sel_opnd(mut sel, mut a, x) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(xs) => {
                         match amd64_xmmcode(xs) {
-                          Result.Err(e) => { return Result.Err(e); },
-                          Result.Ok(xr) => { emit_movapd(mut a, 14, xr); },
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
+                          Result.Ok(xr) => {
+                            emit_movapd(mut a, 14, xr);
+                          },
                         }
                       },
                     }
@@ -2346,15 +2741,21 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                         let bits = f64_bits(yv) as i64;
                         emit_movabs(mut a, 10, bits);
                         emit_movq_xmm_gpr(mut a, 15, 10);
-                        emit_f64_rr(mut a, 0x5C, 14, 15);
+                        emit_f64_rr(mut a, 92, 14, 15);
                       },
                       _ => {
                         match sel_opnd(mut sel, mut a, y) {
-                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
                           Result.Ok(ys) => {
                             match amd64_xmmcode(ys) {
-                              Result.Err(e) => { return Result.Err(e); },
-                              Result.Ok(yr) => { emit_f64_rr(mut a, 0x5C, 14, yr); },
+                              Result.Err(e) => {
+                                return Result.Err(e);
+                              },
+                              Result.Ok(yr) => {
+                                emit_f64_rr(mut a, 92, 14, yr);
+                              },
                             }
                           },
                         }
@@ -2381,204 +2782,238 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             }
           } else {
             if cmp_is_float(k) {
-            // ucomisd (reg, rm) with the swap law: lt/le flip the
-            // operands (a<b as b>a) — ja/jae read false on the
-            // unordered flags, the NaN law for free
-            if both {
-              if f64_cmp_swap(k) {
-                emit_f64_load(mut a, 14, yslot);
-                emit_ucomisd_mem(mut a, 14, xslot);
-              } else {
-                emit_f64_load(mut a, 14, xslot);
-                emit_ucomisd_mem(mut a, 14, yslot);
-              }
-            } else {
-              // the mixed shapes (8i): a spill reload and a
-              // literal bridge BOTH seat in xmm14 — the plain
-              // path would ucomisd xmm14 with itself (always
-              // equal, the NaN flags never right). Whenever
-              // EITHER side is spilled-or-literal, x seats in
-              // xmm14 and y in xmm15; the both-homed shape keeps
-              // its exact old bytes
-              let mut xsh = xspill;
-              match x {
-                Val.F64v(_) => { xsh = true; },
-                _ => {},
-              }
-              let mut ysh = yspill;
-              match y {
-                Val.F64v(_) => { ysh = true; },
-                _ => {},
-              }
-              if xsh && ysh {
-                match x {
-                  Val.F64v(xv) => {
-                    let bits = f64_bits(xv) as i64;
-                    emit_movabs(mut a, 10, bits);
-                    emit_movq_xmm_gpr(mut a, 14, 10);
-                  },
-                  _ => { emit_f64_load(mut a, 14, xslot); },
-                }
-                match y {
-                  Val.F64v(yv) => {
-                    let bits = f64_bits(yv) as i64;
-                    emit_movabs(mut a, 10, bits);
-                    emit_movq_xmm_gpr(mut a, 15, 10);
-                  },
-                  _ => { emit_f64_load(mut a, 15, yslot); },
-                }
+              // ucomisd (reg, rm) with the swap law: lt/le flip the
+              // operands (a<b as b>a) — ja/jae read false on the
+              // unordered flags, the NaN law for free
+              if both {
                 if f64_cmp_swap(k) {
-                  emit_ucomisd_rr(mut a, 15, 14);
+                  emit_f64_load(mut a, 14, yslot);
+                  emit_ucomisd_mem(mut a, 14, xslot);
                 } else {
-                  emit_ucomisd_rr(mut a, 14, 15);
+                  emit_f64_load(mut a, 14, xslot);
+                  emit_ucomisd_mem(mut a, 14, yslot);
                 }
               } else {
-                match sel_opnd(mut sel, mut a, x) {
-                  Result.Err(e) => { return Result.Err(e); },
-                  Result.Ok(xs) => {
-                    match sel_opnd(mut sel, mut a, y) {
-                      Result.Err(e) => { return Result.Err(e); },
-                      Result.Ok(ys) => {
-                        match amd64_xmmcode(xs) {
-                          Result.Err(e) => { return Result.Err(e); },
-                          Result.Ok(xr) => {
-                            match amd64_xmmcode(ys) {
-                              Result.Err(e) => { return Result.Err(e); },
-                              Result.Ok(yr) => {
-                                if f64_cmp_swap(k) {
-                                  emit_ucomisd_rr(mut a, yr, xr);
-                                } else {
-                                  emit_ucomisd_rr(mut a, xr, yr);
-                                }
-                              },
-                            }
-                          },
-                        }
-                      },
+                // the mixed shapes (8i): a spill reload and a
+                // literal bridge BOTH seat in xmm14 — the plain
+                // path would ucomisd xmm14 with itself (always
+                // equal, the NaN flags never right). Whenever
+                // EITHER side is spilled-or-literal, x seats in
+                // xmm14 and y in xmm15; the both-homed shape keeps
+                // its exact old bytes
+                let mut xsh = xspill;
+                match x {
+                  Val.F64v(_) => {
+                    xsh = true;
+                  },
+                  _ => {},
+                }
+                let mut ysh = yspill;
+                match y {
+                  Val.F64v(_) => {
+                    ysh = true;
+                  },
+                  _ => {},
+                }
+                if xsh && ysh {
+                  match x {
+                    Val.F64v(xv) => {
+                      let bits = f64_bits(xv) as i64;
+                      emit_movabs(mut a, 10, bits);
+                      emit_movq_xmm_gpr(mut a, 14, 10);
+                    },
+                    _ => {
+                      emit_f64_load(mut a, 14, xslot);
+                    },
+                  }
+                  match y {
+                    Val.F64v(yv) => {
+                      let bits = f64_bits(yv) as i64;
+                      emit_movabs(mut a, 10, bits);
+                      emit_movq_xmm_gpr(mut a, 15, 10);
+                    },
+                    _ => {
+                      emit_f64_load(mut a, 15, yslot);
+                    },
+                  }
+                  if f64_cmp_swap(k) {
+                    emit_ucomisd_rr(mut a, 15, 14);
+                  } else {
+                    emit_ucomisd_rr(mut a, 14, 15);
+                  }
+                } else {
+                  match sel_opnd(mut sel, mut a, x) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(xs) => {
+                      match sel_opnd(mut sel, mut a, y) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(ys) => {
+                          match amd64_xmmcode(xs) {
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
+                            Result.Ok(xr) => {
+                              match amd64_xmmcode(ys) {
+                                Result.Err(e) => {
+                                  return Result.Err(e);
+                                },
+                                Result.Ok(yr) => {
+                                  if f64_cmp_swap(k) {
+                                    emit_ucomisd_rr(mut a, yr, xr);
+                                  } else {
+                                    emit_ucomisd_rr(mut a, xr, yr);
+                                  }
+                                },
+                              }
+                            },
+                          }
+                        },
+                      }
+                    },
+                  }
+                }
+              }
+              if !fuse {
+                // the dst is always a bool — the GPR lane
+                let h = sel_home(mut sel, ins.dst);
+                match amd64_regcode(h.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr) => {
+                    emit_xor32(mut a, dr);
+                    emit_setcc(mut a, f64_branch_cc(k), dr);
+                    if h.scratch {
+                      sel_store_back(mut sel, mut a, ins.dst, h.reg);
                     }
                   },
                 }
               }
-            }
-            if !fuse {
-              // the dst is always a bool — the GPR lane
-              let h = sel_home(mut sel, ins.dst);
-              match amd64_regcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(dr) => {
-                  emit_xor32(mut a, dr);
-                  emit_setcc(mut a, f64_branch_cc(k), dr);
-                  if h.scratch {
-                    sel_store_back(mut sel, mut a, ins.dst, h.reg);
-                  }
-                },
-              }
-            }
             } else {
-            // cmp x, y (r/m = x, reg = y) — the flags
-            if both {
-              emit_spill_load(mut a, 10, yslot);
-              emit_cmp_mem(mut a, 10, xslot);
-            } else {
-              // the literal shapes (8i): a spilled reload and a
-              // literal bridge BOTH seat in r10 — the plain path
-              // would cmp r10 with itself, always equal (the
-              // loop compare `i <= 4` with i spilled spun
-              // forever). x rides its slot in memory against a
-              // literal y in r10; a literal x in r10 rides
-              // against y's slot; the both-literal shape seats
-              // y in r11 (the park — free mid-block)
-              let mut xlit = false;
-              match x {
-                Val.I64(_) => { xlit = true; },
-                _ => {},
-              }
-              let mut ylit = false;
-              match y {
-                Val.I64(_) => { ylit = true; },
-                _ => {},
-              }
-              if xspill && ylit {
-                match y {
-                  Val.I64(yv) => {
-                    emit_movabs(mut a, 10, yv);
-                    emit_cmp_mem(mut a, 10, xslot);
+              // cmp x, y (r/m = x, reg = y) — the flags
+              if both {
+                emit_spill_load(mut a, 10, yslot);
+                emit_cmp_mem(mut a, 10, xslot);
+              } else {
+                // the literal shapes (8i): a spilled reload and a
+                // literal bridge BOTH seat in r10 — the plain path
+                // would cmp r10 with itself, always equal (the
+                // loop compare `i <= 4` with i spilled spun
+                // forever). x rides its slot in memory against a
+                // literal y in r10; a literal x in r10 rides
+                // against y's slot; the both-literal shape seats
+                // y in r11 (the park — free mid-block)
+                let mut xlit = false;
+                match x {
+                  Val.I64(_) => {
+                    xlit = true;
                   },
                   _ => {},
                 }
-              } else {
-                if xlit && yspill {
-                  match x {
-                    Val.I64(xv) => {
-                      emit_movabs(mut a, 10, xv);
-                      emit_cmp_rmem(mut a, 10, yslot);
+                let mut ylit = false;
+                match y {
+                  Val.I64(_) => {
+                    ylit = true;
+                  },
+                  _ => {},
+                }
+                if xspill && ylit {
+                  match y {
+                    Val.I64(yv) => {
+                      emit_movabs(mut a, 10, yv);
+                      emit_cmp_mem(mut a, 10, xslot);
                     },
                     _ => {},
                   }
                 } else {
-                  if xlit && ylit {
+                  if xlit && yspill {
                     match x {
                       Val.I64(xv) => {
-                        match y {
-                          Val.I64(yv) => {
-                            emit_movabs(mut a, 10, xv);
-                            emit_movabs(mut a, 11, yv);
-                            emit_rr(mut a, 0x39, 11, 10);
-                          },
-                          _ => {},
-                        }
+                        emit_movabs(mut a, 10, xv);
+                        emit_cmp_rmem(mut a, 10, yslot);
                       },
                       _ => {},
                     }
                   } else {
-                    match sel_opnd(mut sel, mut a, x) {
-                      Result.Err(e) => { return Result.Err(e); },
-                      Result.Ok(xs) => {
-                        match sel_opnd(mut sel, mut a, y) {
-                          Result.Err(e) => { return Result.Err(e); },
-                          Result.Ok(ys) => {
-                            match amd64_regcode(xs) {
-                              Result.Err(e) => { return Result.Err(e); },
-                              Result.Ok(xr) => {
-                                match amd64_regcode(ys) {
-                                  Result.Err(e) => { return Result.Err(e); },
-                                  Result.Ok(yr) => {
-                                    emit_rr(mut a, 0x39, yr, xr);
-                                  },
-                                }
-                              },
-                            }
-                          },
-                        }
-                      },
+                    if xlit && ylit {
+                      match x {
+                        Val.I64(xv) => {
+                          match y {
+                            Val.I64(yv) => {
+                              emit_movabs(mut a, 10, xv);
+                              emit_movabs(mut a, 11, yv);
+                              emit_rr(mut a, 57, 11, 10);
+                            },
+                            _ => {},
+                          }
+                        },
+                        _ => {},
+                      }
+                    } else {
+                      match sel_opnd(mut sel, mut a, x) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(xs) => {
+                          match sel_opnd(mut sel, mut a, y) {
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
+                            Result.Ok(ys) => {
+                              match amd64_regcode(xs) {
+                                Result.Err(e) => {
+                                  return Result.Err(e);
+                                },
+                                Result.Ok(xr) => {
+                                  match amd64_regcode(ys) {
+                                    Result.Err(e) => {
+                                      return Result.Err(e);
+                                    },
+                                    Result.Ok(yr) => {
+                                      emit_rr(mut a, 57, yr, xr);
+                                    },
+                                  }
+                                },
+                              }
+                            },
+                          }
+                        },
+                      }
                     }
                   }
                 }
               }
-            }
-            if !fuse {
-              let h = sel_home(mut sel, ins.dst);
-              match amd64_regcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(dr) => {
-                  // xor dst,dst (32-bit zeroes everything, REX for
-                  // the high files — the latent slice-3 defect: a
-                  // spilled dst parked in r11 got NO REX.B and the
-                  // setcc wrote bl instead); setcc dst_l
-                  emit_xor32(mut a, dr);
-                  emit_setcc(mut a, cmp_cc(k), dr);
-                  if h.scratch {
-                    sel_store_back(mut sel, mut a, ins.dst, h.reg);
-                  }
-                },
+              if !fuse {
+                let h = sel_home(mut sel, ins.dst);
+                match amd64_regcode(h.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr) => {
+                    // xor dst,dst (32-bit zeroes everything, REX for
+                    // the high files — the latent slice-3 defect: a
+                    // spilled dst parked in r11 got NO REX.B and the
+                    // setcc wrote bl instead); setcc dst_l
+                    emit_xor32(mut a, dr);
+                    emit_setcc(mut a, cmp_cc(k), dr);
+                    if h.scratch {
+                      sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                    }
+                  },
+                }
               }
-            }
             }
           }
         },
         IrOp.Load(_, base, off) => {
           match sel_opnd(mut sel, mut a, base) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(bs_) => {
               let h = sel_home(mut sel, ins.dst);
               // the f64 lane rides movsd (7a's memory tail)
@@ -2586,10 +3021,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               let mut didf = false;
               if flt {
                 match amd64_xmmcode(h.reg) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(dr) => {
                     match amd64_regcode(bs_) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(br) => {
                         emit_amd64_fload(mut a, dr, br, off as i32);
                         if h.scratch {
@@ -2603,10 +3042,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               }
               if !didf {
                 match amd64_regcode(h.reg) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(dr) => {
                     match amd64_regcode(bs_) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(br) => {
                         // mov r64, [base+disp] — SIB when the base
                         // IS rsp/rsp-encoded, else mod01/mod10
@@ -2624,13 +3067,19 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         },
         IrOp.Store(_, base, val, off) => {
           match sel_opnd(mut sel, mut a, base) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(bs_) => {
               match sel_opnd(mut sel, mut a, val) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(vs) => {
                   match amd64_regcode(bs_) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(br) => {
                       // the f64 lane rides movsd (7a's memory
                       // tail; the VAL's lane governs)
@@ -2644,7 +3093,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       }
                       if !didf {
                         match amd64_regcode(vs) {
-                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
                           Result.Ok(vr) => {
                             // mov [base+disp], r64
                             emit_amd64_store(mut a, vr, br, off as i32);
@@ -2687,14 +3138,18 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               let home = sel.reg_of.get(ri).get();
               if lane_at(f, ri) == 3 {
                 match amd64_xmmcode(home) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(hr) => {
                     emit_f64_store(mut a, hr, sel.slot_of.get(ri).get());
                   },
                 }
               } else {
                 match amd64_regcode(home) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(hr) => {
                     emit_spill_store(mut a, hr, sel.slot_of.get(ri).get());
                   },
@@ -2714,7 +3169,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 Val.Reg(r2) => {
                   if lane_at(f, r2 as i32) == 3 {
                     match amd64_xmmcode(sysv_fargreg(fi)) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(arc) => {
                         emit_f64_load(mut a, arc, sel.slot_of.get(r2 as i32).get());
                       },
@@ -2722,7 +3179,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                     fi = fi + 1;
                   } else {
                     match amd64_regcode(sysv_argreg(gi)) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(arc) => {
                         emit_spill_load(mut a, arc, sel.slot_of.get(r2 as i32).get());
                       },
@@ -2736,7 +3195,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             }
           };
           // call rel32 fn_<name>
-          a.emit8(0xE8);
+          a.emit8(232);
           a.rel32("fn_" + name, 0);
           // the dst: home <- rax (gpr) or xmm0 (f64); or its slot
           {
@@ -2744,7 +3203,9 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               let home = sel.reg_of.get(ins.dst as i32).get();
               if home != "" {
                 match amd64_xmmcode(home) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(hr) => {
                     if hr != 0 {
                       emit_movapd(mut a, hr, 0);
@@ -2758,10 +3219,12 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               let home = sel.reg_of.get(ins.dst as i32).get();
               if home != "" {
                 match amd64_regcode(home) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(hr) => {
                     if hr != 0 {
-                      emit_rr(mut a, 0x89, 0, hr);
+                      emit_rr(mut a, 137, 0, hr);
                     }
                   },
                 }
@@ -2780,14 +3243,18 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 let home = sel.reg_of.get(ri).get();
                 if lane_at(f, ri) == 3 {
                   match amd64_xmmcode(home) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(hr) => {
                       emit_f64_load(mut a, hr, sel.slot_of.get(ri).get());
                     },
                   }
                 } else {
                   match amd64_regcode(home) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(hr) => {
                       emit_spill_load(mut a, hr, sel.slot_of.get(ri).get());
                     },
@@ -2796,7 +3263,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               }
               ri = ri + 1;
             }
-          };
+          }
         },
         _ => {
           return Result.Err("isel_amd64: unreachable op");
@@ -2819,21 +3286,33 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             // f64 returns seat in xmm0 (movapd), i64 in rax
             if lane_at(f, r as i32) == 3 {
               match sel_opnd(mut sel, mut a, Val.Reg(r)) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(h) => {
                   match amd64_xmmcode(h) {
-                    Result.Err(e) => { return Result.Err(e); },
-                    Result.Ok(hr) => { emit_movapd(mut a, 0, hr); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hr) => {
+                      emit_movapd(mut a, 0, hr);
+                    },
                   }
                 },
               }
             } else {
               match sel_opnd(mut sel, mut a, Val.Reg(r)) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(h) => {
                   match amd64_regcode(h) {
-                    Result.Err(e) => { return Result.Err(e); },
-                    Result.Ok(hr) => { emit_rr(mut a, 0x89, hr, 0); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hr) => {
+                      emit_rr(mut a, 137, hr, 0);
+                    },
                   }
                 },
               }
@@ -2841,8 +3320,8 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           },
           _ => {},
         }
-        a.emit8(0xC9);
-        a.emit8(0xC3);
+        a.emit8(201);
+        a.emit8(195);
       },
       Term.Br(bt, args) => {
         // the slot-aware parallel move into the successor's
@@ -2850,10 +3329,12 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         // never an empty pm name)
         let tgt = f.blocks.get(bt as i32).get();
         match pm_edge_amd64(mut sel, mut a, tgt, args) {
-          Result.Err(e) => { return Result.Err(e); },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
           Result.Ok(_) => {},
         }
-        a.emit8(0xE9);
+        a.emit8(233);
         a.rel32(lp + "b" + format("{}", bt as i64), 0);
       },
       Term.Trap(msg) => {
@@ -2861,8 +3342,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         // "panic: " + msg + "\n" to fd 2, then exit(101) — the
         // shared trap tail (cut 5 factored it out; the divrem
         // check is the second caller)
-        emit_amd64_trap_seq(mut a, "panic: " + msg + "\n",
-                            lp + "trap" + format("{}", bi as i64));
+        emit_amd64_trap_seq(mut a, "panic: " + msg + "\n", lp + "trap" + format("{}", bi as i64));
       },
       Term.BrIf(c, bt, at, be, ae) => {
         // the trailing compare already set the flags when its
@@ -2874,7 +3354,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           let last = b.insts.get(b.insts.len() - 1).get();
           match last.op {
             IrOp.Cmp(k, _, _) => {
-              if c == Val.Reg(last.dst) && isel_count_uses(f, last.dst) == 1 && cmp_may_fuse(k) {
+              if c == Val.Reg(last.dst) && sel.use_of.get(last.dst as i32).get() == 1 && cmp_may_fuse(k) {
                 fused_here = true;
                 if cmp_is_float(k) {
                   cc = f64_branch_cc(k);
@@ -2890,18 +3370,22 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           match c {
             Val.Reg(r) => {
               match sel_opnd(mut sel, mut a, Val.Reg(r)) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(h) => {
                   match amd64_regcode(h) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(hr) => {
                       // cmp r, 0 (jne takes the true branch)
-                      let r1 = 0x48 | (hr >> 3);
-                      let r2 = 0xF8 | (hr & 7);
+                      let r1 = 72 | hr >> 3;
+                      let r2 = 248 | hr & 7;
                       a.emit8(r1 as u8);
-                      a.emit8(0x83);
+                      a.emit8(131);
                       a.emit8(r2 as u8);
-                      a.emit8(0x00);
+                      a.emit8(0);
                     },
                   }
                 },
@@ -2912,11 +3396,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         }
         if at.len() == 0 && ae.len() == 0 {
           // the argless shape: jcc .bt; jmp .be
-          let ccb = 0x80 + cc;
-          a.emit8(0x0F);
+          let ccb = 128 + cc;
+          a.emit8(15);
           a.emit8(ccb as u8);
           a.rel32(lp + "b" + format("{}", bt as i64), 0);
-          a.emit8(0xE9);
+          a.emit8(233);
           a.rel32(lp + "b" + format("{}", be as i64), 0);
         } else {
           // slice 5d: the landing pads — jcc .padT; the false
@@ -2925,29 +3409,33 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           // parallel move runs only on its own path
           let padf = lp + "pad" + format("{}", bi as i64) + "f";
           let padt = lp + "pad" + format("{}", bi as i64) + "t";
-          let ccb = 0x80 + cc;
-          a.emit8(0x0F);
+          let ccb = 128 + cc;
+          a.emit8(15);
           a.emit8(ccb as u8);
           a.rel32(padt, 0);
           a.label(padf);
           {
             let tgt = f.blocks.get(be as i32).get();
             match pm_edge_amd64(mut sel, mut a, tgt, ae) {
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
               Result.Ok(_) => {},
             }
           };
-          a.emit8(0xE9);
+          a.emit8(233);
           a.rel32(lp + "b" + format("{}", be as i64), 0);
           a.label(padt);
           {
             let tgt = f.blocks.get(bt as i32).get();
             match pm_edge_amd64(mut sel, mut a, tgt, at) {
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
               Result.Ok(_) => {},
             }
           };
-          a.emit8(0xE9);
+          a.emit8(233);
           a.rel32(lp + "b" + format("{}", bt as i64), 0);
         }
       },
@@ -2988,16 +3476,16 @@ pub fn isel_module_amd64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
     let f = funcs.get(fi).get();
     a.label("fn_" + f.name);
     match isel_one_amd64(mut a, f, names, "fn_" + f.name + "_") {
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
       Result.Ok(_) => {},
     }
     fi = fi + 1;
   }
   return a.finish();
 }
-
 // n lanes of 1 (the i64 lane) for the hand-built test fns
-
 // ---- the parallel move resolver (block args) ------------------------------
 //
 // Targets whose home is ALSO a pending source cannot move first
@@ -3011,10 +3499,10 @@ struct PmPair {
   done: bool,
 }
 fn pm_emit_rr_amd64(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 0x48 | ((sr >> 3) << 2) | (dr >> 3);
+  let rex = 72 | sr >> 3 << 2 | dr >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x89);
-  let modrm = 0xC0 | ((sr & 7) << 3) | (dr & 7);
+  a.emit8(137);
+  let modrm = 192 | (sr & 7) << 3 | dr & 7;
   a.emit8(modrm as u8);
 }
 fn pm_emit_mov_amd64(mut a: Asm, dst: string, src: string) -> Result[bool, string] {
@@ -3026,10 +3514,14 @@ fn pm_emit_mov_amd64(mut a: Asm, dst: string, src: string) -> Result[bool, strin
   match amd64_regcode(dst) {
     Result.Err(_) => {
       match amd64_xmmcode(dst) {
-        Result.Err(e2) => { return Result.Err(e2); },
+        Result.Err(e2) => {
+          return Result.Err(e2);
+        },
         Result.Ok(dr) => {
           match amd64_xmmcode(src) {
-            Result.Err(e2) => { return Result.Err(e2); },
+            Result.Err(e2) => {
+              return Result.Err(e2);
+            },
             Result.Ok(sr) => {
               emit_movapd(mut a, dr, sr);
               return Result.Ok(true);
@@ -3040,7 +3532,9 @@ fn pm_emit_mov_amd64(mut a: Asm, dst: string, src: string) -> Result[bool, strin
     },
     Result.Ok(dr) => {
       match amd64_regcode(src) {
-        Result.Err(e2) => { return Result.Err(e2); },
+        Result.Err(e2) => {
+          return Result.Err(e2);
+        },
         Result.Ok(sr) => {
           pm_emit_rr_amd64(mut a, dr, sr);
           return Result.Ok(true);
@@ -3079,11 +3573,17 @@ fn pm_edge_amd64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Resu
         if dhome == "" {
           if shome != "" {
             match amd64_regcode(shome) {
-              Result.Ok(sr) => { emit_spill_store(mut a, sr, dslot); },
+              Result.Ok(sr) => {
+                emit_spill_store(mut a, sr, dslot);
+              },
               Result.Err(_) => {
                 match amd64_xmmcode(shome) {
-                  Result.Ok(fr) => { emit_f64_store(mut a, fr, dslot); },
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(fr) => {
+                    emit_f64_store(mut a, fr, dslot);
+                  },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                 }
               },
             }
@@ -3107,7 +3607,9 @@ fn pm_edge_amd64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Resu
     qi = qi + 1;
   }
   match pm_amd64(mut a, pairs) {
-    Result.Err(e) => { return Result.Err(e); },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
     Result.Ok(_) => {},
   }
   let mut q2 = 0;
@@ -3119,13 +3621,21 @@ fn pm_edge_amd64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Resu
         if dhome != "" && sel.reg_of.get(r as i32).get() == "" {
           if sel.lane_of.get(r as i32).get() == 3 {
             match amd64_xmmcode(dhome) {
-              Result.Ok(dr) => { emit_f64_load(mut a, dr, sslot); },
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(dr) => {
+                emit_f64_load(mut a, dr, sslot);
+              },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
             }
           } else {
             match amd64_regcode(dhome) {
-              Result.Ok(dr) => { emit_spill_load(mut a, dr, sslot); },
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(dr) => {
+                emit_spill_load(mut a, dr, sslot);
+              },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
             }
           }
         }
@@ -3160,7 +3670,9 @@ pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
       }
       if !needed {
         match pm_emit_mov_amd64(mut a, pr.dst, pr.src) {
-          Result.Err(e) => { return Result.Err(e); },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
           Result.Ok(_) => {},
         }
         pairs.get(i).get().done = true;
@@ -3194,11 +3706,15 @@ pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
   // block edge
   let mut parkreg = "r11";
   match amd64_xmmcode(pairs.get(park_idx).get().dst) {
-    Result.Ok(_) => { parkreg = "xmm14"; },
+    Result.Ok(_) => {
+      parkreg = "xmm14";
+    },
     Result.Err(_) => {},
   }
   match pm_emit_mov_amd64(mut a, parkreg, pairs.get(park_idx).get().src) {
-    Result.Err(e) => { return Result.Err(e); },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
     Result.Ok(_) => {},
   }
   pairs.get(park_idx).get().src = parkreg;
@@ -3225,7 +3741,9 @@ pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
       }
       if !needed {
         match pm_emit_mov_amd64(mut a, pr.dst, pr.src) {
-          Result.Err(e) => { return Result.Err(e); },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
           Result.Ok(_) => {},
         }
         pairs.get(i).get().done = true;
@@ -3249,10 +3767,14 @@ fn pm_mov_arm64(mut a: Asm, dst: string, src: string) -> Result[bool, string] {
   match arm64_regcode(dst) {
     Result.Err(_) => {
       match arm64_vcode(dst) {
-        Result.Err(e2) => { return Result.Err(e2); },
+        Result.Err(e2) => {
+          return Result.Err(e2);
+        },
         Result.Ok(dr) => {
           match arm64_vcode(src) {
-            Result.Err(e2) => { return Result.Err(e2); },
+            Result.Err(e2) => {
+              return Result.Err(e2);
+            },
             Result.Ok(sr) => {
               arm64_fmov(mut a, dr, sr);
               return Result.Ok(true);
@@ -3263,9 +3785,11 @@ fn pm_mov_arm64(mut a: Asm, dst: string, src: string) -> Result[bool, string] {
     },
     Result.Ok(dr) => {
       match arm64_regcode(src) {
-        Result.Err(e2) => { return Result.Err(e2); },
+        Result.Err(e2) => {
+          return Result.Err(e2);
+        },
         Result.Ok(sr) => {
-          let w = (0xAA0003E0 as i64) | ((sr << 16) as i64) | (dr as i64);
+          let w = 2852127712 as i64 | (sr << 16) as i64 | dr as i64;
           a.emit32le(w as u32);
           return Result.Ok(true);
         },
@@ -3291,11 +3815,17 @@ fn pm_edge_arm64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Resu
         if dhome == "" {
           if shome != "" {
             match arm64_regcode(shome) {
-              Result.Ok(sr) => { arm64_spill_store(mut a, sr, dslot * 8); },
+              Result.Ok(sr) => {
+                arm64_spill_store(mut a, sr, dslot * 8);
+              },
               Result.Err(_) => {
                 match arm64_vcode(shome) {
-                  Result.Ok(fr) => { arm64_dspill_store(mut a, fr, dslot * 8); },
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Ok(fr) => {
+                    arm64_dspill_store(mut a, fr, dslot * 8);
+                  },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                 }
               },
             }
@@ -3319,7 +3849,9 @@ fn pm_edge_arm64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Resu
     qi = qi + 1;
   }
   match pm_arm64(mut a, pairs) {
-    Result.Err(e) => { return Result.Err(e); },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
     Result.Ok(_) => {},
   }
   let mut q2 = 0;
@@ -3331,13 +3863,21 @@ fn pm_edge_arm64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Resu
         if dhome != "" && sel.reg_of.get(r as i32).get() == "" {
           if sel.lane_of.get(r as i32).get() == 3 {
             match arm64_vcode(dhome) {
-              Result.Ok(dr) => { arm64_dspill_load(mut a, dr, sslot * 8); },
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(dr) => {
+                arm64_dspill_load(mut a, dr, sslot * 8);
+              },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
             }
           } else {
             match arm64_regcode(dhome) {
-              Result.Ok(dr) => { arm64_spill_load_r(mut a, dr, sslot * 8); },
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Ok(dr) => {
+                arm64_spill_load_r(mut a, dr, sslot * 8);
+              },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
             }
           }
         }
@@ -3373,11 +3913,15 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
       // or v30 (f64) — both excluded from allocation
       let mut parkreg = "x16";
       match arm64_vcode(pairs.get(park).get().dst) {
-        Result.Ok(_) => { parkreg = "v30"; },
+        Result.Ok(_) => {
+          parkreg = "v30";
+        },
         Result.Err(_) => {},
       }
       match pm_mov_arm64(mut a, parkreg, pairs.get(park).get().src) {
-        Result.Err(e) => { return Result.Err(e); },
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
         Result.Ok(_) => {},
       }
       pairs.get(park).get().src = parkreg;
@@ -3403,7 +3947,9 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
         }
         if !needed {
           match pm_mov_arm64(mut a, pr.dst, pr.src) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(_) => {},
           }
           pairs.get(i).get().done = true;
@@ -3417,7 +3963,6 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
   }
   return Result.Ok(0);
 }
-
 // ---- N1.0 slice 4: arm64 instruction selection ---------------------------------------
 //
 // The integer i64 subset over the aapcs64 ABI, the amd64
@@ -3432,73 +3977,158 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
 // allocated); spills ride [sp, #8k]; the frame is a 16-aligned
 // sub sp with no FP/LR save (leaf fns only — the demo shapes).
 // Everything else refuses BY NAME.
-
 // the arm64 condition codes
 fn arm64_cond(k: CmpKind) -> i32 {
   match k {
-    CmpKind.Eq => { return 0; },
-    CmpKind.Ne => { return 1; },
-    CmpKind.LtS => { return 11; },
-    CmpKind.GeS => { return 10; },
-    CmpKind.LeS => { return 13; },
-    CmpKind.GtS => { return 12; },
-    CmpKind.LtU => { return 3; },
-    CmpKind.GeU => { return 2; },
-    CmpKind.LeU => { return 9; },
-    CmpKind.GtU => { return 8; },
-    _ => { return 0; },
+    CmpKind.Eq => {
+      return 0;
+    },
+    CmpKind.Ne => {
+      return 1;
+    },
+    CmpKind.LtS => {
+      return 11;
+    },
+    CmpKind.GeS => {
+      return 10;
+    },
+    CmpKind.LeS => {
+      return 13;
+    },
+    CmpKind.GtS => {
+      return 12;
+    },
+    CmpKind.LtU => {
+      return 3;
+    },
+    CmpKind.GeU => {
+      return 2;
+    },
+    CmpKind.LeU => {
+      return 9;
+    },
+    CmpKind.GtU => {
+      return 8;
+    },
+    _ => {
+      return 0;
+    },
   }
   return 0;
 }
 // GPR index of an arm64 register name (x0..x30; xzr/sp = 31)
 fn arm64_regcode(name: string) -> Result[i32, string] {
-  if name == "x0" { return Result.Ok(0); }
-  if name == "x1" { return Result.Ok(1); }
-  if name == "x2" { return Result.Ok(2); }
-  if name == "x3" { return Result.Ok(3); }
-  if name == "x4" { return Result.Ok(4); }
-  if name == "x5" { return Result.Ok(5); }
-  if name == "x6" { return Result.Ok(6); }
-  if name == "x7" { return Result.Ok(7); }
-  if name == "x8" { return Result.Ok(8); }
-  if name == "x9" { return Result.Ok(9); }
-  if name == "x10" { return Result.Ok(10); }
-  if name == "x11" { return Result.Ok(11); }
-  if name == "x12" { return Result.Ok(12); }
-  if name == "x13" { return Result.Ok(13); }
-  if name == "x14" { return Result.Ok(14); }
-  if name == "x15" { return Result.Ok(15); }
-  if name == "x16" { return Result.Ok(16); }
-  if name == "x17" { return Result.Ok(17); }
-  if name == "x18" { return Result.Ok(18); }
-  if name == "x19" { return Result.Ok(19); }
-  if name == "x20" { return Result.Ok(20); }
-  if name == "x21" { return Result.Ok(21); }
-  if name == "x22" { return Result.Ok(22); }
-  if name == "x23" { return Result.Ok(23); }
-  if name == "x24" { return Result.Ok(24); }
-  if name == "x25" { return Result.Ok(25); }
-  if name == "x26" { return Result.Ok(26); }
-  if name == "x27" { return Result.Ok(27); }
-  if name == "x28" { return Result.Ok(28); }
-  if name == "x29" { return Result.Ok(29); }
-  if name == "x30" { return Result.Ok(30); }
-  if name == "xzr" || name == "sp" { return Result.Ok(31); }
+  if name == "x0" {
+    return Result.Ok(0);
+  }
+  if name == "x1" {
+    return Result.Ok(1);
+  }
+  if name == "x2" {
+    return Result.Ok(2);
+  }
+  if name == "x3" {
+    return Result.Ok(3);
+  }
+  if name == "x4" {
+    return Result.Ok(4);
+  }
+  if name == "x5" {
+    return Result.Ok(5);
+  }
+  if name == "x6" {
+    return Result.Ok(6);
+  }
+  if name == "x7" {
+    return Result.Ok(7);
+  }
+  if name == "x8" {
+    return Result.Ok(8);
+  }
+  if name == "x9" {
+    return Result.Ok(9);
+  }
+  if name == "x10" {
+    return Result.Ok(10);
+  }
+  if name == "x11" {
+    return Result.Ok(11);
+  }
+  if name == "x12" {
+    return Result.Ok(12);
+  }
+  if name == "x13" {
+    return Result.Ok(13);
+  }
+  if name == "x14" {
+    return Result.Ok(14);
+  }
+  if name == "x15" {
+    return Result.Ok(15);
+  }
+  if name == "x16" {
+    return Result.Ok(16);
+  }
+  if name == "x17" {
+    return Result.Ok(17);
+  }
+  if name == "x18" {
+    return Result.Ok(18);
+  }
+  if name == "x19" {
+    return Result.Ok(19);
+  }
+  if name == "x20" {
+    return Result.Ok(20);
+  }
+  if name == "x21" {
+    return Result.Ok(21);
+  }
+  if name == "x22" {
+    return Result.Ok(22);
+  }
+  if name == "x23" {
+    return Result.Ok(23);
+  }
+  if name == "x24" {
+    return Result.Ok(24);
+  }
+  if name == "x25" {
+    return Result.Ok(25);
+  }
+  if name == "x26" {
+    return Result.Ok(26);
+  }
+  if name == "x27" {
+    return Result.Ok(27);
+  }
+  if name == "x28" {
+    return Result.Ok(28);
+  }
+  if name == "x29" {
+    return Result.Ok(29);
+  }
+  if name == "x30" {
+    return Result.Ok(30);
+  }
+  if name == "xzr" || name == "sp" {
+    return Result.Ok(31);
+  }
   return Result.Err("isel_arm64: not a GPR: " + name);
 }
 // MOVZ Xd, imm16<<hw
 fn arm64_movz(mut a: Asm, rd: i32, imm16: i32, hw: i32) {
-  let w = (0xD2800000 as i64) | ((hw << 21) as i64) | ((imm16 << 5) as i64) | (rd) as i64;
+  let w = 3531603968 as i64 | (hw << 21) as i64 | (imm16 << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
 }
 // MOVN Xd, imm16<<hw (loads ~imm)
 fn arm64_movn(mut a: Asm, rd: i32, imm16: i32, hw: i32) {
-  let w = (0x92800000 as i64) | ((hw << 21) as i64) | ((imm16 << 5) as i64) | (rd) as i64;
+  let w = 2457862144 as i64 | (hw << 21) as i64 | (imm16 << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
 }
 // MOVK Xd, imm16<<hw
 fn arm64_movk(mut a: Asm, rd: i32, imm16: i32, hw: i32) {
-  let w = (0xF2800000 as i64) | ((hw << 21) as i64) | ((imm16 << 5) as i64) | (rd) as i64;
+  let w = 4068474880 as i64 | (hw << 21) as i64 | (imm16 << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
 }
 // load any i64: the 16-bit slice ladder
@@ -3517,7 +4147,7 @@ fn arm64_load_imm(mut a: Asm, rd: i32, v: i64) {
   let mut hw = 1;
   while hw < 4 {
     let sh = hw * 16;
-    let slice = v >> (sh as i64) & 65535;
+    let slice = v >> sh as i64 & 65535;
     if slice != 0 {
       arm64_movk(mut a, rd, slice as i32, hw);
     }
@@ -3527,48 +4157,48 @@ fn arm64_load_imm(mut a: Asm, rd: i32, v: i64) {
 // the register-register integer ops
 fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32) {
   if k == BinKind.Add {
-    let w = (0x8B000000 as i64) | ((rm << 16) as i64) | ((rn << 5) as i64) | (rd as i64);
+    let w = 2332033024 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.Sub {
-    let w = (0xCB000000 as i64) | ((rm << 16) as i64) | ((rn << 5) as i64) | (rd as i64);
+    let w = 3405774848 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.Mul {
     // MADD rd, rn, rm, XZR
-    let w = (0x1B000000 as i64) | ((rm << 16) as i64) | ((31 << 10) as i64) | ((rn << 5) as i64) | (rd as i64);
+    let w = 452984832 as i64 | (rm << 16) as i64 | (31 << 10) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.And {
-    let w = (0x8A000000 as i64) | ((rm << 16) as i64) | ((rn << 5) as i64) | (rd as i64);
+    let w = 2315255808 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.Or {
-    let w = (0xAA000000 as i64) | ((rm << 16) as i64) | ((rn << 5) as i64) | (rd as i64);
+    let w = 2852126720 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.Xor {
-    let w = (0xCA000000 as i64) | ((rm << 16) as i64) | ((rn << 5) as i64) | (rd as i64);
+    let w = 3388997632 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.Shl {
-    let w = (0x9AC02000 as i64) | ((rm << 16) as i64) | ((rn << 5) as i64) | (rd as i64);
+    let w = 2596282368 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.ShrU {
-    let w = (0x9AC02400 as i64) | ((rm << 16) as i64) | ((rn << 5) as i64) | (rd as i64);
+    let w = 2596283392 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
     return;
   }
   // ShrS: ASRV
-  let w = (0x9AC02800 as i64) | ((rm << 16) as i64) | ((rn << 5) as i64) | (rd as i64);
+  let w = 2596284416 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
 }
 // a spill load into x10
@@ -3577,12 +4207,12 @@ fn arm64_spill_load(mut a: Asm, off: i32) {
 }
 // a spill load into any GPR (x17 rides the both-spilled law)
 fn arm64_spill_load_r(mut a: Asm, rd: i32, off: i32) {
-  let w = (0xF9400000 as i64) | (((off / 8 & 4095) << 10) as i64) | ((31 << 5) as i64) | (rd) as i64;
+  let w = 4181721088 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
 }
 // a spill store from xs
 fn arm64_spill_store(mut a: Asm, xs: i32, off: i32) {
-  let w = (0xF9000000 as i64) | (((off / 8 & 4095) << 10) as i64) | ((31 << 5) as i64) | (xs) as i64;
+  let w = 4177526784 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | xs as i64;
   a.emit32le(w as u32);
 }
 // the arm64 twin of sel_opnd (spills reload through x10, f64
@@ -3655,8 +4285,12 @@ fn arm64_vcode(name: string) -> Result[i32, string] {
     // 'v' — anything else (the x-file) refuses by name
     return Result.Err("isel_arm64: not a v-register: " + name);
   }
-  if name == "v30" { return Result.Ok(30); }
-  if name == "v31" { return Result.Ok(31); }
+  if name == "v30" {
+    return Result.Ok(30);
+  }
+  if name == "v31" {
+    return Result.Ok(31);
+  }
   // v0..v29: the digit suffix
   let mut i = 1;
   let mut n = 0;
@@ -3675,52 +4309,52 @@ fn arm64_vcode(name: string) -> Result[i32, string] {
 }
 // LDR Ddt, [sp, #off] — the f64 spill reload
 fn arm64_dspill_load(mut a: Asm, dt: i32, off: i32) {
-  let w = (0xFD400000 as i64) | (((off / 8 & 4095) << 10) as i64) | ((31 << 5) as i64) | (dt) as i64;
+  let w = 4248829952 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | dt as i64;
   a.emit32le(w as u32);
 }
 // STR Dst, [sp, #off] — the f64 spill store
 fn arm64_dspill_store(mut a: Asm, st: i32, off: i32) {
-  let w = (0xFD000000 as i64) | (((off / 8 & 4095) << 10) as i64) | ((31 << 5) as i64) | (st) as i64;
+  let w = 4244635648 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | st as i64;
   a.emit32le(w as u32);
 }
 // FMOV Dd, Ds — the float seat/move (one word)
 fn arm64_fmov(mut a: Asm, d: i32, s: i32) {
-  let w = (0x1E604000 as i64) | ((s << 5) as i64) | (d as i64);
+  let w = 509624320 as i64 | (s << 5) as i64 | d as i64;
   a.emit32le(w as u32);
 }
 // FMOV Dd, Xn — the GPR-bits bridge for constants (base
 // 0x9E670000, bit10 CLEAR: the 0x9E6704xx form is UNDEFINED —
 // caught by the first native 7b exec)
 fn arm64_fmov_from_gpr(mut a: Asm, d: i32, n: i32) {
-  let w = (0x9E670000 as i64) | ((n << 5) as i64) | (d as i64);
+  let w = 2657550336 as i64 | (n << 5) as i64 | d as i64;
   a.emit32le(w as u32);
 }
 // FCMP Dn, Dm — flags only. The REGISTER form's low five bits
 // are ZERO (the 31 pattern is the #0.0 form's; the 0x1E6020__1F
 // encoding is UNDEFINED — caught by the first native 7b exec)
 fn arm64_fcmp(mut a: Asm, n: i32, m: i32) {
-  let w = (0x1E602000 as i64) | ((m << 16) as i64) | ((n << 5) as i64);
+  let w = 509616128 as i64 | (m << 16) as i64 | (n << 5) as i64;
   a.emit32le(w as u32);
 }
 // the scalar f64 binops: FADD/FSUB/FMUL/FDIV Dd, Dn, Dm
 fn arm64_fbin(mut a: Asm, k: BinKind, d: i32, n: i32, m: i32) {
-  let base = 0x1E602800 as i64;
+  let base = 509618176 as i64;
   if k == BinKind.FSub {
-    let w = (0x1E60B800 as i64) | ((m << 16) as i64) | ((n << 5) as i64) | (d as i64);
+    let w = 509655040 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.FMul {
-    let w = (0x1E600800 as i64) | ((m << 16) as i64) | ((n << 5) as i64) | (d as i64);
+    let w = 509609984 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
     a.emit32le(w as u32);
     return;
   }
   if k == BinKind.FDiv {
-    let w = (0x1E601800 as i64) | ((m << 16) as i64) | ((n << 5) as i64) | (d as i64);
+    let w = 509614080 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
     a.emit32le(w as u32);
     return;
   }
-  let w = base | ((m << 16) as i64) | ((n << 5) as i64) | (d as i64);
+  let w = base | (m << 16) as i64 | (n << 5) as i64 | d as i64;
   a.emit32le(w as u32);
 }
 // the float condition codes over FCMP's NZCV — every one of the
@@ -3766,8 +4400,12 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
   let mut a = Asm.new();
   let no_fns = Vec[string] { buf: [], n: 0 };
   match isel_one_arm64(mut a, f, no_fns, "") {
-    Result.Err(e) => { return Result.Err(e); },
-    Result.Ok(_) => { return a.finish_branches(); },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {
+      return a.finish_branches();
+    },
   }
   return Result.Err("isel_arm64: unreachable");
 }
@@ -3940,9 +4578,8 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             },
           }
         },
-        Term.Trap(_) => {
-          // the panic law lowers inline (the emission walk)
-        },
+        Term.Trap(_) => {},
+        // the panic law lowers inline (the emission walk)
         _ => {
           return Result.Err("isel_arm64: term not in the slice");
         },
@@ -3991,37 +4628,65 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         match ins.op {
           IrOp.Bin(_, x, y) => {
             match x {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
             match y {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
           },
           IrOp.Cmp(_, x, y) => {
             match x {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
             match y {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
           },
           IrOp.Load(_, base, _) => {
             match base {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
           },
           IrOp.Store(_, base, val, _) => {
             match base {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
             match val {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < pos {
+                  ivs.get(r as i32).get().end = pos;
+                }
+              },
               _ => {},
             }
           },
@@ -4031,7 +4696,11 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             let mut ci = 0;
             while ci < cargs.len() {
               match cargs.get(ci).get() {
-                Val.Reg(r) => { if ivs.get(r as i32).get().end < pos { ivs.get(r as i32).get().end = pos; } },
+                Val.Reg(r) => {
+                  if ivs.get(r as i32).get().end < pos {
+                    ivs.get(r as i32).get().end = pos;
+                  }
+                },
                 _ => {},
               }
               ci = ci + 1;
@@ -4045,7 +4714,11 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       match b.term {
         Term.Ret(v) => {
           match v {
-            Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+            Val.Reg(r) => {
+              if ivs.get(r as i32).get().end < tpos {
+                ivs.get(r as i32).get().end = tpos;
+              }
+            },
             _ => {},
           }
         },
@@ -4053,7 +4726,11 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           let mut qi = 0;
           while qi < args.len() {
             match args.get(qi).get() {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < tpos {
+                  ivs.get(r as i32).get().end = tpos;
+                }
+              },
               _ => {},
             }
             qi = qi + 1;
@@ -4061,13 +4738,21 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         },
         Term.BrIf(c, _, at, _, ae) => {
           match c {
-            Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+            Val.Reg(r) => {
+              if ivs.get(r as i32).get().end < tpos {
+                ivs.get(r as i32).get().end = tpos;
+              }
+            },
             _ => {},
           }
           let mut qi = 0;
           while qi < at.len() {
             match at.get(qi).get() {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < tpos {
+                  ivs.get(r as i32).get().end = tpos;
+                }
+              },
               _ => {},
             }
             qi = qi + 1;
@@ -4075,7 +4760,11 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           let mut ri = 0;
           while ri < ae.len() {
             match ae.get(ri).get() {
-              Val.Reg(r) => { if ivs.get(r as i32).get().end < tpos { ivs.get(r as i32).get().end = tpos; } },
+              Val.Reg(r) => {
+                if ivs.get(r as i32).get().end < tpos {
+                  ivs.get(r as i32).get().end = tpos;
+                }
+              },
               _ => {},
             }
             ri = ri + 1;
@@ -4132,7 +4821,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   };
   let assigns = linear_scan(reduced, givs.items());
   let fassigns = linear_scan(freduced, fivs.items());
-  let mut sel = Sel { reg_of: Vec[string] { buf: [], n: 0 }, slot_of: Vec[i32] { buf: [], n: 0 }, lane_of: Vec[i32] { buf: [], n: 0 }, frameslots: 0 };
+  let mut sel = Sel { reg_of: Vec[string] { buf: [], n: 0 }, slot_of: Vec[i32] { buf: [], n: 0 }, lane_of: Vec[i32] { buf: [], n: 0 }, frameslots: 0, use_of: isel_use_counts(f) };
   {
     let mut r = 0;
     while r < nr {
@@ -4220,7 +4909,9 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       let mut ii3 = 0;
       while ii3 < f.blocks.get(bi3).get().insts.len() {
         match f.blocks.get(bi3).get().insts.get(ii3).get().op {
-          IrOp.Call(_, _) => { any_call = true; },
+          IrOp.Call(_, _) => {
+            any_call = true;
+          },
           _ => {},
         }
         ii3 = ii3 + 1;
@@ -4245,12 +4936,12 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     if fsz > 4095 {
       return Result.Err("isel_arm64: frame over the imm12 raw cap (a later slice)");
     }
-    let w = (0xD1000000 as i64) | ((fsz << 10) as i64) | ((31 << 5) as i64) | (31) as i64;
+    let w = 3506438144 as i64 | (fsz << 10) as i64 | (31 << 5) as i64 | 31 as i64;
     a.emit32le(w as u32);
   }
   if any_call {
     // STR X30, [sp, #lr_at]
-    let w = (0xF9000000 as i64) | (((lr_at / 8) << 10) as i64) | ((31 << 5) as i64) | (30) as i64;
+    let w = 4177526784 as i64 | (lr_at / 8 << 10) as i64 | (31 << 5) as i64 | 30 as i64;
     a.emit32le(w as u32);
   }
   // params: the argregs -> homes, PER CLASS (7b): each class
@@ -4267,7 +4958,9 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       if lane_at(f, vreg as i32) == 3 {
         if home != "" {
           match arm64_vcode(home) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(hr) => {
               if hr != fi {
                 arm64_fmov(mut a, hr, fi);
@@ -4281,11 +4974,13 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       } else {
         if home != "" {
           match arm64_regcode(home) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(hr) => {
               if hr != gi {
                 // MOV Xd, Xs = ORR Xd, XZR, Xs
-                let w = (0xAA0003E0 as i64) | ((gi << 16) as i64) | (hr) as i64;
+                let w = 2852127712 as i64 | (gi << 16) as i64 | hr as i64;
                 a.emit32le(w as u32);
               }
             },
@@ -4311,13 +5006,19 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           // its use, the lane/sign law routes the encoding
           let h = sel_home2(mut sel, ins.dst, "x11", "v31");
           match arm64_regcode(h.reg) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(dr) => {
               match sel_opnd64(mut sel, mut a, cv) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(ys) => {
                   match arm64_regcode(ys) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(sr) => {
                       let mut sl = 1;
                       let mut sgn = true;
@@ -4346,7 +5047,9 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             Val.I64(x) => {
               let h = sel_home2(mut sel, ins.dst, "x11", "v31");
               match arm64_regcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(dr) => {
                   arm64_load_imm(mut a, dr, x);
                   if h.scratch {
@@ -4361,7 +5064,9 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               // store-back rides the D-width STR
               let h = sel_home2(mut sel, ins.dst, "x11", "v31");
               match arm64_vcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(dr) => {
                   let bits = f64_bits(x) as i64;
                   arm64_load_imm(mut a, 17, bits);
@@ -4381,22 +5086,32 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           // reload scratch when both spill
           let flt = lane_at(f, ins.dst as i32) == 3;
           match sel_opnd64(mut sel, mut a, x) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(xs) => {
               let h = sel_home2(mut sel, ins.dst, "x11", "v31");
               if flt {
                 match arm64_vcode(h.reg) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(dr) => {
                     match arm64_vcode(xs) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(xr) => {
                         arm64_fmov(mut a, dr, xr);
                         match sel_opnd64(mut sel, mut a, y) {
-                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
                           Result.Ok(ys) => {
                             match arm64_vcode(ys) {
-                              Result.Err(e) => { return Result.Err(e); },
+                              Result.Err(e) => {
+                                return Result.Err(e);
+                              },
                               Result.Ok(yr) => {
                                 arm64_fbin(mut a, k, dr, dr, yr);
                                 if h.scratch {
@@ -4439,7 +5154,9 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 }
                 if xs2 && ys2 {
                   match arm64_regcode(h.reg) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(dr) => {
                       // y's load into the second scratch — the
                       // branch's whole reason to exist (8i: the
@@ -4465,10 +5182,14 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                   }
                 } else {
                   match arm64_regcode(h.reg) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(dr) => {
                       match arm64_regcode(xs) {
-                        Result.Err(e) => { return Result.Err(e); },
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
                         Result.Ok(xr) => {
                           // the int both-literal law (8e): x17 is
                           // the literal scratch for BOTH operands —
@@ -4478,7 +5199,9 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                           let mut sxr = xr;
                           let mut ylit = false;
                           match y {
-                            Val.I64(_) => { ylit = true; },
+                            Val.I64(_) => {
+                              ylit = true;
+                            },
                             _ => {},
                           }
                           if ylit && xs == "x17" {
@@ -4486,10 +5209,14 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                             sxr = dr;
                           }
                           match sel_opnd64(mut sel, mut a, y) {
-                            Result.Err(e) => { return Result.Err(e); },
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
                             Result.Ok(ys) => {
                               match arm64_regcode(ys) {
-                                Result.Err(e) => { return Result.Err(e); },
+                                Result.Err(e) => {
+                                  return Result.Err(e);
+                                },
                                 Result.Ok(yr) => {
                                   if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
                                     let sg = k == BinKind.DivS || k == BinKind.RemS;
@@ -4523,7 +5250,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           let mut fuse = false;
           match b.term {
             Term.BrIf(c, _, _, _, _) => {
-              if c == Val.Reg(ins.dst) && isel_count_uses(f, ins.dst) == 1 {
+              if c == Val.Reg(ins.dst) && sel.use_of.get(ins.dst as i32).get() == 1 {
                 fuse = true;
               }
             },
@@ -4569,16 +5296,24 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               }
             } else {
               match sel_opnd64(mut sel, mut a, x) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(xs) => {
                   match sel_opnd64(mut sel, mut a, y) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(ys) => {
                       match arm64_vcode(xs) {
-                        Result.Err(e) => { return Result.Err(e); },
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
                         Result.Ok(xr) => {
                           match arm64_vcode(ys) {
-                            Result.Err(e) => { return Result.Err(e); },
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
                             Result.Ok(yr) => {
                               if arm64_fswap(k) {
                                 arm64_fcmp(mut a, yr, xr);
@@ -4597,11 +5332,13 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             if !fuse {
               let h = sel_home2(mut sel, ins.dst, "x11", "v31");
               match arm64_regcode(h.reg) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(dr) => {
                   // CSET Xd, fcond = CSINC Xd,XZR,XZR,~fcond
                   let inv = arm64_fcond(k) ^ 1;
-                  let w2 = (0x9A9F07E0 as i64) | ((inv << 12) as i64) | (dr) as i64;
+                  let w2 = 2594113504 as i64 | (inv << 12) as i64 | dr as i64;
                   a.emit32le(w2 as u32);
                   if h.scratch {
                     sel_store_back64(mut sel, mut a, ins.dst, h.reg);
@@ -4610,49 +5347,61 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               }
             }
           } else {
-          match sel_opnd64(mut sel, mut a, x) {
-            Result.Err(e) => { return Result.Err(e); },
-            Result.Ok(xs) => {
-              match sel_opnd64(mut sel, mut a, y) {
-                Result.Err(e) => { return Result.Err(e); },
-                Result.Ok(ys) => {
-                  match arm64_regcode(xs) {
-                    Result.Err(e) => { return Result.Err(e); },
-                    Result.Ok(xr) => {
-                      match arm64_regcode(ys) {
-                        Result.Err(e) => { return Result.Err(e); },
-                        Result.Ok(yr) => {
-                          // SUBS XZR, Xn, Xm
-                          let w = (0xEB00001F as i64) | ((yr << 16) as i64) | ((xr << 5) as i64);
-                          a.emit32le(w as u32);
-                          if !fuse {
-                            let h = sel_home2(mut sel, ins.dst, "x11", "v31");
-                            match arm64_regcode(h.reg) {
-                              Result.Err(e) => { return Result.Err(e); },
-                              Result.Ok(dr) => {
-                                // CSET Xd, cond = CSINC Xd,XZR,XZR,~cond
-                                let inv = arm64_cond(k) ^ 1;
-                                let w2 = (0x9A9F07E0 as i64) | ((inv << 12) as i64) | (dr) as i64;
-                                a.emit32le(w2 as u32);
-                                if h.scratch {
-                                  sel_store_back64(mut sel, mut a, ins.dst, h.reg);
-                                }
-                              },
+            match sel_opnd64(mut sel, mut a, x) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(xs) => {
+                match sel_opnd64(mut sel, mut a, y) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(ys) => {
+                    match arm64_regcode(xs) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(xr) => {
+                        match arm64_regcode(ys) {
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
+                          Result.Ok(yr) => {
+                            // SUBS XZR, Xn, Xm
+                            let w = 3942645791 as i64 | (yr << 16) as i64 | (xr << 5) as i64;
+                            a.emit32le(w as u32);
+                            if !fuse {
+                              let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+                              match arm64_regcode(h.reg) {
+                                Result.Err(e) => {
+                                  return Result.Err(e);
+                                },
+                                Result.Ok(dr) => {
+                                  // CSET Xd, cond = CSINC Xd,XZR,XZR,~cond
+                                  let inv = arm64_cond(k) ^ 1;
+                                  let w2 = 2594113504 as i64 | (inv << 12) as i64 | dr as i64;
+                                  a.emit32le(w2 as u32);
+                                  if h.scratch {
+                                    sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                                  }
+                                },
+                              }
                             }
-                          }
-                        },
-                      }
-                    },
-                  }
-                },
-              }
-            },
-          }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
           }
         },
         IrOp.Load(_, base, off) => {
           match sel_opnd64(mut sel, mut a, base) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(bs_) => {
               let h = sel_home2(mut sel, ins.dst, "x11", "v31");
               // the f64 lane rides the D-width LDR (7b's memory
@@ -4661,12 +5410,16 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               let mut didf = false;
               if flt {
                 match arm64_vcode(h.reg) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(dr) => {
                     match arm64_regcode(bs_) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(br) => {
-                        let w = (0xFD400000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (dr as i64);
+                        let w = 4248829952 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
                         a.emit32le(w as u32);
                         if h.scratch {
                           sel_store_back64(mut sel, mut a, ins.dst, h.reg);
@@ -4679,13 +5432,17 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               }
               if !didf {
                 match arm64_regcode(h.reg) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(dr) => {
                     match arm64_regcode(bs_) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(br) => {
                         // LDR Xd, [Xn, #imm12<<3]
-                        let w = (0xF9400000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (dr as i64);
+                        let w = 4181721088 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
                         a.emit32le(w as u32);
                         if h.scratch {
                           sel_store_back64(mut sel, mut a, ins.dst, h.reg);
@@ -4700,13 +5457,19 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         },
         IrOp.Store(_, base, val, off) => {
           match sel_opnd64(mut sel, mut a, base) {
-            Result.Err(e) => { return Result.Err(e); },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
             Result.Ok(bs_) => {
               match sel_opnd64(mut sel, mut a, val) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(vs) => {
                   match arm64_regcode(bs_) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(br) => {
                       // the f64 lane rides the D-width STR (the
                       // VAL's lane governs)
@@ -4714,17 +5477,19 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       match arm64_vcode(vs) {
                         Result.Err(_) => {},
                         Result.Ok(vr) => {
-                          let w = (0xFD000000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (vr as i64);
+                          let w = 4244635648 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | vr as i64;
                           a.emit32le(w as u32);
                           didf = true;
                         },
                       }
                       if !didf {
                         match arm64_regcode(vs) {
-                          Result.Err(e) => { return Result.Err(e); },
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
                           Result.Ok(vr) => {
                             // STR Xs, [Xn, #imm12<<3]
-                            let w = (0xF9000000 as i64) | (((off / 8) as i64) << 10) | ((br as i64) << 5) | (vr as i64);
+                            let w = 4177526784 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | vr as i64;
                             a.emit32le(w as u32);
                           },
                         }
@@ -4764,14 +5529,18 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               let home = sel.reg_of.get(ri).get();
               if lane_at(f, ri) == 3 {
                 match arm64_vcode(home) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(hr) => {
                     arm64_dspill_store(mut a, hr, sel.slot_of.get(ri).get() * 8);
                   },
                 }
               } else {
                 match arm64_regcode(home) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(hr) => {
                     arm64_spill_store(mut a, hr, sel.slot_of.get(ri).get() * 8);
                   },
@@ -4804,14 +5573,16 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             }
           };
           // BL fn_<name> (rel26)
-          a.note_branch("fn_" + name, (0x94000000 as u32), 26);
+          a.note_branch("fn_" + name, 2483027968 as u32, 26);
           // the dst: home <- x0 (ORR) or v0 (FMOV), or its slot
           {
             let home = sel.reg_of.get(ins.dst as i32).get();
             if lane_at(f, ins.dst as i32) == 3 {
               if home != "" {
                 match arm64_vcode(home) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(hr) => {
                     if hr != 0 {
                       arm64_fmov(mut a, hr, 0);
@@ -4824,10 +5595,12 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             } else {
               if home != "" {
                 match arm64_regcode(home) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(hr) => {
                     if hr != 0 {
-                      let w = (0xAA0003E0 as i64) | ((hr) as i64);
+                      let w = 2852127712 as i64 | hr as i64;
                       a.emit32le(w as u32);
                     }
                   },
@@ -4847,14 +5620,18 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 let off = sel.slot_of.get(ri).get() * 8;
                 if lane_at(f, ri) == 3 {
                   match arm64_vcode(home) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(hr) => {
                       arm64_dspill_load(mut a, hr, off);
                     },
                   }
                 } else {
                   match arm64_regcode(home) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(hr) => {
                       arm64_spill_load_r(mut a, hr, off);
                     },
@@ -4863,7 +5640,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               }
               ri = ri + 1;
             }
-          };
+          }
         },
         _ => {
           return Result.Err("isel_arm64: unreachable op");
@@ -4886,10 +5663,14 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             // f64 returns seat v0 (FMOV), i64 x0 (ORR)
             if lane_at(f, r as i32) == 3 {
               match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(h) => {
                   match arm64_vcode(h) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(hr) => {
                       if hr != 0 {
                         arm64_fmov(mut a, 0, hr);
@@ -4900,13 +5681,17 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               }
             } else {
               match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
-                Result.Err(e) => { return Result.Err(e); },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
                 Result.Ok(h) => {
                   match arm64_regcode(h) {
-                    Result.Err(e) => { return Result.Err(e); },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
                     Result.Ok(hr) => {
                       if hr != 0 {
-                        let w = (0xAA0003E0 as i64) | ((hr << 16) as i64);
+                        let w = 2852127712 as i64 | (hr << 16) as i64;
                         a.emit32le(w as u32);
                       }
                     },
@@ -4920,33 +5705,34 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         // epilogue: the LR park back, then the frame drop
         if any_call {
           // LDR X30, [sp, #lr_at]
-          let w = (0xF9400000 as i64) | (((lr_at / 8) << 10) as i64) | ((31 << 5) as i64) | (30) as i64;
+          let w = 4181721088 as i64 | (lr_at / 8 << 10) as i64 | (31 << 5) as i64 | 30 as i64;
           a.emit32le(w as u32);
         }
         if fsz > 0 {
-          let w = (0x91000000 as i64) | ((fsz << 10) as i64) | ((31 << 5) as i64) | (31) as i64;
+          let w = 2432696320 as i64 | (fsz << 10) as i64 | (31 << 5) as i64 | 31 as i64;
           a.emit32le(w as u32);
         }
         // RET (through x30 — restored for non-leaf fns)
-        a.emit32le(0xD65F03C0 as u32);
+        a.emit32le(3596551104 as u32);
       },
       Term.Br(bt, args) => {
         // the slot-aware parallel move into the successor's
         // params (the amd64 twin; cycles break through x16)
         let tgt = f.blocks.get(bt as i32).get();
         match pm_edge_arm64(mut sel, mut a, tgt, args) {
-          Result.Err(e) => { return Result.Err(e); },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
           Result.Ok(_) => {},
         }
         // B .bt (rel26; patched in finish)
-        a.note_branch(lp + "b" + format("{}", bt as i64), (0x14000000 as u32), 26);
+        a.note_branch(lp + "b" + format("{}", bt as i64), 335544320 as u32, 26);
       },
       Term.Trap(msg) => {
         // the amd64 twin: "panic: " + msg + "\n" to fd 2, then
         // exit(101) — the shared trap tail (cut 5 factored it
         // out; the divcheck is the second caller)
-        emit_arm64_trap_seq(mut a, "panic: " + msg + "\n",
-                            lp + "trap" + format("{}", bi as i64));
+        emit_arm64_trap_seq(mut a, "panic: " + msg + "\n", lp + "trap" + format("{}", bi as i64));
       },
       Term.BrIf(c, bt, at, be, ae) => {
         let mut fused_here = false;
@@ -4955,7 +5741,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           let last = b.insts.get(b.insts.len() - 1).get();
           match last.op {
             IrOp.Cmp(k, _, _) => {
-              if c == Val.Reg(last.dst) && isel_count_uses(f, last.dst) == 1 {
+              if c == Val.Reg(last.dst) && sel.use_of.get(last.dst as i32).get() == 1 {
                 fused_here = true;
                 if cmp_is_float(k) {
                   cc = arm64_fcond(k);
@@ -4974,32 +5760,36 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             match c {
               Val.Reg(r) => {
                 match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(h) => {
                     match arm64_regcode(h) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(hr) => {
                         // CBNZ Xs, .skip (skip the else-branch B)
                         // — 0xB5 base, Rt raw (the slice-4 shape
                         // 0xB4|hr<<5 read as CBZ x0 with the hr
                         // smeared into imm19; every exec'd brif
                         // was cmp-fused, so it never fired)
-                        a.note_branch(lp + "b" + format("{}", bt as i64), (0xB5000000 as u32) | ((hr as u32) & 31), 19);
-                        // fallthrough guard: the B below is the
-                        // else; CBNZ must jump PAST it (+2 words)
+                        a.note_branch(lp + "b" + format("{}", bt as i64), 3036676096 as u32 | hr as u32 & 31, 19);
                       },
                     }
                   },
                 }
               },
+              // fallthrough guard: the B below is the
+              // else; CBNZ must jump PAST it (+2 words)
               _ => {},
             }
           } else {
             // B.cond .bt (imm19)
-            a.note_branch(lp + "b" + format("{}", bt as i64), (0x54000000 as i64 | ((cc & 15) as i64)) as u32, 19);
+            a.note_branch(lp + "b" + format("{}", bt as i64), (1409286144 as i64 | (cc & 15) as i64) as u32, 19);
           }
           // B .be
-          a.note_branch(lp + "b" + format("{}", be as i64), (0x14000000 as u32), 26);
+          a.note_branch(lp + "b" + format("{}", be as i64), 335544320 as u32, 26);
         } else {
           // slice 5d: the landing pads (the amd64 twin) — the
           // conditional targets the TRUE pad (patched label, the
@@ -5011,13 +5801,17 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             match c {
               Val.Reg(r) => {
                 match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
-                  Result.Err(e) => { return Result.Err(e); },
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
                   Result.Ok(h) => {
                     match arm64_regcode(h) {
-                      Result.Err(e) => { return Result.Err(e); },
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
                       Result.Ok(hr) => {
                         // the 0xB5/Rt-raw law (the argless twin)
-                        a.note_branch(padt, (0xB5000000 as u32) | ((hr as u32) & 31), 19);
+                        a.note_branch(padt, 3036676096 as u32 | hr as u32 & 31, 19);
                       },
                     }
                   },
@@ -5026,26 +5820,30 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               _ => {},
             }
           } else {
-            a.note_branch(padt, (0x54000000 as i64 | ((cc & 15) as i64)) as u32, 19);
+            a.note_branch(padt, (1409286144 as i64 | (cc & 15) as i64) as u32, 19);
           }
           a.label(padf);
           {
             let tgt = f.blocks.get(be as i32).get();
             match pm_edge_arm64(mut sel, mut a, tgt, ae) {
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
               Result.Ok(_) => {},
             }
           };
-          a.note_branch(lp + "b" + format("{}", be as i64), (0x14000000 as u32), 26);
+          a.note_branch(lp + "b" + format("{}", be as i64), 335544320 as u32, 26);
           a.label(padt);
           {
             let tgt = f.blocks.get(bt as i32).get();
             match pm_edge_arm64(mut sel, mut a, tgt, at) {
-              Result.Err(e) => { return Result.Err(e); },
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
               Result.Ok(_) => {},
             }
           };
-          a.note_branch(lp + "b" + format("{}", bt as i64), (0x14000000 as u32), 26);
+          a.note_branch(lp + "b" + format("{}", bt as i64), 335544320 as u32, 26);
         }
       },
       _ => {},
@@ -5084,14 +5882,15 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
     let f = funcs.get(fi).get();
     a.label("fn_" + f.name);
     match isel_one_arm64(mut a, f, names, "fn_" + f.name + "_") {
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
       Result.Ok(_) => {},
     }
     fi = fi + 1;
   }
   return a.finish_branches();
 }
-
 // ---- slice 9a: the mnemonic layer ------------------------------------------
 //
 // The assembler FRONT end: per-ISA opcode spellings over the Asm
@@ -5107,66 +5906,66 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
 // positional constants they replace.
 // mov r32, imm32 (B8+r id — the 32-bit form zero-extends)
 pub fn mn_mov_r32_imm(mut a: Asm, r: i32, imm: i32) {
-  let op = 0xB8 + (r & 7);
+  let op = 184 + (r & 7);
   a.emit8(op as u8);
   a.emit32le(imm as u32);
 }
 // mov r64, r64 (REX.W 89 /r)
 pub fn mn_mov_r64_r64(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 0x48 | ((sr >> 3) << 2) | (dr >> 3);
+  let rex = 72 | sr >> 3 << 2 | dr >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x89);
-  let m = 0xC0 | ((sr & 7) << 3) | (dr & 7);
+  a.emit8(137);
+  let m = 192 | (sr & 7) << 3 | dr & 7;
   a.emit8(m as u8);
 }
 // mov r64, imm32 sign-extended (REX.W C7 /0 id)
 pub fn mn_mov_r64_imm32(mut a: Asm, dr: i32, imm: i32) {
-  let rex = 0x48 | (dr >> 3);
+  let rex = 72 | dr >> 3;
   a.emit8(rex as u8);
-  a.emit8(0xC7);
-  let m = 0xC0 | (dr & 7);
+  a.emit8(199);
+  let m = 192 | dr & 7;
   a.emit8(m as u8);
   a.emit32le(imm as u32);
 }
 // call rel32 (E8 — the fixup rides the label)
 pub fn mn_call(mut a: Asm, label: string) {
-  a.emit8(0xE8);
+  a.emit8(232);
   a.rel32(label, 0);
 }
 pub fn mn_syscall(mut a: Asm) {
-  a.emit8(0x0F);
-  a.emit8(0x05);
+  a.emit8(15);
+  a.emit8(5);
 }
 pub fn mn_ret(mut a: Asm) {
-  a.emit8(0xC3);
+  a.emit8(195);
 }
 // BL label (the rel26 fixup rides note_branch)
 pub fn mn_bl(mut a: Asm, label: string) {
-  a.note_branch(label, 0x94000000, 26);
+  a.note_branch(label, 2483027968, 26);
 }
 // MOVZ Xd, imm16 (the syscall-number seat)
 pub fn mn_movz(mut a: Asm, rd: i32, imm: i32) {
-  let w = (0xD2800000 as i64) | ((imm as i64) << 5) | (rd as i64);
+  let w = 3531603968 as i64 | imm as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // SVC #imm16
 pub fn mn_svc(mut a: Asm, imm: i32) {
-  let w = (0xD4000001 as i64) | ((imm as i64) << 5);
+  let w = 3556769793 as i64 | imm as i64 << 5;
   a.emit32le(w as u32);
 }
 // RET (x30)
 pub fn mn_ret64(mut a: Asm) {
-  a.emit32le(0xD65F03C0);
+  a.emit32le(3596551104);
 }
 // ---- 9b's additions (the runtime lib's authoring set) --------
 // movabs r64, imm64 (REX.W B8+r iq — the address seat)
 pub fn mn_movabs(mut a: Asm, r: i32, imm: i64) {
-  let rex = 0x48 | (r >> 3);
+  let rex = 72 | r >> 3;
   a.emit8(rex as u8);
-  let op = 0xB8 + (r & 7);
+  let op = 184 + (r & 7);
   a.emit8(op as u8);
-  a.emit32le((imm & 0xFFFFFFFF) as u32);
-  a.emit32le(((imm >> 32) & 0xFFFFFFFF) as u32);
+  a.emit32le((imm & 4294967295) as u32);
+  a.emit32le((imm >> 32 & 4294967295) as u32);
 }
 // lea r64, [rsp+disp8] (the stack scratch — REX.W 8D /r with the
 // rsp SIB; disp8 is signed, the writable window below rsp)
@@ -5176,285 +5975,285 @@ pub fn mn_movabs(mut a: Asm, r: i32, imm: i64) {
 // at the first store; r<8 call sites were byte-identical by
 // luck and stay so)
 pub fn mn_lea_rsp_off(mut a: Asm, r: i32, disp: i32) {
-  let rex = 0x48 | ((r >> 3) << 2);
+  let rex = 72 | r >> 3 << 2;
   a.emit8(rex as u8);
-  a.emit8(0x8D);
-  let m = 0x40 | ((r & 7) << 3) | 0x04;
+  a.emit8(141);
+  let m = 64 | (r & 7) << 3 | 4;
   a.emit8(m as u8);
-  a.emit8(0x24);
+  a.emit8(36);
   a.emit8(disp as u8);
 }
 // mov r8, r8 (the byte lanes need REX for sil/dil — 88 /r)
 pub fn mn_mov_r8_r8(mut a: Asm, dst: i32, src: i32) {
-  a.emit8(0x40);
-  a.emit8(0x88);
-  let m = 0xC0 | ((src & 7) << 3) | (dst & 7);
+  a.emit8(64);
+  a.emit8(136);
+  let m = 192 | (src & 7) << 3 | dst & 7;
   a.emit8(m as u8);
 }
 pub fn mn_rep_movsb(mut a: Asm) {
-  a.emit8(0xF3);
-  a.emit8(0xA4);
+  a.emit8(243);
+  a.emit8(164);
 }
 pub fn mn_rep_stosb(mut a: Asm) {
-  a.emit8(0xF3);
-  a.emit8(0xAA);
+  a.emit8(243);
+  a.emit8(170);
 }
 // CMP Xn, Xm (SUBS XZR — sets the flags the b.cond reads)
 pub fn mn_cmp_reg(mut a: Asm, rn: i32, rm: i32) {
-  let w = (0xEB000000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | 31;
+  let w = 3942645760 as i64 | rm as i64 << 16 | rn as i64 << 5 | 31;
   a.emit32le(w as u32);
 }
 // B.cond label (cc in the low nibble; the imm19 rides the note)
 pub fn mn_bcond(mut a: Asm, label: string, cc: i32) {
-  let w = (0x54000000 as i64) | ((cc & 15) as i64);
+  let w = 1409286144 as i64 | (cc & 15) as i64;
   a.note_branch(label, w as u32, 19);
 }
 // B label (rel26)
 pub fn mn_b(mut a: Asm, label: string) {
-  a.note_branch(label, 0x14000000, 26);
+  a.note_branch(label, 335544320, 26);
 }
 // LDRB Wt, [Xn, Xm] (the indexed byte load)
 pub fn mn_ldrb_idx(mut a: Asm, rt: i32, rn: i32, rm: i32) {
-  let w = (0x38606800 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rt as i64);
+  let w = 945842176 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
   a.emit32le(w as u32);
 }
 // STRB Wt, [Xn, Xm] (the indexed byte store)
 pub fn mn_strb_idx(mut a: Asm, rt: i32, rn: i32, rm: i32) {
-  let w = (0x38206800 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rt as i64);
+  let w = 941647872 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
   a.emit32le(w as u32);
 }
 // ADD Xd, Xn, #imm12 (the loop counter's step)
 pub fn mn_add_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  let w = (0x91000000 as i64) | ((imm as i64) << 10) | ((rn as i64) << 5) | (rd as i64);
+  let w = 2432696320 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // SUB Xd, Xn, #imm12 (the stack scratch seat)
 pub fn mn_sub_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  let w = (0xD1000000 as i64) | ((imm as i64) << 10) | ((rn as i64) << 5) | (rd as i64);
+  let w = 3506438144 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // mov r64, [r64] (REX.W 8B /r, mod=00 — the indirect load)
 pub fn mn_mov_r_mr(mut a: Asm, dr: i32, br: i32) {
-  let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+  let rex = 72 | dr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x8B);
-  let m = ((dr & 7) << 3) | (br & 7);
+  a.emit8(139);
+  let m = (dr & 7) << 3 | br & 7;
   a.emit8(m as u8);
 }
 // mov [r64], r64 (REX.W 89 /r, mod=00 — the indirect store)
 pub fn mn_mov_mr_r(mut a: Asm, br: i32, sr: i32) {
-  let rex = 0x48 | ((sr >> 3) << 2) | (br >> 3);
+  let rex = 72 | sr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x89);
-  let m = ((sr & 7) << 3) | (br & 7);
+  a.emit8(137);
+  let m = (sr & 7) << 3 | br & 7;
   a.emit8(m as u8);
 }
 // test r64, r64 (85 /r — the zero check)
 pub fn mn_test_rr(mut a: Asm, r1: i32, r2: i32) {
-  let rex = 0x48 | ((r2 >> 3) << 2) | (r1 >> 3);
+  let rex = 72 | r2 >> 3 << 2 | r1 >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x85);
-  let m = 0xC0 | ((r2 & 7) << 3) | (r1 & 7);
+  a.emit8(133);
+  let m = 192 | (r2 & 7) << 3 | r1 & 7;
   a.emit8(m as u8);
 }
 // lea r64, [r64+r64] (48 8D /r with the SIB pair)
 pub fn mn_lea_rr(mut a: Asm, dr: i32, b1: i32, b2: i32) {
-  let rex = 0x48 | ((dr >> 3) << 2) | ((b1 >> 3) << 1) | (b2 >> 3);
+  let rex = 72 | dr >> 3 << 2 | b1 >> 3 << 1 | b2 >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x8D);
-  let m = 0x04 | ((dr & 7) << 3);
+  a.emit8(141);
+  let m = 4 | (dr & 7) << 3;
   a.emit8(m as u8);
-  let sib = ((b1 & 7) << 3) | (b2 & 7);
+  let sib = (b1 & 7) << 3 | b2 & 7;
   a.emit8(sib as u8);
 }
 // and r64, imm32 sign-extended (REX.W 81 /4 id — the 8-align mask)
 pub fn mn_and_r_imm(mut a: Asm, r: i32, imm: i32) {
-  let rex = 0x48 | (r >> 3);
+  let rex = 72 | r >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x81);
-  let m = 0xC0 | 4 << 3 | (r & 7);
+  a.emit8(129);
+  let m = 192 | 4 << 3 | r & 7;
   a.emit8(m as u8);
   a.emit32le(imm as u32);
 }
 // add r64, imm8 sign-extended (REX.W 83 /0 ib — the align-up epsilon)
 pub fn mn_add_r_imm8(mut a: Asm, r: i32, imm: i32) {
-  let rex = 0x48 | (r >> 3);
+  let rex = 72 | r >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x83);
-  let m = 0xC0 | (r & 7);
+  a.emit8(131);
+  let m = 192 | r & 7;
   a.emit8(m as u8);
   a.emit8(imm as u8);
 }
 // mov byte [r64+disp8], imm8 (C6 /0 — the planted newline; the
 // SIB law for the rsp/r12 bases, index-none SIB 0x24)
 pub fn mn_movb_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
-  let rex = 0x40 | (br >> 3);
+  let rex = 64 | br >> 3;
   a.emit8(rex as u8);
-  a.emit8(0xC6);
-  let mut m = 0x40 | (br & 7);
+  a.emit8(198);
+  let mut m = 64 | br & 7;
   if (br & 7) == 4 {
-    m = 0x44;
+    m = 68;
   }
   a.emit8(m as u8);
   if (br & 7) == 4 {
-    a.emit8(0x24);
+    a.emit8(36);
   }
   a.emit8(disp as u8);
   a.emit8(imm as u8);
 }
 // jne/je/jns rel32 (0F 85 / 84 / 89 — the label fixups)
 pub fn mn_jne(mut a: Asm, label: string) {
-  a.emit8(0x0F);
-  a.emit8(0x85);
+  a.emit8(15);
+  a.emit8(133);
   a.rel32(label, 0);
 }
 pub fn mn_je(mut a: Asm, label: string) {
-  a.emit8(0x0F);
-  a.emit8(0x84);
+  a.emit8(15);
+  a.emit8(132);
   a.rel32(label, 0);
 }
 pub fn mn_jns(mut a: Asm, label: string) {
-  a.emit8(0x0F);
-  a.emit8(0x89);
+  a.emit8(15);
+  a.emit8(137);
   a.rel32(label, 0);
 }
 // neg r64 (REX.W F7 /3 — the first-exec catch: /4 is MUL, the
 // draft squared the value: -12345 printed as 12345^2's digits)
 pub fn mn_neg(mut a: Asm, r: i32) {
-  let rex = 0x48 | (r >> 3);
+  let rex = 72 | r >> 3;
   a.emit8(rex as u8);
-  a.emit8(0xF7);
-  let m = 0xC0 | (3 << 3) | (r & 7);
+  a.emit8(247);
+  let m = 192 | 3 << 3 | r & 7;
   a.emit8(m as u8);
 }
 // div r64 (REX.W F7 /6 — unsigned; rax=q rdx=r, rdx must be 0)
 pub fn mn_div_r64(mut a: Asm, r: i32) {
-  let rex = 0x48 | (r >> 3);
+  let rex = 72 | r >> 3;
   a.emit8(rex as u8);
-  a.emit8(0xF7);
-  let m = 0xC0 | (6 << 3) | (r & 7);
+  a.emit8(247);
+  let m = 192 | 6 << 3 | r & 7;
   a.emit8(m as u8);
 }
 // add r8, imm8 (80 /0 ib — the byte lane; SPL/BPL/SIL/DIL need REX)
 pub fn mn_add_r8_imm8(mut a: Asm, r: i32, imm: i32) {
   if r >= 4 {
-    a.emit8(0x40);
+    a.emit8(64);
   }
-  a.emit8(0x80);
-  let m = 0xC0 | (r & 7);
+  a.emit8(128);
+  let m = 192 | r & 7;
   a.emit8(m as u8);
   a.emit8(imm as u8);
 }
 // mov byte [r64], r8 (88 /r mod=00 — the SIB law again)
 pub fn mn_movb_mr_r8(mut a: Asm, br: i32, sr: i32) {
-  let rex = 0x40 | ((sr >> 3) << 2) | (br >> 3);
-  if rex != 0x40 {
+  let rex = 64 | sr >> 3 << 2 | br >> 3;
+  if rex != 64 {
     a.emit8(rex as u8);
   }
-  a.emit8(0x88);
-  let mut m = ((sr & 7) << 3) | (br & 7);
+  a.emit8(136);
+  let mut m = (sr & 7) << 3 | br & 7;
   if (br & 7) == 4 {
-    m = ((sr & 7) << 3) | 4;
+    m = (sr & 7) << 3 | 4;
   }
   a.emit8(m as u8);
   if (br & 7) == 4 {
-    a.emit8(0x24);
+    a.emit8(36);
   }
 }
 // dec r64 (FF /1)
 pub fn mn_dec_r64(mut a: Asm, r: i32) {
-  let rex = 0x48 | (r >> 3);
+  let rex = 72 | r >> 3;
   a.emit8(rex as u8);
-  a.emit8(0xFF);
-  let m = 0xC8 | (r & 7);
+  a.emit8(255);
+  let m = 200 | r & 7;
   a.emit8(m as u8);
 }
 // lea r64, [r64+disp8] (48 8D /r mod=01 — the SIB law)
 pub fn mn_lea_r_disp8(mut a: Asm, dr: i32, b: i32, disp: i32) {
-  let rex = 0x48 | ((dr >> 3) << 2) | (b >> 3);
+  let rex = 72 | dr >> 3 << 2 | b >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x8D);
-  let mut m = 0x40 | ((dr & 7) << 3) | (b & 7);
+  a.emit8(141);
+  let mut m = 64 | (dr & 7) << 3 | b & 7;
   if (b & 7) == 4 {
-    m = 0x44 | ((dr & 7) << 3);
+    m = 68 | (dr & 7) << 3;
   }
   a.emit8(m as u8);
   if (b & 7) == 4 {
-    a.emit8(0x24);
+    a.emit8(36);
   }
   a.emit8(disp as u8);
 }
 // sub r64, r64 (29 /r — reg=src)
 pub fn mn_sub_r64_r64(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 0x48 | ((sr >> 3) << 2) | (dr >> 3);
+  let rex = 72 | sr >> 3 << 2 | dr >> 3;
   a.emit8(rex as u8);
-  a.emit8(0x29);
-  let m = 0xC0 | ((sr & 7) << 3) | (dr & 7);
+  a.emit8(41);
+  let m = 192 | (sr & 7) << 3 | dr & 7;
   a.emit8(m as u8);
 }
 // LDR Xt, [Xn] (imm12 scaled — the indirect load)
 pub fn mn_ldr_x(mut a: Asm, rt: i32, rn: i32) {
-  let w = (0xF9400000 as i64) | ((rn as i64) << 5) | (rt as i64);
+  let w = 4181721088 as i64 | rn as i64 << 5 | rt as i64;
   a.emit32le(w as u32);
 }
 // STR Xt, [Xn] (the indirect store)
 pub fn mn_str_x(mut a: Asm, rt: i32, rn: i32) {
-  let w = (0xF9000000 as i64) | ((rn as i64) << 5) | (rt as i64);
+  let w = 4177526784 as i64 | rn as i64 << 5 | rt as i64;
   a.emit32le(w as u32);
 }
 // CBNZ Xt, label (imm19 rides the note) — base 0xB5 (0xB4 is
 // CBZ, the INVERTED test), Rt raw at bits 4:0 (imm19 owns 23:5)
 pub fn mn_cbnz(mut a: Asm, rt: i32, label: string) {
-  a.note_branch(label, (0xB5000000 as u32) | ((rt as u32) & 31), 19);
+  a.note_branch(label, 3036676096 as u32 | rt as u32 & 31, 19);
 }
 // STRB Wt, [Xn, #imm12] (the byte-with-offset store)
 pub fn mn_strb_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = (0x39000000 as i64) | ((imm as i64) << 10) | ((rn as i64) << 5) | (rt as i64);
+  let w = 956301312 as i64 | imm as i64 << 10 | rn as i64 << 5 | rt as i64;
   a.emit32le(w as u32);
 }
 // BIC Xd, Xn, Xm (the clear-bits register form — the align mask)
 pub fn mn_bic(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = (0x8A200000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  let w = 2317352960 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // ADD Xd, Xn, Xm (the plain three-register add)
 pub fn mn_add_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = (0x8B000000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  let w = 2332033024 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // SUB Xd, Xn, Xm (rn=31 (xzr) is NEG)
 pub fn mn_sub_x(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = (0xCB000000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  let w = 3405774848 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // UDIV Xd, Xn, Xm (the isel 8e word, mnemonic-seated)
 pub fn mn_udiv(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = (0x9AC00800 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  let w = 2596276224 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // MSUB Xd, Xn, Xm, Xa (Xd = Xa - Xn*Xm — the remainder tail)
 pub fn mn_msub(mut a: Asm, rd: i32, rn: i32, rm: i32, ra: i32) {
-  let w = (0x9B008000 as i64) | ((rm as i64) << 16) | ((ra as i64) << 10) | ((rn as i64) << 5) | (rd as i64);
+  let w = 2600501248 as i64 | rm as i64 << 16 | ra as i64 << 10 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // CBZ Xt, label (the CBNZ twin — 0xB4, Rt raw at bits 4:0)
 pub fn mn_cbz(mut a: Asm, rt: i32, label: string) {
-  a.note_branch(label, (0xB4000000 as u32) | ((rt as u32) & 31), 19);
+  a.note_branch(label, 3019898880 as u32 | rt as u32 & 31, 19);
 }
 // MOVK Xd, #imm16, LSL #hw*16 (the wide-constant ladder rung;
 // hw = 0|1|2|3)
 pub fn mn_movk_hw(mut a: Asm, rd: i32, imm: i32, hw: i32) {
-  let w = (0xF2800000 as i64) | ((hw as i64) << 21) | ((imm as i64) << 5) | (rd as i64);
+  let w = 4068474880 as i64 | hw as i64 << 21 | imm as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // MOVK Xd, #imm16, LSL #16 (the address ladder's upper half)
 pub fn mn_movk16(mut a: Asm, rd: i32, imm: i32) {
-  let w = (0xF2A00000 as i64) | ((imm as i64) << 5) | (rd as i64);
+  let w = 4070572032 as i64 | imm as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // MOV Xd, Xm (ORR Xd, XZR, Xm — the plain gpr move)
 pub fn mn_mov_x(mut a: Asm, rd: i32, rm: i32) {
-  let w = (0xAA0003E0 as i64) | ((rm as i64) << 16) | (rd as i64);
+  let w = 2852127712 as i64 | rm as i64 << 16 | rd as i64;
   a.emit32le(w as u32);
 }
 // ---- slice 6b: the tiny native runtime -----------------------------------
@@ -5464,7 +6263,6 @@ pub fn mn_mov_x(mut a: Asm, rd: i32, rm: i32) {
 // (amd64 write=1/exit=60; arm64 x8=64/93). The runtime fns are
 // module fns authored as bytes: nwrite(fd, buf, len) returns the
 // byte count, nexit(code) never returns.
-
 // the ELF entry stubs (the docker-up defect's fix): isel output
 // is a CALLED fn (prologue/epilogue) — a bare ret at the entry
 // pops argc as its target. The stub CALLS the first fn, then
@@ -5680,7 +6478,7 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
     // 8-aligned block
     let mut a = Asm.new();
     mn_movz(mut a, 9, 0);
-    mn_movk16(mut a, 9, 0x60);
+    mn_movk16(mut a, 9, 96);
     mn_ldr_x(mut a, 10, 9);
     mn_cbnz(mut a, 10, "rt_alloc_have");
     mn_movz(mut a, 10, 8);
@@ -5769,7 +6567,9 @@ pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
     let f = funcs.get(fi).get();
     a.label("fn_" + f.name);
     match isel_one_amd64(mut a, f, names, "fn_" + f.name + "_") {
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
       Result.Ok(_) => {},
     }
     fi = fi + 1;
@@ -5778,7 +6578,9 @@ pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
   while ri < rt.len() {
     let nm = rt.get(ri).get();
     match rt_fn_bytes_amd64(nm) {
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
       Result.Ok(bs) => {
         a.label("fn_" + nm);
         let mut bi = 0;
@@ -5823,7 +6625,9 @@ pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
     let f = funcs.get(fi).get();
     a.label("fn_" + f.name);
     match isel_one_arm64(mut a, f, names, "fn_" + f.name + "_") {
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
       Result.Ok(_) => {},
     }
     fi = fi + 1;
@@ -5832,7 +6636,9 @@ pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
   while ri < rt.len() {
     let nm = rt.get(ri).get();
     match rt_fn_bytes_arm64(nm) {
-      Result.Err(e) => { return Result.Err(e); },
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
       Result.Ok(bs) => {
         a.label("fn_" + nm);
         let mut bi = 0;
@@ -5846,7 +6652,6 @@ pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
   }
   return a.finish_branches();
 }
-
 // ---- the ELF64 writer (slice 2) -------------------------------------------------
 pub use elf.elf_static;
 pub use elf.elf_static_rw;
@@ -5857,4 +6662,3 @@ pub use elf.ELF_BASE;
 pub use elf.CODE_OFF;
 pub use elf.demo_exit_amd64;
 pub use elf.demo_exit_arm64;
-
