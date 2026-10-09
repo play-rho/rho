@@ -2405,3 +2405,84 @@ test "isel_arm64: the unfused brif rides CBNZ (0xB5 base, Rt raw)" {
   }
 }
 
+test "native 9b cut 3: nprint_i64 (the decimal i64 formatter, both ISAs)" {
+  // amd64: the reverse-fill over [rsp-1] downward — lea r10,
+  // [rsp-1]; mov rax,rdi; the sign (test/jns, neg); the do-while
+  // digit loop (mov edx,0; div rcx; add dl,'0'; mov [r10],dl;
+  // dec r10; jne); the '-' plant; lea rsi,[r10+1]; len = rsp-rsi;
+  // write(1,..); ret. MIN64 rides the NEG-wrap magnitude law
+  match rt_fn_bytes_amd64("nprint_i64") {
+    Result.Err(e) => { panic("rt9d-print-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 109);
+      // lea r10,[rsp-1] (the SIB form; REX.R carries the r10 —
+      // REX.B would extend the BASE); mov rax,rdi; mov r11,0
+      assert(b[0] == 0x4C && b[1] == 0x8D && b[2] == 0x54 && b[3] == 0x24 && b[4] == 0xFF);
+      assert(b[5] == 0x48 && b[6] == 0x89 && b[7] == 0xF8);
+      assert(b[8] == 0x49 && b[9] == 0xC7 && b[10] == 0xC3 && b[11] == 0);
+      // test rax,rax; jns +10 (over the sign block to 0x22)
+      assert(b[15] == 0x48 && b[16] == 0x85 && b[17] == 0xC0);
+      assert(b[18] == 0x0F && b[19] == 0x89 && b[20] == 10);
+      // mov r11,1; neg rax (F7 /3 — /4 is MUL, the squaring
+      // defect the first exec caught); mov rcx,10 (the preheader)
+      assert(b[24] == 0x49 && b[25] == 0xC7 && b[26] == 0xC3 && b[27] == 1);
+      assert(b[31] == 0x48 && b[32] == 0xF7 && b[33] == 0xD8);
+      assert(b[34] == 0x48 && b[35] == 0xC7 && b[36] == 0xC1 && b[37] == 10);
+      // the digit loop head at 0x29: mov edx,0; div rcx
+      assert(b[41] == 0xBA && b[42] == 0 && b[43] == 0 && b[44] == 0 && b[45] == 0);
+      assert(b[46] == 0x48 && b[47] == 0xF7 && b[48] == 0xF1);
+      // add dl,'0'; mov [r10],dl; dec r10; test; jne -26 (the back edge)
+      assert(b[49] == 0x80 && b[50] == 0xC2 && b[51] == 48);
+      assert(b[52] == 0x41 && b[53] == 0x88 && b[54] == 0x12);
+      assert(b[55] == 0x49 && b[56] == 0xFF && b[57] == 0xCA);
+      assert(b[61] == 0x0F && b[62] == 0x85 && b[63] == 0xE6 && b[64] == 0xFF);
+      // test r11,r11; je +8 (skip the '-'); mov byte [r10],0x2D
+      assert(b[67] == 0x4D && b[68] == 0x85 && b[69] == 0xDB);
+      assert(b[70] == 0x0F && b[71] == 0x84 && b[72] == 8);
+      assert(b[76] == 0x41 && b[77] == 0xC6 && b[78] == 0x42 && b[79] == 0 && b[80] == 45);
+      // lea rsi,[r10+1] (rsi = reg 6 — the draft's reg-7 read as
+      // RDI and the fd load clobbered the buffer pointer); mov
+      // rdx,rsp; sub rdx,rsi; the write args
+      assert(b[84] == 0x49 && b[85] == 0x8D && b[86] == 0x72 && b[87] == 1);
+      assert(b[88] == 0x48 && b[89] == 0x89 && b[90] == 0xE2);
+      assert(b[91] == 0x48 && b[92] == 0x29 && b[93] == 0xF2);
+      assert(b[94] == 0x48 && b[95] == 0xC7 && b[96] == 0xC7 && b[97] == 1);
+      assert(b[101] == 0xB8 && b[102] == 1);
+      assert(b[106] == 0x0F && b[107] == 0x05);
+      assert(b[108] == 0xC3);
+    },
+  }
+  // arm64: the twin — ADD X9,SP,#0 / SUB #1 (the cursor), CMP
+  // X10,XZR + B.PL (the sign), SUB X10,XZR,X10 (NEG), UDIV/MSUB
+  // (the div/rem pair — the 8e words), the CBNZ back edge, CBZ
+  // over the '-' plant, len = SP-X9, write(64), ret
+  match rt_fn_bytes_arm64("nprint_i64") {
+    Result.Err(e) => { panic("rt9d-print-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 112);
+      assert(wd(b, 0) == 0x910003E9);  // add x9,sp,#0
+      assert(wd(b, 4) == 0xD1000529);  // sub x9,x9,#1
+      assert(wd(b, 8) == 0xAA0003EA);  // mov x10,x0
+      assert(wd(b, 16) == 0xEB1F015F); // cmp x10,xzr
+      assert(wd(b, 20) == 0x54000065); // b.pl +3
+      assert(wd(b, 24) == 0xD280002B); // movz x11,#1
+      assert(wd(b, 28) == 0xCB0A03EA); // sub x10,xzr,x10 (NEG)
+      assert(wd(b, 32) == 0xD280014D); // movz x13,#10
+      assert(wd(b, 36) == 0x9ACD094C); // udiv x12,x10,x13
+      assert(wd(b, 40) == 0x9B0DA98E); // msub x14,x12,x13,x10
+      assert(wd(b, 44) == 0x9100C1CE); // add x14,x14,#48
+      assert(wd(b, 48) == 0x3900012E); // strb w14,[x9]
+      assert(wd(b, 56) == 0xAA0C03EA); // mov x10,x12
+      assert(wd(b, 60) == 0xB5FFFF4A); // cbnz x10,-6 (the back edge to udiv)
+      assert(wd(b, 64) == 0xB400008B); // cbz x11,+4 (skip the '-')
+      assert(wd(b, 68) == 0xD28005AF); // movz x15,#45
+      assert(wd(b, 80) == 0x91000529); // add x9,x9,#1 (the MSB)
+      assert(wd(b, 84) == 0x910003E2); // add x2,sp,#0
+      assert(wd(b, 88) == 0xCB090042); // sub x2,x2,x9 (len)
+      assert(wd(b, 100) == 0xD2800808); // movz x8,#64 (write)
+      assert(wd(b, 104) == 0xD4000001); // svc #0
+      assert(wd(b, 108) == 0xD65F03C0); // ret
+    },
+  }
+}
+

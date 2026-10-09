@@ -4841,8 +4841,13 @@ pub fn mn_movabs(mut a: Asm, r: i32, imm: i64) {
 }
 // lea r64, [rsp+disp8] (the stack scratch — REX.W 8D /r with the
 // rsp SIB; disp8 is signed, the writable window below rsp)
+// lea r64, [rsp+disp8] — the destination rides REX.R (bit 2);
+// REX.B would extend the SIB BASE instead (the cut-3 catch:
+// r=10 emitted lea rdx,[r12-1] — a garbage cursor that trapped
+// at the first store; r<8 call sites were byte-identical by
+// luck and stay so)
 pub fn mn_lea_rsp_off(mut a: Asm, r: i32, disp: i32) {
-  let rex = 0x48 | (r >> 3);
+  let rex = 0x48 | ((r >> 3) << 2);
   a.emit8(rex as u8);
   a.emit8(0x8D);
   let m = 0x40 | ((r & 7) << 3) | 0x04;
@@ -4923,12 +4928,6 @@ pub fn mn_test_rr(mut a: Asm, r1: i32, r2: i32) {
   let m = 0xC0 | ((r2 & 7) << 3) | (r1 & 7);
   a.emit8(m as u8);
 }
-// jne rel32 (0F 85 — the label fixup)
-pub fn mn_jne(mut a: Asm, label: string) {
-  a.emit8(0x0F);
-  a.emit8(0x85);
-  a.rel32(label, 0);
-}
 // lea r64, [r64+r64] (48 8D /r with the SIB pair)
 pub fn mn_lea_rr(mut a: Asm, dr: i32, b1: i32, b2: i32) {
   let rex = 0x48 | ((dr >> 3) << 2) | ((b1 >> 3) << 1) | (b2 >> 3);
@@ -4974,6 +4973,96 @@ pub fn mn_movb_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
   a.emit8(disp as u8);
   a.emit8(imm as u8);
 }
+// jne/je/jns rel32 (0F 85 / 84 / 89 — the label fixups)
+pub fn mn_jne(mut a: Asm, label: string) {
+  a.emit8(0x0F);
+  a.emit8(0x85);
+  a.rel32(label, 0);
+}
+pub fn mn_je(mut a: Asm, label: string) {
+  a.emit8(0x0F);
+  a.emit8(0x84);
+  a.rel32(label, 0);
+}
+pub fn mn_jns(mut a: Asm, label: string) {
+  a.emit8(0x0F);
+  a.emit8(0x89);
+  a.rel32(label, 0);
+}
+// neg r64 (REX.W F7 /3 — the first-exec catch: /4 is MUL, the
+// draft squared the value: -12345 printed as 12345^2's digits)
+pub fn mn_neg(mut a: Asm, r: i32) {
+  let rex = 0x48 | (r >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0xF7);
+  let m = 0xC0 | (3 << 3) | (r & 7);
+  a.emit8(m as u8);
+}
+// div r64 (REX.W F7 /6 — unsigned; rax=q rdx=r, rdx must be 0)
+pub fn mn_div_r64(mut a: Asm, r: i32) {
+  let rex = 0x48 | (r >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0xF7);
+  let m = 0xC0 | (6 << 3) | (r & 7);
+  a.emit8(m as u8);
+}
+// add r8, imm8 (80 /0 ib — the byte lane; SPL/BPL/SIL/DIL need REX)
+pub fn mn_add_r8_imm8(mut a: Asm, r: i32, imm: i32) {
+  if r >= 4 {
+    a.emit8(0x40);
+  }
+  a.emit8(0x80);
+  let m = 0xC0 | (r & 7);
+  a.emit8(m as u8);
+  a.emit8(imm as u8);
+}
+// mov byte [r64], r8 (88 /r mod=00 — the SIB law again)
+pub fn mn_movb_mr_r8(mut a: Asm, br: i32, sr: i32) {
+  let rex = 0x40 | ((sr >> 3) << 2) | (br >> 3);
+  if rex != 0x40 {
+    a.emit8(rex as u8);
+  }
+  a.emit8(0x88);
+  let mut m = ((sr & 7) << 3) | (br & 7);
+  if (br & 7) == 4 {
+    m = ((sr & 7) << 3) | 4;
+  }
+  a.emit8(m as u8);
+  if (br & 7) == 4 {
+    a.emit8(0x24);
+  }
+}
+// dec r64 (FF /1)
+pub fn mn_dec_r64(mut a: Asm, r: i32) {
+  let rex = 0x48 | (r >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0xFF);
+  let m = 0xC8 | (r & 7);
+  a.emit8(m as u8);
+}
+// lea r64, [r64+disp8] (48 8D /r mod=01 — the SIB law)
+pub fn mn_lea_r_disp8(mut a: Asm, dr: i32, b: i32, disp: i32) {
+  let rex = 0x48 | ((dr >> 3) << 2) | (b >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x8D);
+  let mut m = 0x40 | ((dr & 7) << 3) | (b & 7);
+  if (b & 7) == 4 {
+    m = 0x44 | ((dr & 7) << 3);
+  }
+  a.emit8(m as u8);
+  if (b & 7) == 4 {
+    a.emit8(0x24);
+  }
+  a.emit8(disp as u8);
+}
+// sub r64, r64 (29 /r — reg=src)
+pub fn mn_sub_r64_r64(mut a: Asm, dr: i32, sr: i32) {
+  let rex = 0x48 | ((sr >> 3) << 2) | (dr >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x29);
+  let m = 0xC0 | ((sr & 7) << 3) | (dr & 7);
+  a.emit8(m as u8);
+}
 // LDR Xt, [Xn] (imm12 scaled — the indirect load)
 pub fn mn_ldr_x(mut a: Asm, rt: i32, rn: i32) {
   let w = (0xF9400000 as i64) | ((rn as i64) << 5) | (rt as i64);
@@ -5002,6 +5091,31 @@ pub fn mn_bic(mut a: Asm, rd: i32, rn: i32, rm: i32) {
 // ADD Xd, Xn, Xm (the plain three-register add)
 pub fn mn_add_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
   let w = (0x8B000000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// SUB Xd, Xn, Xm (rn=31 (xzr) is NEG)
+pub fn mn_sub_x(mut a: Asm, rd: i32, rn: i32, rm: i32) {
+  let w = (0xCB000000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// UDIV Xd, Xn, Xm (the isel 8e word, mnemonic-seated)
+pub fn mn_udiv(mut a: Asm, rd: i32, rn: i32, rm: i32) {
+  let w = (0x9AC00800 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// MSUB Xd, Xn, Xm, Xa (Xd = Xa - Xn*Xm — the remainder tail)
+pub fn mn_msub(mut a: Asm, rd: i32, rn: i32, rm: i32, ra: i32) {
+  let w = (0x9B008000 as i64) | ((rm as i64) << 16) | ((ra as i64) << 10) | ((rn as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// CBZ Xt, label (the CBNZ twin — 0xB4, Rt raw at bits 4:0)
+pub fn mn_cbz(mut a: Asm, rt: i32, label: string) {
+  a.note_branch(label, (0xB4000000 as u32) | ((rt as u32) & 31), 19);
+}
+// MOVK Xd, #imm16, LSL #hw*16 (the wide-constant ladder rung;
+// hw = 0|1|2|3)
+pub fn mn_movk_hw(mut a: Asm, rd: i32, imm: i32, hw: i32) {
+  let w = (0xF2800000 as i64) | ((hw as i64) << 21) | ((imm as i64) << 5) | (rd as i64);
   a.emit32le(w as u32);
 }
 // MOVK Xd, #imm16, LSL #16 (the address ladder's upper half)
@@ -5133,6 +5247,49 @@ pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
     mn_ret(mut a);
     return a.finish();
   }
+  if name == "nprint_i64" {
+    // decimal i64 -> write(1, buf, len). The buffer is the
+    // caller's [rsp-1] DOWNWARD (leaf, no calls; the 21-byte
+    // worst case sits far inside the red zone). rdi = the value,
+    // r10 the cursor, r11 the sign, rax/rcx/rdx the div triple.
+    // MIN64 prints right: NEG wraps it back to 2^63 and the
+    // UNSIGNED div loop prints the true magnitude. x = 0 rides
+    // the do-while shape (one digit, then the zero test).
+    let mut a = Asm.new();
+    mn_lea_rsp_off(mut a, 10, -1);
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_mov_r64_imm32(mut a, 11, 0);
+    mn_test_rr(mut a, 0, 0);
+    mn_jns(mut a, "rt_pi_pos");
+    mn_mov_r64_imm32(mut a, 11, 1);
+    mn_neg(mut a, 0);
+    a.label("rt_pi_pos");
+    mn_mov_r64_imm32(mut a, 1, 10);
+    a.label("rt_pi_digit");
+    mn_mov_r32_imm(mut a, 2, 0);
+    mn_div_r64(mut a, 1);
+    mn_add_r8_imm8(mut a, 2, 48);
+    mn_movb_mr_r8(mut a, 10, 2);
+    mn_dec_r64(mut a, 10);
+    mn_test_rr(mut a, 0, 0);
+    mn_jne(mut a, "rt_pi_digit");
+    mn_test_rr(mut a, 11, 11);
+    mn_je(mut a, "rt_pi_nosign");
+    mn_movb_mr_imm8(mut a, 10, 0, 45);
+    mn_dec_r64(mut a, 10);
+    a.label("rt_pi_nosign");
+    // NOTE the ABI numbering: rsi = 6, rdi = 7 (the first-exec
+    // catch — the draft seated the buffer in rdi, which the fd
+    // load clobbered one instruction later)
+    mn_lea_r_disp8(mut a, 6, 10, 1);
+    mn_mov_r64_r64(mut a, 2, 4);
+    mn_sub_r64_r64(mut a, 2, 6);
+    mn_mov_r64_imm32(mut a, 7, 1);
+    mn_mov_r32_imm(mut a, 0, 1);
+    mn_syscall(mut a);
+    mn_ret(mut a);
+    return a.finish();
+  }
   return Result.Err("rt_amd64: unknown runtime fn '" + name + "'");
 }
 pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
@@ -5206,6 +5363,45 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
     mn_bic(mut a, 11, 11, 12);
     mn_str_x(mut a, 11, 9);
     mn_add_rr(mut a, 0, 9, 10);
+    mn_ret64(mut a);
+    return a.finish_branches();
+  }
+  if name == "nprint_i64" {
+    // the arm64 twin: x0 the value, x9 the cursor ([sp-1]
+    // downward), x10 the running value, x11 the sign, x12/x13/
+    // x14 the udiv/msub triple. NEG via SUB Xn,XZR; MIN64
+    // wraps to 2^63 and the UDIV loop prints the magnitude
+    let mut a = Asm.new();
+    mn_add_imm(mut a, 9, 31, 0);
+    mn_sub_imm(mut a, 9, 9, 1);
+    mn_mov_x(mut a, 10, 0);
+    mn_movz(mut a, 11, 0);
+    mn_cmp_reg(mut a, 10, 31);
+    mn_bcond(mut a, "rt_pi_pos", 5);
+    mn_movz(mut a, 11, 1);
+    mn_sub_x(mut a, 10, 31, 10);
+    a.label("rt_pi_pos");
+    mn_movz(mut a, 13, 10);
+    a.label("rt_pi_digit");
+    mn_udiv(mut a, 12, 10, 13);
+    mn_msub(mut a, 14, 12, 13, 10);
+    mn_add_imm(mut a, 14, 14, 48);
+    mn_strb_imm(mut a, 14, 9, 0);
+    mn_sub_imm(mut a, 9, 9, 1);
+    mn_mov_x(mut a, 10, 12);
+    mn_cbnz(mut a, 10, "rt_pi_digit");
+    mn_cbz(mut a, 11, "rt_pi_nosign");
+    mn_movz(mut a, 15, 45);
+    mn_strb_imm(mut a, 15, 9, 0);
+    mn_sub_imm(mut a, 9, 9, 1);
+    a.label("rt_pi_nosign");
+    mn_add_imm(mut a, 9, 9, 1);
+    mn_add_imm(mut a, 2, 31, 0);
+    mn_sub_x(mut a, 2, 2, 9);
+    mn_movz(mut a, 0, 1);
+    mn_mov_x(mut a, 1, 9);
+    mn_movz(mut a, 8, 64);
+    mn_svc(mut a, 0);
     mn_ret64(mut a);
     return a.finish_branches();
   }

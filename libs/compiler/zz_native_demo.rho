@@ -32,6 +32,8 @@ use backends.native.mn_mov_r64_r64;
 use backends.native.mn_mov_x;
 use backends.native.mn_strb_imm;
 use backends.native.mn_movb_mr_imm8;
+use backends.native.mn_movk_hw;
+use backends.native.mn_add_imm;
 use backends.native.elf_static_rw;
 use driver.build_native;
 use std.collections.Vec;
@@ -377,6 +379,160 @@ fn rt9c_body_arm64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, strin
     }
   };
   a.label("rt9c_exit");
+  {
+    let mut z = 0;
+    while z < len(ex) as i32 {
+      a.emit8(ex[z]);
+      z = z + 1;
+    }
+  };
+  return a.finish_branches();
+}
+// the 9b-cut-3 caller bodies: nprint_i64 over the five shapes —
+// 0 (the single-digit do-while), 42, -12345 (the sign), MAX64,
+// MIN64 (the NEG-wrap magnitude law) — each followed by a
+// newline write; expected stdout "0 42 -12345
+// 9223372036854775807 -9223372036854775808", one per line, rc 42
+fn rt9d_body_amd64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
+  let minv: i64 = -9223372036854775807 - 1;
+  let mut a = Asm.new();
+  // r12 = sp-48, the newline cell — BELOW every callee's
+  // footprint: a call from here pushes its return address at
+  // [sp-16..sp-9] (the draft's [sp-1] cell WAS that push's high
+  // zero byte — every newline printed 0x00), and print's digits
+  // reach [sp-37]; sp-48 clears both
+  mn_lea_rsp_off(mut a, 12, -48);
+  mn_movb_mr_imm8(mut a, 4, -48, 10);
+  mn_mov_r64_imm32(mut a, 7, 0);
+  mn_call(mut a, "rt9d_print");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_mov_r64_r64(mut a, 6, 12);
+  mn_mov_r64_imm32(mut a, 2, 1);
+  mn_call(mut a, "rt9d_write");
+  mn_mov_r64_imm32(mut a, 7, 42);
+  mn_call(mut a, "rt9d_print");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_mov_r64_r64(mut a, 6, 12);
+  mn_mov_r64_imm32(mut a, 2, 1);
+  mn_call(mut a, "rt9d_write");
+  mn_mov_r64_imm32(mut a, 7, -12345);
+  mn_call(mut a, "rt9d_print");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_mov_r64_r64(mut a, 6, 12);
+  mn_mov_r64_imm32(mut a, 2, 1);
+  mn_call(mut a, "rt9d_write");
+  mn_movabs(mut a, 7, 9223372036854775807);
+  mn_call(mut a, "rt9d_print");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_mov_r64_r64(mut a, 6, 12);
+  mn_mov_r64_imm32(mut a, 2, 1);
+  mn_call(mut a, "rt9d_write");
+  mn_movabs(mut a, 7, minv);
+  mn_call(mut a, "rt9d_print");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_mov_r64_r64(mut a, 6, 12);
+  mn_mov_r64_imm32(mut a, 2, 1);
+  mn_call(mut a, "rt9d_write");
+  mn_mov_r64_imm32(mut a, 7, 42);
+  mn_call(mut a, "rt9d_exit");
+  a.label("rt9d_print");
+  {
+    let mut z = 0;
+    while z < len(pd) as i32 {
+      a.emit8(pd[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9d_write");
+  {
+    let mut z = 0;
+    while z < len(wr) as i32 {
+      a.emit8(wr[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9d_exit");
+  {
+    let mut z = 0;
+    while z < len(ex) as i32 {
+      a.emit8(ex[z]);
+      z = z + 1;
+    }
+  };
+  return a.finish();
+}
+fn rt9d_body_arm64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  // x19 = sp-32, the newline cell — BELOW print's [sp-1..sp-21]
+  // digit window (arm64's bl does NOT push a return address, so
+  // print's sp IS the caller's sp; amd64's call shifts its
+  // window down past the pushed return address — the ISA law
+  // this demo's first exec taught)
+  mn_add_imm(mut a, 19, 31, 0);
+  mn_sub_imm(mut a, 19, 19, 32);
+  mn_movz(mut a, 9, 10);
+  mn_strb_imm(mut a, 9, 19, 0);
+  mn_movz(mut a, 0, 0);
+  mn_bl(mut a, "rt9d_print");
+  mn_movz(mut a, 0, 1);
+  mn_mov_x(mut a, 1, 19);
+  mn_movz(mut a, 2, 1);
+  mn_bl(mut a, "rt9d_write");
+  mn_movz(mut a, 0, 42);
+  mn_bl(mut a, "rt9d_print");
+  mn_movz(mut a, 0, 1);
+  mn_mov_x(mut a, 1, 19);
+  mn_movz(mut a, 2, 1);
+  mn_bl(mut a, "rt9d_write");
+  // -12345 via the wide ladder (0xFFFF'FFFF'FFFF'CFC7)
+  mn_movz(mut a, 0, 0xCFC7);
+  mn_movk_hw(mut a, 0, 0xFFFF, 1);
+  mn_movk_hw(mut a, 0, 0xFFFF, 2);
+  mn_movk_hw(mut a, 0, 0xFFFF, 3);
+  mn_bl(mut a, "rt9d_print");
+  mn_movz(mut a, 0, 1);
+  mn_mov_x(mut a, 1, 19);
+  mn_movz(mut a, 2, 1);
+  mn_bl(mut a, "rt9d_write");
+  // MAX64 = 0x7FFF'FFFF'FFFF'FFFF
+  mn_movz(mut a, 0, 0xFFFF);
+  mn_movk_hw(mut a, 0, 0xFFFF, 1);
+  mn_movk_hw(mut a, 0, 0xFFFF, 2);
+  mn_movk_hw(mut a, 0, 0x7FFF, 3);
+  mn_bl(mut a, "rt9d_print");
+  mn_movz(mut a, 0, 1);
+  mn_mov_x(mut a, 1, 19);
+  mn_movz(mut a, 2, 1);
+  mn_bl(mut a, "rt9d_write");
+  // MIN64 = 0x8000'0000'0000'0000
+  mn_movz(mut a, 0, 0);
+  mn_movk_hw(mut a, 0, 0x0000, 1);
+  mn_movk_hw(mut a, 0, 0x0000, 2);
+  mn_movk_hw(mut a, 0, 0x8000, 3);
+  mn_bl(mut a, "rt9d_print");
+  mn_movz(mut a, 0, 1);
+  mn_mov_x(mut a, 1, 19);
+  mn_movz(mut a, 2, 1);
+  mn_bl(mut a, "rt9d_write");
+  mn_movz(mut a, 0, 42);
+  mn_bl(mut a, "rt9d_exit");
+  a.label("rt9d_print");
+  {
+    let mut z = 0;
+    while z < len(pd) as i32 {
+      a.emit8(pd[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9d_write");
+  {
+    let mut z = 0;
+    while z < len(wr) as i32 {
+      a.emit8(wr[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9d_exit");
   {
     let mut z = 0;
     while z < len(ex) as i32 {
@@ -1130,6 +1286,86 @@ fn main() {
                                   i = i + 1;
                                 }
                               },
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+      },
+    }
+  };
+  // 9b cut 3: nprint_i64 — the five shapes (0/42/-12345/MAX64/
+  // MIN64), newline writes between, exit 42; one segment R+X
+  // (the digits ride the stack — no bss needed)
+  {
+    match rt_fn_bytes_amd64("nprint_i64") {
+      Result.Err(e) => { printf("ERR rt-print {}\n", e); },
+      Result.Ok(pd) => {
+        match rt_fn_bytes_amd64("nwrite") {
+          Result.Err(e2) => { printf("ERR rt-write3 {}\n", e2); },
+          Result.Ok(wr) => {
+            match rt_fn_bytes_amd64("nexit") {
+              Result.Err(e3) => { printf("ERR rt-exit3 {}\n", e3); },
+              Result.Ok(ex) => {
+                match rt9d_body_amd64(pd, wr, ex) {
+                  Result.Err(e4) => { printf("ERR rt9d-asm {}\n", e4); },
+                  Result.Ok(body) => {
+                    match entry_stub_amd64(body) {
+                      Result.Err(e5) => { printf("ERR rt9d-stub {}\n", e5); },
+                      Result.Ok(full) => {
+                        printf("=amd64print\n");
+                        match elf_static(EM_X86_64, full) {
+                          Result.Err(e6) => { printf("ERR rt9d-elf {}\n", e6); },
+                          Result.Ok(img) => {
+                            let mut i = 0;
+                            while i < len(img) as i32 {
+                              printf("{}\n", img[i] as i64);
+                              i = i + 1;
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+      },
+    }
+  };
+  // the arm64 twin
+  {
+    match rt_fn_bytes_arm64("nprint_i64") {
+      Result.Err(e) => { printf("ERR rt-print-arm {}\n", e); },
+      Result.Ok(pd) => {
+        match rt_fn_bytes_arm64("nwrite") {
+          Result.Err(e2) => { printf("ERR rt-write3-arm {}\n", e2); },
+          Result.Ok(wr) => {
+            match rt_fn_bytes_arm64("nexit") {
+              Result.Err(e3) => { printf("ERR rt-exit3-arm {}\n", e3); },
+              Result.Ok(ex) => {
+                match rt9d_body_arm64(pd, wr, ex) {
+                  Result.Err(e4) => { printf("ERR rt9d-asm-arm {}\n", e4); },
+                  Result.Ok(body) => {
+                    match entry_stub_arm64(body) {
+                      Result.Err(e5) => { printf("ERR rt9d-stub-arm {}\n", e5); },
+                      Result.Ok(full) => {
+                        printf("=arm64print\n");
+                        match elf_static(EM_AARCH64, full) {
+                          Result.Err(e6) => { printf("ERR rt9d-elf-arm {}\n", e6); },
+                          Result.Ok(img) => {
+                            let mut i = 0;
+                            while i < len(img) as i32 {
+                              printf("{}\n", img[i] as i64);
+                              i = i + 1;
                             }
                           },
                         }

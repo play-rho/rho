@@ -32,26 +32,28 @@ for isa in amd64 arm64; do
   size=$(wc -c < "$TMP/demo_$isa" | tr -d ' ')
   [ "$size" = 132 ] || fail "$isa image is $size bytes, not 132"
 done
-# the ISel images (slice 3): real IR through isel_amd64 + the
-# ELF writer — a straight-line 2*3+2+35 (exit 43) and the fused
-# branch 7>9?9:7 (exit 7); slice 5c adds the two swap images
-# (Br block args through the parallel-move cycle breakers, exit
-# 255 = (1-2) truncated)
-for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
-           amd64iselswap arm64iselswap \
-           amd64call amd64call2 arm64call arm64call2 \
-           amd64write arm64write \
-           amd64cswap arm64cswap \
-           amd64fadd amd64flt amd64fnan \
-           arm64fadd arm64flt arm64fnan \
-           rhosrc-amd64 rhosrc-arm64 \
-           rhoflt-amd64 rhoflt-arm64 \
-           rholoop-amd64 rholoop-arm64 \
-           rhodiv-amd64 rhodiv-arm64 \
-           rhospill-amd64 rhospill-arm64 \
-           rhospillw-amd64 \
-           amd64rt arm64rt \
-           amd64alloc arm64alloc; do
+# the ISel/rt image list — ONE list, shared by the extraction
+# and the exec legs (the 9b-cut-1 defect class: the two lists
+# drifted, extracted images nobody exec'd; cut 3 caught it AGAIN
+# before landing — the exec list had not grown the print legs)
+SECS="amd64isel amd64iselbr arm64isel arm64iselbr \
+amd64iselswap arm64iselswap \
+amd64call amd64call2 arm64call arm64call2 \
+amd64write arm64write \
+amd64cswap arm64cswap \
+amd64fadd amd64flt amd64fnan \
+arm64fadd arm64flt arm64fnan \
+rhosrc-amd64 rhosrc-arm64 \
+rhoflt-amd64 rhoflt-arm64 \
+rholoop-amd64 rholoop-arm64 \
+rhodiv-amd64 rhodiv-arm64 \
+rhospill-amd64 rhospill-arm64 \
+rhospillw-amd64 \
+amd64rt arm64rt \
+amd64alloc arm64alloc \
+amd64print arm64print"
+
+for sec in $SECS; do
   awk -v sec="=$sec" '
     $0 == sec { in_sec = 1; next }
     /^=/ { in_sec = 0; next }
@@ -86,22 +88,8 @@ for isa in amd64 arm64; do
   [ "$rc" = "42" ] || fail "$isa exec: expected rc=42, got '${rc:-none}' ($out)"
   say "leg 2 ok: $isa exit(42) under $platform"
 done
-# the ISel demos
-for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
-           amd64iselswap arm64iselswap \
-           amd64call amd64call2 arm64call arm64call2 \
-           amd64write arm64write \
-           amd64cswap arm64cswap \
-           amd64fadd amd64flt amd64fnan \
-           arm64fadd arm64flt arm64fnan \
-           rhosrc-amd64 rhosrc-arm64 \
-           rhoflt-amd64 rhoflt-arm64 \
-           rholoop-amd64 rholoop-arm64 \
-           rhodiv-amd64 rhodiv-arm64 \
-           rhospill-amd64 rhospill-arm64 \
-           rhospillw-amd64 \
-           amd64rt arm64rt \
-           amd64alloc arm64alloc; do
+# the ISel demos — the SAME $SECS list (one law, no drift)
+for sec in $SECS; do
   want=43
   [ "$sec" = "amd64iselbr" ] && want=7
   [ "$sec" = "arm64iselbr" ] && want=7
@@ -136,6 +124,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "arm64rt" ] && want=42
   [ "$sec" = "amd64alloc" ] && want=42
   [ "$sec" = "arm64alloc" ] && want=42
+  [ "$sec" = "amd64print" ] && want=42
+  [ "$sec" = "arm64print" ] && want=42
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
@@ -154,6 +144,7 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "rhospill-arm64" ] && plat=linux/arm64
   [ "$sec" = "arm64rt" ] && plat=linux/arm64
   [ "$sec" = "arm64alloc" ] && plat=linux/arm64
+  [ "$sec" = "arm64print" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
@@ -189,6 +180,21 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
         || fail "$sec stdout: expected line2 ZZZZZZZZZZZZ, got ($out)"
       printf '%s\n' "$out" | sed -n '3p' | grep -q '^WWWWWWWW$' \
         || fail "$sec stdout: expected line3 WWWWWWWW, got ($out)"
+      ;;
+    # 9b cut 3: nprint_i64's five shapes — 0 (the single-digit
+    # do-while), 42, -12345 (the sign), MAX64, MIN64 (the
+    # NEG-wrap magnitude law) — one line each
+    amd64print|arm64print)
+      printf '%s\n' "$out" | sed -n '1p' | grep -q '^0$' \
+        || fail "$sec stdout: expected line1 0, got ($out)"
+      printf '%s\n' "$out" | sed -n '2p' | grep -q '^42$' \
+        || fail "$sec stdout: expected line2 42, got ($out)"
+      printf '%s\n' "$out" | sed -n '3p' | grep -q '^-12345$' \
+        || fail "$sec stdout: expected line3 -12345, got ($out)"
+      printf '%s\n' "$out" | sed -n '4p' | grep -q '^9223372036854775807$' \
+        || fail "$sec stdout: expected line4 9223372036854775807, got ($out)"
+      printf '%s\n' "$out" | sed -n '5p' | grep -q '^-9223372036854775808$' \
+        || fail "$sec stdout: expected line5 -9223372036854775808, got ($out)"
       ;;
   esac
   say "leg 2 ok: $sec exit($want) under $plat"

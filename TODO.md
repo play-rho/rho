@@ -2168,7 +2168,65 @@ and `intrinsics.native` (D6).
       the bsssz-0 byte-identity, the cap refusal); native_smoke
       THIRTY-SIX images EXEC, PASS. The allocator awaits its
       compiler consumer (the seam's rt list still nwrite/nexit;
-      the rho heap over the bss window rides a later cut).]
+      the rho heap over the bss window rides a later cut). + the
+      native8 TAIL: the unfused-brif fixture (a bool-local while
+      condition — the CBNZ path through REAL source; wasm=5
+      native=5 both arches, native_diff 18 rows).]
+      [slice 9b cut 3 landed 2026-10-09 session 27: nprint_i64 —
+      the decimal i64 formatter on BOTH ISAs, authored through
+      the mnemonic layer. THE ALGORITHM: reverse-fill over the
+      caller's [rsp-1]/[sp-1] DOWNWARD (leaf fns, no calls; the
+      21-byte worst case sits inside the red zone), do-while
+      digit loop (amd64 mov edx,0/div rcx — the 32-bit mov
+      zero-extends, perfect for div's rdx=0 law; arm64 UDIV +
+      MSUB, the 8e words), '-' plant when the sign flag set,
+      MSB = cursor+1, len = sp-cursor, one write(1,..). MIN64
+      PRINTS RIGHT BY THE NEG-WRAP LAW: 0-MIN64 wraps back to
+      2^63 and the UNSIGNED div loop prints the true magnitude
+      with the '-' (the demo pins -9223372036854775808). The
+      mnemonic layer grew again: amd64 je/jns/neg/div_r64/
+      add_r8_imm8/movb_mr_r8/dec_r64/lea_r_disp8/sub_r64_r64,
+      arm64 sub_x (rn=31 is NEG in the shifted-register form —
+      the SP/ZR split: SP only in immediate+extended forms and
+      load/store bases)/udiv/msub/cbz (the CBNZ twin)/movk_hw
+      (the ladder rung at any of the four halfwords).
+      THE DEFECT HARVEST — six, all caught before landing by
+      the review + first exec + a qemu -strace bisect (the
+      byte pins alone blessed three of them; the lesson re-
+      learned: DECODE THE PINS AGAINST THE ISA TABLE, and an
+      exec proof is the only proof): (1) mn_lea_rsp_off's REX
+      law — the destination rode REX.B, which extends the SIB
+      BASE: lea r10,[rsp-1] emitted lea rdx,[r12-1], a garbage
+      cursor that trapped at the first store (latent since 9b
+      cut 1 — every prior call site used r<8, byte-identical
+      before and after the fix); the destination rides REX.R.
+      (2) rsi is register 6 — the draft seated the buffer
+      pointer in rdi (7), which the fd load clobbered one
+      instruction later; the first write went out with rsi=0
+      (EFAULT). (3) mn_neg emitted F7 /4 — that is MUL; NEG is
+      /3: -12345 printed its own SQUARE (152399025 = 12345²,
+      the qemu trace's smoking gun), MIN64 printed "-0" (MUL's
+      low word = 0); positive values survived — the jns skips
+      the sign block. (4) arm64's newline cell sat at [sp-1]
+      INSIDE print's digit window — arm64's bl pushes NOTHING
+      (x30), so print's sp IS the caller's sp; the newlines
+      printed the LAST DIGIT of each number. (5) amd64's twin:
+      the cell at [rsp-1] is the HIGH ZERO BYTE of every call's
+      pushed return address — each newline printed 0x00. Both
+      demo cells moved BELOW every callee footprint (arm64
+      sp-32, amd64 sp-48 — print's digits reach sp-37).
+      (6) native_smoke's TWO-LIST defect AGAIN (the extraction
+      list grew the print legs, the exec list did not — the
+      9b-cut-1 class repeating; the lists must become one).
+      EXEC PROOF: =amd64print/=arm64print — the five shapes 0
+      (single-digit do-while), 42, -12345 (the sign), MAX64,
+      MIN64, newline writes between, exit 42 — under Rosetta
+      AND qemu AND real arm64 hardware. battery_native 64/64
+      (both fns' exact bytes, the loop back edges' patched
+      displacements — jne -26 / CBNZ -6 — and the /3 NEG byte).
+      native_diff's stdout column still waits for the string/
+      data surface (real-source print); the panic-message
+      nabort consumer rides the next cut.]
       [slice 8j landed 2026-10-09 session 26: the disp32 frame
       — amd64's 15-slot disp8 ceiling LIFTED. Every slot-addressing
       helper (spill load/store, f64 load/store, ucomisd/subsd
