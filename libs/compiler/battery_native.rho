@@ -2223,7 +2223,7 @@ test "isel_arm64 8e: the reload/def parks (x10/x11) never seat homes" {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iv, term: Term.Ret(Val.Reg(20)) });
   let mut lv = Vec[u32] { buf: [], n: 0 };
   let mut z = 0;
-  while z < 21 {
+  while z < 38 {
     lv.push(1);
     z = z + 1;
   }
@@ -2967,6 +2967,85 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
       assert(wd(b2, 68) == 2852258784);
       // RET
       assert(wd(b2, 72) == 3596551104);
+    },
+  }
+}
+test "native (cut 5's gap, session-28 audit): a spilled-operand arm64 division keeps its check" {
+  // the coverage audit's catch: the 8e rows pin the general and
+  // literal seatings, but no row forced SPILLED div operands (the
+  // 8i reload law's div shape). Twenty lives with the div
+  // mid-body force the allocator to seat the operands wherever
+  // it can; the row pins the BEHAVIORAL property — the CBNZ
+  // check exists on the path (whatever register holds the
+  // divisor) and the trap message pools into the image
+  let mut iv = Vec[Inst] { buf: [], n: 0 };
+  let mut k = 0;
+  while k < 20 {
+    iv.push(Inst { dst: k as u32, op: IrOp.Const(Val.I64((k + 1) as i64)) });
+    k = k + 1;
+  }
+  // the div MID-BODY: every const stays live across it (their
+  // consuming chain follows), so the two latest defs — the div's
+  // operands — are the ones without homes
+  iv.push(Inst { dst: 20, op: IrOp.Bin(BinKind.DivS, Val.Reg(18), Val.Reg(19)) });
+  iv.push(Inst { dst: 21, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  let mut q = 2;
+  while q < 18 {
+    iv.push(Inst { dst: (q + 20) as u32, op: IrOp.Bin(BinKind.Add, Val.Reg((q + 19) as u32), Val.Reg(q as u32)) });
+    q = q + 1;
+  }
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iv, term: Term.Ret(Val.Reg(20)) });
+  let mut lv = Vec[u32] { buf: [], n: 0 };
+  let mut z = 0;
+  while z < 38 {
+    lv.push(1);
+    z = z + 1;
+  }
+  let f = IrFunc { name: "sp", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 38, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("sp-div: " + e);
+    },
+    Result.Ok(b) => {
+      // a CBNZ (any seat — the divisor rides its home or the
+      // x17 reload park) exists on the path: the check fires
+      // whatever the allocator seated
+      let mut found = false;
+      let mut wi: usize = 0;
+      while wi + 3 < len(b) {
+        let w = wd(b, wi as i32);
+        if w >> 24 == 181 {
+          found = true;
+        }
+        wi += 4;
+      }
+      assert(found);
+      // and the trap message rides the image (the inline pool
+      // for this site)
+      let mut msg = true;
+      let probe = "panic: division by zero";
+      let mut pi: usize = 0;
+      while pi < len(probe) {
+        if b[pi] != probe[pi as usize] as u8 {
+          msg = false;
+        }
+        pi += 1;
+      }
+      // the message may sit anywhere; scan for the first byte
+      // 'p'(112) followed by 'a'(97) and 'n'(110)
+      if !msg {
+        let mut scan = false;
+        let mut si: usize = 0;
+        while si + 3 < len(b) {
+          if b[si] == 112 && b[si + 1] == 97 && b[si + 2] == 110 && b[si + 3] == 105 {
+            scan = true;
+          }
+          si += 1;
+        }
+        msg = scan;
+      }
+      assert(msg);
     },
   }
 }

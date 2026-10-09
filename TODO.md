@@ -2357,6 +2357,12 @@ and `intrinsics.native` (D6).
       empty reg_tys — the emit path now guards ty_of by the
       vec's own length (the lower always records; the literal
       constructor does not).]
+      [session-28 audit row (same day): the coverage audit's
+      catch — cut 5's check had NO row forcing SPILLED div
+      operands (the 8i reload law's div shape); a 20-live
+      mid-body div row now pins the behavioral property (the
+      CBNZ exists on the path whatever the seat, the trap
+      message pools). battery_native 69/69.]
       [slice 8j landed 2026-10-09 session 26: the disp32 frame
       — amd64's 15-slot disp8 ceiling LIFTED. Every slot-addressing
       helper (spill load/store, f64 load/store, ucomisd/subsd
