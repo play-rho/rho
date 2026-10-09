@@ -4767,6 +4767,72 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
   return a.finish_branches();
 }
 
+// ---- slice 9a: the mnemonic layer ------------------------------------------
+//
+// The assembler FRONT end: per-ISA opcode spellings over the Asm
+// builder's labels and rel32/rel26 fixups (slice 1's relocation
+// kinds carry every branch — no new kinds; the ISel stays the
+// back end). First acceptance: nwrite/nexit and the entry stubs
+// re-authored as mnemonics with BYTE-IDENTICAL images on both
+// arches — the rt byte pins and the seam rows hold unchanged, so
+// "is the assembler right" never shares a commit with "is the
+// backend right". The stubs' call/bl target the label at the
+// stub's TAIL (where the wrapped fn bytes begin) — the fixups
+// patch to +12 bytes (rel32) and +3 words (rel26), the exact
+// positional constants they replace.
+// mov r32, imm32 (B8+r id — the 32-bit form zero-extends)
+fn mn_mov_r32_imm(mut a: Asm, r: i32, imm: i32) {
+  let op = 0xB8 + (r & 7);
+  a.emit8(op as u8);
+  a.emit32le(imm as u32);
+}
+// mov r64, r64 (REX.W 89 /r)
+fn mn_mov_r64_r64(mut a: Asm, dr: i32, sr: i32) {
+  let rex = 0x48 | ((sr >> 3) << 2) | (dr >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x89);
+  let m = 0xC0 | ((sr & 7) << 3) | (dr & 7);
+  a.emit8(m as u8);
+}
+// mov r64, imm32 sign-extended (REX.W C7 /0 id)
+fn mn_mov_r64_imm32(mut a: Asm, dr: i32, imm: i32) {
+  let rex = 0x48 | (dr >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0xC7);
+  let m = 0xC0 | (dr & 7);
+  a.emit8(m as u8);
+  a.emit32le(imm as u32);
+}
+// call rel32 (E8 — the fixup rides the label)
+fn mn_call(mut a: Asm, label: string) {
+  a.emit8(0xE8);
+  a.rel32(label, 0);
+}
+fn mn_syscall(mut a: Asm) {
+  a.emit8(0x0F);
+  a.emit8(0x05);
+}
+fn mn_ret(mut a: Asm) {
+  a.emit8(0xC3);
+}
+// BL label (the rel26 fixup rides note_branch)
+fn mn_bl(mut a: Asm, label: string) {
+  a.note_branch(label, 0x94000000, 26);
+}
+// MOVZ Xd, imm16 (the syscall-number seat)
+fn mn_movz(mut a: Asm, rd: i32, imm: i32) {
+  let w = (0xD2800000 as i64) | ((imm as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// SVC #imm16
+fn mn_svc(mut a: Asm, imm: i32) {
+  let w = (0xD4000001 as i64) | ((imm as i64) << 5);
+  a.emit32le(w as u32);
+}
+// RET (x30)
+fn mn_ret64(mut a: Asm) {
+  a.emit32le(0xD65F03C0);
+}
 // ---- slice 6b: the tiny native runtime -----------------------------------
 //
 // The wasm kernel fns are NOT native fns; the native runtime
@@ -4782,114 +4848,71 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
 // whole 17-byte stub, rel32 = 12) + mov rdi,rax + mov rax,60 +
 // syscall; arm64 bl +3 (the fn sits 12 bytes on) + MOV X8,#93 +
 // SVC #0, x30 lands on the tail
-pub fn entry_stub_amd64(code: []u8) -> []u8 {
-  let mut out = Vec[u8] { buf: [], n: 0 };
-  out.push(0xE8);
-  out.push(12);
-  out.push(0);
-  out.push(0);
-  out.push(0);
-  out.push(0x48);
-  out.push(0x89);
-  out.push(0xC7);
-  out.push(0x48);
-  out.push(0xC7);
-  out.push(0xC0);
-  out.push(0x3C);
-  out.push(0x00);
-  out.push(0x00);
-  out.push(0x00);
-  out.push(0x0F);
-  out.push(0x05);
+// 9a: the stubs re-authored through the mnemonic layer — the
+// call/bl target the tail label, the fixups patch to the exact
+// positional constants the hand-authored bytes carried
+pub fn entry_stub_amd64(code: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  mn_call(mut a, "entry_tail_amd64");
+  mn_mov_r64_r64(mut a, 7, 0);
+  mn_mov_r64_imm32(mut a, 0, 60);
+  mn_syscall(mut a);
+  a.label("entry_tail_amd64");
   let mut i = 0;
   while i < len(code) as i32 {
-    out.push(code[i]);
+    a.emit8(code[i]);
     i = i + 1;
   }
-  return out.items();
+  return a.finish();
 }
-pub fn entry_stub_arm64(code: []u8) -> []u8 {
-  let mut out = Vec[u8] { buf: [], n: 0 };
-  // bl +3 (the fn 12 bytes on); mov x8,#93; svc #0
-  out.push(0x03);
-  out.push(0x00);
-  out.push(0x00);
-  out.push(0x94);
-  out.push(0xA8);
-  out.push(0x0B);
-  out.push(0x80);
-  out.push(0xD2);
-  out.push(0x01);
-  out.push(0x00);
-  out.push(0x00);
-  out.push(0xD4);
+pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  // bl .tail (the fn 12 bytes on); movz x8,#93; svc #0 — x30
+  // lands on the tail
+  mn_bl(mut a, "entry_tail_arm64");
+  mn_movz(mut a, 8, 93);
+  mn_svc(mut a, 0);
+  a.label("entry_tail_arm64");
   let mut i = 0;
   while i < len(code) as i32 {
-    out.push(code[i]);
+    a.emit8(code[i]);
     i = i + 1;
   }
-  return out.items();
+  return a.finish_branches();
 }
 pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
-    let mut v = Vec[u8] { buf: [], n: 0 };
-    v.push(0xB8);
-    v.push(1);
-    v.push(0);
-    v.push(0);
-    v.push(0);
-    v.push(0x0F);
-    v.push(0x05);
-    v.push(0xC3);
-    return Result.Ok(v.items());
+    let mut a = Asm.new();
+    mn_mov_r32_imm(mut a, 0, 1);
+    mn_syscall(mut a);
+    mn_ret(mut a);
+    return a.finish();
   }
   if name == "nexit" {
     // mov eax,60; syscall (never returns)
-    let mut v = Vec[u8] { buf: [], n: 0 };
-    v.push(0xB8);
-    v.push(60);
-    v.push(0);
-    v.push(0);
-    v.push(0);
-    v.push(0x0F);
-    v.push(0x05);
-    return Result.Ok(v.items());
+    let mut a = Asm.new();
+    mn_mov_r32_imm(mut a, 0, 60);
+    mn_syscall(mut a);
+    return a.finish();
   }
   return Result.Err("rt_amd64: unknown runtime fn '" + name + "'");
 }
 pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
-    let mut v = Vec[u8] { buf: [], n: 0 };
-    let w1 = (0xD2800000 as i64) | ((64 as i64) << 5) | 8;
-    v.push((w1 & 255) as u8);
-    v.push((w1 >> 8 & 255) as u8);
-    v.push((w1 >> 16 & 255) as u8);
-    v.push((w1 >> 24 & 255) as u8);
-    v.push(0x01);
-    v.push(0x00);
-    v.push(0x00);
-    v.push(0xD4);
-    v.push(0xC0);
-    v.push(0x03);
-    v.push(0x5F);
-    v.push(0xD6);
-    return Result.Ok(v.items());
+    let mut a = Asm.new();
+    mn_movz(mut a, 8, 64);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return a.finish_branches();
   }
   if name == "nexit" {
     // movz x8,#93; svc #0 (never returns)
-    let mut v = Vec[u8] { buf: [], n: 0 };
-    let w1 = (0xD2800000 as i64) | ((93 as i64) << 5) | 8;
-    v.push((w1 & 255) as u8);
-    v.push((w1 >> 8 & 255) as u8);
-    v.push((w1 >> 16 & 255) as u8);
-    v.push((w1 >> 24 & 255) as u8);
-    v.push(0x01);
-    v.push(0x00);
-    v.push(0x00);
-    v.push(0xD4);
-    return Result.Ok(v.items());
+    let mut a = Asm.new();
+    mn_movz(mut a, 8, 93);
+    mn_svc(mut a, 0);
+    return a.finish_branches();
   }
   return Result.Err("rt_arm64: unknown runtime fn '" + name + "'");
 }

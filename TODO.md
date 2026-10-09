@@ -2072,6 +2072,28 @@ and `intrinsics.native` (D6).
       filter walks one module's fns) — a component consumed through
       rho-pkg is a SECOND module, so cross-module Call lands before
       9c or 9c has nothing to consume. Self-hosted side only.]
+      [slice 9a landed 2026-10-09 session 26: the mnemonic
+      layer — the assembler FRONT end's first cut, per-ISA opcode
+      spellings over slice 1's Asm builder (labels + rel32/rel26
+      fixups, NO new relocation kinds; the ISel stays the back
+      end): mn_mov_r32_imm/mov_r64_r64/mov_r64_imm32/call/syscall/
+      ret (amd64) and mn_bl/movz/svc/ret64 (arm64). THE
+      ZERO-BEHAVIOR REWRITE, its first acceptance: nwrite/nexit
+      (rt_fn_bytes_*) and BOTH entry stubs re-authored through
+      the mnemonics — the stubs' call/bl now target a TAIL LABEL
+      (where the wrapped fn bytes begin) and ride REAL fixups
+      (rel32 patches to +12, bl's imm26 to +3 — the exact
+      positional constants the hand-pushed bytes carried); the
+      stubs return Result (the Asm finish can refuse — the demo
+      legs grew dump_r, the driver's seam matches the Err). Proof
+      of byte-identity: the demo driver's full output
+      (thirty-two sections) diffed EMPTY against the pre-rewrite
+      tree; battery_native 60/60 (the 9a row pins the WHOLE stub
+      bytes — 17 amd64 / 12 arm64, the patched fixup constants
+      included — plus the existing "rt bytes pin exactly" row now
+      verifying the rewrite); native_smoke re-execs every image
+      (32 PASS — behavior unmoved). The layer grows per-need from
+      here (9b's allocator/memcpy/printf author against it).]
 
       [slice 10 REGISTERED 2026-10-09 session 26 (docs-only — the
       same unregistered-row gap as slice 9: the plan names it, no

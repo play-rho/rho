@@ -29,6 +29,19 @@ use ir.Val;
 use ir.BinKind;
 use ir.CmpKind;
 use ir.IrTy;
+// 9a: the stubs return Result (the Asm finish can refuse) — the
+// stub-fed legs route here, the Err prints like the isel's
+fn dump_r(machine: i32, code: Result[[]u8, string]) {
+  match code {
+    Result.Ok(b) => {
+      dump(machine, b);
+    },
+    Result.Err(m0) => {
+      printf("ERR {}\n", m0);
+    },
+  }
+  return;
+}
 fn dump(machine: i32, code: []u8) {
   let e = match elf_static(machine, code) {
     Result.Ok(b) => {
@@ -100,7 +113,7 @@ fn main() {
     Result.Err(e) => { printf("ERR isel {}\n", e); },
     Result.Ok(code) => {
       printf("=amd64isel\n");
-      dump(EM_X86_64, entry_stub_amd64(code));
+      dump_r(EM_X86_64, entry_stub_amd64(code));
     },
   }
   // the arm64 twin: 2*3 + 2 + 35 = 43 through isel_arm64
@@ -108,7 +121,7 @@ fn main() {
     Result.Err(e) => { printf("ERR isel-arm {}\n", e); },
     Result.Ok(code3) => {
       printf("=arm64isel\n");
-      dump(EM_AARCH64, entry_stub_arm64(code3));
+      dump_r(EM_AARCH64, entry_stub_arm64(code3));
     },
   }
   // 7 > 9 ? 9 : 7 = 7 (the fused-branch shape)
@@ -125,7 +138,7 @@ fn main() {
     Result.Err(e) => { printf("ERR isel2 {}\n", e); },
     Result.Ok(code2) => {
       printf("=amd64iselbr\n");
-      dump(EM_X86_64, entry_stub_amd64(code2));
+      dump_r(EM_X86_64, entry_stub_amd64(code2));
     },
   }
   // the arm64 branch twin: 7 > 9 ? 9 : 7 = 7
@@ -133,7 +146,7 @@ fn main() {
     Result.Err(e) => { printf("ERR isel-arm-br {}\n", e); },
     Result.Ok(code4) => {
       printf("=arm64iselbr\n");
-      dump(EM_AARCH64, entry_stub_arm64(code4));
+      dump_r(EM_AARCH64, entry_stub_arm64(code4));
     },
   }
   // slice 5c: Br block args through the parallel-move resolvers —
@@ -159,14 +172,14 @@ fn main() {
     Result.Err(e) => { printf("ERR isel3 {}\n", e); },
     Result.Ok(code5) => {
       printf("=amd64iselswap\n");
-      dump(EM_X86_64, entry_stub_amd64(code5));
+      dump_r(EM_X86_64, entry_stub_amd64(code5));
     },
   }
   match isel_arm64(fc) {
     Result.Err(e) => { printf("ERR isel-arm-swap {}\n", e); },
     Result.Ok(code6) => {
       printf("=arm64iselswap\n");
-      dump(EM_AARCH64, entry_stub_arm64(code6));
+      dump_r(EM_AARCH64, entry_stub_arm64(code6));
     },
   }
   // slice 6a: in-module Call. main = t:h(20,22) -> exit 42; then
@@ -214,7 +227,7 @@ fn main() {
       Result.Err(e) => { printf("ERR mod {}\n", e); },
       Result.Ok(code7) => {
         printf("=amd64call\n");
-        dump(EM_X86_64, entry_stub_amd64(code7));
+        dump_r(EM_X86_64, entry_stub_amd64(code7));
       },
     }
     let mut fns2 = Vec[IrFunc] { buf: [], n: 0 };
@@ -224,7 +237,7 @@ fn main() {
       Result.Err(e) => { printf("ERR mod2 {}\n", e); },
       Result.Ok(code8) => {
         printf("=amd64call2\n");
-        dump(EM_X86_64, entry_stub_amd64(code8));
+        dump_r(EM_X86_64, entry_stub_amd64(code8));
       },
     }
     let mut fns3 = Vec[IrFunc] { buf: [], n: 0 };
@@ -234,7 +247,7 @@ fn main() {
       Result.Err(e) => { printf("ERR mod-arm {}\n", e); },
       Result.Ok(code9) => {
         printf("=arm64call\n");
-        dump(EM_AARCH64, entry_stub_arm64(code9));
+        dump_r(EM_AARCH64, entry_stub_arm64(code9));
       },
     }
     let mut fns4 = Vec[IrFunc] { buf: [], n: 0 };
@@ -244,7 +257,7 @@ fn main() {
       Result.Err(e) => { printf("ERR mod-arm2 {}\n", e); },
       Result.Ok(code10) => {
         printf("=arm64call2\n");
-        dump(EM_AARCH64, entry_stub_arm64(code10));
+        dump_r(EM_AARCH64, entry_stub_arm64(code10));
       },
     }
   };
@@ -267,10 +280,13 @@ fn main() {
         match isel_module_rt_amd64(fns6, rt) {
           Result.Err(e2) => { printf("ERR rt2 {}\n", e2); },
           Result.Ok(c2) => {
+            match entry_stub_amd64(c2) {
+              Result.Err(e3) => { printf("ERR stub-amd64 {}\n", e3); },
+              Result.Ok(stub) => {
             let mut body = Vec[u8] { buf: [], n: 0 };
             let mut k = 0;
-            while k < len(entry_stub_amd64(c2)) as i32 {
-              body.push(entry_stub_amd64(c2)[k]);
+            while k < len(stub) as i32 {
+              body.push(stub[k]);
               k = k + 1;
             }
             body.push(msg.get(0).get());
@@ -278,6 +294,8 @@ fn main() {
             body.push(msg.get(2).get());
             printf("=amd64write\n");
             dump(EM_X86_64, body.items());
+              },
+            }
           },
         }
       },
@@ -296,10 +314,13 @@ fn main() {
         match isel_module_rt_arm64(fns8, rt) {
           Result.Err(e2) => { printf("ERR rt-arm2 {}\n", e2); },
           Result.Ok(c4) => {
+            match entry_stub_arm64(c4) {
+              Result.Err(e4) => { printf("ERR stub-arm64 {}\n", e4); },
+              Result.Ok(stub2) => {
             let mut body = Vec[u8] { buf: [], n: 0 };
             let mut k = 0;
-            while k < len(entry_stub_arm64(c4)) as i32 {
-              body.push(entry_stub_arm64(c4)[k]);
+            while k < len(stub2) as i32 {
+              body.push(stub2[k]);
               k = k + 1;
             }
             body.push(msg.get(0).get());
@@ -307,6 +328,8 @@ fn main() {
             body.push(msg.get(2).get());
             printf("=arm64write\n");
             dump(EM_AARCH64, body.items());
+              },
+            }
           },
         }
       },
@@ -344,14 +367,14 @@ fn main() {
     Result.Err(e) => { printf("ERR cswap {}\n", e); },
     Result.Ok(cd) => {
       printf("=amd64cswap\n");
-      dump(EM_X86_64, entry_stub_amd64(cd));
+      dump_r(EM_X86_64, entry_stub_amd64(cd));
     },
   }
   match isel_arm64(fc2) {
     Result.Err(e) => { printf("ERR cswap-arm {}\n", e); },
     Result.Ok(cd2) => {
       printf("=arm64cswap\n");
-      dump(EM_AARCH64, entry_stub_arm64(cd2));
+      dump_r(EM_AARCH64, entry_stub_arm64(cd2));
     },
   }
   // slice 7a: the F64 lane end-to-end — hf(a,b) = a*b over the
@@ -395,7 +418,7 @@ fn main() {
         Result.Err(e) => { printf("ERR fadd {}\n", e); },
         Result.Ok(c) => {
           printf("=amd64fadd\n");
-          dump(EM_X86_64, entry_stub_amd64(c));
+          dump_r(EM_X86_64, entry_stub_amd64(c));
         },
       }
     };
@@ -419,7 +442,7 @@ fn main() {
       Result.Err(e) => { printf("ERR flt {}\n", e); },
       Result.Ok(c) => {
         printf("=amd64flt\n");
-        dump(EM_X86_64, entry_stub_amd64(c));
+        dump_r(EM_X86_64, entry_stub_amd64(c));
       },
     }
     // the NaN law at runtime: nan = 0.0/0.0 (the demo source
@@ -452,7 +475,7 @@ fn main() {
       Result.Err(e) => { printf("ERR fnan {}\n", e); },
       Result.Ok(c) => {
         printf("=amd64fnan\n");
-        dump(EM_X86_64, entry_stub_amd64(c));
+        dump_r(EM_X86_64, entry_stub_amd64(c));
       },
     }
     // the arm64 twins (7b — native exec on the arm64 host: the
@@ -465,7 +488,7 @@ fn main() {
         Result.Err(e) => { printf("ERR fadd-arm {}\n", e); },
         Result.Ok(c) => {
           printf("=arm64fadd\n");
-          dump(EM_AARCH64, entry_stub_arm64(c));
+          dump_r(EM_AARCH64, entry_stub_arm64(c));
         },
       }
     };
@@ -473,14 +496,14 @@ fn main() {
       Result.Err(e) => { printf("ERR flt-arm {}\n", e); },
       Result.Ok(c) => {
         printf("=arm64flt\n");
-        dump(EM_AARCH64, entry_stub_arm64(c));
+        dump_r(EM_AARCH64, entry_stub_arm64(c));
       },
     }
     match isel_arm64(fnan) {
       Result.Err(e) => { printf("ERR fnan-arm {}\n", e); },
       Result.Ok(c) => {
         printf("=arm64fnan\n");
-        dump(EM_AARCH64, entry_stub_arm64(c));
+        dump_r(EM_AARCH64, entry_stub_arm64(c));
       },
     }
   };

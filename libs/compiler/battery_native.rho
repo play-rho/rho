@@ -21,6 +21,8 @@ use backends.native.elf_static;
 use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
 use backends.native.demo_exit_arm64;
 use battery_stmt.str_contains;
 use driver.build_native;
@@ -2122,6 +2124,39 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
     Result.Ok(_) => { panic("spill-ceiling: sixteen lives must refuse on amd64"); },
     Result.Err(e) => {
       assert(str_contains(e, "frame over 15 slots"));
+    },
+  }
+}
+test "native 9a: the mnemonic layer — the entry stubs pin their whole bytes" {
+  // the stubs re-authored through the mnemonics (mn_call/mn_bl
+  // target the tail label; the fixups patch to +12 rel32 / +3
+  // rel26 words — the exact positional constants the hand-pushed
+  // bytes carried): the whole stub bytes pin, payload rides after
+  let pl = Vec[u8] { buf: [0xC3, 0x90], n: 2 };
+  match entry_stub_amd64(pl.items()) {
+    Result.Err(e) => { panic("stub-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 19);
+      // call .tail (rel32 = 12); mov rdi,rax; mov rax,60; syscall
+      assert(b[0] == 0xE8);
+      assert(b[1] == 12 && b[2] == 0 && b[3] == 0 && b[4] == 0);
+      assert(b[5] == 0x48 && b[6] == 0x89 && b[7] == 0xC7);
+      assert(b[8] == 0x48 && b[9] == 0xC7 && b[10] == 0xC0);
+      assert(b[11] == 60 && b[12] == 0 && b[13] == 0 && b[14] == 0);
+      assert(b[15] == 0x0F && b[16] == 0x05);
+      assert(b[17] == 0xC3 && b[18] == 0x90);
+    },
+  }
+  let pl2 = Vec[u8] { buf: [0xC0, 0x03, 0x5F, 0xD6], n: 4 };
+  match entry_stub_arm64(pl2.items()) {
+    Result.Err(e) => { panic("stub-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 16);
+      // bl .tail (imm26 = 3); movz x8,#93; svc #0; the payload ret
+      assert(b[0] == 0x03 && b[1] == 0x00 && b[2] == 0x00 && b[3] == 0x94);
+      assert(b[4] == 0xA8 && b[5] == 0x0B && b[6] == 0x80 && b[7] == 0xD2);
+      assert(b[8] == 0x01 && b[9] == 0x00 && b[10] == 0x00 && b[11] == 0xD4);
+      assert(b[12] == 0xC0 && b[13] == 0x03 && b[14] == 0x5F && b[15] == 0xD6);
     },
   }
 }

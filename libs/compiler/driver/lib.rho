@@ -1905,9 +1905,14 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 match isel_module_rt_amd64(ordered, rt) {
                   Result.Err(e) => { return Result.Err("native: " + e); },
                   Result.Ok(code0) => {
-                    match elf_static(EM_X86_64, entry_stub_amd64(code0)) {
-                      Result.Err(e) => { return Result.Err("elf: " + e); },
-                      Result.Ok(img) => { return Result.Ok(img); },
+                    match entry_stub_amd64(code0) {
+                      Result.Err(e2) => { return Result.Err("stub: " + e2); },
+                      Result.Ok(stub) => {
+                        match elf_static(EM_X86_64, stub) {
+                          Result.Err(e) => { return Result.Err("elf: " + e); },
+                          Result.Ok(img) => { return Result.Ok(img); },
+                        }
+                      },
                     }
                   },
                 }
@@ -1916,9 +1921,14 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 match isel_module_rt_arm64(ordered, rt) {
                   Result.Err(e) => { return Result.Err("native: " + e); },
                   Result.Ok(code0) => {
-                    match elf_static(EM_AARCH64, entry_stub_arm64(code0)) {
-                      Result.Err(e) => { return Result.Err("elf: " + e); },
-                      Result.Ok(img) => { return Result.Ok(img); },
+                    match entry_stub_arm64(code0) {
+                      Result.Err(e2) => { return Result.Err("stub: " + e2); },
+                      Result.Ok(stub) => {
+                        match elf_static(EM_AARCH64, stub) {
+                          Result.Err(e) => { return Result.Err("elf: " + e); },
+                          Result.Ok(img) => { return Result.Ok(img); },
+                        }
+                      },
                     }
                   },
                 }
