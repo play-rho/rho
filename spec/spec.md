@@ -509,8 +509,21 @@ panic catalog (§3) — no release may relax these. (2) The 0.2.0
 floor: any program that compiles under 0.2.0 and produces output
 X still compiles and still produces X under every 0.2.x — held by
 the corpus, the pinned canaries, and the self-host ring, release
-over release. (3) Diagnostics are exempt: free to change and to
-improve.
+over release. (2a) **DEFECT CORVE-OUT (added 2026-10-10).** Promise
+(2) protects the meaning of a program that was **right**; it does not
+freeze a value the law never permitted. So a 0.2.x release may
+replace an IMPOSSIBLE value, or a silently wrong result, with the
+law's defined outcome — the test is *"was this value or result ever
+legal?"*, never *"is anyone using it?"*. Two are registered:
+`make`'s negative count (type-system §20 — it compiled and returned a
+slice whose `len()` was `0`, a result no count may have; it becomes
+§7's defined panic), and the count type itself (§20 + slice 11b — a
+non-negative quantity typed signed admitted a value no length can
+hold, and the type law subsumes the runtime check that caught it).
+Each lands on both compilers with a §11 conformance row, so the corpus
+shows the move instead of hiding it. A change to the meaning of a
+program that was correct stays a breaking window and rides the 0.3.0
+wave. (3) Diagnostics are exempt: free to change and to improve.
 
 **The landing rule.** Additive surface lands on **both**
 compilers — the differential floor (boot vs self, identical

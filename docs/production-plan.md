@@ -60,6 +60,38 @@ must be able to grow without ever changing what an existing program means.
   neither admits "this used to compile, now it does not" — that is a
   breaking window (§2.2), never an in-line 0.2.x change.
 
+- **[AMENDED 2026-10-10 — THE DEFECT CARVE-OUT.]** The four bullets
+  above govern **feature** changes, and the bar they set is the right
+  one: a 0.2.x release must not quietly redefine what a *correct*
+  program means. They were written without a carve-out for the one
+  case that is not a feature — **the law currently permits a value
+  no count can hold, and hands back a silently wrong result**. That is
+  a defect, not a design choice, and a defect correction is not a
+  breaking window: the programs it moves were already outside the
+  law. The project has in fact always worked this way — defect 93
+  (an index feeding an i32 local and emitting an **invalid module**)
+  ADDED a refusal inside 0.2.x and needed no §0.2 argument, because
+  every program it touched was already miscompiled. What was missing
+  is the text, and the text is what this row adds.
+  **The test the carve-out must pass**: *was this value, or this
+  result, ever legal?* If no — an impossible value, a silent wrong
+  answer, a miscompiled module — it lands in 0.2.x. If yes — the
+  meaning of a program that was RIGHT changes — it stays a breaking
+  window. The bar is not "is anyone using it", it is "was it ever
+  right".
+  Registered under the carve-out, with the impossible thing each one
+  fixes named:
+  1. **`make`'s negative count** (spec §20). Today it compiles and
+     returns a slice whose `len()` is `0` — a result no count may
+     have, reached by no legal path. It becomes §7's defined panic.
+  2. **The count type** (slice 11b). A non-negative quantity typed
+     SIGNED admits a value no length can hold; `Vec.get(-1)`
+     compiles and is caught by a runtime `if i < 0`. The type law
+     subsumes that check — the same argument slice 10 accepted for the
+     negative-init guard family, where "the type law subsumes it".
+  Both land in **0.2.x**, both on BOTH compilers, and both carry a
+  conformance row so the corpus shows the move rather than hides it.
+
 ### 0.3 The three compatibility promises (written into `spec.md §10`)
 
 1. **Permanent, all versions**: zero UB on the safe subset, byte-level
@@ -122,7 +154,7 @@ declarations.
 | **L1** | **No host FFI.** `extern name : fn_type;` parses and prints but has no semantics; boot emits only `fd_write` and `proc_exit`; prelude anchors are `io_read/io_write/io_open/io_close/str_ptr/slice_ptr/str_from_bytes`. A rho program can print and exit — nothing else. | source + prelude |
 | **L2** | **No `unsafe`, no user intrinsics.** `intrinsics.` and `__`-prefixed names are prelude-only, so users cannot write an arena, a `memcpy`, a ring buffer, or a SIMD kernel. | `spec.md §1.2` |
 | **L3** | **No loop syntax.** `for` is reserved (`syntax.md §2.1`) but does not parse. The tree holds **948 `while`, 21 `loop`, 0 `for`**. | counted |
-| **L4** | **Index/len type mismatch.** The spec says the index type is `usize`; `Vec.len`/`Map.len` return `i32`, and `make`'s count is still an **i32** want. Recounted 2026-10-10 after slice 10: **1,614 `as i32`** + **577 `as usize`** across std+libs+tests (libs alone 1,455 / 440). **NOW REGISTERED as `TODO.md` N1.0 slice 11** and scheduled with this wave: 11c the integer-literal width suffix (A1, 0.2.x), 11a the range-bound literal adaptation (A2, 0.2.x), 11b the count type itself (breaking, 0.3.0). The position is a count, and a count is `usize`. | counted, registered |
+| **L4** | **Index/len type mismatch.** The spec says the index type is `usize`; `Vec.len`/`Map.len` return `i32`, and `make`'s count is still an **i32** want. Recounted 2026-10-10 after slice 10: **1,614 `as i32`** + **577 `as usize`** across std+libs+tests (libs alone 1,455 / 440). **NOW REGISTERED as `TODO.md` N1.0 slice 11** and scheduled with this wave: 11c the integer-literal width suffix (A1, 0.2.x), 11a the range-bound literal adaptation (A2, 0.2.x), 11b the count type itself — **breaking, but landing in 0.2.x under §0.2's defect carve-out** (the amendment above; `spec.md` §10 promise 2a). The position is a count, and a count is `usize`. | counted, registered |
 | **L5** | **`?` cannot cross channels.** `?` on an `Option` inside a `Result`-returning function is refused, so `?` appears **0 times** in 45.9k lines. | checked |
 | **L6** | **Match arms cannot be statements.** `=> return e,` does not parse, so every branch needs braces. | checked |
 | **L7** | **No block comments.** `/* */` does not parse. | checked |
@@ -234,7 +266,9 @@ Without these, "write efficient, safe wasm" is not achievable.
   `Map.len` and `make`'s count are still typed `i32` — now registered
   as `TODO.md` N1.0 **slice 11** and scheduled with this wave (11c the
   literal width suffix, A1/0.2.x; 11a the range-bound adaptation,
-  A2/0.2.x; 11b the count type itself, the breaking half).
+  A2/0.2.x; 11b the count type itself — the breaking half, which
+  §0.2's DEFECT CARVE-OUT as amended above moves INTO 0.2.x with
+  them, since a negative count is a value no count can hold).
 - `Vec.new/with_capacity/pop/insert/remove_at`, `Map` entry API + `reserve`,
   **fields made private** (kills the 602 representation literals).
   [AMENDED 2026-10-10: the language has NO field visibility —

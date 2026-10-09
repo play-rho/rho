@@ -2704,16 +2704,24 @@ and `intrinsics.native` (D6).
       (A1, 0.2.x — 11c); (2) range bounds — a bare literal bound
       adapts to the other bound's type, so `0..n` types 0 as n's
       (A2, 0.2.x — 11a); (3) index + slice-bound SITES — `usize`
-      exactly, no overload (slice 10, landed); (4) `make`'s count —
-      want `usize` exactly, the 2026-10-05 i32 acceptance STRUCK
-      from §20, message `the make count needs usize, got '<t>'`;
+      exactly, no overload (slice 10, landed); (4) `make`'s count — want
+      `usize` as PRIMARY with the `i32` compat LANE kept (§20), a
+      negative count a §7 runtime panic in either lane, message
+      `the make count needs usize, got '<t>'` for a type that is
+      neither (corrected 2026-10-10: an earlier version of this line
+      said the i32 acceptance was STRUCK — the lane decision came
+      after it, and a want-set costs no §5 change);
       (5) std's eight count surfaces — `usize`; (6) NOT counts —
       `fs.seek/tell(fd: i32, pos: i64)`, `process.exit(code: i32)`,
       `utf8.cp_to_str(cp: i32)`, `wasi.fd_*(fd: i32)`, errno,
       read/write ssize_t counts — untouched.]
 
-      CUT 11b — **A2-BREAKING, 0.3.0, and it is a DEFECT FIX, not a
-      nicety.** The argument is NOT ergonomics; it is that the type
+      CUT 11b — **A2-BREAKING BUT IT LANDS IN 0.2.x, under the DEFECT
+      CARVE-OUT** (plan §0.2, amended 2026-10-10; spec.md §10
+      promise 2a). Scheduled as 0.3.0 first, then moved: it IS a
+      defect fix, and the carve-out's test — "was this value ever
+      legal?" — answers no. The never-legal value is a negative
+      count. The argument is NOT ergonomics; it is that the type
       law should SUBSUME a runtime check. `Vec.get(self, i: i32)`
       compiles for `v.get(-1)` — the negative case is caught by a
       RUNTIME `if i < 0` in the body (lib.rho:122-126), because a
@@ -2770,10 +2778,11 @@ and `intrinsics.native` (D6).
       runs instantly and yields a slice whose `len()` is **0**. An
       i32 lane that keeps that behavior hands a caller who passes a
       computed negative an empty buffer and no diagnostic, so the
-      lane must refuse negatives by name. Adding a refusal is
-      breaking under §0.2, so the lane and the refusal ride 0.3.0
-      with the rest of 11b — but the SURFACE compat they buy is
-      free.
+      lane must refuse negatives by name. Adding a refusal IS breaking
+      under §0.2 as written — and lands in 0.2.x anyway, under the
+      defect carve-out, because a slice of length 0 returned for a
+      count of -1 is not a program anyone was RIGHT about. The
+      SURFACE compat the lane buys is still free.
       **DECIDED 2026-10-10, in the same thread: the count's minimum is
       0, and a NEGATIVE count is §7's runtime panic.** The first
       draft of this row said `>= 1`, on the theory that the `[]`
