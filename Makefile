@@ -33,7 +33,7 @@ $(BUILD)/rho: $(BOOT_OBJ)
 # has no argv; the wrapper IS the CLI shim)
 $(BUILD)/rho-self: $(BUILD)/rho libs/compiler/zz_selfcli.rho
 	@mkdir -p $(BUILD)
-	@printf '#!/bin/sh\nROOT=$$(cd "$$(dirname "$$0")/.." && pwd)\n{ printf "%%s\\n" "$$1"; shift; for p in "$$@"; do case "$$p" in -g) printf "FLAGS:g\\n";; --emit-wat|-w) printf "FLAGS:w\\n";; --set=*) printf "SET:%%s\\n" "$${p#--set=}";; --export=*) printf "EXPORT:%%s\\n" "$${p#--export=}";; --no-warn) printf "FLAGS:q\\n";; *) printf "%%s\\n" "$$p";; esac; done; } > "$$ROOT/build/selfcli.txt"\nexec "$$ROOT/build/rho" run "$$ROOT/libs/compiler/zz_selfcli.rho"\n' > $@
+	@printf '#!/bin/sh\nROOT=$$(cd "$$(dirname "$$0")/.." && pwd)\n{ printf "%%s\\n" "$$1"; shift; for p in "$$@"; do case "$$p" in -g) printf "FLAGS:g\\n";; --emit-wat|-w) printf "FLAGS:w\\n";; --set=*) printf "SET:%%s\\n" "$${p#--set=}";; --export=*) printf "EXPORT:%%s\\n" "$${p#--export=}";; --target=*) printf "TARGET:%%s\\n" "$${p#--target=}";; --no-warn) printf "FLAGS:q\\n";; *) printf "%%s\\n" "$$p";; esac; done; } > "$$ROOT/build/selfcli.txt"\nexec "$$ROOT/build/rho" run "$$ROOT/libs/compiler/zz_selfcli.rho"\n' > $@
 	@chmod +x $@
 
 $(BUILD)/%.o: boot/src/%.c $(BOOT_HDR)

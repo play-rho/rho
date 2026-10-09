@@ -1,0 +1,83 @@
+#!/bin/sh
+# native_diff.sh — Phase N's differential native leg (N1.0's own
+# definition: "same corpus -> same stdout + exit, binary spawned
+# instead of interpreted"): the IN-SURFACE corpus (tests/ir/
+# native*.rho), wasm side (boot build + wasmtime) vs native side
+# (rho-self --target=native-* + docker exec), exit codes compared.
+# The stdout column activates when the native print runtime lands;
+# today's corpus is exit-only. native2 (the string program) pins
+# the honest gate: wasm runs it, the native build REFUSES by name
+# (the isel surface law).
+#
+# Missing wasmtime/docker/rho-self = SKIP (the smoke law); a
+# divergent exit is a FAIL.
+#
+# Usage: tools/native_diff.sh   (from the repo root)
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+fail() { echo "NATIVE_DIFF FAIL: $*"; exit 1; }
+cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+
+command -v wasmtime >/dev/null 2>&1 || { echo "native_diff: SKIP (no wasmtime)"; exit 0; }
+command -v docker >/dev/null 2>&1 || { echo "native_diff: SKIP (no docker)"; exit 0; }
+cap 30 docker info >/dev/null 2>&1 || { echo "native_diff: SKIP (docker daemon down)"; exit 0; }
+[ -x ./build/rho-self ] || { echo "native_diff: SKIP (build/rho-self not built)"; exit 0; }
+
+ALPINE=docker.m.daocloud.io/library/alpine:3.20
+TMP=$(mktemp -d /tmp/native_diff.XXXXXX)
+trap 'rm -rf "$TMP"' EXIT
+
+pass=0; failn=0
+for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir/native5.rho; do
+  base=$(basename "$f" .rho)
+  # the wasm lane: boot builds, wasmtime runs (the exit law)
+  cap 60 ./build/rho build "$f" -o "$TMP/$base.wasm" >/dev/null 2>&1 \
+      || { echo "FAIL wasm build: $f"; failn=$((failn+1)); continue; }
+  cap 60 wasmtime run "$TMP/$base.wasm" >/dev/null 2>&1; wrc=$?
+  # the native lane: the CLI seam, both arches
+  for arch in amd64 arm64; do
+    cp "$f" "$TMP/$base.$arch.rho"
+    cap 120 ./build/rho-self build "$TMP/$base.$arch.rho" --target=native-$arch \
+        >"$TMP/$base.$arch.log" 2>&1 \
+        || { echo "FAIL native build: $f $arch: $(tail -1 "$TMP/$base.$arch.log")"; failn=$((failn+1)); continue; }
+    [ -s "$TMP/$base.$arch.$arch" ] || { echo "FAIL no artifact: $f $arch"; failn=$((failn+1)); continue; }
+    cp "$TMP/$base.$arch.$arch" "$TMP/demo"
+    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+    out=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+    nrc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+    if [ "$nrc" = "$wrc" ]; then
+      pass=$((pass + 1))
+      say_ok=1
+    else
+      echo "FAIL diff: $f $arch wasm=$wrc native='${nrc:-none}'"
+      failn=$((failn + 1))
+    fi
+  done
+done
+# native2: the string program — the wasm lane runs it (an exit
+# code < 126 IS the program's own exit; the native build refuses
+# BY NAME — the slice's honest gate while the op surface grows)
+cap 60 ./build/rho build tests/ir/native2.rho -o "$TMP/n2.wasm" >/dev/null 2>&1
+cap 60 wasmtime run "$TMP/n2.wasm" >/dev/null 2>&1; n2rc=$?
+if [ "$n2rc" -lt 126 ]; then
+  pass=$((pass + 1))
+else
+  echo "FAIL: native2's wasm lane must run (rc=$n2rc)"
+  failn=$((failn + 1))
+fi
+cp tests/ir/native2.rho "$TMP/n2.rho"
+if cap 120 ./build/rho-self build "$TMP/n2.rho" --target=native-amd64 >"$TMP/n2.log" 2>&1; then
+  echo "FAIL: native2 must refuse on the native side"
+  failn=$((failn + 1))
+else
+  if grep -q "not in" "$TMP/n2.log"; then
+    pass=$((pass + 1))
+  else
+    echo "FAIL: native2's refusal does not name the surface: $(tail -1 "$TMP/n2.log")"
+    failn=$((failn + 1))
+  fi
+fi
+echo "native_diff: $pass pass, $failn fail"
+[ "$failn" = 0 ] || exit 1

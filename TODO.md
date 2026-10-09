@@ -1929,6 +1929,44 @@ and `intrinsics.native` (D6).
       rho-self). Pin: tests/lang/nested_enum_pat_test.rho —
       i64- and f64-unified slots, all nested arms, exit 0
       through run + wasm-validate + wasmtime.]
+      [slice 8f landed 2026-10-09 session 25: the CLI target
+      seam — `rho-self build x.rho --target=native-amd64|
+      native-arm64`. The request protocol grew a TARGET: line
+      (the Makefile wrapper translates --target=; the wasm
+      default and --target=wasm keep the old lane byte-for-
+      byte); zz_selfcli's build verb routes TARGET:native-<arch>
+      to driver.build_native, the artifact <stem>.<arch> (a
+      static ELF; the exec bit is the runner's chmod — the io
+      surface has no mode call), g/w/export ride the wasm lane
+      only, unknown targets refuse BY NAME. The FIRST native
+      images built through the real CLI verb (not a zz driver).
+      Proof: native_smoke's new leg 3 — native5 through
+      rho-self --target on BOTH arches, exit 42 under real
+      kernels; the riscv refusal names its target. Pre-existing
+      boundary observed, not caused: the self WASM backend
+      refuses main->i64 ("gen: irgen: main returns a non-i32")
+      — native1's shape builds natively but not as wasm through
+      self; boot's wasm lane is unaffected.]
+      [slice 8g landed 2026-10-09 session 25: the differential
+      native leg — tools/native_diff.sh, N1.0's own definition
+      made executable ("same corpus -> same stdout + exit,
+      binary spawned instead of interpreted"): the in-surface
+      corpus (native1/3/4/5), the wasm lane (boot build +
+      wasmtime) vs the native lane (rho-self --target + docker
+      exec), exit codes compared per arch — EIGHT parity rows
+      green (42/42/55/42 on both arches), plus native2's honest
+      gate (the wasm lane RUNS the string program, the native
+      build REFUSES with the surface substring). LANDING FIX:
+      the fixtures native1/3/4 carried i64 mains — BOTH wasm
+      backends' entry law refuses those ("main returns a
+      non-i32"), so the differential premise forced the i32
+      conversion; native1/4 went all-i32 (the first lane-0
+      params/bins/rets through REAL native source — the 8c
+      bool-class law now covers i32 locals too), native3 just
+      the main signature; the seam pins are header/stub-level
+      and held unchanged (battery 57/57). The stdout column
+      activates when the native print runtime lands;
+      wasmtime/docker/rho-self absent = SKIP (the smoke law).]
 
       [slice 9 REGISTERED 2026-10-09 session 26 (docs-only — the
       plan's "own assemblers" row (docs/production-plan.md §2.4,
@@ -1986,12 +2024,13 @@ and `intrinsics.native` (D6).
 
       [REMAINING UNREGISTERED ROWS of this wave, named here so the
       gap is deliberate rather than invisible (each still rides
-      N1.0/N1.x prose until it is registered like slices 9/10):
-      the differential native leg over the full corpus (superdiff's
-      native column — today only the demo + tests/ir/native{1..5}
-      images exec), the ring CI step, cross-module Call (slice 9c's
-      prerequisite), `intrinsics.native` (D6 — still consumerless),
-      and Mach-O + ad-hoc codesign (N1.x's head, the
+      N1.0/N1.x prose until it is registered like slices 9/10): the
+      FULL-CORPUS differential column (superdiff's native lane over
+      the whole suite — the in-surface parity images are a separate,
+      smaller thing), the ring CI step (N1.x's "self build → native
+      hello → ring child rebuilds corpus"), cross-module Call
+      (slice 9c's prerequisite), `intrinsics.native` (D6 — still
+      consumerless), and Mach-O + ad-hoc codesign (N1.x's head, the
       LC_CODE_SIGNATURE SHA-256 over linkedit, the hardest slice by
       its own design note).]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object

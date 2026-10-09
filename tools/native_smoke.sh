@@ -152,4 +152,38 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   esac
   say "leg 2 ok: $sec exit($want) under $plat"
 done
+
+# ---- leg 3: the CLI seam — rho-self build --target=native-* (8f) -------------
+# the request protocol's TARGET: line routes the build verb to
+# driver.build_native; the artifact is <stem>.<arch>. Skips (with
+# a note) when rho-self is not built; the exec needs docker (this
+# leg sits after the leg-2 daemon check)
+if [ -x ./build/rho-self ]; then
+  for arch in amd64 arm64; do
+    cp tests/ir/native5.rho "$TMP/cli_$arch.rho"
+    cap 120 ./build/rho-self build "$TMP/cli_$arch.rho" --target=native-$arch \
+        >"$TMP/cli_${arch}.log" 2>&1 \
+        || fail "rho-self native build $arch: $(tail -1 "$TMP/cli_${arch}.log")"
+    [ -s "$TMP/cli_$arch.$arch" ] || fail "no $arch artifact through the CLI"
+    case "$arch" in amd64) platform=linux/amd64 ;; arm64) platform=linux/arm64 ;; esac
+    cp "$TMP/cli_$arch.$arch" "$TMP/demo"
+    out=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+    rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+    [ "$rc" = 42 ] || fail "cli $arch exec: expected rc=42, got '${rc:-none}' ($out)"
+    say "leg 3 ok: rho-self --target=native-$arch builds + execs exit 42"
+  done
+  # the refusal names the target
+  cp tests/ir/native1.rho "$TMP/cliref.rho"
+  if cap 60 ./build/rho-self build "$TMP/cliref.rho" --target=native-riscv \
+        >"$TMP/cliref.log" 2>&1; then
+    fail "an unknown target must refuse"
+  fi
+  grep -q "unknown target 'native-riscv'" "$TMP/cliref.log" \
+      || fail "the refusal does not name the target"
+  say "leg 3 ok: unknown targets refuse by name"
+else
+  say "native_smoke: SKIP leg 3 (build/rho-self not built; make build/rho-self)"
+fi
 say "native_smoke: PASS"
