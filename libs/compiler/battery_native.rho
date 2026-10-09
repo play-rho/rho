@@ -415,9 +415,10 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
     Result.Ok(_) => { panic("arity mismatch must refuse"); },
     Result.Err(e) => { assert(str_contains(e, "arity")); },
   }
-  // the spill disp8 ceiling: 16 simultaneous spills would ride
-  // [rbp-136] — past disp8's -128 floor; the frame refuses (28
-  // chain-live constants over the 11-reg GPR file)
+  // the wide frame (8j): 17 simultaneous spills ride [rbp-136]
+  // and PAST it through the mod=10 disp32 tail — the build now
+  // SUCCEEDS (28 chain-live constants over the 11-reg GPR file);
+  // the refusal moved to the 4096-slot sanity cap
   {
     let mut iv2 = Vec[Inst] { buf: [], n: 0 };
     let mut k2 = 0;
@@ -435,8 +436,20 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
     bb2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iv2, term: Term.Ret(Val.Reg(29)) });
     let big = IrFunc { name: "big", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb2, next_reg: 30, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(30), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(big) {
-      Result.Ok(_) => { panic("the 16-slot frame must refuse"); },
-      Result.Err(e) => { assert(str_contains(e, "15 slots")); },
+      Result.Err(e) => { panic("the 17-spill frame must build (8j): " + e); },
+      Result.Ok(b) => {
+        // the past-15 slots ride the disp32 tail: REX 4C 89 9D
+        // (mov [rbp-disp32], r11) with the FE FF FF sign tail
+        let mut has_d32 = false;
+        let mut q = 0;
+        while q + 4 <= len(b) as i32 {
+          if b[q] == 0x4C && b[q + 1] == 0x89 && b[q + 2] == 0x9D {
+            has_d32 = true;
+          }
+          q = q + 1;
+        }
+        assert(has_d32);
+      },
     }
   }
 }
@@ -2119,13 +2132,24 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
       assert(has_sdiv);
     },
   }
-  // the honest boundary, pinned: amd64's 15-slot disp8 ceiling
-  // refuses native7's sixteen lives BY NAME (the disp32 frame
-  // rides a later slice)
+  // the wide frame (the disp32 slice): native7's sixteen lives
+  // now BUILD on amd64 too — the slots past 15 ride the mod=10
+  // disp32 tail (e.g. 4C 89 9D D0 FE FF FF = mov [rbp-0x130], r11),
+  // the ceiling refusal moved to the 4096-slot sanity cap
   match build_native("tests/ir/native7.rho", "amd64") {
-    Result.Ok(_) => { panic("spill-ceiling: sixteen lives must refuse on amd64"); },
-    Result.Err(e) => {
-      assert(str_contains(e, "frame over 15 slots"));
+    Result.Err(e) => { panic("spill-wide-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+      let mut has_disp32 = false;
+      let mut i = 0;
+      while i + 7 <= len(b) as i32 {
+        if b[i] == 0x4C && b[i + 1] == 0x89 && b[i + 2] == 0x9D && b[i + 3] == 0xD0 && b[i + 4] == 0xFE && b[i + 5] == 0xFF && b[i + 6] == 0xFF {
+          has_disp32 = true;
+        }
+        i = i + 1;
+      }
+      assert(has_disp32);
     },
   }
 }

@@ -29,11 +29,9 @@ TMP=$(mktemp -d /tmp/native_diff.XXXXXX)
 trap 'rm -rf "$TMP"' EXIT
 
 pass=0; failn=0
-# 8i: the spill corpus is per-arch — native7b (nine lives) rides
-# the amd64 lane (both-spilled div over nine div-free homes);
-# native7 (sixteen lives) rides arm64 only (amd64's 15-slot disp8
-# ceiling refuses it by name — pinned in the battery, not a
-# divergence); the wasm lane covers both
+# 8i + the disp32 slice: the spill corpus rides BOTH arches —
+# native7b (nine lives) and native7 (sixteen lives, its slots
+# past 15 on amd64 through the mod=10 disp32 tail)
 for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir/native5.rho tests/ir/native6.rho tests/ir/native7.rho tests/ir/native7b.rho; do
   base=$(basename "$f" .rho)
   # the wasm lane: boot builds, wasmtime runs (the exit law)
@@ -43,9 +41,6 @@ for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir
   # the native lane: the CLI seam, both arches (the fixture's
   # module siblings ride along — a `use` resolves beside the file)
   for arch in amd64 arm64; do
-    if [ "$base" = "native7" ] && [ "$arch" = "amd64" ]; then
-      continue
-    fi
     cp "$f" "$TMP/$base.$arch.rho"
     if [ -f "tests/ir/${base}lib.rho" ]; then
       cp "tests/ir/${base}lib.rho" "$TMP/${base}lib.rho"

@@ -3,9 +3,11 @@ fn main() -> i32 {
   // together — pressure over BOTH files' allocatable sets: eleven
   // homed GPRs on amd64 minus the div pair, fourteen on arm64)
   // with the div consuming the two longest-lived at the END: the
-  // both-spilled div path under real source. The expression if
-  // over two carried vars puts Reg args on a BrIf's EDGES (the
-  // landing-pad pms ride the same slot law)
+  // both-spilled div path under real source on BOTH arches (the
+  // disp32 frame lifted amd64's 15-slot disp8 ceiling — this was
+  // the arm64-only fixture before). The expression if over two
+  // carried vars puts Reg args on a BrIf's EDGES (the landing-pad
+  // pms ride the same slot law)
   let mut i: i64 = 1;
   let mut a: i64 = 2;
   let mut b: i64 = 3;

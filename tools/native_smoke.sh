@@ -49,6 +49,7 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            rholoop-amd64 rholoop-arm64 \
            rhodiv-amd64 rhodiv-arm64 \
            rhospill-amd64 rhospill-arm64 \
+           rhospillw-amd64 \
            amd64rt arm64rt; do
   awk -v sec="=$sec" '
     $0 == sec { in_sec = 1; next }
@@ -97,6 +98,7 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            rholoop-amd64 rholoop-arm64 \
            rhodiv-amd64 rhodiv-arm64 \
            rhospill-amd64 rhospill-arm64 \
+           rhospillw-amd64 \
            amd64rt arm64rt; do
   want=43
   [ "$sec" = "amd64iselbr" ] && want=7
@@ -127,6 +129,7 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "rhodiv-arm64" ] && want=42
   [ "$sec" = "rhospill-amd64" ] && want=42
   [ "$sec" = "rhospill-arm64" ] && want=42
+  [ "$sec" = "rhospillw-amd64" ] && want=42
   [ "$sec" = "amd64rt" ] && want=42
   [ "$sec" = "arm64rt" ] && want=42
   plat=linux/amd64

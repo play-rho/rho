@@ -664,6 +664,21 @@ fn amd64_xmmcode(name: string) -> Result[i32, string] {
   return Result.Err("isel_amd64: not an xmm: " + name);
 }
 // movsd xmm, [rbp-8(slot)-...] — a spill load
+// the [rbp-8(slot)-8] tail: disp8 while it fits, disp32 beyond
+// (the 15-slot disp8 ceiling lifted — frames to 4096 slots ride
+// mod=10; slot 15's -128 still seats in disp8's inclusive floor)
+fn emit_slot_modrm(mut a: Asm, regbits: i32, slot: i32) {
+  let d = -8 * slot - 8;
+  if d >= -128 {
+    let m = 0x45 | ((regbits & 7) << 3);
+    a.emit8(m as u8);
+    a.emit8(d as u8);
+  } else {
+    let m = 0x85 | ((regbits & 7) << 3);
+    a.emit8(m as u8);
+    a.emit32le(d as u32);
+  }
+}
 fn emit_f64_load(mut a: Asm, dst: i32, slot: i32) {
   a.emit8(0xF2);
   if dst > 7 {
@@ -671,10 +686,7 @@ fn emit_f64_load(mut a: Asm, dst: i32, slot: i32) {
   }
   a.emit8(0x0F);
   a.emit8(0x10);
-  let m = 0x45 | ((dst & 7) << 3);
-  a.emit8(m as u8);
-  let d = 255 - (slot * 8 + 7);
-  a.emit8(d as u8);
+  emit_slot_modrm(mut a, dst, slot);
 }
 // movsd [rbp-8(slot)-...], xmm — a spill store
 fn emit_f64_store(mut a: Asm, src: i32, slot: i32) {
@@ -684,10 +696,7 @@ fn emit_f64_store(mut a: Asm, src: i32, slot: i32) {
   }
   a.emit8(0x0F);
   a.emit8(0x11);
-  let m = 0x45 | ((src & 7) << 3);
-  a.emit8(m as u8);
-  let d = 255 - (slot * 8 + 7);
-  a.emit8(d as u8);
+  emit_slot_modrm(mut a, src, slot);
 }
 // movapd xmm_dst, xmm_src
 fn emit_movapd(mut a: Asm, dst: i32, src: i32) {
@@ -796,10 +805,7 @@ fn emit_ucomisd_mem(mut a: Asm, ar: i32, slot: i32) {
   }
   a.emit8(0x0F);
   a.emit8(0x2E);
-  let m = 0x45 | ((ar & 7) << 3);
-  a.emit8(m as u8);
-  let d = 255 - (slot * 8 + 7);
-  a.emit8(d as u8);
+  emit_slot_modrm(mut a, ar, slot);
 }
 // cmp [rbp-8(slot)-8], r64 — the both-spilled INT form (x rides
 // its slot; y's reload owns r10)
@@ -807,10 +813,7 @@ fn emit_cmp_mem(mut a: Asm, yr: i32, xslot: i32) {
   let rex = 0x48 | ((yr >> 3) << 2);
   a.emit8(rex as u8);
   a.emit8(0x39);
-  let m = 0x45 | ((yr & 7) << 3);
-  a.emit8(m as u8);
-  let d = 255 - (xslot * 8 + 7);
-  a.emit8(d as u8);
+  emit_slot_modrm(mut a, yr, xslot);
 }
 // cmp r64, [rbp-slot*8-8] — the 0x3B mirror (reg minus memory):
 // a literal x seated in r10 against a spilled y (8i)
@@ -818,10 +821,7 @@ fn emit_cmp_rmem(mut a: Asm, xr: i32, yslot: i32) {
   let rex = 0x48 | ((xr >> 3) << 2);
   a.emit8(rex as u8);
   a.emit8(0x3B);
-  let m = 0x45 | ((xr & 7) << 3);
-  a.emit8(m as u8);
-  let d = 255 - (yslot * 8 + 7);
-  a.emit8(d as u8);
+  emit_slot_modrm(mut a, xr, yslot);
 }
 // xor r32, r32 (the zeroing discipline — 32-bit writes zero the
 // whole register, REX for the high files)
@@ -878,10 +878,7 @@ fn emit_subsd_mem(mut a: Asm, slot: i32) {
   a.emit8(0x44);
   a.emit8(0x0F);
   a.emit8(0x5C);
-  let m = 0x45 | ((14 & 7) << 3);
-  a.emit8(m as u8);
-  let d = 255 - (slot * 8 + 7);
-  a.emit8(d as u8);
+  emit_slot_modrm(mut a, 14, slot);
 }
 // movq rcx, xmm14 (the bits bridge — 66 REX.W+R 0F 7E /r)
 fn emit_movq_gpr_xmm14(mut a: Asm) {
@@ -1008,23 +1005,17 @@ fn emit_movabs(mut a: Asm, rm: i32, v: i64) {
 // first high-reg spill)
 fn emit_spill_store(mut a: Asm, src: i32, slot: i32) {
   let r1 = 0x48 | ((src >> 3) << 2);
-  let r2 = 0x45 | ((src & 7) << 3);
   a.emit8(r1 as u8);
   a.emit8(0x89);
-  a.emit8(r2 as u8);
-  let d = 255 - (slot * 8 + 7);
-  a.emit8(d as u8);
+  emit_slot_modrm(mut a, src, slot);
 }
 // mov dst, [rbp-8(slot)-...] — a spill load into a GPR (same
 // REX.R law: the dst rides the reg field)
 fn emit_spill_load(mut a: Asm, dst: i32, slot: i32) {
   let r1 = 0x48 | ((dst >> 3) << 2);
-  let r2 = 0x45 | ((dst & 7) << 3);
   a.emit8(r1 as u8);
   a.emit8(0x8B);
-  a.emit8(r2 as u8);
-  let d = 255 - (slot * 8 + 7);
-  a.emit8(d as u8);
+  emit_slot_modrm(mut a, dst, slot);
 }
 // mov r64, [base+disp] — SIB for rsp/r12 bases, disp8 under
 // 128, disp32 otherwise (REX from both regs)
@@ -1786,11 +1777,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       bi2 = bi2 + 1;
     }
   };
-  // the spill disp8 law: every slot rides [rbp-8k-8], and disp8
-  // bottoms out at -128 — 15 slots is the frame's ceiling (the
-  // disp32 frame rides a later slice)
-  if sel.frameslots > 15 {
-    return Result.Err("isel_amd64: frame over 15 slots rides a later slice (the spill disp8 ceiling)");
+  // the frame ceiling: the disp8 floor (-128) lifted through the
+  // mod=10 disp32 tail (emit_slot_modrm) — 4096 slots (32KB) is
+  // the sanity cap, far past any fn the surface can build today
+  if sel.frameslots > 4096 {
+    return Result.Err("isel_amd64: frame over 4096 slots (the 32KB frame ceiling)");
   }
   // prologue: push rbp; mov rbp,rsp; sub rsp, framesz (aligned)
   a.emit8(0x55);

@@ -2127,6 +2127,23 @@ and `intrinsics.native` (D6).
       their labels). The fns await their compiler consumers (the
       memcpy fold, the panic mapping) — the seam's rt list still
       carries nwrite/nexit only.]
+      [slice 8j landed 2026-10-09 session 26: the disp32 frame
+      — amd64's 15-slot disp8 ceiling LIFTED. Every slot-addressing
+      helper (spill load/store, f64 load/store, ucomisd/subsd
+      mem forms, cmp mem/reg-mem) now rides ONE shared tail
+      (emit_slot_modrm): mod=01 disp8 while -8(slot)-8 >= -128
+      (the bytes IDENTICAL to the old emission — every existing
+      pin held untouched), mod=10 disp32 beyond; the refusal
+      moved to a 4096-slot sanity cap (32KB — far past anything
+      the surface builds). The unlock: native7 (sixteen lives)
+      now BUILDS and EXECS on amd64 too — it was the arm64-only
+      spill fixture (its slots ride past 15 through the mod=10
+      tail: 4C 89 9D D0 FE FF FF = mov [rbp-0x130], r11, pinned
+      in the battery row that used to pin the refusal); the
+      demo/smoke grew =rhospillw-amd64 (35 images EXEC);
+      native_diff unskipped native7/amd64 (17 rows). arm64
+      needed nothing — its sp-relative imm12 scaling never had
+      the ceiling.]
 
       [slice 10 REGISTERED 2026-10-09 session 26 (docs-only — the
       same unregistered-row gap as slice 9: the plan names it, no

@@ -750,10 +750,20 @@ fn main() {
       }
     },
   }
-  // native7 (sixteen lives over arm64's fourteen homes — amd64's
-  // 15-slot disp8 ceiling refuses this shape by name, pinned in
-  // the battery): the both-spilled div + the slot-slot edge
-  // bridges -> 42
+  // the disp32 slice: native7 now builds on amd64 too (the
+  // 15-slot disp8 ceiling lifted through the mod=10 tail) — the
+  // sixteen-live frame rides slots past 15 -> 42
+  match build_native("tests/ir/native7.rho", "amd64") {
+    Result.Err(e) => { printf("ERR spillw-amd64 {}\n", e); },
+    Result.Ok(img) => {
+      printf("=rhospillw-amd64\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i] as i64);
+        i = i + 1;
+      }
+    },
+  }
   match build_native("tests/ir/native7.rho", "arm64") {
     Result.Err(e) => { printf("ERR spill-arm64 {}\n", e); },
     Result.Ok(img) => {
