@@ -2127,6 +2127,48 @@ and `intrinsics.native` (D6).
       their labels). The fns await their compiler consumers (the
       memcpy fold, the panic mapping) — the seam's rt list still
       carries nwrite/nexit only.]
+      [slice 9b cut 2 landed 2026-10-09 session 27: the bump
+      allocator + the RW bss segment. nalloc(size) on BOTH ISAs
+      over elf_static_rw's second PT_LOAD (R|W at BSS_BASE
+      0x600000, memsz only, kernel zero-filled; bsssz==0 keeps
+      the historical one-segment shape byte-identical; a 64MiB
+      sanity cap refuses by name): the bss cell's first qword IS
+      the next-free offset, zero means uninitialized (lazy-init
+      to 8, past the cell itself), the block = base+offset, the
+      new offset = align8(offset+size), returned in rax/x0.
+      THREE DEFECTS the review+first-exec caught (the draft sat
+      byte-verified but with a single-call aligned-size demo
+      that masked every one): (1) amd64's align mask ran
+      (offset+size)&-8 — DOWN, not up: an unaligned size walked
+      next-free BACKWARD onto the block it just returned (size=4:
+      two calls give the same address); the fix adds rdi,7 (the
+      new mn_add_r_imm8) before the lea+and. (2) mn_cbnz's
+      encoding: base 0xB4 is CBZ (the INVERTED test; CBNZ is
+      0xB5) AND rt rode <<5 — smeared into imm19, the word read
+      CBZ x0 with a garbage displacement; the law is Rt RAW at
+      bits 4:0. (3) the SAME 0xB4|hr<<5 shape in isel_arm64's
+      TWO unfused-brif sites (slice-4 vintage, latent since —
+      every exec'd brif was cmp-fused onto B.cond): fixed at
+      both, pinned by a new battery row (Const + BrIf(Reg) ->
+      0xB5000040), the exact defect class 5d closed for B.cond.
+      THE DIFFERENTIAL DEMO (rt9c): a THREE-block caller —
+      p1=alloc(16) 'Q'*8, p2=alloc(12) 'Z'*12 (UNALIGNED), p3=
+      alloc(8) 'W'*8, all writes AFTER all memsets so a clobber
+      shows in the bytes — defect 1 would print line2
+      ZZZZZZZZWWWW, defect 2/3 would re-serve p1 and print
+      line1 ZZZZZZZZ; the smoke asserts all three lines
+      (QQQQQQQQ/ZZZZZZZZZZZZ/WWWWWWWW) on BOTH arches under
+      real kernels. The mnemonic layer grew: mn_mov_r_mr/
+      mov_mr_r/test_rr/jne/lea_rr/and_r_imm/add_r_imm8 (amd64),
+      mn_ldr_x/str_x/cbnz/strb_imm/bic/add_rr (arm64), and
+      mn_movb_mr_imm8 (the planted newline, the SIB law for
+      the r12/r13/r14 demo parks). battery_native 63/63 (the
+      9b-cut-2 row: both fns' exact bytes, the RW phdr law —
+      phnum 2, entry +176, p_flags 6, BSS_BASE, memsz 4096 —
+      the bsssz-0 byte-identity, the cap refusal); native_smoke
+      THIRTY-SIX images EXEC, PASS. The allocator awaits its
+      compiler consumer (the seam's rt list still nwrite/nexit;
+      the rho heap over the bss window rides a later cut).]
       [slice 8j landed 2026-10-09 session 26: the disp32 frame
       — amd64's 15-slot disp8 ceiling LIFTED. Every slot-addressing
       helper (spill load/store, f64 load/store, ucomisd/subsd

@@ -50,7 +50,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            rhodiv-amd64 rhodiv-arm64 \
            rhospill-amd64 rhospill-arm64 \
            rhospillw-amd64 \
-           amd64rt arm64rt; do
+           amd64rt arm64rt \
+           amd64alloc arm64alloc; do
   awk -v sec="=$sec" '
     $0 == sec { in_sec = 1; next }
     /^=/ { in_sec = 0; next }
@@ -99,7 +100,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            rhodiv-amd64 rhodiv-arm64 \
            rhospill-amd64 rhospill-arm64 \
            rhospillw-amd64 \
-           amd64rt arm64rt; do
+           amd64rt arm64rt \
+           amd64alloc arm64alloc; do
   want=43
   [ "$sec" = "amd64iselbr" ] && want=7
   [ "$sec" = "arm64iselbr" ] && want=7
@@ -132,6 +134,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "rhospillw-amd64" ] && want=42
   [ "$sec" = "amd64rt" ] && want=42
   [ "$sec" = "arm64rt" ] && want=42
+  [ "$sec" = "amd64alloc" ] && want=42
+  [ "$sec" = "arm64alloc" ] && want=42
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
@@ -149,6 +153,7 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "rhodiv-arm64" ] && plat=linux/arm64
   [ "$sec" = "rhospill-arm64" ] && plat=linux/arm64
   [ "$sec" = "arm64rt" ] && plat=linux/arm64
+  [ "$sec" = "arm64alloc" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
@@ -170,6 +175,20 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
         || fail "$sec stdout: expected line1 ABC, got ($out)"
       printf '%s\n' "$out" | sed -n '2p' | grep -q '^ZZZ$' \
         || fail "$sec stdout: expected line2 ZZZ, got ($out)"
+      ;;
+    # 9b cut 2: the bump allocator's first exec — the three-block
+    # differential: alloc(16)'Q'*8 / alloc(12)'Z'*12 (the
+    # unaligned size) / alloc(8)'W'*8, planted newlines, three
+    # writes (the RW bss window at 0x600000 proves writable +
+    # persistent; an align or lazy-init regression shows in the
+    # bytes — see the demo's rt9c comment)
+    amd64alloc|arm64alloc)
+      printf '%s\n' "$out" | sed -n '1p' | grep -q '^QQQQQQQQ$' \
+        || fail "$sec stdout: expected line1 QQQQQQQQ, got ($out)"
+      printf '%s\n' "$out" | sed -n '2p' | grep -q '^ZZZZZZZZZZZZ$' \
+        || fail "$sec stdout: expected line2 ZZZZZZZZZZZZ, got ($out)"
+      printf '%s\n' "$out" | sed -n '3p' | grep -q '^WWWWWWWW$' \
+        || fail "$sec stdout: expected line3 WWWWWWWW, got ($out)"
       ;;
   esac
   say "leg 2 ok: $sec exit($want) under $plat"

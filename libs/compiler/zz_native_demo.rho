@@ -28,6 +28,11 @@ use backends.native.mn_bl;
 use backends.native.mn_movz;
 use backends.native.mn_sub_imm;
 use backends.native.mn_movk16;
+use backends.native.mn_mov_r64_r64;
+use backends.native.mn_mov_x;
+use backends.native.mn_strb_imm;
+use backends.native.mn_movb_mr_imm8;
+use backends.native.elf_static_rw;
 use driver.build_native;
 use std.collections.Vec;
 use ir.IrFunc;
@@ -209,6 +214,169 @@ fn rt9b_body_arm64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> Resu
     }
   };
   a.label("rt9b_exit");
+  {
+    let mut z = 0;
+    while z < len(ex) as i32 {
+      a.emit8(ex[z]);
+      z = z + 1;
+    }
+  };
+  return a.finish_branches();
+}
+// the 9b-cut-2 caller bodies — a THREE-block differential over
+// the bump allocator, shaped so each latent defect the review
+// caught leaves a visible trace: p1=alloc(16) 'Q'*8, p2=alloc(12)
+// 'Z'*12 (UNALIGNED — the amd64 align-down draft walked next-free
+// backward onto the returned block), p3=alloc(8) 'W'*8 (the
+// SECOND call exercises the lazy-init skip — the draft's broken
+// CBNZ re-ran the init and re-served p1's address). All three
+// blocks write AFTER all three memsets, so a clobber shows in the
+// bytes: expected stdout QQQQQQQQ / ZZZZZZZZZZZZ / WWWWWWWW
+fn rt9c_body_amd64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  // p1/p2/p3 park in the callee-saved r12/r13/r14 (the rt fns
+  // clobber rax/rcx/rdx/r8 — syscall eats rcx/r11 too)
+  mn_mov_r64_imm32(mut a, 7, 16);
+  mn_call(mut a, "rt9c_alloc");
+  mn_mov_r64_r64(mut a, 12, 0);
+  mn_mov_r64_imm32(mut a, 7, 12);
+  mn_call(mut a, "rt9c_alloc");
+  mn_mov_r64_r64(mut a, 13, 0);
+  mn_mov_r64_imm32(mut a, 7, 8);
+  mn_call(mut a, "rt9c_alloc");
+  mn_mov_r64_r64(mut a, 14, 0);
+  mn_mov_r64_r64(mut a, 7, 12);
+  mn_mov_r64_imm32(mut a, 6, 81);
+  mn_mov_r64_imm32(mut a, 2, 8);
+  mn_call(mut a, "rt9c_memset");
+  mn_mov_r64_r64(mut a, 7, 13);
+  mn_mov_r64_imm32(mut a, 6, 90);
+  mn_mov_r64_imm32(mut a, 2, 12);
+  mn_call(mut a, "rt9c_memset");
+  mn_mov_r64_r64(mut a, 7, 14);
+  mn_mov_r64_imm32(mut a, 6, 87);
+  mn_mov_r64_imm32(mut a, 2, 8);
+  mn_call(mut a, "rt9c_memset");
+  // the planted newlines (the SIB law rides the r12/r13/r14 bases)
+  mn_movb_mr_imm8(mut a, 12, 8, 10);
+  mn_movb_mr_imm8(mut a, 13, 12, 10);
+  mn_movb_mr_imm8(mut a, 14, 8, 10);
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_mov_r64_r64(mut a, 6, 12);
+  mn_mov_r64_imm32(mut a, 2, 9);
+  mn_call(mut a, "rt9c_write");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_mov_r64_r64(mut a, 6, 13);
+  mn_mov_r64_imm32(mut a, 2, 13);
+  mn_call(mut a, "rt9c_write");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_mov_r64_r64(mut a, 6, 14);
+  mn_mov_r64_imm32(mut a, 2, 9);
+  mn_call(mut a, "rt9c_write");
+  mn_mov_r64_imm32(mut a, 7, 42);
+  mn_call(mut a, "rt9c_exit");
+  a.label("rt9c_alloc");
+  {
+    let mut z = 0;
+    while z < len(al) as i32 {
+      a.emit8(al[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9c_memset");
+  {
+    let mut z = 0;
+    while z < len(ms) as i32 {
+      a.emit8(ms[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9c_write");
+  {
+    let mut z = 0;
+    while z < len(wr) as i32 {
+      a.emit8(wr[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9c_exit");
+  {
+    let mut z = 0;
+    while z < len(ex) as i32 {
+      a.emit8(ex[z]);
+      z = z + 1;
+    }
+  };
+  return a.finish();
+}
+fn rt9c_body_arm64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  // the twin: p1/p2/p3 park in the callee-saved x19/x20/x21
+  mn_movz(mut a, 0, 16);
+  mn_bl(mut a, "rt9c_alloc");
+  mn_mov_x(mut a, 19, 0);
+  mn_movz(mut a, 0, 12);
+  mn_bl(mut a, "rt9c_alloc");
+  mn_mov_x(mut a, 20, 0);
+  mn_movz(mut a, 0, 8);
+  mn_bl(mut a, "rt9c_alloc");
+  mn_mov_x(mut a, 21, 0);
+  mn_mov_x(mut a, 0, 19);
+  mn_movz(mut a, 1, 81);
+  mn_movz(mut a, 2, 8);
+  mn_bl(mut a, "rt9c_memset");
+  mn_mov_x(mut a, 0, 20);
+  mn_movz(mut a, 1, 90);
+  mn_movz(mut a, 2, 12);
+  mn_bl(mut a, "rt9c_memset");
+  mn_mov_x(mut a, 0, 21);
+  mn_movz(mut a, 1, 87);
+  mn_movz(mut a, 2, 8);
+  mn_bl(mut a, "rt9c_memset");
+  // the planted newlines
+  mn_movz(mut a, 9, 10);
+  mn_strb_imm(mut a, 9, 19, 8);
+  mn_strb_imm(mut a, 9, 20, 12);
+  mn_strb_imm(mut a, 9, 21, 8);
+  mn_movz(mut a, 0, 1);
+  mn_mov_x(mut a, 1, 19);
+  mn_movz(mut a, 2, 9);
+  mn_bl(mut a, "rt9c_write");
+  mn_movz(mut a, 0, 1);
+  mn_mov_x(mut a, 1, 20);
+  mn_movz(mut a, 2, 13);
+  mn_bl(mut a, "rt9c_write");
+  mn_movz(mut a, 0, 1);
+  mn_mov_x(mut a, 1, 21);
+  mn_movz(mut a, 2, 9);
+  mn_bl(mut a, "rt9c_write");
+  mn_movz(mut a, 0, 42);
+  mn_bl(mut a, "rt9c_exit");
+  a.label("rt9c_alloc");
+  {
+    let mut z = 0;
+    while z < len(al) as i32 {
+      a.emit8(al[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9c_memset");
+  {
+    let mut z = 0;
+    while z < len(ms) as i32 {
+      a.emit8(ms[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9c_write");
+  {
+    let mut z = 0;
+    while z < len(wr) as i32 {
+      a.emit8(wr[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9c_exit");
   {
     let mut z = 0;
     while z < len(ex) as i32 {
@@ -869,6 +1037,98 @@ fn main() {
                                 img.push(10);
                                 printf("=arm64rt\n");
                                 dump(EM_AARCH64, img.items());
+                              },
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+      },
+    }
+  };
+  // 9b cut 2: the allocator + the RW bss — the three-block
+  // differential (alloc 16/12/8, memsets, three writes with
+  // planted newlines, exit 42; elf_static_rw adds the second
+  // PT_LOAD R|W at 0x600000 — the kernel zero-fills the window,
+  // nalloc bumps over it)
+  {
+    match rt_fn_bytes_amd64("nalloc") {
+      Result.Err(e) => { printf("ERR rt-alloc {}\n", e); },
+      Result.Ok(al) => {
+        match rt_fn_bytes_amd64("nmemset") {
+          Result.Err(e2) => { printf("ERR rt-memset2 {}\n", e2); },
+          Result.Ok(ms) => {
+            match rt_fn_bytes_amd64("nwrite") {
+              Result.Err(e3) => { printf("ERR rt-write2 {}\n", e3); },
+              Result.Ok(wr) => {
+                match rt_fn_bytes_amd64("nexit") {
+                  Result.Err(e4) => { printf("ERR rt-exit2 {}\n", e4); },
+                  Result.Ok(ex) => {
+                    match rt9c_body_amd64(al, ms, wr, ex) {
+                      Result.Err(e5) => { printf("ERR rt9c-asm {}\n", e5); },
+                      Result.Ok(body) => {
+                        match entry_stub_amd64(body) {
+                          Result.Err(e6) => { printf("ERR rt9c-stub {}\n", e6); },
+                          Result.Ok(full) => {
+                            printf("=amd64alloc\n");
+                            match elf_static_rw(EM_X86_64, full, 4096) {
+                              Result.Err(e7) => { printf("ERR rt9c-elf {}\n", e7); },
+                              Result.Ok(img) => {
+                                let mut i = 0;
+                                while i < len(img) as i32 {
+                                  printf("{}\n", img[i] as i64);
+                                  i = i + 1;
+                                }
+                              },
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+      },
+    }
+  };
+  // the arm64 twin
+  {
+    match rt_fn_bytes_arm64("nalloc") {
+      Result.Err(e) => { printf("ERR rt-alloc-arm {}\n", e); },
+      Result.Ok(al) => {
+        match rt_fn_bytes_arm64("nmemset") {
+          Result.Err(e2) => { printf("ERR rt-memset2-arm {}\n", e2); },
+          Result.Ok(ms) => {
+            match rt_fn_bytes_arm64("nwrite") {
+              Result.Err(e3) => { printf("ERR rt-write2-arm {}\n", e3); },
+              Result.Ok(wr) => {
+                match rt_fn_bytes_arm64("nexit") {
+                  Result.Err(e4) => { printf("ERR rt-exit2-arm {}\n", e4); },
+                  Result.Ok(ex) => {
+                    match rt9c_body_arm64(al, ms, wr, ex) {
+                      Result.Err(e5) => { printf("ERR rt9c-asm-arm {}\n", e5); },
+                      Result.Ok(body) => {
+                        match entry_stub_arm64(body) {
+                          Result.Err(e6) => { printf("ERR rt9c-stub-arm {}\n", e6); },
+                          Result.Ok(full) => {
+                            printf("=arm64alloc\n");
+                            match elf_static_rw(EM_AARCH64, full, 4096) {
+                              Result.Err(e7) => { printf("ERR rt9c-elf-arm {}\n", e7); },
+                              Result.Ok(img) => {
+                                let mut i = 0;
+                                while i < len(img) as i32 {
+                                  printf("{}\n", img[i] as i64);
+                                  i = i + 1;
+                                }
                               },
                             }
                           },

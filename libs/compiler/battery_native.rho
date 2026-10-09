@@ -18,6 +18,7 @@ use backends.native.isel_module_amd64;
 use backends.native.isel_module_arm64;
 use backends.native.reg_of;
 use backends.native.elf_static;
+use backends.native.elf_static_rw;
 use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
@@ -2261,3 +2262,146 @@ test "native 9b: the runtime lib's first cut (memcpy/memset/abort, both ISAs)" {
     },
   }
 }
+
+test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
+  // nalloc amd64: movabs rax,BSS_BASE; mov rcx,[rax]; test/jne
+  // the lazy init (rcx=8, past the next-free cell itself); then
+  // THE EPSILON the review caught — add rdi,7 before the mask:
+  // the draft's (offset+size)&-8 rounds DOWN, so an unaligned
+  // size walked next-free BACKWARD onto the block it just
+  // returned (size=4: two calls give the same address); the
+  // arm64 twin carried the +7 all along
+  match rt_fn_bytes_amd64("nalloc") {
+    Result.Err(e) => { panic("rt9c-alloc-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 52);
+      // movabs rax, 0x600000 (LE: 00 00 60 then five zeros)
+      assert(b[0] == 0x48 && b[1] == 0xB8);
+      assert(b[2] == 0x00 && b[3] == 0x00 && b[4] == 0x60);
+      assert(b[5] == 0 && b[6] == 0 && b[7] == 0);
+      assert(b[8] == 0 && b[9] == 0);
+      // mov rcx,[rax]; test rcx,rcx
+      assert(b[10] == 0x48 && b[11] == 0x8B && b[12] == 0x08);
+      assert(b[13] == 0x48 && b[14] == 0x85 && b[15] == 0xC9);
+      // jne rel32 — the fixup patches to +7 (over the lazy-init mov)
+      assert(b[16] == 0x0F && b[17] == 0x85);
+      assert(b[18] == 7 && b[19] == 0 && b[20] == 0 && b[21] == 0);
+      // mov rcx,8 (the first-free seat)
+      assert(b[22] == 0x48 && b[23] == 0xC7 && b[24] == 0xC1 && b[25] == 8);
+      // add rdi,7 — THE EPSILON (bytes 29..32; 26..28 the imm32 tail)
+      assert(b[29] == 0x48 && b[30] == 0x83 && b[31] == 0xC7 && b[32] == 7);
+      // lea rdx,[rcx+rdi]; and rdx,-8 (the align-UP)
+      assert(b[33] == 0x48 && b[34] == 0x8D && b[35] == 0x14 && b[36] == 0x0F);
+      assert(b[37] == 0x48 && b[38] == 0x81 && b[39] == 0xE2 && b[40] == 0xF8);
+      // mov [rax],rdx (the new next-free); lea rax,[rax+rcx]
+      // (SIB index=rax base=rcx = 0x01); ret
+      assert(b[44] == 0x48 && b[45] == 0x89 && b[46] == 0x10);
+      assert(b[47] == 0x48 && b[48] == 0x8D && b[49] == 0x04 && b[50] == 0x01);
+      assert(b[51] == 0xC3);
+    },
+  }
+  // nalloc arm64: x9 = the bss cell, x10 the offset, the +7/BIC
+  // align-up, x11 the new next-free, x0 the returned block
+  match rt_fn_bytes_arm64("nalloc") {
+    Result.Err(e) => { panic("rt9c-alloc-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 48);
+      assert(wd(b, 0) == 0xD2800009);  // movz x9,#0
+      assert(wd(b, 4) == 0xF2A00C09);  // movk x9,#0x60,lsl#16 -> 0x600000
+      assert(wd(b, 8) == 0xF940012A);  // ldr x10,[x9]
+      // CBNZ x10,+2 — 0xB5 base (0xB4 is CBZ, the INVERTED
+      // test) with Rt RAW at bits 4:0 (the draft's rt<<5 smeared
+      // the register into imm19 and the word read CBZ x0):
+      // 0xB5000000 | 2<<5 | 10
+      assert(wd(b, 12) == 0xB500004A);
+      assert(wd(b, 16) == 0xD280010A); // movz x10,#8
+      assert(wd(b, 20) == 0x8B00014B); // add x11,x10,x0
+      assert(wd(b, 24) == 0x91001D6B); // add x11,x11,#7 (the epsilon twin)
+      assert(wd(b, 28) == 0xD28000EC); // movz x12,#7
+      assert(wd(b, 32) == 0x8A2C016B); // bic x11,x11,x12
+      assert(wd(b, 36) == 0xF900012B); // str x11,[x9]
+      assert(wd(b, 40) == 0x8B0A0120); // add x0,x9,x10 (rm=10<<16)
+      assert(wd(b, 44) == 0xD65F03C0); // ret
+    },
+  }
+  // the RW bss segment law: e_phnum 2, e_entry moved to +176,
+  // the second phdr PT_LOAD R|W at BSS_BASE with memsz only
+  let code = demo_exit_amd64();
+  match elf_static_rw(EM_X86_64, code, 4096) {
+    Result.Err(e) => { panic("rt9c-elf-rw: " + e); },
+    Result.Ok(img) => {
+      // 64 + 2*56 + 12
+      assert(len(img) == 188);
+      assert(img[0] == 127 && img[1] == 69 && img[2] == 76 && img[3] == 70);
+      // e_phnum == 2
+      assert(img[56] == 2 && img[57] == 0);
+      // e_entry == ELF_BASE + 176 = 0x4000B0
+      assert(img[24] == 0xB0 && img[25] == 0x00 && img[26] == 0x40);
+      assert(img[27] == 0 && img[28] == 0 && img[29] == 0 && img[30] == 0 && img[31] == 0);
+      // phdr2 at 120: PT_LOAD(1), flags R|W(6)
+      assert(img[120] == 1 && img[121] == 0 && img[122] == 0 && img[123] == 0);
+      assert(img[124] == 6 && img[125] == 0 && img[126] == 0 && img[127] == 0);
+      // p_offset = 0 (8 bytes, no file backing)
+      assert(img[128] == 0 && img[129] == 0 && img[130] == 0 && img[131] == 0);
+      assert(img[132] == 0 && img[133] == 0 && img[134] == 0 && img[135] == 0);
+      // p_vaddr = p_paddr = BSS_BASE = 0x600000
+      assert(img[136] == 0 && img[137] == 0 && img[138] == 0x60);
+      assert(img[139] == 0 && img[140] == 0 && img[141] == 0 && img[142] == 0 && img[143] == 0);
+      assert(img[144] == 0 && img[145] == 0 && img[146] == 0x60);
+      assert(img[147] == 0 && img[148] == 0 && img[149] == 0 && img[150] == 0 && img[151] == 0);
+      // p_filesz = 0 (8 bytes)
+      assert(img[152] == 0 && img[153] == 0 && img[154] == 0 && img[155] == 0);
+      assert(img[156] == 0 && img[157] == 0 && img[158] == 0 && img[159] == 0);
+      // p_memsz = p_align = 4096
+      assert(img[160] == 0 && img[161] == 0x10);
+      assert(img[162] == 0 && img[163] == 0 && img[164] == 0 && img[165] == 0);
+      assert(img[168] == 0 && img[169] == 0x10);
+    },
+  }
+  // bsssz 0 is byte-identical to the historical one-segment writer
+  match elf_static(EM_X86_64, code) {
+    Result.Err(e) => { panic("rt9c-elf-one: " + e); },
+    Result.Ok(one) => {
+      match elf_static_rw(EM_X86_64, code, 0) {
+        Result.Err(e2) => { panic("rt9c-elf-zero: " + e2); },
+        Result.Ok(zero) => { assert(eq_bytes(one, zero)); },
+      }
+    },
+  }
+  // the 64MiB sanity cap refuses BY NAME
+  match elf_static_rw(EM_X86_64, code, 67108865) {
+    Result.Ok(b) => { panic("the bss cap must refuse, got " + format("{}", len(b) as i64)); },
+    Result.Err(e) => { assert(str_contains(e, "64MiB")); },
+  }
+}
+
+test "isel_arm64: the unfused brif rides CBNZ (0xB5 base, Rt raw)" {
+  // a Reg condition (no fused Cmp): Const(1) then BrIf — the
+  // slice-4 shape (0xB4|hr<<5) read as CBZ x0 with the register
+  // smeared into imm19; every exec'd brif was cmp-fused, so the
+  // defect stood until the 9b-cut-2 review. The law: CBNZ Xt =
+  // 0xB5000000 | imm19<<5 | Rt(raw)
+  let lv = Vec[u32] { buf: [0], n: 1 };
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.BrIf(Val.Reg(0), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+  let mut ia = Vec[Inst] { buf: [], n: 0 };
+  ia.push(Inst { dst: 1, op: IrOp.Const(Val.I64(42)) });
+  b1.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: ia, term: Term.Ret(Val.Reg(1)) });
+  let mut ib = Vec[Inst] { buf: [], n: 0 };
+  ib.push(Inst { dst: 2, op: IrOp.Const(Val.I64(7)) });
+  b1.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: ib, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "ub", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => { panic("ubrif: " + e); },
+    Result.Ok(b) => {
+      // w0: movz x0,#1 (the const); w1: CBNZ x0,+2 (over the
+      // else-B); w2: B .be (+3); then the two arms
+      assert(wd(b, 0) == 0xD2800020);
+      assert(wd(b, 4) == 0xB5000040);
+      assert(wd(b, 8) == 0x14000003);
+    },
+  }
+}
+

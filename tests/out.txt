@@ -212,6 +212,7 @@ ok   file:tests/lang/match_test.rho
 ok   file:tests/lang/method_gparams_test.rho
 ok   file:tests/lang/mut_param_test.rho
 ok   file:tests/lang/mut_test.rho
+ok   file:tests/lang/nested_enum_pat_test.rho
 ok   file:tests/lang/ok_or_test.rho
 ok   file:tests/lang/option_test.rho
 ok   file:tests/lang/overload_test.rho
@@ -296,4 +297,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-298/298 passed
+299/299 passed

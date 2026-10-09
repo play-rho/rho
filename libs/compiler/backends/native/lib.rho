@@ -4651,7 +4651,11 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       Result.Err(e) => { return Result.Err(e); },
                       Result.Ok(hr) => {
                         // CBNZ Xs, .skip (skip the else-branch B)
-                        a.note_branch(lp + "b" + format("{}", bt as i64), (0xB4000000 as u32) | ((hr as u32) << 5), 19);
+                        // — 0xB5 base, Rt raw (the slice-4 shape
+                        // 0xB4|hr<<5 read as CBZ x0 with the hr
+                        // smeared into imm19; every exec'd brif
+                        // was cmp-fused, so it never fired)
+                        a.note_branch(lp + "b" + format("{}", bt as i64), (0xB5000000 as u32) | ((hr as u32) & 31), 19);
                         // fallthrough guard: the B below is the
                         // else; CBNZ must jump PAST it (+2 words)
                       },
@@ -4683,7 +4687,8 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                     match arm64_regcode(h) {
                       Result.Err(e) => { return Result.Err(e); },
                       Result.Ok(hr) => {
-                        a.note_branch(padt, (0xB4000000 as u32) | ((hr as u32) << 5), 19);
+                        // the 0xB5/Rt-raw law (the argless twin)
+                        a.note_branch(padt, (0xB5000000 as u32) | ((hr as u32) & 31), 19);
                       },
                     }
                   },
@@ -4894,6 +4899,111 @@ pub fn mn_sub_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
   let w = (0xD1000000 as i64) | ((imm as i64) << 10) | ((rn as i64) << 5) | (rd as i64);
   a.emit32le(w as u32);
 }
+// mov r64, [r64] (REX.W 8B /r, mod=00 — the indirect load)
+pub fn mn_mov_r_mr(mut a: Asm, dr: i32, br: i32) {
+  let rex = 0x48 | ((dr >> 3) << 2) | (br >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x8B);
+  let m = ((dr & 7) << 3) | (br & 7);
+  a.emit8(m as u8);
+}
+// mov [r64], r64 (REX.W 89 /r, mod=00 — the indirect store)
+pub fn mn_mov_mr_r(mut a: Asm, br: i32, sr: i32) {
+  let rex = 0x48 | ((sr >> 3) << 2) | (br >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x89);
+  let m = ((sr & 7) << 3) | (br & 7);
+  a.emit8(m as u8);
+}
+// test r64, r64 (85 /r — the zero check)
+pub fn mn_test_rr(mut a: Asm, r1: i32, r2: i32) {
+  let rex = 0x48 | ((r2 >> 3) << 2) | (r1 >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x85);
+  let m = 0xC0 | ((r2 & 7) << 3) | (r1 & 7);
+  a.emit8(m as u8);
+}
+// jne rel32 (0F 85 — the label fixup)
+pub fn mn_jne(mut a: Asm, label: string) {
+  a.emit8(0x0F);
+  a.emit8(0x85);
+  a.rel32(label, 0);
+}
+// lea r64, [r64+r64] (48 8D /r with the SIB pair)
+pub fn mn_lea_rr(mut a: Asm, dr: i32, b1: i32, b2: i32) {
+  let rex = 0x48 | ((dr >> 3) << 2) | ((b1 >> 3) << 1) | (b2 >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x8D);
+  let m = 0x04 | ((dr & 7) << 3);
+  a.emit8(m as u8);
+  let sib = ((b1 & 7) << 3) | (b2 & 7);
+  a.emit8(sib as u8);
+}
+// and r64, imm32 sign-extended (REX.W 81 /4 id — the 8-align mask)
+pub fn mn_and_r_imm(mut a: Asm, r: i32, imm: i32) {
+  let rex = 0x48 | (r >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x81);
+  let m = 0xC0 | 4 << 3 | (r & 7);
+  a.emit8(m as u8);
+  a.emit32le(imm as u32);
+}
+// add r64, imm8 sign-extended (REX.W 83 /0 ib — the align-up epsilon)
+pub fn mn_add_r_imm8(mut a: Asm, r: i32, imm: i32) {
+  let rex = 0x48 | (r >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x83);
+  let m = 0xC0 | (r & 7);
+  a.emit8(m as u8);
+  a.emit8(imm as u8);
+}
+// mov byte [r64+disp8], imm8 (C6 /0 — the planted newline; the
+// SIB law for the rsp/r12 bases, index-none SIB 0x24)
+pub fn mn_movb_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
+  let rex = 0x40 | (br >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0xC6);
+  let mut m = 0x40 | (br & 7);
+  if (br & 7) == 4 {
+    m = 0x44;
+  }
+  a.emit8(m as u8);
+  if (br & 7) == 4 {
+    a.emit8(0x24);
+  }
+  a.emit8(disp as u8);
+  a.emit8(imm as u8);
+}
+// LDR Xt, [Xn] (imm12 scaled — the indirect load)
+pub fn mn_ldr_x(mut a: Asm, rt: i32, rn: i32) {
+  let w = (0xF9400000 as i64) | ((rn as i64) << 5) | (rt as i64);
+  a.emit32le(w as u32);
+}
+// STR Xt, [Xn] (the indirect store)
+pub fn mn_str_x(mut a: Asm, rt: i32, rn: i32) {
+  let w = (0xF9000000 as i64) | ((rn as i64) << 5) | (rt as i64);
+  a.emit32le(w as u32);
+}
+// CBNZ Xt, label (imm19 rides the note) — base 0xB5 (0xB4 is
+// CBZ, the INVERTED test), Rt raw at bits 4:0 (imm19 owns 23:5)
+pub fn mn_cbnz(mut a: Asm, rt: i32, label: string) {
+  a.note_branch(label, (0xB5000000 as u32) | ((rt as u32) & 31), 19);
+}
+// STRB Wt, [Xn, #imm12] (the byte-with-offset store)
+pub fn mn_strb_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
+  let w = (0x39000000 as i64) | ((imm as i64) << 10) | ((rn as i64) << 5) | (rt as i64);
+  a.emit32le(w as u32);
+}
+// BIC Xd, Xn, Xm (the clear-bits register form — the align mask)
+pub fn mn_bic(mut a: Asm, rd: i32, rn: i32, rm: i32) {
+  let w = (0x8A200000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// ADD Xd, Xn, Xm (the plain three-register add)
+pub fn mn_add_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
+  let w = (0x8B000000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
 // MOVK Xd, #imm16, LSL #16 (the address ladder's upper half)
 pub fn mn_movk16(mut a: Asm, rd: i32, imm: i32) {
   let w = (0xF2A00000 as i64) | ((imm as i64) << 5) | (rd as i64);
@@ -4998,6 +5108,31 @@ pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
     mn_syscall(mut a);
     return a.finish();
   }
+  if name == "nalloc" {
+    // the bump allocator over the RW bss (BSS_BASE's first
+    // qword IS the next-free offset; zero on first call means
+    // uninitialized — seat 8 past the cell itself; rdi = size,
+    // rax = the 8-aligned block)
+    let mut a = Asm.new();
+    mn_movabs(mut a, 0, 6291456);
+    mn_mov_r_mr(mut a, 1, 0);
+    mn_test_rr(mut a, 1, 1);
+    mn_jne(mut a, "rt_alloc_have");
+    mn_mov_r64_imm32(mut a, 1, 8);
+    a.label("rt_alloc_have");
+    // rdi += 7 — the align-up epsilon (the review catch: the
+    // draft masked (offset+size)&-8, which rounds DOWN — an
+    // unaligned size walked next-free BACKWARD onto the block
+    // it just returned; the arm64 twin carried the +7 all along)
+    mn_add_r_imm8(mut a, 7, 7);
+    // rdx = (rcx + rdi) & -8 — the align-UP of offset+size
+    mn_lea_rr(mut a, 2, 1, 7);
+    mn_and_r_imm(mut a, 2, -8);
+    mn_mov_mr_r(mut a, 0, 2);
+    mn_lea_rr(mut a, 0, 0, 1);
+    mn_ret(mut a);
+    return a.finish();
+  }
   return Result.Err("rt_amd64: unknown runtime fn '" + name + "'");
 }
 pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
@@ -5052,6 +5187,26 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
     mn_movz(mut a, 0, 101);
     mn_movz(mut a, 8, 93);
     mn_svc(mut a, 0);
+    return a.finish_branches();
+  }
+  if name == "nalloc" {
+    // the arm64 twin: x9 = the bss cell, x10 the offset, x0 the
+    // 8-aligned block
+    let mut a = Asm.new();
+    mn_movz(mut a, 9, 0);
+    mn_movk16(mut a, 9, 0x60);
+    mn_ldr_x(mut a, 10, 9);
+    mn_cbnz(mut a, 10, "rt_alloc_have");
+    mn_movz(mut a, 10, 8);
+    a.label("rt_alloc_have");
+    mn_add_rr(mut a, 11, 10, 0);
+    mn_add_imm(mut a, 11, 11, 7);
+    // 8-align through BIC: x12 = 7, x11 &= ~x12
+    mn_movz(mut a, 12, 7);
+    mn_bic(mut a, 11, 11, 12);
+    mn_str_x(mut a, 11, 9);
+    mn_add_rr(mut a, 0, 9, 10);
+    mn_ret64(mut a);
     return a.finish_branches();
   }
   return Result.Err("rt_arm64: unknown runtime fn '" + name + "'");
@@ -5169,6 +5324,8 @@ pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
 
 // ---- the ELF64 writer (slice 2) -------------------------------------------------
 pub use elf.elf_static;
+pub use elf.elf_static_rw;
+pub use elf.BSS_BASE;
 pub use elf.EM_X86_64;
 pub use elf.EM_AARCH64;
 pub use elf.ELF_BASE;
