@@ -2509,6 +2509,71 @@ and `intrinsics.native` (D6).
       wedged process leaks kernel state. The raw darwin syscalls
       themselves are fine (exit=0x2000001/write=0x2000004 via x16
       + svc #0x80 execs 42 from a C test).]
+      [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here
+      is A2-classified yet; cut 11a below is. Zero code.): the
+      COUNT TYPE + the INDEX-CURSOR AUTOMATION, the two rows §20
+      names and no slice claimed. §20's law covers the BUILTIN
+      `len()` only; the USER half has no owner to this day:
+      `Vec.n: i32` / `Vec.len -> i32` / `Vec.get/set(i: i32)` /
+      `Map.len -> i32`, plus the library cursors (std.utf8.at,
+      std.json.at, std.wasm.pos …). A non-negative quantity typed
+      signed is why slice 10's migration had to SPEND ~380 casts
+      rather than delete them — the corpus now carries 439 (libs)
+      + 103 (std) + 30 (tests) `as usize`, and the RATIO is the
+      finding: they come from a HANDFUL of cursor declarations
+      (`i` alone 92, then `z` 24 / `k` 23 / `at` 16 / `r` 15;
+      libs holds 17 explicit `let …: i32` cursor declarations in
+      all). So the real cost is one annotation per cursor, paid at
+      EVERY use site thereafter. Measured 2026-10-10:
+      `let mut i: usize = 0` then `xs[i]` compiles with ZERO
+      casts (verified).]
+
+      CUT 11a — **A2, 0.2.x, do first**: the range/for-in index
+      idiom is BROKEN as slice 10 left it. `for i in 0..len(xs)`
+      and `for i in 0..n` (n: usize) both refuse with FOUR
+      errors — "a range's bounds must have the same type ('i32'
+      vs 'usize')", then `i` lands i32, then "index needs usize,
+      got 'i32'". The canonical index loop needs a cast. FIX (one
+      sentence of law, no new conversion): a BARE LITERAL range
+      bound adapts to the other bound's type — the want-adaptation
+      §20 already grants at index sites, extended to the range
+      position; `0..n` then types 0 as usize, `i` is usize, and
+      `xs[i]` compiles. PURELY ADDITIVE under plan §0.2 (programs
+      refused today start compiling; nothing that compiles
+      changes meaning) — so it is 0.2.x-legal, unlike 11b. Do NOT
+      widen the accept to i32 AT the index site: `xs[i]` with
+      i: i32 is what slice 10 removed on purpose, and re-admitting
+      it would un-retire the W.R5 sign-induction family that
+      slice 10's landing note retired WITH the idiom it policed.
+      The automation the corpus wants is the RANGE FORM, not a
+      second index width.
+
+      CUT 11b — **A2-BREAKING, 0.3.0**: the count type itself.
+      `Vec.n`/`len`/`get`/`set`, `Map.len` and the library cursors
+      → `usize`. Widths never mix (§1/§13), so every
+      `let n: i32 = v.len()` stops compiling — §0.2's absolute bar
+      ("never an in-line 0.2.x change"), hence the 0.3.0 window.
+      Honest sizing: **with 11a landed, 11b buys TYPE HONESTNESS,
+      not ergonomics** — `xs[v.len()]` compiles either way, and a
+      negative length becomes unrepresentable instead of caught by
+      the body's `if i < 0`. If the project judges that not worth a
+      breaking window, 11b may be dropped outright — recorded here
+      so the row closes rather than orphans. PERMANENTLY EXCLUDED
+      (POSIX contracts, never usize): fd, errno, exit code,
+      read/write ssize_t counts — a negative write count is an
+      error and `usize` cannot hold it.
+
+      [companion to 11b, decidable now (docs-only either way): §3
+      gives `as` between integers wrap/truncate, and §20's third
+      bullet traps the huge lane value — so the NEGATIVE-i32
+      through-`as usize` shape slice 10 pinned is covered. The
+      uncovered sibling is the IN-BOUNDS wrap: `let n: i64 =
+      4294967297; xs[n as usize]` reads `xs[1]` and returns 20
+      (verified, this tree). It is documented by §3, not UB — but
+      it is the one shape where a cast, no trap, and a wrong
+      element coincide. Either widen slice 10's
+      `index_cast_wrap_trap` to it, or record it as a named sharp
+      edge.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
