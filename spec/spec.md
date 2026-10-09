@@ -91,7 +91,13 @@ type must be initialized. `make([]T, n)` requires a zero-safe `T`;
 `make([]T, n, fill)` accepts any `T` and fills every slot with
 `fill` — **shared, not cloned**: each slot receives a reference to
 the same object (one retain per slot); clone explicitly when
-distinct objects are wanted.
+distinct objects are wanted. **`make`'s count is `>= 0`** and a
+negative count is §7's DEFINED PANIC at runtime, in both the `usize`
+and the `i32` count lane — the same place `/0 %0` lands
+(`type-system.md` §20): the empty slice is reachable two ways (the
+`[]` literal and `make([]T, 0)`), and a comptime-known negative is
+a runtime panic rather than a compile refusal, so one check covers
+every way a negative can arrive.
 
 ### 1.4 Counting = pure-local syntax insertion
 
@@ -225,6 +231,7 @@ channel.
 | panic                 | when                                        |
 | --------------------- | ------------------------------------------- |
 | `index out of bounds` | `s[i]` with `i >= len(s)`                   |
+| `make count negative` | `make([]T, n)` with `n < 0` — either count lane, `type-system.md` §20; a comptime-known negative panics HERE rather than refusing to compile, exactly as `/0 %0` does |
 | `division by zero`    | `/0`, `%0` on integers                      |
 | `out of memory`       | allocator growth failure                    |
 | `stack overflow`      | unbounded user recursion                   |
@@ -558,6 +565,8 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | rule | suite area |
 | ---- | ---------- |
 | S2.2 int literals, defaults | lang/literals |
+| S2.2 int literal WIDTH SUFFIX (11c): the type is pinned, fit is in the suffix's type, unsigned negation refuses, a suffixed literal resolves an overload uniquely, the suffix is printed | lang/{literals,int_suffix}, diag/{int_suffix_unknown_suffix,int_suffix_unsigned_neg} |
+| T20/§20 `make`'s count: minimum 0, the `i32` compat lane, a negative count panics at RUNTIME in either lane (never a silent empty slice) | lang/make_count, diag/make_count_negative_refused_at_runtime |
 | S2.3 float literal fit (refusals) | diag |
 | S2.5 verbatim triple-quoted; exact escape set | multiline, lang/escapes |
 | S4.1 bounds grammar; variadic placement | lang/generics, diag |
@@ -578,7 +587,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | T12 `?` channel law | lang/qmark, diag |
 | T14 mut view (stores, receivers, markers) | lang/mut, diag |
 | T16/§16 Show printable law | lang/print |
-| T20/§20 `usize` index currency; every width rides; i64 checks in its own lane | lang/index_lanes, lang/slice_lanes, diag |
+| T20/§20 `usize` index currency; index + slice-bound SITES demand `usize` exactly (slice 10); the explicit cast path wraps by §3, pinned on both faces | lang/{index_lanes,slice_lanes,index_lanes_trap,slice_lanes_trap,index_usize_lit,index_cast_wrap_trap,index_cast_wrap_inbounds,for_range_adapt}, diag/{index_bool,index_float_string,index_width_tighten,slice_bound_float,slice_bound_width} |
 | T22/§22 tuples: identity, projection, patterns/destructuring, defaults, comptime refusal | lang/tuple, diag |
 | T17 block/unit values, arm typing, divergence, definite-exit | lang/expr, lang/panic |
 | §1 memory: rc/weak/zeroed/counting/reclaim | corpus + lang/rc |

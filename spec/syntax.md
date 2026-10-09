@@ -59,10 +59,12 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 bool string
 ### 2.2 Integer literals
 
 ```
-int_lit := dec | hex | bin
+int_lit := dec suffix? | hex suffix? | bin suffix?
 dec     := [0-9][0-9_]*
 hex     := 0x[0-9a-fA-F_]+
 bin     := 0b[01_]+
+suffix  := 'i8' | 'i16' | 'i32' | 'i64'
+         | 'u8' | 'u16' | 'u32' | 'u64' | 'usize'
 ```
 
 Underscores separate digits and carry no value. The value is a
@@ -70,6 +72,46 @@ non-negative mathematical integer; negation is the unary `-`
 operator. A literal that does not fit its consumer type is a compile
 error; with no consumer an integer defaults to `i32` (and must fit
 `i32`).
+
+A **suffix pins the literal's type** (N1.0 slice 11c). Without one
+the §2.2 default above still holds in full. With one, nine laws:
+
+1. **The suffix IS the type.** A suffixed literal carries it and the
+   consumer rule does NOT apply to it: `fn f(x: i32)` called as
+   `f(0usize)` is a refusal, not an adaptation, and the site's own
+   message names what it wanted and what it got.
+2. **Fit is in the suffix's type.** `300u8` is `integer literal 300
+   does not fit 'u8'` — the §2.2 message, reused verbatim; a negated
+   literal keeps its `-N` spelling. Nothing wraps silently.
+3. **An unsigned literal cannot be negated.** `-1usize` refuses BY
+   NAME: an unsigned type has no value to name, and the wrap would
+   put a huge count exactly where the author wrote "minus one". The
+   rule also covers a negated literal that reaches an unsigned site
+   by adaptation (a range's lower bound, `make`'s count). **Binary
+   `-` on unsigned operands is NOT this rule** — `a - b` keeps
+   `spec.md` §4's wrap; only the unary form and the adaptive one
+   refuse.
+4. **A suffixed literal is a TYPED expression**, so §5's "literal
+   arguments use the consumer rule against each candidate" does not
+   apply to it: `g(0usize)` resolves to the `usize` candidate
+   uniquely where `g(0)` would be ambiguous. This is the property the
+   suffix buys.
+5. **Widths still never mix** (§1/§13): `0usize + 1i32` refuses,
+   while `0usize + 1` adapts the bare `1` to `usize`. Integer
+   arithmetic is untouched (`spec.md` §4).
+6. **The suffix is part of the printed form** (formatting §2.1): both
+   printers emit it and `0usize` round-trips through `fmt`.
+7. **The dumps carry it.** `--dump-tokens` prints the digits and the
+   suffix as one token; the AST and type dumps carry the pinned type,
+   so `astparity`/`typarity` see the type the literal now has.
+8. **An unknown suffix refuses BY NAME** — `0foo` is `unknown integer
+   suffix 'foo'`, not the suffix-free grammar's `malformed number
+   literal`. No program that compiles today can hold `0foo`, so this
+   changes no meaning.
+9. **No reservation.** The nine suffix words are already builtin type
+   names, so the suffix costs no keyword and no usable identifier.
+   Plan §0.1's A1 holds on its own terms: the token sequence was
+   impossible before this row.
 
 ### 2.3 Float literals
 
@@ -499,7 +541,10 @@ is no truthiness.
   zeroed (legal only for zero-safe element types) or filled with
   `fill` (any element type, shared — one retain per slot); `make`
   is syntax, not a function — the word is reserved (§2.1), none
-  may be named `make` (`spec.md` §1.3)
+  may be named `make` (`spec.md` §1.3). **The count is `>= 0`** and
+  a negative count is `spec.md` §7's defined panic AT RUNTIME, in
+  both the `usize` and the `i32` lane, exactly as `/0 %0` is
+  (`type-system.md` §20)
 - enum variant constructors: by path (`Shape.Circle(r)`,
   `Shape.Rect(w: 7, h: 3)` — tuple or named form) or bare by the
   consumer type (`Ok(1)`, `Some(v)`, `None`; `type-system.md`

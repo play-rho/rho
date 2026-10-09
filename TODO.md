@@ -2758,6 +2758,37 @@ and `intrinsics.native` (D6).
       MANDATORY, NOT OPTIONAL**: range bounds are counts, so both are
       `usize`, so `0..n` REQUIRES the bare-literal adaptation 11a
       registers — the two cuts are one change seen from two ends.
+      **A COMPAT LANE IS AVAILABLE HERE, AND IT IS THE ONLY ONE IN
+      THE SET** (measured 2026-10-10): `make`'s count is already a
+      dual-accept WANT-SET, not an overload set — `i32` and `usize`
+      both compile today — so flipping the PRIMARY to `usize` and
+      keeping `i32` accepted costs no §5 change and introduces no
+      literal ambiguity (a want-set adapts a bare literal to its
+      primary; only overload SETS make `0` ambiguous). It needs one
+      addition, though, and that addition is a REFUSAL: measured, a
+      negative count is silent today — `make([]i32, -1)` compiles,
+      runs instantly and yields a slice whose `len()` is **0**. An
+      i32 lane that keeps that behavior hands a caller who passes a
+      computed negative an empty buffer and no diagnostic, so the
+      lane must refuse negatives by name. Adding a refusal is
+      breaking under §0.2, so the lane and the refusal ride 0.3.0
+      with the rest of 11b — but the SURFACE compat they buy is
+      free.
+      **DECIDED 2026-10-10, in the same thread: the count's minimum is
+      0, and a NEGATIVE count is §7's runtime panic.** The first
+      draft of this row said `>= 1`, on the theory that the `[]`
+      literal "owns" the empty slice; that reading is REFUTED by the
+      tree — `make([]i32, 0)` compiles and runs today, and
+      `Rd.take(0)`'s own guard admits 0 and hands back an empty slice.
+      A zero-length slice is a real value here, so `make([]T, 0)` is
+      a second CONSTRUCTION of it, not a different request. Negative
+      stays a runtime panic and is deliberately NOT a compile error,
+      because the language settled the sibling case that way already:
+      `1/0` panics at exit 101 rather than refusing to compile, so one
+      runtime check covers the `usize` lane, the `i32` lane, and the
+      comptime-known case alike. The hole this closes is measured:
+      `make([]i32, -1)` used to compile, return instantly and hand back
+      a slice whose `len()` was 0 — silent, no diagnostic, no panic.
       **NOT COUNTS (stay as they are, for the reasons recorded)** —
       `fs.seek(fd, pos: i64) -> i64` / `fs.tell(fd) -> i64` (fd is a
       handle, pos an OFFSET), `process.exit(code: i32)`,
@@ -2830,6 +2861,31 @@ plan's §0.4 says otherwise (A4 optimizations may go self-side
 first). The additive law (plan §0) governs everything.
 
 ### W.0 — hygiene and docs rows (plan §1.3, §12)
+
+- [x] **W.FMT-BASE** `spec/formatting.md` §4.1's integer law —
+      **DECIDED 2026-10-10: the BASE and the `_` separators RIDE,
+      only the prefix case and the hex-digit case are canonicalized**
+      (so `0Xdead_beef` prints `0xDEAD_BEEF`, `1_000_000` prints
+      `1_000_000`, `0xFFu8` prints `0xFFu8`). §4's header is
+      rewritten to the principle the decision follows from — *fmt
+      canonicalizes a literal only where its spelling carries
+      nothing* — which is why floats and strings still collapse to one
+      spelling and integers no longer do.
+      The earlier reading ("decimal digits, always") is REFUTED by the
+      section's own argument: round-trip-to-runtime carries for FLOATS
+      (many spellings, one value, 17 digits is safest) and does not
+      reach a base or a grouping, which are things the author said.
+      `flags & 0x0F` must not become `flags & 15` in review, and the
+      corpus has that case today (`tests/lang/v128_test.rho`,
+      `tests/std/rand_os_test.rho`).
+      **IMPLEMENTATION CONSEQUENCE for the in-flight 11c: `LitNode`
+      must carry the literal's BASE (three values), not just `ival`
+      and `isuff`** — the printer cannot recover the base from the
+      value, and the token dump must print it, so both parity legs see
+      it. That is a live requirement while boot's `LitNode` is being
+      touched for the suffix, not a follow-up. No suite row pinned
+      hex→decimal, so nothing has to be un-pinned; the corpus
+      migration is the fmt fixpoint over the tree.
 
 - [x] **W.R1** Fix B1–B4 with their pins. [landed cf75fa1: B1
       run_paths' insertion-sort off-by-one + the new

@@ -122,7 +122,7 @@ declarations.
 | **L1** | **No host FFI.** `extern name : fn_type;` parses and prints but has no semantics; boot emits only `fd_write` and `proc_exit`; prelude anchors are `io_read/io_write/io_open/io_close/str_ptr/slice_ptr/str_from_bytes`. A rho program can print and exit — nothing else. | source + prelude |
 | **L2** | **No `unsafe`, no user intrinsics.** `intrinsics.` and `__`-prefixed names are prelude-only, so users cannot write an arena, a `memcpy`, a ring buffer, or a SIMD kernel. | `spec.md §1.2` |
 | **L3** | **No loop syntax.** `for` is reserved (`syntax.md §2.1`) but does not parse. The tree holds **948 `while`, 21 `loop`, 0 `for`**. | counted |
-| **L4** | **Index/len type mismatch.** The spec says the index type is `usize`; `Vec.len`/`Map.len` return `i32`. **869 `as i32` casts** across the tree. | counted |
+| **L4** | **Index/len type mismatch.** The spec says the index type is `usize`; `Vec.len`/`Map.len` return `i32`, and `make`'s count is still an **i32** want. Recounted 2026-10-10 after slice 10: **1,614 `as i32`** + **577 `as usize`** across std+libs+tests (libs alone 1,455 / 440). **NOW REGISTERED as `TODO.md` N1.0 slice 11** and scheduled with this wave: 11c the integer-literal width suffix (A1, 0.2.x), 11a the range-bound literal adaptation (A2, 0.2.x), 11b the count type itself (breaking, 0.3.0). The position is a count, and a count is `usize`. | counted, registered |
 | **L5** | **`?` cannot cross channels.** `?` on an `Option` inside a `Result`-returning function is refused, so `?` appears **0 times** in 45.9k lines. | checked |
 | **L6** | **Match arms cannot be statements.** `=> return e,` does not parse, so every branch needs braces. | checked |
 | **L7** | **No block comments.** `/* */` does not parse. | checked |
@@ -215,18 +215,38 @@ Without these, "write efficient, safe wasm" is not achievable.
   module for the unchecked float bounds — **defect 93**. The fix is
   the lane law now in §20: the index site checks in the VALUE's own
   domain and then lands on the i32 address lane, so `xs[2³²+k]`
-  **traps and never silently reads `xs[k]`**; both compilers now agree
-  that every integer width RIDES, and self's refusal text matches
-  boot's. **Step 4 — index demands `usize` exactly, slice bounds
-  included — is the single breaking window of the 0.3.0 wave
-  (§2.4)**: it adds a refusal, so §0.2 forbids it inside 0.2.x, and
-  natively `xs[i64var]` is an out-of-bounds read, which is the hard
-  reason it rides the native wave rather than a later register.
-  Until step 4 nothing is unsound — the runtime check stays on every
-  non-`usize` index (bounds-check elision only ever covers the proven
-  forms) — so step 4 buys compile-time diagnostics, not safety.
+  **traps and never silently reads `xs[k]`** — both compilers agreed
+  there, and self's refusal text matched boot's. **STEP 4 LANDED as
+  N1.0 slice 10, 2026-10-10**, so the "every integer width RIDES"
+  state this paragraph describes is GONE: index AND slice bounds now
+  demand `usize` exactly, one refusal text on both sides (`index needs
+  usize, got '<t>'` / `slice bound needs usize, got '<t>'`), and the
+  ~380-cast corpus migration went with it. What survived the tightening
+  is the EXPLICIT CAST path, and it is §3's own law, not a hole: an
+  integer cast wraps, so `xs[(2³²+1) as i64 as usize]` is an IN-BOUNDS
+  read of the WRONG element — pinned deliberately as defined behavior
+  (`tests/lang/index_cast_wrap_inbounds_test.rho`, beside
+  `index_cast_wrap_trap_test.rho` for the negative-i32 sibling that
+  DOES trap). Step 4 bought compile-time diagnostics exactly as
+  predicted below — every access keeps its runtime bounds check either
+  way, since elision only ever covers the proven forms. **THE ROW IS
+  NOT CLOSED**: what remains is the OTHER half of L4 — `Vec.len`/
+  `Map.len` and `make`'s count are still typed `i32` — now registered
+  as `TODO.md` N1.0 **slice 11** and scheduled with this wave (11c the
+  literal width suffix, A1/0.2.x; 11a the range-bound adaptation,
+  A2/0.2.x; 11b the count type itself, the breaking half).
 - `Vec.new/with_capacity/pop/insert/remove_at`, `Map` entry API + `reserve`,
   **fields made private** (kills the 602 representation literals).
+  [AMENDED 2026-10-10: the language has NO field visibility —
+  `module-system.md` §5 now says so outright, since the grammar is
+  `field := ident ':' type` and the two tiers cover items only. So
+  "made private" was never a language act available to 0.2.1; the
+  surface was mitigated by accessors (`Vec` ships 12 `pub fn`
+  methods over 2 bare fields) rather than closed. **The consequence
+  is recorded because it sizes a later wave**: every field is
+  public and frozen, so `Vec.n: i32 → usize` reaches every importer
+  and cannot be staged behind a privacy change first — it is
+  `TODO.md` N1.0 slice 11b's breaking half.]
 - `ByteBuf` + `push_str`; `read_file`/`read_line` rewritten on it — this is
   what `spec.md §5` already promised ("byte-buffer accumulators supersede
   `s = s + piece`").

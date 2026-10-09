@@ -84,13 +84,39 @@ expression sits on its own line and carries no `;`.
 
 ## 4. Literal canonicalization
 
-fmt rewrites literals into one spelling. This is not cosmetic
-tidiness: the source form is preserved nowhere else, so the law
-below is the only record of what a literal's text means.
+fmt canonicalizes a literal only where its spelling carries
+NOTHING, and preserves every distinction that does carry something.
+The distinction is the whole law: gratuitous variation in a literal's
+text is noise (two spellings of one meaning is a fact about the
+program that means nothing), while a base, a digit grouping, or a type
+is something the author said. This is not cosmetic tidiness — the
+source form is preserved nowhere else, so the law below is the only
+record of what a literal's text means. Floats (§4.2) and strings
+(§4.3) leave nothing meaningful after canonicalization, so they DO
+collapse to one spelling; integers (§4.1) keep two meaningful
+dimensions and do not.
 
-**4.1 Integers.** Decimal digits, always. `0x1F`, `0b1010` and
-`1_000` print as `31`, `10` and `1000` — hex case and `_`
-separators are not part of the canonical form (`syntax.md` §2.2).
+**4.1 Integers.** Three dimensions ride verbatim, three are
+canonicalized. RIDES: the **base** (`0x1F` prints `0x1F`, not `31` —
+in a systems language the base is how the author said "this is a bit
+pattern / a mask / an address", and `flags & 0x0F` must not become
+`flags & 15` in review); the **`_` digit groupings** (`1_000_000`
+prints `1_000_000` — grouping is the author's own reading aid); and
+the **width suffix**, which is the literal's *type*, not its spelling
+(`syntax.md` §2.2), so `0xFFu8` prints `0xFFu8` and never `255`.
+CANONICALIZED: the prefix is lowercase (`0X`, `0B` → `0x`, `0b`) and
+hex digits are uppercase (`0xdeadbeef` → `0xDEADBEEF`) — neither
+distinction means anything, so both are pure variation and one
+spelling each is the whole law. No suffix is ever unified into
+another, and none can be: each of the nine width names is exactly one
+type, with no alias to normalize toward. The near-miss is the warning
+— `255u32` and `255usize` are the SAME WIDTH on wasm32 and DIFFERENT
+types, so a printer that "tidied" one into the other would silently
+retype the program. (Settled 2026-10-10; the earlier reading of this
+row collapsed the base and the separators to decimal, on the section's
+own round-trip-to-runtime argument — which carries for floats, where
+many spellings share one value, and does NOT reach a base or a
+grouping. `TODO.md` W.FMT-BASE carries the reasoning.)
 
 **4.2 Floats.** 17 significant digits, correctly rounded
 (half-even) off the exact binary value, trailing zeros trimmed;

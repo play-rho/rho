@@ -67,6 +67,19 @@ private (global state never crosses modules). `main` is reserved in
 the root module: `fn main` must exist in the entry file; a `main`
 anywhere else is an error.
 
+**Fields carry no visibility at all** — the grammar is
+`field := ident ':' type` (`syntax.md` §struct), so there is no
+modifier to write and **every field is public and frozen**, exactly
+like a `pub` item. A field is therefore part of the module's
+published surface even when the struct's declaration is bare: any
+importer may read and write `v.n`, and **changing a field's TYPE is a
+breaking change**, not a private refactor. This is the sizing fact
+behind `TODO.md` N1.0 slice 11b — `Vec.n: i32` → `usize` reaches
+every importer, and so does every user struct that copies the `n: i32
+length idiom. (It is also why "make the field private first" is not
+an available migration here: the language has no private field to
+move it to.)
+
 ## 6. `pub use` — the four forms
 
 Legal only in a facade (`lib.rho`):

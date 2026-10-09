@@ -652,6 +652,30 @@ rest on this table's template).
 `usize`; `make([]T, n)` accepts `i32` and `usize` counts, the
 2026-10-05 alignment).
 
+`make`'s count is the one position with a COMPAT LANE, and it
+exists because the site is a want-SET rather than an overload set:
+the primary is `usize` and an `i32` count is still accepted (both
+count types compile, one site, no literal ambiguity). Two rules ride
+it, both settled 2026-10-10:
+
+- **The count's minimum is 0.** A zero-length slice is a real value
+  in this language, so `make([]T, 0)` is a second CONSTRUCTION of the
+  value the `[]` literal already produces — not a different request.
+  (Corrected 2026-10-10: an earlier reading of this row set the
+  minimum at 1, on the theory that the literal "owns" the empty
+  slice. The tree refutes it twice over — `make([]i32, 0)` compiles
+  and runs today, and `Rd.take(0)`'s own guard ADMITS 0 and hands
+  back an empty slice.)
+- **A negative count is §7's DEFINED PANIC, at runtime, in either
+  lane** — and a comptime-known negative is deliberately NOT lifted
+  to a compile error, because the language already settled the
+  sibling case exactly that way: `1/0` panics at runtime (exit 101),
+  it is not a refusal. One runtime check, both count types, no
+  comptime rule to remember. (Measured on the tree that decided this:
+  `make([]i32, -1)` compiled, returned instantly, and handed back a
+  slice whose `len()` was `0` — silent, no diagnostic, no panic. That
+  is the hole this rule closes.)
+
 The index and bound sites demand **`usize` exactly**. The 0.2.x
 line's transitional acceptance — every integer width riding at
 the index and bound sites — and the two historical saturating
@@ -812,7 +836,12 @@ one type). Seven laws, four of them §22's applied positionally:
    (the comma law rides the existing grammar unchanged); the
    REPEAT literal `[v; N]` fills every position with `v` (the
    same literal-only N). `[T; 0]` and `[v; 0]` refuse — there is
-   no empty array (the unit-stays-unnameable twin).
+   no empty array (the unit-stays-unnameable twin). The zero-form
+   asymmetry with slices is DELIBERATE, not an oversight: a slice's
+   zero length is a real value with two constructions (`[]` and
+   `make([]T, 0)`, `type-system.md` §20), while an array is an
+   inline row in a frame slot or a register row, and an inline row
+   of zero lanes has no representation to name.
 4. **`==`/`hash` are slotwise in element order, forever** — §22's
    laws 3 and 4 applied to positions: elementwise, recursively;
    a never-comparable element disables `==` for the whole array
