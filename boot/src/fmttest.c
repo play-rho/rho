@@ -219,6 +219,53 @@ static void float_literal_exactness(void) {
     free(a);
 }
 
+// W.FMT-BASE (spec/formatting.md §4.1): the BASE, the `_` grouping,
+// and the width suffix ride verbatim; only the prefix case and the
+// hex-digit case canonicalize. The spelling is the literal's own
+// source slice, so nothing decimalizes in review.
+static void literal_base_law(void) {
+    const char *src =
+        "fn main() -> i32 {\n"
+        "  let a = 0x1F;\n"
+        "  let b = 0Xdead_beef;\n"
+        "  let c = 1_000_000;\n"
+        "  let d = 0xFFu8;\n"
+        "  let e = 0B1010;\n"
+        "  let f = 0xff;\n"
+        "  let g = 0b1010_1010u16;\n"
+        "  let h = -3i64;\n"
+        "  return 0;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    const char *want[] = {
+        "0x1F", "0xDEAD_BEEF", "1_000_000", "0xFFu8", "0b1010",
+        "0xFF", "0b1010_1010u16", "-3i64",
+    };
+    for (usize k = 0; k < sizeof want / sizeof want[0]; k++) {
+        char pat[64];
+        snprintf(pat, sizeof pat, "= %s;", want[k]);
+        t_ok(strstr(a, pat) != NULL,
+             "integer literal must keep its spelling: %s", pat + 2);
+    }
+    // the two canonicalizations: no uppercase prefix survives, and
+    // no lowercase hex digit survives — and never a decimalization
+    t_ok(strstr(a, "0X") == NULL, "prefix case must canonicalize");
+    t_ok(strstr(a, "0B") == NULL, "prefix case must canonicalize");
+    t_ok(strstr(a, "= 31;") == NULL, "base must not decimalize");
+    t_ok(strstr(a, "= 3735928559;") == NULL, "base must not decimalize");
+    t_ok(strstr(a, "= 255u8;") == NULL, "hex must not decimalize");
+    t_ok(strstr(a, "0xdead") == NULL, "hex digits must canonicalize");
+    t_ok(strstr(a, "0xff") == NULL, "hex digits must canonicalize");
+    // the law is a fixpoint: the canonical text reprints identically
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (b) t_eq_str(b, a);
+    free(a);
+    free(b);
+}
+
 static void member_comment_fixpoint(void) {
     // comments (and blank lines) between aggregate members hold
     // their places: fields, enum variants, and trait members all
@@ -412,6 +459,7 @@ static Test tests[] = {
     { "tail_expression_law", tail_expression_law },
     { "paren_law", paren_law },
     { "float_literal_exactness", float_literal_exactness },
+    { "literal_base_law (W.FMT-BASE)", literal_base_law },
     { 0, 0 },
 };
 

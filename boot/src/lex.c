@@ -254,8 +254,12 @@ static void lex_number(Lx *lx) {
     u64 v = 0;
     bool overflow = false;
 
-    if (peek(lx, 0) == '0' && (peek(lx, 1) == 'x' || peek(lx, 1) == 'b')) {
-        int base = peek(lx, 1) == 'x' ? 16 : 2;
+    // 0x/0X and 0b/0B both open the prefixed bases (self's lexer
+    // always took the case pair; boot refused the uppercase forms —
+    // a standing parity gap closed with 11c's base-preservation law)
+    if (peek(lx, 0) == '0' && (peek(lx, 1) == 'x' || peek(lx, 1) == 'X'
+                                || peek(lx, 1) == 'b' || peek(lx, 1) == 'B')) {
+        int base = (peek(lx, 1) == 'x' || peek(lx, 1) == 'X') ? 16 : 2;
         adv(lx); adv(lx);
         if (!consume_digits(lx, base, &v, &overflow, start)) {
             LEX_ERR(lx, start, base == 16 ? "malformed hex literal"

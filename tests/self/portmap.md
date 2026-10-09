@@ -47,7 +47,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | lex | keywords | facade:"the keyword table is total" |  |
 | lex | type_keywords | facade:"the keyword table is total" | the 15 type words ride the same sweep |
 | lex | idents | facade:"the scanner resolves keywords against identifiers" |  |
-| lex | ints | facade:"int literals scan with boot's bases" |  |
+| lex | ints | facade:"int literals scan with boot's bases" | the 0X/0B pair rides this row and facade:"W.FMT-BASE: 0X/0B lex with 0x/0b (the prefix-case pair)" |
 | lex | floats | facade:"floats scan with boot's shapes" | zero-mantissa law in "zero mantissas never underflow" |
 | lex | float_rounding_anchors | facade:"float values round correctly (half-even on the exact value)" | self pins value == against boot-strtod literals (two rounding paths); boot pins raw bits |
 | lex | not_floats | facade:"int literals scan with boot's bases" | the 1. .5 1..5 tail |
@@ -160,6 +160,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | fmt | tail_expression_law |  |  |
 | fmt | paren_law |  |  |
 | fmt | float_literal_exactness |  |  |
+| fmt | literal_base_law | facade:"fmt: the integer base law (W.FMT-BASE, formatting.md §4.1)" | landed WITH its counterpart; the §4.1 golden is boot byte output |
 | fmt | member_comment_fixpoint |  |  |
 | fmt | if_expr_statement_arms |  |  |
 | fmt | closure_bodies_break |  |  |

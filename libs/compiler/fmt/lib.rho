@@ -10,6 +10,7 @@
 // float literal prints the exact runtime text (17 significant
 // digits, half-even) — the digit core lives here and the dump
 // layer's %.17g shaping (g17) rides the same core.
+use std.utf8.cp_to_str;
 use lex;
 use lex.Comment;
 use lex.Span;
@@ -461,6 +462,14 @@ fn f_new(text: string, comments: Vec[Comment]) -> F {
   }
   return F { buf: Vec[u8] { buf: [], n: 0 }, comments: comments, next: 0, text: text, line_starts: starts, sdepth: 0 };
 }
+// CUT 11c: one byte as a one-char string (the literal-spelling
+// slice reprints byte-wise), and the canonical hex-digit case
+fn byte_str(c: u8) -> string {
+  return cp_to_str(c as i32);
+}
+fn upper_hex(c: u8) -> string {
+  return cp_to_str(c as i32 - 32);
+}
 fn put(mut f: F, s: string) {
   let n = len(s) as i32;
   let mut i = 0;
@@ -747,7 +756,44 @@ fn opt_node(o: Option[Node]) -> Node {
 fn f_expr(mut f: F, n: Node, parent_prec: i32) {
   let k = n.kind as i32;
   if k == NodeKind.Int as i32 {
-    // CUT 11c: the width suffix round-trips (the node's name)
+    // CUT 11c law 6 + §4's principle: the BASE and the '_'
+    // separators ride — only the prefix case and the hex-digit case
+    // canonicalize (0Xdead_beef prints 0xDEAD_BEEF). The spelling is
+    // the literal's own source slice (the node's span covers digits
+    // + separators + suffix); a synthetic node falls back to the
+    // value + suffix print.
+    let tn = len(f.text) as i32;
+    if n.span.len > 0 && n.span.off as i32 + n.span.len as i32 <= tn {
+      let sp = f.text[n.span.off as usize..(n.span.off as i32 + n.span.len as i32) as usize];
+      let sn = len(sp) as i32;
+      let c0 = sp[0] as i32;
+      let is_dec0 = c0 >= 48 && c0 <= 57;
+      let c1 = if sn > 1 { sp[1] as i32 } else { 0 };
+      let is_hex = sn > 2 && c0 == 48 && (c1 == 120 || c1 == 88);
+      let is_bin = sn > 2 && c0 == 48 && (c1 == 98 || c1 == 66);
+      if is_dec0 || is_hex || is_bin {
+        let mut i = 0;
+        while i < sn {
+          let c = sp[i as usize];
+          if i == 1 && (is_hex || is_bin) {
+            if is_hex {
+              put(mut f, "x");
+            } else {
+              put(mut f, "b");
+            }
+          } else {
+            if is_hex && c >= 97 && c <= 102 {
+              // a-f prints A-F (the canonical hex-digit case)
+              put(mut f, upper_hex(c));
+            } else {
+              put(mut f, byte_str(c));
+            }
+          }
+          i = i + 1;
+        }
+        return;
+      }
+    }
     put(mut f, format("{}", n.ival));
     if n.name != "" {
       put(mut f, n.name);

@@ -35,11 +35,11 @@ fn main() -> i32 {
     return 2;
   }
   printf("k={}\n", K);
-  // decimal suffixed literals (fmt normalizes 0xFFu64 to this
-  // form — the suffix survives, the base does not; the hex/bin
-  // suffix shapes ride the lexer battery row)
-  let h = 255u64;
-  let b = 5u8;
+  // the bases carry the suffix and fmt preserves them (11c's
+  // base-preservation law: 0xFFu64 round-trips, only the prefix
+  // and hex-digit cases canonicalize)
+  let h = 0xFFu64;
+  let b = 0b101u8;
   if h != 255 {
     return 3;
   }

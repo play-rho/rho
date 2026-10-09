@@ -1012,6 +1012,27 @@ test "fmt: the comment law — leading blocks, trailing claims, the tail" {
   }
   assert(got == want);
 }
+test "fmt: the integer base law (W.FMT-BASE, formatting.md §4.1)" {
+  // the base, the `_` grouping, and the width suffix ride verbatim;
+  // only the prefix case and the hex-digit case canonicalize. The
+  // golden is boot's byte output over the same input (captured
+  // live); lextest/fmttest carry boot's C twins of this row
+  let src = "fn main() -> i32 {\n  let a = 0x1F;\n  let b = 0Xdead_beef;\n  let c = 1_000_000;\n  let d = 0xFFu8;\n  let e = 0B1010;\n  let f = 0xff;\n  let g = 0b1010_1010u16;\n  return 0;\n}\n";
+  let want = "fn main() -> i32 {\n  let a = 0x1F;\n  let b = 0xDEAD_BEEF;\n  let c = 1_000_000;\n  let d = 0xFFu8;\n  let e = 0b1010;\n  let f = 0xFF;\n  let g = 0b1010_1010u16;\n  return 0;\n}\n";
+  let got = fmt_once(src);
+  if got != want {
+    printf("got:\n{}\nwant:\n{}\n", got, want);
+  }
+  assert(got == want);
+  // the negatives: no decimalization, no uppercase prefix, no
+  // lowercase hex digit, and the fixpoint holds
+  assert(!str_contains(got, "= 31;"));
+  assert(!str_contains(got, "= 3735928559;"));
+  assert(!str_contains(got, "0X"));
+  assert(!str_contains(got, "0B"));
+  assert(!str_contains(got, "0xdead"));
+  assert(fmt_once(got) == got);
+}
 test "fmt: the if-expression and closure statement shapes" {
   let src = "fn main() -> i32 {\n  let x = {\n    let a = 1;\n    let b = 2;\n    a + b\n  };\n  let y = if a > 1 {\n    let q = 5;\n    while q > 0 {\n      q = q - 1;\n    }\n    q\n  } else {\n    0\n  };\n  return x + y;\n}\n";
   // W.R14: a bare block expression and every control body break —

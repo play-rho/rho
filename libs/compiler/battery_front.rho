@@ -1468,3 +1468,26 @@ test "CUT 11c: integer literals carry an optional width suffix" {
     },
   }
 }
+
+test "W.FMT-BASE: 0X/0B lex with 0x/0b (the prefix-case pair)" {
+  // both spellings of the prefixed bases lex to the same tokens —
+  // the CASE is fmt's to canonicalize (§4.1), never the lexer's to
+  // refuse; boot's lextest carries the C twin of this row
+  match lex.scan("0X1F 0B101 0Xffu8 0B1_0i16") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 5);   // four tokens + eof
+      assert(ts.get(0).get().kind == TokKind.Int);
+      assert(ts.get(0).get().ival == 31);
+      assert(ts.get(0).get().text == "");
+      assert(ts.get(1).get().ival == 5);
+      assert(ts.get(2).get().ival == 255);
+      assert(ts.get(2).get().text == "u8");
+      assert(ts.get(2).get().span.len == 6);   // 0Xffu8 rides whole
+      assert(ts.get(3).get().ival == 2);
+      assert(ts.get(3).get().text == "i16");
+    },
+    Result.Err(e) => {
+      panic("scan: " + e);
+    },
+  }
+}

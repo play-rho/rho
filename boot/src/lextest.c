@@ -89,6 +89,18 @@ static void ints(void) {
     t_eq_i64((i64)toks[4].ival, 255);
     t_eq_i64((i64)toks[5].ival, 10);
     t_eq_i64((i64)toks[6].ival, (i64)-1);   // u64 max as i64
+    toks = NULL;
+    // 0X/0B ride with 0x/0b (W.FMT-BASE: fmt canonicalizes the
+    // prefix case, so both spellings must lex — the self lexer
+    // always took the pair; this closes boot's parity gap)
+    T_CHECK(lexit("0X1F 0B101 0Xffu8 0B1_0i16", &toks, NULL));
+    KINDS(T_INT, T_INT, T_INT, T_INT);
+    t_eq_i64((i64)toks[0].ival, 0x1F);
+    t_eq_i64((i64)toks[1].ival, 5);
+    t_eq_i64((i64)toks[2].ival, 255);
+    t_eq_str(sym_str(toks[2].ident), "u8");
+    t_eq_i64((i64)toks[3].ival, 0b10);
+    t_eq_str(sym_str(toks[3].ident), "i16");
 }
 
 static void floats(void) {

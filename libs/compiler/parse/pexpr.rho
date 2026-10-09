@@ -501,7 +501,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
     if n == 0 {
       return Result.Err("array length is at least 1 ('[T; 0]' never parses — there is no empty array)");
     }
-    if n > 0xffffffff {
+    if n > 0xFFFFFFFF {
       return Result.Err("array length overflows u32");
     }
     p.pos = p.pos + 1;
@@ -1487,7 +1487,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
       if rn == 0 {
         return Result.Err("array length is at least 1 (there is no empty array)");
       }
-      if rn > 0xffffffff {
+      if rn > 0xFFFFFFFF {
         return Result.Err("array length overflows u32");
       }
       r.ival = rn;

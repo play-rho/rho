@@ -2951,6 +2951,37 @@ first). The additive law (plan §0) governs everything.
       touched for the suffix, not a follow-up. No suite row pinned
       hex→decimal, so nothing has to be un-pinned; the corpus
       migration is the fmt fixpoint over the tree.
+      [LANDED 2026-10-10, both compilers, byte-identical output
+      verified live over the eight-shape probe. IMPLEMENTATION
+      ROUTE, one deviation from the consequence note above, for a
+      reason the note missed: the printer reprints the literal's
+      OWN SOURCE SLICE via the node's span — which 11c had already
+      widened to cover digits + separators + suffix — instead of
+      adding a base enum to LitNode. A base field alone could not
+      carry the `_` groupings (the second riding dimension this
+      very row names), so it would have needed a digits-text field
+      too — i.e. a copy of the slice; the slice IS the data. The
+      token dump keeps printing value + suffix (no base column):
+      the dump's law is values-not-spellings (the self lexer's own
+      header note), and the base is pinned where it is observable —
+      fmt — on both sides. The route also closed a standing parity
+      gap in passing: boot's lexer refused 0X/0B (self's always
+      took the pair); both accept now, since fmt canonicalizes the
+      prefix case it is safe to accept both spellings. PINS:
+      boot fmttest's literal_base_law (eight spellings + the six
+      negatives + the fixpoint), boot lextest's 0X/0B row (values,
+      suffixes, the grouped 0B1_0i16), battery_front's 0X/0B scan
+      row (the self twin, spans covering the suffix), battery_
+      selfrun's §4.1 golden row (boot's byte output as the golden,
+      negatives + fixpoint), and int_suffix_test's hex/bin rows
+      flipped back to the literal spellings (0xFFu64 / 0b101u8 —
+      fmt-stable now that the base rides). CORPUS MIGRATION:
+      exactly two literals tree-wide (pexpr.rho's 0xffffffff ×2 →
+      0xFFFFFFFF — hand-migrated; an in-place fmt would have also
+      reflowed that file's pre-existing string-concat wrapping,
+      and the tree keeps its formatting freedom: 25 files sit off
+      the byte fixpoint on wrapping alone, untouched, as they were
+      before this law).]
 
 - [x] **W.R1** Fix B1–B4 with their pins. [landed cf75fa1: B1
       run_paths' insertion-sort off-by-one + the new

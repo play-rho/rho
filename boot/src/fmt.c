@@ -398,13 +398,44 @@ static void f_float_text(F *f, const char *sci) {
     f_fmt(f, "%d", exp10 < 0 ? -exp10 : exp10);
 }
 
+static bool fmt_is_dec(char c) { return c >= '0' && c <= '9'; }
+
 static void f_expr(F *f, Node *n, int parent_prec) {
     if (!n) return;
     switch (n->kind) {
-    case ND_INT:
+    case ND_INT: {
+        // CUT 11c law 6 + §4's principle: the BASE and the '_'
+        // separators ride — only the prefix case and the hex-digit
+        // case canonicalize (0Xdead_beef prints 0xDEAD_BEEF, 0xFFu8
+        // round-trips). The spelling is the literal's own source
+        // slice; a synthetic node (no span) falls back to the value
+        // + suffix print.
+        usize srclen = strlen(f->text);
+        if (n->span.off + n->span.len <= srclen && n->span.len) {
+            const char *sp = f->text + n->span.off;
+            usize len = n->span.len;
+            bool hex = len > 2 && sp[0] == '0'
+                       && (sp[1] == 'x' || sp[1] == 'X');
+            bool bin = len > 2 && sp[0] == '0'
+                       && (sp[1] == 'b' || sp[1] == 'B');
+            if (hex || bin || fmt_is_dec(sp[0])) {
+                for (usize i = 0; i < len; i++) {
+                    char c = sp[i];
+                    if (i == 1 && (hex || bin)) {
+                        f_fmt(f, "%c", hex ? 'x' : 'b');
+                    } else if (hex && c >= 'a' && c <= 'f') {
+                        f_fmt(f, "%c", c - 'a' + 'A');
+                    } else {
+                        f_fmt(f, "%c", c);
+                    }
+                }
+                return;
+            }
+        }
         f_fmt(f, "%llu", (unsigned long long)n->u.lit.ival);
         if (n->u.lit.isuff.id) f_str(f, sym_str(n->u.lit.isuff));
         return;
+    }
     case ND_FLOAT: {
         char tmp[64];
         snprintf(tmp, sizeof tmp, "%.16e", n->u.lit.fval);
