@@ -2094,6 +2094,39 @@ and `intrinsics.native` (D6).
       verifying the rewrite); native_smoke re-execs every image
       (32 PASS — behavior unmoved). The layer grows per-need from
       here (9b's allocator/memcpy/printf author against it).]
+      [slice 9b cut 1 landed 2026-10-09 session 26: the runtime
+      lib's first fns — nmemcpy/nmemset/nabort on BOTH ISAs,
+      authored through 9a's mnemonic layer (which grew the
+      authoring set: movabs, lea[rsp+disp8] — the stack scratch,
+      the byte-lane mov, rep movsb/stosb, and arm64's cmp/
+      b.cond/b/ldrb[strb]-indexed/add-imm/sub-imm/movk16).
+      nmemcpy: amd64 rep movsb (rax=dst contract, rcx=len);
+      arm64 the byte-index loop (x3 counts, cmp/b.hs, the
+      indexed ldrb/strb). nmemset: amd64 rep stosb (r8 parks
+      dst, al=sil); arm64 the store-only loop (w1 stores
+      direct). nabort: exit(101) — spec §7's panic code, no
+      message yet (the message rides the print/strings cut;
+      the shape mirrors nexit's proven bytes, only the
+      immediate differs — white-box pinned). EXEC PROOF: the
+      demo driver's new =amd64rt/=arm64rt legs — a PURE-MNEMONIC
+      caller (no isel) driving copy→write→memset→write→exit
+      over a stack scratch (the segment is R+X; [rsp-24]/[sp-32]
+      is the writable window), two-pass msg addressing: stdout
+      "ABC\nZZZ\n" + rc 42 under real kernels on BOTH arches;
+      the smoke grew the legs — AND A LATENT SMOKE DEFECT
+      CLOSED: the exec loop carried its OWN section list (the
+      extraction list was the only one edited) — the 8i
+      rhospill legs had been EXTRACTED but never EXEC'd by the
+      smoke (their proof was the manual docker runs; the smoke's
+      "PASS" was vacuous for them). Both lists now carry the
+      legs (34 images EXEC, the rt legs asserting stdout
+      line1=ABC line2=ZZZ — the newline survives the 3-byte
+      memset). battery_native 61/61
+      (the 9b row pins every fn's bytes; the arm64 words include
+      the loop's fixed instructions — the branch immediates ride
+      their labels). The fns await their compiler consumers (the
+      memcpy fold, the panic mapping) — the seam's rt list still
+      carries nwrite/nexit only.]
 
       [slice 10 REGISTERED 2026-10-09 session 26 (docs-only — the
       same unregistered-row gap as slice 9: the plan names it, no

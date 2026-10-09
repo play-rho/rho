@@ -48,7 +48,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            rhoflt-amd64 rhoflt-arm64 \
            rholoop-amd64 rholoop-arm64 \
            rhodiv-amd64 rhodiv-arm64 \
-           rhospill-amd64 rhospill-arm64; do
+           rhospill-amd64 rhospill-arm64 \
+           amd64rt arm64rt; do
   awk -v sec="=$sec" '
     $0 == sec { in_sec = 1; next }
     /^=/ { in_sec = 0; next }
@@ -94,7 +95,9 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
            rhosrc-amd64 rhosrc-arm64 \
            rhoflt-amd64 rhoflt-arm64 \
            rholoop-amd64 rholoop-arm64 \
-           rhodiv-amd64 rhodiv-arm64; do
+           rhodiv-amd64 rhodiv-arm64 \
+           rhospill-amd64 rhospill-arm64 \
+           amd64rt arm64rt; do
   want=43
   [ "$sec" = "amd64iselbr" ] && want=7
   [ "$sec" = "arm64iselbr" ] && want=7
@@ -124,6 +127,8 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "rhodiv-arm64" ] && want=42
   [ "$sec" = "rhospill-amd64" ] && want=42
   [ "$sec" = "rhospill-arm64" ] && want=42
+  [ "$sec" = "amd64rt" ] && want=42
+  [ "$sec" = "arm64rt" ] && want=42
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
@@ -140,6 +145,7 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
   [ "$sec" = "rholoop-arm64" ] && plat=linux/arm64
   [ "$sec" = "rhodiv-arm64" ] && plat=linux/arm64
   [ "$sec" = "rhospill-arm64" ] && plat=linux/arm64
+  [ "$sec" = "arm64rt" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
@@ -152,6 +158,15 @@ for sec in amd64isel amd64iselbr arm64isel arm64iselbr \
     amd64write|arm64write)
       printf '%s\n' "$out" | head -1 | grep -q '^Hi$' \
         || fail "$sec stdout: expected Hi, got ($out)"
+      ;;
+    # 9b: the runtime lib's memcpy/memset exec — line 1 the
+    # copied "ABC", line 2 the memset 'Z's (the newline survives
+    # the 3-byte memset)
+    amd64rt|arm64rt)
+      printf '%s\n' "$out" | sed -n '1p' | grep -q '^ABC$' \
+        || fail "$sec stdout: expected line1 ABC, got ($out)"
+      printf '%s\n' "$out" | sed -n '2p' | grep -q '^ZZZ$' \
+        || fail "$sec stdout: expected line2 ZZZ, got ($out)"
       ;;
   esac
   say "leg 2 ok: $sec exit($want) under $plat"

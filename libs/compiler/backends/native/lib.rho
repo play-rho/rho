@@ -4781,13 +4781,13 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
 // patch to +12 bytes (rel32) and +3 words (rel26), the exact
 // positional constants they replace.
 // mov r32, imm32 (B8+r id — the 32-bit form zero-extends)
-fn mn_mov_r32_imm(mut a: Asm, r: i32, imm: i32) {
+pub fn mn_mov_r32_imm(mut a: Asm, r: i32, imm: i32) {
   let op = 0xB8 + (r & 7);
   a.emit8(op as u8);
   a.emit32le(imm as u32);
 }
 // mov r64, r64 (REX.W 89 /r)
-fn mn_mov_r64_r64(mut a: Asm, dr: i32, sr: i32) {
+pub fn mn_mov_r64_r64(mut a: Asm, dr: i32, sr: i32) {
   let rex = 0x48 | ((sr >> 3) << 2) | (dr >> 3);
   a.emit8(rex as u8);
   a.emit8(0x89);
@@ -4795,7 +4795,7 @@ fn mn_mov_r64_r64(mut a: Asm, dr: i32, sr: i32) {
   a.emit8(m as u8);
 }
 // mov r64, imm32 sign-extended (REX.W C7 /0 id)
-fn mn_mov_r64_imm32(mut a: Asm, dr: i32, imm: i32) {
+pub fn mn_mov_r64_imm32(mut a: Asm, dr: i32, imm: i32) {
   let rex = 0x48 | (dr >> 3);
   a.emit8(rex as u8);
   a.emit8(0xC7);
@@ -4804,34 +4804,114 @@ fn mn_mov_r64_imm32(mut a: Asm, dr: i32, imm: i32) {
   a.emit32le(imm as u32);
 }
 // call rel32 (E8 — the fixup rides the label)
-fn mn_call(mut a: Asm, label: string) {
+pub fn mn_call(mut a: Asm, label: string) {
   a.emit8(0xE8);
   a.rel32(label, 0);
 }
-fn mn_syscall(mut a: Asm) {
+pub fn mn_syscall(mut a: Asm) {
   a.emit8(0x0F);
   a.emit8(0x05);
 }
-fn mn_ret(mut a: Asm) {
+pub fn mn_ret(mut a: Asm) {
   a.emit8(0xC3);
 }
 // BL label (the rel26 fixup rides note_branch)
-fn mn_bl(mut a: Asm, label: string) {
+pub fn mn_bl(mut a: Asm, label: string) {
   a.note_branch(label, 0x94000000, 26);
 }
 // MOVZ Xd, imm16 (the syscall-number seat)
-fn mn_movz(mut a: Asm, rd: i32, imm: i32) {
+pub fn mn_movz(mut a: Asm, rd: i32, imm: i32) {
   let w = (0xD2800000 as i64) | ((imm as i64) << 5) | (rd as i64);
   a.emit32le(w as u32);
 }
 // SVC #imm16
-fn mn_svc(mut a: Asm, imm: i32) {
+pub fn mn_svc(mut a: Asm, imm: i32) {
   let w = (0xD4000001 as i64) | ((imm as i64) << 5);
   a.emit32le(w as u32);
 }
 // RET (x30)
-fn mn_ret64(mut a: Asm) {
+pub fn mn_ret64(mut a: Asm) {
   a.emit32le(0xD65F03C0);
+}
+// ---- 9b's additions (the runtime lib's authoring set) --------
+// movabs r64, imm64 (REX.W B8+r iq — the address seat)
+pub fn mn_movabs(mut a: Asm, r: i32, imm: i64) {
+  let rex = 0x48 | (r >> 3);
+  a.emit8(rex as u8);
+  let op = 0xB8 + (r & 7);
+  a.emit8(op as u8);
+  a.emit32le((imm & 0xFFFFFFFF) as u32);
+  a.emit32le(((imm >> 32) & 0xFFFFFFFF) as u32);
+}
+// lea r64, [rsp+disp8] (the stack scratch — REX.W 8D /r with the
+// rsp SIB; disp8 is signed, the writable window below rsp)
+pub fn mn_lea_rsp_off(mut a: Asm, r: i32, disp: i32) {
+  let rex = 0x48 | (r >> 3);
+  a.emit8(rex as u8);
+  a.emit8(0x8D);
+  let m = 0x40 | ((r & 7) << 3) | 0x04;
+  a.emit8(m as u8);
+  a.emit8(0x24);
+  a.emit8(disp as u8);
+}
+// mov r8, r8 (the byte lanes need REX for sil/dil — 88 /r)
+pub fn mn_mov_r8_r8(mut a: Asm, dst: i32, src: i32) {
+  a.emit8(0x40);
+  a.emit8(0x88);
+  let m = 0xC0 | ((src & 7) << 3) | (dst & 7);
+  a.emit8(m as u8);
+}
+pub fn mn_rep_movsb(mut a: Asm) {
+  a.emit8(0xF3);
+  a.emit8(0xA4);
+}
+pub fn mn_rep_stosb(mut a: Asm) {
+  a.emit8(0xF3);
+  a.emit8(0xAA);
+}
+// CMP Xn, Xm (SUBS XZR — sets the flags the b.cond reads)
+pub fn mn_cmp_reg(mut a: Asm, rn: i32, rm: i32) {
+  let w = (0xEB000000 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | 31;
+  a.emit32le(w as u32);
+}
+// B.cond label (cc in the low nibble; the imm19 rides the note)
+pub fn mn_bcond(mut a: Asm, label: string, cc: i32) {
+  let w = (0x54000000 as i64) | ((cc & 15) as i64);
+  a.note_branch(label, w as u32, 19);
+}
+// B label (rel26)
+pub fn mn_b(mut a: Asm, label: string) {
+  a.note_branch(label, 0x14000000, 26);
+}
+// LDRB Wt, [Xn, Xm] (the indexed byte load)
+pub fn mn_ldrb_idx(mut a: Asm, rt: i32, rn: i32, rm: i32) {
+  let w = (0x38606800 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rt as i64);
+  a.emit32le(w as u32);
+}
+// STRB Wt, [Xn, Xm] (the indexed byte store)
+pub fn mn_strb_idx(mut a: Asm, rt: i32, rn: i32, rm: i32) {
+  let w = (0x38206800 as i64) | ((rm as i64) << 16) | ((rn as i64) << 5) | (rt as i64);
+  a.emit32le(w as u32);
+}
+// ADD Xd, Xn, #imm12 (the loop counter's step)
+pub fn mn_add_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
+  let w = (0x91000000 as i64) | ((imm as i64) << 10) | ((rn as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// SUB Xd, Xn, #imm12 (the stack scratch seat)
+pub fn mn_sub_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
+  let w = (0xD1000000 as i64) | ((imm as i64) << 10) | ((rn as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// MOVK Xd, #imm16, LSL #16 (the address ladder's upper half)
+pub fn mn_movk16(mut a: Asm, rd: i32, imm: i32) {
+  let w = (0xF2A00000 as i64) | ((imm as i64) << 5) | (rd as i64);
+  a.emit32le(w as u32);
+}
+// MOV Xd, Xm (ORR Xd, XZR, Xm — the plain gpr move)
+pub fn mn_mov_x(mut a: Asm, rd: i32, rm: i32) {
+  let w = (0xAA0003E0 as i64) | ((rm as i64) << 16) | (rd as i64);
+  a.emit32le(w as u32);
 }
 // ---- slice 6b: the tiny native runtime -----------------------------------
 //
@@ -4896,6 +4976,37 @@ pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
     mn_syscall(mut a);
     return a.finish();
   }
+  if name == "nmemcpy" {
+    // dst=rdi src=rsi len=rdx (SysV); rax <- dst (the memcpy
+    // contract), rcx counts the rep movsb
+    let mut a = Asm.new();
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_mov_r64_r64(mut a, 1, 2);
+    mn_rep_movsb(mut a);
+    mn_ret(mut a);
+    return a.finish();
+  }
+  if name == "nmemset" {
+    // dst=rdi byte=sil len=rdx; r8 parks dst (r8 is caller-saved
+    // and free here), AL carries the byte, rep stosb fills
+    let mut a = Asm.new();
+    mn_mov_r64_r64(mut a, 8, 7);
+    mn_mov_r64_r64(mut a, 1, 2);
+    mn_mov_r8_r8(mut a, 0, 6);
+    mn_rep_stosb(mut a);
+    mn_mov_r64_r64(mut a, 0, 8);
+    mn_ret(mut a);
+    return a.finish();
+  }
+  if name == "nabort" {
+    // spec §7's panic exit code, no message (the message rides
+    // the print/strings cut)
+    let mut a = Asm.new();
+    mn_mov_r64_imm32(mut a, 7, 101);
+    mn_mov_r32_imm(mut a, 0, 60);
+    mn_syscall(mut a);
+    return a.finish();
+  }
   return Result.Err("rt_amd64: unknown runtime fn '" + name + "'");
 }
 pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
@@ -4910,6 +5021,44 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
   if name == "nexit" {
     // movz x8,#93; svc #0 (never returns)
     let mut a = Asm.new();
+    mn_movz(mut a, 8, 93);
+    mn_svc(mut a, 0);
+    return a.finish_branches();
+  }
+  if name == "nmemcpy" {
+    // x0=dst x1=src x2=len; the byte-index loop (x3 counts,
+    // w9 carries), x0 returns unchanged
+    let mut a = Asm.new();
+    mn_movz(mut a, 3, 0);
+    a.label("rt_memcpy_loop");
+    mn_cmp_reg(mut a, 3, 2);
+    mn_bcond(mut a, "rt_memcpy_done", 2);
+    mn_ldrb_idx(mut a, 9, 1, 3);
+    mn_strb_idx(mut a, 9, 0, 3);
+    mn_add_imm(mut a, 3, 3, 1);
+    mn_b(mut a, "rt_memcpy_loop");
+    a.label("rt_memcpy_done");
+    mn_ret64(mut a);
+    return a.finish_branches();
+  }
+  if name == "nmemset" {
+    // x0=dst w1=byte x2=len; the byte stores straight from w1
+    let mut a = Asm.new();
+    mn_movz(mut a, 3, 0);
+    a.label("rt_memset_loop");
+    mn_cmp_reg(mut a, 3, 2);
+    mn_bcond(mut a, "rt_memset_done", 2);
+    mn_strb_idx(mut a, 1, 0, 3);
+    mn_add_imm(mut a, 3, 3, 1);
+    mn_b(mut a, "rt_memset_loop");
+    a.label("rt_memset_done");
+    mn_ret64(mut a);
+    return a.finish_branches();
+  }
+  if name == "nabort" {
+    // spec §7's panic exit code (101), no message yet
+    let mut a = Asm.new();
+    mn_movz(mut a, 0, 101);
     mn_movz(mut a, 8, 93);
     mn_svc(mut a, 0);
     return a.finish_branches();

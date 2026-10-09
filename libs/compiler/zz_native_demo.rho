@@ -17,6 +17,17 @@ use backends.native.isel_module_rt_amd64;
 use backends.native.isel_module_rt_arm64;
 use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
+use backends.native.Asm;
+use backends.native.rt_fn_bytes_amd64;
+use backends.native.rt_fn_bytes_arm64;
+use backends.native.mn_call;
+use backends.native.mn_mov_r64_imm32;
+use backends.native.mn_movabs;
+use backends.native.mn_lea_rsp_off;
+use backends.native.mn_bl;
+use backends.native.mn_movz;
+use backends.native.mn_sub_imm;
+use backends.native.mn_movk16;
 use driver.build_native;
 use std.collections.Vec;
 use ir.IrFunc;
@@ -91,6 +102,121 @@ fn mk_write_main(addr: i64) -> IrFunc {
   let mut bw2 = Vec[IrBlock] { buf: [], n: 0 };
   bw2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iw, term: Term.Ret(Val.Reg(4)) });
   return IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bw2, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+}
+// 9b cut 1: the pure-mnemonic caller body (pass 2 seats the
+// real msg address into the movabs)
+fn rt9b_body_amd64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  mn_lea_rsp_off(mut a, 7, -24);
+  mn_movabs(mut a, 6, msgaddr);
+  mn_mov_r64_imm32(mut a, 2, 4);
+  mn_call(mut a, "rt9b_memcpy");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_lea_rsp_off(mut a, 6, -24);
+  mn_mov_r64_imm32(mut a, 2, 4);
+  mn_call(mut a, "rt9b_write");
+  mn_lea_rsp_off(mut a, 7, -24);
+  mn_mov_r64_imm32(mut a, 6, 90);
+  mn_mov_r64_imm32(mut a, 2, 3);
+  mn_call(mut a, "rt9b_memset");
+  mn_mov_r64_imm32(mut a, 7, 1);
+  mn_lea_rsp_off(mut a, 6, -24);
+  mn_mov_r64_imm32(mut a, 2, 4);
+  mn_call(mut a, "rt9b_write");
+  mn_mov_r64_imm32(mut a, 7, 42);
+  mn_call(mut a, "rt9b_exit");
+  a.label("rt9b_memcpy");
+  {
+    let mut z = 0;
+    while z < len(cp) as i32 {
+      a.emit8(cp[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9b_write");
+  {
+    let mut z = 0;
+    while z < len(wr) as i32 {
+      a.emit8(wr[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9b_memset");
+  {
+    let mut z = 0;
+    while z < len(ms) as i32 {
+      a.emit8(ms[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9b_exit");
+  {
+    let mut z = 0;
+    while z < len(ex) as i32 {
+      a.emit8(ex[z]);
+      z = z + 1;
+    }
+  };
+  return a.finish();
+}
+// the arm64 twin of the 9b caller (the stack scratch at
+// [sp-32]; the msg address rides the movz/movk ladder)
+fn rt9b_body_arm64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let lo = msgaddr & 0xFFFF;
+  let hi = (msgaddr >> 16) & 0xFFFF;
+  mn_sub_imm(mut a, 0, 31, 32);
+  mn_movz(mut a, 1, lo as i32);
+  mn_movk16(mut a, 1, hi as i32);
+  mn_movz(mut a, 2, 4);
+  mn_bl(mut a, "rt9b_memcpy");
+  mn_movz(mut a, 0, 1);
+  mn_sub_imm(mut a, 1, 31, 32);
+  mn_movz(mut a, 2, 4);
+  mn_bl(mut a, "rt9b_write");
+  mn_sub_imm(mut a, 0, 31, 32);
+  mn_movz(mut a, 1, 90);
+  mn_movz(mut a, 2, 3);
+  mn_bl(mut a, "rt9b_memset");
+  mn_movz(mut a, 0, 1);
+  mn_sub_imm(mut a, 1, 31, 32);
+  mn_movz(mut a, 2, 4);
+  mn_bl(mut a, "rt9b_write");
+  mn_movz(mut a, 0, 42);
+  mn_bl(mut a, "rt9b_exit");
+  a.label("rt9b_memcpy");
+  {
+    let mut z = 0;
+    while z < len(cp) as i32 {
+      a.emit8(cp[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9b_write");
+  {
+    let mut z = 0;
+    while z < len(wr) as i32 {
+      a.emit8(wr[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9b_memset");
+  {
+    let mut z = 0;
+    while z < len(ms) as i32 {
+      a.emit8(ms[z]);
+      z = z + 1;
+    }
+  };
+  a.label("rt9b_exit");
+  {
+    let mut z = 0;
+    while z < len(ex) as i32 {
+      a.emit8(ex[z]);
+      z = z + 1;
+    }
+  };
+  return a.finish_branches();
 }
 fn main() {
   printf("=amd64\n");
@@ -638,5 +764,114 @@ fn main() {
         i = i + 1;
       }
     },
+  }
+
+  // 9b cut 1: the runtime lib's first execs — a PURE-MNEMONIC
+  // caller drives nmemcpy/nmemset/nwrite over a stack scratch
+  // (the segment is R+X; [rsp-24] is the writable window): copy
+  // "ABC" from the image tail, write it, memset 'Z', write
+  // again, exit 42 — stdout "ABCZZZ"
+  {
+    match rt_fn_bytes_amd64("nmemcpy") {
+      Result.Err(e) => { printf("ERR rt-memcpy {}\n", e); },
+      Result.Ok(cp) => {
+        match rt_fn_bytes_amd64("nwrite") {
+          Result.Err(e2) => { printf("ERR rt-write {}\n", e2); },
+          Result.Ok(wr) => {
+            match rt_fn_bytes_amd64("nmemset") {
+              Result.Err(e3) => { printf("ERR rt-memset {}\n", e3); },
+              Result.Ok(ms) => {
+                match rt_fn_bytes_amd64("nexit") {
+                  Result.Err(e4) => { printf("ERR rt-exit {}\n", e4); },
+                  Result.Ok(ex) => {
+                    // pass 1 measures (dummy address), pass 2 seats
+                    match rt9b_body_amd64(0 as i64, cp, wr, ms, ex) {
+                      Result.Err(e5) => { printf("ERR rt9b-asm {}\n", e5); },
+                      Result.Ok(body1) => {
+                        let msgaddr = (0x400078 + 17) as i64 + (len(body1) as i64);
+                        match rt9b_body_amd64(msgaddr, cp, wr, ms, ex) {
+                          Result.Err(e6) => { printf("ERR rt9b-asm2 {}\n", e6); },
+                          Result.Ok(body2) => {
+                            match entry_stub_amd64(body2) {
+                              Result.Err(e7) => { printf("ERR rt9b-stub {}\n", e7); },
+                              Result.Ok(full) => {
+                                let mut img = Vec[u8] { buf: [], n: 0 };
+                                let mut q2 = 0;
+                                while q2 < len(full) as i32 {
+                                  img.push(full[q2]);
+                                  q2 = q2 + 1;
+                                }
+                                // the msg rides the image tail: "ABC\n"
+                                img.push(65);
+                                img.push(66);
+                                img.push(67);
+                                img.push(10);
+                                printf("=amd64rt\n");
+                                dump(EM_X86_64, img.items());
+                              },
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+      },
+    }
+  };
+  // the arm64 twin: same dance, [sp-32] scratch, "ABCZZZ" + 42
+  {
+    match rt_fn_bytes_arm64("nmemcpy") {
+      Result.Err(e) => { printf("ERR rt-memcpy-arm {}\n", e); },
+      Result.Ok(cp) => {
+        match rt_fn_bytes_arm64("nwrite") {
+          Result.Err(e2) => { printf("ERR rt-write-arm {}\n", e2); },
+          Result.Ok(wr) => {
+            match rt_fn_bytes_arm64("nmemset") {
+              Result.Err(e3) => { printf("ERR rt-memset-arm {}\n", e3); },
+              Result.Ok(ms) => {
+                match rt_fn_bytes_arm64("nexit") {
+                  Result.Err(e4) => { printf("ERR rt-exit-arm {}\n", e4); },
+                  Result.Ok(ex) => {
+                    match rt9b_body_arm64(0 as i64, cp, wr, ms, ex) {
+                      Result.Err(e5) => { printf("ERR rt9b-asm-arm {}\n", e5); },
+                      Result.Ok(body1) => {
+                        let msgaddr = (0x400078 + 12) as i64 + (len(body1) as i64);
+                        match rt9b_body_arm64(msgaddr, cp, wr, ms, ex) {
+                          Result.Err(e6) => { printf("ERR rt9b-asm2-arm {}\n", e6); },
+                          Result.Ok(body2) => {
+                            match entry_stub_arm64(body2) {
+                              Result.Err(e7) => { printf("ERR rt9b-stub-arm {}\n", e7); },
+                              Result.Ok(full) => {
+                                let mut img = Vec[u8] { buf: [], n: 0 };
+                                let mut q2 = 0;
+                                while q2 < len(full) as i32 {
+                                  img.push(full[q2]);
+                                  q2 = q2 + 1;
+                                }
+                                img.push(65);
+                                img.push(66);
+                                img.push(67);
+                                img.push(10);
+                                printf("=arm64rt\n");
+                                dump(EM_AARCH64, img.items());
+                              },
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+      },
+    }
   }
 }

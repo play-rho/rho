@@ -21,6 +21,8 @@ use backends.native.elf_static;
 use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
+use backends.native.rt_fn_bytes_amd64;
+use backends.native.rt_fn_bytes_arm64;
 use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
 use backends.native.demo_exit_arm64;
@@ -2157,6 +2159,81 @@ test "native 9a: the mnemonic layer — the entry stubs pin their whole bytes" {
       assert(b[4] == 0xA8 && b[5] == 0x0B && b[6] == 0x80 && b[7] == 0xD2);
       assert(b[8] == 0x01 && b[9] == 0x00 && b[10] == 0x00 && b[11] == 0xD4);
       assert(b[12] == 0xC0 && b[13] == 0x03 && b[14] == 0x5F && b[15] == 0xD6);
+    },
+  }
+}
+test "native 9b: the runtime lib's first cut (memcpy/memset/abort, both ISAs)" {
+  // nmemcpy amd64: mov rax,rdi; mov rcx,rdx; rep movsb; ret
+  match rt_fn_bytes_amd64("nmemcpy") {
+    Result.Err(e) => { panic("rt9b-memcpy-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 9);
+      assert(b[0] == 0x48 && b[1] == 0x89 && b[2] == 0xF8);
+      assert(b[3] == 0x48 && b[4] == 0x89 && b[5] == 0xD1);
+      assert(b[6] == 0xF3 && b[7] == 0xA4);
+      assert(b[8] == 0xC3);
+    },
+  }
+  // nmemset amd64: r8 parks dst; rcx=len; al=sil; rep stosb; rax=r8; ret
+  match rt_fn_bytes_amd64("nmemset") {
+    Result.Err(e) => { panic("rt9b-memset-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 15);
+      assert(b[0] == 0x49 && b[1] == 0x89 && b[2] == 0xF8);
+      assert(b[3] == 0x48 && b[4] == 0x89 && b[5] == 0xD1);
+      assert(b[6] == 0x40 && b[7] == 0x88 && b[8] == 0xF0);
+      assert(b[9] == 0xF3 && b[10] == 0xAA);
+      assert(b[11] == 0x4C && b[12] == 0x89 && b[13] == 0xC0);
+      assert(b[14] == 0xC3);
+    },
+  }
+  // nabort amd64: exit(101) — spec §7's panic code (the message
+  // rides the print/strings cut)
+  match rt_fn_bytes_amd64("nabort") {
+    Result.Err(e) => { panic("rt9b-abort-amd64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 14);
+      assert(b[0] == 0x48 && b[1] == 0xC7 && b[2] == 0xC7);
+      assert(b[3] == 101);
+      assert(b[7] == 0xB8 && b[8] == 60);
+      assert(b[12] == 0x0F && b[13] == 0x05);
+    },
+  }
+  // nmemcpy arm64: the byte-index loop — movz x3,#0; the
+  // cmp/b.hs/ldrb/strb/add/b words; ret. The branch immediates
+  // ride the labels (word[1]'s imm19 and word[6]'s imm26 are
+  // small backwards/forwards hops)
+  match rt_fn_bytes_arm64("nmemcpy") {
+    Result.Err(e) => { panic("rt9b-memcpy-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 32);
+      assert(wd(b, 0) == 0xD2800003);
+      assert(wd(b, 4) == 0xEB02007F);
+      assert(wd(b, 12) == 0x38636829);
+      assert(wd(b, 16) == 0x38236809);
+      assert(wd(b, 20) == 0x91000463);
+      assert(wd(b, 28) == 0xD65F03C0);
+    },
+  }
+  // nmemset arm64: the store-only loop
+  match rt_fn_bytes_arm64("nmemset") {
+    Result.Err(e) => { panic("rt9b-memset-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 28);
+      assert(wd(b, 0) == 0xD2800003);
+      // strb w1, [x0, x3] — the byte arg stores direct
+      assert(wd(b, 12) == 0x38236801);
+      assert(wd(b, 24) == 0xD65F03C0);
+    },
+  }
+  // nabort arm64: movz x0,#101; movz x8,#93; svc #0
+  match rt_fn_bytes_arm64("nabort") {
+    Result.Err(e) => { panic("rt9b-abort-arm64: " + e); },
+    Result.Ok(b) => {
+      assert(len(b) == 12);
+      assert(wd(b, 0) == (0xD2800000 | (101 << 5)));
+      assert(wd(b, 4) == 0xD2800BA8);
+      assert(wd(b, 8) == 0xD4000001);
     },
   }
 }
