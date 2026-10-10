@@ -37,6 +37,17 @@ Ty *ty_of_int_suffix(Sym s) {
     return NULL;
 }
 
+// syntax §2.2 law 3's adaptive arm (the defect-94 closure): a
+// NEGATED BARE integer literal — the shape that would wrap-adopt
+// the usize an index/bound site demands (a suffixed form carries
+// its own law-1/law-3 refusal; the annotated-let wrap is §4's,
+// pinned by params/neg_unsigned_test)
+static bool is_neg_bare_lit(Node *e) {
+    return e->kind == ND_UNARY && e->u.unary.op == UN_NEG
+           && e->u.unary.opnd->kind == ND_INT
+           && !ty_of_int_suffix(e->u.unary.opnd->u.lit.isuff);
+}
+
 bool ck_int_fits(Ty *t, u64 v, bool negated) {
     u64 bits = 0;
     bool sign = true;
@@ -1172,6 +1183,15 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     }
 
     case ND_INDEX: {
+        // law 3's adaptive arm rides the index position too: the
+        // wrap would put a huge index exactly where the author
+        // wrote "minus one" (the runtime OOB this shape used to
+        // hand back, both compilers, measured 2026-10-10)
+        if (is_neg_bare_lit(e->u.index.idx)) {
+            diag_err(e->u.index.idx->span,
+                     "a negated literal cannot be 'usize'");
+            return sem_set(e, ty_err())->ty;
+        }
         Ty *t = ck_expr(c, e->u.index.recv, NULL);
         Ty *i = ck_expr(c, e->u.index.idx, ty_new(TY_USIZE));
         if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
@@ -1257,6 +1277,18 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     }
 
     case ND_SLICE: {
+        // law 3's adaptive arm at the bound position — the index
+        // law's twin (a wrapped huge bound was the runtime OOB the
+        // probe measured on both compilers)
+        Node *nb = NULL;
+        if (e->u.range.lo && is_neg_bare_lit(e->u.range.lo))
+            nb = e->u.range.lo;
+        if (!nb && e->u.range.hi && is_neg_bare_lit(e->u.range.hi))
+            nb = e->u.range.hi;
+        if (nb) {
+            diag_err(nb->span, "a negated literal cannot be 'usize'");
+            return sem_set(e, ty_err())->ty;
+        }
         Ty *t = ck_expr(c, e->u.range.recv, NULL);
         // slice 10: the bounds are the index law's twin — usize
         // exactly (literals adapt through the want)

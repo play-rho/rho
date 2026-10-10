@@ -824,6 +824,14 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     return field_ty(mut ck, e, want);
   }
   if k == NodeKind.Index {
+    // law 3's adaptive arm rides the index position too: the wrap
+    // would put a huge index exactly where the author wrote "minus
+    // one" (the runtime OOB this shape used to hand back, both
+    // compilers, measured 2026-10-10)
+    if neg_bare_lit(e.idx.get()) {
+      bail(mut ck, "a negated literal cannot be 'usize'");
+      return Ty.Err;
+    }
     let rt = expr_ty(mut ck, e.lhs.get(), Option.None);
     // N1.0 slice 10: the breaking window's tightening — index
     // AND bounds alike demand usize exactly (literals adapt
@@ -881,6 +889,32 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     }
   }
   if k == NodeKind.Slice {
+    // law 3's adaptive arm at the bound position — the index law's
+    // twin (a wrapped huge bound was the runtime OOB the probe
+    // measured on both compilers)
+    let mut neg_bound = false;
+    match e.lo {
+      Option.Some(lo) => {
+        if neg_bare_lit(lo) {
+          neg_bound = true;
+        }
+      },
+      Option.None => {},
+    }
+    if !neg_bound {
+      match e.hi {
+        Option.Some(hi) => {
+          if neg_bare_lit(hi) {
+            neg_bound = true;
+          }
+        },
+        Option.None => {},
+      }
+    }
+    if neg_bound {
+      bail(mut ck, "a negated literal cannot be 'usize'");
+      return Ty.Err;
+    }
     let rt = expr_ty(mut ck, e.lhs.get(), Option.None);
     if !same(rt, Ty.Str) {
       match rt {
@@ -4302,6 +4336,24 @@ fn range_bound_is_literal(e: Node) -> bool {
     return true;
   }
   return e.kind == NodeKind.Unary && e.op == "-" && e.expr1.get().kind == NodeKind.Int;
+}
+// syntax §2.2 law 3's adaptive arm (the defect-94 closure): a
+// NEGATED BARE integer literal — the shape that would wrap-adopt
+// the usize an index/bound site demands (a suffixed form carries
+// its own law-1/law-3 refusal; the annotated-let wrap is §4's,
+// pinned by params/neg_unsigned_test)
+fn neg_bare_lit(e: Node) -> bool {
+  if e.kind != NodeKind.Unary || e.op != "-" {
+    return false;
+  }
+  let inner = e.expr1.get();
+  if inner.kind != NodeKind.Int {
+    return false;
+  }
+  match int_suffix_ty(inner.name) {
+    Option.Some(_) => false,
+    Option.None => true,
+  }
 }
 fn is_int_ty(t: Ty) -> bool {
   return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32) || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);

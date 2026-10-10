@@ -3620,6 +3620,30 @@ first). The additive law (plan §0) governs everything.
       divergence that predates and exceeds the index site (the
       comptime_width fuzz never generates it). Step 2 (spend
       the casts) remains OPEN.]
+      [defect 94 CLOSED 2026-10-10, in two halves. THE LET HALF
+      closed first, unmarked: params/neg_unsigned_test pins the
+      wrap-accept on BOTH compilers (255/65534/4294967293/
+      18446744073709551615, the fold and the runtime let reading
+      the same lane value) — the divergence the defect filed no
+      longer exists; the wrap IS the law there (the annotated let
+      is the unary-minus OPERATOR over an adapted literal, §4's
+      wrap, and syntax §2.2 law 3 names it). THE SITE HALF closed
+      by the session-31 slice: the index and slice-bound
+      positions REFUSE the negated bare literal — "a negated
+      literal cannot be 'usize'" at ND_INDEX/ND_SLICE's head,
+      both compilers, byte-agreed (the shapes had converged on
+      wrap-accept + runtime OOB, worse than either filed side:
+      xs[-1] read/wrote at 4294967295, xs[0..-1] sliced to a
+      wrapped-hi trap). Pins: diag/index_neg_unsigned +
+      string_index_neg_unsigned + array_index_neg_unsigned +
+      slice_bound_neg_unsigned (the array lane's message moved
+      off the comptime text to law 3's), checktest's six white-
+      box rows (incl. the suffixed -1i32 keeping law 1's lane),
+      battery_selfrun's law-3 row (five lanes + the suffixed
+      twin through build_full). Spec: syntax §2.2 law 3's site
+      list corrected (a range's bound, an index, a slice bound;
+      make's count keeps §20's i32 lane and never refuses),
+      type-system §20 names the refusal.]
       [step 2 landed 2026-10-07, session 14 (same day): the
       honest inventory first — 303 true len-casts in the tree
       (the register's ~1007 was ALL as-i32 including 1062 real
@@ -4470,7 +4494,48 @@ first). The additive law (plan §0) governs everything.
 
 ## Status log
 
-### 2026-10-10 (session 28, latest — cut 6 + the audits: a coverage gap closed, a build-time quadratic removed)
+### 2026-10-10 (session 31, latest — 11b verified+committed; defect 94's site half closed; 80/82 convergence probes)
+
+- Session 30's uncommitted 11b-1 tree was re-verified leg by leg
+  before committing: rebuild clean, selftest 2121/0 (one
+  environment-flake rerun: the wasm-validate spawn's 256), file
+  suites 317/317, the self battery 270/270, typarity 136/136,
+  both canaries byte-stable, the four new files fmt-stable —
+  commit 48b9cc9.
+- DEFECT 94'S SITE HALF (the slice's own work): the index and
+  slice-bound positions accepted a negated bare literal on BOTH
+  compilers (converged on wrap-accept post-11c) and trapped OOB
+  at runtime — `xs[-1]` read/wrote at the wrapped 4294967295,
+  `xs[0..-1]` sliced to a wrapped-hi trap, `s[-1]` and `a[-1]`
+  the same law. Syntax §2.2 law 3's adaptive arm now rides those
+  sites: ND_INDEX and ND_SLICE refuse "a negated literal cannot
+  be 'usize'" at the handler head (a shared is_neg_bare_lit/
+  neg_bare_lit predicate — the suffixed -1i32 keeps law 1's own
+  lane; make's count keeps §20's i32 lane; the annotated-let wrap
+  stays §4's, pinned by params/neg_unsigned_test), both
+  compilers, byte-agreed. The array lane's refusal message moved
+  off the comptime "must be an integer literal" text to law 3's —
+  a negative index is never valid comptime or not. Pins: four
+  diag rows (index/string/array lanes + the slice bound),
+  checktest's six white-box rows, battery_selfrun's law-3 row
+  (five lanes + the suffixed twin through build_full); suites
+  321/321. Spec: syntax §2.2 law 3's site list corrected (a
+  range's bound, an index, a slice bound — make's count keeps
+  the lane and never refuses), type-system §20 names the refusal.
+- DEFECTS 80 AND 82, convergence probes: 82's exact filed
+  protocol (rho-self build on corpus/091, exec under wasmtime)
+  runs GREEN — closed by the closure-lane work that named
+  "defect 82's law"; the marker now sits at the filed entry. 80
+  was already fixed the night it was filed (the ring_eqabort
+  pin); re-probed green. The coverage hole both exposed — no
+  gate leg runs SELF-BUILT binaries under wasmtime — remains the
+  registered superdiff row.
+- TODO hygiene: defect 94's OPEN marker at the slice-10 landing
+  now carries the closure note (both halves: the let half closed
+  earlier by params/neg_unsigned_test's alignment pin, the site
+  half by this session).
+
+### 2026-10-10 (session 28 — cut 6 + the audits: a coverage gap closed, a build-time quadratic removed)
 
 - The session-28 audits, per the working protocol's coverage/
   optimization sweep: (1) COVERAGE — cut 5's runtime-zero check
@@ -6113,6 +6178,16 @@ on native/, so the tree was left exactly as found).
   the fake-root preopen). Dig: the fn-value trampoline table's
   signature wiring for closures (self's fnslots/closure
   emission), the i64 lane specifically.
+  [CLOSED BY CONVERGENCE, verified 2026-10-10 session 31: the
+  exact filed protocol — rho-self build on corpus/091, the
+  artifact exec'd under wasmtime — runs GREEN (all three output
+  lines, exit 0; the bump(10) call site included). The fix rode
+  the later closure-lane work that established "defect 82's law"
+  (W.R3's CallFn-arg emission constraint, q.v.); the filed entry
+  just never carried the marker. The COVERAGE HOLE the filing
+  named — no gate leg runs SELF-BUILT binaries under wasmtime —
+  REMAINS the registered superdiff row (the full-corpus
+  differential column), unchanged by this closure.]
   **FIXED the same night — in the IR fold pass (passes.rho), not
   the trampolines (those were always lane-correct).** Root cause:
   low_fn_value_call parks every arg in a TYPED reg (IrTy carries

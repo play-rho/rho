@@ -689,7 +689,12 @@ refusal text — `index needs usize, got '<t>'` /
 `slice bound needs usize, got '<t>'` (bool and every other
 non-`usize` type included). Widths never mix implicitly (§1 and
 §13 unchanged): an index of another width adapts only through an
-explicit cast (`xs[i as usize]`).
+explicit cast (`xs[i as usize]`). A **negated bare literal**
+refuses outright — syntax §2.2 law 3's adaptive arm (`xs[-1]` is
+`a negated literal cannot be 'usize'`, never the wrapped huge
+index; the slice bound `xs[0..-1]` the same way — both shapes
+compiled and trapped OOB at runtime before the 2026-10-10
+closing, measured on both compilers).
 
 The range position rides the same adaptation (N1.0 slice 11a,
 2026-10-10): a **bare literal** range bound — the literal or its

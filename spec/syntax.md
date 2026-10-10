@@ -87,10 +87,14 @@ the §2.2 default above still holds in full. With one, nine laws:
    NAME: an unsigned type has no value to name, and the wrap would
    put a huge count exactly where the author wrote "minus one". The
    rule also covers a negated literal that reaches an unsigned site
-   by adaptation (a range's lower bound, `make`'s count). **Binary
-   `-` on unsigned operands is NOT this rule** — `a - b` keeps
-   `spec.md` §4's wrap; only the unary form and the adaptive one
-   refuse.
+   by adaptation (a range's bound, an index, a slice bound).
+   `make`'s count is the exception by §20's compat lane: a negated
+   bare literal keeps the `i32` lane there and the negative panics
+   at runtime (`type-system.md` §20). **Binary `-` on unsigned
+   operands is NOT this rule** — `a - b` keeps `spec.md` §4's wrap;
+   only the unary form and the adaptive one refuse. The annotated
+   let (`let x: u8 = -1`) is the operator form and wraps by §4,
+   pinned by `params/neg_unsigned_test`.
 4. **A suffixed literal is a TYPED expression**, so §5's "literal
    arguments use the consumer rule against each candidate" does not
    apply to it: `g(0usize)` resolves to the `usize` candidate

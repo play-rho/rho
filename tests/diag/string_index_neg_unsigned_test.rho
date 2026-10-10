@@ -1,0 +1,10 @@
+// spec: syntax §2.2 law 3 (the adaptive arm) + type-system §20 —
+// the string index lane sits at the same usize want as the slice
+// lane (s[1] types 1 as usize), so the negated bare literal
+// refuses there too — one law, every index lane (the probe rides
+// the ND_INDEX head before the receiver branches, both compilers)
+// expect: a negated literal cannot be 'usize'
+fn main() -> i32 {
+  let s = "abc";
+  return s[-1] as i32;
+}

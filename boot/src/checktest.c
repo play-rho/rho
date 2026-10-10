@@ -411,6 +411,28 @@ static void misc_laws(void) {
     expect_fail("make-count-u64",
         "fn main() { let n: u64 = 4; let m = make([]i32, n); return; }\n",
                 "the make count needs usize");
+    // law 3's adaptive arm at the index/bound sites (the defect-94
+    // closure): a negated BARE literal cannot adopt the usize those
+    // sites demand — the suffixed -1i32 keeps law 1's own refusal,
+    // and the annotated-let wrap is §4's (pinned by the fuzz twin)
+    expect_fail("index-neg-bare",
+        "fn main() { let xs = make([]i32, 4); let v = xs[-1]; return; }\n",
+                "a negated literal cannot be 'usize'");
+    expect_fail("string-index-neg-bare",
+        "fn main() { let s = \"ab\"; let c = s[-1]; return; }\n",
+                "a negated literal cannot be 'usize'");
+    expect_fail("array-index-neg-bare",
+        "fn main() { let a = [1, 2]; let v = a[-1]; return; }\n",
+                "a negated literal cannot be 'usize'");
+    expect_fail("slice-bound-neg-bare",
+        "fn main() { let xs = make([]i32, 4); let s = xs[0..-1]; return; }\n",
+                "a negated literal cannot be 'usize'");
+    expect_fail("slice-bound-neg-bare-lo",
+        "fn main() { let xs = make([]i32, 4); let s = xs[-1..2]; return; }\n",
+                "a negated literal cannot be 'usize'");
+    expect_fail("index-neg-suffixed-keeps-lane",
+        "fn main() { let xs = make([]i32, 4); let v = xs[-1i32]; return; }\n",
+                "index needs usize, got 'i32'");
     expect_fail("q-channel",
         "fn f(o: Option[i32]) -> i32 { let x = o?; return x; }\nfn main() { return; }\n",
                 "same channel");

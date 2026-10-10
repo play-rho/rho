@@ -1,0 +1,11 @@
+// spec: syntax §2.2 law 3 (the adaptive arm) — the array's comptime
+// index lane rides the same usize want, and a negative index is
+// never valid comptime or not, so the negated bare literal takes
+// law 3's refusal (pre-fix this shape refused with the comptime
+// "must be an integer literal" text — accurate but naming the
+// wrong law; the negated-literal row is the precise one)
+// expect: a negated literal cannot be 'usize'
+fn main() -> i32 {
+  let a: [i32; 2] = [1, 2];
+  return a[-1];
+}

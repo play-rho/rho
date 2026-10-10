@@ -2336,3 +2336,51 @@ test "N1.0 slice 11b: a negative make count panics — both lanes, self-built" {
     },
   }
 }
+test "law 3's adaptive arm at the index/bound sites — defect 94's closure, self side" {
+  // syntax §2.2 law 3 + §20: a negated BARE literal cannot adopt
+  // the usize an index or slice bound demands — the wrap would put
+  // a huge index exactly where the author wrote "minus one" (the
+  // shapes compiled and trapped OOB at runtime on both compilers,
+  // measured 2026-10-10). The suffixed -1i32 keeps law 1's lane.
+  let mut lanes = Vec[string] { buf: [], n: 0 };
+  lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  return xs[-1];\n}\n");
+  lanes.push("fn main() -> i32 {\n  let s = \"abc\";\n  return s[-1] as i32;\n}\n");
+  lanes.push("fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  return a[-1];\n}\n");
+  lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  let s = xs[0..-1];\n  printf(\"len={}\\n\", len(s));\n  return 0;\n}\n");
+  lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  let s = xs[-1..2];\n  printf(\"len={}\\n\", len(s));\n  return 0;\n}\n");
+  let mut i: i32 = 0;
+  while i < lanes.n {
+    match io.write_file("/tmp/law3idx.rho", lanes.buf[i as usize]) {
+      Result.Err(e) => {
+        panic("write: " + e);
+      },
+      Result.Ok(_w) => {},
+    }
+    match driver.build_full("/tmp/law3idx.rho", false) {
+      Result.Err(e) => {
+        assert(str_contains(e, "a negated literal cannot be 'usize'"));
+      },
+      Result.Ok(_b) => {
+        panic("a negated lane compiled");
+      },
+    }
+    i = i + 1;
+  }
+  // the suffixed form keeps its own refusal — law 1, never the
+  // adaptive arm's text
+  let suff = "fn main() -> i32 {\n  let xs = make([]i32, 4);\n  return xs[-1i32];\n}\n";
+  match io.write_file("/tmp/law3suff.rho", suff) {
+    Result.Err(e) => {
+      panic("write s: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/law3suff.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "index needs usize, got 'i32'"));
+    },
+    Result.Ok(_b2) => {
+      panic("the suffixed negated index compiled");
+    },
+  }
+}

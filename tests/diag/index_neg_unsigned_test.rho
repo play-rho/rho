@@ -1,0 +1,13 @@
+// spec: syntax §2.2 law 3 (CUT 11c's adaptive arm, the defect-94
+// closure) + type-system §20 — the index position demands usize,
+// and a NEGATED bare literal cannot adopt it by adaptation: the
+// wrap would put a huge index exactly where the author wrote
+// "minus one" (this shape used to compile on both compilers and
+// trap at runtime as an OOB read/write — a compile refusal is the
+// law's answer; the annotated-let wrap `let x: u8 = -1` is §4's
+// operator law, pinned separately in params/neg_unsigned_test)
+// expect: a negated literal cannot be 'usize'
+fn main() -> i32 {
+  let xs = make([]i32, 4);
+  return xs[-1];
+}

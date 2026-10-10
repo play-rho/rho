@@ -1,0 +1,14 @@
+// spec: syntax §2.2 law 3 (the adaptive arm at the bound site) +
+// type-system §20 — the slice bound is the index law's twin (a
+// usize position a bare literal adapts to), so the negated form
+// refuses: the wrap would put a huge bound exactly where the
+// author wrote "minus one" (measured pre-fix: `xs[0..-1]`
+// compiled on both compilers and trapped at runtime — slice out
+// of bounds through the wrapped 4294967295 hi)
+// expect: a negated literal cannot be 'usize'
+fn main() -> i32 {
+  let xs = make([]i32, 4);
+  let s = xs[0..-1];
+  printf("len={}\n", len(s));
+  return 0;
+}

@@ -39,6 +39,7 @@ ok   file:tests/diag/arity_test.rho
 ok   file:tests/diag/array_cap_test.rho
 ok   file:tests/diag/array_comptime_test.rho
 ok   file:tests/diag/array_dyn_index_test.rho
+ok   file:tests/diag/array_index_neg_unsigned_test.rho
 ok   file:tests/diag/array_named_len_test.rho
 ok   file:tests/diag/array_nevereq_test.rho
 ok   file:tests/diag/array_oob_test.rho
@@ -106,6 +107,7 @@ ok   file:tests/diag/for_var_immutable_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/index_bool_test.rho
 ok   file:tests/diag/index_float_string_test.rho
+ok   file:tests/diag/index_neg_unsigned_test.rho
 ok   file:tests/diag/index_width_tighten_test.rho
 ok   file:tests/diag/int_suffix_fit_test.rho
 ok   file:tests/diag/int_suffix_malformed_test.rho
@@ -130,8 +132,10 @@ ok   file:tests/diag/same_type_law_test.rho
 ok   file:tests/diag/shared_ffi_test.rho
 ok   file:tests/diag/shared_nonstruct_test.rho
 ok   file:tests/diag/slice_bound_float_test.rho
+ok   file:tests/diag/slice_bound_neg_unsigned_test.rho
 ok   file:tests/diag/slice_bound_width_test.rho
 ok   file:tests/diag/static_privacy_test.rho
+ok   file:tests/diag/string_index_neg_unsigned_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_arg_arity_test.rho
 ok   file:tests/diag/trait_no_args_test.rho
@@ -315,4 +319,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-317/317 passed
+321/321 passed
