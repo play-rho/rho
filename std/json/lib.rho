@@ -38,8 +38,8 @@ fn hex4_into(mut b: ByteBuf, v: i32) {
 }
 fn esc_into(mut b: ByteBuf, s: string) {
   b.push(34);
-  let mut at = 0;
-  let n = len(s) as i32;
+  let mut at: usize = 0;
+  let n = len(s);
   while at < n {
     match utf8.step(s, at) {
       Option.Some(st) => {
@@ -113,7 +113,7 @@ fn enc_into(mut b: ByteBuf, j: Json) {
     Json.Obj(m) => {
       b.push(123);
       let ks = m.keys();
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < ks.len() {
         if i > 0 {
           b.push(44);
@@ -135,16 +135,16 @@ pub fn encode(j: Json) -> string {
 // ---- decoding -------------------------------------------------------------------------
 pub struct Parser {
   src: string,
-  at: i32,
+  at: usize,
 }
 fn Parser.eof(self) -> bool {
-  return self.at >= len(self.src) as i32;
+  return self.at >= len(self.src);
 }
 fn Parser.peek(self) -> i32 {
   if self.eof() {
     return -1;
   }
-  return self.src[self.at as usize] as i32;
+  return self.src[self.at] as i32;
 }
 fn Parser.ws(mut self) {
   while !self.eof() {
@@ -158,12 +158,12 @@ fn Parser.ws(mut self) {
 }
 fn Parser.lit(mut self, word: string) -> bool {
   self.ws();
-  if len(self.src) as i32 - self.at < len(word) as i32 {
+  if len(self.src) - self.at < len(word) {
     return false;
   }
-  let seg = self.src[self.at as usize..(self.at + len(word) as i32) as usize];
+  let seg = self.src[self.at..self.at + len(word)];
   if seg == word {
-    self.at = self.at + len(word) as i32;
+    self.at = self.at + len(word);
     return true;
   }
   return false;

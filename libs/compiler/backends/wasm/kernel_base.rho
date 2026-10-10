@@ -156,7 +156,7 @@ pub fn k_t(mut f: KFn, op: WOp, bt: ValT) {
 pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
   k_end(mut f);
   let mut ps = Vec[ValT] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < f.params.len() {
     ps.push(f.params.get(i).get());
     i = i + 1;
@@ -170,24 +170,24 @@ pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
   let t = WType { params: ps, results: rs };
   m.types.push(t);
   let idx = m.imports.len() + m.funcs.len();
-  let wf = WFunc { tyidx: m.types.len() - 1, locals: f.locals, code: f.code, name: name, pub_name: false };
+  let wf = WFunc { tyidx: m.types.len() as i32 - 1, locals: f.locals, code: f.code, name: name, pub_name: false };
   m.funcs.push(wf);
-  return idx;
+  return idx as i32;
 }
 // ---- the state data segment ----------------------------------------------------------
 pub fn put_u32(mut state: Vec[u8], off: i32, v: u32) {
-  state.set(off, (v & 255) as u8);
-  state.set(off + 1, (v >> 8 & 255) as u8);
-  state.set(off + 2, (v >> 16 & 255) as u8);
-  state.set(off + 3, (v >> 24 & 255) as u8);
+  state.set(off as usize, (v & 255) as u8);
+  state.set((off + 1) as usize, (v >> 8 & 255) as u8);
+  state.set((off + 2) as usize, (v >> 16 & 255) as u8);
+  state.set((off + 3) as usize, (v >> 24 & 255) as u8);
 }
 pub fn put_str(mut state: Vec[u8], off: i32, s: string) {
   let mut i = 0;
   while i < len(s) as i32 {
-    state.set(off + i, s[i as usize]);
+    state.set((off + i) as usize, s[i as usize]);
     i = i + 1;
   }
-  state.set(off + len(s) as i32, 0);
+  state.set((off + len(s) as i32) as usize, 0);
 }
 pub fn k_end(mut f: KFn) {
   f.code.push(instr(WOp.End, 0));

@@ -430,7 +430,7 @@ fn op_name(op: WOp) -> string {
 }
 // boot's wat_fn_id law: f<idx>_ + the name's wat-legal characters
 // (alnum, _, and the wat symbol set); every other byte is '_'
-fn wat_fn_id(i: i32, name: string) -> string {
+fn wat_fn_id(i: usize, name: string) -> string {
   let mut out = "f" + format("{}", i as i64) + "_";
   let mut k: usize = 0;
   while k < len(name) {
@@ -454,14 +454,14 @@ fn chr_of(c: u8) -> string {
 // quadratic and one WAT never fits an interpreter budget that way
 fn join_parts(parts: Vec[string]) -> string {
   let mut total = 0;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < parts.len() {
     total = total + len(parts.get(i).get()) as i32;
     i = i + 1;
   }
   let mut buf = make([]u8, total, 0);
   let mut at = 0;
-  let mut j = 0;
+  let mut j: usize = 0;
   while j < parts.len() {
     let s = parts.get(j).get();
     let mut k: usize = 0;
@@ -477,9 +477,9 @@ fn join_parts(parts: Vec[string]) -> string {
 pub fn wat(m: WModule) -> string {
   let mut parts = Vec[string] { buf: [], n: 0 };
   // the fn ids resolve table indexes for the elem dump
-  let mut table_size = 0;
+  let mut table_size: usize = 0;
   {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < m.elems.len() {
       table_size = table_size + m.elems.get(i).get().funcs.len();
       i = i + 1;
@@ -487,17 +487,17 @@ pub fn wat(m: WModule) -> string {
   };
   parts.push("(module $module\n");
   {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < m.types.len() {
       let t = m.types.get(i).get();
       parts.push("  (type $t" + format("{}", i as i64) + " (func (param");
-      let mut k = 0;
+      let mut k: usize = 0;
       while k < t.params.len() {
         parts.push(" " + vt_name(t.params.get(k).get()));
         k = k + 1;
       }
       parts.push(") (result");
-      let mut k2 = 0;
+      let mut k2: usize = 0;
       while k2 < t.results.len() {
         parts.push(" " + vt_name(t.results.get(k2).get()));
         k2 = k2 + 1;
@@ -507,7 +507,7 @@ pub fn wat(m: WModule) -> string {
     }
   };
   {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < m.imports.len() {
       let im = m.imports.get(i).get();
       parts.push("  (import \"" + im.module + "\" \"" + im.field + "\" (func $imp" + format("{}", i as i64) + " (type $t" + format("{}", im.tyidx as i64) + ")))\n");
@@ -523,13 +523,13 @@ pub fn wat(m: WModule) -> string {
     parts.push("  (table " + format("{}", table_size as i64) + " funcref)\n");
   }
   {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < m.funcs.len() {
       let f = m.funcs.get(i).get();
       parts.push("  (func $" + wat_fn_id(m.imports.len() + i, f.name) + " (type $t" + format("{}", f.tyidx as i64) + ")");
       if f.locals.len() > 0 {
         parts.push(" (local");
-        let mut k = 0;
+        let mut k: usize = 0;
         while k < f.locals.len() {
           parts.push(" " + vt_name(f.locals.get(k).get()));
           k = k + 1;
@@ -543,11 +543,11 @@ pub fn wat(m: WModule) -> string {
     }
   };
   {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < m.elems.len() {
       let el = m.elems.get(i).get();
       parts.push("  (elem (i32.const " + format("{}", el.offset as i64) + ") func");
-      let mut k = 0;
+      let mut k: usize = 0;
       while k < el.funcs.len() {
         parts.push(" " + format("{}", el.funcs.get(k).get() as i64));
         k = k + 1;
@@ -557,7 +557,7 @@ pub fn wat(m: WModule) -> string {
     }
   };
   {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < m.globals.len() {
       let g = m.globals.get(i).get();
       let mutability = if g.mutability == 1 {
@@ -591,7 +591,7 @@ pub fn wat(m: WModule) -> string {
     parts.push("  (memory " + format("{}", m.mem_min as i64) + ")\n");
   }
   {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < m.exports.len() {
       let ex = m.exports.get(i).get();
       let kind = match ex.kind {
@@ -610,7 +610,7 @@ pub fn wat(m: WModule) -> string {
     }
   };
   {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < m.datas.len() {
       let d = m.datas.get(i).get();
       parts.push("  (data (i32.const " + format("{}", d.offset as i64) + ") \"…" + format("{}", d.bytes.len() as i64) + " bytes\")\n");
@@ -621,7 +621,7 @@ pub fn wat(m: WModule) -> string {
   return join_parts(parts);
 }
 fn wat_body(mut parts: Vec[string], f: WFunc) {
-  let mut pc = 0;
+  let mut pc: usize = 0;
   while pc < f.code.len() {
     let in2 = f.code.get(pc).get();
     match in2.op {
@@ -645,12 +645,12 @@ fn wat_body(mut parts: Vec[string], f: WFunc) {
       },
       WOp.BrTable => {
         parts.push("    br_table");
-        let mut t = 0;
-        while t < in2.imm as i32 {
+        let mut t: usize = 0;
+        while t < in2.imm as usize {
           parts.push(" " + format("{}", in2.targets.get(t).get() as i64));
           t = t + 1;
         }
-        parts.push(" " + format("{}", in2.targets.get(in2.imm as i32).get() as i64) + "\n");
+        parts.push(" " + format("{}", in2.targets.get(in2.imm as usize).get() as i64) + "\n");
       },
       WOp.Block => {
         parts.push("    block\n");

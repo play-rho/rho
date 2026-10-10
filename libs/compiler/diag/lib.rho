@@ -26,11 +26,11 @@ pub fn diags_new() -> Diags {
 pub fn Diags.report(mut self, d: Diag) {
   self.items.push(d);
 }
-pub fn Diags.len(self) -> i32 {
+pub fn Diags.len(self) -> usize {
   return self.items.len();
 }
 pub fn Diags.has_errors(self) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < self.items.len() {
     let d = self.items.get(i).get();
     if d.sev == Severity.Err {

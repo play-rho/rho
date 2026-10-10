@@ -2959,6 +2959,124 @@ and `intrinsics.native` (D6).
       text and the fit refusal), checktest's two re-texted rows,
       battery_selfrun's 11b row (self_run both lanes → exit 101 +
       stderr, build_full both refusals).
+
+      CUT 11b LANDED 2026-10-10 session 32: the eleven count
+      surfaces are `usize`, both the std signatures and the whole
+      corpus, and the dead `< 0` branches are DELETED — the type
+      law subsumes them, the registration's own cleanest evidence:
+      `Vec.get/insert/remove_at` lose their `if at < 0 ||` half
+      (`Option.None`/`false` now means exactly ONE thing, index ≥
+      length), `utf8.step` its `at < 0`, `Rd.take` its `n < 0`,
+      `Map.reserve` its `want <= 0` → `want == 0`, and Vec's
+      `pop/first/last` their `self.n <= 0` → `self.n == 0`. THE
+      SURFACES (the registration's eleven, all landed):
+      collections' `Vec.n`/`len`/`get`/`set`/`insert`/`remove_at`
+      + `Map.count`/`len`/`reserve(want: usize)`, `rand.fill(n)`,
+      `utf8.step(s, at: usize)`, `wasm.Rd.take(n: usize)`. TWO
+      ROWS THE INVENTORY'S REGEX MISSED (`^pub fn .*\(.*: i32`
+      catches parameters, not returns) and §20's own sentence
+      caught at spec-writing time: `utf8.cp_count -> usize` and
+      `utf8.Step.width: usize` (`Step.cp` stays i32 — a code point
+      is a VALUE, not a count); both landed with the eleven. THE
+      CORPUS MOVE, cursor-native the way the in-flight worktree
+      had already taken libs: json's `Parser.at` and `esc_into`'s
+      cursor go usize (`self.src[self.at]` — the `as usize` casts
+      delete), Map's probe indices go usize with `cap` itself as
+      the unset-hole sentinel (probe indices stay below cap — no
+      negative sentinel exists to keep), `Rd.pos` and the decode
+      path's section/body sizes (`size`/`esize`/`csize`) go usize
+      with `take`'s check rewritten to the underflow-free form
+      `n > len(self.b) - self.pos` (pos ≤ len is Rd's invariant,
+      both operands real lengths, no wrap window; a malformed
+      uleb's huge count — the old negative-i32 path — refuses with
+      the SAME "slice out of range", and `uleb as usize` truncates
+      bit-identically to the old `as i32` reinterpreted). SET
+      STAYS PARTIAL, named per the registration's demand: `set`
+      keeps no check (the slice bounds check traps) — the type
+      change does not decide the asymmetry. FIXTURES: tests/std/
+      usize_counts_test.rho (all surfaces, len() in usize
+      arithmetic with ZERO casts, take's over-read still the
+      defined Err), tests/diag/count_vec_i32_test.rho +
+      count_utf8_step_i32_test.rho (the negative i32 argument is
+      now a compile refusal — "no overload … matches", the dead
+      branch's type-law proof); TEN test files adapted cursor-
+      native (q_pair_payload's take2 keeps its i32 param and
+      widens the guard; walker_word_zero casts at the i32 return;
+      the `has`/find cursors go usize; props' descending i32
+      counter KEEPS its width — `i >= 0` guards it — and casts at
+      the one len compare; props2's count delta rides an
+      annotated usize temp). §20 GREW THE SENTENCE: "a count OF
+      things is usize", the inventory table beside it, and the
+      NOT-counts rows named (fd handles, offsets, exit codes,
+      errno, ssize_t, code points).
+      THE DEFECT HARVEST — THIRTEEN malformations of TWO classes
+      the in-flight tree carried, all in the SELF compiler's
+      libs, all caught by leg 2b's batteries or the probes they
+      forced (the worktree adapted the call sites but never
+      re-ran them). CLASS A (nine sites), the descending WRAP:
+      a len()-derived walk written `let mut i = x.len() - 1;
+      while i >= 0 { …x.get(i)…; i = i - 1; }` silently becomes
+      an unbounded walk the moment `len()` flips to usize —
+      `i >= 0` is ALWAYS true, i underflows to 2³²-1, and the
+      access panics (probed: 0usize - 1 renders 4294967295; the
+      wrap is defined, the panic is the trap). The eight: lex's
+      big_as_u64 + big_cmp (EVERY float literal panicked at
+      scan — f64_of_decimal never returned), lower_state's
+      lookup_bind + rebind (a miss walked past zero), fmt's two
+      bignum renders + the chunk join (self-fmt's integer
+      printer), run.rho do_call's IMPORT-LANES fill — the
+      loudest: EVERY self_run row died "index out of bounds"
+      (the lanes slice, not a Vec .get), while the self-built
+      module ran CLEAN under wasmtime — the codegen was right,
+      the runner was the defect — and check/clone's capture_scan
+      SECOND loop (the carried index, not a len()-1 init: the
+      first loop was already lawful, the tail loop still read
+      `while i >= 0` — the sweep lesson: carried indexes need
+      the eye, not just len()-1 inits). CLASS B (four sites), the
+      DOUBLE DECREMENT: the migration inserted the lawful head
+      decrement but left the original tail one, so the walk
+      SKIPS every other slot — check/clone's capture_scan (a
+      mut value binding on an odd slot slipped the capture
+      refusal), ir/lower's scope-release walk (an unreleased
+      managed bind on odd slots — a silent RC leak), loop_target
+      (a labeled break's target one slot off from the top fell
+      invisible), and lower's cs_pop_scope — the capture scan's
+      own decl-blanking walk (a popped scope kept every OTHER
+      name live, the scan misread shadows, the capture table
+      mislaid its slots: EVERY self-compiled closure with a
+      nested scope trapped OOB under wasmtime itself — the
+      codegen proof, not the runner). ALL re-authored to the one
+      lawful form `let mut i: usize = x.len(); while i > 0 {
+      i = i - 1; …x.get(i)… }` — the decrement LEADS, and a
+      loop body carries exactly one. THE LAW, for every future
+      migration: a usize walk may never compare `>= 0` — that
+      shape is a bug report about its own width — and a sweep
+      for both classes (len()-1-init + `>= 0`; two decrements
+      of one variable inside one loop body) now rides the
+      landing's review, mechanical and cheap. (The descen-
+      ding i32 counters KEEP their width — the sign is their
+      sentinel, `i >= 0` on a SIGNED i is the legal form.) ALSO SWEPT: the batteries' own cursors
+      (battery_native/front/stmt/wasm/ir/selfrun, kernel_battery
+      — the worktree never finished them; ten sites cursor-
+      native), backends/wasm/run.rho's interpreter indexes
+      (GlobalSet, do_call's target/idx seats, the entry-frame
+      locals, the return path's keep row, str_from_bytes's i32
+      count anchor), Diags.len -> usize (§20's sentence reaches
+      the compiler's own facade), and fmt's canonical form re-
+      applied where the hand edits had drifted (battery_front,
+      run.rho — the fmt law is the tree's, not the editor's).]
+      THE PARITY LEGS' OWN HALF of the tail: the four tools that
+      GENERATE rho drivers (tok/ast/typarity, fuzzleg) carried
+      the old `let mut i = 0` idiom — the drivers refused to
+      compile against the new std — and the self legs' whole-
+      fixture sweeps now ride the H2.1 fuel law (RHO_FUEL=2^36,
+      diffself/ring's own precedent): the count migration grew
+      the interpreted sweep past boot's default 2^32 budget,
+      first tripped by tokparity's 176-fixture dump.
+      Gate: selftest 2139/2139, suites 325/325, self batteries
+      271/271, 200 validated binaries, tokparity 176/176
+      + astparity 181/181 + typarity 137/137 byte-identical,
+      fuzzleg 407/407, the 22-leg gate GREEN.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —

@@ -68,17 +68,17 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     },
   };
   let mut m = wmod_new();
-  let mut ti = 0;
+  let mut ti: usize = 0;
   while ti < sm.types.len() {
     let t = sm.types.get(ti).get();
     let mut ps = Vec[ValT] { buf: [], n: 0 };
-    let mut pi = 0;
+    let mut pi: usize = 0;
     while pi < t.params.len() {
       ps.push(valt_of(t.params.get(pi).get()));
       pi = pi + 1;
     }
     let mut rs = Vec[ValT] { buf: [], n: 0 };
-    let mut ri = 0;
+    let mut ri: usize = 0;
     while ri < t.results.len() {
       rs.push(valt_of(t.results.get(ri).get()));
       ri = ri + 1;
@@ -86,7 +86,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     m.types.push(WType { params: ps, results: rs });
     ti = ti + 1;
   }
-  let mut ii = 0;
+  let mut ii: usize = 0;
   while ii < sm.imports.len() {
     let im = sm.imports.get(ii).get();
     m.imports.push(WImport { module: im.module, field: im.field, tyidx: im.tyidx });
@@ -95,7 +95,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
   m.table_min = sm.table_min;
   m.mem_min = sm.mem_min;
   m.import_mem_mod = sm.import_mem_mod;
-  let mut gi = 0;
+  let mut gi: usize = 0;
   while gi < sm.globals.len() {
     let g = sm.globals.get(gi).get();
     let ty = valt_of(g.ty);
@@ -108,7 +108,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
       init = sleb_of(g.init, 1) as u64;
     } else if g.init.len() > 0 && g.init.get(0).get() == 67 {
       let mut bits = 0.0;
-      let mut k = 0;
+      let mut k: usize = 0;
       while k < 4 {
         bits = bits + g.init.get(k + 1).get() as f64 * pow2(k as i64 * 8);
         k = k + 1;
@@ -116,7 +116,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
       finit = f64_of_f32_bits(bits as u32);
     } else if g.init.len() > 0 && g.init.get(0).get() == 68 {
       let mut bits: u64 = 0;
-      let mut k = 0;
+      let mut k: usize = 0;
       while k < 8 {
         bits = bits | g.init.get(k + 1).get() as u64 << k as u64 * 8;
         k = k + 1;
@@ -126,33 +126,33 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     m.globals.push(WGlobal { ty: ty, mutability: g.mutability, init: init, finit: finit });
     gi = gi + 1;
   }
-  let mut ei = 0;
+  let mut ei: usize = 0;
   while ei < sm.exports.len() {
     let ex = sm.exports.get(ei).get();
     let kind = expkind_of(ex.kind);
     m.exports.push(WExport { kind: kind, name: ex.name, idx: ex.idx });
     ei = ei + 1;
   }
-  let mut li = 0;
+  let mut li: usize = 0;
   while li < sm.elems.len() {
     let el = sm.elems.get(li).get();
     m.elems.push(WElem { offset: el.offset, funcs: el.funcs });
     li = li + 1;
   }
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < sm.datas.len() {
     let d = sm.datas.get(di).get();
     m.datas.push(WData { offset: d.offset, bytes: d.bytes });
     di = di + 1;
   }
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < sm.funcs.len() {
     let tyidx = sm.funcs.get(fi).get();
     m.funcs.push(WFunc { tyidx: tyidx, locals: Vec[ValT] { buf: [], n: 0 }, code: Vec[WInstr] { buf: [], n: 0 }, name: "", pub_name: false });
     fi = fi + 1;
   }
   // the code section pairs with the func section by position
-  let mut ci = 0;
+  let mut ci: usize = 0;
   while ci < sm.codes.len() && ci < m.funcs.len() {
     let mut f = m.funcs.get(ci).get();
     f.locals = decode_locals(sm.codes.get(ci).get().locals);
@@ -161,10 +161,10 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     ci = ci + 1;
   }
   // structural validation: type indices in range, final END present
-  let mut vi = 0;
+  let mut vi: usize = 0;
   while vi < m.funcs.len() {
     let f = m.funcs.get(vi).get();
-    if f.tyidx < 0 || f.tyidx as i32 >= m.types.len() {
+    if f.tyidx < 0 || f.tyidx >= m.types.len() as i32 {
       return Result.Err("wasm: func " + format("{}", vi as i64) + " references a missing type");
     }
     if f.code.len() == 0 || f.code.get(f.code.len() - 1).get().op != WOp.End {
@@ -173,13 +173,13 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     vi = vi + 1;
   }
   // exported names land on their funcs (the debug face)
-  let mut xi = 0;
+  let mut xi: usize = 0;
   while xi < m.exports.len() {
     let ex = m.exports.get(xi).get();
-    let nimp = m.imports.len();
+    let nimp = m.imports.len() as i32;
     let idx = ex.idx - nimp;
-    if ex.idx >= nimp && idx >= 0 && idx < m.funcs.len() {
-      m.funcs.get(idx).get().name = ex.name;
+    if ex.idx >= nimp && idx >= 0 && idx < m.funcs.len() as i32 {
+      m.funcs.get(idx as usize).get().name = ex.name;
     }
     xi = xi + 1;
   }
@@ -232,8 +232,8 @@ fn sleb_of(b: Vec[u8], at: i32) -> i64 {
   let mut out: i64 = 0;
   let mut shift: i64 = 0;
   let mut i = at;
-  while i < b.len() {
-    let byte = b.get(i).get();
+  while i < b.len() as i32 {
+    let byte = b.get(i as usize).get();
     if shift < 64 {
       out = out | (byte & 127) as i64 << shift as i64;
     }
@@ -278,8 +278,8 @@ struct Frame {
   base: i32,
 }
 fn lab_push(mut f: Frame, lab: Label) {
-  if f.nl < f.labels.len() {
-    f.labels.set(f.nl, lab);
+  if f.nl < f.labels.len() as i32 {
+    f.labels.set(f.nl as usize, lab);
   } else {
     f.labels.push(lab);
   }
@@ -312,42 +312,34 @@ struct Exe {
 // ---- W.0.2.3j: the SIMD family (boot's step_simd mirror) -----------------
 //
 // A v128 value is an index into Exe's pool (two u64s, LE lanes).
-
 fn push_v128(mut x: Exe, lo: u64, hi: u64) {
   x.vpool.push(lo);
   x.vpool.push(hi);
   push(mut x, (x.vpool.len() / 2 - 1) as u64);
 }
-
 fn v_lo(x: Exe, i: u64) -> u64 {
-  return x.vpool.get((i * 2) as i32).get();
+  return x.vpool.get((i * 2) as usize).get();
 }
-
 fn v_hi(x: Exe, i: u64) -> u64 {
-  return x.vpool.get((i * 2 + 1) as i32).get();
+  return x.vpool.get((i * 2 + 1) as usize).get();
 }
-
 fn lane32(lo: u64, hi: u64, l: i32) -> u32 {
   if l < 2 {
-    return ((lo >> (l as u64 * 32)) & 0xFFFFFFFF) as u32;
+    return (lo >> l as u64 * 32 & 0xFFFFFFFF) as u32;
   }
-  return ((hi >> ((l as u64 - 2) * 32)) & 0xFFFFFFFF) as u32;
+  return (hi >> (l as u64 - 2) * 32 & 0xFFFFFFFF) as u32;
 }
-
 fn pack2(a: u32, b: u32) -> u64 {
-  return (a as u64) | ((b as u64) << 32);
+  return a as u64 | b as u64 << 32;
 }
-
 fn f32_of_bits(b: u32) -> f32 {
   // bit-exact through the u32 domain (f32 bits ride u64 lanes);
   // the f64 domain holds every f32 exactly, the cast rounds back
   return f64_of_f32_bits(b) as f32;
 }
-
 fn bits_of_f32(f: f32) -> u32 {
   return wasm.f32_bits(f);
 }
-
 fn step_simd(mut x: Exe, sub: u64, lane: i32) -> i32 {
   if sub == 0x11 {
     // i32x4.splat
@@ -556,10 +548,9 @@ fn step_simd(mut x: Exe, sub: u64, lane: i32) -> i32 {
   trap(mut x, "wasm: unhandled SIMD subopcode");
   return 1;
 }
-
 fn push(mut x: Exe, v: u64) {
-  if x.top < x.vs.len() {
-    x.vs.set(x.top, v);
+  if x.top < x.vs.len() as i32 {
+    x.vs.set(x.top as usize, v);
   } else {
     x.vs.push(v);
   }
@@ -571,7 +562,7 @@ fn pop(mut x: Exe) -> u64 {
     return 0;
   }
   x.top = x.top - 1;
-  return x.vs.get(x.top).get();
+  return x.vs.get(x.top as usize).get();
 }
 fn trap(mut x: Exe, why: string) {
   if !x.trapped {
@@ -641,7 +632,7 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     return 8;
   }
   let fidx = (fd - 4) as i32;
-  if fd >= 4 && (fidx >= x.files.len() || !x.files.get(fidx).get().open) {
+  if fd >= 4 && (fidx >= x.files.len() as i32 || !x.files.get(fidx as usize).get().open) {
     wr_u32(mut x.mem, nwr, 0);
     return 8;
   }
@@ -665,7 +656,7 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       } else if fd == 2 {
         x.cap2.push(b);
       } else {
-        x.files.get(fidx).get().data.push(b);
+        x.files.get(fidx as usize).get().data.push(b);
       }
       k = k + 1;
     }
@@ -679,7 +670,7 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 }
 // a host call; false = unknown import (a trap)
 fn call_import(mut x: Exe, imp_idx: i32, args: []u64) -> Result[u64, string] {
-  let im = x.m.imports.get(imp_idx).get();
+  let im = x.m.imports.get(imp_idx as usize).get();
   if im.module != "wasi_snapshot_preview1" {
     return Result.Err("unknown host import");
   }
@@ -772,7 +763,7 @@ fn host_poll_oneoff(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     } else {
       if tag == 1 {
         let fd = rd_u32(x.mem, sub + 16) as i64;
-        fd >= 4 && fd - 4 < x.files.len() as i64 && x.files.get((fd - 4) as i32).get().open
+        fd >= 4 && fd - 4 < x.files.len() as i64 && x.files.get((fd - 4) as usize).get().open
       } else {
         false
       }
@@ -822,11 +813,11 @@ struct FileEnt {
 // the node index for a live path (-1 when absent or deleted)
 fn vfs_find(x: Exe, path: string) -> i32 {
   let mut found = -1;
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < x.files.len() {
     let n = x.files.get(fi).get();
     if !n.deleted && n.path == path {
-      found = fi;
+      found = fi as i32;
     }
     fi = fi + 1;
   }
@@ -879,7 +870,7 @@ fn vfs_file_ancestor(x: Exe, path: string) -> bool {
       return false;
     }
     let idx = vfs_find(x, par);
-    if idx >= 0 && x.files.get(idx).get().kind != 3 {
+    if idx >= 0 && x.files.get(idx as usize).get().kind != 3 {
       return true;
     }
     cur = par;
@@ -887,7 +878,7 @@ fn vfs_file_ancestor(x: Exe, path: string) -> bool {
 }
 // does any live node sit under dir/ (one level or deeper)?
 fn vfs_has_children(x: Exe, dir: string) -> bool {
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < x.files.len() {
     let n = x.files.get(fi).get();
     if !n.deleted && vfs_child_name(dir, n.path) != Option.None {
@@ -923,14 +914,14 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
     // virtual paths are absolute, nothing nests under ./)
     let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 }, cur: 0, open: true, kind: 3, deleted: false };
     x.files.push(ent);
-    found = x.files.len() - 1;
+    found = x.files.len() as i32 - 1;
   }
   if found < 0 && !writing {
     // errno: no such file
     return 44;
   }
   if found >= 0 {
-    let kind = x.files.get(found).get().kind;
+    let kind = x.files.get(found as usize).get().kind;
     if want_dir && kind != 3 {
       return 54;
     }
@@ -942,9 +933,9 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
   if found < 0 {
     let ent = FileEnt { path: path, data: Vec[u8] { buf: [], n: 0 }, cur: 0, open: true, kind: 4, deleted: false };
     x.files.push(ent);
-    found = x.files.len() - 1;
+    found = x.files.len() as i32 - 1;
   } else {
-    let mut ent = x.files.get(found).get();
+    let mut ent = x.files.get(found as usize).get();
     ent.open = true;
     ent.cur = 0;
     if writing && (a4 & 8) != 0 {
@@ -961,8 +952,8 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
 fn host_fd_close(mut x: Exe, a0: u64) -> u64 {
   if a0 >= 4 {
     let idx = (a0 - 4) as i32;
-    if idx < x.files.len() {
-      let mut ent = x.files.get(idx).get();
+    if idx < x.files.len() as i32 {
+      let mut ent = x.files.get(idx as usize).get();
       ent.open = false;
       ent.cur = 0;
     }
@@ -979,7 +970,7 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     err = 8;
   }
   let idx = (a0 - 4) as i32;
-  if err == 0 && (a0 < 4 || idx >= x.files.len() || !x.files.get(idx).get().open) {
+  if err == 0 && (a0 < 4 || idx >= x.files.len() as i32 || !x.files.get(idx as usize).get().open) {
     err = 8;
   }
   let mut i: u64 = 0;
@@ -995,11 +986,11 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       err = 8;
       break;
     }
-    let mut ent = x.files.get(idx).get();
-    let avail = if ent.cur >= ent.data.len() {
+    let mut ent = x.files.get(idx as usize).get();
+    let avail = if ent.cur >= ent.data.len() as i32 {
       0
     } else {
-      ent.data.len() - ent.cur
+      ent.data.len() as i32 - ent.cur
     };
     let n: u32 = if ln as i32 > avail {
       avail as u32
@@ -1008,7 +999,7 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     };
     let mut k = 0;
     while k < n as i32 {
-      x.mem[(ptr as i32 + k) as usize] = ent.data.get(ent.cur + k).get();
+      x.mem[(ptr as i32 + k) as usize] = ent.data.get((ent.cur + k) as usize).get();
       k = k + 1;
     }
     ent.cur = ent.cur + n as i32;
@@ -1028,10 +1019,10 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 // beyond-EOF positions are LEGAL (reads there yield EOF); the
 // extend-on-write tail stays unmodeled
 fn host_fd_seek(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
-  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() || !x.files.get((a0 - 4) as i32).get().open {
+  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() as i32 || !x.files.get((a0 - 4) as usize).get().open {
     return 8;
   }
-  let mut ent = x.files.get((a0 - 4) as i32).get();
+  let mut ent = x.files.get((a0 - 4) as usize).get();
   let ln = ent.data.len() as i64;
   let mut pos: i64 = a1 as i64;
   if a2 == 1 {
@@ -1051,10 +1042,10 @@ fn host_fd_seek(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 }
 // fd_tell(fd, offset_ptr) -> errno
 fn host_fd_tell(mut x: Exe, a0: u64, a1: u64) -> u64 {
-  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() || !x.files.get((a0 - 4) as i32).get().open {
+  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() as i32 || !x.files.get((a0 - 4) as usize).get().open {
     return 8;
   }
-  let ent = x.files.get((a0 - 4) as i32).get();
+  let ent = x.files.get((a0 - 4) as usize).get();
   let pos = ent.cur as i64;
   if a1 + 8 <= mem_size(x) as u64 {
     wr_u32(mut x.mem, a1, pos as u32);
@@ -1065,7 +1056,7 @@ fn host_fd_tell(mut x: Exe, a0: u64, a1: u64) -> u64 {
 // the 64-byte preview1 filestat into mem (dev 0, ino = idx+1,
 // kind, nlink 1, size, zeroed times — nothing pins times)
 fn put_filestat(mut x: Exe, out: u64, idx: i32) {
-  let ent = x.files.get(idx).get();
+  let ent = x.files.get(idx as usize).get();
   let mut k = 0;
   while k < 64 {
     x.mem[(out + k as u64) as usize] = 0;
@@ -1102,7 +1093,7 @@ fn host_path_filestat_get(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u6
 }
 // fd_filestat_get(fd, buf) -> errno
 fn host_fd_filestat_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
-  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() || a1 + 64 > mem_size(x) as u64 {
+  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() as i32 || a1 + 64 > mem_size(x) as u64 {
     return 8;
   }
   put_filestat(mut x, a1, (a0 - 4) as i32);
@@ -1121,10 +1112,10 @@ fn host_fd_fdstat_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
     k = k + 1;
   }
   if a0 >= 4 {
-    if (a0 - 4) as i32 >= x.files.len() {
+    if (a0 - 4) as i32 >= x.files.len() as i32 {
       return 8;
     }
-    x.mem[a1 as usize] = x.files.get((a0 - 4) as i32).get().kind;
+    x.mem[a1 as usize] = x.files.get((a0 - 4) as usize).get().kind;
   }
   return 0;
 }
@@ -1138,10 +1129,10 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
   if a1 + a2 > mem_size(x) as u64 || a4 + 4 > mem_size(x) as u64 {
     return 8;
   }
-  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() {
+  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() as i32 {
     return 8;
   }
-  let d = x.files.get((a0 - 4) as i32).get();
+  let d = x.files.get((a0 - 4) as usize).get();
   if d.kind != 3 {
     return 8;
   }
@@ -1149,7 +1140,7 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
   let mut skip = a3;
   let mut wrote: u64 = 0;
   let mut next = a3;
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < x.files.len() {
     let n = x.files.get(fi).get();
     if n.deleted {
@@ -1245,14 +1236,14 @@ fn host_path_rename(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
   }
   let tgt = vfs_find(x, new);
   if tgt >= 0 && tgt != idx {
-    let mut t = x.files.get(tgt).get();
+    let mut t = x.files.get(tgt as usize).get();
     t.deleted = true;
   }
-  let mut ent = x.files.get(idx).get();
+  let mut ent = x.files.get(idx as usize).get();
   ent.path = new;
   // the subtree rides along
   let pre = old + "/";
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < x.files.len() {
     let mut n = x.files.get(fi).get();
     if !n.deleted && n.path != old {
@@ -1279,10 +1270,10 @@ fn host_path_unlink_file(mut x: Exe, a0: u64, a1: u64, a2: u64) -> u64 {
   if idx < 0 {
     return 44;
   }
-  if x.files.get(idx).get().kind == 3 {
+  if x.files.get(idx as usize).get().kind == 3 {
     return 63;
   }
-  let mut ent = x.files.get(idx).get();
+  let mut ent = x.files.get(idx as usize).get();
   ent.deleted = true;
   ent.open = false;
   return 0;
@@ -1298,13 +1289,13 @@ fn host_path_remove_directory(mut x: Exe, a0: u64, a1: u64, a2: u64) -> u64 {
   if idx < 0 {
     return 44;
   }
-  if x.files.get(idx).get().kind != 3 {
+  if x.files.get(idx as usize).get().kind != 3 {
     return 54;
   }
   if vfs_has_children(x, path) {
     return 55;
   }
-  let mut ent = x.files.get(idx).get();
+  let mut ent = x.files.get(idx as usize).get();
   ent.deleted = true;
   ent.open = false;
   return 0;
@@ -1365,8 +1356,8 @@ fn wr_u64(mut mem: []u8, at: u64, v: u64) {
 // ---- one step --------------------------------------------------------------------------
 // 0 = keep going, 1 = the frame returned, 2 = terminal (trap/exit)
 fn step(mut x: Exe) -> i32 {
-  let mut f = x.frames.get(x.nframes - 1).get();
-  let in2 = f.code.get(f.pc).get();
+  let mut f = x.frames.get((x.nframes - 1) as usize).get();
+  let in2 = f.code.get(f.pc as usize).get();
   if x.trace {
     if x.tcount as i64 >= wtrace_from && x.tcount as i64 < wtrace_from + 3000 {
       let ob = op_bytes(in2.op);
@@ -1374,13 +1365,13 @@ fn step(mut x: Exe) -> i32 {
       let mut v1: u64 = 0;
       let mut v2: u64 = 0;
       if x.top >= 1 {
-        v0 = x.vs.get(x.top - 1).get();
+        v0 = x.vs.get((x.top - 1) as usize).get();
       }
       if x.top >= 2 {
-        v1 = x.vs.get(x.top - 2).get();
+        v1 = x.vs.get((x.top - 2) as usize).get();
       }
       if x.top >= 3 {
-        v2 = x.vs.get(x.top - 3).get();
+        v2 = x.vs.get((x.top - 3) as usize).get();
       }
       printf("t{} fn={} pc={} op={}.{} imm={} top={} nl={} v=[{},{},{}]\n", x.tcount, f.func, f.pc, ob.prefix, ob.code, in2.imm, x.top, f.nl, v0, v1, v2);
     }
@@ -1452,7 +1443,7 @@ fn step(mut x: Exe) -> i32 {
         return 1;
       }
       let li = f.nl - 1 - depth;
-      let lab = f.labels.get(li).get();
+      let lab = f.labels.get(li as usize).get();
       let arity = lab.arity;
       // the branch's carried values may be an aggregate row of any
       // width (an enum's uniform slot row) — keep sizes to the
@@ -1460,7 +1451,7 @@ fn step(mut x: Exe) -> i32 {
       let mut keep = make([]u64, arity, 0);
       let mut k = 0;
       while k < arity {
-        keep[k as usize] = x.vs.get(x.top - arity + k).get();
+        keep[k as usize] = x.vs.get((x.top - arity + k as i32) as usize).get();
         k = k + 1;
       }
       x.top = f.base + lab.height;
@@ -1485,9 +1476,9 @@ fn step(mut x: Exe) -> i32 {
         trap(mut x, "undefined table element");
         return 2;
       }
-      let target = x.ftable.get(ti as i32).get();
-      let nimp = x.m.imports.len();
-      if target < nimp || target - nimp >= x.m.funcs.len() {
+      let target = x.ftable.get(ti as usize).get();
+      let nimp = x.m.imports.len() as i32;
+      if target < nimp || target - nimp >= x.m.funcs.len() as i32 {
         trap(mut x, "table element is not a module function");
         return 2;
       }
@@ -1509,23 +1500,23 @@ fn step(mut x: Exe) -> i32 {
       return 0;
     },
     WOp.LocalGet => {
-      push(mut x, f.locals.get(in2.imm as i32).get());
+      push(mut x, f.locals.get(in2.imm as usize).get());
       return 0;
     },
     WOp.LocalSet => {
-      f.locals.set(in2.imm as i32, pop(mut x));
+      f.locals.set(in2.imm as usize, pop(mut x));
       return 0;
     },
     WOp.LocalTee => {
-      f.locals.set(in2.imm as i32, x.vs.get(x.top - 1).get());
+      f.locals.set(in2.imm as usize, x.vs.get((x.top - 1) as usize).get());
       return 0;
     },
     WOp.GlobalGet => {
-      push(mut x, x.globals.get(in2.imm as i32).get());
+      push(mut x, x.globals.get(in2.imm as usize).get());
       return 0;
     },
     WOp.GlobalSet => {
-      x.globals.set(in2.imm as i32, pop(mut x));
+      x.globals.set(in2.imm as usize, pop(mut x));
       return 0;
     },
     WOp.I32Const => {
@@ -1787,7 +1778,7 @@ fn step(mut x: Exe) -> i32 {
     },
     WOp.SimdV128Load => {
       let a = pop(mut x);
-      if a + 16 > (x.mem_pages as u64) * 65536 {
+      if a + 16 > x.mem_pages as u64 * 65536 {
         trap(mut x, "out of bounds memory access");
         return 2;
       }
@@ -1795,12 +1786,12 @@ fn step(mut x: Exe) -> i32 {
       let mut hi: u64 = 0;
       let mut k: u64 = 0;
       while k < 8 {
-        lo = lo | ((x.mem[(a + k) as usize] as u64) << (k * 8));
+        lo = lo | x.mem[(a + k) as usize] as u64 << k * 8;
         k = k + 1;
       }
       let mut k2: u64 = 0;
       while k2 < 8 {
-        hi = hi | ((x.mem[(a + 8 + k2) as usize] as u64) << (k2 * 8));
+        hi = hi | x.mem[(a + 8 + k2) as usize] as u64 << k2 * 8;
         k2 = k2 + 1;
       }
       push_v128(mut x, lo, hi);
@@ -1809,20 +1800,20 @@ fn step(mut x: Exe) -> i32 {
     WOp.SimdV128Store => {
       let vi = pop(mut x);
       let a = pop(mut x);
-      if a + 16 > (x.mem_pages as u64) * 65536 {
+      if a + 16 > x.mem_pages as u64 * 65536 {
         trap(mut x, "out of bounds memory access");
         return 2;
       }
-      let lo = x.vpool.get((vi * 2) as i32).get();
-      let hi = x.vpool.get((vi * 2 + 1) as i32).get();
+      let lo = x.vpool.get((vi * 2) as usize).get();
+      let hi = x.vpool.get((vi * 2 + 1) as usize).get();
       let mut k: u64 = 0;
       while k < 8 {
-        x.mem[(a + k) as usize] = ((lo >> (k * 8)) & 0xFF) as u8;
+        x.mem[(a + k) as usize] = (lo >> k * 8 & 0xFF) as u8;
         k = k + 1;
       }
       let mut k2: u64 = 0;
       while k2 < 8 {
-        x.mem[(a + 8 + k2) as usize] = ((hi >> (k2 * 8)) & 0xFF) as u8;
+        x.mem[(a + 8 + k2) as usize] = (hi >> k2 * 8 & 0xFF) as u8;
         k2 = k2 + 1;
       }
       return 0;
@@ -2265,14 +2256,14 @@ fn step(mut x: Exe) -> i32 {
         trap(mut x, "br_table without its default");
         return 2;
       }
-      let depth = in2.targets.get(which as i32).get();
+      let depth = in2.targets.get(which as usize).get();
       // dispatch through the branch law: same keep/truncate
       // discipline as Br, at the chosen depth
       if depth >= f.nl {
         return 1;
       }
       let li = f.nl - 1 - depth;
-      let lab = f.labels.get(li).get();
+      let lab = f.labels.get(li as usize).get();
       let arity = lab.arity;
       // the branch's carried values may be an aggregate row of any
       // width (an enum's uniform slot row) — keep sizes to the
@@ -2280,7 +2271,7 @@ fn step(mut x: Exe) -> i32 {
       let mut keep = make([]u64, arity, 0);
       let mut k = 0;
       while k < arity {
-        keep[k as usize] = x.vs.get(x.top - arity + k).get();
+        keep[k as usize] = x.vs.get((x.top - arity + k as i32) as usize).get();
         k = k + 1;
       }
       x.top = f.base + lab.height;
@@ -2310,26 +2301,26 @@ fn bool2(b: bool) -> u64 {
 // args come off the value stack; 0 = keep going, 2 = terminal
 fn do_call(mut x: Exe, target: i32) -> i32 {
   let nimp = x.m.imports.len();
-  if target < nimp {
-    let tyidx = x.m.imports.get(target).get().tyidx;
-    if tyidx < 0 || tyidx as i32 >= x.m.types.len() {
+  if target < nimp as i32 {
+    let tyidx = x.m.imports.get(target as usize).get().tyidx;
+    if tyidx < 0 || tyidx as usize >= x.m.types.len() {
       trap(mut x, "unknown host import");
       return 2;
     }
-    let np = x.m.types.get(tyidx).get().params.len();
+    let np = x.m.types.get(tyidx as usize).get().params.len();
     // the widest import signature rides nine lanes (path_open)
     let mut lanes = make([]u64, np, 0);
-    let mut k = np - 1;
-    while k >= 0 {
-      lanes[k as usize] = pop(mut x);
+    let mut k: usize = np;
+    while k > 0 {
       k = k - 1;
+      lanes[k] = pop(mut x);
     }
     match call_import(mut x, target, lanes) {
       Result.Ok(v) => {
         if x.exited {
           return 2;
         }
-        let nr = x.m.types.get(tyidx).get().results.len();
+        let nr = x.m.types.get(tyidx as usize).get().results.len();
         if nr > 0 {
           push(mut x, v);
         }
@@ -2341,13 +2332,13 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
       },
     }
   }
-  let idx = target - nimp;
-  if idx < 0 || idx >= x.m.funcs.len() {
+  let idx = target as usize - nimp;
+  if idx >= x.m.funcs.len() {
     trap(mut x, "undefined function");
     return 2;
   }
   let fn2 = x.m.funcs.get(idx).get();
-  let ty = x.m.types.get(fn2.tyidx).get();
+  let ty = x.m.types.get(fn2.tyidx as usize).get();
   let np = ty.params.len();
   if x.nframes >= MAX_DEPTH {
     x.trapped = true;
@@ -2358,20 +2349,20 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
   }
   let mut locals = Vec[u64] { buf: [], n: 0 };
   let total = np + fn2.locals.len();
-  let mut k = 0;
+  let mut k: usize = 0;
   while k < total {
     locals.push(0);
     k = k + 1;
   }
   k = 0;
   while k < np {
-    locals.set(k, x.vs.get(x.top - np + k).get());
+    locals.set(k, x.vs.get((x.top - np as i32 + k as i32) as usize).get());
     k = k + 1;
   }
-  x.top = x.top - np;
+  x.top = x.top - np as i32;
   let frame = Frame { func: target, code: fn2.code, pc: 0, locals: locals, labels: Vec[Label] { buf: [], n: 0 }, nl: 0, base: x.top };
-  if x.nframes < x.frames.len() {
-    x.frames.set(x.nframes, frame);
+  if x.nframes < x.frames.len() as i32 {
+    x.frames.set(x.nframes as usize, frame);
   } else {
     x.frames.push(frame);
   }
@@ -2388,7 +2379,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
   let mut out = WRun { ok: false, results: Vec[u64] { buf: [], n: 0 }, exit_code: -1, overflow: false, steps: 0, out1: "", out2: "", trap: "" };
   let nimp = m.imports.len();
   let mut target = -1;
-  let mut ei = 0;
+  let mut ei: usize = 0;
   while ei < m.exports.len() {
     let ex = m.exports.get(ei).get();
     if ex.name == export_name && ex.kind == ExpKind.Func {
@@ -2400,12 +2391,12 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     out.trap = "wasm: no export '" + export_name + "'";
     return out;
   }
-  if target < nimp || target - nimp >= m.funcs.len() {
+  if target < nimp as i32 || target - nimp as i32 >= m.funcs.len() as i32 {
     out.trap = "wasm: export '" + export_name + "' is not a module function";
     return out;
   }
-  let fn2 = m.funcs.get(target - nimp).get();
-  let ty = m.types.get(fn2.tyidx).get();
+  let fn2 = m.funcs.get((target - nimp as i32) as usize).get();
+  let ty = m.types.get(fn2.tyidx as usize).get();
   if args.len() > 0 && args.len() != ty.params.len() {
     out.trap = "wasm: '" + export_name + "' takes " + format("{}", ty.params.len() as i64) + " args, got " + format("{}", args.len() as i64);
     return out;
@@ -2418,7 +2409,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     x.mem_pages = 1;
   }
   x.mem = make([]u8, x.mem_pages * PAGE, 0);
-  let mut gi = 0;
+  let mut gi: usize = 0;
   while gi < m.globals.len() {
     let g = m.globals.get(gi).get();
     match g.ty {
@@ -2435,26 +2426,26 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     gi = gi + 1;
   }
   // one table: every element segment's funcs, in order
-  let mut li = 0;
+  let mut li: usize = 0;
   while li < m.elems.len() {
     let el = m.elems.get(li).get();
-    let mut k = 0;
+    let mut k: usize = 0;
     while k < el.funcs.len() {
       x.ftable.push(el.funcs.get(k).get());
       k = k + 1;
     }
     li = li + 1;
   }
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < m.datas.len() {
     let d = m.datas.get(di).get();
-    if d.offset < 0 || d.offset + d.bytes.len() > mem_size(x) {
+    if d.offset < 0 || d.offset + d.bytes.len() as i32 > mem_size(x) {
       out.trap = "wasm: data segment out of bounds";
       return out;
     }
-    let mut k = 0;
+    let mut k: usize = 0;
     while k < d.bytes.len() {
-      x.mem[(d.offset + k) as usize] = d.bytes.get(k).get();
+      x.mem[(d.offset + k as i32) as usize] = d.bytes.get(k).get();
       k = k + 1;
     }
     di = di + 1;
@@ -2462,7 +2453,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
   // the entry frame
   let total = ty.params.len() + fn2.locals.len();
   let mut locals = Vec[u64] { buf: [], n: 0 };
-  let mut k = 0;
+  let mut k: usize = 0;
   while k < total {
     locals.push(0);
     k = k + 1;
@@ -2482,15 +2473,15 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     }
     if r == 1 {
       // function return: move the results down to the caller
-      let done = x.frames.get(x.nframes - 1).get();
-      let rty = x.m.types.get(x.m.funcs.get(done.func - nimp).get().tyidx).get();
+      let done = x.frames.get(x.nframes as usize - 1).get();
+      let rty = x.m.types.get(x.m.funcs.get((done.func - nimp as i32) as usize).get().tyidx as usize).get();
       let nr = rty.results.len();
       // a fn's result row may carry any width — keep sizes to nr,
       // never capped (defect 30's law, now on this host too)
       let mut keep = make([]u64, nr, 0);
-      let mut k2 = 0;
+      let mut k2: usize = 0;
       while k2 < nr {
-        keep[k2 as usize] = x.vs.get(x.top - nr + k2).get();
+        keep[k2] = x.vs.get((x.top - nr as i32 + k2 as i32) as usize).get();
         k2 = k2 + 1;
       }
       x.top = done.base;
@@ -2511,8 +2502,8 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     }
   }
   out.steps = fuel0 - x.fuel;
-  out.out1 = str_from_bytes(x.cap1.items(), x.cap1.len());
-  out.out2 = str_from_bytes(x.cap2.items(), x.cap2.len());
+  out.out1 = str_from_bytes(x.cap1.items(), x.cap1.len() as i32);
+  out.out2 = str_from_bytes(x.cap2.items(), x.cap2.len() as i32);
   if x.exited {
     out.exit_code = x.exit_code;
     if x.exit_code == 101 {

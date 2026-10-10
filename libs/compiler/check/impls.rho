@@ -99,7 +99,7 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.StructDecl {
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < ts.decl.fields.len() {
               if slot_disables_default(ck, ts.decl.fields.get(i).get().ty) {
                 return true;
@@ -109,17 +109,17 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
             return false;
           }
           if ts.decl.kind == NodeKind.EnumDecl {
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < ts.decl.variants.len() {
               let v = ts.decl.variants.get(i).get();
-              let mut j = 0;
+              let mut j: usize = 0;
               while j < v.tuple_tys.len() {
                 if slot_disables_default(ck, v.tuple_tys.get(j).get()) {
                   return true;
                 }
                 j = j + 1;
               }
-              let mut j2 = 0;
+              let mut j2: usize = 0;
               while j2 < v.fields.len() {
                 if slot_disables_default(ck, v.fields.get(j2).get().ty) {
                   return true;
@@ -153,10 +153,10 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
 // the Drop impl for a target name (any module — the home-module
 // law makes the pair unique); None when the type carries no hook
 pub fn drop_impl_for(ck: Ck, target: string) -> Option[ImplSym] {
-  let mut mi = 0;
+  let mut mi: usize = 0;
   while mi < ck.g.modules.len() {
     let imps = impls_of_module(ck, ck.g.modules.get(mi).get());
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < imps.len() {
       let im = imps.get(ii).get();
       if im.trait_name == "Drop" && im.target == target {
@@ -173,10 +173,10 @@ pub fn drop_impl_for(ck: Ck, target: string) -> Option[ImplSym] {
 // refusal keys on it: on a type with a Drop impl the NAME `drop`
 // belongs to the death check alone
 pub fn drop_impl_exists(ck: Ck, target: string) -> bool {
-  let mut mi = 0;
+  let mut mi: usize = 0;
   while mi < ck.g.modules.len() {
     let imps = impls_of_module(ck, ck.g.modules.get(mi).get());
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < imps.len() {
       let im = imps.get(ii).get();
       if im.trait_name == "Drop" && im.target == target {
@@ -198,11 +198,11 @@ pub fn is_drop_method(ck: Ck, f: Node) -> bool {
 // lowering keys the walker's hook off it
 pub fn drop_method_of(ck: Ck, home: Module, name: string) -> Option[Node] {
   let imps = impls_of_module(ck, home);
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < imps.len() {
     let im = imps.get(i).get();
     if im.trait_name == "Drop" && im.target == name && !im.generic {
-      let mut j = 0;
+      let mut j: usize = 0;
       while j < im.methods.len() {
         if im.methods.get(j).get().name == "drop" {
           return Option.Some(im.methods.get(j).get());
@@ -269,7 +269,7 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
       match lookup_type_admission(ck, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.StructDecl {
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < ts.decl.fields.len() {
               let f = ts.decl.fields.get(i).get();
               match f.ty {
@@ -311,10 +311,10 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
               }
               i = i + 1;
             }
-            let mut vi = 0;
+            let mut vi: usize = 0;
             while vi < ts.decl.variants.len() {
               let v = ts.decl.variants.get(vi).get();
-              let mut pi = 0;
+              let mut pi: usize = 0;
               while pi < v.tuple_tys.len() {
                 match v.tuple_tys.get(pi).get() {
                   Ty.Slice(els) => {
@@ -327,7 +327,7 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                 }
                 pi = pi + 1;
               }
-              let mut fi2 = 0;
+              let mut fi2: usize = 0;
               while fi2 < v.fields.len() {
                 match v.fields.get(fi2).get().ty {
                   Ty.Slice(els) => {
@@ -411,7 +411,7 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
       match lookup_type_admission(ck, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.StructDecl {
-            let mut fi = 0;
+            let mut fi: usize = 0;
             while fi < ts.decl.fields.len() {
               let f = ts.decl.fields.get(fi).get();
               match f.ty {
@@ -429,10 +429,10 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
           if ts.decl.kind == NodeKind.EnumDecl {
             // a DECLARED variant payload disables the default hash
             // too (defect 51's law, mirroring the eq side)
-            let mut vi = 0;
+            let mut vi: usize = 0;
             while vi < ts.decl.variants.len() {
               let v = ts.decl.variants.get(vi).get();
-              let mut pi = 0;
+              let mut pi: usize = 0;
               while pi < v.tuple_tys.len() {
                 match v.tuple_tys.get(pi).get() {
                   Ty.Slice(els) => {
@@ -445,7 +445,7 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                 }
                 pi = pi + 1;
               }
-              let mut fi2 = 0;
+              let mut fi2: usize = 0;
               while fi2 < v.fields.len() {
                 match v.fields.get(fi2).get().ty {
                   Ty.Slice(els) => {
@@ -499,12 +499,12 @@ pub fn q_channel_ok(mut ck: Ck, chan: string, op: Ty) -> bool {
 }
 pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
   let mut out = Vec[ImplSym] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < m.pf.decls.len() {
     let d = m.pf.decls.get(i).get();
     if d.kind == NodeKind.ImplDecl {
       let mut ms = Vec[Node] { buf: [], n: 0 };
-      let mut j = 0;
+      let mut j: usize = 0;
       while j < d.methods.len() {
         ms.push(d.methods.get(j).get());
         j = j + 1;
@@ -515,7 +515,7 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
       }
       let mut tnames = Vec[string] { buf: [], n: 0 };
       let mut tbounds = Vec[Vec[string]] { buf: [], n: 0 };
-      let mut ti = 0;
+      let mut ti: usize = 0;
       while ti < d.targs.len() {
         // the impl decl's targs carry NAMES only (the bounds are
         // checked at the impl's own declaration; an instantiation
@@ -535,13 +535,13 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
 // every impl visible to `from` (its module and the use closure)
 pub fn visible_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
   let mut out = Vec[ImplSym] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ck.g.modules.len() {
     let m = ck.g.modules.get(i).get();
     let inside = m.path == from.path || closure_has_mod(m, from);
     if inside {
       let imps = impls_of_module(ck, m);
-      let mut j = 0;
+      let mut j: usize = 0;
       while j < imps.len() {
         out.push(imps.get(j).get());
         j = j + 1;
@@ -552,7 +552,7 @@ pub fn visible_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
   return out;
 }
 pub fn closure_has_mod(m: Module, of: Module) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < of.closure.len() {
     if of.closure.get(i).get().path == m.path {
       return true;
@@ -583,7 +583,7 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
   match t {
     Ty.App(name, args) => {
       let imps = visible_impls(ck, from);
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < imps.len() {
         let im = imps.get(i).get();
         if im.trait_name == trait_name && im.target == name {
@@ -592,15 +592,15 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
           // every bounded targ must satisfy its bound at this
           // instantiation
           if im.generic {
-            if im.targ_names.len() != len(args) as i32 {
+            if im.targ_names.len() != len(args) {
               i = i + 1;
               continue;
             }
             let mut bounds_ok = true;
-            let mut bi = 0;
+            let mut bi: usize = 0;
             while bi < im.targ_names.len() {
               let bs = im.targ_bounds.get(bi).get();
-              let mut b2 = 0;
+              let mut b2: usize = 0;
               while b2 < bs.len() {
                 if bs.get(b2).get() != "" && !satisfies(ck, from, args[bi as usize], bs.get(b2).get()) {
                   bounds_ok = false;
@@ -614,7 +614,7 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
               continue;
             }
           }
-          let mut j = 0;
+          let mut j: usize = 0;
           while j < im.methods.len() {
             let f = im.methods.get(j).get();
             if f.name == mname {
@@ -636,7 +636,7 @@ pub fn impl_show_to_str(ck: Ck, from: Module, t: Ty) -> Option[ImplSym] {
 // impl Eq for a type replaces the disabled default ==
 pub fn has_visible_impl(ck: Ck, from: Module, trait_name: string, target: string) -> bool {
   let imps = visible_impls(ck, from);
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < imps.len() {
     if imps.get(i).get().trait_name == trait_name && imps.get(i).get().target == target {
       return true;
@@ -650,7 +650,7 @@ pub fn has_visible_impl(ck: Ck, from: Module, trait_name: string, target: string
 // satisfaction)
 pub fn has_visible_impl_hand(ck: Ck, from: Module, trait_name: string, target: string) -> bool {
   let imps = visible_impls(ck, from);
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < imps.len() {
     let im = imps.get(i).get();
     if !im.derived && im.trait_name == trait_name && im.target == target {
@@ -731,11 +731,11 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
       return false;
     },
     Ty.Var(n) => {
-      let mut gi = 0;
+      let mut gi: usize = 0;
       while gi < ck.cur_gps.len() {
         let gp = ck.cur_gps.get(gi).get();
         if gp.name == n {
-          let mut bi = 0;
+          let mut bi: usize = 0;
           while bi < gp.bounds.len() {
             if gp.bounds.get(bi).get() == "Show" {
               return true;
@@ -775,15 +775,15 @@ pub fn fmt_dir_type_ok(mut ck: Ck, d: FmtSpec, t: Ty) -> bool {
   return true;
 }
 pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> bool {
-  let mut gi = 0;
+  let mut gi: usize = 0;
   while gi < f.gparams.len() {
     let gp = f.gparams.get(gi).get();
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < gp.bounds.len() {
       let b = gp.bounds.get(bi).get();
       // the bound's subject: the variable's substituted type
       let mut subj = Ty.Err;
-      let mut si = 0;
+      let mut si: usize = 0;
       while si < names.len() {
         if names.get(si).get() == gp.name {
           subj = tys.get(si).get();

@@ -55,7 +55,7 @@ fn take(s: string, off: i32, n: i32) -> string {
 fn big_mul_small(a: Vec[u32], m: u32) -> Vec[u32] {
   let mut out = Vec[u32] { buf: [], n: 0 };
   let mut carry: u64 = 0;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < a.len() {
     let prod = a.get(i).get() as u64 * (m as u64) + carry;
     out.push((prod & 4294967295) as u32);
@@ -77,7 +77,7 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
     out.push(0);
     k = k - 32;
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < a.len() {
     out.push(a.get(i).get());
     i = i + 1;
@@ -86,7 +86,7 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
     return out;
   }
   let mut carry: u32 = 0;
-  let mut j = 0;
+  let mut j: usize = 0;
   while j < out.len() {
     let v = out.get(j).get();
     let back = 32 - k;
@@ -103,7 +103,7 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
 // first: repeated division by 10^9 peels nine digits at a time
 fn big_digits(a: Vec[u32]) -> string {
   let mut cur = Vec[u32] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < a.len() {
     cur.push(a.get(i).get());
     i = i + 1;
@@ -112,17 +112,17 @@ fn big_digits(a: Vec[u32]) -> string {
   while cur.len() > 1 || cur.get(0).get() > 0 {
     let mut rem: u64 = 0;
     let mut q = Vec[u32] { buf: [], n: 0 };
-    let mut j = cur.len() - 1;
-    while j >= 0 {
+    let mut j: usize = cur.len();
+    while j > 0 {
+      j = j - 1;
       let acc = rem << 32 | cur.get(j).get() as u64;
       q.push((acc / 1000000000) as u32);
       rem = acc % 1000000000;
-      j = j - 1;
     }
     // q was built most-significant-first; trim and reverse
     let mut trimmed = Vec[u32] { buf: [], n: 0 };
     let mut lead = true;
-    let mut j2 = 0;
+    let mut j2: usize = 0;
     while j2 < q.len() {
       let v = q.get(j2).get();
       if lead && v == 0 {
@@ -134,10 +134,10 @@ fn big_digits(a: Vec[u32]) -> string {
       j2 = j2 + 1;
     }
     let mut nq = Vec[u32] { buf: [], n: 0 };
-    let mut j3 = trimmed.len() - 1;
-    while j3 >= 0 {
-      nq.push(trimmed.get(j3).get());
+    let mut j3: usize = trimmed.len();
+    while j3 > 0 {
       j3 = j3 - 1;
+      nq.push(trimmed.get(j3).get());
     }
     if nq.len() == 0 {
       nq.push(0);
@@ -151,8 +151,9 @@ fn big_digits(a: Vec[u32]) -> string {
     return "0";
   }
   let mut out = chunks.get(chunks.len() - 1).get();
-  let mut c = chunks.len() - 2;
-  while c >= 0 {
+  let mut c: usize = chunks.len() - 1;
+  while c > 0 {
+    c = c - 1;
     let pad = 9 - len(chunks.get(c).get()) as i32;
     let mut z = 0;
     while z < pad {
@@ -160,7 +161,6 @@ fn big_digits(a: Vec[u32]) -> string {
       z = z + 1;
     }
     out = out + chunks.get(c).get();
-    c = c - 1;
   }
   return out;
 }
@@ -437,7 +437,7 @@ struct F {
   buf: Vec[u8],
   comments: Vec[Comment],
   // the replay cursor
-  next: i32,
+  next: usize,
   // the normalized source (comment bytes)
   text: string,
   // byte offset where each 1-based line starts (line_starts[k] is
@@ -525,11 +525,11 @@ fn span_line(f: F, sp: Span) -> u32 {
 // the line-start table; answers exactly what a newline count would)
 fn line_at(f: F, off: u32) -> u32 {
   let mut lo: i32 = 0;
-  let mut hi: i32 = f.line_starts.len() - 1;
+  let mut hi: i32 = f.line_starts.len() as i32 - 1;
   // find the last start <= off
   while lo < hi {
     let mid = (lo + hi + 1) / 2;
-    if f.line_starts.get(mid).get() <= off {
+    if f.line_starts.get(mid as usize).get() <= off {
       lo = mid;
     } else {
       hi = mid - 1;
@@ -550,7 +550,7 @@ fn f_gparams(mut f: F, gps: Vec[GParam]) {
     return;
   }
   put(mut f, "[");
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < gps.len() {
     if i > 0 {
       put(mut f, ", ");
@@ -558,7 +558,7 @@ fn f_gparams(mut f: F, gps: Vec[GParam]) {
     put(mut f, gps.get(i).get().name);
     if gps.get(i).get().bounds.len() > 0 {
       put(mut f, ": ");
-      let mut b = 0;
+      let mut b: usize = 0;
       while b < gps.get(i).get().bounds.len() {
         if b > 0 {
           put(mut f, ", ");
@@ -573,7 +573,7 @@ fn f_gparams(mut f: F, gps: Vec[GParam]) {
 }
 fn f_params(mut f: F, ps: Vec[Param]) {
   put(mut f, "(");
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ps.len() {
     if i > 0 {
       put(mut f, ", ");
@@ -724,7 +724,7 @@ fn put_hex_escape(mut f: F, c: u8) {
 }
 fn f_call_args(mut f: F, n: Node) {
   put(mut f, "(");
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < n.args.len() {
     if i > 0 {
       put(mut f, ", ");
@@ -768,7 +768,11 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
       let sn = len(sp) as i32;
       let c0 = sp[0] as i32;
       let is_dec0 = c0 >= 48 && c0 <= 57;
-      let c1 = if sn > 1 { sp[1] as i32 } else { 0 };
+      let c1 = if sn > 1 {
+        sp[1] as i32
+      } else {
+        0
+      };
       let is_hex = sn > 2 && c0 == 48 && (c1 == 120 || c1 == 88);
       let is_bin = sn > 2 && c0 == 48 && (c1 == 98 || c1 == 66);
       if is_dec0 || is_hex || is_bin {
@@ -817,7 +821,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     return;
   }
   if k == NodeKind.Path as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.segs.len() {
       if i > 0 {
         put(mut f, ".");
@@ -879,7 +883,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     if wrap {
       put(mut f, "(");
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.segs.len() {
       if i > 0 {
         put(mut f, ".");
@@ -889,7 +893,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     }
     if n.texprs.len() > 0 {
       put(mut f, "[");
-      let mut t = 0;
+      let mut t: usize = 0;
       while t < n.texprs.len() {
         if t > 0 {
           put(mut f, ", ");
@@ -900,7 +904,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
       put(mut f, "]");
     }
     put(mut f, " { ");
-    let mut v = 0;
+    let mut v: usize = 0;
     while v < n.fvals.len() {
       if v > 0 {
         put(mut f, ", ");
@@ -943,7 +947,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
   }
   if k == NodeKind.SliceLit as i32 {
     put(mut f, "[");
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       if i > 0 {
         put(mut f, ", ");
@@ -970,7 +974,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     // W.0.2.3b: one line, ", " separators; the 1-tuple keeps its
     // trailing comma (formatting §5.1b)
     put(mut f, "(");
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       if i > 0 {
         put(mut f, ", ");
@@ -1139,7 +1143,7 @@ fn f_pat(mut f: F, n: Node) {
     return;
   }
   if k == NodeKind.PatOr as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       if i > 0 {
         put(mut f, " | ");
@@ -1152,7 +1156,7 @@ fn f_pat(mut f: F, n: Node) {
   if k == NodeKind.PatTuple as i32 {
     // W.0.2.3b: the mut binder (let position only) prints inside
     put(mut f, "(");
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       if i > 0 {
         put(mut f, ", ");
@@ -1171,7 +1175,7 @@ fn f_pat(mut f: F, n: Node) {
     return;
   }
   if k == NodeKind.PatVariant as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.segs.len() {
       if i > 0 {
         put(mut f, ".");
@@ -1181,7 +1185,7 @@ fn f_pat(mut f: F, n: Node) {
     }
     if n.ival == 1 {
       put(mut f, "(");
-      let mut p = 0;
+      let mut p: usize = 0;
       while p < n.pats.len() {
         if p > 0 {
           put(mut f, ", ");
@@ -1194,7 +1198,7 @@ fn f_pat(mut f: F, n: Node) {
       // the binder shorthand: bare names ride fnames — the binding
       // names must survive (boot prints its PatBind list here)
       put(mut f, " { ");
-      let mut b = 0;
+      let mut b: usize = 0;
       while b < n.fnames.len() {
         if b > 0 {
           put(mut f, ", ");
@@ -1207,7 +1211,7 @@ fn f_pat(mut f: F, n: Node) {
     return;
   }
   if k == NodeKind.PatStruct as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.segs.len() {
       if i > 0 {
         put(mut f, ".");
@@ -1216,7 +1220,7 @@ fn f_pat(mut f: F, n: Node) {
       i = i + 1;
     }
     put(mut f, " { ");
-    let mut fp = 0;
+    let mut fp: usize = 0;
     while fp < n.fpats.len() {
       if fp > 0 {
         put(mut f, ", ");
@@ -1329,7 +1333,7 @@ fn f_stmt_inline(mut f: F, n: Node) {
 // a multi-line block: statements one per line, the tail on its own
 // line without a semicolon
 fn f_block(mut f: F, b: Node, depth: i32) {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < b.stmts.len() {
     let st = b.stmts.get(i).get();
     leading(mut f, span_line(f, st.span), depth + 1);
@@ -1470,7 +1474,7 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
     put(mut f, " {");
     on_line(mut f, span_line(f, n.span));
     put(mut f, "\n");
-    let mut a = 0;
+    let mut a: usize = 0;
     while a < n.arms.len() {
       let arm = n.arms.get(a).get();
       leading(mut f, span_line(f, arm.span), depth + 1);
@@ -1598,7 +1602,7 @@ fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
 // line at depth 0, comments replayed around them
 pub fn fmt_text(pf: ParsedFile, text: string) -> string {
   let mut f = f_new(text, pf.comments);
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < pf.decls.len() {
     let d = pf.decls.get(i).get();
     let dl = span_line(f, d.span);
@@ -1627,7 +1631,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       } else {
         field_line
       };
-      let mut fi = 0;
+      let mut fi: usize = 0;
       while fi < d.fields.len() {
         let fd = d.fields.get(fi).get();
         let mut fl = field_line;
@@ -1666,7 +1670,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       f_gparams(mut f, d.gparams);
       put(mut f, " {\n");
       let mut variant_line = dl + 1;
-      let mut vi = 0;
+      let mut vi: usize = 0;
       while vi < d.variants.len() {
         let v = d.variants.get(vi).get();
         let mut vl = variant_line;
@@ -1679,7 +1683,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         put(mut f, v.name);
         if v.form == 1 {
           put(mut f, "(");
-          let mut t = 0;
+          let mut t: usize = 0;
           while t < v.tuple_tys.len() {
             if t > 0 {
               put(mut f, ", ");
@@ -1690,7 +1694,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           put(mut f, ")");
         } else if v.form == 2 {
           put(mut f, " { ");
-          let mut t = 0;
+          let mut t: usize = 0;
           while t < v.fields.len() {
             if t > 0 {
               put(mut f, ", ");
@@ -1715,7 +1719,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, d.name);
       f_gparams(mut f, d.gparams);
       put(mut f, " {\n");
-      let mut m = 0;
+      let mut m: usize = 0;
       while m < d.members.len() {
         let mm = d.members.get(m).get();
         leading(mut f, span_line(f, mm.span), 1);
@@ -1746,7 +1750,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       if d.derived {
         put_indent(mut f, 0);
         put(mut f, "derive ");
-        let mut s0 = 0;
+        let mut s0: usize = 0;
         while s0 < d.trait_segs.len() {
           if s0 > 0 {
             put(mut f, ".");
@@ -1762,7 +1766,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         put(mut f, "impl");
         f_gparams(mut f, d.gparams);
         put(mut f, " ");
-        let mut s = 0;
+        let mut s: usize = 0;
         while s < d.trait_segs.len() {
           if s > 0 {
             put(mut f, ".");
@@ -1773,7 +1777,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         // W.0.2.3i: the trait's own type args
         if d.texprs.len() > 0 {
           put(mut f, "[");
-          let mut t2 = 0;
+          let mut t2: usize = 0;
           while t2 < d.texprs.len() {
             if t2 > 0 {
               put(mut f, ", ");
@@ -1787,7 +1791,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         put(mut f, d.target);
         if d.targs.len() > 0 {
           put(mut f, "[");
-          let mut t = 0;
+          let mut t: usize = 0;
           while t < d.targs.len() {
             if t > 0 {
               put(mut f, ", ");
@@ -1798,7 +1802,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           put(mut f, "]");
         }
         put(mut f, " {\n");
-        let mut m = 0;
+        let mut m: usize = 0;
         while m < d.methods.len() {
           f_fn_decl_bare(mut f, d.methods.get(m).get(), 1, true);
           m = m + 1;
@@ -1848,7 +1852,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         put(mut f, "pub ");
       }
       put(mut f, "use ");
-      let mut s = 0;
+      let mut s: usize = 0;
       while s < d.use_segs.len() {
         if s > 0 {
           put(mut f, ".");
@@ -1880,5 +1884,5 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
     put(mut f, "\n");
     f.next = f.next + 1;
   }
-  return str_from_bytes(f.buf.items(), f.buf.len());
+  return str_from_bytes(f.buf.items(), f.buf.len() as i32);
 }

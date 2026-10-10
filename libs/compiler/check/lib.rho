@@ -210,7 +210,7 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
         Option.Some(ts) => {
           // the instance arity: an aggregate takes exactly its
           // declared parameters
-          if len(args) as i32 != ts.decl.gparams.len() && !(len(args) == 0 && ts.decl.gparams.len() > 0) {
+          if len(args) != ts.decl.gparams.len() && !(len(args) == 0 && ts.decl.gparams.len() > 0) {
             bail(mut ck, "'" + name + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
           }
         },
@@ -218,7 +218,7 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
           // a gparam of the enclosing generic binds here (boot's
           // is_tvar): the abstract body validates, the clone
           // re-checks at concrete types
-          let mut gi = 0;
+          let mut gi: usize = 0;
           let mut isgp = false;
           while gi < ck.cur_gps.len() {
             if ck.cur_gps.get(gi).get().name == name {
@@ -431,7 +431,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                   match lookup_type(ck, ck.cur_mod, wn) {
                     Option.Some(ts) => {
                       if ts.decl.kind == NodeKind.EnumDecl {
-                        let mut i = 0;
+                        let mut i: usize = 0;
                         while i < ts.decl.variants.len() {
                           if ts.decl.variants.get(i).get().name == name {
                             return variant_ctor_ty(mut ck, e, ts.decl, name, want);
@@ -457,7 +457,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           match lookup_type(ck, ck.cur_mod, ename) {
             Option.Some(ts) => {
               if ts.decl.kind == NodeKind.EnumDecl {
-                let mut i = 0;
+                let mut i: usize = 0;
                 while i < ts.decl.variants.len() {
                   if ts.decl.variants.get(i).get().name == vname2 {
                     return variant_ctor_ty(mut ck, e, ts.decl, vname2, want);
@@ -958,7 +958,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       Option.Some(w) => {
         match w {
           Ty.Tuple(els) => {
-            if len(els) as i32 != e.pats.len() {
+            if len(els) != e.pats.len() {
               bail(mut ck, "tuple consumer '" + render(w) + "' has "
                 + format("{}", len(els)) + " element(s) but the literal has "
                 + format("{}", e.pats.len()));
@@ -972,11 +972,11 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       Option.None => {},
     }
     let mut elems = Vec[Ty] { buf: [], n: 0 };
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.pats.len() {
       let ew: Option[Ty] = match wt {
         Option.Some(Ty.Tuple(els)) => {
-          if i < len(els) as i32 {
+          if i < len(els) {
             Option.Some(els[i as usize])
           } else {
             Option.None
@@ -1064,7 +1064,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
               return Ty.Err;
             }
             if len(aels) > 0 {
-              let mut ai = 0;
+              let mut ai: usize = 0;
               while ai < e.pats.len() {
                 let at = expr_ty(mut ck, e.pats.get(ai).get(), Option.Some(aels[0]));
                 unify_assign(mut ck, aels[0], at, "the array element");
@@ -1114,7 +1114,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       Option.Some(w) => {
         match w {
           Ty.Slice(els) => {
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < e.pats.len() {
               let et = expr_ty(mut ck, e.pats.get(i).get(), Option.Some(els[0]));
               unify_assign(mut ck, els[0], et, "the slice element");
@@ -1132,7 +1132,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       return Ty.Err;
     }
     let t0 = expr_ty(mut ck, e.pats.get(0).get(), Option.None);
-    let mut i = 1;
+    let mut i: usize = 1;
     while i < e.pats.len() {
       let et = expr_ty(mut ck, e.pats.get(i).get(), Option.Some(t0));
       unify_assign(mut ck, t0, et, "the slice element");
@@ -1160,12 +1160,12 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             return Ty.Err;
           }
           let mut gp_names2 = Vec[string] { buf: [], n: 0 };
-          let mut gj2 = 0;
+          let mut gj2: usize = 0;
           while gj2 < ck.cur_gps.len() {
             gp_names2.push(ck.cur_gps.get(gj2).get().name);
             gj2 = gj2 + 1;
           }
-          let mut ti = 0;
+          let mut ti: usize = 0;
           while ti < e.texprs.len() {
             // the enclosing generic's variables bind in the
             // instance (an abstract body's Vec[K] rides Var K)
@@ -1173,24 +1173,24 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             ti = ti + 1;
           }
         } else {
-          let mut gi = 0;
+          let mut gi: usize = 0;
           while gi < ts.decl.gparams.len() {
             targs.push(Ty.Err);
             gi = gi + 1;
           }
         }
         let mut names = Vec[string] { buf: [], n: 0 };
-        let mut gi2 = 0;
+        let mut gi2: usize = 0;
         while gi2 < ts.decl.gparams.len() {
           names.push(ts.decl.gparams.get(gi2).get().name);
           gi2 = gi2 + 1;
         }
-        let mut fi = 0;
+        let mut fi: usize = 0;
         while fi < e.fnames.len() {
           let fname = e.fnames.get(fi).get();
           let mut found = false;
           let mut want_f = Ty.Err;
-          let mut di = 0;
+          let mut di: usize = 0;
           while di < ts.decl.fields.len() {
             let df = ts.decl.fields.get(di).get();
             if df.name == fname {
@@ -1208,7 +1208,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           let probe = ty_gsub(gf, names, targs.items());
           let got = expr_ty(mut ck, e.fvals.get(fi).get(), Option.Some(probe));
           if pt_is_var(gf) {
-            let mut vi = 0;
+            let mut vi: usize = 0;
             while vi < names.len() {
               if names.get(vi).get() == var_name(gf) {
                 targs.set(vi, got);
@@ -1226,7 +1226,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         }
         // d2: a concrete instance mints its generic Drop clone
         let mut allc = true;
-        let mut ti2 = 0;
+        let mut ti2: usize = 0;
         while ti2 < targs.len() {
           match targs.get(ti2).get() {
             Ty.Err => {
@@ -1243,11 +1243,11 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           mint_generic_drop(mut ck, Ty.App(tname, targs.items()));
         }
         // every unmentioned field must be zero-safe
-        let mut di = 0;
+        let mut di: usize = 0;
         while di < ts.decl.fields.len() {
           let df = ts.decl.fields.get(di).get();
           let mut given = false;
-          let mut fi = 0;
+          let mut fi: usize = 0;
           while fi < e.fnames.len() {
             if e.fnames.get(fi).get() == df.name {
               given = true;
@@ -1304,7 +1304,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     // g_tvars_for): an abstract body's make([]T, n, v) unifies its
     // fill at the VARIABLE, not the raw name
     let mut gp_names = Vec[string] { buf: [], n: 0 };
-    let mut gi2 = 0;
+    let mut gi2: usize = 0;
     while gi2 < ck.cur_gps.len() {
       gp_names.push(ck.cur_gps.get(gi2).get().name);
       gi2 = gi2 + 1;
@@ -1370,13 +1370,13 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       Option.None => {},
     }
     let mut cnames = Vec[string] { buf: [], n: 0 };
-    let mut cgi = 0;
+    let mut cgi: usize = 0;
     while cgi < e.gparams.len() {
       cnames.push(e.gparams.get(cgi).get().name);
       cgi = cgi + 1;
     }
     let mut ps = Vec[Ty] { buf: [], n: 0 };
-    let mut pi = 0;
+    let mut pi: usize = 0;
     while pi < e.params.len() {
       let pr = e.params.get(pi).get();
       let mut pt = Ty.Err;
@@ -1429,9 +1429,9 @@ fn mint_generic_drop(mut ck: Ck, at: Ty) {
     Ty.App(tname, aargs) => {
       match impls.drop_impl_for(ck, tname) {
         Option.Some(im) => {
-          if im.generic && im.targ_names.len() == len(aargs) as i32 {
+          if im.generic && im.targ_names.len() == len(aargs) {
             let mut fd = im.methods.get(0).get();
-            let mut j = 0;
+            let mut j: usize = 0;
             while j < im.methods.len() {
               if im.methods.get(j).get().name == "drop" {
                 fd = im.methods.get(j).get();
@@ -1452,18 +1452,18 @@ fn mint_generic_drop(mut ck: Ck, at: Ty) {
 pub fn find_drop_clone(ck: Ck, tname: string, targs: []Ty) -> Option[Node] {
   match impls.drop_impl_for(ck, tname) {
     Option.Some(im) => {
-      if !im.generic || im.targ_names.len() != len(targs) as i32 {
+      if !im.generic || im.targ_names.len() != len(targs) {
         return Option.None;
       }
       let mut fd = im.methods.get(0).get();
-      let mut j = 0;
+      let mut j: usize = 0;
       while j < im.methods.len() {
         if im.methods.get(j).get().name == "drop" {
           fd = im.methods.get(j).get();
         }
         j = j + 1;
       }
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < ck.ginsts.len() {
         let gi = ck.ginsts.get(i).get();
         if gi.f.name == fd.name && gi.f.owner == fd.owner && gi.home.path == im.home.path && targs_same(gi.targs, targs) {
@@ -1483,9 +1483,9 @@ fn mint_generic_show(mut ck: Ck, at: Ty) {
     Ty.App(_, aargs) => {
       match impl_show_to_str(ck, ck.cur_mod, at) {
         Option.Some(im) => {
-          if im.generic && im.targ_names.len() == len(aargs) as i32 {
+          if im.generic && im.targ_names.len() == len(aargs) {
             let mut fd = im.methods.get(0).get();
-            let mut j = 0;
+            let mut j: usize = 0;
             while j < im.methods.len() {
               if im.methods.get(j).get().name == "to_str" {
                 fd = im.methods.get(j).get();
@@ -1503,7 +1503,7 @@ fn mint_generic_show(mut ck: Ck, at: Ty) {
 }
 pub fn instantiate(mut ck: Ck, f: Node, home: Module, targs: []Ty) -> Node {
   let mut names = Vec[string] { buf: [], n: 0 };
-  let mut g = 0;
+  let mut g: usize = 0;
   while g < f.gparams.len() {
     names.push(f.gparams.get(g).get().name);
     g = g + 1;
@@ -1517,7 +1517,7 @@ pub fn instantiate_method(mut ck: Ck, f: Node, home: Module, onames: Vec[string]
   return instantiate_with(mut ck, f, home, onames, targs);
 }
 fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs: []Ty) -> Node {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ck.ginsts.len() {
     let gi = ck.ginsts.get(i).get();
     if gi.f == f && targs_same(gi.targs, targs) {
@@ -1560,7 +1560,7 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
     }
     self_inst = Option.Some(Ty.App(f.owner, tvec.items()));
   }
-  let mut pi = 0;
+  let mut pi: usize = 0;
   while pi < f.params.len() {
     let pr = f.params.get(pi).get();
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
@@ -1669,7 +1669,7 @@ fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.args.len() {
       noresurrect(mut ck, n.args.get(i).get(), false);
       i = i + 1;
@@ -1683,7 +1683,7 @@ fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.args.len() {
       noresurrect(mut ck, n.args.get(i).get(), false);
       i = i + 1;
@@ -1691,7 +1691,7 @@ fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.Block {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.stmts.len() {
       noresurrect(mut ck, n.stmts.get(i).get(), false);
       i = i + 1;
@@ -1792,7 +1792,7 @@ fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.arms.len() {
       noresurrect(mut ck, n.arms.get(i).get(), false);
       i = i + 1;
@@ -1866,7 +1866,7 @@ fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.StructLit {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.fvals.len() {
       noresurrect(mut ck, n.fvals.get(i).get(), false);
       i = i + 1;
@@ -1889,7 +1889,7 @@ fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.SliceLit || n.kind == NodeKind.Tuple || n.kind == NodeKind.PatOr || n.kind == NodeKind.PatTuple {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       noresurrect(mut ck, n.pats.get(i).get(), false);
       i = i + 1;
@@ -1948,12 +1948,12 @@ fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       noresurrect(mut ck, n.pats.get(i).get(), false);
       i = i + 1;
     }
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < n.fpats.len() {
       noresurrect(mut ck, n.fpats.get(j).get(), false);
       j = j + 1;
@@ -1984,7 +1984,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // check is already in the table, so a collision means two
   let mine = impls_of_module(ck, m);
   let mut same_pair = 0;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < mine.len() {
     let other = mine.get(i).get();
     if other.trait_name == tn && other.target == d.target {
@@ -2055,7 +2055,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     }
     if tn == "Hash" {
       let imps = impls_of_module(ck, m);
-      let mut hi = 0;
+      let mut hi: usize = 0;
       while hi < imps.len() {
         let im = imps.get(hi).get();
         if !im.derived && im.trait_name == "Eq" && im.target == d.target {
@@ -2079,7 +2079,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       },
       Option.None => {},
     }
-    let mut dj = 0;
+    let mut dj: usize = 0;
     while dj < d.methods.len() {
       let f = d.methods.get(dj).get();
       if f.name == "default" {
@@ -2104,7 +2104,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       },
       Option.None => {},
     }
-    let mut dj = 0;
+    let mut dj: usize = 0;
     while dj < d.methods.len() {
       let f = d.methods.get(dj).get();
       if f.name == "clone" {
@@ -2130,7 +2130,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       },
       Option.None => {},
     }
-    let mut dj = 0;
+    let mut dj: usize = 0;
     while dj < d.methods.len() {
       let f = d.methods.get(dj).get();
       if f.name == "drop" {
@@ -2157,11 +2157,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         bail(mut ck, "'" + tn + "' takes no trait arguments");
         return;
       }
-      let mut mi = 0;
+      let mut mi: usize = 0;
       while mi < ts.decl.members.len() {
         let mem = ts.decl.members.get(mi).get();
         let mut found = false;
-        let mut j = 0;
+        let mut j: usize = 0;
         while j < d.methods.len() {
           if d.methods.get(j).get().name == mem.name {
             found = true;
@@ -2181,7 +2181,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   if tn == "Ord" {
     let mut has_eq = false;
     let imps = impls_of_module(ck, m);
-    let mut k = 0;
+    let mut k: usize = 0;
     while k < imps.len() {
       if imps.get(k).get().trait_name == "Eq" && imps.get(k).get().target == d.target {
         has_eq = true;
@@ -2201,7 +2201,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   let mut self_ty = Ty.App(d.target, make([]Ty, 0, Ty.Err));
   if d.targs.len() > 0 {
     let mut tinst = Vec[Ty] { buf: [], n: 0 };
-    let mut ti = 0;
+    let mut ti: usize = 0;
     while ti < d.targs.len() {
       tinst.push(Ty.Var(d.targs.get(ti).get()));
       ti = ti + 1;
@@ -2210,11 +2210,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   }
   match lookup_type(ck, m, tn) {
     Option.Some(ts) => {
-      let mut mi = 0;
+      let mut mi: usize = 0;
       while mi < ts.decl.members.len() {
         let mem = ts.decl.members.get(mi).get();
         let mut provided = false;
-        let mut j = 0;
+        let mut j: usize = 0;
         while j < d.methods.len() {
           if d.methods.get(j).get().name == mem.name {
             provided = true;
@@ -2234,7 +2234,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
                   let mut overs = Vec[FnSym] { buf: [], n: 0 };
                   match ms.fns.get(mem.name) {
                     Option.Some(existing) => {
-                      let mut j = 0;
+                      let mut j: usize = 0;
                       while j < existing.len() {
                         overs.push(existing.get(j).get());
                         j = j + 1;
@@ -2262,7 +2262,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // (a ref is one lane), enum receivers trap. Default-body clones
   // append above and ride the same stamp
   {
-    let mut k = 0;
+    let mut k: usize = 0;
     while k < d.methods.len() {
       let mut f = d.methods.get(k).get();
       if f.params.len() > 0 && f.params.get(0).get().name == "self" && f.params.get(0).get().ty == Option.None {
@@ -2275,14 +2275,14 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // same implicit owner-generics law as struct methods — and the
   // bare receiver takes the target instance
   if d.targs.len() > 0 {
-    let mut k = 0;
+    let mut k: usize = 0;
     while k < d.methods.len() {
       let mut f = d.methods.get(k).get();
       if f.gparams.len() > 0 {
         k = k + 1;
         continue;
       }
-      let mut t = 0;
+      let mut t: usize = 0;
       while t < d.gparams.len() {
         // the declared GParam itself (bounds ride — the [T: Show]
         // license prints through the impl's own generics)
@@ -2293,13 +2293,13 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     }
   }
   // the methods themselves check as fns
-  let mut k2 = 0;
+  let mut k2: usize = 0;
   while k2 < d.methods.len() {
     let mut mf = d.methods.get(k2).get();
     // §25 pin-the-node: Self in a declared signature substitutes
     // onto the NODE (params and ret — boot's law; raw Self never
     // escapes the impl to call sites or the lowering)
-    let mut pi3 = 0;
+    let mut pi3: usize = 0;
     while pi3 < mf.params.len() {
       match mf.params.get(pi3).get().ty {
         Option.Some(t) => {
@@ -2332,7 +2332,7 @@ fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
   if m.path == "<prelude>" || m.path == ck.prelude.path {
     return;
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < d.members.len() {
     let mem = d.members.get(i).get();
     if mem.name == "eq" || mem.name == "lt" || mem.name == "hash" || mem.name == "to_str" {
@@ -2397,7 +2397,7 @@ fn printf_anchor_ok(mut ck: Ck, e: Node) -> bool {
     },
     Result.Ok(holes) => {
       let mut ok = true;
-      let mut hi = 0;
+      let mut hi: usize = 0;
       while hi < holes.len() {
         if hi + 1 < e.args.len() {
           let at = expr_ty(mut ck, e.args.get(hi + 1).get(), Option.None);
@@ -2448,21 +2448,21 @@ fn assign_check(mut ck: Ck, s: Node) {
   if root.kind == NodeKind.Path && root.segs.len() == 1 {
     let name = root.segs.get(0).get();
     let mut idx = -1;
-    let mut i = ck.locals.len() - 1;
-    while i >= 0 {
+    let mut i = ck.locals.len();
+    while i > 0 {
+      i = i - 1;
       if ck.locals.get(i).get().name == name {
-        idx = i;
+        idx = i as i32;
         break;
       }
-      i = i - 1;
     }
-    if idx >= 0 && !ck.locals.get(idx).get().is_mut {
+    if idx >= 0 && !ck.locals.get(idx as usize).get().is_mut {
       if lhs.kind == NodeKind.Path {
         bail(mut ck, "assignment to '" + name + "' requires a mut binding ('let mut')");
       }
       bail(mut ck, "storing through '" + name + "' requires a mut binding ('let mut')");
     }
-    if idx >= 0 && lhs.kind == NodeKind.Path && !is_handle(ck.locals.get(idx).get().ty) {
+    if idx >= 0 && lhs.kind == NodeKind.Path && !is_handle(ck.locals.get(idx as usize).get().ty) {
     }
     // §28.2-2: a store rebinds the slot — a consumed Iterator
     // binding is usable again once a fresh value lands in it
@@ -2472,11 +2472,11 @@ fn assign_check(mut ck: Ck, s: Node) {
     // rebinding any kind is fine; the mut check above already
     // applied — value rebinds ride the same law
     if idx >= 0 && lhs.kind == NodeKind.Path {
-      let rt = expr_ty(mut ck, s.rhs.get(), Option.Some(ck.locals.get(idx).get().ty));
-      unify_assign(mut ck, ck.locals.get(idx).get().ty, rt, "the assignment to '" + name + "'");
+      let rt = expr_ty(mut ck, s.rhs.get(), Option.Some(ck.locals.get(idx as usize).get().ty));
+      unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt, "the assignment to '" + name + "'");
       if !s.plain && s.assign_op == "+=" {
         let mut lt_is_str = false;
-        match ck.locals.get(idx).get().ty {
+        match ck.locals.get(idx as usize).get().ty {
           Ty.Str => {
             lt_is_str = true;
           },
@@ -2523,7 +2523,7 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   let mut out = Ty.Err;
   let mut have = false;
   let mut all_div = true;
-  let mut ai = 0;
+  let mut ai: usize = 0;
   while ai < e.arms.len() {
     let mut arm = e.arms.get(ai).get();
     let outer_floor = ck.scope_floor;
@@ -2609,10 +2609,10 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         let ct = expr_ty(mut ck, c, Option.None);
         match ct {
           Ty.Fn(ps, rs) => {
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < e.args.len() {
               let mut pw: Option[Ty] = Option.None;
-              if i < len(ps) as i32 {
+              if i < len(ps) {
                 pw = Option.Some(ps[i as usize]);
               }
               expr_ty(mut ck, e.args.get(i).get(), pw);
@@ -2644,16 +2644,16 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                 if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
                   match it.ty_ann {
                     Option.Some(Ty.Fn(ps2, rs2)) => {
-                      let mut i2 = 0;
+                      let mut i2: usize = 0;
                       while i2 < e.args.len() {
                         let mut pw2: Option[Ty] = Option.None;
-                        if i2 < len(ps2) as i32 {
+                        if i2 < len(ps2) {
                           pw2 = Option.Some(ps2[i2 as usize]);
                         }
                         expr_ty(mut ck, e.args.get(i2).get(), pw2);
                         i2 = i2 + 1;
                       }
-                      if e.args.len() != len(ps2) as i32 {
+                      if e.args.len() != len(ps2) {
                         bail(mut ck, "'" + name + "' takes " + format("{}", len(ps2) as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
                         return Ty.Err;
                       }
@@ -2700,10 +2700,10 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             // a local fn-typed value called bare
             match lt {
               Ty.Fn(ps, rs) => {
-                let mut i = 0;
+                let mut i: usize = 0;
                 while i < e.args.len() {
                   let mut pw: Option[Ty] = Option.None;
-                  if i < len(ps) as i32 {
+                  if i < len(ps) {
                     pw = Option.Some(ps[i as usize]);
                   }
                   expr_ty(mut ck, e.args.get(i).get(), pw);
@@ -2722,7 +2722,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           },
           Option.None => {
             let cs = call_candidates(ck, name);
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < cs.len() {
               cands.push(cs.get(i).get());
               i = i + 1;
@@ -2788,7 +2788,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                 match lookup_type(ck, ck.cur_mod, wn) {
                   Option.Some(ts) => {
                     if ts.decl.kind == NodeKind.EnumDecl {
-                      let mut i = 0;
+                      let mut i: usize = 0;
                       while i < ts.decl.variants.len() {
                         if ts.decl.variants.get(i).get().name == name {
                           return variant_ctor_ty(mut ck, e, ts.decl, name, want);
@@ -2821,7 +2821,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       let mut picks = Vec[Node] { buf: [], n: 0 };
       let mut rets = Vec[Ty] { buf: [], n: 0 };
       let mut ptys = Vec[[]Ty] { buf: [], n: 0 };
-      let mut ci = 0;
+      let mut ci: usize = 0;
       while ci < cands.len() {
         let f = cands.get(ci).get();
         let fixed = f.params.len();
@@ -2857,20 +2857,20 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         }
         let mut names = Vec[string] { buf: [], n: 0 };
         let mut tys = Vec[Ty] { buf: [], n: 0 };
-        let mut gi = 0;
+        let mut gi: usize = 0;
         while gi < f.gparams.len() {
           names.push(f.gparams.get(gi).get().name);
           tys.push(Ty.Err);
           gi = gi + 1;
         }
         let mut cnames = Vec[string] { buf: [], n: 0 };
-        let mut cgi = 0;
+        let mut cgi: usize = 0;
         while cgi < f.gparams.len() {
           cnames.push(f.gparams.get(cgi).get().name);
           cgi = cgi + 1;
         }
         let mut fits = true;
-        let mut i = 0;
+        let mut i: usize = 0;
         while i < need {
           let mut pt = Ty.Err;
           match f.params.get(i).get().ty {
@@ -2885,7 +2885,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           } else {
             if pt_is_var(pt) {
               // bind the variable to the arg's type
-              let mut vi = 0;
+              let mut vi: usize = 0;
               while vi < names.len() {
                 if names.get(vi).get() == var_name(pt) {
                   tys.set(vi, at);
@@ -2971,7 +2971,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
 // consumer (want) or stay free — an undetermined generic refuses
 fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[Ty]) -> Ty {
   let mut v: Option[VariantDef] = Option.None;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < decl.variants.len() {
     if decl.variants.get(i).get().name == vname {
       v = Option.Some(decl.variants.get(i).get());
@@ -3022,12 +3022,12 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
         // gparam-ize, then substitute the known instance or let
         // the payload VALUES bind the variables (inference)
         let mut gnames = Vec[string] { buf: [], n: 0 };
-        let mut gi0 = 0;
+        let mut gi0: usize = 0;
         while gi0 < decl.gparams.len() {
           gnames.push(decl.gparams.get(gi0).get().name);
           gi0 = gi0 + 1;
         }
-        let mut pi = 0;
+        let mut pi: usize = 0;
         while pi < vd.tuple_tys.len() {
           let raw = vd.tuple_tys.get(pi).get();
           let pt = ty_gparamize(raw, gnames);
@@ -3037,7 +3037,7 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
             return Ty.Err;
           }
           if pt_is_var(pt) && args.len() == 0 {
-            let mut vi = 0;
+            let mut vi: usize = 0;
             while vi < gnames.len() {
               if gnames.get(vi).get() == var_name(pt) {
                 if args.len() <= vi {
@@ -3068,12 +3068,12 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
         return Ty.App(decl.name, args.items());
       }
       // struct-form payload: named args (arg_names parallel args)
-      let mut fi = 0;
+      let mut fi: usize = 0;
       while fi < e.arg_names.len() {
         let fname = e.arg_names.get(fi).get();
         let mut found = false;
         let mut want_f = Ty.Err;
-        let mut di = 0;
+        let mut di: usize = 0;
         while di < vd.fields.len() {
           let df = vd.fields.get(di).get();
           if df.name == fname {
@@ -3090,11 +3090,11 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
         unify_assign(mut ck, want_f, got, "the payload field[FLD] '" + fname + "'");
         fi = fi + 1;
       }
-      let mut di2 = 0;
+      let mut di2: usize = 0;
       while di2 < vd.fields.len() {
         let df = vd.fields.get(di2).get();
         let mut given = false;
-        let mut fi = 0;
+        let mut fi: usize = 0;
         while fi < e.arg_names.len() {
           if e.arg_names.get(fi).get() == df.name {
             given = true;
@@ -3122,7 +3122,7 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
 fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty]) -> Ty {
   if !ck.in_unsafe {
     bail(mut ck, "intrinsics are the unsafe window: wrap the call in unsafe { ... }");
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.args.len() {
       expr_ty(mut ck, e.args.get(i).get(), Option.None);
       i = i + 1;
@@ -3271,7 +3271,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
   }
   if id < 0 {
     bail(mut ck, "unknown intrinsic 'intrinsics." + ns + "." + nm + "'");
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.args.len() {
       expr_ty(mut ck, e.args.get(i).get(), Option.None);
       i = i + 1;
@@ -3540,7 +3540,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
   if id >= 20 && id <= 27 {
     // extract/replace: (v128, lane-lit[, lane]) -> lane|v128
     let repl = id >= 24;
-    let want_n = if repl {
+    let want_n: usize = if repl {
       3
     } else {
       2
@@ -3680,7 +3680,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     match lookup_type(ck, ck.cur_mod, ename) {
       Option.Some(ts) => {
         if ts.decl.kind == NodeKind.EnumDecl {
-          let mut i = 0;
+          let mut i: usize = 0;
           while i < ts.decl.variants.len() {
             if ts.decl.variants.get(i).get().name == e.name {
               return variant_ctor_ty(mut ck, e, ts.decl, e.name, want);
@@ -3697,7 +3697,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   // its fn (module-system: access stays qualified)
   if recv.kind == NodeKind.Path {
     let mut combined = Vec[string] { buf: [], n: 0 };
-    let mut si = 0;
+    let mut si: usize = 0;
     while si < recv.segs.len() {
       combined.push(recv.segs.get(si).get());
       si = si + 1;
@@ -3716,7 +3716,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
               bail(mut ck, "'" + e.name + "' expects " + format("{}", f.params.len() as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
               return Ty.Err;
             }
-            let mut pi = 0;
+            let mut pi: usize = 0;
             while pi < f.params.len() {
               let mut pt = Ty.Err;
               match f.params.get(pi).get().ty {
@@ -3758,7 +3758,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
           let assoc = method_candidates(ck, ck.cur_mod, aname, e.name);
           let mut apicks = Vec[FnSym] { buf: [], n: 0 };
           let mut arets = Vec[Ty] { buf: [], n: 0 };
-          let mut ai = 0;
+          let mut ai: usize = 0;
           while ai < assoc.len() {
             let af = assoc.get(ai).get().f;
             // associated: the first param is NOT the bare self
@@ -3772,7 +3772,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
               continue;
             }
             let mut afits = true;
-            let mut pi2 = 0;
+            let mut pi2: usize = 0;
             while pi2 < af.params.len() {
               let mut apt = Ty.Err;
               match af.params.get(pi2).get().ty {
@@ -3831,17 +3831,17 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   // trait's members (the §8 dispatch)
   match rt {
     Ty.Var(n) => {
-      let mut bi = 0;
+      let mut bi: usize = 0;
       while bi < ck.cur_gps.len() {
         let gp = ck.cur_gps.get(bi).get();
         if gp.name == n {
-          let mut bdi = 0;
+          let mut bdi: usize = 0;
           while bdi < gp.bounds.len() {
             let b = gp.bounds.get(bdi).get();
             match lookup_type(ck, ck.cur_mod, b) {
               Option.Some(ts) => {
                 if ts.decl.kind == NodeKind.TraitDecl {
-                  let mut mi = 0;
+                  let mut mi: usize = 0;
                   while mi < ts.decl.members.len() {
                     let mem = ts.decl.members.get(mi).get();
                     if mem.name == e.name {
@@ -3944,7 +3944,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     match lookup_type(ck, ck.cur_mod, owner) {
       Option.Some(ts) => {
         if ts.decl.kind == NodeKind.StructDecl {
-          let mut fi2 = 0;
+          let mut fi2: usize = 0;
           while fi2 < ts.decl.fields.len() {
             if ts.decl.fields.get(fi2).get().name == e.name {
               match ts.decl.fields.get(fi2).get().ty {
@@ -3977,7 +3977,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   let mut gargs = make([]Ty, 0, Ty.Err);
   match lookup_type_closure(ck, ck.cur_mod, owner) {
     Option.Some(ots) => {
-      let mut gi = 0;
+      let mut gi: usize = 0;
       while gi < ots.decl.gparams.len() {
         gnames.push(ots.decl.gparams.get(gi).get().name);
         gi = gi + 1;
@@ -3996,7 +3996,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
   let mut picks = Vec[FnSym] { buf: [], n: 0 };
   let mut rets = Vec[Ty] { buf: [], n: 0 };
   let mut ptys = Vec[[]Ty] { buf: [], n: 0 };
-  let mut ci = 0;
+  let mut ci: usize = 0;
   while ci < cands.len() {
     let f = cands.get(ci).get().f;
     let fixed = f.params.len();
@@ -4017,11 +4017,11 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     // the IMPL's graft (the same names as the owner's) — a name
     // already in gnames is not the method's own
     let mut onames = Vec[string] { buf: [], n: 0 };
-    let mut oi = 0;
+    let mut oi: usize = 0;
     while oi < f.gparams.len() {
       let onm = f.gparams.get(oi).get().name;
       let mut dupe = false;
-      let mut dj = 0;
+      let mut dj: usize = 0;
       while dj < gnames.len() {
         if gnames.get(dj).get() == onm {
           dupe = true;
@@ -4035,24 +4035,24 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     }
     let mut all_names = Vec[string] { buf: [], n: 0 };
     let mut all_tys = Vec[Ty] { buf: [], n: 0 };
-    let mut gi3 = 0;
+    let mut gi3: usize = 0;
     while gi3 < gnames.len() {
       all_names.push(gnames.get(gi3).get());
-      if gi3 < len(gargs) as i32 {
+      if gi3 < len(gargs) {
         all_tys.push(gargs[gi3 as usize]);
       } else {
         all_tys.push(Ty.Err);
       }
       gi3 = gi3 + 1;
     }
-    let mut oi2 = 0;
+    let mut oi2: usize = 0;
     while oi2 < onames.len() {
       all_names.push(onames.get(oi2).get());
       all_tys.push(Ty.Err);
       oi2 = oi2 + 1;
     }
     let mut fits = true;
-    let mut i = 1;
+    let mut i: usize = 1;
     while i < need {
       let mut pt = Ty.Err;
       match f.params.get(i).get().ty {
@@ -4069,7 +4069,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
           // bind the variable to the arg's type (an owner var left
           // open by a non-App receiver binds here too)
           let vn = var_name(pt);
-          let mut vi = 0;
+          let mut vi: usize = 0;
           while vi < all_names.len() {
             if all_names.get(vi).get() == vn {
               all_tys.set(vi, at);
@@ -4090,7 +4090,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       // own var in a template context stays generic, never Err)
       let mut bnames = Vec[string] { buf: [], n: 0 };
       let mut btys = Vec[Ty] { buf: [], n: 0 };
-      let mut bi2 = 0;
+      let mut bi2: usize = 0;
       while bi2 < all_names.len() {
         match all_tys.get(bi2).get() {
           Ty.Err => {},
@@ -4154,12 +4154,12 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       if concrete {
         let mhome = picks.get(0).get().home;
         let mut inames = Vec[string] { buf: [], n: 0 };
-        let mut gi4 = 0;
+        let mut gi4: usize = 0;
         while gi4 < gnames.len() {
           inames.push(gnames.get(gi4).get());
           gi4 = gi4 + 1;
         }
-        let mut oi3 = 0;
+        let mut oi3: usize = 0;
         while oi3 < picked.gparams.len() {
           inames.push(picked.gparams.get(oi3).get().name);
           oi3 = oi3 + 1;
@@ -4172,15 +4172,15 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
         let name = recv.segs.get(0).get();
         let mut idx = -1;
-        let mut i = ck.locals.len() - 1;
-        while i >= 0 {
+        let mut i = ck.locals.len();
+        while i > 0 {
+          i = i - 1;
           if ck.locals.get(i).get().name == name {
-            idx = i;
+            idx = i as i32;
             break;
           }
-          i = i - 1;
         }
-        if idx >= 0 && !ck.locals.get(idx).get().is_mut {
+        if idx >= 0 && !ck.locals.get(idx as usize).get().is_mut {
           bail(mut ck, "'" + e.name + "' takes a mut receiver; '" + name + "' needs a mut binding");
           return Ty.Err;
         }
@@ -4201,7 +4201,7 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   // a module binding's item through the field shape (m.const)
   if recv.kind == NodeKind.Path {
     let mut combined = Vec[string] { buf: [], n: 0 };
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < recv.segs.len() {
       combined.push(recv.segs.get(i).get());
       i = i + 1;
@@ -4223,7 +4223,7 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     match lookup_type(ck, ck.cur_mod, ename) {
       Option.Some(ts) => {
         if ts.decl.kind == NodeKind.EnumDecl {
-          let mut i = 0;
+          let mut i: usize = 0;
           while i < ts.decl.variants.len() {
             if ts.decl.variants.get(i).get().name == e.name {
               return variant_ctor_ty(mut ck, e, ts.decl, e.name, want);
@@ -4251,13 +4251,13 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           // never the bare T)
           let mut gnames = Vec[string] { buf: [], n: 0 };
           if len(args) > 0 {
-            let mut gi = 0;
+            let mut gi: usize = 0;
             while gi < ts.decl.gparams.len() {
               gnames.push(ts.decl.gparams.get(gi).get().name);
               gi = gi + 1;
             }
           }
-          let mut i = 0;
+          let mut i: usize = 0;
           while i < ts.decl.fields.len() {
             let f = ts.decl.fields.get(i).get();
             if f.name == e.name {
@@ -4456,7 +4456,7 @@ fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
   }
 }
 fn wr5_written_has(written: Vec[string], n: string) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < written.len() {
     if written.get(i).get() == n {
       return true;
@@ -4486,7 +4486,7 @@ fn wr5_pat_binds(pat: Option[Node], n: string) -> bool {
     Option.Some(pn) => {
       let mut bnd = Vec[string] { buf: [], n: 0 };
       collect_binders(pn, mut bnd);
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < bnd.len() {
         if bnd.get(i).get() == n {
           return true;
@@ -4507,7 +4507,7 @@ fn wr5_pat_poisons(pat: Option[Node], p: Wr5Pair, mut written: Vec[string]) {
     Option.Some(pn) => {
       let mut bnd = Vec[string] { buf: [], n: 0 };
       collect_binders(pn, mut bnd);
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < bnd.len() {
         let n = bnd.get(i).get();
         if wr5_poison(p, n) {
@@ -4610,7 +4610,7 @@ fn wr5_if_guards_expr(mut e: Node, ivar: string) {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.arms.len() {
       let a = e.arms.get(i).get();
       match a.guard {
@@ -4645,7 +4645,7 @@ fn wr5_if_guards_expr(mut e: Node, ivar: string) {
 fn wr5_if_guards_stmt(mut st: Node, ivar: string) {
   let k = st.kind as i32;
   if k == NodeKind.Block as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < st.stmts.len() {
       wr5_if_guards_stmt(mut st.stmts.get(i).get(), ivar);
       i = i + 1;
@@ -4751,7 +4751,7 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
             Option.Some(rv) => {
               if rv.kind as i32 == NodeKind.Path as i32 && rv.segs.len() == 1 && rv.segs.get(0).get() == p.base {
                 let mut wbad = false;
-                let mut wi = 0;
+                let mut wi: usize = 0;
                 while wi < written.len() {
                   if wr5_poison(p, written.get(wi).get()) {
                     wbad = true;
@@ -4805,7 +4805,7 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.Call as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.args.len() {
       wr5_mark_expr(mut e.args.get(i).get(), p, mut written);
       i = i + 1;
@@ -4819,7 +4819,7 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.args.len() {
       wr5_mark_expr(mut e.args.get(i).get(), p, mut written);
       i = i + 1;
@@ -4848,7 +4848,7 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.StructLit as i32 || k == NodeKind.SliceLit as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.fvals.len() {
       wr5_mark_expr(mut e.fvals.get(i).get(), p, mut written);
       i = i + 1;
@@ -4924,7 +4924,7 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.arms.len() {
       let a = e.arms.get(i).get();
       match a.guard {
@@ -4959,7 +4959,7 @@ fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
     wr5_mark_expr(mut b, p, mut written);
     return;
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < b.stmts.len() {
     let st = b.stmts.get(i).get();
     let k = st.kind as i32;
@@ -5138,7 +5138,7 @@ fn wr5_sign_scan_expr(mut e: Node, ivar: string, mode: i32, in_nested_loop: bool
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.arms.len() {
       let a = e.arms.get(i).get();
       // defect 86: the arm pattern binds the tracked name — the
@@ -5359,7 +5359,7 @@ fn wr5_sign_scan_stmts(mut b: Node, ivar: string, mode: i32, in_nested_loop: boo
     wr5_sign_scan_expr(mut b, ivar, mode, in_nested_loop, mut bad, mut budget);
     return;
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < b.stmts.len() {
     wr5_sign_scan_stmt(mut b.stmts.get(i).get(), ivar, mode, in_nested_loop, mut bad, mut budget);
     i = i + 1;
@@ -5409,7 +5409,7 @@ fn wr5_const_width_of(init: Node) -> i64 {
   return 0;
 }
 fn wr5_cw_written_has(mut written: Vec[string], n: string) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < written.len() {
     if written.get(i).get() == n {
       return true;
@@ -5427,7 +5427,7 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
           match e.lhs {
             Option.Some(rv) => {
               if rv.kind as i32 == NodeKind.Path as i32 && rv.segs.len() == 1 {
-                let mut p = 0;
+                let mut p: usize = 0;
                 while p < pairs.len() {
                   let pr = pairs.get(p).get();
                   if rv.segs.get(0).get() == pr.base && pr.width > 0 && ix.ival as i64 < pr.width {
@@ -5486,7 +5486,7 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.Call as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.args.len() {
       wr5_cw_mark_expr(mut e.args.get(i).get(), pairs, mut written);
       i = i + 1;
@@ -5500,7 +5500,7 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.args.len() {
       wr5_cw_mark_expr(mut e.args.get(i).get(), pairs, mut written);
       i = i + 1;
@@ -5529,12 +5529,12 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.StructLit as i32 || k == NodeKind.SliceLit as i32 {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.fvals.len() {
       wr5_cw_mark_expr(mut e.fvals.get(i).get(), pairs, mut written);
       i = i + 1;
     }
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < e.pats.len() {
       wr5_cw_mark_expr(mut e.pats.get(j).get(), pairs, mut written);
       j = j + 1;
@@ -5610,7 +5610,7 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.arms.len() {
       let a = e.arms.get(i).get();
       match a.guard {
@@ -5625,9 +5625,9 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
         Option.Some(pn) => {
           let mut bnd = Vec[string] { buf: [], n: 0 };
           collect_binders(pn, mut bnd);
-          let mut bi = 0;
+          let mut bi: usize = 0;
           while bi < bnd.len() {
-            let mut p = 0;
+            let mut p: usize = 0;
             while p < pairs.len() {
               if bnd.get(bi).get() == pairs.get(p).get().base {
                 written.push(bnd.get(bi).get());
@@ -5664,7 +5664,7 @@ fn wr5_cw_mark_stmts(mut b: Node, pairs: Vec[CwPair], mut written: Vec[string]) 
     wr5_cw_mark_one_stmt(mut b, pairs, mut written);
     return;
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < b.stmts.len() {
     wr5_cw_mark_one_stmt(mut b.stmts.get(i).get(), pairs, mut written);
     i = i + 1;
@@ -5686,7 +5686,7 @@ fn wr5_cw_mark_one_stmt(mut st: Node, pairs: Vec[CwPair], mut written: Vec[strin
       Option.None => {},
     }
     // a rebind of a tracked name stops the fact
-    let mut p = 0;
+    let mut p: usize = 0;
     while p < pairs.len() {
       if st.name == pairs.get(p).get().base {
         written.push(st.name);
@@ -5707,7 +5707,7 @@ fn wr5_cw_mark_one_stmt(mut st: Node, pairs: Vec[CwPair], mut written: Vec[strin
       Option.Some(l) => {
         wr5_cw_mark_expr(mut l, pairs, mut written);
         if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 {
-          let mut p = 0;
+          let mut p: usize = 0;
           while p < pairs.len() {
             if l.segs.get(0).get() == pairs.get(p).get().base {
               written.push(l.segs.get(0).get());
@@ -5798,14 +5798,14 @@ fn wr5_const_width_pass(mut b: Node) {
   }
   let mut pairs = Vec[CwPair] { buf: [], n: 0 };
   let mut written = Vec[string] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < b.stmts.len() {
     let st = b.stmts.get(i).get();
     if st.kind as i32 == NodeKind.Let as i32 && st.name != "" {
       let cw = wr5_const_width_of_stmt(st);
       if cw > 0 {
         let mut tracked = false;
-        let mut p = 0;
+        let mut p: usize = 0;
         while p < pairs.len() {
           if st.name == pairs.get(p).get().base {
             tracked = true;
@@ -5843,7 +5843,7 @@ fn wr5_signed_block_pass(mut b: Node) {
   if b.kind as i32 != NodeKind.Block as i32 {
     return;
   }
-  let mut w = 0;
+  let mut w: usize = 0;
   while w < b.stmts.len() {
     let mut st = b.stmts.get(w).get();
     if st.kind as i32 != NodeKind.While as i32 {
@@ -5869,18 +5869,18 @@ fn wr5_signed_block_pass(mut b: Node) {
               handled = true;
               // the anchor: the nearest preceding let of i in this block
               let mut a = -1;
-              let mut k = w - 1;
-              while k >= 0 {
+              let mut k = w;
+              while k > 0 {
+                k = k - 1;
                 let p = b.stmts.get(k).get();
                 if p.kind as i32 == NodeKind.Let as i32 && p.name == gp.ivar {
-                  a = k;
+                  a = k as i32;
                   break;
                 }
-                k = k - 1;
               }
               let mut anchored = false;
               if a >= 0 {
-                match b.stmts.get(a).get().init {
+                match b.stmts.get(a as usize).get().init {
                   Option.Some(iv) => {
                     anchored = wr5_nonneg_int_lit(iv);
                   },
@@ -5892,7 +5892,7 @@ fn wr5_signed_block_pass(mut b: Node) {
                 bad.push(false);
                 let mut budget = Vec[u32] { buf: [], n: 0 };
                 budget.push(0);
-                let mut pk = a + 1;
+                let mut pk = (a + 1) as usize;
                 while pk < w {
                   wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), gp.ivar, 0, false, mut bad, mut budget);
                   pk = pk + 1;
@@ -5939,18 +5939,18 @@ fn wr5_signed_block_pass(mut b: Node) {
                   let iv = li.segs.get(0).get();
                   // the anchor: the nearest preceding let of iv
                   let mut a = -1;
-                  let mut k = w - 1;
-                  while k >= 0 {
+                  let mut k = w;
+                  while k > 0 {
+                    k = k - 1;
                     let p = b.stmts.get(k).get();
                     if p.kind as i32 == NodeKind.Let as i32 && p.name == iv {
-                      a = k;
+                      a = k as i32;
                       break;
                     }
-                    k = k - 1;
                   }
                   let mut anchored = false;
                   if a >= 0 {
-                    let ast = b.stmts.get(a).get();
+                    let ast = b.stmts.get(a as usize).get();
                     match ast.init {
                       Option.Some(iv0) => {
                         // the comparison's domain is the anchor's
@@ -5975,7 +5975,7 @@ fn wr5_signed_block_pass(mut b: Node) {
                     bad.push(false);
                     let mut budget = Vec[u32] { buf: [], n: 0 };
                     budget.push(0);
-                    let mut pk = a + 1;
+                    let mut pk = (a + 1) as usize;
                     while pk < w {
                       wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), iv, 0, false, mut bad, mut budget);
                       pk = pk + 1;
@@ -6017,18 +6017,18 @@ fn wr5_signed_block_pass(mut b: Node) {
               let mut sp = sp0;
               // resolve the snapshot: the nearest preceding let of n
               let mut ln = -1;
-              let mut k = w - 1;
-              while k >= 0 {
+              let mut k = w;
+              while k > 0 {
+                k = k - 1;
                 let p = b.stmts.get(k).get();
                 if p.kind as i32 == NodeKind.Let as i32 && p.name == sp.snap {
-                  ln = k;
+                  ln = k as i32;
                   break;
                 }
-                k = k - 1;
               }
               let mut resolvable = false;
               if ln >= 0 {
-                let lnd = b.stmts.get(ln).get();
+                let lnd = b.stmts.get(ln as usize).get();
                 if !lnd.is_mut {
                   match lnd.init {
                     Option.Some(iv) => {
@@ -6047,7 +6047,7 @@ fn wr5_signed_block_pass(mut b: Node) {
               if resolvable {
                 let mut bad = Vec[bool] { buf: [], n: 0 };
                 bad.push(false);
-                let mut pk = ln + 1;
+                let mut pk = (ln + 1) as usize;
                 while pk < w {
                   wr5_snap_scan_stmt(mut b.stmts.get(pk).get(), sp.base, sp.snap, mut bad);
                   pk = pk + 1;
@@ -6169,7 +6169,7 @@ fn wr5_snap_scan_expr(mut e: Node, base: string, snap: string, mut bad: Vec[bool
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < e.arms.len() {
       let a = e.arms.get(i).get();
       // defect 86: the arm pattern binds the measured binding or
@@ -6316,7 +6316,7 @@ fn wr5_snap_scan_stmts(mut b: Node, base: string, snap: string, mut bad: Vec[boo
     wr5_snap_scan_expr(mut b, base, snap, mut bad);
     return;
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < b.stmts.len() {
     wr5_snap_scan_stmt(mut b.stmts.get(i).get(), base, snap, mut bad);
     i = i + 1;
@@ -6342,7 +6342,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
         match s.ty_ann {
           Option.Some(a) => {
             let mut gp_names_d = Vec[string] { buf: [], n: 0 };
-            let mut gjd = 0;
+            let mut gjd: usize = 0;
             while gjd < ck.cur_gps.len() {
               gp_names_d.push(ck.cur_gps.get(gjd).get().name);
               gjd = gjd + 1;
@@ -6372,7 +6372,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
             // binder-name laws: duplicates within the pattern refuse
             // by name (the declare pass would give the scope text)
             let names = pat.binder_names(pt);
-            let mut ni = 0;
+            let mut ni: usize = 0;
             while ni < names.len() {
               let mut mi = ni + 1;
               while mi < names.len() {
@@ -6404,7 +6404,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     match s.ty_ann {
       Option.Some(a) => {
         let mut gp_names3 = Vec[string] { buf: [], n: 0 };
-        let mut gj3 = 0;
+        let mut gj3: usize = 0;
         while gj3 < ck.cur_gps.len() {
           gp_names3.push(ck.cur_gps.get(gj3).get().name);
           gj3 = gj3 + 1;
@@ -6452,7 +6452,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       // §28.1-5: tail position only — the last statement of the
       // fn's value path
       let mut in_tail = false;
-      let mut ti = 0;
+      let mut ti: usize = 0;
       while ti < ck.tail_offs.len() {
         if ck.tail_offs.get(ti).get() == s.span.off {
           in_tail = true;
@@ -6643,7 +6643,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       let mut ab = parse.node(NodeKind.Block, lex.span(0, 0));
       match s.body {
         Option.Some(ob) => {
-          let mut k3 = 0;
+          let mut k3: usize = 0;
           while k3 < ob.stmts.len() {
             ab.stmts.push(ob.stmts.get(k3).get());
             k3 = k3 + 1;
@@ -6740,7 +6740,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     vb.stmts.push(inc);
     match s.body {
       Option.Some(ob) => {
-        let mut k2 = 0;
+        let mut k2: usize = 0;
         while k2 < ob.stmts.len() {
           vb.stmts.push(ob.stmts.get(k2).get());
           k2 = k2 + 1;
@@ -6822,7 +6822,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
   }
   if k == NodeKind.BreakK || k == NodeKind.ContinueK {
     if s.label != "" {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < ck.labels.len() {
         if ck.labels.get(i).get() == s.label {
           return;
@@ -6849,10 +6849,10 @@ fn owner_shadow_refusal(mut ck: Ck, f: Node) {
   }
   match lookup_type(ck, ck.cur_mod, f.owner) {
     Option.Some(ots) => {
-      let mut g = 0;
+      let mut g: usize = 0;
       while g < ots.decl.gparams.len() {
         let on = ots.decl.gparams.get(g).get().name;
-        let mut h = 0;
+        let mut h: usize = 0;
         while h < f.gparams.len() {
           if f.gparams.get(h).get().name == on {
             bail(mut ck, "the method's type parameter '" + on + "' shadows the owner's");
@@ -6910,7 +6910,7 @@ fn tail_set_walk(n: Node, mut offs: Vec[u32]) {
       return;
     },
     NodeKind.Match => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < n.arms.len() {
         match n.arms.get(i).get().body {
           Option.Some(b) => {
@@ -6945,7 +6945,7 @@ fn tail_set_walk(n: Node, mut offs: Vec[u32]) {
 pub fn fn_check(mut ck: Ck, f: Node) {
   let mark = ck.locals.len();
   let mut gnames = Vec[string] { buf: [], n: 0 };
-  let mut gi = 0;
+  let mut gi: usize = 0;
   while gi < f.gparams.len() {
     gnames.push(f.gparams.get(gi).get().name);
     gi = gi + 1;
@@ -6958,7 +6958,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
     match lookup_type(ck, ck.cur_mod, f.owner) {
       Option.Some(ots) => {
         let mut tinst = Vec[Ty] { buf: [], n: 0 };
-        let mut ogi = 0;
+        let mut ogi: usize = 0;
         while ogi < ots.decl.gparams.len() {
           tinst.push(Ty.Var(ots.decl.gparams.get(ogi).get().name));
           ogi = ogi + 1;
@@ -6972,12 +6972,12 @@ pub fn fn_check(mut ck: Ck, f: Node) {
     // the abstract check; the clone re-checks at concrete types
     match lookup_type(ck, ck.cur_mod, f.owner) {
       Option.Some(ots2) => {
-        let mut oi = 0;
+        let mut oi: usize = 0;
         while oi < ots2.decl.gparams.len() {
           let og = ots2.decl.gparams.get(oi).get();
           // an impl's own grafted generics shadow the owner's
           let mut clash = false;
-          let mut ci2 = 0;
+          let mut ci2: usize = 0;
           while ci2 < gnames.len() {
             if gnames.get(ci2).get() == og.name {
               clash = true;
@@ -6994,7 +6994,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
       Option.None => {},
     }
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < f.params.len() {
     let pr = f.params.get(i).get();
     let mut t = Ty.Err;
@@ -7042,14 +7042,14 @@ pub fn fn_check(mut ck: Ck, f: Node) {
       ck.cur_ret = Ty.Unit;
     },
   }
-  let mut gi3 = 0;
+  let mut gi3: usize = 0;
   while gi3 < f.gparams.len() {
     ck.cur_gps.push(f.gparams.get(gi3).get());
     gi3 = gi3 + 1;
   }
   // mut params are handles-only (struct references, slices,
   // strings — §1.1); enum owners take no mut self
-  let mut pi = 0;
+  let mut pi: usize = 0;
   while pi < f.params.len() {
     let pr = f.params.get(pi).get();
     if pr.is_mut {
@@ -7129,7 +7129,7 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
   let outer = ck.scope_floor;
   let floor = ck.locals.len();
   ck.scope_floor = floor;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < b.stmts.len() {
     stmt_check(mut ck, mut b.stmts.get(i).get());
     i = i + 1;
@@ -7167,7 +7167,7 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   let outer = ck.scope_floor;
   let floor = ck.locals.len();
   ck.scope_floor = floor;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < b.stmts.len() {
     stmt_check(mut ck, mut b.stmts.get(i).get());
     i = i + 1;
@@ -7217,7 +7217,7 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
           }
           // qualified identity (types are per-module unique)
           let key = ts.home.path + "." + an;
-          let mut i = 0;
+          let mut i: usize = 0;
           while i < stack.len() {
             if stack.get(i).get() == key {
               bail(mut ck, "enum '" + an + "' embeds itself without indirection " + "(ride a slice, a weak view, or a struct reference)");
@@ -7228,22 +7228,22 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
           // a fresh stack per branch (Vec has no pop; depth is
           // tiny and diamond shapes must not cross-match)
           let mut next = Vec[string] { buf: [], n: 0 };
-          let mut ci = 0;
+          let mut ci: usize = 0;
           while ci < stack.len() {
             next.push(stack.get(ci).get());
             ci = ci + 1;
           }
           next.push(key);
           let mut bad = false;
-          let mut vi = 0;
+          let mut vi: usize = 0;
           while vi < ts.decl.variants.len() {
             let vd = ts.decl.variants.get(vi).get();
-            let mut ti = 0;
+            let mut ti: usize = 0;
             while ti < vd.tuple_tys.len() {
               bad = enum_cycles_walk(mut ck, next, vd.tuple_tys.get(ti).get()) || bad;
               ti = ti + 1;
             }
-            let mut fi = 0;
+            let mut fi: usize = 0;
             while fi < vd.fields.len() {
               bad = enum_cycles_walk(mut ck, next, vd.fields.get(fi).get().ty) || bad;
               fi = fi + 1;
@@ -7266,15 +7266,15 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
 fn check_enum_cycles(mut ck: Ck, d: Node, m: Module) {
   let mut stack = Vec[string] { buf: [], n: 0 };
   stack.push(m.path + "." + d.name);
-  let mut vi = 0;
+  let mut vi: usize = 0;
   while vi < d.variants.len() {
     let vd = d.variants.get(vi).get();
-    let mut ti = 0;
+    let mut ti: usize = 0;
     while ti < vd.tuple_tys.len() {
       enum_cycles_walk(mut ck, stack, vd.tuple_tys.get(ti).get());
       ti = ti + 1;
     }
-    let mut fi = 0;
+    let mut fi: usize = 0;
     while fi < vd.fields.len() {
       enum_cycles_walk(mut ck, stack, vd.fields.get(fi).get().ty);
       fi = fi + 1;
@@ -7317,16 +7317,16 @@ fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
             let mut widest = 0;
-            let mut vi = 0;
+            let mut vi: usize = 0;
             while vi < ts.decl.variants.len() {
               let v = ts.decl.variants.get(vi).get();
               let mut row = 0;
-              let mut ti = 0;
+              let mut ti: usize = 0;
               while ti < v.tuple_tys.len() {
                 row = row + ffi_lanes(ck, v.tuple_tys.get(ti).get());
                 ti = ti + 1;
               }
-              let mut fi = 0;
+              let mut fi: usize = 0;
               while fi < v.fields.len() {
                 row = row + ffi_lanes(ck, v.fields.get(fi).get().ty);
                 fi = fi + 1;
@@ -7367,13 +7367,13 @@ fn ffi_seat(ck: Ck, t: Ty) -> i32 {
   return 1;
 }
 pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
-  let mut mi = 0;
+  let mut mi: usize = 0;
   while mi < ck.g.modules.len() {
     let m = ck.g.modules.get(mi).get();
     ck.cur_mod = m;
     fold_consts(mut ck, m);
     fold_statics(mut ck, m);
-    let mut di = 0;
+    let mut di: usize = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
       if d.kind == NodeKind.EnumDecl {
@@ -7384,15 +7384,15 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
         // parameters — the tvar context, with Self legal
         let saved_gps4 = ck.cur_gps;
         ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
-        let mut gi5 = 0;
+        let mut gi5: usize = 0;
         while gi5 < d.gparams.len() {
           ck.cur_gps.push(d.gparams.get(gi5).get());
           gi5 = gi5 + 1;
         }
-        let mut mi2 = 0;
+        let mut mi2: usize = 0;
         while mi2 < d.members.len() {
           let mm2 = d.members.get(mi2).get();
-          let mut pi5 = 0;
+          let mut pi5: usize = 0;
           while pi5 < mm2.params.len() {
             match mm2.params.get(pi5).get().ty {
               Option.Some(pt4) => {
@@ -7419,13 +7419,13 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
         // under the decl's OWN gparams (a bare T is the tvar)
         let saved_gps3 = ck.cur_gps;
         ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
-        let mut gi4 = 0;
+        let mut gi4: usize = 0;
         while gi4 < d.gparams.len() {
           ck.cur_gps.push(d.gparams.get(gi4).get());
           gi4 = gi4 + 1;
         }
         if d.kind == NodeKind.StructDecl {
-          let mut fi2 = 0;
+          let mut fi2: usize = 0;
           while fi2 < d.fields.len() {
             // W.0.2.3j §19.1: 16-byte field alignment rides the
             // layout wave
@@ -7439,15 +7439,15 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
             fi2 = fi2 + 1;
           }
         } else {
-          let mut vi2 = 0;
+          let mut vi2: usize = 0;
           while vi2 < d.variants.len() {
             let vd2 = d.variants.get(vi2).get();
-            let mut ti3 = 0;
+            let mut ti3: usize = 0;
             while ti3 < vd2.tuple_tys.len() {
               ty_validate(mut ck, vd2.tuple_tys.get(ti3).get());
               ti3 = ti3 + 1;
             }
-            let mut fi3 = 0;
+            let mut fi3: usize = 0;
             while fi3 < vd2.fields.len() {
               ty_validate(mut ck, vd2.fields.get(fi3).get().ty);
               fi3 = fi3 + 1;
@@ -7468,7 +7468,7 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
         if d.owner != "" {
           match lookup_type(ck, m, d.owner) {
             Option.Some(ots2) => {
-              let mut og3 = 0;
+              let mut og3: usize = 0;
               while og3 < ots2.decl.gparams.len() {
                 ck.cur_gps.push(ots2.decl.gparams.get(og3).get());
                 og3 = og3 + 1;
@@ -7477,12 +7477,12 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
             Option.None => {},
           }
         }
-        let mut gi3 = 0;
+        let mut gi3: usize = 0;
         while gi3 < d.gparams.len() {
           ck.cur_gps.push(d.gparams.get(gi3).get());
           gi3 = gi3 + 1;
         }
-        let mut pi4 = 0;
+        let mut pi4: usize = 0;
         while pi4 < d.params.len() {
           match d.params.get(pi4).get().ty {
             Option.Some(pt3) => {
@@ -7660,7 +7660,7 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
   };
   let mut root = modsys.pseudo_module("<src>");
   root.pf = pf;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < pf.decls.len() {
     let d = pf.decls.get(i).get();
     let mut key = "";
@@ -7682,13 +7682,13 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     },
   };
   ck.cur_mod = root;
-  let mut si = 0;
+  let mut si: usize = 0;
   while si < names.len() {
     let name = names.get(si).get();
     let val = vals.get(si).get();
     // the name must be a root const
     let mut decl: Option[Node] = Option.None;
-    let mut di = 0;
+    let mut di: usize = 0;
     while di < pf.decls.len() {
       let dd = pf.decls.get(di).get();
       if dd.kind == NodeKind.ConstDecl && dd.name == name {
@@ -7722,7 +7722,7 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     si = si + 1;
   }
   fold_consts(mut ck, root);
-  let mut j = 0;
+  let mut j: usize = 0;
   while j < root.pf.decls.len() {
     let d = root.pf.decls.get(j).get();
     if d.kind == NodeKind.Fn {
@@ -7753,7 +7753,7 @@ pub fn check_src(src: string) -> Result[Ck, string] {
   };
   let mut root = modsys.pseudo_module("<src>");
   root.pf = pf;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < pf.decls.len() {
     let d = pf.decls.get(i).get();
     let mut key = "";
@@ -7776,7 +7776,7 @@ pub fn check_src(src: string) -> Result[Ck, string] {
   };
   ck.cur_mod = root;
   fold_consts(mut ck, root);
-  let mut j = 0;
+  let mut j: usize = 0;
   while j < root.pf.decls.len() {
     let d = root.pf.decls.get(j).get();
     if d.kind == NodeKind.Fn {

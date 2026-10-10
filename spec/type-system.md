@@ -644,7 +644,7 @@ conversions — lanes come out as scalars and compare there (the
 minimal set's answer to masking; the follow-up wave carries the
 rest on this table's template).
 
-## 20. `usize` is the index currency (W.R16 + N1.0 slice 10)
+## 20. `usize` is the index and count currency (W.R16 + N1.0 slices 10/11)
 
 `len` returns `usize`. An index position, a slice bound, and the
 `make` count are `usize` positions: the site's consumer type is
@@ -705,6 +705,35 @@ The literal must fit the adopted type (the `let`-annotation fits
 law); two computed bounds of different types still refuse (§5's
 one-type law); a negative literal under an unsigned adopted type
 follows §3's wrap (`for i in -1..n` is the empty range).
+
+**A count OF things is `usize`** (N1.0 slice 11b, 2026-10-10) —
+the sentence this section needed so the next `n: i32` never
+appears: whatever counts elements, bytes, or entries — at a
+position or handed back from a library — is `usize`, never a
+signed width. The index site, the slice bound, and `make`'s count
+are the language-level rows above; the library rows are std's
+count surfaces, all landed in the one 0.3.0-window commit:
+
+- `Vec.n`, `Vec.len`, `Vec.get/set/insert/remove_at` — the index
+  surfaces take and return `usize` exactly;
+- `Map.count`, `Map.len`, `Map.reserve(want)`;
+- `rand.fill(r, n)`, `utf8.step(s, at)`, `utf8.cp_count`,
+  `utf8.Step.width` (a byte count; `Step.cp` stays `i32` — a code
+  point is a VALUE, not a count), `wasm.Rd.take(n)`.
+
+The deletion the law buys is the point: a length typed signed
+admits a value no length can have, so the `if i < 0` runtime
+branches in `Vec.get`, `Vec.insert`, and `Vec.remove_at`, in
+`utf8.step`, and in `Rd.take` are GONE — deleted as dead code,
+and `Option.None` / `false` from those functions means exactly
+one thing (index ≥ length). (`Vec.set` stays PARTIAL, the
+pre-existing asymmetry: no check, the slice bounds check traps —
+the type change does not decide that; a landing that changes it
+says so.) NOT counts, and named so they stop being asked about:
+fd handles, file offsets (`fs.seek/tell`), exit codes, errno,
+read/write `ssize_t` results (a negative write count is an
+error `usize` cannot hold), and code points — all keep their
+POSIX-contract or value widths.
 
 Every access keeps its runtime bounds check; elision covers only
 the proven forms (W.R5 — the guard proofs ride `usize` counters,

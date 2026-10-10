@@ -153,7 +153,7 @@ fn main() -> i32 {
           if x != rec[i as usize] {
             stack_ok = false;
           }
-          if vv.len() != i {
+          if vv.len() != i as usize {
             stack_ok = false;
           }
         },
@@ -172,7 +172,7 @@ fn main() -> i32 {
     // insert then remove_at the same slot: identity
     let mut w = Vec[i32] { buf: [10, 20, 30, 40], n: 4 };
     seed = lcg(seed);
-    let at = (seed % 5) as i32;
+    let at = (seed % 5) as usize;
     seed = lcg(seed);
     let val = (seed % 100) as i32;
     if at <= 4 {
@@ -188,7 +188,7 @@ fn main() -> i32 {
           if w.len() != expect.len() {
             ins_ok = false;
           }
-          let mut k: i32 = 0;
+          let mut k: usize = 0;
           while k < 4 {
             if w.get(k).get_or(0) != expect.get(k).get_or(0) {
               ins_ok = false;

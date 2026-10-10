@@ -5,7 +5,7 @@
 // out: 2 ok
 use std.collections.Vec;
 pub fn take2(v: Vec[u8], n: i32) -> Result[[]u8, string] {
-  if n > v.len() {
+  if n < 0 || n > v.len() as i32 {
     return Result.Err("too far");
   }
   return Result.Ok(v.items()[0..n as usize]);

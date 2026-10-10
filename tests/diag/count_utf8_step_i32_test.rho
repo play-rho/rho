@@ -1,0 +1,11 @@
+// spec: type-system §20 (N1.0 slice 11b) — a byte OFFSET into a
+// string is a count position (§20's index law in spirit): utf8.step
+// takes its offset as usize exactly, so the `at < 0` guard the i32
+// parameter carried is dead code the type law deletes
+// expect: no overload of 'step' matches the argument types
+use std.utf8.step;
+fn main() -> i32 {
+  let neg: i32 = -2;
+  let st = step("abc", neg);
+  return 0;
+}

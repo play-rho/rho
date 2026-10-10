@@ -11,23 +11,23 @@
 use std.collections.Vec;
 pub struct Step {
   cp: i32,
-  width: i32,
+  width: usize,
 }
 // Decode one code point at byte offset `at`. None at or past the
 // end, or when the sequence there is malformed.
-pub fn step(s: string, at: i32) -> Option[Step] {
-  let n = len(s) as i32;
-  if at < 0 || at >= n {
+pub fn step(s: string, at: usize) -> Option[Step] {
+  let n = len(s);
+  if at >= n {
     return Option.None;
   }
-  let b0 = s[at as usize] as i32;
+  let b0 = s[at] as i32;
   if b0 < 128 {
     return Option.Some(Step { cp: b0, width: 1 });
   }
   if b0 < 194 || b0 > 244 {
     return Option.None;
   }
-  let mut need = 1;
+  let mut need: usize = 1;
   let mut cp = 0;
   if b0 < 224 {
     cp = b0 & 31;
@@ -42,9 +42,9 @@ pub fn step(s: string, at: i32) -> Option[Step] {
   if at + need >= n {
     return Option.None;
   }
-  let mut k = 1;
+  let mut k: usize = 1;
   while k <= need {
-    let b = s[(at + k) as usize] as i32;
+    let b = s[at + k] as i32;
     if (b & 192) != 128 {
       return Option.None;
     }
@@ -71,13 +71,13 @@ pub fn step(s: string, at: i32) -> Option[Step] {
 }
 // The number of code points (errors count as their byte width is
 // undefined; valid strings are the contract).
-pub fn cp_count(s: string) -> i32 {
-  let mut i = 0;
-  let mut count = 0;
-  let n = len(s) as i32;
+pub fn cp_count(s: string) -> usize {
+  let mut i: usize = 0;
+  let mut count: usize = 0;
+  let n = len(s);
   while i < n {
-    let mut width = 1;
-    let b = s[i as usize] as i32;
+    let mut width: usize = 1;
+    let b = s[i] as i32;
     if b >= 240 {
       width = 4;
     } else {
@@ -151,8 +151,8 @@ fn slice_to_str(buf: []u8, n: i32) -> string {
 // Every code point of a valid string, in order.
 pub fn chars(s: string) -> Vec[i32] {
   let mut out = Vec[i32] { buf: [], n: 0 };
-  let mut at = 0;
-  let n = len(s) as i32;
+  let mut at: usize = 0;
+  let n = len(s);
   while at < n {
     match step(s, at) {
       Option.Some(st) => {
@@ -169,8 +169,8 @@ pub fn chars(s: string) -> Vec[i32] {
 }
 // Byte-exact well-formedness.
 pub fn valid(s: string) -> bool {
-  let mut at = 0;
-  let n = len(s) as i32;
+  let mut at: usize = 0;
+  let n = len(s);
   while at < n {
     match step(s, at) {
       Option.Some(st) => {

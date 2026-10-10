@@ -154,7 +154,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
       let names = scan_test_blocks(src);
       if names.len() > 0 {
         let mut surviving = 0;
-        let mut ni = 0;
+        let mut ni: usize = 0;
         while ni < names.len() {
           if matches_filter("block:" + p + ":" + names.get(ni).get(), filter) {
             surviving = surviving + 1;
@@ -176,7 +176,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
           };
           ctx.mods.push(ModRef { m: m });
           let my = ctx.mods.len() - 1;
-          let mut i = 0;
+          let mut i: usize = 0;
           while i < b.test_exports.len() {
             let ex = b.test_exports.get(i).get();
             let mut nm = ex;
@@ -191,7 +191,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
             };
             let disp = "block:" + p + ":" + disp_name;
             if matches_filter(disp, filter) {
-              rows.push(Row { disp: disp, key: ex, modi: my, is_file: false });
+              rows.push(Row { disp: disp, key: ex, modi: my as i32, is_file: false });
             }
             i = i + 1;
           }
@@ -204,10 +204,10 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   // insertion sort over the display keeps equal names in decl
   // order)
   let mut order = Vec[Row] { buf: [], n: 0 };
-  let mut ri = 0;
+  let mut ri: usize = 0;
   while ri < rows.len() {
     let mut at = order.len();
-    let mut oi = 0;
+    let mut oi: usize = 0;
     while oi < order.len() {
       if str_gt(order.get(oi).get().disp, rows.get(ri).get().disp) {
         at = oi;
@@ -234,14 +234,14 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   let mut text = "";
   let mut passed = 0;
   let mut total = 0;
-  let mut k = 0;
+  let mut k: usize = 0;
   while k < order.len() {
     let row = order.get(k).get();
     total = total + 1;
     let verdict = if row.is_file {
       run_file_case(row.key)
     } else {
-      run_block_case(ctx.mods.get(row.modi).get().m, row.key)
+      run_block_case(ctx.mods.get(row.modi as usize).get().m, row.key)
     };
     if verdict.ok {
       passed = passed + 1;
@@ -360,7 +360,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
   let mut comments = Vec[string] { buf: [], n: 0 };
   match parse.parse_file(norm) {
     Result.Ok(p2) => {
-      let mut ci = 0;
+      let mut ci: usize = 0;
       while ci < p2.comments.len() {
         comments.push(comment_text(norm, p2.comments.get(ci).get()));
         ci = ci + 1;
@@ -386,7 +386,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
     },
   }
   let mut h = Headers { out_lines: Vec[string] { buf: [], n: 0 }, err_lines: Vec[string] { buf: [], n: 0 }, expects: Vec[string] { buf: [], n: 0 }, set_names: Vec[string] { buf: [], n: 0 }, set_vals: Vec[string] { buf: [], n: 0 }, exit_code: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < comments.len() {
     let text = comments.get(i).get();
     let v_out = header_value(text, "// out:");
@@ -437,7 +437,7 @@ fn run_file_case(path: string) -> Verdict {
         return Verdict { ok: false, why: "expected a refusal, built clean" };
       },
       Result.Err(e) => {
-        let mut i = 0;
+        let mut i: usize = 0;
         while i < h.expects.len() {
           if !str_contains(e, h.expects.get(i).get()) {
             return Verdict { ok: false, why: "refusal misses '" + h.expects.get(i).get() + "': " + e };
@@ -473,7 +473,7 @@ fn run_file_case(path: string) -> Verdict {
     return Verdict { ok: false, why: "exit " + format("{}", code as i64) + " != " + format("{}", h.exit_code as i64) };
   }
   let mut want_out = "";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < h.out_lines.len() {
     want_out = want_out + h.out_lines.get(i).get() + "\n";
     i = i + 1;
@@ -482,7 +482,7 @@ fn run_file_case(path: string) -> Verdict {
     return Verdict { ok: false, why: "stdout '" + r.out1 + "' != '" + want_out + "'" };
   }
   let mut want_err = "";
-  let mut j = 0;
+  let mut j: usize = 0;
   while j < h.err_lines.len() {
     want_err = want_err + h.err_lines.get(j).get() + "\n";
     j = j + 1;

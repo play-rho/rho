@@ -172,11 +172,12 @@ fn main() -> i32 {
             map_ok = false;
           }
           live[k as usize] = false;
-          if m.len() != before - if removed {
+          let delta: usize = if removed {
             1
           } else {
             0
-          } as i32 {
+          };
+          if m.len() != before - delta {
             map_ok = false;
           }
         } else {
@@ -205,7 +206,7 @@ fn main() -> i32 {
       map_ok = false;
     }
     let mut seen = make([]bool, 24, false);
-    let mut ki: i32 = 0;
+    let mut ki: usize = 0;
     while ki < ks.len() {
       let kv = ks.get(ki).get();
       if kv < 0 || kv >= 24 {
@@ -291,11 +292,11 @@ fn main() -> i32 {
     if !valid(s) {
       u8_ok = false;
     }
-    if cp_count(s) != len(s) as i32 {
+    if cp_count(s) != len(s) {
       u8_ok = false;
     }
     let cs = chars(s);
-    if cs.len() != len(s) as i32 {
+    if cs.len() != len(s) {
       u8_ok = false;
     }
     i = 0;

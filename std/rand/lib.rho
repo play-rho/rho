@@ -67,10 +67,10 @@ pub fn next_f64(mut r: Rng) -> f64 {
   return (next_u64(mut r) >> 11) as f64 / 9007199254740992.0;
 }
 // a fill helper: n words into a fresh slice
-pub fn fill(mut r: Rng, n: i32) -> []u64 {
+pub fn fill(mut r: Rng, n: usize) -> []u64 {
   let mut out = make([]u64, n, 0);
   let mut i: usize = 0;
-  while i < n as usize {
+  while i < n {
     out[i] = next_u64(mut r);
     i += 1;
   }

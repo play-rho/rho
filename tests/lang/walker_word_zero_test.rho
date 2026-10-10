@@ -29,7 +29,7 @@ fn churn_vec(s: string, n: i32) -> i32 {
     v.push(s);
     i = i + 1;
   }
-  return v.len();
+  return v.len() as i32;
 }
 fn main() -> i32 {
   let s = heap_str(3);

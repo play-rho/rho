@@ -393,7 +393,7 @@ fn min_of(t: IrTy) -> i64 {
 fn subst_val(v: Val, sub: Vec[Option[Val]]) -> Val {
   match v {
     Val.Reg(r) => {
-      match sub.get(r as i32).get() {
+      match sub.get(r as usize).get() {
         Option.Some(s) => {
           return s;
         },
@@ -428,7 +428,7 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
     },
     IrOp.Call(name, args) => {
       let mut out = Vec[Val] { buf: [], n: 0 };
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
         i = i + 1;
@@ -467,7 +467,7 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
     },
     IrOp.EnumCtor(args, n) => {
       let mut out = Vec[Val] { buf: [], n: 0 };
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
         i = i + 1;
@@ -502,7 +502,7 @@ fn subst_term(t: Term, sub: Vec[Option[Val]]) -> Term {
     },
     Term.Br(b, args) => {
       let mut out = Vec[Val] { buf: [], n: 0 };
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
         i = i + 1;
@@ -511,13 +511,13 @@ fn subst_term(t: Term, sub: Vec[Option[Val]]) -> Term {
     },
     Term.BrIf(c, bt, at, be, ae) => {
       let mut a1 = Vec[Val] { buf: [], n: 0 };
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < at.len() {
         a1.push(subst_val(at.get(i).get(), sub));
         i = i + 1;
       }
       let mut a2 = Vec[Val] { buf: [], n: 0 };
-      let mut j = 0;
+      let mut j: usize = 0;
       while j < ae.len() {
         a2.push(subst_val(ae.get(j).get(), sub));
         j = j + 1;
@@ -537,11 +537,11 @@ fn subst_term(t: Term, sub: Vec[Option[Val]]) -> Term {
 // Const would leave those reads on a never-written local — the
 // per-block sub table cannot see them)
 fn used_outside(nf: IrFunc, def_block: Vec[i32], r: u32) -> bool {
-  let mut bi = 0;
+  let mut bi: usize = 0;
   while bi < nf.blocks.len() {
-    if bi != def_block.get(r as i32).get() {
+    if bi != def_block.get(r as usize).get() as usize {
       let b = nf.blocks.get(bi).get();
-      let mut ii = 0;
+      let mut ii: usize = 0;
       while ii < b.insts.len() {
         if op_uses(b.insts.get(ii).get().op, r) {
           return true;
@@ -561,26 +561,26 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
   // the defining block per register (-1: a param or undefined);
   // a register read past its own block must keep its defining
   // instruction (Const or folded) materialized
-  let mut def_block = Vec[i32] { buf: make([]i32, nf.next_reg as i32, -1), n: nf.next_reg as i32 };
-  let mut ext_used = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as i32 };
+  let mut def_block = Vec[i32] { buf: make([]i32, nf.next_reg as i32, -1), n: nf.next_reg as usize };
+  let mut ext_used = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as usize };
   // regs read as CallFn ARGUMENTS (defect 82): the emission types
   // those lanes off the register (IrTy carries no fn signature),
   // so their Const materializations must never fold into uses
-  let mut callfn_arg = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as i32 };
+  let mut callfn_arg = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as usize };
   {
-    let mut bi0 = 0;
+    let mut bi0: usize = 0;
     while bi0 < nf.blocks.len() {
       let b0 = nf.blocks.get(bi0).get();
-      let mut ii0 = 0;
+      let mut ii0: usize = 0;
       while ii0 < b0.insts.len() {
-        def_block.set(b0.insts.get(ii0).get().dst as i32, bi0);
+        def_block.set(b0.insts.get(ii0).get().dst as usize, bi0 as i32);
         match b0.insts.get(ii0).get().op {
           IrOp.CallFn(_, args, _) => {
-            let mut ai0 = 0;
+            let mut ai0: usize = 0;
             while ai0 < args.len() {
               match args.get(ai0).get() {
                 Val.Reg(ar) => {
-                  callfn_arg.set(ar as i32, true);
+                  callfn_arg.set(ar as usize, true);
                 },
                 _ => {},
               }
@@ -595,19 +595,19 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
     }
     let mut r0: u32 = 0;
     while r0 < nf.next_reg {
-      if def_block.get(r0 as i32).get() >= 0 {
-        ext_used.set(r0 as i32, used_outside(nf, def_block, r0));
+      if def_block.get(r0 as usize).get() >= 0 {
+        ext_used.set(r0 as usize, used_outside(nf, def_block, r0));
       }
       r0 = r0 + 1;
     }
   };
-  let mut bi = 0;
+  let mut bi: usize = 0;
   while bi < nf.blocks.len() {
     let b = nf.blocks.get(bi).get();
-    let mut sub = Vec[Option[Val]] { buf: make([]Option[Val], nf.next_reg as i32, Option.None), n: nf.next_reg as i32 };
+    let mut sub = Vec[Option[Val]] { buf: make([]Option[Val], nf.next_reg as i32, Option.None), n: nf.next_reg as usize };
     let mut kept = Vec[Inst] { buf: [], n: 0 };
     let mut trapped = false;
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
       let op2 = subst_op(ins.op, sub);
@@ -652,8 +652,8 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
               true
             },
           };
-          if foldable && !ext_used.get(ins.dst as i32).get() && !callfn_arg.get(ins.dst as i32).get() {
-            sub.set(ins.dst as i32, Option.Some(v));
+          if foldable && !ext_used.get(ins.dst as usize).get() && !callfn_arg.get(ins.dst as usize).get() {
+            sub.set(ins.dst as usize, Option.Some(v));
             ii = ii + 1;
             continue;
           }
@@ -689,11 +689,11 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
             nf.blocks.get(bi).get().term = Term.Trap(msg);
           },
           Result.Ok(Option.Some(v)) => {
-            if ext_used.get(ins.dst as i32).get() {
+            if ext_used.get(ins.dst as usize).get() {
               // keep the folded form materialized for other blocks
               kept.push(Inst { dst: ins.dst, op: op2 });
             } else {
-              sub.set(ins.dst as i32, Option.Some(v));
+              sub.set(ins.dst as usize, Option.Some(v));
             }
           },
           Result.Ok(Option.None) => {
@@ -716,13 +716,13 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
 }
 // ---- tail-call elimination ------------------------------------------------------------------
 // does any inst or term in the fn reference the register?
-fn reg_used(f: IrFunc, r: u32, skip_block: u32, skip_inst: i32) -> bool {
-  let mut bi = 0;
+fn reg_used(f: IrFunc, r: u32, skip_block: u32, skip_inst: usize) -> bool {
+  let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let b = f.blocks.get(bi).get();
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < b.insts.len() {
-      if bi as u32 == skip_block && ii == skip_inst {
+      if bi == skip_block as usize && ii == skip_inst {
         ii = ii + 1;
         continue;
       }
@@ -757,7 +757,7 @@ fn val_uses(v: Val, r: u32) -> bool {
   return false;
 }
 fn vals_use(vs: Vec[Val], r: u32) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < vs.len() {
     if val_uses(vs.get(i).get(), r) {
       return true;
@@ -869,7 +869,7 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
   if nf.any_defer {
     return nf;
   }
-  let mut bi = 0;
+  let mut bi: usize = 0;
   while bi < nf.blocks.len() {
     let b = nf.blocks.get(bi).get();
     if b.insts.len() == 0 {
@@ -907,12 +907,12 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
               if !nf.ret_void {
                 if val_uses(v, last.dst) {
                   tail = Option.Some(args);
-                  call_idx = ci;
+                  call_idx = ci as i32;
                 }
               } else {
                 if !reg_used(nf, last.dst, bi as u32, b.insts.len() - 1) {
                   tail = Option.Some(args);
-                  call_idx = ci;
+                  call_idx = ci as i32;
                 }
               }
             },
@@ -927,12 +927,12 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
         // drop the call, keep the epilogue releases, branch to
         // the entry with the new row
         let mut kept = Vec[Inst] { buf: [], n: 0 };
-        let mut k = 0;
-        while k < call_idx {
+        let mut k: usize = 0;
+        while k < call_idx as usize {
           kept.push(b.insts.get(k).get());
           k = k + 1;
         }
-        k = call_idx + 1;
+        k = (call_idx + 1) as usize;
         while k < b.insts.len() {
           kept.push(b.insts.get(k).get());
           k = k + 1;
@@ -949,14 +949,14 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
 // ---- concat-chain flattening ------------------------------------------------------------------
 // the register's ONLY user is the given instruction (every other
 // inst and term is scanned; zero strays means single-use)
-fn single_use(f: IrFunc, r: u32, user_block: u32, user_idx: i32) -> bool {
+fn single_use(f: IrFunc, r: u32, user_block: u32, user_idx: usize) -> bool {
   let mut uses = 0;
-  let mut bi = 0;
+  let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let b = f.blocks.get(bi).get();
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < b.insts.len() {
-      if bi as u32 == user_block && ii == user_idx {
+      if bi == user_block as usize && ii == user_idx {
         ii = ii + 1;
         continue;
       }
@@ -979,11 +979,11 @@ fn single_use(f: IrFunc, r: u32, user_block: u32, user_idx: i32) -> bool {
 // two forms is unobservable (the TODO's own note).
 pub fn concat_flat(f: IrFunc) -> IrFunc {
   let mut nf = f;
-  let mut bi = 0;
+  let mut bi: usize = 0;
   while bi < nf.blocks.len() {
     let b = nf.blocks.get(bi).get();
     let n = b.insts.len();
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < n {
       let ins = b.insts.get(ii).get();
       match ins.op {
@@ -992,7 +992,7 @@ pub fn concat_flat(f: IrFunc) -> IrFunc {
             match args.get(0).get() {
               Val.Reg(l) => {
                 // the left operand's defining op, if in this block
-                let mut jj = 0;
+                let mut jj: usize = 0;
                 let mut left_cat = false;
                 while jj < ii {
                   let prev = b.insts.get(jj).get();
@@ -1048,7 +1048,7 @@ pub fn concat_flat(f: IrFunc) -> IrFunc {
 // immediate shape for it in the substitution).
 pub fn escape_func(f: IrFunc) -> IrFunc {
   let mut nf = f;
-  let nr = nf.next_reg as i32;
+  let nr = nf.next_reg as usize;
   let mut cand_of = Vec[i32] { buf: make([]i32, nr, -1), n: nr };
   let mut cands = Vec[u32] { buf: [], n: 0 };
   let mut bad = Vec[bool] { buf: [], n: 0 };
@@ -1060,20 +1060,20 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   let mut def_block = Vec[i32] { buf: make([]i32, nr, -1), n: nr };
   // regs read as CallFn ARGUMENTS (defect 82)
   let mut callfn_arg = Vec[bool] { buf: make([]bool, nr, false), n: nr };
-  let mut bi0 = 0;
+  let mut bi0: usize = 0;
   while bi0 < nf.blocks.len() {
     let b0 = nf.blocks.get(bi0).get();
-    let mut ii0 = 0;
+    let mut ii0: usize = 0;
     while ii0 < b0.insts.len() {
       let ins = b0.insts.get(ii0).get();
-      def_block.set(ins.dst as i32, bi0);
+      def_block.set(ins.dst as usize, bi0 as i32);
       match ins.op {
         IrOp.CallFn(_, args, _) => {
-          let mut ai = 0;
+          let mut ai: usize = 0;
           while ai < args.len() {
             match args.get(ai).get() {
               Val.Reg(ar) => {
-                callfn_arg.set(ar as i32, true);
+                callfn_arg.set(ar as usize, true);
               },
               _ => {},
             }
@@ -1085,7 +1085,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match args.get(0).get() {
               Val.I64(sz) => {
                 if sz >= 0 && sz <= 64 {
-                  cand_of.set(ins.dst as i32, cands.len() as i32);
+                  cand_of.set(ins.dst as usize, cands.len() as i32);
                   cands.push(ins.dst);
                   bad.push(false);
                   ldsts.push(Vec[u32] { buf: [], n: 0 });
@@ -1115,10 +1115,10 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   let mut changed = true;
   while changed {
     changed = false;
-    let mut abi = 0;
+    let mut abi: usize = 0;
     while abi < nf.blocks.len() {
       let ab = nf.blocks.get(abi).get();
-      let mut aii = 0;
+      let mut aii: usize = 0;
       while aii < ab.insts.len() {
         let ains = ab.insts.get(aii).get();
         match ains.op {
@@ -1126,11 +1126,11 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match v {
               Val.Reg(x) => {
                 let mut src = -1;
-                if cand_of.get(x as i32).get() >= 0 {
-                  src = cand_of.get(x as i32).get();
+                if cand_of.get(x as usize).get() >= 0 {
+                  src = cand_of.get(x as usize).get();
                 } else {
-                  if alias_cand.get(x as i32).get() >= 0 {
-                    src = alias_cand.get(x as i32).get();
+                  if alias_cand.get(x as usize).get() >= 0 {
+                    src = alias_cand.get(x as usize).get();
                   }
                 }
                 if src >= 0 {
@@ -1140,8 +1140,8 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                   // and release of the set is RC-neutral when the
                   // original was, and any other use of the alias
                   // still rejects in classification)
-                  if alias_cand.get(ains.dst as i32).get() != src {
-                    alias_cand.set(ains.dst as i32, src);
+                  if alias_cand.get(ains.dst as usize).get() != src {
+                    alias_cand.set(ains.dst as usize, src);
                     changed = true;
                   }
                 }
@@ -1158,16 +1158,16 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   }
   // classify: every use of every candidate (or its aliases), across
   // the whole fn
-  let mut bi = 0;
+  let mut bi: usize = 0;
   while bi < nf.blocks.len() {
     let b = nf.blocks.get(bi).get();
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
-      let mut ci = 0;
+      let mut ci: usize = 0;
       while ci < cands.len() {
         let r = cands.get(ci).get();
-        if bad.get(ci).get() {
+        if bad.get(ci as usize).get() {
           ci = ci + 1;
           continue;
         }
@@ -1186,11 +1186,11 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match v {
               Val.Reg(x) => {
                 if !esc_in_set(x, r, cand_of, alias_cand) {
-                  bad.set(ci, true);
+                  bad.set(ci as usize, true);
                 }
               },
               _ => {
-                bad.set(ci, true);
+                bad.set(ci as usize, true);
               },
             }
           },
@@ -1199,7 +1199,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
               Val.Reg(br) => {
                 if esc_in_set(br, r, cand_of, alias_cand) {
                   if !esc_lane_ok(coffs.get(ci).get(), ctys.get(ci).get(), off, t) || t == IrTy.F32 && !esc_has_store(coffs.get(ci).get(), off) {
-                    bad.set(ci, true);
+                    bad.set(ci as usize, true);
                   } else {
                     ldsts.get(ci).get().push(ins.dst);
                   }
@@ -1213,7 +1213,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
               Val.Reg(br) => {
                 if esc_in_set(br, r, cand_of, alias_cand) {
                   if off == 8 || esc_hit(val, r, cand_of, alias_cand) || !esc_lane_ok(coffs.get(ci).get(), ctys.get(ci).get(), off, t) || t == IrTy.F32 {
-                    bad.set(ci, true);
+                    bad.set(ci as usize, true);
                   } else {
                     // record the lane's type at first sight
                     esc_lane_note(mut coffs, mut ctys, ci, off, t);
@@ -1221,12 +1221,12 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                 } else {
                   if esc_hit(val, r, cand_of, alias_cand) {
                     // stored INTO someone else — the value escapes
-                    bad.set(ci, true);
+                    bad.set(ci as usize, true);
                   }
                 }
               },
               _ => {
-                bad.set(ci, true);
+                bad.set(ci as usize, true);
               },
             }
           },
@@ -1234,16 +1234,16 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match v {
               Val.Reg(br) => {
                 if !esc_in_set(br, r, cand_of, alias_cand) {
-                  bad.set(ci, true);
+                  bad.set(ci as usize, true);
                 }
               },
               _ => {
-                bad.set(ci, true);
+                bad.set(ci as usize, true);
               },
             }
           },
           _ => {
-            bad.set(ci, true);
+            bad.set(ci as usize, true);
           },
         }
         ci = ci + 1;
@@ -1251,23 +1251,23 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       ii = ii + 1;
     }
     // the terminator mentioning a candidate rejects it
-    let mut ci2 = 0;
+    let mut ci2: usize = 0;
     while ci2 < cands.len() {
       let r2 = cands.get(ci2).get();
-      if !bad.get(ci2).get() && esc_term_mentions(b.term, r2, cand_of, alias_cand) {
-        bad.set(ci2, true);
+      if !bad.get(ci2 as usize).get() && esc_term_mentions(b.term, r2, cand_of, alias_cand) {
+        bad.set(ci2 as usize, true);
       }
       ci2 = ci2 + 1;
     }
     bi = bi + 1;
   }
   // the CallFn-arg guard over the surviving candidates' loads
-  let mut ci3 = 0;
+  let mut ci3: usize = 0;
   while ci3 < cands.len() {
     if !bad.get(ci3).get() {
-      let mut li = 0;
+      let mut li: usize = 0;
       while li < ldsts.get(ci3).get().len() {
-        if callfn_arg.get(ldsts.get(ci3).get().get(li).get() as i32).get() {
+        if callfn_arg.get(ldsts.get(ci3).get().get(li).get() as usize).get() {
           bad.set(ci3, true);
         }
         li = li + 1;
@@ -1278,9 +1278,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // rewrite: substitute the loads, drop the allocs/stores/releases
   let mut live = Vec[bool] { buf: [], n: 0 };
   {
-    let mut ci = 0;
+    let mut ci: usize = 0;
     while ci < cands.len() {
-      live.push(!bad.get(ci).get());
+      live.push(!bad.get(ci as usize).get());
       ci = ci + 1;
     }
   };
@@ -1296,9 +1296,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // early-out: nothing live, or nothing to substitute or drop
   {
     let mut anylive = false;
-    let mut ci = 0;
+    let mut ci: usize = 0;
     while ci < cands.len() {
-      if !bad.get(ci).get() {
+      if !bad.get(ci as usize).get() {
         anylive = true;
       }
       ci = ci + 1;
@@ -1314,12 +1314,12 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // pass's quadratic term; measured: battery_selfrun 290s->177s)
   let mut s_cand = Vec[i32] { buf: [], n: 0 };
   let mut s_val = Vec[Val] { buf: [], n: 0 };
-  let mut s_first = Vec[i32] { buf: make([]i32, nf.blocks.len() as i32, -1), n: nf.blocks.len() as i32 };
+  let mut s_first = Vec[i32] { buf: make([]i32, nf.blocks.len(), -1), n: nf.blocks.len() };
   {
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < nf.blocks.len() {
       let b = nf.blocks.get(bi).get();
-      let mut ii = 0;
+      let mut ii: usize = 0;
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
         match ins.op {
@@ -1327,7 +1327,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match base {
               Val.Reg(br) => {
                 let ci = esc_cand_of(br, cand_of, alias_cand);
-                if ci >= 0 && !bad.get(ci).get() {
+                if ci >= 0 && !bad.get(ci as usize).get() {
                   if s_first.get(bi).get() < 0 {
                     s_first.set(bi, s_cand.len() as i32);
                   }
@@ -1353,10 +1353,10 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   let mut ld_off = Vec[u32] { buf: [], n: 0 };
   let mut ld_ans = Vec[Vec[i32]] { buf: [], n: 0 };
   {
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < nf.blocks.len() {
       let b = nf.blocks.get(bi).get();
-      let mut ii = 0;
+      let mut ii: usize = 0;
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
         match ins.op {
@@ -1364,9 +1364,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match base {
               Val.Reg(br) => {
                 let ci = esc_cand_of(br, cand_of, alias_cand);
-                if ci >= 0 && !bad.get(ci).get() {
+                if ci >= 0 && !bad.get(ci as usize).get() {
                   ld_blk.push(bi as u32);
-                  ld_idx.push(ii);
+                  ld_idx.push(ii as i32);
                   ld_dst.push(ins.dst);
                   ld_cand.push(ci);
                   ld_off.push(off);
@@ -1386,7 +1386,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // successors per block (from the terminators)
   let mut succs = Vec[Vec[u32]] { buf: [], n: 0 };
   {
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < nf.blocks.len() {
       let mut ss = Vec[u32] { buf: [], n: 0 };
       match nf.blocks.get(bi).get().term {
@@ -1408,7 +1408,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   let mut reached = Vec[bool] { buf: make([]bool, nb, false), n: nb };
   let mut instate = Vec[EscState] { buf: [], n: 0 };
   {
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < nb {
       instate.push(EscState { keys: Vec[i32] { buf: [], n: 0 }, sets: Vec[Vec[i32]] { buf: [], n: 0 } });
       bi = bi + 1;
@@ -1420,7 +1420,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   let mut sweeping = true;
   while sweeping {
     sweeping = false;
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < nb {
       if !reached.get(bi).get() {
         bi = bi + 1;
@@ -1430,7 +1430,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       // the local state starts as a copy of the in-state
       let mut st = esc_sp_copy(instate.get(bi).get());
       let mut scur = s_first.get(bi).get();
-      let mut ii = 0;
+      let mut ii: usize = 0;
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
         match ins.op {
@@ -1438,7 +1438,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match base {
               Val.Reg(br) => {
                 let ci = esc_cand_of(br, cand_of, alias_cand);
-                if ci >= 0 && !bad.get(ci).get() {
+                if ci >= 0 && !bad.get(ci as usize).get() {
                   // a strong update: this store is the only one
                   // that may be last from here to the block's end
                   let mut one = Vec[i32] { buf: [], n: 0 };
@@ -1454,14 +1454,14 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             match base {
               Val.Reg(br) => {
                 let ci = esc_cand_of(br, cand_of, alias_cand);
-                if ci >= 0 && !bad.get(ci).get() {
+                if ci >= 0 && !bad.get(ci as usize).get() {
                   // record this load's may-set (the answer slot
                   // re-writes each sweep; the loop stops only
                   // when nothing changed, so the last write is
                   // the converged set)
-                  let mut j = 0;
+                  let mut j: usize = 0;
                   while j < ld_dst.len() {
-                    if ld_blk.get(j).get() == bi as u32 && ld_idx.get(j).get() == ii {
+                    if ld_blk.get(j).get() == bi as u32 && ld_idx.get(j).get() as usize == ii {
                       ld_ans.set(j, esc_sp_get(st.keys, st.sets, ci * 128 + off as i32));
                       j = ld_dst.len();
                     }
@@ -1477,19 +1477,19 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         ii = ii + 1;
       }
       // propagate the exit state to the successors
-      let mut si = 0;
+      let mut si: usize = 0;
       while si < succs.get(bi).get().len() {
         let sb = succs.get(bi).get().get(si).get() as i32;
-        if sb < 0 || sb >= nb {
+        if sb < 0 || sb >= nb as i32 {
           si = si + 1;
           continue;
         }
-        if !reached.get(sb).get() {
-          instate.set(sb, esc_sp_copy(st));
-          reached.set(sb, true);
+        if !reached.get(sb as usize).get() {
+          instate.set(sb as usize, esc_sp_copy(st));
+          reached.set(sb as usize, true);
           sweeping = true;
         } else {
-          if esc_sp_join(mut instate.get(sb).get(), st) {
+          if esc_sp_join(mut instate.get(sb as usize).get(), st) {
             sweeping = true;
           }
         }
@@ -1502,20 +1502,20 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // substitute; anything else rejects the candidate
   let mut sub = Vec[Option[Val]] { buf: make([]Option[Val], nr, Option.None), n: nr };
   {
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < ld_dst.len() {
       let ans = ld_ans.get(j).get();
       let d = ld_dst.get(j).get();
       let ci = ld_cand.get(j).get();
       if ans.len() == 0 {
         // an unreachable load site — the candidate keeps its block
-        bad.set(ci, true);
+        bad.set(ci as usize, true);
         j = j + 1;
         continue;
       }
       // the distinct ids in the answer
       let mut ids = Vec[i32] { buf: [], n: 0 };
-      let mut q = 0;
+      let mut q: usize = 0;
       while q < ans.len() {
         esc_set_add(mut ids, ans.get(q).get());
         q = q + 1;
@@ -1523,25 +1523,25 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       if ids.len() == 1 && ids.get(0).get() == -1 {
         // zero-fresh on every path (cut 1's law; F32 candidates
         // never survive classification)
-        sub.set(d as i32, Option.Some(Val.I64(0)));
+        sub.set(d as usize, Option.Some(Val.I64(0)));
       } else {
         if ids.get(0).get() == -1 {
           // a zero read mixes with stored values — no phi here
-          bad.set(ci, true);
+          bad.set(ci as usize, true);
         } else {
-          let v0 = s_val.get(ids.get(0).get()).get();
+          let v0 = s_val.get(ids.get(0).get() as usize).get();
           let mut same = true;
-          let mut q2 = 1;
+          let mut q2: usize = 1;
           while q2 < ids.len() {
-            if !esc_val_eq(s_val.get(ids.get(q2).get()).get(), v0) {
+            if !esc_val_eq(s_val.get(ids.get(q2).get() as usize).get(), v0) {
               same = false;
             }
             q2 = q2 + 1;
           }
           if same {
-            sub.set(d as i32, Option.Some(v0));
+            sub.set(d as usize, Option.Some(v0));
           } else {
-            bad.set(ci, true);
+            bad.set(ci as usize, true);
           }
         }
       }
@@ -1551,15 +1551,15 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // a load whose candidate went bad must not substitute: rebuild
   // sub against the FINAL live set
   {
-    let mut ci = 0;
+    let mut ci: usize = 0;
     while ci < cands.len() {
-      live.set(ci, !bad.get(ci).get());
+      live.set(ci, !bad.get(ci as usize).get());
       ci = ci + 1;
     }
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < ld_dst.len() {
-      if !live.get(ld_cand.get(j).get()).get() {
-        sub.set(ld_dst.get(j).get() as i32, Option.None);
+      if !live.get(ld_cand.get(j).get() as usize).get() {
+        sub.set(ld_dst.get(j).get() as usize, Option.None);
       }
       j = j + 1;
     }
@@ -1571,11 +1571,11 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     let mut resolving = true;
     while resolving {
       resolving = false;
-      let mut r = 0;
+      let mut r: usize = 0;
       while r < nr {
         match sub.get(r).get() {
           Option.Some(Val.Reg(x)) => {
-            match sub.get(x as i32).get() {
+            match sub.get(x as usize).get() {
               Option.Some(v2) => {
                 sub.set(r, Option.Some(v2));
                 resolving = true;
@@ -1591,19 +1591,19 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   };
   // the rewrite walk: drop the live candidates' allocs, stores,
   // retains, and releases; the loads vanish via sub
-  let mut rw = 0;
+  let mut rw: usize = 0;
   while rw < nf.blocks.len() {
     let b = nf.blocks.get(rw).get();
     let mut kept = Vec[Inst] { buf: [], n: 0 };
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
       let mut drop_inst = false;
       match ins.op {
         IrOp.Call(name, _) => {
           if name == "k.alloc" {
-            let ci = cand_of.get(ins.dst as i32).get();
-            if ci >= 0 && live.get(ci).get() {
+            let ci = cand_of.get(ins.dst as usize).get();
+            if ci >= 0 && live.get(ci as usize).get() {
               drop_inst = true;
             }
           }
@@ -1612,7 +1612,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           match base {
             Val.Reg(br) => {
               let ci = esc_cand_of(br, cand_of, alias_cand);
-              if ci >= 0 && live.get(ci).get() {
+              if ci >= 0 && live.get(ci as usize).get() {
                 drop_inst = true;
               }
             },
@@ -1623,7 +1623,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           match base {
             Val.Reg(br) => {
               let ci = esc_cand_of(br, cand_of, alias_cand);
-              if ci >= 0 && live.get(ci).get() {
+              if ci >= 0 && live.get(ci as usize).get() {
                 drop_inst = true;
               }
             },
@@ -1634,7 +1634,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           match v {
             Val.Reg(br) => {
               let ci = esc_cand_of(br, cand_of, alias_cand);
-              if ci >= 0 && live.get(ci).get() {
+              if ci >= 0 && live.get(ci as usize).get() {
                 drop_inst = true;
               }
             },
@@ -1645,7 +1645,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           match v {
             Val.Reg(br) => {
               let ci = esc_cand_of(br, cand_of, alias_cand);
-              if ci >= 0 && live.get(ci).get() {
+              if ci >= 0 && live.get(ci as usize).get() {
                 drop_inst = true;
               }
             },
@@ -1672,8 +1672,8 @@ fn esc_in_set(x: u32, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) -> bool {
   if x == r {
     return true;
   }
-  let rc = cand_of.get(r as i32).get();
-  return alias_cand.get(x as i32).get() >= 0 && alias_cand.get(x as i32).get() == rc;
+  let rc = cand_of.get(r as usize).get();
+  return alias_cand.get(x as usize).get() >= 0 && alias_cand.get(x as usize).get() == rc;
 }
 fn esc_hit(v: Val, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) -> bool {
   match v {
@@ -1686,7 +1686,7 @@ fn esc_hit(v: Val, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) -> bool {
   }
 }
 fn esc_hit_args(args: Vec[Val], r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < args.len() {
     if esc_hit(args.get(i).get(), r, cand_of, alias_cand) {
       return true;
@@ -1696,11 +1696,11 @@ fn esc_hit_args(args: Vec[Val], r: u32, cand_of: Vec[i32], alias_cand: Vec[i32])
   return false;
 }
 fn esc_cand_of(br: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) -> i32 {
-  let d = cand_of.get(br as i32).get();
+  let d = cand_of.get(br as usize).get();
   if d >= 0 {
     return d;
   }
-  return alias_cand.get(br as i32).get();
+  return alias_cand.get(br as usize).get();
 }
 fn esc_mentions(v: Val, r: u32) -> bool {
   match v {
@@ -1713,7 +1713,7 @@ fn esc_mentions(v: Val, r: u32) -> bool {
   }
 }
 fn esc_mentions_args(args: Vec[Val], r: u32) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < args.len() {
     if esc_mentions(args.get(i).get(), r) {
       return true;
@@ -1815,7 +1815,7 @@ fn esc_term_mentions(t: Term, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) -
 }
 // one lane type per offset; a disagreement rejects the candidate
 fn esc_lane_ok(offs: Vec[u32], tys: Vec[IrTy], off: u32, t: IrTy) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < offs.len() {
     if offs.get(i).get() == off {
       return tys.get(i).get() == t;
@@ -1825,7 +1825,7 @@ fn esc_lane_ok(offs: Vec[u32], tys: Vec[IrTy], off: u32, t: IrTy) -> bool {
   return true;
 }
 fn esc_has_store(offs: Vec[u32], off: u32) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < offs.len() {
     if offs.get(i).get() == off {
       return true;
@@ -1834,8 +1834,8 @@ fn esc_has_store(offs: Vec[u32], off: u32) -> bool {
   }
   return false;
 }
-fn esc_lane_note(mut offs: Vec[Vec[u32]], mut tys: Vec[Vec[IrTy]], ci: i32, off: u32, t: IrTy) {
-  let mut i = 0;
+fn esc_lane_note(mut offs: Vec[Vec[u32]], mut tys: Vec[Vec[IrTy]], ci: usize, off: u32, t: IrTy) {
+  let mut i: usize = 0;
   while i < offs.get(ci).get().len() {
     if offs.get(ci).get().get(i).get() == off {
       return;
@@ -1853,7 +1853,7 @@ struct EscState {
   sets: Vec[Vec[i32]],
 }
 fn esc_set_add(mut s: Vec[i32], id: i32) {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < s.len() {
     if s.get(i).get() == id {
       return;
@@ -1863,10 +1863,10 @@ fn esc_set_add(mut s: Vec[i32], id: i32) {
   s.push(id);
 }
 fn esc_sp_find(keys: Vec[i32], key: i32) -> i32 {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < keys.len() {
     if keys.get(i).get() == key {
-      return i;
+      return i as i32;
     }
     i = i + 1;
   }
@@ -1875,7 +1875,7 @@ fn esc_sp_find(keys: Vec[i32], key: i32) -> i32 {
 fn esc_sp_set(mut keys: Vec[i32], mut sets: Vec[Vec[i32]], key: i32, s: Vec[i32]) {
   let i = esc_sp_find(keys, key);
   if i >= 0 {
-    sets.set(i, s);
+    sets.set(i as usize, s);
     return;
   }
   keys.push(key);
@@ -1887,9 +1887,9 @@ fn esc_sp_get(keys: Vec[i32], sets: Vec[Vec[i32]], key: i32) -> Vec[i32] {
   if i < 0 {
     return Vec[i32] { buf: [], n: 0 };
   }
-  let sv = sets.get(i).get();
+  let sv = sets.get(i as usize).get();
   let mut out = Vec[i32] { buf: [], n: 0 };
-  let mut q = 0;
+  let mut q: usize = 0;
   while q < sv.len() {
     out.push(sv.get(q).get());
     q = q + 1;
@@ -1899,12 +1899,12 @@ fn esc_sp_get(keys: Vec[i32], sets: Vec[Vec[i32]], key: i32) -> Vec[i32] {
 fn esc_sp_copy(st: EscState) -> EscState {
   let mut keys = Vec[i32] { buf: [], n: 0 };
   let mut sets = Vec[Vec[i32]] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < st.keys.len() {
     keys.push(st.keys.get(i).get());
     let sv = st.sets.get(i).get();
     let mut one = Vec[i32] { buf: [], n: 0 };
-    let mut q = 0;
+    let mut q: usize = 0;
     while q < sv.len() {
       one.push(sv.get(q).get());
       q = q + 1;
@@ -1919,14 +1919,14 @@ fn esc_sp_copy(st: EscState) -> EscState {
 // predecessor read zero); true when dst grew
 fn esc_sp_join(mut dst: EscState, src: EscState) -> bool {
   let mut grew = false;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < src.keys.len() {
     let key = src.keys.get(i).get();
     let sv = src.sets.get(i).get();
     let j = esc_sp_find(dst.keys, key);
     if j < 0 {
       let mut one = Vec[i32] { buf: [], n: 0 };
-      let mut q = 0;
+      let mut q: usize = 0;
       while q < sv.len() {
         one.push(sv.get(q).get());
         q = q + 1;
@@ -1935,24 +1935,24 @@ fn esc_sp_join(mut dst: EscState, src: EscState) -> bool {
       dst.sets.push(one);
       grew = true;
     } else {
-      let before = dst.sets.get(j).get().len();
-      let mut q = 0;
+      let before = dst.sets.get(j as usize).get().len();
+      let mut q: usize = 0;
       while q < sv.len() {
-        esc_set_add(mut dst.sets.get(j).get(), sv.get(q).get());
+        esc_set_add(mut dst.sets.get(j as usize).get(), sv.get(q).get());
         q = q + 1;
       }
-      if dst.sets.get(j).get().len() != before {
+      if dst.sets.get(j as usize).get().len() != before {
         grew = true;
       }
     }
     i = i + 1;
   }
-  let mut j = 0;
+  let mut j: usize = 0;
   while j < dst.keys.len() {
     if esc_sp_find(src.keys, dst.keys.get(j).get()) < 0 {
       let before = dst.sets.get(j).get().len();
       esc_set_add(mut dst.sets.get(j).get(), -1);
-      if dst.sets.get(j).get().len() != before {
+      if dst.sets.get(j as usize).get().len() != before {
         grew = true;
       }
     }

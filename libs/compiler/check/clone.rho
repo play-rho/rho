@@ -182,11 +182,11 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
     Option.None => {},
   }
   // vectors copy per element (params substitute their types)
-  let mut gi = 0;
+  let mut gi: usize = 0;
   while gi < n.gparams.len() {
     let g = n.gparams.get(gi).get();
     let mut bnd = Vec[string] { buf: [], n: 0 };
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < g.bounds.len() {
       bnd.push(g.bounds.get(bi).get());
       bi = bi + 1;
@@ -195,7 +195,7 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
     m.gparams.push(gq);
     gi = gi + 1;
   }
-  let mut pi = 0;
+  let mut pi: usize = 0;
   while pi < n.params.len() {
     let pr = n.params.get(pi).get();
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
@@ -208,24 +208,24 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
     m.params.push(q);
     pi = pi + 1;
   }
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < n.fields.len() {
     let fl = n.fields.get(fi).get();
     let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0 };
     m.fields.push(fq);
     fi = fi + 1;
   }
-  let mut vi = 0;
+  let mut vi: usize = 0;
   while vi < n.variants.len() {
     let vd = n.variants.get(vi).get();
     let mut tt = Vec[Ty] { buf: [], n: 0 };
-    let mut tk = 0;
+    let mut tk: usize = 0;
     while tk < vd.tuple_tys.len() {
       tt.push(ty_gsub(vd.tuple_tys.get(tk).get(), names, tys));
       tk = tk + 1;
     }
     let mut fs = Vec[Field] { buf: [], n: 0 };
-    let mut fk = 0;
+    let mut fk: usize = 0;
     while fk < vd.fields.len() {
       let fl = vd.fields.get(fk).get();
       let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0 };
@@ -236,77 +236,77 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
     m.variants.push(vq);
     vi = vi + 1;
   }
-  let mut mi = 0;
+  let mut mi: usize = 0;
   while mi < n.members.len() {
     m.members.push(clone_mono_node(n.members.get(mi).get(), names, tys));
     mi = mi + 1;
   }
-  let mut meth = 0;
+  let mut meth: usize = 0;
   while meth < n.methods.len() {
     m.methods.push(clone_mono_node(n.methods.get(meth).get(), names, tys));
     meth = meth + 1;
   }
-  let mut si = 0;
+  let mut si: usize = 0;
   while si < n.stmts.len() {
     m.stmts.push(clone_mono_node(n.stmts.get(si).get(), names, tys));
     si = si + 1;
   }
-  let mut ai = 0;
+  let mut ai: usize = 0;
   while ai < n.arms.len() {
     m.arms.push(clone_mono_node(n.arms.get(ai).get(), names, tys));
     ai = ai + 1;
   }
-  let mut pai = 0;
+  let mut pai: usize = 0;
   while pai < n.pats.len() {
     m.pats.push(clone_mono_node(n.pats.get(pai).get(), names, tys));
     pai = pai + 1;
   }
-  let mut fpi = 0;
+  let mut fpi: usize = 0;
   while fpi < n.fpats.len() {
     m.fpats.push(clone_mono_node(n.fpats.get(fpi).get(), names, tys));
     fpi = fpi + 1;
   }
-  let mut ari = 0;
+  let mut ari: usize = 0;
   while ari < n.args.len() {
     m.args.push(clone_mono_node(n.args.get(ari).get(), names, tys));
     ari = ari + 1;
   }
-  let mut fvi = 0;
+  let mut fvi: usize = 0;
   while fvi < n.fvals.len() {
     m.fvals.push(clone_mono_node(n.fvals.get(fvi).get(), names, tys));
     fvi = fvi + 1;
   }
-  let mut segi = 0;
+  let mut segi: usize = 0;
   while segi < n.segs.len() {
     m.segs.push(n.segs.get(segi).get());
     segi = segi + 1;
   }
-  let mut tgi = 0;
+  let mut tgi: usize = 0;
   while tgi < n.targs.len() {
     m.targs.push(n.targs.get(tgi).get());
     tgi = tgi + 1;
   }
-  let mut usi = 0;
+  let mut usi: usize = 0;
   while usi < n.use_segs.len() {
     m.use_segs.push(n.use_segs.get(usi).get());
     usi = usi + 1;
   }
-  let mut fni = 0;
+  let mut fni: usize = 0;
   while fni < n.fnames.len() {
     m.fnames.push(n.fnames.get(fni).get());
     fni = fni + 1;
   }
-  let mut ami = 0;
+  let mut ami: usize = 0;
   while ami < n.arg_mut.len() {
     m.arg_mut.push(n.arg_mut.get(ami).get());
     ami = ami + 1;
   }
-  let mut ani = 0;
+  let mut ani: usize = 0;
   while ani < n.arg_names.len() {
     m.arg_names.push(n.arg_names.get(ani).get());
     ani = ani + 1;
   }
-  let mut txi = 0;
+  let mut txi: usize = 0;
   while txi < n.texprs.len() {
     m.texprs.push(ty_gsub(n.texprs.get(txi).get(), names, tys));
     txi = txi + 1;
@@ -321,11 +321,11 @@ pub fn clone_default_member(mem: Node, target: string, self_ty: Ty) -> Node {
   cl.name = mem.name;
   cl.owner = target;
   cl.is_pub = mem.is_pub;
-  let mut gi = 0;
+  let mut gi: usize = 0;
   while gi < mem.gparams.len() {
     let g = mem.gparams.get(gi).get();
     let mut bnd = Vec[string] { buf: [], n: 0 };
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < g.bounds.len() {
       bnd.push(g.bounds.get(bi).get());
       bi = bi + 1;
@@ -334,7 +334,7 @@ pub fn clone_default_member(mem: Node, target: string, self_ty: Ty) -> Node {
     cl.gparams.push(gq);
     gi = gi + 1;
   }
-  let mut pi = 0;
+  let mut pi: usize = 0;
   while pi < mem.params.len() {
     let pr = mem.params.get(pi).get();
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
@@ -391,7 +391,7 @@ pub fn node_diverges(n: Node) -> bool {
     return false;
   }
   if k == NodeKind.Block {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.stmts.len() {
       if node_diverges(n.stmts.get(i).get()) {
         return true;
@@ -441,7 +441,7 @@ pub fn loop_has_break(n: Node) -> bool {
     return false;
   }
   if k == NodeKind.Block {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.stmts.len() {
       if loop_has_break(n.stmts.get(i).get()) {
         return true;
@@ -480,20 +480,21 @@ pub fn loop_has_break(n: Node) -> bool {
 }
 // a closure's free names resolving to mut VALUE locals refuse
 // (managed locals capture as shared views — legal)
-pub fn capture_scan(mut ck: Ck, n: Node, floor: i32) {
+pub fn capture_scan(mut ck: Ck, n: Node, floor: usize) {
   if ck.err != "" {
     return;
   }
   if n.kind == NodeKind.Path && n.segs.len() == 1 {
     let name = n.segs.get(0).get();
-    let mut i = ck.locals.len() - 1;
-    while i >= floor {
+    let mut i = ck.locals.len();
+    while i > floor {
+      i = i - 1;
       if ck.locals.get(i).get().name == name {
         return;
       }
-      i = i - 1;
     }
-    while i >= 0 {
+    while i > 0 {
+      i = i - 1;
       if ck.locals.get(i).get().name == name {
         let loc = ck.locals.get(i).get();
         if loc.is_mut && !is_handle(loc.ty) {
@@ -501,13 +502,12 @@ pub fn capture_scan(mut ck: Ck, n: Node, floor: i32) {
         }
         return;
       }
-      i = i - 1;
     }
     return;
   }
   let kids = Vec[Node] { buf: [], n: 0 };
   collect_children(n, mut kids);
-  let mut ci = 0;
+  let mut ci: usize = 0;
   while ci < kids.len() {
     capture_scan(mut ck, kids.get(ci).get(), floor);
     ci = ci + 1;
@@ -540,19 +540,19 @@ pub fn collect_children(n: Node, mut kids: Vec[Node]) {
   push_opt(mut kids, n.callee);
   push_opt(mut kids, n.tail);
   let vecs_stmts = n.stmts;
-  let mut j = 0;
+  let mut j: usize = 0;
   while j < vecs_stmts.len() {
     kids.push(vecs_stmts.get(j).get());
     j = j + 1;
   }
   let vecs_args = n.args;
-  let mut j2 = 0;
+  let mut j2: usize = 0;
   while j2 < vecs_args.len() {
     kids.push(vecs_args.get(j2).get());
     j2 = j2 + 1;
   }
   let vecs_arms = n.arms;
-  let mut j3 = 0;
+  let mut j3: usize = 0;
   while j3 < vecs_arms.len() {
     kids.push(vecs_arms.get(j3).get());
     j3 = j3 + 1;
@@ -562,17 +562,17 @@ pub fn collect_children(n: Node, mut kids: Vec[Node]) {
 // prelude + the graph's modules; linear — instantiation is rare
 // and deduped)
 pub fn home_of_fn(ck: Ck, f: Node) -> Module {
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < ck.prelude.pf.decls.len() {
     if ck.prelude.pf.decls.get(di).get() == f {
       return ck.prelude;
     }
     di = di + 1;
   }
-  let mut mi = 0;
+  let mut mi: usize = 0;
   while mi < ck.g.modules.len() {
     let m = ck.g.modules.get(mi).get();
-    let mut dj = 0;
+    let mut dj: usize = 0;
     while dj < m.pf.decls.len() {
       if m.pf.decls.get(dj).get() == f {
         return m;

@@ -361,7 +361,7 @@ pub fn eval_ubin(op: string, a: u64, b: u64, want: Option[Ty]) -> CVal {
 // fold one module's consts into ck.consts (order-independent via
 // the visiting set: cycles refuse, not-comptime refuses)
 pub fn fold_consts(mut ck: Ck, m: Module) {
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < m.pf.decls.len() {
     let mut d = m.pf.decls.get(di).get();
     if d.kind == NodeKind.ConstDecl {
@@ -437,7 +437,7 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
 // initializer must be comptime-evaluable (boot's law — the global
 // emits its value as the init expr)
 pub fn fold_statics(mut ck: Ck, m: Module) {
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < m.pf.decls.len() {
     let d = m.pf.decls.get(di).get();
     if d.kind == NodeKind.StaticDecl {

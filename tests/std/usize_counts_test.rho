@@ -1,0 +1,55 @@
+// spec: type-system §20 (N1.0 slice 11b) — a count OF things is
+// usize: the eleven std count surfaces ride usize end to end with
+// ZERO casts (Vec.n/len/get/set/insert/remove_at, Map.count/len/
+// reserve, rand.fill, utf8.step/cp_count/Step.width, Rd.take),
+// len() feeds usize arithmetic natively, and take's over-read is
+// the same defined Err it always was
+// exit: 0
+// out: vec len=3 second=15 map len=2 fill=4 cps=5 width=2 take=2 over=Err
+use std.collections.Vec;
+use std.collections.Map;
+use std.rand.fill;
+use std.rand.Rng;
+use std.utf8.step;
+use std.utf8.cp_count;
+use std.wasm.rd_new;
+fn main() -> i32 {
+  let mut v = Vec[i32] { buf: [], n: 0 };
+  v.push(10);
+  v.push(20);
+  v.insert(1, 15);
+  let second = v.get(1).get();
+  let n1 = v.len() + 1;
+  if n1 != 4 {
+    return 1;
+  }
+  if v.n != v.len() {
+    return 2;
+  }
+  let mut m = Map[i64, string] { keys: [], vals: [], state: [], count: 0 };
+  m.put("a", 1);
+  m.put("b", 2);
+  m.reserve(33);
+  if m.len() != m.count {
+    return 3;
+  }
+  let mut r = Rng { state: 42 };
+  let words = fill(mut r, 4);
+  let mut s = "héllo";
+  if cp_count(s) != len(s) - 1 {
+    return 4;
+  }
+  let st = step(s, 1).get();
+  let mut rd = rd_new([9, 8, 7, 6]);
+  let head = rd.take(2).unwrap();
+  let over = match rd.take(3) {
+    Result.Ok(_) => {
+      "Ok"
+    },
+    Result.Err(_) => {
+      "Err"
+    },
+  };
+  printf("vec len={} second={} map len={} fill={} cps={} width={} take={} over={}\n", v.len(), second, m.len(), len(words), cp_count(s), st.width, len(head), over);
+  return 0;
+}

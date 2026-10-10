@@ -1053,7 +1053,7 @@ test "isel module: unknown and duplicate call targets refuse by name" {
   // an out-of-module target: strip h from the known set by
   // renaming it
   let mut bad = Vec[IrFunc] { buf: [], n: 0 };
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < fns.len() {
     let mut g = fns.get(fi).get();
     if g.name == "h" {

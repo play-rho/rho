@@ -271,10 +271,10 @@ pub fn p_new(toks: Vec[Token], text: string) -> P {
 // the line-start table; answers exactly what a newline count would)
 pub fn p_line_of(p: P, off: u32) -> u32 {
   let mut lo: i32 = 0;
-  let mut hi: i32 = p.line_starts.len() - 1;
+  let mut hi: i32 = p.line_starts.len() as i32 - 1;
   while lo < hi {
     let mid = (lo + hi + 1) / 2;
-    if p.line_starts.get(mid).get() <= off {
+    if p.line_starts.get(mid as usize).get() <= off {
       lo = mid;
     } else {
       hi = mid - 1;
@@ -290,10 +290,10 @@ pub fn p_stamp_end(p: P, mut n: Node) {
   } else {
     p.pos - 1
   };
-  if i < 0 || i >= p.toks.len() {
+  if i < 0 || i >= p.toks.len() as i32 {
     return;
   }
-  let sp = p.toks.get(i).get().span;
+  let sp = p.toks.get(i as usize).get().span;
   n.end_line = p_line_of(p, sp.off + sp.len);
 }
 // the kind at pos+off; the stream is Eof-terminated, so lookaheads
@@ -301,17 +301,17 @@ pub fn p_stamp_end(p: P, mut n: Node) {
 // question — this is the safe rendering of the same law)
 pub fn p_kind_at(p: P, off: i32) -> TokKind {
   let i = p.pos + off;
-  if i < 0 || i >= p.toks.len() {
+  if i < 0 || i >= p.toks.len() as i32 {
     return TokKind.Eof;
   }
-  return p.toks.get(i).get().kind;
+  return p.toks.get(i as usize).get().kind;
 }
 pub fn p_kind(p: P) -> TokKind {
   return p_kind_at(p, 0);
 }
 pub fn p_span(p: P) -> Span {
-  if p.pos >= 0 && p.pos < p.toks.len() {
-    return p.toks.get(p.pos).get().span;
+  if p.pos >= 0 && p.pos < p.toks.len() as i32 {
+    return p.toks.get(p.pos as usize).get().span;
   }
   return lex.span(0, 0);
 }
@@ -327,7 +327,7 @@ pub fn p_eat(mut p: P, k: TokKind) -> bool {
 }
 pub fn p_expect(mut p: P, k: TokKind, what: string) -> Result[Token, string] {
   if p_kind(p) as i32 == k as i32 {
-    let t = p.toks.get(p.pos).get();
+    let t = p.toks.get(p.pos as usize).get();
     p.pos = p.pos + 1;
     return Result.Ok(t);
   }
@@ -335,7 +335,7 @@ pub fn p_expect(mut p: P, k: TokKind, what: string) -> Result[Token, string] {
 }
 pub fn p_expect_ident(mut p: P, what: string) -> Result[string, string] {
   if p_at(p, TokKind.Ident) {
-    let name = p.toks.get(p.pos).get().text;
+    let name = p.toks.get(p.pos as usize).get().text;
     p.pos = p.pos + 1;
     return Result.Ok(name);
   }
@@ -350,8 +350,8 @@ pub fn p_expect_ident(mut p: P, what: string) -> Result[string, string] {
 }
 pub fn p_text(p: P, off: i32) -> string {
   let i = p.pos + off;
-  if i >= 0 && i < p.toks.len() {
-    return p.toks.get(i).get().text;
+  if i >= 0 && i < p.toks.len() as i32 {
+    return p.toks.get(i as usize).get().text;
   }
   return "";
 }
@@ -497,7 +497,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
     if !p_at(p, TokKind.Int) {
       return Result.Err("array length is a comptime integer literal in 0.2.x (a named length rides a later wave)");
     }
-    let n = p.toks.get(p.pos).get().ival;
+    let n = p.toks.get(p.pos as usize).get().ival;
     if n == 0 {
       return Result.Err("array length is at least 1 ('[T; 0]' never parses — there is no empty array)");
     }
@@ -596,9 +596,9 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
     Option.None => {},
   }
   if k as i32 == TokKind.Ident as i32 {
-    let name = p.toks.get(p.pos).get().text;
+    let name = p.toks.get(p.pos as usize).get().text;
     // W.R11: ptr[T] — contextual (only IDENT + '[' in type position)
-    if name == "ptr" && p.toks.get(p.pos + 1).get().kind as i32 == TokKind.LBrack as i32 {
+    if name == "ptr" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.LBrack as i32 {
       p.pos = p.pos + 2;
       let elem = match parse_type(mut p) {
         Result.Ok(t) => t,
@@ -618,7 +618,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
     // W.0.2.3h (§27): Shared[T]/Atomic[T] — contextual type
     // formers (the names stay legal elsewhere); the element laws
     // bind at check
-    if (name == "Shared" || name == "Atomic") && p.toks.get(p.pos + 1).get().kind as i32 == TokKind.LBrack as i32 {
+    if (name == "Shared" || name == "Atomic") && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.LBrack as i32 {
       let sh = name == "Shared";
       p.pos = p.pos + 2;
       let elem = match parse_type(mut p) {
@@ -909,7 +909,7 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
       // projection t.0 — field and method names stay identifiers
       if p_at(p, TokKind.Int) {
         let mut n = node(NodeKind.TupIx, cur.span);
-        n.ival = p.toks.get(p.pos).get().ival;
+        n.ival = p.toks.get(p.pos as usize).get().ival;
         p.pos = p.pos + 1;
         n.lhs = Option.Some(cur);
         p_stamp_end(p, mut n);
@@ -1186,7 +1186,7 @@ fn parse_struct_lit(mut p: P) -> Result[Node, string] {
 fn parse_primary(mut p: P) -> Result[Node, string] {
   let k = p_kind(p);
   if k as i32 == TokKind.Int as i32 {
-    let t = p.toks.get(p.pos).get();
+    let t = p.toks.get(p.pos as usize).get();
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Int, t.span);
     n.ival = t.ival;
@@ -1195,7 +1195,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     return Result.Ok(n);
   }
   if k as i32 == TokKind.Float as i32 {
-    let t = p.toks.get(p.pos).get();
+    let t = p.toks.get(p.pos as usize).get();
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Float, t.span);
     n.fval = t.fval;
@@ -1203,7 +1203,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     return Result.Ok(n);
   }
   if k as i32 == TokKind.True as i32 || k as i32 == TokKind.False as i32 {
-    let t = p.toks.get(p.pos).get();
+    let t = p.toks.get(p.pos as usize).get();
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Bool, t.span);
     n.bval = k as i32 == TokKind.True as i32;
@@ -1211,7 +1211,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     return Result.Ok(n);
   }
   if k as i32 == TokKind.Str as i32 {
-    let t = p.toks.get(p.pos).get();
+    let t = p.toks.get(p.pos as usize).get();
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Str, t.span);
     n.sval = t.text;
@@ -1366,7 +1366,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
         return Result.Err(er);
       },
     };
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.params.len() {
       if n.params.get(i).get().variadic {
         return Result.Err("closures are not variadic");
@@ -1483,7 +1483,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
       if !p_at(p, TokKind.Int) {
         return Result.Err("array length is a comptime integer literal in 0.2.x");
       }
-      let rn = p.toks.get(p.pos).get().ival;
+      let rn = p.toks.get(p.pos as usize).get().ival;
       if rn == 0 {
         return Result.Err("array length is at least 1 (there is no empty array)");
       }
@@ -1553,7 +1553,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
         return parse_struct_lit(mut p);
       }
     }
-    let t = p.toks.get(p.pos).get();
+    let t = p.toks.get(p.pos as usize).get();
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Path, t.span);
     n.segs.push(t.text);
@@ -2291,7 +2291,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   }
   // W.R11: unsafe { ... } — contextual (IDENT 'unsafe' then '{' at
   // statement position; the word stays a legal name)
-  if k as i32 == TokKind.Ident as i32 && p.toks.get(p.pos).get().text == "unsafe" && p.toks.get(p.pos + 1).get().kind as i32 == TokKind.LBrace as i32 {
+  if k as i32 == TokKind.Ident as i32 && p.toks.get(p.pos as usize).get().text == "unsafe" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.LBrace as i32 {
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Unsafe, p_span(p));
     n.expr1 = Option.Some(match parse_block(mut p) {

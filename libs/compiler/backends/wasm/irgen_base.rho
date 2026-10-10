@@ -181,7 +181,7 @@ pub fn new_fnslots() -> Map[i32, string] {
 }
 // find the IrFunc a fn-value name references
 pub fn fn_target(funcs: Vec[IrFunc], name: string) -> Option[IrFunc] {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < funcs.len() {
     let f = funcs.get(i).get();
     if f.name == name {
@@ -615,18 +615,18 @@ pub fn is_signed_ty(t: IrTy) -> bool {
 }
 // a callee's result count (imports count against the index)
 pub fn callee_results(g: Gen, idx: i32) -> i32 {
-  let nimp = g.m.imports.len();
+  let nimp = g.m.imports.len() as i32;
   if idx < 0 {
     return 0;
   }
   if idx < nimp {
-    return g.m.types.get(g.m.imports.get(idx).get().tyidx).get().results.len();
+    return g.m.types.get(g.m.imports.get(idx as usize).get().tyidx as usize).get().results.len() as i32;
   }
   let fi = idx - nimp;
-  if fi >= g.m.funcs.len() {
+  if fi >= g.m.funcs.len() as i32 {
     return 0;
   }
-  return g.m.types.get(g.m.funcs.get(fi).get().tyidx).get().results.len();
+  return g.m.types.get(g.m.funcs.get(fi as usize).get().tyidx as usize).get().results.len() as i32;
 }
 // the row-lane type the lowering records on SlotGet/SlotSet/ctor
 // rows: k is 0 i32, 1 i64, 2 f32, 3 f64, 4 v128 (the unify
@@ -732,7 +732,7 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   // local carries the SLOT's unified lane (reg_lanes) — so np
   // counts PARAM SLOTS, not params
   let mut np = 0;
-  let mut p0 = 0;
+  let mut p0: usize = 0;
   while p0 < f.params.len() {
     np = np + lane_count(f.params.get(p0).get().ty) as i32;
     p0 = p0 + 1;
@@ -758,7 +758,7 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   // local layout: fn params 0..np-1, then $b, then the rest
   let mut fixed = Vec[ValT] { buf: [], n: 0 };
   fixed.push(ValT.I32);
-  let mut ei = 0;
+  let mut ei: usize = 0;
   while ei < extra.len() {
     fixed.push(extra.get(ei).get());
     ei = ei + 1;
@@ -808,7 +808,7 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   // the type: params expand rows slot-by-slot; a row ret takes
   // one result per slot lane
   let mut ps = Vec[ValT] { buf: [], n: 0 };
-  let mut pi = 0;
+  let mut pi: usize = 0;
   while pi < f.params.len() {
     let pr = f.params.get(pi).get();
     let lc = lane_count(pr.ty);
@@ -824,7 +824,7 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
     if f.ret_lanes.len() > 0 {
       let mut q2: u32 = 0;
       while q2 < f.ret_lanes.len() as u32 {
-        rs.push(vt_of_k(f.ret_lanes.get(q2 as i32).get()));
+        rs.push(vt_of_k(f.ret_lanes.get(q2 as usize).get()));
         q2 = q2 + 1;
       }
     } else {
@@ -833,7 +833,7 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   }
   let wt = WType { params: ps, results: rs };
   g.m.types.push(wt);
-  return WFunc { tyidx: g.m.types.len() - 1, locals: extra, code: g.code, name: f.name, pub_name: false };
+  return WFunc { tyidx: g.m.types.len() as i32 - 1, locals: extra, code: g.code, name: f.name, pub_name: false };
 }
 // the loop-branch depth from inside block bi's body: the open
 // labels there are $L, $E and the wrappers B(i+1)..B(n-1) — so
@@ -844,9 +844,9 @@ pub fn loop_depth(n: i32, bi: i32) -> i64 {
 }
 // one IR block's body inside the tower
 pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
-  let b = g.f.blocks.get(bi as i32).get();
+  let b = g.f.blocks.get(bi as usize).get();
   // instructions
-  let mut ii = 0;
+  let mut ii: usize = 0;
   while ii < b.insts.len() {
     gen_inst(mut g, b.insts.get(ii).get());
     ii = ii + 1;
@@ -913,8 +913,8 @@ pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
 }
 // feed a target block's params (locals) from the arg row
 pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
-  let tb = g.f.blocks.get(t as i32).get();
-  let mut i = 0;
+  let tb = g.f.blocks.get(t as usize).get();
+  let mut i: usize = 0;
   while i < tb.params.len() {
     let p = tb.params.get(i).get();
     let lc = lane_count(p.ty);
@@ -925,9 +925,9 @@ pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
         Val.Reg(ab) => {
           let mut q: u32 = 0;
           while q < lc {
-            let sli = g.locs.get((ab + q) as i32).get();
+            let sli = g.locs.get((ab + q) as usize).get();
             g.code.push(instr(WOp.LocalGet, sli as u64));
-            let dli = g.locs.get((p.reg + q) as i32).get();
+            let dli = g.locs.get((p.reg + q) as usize).get();
             g.code.push(instr(WOp.LocalSet, dli as u64));
             q = q + 1;
           }
@@ -938,7 +938,7 @@ pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
       }
     } else {
       load_val(mut g, args.get(i).get(), p.ty);
-      let li = g.locs.get(p.reg as i32).get();
+      let li = g.locs.get(p.reg as usize).get();
       g.code.push(instr(WOp.LocalSet, li as u64));
     }
     i = i + 1;
@@ -949,7 +949,7 @@ pub fn load_row(mut g: Gen, base: u32) {
   let n = lane_count(g.f.ty_of(base));
   let mut q: u32 = 0;
   while q < n {
-    let li = g.locs.get((base + q) as i32).get();
+    let li = g.locs.get((base + q) as usize).get();
     g.code.push(instr(WOp.LocalGet, li as u64));
     q = q + 1;
   }
@@ -958,7 +958,7 @@ pub fn load_row(mut g: Gen, base: u32) {
 pub fn load_val(mut g: Gen, v: Val, t: IrTy) {
   match v {
     Val.Reg(r) => {
-      let li = g.locs.get(r as i32).get();
+      let li = g.locs.get(r as usize).get();
       g.code.push(instr(WOp.LocalGet, li as u64));
     },
     Val.I64(x) => {
@@ -1028,17 +1028,17 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       match v {
         Val.StrV(sv) => {
           let off = pool_str(mut g, sv);
-          let d0 = g.locs.get(ins.dst as i32).get();
+          let d0 = g.locs.get(ins.dst as usize).get();
           g.code.push(instr(WOp.I32Const, off as u64));
           g.code.push(instr(WOp.LocalSet, d0 as u64));
-          let d1 = g.locs.get((ins.dst + 1) as i32).get();
+          let d1 = g.locs.get((ins.dst + 1) as usize).get();
           g.code.push(instr(WOp.I32Const, len(sv) as u64));
           g.code.push(instr(WOp.LocalSet, d1 as u64));
         },
         _ => {
           let t = g.f.ty_of(ins.dst);
           load_val(mut g, v, t);
-          let dli = g.locs.get(ins.dst as i32).get();
+          let dli = g.locs.get(ins.dst as usize).get();
           g.code.push(instr(WOp.LocalSet, dli as u64));
         },
       }
@@ -1062,7 +1062,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       let mut li: u32 = 0;
       while li < n {
         g.code.push(instr(WOp.GlobalGet, (base + li as i32) as u64));
-        let dli = g.locs.get((ins.dst + li) as i32).get();
+        let dli = g.locs.get((ins.dst + li) as usize).get();
         g.code.push(instr(WOp.LocalSet, dli as u64));
         li = li + 1;
       }
@@ -1084,7 +1084,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
             let n = lane_count(g.f.ty_of(r));
             let mut li: u32 = 0;
             while li < n {
-              let sli = g.locs.get((r + li) as i32).get();
+              let sli = g.locs.get((r + li) as usize).get();
               g.code.push(instr(WOp.LocalGet, sli as u64));
               g.code.push(instr(WOp.GlobalSet, (base + li as i32) as u64));
               li = li + 1;
@@ -1094,7 +1094,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
             // a folded scalar immediate stores directly (the
             // fold pass const-propagates the rhs); the GLOBAL's
             // own lane shapes the immediate (load_val)
-            let wt = match g.m.globals.get(base) {
+            let wt = match g.m.globals.get(base as usize) {
               Option.Some(w) => {
                 w.ty
               },
@@ -1106,7 +1106,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
             g.code.push(instr(WOp.GlobalSet, base as u64));
           },
           Val.F64v(_) => {
-            let wt = match g.m.globals.get(base) {
+            let wt = match g.m.globals.get(base as usize) {
               Option.Some(w) => {
                 w.ty
               },
@@ -1129,7 +1129,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       load_val(mut g, b, t);
       emit_bin(mut g, k, t);
       emit_wrap(mut g, t);
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Cmp(k, a, b) => {
@@ -1166,7 +1166,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       load_val(mut g, a, ot);
       load_val(mut g, b, ot);
       emit_cmp(mut g, k, ot);
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Cast(t, v) => {
@@ -1191,7 +1191,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       }
       load_val(mut g, v, st);
       emit_conv(mut g, st, t);
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Neg(v) => {
@@ -1226,7 +1226,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           }
         },
       }
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Not(v) => {
@@ -1242,7 +1242,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           g.code.push(instr(WOp.I32Xor, 0));
         },
       }
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Call(name, args) => {
@@ -1263,7 +1263,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       } else {
         IrTy.V128
       };
-      let mut oi = 0;
+      let mut oi: usize = 0;
       while oi < ops.len() {
         let mut lty = lt;
         if (sub == 0x1C || sub == 0x1E || sub == 0x20 || sub == 0x22) && oi == 1 {
@@ -1283,13 +1283,13 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       let mut wi = instr(WOp.Simd, sub);
       wi.t1 = lane;
       g.code.push(wi);
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.SimdV128Load(addr) => {
       load_val(mut g, addr, IrTy.I32);
       g.code.push(instr(WOp.SimdV128Load, 0));
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.SimdV128Store(addr, v) => {
@@ -1303,13 +1303,13 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
     },
     IrOp.MemSize => {
       g.code.push(instr(WOp.MemorySize, 0));
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.MemGrow(d) => {
       load_val(mut g, d, IrTy.I32);
       g.code.push(instr(WOp.MemoryGrow, 0));
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Load(t, addr, off) => {
@@ -1350,7 +1350,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           }
         },
       }
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.Store(t, addr, v, off) => {
@@ -1411,14 +1411,14 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
             r4b = 0;
           },
         }
-        let boxi = g.locs.get((r4b + 1) as i32).get();
+        let boxi = g.locs.get((r4b + 1) as usize).get();
         g.code.push(instr(WOp.LocalGet, boxi as u64));
         g.code.push(instr(WOp.Call, g.ids.retain as u64));
-        let d1 = g.locs.get((ins.dst + 1) as i32).get();
+        let d1 = g.locs.get((ins.dst + 1) as usize).get();
         g.code.push(instr(WOp.LocalSet, d1 as u64));
-        let sli = g.locs.get(r4b as i32).get();
+        let sli = g.locs.get(r4b as usize).get();
         g.code.push(instr(WOp.LocalGet, sli as u64));
-        let d0 = g.locs.get(ins.dst as i32).get();
+        let d0 = g.locs.get(ins.dst as usize).get();
         g.code.push(instr(WOp.LocalSet, d0 as u64));
       } else {
         let weak_op = match v {
@@ -1432,7 +1432,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
         if weak_op {
           load_val(mut g, v, IrTy.Ref);
           g.code.push(instr(WOp.Call, g.ids.wretain as u64));
-          let dw = g.locs.get(ins.dst as i32).get();
+          let dw = g.locs.get(ins.dst as usize).get();
           g.code.push(instr(WOp.LocalSet, dw as u64));
         } else {
           let buf_op = match v {
@@ -1453,19 +1453,19 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
                 r4b = 0;
               },
             }
-            let pli = g.locs.get(r4b as i32).get();
+            let pli = g.locs.get(r4b as usize).get();
             g.code.push(instr(WOp.LocalGet, pli as u64));
             g.code.push(instr(WOp.Call, g.ids.sretain as u64));
-            let d0 = g.locs.get(ins.dst as i32).get();
+            let d0 = g.locs.get(ins.dst as usize).get();
             g.code.push(instr(WOp.LocalSet, d0 as u64));
-            let lli = g.locs.get((r4b + 1) as i32).get();
+            let lli = g.locs.get((r4b + 1) as usize).get();
             g.code.push(instr(WOp.LocalGet, lli as u64));
-            let d1 = g.locs.get((ins.dst + 1) as i32).get();
+            let d1 = g.locs.get((ins.dst + 1) as usize).get();
             g.code.push(instr(WOp.LocalSet, d1 as u64));
           } else {
             load_val(mut g, v, IrTy.Ref);
             g.code.push(instr(WOp.Call, g.ids.retain as u64));
-            let dli = g.locs.get(ins.dst as i32).get();
+            let dli = g.locs.get(ins.dst as usize).get();
             g.code.push(instr(WOp.LocalSet, dli as u64));
           }
         }
@@ -1486,7 +1486,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
               g.code.push(instr(WOp.Call, g.ids.wrelease as u64));
             } else {
               if g.f.ty_of(r5) == IrTy.Fn2 {
-                let boxi = g.locs.get((r5 + 1) as i32).get();
+                let boxi = g.locs.get((r5 + 1) as usize).get();
                 g.code.push(instr(WOp.LocalGet, boxi as u64));
                 g.code.push(instr(WOp.Call, g.ids.release as u64));
               } else {
@@ -1511,10 +1511,10 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       if slot < 0 {
         g.err = "irgen: fn value '" + nm + "' has no trampoline slot";
       }
-      let d0 = g.locs.get(ins.dst as i32).get();
+      let d0 = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.I32Const, slot as u64));
       g.code.push(instr(WOp.LocalSet, d0 as u64));
-      let d1 = g.locs.get((ins.dst + 1) as i32).get();
+      let d1 = g.locs.get((ins.dst + 1) as usize).get();
       g.code.push(instr(WOp.I32Const, 0));
       g.code.push(instr(WOp.LocalSet, d1 as u64));
     },
@@ -1529,22 +1529,22 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       if slot < 0 {
         g.err = "irgen: closure '" + nm + "' has no table slot";
       }
-      let d0 = g.locs.get(ins.dst as i32).get();
+      let d0 = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.I32Const, slot as u64));
       g.code.push(instr(WOp.LocalSet, d0 as u64));
       load_val(mut g, bv, IrTy.I32);
-      let d1 = g.locs.get((ins.dst + 1) as i32).get();
+      let d1 = g.locs.get((ins.dst + 1) as usize).get();
       g.code.push(instr(WOp.LocalSet, d1 as u64));
     },
     IrOp.EqStep(idx2) => {
       // the registry index resolves to the table id at gen time
       // (eq_base assigned when the step segment was laid)
-      let d = g.locs.get(ins.dst as i32).get();
+      let d = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.I32Const, (g.eq_base + idx2 as i32) as u64));
       g.code.push(instr(WOp.LocalSet, d as u64));
     },
     IrOp.HashStep(idx3) => {
-      let d2 = g.locs.get(ins.dst as i32).get();
+      let d2 = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.I32Const, (g.hash_base + idx3 as i32) as u64));
       g.code.push(instr(WOp.LocalSet, d2 as u64));
     },
@@ -1556,7 +1556,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // VTABLE RECORD's offset, not the bare id
       match b {
         Val.Reg(r4) => {
-          let li4 = g.locs.get(r4 as i32).get();
+          let li4 = g.locs.get(r4 as usize).get();
           let wid: i32 = 1 + g.nwalk + idx4 as i32;
           let rec_off4: i32 = 8192 + 32 * wid;
           g.code.push(instr(WOp.LocalGet, li4 as u64));
@@ -1577,7 +1577,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // vtable record's data offset at +8
       match b5 {
         Val.Reg(r5) => {
-          let li5 = g.locs.get(r5 as i32).get();
+          let li5 = g.locs.get(r5 as usize).get();
           let rec_off: i32 = 8192 + 32 * (id6 as i32);
           g.code.push(instr(WOp.LocalGet, li5 as u64));
           g.code.push(instr(WOp.I32Const, 8));
@@ -1596,10 +1596,10 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
     IrOp.BufLit(s) => {
       // a pooled literal: (pool ptr, len) into the dst pair
       let off = pool_str(mut g, s);
-      let li0 = g.locs.get(ins.dst as i32).get();
+      let li0 = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.I32Const, off as u64));
       g.code.push(instr(WOp.LocalSet, li0 as u64));
-      let li1 = g.locs.get((ins.dst + 1) as i32).get();
+      let li1 = g.locs.get((ins.dst + 1) as usize).get();
       g.code.push(instr(WOp.I32Const, len(s) as u64));
       g.code.push(instr(WOp.LocalSet, li1 as u64));
     },
@@ -1607,14 +1607,14 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // the tag rides the row's FIRST register
       match v {
         Val.Reg(r0) => {
-          let li = g.locs.get(r0 as i32).get();
+          let li = g.locs.get(r0 as usize).get();
           g.code.push(instr(WOp.LocalGet, li as u64));
         },
         _ => {
           g.err = "irgen: tag_of on an immediate";
         },
       }
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.SlotGet(k, row, idx) => {
@@ -1623,7 +1623,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // — converted to the dst's own lane
       match row {
         Val.Reg(r0) => {
-          let li = g.locs.get((r0 + idx) as i32).get();
+          let li = g.locs.get((r0 + idx) as usize).get();
           g.code.push(instr(WOp.LocalGet, li as u64));
           let have = vt_of_k(g.f.lane_of(r0 + idx));
           let want2 = lane_of(g.f.ty_of(ins.dst));
@@ -1633,7 +1633,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           g.err = "irgen: slot_get on an immediate";
         },
       }
-      let dli = g.locs.get(ins.dst as i32).get();
+      let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));
     },
     IrOp.SlotSet(k, row, v, idx) => {
@@ -1645,11 +1645,11 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // emit_slot_load_conv law)
       match row {
         Val.Reg(r0) => {
-          let li = g.locs.get((r0 + idx) as i32).get();
+          let li = g.locs.get((r0 + idx) as usize).get();
           let slot_vt = vt_of_k(g.f.lane_of(r0 + idx));
           match v {
             Val.Reg(vr) => {
-              let vli = g.locs.get(vr as i32).get();
+              let vli = g.locs.get(vr as usize).get();
               g.code.push(instr(WOp.LocalGet, vli as u64));
               emit_lane_conv_w(mut g, vt_of_k(g.f.lane_of(vr)), slot_vt);
             },
@@ -1673,11 +1673,11 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // build the row: tag, payload (converted into the unified
       // lanes k carries), zeroed tail; the dst's registers follow
       // in order
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < args.len() {
         match args.get(i).get() {
           Val.Reg(ar) => {
-            let li = g.locs.get(ar as i32).get();
+            let li = g.locs.get(ar as usize).get();
             g.code.push(instr(WOp.LocalGet, li as u64));
           },
           Val.I64(x) => {
@@ -1699,7 +1699,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       let mut d = n;
       while d > 0 {
         d = d - 1;
-        let li = g.locs.get(ins.dst as i32 + d as i32).get();
+        let li = g.locs.get((ins.dst + d) as usize).get();
         g.code.push(instr(WOp.LocalSet, li as u64));
       }
     },
@@ -1733,7 +1733,7 @@ pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
       dq = dq + 1;
     }
   };
-  let mut ai = 0;
+  let mut ai: usize = 0;
   while ai < args.len() {
     match args.get(ai).get() {
       Val.Reg(r) => {
@@ -1753,7 +1753,7 @@ pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
   g.m.types.push(WType { params: ps, results: rs });
   let tidx = g.m.types.len() - 1;
   // [box, args..., slot]
-  let boxi = g.locs.get((pr + 1) as i32).get();
+  let boxi = g.locs.get((pr + 1) as usize).get();
   g.code.push(instr(WOp.LocalGet, boxi as u64));
   ai = 0;
   while ai < args.len() {
@@ -1762,7 +1762,7 @@ pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
         if lane_count(g.f.ty_of(r)) > 1 {
           load_row(mut g, r);
         } else {
-          let li = g.locs.get(r as i32).get();
+          let li = g.locs.get(r as usize).get();
           g.code.push(instr(WOp.LocalGet, li as u64));
         }
       },
@@ -1779,7 +1779,7 @@ pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
     }
     ai = ai + 1;
   }
-  let sli = g.locs.get(pr as i32).get();
+  let sli = g.locs.get(pr as usize).get();
   g.code.push(instr(WOp.LocalGet, sli as u64));
   g.code.push(instr(WOp.CallIndirect, tidx as u64));
   // park the results (reverse sets for multi-value)
@@ -1787,12 +1787,12 @@ pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
     let mut d2: u32 = nres;
     while d2 > 0 {
       d2 = d2 - 1;
-      let li = g.locs.get((dst + d2) as i32).get();
+      let li = g.locs.get((dst + d2) as usize).get();
       g.code.push(instr(WOp.LocalSet, li as u64));
     }
   } else {
     if nres == 1 {
-      let li = g.locs.get(dst as i32).get();
+      let li = g.locs.get(dst as usize).get();
       g.code.push(instr(WOp.LocalSet, li as u64));
     }
   }
@@ -1803,7 +1803,7 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       // kernel io_write takes whole lanes; a string immediate
       // splits into (ptr, len)
       if name == "k.io_write" || name == "k.sb_cat" {
-        let mut i = 0;
+        let mut i: usize = 0;
         while i < args.len() {
           match args.get(i).get() {
             Val.StrV(s) => {
@@ -1812,7 +1812,7 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
               g.code.push(instr(WOp.I32Const, len(s) as u64));
             },
             Val.Reg(r) => {
-              let li = g.locs.get(r as i32).get();
+              let li = g.locs.get(r as usize).get();
               g.code.push(instr(WOp.LocalGet, li as u64));
             },
             Val.I64(x) => {
@@ -1828,7 +1828,7 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         g.code.push(instr(WOp.Call, idx as u64));
         // store or drop by the callee's real result count
         if callee_results(g, idx) > 0 {
-          let dli = g.locs.get(dst as i32).get();
+          let dli = g.locs.get(dst as usize).get();
           g.code.push(instr(WOp.LocalSet, dli as u64));
         }
         return;
@@ -1881,8 +1881,8 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         }
         pl
       } else if fi2 >= 0 && fi2 < g.m.funcs.len() as i32 {
-        let cty = g.m.funcs.get(fi2).get().tyidx;
-        g.m.types.get(cty).get().params
+        let cty = g.m.funcs.get(fi2 as usize).get().tyidx;
+        g.m.types.get(cty as usize).get().params
       } else {
         match g.planes_of.get(name) {
           Option.Some(pl) => pl,
@@ -1899,26 +1899,26 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       // (defect 72's last shape: the arg index misaligned after a
       // multi-lane arg, swapping an i64 lane one slot late)
       let mut slot: u32 = 0;
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < args.len() {
         match args.get(i).get() {
           Val.Reg(r) => {
             if lane_count(g.f.ty_of(r)) > 1 {
               load_row(mut g, r);
             } else {
-              let li = g.locs.get(r as i32).get();
+              let li = g.locs.get(r as usize).get();
               g.code.push(instr(WOp.LocalGet, li as u64));
               // a scalar arg parks in the CALLEE's param lane
               // (defect 72: an i32 reg fed an i64 usize param —
               // the I64-immediate arm has had this since defect
               // 45, the register arm lacked it)
-              if slot < cparams.len() as u32 && cparams.get(slot as i32).get() != vt_of_k(g.f.lane_of(r)) {
-                emit_lane_conv_w(mut g, vt_of_k(g.f.lane_of(r)), cparams.get(slot as i32).get());
+              if slot < cparams.len() as u32 && cparams.get(slot as usize).get() != vt_of_k(g.f.lane_of(r)) {
+                emit_lane_conv_w(mut g, vt_of_k(g.f.lane_of(r)), cparams.get(slot as usize).get());
               }
             }
           },
           Val.I64(x) => {
-            if slot < cparams.len() as u32 && cparams.get(slot as i32).get() == ValT.I64 {
+            if slot < cparams.len() as u32 && cparams.get(slot as usize).get() == ValT.I64 {
               g.code.push(instr(WOp.I64Const, x as u64));
             } else {
               g.code.push(instr(WOp.I32Const, x as u64));
@@ -1928,7 +1928,7 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
             // a float immediate parks in the CALLEE's param lane
             // (an f32 param fed an f64 literal — defect 75's D
             // shape; load_val's bit-parking law, mirrored)
-            if slot < cparams.len() as u32 && cparams.get(slot as i32).get() == ValT.F32 {
+            if slot < cparams.len() as u32 && cparams.get(slot as usize).get() == ValT.F32 {
               g.code.push(instr(WOp.F32Const, 0));
               g.code.get(g.code.len() - 1).get().fimm = x;
             } else {
@@ -1970,12 +1970,12 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
         let mut d2: u32 = nres as u32;
         while d2 > 0 {
           d2 = d2 - 1;
-          let li = g.locs.get((dst + d2) as i32).get();
+          let li = g.locs.get((dst + d2) as usize).get();
           g.code.push(instr(WOp.LocalSet, li as u64));
         }
       } else {
         // dead dst (unit calls) still gets the lane's local
-        let dli = g.locs.get(dst as i32).get();
+        let dli = g.locs.get(dst as usize).get();
         if nres > 0 {
           g.code.push(instr(WOp.LocalSet, dli as u64));
         }

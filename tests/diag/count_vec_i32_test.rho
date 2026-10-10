@@ -1,0 +1,14 @@
+// spec: type-system §20 (N1.0 slice 11b) — a count OF things is
+// usize: Vec's index surfaces take usize exactly, so the runtime
+// `if i < 0` branch the i32 parameter carried is DELETED as dead
+// code — a negative index is unrepresentable by type, and `None`
+// means exactly one thing (index >= len)
+// expect: no overload of 'Vec.get' matches the arguments
+use std.collections.Vec;
+fn main() -> i32 {
+  let mut v = Vec[i32] { buf: [], n: 0 };
+  v.push(10);
+  let neg: i32 = -1;
+  let got = v.get(neg);
+  return 0;
+}

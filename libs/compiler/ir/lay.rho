@@ -85,7 +85,7 @@ pub fn ELay.packed_off(self: ELay, slot: u32) -> u32 {
   let mut bo: u32 = 0;
   let mut i: u32 = 0;
   while i < slot && i < self.lanes.len() as u32 {
-    let lk = self.lanes.get(i as i32).get();
+    let lk = self.lanes.get(i as usize).get();
     if lk == 1 || lk == 3 {
       bo = bo + 8;
     } else {
@@ -122,7 +122,7 @@ pub fn new_layouts() -> Layouts {
 // key); returns the registry index the lowering rides in
 // IrOp.WalkStamp — the table id assigns at gen time
 pub fn Layouts.slice_elem_register(mut self: Layouts, el: Ty, key: string) -> u32 {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < self.slice_elem_keys.len() {
     if self.slice_elem_keys.get(i).get() == key {
       return i as u32;
@@ -136,8 +136,8 @@ pub fn Layouts.slice_elem_register(mut self: Layouts, el: Ty, key: string) -> u3
 // register a layout for comparison steps; the key reserves FIRST
 // (a self-referential field graph registers its own index), then
 // the plan fills. Idempotent by key; returns the registry index
-pub fn Layouts.cmp_register(mut self: Layouts, l: Layout) -> i32 {
-  let mut i = 0;
+pub fn Layouts.cmp_register(mut self: Layouts, l: Layout) -> usize {
+  let mut i: usize = 0;
   while i < self.cmp_keys.len() {
     if self.cmp_keys.get(i).get() == l.key {
       return i;
@@ -147,15 +147,15 @@ pub fn Layouts.cmp_register(mut self: Layouts, l: Layout) -> i32 {
   self.cmp_keys.push(l.key);
   self.cmp_lays.push(l);
   self.cmp_plans.push(Vec[CmpSlot] { buf: [], n: 0 });
-  return self.cmp_keys.len() as i32 - 1;
+  return self.cmp_keys.len() - 1;
 }
 // fill a reserved entry's plan (index from cmp_register)
-pub fn Layouts.cmp_set_plan(mut self: Layouts, idx: i32, plan: Vec[CmpSlot]) {
+pub fn Layouts.cmp_set_plan(mut self: Layouts, idx: usize, plan: Vec[CmpSlot]) {
   self.cmp_plans.set(idx, plan);
 }
 // entries are references; find returns the live object
 pub fn Layouts.find(self: Layouts, key: string) -> Option[Layout] {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < self.entries.len() {
     if self.entries.get(i).get().key == key {
       return Option.Some(self.entries.get(i).get());
@@ -207,7 +207,7 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
       while i < len(elems) {
         match elem_lane_row(ck, ls, home, elems[i]) {
           Result.Ok(sub) => {
-            let mut j = 0;
+            let mut j: usize = 0;
             while j < sub.len() {
               out.push(sub.get(j).get());
               j = j + 1;
@@ -230,7 +230,7 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
           Result.Ok(sub) => {
             let mut i: u32 = 0;
             while i < n {
-              let mut j = 0;
+              let mut j: usize = 0;
               while j < sub.len() {
                 out.push(sub.get(j).get());
                 j = j + 1;
@@ -353,7 +353,7 @@ fn field_size(t: Ty) -> u32 {
 // same way inside blocks)
 pub fn enum_row_width(el: ELay) -> u32 {
   let mut w: u32 = 0;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < el.lanes.len() {
     let lk = el.lanes.get(i).get();
     if lk == 1 || lk == 3 {
@@ -367,7 +367,7 @@ pub fn enum_row_width(el: ELay) -> u32 {
 }
 // an enum row's alignment: 8 when any lane is wide
 pub fn enum_row_align(el: ELay) -> u32 {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < el.lanes.len() {
     let lk = el.lanes.get(i).get();
     if lk == 1 || lk == 3 {
@@ -423,7 +423,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
   let mut ftys = Vec[Ty] { buf: [], n: 0 };
   let mut walker: u32 = 0;
   let mut off: u32 = LHDR;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < decl.fields.len() {
     let f = decl.fields.get(i).get();
     let ft = f.ty;
@@ -459,7 +459,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
         while ti < len(elems) as i32 {
           match elem_lane_row(ck, ls, home, elems[ti as usize]) {
             Result.Ok(el) => {
-              let mut lj = 0;
+              let mut lj: usize = 0;
               while lj < el.len() {
                 let lk = el.get(lj).get();
                 let lw2: u32 = if lk == 1 || lk == 3 {
@@ -490,7 +490,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
           Result.Ok(el) => {
             let mut w: u32 = 0;
             let mut ea: u32 = 4;
-            let mut lj = 0;
+            let mut lj: usize = 0;
             while lj < el.len() {
               let lk = el.get(lj).get();
               let lw2: u32 = if lk == 1 || lk == 3 {
@@ -596,7 +596,7 @@ pub fn args_key(args: []Ty) -> string {
 fn inst_struct_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> Node {
   let mut cl = parse.node(NodeKind.StructDecl, decl.span);
   cl.name = decl.name + "$" + sfx;
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < decl.fields.len() {
     let f = decl.fields.get(fi).get();
     cl.fields.push(Field { name: f.name, ty: ty_gsub(f.ty, names, args), line: 0 });
@@ -608,17 +608,17 @@ fn inst_struct_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> 
 fn inst_enum_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> Node {
   let mut cl = parse.node(NodeKind.EnumDecl, decl.span);
   cl.name = decl.name + "$" + sfx;
-  let mut vi = 0;
+  let mut vi: usize = 0;
   while vi < decl.variants.len() {
     let v = decl.variants.get(vi).get();
     let mut tt = Vec[Ty] { buf: [], n: 0 };
-    let mut tk = 0;
+    let mut tk: usize = 0;
     while tk < v.tuple_tys.len() {
       tt.push(ty_gsub(v.tuple_tys.get(tk).get(), names, args));
       tk = tk + 1;
     }
     let mut fs = Vec[Field] { buf: [], n: 0 };
-    let mut fk = 0;
+    let mut fk: usize = 0;
     while fk < v.fields.len() {
       let fl = v.fields.get(fk).get();
       fs.push(Field { name: fl.name, ty: ty_gsub(fl.ty, names, args), line: 0 });
@@ -632,7 +632,7 @@ fn inst_enum_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> No
 // the gparam names of a decl
 fn gparam_names(decl: Node) -> Vec[string] {
   let mut names = Vec[string] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < decl.gparams.len() {
     names.push(decl.gparams.get(i).get().name);
     i = i + 1;
@@ -653,7 +653,7 @@ pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: [
   if decl.kind != NodeKind.StructDecl {
     return Result.Err("layout: '" + decl.name + "' is not a struct");
   }
-  if decl.gparams.len() != len(args) as i32 {
+  if decl.gparams.len() != len(args) {
     return Result.Err("layout: '" + decl.name + "' takes " + format("{}", decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
   }
   let cl = inst_struct_decl(decl, gparam_names(decl), args, sfx);
@@ -687,7 +687,7 @@ pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: [
 pub fn elayout_of_inst(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node, args: []Ty) -> Result[ELay, string] {
   let sfx = args_key(args);
   let key = layout_key(home, decl) + "$" + sfx;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < es.len() {
     if es.get(i).get().key == key {
       return Result.Ok(es.get(i).get());
@@ -697,7 +697,7 @@ pub fn elayout_of_inst(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, dec
   if decl.kind != NodeKind.EnumDecl {
     return Result.Err("layout: '" + decl.name + "' is not an enum");
   }
-  if decl.gparams.len() != len(args) as i32 {
+  if decl.gparams.len() != len(args) {
     return Result.Err("layout: '" + decl.name + "' takes " + format("{}", decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
   }
   let cl = inst_enum_decl(decl, gparam_names(decl), args, sfx);
@@ -724,9 +724,9 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
     let m = if mi < 0 {
       ck.prelude
     } else {
-      ck.g.modules.get(mi).get()
+      ck.g.modules.get(mi as usize).get()
     };
-    let mut di = 0;
+    let mut di: usize = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
       if d.kind == NodeKind.StructDecl && d.gparams.len() == 0 {
@@ -738,7 +738,7 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
   }
   // assign walker ids in entry order (entries are references —
   // the walkers vec and the table stay one object)
-  let mut ei = 0;
+  let mut ei: usize = 0;
   while ei < ls.entries.len() {
     let mut e = ls.entries.get(ei).get();
     if e.walker > 0 {
@@ -775,7 +775,7 @@ pub struct ELay {
   vslots: Vec[u32],
 }
 pub fn ELay.slot_lane(self: ELay, idx: u32) -> u32 {
-  return self.lanes.get(idx as i32).get();
+  return self.lanes.get(idx as usize).get();
 }
 // a payload type's slot count and unify-lane contribution: a
 // nested enum widens by its own row
@@ -906,7 +906,7 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
             match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
               Result.Ok(e) => {
                 if slot < e.nslots {
-                  return Result.Ok(e.lanes.get(slot as i32).get());
+                  return Result.Ok(e.lanes.get(slot as usize).get());
                 }
                 return Result.Ok(0);
               },
@@ -980,7 +980,7 @@ fn lane_rank(l: u32) -> u32 {
 }
 pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node) -> Result[ELay, string] {
   let key = layout_key(home, decl);
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < es.len() {
     if es.get(i).get().key == key {
       return Result.Ok(es.get(i).get());
@@ -997,7 +997,7 @@ pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: No
   let mut vtys = Vec[Vec[Ty]] { buf: [], n: 0 };
   let mut vslots = Vec[u32] { buf: [], n: 0 };
   let mut maxs: u32 = 0;
-  let mut vi = 0;
+  let mut vi: usize = 0;
   while vi < decl.variants.len() {
     let v = decl.variants.get(vi).get();
     let mut row = Vec[Ty] { buf: [], n: 0 };
@@ -1031,7 +1031,7 @@ pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: No
   let mut si: u32 = 1;
   while si < nslots {
     let mut best: u32 = 0;
-    let mut vi2 = 0;
+    let mut vi2: usize = 0;
     while vi2 < decl.variants.len() {
       let v = decl.variants.get(vi2).get();
       // walk this variant's payload slots (tuples ride
@@ -1082,9 +1082,9 @@ pub fn variant_payload_len(v: VariantDef) -> i32 {
 }
 pub fn variant_payload_ty(v: VariantDef, i: i32) -> Ty {
   if v.form == 1 {
-    return v.tuple_tys.get(i).get();
+    return v.tuple_tys.get(i as usize).get();
   }
-  return v.fields.get(i).get().ty;
+  return v.fields.get(i as usize).get().ty;
 }
 // the pre-pass for the enum table: every non-generic enum in
 // prelude-then-BFS module order (mirrors assign_layouts)
@@ -1096,9 +1096,9 @@ pub fn assign_es(ck: Ck) -> Vec[ELay] {
     let m = if mi < 0 {
       ck.prelude
     } else {
-      ck.g.modules.get(mi).get()
+      ck.g.modules.get(mi as usize).get()
     };
-    let mut di = 0;
+    let mut di: usize = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
       if d.kind == NodeKind.EnumDecl && d.gparams.len() == 0 {

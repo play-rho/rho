@@ -85,10 +85,10 @@ const MEMO_ENT: i32 = 24;
 // the C loc() law
 fn decl_local(mut f: KFn, abs: i32, ty: ValT) {
   let li = abs - f.params.len() as i32;
-  while f.locals.len() <= li {
+  while f.locals.len() as i32 <= li {
     f.locals.push(ValT.I32);
   }
-  f.locals.set(li, ty);
+  f.locals.set(li as usize, ty);
 }
 // dst = mix(la, lb) — the two-key memo hash
 fn k_mix2(mut f: KFn, dst: i32, la: i32, lb: i32) {

@@ -314,7 +314,7 @@ test "dead branches prune before checking" {
 }
 // the first top-level fn with a name (the refusal rows)
 pub fn fn_decl_of(ck: Ck, name: string) -> Node {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ck.g.root.pf.decls.len() {
     let d = ck.g.root.pf.decls.get(i).get();
     if d.kind == NodeKind.Fn && d.name == name {
@@ -1175,7 +1175,7 @@ test "W.R5 cut 3 (slice 10): the signed idiom is refused, the usize twin runs" {
   refuses.push(refused1);
   refuses.push(refused2);
   refuses.push(refused3);
-  let mut ri = 0;
+  let mut ri: usize = 0;
   while ri < refuses.len() {
     match io.write_file("/tmp/wr5c3_probe.rho", refuses.get(ri).get()) {
       Result.Err(e) => {
@@ -1250,7 +1250,7 @@ test "W.R5 cut 3 (slice 10): the shape matrix over the retyped guards" {
   frees.push(free1);
   frees.push(free2);
   frees.push(free3);
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr5c3_probe.rho", frees.get(fi).get()) {
       Result.Err(e) => {
@@ -1279,7 +1279,7 @@ test "W.R5 cut 3 (slice 10): the shape matrix over the retyped guards" {
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);
-  let mut ki = 0;
+  let mut ki: usize = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/wr5c3_probe2.rho", keeps.get(ki).get()) {
       Result.Err(e) => {
@@ -1311,7 +1311,7 @@ test "W.R5 cut 4: a snapshot let n = len(s) proves like the call form" {
   let mut frees = Vec[string] { buf: [], n: 0 };
   frees.push(free1);
   frees.push(free2);
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr5c4_probe.rho", frees.get(fi).get()) {
       Result.Err(e) => {
@@ -1345,7 +1345,7 @@ test "W.R5 cut 4: a snapshot let n = len(s) proves like the call form" {
   keeps.push(keep4);
   keeps.push(keep5);
   keeps.push(keep6);
-  let mut ki = 0;
+  let mut ki: usize = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/wr5c4_probe2.rho", keeps.get(ki).get()) {
       Result.Err(e) => {
@@ -1391,7 +1391,7 @@ test "defect 86: a pattern binding of a tracked name never forges a proof" {
   let mut keeps = Vec[string] { buf: [], n: 0 };
   keeps.push(keep1);
   keeps.push(keep3);
-  let mut ki = 0;
+  let mut ki: usize = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/d86_probe.rho", keeps.get(ki).get()) {
       Result.Err(e) => {
@@ -1486,7 +1486,7 @@ test "W.R5 cut 5 (slice 10): the usize if len-guard proves its branch" {
   frees.push(free6);
   frees.push(free7);
   frees.push(free8);
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr5c5_probe.rho", frees.get(fi).get()) {
       Result.Err(e) => {
@@ -1533,7 +1533,7 @@ test "W.R5 cut 5 (slice 10): the if-guard keep family keeps every check" {
   keeps.push(keep2);
   keeps.push(keep3);
   keeps.push(keep4);
-  let mut ki = 0;
+  let mut ki: usize = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/wr5c5_probe2.rho", keeps.get(ki).get()) {
       Result.Err(e) => {
@@ -1570,7 +1570,7 @@ test "W.R5 cut 6: const-width windows prove their constant-index accesses" {
   frees.push(free2);
   frees.push(free3);
   frees.push(free4);
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr5c6_probe.rho", frees.get(fi).get()) {
       Result.Err(e) => {
@@ -1614,7 +1614,7 @@ test "W.R5 cut 6: the nested-shape frees drop their checks" {
   frees.push(free5);
   frees.push(free6);
   frees.push(free7);
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr5c6_probe5.rho", frees.get(fi).get()) {
       Result.Err(e) => {
@@ -1655,7 +1655,7 @@ test "W.R5 cut 6: the const-width keep family keeps every check" {
   keeps.push(keep5);
   keeps.push(keep6);
   keeps.push(keep7);
-  let mut ki = 0;
+  let mut ki: usize = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/wr5c6_probe3.rho", keeps.get(ki).get()) {
       Result.Err(e) => {
@@ -1947,7 +1947,7 @@ test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
       // their bodies; a non-kernel fn holding a call_indirect fails
       let lines = split_lines_t1(w);
       let mut in_kernel = false;
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < lines.len() {
         let ln = lines.get(i).get();
         if str_contains(ln, "(func $") {
@@ -2038,7 +2038,7 @@ test "W.R3 cut 2: cross-block forwarding eliminates loop- and branch-carried rea
   frees.push(free1);
   frees.push(free2);
   frees.push(free3);
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < frees.len() {
     match io.write_file("/tmp/wr3c2_probe.rho", frees.get(fi).get()) {
       Result.Err(e) => {
@@ -2081,7 +2081,7 @@ test "W.R3 cut 2: the forwarding keep family keeps every block" {
   keeps.push(keep2);
   keeps.push(keep3);
   keeps.push(keep4);
-  let mut ki = 0;
+  let mut ki: usize = 0;
   while ki < keeps.len() {
     match io.write_file("/tmp/wr3c2_probe3.rho", keeps.get(ki).get()) {
       Result.Err(e) => {
@@ -2348,9 +2348,9 @@ test "law 3's adaptive arm at the index/bound sites — defect 94's closure, sel
   lanes.push("fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  return a[-1];\n}\n");
   lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  let s = xs[0..-1];\n  printf(\"len={}\\n\", len(s));\n  return 0;\n}\n");
   lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  let s = xs[-1..2];\n  printf(\"len={}\\n\", len(s));\n  return 0;\n}\n");
-  let mut i: i32 = 0;
+  let mut i: usize = 0;
   while i < lanes.n {
-    match io.write_file("/tmp/law3idx.rho", lanes.buf[i as usize]) {
+    match io.write_file("/tmp/law3idx.rho", lanes.buf[i]) {
       Result.Err(e) => {
         panic("write: " + e);
       },

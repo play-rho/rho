@@ -104,7 +104,7 @@ fn encode_locals(ls: Vec[ValT]) -> Vec[u8] {
   let mut out = Vec[u8] { buf: [], n: 0 };
   let mut runs = Vec[u8] { buf: [], n: 0 };
   let mut ngroups = 0;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ls.len() {
     let vt = valt_code(ls.get(i).get());
     let mut n = 1;
@@ -119,7 +119,7 @@ fn encode_locals(ls: Vec[ValT]) -> Vec[u8] {
     i = j;
   }
   wasm.put_uleb(mut out, ngroups as u64);
-  let mut k = 0;
+  let mut k: usize = 0;
   while k < runs.len() {
     out.push(runs.get(k).get());
     k = k + 1;
@@ -131,17 +131,17 @@ fn encode_locals(ls: Vec[ValT]) -> Vec[u8] {
 // LEB128)
 pub fn write(m: WModule) -> Vec[u8] {
   let mut sm = wasm.new_module();
-  let mut ti = 0;
+  let mut ti: usize = 0;
   while ti < m.types.len() {
     let t = m.types.get(ti).get();
     let mut ps = Vec[u8] { buf: [], n: 0 };
-    let mut pi = 0;
+    let mut pi: usize = 0;
     while pi < t.params.len() {
       ps.push(valt_code(t.params.get(pi).get()));
       pi = pi + 1;
     }
     let mut rs = Vec[u8] { buf: [], n: 0 };
-    let mut ri = 0;
+    let mut ri: usize = 0;
     while ri < t.results.len() {
       rs.push(valt_code(t.results.get(ri).get()));
       ri = ri + 1;
@@ -150,14 +150,14 @@ pub fn write(m: WModule) -> Vec[u8] {
     sm.types.push(ft);
     ti = ti + 1;
   }
-  let mut ii = 0;
+  let mut ii: usize = 0;
   while ii < m.imports.len() {
     let im = m.imports.get(ii).get();
     let w = Import { module: im.module, field: im.field, tyidx: im.tyidx };
     sm.imports.push(w);
     ii = ii + 1;
   }
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < m.funcs.len() {
     let f = m.funcs.get(fi).get();
     sm.funcs.push(f.tyidx);
@@ -169,7 +169,7 @@ pub fn write(m: WModule) -> Vec[u8] {
   sm.table_min = m.table_min;
   sm.mem_min = m.mem_min;
   sm.import_mem_mod = m.import_mem_mod;
-  let mut gi = 0;
+  let mut gi: usize = 0;
   while gi < m.globals.len() {
     let g = m.globals.get(gi).get();
     let mut init = Vec[u8] { buf: [], n: 0 };
@@ -211,7 +211,7 @@ pub fn write(m: WModule) -> Vec[u8] {
     sm.globals.push(wg);
     gi = gi + 1;
   }
-  let mut ei = 0;
+  let mut ei: usize = 0;
   while ei < m.exports.len() {
     let ex = m.exports.get(ei).get();
     let mut kind: u8 = 0;
@@ -230,14 +230,14 @@ pub fn write(m: WModule) -> Vec[u8] {
     sm.exports.push(we);
     ei = ei + 1;
   }
-  let mut li = 0;
+  let mut li: usize = 0;
   while li < m.elems.len() {
     let el = m.elems.get(li).get();
     let wEl = Elem { offset: el.offset, funcs: el.funcs };
     sm.elems.push(wEl);
     li = li + 1;
   }
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < m.datas.len() {
     let d = m.datas.get(di).get();
     let wD = Data { offset: d.offset, bytes: d.bytes };
@@ -250,9 +250,9 @@ pub fn write(m: WModule) -> Vec[u8] {
   // artifact (main-less) keeps pub top-level fn names; cli/app
   // artifacts carry none. Indexes are absolute (imports included)
   {
-    let mut named = Vec[i32] { buf: [], n: 0 };
+    let mut named = Vec[usize] { buf: [], n: 0 };
     let mut names = Vec[string] { buf: [], n: 0 };
-    let mut fi = 0;
+    let mut fi: usize = 0;
     while fi < m.funcs.len() {
       let f = m.funcs.get(fi).get();
       if len(f.name) > 0 && (m.debug_names || m.lib_artifact && f.pub_name) {
@@ -264,7 +264,7 @@ pub fn write(m: WModule) -> Vec[u8] {
     if named.len() > 0 {
       let mut pairs = Vec[u8] { buf: [], n: 0 };
       wasm.put_uleb(mut pairs, named.len() as u64);
-      let mut ni = 0;
+      let mut ni: usize = 0;
       while ni < named.len() {
         wasm.put_uleb(mut pairs, named.get(ni).get() as u64);
         wasm.put_name(mut pairs, names.get(ni).get());
@@ -273,14 +273,14 @@ pub fn write(m: WModule) -> Vec[u8] {
       let mut sub = Vec[u8] { buf: [], n: 0 };
       sub.push(1);
       wasm.put_uleb(mut sub, pairs.len() as u64);
-      let mut si = 0;
+      let mut si: usize = 0;
       while si < pairs.len() {
         sub.push(pairs.get(si).get());
         si = si + 1;
       }
       let mut content = Vec[u8] { buf: [], n: 0 };
       wasm.put_name(mut content, "name");
-      let mut ci = 0;
+      let mut ci: usize = 0;
       while ci < sub.len() {
         content.push(sub.get(ci).get());
         ci = ci + 1;
@@ -288,18 +288,18 @@ pub fn write(m: WModule) -> Vec[u8] {
       let mut sec = Vec[u8] { buf: [], n: 0 };
       sec.push(0);
       wasm.put_uleb(mut sec, content.len() as u64);
-      let mut ki = 0;
+      let mut ki: usize = 0;
       while ki < content.len() {
         sec.push(content.get(ki).get());
         ki = ki + 1;
       }
       let mut all = Vec[u8] { buf: [], n: 0 };
-      let mut bi = 0;
+      let mut bi: usize = 0;
       while bi < base.len() {
         all.push(base.get(bi).get());
         bi = bi + 1;
       }
-      let mut xi = 0;
+      let mut xi: usize = 0;
       while xi < sec.len() {
         all.push(sec.get(xi).get());
         xi = xi + 1;

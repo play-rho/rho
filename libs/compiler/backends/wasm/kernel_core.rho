@@ -1161,10 +1161,10 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
     let mut r = 1;
     while r <= nwalkers {
       let at = 32 * r + 8;
-      recs.set(at, (r & 255) as u8);
-      recs.set(at + 1, (r >> 8 & 255) as u8);
-      recs.set(at + 2, (r >> 16 & 255) as u8);
-      recs.set(at + 3, (r >> 24 & 255) as u8);
+      recs.set(at as usize, (r & 255) as u8);
+      recs.set((at + 1) as usize, (r >> 8 & 255) as u8);
+      recs.set((at + 2) as usize, (r >> 16 & 255) as u8);
+      recs.set((at + 3) as usize, (r >> 24 & 255) as u8);
       r = r + 1;
     }
     let rv = WData { offset: 8192, bytes: recs };
@@ -1207,9 +1207,9 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
   let tfc = WType { params: fcp, results: fcr };
   m.types.push(tfc);
   let tfc_idx = m.types.len() - 1;
-  let ipo = WImport { module: "wasi_snapshot_preview1", field: "path_open", tyidx: tpo_idx };
+  let ipo = WImport { module: "wasi_snapshot_preview1", field: "path_open", tyidx: tpo_idx as i32 };
   m.imports.push(ipo);
-  let ifc = WImport { module: "wasi_snapshot_preview1", field: "fd_close", tyidx: tfc_idx };
+  let ifc = WImport { module: "wasi_snapshot_preview1", field: "fd_close", tyidx: tfc_idx as i32 };
   m.imports.push(ifc);
   ctx2.path_open = imp_base + 3;
   ctx2.fd_close = imp_base + 4;
@@ -1484,7 +1484,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
   idxs.push(ids.io_open);
   names.push("io_close");
   idxs.push(ids.io_close);
-  let mut ei = 0;
+  let mut ei: usize = 0;
   while ei < names.len() {
     let e = WExport { kind: ExpKind.Func, name: names.get(ei).get(), idx: idxs.get(ei).get() };
     m.exports.push(e);
@@ -1493,6 +1493,6 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
   let mem = WExport { kind: ExpKind.Mem, name: "memory", idx: 0 };
   m.exports.push(mem);
   ids.class_of = ctx2.class_of;
-  ids.n = m.funcs.len();
+  ids.n = m.funcs.len() as i32;
   return ids;
 }

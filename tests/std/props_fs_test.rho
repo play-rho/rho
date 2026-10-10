@@ -18,7 +18,7 @@ fn lcg(x: u64) -> u64 {
   return x * 6364136223846793005 + 1442695040888963407;
 }
 fn has(xs: Vec[string], want: string) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < xs.len() {
     if xs.get(i).get_or("") == want {
       return true;
@@ -110,7 +110,7 @@ fn main() -> i32 {
       if got.len() != names.len() {
         tree_ok = false;
       }
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < names.len() {
         if !has(got, names.get(i).get_or("")) {
           tree_ok = false;
@@ -122,7 +122,7 @@ fn main() -> i32 {
       tree_ok = false;
     },
   }
-  let mut j = 0;
+  let mut j: usize = 0;
   while j < names.len() {
     fs.remove(root + "/" + names.get(j).get_or(""));
     j = j + 1;

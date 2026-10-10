@@ -301,10 +301,10 @@ pub fn want_ty(w: Option[Ty]) -> Ty {
 pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
   match t {
     Ty.Var(n) => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < names.len() {
         if names.get(i).get() == n {
-          if i < len(tys) as i32 {
+          if i < len(tys) {
             return tys[i as usize];
           }
           return t;
@@ -314,10 +314,10 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       return t;
     },
     Ty.SelfT => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < names.len() {
         if names.get(i).get() == "Self" {
-          if i < len(tys) as i32 {
+          if i < len(tys) {
             return tys[i as usize];
           }
         }
@@ -332,10 +332,10 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
     // here too
     Ty.App(name, args) => {
       if len(args) == 0 {
-        let mut i = 0;
+        let mut i: usize = 0;
         while i < names.len() {
           if names.get(i).get() == name {
-            if i < len(tys) as i32 {
+            if i < len(tys) {
               return tys[i as usize];
             }
             return t;
@@ -539,7 +539,7 @@ pub fn is_handle(t: Ty) -> bool {
 pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
   match t {
     Ty.App(name, args) => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < gnames.len() {
         if gnames.get(i).get() == name && len(args) == 0 {
           return Ty.Var(name);

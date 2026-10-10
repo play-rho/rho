@@ -613,7 +613,7 @@ fn parse_use_decl(mut p: P, pubf: bool) -> Result[Vec[Node], string] {
         };
         let mut one = node(NodeKind.UseDecl, start);
         one.is_pub = pubf;
-        let mut i = 0;
+        let mut i: usize = 0;
         while i < segs.len() {
           one.use_segs.push(segs.get(i).get());
           i = i + 1;
@@ -648,7 +648,7 @@ fn parse_use_decl(mut p: P, pubf: bool) -> Result[Vec[Node], string] {
         return Result.Err(e);
       },
     }
-    let mut u = 0;
+    let mut u: usize = 0;
     while u < out.len() {
       let mut one = out.get(u).get();
       p_stamp_end(p, mut one);
@@ -662,7 +662,7 @@ fn parse_use_decl(mut p: P, pubf: bool) -> Result[Vec[Node], string] {
       p.pos = p.pos + 1;
       let mut one = node(NodeKind.UseDecl, start);
       one.is_pub = pubf;
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < segs.len() {
         one.use_segs.push(segs.get(i).get());
         i = i + 1;
@@ -742,7 +742,7 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
   let k = p_kind(p);
   // §25: the contextual `derive` keyword — `derive Eq, Hash for T;`
   // desugars to one derived impl node per trait
-  if k as i32 == TokKind.Ident as i32 && p_text(p, 0) == "derive" && p.toks.get(p.pos + 1).get().kind as i32 == TokKind.Ident as i32 {
+  if k as i32 == TokKind.Ident as i32 && p_text(p, 0) == "derive" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.Ident as i32 {
     p.pos = p.pos + 1;
     let mut tnames = Vec[string] { buf: [], n: 0 };
     loop {
@@ -782,7 +782,7 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
         return Result.Err(e);
       },
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < tnames.len() {
       let mut n = node(NodeKind.ImplDecl, p_span(p));
       n.derived = true;
@@ -911,7 +911,7 @@ pub fn parse_file(src: string) -> Result[ParsedFile, string] {
         return Result.Err(e);
       },
     };
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < ds.len() {
       out.push(ds.get(i).get());
       i = i + 1;

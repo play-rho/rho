@@ -10,7 +10,7 @@
 use std.fs;
 use std.collections.Vec;
 fn has(xs: Vec[string], want: string) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < xs.len() {
     if xs.get(i).get_or("") == want {
       return true;

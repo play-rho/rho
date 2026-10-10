@@ -16,7 +16,7 @@ test "kernel bodies end cleanly and stay bisectable" {
   let mut m = wmod_new();
   kernel_install(mut m, 0);
   let mut bad = 0;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < m.funcs.len() {
     let f = m.funcs.get(i).get();
     if f.code.len() == 0 || f.code.get(f.code.len() - 1).get().op != WOp.End {
@@ -24,7 +24,7 @@ test "kernel bodies end cleanly and stay bisectable" {
     }
     let mut opens = 0;
     let mut ends = 0;
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < f.code.len() {
       let o = f.code.get(j).get().op;
       if o == WOp.Block || o == WOp.Loop || o == WOp.If {
@@ -47,21 +47,21 @@ test "kernel bodies end cleanly and stay bisectable" {
   // exhaustive 1..n walk is quadratic in the kernel size and rode
   // the case budget's edge; the stride keeps every boundary that
   // matters (the minimal prefix, each doubling, and the whole)
-  let mut k = 1;
-  let mut step = 1;
+  let mut k: usize = 1;
+  let mut step: usize = 1;
   while k <= m.funcs.len() {
     let mut part = wmod_new();
-    let mut ti = 0;
+    let mut ti: usize = 0;
     while ti < m.types.len() {
       part.types.push(m.types.get(ti).get());
       ti = ti + 1;
     }
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < 2 {
       part.imports.push(m.imports.get(ii).get());
       ii = ii + 1;
     }
-    let mut fi = 0;
+    let mut fi: usize = 0;
     while fi < k {
       part.funcs.push(m.funcs.get(fi).get());
       fi = fi + 1;
@@ -81,17 +81,17 @@ test "kernel bodies end cleanly and stay bisectable" {
   // and the whole module (the stride's last step may have jumped it)
   {
     let mut part = wmod_new();
-    let mut ti = 0;
+    let mut ti: usize = 0;
     while ti < m.types.len() {
       part.types.push(m.types.get(ti).get());
       ti = ti + 1;
     }
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < 2 {
       part.imports.push(m.imports.get(ii).get());
       ii = ii + 1;
     }
-    let mut fi = 0;
+    let mut fi: usize = 0;
     while fi < m.funcs.len() {
       part.funcs.push(m.funcs.get(fi).get());
       fi = fi + 1;

@@ -482,7 +482,7 @@ test "std is reserved for the std base" {
   match modsys.load("tests/self/modfix/stdres/main.rho") {
     Result.Ok(g) => {
       let mut io_landed = false;
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < g.root.closure.len() {
         let p = g.root.closure.get(i).get().path;
         if str_contains(p, "/std/io/") {
@@ -510,7 +510,7 @@ test "the use closure is transitive" {
     Result.Ok(g) => {
       let mut has_deep = false;
       let mut has_direct = false;
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < g.root.closure.len() {
         let p = g.root.closure.get(i).get().path;
         if p == "tests/self/modfix/closure/deep.rho" {

@@ -76,9 +76,9 @@ fn main() -> i32 {
       let mut setn = Vec[string] { buf: [], n: 0 };
       let mut setv = Vec[string] { buf: [], n: 0 };
       let mut exports = Vec[string] { buf: [], n: 0 };
-      let mut npaths = 0;
+      let mut npaths: usize = 0;
       let mut paths = make([]string, lines.len() - 1, "");
-      let mut i = 1;
+      let mut i: usize = 1;
       while i < lines.len() {
         let l = lines.get(i).get();
         let is_filter = len(l) > 7 && l[0] == 70 && l[1] == 73 && l[2] == 76 && l[3] == 84 && l[4] == 69 && l[5] == 82 && l[6] == 58;
@@ -222,7 +222,7 @@ fn main() -> i32 {
             // clean build, never touching the exit code; FLAGS:q
             // (the --no-warn translation) mutes
             if !quiet {
-              let mut wi = 0;
+              let mut wi: usize = 0;
               while wi < b.warns.len() {
                 eprintf("{}: warning: {}\n", live[0], b.warns.get(wi).get());
                 wi = wi + 1;

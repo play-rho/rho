@@ -234,7 +234,7 @@ fn load_file_into(mut m: Module) -> Result[bool, string] {
     },
   };
   m.pf = pf;
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < pf.decls.len() {
     let d = pf.decls.get(di).get();
     let key = item_name_of(d);
@@ -264,7 +264,7 @@ fn load_file_into(mut m: Module) -> Result[bool, string] {
 // the module file, the package facade, the landed facade's item
 // or reexport, then the file-module item branch. Ok(None) means
 // nothing matched here — try the next base.
-fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: i32, as_name: string) -> Result[Option[Binding], string] {
+fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usize, as_name: string) -> Result[Option[Binding], string] {
   let nsegs = segs.len();
   // virtual descent through the intermediate segments
   let mut cur = base;
@@ -369,7 +369,7 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
   let segs = u.use_segs;
   let nsegs = segs.len();
   let mut dotted = segs.get(0).get();
-  let mut si = 1;
+  let mut si: usize = 1;
   while si < nsegs {
     dotted = dotted + "." + segs.get(si).get();
     si = si + 1;
@@ -433,7 +433,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
   if !m.is_facade {
     return Result.Err("pub use is legal only in a facade (lib.rho)");
   }
-  let mut upto = 0;
+  let mut upto: usize = 0;
   if star {
     upto = nsegs;
   } else {
@@ -457,13 +457,13 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
     // virtual descent: prefix = base + segs[0..upto), and the last
     // prefix segment may be a sibling FILE module
     let mut prefix = base;
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < upto {
       prefix = path_join(prefix, segs.get(j).get());
       j = j + 1;
     }
     let mut parent = base;
-    let mut j2 = 0;
+    let mut j2: usize = 0;
     while j2 + 1 < upto {
       parent = path_join(parent, segs.get(j2).get());
       j2 = j2 + 1;
@@ -490,7 +490,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       match sub {
         Option.Some(s) => {
           let ks = s.items.keys();
-          let mut ki = 0;
+          let mut ki: usize = 0;
           while ki < ks.len() {
             let key = ks.get(ki).get();
             let it = s.items.get(key).get();
@@ -592,7 +592,7 @@ fn load_module(mut g: Graph, path: string) -> Result[Module, string] {
       return Result.Err(e);
     },
   }
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < m.pf.decls.len() {
     let d = m.pf.decls.get(di).get();
     if d.kind != NodeKind.UseDecl {
@@ -621,7 +621,7 @@ fn load_module(mut g: Graph, path: string) -> Result[Module, string] {
 }
 // ---- the use closure (B3.2) ------------------------------------------------------------
 fn closure_has(m: Module, of: Module) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < of.closure.len() {
     if of.closure.get(i).get().path == m.path {
       return true;
@@ -636,7 +636,7 @@ fn closure_walk(m: Module, mut of: Module) {
   }
   of.closure.push(m);
   let ks = m.imports.keys();
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ks.len() {
     let b = m.imports.get(ks.get(i).get()).get();
     if b.is_module {
@@ -647,7 +647,7 @@ fn closure_walk(m: Module, mut of: Module) {
     i = i + 1;
   }
   let ks2 = m.reexports.keys();
-  let mut i2 = 0;
+  let mut i2: usize = 0;
   while i2 < ks2.len() {
     let b = m.reexports.get(ks2.get(i2).get()).get();
     if b.is_module {
@@ -673,7 +673,7 @@ pub fn load(entry: string) -> Result[Graph, string] {
       return Result.Err(e);
     },
   }
-  let mut di = 0;
+  let mut di: usize = 0;
   while di < root.pf.decls.len() {
     let d = root.pf.decls.get(di).get();
     if d.kind != NodeKind.UseDecl {
@@ -698,7 +698,7 @@ pub fn load(entry: string) -> Result[Graph, string] {
     di = di + 1;
   }
   root.load_state = 2;
-  let mut mi = 0;
+  let mut mi: usize = 0;
   while mi < g.modules.len() {
     let mut mmi = g.modules.get(mi).get();
     closure_walk(mmi, mut mmi);

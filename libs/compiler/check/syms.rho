@@ -118,7 +118,7 @@ pub struct Ck {
   cur_mod: Module,
   locals: Vec[Local],
   // the innermost scope's floor on the locals stack
-  scope_floor: i32,
+  scope_floor: usize,
   err: string,
   // the fn under check: its return type (the ? channel law), the
   // live loop labels, and its generic parameters (bounds dispatch)
@@ -189,7 +189,7 @@ fn name_reserved(n: string) -> bool {
 fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
   let mut ms = new_syms();
   let is_prelude = m.path == "<prelude>";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < m.pf.decls.len() {
     let d = m.pf.decls.get(i).get();
     if !is_prelude {
@@ -206,7 +206,7 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
       let mut overs = Vec[FnSym] { buf: [], n: 0 };
       match ms.fns.get(d.name) {
         Option.Some(existing) => {
-          let mut j = 0;
+          let mut j: usize = 0;
           while j < existing.len() {
             overs.push(existing.get(j).get());
             j = j + 1;
@@ -219,13 +219,13 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
     } else if d.kind == NodeKind.ImplDecl {
       // impl methods are ordinary methods of the target (the owner
       // rides the node from the parse)
-      let mut k = 0;
+      let mut k: usize = 0;
       while k < d.methods.len() {
         let f = d.methods.get(k).get();
         let mut overs = Vec[FnSym] { buf: [], n: 0 };
         match ms.fns.get(f.name) {
           Option.Some(existing) => {
-            let mut j = 0;
+            let mut j: usize = 0;
             while j < existing.len() {
               overs.push(existing.get(j).get());
               j = j + 1;
@@ -254,7 +254,7 @@ pub fn syms_of(ck: Ck, m: Module) -> Option[ModSyms] {
 // slice, unit when unannotated — the fix-19 lane law)
 pub fn fn_type_of(f: Node) -> Ty {
   let mut ps = Vec[Ty] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < f.params.len() {
     match f.params.get(i).get().ty {
       Option.Some(t) => {
@@ -364,14 +364,14 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
     },
   };
   m.pf = pf;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < pf.decls.len() {
     let d = pf.decls.get(i).get();
     if d.kind == NodeKind.Fn {
       let mut overs = Vec[FnSym] { buf: [], n: 0 };
       match ck.pre.fns.get(d.name) {
         Option.Some(existing) => {
-          let mut j = 0;
+          let mut j: usize = 0;
           while j < existing.len() {
             overs.push(existing.get(j).get());
             j = j + 1;
@@ -400,7 +400,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
       return Result.Err(e);
     },
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < g.modules.len() {
     let m = g.modules.get(i).get();
     match syms_of_module(mut ck, m) {
@@ -464,7 +464,7 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
   // lowering context never imported — the whole graph resolves
   // in load order; the check phase never reaches here
   if ck.emit_ladder {
-    let mut gi = 0;
+    let mut gi: usize = 0;
     while gi < ck.g.modules.len() {
       let gm = ck.g.modules.get(gi).get();
       if gm.path == m.path {
@@ -500,7 +500,7 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
     },
     Option.None => {},
   }
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < m.closure.len() {
     let cm = m.closure.get(i).get();
     match syms_of(ck, cm) {
@@ -520,7 +520,7 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
   // monomorphized clone lowers at a site whose module never
   // imported the type its concrete fields name — the whole graph
   // resolves in load order
-  let mut gi = 0;
+  let mut gi: usize = 0;
   while gi < ck.g.modules.len() {
     let gm = ck.g.modules.get(gi).get();
     match syms_of(ck, gm) {
@@ -707,7 +707,7 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
 // owner's module plus extension methods from every module the
 // user actually imported), then the prelude's.
 fn closure_has(m: Module, of: Module) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < of.closure.len() {
     if of.closure.get(i).get().path == m.path {
       return true;
@@ -718,7 +718,7 @@ fn closure_has(m: Module, of: Module) -> bool {
 }
 pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> Vec[FnSym] {
   let mut out = Vec[FnSym] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ck.g.modules.len() {
     let m = ck.g.modules.get(i).get();
     let inside = m.path == from.path || closure_has(m, from);
@@ -730,7 +730,7 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> V
       Option.Some(ms) => {
         match ms.fns.get(name) {
           Option.Some(overs) => {
-            let mut j = 0;
+            let mut j: usize = 0;
             while j < overs.len() {
               let o = overs.get(j).get();
               if o.f.owner == owner {
@@ -748,7 +748,7 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> V
   }
   match ck.pre.fns.get(name) {
     Option.Some(overs) => {
-      let mut j = 0;
+      let mut j: usize = 0;
       while j < overs.len() {
         let o = overs.get(j).get();
         if o.f.owner == owner {
@@ -784,35 +784,35 @@ pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
   }
   // same-scope duplicates refuse; nested blocks shadow legally
   // (syntax §3)
-  let mut i = ck.locals.len() - 1;
-  while i >= ck.scope_floor {
+  let mut i = ck.locals.len();
+  while i > ck.scope_floor {
+    i = i - 1;
     if ck.locals.get(i).get().name == name {
       bail(mut ck, "'" + name + "' is declared twice in this scope");
       return;
     }
-    i = i - 1;
   }
   ck.locals.push(Local { name: name, ty: t, is_mut: mutable, consumed: false });
 }
 pub fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
-  let mut i = ck.locals.len() - 1;
-  while i >= 0 {
+  let mut i = ck.locals.len();
+  while i > 0 {
+    i = i - 1;
     if ck.locals.get(i).get().name == name {
       return Option.Some(ck.locals.get(i).get().ty);
     }
-    i = i - 1;
   }
   return Option.None;
 }
 // W.0.2.3i2 (§28.2-2): the Iterator operand moved into its for —
 // is this name a consumed local binding?
 pub fn local_consumed(ck: Ck, name: string) -> bool {
-  let mut i = ck.locals.len() - 1;
-  while i >= 0 {
+  let mut i = ck.locals.len();
+  while i > 0 {
+    i = i - 1;
     if ck.locals.get(i).get().name == name {
       return ck.locals.get(i).get().consumed;
     }
-    i = i - 1;
   }
   return false;
 }
@@ -820,24 +820,24 @@ pub fn local_consumed(ck: Ck, name: string) -> bool {
 // live entry with the name — shadowing bindings above it are
 // tombstoned by the time the for's check returns)
 pub fn local_consume(mut ck: Ck, name: string) {
-  let mut i = ck.locals.len() - 1;
-  while i >= 0 {
+  let mut i = ck.locals.len();
+  while i > 0 {
+    i = i - 1;
     if ck.locals.get(i).get().name == name {
       ck.locals.get(i).get().consumed = true;
       return;
     }
-    i = i - 1;
   }
 }
 // a store rebinds the slot — the consumed mark clears
 pub fn local_unconsume(mut ck: Ck, name: string) {
-  let mut i = ck.locals.len() - 1;
-  while i >= 0 {
+  let mut i = ck.locals.len();
+  while i > 0 {
+    i = i - 1;
     if ck.locals.get(i).get().name == name {
       ck.locals.get(i).get().consumed = false;
       return;
     }
-    i = i - 1;
   }
 }
 pub fn unify_assign(mut ck: Ck, want_t: Ty, got: Ty, what: string) -> bool {
@@ -858,7 +858,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
     Option.Some(ms) => {
       match ms.fns.get(name) {
         Option.Some(overs) => {
-          let mut i = 0;
+          let mut i: usize = 0;
           while i < overs.len() {
             out.push(overs.get(i).get().f);
             i = i + 1;
@@ -876,7 +876,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
       Option.Some(hs) => {
         match hs.fns.get(name) {
           Option.Some(overs) => {
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < overs.len() {
               out.push(overs.get(i).get().f);
               i = i + 1;
@@ -890,7 +890,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
   }
   match ck.pre.fns.get(name) {
     Option.Some(overs) => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < overs.len() {
         out.push(overs.get(i).get().f);
         i = i + 1;
@@ -910,7 +910,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
             Option.Some(hs) => {
               match hs.fns.get(it.name) {
                 Option.Some(overs) => {
-                  let mut i = 0;
+                  let mut i: usize = 0;
                   while i < overs.len() {
                     out.push(overs.get(i).get().f);
                     i = i + 1;
@@ -934,7 +934,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
 pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string], mut tys: Vec[Ty]) -> bool {
   match param {
     Ty.Var(n) => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < names.len() {
         if names.get(i).get() == n {
           // unbound (the Err placeholder): bind to the arg's type
@@ -1033,7 +1033,7 @@ pub fn prelude_variant_owner(ck: Ck, name: string) -> string {
     match ck.pre.types.get(oname) {
       Option.Some(ts) => {
         if ts.decl.kind == NodeKind.EnumDecl {
-          let mut i = 0;
+          let mut i: usize = 0;
           while i < ts.decl.variants.len() {
             if ts.decl.variants.get(i).get().name == name {
               return oname;

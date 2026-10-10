@@ -71,7 +71,7 @@ pub fn environ() -> Vec[string] {
 pub fn getenv(name: string) -> Option[string] {
   let env = environ();
   let want = name + "=";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < env.len() {
     let entry = env.get(i).get_or("");
     if starts_with(entry, want) {

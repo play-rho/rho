@@ -97,8 +97,8 @@ pub fn ktest_fn(mut m: WModule, name: string, mut body: Vec[WInstr], nparams: i3
     i = i + 1;
   }
   body.push(instr(WOp.End, 0));
-  let idx = m.imports.len() + m.funcs.len();
-  let f = WFunc { tyidx: m.types.len() - 1, locals: ls, code: body, name: name };
+  let idx = (m.imports.len() + m.funcs.len()) as i32;
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name: name };
   m.funcs.push(f);
   let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
   m.exports.push(e);
@@ -119,8 +119,8 @@ pub fn ktest_fn_i64(mut m: WModule, name: string, mut body: Vec[WInstr], nparams
   m.types.push(wt);
   let ls = Vec[ValT] { buf: [], n: 0 };
   body.push(instr(WOp.End, 0));
-  let idx = m.imports.len() + m.funcs.len();
-  let f = WFunc { tyidx: m.types.len() - 1, locals: ls, code: body, name: name };
+  let idx = (m.imports.len() + m.funcs.len()) as i32;
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name: name };
   m.funcs.push(f);
   let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
   m.exports.push(e);
@@ -141,8 +141,8 @@ pub fn ktest_fn_f64(mut m: WModule, name: string, mut body: Vec[WInstr], nparams
   m.types.push(wt);
   let ls = Vec[ValT] { buf: [], n: 0 };
   body.push(instr(WOp.End, 0));
-  let idx = m.imports.len() + m.funcs.len();
-  let f = WFunc { tyidx: m.types.len() - 1, locals: ls, code: body, name: name };
+  let idx = (m.imports.len() + m.funcs.len()) as i32;
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name: name };
   m.funcs.push(f);
   let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
   m.exports.push(e);
@@ -724,7 +724,7 @@ test "wasm opcode bytes pinned against the spec" {
   pins.push(64);
   pins.push(0);
   pins.push(17);
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ops.len() {
     let b = op_bytes(ops.get(i).get());
     assert(b.prefix == pins.get(i * 2).get());
@@ -1264,13 +1264,13 @@ test "kernel float printer: exact round-trip text of 15 values" {
   wants.push("-1.0");
   wants.push("99999.5");
   wants.push("123456789012345680.0");
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < 15 {
     let want = wants.get(i).get();
     let mut args = Vec[u64] { buf: [], n: 0 };
     // fd 1 — captured, asserted below
     args.push(1);
-    args.push(bits[i as usize]);
+    args.push(bits[i]);
     let r = wasm_run(ld, "print_f64", args, 1 << 22);
     let got = r.out1;
     if !r.ok || got != want {
@@ -1318,8 +1318,8 @@ pub fn ktest_sprint_wrap(mut m: WModule, name: string, sprint_id: i32, f64_param
   let mut ls = Vec[ValT] { buf: [], n: 0 };
   ls.push(ValT.I32);
   ls.push(ValT.I32);
-  let idx = m.imports.len() + m.funcs.len();
-  let f = WFunc { tyidx: m.types.len() - 1, locals: ls, code: b, name: name };
+  let idx = (m.imports.len() + m.funcs.len()) as i32;
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: b, name: name };
   m.funcs.push(f);
   let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
   m.exports.push(e);
@@ -1341,10 +1341,10 @@ test "kernel sprint twins: i64, u64, f64 value forms match the printers" {
   iwants.push("-42");
   iwants.push("9223372036854775807");
   iwants.push("-9223372036854775808");
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < 4 {
     let mut args = Vec[u64] { buf: [], n: 0 };
-    args.push(ivals[i as usize] as u64);
+    args.push(ivals[i] as u64);
     let r = wasm_run(ld, "sp_i", args, 1 << 22);
     if !r.ok || r.out1 != iwants.get(i).get() {
       printf("sprint_i64 row {} got [{}] want [{}] ok={}\n", i, r.out1, iwants.get(i).get(), r.ok);

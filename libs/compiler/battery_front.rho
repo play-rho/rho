@@ -300,9 +300,9 @@ test "the keyword table is total" {
       kinds[42] = TokKind.F64;
       kinds[43] = TokKind.BoolTy;
       kinds[44] = TokKind.StrTy;
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < 45 {
-        assert(ts.get(i).get().kind == kinds[i as usize]);
+        assert(ts.get(i).get().kind == kinds[i]);
         i = i + 1;
       }
     },
@@ -434,9 +434,9 @@ test "the punctuation inventory scans one-for-one" {
       kinds[45] = TokKind.AmpAmp;
       kinds[46] = TokKind.PipePipe;
       kinds[47] = TokKind.Question;
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < 48 {
-        assert(ts.get(i).get().kind == kinds[i as usize]);
+        assert(ts.get(i).get().kind == kinds[i]);
         i = i + 1;
       }
     },
@@ -1423,7 +1423,8 @@ test "CUT 11c: integer literals carry an optional width suffix" {
   // refusal
   match lex.scan("0usize 0xFFu64 0b101u8 7 0x1_0i16") {
     Result.Ok(ts) => {
-      assert(ts.len() == 6);   // five tokens + eof
+      // five tokens + eof
+      assert(ts.len() == 6);
       assert(ts.get(0).get().kind == TokKind.Int);
       assert(ts.get(0).get().ival == 0);
       assert(ts.get(0).get().text == "usize");
@@ -1468,21 +1469,22 @@ test "CUT 11c: integer literals carry an optional width suffix" {
     },
   }
 }
-
 test "W.FMT-BASE: 0X/0B lex with 0x/0b (the prefix-case pair)" {
   // both spellings of the prefixed bases lex to the same tokens —
   // the CASE is fmt's to canonicalize (§4.1), never the lexer's to
   // refuse; boot's lextest carries the C twin of this row
   match lex.scan("0X1F 0B101 0Xffu8 0B1_0i16") {
     Result.Ok(ts) => {
-      assert(ts.len() == 5);   // four tokens + eof
+      // four tokens + eof
+      assert(ts.len() == 5);
       assert(ts.get(0).get().kind == TokKind.Int);
       assert(ts.get(0).get().ival == 31);
       assert(ts.get(0).get().text == "");
       assert(ts.get(1).get().ival == 5);
       assert(ts.get(2).get().ival == 255);
       assert(ts.get(2).get().text == "u8");
-      assert(ts.get(2).get().span.len == 6);   // 0Xffu8 rides whole
+      // 0Xffu8 rides whole
+      assert(ts.get(2).get().span.len == 6);
       assert(ts.get(3).get().ival == 2);
       assert(ts.get(3).get().text == "i16");
     },

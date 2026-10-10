@@ -45,7 +45,7 @@ fn main() -> i32 {
 }
 fn find_val(xs: Vec[string], key: string) -> string {
   let want = key + "=";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < xs.len() {
     let e = xs.get(i).get_or("");
     if len(e) as i32 > len(want) as i32 {

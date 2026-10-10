@@ -138,20 +138,20 @@ pub fn gen_module(mut funcs: Vec[IrFunc], ls: Layouts) -> Result[WModule, string
 // index accounts for it (the same law as boot's pre-pass)
 fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
   let mut out = Vec[string] { buf: [], n: 0 };
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < funcs.len() {
     let f = funcs.get(fi).get();
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < f.blocks.len() {
       let blk = f.blocks.get(bi).get();
-      let mut ii = 0;
+      let mut ii: usize = 0;
       while ii < blk.insts.len() {
         let ins = blk.insts.get(ii).get();
         match ins.op {
           IrOp.Call(nm, args) => {
             if len(nm) > 4 && nm[0] == 101 && nm[1] == 120 && nm[2] == 116 && nm[3] == 58 {
               let mut known = false;
-              let mut k = 0;
+              let mut k: usize = 0;
               while k < out.len() {
                 if out.get(k).get() == nm {
                   known = true;
@@ -242,11 +242,11 @@ fn ext_import_of(key: string) -> Result[ExtImp, string] {
   return Result.Ok(ExtImp { module: mod_s, field: nm, params: ps, results: rs });
 }
 fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: Vec[TestExport]) -> Result[WModule, string] {
-  let nwalkers = ls.walkers.len() as i32;
+  let nwalkers = ls.walkers.len();
   let mut m = model.wmod_new();
   // W.R10: the user host imports claim their indices first
   let exts = scan_ext_imports(funcs);
-  let mut ei = 0;
+  let mut ei: usize = 0;
   while ei < exts.len() {
     match ext_import_of(exts.get(ei).get()) {
       Result.Err(msg) => {
@@ -254,7 +254,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       },
       Result.Ok(xi) => {
         m.types.push(WType { params: xi.params, results: xi.results });
-        m.imports.push(WImport { module: xi.module, field: xi.field, tyidx: m.types.len() - 1 });
+        m.imports.push(WImport { module: xi.module, field: xi.field, tyidx: m.types.len() as i32 - 1 });
       },
     }
     ei = ei + 1;
@@ -262,14 +262,14 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // W.0.2.3g: the records must cover EVERY walker id — the struct
   // + closure walkers (1..nwalkers) AND the slice-elem family
   // (nwalkers+1..nwalkers+slice_elems) the codegen assigns later
-  let nwalk_total = nwalkers + ls.slice_elems.len() as i32;
+  let nwalk_total = nwalkers as i32 + ls.slice_elems.len() as i32;
   let kids = kernel_install(mut m, nwalk_total);
   let mut g = Gen { m: m, ids: kids, drop_hooks: Vec[DropHook] { buf: [], n: 0 }, fidx: new_iidx(), f: funcs.get(0).get(), code: Vec[WInstr] { buf: [], n: 0 }, locs: Vec[i32] { buf: [], n: 0 }, lanes: Vec[ValT] { buf: [], n: 0 }, blocal: 0, pool: 0, pool_of: Map[i32, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i32], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map[Vec[ValT], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[ValT]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0, pool_base: 8192 + 32 * (1 + nwalk_total) };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
   // the pool
   {
-    let mut si = 0;
+    let mut si: usize = 0;
     while si < statics.len() {
       let d = statics.get(si).get();
       if d.is_str {
@@ -288,33 +288,33 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // the kernel fns are already in the module — index them by name
   // (func indices count the imports first)
   let base = g.m.imports.len();
-  let mut ki = 0;
+  let mut ki: usize = 0;
   while ki < g.m.funcs.len() {
-    reg(mut g, g.m.funcs.get(ki).get().name, base + ki);
+    reg(mut g, g.m.funcs.get(ki).get().name, base as i32 + ki as i32);
     ki = ki + 1;
   }
   // W.R10: the user host imports sit at the section's head — their
   // ext keys resolve to their own import indices
-  let mut ei2 = 0;
+  let mut ei2: usize = 0;
   while ei2 < exts.len() {
-    reg(mut g, exts.get(ei2).get(), ei2);
+    reg(mut g, exts.get(ei2).get(), ei2 as i32);
     ei2 = ei2 + 1;
   }
   // the dispatch table: [0 = dummy (also the eq engine's step-0
   // black-marking sentinel)][drop walkers — k.release dispatches
   // through slot id][eq steps — k.eq's first arg, ids from
   // IrOp.EqStep]. Trampolines join after (the fn-value pre-scan).
-  let nsteps = ls.cmp_lays.len() as i32;
+  let nsteps = ls.cmp_lays.len();
   if nwalkers > 0 || nsteps > 0 || ls.slice_elems.len() > 0 {
     let dummy = gen_walker_dummy(mut g);
-    let mut widx = g.m.imports.len() + g.m.funcs.len();
+    let mut widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
     g.m.funcs.push(dummy);
     let mut seg = Vec[i32] { buf: [], n: 0 };
     seg.push(widx);
-    let mut wi = 0;
+    let mut wi: usize = 0;
     while wi < nwalkers {
       let wl = ls.walkers.get(wi).get();
-      widx = g.m.imports.len() + g.m.funcs.len();
+      widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
       let wf = gen_walker_fn(mut g, wl, widx);
       g.m.funcs.push(wf);
       seg.push(widx);
@@ -323,11 +323,11 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     // the managed slice-element walkers (slice 7b): one per
     // registered rc element kind, right after the struct walkers
     // — the ids WalkStamp stamps continue this region
-    g.nwalk = nwalkers;
-    let mut si2 = 0;
+    g.nwalk = nwalkers as i32;
+    let mut si2: usize = 0;
     while si2 < ls.slice_elems.len() {
       let swf = gen_slice_walker_fn(mut g, ls.slice_elems.get(si2).get());
-      widx = g.m.imports.len() + g.m.funcs.len();
+      widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
       g.m.funcs.push(swf);
       seg.push(widx);
       si2 = si2 + 1;
@@ -335,28 +335,28 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     // the eq steps continue the id space, the hash steps continue
     // the eq region (H1.20 slices 5a/5b)
     g.eq_base = seg.len() as i32;
-    let mut ei = 0;
+    let mut ei: usize = 0;
     while ei < nsteps {
       let plan = ls.cmp_plans.get(ei).get();
       let key = ls.cmp_lays.get(ei).get().key;
       let sf = gen_eq_step_fn(mut g, plan, key);
-      widx = g.m.imports.len() + g.m.funcs.len();
+      widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
       g.m.funcs.push(sf);
       seg.push(widx);
       ei = ei + 1;
     }
     g.hash_base = seg.len() as i32;
-    let mut hi = 0;
+    let mut hi: usize = 0;
     while hi < nsteps {
       let plan = ls.cmp_plans.get(hi).get();
       let key = ls.cmp_lays.get(hi).get().key;
       let hf = gen_hash_step_fn(mut g, plan, key);
-      widx = g.m.imports.len() + g.m.funcs.len();
+      widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
       g.m.funcs.push(hf);
       seg.push(widx);
       hi = hi + 1;
     }
-    g.m.table_min = seg.len();
+    g.m.table_min = seg.len() as i32;
     g.m.elems.push(WElem { offset: 0, funcs: seg });
   }
   // the fn-value pre-scan (defect 18's law): every FnRef in
@@ -366,18 +366,18 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // passes the capture box as param 0)
   let mut fnrefs = Vec[string] { buf: [], n: 0 };
   {
-    let mut fi0 = 0;
+    let mut fi0: usize = 0;
     while fi0 < funcs.len() {
       let f0 = funcs.get(fi0).get();
       let mut bi0: u32 = 0;
       while bi0 < f0.blocks.len() as u32 {
-        let b0 = f0.blocks.get(bi0 as i32).get();
-        let mut ii0 = 0;
+        let b0 = f0.blocks.get(bi0 as usize).get();
+        let mut ii0: usize = 0;
         while ii0 < b0.insts.len() {
           match b0.insts.get(ii0).get().op {
             IrOp.FnRef(nm) => {
               let mut seen = false;
-              let mut si = 0;
+              let mut si: usize = 0;
               while si < fnrefs.len() {
                 if fnrefs.get(si).get() == nm {
                   seen = true;
@@ -391,7 +391,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
             IrOp.CloRef(nm2, bv2) => {
               let bx = bv2;
               let mut seen2 = false;
-              let mut sj = 0;
+              let mut sj: usize = 0;
               while sj < fnrefs.len() {
                 if fnrefs.get(sj).get() == nm2 {
                   seen2 = true;
@@ -419,7 +419,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       true => g.m.table_min,
       false => 0,
     };
-    let mut si = 0;
+    let mut si: usize = 0;
     while si < fnrefs.len() {
       g.fnslots.put(fnrefs.get(si).get(), base_slot + si as i32);
       si = si + 1;
@@ -435,10 +435,10 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // callee's WFunc is not in the module yet when its caller asks.
   {
     let start = g.m.imports.len() + g.m.funcs.len();
-    let mut pi = 0;
+    let mut pi: usize = 0;
     while pi < funcs.len() {
       let pf2 = funcs.get(pi).get();
-      reg(mut g, pf2.name, start + pi as i32);
+      reg(mut g, pf2.name, start as i32 + pi as i32);
       let mut nres2 = 0;
       if !pf2.ret_void {
         if pf2.ret_lanes.len() > 0 {
@@ -456,14 +456,14 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       // degraded to the i32 lane whenever the callee's WFunc was
       // not materialized yet)
       let mut pl = Vec[ValT] { buf: [], n: 0 };
-      let mut qi = 0;
+      let mut qi: usize = 0;
       while qi < pf2.params.len() {
         let pp = pf2.params.get(qi).get();
         let n = lane_count(pp.ty);
         let mut q2: u32 = 0;
         while q2 < n {
           if n > 1 {
-            pl.push(vt_of_k(pf2.reg_lanes.get((pp.reg + q2) as i32).get()));
+            pl.push(vt_of_k(pf2.reg_lanes.get((pp.reg + q2) as usize).get()));
           } else {
             pl.push(vt_of_k(lane_k(pp.ty)));
           }
@@ -475,7 +475,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       pi = pi + 1;
     }
   };
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < funcs.len() {
     let f = funcs.get(fi).get();
     let body = gen_one(mut g, f);
@@ -485,7 +485,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       },
       false => {},
     }
-    let idx = g.m.imports.len() + g.m.funcs.len();
+    let idx = (g.m.imports.len() + g.m.funcs.len()) as i32;
     g.m.funcs.push(body);
     reg(mut g, f.name, idx);
     fi = fi + 1;
@@ -493,12 +493,12 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // §24: the drop hooks' Call immediates resolve now — every user
   // fn (the drop methods included) is registered above
   if g.drop_hooks.len() > 0 {
-    let mut hi = 0;
+    let mut hi: usize = 0;
     while hi < g.drop_hooks.len() {
       let h = g.drop_hooks.get(hi).get();
       match g.fidx.get(h.name) {
         Option.Some(tidx) => {
-          g.m.funcs.get(h.wfn - g.m.imports.len()).get().code.get(h.at).get().imm = tidx as u64;
+          g.m.funcs.get((h.wfn - g.m.imports.len() as i32) as usize).get().code.get(h.at as usize).get().imm = tidx as u64;
         },
         Option.None => {
           return Result.Err("irgen: the drop method '" + h.name + "' was not lowered");
@@ -514,7 +514,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     if g.m.elems.len() > 0 {
       seg2 = g.m.elems.get(0).get().funcs;
     }
-    let mut ti = 0;
+    let mut ti: usize = 0;
     while ti < fnrefs.len() {
       let target = fn_target(funcs, fnrefs.get(ti).get());
       match target {
@@ -532,7 +532,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
             }
           } else {
             let tr = gen_fnref_tramp(mut g, tf);
-            let widx = g.m.imports.len() + g.m.funcs.len();
+            let widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
             g.m.funcs.push(tr);
             seg2.push(widx);
           }
@@ -553,7 +553,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   let mut main_idx2 = -1;
   let mut main_void = true;
   let mut main_bad = false;
-  let mut mi = 0;
+  let mut mi: usize = 0;
   while mi < funcs.len() {
     let f = funcs.get(mi).get();
     if ends_with(f.name, ".main") {
@@ -601,13 +601,13 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let sps = Vec[ValT] { buf: [], n: 0 };
     let srs = Vec[ValT] { buf: [], n: 0 };
     g.m.types.push(WType { params: sps, results: srs });
-    let sidx = g.m.imports.len() + g.m.funcs.len();
-    g.m.funcs.push(WFunc { tyidx: g.m.types.len() - 1, locals: Vec[ValT] { buf: [], n: 0 }, code: sc, name: "_start", pub_name: false });
+    let sidx = (g.m.imports.len() + g.m.funcs.len()) as i32;
+    g.m.funcs.push(WFunc { tyidx: g.m.types.len() as i32 - 1, locals: Vec[ValT] { buf: [], n: 0 }, code: sc, name: "_start", pub_name: false });
     g.m.exports.push(WExport { kind: ExpKind.Func, name: "_start", idx: sidx });
   };
   // the test wrappers ride their own exports (H1.22): the runner
   // instantiates each fresh — per-case isolation without a fork
-  let mut ti = 0;
+  let mut ti: usize = 0;
   while ti < tests.len() {
     let te = tests.get(ti).get();
     match g.fidx.get(te.ir_name) {
@@ -644,19 +644,19 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let st = g.m.datas.get(0).get();
     let mut nb = Vec[u8] { buf: [], n: 0 };
     let srcb = st.bytes.items();
-    let mut bi = 0;
+    let mut bi: usize = 0;
     while bi < st.bytes.len() {
       nb.push(srcb[bi as usize]);
       bi = bi + 1;
     }
     let words = vec3w(K_OFF_BUMP, K_OFF_END, K_OFF_POOLTOP);
-    let mut wi2 = 0;
+    let mut wi2: usize = 0;
     while wi2 < 3 {
       let mut v = base2 as u32;
       let base = words.get(wi2).get();
-      let mut q = 0;
+      let mut q: usize = 0;
       while q < 4 {
-        nb.set(base + q, (v % 256) as u8);
+        nb.set(base as usize + q, (v % 256) as u8);
         v = v / 256;
         q = q + 1;
       }
@@ -674,7 +674,7 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
   ps.push(ValT.I32);
   let mut code = Vec[WInstr] { buf: [], n: 0 };
   let mut slot: i32 = 1;
-  let mut pi = 0;
+  let mut pi: usize = 0;
   while pi < target.params.len() {
     let pr = target.params.get(pi).get();
     let lc = lane_count(pr.ty);
@@ -693,7 +693,7 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
     if target.ret_lanes.len() > 0 {
       let mut q2: u32 = 0;
       while q2 < target.ret_lanes.len() as u32 {
-        rs.push(vt_of_k(target.ret_lanes.get(q2 as i32).get()));
+        rs.push(vt_of_k(target.ret_lanes.get(q2 as usize).get()));
         q2 = q2 + 1;
       }
     } else {
@@ -710,7 +710,7 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
   }
   code.push(instr(WOp.End, 0));
   g.m.types.push(WType { params: ps, results: rs });
-  return WFunc { tyidx: g.m.types.len() - 1, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.fnref", pub_name: false };
+  return WFunc { tyidx: g.m.types.len() as i32 - 1, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.fnref", pub_name: false };
 }
 // ---- the drop-walker fns (H1.16) ------------------------------------------------------------
 //
@@ -750,7 +750,7 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
   }
   // is the field rc? replay the layout's resolution (the loop
   // rides ftys/offs alone — closure-box walkers carry no decl)
-  let mut fi = 0;
+  let mut fi: usize = 0;
   while fi < l.ftys.len() {
     let ft = l.ftys.get(fi).get();
     let off = l.offs.get(fi).get();
@@ -895,7 +895,7 @@ fn gen_hash_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
   code.push(instr(WOp.I32Const, plan.len() as u64));
   code.push(instr(WOp.Return, 0));
   code.push(void_ctrl(WOp.End));
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < plan.len() {
     code.push(instr(WOp.LocalGet, 1));
     code.push(instr(WOp.I32Const, i as u64));
@@ -966,7 +966,7 @@ fn emit_hash_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
       code.push(instr(WOp.Call, g.ids.fnv_i32 as u64));
       hash_acc_store(mut code);
       // the live variant's payload slots, inline in this phase
-      let mut vi = 0;
+      let mut vi: usize = 0;
       while vi < variants.len() {
         let vp = variants.get(vi).get();
         if vp.len() > 0 {
@@ -974,7 +974,7 @@ fn emit_hash_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
           code.push(instr(WOp.I32Const, vi as u64));
           code.push(instr(WOp.I32Eq, 0));
           code.push(void_ctrl(WOp.If));
-          let mut si = 0;
+          let mut si: usize = 0;
           while si < vp.len() {
             emit_hash_slot(mut g, mut code, vp.get(si).get());
             si = si + 1;
@@ -993,7 +993,7 @@ fn gen_eq_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
   return WFunc { tyidx: g.ids.eq_step_type, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.cmp." + key, pub_name: false };
 }
 fn emit_plan_steps(mut g: Gen, mut code: Vec[WInstr], plan: Vec[CmpSlot]) {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < plan.len() {
     emit_one_slot(mut g, mut code, plan.get(i).get());
     i = i + 1;
@@ -1071,7 +1071,7 @@ fn emit_one_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
       code.push(instr(WOp.Call, g.ids.eq_fail as u64));
       code.push(void_ctrl(WOp.End));
       // the live variant's payload slots
-      let mut vi = 0;
+      let mut vi: usize = 0;
       while vi < variants.len() {
         let vp = variants.get(vi).get();
         if vp.len() > 0 {
@@ -1079,7 +1079,7 @@ fn emit_one_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
           code.push(instr(WOp.I32Const, vi as u64));
           code.push(instr(WOp.I32Eq, 0));
           code.push(void_ctrl(WOp.If));
-          let mut si = 0;
+          let mut si: usize = 0;
           while si < vp.len() {
             emit_one_slot(mut g, mut code, vp.get(si).get());
             si = si + 1;

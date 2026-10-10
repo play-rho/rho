@@ -41,7 +41,7 @@ pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < ts.decl.variants.len() {
               if ts.decl.variants.get(i).get().name == pat.name {
                 if ts.decl.variants.get(i).get().form != 0 {
@@ -77,7 +77,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
             + format("{}", len(els)));
           return;
         }
-        let mut i = 0;
+        let mut i: usize = 0;
         while i < pat.pats.len() {
           let mut sub = pat.pats.get(i).get();
           pat_binders(mut ck, mut sub, els[i as usize]);
@@ -151,7 +151,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               return;
             }
             let mut vd: Option[VariantDef] = Option.None;
-            let mut i = 0;
+            let mut i: usize = 0;
             while i < ts.decl.variants.len() {
               if ts.decl.variants.get(i).get().name == vname {
                 vd = Option.Some(ts.decl.variants.get(i).get());
@@ -166,7 +166,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                 // the payload types ride the enum's own variables —
                 // substitute the scrutinee's instance
                 let mut gnames = Vec[string] { buf: [], n: 0 };
-                let mut gi2 = 0;
+                let mut gi2: usize = 0;
                 while gi2 < ts.decl.gparams.len() {
                   gnames.push(ts.decl.gparams.get(gi2).get().name);
                   gi2 = gi2 + 1;
@@ -176,7 +176,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                     bail(mut ck, "'" + vname + "' takes " + format("{}", v.tuple_tys.len() as i64) + " binder(s)");
                     return;
                   }
-                  let mut j = 0;
+                  let mut j: usize = 0;
                   while j < v.tuple_tys.len() {
                     let pt = ty_gsub(ty_gparamize(v.tuple_tys.get(j).get(), gnames), gnames, args);
                     pat_binders(mut ck, mut pat.pats.get(j).get(), pt);
@@ -187,12 +187,12 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                   // the shorthand (bare binder names) and the
                   // explicit form share fnames; the shorthand has
                   // no fpats — the binder IS the field pattern
-                  let mut j = 0;
+                  let mut j: usize = 0;
                   while j < pat.fnames.len() {
                     let fname = pat.fnames.get(j).get();
                     let mut found = false;
                     let mut ft = Ty.Err;
-                    let mut di = 0;
+                    let mut di: usize = 0;
                     while di < v.fields.len() {
                       if v.fields.get(di).get().name == fname {
                         found = true;
@@ -242,12 +242,12 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               bail(mut ck, "a struct pattern needs a struct scrutinee");
               return;
             }
-            let mut j = 0;
+            let mut j: usize = 0;
             while j < pat.fnames.len() {
               let fname = pat.fnames.get(j).get();
               let mut found = false;
               let mut ft = Ty.Err;
-              let mut di = 0;
+              let mut di: usize = 0;
               while di < ts.decl.fields.len() {
                 if ts.decl.fields.get(di).get().name == fname {
                   found = true;
@@ -283,7 +283,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
     ck.scope_floor = ck.locals.len();
     // bare names refine against the scrutinee first (a unit
     // variant is never a binder)
-    let mut ri = 0;
+    let mut ri: usize = 0;
     while ri < pat.pats.len() {
       let alt0 = pat.pats.get(ri).get();
       if alt0.kind == NodeKind.PatBind {
@@ -292,17 +292,17 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
       ri = ri + 1;
     }
     let first_names = binder_names(pat.pats.get(0).get());
-    let mut ai = 0;
+    let mut ai: usize = 0;
     while ai < pat.pats.len() {
       let alt = pat.pats.get(ai).get();
       if ai > 0 {
         let names = binder_names(alt);
         let mut sets_match = names.len() == first_names.len();
         if sets_match {
-          let mut ni = 0;
+          let mut ni: usize = 0;
           while ni < names.len() {
             let mut hit = false;
-            let mut fi = 0;
+            let mut fi: usize = 0;
             while fi < first_names.len() {
               if first_names.get(fi).get() == names.get(ni).get() {
                 hit = true;
@@ -321,14 +321,14 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
         // the first alternative's binders serve every alternative
         // (name-keyed reuse — later alternatives do not redeclare)
         let reuse_floor = ck.locals.len();
-        ck.scope_floor = reuse_floor;
+        ck.scope_floor = reuse_floor as usize;
         ai = ai + 1;
         continue;
       }
       pat_binders(mut ck, mut alt, t);
       ai = ai + 1;
     }
-    ck.scope_floor = outer;
+    ck.scope_floor = outer as usize;
     return;
   }
 }
@@ -352,19 +352,19 @@ pub fn collect_binders(pat: Node, mut out: Vec[string]) {
     return;
   }
   if k == NodeKind.PatVariant || k == NodeKind.PatStruct {
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < pat.pats.len() {
       collect_binders(pat.pats.get(j).get(), mut out);
       j = j + 1;
     }
-    let mut j2 = 0;
+    let mut j2: usize = 0;
     while j2 < pat.fpats.len() {
       collect_binders(pat.fpats.get(j2).get(), mut out);
       j2 = j2 + 1;
     }
   }
   if k == NodeKind.PatOr || k == NodeKind.PatTuple {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < pat.pats.len() {
       collect_binders(pat.pats.get(i).get(), mut out);
       i = i + 1;
@@ -383,10 +383,10 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
     // W.0.2.3b: irrefutable when every element sub-pattern is
     match t {
       Ty.Tuple(els) => {
-        let mut i = 0;
+        let mut i: usize = 0;
         while i < pat.pats.len() {
           let mut et = Ty.Err;
-          if i < len(els) as i32 {
+          if i < len(els) {
             et = els[i as usize];
           }
           if !pat_irrefutable(pat.pats.get(i).get(), et, ck) {
@@ -411,10 +411,10 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
             if ts.decl.kind != NodeKind.StructDecl {
               return false;
             }
-            let mut j = 0;
+            let mut j: usize = 0;
             while j < pat.fpats.len() {
               let mut ft = Ty.Err;
-              let mut di = 0;
+              let mut di: usize = 0;
               while di < ts.decl.fields.len() {
                 if ts.decl.fields.get(di).get().name == pat.fnames.get(j).get() {
                   ft = ts.decl.fields.get(di).get().ty;
@@ -445,7 +445,7 @@ pub fn pat_is_wild(pat: Node) -> bool {
     return true;
   }
   if pat.kind == NodeKind.PatOr {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < pat.pats.len() {
       if pat_is_wild(pat.pats.get(i).get()) {
         return true;
@@ -468,7 +468,7 @@ pub fn pat_is_bool_lit(pat: Node, val: bool) -> bool {
     }
   }
   if pat.kind == NodeKind.PatOr {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < pat.pats.len() {
       if pat_is_bool_lit(pat.pats.get(i).get(), val) {
         return true;
@@ -481,7 +481,7 @@ pub fn pat_is_bool_lit(pat: Node, val: bool) -> bool {
 // the exhaustiveness law by scrutinee kind (syntax §7); guards
 // never close — only an unguarded `_` (or irrefutable arm) does
 pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < arms.len() {
     let arm = arms.get(i).get();
     if arm.guard != Option.None {
@@ -504,17 +504,17 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
             let mut seen = Vec[string] { buf: [], n: 0 };
-            let mut ai = 0;
+            let mut ai: usize = 0;
             while ai < arms.len() {
               let pat = arms.get(ai).get().lhs.get();
               collect_variant_names(pat, mut seen);
               ai = ai + 1;
             }
-            let mut vi = 0;
+            let mut vi: usize = 0;
             while vi < ts.decl.variants.len() {
               let vn = ts.decl.variants.get(vi).get().name;
               let mut found = false;
-              let mut si = 0;
+              let mut si: usize = 0;
               while si < seen.len() {
                 if seen.get(si).get() == vn {
                   found = true;
@@ -539,7 +539,7 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
     Ty.Bool => {
       let mut ht = false;
       let mut hf = false;
-      let mut ai = 0;
+      let mut ai: usize = 0;
       while ai < arms.len() {
         let pat = arms.get(ai).get().lhs.get();
         if pat_is_bool_lit(pat, true) {
@@ -574,7 +574,7 @@ pub fn collect_variant_names(pat: Node, mut seen: Vec[string]) {
     return;
   }
   if pat.kind == NodeKind.PatOr {
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < pat.pats.len() {
       collect_variant_names(pat.pats.get(i).get(), mut seen);
       i = i + 1;

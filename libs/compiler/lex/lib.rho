@@ -794,7 +794,7 @@ fn big_bitlen(a: Vec[u32]) -> i32 {
   if n == 0 {
     return 0;
   }
-  return (n - 1) * 32 + limb_bitlen(a.get(n - 1).get());
+  return (n as i32 - 1) * 32 + limb_bitlen(a.get(n - 1).get());
 }
 fn big_trim(a: Vec[u32]) -> Vec[u32] {
   let mut n = a.len();
@@ -802,7 +802,7 @@ fn big_trim(a: Vec[u32]) -> Vec[u32] {
     n = n - 1;
   }
   let mut out = Vec[u32] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < n {
     out.push(a.get(i).get());
     i = i + 1;
@@ -824,7 +824,7 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
   }
   let n = a.len();
   if shift == 0 {
-    let mut i0 = 0;
+    let mut i0: usize = 0;
     while i0 < n {
       out.push(a.get(i0).get());
       i0 = i0 + 1;
@@ -833,7 +833,7 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
   }
   let back: i32 = 32 - shift;
   let mut carry: u32 = 0;
-  let mut i1 = 0;
+  let mut i1: usize = 0;
   while i1 < n {
     let v = a.get(i1).get();
     out.push(v << shift as u32 | carry);
@@ -850,7 +850,7 @@ fn big_mul_add(a: Vec[u32], m: u32, add: u32) -> Vec[u32] {
   let mut out = Vec[u32] { buf: [], n: 0 };
   let mut carry: u64 = add as u64;
   let n = a.len();
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < n {
     let cur = a.get(i).get() as u64 * (m as u64) + carry;
     out.push((cur & 4294967295) as u32);
@@ -868,10 +868,10 @@ fn big_mul(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
   let mut out = Vec[u32] { buf: [], n: 0 };
   let an = a.len();
   let bn = b.len();
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < an {
     let mut carry: u64 = 0;
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < bn || carry != 0 {
       let mut cur = carry;
       if j < bn {
@@ -898,8 +898,9 @@ fn big_cmp(a: Vec[u32], b: Vec[u32]) -> i32 {
     }
     return -1;
   }
-  let mut i = a.len() - 1;
-  while i >= 0 {
+  let mut i: usize = a.len();
+  while i > 0 {
+    i = i - 1;
     let x = a.get(i).get();
     let y = b.get(i).get();
     if x != y {
@@ -908,7 +909,6 @@ fn big_cmp(a: Vec[u32], b: Vec[u32]) -> i32 {
       }
       return -1;
     }
-    i = i - 1;
   }
   return 0;
 }
@@ -917,7 +917,7 @@ fn big_sub(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
   let mut out = Vec[u32] { buf: [], n: 0 };
   let mut borrow: u64 = 0;
   let n = a.len();
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < n {
     let av = a.get(i).get() as u64;
     let bv: u64 = if i < b.len() {
@@ -957,7 +957,7 @@ fn big_divmod(a: Vec[u32], b: Vec[u32]) -> BigDiv {
   while bit >= 0 {
     // r = (r << 1) | a.bit(bit)
     r = big_shl(r, 1);
-    if (a.get(bit / 32).get() >> (bit % 32) as u32 & 1) == 1 {
+    if (a.get((bit / 32) as usize).get() >> (bit % 32) as u32 & 1) == 1 {
       if r.len() == 0 {
         r.push(1);
       } else {
@@ -967,7 +967,7 @@ fn big_divmod(a: Vec[u32], b: Vec[u32]) -> BigDiv {
     if big_cmp(r, b) >= 0 {
       r = big_sub(r, b);
       let li = bit / 32;
-      q.set(li, q.get(li).get() | 1 << (bit % 32) as u32);
+      q.set(li as usize, q.get(li as usize).get() | 1 << (bit % 32) as u32);
     }
     bit = bit - 1;
   }
@@ -992,10 +992,10 @@ fn big_pow10(e: i32) -> Vec[u32] {
 // the whole bignum as u64 (caller guarantees ≤ 64 bits)
 fn big_as_u64(a: Vec[u32]) -> u64 {
   let mut v: u64 = 0;
-  let mut i = a.len() - 1;
-  while i >= 0 {
-    v = v << 32 | a.get(i).get() as u64;
+  let mut i: usize = a.len();
+  while i > 0 {
     i = i - 1;
+    v = v << 32 | a.get(i).get() as u64;
   }
   return v;
 }
@@ -1358,7 +1358,7 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
       k = k + 1;
     }
     let mut t = token(TokKind.Str, span(start as u32, (i + 3 - start) as u32));
-    t.text = str_from_bytes(bytes.items(), bytes.len());
+    t.text = str_from_bytes(bytes.items(), bytes.len() as i32);
     t.triple = true;
     return Result.Ok(StrTok { tok: t, end: i + 3 });
   }
@@ -1392,7 +1392,7 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
     return Result.Err("unterminated string literal");
   }
   let mut t = token(TokKind.Str, span(start as u32, (closed + 1 - start) as u32));
-  t.text = str_from_bytes(bytes.items(), bytes.len());
+  t.text = str_from_bytes(bytes.items(), bytes.len() as i32);
   return Result.Ok(StrTok { tok: t, end: closed + 1 });
 }
 // a comment: byte span [off, off+len) into the source text,
@@ -1470,7 +1470,7 @@ pub fn normalize(src: string) -> Result[string, string] {
     }
     i = i + size;
   }
-  return Result.Ok(str_from_bytes(out.items(), out.len()));
+  return Result.Ok(str_from_bytes(out.items(), out.len() as i32));
 }
 // the stream ends at eof: an Eof token terminates it (an embedded
 // NUL byte ends it early, exactly as boot's C-string peek does)

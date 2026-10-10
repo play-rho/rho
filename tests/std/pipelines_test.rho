@@ -33,7 +33,7 @@ fn tovec(x: i32) -> Vec[u8] {
   return out;
 }
 fn addlen(a: i32, b: Vec[u8]) -> i32 {
-  return a + b.len();
+  return a + b.len() as i32;
 }
 fn odd(x: i32) -> bool {
   return x % 2 == 1;

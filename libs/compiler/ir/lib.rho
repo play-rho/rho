@@ -72,7 +72,7 @@ pub fn Pipeline.add(mut self, p: Pass) {
 }
 pub fn Pipeline.names(self) -> string {
   let mut out = "";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < self.passes.len() {
     if i > 0 {
       out = out + ", ";
@@ -86,7 +86,7 @@ pub fn Pipeline.names(self) -> string {
 // list, nothing else. A pass refusal rides Result.Err.
 pub fn Pipeline.apply(self, f: IrFunc) -> Result[IrFunc, string] {
   let mut cur = f;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < self.passes.len() {
     let p = self.passes.get(i).get();
     cur = match passes.run_pass(p.name, cur) {

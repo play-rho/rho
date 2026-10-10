@@ -66,7 +66,7 @@ done
         gen "  files.push(\"$TMP/t$i.rho\");"
         i=$(( i + 1 ))
     done
-    gen '  let mut i = 0;'
+    gen '  let mut i: usize = 0;'
     gen '  while i < files.len() {'
     gen '    let f = files.get(i).get();'
     gen '    match io.read_file(f) {'
@@ -82,7 +82,7 @@ done
     gen '}'
 } > "$GEN"
 
-cap 300 ./build/rho run "$GEN" > /tmp/fuzz-self.log 2>/dev/null \
+cap 300 env RHO_FUEL=68719476736 ./build/rho run "$GEN" > /tmp/fuzz-self.log 2>/dev/null \
     || { rc=$?; rm -f "$GEN"
          fail "self parser run died (rc=$rc) after: $(tail -1 /tmp/fuzz-self.log)"; }
 rm -f "$GEN"

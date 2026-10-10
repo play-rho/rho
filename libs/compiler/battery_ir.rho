@@ -198,7 +198,7 @@ pub fn lower_src_fn(src: string, name: string) -> string {
       panic("check: " + e);
     },
     Result.Ok(ck) => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < ck.g.root.pf.decls.len() {
         let d = ck.g.root.pf.decls.get(i).get();
         if d.kind == NodeKind.Fn && d.name == name {
@@ -415,7 +415,7 @@ pub fn lower_pass(src: string, name: string, pass: string) -> string {
       panic("check: " + e);
     },
     Result.Ok(ck) => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < ck.g.root.pf.decls.len() {
         let d = ck.g.root.pf.decls.get(i).get();
         if d.kind == NodeKind.Fn && d.name == name {

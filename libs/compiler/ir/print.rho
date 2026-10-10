@@ -43,7 +43,7 @@ fn val_or_none(v: Val) -> string {
 }
 fn args_text(args: Vec[Val]) -> string {
   let mut out = "";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < args.len() {
     if i > 0 {
       out = out + ", ";
@@ -63,7 +63,7 @@ fn op_text(op: IrOp) -> string {
       if lane >= 0 {
         s = s + " lane " + format("{}", lane as i64);
       }
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < ops.len() {
         s = s + " " + render_val(ops.get(i).get());
         i = i + 1;
@@ -193,7 +193,7 @@ fn term_text(t: Term) -> string {
 }
 pub fn print_func(f: IrFunc) -> string {
   let mut out = "fn @" + esc(f.name) + "(";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < f.params.len() {
     if i > 0 {
       out = out + ", ";
@@ -207,13 +207,13 @@ pub fn print_func(f: IrFunc) -> string {
     out = out + " -> " + ty_name(f.ret);
   }
   out = out + " {\n";
-  let mut bi = 0;
+  let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let b = f.blocks.get(bi).get();
     out = out + "b" + format("{}", b.id as i64);
     if b.params.len() > 0 {
       out = out + "(";
-      let mut pi = 0;
+      let mut pi: usize = 0;
       while pi < b.params.len() {
         if pi > 0 {
           out = out + ", ";
@@ -225,7 +225,7 @@ pub fn print_func(f: IrFunc) -> string {
       out = out + ")";
     }
     out = out + ":\n";
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
       out = out + "  %" + format("{}", ins.dst as i64) + " = " + op_text(ins.op) + "\n";

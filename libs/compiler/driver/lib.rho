@@ -132,7 +132,7 @@ pub fn parse_args(mut args: []string) -> Cli {
   return c;
 }
 pub fn Cli.path_count(self) -> i32 {
-  return self.paths.len();
+  return self.paths.len() as i32;
 }
 pub fn Cli.first_path(self) -> string {
   return self.paths.get(0).get();
@@ -194,7 +194,7 @@ pub fn dump_tokens(fname: string, src: string) -> string {
     Result.Ok(o) => {
       let mut out = "file " + fname + "\n";
       let toks = o.toks;
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < toks.len() {
         let t = toks.get(i).get();
         if t.kind == TokKind.Ident {
@@ -263,13 +263,13 @@ fn ast_escape(s: string, triple: bool) -> string {
 }
 fn render_gparams(gp: Vec[GParam]) -> string {
   let mut out = "[";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < gp.len() {
     if i > 0 {
       out = out + " ";
     }
     out = out + gp.get(i).get().name + ":";
-    let mut b = 0;
+    let mut b: usize = 0;
     while b < gp.get(i).get().bounds.len() {
       out = out + " " + gp.get(i).get().bounds.get(b).get();
       b = b + 1;
@@ -280,7 +280,7 @@ fn render_gparams(gp: Vec[GParam]) -> string {
 }
 fn render_params(ps: Vec[Param]) -> string {
   let mut out = "";
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < ps.len() {
     if i > 0 {
       out = out + " ";
@@ -339,7 +339,7 @@ fn dump_node(n: Node, d: i32) -> string {
       out = out + " pub";
     }
     out = out + "\n";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.fields.len() {
       out = out + ind(d + 1) + "field " + n.fields.get(i).get().name + ": " + check.render(n.fields.get(i).get().ty) + "\n";
       i = i + 1;
@@ -352,13 +352,13 @@ fn dump_node(n: Node, d: i32) -> string {
       out = out + " pub";
     }
     out = out + "\n";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.variants.len() {
       let v = n.variants.get(i).get();
       out = out + ind(d + 1) + "variant " + v.name + " form=" + format("{}", v.form);
       if v.form == 1 {
         out = out + " (";
-        let mut t = 0;
+        let mut t: usize = 0;
         while t < v.tuple_tys.len() {
           if t > 0 {
             out = out + ", ";
@@ -369,7 +369,7 @@ fn dump_node(n: Node, d: i32) -> string {
         out = out + ")";
       } else if v.form == 2 {
         out = out + " {";
-        let mut t = 0;
+        let mut t: usize = 0;
         while t < v.fields.len() {
           if t > 0 {
             out = out + ", ";
@@ -390,7 +390,7 @@ fn dump_node(n: Node, d: i32) -> string {
       out = out + " pub";
     }
     out = out + "\n";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.members.len() {
       out = out + dump_node(n.members.get(i).get(), d + 1);
       i = i + 1;
@@ -403,7 +403,7 @@ fn dump_node(n: Node, d: i32) -> string {
     } else {
       "impl "
     }) + render_gparams(n.gparams) + " ";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.trait_segs.len() {
       if i > 0 {
         out = out + ".";
@@ -414,7 +414,7 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + " for " + n.target;
     if n.targs.len() > 0 {
       out = out + "[";
-      let mut t = 0;
+      let mut t: usize = 0;
       while t < n.targs.len() {
         if t > 0 {
           out = out + ", ";
@@ -425,7 +425,7 @@ fn dump_node(n: Node, d: i32) -> string {
       out = out + "]";
     }
     out = out + "\n";
-    let mut mi = 0;
+    let mut mi: usize = 0;
     while mi < n.methods.len() {
       out = out + dump_node(n.methods.get(mi).get(), d + 1);
       mi = mi + 1;
@@ -496,7 +496,7 @@ fn dump_node(n: Node, d: i32) -> string {
     if n.is_pub {
       out = out + " pub";
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.use_segs.len() {
       out = out + "." + n.use_segs.get(i).get();
       i = i + 1;
@@ -533,7 +533,7 @@ fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Block {
     out = out + "block\n";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.stmts.len() {
       out = out + dump_node(n.stmts.get(i).get(), d + 1);
       i = i + 1;
@@ -592,7 +592,7 @@ fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Path {
     out = out + "path";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.segs.len() {
       out = out + " " + n.segs.get(i).get();
       i = i + 1;
@@ -757,7 +757,7 @@ fn dump_node(n: Node, d: i32) -> string {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.arms.len() {
       out = out + dump_arm(n.arms.get(i).get(), d + 1);
       i = i + 1;
@@ -794,7 +794,7 @@ fn dump_node(n: Node, d: i32) -> string {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.args.len() {
       out = out + ind(d + 1);
       let nm = n.arg_names.get(i).get();
@@ -819,7 +819,7 @@ fn dump_node(n: Node, d: i32) -> string {
       },
       Option.None => {},
     }
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.args.len() {
       out = out + ind(d + 1);
       let nm = n.arg_names.get(i).get();
@@ -887,14 +887,14 @@ fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.StructLit {
     out = out + "struct-lit";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.segs.len() {
       out = out + " " + n.segs.get(i).get();
       i = i + 1;
     }
     if n.texprs.len() > 0 {
       out = out + " [";
-      let mut t = 0;
+      let mut t: usize = 0;
       while t < n.texprs.len() {
         if t > 0 {
           out = out + ", ";
@@ -905,7 +905,7 @@ fn dump_node(n: Node, d: i32) -> string {
       out = out + "]";
     }
     out = out + "\n";
-    let mut fi = 0;
+    let mut fi: usize = 0;
     while fi < n.fvals.len() {
       out = out + ind(d + 1) + "field " + n.fnames.get(fi).get() + "\n";
       out = out + dump_node(n.fvals.get(fi).get(), d + 2);
@@ -938,7 +938,7 @@ fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.SliceLit {
     out = out + "slice-lit\n";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       out = out + dump_node(n.pats.get(i).get(), d + 1);
       i = i + 1;
@@ -958,7 +958,7 @@ fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Tuple {
     out = out + "tuple-lit\n";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       out = out + dump_node(n.pats.get(i).get(), d + 1);
       i = i + 1;
@@ -1114,7 +1114,7 @@ fn dump_pat(n: Node, d: i32) -> string {
   }
   if k == NodeKind.PatVariant {
     let mut o = out + "pat-variant ";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.segs.len() {
       if i > 0 {
         o = o + ".";
@@ -1124,7 +1124,7 @@ fn dump_pat(n: Node, d: i32) -> string {
     }
     o = o + " form=" + format("{}", n.ival);
     if n.ival == 2 {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < n.fnames.len() {
         o = o + " :" + n.fnames.get(i).get();
         i = i + 1;
@@ -1132,7 +1132,7 @@ fn dump_pat(n: Node, d: i32) -> string {
     }
     o = o + "\n";
     if n.ival == 1 {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < n.pats.len() {
         o = o + dump_pat(n.pats.get(i).get(), d + 1);
         i = i + 1;
@@ -1142,7 +1142,7 @@ fn dump_pat(n: Node, d: i32) -> string {
   }
   if k == NodeKind.PatStruct {
     let mut o = out + "pat-struct ";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.segs.len() {
       if i > 0 {
         o = o + ".";
@@ -1151,7 +1151,7 @@ fn dump_pat(n: Node, d: i32) -> string {
       i = i + 1;
     }
     o = o + "\n";
-    let mut gi = 0;
+    let mut gi: usize = 0;
     while gi < n.fpats.len() {
       o = o + ind(d + 1) + "field " + n.fnames.get(gi).get() + "\n";
       o = o + dump_pat(n.fpats.get(gi).get(), d + 2);
@@ -1161,7 +1161,7 @@ fn dump_pat(n: Node, d: i32) -> string {
   }
   if k == NodeKind.PatOr {
     let mut o = out + "pat-or\n";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       o = o + dump_pat(n.pats.get(i).get(), d + 1);
       i = i + 1;
@@ -1170,7 +1170,7 @@ fn dump_pat(n: Node, d: i32) -> string {
   }
   if k == NodeKind.PatTuple {
     let mut o = out + "pat-tuple\n";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       o = o + dump_pat(n.pats.get(i).get(), d + 1);
       i = i + 1;
@@ -1214,7 +1214,7 @@ fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
   }
   if k == NodeKind.PatTuple || k == NodeKind.PatOr {
     let mut o = out;
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       o = dump_types_pat_binders(o, n.pats.get(i).get(), d);
       i = i + 1;
@@ -1223,7 +1223,7 @@ fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
   }
   if k == NodeKind.PatVariant {
     let mut o = out;
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.pats.len() {
       o = dump_types_pat_binders(o, n.pats.get(i).get(), d);
       i = i + 1;
@@ -1232,7 +1232,7 @@ fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
   }
   if k == NodeKind.PatStruct {
     let mut o = out;
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.fpats.len() {
       o = dump_types_pat_binders(o, n.fpats.get(i).get(), d);
       i = i + 1;
@@ -1263,7 +1263,7 @@ fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
     return out;
   }
   if n.kind == NodeKind.Block {
-    let mut i = 0;
+    let mut i: usize = 0;
     let mut o = out;
     while i < n.stmts.len() {
       o = dump_types_stmts(o, n.stmts.get(i).get(), d, ck);
@@ -1296,7 +1296,7 @@ fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
   }
   if n.kind == NodeKind.Match {
     let mut o = out;
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.arms.len() {
       o = dump_types_stmts(o, n.arms.get(i).get().body.get(), d, ck);
       i = i + 1;
@@ -1313,7 +1313,7 @@ fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
 }
 fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
   let mut o = out;
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < f.params.len() {
     // defect 104: a GENERIC owner's bare self prints its resolved
     // instance on the param row too (boot stamps the annotation)
@@ -1330,7 +1330,7 @@ fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
         Option.Some(ots2) => {
           if ots2.decl.gparams.len() > 0 {
             let mut targs = Vec[Ty] { buf: [], n: 0 };
-            let mut si = 0;
+            let mut si: usize = 0;
             while si < ots2.decl.gparams.len() {
               targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
               si = si + 1;
@@ -1371,11 +1371,11 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     if n.owner != "" {
       match check.lookup_type(ck, ck.cur_mod, n.owner) {
         Option.Some(ots) => {
-          let mut gi = 0;
+          let mut gi: usize = 0;
           while gi < ots.decl.gparams.len() {
             let og = ots.decl.gparams.get(gi).get();
             let mut clash = false;
-            let mut hj = 0;
+            let mut hj: usize = 0;
             while hj < n.gparams.len() {
               if n.gparams.get(hj).get().name == og.name {
                 clash = true;
@@ -1391,14 +1391,14 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
         Option.None => {},
       }
     }
-    let mut ni2 = 0;
+    let mut ni2: usize = 0;
     while ni2 < n.gparams.len() {
       gnames.push(n.gparams.get(ni2).get().name);
       ni2 = ni2 + 1;
     }
     if gnames.len() > 0 {
       o = o + " [";
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < gnames.len() {
         if i > 0 {
           o = o + ", ";
@@ -1409,7 +1409,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
       o = o + "]";
     }
     o = o + " (";
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < n.params.len() {
       if j > 0 {
         o = o + ", ";
@@ -1430,7 +1430,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
           Option.Some(ots2) => {
             if ots2.decl.gparams.len() > 0 {
               let mut targs = Vec[Ty] { buf: [], n: 0 };
-              let mut si = 0;
+              let mut si: usize = 0;
               while si < ots2.decl.gparams.len() {
                 targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
                 si = si + 1;
@@ -1460,7 +1460,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     let mut o = out + "struct " + n.name;
     if n.gparams.len() > 0 {
       o = o + " [";
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < n.gparams.len() {
         if i > 0 {
           o = o + ", ";
@@ -1471,7 +1471,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
       o = o + "]";
     }
     o = o + " { ";
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < n.fields.len() {
       if j > 0 {
         o = o + ", ";
@@ -1483,7 +1483,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
   }
   if k == NodeKind.EnumDecl {
     let mut o = out + "enum " + n.name + " { ";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.variants.len() {
       if i > 0 {
         o = o + ", ";
@@ -1492,7 +1492,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
       o = o + v.name;
       if v.form == 1 {
         o = o + "(";
-        let mut t = 0;
+        let mut t: usize = 0;
         while t < v.tuple_tys.len() {
           if t > 0 {
             o = o + ", ";
@@ -1503,7 +1503,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
         o = o + ")";
       } else if v.form == 2 {
         o = o + " { ";
-        let mut t2 = 0;
+        let mut t2: usize = 0;
         while t2 < v.fields.len() {
           if t2 > 0 {
             o = o + ", ";
@@ -1519,7 +1519,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
   }
   if k == NodeKind.TraitDecl {
     let mut o = out + "trait " + n.name + " { ";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.members.len() {
       if i > 0 {
         o = o + " ";
@@ -1537,7 +1537,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     }) + n.target;
     if n.targs.len() > 0 {
       o = o + " [";
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < n.targs.len() {
         if i > 0 {
           o = o + ", ";
@@ -1548,7 +1548,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
       o = o + "]";
     }
     o = o + "\n";
-    let mut j = 0;
+    let mut j: usize = 0;
     while j < n.methods.len() {
       o = dump_types_decl_ck(o + "  ", n.methods.get(j).get(), ck);
       j = j + 1;
@@ -1576,7 +1576,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
   }
   if k == NodeKind.UseDecl {
     let mut o = out + "use ";
-    let mut i = 0;
+    let mut i: usize = 0;
     while i < n.use_segs.len() {
       if i > 0 {
         o = o + ".";
@@ -1610,7 +1610,7 @@ fn native_fixup_calls(mut f: IrFunc) {
   // BrIf term args (the loop headers' first edges carry the
   // initial counter values as literals); the vregs ride lane
   // 1 / lane 3 by the literal's kind
-  let mut bi = 0;
+  let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
     let mut ni = Vec[Inst] { buf: [], n: 0 };
@@ -1618,7 +1618,7 @@ fn native_fixup_calls(mut f: IrFunc) {
     match b.term {
       Term.Br(bt, targs) => {
         let mut nargs = Vec[Val] { buf: [], n: 0 };
-        let mut ci = 0;
+        let mut ci: usize = 0;
         while ci < targs.len() {
           match targs.get(ci).get() {
             Val.I64(x) => {
@@ -1645,7 +1645,7 @@ fn native_fixup_calls(mut f: IrFunc) {
       },
       Term.BrIf(c, bt, at, be, ae) => {
         let mut nat = Vec[Val] { buf: [], n: 0 };
-        let mut ci = 0;
+        let mut ci: usize = 0;
         while ci < at.len() {
           match at.get(ci).get() {
             Val.I64(x) => {
@@ -1669,7 +1669,7 @@ fn native_fixup_calls(mut f: IrFunc) {
           ci = ci + 1;
         }
         let mut nae = Vec[Val] { buf: [], n: 0 };
-        let mut cj = 0;
+        let mut cj: usize = 0;
         while cj < ae.len() {
           match ae.get(cj).get() {
             Val.I64(x) => {
@@ -1696,14 +1696,14 @@ fn native_fixup_calls(mut f: IrFunc) {
       },
       _ => {},
     }
-    let mut ii = 0;
+    let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
       let mut rewrote = false;
       match ins.op {
         IrOp.Call(cname, cargs) => {
           let mut nargs = Vec[Val] { buf: [], n: 0 };
-          let mut ci = 0;
+          let mut ci: usize = 0;
           let mut any_const = false;
           while ci < cargs.len() {
             match cargs.get(ci).get() {
@@ -1767,10 +1767,10 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
               // the same lower walks as build_wasm_g (no test
               // wrappers on the native road): every module, the
               // prelude's plain fns, the generic instances
-              let mut mi = 0;
+              let mut mi: usize = 0;
               while mi < ck.g.modules.len() {
                 let m = ck.g.modules.get(mi).get();
-                let mut di = 0;
+                let mut di: usize = 0;
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
@@ -1795,7 +1795,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                     }
                   }
                   if d.kind == NodeKind.ImplDecl {
-                    let mut ki = 0;
+                    let mut ki: usize = 0;
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
@@ -1813,7 +1813,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
               }
               {
                 let pm = ck.prelude;
-                let mut di2 = 0;
+                let mut di2: usize = 0;
                 while di2 < pm.pf.decls.len() {
                   let d2 = pm.pf.decls.get(di2).get();
                   if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
@@ -1839,7 +1839,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 }
               };
               {
-                let mut ii2 = 0;
+                let mut ii2: usize = 0;
                 while ii2 < ck.ginsts.len() {
                   let inst = ck.ginsts.get(ii2).get();
                   let le3 = lower_into(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name);
@@ -1851,7 +1851,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
               };
               // const call args materialize
               {
-                let mut fi = 0;
+                let mut fi: usize = 0;
                 while fi < funcs.len() {
                   native_fixup_calls(mut funcs.get(fi).get());
                   fi = fi + 1;
@@ -1865,23 +1865,23 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
               let mut queue = Vec[string] { buf: [], n: 0 };
               queue.push(entry);
               seen.push(entry);
-              let mut head = 0;
+              let mut head: usize = 0;
               while head < queue.len() {
                 let want = queue.get(head).get();
                 head = head + 1;
-                let mut fi2 = 0;
+                let mut fi2: usize = 0;
                 while fi2 < funcs.len() {
                   if funcs.get(fi2).get().name == want {
                     let f2 = funcs.get(fi2).get();
-                    let mut bi3 = 0;
+                    let mut bi3: usize = 0;
                     while bi3 < f2.blocks.len() {
                       let b3 = f2.blocks.get(bi3).get();
-                      let mut ii3 = 0;
+                      let mut ii3: usize = 0;
                       while ii3 < b3.insts.len() {
                         match b3.insts.get(ii3).get().op {
                           IrOp.Call(tn, _) => {
                             let mut known2 = false;
-                            let mut si3 = 0;
+                            let mut si3: usize = 0;
                             while si3 < seen.len() {
                               if seen.get(si3).get() == tn {
                                 known2 = true;
@@ -1971,10 +1971,10 @@ pub fn dump_ir(path: string, after: string) -> string {
               let ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
               let mut out = "";
-              let mut mi = 0;
+              let mut mi: usize = 0;
               while mi < ck.g.modules.len() {
                 let m = ck.g.modules.get(mi).get();
-                let mut di = 0;
+                let mut di: usize = 0;
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
@@ -1986,7 +1986,7 @@ pub fn dump_ir(path: string, after: string) -> string {
                         let mut cur = f;
                         if after != "" {
                           // run the pipeline THROUGH the named pass
-                          let mut pi = 0;
+                          let mut pi: usize = 0;
                           let names = ir.pass_names();
                           let mut stop = false;
                           while pi < names.len() {
@@ -2031,7 +2031,7 @@ fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Mod
       return "lower " + m.path + "." + who + ": " + e;
     },
     Result.Ok(all) => {
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < all.len() {
         let pl = ir.default_pipeline();
         match pl.apply(all.get(i).get()) {
@@ -2224,12 +2224,12 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
           // the --set overrides land before folding (the const
           // folds see the overridden values)
           {
-            let mut si = 0;
+            let mut si: usize = 0;
             while si < set_names.len() {
               let name = set_names.get(si).get();
               let val = set_vals.get(si).get();
               let mut decl: Option[Node] = Option.None;
-              let mut di = 0;
+              let mut di: usize = 0;
               while di < g.root.pf.decls.len() {
                 let dd = g.root.pf.decls.get(di).get();
                 if dd.kind == NodeKind.ConstDecl && dd.name == name {
@@ -2273,10 +2273,10 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               let ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
               let mut funcs = Vec[IrFunc] { buf: [], n: 0 };
-              let mut mi = 0;
+              let mut mi: usize = 0;
               while mi < ck.g.modules.len() {
                 let m = ck.g.modules.get(mi).get();
-                let mut di = 0;
+                let mut di: usize = 0;
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
@@ -2305,7 +2305,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     }
                   }
                   if d.kind == NodeKind.ImplDecl {
-                    let mut ki = 0;
+                    let mut ki: usize = 0;
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
@@ -2327,7 +2327,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // has no statics or impls)
               {
                 let pm = ck.prelude;
-                let mut di2 = 0;
+                let mut di2: usize = 0;
                 while di2 < pm.pf.decls.len() {
                   let d2 = pm.pf.decls.get(di2).get();
                   if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
@@ -2358,7 +2358,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // the generic instances (H1.20): first-use order; the
               // list can grow while a clone's body lowers (nested
               // instantiations), so the walk is index-based
-              let mut ii = 0;
+              let mut ii: usize = 0;
               while ii < ck.ginsts.len() {
                 let inst = ck.ginsts.get(ii).get();
                 let le3 = lower_into(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name);
@@ -2375,7 +2375,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               let mut test_exports = Vec[TestExport] { buf: [], n: 0 };
               if with_tests {
                 let mut seen = Vec[string] { buf: [], n: 0 };
-                let mut ti = 0;
+                let mut ti: usize = 0;
                 while ti < ck.tests.len() {
                   let t = ck.tests.get(ti).get();
                   let mut wrap = parse.node(NodeKind.Fn, t.decl.span);
@@ -2388,7 +2388,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   }
                   let mut export = "test$" + t.name;
                   let mut dup = 0;
-                  let mut si = 0;
+                  let mut si: usize = 0;
                   while si < seen.len() {
                     if seen.get(si).get() == t.name {
                       dup = dup + 1;
@@ -2408,7 +2408,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // spans (ptr, len) with its bytes in the pool
               let mut gdefs = Vec[GDef] { buf: [], n: 0 };
               {
-                let mut si = 0;
+                let mut si: usize = 0;
                 while si < ck.statics.len() {
                   let st = ck.statics.get(si).get();
                   let mut gd = GDef { key: st.home.path + "." + st.name, ty: ir.ir_ty(st.ty), is_str: false, ival: 0, fval: 0.0, sval: "" };
@@ -2437,7 +2437,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 }
               };
               let mut names = Vec[string] { buf: [], n: 0 };
-              let mut te = 0;
+              let mut te: usize = 0;
               while te < test_exports.len() {
                 names.push(test_exports.get(te).get().export);
                 te = te + 1;
@@ -2455,7 +2455,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   let mut has_main = false;
                   {
                     let rd = g.root.pf.decls;
-                    let mut di6 = 0;
+                    let mut di6: usize = 0;
                     while di6 < rd.len() {
                       let dd = rd.get(di6).get();
                       if dd.kind == NodeKind.Fn && dd.name == "main" {
@@ -2471,14 +2471,14 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     // prelude's) by their IR names; a named fn
                     // carries its BARE decl name (boot's law —
                     // diagnostics never reference mangled names)
-                    let mut fi2 = 0;
+                    let mut fi2: usize = 0;
                     while fi2 < m2.funcs.len() {
                       let mut f2 = m2.funcs.get(fi2).get();
                       f2.pub_name = false;
-                      let mut mi2 = 0;
+                      let mut mi2: usize = 0;
                       while mi2 < ck.g.modules.len() {
                         let mmod = ck.g.modules.get(mi2).get();
-                        let mut di7 = 0;
+                        let mut di7: usize = 0;
                         while di7 < mmod.pf.decls.len() {
                           let dd2 = mmod.pf.decls.get(di7).get();
                           if dd2.kind == NodeKind.Fn && dd2.owner == "" && dd2.gparams.len() == 0 && f2.name == mmod.path + "." + dd2.name {
@@ -2503,30 +2503,30 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   // top-level fn whose IR name is path.name — the
                   // root module's fns carry bare symbols
                   {
-                    let mut ei = 0;
+                    let mut ei: usize = 0;
                     while ei < exports.len() {
                       let want = exports.get(ei).get();
                       let mut hit = -1;
-                      let mut fi3 = 0;
+                      let mut fi3: usize = 0;
                       while fi3 < m2.funcs.len() && hit < 0 {
                         if m2.funcs.get(fi3).get().name == want {
-                          hit = fi3;
+                          hit = fi3 as i32;
                         }
                         fi3 = fi3 + 1;
                       }
                       if hit < 0 {
-                        let mut mi3 = 0;
+                        let mut mi3: usize = 0;
                         while mi3 < ck.g.modules.len() && hit < 0 {
                           let mmod3 = ck.g.modules.get(mi3).get();
-                          let mut di8 = 0;
+                          let mut di8: usize = 0;
                           while di8 < mmod3.pf.decls.len() && hit < 0 {
                             let dd3 = mmod3.pf.decls.get(di8).get();
                             if dd3.kind == NodeKind.Fn && dd3.owner == "" && dd3.gparams.len() == 0 && dd3.name == want {
                               let ir_name = mmod3.path + "." + want;
-                              let mut fi4 = 0;
+                              let mut fi4: usize = 0;
                               while fi4 < m2.funcs.len() && hit < 0 {
                                 if m2.funcs.get(fi4).get().name == ir_name {
-                                  hit = fi4;
+                                  hit = fi4 as i32;
                                 }
                                 fi4 = fi4 + 1;
                               }
@@ -2539,7 +2539,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                       if hit < 0 {
                         return Result.Err("--export: '" + want + "' is not an emitted fn");
                       }
-                      m2.exports.push(WExport { kind: ExpKind.Func, name: want, idx: m2.imports.len() + hit });
+                      m2.exports.push(WExport { kind: ExpKind.Func, name: want, idx: m2.imports.len() as i32 + hit });
                       ei = ei + 1;
                     }
                   };
@@ -2570,11 +2570,11 @@ pub fn dump_types(path: string) -> string {
             },
             Result.Ok(ck) => {
               let mut out = "";
-              let mut mi = 0;
+              let mut mi: usize = 0;
               while mi < ck.g.modules.len() {
                 let m = ck.g.modules.get(mi).get();
                 out = out + "module " + m.path + "\n";
-                let mut di = 0;
+                let mut di: usize = 0;
                 while di < m.pf.decls.len() {
                   out = dump_types_decl_ck(out, m.pf.decls.get(di).get(), ck);
                   di = di + 1;
@@ -2599,7 +2599,7 @@ pub fn dump_ast(fname: string, src: string) -> string {
   match parse.parse_file(text) {
     Result.Ok(pf) => {
       let mut out = "file " + fname + "\n";
-      let mut i = 0;
+      let mut i: usize = 0;
       while i < pf.decls.len() {
         out = out + dump_node(pf.decls.get(i).get(), 1);
         i = i + 1;

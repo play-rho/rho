@@ -26,7 +26,7 @@ use std.collections.Vec;
 // ---- encode ---------------------------------------------------------------------------
 pub fn encode_code(code: Vec[WInstr]) -> []u8 {
   let out = Vec[u8] { buf: [], n: 0 };
-  let mut i = 0;
+  let mut i: usize = 0;
   while i < code.len() {
     encode_instr(mut out, code.get(i).get());
     i = i + 1;
@@ -73,8 +73,8 @@ pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
     },
     WOp.BrTable => {
       wasm.put_uleb(mut out, in2.imm);
-      let mut i = 0;
-      while i <= in2.imm as i32 && i < in2.targets.len() {
+      let mut i: usize = 0;
+      while i <= in2.imm as usize && i < in2.targets.len() {
         wasm.put_uleb(mut out, in2.targets.get(i).get() as u64);
         i = i + 1;
       }
@@ -392,14 +392,14 @@ pub fn resolve_targets(code: Vec[WInstr]) {
   // the open-block stack, sp-indexed (Vec carries no pop); entries
   // above sp are stale and never read
   let mut stack = Vec[OpenBlock] { buf: [], n: 0 };
-  let mut sp = 0;
+  let mut sp: usize = 0;
   let n = code.len();
-  let mut pc = 0;
+  let mut pc: usize = 0;
   while pc < n {
     let op = code.get(pc).get().op;
     match op {
       WOp.Block | WOp.Loop | WOp.If => {
-        let ob = OpenBlock { open_pc: pc, is_loop: op == WOp.Loop, is_if: op == WOp.If, saw_else: false, else_pc: 0, brs: Vec[i32] { buf: [], n: 0 } };
+        let ob = OpenBlock { open_pc: pc as i32, is_loop: op == WOp.Loop, is_if: op == WOp.If, saw_else: false, else_pc: 0, brs: Vec[i32] { buf: [], n: 0 } };
         if sp == stack.len() {
           stack.push(ob);
         } else {
@@ -414,8 +414,8 @@ pub fn resolve_targets(code: Vec[WInstr]) {
           let mut enc = stack.get(sp - 1).get();
           if enc.is_if && !enc.saw_else {
             enc.saw_else = true;
-            enc.else_pc = pc;
-            code.get(enc.open_pc).get().t2 = pc + 1;
+            enc.else_pc = pc as i32;
+            code.get(enc.open_pc as usize).get().t2 = (pc + 1) as i32;
           }
         }
       },
@@ -427,23 +427,23 @@ pub fn resolve_targets(code: Vec[WInstr]) {
           let ob = stack.get(sp).get();
           let after = pc + 1;
           if ob.is_if && !ob.saw_else {
-            code.get(ob.open_pc).get().t2 = pc;
+            code.get(ob.open_pc as usize).get().t2 = pc as i32;
           }
           if ob.is_loop {
-            code.get(ob.open_pc).get().t1 = ob.open_pc;
+            code.get(ob.open_pc as usize).get().t1 = ob.open_pc;
           } else {
-            code.get(ob.open_pc).get().t1 = after;
+            code.get(ob.open_pc as usize).get().t1 = after as i32;
           }
           if ob.else_pc > 0 {
-            code.get(ob.else_pc).get().t1 = after;
+            code.get(ob.else_pc as usize).get().t1 = after as i32;
           }
-          let mut i = 0;
+          let mut i: usize = 0;
           while i < ob.brs.len() {
             let brpc = ob.brs.get(i).get();
             if ob.is_loop {
-              code.get(brpc).get().t1 = ob.open_pc;
+              code.get(brpc as usize).get().t1 = ob.open_pc;
             } else {
-              code.get(brpc).get().t1 = after;
+              code.get(brpc as usize).get().t1 = after as i32;
             }
             i = i + 1;
           }
@@ -451,16 +451,16 @@ pub fn resolve_targets(code: Vec[WInstr]) {
       },
       WOp.Br | WOp.BrIf => {
         let depth = code.get(pc).get().imm;
-        if depth as i32 >= sp {
+        if depth as usize >= sp {
           // the branch leaves the function
           code.get(pc).get().t1 = -1;
         } else {
-          let mut target = stack.get(sp - 1 - depth as i32).get();
+          let mut target = stack.get(sp - 1 - depth as usize).get();
           if target.is_loop {
             code.get(pc).get().t1 = target.open_pc;
           } else {
             // patched when the block closes
-            target.brs.push(pc);
+            target.brs.push(pc as i32);
           }
         }
       },

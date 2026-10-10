@@ -44,7 +44,7 @@ done
     for f in $FILES; do
         gen "  files.push(\"$f\");"
     done
-    gen '  let mut i = 0;'
+    gen '  let mut i: usize = 0;'
     gen '  while i < files.len() {'
     gen '    let f = files.get(i).get();'
     gen '    printf("{}", driver.dump_types(f));'
@@ -54,7 +54,7 @@ done
     gen '}'
 } > "$GEN"
 
-cap 600 ./build/rho run "$GEN" > /tmp/tp-self.ty 2>/dev/null \
+cap 600 env RHO_FUEL=68719476736 ./build/rho run "$GEN" > /tmp/tp-self.ty 2>/dev/null \
     || { rm -f "$GEN"; fail "self run refused"; }
 rm -f "$GEN"
 

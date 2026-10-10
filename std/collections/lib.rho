@@ -20,9 +20,9 @@
 //     cannot express [V: Eq, K: Eq, Hash] at once.
 pub struct Vec[T] {
   buf: []T,
-  n: i32,
+  n: usize,
 }
-fn next_cap(cur: i32) -> i32 {
+fn next_cap(cur: usize) -> usize {
   if cur < 4 {
     return 4;
   }
@@ -32,26 +32,26 @@ fn next_cap(cur: i32) -> i32 {
   return cur + cur / 2;
 }
 pub fn Vec.push(mut self, v: T) {
-  if self.n >= len(self.buf) as i32 {
+  if self.n >= len(self.buf) {
     let mut fresh = make([]T, next_cap(self.n), v);
     let mut i: usize = 0;
-    while i < self.n as usize {
+    while i < self.n {
       fresh[i] = self.buf[i];
       i = i + 1;
     }
     self.buf = fresh;
   }
-  self.buf[self.n as usize] = v;
+  self.buf[self.n] = v;
   self.n = self.n + 1;
 }
 // the shared growth step (0.2.2): grow a full buffer by the
 // next_cap law, filling the fresh cells with `fill` (a make()
 // fill value — every fresh cell is written before it is read)
 fn Vec.ensure(mut self, fill: T) {
-  if self.n >= len(self.buf) as i32 {
+  if self.n >= len(self.buf) {
     let mut fresh = make([]T, next_cap(self.n), fill);
     let mut i: usize = 0;
-    while i < self.n as usize {
+    while i < self.n {
       fresh[i] = self.buf[i];
       i = i + 1;
     }
@@ -61,54 +61,54 @@ fn Vec.ensure(mut self, fill: T) {
 // remove and return the LAST element; None when empty (the
 // buffer keeps its capacity — n is the length)
 pub fn Vec.pop(mut self) -> Option[T] {
-  if self.n <= 0 {
+  if self.n == 0 {
     return Option.None;
   }
   self.n = self.n - 1;
-  return Option.Some(self.buf[self.n as usize]);
+  return Option.Some(self.buf[self.n]);
 }
 // insert at index `at`, shifting the tail right; false (and no
 // effect) when at is outside 0..=n
-pub fn Vec.insert(mut self, at: i32, v: T) -> bool {
-  if at < 0 || at > self.n {
+pub fn Vec.insert(mut self, at: usize, v: T) -> bool {
+  if at > self.n {
     return false;
   }
   self.ensure(v);
   let mut i = self.n;
   while i > at {
-    self.buf[i as usize] = self.buf[(i - 1) as usize];
+    self.buf[i] = self.buf[i - 1];
     i = i - 1;
   }
-  self.buf[at as usize] = v;
+  self.buf[at] = v;
   self.n = self.n + 1;
   return true;
 }
 // remove and return the element at `at`, shifting the tail
 // left over it; None (and no effect) when at is outside 0..n
-pub fn Vec.remove_at(mut self, at: i32) -> Option[T] {
-  if at < 0 || at >= self.n {
+pub fn Vec.remove_at(mut self, at: usize) -> Option[T] {
+  if at >= self.n {
     return Option.None;
   }
-  let out = self.buf[at as usize];
+  let out = self.buf[at];
   let mut i = at;
   while i + 1 < self.n {
-    self.buf[i as usize] = self.buf[(i + 1) as usize];
+    self.buf[i] = self.buf[i + 1];
     i = i + 1;
   }
   self.n = self.n - 1;
   return Option.Some(out);
 }
 pub fn Vec.first(self) -> Option[T] {
-  if self.n <= 0 {
+  if self.n == 0 {
     return Option.None;
   }
   return Option.Some(self.buf[0]);
 }
 pub fn Vec.last(self) -> Option[T] {
-  if self.n <= 0 {
+  if self.n == 0 {
     return Option.None;
   }
-  return Option.Some(self.buf[(self.n - 1) as usize]);
+  return Option.Some(self.buf[self.n - 1]);
 }
 // length to zero; the buffer's memory returns through the
 // counted-block overwrite law (the empty slice assignment)
@@ -116,20 +116,20 @@ pub fn Vec.clear(mut self) {
   self.n = 0;
   self.buf = [];
 }
-pub fn Vec.len(self) -> i32 {
+pub fn Vec.len(self) -> usize {
   return self.n;
 }
-pub fn Vec.get(self, i: i32) -> Option[T] {
-  if i < 0 || i >= self.n {
+pub fn Vec.get(self, i: usize) -> Option[T] {
+  if i >= self.n {
     return Option.None;
   }
-  return Option.Some(self.buf[i as usize]);
+  return Option.Some(self.buf[i]);
 }
-pub fn Vec.set(mut self, i: i32, v: T) {
-  self.buf[i as usize] = v;
+pub fn Vec.set(mut self, i: usize, v: T) {
+  self.buf[i] = v;
 }
 pub fn Vec.items(self) -> []T {
-  return self.buf[0..self.n as usize];
+  return self.buf[0..self.n];
 }
 pub fn Vec.each(self, f: fn(T)) {
   let mut i: usize = 0;
@@ -299,20 +299,20 @@ pub struct Map[V, K: Eq, Hash] {
   keys: []Option[K],
   vals: []Option[V],
   state: []u8,
-  count: i32,
+  count: usize,
 }
-pub fn Map.len(self) -> i32 {
+pub fn Map.len(self) -> usize {
   return self.count;
 }
 // grow the table so `want` live entries stay under the load
 // factor (0.2.2): the capacity is the next power of two ≥ 2*want
 // (min 8); a want that already fits is a no-op
-pub fn Map.reserve(mut self, want: i32) {
-  if want <= 0 {
+pub fn Map.reserve(mut self, want: usize) {
+  if want == 0 {
     return;
   }
   let mut need: usize = 8;
-  while need < (want * 2) as usize {
+  while need < want * 2 {
     need = need * 2;
   }
   if need <= len(self.state) {
@@ -342,7 +342,7 @@ fn Map.rehash(mut self, newcap: usize) {
   self.state = nstate;
 }
 pub fn Map.put(mut self, k: K, v: V) {
-  if len(self.state) == 0 || self.count * 2 >= len(self.state) as i32 {
+  if len(self.state) == 0 || self.count * 2 >= len(self.state) {
     let cap = len(self.state);
     let mut want: usize = 8;
     if cap > 0 {
@@ -350,45 +350,47 @@ pub fn Map.put(mut self, k: K, v: V) {
     }
     self.rehash(want);
   }
-  let cap = len(self.state) as i32;
-  let mut i = (k.hash() & (cap - 1) as u64) as i32;
-  let mut hole = -1;
+  let cap = len(self.state);
+  let mut i = (k.hash() & (cap - 1) as u64) as usize;
+  // `cap` doubles as the unset sentinel: probe indices stay
+  // below it, so hole == cap means "no hole seen yet"
+  let mut hole = cap;
   let mut probing = true;
   while probing {
-    if self.state[i as usize] == 1 {
-      if self.keys[i as usize].get() == k {
-        self.vals[i as usize] = Option.Some(v);
+    if self.state[i] == 1 {
+      if self.keys[i].get() == k {
+        self.vals[i] = Option.Some(v);
         return;
       }
     } else {
-      if hole < 0 {
+      if hole == cap {
         hole = i;
       }
-      if self.state[i as usize] == 0 {
+      if self.state[i] == 0 {
         probing = false;
       }
     }
     i = i + 1 & cap - 1;
   }
-  self.keys[hole as usize] = Option.Some(k);
-  self.vals[hole as usize] = Option.Some(v);
-  self.state[hole as usize] = 1;
+  self.keys[hole] = Option.Some(k);
+  self.vals[hole] = Option.Some(v);
+  self.state[hole] = 1;
   self.count = self.count + 1;
 }
 pub fn Map.get(self, k: K) -> Option[V] {
-  let cap = len(self.state) as i32;
+  let cap = len(self.state);
   if cap == 0 {
     return Option.None;
   }
-  let mut i = (k.hash() & (cap - 1) as u64) as i32;
-  let mut steps = 0;
+  let mut i = (k.hash() & (cap - 1) as u64) as usize;
+  let mut steps: usize = 0;
   while steps < cap {
-    if self.state[i as usize] == 1 {
-      if self.keys[i as usize].get() == k {
-        return self.vals[i as usize];
+    if self.state[i] == 1 {
+      if self.keys[i].get() == k {
+        return self.vals[i];
       }
     } else {
-      if self.state[i as usize] == 0 {
+      if self.state[i] == 0 {
         return Option.None;
       }
     }
@@ -408,23 +410,23 @@ pub fn Map.has(self, k: K) -> bool {
   }
 }
 pub fn Map.remove(mut self, k: K) -> bool {
-  let cap = len(self.state) as i32;
+  let cap = len(self.state);
   if cap == 0 {
     return false;
   }
-  let mut i = (k.hash() & (cap - 1) as u64) as i32;
-  let mut steps = 0;
+  let mut i = (k.hash() & (cap - 1) as u64) as usize;
+  let mut steps: usize = 0;
   while steps < cap {
-    if self.state[i as usize] == 1 {
-      if self.keys[i as usize].get() == k {
-        self.keys[i as usize] = Option.None;
-        self.vals[i as usize] = Option.None;
-        self.state[i as usize] = 2;
+    if self.state[i] == 1 {
+      if self.keys[i].get() == k {
+        self.keys[i] = Option.None;
+        self.vals[i] = Option.None;
+        self.state[i] = 2;
         self.count = self.count - 1;
         return true;
       }
     } else {
-      if self.state[i as usize] == 0 {
+      if self.state[i] == 0 {
         return false;
       }
     }
