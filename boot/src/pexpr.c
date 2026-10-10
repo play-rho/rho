@@ -333,8 +333,14 @@ static Node *parse_primary(P *p) {
         return n;
     }
     case T_FLOAT: {
+        Token *t = p_cur(p);
         Node *n = p_new(p, ND_FLOAT);
-        n->u.lit.fval = p_cur(p)->fval;
+        n->u.lit.fval = t->fval;
+        // W.0.2.4b: the verbatim spelling rides the node — fmt
+        // replays the user's text (1.5e3 stays 1.5e3), never the
+        // re-canonicalized value
+        n->u.lit.ftext = arena_strndup(g_ar, p->text + t->span.off,
+                                       (usize)t->span.len);
         p->pos++;
         return n;
     }

@@ -177,10 +177,12 @@ static void paren_law(void) {
     free(b);
 }
 
-// float literals print with the EXACT 17-digit text (the runtime
-// law): the old %g printer silently changed values (1e308-class
-// literals lost 11 digits; 2^52 became 4.5036e+15)
-static void float_literal_exactness(void) {
+// W.0.2.4b: float literals REPLAY their source spelling (the
+// exponent letter, the sign, the groupings ride verbatim); the
+// 17-digit canonical text remains the runtime/print law only.
+// The old row asserted value re-rendering (0.1 printing as its
+// 17-digit expansion) — exactly the deletion this law retires
+static void float_spelling_preservation(void) {
     const char *src =
         "fn main() -> i32 {\n"
         "  let a = 0.1;\n"
@@ -188,34 +190,63 @@ static void float_literal_exactness(void) {
         "  let c = 1.7976931348623157e308;\n"
         "  let d = 4503599627370496.0;\n"
         "  let e = 1.5e-5;\n"
-        "  let f = 0.05;\n"
+        "  let f = 1.5E-3;\n"
         "  let g = 1.23e21;\n"
         "  let h = 123.456;\n"
         "  let i = 3.14159;\n"
         "  let j = 5e-324;\n"
-        "  let k = 1e21;\n"
+        "  let k = 1_0.5;\n"
         "  let m = 0.0;\n"
-        "  let n = 2.5;\n"
+        "  let n = 2.5E+8;\n"
         "  return 0;\n"
         "}\n";
     char *a = fmt_once(src);
     T_CHECK(a != NULL);
     if (!a) return;
-    // canonical text (one line per binding; 0.1 expands to its
-    // 17-digit form, 3.14159 to the true double's digits)
+    // every spelling sits at its own fixpoint
     const char *want[] = {
-        "0.10000000000000001", "10000000000000000.0",
-        "1.7976931348623157e308", "4503599627370496.0",
-        "1.5e-5", "0.050000000000000003", "1.23e21", "123.456",
-        "3.1415899999999999", "4.9406564584124654e-324", "1e21",
-        "0.0", "2.5",
+        "0.1", "1e16", "1.7976931348623157e308",
+        "4503599627370496.0", "1.5e-5", "1.5E-3", "1.23e21",
+        "123.456", "3.14159", "5e-324", "1_0.5", "0.0", "2.5E+8",
     };
     for (usize k = 0; k < sizeof want / sizeof want[0]; k++) {
         char pat[64];
         snprintf(pat, sizeof pat, "= %s;", want[k]);
         t_ok(strstr(a, pat) != NULL,
-             "float literal must print exactly: %s", pat + 2);
+             "float spelling must ride verbatim: %s", pat + 2);
     }
+    free(a);
+}
+
+// W.0.2.4b's preservation pins: the annotation the user wrote is
+// never deleted, an unannotated let gains nothing, and the
+// qualified enum path stays qualified (the bare form stays bare)
+static void preservation_pins(void) {
+    const char *src =
+        "fn main() -> i32 {\n"
+        "  let x: i64 = 4;\n"
+        "  let y = 4;\n"
+        "  let mut z: usize = 0usize;\n"
+        "  match Result.Ok(3) {\n"
+        "    Result.Ok(v) => { return v; },\n"
+        "    Result.Err(_) => { return 1; },\n"
+        "  }\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    t_ok(strstr(a, "let x: i64 = 4;") != NULL,
+         "the written annotation must stay");
+    t_ok(strstr(a, "let y = 4;") != NULL,
+         "the bare let must gain no annotation");
+    t_ok(strstr(a, "let mut z: usize = 0usize;") != NULL,
+         "the suffix spelling must stay");
+    t_ok(strstr(a, "match Result.Ok(3) {") != NULL,
+         "the qualified scrutinee path must stay");
+    t_ok(strstr(a, "Result.Ok(v) =>") != NULL,
+         "the qualified arm path must stay");
+    t_ok(strstr(a, "Result.Err(_) =>") != NULL,
+         "the qualified variant path must stay");
     free(a);
 }
 
@@ -458,7 +489,8 @@ static Test tests[] = {
     { "braces_always_break (W.R14)", braces_always_break },
     { "tail_expression_law", tail_expression_law },
     { "paren_law", paren_law },
-    { "float_literal_exactness", float_literal_exactness },
+    { "float_spelling_preservation", float_spelling_preservation },
+    { "preservation_pins", preservation_pins },
     { "literal_base_law (W.FMT-BASE)", literal_base_law },
     { 0, 0 },
 };

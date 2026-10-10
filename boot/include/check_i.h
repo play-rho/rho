@@ -125,6 +125,18 @@ struct Ck {
     bool let_pat;            // W.0.2.3b: inside a destructuring let's
                              // pattern — the one place `mut` binders
                              // are legal (match arms refuse them)
+    // W.0.2.4a: the current block's statement tail — an open
+    // bare-literal let scans it for width demands (context-driven
+    // inference). cur_blk/cur_blk_n name the array, cur_blk_i the
+    // statement under check; NULL outside block iteration
+    Node **cur_blk;
+    usize cur_blk_n, cur_blk_i;
+    Node **oin_seen;   // W.0.2.4a: one shared visited buffer per
+                       // check (cleared per scan) — the walk's
+                       // totality guard
+    bool in_oin;   // W.0.2.4a: a probe's nested check (method
+                   // resolution, generic clones) never launches
+                   // its own scan — the reentrancy guard
     bool ok;
     // --set overrides ride B5.1
 };
@@ -164,11 +176,20 @@ struct Local {
                              // its for — reads after the loop refuse
                              // (§28.2-2); a store rebinds and clears it
     Node *let;
+    bool open_lit;           // W.0.2.4a: a bare-literal initializer,
+                             // no annotation — the binding may still
+                             // freeze to a demanded width at a use site
     int scope_marker;        // 1 = block frame marker (not a binding)
     struct Local *up;
 };
 
 typedef struct Ck Ck;
+
+// W.0.2.4a: the open-binding freeze at demand sites (check_stmt.c).
+// Tri-state: 0 frozen, 1 blocked (the ordinary refusal stands),
+// 2 refused (the negated/fit law already spoke — suppress)
+int oin_bin_freeze2(Ck *c, Node *l, Node *r, Ty *lt, Ty *rt);
+int oin_try_freeze2(Ck *c, Node *e, Ty *want);
 
 // check.c — symbol tables, prelude, resolution
 Sym decl_name(Node *d);

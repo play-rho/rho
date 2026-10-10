@@ -3412,6 +3412,241 @@ static void wr5_signed_block_pass(Node *b) {
     }
 }
 
+// ---- W.0.2.4a: contextual integer inference for bare-literal lets --------------
+//
+// A `let` whose initializer is a bare integer literal (optionally
+// negated, no suffix, no annotation) starts OPEN. At a DEMAND
+// SITE — a bin operator about to refuse same-type, an index about
+// to refuse the width, an assignment about to refuse — when one
+// side is exactly the open binding's path and the other side's
+// type is an integer, the binding FREEZES to that type in place:
+// the local retypes, this one refusal is swallowed, and checking
+// continues (every later site sees the frozen width). The freeze
+// is blocked when the binding was MENTIONED between its let and
+// the demanding statement (an earlier site already typed at the
+// default width — retyping now would emit the binding at two
+// widths); a blocked freeze leaves today's ordinary error. A
+// negated literal demands no unsigned width (11c law 3's text);
+// the literal must FIT the frozen width (the annotated-let law's
+// own text, never a silent wrap). No probes, no re-check — the
+// demand site has everything typed already.
+
+static bool oin_open_init(Node *init, bool *neg) {
+    *neg = false;
+    if (!init) return false;
+    if (init->kind == ND_UNARY && init->u.unary.op == UN_NEG) {
+        *neg = true;
+        init = init->u.unary.opnd;
+    }
+    return init->kind == ND_INT && !init->u.lit.isuff.id;
+}
+
+static bool oin_int_ty(Ty *t) {
+    return t && !ty_is_err(t) && (t->kind == TY_I8 || t->kind == TY_I16
+        || t->kind == TY_I32 || t->kind == TY_I64 || t->kind == TY_U8
+        || t->kind == TY_U16 || t->kind == TY_U32 || t->kind == TY_U64
+        || t->kind == TY_USIZE);
+}
+
+static bool oin_unsigned(Ty *t) {
+    return t->kind == TY_U8 || t->kind == TY_U16 || t->kind == TY_U32
+           || t->kind == TY_U64 || t->kind == TY_USIZE;
+}
+
+// the literal's value fits the width (the fit rule rides the
+// frozen type)
+static bool oin_fits(u64 v, Ty *t) {
+    switch (t->kind) {
+    case TY_I8:   return v <= 127;
+    case TY_I16:  return v <= 32767;
+    case TY_I32:  return v <= 2147483647u;
+    case TY_I64:  return v <= 9223372036854775807ull;
+    case TY_U8:   return v <= 255;
+    case TY_U16:  return v <= 65535;
+    case TY_U32:  return v <= 4294967295u;
+    case TY_U64: case TY_USIZE: return true;
+    default: return false;
+    }
+}
+
+// does the expr mention the name anywhere (the blocked-freeze
+// scan: a prior statement already typed the binding)
+static bool oin_mentions(Node *e, Sym name) {
+    if (!e) return false;
+    if (e->kind == ND_PATH && ALEN(e->u.path.segs) == 1
+        && sym_eq(e->u.path.segs[0], name))
+        return true;
+    switch (e->kind) {
+    case ND_BINARY:
+        return oin_mentions(e->u.binary.l, name)
+               || oin_mentions(e->u.binary.r, name);
+    case ND_UNARY:
+        return oin_mentions(e->u.unary.opnd, name);
+    case ND_AS:
+        return oin_mentions(e->u.as_.expr, name);
+    case ND_FIELD:
+        return oin_mentions(e->u.field.recv, name);
+    case ND_INDEX:
+        return oin_mentions(e->u.index.recv, name)
+               || oin_mentions(e->u.index.idx, name);
+    case ND_SLICE:
+        return oin_mentions(e->u.range.recv, name)
+               || oin_mentions(e->u.range.lo, name)
+               || oin_mentions(e->u.range.hi, name);
+    case ND_CALL:
+        if (oin_mentions(e->u.call.callee, name)) return true;
+        for (usize i = 0; i < ALEN(e->u.call.args); i++)
+            if (oin_mentions(e->u.call.args[i], name)) return true;
+        return false;
+    case ND_METHOD:
+        if (oin_mentions(e->u.method.recv, name)) return true;
+        for (usize i = 0; i < ALEN(e->u.method.args); i++)
+            if (oin_mentions(e->u.method.args[i], name)) return true;
+        return false;
+    case ND_STRUCT_LIT: case ND_VARIANT:
+        for (usize i = 0; i < ALEN(e->u.agg.fvals); i++)
+            if (oin_mentions(e->u.agg.fvals[i], name)) return true;
+        return false;
+    case ND_SLICE_LIT: case ND_TUPLE:
+        for (usize i = 0; i < ALEN(e->u.elems); i++)
+            if (oin_mentions(e->u.elems[i], name)) return true;
+        return false;
+    case ND_ARRAY_REP:
+        return oin_mentions(e->u.arep.val, name);
+    case ND_IF:
+        return oin_mentions(e->u.if_.cond, name)
+               || oin_mentions(e->u.if_.then_blk, name)
+               || oin_mentions(e->u.if_.else_blk, name);
+    default:
+        return false;
+    }
+}
+
+static bool oin_stmt_mentions(Node *st, Sym name) {
+    if (!st) return false;
+    switch (st->kind) {
+    case ND_LET:
+        if (st->u.let_.name.id && sym_eq(st->u.let_.name, name))
+            return true;   // the rebind itself ends openness
+        return oin_mentions(st->u.let_.init, name)
+               || (st->u.let_.pat
+                   && oin_mentions((Node *)st->u.let_.pat, name));
+    case ND_ASSIGN:
+        return oin_mentions(st->u.assign.lhs, name)
+               || oin_mentions(st->u.assign.rhs, name);
+    case ND_EXPR_STMT: case ND_RETURN: case ND_DEFER: case ND_Q:
+    case ND_PANIC:
+        return oin_mentions(st->u.expr1, name);
+    case ND_IF:
+        return oin_mentions(st->u.if_.cond, name)
+               || oin_stmt_mentions(st->u.if_.then_blk, name)
+               || oin_stmt_mentions(st->u.if_.else_blk, name);
+    case ND_WHILE: case ND_LOOP:
+        return oin_mentions(st->u.loop_.cond, name)
+               || oin_stmt_mentions(st->u.loop_.body, name);
+    case ND_FOR:
+        if (st->u.for_.var.id && sym_eq(st->u.for_.var, name))
+            return true;   // the loop var shadows
+        return oin_mentions(st->u.for_.iter, name)
+               || oin_mentions(st->u.for_.hi, name)
+               || oin_stmt_mentions(st->u.for_.body, name);
+    case ND_MATCH:
+        if (oin_mentions(st->u.match_.scrutinee, name)) return true;
+        for (usize i = 0; i < ALEN(st->u.match_.arms); i++)
+            if (oin_stmt_mentions(st->u.match_.arms[i], name))
+                return true;
+        return false;
+    case ND_ARM:
+        return oin_mentions(st->u.arm.guard, name)
+               || oin_stmt_mentions(st->u.arm.body, name);
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
+            if (oin_stmt_mentions(st->u.block.stmts[i], name))
+                return true;
+        return oin_mentions(st->u.block.tail, name);
+    case ND_UNSAFE:
+        return oin_stmt_mentions(st->u.expr1, name);
+    default:
+        return false;
+    }
+}
+
+// try the freeze at a demand site: e is the operand whose side is
+// the open binding, want is the demanded integer type. 0 = frozen
+// (the caller swallows its refusal and re-checks); 1 = blocked
+// (the ordinary refusal stands); 2 = REFUSED (the negated/fit law
+// already spoke — the caller suppresses its own mismatch text so
+// both compilers show exactly the one refusal)
+#define OIN_FROZEN 0
+#define OIN_BLOCKED 1
+#define OIN_REFUSED 2
+
+int oin_try_freeze2(Ck *c, Node *e, Ty *want) {
+    if (!c->cur_blk || !oin_int_ty(want)) return OIN_BLOCKED;
+    if (c->in_oin) return OIN_BLOCKED;
+    if (!e || e->kind != ND_PATH || ALEN(e->u.path.segs) != 1)
+        return OIN_BLOCKED;
+    Sem *r = sem_of(e);
+    if (!r || !r->local || !r->loc || !r->loc->open_lit || !r->loc->let)
+        return OIN_BLOCKED;
+    Local *loc = r->loc;
+    Node *let = loc->let;
+    // the current statement must live in the SAME block as the
+    // let — cur_blk_i == cur_blk_n is the TAIL position (one past
+    // the last statement; a unit body's trailing while rides it)
+    if (!c->cur_blk || c->cur_blk_i > c->cur_blk_n) return OIN_BLOCKED;
+    bool in_same_block = false;
+    usize let_idx = 0;
+    for (usize i = 0; i < c->cur_blk_n; i++)
+        if (c->cur_blk[i] == let) { let_idx = i; in_same_block = true; break; }
+    if (!in_same_block || let_idx > c->cur_blk_i) return OIN_BLOCKED;
+    // a PRIOR mention blocks the freeze (that site already typed
+    // the binding at the default width) — the current statement
+    // is the demand site itself and always mentions the name
+    for (usize i = let_idx + 1; i < c->cur_blk_i; i++)
+        if (oin_stmt_mentions(c->cur_blk[i], loc->name))
+            return OIN_BLOCKED;
+    bool neg = false;
+    if (!oin_open_init(let->u.let_.init, &neg)) return OIN_BLOCKED;
+    if (neg && oin_unsigned(want)) {
+        diag_err(let->span, "a negated literal cannot be '%s'",
+                 ty_fmt(want));
+        return OIN_REFUSED;
+    }
+    u64 iv = let->u.let_.init->kind == ND_INT
+             ? let->u.let_.init->u.lit.ival
+             : let->u.let_.init->u.unary.opnd->u.lit.ival;
+    if (!oin_fits(iv, want)) {
+        diag_err(let->span, "integer literal %llu does not fit '%s'",
+                 (unsigned long long)iv, ty_fmt(want));
+        return OIN_REFUSED;
+    }
+    // freeze: the local, the let's own sem, and the operand's sem
+    loc->ty = want;
+    loc->open_lit = false;
+    sem_of(let)->ty = want;
+    sem_of(e)->ty = want;
+    return OIN_FROZEN;
+}
+
+// the demand-site entry for the bin operator's same-type law:
+// check both directions (an open binding on either side adopts
+// the other's integer type). Same tri-state as oin_try_freeze2
+int oin_bin_freeze2(Ck *c, Node *l, Node *r, Ty *lt, Ty *rt) {
+    int a = oin_try_freeze2(c, l, rt);
+    if (a != OIN_BLOCKED) return a;
+    return oin_try_freeze2(c, r, lt);
+}
+
+// the compatibility bool forms
+bool oin_try_freeze(Ck *c, Node *e, Ty *want) {
+    return oin_try_freeze2(c, e, want) == OIN_FROZEN;
+}
+
+bool oin_bin_freeze(Ck *c, Node *l, Node *r, Ty *lt, Ty *rt) {
+    return oin_bin_freeze2(c, l, r, lt, rt) == OIN_FROZEN;
+}
+
 static void ck_stmt(Ck *c, Node *s) {
     switch (s->kind) {
     case ND_LET: {
@@ -3491,7 +3726,14 @@ static void ck_stmt(Ck *c, Node *s) {
                       "readers will misread the bare name as a constructor",
                       sym_str(s->u.let_.name));
         }
-        push_local(c, s->u.let_.name, t, s->u.let_.is_mut, s);
+        Local *nl = push_local(c, s->u.let_.name, t, s->u.let_.is_mut, s);
+        // W.0.2.4a: a bare-literal let with no annotation stays
+        // OPEN — a later use site may freeze the width
+        {
+            bool neg = false;
+            if (!ann && oin_open_init(s->u.let_.init, &neg))
+                nl->open_lit = true;
+        }
         sem_of(s)->ty = t;
         return;
     }
@@ -3523,8 +3765,21 @@ static void ck_stmt(Ck *c, Node *s) {
         Ty *lt = ck_expr(c, lhs, NULL);
         Ty *rt = ck_expr(c, s->u.assign.rhs, lt);
         if (!ty_eq(lt, rt) && !ty_is_err(lt) && !ty_is_err(rt)) {
+            // W.0.2.4a: an OPEN bare-literal binding on the lhs
+            // freezes to the typed rhs — the re-check agrees
+            if (oin_bin_freeze(c, lhs, s->u.assign.rhs, lt, rt)) {
+                Ty *lt2 = ck_expr(c, lhs, NULL);
+                Ty *rt2 = ck_expr(c, s->u.assign.rhs, lt2);
+                if (ty_eq(lt2, rt2)) {
+                    sem_of(lhs)->ty = lt2;
+                    // fall through the mut-law path below with the
+                    // frozen type (lt unused further — rebind)
+                    lt = lt2;
+                }
+            } else {
             diag_err(s->span, "assignment types differ ('%s' vs '%s')",
                      ty_fmt(lt), ty_fmt(rt));
+            }
         }
         // W.D7b lint: string '+=' allocates a fresh string each
         // append — quadratic growth; a buffer accumulator is the
@@ -3751,11 +4006,32 @@ Ty *ck_block(Ck *c, Node *b, Ty *want) {
     marker.scope_marker = 1;
     marker.up = c->cur->locals;
     c->cur->locals = &marker;
-    for (usize i = 0; i < ALEN(b->u.block.stmts); i++)
+    // W.0.2.4a: the statement tail rides the checker while the
+    // block iterates — an open bare-literal let reads it
+    Node **save_blk = c->cur_blk;
+    usize save_n = c->cur_blk_n, save_i = c->cur_blk_i;
+    c->cur_blk = b->u.block.stmts;
+    c->cur_blk_n = ALEN(b->u.block.stmts);
+    for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
+        c->cur_blk_i = i;
         ck_stmt(c, b->u.block.stmts[i]);
+    }
+    // W.0.2.4a: the TAIL checks one past the last statement — a
+    // demand site there must read let_idx < cur_blk_i (a unit
+    // body's trailing while rides the tail, not the stmt list)
+    if (b->u.block.tail) c->cur_blk_i = c->cur_blk_n;
+    c->cur_blk = save_blk;
+    c->cur_blk_n = save_n;
+    c->cur_blk_i = save_i;
     Ty *t = ty_unit();
     if (b->u.block.tail) {
+        c->cur_blk = b->u.block.stmts;
+        c->cur_blk_n = ALEN(b->u.block.stmts);
+        c->cur_blk_i = c->cur_blk_n;
         t = ck_expr(c, b->u.block.tail, want);
+        c->cur_blk = save_blk;
+        c->cur_blk_n = save_n;
+        c->cur_blk_i = save_i;
         if (s->diverges == false && b->u.block.tail)
             s->diverges = sem_of(b->u.block.tail)->diverges;
     }

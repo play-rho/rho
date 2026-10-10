@@ -159,7 +159,8 @@ carry the reason (boot-internal assertion, corpus-covered).
 | fmt | braces_always_break |  |  |
 | fmt | tail_expression_law |  |  |
 | fmt | paren_law |  |  |
-| fmt | float_literal_exactness |  |  |
+| fmt | float_spelling_preservation |  |  |
+| fmt | preservation_pins |  |  |
 | fmt | literal_base_law | facade:"fmt: the integer base law (W.FMT-BASE, formatting.md §4.1)" | landed WITH its counterpart; the §4.1 golden is boot byte output |
 | fmt | member_comment_fixpoint |  |  |
 | fmt | if_expr_statement_arms |  |  |

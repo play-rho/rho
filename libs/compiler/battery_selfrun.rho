@@ -1702,6 +1702,37 @@ test "fmt: float literals print the exact runtime text" {
   assert(fmt.float_text(123456789012345680000.0) == "123456789012345680000.0");
   assert(fmt.float_text(-2.5) == "-2.5");
 }
+test "fmt: W.0.2.4b float spellings ride verbatim + the preservation pins" {
+  // the spelling is the author's: the exponent letter, the sign,
+  // the groupings replay; float_text (the row above) stays the
+  // canonical VALUE law for runtime/print only
+  match driver.fmt_source("fn main() -> i32 {\n  let a = 1.5e3;\n  let b = 1.5E-3;\n  let c = 1_0.5;\n  let d = 0.1;\n  let e = 2.5E+8;\n  return 0;\n}\n") {
+    Result.Err(e) => {
+      panic("spell: " + e);
+    },
+    Result.Ok(t) => {
+      assert(str_contains(t, "let a = 1.5e3;"));
+      assert(str_contains(t, "let b = 1.5E-3;"));
+      assert(str_contains(t, "let c = 1_0.5;"));
+      assert(str_contains(t, "let d = 0.1;"));
+      assert(str_contains(t, "let e = 2.5E+8;"));
+    },
+  }
+  // the preservation pins: written annotations stay, bare lets
+  // gain nothing, qualified enum paths stay qualified
+  match driver.fmt_source("fn main() -> i32 {\n  let x: i64 = 4;\n  let y = 4;\n  match Result.Ok(3) {\n    Result.Ok(v) => { return v; },\n    Result.Err(_) => { return 1; },\n  }\n}\n") {
+    Result.Err(e2) => {
+      panic("pins: " + e2);
+    },
+    Result.Ok(t2) => {
+      assert(str_contains(t2, "let x: i64 = 4;"));
+      assert(str_contains(t2, "let y = 4;"));
+      assert(str_contains(t2, "match Result.Ok(3) {"));
+      assert(str_contains(t2, "Result.Ok(v) =>"));
+      assert(str_contains(t2, "Result.Err(_) =>"));
+    },
+  }
+}
 test "fmt: the verb's fixpoint and re-parse laws over the battery" {
   match driver.fmt_source("struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n") {
     Result.Err(e) => {

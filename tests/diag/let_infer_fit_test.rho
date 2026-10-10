@@ -1,0 +1,12 @@
+// spec: type-system §2.2 (W.0.2.4a) — the freeze is subject to
+// §2.2's fit rule in the frozen type: 300 cannot be u8 (the same
+// text as an annotated let, never a silent wrap)
+// expect: integer literal 300 does not fit 'u8'
+fn main() -> i32 {
+  let k: u8 = 4;
+  let mut i = 300;
+  while i < k {
+    i = i + 1;
+  }
+  return 0;
+}

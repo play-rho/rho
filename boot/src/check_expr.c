@@ -1011,9 +1011,17 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         Ty *r = ck_expr(c, e->u.binary.r, l);
         if (ty_is_err(r)) return sem_set(e, ty_err())->ty;
         if (!ty_eq(l, r)) {
-            diag_err(e->span, "operator '%s' needs both sides the same type "
-                     "('%s' vs '%s'); widen explicitly with as",
-                     binop_str(op), ty_fmt(l), ty_fmt(r));
+            // W.0.2.4a: an OPEN bare-literal binding on one side
+            // freezes to the other's integer width; the re-check
+            // through the frozen local agrees (the open flag is
+            // consumed — one freeze per binding, no loop)
+            int fz = oin_bin_freeze2(c, e->u.binary.l, e->u.binary.r,
+                                     l, r);
+            if (fz == 0) return ck_expr(c, e, want);
+            if (fz == 1)
+                diag_err(e->span, "operator '%s' needs both sides the same "
+                         "type ('%s' vs '%s'); widen explicitly with as",
+                         binop_str(op), ty_fmt(l), ty_fmt(r));
             return sem_set(e, ty_err())->ty;
         }
         if (op == OP_EQ || op == OP_NE) {
@@ -1201,15 +1209,27 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         // saturating transitional acceptances are gone)
         if (t->kind == TY_STRING) {
             if (i->kind != TY_USIZE && !ty_is_err(i)) {
-                diag_err(e->u.index.idx->span,
-                         "index needs usize, got '%s'", ty_fmt(i));
+                // W.0.2.4a: an OPEN binding freezes to the demanded
+                // usize; the re-check agrees
+                int fz = oin_try_freeze2(c, e->u.index.idx,
+                                         ty_new(TY_USIZE));
+                if (fz == 0)
+                    return ck_expr(c, e, ty_new(TY_U8));
+                if (fz == 1)
+                    diag_err(e->u.index.idx->span,
+                             "index needs usize, got '%s'", ty_fmt(i));
             }
             return sem_set(e, ty_new(TY_U8))->ty;
         }
         if (t->kind == TY_SLICE) {
             if (i->kind != TY_USIZE && !ty_is_err(i)) {
-                diag_err(e->u.index.idx->span, "index needs usize, got '%s'",
-                         ty_fmt(i));
+                int fz2 = oin_try_freeze2(c, e->u.index.idx,
+                                          ty_new(TY_USIZE));
+                if (fz2 == 0)
+                    return ck_expr(c, e, NULL);
+                if (fz2 == 1)
+                    diag_err(e->u.index.idx->span,
+                             "index needs usize, got '%s'", ty_fmt(i));
             }
             return sem_set(e, t->u.elem)->ty;
         }

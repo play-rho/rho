@@ -1,0 +1,62 @@
+// spec: type-system §2.2 (W.0.2.4a) — a `let` whose initializer
+// is a BARE integer literal starts OPEN: the block's agreeing
+// width demands freeze the binding (no demand keeps the i32
+// default). The cursor idiom `let mut i = 0; while i < len(v)`
+// compiles cast-free; an index site demands usize; an
+// assignment's typed RHS demands; arithmetic alone leaves the
+// i32 default; a shadowing rebind ends the counting.
+// exit: 0
+// out: n=3
+// out: idx=6
+// out: asg=5
+// out: arith=7
+// out: sh=2
+fn count_up(n: usize) -> usize {
+  // the param comparison: i freezes usize, i = i + 1 stays in width
+  let mut i = 0;
+  while i < n {
+    i = i + 1;
+  }
+  return i;
+}
+fn main() -> i32 {
+  // the headline idiom: the len() call form on a string
+  let s = "abc";
+  let mut i = 0;
+  while i < len(s) {
+    i = i + 1;
+  }
+  printf("n={}\n", i);
+  // an index site: j demands usize from xs[j]
+  let xs = [1, 2, 3];
+  let mut j = 0;
+  let mut idx = 0;
+  while j < len(xs) {
+    idx += xs[j];
+    j = j + 1;
+  }
+  printf("idx={}\n", idx);
+  // an assignment's typed RHS: k demands usize from the len call
+  let mut k = 0;
+  k = len(s) + 2;
+  printf("asg={}\n", k);
+  // arithmetic alone: no demand, the i32 default holds (the +
+  // folds i32 and the return adapts)
+  let a = 3;
+  let b = a + 4;
+  printf("arith={}\n", b);
+  // the shadow: the inner binding (an if-block's own m) keeps the
+  // i32 default and dies at the brace; the OUTER m froze usize at
+  // the cond, and the loop counts it to n2
+  let mut m = 0;
+  let n2: usize = 2;
+  while m < n2 {
+    if m == 0 {
+      let mut mi = 2;
+      mi = mi + 2;
+    }
+    m = m + 1;
+  }
+  printf("sh={}\n", m);
+  return 0;
+}

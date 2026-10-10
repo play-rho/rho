@@ -1,0 +1,13 @@
+// spec: type-system §2.2 (W.0.2.4a, via 11c law 3) — a NEGATED
+// bare literal cannot adopt an unsigned width at a demand site;
+// the refusal names the type (the annotated `let i: usize = -1`
+// wrap law is untouched — this is the adaptive arm's own text)
+// expect: a negated literal cannot be 'usize'
+fn main() -> i32 {
+  let n: usize = 4;
+  let mut i = -1;
+  while i < n {
+    i = i + 1;
+  }
+  return 0;
+}

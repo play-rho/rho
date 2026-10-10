@@ -1739,6 +1739,10 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         Result.Ok(v) => {
           let mut t = token(TokKind.Float, span(start as u32, (st.at - start) as u32));
           t.fval = v;
+          // W.0.2.4b: the verbatim spelling rides the token (the
+          // int-suffix field's own reuse law — Float tokens had no
+          // other use for it); fmt replays the user's text
+          t.text = src[start as usize..st.at as usize];
           out.push(t);
           at = st.at;
           continue;

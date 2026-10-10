@@ -22,6 +22,23 @@ its context demands. **Consumers**, exhaustively:
 
 With no consumer: integers are `i32`, floats are `f64`, and the value
 must fit. `bool` and `string` literals always have their own type.
+
+**Context-driven freezing for bare-literal lets (W.0.2.4a).** A
+`let` whose initializer is a bare integer literal (optionally
+negated; no width suffix, no annotation) starts *open*: at a
+demand site — a binary operator about to refuse the same-type
+law, an index or slice bound about to refuse `usize`, an
+assignment whose typed right side disagrees — an open binding on
+one side *freezes* to the other side's integer type, exactly as
+if the annotation had been written, and checking continues. The
+freeze is blocked when the binding was mentioned by an earlier
+statement of the same block (that site already typed it at the
+default width — the binding must never emit at two widths); a
+negated literal adopts no unsigned type (the suffix law's own
+refusal text), and the literal must fit the frozen type (the
+annotated-let law's text, never a silent wrap). The first demand
+wins: a later site demanding a different width meets the frozen
+binding and refuses with the ordinary same-type text.
 A literal that cannot fit its consumer is a compile error (never a
 silent wrap). For floats, **fit** means finite and representable: a
 literal that rounds to ±inf, or to zero from a nonzero literal, is

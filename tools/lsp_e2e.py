@@ -133,6 +133,54 @@ def main():
     if "(fn) main" not in r["result"]["contents"]:
         fail(f"hover missed the fn signature: {r}")
 
+    # --- W.0.2.4c: hover over a local binding reports the INFERRED type
+    # (the checker's own table — i32 standalone, usize when the
+    # context froze it)
+    infer_doc = ("fn main() {\n"
+                 "  let n: usize = 2;\n"
+                 "  let mut i = 0;\n"
+                 "  while i < n {\n"
+                 "    i = i + 1;\n"
+                 "  }\n"
+                 "}\n")
+    srv.send({"jsonrpc": "2.0", "method": "textDocument/didChange",
+              "params": {"textDocument": {"uri": uri, "version": 2},
+                         "contentChanges": [{"text": infer_doc}]}})
+    d = srv.read_msg()
+    if d.get("method") != "textDocument/publishDiagnostics":
+        fail(f"infer-doc didChange did not publish: {d.get('method')}")
+    if d["params"]["diagnostics"]:
+        fail(f"the infer doc must be clean: {d['params']['diagnostics']}")
+    srv.send({"jsonrpc": "2.0", "id": "2b",
+              "method": "textDocument/hover",
+              "params": {"textDocument": {"uri": uri},
+                         "position": {"line": 2, "character": 10}}})
+    r = srv.read_msg()
+    if r.get("id") != "2b":
+        fail("inferred-hover reply id")
+    got = r["result"]["contents"] if r.get("result") else ""
+    if "(let) i: usize" not in got:
+        fail(f"inferred hover missed the frozen width: {got!r}")
+    # and the plain default: `n` is annotated usize; a bare `k`
+    # with no demand hovers i32
+    srv.send({"jsonrpc": "2.0", "method": "textDocument/didChange",
+              "params": {"textDocument": {"uri": uri, "version": 3},
+                         "contentChanges": [{"text":
+                             "fn main() {\n  let k = 0;\n  printf(\"{}\\n\", k);\n}\n"}]}})
+    d = srv.read_msg()
+    if d.get("method") != "textDocument/publishDiagnostics":
+        fail("k-doc didChange did not publish")
+    if d["params"]["diagnostics"]:
+        fail(f"the k doc must be clean: {d['params']['diagnostics']}")
+    srv.send({"jsonrpc": "2.0", "id": "2c",
+              "method": "textDocument/hover",
+              "params": {"textDocument": {"uri": uri},
+                         "position": {"line": 1, "character": 6}}})
+    r = srv.read_msg()
+    got2 = r["result"]["contents"] if r.get("result") else ""
+    if "(let) k: i32" not in got2:
+        fail(f"inferred hover missed the i32 default: {got2!r}")
+
     # --- definition of a local decl ----------------------------------------
     srv.send({"jsonrpc": "2.0", "id": "3",
               "method": "textDocument/definition",

@@ -35,6 +35,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "check_i.h"   // W.0.2.4c: sem_of — the checker's inferred-type table
 #include "lex.h"
 #include "diag.h"
 
@@ -576,6 +577,91 @@ static void worker_definition(void *ctx_) {
     free(sink);
 }
 
+// W.0.2.4c hover-types worker: the real check pass, then one line
+// per plain let — "LET <span.off> <name> <type>" — the checker's
+// own table (one inference, three consumers: check, dump-types,
+// hover). A frozen open binding reports the frozen width.
+static void hover_lets_walk(Node *n, FILE *out) {
+    if (!n) return;
+    switch (n->kind) {
+    case ND_LET:
+        if (n->u.let_.name.id && !n->u.let_.pat) {
+            Sem *sm = sem_of(n);
+            fprintf(out, "LET %u %s %s\n", n->span.off,
+                    sym_str(n->u.let_.name),
+                    sm && sm->ty ? ty_fmt(sm->ty) : "_");
+        }
+        if (n->u.let_.init) hover_lets_walk(n->u.let_.init, out);
+        return;
+    case ND_ASSIGN:
+        hover_lets_walk(n->u.assign.lhs, out);
+        hover_lets_walk(n->u.assign.rhs, out);
+        return;
+    case ND_EXPR_STMT: case ND_RETURN: case ND_DEFER: case ND_Q:
+    case ND_PANIC: case ND_WEAK_FROM:
+        hover_lets_walk(n->u.expr1, out);
+        return;
+    case ND_IF:
+        hover_lets_walk(n->u.if_.cond, out);
+        hover_lets_walk(n->u.if_.then_blk, out);
+        hover_lets_walk(n->u.if_.else_blk, out);
+        return;
+    case ND_WHILE: case ND_LOOP:
+        hover_lets_walk(n->u.loop_.cond, out);
+        hover_lets_walk(n->u.loop_.body, out);
+        return;
+    case ND_FOR:
+        hover_lets_walk(n->u.for_.iter, out);
+        if (n->u.for_.hi) hover_lets_walk(n->u.for_.hi, out);
+        hover_lets_walk(n->u.for_.body, out);
+        return;
+    case ND_MATCH:
+        hover_lets_walk(n->u.match_.scrutinee, out);
+        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+            Node *a = n->u.match_.arms[i];
+            if (a->u.arm.guard) hover_lets_walk(a->u.arm.guard, out);
+            hover_lets_walk(a->u.arm.body, out);
+        }
+        return;
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
+            hover_lets_walk(n->u.block.stmts[i], out);
+        hover_lets_walk(n->u.block.tail, out);
+        return;
+    case ND_UNSAFE:
+        hover_lets_walk(n->u.expr1, out);
+        return;
+    case ND_CLOSURE:
+        return;   // a separate fn: its own hovers ride its own doc
+    default:
+        return;
+    }
+}
+
+static void worker_hovertypes(void *ctx_) {
+    DocCtx *c = ctx_;
+    char *sink = malloc(1 << 16);
+    if (!sink) _exit(3);
+    diag_reset();
+    diag_set_sink(sink, 1 << 16);
+    mods_overlay_set(c->path, c->text);
+    ModGraph *g = mods_load(c->path);
+    if (g && check_graph(g)) {
+        for (usize i = 0; i < ALEN(g->modules); i++) {
+            Module *m = g->modules[i];
+            if (m->pf) {
+                for (usize d = 0; d < ALEN(m->pf->decls); d++) {
+                    Node *n = m->pf->decls[d];
+                    if (n->kind != ND_FN || !n->u.fn.body) continue;
+                    hover_lets_walk(n->u.fn.body, lsp_worker_out);
+                }
+            }
+        }
+    }
+    diag_set_sink(NULL, 0);
+    free(sink);
+}
+
 // ---- in-process queries (parse-only; fast and deterministic) ----------------
 
 // parse with diagnostics captured and discarded (interactive queries
@@ -715,6 +801,40 @@ static JVal *q_hover(Doc *d, long line0, long col0) {
         JVal *hv = jobj();
         jput(hv, "contents", jstr(sig));
         return hv;
+    }
+    // W.0.2.4c: a LOCAL binding — the inferred type through the
+    // checker's own table (the frozen width included); the worker
+    // is forked and capped, a timeout degrades to the bare name
+    // (never wrong). The most recent binding at or before the
+    // hover position wins (shadowing's nearest declaration)
+    DocCtx ctx2 = { .path = d->path, .text = d->text, .query = name };
+    Worker w2;
+    if (worker_start(&w2, worker_hovertypes, &ctx2)) {
+        char *res = worker_collect(&w2);
+        if (res) {
+            char best_ty[64] = "";
+            long best_off = -1;
+            char *line = strtok(res, "\n");
+            while (line) {
+                if (strncmp(line, "LET ", 4) == 0) {
+                    unsigned lo;
+                    char nm[256], ty[64];
+                    if (sscanf(line + 4, "%u %255s %63s", &lo, nm, ty) == 3
+                        && strcmp(nm, name) == 0
+                        && (long)lo <= (long)off && (long)lo > best_off) {
+                        best_off = (long)lo;
+                        snprintf(best_ty, sizeof best_ty, "%s", ty);
+                    }
+                }
+                line = strtok(NULL, "\n");
+            }
+            if (best_off >= 0) {
+                JVal *hv2 = jobj();
+                jput(hv2, "contents",
+                     jstr(arena_sprintf(g_ar, "(let) %s: %s", name, best_ty)));
+                return hv2;
+            }
+        }
     }
     return NULL;
 }

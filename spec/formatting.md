@@ -118,17 +118,21 @@ own round-trip-to-runtime argument — which carries for floats, where
 many spellings share one value, and does NOT reach a base or a
 grouping. `TODO.md` W.FMT-BASE carries the reasoning.)
 
-**4.2 Floats.** 17 significant digits, correctly rounded
-(half-even) off the exact binary value, trailing zeros trimmed;
-fixed notation while the decimal exponent is in `[-4, 21)`,
-scientific otherwise — without `+` and without zero padding.
-Integral values keep `.0`. The canonical text is therefore *not*
-the shortest round-trip spelling: `1e-5` prints as
-`1.0000000000000001e-5`, `2.5e-7` as `2.4999999999999999e-7`,
-`1e20` as `100000000000000000000.0`. It is the same text the
-runtime prints (the "float literals print the exact runtime text"
-row, corpus 013), so a program's output and its source agree digit
-for digit.
+**4.2 Floats — the spelling rides verbatim** (W.0.2.4b, settled
+2026-10-11). A float literal prints as its own source slice:
+digits, `_` groupings, exponent letter (`e`/`E`), exponent sign —
+all preserved. `1.5e3` prints `1.5e3`, `1.5E-3` prints `1.5E-3`,
+`0.1` prints `0.1`. The earlier law re-rendered the literal by
+VALUE in the 17-digit canonical text — the same text the runtime
+prints — which deleted the author's spelling exactly where many
+spellings share one value; §4.1's own reasoning (the base, the
+grouping, the suffix ride because they are how the author said
+it) reaches the exponent form for the same cause. The canonical
+17-digit text (§5's runtime law: half-even off the exact binary
+value, fixed notation for decimal exponents in `[-4, 21)`,
+scientific otherwise, integral values keep `.0`) remains exactly
+what `print` and the fold produce — a program's OUTPUT is
+unchanged; only the source's own rendering stops re-canonicalizing.
 
 **4.3 Strings.** A triple-quoted string is verbatim: every byte
 between the delimiters rides as written. A single-quoted string is

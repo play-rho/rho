@@ -117,6 +117,9 @@ ok   file:tests/diag/int_suffix_neg_unsigned_test.rho
 ok   file:tests/diag/int_suffix_range_mixed_test.rho
 ok   file:tests/diag/iterator_moved_test.rho
 ok   file:tests/diag/iterator_seal_test.rho
+ok   file:tests/diag/let_infer_conflict_test.rho
+ok   file:tests/diag/let_infer_fit_test.rho
+ok   file:tests/diag/let_infer_neg_unsigned_test.rho
 ok   file:tests/diag/make_count_type_test.rho
 ok   file:tests/diag/make_neg_unfit_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
@@ -225,6 +228,7 @@ ok   file:tests/lang/index_lanes_trap_test.rho
 ok   file:tests/lang/index_usize_lit_test.rho
 ok   file:tests/lang/int_suffix_test.rho
 ok   file:tests/lang/labels_test.rho
+ok   file:tests/lang/let_infer_test.rho
 ok   file:tests/lang/lints_test.rho
 ok   file:tests/lang/literals_test.rho
 ok   file:tests/lang/loop_exit_edge_test.rho
@@ -323,4 +327,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-325/325 passed
+329/329 passed

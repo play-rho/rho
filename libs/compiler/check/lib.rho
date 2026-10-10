@@ -575,7 +575,16 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       return Ty.Err;
     }
     if !same(l, r) {
-      bail(mut ck, "operator '" + op + "' needs both sides the same type ('" + render(l) + "' vs '" + render(r) + "'); widen explicitly with as");
+      // W.0.2.4a: an OPEN bare-literal binding on one side freezes
+      // to the other's integer width; the re-check agrees (the
+      // open mark is consumed — one freeze per binding, no loop)
+      let fz = oin_bin_freeze2(mut ck, e.lhs.get(), e.rhs.get(), l, r);
+      if fz == 0 {
+        return expr_ty(mut ck, e, want);
+      }
+      if fz == 1 {
+        bail(mut ck, "operator '" + op + "' needs both sides the same type ('" + render(l) + "' vs '" + render(r) + "'); widen explicitly with as");
+      }
       return Ty.Err;
     }
     if op == "==" || op == "!=" {
@@ -838,7 +847,23 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     // through the want; the any-int and float-saturating
     // transitional acceptances are gone)
     let it = expr_ty(mut ck, e.idx.get(), Option.Some(Ty.Usize));
-    let bad_idx = !ty_is_err(it) && !same(it, Ty.Usize);
+    let mut bad_idx = !ty_is_err(it) && !same(it, Ty.Usize);
+    if bad_idx {
+      // W.0.2.4a: an OPEN binding freezes to the demanded usize;
+      // the re-check agrees
+      match e.idx {
+        Option.Some(ix) => {
+          let fz = oin_try_freeze2(mut ck, ix, Ty.Usize);
+          if fz == 0 {
+            let it2 = expr_ty(mut ck, ix, Option.Some(Ty.Usize));
+            bad_idx = !ty_is_err(it2) && !same(it2, Ty.Usize);
+          } else if fz == 2 {
+            bad_idx = false;
+          }
+        },
+        Option.None => {},
+      }
+    }
     match rt {
       Ty.Slice(_) => {
         if bad_idx {
@@ -1400,7 +1425,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     // pop the closure's params and binders
     let mut j = closure_floor;
     while j < ck.locals.len() {
-      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
+      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
       j = j + 1;
     }
     ck.scope_floor = outer_floor;
@@ -2473,7 +2498,19 @@ fn assign_check(mut ck: Ck, s: Node) {
     // applied — value rebinds ride the same law
     if idx >= 0 && lhs.kind == NodeKind.Path {
       let rt = expr_ty(mut ck, s.rhs.get(), Option.Some(ck.locals.get(idx as usize).get().ty));
-      unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt, "the assignment to '" + name + "'");
+      // W.0.2.4a: an OPEN bare-literal binding on the lhs freezes
+      // to the typed rhs; the re-check agrees
+      if !same(ck.locals.get(idx as usize).get().ty, rt) && !ty_is_err(rt) {
+        let fz = oin_try_freeze2(mut ck, lhs, rt);
+        if fz == 0 {
+          let rt2 = expr_ty(mut ck, s.rhs.get(), Option.Some(ck.locals.get(idx as usize).get().ty));
+          unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt2, "the assignment to '" + name + "'");
+        } else if fz == 1 {
+          unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt, "the assignment to '" + name + "'");
+        }
+      } else {
+        unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt, "the assignment to '" + name + "'");
+      }
       if !s.plain && s.assign_op == "+=" {
         let mut lt_is_str = false;
         match ck.locals.get(idx as usize).get().ty {
@@ -2573,7 +2610,7 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     // pop the arm's binders
     let mut j = outer_locals;
     while j < ck.locals.len() {
-      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
+      ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
       j = j + 1;
     }
     ck.scope_floor = outer_floor;
@@ -6328,6 +6365,416 @@ fn wr5_snap_scan_stmts(mut b: Node, base: string, snap: string, mut bad: Vec[boo
     Option.None => {},
   }
 }
+// ---- W.0.2.4a: contextual integer inference for bare-literal lets -----------
+//
+// A `let` whose initializer is a bare integer literal (optionally
+// negated, no suffix, no annotation) starts OPEN (the local
+// carries the let's span.off in open_off). At a DEMAND SITE — a
+// bin operator about to refuse same-type, an index about to
+// refuse the width, an assignment about to refuse — when one side
+// is exactly the open binding's path and the other side's type is
+// an integer, the binding FREEZES to that type in place: the
+// local retypes, the one refusal is swallowed, and checking
+// continues. A PRIOR mention between the let and the demanding
+// statement blocks the freeze (that site already typed the
+// binding at the default width); a negated literal demands no
+// unsigned width (11c law 3's text); the literal must FIT. No
+// probes, no re-check — the demand site has everything typed.
+
+fn oin_is_open_init(e: Node) -> bool {
+  let mut x = e;
+  if x.kind == NodeKind.Unary && x.op == "-" {
+    x = x.expr1.get();
+  }
+  return x.kind == NodeKind.Int && x.name == "";
+}
+
+fn oin_is_int_ty(t: Ty) -> bool {
+  match t {
+    Ty.I8 => { return true; },
+    Ty.I16 => { return true; },
+    Ty.I32 => { return true; },
+    Ty.I64 => { return true; },
+    Ty.U8 => { return true; },
+    Ty.U16 => { return true; },
+    Ty.U32 => { return true; },
+    Ty.U64 => { return true; },
+    Ty.Usize => { return true; },
+    _ => { return false; },
+  }
+}
+
+fn oin_is_unsigned(t: Ty) -> bool {
+  match t {
+    Ty.U8 => { return true; },
+    Ty.U16 => { return true; },
+    Ty.U32 => { return true; },
+    Ty.U64 => { return true; },
+    Ty.Usize => { return true; },
+    _ => { return false; },
+  }
+}
+
+fn oin_fits(v: u64, t: Ty) -> bool {
+  match t {
+    Ty.I8 => { return v <= 127; },
+    Ty.I16 => { return v <= 32767; },
+    Ty.I32 => { return v <= 2147483647; },
+    Ty.I64 => { return v <= 9223372036854775807; },
+    Ty.U8 => { return v <= 255; },
+    Ty.U16 => { return v <= 65535; },
+    Ty.U32 => { return v <= 4294967295; },
+    _ => { return true; },
+  }
+}
+
+fn oin_mentions(e: Node, name: string) -> bool {
+  if e.kind == NodeKind.Path {
+    return e.segs.len() == 1 && e.segs.get(0).get() == name;
+  }
+  let k = e.kind;
+  if k == NodeKind.Binary {
+    return oin_mentions(e.lhs.get(), name) || oin_mentions(e.rhs.get(), name);
+  }
+  if k == NodeKind.Unary {
+    return oin_mentions(e.expr1.get(), name);
+  }
+  if k == NodeKind.As {
+    return oin_mentions(e.expr1.get(), name);
+  }
+  if k == NodeKind.Field {
+    return oin_mentions(e.lhs.get(), name);
+  }
+  if k == NodeKind.Index {
+    if oin_mentions(e.lhs.get(), name) {
+      return true;
+    }
+    match e.idx {
+      Option.Some(ix) => {
+        return oin_mentions(ix, name);
+      },
+      Option.None => {
+        return false;
+      },
+    }
+  }
+  if k == NodeKind.Slice {
+    if oin_mentions(e.lhs.get(), name) {
+      return true;
+    }
+    match e.lo {
+      Option.Some(x) => {
+        if oin_mentions(x, name) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match e.hi {
+      Option.Some(x) => {
+        if oin_mentions(x, name) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.Call {
+    if oin_mentions(e.callee.get(), name) {
+      return true;
+    }
+    let mut i: usize = 0;
+    while i < e.args.len() {
+      if oin_mentions(e.args.get(i).get(), name) {
+        return true;
+      }
+      i = i + 1;
+    }
+    return false;
+  }
+  if k == NodeKind.Method {
+    if oin_mentions(e.lhs.get(), name) {
+      return true;
+    }
+    let mut i2: usize = 0;
+    while i2 < e.args.len() {
+      if oin_mentions(e.args.get(i2).get(), name) {
+        return true;
+      }
+      i2 = i2 + 1;
+    }
+    return false;
+  }
+  if k == NodeKind.StructLit || k == NodeKind.SliceLit || k == NodeKind.Tuple || k == NodeKind.ArrayRep {
+    let mut i3: usize = 0;
+    while i3 < e.fvals.len() {
+      if oin_mentions(e.fvals.get(i3).get(), name) {
+        return true;
+      }
+      i3 = i3 + 1;
+    }
+    return false;
+  }
+  return false;
+}
+
+fn oin_stmt_mentions(st: Node, name: string) -> bool {
+  let k = st.kind;
+  if k == NodeKind.Let {
+    if st.name != "" && st.name == name {
+      return true;
+    }
+    match st.init {
+      Option.Some(iv) => {
+        return oin_mentions(iv, name);
+      },
+      Option.None => {
+        return false;
+      },
+    }
+  }
+  if k == NodeKind.Assign {
+    return oin_mentions(st.lhs.get(), name) || oin_mentions(st.rhs.get(), name);
+  }
+  if k == NodeKind.ExprStmt || k == NodeKind.Return || k == NodeKind.Defer || k == NodeKind.Q || k == NodeKind.Panic {
+    match st.expr1 {
+      Option.Some(x) => {
+        return oin_mentions(x, name);
+      },
+      Option.None => {
+        return false;
+      },
+    }
+  }
+  if k == NodeKind.If {
+    match st.cond {
+      Option.Some(cd) => {
+        if oin_mentions(cd, name) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    if oin_stmt_mentions(st.then_blk.get(), name) {
+      return true;
+    }
+    match st.else_blk {
+      Option.Some(b) => {
+        return oin_stmt_mentions(b, name);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.While || k == NodeKind.Loop {
+    match st.cond {
+      Option.Some(cd) => {
+        if oin_mentions(cd, name) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(b) => {
+        return oin_stmt_mentions(b, name);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.For {
+    if st.name == name {
+      return true;
+    }
+    match st.init {
+      Option.Some(it) => {
+        if oin_mentions(it, name) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match st.hi {
+      Option.Some(h) => {
+        if oin_mentions(h, name) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(b) => {
+        return oin_stmt_mentions(b, name);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.Match {
+    match st.scrutinee {
+      Option.Some(sc) => {
+        if oin_mentions(sc, name) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    let mut ai: usize = 0;
+    while ai < st.arms.len() {
+      if oin_stmt_mentions(st.arms.get(ai).get(), name) {
+        return true;
+      }
+      ai = ai + 1;
+    }
+    return false;
+  }
+  if k == NodeKind.Arm {
+    match st.guard {
+      Option.Some(g) => {
+        if oin_mentions(g, name) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(b) => {
+        return oin_stmt_mentions(b, name);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.Block {
+    let mut i: usize = 0;
+    while i < st.stmts.len() {
+      if oin_stmt_mentions(st.stmts.get(i).get(), name) {
+        return true;
+      }
+      i = i + 1;
+    }
+    match st.tail {
+      Option.Some(t) => {
+        return oin_mentions(t, name);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.Unsafe {
+    match st.expr1 {
+      Option.Some(x) => {
+        return oin_stmt_mentions(x, name);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  return false;
+}
+
+// 0 = frozen, 1 = blocked, 2 = refused
+fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
+  if ck.cur_blk.len() == 0 || !oin_is_int_ty(want) {
+    return 1;
+  }
+  if e.kind != NodeKind.Path || e.segs.len() != 1 {
+    return 1;
+  }
+  let name = e.segs.get(0).get();
+  // find the OPEN local (innermost first)
+  let mut li: usize = ck.locals.len();
+  let mut found = false;
+  let mut open_off: u32 = 0;
+  while li > 0 {
+    li = li - 1;
+    let lo = ck.locals.get(li).get();
+    if lo.name == name {
+      if lo.open_off == 0 {
+        return 1;
+      }
+      open_off = lo.open_off;
+      found = true;
+      break;
+    }
+  }
+  if !found {
+    return 1;
+  }
+  // find the let statement in the current block by its span.off
+  let mut let_idx: usize = 0;
+  let mut in_same_block = false;
+  let mut bi: usize = 0;
+  while bi < ck.cur_blk.len() {
+    if ck.cur_blk.get(bi).get().span.off == open_off {
+      let_idx = bi;
+      in_same_block = true;
+      break;
+    }
+    bi = bi + 1;
+  }
+  // cur_blk_i == len is the TAIL position (one past the last
+  // statement; a unit body's trailing while rides it)
+  if !in_same_block || let_idx > ck.cur_blk_i {
+    return 1;
+  }
+  // a PRIOR mention blocks (strictly before the demanding stmt)
+  let mut pi: usize = let_idx + 1;
+  while pi < ck.cur_blk_i {
+    if oin_stmt_mentions(ck.cur_blk.get(pi).get(), name) {
+      return 1;
+    }
+    pi = pi + 1;
+  }
+  let letst = ck.cur_blk.get(let_idx).get();
+  let init = match letst.init {
+    Option.Some(iv) => {
+      iv
+    },
+    Option.None => {
+      return 1;
+    },
+  };
+  if !oin_is_open_init(init) {
+    return 1;
+  }
+  let neg = init.kind == NodeKind.Unary && init.op == "-";
+  if neg && oin_is_unsigned(want) {
+    bail(mut ck, "a negated literal cannot be '" + render(want) + "'");
+    return 2;
+  }
+  let iv = if init.kind == NodeKind.Int {
+    init.ival
+  } else {
+    init.expr1.get().ival
+  };
+  if !oin_fits(iv, want) {
+    bail(mut ck, "integer literal " + format("{}", iv as i64) + " does not fit '" + render(want) + "'");
+    return 2;
+  }
+  // freeze: retype the local in place, and rewrite the let's
+  // pinned annotation — the lowering's re-walk reads the pin, and
+  // a stale i32 pin would re-refuse at emit
+  let mut lo2 = ck.locals.get(li).get();
+  lo2.ty = want;
+  lo2.open_off = 0;
+  ck.locals.set(li, lo2);
+  let mut letst2 = ck.cur_blk.get(let_idx).get();
+  letst2.ty_ann = Option.Some(want);
+  ck.cur_blk.set(let_idx, letst2);
+  return 0;
+}
+
+fn oin_bin_freeze2(mut ck: Ck, l: Node, r: Node, lt: Ty, rt: Ty) -> i32 {
+  let a = oin_try_freeze2(mut ck, l, rt);
+  if a != 1 {
+    return a;
+  }
+  return oin_try_freeze2(mut ck, r, lt);
+}
+
 pub fn stmt_check(mut ck: Ck, mut s: Node) {
   if ck.err != "" {
     return;
@@ -6401,6 +6848,10 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       Option.None => {},
     }
     let mut t = Ty.Err;
+    // W.0.2.4a: an unannotated bare-literal let stays OPEN — the
+    // flag is read HERE (before the pin below makes ty_ann read
+    // as an annotation) and applied after declare
+    let mut oin_mark = false;
     match s.ty_ann {
       Option.Some(a) => {
         let mut gp_names3 = Vec[string] { buf: [], n: 0 };
@@ -6414,6 +6865,9 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       },
       Option.None => {
         t = expr_ty(mut ck, s.init.get(), Option.None);
+        if s.name != "" && oin_is_open_init(s.init.get()) {
+          oin_mark = true;
+        }
         // pin the inferred type (the types dump reads the node)
         if !ty_is_err(t) {
           s.ty_ann = Option.Some(t);
@@ -6432,6 +6886,18 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       return;
     }
     declare(mut ck, s.name, t, s.is_mut);
+    // apply the open mark AFTER declare (the fresh local is the
+    // one marked; identity by span.off — the tree has no node
+    // identity)
+    if oin_mark {
+      let li = ck.locals.len() - 1;
+      let lo0 = ck.locals.get(li).get();
+      if lo0.name == s.name {
+        let mut lo = lo0;
+        lo.open_off = s.span.off;
+        ck.locals.set(li, lo);
+      }
+    }
     return;
   }
   if k == NodeKind.Return {
@@ -7118,7 +7584,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
   }
   let mut j = mark;
   while j < ck.locals.len() {
-    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
     j = j + 1;
   }
   ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
@@ -7129,21 +7595,34 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
   let outer = ck.scope_floor;
   let floor = ck.locals.len();
   ck.scope_floor = floor;
+  // W.0.2.4a: the statement tail rides the checker while the
+  // block iterates — an open bare-literal let reads it
+  let save_blk = ck.cur_blk;
+  let save_i = ck.cur_blk_i;
+  ck.cur_blk = b.stmts;
   let mut i: usize = 0;
   while i < b.stmts.len() {
+    ck.cur_blk_i = i;
     stmt_check(mut ck, mut b.stmts.get(i).get());
     i = i + 1;
   }
+  ck.cur_blk = save_blk;
+  ck.cur_blk_i = save_i;
   match b.tail {
     Option.Some(t) => {
+      // W.0.2.4a: the TAIL checks one past the last statement
+      ck.cur_blk = b.stmts;
+      ck.cur_blk_i = b.stmts.len();
       expr_ty(mut ck, t, Option.None);
+      ck.cur_blk = save_blk;
+      ck.cur_blk_i = save_i;
     },
     Option.None => {},
   }
   // the block's binders die with it (blank-pop, the arm idiom)
   let mut j = floor;
   while j < ck.locals.len() {
-    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
     j = j + 1;
   }
   ck.scope_floor = outer;
@@ -7167,22 +7646,33 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   let outer = ck.scope_floor;
   let floor = ck.locals.len();
   ck.scope_floor = floor;
+  // W.0.2.4a: the statement tail rides the checker while the
+  // block iterates — an open bare-literal let reads it
+  let save_blk = ck.cur_blk;
+  let save_i = ck.cur_blk_i;
+  ck.cur_blk = b.stmts;
   let mut i: usize = 0;
   while i < b.stmts.len() {
+    ck.cur_blk_i = i;
     stmt_check(mut ck, mut b.stmts.get(i).get());
     i = i + 1;
   }
   let mut out = Ty.Unit;
   match b.tail {
     Option.Some(t) => {
+      // W.0.2.4a: the TAIL checks one past the last statement
+      ck.cur_blk = b.stmts;
+      ck.cur_blk_i = b.stmts.len();
       out = expr_ty(mut ck, t, want);
+      ck.cur_blk = save_blk;
+      ck.cur_blk_i = save_i;
     },
     Option.None => {},
   }
   // the block's binders die with it (blank-pop, the arm idiom)
   let mut j = floor;
   while j < ck.locals.len() {
-    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
     j = j + 1;
   }
   ck.scope_floor = outer;

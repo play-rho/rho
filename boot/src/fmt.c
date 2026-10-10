@@ -437,6 +437,13 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         return;
     }
     case ND_FLOAT: {
+        // W.0.2.4b: the user's spelling replays verbatim (1.5e3
+        // stays 1.5e3); f_float_text remains the canonical VALUE
+        // text for runtime/print, not for source rendering
+        if (n->u.lit.ftext) {
+            f_str(f, n->u.lit.ftext);
+            return;
+        }
         char tmp[64];
         snprintf(tmp, sizeof tmp, "%.16e", n->u.lit.fval);
         f_float_text(f, tmp);

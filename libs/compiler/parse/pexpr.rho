@@ -1199,6 +1199,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Float, t.span);
     n.fval = t.fval;
+    n.name = t.text;   // W.0.2.4b: the verbatim spelling (fmt replay)
     p_stamp_end(p, mut n);
     return Result.Ok(n);
   }

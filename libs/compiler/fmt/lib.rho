@@ -805,6 +805,13 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     return;
   }
   if k == NodeKind.Float as i32 {
+    // W.0.2.4b: the user's spelling replays verbatim (1.5e3 stays
+    // 1.5e3); float_text remains the canonical VALUE text for
+    // runtime/print, not for source rendering
+    if n.name != "" {
+      put(mut f, n.name);
+      return;
+    }
     put(mut f, float_text(n.fval));
     return;
   }

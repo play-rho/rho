@@ -235,6 +235,9 @@ typedef struct {
 typedef struct {
     u64 ival;            // non-negative mathematical integer; `-` is unary
     double fval;
+    const char *ftext;   // the float's verbatim source spelling (fmt
+                         // replay, W.0.2.4b — NULL when synthesized);
+                         // ints keep their spellings by token kind
     bool bval;
     const char *sval;    // decoded bytes (arena)
     usize slen;

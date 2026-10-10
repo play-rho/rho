@@ -75,6 +75,9 @@ pub struct Local {
   // W.0.2.3i2: an Iterator operand moved into its for — reads
   // after the loop refuse (§28.2-2); a store rebinds and clears
   consumed: bool,
+  // W.0.2.4a: a bare-literal let with no annotation stays OPEN —
+  // the let stmt's span.off while open, 0 once frozen/not open
+  open_off: u32,
 }
 // one monomorphized generic-fn instance (the registry's dedupe
 // key: the decl pointer + the type-argument list)
@@ -156,6 +159,12 @@ pub struct Ck {
   // W.0.2.3b: inside a destructuring let's pattern — the one place
   // `mut` binders are legal (match arms refuse them)
   let_pat: bool,
+  // W.0.2.4a: the current block's statements + the index under
+  // check — an open bare-literal let scans the tail for width
+  // demands (context-driven inference); empty Vec outside block
+  // iteration
+  cur_blk: Vec[Node],
+  cur_blk_i: usize,
 }
 fn new_syms() -> ModSyms {
   return ModSyms { fns: Map[Vec[FnSym], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[FnSym]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, types: Map[TypeSym, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[TypeSym], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, consts: Map[Node, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Node], 8, Option.None), state: make([]u8, 8, 0), count: 0 } };
@@ -391,7 +400,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, let_pat: false };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, let_pat: false, cur_blk: Vec[Node] { buf: [], n: 0 }, cur_blk_i: 0 };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;
@@ -792,7 +801,7 @@ pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
       return;
     }
   }
-  ck.locals.push(Local { name: name, ty: t, is_mut: mutable, consumed: false });
+  ck.locals.push(Local { name: name, ty: t, is_mut: mutable, consumed: false, open_off: 0 });
 }
 pub fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
   let mut i = ck.locals.len();
