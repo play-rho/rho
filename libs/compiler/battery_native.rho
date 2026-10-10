@@ -23,6 +23,8 @@ use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
 use backends.native.rt_fn_bytes_amd64;
+use backends.native.rt_fns_bytes_amd64;
+use backends.native.rt_fns_bytes_arm64;
 use backends.native.rt_fn_bytes_arm64;
 use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
@@ -1398,6 +1400,81 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
     }
   }
 }
+// ---- slice H1b: the counted-block kernel ------------------------------------
+fn kernel_rt_list() -> Vec[string] {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  names.push("nalloc");
+  names.push("k.alloc");
+  names.push("k.free");
+  names.push("k.retain");
+  names.push("k.release");
+  names.push("k.buf_alloc");
+  names.push("k.sretain");
+  names.push("k.srelease");
+  return names;
+}
+fn kb(v: Vec[u8]) -> []u8 {
+  return v.items();
+}
+test "rt H1b: the counted-block kernel pins (both ISAs, the walker's indirect call byte-verified)" {
+  // the header law: [rc][wrc][walker fn ptr][size] then payload
+  // (buffers add [len][cap] at +32/+40, data at +48); the group
+  // shares ONE builder so the kernel fns call each other through
+  // fn_<name> labels — the walker dispatch is the first INDIRECT
+  // call the native side ever emits (call rsi / BLR X10)
+  let names = kernel_rt_list();
+  match rt_fns_bytes_amd64(names) {
+    Result.Err(e) => {
+      panic("k-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 297);
+      // k.alloc: mov rbx,rdi (48 89 FB) parks the size, lea
+      // rdi,[rdi+39] (48 8D 7F 27) + and rdi,-8 align the total
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 137, 251], n: 3 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 141, 127, 39], n: 4 })));
+      // the header stamps: rc=1 (48 C7 40 00 01), the zero words
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 199, 64, 0, 1, 0, 0, 0], n: 8 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 199, 64, 8, 0, 0, 0, 0], n: 8 })));
+      // k.buf_alloc: len/cap stamps + the +48 data seat
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 137, 88, 32], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [76, 137, 96, 40], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 131, 192, 48], n: 4 })));
+      // k.release's walker dispatch: sub rsp,8; CALL RSI (48 FF
+      // D6 — the first indirect call); add rsp,8
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 131, 236, 8, 72, 255, 214, 72, 131, 196, 8], n: 11 })));
+      // the pool guards: cmp rdi,0 (48 81 FF 00..) + jb (0F 82)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 129, 255, 0, 0, 0, 0, 15, 130], n: 9 })));
+    },
+  }
+  let names2 = kernel_rt_list();
+  match rt_fns_bytes_arm64(names2) {
+    Result.Err(e) => {
+      panic("k-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 284);
+      // k.alloc's total align: ADD X0,X0,#39 (27) + BIC X0,X0,X10
+      assert(has_bytes(b, kb(Vec[u8] { buf: [0, 156, 0, 145], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [235, 3, 0, 170], n: 4 })));
+      // the stamps: rc=1 (MOVZ X9,#1; STR X9,[X0]) and the XZR
+      // zero-stores at +8/+16
+      assert(has_bytes(b, kb(Vec[u8] { buf: [41, 0, 128, 210, 9, 0, 0, 249], n: 8 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [31, 4, 0, 249], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [31, 8, 0, 249], n: 4 })));
+      // k.buf_alloc: MOV X19,X0; MOV X20,X1; ADD X0,X1,#48, the
+      // len/cap stamps, ADD X0,X0,#48 (the data seat)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [243, 3, 0, 170, 244, 3, 1, 170, 32, 192, 0, 145], n: 12 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [19, 16, 0, 249, 20, 20, 0, 249, 0, 192, 0, 145], n: 12 })));
+      // k.release's walker dispatch: LDR X10,[X0,#16]; CBZ X10;
+      // STR X30,[SP,#-16]!; BLR X10 (D6 3F 01 40); LDR X30 — the
+      // first indirect call, x30 parked around it
+      assert(has_bytes(b, kb(Vec[u8] { buf: [10, 8, 64, 249, 138, 0, 0, 180, 254, 15, 31, 248, 64, 1, 63, 214], n: 16 })));
+      // the pool guards: CMP X0,XZR (EB 1F 00 1F) + B.LO
+      assert(has_bytes(b, kb(Vec[u8] { buf: [31, 0, 31, 235, 3, 1, 0, 84], n: 8 })));
+    },
+  }
+}
 // ---- slice 6b: the tiny native runtime ------------------------------------
 use backends.native.rt_fn_bytes_amd64;
 use backends.native.rt_fn_bytes_arm64;
@@ -2180,6 +2257,34 @@ test "native seam: a real rho source compiles to ELF on both arches; out-of-surf
       assert(b[18] == 183 && b[19] == 0);
       // the entry stub: bl +3
       assert(b[120] == 3 && b[121] == 0 && b[123] == 148);
+    },
+  }
+  // H1b: a kernel-using program grows the RW bss window — TWO
+  // PT_LOADs (R+X code, R+W memsz-only bss at 0x600000), entry
+  // past both phdrs (+176); a kernel-free program keeps the
+  // historical one-segment image byte-identical (the conditional
+  // link law — the k.* scan over the final fn list)
+  match build_native("tests/ir/native12.rho", "arm64") {
+    Result.Err(e) => {
+      panic("seam12-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // e_phnum = 2 at ehdr+56
+      assert(b[56] == 2 && b[57] == 0);
+      // the second phdr: PT_LOAD(1) flags RW(6) vaddr 0x600000
+      // filesz 0 memsz 64MiB
+      assert(b[64 + 56] == 1 && b[64 + 56 + 1] == 0);
+      assert(b[64 + 56 + 4] == 6);
+      assert(b[64 + 56 + 16] == 0 && b[64 + 56 + 18] == 96 && b[64 + 56 + 20] == 0 && b[64 + 56 + 21] == 0);
+      // native1 stays ONE segment (no k.* call rides it)
+      match build_native("tests/ir/native1.rho", "arm64") {
+        Result.Err(e2) => {
+          panic("seam1-arm64: " + e2);
+        },
+        Result.Ok(b1) => {
+          assert(b1[56] == 1 && b1[57] == 0);
+        },
+      }
     },
   }
   // a program whose IR leaves the slice (string len lowers a
@@ -3386,9 +3491,13 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
       },
       Result.Ok(b) => {
         assert(len(b) == 15);
-        // movsxd rax, rdi? no — the param lands first (48 89 f8),
-        // then movsxd rax, eax (48 63 c0)
-        assert(b[7] == 72 && b[8] == 99 && b[9] == 192);
+        // the param lands first (48 89 f8 = mov rax, rdi), then
+        // the cast — the Cast USE arm (H1b's gap fix) keeps the
+        // param live through the cast, so the result seats rdx:
+        // movsxd rdx, eax (48 63 c2), then the ret seats rax
+        // (48 89 d0 = mov rax, rdx)
+        assert(b[7] == 72 && b[8] == 99 && b[9] == 194);
+        assert(b[10] == 72 && b[11] == 137 && b[12] == 208);
       },
     }
     match isel_arm64(f) {
@@ -3396,10 +3505,13 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
         panic("cs-arm64: " + e);
       },
       Result.Ok(b) => {
-        assert(len(b) == 8);
-        // SXTW X0, W0 (SBFM X0, X0, #0, #31)
-        assert(wd(b, 0) == 2470476800);
-        assert(wd(b, 4) == 3596551104);
+        assert(len(b) == 12);
+        // the Cast USE arm keeps the param live, so the result
+        // seats x1: SXTW X1, W0 (SBFM X1, X0, #0, #31), then the
+        // ret seats x0 (MOV X0, X1)
+        assert(wd(b, 0) == 2470476801);
+        assert(wd(b, 4) == 2852193248);
+        assert(wd(b, 8) == 3596551104);
       },
     }
   };
@@ -3417,8 +3529,11 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
       },
       Result.Ok(b) => {
         assert(len(b) == 14);
-        // mov eax, eax — the top-zeroing 32-bit move (89 C0)
-        assert(b[7] == 137 && b[8] == 192);
+        // the top-zeroing 32-bit move seats edx (the param stays
+        // live through the cast): mov edx, eax (89 C2), then the
+        // ret seats rax (48 89 d0)
+        assert(b[7] == 137 && b[8] == 194);
+        assert(b[9] == 72 && b[10] == 137 && b[11] == 208);
       },
     }
     match isel_arm64(f) {
@@ -3426,8 +3541,12 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
         panic("cz-arm64: " + e);
       },
       Result.Ok(b) => {
-        // ORR W0, WZR, W0 — the W write zeroes X0's top
-        assert(wd(b, 0) == 704644064);
+        // the W-form ORR seats w1 (the param stays live through
+        // the cast — the W write zeroes the top), then the ret
+        // seats x0: MOV W1, W0; MOV X0, X1; RET
+        assert(wd(b, 0) == 704644065);
+        assert(wd(b, 4) == 2852193248);
+        assert(wd(b, 8) == 3596551104);
       },
     }
   };
@@ -3445,7 +3564,10 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
       },
       Result.Ok(b) => {
         assert(len(b) == 14);
-        assert(b[7] == 137 && b[8] == 192);
+        // the truncation seats edx then the ret seats rax (the
+        // param stays live through the cast — H1b's gap fix)
+        assert(b[7] == 137 && b[8] == 194);
+        assert(b[9] == 72 && b[10] == 137 && b[11] == 208);
       },
     }
     match isel_arm64(f) {
@@ -3453,7 +3575,10 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
         panic("ct-arm64: " + e);
       },
       Result.Ok(b) => {
-        assert(wd(b, 0) == 704644064);
+        // MOV W1, W0; MOV X0, X1; RET (the same live-param shape)
+        assert(wd(b, 0) == 704644065);
+        assert(wd(b, 4) == 2852193248);
+        assert(wd(b, 8) == 3596551104);
       },
     }
   };

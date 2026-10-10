@@ -178,5 +178,36 @@ for arch in amd64 arm64; do
     failn=$((failn + 1))
   fi
 done
+# native12 (H1b): the counted-block kernel — make + a sum loop
+# over the slice, the retained arg through the fn call; rc 42 on
+# all three roads (native13's store/load round-trip rides the
+# smoke only — its wasm twin is the same shape)
+cap 60 ./build/rho build tests/ir/native12.rho -o "$TMP/n12.wasm" >/dev/null 2>&1
+wrc=$(cap 60 wasmtime run "$TMP/n12.wasm" >/dev/null 2>&1; echo $?)
+if [ "$wrc" = 42 ]; then
+  pass=$((pass + 1))
+else
+  echo "FAIL: native12's wasm lane must exit 42 (rc=$wrc)"
+  failn=$((failn + 1))
+fi
+for arch in amd64 arm64; do
+  cp tests/ir/native12.rho "$TMP/n12.$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n12.$arch.rho" --target=native-$arch \
+      >"$TMP/n12.$arch.log" 2>&1 && [ -s "$TMP/n12.$arch.$arch" ]; then
+    cp "$TMP/n12.$arch.$arch" "$TMP/demo"
+    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+    nrc=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" $ALPINE \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo $?' 2>&1 | tail -1)
+    if [ "$nrc" = 42 ]; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL: native12 $arch must exit 42 (got '${nrc:-none}')"
+      failn=$((failn + 1))
+    fi
+  else
+    echo "FAIL native build: native12 $arch: $(tail -1 "$TMP/n12.$arch.log")"
+    failn=$((failn + 1))
+  fi
+done
 echo "native_diff: $pass pass, $failn fail"
 [ "$failn" = 0 ] || exit 1

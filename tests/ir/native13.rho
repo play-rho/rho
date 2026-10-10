@@ -1,0 +1,5 @@
+fn main() -> i32 {
+  let mut xs = make([]i64, 4);
+  xs[0] = 40;
+  return xs[0] as i32;
+}

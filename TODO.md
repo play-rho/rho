@@ -2573,6 +2573,77 @@ and `intrinsics.native` (D6).
       (3 bytes, pre-existing since slice 3 — visible in the H1a
       image's hand-decode; the identity guard ride the next
       cut's cleanup, not this one).]
+      [slice H1b LANDED 2026-10-11 session 33: the kernel block
+      ops — H1's registered acceptance MET ("a real-source
+      fixture allocating one block (make([]i64, n) + a sum loop)
+      execs 42 on both arches"). THE NATIVE KERNEL, kernel-named
+      (the lower's own call targets — k.alloc/k.free/k.retain/
+      k.release/k.buf_alloc/k.sretain/k.srelease), authored
+      through 9a's mnemonic layer: the counted-block header law
+      [rc][wrc][walker FN PTR][size] (32 bytes) then payload —
+      buffers add [len@32][cap@40], data at +48; k.alloc wraps
+      nalloc (total = align8(size+32), stamps rc=1/walker=0),
+      k.release's WALKER DISPATCH is the first INDIRECT call the
+      native side ever emits (amd64 CALL RSI behind a sub/add
+      rsp,8 alignment pair; arm64 BLR X10 with the x30 pre/post
+      park — both byte-pinned), the wrc check pins dead blocks
+      for weak views, and k.free is the honest no-op (the bump
+      never reuses; a free list rides the cut that needs one).
+      The sretain/srelease pool guards carry the 0 bound (dead
+      compare today; H3's string pool swaps the imm for the real
+      pool top — the byte site is pinned so the swap is a LAW
+      change, not a rewrite). THE RT LAYER REFACTOR: rt_fn_bytes
+      split into rt_emit (into a SHARED builder — the kernel
+      fns call each other through fn_<name> labels, resolvable
+      only when the whole rt list sits in one Asm) + the solo
+      wrapper + the rt_fns_bytes LIST form (the battery's pin
+      path); isel_module_rt_* emits through rt_emit (byte-
+      identical for every existing rt fn — the solo pins and
+      all 41 smoke sections held). THE SEAM: native_lower_rc
+      rewrites Retain/Release onto the surface the isel already
+      owns BEFORE the const fixup — Ref operands become plain
+      k.retain/k.release calls; a buf2 pair's data pointer
+      extracts through slot_get, k.sretain returns it, and the
+      retained pair REBUILDS through two slot_sets over the
+      original dst pair (low_make's own shape — zero new isel
+      ops for refcounting); fn-value/weak refusals by name
+      (H2's rows). The fixup also materializes literal slot_set
+      VALUES (the pipeline folds make's count into the pair's
+      len lane). THE CONDITIONAL LINK LAW: the k.* set + nalloc
+      join the rt list ONLY when a k.* call rides the final fn
+      list, and then the image grows the RW bss window
+      (elf_static_rw, 64MiB memsz at 0x600000, entry +176) —
+      kernel-free programs (native1..11) keep the historical
+      one-segment image BYTE-IDENTICAL. TWO LATENT DEFECTS the
+      first execs caught, both pre-existing: (1) THE CAST USE
+      GAP (9b-cut-6 vintage) — the interval walk had no Cast
+      arm, so an operand whose ONLY use was the cast died at
+      birth and its home was reused under the value (native13's
+      `xs[0] as i32` returned the data pointer; every prior
+      fixture's cast operand had other uses); the arm exists on
+      both ISAs now and the four cut-6 byte pins re-pinned (the
+      cast result now seats a SECOND register — rdx/x1 — since
+      the param stays live). (2) THE BACK-EDGE KEEP-ALIVE
+      (slice-4 vintage) — position-linear intervals died a
+      loop-invariant vreg at its first in-loop use, so the body
+      reused its home under the value (native12's sum read the
+      loop counter as the slice pointer on iteration 2 and
+      trapped; every prior loop fixture threaded cross-
+      iteration values through block params, so no pre-loop
+      vreg was ever used inside a loop); a vreg live at a loop
+      header's entry per the linear walk now extends to the
+      back edge — every Br to an earlier-or-equal block, both
+      ISAs. Fixtures: tests/ir/native12.rho (make + store +
+      store + a sum loop through a fn arg — the whole rc
+      surface) and native13.rho (the alloc/store/load round-
+      trip); rc 42/40 on all three roads. Pins: battery_native
+      73/73 (the kernel byte row — 297/284 group bytes, every
+      stamp sequence and both indirect-call encodings; the seam
+      row's H1b half — phnum 2, the RW phdr's flags/vaddr, and
+      native1's phnum 1). native_smoke leg 3 grew native12/13
+      (FORTY-THREE exec legs); native_diff grew native12 (30
+      rows). The remaining H1 tails (real walkers through the
+      indirect call, rc probes) are H2's own rows.]
       MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
       on darwin 25.2 arm64 — recorded here for the slice, ZERO
       rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's

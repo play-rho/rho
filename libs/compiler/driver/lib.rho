@@ -39,9 +39,11 @@ use ir.Val;
 use ir.Term;
 use ir.IrBlock;
 use ir.IrParam;
+use ir.IrTy;
 use backends.native.isel_module_rt_amd64;
 use backends.native.isel_module_rt_arm64;
 use backends.native.elf_static;
+use backends.native.elf_static_rw;
 use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.entry_stub_amd64;
@@ -398,11 +400,11 @@ fn dump_node(n: Node, d: i32) -> string {
     return out;
   }
   if k == NodeKind.ImplDecl {
-    out = out + (if n.derived {
+    out = out + if n.derived {
       "derive impl "
     } else {
       "impl "
-    }) + render_gparams(n.gparams) + " ";
+    } + render_gparams(n.gparams) + " ";
     let mut i: usize = 0;
     while i < n.trait_segs.len() {
       if i > 0 {
@@ -1530,11 +1532,11 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     return o + " }\n";
   }
   if k == NodeKind.ImplDecl {
-    let mut o = out + (if n.derived {
+    let mut o = out + if n.derived {
       "derive for "
     } else {
       "impl for "
-    }) + n.target;
+    } + n.target;
     if n.targs.len() > 0 {
       o = o + " [";
       let mut i: usize = 0;
@@ -1592,7 +1594,6 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
 // text; after = the pass to stop at ("fold" prints post-fold) —
 // the debug verbs H1.14 owes. Refusals print as named notes so a
 // sweep over the corpus stays honest about the lowered subset.
-
 // ---- N1.0 slice 8: the native driver seam --------------------------------------
 //
 // build_native: the first REAL rho source compiled natively —
@@ -1605,6 +1606,118 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
 // for arch "amd64"|"arm64". The op surface stays the isel's:
 // anything richer refuses BY NAME (the honest gate while the
 // surface grows).
+// H1b: Retain/Release over the managed lanes rewrite onto the
+// kernel-call surface the isel already owns — k.retain/k.release
+// for plain refs; the buf2 pair's data pointer extracts through
+// slot_get and the retained pair rebuilds through two slot_sets
+// over the original dst pair (low_make's own shape)
+fn native_lower_rc(mut f: IrFunc) -> string {
+  // pad the type rows so the fresh vregs index true (a fixup
+  // const vreg grows lanes only; I64 is its true scalar class)
+  while f.reg_tys.len() < f.next_reg as usize {
+    f.reg_tys.push(IrTy.I64);
+  }
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let mut b = f.blocks.get(bi).get();
+    let mut ni = Vec[Inst] { buf: [], n: 0 };
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      let mut kept = true;
+      match ins.op {
+        IrOp.Retain(v) => {
+          match v {
+            Val.Reg(r) => {
+              let ty = f.ty_of(r);
+              if ty == IrTy.Buf2 {
+                // t0 = the data pointer lane, t1 = the length lane
+                let t0 = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: t0, op: IrOp.SlotGet(0, Val.Reg(r), 0) });
+                let t1 = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: t1, op: IrOp.SlotGet(0, Val.Reg(r), 1) });
+                let d = f.vreg(IrTy.I64);
+                let mut ca = Vec[Val] { buf: [], n: 0 };
+                ca.push(Val.Reg(t0));
+                ni.push(Inst { dst: d, op: IrOp.Call("k.sretain", ca) });
+                // the dst pair rebuilds: lane 0 = the retained
+                // pointer, lane 1 = the length copy
+                ni.push(Inst { dst: f.vregs_typed(IrTy.Buf2, pair_lanes()), op: IrOp.SlotSet(0, Val.Reg(ins.dst), Val.Reg(d), 0) });
+                ni.push(Inst { dst: f.vregs_typed(IrTy.Buf2, pair_lanes()), op: IrOp.SlotSet(0, Val.Reg(ins.dst), Val.Reg(t1), 1) });
+                kept = false;
+              } else {
+                if ty == IrTy.Ref {
+                  let mut ca = Vec[Val] { buf: [], n: 0 };
+                  ca.push(v);
+                  ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.retain", ca) });
+                  kept = false;
+                } else {
+                  return "native: retain over '" + rc_ty_name(ty) + "' rides a later slice";
+                }
+              }
+            },
+            _ => {
+              return "native: retain needs a register operand";
+            },
+          }
+        },
+        IrOp.Release(v) => {
+          match v {
+            Val.Reg(r) => {
+              let ty = f.ty_of(r);
+              if ty == IrTy.Buf2 {
+                let t0 = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: t0, op: IrOp.SlotGet(0, Val.Reg(r), 0) });
+                let mut ca = Vec[Val] { buf: [], n: 0 };
+                ca.push(Val.Reg(t0));
+                ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.srelease", ca) });
+                kept = false;
+              } else {
+                if ty == IrTy.Ref {
+                  let mut ca = Vec[Val] { buf: [], n: 0 };
+                  ca.push(v);
+                  ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.release", ca) });
+                  kept = false;
+                } else {
+                  return "native: release over '" + rc_ty_name(ty) + "' rides a later slice";
+                }
+              }
+            },
+            _ => {
+              return "native: release needs a register operand";
+            },
+          }
+        },
+        _ => {},
+      }
+      if kept {
+        ni.push(ins);
+      }
+      ii = ii + 1;
+    }
+    b.insts = ni;
+    bi = bi + 1;
+  }
+  return "";
+}
+// two GPR lanes (the buf2 pair's rows)
+fn pair_lanes() -> Vec[u32] {
+  return Vec[u32] { buf: [1, 1], n: 2 };
+}
+// the refcount refusals name their lane
+fn rc_ty_name(t: IrTy) -> string {
+  match t {
+    IrTy.Fn2 => {
+      return "a fn value";
+    },
+    IrTy.Weak => {
+      return "a weak view";
+    },
+    _ => {
+      return "a non-managed value";
+    },
+  }
+}
 fn native_fixup_calls(mut f: IrFunc) {
   // literal args become Const insts — Call args AND the Br/
   // BrIf term args (the loop headers' first edges carry the
@@ -1734,6 +1847,30 @@ fn native_fixup_calls(mut f: IrFunc) {
             rewrote = true;
           }
         },
+        // a literal slot_set VALUE materializes too (the pipeline
+        // folds the make count into the pair's len lane — the
+        // isel's slot_set wants a register)
+        IrOp.SlotSet(k3, b3, sv, i3) => {
+          match sv {
+            Val.I64(x) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(1);
+              ni.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
+              ni.push(Inst { dst: ins.dst, op: IrOp.SlotSet(k3, b3, Val.Reg(vreg), i3) });
+              rewrote = true;
+            },
+            Val.F64v(x) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(3);
+              ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
+              ni.push(Inst { dst: ins.dst, op: IrOp.SlotSet(k3, b3, Val.Reg(vreg), i3) });
+              rewrote = true;
+            },
+            _ => {},
+          }
+        },
         _ => {},
       }
       if !rewrote {
@@ -1849,6 +1986,19 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   ii2 = ii2 + 1;
                 }
               };
+              // H1b: the refcount ops rewrite onto the kernel-call
+              // surface BEFORE the const fixup (the rewrite's own
+              // operands are all registers)
+              {
+                let mut fi: usize = 0;
+                while fi < funcs.len() {
+                  let rce = native_lower_rc(mut funcs.get(fi).get());
+                  if rce != "" {
+                    return Result.Err(rce);
+                  }
+                  fi = fi + 1;
+                }
+              };
               // const call args materialize
               {
                 let mut fi: usize = 0;
@@ -1910,16 +2060,72 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
               let mut rt = Vec[string] { buf: [], n: 0 };
               rt.push("nwrite");
               rt.push("nexit");
+              // H1b: the counted-block kernel links ONLY when a
+              // k.* call rides the image (the refcount rewrites
+              // emit them; a kernel-free program keeps the
+              // historical one-segment image byte-identical) — and
+              // then the image grows the RW bss window the kernel
+              // allocates over
+              let mut kcalls = false;
+              {
+                let mut fi3: usize = 0;
+                while fi3 < ordered.len() {
+                  let f3 = ordered.get(fi3).get();
+                  let mut bi4: usize = 0;
+                  while bi4 < f3.blocks.len() {
+                    let b4 = f3.blocks.get(bi4).get();
+                    let mut ii4: usize = 0;
+                    while ii4 < b4.insts.len() {
+                      match b4.insts.get(ii4).get().op {
+                        IrOp.Call(tn, _) => {
+                          if len(tn) as i32 >= 2 && tn[0] == 107 && tn[1] == 46 {
+                            kcalls = true;
+                          }
+                        },
+                        _ => {},
+                      }
+                      ii4 = ii4 + 1;
+                    }
+                    bi4 = bi4 + 1;
+                  }
+                  fi3 = fi3 + 1;
+                }
+              };
+              if kcalls {
+                rt.push("nalloc");
+                rt.push("k.alloc");
+                rt.push("k.free");
+                rt.push("k.retain");
+                rt.push("k.release");
+                rt.push("k.buf_alloc");
+                rt.push("k.sretain");
+                rt.push("k.srelease");
+              }
               if arch == "amd64" {
                 match isel_module_rt_amd64(ordered, rt) {
-                  Result.Err(e) => { return Result.Err("native: " + e); },
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
                   Result.Ok(code0) => {
                     match entry_stub_amd64(code0) {
-                      Result.Err(e2) => { return Result.Err("stub: " + e2); },
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
                       Result.Ok(stub) => {
-                        match elf_static(EM_X86_64, stub) {
-                          Result.Err(e) => { return Result.Err("elf: " + e); },
-                          Result.Ok(img) => { return Result.Ok(img); },
+                        // the kernel's bss window: 64 MiB of
+                        // demand-zero pages (nalloc's own cap law)
+                        let elf64 = if kcalls {
+                          elf_static_rw(EM_X86_64, stub, 67108864)
+                        } else {
+                          elf_static(EM_X86_64, stub)
+                        };
+                        match elf64 {
+                          Result.Err(e) => {
+                            return Result.Err("elf: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
                         }
                       },
                     }
@@ -1928,14 +2134,27 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
               }
               if arch == "arm64" {
                 match isel_module_rt_arm64(ordered, rt) {
-                  Result.Err(e) => { return Result.Err("native: " + e); },
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
                   Result.Ok(code0) => {
                     match entry_stub_arm64(code0) {
-                      Result.Err(e2) => { return Result.Err("stub: " + e2); },
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
                       Result.Ok(stub) => {
-                        match elf_static(EM_AARCH64, stub) {
-                          Result.Err(e) => { return Result.Err("elf: " + e); },
-                          Result.Ok(img) => { return Result.Ok(img); },
+                        let elfarm = if kcalls {
+                          elf_static_rw(EM_AARCH64, stub, 67108864)
+                        } else {
+                          elf_static(EM_AARCH64, stub)
+                        };
+                        match elfarm {
+                          Result.Err(e) => {
+                            return Result.Err("elf: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
                         }
                       },
                     }
@@ -1951,7 +2170,6 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
   }
   return Result.Err("native: unreachable");
 }
-
 pub fn dump_ir(path: string, after: string) -> string {
   match modsys.load(path) {
     Result.Err(e) => {

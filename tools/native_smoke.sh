@@ -239,7 +239,10 @@ if [ -x ./build/rho-self ]; then
   # same law through a RUNTIME zero — the isel's own inline check
   # native11 (9b cut 6): the integer cast surface — rc 84 on all
   # three roads
-  for probe in native9 native10 native11; do
+  # H1b: the counted-block kernel — native12 (make + a sum loop
+  # over the slice, rc retains/releases through the fn arg) and
+  # native13 (the store/load round-trip) exec 42/40 on both arches
+  for probe in native9 native10 native11 native12 native13; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -255,6 +258,12 @@ if [ -x ./build/rho-self ]; then
     if [ "$probe" = native11 ]; then
       [ "$rc" = 84 ] || fail "cli11 $arch: expected rc=84, got '${rc:-none}' ($out)"
       say "leg 3 ok: native11 $arch exits 84 (the cast surface)"
+    elif [ "$probe" = native12 ]; then
+      [ "$rc" = 42 ] || fail "cli12 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      say "leg 3 ok: native12 $arch exits 42 (the counted-block kernel)"
+    elif [ "$probe" = native13 ]; then
+      [ "$rc" = 40 ] || fail "cli13 $arch: expected rc=40, got '${rc:-none}' ($out)"
+      say "leg 3 ok: native13 $arch exits 40 (the alloc/store/load round-trip)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \

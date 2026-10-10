@@ -2326,6 +2326,20 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               _ => {},
             }
           },
+          IrOp.Cast(_, cv) => {
+            // a cast USES its operand (the 9b-cut-6 gap: an
+            // operand whose ONLY use is the cast died at birth —
+            // the home got reused under the value; H1b's load
+            // fixture caught it at the first exec)
+            match cv {
+              Val.Reg(r) => {
+                if ivs.get(r as usize).get().end < pos {
+                  ivs.get(r as usize).get().end = pos;
+                }
+              },
+              _ => {},
+            }
+          },
           IrOp.Call(_, cargs) => {
             // a call USES its args (the dst's def rides the
             // generic non-Store arm above); a buf2 arg's second
@@ -2429,6 +2443,38 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         ivs.get(pr).get().end = ivs.get(pr).get().start;
       }
       pr = pr + 1;
+    }
+    // the back-edge keep-alive (the loop law): a vreg live at a
+    // loop header's entry per the linear walk must stay live TO
+    // THE BACK EDGE — the body would otherwise reuse its home
+    // under the loop-invariant value (the slice-param catch: the
+    // pair rode X0/X1 into the header, the body's i+1 took X0,
+    // the second iteration's retain read the counter as a
+    // pointer). Latent since slice 4: every loop fixture's
+    // cross-iteration value rode block params, so no pre-loop
+    // vreg was ever used inside a loop until H1b's slice sum.
+    {
+      let mut si: usize = 0;
+      while si < f.blocks.len() {
+        match f.blocks.get(si).get().term {
+          Term.Br(bt, _) => {
+            if bt as usize <= si {
+              let edge_pos = base.get(si).get() + 1 + f.blocks.get(si).get().insts.len() as i32;
+              let hdr_base = base.get(bt as usize).get();
+              let mut ri2: usize = 0;
+              while ri2 < nr {
+                let iv2 = ivs.get(ri2).get();
+                if iv2.start <= hdr_base && iv2.end > hdr_base && iv2.end < edge_pos {
+                  ivs.get(ri2).get().end = edge_pos;
+                }
+                ri2 = ri2 + 1;
+              }
+            }
+          },
+          _ => {},
+        }
+        si = si + 1;
+      }
     }
   };
   // allocate per class from reduced files (rcx shifts, r10/r11
@@ -5194,6 +5240,20 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               _ => {},
             }
           },
+          IrOp.Cast(_, cv) => {
+            // a cast USES its operand (the 9b-cut-6 gap: an
+            // operand whose ONLY use is the cast died at birth —
+            // the home got reused under the value; H1b's load
+            // fixture caught it at the first exec)
+            match cv {
+              Val.Reg(r) => {
+                if ivs.get(r as usize).get().end < pos {
+                  ivs.get(r as usize).get().end = pos;
+                }
+              },
+              _ => {},
+            }
+          },
           IrOp.Call(_, cargs) => {
             // a call USES its args (the dst's def rides the
             // generic non-Store arm above); a buf2 arg's second
@@ -5296,6 +5356,38 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         ivs.get(pr).get().end = ivs.get(pr).get().start;
       }
       pr = pr + 1;
+    }
+    // the back-edge keep-alive (the loop law): a vreg live at a
+    // loop header's entry per the linear walk must stay live TO
+    // THE BACK EDGE — the body would otherwise reuse its home
+    // under the loop-invariant value (the slice-param catch: the
+    // pair rode X0/X1 into the header, the body's i+1 took X0,
+    // the second iteration's retain read the counter as a
+    // pointer). Latent since slice 4: every loop fixture's
+    // cross-iteration value rode block params, so no pre-loop
+    // vreg was ever used inside a loop until H1b's slice sum.
+    {
+      let mut si: usize = 0;
+      while si < f.blocks.len() {
+        match f.blocks.get(si).get().term {
+          Term.Br(bt, _) => {
+            if bt as usize <= si {
+              let edge_pos = base.get(si).get() + 1 + f.blocks.get(si).get().insts.len() as i32;
+              let hdr_base = base.get(bt as usize).get();
+              let mut ri2: usize = 0;
+              while ri2 < nr {
+                let iv2 = ivs.get(ri2).get();
+                if iv2.start <= hdr_base && iv2.end > hdr_base && iv2.end < edge_pos {
+                  ivs.get(ri2).get().end = edge_pos;
+                }
+                ri2 = ri2 + 1;
+              }
+            }
+          },
+          _ => {},
+        }
+        si = si + 1;
+      }
     }
   };
   // reduced files, one per class (7b): the GPRs keep the
@@ -6793,6 +6885,79 @@ pub fn mn_jns(mut a: Asm, label: string) {
   a.emit8(137);
   a.rel32(label, 0);
 }
+// jb rel32 (0F 82 — the unsigned-below pool guard)
+pub fn mn_jb(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(130);
+  a.rel32(label, 0);
+}
+// call r64 (FF /2 — H1b: the walker's indirect call, the first
+// the native side ever emits)
+pub fn mn_call_reg(mut a: Asm, r: i32) {
+  let rex = 72 | r >> 3;
+  a.emit8(rex as u8);
+  a.emit8(255);
+  let m = 192 | 2 << 3 | r & 7;
+  a.emit8(m as u8);
+}
+// cmp r64, imm32 (REX.W 81 /7 id — sign-extended)
+pub fn mn_cmp_r_imm(mut a: Asm, r: i32, imm: i32) {
+  let rex = 72 | r >> 3;
+  a.emit8(rex as u8);
+  a.emit8(129);
+  let m = 192 | 7 << 3 | r & 7;
+  a.emit8(m as u8);
+  a.emit8(imm as u8);
+  a.emit8((imm >> 8) as u8);
+  a.emit8((imm >> 16) as u8);
+  a.emit8((imm >> 24) as u8);
+}
+// sub/add rsp, imm8 (48 83 EC/C4 ib — the rt fns' call-site
+// alignment: the isel calls land rsp%16==8, a nested call wants 0)
+pub fn mn_sub_rsp_imm8(mut a: Asm, imm: i32) {
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(236);
+  a.emit8(imm as u8);
+}
+pub fn mn_add_rsp_imm8(mut a: Asm, imm: i32) {
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(196);
+  a.emit8(imm as u8);
+}
+// mov qword [r64+disp8], imm32 (48 C7 /0 — sign-extended; the
+// header stamps)
+pub fn mn_movq_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
+  let rex = 72 | br >> 3;
+  a.emit8(rex as u8);
+  a.emit8(199);
+  let m = 64 | br & 7;
+  a.emit8(m as u8);
+  a.emit8(disp as u8);
+  a.emit8(imm as u8);
+  a.emit8((imm >> 8) as u8);
+  a.emit8((imm >> 16) as u8);
+  a.emit8((imm >> 24) as u8);
+}
+// mov qword [r64+disp8], r64 (48 89 /r mod=01)
+pub fn mn_mov_mr_r_disp8(mut a: Asm, br: i32, sr: i32, disp: i32) {
+  let rex = 72 | sr >> 3 << 2 | br >> 3;
+  a.emit8(rex as u8);
+  a.emit8(137);
+  let m = 64 | (sr & 7) << 3 | br & 7;
+  a.emit8(m as u8);
+  a.emit8(disp as u8);
+}
+// mov r64, [r64+disp8] (48 8B /r mod=01)
+pub fn mn_mov_r_mr_disp8(mut a: Asm, dr: i32, br: i32, disp: i32) {
+  let rex = 72 | dr >> 3 << 2 | br >> 3;
+  a.emit8(rex as u8);
+  a.emit8(139);
+  let m = 64 | (dr & 7) << 3 | br & 7;
+  a.emit8(m as u8);
+  a.emit8(disp as u8);
+}
 // neg r64 (REX.W F7 /3 — the first-exec catch: /4 is MUL, the
 // draft squared the value: -12345 printed as 12345^2's digits)
 pub fn mn_neg(mut a: Asm, r: i32) {
@@ -6876,6 +7041,32 @@ pub fn mn_ldr_x(mut a: Asm, rt: i32, rn: i32) {
 pub fn mn_str_x(mut a: Asm, rt: i32, rn: i32) {
   let w = 4177526784 as i64 | rn as i64 << 5 | rt as i64;
   a.emit32le(w as u32);
+}
+// LDR Xt, [Xn, #imm] — the imm12 is SCALED by 8 (the isel's
+// spill-law twin over a real base; 0 <= imm <= 32760, 8-aligned)
+pub fn mn_ldr_x_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
+  let w = 4181721088 as i64 | (imm / 8) as i64 << 10 | rn as i64 << 5 | rt as i64;
+  a.emit32le(w as u32);
+}
+// STR Xt, [Xn, #imm] — the scaled twin
+pub fn mn_str_x_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
+  let w = 4177526784 as i64 | (imm / 8) as i64 << 10 | rn as i64 << 5 | rt as i64;
+  a.emit32le(w as u32);
+}
+// BLR Xn (H1b: the walker's indirect call — the first the native
+// side ever emits; writes x30, the caller must park its own)
+pub fn mn_blr(mut a: Asm, rn: i32) {
+  let w = 3594452992 as i64 | rn as i64 << 5;
+  a.emit32le(w as u32);
+}
+// STR X30, [SP, #-16]! — the rt fns' LR park (aapcs64's bl does
+// not push; a calling rt fn must save its own return address)
+pub fn mn_str_x30_pre(mut a: Asm) {
+  a.emit32le(4162785278 as u32);
+}
+// LDR X30, [SP], #16 — the post-index restore
+pub fn mn_ldr_x30_post(mut a: Asm) {
+  a.emit32le(4165011454 as u32);
 }
 // CBNZ Xt, label (imm19 rides the note) — base 0xB5 (0xB4 is
 // CBZ, the INVERTED test), Rt raw at bits 4:0 (imm19 owns 23:5)
@@ -6978,59 +7169,53 @@ pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
   }
   return a.finish_branches();
 }
-pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
+pub fn rt_emit_amd64(name: string, mut a: Asm) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
-    let mut a = Asm.new();
     mn_mov_r32_imm(mut a, 0, 1);
     mn_syscall(mut a);
     mn_ret(mut a);
-    return a.finish();
+    return Result.Ok(0);
   }
   if name == "nexit" {
     // mov eax,60; syscall (never returns)
-    let mut a = Asm.new();
     mn_mov_r32_imm(mut a, 0, 60);
     mn_syscall(mut a);
-    return a.finish();
+    return Result.Ok(0);
   }
   if name == "nmemcpy" {
     // dst=rdi src=rsi len=rdx (SysV); rax <- dst (the memcpy
     // contract), rcx counts the rep movsb
-    let mut a = Asm.new();
     mn_mov_r64_r64(mut a, 0, 7);
     mn_mov_r64_r64(mut a, 1, 2);
     mn_rep_movsb(mut a);
     mn_ret(mut a);
-    return a.finish();
+    return Result.Ok(0);
   }
   if name == "nmemset" {
     // dst=rdi byte=sil len=rdx; r8 parks dst (r8 is caller-saved
     // and free here), AL carries the byte, rep stosb fills
-    let mut a = Asm.new();
     mn_mov_r64_r64(mut a, 8, 7);
     mn_mov_r64_r64(mut a, 1, 2);
     mn_mov_r8_r8(mut a, 0, 6);
     mn_rep_stosb(mut a);
     mn_mov_r64_r64(mut a, 0, 8);
     mn_ret(mut a);
-    return a.finish();
+    return Result.Ok(0);
   }
   if name == "nabort" {
     // spec §7's panic exit code, no message (the message rides
     // the print/strings cut)
-    let mut a = Asm.new();
     mn_mov_r64_imm32(mut a, 7, 101);
     mn_mov_r32_imm(mut a, 0, 60);
     mn_syscall(mut a);
-    return a.finish();
+    return Result.Ok(0);
   }
   if name == "nalloc" {
     // the bump allocator over the RW bss (BSS_BASE's first
     // qword IS the next-free offset; zero on first call means
     // uninitialized — seat 8 past the cell itself; rdi = size,
     // rax = the 8-aligned block)
-    let mut a = Asm.new();
     mn_movabs(mut a, 0, 6291456);
     mn_mov_r_mr(mut a, 1, 0);
     mn_test_rr(mut a, 1, 1);
@@ -7048,7 +7233,7 @@ pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
     mn_mov_mr_r(mut a, 0, 2);
     mn_lea_rr(mut a, 0, 0, 1);
     mn_ret(mut a);
-    return a.finish();
+    return Result.Ok(0);
   }
   if name == "nprint_i64" {
     // decimal i64 -> write(1, buf, len). The buffer is the
@@ -7058,7 +7243,6 @@ pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
     // MIN64 prints right: NEG wraps it back to 2^63 and the
     // UNSIGNED div loop prints the true magnitude. x = 0 rides
     // the do-while shape (one digit, then the zero test).
-    let mut a = Asm.new();
     mn_lea_rsp_off(mut a, 10, -1);
     mn_mov_r64_r64(mut a, 0, 7);
     mn_mov_r64_imm32(mut a, 11, 0);
@@ -7091,30 +7275,163 @@ pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
     mn_mov_r32_imm(mut a, 0, 1);
     mn_syscall(mut a);
     mn_ret(mut a);
-    return a.finish();
+    return Result.Ok(0);
+  }
+  if name == "k.alloc" {
+    // H1b's counted-block allocator: [rc][wrc][walker fn ptr][size]
+    // then the payload at +32. rdi = the payload size, rax = the
+    // block. rbx/r12 are callee-saved and NEVER in the isel's
+    // reduced file — the rt fns borrow them unsaved
+    mn_mov_r64_r64(mut a, 3, 7);
+    mn_lea_r_disp8(mut a, 7, 7, 39);
+    mn_and_r_imm(mut a, 7, -8);
+    // park the total in rsi (nalloc touches rax/rcx/rdx only);
+    // the isel's call lands rsp%16==8, a nested call wants 0
+    mn_mov_r64_r64(mut a, 6, 7);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_nalloc");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_movq_mr_imm8(mut a, 0, 0, 1);
+    mn_movq_mr_imm8(mut a, 0, 8, 0);
+    mn_movq_mr_imm8(mut a, 0, 16, 0);
+    mn_mov_mr_r_disp8(mut a, 0, 6, 24);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.free" {
+    // the bump has no reuse — a freed block dies in place (the
+    // honest law; a free list rides the cut that needs one)
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.retain" {
+    // rdi = p -> rax = p; [p]++
+    mn_mov_r_mr(mut a, 0, 7);
+    mn_add_r_imm8(mut a, 0, 1);
+    mn_mov_mr_r(mut a, 7, 0);
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.release" {
+    // rdi = p; rc--; at 0: the walker's INDIRECT call (the fn ptr
+    // at [p+16], rdi carries p — the first indirect call the
+    // native side ever emits), then the wrc check pins the dead
+    // block for weak views
+    mn_mov_r_mr(mut a, 0, 7);
+    mn_dec_r64(mut a, 0);
+    mn_mov_mr_r(mut a, 7, 0);
+    mn_test_rr(mut a, 0, 0);
+    mn_jne(mut a, "rt_krel_done");
+    mn_lea_r_disp8(mut a, 6, 7, 16);
+    mn_mov_r_mr(mut a, 6, 6);
+    mn_test_rr(mut a, 6, 6);
+    mn_je(mut a, "rt_krel_nowalk");
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call_reg(mut a, 6);
+    mn_add_rsp_imm8(mut a, 8);
+    a.label("rt_krel_nowalk");
+    mn_lea_r_disp8(mut a, 6, 7, 8);
+    mn_mov_r_mr(mut a, 6, 6);
+    mn_test_rr(mut a, 6, 6);
+    mn_jne(mut a, "rt_krel_done");
+    a.label("rt_krel_done");
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.buf_alloc" {
+    // rdi = len, rsi = cap -> rax = the data ptr (block + 48);
+    // the buffer header adds [len@32][cap@40] over k.alloc's four
+    mn_mov_r64_r64(mut a, 3, 7);
+    mn_mov_r64_r64(mut a, 12, 6);
+    mn_lea_r_disp8(mut a, 7, 6, 48);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_k.alloc");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_mov_mr_r_disp8(mut a, 0, 3, 32);
+    mn_mov_mr_r_disp8(mut a, 0, 12, 40);
+    mn_add_r_imm8(mut a, 0, 48);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.sretain" {
+    // rdi = the DATA pointer -> rax = it; pool literals carry no
+    // header (the 0 bound swaps for the pool top when H3's string
+    // pool lands)
+    mn_cmp_r_imm(mut a, 7, 0);
+    mn_jb(mut a, "rt_ksr_pool");
+    mn_mov_r64_r64(mut a, 3, 7);
+    mn_lea_r_disp8(mut a, 7, 7, -48);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_k.retain");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_mov_r64_r64(mut a, 0, 3);
+    mn_ret(mut a);
+    a.label("rt_ksr_pool");
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.srelease" {
+    // rdi = the data pointer; pool literals no-op
+    mn_cmp_r_imm(mut a, 7, 0);
+    mn_jb(mut a, "rt_ksl_pool");
+    mn_lea_r_disp8(mut a, 7, 7, -48);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_k.release");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_ret(mut a);
+    a.label("rt_ksl_pool");
+    mn_ret(mut a);
+    return Result.Ok(0);
   }
   return Result.Err("rt_amd64: unknown runtime fn '" + name + "'");
 }
-pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
+// the solo byte form (the battery's per-fn pins) and the LIST form
+// (the kernel fns reference each other through fn_<name> labels —
+// only a shared builder can resolve them)
+pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  match rt_emit_amd64(name, mut a) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {},
+  }
+  return a.finish();
+}
+pub fn rt_fns_bytes_amd64(names: Vec[string]) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let mut i: usize = 0;
+  while i < names.len() {
+    a.label("fn_" + names.get(i).get());
+    match rt_emit_amd64(names.get(i).get(), mut a) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    i = i + 1;
+  }
+  return a.finish();
+}
+pub fn rt_emit_arm64(name: string, mut a: Asm) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
-    let mut a = Asm.new();
     mn_movz(mut a, 8, 64);
     mn_svc(mut a, 0);
     mn_ret64(mut a);
-    return a.finish_branches();
+    return Result.Ok(0);
   }
   if name == "nexit" {
     // movz x8,#93; svc #0 (never returns)
-    let mut a = Asm.new();
     mn_movz(mut a, 8, 93);
     mn_svc(mut a, 0);
-    return a.finish_branches();
+    return Result.Ok(0);
   }
   if name == "nmemcpy" {
     // x0=dst x1=src x2=len; the byte-index loop (x3 counts,
     // w9 carries), x0 returns unchanged
-    let mut a = Asm.new();
     mn_movz(mut a, 3, 0);
     a.label("rt_memcpy_loop");
     mn_cmp_reg(mut a, 3, 2);
@@ -7125,11 +7442,10 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
     mn_b(mut a, "rt_memcpy_loop");
     a.label("rt_memcpy_done");
     mn_ret64(mut a);
-    return a.finish_branches();
+    return Result.Ok(0);
   }
   if name == "nmemset" {
     // x0=dst w1=byte x2=len; the byte stores straight from w1
-    let mut a = Asm.new();
     mn_movz(mut a, 3, 0);
     a.label("rt_memset_loop");
     mn_cmp_reg(mut a, 3, 2);
@@ -7139,20 +7455,18 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
     mn_b(mut a, "rt_memset_loop");
     a.label("rt_memset_done");
     mn_ret64(mut a);
-    return a.finish_branches();
+    return Result.Ok(0);
   }
   if name == "nabort" {
     // spec §7's panic exit code (101), no message yet
-    let mut a = Asm.new();
     mn_movz(mut a, 0, 101);
     mn_movz(mut a, 8, 93);
     mn_svc(mut a, 0);
-    return a.finish_branches();
+    return Result.Ok(0);
   }
   if name == "nalloc" {
     // the arm64 twin: x9 = the bss cell, x10 the offset, x0 the
     // 8-aligned block
-    let mut a = Asm.new();
     mn_movz(mut a, 9, 0);
     mn_movk16(mut a, 9, 96);
     mn_ldr_x(mut a, 10, 9);
@@ -7167,14 +7481,13 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
     mn_str_x(mut a, 11, 9);
     mn_add_rr(mut a, 0, 9, 10);
     mn_ret64(mut a);
-    return a.finish_branches();
+    return Result.Ok(0);
   }
   if name == "nprint_i64" {
     // the arm64 twin: x0 the value, x9 the cursor ([sp-1]
     // downward), x10 the running value, x11 the sign, x12/x13/
     // x14 the udiv/msub triple. NEG via SUB Xn,XZR; MIN64
     // wraps to 2^63 and the UDIV loop prints the magnitude
-    let mut a = Asm.new();
     mn_add_imm(mut a, 9, 31, 0);
     mn_sub_imm(mut a, 9, 9, 1);
     mn_mov_x(mut a, 10, 0);
@@ -7206,9 +7519,136 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
     mn_movz(mut a, 8, 64);
     mn_svc(mut a, 0);
     mn_ret64(mut a);
-    return a.finish_branches();
+    return Result.Ok(0);
+  }
+  if name == "k.alloc" {
+    // x0 = the payload size -> x0 = the block; [rc][wrc][walker
+    // fn ptr][size] then the payload at +32. x9/x10/x11 are the
+    // rt scratches; x30 parks around the nested bl
+    mn_mov_x(mut a, 9, 0);
+    mn_add_imm(mut a, 0, 0, 39);
+    mn_movz(mut a, 10, 7);
+    mn_bic(mut a, 0, 0, 10);
+    mn_mov_x(mut a, 11, 0);
+    mn_str_x30_pre(mut a);
+    mn_bl(mut a, "fn_nalloc");
+    mn_movz(mut a, 9, 1);
+    mn_str_x(mut a, 9, 0);
+    mn_str_x_imm(mut a, 31, 0, 8);
+    mn_str_x_imm(mut a, 31, 0, 16);
+    mn_str_x_imm(mut a, 11, 0, 24);
+    mn_ldr_x30_post(mut a);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.free" {
+    // the bump has no reuse — a freed block dies in place
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.retain" {
+    // x0 = p -> x0 = p; [p]++
+    mn_ldr_x(mut a, 9, 0);
+    mn_add_imm(mut a, 9, 9, 1);
+    mn_str_x(mut a, 9, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.release" {
+    // x0 = p; rc--; at 0: the walker's INDIRECT call (BLR through
+    // [p+16], x0 carries p — the first indirect call the native
+    // side ever emits; x30 parks around it), then the wrc check
+    mn_ldr_x(mut a, 9, 0);
+    mn_sub_imm(mut a, 9, 9, 1);
+    mn_str_x(mut a, 9, 0);
+    mn_cbnz(mut a, 9, "rt_krel_ret");
+    mn_ldr_x_imm(mut a, 10, 0, 16);
+    mn_cbz(mut a, 10, "rt_krel_nowalk");
+    mn_str_x30_pre(mut a);
+    mn_blr(mut a, 10);
+    mn_ldr_x30_post(mut a);
+    a.label("rt_krel_nowalk");
+    mn_ldr_x_imm(mut a, 9, 0, 8);
+    mn_cbnz(mut a, 9, "rt_krel_ret");
+    a.label("rt_krel_ret");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.buf_alloc" {
+    // x0 = len, x1 = cap -> x0 = the data ptr; [len@32][cap@40]
+    // over k.alloc's four header words (x19/x20 callee-saved,
+    // never in the isel's reduced file)
+    mn_mov_x(mut a, 19, 0);
+    mn_mov_x(mut a, 20, 1);
+    mn_add_imm(mut a, 0, 1, 48);
+    mn_str_x30_pre(mut a);
+    mn_bl(mut a, "fn_k.alloc");
+    mn_str_x_imm(mut a, 19, 0, 32);
+    mn_str_x_imm(mut a, 20, 0, 40);
+    mn_add_imm(mut a, 0, 0, 48);
+    mn_ldr_x30_post(mut a);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.sretain" {
+    // x0 = the DATA pointer -> x0; pool literals carry no header
+    // (the 0 bound swaps for the pool top when H3's string pool
+    // lands)
+    mn_cmp_reg(mut a, 0, 31);
+    mn_bcond(mut a, "rt_ksr_pool", 3);
+    mn_mov_x(mut a, 19, 0);
+    mn_sub_imm(mut a, 0, 0, 48);
+    mn_str_x30_pre(mut a);
+    mn_bl(mut a, "fn_k.retain");
+    mn_mov_x(mut a, 0, 19);
+    mn_ldr_x30_post(mut a);
+    mn_ret64(mut a);
+    a.label("rt_ksr_pool");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.srelease" {
+    // x0 = the data pointer; pool literals no-op
+    mn_cmp_reg(mut a, 0, 31);
+    mn_bcond(mut a, "rt_ksl_pool", 3);
+    mn_sub_imm(mut a, 0, 0, 48);
+    mn_str_x30_pre(mut a);
+    mn_bl(mut a, "fn_k.release");
+    mn_ldr_x30_post(mut a);
+    mn_ret64(mut a);
+    a.label("rt_ksl_pool");
+    mn_ret64(mut a);
+    return Result.Ok(0);
   }
   return Result.Err("rt_arm64: unknown runtime fn '" + name + "'");
+}
+// the solo byte form and the LIST form (the kernel fns reference
+// each other through fn_<name> labels — only a shared builder
+// resolves them)
+pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  match rt_emit_arm64(name, mut a) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {},
+  }
+  return a.finish_branches();
+}
+pub fn rt_fns_bytes_arm64(names: Vec[string]) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let mut i: usize = 0;
+  while i < names.len() {
+    a.label("fn_" + names.get(i).get());
+    match rt_emit_arm64(names.get(i).get(), mut a) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    i = i + 1;
+  }
+  return a.finish_branches();
 }
 // a module + its runtime fns (each stamped fn_<name> after the
 // user fns; the Call surface accepts the rt names too)
@@ -7253,18 +7693,12 @@ pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
   let mut ri: usize = 0;
   while ri < rt.len() {
     let nm = rt.get(ri).get();
-    match rt_fn_bytes_amd64(nm) {
+    a.label("fn_" + nm);
+    match rt_emit_amd64(nm, mut a) {
       Result.Err(e) => {
         return Result.Err(e);
       },
-      Result.Ok(bs) => {
-        a.label("fn_" + nm);
-        let mut bi = 0;
-        while bi < len(bs) as i32 {
-          a.emit8(bs[bi as usize]);
-          bi = bi + 1;
-        }
-      },
+      Result.Ok(_) => {},
     }
     ri = ri + 1;
   }
@@ -7311,18 +7745,12 @@ pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
   let mut ri: usize = 0;
   while ri < rt.len() {
     let nm = rt.get(ri).get();
-    match rt_fn_bytes_arm64(nm) {
+    a.label("fn_" + nm);
+    match rt_emit_arm64(nm, mut a) {
       Result.Err(e) => {
         return Result.Err(e);
       },
-      Result.Ok(bs) => {
-        a.label("fn_" + nm);
-        let mut bi = 0;
-        while bi < len(bs) as i32 {
-          a.emit8(bs[bi as usize]);
-          bi = bi + 1;
-        }
-      },
+      Result.Ok(_) => {},
     }
     ri = ri + 1;
   }
