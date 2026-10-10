@@ -1,0 +1,26 @@
+# Status log — the index
+
+The rho roadmap's session log: one entry per session, **newest entry
+first**, written in the same commit as the work it records. It was a
+single section of `TODO.md` until 2026-10-11 (row **D1**), when the
+monolith was split and the log cut at session-date boundaries into the
+files below.
+
+**The live file is [`status-log/2026-10-08--10-11.md`](status-log/2026-10-08--10-11.md) —
+new entries go to its top, and its heading keeps saying so.** When it
+approaches 1,000 lines, cut a new one at a session boundary, name it
+for the date span it covers, and move the entries down — never merge
+two files back together.
+
+| file | span | lines | what it covers |
+| --- | --- | ---: | --- |
+| [`2026-10-08--10-11.md`](status-log/2026-10-08--10-11.md) — **live** | 2026-10-08 … 10-11 | 440 | the production line's last waves (W.0.2.3d1/g/i/j), the native wave N1.0 slices 7a–11, defects 86–107 |
+| [`2026-10-05--10-08.md`](status-log/2026-10-05--10-08.md) | 2026-10-05 … 10-08 | 1139 | the 0.2.2 kernel wave, the tuple + aggregate-value directives, the route directive, Phase H exit and the 0.2.0 release verification |
+| [`2026-10-01--10-05.md`](status-log/2026-10-01--10-05.md) | 2026-10-01 … 10-05 | 990 | H2.1/H2.2 — the differential floor and the child build — and the H1.21–H1.23 tail |
+| [`2026-09-30--10-03.md`](status-log/2026-09-30--10-03.md) | 2026-09-30 … 10-03 | 1115 | the H1.13–H1.20 slices (the IR lowering) plus the H1.1/H1.2 opening |
+| [`2026-09-27--09-30.md`](status-log/2026-09-27--09-30.md) | 2026-09-27 … 09-30 | 718 | the boot wave's closing entries (B7.5 → B8.1), S1.1–S1.5, B7.2–B7.4, the review rounds, the reset itself |
+
+The roadmap index is [TODO.md](../TODO.md); each phase's rows live in
+`docs/roadmap/` (see its phase map). Entries keep their original text
+and ids — the split moved text verbatim, so an id in a commit message
+still resolves by `grep -rn '<id>' docs/`.

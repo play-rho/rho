@@ -1046,8 +1046,8 @@ grep -n "K_OFF_POOLTOP\|in-place/realloc" boot/src/kernel.c
 # ABI tables already data-shaped (native/lib.rho) and no Drop yet
 wc -l libs/compiler/backends/native/lib.rho # ~620 at the baseline
 
-# Phase N policy and the baseline
-sed -n '1525p' TODO.md
+# Phase N policy and the baseline (roadmap: index in TODO.md, rows per phase)
+grep -n -A9 '^# Phase N' docs/roadmap/phase-n-native.md   # the 0.3.0 policy paragraph
 git log --oneline -1                        # 9c21342
 git tag -n99 v0.1.0                          # the historical 0.1.0 snapshot
 ```

@@ -1,8 +1,10 @@
 # Development
 
 Commands, layout, and pipelines for working on rho itself. The
-language law is in `spec/`; the binding roadmap is `TODO.md`; the
-release scope is `docs/production-plan.md`.
+language law is in `spec/`; the roadmap is **split** — the binding
+index is `TODO.md` (protocol + phase map + open rows), each phase's
+rows live in `docs/roadmap/`, the session log in `docs/status-log/`;
+the release scope is `docs/production-plan.md`.
 
 ## Build
 
@@ -62,7 +64,7 @@ fmt-clean and gate leg 4 proves the fixpoint.
 | path | what |
 | --- | --- |
 | `spec/` | the language law: `syntax.md`, `type-system.md`, `module-system.md`, `formatting.md`, `spec.md` |
-| `docs/` | this file, `ecosystem.md` (pkg / LSP / plugins / native), `production-plan.md`, `freeze-audit.md` |
+| `docs/` | this file, `ecosystem.md` (pkg / LSP / plugins / native), `production-plan.md`, `freeze-audit.md`, `roadmap/` (one file per phase), `status-log.md` + `status-log/` (the session log, cut into date-spanned eras) |
 | `boot/` | the C seed compiler (trust root) — `src/` units, `include/` headers, plus the embedded prelude and the sha256 the std port reuses |
 | `libs/compiler/` | the self-hosted compiler — `lex`, `parse`, `check`, `ir`, `fmt`, `test`, `driver`, `backends/{wasm,native}`, `battery_*.rho` (the self-side white-box suites) |
 | `std/` | 12 standard packages: collections, io, json, utf8, wasm, time, rand, encoding, hash, fs, process, wasi |
@@ -79,6 +81,12 @@ fmt-clean and gate leg 4 proves the fixpoint.
 scheduled to repay it. New surface lands in new files for that
 reason (the `W.0.2.3b` tuple slice is the first to be planned that
 way).
+
+**Docs size law** (the `D1` split, 2026-10-11): `TODO.md` was a
+9,107-line monolith and is now an index; the same 2,000-line law binds
+the docs, cut at real seams (phase boundary, session-date boundary).
+After any roadmap edit, check the map's links and the docs sizes by
+hand (or with the guard row `D3`, once it lands).
 
 ## The gate — `make test` (`tools/gate.sh`, 20 legs)
 
