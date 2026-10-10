@@ -2486,6 +2486,50 @@ and `intrinsics.native` (D6).
       index site — kept as inert defense-in-depth by slice 10's
       own landing; its removal (or its re-arming behind an
       explicit register opt-in) is N1.x cleanup, NOT language law.
+      [cross-module Call CLOSED 2026-10-10 session 32, as the
+      pin the row asked for: the isel's module surface builds its
+      `known` list over the WHOLE concatenated fn list by con-
+      struction (the seam's own observation), so the property to
+      hold is GROUPING-INDEPENDENCE — two source modules' lists
+      concatenated emit BYTE-IDENTICAL bytes to the single-list
+      build of the same fns in the same order (grouping carries
+      no information), both ISAs, plus the duplicate-across-
+      modules refusal by the image's own law. Pin: battery_
+      native's grouping row (70/70).]
+      [NATIVE HEAP REGISTERED 2026-10-10 session 32 (docs-only —
+      the wave's own "the rho heap over the bss window rides a
+      later cut", now with an owner and slices; zero code.): the
+      managed object over nalloc — the unlock for the FULL-CORPUS
+      differential column, ring CI, 9c's std.native consumers,
+      and every real rho program natively (strings, slices,
+      rc-structs all ride it). THE SURFACE TODAY: the isel takes
+      in-module Calls + the declared rt list (nwrite/nexit +
+      9b's nmemcpy/nmemset/nabort/nalloc/nprint_i64); the seam
+      refuses anything richer BY NAME ("the slice is i64/f64-
+      only" — a string-using main dies at build). WHAT THE HEAP
+      NEEDS, in dependency order: **H1** = the kernel block ops
+      natively — k.alloc/k.free/retain over nalloc with the
+      counted-block HEADER law (rc/wrc/walker/size) laid in the
+      bss window by the runtime, the walker PTR read from the
+      header, and release's walker CALL as an INDIRECT call —
+      the first indirect call the native side ever needs (T1's
+      "no call_indirect outside the kernel" holds: this IS the
+      kernel, natively); a real-source fixture allocating one
+      block (make([]i64, n) + a sum loop) execs 42 on both
+      arches. **H2** = the walker discipline — drop/defer/weak
+      release paths through the same indirect walker, fixtures
+      with structs carrying structs (the walker-of-walkers
+      shape), rc assertions through refcount probes (a debug
+      intrinsic reading the header). **H3** = strings + print:
+      the str block (ptr,len) pair, nprint_str over nprint_i64's
+      shape, printf's {} format walk calling it — THE STDOUT
+      COLUMN of native_diff activates (same corpus, same stdout
+      + exit, three roads). **H4** = the corpus differential:
+      superdiff's native lane over the whole suite (SKIP-able
+      per-leg like every external), the ring CI step, and 9c's
+      std.native through rho-pkg on top. SIZING: H1 is the hard
+      one (the indirect call + the header ABI table); H3 is
+      mostly wiring; H4 is legs, not law.]
       MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
       on darwin 25.2 arm64 — recorded here for the slice, ZERO
       rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's

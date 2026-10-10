@@ -1084,6 +1084,77 @@ test "isel module: unknown and duplicate call targets refuse by name" {
     },
   }
 }
+test "isel module: cross-module Call — the image is grouping-independent" {
+  // two source modules' fn lists, concatenated as the seam feeds
+  // them (every module's plain fns in one image): the bytes must
+  // equal the single-list build of the same fns in the same order
+  // — grouping carries no information — and a name duplicated
+  // ACROSS the two lists refuses by the image's own law
+  let whole = mk_call_mod();
+  let mut mod_a = Vec[IrFunc] { buf: [], n: 0 };
+  mod_a.push(whole.get(0).get());
+  let mut mod_b = Vec[IrFunc] { buf: [], n: 0 };
+  mod_b.push(whole.get(1).get());
+  let mut joined = Vec[IrFunc] { buf: [], n: 0 };
+  joined.push(mod_a.get(0).get());
+  joined.push(mod_b.get(0).get());
+  match isel_module_amd64(joined) {
+    Result.Err(e) => {
+      panic("cross-module amd64: " + e);
+    },
+    Result.Ok(b2) => {
+      match isel_module_amd64(whole) {
+        Result.Err(e) => {
+          panic("single-list amd64: " + e);
+        },
+        Result.Ok(b1) => {
+          assert(len(b1) == len(b2));
+          let mut ki: usize = 0;
+          while ki < len(b1) {
+            assert(b1[ki] == b2[ki]);
+            ki = ki + 1;
+          }
+        },
+      }
+    },
+  }
+  match isel_module_arm64(joined) {
+    Result.Err(e) => {
+      panic("cross-module arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      match isel_module_arm64(whole) {
+        Result.Err(e) => {
+          panic("single-list arm64: " + e);
+        },
+        Result.Ok(b1) => {
+          assert(len(b1) == len(b2));
+          let mut ki: usize = 0;
+          while ki < len(b1) {
+            assert(b1[ki] == b2[ki]);
+            ki = ki + 1;
+          }
+        },
+      }
+    },
+  }
+  // a duplicate ACROSS modules: mod_a grows its own h — the
+  // image's duplicate law fires regardless of which list it rode
+  let whole3 = mk_call_mod();
+  let mut dup_cross = Vec[IrFunc] { buf: [], n: 0 };
+  dup_cross.push(whole3.get(0).get());
+  dup_cross.push(whole3.get(1).get());
+  dup_cross.push(whole3.get(1).get());
+  match isel_module_amd64(dup_cross) {
+    Result.Err(e) => {
+      assert(str_contains(e, "duplicate fn 'h'"));
+    },
+    Result.Ok(_) => {
+      panic("the cross-module duplicate must refuse");
+    },
+  }
+}
+
 // ---- slice 6b: the tiny native runtime ------------------------------------
 use backends.native.rt_fn_bytes_amd64;
 use backends.native.rt_fn_bytes_arm64;
