@@ -1154,7 +1154,250 @@ test "isel module: cross-module Call — the image is grouping-independent" {
     },
   }
 }
-
+// ---- slice H1a: the buf pair — slot ops + two-argreg seating -----------------
+fn mk_pair_mod() -> Vec[IrFunc] {
+  // main: t = mkpair(111, 222); s = pairsum(t); ret s — the
+  // Buf2 call RESULT seats from (rax,rdx)/(x0,x1), the Buf2 arg
+  // rides two argregs back in
+  let mut im = Vec[Inst] { buf: [], n: 0 };
+  im.push(Inst { dst: 0, op: IrOp.Const(Val.I64(111)) });
+  im.push(Inst { dst: 1, op: IrOp.Const(Val.I64(222)) });
+  let mut ca1 = Vec[Val] { buf: [], n: 0 };
+  ca1.push(Val.Reg(0));
+  ca1.push(Val.Reg(1));
+  im.push(Inst { dst: 2, op: IrOp.Call("mkpair", ca1) });
+  let mut ca2 = Vec[Val] { buf: [], n: 0 };
+  ca2.push(Val.Reg(2));
+  im.push(Inst { dst: 4, op: IrOp.Call("pairsum", ca2) });
+  let mut bm = Vec[IrBlock] { buf: [], n: 0 };
+  bm.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im, term: Term.Ret(Val.Reg(4)) });
+  // mkpair(a: i64, b: i64) -> buf2: slot_set both lanes, ret the
+  // base pair — the pair RETURN rides (rax,rdx)/(x0,x1)
+  let mut ik = Vec[Inst] { buf: [], n: 0 };
+  ik.push(Inst { dst: 4, op: IrOp.SlotSet(0, Val.Reg(2), Val.Reg(0), 0) });
+  ik.push(Inst { dst: 6, op: IrOp.SlotSet(0, Val.Reg(2), Val.Reg(1), 1) });
+  let mut bk = Vec[IrBlock] { buf: [], n: 0 };
+  bk.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ik, term: Term.Ret(Val.Reg(2)) });
+  // pairsum(p: buf2): slot_get both lanes, add, ret — the pair
+  // param consumes TWO argregs (rdi/rsi on amd64, x0/x1 on arm64)
+  let mut ig = Vec[Inst] { buf: [], n: 0 };
+  ig.push(Inst { dst: 2, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+  ig.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 1) });
+  ig.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Add, Val.Reg(2), Val.Reg(3)) });
+  let mut bg = Vec[IrBlock] { buf: [], n: 0 };
+  bg.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, insts: ig, term: Term.Ret(Val.Reg(4)) });
+  let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+  // main's reg 2 = the mkpair result (pair 2,3); 4 = the sum
+  fns.push(IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: 5, reg_tys: tys_main(), reg_lanes: iv64(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  // mkpair: 0,1 = the i64 params; (2,3) base, (4,5)/(6,7) the
+  // slot_set result pairs
+  fns.push(IrFunc { name: "mkpair", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }], n: 2 }, ret: IrTy.Buf2, ret_void: false, blocks: bk, next_reg: 8, reg_tys: tys_mkpair(), reg_lanes: iv64(8), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  // pairsum: (0,1) = the pair param; 2..4 = i64
+  fns.push(IrFunc { name: "pairsum", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: bg, next_reg: 5, reg_tys: tys_pairsum(), reg_lanes: iv64(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  return fns;
+}
+fn tys_main() -> Vec[IrTy] {
+  // 0,1 = consts; (2,3) = the mkpair result pair; 4 = the sum
+  let mut t = Vec[IrTy] { buf: [], n: 0 };
+  t.push(IrTy.I64);
+  t.push(IrTy.I64);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.I64);
+  return t;
+}
+fn tys_mkpair() -> Vec[IrTy] {
+  // 0,1 = the i64 params; (2,3) the base pair; (4,5) and (6,7)
+  // the two slot_set result pairs
+  let mut t = Vec[IrTy] { buf: [], n: 0 };
+  t.push(IrTy.I64);
+  t.push(IrTy.I64);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  return t;
+}
+fn tys_pairsum() -> Vec[IrTy] {
+  // (0,1) = the pair param; 2..4 = i64
+  let mut t = Vec[IrTy] { buf: [], n: 0 };
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.I64);
+  t.push(IrTy.I64);
+  t.push(IrTy.I64);
+  return t;
+}
+test "H1a: slot ops + the buf pair seat (both ISAs byte-pinned, hand-decoded)" {
+  // the module's semantics, hand-traced: mkpair(111,222) builds the
+  // pair (111,222) through two slot_sets and RETURNS it on the
+  // (rax,rdx)/(x0,x1) pair; pairsum's buf2 param lands TWO argregs,
+  // slot_gets both lanes, adds; main seats the buf2 call result,
+  // parks BOTH lanes for the second call's two-argreg load — the
+  // whole surface in 147/132 bytes
+  let fns = mk_pair_mod();
+  match isel_module_amd64(fns) {
+    Result.Err(e) => {
+      panic("H1a amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 147);
+      // main: the buf2 call result seats BOTH lanes off (rax, rdx)
+      //   48 89 C6 = mov rsi, rax   (lane 0 -> its home)
+      //   48 89 D7 = mov rdi, rdx   (lane 1 -> its home)
+      assert(b[52] == 72 && b[53] == 137 && b[54] == 198);
+      assert(b[55] == 72 && b[56] == 137 && b[57] == 215);
+      // main: the second call's arg loads read the pair's TWO
+      // parked slots into rdi/rsi (the two-argreg seating)
+      //   48 8B 7D E8 = mov rdi, [rbp-24]
+      //   48 8B 75 E0 = mov rsi, [rbp-32]
+      assert(b[66] == 72 && b[67] == 139 && b[68] == 125 && b[69] == 232);
+      assert(b[70] == 72 && b[71] == 139 && b[72] == 117 && b[73] == 224);
+      // mkpair (at 84): the buf2 RETURN rides (rax, rdx)
+      //   48 89 F0 = mov rax, rsi   (lane 0)
+      //   48 89 FA = mov rdx, rdi   (lane 1)
+      assert(b[112] == 72 && b[113] == 137 && b[114] == 240);
+      assert(b[115] == 72 && b[116] == 137 && b[117] == 250);
+      // pairsum (at 120): the buf2 PARAM lands both argregs
+      //   48 89 F8 = mov rax, rdi   (lane 0)
+      //   48 89 F2 = mov rdx, rsi   (lane 1)
+      assert(b[124] == 72 && b[125] == 137 && b[126] == 248);
+      assert(b[127] == 72 && b[128] == 137 && b[129] == 242);
+    },
+  }
+  let fns2 = mk_pair_mod();
+  match isel_module_arm64(fns2) {
+    Result.Err(e) => {
+      panic("H1a arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 132);
+      // main: the buf2 call result seats (x0, x1) -> (x2, x3)
+      // (0xAA0003E2 = MOV X2, X0; 0xAA0103E3 = MOV X3, X1)
+      assert(wd(b, 36) == 2852127714);
+      assert(wd(b, 40) == 2852193251);
+      // main: the second call's two-argreg load off the parked pair
+      // (0xF9400BE0 = LDR X0, [SP,#0x10]; 0xF9400FE1 = LDR X1, ...)
+      assert(wd(b, 52) == 4181724128);
+      assert(wd(b, 56) == 4181725153);
+      // mkpair (at 0x4c): set1 mutates lane0 (MOV X2, X0), set2
+      // mutates lane1 (MOV X3, X1), the copies fan out, and the
+      // buf2 RETURN rides (x0, x1): MOV X0, X2 / MOV X1, X3
+      assert(wd(b, 76) == 2852127714);
+      assert(wd(b, 88) == 2852193251);
+      assert(wd(b, 92) == 2852258784);
+      assert(wd(b, 100) == 2852258784);
+      assert(wd(b, 104) == 2852324321);
+      // pairsum (at 0x70): slot_get both lanes (identities land),
+      // the add rides MADD X1, X2, X0, ZR, the ret re-seats x0
+      assert(wd(b, 112) == 2852127714);
+      assert(wd(b, 116) == 2852193248);
+      assert(wd(b, 120) == 2332033089);
+      assert(wd(b, 124) == 2852193248);
+    },
+  }
+}
+test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cross edges)" {
+  // a slot_get over an i64 base: only the buf pair rides this slice
+  {
+    let mut ig = Vec[Inst] { buf: [], n: 0 };
+    ig.push(Inst { dst: 1, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+    let mut bg = Vec[IrBlock] { buf: [], n: 0 };
+    bg.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, insts: ig, term: Term.Ret(Val.Reg(1)) });
+    let f = IrFunc { name: "g0", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: bg, next_reg: 2, reg_tys: Vec[IrTy] { buf: [IrTy.I64, IrTy.I64], n: 2 }, reg_lanes: iv64(2), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Ok(_) => {
+        panic("H1a: an i64 slot_get base must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: slot_get rides the buf pair only in this slice (kind 0)");
+      },
+    }
+    let mut ig2 = Vec[Inst] { buf: [], n: 0 };
+    ig2.push(Inst { dst: 1, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+    let mut bg2 = Vec[IrBlock] { buf: [], n: 0 };
+    bg2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, insts: ig2, term: Term.Ret(Val.Reg(1)) });
+    let f2 = IrFunc { name: "g1", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: bg2, next_reg: 2, reg_tys: Vec[IrTy] { buf: [IrTy.I64, IrTy.I64], n: 2 }, reg_lanes: iv64(2), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_arm64(f2) {
+      Result.Ok(_) => {
+        panic("H1a: an i64 slot_get base must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_arm64: slot_get rides the buf pair only in this slice (kind 0)");
+      },
+    }
+  };
+  // a slot_set with a non-register value: no literal lanes here
+  {
+    let mut ig = Vec[Inst] { buf: [], n: 0 };
+    ig.push(Inst { dst: 4, op: IrOp.SlotSet(0, Val.Reg(2), Val.I64(7), 0) });
+    let mut bg = Vec[IrBlock] { buf: [], n: 0 };
+    bg.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ig, term: Term.Ret(Val.Reg(2)) });
+    let f = IrFunc { name: "s0", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.Buf2, ret_void: false, blocks: bg, next_reg: 8, reg_tys: tys_mkpair(), reg_lanes: iv64(8), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Ok(_) => {
+        panic("H1a: a literal slot_set value must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: slot_set needs a register value");
+      },
+    }
+  };
+  // a buf2 pair crossing a Br edge: the edge pm moves ONE lane,
+  // the honest gate refuses until pair-shaped edges land
+  {
+    let mut b0i = Vec[Inst] { buf: [], n: 0 };
+    b0i.push(Inst { dst: 2, op: IrOp.Const(Val.I64(5)) });
+    let mut ab = Vec[Val] { buf: [], n: 0 };
+    ab.push(Val.Reg(0));
+    let mut b1i = Vec[Inst] { buf: [], n: 0 };
+    let mut bb = Vec[IrBlock] { buf: [], n: 0 };
+    bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: b0i, term: Term.Br(1, ab) });
+    bb.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [IrParam { reg: 4, ty: IrTy.Buf2 }], n: 1 }, insts: b1i, term: Term.Ret(Val.Reg(4)) });
+    let f = IrFunc { name: "e0", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.Buf2, ret_void: false, blocks: bb, next_reg: 5, reg_tys: tys_pairsum(), reg_lanes: iv64(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Ok(_) => {
+        panic("H1a: a buf2 block arg must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: a buf2 pair cannot cross a block edge in this slice (reg 0)");
+      },
+    }
+    match isel_arm64(f) {
+      Result.Ok(_) => {
+        panic("H1a: a buf2 block arg must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_arm64: a buf2 pair cannot cross a block edge in this slice (reg 0)");
+      },
+    }
+  };
+  // a buf2 call result whose tail lane is not a vreg pair: the
+  // seat would write dst+1 blind — refuse instead
+  {
+    let mut im = Vec[Inst] { buf: [], n: 0 };
+    im.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+    let mut ca = Vec[Val] { buf: [], n: 0 };
+    ca.push(Val.Reg(0));
+    im.push(Inst { dst: 2, op: IrOp.Call("mkpair", ca) });
+    let mut bm = Vec[IrBlock] { buf: [], n: 0 };
+    bm.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im, term: Term.Ret(Val.Reg(2)) });
+    let mut kf = Vec[IrFunc] { buf: [], n: 0 };
+    // reg 2 typed Buf2 but reg 3 typed I64: the pair has no tail
+    kf.push(IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.Buf2, ret_void: false, blocks: bm, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.I64, IrTy.I64, IrTy.Buf2], n: 3 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+    kf.push(IrFunc { name: "mkpair", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }], n: 2 }, ret: IrTy.Buf2, ret_void: false, blocks: Vec[IrBlock] { buf: [], n: 0 }, next_reg: 2, reg_tys: Vec[IrTy] { buf: [IrTy.I64, IrTy.I64], n: 2 }, reg_lanes: iv64(2), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+    match isel_module_amd64(kf) {
+      Result.Ok(_) => {
+        panic("H1a: a buf2 call result without its tail lane must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: a buf2 call result needs its adjacent lane vreg");
+      },
+    }
+  }
+}
 // ---- slice 6b: the tiny native runtime ------------------------------------
 use backends.native.rt_fn_bytes_amd64;
 use backends.native.rt_fn_bytes_arm64;

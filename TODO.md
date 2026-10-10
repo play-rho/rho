@@ -2530,6 +2530,49 @@ and `intrinsics.native` (D6).
       std.native through rho-pkg on top. SIZING: H1 is the hard
       one (the indirect call + the header ABI table); H3 is
       mostly wiring; H4 is legs, not law.]
+      [slice H1a REGISTERED+LANDED 2026-10-11 session 33: the buf
+      pair — H1's own substrate, split out because the header
+      ops need it whole. A Buf2 VALUE occupies two adjacent
+      Buf2-typed vregs (r, r+1), the shape every two-word object
+      rides (the slice's (ptr,len), later the header's fields).
+      THE SURFACE, both ISAs: SlotGet/SlotSet over the pair
+      (slot_pair_ok — base and tail both Buf2, idx <= 1, the
+      enum-row slot ops with their parking conversions refuse BY
+      NAME); a Buf2 PARAM consumes TWO adjacent argregs and
+      lands both lanes (arm64's register landings now ride the
+      PM RESOLVER with the spill stores first — the amd64 law
+      since 8e's landing-collision defect; a pair's lane-0
+      landing must never clobber the argreg lane-1 still reads,
+      and the pre-existing single-lane hazard closed with it —
+      byte-stable for every non-colliding shape, all 70 pins
+      held); a Buf2 ARG parks BOTH lanes for the argreg load
+      (the needs-scan assigns the tail's slot, the park scan
+      stores it); a Buf2 CALL RESULT seats BOTH lanes off
+      (rax,rdx)/(x0,x1) — and its tail lane is NEVER parked or
+      reloaded (the reload scan would otherwise restore the
+      pre-call garbage OVER the just-seated rdx/x1 — the defect
+      the review caught before any exec); a Buf2 RETURN rides
+      the same pair. THE HONEST GATES: a buf2 pair cannot cross
+      a block edge in this slice (the edge pm moves one lane —
+      pair-shaped edges ride the cut that needs them), a buf2
+      call result/return without its adjacent tail lane vreg
+      refuses, a slot_set value must be a register. PINS:
+      battery_native 74/74 (the H1a module — mkpair(111,222)
+      builds the pair through two slot_sets and RETURNS it,
+      pairsum's buf2 param lands both argregs and slot_gets —
+      hand-decoded against the ISA tables, 147/132 bytes with
+      the seat/park/load/ret bytes asserted on both ISAs; the
+      four refusal rows). EXEC PROOF: the demo driver's
+      =h1apair-amd64/=h1apair-arm64 legs — main = pairsum(
+      mkpair(111,222)) = 333 -> exit 77 under real kernels,
+      BOTH arches (amd64 under Rosetta, arm64 native); the
+      smoke grew the legs (FORTY-ONE images); every pre-existing
+      demo section byte-stable (the canary law, all 39 sections
+      diffed EMPTY). NOTE: amd64's i64 Term.Ret seat emits a
+      dead identity `mov rax, rax` when the home is already rax
+      (3 bytes, pre-existing since slice 3 — visible in the H1a
+      image's hand-decode; the identity guard ride the next
+      cut's cleanup, not this one).]
       MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
       on darwin 25.2 arm64 — recorded here for the slice, ZERO
       rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's

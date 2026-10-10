@@ -38,6 +38,7 @@ done
 # before landing — the exec list had not grown the print legs)
 SECS="amd64isel amd64iselbr arm64isel arm64iselbr \
 amd64iselswap arm64iselswap \
+h1apair-amd64 h1apair-arm64 \
 amd64call amd64call2 arm64call arm64call2 \
 amd64write arm64write \
 amd64cswap arm64cswap \
@@ -95,6 +96,8 @@ for sec in $SECS; do
   [ "$sec" = "arm64iselbr" ] && want=7
   [ "$sec" = "amd64iselswap" ] && want=255
   [ "$sec" = "arm64iselswap" ] && want=255
+  [ "$sec" = "h1apair-amd64" ] && want=77
+  [ "$sec" = "h1apair-arm64" ] && want=77
   [ "$sec" = "amd64call" ] && want=42
   [ "$sec" = "amd64call2" ] && want=14
   [ "$sec" = "arm64call" ] && want=42

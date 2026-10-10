@@ -632,6 +632,59 @@ fn main() {
       dump_r(EM_AARCH64, entry_stub_arm64(code6));
     },
   }
+
+  // slice H1a: the buf pair end to end. main calls
+  // mkpair(111,222) -> the buf2 result seats (rax,rdx)/(x0,x1);
+  // pairsum's buf2 param lands TWO argregs, slot_gets both lanes,
+  // adds; main returns 333 -> exit 77 (the [0..255] window)
+  let tys6 = Vec[IrTy] { buf: [IrTy.I64, IrTy.I64, IrTy.Buf2, IrTy.Buf2, IrTy.I64], n: 5 };
+  let tys8 = Vec[IrTy] { buf: [IrTy.I64, IrTy.I64, IrTy.Buf2, IrTy.Buf2, IrTy.Buf2, IrTy.Buf2, IrTy.Buf2, IrTy.Buf2], n: 8 };
+  let tys5 = Vec[IrTy] { buf: [IrTy.Buf2, IrTy.Buf2, IrTy.I64, IrTy.I64, IrTy.I64], n: 5 };
+  let mut ih1 = Vec[Inst] { buf: [], n: 0 };
+  ih1.push(Inst { dst: 0, op: IrOp.Const(Val.I64(111)) });
+  ih1.push(Inst { dst: 1, op: IrOp.Const(Val.I64(222)) });
+  let mut ck1 = Vec[Val] { buf: [], n: 0 };
+  ck1.push(Val.Reg(0));
+  ck1.push(Val.Reg(1));
+  ih1.push(Inst { dst: 2, op: IrOp.Call("mkpair", ck1) });
+  let mut ck2 = Vec[Val] { buf: [], n: 0 };
+  ck2.push(Val.Reg(2));
+  ih1.push(Inst { dst: 4, op: IrOp.Call("pairsum", ck2) });
+  let mut bh1m = Vec[IrBlock] { buf: [], n: 0 };
+  bh1m.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ih1, term: Term.Ret(Val.Reg(4)) });
+  let mut ih2 = Vec[Inst] { buf: [], n: 0 };
+  ih2.push(Inst { dst: 4, op: IrOp.SlotSet(0, Val.Reg(2), Val.Reg(0), 0) });
+  ih2.push(Inst { dst: 6, op: IrOp.SlotSet(0, Val.Reg(2), Val.Reg(1), 1) });
+  let mut bh1k = Vec[IrBlock] { buf: [], n: 0 };
+  bh1k.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ih2, term: Term.Ret(Val.Reg(2)) });
+  let mut ih3 = Vec[Inst] { buf: [], n: 0 };
+  ih3.push(Inst { dst: 2, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+  ih3.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 1) });
+  ih3.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Add, Val.Reg(2), Val.Reg(3)) });
+  let mut bh1p = Vec[IrBlock] { buf: [], n: 0 };
+  bh1p.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, insts: ih3, term: Term.Ret(Val.Reg(4)) });
+  let mut mod_a = Vec[IrFunc] { buf: [], n: 0 };
+  mod_a.push(IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bh1m, next_reg: 5, reg_tys: tys6, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  mod_a.push(IrFunc { name: "mkpair", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }], n: 2 }, ret: IrTy.Buf2, ret_void: false, blocks: bh1k, next_reg: 8, reg_tys: tys8, reg_lanes: lanes1(8), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  mod_a.push(IrFunc { name: "pairsum", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: bh1p, next_reg: 5, reg_tys: tys5, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  match isel_module_amd64(mod_a) {
+    Result.Err(e) => { printf("ERR h1a-amd64 {}\n", e); },
+    Result.Ok(ch1) => {
+      printf("=h1apair-amd64\n");
+      dump_r(EM_X86_64, entry_stub_amd64(ch1));
+    },
+  }
+  let mut mod_b = Vec[IrFunc] { buf: [], n: 0 };
+  mod_b.push(IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bh1m, next_reg: 5, reg_tys: tys6, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  mod_b.push(IrFunc { name: "mkpair", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }], n: 2 }, ret: IrTy.Buf2, ret_void: false, blocks: bh1k, next_reg: 8, reg_tys: tys8, reg_lanes: lanes1(8), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  mod_b.push(IrFunc { name: "pairsum", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: bh1p, next_reg: 5, reg_tys: tys5, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  match isel_module_arm64(mod_b) {
+    Result.Err(e) => { printf("ERR h1a-arm64 {}\n", e); },
+    Result.Ok(ch2) => {
+      printf("=h1apair-arm64\n");
+      dump_r(EM_AARCH64, entry_stub_arm64(ch2));
+    },
+  }
   // slice 6a: in-module Call. main = t:h(20,22) -> exit 42; then
   // the live-across shape main2 = t:h1(2,3); u:h1(t,4); t+u -> 14
   // (t parks across the second call and reloads)
