@@ -4844,6 +4844,84 @@ first). The additive law (plan §0) governs everything.
       (D27 keeps `Ord` non-derived, type-system.md §15 states "no
       lexicographic auto-derive"; a reconsideration item).
 
+## Phase W.0.2.4 — the inference & preservation ladder (0.2.x; registered 2026-10-11 session 34, docs-first)
+
+The user-law trio, registered as the 0.2.4 ladder: type
+inference driven by context, fmt's preservation of what the user
+wrote, and the LSP surfacing the same inference. All three are
+ADDITIVE on the 0.2.x line (plan §0.2): programs refused today
+start compiling; nothing that compiles changes meaning; what fmt
+already preserves stays byte-identical.
+
+- [ ] **W.0.2.4a CONTEXTUAL INTEGER INFERENCE for bare-literal
+      lets — the cursor idiom closes.** `let mut i = 0; while
+      i < v.len()` refuses today with "operator '<' needs both
+      sides the same type ('i32' vs 'usize')" — §2.2's no-consumer
+      default fires at the DECLARATION, before any use is seen,
+      and 11a/11c only automated the RANGE form and the SUFFIX.
+      THE LAW (one sentence): a `let` whose initializer is a BARE
+      integer literal (the literal or its negated form — 11a's
+      own refinement (b), no suffix, no annotation) starts the
+      binding OPEN; the scope's uses may each DEMAND one integer
+      width (the bin-operator unification arm, the index site,
+      a call argument, an assignment's RHS literal, a `return`
+      under a typed ret, a match/if arm join); the binding
+      freezes to the demanded type when the demands AGREE (no
+      demand → the i32 default, unchanged), §2.2's fit rule rides
+      the frozen type (a literal that does not fit is an error,
+      never a wrap), and conflicting demands refuse with the
+      existing same-type texts naming BOTH demand sites. The
+      freeze is a SCOPE-TAIL re-check: after the scope's pass,
+      each open binding that froze ≠ i32 re-types the scope once
+      (the idempotent-probe law 11a already established — the
+      re-check sees the frozen annotation exactly as if the user
+      had written it); one re-check per scope, only when an open
+      binding froze. NOT IN THIS CUT (recorded so it is not
+      re-litigated): floats (the f64 default stays — float
+      widths ride an explicit annotation or a later ladder row
+      if a corpus need appears); non-literal initializers (a
+      call's result, a field read — their type is determined by
+      the expression, there is nothing to infer); cross-scope
+      flow (globals, params — a param has a declared type or the
+      fn has none); the SUFFIX and the ANNOTATION both pin
+      immediately (11c's law 1 unchanged). BOTH compilers + spec
+      §2.2's one-paragraph amendment + the corpus cursor sweep
+      (the `as usize` casts the migration left at 92 `i`
+      declarations become deletable — measured, not estimated).
+- [ ] **W.0.2.4b FMT PRESERVES THE USER'S SPELLINGS — the float
+      defect closes.** fmt re-renders float literals by VALUE
+      today (measured 2026-10-11: `1.5e3` → `1500.0`,
+      `1.5E-3` → `0.0015` — the exponent spelling the user wrote
+      is DELETED), while ints already keep their hex/bin/suffix
+      spellings verbatim (0xFF, 0b1010, 0xFFu8 round-trip).
+      THE LAW: a float literal renders from its SOURCE TEXT
+      (digits, exponent letter, sign) — the token is preserved,
+      never re-canonicalized; the canonical float text
+      (f_float_text) remains the runtime/fold/print law, fmt
+      just stops using it for literal rendering. THE PRESERVATION
+      PINS (already true, now pinned so they cannot regress):
+      an explicit type annotation is never deleted and never
+      added (`let x: i64 = 4` stays; `let x = 4` gains nothing);
+      a qualified enum path stays qualified (`Result.Ok(v)` is
+      never rewritten to `Ok(v)` — and the bare form stays bare);
+      number spellings (hex/bin/underscores/suffixes) stay; a
+      `mut` the user wrote stays (the style hint is a hint, not
+      an edit). Fixtures: fmt round-trips over every spelling ×
+      both printers + the fixpoint law.
+- [ ] **W.0.2.4c LSP HOVER REPORTS THE INFERRED TYPE — the same
+      inference, surfaced.** E1.1's hover reports the source
+      signature only ("what the declaration literally says —
+      never inferred"). With 4a's freeze the checker KNOWS the
+      binding's final type; hover over a `let` binding (or a use
+      of it) reports the inferred type after the check pass —
+      `let mut i = 0` hovers i32 standalone, usize under
+      `i < v.len()` — through the CHECKER'S OWN TABLE (the
+      dump-types surface the parity legs already hold), never a
+      second inference implementation (the code-reuse law: one
+      inference, three consumers — check, dump-types, LSP). A
+      degraded/timeout hover keeps the source-signature answer
+      (never wrong, sometimes less).]
+
 ---
 
 ## Status log
