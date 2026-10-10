@@ -2644,6 +2644,68 @@ and `intrinsics.native` (D6).
       (FORTY-THREE exec legs); native_diff grew native12 (30
       rows). The remaining H1 tails (real walkers through the
       indirect call, rc probes) are H2's own rows.]
+      [slice H2a LANDED 2026-10-11 session 34: the walker
+      discipline's first half — REAL WALKERS through the indirect
+      call, H2's registered acceptance opening. THE HEADER LAW
+      REVISION: the native counted block mirrors the WASM-SHAPE
+      header exactly (the layout offsets bake LHDR=16 into every
+      struct field, so a 32-byte native header would force an
+      offset translation layer at every field access): [rc:i32@0]
+      [wrc:i32@4][walker id:i32@8][size:i32@12], payload@16;
+      buffers add [len@16][cap@20], data@24. THE TABLE: the bss
+      window's head becomes the WALKER TABLE (1024 slots at
+      BSS_BASE, fn ptrs), nalloc's cell moved to +8192 — the
+      dispatch reads the id at [p+8], hops [BSS+id*8], and calls
+      (amd64: movsxd rsi / movabs rax,BSS / mov rsi,[rax+rsi*8] /
+      the aligned CALL RSI; arm64: LDRSW X10 / the BSS ladder /
+      LDR X10,[X9,X10,LSL #3] / BLR X10). THE SYNTHESIS: the
+      driver's native_synth_walkers collects every stamped
+      WalkStampId across the fn list, resolves each id's layout,
+      and appends the walker as a plain IrFn over the surface
+      the isel already owns — §24's death hook first (rc parked
+      at -2 while the body runs, the restore rewrites rc to
+      exactly 0), then each managed field through k.release /
+      k.srelease / the fn-capture box — BEFORE the reachability
+      walk so the drop hooks pull their user fns into the image;
+      the walkers seed the reachability queue themselves (no
+      Call edge ever names them — they ride the table). THE
+      FILL: isel_module_rt_w_* emits the table fill at the image
+      HEAD (lea rax,[rip+fn] / ADR X9 + the bss store per
+      walker, then a jump to the entry fn — the entry stub's
+      call lands on the fill); the walkers ride the image's
+      INDIRECT-call surface by construction. THREE FIRST-EXEC
+      DEFECTS, all in the hand-authored kernel asm, all now
+      byte-pinned: (1) amd64's mov r64,[base+idx*8] modrm hard-
+      coded reg=000 — the fn ptr landed in RAX while CALL RSI
+      dispatched the RAW ID (segv at address 1); (2) arm64's
+      table-hop LDR carried S=0 — the unshifted [X9+X10] read
+      the wrong slot; (3) THE CALLEE-SAVED LAW: the walker is an
+      ordinary fn and returns with the caller-saved regs
+      clobbered (rax/x0 = its return value) — k.release's wrc
+      read after the dispatch must see p, so p parks in
+      RBX/X19 across the call (callee-saved, never in the
+      isel's reduced file — k.alloc's own parking law; the
+      amd64 twin of this defect read the WRONG BLOCK's wrc and
+      happened not to fault), and arm64's k.alloc parks its
+      total in X19 too (nalloc scratches x9/x10/x11 with its
+      bump math — the draft's x11 stamp wrote the NEXT-FREE
+      offset as the size). Fixtures: tests/ir/native14.rho
+      (structs carrying structs — Outer{Inner,i64} shared by two
+      outers, a Drop hook whose body reads a field through the
+      raw block; rc 43 = 20+1+20+2 on all three roads) — the
+      walker-of-walkers shape walks Outer's hook then releases
+      the shared Inner once. The demo driver's =wtprobe legs
+      (BOTH ISAs — the fill lands and reads back inside the
+      text segment's bounds, exit 43; the layout-invariant
+      range-check shape so the smoke pins the exit). Pins:
+      battery_native 73/73 (the H2a kernel row — 284/288 group
+      bytes, the park + hop + parked-wrc byte lanes on both
+      ISAs; the seam row's phnum-2 half; 9b-cut-2's bump rows
+      re-pinned for the cell's +8192 move). native_smoke grew
+      wtprobe-amd64/arm64 + native14 (FORTY-FIVE exec legs);
+      native_diff grew native14 (33 rows). H2's remaining tails
+      (weak views through WalkStamp, defer paths, the rc probe
+      intrinsic) ride H2b.]
       MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
       on darwin 25.2 arm64 — recorded here for the slice, ZERO
       rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's
@@ -4747,12 +4809,13 @@ first). The additive law (plan §0) governs everything.
       mirror); gate leg 2c now parameterizes its driver (--set
       path) and validates the self-built v128 module too.
       Pins: v128_test (all four widths through splat/extract/
-      replace/add/sub/mul/bitand/bitor/bitxor, fn params +
+      replace/add/sub/mul/bitand/bitor/xor, fn params +
       results, load/store round-trip through a raw block; green
       under boot + self runners BYTE-IDENTICALLY, and under
       wasmtime on BOTH builds) + 9 diag rows (gated, lane range,
       never-compare, placement x4, ffi, never-print), the
       differential floor grows the v128 row, suites 298/298.]
+
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.
 - [ ] **W.register (0.4.0)** the breaking register, now ordered and

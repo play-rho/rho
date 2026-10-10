@@ -209,5 +209,35 @@ for arch in amd64 arm64; do
     failn=$((failn + 1))
   fi
 done
+# native14 (H2a): the walker discipline — structs carrying
+# structs with a Drop hook dispatched through the bss walker
+# table; rc 43 on all three roads
+cap 60 ./build/rho build tests/ir/native14.rho -o "$TMP/n14.wasm" >/dev/null 2>&1
+wrc=$(cap 60 wasmtime run "$TMP/n14.wasm" >/dev/null 2>&1; echo $?)
+if [ "$wrc" = 43 ]; then
+  pass=$((pass + 1))
+else
+  echo "FAIL: native14's wasm lane must exit 43 (rc=$wrc)"
+  failn=$((failn + 1))
+fi
+for arch in amd64 arm64; do
+  cp tests/ir/native14.rho "$TMP/n14.$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n14.$arch.rho" --target=native-$arch \
+      >"$TMP/n14.$arch.log" 2>&1 && [ -s "$TMP/n14.$arch.$arch" ]; then
+    cp "$TMP/n14.$arch.$arch" "$TMP/demo"
+    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+    nrc=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" $ALPINE \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo $?' 2>&1 | tail -1)
+    if [ "$nrc" = 43 ]; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL: native14 $arch must exit 43 (got '${nrc:-none}')"
+      failn=$((failn + 1))
+    fi
+  else
+    echo "FAIL native build: native14 $arch: $(tail -1 "$TMP/n14.$arch.log")"
+    failn=$((failn + 1))
+  fi
+done
 echo "native_diff: $pass pass, $failn fail"
 [ "$failn" = 0 ] || exit 1

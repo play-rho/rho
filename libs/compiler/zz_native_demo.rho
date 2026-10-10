@@ -5,6 +5,7 @@
 // under docker linux — the end-to-end proof that the ELF container
 // the self-hosted side writes is a kernel-loadable image.
 use backends.native.elf_static;
+use backends.native.elf_static_rw;
 use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
@@ -15,6 +16,9 @@ use backends.native.isel_module_amd64;
 use backends.native.isel_module_arm64;
 use backends.native.isel_module_rt_amd64;
 use backends.native.isel_module_rt_arm64;
+use backends.native.isel_module_rt_w_amd64;
+use backends.native.isel_module_rt_w_arm64;
+use backends.native.WalkerSlot;
 use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
 use backends.native.Asm;
@@ -49,6 +53,23 @@ use ir.CmpKind;
 use ir.IrTy;
 // 9a: the stubs return Result (the Asm finish can refuse) — the
 // stub-fed legs route here, the Err prints like the isel's
+fn dump_rw(machine: i32, code: []u8) {
+  let e = match elf_static_rw(machine, code, 65536) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(m) => {
+      printf("ERR rw {}\n", m);
+      return;
+    },
+  };
+  let mut i2: i32 = 0;
+  while i2 < len(e) as i32 {
+    printf("{}\n", e[i2 as usize] as i64);
+    i2 = i2 + 1;
+  }
+  return;
+}
 fn dump_r(machine: i32, code: Result[[]u8, string]) {
   match code {
     Result.Ok(b) => {
@@ -685,6 +706,61 @@ fn main() {
       dump_r(EM_AARCH64, entry_stub_arm64(ch2));
     },
   }
+  // H2a probe: the walker-table fill lands and reads back — a
+  // module whose main reads slot 1 ([0x600008]) AFTER the fill and
+  // range-checks it against the text segment (exit 43 iff the
+  // slot holds a text address, 4/2 on the bound misses); the
+  // layout-invariant shape so the smoke can pin the exit, the
+  // fill targets the module's own helper fn
+  {
+    let mut ip = Vec[Inst] { buf: [], n: 0 };
+    ip.push(Inst { dst: 0, op: IrOp.Const(Val.I64(6291456)) });
+    ip.push(Inst { dst: 1, op: IrOp.Load(IrTy.I64, Val.Reg(0), 8 as u32) });
+    ip.push(Inst { dst: 2, op: IrOp.Const(Val.I64(4194304)) });
+    ip.push(Inst { dst: 3, op: IrOp.Cmp(CmpKind.LtU, Val.Reg(2), Val.Reg(1)) });
+    let mut bp0 = Vec[IrBlock] { buf: [], n: 0 };
+    bp0.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ip, term: Term.BrIf(Val.Reg(3), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }) });
+    let mut ip1 = Vec[Inst] { buf: [], n: 0 };
+    ip1.push(Inst { dst: 4, op: IrOp.Const(Val.I64(4259840)) });
+    ip1.push(Inst { dst: 5, op: IrOp.Cmp(CmpKind.LtU, Val.Reg(1), Val.Reg(4)) });
+    bp0.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [], n: 0 }, insts: ip1, term: Term.BrIf(Val.Reg(5), 3, Vec[Val] { buf: [], n: 0 }, 4, Vec[Val] { buf: [], n: 0 }) });
+    bp0.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(2)) });
+    bp0.push(IrBlock { id: 3, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(43)) });
+    bp0.push(IrBlock { id: 4, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(4)) });
+    let mut iph = Vec[Inst] { buf: [], n: 0 };
+    iph.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+    let mut bph = Vec[IrBlock] { buf: [], n: 0 };
+    bph.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: iph, term: Term.Ret(Val.Reg(0)) });
+    let fp = IrFunc { name: "wt_probe", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bp0, next_reg: 6, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(6), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    let fh = IrFunc { name: "wt_helper", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bph, next_reg: 1, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    let mut pmods = Vec[IrFunc] { buf: [], n: 0 };
+    pmods.push(fp);
+    pmods.push(fh);
+    let mut wsl = Vec[WalkerSlot] { buf: [], n: 0 };
+    wsl.push(WalkerSlot { id: 1, fn_name: "wt_helper" });
+    let mut prtl = Vec[string] { buf: [], n: 0 };
+    prtl.push("nexit");
+    match isel_module_rt_w_amd64(pmods, prtl, wsl) {
+      Result.Err(e) => { printf("ERR wtprobe-amd64 {}\n", e); },
+      Result.Ok(wtb) => {
+        printf("=wtprobe-amd64\n");
+        match entry_stub_amd64(wtb) {
+          Result.Err(e2) => { printf("ERR wtstub-amd64 {}\n", e2); },
+          Result.Ok(wts) => { dump_rw(EM_X86_64, wts); },
+        }
+      },
+    }
+    match isel_module_rt_w_arm64(pmods, prtl, wsl) {
+      Result.Err(e) => { printf("ERR wtprobe {}\n", e); },
+      Result.Ok(wtb) => {
+        printf("=wtprobe-arm64\n");
+        match entry_stub_arm64(wtb) {
+          Result.Err(e3) => { printf("ERR wtstub {}\n", e3); },
+          Result.Ok(wts) => { dump_rw(EM_AARCH64, wts); },
+        }
+      },
+    }
+  };
   // slice 6a: in-module Call. main = t:h(20,22) -> exit 42; then
   // the live-across shape main2 = t:h1(2,3); u:h1(t,4); t+u -> 14
   // (t parks across the second call and reloads)
@@ -1286,7 +1362,10 @@ fn main() {
                           Result.Err(e6) => { printf("ERR rt9c-stub {}\n", e6); },
                           Result.Ok(full) => {
                             printf("=amd64alloc\n");
-                            match elf_static_rw(EM_X86_64, full, 4096) {
+                            // H2a: the window must cover the walker
+                            // table + nalloc's cell + the seed —
+                            // the first block lands at cell+8200
+                            match elf_static_rw(EM_X86_64, full, 32768) {
                               Result.Err(e7) => { printf("ERR rt9c-elf {}\n", e7); },
                               Result.Ok(img) => {
                                 let mut i = 0;
@@ -1330,7 +1409,7 @@ fn main() {
                           Result.Err(e6) => { printf("ERR rt9c-stub-arm {}\n", e6); },
                           Result.Ok(full) => {
                             printf("=arm64alloc\n");
-                            match elf_static_rw(EM_AARCH64, full, 4096) {
+                            match elf_static_rw(EM_AARCH64, full, 32768) {
                               Result.Err(e7) => { printf("ERR rt9c-elf-arm {}\n", e7); },
                               Result.Ok(img) => {
                                 let mut i = 0;

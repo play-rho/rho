@@ -39,6 +39,7 @@ done
 SECS="amd64isel amd64iselbr arm64isel arm64iselbr \
 amd64iselswap arm64iselswap \
 h1apair-amd64 h1apair-arm64 \
+wtprobe-amd64 wtprobe-arm64 \
 amd64call amd64call2 arm64call arm64call2 \
 amd64write arm64write \
 amd64cswap arm64cswap \
@@ -98,6 +99,10 @@ for sec in $SECS; do
   [ "$sec" = "arm64iselswap" ] && want=255
   [ "$sec" = "h1apair-amd64" ] && want=77
   [ "$sec" = "h1apair-arm64" ] && want=77
+  # H2a: the walker-table fill lands and reads back inside the
+  # text segment's bounds (exit 43 iff the slot holds a fn addr)
+  [ "$sec" = "wtprobe-amd64" ] && want=43
+  [ "$sec" = "wtprobe-arm64" ] && want=43
   [ "$sec" = "amd64call" ] && want=42
   [ "$sec" = "amd64call2" ] && want=14
   [ "$sec" = "arm64call" ] && want=42
@@ -133,6 +138,11 @@ for sec in $SECS; do
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
   [ "$sec" = "arm64iselswap" ] && plat=linux/arm64
+  # the H1a pair + the H2a probe (the platform table grew with
+  # them — h1apair-arm64 rode the default amd64 platform by the
+  # host's binfmt luck until H2a's landing caught it)
+  [ "$sec" = "h1apair-arm64" ] && plat=linux/arm64
+  [ "$sec" = "wtprobe-arm64" ] && plat=linux/arm64
   [ "$sec" = "arm64call" ] && plat=linux/arm64
   [ "$sec" = "arm64call2" ] && plat=linux/arm64
   [ "$sec" = "arm64write" ] && plat=linux/arm64
@@ -242,7 +252,9 @@ if [ -x ./build/rho-self ]; then
   # H1b: the counted-block kernel — native12 (make + a sum loop
   # over the slice, rc retains/releases through the fn arg) and
   # native13 (the store/load round-trip) exec 42/40 on both arches
-  for probe in native9 native10 native11 native12 native13; do
+  # H2a: the walker discipline — native14 (structs carrying
+  # structs, a Drop hook through the bss walker table) execs 43
+  for probe in native9 native10 native11 native12 native13 native14; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -264,6 +276,9 @@ if [ -x ./build/rho-self ]; then
     elif [ "$probe" = native13 ]; then
       [ "$rc" = 40 ] || fail "cli13 $arch: expected rc=40, got '${rc:-none}' ($out)"
       say "leg 3 ok: native13 $arch exits 40 (the alloc/store/load round-trip)"
+    elif [ "$probe" = native14 ]; then
+      [ "$rc" = 43 ] || fail "cli14 $arch: expected rc=43, got '${rc:-none}' ($out)"
+      say "leg 3 ok: native14 $arch exits 43 (the walker-of-walkers drop)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \

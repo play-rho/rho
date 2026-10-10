@@ -1,0 +1,23 @@
+struct Inner {
+  v: i64,
+}
+
+struct Outer {
+  inner: Inner,
+  x: i64,
+}
+
+impl Drop for Outer {
+  fn drop(mut self) {
+    // the death hook reads a field through the raw block — a
+    // garbage walker dispatch traps here
+    let t = self.x;
+  }
+}
+
+fn main() -> i32 {
+  let i = Inner { v: 20 };
+  let a = Outer { inner: i, x: 1 };
+  let b = Outer { inner: i, x: 2 };
+  return (a.inner.v + a.x + b.inner.v + b.x) as i32;
+}

@@ -1416,35 +1416,56 @@ fn kernel_rt_list() -> Vec[string] {
 fn kb(v: Vec[u8]) -> []u8 {
   return v.items();
 }
-test "rt H1b: the counted-block kernel pins (both ISAs, the walker's indirect call byte-verified)" {
-  // the header law: [rc][wrc][walker fn ptr][size] then payload
-  // (buffers add [len][cap] at +32/+40, data at +48); the group
-  // shares ONE builder so the kernel fns call each other through
-  // fn_<name> labels — the walker dispatch is the first INDIRECT
-  // call the native side ever emits (call rsi / BLR X10)
+test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byte-verified)" {
+  // the WASM-SHAPE header law (H2a's revision — the layout
+  // offsets bake LHDR=16 into every struct field, so the native
+  // block mirrors it exactly): [rc:i32@0][wrc:i32@4][walker
+  // id:i32@8][size:i32@12], payload@16; buffers add [len@16]
+  // [cap@20], data@24. The walker dispatch HOPS THE BSS TABLE
+  // (1024 slots at BSS_BASE, nalloc's cell moved to +8192) and
+  // calls the fn — the first indirect call the native side
+  // emits (call rsi / BLR X10)
   let names = kernel_rt_list();
   match rt_fns_bytes_amd64(names) {
     Result.Err(e) => {
       panic("k-amd64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 297);
-      // k.alloc: mov rbx,rdi (48 89 FB) parks the size, lea
-      // rdi,[rdi+39] (48 8D 7F 27) + and rdi,-8 align the total
+      assert(len(b) == 284);
+      // k.alloc: lea rdi,[rdi+23] + and rdi,-8 (total =
+      // align8(size+16)); the fresh block rides zeroed bss, only
+      // size@12 stamps (89 70 0C = mov [rax+12], esi)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 141, 127, 23], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 129, 231, 248, 255, 255, 255], n: 7 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [137, 112, 12], n: 3 })));
+      // k.retain: the i32 count lane (8B 47 00 | 83 C0 01 | 89 47 00)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [139, 71, 0, 131, 192, 1, 137, 71, 0], n: 8 })));
+      // k.release's walker hop: p parks in RBX across the dispatch
+      // (48 89 FB = mov rbx,rdi — the walker is an ordinary fn and
+      // returns with rax = its value; the first exec caught the
+      // wrc read off rdi reading the WRONG block), movsxd
+      // rsi,[rdi+8] (48 63 77 08), movabs rax,BSS (48 B8 00 00 60
+      // 00), the SIB-indexed table load (48 8B 34 F0 = mov
+      // rsi,[rax+rsi*8] — the reg field owns the destination; the
+      // first exec caught the draft's hardcoded 04 loading rax
+      // while CALL RSI dispatched the raw id), then the aligned
+      // indirect call (sub/add rsp,8 around CALL RSI)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [139, 71, 0, 131, 232, 1, 137, 71, 0], n: 8 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [72, 137, 251], n: 3 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 141, 127, 39], n: 4 })));
-      // the header stamps: rc=1 (48 C7 40 00 01), the zero words
-      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 199, 64, 0, 1, 0, 0, 0], n: 8 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 199, 64, 8, 0, 0, 0, 0], n: 8 })));
-      // k.buf_alloc: len/cap stamps + the +48 data seat
-      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 137, 88, 32], n: 4 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [76, 137, 96, 40], n: 4 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 131, 192, 48], n: 4 })));
-      // k.release's walker dispatch: sub rsp,8; CALL RSI (48 FF
-      // D6 — the first indirect call); add rsp,8
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 99, 119, 8], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 184, 0, 0, 96, 0], n: 6 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 139, 52, 240], n: 4 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [72, 131, 236, 8, 72, 255, 214, 72, 131, 196, 8], n: 11 })));
-      // the pool guards: cmp rdi,0 (48 81 FF 00..) + jb (0F 82)
+      // the wrc lane reads the PARKED p (8B 43 04 = mov eax,[rbx+4])
+      assert(has_bytes(b, kb(Vec[u8] { buf: [139, 67, 4], n: 3 })));
+      // k.buf_alloc: rc=1 (C7 40 00 01), len@16, cap@20, +24
+      assert(has_bytes(b, kb(Vec[u8] { buf: [199, 64, 0, 1, 0, 0, 0], n: 7 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [137, 88, 16], n: 3 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [68, 137, 96, 20], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 131, 192, 24], n: 4 })));
+      // the pool guards (cmp rdi,0 + jb) and the -24 header shift
       assert(has_bytes(b, kb(Vec[u8] { buf: [72, 129, 255, 0, 0, 0, 0, 15, 130], n: 9 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 141, 127, 232], n: 4 })));
     },
   }
   let names2 = kernel_rt_list();
@@ -1453,25 +1474,44 @@ test "rt H1b: the counted-block kernel pins (both ISAs, the walker's indirect ca
       panic("k-arm64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 284);
-      // k.alloc's total align: ADD X0,X0,#39 (27) + BIC X0,X0,X10
-      assert(has_bytes(b, kb(Vec[u8] { buf: [0, 156, 0, 145], n: 4 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [235, 3, 0, 170], n: 4 })));
-      // the stamps: rc=1 (MOVZ X9,#1; STR X9,[X0]) and the XZR
-      // zero-stores at +8/+16
-      assert(has_bytes(b, kb(Vec[u8] { buf: [41, 0, 128, 210, 9, 0, 0, 249], n: 8 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [31, 4, 0, 249], n: 4 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [31, 8, 0, 249], n: 4 })));
-      // k.buf_alloc: MOV X19,X0; MOV X20,X1; ADD X0,X1,#48, the
-      // len/cap stamps, ADD X0,X0,#48 (the data seat)
-      assert(has_bytes(b, kb(Vec[u8] { buf: [243, 3, 0, 170, 244, 3, 1, 170, 32, 192, 0, 145], n: 12 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [19, 16, 0, 249, 20, 20, 0, 249, 0, 192, 0, 145], n: 12 })));
-      // k.release's walker dispatch: LDR X10,[X0,#16]; CBZ X10;
-      // STR X30,[SP,#-16]!; BLR X10 (D6 3F 01 40); LDR X30 — the
-      // first indirect call, x30 parked around it
-      assert(has_bytes(b, kb(Vec[u8] { buf: [10, 8, 64, 249, 138, 0, 0, 180, 254, 15, 31, 248, 64, 1, 63, 214], n: 16 })));
-      // the pool guards: CMP X0,XZR (EB 1F 00 1F) + B.LO
+      assert(len(b) == 288);
+      // k.alloc: ADD X0,X0,#23 + BIC through x10, the size@12
+      // W-store (STR W19,[X0,#12] = B9 00 0C 13 — the total parks
+      // in X19: nalloc scratches x9/x10/x11 with its own bump
+      // math, and the first exec caught the draft's x11 parking
+      // stamping the NEXT-FREE offset as the size)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [0, 92, 0, 145], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [234, 0, 128, 210, 0, 0, 42, 138], n: 8 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [243, 3, 0, 170], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [19, 12, 0, 185], n: 4 })));
+      // k.retain: LDR W9,[X0]; ADD W9,W9,#1; STR W9,[X0]
+      assert(has_bytes(b, kb(Vec[u8] { buf: [9, 0, 64, 185, 41, 5, 0, 17, 9, 0, 0, 185], n: 12 })));
+      // k.release: the rc dec lane (LDR W9; SUB W9,#1; STR W9),
+      // then p parks in X19 across the dispatch (MOV X19,X0 =
+      // AA 00 03 F3 — the walker returns with x0 = its value; the
+      // first exec caught the wrc read off x0 faulting at NULL),
+      // the walker hop: LDRSW X10,[X0,#8] (B9 80 08 0A), the BSS
+      // ladder (movz x9,#0; movk x9,#96), the shifted table load
+      // (F8 7A 6A 2A = LDR X10,[X9,X10,LSL #3] — the S bit rides
+      // bit 12; the first exec caught the draft's unshifted hop
+      // reading the wrong slot), the x30 park, BLR X10 (D6 3F 01
+      // 40), the restore
+      assert(has_bytes(b, kb(Vec[u8] { buf: [9, 0, 64, 185, 41, 5, 0, 81, 9, 0, 0, 185], n: 12 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [243, 3, 0, 170], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [10, 8, 128, 185], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [9, 0, 128, 210, 9, 12, 160, 242, 42, 121, 106, 248], n: 12 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [254, 15, 31, 248, 64, 1, 63, 214, 254, 7, 65, 248], n: 12 })));
+      // the wrc lane reads the PARKED p (B9 40 06 69 = ldr w9,[x19,#4])
+      assert(has_bytes(b, kb(Vec[u8] { buf: [105, 6, 64, 185], n: 4 })));
+      // k.buf_alloc: rc=1 (MOVZ X9,#1; STR W9,[X0]), len@16,
+      // cap@20, +24
+      assert(has_bytes(b, kb(Vec[u8] { buf: [41, 0, 128, 210, 9, 0, 0, 185], n: 8 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [19, 16, 0, 185], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [20, 20, 0, 185], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [0, 96, 0, 145], n: 4 })));
+      // the pool guards and the -24 header shift (SUB X0,X0,#24)
       assert(has_bytes(b, kb(Vec[u8] { buf: [31, 0, 31, 235, 3, 1, 0, 84], n: 8 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [0, 96, 0, 209], n: 4 })));
     },
   }
 }
@@ -2991,7 +3031,7 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
       assert(len(b) == 52);
       // movabs rax, 0x600000 (LE: 00 00 60 then five zeros)
       assert(b[0] == 72 && b[1] == 184);
-      assert(b[2] == 0 && b[3] == 0 && b[4] == 96);
+      assert(b[2] == 0 && b[3] == 32 && b[4] == 96);
       assert(b[5] == 0 && b[6] == 0 && b[7] == 0);
       assert(b[8] == 0 && b[9] == 0);
       // mov rcx,[rax]; test rcx,rcx
@@ -3023,7 +3063,7 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
     Result.Ok(b) => {
       assert(len(b) == 48);
       // movz x9,#0
-      assert(wd(b, 0) == 3531603977);
+      assert(wd(b, 0) == 3531669513);
       // movk x9,#0x60,lsl#16 -> 0x600000
       assert(wd(b, 4) == 4070575113);
       // ldr x10,[x9]
@@ -3034,7 +3074,7 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
       // 0xB5000000 | 2<<5 | 10
       assert(wd(b, 12) == 3036676170);
       // movz x10,#8
-      assert(wd(b, 16) == 3531604234);
+      assert(wd(b, 16) == 3531866378);
       // add x11,x10,x0
       assert(wd(b, 20) == 2332033355);
       // add x11,x11,#7 (the epsilon twin)

@@ -40,6 +40,7 @@ use ir.Term;
 use ir.IrBlock;
 use ir.IrParam;
 use ir.IrTy;
+use ir.ir_fn_name;
 use backends.native.isel_module_rt_amd64;
 use backends.native.isel_module_rt_arm64;
 use backends.native.elf_static;
@@ -48,6 +49,9 @@ use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
+use backends.native.isel_module_rt_w_amd64;
+use backends.native.isel_module_rt_w_arm64;
+use backends.native.WalkerSlot;
 use backends.wasm.gen_module;
 use backends.wasm.gen_module2;
 use backends.wasm.TestExport;
@@ -1882,6 +1886,156 @@ fn native_fixup_calls(mut f: IrFunc) {
     bi = bi + 1;
   }
 }
+
+// ---- H2a: the native walker synthesis ---------------------------------------
+//
+// WalkStampId(p, id) stamps the 16-byte header's walker slot; the
+// seam synthesizes each stamped id's walker as a plain IrFn over
+// the surface the isel already owns (Load + Call) — the rc fields
+// release through k.release, the buffer fields through
+// k.srelease, the fn fields' capture boxes at off+4 — appended
+// BEFORE the reachability walk so the drop hooks pull their user
+// fns into the image. The entry stub fills the bss walker table
+// (id -> fn address) before main runs.
+struct WalkersOut {
+  fns: Vec[IrFunc],
+  slots: Vec[WalkerSlot],
+}
+fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
+  // the stamped ids, unique, ascending
+  let mut ids = Vec[u32] { buf: [], n: 0 };
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let b = f.blocks.get(bi).get();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          match b.insts.get(ii).get().op {
+            IrOp.WalkStampId(_, id) => {
+              let mut seen = false;
+              let mut si: usize = 0;
+              while si < ids.len() {
+                if ids.get(si).get() == id {
+                  seen = true;
+                }
+                si = si + 1;
+              }
+              if !seen {
+                ids.push(id);
+              }
+            },
+            IrOp.WalkStamp(_, _) => {
+              return Result.Err("native: managed slice-element walkers ride a later cut");
+            },
+            _ => {},
+          }
+          ii = ii + 1;
+        }
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  // ascending order (deterministic images)
+  {
+    let mut i: usize = 0;
+    while i < ids.len() {
+      let mut j: usize = 0;
+      while j + 1 < ids.len() - i {
+        if ids.get(j).get() > ids.get(j + 1).get() {
+          let t = ids.get(j).get();
+          ids.set(j, ids.get(j + 1).get());
+          ids.set(j + 1, t);
+        }
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+  };
+  let mut out = Vec[IrFunc] { buf: [], n: 0 };
+  let mut slots = Vec[WalkerSlot] { buf: [], n: 0 };
+  let mut ii2: usize = 0;
+  while ii2 < ids.len() {
+    let id = ids.get(ii2).get();
+    if id == 0 || id as usize > ls.walkers.len() {
+      return Result.Err("native: walker id " + format("{}", id as i64) + " has no layout");
+    }
+    let l = ls.walkers.get(id as usize - 1).get();
+    let mut insts = Vec[Inst] { buf: [], n: 0 };
+    let mut nr: u32 = 1;
+    let mut tys = Vec[IrTy] { buf: [], n: 0 };
+    tys.push(IrTy.Ref);
+    let mut lanes = Vec[u32] { buf: [], n: 0 };
+    lanes.push(1);
+    // §24: the death hook rides first — the sentinel parks rc at
+    // -2 while the body runs (transient retains never re-fire the
+    // walker), the call passes the raw block reference, and the
+    // restore rewrites rc to exactly 0
+    match l.drop_m {
+      Option.Some(dm) => {
+        insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(-2), 0) });
+        let mut ca = Vec[Val] { buf: [], n: 0 };
+        ca.push(Val.Reg(0));
+        insts.push(Inst { dst: nr, op: IrOp.Call(ir_fn_name(l.home, dm), ca) });
+        nr = nr + 1;
+        tys.push(IrTy.I64);
+        lanes.push(1);
+        insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(0), 0) });
+      },
+      Option.None => {},
+    }
+    // the managed fields replay the layout's resolution
+    let mut fi2: usize = 0;
+    while fi2 < l.ftys.len() {
+      let ft = l.ftys.get(fi2).get();
+      let off = l.offs.get(fi2).get();
+      let mut boff: u32 = off;
+      let mut target = "";
+      match ft {
+        Ty.App(_, _) => {
+          target = "k.release";
+        },
+        Ty.Str => {
+          target = "k.srelease";
+        },
+        Ty.Slice(_) => {
+          target = "k.srelease";
+        },
+        Ty.Fn(_, _) => {
+          // the capture box rides lane 1 of the fn pair
+          boff = off + 4;
+          target = "k.release";
+        },
+        _ => {
+          target = "";
+        },
+      }
+      if target != "" {
+        insts.push(Inst { dst: nr, op: IrOp.Load(IrTy.I64, Val.Reg(0), boff) });
+        nr = nr + 1;
+        tys.push(IrTy.I64);
+        lanes.push(1);
+        let mut ca2 = Vec[Val] { buf: [], n: 0 };
+        ca2.push(Val.Reg(nr - 1));
+        insts.push(Inst { dst: nr, op: IrOp.Call(target, ca2) });
+        nr = nr + 1;
+        tys.push(IrTy.I64);
+        lanes.push(1);
+      }
+      fi2 = fi2 + 1;
+    }
+    let mut blocks = Vec[IrBlock] { buf: [], n: 0 };
+    blocks.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: insts, term: Term.Ret(Val.I64(0)) });
+    out.push(IrFunc { name: "k.walk." + format("{}", id as i64), params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: nr, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+    slots.push(WalkerSlot { id: id, fn_name: "k.walk." + format("{}", id as i64) });
+    ii2 = ii2 + 1;
+  }
+  return Result.Ok(WalkersOut { fns: out, slots: slots });
+}
+
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
   match modsys.load(path) {
     Result.Err(e) => {
@@ -2007,14 +2161,44 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   fi = fi + 1;
                 }
               };
+              // H2a: the walker synthesis — BEFORE the reachability
+              // walk, so the walkers' drop hooks pull their user
+              // fns into the image; the stub fills the bss walker
+              // table from the slots
+              let mut wslots = Vec[WalkerSlot] { buf: [], n: 0 };
+              match native_synth_walkers(funcs, ls) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(wo) => {
+                  let mut wi: usize = 0;
+                  while wi < wo.fns.len() {
+                    funcs.push(wo.fns.get(wi).get());
+                    wi = wi + 1;
+                  }
+                  wslots = wo.slots;
+                },
+              }
               // reachability from the entry (BFS over Call
-              // targets; the prelude's dead fns drop out)
+              // targets; the prelude's dead fns drop out). The
+              // walkers seed the queue too — they ride the image's
+              // INDIRECT-call surface (the bss table), so no Call
+              // edge ever names them, but their drop hooks pull
+              // user fns
               let entry = path + ".main";
               let mut ordered = Vec[IrFunc] { buf: [], n: 0 };
               let mut seen = Vec[string] { buf: [], n: 0 };
               let mut queue = Vec[string] { buf: [], n: 0 };
               queue.push(entry);
               seen.push(entry);
+              {
+                let mut wi2: usize = 0;
+                while wi2 < wslots.len() {
+                  queue.push(wslots.get(wi2).get().fn_name);
+                  seen.push(wslots.get(wi2).get().fn_name);
+                  wi2 = wi2 + 1;
+                }
+              };
               let mut head: usize = 0;
               while head < queue.len() {
                 let want = queue.get(head).get();
@@ -2102,7 +2286,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 rt.push("k.srelease");
               }
               if arch == "amd64" {
-                match isel_module_rt_amd64(ordered, rt) {
+                match isel_module_rt_w_amd64(ordered, rt, wslots) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -2133,7 +2317,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 }
               }
               if arch == "arm64" {
-                match isel_module_rt_arm64(ordered, rt) {
+                match isel_module_rt_w_arm64(ordered, rt, wslots) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
