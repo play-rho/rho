@@ -185,6 +185,7 @@ ok   file:tests/lang/become_test.rho
 ok   file:tests/lang/binder_shadow_pop_test.rho
 ok   file:tests/lang/block_comments_test.rho
 ok   file:tests/lang/clone_test.rho
+ok   file:tests/lang/closure_big_tail_test.rho
 ok   file:tests/lang/closure_lanes_test.rho
 ok   file:tests/lang/compound_test.rho
 ok   file:tests/lang/const_int_ty_test.rho
@@ -319,4 +320,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-321/321 passed
+322/322 passed

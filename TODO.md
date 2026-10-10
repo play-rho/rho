@@ -1733,7 +1733,22 @@ and `intrinsics.native` (D6).
       CLOSURE at the tail of a very large main traps OOB under
       boot's interpreter (zz_native_demo at ~420 lines); hoisting
       the fn to top level sidesteps it — size-dependent, not yet
-      minimized; the self runner untested for the same shape.]
+      minimized; the self runner untested for the same shape.
+      CLOSED AS UNREPRODUCIBLE 2026-10-10 session 31: the tree
+      moved under it. The demo itself grew to 1382 lines (9b
+      cuts 3+ kept appending legs) and runs GREEN end to end;
+      a synthetic ladder — capturing closures returning
+      structs with managed lanes, at the tail of mains sized
+      50 to 16000 locals, plus 40-deep nested-match tails —
+      holds green under `rho run` (boot's interpreter), the
+      self runner, and wasmtime; interp.c/emit.c/kernel.c
+      carry ZERO diffs since the filing, so the fix rode the
+      checker generation between (slice 10's index rewrite is
+      the candidate — the filed repro no longer checks). The
+      shape class stays pinned: tests/lang/
+      closure_big_tail_test.rho (1500 filler locals in the
+      checksum, the capturing string-lane closure called
+      through the fn-value path in a loop, exit + golden).]
       [slice 7a landed 2026-10-09 session 24: the F64 lane on
       amd64 — SSE2 ISel driven off the reg_lanes row (1 = i64, 3
       = f64). Const bridges movabs r10 + movq; Bin rides
@@ -4534,6 +4549,16 @@ first). The additive law (plan §0) governs everything.
   now carries the closure note (both halves: the let half closed
   earlier by params/neg_unsigned_test's alignment pin, the site
   half by this session).
+- THE 6b INTERPRETER DEFECT (struct-returning closure at a large
+  main's tail, OOB under `rho run`) CLOSED AS UNREPRODUCIBLE:
+  unreproducible is not unverified — the grown 1382-line demo
+  runs green, a synthetic ladder to 16000 locals holds green
+  under boot's interpreter, the self runner, and wasmtime, and
+  interp.c/emit.c/kernel.c carry zero diffs since the filing
+  (slice 10's checker rewrite is the fix candidate). The shape
+  class stays pinned: tests/lang/closure_big_tail_test.rho
+  (1500-local checksum, capturing string-lane closure, fn-value
+  loop); suites 322/322.
 
 ### 2026-10-10 (session 28 — cut 6 + the audits: a coverage gap closed, a build-time quadratic removed)
 
@@ -4737,7 +4762,10 @@ first). The additive law (plan §0) governs everything.
   under real kernels). battery_native 32/32; native_smoke
   fourteen images PASS. DEFECT FILED: struct-returning closure
   at a large main's tail traps OOB under boot's interpreter
-  (size-dependent, hoisting sidesteps; unfixed).
+  (size-dependent, hoisting sidesteps; unfixed). [CLOSED AS
+  UNREPRODUCIBLE 2026-10-10 session 31 — the 6b landing note
+  carries the evidence; the shape class is pinned by tests/
+  lang/closure_big_tail_test.rho.]
 
 ### 2026-10-08 (session 22 — W.0.2.3i COMPLETE: i2 for-in over an Iterator + i3 become land on both compilers)
 
