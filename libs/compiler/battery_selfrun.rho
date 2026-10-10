@@ -2276,3 +2276,63 @@ test "CUT 11c: the width suffix — the zero-cast cursor through the closed pipe
     },
   }
 }
+test "N1.0 slice 11b: a negative make count panics — both lanes, self-built" {
+  // §20 + §7: the i32 lane checks its sign at runtime; a comptime-
+  // known negative panics HERE (the 1/0 law), and the usize lane
+  // cannot name one. The zero count stays legal.
+  let src = "fn main() -> i32 {\n  printf(\"before\\n\");\n  let m = make([]i32, -1);\n  printf(\"len={}\\n\", len(m));\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11b_run.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  let r = self_run("/tmp/cut11b_run.rho");
+  assert(r.exit_code == 101);
+  assert(str_contains(r.out2, "make count negative"));
+  assert(r.out1 == "before\n");
+  // the computed i32 lane reaches the same panic
+  let src2 = "fn main() -> i32 {\n  let n: i32 = -2;\n  let m = make([]u8, n);\n  printf(\"len={}\\n\", len(m));\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11b_run2.rho", src2) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  let r2 = self_run("/tmp/cut11b_run2.rho");
+  assert(r2.exit_code == 101);
+  assert(str_contains(r2.out2, "make count negative"));
+  // the refusal names the PRIMARY (usize), never the compat lane
+  let bad = "fn main() -> i32 {\n  let n: i64 = 4;\n  let m = make([]i32, n);\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11b_bad.rho", bad) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  match driver.build_full("/tmp/cut11b_bad.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "the make count needs usize, got 'i64'"));
+    },
+    Result.Ok(_b) => {
+      panic("the i64 make count compiled (the lane is i32/usize)");
+    },
+  }
+  // a negated literal too large for i32 has no lane — §2.2's fit
+  // rule rides the i32 lane it keeps
+  let unfit = "fn main() -> i32 {\n  let m = make([]i32, -3000000000);\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11b_unfit.rho", unfit) {
+    Result.Err(e) => {
+      panic("write4: " + e);
+    },
+    Result.Ok(_w4) => {},
+  }
+  match driver.build_full("/tmp/cut11b_unfit.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "integer literal -3000000000 does not fit 'i32'"));
+    },
+    Result.Ok(_b2) => {
+      panic("the unfit negative compiled (no lane to ride)");
+    },
+  }
+}

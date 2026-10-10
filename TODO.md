@@ -2908,6 +2908,42 @@ and `intrinsics.native` (D6).
       self, and wasmtime; fmt-stable): a pinned §3 behavior beats
       a named edge — the row holds the law the day someone makes
       casts trapping.]
+
+      CUT 11b-1 LANDED 2026-10-10 session 30: the make lane
+      completes — the negative-count panic + the text flip, both
+      compilers, byte-agreed. THE PANIC (§7's catalog row, which
+      the docs commit had already pinned): the i32 lane emits the
+      sign check at the make site — `cnt < 0` branches to the
+      "make count negative" trap (boot: emit_make, the
+      emit_panic idiom; self: low_make, the oob_trap/BrIf idiom);
+      the usize lane cannot name a negative and carries no check,
+      and a comptime-known negative still PANICS at runtime (the
+      1/0 law — never a compile refusal). THE LANE RULE the
+      landing had to add, found by probing the tree: a NEGATED
+      bare literal at the count KEEPS i32 — the usize adoption
+      would §3-wrap it into a giant count (measured pre-landing:
+      `make([]i32, -1)` ran silently with `len()` reading
+      4294967295, worse than the len-0 the registration had
+      recorded), and §7's sentence demands the panic, so the
+      check-side want threads i32 for exactly that shape (both
+      compilers, the range_bound_is_literal twin inline at the
+      make handler); a negative too large for i32 then has no
+      lane and refuses by §2.2's fit rule ("integer literal
+      -3000000000 does not fit 'i32'", the annotated-let text).
+      THE TEXT: the count refusal names the PRIMARY — "the make
+      count needs usize, got '<t>'" (boot check_expr + self check,
+      byte-agreed; the i32 acceptance itself is untouched — the
+      lane is §20's and stays). CANARIES BYTE-STABLE (both): the
+      emission change rides only i32-typed counts, and both
+      seeds' counts are bare literals (usize). PINS: tests/lang/
+      make_negative_test.rho (the comptime lane: exit 101 + the
+      stderr pin, with zero/literal/usize legal rows before it),
+      make_negative_var_test.rho (the computed i32 lane, the
+      len-4294967295 hole it closes), tests/diag/
+      make_count_type_test.rho + make_neg_unfit_test.rho (the new
+      text and the fit refusal), checktest's two re-texted rows,
+      battery_selfrun's 11b row (self_run both lanes → exit 101 +
+      stderr, build_full both refusals).
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —

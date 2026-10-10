@@ -1,0 +1,10 @@
+// spec: type-system §20 (N1.0 slice 11b) + §2.2 — a negated bare
+// literal count keeps the i32 lane (§7 pins representable
+// negatives to the runtime panic), so §2.2's fit rule rides i32:
+// a negative too large for i32 has no lane to ride and refuses
+// with the annotated-let text
+// expect: integer literal -3000000000 does not fit 'i32'
+fn main() -> i32 {
+  let m = make([]i32, -3000000000);
+  return 0;
+}

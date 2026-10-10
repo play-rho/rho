@@ -535,6 +535,19 @@ void emit_make(Em *em, Node *n) {
     emit_expr(em, n->u.make.count);
     u32 cnt = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, cnt);
+    // §20 + §7 (N1.0 slice 11b): the i32 lane checks its sign — a
+    // negative count is the defined panic; the usize lane cannot
+    // name one, and a comptime-known negative still panics here
+    // (the 1/0 law: never a compile refusal)
+    Ty *mct = sem_of(n->u.make.count) ? sem_of(n->u.make.count)->ty : NULL;
+    if (mct && mct->kind == TY_I32) {
+        e(em, OP_LOCAL_GET, cnt);
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_I32_LT_S, 0);
+        ebtv(em, OP_IF);
+        emit_panic(em, "make count negative");
+        e(em, OP_END, 0);
+    }
     // buf_alloc takes BYTES: the count scales by the element width
     // (k.buf_alloc(len, cap) stamps a byte block; passing the raw
     // count under-allocates 4x/8x for wide elements and the fill

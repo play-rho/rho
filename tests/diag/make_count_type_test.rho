@@ -1,0 +1,10 @@
+// spec: type-system §20 (N1.0 slice 11b) — the make count's
+// primary is usize with the i32 compat lane; every other type
+// refuses by name (the diagnostic names the PRIMARY, never the
+// compat lane it keeps)
+// expect: the make count needs usize, got 'i64'
+fn main() -> i32 {
+  let n: i64 = 4;
+  let m = make([]i32, n);
+  return 0;
+}

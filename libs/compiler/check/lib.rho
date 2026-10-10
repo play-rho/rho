@@ -1277,9 +1277,19 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     }
     elem = ty_gparamize(elem, gp_names);
     ty_validate(mut ck, elem);
-    let ct = expr_ty(mut ck, e.count.get(), Option.Some(Ty.Usize));
+    // §20 (N1.0 slice 11b): the count's primary is usize with the
+    // i32 compat lane; a NEGATED bare literal keeps the i32 lane
+    // here — adopting usize would wrap it (§3) into a giant count,
+    // and §7 pins comptime-known negatives to the runtime panic
+    let cn = e.count.get();
+    let cw: Ty = if cn.kind == NodeKind.Unary && cn.op == "-" && cn.expr1.get().kind == NodeKind.Int {
+      Ty.I32
+    } else {
+      Ty.Usize
+    };
+    let ct = expr_ty(mut ck, cn, Option.Some(cw));
     if !ty_is_err(ct) && !same(ct, Ty.I32) && !same(ct, Ty.Usize) {
-      bail(mut ck, "the make count needs i32, got '" + render(ct) + "'");
+      bail(mut ck, "the make count needs usize, got '" + render(ct) + "'");
     }
     match e.fill {
       Option.None => {

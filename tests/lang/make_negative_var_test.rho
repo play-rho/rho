@@ -1,0 +1,18 @@
+// spec: type-system §20 + spec §7 (N1.0 slice 11b) — the i32
+// compat lane carries the sign check: a computed negative count
+// reaches the same runtime panic "make count negative" (the
+// silent len-0/len-4294967295 slice this shape used to hand back
+// is the hole the law closes). The non-negative i32 lane still
+// works.
+// exit: 101
+// out: ok=3
+// err: panic: make count negative
+fn main() -> i32 {
+  let ok: i32 = 3;
+  let a = make([]i32, ok);
+  printf("ok={}\n", len(a));
+  let n: i32 = -3;
+  let b = make([]u8, n);
+  printf("bad={}\n", len(b));
+  return 0;
+}

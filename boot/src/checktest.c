@@ -407,10 +407,10 @@ static void misc_laws(void) {
     // parity gap — boot silently wrapped i64/u64 counts)
     expect_fail("make-count-i64",
         "fn main() { let n: i64 = 4; let m = make([]i32, n); return; }\n",
-                "the make count needs i32");
+                "the make count needs usize");
     expect_fail("make-count-u64",
         "fn main() { let n: u64 = 4; let m = make([]i32, n); return; }\n",
-                "the make count needs i32");
+                "the make count needs usize");
     expect_fail("q-channel",
         "fn f(o: Option[i32]) -> i32 { let x = o?; return x; }\nfn main() { return; }\n",
                 "same channel");

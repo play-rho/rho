@@ -1354,14 +1354,25 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             return sem_set(e, ty_err())->ty;
         }
         {
-            Ty *ct = ck_expr(c, e->u.make.count, ty_new(TY_USIZE));
+            // §20 (N1.0 slice 11b): the count's primary is usize
+            // with the i32 compat lane. A NEGATED bare literal
+            // keeps the i32 lane here — adopting usize would wrap
+            // it (§3) into a giant count, and §7 pins comptime-
+            // known negatives to the runtime panic instead
+            Ty *cw = ty_new(TY_USIZE);
+            Node *cn = e->u.make.count;
+            if (cn && cn->kind == ND_UNARY && cn->u.unary.op == UN_NEG
+                && cn->u.unary.opnd->kind == ND_INT) {
+                cw = ty_new(TY_I32);
+            }
+            Ty *ct = ck_expr(c, cn, cw);
             // the count lane is i32/usize (self's law; no implicit
             // conversions — boot silently wrapping an i64/u64 count
             // to i32 was the parity gap filed 2026-10-05)
             if (!ty_is_err(ct) && ct->kind != TY_I32
                 && ct->kind != TY_USIZE) {
                 diag_err(e->u.make.count->span,
-                         "the make count needs i32, got '%s'",
+                         "the make count needs usize, got '%s'",
                          ty_fmt(ct));
             }
         }

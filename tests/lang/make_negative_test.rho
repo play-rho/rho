@@ -1,0 +1,21 @@
+// spec: type-system §20 + spec §7 (N1.0 slice 11b) — a negative
+// make count is the defined panic, in either lane; a comptime-
+// known negative panics HERE rather than refusing to compile,
+// exactly as 1/0 does. The zero count stays legal (a zero-length
+// slice is a real value), and the usize lane cannot name one.
+// exit: 101
+// out: zero=0
+// out: lit=4
+// out: usize=4
+// err: panic: make count negative
+fn main() -> i32 {
+  let z = make([]i32, 0);
+  printf("zero={}\n", len(z));
+  let l = make([]i32, 4);
+  printf("lit={}\n", len(l));
+  let u = make([]i32, 4usize);
+  printf("usize={}\n", len(u));
+  let m = make([]i32, -1);
+  printf("len={}\n", len(m));
+  return 0;
+}
