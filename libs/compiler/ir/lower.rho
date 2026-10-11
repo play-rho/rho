@@ -6760,6 +6760,15 @@ fn vec3(a: Val, b: Val, c: Val) -> Vec[Val] {
   v.push(c);
   return v;
 }
+fn vec5(a: Val, b: Val, c: Val, d2: Val, e: Val) -> Vec[Val] {
+  let mut v = Vec[Val] { buf: [], n: 0 };
+  v.push(a);
+  v.push(b);
+  v.push(c);
+  v.push(d2);
+  v.push(e);
+  return v;
+}
 fn vec6(a: Val, b: Val, c: Val, d2: Val, e: Val, f2: Val) -> Vec[Val] {
   let mut v = Vec[Val] { buf: [], n: 0 };
   v.push(a);
@@ -6929,18 +6938,14 @@ fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
 // printf lane's own laws (nfmt_hole's twin), the appends
 // replacing the writes; the pair returns ride Buf2 rows (the
 // H1a two-value law)
+// H3 cut 7c: INT holes ride the composite append cores (one rt
+// fn per shape — the render, its pads and its zfill all inside
+// the callee's own frame, one nested k.append call; the red-zone
+// lifetime law's cure); zalign packs the directive for the rt
+// boundary: bits0-1 the align code (1 '<', 2 '>', 3 '^' — the
+// int default RIGHT resolved here), bit2 the '0' flag
 fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
   if lw.err != "" || lw.dead {
-    return;
-  }
-  // H3 cut 7b's scope law: the PLAIN hole lands (strings, bools,
-  // literals); directives inside the format verb ride the
-  // composite append cores of the next cut — they own the pad/
-  // zfill paths internally (npadb-in-lower was transitional and
-  // its grow path faults under the tail-jmp; the design folds
-  // the pads into the composites)
-  if d.align != 0 || d.zero || d.width > 0 || d.has_prec || d.base_ch != 0 {
-    lw.err = "lowering: the native format directive rides the composite append cores (the plain hole only)";
     return;
   }
   let at = expr_ty(mut lw.ck, arg, Option.None);
@@ -6960,6 +6965,14 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     return;
   }
   if same(at, Ty.Str) {
+    // H3 cut 7c's scope: the PLAIN string hole lands; a string
+    // directive rides the pads core of 7c-3 (the string's own
+    // len lane makes its pads a separate law — the count rides
+    // IR, only the fill rides rt)
+    if d.align != 0 || d.zero || d.width > 0 || d.has_prec {
+      lw.err = "lowering: the native format string directive rides cut 7c-3's pads core";
+      return;
+    }
     let v = low_expr(mut lw, arg, Option.Some(at));
     if lw.err != "" || lw.dead {
       return;
@@ -6976,15 +6989,51 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     return;
   }
   if ty_is_int(at) {
-    // THE RED-ZONE LIFETIME LAW (7b's first-exec catch): the
-    // nsprint cores render into the red zone, and k.append's own
-    // prologue pushes OVER that region before the copy — a
-    // printf-lane consumer (the syscall writers) never touches
-    // the stack, a builder consumer does. The int hole inside
-    // the format verb rides the COMPOSITE append cores of the
-    // next cut (one rt fn: scratch in its own frame above the
-    // nested append) — refused by name until then
-    lw.err = "lowering: the native format int hole rides the composite append cores (the red-zone lifetime law)";
+    // H3 cut 7c-2 carries the base family: x/X/o/b ride the
+    // nb_appb composite (the letter-offset walk inside its own
+    // frame)
+    if d.base_ch != 0 {
+      lw.err = "lowering: the native format base directive rides cut 7c-2's nb_appb core";
+      return;
+    }
+    // prec on ints is inert on the wasm lane (fmt_hole reads it
+    // for floats only) — parity ignores it here
+    let v = low_expr(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    // u64's magnitude needs the UNSIGNED composite (i64 reads
+    // the domain signed past 2^63 — the printf lane's own law);
+    // the smaller widths ride the signed walk nonneg
+    let is_u = same(at, Ty.U64);
+    let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+    let align2: u8 = if d.align == 0 {
+      62
+    } else {
+      d.align
+    };
+    let acode: i64 = if align2 == 60 {
+      1
+    } else {
+      if align2 == 94 {
+        3
+      } else {
+        2
+      }
+    };
+    let mut zalign: i64 = acode;
+    if d.zero {
+      zalign = acode + 4;
+    }
+    let callee = if is_u {
+      "nb_appu"
+    } else {
+      "nb_appi"
+    };
+    let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(callee, vec5(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(wide), Val.I64(d.width as i64), Val.I64(zalign))));
+    b.sb0 = np;
+    let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+    b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
     return;
   }
   // the catch-all (nfmt_hole's own tail law): tuples, arrays and

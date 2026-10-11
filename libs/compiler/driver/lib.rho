@@ -2413,6 +2413,9 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 // format verb's kernels)
                 let mut wants_nsprint = false;
                 let mut wants_npadb = false;
+                // H3 cut 7c: the composite append cores (the
+                // format verb's int holes — the scratch law)
+                let mut wants_nbapp = false;
                 let mut fi4: usize = 0;
                 while fi4 < ordered.len() {
                   let f4 = ordered.get(fi4).get();
@@ -2446,6 +2449,9 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                           }
                           if tn2 == "npadb" {
                             wants_npadb = true;
+                          }
+                          if tn2 == "nb_appi" || tn2 == "nb_appu" {
+                            wants_nbapp = true;
                           }
                         },
                         _ => {},
@@ -2501,6 +2507,13 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   // always trips kcalls; pushing it here too
                   // duplicated fn names)
                   rt.push("npadb");
+                }
+                if wants_nbapp {
+                  // H3 cut 7c: the composites CALL k.append (the
+                  // scratch law) — the same k-set dep law: a
+                  // format-verb user always trips kcalls
+                  rt.push("nb_appi");
+                  rt.push("nb_appu");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

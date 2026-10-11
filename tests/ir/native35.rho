@@ -1,0 +1,10 @@
+// native35.rho — the honest gate for the BASE directives inside
+// the format verb (x/X/o/b): they ride cut 7c-2's nb_appb
+// composite (the letter-offset walk inside its own frame). The
+// build refuses by name; the wasm lane runs fine (the reference
+// semantics).
+fn main() -> i32 {
+  let s = format("{:x}", 255);
+  printf("{}\n", s);
+  return 0;
+}

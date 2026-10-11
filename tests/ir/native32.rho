@@ -1,12 +1,47 @@
-// native32.rho — the honest gate for the format verb's INT hole
-// (H3 cut 7b's red-zone lifetime law): the nsprint cores render
-// into the red zone, and k.append's own prologue pushes over
-// that region — the hole rides cut 7c's composite append cores
-// (scratch in its own frame above the nested append). The build
-// refuses by name; the wasm lane runs fine (the reference
-// semantics).
+// native32.rho — the format verb's INT holes (H3 cut 7c-1, the
+// composite append cores nb_appi/nb_appu): the render, its pads
+// and its zfill all inside the callee's own frame (the scratch
+// law — the red-zone lifetime law's cure), one nested k.append.
+// The shapes mirror native28 (the printf lane's int-directive
+// family): plain holes, width/align (ints default RIGHT, center
+// floors before / ceils after), the '0' flag (the sign counted
+// in the total, zeros between sign and digits), the u64
+// magnitude, MIN64's neg-wrap, the builder's own REGROW past the
+// initial 64-byte cap, and a mixed string-int walk. Kept at
+// eleven builder rows: the arm64 isel's frameslot bump (no slot
+// reuse — registered as a later slice) caps a fn's frame at
+// 4096 raw bytes. Every row byte-identical on all three roads.
 fn main() -> i32 {
-  let s = format("n{}", 42);
-  printf("{}\n", s);
+  let a = format("{} {} {}", 0 as i64, -42 as i64, 7 as i32);
+  printf("{}\n", a);
+  let b = format("[{:4}]", 42);
+  printf("{}\n", b);
+  let c = format("[{:<5}]", 42);
+  printf("{}\n", c);
+  let d = format("[{:^7}]", 42);
+  printf("{}\n", d);
+  let e = format("[{:2}]", 12345);
+  printf("{}\n", e);
+  let f = format("[{:06}]", 42);
+  printf("{}\n", f);
+  let g = format("[{:08}]", -42);
+  printf("{}\n", g);
+  // the unsigned magnitude rides nb_appu; MIN64 rides the
+  // neg-wrap law (neg(MIN64) = MIN64; the div-by-10 lane reads
+  // it unsigned — the printer law)
+  let big: u64 = 18446744073709551615;
+  let h = format("[{:20}]", big);
+  printf("{}\n", h);
+  let mn: i64 = -9223372036854775808;
+  let i = format("[{:25}]", mn);
+  printf("{}\n", i);
+  // the regrow: width 70 pushes the builder past its initial
+  // 64-byte cap — k.append regrows INSIDE the composite's
+  // nested call (the scratch law holds across the grow)
+  let j = format("[{:70}]", 123456789);
+  printf("{}\n", j);
+  // a mixed walk: strings and ints in one builder
+  let k = format("{}-{}", "id", 12345 as i64);
+  printf("{}\n", k);
   return 0;
 }

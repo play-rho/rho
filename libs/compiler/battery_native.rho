@@ -3642,9 +3642,15 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
         // the param lands first (48 89 f8 = mov rax, rdi), then
         // the cast — the Cast USE arm (H1b's gap fix) keeps the
         // param live through the cast, so the result seats rdx:
-        // movsxd rdx, eax (48 63 c2), then the ret seats rax
-        // (48 89 d0 = mov rax, rdx)
-        assert(b[7] == 72 && b[8] == 99 && b[9] == 194);
+        // movsxd rdx, eax (48 63 d0), then the ret seats rax
+        // (48 89 d0 = mov rax, rdx). H3 cut 7c-1's fix: the
+        // first pin read 48 63 c2 — movsxd rax, EDX, the source
+        // and destination fields REVERSED (63 is a load form;
+        // reg carries the destination) — the ret seat's
+        // mov rax, rdx then overwrote the broken extend's
+        // output, so the byte pin held while every standalone
+        // widen read its own destination as the source
+        assert(b[7] == 72 && b[8] == 99 && b[9] == 208);
         assert(b[10] == 72 && b[11] == 137 && b[12] == 208);
       },
     }
@@ -4340,6 +4346,28 @@ test "native rt H3 cut 7a: the render-into-buffer cores pin their laws on both I
     }
   }
 }
+test "native rt H3 cut 7c: the composite append cores land on both ISAs" {
+  // nb_appi/nb_appu — the format verb's int holes: the render,
+  // its pads and its zfill all inside the callee's own frame
+  // (the scratch law — the red-zone lifetime law's cure), one
+  // nested k.append call. native32 is the suite (both ISAs
+  // byte-identical with wasm through the diff leg: plain holes,
+  // width/align, the '0' flag with the sign counted, u64's
+  // magnitude, MIN64's neg-wrap, the past-cap regrow, a mixed
+  // string-int walk)
+  match build_native("tests/ir/native32.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format int hole must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native32.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format int hole must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "native seam H3: the Const term-arg seat builds on both ISAs (the cut-6a registered tail, closed)" {
   // copy-prop folds a single-use Const into a Br's arg seat —
   // the post-pipeline IR literally reads `br b3(7)` (proved by
@@ -4428,20 +4456,25 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
   // and native33 the DIRECTIVE gate (the pads fold into 7c's
   // composites) — one refusal per fixture: a build stops at the
   // first, so each named gate needs its own file
-  match build_native("tests/ir/native32.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the format int hole must refuse");
-    },
-    Result.Err(e) => {
-      assert(str_contains(e, "the native format int hole"));
-    },
-  }
+  // H3 cut 7c-1 UNREFUSED the decimal int holes (plain +
+  // width/align/zfill through the composite append cores) —
+  // native32's must-build rows ride the 7c block; the remaining
+  // gates are the string directive (native33, 7c-3's pads core)
+  // and the base directive (native35, 7c-2's nb_appb)
   match build_native("tests/ir/native33.rho", "amd64") {
     Result.Ok(_) => {
-      panic("the format directive must refuse");
+      panic("the format string directive must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the native format directive"));
+      assert(str_contains(e, "the native format string directive"));
+    },
+  }
+  match build_native("tests/ir/native35.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the format base directive must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native format base directive"));
     },
   }
   // native34 pins the AGGREGATE hole's gate (the silent-fallthrough

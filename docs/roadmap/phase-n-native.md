@@ -164,6 +164,35 @@ and `intrinsics.native` (D6).
       + directives unrefuse inside format(), npadb retires or
       folds; the f64 hole stays gated inside format() until
       F1-F3 land.]
+      CUT 7c-1 LANDED (2026-10-12 session 39): nb_appi/nb_appu
+      (sb0, sbl, v, width, zalign) -> k.append's return — the
+      whole padded render (digits, zfill zeros, space pads)
+      assembles in the callee's OWN ~1.1KB frame and ONE nested
+      k.append CALL reads it while the frame lives (the scratch
+      law); zalign packs bits0-1 the align code + bit2 the '0'
+      flag; the sign under zfill detected from the RENDERED byte
+      (one code path serves both cores); center floors before /
+      ceils after with zero-count guards. native32 = the suite
+      (both ISAs byte-identical with wasm). FIVE first-exec
+      catches, all encode-or-discipline: (1) emit_movsxd's modrm
+      REVERSED (63 is a load form — reg=dst; the standalone
+      widen never fired before because the cast fixture's widens
+      all fed FUSED compares — a call-arg seat exposed it,
+      printing a stale pool pointer); (2) mn_mov_mr/r_mr_disp8
+      lacked the rsp-SIB (7a's lesson class); (3) mn_lea_rsp_off32
+      wrote mod=00+16 instead of mod=10+128; (4) the SHR helper
+      hallucinated a C8+rd short form — REX.W+CA is LRETQ (the
+      center path executed a far return; the real form is C1 /5,
+      and /4 is SHL — the third draft doubled the pad); (5) THE
+      REGISTER DISCIPLINE on arm64: the P computation seats into
+      x0 — k.append's first arg must arrive as the BUFFER, not
+      the scratch (a one-digit render "worked" by copying the
+      digit onto itself; the builder pair parks in x8/[sp+8]);
+      and the zero-flag test rides a SCRATCH — the in-place
+      subtract wraps codes below 4 into huge negatives and every
+      '<'/'^' fell through to right-align. Remaining 7c gates:
+      the string directive (7c-3's pads core), the base
+      directive (7c-2's nb_appb), the bool hole's fault.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —

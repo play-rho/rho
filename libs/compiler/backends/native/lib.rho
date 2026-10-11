@@ -802,12 +802,19 @@ fn emit_rr32(mut a: Asm, opcode: i32, src: i32, rm: i32) {
   let m = 192 | (src & 7) << 3 | rm & 7;
   a.emit8(m as u8);
 }
-// movsxd r64, r32 (REX.W 63 /r) — the sign-extending widen
+// movsxd r64, r32 (REX.W 63 /r) — the sign-extending widen.
+// 63 is a LOAD-form opcode: the reg field is the DESTINATION
+// and rm the SOURCE — the reverse of the 89-store forms
+// emit_rr carries. The first draft reused emit_rr's field order
+// and every standalone widen read its own destination as the
+// source (the cast fixture's widens all fed fused compares, so
+// the inst never fired until H3 cut 7c seated a widen as a call
+// arg — the value printed as a stale pool pointer)
 fn emit_movsxd(mut a: Asm, src: i32, rm: i32) {
-  let rex = 72 | src >> 3 << 2 | rm >> 3;
+  let rex = 72 | rm >> 3 << 2 | src >> 3;
   a.emit8(rex as u8);
   a.emit8(99);
-  let m = 192 | (src & 7) << 3 | rm & 7;
+  let m = 192 | (rm & 7) << 3 | src & 7;
   a.emit8(m as u8);
 }
 // the integer-cast router (9b cut 6): same-lane a move; a lane-1
@@ -7611,6 +7618,51 @@ pub fn mn_mov_r8_r8(mut a: Asm, dst: i32, src: i32) {
   let m = 192 | (src & 7) << 3 | dst & 7;
   a.emit8(m as u8);
 }
+// lea r64, [rsp+disp32] (H3 cut 7c — the composite cores' scratch
+// tops sit past disp8's reach; REX.R carries the destination, the
+// SIB base stays rsp; mod=10 is 128 — the first draft's 16 sat a
+// stray rm bit and decoded as a mod00 [rax+rax] load)
+pub fn mn_lea_rsp_off32(mut a: Asm, r: i32, disp: i32) {
+  let rex = 72 | r >> 3 << 2;
+  a.emit8(rex as u8);
+  a.emit8(141);
+  let m = 128 | (r & 7) << 3 | 4;
+  a.emit8(m as u8);
+  a.emit8(36);
+  a.emit32le(disp as u32);
+}
+// shr r64, 1 (H3 cut 7c — the center-align floor). There is NO
+// C8+rd short form — that family is enter/leave/lret (the first
+// draft's REX.W+CA decoded as a far return and crashed the
+// center path with a garbage stack); the imm8 group form is
+// REX.W C1 /5 ib — /5 is SHR (/4 is SHL: the second draft's
+// floor doubled the pad instead and the center dst walked off
+// the window's top into the return address)
+pub fn mn_shr_r64_1(mut a: Asm, r: i32) {
+  let rex = 72 | r >> 3;
+  a.emit8(rex as u8);
+  a.emit8(193);
+  let m = 192 | 5 << 3 | r & 7;
+  a.emit8(m as u8);
+  a.emit8(1);
+}
+// mov dr8, [br] (8A /r mod=00 — the byte load twin of
+// mn_movb_mr_r8; the composite cores' sign move and value shifts)
+pub fn mn_ldrb_r8(mut a: Asm, dr: i32, br: i32) {
+  let rex = 64 | dr >> 3 << 2 | br >> 3;
+  if rex != 64 {
+    a.emit8(rex as u8);
+  }
+  a.emit8(138);
+  let mut m = (dr & 7) << 3 | br & 7;
+  if (br & 7) == 4 {
+    m = (dr & 7) << 3 | 4;
+  }
+  a.emit8(m as u8);
+  if (br & 7) == 4 {
+    a.emit8(36);
+  }
+}
 pub fn mn_rep_movsb(mut a: Asm) {
   a.emit8(243);
   a.emit8(164);
@@ -7823,22 +7875,38 @@ pub fn mn_movq_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
   a.emit8((imm >> 16) as u8);
   a.emit8((imm >> 24) as u8);
 }
-// mov qword [r64+disp8], r64 (48 89 /r mod=01)
+// mov qword [r64+disp8], r64 (48 89 /r mod=01; the rsp/r12 bases
+// carry the index-none SIB — H3 cut 7c's first-exec catch, the
+// 7a rsp-SIB lesson's own class: the park stores sat the frame
+// slots through garbage [rax+rax] addresses)
 pub fn mn_mov_mr_r_disp8(mut a: Asm, br: i32, sr: i32, disp: i32) {
   let rex = 72 | sr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
   a.emit8(137);
-  let m = 64 | (sr & 7) << 3 | br & 7;
+  let mut m = 64 | (sr & 7) << 3 | br & 7;
+  if (br & 7) == 4 {
+    m = 64 | (sr & 7) << 3 | 4;
+  }
   a.emit8(m as u8);
+  if (br & 7) == 4 {
+    a.emit8(36);
+  }
   a.emit8(disp as u8);
 }
-// mov r64, [r64+disp8] (48 8B /r mod=01)
+// mov r64, [r64+disp8] (48 8B /r mod=01; the SIB law for the
+// rsp/r12 bases — the load twin of mn_mov_mr_r_disp8's catch)
 pub fn mn_mov_r_mr_disp8(mut a: Asm, dr: i32, br: i32, disp: i32) {
   let rex = 72 | dr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
   a.emit8(139);
-  let m = 64 | (dr & 7) << 3 | br & 7;
+  let mut m = 64 | (dr & 7) << 3 | br & 7;
+  if (br & 7) == 4 {
+    m = 64 | (dr & 7) << 3 | 4;
+  }
   a.emit8(m as u8);
+  if (br & 7) == 4 {
+    a.emit8(36);
+  }
   a.emit8(disp as u8);
 }
 
@@ -8607,6 +8675,253 @@ fn emit_npadb_amd64(mut a: Asm, pfx: string) {
   mn_mov_r64_r64(mut a, 0, 7);
   mn_ret(mut a);
 }
+// H3 cut 7c: the composite append core (amd64) — nb_appi(sb0,
+// sbl, v, width, zalign) -> k.append's return (the new data ptr;
+// len@np-8). THE SCRATCH LAW — the red-zone lifetime law's cure:
+// the whole padded render (value digits, zfill zeros, spaces
+// pads) assembles INSIDE this fn's own frame, and the single
+// nested k.append CALL reads it while the frame is live — the
+// callee's prologue pushes land BELOW rsp and never reach the
+// window above it (the 7b catch was the nsprint slices in the
+// red zone dying under exactly those pushes). zalign packs the
+// directive: bits0-1 the align code (1 '<', 2 '>', 3 '^' — the
+// lower resolves the int default RIGHT), bit2 the '0' flag (the
+// parser excludes an align with it). The pad law: pad = width -
+// L clamped at 0; zfill seats the sign leftmost with zeros to
+// width (the sign counted in L, nprint_i64_z's own law); spaces
+// ride the align code (center floors before, ceils after — the
+// wasm lane's law)
+// H3 cut 7c: the composite append core (amd64) — nb_appi(sb0,
+// sbl, v, width, zalign) -> k.append's return (the new data ptr;
+// len@np-8). THE SCRATCH LAW — the red-zone lifetime law's cure:
+// the whole padded render (value digits, zfill zeros, spaces
+// pads) assembles INSIDE this fn's own frame, and the single
+// nested k.append CALL reads it while the frame is live — the
+// callee's prologue pushes land BELOW rsp and never reach the
+// window above it (the 7b catch was the nsprint slices in the
+// red zone dying under exactly those pushes). NO STACK PARKS:
+// the digit walk never touches r8/r9, so zalign (r8, from the
+// entry seat) and width (r9, moved off rcx before the walk
+// claims it as the divisor) ride registers end to end — the
+// first draft parked both at [rsp]/[rsp+8] and the arm64 twin's
+// corruption traced to that mechanism's caller interaction.
+// zalign packs the directive: bits0-1 the align code (1 '<',
+// 2 '>', 3 '^' — the lower resolves the int default RIGHT),
+// bit2 the '0' flag (the parser excludes an align with it). The
+// pad law: pad = width - L clamped at 0; zfill seats the sign
+// leftmost with zeros to width (the sign counted in L,
+// nprint_i64_z's own law); spaces ride the align code (center
+// floors before, ceils after — the wasm lane's law)
+// H3 cut 7c: the composite append core (amd64) — nb_appi(sb0,
+// sbl, v, width, zalign) -> k.append's return (the new data ptr;
+// len@np-8). THE SCRATCH LAW — the red-zone lifetime law's cure:
+// the whole padded render (value digits, zfill zeros, spaces
+// pads) assembles INSIDE this fn's own frame, and the single
+// nested k.append CALL reads it while the frame is live — the
+// callee's prologue pushes land BELOW rsp and never reach the
+// window above it (the 7b catch was the nsprint slices in the
+// red zone dying under exactly those pushes). NO STACK PARKS for
+// the directive lanes: the digit walk never touches r8/r9, so
+// zalign (r8, its entry seat) and width (r9, moved off rcx
+// before the walk claims it as the divisor) ride registers —
+// only the center halves park ([rsp+8]/[rsp+16], below every
+// store: the region bottoms at rsp+51 under the 1024 width cap
+// + the 21-byte deepest render). zalign packs the directive:
+// bits0-1 the align code (1 '<', 2 '>', 3 '^' — the lower
+// resolves the int default RIGHT), bit2 the '0' flag (the
+// parser excludes an align with it). The pad law: pad = width -
+// L clamped at 0; zfill seats the sign leftmost with zeros to
+// width (the sign counted in L, nprint_i64_z's own law); spaces
+// ride the align code (center floors before, ceils after — the
+// wasm lane's law). r11 carries the TOTAL into the emit (L on
+// the plain path, width under any pad — the identity pad =
+// width - L > 0 makes them equal)
+fn emit_nbapp_amd64(mut a: Asm, pfx: string, sig: bool) {
+  // the frame: 1096 bytes of render window (rsp%16==8 at entry,
+  // 1096 keeps the nested call 16-aligned), top = rsp+1095
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(1096);
+  mn_mov_r64_r64(mut a, 9, 1);
+  // the digit walk (nsprint_i64's own law, cursor at the window
+  // top): digits backward, the sign below
+  mn_lea_rsp_off32(mut a, 10, 1095);
+  mn_mov_r64_r64(mut a, 0, 2);
+  if sig {
+    mn_mov_r64_imm32(mut a, 11, 0);
+    mn_test_rr(mut a, 0, 0);
+    mn_jns(mut a, pfx + "_pos");
+    mn_mov_r64_imm32(mut a, 11, 1);
+    mn_neg(mut a, 0);
+  }
+  a.label(pfx + "_pos");
+  mn_mov_r64_imm32(mut a, 1, 10);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  if sig {
+    mn_test_rr(mut a, 11, 11);
+    mn_je(mut a, pfx + "_nos");
+    mn_movb_mr_imm8(mut a, 10, 0, 45);
+  }
+  a.label(pfx + "_nos");
+  mn_lea_r_disp8(mut a, 0, 10, 1);
+  if sig {
+    mn_sub_r64_r64(mut a, 0, 11);
+  }
+  // L -> r11 (the total register)
+  mn_lea_rsp_off32(mut a, 11, 1096);
+  mn_sub_r64_r64(mut a, 11, 0);
+  // the directive: pad = width - L; a nonpositive pad rides the
+  // plain emit (P and the total already seated)
+  mn_mov_r64_r64(mut a, 1, 9);
+  mn_sub_r64_r64(mut a, 1, 11);
+  mn_test_rr(mut a, 1, 1);
+  mn_jns(mut a, pfx + "_dir");
+  a.emit8(233);
+  a.rel32(pfx + "_emit", 0);
+  a.label(pfx + "_dir");
+  mn_test_rr(mut a, 1, 1);
+  mn_je(mut a, pfx + "_emit");
+  // bit2 = the '0' flag (the 4-mask test; reg-reg test_rr has no
+  // immediate form)
+  mn_mov_r64_imm32(mut a, 10, 4);
+  mn_test_rr(mut a, 8, 10);
+  mn_jne(mut a, pfx + "_zf");
+  // the align code (bits0-1); code 2 right is the fallthrough
+  mn_and_r_imm(mut a, 8, 3);
+  mn_cmp_r_imm(mut a, 8, 1);
+  mn_je(mut a, pfx + "_sl");
+  mn_cmp_r_imm(mut a, 8, 3);
+  mn_je(mut a, pfx + "_sc");
+  // RIGHT: spaces fill below P, the value stays at the top
+  mn_sub_r64_r64(mut a, 0, 1);
+  mn_mov_r64_r64(mut a, 2, 0);
+  a.label(pfx + "_srl");
+  mn_movb_mr_imm8(mut a, 2, 0, 32);
+  mn_add_r_imm8(mut a, 2, 1);
+  mn_dec_r64(mut a, 1);
+  mn_jne(mut a, pfx + "_srl");
+  mn_mov_r64_r64(mut a, 11, 9);
+  a.emit8(233);
+  a.rel32(pfx + "_emit", 0);
+  // ZFILL: a leading '-' rides to newP (detected from the
+  // RENDERED byte — a positive value's first byte is a digit),
+  // the zeros fill below the digits — total = width
+  a.label(pfx + "_zf");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_sub_r64_r64(mut a, 0, 1);
+  mn_ldrb_r8(mut a, 11, 2);
+  mn_mov_r64_imm32(mut a, 10, 45);
+  // cmp r11b, r10b (38 /r byte form — the authoring set has no
+  // byte cmp helper; REX.R+B for the r11/r10 pair)
+  a.emit8(69);
+  a.emit8(56);
+  a.emit8(218);
+  mn_jne(mut a, pfx + "_zfu");
+  mn_movb_mr_r8(mut a, 0, 11);
+  mn_lea_r_disp8(mut a, 8, 0, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_zfl", 0);
+  a.label(pfx + "_zfu");
+  mn_mov_r64_r64(mut a, 8, 0);
+  a.label(pfx + "_zfl");
+  mn_movb_mr_imm8(mut a, 8, 0, 48);
+  mn_add_r_imm8(mut a, 8, 1);
+  mn_dec_r64(mut a, 1);
+  mn_jne(mut a, pfx + "_zfl");
+  mn_mov_r64_r64(mut a, 11, 9);
+  a.emit8(233);
+  a.rel32(pfx + "_emit", 0);
+  // LEFT: the value moves down by pad, the spaces fill the
+  // freed top
+  a.label(pfx + "_sl");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_mov_r64_r64(mut a, 10, 0);
+  mn_sub_r64_r64(mut a, 10, 1);
+  a.label(pfx + "_slm");
+  mn_ldrb_r8(mut a, 8, 2);
+  mn_movb_mr_r8(mut a, 10, 8);
+  mn_add_r_imm8(mut a, 2, 1);
+  mn_add_r_imm8(mut a, 10, 1);
+  mn_dec_r64(mut a, 11);
+  mn_jne(mut a, pfx + "_slm");
+  mn_sub_r64_r64(mut a, 0, 1);
+  mn_lea_rsp_off32(mut a, 2, 1096);
+  mn_sub_r64_r64(mut a, 2, 1);
+  a.label(pfx + "_slt");
+  mn_movb_mr_imm8(mut a, 2, 0, 32);
+  mn_add_r_imm8(mut a, 2, 1);
+  mn_dec_r64(mut a, 1);
+  mn_jne(mut a, pfx + "_slt");
+  mn_mov_r64_r64(mut a, 11, 9);
+  a.emit8(233);
+  a.rel32(pfx + "_emit", 0);
+  // CENTER: floor before, ceil after (the wasm lane's law); f
+  // parks at [rsp+8], c at [rsp+16], newP first (rcx frees into
+  // the byte-move temp)
+  a.label(pfx + "_sc");
+  mn_mov_r64_r64(mut a, 10, 1);
+  mn_shr_r64_1(mut a, 10);
+  mn_mov_mr_r_disp8(mut a, 4, 10, 8);
+  mn_mov_r64_r64(mut a, 8, 1);
+  mn_sub_r64_r64(mut a, 8, 10);
+  mn_mov_mr_r_disp8(mut a, 4, 8, 16);
+  // src = P (saved before newP consumes it); dst = P - c
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_mov_r64_r64(mut a, 10, 0);
+  mn_sub_r64_r64(mut a, 10, 8);
+  mn_sub_r64_r64(mut a, 0, 1);
+  a.label(pfx + "_scm");
+  mn_ldrb_r8(mut a, 1, 2);
+  mn_movb_mr_r8(mut a, 10, 1);
+  mn_add_r_imm8(mut a, 2, 1);
+  mn_add_r_imm8(mut a, 10, 1);
+  mn_dec_r64(mut a, 11);
+  mn_jne(mut a, pfx + "_scm");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_mov_r_mr_disp8(mut a, 8, 4, 8);
+  // the zero-count guards (a pad of 1 floors f to 0 — the dec
+  // loop would wrap to 2^64 and walk the whole address space)
+  mn_test_rr(mut a, 8, 8);
+  mn_je(mut a, pfx + "_sctop");
+  a.label(pfx + "_scb");
+  mn_movb_mr_imm8(mut a, 2, 0, 32);
+  mn_add_r_imm8(mut a, 2, 1);
+  mn_dec_r64(mut a, 8);
+  mn_jne(mut a, pfx + "_scb");
+  a.label(pfx + "_sctop");
+  mn_lea_rsp_off32(mut a, 2, 1096);
+  mn_mov_r_mr_disp8(mut a, 8, 4, 16);
+  mn_sub_r64_r64(mut a, 2, 8);
+  mn_test_rr(mut a, 8, 8);
+  mn_je(mut a, pfx + "_sce");
+  a.label(pfx + "_sct");
+  mn_movb_mr_imm8(mut a, 2, 0, 32);
+  mn_add_r_imm8(mut a, 2, 1);
+  mn_dec_r64(mut a, 8);
+  mn_jne(mut a, pfx + "_sct");
+  a.label(pfx + "_sce");
+  mn_mov_r64_r64(mut a, 11, 9);
+  // the emit: rdi/rsi seated since entry (the walk never touches
+  // them), r11 = the total, the frame live across the call — the
+  // scratch law
+  a.label(pfx + "_emit");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_mov_r64_r64(mut a, 1, 11);
+  mn_call(mut a, "fn_k.append");
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  a.emit32le(1096);
+  mn_ret(mut a);
+}
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
@@ -8792,6 +9107,15 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "npadb" {
     // H3 cut 7a: the clamped spaces append over a builder
     emit_npadb_amd64(mut a, "rt_pb");
+    return Result.Ok(0);
+  }
+  if name == "nb_appi" {
+    // H3 cut 7c: the signed composite append core
+    emit_nbapp_amd64(mut a, "rt_ai", true);
+    return Result.Ok(0);
+  }
+  if name == "nb_appu" {
+    emit_nbapp_amd64(mut a, "rt_au", false);
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
@@ -9521,6 +9845,201 @@ fn emit_npadb_arm64(mut a: Asm, pfx: string) {
   a.label(pfx + "_out");
   mn_ret64(mut a);
 }
+// H3 cut 7c: the composite append core (arm64) — nb_appi(x0=sb0,
+// x1=sbl, x2=v, x3=width, x4=zalign) -> k.append's return; the
+// amd64 twin's scratch law verbatim (the render window lives in
+// this fn's own frame, live across the single nested BL); the
+// same zalign packing and pad laws (the sign leftmost under
+// zfill, center floors before / ceils after). The x30 park rides
+// the pre/post-index pair; the center floor is a udiv by 2 (no
+// shift helper in the authoring set)
+// H3 cut 7c: the composite append core (arm64) — nb_appi(x0=sb0,
+// x1=sbl, x2=v, x3=width, x4=zalign) -> k.append's return; the
+// amd64 twin's scratch law verbatim (the render window lives in
+// this fn's own frame, live across the single nested BL). NO
+// STACK PARKS: the digit walk touches only x10-x15, so width
+// (x3) and zalign (x4) ride their entry seats end to end — the
+// first draft parked both through [sp]/[sp+8] and every fixture
+// corrupted at runtime (the parks' caller interaction; register
+// discipline removed the whole class). The same zalign packing
+// and pad laws as amd64 (the sign leftmost under zfill —
+// detected from the RENDERED byte, so one code path serves
+// nb_appi and nb_appu; center floors before / ceils after, the
+// halves in x17/x6 — arm64 has the registers; the x30 park
+// rides the pre/post-index pair; the center floor is a udiv by
+// 2 — no shift helper in the authoring set)
+fn emit_nbapp_arm64(mut a: Asm, pfx: string, sig: bool) {
+  // frame: x30 at [sp-16]! then 1104 more (both 16-aligned);
+  // window [sp .. sp+1103], top = sp+1103
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 1104);
+  // the builder parks: sb0 in x8 (no path touches it), sbl at
+  // [sp+8] (the render region bottoms at sp+59 — the margin is
+  // dead bytes) — the P computation below seats into x0, and
+  // k.append's first arg must arrive as the buffer, not the
+  // scratch; earlier drafts parked in x6/x7 (the ALIGN DISPATCH
+  // clobbered x6) and x10 (the walk's own cursor)
+  mn_mov_x(mut a, 8, 0);
+  mn_str_x_imm(mut a, 1, 31, 8);
+  // the digit walk (nsprint_i64's arm64 law, cursor at the top)
+  mn_add_imm(mut a, 10, 31, 1103);
+  mn_mov_x(mut a, 12, 2);
+  if sig {
+    mn_movz(mut a, 11, 0);
+    mn_cmp_reg(mut a, 12, 31);
+    mn_bcond(mut a, pfx + "_pos", 5);
+    mn_movz(mut a, 11, 1);
+    mn_sub_x(mut a, 12, 31, 12);
+  }
+  a.label(pfx + "_pos");
+  mn_movz(mut a, 13, 10);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 15, 12, 13);
+  mn_msub(mut a, 14, 15, 13, 12);
+  mn_add_imm(mut a, 14, 14, 48);
+  mn_strb_imm(mut a, 14, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 12, 15);
+  mn_cbnz(mut a, 12, pfx + "_digit");
+  if sig {
+    mn_cbz(mut a, 11, pfx + "_nos");
+    mn_movz(mut a, 14, 45);
+    mn_strb_imm(mut a, 14, 10, 0);
+  }
+  a.label(pfx + "_nos");
+  mn_add_imm(mut a, 0, 10, 1);
+  if sig {
+    mn_sub_x(mut a, 0, 0, 11);
+  }
+  // L -> x9 (the total register)
+  mn_add_imm(mut a, 9, 31, 1104);
+  mn_sub_x(mut a, 9, 9, 0);
+  // the directive: pad = width - L in x16; LE covers the
+  // negative AND zero cases in one branch (x3 keeps width)
+  mn_subs_rr(mut a, 16, 3, 9);
+  mn_bcond(mut a, pfx + "_emit", 13);
+  // bit2 = the '0' flag — the test rides a SCRATCH (x6): the
+  // in-place subtract wraps the codes below 4 and would feed
+  // the dispatch a huge negative "align" (every '<' and '^'
+  // fell through to the right path)
+  mn_subs_imm(mut a, 6, 4, 4);
+  mn_bcond(mut a, pfx + "_zf", 2);
+  // the align dispatch rides SUBS-immediate compares through a
+  // scratch (mn_cmp_reg would read REGISTER x1/x3 — the first
+  // draft compared the align code against the builder's own
+  // length lane and the path picked itself at random)
+  mn_mov_x(mut a, 6, 4);
+  mn_subs_imm(mut a, 6, 6, 1);
+  mn_bcond(mut a, pfx + "_sl", 0);
+  mn_mov_x(mut a, 6, 4);
+  mn_subs_imm(mut a, 6, 6, 3);
+  mn_bcond(mut a, pfx + "_sc", 0);
+  // RIGHT: spaces fill below P, the value stays at the top
+  mn_sub_x(mut a, 0, 0, 16);
+  mn_mov_x(mut a, 5, 0);
+  mn_movz(mut a, 14, 32);
+  a.label(pfx + "_srl");
+  mn_strb_imm(mut a, 14, 5, 0);
+  mn_add_imm(mut a, 5, 5, 1);
+  mn_subs_imm(mut a, 16, 16, 1);
+  mn_bcond(mut a, pfx + "_srl", 1);
+  mn_mov_x(mut a, 9, 3);
+  mn_b(mut a, pfx + "_emit");
+  // ZFILL: a leading '-' rides to newP (detected from the
+  // RENDERED byte), the zeros fill below the digits — total =
+  // width
+  a.label(pfx + "_zf");
+  mn_mov_x(mut a, 5, 0);
+  mn_sub_x(mut a, 0, 0, 16);
+  mn_ldrb_idx(mut a, 14, 5, 31);
+  mn_subs_imm(mut a, 15, 14, 45);
+  mn_bcond(mut a, pfx + "_zfu", 1);
+  mn_strb_idx(mut a, 14, 0, 31);
+  mn_add_imm(mut a, 5, 0, 1);
+  mn_b(mut a, pfx + "_zfl");
+  a.label(pfx + "_zfu");
+  mn_mov_x(mut a, 5, 0);
+  a.label(pfx + "_zfl");
+  mn_movz(mut a, 14, 48);
+  mn_strb_imm(mut a, 14, 5, 0);
+  mn_add_imm(mut a, 5, 5, 1);
+  mn_subs_imm(mut a, 16, 16, 1);
+  mn_bcond(mut a, pfx + "_zfl", 1);
+  mn_mov_x(mut a, 9, 3);
+  mn_b(mut a, pfx + "_emit");
+  // LEFT: the value moves down by pad, the spaces fill the top
+  a.label(pfx + "_sl");
+  mn_mov_x(mut a, 5, 0);
+  mn_sub_x(mut a, 6, 0, 16);
+  a.label(pfx + "_slm");
+  mn_ldrb_idx(mut a, 14, 5, 31);
+  mn_strb_idx(mut a, 14, 6, 31);
+  mn_add_imm(mut a, 5, 5, 1);
+  mn_add_imm(mut a, 6, 6, 1);
+  mn_subs_imm(mut a, 9, 9, 1);
+  mn_bcond(mut a, pfx + "_slm", 1);
+  mn_sub_x(mut a, 0, 0, 16);
+  mn_add_imm(mut a, 5, 31, 1104);
+  mn_sub_x(mut a, 5, 5, 16);
+  mn_movz(mut a, 14, 32);
+  a.label(pfx + "_slt");
+  mn_strb_imm(mut a, 14, 5, 0);
+  mn_add_imm(mut a, 5, 5, 1);
+  mn_subs_imm(mut a, 16, 16, 1);
+  mn_bcond(mut a, pfx + "_slt", 1);
+  mn_mov_x(mut a, 9, 3);
+  mn_b(mut a, pfx + "_emit");
+  // CENTER: f = pad/2 floor (a udiv by 2 in x17), c = pad - f in
+  // x6; the value moves down by c; zero-count guards on both
+  // fills (a pad of 1 floors f to 0)
+  a.label(pfx + "_sc");
+  mn_movz(mut a, 13, 2);
+  mn_udiv(mut a, 17, 16, 13);
+  mn_sub_x(mut a, 6, 16, 17);
+  mn_mov_x(mut a, 5, 0);
+  mn_sub_x(mut a, 7, 0, 6);
+  mn_sub_x(mut a, 0, 0, 16);
+  a.label(pfx + "_scm");
+  mn_ldrb_idx(mut a, 14, 5, 31);
+  mn_strb_idx(mut a, 14, 7, 31);
+  mn_add_imm(mut a, 5, 5, 1);
+  mn_add_imm(mut a, 7, 7, 1);
+  mn_subs_imm(mut a, 9, 9, 1);
+  mn_bcond(mut a, pfx + "_scm", 1);
+  // the bottom fill (f) with its zero guard
+  mn_mov_x(mut a, 5, 0);
+  mn_cbz(mut a, 17, pfx + "_sctop");
+  mn_movz(mut a, 14, 32);
+  a.label(pfx + "_scb");
+  mn_strb_imm(mut a, 14, 5, 0);
+  mn_add_imm(mut a, 5, 5, 1);
+  mn_subs_imm(mut a, 17, 17, 1);
+  mn_bcond(mut a, pfx + "_scb", 1);
+  a.label(pfx + "_sctop");
+  // the top fill (c) with its zero guard
+  mn_add_imm(mut a, 5, 31, 1104);
+  mn_sub_x(mut a, 5, 5, 6);
+  mn_cbz(mut a, 6, pfx + "_sce");
+  mn_movz(mut a, 14, 32);
+  a.label(pfx + "_sct");
+  mn_strb_imm(mut a, 14, 5, 0);
+  mn_add_imm(mut a, 5, 5, 1);
+  mn_subs_imm(mut a, 6, 6, 1);
+  mn_bcond(mut a, pfx + "_sct", 1);
+  a.label(pfx + "_sce");
+  mn_mov_x(mut a, 9, 3);
+  // the emit: x0/x1 seated since entry, x9 = the total, the
+  // frame live across the BL — the scratch law
+  a.label(pfx + "_emit");
+  mn_mov_x(mut a, 2, 0);
+  mn_mov_x(mut a, 3, 9);
+  mn_mov_x(mut a, 0, 8);
+  mn_ldr_x_imm(mut a, 1, 31, 8);
+  mn_bl(mut a, "fn_k.append");
+  mn_add_imm(mut a, 31, 31, 1104);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -9704,6 +10223,15 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "npadb" {
     // H3 cut 7a: the clamped spaces append over a builder
     emit_npadb_arm64(mut a, "rt_pb");
+    return Result.Ok(0);
+  }
+  if name == "nb_appi" {
+    // H3 cut 7c: the signed composite append core
+    emit_nbapp_arm64(mut a, "rt_ai", true);
+    return Result.Ok(0);
+  }
+  if name == "nb_appu" {
+    emit_nbapp_arm64(mut a, "rt_au", false);
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
