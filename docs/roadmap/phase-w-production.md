@@ -192,11 +192,19 @@ every selfrun block disappears. Do not fight the interpreter;
 finish the native path.
 
 TODO items (in rough value order, none scheduled yet):
-- W.TV1 — split battery_selfrun: ~200s in one file starves the
-  parallel leg (the floor). Splitting its 78 blocks into 3-4
-  files by theme (pipeline/managed/enums/folds) drops the leg
-  toward ~80s wall. Mechanical, zero risk, needs a name-law
-  for the split (gate glob already picks up battery_*.rho).
+- W.TV1 — DONE (2026-10-12 session 38): battery_selfrun's 78
+  blocks split into four contiguous-theme files — battery_selfrun
+  (pipeline/behavior/comptime/consts/layouts/lowering, hosts
+  self_run), _floor (the floor rows + the first fmt batch, hosts
+  fmt_once), _opt (the W.R5 bounds-check proofs, hosts
+  fn_decl_of/layout_key_of), _tail (fmt's later rows, the runner,
+  symbols, W.R3, slice 11, hosts split_lines_t1). Each helper
+  stays with its users; the other files `use
+  battery_selfrun.self_run` (cross-battery use is the
+  battery_stmt precedent — use does NOT pull test blocks).
+  Measured: 26/26 in 56s, 20/20 in 47s, 10/10 in 79s, 22/22 in
+  40s — the leg's wall drops from ~200s to 79s (the longest
+  file), beating the ~80s estimate.
 - W.TV2 — native_diff batching: one container per ARCH with a
   driver script running every fixture inside it (the fixtures
   share nothing but the mount); saves ~50 cold docker starts

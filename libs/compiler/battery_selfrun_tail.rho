@@ -1,0 +1,831 @@
+// battery_selfrun_tail — fmt's later rows, the runner battery, the symbol
+// policy, W.R3's escape proofs, the slice-11 rows (W.TV1 split, 2026-10-12)
+use lex;
+use diag;
+use std.io;
+use backends.wasm;
+use backends.wasm.WOp;
+use backends.wasm.emit_wat;
+use backends.wasm.OpBytes;
+use backends.wasm.instr;
+use backends.wasm.ValT;
+use backends.wasm.WType;
+use backends.wasm.WInstr;
+use backends.wasm.WImport;
+use backends.wasm.WFunc;
+use backends.wasm.WExport;
+use backends.wasm.WElem;
+use backends.wasm.WData;
+use backends.wasm.WModule;
+use backends.wasm.WRun;
+use backends.wasm.ExpKind;
+use backends.wasm.wmod_new;
+use backends.wasm.write;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use backends.wasm.op_bytes;
+use backends.wasm.op_from_bytes;
+use backends.wasm.kernel_install;
+use backends.wasm.KIds;
+use backends.wasm.WElem;
+use backends.wasm.knew;
+use backends.wasm.f64_of_bits;
+use backends.wasm.f64_of_f32_bits;
+use check;
+use parse;
+use modsys;
+use comptime;
+use ir;
+use ir.assign_es;
+use backends;
+use driver;
+use fmt;
+use runner;
+use lex.TokKind;
+use lex.Span;
+use lex.Token;
+use lex.ScanOut;
+use lex.Comment;
+use ty.Ty;
+use parse.Node;
+use parse.NodeKind;
+use parse.ParsedFile;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use ir.Val;
+use ir.IrParam;
+use ir.IrBlock;
+use ir.IrTy;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrOp;
+use ir.Term;
+use driver.Cli;
+use modsys.Module;
+use modsys.Binding;
+use modsys.Graph;
+use check.Ck;
+use check.GInst;
+use check.StaticSym;
+use check.CVal;
+use backends.wasm.K_HDR_BYTES;
+use ir.Layout;
+use ir.Layouts;
+use check.FnSym;
+use check.ModSyms;
+use check.Sem;
+use check.TypeSym;
+use std.collections.Vec;
+use battery_stmt.str_contains;
+use battery_stmt.str_index;
+use battery_ir.lower_src_fn;
+use battery_ir.lower_pass;
+// ---- H1.15: the pipeline closes — self builds and runs real programs -----------------------
+// build a fixture through the whole self pipeline and run it on
+// the in-process interpreter (the floor's harness)
+pub fn self_run(path: string) -> WRun {
+  match driver.build_wasm(path) {
+    Result.Err(e) => {
+      panic("build " + path + ": " + e);
+    },
+    Result.Ok(bytes) => {
+      match load(bytes) {
+        Result.Err(e2) => {
+          panic("load " + path + ": " + e2);
+        },
+        Result.Ok(ld) => {
+          let mut args = Vec[u64] { buf: [], n: 0 };
+          return wasm_run(ld, "main", args, 1 << 23);
+        },
+      }
+    },
+  }
+}
+use battery_selfrun.self_run;
+test "fmt: float literals print the exact runtime text" {
+  assert(fmt.float_text(1.0) == "1.0");
+  assert(fmt.float_text(0.5) == "0.5");
+  assert(fmt.float_text(100.0) == "100.0");
+  assert(fmt.float_text(1e21) == "1e21");
+  assert(fmt.float_text(1.0000000000000001e-5) == "1.0000000000000001e-5");
+  assert(fmt.float_text(0.10000000000000001) == "0.10000000000000001");
+  assert(fmt.float_text(1.2345678901234569e23) == "1.2345678901234569e23");
+  assert(fmt.float_text(2.5000000000000001e-11) == "2.5000000000000001e-11");
+  assert(fmt.float_text(123456789012345680000.0) == "123456789012345680000.0");
+  assert(fmt.float_text(-2.5) == "-2.5");
+}
+test "fmt: W.0.2.4b float spellings ride verbatim + the preservation pins" {
+  // the spelling is the author's: the exponent letter, the sign,
+  // the groupings replay; float_text (the row above) stays the
+  // canonical VALUE law for runtime/print only
+  match driver.fmt_source("fn main() -> i32 {\n  let a = 1.5e3;\n  let b = 1.5E-3;\n  let c = 1_0.5;\n  let d = 0.1;\n  let e = 2.5E+8;\n  return 0;\n}\n") {
+    Result.Err(e) => {
+      panic("spell: " + e);
+    },
+    Result.Ok(t) => {
+      assert(str_contains(t, "let a = 1.5e3;"));
+      assert(str_contains(t, "let b = 1.5E-3;"));
+      assert(str_contains(t, "let c = 1_0.5;"));
+      assert(str_contains(t, "let d = 0.1;"));
+      assert(str_contains(t, "let e = 2.5E+8;"));
+    },
+  }
+  // the preservation pins: written annotations stay, bare lets
+  // gain nothing, qualified enum paths stay qualified
+  match driver.fmt_source("fn main() -> i32 {\n  let x: i64 = 4;\n  let y = 4;\n  match Result.Ok(3) {\n    Result.Ok(v) => { return v; },\n    Result.Err(_) => { return 1; },\n  }\n}\n") {
+    Result.Err(e2) => {
+      panic("pins: " + e2);
+    },
+    Result.Ok(t2) => {
+      assert(str_contains(t2, "let x: i64 = 4;"));
+      assert(str_contains(t2, "let y = 4;"));
+      assert(str_contains(t2, "match Result.Ok(3) {"));
+      assert(str_contains(t2, "Result.Ok(v) =>"));
+      assert(str_contains(t2, "Result.Err(_) =>"));
+    },
+  }
+}
+test "fmt: the verb's fixpoint and re-parse laws over the battery" {
+  match driver.fmt_source("struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n") {
+    Result.Err(e) => {
+      panic("fixpoint: " + e);
+    },
+    Result.Ok(t) => {
+      assert(t == "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 {\n    return y * 2;\n  };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n");
+    },
+  }
+  match driver.fmt_source("// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n") {
+    Result.Err(e) => {
+      panic("fixpoint: " + e);
+    },
+    Result.Ok(t) => {
+      assert(t == "// file head\nstruct S {\n  // before a\n  a: i32,\n  // after b\n  b: i32,\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  // trailing let\n  let x = 1;\n  // before return\n  return x;\n}\n// tail one\n// tail two\n");
+    },
+  }
+}
+test "fmt: a NUL byte in a string escapes hex (content survives)" {
+  let src = "fn main() -> i32 { let s = \"a\\x00b\"; return len(s); }";
+  match driver.fmt_source(src) {
+    Result.Err(e) => {
+      panic("nul: " + e);
+    },
+    Result.Ok(t) => {
+      assert(t == "fn main() -> i32 {\n  let s = \"a\\x00b\";\n  return len(s);\n}\n");
+    },
+  }
+}
+test "fmt: a real file through the verb — hello.rho at the fixpoint" {
+  match driver.fmt_file("tests/ir/hello.rho") {
+    Result.Err(e) => {
+      panic("file: " + e);
+    },
+    Result.Ok(t) => {
+      assert(len(t) > 10);
+    },
+  }
+}
+test "fmt: valid UTF-8 rides verbatim, invalid bytes escape hex" {
+  // a well-formed sequence (e6 b0 b4) reprints itself raw
+  let src = "fn main() -> i32 { let s = \"水\"; return len(s); }";
+  match driver.fmt_source(src) {
+    Result.Err(e) => {
+      panic("utf8: " + e);
+    },
+    Result.Ok(t) => {
+      assert(str_contains(t, "水"));
+    },
+  }
+  // a lone 0xFF byte (from an \xff escape) cannot ride verbatim —
+  // the output must re-parse, so it prints back as the escape
+  let src2 = "fn main() -> i32 { let s = \"\\xff x\"; return len(s); }";
+  match driver.fmt_source(src2) {
+    Result.Err(e) => {
+      panic("badbyte: " + e);
+    },
+    Result.Ok(t2) => {
+      assert(str_contains(t2, "\\xff"));
+    },
+  }
+}
+// ---- the runner battery (H1.22) --------------------------------------------------------
+test "the self runner: blocks, file tests, must-fail, one report" {
+  let mut paths = make([]string, 4, "");
+  paths[0] = "testdata/runner/blocks_fixture.rho";
+  paths[1] = "tests/self/runner/file_ok_test.rho";
+  paths[2] = "tests/self/runner/file_expect_test.rho";
+  paths[3] = "tests/modsys/payload_field_test.rho";
+  match runner.run_paths(paths, "") {
+    Result.Err(e) => {
+      panic("run_paths: " + e);
+    },
+    Result.Ok(r) => {
+      // name-sorted: zebra < the failing case < middle < alpha ...
+      // no — sorted: alpha first, file: rows, middle, the failing
+      // case, zebra; six pass, the deliberate panic fails
+      assert(r.total == 7);
+      assert(r.passed == 6);
+      assert(str_contains(r.text, "FAIL block:testdata/runner/blocks_fixture.rho:the failing case isolates: panic: assertion failed"));
+      assert(str_contains(r.text, "ok   block:testdata/runner/blocks_fixture.rho:alpha sorts first"));
+      assert(str_contains(r.text, "ok   file:tests/self/runner/file_ok_test.rho"));
+      // the cross-module payload fixture rides the file-case path
+      // (defect 56's end-to-end pin: build + run through the self
+      // compiler, fields read without importing the name)
+      assert(str_contains(r.text, "ok   file:tests/modsys/payload_field_test.rho"));
+      assert(str_contains(r.text, "6/7 passed"));
+    },
+  }
+}
+test "the self runner: the report lists rows name-SORTED (B1 pin)" {
+  // the collection law's other half: not just membership but ORDER.
+  // The old insertion sort displaced one slot short, so a row landed
+  // after the first display name it beat — nothing asserted order,
+  // which is why the bug survived. Positions must strictly ascend.
+  let mut paths = make([]string, 1, "");
+  paths[0] = "testdata/runner/order_fixture.rho";
+  match runner.run_paths(paths, "") {
+    Result.Err(e) => {
+      panic("order: " + e);
+    },
+    Result.Ok(r) => {
+      assert(r.total == 4);
+      assert(r.passed == 4);
+      let p1 = str_index(r.text, "block:testdata/runner/order_fixture.rho:a_aaa comes first");
+      let p2 = str_index(r.text, "block:testdata/runner/order_fixture.rho:a_bbb rides after a_aaa");
+      let p3 = str_index(r.text, "block:testdata/runner/order_fixture.rho:m_mid slots between");
+      let p4 = str_index(r.text, "block:testdata/runner/order_fixture.rho:z_mmm comes last");
+      assert(p1 >= 0 && p2 >= 0 && p3 >= 0 && p4 >= 0);
+      assert(p1 < p2);
+      assert(p2 < p3);
+      assert(p3 < p4);
+      assert(str_contains(r.text, "4/4 passed"));
+    },
+  }
+}
+test "the self runner: a malformed // exit: pin refuses visibly (B2)" {
+  // the typo'd header used to pin exit 0 silently and green the
+  // case; the law (identical on boot) is a visible refusal
+  let mut paths = make([]string, 1, "");
+  paths[0] = "testdata/runner/exit_typo_test.rho";
+  match runner.run_paths(paths, "") {
+    Result.Err(e) => {
+      panic("b2: " + e);
+    },
+    Result.Ok(r) => {
+      assert(r.total == 1);
+      assert(r.passed == 0);
+      assert(str_contains(r.text, "FAIL file:testdata/runner/exit_typo_test.rho: malformed // exit: '1O1'"));
+    },
+  }
+}
+test "the self runner: the substring filter and the honest zero-match" {
+  let mut paths = make([]string, 1, "");
+  paths[0] = "testdata/runner/blocks_fixture.rho";
+  match runner.run_paths(paths, "alpha") {
+    Result.Err(e) => {
+      panic("filter: " + e);
+    },
+    Result.Ok(r) => {
+      assert(r.total == 1);
+      assert(r.passed == 1);
+      assert(str_contains(r.text, "alpha sorts first"));
+    },
+  }
+  match runner.run_paths(paths, "zzz-no-match") {
+    Result.Err(e) => {
+      panic("none: " + e);
+    },
+    Result.Ok(r2) => {
+      assert(r2.total == 0);
+      assert(r2.passed == 0);
+      assert(str_contains(r2.text, "0/0 passed"));
+    },
+  }
+  // the verb's exit law (B8.2): zero matches exit 1 honestly — a
+  // file row that filters out never builds (the text-scan
+  // collection law), so this is cheap
+  let mut one = make([]string, 1, "");
+  one[0] = "tests/self/runner/file_ok_test.rho";
+  assert(runner.test_paths(one, "zzz-no-match") == 1);
+  // the headers parse: out pins, exit pins, expect substrings
+  match runner.collect_headers("tests/self/runner/file_ok_test.rho") {
+    Result.Err(e) => {
+      panic("headers: " + e);
+    },
+    Result.Ok(h) => {
+      assert(h.out_lines.len() == 2);
+      assert(h.out_lines.get(0).get() == "hello 42");
+      assert(h.out_lines.get(1).get() == "done");
+      assert(h.exit_code == 0);
+    },
+  }
+  match runner.collect_headers("tests/self/runner/file_expect_test.rho") {
+    Result.Err(e) => {
+      panic("headers2: " + e);
+    },
+    Result.Ok(h2) => {
+      assert(h2.expects.len() == 1);
+      assert(h2.expects.get(0).get() == "unknown type");
+    },
+  }
+}
+// ---- the symbol policy + determinism battery (H1.23) ------------------------------------
+test "the symbol policy: lib artifacts name pub fns, -g names all, cli none" {
+  match driver.build_full("testdata/sym/lib.rho", false) {
+    Result.Err(e) => {
+      panic("lib build: " + e);
+    },
+    Result.Ok(b) => {
+      let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(str_contains(s, "helper"));
+      assert(!str_contains(s, "hidden"));
+    },
+  }
+  match driver.build_full("testdata/sym_app.rho", false) {
+    Result.Err(e) => {
+      panic("app build: " + e);
+    },
+    Result.Ok(b) => {
+      let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(!str_contains(s, "helper"));
+      assert(!str_contains(s, "hidden"));
+    },
+  }
+  match driver.build_full("testdata/sym_app.rho", true) {
+    Result.Err(e) => {
+      panic("app -g build: " + e);
+    },
+    Result.Ok(b) => {
+      let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(str_contains(s, "helper"));
+    },
+  }
+}
+fn split_lines_t1(txt: string) -> Vec[string] {
+  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut at: usize = 0;
+  let mut start: usize = 0;
+  while at <= len(txt) {
+    if at == len(txt) || txt[at] == 10 {
+      out.push(txt[start..at]);
+      start = at + 1;
+    }
+    at = at + 1;
+  }
+  return out;
+}
+test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
+  // production-plan §5.5: [T: Eq] bounds dispatch statically. The
+  // fixture's generic fn calls a == b through the bound on a struct
+  // with its own Eq impl; the instance's call is a plain numeric
+  // `call`, and any call_indirect in the module sits inside a
+  // KERNEL fn (k.release/k.eq/k.hash — the §9 walker channels).
+  match driver.build_full("testdata/static_dispatch.rho", true) {
+    Result.Err(e) => {
+      panic("t1 build: " + e);
+    },
+    Result.Ok(b) => {
+      let w = emit_wat(b.m);
+      assert(str_contains(w, "(func $"));
+      // every indirect belongs to a kernel fn: walk fn headers and
+      // their bodies; a non-kernel fn holding a call_indirect fails
+      let lines = split_lines_t1(w);
+      let mut in_kernel = false;
+      let mut i: usize = 0;
+      while i < lines.len() {
+        let ln = lines.get(i).get();
+        if str_contains(ln, "(func $") {
+          in_kernel = str_contains(ln, "k.");
+        }
+        if !in_kernel && str_contains(ln, "call_indirect") {
+          panic("a non-kernel fn dispatches indirectly: " + ln);
+        }
+        i = i + 1;
+      }
+      // and the direct numeric call form is present
+      assert(str_contains(w, "call "));
+    },
+  }
+}
+test "the symbol policy: a bare fn name replaces the mangled one" {
+  match driver.build_full("testdata/sym/lib.rho", false) {
+    Result.Err(e) => {
+      panic("lib build: " + e);
+    },
+    Result.Ok(b) => {
+      let s = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      // the full IR name (path-qualified) never rides the bytes
+      assert(!str_contains(s, "lib.rho.helper"));
+    },
+  }
+}
+test "--emit-wat: the module's debug dump carries every section" {
+  match driver.build_full("testdata/sym_app.rho", true) {
+    Result.Err(e) => {
+      panic("wat build: " + e);
+    },
+    Result.Ok(b) => {
+      let w = emit_wat(b.m);
+      assert(str_contains(w, "(module $module"));
+      assert(str_contains(w, "(type $t0 (func"));
+      assert(str_contains(w, "(func $"));
+      assert(str_contains(w, "(export \"main\" (func"));
+      assert(str_contains(w, "i32.const"));
+      assert(str_contains(w, "    end"));
+      assert(!str_contains(w, "(func  ("));
+    },
+  }
+}
+test "W.R3 cut 1: a non-escaping scalar aggregate never allocates" {
+  // the escape pass scalar-replaces same-block never-escaping
+  // scalar aggregates: the literal's k.alloc, its stores, its
+  // loads, and its retains/releases all vanish — the post-pass IR
+  // carries no k.alloc (the kernel fn itself stays installed,
+  // unused; WAT renders kernel CALL SITES by index, so the IR
+  // text is the judge). An aggregate passed to a fn keeps its
+  // heap block (sound by rejection). The bin-add row doubles as
+  // the vacuous-pass guard: a loaderror/checkerror dump would
+  // carry neither it nor the alloc.
+  let src = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  return p.x + p.y;\n}\n";
+  match io.write_file("/tmp/wr3_probe.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  let ir1 = driver.dump_ir("/tmp/wr3_probe.rho", "escape");
+  assert(str_contains(ir1, "bin add 1, 2"));
+  assert(!str_contains(ir1, "k.alloc"));
+  // the escaping twin: passed to a fn, the aggregate keeps its
+  // block — the alloc call stays in the post-pass IR
+  let src2 = "struct P { x: i32, y: i32 }\nfn get(p: P) -> i32 { return p.x + p.y; }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  return get(p);\n}\n";
+  match io.write_file("/tmp/wr3_probe2.rho", src2) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  let ir2 = driver.dump_ir("/tmp/wr3_probe2.rho", "escape");
+  assert(str_contains(ir2, "call @k.alloc(24)"));
+}
+test "W.R3 cut 2: cross-block forwarding eliminates loop- and branch-carried reads" {
+  // a load in ANOTHER block substitutes when every store that
+  // may be its last parked the same value (the IR is SSA, so a
+  // singleton may-set ran on every path to the load); the
+  // cross-block uses ride per-block retain aliases, which the
+  // alias fixpoint now accepts (dropping the whole retain/
+  // release bracket family is RC-neutral)
+  let free1 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  let mut t = 0;\n  let mut i = 0;\n  while i < 3 {\n    t += p.x;\n    i += 1;\n  }\n  return t + p.y;\n}\n";
+  let free2 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 7, y: 3 };\n  let c = 1;\n  if c > 0 {\n    return p.x;\n  }\n  return p.y;\n}\n";
+  let free3 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 5, y: 6 };\n  let mut t = 0;\n  let mut i = 0;\n  while i < 2 {\n    let mut j = 0;\n    while j < 2 {\n      t += p.y;\n      j += 1;\n    }\n    i += 1;\n  }\n  return t + p.x;\n}\n";
+  let mut frees = Vec[string] { buf: [], n: 0 };
+  frees.push(free1);
+  frees.push(free2);
+  frees.push(free3);
+  let mut fi: usize = 0;
+  while fi < frees.len() {
+    match io.write_file("/tmp/wr3c2_probe.rho", frees.get(fi).get()) {
+      Result.Err(e) => {
+        panic("write: " + e);
+      },
+      Result.Ok(_w) => {},
+    }
+    let ir = driver.dump_ir("/tmp/wr3c2_probe.rho", "escape");
+    assert(!str_contains(ir, "k.alloc"));
+    fi = fi + 1;
+  }
+  // and the twins still run right through the self runner
+  // (5 / 7 / 29)
+  match io.write_file("/tmp/wr3c2_probe2.rho", free1) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  let r = self_run("/tmp/wr3c2_probe2.rho");
+  if !r.ok {
+    panic("run: " + r.trap);
+  }
+  assert(r.results.get(0).get() == 5);
+}
+test "W.R3 cut 2: the forwarding keep family keeps every block" {
+  // a store inside the loop (the load reads the prior
+  // iteration's store — a mixed may-set), a branch-phi pair of
+  // stores (10 vs 20 at the join), and the cut-1 escape (a call
+  // argument) all keep their heap blocks
+  let keep1 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1, y: 2 };\n  let mut i = 0;\n  while i < 3 {\n    p.x += 1;\n    i += 1;\n  }\n  return p.x;\n}\n";
+  let keep2 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1, y: 2 };\n  let c = 1;\n  if c > 0 {\n    p.x = 10;\n  } else {\n    p.x = 20;\n  }\n  return p.x;\n}\n";
+  let keep3 = "struct P { x: i32, y: i32 }\nfn get(p: P) -> i32 { return p.x; }\nfn main() -> i32 {\n  let p = P { x: 9, y: 2 };\n  let c = 1;\n  if c > 0 {\n    return get(p);\n  }\n  return 0;\n}\n";
+  // the aggregate REASSIGNED inside the loop, read after the
+  // join: the may-set at the read mixes the pre-loop zero store
+  // with the in-loop fresh store — no single same-block source
+  let keep4 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 0, y: 0 };\n  let mut i = 0;\n  while i < 3 {\n    p = P { x: i, y: 2 };\n    i += 1;\n  }\n  return p.x;\n}\n";
+  let mut keeps = Vec[string] { buf: [], n: 0 };
+  keeps.push(keep1);
+  keeps.push(keep2);
+  keeps.push(keep3);
+  keeps.push(keep4);
+  let mut ki: usize = 0;
+  while ki < keeps.len() {
+    match io.write_file("/tmp/wr3c2_probe3.rho", keeps.get(ki).get()) {
+      Result.Err(e) => {
+        panic("write3: " + e);
+      },
+      Result.Ok(_w3) => {},
+    }
+    let ir3 = driver.dump_ir("/tmp/wr3c2_probe3.rho", "escape");
+    assert(str_contains(ir3, "call @k.alloc"));
+    ki = ki + 1;
+  }
+  // the loop-carried twin still computes 4 through the runner
+  match io.write_file("/tmp/wr3c2_probe4.rho", keep1) {
+    Result.Err(e) => {
+      panic("write4: " + e);
+    },
+    Result.Ok(_w4) => {},
+  }
+  let r2 = self_run("/tmp/wr3c2_probe4.rho");
+  if !r2.ok {
+    panic("run2: " + r2.trap);
+  }
+  assert(r2.results.get(0).get() == 4);
+}
+test "W.R5: the for desugar's own access carries no bounds check" {
+  // the guard (i < hi) + the snapshot (hi = len(seq)) + fixed-
+  // length slices prove the generated seq[i]; the emitted loop
+  // carries no 'index out of bounds' trap. A MANUAL index in the
+  // same body keeps its check (the unproven-access law).
+  let src = "fn sum2(xs: []i32) -> i32 {\n  let mut t = 0;\n  for x in xs {\n    t += x;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum2(v));\n  return 0;\n}\n";
+  match driver.fmt_source(src) {
+    Result.Err(e) => {
+      panic("parse: " + e);
+    },
+    Result.Ok(_t) => {},
+  }
+  // through the temp-file build path (build_full compiles a file)
+  match io.write_file("/tmp/wr5_probe.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  match driver.build_full("/tmp/wr5_probe.rho", false) {
+    Result.Err(e) => {
+      panic("build: " + e);
+    },
+    Result.Ok(b) => {
+      // the trap message pools into the data segment iff a check
+      // exists (the WAT renders data as a note, not bytes — the
+      // BYTES carry the proof)
+      let s2 = str_from_bytes(b.bytes, len(b.bytes) as i32);
+      assert(!str_contains(s2, "index out of bounds"));
+    },
+  }
+  // the manual index keeps the check
+  let src2 = "fn at(xs: []i32, i: usize) -> i32 {\n  return xs[i];\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", at(v, 1));\n  return 0;\n}\n";
+  match io.write_file("/tmp/wr5_probe2.rho", src2) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/wr5_probe2.rho", false) {
+    Result.Err(e) => {
+      panic("build2: " + e);
+    },
+    Result.Ok(b2) => {
+      let s3 = str_from_bytes(b2.bytes, len(b2.bytes) as i32);
+      assert(str_contains(s3, "index out of bounds"));
+    },
+  }
+}
+test "CUT 11a: a bare literal range bound adapts to the other bound's type" {
+  // the §20 want-adaptation at index sites, extended to the range
+  // position: `0..len(xs)` and `n..5` compile cast-free through the
+  // self checker AND run right (sum=6, hits=2); two computed bounds
+  // of different widths still refuse; a literal too big for the
+  // other bound's type refuses by the fits law
+  let src = "fn sum3(xs: []i32) -> i32 {\n  let mut t = 0;\n  for i in 0..len(xs) {\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum3(v));\n  let n: usize = 3;\n  let mut h = 0;\n  for i in n..5 {\n    h += 1;\n  }\n  printf(\"{}\\n\", h);\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11a_run.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  let r = self_run("/tmp/cut11a_run.rho");
+  if !r.ok {
+    panic("the adapted range did not run: " + r.trap);
+  }
+  assert(r.out1 == "6\n2\n");
+  assert(r.results.get(0).get() == 0);
+  // two computed bounds of different widths: nothing to adapt
+  let bad = "fn main() -> i32 {\n  let a: i32 = 0;\n  let b: u64 = 5;\n  for i in a..b {\n    printf(\"\");\n  }\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11a_bad.rho", bad) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/cut11a_bad.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "a range's bounds must have the same type"));
+    },
+    Result.Ok(_b) => {
+      panic("the mixed computed bounds compiled (11a adapts literals only)");
+    },
+  }
+  // the fits law rides the adaptation: 300 cannot be u8
+  let big = "fn main() -> i32 {\n  let k: u8 = 4;\n  for i in 300..k {\n    printf(\"\");\n  }\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11a_big.rho", big) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  match driver.build_full("/tmp/cut11a_big.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "integer literal 300 does not fit 'u8'"));
+    },
+    Result.Ok(_b2) => {
+      panic("the oversized literal compiled (the fits law was skipped)");
+    },
+  }
+}
+test "CUT 11c: the width suffix — the zero-cast cursor through the closed pipeline" {
+  // the headline idiom compiles AND runs through the self compiler:
+  // `let mut i = 0usize` types the cursor, xs[i] needs no cast, the
+  // unannotated const infers usize, and the fold wraps at the
+  // suffix's width (4294967295u32 + 1u32 = 0)
+  let src = "const K = 2usize * 21usize;\nfn sum4(xs: []i32) -> i32 {\n  let mut i = 0usize;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum4(v));\n  printf(\"{}\\n\", K);\n  let w = 4294967295u32 + 1u32;\n  printf(\"{}\\n\", w);\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11c_run.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  let r = self_run("/tmp/cut11c_run.rho");
+  if !r.ok {
+    panic("the suffixed cursor did not run: " + r.trap);
+  }
+  assert(r.out1 == "6\n42\n0\n");
+  assert(r.results.get(0).get() == 0);
+  // the suffix is explicit: no adaptation at the range position
+  // (the suffixed bound against a bare bound of another width
+  // refuses by the one-type law)
+  let bad = "fn main() -> i32 {\n  for i in 0usize..5 {\n    printf(\"\");\n  }\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11c_bad.rho", bad) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/cut11c_bad.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "a range's bounds must have the same type"));
+    },
+    Result.Ok(_b) => {
+      panic("the suffixed/bare range compiled (explicit is explicit)");
+    },
+  }
+  // CUT 11c law 3: an unsigned suffix has no negative value
+  let neg = "fn main() -> i32 {\n  let m = -1usize;\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11c_neg.rho", neg) {
+    Result.Err(e) => {
+      panic("write4: " + e);
+    },
+    Result.Ok(_w4) => {},
+  }
+  match driver.build_full("/tmp/cut11c_neg.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "a negated literal cannot be 'usize'"));
+    },
+    Result.Ok(_b3) => {
+      panic("the negated unsigned suffix compiled (law 3)");
+    },
+  }
+  // the fit law rides the suffix
+  let big = "fn main() -> i32 {\n  let b = 300u8;\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11c_big.rho", big) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  match driver.build_full("/tmp/cut11c_big.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "integer literal 300 does not fit 'u8'"));
+    },
+    Result.Ok(_b2) => {
+      panic("the oversized suffix compiled (the fit law was skipped)");
+    },
+  }
+}
+test "N1.0 slice 11b: a negative make count panics — both lanes, self-built" {
+  // §20 + §7: the i32 lane checks its sign at runtime; a comptime-
+  // known negative panics HERE (the 1/0 law), and the usize lane
+  // cannot name one. The zero count stays legal.
+  let src = "fn main() -> i32 {\n  printf(\"before\\n\");\n  let m = make([]i32, -1);\n  printf(\"len={}\\n\", len(m));\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11b_run.rho", src) {
+    Result.Err(e) => {
+      panic("write: " + e);
+    },
+    Result.Ok(_w) => {},
+  }
+  let r = self_run("/tmp/cut11b_run.rho");
+  assert(r.exit_code == 101);
+  assert(str_contains(r.out2, "make count negative"));
+  assert(r.out1 == "before\n");
+  // the computed i32 lane reaches the same panic
+  let src2 = "fn main() -> i32 {\n  let n: i32 = -2;\n  let m = make([]u8, n);\n  printf(\"len={}\\n\", len(m));\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11b_run2.rho", src2) {
+    Result.Err(e) => {
+      panic("write2: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  let r2 = self_run("/tmp/cut11b_run2.rho");
+  assert(r2.exit_code == 101);
+  assert(str_contains(r2.out2, "make count negative"));
+  // the refusal names the PRIMARY (usize), never the compat lane
+  let bad = "fn main() -> i32 {\n  let n: i64 = 4;\n  let m = make([]i32, n);\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11b_bad.rho", bad) {
+    Result.Err(e) => {
+      panic("write3: " + e);
+    },
+    Result.Ok(_w3) => {},
+  }
+  match driver.build_full("/tmp/cut11b_bad.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "the make count needs usize, got 'i64'"));
+    },
+    Result.Ok(_b) => {
+      panic("the i64 make count compiled (the lane is i32/usize)");
+    },
+  }
+  // a negated literal too large for i32 has no lane — §2.2's fit
+  // rule rides the i32 lane it keeps
+  let unfit = "fn main() -> i32 {\n  let m = make([]i32, -3000000000);\n  return 0;\n}\n";
+  match io.write_file("/tmp/cut11b_unfit.rho", unfit) {
+    Result.Err(e) => {
+      panic("write4: " + e);
+    },
+    Result.Ok(_w4) => {},
+  }
+  match driver.build_full("/tmp/cut11b_unfit.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "integer literal -3000000000 does not fit 'i32'"));
+    },
+    Result.Ok(_b2) => {
+      panic("the unfit negative compiled (no lane to ride)");
+    },
+  }
+}
+test "law 3's adaptive arm at the index/bound sites — defect 94's closure, self side" {
+  // syntax §2.2 law 3 + §20: a negated BARE literal cannot adopt
+  // the usize an index or slice bound demands — the wrap would put
+  // a huge index exactly where the author wrote "minus one" (the
+  // shapes compiled and trapped OOB at runtime on both compilers,
+  // measured 2026-10-10). The suffixed -1i32 keeps law 1's lane.
+  let mut lanes = Vec[string] { buf: [], n: 0 };
+  lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  return xs[-1];\n}\n");
+  lanes.push("fn main() -> i32 {\n  let s = \"abc\";\n  return s[-1] as i32;\n}\n");
+  lanes.push("fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  return a[-1];\n}\n");
+  lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  let s = xs[0..-1];\n  printf(\"len={}\\n\", len(s));\n  return 0;\n}\n");
+  lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  let s = xs[-1..2];\n  printf(\"len={}\\n\", len(s));\n  return 0;\n}\n");
+  let mut i: usize = 0;
+  while i < lanes.n {
+    match io.write_file("/tmp/law3idx.rho", lanes.buf[i]) {
+      Result.Err(e) => {
+        panic("write: " + e);
+      },
+      Result.Ok(_w) => {},
+    }
+    match driver.build_full("/tmp/law3idx.rho", false) {
+      Result.Err(e) => {
+        assert(str_contains(e, "a negated literal cannot be 'usize'"));
+      },
+      Result.Ok(_b) => {
+        panic("a negated lane compiled");
+      },
+    }
+    i = i + 1;
+  }
+  // the suffixed form keeps its own refusal — law 1, never the
+  // adaptive arm's text
+  let suff = "fn main() -> i32 {\n  let xs = make([]i32, 4);\n  return xs[-1i32];\n}\n";
+  match io.write_file("/tmp/law3suff.rho", suff) {
+    Result.Err(e) => {
+      panic("write s: " + e);
+    },
+    Result.Ok(_w2) => {},
+  }
+  match driver.build_full("/tmp/law3suff.rho", false) {
+    Result.Err(e) => {
+      assert(str_contains(e, "index needs usize, got 'i32'"));
+    },
+    Result.Ok(_b2) => {
+      panic("the suffixed negated index compiled");
+    },
+  }
+}
