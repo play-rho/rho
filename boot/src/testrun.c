@@ -717,8 +717,13 @@ int drv_test(const Cli *c) {
     usize failed = 0;
     for (usize i = 0; i < n; i++) {
         char why[REASON_CAP + 8];
+        double t0 = c->flag_timing ? now_s() : 0;
         if (run_case_forked(&cases[i], why, sizeof why) == 0) {
-            printf("ok   %s\n", cases[i].name);
+            if (c->flag_timing)
+                printf("ok   %s  [%.1fms]\n", cases[i].name,
+                       (now_s() - t0) * 1e3);
+            else
+                printf("ok   %s\n", cases[i].name);
         } else {
             failed++;
             printf("FAIL %s: %s\n", cases[i].name, why);

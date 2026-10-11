@@ -215,6 +215,10 @@ TODO items (in rough value order, none scheduled yet):
   same libs/compiler graph. A serialized check-graph cache
   keyed on input mtimes/hashes removes it — a driver feature
   (graph serialization does not exist yet; NOT cheap).
-- W.TV4 — per-block timing in the test harness (a `--timing`
-  flag printing ns per block): makes the NEXT hotspot visible
-  without external bisection. Cheap, additive.
+- W.TV4 — DONE (2026-10-12 session 38): `rho test … --timing` —
+  each ok line carries the case's wall time (`[12.7ms]`, ms with
+  one decimal; fork+exec noise makes ns granularity meaningless);
+  the default output stays byte-identical (the gate's count
+  parser reads only the last line, and the ok-line suffix is
+  gated). Wrong-verb use refuses by name (clitest rows); boot's
+  selftest carries them (2151 rows).

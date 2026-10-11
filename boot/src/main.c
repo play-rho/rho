@@ -109,6 +109,11 @@ int cli_run(int argc, char **argv) {
             c.flag_tokens = true;
         } else if (strcmp(a, "--dump-types") == 0) {
             c.flag_types = true;
+        } else if (strcmp(a, "--timing") == 0) {
+            if (strcmp(verb, "test") != 0)
+                return refuse1("'--timing' is a test flag, not a '%s' flag",
+                               verb);
+            c.flag_timing = true;
         } else if (strcmp(a, "--no-entry") == 0) {
             if (strcmp(verb, "build") != 0)
                 return refuse1("'--no-entry' is a build flag, not a '%s' flag",

@@ -25,6 +25,8 @@ typedef struct {
     SetArg *sets;            // --set pairs, in command-line order; ALEN(sets)
     const char *filter;      // test only: the trailing [filter] word
     bool flag_g, flag_wat, flag_ast, flag_tokens, flag_types;
+    bool flag_timing;        // W.TV4: --timing (test only) — the per-case wall
+                             // time rides each ok line (ms, one decimal)
     bool flag_header;       // W.0.2.3g: --emit-header (rho_abi.h beside the artifact)
     const char **exports;   // W.R10: --export f (repeatable, in order)
     bool no_entry;          // W.R10: --no-entry (no _start synthesis)

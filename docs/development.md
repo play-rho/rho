@@ -42,7 +42,7 @@ so never run `rho-self` while a gate or another session is mid-flight.
 ./build/rho run   <file.rho> [--set name=value] [--no-warn]
 ./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens] [--dump-types]
 ./build/rho fmt   <file.rho>
-./build/rho test  <path>… [filter]
+./build/rho test  <path>… [filter] [--timing]
 ./build/rho pkg   init|add|install|lock|vendor|build      # also: build/rho-pkg
 ./build/rho --selftest
 ```

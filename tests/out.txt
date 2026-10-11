@@ -94,6 +94,8 @@ ok   file:tests/diag/float_toolong_test.rho
 ok   file:tests/diag/fmt_dir_base_test.rho
 ok   file:tests/diag/fmt_dir_count_test.rho
 ok   file:tests/diag/fmt_dir_prec_test.rho
+ok   file:tests/diag/fmt_dir_precbase_test.rho
+ok   file:tests/diag/fmt_dir_precdigits_test.rho
 ok   file:tests/diag/fmt_dir_syntax_test.rho
 ok   file:tests/diag/fmt_dir_width_test.rho
 ok   file:tests/diag/fmt_dir_zero_test.rho
@@ -327,4 +329,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-329/329 passed
+331/331 passed

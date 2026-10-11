@@ -83,6 +83,18 @@ static void build_flags_are_build_only(void) {
     T_CHECK(strstr(cap, "'--set' is not a test flag") != NULL);
 }
 
+// W.TV4: --timing is a test-only flag — the per-case wall time rides
+// each ok line when set
+static void timing_flag(void) {
+    t_eq_i64(RUN("build", "f.rho", "-o", "o.wasm", "--timing"), 2);
+    T_CHECK(strstr(cap, "'--timing' is a test flag") != NULL);
+    t_eq_i64(RUN("run", "f.rho", "--timing"), 2);
+    T_CHECK(strstr(cap, "'--timing' is a test flag") != NULL);
+    // on the test verb it parses: the failure is the missing file (1),
+    // the same refusal as without the flag
+    t_eq_i64(RUN("test", "f.rho", "--timing"), 1);
+}
+
 static void bare_dash_is_a_path(void) {
     // "-" alone is a positional (a file named '-'), not a flag: it is
     // a missing file, so a usage refusal (2)
@@ -118,6 +130,7 @@ static Test tests[] = {
     { "arity", arity },
     { "verbs_refuse_honestly", verbs_refuse_honestly },
     { "build_flags_are_build_only", build_flags_are_build_only },
+    { "timing_flag", timing_flag },
     { "bare_dash_is_a_path", bare_dash_is_a_path },
     { "import_memory_flags", import_memory_flags },
     { 0, 0 },
