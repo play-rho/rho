@@ -14,11 +14,25 @@ two files back together.
 
 | file | span | lines | what it covers |
 | --- | --- | ---: | --- |
-| [`2026-10-08--10-11.md`](status-log/2026-10-08--10-11.md) — **live** | 2026-10-08 … 10-11 | 440 | the production line's last waves (W.0.2.3d1/g/i/j), the native wave N1.0 slices 7a–11, defects 86–107 |
+| [`2026-10-08--10-11.md`](status-log/2026-10-08--10-11.md) — **live** | 2026-10-08 … 10-12 | 624 | the production line's last waves (W.0.2.3d1/g/i/j), the native wave N1.0 slices 7a–11, defects 86–107 |
 | [`2026-10-05--10-08.md`](status-log/2026-10-05--10-08.md) | 2026-10-05 … 10-08 | 1139 | the 0.2.2 kernel wave, the tuple + aggregate-value directives, the route directive, Phase H exit and the 0.2.0 release verification |
 | [`2026-10-01--10-05.md`](status-log/2026-10-01--10-05.md) | 2026-10-01 … 10-05 | 990 | H2.1/H2.2 — the differential floor and the child build — and the H1.21–H1.23 tail |
 | [`2026-09-30--10-03.md`](status-log/2026-09-30--10-03.md) | 2026-09-30 … 10-03 | 1115 | the H1.13–H1.20 slices (the IR lowering) plus the H1.1/H1.2 opening |
 | [`2026-09-27--09-30.md`](status-log/2026-09-27--09-30.md) | 2026-09-27 … 09-30 | 718 | the boot wave's closing entries (B7.5 → B8.1), S1.1–S1.5, B7.2–B7.4, the review rounds, the reset itself |
+
+## Slice/row archives (row D2, 2026-10-12)
+
+The landed-slice records moved VERBATIM out of the two live
+mega-rows (`phase-n-native.md`, `phase-w-production.md`) so those
+files carry the plan and one pointer per slice. They are archives,
+not session logs — entries do NOT land here:
+
+| file | span | lines | what it holds |
+| --- | --- | ---: | --- |
+| [`2026-10-04--10-10-n1.0-slices.md`](status-log/2026-10-04--10-10-n1.0-slices.md) | 2026-10-04 … 10-10 | 1004 | N1.0 slices 1–11 (the landed record) |
+| [`2026-10-11--10-12-n1.0-slices.md`](status-log/2026-10-11--10-12-n1.0-slices.md) | 2026-10-11 … 10-12 | 1190 | N1.0 H1a → the H3 cuts |
+| [`2026-10-01--10-05-w-rows.md`](status-log/2026-10-01--10-05-w-rows.md) | 2026-10-01 … 10-05 | 757 | Phase W's completed rows, pre-0.2.3 |
+| [`2026-10-06--10-08-w-rows.md`](status-log/2026-10-06--10-08-w-rows.md) | 2026-10-06 … 10-08 | 687 | Phase W's completed 0.2.3 rows |
 
 The roadmap index is [TODO.md](../TODO.md); each phase's rows live in
 `docs/roadmap/` (see its phase map). Entries keep their original text

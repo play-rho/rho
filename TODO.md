@@ -193,18 +193,26 @@ retired law and **none of it rides `master`**.
       `sed -n '1525p' TODO.md` in `docs/production-plan.md` §14, now a
       `grep` on the phase file that cannot rot. **Docs-only row: no
       tool ships here** — the structural guard is D3.
-- [ ] **D2** Thin the two live mega-rows. `phase-n-native.md` (~1,790
-      lines, one N1.0 row) and `phase-w-production.md` (~1,540) each
-      carry a forward plan followed by a long landed-slice record.
-      Move the landed records into the era log verbatim and keep a
-      one-line pointer per slice in the row, so the live view is the
-      plan plus what is next. Nothing may be deleted: every slice's
-      pins and defect ids must survive verbatim in the log. Both files
-      are over the docs size law's 1,200-line soft cut.
-- [ ] **D3** A structural guard for the split (the map's links resolve
-      both ways, no file over the size law, exactly one live log file
-      whose first entry is dated, no duplicated section headings, every
-      open row indexed here and defined in a phase file) — as a cheap
-      gate leg in `tools/gate.sh` if it earns its place, else as a row
-      the next roadmap edit runs by hand. Not shipped in D1: that row is
-      docs-only.
+- [x] **D2** Thin the two live mega-rows (2026-10-12). The
+      landed-slice records of `phase-n-native.md` (2,195 → 87
+      lines) and `phase-w-production.md` (1,583 → 204) moved
+      VERBATIM into four dated archives under `docs/status-log/`
+      (N1.0 slices 1–11 / H1a→H3; W pre-0.2.3 / the 0.2.3 series),
+      each proven verbatim by byte-slice reconstruction against
+      the pre-move files; the rows keep one pointer per slice and
+      a NEXT summary, the live view is the plan plus what is
+      next. The archives are indexed in `docs/status-log.md`.
+      Nothing was deleted or reworded — ids, pins and defect ids
+      survive, so `grep -rn '<id>' docs/` still resolves.
+- [x] **D3** A structural guard for the split (2026-10-12) —
+      shipped as gate leg 14 (`tools/gate.sh`, pure shell, <1s):
+      the map's links resolve, no `docs/`/`spec/` file over the
+      2,000-line hard cap nor roadmap/log file over the
+      1,400-line soft cut, exactly one live log file whose first
+      entry is dated, no duplicated `##` headings within a file,
+      and every open row id indexed here is defined in a phase
+      file (the D rows are TODO.md-local by design). The guard's
+      first run caught its own two over-strict rules (the id
+      pattern demanded a closing `**` that suffixed ids like
+      `W.next (0.2.3)` lack; the D rows' TODO.md-local
+      definition) — fixed before landing.

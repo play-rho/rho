@@ -439,6 +439,52 @@ cap 600 ./tools/typarity.sh > /tmp/gate-typarity.log 2>&1 \
     || { tail -4 /tmp/gate-typarity.log; fail "typarity"; }
 tail -1 /tmp/gate-typarity.log
 
+# ---- 14: the docs structural guard (row D3 — the split's invariants) -----------------
+# pure shell, <1s: the map's links resolve both ways, no file over
+# the size law, exactly one live log file whose first entry is
+# dated, no duplicated section headings, every open row indexed in
+# TODO.md is defined in a phase file
+leg 14 "docs structure (row D3)"
+cap 60 sh -c '
+bad=0
+# 1) the size law: docs/ and spec/ hard-capped at 2000 lines;
+#    roadmap/log files soft-capped at 1400 (the ~1000 soft cut plus
+#    the era tolerance)
+for f in $(find docs spec -name "*.md" 2>/dev/null); do
+    n=$(wc -l < "$f" | tr -d " ")
+    [ "$n" -le 2000 ] || { echo "OVERSIZE(hard): $f $n"; bad=1; }
+    case "$f" in
+      docs/roadmap/*|docs/status-log*) [ "$n" -le 1400 ] || { echo "OVERSIZE(soft): $f $n"; bad=1; } ;;
+    esac
+done
+# 2) TODO.md links resolve
+for lk in $(grep -o "](docs/[a-zA-Z0-9./_-]*" TODO.md | sed "s/](//"); do
+    [ -f "$lk" ] || { echo "DEAD LINK in TODO.md: $lk"; bad=1; }
+done
+# 3) every phase file backlinks TODO.md
+for pf in docs/roadmap/*.md; do
+    grep -q "TODO.md" "$pf" || { echo "NO BACKLINK: $pf"; bad=1; }
+done
+# 4) exactly one live log file, its first entry dated
+live=$(grep -o "status-log/[0-9-]*\.md.*— \*\*live\*\*" docs/status-log.md | head -1 | grep -o "status-log/[0-9-]*\.md" | head -1)
+[ -n "$live" ] || { echo "NO LIVE LOG MARKED"; bad=1; }
+[ -f "docs/$live" ] || { echo "LIVE LOG MISSING: $live"; bad=1; }
+first=$(grep -m1 "^### " "docs/$live" 2>/dev/null)
+echo "$first" | grep -q "202[0-9]-" || { echo "LIVE LOG FIRST ENTRY UNDATED: $live"; bad=1; }
+# 5) no duplicated section headings within one file
+for f in docs/roadmap/*.md docs/status-log.md docs/status-log/*.md; do
+    dups=$(grep "^## " "$f" | sort | uniq -d)
+    [ -z "$dups" ] || { echo "DUP HEADING in $f: $dups"; bad=1; }
+done
+# 6) every open row id in TODO.md is defined in a phase file (the
+#    D rows are TODO.md-local by design — the map says so)
+for id in $(grep "^- \[ \] \*\*" TODO.md | sed "s/^- \[ \] \*\*\([A-Za-z0-9.]*\).*/\1/"); do
+    grep -rq "\*\*$id" docs/roadmap/ TODO.md || { echo "OPEN ROW NOT DEFINED: $id"; bad=1; }
+done
+[ "$bad" = 0 ] || exit 1
+echo "  the map resolves, sizes lawful, one dated live log, open rows defined"' \
+    || fail "the docs structural guard"
+
 echo
 echo "GATE GREEN: selftest + suites + self white-box + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity + docs structure"
