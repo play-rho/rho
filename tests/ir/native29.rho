@@ -1,0 +1,8 @@
+// native29.rho — the honest gate for the BASE directive family:
+// x/X/o/b on an int hole ride a later cut (the base printers are
+// not native fns yet) — the build must refuse by name ("x/X/o/b").
+// The wasm lane runs it fine (the reference semantics).
+fn main() -> i32 {
+  printf("{:x}\n", 255);
+  return 0;
+}

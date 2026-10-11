@@ -1514,6 +1514,58 @@ and `intrinsics.native` (D6).
       row moved up from the gate loop; native28 the gate — the
       gate loop's checks moved with it);
       native_smoke leg 3 grew native18 (79 exec legs).
+    - H3 CUT 6b (2026-10-11 session 37): THE INT DIRECTIVES —
+      width/align and the '0' flag land for INT holes, both ISAs
+      (the base family x/X/o/b stays the gate — native29). THE
+      DIGIT-COUNT CORES: ndigits_i64/ndigits_u64 — the decimal
+      text length (the i64 twin counts the '-'), one div-by-10
+      walk (amd64 r11/rax/rcx; arm64 x11/x10/x13); the
+      width/align desugar rides it: cnt = w - ndigits(v), ints
+      defaulting RIGHT, npad before/after/half-split — the
+      string arm's own laws. THE ZFILL CORES
+      (nprint_i64_z/nprint_u64_z + the _err twins, fd-
+      parameterized): digits into the red zone (the printer
+      law), then THREE writes in order — the sign byte, the ZERO
+      TAIL SLICE of the CALLER'S POOLED 1024-zero run (the width
+      cap bounds every pad; a dynamic in-buffer fill would smash
+      the 128-byte red zone, so the zeros ride the pool exactly
+      like npad's spaces), the digits — w counting the sign in
+      the total (the sb_zfill law). THREE first-exec catches,
+      the cut's harvest: (1) THE PARK-ON-DIGITS bug (both ISAs'
+      first draft): the parks (amd64 pushes, arm64 str imm)
+      wrote straight INTO the red-zone digit buffer — rsp/sp
+      must move BELOW the digits before parking (amd64 sub
+      rsp,32 then the pushes; arm64 a 64-byte frame); (2) THE
+      sp-ALIGNMENT LAW, the deeper one the amd64 lane cannot
+      see: the arm64 draft's 56-byte park frame left sp 8 mod
+      16 and THIS EXEC ENVIRONMENT (docker's arm64 VM) SIGBUSes
+      any stack access at a non-16-aligned sp — isolated with a
+      hand-written minimal ELF (sub #64/#48 pass, #56 faults;
+      the isel prologues' own align-to-16 law, now the rt
+      cores' law too); (3) THE '-'-IN-THE-PAD-SLOT bug (arm64):
+      the dash byte seated at [sp,#30] — INSIDE the pad park
+      slot's [sp,#24..32) high byte, so a negative value's own
+      sign write clobbered its pad to a huge value and the
+      unsigned clamp skipped the zeros (positives were fine —
+      the cbz skipped the byte store); the byte now seats at
+      [sp,#32], clear of every slot. NATIVE28 rewritten as the
+      int-directive suite (three aligns, width-below-len, the
+      signed zfills -0000042/-007, the u64 MAX domain at width
+      20 and 022 — byte-identical on all three roads; session
+      38's review pass added the MIN64 rows, the neg-wrap law
+      in both ndigits and the zfill digit walk — the literal
+      needs an i64-typed binding, a bare -9223372036854775808
+      defaults to i32 and refuses — plus the signed center
+      row); native29 pins the moved gate. Pins: battery_native
+      83/83
+      (the ndigits shape rows both ISAs; the zfill rows — the
+      register seating, the clamp+slice, the park law; every
+      constant computed from the mnemonics' laws); native_diff
+      64 rows; native_smoke leg 3 grew native28 (81 exec legs,
+      the MIN64 zfill + signed-center greps).
+      REMAINING H3 TAILS: the base family (x/X/o/b — native29
+      the gate), the native float text (the f64 hole), and the
+      format verb (the string-builder kernel is wasm bytecode).
       [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here
       is A2-classified yet; cut 11a below is. Zero code.): the
       COUNT TYPE + the INDEX-CURSOR AUTOMATION, the two rows §20

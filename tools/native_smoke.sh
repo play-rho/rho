@@ -259,7 +259,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -315,6 +315,19 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^6 6$' \
         || fail "cli27 $arch: the two-builder lens are wrong ($out)"
       say "leg 3 ok: native27 $arch carries two builders across the loop (the park + pair edge)"
+    elif [ "$probe" = native28 ]; then
+      [ "$rc" = 0 ] || fail "cli28 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^\[-0000042\]$' \
+        || fail "cli28 $arch: the signed zfill row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[-009223372036854775808\]$' \
+        || fail "cli28 $arch: the MIN64 zfill row is wrong (the neg-wrap law) ($out)"
+      printf '%s\n' "$out" | grep -q '^\[  -42   \]$' \
+        || fail "cli28 $arch: the signed center row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[0018446744073709551615\]$' \
+        || fail "cli28 $arch: the u64 MAX zfill row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[  42   \]$' \
+        || fail "cli28 $arch: the center-align row is wrong ($out)"
+      say "leg 3 ok: native28 $arch pads ints (width/align through ndigits, '0' through the zfill cores)"
     elif [ "$probe" = native23 ]; then
       [ "$rc" = 0 ] || fail "cli23 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^65$' \

@@ -2402,6 +2402,10 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 // H3 cut 6a: the spaces pad (the width/align
                 // directives on text holes)
                 let mut wants_npad = false;
+                // H3 cut 6b: the int directive family (ndigits +
+                // the zero-fill renders)
+                let mut wants_ndig = false;
+                let mut wants_nz = false;
                 let mut fi4: usize = 0;
                 while fi4 < ordered.len() {
                   let f4 = ordered.get(fi4).get();
@@ -2417,6 +2421,12 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                           }
                           if tn2 == "npad" || tn2 == "npad_err" {
                             wants_npad = true;
+                          }
+                          if tn2 == "ndigits_i64" || tn2 == "ndigits_u64" {
+                            wants_ndig = true;
+                          }
+                          if tn2 == "nprint_i64_z" || tn2 == "nprint_u64_z" || tn2 == "nprint_i64_z_err" || tn2 == "nprint_u64_z_err" {
+                            wants_nz = true;
                           }
                         },
                         _ => {},
@@ -2439,6 +2449,16 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 if wants_npad {
                   rt.push("npad");
                   rt.push("npad_err");
+                }
+                if wants_ndig {
+                  rt.push("ndigits_i64");
+                  rt.push("ndigits_u64");
+                }
+                if wants_nz {
+                  rt.push("nprint_i64_z");
+                  rt.push("nprint_u64_z");
+                  rt.push("nprint_i64_z_err");
+                  rt.push("nprint_u64_z_err");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

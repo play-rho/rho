@@ -1,9 +1,30 @@
-// native28.rho — the honest gate for the INT directive family: a
-// width (or '0', or a base) on an int hole rides the next cut
-// (ndigits + the zfill cores are not native fns yet) — the build
-// must refuse by name ("{} only on ints"). The wasm lane runs it
-// fine (the reference semantics).
+// native28.rho — the INT directive family (H3 cut 6b
+// unrefused): width/align through ndigits + npad (ints default
+// RIGHT), the '0' flag through the zfill renders — one pooled
+// 1024-zero run, the sign counted in the total (the sb_zfill
+// law), zeros between the sign and the digits, three writes. The
+// base family (x/X/o/b) stays the honest gate (native29). Every
+// row byte-identical on all three roads.
 fn main() -> i32 {
   printf("[{:4}]\n", 42);
+  printf("[{:<5}]\n", 42);
+  printf("[{:^7}]\n", 42);
+  printf("[{:2}]\n", 12345);
+  printf("[{:06}]\n", 42);
+  printf("[{:08}]\n", -42);
+  printf("[{:04}]\n", -7);
+  printf("[{:>6}]\n", -42);
+  let big: u64 = 18446744073709551615;
+  printf("[{:20}]\n", big);
+  printf("[{:022}]\n", big);
+  printf("[{:3}]\n", 0);
+  // the signed extremes: MIN64 rides the neg-wrap law in both
+  // ndigits and the zfill digit walk (neg(MIN64) = MIN64; the
+  // div-by-10 lane reads it unsigned — the printer law); the
+  // center row carries the '-' through ndigits
+  let mn: i64 = -9223372036854775808;
+  printf("[{:25}]\n", mn);
+  printf("[{:022}]\n", mn);
+  printf("[{:^8}]\n", -42);
   return 0;
 }

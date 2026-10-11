@@ -6866,6 +6866,15 @@ fn nfmt_run(mut lw: Lower, s: string, fd: i64) {
 // H3 cut 6a: one pooled 1024-space run — the width parser's own
 // cap (1024) bounds every pad, and the pool dedups the run to ONE
 // entry per image no matter how many directives ride it
+fn nfmt_zeros() -> string {
+  let mut s = "";
+  let mut i: i64 = 0;
+  while i < 1024 {
+    s = s + "0";
+    i = i + 1;
+  }
+  return s;
+}
 fn nfmt_spaces() -> string {
   let mut s = "";
   let mut i: i64 = 0;
@@ -7059,10 +7068,12 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
     return;
   }
   if ty_is_int(at) {
-    // H3 cut 6a: the INT directive family (width/zero/base) rides
-    // the next cut — ndigits + the zfill cores; {} only here
-    if d.width > 0 || d.zero || d.base_ch != 0 {
-      lw.err = "lowering: the native fmt int directive rides a later cut ({} only on ints)";
+    // H3 cut 6b: the INT directives ride — width/align through
+    // ndigits + npad, the '0' flag through the zfill renders (the
+    // pooled 1024-zero run rides the caller's pool like the
+    // spaces). The base family (x/X/o/b) stays the honest gate
+    if d.base_ch != 0 {
+      lw.err = "lowering: the native base directive rides a later cut (x/X/o/b)";
       return;
     }
     // H3 cut 4: the stderr ints ride the fd-2 printer twins
@@ -7079,7 +7090,83 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
     // u64's magnitude needs the UNSIGNED formatter — the i64
     // printer reads the domain signed past 2^63 (H3 cut 2 wired
     // nprint_u64; the cast is the width-preserving move)
-    let callee = if same(at, Ty.U64) {
+    let is_u = same(at, Ty.U64);
+    let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+    if d.zero {
+      // the parser's own law: '0' carries a width and excludes an
+      // explicit align — one render, the sign counted in the total
+      let callee = if is_u {
+        if fd == 1 {
+          "nprint_u64_z"
+        } else {
+          "nprint_u64_z_err"
+        }
+      } else {
+        if fd == 1 {
+          "nprint_i64_z"
+        } else {
+          "nprint_i64_z_err"
+        }
+      };
+      let zlit = low_buf_lit(mut lw, nfmt_zeros());
+      let zb = row_base_of(zlit);
+      let zp = buf_lane(mut lw, zb, 0, IrTy.I32);
+      let zl = buf_lane(mut lw, zb, 1, IrTy.I32);
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee, vec4(Val.Reg(wide), Val.I64(d.width as i64), Val.Reg(zp), Val.Reg(zl))));
+      let _rz = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(zb)));
+      return;
+    }
+    if d.width > 0 {
+      // the align law: ints default RIGHT (the wasm lane's own
+      // default); the count rides ndigits (i64 counts the '-')
+      let dn = if is_u {
+        "ndigits_u64"
+      } else {
+        "ndigits_i64"
+      };
+      let nd = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(dn, vec1(Val.Reg(wide))));
+      let cnt = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(nd)));
+      let align2: u8 = if d.align == 0 {
+        62
+      } else {
+        d.align
+      };
+      // the center half rides both sides (the string arm's law)
+      let mut half_v: u32 = 0;
+      if align2 == 62 {
+        nfmt_pad_reg(mut lw, fd, cnt);
+      } else {
+        if align2 == 94 {
+          let half = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt), Val.I64(2)));
+          half_v = half;
+          nfmt_pad_reg(mut lw, fd, half);
+        }
+      }
+      let pc = if is_u {
+        if fd == 1 {
+          "nprint_u64"
+        } else {
+          "nprint_u64_err"
+        }
+      } else {
+        if fd == 1 {
+          "nprint_i64"
+        } else {
+          "nprint_i64_err"
+        }
+      };
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(pc, vec1(Val.Reg(wide))));
+      if align2 == 60 {
+        nfmt_pad_reg(mut lw, fd, cnt);
+      } else {
+        if align2 == 94 {
+          let rest = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt), Val.Reg(half_v)));
+          nfmt_pad_reg(mut lw, fd, rest);
+        }
+      }
+      return;
+    }
+    let callee = if is_u {
       if fd == 1 {
         "nprint_u64"
       } else {
@@ -7092,7 +7179,6 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
         "nprint_i64_err"
       }
     };
-    let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
     let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee, vec1(Val.Reg(wide))));
     return;
   }

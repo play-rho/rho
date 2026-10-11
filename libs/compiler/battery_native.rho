@@ -4069,6 +4069,69 @@ test "native rt H3 cut 6a: the pad core pins its law on both ISAs" {
     },
   }
 }
+test "native rt H3 cut 6b: the digit-count and zero-fill cores pin their laws on both ISAs" {
+  // ndigits: count=1 + (sig: sign) then the unsigned div-by-10
+  // walk — amd64 r11 the count / rax running / rcx the 10; arm64
+  // x11 the count / x10 running / x13 the 10 (every constant
+  // computed from the mnemonics' laws; the i64 twin's sign block
+  // = test/jns/add r11,1/neg and cmp/b.pl/add/sub)
+  match rt_fn_bytes_amd64("ndigits_i64") {
+    Result.Err(e) => {
+      panic("di-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov r11,1; mov rax,rdi; test; jns; add r11,1; neg; mov rcx,10
+      if !has_bytes(b, kb(Vec[u8] { buf: [73, 199, 195, 1, 0, 0, 0, 72, 137, 248, 72, 133, 192, 15, 137, 7, 0, 0, 0], n: 19 })) {
+        panic("D1");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("ndigits_i64") {
+    Result.Err(e) => {
+      panic("di-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov x10,x0; movz x11,1; cmp x10,zr; b.pl +2w
+      if !has_words(b, Vec[u32] { buf: [2852127722, 3531604011, 3944677727, 1409286245], n: 4 }) {
+        panic("D2");
+      }
+    },
+  }
+  // the zfill cores: the three-write law (sign, pooled zero
+  // tail, digits) — pin the arm64 prologue (the register
+  // seating) and the zero-tail clamp+slice; the '-' byte seats
+  // at [sp,#32], clear of every park slot (the first-exec
+  // catch: [sp,#30] landed inside the pad slot's high byte and
+  // a negative value's own sign write clobbered its pad)
+  match rt_fn_bytes_arm64("nprint_i64_z") {
+    Result.Err(e) => {
+      panic("zi-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // x8=zp, x9=zl, x10=sp-1 cursor, x4=sp-1 top, x12=v, x11=0
+      if !has_words(b, Vec[u32] { buf: [2852258792, 2852324329, 2432697322, 3506439498, 2432697316, 3506439300, 2852127724, 3531603979], n: 8 }) {
+        panic("Z1");
+      }
+      // write2: x2=pad; cmp x2,x9(zl); b.hs skip; off=zl-pad; src=zp+off
+      if !has_words(b, Vec[u32] { buf: [2852193250, 3943235679, 1409286338, 3405906213, 2332360961], n: 5 }) {
+        panic("Z2");
+      }
+    },
+  }
+  match rt_fn_bytes_amd64("nprint_i64_z") {
+    Result.Err(e) => {
+      panic("zi-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // the parks: sub rsp,32 (clear of the digit buffer) then
+      // the four pushes (50/53/51/52 opcode bytes with the REX.B
+      // 65 for r8/r9)
+      if !has_bytes(b, kb(Vec[u8] { buf: [72, 131, 236, 32, 87, 65, 80, 65, 81, 86], n: 10 })) {
+        panic("Z3");
+      }
+    },
+  }
+}
 test "native seam H3: the fmt surface's honest gates refuse by name" {
   // the f64 hole
   match build_native("tests/ir/native17.rho", "amd64") {
@@ -4095,11 +4158,23 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
     Result.Ok(_) => {},
   }
   match build_native("tests/ir/native28.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the int directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native28.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the int directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native29.rho", "amd64") {
     Result.Ok(_) => {
-      panic("the int directive must refuse");
+      panic("the base directive must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the native fmt int directive"));
+      assert(str_contains(e, "the native base directive"));
     },
   }
   // H3 cut 2 UNREFUSED the u64 hole: nprint_u64 prints the whole

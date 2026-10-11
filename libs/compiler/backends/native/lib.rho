@@ -7510,6 +7510,22 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
 // patch to +12 bytes (rel32) and +3 words (rel26), the exact
 // positional constants they replace.
 // mov r32, imm32 (B8+r id — the 32-bit form zero-extends)
+// push/pop r64 (50+rd / 58+rd, REX.B past r7 — H3 cut 6b's
+// zfill parks)
+pub fn mn_push(mut a: Asm, r: i32) {
+  if r >= 8 {
+    a.emit8(65);
+  }
+  let op: i32 = 80 + (r & 7);
+  a.emit8(op as u8);
+}
+pub fn mn_pop(mut a: Asm, r: i32) {
+  if r >= 8 {
+    a.emit8(65);
+  }
+  let op: i32 = 88 + (r & 7);
+  a.emit8(op as u8);
+}
 pub fn mn_mov_r32_imm(mut a: Asm, r: i32, imm: i32) {
   let op = 184 + (r & 7);
   a.emit8(op as u8);
@@ -8265,6 +8281,120 @@ fn emit_npad_amd64(mut a: Asm, fd: i32, pfx: string) {
   a.label(pfx + "_out");
   mn_ret(mut a);
 }
+// H3 cut 6b: the digit-count core (amd64) — ndigits(v) -> the
+// decimal text length (i64 counts the '-'; MIN64's neg-wrap
+// rides the unsigned div, the printer law). rdi = v; r11 the
+// count, rax the running value, rcx/rdx the div pair
+fn emit_ndig_amd64(mut a: Asm, sig: bool, pfx: string) {
+  mn_mov_r64_imm32(mut a, 11, 1);
+  mn_mov_r64_r64(mut a, 0, 7);
+  if sig {
+    mn_test_rr(mut a, 0, 0);
+    mn_jns(mut a, pfx + "_pos");
+    mn_add_r_imm8(mut a, 11, 1);
+    mn_neg(mut a, 0);
+  }
+  a.label(pfx + "_pos");
+  mn_mov_r64_imm32(mut a, 1, 10);
+  a.label(pfx + "_d");
+  mn_cmp_r64_r64(mut a, 0, 1);
+  mn_jb(mut a, pfx + "_done");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_add_r_imm8(mut a, 11, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_d", 0);
+  a.label(pfx + "_done");
+  mn_mov_r64_r64(mut a, 0, 11);
+  mn_ret(mut a);
+}
+// H3 cut 6b: the zero-fill print core (amd64) —
+// nprint_*_z(v, w, zeros_ptr, zeros_len): digits into the red
+// zone (the printer law), then THREE writes in order — the sign,
+// the zero tail slice of the CALLER'S pooled run (the width cap
+// bounds every pad; a dynamic 1024-byte build would smash the
+// 128-byte red zone, so the zeros ride the pool like the
+// spaces), the digits. w counts the sign in the total (the
+// sb_zfill law: pad = w - digits - sign, zeros between). r8/zp,
+// r9/zl, r10 the cursor, r11 the sign, rdi doubles as the
+// buffer top after the value moves to rax; the parks ride
+// push/pop around the sign write (the [rsp+X] slot stores have
+// no SIB arm — the movb/lea helpers do)
+fn emit_p64z_amd64(mut a: Asm, fd: i32, pfx: string, sig: bool) {
+  mn_mov_r64_r64(mut a, 8, 2);
+  mn_mov_r64_r64(mut a, 9, 1);
+  mn_lea_rsp_off(mut a, 10, -1);
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_mov_r64_imm32(mut a, 11, 0);
+  if sig {
+    mn_test_rr(mut a, 0, 0);
+    mn_jns(mut a, pfx + "_pos");
+    mn_mov_r64_imm32(mut a, 11, 1);
+    mn_neg(mut a, 0);
+  }
+  a.label(pfx + "_pos");
+  mn_mov_r64_imm32(mut a, 1, 10);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  // rdi becomes the buffer top (v is dead in rax); total = top -
+  // cursor + sign (lea adds the sign lane); pad = w - total
+  mn_lea_rsp_off(mut a, 7, -1);
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_sub_r64_r64(mut a, 0, 10);
+  mn_lea_rr(mut a, 0, 0, 11);
+  mn_sub_r64_r64(mut a, 6, 0);
+  // the parks: top, zp, zl, pad ride the pushes — FIRST moving
+  // rsp BELOW the digit buffer (the pushes wrote straight into
+  // the red zone ON TOP of the digits — the first-exec catch;
+  // 21 bytes is the printer law's deepest, 32 clears it)
+  mn_sub_rsp_imm8(mut a, 32);
+  mn_push(mut a, 7);
+  mn_push(mut a, 8);
+  mn_push(mut a, 9);
+  mn_push(mut a, 6);
+  // write 1: the sign
+  mn_mov_r64_r64(mut a, 0, 11);
+  mn_test_rr(mut a, 0, 0);
+  mn_je(mut a, pfx + "_wz");
+  mn_movb_mr_imm8(mut a, 4, -8, 45);
+  mn_lea_r_disp8(mut a, 6, 4, -8);
+  mn_mov_r64_imm32(mut a, 2, 1);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  a.label(pfx + "_wz");
+  mn_pop(mut a, 6);
+  mn_pop(mut a, 9);
+  mn_pop(mut a, 8);
+  // write 2: the zero tail (the npad clamp inline: pad >u zl
+  // writes nothing — a negative pad reads huge unsigned)
+  mn_mov_r64_r64(mut a, 2, 6);
+  mn_cmp_r64_r64(mut a, 2, 9);
+  mn_ja(mut a, pfx + "_wd");
+  mn_mov_r64_r64(mut a, 0, 9);
+  mn_sub_r64_r64(mut a, 0, 2);
+  mn_lea_rr(mut a, 6, 0, 8);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  a.label(pfx + "_wd");
+  mn_pop(mut a, 7);
+  // write 3: the digits
+  mn_lea_r_disp8(mut a, 6, 10, 1);
+  mn_mov_r64_r64(mut a, 2, 7);
+  mn_sub_r64_r64(mut a, 2, 10);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  mn_add_rsp_imm8(mut a, 32);
+  mn_ret(mut a);
+}
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
@@ -8380,6 +8510,33 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "npad_err" {
     // H3 cut 6a: the eprintf twin over fd 2
     emit_npad_amd64(mut a, 2, "rt_nq");
+    return Result.Ok(0);
+  }
+  if name == "ndigits_i64" {
+    // H3 cut 6b: the signed decimal digit count (the '-' rides)
+    emit_ndig_amd64(mut a, true, "rt_di");
+    return Result.Ok(0);
+  }
+  if name == "ndigits_u64" {
+    emit_ndig_amd64(mut a, false, "rt_du");
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_z" {
+    // H3 cut 6b: the zero-fill render — digits, then sign /
+    // pooled-zero-tail / digits writes
+    emit_p64z_amd64(mut a, 1, "rt_zi", true);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_z" {
+    emit_p64z_amd64(mut a, 1, "rt_zu", false);
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_z_err" {
+    emit_p64z_amd64(mut a, 2, "rt_zj", true);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_z_err" {
+    emit_p64z_amd64(mut a, 2, "rt_zv", false);
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
@@ -8792,6 +8949,111 @@ fn emit_npad_arm64(mut a: Asm, fd: i32, pfx: string) {
   a.label(pfx + "_out");
   mn_ret64(mut a);
 }
+// H3 cut 6b: the digit-count core (arm64) — x10 the running
+// value, x11 the count, x13 the 10, x15 the udiv quotient
+fn emit_ndig_arm64(mut a: Asm, sig: bool, pfx: string) {
+  mn_mov_x(mut a, 10, 0);
+  mn_movz(mut a, 11, 1);
+  if sig {
+    mn_cmp_reg(mut a, 10, 31);
+    mn_bcond(mut a, pfx + "_pos", 5);
+    mn_add_imm(mut a, 11, 11, 1);
+    mn_sub_x(mut a, 10, 31, 10);
+  }
+  a.label(pfx + "_pos");
+  mn_movz(mut a, 13, 10);
+  a.label(pfx + "_d");
+  mn_cmp_reg(mut a, 10, 13);
+  mn_bcond(mut a, pfx + "_done", 3);
+  mn_udiv(mut a, 15, 10, 13);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_mov_x(mut a, 10, 15);
+  mn_b(mut a, pfx + "_d");
+  a.label(pfx + "_done");
+  mn_mov_x(mut a, 0, 11);
+  mn_ret64(mut a);
+}
+// H3 cut 6b: the zero-fill print core (arm64) — x0 v, x1 w, x2
+// zp, x3 zl; x10 cursor, x11 sign, x12 running, x13 the 10,
+// x14/x15 the div pair, x4 the buffer top, x8/x9 the run pair,
+// x5 scratch. Three writes (sign, zero tail, digits), the parks
+// in a 64-byte sp frame — 16-ALIGNED BY LAW (the first-exec
+// catch: a 56-byte frame left sp 8 mod 16 and THIS exec
+// environment SIGBUSes any stack access at a non-16-aligned sp;
+// the isel prologues' own align-to-16 law, now the rt cores')
+fn emit_p64z_arm64(mut a: Asm, fd: i32, pfx: string, sig: bool) {
+  mn_mov_x(mut a, 8, 2);
+  mn_mov_x(mut a, 9, 3);
+  mn_add_imm(mut a, 10, 31, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_add_imm(mut a, 4, 31, 0);
+  mn_sub_imm(mut a, 4, 4, 1);
+  mn_mov_x(mut a, 12, 0);
+  mn_movz(mut a, 11, 0);
+  if sig {
+    mn_cmp_reg(mut a, 12, 31);
+    mn_bcond(mut a, pfx + "_pos", 5);
+    mn_movz(mut a, 11, 1);
+    mn_sub_x(mut a, 12, 31, 12);
+  }
+  a.label(pfx + "_pos");
+  mn_movz(mut a, 13, 10);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 15, 12, 13);
+  mn_msub(mut a, 14, 15, 13, 12);
+  mn_add_imm(mut a, 14, 14, 48);
+  mn_strb_imm(mut a, 14, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 12, 15);
+  mn_cbnz(mut a, 12, pfx + "_digit");
+  // total = top - cursor + sign; pad = w - total
+  mn_mov_x(mut a, 5, 4);
+  mn_sub_x(mut a, 5, 5, 10);
+  mn_add_rr(mut a, 5, 5, 11);
+  mn_sub_x(mut a, 1, 1, 5);
+  // the 64-byte park frame (16-aligned): top, zp, zl, pad
+  // (the '-' byte seats at [sp,#32] — clear of every 8-byte
+  // park slot; the first draft's [sp,#30] LANDED INSIDE the pad
+  // slot's high byte and a negative value's own sign write
+  // clobbered its pad — the second first-exec catch)
+  mn_sub_imm(mut a, 31, 31, 64);
+  mn_str_x_imm(mut a, 4, 31, 0);
+  mn_str_x_imm(mut a, 8, 31, 8);
+  mn_str_x_imm(mut a, 9, 31, 16);
+  mn_str_x_imm(mut a, 1, 31, 24);
+  // write 1: the sign
+  mn_cbz(mut a, 11, pfx + "_wz");
+  mn_movz(mut a, 14, 45);
+  mn_strb_imm(mut a, 14, 31, 32);
+  mn_add_imm(mut a, 1, 31, 32);
+  mn_movz(mut a, 2, 1);
+  mn_movz(mut a, 0, fd);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+  a.label(pfx + "_wz");
+  mn_ldr_x_imm(mut a, 1, 31, 24);
+  mn_ldr_x_imm(mut a, 9, 31, 16);
+  mn_ldr_x_imm(mut a, 8, 31, 8);
+  // write 2: the zero tail (b.hs clamps the negative pad)
+  mn_mov_x(mut a, 2, 1);
+  mn_cmp_reg(mut a, 2, 9);
+  mn_bcond(mut a, pfx + "_wd", 2);
+  mn_sub_x(mut a, 5, 9, 2);
+  mn_add_rr(mut a, 1, 8, 5);
+  mn_movz(mut a, 0, fd);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+  a.label(pfx + "_wd");
+  mn_ldr_x_imm(mut a, 4, 31, 0);
+  // write 3: the digits
+  mn_add_imm(mut a, 1, 10, 1);
+  mn_sub_x(mut a, 2, 4, 10);
+  mn_movz(mut a, 0, fd);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+  mn_add_imm(mut a, 31, 31, 64);
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -8908,6 +9170,32 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "npad_err" {
     // H3 cut 6a: the eprintf twin over fd 2
     emit_npad_arm64(mut a, 2, "rt_nq");
+    return Result.Ok(0);
+  }
+  if name == "ndigits_i64" {
+    // H3 cut 6b: the signed decimal digit count (the '-' rides)
+    emit_ndig_arm64(mut a, true, "rt_di");
+    return Result.Ok(0);
+  }
+  if name == "ndigits_u64" {
+    emit_ndig_arm64(mut a, false, "rt_du");
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_z" {
+    // H3 cut 6b: the zero-fill render (the amd64 twin's law)
+    emit_p64z_arm64(mut a, 1, "rt_zi", true);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_z" {
+    emit_p64z_arm64(mut a, 1, "rt_zu", false);
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_z_err" {
+    emit_p64z_arm64(mut a, 2, "rt_zj", true);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_z_err" {
+    emit_p64z_arm64(mut a, 2, "rt_zv", false);
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
