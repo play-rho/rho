@@ -4234,6 +4234,21 @@ test "native rt H3 cut 6c: the base cores pin their laws on both ISAs" {
   }
 }
 test "native rt H3 cut 7a: the render-into-buffer cores pin their laws on both ISAs" {
+  // H3 cut 7b's unrefusal rows ride here (the honest-gate
+  // block's fuel law, the 6b lesson): the format verb's plain
+  // holes build on both ISAs
+  match build_native("tests/ir/native20.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format verb must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native20.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format verb must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
   // nsprint_i64: the digit walk into the red zone with NO write —
   // amd64 lea r10,[rsp-1]; mov rax,rdi; mov r11,0; test; jns +7
   // (skipping add r11,1 + neg); arm64 the x10 cursor / x12
@@ -4396,13 +4411,17 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
     },
     Result.Ok(_) => {},
   }
-  // the format verb
-  match build_native("tests/ir/native20.rho", "amd64") {
+  // H3 cut 7b UNREFUSED the format verb's plain holes — native20
+  // must-build rows live in the 7a block (this block's fixed
+  // fuel, the 6b lesson); native31 pins the moved gate (the
+  // composite append cores: int holes + directives inside
+  // format())
+  match build_native("tests/ir/native31.rho", "amd64") {
     Result.Ok(_) => {
-      panic("the format verb must refuse");
+      panic("the format bool hole must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the native format verb"));
+      assert(str_contains(e, "the native format bool hole"));
     },
   }
   // H3 cut 4 UNREFUSED the stderr int hole: the fd-2 printer

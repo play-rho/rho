@@ -2497,10 +2497,10 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 }
                 if wants_npadb {
                   // H3 cut 7a: npadb tail-jumps into k.append —
-                  // its dep chain rides along
+                  // its dep chain rides the k-set (a builder user
+                  // always trips kcalls; pushing it here too
+                  // duplicated fn names)
                   rt.push("npadb");
-                  rt.push("nmemcpy");
-                  rt.push("k.append");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

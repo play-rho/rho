@@ -118,12 +118,46 @@ and `intrinsics.native` (D6).
       decimal render was the 15-digit red herring); wide negative
       constants ride the register-form NEG idiom (movz scratch;
       sub xd, xzr, scratch).
-      CUT 7b REMAINS REGISTERED: the format verb desugars onto
-      buf_alloc + append + the cores (fmt_hole's native twin —
-      strings append directly, ints/bools/base through the cores,
-      width/align/zfill over the buffer); native20 unrefuses as
-      the fixture suite; the f64 hole stays gated inside
-      format().]
+      CUT 7b LANDED (2026-10-12 session 38, SCOPED TWICE): the
+      format verb's PLAIN STRING holes + literals — k.buf_alloc
+      seeds the row, literal runs and string holes APPEND
+      (k.append), the len riding the buffer header (Load np-8
+      after every append — the native buf_alloc returns ONLY the
+      ptr, its rdx lane carries nothing, so the len seeds as
+      Const 0); the scanner is the printf walk's own grammar
+      with the flush swapped (one scanner, no duplication);
+      native20 is the suite (both ISAs byte-identical with wasm:
+      two-string holes, the {{}} fold, the empty form, the
+      past-cap GROW row, the nested format feeding another).
+      THE SECOND FIRST-EXEC CATCH: the BOOL hole's SECOND arm
+      (the false arm — code-symmetric with the true arm) faults
+      on amd64 while the true arm and every string shape ride
+      clean on both ISAs (the park law is through-memory, so
+      the callee-saved borrows are not it; the dump verb shows
+      only the wasm lane — the native IR walk needs its own
+      dump hook); the bool hole REFUSES BY NAME pending that
+      debugging.
+      THE FIRST-EXEC LESSON — THE RED-ZONE LIFETIME LAW: the
+      nsprint cores' slices die under k.append's own prologue
+      pushes (a printf-lane consumer is a syscall writer that
+      never touches the stack; a builder consumer nests frames
+      immediately) — int holes REFUSE BY NAME pending the
+      COMPOSITE APPEND CORES (one rt fn per shape: scratch in
+      its own frame ABOVE the nested append — nb_appi/nb_appu/
+      nb_appb + the zfill twins, which also internalize the
+      pad/zfill paths; npadb-in-lower was transitional and its
+      grow path faults under the tail-jmp — the pad folds into
+      the composites); directives inside format() refuse by
+      name the same way (native31 pins BOTH gates; the gate
+      loop is down to native17/native31). THE DRIVER LAW: npadb
+      pushes only itself — a builder user always trips the k.*
+      detection, and pushing the deps twice duplicated fn
+      names.]
+      [format verb's REMAINING CUTS REGISTERED: 7c — the
+      composite append cores (the scratch law above), int holes
+      + directives unrefuse inside format(), npadb retires or
+      folds; the f64 hole stays gated inside format() until
+      F1-F3 land.]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —

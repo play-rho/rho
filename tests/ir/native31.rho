@@ -1,0 +1,11 @@
+// native31.rho — the honest gates for the format verb's NEXT
+// cuts: the int hole (the composite append cores — the red-zone
+// lifetime law), any directive (the pads fold into the
+// composites), and the bool hole (the second-arm fault). The
+// build refuses by name; the wasm lane runs fine (the reference
+// semantics).
+fn main() -> i32 {
+  let s = format("{}", true);
+  printf("{}\n", s);
+  return 0;
+}

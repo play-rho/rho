@@ -6760,6 +6760,15 @@ fn vec3(a: Val, b: Val, c: Val) -> Vec[Val] {
   v.push(c);
   return v;
 }
+fn vec5(a: Val, b: Val, c: Val, d2: Val, e: Val) -> Vec[Val] {
+  let mut v = Vec[Val] { buf: [], n: 0 };
+  v.push(a);
+  v.push(b);
+  v.push(c);
+  v.push(d2);
+  v.push(e);
+  return v;
+}
 fn vec6(a: Val, b: Val, c: Val, d2: Val, e: Val, f2: Val) -> Vec[Val] {
   let mut v = Vec[Val] { buf: [], n: 0 };
   v.push(a);
@@ -6780,10 +6789,80 @@ fn vec6(a: Val, b: Val, c: Val, d2: Val, e: Val, f2: Val) -> Vec[Val] {
 // string-builder kernel (it is wasm bytecode, not rho IR). The
 // event grammar is the wasm walk's own; every shape the native
 // printers cannot render yet refuses BY NAME.
+// H3 cut 7b: the format verb's builder state — the row's (ptr,
+// len) lanes; every append reloads the len from the header
+// (np-8, low_append_stmt's own law)
+struct NBld {
+  sb0: u32,
+  sbl: u32,
+}
+// append (p, l) into the builder
+fn nb_append(mut lw: Lower, mut b: NBld, p: u32, l: u32) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.append", vec4(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(p), Val.Reg(l))));
+  b.sb0 = np;
+  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+  b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+}
+// append a pooled literal
+fn nb_append_lit(mut lw: Lower, mut b: NBld, lit: string) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let lv = low_buf_lit(mut lw, lit);
+  let row = row_base_of(lv);
+  let p0 = buf_lane(mut lw, row, 0, IrTy.I32);
+  let p1 = buf_lane(mut lw, row, 1, IrTy.I32);
+  nb_append(mut lw, mut b, p0, p1);
+  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(row)));
+}
+// the clamped ZEROS pad (the zfill law's zero tail)
+fn nb_pad0(mut lw: Lower, mut b: NBld, cnt: u32) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let lit = row_base_of(low_buf_lit(mut lw, nfmt_zeros()));
+  let zp = buf_lane(mut lw, lit, 0, IrTy.I32);
+  let zl = buf_lane(mut lw, lit, 1, IrTy.I32);
+  let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("npadb", vec5(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cnt), Val.Reg(zp), Val.Reg(zl))));
+  b.sb0 = np;
+  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+  b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(lit)));
+}
+// the clamped spaces pad over the builder (npadb's clamp law:
+// cnt >u sl appends nothing; the count rides a vreg or a const)
+fn nb_pad(mut lw: Lower, mut b: NBld, cnt: u32) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let lit = row_base_of(low_buf_lit(mut lw, nfmt_spaces()));
+  let sp = buf_lane(mut lw, lit, 0, IrTy.I32);
+  let sl = buf_lane(mut lw, lit, 1, IrTy.I32);
+  let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("npadb", vec5(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cnt), Val.Reg(sp), Val.Reg(sl))));
+  b.sb0 = np;
+  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+  b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(lit)));
+}
 fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
+  // H3 cut 7b: the format verb builds through the native builder
+  // (k.buf_alloc seeds the row; literal runs and rendered holes
+  // APPEND — k.append / npadb / the nsprint cores; the len
+  // reloads from the header after every append). The scanner is
+  // the printf walk's own event grammar; is_fmt only swaps the
+  // flush and the hole dispatch
+  let mut b = NBld { sb0: 0, sbl: 0 };
   if is_fmt {
-    lw.err = "lowering: the native format verb rides a later cut";
-    return Val.I64(0);
+    let sb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    lw.f.emit_at(lw.cur, sb, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(64))));
+    b.sb0 = buf_lane(mut lw, sb, 0, IrTy.I32);
+    // the native buf_alloc returns only the ptr (rdx carries
+    // nothing — the wasm twin's pair law does not cross); the
+    // len starts at 0 by the buffer law
+    b.sbl = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(0)));
   }
   let a0 = e.args.get(0).get();
   let lit = a0.sval;
@@ -6794,15 +6873,25 @@ fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
     let ch = lit[i];
     if ch == 123 {
       if i + 1 < len(lit) && lit[i + 1] == 123 {
-        nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
+        if is_fmt {
+          nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, i + 1));
+        } else {
+          nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
+        }
         i = i + 2;
         run_lo = i;
         continue;
       }
       if i + 1 < len(lit) && lit[i + 1] == 125 {
-        nfmt_run(mut lw, sub_str(lit, run_lo, i), fd);
-        run_lo = i + 2;
-        nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd, fmtd_default());
+        if is_fmt {
+          nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, i));
+          run_lo = i + 2;
+          nfmt_hole_b(mut lw, mut b, e.args.get(ai as usize).get(), fmtd_default());
+        } else {
+          nfmt_run(mut lw, sub_str(lit, run_lo, i), fd);
+          run_lo = i + 2;
+          nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd, fmtd_default());
+        }
         ai = ai + 1;
         i = i + 2;
         continue;
@@ -6826,9 +6915,15 @@ fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
             return Val.I64(0);
           },
           Result.Ok(d) => {
-            nfmt_run(mut lw, sub_str(lit, run_lo, i), fd);
-            run_lo = j + 1;
-            nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd, d);
+            if is_fmt {
+              nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, i));
+              run_lo = j + 1;
+              nfmt_hole_b(mut lw, mut b, e.args.get(ai as usize).get(), d);
+            } else {
+              nfmt_run(mut lw, sub_str(lit, run_lo, i), fd);
+              run_lo = j + 1;
+              nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd, d);
+            }
             ai = ai + 1;
             i = j + 1;
           },
@@ -6840,7 +6935,11 @@ fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
     }
     if ch == 125 {
       if i + 1 < len(lit) && lit[i + 1] == 125 {
-        nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
+        if is_fmt {
+          nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, i + 1));
+        } else {
+          nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
+        }
         i = i + 2;
         run_lo = i;
         continue;
@@ -6850,8 +6949,111 @@ fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
     }
     i = i + 1;
   }
+  if is_fmt {
+    nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, len(lit)));
+    // the result row: the final (ptr, len) seat into a fresh
+    // Buf2 row (low_append_stmt's own closing shape)
+    let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(b.sb0), 0));
+    let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(b.sbl), 1));
+    return Val.Reg(out);
+  }
   nfmt_run(mut lw, sub_str(lit, run_lo, len(lit)), fd);
   return Val.I64(0);
+}
+// H3 cut 7b: one hole BUILT into the format verb's row — the
+// printf lane's own laws (nfmt_hole's twin), the appends
+// replacing the writes; the pair returns ride Buf2 rows (the
+// H1a two-value law)
+fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  // H3 cut 7b's scope law: the PLAIN hole lands (strings, bools,
+  // literals); directives inside the format verb ride the
+  // composite append cores of the next cut — they own the pad/
+  // zfill paths internally (npadb-in-lower was transitional and
+  // its grow path faults under the tail-jmp; the design folds
+  // the pads into the composites)
+  if d.align != 0 || d.zero || d.width > 0 || d.has_prec || d.base_ch != 0 {
+    lw.err = "lowering: the native format directive rides the composite append cores (the plain hole only)";
+    return;
+  }
+  let at = expr_ty(mut lw.ck, arg, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return;
+  }
+  if same(at, Ty.Bool) {
+    // THE SECOND first-exec catch of 7b: the bool arm's SECOND
+    // block (the false arm — taken at runtime, symmetric in
+    // code to the true arm) faults on amd64 while the true arm
+    // and every string shape ride clean; the printf lane's bool
+    // holes work natively — the format-verb bool hole rides the
+    // next cut's debugging (registered), refused by name until
+    // then
+    lw.err = "lowering: the native format bool hole rides the next cut (the second-arm fault)";
+    return;
+  }
+  if same(at, Ty.Str) {
+    if d.zero || d.has_prec || d.base_ch != 0 {
+      lw.err = "lowering: the native string directive takes align/width only";
+      return;
+    }
+    let v = low_expr(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let row = materialize(mut lw, v, IrTy.Buf2);
+    let p0 = buf_lane(mut lw, row, 0, IrTy.I32);
+    let p1 = buf_lane(mut lw, row, 1, IrTy.I32);
+    let align2: u8 = if d.align == 0 {
+      60
+    } else {
+      d.align
+    };
+    let mut cnt_v: u32 = 0;
+    if d.width > 0 && align2 == 62 {
+      let diff = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      nb_pad(mut lw, mut b, diff);
+    } else {
+      if d.width > 0 && align2 == 94 {
+        let diff = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+        let half = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(diff), Val.I64(2)));
+        cnt_v = diff;
+        nb_pad(mut lw, mut b, half);
+      }
+    }
+    nb_append(mut lw, mut b, p0, p1);
+    if d.width > 0 && align2 == 60 {
+      let diff2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      nb_pad(mut lw, mut b, diff2);
+    } else {
+      if d.width > 0 && align2 == 94 {
+        let half2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt_v), Val.I64(2)));
+        let rest2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt_v), Val.Reg(half2)));
+        nb_pad(mut lw, mut b, rest2);
+      }
+    }
+    let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(row)));
+    return;
+  }
+  if ty_is_float(at) {
+    lw.err = "lowering: the native fmt f64 hole rides a later cut";
+    return;
+  }
+  if ty_is_int(at) {
+    // THE RED-ZONE LIFETIME LAW (7b's first-exec catch): the
+    // nsprint cores render into the red zone, and k.append's own
+    // prologue pushes OVER that region before the copy — a
+    // printf-lane consumer (the syscall writers) never touches
+    // the stack, a builder consumer does. The int hole inside
+    // the format verb rides the COMPOSITE append cores of the
+    // next cut (one rt fn: scratch in its own frame above the
+    // nested append) — refused by name until then
+    lw.err = "lowering: the native format int hole rides the composite append cores (the red-zone lifetime law)";
+    return;
+  }
 }
 // one literal run: the pooled pair writes (nprint_str on stdout,
 // nwrite(fd,..) on stderr — nprint_str's own bytes pin fd 1)

@@ -108,7 +108,7 @@ done
 # delimiters); the per-fixture records, comparisons and FAIL
 # messages are byte-identical to the per-container form, ~50
 # cold docker starts saved
-PROBES="native15 native16 native18 native19 native21 native22 native23 native24 native25 native26 native27 native28 native29 native30"
+PROBES="native15 native16 native18 native19 native20 native21 native22 native23 native24 native25 native26 native27 native28 native29 native30"
 for probe in $PROBES; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
   for arch in amd64 arm64; do
@@ -169,9 +169,10 @@ done
 # the fmt/width honest gates: the wasm lane RUNS them; the
 # native build REFUSES with the named text (H3 cut 5 unrefused
 # native26, 6a the text directives, 6b the int directives, 6c
-# the base family — the remaining gates are the f64 hole and
-# the format verb)
-for probe in native17 native20; do
+# the base family, 7b the format verb's plain holes — the
+# remaining gates are the f64 hole and the format verb's
+# composite-core tails)
+for probe in native17 native31; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
   cap 60 wasmtime run "$TMP/$probe.wasm" >/dev/null 2>&1
   if [ $? -lt 126 ]; then

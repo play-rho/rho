@@ -1,5 +1,25 @@
+// native20.rho — the format verb (H3 cut 7b, the scoped
+// landing): the PLAIN STRING hole + literals — the builder is
+// k.buf_alloc + k.append over cut 3's family, the len riding
+// the buffer header (np-8). Int holes, directives, and the
+// bool hole (the second-arm fault) ride the composite append
+// cores / the next cut's debugging — native31 pins those
+// gates. Every row byte-identical on all three roads.
 fn main() -> i32 {
-  let s = format("{}-{}", "a", "b");
-  printf("{}\n", s);
+  let a = format("{}-{}", "a", "b");
+  printf("{}\n", a);
+  let e = format("x{{}}y");
+  printf("{}\n", e);
+  let g = format("");
+  printf("[{}]\n", g);
+  let h = format("{}", "");
+  printf("[{}]\n", h);
+  // the builder grows: a long literal past the initial cap
+  let long = format("abcdefghijklmnopqrstuvwxyz0123456789");
+  printf("{}\n", long);
+  // the formatted result feeds another format (the row's life
+  // across calls)
+  let i = format("<{}>", a);
+  printf("{}\n", i);
   return 0;
 }

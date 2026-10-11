@@ -274,7 +274,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -379,6 +379,17 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$sout" | grep -q '^\[00ff\]$' \
         || fail "cli29 $arch: the zero-fill hex row is wrong ($sout)"
       say "leg 3 ok: native29 $arch renders the base family (x/X/o/b through nprint_bits, the mask + zfill laws)"
+    elif [ "$probe" = native20 ]; then
+      [ "$rc" = 0 ] || fail "cli20 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^a-b$' \
+        || fail "cli20 $arch: the two-string-hole row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^x{}y$' \
+        || fail "cli20 $arch: the brace-fold row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^abcdefghijklmnopqrstuvwxyz0123456789$' \
+        || fail "cli20 $arch: the grow row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^<a-b>$' \
+        || fail "cli20 $arch: the nested-format row is wrong ($out)"
+      say "leg 3 ok: native20 $arch builds strings through the format verb (buf_alloc + append, the header-len law)"
     elif [ "$probe" = native30 ]; then
       [ "$rc" = 0 ] || fail "cli30 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^7$' \
