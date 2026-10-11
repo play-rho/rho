@@ -46,6 +46,7 @@ use lower;
 use passes;
 pub use lower.lower_fn;
 pub use lower.lower_fn_all;
+pub use lower.lower_fn_all_t;
 pub use lower.ir_fn_name;
 pub use lower.ir_ty;
 pub struct Pass {

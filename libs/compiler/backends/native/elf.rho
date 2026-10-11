@@ -20,6 +20,17 @@ pub const ELF_BASE: u64 = 4194304;
 // allocator bumps over — 2 MiB above the RX image, page-aligned,
 // so the rt fns can hardcode it)
 pub const BSS_BASE: u64 = 6291456;
+// the read-only string pool's fixed address (H3): the literals
+// ride their own PT_LOAD between the code image and the bss —
+// 1 MiB below BSS_BASE, so the pool guards (k.sretain/
+// k.srelease) can name the pool top with ONE unsigned compare:
+// every heap pointer sits at or above 0x600000, every pool
+// pointer below it
+pub const POOL_BASE: u64 = 5242880;
+// the pool's budget: the window [0x500000, 0x600000) is exactly
+// 1 MiB — a pool past it would collide the bss and refuses BY
+// NAME (the wasm lane's own pool budget law, the twin)
+pub const POOL_CAP: i64 = 1048576;
 // 0x400000
 // ehdr 64 + phdr 56: the code always starts at byte 120
 pub const CODE_OFF: i64 = 120;
@@ -56,18 +67,40 @@ pub fn elf_static(machine: i32, code: []u8) -> Result[[]u8, string] {
   return elf_static_rw(machine, code, 0);
 }
 pub fn elf_static_rw(machine: i32, code: []u8, bsssz: i64) -> Result[[]u8, string] {
+  return elf_static_pool(machine, code, make([]u8, 0), bsssz);
+}
+// H3: the full writer — code, an optional read-only string pool,
+// an optional RW bss. The pool rides its OWN PT_LOAD at POOL_BASE
+// (R only, file-backed): a BufLit lowers to ABSOLUTE addresses
+// (POOL_BASE + off), so the isel's plain Const machinery seats
+// the pointer and no label/fixup threading rides the image. The
+// file pads to the next 4096 boundary past the code so p_offset
+// ≡ p_vaddr (mod page) holds for the pool segment; the pool-empty
+// shape keeps the historical one/two-segment image byte-identical.
+pub fn elf_static_pool(machine: i32, code: []u8, pool: []u8, bsssz: i64) -> Result[[]u8, string] {
   // the sanity cap (the frame law's cousin): 64 MiB of bump
   // window is far past anything the surface builds — a runaway
   // bsssz refuses BY NAME instead of emitting a bogus phdr
   if bsssz > 67108864 {
     return Result.Err("elf: bss over the 64MiB sanity cap: " + format("{}", bsssz));
   }
-  // the code offset: two phdrs shift it past 176 (the writer's
-  // own law — e_entry, filesz, and the code all move together)
-  let mut coff: i64 = 120;
-  if bsssz > 0 {
-    coff = 176;
+  if len(pool) as i64 > POOL_CAP {
+    return Result.Err("elf: the string pool over its 1MiB budget: " + format("{}", len(pool) as i64));
   }
+  let has_pool = len(pool) > 0;
+  // the code offset: each phdr shifts it past 64 + 56*phnum (the
+  // writer's own law — e_entry, filesz, and the code all move
+  // together)
+  let phnum: i64 = 1 + (if has_pool {
+    1
+  } else {
+    0
+  }) + (if bsssz > 0 {
+    1
+  } else {
+    0
+  });
+  let mut coff: i64 = 64 + 56 * phnum;
   if machine != EM_X86_64 && machine != EM_AARCH64 {
     return Result.Err("elf: unknown e_machine " + format("{}", machine as i64));
   }
@@ -111,12 +144,8 @@ pub fn elf_static_rw(machine: i32, code: []u8, bsssz: i64) -> Result[[]u8, strin
   w16(mut w, 64);
   // e_phentsize
   w16(mut w, 56);
-  // e_phnum (the RW bss segment rides second)
-  if bsssz > 0 {
-    w16(mut w, 2);
-  } else {
-    w16(mut w, 1);
-  }
+  // e_phnum (the pool segment rides second, the RW bss third)
+  w16(mut w, phnum as u64);
   // e_shentsize
   w16(mut w, 0);
   // e_shnum
@@ -140,6 +169,21 @@ pub fn elf_static_rw(machine: i32, code: []u8, bsssz: i64) -> Result[[]u8, strin
   w64(mut w, (coff + len(code) as i64) as u64);
   // p_align
   w64(mut w, 4096);
+  // the pool PT_LOAD when literals pooled: R only, file-backed,
+  // mapped at POOL_BASE; the file offsets pad past the code to
+  // the 4096 congruence (p_offset ≡ p_vaddr mod page)
+  let mut pool_off: i64 = 0;
+  if has_pool {
+    pool_off = (coff + len(code) as i64 + 4095) / 4096 * 4096;
+    w32(mut w, 1);
+    w32(mut w, 4);
+    w64(mut w, pool_off as u64);
+    w64(mut w, POOL_BASE);
+    w64(mut w, POOL_BASE);
+    w64(mut w, len(pool) as u64);
+    w64(mut w, len(pool) as u64);
+    w64(mut w, 4096);
+  }
   // the second PT_LOAD when a bss was asked for: R|W, no file
   // bytes, mapped at BSS_BASE
   if bsssz > 0 {
@@ -152,11 +196,24 @@ pub fn elf_static_rw(machine: i32, code: []u8, bsssz: i64) -> Result[[]u8, strin
     w64(mut w, bsssz as u64);
     w64(mut w, 4096);
   }
-  // the image itself
+  // the image itself, then the pool tail (the pad bytes between
+  // are file filler only — no segment claims them)
   let mut i = 0;
   while i < len(code) as i32 {
     w8(mut w, code[i as usize] as u64);
     i = i + 1;
+  }
+  if has_pool {
+    let mut fi = coff + len(code) as i64;
+    while fi < pool_off {
+      w8(mut w, 0);
+      fi = fi + 1;
+    }
+    let mut pi = 0;
+    while pi < len(pool) as i32 {
+      w8(mut w, pool[pi as usize] as u64);
+      pi = pi + 1;
+    }
   }
   return Result.Ok(w.b.items());
 }

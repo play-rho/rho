@@ -808,11 +808,37 @@ fn op_uses(op: IrOp, r: u32) -> bool {
     IrOp.TagOf(v) => {
       return val_uses(v, r);
     },
+    // H3's pair-tail law: a slot op reads the row's lane vreg
+    // (row + idx) — a Get of lane 1 is the ONLY reader a pair's
+    // tail def ever has (the seam's pooled Const), so the use
+    // count must see it or DCE eats the def; a Set copies BOTH
+    // lanes to its dst pair, so it reads the row and the row's
+    // tail alike (conservative keeps-alive — the safe direction)
     IrOp.SlotGet(k, row, idx) => {
-      return val_uses(row, r);
+      if val_uses(row, r) {
+        return true;
+      }
+      match row {
+        Val.Reg(rb) => {
+          return rb + idx == r;
+        },
+        _ => {
+          return false;
+        },
+      }
     },
     IrOp.SlotSet(k, row, v, idx) => {
-      return val_uses(row, r) || val_uses(v, r);
+      if val_uses(row, r) || val_uses(v, r) {
+        return true;
+      }
+      match row {
+        Val.Reg(rb) => {
+          return rb + 1 == r;
+        },
+        _ => {
+          return false;
+        },
+      }
     },
     IrOp.EnumCtor(args, n) => {
       return vals_use(args, r);

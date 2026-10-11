@@ -254,7 +254,12 @@ if [ -x ./build/rho-self ]; then
   # native13 (the store/load round-trip) exec 42/40 on both arches
   # H2a: the walker discipline — native14 (structs carrying
   # structs, a Drop hook through the bss walker table) execs 43
-  for probe in native9 native10 native11 native12 native13 native14; do
+  # H3: strings + print — native2 (the slice-8 string refusal,
+  # unrefused) execs 42; native15 (printf per call site over the
+  # pool) execs 42 with its full stdout asserted; native16 (the
+  # stderr lane + the empty-string edge) execs 43 with both
+  # streams asserted
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -267,7 +272,24 @@ if [ -x ./build/rho-self ]; then
           -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
     rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
-    if [ "$probe" = native11 ]; then
+    if [ "$probe" = native2 ]; then
+      [ "$rc" = 42 ] || fail "cli2 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      say "leg 3 ok: native2 $arch exits 42 (the string program, unrefused by H3)"
+    elif [ "$probe" = native15 ]; then
+      [ "$rc" = 42 ] || fail "cli15 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^str: Hello, native world!$' \
+        || fail "cli15 $arch: the stdout is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^ok$' \
+        || fail "cli15 $arch: the checksum line is missing ($out)"
+      say "leg 3 ok: native15 $arch prints + exits 42 (the string pool)"
+    elif [ "$probe" = native16 ]; then
+      [ "$rc" = 43 ] || fail "cli16 $arch: expected rc=43, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^\[alpha\] \[\]$' \
+        || fail "cli16 $arch: the empty-string line is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^warning: the native stderr lane$' \
+        || fail "cli16 $arch: the stderr lane is missing ($out)"
+      say "leg 3 ok: native16 $arch asserts both streams + exits 43 (stderr + the empty literal)"
+    elif [ "$probe" = native11 ]; then
       [ "$rc" = 84 ] || fail "cli11 $arch: expected rc=84, got '${rc:-none}' ($out)"
       say "leg 3 ok: native11 $arch exits 84 (the cast surface)"
     elif [ "$probe" = native12 ]; then

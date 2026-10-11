@@ -1,0 +1,26 @@
+// native16.rho — H3's stderr lane + the empty-string edge: eprintf
+// writes through nwrite(2,..), a conditional string return rides
+// the empty literal (a zero-length pooled pair — its one-past
+// pointer never dereferences: a count-0 write touches nothing),
+// and two fns share the string-param surface.
+fn tag(s: string, n: i64) -> string {
+  printf("tagging {} bytes\n", len(s) as i64);
+  if n > 0 {
+    return s;
+  }
+  return "";
+}
+
+fn main() -> i32 {
+  eprintf("warning: the native stderr lane\n");
+  let a = tag("alpha", 1);
+  let b = tag("beta", 0);
+  printf("[{}] [{}]\n", a, b);
+  eprintf("done\n");
+  if len(a) == 5 {
+    if len(b) == 0 {
+      return 43;
+    }
+  }
+  return 9;
+}

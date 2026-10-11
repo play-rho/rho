@@ -51,6 +51,9 @@ use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
 use backends.native.isel_module_rt_w_amd64;
 use backends.native.isel_module_rt_w_arm64;
+use backends.native.isel_module_rt_wp_amd64;
+use backends.native.isel_module_rt_wp_arm64;
+use backends.native.elf_static_pool;
 use backends.native.WalkerSlot;
 use backends.wasm.gen_module;
 use backends.wasm.gen_module2;
@@ -2036,6 +2039,91 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
 
+// H3: the string pool — collect every BufLit over the REACHED fn
+// list in first-use order (deterministic; duplicates pool once),
+// then rewrite each onto two plain Consts: the ABSOLUTE pool
+// address (POOL_BASE + off — the isel's own Const machinery seats
+// it, no label threading rides the image) and the byte length.
+// The isel never sees a BufLit; the pair's two lanes were
+// allocated by the lowering itself.
+fn native_lower_pool(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
+  let mut strs = Vec[string] { buf: [], n: 0 };
+  let mut offs = Vec[i64] { buf: [], n: 0 };
+  let mut total: i64 = 0;
+  // the dedup is a linear scan — image literal counts are small
+  // and the order law (first use) is the pool's determinism
+  let mut fi: usize = 0;
+  while fi < funcs.len() {
+    let f = funcs.get(fi).get();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let mut b = f.blocks.get(bi).get();
+      let mut ni = Vec[Inst] { buf: [], n: 0 };
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        let mut done = false;
+        match ins.op {
+          IrOp.BufLit(sv) => {
+            if ins.dst as usize + 1 >= f.reg_tys.len() || f.reg_tys.get(ins.dst as usize).get() != IrTy.Buf2 || f.reg_tys.get(ins.dst as usize + 1).get() != IrTy.Buf2 {
+              return Result.Err("native: a buf literal needs its adjacent lane vregs");
+            }
+            let mut off: i64 = -1;
+            let mut si: usize = 0;
+            while si < strs.len() {
+              if strs.get(si).get() == sv {
+                off = offs.get(si).get();
+              }
+              si = si + 1;
+            }
+            if off < 0 {
+              // the EMPTY literal seats at offset 0: a zero-length
+              // write never dereferences, but its RELEASE still
+              // reads the guard — one-past-the-end would fall to
+              // the counted-block path and fault on garbage (the
+              // native16 first-exec catch)
+              if len(sv) == 0 {
+                off = 0;
+              } else {
+                off = total;
+              }
+              strs.push(sv);
+              offs.push(off);
+              total = total + len(sv) as i64;
+            }
+            ni.push(Inst { dst: ins.dst, op: IrOp.Const(Val.I64(5242880 + off)) });
+            ni.push(Inst { dst: ins.dst + 1, op: IrOp.Const(Val.I64(len(sv) as i64)) });
+            done = true;
+          },
+          _ => {},
+        }
+        if !done {
+          ni.push(ins);
+        }
+        ii = ii + 1;
+      }
+      b.insts = ni;
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  if total > 1048576 {
+    return Result.Err("native: the string pool over its 1MiB budget (" + format("{}", total) + " bytes)");
+  }
+  let mut pool = make([]u8, total as usize, 0);
+  let mut pi: usize = 0;
+  while pi < strs.len() {
+    let sv = strs.get(pi).get();
+    let base = offs.get(pi).get() as usize;
+    let mut ci: usize = 0;
+    while ci < len(sv) {
+      pool[base + ci] = sv[ci];
+      ci = ci + 1;
+    }
+    pi = pi + 1;
+  }
+  return Result.Ok(pool);
+}
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
   match modsys.load(path) {
     Result.Err(e) => {
@@ -2080,7 +2168,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                         Option.None => {},
                       }
                     }
-                    let le = lower_into(mut funcs, ck, ls, es, m, d, d.name);
+                    let le = lower_into_native(mut funcs, ck, ls, es, m, d, d.name);
                     if le != "" {
                       return Result.Err(le);
                     }
@@ -2090,7 +2178,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
-                        let le2 = lower_into(mut funcs, ck, ls, es, m, mm, mm.owner + "." + mm.name);
+                        let le2 = lower_into_native(mut funcs, ck, ls, es, m, mm, mm.owner + "." + mm.name);
                         if le2 != "" {
                           return Result.Err(le2);
                         }
@@ -2122,7 +2210,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                       Option.None => {},
                     }
                   }
-                  let le5 = lower_into(mut funcs, ck, ls, es, pm, d2, d2.name);
+                  let le5 = lower_into_native(mut funcs, ck, ls, es, pm, d2, d2.name);
                   if le5 != "" {
                     return Result.Err(le5);
                   }
@@ -2133,7 +2221,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 let mut ii2: usize = 0;
                 while ii2 < ck.ginsts.len() {
                   let inst = ck.ginsts.get(ii2).get();
-                  let le3 = lower_into(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name);
+                  let le3 = lower_into_native(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name);
                   if le3 != "" {
                     return Result.Err(le3);
                   }
@@ -2285,8 +2373,59 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 rt.push("k.sretain");
                 rt.push("k.srelease");
               }
+              // H3: the string pool — BufLit rewrites onto two
+              // Consts (the absolute pool address + the length)
+              // over the REACHED list; the pool bytes ride their
+              // own read-only segment and the kernel guards
+              // compare the pool top
+              let mut pool: []u8 = make([]u8, 0);
+              match native_lower_pool(ordered) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(pbytes) => {
+                  pool = pbytes;
+                },
+              }
+              // the printers the fmt walk may name — they join the
+              // rt list only when a call rides the image (the
+              // kernel's own conditional link law)
+              {
+                let mut wants_nprint = false;
+                let mut fi4: usize = 0;
+                while fi4 < ordered.len() {
+                  let f4 = ordered.get(fi4).get();
+                  let mut bi5: usize = 0;
+                  while bi5 < f4.blocks.len() {
+                    let b5 = f4.blocks.get(bi5).get();
+                    let mut ii5: usize = 0;
+                    while ii5 < b5.insts.len() {
+                      match b5.insts.get(ii5).get().op {
+                        IrOp.Call(tn2, _) => {
+                          if tn2 == "nprint_str" || tn2 == "nprint_i64" {
+                            wants_nprint = true;
+                          }
+                        },
+                        _ => {},
+                      }
+                      ii5 = ii5 + 1;
+                    }
+                    bi5 = bi5 + 1;
+                  }
+                  fi4 = fi4 + 1;
+                }
+                if wants_nprint {
+                  rt.push("nprint_str");
+                  rt.push("nprint_i64");
+                }
+              };
+              let pool_top: i64 = if len(pool) > 0 {
+                5242880 + len(pool) as i64
+              } else {
+                0
+              };
               if arch == "amd64" {
-                match isel_module_rt_w_amd64(ordered, rt, wslots) {
+                match isel_module_rt_wp_amd64(ordered, rt, wslots, pool_top) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -2298,12 +2437,12 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                       Result.Ok(stub) => {
                         // the kernel's bss window: 64 MiB of
                         // demand-zero pages (nalloc's own cap law)
-                        let elf64 = if kcalls {
-                          elf_static_rw(EM_X86_64, stub, 67108864)
+                        let bsssz: i64 = if kcalls {
+                          67108864
                         } else {
-                          elf_static(EM_X86_64, stub)
+                          0
                         };
-                        match elf64 {
+                        match elf_static_pool(EM_X86_64, stub, pool, bsssz) {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);
                           },
@@ -2317,7 +2456,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 }
               }
               if arch == "arm64" {
-                match isel_module_rt_w_arm64(ordered, rt, wslots) {
+                match isel_module_rt_wp_arm64(ordered, rt, wslots, pool_top) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -2327,12 +2466,12 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                         return Result.Err("stub: " + e2);
                       },
                       Result.Ok(stub) => {
-                        let elfarm = if kcalls {
-                          elf_static_rw(EM_AARCH64, stub, 67108864)
+                        let bsssz2: i64 = if kcalls {
+                          67108864
                         } else {
-                          elf_static(EM_AARCH64, stub)
+                          0
                         };
-                        match elfarm {
+                        match elf_static_pool(EM_AARCH64, stub, pool, bsssz2) {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);
                           },
@@ -2427,6 +2566,37 @@ pub fn dump_ir(path: string, after: string) -> string {
 }
 // lower one fn (and the closures its body discovers) through the
 // default pipeline into funcs; "" on success, the refusal else
+// H3: the lower entry with its lane flag — the native build
+// threads true (fmt calls desugar per call site onto the write
+// surface); the walk, the pass pipeline, and everything else are
+// the shared code, so the wasm lane stays byte-identical
+fn lower_into_t(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, native: bool) -> string {
+  match ir.lower_fn_all_t(ck, ls, es, m, d, native) {
+    Result.Err(e) => {
+      return "lower " + m.path + "." + who + ": " + e;
+    },
+    Result.Ok(all) => {
+      let mut i: usize = 0;
+      while i < all.len() {
+        let pl = ir.default_pipeline();
+        match pl.apply(all.get(i).get()) {
+          Result.Err(e2) => {
+            return "pass " + m.path + "." + who + ": " + e2;
+          },
+          Result.Ok(pf) => {
+            funcs.push(pf);
+          },
+        }
+        i = i + 1;
+      }
+      return "";
+    },
+  }
+  return "";
+}
+fn lower_into_native(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string) -> string {
+  return lower_into_t(mut funcs, ck, ls, es, m, d, who, true);
+}
 fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string) -> string {
   match ir.lower_fn_all(ck, ls, es, m, d) {
     Result.Err(e) => {

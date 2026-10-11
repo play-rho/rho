@@ -1,0 +1,7 @@
+fn main() -> i32 {
+  let a = "foo";
+  let b = "bar";
+  let c = a + b;
+  printf("{}\n", c);
+  return 0;
+}

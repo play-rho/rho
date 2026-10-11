@@ -1,0 +1,27 @@
+// native15.rho — H3's strings + print through REAL source: the
+// str literal pools in the read-only segment, the value rides
+// the (ptr,len) pair, printf desugars per call site onto
+// nprint_str/nprint_i64 writes. The exit code is a checksum over
+// the lengths so the exit-only legs still compare.
+fn greet(name: string) -> string {
+  return name;
+}
+
+fn main() -> i32 {
+  let s = "Hello, native world!";
+  let t = greet(s);
+  printf("str: {}\n", t);
+  printf("len: {}\n", len(t) as i64);
+  printf("bool: {} {}\n", len(t) > 0, len(t) < 0);
+  printf("esc: {{}} done\n");
+  printf("int: {} {} {}\n", 0 as i64, -42 as i64, len(t) as i64);
+  let u = "second string";
+  printf("{} and {}\n", t, u);
+  let chk = len(t) * 100 + len(u);
+  if chk == 2013 {
+    printf("ok\n");
+    return 42;
+  }
+  printf("bad checksum {}\n", chk as i64);
+  return 7;
+}

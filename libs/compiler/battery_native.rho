@@ -25,6 +25,9 @@ use backends.native.demo_exit_amd64;
 use backends.native.rt_fn_bytes_amd64;
 use backends.native.rt_fns_bytes_amd64;
 use backends.native.rt_fns_bytes_arm64;
+use backends.native.elf_static_pool;
+use backends.native.rt_fns_bytes_amd64_pool;
+use backends.native.rt_fns_bytes_arm64_pool;
 use backends.native.rt_fn_bytes_arm64;
 use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
@@ -2327,14 +2330,18 @@ test "native seam: a real rho source compiles to ELF on both arches; out-of-surf
       }
     },
   }
-  // a program whose IR leaves the slice (string len lowers a
-  // Ref lane) refuses BY NAME — the honest gate
+  // H3 UNREFUSED this fixture: native2 (the slice-8 string
+  // refusal, "the first program the seam ever refused") builds
+  // natively now — the pool + the (ptr,len) pair carry it; the
+  // honest gate moved to the fmt/width family below
   match build_native("tests/ir/native2.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the string program must refuse");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "not in"));
+      panic("the string program must build now: " + e);
+    },
+    Result.Ok(b) => {
+      // phnum 3: RX + the pool (the literal) + the bss window
+      // (len's release pulls the kernel in)
+      assert(b[56] == 3 && b[57] == 0);
     },
   }
   match build_native("tests/ir/native1.rho", "riscv") {
@@ -3654,5 +3661,235 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
         assert(str_contains(e, "sub-32 truncations"));
       },
     }
+  }
+}
+
+// ---- slice H3: strings + print ------------------------------------------------------
+// the literal bytes ride their own read-only PT_LOAD at POOL_BASE;
+// the pool guards compare the pool top; nprint_str pins its bytes;
+// the fmt surface's honest gates name their cuts
+fn img_str_at(b: []u8, off: usize, s: string) -> bool {
+  if off + len(s) > len(b) {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < len(s) {
+    if b[off + i] != s[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+test "native seam H3: the string pool — the R segment at 0x500000, file-backed and congruent, the literals byte-exact" {
+  match build_native("tests/ir/native15.rho", "arm64") {
+    Result.Err(e) => {
+      panic("h3-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // three phdrs now: RX code, R pool, RW bss
+      assert(b[56] == 3 && b[57] == 0);
+      // the entry sits past all three (+232)
+      assert(b[24] == 232 && b[25] == 0 && b[26] == 64 && b[27] == 0);
+      // the pool phdr (second): PT_LOAD, flags R(4), vaddr 0x500000
+      let ph: usize = 64 + 56;
+      assert(b[ph] == 1 && b[ph + 1] == 0);
+      assert(b[ph + 4] == 4 && b[ph + 5] == 0 && b[ph + 6] == 0 && b[ph + 7] == 0);
+      assert(b[ph + 16] == 0 && b[ph + 17] == 0 && b[ph + 18] == 80 && b[ph + 19] == 0 && b[ph + 20] == 0);
+      // file-backed: filesz == memsz (the low words agree)
+      assert(b[ph + 32] == b[ph + 40] && b[ph + 33] == b[ph + 41] && b[ph + 34] == b[ph + 42] && b[ph + 35] == b[ph + 43]);
+      // 4096-aligned
+      assert(b[ph + 48] == 0 && b[ph + 49] == 16 && b[ph + 50] == 0 && b[ph + 51] == 0);
+      // p_offset congruent with p_vaddr (mod the page)
+      let poff = b[ph + 8] as i64 | b[ph + 9] as i64 << 8 | b[ph + 10] as i64 << 16 | b[ph + 11] as i64 << 24;
+      assert(poff % 4096 == 0);
+      // the FIRST-USE law: the pool's head literal is the let-bound
+      // "Hello, native world!" (the empty-literal offset law seats
+      // zero-length entries at 0 too — nothing reads them)
+      assert(img_str_at(b, poff as usize, "Hello, native world!"));
+      // the bss phdr rides third: RW at 0x600000
+      let bh: usize = 64 + 112;
+      assert(b[bh] == 1 && b[bh + 1] == 0);
+      assert(b[bh + 4] == 6);
+      assert(b[bh + 16] == 0 && b[bh + 18] == 96 && b[bh + 19] == 0);
+    },
+  }
+  // the amd64 twin carries the same container law
+  match build_native("tests/ir/native15.rho", "amd64") {
+    Result.Err(e) => {
+      panic("h3-amd64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(b2[56] == 3 && b2[57] == 0);
+      assert(b2[24] == 232 && b2[26] == 64);
+      let ph2: usize = 64 + 56;
+      assert(b2[ph2 + 4] == 4);
+      assert(b2[ph2 + 18] == 80);
+    },
+  }
+  // the pool-free images keep their historical shapes: native1 ONE
+  // segment, native12 TWO (the conditional link law held)
+  match build_native("tests/ir/native1.rho", "arm64") {
+    Result.Ok(b3) => {
+      assert(b3[56] == 1 && b3[57] == 0);
+    },
+    Result.Err(e3) => {
+      panic("h3-n1: " + e3);
+    },
+  }
+  match build_native("tests/ir/native12.rho", "arm64") {
+    Result.Ok(b4) => {
+      assert(b4[56] == 2 && b4[57] == 0);
+    },
+    Result.Err(e4) => {
+      panic("h3-n12: " + e4);
+    },
+  }
+}
+test "native rt H3: nprint_str pins its exact bytes on both ISAs" {
+  match rt_fn_bytes_amd64("nprint_str") {
+    Result.Err(e) => {
+      panic("nps-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov rdx,rsi; mov rsi,rdi; mov rdi,1; mov eax,1; syscall; ret
+      assert(len(b) == 21);
+      assert(b[0] == 72 && b[1] == 137 && b[2] == 242);
+      assert(b[3] == 72 && b[4] == 137 && b[5] == 254);
+      assert(b[6] == 72 && b[7] == 199 && b[8] == 199 && b[9] == 1 && b[10] == 0 && b[11] == 0 && b[12] == 0);
+      assert(b[13] == 184 && b[14] == 1 && b[15] == 0 && b[16] == 0 && b[17] == 0);
+      assert(b[18] == 15 && b[19] == 5);
+      assert(b[20] == 195);
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_str") {
+    Result.Err(e) => {
+      panic("nps-arm64: " + e);
+    },
+    Result.Ok(w) => {
+      // mov x2,x1; mov x1,x0; movz x0,#1; movz x8,#64; svc #0; ret
+      assert(len(w) == 24);
+      assert(w[0] == 226 && w[1] == 3 && w[2] == 1 && w[3] == 170);
+      assert(w[4] == 225 && w[5] == 3 && w[6] == 0 && w[7] == 170);
+      assert(w[8] == 32 && w[9] == 0 && w[10] == 128 && w[11] == 210);
+      assert(w[12] == 8 && w[13] == 8 && w[14] == 128 && w[15] == 210);
+      assert(w[16] == 1 && w[17] == 0 && w[18] == 0 && w[19] == 212);
+      assert(w[20] == 192 && w[21] == 3 && w[22] == 95 && w[23] == 214);
+    },
+  }
+}
+test "native rt H3: the pool guards name the pool top (the H1b dead compare became the law)" {
+  // amd64 k.srelease with pool_top 0x500015: cmp rdi, imm32; jb
+  // k.srelease calls fn_k.release — the shared builder needs both
+  let names = Vec[string] { buf: ["k.srelease", "k.release"], n: 2 };
+  match rt_fns_bytes_amd64_pool(names, 5242901) {
+    Result.Err(e) => {
+      panic("guard-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // cmp rdi, imm32 = REX.W 81 /7 id; jb rel32
+      assert(b[0] == 72 && b[1] == 129 && b[2] == 255);
+      assert(b[3] == 21 && b[4] == 0 && b[5] == 80 && b[6] == 0);
+      assert(b[7] == 15 && b[8] == 130);
+    },
+  }
+  // pool_top 0 keeps H1b's dead compare byte-identical
+  match rt_fns_bytes_amd64(names) {
+    Result.Ok(b2) => {
+      assert(b2[0] == 72 && b2[1] == 129 && b2[2] == 255 && b2[3] == 0 && b2[4] == 0 && b2[5] == 0 && b2[6] == 0);
+    },
+    Result.Err(e2) => {
+      panic("guard0-amd64: " + e2);
+    },
+  }
+  // arm64 k.sretain with a pool: movz x9; movk x9 (lsl 16); cmp x0,x9
+  let names2 = Vec[string] { buf: ["k.sretain", "k.release", "k.retain"], n: 3 };
+  match rt_fns_bytes_arm64_pool(names2, 5242901) {
+    Result.Err(e) => {
+      panic("guard-arm64: " + e);
+    },
+    Result.Ok(w) => {
+      // movz x9,#0x15 = D28002A9
+      assert(w[0] == 169 && w[1] == 2 && w[2] == 128 && w[3] == 210);
+      // movk x9,#0x50,lsl#16 = F2A00A09
+      assert(w[4] == 9 && w[5] == 10 && w[6] == 160 && w[7] == 242);
+      // cmp x0,x9 = EB09001F
+      assert(w[8] == 31 && w[9] == 0 && w[10] == 9 && w[11] == 235);
+    },
+  }
+  // the pool cap refuses by name
+  let big = make([]u8, 1048577, 0);
+  match elf_static_pool(EM_X86_64, big, big, 0) {
+    Result.Ok(_) => {
+      panic("the pool cap must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "1MiB budget"));
+    },
+  }
+}
+test "native seam H3: the fmt surface's honest gates refuse by name" {
+  // the f64 hole
+  match build_native("tests/ir/native17.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the f64 hole must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native fmt f64 hole"));
+    },
+  }
+  // the directive
+  match build_native("tests/ir/native18.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the directive must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native fmt directive"));
+    },
+  }
+  // the u64 hole
+  match build_native("tests/ir/native19.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the u64 hole must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native fmt u64 hole"));
+    },
+  }
+  // the format verb
+  match build_native("tests/ir/native20.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the format verb must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native format verb"));
+    },
+  }
+  // the stderr int hole
+  match build_native("tests/ir/native21.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the eprintf int hole must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native eprintf int hole"));
+    },
+  }
+  // the concat (the wasm builder kernel is not a native fn)
+  match build_native("tests/ir/native22.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the concat must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "k.strcat2"));
+    },
+  }
+  // the byte-index load (the sub-32 width law)
+  match build_native("tests/ir/native23.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the byte load must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the load width 'u8'"));
+    },
   }
 }

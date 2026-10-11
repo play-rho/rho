@@ -154,6 +154,13 @@ pub struct Lower {
   clos: Vec[IrFunc],
   // the per-fn closure counter (names ride it: f$cl0, f$cl1...)
   nclos: i32,
+  // H3: the native lane's lowering flag — set ONLY by the native
+  // build path (driver.build_native); the wasm lane keeps false
+  // and lowers every shape exactly as before (the canary law).
+  // Today it reroutes fmt calls (printf/eprintf) onto the
+  // per-call-site write sequence — the wasm builder kernel has
+  // no native twin
+  native: bool,
 }
 // ---- scopes: the counting law's death side ------------------------------------------------
 //

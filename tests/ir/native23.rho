@@ -1,0 +1,6 @@
+fn main() -> i32 {
+  let s = "AB";
+  let b = s[0];
+  printf("{}\n", b as i64);
+  return 0;
+}

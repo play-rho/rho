@@ -1,0 +1,5 @@
+fn main() -> i32 {
+  let s = format("{}-{}", "a", "b");
+  printf("{}\n", s);
+  return 0;
+}

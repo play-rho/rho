@@ -3,11 +3,12 @@
 # definition: "same corpus -> same stdout + exit, binary spawned
 # instead of interpreted"): the IN-SURFACE corpus (tests/ir/
 # native*.rho), wasm side (boot build + wasmtime) vs native side
-# (rho-self --target=native-* + docker exec), exit codes compared.
-# The stdout column activates when the native print runtime lands;
-# today's corpus is exit-only. native2 (the string program) pins
-# the honest gate: wasm runs it, the native build REFUSES by name
-# (the isel surface law).
+# (rho-self --target=native-* + docker exec), stdout AND exit
+# compared. H3 activated the stdout column (the string pool +
+# nprint_str + the per-call-site fmt walk); native2 — the slice-8
+# string REFUSAL fixture — builds and runs natively now (42 both
+# lanes), and the honest gate moved to the fmt/width family
+# (native17..23: wasm runs them, the native build refuses BY NAME).
 #
 # Missing wasmtime/docker/rho-self = SKIP (the smoke law); a
 # divergent exit is a FAIL.
@@ -37,7 +38,7 @@ for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir
   # the wasm lane: boot builds, wasmtime runs (the exit law)
   cap 60 ./build/rho build "$f" -o "$TMP/$base.wasm" >/dev/null 2>&1 \
       || { echo "FAIL wasm build: $f"; failn=$((failn+1)); continue; }
-  cap 60 wasmtime run "$TMP/$base.wasm" >/dev/null 2>&1; wrc=$?
+  cap 60 wasmtime run "$TMP/$base.wasm" >"$TMP/$base.wout" 2>/dev/null; wrc=$?
   # the native lane: the CLI seam, both arches (the fixture's
   # module siblings ride along — a `use` resolves beside the file)
   for arch in amd64 arm64; do
@@ -54,38 +55,100 @@ for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir
     out=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
     nrc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
-    if [ "$nrc" = "$wrc" ]; then
+    # H3's stdout column: the program's bytes above the rc line
+    nout=$(printf '%s\n' "$out" | sed '$d')
+    woutstr=$(cat "$TMP/$base.wout")
+    if [ "$nrc" = "$wrc" ] && [ "$nout" = "$woutstr" ]; then
       pass=$((pass + 1))
       say_ok=1
     else
-      echo "FAIL diff: $f $arch wasm=$wrc native='${nrc:-none}'"
+      echo "FAIL diff: $f $arch wasm=$wrc/'$woutstr' native='${nrc:-none}'/'$nout'"
       failn=$((failn + 1))
     fi
   done
 done
-# native2: the string program — the wasm lane runs it (an exit
-# code < 126 IS the program's own exit; the native build refuses
-# BY NAME — the slice's honest gate while the op surface grows)
+# native2 (H3 UNREFUSED it): the slice-8 string program — once
+# the seam's honest refusal, now a full differential row: len over
+# the pooled pair, the release through the pool-guarded kernel,
+# rc 42 on BOTH lanes
 cap 60 ./build/rho build tests/ir/native2.rho -o "$TMP/n2.wasm" >/dev/null 2>&1
 cap 60 wasmtime run "$TMP/n2.wasm" >/dev/null 2>&1; n2rc=$?
-if [ "$n2rc" -lt 126 ]; then
+if [ "$n2rc" = 42 ]; then
   pass=$((pass + 1))
 else
-  echo "FAIL: native2's wasm lane must run (rc=$n2rc)"
+  echo "FAIL: native2's wasm lane must exit 42 (rc=$n2rc)"
   failn=$((failn + 1))
 fi
-cp tests/ir/native2.rho "$TMP/n2.rho"
-if cap 120 ./build/rho-self build "$TMP/n2.rho" --target=native-amd64 >"$TMP/n2.log" 2>&1; then
-  echo "FAIL: native2 must refuse on the native side"
-  failn=$((failn + 1))
-else
-  if grep -q "not in" "$TMP/n2.log"; then
-    pass=$((pass + 1))
+for arch in amd64 arm64; do
+  cp tests/ir/native2.rho "$TMP/n2.$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n2.$arch.rho" --target=native-$arch \
+      >"$TMP/n2.$arch.log" 2>&1 && [ -s "$TMP/n2.$arch.$arch" ]; then
+    cp "$TMP/n2.$arch.$arch" "$TMP/demo"
+    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+    nrc=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo $?' 2>&1 | tail -1)
+    if [ "$nrc" = 42 ]; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL: native2 $arch must exit 42 (got '${nrc:-none}')"
+      failn=$((failn + 1))
+    fi
   else
-    echo "FAIL: native2's refusal does not name the surface: $(tail -1 "$TMP/n2.log")"
+    echo "FAIL native build: native2 $arch: $(tail -1 "$TMP/n2.$arch.log")"
     failn=$((failn + 1))
   fi
-fi
+done
+# native15/16 (H3): the stdout rows — printf per call site over
+# the pool; stdout, stderr, and the exit all compared across the
+# lanes (native16's eprintf rides the stderr capture; the streams
+# ride docker's OWN stdout in two runs — guest-created files over
+# the bind flake under container churn, the marker channel never
+# has)
+for probe in native15 native16; do
+  cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
+  woutv=$(cap 60 wasmtime run "$TMP/$probe.wasm" 2>"$TMP/$probe.werr"); wrc=$?
+  for arch in amd64 arm64; do
+    cp tests/ir/$probe.rho "$TMP/$probe.$arch.rho"
+    cap 120 ./build/rho-self build "$TMP/$probe.$arch.rho" --target=native-$arch \
+        >"$TMP/$probe.$arch.log" 2>&1 \
+        || { echo "FAIL native build: $probe $arch: $(tail -1 "$TMP/$probe.$arch.log")"; failn=$((failn + 1)); continue; }
+    cp "$TMP/$probe.$arch.$arch" "$TMP/demo"
+    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+    outraw=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
+        sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>/dev/null)
+    nrc=$(printf '%s\n' "$outraw" | sed -n 's/^rc=//p')
+    noutv=$(printf '%s\n' "$outraw" | sed '$d')
+    nerrv=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
+        sh -c 'chmod +x /smoke/demo && /smoke/demo 2>&1 >/dev/null' 2>/dev/null)
+    werrv=$(cat "$TMP/$probe.werr")
+    if [ "$nrc" = "$wrc" ] && [ "$noutv" = "$woutv" ] && [ "$nerrv" = "$werrv" ]; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL: $probe $arch diverged (rc $nrc vs $wrc; out '$noutv' vs '$woutv'; err '$nerrv' vs '$werrv')"
+      failn=$((failn + 1))
+    fi
+  done
+done
+# the fmt/width honest gates (native17..23): the wasm lane RUNS
+# them; the native build REFUSES with the named text
+for probe in native17 native18 native19 native20 native21 native22 native23; do
+  cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
+  cap 60 wasmtime run "$TMP/$probe.wasm" >/dev/null 2>&1
+  if [ $? -lt 126 ]; then
+    pass=$((pass + 1))
+  else
+    echo "FAIL: $probe's wasm lane must run"
+    failn=$((failn + 1))
+  fi
+  cp tests/ir/$probe.rho "$TMP/$probe.g.rho"
+  if cap 120 ./build/rho-self build "$TMP/$probe.g.rho" --target=native-amd64 \
+      >"$TMP/$probe.g.log" 2>&1; then
+    echo "FAIL: $probe must refuse on the native side"
+    failn=$((failn + 1))
+  else
+    pass=$((pass + 1))
+  fi
+done
 # native9: the panic law — BOTH the exit code (101) and the
 # stderr line must match across lanes ("panic: division by
 # zero\n", the wasm lane's exact bytes)

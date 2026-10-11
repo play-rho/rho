@@ -1205,6 +1205,17 @@ fn cast_int_ok(to: IrTy) -> bool {
   }
   return false;
 }
+// H3's honest gate: the integer Load/Store paths emit exactly the
+// 4- and 8-byte widths (mov r32 / mov r64; the arm64 W/X twins) —
+// a byte/half lane would silently read wide (the high bytes ride
+// the neighbors in), so anything narrower or pointer-shaped
+// refuses BY NAME until its own width arm lands
+fn mem_ty_ok(t: IrTy) -> bool {
+  // F64 rides its own lane-3 path (8b's movsd / D-width arms);
+  // Ref rides the 8-byte integer tail (a native block address
+  // is a whole GPR — native14's struct-field stores proved it)
+  return t == IrTy.I32 || t == IrTy.U32 || t == IrTy.Bool || t == IrTy.I64 || t == IrTy.U64 || t == IrTy.F64 || t == IrTy.Ref;
+}
 fn ir_ty_name(t: IrTy) -> string {
   match t {
     IrTy.I8 => {
@@ -1239,6 +1250,9 @@ fn ir_ty_name(t: IrTy) -> string {
     },
     IrTy.Bool => {
       return "bool";
+    },
+    IrTy.Ref => {
+      return "ref";
     },
     _ => {
       return "ty";
@@ -2017,14 +2031,20 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               return Result.Err("isel_amd64: compare kind not in the slice");
             }
           },
-          IrOp.Load(_, _, off) => {
+          IrOp.Load(lw9, _, off) => {
             if off < 0 || off > 32760 {
               return Result.Err("isel_amd64: load offset out of the slice");
             }
+            if !mem_ty_ok(lw9) {
+              return Result.Err("isel_amd64: the load width '" + ir_ty_name(lw9) + "' rides a later cut (i32/u32/bool/i64/u64 only)");
+            }
           },
-          IrOp.Store(_, _, _, off) => {
+          IrOp.Store(sw9, _, _, off) => {
             if off < 0 || off > 32760 {
               return Result.Err("isel_amd64: store offset out of the slice");
+            }
+            if !mem_ty_ok(sw9) {
+              return Result.Err("isel_amd64: the store width '" + ir_ty_name(sw9) + "' rides a later cut (i32/u32/bool/i64/u64 only)");
             }
           },
           IrOp.SlotGet(k2, b2, i2) => {
@@ -3600,37 +3620,86 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           a.rel32("fn_" + name, 0);
           // the dst: home <- rax (gpr) or xmm0 (f64); or its slot
           {
-            // H1a: a buf2 result seats BOTH lanes (rax, rdx)
+            // H1a: a buf2 result seats BOTH lanes (rax, rdx) —
+            // the SEAT-ORDER LAW (H3's first-exec catch): lane 0
+            // reads rax and lane 1 rdx, so a home ON the other
+            // lane's source clobbers it before its read (a
+            // lane-0 home in rdx fed lane 1 the pointer as its
+            // length); seat the endangered lane first, and the
+            // full rax<->rdx swap parks rdx through r10 (both
+            // excluded from allocation)
             if pdst {
               let h0 = sel.reg_of.get(ins.dst as usize).get();
+              let h1 = sel.reg_of.get(ins.dst as usize + 1).get();
+              let mut h0c: i32 = -1;
               if h0 != "" {
                 match amd64_regcode(h0) {
                   Result.Err(e) => {
                     return Result.Err(e);
                   },
                   Result.Ok(hr) => {
-                    if hr != 0 {
-                      emit_rr(mut a, 137, 0, hr);
-                    }
+                    h0c = hr;
                   },
                 }
-              } else {
-                emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get());
               }
-              let h1 = sel.reg_of.get(ins.dst as usize + 1).get();
+              let mut h1c: i32 = -1;
               if h1 != "" {
                 match amd64_regcode(h1) {
                   Result.Err(e) => {
                     return Result.Err(e);
                   },
                   Result.Ok(hr) => {
-                    if hr != 2 {
-                      emit_rr(mut a, 137, 2, hr);
-                    }
+                    h1c = hr;
                   },
                 }
+              }
+              if h0c == 2 && h1c == 0 {
+                // the swap: r10 parks rdx, then both lanes seat
+                emit_rr(mut a, 137, 2, 10);
+                if h0 != "" {
+                  emit_rr(mut a, 137, 0, h0c);
+                } else {
+                  emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get());
+                }
+                if h1 != "" {
+                  emit_rr(mut a, 137, 10, h1c);
+                } else {
+                  emit_spill_store(mut a, 10, sel.slot_of.get(ins.dst as usize + 1).get());
+                }
               } else {
-                emit_spill_store(mut a, 2, sel.slot_of.get(ins.dst as usize + 1).get());
+                if h0c == 2 {
+                  // lane 0's seat clobbers rdx — lane 1 reads it
+                  // first
+                  if h1 != "" {
+                    if h1c != 2 {
+                      emit_rr(mut a, 137, 2, h1c);
+                    }
+                  } else {
+                    emit_spill_store(mut a, 2, sel.slot_of.get(ins.dst as usize + 1).get());
+                  }
+                  if h0 != "" {
+                    if h0c != 0 {
+                      emit_rr(mut a, 137, 0, h0c);
+                    }
+                  } else {
+                    emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get());
+                  }
+                } else {
+                  if h0 != "" {
+                    if h0c != 0 {
+                      emit_rr(mut a, 137, 0, h0c);
+                    }
+                  } else {
+                    emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get());
+                  }
+                  if h1 != "" {
+                    if h1c != 2 {
+                      emit_rr(mut a, 137, 2, h1c);
+                    }
+                  } else {
+                    emit_spill_store(mut a, 2, sel.slot_of.get(ins.dst as usize + 1).get());
+                  }
+                }
               }
             } else if lane_at(f, ins.dst as i32) == 3 {
               let home = sel.reg_of.get(ins.dst as usize).get();
@@ -3716,36 +3785,92 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             emit_movq_xmm_gpr(mut a, 0, 10);
           },
           Val.Reg(r) => {
-            // H1a: a Buf2 return rides the (rax, rdx) pair
+            // H1a: a Buf2 return rides the (rax, rdx) pair —
+            // the RET-SEAT ORDER LAW (the call-seat twin): the
+            // rdx move must not read an already-rewritten rax.
+            // The hazard is visible in the homes BEFORE any
+            // materialization (a register home names its seat),
+            // so the colliding shapes reorder and the swap parks
+            // through r11 — every non-colliding shape keeps its
+            // exact bytes
             if f.ret == IrTy.Buf2 {
               if r as usize + 1 >= nr || !pair_tail_ok(f, r) {
                 return Result.Err("isel_amd64: a buf2 return needs its adjacent lane vreg");
               }
-              match sel_opnd(mut sel, mut a, Val.Reg(r)) {
-                Result.Err(e) => {
-                  return Result.Err(e);
-                },
-                Result.Ok(lo) => {
-                  match pm_emit_mov_amd64(mut a, "rax", lo) {
+              let h1n = sel.reg_of.get(r as usize + 1).get();
+              let h0n = sel.reg_of.get(r as usize).get();
+              if h1n == "rax" && h0n == "rdx" {
+                // the swap: lane 0 parks in r11 while rdx takes
+                // lane 1 out of rax
+                match pm_emit_mov_amd64(mut a, "r11", "rdx") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
+                }
+                match pm_emit_mov_amd64(mut a, "rdx", "rax") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
+                }
+                match pm_emit_mov_amd64(mut a, "rax", "r11") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
+                }
+              } else {
+                if h1n == "rax" {
+                  // lane 1's home IS rax — move it out BEFORE the
+                  // rax write (its sel_opnd is emission-free)
+                  match pm_emit_mov_amd64(mut a, "rdx", "rax") {
                     Result.Err(e) => {
                       return Result.Err(e);
                     },
                     Result.Ok(_) => {},
                   }
-                },
-              }
-              match sel_opnd(mut sel, mut a, Val.Reg(r + 1)) {
-                Result.Err(e) => {
-                  return Result.Err(e);
-                },
-                Result.Ok(hi) => {
-                  match pm_emit_mov_amd64(mut a, "rdx", hi) {
+                  match sel_opnd(mut sel, mut a, Val.Reg(r)) {
                     Result.Err(e) => {
                       return Result.Err(e);
                     },
-                    Result.Ok(_) => {},
+                    Result.Ok(lo) => {
+                      match pm_emit_mov_amd64(mut a, "rax", lo) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(_) => {},
+                      }
+                    },
                   }
-                },
+                } else {
+                  match sel_opnd(mut sel, mut a, Val.Reg(r)) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(lo) => {
+                      match pm_emit_mov_amd64(mut a, "rax", lo) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(_) => {},
+                      }
+                    },
+                  }
+                  match sel_opnd(mut sel, mut a, Val.Reg(r + 1)) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hi) => {
+                      match pm_emit_mov_amd64(mut a, "rdx", hi) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(_) => {},
+                      }
+                    },
+                  }
+                }
               }
             } else if lane_at(f, r as i32) == 3 {
               match sel_opnd(mut sel, mut a, Val.Reg(r)) {
@@ -4983,14 +5108,20 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               return Result.Err("isel_arm64: compare kind not in the slice");
             }
           },
-          IrOp.Load(_, _, off) => {
+          IrOp.Load(lw9, _, off) => {
             if off < 0 || off > 32760 || off % 8 != 0 {
               return Result.Err("isel_arm64: load offset must be an 8-aligned imm12 word");
             }
+            if !mem_ty_ok(lw9) {
+              return Result.Err("isel_arm64: the load width '" + ir_ty_name(lw9) + "' rides a later cut (i32/u32/bool/i64/u64 only)");
+            }
           },
-          IrOp.Store(_, _, _, off) => {
+          IrOp.Store(sw9, _, _, off) => {
             if off < 0 || off > 32760 || off % 8 != 0 {
               return Result.Err("isel_arm64: store offset must be an 8-aligned imm12 word");
+            }
+            if !mem_ty_ok(sw9) {
+              return Result.Err("isel_arm64: the store width '" + ir_ty_name(sw9) + "' rides a later cut (i32/u32/bool/i64/u64 only)");
             }
           },
           IrOp.SlotGet(k2, b2, i2) => {
@@ -6385,40 +6516,94 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           a.note_branch("fn_" + name, 2483027968 as u32, 26);
           // the dst: home <- x0 (ORR) or v0 (FMOV), or its slot
           {
-            // H1a: a buf2 result seats BOTH lanes (x0, x1)
+            // H1a: a buf2 result seats BOTH lanes (x0, x1) —
+            // the SEAT-ORDER LAW (the amd64 twin): a home on the
+            // other lane's source clobbers it before its read;
+            // seat the endangered lane first, the full x0<->x1
+            // swap parks x1 through x10 (excluded from
+            // allocation)
             if pdst {
               let h0 = sel.reg_of.get(ins.dst as usize).get();
+              let h1 = sel.reg_of.get(ins.dst as usize + 1).get();
+              let mut h0c: i32 = -1;
               if h0 != "" {
                 match arm64_regcode(h0) {
                   Result.Err(e) => {
                     return Result.Err(e);
                   },
                   Result.Ok(hr) => {
-                    if hr != 0 {
-                      let w = 2852127712 as i64 | hr as i64;
-                      a.emit32le(w as u32);
-                    }
+                    h0c = hr;
                   },
                 }
-              } else {
-                arm64_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get() * 8);
               }
-              let h1 = sel.reg_of.get(ins.dst as usize + 1).get();
+              let mut h1c: i32 = -1;
               if h1 != "" {
                 match arm64_regcode(h1) {
                   Result.Err(e) => {
                     return Result.Err(e);
                   },
                   Result.Ok(hr) => {
-                    if hr != 1 {
-                      // MOV Xd, X1 = ORR Xd, XZR, X1
-                      let w = 2852127712 as i64 | (1 << 16) as i64 | hr as i64;
-                      a.emit32le(w as u32);
-                    }
+                    h1c = hr;
                   },
                 }
+              }
+              if h0c == 1 && h1c == 0 {
+                // the swap: x10 parks x1, then both lanes seat
+                mn_mov_x(mut a, 10, 1);
+                if h0 != "" {
+                  if h0c != 0 {
+                    let w = 2852127712 as i64 | h0c as i64;
+                    a.emit32le(w as u32);
+                  }
+                } else {
+                  arm64_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get() * 8);
+                }
+                if h1 != "" {
+                  // MOV Xd, X10 = ORR Xd, XZR, X10
+                  let w = 2852127712 as i64 | (10 << 16) as i64 | h1c as i64;
+                  a.emit32le(w as u32);
+                } else {
+                  arm64_spill_store(mut a, 10, sel.slot_of.get(ins.dst as usize + 1).get() * 8);
+                }
               } else {
-                arm64_spill_store(mut a, 1, sel.slot_of.get(ins.dst as usize + 1).get() * 8);
+                if h0c == 1 {
+                  // lane 0's seat clobbers x1 — lane 1 reads it
+                  // first
+                  if h1 != "" {
+                    if h1c != 1 {
+                      let w = 2852127712 as i64 | (1 << 16) as i64 | h1c as i64;
+                      a.emit32le(w as u32);
+                    }
+                  } else {
+                    arm64_spill_store(mut a, 1, sel.slot_of.get(ins.dst as usize + 1).get() * 8);
+                  }
+                  if h0 != "" {
+                    if h0c != 0 {
+                      let w = 2852127712 as i64 | h0c as i64;
+                      a.emit32le(w as u32);
+                    }
+                  } else {
+                    arm64_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get() * 8);
+                  }
+                } else {
+                  if h0 != "" {
+                    if h0c != 0 {
+                      let w = 2852127712 as i64 | h0c as i64;
+                      a.emit32le(w as u32);
+                    }
+                  } else {
+                    arm64_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get() * 8);
+                  }
+                  if h1 != "" {
+                    if h1c != 1 {
+                      // MOV Xd, X1 = ORR Xd, XZR, X1
+                      let w = 2852127712 as i64 | (1 << 16) as i64 | h1c as i64;
+                      a.emit32le(w as u32);
+                    }
+                  } else {
+                    arm64_spill_store(mut a, 1, sel.slot_of.get(ins.dst as usize + 1).get() * 8);
+                  }
+                }
               }
             } else if lane_at(f, ins.dst as i32) == 3 {
               let home = sel.reg_of.get(ins.dst as usize).get();
@@ -6505,36 +6690,88 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             arm64_fmov_from_gpr(mut a, 0, 17);
           },
           Val.Reg(r) => {
-            // H1a: a Buf2 return rides the (x0, x1) pair
+              // H1a: a Buf2 return rides the (x0, x1) pair —
+            // the RET-SEAT ORDER LAW (the amd64 twin): the x1
+            // move must not read an already-rewritten x0; the
+            // hazard is visible in the homes, the swap parks
+            // through x16, and every non-colliding shape keeps
+            // its exact bytes
             if f.ret == IrTy.Buf2 {
               if r as usize + 1 >= nr || !pair_tail_ok(f, r) {
                 return Result.Err("isel_arm64: a buf2 return needs its adjacent lane vreg");
               }
-              match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
-                Result.Err(e) => {
-                  return Result.Err(e);
-                },
-                Result.Ok(lo) => {
-                  match pm_mov_arm64(mut a, "x0", lo) {
+              let h1n = sel.reg_of.get(r as usize + 1).get();
+              let h0n = sel.reg_of.get(r as usize).get();
+              if h1n == "x0" && h0n == "x1" {
+                // the swap: lane 0 parks in x16 while x1 takes
+                // lane 1 out of x0
+                match pm_mov_arm64(mut a, "x16", "x1") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
+                }
+                match pm_mov_arm64(mut a, "x1", "x0") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
+                }
+                match pm_mov_arm64(mut a, "x0", "x16") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
+                }
+              } else {
+                if h1n == "x0" {
+                  match pm_mov_arm64(mut a, "x1", "x0") {
                     Result.Err(e) => {
                       return Result.Err(e);
                     },
                     Result.Ok(_) => {},
                   }
-                },
-              }
-              match sel_opnd64(mut sel, mut a, Val.Reg(r + 1)) {
-                Result.Err(e) => {
-                  return Result.Err(e);
-                },
-                Result.Ok(hi) => {
-                  match pm_mov_arm64(mut a, "x1", hi) {
+                  match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
                     Result.Err(e) => {
                       return Result.Err(e);
                     },
-                    Result.Ok(_) => {},
+                    Result.Ok(lo) => {
+                      match pm_mov_arm64(mut a, "x0", lo) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(_) => {},
+                      }
+                    },
                   }
-                },
+                } else {
+                  match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(lo) => {
+                      match pm_mov_arm64(mut a, "x0", lo) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(_) => {},
+                      }
+                    },
+                  }
+                  match sel_opnd64(mut sel, mut a, Val.Reg(r + 1)) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hi) => {
+                      match pm_mov_arm64(mut a, "x1", hi) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(_) => {},
+                      }
+                    },
+                  }
+                }
               }
             } else if lane_at(f, r as i32) == 3 {
               match sel_opnd64(mut sel, mut a, Val.Reg(r)) {
@@ -6905,6 +7142,13 @@ pub fn mn_add_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
 // SUB Xd, Xn, #imm12 (the stack scratch seat)
 pub fn mn_sub_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
   let w = 3506438144 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// SUBS Xd, Xn, #imm12 (the flag-setting form — rd=31 reads as
+// XZR here, so SUBS XZR, Xn, #imm IS cmp Xn, #imm; the imm12 cap
+// still applies, wide comparands seat a scratch first)
+pub fn mn_subs_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
+  let w = 3707164672 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // mov r64, [r64] (REX.W 8B /r, mod=00 — the indirect load)
@@ -7417,6 +7661,14 @@ pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
 }
 
 pub fn rt_emit_amd64(name: string, mut a: Asm) -> Result[i32, string] {
+  return rt_emit_pt_amd64(name, mut a, 0);
+}
+// H3: pool_top > 0 names the string pool's exclusive top (the
+// first address past the pool segment) — the sretain/srelease
+// guards compare it so pooled literals skip the counting law.
+// pool_top 0 keeps the historical dead compare (no pool → no
+// pointer can sit below the bss), byte-identical
+pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
     mn_mov_r32_imm(mut a, 0, 1);
@@ -7524,6 +7776,18 @@ pub fn rt_emit_amd64(name: string, mut a: Asm) -> Result[i32, string] {
     mn_ret(mut a);
     return Result.Ok(0);
   }
+  if name == "nprint_str" {
+    // H3: write(1, ptr, len) — the string printer over nwrite's
+    // own shape (rdi = ptr, rsi = len; the argregs shuffle into
+    // the syscall seats)
+    mn_mov_r64_r64(mut a, 2, 6);
+    mn_mov_r64_r64(mut a, 6, 7);
+    mn_mov_r64_imm32(mut a, 7, 1);
+    mn_mov_r32_imm(mut a, 0, 1);
+    mn_syscall(mut a);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's counted-block allocator — the WASM-SHAPE header law
     // (the layout offsets bake LHDR=16 into every struct field,
@@ -7612,10 +7876,12 @@ pub fn rt_emit_amd64(name: string, mut a: Asm) -> Result[i32, string] {
     return Result.Ok(0);
   }
   if name == "k.sretain" {
-    // rdi = the DATA pointer -> rax = it; pool literals carry no
-    // header (the 0 bound swaps for the pool top when H3's string
-    // pool lands)
-    mn_cmp_r_imm(mut a, 7, 0);
+    // rdi = the DATA pointer -> rax = it; a pointer below the
+    // pool top is a pooled literal (no header, no count — the
+    // H3 law change: the H1b dead compare against 0 became the
+    // real pool top; pool_top 0 keeps the dead compare for the
+    // pool-free image, byte-identical)
+    mn_cmp_r_imm(mut a, 7, pool_top as i32);
     mn_jb(mut a, "rt_ksr_pool");
     mn_mov_r64_r64(mut a, 3, 7);
     mn_lea_r_disp8(mut a, 7, 7, -24);
@@ -7630,8 +7896,9 @@ pub fn rt_emit_amd64(name: string, mut a: Asm) -> Result[i32, string] {
     return Result.Ok(0);
   }
   if name == "k.srelease" {
-    // rdi = the data pointer; pool literals no-op
-    mn_cmp_r_imm(mut a, 7, 0);
+    // rdi = the data pointer; pooled literals (below the pool
+    // top) no-op
+    mn_cmp_r_imm(mut a, 7, pool_top as i32);
     mn_jb(mut a, "rt_ksl_pool");
     mn_lea_r_disp8(mut a, 7, 7, -24);
     mn_sub_rsp_imm8(mut a, 8);
@@ -7657,6 +7924,22 @@ pub fn rt_fn_bytes_amd64(name: string) -> Result[[]u8, string] {
   }
   return a.finish();
 }
+// H3: the pool-aware list form (the battery's guard-law pin path)
+pub fn rt_fns_bytes_amd64_pool(names: Vec[string], pool_top: i64) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let mut i: usize = 0;
+  while i < names.len() {
+    a.label("fn_" + names.get(i).get());
+    match rt_emit_pt_amd64(names.get(i).get(), mut a, pool_top) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    i = i + 1;
+  }
+  return a.finish();
+}
 pub fn rt_fns_bytes_amd64(names: Vec[string]) -> Result[[]u8, string] {
   let mut a = Asm.new();
   let mut i: usize = 0;
@@ -7673,6 +7956,12 @@ pub fn rt_fns_bytes_amd64(names: Vec[string]) -> Result[[]u8, string] {
   return a.finish();
 }
 pub fn rt_emit_arm64(name: string, mut a: Asm) -> Result[i32, string] {
+  return rt_emit_pt_arm64(name, mut a, 0);
+}
+// H3's arm64 twin: pool_top > 0 seats the pool's exclusive top
+// into x9 (the MOVZ+MOVK ladder — cmp's imm12 cannot hold it)
+// before the unsigned compare; 0 keeps the dead zr compare
+pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
     mn_movz(mut a, 8, 64);
@@ -7778,6 +8067,17 @@ pub fn rt_emit_arm64(name: string, mut a: Asm) -> Result[i32, string] {
     mn_ret64(mut a);
     return Result.Ok(0);
   }
+  if name == "nprint_str" {
+    // H3: write(1, ptr, len) — x0 = ptr, x1 = len shuffle into
+    // the syscall seats (x2 counts, w0 the fd, x8 the syscall nr)
+    mn_mov_x(mut a, 2, 1);
+    mn_mov_x(mut a, 1, 0);
+    mn_movz(mut a, 0, 1);
+    mn_movz(mut a, 8, 64);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's header law, the amd64 twin: [rc:i32@0][wrc:i32@4][walker
     // id:i32@8][size:i32@12], payload at +16; rc arrives 0 (the
@@ -7856,10 +8156,17 @@ pub fn rt_emit_arm64(name: string, mut a: Asm) -> Result[i32, string] {
     return Result.Ok(0);
   }
   if name == "k.sretain" {
-    // x0 = the DATA pointer -> x0; pool literals carry no header
-    // (the 0 bound swaps for the pool top when H3's string pool
-    // lands)
-    mn_cmp_reg(mut a, 0, 31);
+    // x0 = the DATA pointer -> x0; a pointer below the pool top
+    // is a pooled literal (no header, no count — H3's law change
+    // over H1b's dead zr compare; the imm12 cap seats the top in
+    // x9 first, pool_top 0 keeps the dead compare byte-identical)
+    if pool_top > 0 {
+      mn_movz(mut a, 9, pool_top as i32 & 65535);
+      mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
+      mn_cmp_reg(mut a, 0, 9);
+    } else {
+      mn_cmp_reg(mut a, 0, 31);
+    }
     mn_bcond(mut a, "rt_ksr_pool", 3);
     mn_mov_x(mut a, 19, 0);
     mn_sub_imm(mut a, 0, 0, 24);
@@ -7873,8 +8180,15 @@ pub fn rt_emit_arm64(name: string, mut a: Asm) -> Result[i32, string] {
     return Result.Ok(0);
   }
   if name == "k.srelease" {
-    // x0 = the data pointer; pool literals no-op
-    mn_cmp_reg(mut a, 0, 31);
+    // x0 = the data pointer; pooled literals (below the pool
+    // top) no-op
+    if pool_top > 0 {
+      mn_movz(mut a, 9, pool_top as i32 & 65535);
+      mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
+      mn_cmp_reg(mut a, 0, 9);
+    } else {
+      mn_cmp_reg(mut a, 0, 31);
+    }
     mn_bcond(mut a, "rt_ksl_pool", 3);
     mn_sub_imm(mut a, 0, 0, 24);
     mn_str_x30_pre(mut a);
@@ -7899,6 +8213,22 @@ pub fn rt_fn_bytes_arm64(name: string) -> Result[[]u8, string] {
     Result.Ok(_) => {},
   }
   return a.finish_branches();
+}
+// H3: the pool-aware list form (the arm64 twin)
+pub fn rt_fns_bytes_arm64_pool(names: Vec[string], pool_top: i64) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let mut i: usize = 0;
+  while i < names.len() {
+    a.label("fn_" + names.get(i).get());
+    match rt_emit_pt_arm64(names.get(i).get(), mut a, pool_top) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    i = i + 1;
+  }
+  return a.finish();
 }
 pub fn rt_fns_bytes_arm64(names: Vec[string]) -> Result[[]u8, string] {
   let mut a = Asm.new();
@@ -7928,6 +8258,11 @@ pub struct WalkerSlot {
 // to the entry fn — the entry stub's call lands on the fill).
 // Same-builder labels: the walker fns' fn_<name> resolve here
 pub fn isel_module_rt_w_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot]) -> Result[[]u8, string] {
+  return isel_module_rt_wp_amd64(funcs, rt, walkers, 0);
+}
+// H3: pool_top threads into the rt emission (the sretain/
+// srelease guards); 0 keeps every pool-free image byte-identical
+pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
   let mut names = Vec[string] { buf: [], n: 0 };
   {
     let mut fi: usize = 0;
@@ -7989,7 +8324,7 @@ pub fn isel_module_rt_w_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
   while ri < rt.len() {
     let nm = rt.get(ri).get();
     a.label("fn_" + nm);
-    match rt_emit_amd64(nm, mut a) {
+    match rt_emit_pt_amd64(nm, mut a, pool_top) {
       Result.Err(e) => {
         return Result.Err(e);
       },
@@ -8004,6 +8339,10 @@ pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
   return isel_module_rt_w_amd64(funcs, rt, none);
 }
 pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot]) -> Result[[]u8, string] {
+  return isel_module_rt_wp_arm64(funcs, rt, walkers, 0);
+}
+// H3: the pool-top twin of the arm64 module emitter
+pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
   let mut names = Vec[string] { buf: [], n: 0 };
   {
     let mut fi: usize = 0;
@@ -8064,7 +8403,7 @@ pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
   while ri < rt.len() {
     let nm = rt.get(ri).get();
     a.label("fn_" + nm);
-    match rt_emit_arm64(nm, mut a) {
+    match rt_emit_pt_arm64(nm, mut a, pool_top) {
       Result.Err(e) => {
         return Result.Err(e);
       },
@@ -8081,6 +8420,9 @@ pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
 // ---- the ELF64 writer (slice 2) -------------------------------------------------
 pub use elf.elf_static;
 pub use elf.elf_static_rw;
+pub use elf.elf_static_pool;
+pub use elf.POOL_BASE;
+pub use elf.POOL_CAP;
 pub use elf.BSS_BASE;
 pub use elf.EM_X86_64;
 pub use elf.EM_AARCH64;

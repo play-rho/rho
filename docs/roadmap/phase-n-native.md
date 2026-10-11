@@ -1185,6 +1185,88 @@ and `intrinsics.native` (D6).
       native_diff grew native14 (33 rows). H2's remaining tails
       (weak views through WalkStamp, defer paths, the rc probe
       intrinsic) ride H2b.]
+      [slice H3 LANDED 2026-10-11 session 35: strings + print —
+      the registered acceptance MET ("printf's {} format walk
+      calling it — THE STDOUT COLUMN of native_diff activates").
+      THE POOL: literals ride their OWN read-only PT_LOAD at
+      POOL_BASE 0x500000 (elf_static_pool; the file pads past the
+      code to the 4096 congruence; 1MiB budget — the [0x500000,
+      0x600000) window — refuses by name past it). A BufLit
+      rewrites AT THE SEAM into two plain Consts — the ABSOLUTE
+      pool address (POOL_BASE+off) and the byte length — into
+      the pair's own two lanes, so the isel's existing Const
+      machinery seats the pointer and NO label threading rides
+      the image; the isel never sees a BufLit. First-use order
+      over the REACHED fn list is the pool's determinism; dupli-
+      cates pool once; the EMPTY literal seats at offset 0 (its
+      zero-length write never dereferences, but its RELEASE
+      still reads the guard — one-past-the-end fell to the
+      counted-block path and faulted on garbage: the native16
+      first-exec catch). THE GUARD LAW: k.sretain/k.srelease's
+      H1b dead compare (cmp 0 / cmp zr) became the real pool top
+      — ONE unsigned compare (jb/LO), pool_top 0 keeping the
+      pool-free kernel bytes byte-identical; arm64 seats the top
+      in x9 first (cmp's imm12 cannot hold it). THE FMT LANE:
+      Lower grew a `native` flag (build_native's lowering twin,
+      lower_fn_all_t) and printf/eprintf desugar PER CALL SITE
+      (B7.3's own law) onto the write surface — literal runs
+      pool and write (nprint_str(p,l) on stdout, nwrite(fd,p,l)
+      on stderr), i64-family holes through nprint_i64 (the
+      Cast-to-i64 ride), bool holes two pooled arms around a
+      branch, str holes through nprint_str with the retain/
+      release pair riding the pool-guarded kernel — nothing
+      routes through the wasm string-builder kernel (it is wasm
+      bytecode, not rho IR). THE HONEST GATES, each refusing BY
+      NAME (native17..23 pin the texts): the f64 hole, the u64
+      hole, the directives ({} only), the format verb, the
+      eprintf int hole (nprint_i64's bytes pin fd 1), the
+      concat (k.strcat2 is not a native fn), and the sub-32
+      load/store widths (a byte lane would silently read wide —
+      the neighbors' bytes ride in; i32/u32/bool/i64/u64/f64/
+      ref only, the width law in BOTH isels). THREE DEFECTS the
+      first execs caught: (1) THE PAIR-SEAT CLOBBER (both ISAs,
+      call-result AND ret arms) — a buf2 result seats lane 0 off
+      rax/x0 and lane 1 off rdx/x1, but lane 0's home could BE
+      rdx/x1: its move clobbered the length before lane 1 read
+      it (len(t) printed the POINTER; the seat-ORDER law landed
+      — endangered lane first, the full rax<->rdx / x0<->x1 swap
+      parks through r10/x10; every non-colliding shape keeps its
+      exact bytes, all existing pins held); (2) THE PASS-USE GAP
+      — op_uses counted a slot op as a use of the ROW only, so a
+      pair-tail def whose only reader was SlotGet(b,1) died to
+      DCE (the len Const vanished and its home was reused under
+      it); the use law now counts the row+idx lane (a Set reads
+      the row and its tail — conservative keeps-alive); (3) the
+      empty-literal offset (above). FIXTURES: tests/ir/
+      native15.rho (printf through real source — str/len/bool/
+      esc/int holes, two strings in one call, the checksum exit;
+      byte-identical stdout + rc 42 across ALL THREE roads) and
+      native16.rho (the stderr lane, a conditional string
+      return, the empty-string edge; stdout+stderr+rc asserted
+      across the lanes). native2 — the slice-8 string REFUSAL
+      fixture, "the first program the seam ever refused" —
+      UNREFUSED: it builds and execs 42 natively now (the
+      battery row and the diff row both flipped; the honest
+      gate moved to the fmt/width family). NATIVE_DIFF's STDOUT
+      COLUMN ACTIVATED: every corpus row compares the streams,
+      not just exits (the generic loop + the native15/16 probe
+      rows assert stdout, stderr, and rc against the wasm
+      lane's). Pins: battery_native 77/77 (the seam pool row —
+      phnum 3, the pool phdr's flags/vaddr/filesz/align/
+      congruence, the first-use literal bytes at p_offset, the
+      bss-third law, the pool-free canaries native1=1/native12=2
+      phnum; nprint_str's exact bytes both ISAs; the guard-law
+      row — cmp rdi,imm32 with the REX.W prefix / the movz+movk
+      x9 ladder + cmp, the pool_top-0 byte-identity, the 1MiB
+      cap refusal; the seven refusal rows). native_smoke leg 3
+      grew native2/15/16 with stream assertions (FIFTY-ONE exec
+      legs). REMAINING H3 TAILS, registered for the next cuts:
+      the u64 printer (nprint_u64), the native float text (the
+      f64 hole — the exact-roundtrip bignum kernel is wasm
+      bytecode today; porting its algorithm onto the isel's IR
+      surface or a hand-authored mnemonic twin is the lift), the
+      directives, byte indexing (the sub-32 loads), and concat
+      (k.strcat2/buf_fill over nalloc).]
       MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
       on darwin 25.2 arm64 — recorded here for the slice, ZERO
       rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's

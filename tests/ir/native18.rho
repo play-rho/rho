@@ -1,0 +1,4 @@
+fn main() -> i32 {
+  printf("[{:>8}]\n", "x");
+  return 0;
+}

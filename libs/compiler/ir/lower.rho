@@ -414,6 +414,12 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
 // ---- the lowering state ------------------------------------------------------------------
 // ---- the entry ---------------------------------------------------------------------------
 pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) -> Result[Vec[IrFunc], string] {
+  return lower_fn_all_t(mut ck, ls, es, m, f, false);
+}
+// H3: the native twin — the flag rides the Lower (fmt calls
+// desugar per call site onto the native write surface; every
+// other walk is the same code)
+pub fn lower_fn_all_t(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool) -> Result[Vec[IrFunc], string] {
   ck.cur_mod = m;
   // the emit-side ladder: a clone's concrete types may name
   // modules this context never imported (boot's
@@ -457,7 +463,7 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
       ir_ty(ret_t)
     },
   };
-  let mut lw = Lower { ck: ck, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: ls, es: es, err: "", caps: Vec[CapEnt] { buf: [], n: 0 }, box_reg: 0, clos: Vec[IrFunc] { buf: [], n: 0 }, nclos: 0 };
+  let mut lw = Lower { ck: ck, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: ls, es: es, err: "", caps: Vec[CapEnt] { buf: [], n: 0 }, box_reg: 0, clos: Vec[IrFunc] { buf: [], n: 0 }, nclos: 0, native: native };
   match ret_lanes {
     Option.Some(ls3) => {
       lw.f.set_ret_lanes(ls3);
@@ -3075,7 +3081,7 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
       ir_ty(ret_t)
     },
   };
-  let mut lw2 = Lower { ck: lw.ck, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0 };
+  let mut lw2 = Lower { ck: lw.ck, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native };
   lw2.f.takes_box = true;
   match ret_lanes {
     Option.Some(ls3) => {
@@ -6756,6 +6762,170 @@ fn vec3(a: Val, b: Val, c: Val) -> Vec[Val] {
 }
 // the shared walk: scan the literal, emit literal runs and holes
 // in order; printf/io at the caller
+// ---- the native fmt lane (H3) ----------------------------------------------------
+// printf/eprintf desugar PER CALL SITE onto the write surface
+// (B7.3's own law): literal runs pool and write, each hole prints
+// through its own rt fn — nprint_str/nwrite for text, nprint_i64
+// for the integer family — nothing routes through the wasm
+// string-builder kernel (it is wasm bytecode, not rho IR). The
+// event grammar is the wasm walk's own; every shape the native
+// printers cannot render yet refuses BY NAME.
+fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
+  if is_fmt {
+    lw.err = "lowering: the native format verb rides a later cut";
+    return Val.I64(0);
+  }
+  let a0 = e.args.get(0).get();
+  let lit = a0.sval;
+  let mut i: usize = 0;
+  let mut ai: usize = 1;
+  let mut run_lo: usize = 0;
+  while i < len(lit) {
+    let ch = lit[i];
+    if ch == 123 {
+      if i + 1 < len(lit) && lit[i + 1] == 123 {
+        nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
+        i = i + 2;
+        run_lo = i;
+        continue;
+      }
+      if i + 1 < len(lit) && lit[i + 1] == 125 {
+        nfmt_run(mut lw, sub_str(lit, run_lo, i), fd);
+        run_lo = i + 2;
+        nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd);
+        ai = ai + 1;
+        i = i + 2;
+        continue;
+      }
+      if i + 1 < len(lit) && lit[i + 1] == 58 {
+        let mut j: usize = i + 2;
+        while j < len(lit) && lit[j] != 125 && lit[j] != 123 {
+          j = j + 1;
+        }
+        if j >= len(lit) || lit[j] != 125 {
+          lw.err = "lowering: a '{:' directive has no closing '}'";
+          return Val.I64(0);
+        }
+        // the directive engine (padding, bases, precision) is
+        // builder-shaped; the native cut takes bare {} holes
+        lw.err = "lowering: the native fmt directive rides a later cut ({} only)";
+        return Val.I64(0);
+      }
+      lw.err = "lowering: a lone '{' in the format string";
+      return Val.I64(0);
+    }
+    if ch == 125 {
+      if i + 1 < len(lit) && lit[i + 1] == 125 {
+        nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
+        i = i + 2;
+        run_lo = i;
+        continue;
+      }
+      lw.err = "lowering: a lone '}' in the format string";
+      return Val.I64(0);
+    }
+    i = i + 1;
+  }
+  nfmt_run(mut lw, sub_str(lit, run_lo, len(lit)), fd);
+  return Val.I64(0);
+}
+// one literal run: the pooled pair writes (nprint_str on stdout,
+// nwrite(fd,..) on stderr — nprint_str's own bytes pin fd 1)
+fn nfmt_run(mut lw: Lower, s: string, fd: i64) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  if len(s) == 0 {
+    return;
+  }
+  let lit = low_buf_lit(mut lw, s);
+  let lb = row_base_of(lit);
+  let p0 = buf_lane(mut lw, lb, 0, IrTy.I32);
+  let p1 = buf_lane(mut lw, lb, 1, IrTy.I32);
+  if fd == 1 {
+    let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nprint_str", vec2(Val.Reg(p0), Val.Reg(p1))));
+  } else {
+    let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nwrite", vec3(Val.I64(fd), Val.Reg(p0), Val.Reg(p1))));
+  }
+  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(lb)));
+}
+// one hole through the native printers, by the arg's static type
+fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let at = expr_ty(mut lw.ck, arg, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return;
+  }
+  if same(at, Ty.Bool) {
+    // two pooled arms around the branch — fmt_hole's own shape,
+    // the writes replacing the builder cats
+    let v = low_expr(mut lw, arg, Option.Some(Ty.Bool));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let cr = materialize(mut lw, v, IrTy.Bool);
+    let t_b = new_block(mut lw);
+    let f_b = new_block(mut lw);
+    let j = new_block(mut lw);
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), t_b, Vec[Val] { buf: [], n: 0 }, f_b, Vec[Val] { buf: [], n: 0 }));
+    lw.cur = t_b;
+    lw.dead = false;
+    nfmt_run(mut lw, "true", fd);
+    lw.f.set_term(lw.cur, Term.Br(j, Vec[Val] { buf: [], n: 0 }));
+    lw.cur = f_b;
+    lw.dead = false;
+    nfmt_run(mut lw, "false", fd);
+    lw.f.set_term(lw.cur, Term.Br(j, Vec[Val] { buf: [], n: 0 }));
+    lw.cur = j;
+    lw.dead = false;
+    return;
+  }
+  if same(at, Ty.Str) {
+    let v = low_expr(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let b = materialize(mut lw, v, IrTy.Buf2);
+    let p0 = buf_lane(mut lw, b, 0, IrTy.I32);
+    let p1 = buf_lane(mut lw, b, 1, IrTy.I32);
+    if fd == 1 {
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nprint_str", vec2(Val.Reg(p0), Val.Reg(p1))));
+    } else {
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nwrite", vec3(Val.I64(fd), Val.Reg(p0), Val.Reg(p1))));
+    }
+    let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(b)));
+    return;
+  }
+  if ty_is_float(at) {
+    lw.err = "lowering: the native fmt f64 hole rides a later cut";
+    return;
+  }
+  if ty_is_int(at) {
+    // u64's magnitude needs the unsigned formatter (the i64
+    // printer reads the domain signed past 2^63)
+    if same(at, Ty.U64) {
+      lw.err = "lowering: the native fmt u64 hole rides a later cut";
+      return;
+    }
+    // nprint_i64's bytes pin fd 1 — the stderr int hole waits for
+    // its own twin
+    if fd != 1 {
+      lw.err = "lowering: the native eprintf int hole rides a later cut";
+      return;
+    }
+    let v = low_expr(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+    let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nprint_i64", vec1(Val.Reg(wide))));
+    return;
+  }
+  lw.err = "lowering: the native fmt hole needs a scalar or a string here";
+}
 fn low_fmt_call(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
   let a0 = e.args.get(0).get();
   let lit = a0.sval;
@@ -10761,6 +10931,9 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       } else {
         1
       };
+      if lw.native {
+        return low_fmt_call_native(mut lw, e, is_fmt, fd);
+      }
       return low_fmt_call(mut lw, e, is_fmt, fd);
     }
     lw.err = "lowering: the format string must be a literal";

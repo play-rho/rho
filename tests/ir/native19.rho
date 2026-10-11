@@ -1,0 +1,5 @@
+fn main() -> i32 {
+  let big = 18446744073709551615u64;
+  printf("{}\n", big);
+  return 0;
+}
