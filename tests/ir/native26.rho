@@ -1,0 +1,15 @@
+// native26.rho — the honest gate for the builder's loop shape:
+// a string binding CARRIED across a block edge (the while's back
+// edge) is outside the native isel's pair surface for now — the
+// build must refuse by name ("cross a block edge"). The wasm
+// lane runs it fine (the reference semantics).
+fn main() -> i32 {
+  let mut s = "x";
+  let mut i = 0;
+  while i < 9 {
+    s = s + "y";
+    i = i + 1;
+  }
+  printf("{}\n", len(s));
+  return 0;
+}

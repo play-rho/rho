@@ -1302,8 +1302,47 @@ and `intrinsics.native` (D6).
       positive); native_diff grew native19/23/24 as differential
       rows (55 pass); the smoke's leg 3 grew them with stdout
       assertions. REMAINING H3 TAILS: the directives, the
-      native float text (the f64 hole), concat, the eprintf-int
-      fd-2 twin.]
+      native float text (the f64 hole), the eprintf-int fd-2
+      twin, the loop-carried builder (a buf2 pair crossing a
+      block edge — native26 pins the refusal).]
+    - H3 CUT 3 (2026-10-11 session 36): THE CONCAT FAMILY LANDED
+      (both ISAs) — nmemcpy joined the emitted rt list (amd64
+      rep movsb / arm64's byte loop, both pre-existing emitters
+      now reachable), k.strcat2 (buf_alloc(len, len+1) + two
+      memcpys), k.buf_fill (a tail jmp into nmemcpy), k.append
+      (the amortized builder: cap@data-4, in-place memcpy + the
+      len@data-8 stamp when the cap holds, need*2+1 grow other-
+      wise). FOUR first-exec catches, the session's harvest:
+      (1) the amd64 epilogues popped rbx TWICE (5 pushes, 6
+      pops) — ret to garbage; (2) THE MID-CALL PARK LAW: k.buf_
+      alloc parks its args in rbx/r12 / x19-x20, and callee-
+      saved only holds vs the OUTSIDE world — strcat2/append
+      saved the file at entry but their LIVE parks were de-
+      stroyed mid-fn by the nested call (the p1/l1 values were
+      gone before the first memcpy); law: values that must
+      survive a nested rt call ride the STACK (amd64 push/pop
+      around the call; arm64 the frame's free tail sp+0x30/38);
+      (3) arm64 k.alloc itself borrowed x19 — its own CALLER
+      buf_alloc parks len there (the header stamped the ALIGNED
+      SIZE 48 as the len); k.alloc now scratches x13 (x9..x12
+      belong to nalloc); (4) k.append's cap read faults on a
+      POOLED left (no header) — the sretain guard law rides the
+      append too (need computed first, then cmp/jb grow; pooled
+      appends always grow). AND THE ISEL LAW: a vreg with no
+      defining inst (the slot-area pairs — rc-rewrite retain/
+      release dsts, the concat out-pair) kept interval start=0,
+      so the scan seated it from the fn head and every call
+      park snapshotted the UNWRITTEN home (entry garbage) into
+      its slot; the concat's srelease then loaded the poison.
+      LAW: such vregs ride MEMORY ONLY (a slot, no home) — both
+      isels; the fn params (start=0 too) are excluded. Pins:
+      battery_native 80/80 (the concat kernel row — the mid-call
+      parks, the pool guard, the new mnemonics mn_ja/mn_cmp_r64_
+      r64/mn_subs_rr; the H1a slot row re-pinned to the
+      through-memory pair law; the 9b divisor fixture now
+      DECLARES its params — the paramless shape relied on the
+      old start=0 seating); native_diff 58 rows (native22/25
+      stdout rows, native26 the refusal gate).
       MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
       on darwin 25.2 arm64 — recorded here for the slice, ZERO
       rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's

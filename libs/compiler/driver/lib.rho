@@ -2372,6 +2372,13 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 rt.push("k.buf_alloc");
                 rt.push("k.sretain");
                 rt.push("k.srelease");
+                // H3 cut 3: the concat family (the N-piece walk's
+                // builder + the amortized append) + the memcpy it
+                // all rides on
+                rt.push("nmemcpy");
+                rt.push("k.strcat2");
+                rt.push("k.buf_fill");
+                rt.push("k.append");
               }
               // H3: the string pool — BufLit rewrites onto two
               // Consts (the absolute pool address + the length)

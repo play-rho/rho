@@ -1248,7 +1248,7 @@ test "H1a: slot ops + the buf pair seat (both ISAs byte-pinned, hand-decoded)" {
       panic("H1a amd64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 147);
+      assert(len(b) == 192);
       // main: the buf2 call result seats BOTH lanes off (rax, rdx)
       //   48 89 C6 = mov rsi, rax   (lane 0 -> its home)
       //   48 89 D7 = mov rdi, rdx   (lane 1 -> its home)
@@ -1260,16 +1260,26 @@ test "H1a: slot ops + the buf pair seat (both ISAs byte-pinned, hand-decoded)" {
       //   48 8B 75 E0 = mov rsi, [rbp-32]
       assert(b[66] == 72 && b[67] == 139 && b[68] == 125 && b[69] == 232);
       assert(b[70] == 72 && b[71] == 139 && b[72] == 117 && b[73] == 224);
-      // mkpair (at 84): the buf2 RETURN rides (rax, rdx)
-      //   48 89 F0 = mov rax, rsi   (lane 0)
-      //   48 89 FA = mov rdx, rdi   (lane 1)
-      assert(b[112] == 72 && b[113] == 137 && b[114] == 240);
-      assert(b[115] == 72 && b[116] == 137 && b[117] == 250);
-      // pairsum (at 120): the buf2 PARAM lands both argregs
-      //   48 89 F8 = mov rax, rdi   (lane 0)
-      //   48 89 F2 = mov rdx, rsi   (lane 1)
-      assert(b[124] == 72 && b[125] == 137 && b[126] == 248);
-      assert(b[127] == 72 && b[128] == 137 && b[129] == 242);
+      // mkpair (at 84): the pair base is a slot-area vreg (no
+      // defining inst — its lanes are written through the
+      // slot_set bases), so the H3 cut 3 slot-only law rides it
+      // through MEMORY: the lane writes land its slots
+      //   48 89 45 F8 = mov [rbp-8], rax   (lane 0)
+      //   48 89 55 F0 = mov [rbp-0x10], rdx (lane 1)
+      assert(b[101] == 72 && b[102] == 137 && b[103] == 69 && b[104] == 248);
+      assert(b[119] == 72 && b[120] == 137 && b[121] == 85 && b[122] == 240);
+      // and the buf2 RETURN reads the slots back onto (rax, rdx)
+      //   4C 8B 55 F8 = mov r10, [rbp-8] ... 4C 89 D0 = mov rax, r10
+      //   4C 8B 55 F0 = mov r10, [rbp-0x10] ... 4C 89 D2 = mov rdx, r10
+      assert(b[123] == 76 && b[124] == 139 && b[125] == 85 && b[126] == 248);
+      assert(b[130] == 76 && b[131] == 139 && b[132] == 85 && b[133] == 240);
+      // and the (rax, rdx) ret seating off the r10 reloads
+      assert(b[141] == 76 && b[142] == 137 && b[143] == 208);
+      assert(b[148] == 76 && b[149] == 137 && b[150] == 210);
+      // pairsum (at 153): the buf2 PARAM's lane 1 parks to its
+      // slot first (48 89 75 F8 = mov [rbp-8], rsi); lane 0
+      // keeps its rdi seat
+      assert(b[164] == 72 && b[165] == 137 && b[166] == 117 && b[167] == 248);
     },
   }
   let fns2 = mk_pair_mod();
@@ -1278,7 +1288,7 @@ test "H1a: slot ops + the buf pair seat (both ISAs byte-pinned, hand-decoded)" {
       panic("H1a arm64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 132);
+      assert(len(b) == 180);
       // main: the buf2 call result seats (x0, x1) -> (x2, x3)
       // (0xAA0003E2 = MOV X2, X0; 0xAA0103E3 = MOV X3, X1)
       assert(wd(b, 36) == 2852127714);
@@ -1287,20 +1297,21 @@ test "H1a: slot ops + the buf pair seat (both ISAs byte-pinned, hand-decoded)" {
       // (0xF9400BE0 = LDR X0, [SP,#0x10]; 0xF9400FE1 = LDR X1, ...)
       assert(wd(b, 52) == 4181724128);
       assert(wd(b, 56) == 4181725153);
-      // mkpair (at 0x4c): set1 mutates lane0 (MOV X2, X0), set2
-      // mutates lane1 (MOV X3, X1), the copies fan out, and the
-      // buf2 RETURN rides (x0, x1): MOV X0, X2 / MOV X1, X3
-      assert(wd(b, 76) == 2852127714);
-      assert(wd(b, 88) == 2852193251);
-      assert(wd(b, 92) == 2852258784);
-      assert(wd(b, 100) == 2852258784);
-      assert(wd(b, 104) == 2852324321);
-      // pairsum (at 0x70): slot_get both lanes (identities land),
-      // the add rides MADD X1, X2, X0, ZR, the ret re-seats x0
-      assert(wd(b, 112) == 2852127714);
-      assert(wd(b, 116) == 2852193248);
-      assert(wd(b, 120) == 2332033089);
-      assert(wd(b, 124) == 2852193248);
+      // mkpair (at 0x4c): the pair base is slot-only (the H3
+      // cut 3 law) — the lane writes and the buf2 RETURN ride
+      // memory: STR X0,[SP]; STR X1,[SP,#8]; LDR X10,[SP];
+      // MOV X0,X10; LDR X10,[SP,#8]; MOV X1,X10
+      assert(wd(b, 80) == 4177527776);
+      assert(wd(b, 100) == 4177528801);
+      assert(wd(b, 120) == 4181722090);
+      assert(wd(b, 124) == 2852783072);
+      assert(wd(b, 128) == 4181723114);
+      assert(wd(b, 132) == 2852783073);
+      // pairsum (at 0x90): the lane 1 param parks to memory, the
+      // add rides ADD X2,X1,X0, the ret re-seats x0
+      assert(wd(b, 148) == 4177527777);
+      assert(wd(b, 164) == 2332033058);
+      assert(wd(b, 168) == 2852258784);
     },
   }
 }
@@ -1479,14 +1490,17 @@ test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byt
     Result.Ok(b) => {
       assert(len(b) == 288);
       // k.alloc: ADD X0,X0,#23 + BIC through x10, the size@12
-      // W-store (STR W19,[X0,#12] = B9 00 0C 13 — the total parks
-      // in X19: nalloc scratches x9/x10/x11 with its own bump
-      // math, and the first exec caught the draft's x11 parking
-      // stamping the NEXT-FREE offset as the size)
+      // W-store (STR W13,[X0,#12] = B9 00 0C 0D — the total
+      // parks in X13: nalloc scratches x9..x12 with its own
+      // bump math, and the first exec caught the draft's x11
+      // parking stamping the NEXT-FREE offset as the size; the
+      // H3 cut 3 exec caught x19 the same way — k.alloc's caller
+      // buf_alloc parks its len there, and callee-saved only
+      // holds vs the OUTSIDE world, not across sibling rt calls)
       assert(has_bytes(b, kb(Vec[u8] { buf: [0, 92, 0, 145], n: 4 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [234, 0, 128, 210, 0, 0, 42, 138], n: 8 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [243, 3, 0, 170], n: 4 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [19, 12, 0, 185], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [13, 12, 0, 185], n: 4 })));
       // k.retain: LDR W9,[X0]; ADD W9,W9,#1; STR W9,[X0]
       assert(has_bytes(b, kb(Vec[u8] { buf: [9, 0, 64, 185, 41, 5, 0, 17, 9, 0, 0, 185], n: 12 })));
       // k.release: the rc dec lane (LDR W9; SUB W9,#1; STR W9),
@@ -1763,6 +1777,27 @@ fn has_bytes(code: []u8, want: []u8) -> bool {
     let mut k = 0;
     while k < len(want) as i32 {
       if code[(at + k) as usize] != want[k as usize] {
+        ok = false;
+      }
+      k = k + 1;
+    }
+    if ok {
+      return true;
+    }
+    at = at + 1;
+  }
+  return false;
+}
+fn has_words(code: []u8, want: Vec[u32]) -> bool {
+  if want.n as i32 * 4 > len(code) as i32 {
+    return false;
+  }
+  let mut at = 0;
+  while at <= len(code) as i32 - want.n as i32 * 4 {
+    let mut ok = true;
+    let mut k = 0;
+    while k < want.n as i32 {
+      if wd(code, at + k * 4) != want.get(k as usize).get() as i64 {
         ok = false;
       }
       k = k + 1;
@@ -3376,32 +3411,42 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
   let mut ins = Vec[Inst] { buf: [], n: 0 };
   ins.push(Inst { dst: 2, op: IrOp.Bin(BinKind.DivS, Val.Reg(0), Val.Reg(1)) });
   b0.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ins, term: Term.Ret(Val.Reg(2)) });
-  let f = IrFunc { name: "dz", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b0, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [], n: 0 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
-  // amd64: the check (cmp rdi,0; jne +0x47 — around the 71-byte
-  // trap), the trap (jmp-over + msg + rip-lea + write + exit
-  // 101), then the division (mov rax,r8; cqo; idiv rdi)
+  // the divisor and dividend are DECLARED params (the slot-area
+  // law of H3 cut 3 made the old paramless fixture's implicit
+  // argregs ride memory — a vreg with no def and no param has no
+  // incoming value; the honest shape declares them)
+  let mut dzp = Vec[IrParam] { buf: [], n: 0 };
+  dzp.push(IrParam { reg: 0, ty: IrTy.I64 });
+  dzp.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let f = IrFunc { name: "dz", params: dzp, ret: IrTy.I64, ret_void: false, blocks: b0, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [], n: 0 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  // amd64: the param edge swaps the argreg pair into the div
+  // seats (mov r11,rdi; mov rdi,rsi; mov rsi,r11; mov r8,rsi),
+  // the check (cmp rdi,0; jne +0x47 — around the 71-byte trap),
+  // the trap (jmp-over + msg + rip-lea + write + exit 101),
+  // then the division (mov rax,r8; cqo; idiv rdi)
   match isel_amd64(f) {
     Result.Err(e) => {
       panic("dz-amd64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 104);
-      assert(b[7] == 72 && b[8] == 131 && b[9] == 255 && b[10] == 0);
-      assert(b[11] == 15 && b[12] == 133 && b[13] == 71);
-      // the message at 22 (behind the 5-byte jmp-over):
+      assert(len(b) == 113);
+      assert(b[16] == 72 && b[17] == 131 && b[18] == 255 && b[19] == 0);
+      assert(b[20] == 15 && b[21] == 133 && b[22] == 71);
+      // the message at 31 (behind the 5-byte jmp-over):
       // "panic: division by zero\n"
-      assert(b[22] == 112 && b[23] == 97 && b[24] == 110);
-      assert(b[41] == 122 && b[42] == 101 && b[43] == 114 && b[44] == 111 && b[45] == 10);
+      assert(b[31] == 112 && b[32] == 97 && b[33] == 110);
+      assert(b[50] == 122 && b[51] == 101 && b[52] == 114 && b[53] == 111 && b[54] == 10);
       // lea rsi,[rip-0x1f]; write(2, rsi, 24); exit(101)
-      assert(b[46] == 72 && b[47] == 141 && b[48] == 53 && b[49] == 225);
-      assert(b[53] == 72 && b[54] == 199 && b[55] == 199 && b[56] == 2);
-      assert(b[60] == 72 && b[61] == 199 && b[62] == 194 && b[63] == 24);
-      assert(b[74] == 72 && b[75] == 199 && b[76] == 199 && b[77] == 101);
-      assert(b[86] == 15 && b[87] == 5);
+      assert(b[55] == 72 && b[56] == 141 && b[57] == 53 && b[58] == 225);
+      assert(b[62] == 72 && b[63] == 199 && b[64] == 199 && b[65] == 2);
+      assert(b[69] == 72 && b[70] == 199 && b[71] == 194 && b[72] == 24);
+      assert(b[83] == 72 && b[84] == 199 && b[85] == 199 && b[86] == 101);
+      assert(b[90] == 184 && b[91] == 60);
+      assert(b[81] == 15 && b[82] == 5);
       // the division after the trap: mov rax,r8; cqo; idiv rdi
-      assert(b[88] == 76 && b[89] == 137 && b[90] == 192);
-      assert(b[91] == 72 && b[92] == 153);
-      assert(b[93] == 72 && b[94] == 247 && b[95] == 255);
+      assert(b[97] == 76 && b[98] == 137 && b[99] == 192);
+      assert(b[100] == 72 && b[101] == 153);
+      assert(b[102] == 72 && b[103] == 247 && b[104] == 255);
     },
   }
   // arm64: CBNZ X1,.div skips the 15-word trap; SDIV; MOV; RET
@@ -3873,13 +3918,44 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
       assert(str_contains(e, "the native eprintf int hole"));
     },
   }
-  // the concat (the wasm builder kernel is not a native fn)
+  // H3 cut 3 UNREFUSED the concat: k.strcat2/buf_fill/append are
+  // native fns now — the runtime rides nmemcpy (amd64 rep movsb,
+  // arm64's byte loop) and the buffer header law (len@-8,
+  // cap@-4); the differential row lives in native_diff
   match build_native("tests/ir/native22.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the concat must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native22.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the concat must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // the suite row: the N-piece walk, the pooled append's grow,
+  // and the in-place cap path (native25), both ISAs
+  match build_native("tests/ir/native25.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the concat suite must build: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native25.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the concat suite must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // the honest gate moved one row down: the builder's LOOP shape
+  // — a buf2 pair crossing a block edge — stays refused BY NAME
+  match build_native("tests/ir/native26.rho", "amd64") {
     Result.Ok(_) => {
-      panic("the concat must refuse");
+      panic("the loop-carried builder must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "k.strcat2"));
+      assert(str_contains(e, "cross a block edge"));
     },
   }
   // H3 cut 2 UNREFUSED the byte lane: the sub-32 loads/stores
@@ -3962,6 +4038,85 @@ test "native isel H3 cut 2: the byte/half width laws pin their encodings on both
     },
     Result.Err(e) => {
       panic("sb-arm64: " + e);
+    },
+  }
+}
+test "native rt H3 cut 3: the concat kernel pins (both ISAs, the mid-call park laws)" {
+  // the concat family: nmemcpy + buf_alloc + strcat2 + buf_fill
+  // + append over one shared builder (the tail jumps and nested
+  // calls resolve). The LAWS: the amd64 file saves (push
+  // rbx/r12-r15) plus STACK COPIES of the parks around the
+  // buf_alloc call (buf_alloc borrows rbx/r12 mid-fn — the
+  // entry saves protect the CALLER, not our live parks; the
+  // first exec faulted on the overwritten p1); the arm64 twin
+  // parks x19/x20 in the frame's free tail (sp+0x30/0x38); the
+  // append's POOL GUARD (a pooled left has no header — the cap
+  // read would fault; pooled appends always grow)
+  let mut names = Vec[string] { buf: [], n: 0 };
+  names.push("nalloc");
+  names.push("k.alloc");
+  names.push("nmemcpy");
+  names.push("k.buf_alloc");
+  names.push("k.strcat2");
+  names.push("k.buf_fill");
+  names.push("k.append");
+  match rt_fns_bytes_amd64_pool(names, 5242887) {
+    Result.Err(e) => {
+      panic("c3-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // strcat2: the file saves (53 41 54 41 55 41 56 41 57 =
+      // push rbx; push r12..r15), the arg parks, then
+      // len = l1+l2 (48 8D 3C 31 = lea rdi,[rsi+rcx])
+      assert(has_bytes(b, kb(Vec[u8] { buf: [83, 65, 84, 65, 85, 65, 86, 65, 87], n: 9 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 141, 60, 49], n: 4 })));
+      // the mid-call stack copies: push rbx; push r12 around the
+      // buf_alloc call (53 41 54 ... 41 5C 5B = pop r12; pop rbx)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [83, 65, 84, 72, 131, 236, 8], n: 7 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [65, 92, 91], n: 3 })));
+      // buf_fill: lea rdi,[rdi+rsi]; mov rsi,rdx; mov rdx,rcx;
+      // the tail jmp into nmemcpy (E9 rel32)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 141, 60, 62, 72, 137, 214, 72, 137, 202], n: 10 })));
+      // k.append: need first (lea r8,[rsi+rcx]), then the pool
+      // guard (48 81 FF 07 00 50 00 = cmp rdi,0x500007; 0F 82 =
+      // jb grow — a pooled left always grows), the cap read,
+      // cmp r8,rax (49 39 C0) + ja (0F 87 — the reg/reg compare
+      // and the unsigned-above twin)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [76, 141, 4, 49], n: 4 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 129, 255, 7, 0, 80, 0, 15, 130], n: 9 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 57, 192, 15, 135], n: 5 })));
+    },
+  }
+  match rt_fns_bytes_arm64_pool(names, 5242887) {
+    Result.Err(e) => {
+      panic("c3-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // strcat2: the 64-byte frame (D10103FF = sub sp,sp,#64),
+      // len = l1+l2 (8B160000 = add x0,x20,x22), the mid-call
+      // parks in the frame's free tail (F9001BF3 = str x19,
+      // [sp,#0x30]; F9001FF4 = str x20,[sp,#0x38]) and their
+      // reloads (F9401BF3 / F9401FF4)
+      assert(has_words(b, Vec[u32] { buf: [3506504703], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [2333475456], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [4177533939], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [4177534964], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [4181728243], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [4181729268], n: 1 }));
+      // buf_fill: add x0,x0,x1 (8B000020); mov x1,x2 (AA0203E1);
+      // mov x2,x3 (AA0303E2) — then the tail B into nmemcpy
+      assert(has_words(b, Vec[u32] { buf: [2332098560], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [2852258785], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [2852324322], n: 1 }));
+      // k.append: need first (add x8,x20,x22 = 8B160288), the
+      // pool guard ladder (movz x9,#7 = D2800129; movk x9,#0x50,
+      // lsl#16 = F2A00A09; cmp x0,x9 = EB09001F; b.lo follows),
+      // the SUBS reg/reg compare (6B0A011F = subs xzr,x8,x10)
+      assert(has_words(b, Vec[u32] { buf: [2333475464], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [3531604201], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [4070574601], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [3943235615], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [3943301407], n: 1 }));
     },
   }
 }

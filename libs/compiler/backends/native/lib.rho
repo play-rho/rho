@@ -2695,13 +2695,51 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   };
   let mut givs = Vec[Interval] { buf: [], n: 0 };
   let mut fivs = Vec[Interval] { buf: [], n: 0 };
+  // H3 cut 3 first-exec: a vreg with no defining inst (the
+  // slot-area pairs — their lanes are written through slot_set
+  // bases) keeps start=0, so the scan seats it from the fn head
+  // and the call parks snapshot unwritten homes (entry garbage)
+  // into its slot — the poison the concat exec caught. Law: such
+  // vregs ride MEMORY ONLY (a slot, no home); the arm64 isel
+  // carries the twin
+  let mut b0param = Vec[bool] { buf: [], n: 0 };
   {
     let mut r: usize = 0;
     while r < nr {
-      if ivs.get(r).get().cls == CLS_FPR {
-        fivs.push(ivs.get(r).get());
-      } else {
-        givs.push(ivs.get(r).get());
+      b0param.push(false);
+      r = r + 1;
+    }
+    // the FN params are block 0's incoming too (their start is
+    // also 0 — the walk's entry law)
+    {
+      let mut qi: usize = 0;
+      while qi < f.params.len() {
+        b0param.set(f.params.get(qi).get().reg as usize, true);
+        qi = qi + 1;
+      }
+    };
+    if f.blocks.len() > 0 {
+      let mut qi: usize = 0;
+      let b0 = f.blocks.get(0).get();
+      while qi < b0.params.len() {
+        b0param.set(b0.params.get(qi).get().reg as usize, true);
+        qi = qi + 1;
+      }
+    }
+  };
+  let mut slotonly = Vec[bool] { buf: [], n: 0 };
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      let iv = ivs.get(r).get();
+      let neverdef = iv.start == 0 && iv.end > 0 && !b0param.get(r).get();
+      slotonly.push(neverdef);
+      if !neverdef {
+        if iv.cls == CLS_FPR {
+          fivs.push(iv);
+        } else {
+          givs.push(iv);
+        }
       }
       r = r + 1;
     }
@@ -2716,6 +2754,16 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       sel.slot_of.push(-1);
       sel.lane_of.push(lane_at(f, r as i32));
       r = r + 1;
+    }
+    // the slot-only rows take their spill slots straight from
+    // the shared counter
+    let mut sr: usize = 0;
+    while sr < nr {
+      if slotonly.get(sr).get() {
+        sel.slot_of.set(sr, sel.frameslots);
+        sel.frameslots = sel.frameslots + 1;
+      }
+      sr = sr + 1;
     }
     let mut ai: usize = 0;
     while ai < len(assigns) {
@@ -5787,13 +5835,49 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   };
   let mut givs = Vec[Interval] { buf: [], n: 0 };
   let mut fivs = Vec[Interval] { buf: [], n: 0 };
+  // the amd64 twin's law (H3 cut 3 first-exec): a vreg with no
+  // defining inst (the slot-area pairs) keeps start=0, so the
+  // scan seats it from the fn head and the call parks snapshot
+  // unwritten homes (entry garbage) into its slot — such vregs
+  // ride MEMORY ONLY (a slot, no home)
+  let mut b0param = Vec[bool] { buf: [], n: 0 };
   {
     let mut r: usize = 0;
     while r < nr {
-      if ivs.get(r).get().cls == CLS_FPR {
-        fivs.push(ivs.get(r).get());
-      } else {
-        givs.push(ivs.get(r).get());
+      b0param.push(false);
+      r = r + 1;
+    }
+    // the FN params are block 0's incoming too (their start is
+    // also 0 — the walk's entry law)
+    {
+      let mut qi: usize = 0;
+      while qi < f.params.len() {
+        b0param.set(f.params.get(qi).get().reg as usize, true);
+        qi = qi + 1;
+      }
+    };
+    if f.blocks.len() > 0 {
+      let mut qi: usize = 0;
+      let b0 = f.blocks.get(0).get();
+      while qi < b0.params.len() {
+        b0param.set(b0.params.get(qi).get().reg as usize, true);
+        qi = qi + 1;
+      }
+    }
+  };
+  let mut slotonly = Vec[bool] { buf: [], n: 0 };
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      let iv = ivs.get(r).get();
+      let neverdef = iv.start == 0 && iv.end > 0 && !b0param.get(r).get();
+      slotonly.push(neverdef);
+      if !neverdef {
+        if iv.cls == CLS_FPR {
+          fivs.push(iv);
+        } else {
+          givs.push(iv);
+        }
       }
       r = r + 1;
     }
@@ -5808,6 +5892,16 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       sel.slot_of.push(-1);
       sel.lane_of.push(lane_at(f, r as i32));
       r = r + 1;
+    }
+    // the slot-only rows take their spill slots straight from
+    // the shared counter (the amd64 twin's law)
+    let mut sr: usize = 0;
+    while sr < nr {
+      if slotonly.get(sr).get() {
+        sel.slot_of.set(sr, sel.frameslots);
+        sel.frameslots = sel.frameslots + 1;
+      }
+      sr = sr + 1;
     }
     let mut ai = 0;
     while ai < len(assigns) as i32 {
@@ -7349,6 +7443,11 @@ pub fn mn_sub_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
 // SUBS Xd, Xn, #imm12 (the flag-setting form — rd=31 reads as
 // XZR here, so SUBS XZR, Xn, #imm IS cmp Xn, #imm; the imm12 cap
 // still applies, wide comparands seat a scratch first)
+// SUBS Xd, Xn, Xm (rd=31 reads as XZR — the cmp reg/reg form)
+pub fn mn_subs_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
+  let w = 3942645760 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
 pub fn mn_subs_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
   let w = 3707164672 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
@@ -7444,6 +7543,12 @@ pub fn mn_jb(mut a: Asm, label: string) {
   a.emit8(130);
   a.rel32(label, 0);
 }
+// ja rel32 (0F 87 — the unsigned-above twin of jb)
+pub fn mn_ja(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(135);
+  a.rel32(label, 0);
+}
 // call r64 (FF /2 — H1b: the walker's indirect call, the first
 // the native side ever emits)
 pub fn mn_call_reg(mut a: Asm, r: i32) {
@@ -7454,6 +7559,14 @@ pub fn mn_call_reg(mut a: Asm, r: i32) {
   a.emit8(m as u8);
 }
 // cmp r64, imm32 (REX.W 81 /7 id — sign-extended)
+// cmp r1, r2 (REX.W 39 /r — the reg/reg compare; flags read r1-vs-r2)
+pub fn mn_cmp_r64_r64(mut a: Asm, r1: i32, r2: i32) {
+  let rex = 72 | r2 >> 3 << 2 | r1 >> 3;
+  a.emit8(rex as u8);
+  a.emit8(57);
+  let modrm = 192 | (r2 & 7) << 3 | r1 & 7;
+  a.emit8(modrm as u8);
+}
 pub fn mn_cmp_r_imm(mut a: Asm, r: i32, imm: i32) {
   let rex = 72 | r >> 3;
   a.emit8(rex as u8);
@@ -8014,6 +8127,167 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_ret(mut a);
     return Result.Ok(0);
   }
+  if name == "k.buf_fill" {
+    // H3 cut 3: buf_fill(d, off, s, n) = memcpy(d+off, s, n) — a
+    // TAIL JMP into nmemcpy (the N-piece concat walk's fill)
+    mn_lea_rr(mut a, 7, 7, 6);
+    mn_mov_r64_r64(mut a, 6, 2);
+    mn_mov_r64_r64(mut a, 2, 1);
+    a.emit8(233);
+    a.rel32("fn_nmemcpy", 0);
+    return Result.Ok(0);
+  }
+  if name == "k.strcat2" {
+    // H3 cut 3: strcat2(p1, l1, p2, l2) -> the new block's DATA
+    // pointer — buf_alloc(total, total+1), two memcpys, both
+    // pieces' releases ride the CALLER (the counting law). The
+    // parks SAVE the callee-saved file first: the nested rt fns
+    // borrow the same regs unsaved (the buf_alloc collision the
+    // first arm64 exec caught)
+    a.emit8(83);
+    a.emit8(65);
+    a.emit8(84);
+    a.emit8(65);
+    a.emit8(85);
+    a.emit8(65);
+    a.emit8(86);
+    a.emit8(65);
+    a.emit8(87);
+    mn_mov_r64_r64(mut a, 3, 7);
+    mn_mov_r64_r64(mut a, 12, 6);
+    mn_mov_r64_r64(mut a, 13, 2);
+    mn_mov_r64_r64(mut a, 14, 1);
+    // len = l1 + l2 (rdi), cap = len + 1 (rsi)
+    mn_lea_rr(mut a, 7, 6, 1);
+    mn_lea_r_disp8(mut a, 6, 7, 1);
+    // buf_alloc BORROWS rbx/r12 mid-fn (its own arg parks — the
+    // entry file saves protect the CALLER, not our live parks):
+    // stack copies of p1/l1 ride the nested call (the p2/l2
+    // parks r13/r14 are untouched by the nested file)
+    a.emit8(83);
+    a.emit8(65);
+    a.emit8(84);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_k.buf_alloc");
+    mn_add_rsp_imm8(mut a, 8);
+    a.emit8(65);
+    a.emit8(92);
+    a.emit8(91);
+    mn_mov_r64_r64(mut a, 15, 0);
+    mn_mov_r64_r64(mut a, 7, 15);
+    mn_mov_r64_r64(mut a, 6, 3);
+    mn_mov_r64_r64(mut a, 2, 12);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_nmemcpy");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_lea_rr(mut a, 7, 15, 12);
+    mn_mov_r64_r64(mut a, 6, 13);
+    mn_mov_r64_r64(mut a, 2, 14);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_nmemcpy");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_mov_r64_r64(mut a, 0, 15);
+    a.emit8(65);
+    a.emit8(95);
+    a.emit8(65);
+    a.emit8(94);
+    a.emit8(65);
+    a.emit8(93);
+    a.emit8(65);
+    a.emit8(92);
+    a.emit8(91);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.append" {
+    // H3 cut 3: append(s0, l0, t0, t1) -> the (maybe new) data
+    // pointer; len@data-8 cap@data-4 (the buffer header law);
+    // in place when the cap holds, else a need*2+1 regrow — the
+    // CALLER retires the old block when the pointer differs
+    a.emit8(83);
+    a.emit8(65);
+    a.emit8(84);
+    a.emit8(65);
+    a.emit8(85);
+    a.emit8(65);
+    a.emit8(86);
+    a.emit8(65);
+    a.emit8(87);
+    mn_mov_r64_r64(mut a, 3, 7);
+    mn_mov_r64_r64(mut a, 12, 6);
+    mn_mov_r64_r64(mut a, 13, 2);
+    mn_mov_r64_r64(mut a, 14, 1);
+    // need = s_len + t_len first (the grow path reads it; no
+    // memory touch — safe under the pool guard)
+    mn_lea_rr(mut a, 8, 6, 1);
+    // a pooled literal (below the pool top) has no header — the
+    // cap read would fault; a pooled append always grows (the
+    // sretain guard law; pool_top 0 keeps the dead compare)
+    mn_cmp_r_imm(mut a, 7, pool_top as i32);
+    mn_jb(mut a, "rt_kap_grow");
+    mn_mov_r32_mr_disp8(mut a, 0, 7, -4);
+    mn_cmp_r64_r64(mut a, 8, 0);
+    mn_ja(mut a, "rt_kap_grow");
+    mn_lea_rr(mut a, 7, 3, 12);
+    mn_mov_r64_r64(mut a, 6, 13);
+    mn_mov_r64_r64(mut a, 2, 14);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_nmemcpy");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_mov_mr_r32_disp8(mut a, 3, 8, -8);
+    mn_mov_r64_r64(mut a, 0, 3);
+    a.emit8(65);
+    a.emit8(95);
+    a.emit8(65);
+    a.emit8(94);
+    a.emit8(65);
+    a.emit8(93);
+    a.emit8(65);
+    a.emit8(92);
+    a.emit8(91);
+    mn_ret(mut a);
+    a.label("rt_kap_grow");
+    mn_lea_rr(mut a, 0, 8, 8);
+    mn_add_r_imm8(mut a, 0, 1);
+    mn_mov_r64_r64(mut a, 6, 0);
+    mn_mov_r64_r64(mut a, 7, 8);
+    // buf_alloc borrows rbx/r12 mid-fn — s_ptr/s_len ride the
+    // call on the stack (the strcat2 law)
+    a.emit8(83);
+    a.emit8(65);
+    a.emit8(84);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_k.buf_alloc");
+    mn_add_rsp_imm8(mut a, 8);
+    a.emit8(65);
+    a.emit8(92);
+    a.emit8(91);
+    mn_mov_r64_r64(mut a, 15, 0);
+    mn_mov_r64_r64(mut a, 7, 15);
+    mn_mov_r64_r64(mut a, 6, 3);
+    mn_mov_r64_r64(mut a, 2, 12);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_nmemcpy");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_lea_rr(mut a, 7, 15, 12);
+    mn_mov_r64_r64(mut a, 6, 13);
+    mn_mov_r64_r64(mut a, 2, 14);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_nmemcpy");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_mov_r64_r64(mut a, 0, 15);
+    a.emit8(65);
+    a.emit8(95);
+    a.emit8(65);
+    a.emit8(94);
+    a.emit8(65);
+    a.emit8(93);
+    a.emit8(65);
+    a.emit8(92);
+    a.emit8(91);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's counted-block allocator — the WASM-SHAPE header law
     // (the layout offsets bake LHDR=16 into every struct field,
@@ -8328,20 +8602,158 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_ret64(mut a);
     return Result.Ok(0);
   }
+  if name == "k.buf_fill" {
+    // H3 cut 3: the tail B into nmemcpy (x0 += x1; x1 = x2; x2 =
+    // x3)
+    mn_add_rr(mut a, 0, 0, 1);
+    mn_mov_x(mut a, 1, 2);
+    mn_mov_x(mut a, 2, 3);
+    mn_b(mut a, "fn_nmemcpy");
+    return Result.Ok(0);
+  }
+  if name == "k.strcat2" {
+    // H3 cut 3: the arm64 twin — the parks SAVE x19-x23 and x30
+    // on the stack first: the nested rt fns borrow x19/x20
+    // unsaved (the buf_alloc collision the first exec caught)
+    mn_sub_imm(mut a, 31, 31, 64);
+    mn_str_x_imm(mut a, 19, 31, 0);
+    mn_str_x_imm(mut a, 20, 31, 8);
+    mn_str_x_imm(mut a, 21, 31, 16);
+    mn_str_x_imm(mut a, 22, 31, 24);
+    mn_str_x_imm(mut a, 23, 31, 32);
+    mn_str_x_imm(mut a, 30, 31, 40);
+    mn_mov_x(mut a, 19, 0);
+    mn_mov_x(mut a, 20, 1);
+    mn_mov_x(mut a, 21, 2);
+    mn_mov_x(mut a, 22, 3);
+    // len = l1 + l2 (x0), cap = len + 1 (x1)
+    mn_add_rr(mut a, 0, 20, 22);
+    mn_add_imm(mut a, 1, 0, 1);
+    // buf_alloc BORROWS x19/x20 mid-fn (k.alloc re-borrows x19
+    // through it) — p1/l1 ride the call in the frame's free
+    // tail (sp+48/sp+56: six saved regs take 0..40)
+    mn_str_x_imm(mut a, 19, 31, 48);
+    mn_str_x_imm(mut a, 20, 31, 56);
+    mn_bl(mut a, "fn_k.buf_alloc");
+    mn_ldr_x_imm(mut a, 19, 31, 48);
+    mn_ldr_x_imm(mut a, 20, 31, 56);
+    mn_mov_x(mut a, 23, 0);
+    mn_mov_x(mut a, 0, 23);
+    mn_mov_x(mut a, 1, 19);
+    mn_mov_x(mut a, 2, 20);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_add_rr(mut a, 0, 23, 20);
+    mn_mov_x(mut a, 1, 21);
+    mn_mov_x(mut a, 2, 22);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_mov_x(mut a, 0, 23);
+    mn_ldr_x_imm(mut a, 19, 31, 0);
+    mn_ldr_x_imm(mut a, 20, 31, 8);
+    mn_ldr_x_imm(mut a, 21, 31, 16);
+    mn_ldr_x_imm(mut a, 22, 31, 24);
+    mn_ldr_x_imm(mut a, 23, 31, 32);
+    mn_ldr_x_imm(mut a, 30, 31, 40);
+    mn_add_imm(mut a, 31, 31, 64);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.append" {
+    // H3 cut 3: the arm64 twin — cap = [x0-4] (LDR wants an
+    // unsigned offset, so the address parks in x9 first); the
+    // parks save the callee-saved file (the strcat2 law)
+    mn_sub_imm(mut a, 31, 31, 64);
+    mn_str_x_imm(mut a, 19, 31, 0);
+    mn_str_x_imm(mut a, 20, 31, 8);
+    mn_str_x_imm(mut a, 21, 31, 16);
+    mn_str_x_imm(mut a, 22, 31, 24);
+    mn_str_x_imm(mut a, 23, 31, 32);
+    mn_str_x_imm(mut a, 30, 31, 40);
+    mn_mov_x(mut a, 19, 0);
+    mn_mov_x(mut a, 20, 1);
+    mn_mov_x(mut a, 21, 2);
+    mn_mov_x(mut a, 22, 3);
+    // need = s_len + t_len first (the grow path reads it; no
+    // memory touch — safe under the pool guard)
+    mn_add_rr(mut a, 8, 20, 22);
+    // a pooled literal (below the pool top) has no header — the
+    // cap read would fault; a pooled append always grows (the
+    // sretain guard law, the imm12 cap seats the top in x9)
+    if pool_top > 0 {
+      mn_movz(mut a, 9, pool_top as i32 & 65535);
+      mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
+      mn_cmp_reg(mut a, 0, 9);
+    } else {
+      mn_cmp_reg(mut a, 0, 31);
+    }
+    mn_bcond(mut a, "rt_kap_grow", 3);
+    mn_sub_imm(mut a, 9, 0, 4);
+    mn_ldr_w_imm(mut a, 10, 9, 0);
+    // cmp need, cap — grow when need > cap (HI)
+    mn_subs_rr(mut a, 31, 8, 10);
+    mn_bcond(mut a, "rt_kap_grow", 8);
+    mn_add_rr(mut a, 0, 19, 20);
+    mn_mov_x(mut a, 1, 21);
+    mn_mov_x(mut a, 2, 22);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_sub_imm(mut a, 9, 19, 8);
+    mn_str_w_imm(mut a, 8, 9, 0);
+    mn_mov_x(mut a, 0, 19);
+    mn_ldr_x_imm(mut a, 19, 31, 0);
+    mn_ldr_x_imm(mut a, 20, 31, 8);
+    mn_ldr_x_imm(mut a, 21, 31, 16);
+    mn_ldr_x_imm(mut a, 22, 31, 24);
+    mn_ldr_x_imm(mut a, 23, 31, 32);
+    mn_ldr_x_imm(mut a, 30, 31, 40);
+    mn_add_imm(mut a, 31, 31, 64);
+    mn_ret64(mut a);
+    a.label("rt_kap_grow");
+    mn_add_rr(mut a, 1, 8, 8);
+    mn_add_imm(mut a, 1, 1, 1);
+    mn_mov_x(mut a, 0, 8);
+    // buf_alloc borrows x19/x20 mid-fn — s_ptr/s_len ride the
+    // call in the frame's free tail (the strcat2 law)
+    mn_str_x_imm(mut a, 19, 31, 48);
+    mn_str_x_imm(mut a, 20, 31, 56);
+    mn_bl(mut a, "fn_k.buf_alloc");
+    mn_ldr_x_imm(mut a, 19, 31, 48);
+    mn_ldr_x_imm(mut a, 20, 31, 56);
+    mn_mov_x(mut a, 23, 0);
+    mn_mov_x(mut a, 0, 23);
+    mn_mov_x(mut a, 1, 19);
+    mn_mov_x(mut a, 2, 20);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_add_rr(mut a, 0, 23, 20);
+    mn_mov_x(mut a, 1, 21);
+    mn_mov_x(mut a, 2, 22);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_mov_x(mut a, 0, 23);
+    mn_ldr_x_imm(mut a, 19, 31, 0);
+    mn_ldr_x_imm(mut a, 20, 31, 8);
+    mn_ldr_x_imm(mut a, 21, 31, 16);
+    mn_ldr_x_imm(mut a, 22, 31, 24);
+    mn_ldr_x_imm(mut a, 23, 31, 32);
+    mn_ldr_x_imm(mut a, 30, 31, 40);
+    mn_add_imm(mut a, 31, 31, 64);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's header law, the amd64 twin: [rc:i32@0][wrc:i32@4][walker
     // id:i32@8][size:i32@12], payload at +16; rc arrives 0 (the
     // bss zero-fills; the ctor's retain owns the +1). The total
-    // parks in X19 — nalloc scratches x9/x10/x11 (its own bump
+    // parks in X13 — nalloc scratches x9..x12 (its own bump
     // math), so the first exec caught the draft's x11 parking
-    // stamping the NEXT-FREE offset as the size
+    // stamping the NEXT-FREE offset as the size; the H3 cut 3
+    // exec caught x19 the same way (k.alloc's caller buf_alloc
+    // parks its len there — callee-saved only holds vs the
+    // OUTSIDE world, not across sibling rt calls)
     mn_add_imm(mut a, 0, 0, 23);
     mn_movz(mut a, 10, 7);
     mn_bic(mut a, 0, 0, 10);
-    mn_mov_x(mut a, 19, 0);
+    mn_mov_x(mut a, 13, 0);
     mn_str_x30_pre(mut a);
     mn_bl(mut a, "fn_nalloc");
-    mn_str_w_imm(mut a, 19, 0, 12);
+    mn_str_w_imm(mut a, 13, 0, 12);
     mn_ldr_x30_post(mut a);
     mn_ret64(mut a);
     return Result.Ok(0);

@@ -1,0 +1,33 @@
+// native25.rho — H3 cut 3's concat family under the differential
+// law: the 2-piece k.strcat2, the N-piece k.buf_fill walk, and
+// the builder's amortized k.append — the first append grows off
+// the POOLED left (the pool guard: no header to read), the next
+// two ride the in-place cap path (need*2+1 headroom holds them).
+// stdout + exit must match the wasm lane byte for byte. (The
+// loop-carried builder — a buf2 pair crossing a block edge —
+// rides a later cut; native26 pins that refusal.)
+fn main() -> i32 {
+  let a = "foo";
+  let b = "bar";
+  let c = a + b;
+  printf("{}\n", c);
+  let n = a + b + "baz";
+  printf("{}\n", n);
+  let mut s = "x";
+  s = s + "y";
+  s = s + "y";
+  s = s + "y";
+  printf("{} {}\n", len(s), s[0]);
+  let d = s + c;
+  printf("{} {}\n", len(d), d[3]);
+  if len(c) == 6 {
+    if len(n) == 9 {
+      if len(s) == 4 {
+        if len(d) == 10 {
+          return 45;
+        }
+      }
+    }
+  }
+  return 7;
+}
