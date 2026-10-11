@@ -103,24 +103,61 @@ done
 # lanes (native16's eprintf rides the stderr capture; the streams
 # ride docker's OWN stdout in two runs — guest-created files over
 # the bind flake under container churn, the marker channel never
-# has)
-for probe in native15 native16 native18 native19 native21 native22 native23 native24 native25 native26 native27 native28 native29 native30; do
+# has). W.TV2: the probes batch into ONE container per arch (a
+# driver script runs every binary's OUT and ERR passes with @@
+# delimiters); the per-fixture records, comparisons and FAIL
+# messages are byte-identical to the per-container form, ~50
+# cold docker starts saved
+PROBES="native15 native16 native18 native19 native21 native22 native23 native24 native25 native26 native27 native28 native29 native30"
+for probe in $PROBES; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
-  woutv=$(cap 60 wasmtime run "$TMP/$probe.wasm" 2>"$TMP/$probe.werr"); wrc=$?
   for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/$probe.$arch.rho"
     cap 120 ./build/rho-self build "$TMP/$probe.$arch.rho" --target=native-$arch \
         >"$TMP/$probe.$arch.log" 2>&1 \
         || { echo "FAIL native build: $probe $arch: $(tail -1 "$TMP/$probe.$arch.log")"; failn=$((failn + 1)); continue; }
-    cp "$TMP/$probe.$arch.$arch" "$TMP/demo"
-    case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
-    outraw=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
-        sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>/dev/null)
+    cp "$TMP/$probe.$arch.$arch" "$TMP/p_$probe.$arch.bin"
+  done
+done
+for arch in amd64 arm64; do
+  case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
+  # the batched driver: each binary runs twice (the OUT pass with
+  # stderr discarded + the rc line; the ERR pass with stdout
+  # discarded), delimited per probe
+  {
+    echo 'cd /smoke'
+    for probe in $PROBES; do
+      [ -s "$TMP/p_$probe.$arch.bin" ] || continue
+      echo "chmod +x p_$probe.$arch.bin"
+      echo "echo \"@@ $probe OUT\""
+      echo "./p_$probe.$arch.bin 2>/dev/null; echo rc=\$?"
+      echo "echo \"@@ $probe ERR\""
+      echo "./p_$probe.$arch.bin 2>&1 >/dev/null"
+      echo "echo \"@@ $probe END\""
+    done
+  } > "$TMP/batch_$arch.sh"
+  cap 110 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
+      sh /smoke/batch_$arch.sh > "$TMP/batch_$arch.out" 2>/dev/null
+  # slice the records back out (the driver's own echo delimiters;
+  # a missing record leaves the comparison empty and the row fails)
+  awk -v dir="$TMP" -v arch="$arch" '
+    /^@@ / { name = $2; mode = $3; next }
+    mode == "OUT" || mode == "ERR" {
+      file = sprintf("%s/%s.%s.%s", dir, name, arch, tolower(mode))
+      print > file
+    }
+  ' "$TMP/batch_$arch.out" || true
+done
+for probe in $PROBES; do
+  woutv=$(cap 60 wasmtime run "$TMP/$probe.wasm" 2>"$TMP/$probe.werr"); wrc=$?
+  werrv=$(cat "$TMP/$probe.werr")
+  for arch in amd64 arm64; do
+    [ -s "$TMP/p_$probe.$arch.bin" ] || continue
+    [ -f "$TMP/$probe.$arch.out" ] || { echo "FAIL: $probe $arch diverged (no batched record)"; failn=$((failn + 1)); continue; }
+    outraw=$(cat "$TMP/$probe.$arch.out")
     nrc=$(printf '%s\n' "$outraw" | sed -n 's/^rc=//p')
     noutv=$(printf '%s\n' "$outraw" | sed '$d')
-    nerrv=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
-        sh -c 'chmod +x /smoke/demo && /smoke/demo 2>&1 >/dev/null' 2>/dev/null)
-    werrv=$(cat "$TMP/$probe.werr")
+    nerrv=$(cat "$TMP/$probe.$arch.err" 2>/dev/null)
     if [ "$nrc" = "$wrc" ] && [ "$noutv" = "$woutv" ] && [ "$nerrv" = "$werrv" ]; then
       pass=$((pass + 1))
     else

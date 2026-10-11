@@ -205,11 +205,17 @@ TODO items (in rough value order, none scheduled yet):
   Measured: 26/26 in 56s, 20/20 in 47s, 10/10 in 79s, 22/22 in
   40s — the leg's wall drops from ~200s to 79s (the longest
   file), beating the ~80s estimate.
-- W.TV2 — native_diff batching: one container per ARCH with a
-  driver script running every fixture inside it (the fixtures
-  share nothing but the mount); saves ~50 cold docker starts
-  (~2-3 min). Careful: keep the per-fixture rc/stdout capture
-  format byte-identical for the log reader.
+- W.TV2 — DONE (2026-10-12 session 38): native_diff's probe loop
+  (13 fixtures x 2 arches, formerly 52 cold docker starts) batches
+  into ONE container per arch — a generated driver script runs
+  each binary's OUT pass (stderr discarded + the rc line) and ERR
+  pass (stdout discarded) with @@ delimiters; an awk pass slices
+  the records back out per (probe, arch) and the comparisons and
+  FAIL messages stay byte-identical. The bespoke loops (the
+  8-fixture corpus, the panic rows, the gates) keep their
+  per-container form. Measured 66/66 rows green at 376s wall vs
+  ~480s (~100s saved; the ledger's 2-3 min estimate was for the
+  whole script — the remaining spawns are the bespoke rows').
 - W.TV3 — a checked-graph cache for `rho test` invocations:
   every battery invocation pays ~9-10s loading + checking the
   same libs/compiler graph. A serialized check-graph cache
