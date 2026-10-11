@@ -149,9 +149,13 @@ and `intrinsics.native` (D6).
       grow path faults under the tail-jmp — the pad folds into
       the composites); directives inside format() refuse by
       name the same way (one refusal per fixture — a build stops
-      at the first — so the bool/int/directive gates ride
-      native31/native32/native33; the gate loop is down to
-      native17 + those three). THE DRIVER LAW: npadb
+      at the first — so the bool/int/directive/aggregate gates
+      ride native31/native32/native33/native34 — the aggregate
+      gate is the 7b-polish defect fix: nfmt_hole_b lacked
+      nfmt_hole's catch-all tail, so a tuple hole fell through
+      SILENTLY and died in the isel under an unrelated slot_set
+      message; the gate loop is down to native17 + those four).
+      THE DRIVER LAW: npadb
       pushes only itself — a builder user always trips the k.*
       detection, and pushing the deps twice duplicated fn
       names.]

@@ -1,0 +1,12 @@
+// native34.rho — the honest gate for AGGREGATE holes inside the
+// format verb (tuples, arrays, Show types): the wasm lane renders
+// them through nested builders (W.0.2.3b); the native lane rides
+// a later cut. Without this gate the hole fell through silently
+// and the build died in the isel under an unrelated slot_set
+// message. The build refuses by name; the wasm lane runs fine.
+fn main() -> i32 {
+  let t = (1, 2);
+  let s = format("{}", t);
+  printf("{}\n", s);
+  return 0;
+}

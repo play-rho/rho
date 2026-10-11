@@ -6987,6 +6987,11 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     lw.err = "lowering: the native format int hole rides the composite append cores (the red-zone lifetime law)";
     return;
   }
+  // the catch-all (nfmt_hole's own tail law): tuples, arrays and
+  // Show aggregates refuse by name — without it the hole fell
+  // through SILENTLY (no append, no error) and the build died
+  // later in the isel under an unrelated slot_set message
+  lw.err = "lowering: the native format aggregate hole rides a later cut";
 }
 // one literal run: the pooled pair writes (nprint_str on stdout,
 // nwrite(fd,..) on stderr — nprint_str's own bytes pin fd 1)

@@ -171,8 +171,8 @@ done
 # native26, 6a the text directives, 6b the int directives, 6c
 # the base family, 7b the format verb's plain holes — the
 # remaining gates are the f64 hole and the format verb's
-# composite-core tails: bool/int/directive, one per fixture)
-for probe in native17 native31 native32 native33; do
+# composite-core tails: bool/int/directive/aggregate, one per fixture)
+for probe in native17 native31 native32 native33 native34; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
   cap 60 wasmtime run "$TMP/$probe.wasm" >/dev/null 2>&1
   if [ $? -lt 126 ]; then

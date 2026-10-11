@@ -4444,6 +4444,16 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
       assert(str_contains(e, "the native format directive"));
     },
   }
+  // native34 pins the AGGREGATE hole's gate (the silent-fallthrough
+  // defect's honest name — tuples ride a later cut)
+  match build_native("tests/ir/native34.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the format aggregate hole must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native format aggregate hole"));
+    },
+  }
   // H3 cut 4 UNREFUSED the stderr int hole: the fd-2 printer
   // twins ride the same cores (the differential row compares the
   // stderr bytes across all three roads)
