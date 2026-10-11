@@ -71,10 +71,41 @@ and `intrinsics.native` (D6).
 
       NEXT (the live view): the cross-module `Call` surface both
       isels still refuse; the H3 tails — the native float text
-      (the f64 hole, native17 the gate) and the format verb
-      (native20 the gate; the string-builder kernel is wasm
-      bytecode); the W.TV velocity ledger rows; then the N1.x
+      (the f64 hole, native17 the gate; REGISTERED below as cuts
+      F1–F3) and the format verb (native20 the gate; REGISTERED
+      below as cuts 7a–7b, riding cut 3's buf_alloc/append); the
+      W.TV velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x
       row below.
+      [f64 hole REGISTERED 2026-10-12 session 38 (docs-only):
+      sprint_f64/sprint_f64_fix ride the bn_* bignum kernel
+      family (the R/S big-rational long division — bn_set64,
+      bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero over a
+      320-bit scratch); a hand-authored mnemonic port is a
+      multi-cut lift. CUT F1: the bn_* cores natively, both ISAs
+      (five 64-bit words of stack scratch; every op a word loop;
+      battery-pinned before any caller — the mn_subs_imm lesson:
+      unused helpers rot). CUT F2: the R/S walk — X scaling, the
+      shortest-roundtrip digit generation (sprint_f64's law), a
+      render-to-buffer twin. CUT F3: the fixed-precision law
+      (sprint_f64_fix: the kept window + guard digit, half-even,
+      the 9-carry chain) and the f64 hole unrefuses — {:.N}
+      first, then bare {}; native17 becomes the float suite. The
+      wasm lane stays the reference; every row byte-identical on
+      all three roads.]
+      [format verb REGISTERED 2026-10-12 session 38 (docs-only):
+      the wasm lane builds a string builder (sb_cat/sb_fill) —
+      wasm bytecode; the native side ALREADY HAS the builder
+      pieces (cut 3's k.buf_alloc/k.append/k.append_ch over
+      nmemcpy). CUT 7a: the render-into-buffer cores —
+      nsprint_i64/nsprint_u64 (the digit walk appends instead of
+      writing), nsprint_bits, and the pad/zfill buffer twins
+      (append from the pooled spaces/zeros run with the clamp
+      law), both ISAs, battery-pinned, unused by the lower until
+      7b. CUT 7b: the format verb desugars onto buf_alloc +
+      append + the cores (fmt_hole's native twin — strings append
+      directly, ints/bools/base through the cores, width/align/
+      zfill over the buffer); native20 unrefuses as the fixture
+      suite; the f64 hole stays gated inside format().]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
