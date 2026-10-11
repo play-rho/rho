@@ -8517,6 +8517,96 @@ fn emit_pbitsz_amd64(mut a: Asm, fd: i32, pfx: string) {
   mn_add_rsp_imm8(mut a, 32);
   mn_ret(mut a);
 }
+// H3 cut 7a: the render-into-buffer core (amd64) — nsprint_i64(v)
+// / nsprint_u64(v) -> (rax=P, rdx=L): the printer law's digit walk
+// (digits backward into the red zone, MIN64's neg-wrap riding the
+// unsigned div) with NO write — the caller appends the slice
+// immediately (the red zone dies at the next call). The sign
+// seats below the digits; P = cursor+1-sign, L = (rsp-1)-P+1
+fn emit_sprint_amd64(mut a: Asm, pfx: string, sig: bool) {
+  mn_lea_rsp_off(mut a, 10, -1);
+  mn_mov_r64_r64(mut a, 0, 7);
+  if sig {
+    mn_mov_r64_imm32(mut a, 11, 0);
+    mn_test_rr(mut a, 0, 0);
+    mn_jns(mut a, pfx + "_pos");
+    mn_mov_r64_imm32(mut a, 11, 1);
+    mn_neg(mut a, 0);
+  }
+  a.label(pfx + "_pos");
+  mn_mov_r64_imm32(mut a, 1, 10);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  if sig {
+    mn_test_rr(mut a, 11, 11);
+    mn_je(mut a, pfx + "_nos");
+    mn_movb_mr_imm8(mut a, 10, 0, 45);
+    a.label(pfx + "_nos");
+    mn_lea_r_disp8(mut a, 0, 10, 1);
+    mn_sub_r64_r64(mut a, 0, 11);
+  } else {
+    mn_lea_r_disp8(mut a, 0, 10, 1);
+  }
+  mn_lea_rsp_off(mut a, 2, -1);
+  mn_sub_r64_r64(mut a, 2, 0);
+  mn_add_r_imm8(mut a, 2, 1);
+  mn_ret(mut a);
+}
+// H3 cut 7a: the base render-into-buffer core (amd64) —
+// nsprint_bits(v, base, upper) -> (rax=P, rdx=L): the pbits walk
+// (the letter-offset law) with no write
+fn emit_sprintb_amd64(mut a: Asm, pfx: string) {
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_mov_r64_r64(mut a, 1, 6);
+  mn_mov_r64_imm32(mut a, 11, 39);
+  mn_test_rr(mut a, 2, 2);
+  mn_je(mut a, pfx + "_lo");
+  mn_mov_r64_imm32(mut a, 11, 7);
+  a.label(pfx + "_lo");
+  mn_lea_rsp_off(mut a, 10, -1);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_cmp_r_imm(mut a, 2, 10);
+  mn_jb(mut a, pfx + "_num");
+  mn_lea_rr(mut a, 2, 2, 11);
+  a.label(pfx + "_num");
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  mn_lea_r_disp8(mut a, 0, 10, 1);
+  mn_lea_rsp_off(mut a, 2, -1);
+  mn_sub_r64_r64(mut a, 2, 0);
+  mn_add_r_imm8(mut a, 2, 1);
+  mn_ret(mut a);
+}
+// H3 cut 7a: npadb(pair_p, pair_l, cnt, sp, sl) -> k.append's
+// return — npad's clamped-append twin over a builder: cnt >u sl
+// (a negative count reads huge) appends NOTHING (the pair passes
+// through), else the TAIL SLICE of the pooled run rides a TAIL
+// JMP into k.append (rdi/rsi already seated)
+fn emit_npadb_amd64(mut a: Asm, pfx: string) {
+  mn_mov_r64_r64(mut a, 9, 2);
+  mn_cmp_r64_r64(mut a, 9, 8);
+  mn_ja(mut a, pfx + "_out");
+  mn_mov_r64_r64(mut a, 10, 8);
+  mn_sub_r64_r64(mut a, 10, 9);
+  mn_lea_rr(mut a, 2, 4, 10);
+  mn_mov_r64_r64(mut a, 1, 9);
+  a.emit8(233);
+  a.rel32("fn_k.append", 0);
+  a.label(pfx + "_out");
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_ret(mut a);
+}
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
@@ -8683,6 +8773,25 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nprint_bits_z_err" {
     emit_pbitsz_amd64(mut a, 2, "rt_bw");
+    return Result.Ok(0);
+  }
+  if name == "nsprint_i64" {
+    // H3 cut 7a: the render-into-buffer twins (no fd, no _err —
+    // the caller appends the (P, L) slice)
+    emit_sprint_amd64(mut a, "rt_si", true);
+    return Result.Ok(0);
+  }
+  if name == "nsprint_u64" {
+    emit_sprint_amd64(mut a, "rt_su", false);
+    return Result.Ok(0);
+  }
+  if name == "nsprint_bits" {
+    emit_sprintb_amd64(mut a, "rt_sb");
+    return Result.Ok(0);
+  }
+  if name == "npadb" {
+    // H3 cut 7a: the clamped spaces append over a builder
+    emit_npadb_amd64(mut a, "rt_pb");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
@@ -9323,6 +9432,95 @@ fn emit_pbitsz_arm64(mut a: Asm, fd: i32, pfx: string) {
   mn_add_imm(mut a, 31, 31, 32);
   mn_ret64(mut a);
 }
+// H3 cut 7a: the render-into-buffer core (arm64) — nsprint_i64(v)
+// / nsprint_u64(v) -> (x0=P, x1=L): the digit walk into the red
+// zone, no write; the sign below the digits; sp reads through ADD
+fn emit_sprint_arm64(mut a: Asm, pfx: string, sig: bool) {
+  mn_add_imm(mut a, 10, 31, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 12, 0);
+  if sig {
+    mn_movz(mut a, 11, 0);
+    mn_cmp_reg(mut a, 12, 31);
+    mn_bcond(mut a, pfx + "_pos", 5);
+    mn_movz(mut a, 11, 1);
+    mn_sub_x(mut a, 12, 31, 12);
+  }
+  a.label(pfx + "_pos");
+  mn_movz(mut a, 13, 10);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 15, 12, 13);
+  mn_msub(mut a, 14, 15, 13, 12);
+  mn_add_imm(mut a, 14, 14, 48);
+  mn_strb_imm(mut a, 14, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 12, 15);
+  mn_cbnz(mut a, 12, pfx + "_digit");
+  if sig {
+    mn_cbz(mut a, 11, pfx + "_nos");
+    mn_movz(mut a, 14, 45);
+    mn_strb_imm(mut a, 14, 10, 0);
+    a.label(pfx + "_nos");
+    mn_add_imm(mut a, 0, 10, 1);
+    mn_sub_x(mut a, 0, 0, 11);
+  } else {
+    mn_add_imm(mut a, 0, 10, 1);
+  }
+  mn_add_imm(mut a, 9, 31, 0);
+  mn_sub_imm(mut a, 9, 9, 1);
+  mn_sub_x(mut a, 1, 9, 0);
+  mn_add_imm(mut a, 1, 1, 1);
+  mn_ret64(mut a);
+}
+// H3 cut 7a: the base render-into-buffer core (arm64) —
+// nsprint_bits(v, base, upper) -> (x0=P, x1=L)
+fn emit_sprintb_arm64(mut a: Asm, pfx: string) {
+  mn_mov_x(mut a, 12, 0);
+  mn_mov_x(mut a, 13, 1);
+  mn_movz(mut a, 14, 39);
+  mn_cbz(mut a, 2, pfx + "_lo");
+  mn_movz(mut a, 14, 7);
+  a.label(pfx + "_lo");
+  mn_add_imm(mut a, 10, 31, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 15, 12, 13);
+  mn_msub(mut a, 11, 15, 13, 12);
+  mn_subs_imm(mut a, 11, 11, 10);
+  mn_bcond(mut a, pfx + "_num", 11);
+  mn_add_rr(mut a, 11, 11, 14);
+  mn_add_imm(mut a, 11, 11, 58);
+  mn_b(mut a, pfx + "_st");
+  a.label(pfx + "_num");
+  mn_add_imm(mut a, 11, 11, 10);
+  mn_add_imm(mut a, 11, 11, 48);
+  a.label(pfx + "_st");
+  mn_strb_imm(mut a, 11, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 12, 15);
+  mn_cbnz(mut a, 12, pfx + "_digit");
+  mn_add_imm(mut a, 0, 10, 1);
+  mn_add_imm(mut a, 9, 31, 0);
+  mn_sub_imm(mut a, 9, 9, 1);
+  mn_sub_x(mut a, 1, 9, 0);
+  mn_add_imm(mut a, 1, 1, 1);
+  mn_ret64(mut a);
+}
+// H3 cut 7a: npadb(x0=pp, x1=pl, x2=cnt, x3=sp, x4=sl) — the
+// clamped spaces append; the in-range path TAIL-BRANCHES into
+// k.append (x0/x1 seated, x2=src, x3=len)
+fn emit_npadb_arm64(mut a: Asm, pfx: string) {
+  mn_mov_x(mut a, 9, 2);
+  mn_cmp_reg(mut a, 9, 4);
+  mn_bcond(mut a, pfx + "_out", 2);
+  mn_mov_x(mut a, 10, 4);
+  mn_sub_x(mut a, 10, 10, 9);
+  mn_add_rr(mut a, 2, 3, 10);
+  mn_mov_x(mut a, 3, 9);
+  mn_b(mut a, "fn_k.append");
+  a.label(pfx + "_out");
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -9488,6 +9686,24 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nprint_bits_z_err" {
     emit_pbitsz_arm64(mut a, 2, "rt_bw");
+    return Result.Ok(0);
+  }
+  if name == "nsprint_i64" {
+    // H3 cut 7a: the render-into-buffer twins (the amd64 law)
+    emit_sprint_arm64(mut a, "rt_si", true);
+    return Result.Ok(0);
+  }
+  if name == "nsprint_u64" {
+    emit_sprint_arm64(mut a, "rt_su", false);
+    return Result.Ok(0);
+  }
+  if name == "nsprint_bits" {
+    emit_sprintb_arm64(mut a, "rt_sb");
+    return Result.Ok(0);
+  }
+  if name == "npadb" {
+    // H3 cut 7a: the clamped spaces append over a builder
+    emit_npadb_arm64(mut a, "rt_pb");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {

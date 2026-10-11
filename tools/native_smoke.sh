@@ -53,7 +53,8 @@ rhospill-amd64 rhospill-arm64 \
 rhospillw-amd64 \
 amd64rt arm64rt \
 amd64alloc arm64alloc \
-amd64print arm64print"
+amd64print arm64print \
+amd64sprint arm64sprint"
 
 for sec in $SECS; do
   awk -v sec="=$sec" '
@@ -134,6 +135,8 @@ for sec in $SECS; do
   [ "$sec" = "arm64alloc" ] && want=42
   [ "$sec" = "amd64print" ] && want=42
   [ "$sec" = "arm64print" ] && want=42
+  [ "$sec" = "amd64sprint" ] && want=0
+  [ "$sec" = "arm64sprint" ] && want=0
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
@@ -158,6 +161,7 @@ for sec in $SECS; do
   [ "$sec" = "arm64rt" ] && plat=linux/arm64
   [ "$sec" = "arm64alloc" ] && plat=linux/arm64
   [ "$sec" = "arm64print" ] && plat=linux/arm64
+  [ "$sec" = "arm64sprint" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
@@ -170,6 +174,17 @@ for sec in $SECS; do
     amd64write|arm64write)
       printf '%s\n' "$out" | head -1 | grep -q '^Hi$' \
         || fail "$sec stdout: expected Hi, got ($out)"
+      ;;
+    # H3 cut 7a: the render-into-buffer cores — nsprint_i64(-42),
+    # nsprint_u64(MAX64), nsprint_bits(255 hex), byte-identical
+    # on both ISAs
+    amd64sprint|arm64sprint)
+      printf '%s\n' "$out" | head -1 | grep -q '^-42$' \
+        || fail "$sec stdout: the signed row is wrong ($out)"
+      printf '%s\n' "$out" | sed -n 2p | grep -q '^18446744073709551615$' \
+        || fail "$sec stdout: the u64 MAX row is wrong ($out)"
+      printf '%s\n' "$out" | sed -n 3p | grep -q '^ff$' \
+        || fail "$sec stdout: the base row is wrong ($out)"
       ;;
     # 9b: the runtime lib's memcpy/memset exec — line 1 the
     # copied "ABC", line 2 the memset 'Z's (the newline survives

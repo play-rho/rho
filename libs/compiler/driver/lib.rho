@@ -2409,6 +2409,10 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 // H3 cut 6c: the base family (x/X/o/b)
                 let mut wants_nb = false;
                 let mut wants_nbz = false;
+                // H3 cut 7a: the render-into-buffer cores (the
+                // format verb's kernels)
+                let mut wants_nsprint = false;
+                let mut wants_npadb = false;
                 let mut fi4: usize = 0;
                 while fi4 < ordered.len() {
                   let f4 = ordered.get(fi4).get();
@@ -2436,6 +2440,12 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                           }
                           if tn2 == "nprint_bits_z" || tn2 == "nprint_bits_z_err" {
                             wants_nbz = true;
+                          }
+                          if tn2 == "nsprint_i64" || tn2 == "nsprint_u64" || tn2 == "nsprint_bits" {
+                            wants_nsprint = true;
+                          }
+                          if tn2 == "npadb" {
+                            wants_npadb = true;
                           }
                         },
                         _ => {},
@@ -2477,6 +2487,20 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 if wants_nbz {
                   rt.push("nprint_bits_z");
                   rt.push("nprint_bits_z_err");
+                }
+                if wants_nsprint {
+                  // H3 cut 7a: the render-into-buffer twins travel
+                  // together (the family law)
+                  rt.push("nsprint_i64");
+                  rt.push("nsprint_u64");
+                  rt.push("nsprint_bits");
+                }
+                if wants_npadb {
+                  // H3 cut 7a: npadb tail-jumps into k.append —
+                  // its dep chain rides along
+                  rt.push("npadb");
+                  rt.push("nmemcpy");
+                  rt.push("k.append");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

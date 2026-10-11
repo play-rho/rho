@@ -92,20 +92,38 @@ and `intrinsics.native` (D6).
       first, then bare {}; native17 becomes the float suite. The
       wasm lane stays the reference; every row byte-identical on
       all three roads.]
-      [format verb REGISTERED 2026-10-12 session 38 (docs-only):
-      the wasm lane builds a string builder (sb_cat/sb_fill) —
-      wasm bytecode; the native side ALREADY HAS the builder
-      pieces (cut 3's k.buf_alloc/k.append/k.append_ch over
-      nmemcpy). CUT 7a: the render-into-buffer cores —
-      nsprint_i64/nsprint_u64 (the digit walk appends instead of
-      writing), nsprint_bits, and the pad/zfill buffer twins
-      (append from the pooled spaces/zeros run with the clamp
-      law), both ISAs, battery-pinned, unused by the lower until
-      7b. CUT 7b: the format verb desugars onto buf_alloc +
-      append + the cores (fmt_hole's native twin — strings append
-      directly, ints/bools/base through the cores, width/align/
-      zfill over the buffer); native20 unrefuses as the fixture
-      suite; the f64 hole stays gated inside format().]
+      [format verb — CUT 7a LANDED 2026-10-12 session 38: the
+      render-into-buffer cores, both ISAs, battery-pinned and
+      exec-proven (the smoke's sprint sections print -42,
+      18446744073709551615, ff byte-identically on both ISAs);
+      unused by the lower until 7b. THE CORES: nsprint_i64/
+      nsprint_u64(v) -> (P,L) — the printer law's digit walk
+      into the red zone with NO write (the caller appends the
+      slice immediately; one push of margin), the sign seating
+      BELOW the digits (P = cursor+1-sign; the first draft
+      dec'd TWICE leaving a garbage gap — the od -c catch);
+      nsprint_bits(v, base, upper) -> (P,L) — the letter-offset
+      law, no write; npadb(pair_p, pair_l, cnt, sp, sl) — npad's
+      clamped-append twin TAIL-JMPing into k.append (cnt >u sl
+      passes the pair through; the standalone probe refuses on
+      the dangling fn_k.append label — the pin rides the pooled
+      multi-fn image with the driver's full k-set). TWO MORE
+      ALIAS LESSONS, both caught at first exec: (1) Asm.finish
+      does NOT patch arm64 branch notes — finish_branches() does
+      (a body built with finish() silently emits zero-displacement
+      branches — an infinite self-loop under docker; the amd64
+      rel32 finish refuses honestly); (2) Rn=31 in SUB-IMMEDIATE
+      reads SP, not XZR (the register form reads XZR) — a
+      hand-authored `sub x0, xzr, #1` materialized sp-1 (whose
+      decimal render was the 15-digit red herring); wide negative
+      constants ride the register-form NEG idiom (movz scratch;
+      sub xd, xzr, scratch).
+      CUT 7b REMAINS REGISTERED: the format verb desugars onto
+      buf_alloc + append + the cores (fmt_hole's native twin —
+      strings append directly, ints/bools/base through the cores,
+      width/align/zfill over the buffer); native20 unrefuses as
+      the fixture suite; the f64 hole stays gated inside
+      format().]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
