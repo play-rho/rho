@@ -1537,3 +1537,47 @@ first). The additive law (plan §0) governs everything.
       — after native, A3. NOT SCHEDULED: automatic `Ord` derivation
       (D27 keeps `Ord` non-derived, type-system.md §15 states "no
       lexicographic auto-derive"; a reconsideration item).
+
+## TEST VELOCITY (registered 2026-10-11, session 36)
+
+The wall-clock ledger of the feedback loop (measured on this
+machine, unloaded):
+
+- `make` + boot selftest: ~30s
+- `rho test tests` (suites + corpus): ~9s
+- `rho test libs/compiler` (the six battery files, gate leg 2b):
+  ~297s SERIAL — battery_selfrun alone ~200s (67%); the rest:
+  native 29s, wasm 26s, stmt 19s, front 16s, ir 8s
+- `tools/native_diff.sh`: ~4:30 (docker run churn dominates —
+  ~50 sequential container invocations at 3-5s each)
+- full `tools/gate.sh`: rebuild + all legs
+
+DONE (this session): gate leg 2b runs the six battery FILES
+CONCURRENTLY (independent processes, no shared state — the
+selfcli.txt collision is a rho-self-only law) — ~4:55 → ~3:20
+wall; the floor is battery_selfrun itself.
+
+THE LEDGER'S OWN ANSWER: 0.3.0's native target — the day the
+self compiler compiles ITSELF natively, the interpreter tax on
+every selfrun block disappears. Do not fight the interpreter;
+finish the native path.
+
+TODO items (in rough value order, none scheduled yet):
+- W.TV1 — split battery_selfrun: ~200s in one file starves the
+  parallel leg (the floor). Splitting its 78 blocks into 3-4
+  files by theme (pipeline/managed/enums/folds) drops the leg
+  toward ~80s wall. Mechanical, zero risk, needs a name-law
+  for the split (gate glob already picks up battery_*.rho).
+- W.TV2 — native_diff batching: one container per ARCH with a
+  driver script running every fixture inside it (the fixtures
+  share nothing but the mount); saves ~50 cold docker starts
+  (~2-3 min). Careful: keep the per-fixture rc/stdout capture
+  format byte-identical for the log reader.
+- W.TV3 — a checked-graph cache for `rho test` invocations:
+  every battery invocation pays ~9-10s loading + checking the
+  same libs/compiler graph. A serialized check-graph cache
+  keyed on input mtimes/hashes removes it — a driver feature
+  (graph serialization does not exist yet; NOT cheap).
+- W.TV4 — per-block timing in the test harness (a `--timing`
+  flag printing ns per block): makes the NEXT hotspot visible
+  without external bisection. Cheap, additive.

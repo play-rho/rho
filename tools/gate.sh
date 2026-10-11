@@ -55,9 +55,36 @@ m=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/
 # the grown battery (six files, selfrun alone 235s unloaded) needs
 # ~340s wall unloaded — the cap guards against wedges, not growth
 leg "2b" "self white-box blocks"
-cap 600 ./build/rho test libs/compiler > /tmp/gate-selftest-blocks.log 2>&1 \
-    || { tail -3 /tmp/gate-selftest-blocks.log; fail "rho test libs/compiler"; }
-tail -1 /tmp/gate-selftest-blocks.log
+# the six battery files are INDEPENDENT processes (no shared
+# state; the selfcli.txt collision is a rho-self-only law) —
+# they run concurrently, each capped, each reporting into its
+# own log; the wall drops from the ~300s serial sum to the
+# ~200s longest file (battery_selfrun). A red file fails the
+# leg with its tail
+{
+    pids=""
+    for bf in libs/compiler/battery_*.rho; do
+        cap 550 ./build/rho test "$bf" > "/tmp/gate-2b-$(basename "$bf").log" 2>&1 &
+        pids="$pids $!"
+    done
+    bad=0
+    for pid in $pids; do
+        wait "$pid" || bad=1
+    done
+    [ "$bad" = 0 ] || { for bf in libs/compiler/battery_*.rho; do
+        tail -3 "/tmp/gate-2b-$(basename "$bf").log"
+      done; fail "rho test libs/compiler (parallel files)"; }
+    tot=0; pass=0
+    for bf in libs/compiler/battery_*.rho; do
+        last=$(tail -1 "/tmp/gate-2b-$(basename "$bf").log")
+        n=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/\1/p')
+        m=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/\2/p')
+        [ -n "$n" ] && [ "$n" = "$m" ] || { tail -3 "/tmp/gate-2b-$(basename "$bf").log"; fail "battery $bf: $last"; }
+        tot=$((tot + m)); pass=$((pass + n))
+    done
+    [ "$pass" = "$tot" ] && [ "$pass" -gt 0 ] || fail "2b count drift"
+    echo "self blocks: $pass/$tot passed (parallel)"
+}
 
 # ---- 2c: self-built modules validate (the kernel-template law) --------------------------
 # the self kernel's hand-written templates had four standing
