@@ -1,0 +1,11 @@
+// native33.rho — the honest gate for DIRECTIVES inside the
+// format verb (H3 cut 7b's scope law): the pad/zfill paths fold
+// into cut 7c's composite append cores (npadb-in-lower was
+// transitional — its grow path faults under the tail-jmp). The
+// build refuses by name; the wasm lane runs fine (the reference
+// semantics).
+fn main() -> i32 {
+  let s = format("[{:>5}]", "hi");
+  printf("{}\n", s);
+  return 0;
+}

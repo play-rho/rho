@@ -1,0 +1,12 @@
+// native32.rho — the honest gate for the format verb's INT hole
+// (H3 cut 7b's red-zone lifetime law): the nsprint cores render
+// into the red zone, and k.append's own prologue pushes over
+// that region — the hole rides cut 7c's composite append cores
+// (scratch in its own frame above the nested append). The build
+// refuses by name; the wasm lane runs fine (the reference
+// semantics).
+fn main() -> i32 {
+  let s = format("n{}", 42);
+  printf("{}\n", s);
+  return 0;
+}

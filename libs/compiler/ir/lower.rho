@@ -6760,15 +6760,6 @@ fn vec3(a: Val, b: Val, c: Val) -> Vec[Val] {
   v.push(c);
   return v;
 }
-fn vec5(a: Val, b: Val, c: Val, d2: Val, e: Val) -> Vec[Val] {
-  let mut v = Vec[Val] { buf: [], n: 0 };
-  v.push(a);
-  v.push(b);
-  v.push(c);
-  v.push(d2);
-  v.push(e);
-  return v;
-}
 fn vec6(a: Val, b: Val, c: Val, d2: Val, e: Val, f2: Val) -> Vec[Val] {
   let mut v = Vec[Val] { buf: [], n: 0 };
   v.push(a);
@@ -6818,42 +6809,15 @@ fn nb_append_lit(mut lw: Lower, mut b: NBld, lit: string) {
   nb_append(mut lw, mut b, p0, p1);
   let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(row)));
 }
-// the clamped ZEROS pad (the zfill law's zero tail)
-fn nb_pad0(mut lw: Lower, mut b: NBld, cnt: u32) {
-  if lw.err != "" || lw.dead {
-    return;
-  }
-  let lit = row_base_of(low_buf_lit(mut lw, nfmt_zeros()));
-  let zp = buf_lane(mut lw, lit, 0, IrTy.I32);
-  let zl = buf_lane(mut lw, lit, 1, IrTy.I32);
-  let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("npadb", vec5(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cnt), Val.Reg(zp), Val.Reg(zl))));
-  b.sb0 = np;
-  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
-  b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
-  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(lit)));
-}
-// the clamped spaces pad over the builder (npadb's clamp law:
-// cnt >u sl appends nothing; the count rides a vreg or a const)
-fn nb_pad(mut lw: Lower, mut b: NBld, cnt: u32) {
-  if lw.err != "" || lw.dead {
-    return;
-  }
-  let lit = row_base_of(low_buf_lit(mut lw, nfmt_spaces()));
-  let sp = buf_lane(mut lw, lit, 0, IrTy.I32);
-  let sl = buf_lane(mut lw, lit, 1, IrTy.I32);
-  let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("npadb", vec5(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cnt), Val.Reg(sp), Val.Reg(sl))));
-  b.sb0 = np;
-  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
-  b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
-  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(lit)));
-}
+// the clamped pads ride cut 7c's composite append cores (one rt
+// fn per shape owning its pad/zfill internally — npadb-in-lower
+// was transitional and its grow path faulted under the tail-jmp)
 fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
   // H3 cut 7b: the format verb builds through the native builder
   // (k.buf_alloc seeds the row; literal runs and rendered holes
-  // APPEND — k.append / npadb / the nsprint cores; the len
-  // reloads from the header after every append). The scanner is
-  // the printf walk's own event grammar; is_fmt only swaps the
-  // flush and the hole dispatch
+  // APPEND — k.append; the len reloads from the header after
+  // every append). The scanner is the printf walk's own event
+  // grammar; is_fmt only swaps the flush and the hole dispatch
   let mut b = NBld { sb0: 0, sbl: 0 };
   if is_fmt {
     let sb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
@@ -6996,10 +6960,6 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     return;
   }
   if same(at, Ty.Str) {
-    if d.zero || d.has_prec || d.base_ch != 0 {
-      lw.err = "lowering: the native string directive takes align/width only";
-      return;
-    }
     let v = low_expr(mut lw, arg, Option.Some(at));
     if lw.err != "" || lw.dead {
       return;
@@ -7007,34 +6967,7 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     let row = materialize(mut lw, v, IrTy.Buf2);
     let p0 = buf_lane(mut lw, row, 0, IrTy.I32);
     let p1 = buf_lane(mut lw, row, 1, IrTy.I32);
-    let align2: u8 = if d.align == 0 {
-      60
-    } else {
-      d.align
-    };
-    let mut cnt_v: u32 = 0;
-    if d.width > 0 && align2 == 62 {
-      let diff = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
-      nb_pad(mut lw, mut b, diff);
-    } else {
-      if d.width > 0 && align2 == 94 {
-        let diff = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
-        let half = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(diff), Val.I64(2)));
-        cnt_v = diff;
-        nb_pad(mut lw, mut b, half);
-      }
-    }
     nb_append(mut lw, mut b, p0, p1);
-    if d.width > 0 && align2 == 60 {
-      let diff2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
-      nb_pad(mut lw, mut b, diff2);
-    } else {
-      if d.width > 0 && align2 == 94 {
-        let half2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt_v), Val.I64(2)));
-        let rest2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt_v), Val.Reg(half2)));
-        nb_pad(mut lw, mut b, rest2);
-      }
-    }
     let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(row)));
     return;
   }

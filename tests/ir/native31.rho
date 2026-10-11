@@ -1,9 +1,10 @@
-// native31.rho — the honest gates for the format verb's NEXT
-// cuts: the int hole (the composite append cores — the red-zone
-// lifetime law), any directive (the pads fold into the
-// composites), and the bool hole (the second-arm fault). The
-// build refuses by name; the wasm lane runs fine (the reference
-// semantics).
+// native31.rho — the honest gate for the format verb's BOOL
+// hole (the second-arm fault: the false arm faults on amd64
+// while the true arm rides clean — registered for the next
+// cut's debugging). One refusal per fixture: a build stops at
+// the first, so the int hole and the directive gates ride
+// native32/native33. The build refuses by name; the wasm lane
+// runs fine (the reference semantics).
 fn main() -> i32 {
   let s = format("{}", true);
   printf("{}\n", s);

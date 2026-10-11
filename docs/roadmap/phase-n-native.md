@@ -148,8 +148,10 @@ and `intrinsics.native` (D6).
       pad/zfill paths; npadb-in-lower was transitional and its
       grow path faults under the tail-jmp — the pad folds into
       the composites); directives inside format() refuse by
-      name the same way (native31 pins BOTH gates; the gate
-      loop is down to native17/native31). THE DRIVER LAW: npadb
+      name the same way (one refusal per fixture — a build stops
+      at the first — so the bool/int/directive gates ride
+      native31/native32/native33; the gate loop is down to
+      native17 + those three). THE DRIVER LAW: npadb
       pushes only itself — a builder user always trips the k.*
       detection, and pushing the deps twice duplicated fn
       names.]

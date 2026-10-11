@@ -4424,6 +4424,26 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
       assert(str_contains(e, "the native format bool hole"));
     },
   }
+  // native32 pins the INT hole's gate (the red-zone lifetime law)
+  // and native33 the DIRECTIVE gate (the pads fold into 7c's
+  // composites) — one refusal per fixture: a build stops at the
+  // first, so each named gate needs its own file
+  match build_native("tests/ir/native32.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the format int hole must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native format int hole"));
+    },
+  }
+  match build_native("tests/ir/native33.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the format directive must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native format directive"));
+    },
+  }
   // H3 cut 4 UNREFUSED the stderr int hole: the fd-2 printer
   // twins ride the same cores (the differential row compares the
   // stderr bytes across all three roads)
