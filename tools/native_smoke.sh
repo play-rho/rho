@@ -259,7 +259,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native19 native23 native24; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native19 native21 native23 native24; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -287,6 +287,13 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^18446744073709551615$' \
         || fail "cli19 $arch: MAX64 did not print ($out)"
       say "leg 3 ok: native19 $arch prints the unsigned domain + exits 42 (nprint_u64)"
+    elif [ "$probe" = native21 ]; then
+      [ "$rc" = 0 ] || fail "cli21 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^n=3 m=-7$' \
+        || fail "cli21 $arch: the stderr ints are wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^u=18446744073709551615$' \
+        || fail "cli21 $arch: the stderr u64 MAX did not print ($out)"
+      say "leg 3 ok: native21 $arch prints stderr ints + MAX64 (the fd-2 twins)"
     elif [ "$probe" = native23 ]; then
       [ "$rc" = 0 ] || fail "cli23 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^65$' \
@@ -299,10 +306,23 @@ if [ -x ./build/rho-self ]; then
       say "leg 3 ok: native24 $arch sums string bytes + exits 44 (the byte lane)"
     elif [ "$probe" = native16 ]; then
       [ "$rc" = 43 ] || fail "cli16 $arch: expected rc=43, got '${rc:-none}' ($out)"
-      printf '%s\n' "$out" | grep -q '^\[alpha\] \[\]$' \
-        || fail "cli16 $arch: the empty-string line is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^warning: the native stderr lane$' \
-        || fail "cli16 $arch: the stderr lane is missing ($out)"
+      # the two streams ride docker's OWN stdout in two runs
+      # (the merged capture interleaves the fds nondeterministi-
+      # cally — the native_diff law; the first observed flake:
+      # the stderr warning landing mid-chunk inside a stdout
+      # print's three-write walk)
+      sout=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo 2>/dev/null' 2>/dev/null)
+      serr=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo 2>&1 >/dev/null' 2>/dev/null)
+      printf '%s\n' "$sout" | grep -q '^\[alpha\] \[\]$' \
+        || fail "cli16 $arch: the empty-string line is wrong ($sout)"
+      printf '%s\n' "$serr" | grep -q '^warning: the native stderr lane$' \
+        || fail "cli16 $arch: the stderr lane is missing ($serr)"
+      printf '%s\n' "$serr" | grep -q '^done$' \
+        || fail "cli16 $arch: the closing stderr line is missing ($serr)"
       say "leg 3 ok: native16 $arch asserts both streams + exits 43 (stderr + the empty literal)"
     elif [ "$probe" = native11 ]; then
       [ "$rc" = 84 ] || fail "cli11 $arch: expected rc=84, got '${rc:-none}' ($out)"

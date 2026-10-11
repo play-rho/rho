@@ -3873,6 +3873,92 @@ test "native rt H3: the pool guards name the pool top (the H1b dead compare beca
     },
   }
 }
+test "native rt H3 cut 4: the fd-2 printer twins pin the fd law on both ISAs" {
+  // the fd-parameterized cores: the fd-1 twins stay
+  // byte-identical (their shape rows already pin them); the _err
+  // twins carry fd 2 into the syscall seat — amd64
+  // mov rdi,2 + mov eax,1 (48 C7 C7 02 00 00 00 B8 01 ..)
+  // before the write syscall; arm64 movz x0,#2 (0xD2800040) +
+  // movz x8,#64 (0xD2800808) — with their OWN label names (one
+  // builder binds labels globally: rt_pe/rt_qe beside rt_pi/
+  // rt_pu)
+  match rt_fn_bytes_amd64("nprint_i64_err") {
+    Result.Err(e) => {
+      panic("ie-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // the sign block still rides (NEG + the 45 store), the fd
+      // load is the REX.W imm32 form (48 C7 C7 02 .. = mov
+      // rdi,2), then mov eax,1 + the write syscall
+      if !has_bytes(b, kb(Vec[u8] { buf: [72, 199, 199, 2, 0, 0, 0, 184, 1, 0, 0, 0, 15, 5], n: 14 })) {
+        panic("A1");
+      }
+    },
+  }
+  match rt_fn_bytes_amd64("nprint_u64_err") {
+    Result.Err(e) => {
+      panic("ue-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(Vec[u8] { buf: [72, 199, 199, 2, 0, 0, 0, 184, 1, 0, 0, 0, 15, 5], n: 14 })) {
+        panic("A2");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_i64_err") {
+    Result.Err(e) => {
+      panic("ie-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // movz x0,#2; mov x1,x9; movz x8,#64; svc — the fd word
+      // is the cut's whole delta
+      if !has_words(b, Vec[u32] { buf: [3531604032, 2852717537, 3531606024], n: 3 }) {
+        panic("A3");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_u64_err") {
+    Result.Err(e) => {
+      panic("ue-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_words(b, Vec[u32] { buf: [3531604032, 2852717537, 3531606024], n: 3 }) {
+        panic("A4");
+      }
+    },
+  }
+  // the fd-1 twins stay byte-identical: the shape rows pin
+  // their bytes, and here the DELTA is the law — an _err twin
+  // differs from its fd-1 twin ONLY in the fd word's imm16 low
+  // byte (1 vs 2)
+  match rt_fn_bytes_arm64("nprint_i64") {
+    Result.Err(e) => {
+      panic("i1-arm64: " + e);
+    },
+    Result.Ok(b1) => {
+      match rt_fn_bytes_arm64("nprint_i64_err") {
+        Result.Err(e) => {
+          panic("ie2-arm64: " + e);
+        },
+        Result.Ok(b2) => {
+          assert(len(b1) as i32 == len(b2) as i32);
+          let mut deltas: i32 = 0;
+          let mut i: usize = 0;
+          while i < len(b1) as usize {
+            if b1[i] != b2[i] {
+              deltas = deltas + 1;
+            }
+            i = i + 1;
+          }
+          // the fd imm16's low byte only (1 vs 2)
+          if deltas != 1 {
+            panic("A5");
+          }
+        },
+      }
+    },
+  }
+}
 test "native seam H3: the fmt surface's honest gates refuse by name" {
   // the f64 hole
   match build_native("tests/ir/native17.rho", "amd64") {
@@ -3909,14 +3995,20 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
       assert(str_contains(e, "the native format verb"));
     },
   }
-  // the stderr int hole
+  // H3 cut 4 UNREFUSED the stderr int hole: the fd-2 printer
+  // twins ride the same cores (the differential row compares the
+  // stderr bytes across all three roads)
   match build_native("tests/ir/native21.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the eprintf int hole must refuse");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "the native eprintf int hole"));
+      panic("the eprintf int must build now: " + e);
     },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native21.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the eprintf int must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
   }
   // H3 cut 3 UNREFUSED the concat: k.strcat2/buf_fill/append are
   // native fns now — the runtime rides nmemcpy (amd64 rep movsb,

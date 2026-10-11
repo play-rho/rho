@@ -1,4 +1,11 @@
+// native21.rho — H3 cut 4 unrefused the eprintf-int hole: the
+// fd-2 printer twins (nprint_i64_err / nprint_u64_err — the same
+// fd-parameterized cores over fd 2). The stderr bytes must match
+// the wasm lane exactly: a plain i32, a NEGATIVE i64 (the sign
+// block), and u64 MAX (the unsigned domain).
 fn main() -> i32 {
-  eprintf("n={}\n", 3);
+  let big: u64 = 18446744073709551615;
+  eprintf("n={} m={}\n", 3, -7);
+  eprintf("u={}\n", big);
   return 0;
 }

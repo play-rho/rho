@@ -104,7 +104,7 @@ done
 # ride docker's OWN stdout in two runs — guest-created files over
 # the bind flake under container churn, the marker channel never
 # has)
-for probe in native15 native16 native19 native22 native23 native24 native25; do
+for probe in native15 native16 native19 native21 native22 native23 native24 native25; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
   woutv=$(cap 60 wasmtime run "$TMP/$probe.wasm" 2>"$TMP/$probe.werr"); wrc=$?
   for arch in amd64 arm64; do
@@ -132,7 +132,7 @@ done
 # the fmt/width honest gates: the wasm lane RUNS them; the
 # native build REFUSES with the named text (native26 = the
 # loop-carried builder, a buf2 pair crossing a block edge)
-for probe in native17 native18 native20 native21 native26; do
+for probe in native17 native18 native20 native26; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
   cap 60 wasmtime run "$TMP/$probe.wasm" >/dev/null 2>&1
   if [ $? -lt 126 ]; then

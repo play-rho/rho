@@ -6904,10 +6904,11 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64) {
     return;
   }
   if ty_is_int(at) {
-    // the stderr int hole waits for its fd-2 printer twins (the
-    // rt bytes pin fd 1)
-    if fd != 1 {
-      lw.err = "lowering: the native eprintf int hole rides a later cut";
+    // H3 cut 4: the stderr ints ride the fd-2 printer twins
+    // (nprint_*_err — the same cores over fd 2); only the two
+    // fmt fds exist on the native side today
+    if fd != 1 && fd != 2 {
+      lw.err = "lowering: the native fmt int hole is stdout/stderr only";
       return;
     }
     let v = low_expr(mut lw, arg, Option.Some(at));
@@ -6918,9 +6919,17 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64) {
     // printer reads the domain signed past 2^63 (H3 cut 2 wired
     // nprint_u64; the cast is the width-preserving move)
     let callee = if same(at, Ty.U64) {
-      "nprint_u64"
+      if fd == 1 {
+        "nprint_u64"
+      } else {
+        "nprint_u64_err"
+      }
     } else {
-      "nprint_i64"
+      if fd == 1 {
+        "nprint_i64"
+      } else {
+        "nprint_i64_err"
+      }
     };
     let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
     let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee, vec1(Val.Reg(wide))));

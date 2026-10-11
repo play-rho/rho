@@ -2409,7 +2409,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                     while ii5 < b5.insts.len() {
                       match b5.insts.get(ii5).get().op {
                         IrOp.Call(tn2, _) => {
-                          if tn2 == "nprint_str" || tn2 == "nprint_i64" || tn2 == "nprint_u64" {
+                          if tn2 == "nprint_str" || tn2 == "nprint_i64" || tn2 == "nprint_u64" || tn2 == "nprint_i64_err" || tn2 == "nprint_u64_err" {
                             wants_nprint = true;
                           }
                         },
@@ -2425,6 +2425,10 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   rt.push("nprint_str");
                   rt.push("nprint_i64");
                   rt.push("nprint_u64");
+                  // H3 cut 4: the eprintf-int twins (fd 2) — the
+                  // same conditional link law
+                  rt.push("nprint_i64_err");
+                  rt.push("nprint_u64_err");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

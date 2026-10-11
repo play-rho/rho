@@ -7983,6 +7983,72 @@ pub fn rt_emit_amd64(name: string, mut a: Asm) -> Result[i32, string] {
 // guards compare it so pooled literals skip the counting law.
 // pool_top 0 keeps the historical dead compare (no pool → no
 // pointer can sit below the bss), byte-identical
+// H3 cut 4: the fd-parameterized printer cores (amd64). The
+// fd-1 twins stay byte-identical (the entries pass fd 1 and the
+// original label prefixes); the _err twins pass fd 2 and their
+// OWN label names — one builder binds labels globally, so two
+// cores in one image need distinct names. The buffer is the
+// caller's [rsp-1] DOWNWARD (leaf, no calls; the 21-byte worst
+// case sits far inside the red zone). rdi = the value, r10 the
+// cursor, r11 the sign, rax/rcx/rdx the div triple. MIN64
+// prints right: NEG wraps it back to 2^63 and the UNSIGNED div
+// loop prints the true magnitude. x = 0 rides the do-while
+// shape (one digit, then the zero test).
+fn emit_pi64_amd64(mut a: Asm, fd: i32, pfx: string) {
+  mn_lea_rsp_off(mut a, 10, -1);
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_mov_r64_imm32(mut a, 11, 0);
+  mn_test_rr(mut a, 0, 0);
+  mn_jns(mut a, pfx + "_pos");
+  mn_mov_r64_imm32(mut a, 11, 1);
+  mn_neg(mut a, 0);
+  a.label(pfx + "_pos");
+  mn_mov_r64_imm32(mut a, 1, 10);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  mn_test_rr(mut a, 11, 11);
+  mn_je(mut a, pfx + "_nosign");
+  mn_movb_mr_imm8(mut a, 10, 0, 45);
+  mn_dec_r64(mut a, 10);
+  a.label(pfx + "_nosign");
+  // NOTE the ABI numbering: rsi = 6, rdi = 7 (the first-exec
+  // catch — the draft seated the buffer in rdi, which the fd
+  // load clobbered one instruction later)
+  mn_lea_r_disp8(mut a, 6, 10, 1);
+  mn_mov_r64_r64(mut a, 2, 4);
+  mn_sub_r64_r64(mut a, 2, 6);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+}
+// the u64 core: the digit loop without the sign block (the
+// domain is unsigned whole; MIN64's neg-wrap trick lives in the
+// i64 twin)
+fn emit_pu64_amd64(mut a: Asm, fd: i32, pfx: string) {
+  mn_lea_rsp_off(mut a, 10, -1);
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_mov_r64_imm32(mut a, 1, 10);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  mn_lea_r_disp8(mut a, 6, 10, 1);
+  mn_mov_r64_r64(mut a, 2, 4);
+  mn_sub_r64_r64(mut a, 2, 6);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+}
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
@@ -8050,44 +8116,16 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     return Result.Ok(0);
   }
   if name == "nprint_i64" {
-    // decimal i64 -> write(1, buf, len). The buffer is the
-    // caller's [rsp-1] DOWNWARD (leaf, no calls; the 21-byte
-    // worst case sits far inside the red zone). rdi = the value,
-    // r10 the cursor, r11 the sign, rax/rcx/rdx the div triple.
-    // MIN64 prints right: NEG wraps it back to 2^63 and the
-    // UNSIGNED div loop prints the true magnitude. x = 0 rides
-    // the do-while shape (one digit, then the zero test).
-    mn_lea_rsp_off(mut a, 10, -1);
-    mn_mov_r64_r64(mut a, 0, 7);
-    mn_mov_r64_imm32(mut a, 11, 0);
-    mn_test_rr(mut a, 0, 0);
-    mn_jns(mut a, "rt_pi_pos");
-    mn_mov_r64_imm32(mut a, 11, 1);
-    mn_neg(mut a, 0);
-    a.label("rt_pi_pos");
-    mn_mov_r64_imm32(mut a, 1, 10);
-    a.label("rt_pi_digit");
-    mn_mov_r32_imm(mut a, 2, 0);
-    mn_div_r64(mut a, 1);
-    mn_add_r8_imm8(mut a, 2, 48);
-    mn_movb_mr_r8(mut a, 10, 2);
-    mn_dec_r64(mut a, 10);
-    mn_test_rr(mut a, 0, 0);
-    mn_jne(mut a, "rt_pi_digit");
-    mn_test_rr(mut a, 11, 11);
-    mn_je(mut a, "rt_pi_nosign");
-    mn_movb_mr_imm8(mut a, 10, 0, 45);
-    mn_dec_r64(mut a, 10);
-    a.label("rt_pi_nosign");
-    // NOTE the ABI numbering: rsi = 6, rdi = 7 (the first-exec
-    // catch — the draft seated the buffer in rdi, which the fd
-    // load clobbered one instruction later)
-    mn_lea_r_disp8(mut a, 6, 10, 1);
-    mn_mov_r64_r64(mut a, 2, 4);
-    mn_sub_r64_r64(mut a, 2, 6);
-    mn_mov_r64_imm32(mut a, 7, 1);
-    mn_mov_r32_imm(mut a, 0, 1);
-    mn_syscall(mut a);
+    // decimal i64 -> write(1, buf, len); the fd-parameterized
+    // core (H3 cut 4) keeps the fd-1 bytes identical
+    emit_pi64_amd64(mut a, 1, "rt_pi");
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_err" {
+    // H3 cut 4: the eprintf-int twin — the same core over fd 2
+    // (own label names: one builder binds labels globally)
+    emit_pi64_amd64(mut a, 2, "rt_pe");
     mn_ret(mut a);
     return Result.Ok(0);
   }
@@ -8105,25 +8143,15 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nprint_u64" {
     // H3 cut 2: decimal u64 -> write(1, buf, len) — nprint_i64's
-    // digit loop WITHOUT the sign block (the domain is unsigned
-    // whole; MIN64's neg-wrap trick lives in the i64 twin)
-    mn_lea_rsp_off(mut a, 10, -1);
-    mn_mov_r64_r64(mut a, 0, 7);
-    mn_mov_r64_imm32(mut a, 1, 10);
-    a.label("rt_pu_digit");
-    mn_mov_r32_imm(mut a, 2, 0);
-    mn_div_r64(mut a, 1);
-    mn_add_r8_imm8(mut a, 2, 48);
-    mn_movb_mr_r8(mut a, 10, 2);
-    mn_dec_r64(mut a, 10);
-    mn_test_rr(mut a, 0, 0);
-    mn_jne(mut a, "rt_pu_digit");
-    mn_lea_r_disp8(mut a, 6, 10, 1);
-    mn_mov_r64_r64(mut a, 2, 4);
-    mn_sub_r64_r64(mut a, 2, 6);
-    mn_mov_r64_imm32(mut a, 7, 1);
-    mn_mov_r32_imm(mut a, 0, 1);
-    mn_syscall(mut a);
+    // digit loop WITHOUT the sign block; the fd-parameterized
+    // core (H3 cut 4) keeps the fd-1 bytes identical
+    emit_pu64_amd64(mut a, 1, "rt_pu");
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_err" {
+    // H3 cut 4: the eprintf-int twin over fd 2
+    emit_pu64_amd64(mut a, 2, "rt_qe");
     mn_ret(mut a);
     return Result.Ok(0);
   }
@@ -8461,6 +8489,67 @@ pub fn rt_emit_arm64(name: string, mut a: Asm) -> Result[i32, string] {
 // H3's arm64 twin: pool_top > 0 seats the pool's exclusive top
 // into x9 (the MOVZ+MOVK ladder — cmp's imm12 cannot hold it)
 // before the unsigned compare; 0 keeps the dead zr compare
+// H3 cut 4: the arm64 fd-parameterized printer cores — the
+// fd-1 twins stay byte-identical, the _err twins pass fd 2 and
+// their own label names (one builder binds labels globally).
+// x0 the value, x9 the cursor ([sp-1] downward), x10 the
+// running value, x11 the sign, x12/x13/x14 the udiv/msub
+// triple. NEG via SUB Xn,XZR; MIN64 wraps to 2^63 and the UDIV
+// loop prints the magnitude
+fn emit_pi64_arm64(mut a: Asm, fd: i32, pfx: string) {
+  mn_add_imm(mut a, 9, 31, 0);
+  mn_sub_imm(mut a, 9, 9, 1);
+  mn_mov_x(mut a, 10, 0);
+  mn_movz(mut a, 11, 0);
+  mn_cmp_reg(mut a, 10, 31);
+  mn_bcond(mut a, pfx + "_pos", 5);
+  mn_movz(mut a, 11, 1);
+  mn_sub_x(mut a, 10, 31, 10);
+  a.label(pfx + "_pos");
+  mn_movz(mut a, 13, 10);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 12, 10, 13);
+  mn_msub(mut a, 14, 12, 13, 10);
+  mn_add_imm(mut a, 14, 14, 48);
+  mn_strb_imm(mut a, 14, 9, 0);
+  mn_sub_imm(mut a, 9, 9, 1);
+  mn_mov_x(mut a, 10, 12);
+  mn_cbnz(mut a, 10, pfx + "_digit");
+  mn_cbz(mut a, 11, pfx + "_nosign");
+  mn_movz(mut a, 15, 45);
+  mn_strb_imm(mut a, 15, 9, 0);
+  mn_sub_imm(mut a, 9, 9, 1);
+  a.label(pfx + "_nosign");
+  mn_add_imm(mut a, 9, 9, 1);
+  mn_add_imm(mut a, 2, 31, 0);
+  mn_sub_x(mut a, 2, 2, 9);
+  mn_movz(mut a, 0, fd);
+  mn_mov_x(mut a, 1, 9);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+}
+// the u64 core: UDIV+MSUB digits, no sign block
+fn emit_pu64_arm64(mut a: Asm, fd: i32, pfx: string) {
+  mn_add_imm(mut a, 9, 31, 0);
+  mn_sub_imm(mut a, 9, 9, 1);
+  mn_mov_x(mut a, 10, 0);
+  mn_movz(mut a, 13, 10);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 12, 10, 13);
+  mn_msub(mut a, 14, 12, 13, 10);
+  mn_add_imm(mut a, 14, 14, 48);
+  mn_strb_imm(mut a, 14, 9, 0);
+  mn_sub_imm(mut a, 9, 9, 1);
+  mn_mov_x(mut a, 10, 12);
+  mn_cbnz(mut a, 10, pfx + "_digit");
+  mn_add_imm(mut a, 9, 9, 1);
+  mn_add_imm(mut a, 2, 31, 0);
+  mn_sub_x(mut a, 2, 2, 9);
+  mn_movz(mut a, 0, fd);
+  mn_mov_x(mut a, 1, 9);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -8530,40 +8619,16 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     return Result.Ok(0);
   }
   if name == "nprint_i64" {
-    // the arm64 twin: x0 the value, x9 the cursor ([sp-1]
-    // downward), x10 the running value, x11 the sign, x12/x13/
-    // x14 the udiv/msub triple. NEG via SUB Xn,XZR; MIN64
-    // wraps to 2^63 and the UDIV loop prints the magnitude
-    mn_add_imm(mut a, 9, 31, 0);
-    mn_sub_imm(mut a, 9, 9, 1);
-    mn_mov_x(mut a, 10, 0);
-    mn_movz(mut a, 11, 0);
-    mn_cmp_reg(mut a, 10, 31);
-    mn_bcond(mut a, "rt_pi_pos", 5);
-    mn_movz(mut a, 11, 1);
-    mn_sub_x(mut a, 10, 31, 10);
-    a.label("rt_pi_pos");
-    mn_movz(mut a, 13, 10);
-    a.label("rt_pi_digit");
-    mn_udiv(mut a, 12, 10, 13);
-    mn_msub(mut a, 14, 12, 13, 10);
-    mn_add_imm(mut a, 14, 14, 48);
-    mn_strb_imm(mut a, 14, 9, 0);
-    mn_sub_imm(mut a, 9, 9, 1);
-    mn_mov_x(mut a, 10, 12);
-    mn_cbnz(mut a, 10, "rt_pi_digit");
-    mn_cbz(mut a, 11, "rt_pi_nosign");
-    mn_movz(mut a, 15, 45);
-    mn_strb_imm(mut a, 15, 9, 0);
-    mn_sub_imm(mut a, 9, 9, 1);
-    a.label("rt_pi_nosign");
-    mn_add_imm(mut a, 9, 9, 1);
-    mn_add_imm(mut a, 2, 31, 0);
-    mn_sub_x(mut a, 2, 2, 9);
-    mn_movz(mut a, 0, 1);
-    mn_mov_x(mut a, 1, 9);
-    mn_movz(mut a, 8, 64);
-    mn_svc(mut a, 0);
+    // the arm64 twin — the fd-parameterized core (H3 cut 4)
+    // keeps the fd-1 bytes identical
+    emit_pi64_arm64(mut a, 1, "rt_pi");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_err" {
+    // H3 cut 4: the eprintf-int twin over fd 2 (own labels —
+    // one builder binds them globally)
+    emit_pi64_arm64(mut a, 2, "rt_pe");
     mn_ret64(mut a);
     return Result.Ok(0);
   }
@@ -8579,26 +8644,16 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     return Result.Ok(0);
   }
   if name == "nprint_u64" {
-    // H3 cut 2: the arm64 twin — UDIV+MSUB digits, no sign block
-    mn_add_imm(mut a, 9, 31, 0);
-    mn_sub_imm(mut a, 9, 9, 1);
-    mn_mov_x(mut a, 10, 0);
-    mn_movz(mut a, 13, 10);
-    a.label("rt_pu_digit");
-    mn_udiv(mut a, 12, 10, 13);
-    mn_msub(mut a, 14, 12, 13, 10);
-    mn_add_imm(mut a, 14, 14, 48);
-    mn_strb_imm(mut a, 14, 9, 0);
-    mn_sub_imm(mut a, 9, 9, 1);
-    mn_mov_x(mut a, 10, 12);
-    mn_cbnz(mut a, 10, "rt_pu_digit");
-    mn_add_imm(mut a, 9, 9, 1);
-    mn_add_imm(mut a, 2, 31, 0);
-    mn_sub_x(mut a, 2, 2, 9);
-    mn_movz(mut a, 0, 1);
-    mn_mov_x(mut a, 1, 9);
-    mn_movz(mut a, 8, 64);
-    mn_svc(mut a, 0);
+    // H3 cut 2: the arm64 twin — UDIV+MSUB digits, no sign
+    // block; the fd-parameterized core (H3 cut 4) keeps the
+    // fd-1 bytes identical
+    emit_pu64_arm64(mut a, 1, "rt_pu");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_err" {
+    // H3 cut 4: the eprintf-int twin over fd 2
+    emit_pu64_arm64(mut a, 2, "rt_qe");
     mn_ret64(mut a);
     return Result.Ok(0);
   }

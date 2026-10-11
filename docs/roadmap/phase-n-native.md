@@ -1381,6 +1381,50 @@ and `intrinsics.native` (D6).
       wedged process leaks kernel state. The raw darwin syscalls
       themselves are fine (exit=0x2000001/write=0x2000004 via x16
       + svc #0x80 execs 42 from a C test).]
+    - H3 CUT 4 (2026-10-11 session 37): THE EPRINTF-INT TWINS —
+      the fmt surface's last INT hole unrefused, cut 3's
+      registered tail. THE FD-PARAMETERIZED CORES (both ISAs):
+      emit_pi64_amd64/emit_pu64_amd64 and emit_pi64_arm64/
+      emit_pu64_arm64, factored out of the fd-1 emitters with the
+      fd-1 BYTES IDENTICAL (the existing shape rows pin them);
+      the _err twins pass fd 2 and their OWN label prefixes
+      (rt_pe/rt_qe beside rt_pi/rt_pu — one asm builder binds
+      labels GLOBALLY, so two cores in one image need distinct
+      names). THE DELTA IS THE LAW, pinned as its own battery
+      row: an _err twin differs from its fd-1 twin in exactly
+      ONE byte/word — the fd seat's low immediate (1 vs 2) —
+      amd64 mov rdi,2 + mov eax,1 + syscall (48 C7 C7 02 00 00
+      00 B8 01 00 00 00 0F 05), arm64 movz x0,#2 + mov x1,x9 +
+      movz x8,#64 (0xD2800040 / 0xAA0903E1 / 0xD2800808 —
+      computed, never hand-converted, the cut-2 lesson). THE
+      LINK law extends: wants_nprint scans all five printer
+      names and the conditional rt list pushes the twins beside
+      their fd-1 elders (the same conditional-link shape). THE
+      LOWER's fd law: only fds 1|2 exist on the native fmt
+      surface — fd-2 int holes route nprint_i64_err/nprint_u64_
+      err (the u64 sign-domain rule keeps its Cast ride; any
+      other fd refuses by name). NATIVE21 UNREFUSED: eprintf
+      ("n={} m={}\n", 3, -7) + eprintf("u={}\n", MAX64) — the
+      sign block and the unsigned domain print on stderr, rc 0,
+      byte-identical stderr across all three roads (native21
+      moved from native_diff's fmt/width GATE loop to its probe
+      loop, where the stderr column compares; 58 rows holds —
+      the gate loop lost two checks, the probe loop gained two
+      rows). THE SMOKE's two-run stream law: native16's merged
+      2>&1 capture interleaves the fds nondeterministically (the
+      native_diff law; first observed flake: the stderr warning
+      landing mid-chunk inside a stdout print's three-write
+      walk) — both streams now assert over docker's OWN stdout
+      in two runs (2>/dev/null, then 2>&1 >/dev/null), the
+      closing "done" stderr line pinned with them. native21
+      rides the merged capture (stderr-only output — no cross-fd
+      interleaving exists to flake). Pins: battery_native 81/81
+      (the twin-law row — the fd-2 syscall seat both ISAs, the
+      single-delta law, the arm64 fd word); native_smoke leg 3
+      grew native21 (73 exec legs). REMAINING H3 TAILS: the
+      directives, the native float text (the f64 hole), the
+      loop-carried builder (native26 — a buf2 pair crossing a
+      block edge).
       [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here
       is A2-classified yet; cut 11a below is. Zero code.): the
       COUNT TYPE + the INDEX-CURSOR AUTOMATION, the two rows §20
