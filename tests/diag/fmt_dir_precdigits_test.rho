@@ -1,0 +1,6 @@
+// spec: spec §5 — the precision needs digits after the dot
+// expect: the precision needs digits
+fn main() -> i32 {
+  printf("{:.}\n", 1.5);
+  return 0;
+}

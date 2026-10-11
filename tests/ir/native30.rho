@@ -1,0 +1,26 @@
+// native30.rho — the Const TERM-ARG seat (the cut-6a registered
+// tail, closed): copy-prop folds a single-use Const into a Br's
+// block-arg seat (if/match arms with literal values join through
+// block params), and the native driver's fixup materializes the
+// literal back into a Const inst + fresh vreg before the isel —
+// the pm then moves it like any register. wasm tolerates the
+// folded form directly. Every row byte-identical on all three
+// roads.
+fn pick(b: bool) -> i64 {
+  return if b { 7 } else { 9 };
+}
+fn pick2(b: bool) -> i64 {
+  return if b { -3 } else { 4 };
+}
+fn main() -> i32 {
+  printf("{}\n", pick(true));
+  printf("{}\n", pick(false));
+  printf("{}\n", pick2(true));
+  printf("{}\n", pick2(false));
+  // the folded arg crossing a further join (the two picks' results
+  // compared, then carried through main's own branches)
+  if pick(true) + pick2(false) == 11 {
+    printf("sum ok\n");
+  }
+  return 0;
+}

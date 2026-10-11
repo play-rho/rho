@@ -6760,6 +6760,16 @@ fn vec3(a: Val, b: Val, c: Val) -> Vec[Val] {
   v.push(c);
   return v;
 }
+fn vec6(a: Val, b: Val, c: Val, d2: Val, e: Val, f2: Val) -> Vec[Val] {
+  let mut v = Vec[Val] { buf: [], n: 0 };
+  v.push(a);
+  v.push(b);
+  v.push(c);
+  v.push(d2);
+  v.push(e);
+  v.push(f2);
+  return v;
+}
 // the shared walk: scan the literal, emit literal runs and holes
 // in order; printf/io at the caller
 // ---- the native fmt lane (H3) ----------------------------------------------------
@@ -7068,14 +7078,112 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
     return;
   }
   if ty_is_int(at) {
+    // H3 cut 6c: the BASE family — x/X/o/b render the DECLARED
+    // width's two's-complement pattern unsigned (no prefix, no
+    // leading zeros, zero prints "0" — the wasm kernel's law).
+    // The mask rides IR ops (And over (1<<bits)-1); bits==64
+    // passes as-is (the mask would overflow the shift)
+    if d.base_ch != 0 {
+      let v = low_expr(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let wide0 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+      let bits: i64 = if same(at, Ty.I8) || same(at, Ty.U8) {
+        8
+      } else {
+        if same(at, Ty.I16) || same(at, Ty.U16) {
+          16
+        } else {
+          if same(at, Ty.I64) || same(at, Ty.U64) {
+            64
+          } else {
+            32
+          }
+        }
+      };
+      let wide = if bits == 64 {
+        wide0
+      } else {
+        let sh = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Shl, Val.I64(1), Val.I64(bits)));
+        let m = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(sh), Val.I64(1)));
+        lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.And, Val.Reg(wide0), Val.Reg(m)))
+      };
+      let base: i64 = if d.base_ch == 98 {
+        2
+      } else {
+        if d.base_ch == 111 {
+          8
+        } else {
+          16
+        }
+      };
+      let upper: i64 = if d.base_ch == 88 {
+        1
+      } else {
+        0
+      };
+      if d.zero {
+        // the sb_zfill law over base text: no sign byte, the
+        // zeros sit before ALL the digits; pad = w - ndigits
+        // clamped unsigned inside the core
+        let callee = if fd == 1 {
+          "nprint_bits_z"
+        } else {
+          "nprint_bits_z_err"
+        };
+        let zlit = low_buf_lit(mut lw, nfmt_zeros());
+        let zb = row_base_of(zlit);
+        let zp = buf_lane(mut lw, zb, 0, IrTy.I32);
+        let zl = buf_lane(mut lw, zb, 1, IrTy.I32);
+        let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee, vec6(Val.Reg(wide), Val.I64(base), Val.I64(upper), Val.I64(d.width as i64), Val.Reg(zp), Val.Reg(zl))));
+        let _rz = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(zb)));
+        return;
+      }
+      let pc = if fd == 1 {
+        "nprint_bits"
+      } else {
+        "nprint_bits_err"
+      };
+      if d.width > 0 {
+        // ints default RIGHT (the wasm lane's law); the count
+        // rides ndigits_base, the pads ride npad — the int
+        // arm's own shape
+        let nd = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("ndigits_base", vec2(Val.Reg(wide), Val.I64(base))));
+        let cnt = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(nd)));
+        let align2: u8 = if d.align == 0 {
+          62
+        } else {
+          d.align
+        };
+        let mut half_v: u32 = 0;
+        if align2 == 62 {
+          nfmt_pad_reg(mut lw, fd, cnt);
+        } else {
+          if align2 == 94 {
+            let half = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt), Val.I64(2)));
+            half_v = half;
+            nfmt_pad_reg(mut lw, fd, half);
+          }
+        }
+        let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(pc, vec3(Val.Reg(wide), Val.I64(base), Val.I64(upper))));
+        if align2 == 60 {
+          nfmt_pad_reg(mut lw, fd, cnt);
+        } else {
+          if align2 == 94 {
+            let rest = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt), Val.Reg(half_v)));
+            nfmt_pad_reg(mut lw, fd, rest);
+          }
+        }
+        return;
+      }
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(pc, vec3(Val.Reg(wide), Val.I64(base), Val.I64(upper))));
+      return;
+    }
     // H3 cut 6b: the INT directives ride — width/align through
     // ndigits + npad, the '0' flag through the zfill renders (the
     // pooled 1024-zero run rides the caller's pool like the
-    // spaces). The base family (x/X/o/b) stays the honest gate
-    if d.base_ch != 0 {
-      lw.err = "lowering: the native base directive rides a later cut (x/X/o/b)";
-      return;
-    }
+    // spaces).
     // H3 cut 4: the stderr ints ride the fd-2 printer twins
     // (nprint_*_err — the same cores over fd 2); only the two
     // fmt fds exist on the native side today

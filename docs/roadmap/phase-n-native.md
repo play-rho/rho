@@ -1506,7 +1506,16 @@ and `intrinsics.native` (D6).
       copy-prop fold can equally seat a Const into a Br TERM
       ARG — the native pm wants registers there too; the day a
       fixture folds one, the edge pm materializes it (the wasm
-      lane tolerates it today). Pins: battery_native 82/82 (the
+      lane tolerates it today). [Session 38 CLOSED the tail's
+      ambiguity: the materialization lives in the DRIVER's
+      native_fixup_calls — every I64/F64v literal in a Br or
+      BrIf-pad arg seat becomes a Const inst + fresh vreg
+      before the isel (a law the loop headers' literal counter
+      edges have ridden all along); the edge pm itself still
+      wants registers. native30 pins the seat end-to-end —
+      if/match arms with literal values fold `br b3(7)` (proved
+      by the post-pipeline dump) and build + run byte-identical
+      on all three roads.] Pins: battery_native 82/82 (the
       npad law row — the full byte/word sequences COMPUTED from
       the mnemonics' own laws, the cut-2 lesson: the clamp
       compare, the lea/add tail-slice seat, the fd-2 delta in
@@ -1566,6 +1575,62 @@ and `intrinsics.native` (D6).
       REMAINING H3 TAILS: the base family (x/X/o/b — native29
       the gate), the native float text (the f64 hole), and the
       format verb (the string-builder kernel is wasm bytecode).
+    - H3 CUT 6c (2026-10-12 session 38): THE BASE FAMILY —
+      x/X/o/b land on both ISAs (the fmt surface's int holes are
+      now COMPLETE). THE LAWS: the DECLARED width's two's-
+      complement pattern rendered UNSIGNED — no prefix, no
+      leading zeros, zero prints "0" (the wasm kernel's own
+      law); the MASK rides IR ops in the lower (And over
+      (1<<bits)-1; bits==64 passes as-is — the mask would
+      overflow the shift), so sub-32 negatives render their
+      pattern (i8 -1 → "ff"), not sign-extended garbage. THE
+      CORES: ndigits_base(v, base) — the divisor rides the
+      SECOND arg (not the baked 10; one div walk, count starts
+      1); nprint_bits(v, base, upper) + the _err twin — the
+      letter-offset law: d>=10 seats 'A'/'a' at '0'+10+7/'0'+10
+      +39, picked by a test/branch on the upper flag BEFORE the
+      walk (amd64 r11 the offset; arm64 x14; the rem<10 test
+      rides SUBS #10 + b.lt — SIGNED, the difference goes
+      negative); nprint_bits_z(v, base, upper, w, zp, zl) + the
+      _err twin — the sb_zfill law over base text: NO sign
+      byte, the zeros sit before ALL the digits, TWO writes
+      (the pooled zero tail slice with the unsigned clamp, the
+      digits), the parks in cut 6b's shapes (amd64 sub rsp,32 +
+      the four pushes = 64 bytes; arm64 a 32-byte frame at
+      16-aligned sp). THE TWO LATENT-DEFECT CATCHES, both
+      first-exec: (1) mn_subs_imm's base constant was GARBAGE
+      (0xdcf6d800, an illegal word — SUBS imm12 is 0xF1000000);
+      the helper had NO caller until this cut's digit walk
+      fired it and the arm64 VM SIGILLed — pinned as a battery
+      row (0xF100296B); (2) the ORR mov alias seats XZR (not
+      sp) in its register operand — "mov x2, sp" must ride ADD
+      x2, sp, #0 (p64z's own law, honored in the draft's
+      heat). NATIVE29 rewritten as the base suite (four bases
+      bare, zero prints "0", width/align/center rows, the
+      zero-fill rows, width-below-len, the i8/i16/i32 MASK
+      rows, i64 -1, u64 MAX hex, the 64-bit binary boundary
+      {:064b}, the stderr twin "beef") — byte-identical on all
+      three roads (stdout AND stderr legs). Pins: battery_native
+      85/85 (the ndigits_base shape rows — the divisor-from-arg
+      law; the letter-offset rows; the park/frame rows; the
+      SUBS latent-defect row; every constant computed from the
+      mnemonics' laws; plus the Const-term-arg must-build rows,
+      the cut-6a tail note below); native_diff 66 rows (native29
+      AND native30 in the probe loop; the gate loop down to
+      native17/native20 — the f64 hole and the format verb, the
+      remaining H3 tails); native_smoke PASS (native29 +
+      native30 ride leg 3; cli18 and cli29 now assert their
+      stdout rows over a stdout-only SECOND run — the merged
+      docker capture interleaves fds nondeterministically, the
+      native16 law, and an eprintf row can split a stdout line
+      mid-grep — cli18 flaked exactly so in this cut's first
+      smoke run with a byte-correct binary); suites 331/331
+      (two new diag rows close the fmt-refusal coverage gaps:
+      a precision and a base are exclusive, and the precision
+      needs digits).
+      REMAINING H3 TAILS: the native float text (the f64 hole)
+      and the format verb (the string-builder kernel is wasm
+      bytecode).
       [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here
       is A2-classified yet; cut 11a below is. Zero code.): the
       COUNT TYPE + the INDEX-CURSOR AUTOMATION, the two rows §20

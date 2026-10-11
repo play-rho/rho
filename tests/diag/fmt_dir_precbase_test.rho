@@ -1,0 +1,6 @@
+// spec: spec §5 — a precision and a base are exclusive
+// expect: precision and a base are exclusive
+fn main() -> i32 {
+  printf("{:.3x}\n", 255);
+  return 0;
+}

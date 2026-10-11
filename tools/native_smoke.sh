@@ -259,7 +259,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -296,14 +296,21 @@ if [ -x ./build/rho-self ]; then
       say "leg 3 ok: native21 $arch prints stderr ints + MAX64 (the fd-2 twins)"
     elif [ "$probe" = native18 ]; then
       [ "$rc" = 0 ] || fail "cli18 $arch: expected rc=0, got '${rc:-none}' ($out)"
-      printf '%s\n' "$out" | grep -q '^\[       x\]$' \
-        || fail "cli18 $arch: the right-align row is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^\[  hi   \]$' \
-        || fail "cli18 $arch: the center row is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^\[hello\]$' \
-        || fail "cli18 $arch: the width-below-len row must not pad ($out)"
-      printf '%s\n' "$out" | grep -q '^\[  true   \]$' \
-        || fail "cli18 $arch: the bool center row is wrong ($out)"
+      # native18 writes BOTH streams (the eprintf row) — the
+      # merged $out interleaves fds nondeterministically (the
+      # native16 law), so the stdout rows assert over a
+      # stdout-only second run
+      sout=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo' 2>/dev/null)
+      printf '%s\n' "$sout" | grep -q '^\[       x\]$' \
+        || fail "cli18 $arch: the right-align row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[  hi   \]$' \
+        || fail "cli18 $arch: the center row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[hello\]$' \
+        || fail "cli18 $arch: the width-below-len row must not pad ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[  true   \]$' \
+        || fail "cli18 $arch: the bool center row is wrong ($sout)"
       say "leg 3 ok: native18 $arch pads text holes (width/align through npad)"
     elif [ "$probe" = native26 ]; then
       [ "$rc" = 0 ] || fail "cli26 $arch: expected rc=0, got '${rc:-none}' ($out)"
@@ -328,6 +335,44 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^\[  42   \]$' \
         || fail "cli28 $arch: the center-align row is wrong ($out)"
       say "leg 3 ok: native28 $arch pads ints (width/align through ndigits, '0' through the zfill cores)"
+    elif [ "$probe" = native29 ]; then
+      [ "$rc" = 0 ] || fail "cli29 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      # the eprintf "beef" row rides stderr — the merged capture
+      # interleaves fds nondeterministically (the native16 law),
+      # so the stdout rows assert over a stdout-only second run
+      sout=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo' 2>/dev/null)
+      printf '%s\n' "$sout" | grep -q '^ff$' \
+        || fail "cli29 $arch: the hex row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^FF$' \
+        || fail "cli29 $arch: the upper-hex row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^377$' \
+        || fail "cli29 $arch: the octal row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^11111111$' \
+        || fail "cli29 $arch: the binary row is wrong ($sout)"
+      # the mask law: an i8 -1 renders its declared width's
+      # pattern (ff), not the sign-extended i64
+      printf '%s\n' "$sout" | grep -q '^ff$' \
+        || fail "cli29 $arch: the i8 mask row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^FFFFFFFF$' \
+        || fail "cli29 $arch: the i16 upper mask row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^ffffffffffffffff$' \
+        || fail "cli29 $arch: the i64 -1 hex row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[  ff  \]$' \
+        || fail "cli29 $arch: the center-align hex row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[00ff\]$' \
+        || fail "cli29 $arch: the zero-fill hex row is wrong ($sout)"
+      say "leg 3 ok: native29 $arch renders the base family (x/X/o/b through nprint_bits, the mask + zfill laws)"
+    elif [ "$probe" = native30 ]; then
+      [ "$rc" = 0 ] || fail "cli30 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^7$' \
+        || fail "cli30 $arch: the true-arm literal is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^-3$' \
+        || fail "cli30 $arch: the negative literal is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^sum ok$' \
+        || fail "cli30 $arch: the folded args through the further join are wrong ($out)"
+      say "leg 3 ok: native30 $arch carries folded Const Br args (the native_fixup materialization)"
     elif [ "$probe" = native23 ]; then
       [ "$rc" = 0 ] || fail "cli23 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^65$' \

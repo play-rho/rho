@@ -4132,6 +4132,129 @@ test "native rt H3 cut 6b: the digit-count and zero-fill cores pin their laws on
     },
   }
 }
+test "native rt H3 cut 6c: the base cores pin their laws on both ISAs" {
+  // the unrefusal itself: x/X/o/b build on both ISAs now (these
+  // rows left the honest-gate block — its fixed fuel exhausted
+  // once the base family built for real; each block carries its
+  // own budget)
+  match build_native("tests/ir/native29.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the base directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native29.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the base directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // ndigits_base: count=1 then the unsigned div-by-BASE walk —
+  // the DIVISOR rides the second arg (rsi/x1), not the baked 10:
+  // amd64 mov r11,1 / mov rax,rdi / mov rcx,rsi; arm64 mov x10,x0
+  // / movz x11,#1 / mov x13,x1
+  match rt_fn_bytes_amd64("ndigits_base") {
+    Result.Err(e) => {
+      panic("db-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(Vec[u8] { buf: [73, 199, 195, 1, 0, 0, 0, 72, 137, 248, 72, 137, 241], n: 13 })) {
+        panic("B1");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("ndigits_base") {
+    Result.Err(e) => {
+      panic("db-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_words(b, Vec[u32] { buf: [2852127722, 3531604011, 2852193261], n: 3 }) {
+        panic("B2");
+      }
+    },
+  }
+  // the letter-offset law: d >= 10 seats 'A'/'a' past '0'+10 —
+  // offset 39 lower, 7 upper, picked by a test+branch on the
+  // upper flag BEFORE the walk (upper is dead in rdx/x2 after)
+  match rt_fn_bytes_amd64("nprint_bits") {
+    Result.Err(e) => {
+      panic("bi-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov r11,39; test rdx,rdx; je +7; mov r11,7
+      if !has_bytes(b, kb(Vec[u8] { buf: [73, 199, 195, 39, 0, 0, 0, 72, 133, 210, 15, 132, 7, 0, 0, 0, 73, 199, 195, 7, 0, 0, 0], n: 23 })) {
+        panic("B3");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_bits") {
+    Result.Err(e) => {
+      panic("bi-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // movz x14,#39; cbz x2,+2w; movz x14,#7
+      if !has_words(b, Vec[u32] { buf: [3531605230, 3019898946, 3531604206], n: 3 }) {
+        panic("B4");
+      }
+      // the rem<10 test rides SUBS #10 (SIGNED b.lt — the diff
+      // goes negative): 0xF100296B. The helper's first draft
+      // carried a garbage base that fired SIGILL at its first
+      // caller (this cut) — the latent-defect law pinned
+      if !has_words(b, Vec[u32] { buf: [4043319659], n: 1 }) {
+        panic("B4b");
+      }
+    },
+  }
+  // the zero-fill parks: amd64 sub rsp,32 + the four pushes
+  // (zp, zl, w, the alignment filler — the 64-byte shape keeps
+  // the digit buffer clear, cut 6b's park law); arm64 the
+  // 32-byte frame at 16-aligned sp (zp/zl/w + the filler)
+  match rt_fn_bytes_amd64("nprint_bits_z") {
+    Result.Err(e) => {
+      panic("bz-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(Vec[u8] { buf: [72, 131, 236, 32, 65, 80, 65, 81, 81, 86], n: 10 })) {
+        panic("B5");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_bits_z") {
+    Result.Err(e) => {
+      panic("bz-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // sub sp,sp,#32; str x4/zp,[sp]; str x5/zl,[sp,#8]; str
+      // x3/w,[sp,#16]; str x1,[sp,#24] (STR X's imm12 rides the
+      // byte offset /8 — the scaled law)
+      if !has_words(b, Vec[u32] { buf: [3506471935, 4177527780, 4177528805, 4177529827, 4177530849], n: 5 }) {
+        panic("B6");
+      }
+    },
+  }
+}
+test "native seam H3: the Const term-arg seat builds on both ISAs (the cut-6a registered tail, closed)" {
+  // copy-prop folds a single-use Const into a Br's arg seat —
+  // the post-pipeline IR literally reads `br b3(7)` (proved by
+  // the dump verb); the driver's native_fixup_calls materializes
+  // the literal back into a Const inst + fresh vreg before the
+  // isel, and the edge pm moves it like any register. The
+  // registration said "the day a fixture folds one" — native30
+  // is that fixture (if-arms with literal values through a
+  // block-param join), byte-identical on all three roads
+  match build_native("tests/ir/native30.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the Const Br-arg seat must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native30.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the Const Br-arg seat must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "native seam H3: the fmt surface's honest gates refuse by name" {
   // the f64 hole
   match build_native("tests/ir/native17.rho", "amd64") {
@@ -4169,14 +4292,10 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
     },
     Result.Ok(_) => {},
   }
-  match build_native("tests/ir/native29.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the base directive must refuse");
-    },
-    Result.Err(e) => {
-      assert(str_contains(e, "the native base directive"));
-    },
-  }
+  // H3 cut 6c UNREFUSED the base family — native29's must-build
+  // rows live in the 6c block below (the honest-gate block's
+  // fixed instruction budget exhausted once native29 builds for
+  // real on both ISAs; each test block carries its own fuel)
   // H3 cut 2 UNREFUSED the u64 hole: nprint_u64 prints the whole
   // unsigned domain (MAX64 itself)
   match build_native("tests/ir/native19.rho", "amd64") {

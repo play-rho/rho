@@ -7662,7 +7662,11 @@ pub fn mn_subs_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
   a.emit32le(w as u32);
 }
 pub fn mn_subs_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  let w = 3707164672 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
+  // 0xF1000000 — SUBS Xd, Xn, #imm12. The first draft carried a
+  // garbage base (0xdcf6d800 — an illegal word); the helper had
+  // NO caller until H3 cut 6c's digit walk fired it and the
+  // arm64 VM SIGILLed — the latent-defect catch
+  let w = 4043309056 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // mov r64, [r64] (REX.W 8B /r, mod=00 — the indirect load)
@@ -8395,6 +8399,124 @@ fn emit_p64z_amd64(mut a: Asm, fd: i32, pfx: string, sig: bool) {
   mn_add_rsp_imm8(mut a, 32);
   mn_ret(mut a);
 }
+// H3 cut 6c: the base digit-count core (amd64) — ndigits_base(v,
+// base) -> the text length in that base (zero counts 1, the wasm
+// kernel's law). rdi = v, rsi = base; r11 the count, rax the
+// running value, rcx the divisor
+fn emit_ndigb_amd64(mut a: Asm, pfx: string) {
+  mn_mov_r64_imm32(mut a, 11, 1);
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_mov_r64_r64(mut a, 1, 6);
+  a.label(pfx + "_d");
+  mn_cmp_r64_r64(mut a, 0, 1);
+  mn_jb(mut a, pfx + "_done");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_add_r_imm8(mut a, 11, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_d", 0);
+  a.label(pfx + "_done");
+  mn_mov_r64_r64(mut a, 0, 11);
+  mn_ret(mut a);
+}
+// H3 cut 6c: the base render core (amd64) — nprint_bits(v, base,
+// upper): the two's-complement pattern rendered UNSIGNED (no
+// prefix, no leading zeros, zero prints "0" — the wasm kernel's
+// law; the lower masks the DECLARED width before the call).
+// Digits backward from the red-zone cursor (the printer law),
+// one write. rax running, rcx the divisor, rdx the rem/char,
+// r10 the cursor, r11 the letter offset (7 upper / 39 lower —
+// 'A'/'a' sit '0'+10+7/'0'+10+39)
+fn emit_pbits_amd64(mut a: Asm, fd: i32, pfx: string) {
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_mov_r64_r64(mut a, 1, 6);
+  mn_mov_r64_imm32(mut a, 11, 39);
+  mn_test_rr(mut a, 2, 2);
+  mn_je(mut a, pfx + "_lo");
+  mn_mov_r64_imm32(mut a, 11, 7);
+  a.label(pfx + "_lo");
+  mn_lea_rsp_off(mut a, 10, -1);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_cmp_r_imm(mut a, 2, 10);
+  mn_jb(mut a, pfx + "_num");
+  mn_lea_rr(mut a, 2, 2, 11);
+  a.label(pfx + "_num");
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  mn_lea_r_disp8(mut a, 6, 10, 1);
+  mn_lea_rsp_off(mut a, 2, -1);
+  mn_sub_r64_r64(mut a, 2, 10);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  mn_ret(mut a);
+}
+// H3 cut 6c: the base zero-fill core (amd64) — nprint_bits_z(v,
+// base, upper, w, zp, zl): the sb_zfill law over base text (no
+// sign byte — the zeros sit before ALL the digits), TWO writes:
+// the pooled zero TAIL slice (the unsigned clamp: a negative pad
+// reads huge and writes nothing) then the digits. The parks (w,
+// zp, zl + the alignment filler) ride sub rsp,32 + pushes — the
+// 64-byte shape keeps the digit buffer clear (cut 6b's park
+// law); r8/r9 hold zp/zl live across the walk regardless
+fn emit_pbitsz_amd64(mut a: Asm, fd: i32, pfx: string) {
+  mn_sub_rsp_imm8(mut a, 32);
+  mn_push(mut a, 8);
+  mn_push(mut a, 9);
+  mn_push(mut a, 1);
+  mn_push(mut a, 6);
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_mov_r64_r64(mut a, 1, 6);
+  mn_mov_r64_imm32(mut a, 11, 39);
+  mn_test_rr(mut a, 2, 2);
+  mn_je(mut a, pfx + "_lo");
+  mn_mov_r64_imm32(mut a, 11, 7);
+  a.label(pfx + "_lo");
+  mn_lea_rsp_off(mut a, 10, -1);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_cmp_r_imm(mut a, 2, 10);
+  mn_jb(mut a, pfx + "_num");
+  mn_lea_rr(mut a, 2, 2, 11);
+  a.label(pfx + "_num");
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  // len = (rsp-1) - cursor into r11 (the letter offset is dead)
+  mn_lea_rsp_off(mut a, 11, -1);
+  mn_sub_r64_r64(mut a, 11, 10);
+  // the parks come back LIFO (the base filler, w, zl, zp)
+  mn_pop(mut a, 6);
+  mn_pop(mut a, 1);
+  mn_pop(mut a, 9);
+  mn_pop(mut a, 8);
+  mn_sub_r64_r64(mut a, 1, 11);
+  mn_cmp_r64_r64(mut a, 1, 9);
+  mn_ja(mut a, pfx + "_wd");
+  mn_mov_r64_r64(mut a, 2, 9);
+  mn_sub_r64_r64(mut a, 2, 1);
+  mn_lea_rr(mut a, 6, 8, 2);
+  mn_mov_r64_r64(mut a, 2, 1);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  a.label(pfx + "_wd");
+  mn_lea_r_disp8(mut a, 6, 10, 1);
+  mn_mov_r64_r64(mut a, 2, 11);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  mn_add_rsp_imm8(mut a, 32);
+  mn_ret(mut a);
+}
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
@@ -8537,6 +8659,30 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nprint_u64_z_err" {
     emit_p64z_amd64(mut a, 2, "rt_zv", false);
+    return Result.Ok(0);
+  }
+  if name == "ndigits_base" {
+    // H3 cut 6c: the base text length (the width/align count)
+    emit_ndigb_amd64(mut a, "rt_db");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits" {
+    // H3 cut 6c: the base render (x/X/o/b)
+    emit_pbits_amd64(mut a, 1, "rt_bi");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_err" {
+    emit_pbits_amd64(mut a, 2, "rt_bj");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_z" {
+    // H3 cut 6c: the base zero-fill render (the sb_zfill law
+    // over base text)
+    emit_pbitsz_amd64(mut a, 1, "rt_by");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_z_err" {
+    emit_pbitsz_amd64(mut a, 2, "rt_bw");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
@@ -9054,6 +9200,129 @@ fn emit_p64z_arm64(mut a: Asm, fd: i32, pfx: string, sig: bool) {
   mn_add_imm(mut a, 31, 31, 64);
   mn_ret64(mut a);
 }
+// H3 cut 6c: the base digit-count core (arm64) — ndigits_base(v,
+// base): x10 the running value, x11 the count, x13 the divisor
+// (from x1), x15 the udiv quotient
+fn emit_ndigb_arm64(mut a: Asm, pfx: string) {
+  mn_mov_x(mut a, 10, 0);
+  mn_movz(mut a, 11, 1);
+  mn_mov_x(mut a, 13, 1);
+  a.label(pfx + "_d");
+  mn_cmp_reg(mut a, 10, 13);
+  mn_bcond(mut a, pfx + "_done", 3);
+  mn_udiv(mut a, 15, 10, 13);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_mov_x(mut a, 10, 15);
+  mn_b(mut a, pfx + "_d");
+  a.label(pfx + "_done");
+  mn_mov_x(mut a, 0, 11);
+  mn_ret64(mut a);
+}
+// H3 cut 6c: the base render core (arm64) — nprint_bits(v, base,
+// upper): the declared width's pattern unsigned, digits backward
+// from the red-zone cursor, one write. x12 running, x13 base,
+// x14 the letter offset (7 upper / 39 lower), x10 cursor, x15
+// the udiv quotient, x11 the rem/char scratch (the rem<10 test
+// rides SUBS #10 + b.lt — SIGNED: the difference goes negative)
+fn emit_pbits_arm64(mut a: Asm, fd: i32, pfx: string) {
+  mn_mov_x(mut a, 12, 0);
+  mn_mov_x(mut a, 13, 1);
+  mn_movz(mut a, 14, 39);
+  mn_cbz(mut a, 2, pfx + "_lo");
+  mn_movz(mut a, 14, 7);
+  a.label(pfx + "_lo");
+  mn_add_imm(mut a, 10, 31, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 15, 12, 13);
+  mn_msub(mut a, 11, 15, 13, 12);
+  mn_subs_imm(mut a, 11, 11, 10);
+  mn_bcond(mut a, pfx + "_num", 11);
+  // rem >= 10: char = (rem-10) + 58 + offset
+  mn_add_rr(mut a, 11, 11, 14);
+  mn_add_imm(mut a, 11, 11, 58);
+  mn_b(mut a, pfx + "_st");
+  a.label(pfx + "_num");
+  mn_add_imm(mut a, 11, 11, 10);
+  mn_add_imm(mut a, 11, 11, 48);
+  a.label(pfx + "_st");
+  mn_strb_imm(mut a, 11, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 12, 15);
+  mn_cbnz(mut a, 12, pfx + "_digit");
+  mn_add_imm(mut a, 1, 10, 1);
+  // sp reads through ADD (the ORR mov alias seats xzr, not sp,
+  // in its register operand — p64z's own law)
+  mn_add_imm(mut a, 2, 31, 0);
+  mn_sub_imm(mut a, 2, 2, 1);
+  mn_sub_x(mut a, 2, 2, 10);
+  mn_movz(mut a, 0, fd);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+  mn_ret64(mut a);
+}
+// H3 cut 6c: the base zero-fill core (arm64) — nprint_bits_z(v,
+// base, upper, w, zp, zl): the 32-byte park frame (16-aligned
+// by law — cut 6b's sp-alignment lesson) parks zp/zl/w + the
+// base filler; TWO writes (the pooled zero tail slice with the
+// b.hs clamp, then the digits)
+fn emit_pbitsz_arm64(mut a: Asm, fd: i32, pfx: string) {
+  mn_sub_imm(mut a, 31, 31, 32);
+  mn_str_x_imm(mut a, 4, 31, 0);
+  mn_str_x_imm(mut a, 5, 31, 8);
+  mn_str_x_imm(mut a, 3, 31, 16);
+  mn_str_x_imm(mut a, 1, 31, 24);
+  mn_mov_x(mut a, 12, 0);
+  mn_mov_x(mut a, 13, 1);
+  mn_movz(mut a, 14, 39);
+  mn_cbz(mut a, 2, pfx + "_lo");
+  mn_movz(mut a, 14, 7);
+  a.label(pfx + "_lo");
+  mn_add_imm(mut a, 10, 31, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 15, 12, 13);
+  mn_msub(mut a, 11, 15, 13, 12);
+  mn_subs_imm(mut a, 11, 11, 10);
+  mn_bcond(mut a, pfx + "_num", 11);
+  mn_add_rr(mut a, 11, 11, 14);
+  mn_add_imm(mut a, 11, 11, 58);
+  mn_b(mut a, pfx + "_st");
+  a.label(pfx + "_num");
+  mn_add_imm(mut a, 11, 11, 10);
+  mn_add_imm(mut a, 11, 11, 48);
+  a.label(pfx + "_st");
+  mn_strb_imm(mut a, 11, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 12, 15);
+  mn_cbnz(mut a, 12, pfx + "_digit");
+  // len = (sp-1) - cursor into x11 (the char scratch is dead);
+  // sp reads through ADD (the ORR mov alias seats xzr)
+  mn_add_imm(mut a, 11, 31, 0);
+  mn_sub_imm(mut a, 11, 11, 1);
+  mn_sub_x(mut a, 11, 11, 10);
+  // the parks come back
+  mn_ldr_x_imm(mut a, 3, 31, 16);
+  mn_ldr_x_imm(mut a, 5, 31, 8);
+  mn_ldr_x_imm(mut a, 4, 31, 0);
+  mn_sub_x(mut a, 3, 3, 11);
+  mn_cmp_reg(mut a, 3, 5);
+  mn_bcond(mut a, pfx + "_wd", 2);
+  mn_sub_x(mut a, 5, 5, 3);
+  mn_add_rr(mut a, 1, 4, 5);
+  mn_mov_x(mut a, 2, 3);
+  mn_movz(mut a, 0, fd);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+  a.label(pfx + "_wd");
+  mn_add_imm(mut a, 1, 10, 1);
+  mn_mov_x(mut a, 2, 11);
+  mn_movz(mut a, 0, fd);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+  mn_add_imm(mut a, 31, 31, 32);
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -9196,6 +9465,29 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nprint_u64_z_err" {
     emit_p64z_arm64(mut a, 2, "rt_zv", false);
+    return Result.Ok(0);
+  }
+  if name == "ndigits_base" {
+    // H3 cut 6c: the base text length (the width/align count)
+    emit_ndigb_arm64(mut a, "rt_db");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits" {
+    // H3 cut 6c: the base render (x/X/o/b)
+    emit_pbits_arm64(mut a, 1, "rt_bi");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_err" {
+    emit_pbits_arm64(mut a, 2, "rt_bj");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_z" {
+    // H3 cut 6c: the base zero-fill render (the amd64 twin's law)
+    emit_pbitsz_arm64(mut a, 1, "rt_by");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_z_err" {
+    emit_pbitsz_arm64(mut a, 2, "rt_bw");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {

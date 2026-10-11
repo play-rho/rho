@@ -1,8 +1,39 @@
-// native29.rho — the honest gate for the BASE directive family:
-// x/X/o/b on an int hole ride a later cut (the base printers are
-// not native fns yet) — the build must refuse by name ("x/X/o/b").
-// The wasm lane runs it fine (the reference semantics).
+// native29.rho — the BASE family (H3 cut 6c unrefused): x/X/o/b
+// render the DECLARED width's two's-complement pattern unsigned —
+// no prefix, no leading zeros, zero prints "0" (the wasm kernel's
+// law); width/align ride ndigits_base + npad (ints default
+// RIGHT), the '0' flag rides nprint_bits_z (base text has no
+// sign byte — the zeros sit before ALL the digits). The sub-32
+// rows pin the mask law (i8/i16/i32 negatives render their
+// pattern, not sign-extended garbage). Every row byte-identical
+// on all three roads.
 fn main() -> i32 {
   printf("{:x}\n", 255);
+  printf("{:X}\n", 255);
+  printf("{:o}\n", 255);
+  printf("{:b}\n", 255);
+  printf("{:x}\n", 0);
+  printf("[{:6x}]\n", 255);
+  printf("[{:<6x}]\n", 255);
+  printf("[{:^6x}]\n", 255);
+  printf("[{:>7X}]\n", 4660);
+  printf("[{:04x}]\n", 255);
+  printf("[{:08o}]\n", 8);
+  printf("[{:2x}]\n", 305419896);
+  printf("{:x}\n", -1);
+  printf("{:X}\n", -1);
+  let b8: i8 = -1;
+  printf("{:x}\n", b8);
+  let s16: i16 = -2;
+  printf("{:X}\n", s16);
+  let n32: i32 = -1;
+  printf("{:o}\n", n32);
+  printf("{:b}\n", n32);
+  printf("[{:5x}]\n", b8);
+  let big: u64 = 18446744073709551615;
+  printf("{:x}\n", big);
+  printf("[{:064b}]\n", big);
+  // the stderr twin (fd 2 through nprint_bits_err)
+  eprintf("{:x}\n", 48879);
   return 0;
 }
