@@ -1267,6 +1267,43 @@ and `intrinsics.native` (D6).
       surface or a hand-authored mnemonic twin is the lift), the
       directives, byte indexing (the sub-32 loads), and concat
       (k.strcat2/buf_fill over nalloc).]
+      [slice H3 cut 2 LANDED 2026-10-11 session 35: the sub-32
+      width arms + the unsigned printer — two of cut 1's
+      registered tails closed. THE WIDTH ARMS: Load/Store over
+      U8/I8/U16/I16 on BOTH isels — amd64 movzx/movsx (0F
+      B6/B7/BE/BF over the same SIB/REX law the word loads ride)
+      and the low-byte/66-prefixed stores (88 /r, 66 89 /r);
+      arm64 LDRB/LDRH zero-extend through the W dest, LDRSB/
+      LDRSH sign-extend into X, STRB/STRH store; the imm12
+      scaling law is now width-keyed (mem_scale: 1/2/4/8 — the
+      old 8-alignment demand relaxed to the width's own scale,
+      the refusal re-texted "width-aligned"). String byte
+      indexing execs: native24 sums "Hello, bytes!" through
+      s[i] (rc 44, byte-identical stdout on all three roads) —
+      the first native program reading string BYTES. THE
+      UNSIGNED PRINTER: nprint_u64 on both ISAs (nprint_i64's
+      digit loop WITHOUT the sign block — amd64 xor edx/div
+      rcx; arm64 UDIV/MSUB), the u64 fmt hole wired through it
+      (the Cast ride is the width-preserving move). native19 —
+      cut 1's u64 REFUSAL fixture — UNREFUSED: MAX64 itself
+      prints (18446744073709551615, the 2^63 seam, zero, one;
+      rc 42 on all three roads), exactly as native2 was un-
+      refused by the pool. ONE first-exec catch: ALL SIX arm64
+      byte/half encoding constants were hand-converted to
+      decimal WRONG (the STRB base off by 0x6B680 — a byte
+      store landed as strb w1,[x3,#0xe52], the single-index
+      fixture segfaulted at the first access); the lesson
+      re-learned a THIRD time (defects 108 and the B.cond bits
+      before it): COMPUTE encoding constants, never hand-convert
+      — the battery rows pin the true bytes (40 0F B6 50 00 /
+      0x39400001 LDRB / 88 50 00 / 0x39000001 STRB). Pins:
+      battery_native 79/79 (the width-law row + the nprint_u64
+      shape row; the u64 and byte refusal rows FLIPPED to
+      positive); native_diff grew native19/23/24 as differential
+      rows (55 pass); the smoke's leg 3 grew them with stdout
+      assertions. REMAINING H3 TAILS: the directives, the
+      native float text (the f64 hole), concat, the eprintf-int
+      fd-2 twin.]
       MACH-O RESEARCH (2026-10-09 session 25, python-prototyped
       on darwin 25.2 arm64 — recorded here for the slice, ZERO
       rho code): (a) STATIC binaries are DEAD on arm64-mac — ld's

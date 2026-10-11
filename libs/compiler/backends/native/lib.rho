@@ -1210,11 +1210,19 @@ fn cast_int_ok(to: IrTy) -> bool {
 // a byte/half lane would silently read wide (the high bytes ride
 // the neighbors in), so anything narrower or pointer-shaped
 // refuses BY NAME until its own width arm lands
-fn mem_ty_ok(t: IrTy) -> bool {
-  // F64 rides its own lane-3 path (8b's movsd / D-width arms);
-  // Ref rides the 8-byte integer tail (a native block address
-  // is a whole GPR — native14's struct-field stores proved it)
-  return t == IrTy.I32 || t == IrTy.U32 || t == IrTy.Bool || t == IrTy.I64 || t == IrTy.U64 || t == IrTy.F64 || t == IrTy.Ref;
+// the byte width a memory op's lane occupies (the arm64 imm12
+// scaling law and the amd64 width dispatch both key on it)
+fn mem_scale(t: IrTy) -> i32 {
+  if t == IrTy.I32 || t == IrTy.U32 || t == IrTy.Bool {
+    return 4;
+  }
+  if t == IrTy.U8 || t == IrTy.I8 {
+    return 1;
+  }
+  if t == IrTy.U16 || t == IrTy.I16 {
+    return 2;
+  }
+  return 8;
 }
 fn ir_ty_name(t: IrTy) -> string {
   match t {
@@ -1507,6 +1515,147 @@ fn emit_spill_load(mut a: Asm, dst: i32, slot: i32) {
 }
 // mov r64, [base+disp] — SIB for rsp/r12 bases, disp8 under
 // 128, disp32 otherwise (REX from both regs)
+// H3 cut 2: the sub-32 load widths — movzx (u-class) and movsx
+// (i-class) over the same SIB/REX law the word loads ride; opc2
+// < 0 means the one-byte opcode form
+fn emit_amd64_loadx(mut a: Asm, dr: i32, br: i32, off: i32, rexw: bool, opc2: i32) {
+  let mut pre = Vec[i32] { buf: [], n: 0 };
+  pre.push(15);
+  pre.push(opc2);
+  if off < 128 {
+    if br == 4 || br == 12 {
+      let rex = (if rexw {
+        72
+      } else {
+        64
+      }) | dr >> 3 << 2 | br >> 3;
+      a.emit8(rex as u8);
+      let mut pi = 0;
+      while pi < pre.len() {
+        a.emit8(pre.get(pi).get() as u8);
+        pi = pi + 1;
+      }
+      let m = 68 | (dr & 7) << 3;
+      a.emit8(m as u8);
+      a.emit8(36);
+      a.emit8(off as u8);
+      return;
+    }
+    let rex = (if rexw {
+      72
+    } else {
+      64
+    }) | dr >> 3 << 2 | br >> 3;
+    a.emit8(rex as u8);
+    let mut pi = 0;
+    while pi < pre.len() {
+      a.emit8(pre.get(pi).get() as u8);
+      pi = pi + 1;
+    }
+    let modrm = 64 | (dr & 7) << 3 | br & 7;
+    a.emit8(modrm as u8);
+    a.emit8(off as u8);
+    return;
+  }
+  if br == 4 || br == 12 {
+    let rex = (if rexw {
+      72
+    } else {
+      64
+    }) | dr >> 3 << 2 | br >> 3;
+    a.emit8(rex as u8);
+    let mut pi = 0;
+    while pi < pre.len() {
+      a.emit8(pre.get(pi).get() as u8);
+      pi = pi + 1;
+    }
+    let m = 132 | (dr & 7) << 3;
+    a.emit8(m as u8);
+    a.emit8(36);
+    a.emit32le(off as u32);
+    return;
+  }
+  let rex = (if rexw {
+    72
+  } else {
+    64
+  }) | dr >> 3 << 2 | br >> 3;
+  a.emit8(rex as u8);
+  let mut pi = 0;
+  while pi < pre.len() {
+    a.emit8(pre.get(pi).get() as u8);
+    pi = pi + 1;
+  }
+  let modrm = 128 | (dr & 7) << 3 | br & 7;
+  a.emit8(modrm as u8);
+  a.emit32le(off as u32);
+}
+// the byte/half stores: mov r/m8, r8 (88 /r, NO REX.W — the value
+// rides the source's low byte) and mov r/m16, r16 (66 89 /r)
+fn emit_amd64_store_n(mut a: Asm, vr: i32, br: i32, off: i32, half: bool) {
+  if half {
+    a.emit8(102);
+  }
+  if off < 128 {
+    if br == 4 || br == 12 {
+      let rex = 64 | vr >> 3 << 2 | br >> 3;
+      if rex != 64 {
+        a.emit8(rex as u8);
+      }
+      a.emit8((if half {
+        137
+      } else {
+        136
+      }) as u8);
+      let m = 68 | (vr & 7) << 3;
+      a.emit8(m as u8);
+      a.emit8(36);
+      a.emit8(off as u8);
+      return;
+    }
+    let rex = 64 | vr >> 3 << 2 | br >> 3;
+    if rex != 64 {
+      a.emit8(rex as u8);
+    }
+    a.emit8((if half {
+      137
+    } else {
+      136
+    }) as u8);
+    let modrm = 64 | (vr & 7) << 3 | br & 7;
+    a.emit8(modrm as u8);
+    a.emit8(off as u8);
+    return;
+  }
+  if br == 4 || br == 12 {
+    let rex = 64 | vr >> 3 << 2 | br >> 3;
+    if rex != 64 {
+      a.emit8(rex as u8);
+    }
+    a.emit8((if half {
+      137
+    } else {
+      136
+    }) as u8);
+    let m = 132 | (vr & 7) << 3;
+    a.emit8(m as u8);
+    a.emit8(36);
+    a.emit32le(off as u32);
+    return;
+  }
+  let rex = 64 | vr >> 3 << 2 | br >> 3;
+  if rex != 64 {
+    a.emit8(rex as u8);
+  }
+  a.emit8((if half {
+    137
+  } else {
+    136
+  }) as u8);
+  let modrm = 128 | (vr & 7) << 3 | br & 7;
+  a.emit8(modrm as u8);
+  a.emit32le(off as u32);
+}
 fn emit_amd64_load(mut a: Asm, dr: i32, br: i32, off: i32, w64: bool) {
   if off < 128 {
     if br == 4 || br == 12 {
@@ -2035,16 +2184,10 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             if off < 0 || off > 32760 {
               return Result.Err("isel_amd64: load offset out of the slice");
             }
-            if !mem_ty_ok(lw9) {
-              return Result.Err("isel_amd64: the load width '" + ir_ty_name(lw9) + "' rides a later cut (i32/u32/bool/i64/u64 only)");
-            }
           },
-          IrOp.Store(sw9, _, _, off) => {
+          IrOp.Store(lw9, _, _, off) => {
             if off < 0 || off > 32760 {
               return Result.Err("isel_amd64: store offset out of the slice");
-            }
-            if !mem_ty_ok(sw9) {
-              return Result.Err("isel_amd64: the store width '" + ir_ty_name(sw9) + "' rides a later cut (i32/u32/bool/i64/u64 only)");
             }
           },
           IrOp.SlotGet(k2, b2, i2) => {
@@ -3375,7 +3518,25 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       Result.Ok(br) => {
                         // mov r64, [base+disp] — SIB when the base
                         // IS rsp/rsp-encoded, else mod01/mod10
-                        emit_amd64_load(mut a, dr, br, off as i32, lty != IrTy.I32);
+                        // H3 cut 2: the sub-32 widths ride movzx/movsx (a wide
+                        // read would carry the neighbors' bytes into the value)
+                        if lty == IrTy.U8 {
+                          emit_amd64_loadx(mut a, dr, br, off as i32, false, 182);
+                        } else {
+                          if lty == IrTy.I8 {
+                            emit_amd64_loadx(mut a, dr, br, off as i32, true, 190);
+                          } else {
+                            if lty == IrTy.U16 {
+                              emit_amd64_loadx(mut a, dr, br, off as i32, false, 183);
+                            } else {
+                              if lty == IrTy.I16 {
+                                emit_amd64_loadx(mut a, dr, br, off as i32, true, 191);
+                              } else {
+                                emit_amd64_load(mut a, dr, br, off as i32, lty != IrTy.I32);
+                              }
+                            }
+                          }
+                        }
                         if h.scratch {
                           sel_store_back(mut sel, mut a, ins.dst, h.reg);
                         }
@@ -3491,7 +3652,17 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                           },
                           Result.Ok(vr) => {
                             // mov [base+disp], r64
-                            emit_amd64_store(mut a, vr, br, off as i32, sty != IrTy.I32);
+                            // H3 cut 2: the byte/half widths ride the low-byte /
+                            // 66-prefixed forms
+                            if sty == IrTy.U8 || sty == IrTy.I8 {
+                              emit_amd64_store_n(mut a, vr, br, off as i32, false);
+                            } else {
+                              if sty == IrTy.U16 || sty == IrTy.I16 {
+                                emit_amd64_store_n(mut a, vr, br, off as i32, true);
+                              } else {
+                                emit_amd64_store(mut a, vr, br, off as i32, sty != IrTy.I32);
+                              }
+                            }
                           },
                         }
                       }
@@ -5109,19 +5280,13 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             }
           },
           IrOp.Load(lw9, _, off) => {
-            if off < 0 || off > 32760 || off % 8 != 0 {
-              return Result.Err("isel_arm64: load offset must be an 8-aligned imm12 word");
-            }
-            if !mem_ty_ok(lw9) {
-              return Result.Err("isel_arm64: the load width '" + ir_ty_name(lw9) + "' rides a later cut (i32/u32/bool/i64/u64 only)");
+            if off as i64 < 0 || off as i64 > 32760 || off as i64 % mem_scale(lw9) as i64 != 0 {
+              return Result.Err("isel_arm64: load offset must be width-aligned for the imm12 scaling");
             }
           },
           IrOp.Store(sw9, _, _, off) => {
-            if off < 0 || off > 32760 || off % 8 != 0 {
-              return Result.Err("isel_arm64: store offset must be an 8-aligned imm12 word");
-            }
-            if !mem_ty_ok(sw9) {
-              return Result.Err("isel_arm64: the store width '" + ir_ty_name(sw9) + "' rides a later cut (i32/u32/bool/i64/u64 only)");
+            if off as i64 < 0 || off as i64 > 32760 || off as i64 % mem_scale(sw9) as i64 != 0 {
+              return Result.Err("isel_arm64: store offset must be width-aligned for the imm12 scaling");
             }
           },
           IrOp.SlotGet(k2, b2, i2) => {
@@ -6285,12 +6450,37 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                         // LDR Xd, [Xn, #imm12<<3]; an I32 access
                         // rides the W width (the imm12 scales by 4
                         // — the pair lanes' 4-byte spacing)
-                        if lty == IrTy.I32 {
+                        // H3 cut 2: the sub-32 widths — LDRB/LDRH
+                        // zero-extend through the W dest, LDRSB/
+                        // LDRSH sign-extend into X; their imm12
+                        // scales are 1 and 2 (no shift for bytes,
+                        // <<1 for halves)
+                        if lty == IrTy.I32 || lty == IrTy.U32 || lty == IrTy.Bool {
                           let w32 = 3107979264 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | dr as i64;
                           a.emit32le(w32 as u32);
                         } else {
-                          let w = 4181721088 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
-                          a.emit32le(w as u32);
+                          if lty == IrTy.U8 {
+                            let wb = 960495616 as i64 | off as i64 << 10 | br as i64 << 5 | dr as i64;
+                            a.emit32le(wb as u32);
+                          } else {
+                            if lty == IrTy.I8 {
+                              let ws = 964689920 as i64 | off as i64 << 10 | br as i64 << 5 | dr as i64;
+                              a.emit32le(ws as u32);
+                            } else {
+                              if lty == IrTy.U16 {
+                                let wh = 2034237440 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | dr as i64;
+                                a.emit32le(wh as u32);
+                              } else {
+                                if lty == IrTy.I16 {
+                                  let wsh = 2038431744 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | dr as i64;
+                                  a.emit32le(wsh as u32);
+                                } else {
+                                  let w = 4181721088 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
+                                  a.emit32le(w as u32);
+                                }
+                              }
+                            }
+                          }
                         }
                         if h.scratch {
                           sel_store_back64(mut sel, mut a, ins.dst, h.reg);
@@ -6409,12 +6599,24 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                           Result.Ok(vr) => {
                             // STR Xs, [Xn, #imm12<<3]; an I32 store
                             // rides the W width (imm12 scales by 4)
-                            if sty == IrTy.I32 {
+                            // H3 cut 2: STRB/STRH for the byte/half
+                            // widths (imm12 scales 1 and 2)
+                            if sty == IrTy.I32 || sty == IrTy.U32 || sty == IrTy.Bool {
                               let w32 = 3103784960 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | vr as i64;
                               a.emit32le(w32 as u32);
                             } else {
-                              let w = 4177526784 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | vr as i64;
-                              a.emit32le(w as u32);
+                              if sty == IrTy.U8 || sty == IrTy.I8 {
+                                let wb = 956301312 as i64 | off as i64 << 10 | br as i64 << 5 | vr as i64;
+                                a.emit32le(wb as u32);
+                              } else {
+                                if sty == IrTy.U16 || sty == IrTy.I16 {
+                                  let wh = 2030043136 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | vr as i64;
+                                  a.emit32le(wh as u32);
+                                } else {
+                                  let w = 4177526784 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | vr as i64;
+                                  a.emit32le(w as u32);
+                                }
+                              }
                             }
                           },
                         }
@@ -7788,6 +7990,30 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_ret(mut a);
     return Result.Ok(0);
   }
+  if name == "nprint_u64" {
+    // H3 cut 2: decimal u64 -> write(1, buf, len) — nprint_i64's
+    // digit loop WITHOUT the sign block (the domain is unsigned
+    // whole; MIN64's neg-wrap trick lives in the i64 twin)
+    mn_lea_rsp_off(mut a, 10, -1);
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_mov_r64_imm32(mut a, 1, 10);
+    a.label("rt_pu_digit");
+    mn_mov_r32_imm(mut a, 2, 0);
+    mn_div_r64(mut a, 1);
+    mn_add_r8_imm8(mut a, 2, 48);
+    mn_movb_mr_r8(mut a, 10, 2);
+    mn_dec_r64(mut a, 10);
+    mn_test_rr(mut a, 0, 0);
+    mn_jne(mut a, "rt_pu_digit");
+    mn_lea_r_disp8(mut a, 6, 10, 1);
+    mn_mov_r64_r64(mut a, 2, 4);
+    mn_sub_r64_r64(mut a, 2, 6);
+    mn_mov_r64_imm32(mut a, 7, 1);
+    mn_mov_r32_imm(mut a, 0, 1);
+    mn_syscall(mut a);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's counted-block allocator — the WASM-SHAPE header law
     // (the layout offsets bake LHDR=16 into every struct field,
@@ -8073,6 +8299,30 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_mov_x(mut a, 2, 1);
     mn_mov_x(mut a, 1, 0);
     mn_movz(mut a, 0, 1);
+    mn_movz(mut a, 8, 64);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64" {
+    // H3 cut 2: the arm64 twin — UDIV+MSUB digits, no sign block
+    mn_add_imm(mut a, 9, 31, 0);
+    mn_sub_imm(mut a, 9, 9, 1);
+    mn_mov_x(mut a, 10, 0);
+    mn_movz(mut a, 13, 10);
+    a.label("rt_pu_digit");
+    mn_udiv(mut a, 12, 10, 13);
+    mn_msub(mut a, 14, 12, 13, 10);
+    mn_add_imm(mut a, 14, 14, 48);
+    mn_strb_imm(mut a, 14, 9, 0);
+    mn_sub_imm(mut a, 9, 9, 1);
+    mn_mov_x(mut a, 10, 12);
+    mn_cbnz(mut a, 10, "rt_pu_digit");
+    mn_add_imm(mut a, 9, 9, 1);
+    mn_add_imm(mut a, 2, 31, 0);
+    mn_sub_x(mut a, 2, 2, 9);
+    mn_movz(mut a, 0, 1);
+    mn_mov_x(mut a, 1, 9);
     mn_movz(mut a, 8, 64);
     mn_svc(mut a, 0);
     mn_ret64(mut a);

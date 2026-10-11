@@ -1,0 +1,40 @@
+// native24.rho — H3 cut 2's byte lane: string byte indexing (the
+// sub-32 loads — a wide read would carry the neighbors' bytes),
+// the bounds-checked trap edge stays refused-side (the trap
+// fixture is native9's own law), and []u8 slice stores round-trip
+// through the byte stores.
+fn bsum(s: string) -> i64 {
+  let mut i: usize = 0;
+  let mut sum: i64 = 0;
+  while i < len(s) {
+    sum = sum + s[i] as i64;
+    i = i + 1;
+  }
+  return sum;
+}
+
+fn main() -> i32 {
+  let s = "Hello, bytes!";
+  let sum = bsum(s);
+  printf("sum {}\n", sum);
+  printf("first {} last {}\n", s[0] as i64, s[len(s) - 1] as i64);
+  let mut xs = make([]u8, 4);
+  xs[0] = 200;
+  xs[1] = 57;
+  xs[2] = 0;
+  xs[3] = 255;
+  let mut j: usize = 0;
+  let mut acc: i64 = 0;
+  while j < len(xs) {
+    acc = acc * 10 + (xs[j] as i64 + 100) / 100;
+    j = j + 1;
+  }
+  printf("acc {}\n", acc);
+  if sum == 1160 {
+    if acc == 3113 {
+      printf("ok\n");
+      return 44;
+    }
+  }
+  return 7;
+}

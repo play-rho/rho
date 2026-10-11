@@ -807,7 +807,7 @@ test "isel load/store: amd64 pins the SIB-less disp8 round-trip" {
       panic("unaligned arm64 offset must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "8-aligned"));
+      assert(str_contains(e, "width-aligned"));
     },
   }
   match isel_amd64(f2) {
@@ -3847,14 +3847,13 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
       assert(str_contains(e, "the native fmt directive"));
     },
   }
-  // the u64 hole
+  // H3 cut 2 UNREFUSED the u64 hole: nprint_u64 prints the whole
+  // unsigned domain (MAX64 itself)
   match build_native("tests/ir/native19.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the u64 hole must refuse");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "the native fmt u64 hole"));
+      panic("the u64 hole must build now: " + e);
     },
+    Result.Ok(_) => {},
   }
   // the format verb
   match build_native("tests/ir/native20.rho", "amd64") {
@@ -3883,13 +3882,115 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
       assert(str_contains(e, "k.strcat2"));
     },
   }
-  // the byte-index load (the sub-32 width law)
+  // H3 cut 2 UNREFUSED the byte lane: the sub-32 loads/stores
+  // ride their own width arms (movzx/LDRB)
   match build_native("tests/ir/native23.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the byte load must refuse");
+    Result.Err(e) => {
+      panic("the byte load must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+
+test "native isel H3 cut 2: the byte/half width laws pin their encodings on both ISAs" {
+  // Load(U8) over a param base: amd64 movzx = REX 0F B6 /r;
+  // arm64 LDRB = 0x39400000 | rn<<5 | rt
+  let mut ps = Vec[IrParam] { buf: [], n: 0 };
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 1, op: IrOp.Load(IrTy.U8, Val.Reg(0), 0) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
+  let f1 = IrFunc { name: "lb", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [1, 0], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f1) {
+    Result.Ok(b) => {
+      // 40 0F B6 50 00 = movzx edx, byte [rax+0]
+      assert(b[7] == 64 && b[8] == 15 && b[9] == 182 && b[10] == 80 && b[11] == 0);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the load width 'u8'"));
+      panic("lb-amd64: " + e);
+    },
+  }
+  let mut ps2 = Vec[IrParam] { buf: [], n: 0 };
+  ps2.push(IrParam { reg: 0, ty: IrTy.I64 });
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 1, op: IrOp.Load(IrTy.U8, Val.Reg(0), 0) });
+  let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
+  b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(1)) });
+  let f2 = IrFunc { name: "lb", params: ps2, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [1, 0], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f2) {
+    Result.Ok(w) => {
+      // LDRB w1, [x0, #0] = 0x39400001
+      assert(w[0] == 1 && w[1] == 0 && w[2] == 64 && w[3] == 57);
+    },
+    Result.Err(e) => {
+      panic("lb-arm64: " + e);
+    },
+  }
+  // Store(U8): amd64 88 /r (the low byte); arm64 STRB
+  let mut ps3 = Vec[IrParam] { buf: [], n: 0 };
+  ps3.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps3.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i3 = Vec[Inst] { buf: [], n: 0 };
+  i3.push(Inst { dst: 2, op: IrOp.Store(IrTy.U8, Val.Reg(0), Val.Reg(1), 0) });
+  i3.push(Inst { dst: 2, op: IrOp.Const(Val.I64(3)) });
+  let mut b3 = Vec[IrBlock] { buf: [], n: 0 };
+  b3.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i3, term: Term.Ret(Val.Reg(2)) });
+  let f3 = IrFunc { name: "sb", params: ps3, ret: IrTy.I64, ret_void: false, blocks: b3, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [1, 1, 1], n: 3 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f3) {
+    Result.Ok(b) => {
+      // 88 50 00 = mov [rax+0], dl
+      assert(b[10] == 136 && b[11] == 80 && b[12] == 0);
+    },
+    Result.Err(e) => {
+      panic("sb-amd64: " + e);
+    },
+  }
+  let mut ps4 = Vec[IrParam] { buf: [], n: 0 };
+  ps4.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps4.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i4 = Vec[Inst] { buf: [], n: 0 };
+  i4.push(Inst { dst: 2, op: IrOp.Store(IrTy.U8, Val.Reg(0), Val.Reg(1), 0) });
+  i4.push(Inst { dst: 2, op: IrOp.Const(Val.I64(3)) });
+  let mut b4 = Vec[IrBlock] { buf: [], n: 0 };
+  b4.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i4, term: Term.Ret(Val.Reg(2)) });
+  let f4 = IrFunc { name: "sb", params: ps4, ret: IrTy.I64, ret_void: false, blocks: b4, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [1, 1, 1], n: 3 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f4) {
+    Result.Ok(w) => {
+      // STRB w1, [x0, #0] = 0x39000001
+      assert(w[0] == 1 && w[1] == 0 && w[2] == 0 && w[3] == 57);
+    },
+    Result.Err(e) => {
+      panic("sb-arm64: " + e);
+    },
+  }
+}
+test "native rt H3 cut 2: nprint_u64 pins its shape on both ISAs (the unsigned digit loop, no sign block)" {
+  match rt_fn_bytes_amd64("nprint_u64") {
+    Result.Err(e) => {
+      panic("pu-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // lea r10,[rsp-1]; mov rax,rdi; mov rcx,10; the div loop
+      // (xor edx edx = 72 199 194 0 0 0 0; div rcx = 72 247 241)
+      assert(b[0] == 76 && b[1] == 141 && b[2] == 84 && b[3] == 36 && b[4] == 255);
+      assert(b[5] == 72 && b[6] == 137 && b[7] == 248);
+      assert(b[8] == 72 && b[9] == 199 && b[10] == 193 && b[11] == 10);
+      // mov edx,0 (the in-loop zero), then div rcx, add dl,48
+      assert(b[20] == 72 && b[21] == 247 && b[22] == 241);
+      assert(b[23] == 128 && b[24] == 194 && b[25] == 48);
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_u64") {
+    Result.Err(e) => {
+      panic("pu-arm64: " + e);
+    },
+    Result.Ok(w) => {
+      // add x9,sp,#0; sub x9,x9,#1; mov x10,x0; movz x13,#10 —
+      // NO cmp/b.ne sign block (the i64 twin's tell)
+      assert(w[0] == 233 && w[1] == 3 && w[2] == 0 && w[3] == 145);
+      assert(w[4] == 41 && w[5] == 5 && w[6] == 0 && w[7] == 209);
+      assert(w[8] == 234 && w[9] == 3 && w[10] == 0 && w[11] == 170);
     },
   }
 }

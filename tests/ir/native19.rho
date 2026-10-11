@@ -1,5 +1,18 @@
+// native19.rho — H3 cut 2 unrefused this fixture (it was the u64
+// refusal): the UNSIGNED formatter prints the whole domain —
+// MAX64, the wrap seam 2^63, zero, and one — and the exit checks
+// the unsigned divide (floor(2^64-1)/2 = 2^63-1).
 fn main() -> i32 {
   let big = 18446744073709551615u64;
+  let seam = 9223372036854775808u64;
   printf("{}\n", big);
-  return 0;
+  printf("{}\n", seam);
+  printf("{} {}\n", 0u64, 1u64);
+  let half = big / 2u64;
+  if half == seam - 1u64 {
+    printf("ok\n");
+    return 42;
+  }
+  printf("bad {}\n", half);
+  return 7;
 }

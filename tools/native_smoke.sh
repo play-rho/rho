@@ -259,7 +259,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native19 native23 native24; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -282,6 +282,21 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^ok$' \
         || fail "cli15 $arch: the checksum line is missing ($out)"
       say "leg 3 ok: native15 $arch prints + exits 42 (the string pool)"
+    elif [ "$probe" = native19 ]; then
+      [ "$rc" = 42 ] || fail "cli19 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^18446744073709551615$' \
+        || fail "cli19 $arch: MAX64 did not print ($out)"
+      say "leg 3 ok: native19 $arch prints the unsigned domain + exits 42 (nprint_u64)"
+    elif [ "$probe" = native23 ]; then
+      [ "$rc" = 0 ] || fail "cli23 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^65$' \
+        || fail "cli23 $arch: the byte value did not print ($out)"
+      say "leg 3 ok: native23 $arch prints the byte load (the sub-32 width arms)"
+    elif [ "$probe" = native24 ]; then
+      [ "$rc" = 44 ] || fail "cli24 $arch: expected rc=44, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^sum 1160$' \
+        || fail "cli24 $arch: the byte sum is wrong ($out)"
+      say "leg 3 ok: native24 $arch sums string bytes + exits 44 (the byte lane)"
     elif [ "$probe" = native16 ]; then
       [ "$rc" = 43 ] || fail "cli16 $arch: expected rc=43, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^\[alpha\] \[\]$' \
