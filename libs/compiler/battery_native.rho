@@ -1361,8 +1361,10 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
       },
     }
   };
-  // a buf2 pair crossing a Br edge: the edge pm moves ONE lane,
-  // the honest gate refuses until pair-shaped edges land
+  // H3 cut 5: a buf2 pair crosses a Br edge as TWO lane moves.
+  // The well-formed edge (arg head 0 with tail 1, target param 4
+  // with tail 5) BUILDS on both isels now; the malformed shapes
+  // refuse by the edge law's own names
   {
     let mut b0i = Vec[Inst] { buf: [], n: 0 };
     b0i.push(Inst { dst: 2, op: IrOp.Const(Val.I64(5)) });
@@ -1372,21 +1374,75 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
     let mut bb = Vec[IrBlock] { buf: [], n: 0 };
     bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: b0i, term: Term.Br(1, ab) });
     bb.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [IrParam { reg: 4, ty: IrTy.Buf2 }], n: 1 }, insts: b1i, term: Term.Ret(Val.Reg(4)) });
-    let f = IrFunc { name: "e0", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.Buf2, ret_void: false, blocks: bb, next_reg: 5, reg_tys: tys_pairsum(), reg_lanes: iv64(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    // (0,1) the pair param, 2 the i64, (4,5) the edge target pair
+    let mut t5 = Vec[IrTy] { buf: [], n: 0 };
+    t5.push(IrTy.Buf2);
+    t5.push(IrTy.Buf2);
+    t5.push(IrTy.I64);
+    t5.push(IrTy.I64);
+    t5.push(IrTy.Buf2);
+    t5.push(IrTy.Buf2);
+    let f = IrFunc { name: "e0", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.Buf2, ret_void: false, blocks: bb, next_reg: 6, reg_tys: t5, reg_lanes: iv64(6), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(f) {
-      Result.Ok(_) => {
-        panic("H1a: a buf2 block arg must refuse");
-      },
       Result.Err(e) => {
-        assert(e == "isel_amd64: a buf2 pair cannot cross a block edge in this slice (reg 0)");
+        panic("cut5 amd64: a well-formed pair edge must build: " + e);
       },
+      Result.Ok(_) => {},
     }
     match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cut5 arm64: a well-formed pair edge must build: " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    // malformed: the TARGET param's tail is not a vreg pair (the
+    // pm would write param+1 blind) — reg 5 rides i64 here
+    let mut t6 = Vec[IrTy] { buf: [], n: 0 };
+    t6.push(IrTy.Buf2);
+    t6.push(IrTy.Buf2);
+    t6.push(IrTy.I64);
+    t6.push(IrTy.I64);
+    t6.push(IrTy.Buf2);
+    t6.push(IrTy.I64);
+    let f6 = IrFunc { name: "e0", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.Buf2, ret_void: false, blocks: bb, next_reg: 6, reg_tys: t6, reg_lanes: iv64(6), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f6) {
       Result.Ok(_) => {
-        panic("H1a: a buf2 block arg must refuse (arm64)");
+        panic("cut5: a pair edge into a tail-less param must refuse");
       },
       Result.Err(e) => {
-        assert(e == "isel_arm64: a buf2 pair cannot cross a block edge in this slice (reg 0)");
+        assert(e == "isel_amd64: a buf2 edge param needs its adjacent lane vreg (reg 4)");
+      },
+    }
+    match isel_arm64(f6) {
+      Result.Ok(_) => {
+        panic("cut5: a pair edge into a tail-less param must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_arm64: a buf2 edge param needs its adjacent lane vreg (reg 4)");
+      },
+    }
+    // malformed: a SINGLE-lane arg into a pair param — the two
+    // sides must agree lane for lane
+    let mut ab1 = Vec[Val] { buf: [], n: 0 };
+    ab1.push(Val.Reg(2));
+    let mut bb1 = Vec[IrBlock] { buf: [], n: 0 };
+    bb1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: b0i, term: Term.Br(1, ab1) });
+    bb1.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [IrParam { reg: 4, ty: IrTy.Buf2 }], n: 1 }, insts: b1i, term: Term.Ret(Val.Reg(4)) });
+    let f7 = IrFunc { name: "e1", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.Buf2, ret_void: false, blocks: bb1, next_reg: 6, reg_tys: t5, reg_lanes: iv64(6), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f7) {
+      Result.Ok(_) => {
+        panic("cut5: a single-lane edge into a pair param must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: a block edge must move a buf2 pair whole (reg 2 -> param 4)");
+      },
+    }
+    match isel_arm64(f7) {
+      Result.Ok(_) => {
+        panic("cut5: a single-lane edge into a pair param must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_arm64: a block edge must move a buf2 pair whole (reg 2 -> param 4)");
       },
     }
   };
@@ -3959,6 +4015,60 @@ test "native rt H3 cut 4: the fd-2 printer twins pin the fd law on both ISAs" {
     },
   }
 }
+test "native rt H3 cut 6a: the pad core pins its law on both ISAs" {
+  // npad(base, len, cnt) — the tail slice of a pooled spaces run,
+  // clamped by ONE unsigned compare. amd64: cmp rdx,rsi / ja
+  // .out / mov r8,rsi / sub r8,rdx / lea rsi,[rdi+r8] / mov
+  // rdi,fd / mov eax,1 / syscall / .out: ret; arm64: cmp x2,x1 /
+  // b.hi .out / sub x3,x1,x2 / add x1,x0,x3 / movz x0,fd / movz
+  // x8,#64 / svc / .out: ret — every constant COMPUTED from the
+  // mnemonics' own laws (the cut-2 lesson), the ja rel32 = 24 and
+  // the b.hi imm19 = 6 words resolved by layout
+  match rt_fn_bytes_amd64("npad") {
+    Result.Err(e) => {
+      panic("np-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(Vec[u8] { buf: [72, 57, 242, 15, 135, 24, 0, 0, 0, 73, 137, 240, 73, 41, 208, 74, 141, 52, 7, 72, 199, 199, 1, 0, 0, 0, 184, 1, 0, 0, 0, 15, 5, 195], n: 34 })) {
+        panic("N1");
+      }
+    },
+  }
+  match rt_fn_bytes_amd64("npad_err") {
+    Result.Err(e) => {
+      panic("npe-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // the fd seat's imm32 is the only delta (1 -> 2)
+      if !has_bytes(b, kb(Vec[u8] { buf: [72, 57, 242, 15, 135, 24, 0, 0, 0, 73, 137, 240, 73, 41, 208, 74, 141, 52, 7, 72, 199, 199, 2, 0, 0, 0, 184, 1, 0, 0, 0, 15, 5, 195], n: 34 })) {
+        panic("N2");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("npad") {
+    Result.Err(e) => {
+      panic("np-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // cmp x2,x1; b.hi .out(+6w); sub x3,x1,x2; add x1,x0,x3;
+      // movz x0,#1; movz x8,#64; svc; ret
+      if !has_words(b, Vec[u32] { buf: [3942711391, 1409286344, 3405905955, 2332229633, 3531604000, 3531606024, 3556769793, 3596551104], n: 8 }) {
+        panic("N3");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("npad_err") {
+    Result.Err(e) => {
+      panic("npe-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // the fd word is the only delta (movz x0,#1 -> #2)
+      if !has_words(b, Vec[u32] { buf: [3942711391, 1409286344, 3405905955, 2332229633, 3531604032, 3531606024, 3556769793, 3596551104], n: 8 }) {
+        panic("N4");
+      }
+    },
+  }
+}
 test "native seam H3: the fmt surface's honest gates refuse by name" {
   // the f64 hole
   match build_native("tests/ir/native17.rho", "amd64") {
@@ -3969,13 +4079,27 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
       assert(str_contains(e, "the native fmt f64 hole"));
     },
   }
-  // the directive
+  // H3 cut 6a UNREFUSED the text directive: width/align on
+  // string and bool holes ride npad — the gate moved to the INT
+  // directive family (native28)
   match build_native("tests/ir/native18.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the text directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native18.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the text directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native28.rho", "amd64") {
     Result.Ok(_) => {
-      panic("the directive must refuse");
+      panic("the int directive must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the native fmt directive"));
+      assert(str_contains(e, "the native fmt int directive"));
     },
   }
   // H3 cut 2 UNREFUSED the u64 hole: nprint_u64 prints the whole
@@ -4040,15 +4164,21 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
     },
     Result.Ok(_) => {},
   }
-  // the honest gate moved one row down: the builder's LOOP shape
-  // — a buf2 pair crossing a block edge — stays refused BY NAME
+  // H3 cut 5 UNREFUSED the loop shape: a buf2 pair crossing a
+  // block edge moves BOTH its lanes now (the pm's lane
+  // expansion) — the builder's loop program builds on both ISAs;
+  // the honest gate stays with the fmt family (f64/directives)
   match build_native("tests/ir/native26.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the loop-carried builder must refuse");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "cross a block edge"));
+      panic("the loop-carried builder must build now: " + e);
     },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native26.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the loop-carried builder must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
   }
   // H3 cut 2 UNREFUSED the byte lane: the sub-32 loads/stores
   // ride their own width arms (movzx/LDRB)

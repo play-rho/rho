@@ -2399,6 +2399,9 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
               // kernel's own conditional link law)
               {
                 let mut wants_nprint = false;
+                // H3 cut 6a: the spaces pad (the width/align
+                // directives on text holes)
+                let mut wants_npad = false;
                 let mut fi4: usize = 0;
                 while fi4 < ordered.len() {
                   let f4 = ordered.get(fi4).get();
@@ -2411,6 +2414,9 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                         IrOp.Call(tn2, _) => {
                           if tn2 == "nprint_str" || tn2 == "nprint_i64" || tn2 == "nprint_u64" || tn2 == "nprint_i64_err" || tn2 == "nprint_u64_err" {
                             wants_nprint = true;
+                          }
+                          if tn2 == "npad" || tn2 == "npad_err" {
+                            wants_npad = true;
                           }
                         },
                         _ => {},
@@ -2429,6 +2435,10 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   // same conditional link law
                   rt.push("nprint_i64_err");
                   rt.push("nprint_u64_err");
+                }
+                if wants_npad {
+                  rt.push("npad");
+                  rt.push("npad_err");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

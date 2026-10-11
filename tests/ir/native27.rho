@@ -1,0 +1,22 @@
+// native27.rho — H3 cut 5's stress shape: TWO loop-carried
+// builders, so s2's pair lives ACROSS s1's strcat2 call every
+// iteration (the mid-call park law riding the pair edge) and TWO
+// pairs cross the back edge together. rc 7 with "6 6" on all
+// three roads.
+fn main() -> i32 {
+  let mut s1 = "a";
+  let mut s2 = "b";
+  let mut i = 0;
+  while i < 5 {
+    s1 = s1 + "x";
+    s2 = s2 + "y";
+    i = i + 1;
+  }
+  printf("{} {}\n", len(s1), len(s2));
+  if len(s1) == 6 {
+    if len(s2) == 6 {
+      return 7;
+    }
+  }
+  return 1;
+}

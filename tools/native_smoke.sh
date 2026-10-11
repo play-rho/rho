@@ -259,7 +259,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native19 native21 native23 native24; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -294,6 +294,27 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^u=18446744073709551615$' \
         || fail "cli21 $arch: the stderr u64 MAX did not print ($out)"
       say "leg 3 ok: native21 $arch prints stderr ints + MAX64 (the fd-2 twins)"
+    elif [ "$probe" = native18 ]; then
+      [ "$rc" = 0 ] || fail "cli18 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^\[       x\]$' \
+        || fail "cli18 $arch: the right-align row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[  hi   \]$' \
+        || fail "cli18 $arch: the center row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[hello\]$' \
+        || fail "cli18 $arch: the width-below-len row must not pad ($out)"
+      printf '%s\n' "$out" | grep -q '^\[  true   \]$' \
+        || fail "cli18 $arch: the bool center row is wrong ($out)"
+      say "leg 3 ok: native18 $arch pads text holes (width/align through npad)"
+    elif [ "$probe" = native26 ]; then
+      [ "$rc" = 0 ] || fail "cli26 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^10$' \
+        || fail "cli26 $arch: the loop-carried len is wrong ($out)"
+      say "leg 3 ok: native26 $arch builds the string in a loop + prints its len (the pair edge)"
+    elif [ "$probe" = native27 ]; then
+      [ "$rc" = 7 ] || fail "cli27 $arch: expected rc=7, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^6 6$' \
+        || fail "cli27 $arch: the two-builder lens are wrong ($out)"
+      say "leg 3 ok: native27 $arch carries two builders across the loop (the park + pair edge)"
     elif [ "$probe" = native23 ]; then
       [ "$rc" = 0 ] || fail "cli23 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^65$' \

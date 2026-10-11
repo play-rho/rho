@@ -1,0 +1,9 @@
+// native28.rho — the honest gate for the INT directive family: a
+// width (or '0', or a base) on an int hole rides the next cut
+// (ndigits + the zfill cores are not native fns yet) — the build
+// must refuse by name ("{} only on ints"). The wasm lane runs it
+// fine (the reference semantics).
+fn main() -> i32 {
+  printf("[{:4}]\n", 42);
+  return 0;
+}

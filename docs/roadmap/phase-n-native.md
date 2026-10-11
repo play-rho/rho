@@ -1425,6 +1425,95 @@ and `intrinsics.native` (D6).
       directives, the native float text (the f64 hole), the
       loop-carried builder (native26 — a buf2 pair crossing a
       block edge).
+    - H3 CUT 5 (2026-10-11 session 37): THE LOOP-CARRIED BUILDER
+      — the pair edge, cut 3's registered tail, unrefused on both
+      ISAs. THE LANE-EXPANSION LAW: a Buf2 block arg moves BOTH
+      its lanes across the edge — the head into the target
+      param's head, its adjacent tail vreg into the param's OWN
+      tail — at every pm_edge site (the Br term, both BrIf
+      landing pads; both ISAs; the slot-aware store-first law
+      rides per lane: spilled dsts store first, the register pm
+      between, spilled srcs load last). THE EDGE VALIDATION law
+      (term_edge_pair_ok, replacing H1a's blanket refusal): the
+      two sides must agree LANE FOR LANE — a pair arg needs a
+      pair param ("a block edge must move a buf2 pair whole"),
+      and each side must carry its adjacent tail vreg (the arg's
+      and the param's own refusal rows). THE INTERVAL GAP the
+      review caught before any exec: the term-arg walks extended
+      only the HEAD's interval end — a pair arg's tail could die
+      at its last inst use INSIDE the block, its home be reused
+      under it, and the edge pm would move the reuse's garbage;
+      the walks now extend the tail's end to the edge (both
+      term shapes, both ISAs). NATIVE26 UNREFUSED: s = s + "y"
+      through nine iterations prints len 10, rc 0, byte-identi-
+      cal stdout on all three roads (the row moved from
+      native_diff's gate loop to its probe loop — 58 rows
+      holds). NATIVE27, the stress fixture: TWO loop-carried
+      builders, so one pair lives ACROSS the other's strcat2
+      call every iteration (the mid-call park law riding the
+      pair edge) and two pairs cross the back edge together —
+      "6 6", rc 7 on all three roads (native_diff 60 rows; the
+      smoke's leg 3 grew native26/27 — 77 exec legs). Pins:
+      battery_native 81/81 (the H1a edge row RE-PINNED: the
+      well-formed pair edge builds on both isels, the two
+      malformed shapes refuse by the new names; the native26
+      seam row flipped positive). REMAINING H3 TAILS: the
+      directives, the native float text (the f64 hole), and the
+      format verb (the string-builder kernel is wasm bytecode).
+    - H3 CUT 6a (2026-10-11 session 37): THE TEXT DIRECTIVES —
+      width/align land for STRING and BOOL holes, both ISAs.
+      THE PAD CORE: npad/npad_err (emit_npad_amd64/arm64, the
+      fd-parameterized law) — npad(base, len, cnt) writes the
+      TAIL SLICE of a pooled spaces run (cnt bytes ending at
+      base+len), clamped by ONE unsigned compare (cnt >u len
+      returns: a negative diff reads huge unsigned, an over-run
+      is impossible past the width parser's own 1024 cap but is
+      guarded anyway); amd64 cmp rdx,rsi / ja, arm64 cmp x2,x1 /
+      b.hi. THE POOLED RUN: ONE 1024-space literal per image (the
+      pool's content dedup — every pad site emits the same
+      run), the call sites passing its two lanes + the count.
+      THE DESUGAR (nfmt_hole grows the FmtSpec param; the walk
+      parses the directive with the checker's own fmtd_parse —
+      the anchor law already confines '0'/prec to numbers and
+      base to ints, so a TEXT directive is align+width by
+      construction, a defensive arm refusing the rest by name):
+      strings compute diff = width - len on the LEN LANE and pad
+      before (right), after (left), or half-and-rest (center,
+      DivS — the wasm lane's own laws, width below the text
+      length padding NOTHING through the clamp); bools count at
+      COMPILE time (the texts are "true"/"false", lengths 4/5)
+      and skip the core entirely at count <= 0. THE PRE-EXISTING
+      DEFECT the bool LITERALS exposed: the copy-prop pass folds
+      a single-use Const into Term.BrIf's condition seat (a
+      literal bool hole lowers Const(1) → the fold seats
+      Val.I64(1) where the term law wants a register), a shape
+      the wasm backend always tolerated and the native isels
+      refused — bool-literal holes had NEVER built natively
+      (native15's bools are comparisons; no fixture had caught
+      it). LAW: a BrIf condition may be the bool immediates 0|1
+      (validation, both isels) and the emission materializes the
+      literal into the scratch then runs the same cmp-0/CBNZ
+      test (amd64 sel_opnd's literal law; arm64 sel_opnd64's
+      twin, both the argless and the landing-pad shapes).
+      NATIVE18 UNREFUSED — rewritten as the text-directive
+      suite: three aligns on strings, width-below-len (no pad),
+      three aligns on bools, and the STDERR directive lane —
+      byte-identical stdout+stderr+rc on all three roads.
+      NATIVE28 pins the MOVED gate (the INT directive family:
+      width/'0'/base on ints — "the native fmt int directive
+      rides a later cut ({} only on ints)"). REGISTERED TAIL
+      (same class, not triggered by any fixture today): the
+      copy-prop fold can equally seat a Const into a Br TERM
+      ARG — the native pm wants registers there too; the day a
+      fixture folds one, the edge pm materializes it (the wasm
+      lane tolerates it today). Pins: battery_native 82/82 (the
+      npad law row — the full byte/word sequences COMPUTED from
+      the mnemonics' own laws, the cut-2 lesson: the clamp
+      compare, the lea/add tail-slice seat, the fd-2 delta in
+      the one imm/word); native_diff 62 rows (native18's probe
+      row moved up from the gate loop; native28 the gate — the
+      gate loop's checks moved with it);
+      native_smoke leg 3 grew native18 (79 exec legs).
       [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here
       is A2-classified yet; cut 11a below is. Zero code.): the
       COUNT TYPE + the INDEX-CURSOR AUTOMATION, the two rows §20

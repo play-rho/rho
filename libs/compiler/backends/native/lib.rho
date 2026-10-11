@@ -2085,18 +2085,32 @@ fn pair_tail_ok(f: IrFunc, r: u32) -> bool {
   }
   return f.reg_tys.get(ri + 1).get() == IrTy.Buf2;
 }
-// H1a: a Buf2 pair cannot cross a block edge in this slice (the
-// edge pm moves one lane; pair-shaped edges ride a later cut)
-fn term_arg_pair_ok(f: IrFunc, v: Val) -> bool {
+// H3 cut 5: a Buf2 pair crosses a block edge as TWO lane moves
+// (the pm's lane expansion — the head into the target param's
+// head, the tail vreg into the param's own tail). The edge law:
+// a pair arg must land on a pair param, each side carrying its
+// adjacent tail vreg; the two sides must agree lane for lane
+fn term_edge_pair_ok(f: IrFunc, v: Val, preg: u32, isa: string) -> Result[bool, string] {
   match v {
     Val.Reg(r) => {
-      if r as usize < f.reg_tys.len() {
-        return f.reg_tys.get(r as usize).get() != IrTy.Buf2;
+      let a_pair = r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2;
+      let p_pair = preg as usize < f.reg_tys.len() && f.reg_tys.get(preg as usize).get() == IrTy.Buf2;
+      if a_pair && p_pair {
+        if !pair_tail_ok(f, r) {
+          return Result.Err(isa + ": a buf2 edge arg needs its adjacent lane vreg (reg " + format("{}", r as i64) + ")");
+        }
+        if !pair_tail_ok(f, preg) {
+          return Result.Err(isa + ": a buf2 edge param needs its adjacent lane vreg (reg " + format("{}", preg as i64) + ")");
+        }
+        return Result.Ok(true);
       }
-      return true;
+      if a_pair != p_pair {
+        return Result.Err(isa + ": a block edge must move a buf2 pair whole (reg " + format("{}", r as i64) + " -> param " + format("{}", preg as i64) + ")");
+      }
+      return Result.Ok(true);
     },
     _ => {
-      return true;
+      return Result.Ok(true);
     },
   }
 }
@@ -2292,13 +2306,17 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       }
       match b.term {
         Term.Ret(_) => {},
-        Term.Br(_, args) => {
+        Term.Br(bt, args) => {
+          let tgt0 = f.blocks.get(bt as usize).get();
           let mut ai: usize = 0;
           while ai < args.len() {
             match args.get(ai).get() {
-              Val.Reg(r) => {
-                if !term_arg_pair_ok(f, args.get(ai).get()) {
-                  return Result.Err("isel_amd64: a buf2 pair cannot cross a block edge in this slice (reg " + format("{}", r as i64) + ")");
+              Val.Reg(_) => {
+                match term_edge_pair_ok(f, args.get(ai).get(), tgt0.params.get(ai).get().reg, "isel_amd64") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
                 }
               },
               _ => {
@@ -2308,15 +2326,19 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             ai = ai + 1;
           }
         },
-        Term.BrIf(c, _, at, _, ae) => {
+        Term.BrIf(c, bt, at, be, ae) => {
           // conditional args ride the landing pads (slice 5d):
           // register values only, the arity law above
+          let tgtt = f.blocks.get(bt as usize).get();
           let mut ti: usize = 0;
           while ti < at.len() {
             match at.get(ti).get() {
-              Val.Reg(r) => {
-                if !term_arg_pair_ok(f, at.get(ti).get()) {
-                  return Result.Err("isel_amd64: a buf2 pair cannot cross a block edge in this slice (reg " + format("{}", r as i64) + ")");
+              Val.Reg(_) => {
+                match term_edge_pair_ok(f, at.get(ti).get(), tgtt.params.get(ti).get().reg, "isel_amd64") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
                 }
               },
               _ => {
@@ -2325,12 +2347,16 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             }
             ti = ti + 1;
           }
+          let tgte = f.blocks.get(be as usize).get();
           let mut ei: usize = 0;
           while ei < ae.len() {
             match ae.get(ei).get() {
-              Val.Reg(r) => {
-                if !term_arg_pair_ok(f, ae.get(ei).get()) {
-                  return Result.Err("isel_amd64: a buf2 pair cannot cross a block edge in this slice (reg " + format("{}", r as i64) + ")");
+              Val.Reg(_) => {
+                match term_edge_pair_ok(f, ae.get(ei).get(), tgte.params.get(ei).get().reg, "isel_amd64") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
                 }
               },
               _ => {
@@ -2341,6 +2367,12 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           }
           match c {
             Val.Reg(_) => {},
+            // H3 cut 6a: the copy-prop fold seats a literal bool
+            // condition (a single-use Const folds into the term —
+            // the bool-literal hole's shape; the emission
+            // materializes it into the scratch)
+            Val.I64(0) => {},
+            Val.I64(1) => {},
             _ => {
               return Result.Err("isel_amd64: brif needs a register condition");
             },
@@ -2584,6 +2616,13 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 if ivs.get(r as usize).get().end < tpos {
                   ivs.get(r as usize).get().end = tpos;
                 }
+                // H3 cut 5: a buf2 edge arg uses BOTH its lanes at
+                // the edge (the tail's home must live to the pm)
+                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+                  if ivs.get(r as usize + 1).get().end < tpos {
+                    ivs.get(r as usize + 1).get().end = tpos;
+                  }
+                }
               },
               _ => {},
             }
@@ -2606,6 +2645,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 if ivs.get(r as usize).get().end < tpos {
                   ivs.get(r as usize).get().end = tpos;
                 }
+                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+                  if ivs.get(r as usize + 1).get().end < tpos {
+                    ivs.get(r as usize + 1).get().end = tpos;
+                  }
+                }
               },
               _ => {},
             }
@@ -2617,6 +2661,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               Val.Reg(r) => {
                 if ivs.get(r as usize).get().end < tpos {
                   ivs.get(r as usize).get().end = tpos;
+                }
+                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+                  if ivs.get(r as usize + 1).get().end < tpos {
+                    ivs.get(r as usize + 1).get().end = tpos;
+                  }
                 }
               },
               _ => {},
@@ -4135,7 +4184,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         // params (8i: spilled args/params ride the frame law,
         // never an empty pm name)
         let tgt = f.blocks.get(bt as usize).get();
-        match pm_edge_amd64(mut sel, mut a, tgt, args) {
+        match pm_edge_amd64(mut sel, mut a, f, tgt, args) {
           Result.Err(e) => {
             return Result.Err(e);
           },
@@ -4198,6 +4247,31 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 },
               }
             },
+            // H3 cut 6a: a literal bool condition (the copy-prop
+            // fold) materializes into the r10 scratch, then the
+            // same cmp-0 test — sel_opnd's literal law
+            Val.I64(k) => {
+              match sel_opnd(mut sel, mut a, Val.I64(k)) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(h) => {
+                  match amd64_regcode(h) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hr) => {
+                      let r1 = 72 | hr >> 3;
+                      let r2 = 248 | hr & 7;
+                      a.emit8(r1 as u8);
+                      a.emit8(131);
+                      a.emit8(r2 as u8);
+                      a.emit8(0);
+                    },
+                  }
+                },
+              }
+            },
             _ => {},
           }
         }
@@ -4223,7 +4297,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           a.label(padf);
           {
             let tgt = f.blocks.get(be as usize).get();
-            match pm_edge_amd64(mut sel, mut a, tgt, ae) {
+            match pm_edge_amd64(mut sel, mut a, f, tgt, ae) {
               Result.Err(e) => {
                 return Result.Err(e);
               },
@@ -4235,7 +4309,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           a.label(padt);
           {
             let tgt = f.blocks.get(bt as usize).get();
-            match pm_edge_amd64(mut sel, mut a, tgt, at) {
+            match pm_edge_amd64(mut sel, mut a, f, tgt, at) {
               Result.Err(e) => {
                 return Result.Err(e);
               },
@@ -4367,46 +4441,60 @@ fn pm_emit_mov_amd64(mut a: Asm, dst: string, src: string) -> Result[bool, strin
 // (cycles through the park as before), spilled SRCs load into
 // their homed dsts last (their slots were never touched, and the
 // dst homes are no pm targets so nothing overwrites them)
-fn pm_edge_amd64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Result[i32, string] {
+fn pm_edge_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Vec[Val]) -> Result[i32, string] {
   let mut pairs = Vec[PmPair] { buf: [], n: 0 };
   let mut qi: usize = 0;
   while qi < args.len() {
     match args.get(qi).get() {
       Val.Reg(r) => {
-        let dhome = sel.reg_of.get(tgt.params.get(qi).get().reg as usize).get();
-        let dslot = sel.slot_of.get(tgt.params.get(qi).get().reg as usize).get();
-        let shome = sel.reg_of.get(r as usize).get();
-        let sslot = sel.slot_of.get(r as usize).get();
-        if dhome == "" {
-          if shome != "" {
-            match amd64_regcode(shome) {
-              Result.Ok(sr) => {
-                emit_spill_store(mut a, sr, dslot);
-              },
-              Result.Err(_) => {
-                match amd64_xmmcode(shome) {
-                  Result.Ok(fr) => {
-                    emit_f64_store(mut a, fr, dslot);
-                  },
-                  Result.Err(e) => {
-                    return Result.Err(e);
-                  },
-                }
-              },
+        // H3 cut 5: a buf2 arg moves BOTH its lanes — the head
+        // into the target param's head, its adjacent tail vreg
+        // into the param's own tail
+        let preg = tgt.params.get(qi).get().reg;
+        let mut lanes: usize = 1;
+        if r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+          lanes = 2;
+        }
+        let mut li: usize = 0;
+        while li < lanes {
+          let rr = r as usize + li;
+          let pp = preg as usize + li;
+          let dhome = sel.reg_of.get(pp).get();
+          let dslot = sel.slot_of.get(pp).get();
+          let shome = sel.reg_of.get(rr).get();
+          let sslot = sel.slot_of.get(rr).get();
+          if dhome == "" {
+            if shome != "" {
+              match amd64_regcode(shome) {
+                Result.Ok(sr) => {
+                  emit_spill_store(mut a, sr, dslot);
+                },
+                Result.Err(_) => {
+                  match amd64_xmmcode(shome) {
+                    Result.Ok(fr) => {
+                      emit_f64_store(mut a, fr, dslot);
+                    },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                  }
+                },
+              }
+            } else {
+              if sel.lane_of.get(rr).get() == 3 {
+                emit_f64_load(mut a, 14, sslot);
+                emit_f64_store(mut a, 14, dslot);
+              } else {
+                emit_spill_load(mut a, 10, sslot);
+                emit_spill_store(mut a, 10, dslot);
+              }
             }
           } else {
-            if sel.lane_of.get(r as usize).get() == 3 {
-              emit_f64_load(mut a, 14, sslot);
-              emit_f64_store(mut a, 14, dslot);
-            } else {
-              emit_spill_load(mut a, 10, sslot);
-              emit_spill_store(mut a, 10, dslot);
+            if shome != "" {
+              pairs.push(PmPair { dst: dhome, src: shome, done: false });
             }
           }
-        } else {
-          if shome != "" {
-            pairs.push(PmPair { dst: dhome, src: shome, done: false });
-          }
+          li = li + 1;
         }
       },
       _ => {},
@@ -4423,28 +4511,40 @@ fn pm_edge_amd64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Resu
   while q2 < args.len() {
     match args.get(q2).get() {
       Val.Reg(r) => {
-        let dhome = sel.reg_of.get(tgt.params.get(q2).get().reg as usize).get();
-        let sslot = sel.slot_of.get(r as usize).get();
-        if dhome != "" && sel.reg_of.get(r as usize).get() == "" {
-          if sel.lane_of.get(r as usize).get() == 3 {
-            match amd64_xmmcode(dhome) {
-              Result.Ok(dr) => {
-                emit_f64_load(mut a, dr, sslot);
-              },
-              Result.Err(e) => {
-                return Result.Err(e);
-              },
-            }
-          } else {
-            match amd64_regcode(dhome) {
-              Result.Ok(dr) => {
-                emit_spill_load(mut a, dr, sslot);
-              },
-              Result.Err(e) => {
-                return Result.Err(e);
-              },
+        // H3 cut 5: the trailing load walk lanes out the same way
+        let preg = tgt.params.get(q2).get().reg;
+        let mut lanes: usize = 1;
+        if r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+          lanes = 2;
+        }
+        let mut li: usize = 0;
+        while li < lanes {
+          let rr = r as usize + li;
+          let pp = preg as usize + li;
+          let dhome = sel.reg_of.get(pp).get();
+          let sslot = sel.slot_of.get(rr).get();
+          if dhome != "" && sel.reg_of.get(rr).get() == "" {
+            if sel.lane_of.get(rr).get() == 3 {
+              match amd64_xmmcode(dhome) {
+                Result.Ok(dr) => {
+                  emit_f64_load(mut a, dr, sslot);
+                },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+              }
+            } else {
+              match amd64_regcode(dhome) {
+                Result.Ok(dr) => {
+                  emit_spill_load(mut a, dr, sslot);
+                },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+              }
             }
           }
+          li = li + 1;
         }
       },
       _ => {},
@@ -4609,46 +4709,59 @@ fn pm_mov_arm64(mut a: Asm, dst: string, src: string) -> Result[bool, string] {
 // first, the register pm between, spilled srcs load last — the
 // slot-slot bridge rides x10/x17-free paths: LDR x10, [sp]; STR
 // x10, [sp], the float bridge through v30)
-fn pm_edge_arm64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Result[i32, string] {
+fn pm_edge_arm64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Vec[Val]) -> Result[i32, string] {
   let mut pairs = Vec[PmPair] { buf: [], n: 0 };
   let mut qi: usize = 0;
   while qi < args.len() {
     match args.get(qi).get() {
       Val.Reg(r) => {
-        let dhome = sel.reg_of.get(tgt.params.get(qi).get().reg as usize).get();
-        let dslot = sel.slot_of.get(tgt.params.get(qi).get().reg as usize).get();
-        let shome = sel.reg_of.get(r as usize).get();
-        let sslot = sel.slot_of.get(r as usize).get();
-        if dhome == "" {
-          if shome != "" {
-            match arm64_regcode(shome) {
-              Result.Ok(sr) => {
-                arm64_spill_store(mut a, sr, dslot * 8);
-              },
-              Result.Err(_) => {
-                match arm64_vcode(shome) {
-                  Result.Ok(fr) => {
-                    arm64_dspill_store(mut a, fr, dslot * 8);
-                  },
-                  Result.Err(e) => {
-                    return Result.Err(e);
-                  },
-                }
-              },
+        // H3 cut 5: a buf2 arg moves BOTH its lanes (the head and
+        // its adjacent tail vreg into the param's own two lanes)
+        let preg = tgt.params.get(qi).get().reg;
+        let mut lanes: usize = 1;
+        if r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+          lanes = 2;
+        }
+        let mut li: usize = 0;
+        while li < lanes {
+          let rr = r as usize + li;
+          let pp = preg as usize + li;
+          let dhome = sel.reg_of.get(pp).get();
+          let dslot = sel.slot_of.get(pp).get();
+          let shome = sel.reg_of.get(rr).get();
+          let sslot = sel.slot_of.get(rr).get();
+          if dhome == "" {
+            if shome != "" {
+              match arm64_regcode(shome) {
+                Result.Ok(sr) => {
+                  arm64_spill_store(mut a, sr, dslot * 8);
+                },
+                Result.Err(_) => {
+                  match arm64_vcode(shome) {
+                    Result.Ok(fr) => {
+                      arm64_dspill_store(mut a, fr, dslot * 8);
+                    },
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                  }
+                },
+              }
+            } else {
+              if sel.lane_of.get(rr).get() == 3 {
+                arm64_dspill_load(mut a, 30, sslot * 8);
+                arm64_dspill_store(mut a, 30, dslot * 8);
+              } else {
+                arm64_spill_load_r(mut a, 10, sslot * 8);
+                arm64_spill_store(mut a, 10, dslot * 8);
+              }
             }
           } else {
-            if sel.lane_of.get(r as usize).get() == 3 {
-              arm64_dspill_load(mut a, 30, sslot * 8);
-              arm64_dspill_store(mut a, 30, dslot * 8);
-            } else {
-              arm64_spill_load_r(mut a, 10, sslot * 8);
-              arm64_spill_store(mut a, 10, dslot * 8);
+            if shome != "" {
+              pairs.push(PmPair { dst: dhome, src: shome, done: false });
             }
           }
-        } else {
-          if shome != "" {
-            pairs.push(PmPair { dst: dhome, src: shome, done: false });
-          }
+          li = li + 1;
         }
       },
       _ => {},
@@ -4665,28 +4778,40 @@ fn pm_edge_arm64(mut sel: Sel, mut a: Asm, tgt: IrBlock, args: Vec[Val]) -> Resu
   while q2 < args.len() {
     match args.get(q2).get() {
       Val.Reg(r) => {
-        let dhome = sel.reg_of.get(tgt.params.get(q2).get().reg as usize).get();
-        let sslot = sel.slot_of.get(r as usize).get();
-        if dhome != "" && sel.reg_of.get(r as usize).get() == "" {
-          if sel.lane_of.get(r as usize).get() == 3 {
-            match arm64_vcode(dhome) {
-              Result.Ok(dr) => {
-                arm64_dspill_load(mut a, dr, sslot * 8);
-              },
-              Result.Err(e) => {
-                return Result.Err(e);
-              },
-            }
-          } else {
-            match arm64_regcode(dhome) {
-              Result.Ok(dr) => {
-                arm64_spill_load_r(mut a, dr, sslot * 8);
-              },
-              Result.Err(e) => {
-                return Result.Err(e);
-              },
+        // H3 cut 5: the trailing load walk lanes out the same way
+        let preg = tgt.params.get(q2).get().reg;
+        let mut lanes: usize = 1;
+        if r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+          lanes = 2;
+        }
+        let mut li: usize = 0;
+        while li < lanes {
+          let rr = r as usize + li;
+          let pp = preg as usize + li;
+          let dhome = sel.reg_of.get(pp).get();
+          let sslot = sel.slot_of.get(rr).get();
+          if dhome != "" && sel.reg_of.get(rr).get() == "" {
+            if sel.lane_of.get(rr).get() == 3 {
+              match arm64_vcode(dhome) {
+                Result.Ok(dr) => {
+                  arm64_dspill_load(mut a, dr, sslot * 8);
+                },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+              }
+            } else {
+              match arm64_regcode(dhome) {
+                Result.Ok(dr) => {
+                  arm64_spill_load_r(mut a, dr, sslot * 8);
+                },
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+              }
             }
           }
+          li = li + 1;
         }
       },
       _ => {},
@@ -5435,13 +5560,17 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       }
       match b.term {
         Term.Ret(_) => {},
-        Term.Br(_, args) => {
+        Term.Br(bt, args) => {
+          let tgt0 = f.blocks.get(bt as usize).get();
           let mut ai: usize = 0;
           while ai < args.len() {
             match args.get(ai).get() {
-              Val.Reg(r) => {
-                if !term_arg_pair_ok(f, args.get(ai).get()) {
-                  return Result.Err("isel_arm64: a buf2 pair cannot cross a block edge in this slice (reg " + format("{}", r as i64) + ")");
+              Val.Reg(_) => {
+                match term_edge_pair_ok(f, args.get(ai).get(), tgt0.params.get(ai).get().reg, "isel_arm64") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
                 }
               },
               _ => {
@@ -5451,15 +5580,19 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             ai = ai + 1;
           }
         },
-        Term.BrIf(c, _, at, _, ae) => {
+        Term.BrIf(c, bt, at, be, ae) => {
           // conditional args ride the landing pads (slice 5d):
           // register values only, the arity law above
+          let tgtt = f.blocks.get(bt as usize).get();
           let mut ti: usize = 0;
           while ti < at.len() {
             match at.get(ti).get() {
-              Val.Reg(r) => {
-                if !term_arg_pair_ok(f, at.get(ti).get()) {
-                  return Result.Err("isel_arm64: a buf2 pair cannot cross a block edge in this slice (reg " + format("{}", r as i64) + ")");
+              Val.Reg(_) => {
+                match term_edge_pair_ok(f, at.get(ti).get(), tgtt.params.get(ti).get().reg, "isel_arm64") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
                 }
               },
               _ => {
@@ -5468,12 +5601,16 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             }
             ti = ti + 1;
           }
+          let tgte = f.blocks.get(be as usize).get();
           let mut ei: usize = 0;
           while ei < ae.len() {
             match ae.get(ei).get() {
-              Val.Reg(r) => {
-                if !term_arg_pair_ok(f, ae.get(ei).get()) {
-                  return Result.Err("isel_arm64: a buf2 pair cannot cross a block edge in this slice (reg " + format("{}", r as i64) + ")");
+              Val.Reg(_) => {
+                match term_edge_pair_ok(f, ae.get(ei).get(), tgte.params.get(ei).get().reg, "isel_arm64") {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(_) => {},
                 }
               },
               _ => {
@@ -5484,6 +5621,10 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           }
           match c {
             Val.Reg(_) => {},
+            // H3 cut 6a: the copy-prop fold's literal bool
+            // condition (the amd64 twin's own note)
+            Val.I64(0) => {},
+            Val.I64(1) => {},
             _ => {
               return Result.Err("isel_arm64: brif needs a register condition");
             },
@@ -5725,6 +5866,13 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 if ivs.get(r as usize).get().end < tpos {
                   ivs.get(r as usize).get().end = tpos;
                 }
+                // H3 cut 5: a buf2 edge arg uses BOTH its lanes at
+                // the edge (the tail's home must live to the pm)
+                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+                  if ivs.get(r as usize + 1).get().end < tpos {
+                    ivs.get(r as usize + 1).get().end = tpos;
+                  }
+                }
               },
               _ => {},
             }
@@ -5747,6 +5895,11 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 if ivs.get(r as usize).get().end < tpos {
                   ivs.get(r as usize).get().end = tpos;
                 }
+                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+                  if ivs.get(r as usize + 1).get().end < tpos {
+                    ivs.get(r as usize + 1).get().end = tpos;
+                  }
+                }
               },
               _ => {},
             }
@@ -5758,6 +5911,11 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               Val.Reg(r) => {
                 if ivs.get(r as usize).get().end < tpos {
                   ivs.get(r as usize).get().end = tpos;
+                }
+                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
+                  if ivs.get(r as usize + 1).get().end < tpos {
+                    ivs.get(r as usize + 1).get().end = tpos;
+                  }
                 }
               },
               _ => {},
@@ -7127,7 +7285,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         // the slot-aware parallel move into the successor's
         // params (the amd64 twin; cycles break through x16)
         let tgt = f.blocks.get(bt as usize).get();
-        match pm_edge_arm64(mut sel, mut a, tgt, args) {
+        match pm_edge_arm64(mut sel, mut a, f, tgt, args) {
           Result.Err(e) => {
             return Result.Err(e);
           },
@@ -7188,6 +7346,26 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                   },
                 }
               },
+              // H3 cut 6a: a literal bool condition (the copy-prop
+              // fold) materializes through the literal scratch,
+              // then the same CBNZ
+              Val.I64(k) => {
+                match sel_opnd64(mut sel, mut a, Val.I64(k)) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(h) => {
+                    match arm64_regcode(h) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(hr) => {
+                        a.note_branch(lp + "b" + format("{}", bt as i64), 3036676096 as u32 | hr as u32 & 31, 19);
+                      },
+                    }
+                  },
+                }
+              },
               // fallthrough guard: the B below is the
               // else; CBNZ must jump PAST it (+2 words)
               _ => {},
@@ -7225,6 +7403,25 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                   },
                 }
               },
+              // H3 cut 6a: the literal-bool twin (the argless
+              // arm's own note)
+              Val.I64(k) => {
+                match sel_opnd64(mut sel, mut a, Val.I64(k)) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(h) => {
+                    match arm64_regcode(h) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(hr) => {
+                        a.note_branch(padt, 3036676096 as u32 | hr as u32 & 31, 19);
+                      },
+                    }
+                  },
+                }
+              },
               _ => {},
             }
           } else {
@@ -7233,7 +7430,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           a.label(padf);
           {
             let tgt = f.blocks.get(be as usize).get();
-            match pm_edge_arm64(mut sel, mut a, tgt, ae) {
+            match pm_edge_arm64(mut sel, mut a, f, tgt, ae) {
               Result.Err(e) => {
                 return Result.Err(e);
               },
@@ -7244,7 +7441,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           a.label(padt);
           {
             let tgt = f.blocks.get(bt as usize).get();
-            match pm_edge_arm64(mut sel, mut a, tgt, at) {
+            match pm_edge_arm64(mut sel, mut a, f, tgt, at) {
               Result.Err(e) => {
                 return Result.Err(e);
               },
@@ -8049,6 +8246,25 @@ fn emit_pu64_amd64(mut a: Asm, fd: i32, pfx: string) {
   mn_mov_r32_imm(mut a, 0, 1);
   mn_syscall(mut a);
 }
+// H3 cut 6a: the pad core (amd64) — npad(base, len, cnt) writes
+// the TAIL SLICE of a pooled spaces run: cnt bytes ending at
+// base+len. The clamp is ONE unsigned compare — cnt >u len
+// returns (a negative diff reads huge unsigned, an over-run is
+// impossible past the 1024 width cap but guarded anyway). rdi
+// the base, rsi the run length, rdx the count; r8 the offset
+// scratch, the write triple seats off rsi/rdi in place
+fn emit_npad_amd64(mut a: Asm, fd: i32, pfx: string) {
+  mn_cmp_r64_r64(mut a, 2, 6);
+  mn_ja(mut a, pfx + "_out");
+  mn_mov_r64_r64(mut a, 8, 6);
+  mn_sub_r64_r64(mut a, 8, 2);
+  mn_lea_rr(mut a, 6, 8, 7);
+  mn_mov_r64_imm32(mut a, 7, fd);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  a.label(pfx + "_out");
+  mn_ret(mut a);
+}
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
@@ -8153,6 +8369,17 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     // H3 cut 4: the eprintf-int twin over fd 2
     emit_pu64_amd64(mut a, 2, "rt_qe");
     mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "npad" {
+    // H3 cut 6a: the spaces pad — the tail slice of a pooled run,
+    // clamped by one unsigned compare (base rdi, len rsi, cnt rdx)
+    emit_npad_amd64(mut a, 1, "rt_np");
+    return Result.Ok(0);
+  }
+  if name == "npad_err" {
+    // H3 cut 6a: the eprintf twin over fd 2
+    emit_npad_amd64(mut a, 2, "rt_nq");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
@@ -8550,6 +8777,21 @@ fn emit_pu64_arm64(mut a: Asm, fd: i32, pfx: string) {
   mn_movz(mut a, 8, 64);
   mn_svc(mut a, 0);
 }
+// H3 cut 6a: the pad core (arm64) — x0 the base, x1 the run
+// length, x2 the count; x3 the offset scratch. The clamp: b.hi
+// (unsigned higher) skips the write — a negative diff and an
+// over-run both fall through as nothing
+fn emit_npad_arm64(mut a: Asm, fd: i32, pfx: string) {
+  mn_cmp_reg(mut a, 2, 1);
+  mn_bcond(mut a, pfx + "_out", 8);
+  mn_sub_x(mut a, 3, 1, 2);
+  mn_add_rr(mut a, 1, 0, 3);
+  mn_movz(mut a, 0, fd);
+  mn_movz(mut a, 8, 64);
+  mn_svc(mut a, 0);
+  a.label(pfx + "_out");
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -8655,6 +8897,17 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     // H3 cut 4: the eprintf-int twin over fd 2
     emit_pu64_arm64(mut a, 2, "rt_qe");
     mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "npad" {
+    // H3 cut 6a: the spaces pad (x0 base, x1 len, x2 cnt — b.hi
+    // clamps the negative and the over-run in one compare)
+    emit_npad_arm64(mut a, 1, "rt_np");
+    return Result.Ok(0);
+  }
+  if name == "npad_err" {
+    // H3 cut 6a: the eprintf twin over fd 2
+    emit_npad_arm64(mut a, 2, "rt_nq");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {

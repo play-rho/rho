@@ -1,4 +1,17 @@
+// native18.rho — the text directive family (H3 cut 6a
+// unrefused): width/align on STRING and BOOL holes ride npad (the
+// tail slice of one pooled 1024-space run, clamped by one
+// unsigned compare — a width below the text length pads nothing).
+// The int directive family (width/'0'/base) stays the honest gate
+// (native28); the format verb and the f64 hole ride later cuts.
 fn main() -> i32 {
   printf("[{:>8}]\n", "x");
+  printf("[{:<8}|]\n", "ab");
+  printf("[{:^7}]\n", "hi");
+  printf("[{:2}]\n", "hello");
+  printf("[{:>6}]\n", true);
+  printf("[{:<7}]\n", false);
+  printf("[{:^9}]\n", true);
+  eprintf("[{:>5}]\n", "ab");
   return 0;
 }

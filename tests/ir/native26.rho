@@ -1,8 +1,8 @@
-// native26.rho — the honest gate for the builder's loop shape:
-// a string binding CARRIED across a block edge (the while's back
-// edge) is outside the native isel's pair surface for now — the
-// build must refuse by name ("cross a block edge"). The wasm
-// lane runs it fine (the reference semantics).
+// native26.rho — the loop-carried builder: a string binding
+// CARRIED across the while's back edge (a buf2 pair crossing a
+// block edge). H3 cut 5 unrefused it: the edge pm moves BOTH the
+// pair's lanes, and the builder runs on the native lanes exactly
+// as the wasm lane does (len 10 printed, rc 0 on all three roads).
 fn main() -> i32 {
   let mut s = "x";
   let mut i = 0;
