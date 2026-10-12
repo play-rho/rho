@@ -69,12 +69,67 @@ and `intrinsics.native` (D6).
       - H3 CUT 6c (2026-10-12 session 38): THE BASE FAMILY — full record in the slices archive
       [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here — full record in the slices archive
 
-      NEXT (the live view): the cross-module `Call` surface both
-      isels still refuse; the H3 tails — the format verb's
-      aggregate holes (native34 the gate) and f32's isel seat
+      NEXT (the live view): the NATIVE ROW SURFACE (registered
+      below — session 43's finding: the aggregate fmt hole's real
+      blocker); the cross-module `Call` surface both isels still
+      refuse; f32's isel seat
       (native36; F3 closed the f64 hole below) — and the W.TV
       velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x row
       below.
+      [the native ROW SURFACE REGISTERED 2026-10-13 session 43
+      (docs-only): the aggregate fmt holes are NOT a fmt-surface
+      cut — their blocker is the ROW itself. The isel seats only
+      the 2-lane Buf2 pair (slot_pair_ok: both vregs Buf2-typed,
+      idx <= 1); a tuple past two lanes cannot exist in native
+      code at all today (even unprinted — `let t = (1,2,3);`
+      refuses at the isel's slot_set gate), and the wasm lane's
+      whole aggregate rendering (fmt and beyond: tuple binds,
+      element access, tuple returns) rides multi-lane register
+      rows. THE ARC: (a) the isel's row law — SlotGet/SlotSet
+      over N-lane rows, row-typed vreg groups in the regalloc
+      (or the per-lane discipline the buf2 pair already uses,
+      generalized); (b) the lower's row materialization for
+      tuple literals/vars on the native road; (c) THEN the fmt
+      walk (the walker design is drawn: the wasm lane's
+      tuple_show_parked twin over the nb composites — nb_append
+      literals, nb_appbool/nb_appi/nb_appu/nb_appflt elements,
+      the sub-builder law with the pads/append or pads/write/
+      pads tails; u64 elements print UNSIGNED — the wasm road's
+      observed law; Show elements keep a named refusal, f32
+      elements ride the isel's own f32 gate). native34 = the
+      suite (byte-identical on all three roads once landed),
+      native40 pins the format verb's gate until then.]
+      [slice SA — the stack-args slice, LANDED 2026-10-13
+      session 43: args past the seats on BOTH ISAs — the isels'
+      "stack args are a later slice" refusals are gone. The
+      landing seats per class (amd64 rdi..r9 + xmm0..7, arm64
+      x0..x7 + v0..v7; a Buf2 takes two GPR seats whole, never
+      split across the edge) and the overflow rides the caller's
+      OUTGOING WINDOW: amd64 [rsp] stores, disp8-capped at
+      ARGWIN_CAP=12 slots, sub/add imm32 16-aligned around the
+      call, landing at [rbp+16+8si] through the r10/xmm15
+      shuttles AFTER the pm (both outside allocation); arm64 the
+      reg loads PRE-sub, then sub S (16-aligned), the S-
+      compensated stores through x11/d31, landing at [sp+fsz+8si]
+      after the pm. THE REVIEW CATCHES (the inherited draft's
+      audit): (1) THE D16 SHUTTLE — v16 is ALLOCATABLE and the pm
+      may land a float param's home there; a d16 landing read
+      would clobber it — d31 (the def park) shuttles now; (2) THE
+      imm12 REACH — the 32760 frame cap bounds slot reads but NOT
+      the window reads (the landing at fsz+8si, the call-site
+      s+off): mn_ldr_x_imm smears past imm12 into Rn (a corrupt
+      encoding) and arm64_dspill_load MASKS (a silent wrong
+      slot) — both paths refuse by name now; (3) native34's
+      printf-first rewrite orphaned the format verb's aggregate
+      gate — native40 re-pins it; (4) the ARGWIN_CAP refusal was
+      unpinned — native39 (21 int params) refuses on both ISAs.
+      native38 = the suite (the int edge 7, the float edge 9, the
+      mixed spread, cap12, cap18 — amd64's 6+12 building edge —
+      a nested call feeding a window arg, values live across),
+      byte-identical on all three roads via native_diff; battery
+      93/93. THE COLLISION LESSON, AGAIN: native_smoke and
+      native_diff (any two rho-self users) must run SERIALIZED —
+      build/selfcli.txt is one shared file.]
       [f64 hole REGISTERED 2026-10-12 session 38 (docs-only):
       sprint_f64/sprint_f64_fix ride the bn_* bignum kernel
       family (the R/S big-rational long division — bn_set64,

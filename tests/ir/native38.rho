@@ -1,0 +1,55 @@
+// native38.rho — THE MANY-ARGS SUITE (the stack-args surface,
+// unrefused on both ISAs): args past the seats (amd64 rdi..r9 +
+// xmm0..7; arm64 x0..x7 + v0..v7) ride the caller's outgoing
+// window ([rsp]/[sp], 16-aligned, disp8-capped at 12 slots) and
+// land in the callee at [rbp+16+8si] / [sp+fsz+8si] — the r10/
+// xmm15 and x11/d16 shuttles after the pm. Byte-identical on
+// all three roads: the int edge (7), the float edge (9), the
+// mixed spread, the 12-slot cap's edge, nested calls feeding
+// stack args, and values live across a many-args call.
+fn sum7(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) -> i32 {
+  return a + b + c + d + e + f + g;
+}
+fn f9(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64) -> f64 {
+  return a + b + c + d + e + f + g + h + i;
+}
+fn mixed9(a: i32, b: f64, c: i32, d: f64, e: i32, f: f64, g: i32, h: f64, i: i32) -> i32 {
+  // the floats feed a compare (FCMP — no int->f64 cast in the
+  // isel's slice yet), the ints the sum; the SEATING is the test
+  if b + d + f + h > 4.0 {
+    return a + c + e + g + i + 1;
+  }
+  return a + c + e + g + i;
+}
+fn cap12(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, i: i32, j: i32, k: i32, l: i32) -> i32 {
+  return a + b + c + d + e + f + g + h + i + j + k + l;
+}
+fn cap18(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, o: i32, p: i32, q: i32, r: i32) -> i32 {
+  return a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r;
+}
+fn add3(a: i32, b: i32, c: i32) -> i32 {
+  return a + b + c;
+}
+fn main() -> i32 {
+  // the int edge: the 7th rides the window
+  printf("{}\n", sum7(1, 2, 3, 4, 5, 6, 7));
+  // the float edge: the 9th rides the window
+  printf("{:.1}\n", f9(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0));
+  // the mixed spread: each class counts its own seats, the
+  // window receives the int 7th and 9th
+  printf("{}\n", mixed9(10, 0.5, 20, 1.5, 30, 2.5, 40, 3.5, 50));
+  // the 12-slot edge: 6 seats + 6 window slots (the disp8 cap)
+  printf("{}\n", cap12(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12));
+  // the CAP'S BUILDING EDGE on amd64: 6 seats + 12 window slots
+  // (== the cap; arm64 rides 8+10) — native39 pins the refusal
+  // one past this
+  printf("{}\n", cap18(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18));
+  // a nested call feeding a stack arg (the window's arg computed
+  // by another call)
+  printf("{}\n", sum7(1, 2, 3, 4, 5, 6, add3(10, 20, 30)));
+  // values live across a many-args call (the park discipline)
+  let keep = 111;
+  let r = sum7(1, 2, 3, 4, 5, 6, 7);
+  printf("{} {}\n", r, keep + r);
+  return 0;
+}

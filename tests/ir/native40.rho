@@ -1,0 +1,14 @@
+// native40.rho — the honest gate for the FORMAT VERB's aggregate
+// hole (the builder lane's catch-all): native34's rewrite leads
+// with printf, so the lower's printf gate fires first and the
+// format verb's own aggregate gate — the silent-fallthrough
+// defect's honest name — lost its fixture. One refusal per
+// fixture: this file's ONLY hole is the format verb's. The wasm
+// lane renders the tuple fine; the native build refuses (the
+// blocker is the native ROW surface — see native34's header).
+fn main() -> i32 {
+  let t = (1, "two", 3.5);
+  let s = format("{}", t);
+  printf("{}\n", s);
+  return 0;
+}

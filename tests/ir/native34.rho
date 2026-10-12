@@ -1,12 +1,39 @@
-// native34.rho — the honest gate for AGGREGATE holes inside the
-// format verb (tuples, arrays, Show types): the wasm lane renders
-// them through nested builders (W.0.2.3b); the native lane rides
-// a later cut. Without this gate the hole fell through silently
-// and the build died in the isel under an unrelated slot_set
-// message. The build refuses by name; the wasm lane runs fine.
+// native34.rho — THE AGGREGATE SUITE (the builtin rendering,
+// waiting on the NATIVE ROW SURFACE): tuples and arrays in BOTH
+// native fmt lanes — the parked-row walk over the nb composites,
+// the pads around, the sub sreleased after. Byte-identical on
+// all three roads (wasm the reference): the tuple/array bracket
+// law, the 1-tuple ',)' close, nested aggregates, str/bool/f64/
+// int elements, width/align directives (aggregates default LEFT).
+// The blocker is NOT the fmt walk — it is the ROW itself: the
+// native isel seats only the 2-lane Buf2 pair (slot_pair_ok);
+// any tuple past two lanes (even unprinted, `let t = (1,2,3)`)
+// refuses at the isel's slot_set gate. Until the row surface
+// lands, this build refuses — printf's own gate fires first
+// here (native40 pins the format verb's own gate; a BARE f32
+// hole keeps its named gate in native36).
 fn main() -> i32 {
+  // printf: the bare builtin rendering
   let t = (1, 2);
-  let s = format("{}", t);
+  printf("{}\n", t);
+  printf("{}\n", (1, "two", 3.5, true));
+  let a: [i32; 3] = [10, 20, 30];
+  printf("{}\n", a);
+  let ps: [(i32, i32); 2] = [(1, 2), (3, 4)];
+  printf("{}\n", ps);
+  printf("{}\n", (7,));
+  let n: (string, (f64, bool), [i32; 1]) = ("x", (1.5, false), [9]);
+  printf("{}\n", n);
+  printf("{}\n", (-42,));
+  // the width/align directives (aggregates default LEFT)
+  printf("[{:10}]\n", t);
+  printf("[{:<10}]\n", t);
+  printf("[{:>10}]\n", t);
+  printf("[{:^10}]\n", t);
+  // eprintf: the stderr lane
+  eprintf("err {}\n", a);
+  // the format verb's builder lane
+  let s = format("{}-{}!", t, a);
   printf("{}\n", s);
   return 0;
 }

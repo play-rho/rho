@@ -4684,14 +4684,18 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
   // block; the remaining format-verb gates are the bool hole
   // (the second-arm fault) and the aggregate hole
 
-  // native34 pins the AGGREGATE hole's gate (the silent-fallthrough
-  // defect's honest name — tuples ride a later cut)
+  // native34 pins the AGGREGATE hole's gate via printf's own
+  // named refusal (the builtin tuple/array rendering rides the
+  // native row surface, a later cut; the suite grew to the full
+  // wasm-side walk, so printf's gate fires first — native40, in
+  // the stack-args block below, re-pins the format verb's own
+  // aggregate gate)
   match build_native("tests/ir/native34.rho", "amd64") {
     Result.Ok(_) => {
       panic("the format aggregate hole must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the native format aggregate hole"));
+      assert(str_contains(e, "the native fmt hole needs a scalar or a string here"));
     },
   }
   // H3 cut 4 UNREFUSED the stderr int hole: the fd-2 printer
@@ -5527,6 +5531,54 @@ test "native rt F2: the float-text walk's mnemonics pin their bytes" {
     },
     Result.Ok(b) => {
       assert(len(b) > 900);
+    },
+  }
+}
+
+test "native seam: the stack-args slice's honest gates refuse by name" {
+  // the many-args surface (args past the seats ride the caller's
+  // outgoing window, disp8-capped at 12 slots) — native38 is the
+  // suite (must BUILD on both ISAs; the differential row pins the
+  // three-road byte identity), native39 the cap's refusal (21
+  // int params overflow amd64's 6+12 and arm64's 8+12 alike)
+  match build_native("tests/ir/native38.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the many-args suite must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native38.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the many-args suite must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native39.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the arg window cap must refuse (amd64)");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the arg window holds 12 slots"));
+    },
+  }
+  match build_native("tests/ir/native39.rho", "arm64") {
+    Result.Ok(_) => {
+      panic("the arg window cap must refuse (arm64)");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the arg window holds 12 slots"));
+    },
+  }
+  // native40 re-pins the FORMAT VERB's aggregate gate — native34's
+  // rewrite leads with printf, whose own gate fires first, so the
+  // builder lane's catch-all (the silent-fallthrough defect's
+  // honest name) needs its own fixture again
+  match build_native("tests/ir/native40.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the format verb's aggregate hole must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the native format aggregate hole"));
     },
   }
 }
