@@ -20,5 +20,11 @@ fn main() -> i32 {
   printf("{}\n", f);
   let g = format("{:^9}", "ab");
   printf("{}\n", g);
+  // the empty-string center (f = c = width/2) and the pad-1
+  // degenerate (floor 0 before, ceil 1 after)
+  let h = format("[{:^6}]", "");
+  printf("{}\n", h);
+  let i = format("[{:^3}]", "ab");
+  printf("{}\n", i);
   return 0;
 }

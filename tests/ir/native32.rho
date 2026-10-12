@@ -8,7 +8,7 @@
 // in the total, zeros between sign and digits), the u64
 // magnitude, MIN64's neg-wrap, the builder's own REGROW past the
 // initial 64-byte cap, and a mixed string-int walk. Kept at
-// eleven builder rows: the arm64 isel's frameslot bump (no slot
+// eleven builder rows (the clamp row folds into the mixed walk): the arm64 isel's frameslot bump (no slot
 // reuse — registered as a later slice) caps a fn's frame at
 // 4096 raw bytes. Every row byte-identical on all three roads.
 fn main() -> i32 {
@@ -20,8 +20,11 @@ fn main() -> i32 {
   printf("{}\n", c);
   let d = format("[{:^7}]", 42);
   printf("{}\n", d);
-  let e = format("[{:2}]", 12345);
-  printf("{}\n", e);
+  // the center degenerate: pad=1 floors f to 0 (the zero-count
+  // guard's path — an unguarded fill would wrap to 2^64 and
+  // walk the address space)
+  let d2 = format("[{:^3}]", 42);
+  printf("{}\n", d2);
   let f = format("[{:06}]", 42);
   printf("{}\n", f);
   let g = format("[{:08}]", -42);
@@ -40,8 +43,9 @@ fn main() -> i32 {
   // nested call (the scratch law holds across the grow)
   let j = format("[{:70}]", 123456789);
   printf("{}\n", j);
-  // a mixed walk: strings and ints in one builder
-  let k = format("{}-{}", "id", 12345 as i64);
+  // a mixed walk folding the width clamp (12345 under {:2}
+  // pads nothing): strings and ints in one builder
+  let k = format("[{:2}]-{}", 12345 as i64, "id");
   printf("{}\n", k);
   return 0;
 }
