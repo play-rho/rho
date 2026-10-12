@@ -6818,9 +6818,22 @@ fn nb_append_lit(mut lw: Lower, mut b: NBld, lit: string) {
   nb_append(mut lw, mut b, p0, p1);
   let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(row)));
 }
+// H3 cut 7c-3: the spaces pad over the builder — nb_pads owns
+// the clamped fill in its own frame (the scratch law); the
+// count is an IR lane (width minus the string's len — a
+// nonpositive count pads nothing)
+fn nb_pads(mut lw: Lower, mut b: NBld, cnt: u32) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_pads", vec3(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cnt))));
+  b.sb0 = np;
+  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+  b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+}
 // the clamped pads ride cut 7c's composite append cores (one rt
 // fn per shape owning its pad/zfill internally — npadb-in-lower
-// was transitional and its grow path faulted under the tail-jmp)
+// was transitional and its grow path faults under the tail-jmp)
 fn low_fmt_call_native(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
   // H3 cut 7b: the format verb builds through the native builder
   // (k.buf_alloc seeds the row; literal runs and rendered holes
@@ -6965,12 +6978,14 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     return;
   }
   if same(at, Ty.Str) {
-    // H3 cut 7c's scope: the PLAIN string hole lands; a string
-    // directive rides the pads core of 7c-3 (the string's own
-    // len lane makes its pads a separate law — the count rides
-    // IR, only the fill rides rt)
-    if d.align != 0 || d.zero || d.width > 0 || d.has_prec {
-      lw.err = "lowering: the native format string directive rides cut 7c-3's pads core";
+    // H3 cut 7c-3: the string directive lands — the value is an
+    // EXISTING pair (its len is an IR lane), so the pads count
+    // rides IR (width minus the len, clamped inside nb_pads by
+    // the nonpositive read) and only the FILL belongs to rt;
+    // '0'/prec/base stay confined to numbers by the checker's
+    // own anchor law (refused here by name if they ever arrive)
+    if d.zero || d.has_prec || d.base_ch != 0 {
+      lw.err = "lowering: the native string directive takes align/width only";
       return;
     }
     let v = low_expr(mut lw, arg, Option.Some(at));
@@ -6980,7 +6995,34 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     let row = materialize(mut lw, v, IrTy.Buf2);
     let p0 = buf_lane(mut lw, row, 0, IrTy.I32);
     let p1 = buf_lane(mut lw, row, 1, IrTy.I32);
+    let align4: u8 = if d.align == 0 {
+      60
+    } else {
+      d.align
+    };
+    let mut cnt4: u32 = 0;
+    if d.width > 0 && align4 == 62 {
+      let diff4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      nb_pads(mut lw, mut b, diff4);
+    } else {
+      if d.width > 0 && align4 == 94 {
+        let diff4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+        let half4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(diff4), Val.I64(2)));
+        cnt4 = diff4;
+        nb_pads(mut lw, mut b, half4);
+      }
+    }
     nb_append(mut lw, mut b, p0, p1);
+    if d.width > 0 && align4 == 60 {
+      let diff5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      nb_pads(mut lw, mut b, diff5);
+    } else {
+      if d.width > 0 && align4 == 94 {
+        let half5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt4), Val.I64(2)));
+        let rest5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt4), Val.Reg(half5)));
+        nb_pads(mut lw, mut b, rest5);
+      }
+    }
     let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(row)));
     return;
   }

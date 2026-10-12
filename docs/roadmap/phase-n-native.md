@@ -191,8 +191,24 @@ and `intrinsics.native` (D6).
       and the zero-flag test rides a SCRATCH — the in-place
       subtract wraps codes below 4 into huge negatives and every
       '<'/'^' fell through to right-align. Remaining 7c gates:
-      the string directive (7c-3's pads core), the bool hole's
-      fault.]
+      the bool hole's fault (the second-arm segfault — the dump
+      hook rides the next session).]
+      CUT 7c-3 LANDED (2026-10-12 session 39): nb_pads(sb0, sbl,
+      cnt) — the string directives inside format(): the value is
+      an EXISTING pair (its len is an IR lane), so the pads
+      count rides IR (width minus len) and only the clamped FILL
+      belongs to rt (its own frame, one nested k.append — the
+      scratch law; a nonpositive count passes the builder
+      through unchanged). npadb RETIRES in spirit (its only
+      would-be callers ride nb_pads; the dormant tail-jmp twin
+      and its HS/JA boundary divergence go unlinked). native33 =
+      the suite, both ISAs byte-identical with wasm. ONE more
+      first-exec catch: the arm64 cursor seat read sp through
+      the REGISTER-MOVE form — Rn=31 is XZR there (the 7a alias
+      lesson's own class; sp reads ride ADD-immediate). THE
+      FORMAT VERB'S INT/STRING/BASE SURFACE IS NOW FULLY NATIVE;
+      the remaining gates inside format(): the bool hole and
+      aggregates (the f64 hole rides F1-F3).]
       CUT 7c-2 LANDED (2026-10-12 session 39): nb_appb(sb0, sbl,
       v, bspec, width, zalign) — the base family (x/X/o/b) rides
       the same scratch law: bspec packs base + upper*256, the

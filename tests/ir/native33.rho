@@ -1,11 +1,24 @@
-// native33.rho — the honest gate for DIRECTIVES inside the
-// format verb (H3 cut 7b's scope law): the pad/zfill paths fold
-// into cut 7c's composite append cores (npadb-in-lower was
-// transitional — its grow path faults under the tail-jmp). The
-// build refuses by name; the wasm lane runs fine (the reference
-// semantics).
+// native33.rho — the format verb's STRING directives (H3 cut
+// 7c-3, the nb_pads core): the value is an existing (ptr,len)
+// pair — the pads count rides IR (width minus the len), only
+// the clamped fill belongs to rt (the scratch law in its own
+// frame). Strings default LEFT; center floors before / ceils
+// after; a width below the length pads nothing. Every row
+// byte-identical on all three roads.
 fn main() -> i32 {
-  let s = format("[{:>5}]", "hi");
-  printf("{}\n", s);
+  let a = format("[{:6}]", "hi");
+  printf("{}\n", a);
+  let b = format("[{:<6}]", "hi");
+  printf("{}\n", b);
+  let c = format("[{:>6}]", "hi");
+  printf("{}\n", c);
+  let d = format("[{:^7}]", "hi");
+  printf("{}\n", d);
+  let e = format("[{:2}]", "hello");
+  printf("{}\n", e);
+  let f = format("[{:5}]", "");
+  printf("{}\n", f);
+  let g = format("{:^9}", "ab");
+  printf("{}\n", g);
   return 0;
 }

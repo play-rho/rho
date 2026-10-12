@@ -2450,7 +2450,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                           if tn2 == "npadb" {
                             wants_npadb = true;
                           }
-                          if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" {
+                          if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" || tn2 == "nb_pads" {
                             wants_nbapp = true;
                           }
                         },
@@ -2516,6 +2516,8 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   rt.push("nb_appu");
                   // H3 cut 7c-2: the base family's composite
                   rt.push("nb_appb");
+                  // H3 cut 7c-3: the string directives' pads
+                  rt.push("nb_pads");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {
