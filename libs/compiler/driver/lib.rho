@@ -2450,7 +2450,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                           if tn2 == "npadb" {
                             wants_npadb = true;
                           }
-                          if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" || tn2 == "nb_pads" {
+                          if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" || tn2 == "nb_pads" || tn2 == "nb_appbool" {
                             wants_nbapp = true;
                           }
                         },
@@ -2518,6 +2518,8 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   rt.push("nb_appb");
                   // H3 cut 7c-3: the string directives' pads
                   rt.push("nb_pads");
+                  // H3 cut 7c-4: the bool composite
+                  rt.push("nb_appbool");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

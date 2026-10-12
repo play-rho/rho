@@ -4402,6 +4402,27 @@ test "native rt H3 cut 7c-2/7c-3: the base composite and the pads core land on b
     Result.Ok(_) => {},
   }
 }
+test "native rt H3 cut 7c-4: the bool composite lands on both ISAs" {
+  // nb_appbool — "true"/"false" rendered inside the callee, the
+  // branch in hand-written asm: THE 7b SECOND-ARM FAULT'S
+  // CLOSURE (the first draft's IR arms made the builder pair
+  // cross block edges — the isel's pairs-never-cross-edges law;
+  // owning the shape in rt dissolves the join). native31 is the
+  // suite, both ISAs byte-identical with wasm through the diff
+  // leg
+  match build_native("tests/ir/native31.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format bool hole must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native31.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format bool hole must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "native seam H3: the Const term-arg seat builds on both ISAs (the cut-6a registered tail, closed)" {
   // copy-prop folds a single-use Const into a Br's arg seat —
   // the post-pipeline IR literally reads `br b3(7)` (proved by
@@ -4473,19 +4494,9 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
     },
     Result.Ok(_) => {},
   }
-  // H3 cut 7b UNREFUSED the format verb's plain holes — native20
-  // must-build rows live in the 7a block (this block's fixed
-  // fuel, the 6b lesson); native31 pins the moved gate (the
-  // composite append cores: int holes + directives inside
-  // format())
-  match build_native("tests/ir/native31.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the format bool hole must refuse");
-    },
-    Result.Err(e) => {
-      assert(str_contains(e, "the native format bool hole"));
-    },
-  }
+  // H3 cut 7b UNREFUSED the format verb's plain holes and 7c-4
+  // the bool hole — native20/native31's must-build rows live in
+  // their own blocks (this block's fixed fuel, the 6b lesson)
   // native32 pins the INT hole's gate (the red-zone lifetime law)
   // and native33 the DIRECTIVE gate (the pads fold into 7c's
   // composites) — one refusal per fixture: a build stops at the

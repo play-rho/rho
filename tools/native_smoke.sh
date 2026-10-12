@@ -274,7 +274,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native32 native33 native35; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native35; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -433,6 +433,15 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^\[     \]$' \
         || fail "cli33 $arch: the empty-string row is wrong ($out)"
       say "leg 3 ok: native33 $arch pads string holes through nb_pads (the count rides IR, the fill rides rt)"
+    elif [ "$probe" = native31 ]; then
+      [ "$rc" = 0 ] || fail "cli31 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^true false$' \
+        || fail "cli31 $arch: the two-bool row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[false\]$' \
+        || fail "cli31 $arch: the false row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^true-false-end$' \
+        || fail "cli31 $arch: the mixed row is wrong ($out)"
+      say "leg 3 ok: native31 $arch renders bool holes through nb_appbool (the branch in asm — the 7b fault closed)"
     elif [ "$probe" = native30 ]; then
       [ "$rc" = 0 ] || fail "cli30 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^7$' \

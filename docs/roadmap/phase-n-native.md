@@ -191,8 +191,20 @@ and `intrinsics.native` (D6).
       and the zero-flag test rides a SCRATCH — the in-place
       subtract wraps codes below 4 into huge negatives and every
       '<'/'^' fell through to right-align. Remaining 7c gates:
-      the bool hole's fault (the second-arm segfault — the dump
-      hook rides the next session).]
+      the bool hole's fault (the second-arm segfault).]
+      CUT 7c-4 LANDED (2026-10-12 session 39): nb_appbool(sb0,
+      sbl, v) — THE 7b SECOND-ARM FAULT'S CLOSURE, and the dump
+      hook never needed: "true"/"false" render INSIDE the
+      callee's frame with the branch in hand-written asm — the
+      first draft's IR arms made the builder pair cross block
+      edges (the isel's pairs-never-cross-edges law, the H1a
+      honest gate's own text); owning the shape in rt dissolves
+      the join entirely. native31 = the suite, both ISAs
+      byte-identical with wasm. THE FORMAT VERB IS NOW FULLY
+      NATIVE for scalars and strings on both ISAs — the
+      remaining holes inside format(): aggregates (the
+      nested-builder tuple/Show walk) and the f64 family
+      (F1-F3).]
       CUT 7c-3 LANDED (2026-10-12 session 39): nb_pads(sb0, sbl,
       cnt) — the string directives inside format(): the value is
       an EXISTING pair (its len is an IR lane), so the pads

@@ -6967,14 +6967,22 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     return;
   }
   if same(at, Ty.Bool) {
-    // THE SECOND first-exec catch of 7b: the bool arm's SECOND
-    // block (the false arm — taken at runtime, symmetric in
-    // code to the true arm) faults on amd64 while the true arm
-    // and every string shape ride clean; the printf lane's bool
-    // holes work natively — the format-verb bool hole rides the
-    // next cut's debugging (registered), refused by name until
-    // then
-    lw.err = "lowering: the native format bool hole rides the next cut (the second-arm fault)";
+    // H3 cut 7c-4: the bool hole rides nb_appbool — "true"/
+    // "false" rendered INSIDE the callee, the branch living in
+    // hand-written asm. THE 7b FAULT'S CLOSURE: the first draft
+    // built the two arms in IR and the builder pair had to
+    // cross the block edges — the isel's pairs-never-cross-edges
+    // law; owning the shape in rt dissolves the join entirely
+    // (the wasm lane keeps its own block-param walk)
+    let v = low_expr(mut lw, arg, Option.Some(Ty.Bool));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let cr = materialize(mut lw, v, IrTy.Bool);
+    let np5 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appbool", vec3(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cr))));
+    b.sb0 = np5;
+    let lenp5 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np5), Val.I64(8)));
+    b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp5), 0));
     return;
   }
   if same(at, Ty.Str) {

@@ -9035,6 +9035,47 @@ fn emit_nbpads_amd64(mut a: Asm, pfx: string) {
   a.emit32le(1032);
   mn_ret(mut a);
 }
+// H3 cut 7c-4: the bool composite (amd64) — nb_appbool(sb0,
+// sbl, v) -> k.append's return: "true"/"false" rendered INSIDE
+// the callee's own frame, the BRANCH living in hand-written asm
+// (the 7b first-exec fault was the builder pair crossing IR
+// block edges — the isel's pairs-never-cross-edges law; owning
+// the shape in rt dissolves the join)
+fn emit_nbappbool_amd64(mut a: Asm, pfx: string) {
+  // the frame: 1032 bytes (the render needs 5; the headroom
+  // keeps the nested call aligned and the law uniform)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(1032);
+  mn_test_rr(mut a, 2, 2);
+  mn_je(mut a, pfx + "_f");
+  // true: 4 bytes at the window base
+  mn_mov_r64_r64(mut a, 10, 4);
+  mn_movb_mr_imm8(mut a, 10, 0, 116);
+  mn_movb_mr_imm8(mut a, 10, 1, 114);
+  mn_movb_mr_imm8(mut a, 10, 2, 117);
+  mn_movb_mr_imm8(mut a, 10, 3, 101);
+  mn_mov_r64_imm32(mut a, 1, 4);
+  a.emit8(233);
+  a.rel32(pfx + "_emit", 0);
+  a.label(pfx + "_f");
+  mn_mov_r64_r64(mut a, 10, 4);
+  mn_movb_mr_imm8(mut a, 10, 0, 102);
+  mn_movb_mr_imm8(mut a, 10, 1, 97);
+  mn_movb_mr_imm8(mut a, 10, 2, 108);
+  mn_movb_mr_imm8(mut a, 10, 3, 115);
+  mn_movb_mr_imm8(mut a, 10, 4, 101);
+  mn_mov_r64_imm32(mut a, 1, 5);
+  a.label(pfx + "_emit");
+  mn_mov_r64_r64(mut a, 2, 4);
+  mn_call(mut a, "fn_k.append");
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  a.emit32le(1032);
+  mn_ret(mut a);
+}
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
@@ -9239,6 +9280,11 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "nb_pads" {
     // H3 cut 7c-3: the spaces pad core (the string directives)
     emit_nbpads_amd64(mut a, "rt_ps");
+    return Result.Ok(0);
+  }
+  if name == "nb_appbool" {
+    // H3 cut 7c-4: the bool composite (the branch in asm)
+    emit_nbappbool_amd64(mut a, "rt_bo");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
@@ -10256,6 +10302,51 @@ fn emit_nbpads_arm64(mut a: Asm, pfx: string) {
   mn_ldr_x30_post(mut a);
   mn_ret64(mut a);
 }
+// H3 cut 7c-4: the bool composite (arm64) — nb_appbool(x0=sb0,
+// x1=sbl, x2=v): the amd64 twin's law (the branch in asm, the
+// render in-frame, one nested BL)
+fn emit_nbappbool_arm64(mut a: Asm, pfx: string) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 1040);
+  mn_mov_x(mut a, 8, 0);
+  mn_str_x_imm(mut a, 1, 31, 8);
+  mn_cmp_reg(mut a, 2, 31);
+  mn_bcond(mut a, pfx + "_f", 0);
+  // true: 4 bytes at the window base (the sp seat rides
+  // ADD-immediate — the register-move form reads XZR)
+  mn_add_imm(mut a, 5, 31, 0);
+  mn_movz(mut a, 14, 116);
+  mn_strb_imm(mut a, 14, 5, 0);
+  mn_movz(mut a, 14, 114);
+  mn_strb_imm(mut a, 14, 5, 1);
+  mn_movz(mut a, 14, 117);
+  mn_strb_imm(mut a, 14, 5, 2);
+  mn_movz(mut a, 14, 101);
+  mn_strb_imm(mut a, 14, 5, 3);
+  mn_movz(mut a, 3, 4);
+  mn_b(mut a, pfx + "_emit");
+  a.label(pfx + "_f");
+  mn_add_imm(mut a, 5, 31, 0);
+  mn_movz(mut a, 14, 102);
+  mn_strb_imm(mut a, 14, 5, 0);
+  mn_movz(mut a, 14, 97);
+  mn_strb_imm(mut a, 14, 5, 1);
+  mn_movz(mut a, 14, 108);
+  mn_strb_imm(mut a, 14, 5, 2);
+  mn_movz(mut a, 14, 115);
+  mn_strb_imm(mut a, 14, 5, 3);
+  mn_movz(mut a, 14, 101);
+  mn_strb_imm(mut a, 14, 5, 4);
+  mn_movz(mut a, 3, 5);
+  a.label(pfx + "_emit");
+  mn_mov_x(mut a, 0, 8);
+  mn_ldr_x_imm(mut a, 1, 31, 8);
+  mn_mov_x(mut a, 2, 5);
+  mn_bl(mut a, "fn_k.append");
+  mn_add_imm(mut a, 31, 31, 1040);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -10458,6 +10549,11 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "nb_pads" {
     // H3 cut 7c-3: the spaces pad core (the string directives)
     emit_nbpads_arm64(mut a, "rt_ps");
+    return Result.Ok(0);
+  }
+  if name == "nb_appbool" {
+    // H3 cut 7c-4: the bool composite (the branch in asm)
+    emit_nbappbool_arm64(mut a, "rt_bo");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {

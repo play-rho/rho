@@ -1,12 +1,18 @@
-// native31.rho — the honest gate for the format verb's BOOL
-// hole (the second-arm fault: the false arm faults on amd64
-// while the true arm rides clean — registered for the next
-// cut's debugging). One refusal per fixture: a build stops at
-// the first, so the int hole and the directive gates ride
-// native32/native33. The build refuses by name; the wasm lane
-// runs fine (the reference semantics).
+// native31.rho — the format verb's BOOL holes (H3 cut 7c-4, the
+// nb_appbool composite): "true"/"false" render inside the
+// callee's own frame, the branch living in hand-written asm —
+// the 7b second-arm fault dissolved by owning the shape in rt
+// (no IR block join for the builder pair to cross). Every row
+// byte-identical on all three roads.
 fn main() -> i32 {
-  let s = format("{}", true);
-  printf("{}\n", s);
+  let a = format("{} {}", true, false);
+  printf("{}\n", a);
+  let b = format("[{}]", false);
+  printf("{}\n", b);
+  let c = 3 > 2;
+  let d = format("{}", c);
+  printf("{}\n", d);
+  let e = format("{}-{}-end", true, 1 > 2);
+  printf("{}\n", e);
   return 0;
 }
