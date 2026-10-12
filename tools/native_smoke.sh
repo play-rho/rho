@@ -56,7 +56,8 @@ amd64alloc arm64alloc \
 amd64print arm64print \
 amd64sprint arm64sprint \
 amd64bn arm64bn \
-amd64f64 arm64f64"
+amd64f64 arm64f64 \
+amd64f64fix arm64f64fix"
 
 for sec in $SECS; do
   awk -v sec="=$sec" '
@@ -143,6 +144,8 @@ for sec in $SECS; do
   [ "$sec" = "arm64bn" ] && want=7
   [ "$sec" = "amd64f64" ] && want=0
   [ "$sec" = "arm64f64" ] && want=0
+  [ "$sec" = "amd64f64fix" ] && want=0
+  [ "$sec" = "arm64f64fix" ] && want=0
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
@@ -170,6 +173,7 @@ for sec in $SECS; do
   [ "$sec" = "arm64sprint" ] && plat=linux/arm64
   [ "$sec" = "arm64bn" ] && plat=linux/arm64
   [ "$sec" = "arm64f64" ] && plat=linux/arm64
+  [ "$sec" = "arm64f64fix" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
@@ -283,6 +287,51 @@ nan"
       cmp -s "$TMP/f64_got" "$TMP/f64_want" \
         || fail "$sec stdout: the f64 golden walk differs ($(diff "$TMP/f64_got" "$TMP/f64_want" | head -3))"
       ;;
+    # F3: the fixed-precision float text — the wasm lane's
+    # sprint_f64_fix goldens, all 35 lines exact on BOTH ISAs
+    # (the domain ends ride inside: the 309-digit max-f64 rows,
+    # prec=99, the half-even ties, the 9-carry chain)
+    amd64f64fix|arm64f64fix)
+      f64fix_want="0.00
+-0.000
+1
+-1.5
+0.1000
+0.29999999999999999
+0.10000000000000000555
+0.000100
+0.00001000
+123456789012345683968
+10000000000000000000000.00
+0.00
+0.65610
+nan
+inf
+-0.0
+nan
+179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368
+179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0000
+0.500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+10000000000000000000000.0000000000000000000000000000000000000000
+0.2
+0.8
+0.12
+0
+2
+2
+0.3
+1.00
+10.000
+10
+8
+1.0
+0.000000000100000000000000003643
+0.00"
+      printf '%s\n' "$out" | sed -n '1,35p' > "$TMP/f64fix_got"
+      printf '%s\n' "$f64fix_want" > "$TMP/f64fix_want"
+      cmp -s "$TMP/f64fix_got" "$TMP/f64fix_want" \
+        || fail "$sec stdout: the f64 fix golden walk differs ($(diff "$TMP/f64fix_got" "$TMP/f64fix_want" | head -3 | cut -c1-70))"
+      ;;
   esac
   say "leg 2 ok: $sec exit($want) under $plat"
 done
@@ -333,7 +382,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native35; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native35; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -368,6 +417,28 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^u=18446744073709551615$' \
         || fail "cli21 $arch: the stderr u64 MAX did not print ($out)"
       say "leg 3 ok: native21 $arch prints stderr ints + MAX64 (the fd-2 twins)"
+    elif [ "$probe" = native17 ]; then
+      [ "$rc" = 0 ] || fail "cli17 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      # the float suite's key rows (the full 23-line stdout rides
+      # native_diff's byte-exact differential leg; these pin the
+      # pad/zfill/specials/99-cap laws at the CLI seam)
+      sout=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo' 2>/dev/null)
+      printf '%s\n' "$sout" | grep -q '^0.00 1 -1.5$' \
+        || fail "cli17 $arch: the fix row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[-0003.14\]$' \
+        || fail "cli17 $arch: the zfill row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[  3.14  \]$' \
+        || fail "cli17 $arch: the center row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^nan inf -inf$' \
+        || fail "cli17 $arch: the specials row is wrong ($sout)"
+      # the prec-99 row: "0." + 99 zeros (101 bytes) — awk asserts the length
+      printf '%s\n' "$sout" | awk 'NR==14 && length($0)==101 {found=1} END { exit found?0:1 }' \
+        || fail "cli17 $arch: the prec-99 row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^2.5-0.123$' \
+        || fail "cli17 $arch: the format-verb row is wrong ($sout)"
+      say "leg 3 ok: native17 $arch prints floats through both fmt lanes (nflt_print + nb_appflt, the F3 unrefusal)"
     elif [ "$probe" = native18 ]; then
       [ "$rc" = 0 ] || fail "cli18 $arch: expected rc=0, got '${rc:-none}' ($out)"
       # native18 writes BOTH streams (the eprintf row) — the

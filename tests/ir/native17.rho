@@ -1,4 +1,54 @@
+// native17.rho — THE FLOAT SUITE (N1.0 F3): the fmt surface's
+// f64 holes, unrefused — the printf lane (nflt_print) and the
+// format verb's builder lane (nb_appflt) over the F1 bn kernels
+// and the F2/F3 sprint cores. Every row byte-identical on all
+// three roads (wasm the reference): the bare {} shortest-
+// roundtrip law, the {:.N} exact-expansion half-even law (ties,
+// non-ties, the 9-carry chain, the below-window tinies), the
+// width/align/'0' directives (floats default RIGHT, a leading
+// '-' rides leftmost under '0'), the specials, the stderr lane,
+// and the directive domain's ends — max f64's 309-digit windows
+// and prec at the 99 cap. (F32 holes keep their own gate — the
+// isel has no f32 seat yet; native36 pins that refusal.)
 fn main() -> i32 {
-  printf("{}\n", 1.5);
+  // printf: the bare {} hole — nflt_sprint's shortest roundtrip
+  printf("{} {} {}\n", 0.0, -1.5, 0.1);
+  printf("{} {} {}\n", 1e21, 5e-324, 0.6561);
+  printf("{}\n", -0.0);
+  let z: f64 = 0.0;
+  let nan: f64 = z / z;
+  let inf: f64 = 1.0 / z;
+  printf("{} {} {}\n", nan, inf, -inf);
+  // printf: {:.N} — the fixed-precision law
+  printf("{:.2} {:.0} {:.1}\n", 0.0, 1.0, -1.5);
+  printf("{:.4} {:.17} {:.20}\n", 0.1, 0.3, 0.1);
+  printf("{:.1} {:.1} {:.2}\n", 0.25, 0.75, 0.125);
+  printf("{:.0} {:.0} {:.0}\n", 0.5, 1.5, 2.5);
+  printf("{:.1}\n", 0.35);
+  printf("{:.2} {:.3}\n", 0.999, 9.9999);
+  printf("{:.30} {:.2}\n", 1e-10, 1e-10);
+  printf("{:.2}\n", 5e-324);
+  // the domain ends through the whole pipeline: max f64's
+  // 309-digit windows and prec at the checker's 99 cap
+  printf("{:.0}\n", 1.7976931348623157e308);
+  printf("{:.99}\n", 0.5);
+  // printf: the directives — width, align, '0' (RIGHT default,
+  // the '-' leftmost under zfill, center floors before)
+  printf("[{:8.2}]\n", 3.14159);
+  printf("[{:<8.2}]\n", 3.14159);
+  printf("[{:^8.2}]\n", 3.14159);
+  printf("[{:08.2}]\n", -3.14159);
+  printf("[{:6}]\n", 1.5);
+  printf("[{:>4}]\n", nan);
+  // eprintf: the stderr lane rides the same composite
+  eprintf("err {:.2} {}\n", -0.125, inf);
+  // the format verb's builder lane — nb_appflt over the same
+  // laws, the builder's len riding the buffer header
+  let a = format("{}-{:.3}", 2.5, 0.123456);
+  printf("{}\n", a);
+  let b = format("[{:7.1}|{:<7.1}|{:^7.1}]", -9.95, -9.95, -9.95);
+  printf("{}\n", b);
+  let c = format("{:.2}", 0.016);
+  printf("{}\n", c);
   return 0;
 }

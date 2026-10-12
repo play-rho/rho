@@ -1,0 +1,11 @@
+// native36.rho — the f32 fmt-hole gate (N1.0 F3): the native
+// isel's lane law has no f32 seat yet (lane 2 rides a later
+// cut), so an f32 value in a fmt hole keeps a NAMED refusal at
+// the lowering — the wasm lane renders it exactly (the f64
+// promote). Without this gate the hole fell into the isel and
+// died under the wider "the slice is i64/f64-only" message.
+fn main() -> i32 {
+  let f: f32 = 0.5;
+  printf("{:.1} {}\n", f, f);
+  return 0;
+}

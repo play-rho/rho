@@ -1202,6 +1202,150 @@ fn f2_body_arm64() -> Result[[]u8, string] {
   return a.finish_branches();
 }
 
+// F3: the fixed-precision float-text exec proofs — the wasm
+// lane's sprint_f64_fix goldens over nflt_sprint_fix, both ISAs,
+// one render per line. THE WALK COVERS THE DIRECTIVE DOMAIN'S
+// ENDS, not just the pretty rows: max f64 bare and padded (the
+// 309-digit windows), prec at the checker's 99 cap, the half-even
+// ties (0.25/0.75/0.125/0.5/1.5/2.5), the exact-expansion
+// non-tie (0.35 → 0.3), the 9-carry chain (0.999/9.9999/9.5),
+// and the below-the-window tinies (1e-10 at prec 30/2); exit(0);
+// the smoke asserts all 35 lines byte-identical across the roads
+fn f3_vals() -> []i64 {
+  let vals: []i64 = [
+    0, 2,
+    -9223372036854775808, 3,
+    4607182418800017408, 0,
+    -4613937818241073152, 1,
+    4591870180066957722, 4,
+    4599075939470750515, 17,
+    4591870180066957722, 20,
+    4547007122018943789, 6,
+    4532020583610935537, 8,
+    4907451598986591450, 0,
+    4936209963552724370, 2,
+    1, 2,
+    4604084842976311981, 5,
+    9221120237041090560, 4,
+    9218868437227405312, 1,
+    -9223372036854775808, 1,
+    9221120237041090560, 0,
+    9218868437227405311, 0,
+    9218868437227405311, 4,
+    4602678819172646912, 99,
+    4936209963552724370, 40,
+    4598175219545276416, 1,
+    4604930618986332160, 1,
+    4593671619917905920, 2,
+    4602678819172646912, 0,
+    4609434218613702656, 0,
+    4612811918334230528, 0,
+    4599976659396224614, 1,
+    4607173411600762667, 2,
+    4621819061293976178, 3,
+    4621537642612260864, 0,
+    4620974692658839552, 0,
+    4607182418800017408, 1,
+    4457293557087583675, 30,
+    4457293557087583675, 2
+  ];
+  return vals;
+}
+
+fn f3_body_amd64() -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  // the render window: 512 bytes, out at +48 (the deepest fix
+  // render is 411 — sign + carry + 309 int digits + dot + 99)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(512);
+  mn_movb_mr_imm8(mut a, 4, 0, 10);
+  let vals = f3_vals();
+  let mut i = 0;
+  while i < len(vals) {
+    mn_movabs(mut a, 0, vals[i]);
+    mn_movq_gpr_xmm(mut a, 0, 0);
+    mn_mov_r64_imm32(mut a, 7, vals[i + 1] as i32);
+    mn_lea_rsp_off32(mut a, 6, 48);
+    mn_call(mut a, "fn_nflt_sprint_fix");
+    mn_mov_r64_imm32(mut a, 7, 1);
+    mn_lea_rsp_off32(mut a, 6, 48);
+    mn_call(mut a, "fn_nwrite");
+    mn_mov_r64_imm32(mut a, 7, 1);
+    mn_mov_r64_r64(mut a, 6, 4);
+    mn_mov_r64_imm32(mut a, 2, 1);
+    mn_call(mut a, "fn_nwrite");
+    i = i + 2;
+  }
+  mn_mov_r64_imm32(mut a, 7, 0);
+  mn_call(mut a, "fn_nexit");
+  let names = ["nwrite", "nexit", "nflt_sprint_fix", "bn_digstep", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"];
+  let mut z = 0;
+  while z < len(names) {
+    let nm = names[z];
+    a.label("fn_" + nm);
+    match rt_emit_pt_amd64(nm, mut a, 0) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    z = z + 1;
+  }
+  return a.finish();
+}
+
+fn f3_body_arm64() -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  mn_sub_imm(mut a, 31, 31, 512);
+  mn_movz(mut a, 14, 10);
+  mn_strb_imm(mut a, 14, 31, 0);
+  let vals = f3_vals();
+  let mut i = 0;
+  while i < len(vals) {
+    // the movz/movk ladder (movabs is amd64-only)
+    mn_movz(mut a, 9, (vals[i] & 65535) as i32);
+    let mut hw = 1;
+    while hw < 4 {
+      let slice = vals[i] >> (hw * 16) as i64 & 65535;
+      if slice != 0 {
+        mn_movk_hw(mut a, 9, slice as i32, hw);
+      }
+      hw = hw + 1;
+    }
+    mn_fmov_d_x(mut a, 0, 9);
+    mn_movz(mut a, 1, vals[i + 1] as i32);
+    mn_add_imm(mut a, 0, 31, 48);
+    mn_bl(mut a, "fn_nflt_sprint_fix");
+    mn_mov_x(mut a, 2, 0);
+    mn_movz(mut a, 0, 1);
+    mn_add_imm(mut a, 1, 31, 48);
+    mn_bl(mut a, "fn_nwrite");
+    mn_movz(mut a, 0, 1);
+    mn_add_imm(mut a, 1, 31, 0);
+    mn_movz(mut a, 2, 1);
+    mn_bl(mut a, "fn_nwrite");
+    i = i + 2;
+  }
+  mn_movz(mut a, 0, 0);
+  mn_bl(mut a, "fn_nexit");
+  let names = ["nwrite", "nexit", "nflt_sprint_fix", "bn_digstep", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"];
+  let mut z = 0;
+  while z < len(names) {
+    let nm = names[z];
+    a.label("fn_" + nm);
+    match rt_emit_pt_arm64(nm, mut a, 0) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    z = z + 1;
+  }
+  return a.finish_branches();
+}
+
 fn main() {
   printf("=amd64\n");
   dump(EM_X86_64, demo_exit_amd64());
@@ -2280,6 +2424,34 @@ fn main() {
           Result.Ok(full) => {
             printf("=amd64f64\n");
             dump(EM_X86_64, full);
+          },
+        }
+      },
+    }
+  };
+  {
+    match f3_body_amd64() {
+      Result.Err(e) => { printf("ERR f3-body-a {}\n", e); },
+      Result.Ok(body) => {
+        match entry_stub_amd64(body) {
+          Result.Err(e2) => { printf("ERR f3-stub-a {}\n", e2); },
+          Result.Ok(full) => {
+            printf("=amd64f64fix\n");
+            dump(EM_X86_64, full);
+          },
+        }
+      },
+    }
+  };
+  {
+    match f3_body_arm64() {
+      Result.Err(e) => { printf("ERR f3-body-v {}\n", e); },
+      Result.Ok(body) => {
+        match entry_stub_arm64(body) {
+          Result.Err(e2) => { printf("ERR f3-stub-v {}\n", e2); },
+          Result.Ok(full) => {
+            printf("=arm64f64fix\n");
+            dump(EM_AARCH64, full);
           },
         }
       },

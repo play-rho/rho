@@ -2416,6 +2416,9 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 // H3 cut 7c: the composite append cores (the
                 // format verb's int holes — the scratch law)
                 let mut wants_nbapp = false;
+                // F3: the float text family (the sprint cores +
+                // the two fmt-lane composites ride the bn set)
+                let mut wants_nflt = false;
                 let mut fi4: usize = 0;
                 while fi4 < ordered.len() {
                   let f4 = ordered.get(fi4).get();
@@ -2452,6 +2455,9 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                           }
                           if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" || tn2 == "nb_pads" || tn2 == "nb_appbool" {
                             wants_nbapp = true;
+                          }
+                          if tn2 == "nflt_sprint" || tn2 == "nflt_sprint_fix" || tn2 == "nb_appflt" || tn2 == "nflt_print" {
+                            wants_nflt = true;
                           }
                         },
                         _ => {},
@@ -2520,6 +2526,23 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   rt.push("nb_pads");
                   // H3 cut 7c-4: the bool composite
                   rt.push("nb_appbool");
+                }
+                if wants_nflt {
+                  // F3: the float text family — the sprint cores
+                  // and both fmt-lane composites; the bn_* kernel
+                  // set is the family's own dep chain (the wasm
+                  // lane's kernel_flt law, hand-ported in F1)
+                  rt.push("nflt_sprint");
+                  rt.push("nflt_sprint_fix");
+                  rt.push("nb_appflt");
+                  rt.push("nflt_print");
+                  rt.push("bn_digstep");
+                  rt.push("bn_set64");
+                  rt.push("bn_shl");
+                  rt.push("bn_mul10");
+                  rt.push("bn_cmp");
+                  rt.push("bn_sub");
+                  rt.push("bn_is_zero");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

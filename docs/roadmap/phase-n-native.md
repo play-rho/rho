@@ -70,12 +70,11 @@ and `intrinsics.native` (D6).
       [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here — full record in the slices archive
 
       NEXT (the live view): the cross-module `Call` surface both
-      isels still refuse; the H3 tails — the native float text
-      (the f64 hole, native17 the gate; F1+F2 LANDED below, F3
-      remains) and the format verb (native20 the gate; REGISTERED
-      below as cuts 7a–7b, riding cut 3's buf_alloc/append); the
-      W.TV velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x
-      row below.
+      isels still refuse; the H3 tails — the format verb's
+      aggregate holes (native34 the gate) and f32's isel seat
+      (native36; F3 closed the f64 hole below) — and the W.TV
+      velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x row
+      below.
       [f64 hole REGISTERED 2026-10-12 session 38 (docs-only):
       sprint_f64/sprint_f64_fix ride the bn_* bignum kernel
       family (the R/S big-rational long division — bn_set64,
@@ -172,6 +171,74 @@ and `intrinsics.native` (D6).
       EFAULT; sp seats ride ADD-immediate — the 7a/7c law, again).
       F3 UNBLOCKED: sprint_f64_fix + the f64 hole unrefuses,
       native17 becomes the float suite.]
+      [CUT F3 LANDED 2026-10-13 session 42: the fixed-precision
+      float text + THE F64 HOLE UNREFUSED, both ISAs. THE CORE:
+      nflt_sprint_fix(v, prec, out) -> L, the wasm lane's
+      sprint_f64_fix law — the R/S walk extended past the
+      significant window (needed = X+prec+1 digits), the kept
+      window A (intc = max(X,1) integer digits then prec
+      fractional digits, zeros where the exact digits ran out),
+      the guard at idx = X+prec, half-even (the tie broken by
+      dig[idx-1]'s parity, idx 0 rounds down), and the 9-carry
+      chain (a full window carries into a leading '1'; prec 0
+      prints no point; inf/nan as-is; -0.0 keeps its sign).
+      SIZED AT THE DIRECTIVE DOMAIN, NOT THE GOLDED WALK'S
+      REACH: the checker caps prec at 99 and X runs to 309 (max
+      f64), so DIG[416]/A[416] (needed <= 409, total <= 408) —
+      the inherited draft's DIG[48]/A[48] wrote past the frame on
+      any {:.N} over ~1e47 (the previous session's unfinished
+      state: its own probe table carried the max-f64 row that
+      smashed the 48-byte window). TWO FIRST-EXEC CATCHES ON THE
+      AMD64 DRAFT: (1) THE PHANTOM CARRY — the '1' flag cell
+      kept `up`'s 1 through a chain that STOPPED on a digit
+      (0.3{:.17} printed "10.29..."): the chain now RESETS the
+      cell, only the full-window walk-off rewrites 1; (2) the
+      probe's own out window was 96 bytes for a 411-byte render.
+      THE ARM64 TWIN (first-exec clean): the sprint's own save
+      block/frame law, prec as the +56 WORD (mn_str_w_imm — a
+      qword there aliases R's count word at [60..64), the amd64
+      +56 lesson), idx RELOADS from its park after the
+      half-even's bn_is_zero call (the bn kernels clobber
+      x9-x12), work frame 1248. THREE mnemonics battery-pinned
+      against the system assembler (mn_add_rr — pre-existing,
+      first pins now; the mn_str_w_imm/mn_ldr_w_imm pair), plus
+      the F3 pooled-build rows (the composites' dep set: the
+      bn_* family, k.append's nmemcpy/nalloc/k.alloc/k.free
+      chain), 92/92. THE UNREFUSE — BOTH fmt lanes: the format
+      verb rides nb_appflt(sb0, sbl, v, prec, width, zalign)
+      (prec < 0 = the bare {} hole), printf/eprintf ride
+      nflt_print(fd, v, prec, width, zalign), both ISAs, over
+      the SHARED nbapp tail — which grew a frame PARAMETER and a
+      print_mode emit (nwrite vs k.append) and lost its
+      frame-top assumption: the LEFT/CENTER space fills now ride
+      the value-move's src END (P+L, still in the cursor
+      register after the loop; the int cores' render happened to
+      end at the frame top, the float composites' does not — out
+      sits below the top by a runtime L), and the CENTER fills
+      SWAPPED (top first — the bottom fill used to destroy the
+      src end). The parks ride [sp+0..40), the render at the
+      frame top-416, pads reaching down at most the 1024 width
+      cap (bottom >= sp+43). THE ISEL GREW: arm64 frames past
+      the 4095 raw imm12 split into 4095-byte sub/add chunks
+      (the 32KB STR-reach ceiling; the float suite's main() was
+      the first past the cap). F32 keeps a NAMED refusal (the
+      isel's lane law has no f32 seat — native36 the gate; the
+      gate sits BEFORE the expression walk, the f32 vreg's own
+      birth). THE PROOFS: the smoke's amd64f64fix/arm64f64fix
+      rows — 35 lines, the wasm fix goldens (the specials, the
+      ties 0.25/0.75/0.125/0.5/1.5/2.5, the 0.35 non-tie, the
+      9-carries 0.999/9.9999, the tinies 1e-10 at prec 30/2,
+      the 309-digit max rows bare and padded, prec 99),
+      byte-identical on both ISAs, exit 0; native17 REBORN as
+      the float suite (23 rows over printf's bare/{}/.N/
+      width/align/'0'/specials/stderr + the format verb's
+      builder lane, byte-identical on all three roads, riding
+      native_diff's differential list + the smoke's leg 3 with
+      its key-row assertions); native37 the minimal build gate
+      (the suite's build outruns the interpreter's per-case fuel
+      inside rho test). THE H3 TAIL IS CLOSED for f64: the fmt
+      surface's remaining gates are f32's seat and the aggregate
+      holes.]
       [format verb — CUT 7a LANDED 2026-10-12 session 38: the
       render-into-buffer cores, both ISAs, battery-pinned and
       exec-proven (the smoke's sprint sections print -42,

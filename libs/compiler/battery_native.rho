@@ -56,6 +56,9 @@ use backends.native.mn_ldrb8_idx;
 use backends.native.mn_strb8_idx;
 use backends.native.mn_fmov_x_d;
 use backends.native.mn_fmov_d_x;
+use backends.native.mn_add_rr;
+use backends.native.mn_str_w_imm;
+use backends.native.mn_ldr_w_imm;
 use backends.native.mn_mov_r32_mr_disp8;
 use backends.native.mn_mov_mr_r32_disp8;
 use battery_stmt.str_contains;
@@ -4604,13 +4607,29 @@ test "native seam H3: the Const term-arg seat builds on both ISAs (the cut-6a re
   }
 }
 test "native seam H3: the fmt surface's honest gates refuse by name" {
-  // the f64 hole
-  match build_native("tests/ir/native17.rho", "amd64") {
+  // F3 UNREFUSED the f64 hole — native17 is the float suite now
+  // (byte-identical on all three roads, pinned by native_diff's
+  // differential list and the smoke's leg 3); the gate moved to
+  // f32 (the isel has no f32 seat — native36) and the aggregate
+  // tail stays (native34)
+  match build_native("tests/ir/native37.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the float build gate must pass (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native37.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the float build gate must pass (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native36.rho", "amd64") {
     Result.Ok(_) => {
-      panic("the f64 hole must refuse");
+      panic("the f32 fmt hole must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the native fmt f64 hole"));
+      assert(str_contains(e, "the native f32 fmt hole"));
     },
   }
   // H3 cut 6a UNREFUSED the text directive: width/align on
@@ -5418,6 +5437,57 @@ test "native rt F2: the float-text walk's mnemonics pin their bytes" {
       panic("fmovd-mid: " + e);
     },
   }
+  // ADD Xd, Xn, Xm (8B000000 — pinned against the system
+  // assembler before F3's use: the fix twin's t = X-intc+k and
+  // total = intc+prec seat it; pre-existing helper, first battery
+  // row now — unused/unpinned helpers rot)
+  let mut b23 = Asm.new();
+  mn_add_rr(mut b23, 0, 1, 2);
+  match b23.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 32 && b[1] == 0 && b[2] == 2 && b[3] == 139);
+    },
+    Result.Err(e) => {
+      panic("addrr-l: " + e);
+    },
+  }
+  let mut b24 = Asm.new();
+  mn_add_rr(mut b24, 9, 21, 10);
+  match b24.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 169 && b[1] == 2 && b[2] == 10 && b[3] == 139);
+    },
+    Result.Err(e) => {
+      panic("addrr-mid: " + e);
+    },
+  }
+  // STR/LDR Wt, [Xn, #imm] (B9000000/B9400000 — the fix twin's
+  // prec WORD park at [sp+56]: a qword there would alias R's
+  // count word at [60..64), the amd64 twin's own +56 lesson)
+  let mut b25 = Asm.new();
+  mn_str_w_imm(mut b25, 1, 31, 56);
+  match b25.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 225 && b[1] == 59 && b[2] == 0 && b[3] == 185);
+    },
+    Result.Err(e) => {
+      panic("strw56: " + e);
+    },
+  }
+  let mut b26 = Asm.new();
+  mn_ldr_w_imm(mut b26, 9, 31, 56);
+  match b26.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 233 && b[1] == 59 && b[2] == 64 && b[3] == 185);
+    },
+    Result.Err(e) => {
+      panic("ldrw56: " + e);
+    },
+  }
   // the F2 rt fns build — NOT standalone: nflt_sprint's body
   // calls the bn kernels by label, so a lone build refuses on
   // the dangling fn_bn_* names (npadb's own law); the pin rides
@@ -5437,6 +5507,26 @@ test "native rt F2: the float-text walk's mnemonics pin their bytes" {
     },
     Result.Ok(b) => {
       assert(len(b) > 700);
+    },
+  }
+  // F3: the fixed-precision law + both fmt-lane composites build
+  // pooled, both ISAs — the composites call nflt_sprint(_fix),
+  // k.append and nwrite internally, so the dep set rides whole
+  let f3names = Vec[string] { buf: ["nflt_sprint_fix", "nb_appflt", "nflt_print", "nflt_sprint", "k.append", "k.buf_alloc", "k.alloc", "k.free", "nalloc", "nmemcpy", "nwrite", "nexit", "bn_digstep", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"], n: 19 };
+  match rt_fns_bytes_amd64_pool(f3names, 0) {
+    Result.Err(e) => {
+      panic("F3 amd64 pooled: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) > 900);
+    },
+  }
+  match rt_fns_bytes_arm64_pool(f3names, 0) {
+    Result.Err(e) => {
+      panic("F3 arm64 pooled: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) > 900);
     },
   }
 }

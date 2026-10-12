@@ -1,0 +1,10 @@
+// native37.rho — the minimal float build gate (N1.0 F3): the
+// battery's must-build row (native17 is the full suite — its
+// build outruns the interpreter's per-case fuel inside `rho
+// test`, so this three-line twin carries the gate; the suite's
+// build + exec proofs ride native_diff's differential list and
+// the smoke's leg 3, uncapped by the interpreter).
+fn main() -> i32 {
+  printf("{:.2} {}\n", 1.5, -0.125);
+  return 0;
+}
