@@ -42,6 +42,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | cli | arity |  |  |
 | cli | verbs_refuse_honestly |  |  |
 | cli | build_flags_are_build_only |  |  |
+| cli | timing_flag |  |  |
 | cli | bare_dash_is_a_path |  |  |
 | cli | import_memory_flags |  |  |
 | lex | keywords | facade:"the keyword table is total" |  |
