@@ -38,6 +38,19 @@ use backends.native.mn_imul_r64;
 use backends.native.mn_ldr_w_lsl2;
 use backends.native.mn_str_w_lsl2;
 use backends.native.mn_madd;
+use backends.native.mn_shr_r64_imm;
+use backends.native.mn_shl_r64_cl;
+use backends.native.mn_or_r64_r64;
+use backends.native.mn_add_r64_r64;
+use backends.native.mn_lsr_x_imm;
+use backends.native.mn_lsr_w_imm;
+use backends.native.mn_lsl_w_imm;
+use backends.native.mn_lsl_x_imm;
+use backends.native.mn_lsl_x_reg;
+use backends.native.mn_orr_x;
+use backends.native.mn_movn_x;
+use backends.native.mn_mov_r32_mr_disp8;
+use backends.native.mn_mov_mr_r32_disp8;
 use battery_stmt.str_contains;
 use driver.build_native;
 use std.collections.Vec;
@@ -4905,5 +4918,224 @@ test "native rt H3 cut 2: nprint_u64 pins its shape on both ISAs (the unsigned d
       assert(w[4] == 41 && w[5] == 5 && w[6] == 0 && w[7] == 209);
       assert(w[8] == 234 && w[9] == 3 && w[10] == 0 && w[11] == 170);
     },
+  }
+}
+
+test "native rt F1: the bn kernels build; the walk's mnemonics pin their bytes" {
+  // CUT F1's helpers, each pinned against the system assembler
+  // (the standing law — the F1-prep catch class). TWO of these
+  // rows are first-exec catch closures: the r32 disp8 twins' SIB
+  // (a [r12-4] top-word read ate the next instruction's byte as
+  // the SIB — the 7a/7c rsp-SIB lesson, third occurrence), and
+  // MOVN X vs W (the W form cleared the high half; an i64
+  // consumer printed 4294967295 for the cmp's -1)
+  // shr rax, 32 / shr rsi, 5 (REX.W C1 /5 ib)
+  let mut b1 = Asm.new();
+  mn_shr_r64_imm(mut b1, 0, 32);
+  match b1.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 72 && b[1] == 193 && b[2] == 232 && b[3] == 32);
+    },
+    Result.Err(e) => {
+      panic("shr32: " + e);
+    },
+  }
+  let mut b2 = Asm.new();
+  mn_shr_r64_imm(mut b2, 6, 5);
+  match b2.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 72 && b[1] == 193 && b[2] == 238 && b[3] == 5);
+    },
+    Result.Err(e) => {
+      panic("shr5: " + e);
+    },
+  }
+  // shl rax, cl (REX.W D3 /4)
+  let mut b3 = Asm.new();
+  mn_shl_r64_cl(mut b3, 0);
+  match b3.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 72 && b[1] == 211 && b[2] == 224);
+    },
+    Result.Err(e) => {
+      panic("shlcl: " + e);
+    },
+  }
+  // or/add rax, rsi (low) and r8, r9 (the REX.R+B row)
+  let mut b4 = Asm.new();
+  mn_or_r64_r64(mut b4, 0, 6);
+  match b4.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 72 && b[1] == 9 && b[2] == 240);
+    },
+    Result.Err(e) => {
+      panic("or: " + e);
+    },
+  }
+  let mut b5 = Asm.new();
+  mn_or_r64_r64(mut b5, 8, 9);
+  match b5.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 77 && b[1] == 9 && b[2] == 200);
+    },
+    Result.Err(e) => {
+      panic("or89: " + e);
+    },
+  }
+  let mut b6 = Asm.new();
+  mn_add_r64_r64(mut b6, 0, 6);
+  match b6.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 72 && b[1] == 1 && b[2] == 240);
+    },
+    Result.Err(e) => {
+      panic("add: " + e);
+    },
+  }
+  let mut b7 = Asm.new();
+  mn_add_r64_r64(mut b7, 8, 9);
+  match b7.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 77 && b[1] == 1 && b[2] == 200);
+    },
+    Result.Err(e) => {
+      panic("add89: " + e);
+    },
+  }
+  // the arm64 shift family — lsr x9,x1,#32; lsr w9,w1,#5;
+  // lsl w10,w9,#5; lsl x10,x9,#5 (BOTH UBFM immediates move);
+  // lslv x14,x14,x10; orr x14,x14,x15; movn x0,#0
+  let mut b8 = Asm.new();
+  mn_lsr_x_imm(mut b8, 9, 1, 32);
+  match b8.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 41 && b[1] == 252 && b[2] == 96 && b[3] == 211);
+    },
+    Result.Err(e) => {
+      panic("lsrx: " + e);
+    },
+  }
+  let mut b9 = Asm.new();
+  mn_lsr_w_imm(mut b9, 9, 1, 5);
+  match b9.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 41 && b[1] == 124 && b[2] == 5 && b[3] == 83);
+    },
+    Result.Err(e) => {
+      panic("lsrw: " + e);
+    },
+  }
+  let mut b10 = Asm.new();
+  mn_lsl_w_imm(mut b10, 10, 9, 5);
+  match b10.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 42 && b[1] == 105 && b[2] == 27 && b[3] == 83);
+    },
+    Result.Err(e) => {
+      panic("lslw: " + e);
+    },
+  }
+  let mut b11 = Asm.new();
+  mn_lsl_x_imm(mut b11, 10, 9, 5);
+  match b11.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 42 && b[1] == 233 && b[2] == 123 && b[3] == 211);
+    },
+    Result.Err(e) => {
+      panic("lslx: " + e);
+    },
+  }
+  let mut b12 = Asm.new();
+  mn_lsl_x_reg(mut b12, 14, 14, 10);
+  match b12.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 206 && b[1] == 33 && b[2] == 202 && b[3] == 154);
+    },
+    Result.Err(e) => {
+      panic("lslv: " + e);
+    },
+  }
+  let mut b13 = Asm.new();
+  mn_orr_x(mut b13, 14, 14, 15);
+  match b13.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 206 && b[1] == 1 && b[2] == 15 && b[3] == 170);
+    },
+    Result.Err(e) => {
+      panic("orr: " + e);
+    },
+  }
+  let mut b14 = Asm.new();
+  mn_movn_x(mut b14, 0, 0);
+  match b14.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 0 && b[1] == 0 && b[2] == 128 && b[3] == 146);
+    },
+    Result.Err(e) => {
+      panic("movn: " + e);
+    },
+  }
+  // the r32 disp8 twins' rsp/r12 SIB rows: mov edi,[r12-4] /
+  // mov [r12-4], esi (45 8B 7C 24 FC / 45 89 74 24 FC)
+  let mut b15 = Asm.new();
+  mn_mov_r32_mr_disp8(mut b15, 7, 12, -4);
+  match b15.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 65 && b[1] == 139 && b[2] == 124);
+      assert(b[3] == 36 && b[4] == 252);
+    },
+    Result.Err(e) => {
+      panic("ldr32-d8: " + e);
+    },
+  }
+  let mut b16 = Asm.new();
+  mn_mov_mr_r32_disp8(mut b16, 12, 6, -4);
+  match b16.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 65 && b[1] == 137 && b[2] == 116);
+      assert(b[3] == 36 && b[4] == 252);
+    },
+    Result.Err(e) => {
+      panic("str32-d8: " + e);
+    },
+  }
+  // the six kernels build on both ISAs (the exec walk rides the
+  // smoke's amd64bn/arm64bn rows — 15 asserted stdout lines)
+  let kers = ["bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"];
+  let mut ki = 0;
+  while ki < len(kers) {
+    match rt_fn_bytes_amd64(kers[ki]) {
+      Result.Err(e) => {
+        panic("F1 amd64 " + kers[ki] + ": " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) > 0);
+      },
+    }
+    match rt_fn_bytes_arm64(kers[ki]) {
+      Result.Err(e) => {
+        panic("F1 arm64 " + kers[ki] + ": " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) > 0);
+      },
+    }
+    ki = ki + 1;
   }
 }

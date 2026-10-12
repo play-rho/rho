@@ -54,7 +54,8 @@ rhospillw-amd64 \
 amd64rt arm64rt \
 amd64alloc arm64alloc \
 amd64print arm64print \
-amd64sprint arm64sprint"
+amd64sprint arm64sprint \
+amd64bn arm64bn"
 
 for sec in $SECS; do
   awk -v sec="=$sec" '
@@ -137,6 +138,8 @@ for sec in $SECS; do
   [ "$sec" = "arm64print" ] && want=42
   [ "$sec" = "amd64sprint" ] && want=0
   [ "$sec" = "arm64sprint" ] && want=0
+  [ "$sec" = "amd64bn" ] && want=7
+  [ "$sec" = "arm64bn" ] && want=7
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
@@ -162,6 +165,7 @@ for sec in $SECS; do
   [ "$sec" = "arm64alloc" ] && plat=linux/arm64
   [ "$sec" = "arm64print" ] && plat=linux/arm64
   [ "$sec" = "arm64sprint" ] && plat=linux/arm64
+  [ "$sec" = "arm64bn" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
@@ -185,6 +189,29 @@ for sec in $SECS; do
         || fail "$sec stdout: the u64 MAX row is wrong ($out)"
       printf '%s\n' "$out" | sed -n 3p | grep -q '^ff$' \
         || fail "$sec stdout: the base row is wrong ($out)"
+      ;;
+    # F1: the bn kernels' walk — all 15 lines exact (tops, cmp's
+    # verdicts, shl's 68-bit carry chain, sub's borrow proof,
+    # mul10's extension, is_zero, set64's stale clear), both ISAs
+    amd64bn|arm64bn)
+      want_body="1
+0
+-1
+1
+1
+0
+3
+1
+0
+0
+1
+1
+1
+-1
+1"
+      body=$(printf '%s\n' "$out" | sed '/^rc=/d')
+      [ "$body" = "$want_body" ] \
+        || fail "$sec stdout: the bn walk is wrong ($out)"
       ;;
     # 9b: the runtime lib's memcpy/memset exec — line 1 the
     # copied "ABC", line 2 the memset 'Z's (the newline survives
@@ -404,7 +431,7 @@ if [ -x ./build/rho-self ]; then
         || fail "cli32 $arch: the zfill row is wrong ($out)"
       printf '%s\n' "$out" | grep -q '^\[18446744073709551615\]$' \
         || fail "cli32 $arch: the u64 row is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^id-12345$' \
+      printf '%s\n' "$out" | grep -q '^\[12345\]-id$' \
         || fail "cli32 $arch: the mixed row is wrong ($out)"
       say "leg 3 ok: native32 $arch builds int holes through the composite append cores (the scratch law)"
     elif [ "$probe" = native35 ]; then

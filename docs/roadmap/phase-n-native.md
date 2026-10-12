@@ -71,8 +71,8 @@ and `intrinsics.native` (D6).
 
       NEXT (the live view): the cross-module `Call` surface both
       isels still refuse; the H3 tails — the native float text
-      (the f64 hole, native17 the gate; REGISTERED below as cuts
-      F1–F3) and the format verb (native20 the gate; REGISTERED
+      (the f64 hole, native17 the gate; F1 LANDED below, F2/F3
+      remain) and the format verb (native20 the gate; REGISTERED
       below as cuts 7a–7b, riding cut 3's buf_alloc/append); the
       W.TV velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x
       row below.
@@ -81,10 +81,7 @@ and `intrinsics.native` (D6).
       family (the R/S big-rational long division — bn_set64,
       bn_shl, bn_mul10, bn_cmp, bn_sub, bn_is_zero over a
       320-bit scratch); a hand-authored mnemonic port is a
-      multi-cut lift. CUT F1: the bn_* cores natively, both ISAs
-      (five 64-bit words of stack scratch; every op a word loop;
-      battery-pinned before any caller — the mn_subs_imm lesson:
-      unused helpers rot). CUT F2: the R/S walk — X scaling, the
+      multi-cut lift. CUT F2: the R/S walk — X scaling, the
       shortest-roundtrip digit generation (sprint_f64's law), a
       render-to-buffer twin. CUT F3: the fixed-precision law
       (sprint_f64_fix: the kept window + guard digit, half-even,
@@ -92,6 +89,34 @@ and `intrinsics.native` (D6).
       first, then bare {}; native17 becomes the float suite. The
       wasm lane stays the reference; every row byte-identical on
       all three roads.]
+      [CUT F1 LANDED 2026-10-12 session 40: the bn_* cores
+      natively, both ISAs — the wasm kernel_flt lane's exact
+      algorithms hand-ported over its own memory law (40 u32
+      limbs little-endian, the top count in the u32 word at
+      base-4, ops iterate [0, top]; the registration's "five
+      64-bit words" was the estimate, the lane's own 40-limb
+      layout is the law). Registered in the rt tables both ISAs,
+      leaf fns, caller-saved seats only. The exec proof: the
+      smoke's amd64bn/arm64bn rows — a 15-line walk over all six
+      kernels (tops, cmp's three verdicts across equal/differing-
+      limb/differing-top slots, shl's limb-move + within-limb
+      carry chain through a 68-bit shift, sub's borrow chain
+      proven by re-deriving 3 from 2^68-(2^68-3), mul10's top
+      extension, is_zero on zero and nonzero, set64's stale-range
+      clear — an uncleared limb1 flips the verdict), one value
+      per line, byte-identical on both ISAs, exit 7. The walk's
+      helper set (11 new mnemonics) battery-pinned against the
+      system assembler. THREE first-exec catches: (1) the r32
+      disp8 twins lacked the rsp/r12 index-none SIB — a [r12-4]
+      top-word read ate the NEXT instruction's first byte (the
+      7a/7c lesson, third occurrence); (2) MOVN W clears the
+      high half — the cmp's -1 printed 4294967295 through an i64
+      consumer until MOVN X seated it full-width; (3) the arm64
+      LSL immediate moves BOTH UBFM immediates (#(64-s),#(63-s) X,
+      #(32-s),#(31-s) W) — the X draft pinned imms at 63 and only
+      the assembler cross-check caught it. THE F2/F3 SURFACE IS
+      UNBLOCKED: the kernels exist on both roads, battery-pinned
+      and exec-proven.]
       [format verb — CUT 7a LANDED 2026-10-12 session 38: the
       render-into-buffer cores, both ISAs, battery-pinned and
       exec-proven (the smoke's sprint sections print -42,

@@ -7646,6 +7646,45 @@ pub fn mn_shr_r64_1(mut a: Asm, r: i32) {
   a.emit8(m as u8);
   a.emit8(1);
 }
+// shr r64, imm8 (REX.W C1 /5 ib — the general form of mn_shr_r64_1;
+// the bn kernels' half split and carry extraction)
+pub fn mn_shr_r64_imm(mut a: Asm, r: i32, n: i32) {
+  let rex = 72 | r >> 3;
+  a.emit8(rex as u8);
+  a.emit8(193);
+  let m = 192 | 5 << 3 | r & 7;
+  a.emit8(m as u8);
+  a.emit8(n as u8);
+}
+// shl r64, cl (REX.W D3 /4 — the VARIABLE shift; the count rides
+// cl, the only seat the base ISA offers. /4 is SHL, /5 SHR, /7 SAR)
+pub fn mn_shl_r64_cl(mut a: Asm, r: i32) {
+  let rex = 72 | r >> 3;
+  a.emit8(rex as u8);
+  a.emit8(211);
+  let m = 192 | 4 << 3 | r & 7;
+  a.emit8(m as u8);
+}
+// or dr, sr (REX.W 09 /r, reg=sr rm=dr — the bn shl's carry merge;
+// ADD would only match under a disjointness argument, the wasm
+// lane's law is OR)
+pub fn mn_or_r64_r64(mut a: Asm, dr: i32, sr: i32) {
+  let rex = 72 | sr >> 3 << 2 | dr >> 3;
+  a.emit8(rex as u8);
+  a.emit8(9);
+  let m = 192 | (sr & 7) << 3 | dr & 7;
+  a.emit8(m as u8);
+}
+// add dr, sr (REX.W 01 /r, reg=sr rm=dr — the bn kernels' carry
+// merge; the only 64-bit add-register form the layer had was the
+// imm8/imm32 seats)
+pub fn mn_add_r64_r64(mut a: Asm, dr: i32, sr: i32) {
+  let rex = 72 | sr >> 3 << 2 | dr >> 3;
+  a.emit8(rex as u8);
+  a.emit8(1);
+  let m = 192 | (sr & 7) << 3 | dr & 7;
+  a.emit8(m as u8);
+}
 // mov r32, [base + idx*4] (8B /r + SIB scale field=2, i.e. x4 — the
 // bn kernels' limb walk). REX.R/X/B extend reg/idx/base (a bare 0x40 is
 // omitted); the reg field rides the modrm — the first draft
@@ -7985,15 +8024,24 @@ pub fn mn_movd_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
   a.emit8((imm >> 16) as u8);
   a.emit8((imm >> 24) as u8);
 }
-// mov r32, [r64+disp8] (8B /r mod=01, no REX.W)
+// mov r32, [r64+disp8] (8B /r mod=01, no REX.W; the rsp/r12 bases
+// carry the index-none SIB — the F1 bn walk's first-exec catch,
+// the load twin's own law three cuts later: a [r12-4] top-word
+// read ate the NEXT instruction's first byte as the SIB)
 pub fn mn_mov_r32_mr_disp8(mut a: Asm, dr: i32, br: i32, disp: i32) {
   let rex = 64 | dr >> 3 << 2 | br >> 3;
   if rex != 64 {
     a.emit8(rex as u8);
   }
   a.emit8(139);
-  let m = 64 | ((dr & 7) << 3) | (br & 7);
+  let mut m = 64 | (dr & 7) << 3 | br & 7;
+  if (br & 7) == 4 {
+    m = 64 | (dr & 7) << 3 | 4;
+  }
   a.emit8(m as u8);
+  if (br & 7) == 4 {
+    a.emit8(36);
+  }
   a.emit8(disp as u8);
 }
 // mov [r64+disp8], r32 (89 /r mod=01)
@@ -8003,8 +8051,14 @@ pub fn mn_mov_mr_r32_disp8(mut a: Asm, br: i32, sr: i32, disp: i32) {
     a.emit8(rex as u8);
   }
   a.emit8(137);
-  let m = 64 | ((sr & 7) << 3) | (br & 7);
+  let mut m = 64 | (sr & 7) << 3 | br & 7;
+  if (br & 7) == 4 {
+    m = 64 | (sr & 7) << 3 | 4;
+  }
   a.emit8(m as u8);
+  if (br & 7) == 4 {
+    a.emit8(36);
+  }
   a.emit8(disp as u8);
 }
 // add/sub r32, imm8 (83 /0 | /5)
@@ -8237,6 +8291,53 @@ pub fn mn_str_w_lsl2(mut a: Asm, rt: i32, rn: i32, rm: i32) {
 // + Xa — the add-family extended-register form 0x9B000000)
 pub fn mn_madd(mut a: Asm, rd: i32, rn: i32, rm: i32, ra: i32) {
   let w = 2600468480 as i64 | rm as i64 << 16 | ra as i64 << 10 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// LSR Xd, Xn, #s (UBFM #s,#63 — the bn kernels' half split and
+// carry extraction; the 64-bit form, upper bits of Xn participate)
+pub fn mn_lsr_x_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
+  let w = 3544186880 as i64 | s as i64 << 16 | 63 as i64 << 10 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// LSR Wd, Wn, #s (UBFM #s,#31 — the 32-bit form, the limb count
+// lanes; the W write clears Xd's upper half so the value stays
+// index-clean)
+pub fn mn_lsr_w_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
+  let w = 1392508928 as i64 | s as i64 << 16 | 31 as i64 << 10 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// LSL Wd, Wn, #s (UBFM #(32-s),#(31-s) — BOTH immediates move, the
+// lsl alias is a rotate-mask, not a shift-field; pinning against
+// the assembler caught the single-imms draft)
+pub fn mn_lsl_w_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
+  let w = 1392508928 as i64 | (32 - s as i64) << 16 | (31 - s as i64) << 10 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// LSL Xd, Xn, #s (UBFM #(64-s),#(63-s) — the X-form's imms MOVES
+// too: the first draft pinned it at 63, and only the assembler
+// cross-check caught it, lsl is a rotate-mask in both widths)
+pub fn mn_lsl_x_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
+  let w = 3544186880 as i64 | (64 - s as i64) << 16 | (63 - s as i64) << 10 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// LSLV Xd, Xn, Xm (the VARIABLE shift — the bn shl's within-limb
+// walk; X-form so the product's high half survives for the carry)
+pub fn mn_lsl_x_reg(mut a: Asm, rd: i32, rn: i32, rm: i32) {
+  let w = 2596282368 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// ORR Xd, Xn, Xm (register form, LSL #0 — the bn shl's carry
+// merge; the wasm lane's law is OR, not an ADD that happens to
+// agree on disjoint bits)
+pub fn mn_orr_x(mut a: Asm, rd: i32, rn: i32, rm: i32) {
+  let w = 2852126720 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// MOVN Xd, #imm (the bitwise-NOT materializer — imm 0 gives
+// bn_cmp's -1 at FULL width: the W form clears the high half and
+// an i64 consumer printed 4294967295; MOVZ cannot express it)
+pub fn mn_movn_x(mut a: Asm, rd: i32, imm: i32) {
+  let w = 2457862144 as i64 | imm as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // STRB Wt, [Xn, #imm12] (the byte-with-offset store)
@@ -9152,6 +9253,236 @@ fn emit_nbappbool_amd64(mut a: Asm, pfx: string) {
   a.emit32le(1032);
   mn_ret(mut a);
 }
+// ---- F1: the bn_* bignum kernels (amd64) -----------------------------------
+// The wasm kernel_flt lane's exact algorithms, hand-ported: a
+// bignum is 40 u32 limbs little-endian with its effective limb
+// count (top) in the u32 word at base-4; ops iterate [0, top] so
+// small values cost small loops. The slot invariant is the wasm
+// lane's own: set64 clears the stale range above its new top, shl
+// and mul10 only ever GROW the top (the move loop defines [0,
+// new_top]), sub leaves the top alone (a zeroed top limb is
+// content, cmp/is_zero read values). All seats caller-saved —
+// leaf fns, no callee-saved file. cmp/sub read limbs above a
+// slot's top exactly like the wasm lane (zeroed-slot invariant)
+// bn_set64(rdi=dst, rsi=v): v as limbs, stale range cleared,
+// top updated
+fn emit_bn_set64_amd64(mut a: Asm, pfx: string) {
+  mn_mov_mr_r32_disp8(mut a, 7, 6, 0);
+  mn_mov_r64_r64(mut a, 0, 6);
+  mn_shr_r64_imm(mut a, 0, 32);
+  mn_mov_mr_r32_disp8(mut a, 7, 0, 4);
+  // new_top = (hi == 0) ? 0 : 1 (rcx)
+  mn_mov_r64_imm32(mut a, 1, 0);
+  mn_test_rr(mut a, 0, 0);
+  mn_je(mut a, pfx + "_t");
+  mn_mov_r64_imm32(mut a, 1, 1);
+  a.label(pfx + "_t");
+  // clear i in [new_top + 1, old_top]; old_top in rdx, i in r8,
+  // the zero source r9
+  mn_mov_r32_mr_disp8(mut a, 2, 7, -4);
+  mn_lea_r_disp8(mut a, 8, 1, 1);
+  mn_mov_r64_imm32(mut a, 9, 0);
+  a.label(pfx + "_clr");
+  mn_cmp_r64_r64(mut a, 2, 8);
+  mn_jb(mut a, pfx + "_st");
+  mn_str32_idx(mut a, 7, 8, 9);
+  mn_add_r_imm8(mut a, 8, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_clr", 0);
+  a.label(pfx + "_st");
+  mn_mov_mr_r32_disp8(mut a, 7, 1, -4);
+  mn_ret(mut a);
+}
+// bn_shl(rdi=dst, rsi=bits): in-place, q = bits>>5 limb slots,
+// r = bits & 31 within limbs; new_top capped at LIMBS-1 = 39.
+// Seats: rcx=q then THE CL SEAT for the variable shift, r9=r,
+// rdx=old_top, r10=new_top, r11=i, rax=t, rsi=carry (bits dead
+// after the split), r8=temp
+fn emit_bn_shl_amd64(mut a: Asm, pfx: string) {
+  mn_mov_r64_r64(mut a, 1, 6);
+  mn_shr_r64_imm(mut a, 1, 5);
+  mn_mov_r64_r64(mut a, 9, 6);
+  mn_and_r_imm(mut a, 9, 31);
+  mn_mov_r32_mr_disp8(mut a, 2, 7, -4);
+  mn_lea_rr(mut a, 10, 2, 1);
+  mn_test_rr(mut a, 9, 9);
+  mn_je(mut a, pfx + "_nr");
+  mn_add_r_imm8(mut a, 10, 1);
+  a.label(pfx + "_nr");
+  mn_cmp_r_imm(mut a, 10, 39);
+  mn_ja(mut a, pfx + "_cap");
+  a.emit8(233);
+  a.rel32(pfx + "_mv0", 0);
+  a.label(pfx + "_cap");
+  mn_mov_r64_imm32(mut a, 10, 39);
+  a.label(pfx + "_mv0");
+  // the limb move: for i = new_top downto 0,
+  // dst[i] = (i >= q && i - q <= old_top) ? dst[i-q] : 0
+  mn_mov_r64_r64(mut a, 11, 10);
+  a.label(pfx + "_mv");
+  mn_cmp_r64_r64(mut a, 11, 1);
+  mn_jb(mut a, pfx + "_z");
+  mn_mov_r64_r64(mut a, 0, 11);
+  mn_sub_r64_r64(mut a, 0, 1);
+  mn_cmp_r64_r64(mut a, 0, 2);
+  mn_ja(mut a, pfx + "_z");
+  mn_ldr32_idx(mut a, 8, 7, 0);
+  mn_str32_idx(mut a, 7, 11, 8);
+  a.emit8(233);
+  a.rel32(pfx + "_mvn", 0);
+  a.label(pfx + "_z");
+  mn_mov_r64_imm32(mut a, 8, 0);
+  mn_str32_idx(mut a, 7, 11, 8);
+  a.label(pfx + "_mvn");
+  mn_test_rr(mut a, 11, 11);
+  mn_je(mut a, pfx + "_bs0");
+  mn_add_r_imm8(mut a, 11, -1);
+  a.emit8(233);
+  a.rel32(pfx + "_mv", 0);
+  // the within-limb shift, over [0, new_top]
+  a.label(pfx + "_bs0");
+  mn_test_rr(mut a, 9, 9);
+  mn_je(mut a, pfx + "_st");
+  mn_mov_r64_r64(mut a, 1, 9);
+  mn_mov_r64_imm32(mut a, 6, 0);
+  mn_mov_r64_imm32(mut a, 11, 0);
+  a.label(pfx + "_bs");
+  mn_cmp_r64_r64(mut a, 11, 10);
+  mn_ja(mut a, pfx + "_st");
+  mn_ldr32_idx(mut a, 0, 7, 11);
+  mn_shl_r64_cl(mut a, 0);
+  mn_or_r64_r64(mut a, 0, 6);
+  mn_str32_idx(mut a, 7, 11, 0);
+  mn_shr_r64_imm(mut a, 0, 32);
+  mn_mov_r64_r64(mut a, 6, 0);
+  mn_add_r_imm8(mut a, 11, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_bs", 0);
+  a.label(pfx + "_st");
+  mn_mov_mr_r32_disp8(mut a, 7, 10, -4);
+  mn_ret(mut a);
+}
+// bn_mul10(rdi=dst): in place over [0, top], extending on carry.
+// rdx=top, rsi=carry, r11=i, rax=t, r8=the constant 10 / top+1
+fn emit_bn_mul10_amd64(mut a: Asm, pfx: string) {
+  mn_mov_r32_mr_disp8(mut a, 2, 7, -4);
+  mn_mov_r64_imm32(mut a, 6, 0);
+  mn_mov_r64_imm32(mut a, 11, 0);
+  mn_mov_r64_imm32(mut a, 8, 10);
+  a.label(pfx + "_l");
+  mn_cmp_r64_r64(mut a, 11, 2);
+  mn_ja(mut a, pfx + "_c");
+  mn_ldr32_idx(mut a, 0, 7, 11);
+  mn_imul_r64(mut a, 0, 8);
+  mn_add_r64_r64(mut a, 0, 6);
+  mn_str32_idx(mut a, 7, 11, 0);
+  mn_shr_r64_imm(mut a, 0, 32);
+  mn_mov_r64_r64(mut a, 6, 0);
+  mn_add_r_imm8(mut a, 11, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_l", 0);
+  a.label(pfx + "_c");
+  mn_test_rr(mut a, 6, 6);
+  mn_je(mut a, pfx + "_s");
+  mn_lea_r_disp8(mut a, 8, 2, 1);
+  mn_str32_idx(mut a, 7, 8, 6);
+  mn_add_r_imm8(mut a, 2, 1);
+  a.label(pfx + "_s");
+  mn_mov_mr_r32_disp8(mut a, 7, 2, -4);
+  mn_ret(mut a);
+}
+// bn_cmp(rdi=a, rsi=b) -> eax (-1/0/1), top limb first.
+// rdx=a_top, rcx=b_top, r8=i, r9=x, r10=y
+fn emit_bn_cmp_amd64(mut a: Asm, pfx: string) {
+  mn_mov_r32_mr_disp8(mut a, 2, 7, -4);
+  mn_mov_r32_mr_disp8(mut a, 1, 6, -4);
+  mn_cmp_r64_r64(mut a, 1, 2);
+  mn_ja(mut a, pfx + "_bt");
+  a.emit8(233);
+  a.rel32(pfx + "_h", 0);
+  a.label(pfx + "_bt");
+  mn_mov_r64_r64(mut a, 2, 1);
+  a.label(pfx + "_h");
+  mn_mov_r64_r64(mut a, 8, 2);
+  a.label(pfx + "_l");
+  mn_ldr32_idx(mut a, 9, 7, 8);
+  mn_ldr32_idx(mut a, 10, 6, 8);
+  mn_cmp_r64_r64(mut a, 9, 10);
+  mn_je(mut a, pfx + "_n");
+  mn_ja(mut a, pfx + "_p");
+  mn_mov_r64_imm32(mut a, 0, -1);
+  mn_ret(mut a);
+  a.label(pfx + "_p");
+  mn_mov_r64_imm32(mut a, 0, 1);
+  mn_ret(mut a);
+  a.label(pfx + "_n");
+  mn_test_rr(mut a, 8, 8);
+  mn_je(mut a, pfx + "_z");
+  mn_add_r_imm8(mut a, 8, -1);
+  a.emit8(233);
+  a.rel32(pfx + "_l", 0);
+  a.label(pfx + "_z");
+  mn_mov_r64_imm32(mut a, 0, 0);
+  mn_ret(mut a);
+}
+// bn_sub(rdi=a, rsi=b): a -= b over [0, a_top], b's limbs read as
+// zero above b's top (caller guarantees a >= b; the borrow rides
+// i64 math exactly like the wasm lane). rdx=a_top, rcx=b_top,
+// r9=borrow, r10=i, rax=t, r8=y
+fn emit_bn_sub_amd64(mut a: Asm, pfx: string) {
+  mn_mov_r32_mr_disp8(mut a, 2, 7, -4);
+  mn_mov_r32_mr_disp8(mut a, 1, 6, -4);
+  mn_mov_r64_imm32(mut a, 9, 0);
+  mn_mov_r64_imm32(mut a, 10, 0);
+  a.label(pfx + "_l");
+  mn_cmp_r64_r64(mut a, 10, 2);
+  mn_ja(mut a, pfx + "_d");
+  mn_ldr32_idx(mut a, 0, 7, 10);
+  mn_cmp_r64_r64(mut a, 10, 1);
+  mn_ja(mut a, pfx + "_y0");
+  mn_ldr32_idx(mut a, 8, 6, 10);
+  a.emit8(233);
+  a.rel32(pfx + "_sb", 0);
+  a.label(pfx + "_y0");
+  mn_mov_r64_imm32(mut a, 8, 0);
+  a.label(pfx + "_sb");
+  mn_sub_r64_r64(mut a, 0, 8);
+  mn_sub_r64_r64(mut a, 0, 9);
+  mn_str32_idx(mut a, 7, 10, 0);
+  mn_test_rr(mut a, 0, 0);
+  mn_jns(mut a, pfx + "_nb");
+  mn_mov_r64_imm32(mut a, 9, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_nx", 0);
+  a.label(pfx + "_nb");
+  mn_mov_r64_imm32(mut a, 9, 0);
+  a.label(pfx + "_nx");
+  mn_add_r_imm8(mut a, 10, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_l", 0);
+  a.label(pfx + "_d");
+  mn_ret(mut a);
+}
+// bn_is_zero(rdi=a) -> eax. rdx=top, r8=i, r9=limb
+fn emit_bn_is_zero_amd64(mut a: Asm, pfx: string) {
+  mn_mov_r32_mr_disp8(mut a, 2, 7, -4);
+  mn_mov_r64_imm32(mut a, 8, 0);
+  a.label(pfx + "_l");
+  mn_cmp_r64_r64(mut a, 8, 2);
+  mn_ja(mut a, pfx + "_y");
+  mn_ldr32_idx(mut a, 9, 7, 8);
+  mn_test_rr(mut a, 9, 9);
+  mn_jne(mut a, pfx + "_n");
+  mn_add_r_imm8(mut a, 8, 1);
+  a.emit8(233);
+  a.rel32(pfx + "_l", 0);
+  a.label(pfx + "_n");
+  mn_mov_r64_imm32(mut a, 0, 0);
+  mn_ret(mut a);
+  a.label(pfx + "_y");
+  mn_mov_r64_imm32(mut a, 0, 1);
+  mn_ret(mut a);
+}
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
@@ -9361,6 +9692,31 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "nb_appbool" {
     // H3 cut 7c-4: the bool composite (the branch in asm)
     emit_nbappbool_amd64(mut a, "rt_bo");
+    return Result.Ok(0);
+  }
+  if name == "bn_set64" {
+    // F1: the bignum kernels (the f64 hole's R/S long division)
+    emit_bn_set64_amd64(mut a, "rt_bs6");
+    return Result.Ok(0);
+  }
+  if name == "bn_shl" {
+    emit_bn_shl_amd64(mut a, "rt_bsh");
+    return Result.Ok(0);
+  }
+  if name == "bn_mul10" {
+    emit_bn_mul10_amd64(mut a, "rt_bmu");
+    return Result.Ok(0);
+  }
+  if name == "bn_cmp" {
+    emit_bn_cmp_amd64(mut a, "rt_bcp");
+    return Result.Ok(0);
+  }
+  if name == "bn_sub" {
+    emit_bn_sub_amd64(mut a, "rt_bsb");
+    return Result.Ok(0);
+  }
+  if name == "bn_is_zero" {
+    emit_bn_is_zero_amd64(mut a, "rt_biz");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
@@ -10423,6 +10779,200 @@ fn emit_nbappbool_arm64(mut a: Asm, pfx: string) {
   mn_ldr_x30_post(mut a);
   mn_ret64(mut a);
 }
+// ---- F1: the bn_* bignum kernels (arm64) -----------------------------------
+// The wasm kernel_flt lane's exact algorithms, hand-ported (the
+// layout and invariant laws live at the amd64 block's head). The
+// count lanes ride W-form writes (X upper halves stay zero, so
+// the X-form compares and the [Xn, Xm, LSL #2] index seats read
+// them clean); the shl walk's widened math rides X-form ops so
+// the carry survives the 32-bit stores
+// bn_set64(x0=dst, x1=v): v as limbs, stale range cleared, top
+// updated. x9=hi, w10=new_top, x11=topaddr, w12=old_top, w13=i
+fn emit_bn_set64_arm64(mut a: Asm, pfx: string) {
+  mn_str_w_imm(mut a, 1, 0, 0);
+  mn_lsr_x_imm(mut a, 9, 1, 32);
+  mn_str_w_imm(mut a, 9, 0, 4);
+  mn_movz(mut a, 10, 0);
+  mn_cmp_reg(mut a, 9, 31);
+  mn_bcond(mut a, pfx + "_t", 0);
+  mn_movz(mut a, 10, 1);
+  a.label(pfx + "_t");
+  mn_sub_imm(mut a, 11, 0, 4);
+  mn_ldr_w_imm(mut a, 12, 11, 0);
+  mn_add_w_imm(mut a, 13, 10, 1);
+  a.label(pfx + "_clr");
+  mn_cmp_reg(mut a, 13, 12);
+  mn_bcond(mut a, pfx + "_st", 8);
+  mn_str_w_lsl2(mut a, 31, 0, 13);
+  mn_add_w_imm(mut a, 13, 13, 1);
+  mn_b(mut a, pfx + "_clr");
+  a.label(pfx + "_st");
+  mn_str_w_imm(mut a, 10, 11, 0);
+  mn_ret64(mut a);
+}
+// bn_shl(x0=dst, w1=bits): q=x9, r=x10, topaddr=x16, old_top=w11,
+// new_top=w12, i=w13, temp=x14, carry=x15
+fn emit_bn_shl_arm64(mut a: Asm, pfx: string) {
+  mn_lsr_w_imm(mut a, 9, 1, 5);
+  mn_lsl_x_imm(mut a, 10, 9, 5);
+  mn_sub_x(mut a, 10, 1, 10);
+  mn_sub_imm(mut a, 16, 0, 4);
+  mn_ldr_w_imm(mut a, 11, 16, 0);
+  mn_add_rr(mut a, 12, 11, 9);
+  mn_cmp_reg(mut a, 10, 31);
+  mn_bcond(mut a, pfx + "_nr", 0);
+  mn_add_imm(mut a, 12, 12, 1);
+  a.label(pfx + "_nr");
+  mn_subs_imm(mut a, 31, 12, 39);
+  mn_bcond(mut a, pfx + "_cap", 9);
+  mn_movz(mut a, 12, 39);
+  a.label(pfx + "_cap");
+  mn_mov_x(mut a, 13, 12);
+  a.label(pfx + "_mv");
+  mn_cmp_reg(mut a, 13, 9);
+  mn_bcond(mut a, pfx + "_z", 3);
+  mn_sub_x(mut a, 14, 13, 9);
+  mn_cmp_reg(mut a, 14, 11);
+  mn_bcond(mut a, pfx + "_z", 8);
+  mn_ldr_w_lsl2(mut a, 14, 0, 14);
+  mn_str_w_lsl2(mut a, 14, 0, 13);
+  mn_b(mut a, pfx + "_mvn");
+  a.label(pfx + "_z");
+  mn_str_w_lsl2(mut a, 31, 0, 13);
+  a.label(pfx + "_mvn");
+  mn_cbz(mut a, 13, pfx + "_bs0");
+  mn_sub_w_imm(mut a, 13, 13, 1);
+  mn_b(mut a, pfx + "_mv");
+  a.label(pfx + "_bs0");
+  mn_cbz(mut a, 10, pfx + "_st");
+  mn_movz(mut a, 15, 0);
+  mn_movz(mut a, 13, 0);
+  a.label(pfx + "_bs");
+  mn_cmp_reg(mut a, 13, 12);
+  mn_bcond(mut a, pfx + "_st", 8);
+  mn_ldr_w_lsl2(mut a, 14, 0, 13);
+  mn_lsl_x_reg(mut a, 14, 14, 10);
+  mn_orr_x(mut a, 14, 14, 15);
+  mn_str_w_lsl2(mut a, 14, 0, 13);
+  mn_lsr_x_imm(mut a, 15, 14, 32);
+  mn_add_w_imm(mut a, 13, 13, 1);
+  mn_b(mut a, pfx + "_bs");
+  a.label(pfx + "_st");
+  mn_str_w_imm(mut a, 12, 16, 0);
+  mn_ret64(mut a);
+}
+// bn_mul10(x0=dst): x9=topaddr, w10=top, x11=carry, w12=i, x13=t,
+// x14=the constant 10 / the top+1 index
+fn emit_bn_mul10_arm64(mut a: Asm, pfx: string) {
+  mn_sub_imm(mut a, 9, 0, 4);
+  mn_ldr_w_imm(mut a, 10, 9, 0);
+  mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 12, 0);
+  mn_movz(mut a, 14, 10);
+  a.label(pfx + "_l");
+  mn_cmp_reg(mut a, 12, 10);
+  mn_bcond(mut a, pfx + "_c", 8);
+  mn_ldr_w_lsl2(mut a, 13, 0, 12);
+  mn_madd(mut a, 13, 13, 14, 31);
+  mn_add_rr(mut a, 13, 13, 11);
+  mn_str_w_lsl2(mut a, 13, 0, 12);
+  mn_lsr_x_imm(mut a, 11, 13, 32);
+  mn_add_w_imm(mut a, 12, 12, 1);
+  mn_b(mut a, pfx + "_l");
+  a.label(pfx + "_c");
+  mn_cbz(mut a, 11, pfx + "_s");
+  mn_add_w_imm(mut a, 14, 10, 1);
+  mn_str_w_lsl2(mut a, 11, 0, 14);
+  mn_add_w_imm(mut a, 10, 10, 1);
+  a.label(pfx + "_s");
+  mn_str_w_imm(mut a, 10, 9, 0);
+  mn_ret64(mut a);
+}
+// bn_cmp(x0=a, x1=b) -> w0 (-1/0/1): w10=a_top/b_top, w11=b_top,
+// w12=i, w13=x, w14=y
+fn emit_bn_cmp_arm64(mut a: Asm, pfx: string) {
+  mn_sub_imm(mut a, 9, 0, 4);
+  mn_ldr_w_imm(mut a, 10, 9, 0);
+  mn_sub_imm(mut a, 9, 1, 4);
+  mn_ldr_w_imm(mut a, 11, 9, 0);
+  mn_cmp_reg(mut a, 10, 11);
+  mn_bcond(mut a, pfx + "_h", 2);
+  mn_mov_x(mut a, 10, 11);
+  a.label(pfx + "_h");
+  mn_mov_x(mut a, 12, 10);
+  a.label(pfx + "_l");
+  mn_ldr_w_lsl2(mut a, 13, 0, 12);
+  mn_ldr_w_lsl2(mut a, 14, 1, 12);
+  mn_cmp_reg(mut a, 13, 14);
+  mn_bcond(mut a, pfx + "_n", 0);
+  mn_bcond(mut a, pfx + "_p", 8);
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label(pfx + "_p");
+  mn_movz(mut a, 0, 1);
+  mn_ret64(mut a);
+  a.label(pfx + "_n");
+  mn_cbz(mut a, 12, pfx + "_z");
+  mn_sub_w_imm(mut a, 12, 12, 1);
+  mn_b(mut a, pfx + "_l");
+  a.label(pfx + "_z");
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// bn_sub(x0=a, x1=b): w10=a_top, w11=b_top, x12=borrow, w13=i,
+// x14=t, x15=y
+fn emit_bn_sub_arm64(mut a: Asm, pfx: string) {
+  mn_sub_imm(mut a, 9, 0, 4);
+  mn_ldr_w_imm(mut a, 10, 9, 0);
+  mn_sub_imm(mut a, 9, 1, 4);
+  mn_ldr_w_imm(mut a, 11, 9, 0);
+  mn_movz(mut a, 12, 0);
+  mn_movz(mut a, 13, 0);
+  a.label(pfx + "_l");
+  mn_cmp_reg(mut a, 13, 10);
+  mn_bcond(mut a, pfx + "_d", 8);
+  mn_ldr_w_lsl2(mut a, 14, 0, 13);
+  mn_cmp_reg(mut a, 13, 11);
+  mn_bcond(mut a, pfx + "_y0", 8);
+  mn_ldr_w_lsl2(mut a, 15, 1, 13);
+  mn_b(mut a, pfx + "_sb");
+  a.label(pfx + "_y0");
+  mn_movz(mut a, 15, 0);
+  a.label(pfx + "_sb");
+  mn_sub_x(mut a, 14, 14, 15);
+  mn_sub_x(mut a, 14, 14, 12);
+  mn_str_w_lsl2(mut a, 14, 0, 13);
+  mn_cmp_reg(mut a, 14, 31);
+  mn_bcond(mut a, pfx + "_bo", 4);
+  mn_movz(mut a, 12, 0);
+  mn_b(mut a, pfx + "_nx");
+  a.label(pfx + "_bo");
+  mn_movz(mut a, 12, 1);
+  a.label(pfx + "_nx");
+  mn_add_w_imm(mut a, 13, 13, 1);
+  mn_b(mut a, pfx + "_l");
+  a.label(pfx + "_d");
+  mn_ret64(mut a);
+}
+// bn_is_zero(x0=a) -> w0: w10=top, w11=i, w12=limb
+fn emit_bn_is_zero_arm64(mut a: Asm, pfx: string) {
+  mn_sub_imm(mut a, 9, 0, 4);
+  mn_ldr_w_imm(mut a, 10, 9, 0);
+  mn_movz(mut a, 11, 0);
+  a.label(pfx + "_l");
+  mn_cmp_reg(mut a, 11, 10);
+  mn_bcond(mut a, pfx + "_y", 8);
+  mn_ldr_w_lsl2(mut a, 12, 0, 11);
+  mn_cbnz(mut a, 12, pfx + "_n");
+  mn_add_w_imm(mut a, 11, 11, 1);
+  mn_b(mut a, pfx + "_l");
+  a.label(pfx + "_n");
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label(pfx + "_y");
+  mn_movz(mut a, 0, 1);
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -10630,6 +11180,31 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "nb_appbool" {
     // H3 cut 7c-4: the bool composite (the branch in asm)
     emit_nbappbool_arm64(mut a, "rt_bo");
+    return Result.Ok(0);
+  }
+  if name == "bn_set64" {
+    // F1: the bignum kernels (the f64 hole's R/S long division)
+    emit_bn_set64_arm64(mut a, "rt_bs6");
+    return Result.Ok(0);
+  }
+  if name == "bn_shl" {
+    emit_bn_shl_arm64(mut a, "rt_bsh");
+    return Result.Ok(0);
+  }
+  if name == "bn_mul10" {
+    emit_bn_mul10_arm64(mut a, "rt_bmu");
+    return Result.Ok(0);
+  }
+  if name == "bn_cmp" {
+    emit_bn_cmp_arm64(mut a, "rt_bcp");
+    return Result.Ok(0);
+  }
+  if name == "bn_sub" {
+    emit_bn_sub_arm64(mut a, "rt_bsb");
+    return Result.Ok(0);
+  }
+  if name == "bn_is_zero" {
+    emit_bn_is_zero_arm64(mut a, "rt_biz");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
