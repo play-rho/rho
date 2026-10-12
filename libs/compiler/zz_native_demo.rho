@@ -45,6 +45,13 @@ use backends.native.mn_mov_r32_mr_disp8;
 use backends.native.mn_ldr_w_imm;
 use backends.native.rt_emit_pt_amd64;
 use backends.native.rt_emit_pt_arm64;
+use backends.native.mn_movq_gpr_xmm;
+use backends.native.mn_fmov_d_x;
+use backends.native.mn_mov_r64_r64;
+use backends.native.mn_mov_r64_imm32;
+use backends.native.mn_lea_rsp_off32;
+use backends.native.mn_movb_mr_imm8;
+use backends.native.mn_call;
 use backends.native.mn_add_imm;
 use backends.native.elf_static_rw;
 use driver.build_native;
@@ -1045,6 +1052,141 @@ fn f1_body_arm64() -> Result[[]u8, string] {
   mn_bl(mut a, "fn_nexit");
   // the rt blob rides the SAME Asm (the amd64 twin's law)
   let names = ["nwrite", "nexit", "nsprint_i64", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"];
+  let mut z = 0;
+  while z < len(names) {
+    let nm = names[z];
+    a.label("fn_" + nm);
+    match rt_emit_pt_arm64(nm, mut a, 0) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    z = z + 1;
+  }
+  return a.finish_branches();
+}
+
+// F2: the float-text exec proofs — the wasm lane's sprint_f64
+// goldens over nflt_sprint, both ISAs, one value per line (the
+// specials ride at the tail: inf/-inf/nan). exit(0); the smoke
+// asserts all 20 lines byte-identical across the two roads
+fn f2_body_amd64() -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(64);
+  mn_movb_mr_imm8(mut a, 4, 0, 10);
+  let vals: []i64 = [
+    0,
+    -9223372036854775808,
+    4607182418800017408,
+    -4613937818241073152,
+    4591870180066957722,
+    4599075939470750515,
+    4614256656552045848,
+    4907451598986591450,
+    4547007122018943789,
+    4532020583610935537,
+    4921056587992461136,
+    1,
+    4503599627370496,
+    9218868437227405311,
+    4604084842976311981,
+    4599676419421066581,
+    4604084842976311981,
+    9218868437227405312,
+    -4503599627370496,
+    9221120237041090560
+  ];
+  let mut i = 0;
+  while i < len(vals) {
+    mn_movabs(mut a, 0, vals[i]);
+    mn_movq_gpr_xmm(mut a, 0, 0);
+    mn_lea_rsp_off32(mut a, 7, 16);
+    mn_call(mut a, "fn_nflt_sprint");
+    mn_mov_r64_imm32(mut a, 7, 1);
+    mn_lea_rsp_off32(mut a, 6, 16);
+    mn_call(mut a, "fn_nwrite");
+    mn_mov_r64_imm32(mut a, 7, 1);
+    mn_mov_r64_r64(mut a, 6, 4);
+    mn_mov_r64_imm32(mut a, 2, 1);
+    mn_call(mut a, "fn_nwrite");
+    i = i + 1;
+  }
+  mn_mov_r64_imm32(mut a, 7, 0);
+  mn_call(mut a, "fn_nexit");
+  let names = ["nwrite", "nexit", "nflt_sprint", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero", "bn_digstep"];
+  let mut z = 0;
+  while z < len(names) {
+    let nm = names[z];
+    a.label("fn_" + nm);
+    match rt_emit_pt_amd64(nm, mut a, 0) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    z = z + 1;
+  }
+  return a.finish();
+}
+
+fn f2_body_arm64() -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  mn_sub_imm(mut a, 31, 31, 64);
+  mn_movz(mut a, 14, 10);
+  mn_strb_imm(mut a, 14, 31, 0);
+  let vals: []i64 = [
+    0,
+    -9223372036854775808,
+    4607182418800017408,
+    -4613937818241073152,
+    4591870180066957722,
+    4599075939470750515,
+    4614256656552045848,
+    4907451598986591450,
+    4547007122018943789,
+    4532020583610935537,
+    4921056587992461136,
+    1,
+    4503599627370496,
+    9218868437227405311,
+    4604084842976311981,
+    4599676419421066581,
+    4604084842976311981,
+    9218868437227405312,
+    -4503599627370496,
+    9221120237041090560
+  ];
+  let mut i = 0;
+  while i < len(vals) {
+    mn_movz(mut a, 9, (vals[i] & 65535) as i32);
+    let mut hw = 1;
+    while hw < 4 {
+      let slice = vals[i] >> (hw * 16) as i64 & 65535;
+      if slice != 0 {
+        mn_movk_hw(mut a, 9, slice as i32, hw);
+      }
+      hw = hw + 1;
+    }
+    mn_fmov_d_x(mut a, 0, 9);
+    mn_add_imm(mut a, 0, 31, 16);
+    mn_bl(mut a, "fn_nflt_sprint");
+    mn_mov_x(mut a, 2, 0);
+    mn_movz(mut a, 0, 1);
+    mn_add_imm(mut a, 1, 31, 16);
+    mn_bl(mut a, "fn_nwrite");
+    mn_movz(mut a, 0, 1);
+    mn_add_imm(mut a, 1, 31, 0);
+    mn_movz(mut a, 2, 1);
+    mn_bl(mut a, "fn_nwrite");
+    i = i + 1;
+  }
+  mn_movz(mut a, 0, 0);
+  mn_bl(mut a, "fn_nexit");
+  let names = ["nwrite", "nexit", "nflt_sprint", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero", "bn_digstep"];
   let mut z = 0;
   while z < len(names) {
     let nm = names[z];
@@ -2121,6 +2263,36 @@ fn main() {
           Result.Err(e2) => { printf("ERR f1-stub-v {}\n", e2); },
           Result.Ok(full) => {
             printf("=arm64bn\n");
+            dump(EM_AARCH64, full);
+          },
+        }
+      },
+    }
+  };
+  // F2: the float-text walk's exec proofs — 20 golden lines each,
+  // byte-identical across the ISAs (asserted by native_smoke)
+  {
+    match f2_body_amd64() {
+      Result.Err(e) => { printf("ERR f2-body-a {}\n", e); },
+      Result.Ok(body) => {
+        match entry_stub_amd64(body) {
+          Result.Err(e2) => { printf("ERR f2-stub-a {}\n", e2); },
+          Result.Ok(full) => {
+            printf("=amd64f64\n");
+            dump(EM_X86_64, full);
+          },
+        }
+      },
+    }
+  };
+  {
+    match f2_body_arm64() {
+      Result.Err(e) => { printf("ERR f2-body-v {}\n", e); },
+      Result.Ok(body) => {
+        match entry_stub_arm64(body) {
+          Result.Err(e2) => { printf("ERR f2-stub-v {}\n", e2); },
+          Result.Ok(full) => {
+            printf("=arm64f64\n");
             dump(EM_AARCH64, full);
           },
         }

@@ -55,7 +55,8 @@ amd64rt arm64rt \
 amd64alloc arm64alloc \
 amd64print arm64print \
 amd64sprint arm64sprint \
-amd64bn arm64bn"
+amd64bn arm64bn \
+amd64f64 arm64f64"
 
 for sec in $SECS; do
   awk -v sec="=$sec" '
@@ -140,6 +141,8 @@ for sec in $SECS; do
   [ "$sec" = "arm64sprint" ] && want=0
   [ "$sec" = "amd64bn" ] && want=7
   [ "$sec" = "arm64bn" ] && want=7
+  [ "$sec" = "amd64f64" ] && want=0
+  [ "$sec" = "arm64f64" ] && want=0
   plat=linux/amd64
   [ "$sec" = "arm64isel" ] && plat=linux/arm64
   [ "$sec" = "arm64iselbr" ] && plat=linux/arm64
@@ -166,6 +169,7 @@ for sec in $SECS; do
   [ "$sec" = "arm64print" ] && plat=linux/arm64
   [ "$sec" = "arm64sprint" ] && plat=linux/arm64
   [ "$sec" = "arm64bn" ] && plat=linux/arm64
+  [ "$sec" = "arm64f64" ] && plat=linux/arm64
   cp "$TMP/demo_$sec" "$TMP/demo"
   out=$(cap 55 docker run --rm --platform "$plat" \
         -v "$TMP:/smoke" "$ALPINE" \
@@ -250,6 +254,34 @@ for sec in $SECS; do
         || fail "$sec stdout: expected line4 9223372036854775807, got ($out)"
       printf '%s\n' "$out" | sed -n '5p' | grep -q '^-9223372036854775808$' \
         || fail "$sec stdout: expected line5 -9223372036854775808, got ($out)"
+      ;;
+    # F2: the float text — the wasm lane's sprint_f64 goldens, all
+    # 20 lines exact on BOTH ISAs (byte-identical across the roads)
+    amd64f64|arm64f64)
+      f64_want="0
+-0
+1.0
+-1.5
+0.10000000000000001
+0.29999999999999999
+3.1415926535897931
+123456789012345680000.0
+0.0001
+1.0000000000000001e-5
+1e21
+4.9406564584124654e-324
+2.2250738585072014e-308
+1.7976931348623157e308
+0.65610000000000002
+0.33333333333333331
+0.65610000000000002
+inf
+-inf
+nan"
+      printf '%s\n' "$out" | sed -n '1,20p' > "$TMP/f64_got"
+      printf '%s\n' "$f64_want" > "$TMP/f64_want"
+      cmp -s "$TMP/f64_got" "$TMP/f64_want" \
+        || fail "$sec stdout: the f64 golden walk differs ($(diff "$TMP/f64_got" "$TMP/f64_want" | head -3))"
       ;;
   esac
   say "leg 2 ok: $sec exit($want) under $plat"

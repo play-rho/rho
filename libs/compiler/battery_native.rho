@@ -49,6 +49,13 @@ use backends.native.mn_lsl_x_imm;
 use backends.native.mn_lsl_x_reg;
 use backends.native.mn_orr_x;
 use backends.native.mn_movn_x;
+use backends.native.mn_shl_r64_imm;
+use backends.native.mn_movq_xmm_gpr;
+use backends.native.mn_movq_gpr_xmm;
+use backends.native.mn_ldrb8_idx;
+use backends.native.mn_strb8_idx;
+use backends.native.mn_fmov_x_d;
+use backends.native.mn_fmov_d_x;
 use backends.native.mn_mov_r32_mr_disp8;
 use backends.native.mn_mov_mr_r32_disp8;
 use battery_stmt.str_contains;
@@ -5137,5 +5144,299 @@ test "native rt F1: the bn kernels build; the walk's mnemonics pin their bytes" 
       },
     }
     ki = ki + 1;
+  }
+}
+
+test "native rt F2: the float-text walk's mnemonics pin their bytes" {
+  // CUT F2's helpers, byte-pinned against the system assembler
+  // (as --64 / as -m aarch64) before any caller existed — the
+  // F1-prep standing law. The exec proof rides the smoke's
+  // amd64f64 rows (17 wasm-golden lines)
+  // shl r64, imm8 (REX.W C1 /4 ib — always the long form; as
+  // shortens shl rsi,1 to D1, an equivalent encoding)
+  let mut b1 = Asm.new();
+  mn_shl_r64_imm(mut b1, 0, 12);
+  match b1.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 72 && b[1] == 193 && b[2] == 224 && b[3] == 12);
+    },
+    Result.Err(e) => {
+      panic("shl12: " + e);
+    },
+  }
+  let mut b2 = Asm.new();
+  mn_shl_r64_imm(mut b2, 8, 31);
+  match b2.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 73 && b[1] == 193 && b[2] == 224 && b[3] == 31);
+    },
+    Result.Err(e) => {
+      panic("shl31: " + e);
+    },
+  }
+  // movq r64, xmm (66 REX.WB 0F 7E /r — reg seats the XMM): the
+  // low row, the REX.B row, and the R+B row
+  let mut b3 = Asm.new();
+  mn_movq_xmm_gpr(mut b3, 0, 0);
+  match b3.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 72 && b[2] == 15);
+      assert(b[3] == 126 && b[4] == 192);
+    },
+    Result.Err(e) => {
+      panic("movq-l: " + e);
+    },
+  }
+  let mut b4 = Asm.new();
+  mn_movq_xmm_gpr(mut b4, 15, 7);
+  match b4.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 73 && b[2] == 15);
+      assert(b[3] == 126 && b[4] == 255);
+    },
+    Result.Err(e) => {
+      panic("movq-b: " + e);
+    },
+  }
+  let mut b5 = Asm.new();
+  mn_movq_xmm_gpr(mut b5, 8, 3);
+  match b5.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 73 && b[2] == 15);
+      assert(b[3] == 126 && b[4] == 216);
+    },
+    Result.Err(e) => {
+      panic("movq-rb: " + e);
+    },
+  }
+  // movq xmm, r64 (66 REX.WB 0F 6E /r — the seat twin)
+  let mut b6 = Asm.new();
+  mn_movq_gpr_xmm(mut b6, 0, 0);
+  match b6.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 72 && b[2] == 15);
+      assert(b[3] == 110 && b[4] == 192);
+    },
+    Result.Err(e) => {
+      panic("movqs-l: " + e);
+    },
+  }
+  let mut b7 = Asm.new();
+  mn_movq_gpr_xmm(mut b7, 7, 15);
+  match b7.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 73 && b[2] == 15);
+      assert(b[3] == 110 && b[4] == 255);
+    },
+    Result.Err(e) => {
+      panic("movqs-b: " + e);
+    },
+  }
+  let mut b8 = Asm.new();
+  mn_movq_gpr_xmm(mut b8, 3, 8);
+  match b8.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 73 && b[2] == 15);
+      assert(b[3] == 110 && b[4] == 216);
+    },
+    Result.Err(e) => {
+      panic("movqs-rb: " + e);
+    },
+  }
+  // movzx r64, byte [base+idx] (REX.WRB 0F B6 /r + SIB x1): the
+  // plain row, the R+B row, and the two rbp/r13-base rows (mod=01
+  // + disp8 0 — the 7a/7c escape law)
+  let mut b9 = Asm.new();
+  mn_ldrb8_idx(mut b9, 0, 3, 2);
+  match b9.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 72 && b[1] == 15 && b[2] == 182);
+      assert(b[3] == 4 && b[4] == 19);
+    },
+    Result.Err(e) => {
+      panic("ldrb-l: " + e);
+    },
+  }
+  let mut b10 = Asm.new();
+  mn_ldrb8_idx(mut b10, 8, 12, 1);
+  match b10.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 77 && b[1] == 15 && b[2] == 182);
+      assert(b[3] == 4 && b[4] == 12);
+    },
+    Result.Err(e) => {
+      panic("ldrb-b: " + e);
+    },
+  }
+  let mut b11 = Asm.new();
+  mn_ldrb8_idx(mut b11, 9, 5, 13);
+  match b11.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 6);
+      assert(b[0] == 78 && b[1] == 15 && b[2] == 182);
+      assert(b[3] == 76 && b[4] == 45 && b[5] == 0);
+    },
+    Result.Err(e) => {
+      panic("ldrb-bp: " + e);
+    },
+  }
+  let mut b12 = Asm.new();
+  mn_ldrb8_idx(mut b12, 10, 13, 9);
+  match b12.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 6);
+      assert(b[0] == 79 && b[1] == 15 && b[2] == 182);
+      assert(b[3] == 84 && b[4] == 13 && b[5] == 0);
+    },
+    Result.Err(e) => {
+      panic("ldrb-r13: " + e);
+    },
+  }
+  // mov [base+idx], r8 (88 /r + SIB x1 — byte regs above bl NEED
+  // their REX; the bare 0x40 row omits it)
+  let mut b13 = Asm.new();
+  mn_strb8_idx(mut b13, 3, 2, 0);
+  match b13.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 136 && b[1] == 4 && b[2] == 19);
+    },
+    Result.Err(e) => {
+      panic("strb-l: " + e);
+    },
+  }
+  let mut b14 = Asm.new();
+  mn_strb8_idx(mut b14, 12, 1, 8);
+  match b14.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 69 && b[1] == 136 && b[2] == 4 && b[3] == 12);
+    },
+    Result.Err(e) => {
+      panic("strb-r: " + e);
+    },
+  }
+  let mut b15 = Asm.new();
+  mn_strb8_idx(mut b15, 5, 13, 9);
+  match b15.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 70 && b[1] == 136 && b[2] == 76);
+      assert(b[3] == 45 && b[4] == 0);
+    },
+    Result.Err(e) => {
+      panic("strb-bp: " + e);
+    },
+  }
+  let mut b16 = Asm.new();
+  mn_strb8_idx(mut b16, 13, 9, 10);
+  match b16.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 71 && b[1] == 136 && b[2] == 84);
+      assert(b[3] == 13 && b[4] == 0);
+    },
+    Result.Err(e) => {
+      panic("strb-r13: " + e);
+    },
+  }
+  // FMOV Xd, Dn / FMOV Dd, Xn (9E660000 / 9E670000 — the f64
+  // lane's bits read and its seat twin)
+  let mut b17 = Asm.new();
+  mn_fmov_x_d(mut b17, 0, 0);
+  match b17.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 0 && b[1] == 0 && b[2] == 102 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovx-l: " + e);
+    },
+  }
+  let mut b18 = Asm.new();
+  mn_fmov_x_d(mut b18, 5, 31);
+  match b18.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 229 && b[1] == 3 && b[2] == 102 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovx-v31: " + e);
+    },
+  }
+  let mut b19 = Asm.new();
+  mn_fmov_x_d(mut b19, 21, 7);
+  match b19.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 245 && b[1] == 0 && b[2] == 102 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovx-mid: " + e);
+    },
+  }
+  let mut b20 = Asm.new();
+  mn_fmov_d_x(mut b20, 0, 0);
+  match b20.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 0 && b[1] == 0 && b[2] == 103 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovd-l: " + e);
+    },
+  }
+  let mut b21 = Asm.new();
+  mn_fmov_d_x(mut b21, 31, 5);
+  match b21.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 191 && b[1] == 0 && b[2] == 103 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovd-d31: " + e);
+    },
+  }
+  let mut b22 = Asm.new();
+  mn_fmov_d_x(mut b22, 7, 21);
+  match b22.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 167 && b[1] == 2 && b[2] == 103 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovd-mid: " + e);
+    },
+  }
+  // the F2 rt fns build — NOT standalone: nflt_sprint's body
+  // calls the bn kernels by label, so a lone build refuses on
+  // the dangling fn_bn_* names (npadb's own law); the pin rides
+  // the pooled multi-fn image with the walk's full dep set
+  let f2names = Vec[string] { buf: ["nflt_sprint", "bn_digstep", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"], n: 8 };
+  match rt_fns_bytes_amd64_pool(f2names, 0) {
+    Result.Err(e) => {
+      panic("F2 amd64 pooled: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) > 700);
+    },
+  }
+  match rt_fns_bytes_arm64_pool(f2names, 0) {
+    Result.Err(e) => {
+      panic("F2 arm64 pooled: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) > 700);
+    },
   }
 }

@@ -71,8 +71,8 @@ and `intrinsics.native` (D6).
 
       NEXT (the live view): the cross-module `Call` surface both
       isels still refuse; the H3 tails — the native float text
-      (the f64 hole, native17 the gate; F1 LANDED below, F2/F3
-      remain) and the format verb (native20 the gate; REGISTERED
+      (the f64 hole, native17 the gate; F1+F2 LANDED below, F3
+      remains) and the format verb (native20 the gate; REGISTERED
       below as cuts 7a–7b, riding cut 3's buf_alloc/append); the
       W.TV velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x
       row below.
@@ -116,7 +116,62 @@ and `intrinsics.native` (D6).
       #(32-s),#(31-s) W) — the X draft pinned imms at 63 and only
       the assembler cross-check caught it. THE F2/F3 SURFACE IS
       UNBLOCKED: the kernels exist on both roads, battery-pinned
-      and exec-proven.]
+      and exec-proven.
+      [CUT F2 LANDED 2026-10-12 session 41: the float text law
+      natively, both ISAs — nflt_sprint(v, out) -> L, the wasm
+      lane's print_f64/sprint_f64 law in one rt fn (the specials,
+      the R/S walk over the bn kernels — X scaling, leading-zero
+      skip, 17 significant digits + guard, half-even with the
+      9-carry chain, trailing-zero trim — and the notation render,
+      fixed iff 0 <= exp10+4 <= 24 else scientific with the
+      three-digit exponent), plus bn_digstep, the digit-step twin
+      (R *= 10; while R >= S: R -= S, dig++ — kf_next_dig's port,
+      the pointers on callee-saved seats across the nested kernel
+      calls). THE EXEC PROOF: the smoke's amd64f64/arm64f64 rows —
+      20 lines, the wasm sprint goldens (0/-0, 1.0/-1.5, 0.1, 0.3,
+      pi, 1e-4, 1e-5, 1e21, 1e22, 5e-324, min-normal, max,
+      1.2345678901234568e20, 0.6561, 1/3, inf/-inf/nan),
+      byte-identical on both ISAs, exit 0. SEVEN new mnemonics
+      battery-pinned against the system assembler (amd64
+      shl_r64_imm / the movq xmm<->gpr pair / the byte idx
+      ldrb8/strb8 pair with the rbp/r13 disp8-0 escape; arm64 the
+      FMOV Xd,Dn / Dd,Xn pair), 92/92. THE DEBUG STORY — FIVE
+      first-exec catches on the amd64 draft, the deepest found by
+      qemu -d cpu/exec traces + sentinel bisection (gdb ptrace is
+      dead inside the emulated container): (1) THE PARK ALIAS —
+      the i/guard park at [rsp+56] ALIASED R's count word at
+      [60..63]: every i write zeroed R's top (mul10 silently
+      degenerated to limb0-only math — right digits, wrong law),
+      and mul10's extension store wrote count=1 into i's high
+      half → i ≈ 2^32 → the wild [rbx+i] dig store — the 0.1
+      segfault at iteration 11, exactly when R's limb0 crossed
+      2^32 and fired the first extension (0.5 survived: R was 0,
+      no extension ever); the park moved to +48, the gap between
+      out and the slot headers, and the frame comment now carries
+      the law; (2) THE FRAME OVERFLOW — DIG[24] at +400 ends at
+      +424, one byte past a 416 frame into saved r13's low byte
+      (dig[16] silently corrupted it) — the frame is 432;
+      (3) THE UNZEROED SLOTS — the wasm lane rides zeroed STATIC
+      memory, a stack slot arrives with the previous call's
+      garbage, and bn_set64 reads the count word at base-4 as its
+      stale-range TOP — a garbage top walks the clear loop off
+      the frame, and garbage limbs above a real top break
+      bn_cmp's zeroed-slot invariant — the prologue now zeroes
+      [rsp+60, rsp+396) whole (42 qwords, out parked FIRST: the
+      zero loop's cursor clobbers rdi); (4) THE EXPONENT'S ZERO
+      TENS — e308 rendered e38: once the hundreds digit rode, the
+      draft fell into the two-digit form's <10 skip and dropped
+      the zero tens — the wasm law's three-digit form is
+      hundreds, tens UNCONDITIONAL, ones; (5) the arm64 twin's
+      own — the save block (x30 pre-store + 32 more) originally
+      let x21 land ON x30's slot (epilogue read x30 from x20's
+      slot), mn_movabs is AMD64-ONLY (it emitted 48-B8 garbage —
+      SIGILL on first exec; arm64 constants ride the movz/movk
+      ladder), and the newline write's sp seat rode the
+      REGISTER-MOVE form (reads XZR — write(1, NULL, 1), silent
+      EFAULT; sp seats ride ADD-immediate — the 7a/7c law, again).
+      F3 UNBLOCKED: sprint_f64_fix + the f64 hole unrefuses,
+      native17 becomes the float suite.]
       [format verb — CUT 7a LANDED 2026-10-12 session 38: the
       render-into-buffer cores, both ISAs, battery-pinned and
       exec-proven (the smoke's sprint sections print -42,
