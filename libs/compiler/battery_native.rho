@@ -32,6 +32,12 @@ use backends.native.rt_fn_bytes_arm64;
 use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
 use backends.native.demo_exit_arm64;
+use backends.native.mn_ldr32_idx;
+use backends.native.mn_str32_idx;
+use backends.native.mn_imul_r64;
+use backends.native.mn_ldr_w_lsl2;
+use backends.native.mn_str_w_lsl2;
+use backends.native.mn_madd;
 use battery_stmt.str_contains;
 use driver.build_native;
 use std.collections.Vec;
@@ -3023,6 +3029,138 @@ test "native 9a: the mnemonic layer — the entry stubs pin their whole bytes" {
       assert(b[4] == 168 && b[5] == 11 && b[6] == 128 && b[7] == 210);
       assert(b[8] == 1 && b[9] == 0 && b[10] == 0 && b[11] == 212);
       assert(b[12] == 192 && b[13] == 3 && b[14] == 95 && b[15] == 214);
+    },
+  }
+}
+test "native 9a/F1 prep: the bn limb-walk mnemonics pin their bytes (both ISAs)" {
+  // the six F1 helpers, each row byte-pinned against the system
+  // assembler's own encoding (clang -target x86_64 / as on arm64):
+  // the first draft's amd64 twins hardcoded modrm reg=0 (every
+  // destination but rax silently read rax) and swapped imul's
+  // reg/rm (the product landing in the SOURCE); the arm64 twins
+  // carried junk base constants (0xB8759C00 / 0xB814E000 — the
+  // latter decodes to the IMMEDIATE offset form). The corrected
+  // rows here are the pins that keep them from rotting unused
+  // (the mn_subs_imm lesson)
+  // mov r8d, [rsp + r9*4] — REX.R+X, reg=000 via R
+  let mut a1 = Asm.new();
+  mn_ldr32_idx(mut a1, 8, 4, 9);
+  match a1.finish() {
+    Result.Err(e) => {
+      panic("ldr32: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 70 && b[1] == 139 && b[2] == 4 && b[3] == 140);
+    },
+  }
+  // mov r15d, [r13 + r10*4] — REX.R+X+B, the r13 base rides
+  // mod=01 + disp8 0 (mod=00 base=101 means disp32, no base)
+  let mut a2 = Asm.new();
+  mn_ldr32_idx(mut a2, 15, 13, 10);
+  match a2.finish() {
+    Result.Err(e) => {
+      panic("ldr32-r13: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 71 && b[1] == 139 && b[2] == 124);
+      assert(b[3] == 149 && b[4] == 0);
+    },
+  }
+  // mov eax, [rbp + rcx*4] — all-low: NO REX, rbp base via mod=01
+  let mut a3 = Asm.new();
+  mn_ldr32_idx(mut a3, 0, 5, 1);
+  match a3.finish() {
+    Result.Err(e) => {
+      panic("ldr32-rbp: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 139 && b[1] == 68 && b[2] == 141 && b[3] == 0);
+    },
+  }
+  // mov [rsp + r9*4], r8d — the store twin seats the source in reg
+  let mut a4 = Asm.new();
+  mn_str32_idx(mut a4, 4, 9, 8);
+  match a4.finish() {
+    Result.Err(e) => {
+      panic("str32: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 70 && b[1] == 137 && b[2] == 4 && b[3] == 140);
+    },
+  }
+  // imul r8, r9 (REX.W+R+B; reg=dr rm=sr) and imul rax, r15 (B only)
+  let mut a5 = Asm.new();
+  mn_imul_r64(mut a5, 8, 9);
+  match a5.finish() {
+    Result.Err(e) => {
+      panic("imul: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 77 && b[1] == 15 && b[2] == 175 && b[3] == 193);
+    },
+  }
+  let mut a6 = Asm.new();
+  mn_imul_r64(mut a6, 0, 15);
+  match a6.finish() {
+    Result.Err(e) => {
+      panic("imul-rax: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 73 && b[1] == 15 && b[2] == 175 && b[3] == 199);
+    },
+  }
+  // LDR W3, [x5, x7, LSL #2] — 0xB86778A3 little-endian
+  let mut a7 = Asm.new();
+  mn_ldr_w_lsl2(mut a7, 3, 5, 7);
+  match a7.finish() {
+    Result.Err(e) => {
+      panic("ldr-w: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 163 && b[1] == 120 && b[2] == 103 && b[3] == 184);
+    },
+  }
+  // STR W3, [x5, x7, LSL #2] — 0xB82778A3
+  let mut a8 = Asm.new();
+  mn_str_w_lsl2(mut a8, 3, 5, 7);
+  match a8.finish() {
+    Result.Err(e) => {
+      panic("str-w: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 163 && b[1] == 120 && b[2] == 39 && b[3] == 184);
+    },
+  }
+  // LDR W9, [sp, x2, LSL #2] — the sp base row, 0xB8627BE9
+  let mut a9 = Asm.new();
+  mn_ldr_w_lsl2(mut a9, 9, 31, 2);
+  match a9.finish() {
+    Result.Err(e) => {
+      panic("ldr-w-sp: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 233 && b[1] == 123 && b[2] == 98 && b[3] == 184);
+    },
+  }
+  // MADD x1, x2, x3, x4 — 0x9B031041
+  let mut a10 = Asm.new();
+  mn_madd(mut a10, 1, 2, 3, 4);
+  match a10.finish() {
+    Result.Err(e) => {
+      panic("madd: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 65 && b[1] == 16 && b[2] == 3 && b[3] == 155);
     },
   }
 }

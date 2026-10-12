@@ -7646,6 +7646,60 @@ pub fn mn_shr_r64_1(mut a: Asm, r: i32) {
   a.emit8(m as u8);
   a.emit8(1);
 }
+// mov r32, [base + idx*4] (8B /r + SIB scale field=2, i.e. x4 — the
+// bn kernels' limb walk). REX.R/X/B extend reg/idx/base (a bare 0x40 is
+// omitted); the reg field rides the modrm — the first draft
+// hardcoded reg=0 and every destination but rax silently read
+// rax. Constraint: idx must not be rsp (SIB index=100 encodes NO
+// index); a base of rbp/r13 (base field 101) rides mod=01 with a
+// zero disp8 — mod=00 + base=101 would mean disp32, no base at all
+pub fn mn_ldr32_idx(mut a: Asm, dr: i32, br: i32, ir: i32) {
+  let rex = 64 | dr >> 3 << 2 | ir >> 3 << 1 | br >> 3;
+  if rex != 64 {
+    a.emit8(rex as u8);
+  }
+  a.emit8(139);
+  let m = (dr & 7) << 3 | 4;
+  let sib = 128 | (ir & 7) << 3 | br & 7;
+  if (br & 7) == 5 {
+    a.emit8((m | 64) as u8);
+    a.emit8(sib as u8);
+    a.emit8(0);
+  } else {
+    a.emit8(m as u8);
+    a.emit8(sib as u8);
+  }
+}
+// mov [base + idx*4], r32 (89 /r + SIB scale field=2 — the store
+// twin; same REX/SIB laws as mn_ldr32_idx, reg seats the SOURCE)
+pub fn mn_str32_idx(mut a: Asm, br: i32, ir: i32, sr: i32) {
+  let rex = 64 | sr >> 3 << 2 | ir >> 3 << 1 | br >> 3;
+  if rex != 64 {
+    a.emit8(rex as u8);
+  }
+  a.emit8(137);
+  let m = (sr & 7) << 3 | 4;
+  let sib = 128 | (ir & 7) << 3 | br & 7;
+  if (br & 7) == 5 {
+    a.emit8((m | 64) as u8);
+    a.emit8(sib as u8);
+    a.emit8(0);
+  } else {
+    a.emit8(m as u8);
+    a.emit8(sib as u8);
+  }
+}
+// imul dr, sr (REX.W 0F AF /r, reg=dr rm=sr — the bn kernels' limb
+// math; the first draft seated them swapped: a valid imul whose
+// product lands in the SOURCE — same value, wrong register)
+pub fn mn_imul_r64(mut a: Asm, dr: i32, sr: i32) {
+  let rex = 72 | dr >> 3 << 2 | sr >> 3;
+  a.emit8(rex as u8);
+  a.emit8(15);
+  a.emit8(175);
+  let m = 192 | (dr & 7) << 3 | sr & 7;
+  a.emit8(m as u8);
+}
 // mov dr8, [br] (8A /r mod=00 — the byte load twin of
 // mn_movb_mr_r8; the composite cores' sign move and value shifts)
 pub fn mn_ldrb_r8(mut a: Asm, dr: i32, br: i32) {
@@ -8162,6 +8216,28 @@ pub fn mn_ldr_x_lsl3(mut a: Asm, rt: i32, rn: i32, rm: i32) {
 // CBZ, the INVERTED test), Rt raw at bits 4:0 (imm19 owns 23:5)
 pub fn mn_cbnz(mut a: Asm, rt: i32, label: string) {
   a.note_branch(label, 3036676096 as u32 | rt as u32 & 31, 19);
+}
+// LDR Wt, [Xn, Xm, LSL #2] (the bn kernels' u32 limb walk —
+// register-offset, option=LSL, S=1; base 0xB8607800 is the
+// size=10 twin of mn_ldr_x_lsl3's 0xF8607800 — the first draft's
+// 0xB8759C00 carried junk in the Rm/option bits and OR-ing the
+// fields on top could never clean them)
+pub fn mn_ldr_w_lsl2(mut a: Asm, rt: i32, rn: i32, rm: i32) {
+  let w = 3093329920 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
+  a.emit32le(w as u32);
+}
+// STR Wt, [Xn, Xm, LSL #2] (the store twin — opc=00, base
+// 0xB8207800; the first draft's constant decoded to the IMMEDIATE
+// offset form, bit 21 clear)
+pub fn mn_str_w_lsl2(mut a: Asm, rt: i32, rn: i32, rm: i32) {
+  let w = 3089135616 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
+  a.emit32le(w as u32);
+}
+// MADD Xd, Xn, Xm, Xa (the limb multiply-accumulate; Rd = Xn*Xm
+// + Xa — the add-family extended-register form 0x9B000000)
+pub fn mn_madd(mut a: Asm, rd: i32, rn: i32, rm: i32, ra: i32) {
+  let w = 2600468480 as i64 | rm as i64 << 16 | ra as i64 << 10 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
 }
 // STRB Wt, [Xn, #imm12] (the byte-with-offset store)
 pub fn mn_strb_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
