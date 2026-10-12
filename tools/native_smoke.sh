@@ -274,7 +274,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native32; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native32 native35; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -407,6 +407,19 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^id-12345$' \
         || fail "cli32 $arch: the mixed row is wrong ($out)"
       say "leg 3 ok: native32 $arch builds int holes through the composite append cores (the scratch law)"
+    elif [ "$probe" = native35 ]; then
+      [ "$rc" = 0 ] || fail "cli35 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^ff FF 377 11111111$' \
+        || fail "cli35 $arch: the four-base row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^ffffffff$' \
+        || fail "cli35 $arch: the i32 mask row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^000000ff$' \
+        || fail "cli35 $arch: the base zfill row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[   ff   \]$' \
+        || fail "cli35 $arch: the base center row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^101$' \
+        || fail "cli35 $arch: the u32 binary row is wrong ($out)"
+      say "leg 3 ok: native35 $arch renders the base family through nb_appb (the letter-offset walk, the shared tail)"
     elif [ "$probe" = native30 ]; then
       [ "$rc" = 0 ] || fail "cli30 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^7$' \

@@ -4367,6 +4367,22 @@ test "native rt H3 cut 7c: the composite append cores land on both ISAs" {
     },
     Result.Ok(_) => {},
   }
+  // H3 cut 7c-2: nb_appb — the base family (x/X/o/b) rides the
+  // same scratch law (the letter-offset walk + the shared tail);
+  // native35 is the suite, both ISAs byte-identical with wasm
+  // through the diff leg
+  match build_native("tests/ir/native35.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format base directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native35.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format base directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
 }
 test "native seam H3: the Const term-arg seat builds on both ISAs (the cut-6a registered tail, closed)" {
   // copy-prop folds a single-use Const into a Br's arg seat —
@@ -4456,11 +4472,11 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
   // and native33 the DIRECTIVE gate (the pads fold into 7c's
   // composites) — one refusal per fixture: a build stops at the
   // first, so each named gate needs its own file
-  // H3 cut 7c-1 UNREFUSED the decimal int holes (plain +
-  // width/align/zfill through the composite append cores) —
-  // native32's must-build rows ride the 7c block; the remaining
-  // gates are the string directive (native33, 7c-3's pads core)
-  // and the base directive (native35, 7c-2's nb_appb)
+  // H3 cut 7c-1 UNREFUSED the decimal int holes and 7c-2 the
+  // base family (plain + width/align/zfill through the composite
+  // append cores) — native32/native35's must-build rows ride the
+  // 7c block; the remaining gate is the string directive
+  // (native33, 7c-3's pads core)
   match build_native("tests/ir/native33.rho", "amd64") {
     Result.Ok(_) => {
       panic("the format string directive must refuse");
@@ -4469,14 +4485,7 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
       assert(str_contains(e, "the native format string directive"));
     },
   }
-  match build_native("tests/ir/native35.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the format base directive must refuse");
-    },
-    Result.Err(e) => {
-      assert(str_contains(e, "the native format base directive"));
-    },
-  }
+
   // native34 pins the AGGREGATE hole's gate (the silent-fallthrough
   // defect's honest name — tuples ride a later cut)
   match build_native("tests/ir/native34.rho", "amd64") {

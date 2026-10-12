@@ -191,8 +191,21 @@ and `intrinsics.native` (D6).
       and the zero-flag test rides a SCRATCH — the in-place
       subtract wraps codes below 4 into huge negatives and every
       '<'/'^' fell through to right-align. Remaining 7c gates:
-      the string directive (7c-3's pads core), the base
-      directive (7c-2's nb_appb), the bool hole's fault.]
+      the string directive (7c-3's pads core), the bool hole's
+      fault.]
+      CUT 7c-2 LANDED (2026-10-12 session 39): nb_appb(sb0, sbl,
+      v, bspec, width, zalign) — the base family (x/X/o/b) rides
+      the same scratch law: bspec packs base + upper*256, the
+      letter-offset walk (emit_sprintb's law, no sign lane —
+      zfill's zeros start AT newP) over the SHARED pad/zfill/
+      emit tail both composites now factor (the register
+      contract documented at the tail). native35 = the suite,
+      both ISAs byte-identical with wasm. TWO more first-exec
+      catches: the amd64 decode's JAE rel32 wrote 0F 93 (SETAE's
+      opcode half — a byte store through rbx) instead of 0F 83;
+      the arm64 bspec compare repeated the zalign wrap lesson
+      (the in-place subs destroys the fallthrough's code — every
+      compare rides a scratch).]
 - [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
       format does not exist yet; ELF64 covers linux only), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —

@@ -8778,6 +8778,18 @@ fn emit_nbapp_amd64(mut a: Asm, pfx: string, sig: bool) {
   // L -> r11 (the total register)
   mn_lea_rsp_off32(mut a, 11, 1096);
   mn_sub_r64_r64(mut a, 11, 0);
+  // the shared pad/zfill/emit tail (the register contract in its own comment)
+  emit_nbapp_tail_amd64(mut a, pfx);
+}
+// H3 cut 7c: the shared pad/zfill/emit tail (amd64) — the
+// contract at entry: rax=P, r11=L (the total register), r8 =
+// zalign, r9 = width, rdi/rsi = the builder pair; the tail
+// leaves rax = the region start and seats r11 = the total into
+// the emit. The pad law: pad = width - L clamped at 0; zfill
+// seats a leading '-' leftmost (detected from the RENDERED byte)
+// with zeros to width; spaces ride the align code (center floors
+// before / ceils after, zero-count guarded)
+fn emit_nbapp_tail_amd64(mut a: Asm, pfx: string) {
   // the directive: pad = width - L; a nonpositive pad rides the
   // plain emit (P and the total already seated)
   mn_mov_r64_r64(mut a, 1, 9);
@@ -8921,6 +8933,60 @@ fn emit_nbapp_amd64(mut a: Asm, pfx: string, sig: bool) {
   a.emit8(196);
   a.emit32le(1096);
   mn_ret(mut a);
+}
+// H3 cut 7c-2: the base composite append core (amd64) —
+// nb_appb(sb0, sbl, v, bspec, width, zalign) -> k.append's
+// return. bspec packs base + upper*256 (base in {2,8,16}); the
+// walk is emit_sprintb's letter-offset law, the pads and zfill
+// ride the shared tail (base renders carry no sign — the zeros
+// start AT newP; the '-' detection never fires on digits)
+fn emit_nbappb_amd64(mut a: Asm, pfx: string) {
+  // the frame: 1096 bytes of render window, top = rsp+1095;
+  // reseat the directive lanes to the tail's contract: width
+  // (arg r8) -> r9, zalign (arg r9) -> r8
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(1096);
+  mn_mov_r64_r64(mut a, 10, 8);
+  mn_mov_r64_r64(mut a, 8, 9);
+  mn_mov_r64_r64(mut a, 9, 10);
+  // bspec: upper = bspec >= 256 (base rides the low byte); the
+  // divisor rcx = base, r11 = the letter offset
+  mn_mov_r64_imm32(mut a, 11, 256);
+  mn_cmp_r64_r64(mut a, 1, 11);
+  // jae rel32 (0F 83 — the first draft's 0F 93 is SETAE's
+  // opcode half and executed a byte store through rbx)
+  a.emit8(15);
+  a.emit8(131);
+  a.rel32(pfx + "_upp", 0);
+  mn_and_r_imm(mut a, 1, 255);
+  mn_mov_r64_imm32(mut a, 11, 39);
+  a.emit8(233);
+  a.rel32(pfx + "_div", 0);
+  a.label(pfx + "_upp");
+  mn_sub_r64_r64(mut a, 1, 11);
+  mn_mov_r64_imm32(mut a, 11, 7);
+  a.label(pfx + "_div");
+  // the walk (emit_sprintb's law, cursor at the top)
+  mn_lea_rsp_off32(mut a, 10, 1095);
+  mn_mov_r64_r64(mut a, 0, 2);
+  a.label(pfx + "_digit");
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_div_r64(mut a, 1);
+  mn_cmp_r_imm(mut a, 2, 10);
+  mn_jb(mut a, pfx + "_num");
+  mn_lea_rr(mut a, 2, 2, 11);
+  a.label(pfx + "_num");
+  mn_add_r8_imm8(mut a, 2, 48);
+  mn_movb_mr_r8(mut a, 10, 2);
+  mn_dec_r64(mut a, 10);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_digit");
+  mn_lea_r_disp8(mut a, 0, 10, 1);
+  mn_lea_rsp_off32(mut a, 11, 1096);
+  mn_sub_r64_r64(mut a, 11, 0);
+  emit_nbapp_tail_amd64(mut a, pfx);
 }
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
@@ -9116,6 +9182,11 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nb_appu" {
     emit_nbapp_amd64(mut a, "rt_au", false);
+    return Result.Ok(0);
+  }
+  if name == "nb_appb" {
+    // H3 cut 7c-2: the base composite append core
+    emit_nbappb_amd64(mut a, "rt_ab");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {
@@ -9914,6 +9985,14 @@ fn emit_nbapp_arm64(mut a: Asm, pfx: string, sig: bool) {
   // L -> x9 (the total register)
   mn_add_imm(mut a, 9, 31, 1104);
   mn_sub_x(mut a, 9, 9, 0);
+  // the shared pad/zfill/emit tail (the contract in its own comment)
+  emit_nbapp_tail_arm64(mut a, pfx);
+}
+// H3 cut 7c: the shared pad/zfill/emit tail (arm64) — the
+// contract at entry: x0=P, x9=L (the total register), x3=width,
+// x4=zalign, sb0 parked in x8, sbl at [sp+8]; the tail seats x9
+// = the total and restores the builder pair at the emit
+fn emit_nbapp_tail_arm64(mut a: Asm, pfx: string) {
   // the directive: pad = width - L in x16; LE covers the
   // negative AND zero cases in one branch (x3 keeps width)
   mn_subs_rr(mut a, 16, 3, 9);
@@ -10038,7 +10117,55 @@ fn emit_nbapp_arm64(mut a: Asm, pfx: string, sig: bool) {
   mn_bl(mut a, "fn_k.append");
   mn_add_imm(mut a, 31, 31, 1104);
   mn_ldr_x30_post(mut a);
-  mn_ret64(mut a);
+    mn_ret64(mut a);
+}
+// H3 cut 7c-2: the base composite append core (arm64) —
+// nb_appb(x0=sb0, x1=sbl, x2=v, x3=bspec, x4=width, x5=zalign)
+// -> k.append's return; bspec packs base + upper*256; the
+// letter-offset walk over the shared tail (no sign lane)
+fn emit_nbappb_arm64(mut a: Asm, pfx: string) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 1104);
+  // the builder parks (the decimal core's law)
+  mn_mov_x(mut a, 8, 0);
+  mn_str_x_imm(mut a, 1, 31, 8);
+  // reseat the directive lanes to the tail's contract:
+  // width (x4) -> x3, zalign (x5) -> x4 — x15 the courier
+  mn_mov_x(mut a, 15, 3);
+  mn_mov_x(mut a, 3, 4);
+  mn_mov_x(mut a, 4, 5);
+  // bspec: upper = bspec >= 256 — the compare rides a SCRATCH
+  // (the in-place subs wraps codes below 256 into huge
+  // negatives, the zalign lesson's own class); the divisor x13
+  // = base, x11 = the letter offset
+  mn_subs_imm(mut a, 6, 15, 256);
+  mn_bcond(mut a, pfx + "_upp", 2);
+  mn_mov_x(mut a, 13, 15);
+  mn_movz(mut a, 11, 39);
+  mn_b(mut a, pfx + "_dv");
+  a.label(pfx + "_upp");
+  mn_mov_x(mut a, 13, 6);
+  mn_movz(mut a, 11, 7);
+  a.label(pfx + "_dv");
+  // the walk (emit_sprintb's law, cursor at the top)
+  mn_add_imm(mut a, 10, 31, 1103);
+  mn_mov_x(mut a, 12, 2);
+  a.label(pfx + "_digit");
+  mn_udiv(mut a, 15, 12, 13);
+  mn_msub(mut a, 14, 15, 13, 12);
+  mn_subs_imm(mut a, 6, 14, 10);
+  mn_bcond(mut a, pfx + "_num", 11);
+  mn_add_rr(mut a, 14, 14, 11);
+  a.label(pfx + "_num");
+  mn_add_imm(mut a, 14, 14, 48);
+  mn_strb_imm(mut a, 14, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 12, 15);
+  mn_cbnz(mut a, 12, pfx + "_digit");
+  mn_add_imm(mut a, 0, 10, 1);
+  mn_add_imm(mut a, 9, 31, 1104);
+  mn_sub_x(mut a, 9, 9, 0);
+  emit_nbapp_tail_arm64(mut a, pfx);
 }
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
@@ -10232,6 +10359,11 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nb_appu" {
     emit_nbapp_arm64(mut a, "rt_au", false);
+    return Result.Ok(0);
+  }
+  if name == "nb_appb" {
+    // H3 cut 7c-2: the base composite append core
+    emit_nbappb_arm64(mut a, "rt_ab");
     return Result.Ok(0);
   }
   if name == "k.buf_fill" {

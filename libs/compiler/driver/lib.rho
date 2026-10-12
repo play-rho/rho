@@ -2450,7 +2450,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                           if tn2 == "npadb" {
                             wants_npadb = true;
                           }
-                          if tn2 == "nb_appi" || tn2 == "nb_appu" {
+                          if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" {
                             wants_nbapp = true;
                           }
                         },
@@ -2514,6 +2514,8 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   // format-verb user always trips kcalls
                   rt.push("nb_appi");
                   rt.push("nb_appu");
+                  // H3 cut 7c-2: the base family's composite
+                  rt.push("nb_appb");
                 }
               };
               let pool_top: i64 = if len(pool) > 0 {

@@ -6989,11 +6989,73 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     return;
   }
   if ty_is_int(at) {
-    // H3 cut 7c-2 carries the base family: x/X/o/b ride the
-    // nb_appb composite (the letter-offset walk inside its own
-    // frame)
+    // H3 cut 7c-2: the base family (x/X/o/b) rides the nb_appb
+    // composite — the letter-offset walk inside its own frame;
+    // the DECLARED width's mask rides IR ops exactly as the
+    // printf lane shapes it (bits==64 passes as-is)
     if d.base_ch != 0 {
-      lw.err = "lowering: the native format base directive rides cut 7c-2's nb_appb core";
+      let v = low_expr(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let wide0 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+      let bits: i64 = if same(at, Ty.I8) || same(at, Ty.U8) {
+        8
+      } else {
+        if same(at, Ty.I16) || same(at, Ty.U16) {
+          16
+        } else {
+          if same(at, Ty.I64) || same(at, Ty.U64) {
+            64
+          } else {
+            32
+          }
+        }
+      };
+      let wide = if bits == 64 {
+        wide0
+      } else {
+        let sh = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Shl, Val.I64(1), Val.I64(bits)));
+        let m = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(sh), Val.I64(1)));
+        lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.And, Val.Reg(wide0), Val.Reg(m)))
+      };
+      let base: i64 = if d.base_ch == 98 {
+        2
+      } else {
+        if d.base_ch == 111 {
+          8
+        } else {
+          16
+        }
+      };
+      let upper: i64 = if d.base_ch == 88 {
+        1
+      } else {
+        0
+      };
+      let bspec: i64 = base + upper * 256;
+      let align3: u8 = if d.align == 0 {
+        62
+      } else {
+        d.align
+      };
+      let acode3: i64 = if align3 == 60 {
+        1
+      } else {
+        if align3 == 94 {
+          3
+        } else {
+          2
+        }
+      };
+      let mut zalign3: i64 = acode3;
+      if d.zero {
+        zalign3 = acode3 + 4;
+      }
+      let npb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appb", vec6(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(wide), Val.I64(bspec), Val.I64(d.width as i64), Val.I64(zalign3))));
+      b.sb0 = npb;
+      let lenp3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(npb), Val.I64(8)));
+      b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp3), 0));
       return;
     }
     // prec on ints is inert on the wasm lane (fmt_hole reads it

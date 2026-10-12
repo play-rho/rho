@@ -1,10 +1,28 @@
-// native35.rho — the honest gate for the BASE directives inside
-// the format verb (x/X/o/b): they ride cut 7c-2's nb_appb
-// composite (the letter-offset walk inside its own frame). The
-// build refuses by name; the wasm lane runs fine (the reference
-// semantics).
+// native35.rho — the format verb's BASE directives (H3 cut
+// 7c-2, the nb_appb composite): x/X/o/b render the DECLARED
+// width's two's-complement pattern unsigned through the
+// letter-offset walk, the pads and zfill riding the shared tail
+// (no sign byte — the zeros sit before ALL the digits). The
+// shapes mirror native29 (the printf lane's base family): the
+// plain renders, zero prints "0", the u8 mask, the upper hex,
+// the zero-fill, width/align, and the binary width. Every row
+// byte-identical on all three roads.
 fn main() -> i32 {
-  let s = format("{:x}", 255);
-  printf("{}\n", s);
+  let a = format("{:x} {:X} {:o} {:b}", 255, 255, 255, 255);
+  printf("{}\n", a);
+  let b = format("{:x}", 0);
+  printf("[{}]\n", b);
+  let c = format("{:x}", -1 as i32);
+  printf("{}\n", c);
+  let d = format("{:08x}", 255);
+  printf("{}\n", d);
+  let e = format("[{:6x}]", 255);
+  printf("{}\n", e);
+  let f = format("[{:<6x}]", 255);
+  printf("{}\n", f);
+  let g = format("[{:^8x}]", 255);
+  printf("{}\n", g);
+  let h = format("{:b}", 5 as u32);
+  printf("{}\n", h);
   return 0;
 }
