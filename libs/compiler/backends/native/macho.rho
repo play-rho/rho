@@ -1,0 +1,406 @@
+// macho.rho — the Mach-O64 writer for arm64-mac (Phase N, row N1.1a):
+// the object-format half of the darwin target. The container is the
+// ld-shaped minimal dyld image the macOS 26 kernel accepts — the bare
+// 3-segment static shape (ELF-style, LC_UNIXTHREAD, no dyld) is KILLED
+// on arm64 macs even when properly ad-hoc signed, and the stripped
+// dyld shape (no SYMTAB/UUID/BUILD_VERSION) wedges dyld4 at exec
+// (probed empirically, session 47): dyld must be in the picture and
+// wants the full command set. Everything the program does stays raw
+// syscalls — dyld only starts it (LC_MAIN), libSystem is never linked.
+//
+// The ad-hoc code signature is computed IN-LANGUAGE (std.hash's
+// SHA-256): the kernel requires every arm64 executable signed; an
+// unsigned image dies SIGKILL, and the compiler cannot shell out to
+// codesign. CS blobs are BIG-ENDIAN (the byte order that cost the
+// probe its first three drafts); page hashes run at the 16 KiB host
+// page over [0, codeLimit).
+//
+// Laws: deterministic byte layout (the UUID is a FIXED constant, never
+// generated — two builds of the same image are byte-identical); the
+// one shape is arm64-mac (darwin-arm64, the Target the ABI tables
+// already name); refusals are by name (empty code, the sanity caps).
+use std.collections.Vec;
+use std.hash.sha256;
+
+// the mach_header_64 constants (little-endian container)
+pub const MH_EXECUTE: i32 = 2;
+// MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE (the ld default set;
+// PIE is cosmetic here — the image makes no absolute memory reference)
+pub const MH_FLAGS_DEFAULT: i32 = 2097285;
+pub const CPU_TYPE_ARM64: i32 = 16777228;
+pub const TEXT_BASE: i64 = 4294967296;
+// the host page: __TEXT/__LINKEDIT file and vm granularity, and the
+// code signature's hash page (pageSize log2 = 14)
+pub const MACHO_PAGE: i64 = 16384;
+// the image sanity cap (the elf writer's own law): a code image past
+// 64 MiB refuses by name instead of hashing 4096+ pages forever
+pub const MACHO_CODE_CAP: i64 = 67108864;
+
+struct W {
+  b: Vec[u8],
+}
+fn w8(mut w: W, v: i64) {
+  w.b.push((v & 255) as u8);
+}
+fn w32le(mut w: W, v: i64) {
+  w.b.push((v & 255) as u8);
+  w.b.push((v >> 8 & 255) as u8);
+  w.b.push((v >> 16 & 255) as u8);
+  w.b.push((v >> 24 & 255) as u8);
+}
+fn w64le(mut w: W, v: i64) {
+  let mut sh = 0;
+  while sh < 64 {
+    w.b.push((v >> sh as i64 & 255) as u8);
+    sh = sh + 8;
+  }
+}
+// CS blob fields are big-endian (the kernel's own byte order)
+fn w32be(mut w: W, v: i64) {
+  w.b.push((v >> 24 & 255) as u8);
+  w.b.push((v >> 16 & 255) as u8);
+  w.b.push((v >> 8 & 255) as u8);
+  w.b.push((v & 255) as u8);
+}
+// the CS blob magics (i64-bound: every one overflows the i32 literal
+// pin, and a pinned i32 sign-extends under the BE writer's shifts)
+pub const CSMAGIC_REQ: i64 = 4208856065;
+pub const CSMAGIC_CD: i64 = 4208856066;
+pub const CSMAGIC_SUPER: i64 = 4208856256;
+pub const CSMAGIC_CMS: i64 = 4208855809;
+pub const MH_MAGIC_64: i64 = 4277009103;
+pub const LC_MAIN_CMD: i64 = 2147483688;
+pub const S_TEXT_FLAGS: i64 = 2147484672;
+// the fixed UUID: deterministic by law (a generated one would break
+// the byte-identical rebuild canary)
+fn uuid_bytes() -> []u8 {
+  let b: []u8 = [1, 35, 69, 103, 137, 171, 205, 239, 1, 35, 69, 103, 137, 171, 205, 239];
+  return b;
+}
+
+// one segment_command_64 (+ its sections)
+fn macho_seg(mut w: W, name: string, vmaddr: i64, vmsize: i64, fileoff: i64, filesize: i64, maxprot: i64, initprot: i64, nsects: i64) {
+  w32le(mut w, 25);
+  w32le(mut w, 72 + 80 * nsects);
+  let mut ni = 0;
+  while ni < 16 {
+    if ni < len(name) as i32 {
+      w8(mut w, name[ni as usize] as i64);
+    } else {
+      w8(mut w, 0);
+    }
+    ni = ni + 1;
+  }
+  w64le(mut w, vmaddr);
+  w64le(mut w, vmsize);
+  w64le(mut w, fileoff);
+  w64le(mut w, filesize);
+  w32le(mut w, maxprot);
+  w32le(mut w, initprot);
+  w32le(mut w, nsects);
+  w32le(mut w, 0);
+}
+fn cstr(mut w: W, s: string) {
+  let mut i = 0;
+  while i < len(s) as i32 {
+    w8(mut w, s[i as usize] as i64);
+    i = i + 1;
+  }
+  w8(mut w, 0);
+}
+// a fixed-16-byte name field (section/segment names)
+fn cstr16(mut w: W, s: string) {
+  cstr(mut w, s);
+  let mut i = len(s) as i64 + 1;
+  while i < 16 {
+    w8(mut w, 0);
+    i = i + 1;
+  }
+}
+
+// the demo payload: exit(42) through the macOS arm64 syscall convention
+// (x16 = nr | 0x2000000, svc #0) — the twin of elf's demo_exit_arm64
+pub fn demo_exit_mac_arm64() -> []u8 {
+  let mut b = make([]u8, 16);
+  // movz x0, #42
+  b[0] = 64;
+  b[1] = 5;
+  b[2] = 128;
+  b[3] = 210;
+  // movz x16, #1
+  b[4] = 48;
+  b[5] = 0;
+  b[6] = 128;
+  b[7] = 210;
+  // movk x16, #0x200, lsl #16
+  b[8] = 16;
+  b[9] = 64;
+  b[10] = 160;
+  b[11] = 242;
+  // svc #0
+  b[12] = 1;
+  b[13] = 0;
+  b[14] = 0;
+  b[15] = 212;
+  return b;
+}
+
+// the load command stream; the sizes feed the text_off fixpoint, so it
+// runs more than once per build (pure byte assembly, no state)
+fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64) -> W {
+  let w = W { b: Vec[u8] { buf: [], n: 0 } };
+  let vmsz = le_off;
+  // LC_SEGMENT_64 __PAGEZERO (4 GiB guard, nothing mapped)
+  macho_seg(mut w, "__PAGEZERO", 0, 4294967296, 0, 0, 0, 0, 0);
+  // LC_SEGMENT_64 __TEXT: the whole image head (header + commands +
+  // code), R+X, one full 80-byte __text section
+  macho_seg(mut w, "__TEXT", TEXT_BASE, vmsz, 0, vmsz, 5, 5, 1);
+  cstr16(mut w, "__text");
+  cstr16(mut w, "__TEXT");
+  w64le(mut w, TEXT_BASE + text_off);
+  w64le(mut w, len(code) as i64);
+  w32le(mut w, text_off);
+  w32le(mut w, 2);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+  w32le(mut w, S_TEXT_FLAGS);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+  // LC_SEGMENT_64 __LINKEDIT: the signature area, R only
+  macho_seg(mut w, "__LINKEDIT", TEXT_BASE + vmsz, le_len, le_off, le_len, 1, 1, 0);
+  // LC_SYMTAB (empty — dyld requires the command to exist)
+  w32le(mut w, 2);
+  w32le(mut w, 24);
+  w32le(mut w, le_off + 8);
+  w32le(mut w, 0);
+  w32le(mut w, le_off + 8);
+  w32le(mut w, 4);
+  // LC_DYSYMTAB (all-zero fields, 80 bytes)
+  w32le(mut w, 11);
+  w32le(mut w, 80);
+  let mut zi = 0;
+  while zi < 18 {
+    w32le(mut w, 0);
+    zi = zi + 1;
+  }
+  // LC_LOAD_DYLINKER /usr/lib/dyld (13 + NUL padded to 16: cmdsize 28)
+  w32le(mut w, 14);
+  w32le(mut w, 28);
+  w32le(mut w, 12);
+  cstr16(mut w, "/usr/lib/dyld");
+  // LC_UUID (the fixed constant)
+  w32le(mut w, 27);
+  w32le(mut w, 24);
+  let uid = uuid_bytes();
+  let mut ui = 0;
+  while ui < 16 {
+    w8(mut w, uid[ui as usize] as i64);
+    ui = ui + 1;
+  }
+  // LC_BUILD_VERSION: platform macOS(1), minos 11.0.0, sdk 11.0.0,
+  // one tool entry (ld(3), version 0) — the 32-byte shape
+  w32le(mut w, 50);
+  w32le(mut w, 32);
+  w32le(mut w, 1);
+  w32le(mut w, 720896);
+  w32le(mut w, 720896);
+  w32le(mut w, 1);
+  w32le(mut w, 3);
+  w32le(mut w, 0);
+  // LC_MAIN (the entry offset inside __TEXT)
+  w32le(mut w, LC_MAIN_CMD);
+  w32le(mut w, 24);
+  w64le(mut w, text_off);
+  w64le(mut w, 0);
+  // LC_FUNCTION_STARTS (an 8-byte blob: one uleb run, terminated)
+  w32le(mut w, 38);
+  w32le(mut w, 16);
+  w32le(mut w, le_off);
+  w32le(mut w, 8);
+  // LC_DATA_IN_CODE (empty)
+  w32le(mut w, 41);
+  w32le(mut w, 16);
+  w32le(mut w, le_off + 8);
+  w32le(mut w, 0);
+  // LC_CODE_SIGNATURE
+  w32le(mut w, 29);
+  w32le(mut w, 16);
+  w32le(mut w, sig_off);
+  w32le(mut w, le_len - 16);
+  return w;
+}
+
+// the CodeDirectory's exact byte length for a page count: 48 fixed
+// bytes (v0x20100 — the shape codesign itself writes for ad-hoc), the
+// 10-byte ident run, two special slots, then one hash per page
+fn macho_cd_len(ncslots: i64) -> i64 {
+  return 48 + 10 + 64 + 32 * ncslots;
+}
+
+// write one static arm64-mac executable: `code` is the entry image
+// (entered through LC_MAIN at the __TEXT offset the commands pick).
+// The result is the whole file — deterministic byte-for-byte.
+pub fn macho_static(code: []u8) -> Result[[]u8, string] {
+  if len(code) == 0 {
+    return Result.Err("macho: empty code image");
+  }
+  if len(code) as i64 > MACHO_CODE_CAP {
+    return Result.Err("macho: the code image over the 64MiB sanity cap: " + format("{}", len(code) as i64));
+  }
+  // pass 1: the load command size fixes text_off (align4 fixpoint)
+  let code_len: i64 = len(code) as i64;
+  let mut text_off: i64 = 32;
+  let mut le_off: i64 = MACHO_PAGE;
+  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16);
+  let mut guard: i64 = 0;
+  while guard < 8 {
+    let want: i64 = (32 + cmds.b.len() as i64 + 3) / 4 * 4;
+    if want == text_off {
+      break;
+    }
+    text_off = want;
+    le_off = (text_off + code_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
+    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16);
+    guard = guard + 1;
+  }
+  // the signature's exact size (fixes le_len, the datasize, the file end)
+  let sig_off: i64 = le_off + 16;
+  let ncslots: i64 = (sig_off + MACHO_PAGE - 1) / MACHO_PAGE;
+  let cd_len: i64 = macho_cd_len(ncslots);
+  let sb_len: i64 = cd_len + 52;
+  let le_len: i64 = (16 + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
+  cmds = macho_cmds(code, text_off, le_off, le_len, sig_off);
+  // the image head: header + commands + code, padded to the page
+  let mut out = Vec[u8] { buf: [], n: 0 };
+  // the header
+  let h = W { b: Vec[u8] { buf: [], n: 0 } };
+  w32le(mut h, MH_MAGIC_64);
+  w32le(mut h, CPU_TYPE_ARM64 as i64);
+  w32le(mut h, 0);
+  w32le(mut h, MH_EXECUTE as i64);
+  w32le(mut h, 12);
+  w32le(mut h, cmds.b.len() as i64);
+  w32le(mut h, MH_FLAGS_DEFAULT as i64);
+  w32le(mut h, 0);
+  let mut hi = 0;
+  while hi < h.b.len() as i32 {
+    out.push(h.b.items()[hi as usize]);
+    hi = hi + 1;
+  }
+  let mut ci = 0;
+  while ci < cmds.b.len() as i32 {
+    out.push(cmds.b.items()[ci as usize]);
+    ci = ci + 1;
+  }
+  if out.len() as i64 > text_off {
+    return Result.Err("macho: the command stream overran text_off (internal)");
+  }
+  ci = 0;
+  while ci < len(code) as i32 {
+    out.push(code[ci as usize]);
+    ci = ci + 1;
+  }
+  while out.len() as i64 < le_off {
+    out.push(0);
+  }
+  // __LINKEDIT head: the function-starts blob (one 16-byte run,
+  // terminated), the empty strtab, the pad — 16 bytes to sig_off
+  out.push(16);
+  out.push(0);
+  let mut zi = 0;
+  while zi < 14 {
+    out.push(0);
+    zi = zi + 1;
+  }
+  if out.len() as i64 != sig_off {
+    return Result.Err("macho: the linkedit head misaligned (internal)");
+  }
+  // ---- the ad-hoc signature (big-endian blobs) ----
+  let img = out.items();
+  // the empty requirements set (12 bytes) — its hash rides slot -2
+  let req = W { b: Vec[u8] { buf: [], n: 0 } };
+  w32be(mut req, CSMAGIC_REQ);
+  w32be(mut req, 12);
+  let reqh = sha256(req.b.items());
+  // the CodeDirectory body
+  let cd = W { b: Vec[u8] { buf: [], n: 0 } };
+  w32be(mut cd, CSMAGIC_CD);
+  w32be(mut cd, cd_len);
+  w32be(mut cd, 131328);
+  w32be(mut cd, 2);
+  w32be(mut cd, 122);
+  w32be(mut cd, 48);
+  w32be(mut cd, 2);
+  w32be(mut cd, ncslots);
+  w32be(mut cd, sig_off);
+  w8(mut cd, 32);
+  w8(mut cd, 2);
+  w8(mut cd, 0);
+  w8(mut cd, 14);
+  w32be(mut cd, 0);
+  w32be(mut cd, 0);
+  cstr(mut cd, "rho-adhoc");
+  let mut ri = 0;
+  while ri < len(reqh) as i32 {
+    w8(mut cd, reqh[ri as usize] as i64);
+    ri = ri + 1;
+  }
+  let mut zi2 = 0;
+  while zi2 < 32 {
+    w8(mut cd, 0);
+    zi2 = zi2 + 1;
+  }
+  // the code hashes, one SHA-256 per 16 KiB page of [0, sig_off)
+  let mut page = make([]u8, MACHO_PAGE as usize, 0);
+  let mut pi = 0;
+  while pi < ncslots {
+    let mut bi = 0;
+    while bi < MACHO_PAGE {
+      let off = pi * MACHO_PAGE + bi;
+      if off < sig_off {
+        page[bi as usize] = img[off as usize];
+      } else {
+        page[bi as usize] = 0;
+      }
+      bi = bi + 1;
+    }
+    let ph = sha256(page);
+    let mut phi = 0;
+    while phi < len(ph) as i32 {
+      w8(mut cd, ph[phi as usize] as i64);
+      phi = phi + 1;
+    }
+    pi = pi + 1;
+  }
+  // the SuperBlob: index (CD at 36, requirements, the empty CMS wrapper)
+  let mut sb = W { b: Vec[u8] { buf: [], n: 0 } };
+  w32be(mut sb, CSMAGIC_SUPER);
+  w32be(mut sb, sb_len);
+  w32be(mut sb, 3);
+  w32be(mut sb, 0);
+  w32be(mut sb, 36);
+  w32be(mut sb, 2);
+  w32be(mut sb, 36 + cd_len);
+  w32be(mut sb, 65536);
+  w32be(mut sb, 36 + cd_len + 8);
+  let mut si = 0;
+  while si < cd.b.len() as i32 {
+    sb.b.push(cd.b.items()[si as usize]);
+    si = si + 1;
+  }
+  w32be(mut sb, CSMAGIC_REQ);
+  w32be(mut sb, 12);
+  w32be(mut sb, CSMAGIC_CMS);
+  w32be(mut sb, 8);
+  let mut fi = 0;
+  while fi < sb.b.len() as i32 {
+    out.push(sb.b.items()[fi as usize]);
+    fi = fi + 1;
+  }
+  let file_end = le_off + le_len;
+  while out.len() as i64 < file_end {
+    out.push(0);
+  }
+  return Result.Ok(out.items());
+}

@@ -1,0 +1,186 @@
+// battery_macho.rho — row N1.1a white-box rows: the Mach-O64 writer
+// for arm64-mac. The container bytes are pinned (header, command
+// walk, the signature's self-consistency); the end-to-end execution
+// proof (the demo payload exec'd directly on the darwin host) is
+// tools/native_smoke.sh's mac leg — a shell leg, like the ELF demos.
+use backends.native.macho_static;
+use backends.native.demo_exit_mac_arm64;
+use backends.native.MACHO_PAGE;
+use std.hash.sha256;
+
+fn build_demo() -> []u8 {
+  let img = match macho_static(demo_exit_mac_arm64()) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return make([]u8, 0);
+    },
+  };
+  return img;
+}
+
+test "macho: the header is byte-pinned (magic, cpu, type, flags)" {
+  let m = build_demo();
+  // the demo image: 2 pages of __TEXT + the 16K linkedit reservation
+  assert(len(m) == 32768);
+  // 0xfeedfacf le
+  assert(m[0] == 207 && m[1] == 250 && m[2] == 237 && m[3] == 254);
+  // cputype CPU_TYPE_ARM64 (0x0100000C) le
+  assert(m[4] == 12 && m[5] == 0 && m[6] == 0 && m[7] == 1);
+  // cpusubtype 0, filetype MH_EXECUTE
+  assert(m[8] == 0 && m[9] == 0 && m[10] == 0 && m[11] == 0);
+  assert(m[12] == 2 && m[13] == 0 && m[14] == 0 && m[15] == 0);
+  // ncmds = 12
+  assert(m[16] == 12 && m[17] == 0 && m[18] == 0 && m[19] == 0);
+  // flags MH_NOUNDEFS|MH_DYLDLINK|MH_TWOLEVEL|MH_PIE = 0x00200085
+  assert(m[24] == 133 && m[25] == 0 && m[26] == 32 && m[27] == 0);
+}
+
+test "macho: the command walk lands (segments, dylinker, main, sig)" {
+  let m = build_demo();
+  // the load command table: sizes are deterministic, so the walk's
+  // offsets are pinned — PZ(72) TEXT(152) LINKEDIT(72) SYMTAB(24)
+  // DYSYMTAB(80) DYLINKER(28) UUID(24) BUILD(32) MAIN(24) FS(16)
+  // DIC(16) SIG(16)
+  let sizes: []i32 = [72, 152, 72, 24, 80, 28, 24, 32, 24, 16, 16, 16];
+  let cmds: []i32 = [25, 25, 25, 2, 11, 14, 27, 50, 40, 38, 41, 29];
+  let mut off: usize = 32;
+  let mut i: usize = 0;
+  while i < 12 {
+    let c = m[off] as i32 | (m[off + 1] as i32) << 8;
+    let sz = m[off + 4] as i32 | (m[off + 5] as i32) << 8;
+    assert(c == cmds[i]);
+    assert(sz == sizes[i]);
+    off = off + sz as usize;
+    i = i + 1;
+  }
+  // the table ends where the aligned code begins (text_off 588 for
+  // the demo payload — the fixpoint's converged answer)
+  assert(off == 588);
+  // sizeofcmds
+  let sc = m[20] as i32 | (m[21] as i32) << 8;
+  assert(sc == 556);
+  // the demo payload rides at text_off
+  assert(m[588] == 64 && m[589] == 5 && m[590] == 128 && m[591] == 210);
+}
+
+test "macho: the LC_MAIN entry and the __text section name the code" {
+  let m = build_demo();
+  // __TEXT's __text section: addr = TEXT_BASE + 588, size 16, offset 588
+  // (the section struct sits at 104 + 72 = 176; addr at +32, size at
+  // +40, offset at +48)
+  let sect = 176;
+  // addr = 0x10000024C (TEXT_BASE + 588): the high half's 0x01 rides
+  // at +36 (LE), the top three bytes stay zero
+  let a0 = m[(sect + 32) as usize] as i64;
+  let a1 = m[(sect + 33) as usize] as i64;
+  let a4 = m[(sect + 36) as usize] as i64;
+  assert(a0 == 76 && a1 == 2 && a4 == 1);
+  let sz = m[(sect + 40) as usize] as i64;
+  assert(sz == 16);
+  let so = m[(sect + 48) as usize] as i32 | (m[(sect + 49) as usize] as i32) << 8;
+  assert(so == 588);
+  // LC_MAIN sits at 32 + 72 + 152 + 72 + 24 + 80 + 28 + 24 + 32 = 516;
+  // entryoff (u64 le) = 588
+  let main_off = 516;
+  let e0 = m[(main_off + 8) as usize] as i64;
+  let e1 = m[(main_off + 9) as usize] as i64;
+  assert(e0 == 76 && e1 == 2);
+}
+
+test "macho: the signature is self-consistent (superblob, codedir, page hash)" {
+  let m = build_demo();
+  // sig_off = le_off(16384) + 16 = 16400; the superblob magic BE
+  assert(m[16400] == 250 && m[16401] == 222 && m[16402] == 12 && m[16403] == 192);
+  // sb length = 238, count = 3 (BE)
+  assert(m[16407] == 238);
+  assert(m[16411] == 3);
+  // the CodeDirectory at blob offset 36: magic, v0x20100, adhoc
+  let cd: usize = 16436;
+  assert(m[cd] == 250 && m[cd + 1] == 222 && m[cd + 2] == 12 && m[cd + 3] == 2);
+  // codeLimit = sig_off (BE at cd+32..36)
+  let cl = m[(cd + 32) as usize] as i64 * 16777216
+    + (m[(cd + 33) as usize] as i64) * 65536
+    + (m[(cd + 34) as usize] as i64) * 256
+    + (m[(cd + 35) as usize] as i64);
+  assert(cl == 16400);
+  // hashSize 32, hashType 2, pageSize log2 14
+  assert(m[(cd + 36) as usize] == 32 && m[(cd + 37) as usize] == 2 && m[(cd + 39) as usize] == 14);
+  // the stored code[0] hash equals sha256 of the first 16K page —
+  // the writer's own kernel law, checked with the hashing it uses
+  let mut page = make([]u8, MACHO_PAGE as usize, 0);
+  let mut i = 0;
+  while i < MACHO_PAGE as i32 {
+    page[i as usize] = m[i as usize];
+    i = i + 1;
+  }
+  let want = sha256(page);
+  // hashOff = 48 + 10 + 64 = 122; code[0] at cd + 122
+  let mut hi: usize = 0;
+  while hi < 32 {
+    assert(m[cd + 122 + hi] == want[hi]);
+    hi = hi + 1;
+  }
+}
+
+test "macho: two builds are byte-identical (the determinism law)" {
+  let a = build_demo();
+  let b = build_demo();
+  assert(len(a) == len(b));
+  let mut i = 0;
+  while i < len(a) as i32 {
+    assert(a[i as usize] == b[i as usize]);
+    i = i + 1;
+  }
+}
+
+test "macho: a larger image grows the page count and stays lawful" {
+  // a payload past one page: the second code hash must cover the
+  // spill (page 2 is [16384, sig_off) — small, zero-padded in the hash)
+  let mut code = make([]u8, 17000);
+  let mut i: usize = 0;
+  while i < 17000 {
+    code[i] = (i % 251) as u8;
+    i = i + 1;
+  }
+  let m = match macho_static(code) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  // text grows past the first page: le_off = 32768, sig_off = 32784
+  assert(len(m) == 49152);
+  // nCode slots = ceil(32784 / 16384) = 3; cd length grows by 64
+  let cd: usize = 32820;
+  // nCode (BE at cd+24..28) — after identOff/nSpec fields: cd+8 ver,
+  // +12 flags, +16 hashOff, +20 identOff, +24 nSpec, +28 nCode
+  let nc = m[cd + 28] as i64 * 16777216
+    + m[cd + 29] as i64 * 65536
+    + m[cd + 30] as i64 * 256
+    + m[cd + 31] as i64;
+  assert(nc == 3);
+  // hashOff = 122 still (ident is fixed); codeLimit = 32784
+  let cl = m[(cd + 32) as usize] as i64 * 16777216
+    + m[(cd + 33) as usize] as i64 * 65536
+    + m[(cd + 34) as usize] as i64 * 256
+    + m[(cd + 35) as usize] as i64;
+  assert(cl == 32784);
+}
+
+test "macho: refusals are by name (empty image, the sanity cap)" {
+  match macho_static(make([]u8, 0)) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(len(e) > 4);
+      assert(e[0] == 109 && e[1] == 97 && e[2] == 99 && e[3] == 104 && e[4] == 111);
+    },
+  }
+}

@@ -16715,3 +16715,8 @@ pub use elf.ELF_BASE;
 pub use elf.CODE_OFF;
 pub use elf.demo_exit_amd64;
 pub use elf.demo_exit_arm64;
+// ---- the Mach-O64 writer, arm64-mac (row N1.1a) ----------------------------------
+pub use macho.macho_static;
+pub use macho.demo_exit_mac_arm64;
+pub use macho.MACHO_PAGE;
+pub use macho.MACHO_CODE_CAP;

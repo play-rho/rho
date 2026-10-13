@@ -793,8 +793,7 @@ and `intrinsics.native` (D6).
       the arm64 bspec compare repeated the zalign wrap lesson
       (the in-place subs destroys the fallthrough's code — every
       compare rides a scratch).]
-- [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign — the object
-      format does not exist yet; ELF64 covers linux only), amd64-linux +
+- [ ] **N1.x** arm64-mac (Mach-O + ad-hoc codesign), amd64-linux +
       arm64-linux (static ELF, raw syscalls), own assemblers —
       std-library components (`std.native…`), consumed through rho-pkg
       (registered as **N1.0 slice 9**, whose 9c carries this row's
@@ -802,3 +801,39 @@ and `intrinsics.native` (D6).
       Ring: self build → native hello → ring child rebuilds corpus,
       as a time-capped CI step. `std.regex`/`std.net`/`std.term` wait
       for this wave and are then the 0.4.0 register's last row.
+      [CUT N1.1a LANDED 2026-10-14 session 47: THE MACH-O64 WRITER —
+      the object format exists. `backends/native/macho.rho` (a new
+      file, 406 lines): `macho_static(code)` mirrors the ELF writer's
+      seam and emits a kernel-runnable arm64-mac executable. THE
+      macOS 26 CONTAINER LAW (probed empirically, three probe
+      generations): the bare static shape (LC_UNIXTHREAD, no dyld —
+      the ELF mirror) is SIGKILLed on arm64 macs EVEN WHEN PROPERLY
+      SIGNED (system `codesign -s -`, verify-on-disk clean — still
+      killed); the stripped dyld shape (no SYMTAB/DYSYMTAB/UUID/
+      BUILD_VERSION) WEDGES dyld4 at exec in uninterruptible state.
+      The kernel-accepted shape: PAGEZERO(4GiB) + __TEXT(RX, header
+      and the full 12-command table) + __LINKEDIT(signature), with
+      LC_LOAD_DYLINKER and LC_MAIN — dyld starts the image, libSystem
+      is NEVER linked, the program's own surface stays raw syscalls
+      (macOS: x16 = nr | 0x2000000, svc #0). THE AD-HOC SIGNATURE IS
+      IN-LANGUAGE (std.hash's SHA-256 — the compiler cannot shell out
+      to codesign): CS blobs BIG-ENDIAN (the byte order that cost
+      three probe drafts), CodeDirectory v0x20100 (the shape codesign
+      itself writes for ad-hoc: 48 fixed bytes, ident, TWO special
+      slots — the requirements hash, then the zero info-plist word —
+      then one SHA-256 per 16KiB page of [0, codeLimit)), SuperBlob =
+      CD + the 12-byte empty requirements + the 8-byte empty CMS
+      wrapper. `codesign --verify` still refuses (stricter than the
+      kernel); AMFI accepts and EXECUTION is the gate. THE PROOFS:
+      battery_macho.rho 7/7 (the new battery file — header bytes,
+      the command walk with pinned sizes, the __text section and
+      LC_MAIN entryoff, the signature's self-consistency against
+      std.hash's own sha256, byte-identical determinism, the
+      larger-image page-count growth, the named refusals); the demo
+      driver's =macexit section byte-pinned SHA-256-equal to the
+      probe reference; native_smoke.sh's LEG 1b execs it DIRECTLY on
+      the darwin host — exit 42, no docker (the first native proof
+      at host speed). NEXT: N1.1b — the darwin tails (the mac
+      syscall-number rt variants + the `--target=native-mac-arm64`
+      CLI routing + the first end-to-end rho program for the mac
+      host).]

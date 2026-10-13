@@ -70,6 +70,27 @@ done
 say "leg 1 ok: both demo images (132 bytes) + both ISel images written"
 
 # ---- leg 2: exec under linux -------------------------------------------------
+# leg 1b: the arm64-mac demo — the Mach-O writer's proof (row N1.1a).
+# Unlike the ELF legs this execs DIRECTLY on the darwin host (the
+# kernel requires the in-language ad-hoc signature; no docker, no
+# emulator) — skipped with a note elsewhere
+if [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then
+  awk -v sec="=macexit" '
+    $0 == sec { in_sec = 1; next }
+    /^=/ { in_sec = 0; next }
+    in_sec { printf "%c", $1 }
+  ' "$TMP/bytes.txt" > "$TMP/demo_mac"
+  [ -s "$TMP/demo_mac" ] || fail "no bytes for the mac demo"
+  size=$(wc -c < "$TMP/demo_mac" | tr -d ' ')
+  [ "$size" = 32768 ] || fail "the mac image is $size bytes, not 32768"
+  chmod +x "$TMP/demo_mac"
+  mrc=$(cap 20 "$TMP/demo_mac"; echo $?)
+  [ "$mrc" = 42 ] || fail "mac demo exec: expected rc=42, got '$mrc'"
+  say "leg 1b ok: the Mach-O demo exits 42 directly on this darwin/arm64 host"
+else
+  say "native_smoke: SKIP leg 1b (not darwin/arm64; the Mach-O demo needs the mac host)"
+fi
+
 have_docker=1
 command -v docker >/dev/null 2>&1 || have_docker=0
 if [ "$have_docker" = 1 ] && ! cap 30 docker info >/dev/null 2>&1; then

@@ -6,6 +6,8 @@
 // the self-hosted side writes is a kernel-loadable image.
 use backends.native.elf_static;
 use backends.native.elf_static_rw;
+use backends.native.macho_static;
+use backends.native.demo_exit_mac_arm64;
 use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.demo_exit_amd64;
@@ -1351,6 +1353,22 @@ fn main() {
   dump(EM_X86_64, demo_exit_amd64());
   printf("=arm64\n");
   dump(EM_AARCH64, demo_exit_arm64());
+  // N1.1a: the Mach-O arm64-mac writer — the same exit(42) demo
+  // through the dyld-shaped container + the in-language ad-hoc
+  // signature (exec'd directly on the host by native_smoke's mac leg)
+  match macho_static(demo_exit_mac_arm64()) {
+    Result.Err(e) => {
+      printf("ERR macho {}\n", e);
+    },
+    Result.Ok(img) => {
+      printf("=macexit\n");
+      let mut i = 0;
+      while i < len(img) as i32 {
+        printf("{}\n", img[i as usize] as i64);
+        i = i + 1;
+      }
+    },
+  }
   // 2*3 + 2 + 35 = 43 through the integer ISel
   let mut i1 = Vec[Inst] { buf: [], n: 0 };
   i1.push(Inst { dst: 0, op: IrOp.Const(Val.I64(2)) });
