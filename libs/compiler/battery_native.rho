@@ -61,6 +61,24 @@ use backends.native.mn_str_w_imm;
 use backends.native.mn_ldr_w_imm;
 use backends.native.mn_mov_r32_mr_disp8;
 use backends.native.mn_mov_mr_r32_disp8;
+use backends.native.mn_f32_rr;
+use backends.native.mn_cvtsd2ss_rr;
+use backends.native.mn_ucomiss_rr;
+use backends.native.mn_movd_xmm_gpr;
+use backends.native.mn_movd_gpr_xmm;
+use backends.native.mn_fbin_s;
+use backends.native.mn_fcmp_s;
+use backends.native.mn_fcvt_ds;
+use backends.native.mn_fcvt_sd;
+use backends.native.mn_fmov_s;
+use backends.native.mn_fmov_w_s;
+use backends.native.mn_fmov_s_w;
+use backends.native.mn_ldr_s_imm;
+use backends.native.mn_str_s_imm;
+use backends.native.F32_FADD;
+use backends.native.F32_FSUB;
+use backends.native.F32_FMUL;
+use backends.native.F32_FDIV;
 use battery_stmt.str_contains;
 use driver.build_native;
 use std.collections.Vec;
@@ -475,24 +493,23 @@ test "native (defect 108's pin): the unsigned branch codes ride their true condi
   }
 }
 test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the disp8 frame ceiling" {
-  // a float bin now COMPILES (7a); the F32 lane still refuses —
-  // the IR has no f32 constants, the lane law is 1/3 only
+  // F4 SEATED lane 2 (the f32 suite rides native36's exec
+  // proof); an f32 FADD COMPILES now (the float bin kinds — the
+  // row pins the seat's existence at the isel boundary)
   let mut f32r = Vec[u32] { buf: [], n: 0 };
   f32r.push(2);
   f32r.push(2);
   f32r.push(2);
   let mut fb = Vec[Inst] { buf: [], n: 0 };
-  fb.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  fb.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FAdd, Val.Reg(0), Val.Reg(1)) });
   let mut bf = Vec[IrBlock] { buf: [], n: 0 };
   bf.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: fb, term: Term.Ret(Val.Reg(2)) });
   let ff = IrFunc { name: "f", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: f32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(ff) {
-    Result.Ok(_) => {
-      panic("f32 lanes must refuse");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "i64/f64-only"));
+      panic("the f32 lane must seat (amd64): " + e);
     },
+    Result.Ok(_) => {},
   }
   // a v128-lane register refuses (lanes 2/4 ride later cuts;
   // lane 0 — the bools — seats the GPR file since 8c)
@@ -706,22 +723,19 @@ test "isel_arm64: the fused branch emits SUBS + B.cond with patched displacement
     },
   }
 }
-test "isel_arm64: the surface refuses i32/f32 lanes and block-arg consts" {
-  // float bins COMPILE now (7b); the F32 lane refuses — the
-  // lane law is 1/3 only (the 7a twin)
+test "isel_arm64: the surface refuses v128 lanes and block-arg consts (F4 seats f32)" {
+  // F4 SEATED lane 2 (the 7a twin); an f32 FADD COMPILES now
   let mut f32r = Vec[u32] { buf: [2, 2, 2], n: 3 };
   let mut fb = Vec[Inst] { buf: [], n: 0 };
-  fb.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  fb.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FAdd, Val.Reg(0), Val.Reg(1)) });
   let mut bf = Vec[IrBlock] { buf: [], n: 0 };
   bf.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: fb, term: Term.Ret(Val.Reg(2)) });
   let ff = IrFunc { name: "f", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: f32r, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(ff) {
-    Result.Ok(_) => {
-      panic("f32 lanes must refuse");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "i64/f64-only"));
+      panic("the f32 lane must seat (arm64): " + e);
     },
+    Result.Ok(_) => {},
   }
   let mut i32r = Vec[u32] { buf: [], n: 0 };
   i32r.push(4);
@@ -2166,9 +2180,11 @@ test "isel_amd64 7a: a both-spilled float cmp rides the slot in memory" {
       panic("fboth: " + e);
     },
     Result.Ok(b) => {
+      // F4's zero-before-ucomiss law (the xor's own ZF would eat
+      // the verdict — the &&-chain catch): xor eax,eax FIRST;
       // movsd xmm14, [rbp-16] (y=c1); ucomisd xmm14, [rbp-8]
-      // (x=c0, the memory rm); xor eax,eax; setae al; ret
-      let mut seg = Vec[u8] { buf: [242, 68, 15, 16, 117, 240, 102, 68, 15, 46, 117, 248, 49, 192, 15, 147, 192, 72, 137, 192, 201, 195], n: 22 };
+      // (x=c0, the memory rm); setae al; ret
+      let mut seg = Vec[u8] { buf: [49, 192, 242, 68, 15, 16, 117, 240, 102, 68, 15, 46, 117, 248, 15, 147, 192, 72, 137, 192, 201, 195], n: 22 };
       assert(has_bytes(b, seg.items()));
     },
   }
@@ -4624,14 +4640,6 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
     },
     Result.Ok(_) => {},
   }
-  match build_native("tests/ir/native36.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the f32 fmt hole must refuse");
-    },
-    Result.Err(e) => {
-      assert(str_contains(e, "the native f32 fmt hole"));
-    },
-  }
   // H3 cut 6a UNREFUSED the text directive: width/align on
   // string and bool holes ride npad — the gate moved to the INT
   // directive family (native28)
@@ -5579,6 +5587,290 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
     },
     Result.Err(e) => {
       assert(str_contains(e, "the native format aggregate hole"));
+    },
+  }
+}
+
+test "native seam F4a: the f32 lane mnemonics, byte-pinned on both ISAs + the suite must build" {
+  // F4 UNREFUSED the f32 seat — native36 is the f32 suite
+  // (byte-identical on all three roads, pinned by native_diff's
+  // differential list; this block carries its own fuel — the
+  // honest-gates block's budget is fixed, the 6b lesson)
+  match build_native("tests/ir/native36.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the f32 suite must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native36.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the f32 suite must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // CUT F4a's law: every S-width mnemonic pinned against the
+  // system assembler (clang -target x86_64/aarch64) BEFORE any
+  // isel use — the mn_subs_imm lesson (unused helpers rot). The
+  // amd64 family: movss/addss/subss/mulss/divss/cvtss2sd ride
+  // ONE F3-0F-op helper (the f64 family's own opcode bytes, the
+  // F2 prefix swapped for F3), cvtsd2ss the lone F2 form, ucomiss
+  // NO prefix, movd the 66 r32 bits bridge. The arm64 family:
+  // the four fbin_s bases, fcmp, the two fcvt directions (the
+  // ASSEMBLER-corrected pair — 1E22C000/1E624000, not the draft's
+  // guesses), fmov S/W<->S, the S-width LDR/STR
+  let mut c1 = Asm.new();
+  mn_f32_rr(mut c1, 16, 0, 1);
+  match c1.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 16 && b[3] == 193);
+    },
+    Result.Err(e) => {
+      panic("movss: " + e);
+    },
+  }
+  let mut c2 = Asm.new();
+  mn_f32_rr(mut c2, 88, 1, 2);
+  match c2.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 88 && b[3] == 202);
+    },
+    Result.Err(e) => {
+      panic("addss: " + e);
+    },
+  }
+  let mut c3 = Asm.new();
+  mn_f32_rr(mut c3, 92, 2, 3);
+  match c3.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 92 && b[3] == 211);
+    },
+    Result.Err(e) => {
+      panic("subss: " + e);
+    },
+  }
+  let mut c4 = Asm.new();
+  mn_f32_rr(mut c4, 89, 3, 4);
+  match c4.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 89 && b[3] == 220);
+    },
+    Result.Err(e) => {
+      panic("mulss: " + e);
+    },
+  }
+  let mut c5 = Asm.new();
+  mn_f32_rr(mut c5, 94, 4, 5);
+  match c5.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 94 && b[3] == 229);
+    },
+    Result.Err(e) => {
+      panic("divss: " + e);
+    },
+  }
+  let mut c6 = Asm.new();
+  mn_f32_rr(mut c6, 90, 2, 3);
+  match c6.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 90 && b[3] == 211);
+    },
+    Result.Err(e) => {
+      panic("cvtss2sd: " + e);
+    },
+  }
+  let mut c7 = Asm.new();
+  mn_cvtsd2ss_rr(mut c7, 4, 5);
+  match c7.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 242 && b[1] == 15 && b[2] == 90 && b[3] == 229);
+    },
+    Result.Err(e) => {
+      panic("cvtsd2ss: " + e);
+    },
+  }
+  let mut c8 = Asm.new();
+  mn_ucomiss_rr(mut c8, 6, 7);
+  match c8.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 15 && b[1] == 46 && b[2] == 247);
+    },
+    Result.Err(e) => {
+      panic("ucomiss: " + e);
+    },
+  }
+  // the REX row (xmm8/xmm9 — R+B both set, no W)
+  let mut c9 = Asm.new();
+  mn_f32_rr(mut c9, 88, 8, 9);
+  match c9.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 243 && b[1] == 69 && b[2] == 15 && b[3] == 88 && b[4] == 193);
+    },
+    Result.Err(e) => {
+      panic("addss-rex: " + e);
+    },
+  }
+  let mut c10 = Asm.new();
+  mn_movd_xmm_gpr(mut c10, 8, 9);
+  match c10.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 69 && b[2] == 15 && b[3] == 110 && b[4] == 193);
+    },
+    Result.Err(e) => {
+      panic("movd-in: " + e);
+    },
+  }
+  let mut c11 = Asm.new();
+  mn_movd_gpr_xmm(mut c11, 10, 11);
+  match c11.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 69 && b[2] == 15 && b[3] == 126 && b[4] == 218);
+    },
+    Result.Err(e) => {
+      panic("movd-out: " + e);
+    },
+  }
+  // ---- arm64 ----
+  let mut c12 = Asm.new();
+  mn_fbin_s(mut c12, F32_FADD, 1, 2, 3);
+  match c12.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 65 && b[1] == 40 && b[2] == 35 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fadd-s: " + e);
+    },
+  }
+  let mut c13 = Asm.new();
+  mn_fbin_s(mut c13, F32_FSUB, 4, 5, 6);
+  match c13.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 164 && b[1] == 56 && b[2] == 38 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fsub-s: " + e);
+    },
+  }
+  let mut c14 = Asm.new();
+  mn_fbin_s(mut c14, F32_FMUL, 7, 8, 9);
+  match c14.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 7 && b[1] == 9 && b[2] == 41 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fmul-s: " + e);
+    },
+  }
+  let mut c15 = Asm.new();
+  mn_fbin_s(mut c15, F32_FDIV, 10, 11, 12);
+  match c15.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 106 && b[1] == 25 && b[2] == 44 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fdiv-s: " + e);
+    },
+  }
+  let mut c16 = Asm.new();
+  mn_fcmp_s(mut c16, 13, 14);
+  match c16.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 160 && b[1] == 33 && b[2] == 46 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fcmp-s: " + e);
+    },
+  }
+  let mut c17 = Asm.new();
+  mn_fcvt_ds(mut c17, 15, 16);
+  match c17.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 15 && b[1] == 194 && b[2] == 34 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fcvt-ds: " + e);
+    },
+  }
+  let mut c18 = Asm.new();
+  mn_fcvt_sd(mut c18, 17, 18);
+  match c18.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 81 && b[1] == 66 && b[2] == 98 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fcvt-sd: " + e);
+    },
+  }
+  let mut c19 = Asm.new();
+  mn_fmov_s(mut c19, 18, 19);
+  match c19.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 114 && b[1] == 66 && b[2] == 32 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fmov-s: " + e);
+    },
+  }
+  let mut c20 = Asm.new();
+  mn_ldr_s_imm(mut c20, 20, 31, 64);
+  match c20.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 244 && b[1] == 67 && b[2] == 64 && b[3] == 189);
+    },
+    Result.Err(e) => {
+      panic("ldr-s: " + e);
+    },
+  }
+  let mut c21 = Asm.new();
+  mn_str_s_imm(mut c21, 21, 31, 72);
+  match c21.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 245 && b[1] == 75 && b[2] == 0 && b[3] == 189);
+    },
+    Result.Err(e) => {
+      panic("str-s: " + e);
+    },
+  }
+  let mut c22 = Asm.new();
+  mn_fmov_w_s(mut c22, 22, 23);
+  match c22.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 246 && b[1] == 2 && b[2] == 38 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fmov-ws: " + e);
+    },
+  }
+  let mut c23 = Asm.new();
+  mn_fmov_s_w(mut c23, 24, 25);
+  match c23.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 56 && b[1] == 3 && b[2] == 39 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fmov-sw: " + e);
     },
   }
 }

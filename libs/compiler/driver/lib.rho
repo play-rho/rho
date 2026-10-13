@@ -1618,7 +1618,11 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
 // for plain refs; the buf2 pair's data pointer extracts through
 // slot_get and the retained pair rebuilds through two slot_sets
 // over the original dst pair (low_make's own shape)
-fn native_lower_rc(mut f: IrFunc) -> string {
+struct CalleeSig {
+  name: string,
+  planes: Vec[i32],
+}
+fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
   // pad the type rows so the fresh vregs index true (a fixup
   // const vreg grows lanes only; I64 is its true scalar class)
   while f.reg_tys.len() < f.next_reg as usize {
@@ -1725,7 +1729,7 @@ fn rc_ty_name(t: IrTy) -> string {
     },
   }
 }
-fn native_fixup_calls(mut f: IrFunc) {
+fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
   // literal args become Const insts — Call args AND the Br/
   // BrIf term args (the loop headers' first edges carry the
   // initial counter values as literals); the vregs ride lane
@@ -1825,6 +1829,18 @@ fn native_fixup_calls(mut f: IrFunc) {
           let mut nargs = Vec[Val] { buf: [], n: 0 };
           let mut ci: usize = 0;
           let mut any_const = false;
+          // F4: the callee's param lanes seat the const's width
+          // (an f32 param's materialization rides lane 2)
+          let mut planes: Option[Vec[i32]] = Option.None;
+          {
+            let mut si: usize = 0;
+            while si < sigs.len() {
+              if sigs.get(si).get().name == cname {
+                planes = Option.Some(sigs.get(si).get().planes);
+              }
+              si = si + 1;
+            }
+          };
           while ci < cargs.len() {
             match cargs.get(ci).get() {
               Val.I64(x) => {
@@ -1836,9 +1852,20 @@ fn native_fixup_calls(mut f: IrFunc) {
                 any_const = true;
               },
               Val.F64v(x) => {
+                let mut pln = 3;
+                match planes {
+                  Option.Some(ls2) => {
+                    if ci < ls2.len() {
+                      if ls2.get(ci).get() == 2 {
+                        pln = 2;
+                      }
+                    }
+                  },
+                  Option.None => {},
+                }
                 let vreg = f.next_reg;
                 f.next_reg = f.next_reg + 1;
-                f.reg_lanes.push(3);
+                f.reg_lanes.push(pln as u32);
                 ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
                 nargs.push(Val.Reg(vreg));
                 any_const = true;
@@ -2228,13 +2255,36 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   ii2 = ii2 + 1;
                 }
               };
+              // F4: the callee signature table — a float const
+              // arg materializes at the CALLEE's param lane (an
+              // f32 arg rides the S width); both fixups read it
+              let mut sigs = Vec[CalleeSig] { buf: [], n: 0 };
+              {
+                let mut fi2: usize = 0;
+                while fi2 < funcs.len() {
+                  let cf = funcs.get(fi2).get();
+                  let mut lanes2 = Vec[i32] { buf: [], n: 0 };
+                  let mut pi2: usize = 0;
+                  while pi2 < cf.params.len() {
+                    let pr = cf.params.get(pi2).get().reg;
+                    let mut pln2 = 1;
+                    if pr < cf.reg_lanes.len() as u32 {
+                      pln2 = cf.reg_lanes.get(pr as usize).get() as i32;
+                    }
+                    lanes2.push(pln2);
+                    pi2 = pi2 + 1;
+                  }
+                  sigs.push(CalleeSig { name: cf.name, planes: lanes2 });
+                  fi2 = fi2 + 1;
+                }
+              };
               // H1b: the refcount ops rewrite onto the kernel-call
               // surface BEFORE the const fixup (the rewrite's own
               // operands are all registers)
               {
                 let mut fi: usize = 0;
                 while fi < funcs.len() {
-                  let rce = native_lower_rc(mut funcs.get(fi).get());
+                  let rce = native_lower_rc(mut funcs.get(fi).get(), sigs);
                   if rce != "" {
                     return Result.Err(rce);
                   }
@@ -2245,7 +2295,7 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
               {
                 let mut fi: usize = 0;
                 while fi < funcs.len() {
-                  native_fixup_calls(mut funcs.get(fi).get());
+                  native_fixup_calls(mut funcs.get(fi).get(), sigs);
                   fi = fi + 1;
                 }
               };

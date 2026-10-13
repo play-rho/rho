@@ -1,11 +1,53 @@
-// native36.rho — the f32 fmt-hole gate (N1.0 F3): the native
-// isel's lane law has no f32 seat yet (lane 2 rides a later
-// cut), so an f32 value in a fmt hole keeps a NAMED refusal at
-// the lowering — the wasm lane renders it exactly (the f64
-// promote). Without this gate the hole fell into the isel and
-// died under the wider "the slice is i64/f64-only" message.
+// native36.rho — THE F32 SUITE (F4: the isel's f32 seat,
+// unrefused on both ISAs — lane 2 rides the SAME xmm/V file at
+// S width: movss/addss/subss/mulss/divss/ucomiss/cvtss2sd/
+// cvtsd2ss/movd on amd64, the FADD-S family/FCMP-S/FCVT/FMOV-S/
+// LDR-S/STR-S on arm64). Byte-identical on all three roads (the
+// interpreter the reference): the fmt surface through F4's
+// promote (bare {}, {:.N}, width/align, the format verb's
+// builder lane), the arithmetic, every compare kind incl. the
+// &&-chains (the non-fused setcc's zero-before-ucomiss law), fn
+// args/results (the seats), the 9-float call (the stack window's
+// f32 slots are FOUR bytes — the movss store/load pair), and the
+// cvt both directions. int<->float casts keep their named
+// refusal (the integer slice's own law).
+fn scale(x: f32, k: f32) -> f32 {
+  return x * k;
+}
+fn pick(w: bool, x: f32, y: f32) -> f32 {
+  if w {
+    return x;
+  }
+  return y;
+}
+fn sum9(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32, i: f32) -> f32 {
+  return a + b + c + d + e + f + g + h + i;
+}
 fn main() -> i32 {
-  let f: f32 = 0.5;
-  printf("{:.1} {}\n", f, f);
+  // the fmt surface: F4's promote + F3's composites whole
+  let a: f32 = 0.5;
+  let b: f32 = 1.25;
+  printf("{} {:.1} {:.2}\n", a, b, a + b);
+  printf("[{:<8}][{:>8}][{:^8}]\n", a, b, a * b);
+  let s = format("{}-{}!", a, b);
+  printf("{}\n", s);
+  // the arithmetic
+  let c = a + b;
+  let d = c - a;
+  let e = d * b;
+  let f2 = e / a;
+  printf("{} {} {} {}\n", c as f64, d as f64, e as f64, f2 as f64);
+  // every compare kind, chained (the non-fused materialization)
+  if c > 1.0 && a == 0.5 && a < b && a >= 0.5 && a != 0.6 && b <= 1.25 {
+    printf("cmps\n");
+  }
+  // f32 args/results through fns (the seats)
+  printf("{} {}\n", scale(a, 4.0) as f64, pick(true, a, b) as f64);
+  // the float window: the 9th rides the stack at 4 bytes
+  printf("{:.2}\n", sum9(a, b, c, d, e, f2, a, b, c));
+  // the cvt both ways
+  let g2: f64 = c as f64;
+  let h2: f32 = (g2 * 2.0) as f32;
+  printf("{} {}\n", g2, h2 as f64);
   return 0;
 }

@@ -7040,22 +7040,20 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     // nflt_sprint's shortest roundtrip); the builder's len
     // reloads from the header like every append. Floats default
     // RIGHT, a leading '-' rides leftmost under '0' (sb_zfill's
-    // law). F32 KEEPS a named refusal: the isel's lane law has
-    // no f32 seat yet (a later cut) — the f32 vreg exists the
-    // moment the local lowers, so the gate must sit BEFORE the
-    // expression walk, not on the Cast
-    if same(at, Ty.F32) {
-      lw.err = "lowering: the native f32 fmt hole rides the isel's f32 lane (a later cut)";
-      return;
-    }
+    // law). F4 unrefused F32 too — the hole promotes to f64
+    // below (cvtss2sd/FCVT D,S at the isel)
     let v = low_expr(mut lw, arg, Option.Some(at));
     if lw.err != "" || lw.dead {
       return;
     }
-    // at is F64 by the f32 gate — materialize seats the value
-    // (the isel has no no-op f64 Cast; the wasm lane's promote
-    // collapsed here)
-    let fv = materialize(mut lw, v, IrTy.F64);
+    // F4: the f32 promote rides here too (the format verb's own
+    // nb_appflt path takes the promoted f64 — cvtss2sd/FCVT D,S)
+    let fv = if same(at, Ty.F32) {
+      let v32 = materialize(mut lw, v, IrTy.F32);
+      lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, Val.Reg(v32)))
+    } else {
+      materialize(mut lw, v, IrTy.F64)
+    };
     let prec: i64 = if d.has_prec {
       d.prec as i64
     } else {
@@ -7425,19 +7423,21 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
     // F3: the float hole unrefused for F64 — nflt_print owns
     // the render + pad + ONE write (prec < 0 is the bare {});
     // the RIGHT default/zero-fill laws are the format verb's
-    // own. F32 keeps a named refusal (the isel's lane law — the
-    // gate sits before the expression walk, the f32 vreg's own
-    // birth)
-    if same(at, Ty.F32) {
-      lw.err = "lowering: the native f32 fmt hole rides the isel's f32 lane (a later cut)";
-      return;
-    }
+    // own. F4 unrefused F32 too (the promote below)
     let v = low_expr(mut lw, arg, Option.Some(at));
     if lw.err != "" || lw.dead {
       return;
     }
-    // at is F64 by the f32 gate — materialize seats the value
-    let fv = materialize(mut lw, v, IrTy.F64);
+    // F4: an f32 hole promotes through cvtss2sd/FCVT D,S — the
+    // f64 render's own precision law (the double-rounding note:
+    // the wasm lane prints f32 exactly this way, the promote IS
+    // the reference law)
+    let fv = if same(at, Ty.F32) {
+      let v32 = materialize(mut lw, v, IrTy.F32);
+      lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, Val.Reg(v32)))
+    } else {
+      materialize(mut lw, v, IrTy.F64)
+    };
     let prec: i64 = if d.has_prec {
       d.prec as i64
     } else {
