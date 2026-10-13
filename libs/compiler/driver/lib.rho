@@ -2166,6 +2166,144 @@ fn native_lower_pool(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
   }
   return Result.Ok(pool);
 }
+// N1.1c: the mac lane's whole-string print rewrite. The exact
+// literal-run shape the lower emits — BufLit(base) feeding two
+// SlotGets feeding nprint_str (stdout) or nwrite(2, ...) — becomes
+// a direct mac.print/mac.eprint call over INTEGER args (the pool
+// offset rides a Const; the rt fn's ADR makes the pointer at
+// runtime, the PIE law's own answer). Any OTHER BufLit consumer
+// (holes, directives, concat, compares) stays for later cuts and
+// the pool gate refuses it by name. Returns the pool strings in
+// first-use order (the pool's own determinism law).
+fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
+  let mut strs = Vec[string] { buf: [], n: 0 };
+  let mut fi: usize = 0;
+  while fi < funcs.len() {
+    let mut f = funcs.get(fi).get();
+    // the rewritten runs' pair bases: their Releases drop at push
+    // time (position-independent — the pipeline may place them)
+    let mut drops = Vec[u32] { buf: [], n: 0 };
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let mut b = f.blocks.get(bi).get();
+      let mut ni = Vec[Inst] { buf: [], n: 0 };
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        let mut rewrote = false;
+        let mut extra: usize = 4;
+        match ins.op {
+          IrOp.BufLit(sv) => {
+            if ii + 3 < b.insts.len() {
+              let g0 = b.insts.get(ii + 1).get().op;
+              let g1 = b.insts.get(ii + 2).get().op;
+              let cl = b.insts.get(ii + 3).get().op;
+              let base = ins.dst;
+              // lane 0 then lane 1 off the same pair base
+              let lanes_ok = match g0 {
+                IrOp.SlotGet(0, Val.Reg(sb), 0) => {
+                  if sb == base {
+                    match g1 {
+                      IrOp.SlotGet(0, Val.Reg(sb2), 1) => {
+                        sb2 == base
+                      },
+                      _ => {
+                        false
+                      },
+                    }
+                  } else {
+                    false
+                  }
+                },
+                _ => {
+                  false
+                }
+              };
+              if lanes_ok {
+                match cl {
+                  IrOp.Call(tn, args) => {
+                    if tn == "nprint_str" && args.len() == 2 {
+                      // stdout: mac.print(off, len)
+                      let off = mac_pool_off(mut strs, sv);
+                      let mut av = Vec[Val] { buf: [], n: 0 };
+                      av.push(Val.I64(off));
+                      av.push(Val.I64(len(sv) as i64));
+                      ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.print", av) });
+                      drops.push(base);
+                      rewrote = true;
+                      extra = 4;
+                    } else {
+                      if tn == "nwrite" && args.len() == 3 {
+                        // stderr only (fd const 2 — eprintf's lane)
+                        match args.get(0).get() {
+                          Val.I64(fdv) => {
+                            if fdv == 2 {
+                              let off = mac_pool_off(mut strs, sv);
+                              let mut av = Vec[Val] { buf: [], n: 0 };
+                              av.push(Val.I64(off));
+                              av.push(Val.I64(len(sv) as i64));
+                              ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.eprint", av) });
+                              drops.push(base);
+                              rewrote = true;
+                            }
+                          },
+                          _ => {},
+                        }
+                      }
+                    }
+                  },
+                  _ => {},
+                }
+              }
+            }
+          },
+          _ => {},
+        }
+        if !rewrote {
+          // the rewritten pair's Release drops here (the raw
+          // syscall never owns the pool bytes)
+          let mut dropped = false;
+          match ins.op {
+            IrOp.Release(Val.Reg(rb)) => {
+              let mut di2: usize = 0;
+              while di2 < drops.len() {
+                if drops.get(di2).get() == rb {
+                  dropped = true;
+                }
+                di2 = di2 + 1;
+              }
+            },
+            _ => {},
+          }
+          if !dropped {
+            ni.push(ins);
+          }
+        } else {
+          ii = ii + extra - 1;
+        }
+        ii = ii + 1;
+      }
+      b.insts = ni;
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  return strs;
+}
+// the pool offset of s (dedup by first use; push when new)
+fn mac_pool_off(mut strs: Vec[string], s: string) -> i64 {
+  let mut o: i64 = 0;
+  let mut i: usize = 0;
+  while i < strs.len() {
+    if strs.get(i).get() == s {
+      return o;
+    }
+    o = o + len(strs.get(i).get()) as i64;
+    i = i + 1;
+  }
+  strs.push(s);
+  return o;
+}
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
   return build_native_os(path, arch, 0);
 }
@@ -2302,6 +2440,15 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   fi2 = fi2 + 1;
                 }
               };
+              // N1.1c: the mac print rewrite rides BEFORE the rc
+              // rewrite — deleting the literal runs' Releases here
+              // means their k.srelease calls never exist, so the
+              // printer lane stays kernel-free (the k.* gate then
+              // only fires for real allocator users)
+              let mut pstrs = Vec[string] { buf: [], n: 0 };
+              if mac == 1 {
+                pstrs = native_mac_print_rewrite(funcs);
+              }
               // H1b: the refcount ops rewrite onto the kernel-call
               // surface BEFORE the const fixup (the rewrite's own
               // operands are all registers)
@@ -2413,6 +2560,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // then the image grows the RW bss window the kernel
               // allocates over
               let mut kcalls = false;
+              let mut kfirst = "";
               {
                 let mut fi3: usize = 0;
                 while fi3 < ordered.len() {
@@ -2426,6 +2574,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         IrOp.Call(tn, _) => {
                           if len(tn) as i32 >= 2 && tn[0] == 107 && tn[1] == 46 {
                             kcalls = true;
+                            if kfirst == "" {
+                              kfirst = tn;
+                            }
                           }
                         },
                         _ => {},
@@ -2687,13 +2838,64 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 // enforced PIE would slide — the pool cut re-homes
                 // them PC-relative) and the k.* kernel family (the
                 // allocator's mmap flags differ on mac)
-                if len(pool) > 0 {
-                  return Result.Err("native-mac: string literals wait for the pool cut (the PIE pool law, N1.1c)");
+                // N1.1c: the rewrite already ran (before the rc
+                // pass); every OTHER literal consumer (holes,
+                // directives, concat, compares) refuses below
+                {
+                  let mut mi2: usize = 0;
+                  let mut leftover = false;
+                  while mi2 < ordered.len() && !leftover {
+                    let mf = ordered.get(mi2).get();
+                    let mut bi6: usize = 0;
+                    while bi6 < mf.blocks.len() && !leftover {
+                      let b6 = mf.blocks.get(bi6).get();
+                      let mut ii6: usize = 0;
+                      while ii6 < b6.insts.len() {
+                        match b6.insts.get(ii6).get().op {
+                          IrOp.BufLit(_) => {
+                            leftover = true;
+                          },
+                          _ => {},
+                        }
+                        ii6 = ii6 + 1;
+                      }
+                      bi6 = bi6 + 1;
+                    }
+                    mi2 = mi2 + 1;
+                  }
+                  if leftover {
+                    return Result.Err("native-mac: this literal shape waits for a later darwin cut (whole-string printf/eprintf ride N1.1c)");
+                  }
+                };
+                // the pool bytes, first-use order (the rewrite's own law)
+                let mut ptotal: i64 = 0;
+                let mut psi: usize = 0;
+                while psi < pstrs.len() {
+                  ptotal = ptotal + len(pstrs.get(psi).get()) as i64;
+                  psi = psi + 1;
+                }
+                let mut mpool = make([]u8, ptotal as usize, 0);
+                let mut pbase: usize = 0;
+                psi = 0;
+                while psi < pstrs.len() {
+                  let sv = pstrs.get(psi).get();
+                  let mut ci2: usize = 0;
+                  while ci2 < len(sv) {
+                    mpool[pbase + ci2] = sv[ci2];
+                    ci2 = ci2 + 1;
+                  }
+                  pbase = pbase + len(sv);
+                  psi = psi + 1;
                 }
                 if kcalls {
-                  return Result.Err("native-mac: the k.* kernel family waits for the allocator's darwin tail (the mmap flags)");
+                  return Result.Err("native-mac: the k.* kernel family waits for the allocator's darwin tail (first: '" + kfirst + "')");
                 }
-                match isel_module_rt_mac_arm64(ordered, rt, wslots, pool_top) {
+                // the printers the rewrite names join the rt table
+                if pstrs.len() > 0 {
+                  rt.push("mac.print");
+                  rt.push("mac.eprint");
+                }
+                match isel_module_rt_mac_arm64(ordered, rt, wslots, 0, mpool) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },

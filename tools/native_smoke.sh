@@ -712,6 +712,31 @@ if [ -x ./build/rho-self ]; then
     mrc=$(cap 20 "$TMP/mac48.mac-arm64"; echo $?)
     [ "$mrc" = 42 ] || fail "mac48 exec: expected rc=42, got '$mrc'"
     say "leg 4 ok: the first rho program compiled for native-mac-arm64 execs on this host (exit 42)"
+    # N1.1c: the printer lane — whole-string printf/eprintf over the
+    # PC-relative pool (the ADR in mac.print makes the pointer)
+    cp tests/ir/native49.rho "$TMP/mac49.rho"
+    cap 120 ./build/rho-self build "$TMP/mac49.rho" --target=native-mac-arm64 \
+        >"$TMP/mac49.log" 2>&1 \
+        || fail "rho-self native-mac printer build: $(tail -1 "$TMP/mac49.log")"
+    [ -s "$TMP/mac49.mac-arm64" ] || fail "no printer artifact"
+    chmod +x "$TMP/mac49.mac-arm64"
+    pout=$(cap 20 "$TMP/mac49.mac-arm64" 2>/dev/null)
+    prc=$(cap 20 "$TMP/mac49.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$prc" = 7 ] || fail "mac49 exec: expected rc=7, got '$prc'"
+    printf '%s\n' "$pout" | grep -q '^Hello from rho on arm64-mac!$' \
+        || fail "mac49 stdout: ($pout)"
+    printf '%s\n' "$pout" | grep -q '^second line$' \
+        || fail "mac49 stdout second row: ($pout)"
+    say "leg 4 ok: printf/eprintf run on the mac host (the PC-relative pool)"
+    # a holed printf refuses BY NAME (the printer family waits)
+    cp tests/ir/native50.rho "$TMP/mac50.rho"
+    if cap 120 ./build/rho-self build "$TMP/mac50.rho" --target=native-mac-arm64 \
+        >"$TMP/mac50.log" 2>&1; then
+      fail "a holed printf must refuse on the darwin lane"
+    fi
+    grep -q "rt_arm64_mac: 'nprint_str' waits" "$TMP/mac50.log" \
+        || fail "the printer refusal does not name the family: $(tail -1 "$TMP/mac50.log")"
+    say "leg 4 ok: the holed printf refuses by name (the fmt family's mac cut)"
     # the cut-1 gates refuse BY NAME through the CLI seam too
     cp tests/ir/native15.rho "$TMP/mac15.rho"
     if cap 120 ./build/rho-self build "$TMP/mac15.rho" --target=native-mac-arm64 \

@@ -869,3 +869,30 @@ and `intrinsics.native` (D6).
       register under forced PIE) + the mac allocator tail
       (mmap's MAP_ANON flags) + the printer family unrefuses on
       mac.]
+      [CUT N1.1c LANDED 2026-10-14 session 47: THE PRINTER LANE —
+      printf/eprintf RUN on the mac host (whole-string shapes).
+      THE POOL LAW UNDER FORCED PIE: the pool rides INSIDE the
+      emitted image at the tail under the macho_pool label, and
+      the new rt pair mac.print/mac.eprint(off, len) makes the
+      pointer at runtime with an ADR note (the walker fill's own
+      PC-relative machinery — +-1MiB reach, the image-size law).
+      THE DRIVER REWRITE (native_mac_print_rewrite, riding BEFORE
+      the rc pass so the deleted Releases' k.srelease calls never
+      exist): the exact literal-run shape the lower emits —
+      BufLit(base), its two lane SlotGets, nprint_str (stdout) or
+      nwrite(2,...) (stderr) — becomes ONE mac.print/mac.eprint
+      call over Const args (the const fixup materializes them);
+      the pair's Release drops by vreg set (position-independent
+      — the pipeline may place it); any OTHER literal consumer
+      (holes, directives, the format verb, concat) still refuses
+      by name through the rt table ('rt_arm64_mac: ...' — the
+      first-name diagnostic also names the k.* offender now).
+      THE PROOFS: tests/ir/native49.rho — printf + eprintf +
+      printf, all three lanes byte-exact on the host, exit 7;
+      tests/ir/native50.rho — the holed printf refusing by name
+      (the negative pin); battery_macho 13/13 (the printer build
+      deterministic over the real file, the pool bytes found at
+      the image tail, the refusal's name pinned); smoke leg 4
+      grew both rows (stdout asserted row-wise + the refusal).
+      The k.* gate's error now names the first offender (the
+      diagnostic that found the Release-ordering catch).]

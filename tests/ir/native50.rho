@@ -1,0 +1,8 @@
+// native50.rho — the N1.1c negative probe: a HOLED printf (the int
+// hole family) refuses BY NAME on the darwin lane (the fmt walk's
+// printer family waits for its mac variants; whole-string printf
+// rides N1.1c)
+fn main() -> i32 {
+  printf("n={}\n", 42);
+  return 0;
+}

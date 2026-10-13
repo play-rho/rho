@@ -1,0 +1,10 @@
+// native49.rho — the N1.1c end-to-end probe: the mac printer lane.
+// Whole-string printf/eprintf rewrite to mac.print/mac.eprint (the
+// rt fn's ADR makes the pool pointer at runtime — the PIE law's own
+// answer); stdout and stderr both, then exit 7
+fn main() -> i32 {
+  printf("Hello from rho on arm64-mac!\n");
+  eprintf("warn: the stderr lane\n");
+  printf("second line\n");
+  return 7;
+}

@@ -314,3 +314,71 @@ test "macho: the darwin lane's cut-1 gates refuse BY NAME" {
     },
   }
 }
+test "macho: the printer lane lands (native49 builds, deterministic, pool at the tail)" {
+  let a = match build_native_mac("tests/ir/native49.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  // the pool rides inside the emitted image now — the strings live
+  // near the tail (the ADR reach), so find them byte-wise
+  let want = "Hello from rho on arm64-mac!";
+  let mut found = false;
+  let mut i: usize = 0;
+  while i + len(want) as usize <= len(a) as usize {
+    let mut j: usize = 0;
+    let mut eq = true;
+    while j < len(want) as usize {
+      if a[i + j] != want[j] {
+        eq = false;
+      }
+      j = j + 1;
+    }
+    if eq {
+      found = true;
+    }
+    i = i + 1;
+  }
+  assert(found);
+  let b2 = match build_native_mac("tests/ir/native49.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
+  }
+}
+
+test "macho: a holed printf refuses by name on the darwin lane" {
+  match build_native_mac("tests/ir/native50.rho") {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      // "rt_arm64_mac: 'nprint_str' waits for a later darwin-tails cut..."
+      assert(len(e) > 24);
+      assert(e[8] == 114 && e[9] == 116 && e[10] == 95);
+      // the refusal names the printer family
+      let mut has = false;
+      let mut i: usize = 0;
+      while i + 11 <= len(e) as usize {
+        if e[i] == 110 && e[i + 1] == 112 && e[i + 2] == 114 && e[i + 3] == 105 && e[i + 4] == 110 && e[i + 5] == 116 && e[i + 6] == 95 && e[i + 7] == 115 && e[i + 8] == 116 && e[i + 9] == 114 {
+          has = true;
+        }
+        i = i + 1;
+      }
+      assert(has);
+    },
+  }
+}

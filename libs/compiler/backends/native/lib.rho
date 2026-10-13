@@ -16524,7 +16524,33 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     mn_svc(mut a, 0);
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1b carries nwrite/nexit only)");
+  if name == "mac.print" {
+    // x0 = pool offset, x1 = len: the ADR reaches the pool label
+    // the wrapper seats at the image tail (PC-relative — the PIE
+    // law's own answer); fd 1 rides the write
+    mn_mov_x(mut a, 2, 1);
+    a.note_branch("macho_pool", 268435456 as u32 | 9, 21);
+    mn_add_rr(mut a, 1, 9, 0);
+    mn_movz(mut a, 0, 1);
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "mac.eprint" {
+    // the stderr twin (fd 2)
+    mn_mov_x(mut a, 2, 1);
+    a.note_branch("macho_pool", 268435456 as u32 | 9, 21);
+    mn_add_rr(mut a, 1, 9, 0);
+    mn_movz(mut a, 0, 2);
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1b carries nwrite/nexit/mac.print)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder
@@ -16668,14 +16694,16 @@ pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 }
 // H3: the pool-top twin of the arm64 module emitter
 pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0);
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0));
 }
 // N1.1b: the darwin lane — the same instruction selection (the
-// ISA is OS-uniform), only the rt table's syscall bytes differ
-pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1);
+// ISA is OS-uniform), only the rt table's syscall bytes differ;
+// N1.1c: the pool rides AT the image tail under the macho_pool
+// label (ADR-reachable, PC-relative — the PIE law's own answer)
+pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, pool: []u8) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, pool);
 }
-pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32) -> Result[[]u8, string] {
+pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, pool: []u8) -> Result[[]u8, string] {
   let mut names = Vec[string] { buf: [], n: 0 };
   {
     let mut fi: usize = 0;
@@ -16752,6 +16780,17 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
       }
     }
     ri = ri + 1;
+  }
+  // N1.1c: the darwin pool rides at the image tail — the ADR note
+  // in mac.print resolves against it (the +-1MiB ADR reach is the
+  // image-size law on the mac lane)
+  if mac == 1 && len(pool) > 0 {
+    a.label("macho_pool");
+    let mut pi: usize = 0;
+    while pi < len(pool) as usize {
+      a.emit8(pool[pi]);
+      pi = pi + 1;
+    }
   }
   return a.finish_branches();
 }
