@@ -13,481 +13,292 @@
 use std.collections.Vec;
 use std.wasm.f64_bits;
 use std.wasm.f32_bits;
-// ---- the register file ------------------------------------------------------
-//
-// One row per machine register, in a canonical deterministic order
-// (the allocation priority IS this order). `reserved` registers
-// never allocate (the platform register, the frame pointer, the
-// link register where the ABI keeps it reserved).
-pub struct Reg {
-  name: string,
-  // true = float/vector class
-  fpr: bool,
-  callee_saved: bool,
-  reserved: bool,
-}
-fn reg(name: string) -> Reg {
-  return Reg { name: name, fpr: false, callee_saved: false, reserved: false };
-}
-fn reg_cs(name: string) -> Reg {
-  return Reg { name: name, fpr: false, callee_saved: true, reserved: false };
-}
-fn reg_res(name: string) -> Reg {
-  return Reg { name: name, fpr: false, callee_saved: false, reserved: true };
-}
-fn freg(name: string) -> Reg {
-  return Reg { name: name, fpr: true, callee_saved: false, reserved: false };
-}
-fn freg_cs(name: string) -> Reg {
-  return Reg { name: name, fpr: true, callee_saved: true, reserved: false };
-}
-// ---- the ABI table ------------------------------------------------------------
-//
-// Everything a calling convention needs, as data: the integer and
-// float argument registers in order ("" pads the tail), the return
-// registers, the callee-saved set, stack alignment, and the shadow
-// space (win64's 32 caller-reserved bytes; 0 everywhere else).
-pub struct Abi {
-  name: string,
-  arg_regs: []string,
-  farg_regs: []string,
-  ret_reg: string,
-  fret_reg: string,
-  callee_saved: []string,
-  stack_align: i32,
-  shadow_space: i32,
-}
-// ---- the target -----------------------------------------------------------------
-pub struct Target {
-  // "darwin-arm64", "linux-amd64", ...
-  name: string,
-  // "arm64" | "amd64"
-  arch: string,
-  // "darwin" | "linux" | "windows"
-  os: string,
-  abi: Abi,
-  regs: Vec[Reg],
-  ptr_bits: i32,
-}
-fn arm64_regs() -> Vec[Reg] {
-  // x18 is the platform register (reserved); x29 the frame pointer,
-  // x30 the link register — both reserved for the frame policy.
-  // v8..v15 are callee-saved (the low d8..d15 halves).
-  let mut rs = Vec[Reg] { buf: [], n: 0 };
-  let mut i = 0;
-  while i <= 30 {
-    let nm = format("x{}", i);
-    if i == 18 || i == 29 || i == 30 {
-      rs.push(reg_res(nm));
-    } else {
-      if i >= 19 {
-        rs.push(reg_cs(nm));
-      } else {
-        rs.push(reg(nm));
-      }
-    }
-    i = i + 1;
-  }
-  i = 0;
-  while i <= 31 {
-    let nm = format("v{}", i);
-    if i >= 8 && i <= 15 {
-      rs.push(freg_cs(nm));
-    } else {
-      rs.push(freg(nm));
-    }
-    i = i + 1;
-  }
-  return rs;
-}
-fn push4(mut names: Vec[string], a: string, b: string, c: string, d: string) {
-  names.push(a);
-  names.push(b);
-  names.push(c);
-  names.push(d);
-}
-fn push8(mut names: Vec[string], a: string, b: string, c: string, d: string, e: string, f: string, g: string, h: string) {
-  names.push(a);
-  names.push(b);
-  names.push(c);
-  names.push(d);
-  names.push(e);
-  names.push(f);
-  names.push(g);
-  names.push(h);
-}
-fn abi_arm64() -> Abi {
-  let mut args = Vec[string] { buf: [], n: 0 };
-  push8(mut args, "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
-  let mut fargs = Vec[string] { buf: [], n: 0 };
-  push8(mut fargs, "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7");
-  let mut cs = Vec[string] { buf: [], n: 0 };
-  push8(mut cs, "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26");
-  return Abi { name: "aapcs64", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "x0", fret_reg: "v0", callee_saved: cs.items(), stack_align: 16, shadow_space: 0 };
-}
-fn amd64_regs() -> Vec[Reg] {
-  // canonical order: caller-saved temps first, then callee-saved,
-  // with rbp/rsp reserved. xmm0..xmm15 all caller-saved.
-  let mut rs = Vec[Reg] { buf: [], n: 0 };
-  rs.push(reg("rax"));
-  rs.push(reg("rcx"));
-  rs.push(reg("rdx"));
-  rs.push(reg("rsi"));
-  rs.push(reg("rdi"));
-  rs.push(reg("r8"));
-  rs.push(reg("r9"));
-  rs.push(reg("r10"));
-  rs.push(reg("r11"));
-  rs.push(reg_cs("rbx"));
-  rs.push(reg_res("rbp"));
-  rs.push(reg_cs("r12"));
-  rs.push(reg_cs("r13"));
-  rs.push(reg_cs("r14"));
-  rs.push(reg_cs("r15"));
-  rs.push(reg_res("rsp"));
-  let mut i = 0;
-  while i <= 15 {
-    rs.push(freg(format("xmm{}", i)));
-    i = i + 1;
-  }
-  return rs;
-}
-fn abi_sysv() -> Abi {
-  let mut args = Vec[string] { buf: [], n: 0 };
-  push8(mut args, "rdi", "rsi", "rdx", "rcx", "r8", "r9", "", "");
-  let mut fargs = Vec[string] { buf: [], n: 0 };
-  push8(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7");
-  let mut cs = Vec[string] { buf: [], n: 0 };
-  push4(mut cs, "rbx", "r12", "r13", "r14");
-  return Abi { name: "sysv", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "rax", fret_reg: "xmm0", callee_saved: cs.items(), stack_align: 16, shadow_space: 0 };
-}
-fn abi_win64() -> Abi {
-  // the structurally different row — here as data per the H1.1 law
-  let mut args = Vec[string] { buf: [], n: 0 };
-  push8(mut args, "rcx", "rdx", "r8", "r9", "", "", "", "");
-  let mut fargs = Vec[string] { buf: [], n: 0 };
-  push4(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3");
-  let mut cs = Vec[string] { buf: [], n: 0 };
-  push4(mut cs, "rbx", "r12", "r13", "r14");
-  return Abi { name: "win64", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "rax", fret_reg: "xmm0", callee_saved: cs.items(), stack_align: 16, shadow_space: 32 };
-}
-pub fn target_arm64_darwin() -> Target {
-  return Target { name: "darwin-arm64", arch: "arm64", os: "darwin", abi: abi_arm64(), regs: arm64_regs(), ptr_bits: 64 };
-}
-pub fn target_arm64_linux() -> Target {
-  // the matrix combination: the same machine row, another OS
-  return Target { name: "linux-arm64", arch: "arm64", os: "linux", abi: abi_arm64(), regs: arm64_regs(), ptr_bits: 64 };
-}
-pub fn target_amd64_linux() -> Target {
-  return Target { name: "linux-amd64", arch: "amd64", os: "linux", abi: abi_sysv(), regs: amd64_regs(), ptr_bits: 64 };
-}
-pub fn target_amd64_windows() -> Target {
-  return Target { name: "windows-amd64", arch: "amd64", os: "windows", abi: abi_win64(), regs: amd64_regs(), ptr_bits: 64 };
-}
-// ---- the linear-scan register allocator ------------------------------------------
-//
-// Poletto&Sarkar over live intervals. Deterministic by construction:
-// intervals sorted by (start, vreg); the active list keyed by
-// (end, vreg); allocation takes the first free register of the
-// class in the target's canonical order; under pressure the
-// interval with the FURTHEST end spills (the current one too when
-// it is the furthest).
-pub const CLS_GPR: i32 = 0;
-pub const CLS_FPR: i32 = 1;
-pub struct Interval {
-  vreg: i32,
-  // CLS_GPR | CLS_FPR
-  cls: i32,
-  start: i32,
-  end: i32,
-}
-pub struct Assign {
-  vreg: i32,
-  // "" when spilled
-  reg: string,
-  spill: bool,
-  // spill slot ordinal, -1 when in a register
-  slot: i32,
-}
-fn iv_less(a: Interval, b: Interval) -> bool {
-  if a.start != b.start {
-    return a.start < b.start;
-  }
-  return a.vreg < b.vreg;
-}
-fn sort_intervals(ivs: []Interval) -> []Interval {
-  // insertion sort: per-fn interval counts are small and the order
-  // must be stable-deterministic anyway; the EMPTY set sorts to
-  // itself (the f64-only-less fns call the float scan empty —
-  // 7a's split made that shape real)
-  if len(ivs) as i32 == 0 {
-    return make([]Interval, 0, Interval { vreg: 0, cls: CLS_GPR, start: 0, end: 0 });
-  }
-  let mut out = make([]Interval, len(ivs) as i32, ivs[0]);
-  let mut i = 0;
-  while i < len(ivs) as i32 {
-    out[i as usize] = ivs[i as usize];
-    i = i + 1;
-  }
-  let mut q = 1;
-  while q < len(out) as i32 {
-    let cur = out[q as usize];
-    let mut j = q;
-    while j > 0 && iv_less(cur, out[(j - 1) as usize]) {
-      out[j as usize] = out[(j - 1) as usize];
-      j = j - 1;
-    }
-    out[j as usize] = cur;
-    q = q + 1;
-  }
-  return out;
-}
-pub fn reg_of(target: Target, idx: usize) -> Reg {
-  return target.regs.get(idx).get();
-}
-pub fn linear_scan(target: Target, ivs: []Interval) -> []Assign {
-  let sorted = sort_intervals(ivs);
-  let nregs = target.regs.len();
-  let mut free = make([]bool, nregs, true);
-  // the active set: register index + end + vreg, ordered by end
-  let mut act_idx = make([]i32, nregs, -1);
-  let mut act_end = make([]i32, nregs, -1);
-  let mut act_vreg = make([]i32, nregs, -1);
-  let mut act_n = 0;
-  // assignments keyed by the SORTED order first
-  let mut out = make([]Assign, len(sorted) as i32, Assign { vreg: 0, reg: "", spill: false, slot: -1 });
-  let mut nspills = 0;
-  let mut si = 0;
-  while si < len(sorted) as i32 {
-    let iv = sorted[si as usize];
-    // expire: release actives whose end < iv.start (in end order)
-    let mut k = 0;
-    while k < act_n {
-      if act_end[k as usize] < iv.start {
-        free[act_idx[k as usize] as usize] = true;
-        let mut j = k;
-        while j + 1 < act_n {
-          act_idx[j as usize] = act_idx[(j + 1) as usize];
-          act_end[j as usize] = act_end[(j + 1) as usize];
-          act_vreg[j as usize] = act_vreg[(j + 1) as usize];
-          j = j + 1;
-        }
-        act_n = act_n - 1;
-      } else {
-        k = k + 1;
-      }
-    }
-    // the first free register of the right class in canonical order
-    let mut pick: i32 = -1;
-    let mut r: usize = 0;
-    while r < nregs {
-      let reg_row = reg_of(target, r);
-      if free[r as usize] && !reg_row.reserved && reg_row.fpr == (iv.cls == CLS_FPR) {
-        pick = r as i32;
-        break;
-      }
-      r = r + 1;
-    }
-    if pick >= 0 {
-      free[pick as usize] = false;
-      act_idx[act_n as usize] = pick;
-      act_end[act_n as usize] = iv.end;
-      act_vreg[act_n as usize] = iv.vreg;
-      act_n = act_n + 1;
-      out[si as usize] = Assign { vreg: iv.vreg, reg: reg_of(target, pick as usize).name, spill: false, slot: -1 };
-    } else {
-      // pressure: spill the active (or current) with the furthest end
-      let mut worst = -1;
-      let mut worst_end = iv.end;
-      let mut k = 0;
-      while k < act_n {
-        if act_end[k as usize] > worst_end {
-          worst_end = act_end[k as usize];
-          worst = k;
-        }
-        k = k + 1;
-      }
-      if worst < 0 {
-        // the current interval itself ends furthest: it spills
-        out[si as usize] = Assign { vreg: iv.vreg, reg: "", spill: true, slot: nspills };
-        nspills = nspills + 1;
-      } else {
-        // the furthest active spills; the current takes its register
-        let mut vr = 0;
-        while vr < si {
-          if out[vr as usize].vreg == act_vreg[worst as usize] && !out[vr as usize].spill {
-            break;
-          }
-          vr = vr + 1;
-        }
-        if vr < si {
-          out[vr as usize] = Assign { vreg: out[vr as usize].vreg, reg: "", spill: true, slot: nspills };
-          nspills = nspills + 1;
-        }
-        out[si as usize] = Assign { vreg: iv.vreg, reg: reg_of(target, act_idx[worst as usize] as usize).name, spill: false, slot: -1 };
-        act_end[worst as usize] = iv.end;
-        act_vreg[worst as usize] = iv.vreg;
-      }
-    }
-    si = si + 1;
-  }
-  // re-key rows to the INPUT order for a stable result contract
-  let mut res = make([]Assign, len(ivs) as i32, Assign { vreg: 0, reg: "", spill: false, slot: -1 });
-  let mut qi = 0;
-  while qi < len(ivs) as i32 {
-    let mut sj = 0;
-    while sj < len(sorted) as i32 {
-      if sorted[sj as usize].vreg == ivs[qi as usize].vreg {
-        res[qi as usize] = out[sj as usize];
-        break;
-      }
-      sj = sj + 1;
-    }
-    qi = qi + 1;
-  }
-  return res;
-}
-// ---- the asm emission infra ---------------------------------------------------
-//
-// A deterministic byte builder with named offsets and pc-relative
-// fixups: label() stamps the current offset; rel32() reserves four
-// bytes and records the fixup; finish() patches every fixup against
-// its label's offset (the displacement is label - (at + 4) + addend,
-// the standard rel32 form; per-arch relocation math is the target
-// slices' own layering over this).
-pub struct Fixup {
-  at: i32,
-  label: string,
-  addend: i32,
-}
-pub struct Asm {
-  bytes: Vec[u8],
-  labels: Vec[string],
-  offsets: Vec[i32],
-  fixups: Vec[Fixup],
-  // arm64 branch notes: the instruction word already carries its
-  // opcode/register bits; the patch ORs the pc-relative immediate
-  br_labels: Vec[string],
-  br_words: Vec[u32],
-  br_widths: Vec[i32],
-  br_ats: Vec[i32],
-}
-pub fn Asm.new() -> Asm {
-  return Asm { bytes: Vec[u8] { buf: [], n: 0 }, labels: Vec[string] { buf: [], n: 0 }, offsets: Vec[i32] { buf: [], n: 0 }, fixups: Vec[Fixup] { buf: [], n: 0 }, br_labels: Vec[string] { buf: [], n: 0 }, br_words: Vec[u32] { buf: [], n: 0 }, br_widths: Vec[i32] { buf: [], n: 0 }, br_ats: Vec[i32] { buf: [], n: 0 } };
-}
-// emit a branch instruction word whose immediate patches later:
-// width 26 = B (bits 25:0, word units); width 19 = B.cond/CBNZ
-// (bits 23:5)
-pub fn Asm.note_branch(mut self, label: string, word: u32, width: i32) {
-  self.br_labels.push(label);
-  self.br_words.push(word);
-  self.br_widths.push(width);
-  self.br_ats.push(self.bytes.len() as i32);
-  self.emit32le(word);
-}
-// the rel32 fixups, then the arm64 branch notes
-pub fn Asm.finish_branches(mut self) -> Result[[]u8, string] {
-  let pre = self.finish();
-  match pre {
-    Result.Err(e) => {
-      return Result.Err(e);
-    },
-    Result.Ok(bs) => {
-      let mut bi: usize = 0;
-      while bi < self.br_labels.len() {
-        let label = self.br_labels.get(bi).get();
-        match self.label_offset(label) {
-          Option.None => {
-            return Result.Err("asm: unknown label '" + label + "'");
-          },
-          Option.Some(to) => {
-            let at = self.br_ats.get(bi).get();
-            let w = self.br_words.get(bi).get();
-            let width = self.br_widths.get(bi).get();
-            let disp = (to - at) / 4;
-            if width == 26 {
-              let full = w | (disp & 67108863) as u32;
-              self.patch_word(at, full);
-            } else {
-              if width == 21 {
-                // ADR Xd, label: BYTE-granular (to - at, no /4),
-                // immlo at 30:29, immhi at 23:5, +-1MiB — the
-                // trap messages' PC-relative address
-                let bdisp = to - at;
-                let full = w | (bdisp & 3) as u32 << 29 | (bdisp >> 2 & 524287) as u32 << 5;
-                self.patch_word(at, full);
-              } else {
-                let full = w | ((disp & 524287) << 5) as u32;
-                self.patch_word(at, full);
-              }
-            }
-          },
-        }
-        bi = bi + 1;
-      }
-      // the patches wrote through the shared buffer; hand back
-      // the POST-patch view (items() snapshots)
-      return Result.Ok(self.bytes.items());
-    },
-  }
-}
-fn Asm.patch_word(mut self, at: i32, w: u32) {
-  self.bytes.buf[at as usize] = (w & 255) as u8;
-  self.bytes.buf[(at + 1) as usize] = (w >> 8 & 255) as u8;
-  self.bytes.buf[(at + 2) as usize] = (w >> 16 & 255) as u8;
-  self.bytes.buf[(at + 3) as usize] = (w >> 24 & 255) as u8;
-}
-pub fn Asm.emit8(mut self, b: u8) {
-  self.bytes.push(b);
-}
-pub fn Asm.emit32le(mut self, v: u32) {
-  self.bytes.push((v & 255) as u8);
-  self.bytes.push((v >> 8 & 255) as u8);
-  self.bytes.push((v >> 16 & 255) as u8);
-  self.bytes.push((v >> 24 & 255) as u8);
-}
-pub fn Asm.pos(self) -> i32 {
-  return self.bytes.len() as i32;
-}
-pub fn Asm.label(mut self, name: string) {
-  self.labels.push(name);
-  self.offsets.push(self.bytes.len() as i32);
-}
-pub fn Asm.rel32(mut self, label: string, addend: i32) {
-  let at = self.bytes.len() as i32;
-  self.fixups.push(Fixup { at: at, label: label, addend: addend });
-  self.emit32le(0);
-}
-pub fn Asm.label_offset(self, name: string) -> Option[i32] {
-  let mut i: usize = 0;
-  while i < self.labels.len() {
-    if self.labels.get(i).get() == name {
-      return Option.Some(self.offsets.get(i).get());
-    }
-    i = i + 1;
-  }
-  return Option.None;
-}
-pub fn Asm.finish(mut self) -> Result[[]u8, string] {
-  let mut fi: usize = 0;
-  while fi < self.fixups.len() {
-    let fx = self.fixups.get(fi).get();
-    match self.label_offset(fx.label) {
-      Option.None => {
-        return Result.Err("asm: unknown label '" + fx.label + "'");
-      },
-      Option.Some(off) => {
-        let disp = off - (fx.at + 4) + fx.addend;
-        self.bytes.buf[fx.at as usize] = (disp & 255) as u8;
-        self.bytes.buf[(fx.at + 1) as usize] = (disp >> 8 & 255) as u8;
-        self.bytes.buf[(fx.at + 2) as usize] = (disp >> 16 & 255) as u8;
-        self.bytes.buf[(fx.at + 3) as usize] = (disp >> 24 & 255) as u8;
-      },
-    }
-    fi = fi + 1;
-  }
-  return Result.Ok(self.bytes.items());
-}
+use regfile.CLS_GPR;
+use regfile.CLS_FPR;
+use regfile.Reg;
+use regfile.Abi;
+use regfile.Target;
+use regfile.Interval;
+use regfile.Assign;
+use regfile.target_arm64_darwin;
+use regfile.target_arm64_linux;
+use regfile.target_amd64_linux;
+use regfile.target_amd64_windows;
+use regfile.reg_of;
+use regfile.linear_scan;
+use emit.Fixup;
+use emit.Asm;
+pub use regfile.CLS_GPR;
+pub use regfile.CLS_FPR;
+pub use regfile.Reg;
+pub use regfile.Abi;
+pub use regfile.Target;
+pub use regfile.Interval;
+pub use regfile.Assign;
+pub use regfile.target_arm64_darwin;
+pub use regfile.target_arm64_linux;
+pub use regfile.target_amd64_linux;
+pub use regfile.target_amd64_windows;
+pub use regfile.reg_of;
+pub use regfile.linear_scan;
+pub use emit.Fixup;
+pub use emit.Asm;
+use mn.F32_FADD;
+use mn.F32_FSUB;
+use mn.F32_FMUL;
+use mn.F32_FDIV;
+use mn.mn_push;
+use mn.mn_pop;
+use mn.mn_mov_r32_imm;
+use mn.mn_mov_r64_r64;
+use mn.mn_mov_r64_imm32;
+use mn.mn_call;
+use mn.mn_syscall;
+use mn.mn_ret;
+use mn.mn_bl;
+use mn.mn_movz;
+use mn.mn_svc;
+use mn.mn_ret64;
+use mn.mn_movabs;
+use mn.mn_lea_rsp_off;
+use mn.mn_mov_r8_r8;
+use mn.mn_lea_rsp_off32;
+use mn.mn_shr_r64_1;
+use mn.mn_shr_r64_imm;
+use mn.mn_shl_r64_cl;
+use mn.mn_or_r64_r64;
+use mn.mn_add_r64_r64;
+use mn.mn_shl_r64_imm;
+use mn.mn_movq_xmm_gpr;
+use mn.mn_movq_gpr_xmm;
+use mn.mn_ldrb8_idx;
+use mn.mn_strb8_idx;
+use mn.mn_ldr32_idx;
+use mn.mn_str32_idx;
+use mn.mn_imul_r64;
+use mn.mn_ldrb_r8;
+use mn.mn_rep_movsb;
+use mn.mn_rep_stosb;
+use mn.mn_cmp_reg;
+use mn.mn_bcond;
+use mn.mn_b;
+use mn.mn_ldrb_idx;
+use mn.mn_strb_idx;
+use mn.mn_add_imm;
+use mn.mn_sub_imm;
+use mn.mn_subs_rr;
+use mn.mn_subs_imm;
+use mn.mn_mov_r_mr;
+use mn.mn_mov_mr_r;
+use mn.mn_test_rr;
+use mn.mn_lea_rr;
+use mn.mn_and_r_imm;
+use mn.mn_add_r_imm8;
+use mn.mn_movb_mr_imm8;
+use mn.mn_jne;
+use mn.mn_je;
+use mn.mn_jns;
+use mn.mn_jb;
+use mn.mn_ja;
+use mn.mn_call_reg;
+use mn.mn_cmp_r64_r64;
+use mn.mn_cmp_r_imm;
+use mn.mn_sub_rsp_imm8;
+use mn.mn_add_rsp_imm8;
+use mn.mn_movq_mr_imm8;
+use mn.mn_mov_mr_r_disp8;
+use mn.mn_mov_r_mr_disp8;
+use mn.mn_movd_mr_imm8;
+use mn.mn_mov_r32_mr_disp8;
+use mn.mn_mov_mr_r32_disp8;
+use mn.mn_add_r32_imm8;
+use mn.mn_sub_r32_imm8;
+use mn.mn_mov_r32_r32;
+use mn.mn_movsxd_mr;
+use mn.mn_mov_r64_mr_idx8;
+use mn.mn_neg;
+use mn.mn_div_r64;
+use mn.mn_add_r8_imm8;
+use mn.mn_movb_mr_r8;
+use mn.mn_dec_r64;
+use mn.mn_lea_r_disp8;
+use mn.mn_sub_r64_r64;
+use mn.mn_ldr_x;
+use mn.mn_str_x;
+use mn.mn_ldr_x_imm;
+use mn.mn_str_x_imm;
+use mn.mn_blr;
+use mn.mn_str_x30_pre;
+use mn.mn_ldr_x30_post;
+use mn.mn_ldr_w;
+use mn.mn_str_w;
+use mn.mn_ldr_w_imm;
+use mn.mn_str_w_imm;
+use mn.mn_add_w_imm;
+use mn.mn_sub_w_imm;
+use mn.mn_ldrsw_imm;
+use mn.mn_ldr_x_lsl3;
+use mn.mn_cbnz;
+use mn.mn_ldr_w_lsl2;
+use mn.mn_str_w_lsl2;
+use mn.mn_madd;
+use mn.mn_lsr_x_imm;
+use mn.mn_lsr_w_imm;
+use mn.mn_lsl_w_imm;
+use mn.mn_lsl_x_imm;
+use mn.mn_lsl_x_reg;
+use mn.mn_orr_x;
+use mn.mn_movn_x;
+use mn.mn_fmov_x_d;
+use mn.mn_fmov_d_x;
+use mn.mn_fbin_s;
+use mn.mn_fcmp_s;
+use mn.mn_fcvt_ds;
+use mn.mn_fcvt_sd;
+use mn.mn_fmov_s;
+use mn.mn_fmov_w_s;
+use mn.mn_fmov_s_w;
+use mn.mn_sxtw;
+use mn.mn_ldr_s_imm;
+use mn.mn_str_s_imm;
+use mn.mn_strb_imm;
+use mn.mn_bic;
+use mn.mn_add_rr;
+use mn.mn_sub_x;
+use mn.mn_udiv;
+use mn.mn_msub;
+use mn.mn_cbz;
+use mn.mn_movk_hw;
+use mn.mn_movk16;
+use mn.mn_mov_x;
+pub use mn.F32_FADD;
+pub use mn.F32_FSUB;
+pub use mn.F32_FMUL;
+pub use mn.F32_FDIV;
+pub use mn.mn_push;
+pub use mn.mn_pop;
+pub use mn.mn_mov_r32_imm;
+pub use mn.mn_mov_r64_r64;
+pub use mn.mn_mov_r64_imm32;
+pub use mn.mn_call;
+pub use mn.mn_syscall;
+pub use mn.mn_ret;
+pub use mn.mn_bl;
+pub use mn.mn_movz;
+pub use mn.mn_svc;
+pub use mn.mn_ret64;
+pub use mn.mn_movabs;
+pub use mn.mn_lea_rsp_off;
+pub use mn.mn_mov_r8_r8;
+pub use mn.mn_lea_rsp_off32;
+pub use mn.mn_shr_r64_1;
+pub use mn.mn_shr_r64_imm;
+pub use mn.mn_shl_r64_cl;
+pub use mn.mn_or_r64_r64;
+pub use mn.mn_add_r64_r64;
+pub use mn.mn_shl_r64_imm;
+pub use mn.mn_movq_xmm_gpr;
+pub use mn.mn_movq_gpr_xmm;
+pub use mn.mn_ldrb8_idx;
+pub use mn.mn_strb8_idx;
+pub use mn.mn_ldr32_idx;
+pub use mn.mn_str32_idx;
+pub use mn.mn_imul_r64;
+pub use mn.mn_ldrb_r8;
+pub use mn.mn_rep_movsb;
+pub use mn.mn_rep_stosb;
+pub use mn.mn_cmp_reg;
+pub use mn.mn_bcond;
+pub use mn.mn_b;
+pub use mn.mn_ldrb_idx;
+pub use mn.mn_strb_idx;
+pub use mn.mn_add_imm;
+pub use mn.mn_sub_imm;
+pub use mn.mn_subs_rr;
+pub use mn.mn_subs_imm;
+pub use mn.mn_mov_r_mr;
+pub use mn.mn_mov_mr_r;
+pub use mn.mn_test_rr;
+pub use mn.mn_lea_rr;
+pub use mn.mn_and_r_imm;
+pub use mn.mn_add_r_imm8;
+pub use mn.mn_movb_mr_imm8;
+pub use mn.mn_jne;
+pub use mn.mn_je;
+pub use mn.mn_jns;
+pub use mn.mn_jb;
+pub use mn.mn_ja;
+pub use mn.mn_call_reg;
+pub use mn.mn_cmp_r64_r64;
+pub use mn.mn_cmp_r_imm;
+pub use mn.mn_sub_rsp_imm8;
+pub use mn.mn_add_rsp_imm8;
+pub use mn.mn_movq_mr_imm8;
+pub use mn.mn_mov_mr_r_disp8;
+pub use mn.mn_mov_r_mr_disp8;
+pub use mn.mn_movd_mr_imm8;
+pub use mn.mn_mov_r32_mr_disp8;
+pub use mn.mn_mov_mr_r32_disp8;
+pub use mn.mn_add_r32_imm8;
+pub use mn.mn_sub_r32_imm8;
+pub use mn.mn_mov_r32_r32;
+pub use mn.mn_movsxd_mr;
+pub use mn.mn_mov_r64_mr_idx8;
+pub use mn.mn_neg;
+pub use mn.mn_div_r64;
+pub use mn.mn_add_r8_imm8;
+pub use mn.mn_movb_mr_r8;
+pub use mn.mn_dec_r64;
+pub use mn.mn_lea_r_disp8;
+pub use mn.mn_sub_r64_r64;
+pub use mn.mn_ldr_x;
+pub use mn.mn_str_x;
+pub use mn.mn_ldr_x_imm;
+pub use mn.mn_str_x_imm;
+pub use mn.mn_blr;
+pub use mn.mn_str_x30_pre;
+pub use mn.mn_ldr_x30_post;
+pub use mn.mn_ldr_w;
+pub use mn.mn_str_w;
+pub use mn.mn_ldr_w_imm;
+pub use mn.mn_str_w_imm;
+pub use mn.mn_add_w_imm;
+pub use mn.mn_sub_w_imm;
+pub use mn.mn_ldrsw_imm;
+pub use mn.mn_ldr_x_lsl3;
+pub use mn.mn_cbnz;
+pub use mn.mn_ldr_w_lsl2;
+pub use mn.mn_str_w_lsl2;
+pub use mn.mn_madd;
+pub use mn.mn_lsr_x_imm;
+pub use mn.mn_lsr_w_imm;
+pub use mn.mn_lsl_w_imm;
+pub use mn.mn_lsl_x_imm;
+pub use mn.mn_lsl_x_reg;
+pub use mn.mn_orr_x;
+pub use mn.mn_movn_x;
+pub use mn.mn_fmov_x_d;
+pub use mn.mn_fmov_d_x;
+pub use mn.mn_fbin_s;
+pub use mn.mn_fcmp_s;
+pub use mn.mn_fcvt_ds;
+pub use mn.mn_fcvt_sd;
+pub use mn.mn_fmov_s;
+pub use mn.mn_fmov_w_s;
+pub use mn.mn_fmov_s_w;
+pub use mn.mn_sxtw;
+pub use mn.mn_ldr_s_imm;
+pub use mn.mn_str_s_imm;
+pub use mn.mn_strb_imm;
+pub use mn.mn_bic;
+pub use mn.mn_add_rr;
+pub use mn.mn_sub_x;
+pub use mn.mn_udiv;
+pub use mn.mn_msub;
+pub use mn.mn_cbz;
+pub use mn.mn_movk_hw;
+pub use mn.mn_movk16;
+pub use mn.mn_mov_x;
 // ---- N1.0 slice 3: amd64 instruction selection ---------------------------------------
 //
 // Lowers the INTEGER i64 subset of an IrFunc to amd64 machine
@@ -9951,1052 +9762,6 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
     fi = fi + 1;
   }
   return a.finish_branches();
-}
-// ---- slice 9a: the mnemonic layer ------------------------------------------
-//
-// The assembler FRONT end: per-ISA opcode spellings over the Asm
-// builder's labels and rel32/rel26 fixups (slice 1's relocation
-// kinds carry every branch — no new kinds; the ISel stays the
-// back end). First acceptance: nwrite/nexit and the entry stubs
-// re-authored as mnemonics with BYTE-IDENTICAL images on both
-// arches — the rt byte pins and the seam rows hold unchanged, so
-// "is the assembler right" never shares a commit with "is the
-// backend right". The stubs' call/bl target the label at the
-// stub's TAIL (where the wrapped fn bytes begin) — the fixups
-// patch to +12 bytes (rel32) and +3 words (rel26), the exact
-// positional constants they replace.
-// mov r32, imm32 (B8+r id — the 32-bit form zero-extends)
-// push/pop r64 (50+rd / 58+rd, REX.B past r7 — H3 cut 6b's
-// zfill parks)
-pub fn mn_push(mut a: Asm, r: i32) {
-  if r >= 8 {
-    a.emit8(65);
-  }
-  let op: i32 = 80 + (r & 7);
-  a.emit8(op as u8);
-}
-pub fn mn_pop(mut a: Asm, r: i32) {
-  if r >= 8 {
-    a.emit8(65);
-  }
-  let op: i32 = 88 + (r & 7);
-  a.emit8(op as u8);
-}
-pub fn mn_mov_r32_imm(mut a: Asm, r: i32, imm: i32) {
-  let op = 184 + (r & 7);
-  a.emit8(op as u8);
-  a.emit32le(imm as u32);
-}
-// mov r64, r64 (REX.W 89 /r)
-pub fn mn_mov_r64_r64(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 72 | sr >> 3 << 2 | dr >> 3;
-  a.emit8(rex as u8);
-  a.emit8(137);
-  let m = 192 | (sr & 7) << 3 | dr & 7;
-  a.emit8(m as u8);
-}
-// mov r64, imm32 sign-extended (REX.W C7 /0 id)
-pub fn mn_mov_r64_imm32(mut a: Asm, dr: i32, imm: i32) {
-  let rex = 72 | dr >> 3;
-  a.emit8(rex as u8);
-  a.emit8(199);
-  let m = 192 | dr & 7;
-  a.emit8(m as u8);
-  a.emit32le(imm as u32);
-}
-// call rel32 (E8 — the fixup rides the label)
-pub fn mn_call(mut a: Asm, label: string) {
-  a.emit8(232);
-  a.rel32(label, 0);
-}
-pub fn mn_syscall(mut a: Asm) {
-  a.emit8(15);
-  a.emit8(5);
-}
-pub fn mn_ret(mut a: Asm) {
-  a.emit8(195);
-}
-// BL label (the rel26 fixup rides note_branch)
-pub fn mn_bl(mut a: Asm, label: string) {
-  a.note_branch(label, 2483027968, 26);
-}
-// MOVZ Xd, imm16 (the syscall-number seat)
-pub fn mn_movz(mut a: Asm, rd: i32, imm: i32) {
-  let w = 3531603968 as i64 | imm as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// SVC #imm16
-pub fn mn_svc(mut a: Asm, imm: i32) {
-  let w = 3556769793 as i64 | imm as i64 << 5;
-  a.emit32le(w as u32);
-}
-// RET (x30)
-pub fn mn_ret64(mut a: Asm) {
-  a.emit32le(3596551104);
-}
-// ---- 9b's additions (the runtime lib's authoring set) --------
-// movabs r64, imm64 (REX.W B8+r iq — the address seat)
-pub fn mn_movabs(mut a: Asm, r: i32, imm: i64) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  let op = 184 + (r & 7);
-  a.emit8(op as u8);
-  a.emit32le((imm & 4294967295) as u32);
-  a.emit32le((imm >> 32 & 4294967295) as u32);
-}
-// lea r64, [rsp+disp8] (the stack scratch — REX.W 8D /r with the
-// rsp SIB; disp8 is signed, the writable window below rsp)
-// lea r64, [rsp+disp8] — the destination rides REX.R (bit 2);
-// REX.B would extend the SIB BASE instead (the cut-3 catch:
-// r=10 emitted lea rdx,[r12-1] — a garbage cursor that trapped
-// at the first store; r<8 call sites were byte-identical by
-// luck and stay so)
-pub fn mn_lea_rsp_off(mut a: Asm, r: i32, disp: i32) {
-  let rex = 72 | r >> 3 << 2;
-  a.emit8(rex as u8);
-  a.emit8(141);
-  let m = 64 | (r & 7) << 3 | 4;
-  a.emit8(m as u8);
-  a.emit8(36);
-  a.emit8(disp as u8);
-}
-// mov r8, r8 (the byte lanes need REX for sil/dil — 88 /r)
-pub fn mn_mov_r8_r8(mut a: Asm, dst: i32, src: i32) {
-  a.emit8(64);
-  a.emit8(136);
-  let m = 192 | (src & 7) << 3 | dst & 7;
-  a.emit8(m as u8);
-}
-// lea r64, [rsp+disp32] (H3 cut 7c — the composite cores' scratch
-// tops sit past disp8's reach; REX.R carries the destination, the
-// SIB base stays rsp; mod=10 is 128 — the first draft's 16 sat a
-// stray rm bit and decoded as a mod00 [rax+rax] load)
-pub fn mn_lea_rsp_off32(mut a: Asm, r: i32, disp: i32) {
-  let rex = 72 | r >> 3 << 2;
-  a.emit8(rex as u8);
-  a.emit8(141);
-  let m = 128 | (r & 7) << 3 | 4;
-  a.emit8(m as u8);
-  a.emit8(36);
-  a.emit32le(disp as u32);
-}
-// shr r64, 1 (H3 cut 7c — the center-align floor). There is NO
-// C8+rd short form — that family is enter/leave/lret (the first
-// draft's REX.W+CA decoded as a far return and crashed the
-// center path with a garbage stack); the imm8 group form is
-// REX.W C1 /5 ib — /5 is SHR (/4 is SHL: the second draft's
-// floor doubled the pad instead and the center dst walked off
-// the window's top into the return address)
-pub fn mn_shr_r64_1(mut a: Asm, r: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(193);
-  let m = 192 | 5 << 3 | r & 7;
-  a.emit8(m as u8);
-  a.emit8(1);
-}
-// shr r64, imm8 (REX.W C1 /5 ib — the general form of mn_shr_r64_1;
-// the bn kernels' half split and carry extraction)
-pub fn mn_shr_r64_imm(mut a: Asm, r: i32, n: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(193);
-  let m = 192 | 5 << 3 | r & 7;
-  a.emit8(m as u8);
-  a.emit8(n as u8);
-}
-// shl r64, cl (REX.W D3 /4 — the VARIABLE shift; the count rides
-// cl, the only seat the base ISA offers. /4 is SHL, /5 SHR, /7 SAR)
-pub fn mn_shl_r64_cl(mut a: Asm, r: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(211);
-  let m = 192 | 4 << 3 | r & 7;
-  a.emit8(m as u8);
-}
-// or dr, sr (REX.W 09 /r, reg=sr rm=dr — the bn shl's carry merge;
-// ADD would only match under a disjointness argument, the wasm
-// lane's law is OR)
-pub fn mn_or_r64_r64(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 72 | sr >> 3 << 2 | dr >> 3;
-  a.emit8(rex as u8);
-  a.emit8(9);
-  let m = 192 | (sr & 7) << 3 | dr & 7;
-  a.emit8(m as u8);
-}
-// add dr, sr (REX.W 01 /r, reg=sr rm=dr — the bn kernels' carry
-// merge; the only 64-bit add-register form the layer had was the
-// imm8/imm32 seats)
-pub fn mn_add_r64_r64(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 72 | sr >> 3 << 2 | dr >> 3;
-  a.emit8(rex as u8);
-  a.emit8(1);
-  let m = 192 | (sr & 7) << 3 | dr & 7;
-  a.emit8(m as u8);
-}
-// shl r64, imm8 (REX.W C1 /4 ib — the twin of mn_shr_r64_imm; the
-// F2 float walk's mantissa extraction rides the pair)
-pub fn mn_shl_r64_imm(mut a: Asm, r: i32, n: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(193);
-  let m = 192 | 4 << 3 | r & 7;
-  a.emit8(m as u8);
-  a.emit8(n as u8);
-}
-// movq r64, xmm (66 REX.W 0F 7E /r — the f64 lane's bits read;
-// reg seats the XMM, rm the GPR, B extends it)
-pub fn mn_movq_xmm_gpr(mut a: Asm, dr: i32, xr: i32) {
-  a.emit8(102);
-  let rex = 72 | dr >> 3;
-  a.emit8(rex as u8);
-  a.emit8(15);
-  a.emit8(126);
-  let m = 192 | (xr & 7) << 3 | dr & 7;
-  a.emit8(m as u8);
-}
-// movq xmm, r64 (66 REX.W 0F 6E /r — the seat twin, the demo's
-// bit-pattern floats ride it)
-pub fn mn_movq_gpr_xmm(mut a: Asm, xr: i32, sr: i32) {
-  a.emit8(102);
-  let rex = 72 | sr >> 3;
-  a.emit8(rex as u8);
-  a.emit8(15);
-  a.emit8(110);
-  let m = 192 | (xr & 7) << 3 | sr & 7;
-  a.emit8(m as u8);
-}
-// movzx r64, byte [base + idx] (REX.WRB 0F B6 /r + SIB scale=1 —
-// the DIG array's variable reads; idx must not be rsp, a base of
-// rbp/r13 rides mod=01 + disp8 0 like the x4 twins)
-pub fn mn_ldrb8_idx(mut a: Asm, dr: i32, br: i32, ir: i32) {
-  let rex = 72 | dr >> 3 << 2 | ir >> 3 << 1 | br >> 3;
-  a.emit8(rex as u8);
-  a.emit8(15);
-  a.emit8(182);
-  let m = (dr & 7) << 3 | 4;
-  let sib = (ir & 7) << 3 | br & 7;
-  if (br & 7) == 5 {
-    a.emit8((m | 64) as u8);
-    a.emit8(sib as u8);
-    a.emit8(0);
-  } else {
-    a.emit8(m as u8);
-    a.emit8(sib as u8);
-  }
-}
-// mov byte [base + idx], r8 (88 /r + SIB scale=1 — the DIG array's
-// variable writes; a bare 0x40 is omitted, byte regs above bl
-// NEED the REX for their low byte)
-pub fn mn_strb8_idx(mut a: Asm, br: i32, ir: i32, sr: i32) {
-  let rex = 64 | sr >> 3 << 2 | ir >> 3 << 1 | br >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(136);
-  let m = (sr & 7) << 3 | 4;
-  let sib = (ir & 7) << 3 | br & 7;
-  if (br & 7) == 5 {
-    a.emit8((m | 64) as u8);
-    a.emit8(sib as u8);
-    a.emit8(0);
-  } else {
-    a.emit8(m as u8);
-    a.emit8(sib as u8);
-  }
-}
-// mov r32, [base + idx*4] (8B /r + SIB scale field=2, i.e. x4 — the
-// bn kernels' limb walk). REX.R/X/B extend reg/idx/base (a bare 0x40 is
-// omitted); the reg field rides the modrm — the first draft
-// hardcoded reg=0 and every destination but rax silently read
-// rax. Constraint: idx must not be rsp (SIB index=100 encodes NO
-// index); a base of rbp/r13 (base field 101) rides mod=01 with a
-// zero disp8 — mod=00 + base=101 would mean disp32, no base at all
-pub fn mn_ldr32_idx(mut a: Asm, dr: i32, br: i32, ir: i32) {
-  let rex = 64 | dr >> 3 << 2 | ir >> 3 << 1 | br >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(139);
-  let m = (dr & 7) << 3 | 4;
-  let sib = 128 | (ir & 7) << 3 | br & 7;
-  if (br & 7) == 5 {
-    a.emit8((m | 64) as u8);
-    a.emit8(sib as u8);
-    a.emit8(0);
-  } else {
-    a.emit8(m as u8);
-    a.emit8(sib as u8);
-  }
-}
-// mov [base + idx*4], r32 (89 /r + SIB scale field=2 — the store
-// twin; same REX/SIB laws as mn_ldr32_idx, reg seats the SOURCE)
-pub fn mn_str32_idx(mut a: Asm, br: i32, ir: i32, sr: i32) {
-  let rex = 64 | sr >> 3 << 2 | ir >> 3 << 1 | br >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(137);
-  let m = (sr & 7) << 3 | 4;
-  let sib = 128 | (ir & 7) << 3 | br & 7;
-  if (br & 7) == 5 {
-    a.emit8((m | 64) as u8);
-    a.emit8(sib as u8);
-    a.emit8(0);
-  } else {
-    a.emit8(m as u8);
-    a.emit8(sib as u8);
-  }
-}
-// imul dr, sr (REX.W 0F AF /r, reg=dr rm=sr — the bn kernels' limb
-// math; the first draft seated them swapped: a valid imul whose
-// product lands in the SOURCE — same value, wrong register)
-pub fn mn_imul_r64(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 72 | dr >> 3 << 2 | sr >> 3;
-  a.emit8(rex as u8);
-  a.emit8(15);
-  a.emit8(175);
-  let m = 192 | (dr & 7) << 3 | sr & 7;
-  a.emit8(m as u8);
-}
-// mov dr8, [br] (8A /r mod=00 — the byte load twin of
-// mn_movb_mr_r8; the composite cores' sign move and value shifts)
-pub fn mn_ldrb_r8(mut a: Asm, dr: i32, br: i32) {
-  let rex = 64 | dr >> 3 << 2 | br >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(138);
-  // the rbp/r13 base rides mod=01 + disp8 0 (mod=00 rm=101 is
-  // RIP-relative — mn_movb_mr_r8's own lesson, the load twin)
-  let mut m = (dr & 7) << 3 | br & 7;
-  if (br & 7) == 4 {
-    m = (dr & 7) << 3 | 4;
-  }
-  if (br & 7) == 5 {
-    m = 64 | (dr & 7) << 3 | br & 7;
-  }
-  a.emit8(m as u8);
-  if (br & 7) == 4 {
-    a.emit8(36);
-  }
-  if (br & 7) == 5 {
-    a.emit8(0);
-  }
-}
-pub fn mn_rep_movsb(mut a: Asm) {
-  a.emit8(243);
-  a.emit8(164);
-}
-pub fn mn_rep_stosb(mut a: Asm) {
-  a.emit8(243);
-  a.emit8(170);
-}
-// CMP Xn, Xm (SUBS XZR — sets the flags the b.cond reads)
-pub fn mn_cmp_reg(mut a: Asm, rn: i32, rm: i32) {
-  let w = 3942645760 as i64 | rm as i64 << 16 | rn as i64 << 5 | 31;
-  a.emit32le(w as u32);
-}
-// B.cond label (cc in the low nibble; the imm19 rides the note)
-pub fn mn_bcond(mut a: Asm, label: string, cc: i32) {
-  let w = 1409286144 as i64 | (cc & 15) as i64;
-  a.note_branch(label, w as u32, 19);
-}
-// B label (rel26)
-pub fn mn_b(mut a: Asm, label: string) {
-  a.note_branch(label, 335544320, 26);
-}
-// LDRB Wt, [Xn, Xm] (the indexed byte load)
-pub fn mn_ldrb_idx(mut a: Asm, rt: i32, rn: i32, rm: i32) {
-  let w = 945842176 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// STRB Wt, [Xn, Xm] (the indexed byte store)
-pub fn mn_strb_idx(mut a: Asm, rt: i32, rn: i32, rm: i32) {
-  let w = 941647872 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// ADD Xd, Xn, #imm12 (the loop counter's step)
-pub fn mn_add_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  let w = 2432696320 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// SUB Xd, Xn, #imm12 (the stack scratch seat)
-pub fn mn_sub_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  let w = 3506438144 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// SUBS Xd, Xn, #imm12 (the flag-setting form — rd=31 reads as
-// XZR here, so SUBS XZR, Xn, #imm IS cmp Xn, #imm; the imm12 cap
-// still applies, wide comparands seat a scratch first)
-// SUBS Xd, Xn, Xm (rd=31 reads as XZR — the cmp reg/reg form)
-pub fn mn_subs_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = 3942645760 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-pub fn mn_subs_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  // 0xF1000000 — SUBS Xd, Xn, #imm12. The first draft carried a
-  // garbage base (0xdcf6d800 — an illegal word); the helper had
-  // NO caller until H3 cut 6c's digit walk fired it and the
-  // arm64 VM SIGILLed — the latent-defect catch
-  let w = 4043309056 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// mov r64, [r64] (REX.W 8B /r, mod=00 — the indirect load)
-pub fn mn_mov_r_mr(mut a: Asm, dr: i32, br: i32) {
-  let rex = 72 | dr >> 3 << 2 | br >> 3;
-  a.emit8(rex as u8);
-  a.emit8(139);
-  let m = (dr & 7) << 3 | br & 7;
-  a.emit8(m as u8);
-}
-// mov [r64], r64 (REX.W 89 /r, mod=00 — the indirect store)
-pub fn mn_mov_mr_r(mut a: Asm, br: i32, sr: i32) {
-  let rex = 72 | sr >> 3 << 2 | br >> 3;
-  a.emit8(rex as u8);
-  a.emit8(137);
-  let m = (sr & 7) << 3 | br & 7;
-  a.emit8(m as u8);
-}
-// test r64, r64 (85 /r — the zero check)
-pub fn mn_test_rr(mut a: Asm, r1: i32, r2: i32) {
-  let rex = 72 | r2 >> 3 << 2 | r1 >> 3;
-  a.emit8(rex as u8);
-  a.emit8(133);
-  let m = 192 | (r2 & 7) << 3 | r1 & 7;
-  a.emit8(m as u8);
-}
-// lea r64, [r64+r64] (48 8D /r with the SIB pair)
-pub fn mn_lea_rr(mut a: Asm, dr: i32, b1: i32, b2: i32) {
-  let rex = 72 | dr >> 3 << 2 | b1 >> 3 << 1 | b2 >> 3;
-  a.emit8(rex as u8);
-  a.emit8(141);
-  let m = 4 | (dr & 7) << 3;
-  a.emit8(m as u8);
-  let sib = (b1 & 7) << 3 | b2 & 7;
-  a.emit8(sib as u8);
-}
-// and r64, imm32 sign-extended (REX.W 81 /4 id — the 8-align mask)
-pub fn mn_and_r_imm(mut a: Asm, r: i32, imm: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(129);
-  let m = 192 | 4 << 3 | r & 7;
-  a.emit8(m as u8);
-  a.emit32le(imm as u32);
-}
-// add r64, imm8 sign-extended (REX.W 83 /0 ib — the align-up epsilon)
-pub fn mn_add_r_imm8(mut a: Asm, r: i32, imm: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(131);
-  let m = 192 | r & 7;
-  a.emit8(m as u8);
-  a.emit8(imm as u8);
-}
-// mov byte [r64+disp8], imm8 (C6 /0 — the planted newline; the
-// SIB law for the rsp/r12 bases, index-none SIB 0x24)
-pub fn mn_movb_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
-  let rex = 64 | br >> 3;
-  a.emit8(rex as u8);
-  a.emit8(198);
-  let mut m = 64 | br & 7;
-  if (br & 7) == 4 {
-    m = 68;
-  }
-  a.emit8(m as u8);
-  if (br & 7) == 4 {
-    a.emit8(36);
-  }
-  a.emit8(disp as u8);
-  a.emit8(imm as u8);
-}
-// jne/je/jns rel32 (0F 85 / 84 / 89 — the label fixups)
-pub fn mn_jne(mut a: Asm, label: string) {
-  a.emit8(15);
-  a.emit8(133);
-  a.rel32(label, 0);
-}
-pub fn mn_je(mut a: Asm, label: string) {
-  a.emit8(15);
-  a.emit8(132);
-  a.rel32(label, 0);
-}
-pub fn mn_jns(mut a: Asm, label: string) {
-  a.emit8(15);
-  a.emit8(137);
-  a.rel32(label, 0);
-}
-// jb rel32 (0F 82 — the unsigned-below pool guard)
-pub fn mn_jb(mut a: Asm, label: string) {
-  a.emit8(15);
-  a.emit8(130);
-  a.rel32(label, 0);
-}
-// ja rel32 (0F 87 — the unsigned-above twin of jb)
-pub fn mn_ja(mut a: Asm, label: string) {
-  a.emit8(15);
-  a.emit8(135);
-  a.rel32(label, 0);
-}
-// call r64 (FF /2 — H1b: the walker's indirect call, the first
-// the native side ever emits)
-pub fn mn_call_reg(mut a: Asm, r: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(255);
-  let m = 192 | 2 << 3 | r & 7;
-  a.emit8(m as u8);
-}
-// cmp r64, imm32 (REX.W 81 /7 id — sign-extended)
-// cmp r1, r2 (REX.W 39 /r — the reg/reg compare; flags read r1-vs-r2)
-pub fn mn_cmp_r64_r64(mut a: Asm, r1: i32, r2: i32) {
-  let rex = 72 | r2 >> 3 << 2 | r1 >> 3;
-  a.emit8(rex as u8);
-  a.emit8(57);
-  let modrm = 192 | (r2 & 7) << 3 | r1 & 7;
-  a.emit8(modrm as u8);
-}
-pub fn mn_cmp_r_imm(mut a: Asm, r: i32, imm: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(129);
-  let m = 192 | 7 << 3 | r & 7;
-  a.emit8(m as u8);
-  a.emit8(imm as u8);
-  a.emit8((imm >> 8) as u8);
-  a.emit8((imm >> 16) as u8);
-  a.emit8((imm >> 24) as u8);
-}
-// sub/add rsp, imm8 (48 83 EC/C4 ib — the rt fns' call-site
-// alignment: the isel calls land rsp%16==8, a nested call wants 0)
-pub fn mn_sub_rsp_imm8(mut a: Asm, imm: i32) {
-  a.emit8(72);
-  a.emit8(131);
-  a.emit8(236);
-  a.emit8(imm as u8);
-}
-pub fn mn_add_rsp_imm8(mut a: Asm, imm: i32) {
-  a.emit8(72);
-  a.emit8(131);
-  a.emit8(196);
-  a.emit8(imm as u8);
-}
-// mov qword [r64+disp8], imm32 (48 C7 /0 — sign-extended; the
-// header stamps)
-pub fn mn_movq_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
-  let rex = 72 | br >> 3;
-  a.emit8(rex as u8);
-  a.emit8(199);
-  let m = 64 | br & 7;
-  a.emit8(m as u8);
-  a.emit8(disp as u8);
-  a.emit8(imm as u8);
-  a.emit8((imm >> 8) as u8);
-  a.emit8((imm >> 16) as u8);
-  a.emit8((imm >> 24) as u8);
-}
-// mov qword [r64+disp8], r64 (48 89 /r mod=01; the rsp/r12 bases
-// carry the index-none SIB — H3 cut 7c's first-exec catch, the
-// 7a rsp-SIB lesson's own class: the park stores sat the frame
-// slots through garbage [rax+rax] addresses)
-pub fn mn_mov_mr_r_disp8(mut a: Asm, br: i32, sr: i32, disp: i32) {
-  let rex = 72 | sr >> 3 << 2 | br >> 3;
-  a.emit8(rex as u8);
-  a.emit8(137);
-  let mut m = 64 | (sr & 7) << 3 | br & 7;
-  if (br & 7) == 4 {
-    m = 64 | (sr & 7) << 3 | 4;
-  }
-  a.emit8(m as u8);
-  if (br & 7) == 4 {
-    a.emit8(36);
-  }
-  a.emit8(disp as u8);
-}
-// mov r64, [r64+disp8] (48 8B /r mod=01; the SIB law for the
-// rsp/r12 bases — the load twin of mn_mov_mr_r_disp8's catch)
-pub fn mn_mov_r_mr_disp8(mut a: Asm, dr: i32, br: i32, disp: i32) {
-  let rex = 72 | dr >> 3 << 2 | br >> 3;
-  a.emit8(rex as u8);
-  a.emit8(139);
-  let mut m = 64 | (dr & 7) << 3 | br & 7;
-  if (br & 7) == 4 {
-    m = 64 | (dr & 7) << 3 | 4;
-  }
-  a.emit8(m as u8);
-  if (br & 7) == 4 {
-    a.emit8(36);
-  }
-  a.emit8(disp as u8);
-}
-// mov dword [r64+disp8], imm32 (C7 /0 — H2a's i32 header stamps)
-pub fn mn_movd_mr_imm8(mut a: Asm, br: i32, disp: i32, imm: i32) {
-  let rex = 64 | br >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(199);
-  let mut m = 64 | br & 7;
-  if (br & 7) == 4 {
-    m = 68;
-  }
-  a.emit8(m as u8);
-  if (br & 7) == 4 {
-    a.emit8(36);
-  }
-  a.emit8(disp as u8);
-  a.emit8(imm as u8);
-  a.emit8((imm >> 8) as u8);
-  a.emit8((imm >> 16) as u8);
-  a.emit8((imm >> 24) as u8);
-}
-// mov r32, [r64+disp8] (8B /r mod=01, no REX.W; the rsp/r12 bases
-// carry the index-none SIB — the F1 bn walk's first-exec catch,
-// the load twin's own law three cuts later: a [r12-4] top-word
-// read ate the NEXT instruction's first byte as the SIB)
-pub fn mn_mov_r32_mr_disp8(mut a: Asm, dr: i32, br: i32, disp: i32) {
-  let rex = 64 | dr >> 3 << 2 | br >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(139);
-  let mut m = 64 | (dr & 7) << 3 | br & 7;
-  if (br & 7) == 4 {
-    m = 64 | (dr & 7) << 3 | 4;
-  }
-  a.emit8(m as u8);
-  if (br & 7) == 4 {
-    a.emit8(36);
-  }
-  a.emit8(disp as u8);
-}
-// mov [r64+disp8], r32 (89 /r mod=01)
-pub fn mn_mov_mr_r32_disp8(mut a: Asm, br: i32, sr: i32, disp: i32) {
-  let rex = 64 | sr >> 3 << 2 | br >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(137);
-  let mut m = 64 | (sr & 7) << 3 | br & 7;
-  if (br & 7) == 4 {
-    m = 64 | (sr & 7) << 3 | 4;
-  }
-  a.emit8(m as u8);
-  if (br & 7) == 4 {
-    a.emit8(36);
-  }
-  a.emit8(disp as u8);
-}
-// add/sub r32, imm8 (83 /0 | /5)
-pub fn mn_add_r32_imm8(mut a: Asm, r: i32, imm: i32) {
-  let rex = 64 | r >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(131);
-  let m = 192 | r & 7;
-  a.emit8(m as u8);
-  a.emit8(imm as u8);
-}
-pub fn mn_sub_r32_imm8(mut a: Asm, r: i32, imm: i32) {
-  let rex = 64 | r >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(131);
-  let m = 232 | r & 7;
-  a.emit8(m as u8);
-  a.emit8(imm as u8);
-}
-// mov r32, r32 (89 /r mod=11, no REX.W)
-pub fn mn_mov_r32_r32(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 64 | sr >> 3 << 2 | dr >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(137);
-  let m = 192 | (sr & 7) << 3 | dr & 7;
-  a.emit8(m as u8);
-}
-// movsxd r64, dword [r64+disp8] (48 63 /r mod=01 — the walker id)
-pub fn mn_movsxd_mr(mut a: Asm, dr: i32, br: i32, disp: i32) {
-  let rex = 72 | dr >> 3 << 2 | br >> 3;
-  a.emit8(rex as u8);
-  a.emit8(99);
-  let m = 64 | (dr & 7) << 3 | br & 7;
-  a.emit8(m as u8);
-  a.emit8(disp as u8);
-}
-// mov r64, [r64 + idx*8] (48 8B /r with the SIB, scale=11 — the
-// walker table hop)
-pub fn mn_mov_r64_mr_idx8(mut a: Asm, dr: i32, base: i32, idx: i32) {
-  let rex = 72 | dr >> 3 << 2 | idx >> 3 << 1 | base >> 3;
-  a.emit8(rex as u8);
-  a.emit8(139);
-  // modrm: mod=00, reg=dr, rm=100 (the SIB follows) — the reg
-  // field is the DESTINATION; the first exec caught the draft's
-  // hardcoded 04 loading the fn ptr into rax while CALL RSI
-  // dispatched the raw walker id
-  let modrm = (dr & 7) << 3 | 4;
-  a.emit8(modrm as u8);
-  let sib = 192 | (idx & 7) << 3 | base & 7;
-  a.emit8(sib as u8);
-}
-// neg r64 (REX.W F7 /3 — the first-exec catch: /4 is MUL, the
-// draft squared the value: -12345 printed as 12345^2's digits)
-pub fn mn_neg(mut a: Asm, r: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(247);
-  let m = 192 | 3 << 3 | r & 7;
-  a.emit8(m as u8);
-}
-// div r64 (REX.W F7 /6 — unsigned; rax=q rdx=r, rdx must be 0)
-pub fn mn_div_r64(mut a: Asm, r: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(247);
-  let m = 192 | 6 << 3 | r & 7;
-  a.emit8(m as u8);
-}
-// add r8, imm8 (80 /0 ib — the byte lane; SPL/BPL/SIL/DIL need REX)
-pub fn mn_add_r8_imm8(mut a: Asm, r: i32, imm: i32) {
-  if r >= 4 {
-    a.emit8(64);
-  }
-  a.emit8(128);
-  let m = 192 | r & 7;
-  a.emit8(m as u8);
-  a.emit8(imm as u8);
-}
-// mov byte [r64], r8 (88 /r mod=00 — the SIB law again)
-pub fn mn_movb_mr_r8(mut a: Asm, br: i32, sr: i32) {
-  let rex = 64 | sr >> 3 << 2 | br >> 3;
-  if rex != 64 {
-    a.emit8(rex as u8);
-  }
-  a.emit8(136);
-  // a base of rbp/r13 (rm 101) rides mod=01 + disp8 0 — mod=00
-  // rm=101 is RIP-RELATIVE (the F2 render's segfault: every
-  // cursor store walked off to [rip+garbage]); rsp/r12 carry the
-  // index-none SIB
-  let mut m = (sr & 7) << 3 | br & 7;
-  if (br & 7) == 4 {
-    m = (sr & 7) << 3 | 4;
-  }
-  if (br & 7) == 5 {
-    m = 64 | (sr & 7) << 3 | br & 7;
-  }
-  a.emit8(m as u8);
-  if (br & 7) == 4 {
-    a.emit8(36);
-  }
-  if (br & 7) == 5 {
-    a.emit8(0);
-  }
-}
-// dec r64 (FF /1)
-pub fn mn_dec_r64(mut a: Asm, r: i32) {
-  let rex = 72 | r >> 3;
-  a.emit8(rex as u8);
-  a.emit8(255);
-  let m = 200 | r & 7;
-  a.emit8(m as u8);
-}
-// lea r64, [r64+disp8] (48 8D /r mod=01 — the SIB law)
-pub fn mn_lea_r_disp8(mut a: Asm, dr: i32, b: i32, disp: i32) {
-  let rex = 72 | dr >> 3 << 2 | b >> 3;
-  a.emit8(rex as u8);
-  a.emit8(141);
-  let mut m = 64 | (dr & 7) << 3 | b & 7;
-  if (b & 7) == 4 {
-    m = 68 | (dr & 7) << 3;
-  }
-  a.emit8(m as u8);
-  if (b & 7) == 4 {
-    a.emit8(36);
-  }
-  a.emit8(disp as u8);
-}
-// sub r64, r64 (29 /r — reg=src)
-pub fn mn_sub_r64_r64(mut a: Asm, dr: i32, sr: i32) {
-  let rex = 72 | sr >> 3 << 2 | dr >> 3;
-  a.emit8(rex as u8);
-  a.emit8(41);
-  let m = 192 | (sr & 7) << 3 | dr & 7;
-  a.emit8(m as u8);
-}
-// LDR Xt, [Xn] (imm12 scaled — the indirect load)
-pub fn mn_ldr_x(mut a: Asm, rt: i32, rn: i32) {
-  let w = 4181721088 as i64 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// STR Xt, [Xn] (the indirect store)
-pub fn mn_str_x(mut a: Asm, rt: i32, rn: i32) {
-  let w = 4177526784 as i64 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// LDR Xt, [Xn, #imm] — the imm12 is SCALED by 8 (the isel's
-// spill-law twin over a real base; 0 <= imm <= 32760, 8-aligned)
-pub fn mn_ldr_x_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = 4181721088 as i64 | (imm / 8) as i64 << 10 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// STR Xt, [Xn, #imm] — the scaled twin
-pub fn mn_str_x_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = 4177526784 as i64 | (imm / 8) as i64 << 10 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// BLR Xn (H1b: the walker's indirect call — the first the native
-// side ever emits; writes x30, the caller must park its own)
-pub fn mn_blr(mut a: Asm, rn: i32) {
-  let w = 3594452992 as i64 | rn as i64 << 5;
-  a.emit32le(w as u32);
-}
-// STR X30, [SP, #-16]! — the rt fns' LR park (aapcs64's bl does
-// not push; a calling rt fn must save its own return address)
-pub fn mn_str_x30_pre(mut a: Asm) {
-  a.emit32le(4162785278 as u32);
-}
-// LDR X30, [SP], #16 — the post-index restore
-pub fn mn_ldr_x30_post(mut a: Asm) {
-  a.emit32le(4165011454 as u32);
-}
-// LDR Wt, [Xn] / STR Wt, [Xn] (the i32 header lanes)
-pub fn mn_ldr_w(mut a: Asm, rt: i32, rn: i32) {
-  let w = 3107979264 as i64 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-pub fn mn_str_w(mut a: Asm, rt: i32, rn: i32) {
-  let w = 3103784960 as i64 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// LDR/STR Wt, [Xn, #imm] — the imm12 scales by 4 (4-aligned)
-pub fn mn_ldr_w_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = 3107979264 as i64 | (imm / 4) as i64 << 10 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-pub fn mn_str_w_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = 3103784960 as i64 | (imm / 4) as i64 << 10 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// ADD/SUB Wd, Wn, #imm (the 32-bit count lanes)
-pub fn mn_add_w_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  let w = 285212672 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-pub fn mn_sub_w_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  let w = 1358954496 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// LDRSW Xt, [Xn, #imm] — the sign-extended word load (the walker
-// id at +8); imm12 scales by 4
-pub fn mn_ldrsw_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = 3112173568 as i64 | (imm / 4) as i64 << 10 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// LDR Xt, [Xn, Xm, LSL #3] — the walker table hop (S bit 12 set:
-// the first exec caught the draft's S=0 hopping the UNSCALED id)
-pub fn mn_ldr_x_lsl3(mut a: Asm, rt: i32, rn: i32, rm: i32) {
-  let w = 4167071744 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// CBNZ Xt, label (imm19 rides the note) — base 0xB5 (0xB4 is
-// CBZ, the INVERTED test), Rt raw at bits 4:0 (imm19 owns 23:5)
-pub fn mn_cbnz(mut a: Asm, rt: i32, label: string) {
-  a.note_branch(label, 3036676096 as u32 | rt as u32 & 31, 19);
-}
-// LDR Wt, [Xn, Xm, LSL #2] (the bn kernels' u32 limb walk —
-// register-offset, option=LSL, S=1; base 0xB8607800 is the
-// size=10 twin of mn_ldr_x_lsl3's 0xF8607800 — the first draft's
-// 0xB8759C00 carried junk in the Rm/option bits and OR-ing the
-// fields on top could never clean them)
-pub fn mn_ldr_w_lsl2(mut a: Asm, rt: i32, rn: i32, rm: i32) {
-  let w = 3093329920 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// STR Wt, [Xn, Xm, LSL #2] (the store twin — opc=00, base
-// 0xB8207800; the first draft's constant decoded to the IMMEDIATE
-// offset form, bit 21 clear)
-pub fn mn_str_w_lsl2(mut a: Asm, rt: i32, rn: i32, rm: i32) {
-  let w = 3089135616 as i64 | rm as i64 << 16 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// MADD Xd, Xn, Xm, Xa (the limb multiply-accumulate; Rd = Xn*Xm
-// + Xa — the add-family extended-register form 0x9B000000)
-pub fn mn_madd(mut a: Asm, rd: i32, rn: i32, rm: i32, ra: i32) {
-  let w = 2600468480 as i64 | rm as i64 << 16 | ra as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// LSR Xd, Xn, #s (UBFM #s,#63 — the bn kernels' half split and
-// carry extraction; the 64-bit form, upper bits of Xn participate)
-pub fn mn_lsr_x_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
-  let w = 3544186880 as i64 | s as i64 << 16 | 63 as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// LSR Wd, Wn, #s (UBFM #s,#31 — the 32-bit form, the limb count
-// lanes; the W write clears Xd's upper half so the value stays
-// index-clean)
-pub fn mn_lsr_w_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
-  let w = 1392508928 as i64 | s as i64 << 16 | 31 as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// LSL Wd, Wn, #s (UBFM #(32-s),#(31-s) — BOTH immediates move, the
-// lsl alias is a rotate-mask, not a shift-field; pinning against
-// the assembler caught the single-imms draft)
-pub fn mn_lsl_w_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
-  let w = 1392508928 as i64 | 32 - s as i64 << 16 | 31 - s as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// LSL Xd, Xn, #s (UBFM #(64-s),#(63-s) — the X-form's imms MOVES
-// too: the first draft pinned it at 63, and only the assembler
-// cross-check caught it, lsl is a rotate-mask in both widths)
-pub fn mn_lsl_x_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
-  let w = 3544186880 as i64 | 64 - s as i64 << 16 | 63 - s as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// LSLV Xd, Xn, Xm (the VARIABLE shift — the bn shl's within-limb
-// walk; X-form so the product's high half survives for the carry)
-pub fn mn_lsl_x_reg(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = 2596282368 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// ORR Xd, Xn, Xm (register form, LSL #0 — the bn shl's carry
-// merge; the wasm lane's law is OR, not an ADD that happens to
-// agree on disjoint bits)
-pub fn mn_orr_x(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = 2852126720 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// MOVN Xd, #imm (the bitwise-NOT materializer — imm 0 gives
-// bn_cmp's -1 at FULL width: the W form clears the high half and
-// an i64 consumer printed 4294967295; MOVZ cannot express it)
-pub fn mn_movn_x(mut a: Asm, rd: i32, imm: i32) {
-  let w = 2457862144 as i64 | imm as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// FMOV Xd, Dn (0x9E660000 — the f64 lane's bits read; the f64
-// value arrives in d0, the walk wants the raw pattern in a GPR)
-pub fn mn_fmov_x_d(mut a: Asm, rd: i32, vn: i32) {
-  let w = 2657484800 as i64 | vn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// FMOV Dd, Xn (0x9E670000 — the seat twin, the demo's bit-pattern
-// floats ride it)
-pub fn mn_fmov_d_x(mut a: Asm, dd: i32, vn: i32) {
-  let w = 2657550336 as i64 | vn as i64 << 5 | dd as i64;
-  a.emit32le(w as u32);
-}
-// ---- the F32 lane mnemonics (arm64, the S-width twins) —
-// every base pinned against the system assembler before use
-// FADD/FSUB/FMUL/FDIV Sd, Sn, Sm — one helper, opc = the
-// instruction's base word (the four consts below)
-pub const F32_FADD: i64 = 505423872;
-pub const F32_FSUB: i64 = 505427968;
-pub const F32_FMUL: i64 = 505415680;
-pub const F32_FDIV: i64 = 505419776;
-pub fn mn_fbin_s(mut a: Asm, opc: i64, dd: i32, dn: i32, dm: i32) {
-  let w = opc | dm as i64 << 16 | dn as i64 << 5 | dd as i64;
-  a.emit32le(w as u32);
-}
-// FCMP Sn, Sm (1E202000 — no Rd; the flags only)
-pub fn mn_fcmp_s(mut a: Asm, dn: i32, dm: i32) {
-  let w = 505421824 as i64 | dm as i64 << 16 | dn as i64 << 5;
-  a.emit32le(w as u32);
-}
-// FCVT Dd, Sn (1E22C000 — the f32->f64 extend)
-pub fn mn_fcvt_ds(mut a: Asm, dd: i32, dn: i32) {
-  let w = 505593856 as i64 | dn as i64 << 5 | dd as i64;
-  a.emit32le(w as u32);
-}
-// FCVT Sd, Dn (1E624000 — the f64->f32 truncation)
-pub fn mn_fcvt_sd(mut a: Asm, dd: i32, dn: i32) {
-  let w = 509755392 as i64 | dn as i64 << 5 | dd as i64;
-  a.emit32le(w as u32);
-}
-// FMOV Sd, Sn (1E204000 — the S-width register move)
-pub fn mn_fmov_s(mut a: Asm, dd: i32, dn: i32) {
-  let w = 505430016 as i64 | dn as i64 << 5 | dd as i64;
-  a.emit32le(w as u32);
-}
-// FMOV Wd, Sn (1E260000 — the f32 bits OUT to a GPR)
-pub fn mn_fmov_w_s(mut a: Asm, rd: i32, dn: i32) {
-  let w = 505806848 as i64 | dn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// FMOV Sd, Wn (1E270000 — the f32 bits IN from a GPR)
-pub fn mn_fmov_s_w(mut a: Asm, dd: i32, rn: i32) {
-  let w = 505872384 as i64 | rn as i64 << 5 | dd as i64;
-  a.emit32le(w as u32);
-}
-// SXTW Xd, Wn (R1: the lane-park width conv i32→i64, the wasm
-// I64ExtendI32S mirror; SBFM Xd,Xn,#0,#31 = 0x93407C00 — pinned
-// against the system assembler before use)
-pub fn mn_sxtw(mut a: Asm, dd: i32, rn: i32) {
-  let w = 2470476800 as i64 | rn as i64 << 5 | dd as i64;
-  a.emit32le(w as u32);
-}
-// LDR St, [Xn, #imm] — the S-width spill reload (imm12 scaled
-// by 4, 0 <= imm <= 16380)
-pub fn mn_ldr_s_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = 3175088128 as i64 | (imm / 4) as i64 << 10 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// STR St, [Xn, #imm] — the S-width spill store
-pub fn mn_str_s_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = 3170893824 as i64 | (imm / 4) as i64 << 10 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// STRB Wt, [Xn, #imm12] (the byte-with-offset store)
-pub fn mn_strb_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
-  let w = 956301312 as i64 | imm as i64 << 10 | rn as i64 << 5 | rt as i64;
-  a.emit32le(w as u32);
-}
-// BIC Xd, Xn, Xm (the clear-bits register form — the align mask)
-pub fn mn_bic(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = 2317352960 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// ADD Xd, Xn, Xm (the plain three-register add)
-pub fn mn_add_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = 2332033024 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// SUB Xd, Xn, Xm (rn=31 (xzr) is NEG)
-pub fn mn_sub_x(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = 3405774848 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// UDIV Xd, Xn, Xm (the isel 8e word, mnemonic-seated)
-pub fn mn_udiv(mut a: Asm, rd: i32, rn: i32, rm: i32) {
-  let w = 2596276224 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// MSUB Xd, Xn, Xm, Xa (Xd = Xa - Xn*Xm — the remainder tail)
-pub fn mn_msub(mut a: Asm, rd: i32, rn: i32, rm: i32, ra: i32) {
-  let w = 2600501248 as i64 | rm as i64 << 16 | ra as i64 << 10 | rn as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// CBZ Xt, label (the CBNZ twin — 0xB4, Rt raw at bits 4:0)
-pub fn mn_cbz(mut a: Asm, rt: i32, label: string) {
-  a.note_branch(label, 3019898880 as u32 | rt as u32 & 31, 19);
-}
-// MOVK Xd, #imm16, LSL #hw*16 (the wide-constant ladder rung;
-// hw = 0|1|2|3)
-pub fn mn_movk_hw(mut a: Asm, rd: i32, imm: i32, hw: i32) {
-  let w = 4068474880 as i64 | hw as i64 << 21 | imm as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// MOVK Xd, #imm16, LSL #16 (the address ladder's upper half)
-pub fn mn_movk16(mut a: Asm, rd: i32, imm: i32) {
-  let w = 4070572032 as i64 | imm as i64 << 5 | rd as i64;
-  a.emit32le(w as u32);
-}
-// MOV Xd, Xm (ORR Xd, XZR, Xm — the plain gpr move)
-pub fn mn_mov_x(mut a: Asm, rd: i32, rm: i32) {
-  let w = 2852127712 as i64 | rm as i64 << 16 | rd as i64;
-  a.emit32le(w as u32);
 }
 // ---- slice 6b: the tiny native runtime -----------------------------------
 //

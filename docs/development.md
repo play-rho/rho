@@ -76,13 +76,29 @@ fmt-clean and gate leg 4 proves the fixpoint.
 | `wip/` | design sketches — not part of any build |
 
 **File-size law**: no source file exceeds 2,000 lines. The law is
-**currently violated** — twelve files are over it, worst
-`backends/native/lib.rho` (16.6k), `ir/lower.rho` (12.0k) and
-`check/lib.rho` (8.3k) — and no slice has been scheduled to repay it
-(the staged-modernization plan folds the split into the post-0.3.0
-wave). New surface lands in new files for that
-reason (the `W.0.2.3b` tuple slice is the first to be planned that
-way).
+**currently violated** — worst `backends/native/lib.rho` (15.7k,
+down from 17.0k), `ir/lower.rho` (12.3k) and `check/lib.rho`
+(8.3k) — and the repayment is staged: the first pure-move cuts
+landed 2026-10-14 (`backends/native/regfile.rho` — regs/ABI/
+targets/regalloc; `emit.rho` — the Asm builder; `mn.rho` — the
+mnemonic layer, 124 fns; each proven inert by the byte pins and
+both canaries). The remaining `lib.rho` seams are mapped: the
+amd64 isel helpers (491-2133 band), the shared lane-park/parallel-
+move twins (2134-2652, 5953-6490), the amd64 isel body (2653-5952),
+the arm64 isel (6491-9954), `rt_amd64` (the runtime + F1-F3 amd64,
+~11001-14778), `rt_arm64` + module assembly (14779-17027) — the
+cross-band inventory: `rt_amd64` calls `rt_emit_pt_arm64`, the
+arm64 print builders reference the amd64 twins in shared emit
+helpers, and dozens of private `fn emit_*` helpers cross the
+rt/isel seam (they must go `pub` at the cut). THE SPLIT LAW from
+the first stage: sibling files import by bare stem, `pub use` in
+`lib.rho` re-exports per-symbol (the braced form binds but does
+NOT re-export), and on case-insensitive filesystems a module file
+must never share its name with an exported type (`asm.rho` vs
+`pub struct Asm` resolved as the file — cost the rename to
+`emit.rho`/`regfile.rho`). The staged-modernization plan folds the
+rest into the post-0.3.0 wave; new surface lands in new files (the
+`W.0.2.3b` tuple slice was the first planned that way).
 
 **Docs size law** (the `D1` split, 2026-10-11): `TODO.md` was a
 9,107-line monolith and is now an index; the same 2,000-line law binds
