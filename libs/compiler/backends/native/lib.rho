@@ -2438,12 +2438,29 @@ fn vmove_amd64(mut sel: Sel, mut a: Asm, dst: u32, src: u32) -> Result[i32, stri
         return Result.Ok(0);
       }
       match amd64_regcode(sn) {
-        Result.Err(e) => {
-          return Result.Err(e);
-        },
         Result.Ok(rc) => {
           emit_spill_store(mut a, rc, sel.slot_of.get(dst as usize).get());
           return Result.Ok(0);
+        },
+        Result.Err(_) => {
+          // the row arc's fmt cut: a spilled dst with a FLOAT
+          // src parks by the dst vreg's own lane (the mixed-lane
+          // tuple row — (4.5, 6) — first parked an f64 element
+          // here and the GPR-only walk refused "not a gpr: xmm0")
+          match amd64_xmmcode(sn) {
+            Result.Ok(fr) => {
+              let lkv = sel.lane_of.get(dst as usize).get();
+              if lkv == 2 {
+                emit_f32_store(mut a, fr, sel.slot_of.get(dst as usize).get());
+              } else {
+                emit_f64_store(mut a, fr, sel.slot_of.get(dst as usize).get());
+              }
+              return Result.Ok(0);
+            },
+            Result.Err(e2) => {
+              return Result.Err(e2);
+            },
+          }
         },
       }
     },
@@ -2659,6 +2676,21 @@ fn row_tails_ok(f: IrFunc, r: u32) -> bool {
 fn slot_row_ok(f: IrFunc, v: Val, idx: u32) -> bool {
   match v {
     Val.Reg(r) => {
+      // the degenerate row: EnumAs(1) — the 1-tuple ((T,), the
+      // trailing comma the only distinguishing syntax) and the
+      // tag-only enum — is a legal row base (idx 0, no tails);
+      // the emit walks ride it through the scalar paths (a
+      // width-1 park/read is the base vreg's own move)
+      if r as usize < f.reg_tys.len() {
+        match f.reg_tys.get(r as usize).get() {
+          IrTy.EnumAs(n2) => {
+            if n2 == 1 {
+              return idx == 0;
+            }
+          },
+          _ => {},
+        }
+      }
       if !is_row(f, r as usize) {
         return false;
       }
@@ -6719,12 +6751,24 @@ fn vmove_arm64(mut sel: Sel, mut a: Asm, dst: u32, src: u32) -> Result[i32, stri
         return Result.Ok(0);
       }
       match arm64_regcode(sn) {
-        Result.Err(e) => {
-          return Result.Err(e);
-        },
         Result.Ok(rc) => {
           arm64_spill_store(mut a, rc, sel.slot_of.get(dst as usize).get() * 8);
           return Result.Ok(0);
+        },
+        Result.Err(_) => {
+          // the row arc's fmt cut: a spilled dst with a FLOAT
+          // src parks by the dst vreg's own lane (the mixed-lane
+          // tuple row — (4.5, 6) — first parked an f64 element
+          // here and the GPR-only walk refused "not a GPR: v0")
+          match arm64_vcode(sn) {
+            Result.Ok(fr) => {
+              arm64_dflt_store(mut a, sel.lane_of.get(dst as usize).get(), fr, sel.slot_of.get(dst as usize).get() * 8);
+              return Result.Ok(0);
+            },
+            Result.Err(e2) => {
+              return Result.Err(e2);
+            },
+          }
         },
       }
     },

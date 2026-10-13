@@ -69,14 +69,18 @@ and `intrinsics.native` (D6).
       - H3 CUT 6c (2026-10-12 session 38): THE BASE FAMILY — full record in the slices archive
       [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here — full record in the slices archive
 
-      NEXT (the live view): the row arc's remaining cuts — (b)
-      the lower's tuple-literal materialization on the native
-      road and (c) the aggregate fmt walk (the walker design is
-      drawn in the ROW SURFACE registration below); R1+R3+R4+R5
-      landed (rows as values, `use std.io` runs natively,
-      read_file whole on BOTH ISAs) — and the W.TV
-      velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x row
-      below. F4 CLOSED THE F32 SEAT (below).
+      NEXT (the live view): THE ROW ARC IS CLOSED — R1 (rows as
+      values), R3 (io syscalls + the cross-module `use std.io`
+      call), R4/R5 (the walker width + the row seats' slot
+      counting — `io.read_file` runs whole on both ISAs), R6
+      (the aggregate fmt walk, with the tuple-materialization
+      parking fixes folded in; the one named refusal left inside
+      aggregates is Show elements) — and the W.TV
+      velocity ledger rows (TV1/TV2/TV4 DONE). N1.0's registered
+      surface is landed; the close-out review and the N1.x row
+      below are next (Mach-O + ad-hoc codesign for arm64-mac,
+      the static-ELF linux pair, own assemblers, the ring as a
+      time-capped CI step). F4 CLOSED THE F32 SEAT (below).
       [CUT F4 LANDED 2026-10-13 session 44: THE F32 SEAT, both
       ISAs — lane 2 rides the SAME xmm/V file as f64, every
       float site dispatching the width: movss/addss/subss/
@@ -382,6 +386,53 @@ and `intrinsics.native` (D6).
       battery_native 96/96, rho test tests 331/331,
       native_smoke PASS (+native43, native42's round-trip row
       asserted).]
+      [CUT R6 LANDED 2026-10-13 session 46: THE AGGREGATE FMT
+      WALK (the row arc's cut (c)) — tuples and arrays render in
+      BOTH native fmt lanes, byte-identical on all four roads.
+      THE WALK: ntuple_show — tuple_show_parked's twin over the
+      nb composites (the elements append into a SUB-BUILDER
+      seeded k.buf_alloc(0,16); nb_append_lit the brackets and
+      separators; nb_appbool/nb_appflt/nb_appi/nb_appu the
+      elements — u64 and the unsigned widths print UNSIGNED, the
+      wasm road's observed law; f32 promotes; the 1-tuple closes
+      ',)'; arrays walk '[e0, e1, …]' at the element stride;
+      Show elements keep the NAMED refusal). The hole tails:
+      printf rides the STRING tail (pads / nprint_str or nwrite /
+      pads — aggregates default LEFT), the format verb appends
+      the (sub,len) pair through nb_pads/nb_append; k.srelease
+      frees the sub after. THE PARKING FIXES IT NEEDED (the row
+      arc's (b), folded in): (1) vmove's SPILLED-FLOAT branch —
+      both isels assumed a GPR src when the dst was spilled; the
+      mixed-lane tuple (4.5, 6) refused "not a GPR: v0" /
+      "not a gpr: xmm0" — the store now dispatches by the dst
+      vreg's lane (the D/S-width stores; this ALSO closed the
+      mixed-CLASS enum variant Two(i64, f64), both ISAs);
+      (2) THE DEGENERATE ROW — EnumAs(1) (the 1-tuple (T,) and
+      the tag-only enum) is a legal row base at idx 0; the emit
+      walks already ride it through the scalar paths.
+      THE SBL-0 LESSON: the sub-builder's len must seed as a
+      CONST-0 VREG — sbl:0 names VREG #0 (the tuple row's base,
+      width 3!), and the call-site seat walk seated SIX args for
+      a 4-arg k.append (the disassembly caught it in one look).
+      THE PROOFS: native34 REBORN (the pre-registered aggregate
+      suite — 13 stdout rows + the eprintf stderr row: mixed
+      elements, tuple-arrays, nested aggregates, the 1-tuple
+      close, width/align/center directives, the format verb's
+      builder lane — byte-identical on all four roads, riding
+      the smoke's leg 3 with six key-row assertions AND
+      native_diff's differential list); native40 unrefused with
+      it (the format verb's own aggregate hole); native44 = the
+      MINIMAL BUILD GATE (the native37 fuel precedent — the full
+      suite's build outruns the battery interpreter's per-block
+      fuel; two battery rows point at it, 98/98); the ad-hoc
+      ladder (17 shapes: mixed float/int tuples, string
+      elements, two-level nesting, u8/u64 unsigned renders,
+      element arithmetic, the mixed-class enum payload) green on
+      BOTH ISAs. THE ROW ARC IS CLOSED: (a) R1, (b) folded here,
+      (c) here; the one named refusal left inside aggregates is
+      Show elements — native45 pins it (the wasm lane runs the
+      to_str call through the parked row; the native build
+      refuses by name, riding native_diff's refusal block).]
       [slice SA — the stack-args slice, LANDED 2026-10-13
       session 43: args past the seats on BOTH ISAs — the isels'
       "stack args are a later slice" refusals are gone. The

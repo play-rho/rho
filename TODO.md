@@ -38,10 +38,12 @@ slices — lives in the phase file; this is the map onto them.
       legs, the differential native leg). Landed: slices 1–11 on both
       ISAs, the row surface (R1: enum rows as values), the io syscall
       family + the cross-module `use std.io` call (R3), the walker
-      width law (R4) and the row seats' slot counting (R5) —
-      `io.read_file` runs whole on both ISAs.
-      Remaining: the row arc's tuple-literal materialization and the
-      aggregate fmt walk.
+      width law (R4), the row seats' slot counting (R5) —
+      `io.read_file` runs whole on both ISAs — and the aggregate fmt
+      walk with the tuple-materialization parking fixes (R6: tuples
+      and arrays render in both fmt lanes, byte-identical on all four
+      roads; Show elements keep the named refusal). The registered
+      surface is landed; the close-out review remains, then N1.x.
       → [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md)
 - [ ] **N1.x** — arm64-mac (Mach-O + ad-hoc codesign), amd64-linux and
       arm64-linux (static ELF, raw syscalls), own assemblers,

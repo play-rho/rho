@@ -1,17 +1,16 @@
-// native34.rho — THE AGGREGATE SUITE (the builtin rendering,
-// waiting on the NATIVE ROW SURFACE): tuples and arrays in BOTH
-// native fmt lanes — the parked-row walk over the nb composites,
-// the pads around, the sub sreleased after. Byte-identical on
-// all three roads (wasm the reference): the tuple/array bracket
-// law, the 1-tuple ',)' close, nested aggregates, str/bool/f64/
-// int elements, width/align directives (aggregates default LEFT).
-// The blocker is NOT the fmt walk — it is the ROW itself: the
-// native isel seats only the 2-lane Buf2 pair (slot_pair_ok);
-// any tuple past two lanes (even unprinted, `let t = (1,2,3)`)
-// refuses at the isel's slot_set gate. Until the row surface
-// lands, this build refuses — printf's own gate fires first
-// here (native40 pins the format verb's own gate; a BARE f32
-// hole keeps its named gate in native36).
+// native34.rho — THE AGGREGATE SUITE (the row arc's fmt cut,
+// LANDED): tuples and arrays in BOTH native fmt lanes — the
+// parked-row walk over the nb composites (ntuple_show), the
+// pads around, the sub sreleased after. Byte-identical on all
+// four roads (wasm the reference): the tuple/array bracket law,
+// the 1-tuple ',)' close, nested aggregates, str/bool/f64/int
+// elements, width/align directives (aggregates default LEFT).
+// The row surface rides R1 (rows as values) + this cut's
+// parking fixes: vmove's spilled-float branch (the mixed-lane
+// tuple (4.5, 6) first refused "not a GPR: v0") and the
+// EnumAs(1) degenerate row (the 1-tuple and the tag-only enum
+// are legal row bases; the emit walks ride them through the
+// scalar paths).
 fn main() -> i32 {
   // printf: the bare builtin rendering
   let t = (1, 2);

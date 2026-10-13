@@ -1,11 +1,11 @@
-// native40.rho — the honest gate for the FORMAT VERB's aggregate
-// hole (the builder lane's catch-all): native34's rewrite leads
-// with printf, so the lower's printf gate fires first and the
-// format verb's own aggregate gate — the silent-fallthrough
-// defect's honest name — lost its fixture. One refusal per
-// fixture: this file's ONLY hole is the format verb's. The wasm
-// lane renders the tuple fine; the native build refuses (the
-// blocker is the native ROW surface — see native34's header).
+// native40.rho — the FORMAT VERB's aggregate hole, LANDED with
+// the row arc's fmt cut: the builder lane's sub-builder walk
+// (ntuple_show over the nb composites), the pair landing
+// through the STRING tail (pads/append/pads). One aggregate per
+// fixture here — native34 carries the full suite; this file
+// keeps the format-verb-first shape that led with printf's gate
+// (the silent-fallthrough defect's honest name) as its own row.
+// Byte-identical on all four roads.
 fn main() -> i32 {
   let t = (1, "two", 3.5);
   let s = format("{}", t);

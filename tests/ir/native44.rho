@@ -1,0 +1,11 @@
+// native44.rho — the MINIMAL build gate for the aggregate fmt
+// surface (the native37 precedent: the full suite native34's
+// build outruns the battery interpreter's per-block fuel, so the
+// battery's must-build rows point HERE — a 3-row core; the full
+// byte-differential rides native_diff + the smoke's leg 3).
+fn main() -> i32 {
+  printf("{}\n", (1, "two", 3.5));
+  let s = format("{}", (7,));
+  printf("{}\n", s);
+  return 0;
+}

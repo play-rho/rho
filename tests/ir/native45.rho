@@ -1,0 +1,19 @@
+// native45.rho — the honest gate for the aggregate fmt surface's
+// remaining named refusal: a SHOW element inside an aggregate
+// (the wasm lane calls the impl's to_str through the parked
+// row; the native lane has no twin of that call yet — the R6
+// record's named gate). The wasm lane runs; the native build
+// refuses by name.
+struct P {
+  x: i64,
+}
+impl Show for P {
+  fn to_str(self) -> string {
+    return "P";
+  }
+}
+fn main() -> i32 {
+  let p = P { x: 1 };
+  printf("{}\n", (p, 2));
+  return 0;
+}

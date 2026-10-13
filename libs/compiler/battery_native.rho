@@ -4694,20 +4694,15 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
   // block; the remaining format-verb gates are the bool hole
   // (the second-arm fault) and the aggregate hole
 
-  // native34 pins the AGGREGATE hole's gate via printf's own
-  // named refusal (the builtin tuple/array rendering rides the
-  // native row surface, a later cut; the suite grew to the full
-  // wasm-side walk, so printf's gate fires first — native40, in
-  // the stack-args block below, re-pins the format verb's own
-  // aggregate gate)
-  match build_native("tests/ir/native34.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the format aggregate hole must refuse");
-    },
-    Result.Err(e) => {
-      assert(str_contains(e, "the native fmt hole needs a scalar or a string here"));
-    },
-  }
+  // native34 WAS the aggregate hole's refusal gate — the row
+  // arc's fmt cut UNREFUSED it (ntuple_show's parked walk over
+  // the nb composites, the sub-builder + the pads tails); the
+  // suite now BUILDS on both ISAs (byte-identical on all four
+  // roads via native_diff + the smoke's leg 3), and native40's
+  // own must-build row rides the stack-args block below. The
+  // must-build rows live in their OWN block (the 6b fuel law:
+  // this block's fixed budget does not cover two more full
+  // builds)
   // H3 cut 4 UNREFUSED the stderr int hole: the fd-2 printer
   // twins ride the same cores (the differential row compares the
   // stderr bytes across all three roads)
@@ -5579,17 +5574,43 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
       assert(str_contains(e, "the arg window holds 12 slots"));
     },
   }
-  // native40 re-pins the FORMAT VERB's aggregate gate — native34's
-  // rewrite leads with printf, whose own gate fires first, so the
-  // builder lane's catch-all (the silent-fallthrough defect's
-  // honest name) needs its own fixture again
+  // native40 WAS the format verb's aggregate gate — the row
+  // arc's fmt cut UNREFUSED it (the sub-builder walk appends the
+  // pair through the STRING tail); the fixture now BUILDS on
+  // both ISAs, byte-identical on all four roads
   match build_native("tests/ir/native40.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the format verb's aggregate hole must refuse");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "the native format aggregate hole"));
+      panic("the format aggregate must build now: " + e);
     },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native40.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format aggregate must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+
+test "native seam: the aggregate fmt suite must build, amd64 (the row arc's fmt cut)" {
+  // native44 is the MINIMAL build gate (the native37 precedent:
+  // the full suite native34's build outruns this interpreter's
+  // per-block fuel — its byte-differential rides native_diff +
+  // the smoke's leg 3)
+  match build_native("tests/ir/native44.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the aggregate fmt must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+
+test "native seam: the aggregate fmt suite must build, arm64 (the row arc's fmt cut)" {
+  match build_native("tests/ir/native44.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the aggregate fmt must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
   }
 }
 

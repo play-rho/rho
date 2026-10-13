@@ -382,7 +382,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native35 native41 native42 native43; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -558,6 +558,30 @@ if [ -x ./build/rho-self ]; then
     elif [ "$probe" = native43 ]; then
       [ "$rc" = 0 ] || fail "cli43 $arch: expected rc=0, got '${rc:-none}' ($out)"
       say "leg 3 ok: native43 $arch returns the minimal row seat without clobbering the frame (R5: the LR-slot pin — pre-fix arm64 exit 135)"
+    elif [ "$probe" = native34 ]; then
+      [ "$rc" = 0 ] || fail "cli34 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      # the aggregate suite's key rows (the full stdout rides
+      # native_diff's byte-exact differential leg; the eprintf
+      # row rides stderr — the merged capture interleaves, the
+      # native16 law)
+      printf '%s\n' "$out" | grep -q '^(1, two, 3.5, true)$' \
+        || fail "cli34 $arch: the mixed-element tuple row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[(1, 2), (3, 4)\]$' \
+        || fail "cli34 $arch: the tuple-array row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^(x, (1.5, false), \[9\])$' \
+        || fail "cli34 $arch: the nested aggregate row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^(7,)$' \
+        || fail "cli34 $arch: the 1-tuple close row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[  (1, 2)  \]$' \
+        || fail "cli34 $arch: the center-align row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^(1, 2)-\[10, 20, 30\]!$' \
+        || fail "cli34 $arch: the format-verb row is wrong ($out)"
+      say "leg 3 ok: native34 $arch runs the aggregate suite (the row arc's fmt cut: tuples/arrays through both lanes)"
+    elif [ "$probe" = native40 ]; then
+      [ "$rc" = 0 ] || fail "cli40 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^(1, two, 3.5)$' \
+        || fail "cli40 $arch: the format-verb aggregate row is wrong ($out)"
+      say "leg 3 ok: native40 $arch builds the format verb's aggregate hole (the sub-builder walk, unrefused)"
     elif [ "$probe" = native35 ]; then
       [ "$rc" = 0 ] || fail "cli35 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^ff FF 377 11111111$' \
