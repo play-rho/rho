@@ -1,0 +1,20 @@
+// native51.rho — the N1.1d end-to-end probe: the counted-block
+// kernel on the darwin lane (the parked x27 window: one anon mmap
+// at startup, the walker table and bump cell riding [x27+off])
+fn work(n: i64) -> i64 {
+  let mut b = make([]u8, n as usize, 7);
+  let mut sum: i64 = 0;
+  let mut i: i64 = 0;
+  while i < n {
+    sum = sum + b[i as usize] as i64;
+    i = i + 1;
+  }
+  return sum;
+}
+fn main() -> i32 {
+  // 40 * 7 = 280
+  if work(40) == 280 {
+    return 42;
+  }
+  return 3;
+}

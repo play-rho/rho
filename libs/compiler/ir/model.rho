@@ -500,6 +500,81 @@ pub fn IrFunc.ty_of(self, reg: u32) -> IrTy {
 pub fn IrFunc.lane_of(self, reg: u32) -> u32 {
   return self.reg_lanes.get(reg as usize).get();
 }
+// N1.1d: the mac lane's LANE-0 WIDENING — the I32-lane law's own
+// answer. Buf pointers ride the Buf2 pairs' lane 0, and PAGEZERO
+// forces the heap window past 4GiB where every 32-bit park, conv
+// or seat truncates them (the linux lane's <2GiB bss made the i32
+// fiction lossless; the mac lane cannot). The pass widens lane 0
+// to the i64 lane — the pair slot's own vreg, the SlotGet-0 dsts
+// and the k.sretain/k.buf_alloc call dsts — so register values
+// travel FULL everywhere; the 4-byte struct-field lanes still
+// truncate (the shared wasm layout packs them), which stays
+// coherent because every field read crosses sretain, whose dual
+// test normalizes the truncated offset back to the full pointer
+pub fn IrFunc.widen_buf_lane0_mac(mut self) {
+  let mut bi: usize = 0;
+  while bi < self.blocks.len() {
+    let nb = self.blocks.get(bi).get().insts.len();
+    let mut ii: usize = 0;
+    while ii < nb {
+      let ins = self.blocks.get(bi).get().insts.get(ii).get();
+      let dst = ins.dst;
+      match ins.op {
+        IrOp.SlotGet(_, bb, ln) => {
+          if ln == 0 {
+            match bb {
+              Val.Reg(b) => {
+                let isbuf = match self.reg_tys.get(b as usize).get() {
+                  IrTy.Buf2 => {
+                    true
+                  },
+                  _ => {
+                    false
+                  },
+                };
+                if isbuf {
+                  self.reg_lanes.set(b as usize, 1 as u32);
+                  self.reg_tys.set(dst as usize, IrTy.I64);
+                  self.reg_lanes.set(dst as usize, 1 as u32);
+                }
+              },
+              _ => {},
+            }
+          }
+        },
+        IrOp.SlotSet(_, bb, _, ln) => {
+          if ln == 0 {
+            match bb {
+              Val.Reg(b) => {
+                let isbuf2 = match self.reg_tys.get(b as usize).get() {
+                  IrTy.Buf2 => {
+                    true
+                  },
+                  _ => {
+                    false
+                  },
+                };
+                if isbuf2 {
+                  self.reg_lanes.set(b as usize, 1 as u32);
+                }
+              },
+              _ => {},
+            }
+          }
+        },
+        IrOp.Call(tn, _) => {
+          if tn == "k.sretain" || tn == "k.buf_alloc" {
+            self.reg_tys.set(dst as usize, IrTy.I64);
+            self.reg_lanes.set(dst as usize, 1 as u32);
+          }
+        },
+        _ => {},
+      }
+      ii = ii + 1;
+    }
+    bi = bi + 1;
+  }
+}
 // append a parameter (assigning its register) and return it
 pub fn IrFunc.param(mut self, ty: IrTy) -> u32 {
   let r = self.vreg(ty);

@@ -584,19 +584,24 @@ if [ -x ./build/rho-self ]; then
       # the aggregate suite's key rows (the full stdout rides
       # native_diff's byte-exact differential leg; the eprintf
       # row rides stderr — the merged capture interleaves, the
-      # native16 law)
-      printf '%s\n' "$out" | grep -q '^(1, two, 3.5, true)$' \
-        || fail "cli34 $arch: the mixed-element tuple row is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^\[(1, 2), (3, 4)\]$' \
-        || fail "cli34 $arch: the tuple-array row is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^(x, (1.5, false), \[9\])$' \
-        || fail "cli34 $arch: the nested aggregate row is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^(7,)$' \
-        || fail "cli34 $arch: the 1-tuple close row is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^\[  (1, 2)  \]$' \
-        || fail "cli34 $arch: the center-align row is wrong ($out)"
-      printf '%s\n' "$out" | grep -q '^(1, 2)-\[10, 20, 30\]!$' \
-        || fail "cli34 $arch: the format-verb row is wrong ($out)"
+      # native16 law), so the anchored rows assert over a
+      # stdout-only second run (cli18's own settle, applied here
+      # after the interleaving split a padded row mid-line)
+      sout=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo' 2>/dev/null)
+      printf '%s\n' "$sout" | grep -q '^(1, two, 3.5, true)$' \
+        || fail "cli34 $arch: the mixed-element tuple row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[(1, 2), (3, 4)\]$' \
+        || fail "cli34 $arch: the tuple-array row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^(x, (1.5, false), \[9\])$' \
+        || fail "cli34 $arch: the nested aggregate row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^(7,)$' \
+        || fail "cli34 $arch: the 1-tuple close row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^\[  (1, 2)  \]$' \
+        || fail "cli34 $arch: the center-align row is wrong ($sout)"
+      printf '%s\n' "$sout" | grep -q '^(1, 2)-\[10, 20, 30\]!$' \
+        || fail "cli34 $arch: the format-verb row is wrong ($sout)"
       say "leg 3 ok: native34 $arch runs the aggregate suite (the row arc's fmt cut: tuples/arrays through both lanes)"
     elif [ "$probe" = native40 ]; then
       [ "$rc" = 0 ] || fail "cli40 $arch: expected rc=0, got '${rc:-none}' ($out)"
@@ -737,15 +742,38 @@ if [ -x ./build/rho-self ]; then
     grep -q "rt_arm64_mac: 'nprint_str' waits" "$TMP/mac50.log" \
         || fail "the printer refusal does not name the family: $(tail -1 "$TMP/mac50.log")"
     say "leg 4 ok: the holed printf refuses by name (the fmt family's mac cut)"
-    # the cut-1 gates refuse BY NAME through the CLI seam too
+    # N1.1d: the counted-block kernel — make([]u8)+fill+index+drop
+    # through the 4GiB-aligned window (the I32-lane law's lane-0
+    # widening rides the isel), exec'd on the host
+    cp tests/ir/native51.rho "$TMP/mac51.rho"
+    cap 120 ./build/rho-self build "$TMP/mac51.rho" --target=native-mac-arm64 \
+        >"$TMP/mac51.log" 2>&1 \
+        || fail "rho-self native-mac kernel build: $(tail -1 "$TMP/mac51.log")"
+    [ -s "$TMP/mac51.mac-arm64" ] || fail "no kernel artifact"
+    chmod +x "$TMP/mac51.mac-arm64"
+    krc=$(cap 20 "$TMP/mac51.mac-arm64"; echo $?)
+    [ "$krc" = 42 ] || fail "mac51 exec: expected rc=42, got '$krc'"
+    say "leg 4 ok: the counted-block kernel execs on the mac host (the aligned window, exit 42)"
+    # the concat family still refuses BY NAME (N1.1d's remaining tail)
+    cp tests/ir/native52.rho "$TMP/mac52.rho"
+    if cap 120 ./build/rho-self build "$TMP/mac52.rho" --target=native-mac-arm64 \
+        >"$TMP/mac52.log" 2>&1; then
+      fail "a concat program must refuse on the darwin lane"
+    fi
+    grep -q "the kernel fn 'k.append' waits" "$TMP/mac52.log" \
+        || fail "the kernel refusal does not name k.append: $(tail -1 "$TMP/mac52.log")"
+    say "leg 4 ok: the concat family refuses by name (the later darwin cut)"
+    # N1.1d: the counted-block kernel un-refused k.sretain, so the
+    # string program walks past the kernel gate to the next wall —
+    # the runtime string print, named in the error
     cp tests/ir/native15.rho "$TMP/mac15.rho"
     if cap 120 ./build/rho-self build "$TMP/mac15.rho" --target=native-mac-arm64 \
         >"$TMP/mac15.log" 2>&1; then
-      fail "a string program must refuse on the darwin lane (cut 1)"
+      fail "a string program must refuse on the darwin lane (the runtime print)"
     fi
-    grep -q "native-mac: string literals wait for the pool cut" "$TMP/mac15.log" \
-        || fail "the darwin lane's refusal does not name the gate: $(tail -1 "$TMP/mac15.log")"
-    say "leg 4 ok: the darwin lane's cut-1 gate refuses by name (the PIE pool law)"
+    grep -q "rt_arm64_mac: 'nprint_str' waits" "$TMP/mac15.log" \
+        || fail "the string program's refusal does not name the wall: $(tail -1 "$TMP/mac15.log")"
+    say "leg 4 ok: the runtime string print refuses by name (the kernel now rides past)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

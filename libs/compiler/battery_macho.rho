@@ -7,7 +7,7 @@ use backends.native.macho_static;
 use backends.native.demo_exit_mac_arm64;
 use backends.native.MACHO_PAGE;
 use std.hash.sha256;
-
+use battery_stmt.str_contains;
 fn build_demo() -> []u8 {
   let img = match macho_static(demo_exit_mac_arm64()) {
     Result.Ok(b) => {
@@ -20,7 +20,6 @@ fn build_demo() -> []u8 {
   };
   return img;
 }
-
 test "macho: the header is byte-pinned (magic, cpu, type, flags)" {
   let m = build_demo();
   // the demo image: 2 pages of __TEXT + the 16K linkedit reservation
@@ -37,7 +36,6 @@ test "macho: the header is byte-pinned (magic, cpu, type, flags)" {
   // flags MH_NOUNDEFS|MH_DYLDLINK|MH_TWOLEVEL|MH_PIE = 0x00200085
   assert(m[24] == 133 && m[25] == 0 && m[26] == 32 && m[27] == 0);
 }
-
 test "macho: the command walk lands (segments, dylinker, main, sig)" {
   let m = build_demo();
   // the load command table: sizes are deterministic, so the walk's
@@ -49,8 +47,8 @@ test "macho: the command walk lands (segments, dylinker, main, sig)" {
   let mut off: usize = 32;
   let mut i: usize = 0;
   while i < 12 {
-    let c = m[off] as i32 | (m[off + 1] as i32) << 8;
-    let sz = m[off + 4] as i32 | (m[off + 5] as i32) << 8;
+    let c = m[off] as i32 | m[off + 1] as i32 << 8;
+    let sz = m[off + 4] as i32 | m[off + 5] as i32 << 8;
     assert(c == cmds[i]);
     assert(sz == sizes[i]);
     off = off + sz as usize;
@@ -60,12 +58,11 @@ test "macho: the command walk lands (segments, dylinker, main, sig)" {
   // the demo payload — the fixpoint's converged answer)
   assert(off == 588);
   // sizeofcmds
-  let sc = m[20] as i32 | (m[21] as i32) << 8;
+  let sc = m[20] as i32 | m[21] as i32 << 8;
   assert(sc == 556);
   // the demo payload rides at text_off
   assert(m[588] == 64 && m[589] == 5 && m[590] == 128 && m[591] == 210);
 }
-
 test "macho: the LC_MAIN entry and the __text section name the code" {
   let m = build_demo();
   // __TEXT's __text section: addr = TEXT_BASE + 588, size 16, offset 588
@@ -80,7 +77,7 @@ test "macho: the LC_MAIN entry and the __text section name the code" {
   assert(a0 == 76 && a1 == 2 && a4 == 1);
   let sz = m[(sect + 40) as usize] as i64;
   assert(sz == 16);
-  let so = m[(sect + 48) as usize] as i32 | (m[(sect + 49) as usize] as i32) << 8;
+  let so = m[(sect + 48) as usize] as i32 | m[(sect + 49) as usize] as i32 << 8;
   assert(so == 588);
   // LC_MAIN sits at 32 + 72 + 152 + 72 + 24 + 80 + 28 + 24 + 32 = 516;
   // entryoff (u64 le) = 588
@@ -89,7 +86,6 @@ test "macho: the LC_MAIN entry and the __text section name the code" {
   let e1 = m[(main_off + 9) as usize] as i64;
   assert(e0 == 76 && e1 == 2);
 }
-
 test "macho: the signature is self-consistent (superblob, codedir, page hash)" {
   let m = build_demo();
   // sig_off = le_off(16384) + 16 = 16400; the superblob magic BE
@@ -101,10 +97,7 @@ test "macho: the signature is self-consistent (superblob, codedir, page hash)" {
   let cd: usize = 16436;
   assert(m[cd] == 250 && m[cd + 1] == 222 && m[cd + 2] == 12 && m[cd + 3] == 2);
   // codeLimit = sig_off (BE at cd+32..36)
-  let cl = m[(cd + 32) as usize] as i64 * 16777216
-    + (m[(cd + 33) as usize] as i64) * 65536
-    + (m[(cd + 34) as usize] as i64) * 256
-    + (m[(cd + 35) as usize] as i64);
+  let cl = m[(cd + 32) as usize] as i64 * 16777216 + m[(cd + 33) as usize] as i64 * 65536 + m[(cd + 34) as usize] as i64 * 256 + m[(cd + 35) as usize] as i64;
   assert(cl == 16400);
   // hashSize 32, hashType 2, pageSize log2 14
   assert(m[(cd + 36) as usize] == 32 && m[(cd + 37) as usize] == 2 && m[(cd + 39) as usize] == 14);
@@ -124,7 +117,6 @@ test "macho: the signature is self-consistent (superblob, codedir, page hash)" {
     hi = hi + 1;
   }
 }
-
 test "macho: two builds are byte-identical (the determinism law)" {
   let a = build_demo();
   let b = build_demo();
@@ -135,7 +127,6 @@ test "macho: two builds are byte-identical (the determinism law)" {
     i = i + 1;
   }
 }
-
 test "macho: a larger image grows the page count and stays lawful" {
   // a payload past one page: the second code hash must cover the
   // spill (page 2 is [16384, sig_off) — small, zero-padded in the hash)
@@ -160,19 +151,12 @@ test "macho: a larger image grows the page count and stays lawful" {
   let cd: usize = 32820;
   // nCode (BE at cd+24..28) — after identOff/nSpec fields: cd+8 ver,
   // +12 flags, +16 hashOff, +20 identOff, +24 nSpec, +28 nCode
-  let nc = m[cd + 28] as i64 * 16777216
-    + m[cd + 29] as i64 * 65536
-    + m[cd + 30] as i64 * 256
-    + m[cd + 31] as i64;
+  let nc = m[cd + 28] as i64 * 16777216 + m[cd + 29] as i64 * 65536 + m[cd + 30] as i64 * 256 + m[cd + 31] as i64;
   assert(nc == 3);
   // hashOff = 122 still (ident is fixed); codeLimit = 32784
-  let cl = m[(cd + 32) as usize] as i64 * 16777216
-    + m[(cd + 33) as usize] as i64 * 65536
-    + m[(cd + 34) as usize] as i64 * 256
-    + m[(cd + 35) as usize] as i64;
+  let cl = m[(cd + 32) as usize] as i64 * 16777216 + m[(cd + 33) as usize] as i64 * 65536 + m[(cd + 34) as usize] as i64 * 256 + m[(cd + 35) as usize] as i64;
   assert(cl == 32784);
 }
-
 test "macho: refusals are by name (empty image, the sanity cap)" {
   match macho_static(make([]u8, 0)) {
     Result.Ok(_) => {
@@ -188,7 +172,6 @@ use backends.native.entry_stub_arm64_mac;
 use backends.native.rt_emit_pt_arm64_mac;
 use backends.native.Asm;
 use driver.build_native_mac;
-
 test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
   let code = make([]u8, 4);
   let s = match entry_stub_arm64_mac(code) {
@@ -200,17 +183,28 @@ test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
       return;
     },
   };
-  // bl +0 (the tail, patched by finish_branches); movz x16,#1;
-  // movk x16,#0x200,lsl#16; svc #0; then the code
-  assert(len(s) == 20);
-  // movz x16, #1 = d2800030 le
-  assert(s[4] == 48 && s[5] == 0 && s[6] == 128 && s[7] == 210);
-  // movk x16, #0x200, lsl#16 = f2a04010 le
-  assert(s[8] == 16 && s[9] == 64 && s[10] == 160 && s[11] == 242);
-  // svc #0 = d4000001 le
-  assert(s[12] == 1 && s[13] == 0 && s[14] == 0 && s[15] == 212);
+  // N1.1d: the window prologue (the mmap ask, the two failure
+  // diagnostics, the 4GiB align-up), then bl +0 (patched by
+  // finish_branches), the post-main exit pair, the winfail exit 9,
+  // then the code — 104 head bytes + 4
+  assert(len(s) == 112);
+  // the mmap ask rides 4GiB+64MiB: movk x1,#1,lsl#32 = f2c00021
+  assert(s[12] == 33 && s[13] == 0 && s[14] == 192 && s[15] == 242);
+  // the -1 diagnostic: lsr x9,x0,#63 = d37ffc09; cbnz = b5000129
+  assert(s[52] == 9 && s[53] == 252 && s[54] == 127 && s[55] == 211);
+  assert(s[56] == 41 && s[57] == 1 && s[58] == 0 && s[59] == 181);
+  // the align-up (the I32-lane law's anchor): the 0xffffffff mask
+  // pair (movz+movk16 x9), add x10,x0,x9 = 8b09000a, bic
+  // x27,x10,x9 = 8a29015b
+  assert(s[60] == 233 && s[61] == 255 && s[62] == 159 && s[63] == 210);
+  assert(s[64] == 233 && s[65] == 255 && s[66] == 191 && s[67] == 242);
+  assert(s[68] == 10 && s[69] == 0 && s[70] == 9 && s[71] == 139);
+  assert(s[72] == 91 && s[73] == 1 && s[74] == 41 && s[75] == 138);
+  // the post-main exit pair (movz x16,#1; movk; svc)
+  assert(s[80] == 48 && s[81] == 0 && s[82] == 128 && s[83] == 210);
+  // winfail exits 9 loudly: movz x0,#9 = d2800120
+  assert(s[92] == 32 && s[93] == 1 && s[94] == 128 && s[95] == 210);
 }
-
 test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)" {
   // nwrite: movz x16,#4; movk x16,#0x200,lsl#16; svc; ret
   let mut a1 = Asm.new();
@@ -225,7 +219,10 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
     Result.Ok(b) => {
       b
     },
-    Result.Err(e) => { assert(false); return; },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
   };
   assert(len(w) == 16);
   // movz x16,#4 = d2800090 le (4<<5 | 16)
@@ -246,23 +243,74 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
     Result.Ok(b) => {
       b
     },
-    Result.Err(e) => { assert(false); return; },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
   };
   assert(len(x) == 12);
   assert(x[0] == 48 && x[1] == 0 && x[2] == 128 && x[3] == 210);
-  // the rest of the rt family refuses BY NAME (the later cuts)
+  // N1.1d: the counted-block kernel rides — nalloc's bump cell
+  // re-based onto the parked window: add x9,x27,#0x800 = 91200369
+  let mut a4 = Asm.new();
+  match rt_emit_pt_arm64_mac("nalloc", mut a4, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let n = match a4.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(len(n) == 44);
+  assert(n[0] == 105 && n[1] == 3 && n[2] == 32 && n[3] == 145);
+  // k.sretain carries the I32-lane law's boundary — the dual-test
+  // normalizer's add x0,x0,x27 = 8b1b0000 sits before the guard
+  let mut a5 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.sretain", mut a5, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let sr = match a5.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut has_norm = false;
+  let mut qi: usize = 0;
+  while qi + 4 <= len(sr) as usize {
+    if sr[qi] == 0 && sr[qi + 1] == 0 && sr[qi + 2] == 27 && sr[qi + 3] == 139 {
+      has_norm = true;
+    }
+    qi = qi + 1;
+  }
+  assert(has_norm);
+  // the concat family still refuses BY NAME (the later cuts)
   let mut a3 = Asm.new();
-  match rt_emit_pt_arm64_mac("k.alloc", mut a3, 0) {
+  match rt_emit_pt_arm64_mac("k.strcat2", mut a3, 0) {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      // "rt_arm64_mac: 'k.alloc' waits for a later darwin-tails cut..."
+      // "rt_arm64_mac: 'k.strcat2' waits for a later darwin-tails cut..."
       assert(len(e) > 20 && e[0] == 114 && e[1] == 116 && e[2] == 95);
     },
   }
 }
-
 test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
   let a = match build_native_mac("tests/ir/native48.rho") {
     Result.Ok(b) => {
@@ -291,28 +339,68 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
     i = i + 1;
   }
 }
-
 test "macho: the darwin lane's cut-1 gates refuse BY NAME" {
-  // string literals: the pool cut (the PIE pool law)
+  // N1.1d: the counted-block kernel un-refused k.sretain, so the
+  // literal test now walks PAST the kernel gate to the next wall —
+  // the runtime string print (the format verb's string hole rides
+  // nprint_str, still off the mac rt table, named in the error)
   match build_native_mac("tests/ir/native15.rho") {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      // "native-mac: string literals wait for the pool cut..."
-      assert(len(e) > 24 && e[7] == 109 && e[8] == 97 && e[9] == 99);
+      assert(str_contains(e, "nprint_str"));
     },
   }
-  // the k.* family: the allocator's darwin tail (ByteBuf pulls
-  // the bump allocator in)
-  match build_native_mac("tests/ir/native12.rho") {
+  // the concat family: N1.1d's remaining kernel tail (native52 is
+  // the negative pin — k.append is the first offender named)
+  match build_native_mac("tests/ir/native52.rho") {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      assert(len(e) > 20);
+      assert(str_contains(e, "k.append"));
+      assert(str_contains(e, "later darwin cut"));
     },
   }
+}
+test "macho: the counted-block kernel lands (native51 builds, deterministic, the window fill)" {
+  let a = match build_native_mac("tests/ir/native51.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native51.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
+  }
+  // the walker fill's window store rides the image: str x9,[x27,
+  // id*8] with id 0 (str x9,[x27] = f9000369) — native51's slice
+  // drop carries no walker, so the ROW asserts the nalloc cell
+  // ride instead: the built image contains add x9,x27,#0x800
+  let mut has_cell = false;
+  let mut i2: usize = 0;
+  while i2 + 4 <= len(a) as usize {
+    if a[i2] == 105 && a[i2 + 1] == 3 && a[i2 + 2] == 32 && a[i2 + 3] == 145 {
+      has_cell = true;
+    }
+    i2 = i2 + 1;
+  }
+  assert(has_cell);
 }
 test "macho: the printer lane lands (native49 builds, deterministic, pool at the tail)" {
   let a = match build_native_mac("tests/ir/native49.rho") {
@@ -359,7 +447,6 @@ test "macho: the printer lane lands (native49 builds, deterministic, pool at the
     k = k + 1;
   }
 }
-
 test "macho: a holed printf refuses by name on the darwin lane" {
   match build_native_mac("tests/ir/native50.rho") {
     Result.Ok(_) => {

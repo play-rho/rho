@@ -926,3 +926,68 @@ and `intrinsics.native` (D6).
       nalloc, k.alloc/free/retain/release/buf_alloc/sretain/
       srelease/append/strcat2/buf_fill/slice_copy, the io
       family.]
+      [CUT N1.1d LANDED 2026-10-14 session 48: THE COUNTED-BLOCK
+      KERNEL RUNS ON THE MAC HOST — `make([]u8, n, 7)` + fill +
+      index + drop through the parked window, native51 exec'ing
+      rc 42 directly on darwin/arm64. THE REGISTERED DESIGN WAS
+      INSUFFICIENT and the landing found the law it missed: THE
+      I32-LANE LAW — pointer VALUES ride I32 lanes through the
+      whole IR (the wasm ABI's blood: buf pairs are (ptr:i32,
+      len:i32) at 4-byte field lanes and i32 slot lanes), so
+      every 32-bit park, conv (sxtw) and seat TRUNCATES a
+      pointer; linux never noticed because its bss sits at 6MiB
+      (< 2^31, lossless), but PAGEZERO owns the mac's low 4GiB
+      (the hint probe at 256MiB is refused outright) so ANY
+      window is >= 4GiB and the truncation is real — the first
+      draft (the registered x27 design) crashed at the first
+      retain and its crash-reporter wedged as UE zombies (the
+      wedge is the CRASH's symptom, not a kernel mystery — lldb
+      under the fresh-name control showed EXC_BAD_ACCESS at the
+      truncated arg within minutes). THE SETTLE, three laws
+      working together: (1) THE 4GiB-ALIGNED WINDOW — the stub
+      mmaps 4GiB+64MiB once and aligns the base UP with
+      add+bic (movz/movk16 build the zero-extended 0xffffffff
+      mask — movn's -1 is 64-bit all-ones and would zero x27
+      outright, the first-align bug caught by lldb at
+      [x27+0x800]), so EVERY 32-bit truncation of a window
+      pointer equals exactly the window OFFSET (< 64MiB,
+      deterministic); two loud diagnostics (high-word cbz for
+      NULL/low, bit-63 cbnz for the -1 error) exit 9 instead of
+      wedging. (2) THE LANE-0 WIDENING (driver-side, mac lane
+      only, `IrFunc.widen_buf_lane0_mac` riding inside the mac
+      isel entry AFTER every rewrite): the Buf2 pair's lane-0
+      slot vreg, the SlotGet-0 dsts and the k.sretain/
+      k.buf_alloc call dsts flip to the i64 lane — register
+      values then travel FULL everywhere (64-bit parks, no
+      sxtw, x-reg seats); cross-fn slice args and record-field
+      slices are green through it (the nb1 shape). (3) THE
+      DUAL-TEST NORMALIZER at the rt boundary — k.sretain/
+      srelease accept EITHER form: < 64MiB unsigned is an
+      offset (add x27 reconstructs), >= is already full, NULL
+      no-ops — because the 4-byte struct-field lanes still
+      truncate (the shared wasm layout), and every field read
+      crosses sretain (the retain-on-read law) which heals the
+      offset back to a full pointer. THE GUARD INVERSION the
+      draft shipped was fixed with it (members take the
+      refcount path — b.hs OUT to the pool no-op, not b.lo).
+      THE PROOFS: tests/ir/native51.rho (the e2e — make/sum/
+      drop, exit 42 on the host); tests/ir/native52.rho (the
+      negative pin — concat refuses naming k.append through
+      the k.* allowlist gate); battery_macho 14/14 (the stub's
+      window bytes re-pinned incl. the movk_hw 4GiB ask and
+      the add+bic align, nalloc's [x27,#0x800] cell, the
+      sretain normalizer's add x0,x0,x27, k.strcat2's named
+      refusal, native15's wall MOVED — the kernel un-refusal
+      walks it past the k gate to the nprint_str rt miss, the
+      new determinism row over native51); native_smoke leg 4
+      grew the native51 exec + the native52 refusal + the
+      refreshed native15 row. THE SMOKE DEFECT FOUND AND FIXED
+      on the way: cli34 asserted anchored rows over the MERGED
+      stdout+stderr capture and the interleaving (the native16
+      law) split a padded row mid-line nondeterministically —
+      the cli18 settle (a stdout-only second run) applied.
+      NEXT: N1.1e — the concat family's darwin tail (strcat2/
+      append/buf_fill/nmemcpy) + nprint_str (the runtime
+      string print — the format verb's string hole), the io
+      family, then the registered x26 pool-guard law when the
+      printer outgrows whole-string shapes.]

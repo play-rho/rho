@@ -1919,7 +1919,6 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
     bi = bi + 1;
   }
 }
-
 // ---- H2a: the native walker synthesis ---------------------------------------
 //
 // WalkStampId(p, id) stamps the 16-byte header's walker slot; the
@@ -2080,7 +2079,6 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
   }
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
-
 // H3: the string pool — collect every BufLit over the REACHED fn
 // list in first-use order (deterministic; duplicates pool once),
 // then rewrite each onto two plain Consts: the ABSOLUTE pool
@@ -2217,7 +2215,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                 },
                 _ => {
                   false
-                }
+                },
               };
               if lanes_ok {
                 match cl {
@@ -2597,13 +2595,15 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 rt.push("k.buf_alloc");
                 rt.push("k.sretain");
                 rt.push("k.srelease");
-                // H3 cut 3: the concat family (the N-piece walk's
-                // builder + the amortized append) + the memcpy it
-                // all rides on
-                rt.push("nmemcpy");
-                rt.push("k.strcat2");
-                rt.push("k.buf_fill");
-                rt.push("k.append");
+                if mac != 1 {
+                  // H3 cut 3: the concat family (the N-piece walk's
+                  // builder + the amortized append) + the memcpy it
+                  // all rides on
+                  rt.push("nmemcpy");
+                  rt.push("k.strcat2");
+                  rt.push("k.buf_fill");
+                  rt.push("k.append");
+                }
               }
               // H3: the string pool — BufLit rewrites onto two
               // Consts (the absolute pool address + the length)
@@ -2887,9 +2887,39 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   pbase = pbase + len(sv);
                   psi = psi + 1;
                 }
-                if kcalls {
-                  return Result.Err("native-mac: the k.* kernel family waits for the allocator's darwin tail (first: '" + kfirst + "')");
-                }
+                // N1.1d: the counted-block kernel rides (nalloc +
+                // alloc/free/retain/release over the parked x27
+                // window); every other k.* fn still refuses by name
+                {
+                  let mut bad = "";
+                  let mut mi4: usize = 0;
+                  while mi4 < ordered.len() && bad == "" {
+                    let mf4 = ordered.get(mi4).get();
+                    let mut bi8: usize = 0;
+                    while bi8 < mf4.blocks.len() && bad == "" {
+                      let b8 = mf4.blocks.get(bi8).get();
+                      let mut ii8: usize = 0;
+                      while ii8 < b8.insts.len() {
+                        match b8.insts.get(ii8).get().op {
+                          IrOp.Call(tn8, _) => {
+                            if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && bad == "" {
+                                bad = tn8;
+                              }
+                            }
+                          },
+                          _ => {},
+                        }
+                        ii8 = ii8 + 1;
+                      }
+                      bi8 = bi8 + 1;
+                    }
+                    mi4 = mi4 + 1;
+                  }
+                  if bad != "" {
+                    return Result.Err("native-mac: the kernel fn '" + bad + "' waits for a later darwin cut (N1.1d carries the counted-block kernel)");
+                  }
+                };
                 // the printers the rewrite names join the rt table
                 if pstrs.len() > 0 {
                   rt.push("mac.print");
