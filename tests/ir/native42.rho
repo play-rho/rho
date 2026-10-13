@@ -1,0 +1,40 @@
+// native42.rho — THE IO SUITE (R3: the io syscall family in
+// both rt tables + THE CROSS-MODULE CALL — `use std.io` fns run
+// natively). write_file rides k.io_open/io_write/io_close over
+// the Result rows (R1's row surface); RELATIVE paths (the wasm
+// road's io_open seats on the cwd preopen — dirfd 3); the
+// absent-file read proves the Err arm of the read row without
+// the ByteBuf accumulator (read_file's happy path rides R4 —
+// the walker-over-slice defect it first exposed, registered
+// with the min8 repro); exit 0.
+use std.io;
+fn main() -> i32 {
+  // the write: create|trunc, the Ok row across the fn edge
+  match io.write_file("rho_io_suite.txt", "row io\n") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("write failed: {}\n", e);
+      return 1;
+    },
+  }
+  // the rewrite truncates (O_TRUNC): the shorter replaces
+  match io.write_file("rho_io_suite.txt", "hi\n") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("rewrite failed: {}\n", e);
+      return 3;
+    },
+  }
+  // the absent file errors through the read row's Err arm
+  // (io_open fails before any accumulator)
+  match io.read_file("rho_io_absent.txt") {
+    Result.Ok(_) => {
+      printf("absent: unexpected\n");
+      return 5;
+    },
+    Result.Err(e2) => {
+      printf("absent: {}\n", e2);
+    },
+  }
+  return 0;
+}

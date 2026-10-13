@@ -108,7 +108,7 @@ done
 # delimiters); the per-fixture records, comparisons and FAIL
 # messages are byte-identical to the per-container form, ~50
 # cold docker starts saved
-PROBES="native15 native16 native17 native18 native19 native20 native21 native22 native23 native24 native25 native26 native27 native28 native29 native30 native31 native32 native33 native35 native36 native38"
+PROBES="native15 native16 native17 native18 native19 native20 native21 native22 native23 native24 native25 native26 native27 native28 native29 native30 native31 native32 native33 native35 native36 native38 native41"
 for probe in $PROBES; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
   for arch in amd64 arm64; do

@@ -2469,6 +2469,12 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                 // F3: the float text family (the sprint cores +
                 // the two fmt-lane composites ride the bn set)
                 let mut wants_nflt = false;
+                // R3: the io syscall family (the std.io arc's
+                // kernel fns — conditional link like the rest)
+                let mut wants_io = false;
+                // R3: str_from_bytes' counted copy (the io suite
+                // reaches it through read_file's to_string)
+                let mut wants_scopy = false;
                 let mut fi4: usize = 0;
                 while fi4 < ordered.len() {
                   let f4 = ordered.get(fi4).get();
@@ -2508,6 +2514,12 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                           }
                           if tn2 == "nflt_sprint" || tn2 == "nflt_sprint_fix" || tn2 == "nb_appflt" || tn2 == "nflt_print" {
                             wants_nflt = true;
+                          }
+                          if tn2 == "k.io_open" || tn2 == "k.io_read" || tn2 == "k.io_write" || tn2 == "k.io_close" {
+                            wants_io = true;
+                          }
+                          if tn2 == "k.slice_copy" {
+                            wants_scopy = true;
                           }
                         },
                         _ => {},
@@ -2576,6 +2588,17 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                   rt.push("nb_pads");
                   // H3 cut 7c-4: the bool composite
                   rt.push("nb_appbool");
+                }
+                if wants_scopy {
+                  rt.push("k.slice_copy");
+                }
+                if wants_io {
+                  // R3: the io family travels together (the
+                  // four syscalls — open reads, write writes)
+                  rt.push("k.io_open");
+                  rt.push("k.io_read");
+                  rt.push("k.io_write");
+                  rt.push("k.io_close");
                 }
                 if wants_nflt {
                   // F3: the float text family — the sprint cores

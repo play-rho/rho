@@ -1,0 +1,137 @@
+// native41.rho — THE ROW SUITE (R1: the isel's row law — enum
+// rows as VALUES on the native road, both ISAs). A row is N
+// adjacent vregs typed EnumAs(n): the tag rides slot 0, each
+// payload slot its unified lane. The suite walks rows as fn
+// params and rets (the class-group landing, the slots-law ret),
+// tag reads and payload binds through match (slot_get over every
+// idx), rows rebuilt through payload writes (slot_set + the
+// park conv — Bag's slot 1 unifies i64/f64, the bit-exact
+// bridge), rows crossing BLOCK edges (the loop-carried Pick),
+// and a string payload (Note.Bad — the Buf2 pair parking into
+// the row's slots, the Result[bool,string] shape the std.io
+// arc needs). Byte-identical on all three roads; exit 0.
+enum Pick {
+  One,
+  Two(i64),
+  Three(i64, i64),
+}
+enum Bag {
+  Num(i64),
+  W(f64),
+  Empty,
+}
+enum Note {
+  Ok(i64),
+  Bad(string),
+}
+fn tag_of(p: Pick) -> i64 {
+  match p {
+    Pick.One => {
+      return 0;
+    },
+    Pick.Two(a) => {
+      return 100 + a;
+    },
+    Pick.Three(a2, b2) => {
+      return a2 * 10 + b2;
+    },
+  }
+  return -1;
+}
+fn rebuild(p: Pick) -> Pick {
+  // the whole row crosses IN and BACK OUT (param + ret seats)
+  match p {
+    Pick.One => {
+      return Pick.Three(1, 2);
+    },
+    Pick.Two(v) => {
+      return Pick.Three(v, v + 1);
+    },
+    Pick.Three(x, y) => {
+      return Pick.Three(y, x);
+    },
+  }
+  return Pick.One;
+}
+fn carry(n: i64) -> i64 {
+  // a row LOOP-CARRIED across block edges; the last write wins
+  let mut p = Pick.Two(0);
+  let mut i: i64 = 0;
+  while i < n {
+    p = Pick.Three(i, i + 1);
+    i = i + 1;
+  }
+  match p {
+    Pick.Three(a3, b3) => {
+      return a3 * 10 + b3;
+    },
+    Pick.Two(v3) => {
+      return v3;
+    },
+    Pick.One => {
+      return 7;
+    },
+  }
+  return -1;
+}
+fn bag_line(b: Bag) -> i64 {
+  // the MIXED unified slot: Bag's slot 1 parks i64 (lane 1) and
+  // f64 (lane 3) — the ctor's slot_set rides the park conv, the
+  // payload reads ride it back
+  match b {
+    Bag.Num(n) => {
+      printf("num {}\n", n);
+      return 1;
+    },
+    Bag.W(w) => {
+      printf("w {:.2}\n", w);
+      return 2;
+    },
+    Bag.Empty => {
+      printf("empty\n");
+      return 3;
+    },
+  }
+  return 0;
+}
+fn note_line(n: Note) -> i64 {
+  match n {
+    Note.Ok(v) => {
+      printf("ok {}\n", v);
+      return 1;
+    },
+    Note.Bad(s) => {
+      printf("bad {}\n", s);
+      return 2;
+    },
+  }
+  return 0;
+}
+fn make_note(v: i64) -> Note {
+  if v > 0 {
+    return Note.Ok(v * 2);
+  }
+  return Note.Bad("neg");
+}
+fn main() -> i32 {
+  // tag reads + payload binds, the whole row in and out of fns
+  printf("{} {} {}\n", tag_of(Pick.One), tag_of(Pick.Two(5)), tag_of(Pick.Three(3, 4)));
+  printf("{} {} {}\n", tag_of(rebuild(Pick.One)), tag_of(rebuild(Pick.Two(9))), tag_of(rebuild(Pick.Three(7, 8))));
+  // the loop-carried row (n = 0 keeps the initial Two)
+  printf("{} {} {}\n", carry(0), carry(1), carry(4));
+  // the mixed-lane slot, parked and read back (the calls hoist:
+  // the roads differ only in ARG-EVALUATION order around
+  // side-effecting calls — the suite keeps every printf pure)
+  let b1 = bag_line(Bag.Num(42));
+  let b2 = bag_line(Bag.W(1.5));
+  let b3 = bag_line(Bag.Empty);
+  printf("{} {} {}\n", b1, b2, b3);
+  // the string payload row — built in a fn, returned, matched
+  let n1 = note_line(Note.Ok(21));
+  let n2 = note_line(Note.Bad("oops"));
+  printf("{} {}\n", n1, n2);
+  let n3 = note_line(make_note(10));
+  let n4 = note_line(make_note(-1));
+  printf("{} {}\n", n3, n4);
+  return 0;
+}

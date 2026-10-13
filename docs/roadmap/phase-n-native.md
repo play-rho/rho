@@ -72,14 +72,59 @@ and `intrinsics.native` (D6).
       NEXT (the live view): the NATIVE ROW SURFACE (registered
       below — session 43's finding: the aggregate fmt hole's real
       blocker); the cross-module `Call` surface both isels still
-      refuse; f32's isel seat
-      (native36; F3 closed the f64 hole below) — and the W.TV
+      refuse — and the W.TV
       velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x row
-      below.
+      below. F4 CLOSED THE F32 SEAT (below).
+      [CUT F4 LANDED 2026-10-13 session 44: THE F32 SEAT, both
+      ISAs — lane 2 rides the SAME xmm/V file as f64, every
+      float site dispatching the width: movss/addss/subss/
+      mulss/divss/ucomiss/cvtss2sd/cvtsd2ss/movd on amd64 (the
+      F3-0F-op family shares f64's opcode bytes, the F2 prefix
+      swapped for F3); the FADD/FSUB/FMUL/FDIV-S bases, FCMP-S,
+      FCVT D,S/S,D (0x1E22C000/0x1E624000 — the assembler-
+      corrected pair), FMOV-S/W<->S, LDR/STR-S on arm64 — every
+      base battery-pinned against the system assembler BEFORE
+      use. THE SURFACE: Bin/Cmp (all six kinds incl. the eq/ne
+      arithmetic law's 32-bit tail), Cast f32<->f64 (gates +
+      emits, the folded-literal sources bridged at the DST
+      width), Const (F64v consts truncate through f32_bits),
+      Load/Store (the S-width memory), fn args/results/the stack
+      window (f32 slots are FOUR bytes — movss store/load, never
+      an 8-byte movsd read of the neighbor's garbage), the pm
+      (PmPair grew a lane field), the fmt holes UNREFUSED in
+      both lanes (the promote: cvtss2sd then F3's composites
+      whole — the double-rounding note: the promote IS the wasm
+      reference law). THE DRIVER LAW: the const-arg fixup types a
+      float const by the CALLEE's param lane (the CalleeSig
+      table) — the old hardcoded lane 3 built f64 bits for f32
+      args. FIVE first-exec catches: (1) mn_movd_gpr_xmm's
+      modrm fields REVERSED (0F 7E seats the xmm in reg, the gpr
+      in rm — the eq-lit probe printed nothing; the F4a pins had
+      not run yet, the const-type break — the pin-first law's
+      own lesson); (2) THE LITERAL WIDTH CLASS, three seats: a
+      Bin operand, a compare operand, and a Cast source all
+      built F64 bits through the generic sel_opnd bridge — an
+      f32 consumer read the low half as garbage (a+1.1 chained
+      to 5.4e23); every literal site now bridges at its own
+      width; (3) THE XOR-UOCOMISS LAW: a non-fused ordered
+      compare's `xor reg,reg` zero ran BETWEEN the ucomiss and
+      the setcc — xor sets ZF itself, seta read ZF=1 and the
+      verdict was ALWAYS false (the &&-chain's second compare
+      materializes — its dst also feeds the join; the f64 lane's
+      OWN latent defect, its fixtures always fused; the zero now
+      runs BEFORE the ucomiss); (4) the arm64 Ret's float branch
+      hardcoded the D move (an f32 return read "not a GPR");
+      (5) the callee-sig table's name carried a doubled fn_
+      prefix (the lookup never hit, the fallback lane 3 built
+      f64 bits). native36 REBORN as the f32 suite (11 rows: fmt
+      bare/{.N}/width/align + the format verb, arith, the
+      six-compare &&-chain, fn seats, the 9-float window, cvt
+      both ways), byte-identical on all three roads; int<->
+      float casts keep the integer slice's named refusal.]
       [the native ROW SURFACE REGISTERED 2026-10-13 session 43
       (docs-only): the aggregate fmt holes are NOT a fmt-surface
       cut — their blocker is the ROW itself. The isel seats only
-      the 2-lane Buf2 pair (slot_pair_ok: both vregs Buf2-typed,
+      the 2-lane Buf2 pair (slot_set gate: both vregs Buf2-typed,
       idx <= 1); a tuple past two lanes cannot exist in native
       code at all today (even unprinted — `let t = (1,2,3);`
       refuses at the isel's slot_set gate), and the wasm lane's
@@ -99,6 +144,162 @@ and `intrinsics.native` (D6).
       elements ride the isel's own f32 gate). native34 = the
       suite (byte-identical on all three roads once landed),
       native40 pins the format verb's gate until then.]
+      [CUT R1 REGISTERED 2026-10-13 session 45 (docs-only — the
+      row arc's isel cut, (a) above): THE ROW LAW, both ISAs.
+      The empirical probe (session 45): the cross-module std.io
+      call is NOT blocked at the "outside the module" gate — the
+      callee lowers and reaches fine (`io.write_file` refuses
+      inside std.io's body at slot_get kind 0); the row IS the
+      only blocker, and THE SHARED LOWER ALREADY SPEAKS ROWS —
+      the whole enum discipline is SlotGet/SlotSet pairs over
+      N-adjacent-EnumAs(n)-typed vregs (the tag rides slot 0;
+      copy_row/zero_row_span emit slot moves; TagOf/EnumCtor are
+      boot-era ops the shared lower never emits). SO R1 = the
+      Buf2 pair's ~40 isel special cases generalized by ONE row
+      width helper (lane_count of the reg's type: EnumAs(n)→n,
+      Buf2/Fn2→2, scalar→1): the pre-flight slot gates (idx <
+      width, tails adjacent same-typed), the liveness tails (a
+      slot_set/call-arg/edge-arg/ret row rides ALL its lanes),
+      the seat walks BOTH sides (landing + call site: each lane
+      seats by its OWN class, GPR for 0/1, xmm/V for 2/3 — the
+      invariant: the two walks agree per class), the ret seats
+      (rax,rdx,rcx,r8,r9 / x0..x7, the float lanes in xmm0../
+      v0.., the n-seat permutation resolved park-through-scratch
+      — the buf2 swap law generalized), the pm edges (lanes =
+      row width in BOTH expansion walks), and THE LANE PARK
+      CONV at slot moves (the wasm law's native mirror —
+      slot_get's dst mirrors the slot lane by lower construction
+      so it stays a plain move; slot_set's value lane → the
+      slot's unified lane dispatches: same class the width convs
+      movsxd/32-wrap (SXTW/W-move), cross class the bit bridges
+      movd/movq (FMOV W/S, X/D) — the emit_lane_conv_w table
+      ported). EnumCtor/TagOf KEEP the honest refusal (the
+      default op gate — nothing emits them on the native road).
+      THE PROOF: battery rows over hand-built N-lane IrFuncs
+      (seat/emit/refusal pins) + the exec suite (a native row
+      test: enum builds, tag reads, payload slot reads/writes,
+      rows crossing fn edges and block edges, byte-identical on
+      all three roads). ALSO folded in: the three pm-edge class
+      stragglers F4 left (the shome float store amd64:5250 +
+      arm64:5528 store 8 bytes for an f32 lane, and arm64:5529's
+      both-spilled `== 3` walks the GPR scratch — byte-correct
+      today by the 8-byte-slot law, wrong class; the row cut
+      rewrites exactly these walks). R1 lands enums/tuples as
+      VALUES; the fmt walk (c) and the lower's tuple-literal
+      materialization (b) ride their own cuts; the io syscall
+      family the std.io arc needs rides R3 (k.io_open/read/
+      write/close in both rt tables + the driver pushes).]
+      [CUT R1 LANDED 2026-10-13 session 45: THE ROW LAW, both
+      ISAs — enum rows are VALUES on the native road. The width
+      helper row_w/is_row/row_tails_ok/slot_row_ok replaced the
+      pair gates; the liveness def/use tails, the pdst park
+      walks, the pm edges (both walks), and the seat walks
+      (pre-flight count, landing, call site) ride the width with
+      per-class GROUPS (a row's GPR lanes and float lanes seat
+      separately, each group contiguous-or-whole-to-window,
+      never split within the class; arm64's landing gi=8 law
+      kept, mirrored at the call site). THE RET AND CALL-RESULT
+      SEATS: rax,rdx,rcx,r8,r9 + xmm0.. / x0..x7 + v0.. through
+      THE SLOTS LAW — park every homed lane (or seat) to its
+      slot first, then load each seat/home from its slot (each
+      written once, zero permutation hazard); every lane gets a
+      slot on demand; the Buf2 pair keeps its byte-exact
+      hand-rolled paths (pair_tail_ok law untouched); past the
+      seats refuses by name (5+8 amd64, 8+8 arm64). THE LANE
+      PARK CONV rides BOTH slot ops (slot_set value→slot AND
+      slot_get slot→dst — the match's payload bind reads the
+      PAYLOAD's type out of a differently-unified slot: Bag.W's
+      f64 out of an i64-ranked slot, for lane_rank puts i64(1)
+      ABOVE f64(3)): conv_mov_amd64/conv_mov_arm64 port the wasm
+      emit_lane_conv table — same-class movsxd (48 63 /r — THE
+      FIELD LAW: dst in REG, src in RM, REVERSED from 89 /r; the
+      assembler pin caught the first draft's swap, the movd
+      lesson again) and the 32-bit wrap; cross-class the movd/
+      movq / FMOV bridges; the two-step parks ride r10/x17; v128
+      refuses by name. THE SLOT_SET ROW COPY gates on the dst
+      BEING a same-width row — the buf2 make path's dst is the
+      pair, but an enum ctor's slot_set carries a DISCARDED
+      scalar dst (the lower returns the BASE row; the first
+      draft copied dst+q regardless and clobbered the adjacent
+      vregs — the f64 const next door, "not an xmm: r10"). ALSO
+      FOLDED: the three F4 pm-edge class stragglers (the float
+      shome stores + arm64's both-spilled `== 3` GPR-scratch
+      walk now dispatch the width), and ONE MORE F4 STRAGGLER
+      FOUND AT THE PRE-FLIGHT: arm64's window-count walk still
+      said `lane == 3` — an f32 arg counted GPR while the real
+      walk seated it float (masked only under the cap; the row
+      count walk fixed it). TagOf/EnumCtor refuse by name (the
+      boot lane's ops). native41 = THE ROW SUITE: rows as params
+      and rets (tag_of/rebuild/make_note), tag reads + payload
+      binds through match, the mixed-lane Bag (i64/f64 unified
+      slot — the conv both ways at exec), the loop-carried Pick
+      (rows across block edges), the string payload Note.Bad
+      (the Buf2 pair parking into row slots — the std.io
+      Result[bool,string] shape) — byte-identical on all four
+      roads (interpreter = wasm = native-amd64 = native-arm64),
+      exit 0, riding native_diff's differential list; the
+      suite's printfs keep pure args (side-effecting calls
+      hoist — the roads differ in ARG-EVALUATION order, the
+      suite's own first draft caught it). The battery's row
+      block: the movsxd/SXTW pins (assembler-cross-checked at
+      birth), 3-lane and mixed-class row BUILDS on both isels,
+      the row edge, and the refusal names (idx beyond width,
+      tails missing, seats exceeded). NEXT: R3 — the io syscall
+      family (k.io_open/read/write/close in both rt tables + the
+      driver pushes), then the std.io cross-module exec proof.]
+      [CUT R3 LANDED 2026-10-13 session 45: THE IO SYSCALL
+      FAMILY, both ISAs + THE CROSS-MODULE CALL — `use std.io`
+      runs natively. The rt tables grow k.io_open/io_read/
+      io_write/io_close (read/write/close ride their args in
+      place — rax=0/1/3, x8=63/64/57; io_open = openat(2) with
+      the path copied onto a stack window and NUL-terminated —
+      a rho string is (ptr,len), never terminated; flags
+      O_WRONLY|O_CREAT|O_TRUNC : O_RDONLY, mode 0644, the
+      4096-byte path cap refusing by fd -1) + k.slice_copy
+      (str_from_bytes' counted copy — the wasm kernel's
+      buf_alloc+buf_fill composition, tail-jmp'ing through
+      nmemcpy). THE DRIVER grows wants_io/wants_scopy in the
+      conditional-link walk. FOUR first-exec catches: (1) THE
+      RBX LAW — rt fns may clobber ANY register at will (the
+      isel parks its live homes before every call — buf_alloc's
+      first move takes rbx); slice_copy parks EVERYTHING on its
+      stack window, no callee-saved trust; (2) THE ALIGNMENT
+      LAW — the window's push+sub must sit rsp at 0 mod 16 at
+      each call (24 misaligned it — k.alloc walked off); (3)
+      THE SP-STABILITY LAW (arm64) — moving sp by 4104 (8 mod
+      16) across the svc delivered SIGBUS under qemu on EVERY
+      io_open; the buffer now rides [x5+i] with x5 = sp-4104
+      and sp NEVER moves (amd64 may move rsp — syscalls do not
+      police it, and its window is 16-aligned anyway); (4) the
+      ORR-alias mov cannot seat SP — `mov x1, sp` read XZR (the
+      7a/7c ADD-immediate law, again). native42 = THE IO SUITE:
+      write + truncating rewrite through std.io.write_file, the
+      absent-file read through the Result row's Err arm —
+      byte-identical on all four roads, RELATIVE paths (the
+      wasm road's io_open seats on the cwd preopen, dirfd 3 —
+      absolute paths are the host roads' law only), riding the
+      smoke's leg 3 with asserted rows (the diff's wasmtime
+      lane runs without --dir — the io suite cannot ride the
+      differential list until it grows a preopen). THE KNOWN
+      TAIL, REGISTERED AS R4 BELOW: read_file's happy path.]
+      [CUT R4 REGISTERED 2026-10-13 session 45 (docs-only): THE
+      WALKER-OVER-SLICE DEFECT — the first exec of a struct
+      whose field is a LIVE managed slice crashes at the drop
+      (SIGSEGV amd64 / SIGBUS arm64, AFTER the body prints —
+      the construction, the field reads, and the empty-slice
+      struct all run clean; plain structs and structs-carrying-
+      structs exec'd since native14). THE REPRO (min8):
+      `use std.collections.ByteBuf; fn main() -> i32 { let mut
+      b = ByteBuf.with_capacity(8); printf("n={}\n", b.n);
+      return 0; }` — ByteBuf { buf: []u8, n: usize } with a
+      make()'d buf: the scope-end release walks the block,
+      srelease's the slice field through the bss walker table,
+      and dies somewhere in that path (the walker body's slice
+      field load, or the srelease through the indirect call).
+      read_file's accumulator is exactly this shape — its happy
+      path rides this cut. THE DEBUG ENTRY: dump the synthesized
+      walker's IR (native_synth_walkers), walk it against the
+      isel by hand, then the qemu trace if the bytes lie.]
       [slice SA — the stack-args slice, LANDED 2026-10-13
       session 43: args past the seats on BOTH ISAs — the isels'
       "stack args are a later slice" refusals are gone. The

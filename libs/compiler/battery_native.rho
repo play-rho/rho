@@ -73,6 +73,8 @@ use backends.native.mn_fcvt_sd;
 use backends.native.mn_fmov_s;
 use backends.native.mn_fmov_w_s;
 use backends.native.mn_fmov_s_w;
+use backends.native.mn_movsxd_rr;
+use backends.native.mn_sxtw;
 use backends.native.mn_ldr_s_imm;
 use backends.native.mn_str_s_imm;
 use backends.native.F32_FADD;
@@ -1371,7 +1373,7 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
         panic("H1a: an i64 slot_get base must refuse");
       },
       Result.Err(e) => {
-        assert(e == "isel_amd64: slot_get rides the buf pair only in this slice (kind 0)");
+        assert(e == "isel_amd64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0)");
       },
     }
     let mut ig2 = Vec[Inst] { buf: [], n: 0 };
@@ -1384,7 +1386,7 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
         panic("H1a: an i64 slot_get base must refuse (arm64)");
       },
       Result.Err(e) => {
-        assert(e == "isel_arm64: slot_get rides the buf pair only in this slice (kind 0)");
+        assert(e == "isel_arm64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0)");
       },
     }
   };
@@ -1453,7 +1455,7 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
         panic("cut5: a pair edge into a tail-less param must refuse");
       },
       Result.Err(e) => {
-        assert(e == "isel_amd64: a buf2 edge param needs its adjacent lane vreg (reg 4)");
+        assert(e == "isel_amd64: a row edge param needs its adjacent lane vregs (reg 4)");
       },
     }
     match isel_arm64(f6) {
@@ -1461,7 +1463,7 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
         panic("cut5: a pair edge into a tail-less param must refuse (arm64)");
       },
       Result.Err(e) => {
-        assert(e == "isel_arm64: a buf2 edge param needs its adjacent lane vreg (reg 4)");
+        assert(e == "isel_arm64: a row edge param needs its adjacent lane vregs (reg 4)");
       },
     }
     // malformed: a SINGLE-lane arg into a pair param — the two
@@ -1477,7 +1479,7 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
         panic("cut5: a single-lane edge into a pair param must refuse");
       },
       Result.Err(e) => {
-        assert(e == "isel_amd64: a block edge must move a buf2 pair whole (reg 2 -> param 4)");
+        assert(e == "isel_amd64: a block edge must move a row whole (reg 2 -> param 4)");
       },
     }
     match isel_arm64(f7) {
@@ -1485,7 +1487,7 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
         panic("cut5: a single-lane edge into a pair param must refuse (arm64)");
       },
       Result.Err(e) => {
-        assert(e == "isel_arm64: a block edge must move a buf2 pair whole (reg 2 -> param 4)");
+        assert(e == "isel_arm64: a block edge must move a row whole (reg 2 -> param 4)");
       },
     }
   };
@@ -5871,6 +5873,369 @@ test "native seam F4a: the f32 lane mnemonics, byte-pinned on both ISAs + the su
     },
     Result.Err(e) => {
       panic("fmov-sw: " + e);
+    },
+  }
+}
+
+test "native seam R1: the row surface — rows build on both isels, the honest gates refuse by name" {
+  // CUT R1's mnemonics pinned at birth against the system
+  // assembler (the pin-first law): movsxd rax,ecx = 48 63 C1,
+  // movsxd r15,r14d = 4D 63 FE (clang -target x86_64); SXTW
+  // X0,W1 = 93407C20, SXTW X20,W21 = 93407EB4 (SBFM #0,#31)
+  let mut m1 = Asm.new();
+  mn_movsxd_rr(mut m1, 0, 1);
+  match m1.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 72 && b[1] == 99 && b[2] == 193);
+    },
+    Result.Err(e) => {
+      panic("movsxd: " + e);
+    },
+  }
+  let mut m2 = Asm.new();
+  mn_movsxd_rr(mut m2, 15, 14);
+  match m2.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 77 && b[1] == 99 && b[2] == 254);
+    },
+    Result.Err(e) => {
+      panic("movsxd-rex: " + e);
+    },
+  }
+  let mut m3 = Asm.new();
+  mn_sxtw(mut m3, 0, 1);
+  match m3.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 32 && b[1] == 124 && b[2] == 64 && b[3] == 147);
+    },
+    Result.Err(e) => {
+      panic("sxtw: " + e);
+    },
+  }
+  let mut m4 = Asm.new();
+  mn_sxtw(mut m4, 20, 21);
+  match m4.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 180 && b[1] == 126 && b[2] == 64 && b[3] == 147);
+    },
+    Result.Err(e) => {
+      panic("sxtw-hi: " + e);
+    },
+  }
+  // a 3-lane enum row (the Result[bool,string] shape: tag + two
+  // payload lanes, all lane 0) as a PARAM: the tag read (slot
+  // 0), a payload read (slot 1), and the row RETURN — the
+  // landing's class-group seating and the slots-law ret BUILD on
+  // both isels
+  {
+    let mut ty3 = Vec[IrTy] { buf: [], n: 0 };
+    ty3.push(IrTy.EnumAs(3));
+    ty3.push(IrTy.EnumAs(3));
+    ty3.push(IrTy.EnumAs(3));
+    ty3.push(IrTy.I32);
+    ty3.push(IrTy.I32);
+    let mut ln3 = Vec[u32] { buf: [], n: 0 };
+    ln3.push(0);
+    ln3.push(0);
+    ln3.push(0);
+    ln3.push(0);
+    ln3.push(0);
+    let mut i3 = Vec[Inst] { buf: [], n: 0 };
+    i3.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+    i3.push(Inst { dst: 4, op: IrOp.SlotGet(0, Val.Reg(0), 1) });
+    let mut b3 = Vec[IrBlock] { buf: [], n: 0 };
+    b3.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, insts: i3, term: Term.Ret(Val.Reg(0)) });
+    let f3 = IrFunc { name: "r3", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, ret: IrTy.EnumAs(3), ret_void: false, blocks: b3, next_reg: 5, reg_tys: ty3, reg_lanes: ln3, ret_lanes: Vec[u32] { buf: [0, 0, 0], n: 3 }, any_defer: false, takes_box: false };
+    match isel_amd64(f3) {
+      Result.Err(e) => {
+        panic("the 3-lane row must build (amd64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    let mut ty3b = Vec[IrTy] { buf: [], n: 0 };
+    ty3b.push(IrTy.EnumAs(3));
+    ty3b.push(IrTy.EnumAs(3));
+    ty3b.push(IrTy.EnumAs(3));
+    ty3b.push(IrTy.I32);
+    ty3b.push(IrTy.I32);
+    let mut ln3b = Vec[u32] { buf: [], n: 0 };
+    ln3b.push(0);
+    ln3b.push(0);
+    ln3b.push(0);
+    ln3b.push(0);
+    ln3b.push(0);
+    let mut i3b = Vec[Inst] { buf: [], n: 0 };
+    i3b.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+    i3b.push(Inst { dst: 4, op: IrOp.SlotGet(0, Val.Reg(0), 1) });
+    let mut b3b = Vec[IrBlock] { buf: [], n: 0 };
+    b3b.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, insts: i3b, term: Term.Ret(Val.Reg(0)) });
+    let f3b = IrFunc { name: "r3", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, ret: IrTy.EnumAs(3), ret_void: false, blocks: b3b, next_reg: 5, reg_tys: ty3b, reg_lanes: ln3b, ret_lanes: Vec[u32] { buf: [0, 0, 0], n: 3 }, any_defer: false, takes_box: false };
+    match isel_arm64(f3b) {
+      Result.Err(e) => {
+        panic("the 3-lane row must build (arm64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+  };
+  // a MIXED-CLASS row (i64 lane + f64 lane — the class groups
+  // seat GPR and float separately) with a slot write (the park
+  // conv's same-lane case) BUILDS
+  {
+    let mut tym = Vec[IrTy] { buf: [], n: 0 };
+    tym.push(IrTy.EnumAs(2));
+    tym.push(IrTy.EnumAs(2));
+    tym.push(IrTy.F64);
+    let mut lnm = Vec[u32] { buf: [], n: 0 };
+    lnm.push(1);
+    lnm.push(3);
+    lnm.push(3);
+    let mut im = Vec[Inst] { buf: [], n: 0 };
+    im.push(Inst { dst: 2, op: IrOp.SlotGet(3, Val.Reg(0), 1) });
+    let mut bm = Vec[IrBlock] { buf: [], n: 0 };
+    bm.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(2) }], n: 1 }, insts: im, term: Term.Ret(Val.Reg(2)) });
+    let fm = IrFunc { name: "rm", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(2) }], n: 1 }, ret: IrTy.F64, ret_void: false, blocks: bm, next_reg: 3, reg_tys: tym, reg_lanes: lnm, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(fm) {
+      Result.Err(e) => {
+        panic("the mixed row must build (amd64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    let mut tym2 = Vec[IrTy] { buf: [], n: 0 };
+    tym2.push(IrTy.EnumAs(2));
+    tym2.push(IrTy.EnumAs(2));
+    tym2.push(IrTy.F64);
+    let mut lnm2 = Vec[u32] { buf: [], n: 0 };
+    lnm2.push(1);
+    lnm2.push(3);
+    lnm2.push(3);
+    let mut im2 = Vec[Inst] { buf: [], n: 0 };
+    im2.push(Inst { dst: 2, op: IrOp.SlotGet(3, Val.Reg(0), 1) });
+    let mut bm2 = Vec[IrBlock] { buf: [], n: 0 };
+    bm2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(2) }], n: 1 }, insts: im2, term: Term.Ret(Val.Reg(2)) });
+    let fm2 = IrFunc { name: "rm", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(2) }], n: 1 }, ret: IrTy.F64, ret_void: false, blocks: bm2, next_reg: 3, reg_tys: tym2, reg_lanes: lnm2, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_arm64(fm2) {
+      Result.Err(e) => {
+        panic("the mixed row must build (arm64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+  };
+  // a 3-lane row crosses a Br edge whole (arg row with tails,
+  // param row with tails) — BUILDS
+  {
+    let mut tye = Vec[IrTy] { buf: [], n: 0 };
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    let mut lne = Vec[u32] { buf: [], n: 0 };
+    lne.push(0);
+    lne.push(0);
+    lne.push(0);
+    lne.push(0);
+    lne.push(0);
+    lne.push(0);
+    let mut ae = Vec[Val] { buf: [], n: 0 };
+    ae.push(Val.Reg(0));
+    let mut be = Vec[IrBlock] { buf: [], n: 0 };
+    be.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Br(1, ae) });
+    be.push(IrBlock { id: 1, params: Vec[IrParam] { buf: [IrParam { reg: 3, ty: IrTy.EnumAs(3) }], n: 1 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(3)) });
+    let fe = IrFunc { name: "re", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, ret: IrTy.EnumAs(3), ret_void: false, blocks: be, next_reg: 6, reg_tys: tye, reg_lanes: lne, ret_lanes: Vec[u32] { buf: [0, 0, 0], n: 3 }, any_defer: false, takes_box: false };
+    match isel_amd64(fe) {
+      Result.Err(e) => {
+        panic("the row edge must build (amd64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    match isel_arm64(fe) {
+      Result.Err(e) => {
+        panic("the row edge must build (arm64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+  };
+  // the honest gates: a slot idx BEYOND the row width refuses by
+  // the row surface's own name
+  {
+    let mut tyx = Vec[IrTy] { buf: [], n: 0 };
+    tyx.push(IrTy.EnumAs(3));
+    tyx.push(IrTy.EnumAs(3));
+    tyx.push(IrTy.EnumAs(3));
+    tyx.push(IrTy.I32);
+    let mut lnx = Vec[u32] { buf: [], n: 0 };
+    lnx.push(0);
+    lnx.push(0);
+    lnx.push(0);
+    lnx.push(0);
+    let mut ix = Vec[Inst] { buf: [], n: 0 };
+    ix.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 3) });
+    let mut bx = Vec[IrBlock] { buf: [], n: 0 };
+    bx.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, insts: ix, term: Term.Ret(Val.Reg(3)) });
+    let fx = IrFunc { name: "rx", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, ret: IrTy.I32, ret_void: false, blocks: bx, next_reg: 4, reg_tys: tyx, reg_lanes: lnx, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(fx) {
+      Result.Ok(_) => {
+        panic("R1: a slot idx beyond the width must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0)");
+      },
+    }
+    match isel_arm64(fx) {
+      Result.Ok(_) => {
+        panic("R1: a slot idx beyond the width must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_arm64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0)");
+      },
+    }
+  };
+  // a row param whose tails do not exist refuses by name (the
+  // reg_tys row stops at the base)
+  {
+    let mut tyt = Vec[IrTy] { buf: [], n: 0 };
+    tyt.push(IrTy.EnumAs(3));
+    tyt.push(IrTy.I32);
+    let mut lnt = Vec[u32] { buf: [], n: 0 };
+    lnt.push(0);
+    lnt.push(0);
+    let mut bt = Vec[IrBlock] { buf: [], n: 0 };
+    bt.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(1)) });
+    let ft = IrFunc { name: "rt", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.EnumAs(3) }], n: 1 }, ret: IrTy.I32, ret_void: false, blocks: bt, next_reg: 2, reg_tys: tyt, reg_lanes: lnt, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(ft) {
+      Result.Ok(_) => {
+        panic("R1: a row param without tails must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: a row param needs its adjacent lane vregs (reg 0)");
+      },
+    }
+    match isel_arm64(ft) {
+      Result.Ok(_) => {
+        panic("R1: a row param without tails must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_arm64: a row param needs its adjacent lane vregs (reg 0)");
+      },
+    }
+  };
+  // a row RET past the seats refuses by name (amd64 seats 5 GPR;
+  // arm64 seats 8)
+  {
+    let mut ty7 = Vec[IrTy] { buf: [], n: 0 };
+    let mut ln7 = Vec[u32] { buf: [], n: 0 };
+    let mut q = 0;
+    while q < 7 {
+      ty7.push(IrTy.EnumAs(7));
+      ln7.push(1);
+      q = q + 1;
+    }
+    let mut b7 = Vec[IrBlock] { buf: [], n: 0 };
+    b7.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
+    let f7 = IrFunc { name: "r7", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.EnumAs(7), ret_void: false, blocks: b7, next_reg: 7, reg_tys: ty7, reg_lanes: ln7, ret_lanes: Vec[u32] { buf: [1, 1, 1, 1, 1, 1, 1], n: 7 }, any_defer: false, takes_box: false };
+    match isel_amd64(f7) {
+      Result.Ok(_) => {
+        panic("R1: a 7-gpr-lane ret must refuse (amd64, 5 seats)");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "exceeds the ret seats"));
+      },
+    }
+    match isel_arm64(f7) {
+      Result.Err(e) => {
+        panic("R1: a 7-gpr-lane ret rides arm64's 8 seats: " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    let mut ty9 = Vec[IrTy] { buf: [], n: 0 };
+    let mut ln9 = Vec[u32] { buf: [], n: 0 };
+    let mut q2 = 0;
+    while q2 < 9 {
+      ty9.push(IrTy.EnumAs(9));
+      ln9.push(1);
+      q2 = q2 + 1;
+    }
+    let mut b9 = Vec[IrBlock] { buf: [], n: 0 };
+    b9.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
+    let f9 = IrFunc { name: "r9", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.EnumAs(9), ret_void: false, blocks: b9, next_reg: 9, reg_tys: ty9, reg_lanes: ln9, ret_lanes: Vec[u32] { buf: [1, 1, 1, 1, 1, 1, 1, 1, 1], n: 9 }, any_defer: false, takes_box: false };
+    match isel_arm64(f9) {
+      Result.Ok(_) => {
+        panic("R1: a 9-gpr-lane ret must refuse (arm64, 8 seats)");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "exceeds the ret seats"));
+      },
+    }
+  };
+}
+
+test "native seam R3: the io syscall family's bytes pin exactly (read/write/close, both ISAs)" {
+  // the three trivial tails: eax/x8 = nr; syscall/svc; ret —
+  // the exact bytes pinned (the io_open path-copy and the
+  // slice_copy composition ride the exec proof: native42's
+  // four-road byte-identity through the smoke's leg 3)
+  match rt_fn_bytes_amd64("k.io_write") {
+    Result.Ok(b) => {
+      assert(len(b) == 8);
+      assert(b[0] == 184 && b[1] == 1 && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 15 && b[6] == 5 && b[7] == 195);
+    },
+    Result.Err(e) => {
+      panic("io_write amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_amd64("k.io_read") {
+    Result.Ok(b) => {
+      assert(len(b) == 8);
+      assert(b[0] == 184 && b[1] == 0 && b[5] == 15 && b[6] == 5 && b[7] == 195);
+    },
+    Result.Err(e) => {
+      panic("io_read amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_amd64("k.io_close") {
+    Result.Ok(b) => {
+      assert(len(b) == 8);
+      assert(b[0] == 184 && b[1] == 3 && b[5] == 15 && b[6] == 5 && b[7] == 195);
+    },
+    Result.Err(e) => {
+      panic("io_close amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.io_write") {
+    Result.Ok(b) => {
+      assert(len(b) == 12);
+      // movz x8,#64 (08 08 80 D2); svc #0 (01 00 00 D4); ret (C0 03 5F D6)
+      assert(b[0] == 8 && b[1] == 8 && b[2] == 128 && b[3] == 210);
+      assert(b[4] == 1 && b[5] == 0 && b[6] == 0 && b[7] == 212);
+      assert(b[8] == 192 && b[9] == 3 && b[10] == 95 && b[11] == 214);
+    },
+    Result.Err(e) => {
+      panic("io_write arm64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.io_read") {
+    Result.Ok(b) => {
+      assert(len(b) == 12);
+      // movz x8,#63 (E8 07 80 D2)
+      assert(b[0] == 232 && b[1] == 7 && b[2] == 128 && b[3] == 210);
+    },
+    Result.Err(e) => {
+      panic("io_read arm64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.io_close") {
+    Result.Ok(b) => {
+      assert(len(b) == 12);
+      // movz x8,#57 (28 07 80 D2)
+      assert(b[0] == 40 && b[1] == 7 && b[2] == 128 && b[3] == 210);
+    },
+    Result.Err(e) => {
+      panic("io_close arm64: " + e);
     },
   }
 }

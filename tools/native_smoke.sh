@@ -382,7 +382,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native35; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native35 native41 native42; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -537,6 +537,22 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^\[12345\]-id$' \
         || fail "cli32 $arch: the mixed row is wrong ($out)"
       say "leg 3 ok: native32 $arch builds int holes through the composite append cores (the scratch law)"
+    elif [ "$probe" = native41 ]; then
+      [ "$rc" = 0 ] || fail "cli41 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^0 105 34$' \
+        || fail "cli41 $arch: the tag row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^num 42$' \
+        || fail "cli41 $arch: the mixed-lane num row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^w 1.50$' \
+        || fail "cli41 $arch: the mixed-lane f64 row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^bad oops$' \
+        || fail "cli41 $arch: the string-payload row is wrong ($out)"
+      say "leg 3 ok: native41 $arch runs the row suite (R1: enum rows as values, the lane-park conv)"
+    elif [ "$probe" = native42 ]; then
+      [ "$rc" = 0 ] || fail "cli42 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^absent: open failed$' \
+        || fail "cli42 $arch: the absent-file row is wrong ($out)"
+      say "leg 3 ok: native42 $arch runs the io suite (R3: the cross-module std.io write through the syscall tails)"
     elif [ "$probe" = native35 ]; then
       [ "$rc" = 0 ] || fail "cli35 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^ff FF 377 11111111$' \
