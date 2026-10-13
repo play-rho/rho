@@ -896,3 +896,33 @@ and `intrinsics.native` (D6).
       grew both rows (stdout asserted row-wise + the refusal).
       The k.* gate's error now names the first offender (the
       diagnostic that found the Release-ordering catch).]
+      [CUT N1.1d REGISTERED 2026-10-14 session 47 (docs-only): THE
+      MAC ALLOCATOR TAIL — the design is settled by probe, the
+      asm arc waits for its own session. THE PROBED LAWS: (1) NO
+      FIXED ABSOLUTE ADDRESS IS GRANTABLE — mmap(MAP_FIXED) at
+      1TiB returns ENOMEM(12), and plain ANON lands at a
+      kernel-chosen randomized spot in [4GiB, 8GiB) (the
+      placement byte probed stable in RANGE only, the low bits
+      slide with ASLR) — the whole absolute POOL_BASE/BSS_BASE
+      design cannot cross to mac; (2) THE INODE-POISONING LAW —
+      a wedged exec poisons the KERNEL's per-inode signature
+      cache: byte-identical bytes under a fresh path run clean
+      (cost the session three false-negative probe rounds before
+      the copy-to-fresh-name control isolated it — ALWAYS run
+      the fresh-name control before believing a mac binary
+      wedges); (3) the mmap syscall itself works with the mac
+      seat (197 | class, ANON|PRIVATE = 0x1002) — the zz
+      probe driver (zz_mac_mmap_probe.rho) carries both probes.
+      THE DESIGN (the arc): the entry stub parks TWO reserved
+      registers — x26 = TEXT base (the bl-pc trick, x30 minus
+      the stub's known offset) and x27 = the 64MiB heap window
+      (one anon mmap at startup) — the walker table moves INTO
+      the window's head (the isel's mac walker fill stores
+      [x27, #id*8], the str imm12 scales by 8 so the 1024-id
+      table fits exactly), every rt bss reference becomes
+      [x27 + off], and the pool guards compare ptr - x26
+      unsigned against the image size (one subtraction, one
+      constant compare). The rt fns needing mac variants:
+      nalloc, k.alloc/free/retain/release/buf_alloc/sretain/
+      srelease/append/strcat2/buf_fill/slice_copy, the io
+      family.]

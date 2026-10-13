@@ -1,0 +1,99 @@
+// zz_mac_mmap_probe.rho — the N1.1d empirical probe, v2 (safe:
+// no stores, verdicts ride exit codes). Two sections:
+//   =macmmap_anon  mmap(0, 4K, RW, ANON|PRIVATE)        -> 42 iff ret lands high
+//   =macmmap_fixed mmap(0x110000000, 4K, RW, +FIXED)    -> 42 iff ret == the ask
+use backends.native.Asm;
+use backends.native.mn_movz;
+use backends.native.mn_movk16;
+use backends.native.mn_movk_hw;
+use backends.native.mn_svc;
+use backends.native.mn_mov_x;
+use backends.native.mn_movn_x;
+use backends.native.mn_sub_x;
+use backends.native.mn_lsr_x_imm;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.macho_static;
+
+fn emit_mmap(mut a: Asm, fixed: bool) {
+  if fixed {
+    // (probe B: plain anon, verdict reads the placement)
+    mn_movz(mut a, 0, 0);
+    mn_movz(mut a, 3, 4098);
+  } else {
+    mn_movz(mut a, 0, 0);
+    mn_movz(mut a, 3, 4098);
+  }
+  mn_movz(mut a, 1, 4096);
+  mn_movz(mut a, 2, 3);
+  mn_movn_x(mut a, 4, 0);
+  mn_movz(mut a, 5, 0);
+  mn_movz(mut a, 16, 197);
+  mn_movk16(mut a, 16, 512);
+  mn_svc(mut a, 0);
+}
+
+fn dump_section(name: string, fixed: bool) -> i32 {
+  let mut a = Asm.new();
+  emit_mmap(mut a, fixed);
+  if fixed {
+    // verdict: exit((addr >> 32) & 255) — the placement's high half
+    mn_lsr_x_imm(mut a, 0, 0, 32);
+    mn_lsr_x_imm(mut a, 0, 0, 0);
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+  } else {
+    // exit 42 iff the mapping lands above 4GiB (lsr 32 nonzero)
+    mn_lsr_x_imm(mut a, 0, 0, 32);
+    // CBNZ x0, +12 (skip the exit(5))
+    a.emit32le(3036676192);
+    mn_movz(mut a, 0, 5);
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_movz(mut a, 0, 42);
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+  }
+  let code = match a.finish() {
+    Result.Err(fe) => {
+      printf("ERR asm {}\n", fe);
+      return 1;
+    },
+    Result.Ok(cs) => {
+      cs
+    },
+  };
+  match entry_stub_arm64_mac(code) {
+    Result.Err(e) => {
+      printf("ERR stub {}\n", e);
+      return 1;
+    },
+    Result.Ok(stub) => {
+      match macho_static(stub) {
+        Result.Err(e2) => {
+          printf("ERR macho {}\n", e2);
+          return 1;
+        },
+        Result.Ok(img) => {
+          printf("={}\n", name);
+          let mut i = 0;
+          while i < len(img) as i32 {
+            printf("{}\n", img[i as usize] as i64);
+            i = i + 1;
+          }
+        },
+      }
+    },
+  }
+  return 0;
+}
+
+fn main() -> i32 {
+  let r1 = dump_section("macmmap_anon", false);
+  if r1 != 0 {
+    return r1;
+  }
+  return dump_section("macmmap_fixed", true);
+}
