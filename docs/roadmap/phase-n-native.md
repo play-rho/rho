@@ -69,10 +69,12 @@ and `intrinsics.native` (D6).
       - H3 CUT 6c (2026-10-12 session 38): THE BASE FAMILY — full record in the slices archive
       [slice 11 REGISTERED 2026-10-10 (docs-only — nothing here — full record in the slices archive
 
-      NEXT (the live view): the NATIVE ROW SURFACE (registered
-      below — session 43's finding: the aggregate fmt hole's real
-      blocker); the cross-module `Call` surface both isels still
-      refuse — and the W.TV
+      NEXT (the live view): the row arc's remaining cuts — (b)
+      the lower's tuple-literal materialization on the native
+      road and (c) the aggregate fmt walk (the walker design is
+      drawn in the ROW SURFACE registration below); R1+R3+R4+R5
+      landed (rows as values, `use std.io` runs natively,
+      read_file whole on BOTH ISAs) — and the W.TV
       velocity ledger rows (TV1/TV2/TV4 DONE); then the N1.x row
       below. F4 CLOSED THE F32 SEAT (below).
       [CUT F4 LANDED 2026-10-13 session 44: THE F32 SEAT, both
@@ -344,6 +346,42 @@ and `intrinsics.native` (D6).
       epilogue's release sequence for m20 (the drops after the
       printf), compare against the amd64 twin byte-for-byte,
       then the qemu trace.]
+      [CUT R5 LANDED 2026-10-13 session 46: THE SLOT-COUNTING
+      LAW, both ISAs — read_file's arm64 happy path RUNS. THE
+      DEFECT (narrower than registered — not the match's pair
+      release nor k.srelease's free tail): R1's call-result and
+      ret parks grant row-lane slots MID-WALK, past the pre-pass
+      that sizes the frame, so those parks wrote OUTSIDE the
+      sized slot area — on arm64 the slots run UP from sp into
+      the LR slot at the frame top (`str x30,[sp,#fs]`): a
+      3-lane write row clobbered saved x30 and main's epilogue
+      `ldr x30` jumped to garbage (Bus error/Segfault AFTER a
+      clean body); amd64 survived the same writes BELOW rsp
+      through the red zone (signal-unsafe by accident). m20 no
+      longer crashed (R4's width fix had covered it) — the
+      deterministic repro is the MINIMAL main: ONE match over a
+      bool/string row with an EMPTY Ok arm (the f1/p1 shape; a
+      second match grows the frame past the boundary and the
+      parks land in-bounds — the 2-match shape runs clean
+      pre-fix, verified while landing). THE FIX: both isels'
+      pre-passes pre-grant every lane the walk will park (each
+      Call whose dst is a row; each Ret of a row, gated
+      row_tails_ok) — the walk's own `slot < 0` guard no-ops and
+      the frame carries the lanes BEFORE the prologue is sized.
+      THE PROOFS: native43 = THE MINIMAL CRASHER PINNED (red
+      pre-fix arm64 rc=135 — verified by stashing the fix; green
+      post-fix; empty stdout, rc 0 — riding the smoke's leg 3
+      AND native_diff's differential list); native42 GREW the
+      read round-trip row (write "hi\n" → read_file → print —
+      the ByteBuf accumulator through the realloc growth, the
+      heap string crossing the fn edge inside the read row,
+      main's epilogue drop after the parked row) — byte-
+      identical on all FOUR roads (interpreter = wasm = native-
+      amd64 = native-arm64), rc 0; the ad-hoc ladder (m20, e2 =
+      read_file whole, e3, rf) green on BOTH ISAs. Pins:
+      battery_native 96/96, rho test tests 331/331,
+      native_smoke PASS (+native43, native42's round-trip row
+      asserted).]
       [slice SA — the stack-args slice, LANDED 2026-10-13
       session 43: args past the seats on BOTH ISAs — the isels'
       "stack args are a later slice" refusals are gone. The

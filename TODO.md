@@ -36,10 +36,13 @@ slices — lives in the phase file; this is the map onto them.
 - [ ] **N1.0** — the native backends' internals (regalloc, ABI tables,
       asm infra, the arm64 + amd64 integer/float ISels, the driver
       legs, the differential native leg). Landed: slices 1–11 on both
-      ISAs — slice 10 was the index tightening (the 0.2.x line's one
-      breaking window), slice 11 the count-type migration.
-      Remaining: the cross-module `Call` surface both isels still
-      refuse. → [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md)
+      ISAs, the row surface (R1: enum rows as values), the io syscall
+      family + the cross-module `use std.io` call (R3), the walker
+      width law (R4) and the row seats' slot counting (R5) —
+      `io.read_file` runs whole on both ISAs.
+      Remaining: the row arc's tuple-literal materialization and the
+      aggregate fmt walk.
+      → [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md)
 - [ ] **N1.x** — arm64-mac (Mach-O + ad-hoc codesign), amd64-linux and
       arm64-linux (static ELF, raw syscalls), own assemblers,
       `std.native…` consumed through rho-pkg, and the self → native

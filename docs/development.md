@@ -76,9 +76,11 @@ fmt-clean and gate leg 4 proves the fixpoint.
 | `wip/` | design sketches — not part of any build |
 
 **File-size law**: no source file exceeds 2,000 lines. The law is
-**currently violated** — ten files are over it, `ir/lower.rho`
-(8,339) and `check/lib.rho` (5,767) worst — and no slice has been
-scheduled to repay it. New surface lands in new files for that
+**currently violated** — twelve files are over it, worst
+`backends/native/lib.rho` (16.6k), `ir/lower.rho` (12.0k) and
+`check/lib.rho` (8.3k) — and no slice has been scheduled to repay it
+(the staged-modernization plan folds the split into the post-0.3.0
+wave). New surface lands in new files for that
 reason (the `W.0.2.3b` tuple slice is the first to be planned that
 way).
 

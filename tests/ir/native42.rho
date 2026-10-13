@@ -36,5 +36,20 @@ fn main() -> i32 {
       printf("absent: {}\n", e2);
     },
   }
+  // the round-trip (R5): read_file's HAPPY path — the ByteBuf
+  // accumulator through the realloc growth, the heap string
+  // crossing the fn edge inside the read row, and main's
+  // epilogue drop after the parked row (the arm64 LR-clobber
+  // shape the slot-accounting fix closed; it needs the io
+  // syscalls, so it rides the smoke's leg 3, not the diff lane)
+  match io.read_file("rho_io_suite.txt") {
+    Result.Ok(s) => {
+      printf("round-trip: [{}]\n", s);
+    },
+    Result.Err(e3) => {
+      printf("round-trip failed: {}\n", e3);
+      return 7;
+    },
+  }
   return 0;
 }

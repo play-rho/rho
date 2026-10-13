@@ -1,0 +1,23 @@
+// native43.rho — THE R5 PIN: the row seats' slot accounting (the
+// arm64 LR-clobber defect). The call-result and ret parks grant
+// row lanes MID-walk, past the pre-pass that sizes the frame —
+// pre-fix those parks wrote outside the slot area: on arm64 the
+// slots run UP from sp into the LR slot at the frame top, so the
+// 3-lane bool/string row clobbered saved x30 and main's epilogue
+// ret jumped to garbage (Bus error AFTER a clean body; amd64
+// survived the same writes through the red zone). The pin is the
+// MINIMAL crasher — main must stay a single small match: a
+// second match grows the frame past the boundary and the parks
+// land in-bounds (the 2-match shape runs clean pre-fix, verified
+// while landing). read_file's arm64 happy path rides this fix
+// (native42's round-trip row).
+fn w() -> Result[bool, string] {
+  return Result.Ok(true);
+}
+fn main() -> i32 {
+  match w() {
+    Result.Ok(_) => {},
+    Result.Err(e) => { printf("e={}\n", e); return 1; },
+  }
+  return 0;
+}

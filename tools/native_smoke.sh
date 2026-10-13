@@ -382,7 +382,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native35 native41 native42; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native35 native41 native42 native43; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -552,7 +552,12 @@ if [ -x ./build/rho-self ]; then
       [ "$rc" = 0 ] || fail "cli42 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^absent: open failed$' \
         || fail "cli42 $arch: the absent-file row is wrong ($out)"
-      say "leg 3 ok: native42 $arch runs the io suite (R3: the cross-module std.io write through the syscall tails)"
+      printf '%s\n' "$out" | grep -q '^round-trip: \[hi$' \
+        || fail "cli42 $arch: the read round-trip row is wrong ($out)"
+      say "leg 3 ok: native42 $arch runs the io suite (R3: the cross-module std.io; R5: read_file's happy path through the ByteBuf accumulator)"
+    elif [ "$probe" = native43 ]; then
+      [ "$rc" = 0 ] || fail "cli43 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      say "leg 3 ok: native43 $arch returns the minimal row seat without clobbering the frame (R5: the LR-slot pin — pre-fix arm64 exit 135)"
     elif [ "$probe" = native35 ]; then
       [ "$rc" = 0 ] || fail "cli35 $arch: expected rc=0, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^ff FF 377 11111111$' \

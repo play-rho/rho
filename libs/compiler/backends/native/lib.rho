@@ -3550,6 +3550,62 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       bi2 = bi2 + 1;
     }
   };
+  // R5: the row seats' on-demand slots must be counted BEFORE
+  // the prologue sizes the frame (the arm64 twin's law — the
+  // call-result and ret parks grant lanes mid-walk, past this
+  // pre-pass; on amd64 those parks wrote below rsp through the
+  // red zone and survived only while no signal or push touched
+  // them). Grant those lanes here so the walk's own
+  // `slot < 0` guard no-ops and the frame carries them.
+  {
+    let mut bi4: usize = 0;
+    while bi4 < f.blocks.len() {
+      let b4 = f.blocks.get(bi4).get();
+      let mut ii4: usize = 0;
+      while ii4 < b4.insts.len() {
+        match b4.insts.get(ii4).get().op {
+          IrOp.Call(_, _) => {
+            let idst = b4.insts.get(ii4).get().dst as usize;
+            if idst < f.reg_tys.len() && is_row(f, idst) {
+              let mut q: u32 = 0;
+              while q < row_w(f, idst) {
+                let vr = (b4.insts.get(ii4).get().dst + q) as usize;
+                if sel.slot_of.get(vr).get() < 0 {
+                  sel.slot_of.set(vr, sel.frameslots);
+                  sel.frameslots = sel.frameslots + 1;
+                }
+                q = q + 1;
+              }
+            }
+          },
+          _ => {},
+        }
+        ii4 = ii4 + 1;
+      }
+      match b4.term {
+        Term.Ret(v4) => {
+          match v4 {
+            Val.Reg(r4) => {
+              if !f.ret_void && f.ret != IrTy.Buf2 && r4 < f.reg_tys.len() as u32 && is_row(f, r4 as usize) && row_tails_ok(f, r4) {
+                let mut q: u32 = 0;
+                while q < row_w(f, r4 as usize) {
+                  let vv = (r4 + q) as usize;
+                  if sel.slot_of.get(vv).get() < 0 {
+                    sel.slot_of.set(vv, sel.frameslots);
+                    sel.frameslots = sel.frameslots + 1;
+                  }
+                  q = q + 1;
+                }
+              }
+            },
+            _ => {},
+          }
+        },
+        _ => {},
+      }
+      bi4 = bi4 + 1;
+    }
+  };
   // the frame ceiling: the disp8 floor (-128) lifted through the
   // mod=10 disp32 tail (emit_slot_modrm) — 4096 slots (32KB) is
   // the sanity cap, far past any fn the surface can build today
@@ -7706,6 +7762,65 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         ii2 = ii2 + 1;
       }
       bi2 = bi2 + 1;
+    }
+  };
+  // R5: the row seats' on-demand slots must be counted BEFORE
+  // the prologue sizes the frame. The call-result and ret parks
+  // grant lanes MID-walk (past this pre-pass), and those parks
+  // then write outside the sized slot area — on arm64 the
+  // slots run UP from sp into the LR slot at the frame top: a
+  // 3-lane write_file row clobbered saved x30 and the
+  // epilogue's ret jumped to garbage (f1: SIGBUS after a clean
+  // print; amd64 survived only through the red zone). Grant
+  // those lanes here so the walk's own `slot < 0` guard no-ops
+  // and the frame carries them.
+  {
+    let mut bi4: usize = 0;
+    while bi4 < f.blocks.len() {
+      let b4 = f.blocks.get(bi4).get();
+      let mut ii4: usize = 0;
+      while ii4 < b4.insts.len() {
+        match b4.insts.get(ii4).get().op {
+          IrOp.Call(_, _) => {
+            let idst = b4.insts.get(ii4).get().dst as usize;
+            if idst < f.reg_tys.len() && is_row(f, idst) {
+              let mut q: u32 = 0;
+              while q < row_w(f, idst) {
+                let vr = (b4.insts.get(ii4).get().dst + q) as usize;
+                if sel.slot_of.get(vr).get() < 0 {
+                  sel.slot_of.set(vr, sel.frameslots);
+                  sel.frameslots = sel.frameslots + 1;
+                }
+                q = q + 1;
+              }
+            }
+          },
+          _ => {},
+        }
+        ii4 = ii4 + 1;
+      }
+      match b4.term {
+        Term.Ret(v4) => {
+          match v4 {
+            Val.Reg(r4) => {
+              if !f.ret_void && f.ret != IrTy.Buf2 && r4 < f.reg_tys.len() as u32 && is_row(f, r4 as usize) && row_tails_ok(f, r4) {
+                let mut q: u32 = 0;
+                while q < row_w(f, r4 as usize) {
+                  let vv = (r4 + q) as usize;
+                  if sel.slot_of.get(vv).get() < 0 {
+                    sel.slot_of.set(vv, sel.frameslots);
+                    sel.frameslots = sel.frameslots + 1;
+                  }
+                  q = q + 1;
+                }
+              }
+            },
+            _ => {},
+          }
+        },
+        _ => {},
+      }
+      bi4 = bi4 + 1;
     }
   };
   // a fn that CALLS is non-leaf: x30 (LR) must survive its own
