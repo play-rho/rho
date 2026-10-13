@@ -1,0 +1,23 @@
+// native48.rho — the N1.1b end-to-end probe: the first rho program
+// compiled natively for arm64-mac (the darwin lane: the mac rt table,
+// the mac entry stub, the Mach-O64 writer + its in-language ad-hoc
+// signature) and exec'd directly on the darwin host. The cut-1 law:
+// integer-only (string literals and the k.* kernel family refuse by
+// name — the pool and allocator tails wait for N1.1c on)
+fn work(a: i64, b: i64) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i: i64 = 0;
+  while i < b {
+    acc = acc + a * 2 - i;
+    i = i + 1;
+  }
+  return acc;
+}
+fn main() -> i32 {
+  let v = work(3, 10);
+  // 3*2-0 + 3*2-1 + ... 3*2-9 = 60 - 45 = 15
+  if v == 15 {
+    return 42;
+  }
+  return v as i32;
+}

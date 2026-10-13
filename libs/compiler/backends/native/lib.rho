@@ -11012,6 +11012,23 @@ pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
   }
   return a.finish_branches();
 }
+// N1.1b: the darwin twin — same shape, the macOS syscall seat:
+// exit rides x16 = 1 | 0x2000000 (the Unix class rides movk's
+// upper half), so the pair is movz x16,#1; movk x16,#0x200,lsl#16
+pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  mn_bl(mut a, "entry_tail_arm64_mac");
+  mn_movz(mut a, 16, 1);
+  mn_movk16(mut a, 16, 512);
+  mn_svc(mut a, 0);
+  a.label("entry_tail_arm64_mac");
+  let mut i = 0;
+  while i < len(code) as i32 {
+    a.emit8(code[i as usize]);
+    i = i + 1;
+  }
+  return a.finish_branches();
+}
 
 // R3: k.io_open(ptr=rdi, len=rsi, write=rdx) -> fd — the path
 // copies onto a 4104-byte stack window, NUL terminates, then
@@ -16486,6 +16503,29 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   return Result.Err("rt_arm64: unknown runtime fn '" + name + "'");
 }
+// N1.1b: the darwin tails — the macOS arm64 syscall convention
+// (x16 = nr | 0x2000000, the class riding movk's upper half).
+// Cut 1 carries the entry pair only (nwrite/nexit); every other
+// rt fn refuses BY NAME until its mac variant lands (the
+// allocator's mmap flags and the io family ride later cuts)
+pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
+  if name == "nwrite" {
+    // write(4): movz x16,#4; movk x16,#0x200,lsl#16; svc #0; ret
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nexit" {
+    // exit(1): movz x16,#1; movk x16,#0x200,lsl#16; svc #0
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1b carries nwrite/nexit only)");
+}
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder
 // resolves them)
@@ -16628,6 +16668,14 @@ pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 }
 // H3: the pool-top twin of the arm64 module emitter
 pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0);
+}
+// N1.1b: the darwin lane — the same instruction selection (the
+// ISA is OS-uniform), only the rt table's syscall bytes differ
+pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1);
+}
+pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32) -> Result[[]u8, string] {
   let mut names = Vec[string] { buf: [], n: 0 };
   {
     let mut fi: usize = 0;
@@ -16688,11 +16736,20 @@ pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec
   while ri < rt.len() {
     let nm = rt.get(ri).get();
     a.label("fn_" + nm);
-    match rt_emit_pt_arm64(nm, mut a, pool_top) {
-      Result.Err(e) => {
-        return Result.Err(e);
-      },
-      Result.Ok(_) => {},
+    if mac == 1 {
+      match rt_emit_pt_arm64_mac(nm, mut a, pool_top) {
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+        Result.Ok(_) => {},
+      }
+    } else {
+      match rt_emit_pt_arm64(nm, mut a, pool_top) {
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+        Result.Ok(_) => {},
+      }
     }
     ri = ri + 1;
   }

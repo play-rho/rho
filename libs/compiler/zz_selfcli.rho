@@ -164,7 +164,7 @@ fn main() -> i32 {
         // a TARGET line with an EMPTY value is a user error (the
         // wrapper's --target= with nothing after the equals)
         if target_seen && len(target) == 0 {
-          eprintf("rho-self: target needs a value (native-amd64|native-arm64|wasm)\n");
+          eprintf("rho-self: target needs a value (native-amd64|native-arm64|native-mac-arm64|wasm)\n");
           return 2;
         }
         // the native lane (N1.0): TARGET:native-amd64|native-arm64
@@ -184,6 +184,28 @@ fn main() -> i32 {
               match io.write_file(stem2 + "." + arch, str_from_bytes(img, len(img) as i32)) {
                 Result.Err(e2) => {
                   eprintf("rho-self: {}\n", e2);
+                  return 1;
+                },
+                Result.Ok(_) => {},
+              }
+              return 0;
+            },
+          }
+        }
+        // N1.1b: the darwin lane — arm64 codegen over the mac rt
+        // table, the Mach-O64 writer; the artifact is
+        // <stem>.mac-arm64 (exec'd directly on the darwin host)
+        if target == "native-mac-arm64" {
+          match driver.build_native_mac(live[0]) {
+            Result.Err(e) => {
+              eprintf("{}: {}\n", live[0], e);
+              return 1;
+            },
+            Result.Ok(img) => {
+              let stem3 = drop_ext(live[0]);
+              match io.write_file(stem3 + ".mac-arm64", str_from_bytes(img, len(img) as i32)) {
+                Result.Err(e3) => {
+                  eprintf("rho-self: {}\n", e3);
                   return 1;
                 },
                 Result.Ok(_) => {},

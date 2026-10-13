@@ -53,6 +53,9 @@ use backends.native.isel_module_rt_w_amd64;
 use backends.native.isel_module_rt_w_arm64;
 use backends.native.isel_module_rt_wp_amd64;
 use backends.native.isel_module_rt_wp_arm64;
+use backends.native.isel_module_rt_mac_arm64;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.macho_static;
 use backends.native.elf_static_pool;
 use backends.native.WalkerSlot;
 use backends.wasm.gen_module;
@@ -2164,6 +2167,15 @@ fn native_lower_pool(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
   return Result.Ok(pool);
 }
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
+  return build_native_os(path, arch, 0);
+}
+// N1.1b: the darwin lane — the arm64 isel over the mac rt table
+// (the macOS syscall seat), the mac entry stub, and the Mach-O64
+// writer with its in-language ad-hoc signature
+pub fn build_native_mac(path: string) -> Result[[]u8, string] {
+  return build_native_os(path, "arm64", 1);
+}
+pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, string] {
   match modsys.load(path) {
     Result.Err(e) => {
       return Result.Err("load: " + e);
@@ -2656,6 +2668,44 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
                         match elf_static_pool(EM_X86_64, stub, pool, bsssz) {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              }
+              if arch == "arm64" && mac == 1 {
+                // N1.1b's cut-1 gates: the darwin lane refuses BY
+                // NAME the surfaces whose tails wait — string
+                // literals (the pool rewrite already consumed the
+                // BufLits; a non-empty pool IS the literal surface,
+                // and it rides absolute addresses the mac kernel's
+                // enforced PIE would slide — the pool cut re-homes
+                // them PC-relative) and the k.* kernel family (the
+                // allocator's mmap flags differ on mac)
+                if len(pool) > 0 {
+                  return Result.Err("native-mac: string literals wait for the pool cut (the PIE pool law, N1.1c)");
+                }
+                if kcalls {
+                  return Result.Err("native-mac: the k.* kernel family waits for the allocator's darwin tail (the mmap flags)");
+                }
+                match isel_module_rt_mac_arm64(ordered, rt, wslots, pool_top) {
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
+                  Result.Ok(code0) => {
+                    match entry_stub_arm64_mac(code0) {
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
+                      Result.Ok(stub) => {
+                        match macho_static(stub) {
+                          Result.Err(e) => {
+                            return Result.Err("macho: " + e);
                           },
                           Result.Ok(img) => {
                             return Result.Ok(img);

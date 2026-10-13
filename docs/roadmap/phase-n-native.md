@@ -837,3 +837,35 @@ and `intrinsics.native` (D6).
       syscall-number rt variants + the `--target=native-mac-arm64`
       CLI routing + the first end-to-end rho program for the mac
       host).]
+      [CUT N1.1b LANDED 2026-10-14 session 47 (cut 1): THE DARWIN
+      TAILS — `rho-self build f.rho --target=native-mac-arm64`
+      produces a Mach-O executable that RUNS on this host. THE
+      WIRING: build_native delegates to build_native_os(path,
+      arch, mac); the mac lane rides the SAME arm64 isel (the ISA
+      is OS-uniform) through isel_module_rt_mac_arm64 — a thin
+      wrapper threading one flag to the rt emission site — over
+      rt_emit_pt_arm64_mac (nwrite/nexit with the macOS syscall
+      seat: x16 = nr | 0x2000000, the class riding movk's upper
+      half; every other rt fn REFUSES BY NAME until its mac
+      variant lands), entry_stub_arm64_mac (the same bl-tail
+      shape, the exit pair on x16), and macho_static. THE CUT-1
+      GATES, by name: string literals (a non-empty pool IS the
+      literal surface after the pool rewrite — and the pool rides
+      absolute addresses the mac kernel's ENFORCED PIE slides;
+      non-PIE was probed and is SIGKILLed — the pool cut N1.1c
+      re-homes them PC-relative) and the k.* kernel family (the
+      allocator's mmap flags differ on mac). THE PROOFS:
+      tests/ir/native48.rho (work(3,10) through a loop, the right
+      answer gates exit 42) — the first rho program compiled for
+      the mac host, exec'd DIRECTLY: rc 42; battery_macho.rho
+      grew to 11/11 (the mac stub's movz/movk/svc bytes, the rt
+      table's nwrite/nexit bytes + the k.alloc named refusal,
+      build_native_mac determinism over the real file, both
+      cut-1 gates); native_smoke's LEG 4 (the CLI lane + the
+      host exec + the refusal name through the seam); the
+      determinism canary byte-identical (the compiler changes
+      are semantically inert for the wasm lane). NEXT: N1.1c —
+      the PC-relative pool (BufLit over adrp or a parked base
+      register under forced PIE) + the mac allocator tail
+      (mmap's MAP_ANON flags) + the printer family unrefuses on
+      mac.]

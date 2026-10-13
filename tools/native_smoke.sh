@@ -700,4 +700,29 @@ if [ -x ./build/rho-self ]; then
 else
   say "native_smoke: SKIP leg 3 (build/rho-self not built; make build/rho-self)"
 fi
+# ---- leg 4: the darwin lane — rho -> native-mac-arm64, exec'd on the host (N1.1b)
+if [ -x ./build/rho-self ]; then
+  if [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then
+    cp tests/ir/native48.rho "$TMP/mac48.rho"
+    cap 120 ./build/rho-self build "$TMP/mac48.rho" --target=native-mac-arm64 \
+        >"$TMP/mac48.log" 2>&1 \
+        || fail "rho-self native-mac build: $(tail -1 "$TMP/mac48.log")"
+    [ -s "$TMP/mac48.mac-arm64" ] || fail "no mac-arm64 artifact through the CLI"
+    chmod +x "$TMP/mac48.mac-arm64"
+    mrc=$(cap 20 "$TMP/mac48.mac-arm64"; echo $?)
+    [ "$mrc" = 42 ] || fail "mac48 exec: expected rc=42, got '$mrc'"
+    say "leg 4 ok: the first rho program compiled for native-mac-arm64 execs on this host (exit 42)"
+    # the cut-1 gates refuse BY NAME through the CLI seam too
+    cp tests/ir/native15.rho "$TMP/mac15.rho"
+    if cap 120 ./build/rho-self build "$TMP/mac15.rho" --target=native-mac-arm64 \
+        >"$TMP/mac15.log" 2>&1; then
+      fail "a string program must refuse on the darwin lane (cut 1)"
+    fi
+    grep -q "native-mac: string literals wait for the pool cut" "$TMP/mac15.log" \
+        || fail "the darwin lane's refusal does not name the gate: $(tail -1 "$TMP/mac15.log")"
+    say "leg 4 ok: the darwin lane's cut-1 gate refuses by name (the PIE pool law)"
+  else
+    say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
+  fi
+fi
 say "native_smoke: PASS"

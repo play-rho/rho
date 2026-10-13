@@ -184,3 +184,133 @@ test "macho: refusals are by name (empty image, the sanity cap)" {
     },
   }
 }
+use backends.native.entry_stub_arm64_mac;
+use backends.native.rt_emit_pt_arm64_mac;
+use backends.native.Asm;
+use driver.build_native_mac;
+
+test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
+  let code = make([]u8, 4);
+  let s = match entry_stub_arm64_mac(code) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  // bl +0 (the tail, patched by finish_branches); movz x16,#1;
+  // movk x16,#0x200,lsl#16; svc #0; then the code
+  assert(len(s) == 20);
+  // movz x16, #1 = d2800030 le
+  assert(s[4] == 48 && s[5] == 0 && s[6] == 128 && s[7] == 210);
+  // movk x16, #0x200, lsl#16 = f2a04010 le
+  assert(s[8] == 16 && s[9] == 64 && s[10] == 160 && s[11] == 242);
+  // svc #0 = d4000001 le
+  assert(s[12] == 1 && s[13] == 0 && s[14] == 0 && s[15] == 212);
+}
+
+test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)" {
+  // nwrite: movz x16,#4; movk x16,#0x200,lsl#16; svc; ret
+  let mut a1 = Asm.new();
+  match rt_emit_pt_arm64_mac("nwrite", mut a1, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let w = match a1.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => { assert(false); return; },
+  };
+  assert(len(w) == 16);
+  // movz x16,#4 = d2800090 le (4<<5 | 16)
+  assert(w[0] == 144 && w[1] == 0 && w[2] == 128 && w[3] == 210);
+  // the movk pair and svc, then ret = d65f03c0
+  assert(w[4] == 16 && w[5] == 64 && w[6] == 160 && w[7] == 242);
+  assert(w[12] == 192 && w[13] == 3 && w[14] == 95 && w[15] == 214);
+  // nexit: the same head, no ret (it never returns)
+  let mut a2 = Asm.new();
+  match rt_emit_pt_arm64_mac("nexit", mut a2, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let x = match a2.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => { assert(false); return; },
+  };
+  assert(len(x) == 12);
+  assert(x[0] == 48 && x[1] == 0 && x[2] == 128 && x[3] == 210);
+  // the rest of the rt family refuses BY NAME (the later cuts)
+  let mut a3 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.alloc", mut a3, 0) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      // "rt_arm64_mac: 'k.alloc' waits for a later darwin-tails cut..."
+      assert(len(e) > 20 && e[0] == 114 && e[1] == 116 && e[2] == 95);
+    },
+  }
+}
+
+test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
+  let a = match build_native_mac("tests/ir/native48.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(len(a) == 32768);
+  // the mach header (the writer's own pins hold on the real build)
+  assert(a[0] == 207 && a[1] == 250 && a[2] == 237 && a[3] == 254);
+  let b2 = match build_native_mac("tests/ir/native48.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut i: usize = 0;
+  while i < len(a) as usize {
+    assert(a[i] == b2[i]);
+    i = i + 1;
+  }
+}
+
+test "macho: the darwin lane's cut-1 gates refuse BY NAME" {
+  // string literals: the pool cut (the PIE pool law)
+  match build_native_mac("tests/ir/native15.rho") {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      // "native-mac: string literals wait for the pool cut..."
+      assert(len(e) > 24 && e[7] == 109 && e[8] == 97 && e[9] == 99);
+    },
+  }
+  // the k.* family: the allocator's darwin tail (ByteBuf pulls
+  // the bump allocator in)
+  match build_native_mac("tests/ir/native12.rho") {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(len(e) > 20);
+    },
+  }
+}
