@@ -1,0 +1,10 @@
+// native47.rho — the honest gate for the INT->FLOAT cast on the
+// native road (both ISAs keep the named refusal — the int<->
+// float boundary rides a later cut; this direction always
+// refused cleanly, native46 pins its twin).
+fn main() -> i32 {
+  let x = 3;
+  let y = x as f64;
+  printf("{}\n", y);
+  return 0;
+}

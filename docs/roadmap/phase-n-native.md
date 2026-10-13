@@ -13,7 +13,7 @@ moves ride the wave (plan §2.2 step 4, §2.4): the index **tightening**
 to `usize`-exactly — the single breaking window of the 0.2.x line —
 and `intrinsics.native` (D6).
 
-- [ ] **N1.0** Backend internals land per the H1.1 interface: shared
+- [x] **N1.0** Backend internals land per the H1.1 interface: shared
       regalloc + ABI tables + asm infra extracted from the wasm
       backend's shape; darwin/arm64 = arm64 codegen + darwin tails;
       linux/amd64 = amd64 codegen + linux tails; linux/arm64 is then
@@ -433,6 +433,29 @@ and `intrinsics.native` (D6).
       Show elements — native45 pins it (the wasm lane runs the
       to_str call through the parked row; the native build
       refuses by name, riding native_diff's refusal block).]
+      [N1.0 CLOSE-OUT LANDED 2026-10-13 session 46: the row
+      marked done — the registered surface is whole. THE REVIEW:
+      the four gates green at R6 (battery_native 98/98, rho test
+      tests 331/331, native_smoke PASS, native_diff 88/0), the
+      named-refusal inventory swept — ONE DEFECT FOUND AND
+      FIXED: the float->INT cast sailed through the pre-flight
+      gate (it checked only the TARGET's class) and died in the
+      emit walk's class confusion ("not a GPR: v30") instead of
+      refusing by name — both isels' gates now verify the SOURCE
+      class for int targets; native46 pins the float->int gate
+      (the catch) and native47 its int->float twin (always
+      clean), both riding the diff's refusal block. THE NAMED
+      REFUSALS THAT REMAIN (surface for later cuts, all pinned
+      or intrinsic to the design): Show elements inside
+      aggregates (native45); the int<->float cast boundary
+      (native46/47 — the sub-32 truncation classes ride the same
+      gate); v128's lane law; the ret-seat caps (5+8 amd64,
+      8+8 arm64); the 4096-slot frame ceiling; the walker
+      table's 1024 ids. N1.x below is the open row: arm64-mac
+      (Mach-O + ad-hoc codesign — the object format does not
+      exist yet), own assemblers, `std.native…` through
+      rho-pkg, the self -> native ring as a time-capped CI
+      step.]
       [slice SA — the stack-args slice, LANDED 2026-10-13
       session 43: args past the seats on BOTH ISAs — the isels'
       "stack args are a later slice" refusals are gone. The

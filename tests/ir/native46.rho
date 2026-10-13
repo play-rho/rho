@@ -1,0 +1,13 @@
+// native46.rho — the honest gate for the FLOAT->INT cast on the
+// native road (both ISAs keep the named refusal — the int<->
+// float boundary rides a later cut). The N1.0 close-out catch:
+// this direction used to sail through the pre-flight gate (the
+// gate checked only the TARGET class) and died in the emit
+// walk's class confusion ("not a GPR: v30") instead of refusing
+// by name. The wasm lane runs; the native build refuses.
+fn main() -> i32 {
+  let x = 3.7;
+  let y = x as i64;
+  printf("{}\n", y);
+  return 0;
+}

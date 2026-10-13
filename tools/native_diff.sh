@@ -174,10 +174,12 @@ done
 # directives, 7c-4 the bool holes, F3 the f64 hole (native17 is
 # the float suite now, riding the differential list above), R6
 # the aggregate tail (native34/40 ride the differential list) —
-# the remaining named gate inside aggregates is Show elements —
-# native45 pins it (the wasm lane runs, the native build
-# refuses by name)
-for probe in native45; do
+# the remaining named gates: Show elements inside aggregates
+# (native45) and the int<->float cast boundary (native46 float->
+# int — the N1.0 close-out catch, it used to die in a class
+# confusion instead of refusing; native47 int->float, always
+# clean) — the wasm lanes run, the native builds refuse by name
+for probe in native45 native46 native47; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
   cap 60 wasmtime run "$TMP/$probe.wasm" >/dev/null 2>&1
   if [ $? -lt 126 ]; then

@@ -2972,7 +2972,22 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 false
               },
             };
-            if !cast_int_ok(to) && !flt_ok {
+            // the int casts need an INT source — a float source
+            // under an int target sailed through this gate and
+            // died in the emit walk's class confusion ("not a
+            // GPR: v30"; the N1.0 close-out catch)
+            let int_src_ok = match cv {
+              Val.Reg(r2c) => {
+                !lane_is_flty(lane_at(f, r2c as i32))
+              },
+              Val.F64v(_) => {
+                false
+              },
+              _ => {
+                true
+              },
+            };
+            if (!cast_int_ok(to) || !int_src_ok) && !flt_ok {
               return Result.Err("isel_amd64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
             }
           },
@@ -7209,7 +7224,23 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 false
               },
             };
-            if !cast_int_ok(to) && !flt_ok {
+            // the int casts need an INT source — a float source
+            // under an int target sailed through this gate and
+            // died in the emit walk's class confusion ("not a
+            // GPR: v30"; the N1.0 close-out catch, the amd64
+            // twin's own)
+            let int_src_ok = match cv {
+              Val.Reg(r2c) => {
+                !lane_is_flty(lane_at(f, r2c as i32))
+              },
+              Val.F64v(_) => {
+                false
+              },
+              _ => {
+                true
+              },
+            };
+            if (!cast_int_ok(to) || !int_src_ok) && !flt_ok {
               return Result.Err("isel_arm64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
             }
           },

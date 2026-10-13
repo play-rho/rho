@@ -21,7 +21,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase H — the self-hosted compiler | 0.2.0 | [`docs/roadmap/phase-h-self-host.md`](docs/roadmap/phase-h-self-host.md) | done |
 | Phase P — rho-pkg | 0.2.x | [`docs/roadmap/phase-p-pkg.md`](docs/roadmap/phase-p-pkg.md) | done |
 | Phase E — LSP and plugins | 0.2.x+ | [`docs/roadmap/phase-e-lsp.md`](docs/roadmap/phase-e-lsp.md) | done |
-| Phase N — native backends | 0.3.0 | [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md) | **live** (N1.0, N1.x) |
+| Phase N — native backends | 0.3.0 | [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md) | N1.0 done; **live** (N1.x) |
 | Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.next, W.0.2.3h, W.register) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
 | Phase D — the documentation restructure | — | this file, below | in flight (D1 done; D2/D3 open) |
@@ -29,21 +29,22 @@ still resolves (`grep -rn '<id>' docs/`).
 
 ## The open rows
 
-Six product rows are open (plus the Phase D documentation rows at the
+Five product rows are open (plus the Phase D documentation rows at the
 end of this file). The full row — the pins, the acceptance, the landed
 slices — lives in the phase file; this is the map onto them.
 
-- [ ] **N1.0** — the native backends' internals (regalloc, ABI tables,
-      asm infra, the arm64 + amd64 integer/float ISels, the driver
-      legs, the differential native leg). Landed: slices 1–11 on both
-      ISAs, the row surface (R1: enum rows as values), the io syscall
-      family + the cross-module `use std.io` call (R3), the walker
-      width law (R4), the row seats' slot counting (R5) —
-      `io.read_file` runs whole on both ISAs — and the aggregate fmt
-      walk with the tuple-materialization parking fixes (R6: tuples
-      and arrays render in both fmt lanes, byte-identical on all four
-      roads; Show elements keep the named refusal). The registered
-      surface is landed; the close-out review remains, then N1.x.
+- [x] **N1.0** — the native backends' internals (regalloc, ABI
+      tables, asm infra, the arm64 + amd64 integer/float ISels,
+      the driver legs, the differential native leg). DONE
+      2026-10-13 (closed out in session 46): slices 1–11 on both
+      ISAs, the row surface (R1), the io syscall family + the
+      cross-module `use std.io` call (R3), the walker width law
+      (R4), the row seats' slot counting (R5 — `io.read_file`
+      runs whole on both ISAs), the aggregate fmt walk with the
+      tuple-materialization parking fixes (R6 — tuples and
+      arrays render in both fmt lanes, byte-identical on all
+      four roads), and the close-out review (the float->int cast
+      gate's class-confusion defect fixed and pinned).
       → [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md)
 - [ ] **N1.x** — arm64-mac (Mach-O + ad-hoc codesign), amd64-linux and
       arm64-linux (static ELF, raw syscalls), own assemblers,
