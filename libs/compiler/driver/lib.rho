@@ -2081,12 +2081,14 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
 }
 // H3: the string pool — collect every BufLit over the REACHED fn
 // list in first-use order (deterministic; duplicates pool once),
-// then rewrite each onto two plain Consts: the ABSOLUTE pool
-// address (POOL_BASE + off — the isel's own Const machinery seats
-// it, no label threading rides the image) and the byte length.
+// then rewrite each onto two plain Consts (the isel's own Const
+// machinery seats them, no label threading rides the image) and
+// the byte length. The linux base is the ABSOLUTE pool address
+// (POOL_BASE + off); the mac base is N1.1e's POOL-IN-WINDOW seat
+// (32MiB + off — window-relative, the dual test reconstructs).
 // The isel never sees a BufLit; the pair's two lanes were
 // allocated by the lowering itself.
-fn native_lower_pool(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
+fn native_lower_pool(funcs: Vec[IrFunc], base: i64) -> Result[[]u8, string] {
   let mut strs = Vec[string] { buf: [], n: 0 };
   let mut offs = Vec[i64] { buf: [], n: 0 };
   let mut total: i64 = 0;
@@ -2131,7 +2133,7 @@ fn native_lower_pool(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
               offs.push(off);
               total = total + len(sv) as i64;
             }
-            ni.push(Inst { dst: ins.dst, op: IrOp.Const(Val.I64(5242880 + off)) });
+            ni.push(Inst { dst: ins.dst, op: IrOp.Const(Val.I64(base + off)) });
             ni.push(Inst { dst: ins.dst + 1, op: IrOp.Const(Val.I64(len(sv) as i64)) });
             done = true;
           },
@@ -2595,15 +2597,15 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 rt.push("k.buf_alloc");
                 rt.push("k.sretain");
                 rt.push("k.srelease");
-                if mac != 1 {
-                  // H3 cut 3: the concat family (the N-piece walk's
-                  // builder + the amortized append) + the memcpy it
-                  // all rides on
-                  rt.push("nmemcpy");
-                  rt.push("k.strcat2");
-                  rt.push("k.buf_fill");
-                  rt.push("k.append");
-                }
+                // H3 cut 3 + N1.1e: the concat family (the N-piece
+                // walk's builder + the amortized append) + the memcpy
+                // it all rides on — BOTH lanes now (the mac twins
+                // normalize their ptr args; the literal operands ride
+                // the pool-in-window consts)
+                rt.push("nmemcpy");
+                rt.push("k.strcat2");
+                rt.push("k.buf_fill");
+                rt.push("k.append");
               }
               // H3: the string pool — BufLit rewrites onto two
               // Consts (the absolute pool address + the length)
@@ -2611,7 +2613,11 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // own read-only segment and the kernel guards
               // compare the pool top
               let mut pool: []u8 = make([]u8, 0);
-              match native_lower_pool(ordered) {
+              match native_lower_pool(ordered, if mac == 1 {
+                33554432
+              } else {
+                5242880
+              }) {
                 Result.Err(e) => {
                   return Result.Err(e);
                 },
@@ -2903,7 +2909,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && bad == "" {
                                 bad = tn8;
                               }
                             }
@@ -2917,7 +2923,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                     mi4 = mi4 + 1;
                   }
                   if bad != "" {
-                    return Result.Err("native-mac: the kernel fn '" + bad + "' waits for a later darwin cut (N1.1d carries the counted-block kernel)");
+                    return Result.Err("native-mac: the kernel fn '" + bad + "' waits for a later darwin cut (N1.1e carries the counted-block kernel + the concat family)");
                   }
                 };
                 // the printers the rewrite names join the rt table
@@ -2925,7 +2931,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("mac.print");
                   rt.push("mac.eprint");
                 }
-                match isel_module_rt_mac_arm64(ordered, rt, wslots, 0, mpool) {
+                match isel_module_rt_mac_arm64(ordered, rt, wslots, 0, mpool, pool) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },

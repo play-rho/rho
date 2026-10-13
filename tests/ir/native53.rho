@@ -1,0 +1,12 @@
+// native53.rho — the N1.1e negative pin: string EQUALITY still
+// refuses BY NAME on the mac lane (k.strequal through the k.*
+// allowlist gate — the compare kernel waits for its darwin cut).
+// On the wasm lane the program runs green (the kernel exists)
+fn main() -> i32 {
+  let a = "abc";
+  let b = a + "d";
+  if b == "abcd" {
+    return 42;
+  }
+  return 3;
+}

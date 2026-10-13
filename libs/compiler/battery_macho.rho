@@ -269,7 +269,7 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
       return;
     },
   };
-  assert(len(n) == 44);
+  assert(len(n) == 76);
   assert(n[0] == 105 && n[1] == 3 && n[2] == 32 && n[3] == 145);
   // k.sretain carries the I32-lane law's boundary — the dual-test
   // normalizer's add x0,x0,x27 = 8b1b0000 sits before the guard
@@ -299,14 +299,34 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
     qi = qi + 1;
   }
   assert(has_norm);
-  // the concat family still refuses BY NAME (the later cuts)
+  // N1.1e: the concat family rides — strcat2 emits (the parks +
+  // the arg normalizers, 176 bytes); the PAD family still refuses
+  // BY NAME (the fmt composites' later cut)
   let mut a3 = Asm.new();
   match rt_emit_pt_arm64_mac("k.strcat2", mut a3, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let sc = match a3.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(len(sc) == 176);
+  let mut a7 = Asm.new();
+  match rt_emit_pt_arm64_mac("npad", mut a7, 0) {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      // "rt_arm64_mac: 'k.strcat2' waits for a later darwin-tails cut..."
+      // "rt_arm64_mac: 'npad' waits for a later darwin-tails cut..."
       assert(len(e) > 20 && e[0] == 114 && e[1] == 116 && e[2] == 95);
     },
   }
@@ -339,28 +359,27 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
     i = i + 1;
   }
 }
-test "macho: the darwin lane's cut-1 gates refuse BY NAME" {
-  // N1.1d: the counted-block kernel un-refused k.sretain, so the
-  // literal test now walks PAST the kernel gate to the next wall —
-  // the runtime string print (the format verb's string hole rides
-  // nprint_str, still off the mac rt table, named in the error)
-  match build_native_mac("tests/ir/native15.rho") {
+test "macho: the darwin lane's gates refuse BY NAME" {
+  // N1.1e: the simple fmt surface un-refused (string/int/bool
+  // holes through nprint_str + the int printers), so the walls
+  // MOVED: string equality names k.strequal through the allowlist
+  // gate (native53), the pad family names npad through the rt
+  // table (native28)
+  match build_native_mac("tests/ir/native53.rho") {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "nprint_str"));
+      assert(str_contains(e, "k.strequal"));
+      assert(str_contains(e, "later darwin cut"));
     },
   }
-  // the concat family: N1.1d's remaining kernel tail (native52 is
-  // the negative pin — k.append is the first offender named)
-  match build_native_mac("tests/ir/native52.rho") {
+  match build_native_mac("tests/ir/native28.rho") {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "k.append"));
-      assert(str_contains(e, "later darwin cut"));
+      assert(str_contains(e, "npad"));
     },
   }
 }
@@ -447,25 +466,78 @@ test "macho: the printer lane lands (native49 builds, deterministic, pool at the
     k = k + 1;
   }
 }
-test "macho: a holed printf refuses by name on the darwin lane" {
-  match build_native_mac("tests/ir/native50.rho") {
-    Result.Ok(_) => {
-      assert(false);
+test "macho: the holed printf lands (native50 builds, deterministic)" {
+  // N1.1e: the string hole rides nprint_str — the last refusal
+  // pin for this shape is obsolete; the build is deterministic
+  let a = match build_native_mac("tests/ir/native50.rho") {
+    Result.Ok(b) => {
+      b
     },
     Result.Err(e) => {
-      // "rt_arm64_mac: 'nprint_str' waits for a later darwin-tails cut..."
-      assert(len(e) > 24);
-      assert(e[8] == 114 && e[9] == 116 && e[10] == 95);
-      // the refusal names the printer family
-      let mut has = false;
-      let mut i: usize = 0;
-      while i + 11 <= len(e) as usize {
-        if e[i] == 110 && e[i + 1] == 112 && e[i + 2] == 114 && e[i + 3] == 105 && e[i + 4] == 110 && e[i + 5] == 116 && e[i + 6] == 95 && e[i + 7] == 115 && e[i + 8] == 116 && e[i + 9] == 114 {
-          has = true;
-        }
-        i = i + 1;
-      }
-      assert(has);
+      assert(false);
+      return;
     },
+  };
+  let b2 = match build_native_mac("tests/ir/native50.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
   }
+}
+test "macho: the pool-in-window law lands (native52 deterministic, the copy loop)" {
+  let a = match build_native_mac("tests/ir/native52.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native52.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
+  }
+  // the head's copy loop rides the image: strb w12,[x27, x10]
+  // = 382a6b6c le (the indexed store into the parked window)
+  let mut has_copy = false;
+  let mut i3: usize = 0;
+  while i3 + 4 <= len(a) as usize {
+    if a[i3] == 108 && a[i3 + 1] == 107 && a[i3 + 2] == 42 && a[i3 + 3] == 56 {
+      has_copy = true;
+    }
+    i3 = i3 + 1;
+  }
+  assert(has_copy);
+  // the value pool rides the tail under its own label — the
+  // program's literals live as plain bytes past the code (the
+  // lower-pool's first-use order: the newline piece, abc, def, !)
+  let mut found = false;
+  let mut i4: usize = 0;
+  while i4 + 8 <= len(a) as usize {
+    if a[i4] == 10 && a[i4 + 1] == 97 && a[i4 + 2] == 98 && a[i4 + 3] == 99 && a[i4 + 4] == 100 && a[i4 + 5] == 101 && a[i4 + 6] == 102 && a[i4 + 7] == 33 {
+      found = true;
+    }
+    i4 = i4 + 1;
+  }
+  assert(found);
 }

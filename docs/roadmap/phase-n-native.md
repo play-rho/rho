@@ -991,3 +991,54 @@ and `intrinsics.native` (D6).
       string print — the format verb's string hole), the io
       family, then the registered x26 pool-guard law when the
       printer outgrows whole-string shapes.]
+      [CUT N1.1e LANDED 2026-10-14 session 48 (third slice): THE
+      CONCAT FAMILY + THE POOL-IN-WINDOW LAW — `"abc" + "def"`,
+      greet's runtime concat, and the format verb's SIMPLE HOLES
+      (string/int/bool — the whole native15 refusal pin from
+      N1.1b's cut 1 now RUNS, rc 42 on the host). THE LAW: literal
+      VALUES ride window-relative Consts (32MiB+off) and the
+      module head copies the VALUE POOL into [x27+32MiB, +len)
+      before anything else runs — the copy lives in the module's
+      own Asm (the macho_pool2 label is local to it, the ADR note
+      resolves in-builder; the stub stays untouched, its battery
+      pins with it). TWO CEILINGS now govern the window: the
+      RECONSTRUCTION test (<u 64MiB — window-relative, +x27) and
+      the MEMBERSHIP test (<u 32MiB — a counted block; the pool
+      copy sits outside it so literal pairs no-op the rc guards
+      exactly like linux's below-pool-top law), and nalloc grew
+      the 32MiB heap ceiling with a loud exit-8 on overrun. THE
+      RT SURFACE: nmemcpy/k.buf_fill/k.strcat2/k.append (the
+      linux twins byte-close, the ptr args dual-test normalized —
+      literal operands arrive as pool consts, heap lanes as
+      offsets or fulls), nprint_str (the mac seat + the
+      normalizer — the runtime string print), nprint_i64/u64 and
+      their fd-2 twins (the shared emit cores with the syscall
+      seat threaded mac — stack-only digits, no bss). THE DRIVER:
+      native_lower_pool threads the base (linux 5MiB absolute,
+      mac 32MiB window-relative); the rt table pushes the concat
+      family for BOTH lanes; the k.* allowlist grows
+      strcat2/buf_fill/append. THE TWO-POOL TRUTH: the image tail
+      carries macho_pool (the print rewrite's pstrs ordering, the
+      ADR law for mac.print) AND macho_pool2 (the lower-pool's
+      full first-use ordering — the copy's source); the regions
+      are deliberately separate (unifying them means re-mapping
+      the print rewrite's Const offsets — registered as debt).
+      THE WALLS NOW (all named): string equality (k.strequal —
+      native53), the pad/directive family (npad — native28), the
+      float lane (the isel row-surface refusal on native17), the
+      fmt composites (nb_*). PROOFS: tests/ir/native52.rho (the
+      concat + string-hole E2E — prints "abc!", exit 42 on the
+      host); tests/ir/native53.rho (the equality wall pin);
+      battery_macho 15/15 (the rt row's nalloc/strcat2/npad pins,
+      the moved gates row — k.strequal + npad, the holed-printf
+      row FLIPPED to a determinism pin, the NEW pool-in-window
+      row — the copy loop's strb [x27,x10] bytes + the value
+      pool's literal run at the tail); battery_native 98/98
+      (linux bytes untouched — the emit cores thread mac=0);
+      rho test tests 331/331; both canaries byte-identical;
+      native_smoke leg 4 grew the concat/fmt/holed EXEC rows +
+      the k.strequal refusal (three former refusal pins flipped
+      positive in one cut). NEXT: N1.1f — the pad/directive
+      family + the float lane on mac (emit_npad/ndig/bits twins),
+      k.strequal, then the io family and the registered x26 law
+      retires (the window subsumed it).]

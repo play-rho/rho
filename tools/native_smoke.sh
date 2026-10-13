@@ -733,15 +733,6 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$pout" | grep -q '^second line$' \
         || fail "mac49 stdout second row: ($pout)"
     say "leg 4 ok: printf/eprintf run on the mac host (the PC-relative pool)"
-    # a holed printf refuses BY NAME (the printer family waits)
-    cp tests/ir/native50.rho "$TMP/mac50.rho"
-    if cap 120 ./build/rho-self build "$TMP/mac50.rho" --target=native-mac-arm64 \
-        >"$TMP/mac50.log" 2>&1; then
-      fail "a holed printf must refuse on the darwin lane"
-    fi
-    grep -q "rt_arm64_mac: 'nprint_str' waits" "$TMP/mac50.log" \
-        || fail "the printer refusal does not name the family: $(tail -1 "$TMP/mac50.log")"
-    say "leg 4 ok: the holed printf refuses by name (the fmt family's mac cut)"
     # N1.1d: the counted-block kernel — make([]u8)+fill+index+drop
     # through the 4GiB-aligned window (the I32-lane law's lane-0
     # widening rides the isel), exec'd on the host
@@ -754,26 +745,55 @@ if [ -x ./build/rho-self ]; then
     krc=$(cap 20 "$TMP/mac51.mac-arm64"; echo $?)
     [ "$krc" = 42 ] || fail "mac51 exec: expected rc=42, got '$krc'"
     say "leg 4 ok: the counted-block kernel execs on the mac host (the aligned window, exit 42)"
-    # the concat family still refuses BY NAME (N1.1d's remaining tail)
+    # N1.1e: the concat family + the pool-in-window law — greet's
+    # concat over a literal prints through nprint_str, exec'd green
     cp tests/ir/native52.rho "$TMP/mac52.rho"
-    if cap 120 ./build/rho-self build "$TMP/mac52.rho" --target=native-mac-arm64 \
-        >"$TMP/mac52.log" 2>&1; then
-      fail "a concat program must refuse on the darwin lane"
-    fi
-    grep -q "the kernel fn 'k.append' waits" "$TMP/mac52.log" \
-        || fail "the kernel refusal does not name k.append: $(tail -1 "$TMP/mac52.log")"
-    say "leg 4 ok: the concat family refuses by name (the later darwin cut)"
-    # N1.1d: the counted-block kernel un-refused k.sretain, so the
-    # string program walks past the kernel gate to the next wall —
-    # the runtime string print, named in the error
+    cap 120 ./build/rho-self build "$TMP/mac52.rho" --target=native-mac-arm64 \
+        >"$TMP/mac52.log" 2>&1 \
+        || fail "rho-self native-mac concat build: $(tail -1 "$TMP/mac52.log")"
+    chmod +x "$TMP/mac52.mac-arm64"
+    cout=$(cap 20 "$TMP/mac52.mac-arm64" 2>/dev/null)
+    crc=$(cap 20 "$TMP/mac52.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$crc" = 42 ] || fail "mac52 exec: expected rc=42, got '$crc'"
+    printf '%s\n' "$cout" | grep -q '^abc!$' \
+        || fail "mac52 stdout: ($cout)"
+    say "leg 4 ok: the concat family + the pool-in-window law exec on the mac host (abc!, exit 42)"
+    # N1.1e: the simple fmt surface — the original N1.1b refusal
+    # pin now RUNS (strings, lens, bools, escapes, ints — rc 42)
     cp tests/ir/native15.rho "$TMP/mac15.rho"
-    if cap 120 ./build/rho-self build "$TMP/mac15.rho" --target=native-mac-arm64 \
-        >"$TMP/mac15.log" 2>&1; then
-      fail "a string program must refuse on the darwin lane (the runtime print)"
+    cap 120 ./build/rho-self build "$TMP/mac15.rho" --target=native-mac-arm64 \
+        >"$TMP/mac15.log" 2>&1 \
+        || fail "rho-self native-mac fmt build: $(tail -1 "$TMP/mac15.log")"
+    chmod +x "$TMP/mac15.mac-arm64"
+    fout=$(cap 20 "$TMP/mac15.mac-arm64" 2>/dev/null)
+    frc=$(cap 20 "$TMP/mac15.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$frc" = 42 ] || fail "mac15 exec: expected rc=42, got '$frc'"
+    printf '%s\n' "$fout" | grep -q '^str: Hello, native world!$' \
+        || fail "mac15 stdout str row: ($fout)"
+    printf '%s\n' "$fout" | grep -q '^int: 0 -42 20$' \
+        || fail "mac15 stdout int row: ($fout)"
+    say "leg 4 ok: the simple fmt surface runs on the mac host (string/int/bool holes, exit 42)"
+    # the holed printf pin (native50) un-refused too — runs green
+    cp tests/ir/native50.rho "$TMP/mac50b.rho"
+    cap 120 ./build/rho-self build "$TMP/mac50b.rho" --target=native-mac-arm64 \
+        >"$TMP/mac50b.log" 2>&1 \
+        || fail "rho-self native-mac holed build: $(tail -1 "$TMP/mac50b.log")"
+    chmod +x "$TMP/mac50b.mac-arm64"
+    hout=$(cap 20 "$TMP/mac50b.mac-arm64" 2>/dev/null)
+    hrc=$(cap 20 "$TMP/mac50b.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$hrc" = 0 ] || fail "mac50b exec: expected rc=0, got '$hrc'"
+    printf '%s\n' "$hout" | grep -q '^n=42$' \
+        || fail "mac50b stdout: ($hout)"
+    say "leg 4 ok: the holed printf runs (the last printer wall fell, exit 0)"
+    # N1.1e's remaining wall: string EQUALITY names k.strequal
+    cp tests/ir/native53.rho "$TMP/mac53.rho"
+    if cap 120 ./build/rho-self build "$TMP/mac53.rho" --target=native-mac-arm64 \
+        >"$TMP/mac53.log" 2>&1; then
+      fail "a string-equality program must refuse on the darwin lane"
     fi
-    grep -q "rt_arm64_mac: 'nprint_str' waits" "$TMP/mac15.log" \
-        || fail "the string program's refusal does not name the wall: $(tail -1 "$TMP/mac15.log")"
-    say "leg 4 ok: the runtime string print refuses by name (the kernel now rides past)"
+    grep -q "the kernel fn 'k.strequal' waits" "$TMP/mac53.log" \
+        || fail "the equality refusal does not name k.strequal: $(tail -1 "$TMP/mac53.log")"
+    say "leg 4 ok: string equality refuses by name (k.strequal waits)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

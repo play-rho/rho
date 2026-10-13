@@ -1,14 +1,20 @@
-// native52.rho — the N1.1d negative pin: the concat family (the
-// piece-building kernel: strcat2/append/buf_fill/nmemcpy) still
-// refuses BY NAME on the mac lane — the counted-block kernel
-// (alloc/free/retain/release/buf_alloc/sretain/srelease) landed,
-// the concat tail waits for its darwin cut. On the wasm lane the
-// program runs green (the kernel exists there)
+// native52.rho — the N1.1e end-to-end pin: the concat family +
+// THE POOL-IN-WINDOW law on the darwin lane. The literals ride as
+// window-relative consts (32MiB+off), the module head copies the
+// value pool into [x27+32MiB..), k.append/nmemcpy's dual tests
+// reconstruct, and the string hole prints through nprint_str —
+// rc 42 exec'd directly on the mac host (the wasm lane green too)
+fn greet(name: string) -> string {
+  return name + "!";
+}
 fn main() -> i32 {
-  let mut s = "abc";
-  s = s + "def";
-  if len(s) == 6 {
-    return 0;
+  let s = "abc";
+  let t = greet(s);
+  printf("{}\n", t);
+  if len(t) == 4 && t[0] == 97 && t[3] == 33 {
+    if len(s + "def") == 6 {
+      return 42;
+    }
   }
-  return 1;
+  return 3;
 }
