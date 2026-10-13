@@ -300,6 +300,50 @@ and `intrinsics.native` (D6).
       path rides this cut. THE DEBUG ENTRY: dump the synthesized
       walker's IR (native_synth_walkers), walk it against the
       isel by hand, then the qemu trace if the bytes lie.]
+      [CUT R4 LANDED 2026-10-13 session 45: THE WIDTH LAW — the
+      synthesized walker's field Load now mirrors the STORE
+      width per field kind. The defect: the walker loaded EVERY
+      managed field as i64 (8 bytes), but Str/Slice/Fn fields
+      park their ptr/box halves as 4-byte i32 lanes (the ctor's
+      Store(I32) at the pair's off) — the load swallowed the
+      adjacent len half and srelease/k.release walked a wild
+      pointer at the drop (min8's first exec; wasm survived by
+      its 32-bit memory, and native14's structs-carrying-structs
+      walked 8-byte Ref fields — the width classes differ and
+      the old code only ever met the second). THE FIX, in
+      native_synth_walkers: k.release targets (struct-ref
+      fields, the full-width Ref store) load I64; the srelease
+      targets (Str/Slice ptrs, the Fn capture box at boff+4)
+      load I32. THE PROOF LADDER: min8 (ByteBuf.with_capacity,
+      the original repro) rc=0 BOTH ISAs; min13 (push_bytes
+      through the realloc path); min3 (io_read of a real file);
+      min14 (the read-loop shape: slice-range pushes +
+      to_string); min18 (the walker firing inside a CALLEE fn);
+      m19 (a heap string returned from a walker'd struct) — all
+      green both ISAs, and amd64's read_file WHOLE now runs
+      (min5 amd64 rc=0, "read: seed content").
+      [CUT R5 REGISTERED 2026-10-13 session 45 (docs-only): THE
+      ARM64 ROW-STRING DROP — a HEAP string crossing a fn edge
+      INSIDE an enum row crashes at main's epilogue drop, ARM64
+      ONLY (amd64 clean): THE REPRO (m20): `use
+      std.collections.ByteBuf; fn get() -> Result[string,string]
+      { let mut b = ByteBuf.with_capacity(8); b.push_bytes(
+      make([]u8,4,0)[0..4]); return Result.Ok(b.to_string()); }
+      fn main() -> i32 { match get() { Result.Ok(s) => {
+      printf("[{}]\n", s); }, Result.Err(e) => { return 1; }, }
+      return 0; }` — the string PRINTS, then SIGSEGV at the
+      scope-end release. NOT the ownership (a literal payload
+      runs clean — native41's Note.Bad; and a DIRECT heap-string
+      return runs clean — m19; and the interpreter+wasm+amd64
+      roads all pass m20). The arm64-only suspects: the match's
+      slot_get pair release path, the row's parked-lane srelease
+      at the epilogue, or k.srelease's free tail under the
+      row-shaped caller. read_file's full happy path on arm64
+      waits on this cut (native42's read row can then grow the
+      round-trip back). DEBUG ENTRY: disassemble the arm64
+      epilogue's release sequence for m20 (the drops after the
+      printf), compare against the amd64 twin byte-for-byte,
+      then the qemu trace.]
       [slice SA — the stack-args slice, LANDED 2026-10-13
       session 43: args past the seats on BOTH ISAs — the isels'
       "stack args are a later slice" refusals are gone. The

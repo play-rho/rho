@@ -2044,9 +2044,21 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
         },
       }
       if target != "" {
-        insts.push(Inst { dst: nr, op: IrOp.Load(IrTy.I64, Val.Reg(0), boff) });
+        // R4 THE WIDTH LAW: the load mirrors the STORE width per
+        // field kind — Str/Slice/Fn fields park their ptr/box
+        // halves as 4-byte i32 lanes (the ctor's Store(I32) at
+        // the pair's off), so an i64 load swallows the adjacent
+        // len half and srelease walks a wild pointer (the min8
+        // first-exec catch; wasm survived by its 32-bit memory);
+        // a struct-ref field stores a full-width Ref — i64
+        let ldty = if target == "k.release" {
+          IrTy.I64
+        } else {
+          IrTy.I32
+        };
+        insts.push(Inst { dst: nr, op: IrOp.Load(ldty, Val.Reg(0), boff) });
         nr = nr + 1;
-        tys.push(IrTy.I64);
+        tys.push(ldty);
         lanes.push(1);
         let mut ca2 = Vec[Val] { buf: [], n: 0 };
         ca2.push(Val.Reg(nr - 1));
