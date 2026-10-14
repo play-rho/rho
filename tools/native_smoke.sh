@@ -797,6 +797,40 @@ if [ -x ./build/rho-self ]; then
     erc=$(cap 20 "$TMP/mac53.mac-arm64" >/dev/null 2>&1; echo $?)
     [ "$erc" = 42 ] || fail "mac53 exec: expected rc=42, got '$erc'"
     say "leg 4 ok: string equality execs on the mac host (k.strequal, exit 42)"
+    # N1.1f cut 2: the pad/directive family — npad/ndigits/zfill/
+    # bits through the shared cores (the syscall seat mac, the
+    # pooled runs normalized); every row byte-matches the wasm
+    # lane (the leg-3 goldens, exec'd natively)
+    cp tests/ir/native28.rho "$TMP/mac28.rho"
+    cap 120 ./build/rho-self build "$TMP/mac28.rho" --target=native-mac-arm64 \
+        >"$TMP/mac28.log" 2>&1 \
+        || fail "rho-self native-mac directive build: $(tail -1 "$TMP/mac28.log")"
+    chmod +x "$TMP/mac28.mac-arm64"
+    p28=$(cap 20 "$TMP/mac28.mac-arm64" 2>/dev/null)
+    p28rc=$(cap 20 "$TMP/mac28.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$p28rc" = 0 ] || fail "mac28 exec: expected rc=0, got '$p28rc'"
+    printf '%s\n' "$p28" | grep -q '^\[-0000042\]$' \
+        || fail "mac28 zfill row: ($p28)"
+    printf '%s\n' "$p28" | grep -q '^\[-009223372036854775808\]$' \
+        || fail "mac28 MIN64 zfill row: ($p28)"
+    printf '%s\n' "$p28" | grep -q '^\[  -42   \]$' \
+        || fail "mac28 center row: ($p28)"
+    say "leg 4 ok: the pad/directive family execs on the mac host (width/align/zfill, native28)"
+    cp tests/ir/native29.rho "$TMP/mac29.rho"
+    cap 120 ./build/rho-self build "$TMP/mac29.rho" --target=native-mac-arm64 \
+        >"$TMP/mac29.log" 2>&1 \
+        || fail "rho-self native-mac base build: $(tail -1 "$TMP/mac29.log")"
+    chmod +x "$TMP/mac29.mac-arm64"
+    p29=$(cap 20 "$TMP/mac29.mac-arm64" 2>/dev/null)
+    p29rc=$(cap 20 "$TMP/mac29.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$p29rc" = 0 ] || fail "mac29 exec: expected rc=0, got '$p29rc'"
+    printf '%s\n' "$p29" | grep -q '^ff$' \
+        || fail "mac29 hex row: ($p29)"
+    printf '%s\n' "$p29" | grep -q '^11111111$' \
+        || fail "mac29 binary row: ($p29)"
+    printf '%s\n' "$p29" | grep -q '^\[00ff\]$' \
+        || fail "mac29 zfill hex row: ($p29)"
+    say "leg 4 ok: the base family execs on the mac host (x/X/o/b + the mask law, native29)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

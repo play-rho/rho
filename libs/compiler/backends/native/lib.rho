@@ -12907,13 +12907,18 @@ fn emit_pu64_arm64(mut a: Asm, fd: i32, pfx: string, mac: i32) {
 // length, x2 the count; x3 the offset scratch. The clamp: b.hi
 // (unsigned higher) skips the write — a negative diff and an
 // over-run both fall through as nothing
-fn emit_npad_arm64(mut a: Asm, fd: i32, pfx: string) {
+fn emit_npad_arm64(mut a: Asm, fd: i32, pfx: string, mac: i32) {
   mn_cmp_reg(mut a, 2, 1);
   mn_bcond(mut a, pfx + "_out", 8);
   mn_sub_x(mut a, 3, 1, 2);
   mn_add_rr(mut a, 1, 0, 3);
   mn_movz(mut a, 0, fd);
-  mn_movz(mut a, 8, 64);
+  if mac == 1 {
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
   mn_svc(mut a, 0);
   a.label(pfx + "_out");
   mn_ret64(mut a);
@@ -12950,7 +12955,7 @@ fn emit_ndig_arm64(mut a: Asm, sig: bool, pfx: string) {
 // catch: a 56-byte frame left sp 8 mod 16 and THIS exec
 // environment SIGBUSes any stack access at a non-16-aligned sp;
 // the isel prologues' own align-to-16 law, now the rt cores')
-fn emit_p64z_arm64(mut a: Asm, fd: i32, pfx: string, sig: bool) {
+fn emit_p64z_arm64(mut a: Asm, fd: i32, pfx: string, sig: bool, mac: i32) {
   mn_mov_x(mut a, 8, 2);
   mn_mov_x(mut a, 9, 3);
   mn_add_imm(mut a, 10, 31, 0);
@@ -12997,7 +13002,12 @@ fn emit_p64z_arm64(mut a: Asm, fd: i32, pfx: string, sig: bool) {
   mn_add_imm(mut a, 1, 31, 32);
   mn_movz(mut a, 2, 1);
   mn_movz(mut a, 0, fd);
-  mn_movz(mut a, 8, 64);
+  if mac == 1 {
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
   mn_svc(mut a, 0);
   a.label(pfx + "_wz");
   mn_ldr_x_imm(mut a, 1, 31, 24);
@@ -13010,7 +13020,12 @@ fn emit_p64z_arm64(mut a: Asm, fd: i32, pfx: string, sig: bool) {
   mn_sub_x(mut a, 5, 9, 2);
   mn_add_rr(mut a, 1, 8, 5);
   mn_movz(mut a, 0, fd);
-  mn_movz(mut a, 8, 64);
+  if mac == 1 {
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
   mn_svc(mut a, 0);
   a.label(pfx + "_wd");
   mn_ldr_x_imm(mut a, 4, 31, 0);
@@ -13018,7 +13033,12 @@ fn emit_p64z_arm64(mut a: Asm, fd: i32, pfx: string, sig: bool) {
   mn_add_imm(mut a, 1, 10, 1);
   mn_sub_x(mut a, 2, 4, 10);
   mn_movz(mut a, 0, fd);
-  mn_movz(mut a, 8, 64);
+  if mac == 1 {
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
   mn_svc(mut a, 0);
   mn_add_imm(mut a, 31, 31, 64);
   mn_ret64(mut a);
@@ -13047,7 +13067,7 @@ fn emit_ndigb_arm64(mut a: Asm, pfx: string) {
 // x14 the letter offset (7 upper / 39 lower), x10 cursor, x15
 // the udiv quotient, x11 the rem/char scratch (the rem<10 test
 // rides SUBS #10 + b.lt — SIGNED: the difference goes negative)
-fn emit_pbits_arm64(mut a: Asm, fd: i32, pfx: string) {
+fn emit_pbits_arm64(mut a: Asm, fd: i32, pfx: string, mac: i32) {
   mn_mov_x(mut a, 12, 0);
   mn_mov_x(mut a, 13, 1);
   mn_movz(mut a, 14, 39);
@@ -13080,7 +13100,12 @@ fn emit_pbits_arm64(mut a: Asm, fd: i32, pfx: string) {
   mn_sub_imm(mut a, 2, 2, 1);
   mn_sub_x(mut a, 2, 2, 10);
   mn_movz(mut a, 0, fd);
-  mn_movz(mut a, 8, 64);
+  if mac == 1 {
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
   mn_svc(mut a, 0);
   mn_ret64(mut a);
 }
@@ -13089,7 +13114,7 @@ fn emit_pbits_arm64(mut a: Asm, fd: i32, pfx: string) {
 // by law — cut 6b's sp-alignment lesson) parks zp/zl/w + the
 // base filler; TWO writes (the pooled zero tail slice with the
 // b.hs clamp, then the digits)
-fn emit_pbitsz_arm64(mut a: Asm, fd: i32, pfx: string) {
+fn emit_pbitsz_arm64(mut a: Asm, fd: i32, pfx: string, mac: i32) {
   mn_sub_imm(mut a, 31, 31, 32);
   mn_str_x_imm(mut a, 4, 31, 0);
   mn_str_x_imm(mut a, 5, 31, 8);
@@ -13135,13 +13160,23 @@ fn emit_pbitsz_arm64(mut a: Asm, fd: i32, pfx: string) {
   mn_add_rr(mut a, 1, 4, 5);
   mn_mov_x(mut a, 2, 3);
   mn_movz(mut a, 0, fd);
-  mn_movz(mut a, 8, 64);
+  if mac == 1 {
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
   mn_svc(mut a, 0);
   a.label(pfx + "_wd");
   mn_add_imm(mut a, 1, 10, 1);
   mn_mov_x(mut a, 2, 11);
   mn_movz(mut a, 0, fd);
-  mn_movz(mut a, 8, 64);
+  if mac == 1 {
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
   mn_svc(mut a, 0);
   mn_add_imm(mut a, 31, 31, 32);
   mn_ret64(mut a);
@@ -14969,12 +15004,12 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "npad" {
     // H3 cut 6a: the spaces pad (x0 base, x1 len, x2 cnt — b.hi
     // clamps the negative and the over-run in one compare)
-    emit_npad_arm64(mut a, 1, "rt_np");
+    emit_npad_arm64(mut a, 1, "rt_np", 0);
     return Result.Ok(0);
   }
   if name == "npad_err" {
     // H3 cut 6a: the eprintf twin over fd 2
-    emit_npad_arm64(mut a, 2, "rt_nq");
+    emit_npad_arm64(mut a, 2, "rt_nq", 0);
     return Result.Ok(0);
   }
   if name == "ndigits_i64" {
@@ -14988,19 +15023,19 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nprint_i64_z" {
     // H3 cut 6b: the zero-fill render (the amd64 twin's law)
-    emit_p64z_arm64(mut a, 1, "rt_zi", true);
+    emit_p64z_arm64(mut a, 1, "rt_zi", true, 0);
     return Result.Ok(0);
   }
   if name == "nprint_u64_z" {
-    emit_p64z_arm64(mut a, 1, "rt_zu", false);
+    emit_p64z_arm64(mut a, 1, "rt_zu", false, 0);
     return Result.Ok(0);
   }
   if name == "nprint_i64_z_err" {
-    emit_p64z_arm64(mut a, 2, "rt_zj", true);
+    emit_p64z_arm64(mut a, 2, "rt_zj", true, 0);
     return Result.Ok(0);
   }
   if name == "nprint_u64_z_err" {
-    emit_p64z_arm64(mut a, 2, "rt_zv", false);
+    emit_p64z_arm64(mut a, 2, "rt_zv", false, 0);
     return Result.Ok(0);
   }
   if name == "ndigits_base" {
@@ -15010,20 +15045,20 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "nprint_bits" {
     // H3 cut 6c: the base render (x/X/o/b)
-    emit_pbits_arm64(mut a, 1, "rt_bi");
+    emit_pbits_arm64(mut a, 1, "rt_bi", 0);
     return Result.Ok(0);
   }
   if name == "nprint_bits_err" {
-    emit_pbits_arm64(mut a, 2, "rt_bj");
+    emit_pbits_arm64(mut a, 2, "rt_bj", 0);
     return Result.Ok(0);
   }
   if name == "nprint_bits_z" {
     // H3 cut 6c: the base zero-fill render (the amd64 twin's law)
-    emit_pbitsz_arm64(mut a, 1, "rt_by");
+    emit_pbitsz_arm64(mut a, 1, "rt_by", 0);
     return Result.Ok(0);
   }
   if name == "nprint_bits_z_err" {
-    emit_pbitsz_arm64(mut a, 2, "rt_bw");
+    emit_pbitsz_arm64(mut a, 2, "rt_bw", 0);
     return Result.Ok(0);
   }
   if name == "nsprint_i64" {
@@ -15847,7 +15882,117 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     mn_ret64(mut a);
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the simple fmt holes; the walls left: npad/floats/io)");
+  if name == "npad" {
+    // N1.1f cut 2: the spaces pad on the mac seat — the pooled
+    // run's base arrives window-relative (a 32MiB+off const),
+    // so the reconstruction test heals it before the shared
+    // core (the syscall seat threads mac)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mnp_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mnp_p");
+    emit_npad_arm64(mut a, 1, "rt_mnp", 1);
+    return Result.Ok(0);
+  }
+  if name == "npad_err" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mnq_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mnq_p");
+    emit_npad_arm64(mut a, 2, "rt_mnq", 1);
+    return Result.Ok(0);
+  }
+  if name == "ndigits_i64" {
+    // pure compute — the shared core as-is
+    emit_ndig_arm64(mut a, true, "rt_mdi");
+    return Result.Ok(0);
+  }
+  if name == "ndigits_u64" {
+    emit_ndig_arm64(mut a, false, "rt_mdu");
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_z" {
+    // the pooled zeros run rides x2 — normalize at entry, before
+    // the core parks it in the run pair
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mzi_p", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mzi_p");
+    emit_p64z_arm64(mut a, 1, "rt_mzi", true, 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_z" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mzu_p", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mzu_p");
+    emit_p64z_arm64(mut a, 1, "rt_mzu", false, 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_z_err" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mzj_p", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mzj_p");
+    emit_p64z_arm64(mut a, 2, "rt_mzj", true, 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_z_err" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mzv_p", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mzv_p");
+    emit_p64z_arm64(mut a, 2, "rt_mzv", false, 1);
+    return Result.Ok(0);
+  }
+  if name == "ndigits_base" {
+    emit_ndigb_arm64(mut a, "rt_mdb");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits" {
+    // no pooled ptr rides the plain base render — digits stack
+    emit_pbits_arm64(mut a, 1, "rt_mbi", 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_err" {
+    emit_pbits_arm64(mut a, 2, "rt_mbj", 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_z" {
+    // the pooled zeros run rides x4 — normalize BEFORE the core
+    // parks it at [sp,#0]
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 4, 10);
+    mn_bcond(mut a, "rt_mby_p", 2);
+    mn_add_rr(mut a, 4, 4, 27);
+    a.label("rt_mby_p");
+    emit_pbitsz_arm64(mut a, 1, "rt_mby", 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_z_err" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 4, 10);
+    mn_bcond(mut a, "rt_mbw_p", 2);
+    mn_add_rr(mut a, 4, 4, 27);
+    a.label("rt_mbw_p");
+    emit_pbitsz_arm64(mut a, 2, "rt_mbw", 1);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directive family; the walls left: the buffer composites, floats, io)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder

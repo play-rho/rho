@@ -300,8 +300,9 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
   }
   assert(has_norm);
   // N1.1e: the concat family rides — strcat2 emits (the parks +
-  // the arg normalizers, 176 bytes); the PAD family still refuses
-  // BY NAME (the fmt composites' later cut)
+  // the arg normalizers, 176 bytes); N1.1f cut 2 un-refused the
+  // pad family with it (the dedicated directive row pins npad's
+  // bytes fully)
   let mut a3 = Asm.new();
   match rt_emit_pt_arm64_mac("k.strcat2", mut a3, 0) {
     Result.Err(e) => {
@@ -320,16 +321,6 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
     },
   };
   assert(len(sc) == 176);
-  let mut a7 = Asm.new();
-  match rt_emit_pt_arm64_mac("npad", mut a7, 0) {
-    Result.Ok(_) => {
-      assert(false);
-    },
-    Result.Err(e) => {
-      // "rt_arm64_mac: 'npad' waits for a later darwin-tails cut..."
-      assert(len(e) > 20 && e[0] == 114 && e[1] == 116 && e[2] == 95);
-    },
-  }
 }
 test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
   let a = match build_native_mac("tests/ir/native48.rho") {
@@ -360,16 +351,144 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
   }
 }
 test "macho: the darwin lane's gates refuse BY NAME" {
-  // N1.1f: string equality un-refused (k.strequal through the
-  // allowlist — the wasm kernel's mac seat), so the npad wall is
-  // the row's refusal now: the pad family names npad through the
-  // rt table (native28)
-  match build_native_mac("tests/ir/native28.rho") {
+  // N1.1f cut 2: the pad/directive family un-refused (npad/
+  //  ndigits/zfill/bits through the shared cores, seat mac), so
+  // the float wall is the row's refusal now — the isel's row
+  // surface (native17 names it before any rt fn rides)
+  match build_native_mac("tests/ir/native17.rho") {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "npad"));
+      assert(str_contains(e, "slot_get rides the row surface"));
+    },
+  }
+}
+test "macho: the directive family lands (native28+native29 build, deterministic, the normalizer + seat bytes)" {
+  // N1.1f cut 2: npad/ndigits/zfill/bits on the mac seat — the
+  // shared arm64 cores with the syscall seat threaded (movz x16,
+  // #4; movk x16,#0x200,lsl#16) and the pooled runs normalized
+  // at fn entry (the spaces run on x0, the zeros run on x2/x4 —
+  // the reconstruction test heals the 32MiB+off consts)
+  let mut a1 = Asm.new();
+  match rt_emit_pt_arm64_mac("npad", mut a1, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let npad_b = match a1.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut w1: usize = 0;
+  let mut has_norm = false;
+  let mut has_seat = false;
+  while w1 + 4 <= len(npad_b) as usize {
+    let w = npad_b[w1] as u64 | npad_b[w1 + 1] as u64 << 8 | npad_b[w1 + 2] as u64 << 16 | npad_b[w1 + 3] as u64 << 24;
+    if w == 2333802496 {
+      has_norm = true;
+    }
+    if w == 3531604112 {
+      has_seat = true;
+    }
+    w1 = w1 + 1;
+  }
+  assert(has_norm);
+  assert(has_seat);
+  // the zeros-run twins normalize their zp lane (x2 for the
+  // decimal zfill, x4 for the base zfill)
+  let mut a2 = Asm.new();
+  match rt_emit_pt_arm64_mac("nprint_i64_z", mut a2, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let zi_b = match a2.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut w2: usize = 0;
+  let mut has_znorm = false;
+  while w2 + 4 <= len(zi_b) as usize {
+    let w = zi_b[w2] as u64 | zi_b[w2 + 1] as u64 << 8 | zi_b[w2 + 2] as u64 << 16 | zi_b[w2 + 3] as u64 << 24;
+    if w == 2333802562 {
+      has_znorm = true;
+    }
+    w2 = w2 + 1;
+  }
+  assert(has_znorm);
+  let mut a3 = Asm.new();
+  match rt_emit_pt_arm64_mac("nprint_bits_z", mut a3, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let bz_b = match a3.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut w3: usize = 0;
+  let mut has_bnorm = false;
+  while w3 + 4 <= len(bz_b) as usize {
+    let w = bz_b[w3] as u64 | bz_b[w3 + 1] as u64 << 8 | bz_b[w3 + 2] as u64 << 16 | bz_b[w3 + 3] as u64 << 24;
+    if w == 2333802628 {
+      has_bnorm = true;
+    }
+    w3 = w3 + 1;
+  }
+  assert(has_bnorm);
+  // the E2E sources build twice, byte-identical (the pads and
+  // the base family — every row byte-matches the wasm lane, the
+  // exec proof rides the smoke's leg 4)
+  let a = match build_native_mac("tests/ir/native28.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native28.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
+  }
+  match build_native_mac("tests/ir/native29.rho") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      assert(false);
+      return;
     },
   }
 }

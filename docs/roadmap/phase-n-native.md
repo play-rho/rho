@@ -1072,3 +1072,38 @@ and `intrinsics.native` (D6).
       flipped to an exec row (rc 42). NEXT: N1.1f cut 2 — the
       pad/directive family (npad/ndig/zfill, native28), then the
       float lane and the io family.]
+      [CUT N1.1f-2 LANDED 2026-10-14 session 49: THE PAD/
+      DIRECTIVE FAMILY ON THE MAC SEAT — native28 (width/align/
+      zfill on ints) and native29 (the x/X/o/b base family + the
+      mask law) both EXEC on the mac host, every stdout row
+      byte-identical to the wasm lane. THE SHAPE: the four
+      syscall-bearing arm64 cores (emit_npad/p64z/pbits/pbitsz)
+      grew the `mac: i32` seat param — the emit_pi64_arm64
+      precedent (linux callers pass 0, their bytes untouched,
+      battery_native 99/99 green WITHOUT re-pinning; mac = movz
+      x16,#4; movk x16,#0x200,lsl#16 instead of movz x8,#64);
+      ndigits_i64/u64 + ndigits_base are pure compute, shared
+      as-is. THE NORMALIZER LAW: the pooled runs — npad's spaces
+      run (x0), the decimal zfill's zeros run (x2), the base
+      zfill's zeros run (x4) — arrive as 32MiB+off window consts
+      on mac, so each mac dispatch arm runs the reconstruction
+      test at FN ENTRY, before the core parks or reads the run
+      (nprint_bits itself rides no pooled ptr — digits build on
+      the stack). The parks-before-normalize hazard (pbitsz
+      parks x4 at [sp,#0] as its FIRST act) is why the
+      normalizers live in the dispatch arms, not the shared
+      cores. THE FRAME LAW carried from linux: p64z's 64-byte
+      park frame keeps sp 16-aligned; digits (max 20) live above
+      the parks. PROOFS: native28 + native29 exec rc 0, stdout
+      cmp-identical vs `rho run` (the wasm reference); battery_
+      macho 17/17 (the NEW directive row: npad's normalizer cell
+      8B1B0000 + the seat cell D2800090, the x2/x4 zero-run
+      normalizer cells 8B1B0042/8B1B0084, twice-build
+      determinism; the gates row now pins the FLOAT wall —
+      native17's isel row-surface refusal "slot_get rides the row
+      surface", the first wall that is NOT an rt miss);
+      battery_native 99/99 (linux bytes untouched); rho test
+      tests 331/331; the self canary byte-identical; native_
+      smoke leg 4 grew the native28/29 exec rows (the leg-3
+      goldens). NEXT: N1.1f cut 3 — the float lane (the isel row
+      surface first, then the F3 rt family), then the io family.]
