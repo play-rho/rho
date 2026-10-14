@@ -12629,6 +12629,36 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_ret(mut a);
     return Result.Ok(0);
   }
+  if name == "k.strequal" {
+    // N1.1f: content equality, the wasm kernel's native twin —
+    // (ap, al, bp, bl) -> 1/0. A leaf (no nested calls), so the
+    // caller-saved scratch file is free and no parks ride; lens
+    // arrive zero-extended (the r32 seats), the 64-bit compares
+    // are exact. rdi/rsi/rdx/rcx seat the pairs, r8 walks i
+    mn_cmp_r64_r64(mut a, 6, 1);
+    mn_jne(mut a, "rt_kse_ne");
+    mn_mov_r64_imm32(mut a, 8, 0);
+    a.label("rt_kse_loop");
+    mn_cmp_r64_r64(mut a, 8, 6);
+    mn_jb(mut a, "rt_kse_body");
+    a.emit8(233);
+    a.rel32("rt_kse_eq", 0);
+    a.label("rt_kse_body");
+    mn_ldrb8_idx(mut a, 9, 7, 8);
+    mn_ldrb8_idx(mut a, 10, 2, 8);
+    mn_cmp_r64_r64(mut a, 9, 10);
+    mn_jne(mut a, "rt_kse_ne");
+    mn_add_r_imm8(mut a, 8, 1);
+    a.emit8(233);
+    a.rel32("rt_kse_loop", 0);
+    a.label("rt_kse_eq");
+    mn_mov_r64_imm32(mut a, 0, 1);
+    mn_ret(mut a);
+    a.label("rt_kse_ne");
+    mn_mov_r64_imm32(mut a, 0, 0);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's counted-block allocator — the WASM-SHAPE header law
     // (the layout offsets bake LHDR=16 into every struct field,
@@ -15223,6 +15253,31 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_ret64(mut a);
     return Result.Ok(0);
   }
+  if name == "k.strequal" {
+    // N1.1f: the arm64 twin — a leaf, so the scratch file x4..x6
+    // is free (no parks, no nested calls); lens arrive
+    // zero-extended (the w seats), the 64-bit compares are exact.
+    // The absolute lane needs no normalization (bss < 2GiB)
+    mn_cmp_reg(mut a, 1, 3);
+    mn_bcond(mut a, "rt_kse_ne", 1);
+    mn_movz(mut a, 4, 0);
+    a.label("rt_kse_loop");
+    mn_cmp_reg(mut a, 4, 1);
+    mn_bcond(mut a, "rt_kse_eq", 2);
+    mn_ldrb_idx(mut a, 5, 0, 4);
+    mn_ldrb_idx(mut a, 6, 2, 4);
+    mn_cmp_reg(mut a, 5, 6);
+    mn_bcond(mut a, "rt_kse_ne", 1);
+    mn_add_imm(mut a, 4, 4, 1);
+    mn_b(mut a, "rt_kse_loop");
+    a.label("rt_kse_eq");
+    mn_movz(mut a, 0, 1);
+    mn_ret64(mut a);
+    a.label("rt_kse_ne");
+    mn_movz(mut a, 0, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's header law, the amd64 twin: [rc:i32@0][wrc:i32@4][walker
     // id:i32@8][size:i32@12], payload at +16; rc arrives 0 (the
@@ -15756,7 +15811,43 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     mn_ret64(mut a);
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1e carries nwrite/nexit/mac.print + the counted-block kernel + the concat family + nprint_str)");
+  if name == "k.strequal" {
+    // N1.1f: content equality on the mac seat — the dual-test
+    // normalizer heals both ptr lanes first (the reconstruction
+    // test: < 64MiB is a window offset — a pool const or a
+    // truncated field lane; full pointers sit past PAGEZERO).
+    // A leaf: the scratch file x4..x6/x10 is free, no parks
+    mn_cmp_reg(mut a, 1, 3);
+    mn_bcond(mut a, "rt_mse_ne", 1);
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mse_p1", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mse_p1");
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mse_p2", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mse_p2");
+    mn_movz(mut a, 4, 0);
+    a.label("rt_mse_loop");
+    mn_cmp_reg(mut a, 4, 1);
+    mn_bcond(mut a, "rt_mse_eq", 2);
+    mn_ldrb_idx(mut a, 5, 0, 4);
+    mn_ldrb_idx(mut a, 6, 2, 4);
+    mn_cmp_reg(mut a, 5, 6);
+    mn_bcond(mut a, "rt_mse_ne", 1);
+    mn_add_imm(mut a, 4, 4, 1);
+    mn_b(mut a, "rt_mse_loop");
+    a.label("rt_mse_eq");
+    mn_movz(mut a, 0, 1);
+    mn_ret64(mut a);
+    a.label("rt_mse_ne");
+    mn_movz(mut a, 0, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the simple fmt holes; the walls left: npad/floats/io)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder

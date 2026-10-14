@@ -106,6 +106,42 @@ the docs, cut at real seams (phase boundary, session-date boundary).
 After any roadmap edit, check the map's links and the docs sizes by
 hand (or with the guard row `D3`, once it lands).
 
+## The dev-efficiency ledger (2026-10-14, session 49's review)
+
+The measured taxes and the standing decisions, so the next review
+does not re-derive them:
+
+- **fmt is superlinear in file size** (re-measured): 8.3k → 2.8s,
+  12.3k → 7.8s, 17.0k → 12.6s. Every edit/fmt cycle on a monolith
+  pays it — the split repayment is real money, and the sizes are
+  re-checked at each cut (`wc -l` over the tree, worst offenders
+  first).
+- **The kernel-surface inventory gap (the k.strequal class)**: a
+  wasm kernel fn with no native-lane test row is a SILENTLY
+  missing native rt fn — linux refused string equality at the
+  isel gate because no native test had ever exercised it. The
+  law: every kernel family the lower can emit needs (a) its
+  native rt seats on all lanes it may reach, (b) a battery row
+  pinning the bytes, and (c) at least one E2E source test per
+  lane that can exec. The wasm KIds list vs the native rt table
+  is the checklist (weak refs wretain/weak_get/wrelease and the
+  eq/hash walker fns are the known uninspected rows).
+- **The smoke's leg 3 wall time** (~20-30 min): every native test
+  × 2 arches through the interpreted self compiler (~8-10s per
+  build). Inherent to the pre-native self-hosted lane; the
+  repayment arrives with N1.x itself (a native rho-self compiles
+  in ~ms). Do NOT "optimize" the smoke by caching artifacts —
+  the fresh interpret per probe is the differential's honesty.
+- **The "idiomatic rewrite vs port" question** (asked again this
+  session): the self compiler mirrors boot's structure ON
+  PURPOSE — the byte-parity pins (legs 10/11/13: tokens, AST,
+  types) force it, and they are what makes the differential
+  floor cheap and trustworthy while the language moves. The
+  staged plan stands: modernize AFTER 0.3.0, folded into the
+  file-size repayment (first cuts landed 2026-10-14), dropping
+  parity pins only when a row's law is covered by behavior tests
+  instead.
+
 ## The gate — `make test` (`tools/gate.sh`, 20 legs)
 
 | leg | what it holds |

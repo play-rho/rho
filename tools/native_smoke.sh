@@ -785,15 +785,18 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$hout" | grep -q '^n=42$' \
         || fail "mac50b stdout: ($hout)"
     say "leg 4 ok: the holed printf runs (the last printer wall fell, exit 0)"
-    # N1.1e's remaining wall: string EQUALITY names k.strequal
+    # N1.1f: string EQUALITY un-refused — k.strequal's mac seat
+    # (the dual-test normalizer) execs green: every compare branch
+    # rides in native53 (equal content, len mismatch, same-len
+    # prefix mismatch, the empty pair)
     cp tests/ir/native53.rho "$TMP/mac53.rho"
-    if cap 120 ./build/rho-self build "$TMP/mac53.rho" --target=native-mac-arm64 \
-        >"$TMP/mac53.log" 2>&1; then
-      fail "a string-equality program must refuse on the darwin lane"
-    fi
-    grep -q "the kernel fn 'k.strequal' waits" "$TMP/mac53.log" \
-        || fail "the equality refusal does not name k.strequal: $(tail -1 "$TMP/mac53.log")"
-    say "leg 4 ok: string equality refuses by name (k.strequal waits)"
+    cap 120 ./build/rho-self build "$TMP/mac53.rho" --target=native-mac-arm64 \
+        >"$TMP/mac53.log" 2>&1 \
+        || fail "rho-self native-mac equality build: $(tail -1 "$TMP/mac53.log")"
+    chmod +x "$TMP/mac53.mac-arm64"
+    erc=$(cap 20 "$TMP/mac53.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$erc" = 42 ] || fail "mac53 exec: expected rc=42, got '$erc'"
+    say "leg 4 ok: string equality execs on the mac host (k.strequal, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

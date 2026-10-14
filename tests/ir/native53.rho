@@ -1,12 +1,32 @@
-// native53.rho — the N1.1e negative pin: string EQUALITY still
-// refuses BY NAME on the mac lane (k.strequal through the k.*
-// allowlist gate — the compare kernel waits for its darwin cut).
-// On the wasm lane the program runs green (the kernel exists)
+// native53.rho — the N1.1f positive pin: string EQUALITY runs on
+// the native lanes (k.strequal — the wasm kernel's three native
+// seats landed together). The mac seat's dual-test normalizer
+// meets the concat result's full pointer with the pool copy's
+// window offset; every compare branch rides: equal content, a
+// len mismatch, a same-len prefix mismatch, and the empty pair.
 fn main() -> i32 {
   let a = "abc";
   let b = a + "d";
   if b == "abcd" {
-    return 42;
+    // len mismatch: "abc" vs "abcd"
+    if a == b {
+      return 3;
+    }
+    // literal on the LEFT (the operand-order law)
+    if "abcd" == b {
+      // same len, content differs at the last byte
+      if b == "abcx" {
+        return 4;
+      }
+      // the empty pair: offset 0 seats, no deref
+      if "" == "" {
+        // empty vs non-empty: the len test again
+        if "" == a {
+          return 5;
+        }
+        return 42;
+      }
+    }
   }
-  return 3;
+  return 6;
 }

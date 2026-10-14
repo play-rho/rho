@@ -3949,7 +3949,6 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
     }
   }
 }
-
 // ---- slice H3: strings + print ------------------------------------------------------
 // the literal bytes ride their own read-only PT_LOAD at POOL_BASE;
 // the pool guards compare the pool top; nprint_str pins its bytes;
@@ -4693,7 +4692,6 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
   // native32/native35/native33's must-build rows ride the 7c
   // block; the remaining format-verb gates are the bool hole
   // (the second-arm fault) and the aggregate hole
-
   // native34 WAS the aggregate hole's refusal gate — the row
   // arc's fmt cut UNREFUSED it (ntuple_show's parked walk over
   // the nb composites, the sub-builder + the pads tails); the
@@ -4773,7 +4771,6 @@ test "native seam H3: the fmt surface's honest gates refuse by name" {
     Result.Ok(_) => {},
   }
 }
-
 test "native isel H3 cut 2: the byte/half width laws pin their encodings on both ISAs" {
   // Load(U8) over a param base: amd64 movzx = REX 0F B6 /r;
   // arm64 LDRB = 0x39400000 | rn<<5 | rt
@@ -4926,6 +4923,67 @@ test "native rt H3 cut 3: the concat kernel pins (both ISAs, the mid-call park l
     },
   }
 }
+test "native rt N1.1f: k.strequal pins its leaf bytes on both ISAs (the equality kernel)" {
+  // the wasm kernel's native twin: (ap, al, bp, bl) -> 1/0, a
+  // LEAF (no parks, no nested calls — the caller-saved scratch
+  // file is free). amd64: cmp rsi,rcx (48 39 CE), the movzx byte
+  // pair over [rdi+r8]/[rdx+r8] (4E 0F B6 0C 07 / 4E 0F B6 14
+  // 02), add r8,1 (49 83 C0 01); arm64: cmp x1,x3 (EB03003F),
+  // the ldrb pair (38646805 / 38646846 = ldrb w5,[x0,x4];
+  // ldrb w6,[x2,x4]), add x4,x4,#1 (91000484)
+  let mut names = Vec[string] { buf: [], n: 0 };
+  names.push("k.strequal");
+  match rt_fns_bytes_amd64_pool(names, 5242887) {
+    Result.Err(e) => {
+      panic("kse-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 57, 206], n: 3 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [78, 15, 182, 12, 7], n: 5 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [78, 15, 182, 20, 2], n: 5 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 131, 192, 1], n: 4 })));
+    },
+  }
+  match rt_fns_bytes_arm64_pool(names, 5242887) {
+    Result.Err(e) => {
+      panic("kse-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(has_words(b, Vec[u32] { buf: [3942842431], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [946104325], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [946104390], n: 1 }));
+      assert(has_words(b, Vec[u32] { buf: [2432697476], n: 1 }));
+    },
+  }
+  // the E2E source: native53 (the concat result meets the pool
+  // copy) builds on both arches, deterministic twice
+  match build_native("tests/ir/native53.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the equality suite must build now: " + e);
+    },
+    Result.Ok(a) => {
+      match build_native("tests/ir/native53.rho", "amd64") {
+        Result.Err(e2) => {
+          panic("the equality suite rebuild: " + e2);
+        },
+        Result.Ok(b2) => {
+          assert(len(a) == len(b2));
+          let mut qi: usize = 0;
+          while qi < len(a) as usize {
+            assert(a[qi] == b2[qi]);
+            qi = qi + 1;
+          }
+        },
+      }
+    },
+  }
+  match build_native("tests/ir/native53.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the equality suite must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "native rt H3 cut 2: nprint_u64 pins its shape on both ISAs (the unsigned digit loop, no sign block)" {
   match rt_fn_bytes_amd64("nprint_u64") {
     Result.Err(e) => {
@@ -4955,7 +5013,6 @@ test "native rt H3 cut 2: nprint_u64 pins its shape on both ISAs (the unsigned d
     },
   }
 }
-
 test "native rt F1: the bn kernels build; the walk's mnemonics pin their bytes" {
   // CUT F1's helpers, each pinned against the system assembler
   // (the standing law — the F1-prep catch class). TWO of these
@@ -5174,7 +5231,6 @@ test "native rt F1: the bn kernels build; the walk's mnemonics pin their bytes" 
     ki = ki + 1;
   }
 }
-
 test "native rt F2: the float-text walk's mnemonics pin their bytes" {
   // CUT F2's helpers, byte-pinned against the system assembler
   // (as --64 / as -m aarch64) before any caller existed — the
@@ -5539,7 +5595,6 @@ test "native rt F2: the float-text walk's mnemonics pin their bytes" {
     },
   }
 }
-
 test "native seam: the stack-args slice's honest gates refuse by name" {
   // the many-args surface (args past the seats ride the caller's
   // outgoing window, disp8-capped at 12 slots) — native38 is the
@@ -5591,7 +5646,6 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
     Result.Ok(_) => {},
   }
 }
-
 test "native seam: the aggregate fmt suite must build, amd64 (the row arc's fmt cut)" {
   // native44 is the MINIMAL build gate (the native37 precedent:
   // the full suite native34's build outruns this interpreter's
@@ -5604,7 +5658,6 @@ test "native seam: the aggregate fmt suite must build, amd64 (the row arc's fmt 
     Result.Ok(_) => {},
   }
 }
-
 test "native seam: the aggregate fmt suite must build, arm64 (the row arc's fmt cut)" {
   match build_native("tests/ir/native44.rho", "arm64") {
     Result.Err(e) => {
@@ -5613,7 +5666,6 @@ test "native seam: the aggregate fmt suite must build, arm64 (the row arc's fmt 
     Result.Ok(_) => {},
   }
 }
-
 test "native seam F4a: the f32 lane mnemonics, byte-pinned on both ISAs + the suite must build" {
   // F4 UNREFUSED the f32 seat — native36 is the f32 suite
   // (byte-identical on all three roads, pinned by native_diff's
@@ -5897,7 +5949,6 @@ test "native seam F4a: the f32 lane mnemonics, byte-pinned on both ISAs + the su
     },
   }
 }
-
 test "native seam R1: the row surface — rows build on both isels, the honest gates refuse by name" {
   // CUT R1's mnemonics pinned at birth against the system
   // assembler (the pin-first law): movsxd rax,ecx = 48 63 C1,
@@ -6192,9 +6243,8 @@ test "native seam R1: the row surface — rows build on both isels, the honest g
         assert(str_contains(e, "exceeds the ret seats"));
       },
     }
-  };
+  }
 }
-
 test "native seam R3: the io syscall family's bytes pin exactly (read/write/close, both ISAs)" {
   // the three trivial tails: eax/x8 = nr; syscall/svc; ret —
   // the exact bytes pinned (the io_open path-copy and the

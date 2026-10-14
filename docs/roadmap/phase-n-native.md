@@ -1042,3 +1042,33 @@ and `intrinsics.native` (D6).
       family + the float lane on mac (emit_npad/ndig/bits twins),
       k.strequal, then the io family and the registered x26 law
       retires (the window subsumed it).]
+      [CUT N1.1f-1 LANDED 2026-10-14 session 49: K.STREQUAL —
+      STRING EQUALITY ON ALL THREE NATIVE SEATS — native53 execs
+      rc 42 on the mac host. THE FIND: the wall was never
+      mac-only — linux refused the same program at the isel gate
+      ("call to 'k.strequal' is outside the module") because NO
+      native test had ever exercised string equality; the wasm
+      kernel's twin landed on rt_amd64 + rt_emit_pt_arm64 +
+      rt_emit_pt_arm64_mac in one cut. THE SHAPE: a LEAF (no
+      parks, no nested calls — the caller-saved scratch file is
+      free; lens differ -> 0, else bytewise — movzx byte pairs
+      on amd64, ldrb pairs on arm64, 1/0 in w0/eax); the mac seat
+      runs the dual-test normalizer on BOTH ptr lanes first (the
+      reconstruction test < 64MiB -> +x27: the concat result
+      arrives full, the pool literal as a 32MiB+off const, a
+      truncated field lane as a bare offset). THE LINK LAW:
+      wants_streq pushes the fn only when a compare rides — the
+      kernel-free images stay byte-identical, every existing
+      linux byte pin green untouched. PROOFS: tests/ir/native53
+      .rho flipped to the positive E2E (five branches: equal
+      content, len mismatch, literal-left, same-len prefix
+      mismatch, the empty pair; the wasm lane rc 42 too);
+      battery_macho 16/16 (the NEW equality row: the 92-byte rt
+      pin with both normalizer cells 8B1B0000/8B1B0042 + the ldrb
+      pair + twice-build determinism); battery_native 99/99 (the
+      NEW kse row: the movzx/ldrb cells + build-green +
+      determinism on both arches); rho test tests 331/331; both
+      canaries byte-identical; native_smoke leg 4's equality row
+      flipped to an exec row (rc 42). NEXT: N1.1f cut 2 — the
+      pad/directive family (npad/ndig/zfill, native28), then the
+      float lane and the io family.]

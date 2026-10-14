@@ -360,20 +360,10 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
   }
 }
 test "macho: the darwin lane's gates refuse BY NAME" {
-  // N1.1e: the simple fmt surface un-refused (string/int/bool
-  // holes through nprint_str + the int printers), so the walls
-  // MOVED: string equality names k.strequal through the allowlist
-  // gate (native53), the pad family names npad through the rt
-  // table (native28)
-  match build_native_mac("tests/ir/native53.rho") {
-    Result.Ok(_) => {
-      assert(false);
-    },
-    Result.Err(e) => {
-      assert(str_contains(e, "k.strequal"));
-      assert(str_contains(e, "later darwin cut"));
-    },
-  }
+  // N1.1f: string equality un-refused (k.strequal through the
+  // allowlist — the wasm kernel's mac seat), so the npad wall is
+  // the row's refusal now: the pad family names npad through the
+  // rt table (native28)
   match build_native_mac("tests/ir/native28.rho") {
     Result.Ok(_) => {
       assert(false);
@@ -381,6 +371,79 @@ test "macho: the darwin lane's gates refuse BY NAME" {
     Result.Err(e) => {
       assert(str_contains(e, "npad"));
     },
+  }
+}
+test "macho: string equality lands (native53 builds, deterministic, the k.strequal rt bytes)" {
+  // N1.1f: k.strequal on the mac seat — the dual-test normalizer
+  // heals BOTH ptr lanes (add x0,x0,x27 = 8B1B0000 and add x2,x2,
+  // x27 = 8B1B0042 — the reconstruction test), then the wasm
+  // kernel's byte loop (ldrb w5,[x0,x4]; ldrb w6,[x2,x4] =
+  // 38646805/38646846, add x4,x4,#1 = 91000484)
+  let mut a1 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.strequal", mut a1, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let kse = match a1.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(len(kse) == 92);
+  let mut w1: usize = 0;
+  let mut has_n1 = false;
+  let mut has_n2 = false;
+  let mut has_lb = false;
+  while w1 + 4 <= len(kse) as usize {
+    let w = kse[w1] as u64 | kse[w1 + 1] as u64 << 8 | kse[w1 + 2] as u64 << 16 | kse[w1 + 3] as u64 << 24;
+    if w == 2333802496 {
+      has_n1 = true;
+    }
+    if w == 2333802562 {
+      has_n2 = true;
+    }
+    if w == 946104325 && w1 + 8 <= len(kse) as usize {
+      let w2 = kse[w1 + 4] as u64 | kse[w1 + 5] as u64 << 8 | kse[w1 + 6] as u64 << 16 | kse[w1 + 7] as u64 << 24;
+      if w2 == 946104390 {
+        has_lb = true;
+      }
+    }
+    w1 = w1 + 1;
+  }
+  assert(has_n1);
+  assert(has_n2);
+  assert(has_lb);
+  // the E2E: the concat result's full pointer meets the pool
+  // copy's window offset — builds twice, byte-identical
+  let a = match build_native_mac("tests/ir/native53.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native53.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
   }
 }
 test "macho: the counted-block kernel lands (native51 builds, deterministic, the window fill)" {
