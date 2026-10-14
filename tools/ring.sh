@@ -15,6 +15,11 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
+# the grandchild writes the REAL tree's build/selfcli.txt — the
+# same channel the rho-self wrapper owns, so it rides the same
+# lock (tools/selfcli_lock.sh)
+. "$ROOT/tools/selfcli_lock.sh"
+
 fail() { echo "RING FAIL: $*"; exit 1; }
 cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
@@ -69,17 +74,21 @@ command -v wasm-validate >/dev/null 2>&1 \
 mkdir -p build/ring
 cp "$HELLO" build/ring/hello2.rho
 rm -f build/ring/hello2.wasm
+# fail inside the locked window releases first
+gfail() { selfcli_release; fail "$*"; }
+selfcli_acquire
 printf 'build\nbuild/ring/hello2.rho\n' > build/selfcli.txt
 cap 900 wasmtime run --dir . "$CHILD" > "$WORK/child.out" 2>&1 \
-    || { cat "$WORK/child.out"; fail "grandchild build"; }
-[ -f build/ring/hello2.wasm ] || fail "grandchild artifact missing"
+    || { cat "$WORK/child.out"; gfail "grandchild build"; }
+[ -f build/ring/hello2.wasm ] || gfail "grandchild artifact missing"
 cmp -s "$WORK/mirror-hello.wasm" build/ring/hello2.wasm \
-    || fail "grandchild hello diverges from the mirror's bytes"
+    || gfail "grandchild hello diverges from the mirror's bytes"
 cap 30 wasmtime run --dir . build/ring/hello2.wasm \
     > "$WORK/grand-hello.out" \
-    || fail "grandchild hello run"
+    || gfail "grandchild hello run"
 cmp -s "$WORK/boot-hello.out" "$WORK/grand-hello.out" \
-    || fail "grandchild hello output diverges from boot"
+    || gfail "grandchild hello output diverges from boot"
+selfcli_release
 
 # ---- the defect-80 row: the eq-memo abort lane, native both sides ---------------------
 # A 500k nested-struct abort loop: the pre-fix kernel leaks one

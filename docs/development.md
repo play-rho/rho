@@ -30,8 +30,14 @@ and `build/rho-pkg` as a symlink to `build/rho` (`rho pkg …` ==
 `build/rho-self <verb> …` runs the same verbs through the
 self-hosted compiler, which is how the floor's self-side legs
 (2b/2d/2e/2f/2g) and the cross-compiler parity legs (10/11/13) work.
-**One tree, one writer**: `build/selfcli.txt` is shared global state,
-so never run `rho-self` while a gate or another session is mid-flight.
+**One tree, one writer — enforced, not asked** (2026-10-15):
+`build/selfcli.txt` is shared global state, so every writer (the
+rho-self wrapper, ring.sh's grandchild) holds `build/selfcli.lock`
+across its whole window (`tools/selfcli_lock.sh`): concurrent
+rho-self calls now serialize instead of corrupting each other; a
+stale holder self-heals; a stuck one fails LOUD after
+`RHO_SELFCLI_WAIT` seconds (default 600) with exit 75.
+`tools/selfcli_collision_test.sh` is the standing proof.
 
 ## Verbs
 
@@ -235,6 +241,11 @@ registered in the status log; each landed fix carries its own roadmap entry):
 - **The selfcli.txt collision law re-hit** (again): never run rho-self
   while another rho-self consumer (the smoke, a parity leg) is live. The
   request file is one global; concurrent writers corrupt each other silently.
+  **RESOLVED 2026-10-15**: the law went structural — the wrapper and
+  ring.sh's grandchild ride `tools/selfcli_lock.sh` (an atomic mkdir with
+  pid-liveness stale healing and a bounded loud timeout); the old rule
+  retires to "expect serialization, not corruption". Proof:
+  `tools/selfcli_collision_test.sh` (3 rows).
 - **battery fuel law**: battery rows build WHOLE source files through the
   interpreter — the 8i row builds native7 (2KB image) fine, but keep new
   E2E rows companioned with a minimal pin when they grow (native55→57
