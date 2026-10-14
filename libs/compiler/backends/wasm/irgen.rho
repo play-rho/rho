@@ -85,6 +85,7 @@ use kernel_core;
 use ir;
 use ir.Layouts;
 use ir.Layout;
+use ir.WalkAct;
 use ir.CmpSlot;
 use ir.IrFunc;
 use ir.Inst;
@@ -748,51 +749,37 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
     },
     Option.None => {},
   }
-  // is the field rc? replay the layout's resolution (the loop
-  // rides ftys/offs alone — closure-box walkers carry no decl)
-  let mut fi: usize = 0;
-  while fi < l.ftys.len() {
-    let ft = l.ftys.get(fi).get();
-    let off = l.offs.get(fi).get();
-    match ft {
-      Ty.App(nm, targs) => {
+  // THE WALK ACTS (the layout's own list — the single
+  // classification; the draft re-derived it here and released
+  // enum-field tag words as refs, boot's ty_is_rc guard having
+  // skipped them — the lanes had drifted with no test row over
+  // the shape)
+  let mut ai: usize = 0;
+  while ai < l.acts.len() {
+    match l.acts.get(ai).get() {
+      WalkAct.WRel(off) => {
         code.push(instr(WOp.LocalGet, 0));
         code.push(instr(WOp.I32Const, off as u64));
         code.push(instr(WOp.I32Add, 0));
         code.push(instr(WOp.I32Load, 0));
         code.push(instr(WOp.Call, g.ids.release as u64));
       },
-      Ty.Str => {
-        // a buffer field: the data pointer's +1 dies with the
-        // block (pool pointers ride the guard)
+      WalkAct.WSrel(off) => {
         code.push(instr(WOp.LocalGet, 0));
         code.push(instr(WOp.I32Const, off as u64));
         code.push(instr(WOp.I32Add, 0));
         code.push(instr(WOp.I32Load, 0));
         code.push(instr(WOp.Call, g.ids.srelease as u64));
       },
-      Ty.Slice(se) => {
-        // a slice field (closure boxes carry them): the data
-        // pointer's +1 dies with the block, same as a string
-        let se2 = se;
+      WalkAct.WWrel(off) => {
         code.push(instr(WOp.LocalGet, 0));
         code.push(instr(WOp.I32Const, off as u64));
         code.push(instr(WOp.I32Add, 0));
         code.push(instr(WOp.I32Load, 0));
-        code.push(instr(WOp.Call, g.ids.srelease as u64));
+        code.push(instr(WOp.Call, g.ids.wrelease as u64));
       },
-      Ty.Fn(_, _) => {
-        // a fn field: the capture box's +1 dies with the block
-        // (named fns carry box 0; k.release guards it)
-        code.push(instr(WOp.LocalGet, 0));
-        code.push(instr(WOp.I32Const, (off + 4) as u64));
-        code.push(instr(WOp.I32Add, 0));
-        code.push(instr(WOp.I32Load, 0));
-        code.push(instr(WOp.Call, g.ids.release as u64));
-      },
-      _ => {},
     }
-    fi = fi + 1;
+    ai = ai + 1;
   }
   code.push(instr(WOp.End, 0));
   return WFunc { tyidx: g.ids.walker_type, locals: Vec[ValT] { buf: [], n: 0 }, code: code, name: "k.walk." + l.key, pub_name: false };

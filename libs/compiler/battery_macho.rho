@@ -251,7 +251,8 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
   assert(len(x) == 12);
   assert(x[0] == 48 && x[1] == 0 && x[2] == 128 && x[3] == 210);
   // N1.1d: the counted-block kernel rides — nalloc's bump cell
-  // re-based onto the parked window: add x9,x27,#0x800 = 91200369
+  // re-based onto the parked window: add x9,x27,#0x4080 = 91020369
+  // (N1.1g cut 1: past the eq/hash engine state blocks)
   let mut a4 = Asm.new();
   match rt_emit_pt_arm64_mac("nalloc", mut a4, 0) {
     Result.Err(e) => {
@@ -270,7 +271,7 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
     },
   };
   assert(len(n) == 76);
-  assert(n[0] == 105 && n[1] == 3 && n[2] == 32 && n[3] == 145);
+  assert(n[0] == 105 && n[1] == 3 && n[2] == 2 && n[3] == 145);
   // k.sretain carries the I32-lane law's boundary — the dual-test
   // normalizer's add x0,x0,x27 = 8b1b0000 sits before the guard
   let mut a5 = Asm.new();
@@ -773,11 +774,12 @@ test "macho: the counted-block kernel lands (native51 builds, deterministic, the
   // the walker fill's window store rides the image: str x9,[x27,
   // id*8] with id 0 (str x9,[x27] = f9000369) — native51's slice
   // drop carries no walker, so the ROW asserts the nalloc cell
-  // ride instead: the built image contains add x9,x27,#0x800
+  // ride instead: the built image contains add x9,x27,#0x4080
+      // (N1.1g cut 1 moved the cell past the eq/hash engine state)
   let mut has_cell = false;
   let mut i2: usize = 0;
   while i2 + 4 <= len(a) as usize {
-    if a[i2] == 105 && a[i2 + 1] == 3 && a[i2 + 2] == 32 && a[i2 + 3] == 145 {
+    if a[i2] == 105 && a[i2 + 1] == 3 && a[i2 + 2] == 2 && a[i2 + 3] == 145 {
       has_cell = true;
     }
     i2 = i2 + 1;

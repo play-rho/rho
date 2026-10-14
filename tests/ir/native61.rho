@@ -1,0 +1,26 @@
+// native61.rho — the N1.1g cut-1 cycle pin: the eq engine's
+// DEFINED panic on a self-referential pair (the wasm lane's
+// eqcycle twin, distinct names/values). Two L cells whose Next
+// payloads point at each other: the (l1,l2) pair re-enters its
+// own subtree while still grey — the memo's grey re-probe is
+// the cycle window.
+// exit: 101
+// err: panic: eq cycle
+enum Tail {
+  Stop,
+  Chain(Cell),
+}
+struct Cell {
+  n: i64,
+  t: Tail,
+}
+fn main() -> i32 {
+  let mut p = Cell { n: 11, t: Tail.Stop };
+  let mut q = Cell { n: 11, t: Tail.Stop };
+  p.t = Tail.Chain(q);
+  q.t = Tail.Chain(p);
+  if p == q {
+    return 1;
+  }
+  return 0;
+}

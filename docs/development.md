@@ -250,3 +250,42 @@ registered in the status log; each landed fix carries its own roadmap entry):
   interpreter — the 8i row builds native7 (2KB image) fine, but keep new
   E2E rows companioned with a minimal pin when they grow (native55→57
   precedent; native58/59 are small enough as-is).
+
+## The dev-efficiency ledger, session 52's additions (2026-10-15)
+
+Extending the same ledger (F-numbers continue):
+
+- **F9 — an rt fn without an exec row is untested by definition**: the eq
+  engine's draft carried TWELVE defects, the first of which (a leftover
+  bisect bail) made `k.eq` return "always equal" — the very first exec
+  caught it. 900 lines of hand-asm had zero behavioral coverage and zero
+  byte pins. The landing protocol for every new rt family: (1) the minimal
+  exec probe runs BEFORE the family joins the dispatcher, (2) the battery
+  byte row lands in the same commit.
+- **F10 — a law re-derived per lane drifts (the parity-drift class)**: the
+  walker field classification lived in three places — boot's C
+  (`ty_is_rc` guard), the self wasm gen, the self native synth — and both
+  self lanes released enum-field tag words as refs while boot skipped
+  them. No differential caught it because the canary's OUTPUT doesn't
+  observe a leak, and wasm masked the crash (low addresses mapped). The
+  fix hoisted the law into ONE place (Layout.walk_acts_for in lay.rho);
+  both walker synths replay the act list. LESSON: when a rule is
+  re-derived per consumer, hoist it into the shared layer the consumers
+  already read (Layouts), never fix one lane's copy.
+- **F11 — a flag-safety law must be grepped across sibling lanes the same
+  cut**: the xor-sets-ZF disease (the zeroing xor between a flag-setter
+  and its setcc) was caught and fixed on the FLOAT lane (ucomiss) in an
+  earlier session; the INTEGER lane carried the identical defect standing
+  — every materialized int compare was wrong on native amd64 since the
+  isel's birth. When a correctness law lands on one lane, audit the
+  sibling lanes for the same idiom before closing the cut.
+- **F12 — hand-asm needs the disassembler in the loop**: this session's
+  debug arc (12 defects) alternated exec-crash → docker objdump → byte
+  decode by hand. The expensive mistakes were all ENCODING-level (REX
+  bits naming the wrong register, the 2B-vs-29 sub operand-seat swap,
+  modrm mod bits). Two registered mitigations: (a) a `--dump-rt` verb
+  printing each rt fn's bytes with per-instruction annotations (the mn_
+  layer knows the forms it emits), so a review reads the disassembly
+  without docker; (b) the mn_ layer should own add/sub operand ORDER
+  (`mn_sub_rr(dst, src)` choosing 29/2B itself) so a call site cannot
+  swap the seats.

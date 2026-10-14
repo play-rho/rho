@@ -37,6 +37,7 @@ pub use lay.layout_key;
 pub use lay.LHDR;
 pub use lay.Layout;
 pub use lay.Layouts;
+pub use lay.WalkAct;
 pub use lay.ELay;
 pub use lay.elayout_of;
 pub use lay.new_es;

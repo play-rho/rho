@@ -1369,3 +1369,88 @@ and `intrinsics.native` (D6).
       exec rows (both legs). This also unblocks N1.1g's engine
       register plans (the eq/hash engines park their loop state
       in callee-saved regs across the indirect step calls).]
+      [CUT N1.1g-1 LANDED 2026-10-15 session 52: THE EQ
+      ENGINE'S AMD64 SEAT — struct == on native, the wasm
+      kernel_eq twin as hand-asm rt fns (backends/native/eq.rho,
+      947 lines, the new-surface-in-new-files law). THE ENGINE:
+      the worklist {step, a, b} as 24-byte entries (sp points at
+      the last pushed; a run's bottom = entry sp + 24, nested
+      runs stack above); the memo an open-addressed table of
+      32-byte entries {stamp u64, a, b, color} with a monotonic
+      run counter (stale entries read free); grey marks
+      in-flight pairs, black settled ones; a SENTINEL entry
+      (step 0, the memo entry as its a) pops after every
+      descendant settles; a grey re-probe is the CYCLE PANIC —
+      the wasm lane's exact stderr line + exit 101 (native61);
+      the worklist doubles (copy + re-base), the memo at
+      half-full (keeping the current run's and every grey
+      entry). REGISTER LAW: helpers clobber only caller-saved
+      regs; the engine parks its loop state in rbx/r12..r15
+      across the indirect STEP calls (the callee-saved exclusion
+      law's own consumers — the isel fns never touch those
+      regs). THE SYNTHESIS (driver): native_synth_eqsteps
+      rewrites every EqStep op onto its table-id Const (the
+      ids ride EQSTEP_BASE 1024 over the walkers' 1..1023, the
+      bss table now 2048 slots — the fill's full-address ladder
+      replaces the old id*8 add_imm that would truncate past
+      511) and synthesizes k.cmp.<n>(a, b) per comparison plan:
+      scalar/string checks close blocks into the fail chain,
+      CRef slots k.eq_push their child (THE CHILD CLOSURE: a
+      plan's recursive children ride the image even when no
+      EqStep names them — fixpoint over the added plans), enum
+      slots compare the tag then guard each non-empty variant
+      into its body (THE AFTER LAW: the block past the enum's
+      whole emission — the draft rode the next-slot block and
+      looped forever on a mid-plan enum with empty + non-empty
+      variants), a trailing push-only tail closes to the rejoin.
+      The nalloc cells moved past the engine state blocks
+      (+16384..16512 → the cell at 16520/6307968 — also closes
+      the old arm64 hazard where +2048 sat INSIDE the table
+      region). THE OTHER TWO LAWS this cut carried: (1) THE
+      WALK-ACT HOIST (F10): the walker field classification now
+      lives in ONE place — Layout.acts (lay.rho's walk_acts_for)
+      — and both walker synths (self wasm + self native) replay
+      the act list; the draft re-derived it per lane and BOTH
+      self lanes released enum-field tag words as refs (boot's
+      ty_is_rc guard skips them — a parity drift with no test
+      row over it; the Weak case rides with it, the self wasm
+      lane never released weak fields at all). (2) THE
+      MATERIALIZE ZERO LAW (F11): the amd64 isel's materialized
+      integer bools rode xor-then-setcc — the zeroing xor ran
+      AFTER the producing cmp and clobbered its flags (every
+      materialized int compare was wrong since the isel's
+      birth; the float lane's own zero law caught the class for
+      ucomiss earlier); setcc then movzx r32, own low byte —
+      flag-free (the 7a row re-pinned). THE TWELVE-DEFECT DEBUG
+      ARC is the ledger's F9-F12 (development.md): an rt fn
+      without an exec row is untested by definition; a law
+      re-derived per lane drifts; a flag-safety law must be
+      grepped across sibling lanes the same cut; hand-asm needs
+      the disassembler in the loop. SEATS: amd64 only — the
+      arm64 twin is cut 2 (the dispatcher refuses by name);
+      native60 (the E2E: scalars, strings by content, nested
+      refs, enum tags + payloads, DAG-shared substructure, the
+      90-ref worklist growth, the 100-deep memo doubling) execs
+      rc 42 on amd64-linux (stdout 'eq ok'); native61 (the
+      cycle panic) execs rc 101 with the wasm lane's line; the
+      smoke rows run amd64-only until cut 2. The isel's
+      alignment-gate errors now NAME the fn and the width/
+      offset (the F12 diagnostics). PROOFS: battery_native
+      104/104 (the NEW eq row: the worklist/memo/growth byte
+      pins — the sub operand seats, the SIGNED jl, the pop
+      order, the sentinel black-mark, the probe budgets — plus
+      the three drifted rows re-pinned), battery_macho 21/21,
+      rho test tests 331/331, both canaries byte-identical (the
+      self wasm lane changed only in the walker acts + the weak
+      release — the seed holds no weak walker fields and no
+      enum-tag release sites, verified byte-identical), fmt
+      legs ride the widened RHO_FUEL (the tree grew past 2^32;
+      testrun's CASE_CAP_S 45s under the parallel battery
+      load). NEXT: cut 2 — the arm64 twin of the engine, the
+      native60/61 rows on all seats; REGISTERED ON THE WAY: the
+      arm64 isel REFUSES any materialized struct whose enum
+      field carries a wide payload (the payload lane parks at
+      tag+4, a 4-mod-8 offset the imm12-scaled STR X/LDR X
+      cannot encode — amd64 tolerates unaligned; the E2E rows
+      dodge it only because non-escaping structs stay in
+      virtual regs) — the unaligned-wide law is its own cut.]

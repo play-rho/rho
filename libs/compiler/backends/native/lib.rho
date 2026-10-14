@@ -123,6 +123,16 @@ use mn.mn_movd_gpr_xmm;
 // new-surface-in-new-files seam (a pure move; the rt byte pins
 // prove the split inert)
 use fnv.rt_emit_fnv_amd64;
+// N1.1g cut 1: the eq engine's amd64 seat (the arm64 twin waits
+// for its own cut — the dispatcher refuses by name)
+use eq.rt_eq_amd64;
+use eq.rt_eq_scratch_amd64;
+use eq.rt_eq_push_amd64;
+use eq.rt_eq_grow_amd64;
+use eq.rt_eq_fail_amd64;
+use eq.rt_eq_memo_find_amd64;
+use eq.rt_eq_memo_grey_amd64;
+use eq.rt_eq_memo_grow_amd64;
 use fnv.emit_fnvs_arm64;
 use fnv.emit_fnvstr_arm64;
 use mn.mn_div_r64;
@@ -1103,6 +1113,28 @@ fn emit_setcc(mut a: Asm, cc: i32, r: i32) {
   let b = 144 + cc;
   a.emit8(b as u8);
   let m = 192 | r & 7;
+  a.emit8(m as u8);
+}
+// movzx r32, own low byte — THE MATERIALIZE ZERO LAW: the bool
+// tail's old `xor dst,dst` ran AFTER the producing cmp and set
+// ZF itself, so every materialized (non-fused) integer compare
+// read the XOR's flags — sete always 1, setne always 0 (the
+// float lane's own zero law caught this class for ucomiss; the
+// integer tail had no exec row over the shape until native60's
+// `let t = a != c`). movzx clears the upper bits FLAG-FREE, and
+// the byte naming rides emit_setcc's own REX law (regs 4..7
+// need B or the no-REX form names the legacy high bytes)
+fn emit_movzx8(mut a: Asm, r: i32) {
+  if r > 7 {
+    a.emit8(69);
+  } else {
+    if r >= 4 {
+      a.emit8(64);
+    }
+  }
+  a.emit8(15);
+  a.emit8(182);
+  let m = 192 | (r & 7) << 3 | r & 7;
   a.emit8(m as u8);
 }
 // the NaN fixup's 32-bit merge (dst32 OP ecx). NEVER the byte
@@ -4835,12 +4867,13 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                     return Result.Err(e);
                   },
                   Result.Ok(dr) => {
-                    // xor dst,dst (32-bit zeroes everything, REX for
-                    // the high files — the latent slice-3 defect: a
-                    // spilled dst parked in r11 got NO REX.B and the
-                    // setcc wrote bl instead); setcc dst_l
-                    emit_xor32(mut a, dr);
+                    // setcc dst_l then movzx the byte up — THE
+                    // MATERIALIZE ZERO LAW (emit_movzx8's own):
+                    // the old xor-ran-after-cmp clobbered the
+                    // verdict's flags and every materialized
+                    // integer bool inverted-or-zeroed
                     emit_setcc(mut a, cmp_cc(k), dr);
+                    emit_movzx8(mut a, dr);
                     if h.scratch {
                       sel_store_back(mut sel, mut a, ins.dst, h.reg);
                     }
@@ -7145,12 +7178,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           },
           IrOp.Load(lw9, _, off) => {
             if off as i64 < 0 || off as i64 > 32760 || off as i64 % (mem_scale(lw9) as i64) != 0 {
-              return Result.Err("isel_arm64: load offset must be width-aligned for the imm12 scaling");
+              return Result.Err("isel_arm64: " + f.name + ": load " + ir_ty_name(lw9) + " at +" + format("{}", off as i64) + " is width-misaligned for the imm12 scaling");
             }
           },
           IrOp.Store(sw9, _, _, off) => {
             if off as i64 < 0 || off as i64 > 32760 || off as i64 % (mem_scale(sw9) as i64) != 0 {
-              return Result.Err("isel_arm64: store offset must be width-aligned for the imm12 scaling");
+              return Result.Err("isel_arm64: " + f.name + ": store " + ir_ty_name(sw9) + " at +" + format("{}", off as i64) + " is width-misaligned for the imm12 scaling");
             }
           },
           IrOp.SlotGet(k2, b2, i2) => {
@@ -12669,11 +12702,14 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     // qword IS the next-free offset; zero on first call means
     // uninitialized — seat 8 past the cell itself; rdi = size,
     // rax = the 8-aligned block)
-    mn_movabs(mut a, 0, 6299648);
+    // N1.1g cut 1: the cell moved past the eq/hash state blocks
+    // (the table now spans 2048 slots — walkers 1..1023, eq
+    // steps 1024..2047; the engines' state rides +16384..16512)
+    mn_movabs(mut a, 0, 6307968);
     mn_mov_r_mr(mut a, 1, 0);
     mn_test_rr(mut a, 1, 1);
     mn_jne(mut a, "rt_alloc_have");
-    mn_mov_r64_imm32(mut a, 1, 8200);
+    mn_mov_r64_imm32(mut a, 1, 16520);
     a.label("rt_alloc_have");
     // rdi += 7 — the align-up epsilon (the review catch: the
     // draft masked (offset+size)&-8, which rounds DOWN — an
@@ -13078,6 +13114,38 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   // (the new-surface-in-new-files law); the wire preserves the
   // historical dispatch position (before the k.alloc arm)
   if rt_emit_fnv_amd64(name, mut a) == 1 {
+    return Result.Ok(0);
+  }
+  if name == "k.eq" {
+    rt_eq_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_scratch" {
+    rt_eq_scratch_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_push" {
+    rt_eq_push_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_grow" {
+    rt_eq_grow_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_fail" {
+    rt_eq_fail_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_memo_find" {
+    rt_eq_memo_find_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_memo_grey" {
+    rt_eq_memo_grey_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_memo_grow" {
+    rt_eq_memo_grow_amd64(mut a);
     return Result.Ok(0);
   }
   if name == "k.alloc" {
@@ -15377,11 +15445,14 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   if name == "nalloc" {
     // the arm64 twin: x9 = the bss cell, x10 the offset, x0 the
     // 8-aligned block
-    mn_movz(mut a, 9, 2048);
+    // N1.1g cut 1: the cell moved past the engine state (the
+    // 2048-slot table + the eq/hash blocks) — also closes the
+    // old arm64 hazard where +2048 sat INSIDE the table region
+    mn_movz(mut a, 9, 16512);
     mn_movk16(mut a, 9, 96);
     mn_ldr_x(mut a, 10, 9);
     mn_cbnz(mut a, 10, "rt_alloc_have");
-    mn_movz(mut a, 10, 8200);
+    mn_movz(mut a, 10, 16520);
     a.label("rt_alloc_have");
     mn_add_rr(mut a, 11, 10, 0);
     mn_add_imm(mut a, 11, 11, 7);
@@ -15753,6 +15824,9 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     emit_fnvstr_arm64(mut a, 0);
     return Result.Ok(0);
   }
+  if name == "k.eq" || name == "k.eq_scratch" || name == "k.eq_push" || name == "k.eq_grow" || name == "k.eq_fail" || name == "k.eq_memo_find" || name == "k.eq_memo_grey" || name == "k.eq_memo_grow" {
+    return Result.Err("rt_arm64: '" + name + "' waits for the engine's arm64 twin (N1.1g cut 2 — the amd64 seat landed cut 1)");
+  }
   if name == "k.alloc" {
     // H2a's header law, the amd64 twin: [rc:i32@0][wrc:i32@4][walker
     // id:i32@8][size:i32@12], payload at +16; rc arrives 0 (the
@@ -15931,10 +16005,10 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     // N1.1e: the 32MiB heap ceiling — the pool copy sits at
     // [x27+32MiB..) and must never be bumped into; overrun exits
     // 8 loudly (the winfail law's budget twin)
-    mn_add_imm(mut a, 9, 27, 2048);
+    mn_add_imm(mut a, 9, 27, 16512);
     mn_ldr_x(mut a, 10, 9);
     mn_cbnz(mut a, 10, "rt_mall_have");
-    mn_movz(mut a, 10, 8200);
+    mn_movz(mut a, 10, 16520);
     a.label("rt_mall_have");
     mn_add_rr(mut a, 11, 10, 0);
     mn_add_imm(mut a, 11, 11, 7);
@@ -16655,6 +16729,9 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     emit_fnvstr_arm64(mut a, 1);
     return Result.Ok(0);
   }
+  if name == "k.eq" || name == "k.eq_scratch" || name == "k.eq_push" || name == "k.eq_grow" || name == "k.eq_fail" || name == "k.eq_memo_find" || name == "k.eq_memo_grey" || name == "k.eq_memo_grow" {
+    return Result.Err("rt_arm64: '" + name + "' waits for the engine's arm64 twin (N1.1g cut 2 — the amd64 seat landed cut 1)");
+  }
   return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the hash WALKER engine (struct keys) and the demo-only twins npadb/nsprint_* wait for their consumers)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
@@ -16880,11 +16957,10 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
         // [x27, id*8], the str imm12 scaling by 8 keeps the law
         mn_str_x_imm(mut a, 9, 27, w.id as i32 * 8);
       } else {
-        mn_movz(mut a, 10, 0);
-        mn_movk16(mut a, 10, 96);
-        if w.id > 0 {
-          mn_add_imm(mut a, 10, 10, w.id as i32 * 8);
-        }
+        // N1.1g cut 1: the full-address ladder (the old add_imm
+        // id*8 rode the imm12 ceiling — ids past 511 would have
+        // silently truncated; the table now spans 2048 slots)
+        arm64_load_imm(mut a, 10, 6291456 + w.id as i64 * 8);
         mn_str_x(mut a, 9, 10);
       }
       wi = wi + 1;

@@ -32,6 +32,7 @@ use check;
 use ir;
 use ir.IrFunc;
 use ir.Layouts;
+use ir.WalkAct;
 use ir.ELay;
 use ir.Inst;
 use ir.IrOp;
@@ -41,6 +42,9 @@ use ir.IrBlock;
 use ir.IrParam;
 use ir.IrTy;
 use ir.ir_fn_name;
+// N1.1g: the eq step synthesis rides the comparison plans
+use ir.CmpSlot;
+use ir.CmpKind;
 use backends.native.isel_module_rt_amd64;
 use backends.native.isel_module_rt_arm64;
 use backends.native.elf_static;
@@ -1933,6 +1937,449 @@ struct WalkersOut {
   fns: Vec[IrFunc],
   slots: Vec[WalkerSlot],
 }
+// N1.1g cut 1: the eq step table's base — the walker ids own
+// 1..1023 (the stamped law), the eq step ids continue at 1024
+// (the registry index rides on top; the bss table spans both
+// regions and the demand-zero window pays only for touched
+// pages)
+const EQSTEP_BASE: u32 = 1024;
+// the eq step builder: the blocks/chains emission state (the
+// Lower/Gen precedent — one mutable struct threads the walk)
+struct EqSyn {
+  blocks: Vec[IrBlock],
+  cur: Vec[Inst],
+  tys: Vec[IrTy],
+  lanes: Vec[u32],
+  nr: u32,
+  a: u32,
+  b: u32,
+  fail_id: u32,
+  ret_id: u32,
+}
+// the block count a plan's emission opens (every scalar/string
+// check closes one; an enum closes its tag block plus one guard
+// per non-empty variant plus the variant's own blocks; a plan or
+// variant body ENDING in a push-only slot (CRef) closes its
+// trailing straight-line tail as one more block)
+fn eqstep_blocks(plan: Vec[CmpSlot]) -> i32 {
+  let mut n: i32 = 0;
+  let mut i: usize = 0;
+  while i < plan.len() {
+    match plan.get(i).get() {
+      CmpSlot.CEnum(_, variants) => {
+        n = n + 1;
+        let mut vi: usize = 0;
+        while vi < variants.len() {
+          let vp = variants.get(vi).get();
+          if vp.len() > 0 {
+            n = n + 1 + eqstep_blocks(vp);
+          }
+          vi = vi + 1;
+        }
+      },
+      CmpSlot.CRef(_, _) => {},
+      _ => {
+        n = n + 1;
+      },
+    }
+    i = i + 1;
+  }
+  // a trailing push-only tail closes as its own block (an
+  // all-push plan — e.g. a struct whose every field is a ref —
+  // is ONE tail block)
+  if plan.len() == 0 {
+    return 0;
+  }
+  match plan.get(plan.len() - 1).get() {
+    CmpSlot.CRef(_, _) => {
+      return n + 1;
+    },
+    _ => {
+      return n;
+    },
+  }
+}
+fn EqSyn.close_check(mut self: EqSyn, c: u32, nxt: u32) {
+  // BrIf(c) -> fail, nxt (the caller owns the fallthrough: the
+  // next block mid-plan, the rejoin at a plan/body tail — the
+  // first draft's fixed blocks.len()+1 pointed the LAST check's
+  // fallthrough into the fail block itself)
+  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: self.cur, term: Term.BrIf(Val.Reg(c), self.fail_id, Vec[Val] { buf: [], n: 0 }, nxt, Vec[Val] { buf: [], n: 0 }) });
+  self.cur = Vec[Inst] { buf: [], n: 0 };
+}
+fn EqSyn.close_br(mut self: EqSyn, tgt: u32) {
+  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: self.cur, term: Term.Br(tgt, Vec[Val] { buf: [], n: 0 }) });
+  self.cur = Vec[Inst] { buf: [], n: 0 };
+}
+fn EqSyn.ld(mut self: EqSyn, t: IrTy, base: u32, off: u32) -> u32 {
+  self.cur.push(Inst { dst: self.nr, op: IrOp.Load(t, Val.Reg(base), off) });
+  self.tys.push(t);
+  let ln: u32 = if t == IrTy.I64 {
+    1
+  } else {
+    if t == IrTy.Ref {
+      1
+    } else {
+      if t == IrTy.F64 {
+        3
+      } else {
+        if t == IrTy.F32 {
+          2
+        } else {
+          0
+        }
+      }
+    }
+  };
+  self.lanes.push(ln);
+  let r = self.nr;
+  self.nr = self.nr + 1;
+  return r;
+}
+fn EqSyn.konst(mut self: EqSyn, v: i64) -> u32 {
+  self.cur.push(Inst { dst: self.nr, op: IrOp.Const(Val.I64(v)) });
+  self.tys.push(IrTy.I64);
+  self.lanes.push(1);
+  let r = self.nr;
+  self.nr = self.nr + 1;
+  return r;
+}
+fn EqSyn.cmp(mut self: EqSyn, k: CmpKind, x: u32, y: u32) -> u32 {
+  self.cur.push(Inst { dst: self.nr, op: IrOp.Cmp(k, Val.Reg(x), Val.Reg(y)) });
+  self.tys.push(IrTy.Bool);
+  self.lanes.push(0);
+  let r = self.nr;
+  self.nr = self.nr + 1;
+  return r;
+}
+fn EqSyn.call(mut self: EqSyn, name: string, args: Vec[Val], rty: IrTy, rlane: u32) -> u32 {
+  self.cur.push(Inst { dst: self.nr, op: IrOp.Call(name, args) });
+  self.tys.push(rty);
+  self.lanes.push(rlane);
+  let r = self.nr;
+  self.nr = self.nr + 1;
+  return r;
+}
+// one slot list: checks close blocks into the fail chain; the
+// enum variant guards brif into their bodies (the false edge
+// skips the body — the body's block count is known from the
+// count law); a trailing push-only tail closes to `rejoin`
+fn eq_emit(mut s: EqSyn, plan: Vec[CmpSlot], rejoin: u32) -> string {
+  let mut pi: usize = 0;
+  while pi < plan.len() {
+    // the fallthrough of THIS slot's check: the next block
+    // mid-plan, the rejoin at the tail
+    let last = pi + 1 >= plan.len();
+    let nxt: u32 = if last {
+      rejoin
+    } else {
+      s.blocks.len() as u32 + 1
+    };
+    let slot = plan.get(pi).get();
+    match slot {
+      CmpSlot.CI32(off) => {
+        let r1 = s.ld(IrTy.I32, s.a, off);
+        let r2 = s.ld(IrTy.I32, s.b, off);
+        let c = s.cmp(CmpKind.Ne, r1, r2);
+        s.close_check(c, nxt);
+      },
+      CmpSlot.CBool(off) => {
+        let r1 = s.ld(IrTy.I32, s.a, off);
+        let r2 = s.ld(IrTy.I32, s.b, off);
+        let c = s.cmp(CmpKind.Ne, r1, r2);
+        s.close_check(c, nxt);
+      },
+      CmpSlot.CI64(off) => {
+        let r1 = s.ld(IrTy.I64, s.a, off);
+        let r2 = s.ld(IrTy.I64, s.b, off);
+        let c = s.cmp(CmpKind.Ne, r1, r2);
+        s.close_check(c, nxt);
+      },
+      CmpSlot.CF32(off) => {
+        let r1 = s.ld(IrTy.F32, s.a, off);
+        let r2 = s.ld(IrTy.F32, s.b, off);
+        let c = s.cmp(CmpKind.FNe, r1, r2);
+        s.close_check(c, nxt);
+      },
+      CmpSlot.CF64(off) => {
+        let r1 = s.ld(IrTy.F64, s.a, off);
+        let r2 = s.ld(IrTy.F64, s.b, off);
+        let c = s.cmp(CmpKind.FNe, r1, r2);
+        s.close_check(c, nxt);
+      },
+      CmpSlot.CStr(off, loff) => {
+        let p1 = s.ld(IrTy.I32, s.a, off);
+        let l1 = s.ld(IrTy.I32, s.a, loff);
+        let p2 = s.ld(IrTy.I32, s.b, off);
+        let l2 = s.ld(IrTy.I32, s.b, loff);
+        let mut ca = Vec[Val] { buf: [], n: 0 };
+        ca.push(Val.Reg(p1));
+        ca.push(Val.Reg(l1));
+        ca.push(Val.Reg(p2));
+        ca.push(Val.Reg(l2));
+        let r = s.call("k.strequal", ca, IrTy.Bool, 0);
+        let z = s.konst(0);
+        let c = s.cmp(CmpKind.Eq, r, z);
+        s.close_check(c, nxt);
+      },
+      CmpSlot.CRef(off, child) => {
+        let sid = s.konst((EQSTEP_BASE + child as u32) as i64);
+        let fa = s.ld(IrTy.Ref, s.a, off);
+        let fb = s.ld(IrTy.Ref, s.b, off);
+        let mut ca = Vec[Val] { buf: [], n: 0 };
+        ca.push(Val.Reg(sid));
+        ca.push(Val.Reg(fa));
+        ca.push(Val.Reg(fb));
+        let _ = s.call("k.eq_push", ca, IrTy.I64, 1);
+      },
+      CmpSlot.CEnum(base, variants) => {
+        // the tag compare (its fallthrough = the guard chain —
+        // or the block after the enum when no non-empty variant
+        // follows)
+        let mut has_body = false;
+        let mut etotal: i32 = 1;
+        {
+          let mut vi0: usize = 0;
+          while vi0 < variants.len() {
+            let vp0 = variants.get(vi0).get();
+            if vp0.len() > 0 {
+              has_body = true;
+              etotal = etotal + 1 + eqstep_blocks(vp0);
+            }
+            vi0 = vi0 + 1;
+          }
+        };
+        // THE AFTER LAW: the block past this enum's whole
+        // emission — the LAST guard's false edge and every
+        // variant body's success land there (an empty-variant
+        // tag reaches it by the false edge: the level compared
+        // equal, the plan moves on). The draft rode `nxt` —
+        // blocks.len()+1 at slot start — which for a mid-plan
+        // enum points INTO the enum's own guard chain (an
+        // infinite loop whenever a mid-plan enum mixed empty and
+        // non-empty variants)
+        let after: u32 = if last {
+          rejoin
+        } else {
+          s.blocks.len() as u32 + etotal as u32
+        };
+        let tag_nxt: u32 = if has_body {
+          s.blocks.len() as u32 + 1
+        } else {
+          after
+        };
+        let t1 = s.ld(IrTy.I32, s.a, base);
+        let t2 = s.ld(IrTy.I32, s.b, base);
+        let c0 = s.cmp(CmpKind.Ne, t1, t2);
+        s.close_check(c0, tag_nxt);
+        // per non-empty variant: the guard's TRUE edge opens the
+        // body; its FALSE edge skips the body's blocks to the
+        // guard chain's next stop (the rejoin for the last one)
+        let mut vi: usize = 0;
+        while vi < variants.len() {
+          let vp = variants.get(vi).get();
+          if vp.len() > 0 {
+            let mut later = false;
+            {
+              let mut vj: usize = vi + 1;
+              while vj < variants.len() {
+                if variants.get(vj).get().len() > 0 {
+                  later = true;
+                }
+                vj = vj + 1;
+              }
+            };
+            let g1 = s.ld(IrTy.I32, s.a, base);
+            let gi = s.konst(vi as i64);
+            let cg = s.cmp(CmpKind.Eq, g1, gi);
+            let body_first = s.blocks.len() as u32 + 1;
+            let body_n = eqstep_blocks(vp);
+            let false_tgt: u32 = if later {
+              body_first + body_n as u32
+            } else {
+              after
+            };
+            s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: s.cur, term: Term.BrIf(Val.Reg(cg), body_first, Vec[Val] { buf: [], n: 0 }, false_tgt, Vec[Val] { buf: [], n: 0 }) });
+            s.cur = Vec[Inst] { buf: [], n: 0 };
+            let e = eq_emit(mut s, vp, after);
+            if e != "" {
+              return e;
+            }
+          }
+          vi = vi + 1;
+        }
+      },
+    }
+    pi = pi + 1;
+  }
+  // the trailing push-only tail (or an all-push plan) closes to
+  // the rejoin target
+  if s.cur.len() > 0 || s.blocks.len() == 0 {
+    s.close_br(rejoin);
+  }
+  return "";
+}
+// collect a plan's CRef children (recursively through enum
+// variant payloads) — every child's table slot must carry its
+// step fn, or the engine dispatches a NULL slot
+fn eqstep_children(plan: Vec[CmpSlot], mut out: Vec[i32]) {
+  let mut i: usize = 0;
+  while i < plan.len() {
+    match plan.get(i).get() {
+      CmpSlot.CRef(_, child) => {
+        let mut seen = false;
+        let mut si: usize = 0;
+        while si < out.len() {
+          if out.get(si).get() == child {
+            seen = true;
+          }
+          si = si + 1;
+        }
+        if !seen {
+          out.push(child);
+        }
+      },
+      CmpSlot.CEnum(_, variants) => {
+        let mut vi: usize = 0;
+        while vi < variants.len() {
+          eqstep_children(variants.get(vi).get(), mut out);
+          vi = vi + 1;
+        }
+      },
+      _ => {},
+    }
+    i = i + 1;
+  }
+}
+fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
+  // the used EqStep registry indices, unique ascending; the op
+  // rewrites onto the table-id Const (the isel never sees an
+  // EqStep — the native_lower_pool law's own)
+  let mut idxs = Vec[i32] { buf: [], n: 0 };
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let mut b = f.blocks.get(bi).get();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          match b.insts.get(ii).get().op {
+            IrOp.EqStep(idx) => {
+              let id = EQSTEP_BASE + idx;
+              b.insts.set(ii, Inst { dst: b.insts.get(ii).get().dst, op: IrOp.Const(Val.I64(id as i64)) });
+              let mut seen = false;
+              let mut si: usize = 0;
+              while si < idxs.len() {
+                if idxs.get(si).get() == idx as i32 {
+                  seen = true;
+                }
+                si = si + 1;
+              }
+              if !seen {
+                idxs.push(idx as i32);
+              }
+            },
+            _ => {},
+          }
+          ii = ii + 1;
+        }
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  // THE CHILD CLOSURE: a CRef slot pushes through the child's
+  // table slot — the child's step fn must ride the image even
+  // when no EqStep op names it (the draft synthesized only the
+  // op-named indices and the dispatch called an empty slot).
+  // Fixpoint: every added plan may carry its own children
+  {
+    let mut grew = true;
+    while grew {
+      grew = false;
+      let mut kids = Vec[i32] { buf: [], n: 0 };
+      let mut ci: usize = 0;
+      while ci < idxs.len() {
+        let ci2 = idxs.get(ci).get();
+        if ci2 >= 0 && ci2 < ls.cmp_plans.len() as i32 {
+          let plan = ls.cmp_plans.get(ci2 as usize).get();
+          eqstep_children(plan, mut kids);
+        }
+        ci = ci + 1;
+      }
+      let mut ki: usize = 0;
+      while ki < kids.len() {
+        let k = kids.get(ki).get();
+        let mut seen = false;
+        let mut si: usize = 0;
+        while si < idxs.len() {
+          if idxs.get(si).get() == k {
+            seen = true;
+          }
+          si = si + 1;
+        }
+        if !seen {
+          idxs.push(k);
+          grew = true;
+        }
+        ki = ki + 1;
+      }
+    }
+  };
+  // ascending (deterministic images)
+  {
+    let mut i: usize = 0;
+    while i < idxs.len() {
+      let mut j: usize = 0;
+      while j + 1 < idxs.len() - i {
+        if idxs.get(j).get() > idxs.get(j + 1).get() {
+          let t = idxs.get(j).get();
+          idxs.set(j, idxs.get(j + 1).get());
+          idxs.set(j + 1, t);
+        }
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+  };
+  let mut out = Vec[IrFunc] { buf: [], n: 0 };
+  let mut slots = Vec[WalkerSlot] { buf: [], n: 0 };
+  let mut ii2: usize = 0;
+  while ii2 < idxs.len() {
+    let idx = idxs.get(ii2).get();
+    if idx < 0 || idx >= ls.cmp_plans.len() as i32 {
+      return Result.Err("native: eq step " + format("{}", idx as i64) + " has no comparison plan");
+    }
+    let plan = ls.cmp_plans.get(idx as usize).get();
+    let nchk = eqstep_blocks(plan);
+    let mut s = EqSyn { blocks: Vec[IrBlock] { buf: [], n: 0 }, cur: Vec[Inst] { buf: [], n: 0 }, tys: Vec[IrTy] { buf: [], n: 0 }, lanes: Vec[u32] { buf: [], n: 0 }, nr: 2, a: 0, b: 1, fail_id: nchk as u32, ret_id: nchk as u32 + 1 };
+    s.tys.push(IrTy.Ref);
+    s.tys.push(IrTy.Ref);
+    s.lanes.push(1);
+    s.lanes.push(1);
+    let e = eq_emit(mut s, plan, nchk as u32 + 1);
+    if e != "" {
+      return Result.Err("native: eq step " + format("{}", idx as i64) + ": " + e);
+    }
+    // the fail + ret blocks (the emission promised their ids)
+    let mut fi2 = Vec[Inst] { buf: [], n: 0 };
+    let mut ca2 = Vec[Val] { buf: [], n: 0 };
+    let _ = s.call("k.eq_fail", ca2, IrTy.I64, 1);
+    fi2 = s.cur;
+    s.cur = Vec[Inst] { buf: [], n: 0 };
+    if s.blocks.len() as u32 != nchk as u32 {
+      return Result.Err("native: eq step " + format("{}", idx as i64) + " block count drift (" + format("{}", s.blocks.len() as i64) + " vs " + format("{}", nchk as i64) + ")");
+    }
+    s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: fi2, term: Term.Ret(Val.I64(0)) });
+    s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
+    out.push(IrFunc { name: "k.cmp." + format("{}", idx as i64), params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.Ref }], n: 2 }, ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+    slots.push(WalkerSlot { id: EQSTEP_BASE + idx as u32, fn_name: "k.cmp." + format("{}", idx as i64) });
+    ii2 = ii2 + 1;
+  }
+  return Result.Ok(WalkersOut { fns: out, slots: slots });
+}
 fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
   // the stamped ids, unique, ascending
   let mut ids = Vec[u32] { buf: [], n: 0 };
@@ -2019,66 +2466,60 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
       },
       Option.None => {},
     }
-    // the managed fields replay the layout's resolution
-    let mut fi2: usize = 0;
-    while fi2 < l.ftys.len() {
-      let ft = l.ftys.get(fi2).get();
-      let off = l.offs.get(fi2).get();
-      let mut boff: u32 = off;
+    // THE WALK ACTS: the layout's own field classification (the
+    // single home — the draft re-derived it here and released
+    // enum-field tag words as refs, a shape boot's ty_is_rc guard
+    // skips; the lanes had drifted with no test row over it)
+    let mut ai2: usize = 0;
+    while ai2 < l.acts.len() {
+      let mut boff: u32 = 0;
       let mut target = "";
-      match ft {
-        Ty.App(_, _) => {
+      match l.acts.get(ai2).get() {
+        WalkAct.WRel(off2) => {
+          boff = off2;
           target = "k.release";
         },
-        Ty.Str => {
+        WalkAct.WSrel(off2) => {
+          boff = off2;
           target = "k.srelease";
         },
-        Ty.Slice(_) => {
-          target = "k.srelease";
-        },
-        Ty.Fn(_, _) => {
-          // the capture box rides lane 1 of the fn pair
-          boff = off + 4;
-          target = "k.release";
-        },
-        _ => {
-          target = "";
+        WalkAct.WWrel(off2) => {
+          boff = off2;
+          target = "k.wrelease";
         },
       }
-      if target != "" {
-        // R4 THE WIDTH LAW: the load mirrors the STORE width per
-        // field kind — Str/Slice/Fn fields park their ptr/box
-        // halves as 4-byte i32 lanes (the ctor's Store(I32) at
-        // the pair's off), so an i64 load swallows the adjacent
-        // len half and srelease walks a wild pointer (the min8
-        // first-exec catch; wasm survived by its 32-bit memory).
-        // THE REF-WIDTH LAW (session 51): a struct-ref field
-        // parks in a 4-BYTE lane too (the wasm-shaped layout —
-        // the native heap under 4GiB makes the low 32 bits the
-        // whole reference); the old full-width i64 load happened
-        // to work for a lone ref at an 8-aligned offset and
-        // misaligned EVERY second ref (the two-Kid arm64
-        // refusal). App/Fn fields ride Load(Ref) — the 4-byte
-        // width, and on mac the isel's reconstruction entry
-        // rebuilds the window pointer; Str/Slice halves ride
-        // plain I32 (k.srelease's own dual test normalizes)
-        let ldty = if target == "k.srelease" {
-          IrTy.I32
-        } else {
-          IrTy.Ref
-        };
-        insts.push(Inst { dst: nr, op: IrOp.Load(ldty, Val.Reg(0), boff) });
-        nr = nr + 1;
-        tys.push(ldty);
-        lanes.push(1);
-        let mut ca2 = Vec[Val] { buf: [], n: 0 };
-        ca2.push(Val.Reg(nr - 1));
-        insts.push(Inst { dst: nr, op: IrOp.Call(target, ca2) });
-        nr = nr + 1;
-        tys.push(IrTy.I64);
-        lanes.push(1);
-      }
-      fi2 = fi2 + 1;
+      // R4 THE WIDTH LAW: the load mirrors the STORE width per
+      // field kind — Str/Slice/Fn fields park their ptr/box
+      // halves as 4-byte i32 lanes (the ctor's Store(I32) at
+      // the pair's off), so an i64 load swallows the adjacent
+      // len half and srelease walks a wild pointer (the min8
+      // first-exec catch; wasm survived by its 32-bit memory).
+      // THE REF-WIDTH LAW (session 51): a struct-ref field
+      // parks in a 4-BYTE lane too (the wasm-shaped layout —
+      // the native heap under 4GiB makes the low 32 bits the
+      // whole reference); the old full-width i64 load happened
+      // to work for a lone ref at an 8-aligned offset and
+      // misaligned EVERY second ref (the two-Kid arm64
+      // refusal). App/Fn fields ride Load(Ref) — the 4-byte
+      // width, and on mac the isel's reconstruction entry
+      // rebuilds the window pointer; Str/Slice halves ride
+      // plain I32 (k.srelease's own dual test normalizes)
+      let ldty = if target == "k.srelease" {
+        IrTy.I32
+      } else {
+        IrTy.Ref
+      };
+      insts.push(Inst { dst: nr, op: IrOp.Load(ldty, Val.Reg(0), boff) });
+      nr = nr + 1;
+      tys.push(ldty);
+      lanes.push(1);
+      let mut ca2 = Vec[Val] { buf: [], n: 0 };
+      ca2.push(Val.Reg(nr - 1));
+      insts.push(Inst { dst: nr, op: IrOp.Call(target, ca2) });
+      nr = nr + 1;
+      tys.push(IrTy.I64);
+      lanes.push(1);
+      ai2 = ai2 + 1;
     }
     let mut blocks = Vec[IrBlock] { buf: [], n: 0 };
     blocks.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: insts, term: Term.Ret(Val.I64(0)) });
@@ -2497,6 +2938,29 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   wslots = wo.slots;
                 },
               }
+              // N1.1g cut 1: the eq step synthesis — same law as
+              // the walkers (synth before reachability; the
+              // steps' k.eq_fail/k.strequal calls pull the rt
+              // fns; the slots join the ONE bss table's fill at
+              // ids 1024+); the pass also rewrites every EqStep
+              // onto its table-id Const
+              match native_synth_eqsteps(funcs, ls) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(eo) => {
+                  let mut ei: usize = 0;
+                  while ei < eo.fns.len() {
+                    funcs.push(eo.fns.get(ei).get());
+                    ei = ei + 1;
+                  }
+                  let mut ei2: usize = 0;
+                  while ei2 < eo.slots.len() {
+                    wslots.push(eo.slots.get(ei2).get());
+                    ei2 = ei2 + 1;
+                  }
+                },
+              }
               // reachability from the entry (BFS over Call
               // targets; the prelude's dead fns drop out). The
               // walkers seed the queue too — they ride the image's
@@ -2671,6 +3135,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 // N1.1f cut 6: the FNV hash family (hashed
                 // collections + .hash() — the kernel_eq twin)
                 let mut wants_fnv = false;
+                // N1.1g cut 1: the eq engine (struct == through
+                // the comparison steps — the kernel_eq twin)
+                let mut wants_eq = false;
                 let mut fi4: usize = 0;
                 while fi4 < ordered.len() {
                   let f4 = ordered.get(fi4).get();
@@ -2722,6 +3189,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                           }
                           if tn2 == "k.fnv_bool" || tn2 == "k.fnv_i32" || tn2 == "k.fnv_i64" || tn2 == "k.fnv_f32" || tn2 == "k.fnv_f64" || tn2 == "k.fnv_str" {
                             wants_fnv = true;
+                          }
+                          if tn2 == "k.eq" {
+                            wants_eq = true;
                           }
                         },
                         _ => {},
@@ -2810,6 +3280,18 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("k.fnv_f32");
                   rt.push("k.fnv_f64");
                   rt.push("k.fnv_str");
+                }
+                if wants_eq {
+                  // N1.1g cut 1: the eq engine travels together
+                  // (the worklist, the memo, the sentinel law)
+                  rt.push("k.eq");
+                  rt.push("k.eq_scratch");
+                  rt.push("k.eq_push");
+                  rt.push("k.eq_grow");
+                  rt.push("k.eq_fail");
+                  rt.push("k.eq_memo_find");
+                  rt.push("k.eq_memo_grey");
+                  rt.push("k.eq_memo_grow");
                 }
                 if wants_io {
                   // R3: the io family travels together (the
@@ -2947,7 +3429,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
                                 bad = tn8;
                               }
                             }

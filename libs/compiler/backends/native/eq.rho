@@ -1,0 +1,947 @@
+// eq.rho — the eq ENGINE's amd64 seat (N1.1g cut 1): the
+// wasm kernel_eq twin as hand-asm rt fns. THE LAWS (each the
+// wasm engine's own, kernel_eq.rho):
+//   - the worklist {step, a, b} as 24-byte entries; sp points at
+//     the LAST pushed entry; empty = sbase - 24;
+//   - a run's bottom = the entry sp + 24 (the loop pops until
+//     sp falls below it — nested runs stack above);
+//   - the memo: an open-addressed table of 32-byte entries
+//     {stamp u64@0, a@8, b@16, color@24}; a monotonic u64 run
+//     counter stamps every write so stale entries read as free;
+//   - grey (1) marks an in-flight pair, black (2) a settled one;
+//     a sentinel entry (step 0, the memo entry as its a) pops
+//     only after every descendant settled, black-marking the
+//     pair — a grey re-probe is the CYCLE PANIC (the exact wasm
+//     stderr line + exit 101);
+//   - growth: the worklist doubles (copy the live region,
+//     re-base sp/sbase/stop); the memo doubles at half-full
+//     (keep the current run's and every grey entry — a suspended
+//     outer run's greys are its cycle detection).
+// REGISTER LAW: the helpers clobber only caller-saved regs; the
+// engine parks its loop state in rbx/r12..r15 (the callee-saved
+// exclusion law — the isel fns never touch them; the STEP fns
+// are isel fns, called indirectly through the bss table).
+// THE STATE BLOCK (bss +16384, demand-zero): sp@0 sbase@8
+// stop@16 mbase@24 mcap@32 mfill@40 run@48 result@56 (qwords;
+// the hash engine's block reserves +16448..16512, nalloc's
+// cell rides +16512).
+use emit.Asm;
+use mn.mn_push;
+use mn.mn_pop;
+use mn.mn_ret;
+use mn.mn_movabs;
+use mn.mn_mov_r64_r64;
+use mn.mn_mov_r64_imm32;
+use mn.mn_test_rr;
+use mn.mn_jne;
+use mn.mn_je;
+use mn.mn_jb;
+use mn.mn_cmp_r64_r64;
+use mn.mn_call_reg;
+use mn.mn_mov_r64_mr_idx8;
+use mn.mn_shl_r64_imm;
+use mn.mn_shr_r64_imm;
+use mn.mn_imul_r64;
+use mn.mn_add_r_imm8;
+use mn.mn_add_rsp_imm8;
+use mn.mn_sub_rsp_imm8;
+use mn.mn_dec_r64;
+const EQ_STATE: i64 = 6291456 + 16384;
+// ---- the r12-based state forms (r12 = the state base in every
+// fn that loads it; REX.WB fixed bytes, no generality) --------
+// mov rax, qword [r12+disp8] (49 8B 44 24 dd)
+fn eq_ld_rax(mut a: Asm, disp: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(disp as u8);
+}
+// mov qword [r12+disp8], rax (49 89 44 24 dd)
+fn eq_st_rax(mut a: Asm, disp: i32) {
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(disp as u8);
+}
+// cmp qword [r12+disp8], imm8 (4A 83 7C 24 dd ii)
+fn eq_cmp0(mut a: Asm, disp: i32) {
+  // REX.WB = 0x49 (r12 rides the BASE — the draft's 0x4A set X,
+  // turning the form into [rsp+r12] and faulting the very first
+  // probe)
+  a.emit8(73);
+  a.emit8(131);
+  a.emit8(124);
+  a.emit8(36);
+  a.emit8(disp as u8);
+  a.emit8(0);
+}
+// inc qword [r12+disp8] (49 FF 44 24 dd)
+fn eq_inc(mut a: Asm, disp: i32) {
+  a.emit8(73);
+  a.emit8(255);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(disp as u8);
+}
+// sub qword [r12+disp8], imm8 (49 83 6C 24 dd ii)
+fn eq_subi(mut a: Asm, disp: i32, imm: i32) {
+  a.emit8(73);
+  a.emit8(131);
+  a.emit8(108);
+  a.emit8(36);
+  a.emit8(disp as u8);
+  a.emit8(imm as u8);
+}
+// mov dword [r12+disp8], imm32 (41 C7 44 24 dd ....)
+fn eq_sti32(mut a: Asm, disp: i32, imm: i32) {
+  a.emit8(65);
+  a.emit8(199);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(disp as u8);
+  a.emit8(imm as u8);
+  a.emit8((imm >> 8) as u8);
+  a.emit8((imm >> 16) as u8);
+  a.emit8((imm >> 24) as u8);
+}
+// add rax, qword [r12+disp8] (49 03 44 24 dd)
+fn eq_add_rax(mut a: Asm, disp: i32) {
+  a.emit8(73);
+  a.emit8(3);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(disp as u8);
+}
+// add rdx, qword [r12+disp8] (49 03 54 24 dd)
+fn eq_add_rdx(mut a: Asm, disp: i32) {
+  a.emit8(73);
+  a.emit8(3);
+  a.emit8(84);
+  a.emit8(36);
+  a.emit8(disp as u8);
+}
+// mov rdx, qword [r12+disp8] (49 8B 54 24 dd)
+fn eq_ld_rdx(mut a: Asm, disp: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(84);
+  a.emit8(36);
+  a.emit8(disp as u8);
+}
+// ---- the rsp-slot forms (the engine's a/b frame) -----------
+// mov rax, qword [rsp] (48 8B 04 24)
+fn eq_rax_rsp(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(4);
+  a.emit8(36);
+}
+// mov rax, qword [rsp+8] (48 8B 44 24 08)
+fn eq_rax_rsp8(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(8);
+}
+// mov qword [rsp], rax (48 89 04 24)
+fn eq_rsp_rax(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(4);
+  a.emit8(36);
+}
+// mov qword [rsp+8], rax (48 89 44 24 08)
+fn eq_rsp8_rax(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(8);
+}
+// mov rdi, qword [rsp] (48 8B 3C 24)
+fn eq_rdi_rsp(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(60);
+  a.emit8(36);
+}
+// mov rsi, qword [rsp+8] (48 8B 74 24 08)
+fn eq_rsi_rsp8(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(116);
+  a.emit8(36);
+  a.emit8(8);
+}
+// mov r15, qword [rax + r15*8] — no; the table load rides the
+// idx8 author. mov rax, [r15] (49 8B 07) / [r15+8] (49 8B 47)
+// / [r15+16]
+fn eq_rax_r15(mut a: Asm, disp: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(71);
+  a.emit8(disp as u8);
+}
+// xor eax,eax / edi,edi / edx,edx (31 C0 / FF / D2)
+fn eq_xor(mut a: Asm, r: i32) {
+  a.emit8(49);
+  let m = 192 | (r & 7) << 3 | r & 7;
+  a.emit8(m as u8);
+}
+// jmp rel32 (E9 — no unconditional-jump author)
+fn eq_jmp(mut a: Asm, label: string) {
+  a.emit8(233);
+  a.rel32(label, 0);
+}
+// jbe rel32 (0F 86 — the unsigned growth test; no author)
+fn eq_jbe(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(134);
+  a.rel32(label, 0);
+}
+// jae rel32 (0F 83 — the unsigned no-grow twin)
+fn eq_jae(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(131);
+  a.rel32(label, 0);
+}
+// the cycle panic: "panic: eq cycle\n" to fd 2 + exit(101) —
+// the trap law's own bytes (the message rides the stream behind
+// a jmp, lea rip-relative picks it up)
+fn eq_trap(mut a: Asm) {
+  let ml = "rt_eqcyc_m";
+  let full = "panic: eq cycle\n";
+  eq_jmp(mut a, ml + "over");
+  a.label(ml);
+  {
+    let mut z = 0;
+    while z < len(full) as i32 {
+      a.emit8(full[z as usize]);
+      z = z + 1;
+    }
+  };
+  a.label(ml + "over");
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(53);
+  a.rel32(ml, 0);
+  mn_mov_r64_imm32(mut a, 7, 2);
+  mn_mov_r64_imm32(mut a, 2, len(full) as i32);
+  a.emit8(199);
+  a.emit8(192);
+  a.emit8(1);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(15);
+  a.emit8(5);
+  mn_mov_r64_imm32(mut a, 7, 101);
+  a.emit8(199);
+  a.emit8(192);
+  a.emit8(60);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(15);
+  a.emit8(5);
+}
+
+// ---- k.eq(rdi=step, rsi=a, rdx=b) -> eax: the engine loop ---
+pub fn rt_eq_amd64(mut a: Asm) {
+  mn_movabs(mut a, 12, EQ_STATE);
+  eq_cmp0(mut a, 8);
+  mn_jne(mut a, "rt_eq_have");
+  // the lazy scratch (3 pushes keep the call aligned: entry
+  // rsp%16==8, -24 lands 0)
+  mn_push(mut a, 2);
+  mn_push(mut a, 6);
+  mn_push(mut a, 7);
+  a.emit8(232);
+  a.rel32("fn_k.eq_scratch", 0);
+  mn_pop(mut a, 7);
+  mn_pop(mut a, 6);
+  mn_pop(mut a, 2);
+  a.label("rt_eq_have");
+  // the a/b frame (16 bytes; the %16==8 discipline holds, every
+  // call below rides its own sub/add 8)
+  mn_sub_rsp_imm8(mut a, 16);
+  eq_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 3, 0);
+  eq_ld_rax(mut a, 8);
+  mn_mov_r64_r64(mut a, 13, 0);
+  eq_inc(mut a, 48);
+  eq_sti32(mut a, 56, 1);
+  // THE BOUND OFFSET LAW: the run's bottom rides as an OFFSET
+  // from sbase (entry_sp + 24 - entry_sbase), not an absolute
+  // address — a growth mid-run moves the whole region and an
+  // absolute bottom lands below every new sp, unbounding the
+  // pop loop past the region into wild memory (the deep-chain
+  // crash). Growth preserves the offset (sp_new - sbase_new =
+  // sp_old - sbase_old), so the compare stays exact
+  mn_mov_r64_r64(mut a, 14, 3);
+  mn_add_r_imm8(mut a, 14, 24);
+  // 29 /r (rm -= reg) — the 2B form swaps the operand seats and
+  // the draft's modrm under it subtracted r14 FROM r13
+  a.emit8(79);
+  a.emit8(41);
+  a.emit8(238);
+  // the initial push (the args still seated: rdi=step, rsi=a,
+  // rdx=b — the engine's own arg seats ARE the push's)
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.eq_push", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  a.label("rt_eq_loop");
+  eq_cmp0(mut a, 56);
+  mn_je(mut a, "rt_eq_restore");
+  // r15 = sp - sbase_now (the offset-space bound compare); the
+  // pop reads a/b THROUGH the absolute sp — reloaded into r15
+  // below (the draft loaded the step first and the a/b reads
+  // went through the id, not the entry)
+  eq_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 15, 0);
+  eq_ld_rax(mut a, 8);
+  a.emit8(76);
+  a.emit8(43);
+  a.emit8(248);
+  mn_cmp_r64_r64(mut a, 15, 14);
+  // jl rel32 (0F 8C) — THE SIGNED BOUND: the offset goes
+  // NEGATIVE below the region (empty = sbase-24 = off -24) and
+  // the unsigned jb read it as a huge value, unbounding the pop
+  // descent past the region (the second deep-chain crash)
+  a.emit8(15);
+  a.emit8(140);
+  a.rel32("rt_eq_restore", 0);
+  eq_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 15, 0);
+  eq_rax_r15(mut a, 8);
+  eq_rsp_rax(mut a);
+  eq_rax_r15(mut a, 16);
+  eq_rsp8_rax(mut a);
+  eq_rax_r15(mut a, 0);
+  mn_mov_r64_r64(mut a, 15, 0);
+  eq_subi(mut a, 0, 24);
+  mn_test_rr(mut a, 15, 15);
+  mn_jne(mut a, "rt_eq_step");
+  // the sentinel: black-mark the pair (a-slot = the memo entry)
+  eq_rax_rsp(mut a);
+  a.emit8(199);
+  a.emit8(64);
+  a.emit8(24);
+  a.emit8(2);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  eq_jmp(mut a, "rt_eq_loop");
+  a.label("rt_eq_step");
+  // the memo probe
+  eq_rdi_rsp(mut a);
+  eq_rsi_rsp8(mut a);
+  a.emit8(232);
+  a.rel32("fn_k.eq_memo_find", 0);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, "rt_eq_hit");
+  // fresh: grey-mark, the sentinel, the step fn
+  eq_rdi_rsp(mut a);
+  eq_rsi_rsp8(mut a);
+  a.emit8(232);
+  a.rel32("fn_k.eq_memo_grey", 0);
+  mn_mov_r64_r64(mut a, 6, 0);
+  eq_xor(mut a, 7);
+  eq_xor(mut a, 2);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.eq_push", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  // the step fn through the bss table (id*8)
+  mn_movabs(mut a, 0, 6291456);
+  mn_mov_r64_mr_idx8(mut a, 11, 0, 15);
+  eq_rdi_rsp(mut a);
+  eq_rsi_rsp8(mut a);
+  mn_sub_rsp_imm8(mut a, 8);
+  mn_call_reg(mut a, 11);
+  mn_add_rsp_imm8(mut a, 8);
+  eq_jmp(mut a, "rt_eq_loop");
+  a.label("rt_eq_hit");
+  // grey -> the cycle panic; black -> next entry
+  a.emit8(131);
+  a.emit8(120);
+  a.emit8(24);
+  a.emit8(1);
+  mn_je(mut a, "rt_eq_cycle");
+  eq_jmp(mut a, "rt_eq_loop");
+  a.label("rt_eq_cycle");
+  eq_trap(mut a);
+  a.label("rt_eq_restore");
+  // sp = saved_sp - saved_sbase + sbase_now (a growth may have
+  // moved the region mid-run); result in eax
+  mn_mov_r64_r64(mut a, 0, 3);
+  a.emit8(76);
+  a.emit8(41);
+  a.emit8(232);
+  eq_add_rax(mut a, 8);
+  eq_st_rax(mut a, 0);
+  eq_ld_rax(mut a, 56);
+  mn_add_rsp_imm8(mut a, 16);
+  mn_ret(mut a);
+}
+// mov rXX, qword [r10+disp8] — the helpers' state base (r10,
+// never clobbered after load; the engine's r12 park is safe)
+// rax: 49 8B 42 dd
+fn eqX_ld_rax(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(66);
+  a.emit8(d as u8);
+}
+// rcx: 49 8B 4A dd
+fn eqX_ld_rcx(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(74);
+  a.emit8(d as u8);
+}
+// rdx: 49 8B 52 dd
+fn eqX_ld_rdx(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(82);
+  a.emit8(d as u8);
+}
+// mov qword [r10+dd], rax (49 89 42 dd)
+fn eqX_st_rax(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(66);
+  a.emit8(d as u8);
+}
+// mov qword [r10+dd], rcx (49 89 4A dd)
+fn eqX_st_rcx(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(d as u8);
+}
+// mov qword [r10+dd], rdx (49 89 52 dd)
+fn eqX_st_rdx(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(82);
+  a.emit8(d as u8);
+}
+// ---- k.eq_scratch: the lazy state init (nalloc's two blocks) -
+pub fn rt_eq_scratch_amd64(mut a: Asm) {
+  mn_mov_r64_imm32(mut a, 7, 2048);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_nalloc", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_movabs(mut a, 10, EQ_STATE);
+  eqX_st_rax(mut a, 8);
+  // stop = sbase + 2048; sp = sbase - 24 (the 2048 rides an
+  // imm32 load — the imm8 authors truncate past 127, the first
+  // exec's stop==sbase made every push grow into nothing)
+  mn_mov_r64_imm32(mut a, 1, 2048);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(193);
+  eqX_st_rcx(mut a, 16);
+  mn_mov_r64_r64(mut a, 1, 0);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(233);
+  a.emit8(24);
+  eqX_st_rcx(mut a, 0);
+  mn_mov_r64_imm32(mut a, 7, 4096);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_nalloc", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  eqX_st_rax(mut a, 24);
+  eq_sti32v2(mut a, 32, 128);
+  eq_sti32v2(mut a, 40, 0);
+  mn_ret(mut a);
+}
+// mov dword [r10+dd], imm32 (41 C7 42 dd ..)
+fn eq_sti32v2(mut a: Asm, d: i32, imm: i32) {
+  a.emit8(65);
+  a.emit8(199);
+  a.emit8(66);
+  a.emit8(d as u8);
+  a.emit8(imm as u8);
+  a.emit8((imm >> 8) as u8);
+  a.emit8((imm >> 16) as u8);
+  a.emit8((imm >> 24) as u8);
+}
+// ---- k.eq_push(rdi=step, rsi=a, rdx=b) ----------------------
+pub fn rt_eq_push_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, EQ_STATE);
+  eqX_ld_rax(mut a, 0);
+  mn_add_r_imm8(mut a, 0, 24);
+  // cmp rax, stop (49 3B 42 10)
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(66);
+  a.emit8(16);
+  eq_jbe(mut a, "rt_eqp_ok");
+  mn_push(mut a, 2);
+  mn_push(mut a, 6);
+  mn_push(mut a, 7);
+  a.emit8(232);
+  a.rel32("fn_k.eq_grow", 0);
+  mn_pop(mut a, 7);
+  mn_pop(mut a, 6);
+  mn_pop(mut a, 2);
+  a.label("rt_eqp_ok");
+  // sp += 24 (49 83 44 24 00 18 — the SIB form; the draft's
+  // modrm 0x66 dropped the SIB and addressed rsi)
+  a.emit8(73);
+  a.emit8(131);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(0);
+  a.emit8(24);
+  eqX_ld_rax(mut a, 0);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(56);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(112);
+  a.emit8(8);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(80);
+  a.emit8(16);
+  mn_ret(mut a);
+}
+// ---- k.eq_grow: double the worklist, copy the live region ---
+// (rdi = newsize across nalloc — its own clobber law; the
+// newbase/newstop park on the stack across the copy loop)
+pub fn rt_eq_grow_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, EQ_STATE);
+  eqX_ld_rax(mut a, 16);
+  a.emit8(73);
+  a.emit8(43);
+  a.emit8(66);
+  a.emit8(8);
+  mn_shl_r64_imm(mut a, 0, 1);
+  mn_mov_r64_r64(mut a, 7, 0);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_nalloc", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  // rax = newbase, rdi = newsize: newstop = rax + rdi
+  mn_mov_r64_r64(mut a, 2, 0);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(250);
+  mn_push(mut a, 0);
+  mn_push(mut a, 2);
+  // count = sp - sbase; src = sbase; dst = the pushed newbase
+  eqX_ld_rax(mut a, 0);
+  a.emit8(73);
+  a.emit8(43);
+  a.emit8(66);
+  a.emit8(8);
+  mn_mov_r64_r64(mut a, 6, 0);
+  eqX_ld_rax(mut a, 8);
+  mn_mov_r64_r64(mut a, 7, 0);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(76);
+  a.emit8(36);
+  a.emit8(8);
+  a.label("rt_eqg_cpy");
+  mn_test_rr(mut a, 6, 6);
+  mn_je(mut a, "rt_eqg_done");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(7);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(1);
+  mn_add_r_imm8(mut a, 7, 8);
+  mn_add_r_imm8(mut a, 1, 8);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(238);
+  a.emit8(8);
+  eq_jmp(mut a, "rt_eqg_cpy");
+  a.label("rt_eqg_done");
+  mn_pop(mut a, 2);
+  mn_pop(mut a, 0);
+  // sp = newbase + (sp - sbase_OLD); sbase = newbase; stop =
+  // newstop. THE SUBTRACT-FIRST LAW: the offset must come off
+  // the OLD sbase — storing sbase first (an earlier draft) made
+  // the sub read the NEW base and sp never re-based, the pushes
+  // crawling past the old region into the heap blocks
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(122);
+  a.emit8(0);
+  a.emit8(73);
+  a.emit8(43);
+  a.emit8(122);
+  a.emit8(8);
+  eqX_st_rax(mut a, 8);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(199);
+  eqX_st_rax(mut a, 0);
+  eqX_st_rdx(mut a, 16);
+  mn_ret(mut a);
+}
+// ---- k.eq_fail: result = 0 ----------------------------------
+pub fn rt_eq_fail_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, EQ_STATE);
+  eq_sti32v2(mut a, 56, 0);
+  mn_ret(mut a);
+}
+// the (a,b) mix into rax (rdi=a, rsi=b preserved; rdx/rcx temps)
+fn eq_mix(mut a: Asm) {
+  mn_movabs(mut a, 2, 2654435761);
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_imul_r64(mut a, 0, 2);
+  mn_movabs(mut a, 2, 40503);
+  mn_mov_r64_r64(mut a, 1, 6);
+  mn_imul_r64(mut a, 1, 2);
+  a.emit8(72);
+  a.emit8(49);
+  a.emit8(200);
+  mn_mov_r64_r64(mut a, 1, 0);
+  mn_shr_r64_imm(mut a, 1, 16);
+  a.emit8(72);
+  a.emit8(49);
+  a.emit8(200);
+}
+// ---- k.eq_memo_find(rdi=a, rsi=b) -> rax: the entry or 0 ----
+// (rax = idx, rcx = mask/scratch, rdx = entry, r11 = the probe
+// budget; r10 = the state base)
+pub fn rt_eq_memo_find_amd64(mut a: Asm) {
+  eq_mix(mut a);
+  mn_movabs(mut a, 10, EQ_STATE);
+  eqX_ld_rcx(mut a, 32);
+  // the probe budget (the wasm law's own bound: cap probes, then
+  // a defined miss — the draft never seeded r11)
+  a.emit8(75);
+  a.emit8(137);
+  a.emit8(203);
+  mn_dec_r64(mut a, 1);
+  a.emit8(72);
+  a.emit8(33);
+  a.emit8(200);
+  a.label("rt_eqmf_probe");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_shl_r64_imm(mut a, 2, 5);
+  a.emit8(73);
+  a.emit8(3);
+  a.emit8(82);
+  a.emit8(24);
+  // rdx = entry; stamp == 0 -> miss
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(58);
+  a.emit8(0);
+  mn_je(mut a, "rt_eqmf_miss");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(10);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(74);
+  a.emit8(48);
+  mn_jne(mut a, "rt_eqmf_next");
+  a.emit8(72);
+  a.emit8(57);
+  a.emit8(122);
+  a.emit8(8);
+  mn_jne(mut a, "rt_eqmf_next");
+  a.emit8(72);
+  a.emit8(57);
+  a.emit8(114);
+  a.emit8(16);
+  mn_jne(mut a, "rt_eqmf_next");
+  mn_mov_r64_r64(mut a, 0, 2);
+  mn_ret(mut a);
+  a.label("rt_eqmf_next");
+  mn_dec_r64(mut a, 11);
+  mn_je(mut a, "rt_eqmf_miss");
+  a.emit8(255);
+  a.emit8(192);
+  eqX_ld_rcx(mut a, 32);
+  mn_dec_r64(mut a, 1);
+  a.emit8(72);
+  a.emit8(33);
+  a.emit8(200);
+  eq_jmp(mut a, "rt_eqmf_probe");
+  a.label("rt_eqmf_miss");
+  eq_xor(mut a, 0);
+  mn_ret(mut a);
+}
+// the claim writes: stamp=run, a, b, color=1 (rdx = entry)
+fn eq_claim(mut a: Asm) {
+  eqX_ld_rax(mut a, 48);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(2);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(122);
+  a.emit8(8);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(114);
+  a.emit8(16);
+  a.emit8(199);
+  a.emit8(66);
+  a.emit8(24);
+  a.emit8(1);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+}
+// ---- k.eq_memo_grey(rdi=a, rsi=b) -> rax: the grey entry ----
+pub fn rt_eq_memo_grey_amd64(mut a: Asm) {
+  a.label("rt_eqmg_entry");
+  mn_movabs(mut a, 10, EQ_STATE);
+  // the load factor: mfill*2 >= mcap -> grow first (args parked)
+  eqX_ld_rax(mut a, 40);
+  mn_shl_r64_imm(mut a, 0, 1);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(66);
+  a.emit8(32);
+  mn_jb(mut a, "rt_eqmg_ok");
+  mn_push(mut a, 6);
+  mn_push(mut a, 7);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.eq_memo_grow", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_pop(mut a, 7);
+  mn_pop(mut a, 6);
+  mn_movabs(mut a, 10, EQ_STATE);
+  a.label("rt_eqmg_ok");
+  eq_mix(mut a);
+  mn_movabs(mut a, 10, EQ_STATE);
+  eqX_ld_rcx(mut a, 32);
+  // the probe budget (the wasm law's own bound)
+  a.emit8(75);
+  a.emit8(137);
+  a.emit8(203);
+  mn_dec_r64(mut a, 1);
+  a.emit8(72);
+  a.emit8(33);
+  a.emit8(200);
+  a.label("rt_eqmg_probe");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_shl_r64_imm(mut a, 2, 5);
+  a.emit8(73);
+  a.emit8(3);
+  a.emit8(82);
+  a.emit8(24);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(58);
+  a.emit8(0);
+  mn_je(mut a, "rt_eqmg_claim_new");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(10);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(74);
+  a.emit8(48);
+  mn_je(mut a, "rt_eqmg_next");
+  // stale: claimable only when NOT grey — a suspended outer
+  // run's greys are its cycle detection (the wasm claimable law:
+  // stamp==0 || (stamp!=run && color!=grey); the draft claimed
+  // every stale slot unconditionally)
+  a.emit8(131);
+  a.emit8(122);
+  a.emit8(24);
+  a.emit8(1);
+  mn_je(mut a, "rt_eqmg_next");
+  eq_claim(mut a);
+  mn_mov_r64_r64(mut a, 0, 2);
+  mn_ret(mut a);
+  a.label("rt_eqmg_next");
+  mn_dec_r64(mut a, 11);
+  mn_je(mut a, "rt_eqmg_full");
+  a.emit8(255);
+  a.emit8(192);
+  eqX_ld_rcx(mut a, 32);
+  mn_dec_r64(mut a, 1);
+  a.emit8(72);
+  a.emit8(33);
+  a.emit8(200);
+  eq_jmp(mut a, "rt_eqmg_probe");
+  a.label("rt_eqmg_claim_new");
+  eq_claim(mut a);
+  a.emit8(73);
+  a.emit8(255);
+  a.emit8(66);
+  a.emit8(40);
+  mn_mov_r64_r64(mut a, 0, 2);
+  mn_ret(mut a);
+  a.label("rt_eqmg_full");
+  // a saturated table: the defined escape is grow + retry (the
+  // wasm probe law's own bound)
+  mn_push(mut a, 6);
+  mn_push(mut a, 7);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.eq_memo_grow", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_pop(mut a, 7);
+  mn_pop(mut a, 6);
+  eq_jmp(mut a, "rt_eqmg_entry");
+}
+// ---- k.eq_memo_grow: double, rehash the live law -----------
+// (keep: stamp == run, or color == grey — a suspended outer
+// run's greys ARE its cycle detection; the old region leaks per
+// the kernel heap law, growth is rare. r8 = newbase, r9 = mask,
+// r11 = the parked old entry; rsi/rcx walk, rdi/rsi the mix
+// keys, rax/rdx temps)
+pub fn rt_eq_memo_grow_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, EQ_STATE);
+  eqX_ld_rax(mut a, 32);
+  mn_shl_r64_imm(mut a, 0, 6);
+  mn_mov_r64_r64(mut a, 7, 0);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_nalloc", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  // mov r8, rax = 49 89 C0 (the newbase)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(192);
+  eqX_ld_rax(mut a, 32);
+  mn_shl_r64_imm(mut a, 0, 1);
+  mn_dec_r64(mut a, 0);
+  // mov r9, rax = 49 89 C1 (the newcap mask)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(193);
+  eqX_ld_rax(mut a, 24);
+  mn_mov_r64_r64(mut a, 6, 0);
+  eqX_ld_rcx(mut a, 32);
+  a.label("rt_eqmg2_walk");
+  mn_test_rr(mut a, 1, 1);
+  mn_je(mut a, "rt_eqmg2_done");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(6);
+  mn_test_rr(mut a, 0, 0);
+  mn_je(mut a, "rt_eqmg2_skip");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(22);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(66);
+  a.emit8(48);
+  mn_je(mut a, "rt_eqmg2_keep");
+  a.emit8(131);
+  a.emit8(126);
+  a.emit8(24);
+  a.emit8(1);
+  mn_je(mut a, "rt_eqmg2_keep");
+  eq_jmp(mut a, "rt_eqmg2_skip");
+  a.label("rt_eqmg2_keep");
+  mn_mov_r64_r64(mut a, 11, 6);
+  // THE COUNT PARK: rcx carries the walk count, and eq_mix and
+  // the probe both use rcx as scratch — the draft lost the count
+  // on every kept entry and walked past the old region into
+  // wild memory (the deep-chain grow's crash). Parked on the
+  // stack — no calls ride the keep body, alignment is moot
+  a.emit8(81);
+  // rdi = [rsi+8] (the a key), rsi = [rsi+16] (the b key) — the
+  // draft's modrm bytes read [rdi+8] and a mod-10 (disp32) form
+  // that desynced the whole stream
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(126);
+  a.emit8(8);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(118);
+  a.emit8(16);
+  eq_mix(mut a);
+  a.emit8(76);
+  a.emit8(33);
+  a.emit8(200);
+  a.label("rt_eqmg2_probe");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_shl_r64_imm(mut a, 2, 5);
+  a.emit8(76);
+  a.emit8(1);
+  a.emit8(194);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(58);
+  a.emit8(0);
+  mn_je(mut a, "rt_eqmg2_slot");
+  a.emit8(255);
+  a.emit8(192);
+  a.emit8(76);
+  a.emit8(33);
+  a.emit8(200);
+  eq_jmp(mut a, "rt_eqmg2_probe");
+  a.label("rt_eqmg2_slot");
+  // copy the 32 bytes [r11] -> [rdx] — the reads ride REX.B
+  // (rm 011 + B = r11; the draft's no-REX forms read RBX, the
+  // engine's saved-sp park, and hashed garbage into the table)
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(3);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(2);
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(75);
+  a.emit8(8);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(8);
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(75);
+  a.emit8(16);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(16);
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(75);
+  a.emit8(24);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(24);
+  mn_mov_r64_r64(mut a, 6, 11);
+  a.emit8(89);
+  a.label("rt_eqmg2_skip");
+  mn_add_r_imm8(mut a, 6, 32);
+  mn_dec_r64(mut a, 1);
+  eq_jmp(mut a, "rt_eqmg2_walk");
+  a.label("rt_eqmg2_done");
+  // mbase = r8: [r10+24] — REX must carry R AND B (4D; the draft's
+  // 4B set X instead of R, naming rax and storing the last hash
+  // as mbase); mcap <<= 1
+  a.emit8(77);
+  a.emit8(137);
+  a.emit8(66);
+  a.emit8(24);
+  eqX_ld_rax(mut a, 32);
+  mn_shl_r64_imm(mut a, 0, 1);
+  eqX_st_rax(mut a, 32);
+  mn_ret(mut a);
+}

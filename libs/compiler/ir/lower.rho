@@ -72,6 +72,8 @@ use check.instantiate_method;
 use lay;
 use lay.Layouts;
 use lay.Layout;
+use lay.WalkAct;
+use lay.walk_acts_for;
 use lay.assign_layouts;
 use lay.ELay;
 use lay.CmpSlot;
@@ -2891,7 +2893,8 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       wi2 = wi2 + 1;
     }
-    lw.ls.walkers.push(Layout { key: fname, decl: e, home: lw.ck.cur_mod, offs: woffs, ftys: wtys, size: off, walker: wid, drop_m: Option.None });
+    let wacts = walk_acts_for(lw.ck, lw.ck.cur_mod, wtys, woffs);
+    lw.ls.walkers.push(Layout { key: fname, decl: e, home: lw.ck.cur_mod, offs: woffs, ftys: wtys, size: off, walker: wid, drop_m: Option.None, acts: wacts });
   }
   // the body fn (appended to the shared bag)
   match low_closure_fn(mut lw, e, fname, caps) {

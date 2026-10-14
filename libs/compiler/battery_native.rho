@@ -845,6 +845,9 @@ test "isel load/store: amd64 pins the SIB-less disp8 round-trip" {
     },
   }
   // an unaligned-or-huge offset refuses by name on arm64 only
+  // (session 52: the refusal names the fn + the width + the
+  // offset — the F12 diagnostics; the unaligned-wide law's cut
+  // will flip this row to the encoding)
   let mut i2 = Vec[Inst] { buf: [], n: 0 };
   i2.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 12) });
   let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
@@ -855,7 +858,7 @@ test "isel load/store: amd64 pins the SIB-less disp8 round-trip" {
       panic("unaligned arm64 offset must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "width-aligned"));
+      assert(str_contains(e, "unaligned: load i64 at +12"));
     },
   }
   match isel_amd64(f2) {
@@ -2099,11 +2102,14 @@ test "isel_amd64 7a: a spilled cmp dst writes its REX bytes (the slice-3 latent 
       panic("icmpdst: " + e);
     },
     Result.Ok(b) => {
-      // cmp rax, rdx; xor r11d, r11d; setl r11b; mov [rbp-32], r11
-      // (the callee-saved exclusion moved the bool's spill slot
-      // -8 -> -32: the consts that seated rbx/r12 before now
-      // spill ahead of it; refresh of session 51's law)
-      let mut seg = Vec[u8] { buf: [72, 57, 208, 69, 49, 219, 65, 15, 156, 195, 76, 137, 93, 208], n: 14 };
+      // cmp rax, rdx; setl r11b; movzx r11d, r11b; mov
+      // [rbp-32], r11 — THE MATERIALIZE ZERO LAW: the old
+      // xor-ran-after-cmp clobbered the verdict's flags (every
+      // materialized integer bool was wrong until native60's
+      // `let t = a != c`); movzx clears the upper bits flag-free
+      // (45 0F B6 DB), the callee-saved exclusion keeps the
+      // spill slot at -32
+      let mut seg = Vec[u8] { buf: [72, 57, 208, 65, 15, 156, 195, 69, 15, 182, 219, 76, 137, 93, 208], n: 15 };
       assert(has_bytes(b, seg.items()));
       // the use reloads through r10 with its own REX.R
       let mut seg2 = Vec[u8] { buf: [76, 139, 85, 224], n: 4 };
@@ -3319,9 +3325,11 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
     },
     Result.Ok(b) => {
       assert(len(b) == 52);
-      // movabs rax, 0x600000 (LE: 00 00 60 then five zeros)
+      // movabs rax, 0x604080 (LE: 80 40 60 then five zeros —
+      // N1.1g cut 1 moved the cell past the eq/hash state blocks
+      // at +16384..16512; it was 0x600020)
       assert(b[0] == 72 && b[1] == 184);
-      assert(b[2] == 0 && b[3] == 32 && b[4] == 96);
+      assert(b[2] == 128 && b[3] == 64 && b[4] == 96);
       assert(b[5] == 0 && b[6] == 0 && b[7] == 0);
       assert(b[8] == 0 && b[9] == 0);
       // mov rcx,[rax]; test rcx,rcx
@@ -3330,8 +3338,9 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
       // jne rel32 — the fixup patches to +7 (over the lazy-init mov)
       assert(b[16] == 15 && b[17] == 133);
       assert(b[18] == 7 && b[19] == 0 && b[20] == 0 && b[21] == 0);
-      // mov rcx,8 (the first-free seat)
-      assert(b[22] == 72 && b[23] == 199 && b[24] == 193 && b[25] == 8);
+      // mov rcx,0x4088 (the first-free seat — the cell +8,
+      // 16520; was 8200)
+      assert(b[22] == 72 && b[23] == 199 && b[24] == 193 && b[25] == 136 && b[26] == 64);
       // add rdi,7 — THE EPSILON (bytes 29..32; 26..28 the imm32 tail)
       assert(b[29] == 72 && b[30] == 131 && b[31] == 199 && b[32] == 7);
       // lea rdx,[rcx+rdi]; and rdx,-8 (the align-UP)
@@ -3353,7 +3362,7 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
     Result.Ok(b) => {
       assert(len(b) == 48);
       // movz x9,#0
-      assert(wd(b, 0) == 3531669513);
+      assert(wd(b, 0) == 3532132361);
       // movk x9,#0x60,lsl#16 -> 0x600000
       assert(wd(b, 4) == 4070575113);
       // ldr x10,[x9]
@@ -3364,7 +3373,7 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
       // 0xB5000000 | 2<<5 | 10
       assert(wd(b, 12) == 3036676170);
       // movz x10,#8
-      assert(wd(b, 16) == 3531866378);
+      assert(wd(b, 16) == 3532132618);
       // add x11,x10,x0
       assert(wd(b, 20) == 2332033355);
       // add x11,x11,#7 (the epsilon twin)
@@ -6675,6 +6684,78 @@ test "native seam session 51: the callee-saved exclusion — a pressure fn spill
     },
     Result.Err(e) => {
       panic("pressure: " + e);
+    },
+  }
+}
+
+// ---- N1.1g cut 1: the eq ENGINE's amd64 seat (the byte pins) -----------------
+test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/memo/growth disciplines)" {
+  // the eight engine fns + nalloc (the scratch's allocator call)
+  let names = Vec[string] { buf: ["nalloc", "k.eq", "k.eq_scratch", "k.eq_push", "k.eq_grow", "k.eq_fail", "k.eq_memo_find", "k.eq_memo_grey", "k.eq_memo_grow"], n: 9 };
+  match rt_fns_bytes_amd64(names) {
+    Result.Err(e) => {
+      panic("eq-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 1447);
+      // k.eq parks its state base in r12 (49 BC + EQ_STATE
+      // 0x604000) and the run bottom as an OFFSET: sub r14,r13
+      // rides the 29 /r form (4F 29 EE — the 2B form swaps the
+      // operand seats; the draft's modrm under it subtracted r14
+      // FROM r13, destroying the sbase park)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 188, 0, 64, 96, 0], n: 6 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [79, 41, 238], n: 3 })));
+      // the offset bound: sub r15,sbase (4C 2B F8) then the
+      // SIGNED jl (0F 8C) — the offset goes NEGATIVE below the
+      // region (empty = sbase-24) and an unsigned jb read it as
+      // huge, unbounding the pop descent
+      assert(has_bytes(b, kb(Vec[u8] { buf: [76, 43, 248], n: 3 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [15, 140], n: 2 })));
+      // the pop reads a/b THROUGH the entry pointer BEFORE the
+      // step id takes r15: mov rax,[r15+8] (49 8B 47 08) then
+      // [r15+16] (49 8B 47 10) then [r15] (49 8B 07)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 139, 71, 8, 72, 137, 4, 36, 73, 139, 71, 16, 72, 137, 68, 36, 8, 73, 139, 71, 0, 73, 137, 199], n: 24 })));
+      // the sentinel black-mark: mov dword [rax+0x18], 2
+      assert(has_bytes(b, kb(Vec[u8] { buf: [199, 64, 24, 2, 0, 0, 0], n: 7 })));
+      // the grey re-probe's cycle test: cmp dword [rax+0x18], 1
+      assert(has_bytes(b, kb(Vec[u8] { buf: [131, 120, 24, 1], n: 4 })));
+      // k.eq_push's sp += 24 rides the SIB form through the
+      // CALLER's r12 park (49 83 44 24 00 18 — the draft's modrm
+      // without the SIB addressed rsi)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 131, 68, 36, 0, 24], n: 6 })));
+      // k.eq_grow's tail SUBTRACTS FIRST: rdi = sp, rdi -= sbase
+      // (49 8B 7A 00 49 2B 7A 08) BEFORE sbase takes the newbase
+      // — storing sbase first made the sub read the NEW base and
+      // sp never re-based, the pushes crawling into the heap
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 139, 122, 0, 73, 43, 122, 8], n: 8 })));
+      // the probe budgets seed r11 = mcap (4B 89 CB — twice:
+      // find and grey; the wasm law's own bound)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [75, 137, 203], n: 3 })));
+      // memo_grey's claimable law: a stale slot claims only when
+      // NOT grey (cmp dword [rdx+0x18], 1 + the je skip) — a
+      // suspended outer run's greys are its cycle detection
+      assert(has_bytes(b, kb(Vec[u8] { buf: [131, 122, 24, 1], n: 4 })));
+      // memo_grow's COUNT PARK: push rcx / pop rcx (51 ... 59)
+      // bracket the keep body — eq_mix scratches rcx and the
+      // draft walked past the old region on every kept entry
+      assert(has_bytes(b, kb(Vec[u8] { buf: [81], n: 1 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [89], n: 1 })));
+      // the rehash copy reads the parked entry through r11
+      // (49 8B 03 = mov rax,[r11]) and the done tail stores mbase
+      // with REX R+B (4D 89 42 18 — 4B names rax and stored the
+      // last hash as the base)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 139, 3, 72, 137, 2], n: 6 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [77, 137, 66, 24], n: 4 })));
+      // THE RBX LAW: no 49 8B 5A 20 anywhere — the draft's dead
+      // mcap loads in find/grey clobbered rbx, the engine's
+      // saved-sp park, and the next run restored sp from mcap
+      let mut j: usize = 0;
+      while j + 4 <= len(b) {
+        if b[j] == 73 && b[j + 1] == 139 && b[j + 2] == 90 && b[j + 3] == 32 {
+          panic("the rbx clobber rides the eq fns");
+        }
+        j = j + 1;
+      }
     },
   }
 }

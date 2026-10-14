@@ -1,0 +1,257 @@
+// native60.rho — the N1.1g cut-1 pin: THE EQ ENGINE on the
+// amd64 seat (struct == through the comparison steps — the wasm
+// kernel_eq twin): scalars, strings by content, nested refs
+// (the child's step rides the worklist), enum fields (the tag
+// first, then the live variant's payload), the != negation, and
+// DAG-shared substructure (the memo's grey/black law). The
+// growth rows ride at the bottom: the 90-field wide struct
+// pushes past the worklist's 2048-byte window (the copy loop +
+// re-base), and the 100-deep enum chain holds >64 grey pairs
+// (the memo's half-full doubling).
+struct Kid {
+  v: i64,
+  s: string,
+}
+enum Tag {
+  A(i64),
+  B(string),
+}
+struct Mixed {
+  t: Tag,
+  k: Kid,
+  n: i32,
+}
+struct Par {
+  kid: Kid,
+  n: i32,
+}
+struct Wrap {
+  p: Par,
+}
+// the mid-plan enum: Next sits FIRST with a trailing i32 slot —
+// the last guard's false edge (the End tag) must skip the whole
+// enum to the v check (the after law; the draft pointed it back
+// into the guard chain and looped forever)
+enum Next {
+  End,
+  More(L),
+}
+struct L {
+  v: i32,
+  next: Next,
+}
+struct Lm {
+  next: Next,
+  v: i32,
+}
+struct Wide {
+  m0: Kid,
+  m1: Kid,
+  m2: Kid,
+  m3: Kid,
+  m4: Kid,
+  m5: Kid,
+  m6: Kid,
+  m7: Kid,
+  m8: Kid,
+  m9: Kid,
+  m10: Kid,
+  m11: Kid,
+  m12: Kid,
+  m13: Kid,
+  m14: Kid,
+  m15: Kid,
+  m16: Kid,
+  m17: Kid,
+  m18: Kid,
+  m19: Kid,
+  m20: Kid,
+  m21: Kid,
+  m22: Kid,
+  m23: Kid,
+  m24: Kid,
+  m25: Kid,
+  m26: Kid,
+  m27: Kid,
+  m28: Kid,
+  m29: Kid,
+  m30: Kid,
+  m31: Kid,
+  m32: Kid,
+  m33: Kid,
+  m34: Kid,
+  m35: Kid,
+  m36: Kid,
+  m37: Kid,
+  m38: Kid,
+  m39: Kid,
+  m40: Kid,
+  m41: Kid,
+  m42: Kid,
+  m43: Kid,
+  m44: Kid,
+  m45: Kid,
+  m46: Kid,
+  m47: Kid,
+  m48: Kid,
+  m49: Kid,
+  m50: Kid,
+  m51: Kid,
+  m52: Kid,
+  m53: Kid,
+  m54: Kid,
+  m55: Kid,
+  m56: Kid,
+  m57: Kid,
+  m58: Kid,
+  m59: Kid,
+  m60: Kid,
+  m61: Kid,
+  m62: Kid,
+  m63: Kid,
+  m64: Kid,
+  m65: Kid,
+  m66: Kid,
+  m67: Kid,
+  m68: Kid,
+  m69: Kid,
+  m70: Kid,
+  m71: Kid,
+  m72: Kid,
+  m73: Kid,
+  m74: Kid,
+  m75: Kid,
+  m76: Kid,
+  m77: Kid,
+  m78: Kid,
+  m79: Kid,
+  m80: Kid,
+  m81: Kid,
+  m82: Kid,
+  m83: Kid,
+  m84: Kid,
+  m85: Kid,
+  m86: Kid,
+  m87: Kid,
+  m88: Kid,
+  m89: Kid,
+}
+fn main() -> i32 {
+  // scalars + strings by content
+  let a = Kid { v: 7, s: "seven" };
+  let b = Kid { v: 7, s: "seven" };
+  if !(a == b) {
+    return 2;
+  }
+  let c = Kid { v: 7, s: "eight" };
+  if a == c {
+    return 3;
+  }
+  let d = Kid { v: 8, s: "seven" };
+  if a == d {
+    return 4;
+  }
+  // != is the negation
+  if a != b || !(a != c) {
+    return 5;
+  }
+  // DAG sharing: the SAME kid under both parents — the memo's
+  // black skip settles the shared child once
+  let par1 = Par { kid: a, n: 1 };
+  let par2 = Par { kid: a, n: 1 };
+  if !(par1 == par2) {
+    return 7;
+  }
+  if par1 == (Par { kid: b, n: 2 }) {
+    return 8;
+  }
+  // enums: the tag first, then the live variant's payload
+  let m1 = Mixed { t: Tag.B("hey"), k: a, n: 4 };
+  let m2 = Mixed { t: Tag.B("hey"), k: a, n: 4 };
+  if !(m1 == m2) {
+    return 9;
+  }
+  let m3 = Mixed { t: Tag.A(1), k: a, n: 4 };
+  if m1 == m3 {
+    return 10;
+  }
+  let m4 = Mixed { t: Tag.A(1), k: a, n: 4 };
+  if !(m3 == m4) {
+    return 11;
+  }
+  let m5 = Mixed { t: Tag.A(2), k: a, n: 4 };
+  if m3 == m5 {
+    return 12;
+  }
+  // deep nesting: Wrap carries Par, Par carries Kid, Kid a string
+  let deep1 = Wrap { p: par1 };
+  let deep2 = Wrap { p: par2 };
+  if !(deep1 == deep2) {
+    return 13;
+  }
+  let deep3 = Wrap { p: (Par { kid: b, n: 1 }) };
+  if !(deep1 == deep3) {
+    return 14;
+  }
+  // the mid-plan enum (the after law): End tags walk the last
+  // guard's false edge past the whole enum to the v check
+  let lm1 = Lm { next: Next.End, v: 5 };
+  let lm2 = Lm { next: Next.End, v: 5 };
+  if !(lm1 == lm2) {
+    return 15;
+  }
+  if lm1 == (Lm { next: Next.End, v: 6 }) {
+    return 16;
+  }
+  let lm3 = Lm { next: Next.More(L { v: 1, next: Next.End }), v: 5 };
+  let lm4 = Lm { next: Next.More(L { v: 1, next: Next.End }), v: 5 };
+  if !(lm3 == lm4) {
+    return 17;
+  }
+  if lm1 == lm3 {
+    return 18;
+  }
+  if lm3 == (Lm { next: Next.More(L { v: 2, next: Next.End }), v: 5 }) {
+    return 19;
+  }
+  // the deep chain (the memo's doubling): two independently
+  // built 100-level Next chains — the greys pass half-full at
+  // level 64 and the table doubles mid-run
+  let mut ch1 = L { v: 0, next: Next.End };
+  let mut i: i32 = 0;
+  while i < 100 {
+    ch1 = L { v: i, next: Next.More(ch1) };
+    i = i + 1;
+  }
+  let mut ch2 = L { v: 0, next: Next.End };
+  let mut j: i32 = 0;
+  while j < 100 {
+    ch2 = L { v: j, next: Next.More(ch2) };
+    j = j + 1;
+  }
+  if !(ch1 == ch2) {
+    return 20;
+  }
+  let mut ch3 = L { v: 0, next: Next.End };
+  let mut k: i32 = 0;
+  while k < 100 {
+    ch3 = L { v: k + 1, next: Next.More(ch3) };
+    k = k + 1;
+  }
+  if ch1 == ch3 {
+    return 21;
+  }
+  // the worklist's doubling: one step pushes 90 child pairs —
+  // past the 2048-byte window's 85-entry hold (the 86th push
+  // grows: the copy loop + the sp/sbase/stop re-base)
+  let w1 = Wide { m0: a, m1: a, m2: a, m3: a, m4: a, m5: a, m6: a, m7: a, m8: a, m9: a, m10: a, m11: a, m12: a, m13: a, m14: a, m15: a, m16: a, m17: a, m18: a, m19: a, m20: a, m21: a, m22: a, m23: a, m24: a, m25: a, m26: a, m27: a, m28: a, m29: a, m30: a, m31: a, m32: a, m33: a, m34: a, m35: a, m36: a, m37: a, m38: a, m39: a, m40: a, m41: a, m42: a, m43: a, m44: a, m45: a, m46: a, m47: a, m48: a, m49: a, m50: a, m51: a, m52: a, m53: a, m54: a, m55: a, m56: a, m57: a, m58: a, m59: a, m60: a, m61: a, m62: a, m63: a, m64: a, m65: a, m66: a, m67: a, m68: a, m69: a, m70: a, m71: a, m72: a, m73: a, m74: a, m75: a, m76: a, m77: a, m78: a, m79: a, m80: a, m81: a, m82: a, m83: a, m84: a, m85: a, m86: a, m87: a, m88: a, m89: a };
+  if !(w1 == w1) {
+    return 22;
+  }
+  let w2 = Wide { m0: c, m1: c, m2: c, m3: c, m4: c, m5: c, m6: c, m7: c, m8: c, m9: c, m10: c, m11: c, m12: c, m13: c, m14: c, m15: c, m16: c, m17: c, m18: c, m19: c, m20: c, m21: c, m22: c, m23: c, m24: c, m25: c, m26: c, m27: c, m28: c, m29: c, m30: c, m31: c, m32: c, m33: c, m34: c, m35: c, m36: c, m37: c, m38: c, m39: c, m40: c, m41: c, m42: c, m43: c, m44: c, m45: c, m46: c, m47: c, m48: c, m49: c, m50: c, m51: c, m52: c, m53: c, m54: c, m55: c, m56: c, m57: c, m58: c, m59: c, m60: c, m61: c, m62: c, m63: c, m64: c, m65: c, m66: c, m67: c, m68: c, m69: c, m70: c, m71: c, m72: c, m73: c, m74: c, m75: c, m76: c, m77: c, m78: c, m79: c, m80: c, m81: c, m82: c, m83: c, m84: c, m85: c, m86: c, m87: c, m88: c, m89: c };
+  if w1 == w2 {
+    return 23;
+  }
+  printf("eq ok\n");
+  return 42;
+}

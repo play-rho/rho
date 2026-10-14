@@ -410,8 +410,14 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61; do
    for arch in amd64 arm64; do
+    # N1.1g cut 1: the eq engine's amd64 seat only — the arm64
+    # twin is cut 2 (the dispatcher refuses by name there), so
+    # the two rows run the amd64 lane until it lands
+    case "$probe" in native60|native61)
+      if [ "$arch" = arm64 ]; then continue; fi ;;
+    esac
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
         >"$TMP/cli9_$arch.log" 2>&1 \
@@ -735,6 +741,16 @@ if [ -x ./build/rho-self ]; then
     elif [ "$probe" = native14 ]; then
       [ "$rc" = 43 ] || fail "cli14 $arch: expected rc=43, got '${rc:-none}' ($out)"
       say "leg 3 ok: native14 $arch exits 43 (the walker-of-walkers drop)"
+    elif [ "$probe" = native60 ]; then
+      [ "$rc" = 42 ] || fail "cli60 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^eq ok$' \
+        || fail "cli60 $arch: the eq-ok row is missing ($out)"
+      say "leg 3 ok: native60 $arch runs the eq engine (scalars, strings, nested refs, enums, the memo + worklist growth)"
+    elif [ "$probe" = native61 ]; then
+      [ "$rc" = 101 ] || fail "cli61 $arch: expected rc=101, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^panic: eq cycle$' \
+        || fail "cli61 $arch: the cycle panic line is missing ($out)"
+      say "leg 3 ok: native61 $arch panics on the eq cycle (the grey re-probe, the wasm lane's line + exit)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \

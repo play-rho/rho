@@ -40,7 +40,12 @@
 #include <sys/wait.h>
 #include <time.h>
 
-#define CASE_CAP_S   20   // wall-clock seconds per case
+// wall-clock seconds per case. 45 (session 52): the selfrun
+// battery rows build whole modules through the interpreted self
+// compiler, and the gate runs the battery files in PARALLEL —
+// under that load a 20s wall tripped rows that pass unloaded
+// (the same accommodation law as the smoke's RHO_FUEL raise)
+#define CASE_CAP_S   45
 #define RUN_FUEL     ((u64)1 << 31)
 #define SINK_CAP     (256 * 1024)
 #define REASON_CAP   512

@@ -252,6 +252,11 @@ echo "  name sections per policy + the wat dump sections present"
 # and sit at the fixpoint (equal bytes). One process per round —
 # the whole tree never fits one instruction budget.
 leg "2e" "self fmt over the tree (fixpoint + re-parse)"
+# session 52: the fmt round-trip on the 17k native/lib.rho crossed
+# boot's default 2^32 interpreter fuel (the file grew past the
+# razor-thin margin) — the same accommodation law as the smoke's
+# RHO_FUEL raise; every fmt run rides the widened budget
+export RHO_FUEL=68719476736
 cat > libs/compiler/zz_gate_fmt.rho <<'DRV'
 use driver;
 const path: string = "";

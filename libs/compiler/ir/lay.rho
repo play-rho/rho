@@ -52,6 +52,62 @@ pub struct Layout {
   // walker calls it before the field releases; irgen computes the
   // lowered fn name (home rides this Layout)
   drop_m: Option[Node],
+  // THE WALK ACTS (the walker law's single home): what the death
+  // walk does per field, resolved HERE at layout time — an rc
+  // ref releases at its 4-byte lane, a buffer sreleases its ptr
+  // lane, a weak wreleases, everything else (scalars, enum rows
+  // — borrows in 0.1.0, the boot law, tuples, arrays) walks
+  // nothing. The walker synths of BOTH lanes replay this list;
+  // the draft had each lane re-derive the classification and the
+  // self compiler's two lanes both released enum-field tag words
+  // as refs (boot's ty_is_rc guard skipped them — the lanes had
+  // drifted apart with no test row over the shape)
+  acts: Vec[WalkAct],
+}
+// one field's death-walk step: the kernel call by name with the
+// value loaded from the field's (4-byte) lane at the byte offset
+pub enum WalkAct {
+  WRel(u32),
+  WSrel(u32),
+  WWrel(u32),
+}
+// resolve the walk acts for a field list (the one classification
+// — layout_of and the closure-box registration both call it)
+pub fn walk_acts_for(ck: Ck, home: Module, ftys: Vec[Ty], offs: Vec[u32]) -> Vec[WalkAct] {
+  let mut acts = Vec[WalkAct] { buf: [], n: 0 };
+  let mut i: usize = 0;
+  while i < ftys.len() {
+    let ft = ftys.get(i).get();
+    let off = offs.get(i).get();
+    match ft {
+      Ty.App(name, _) => {
+        match lookup_type(ck, home, name) {
+          Option.Some(ts) => {
+            if ts.decl.kind == NodeKind.StructDecl {
+              acts.push(WalkAct.WRel(off));
+            }
+          },
+          Option.None => {},
+        }
+      },
+      Ty.Str => {
+        acts.push(WalkAct.WSrel(off));
+      },
+      Ty.Slice(_) => {
+        acts.push(WalkAct.WSrel(off));
+      },
+      Ty.Fn(_, _) => {
+        // the capture box rides lane 1 of the fn pair
+        acts.push(WalkAct.WRel(off + 4));
+      },
+      Ty.Weak(_) => {
+        acts.push(WalkAct.WWrel(off));
+      },
+      _ => {},
+    }
+    i = i + 1;
+  }
+  return acts;
 }
 // ---- the comparison-step plans (H1.20 slice 5) ----------------------------------------------
 //
@@ -567,7 +623,8 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
       Option.None => {},
     }
   }
-  let out = Layout { key: key, decl: decl, home: home, offs: offs, ftys: ftys, size: size, walker: walker, drop_m: drop_m };
+  let acts = walk_acts_for(ck, home, ftys, offs);
+  let out = Layout { key: key, decl: decl, home: home, offs: offs, ftys: ftys, size: size, walker: walker, drop_m: drop_m, acts: acts };
   ls.entries.push(out);
   return Result.Ok(out);
 }
