@@ -1,0 +1,70 @@
+// native58.rho — THE REF-WIDTH LAW's positive pin (session 51):
+// struct-ref fields park in 4-byte lanes (the wasm-shaped layout
+// — the native heap under 4GiB makes the pointer's low 32 bits
+// the whole reference); the isels' 8-byte Ref loads/stores ran
+// past the packed block and corrupted the neighbor (a bare
+// two-ref struct SEGFAULTED on amd64; arm64 refused at the imm12
+// alignment gate). Every shape here refused or crashed before
+// the law; all compute now.
+struct Kid {
+  v: i64,
+}
+struct Two {
+  a: Kid,
+  b: Kid,
+}
+struct Three {
+  a: Kid,
+  b: Kid,
+  c: Kid,
+}
+struct Mixed {
+  k1: Kid,
+  n: i64,
+  k2: Kid,
+  m: i32,
+}
+struct Deep {
+  t: Two,
+  k: Kid,
+}
+impl Drop for Kid {
+  fn drop(mut self) {
+    // the walker dispatch through the I32 field load (a
+    // full-width load misaligned the second field's release)
+  }
+}
+fn main() -> i32 {
+  // two refs: the minimal crash shape (pre-fix: amd64 SEGV,
+  // arm64 build refusal)
+  let t = Two { a: Kid { v: 11 }, b: Kid { v: 22 } };
+  if t.a.v != 11 || t.b.v != 22 {
+    return 2;
+  }
+  if t.b.v - t.a.v != 11 {
+    return 3;
+  }
+  // three refs: the second and third at 4-packed offsets
+  let th = Three { a: Kid { v: 1 }, b: Kid { v: 2 }, c: Kid { v: 3 } };
+  if th.a.v + th.b.v + th.c.v != 6 {
+    return 4;
+  }
+  // refs interleaved with wide scalars (alignment holes)
+  let mx = Mixed { k1: Kid { v: 100 }, n: 5, k2: Kid { v: 200 }, m: 7 };
+  if mx.k1.v + mx.n + mx.k2.v + mx.m as i64 != 312 {
+    return 5;
+  }
+  // nesting: a struct field carrying its own two refs
+  let d = Deep { t: Two { a: Kid { v: 3 }, b: Kid { v: 4 } }, k: Kid { v: 5 } };
+  if d.t.a.v + d.t.b.v + d.k.v != 12 {
+    return 6;
+  }
+  // reassignment over a packed ref slot (the store path)
+  let mut t2 = Two { a: Kid { v: 8 }, b: Kid { v: 9 } };
+  t2.b = Kid { v: 33 };
+  if t2.b.v != 33 || t2.a.v != 8 {
+    return 7;
+  }
+  printf("sums {} {} {} {}\n", t.a.v + t.b.v, th.a.v + th.c.v, mx.k2.v, d.t.b.v);
+  return 42;
+}

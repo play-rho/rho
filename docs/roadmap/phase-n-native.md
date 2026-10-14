@@ -1294,3 +1294,46 @@ and `intrinsics.native` (D6).
       twice-build determinism), rho test tests 331/331, BOTH
       canaries byte-identical, fnv.rho + mn.rho fmt-clean.
       lib.rho: 17,142 → 16,915 lines.]
+      [THE REF-WIDTH LAW LANDED 2026-10-15 session 51: a
+      struct-ref field parks in a 4-BYTE lane — the wasm-shaped
+      layout (the checker's Layouts pack refs at 4, wasm32's own
+      law), carried into native where it WORKS because the whole
+      native heap sits under 4GiB by construction (linux: the bss
+      window at 6MiB; mac: the 4GiB-ALIGNED window makes the
+      lane hold the OFFSET). The isels' old 8-byte Ref forms broke
+      EVERY multi-ref struct: an 8-byte store at a 4-packed
+      offset ran past the block into the neighbor's header
+      (amd64: a bare Two{a: Kid, b: Kid} SEGFAULTED; the first
+      probe crashed INSIDE the first printf), and arm64's imm12
+      alignment gate refused the build outright — the surface
+      had NO test row, which is exactly why it survived N1.0's
+      whole row arc (native14's lone ref at an 8-aligned offset
+      worked by luck). THE LAW, three seats: (1) Load(Ref)/
+      Store(Ref) ride the 4-BYTE forms — amd64 40 8B/89 (no
+      REX.W), arm64 LDR W/STR W — zero-extending into the
+      register file where refs live full-width; (2) THE MAC
+      RECONSTRUCTION: the mac Load(Ref) runs the dual test
+      (k.sretain's own law — < 64MiB → +x27) BEFORE any use (a
+      chained field load through an offset faults), and the mac
+      k.retain/k.release boundaries normalize on entry (the
+      walker's field loads arrive as offsets); (3) the walker
+      synthesis loads App/Fn fields as Load(Ref) (the 4-byte
+      width, reconstructed on mac) and keeps the Str/Slice
+      halves as plain I32 (k.srelease's own dual test). mem_scale
+      admits Ref into the 4-byte class (the alignment gate now
+      MATCHES the packing). PROOFS: native58 (the E2E: two/three
+      -ref structs, refs interleaved with wide scalars, nested
+      structs carrying two refs, reassignment over a packed slot,
+      a Drop impl through the walker) execs rc 42 on mac +
+      amd64-linux + arm64-linux, stdout byte-identical to the
+      wasm lane ('sums 33 4 200 4'); the NEW battery row pins
+      the exact 4-byte cells both ISAs (mov eax,[rax+20] = 40 8B
+      50 14; LDR W1,[X0,#20] = 0xB9401401) and the NEW macho row
+      pins the reconstruction add x0,x0,x27 (0x8B160000) +
+      twice-build determinism; battery_native 102/102,
+      battery_macho 21/21, rho test tests 332/332, both canaries
+      byte-identical; native_smoke grew the native58 exec rows
+      (leg 3 both arches + the mac leg-4 row). ALSO caught on
+      the way: statics (GSet) have no native consumer yet (a
+      registered N1.1g-adjacent tail), and the F6 class (the
+      amd64 isel's unchecked callee-saved file) stands.]

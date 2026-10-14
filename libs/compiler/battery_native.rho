@@ -6515,3 +6515,56 @@ test "native seam N1.1f-6: Neg/Not land on both isels; the I32 loads sign-extend
     },
   }
 }
+
+// ---- session 51: THE REF-WIDTH LAW ------------------------------------------
+// a struct-ref field parks in a 4-byte lane (the wasm-shaped
+// layout; the native heap under 4GiB — on mac the 4GiB-aligned
+// window makes the lane hold the OFFSET, reconstructed at the
+// load). The isels' old 8-byte Ref forms ran past the packed
+// block (amd64 SEGV on a bare two-ref struct) and tripped the
+// arm64 imm12 gate; these rows pin the 4-byte cells BOTH ways.
+fn mk_refwidth_mod() -> Vec[IrFunc] {
+  // f(p: Ref): x = load ref [p+20]; store ref [p+20], x; ret x —
+  // +20 is the second ref's packed offset in a two-ref struct
+  let mut im = Vec[Inst] { buf: [], n: 0 };
+  im.push(Inst { dst: 1, op: IrOp.Load(IrTy.Ref, Val.Reg(0), 20) });
+  im.push(Inst { dst: 2, op: IrOp.Store(IrTy.Ref, Val.Reg(0), Val.Reg(1), 20) });
+  let mut bm = Vec[IrBlock] { buf: [], n: 0 };
+  bm.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im, term: Term.Ret(Val.Reg(1)) });
+  let pp = Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }], n: 1 };
+  let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+  fns.push(IrFunc { name: "f", params: pp, ret: IrTy.Ref, ret_void: false, blocks: bm, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.Ref, IrTy.Ref, IrTy.I64], n: 3 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  return fns;
+}
+test "native seam session 51: the ref-width law — Ref loads/stores ride the 4-byte forms (both ISAs)" {
+  let fns = mk_refwidth_mod();
+  match isel_module_amd64(fns) {
+    Result.Ok(b) => {
+      // push rbp; mov rbp,rsp; mov rax,rdi; then THE CELLS:
+      // mov eax,[rax+20] = 40 8B 50 14 (REX with NO W — the
+      // 4-byte lane; the old 8-byte form was 48 8B 50 14) and
+      // mov [rax+20],eax = 40 89 50 14; mov rax,rdx; leave; ret
+      assert(len(b) as i32 == 20);
+      assert(b[7] == 64 && b[8] == 139 && b[9] == 80 && b[10] == 20);
+      assert(b[11] == 64 && b[12] == 137 && b[13] == 80 && b[14] == 20);
+    },
+    Result.Err(e) => {
+      panic("refwidth amd64: " + e);
+    },
+  }
+  let fns2 = mk_refwidth_mod();
+  match isel_module_arm64(fns2) {
+    Result.Ok(b2) => {
+      // LDR W1,[X0,#20] = 0xB9401401 (the W width, imm12 scaled
+      // by 4 — the old X form was 0xF940A021-shaped and
+      // misaligned +20); STR W1,[X0,#20] = 0xB9001401; mov
+      // x0,x1; ret
+      assert(len(b2) as i32 == 16);
+      assert(b2[0] == 1 && b2[1] == 20 && b2[2] == 64 && b2[3] == 185);
+      assert(b2[4] == 1 && b2[5] == 20 && b2[6] == 0 && b2[7] == 185);
+    },
+    Result.Err(e2) => {
+      panic("refwidth arm64: " + e2);
+    },
+  }
+}

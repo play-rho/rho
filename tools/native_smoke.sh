@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -610,6 +610,11 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^v=11 ' \
         || fail "cli57 $arch: the map row is wrong ($out)"
       say "leg 3 ok: native57 $arch runs the minimal fnv pin (one i64-key Map + the direct fold)"
+    elif [ "$probe" = native58 ]; then
+      [ "$rc" = 42 ] || fail "cli58 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^sums 33 4 200 4$' \
+        || fail "cli58 $arch: the sums row is wrong ($out)"
+      say "leg 3 ok: native58 $arch runs the ref-width law (the packed 4-byte ref fields, multi-ref structs)"
     elif [ "$probe" = native34 ]; then
       [ "$rc" = 0 ] || fail "cli34 $arch: expected rc=0, got '${rc:-none}' ($out)"
       # the aggregate suite's key rows (the full stdout rides
@@ -955,6 +960,21 @@ if [ -x ./build/rho-self ]; then
     o57rc=$(cap 20 "$TMP/mac57.mac-arm64" >/dev/null 2>&1; echo $?)
     [ "$o57rc" = 42 ] || fail "mac57 exec: expected rc=42, got '$o57rc'"
     say "leg 4 ok: the minimal fnv pin execs on the mac host (one i64-key Map, exit 42)"
+    # session 51: THE REF-WIDTH LAW — multi-ref structs over the
+    # 4-byte packed lanes; on mac the lanes hold window OFFSETS,
+    # the load-site dual test + the retain/release boundary
+    # normalizers rebuild the pointers
+    cp tests/ir/native58.rho "$TMP/mac58.rho"
+    cap 120 ./build/rho-self build "$TMP/mac58.rho" --target=native-mac-arm64 \
+        >"$TMP/mac58.log" 2>&1 \
+        || fail "rho-self native-mac refwidth build: $(tail -1 "$TMP/mac58.log")"
+    chmod +x "$TMP/mac58.mac-arm64"
+    o58=$(cap 20 "$TMP/mac58.mac-arm64" 2>/dev/null)
+    o58rc=$(cap 20 "$TMP/mac58.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o58rc" = 42 ] || fail "mac58 exec: expected rc=42, got '$o58rc'"
+    printf '%s\n' "$o58" | grep -q '^sums 33 4 200 4$' \
+        || fail "mac58 sums row: ($o58)"
+    say "leg 4 ok: the ref-width law execs on the mac host (packed ref fields + the window reconstruction, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

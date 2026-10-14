@@ -2051,12 +2051,21 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
         // halves as 4-byte i32 lanes (the ctor's Store(I32) at
         // the pair's off), so an i64 load swallows the adjacent
         // len half and srelease walks a wild pointer (the min8
-        // first-exec catch; wasm survived by its 32-bit memory);
-        // a struct-ref field stores a full-width Ref — i64
-        let ldty = if target == "k.release" {
-          IrTy.I64
-        } else {
+        // first-exec catch; wasm survived by its 32-bit memory).
+        // THE REF-WIDTH LAW (session 51): a struct-ref field
+        // parks in a 4-BYTE lane too (the wasm-shaped layout —
+        // the native heap under 4GiB makes the low 32 bits the
+        // whole reference); the old full-width i64 load happened
+        // to work for a lone ref at an 8-aligned offset and
+        // misaligned EVERY second ref (the two-Kid arm64
+        // refusal). App/Fn fields ride Load(Ref) — the 4-byte
+        // width, and on mac the isel's reconstruction entry
+        // rebuilds the window pointer; Str/Slice halves ride
+        // plain I32 (k.srelease's own dual test normalizes)
+        let ldty = if target == "k.srelease" {
           IrTy.I32
+        } else {
+          IrTy.Ref
         };
         insts.push(Inst { dst: nr, op: IrOp.Load(ldty, Val.Reg(0), boff) });
         nr = nr + 1;

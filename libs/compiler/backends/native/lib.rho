@@ -1242,7 +1242,10 @@ fn cast_int_ok(to: IrTy) -> bool {
 // the byte width a memory op's lane occupies (the arm64 imm12
 // scaling law and the amd64 width dispatch both key on it)
 fn mem_scale(t: IrTy) -> i32 {
-  if t == IrTy.I32 || t == IrTy.U32 || t == IrTy.Bool {
+  // THE REF-WIDTH LAW (session 51): a Ref field parks in a
+  // 4-byte lane (the wasm-shaped layout) — the alignment gate
+  // demands %4, matching the packing
+  if t == IrTy.I32 || t == IrTy.U32 || t == IrTy.Bool || t == IrTy.Ref {
     return 4;
   }
   if t == IrTy.U8 || t == IrTy.I8 {
@@ -4905,11 +4908,15 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                                 // the I32 SIGN LAW: movsxd (the
                                 // zero-extending 32-bit load broke
                                 // negative compares); U32 keeps
-                                // the plain 32-bit mov
+                                // the plain 32-bit mov; Ref rides
+                                // the zero-extending 32-bit form
+                                // too (THE REF-WIDTH LAW — the 4-
+                                // byte packed field lane; the high
+                                // half belongs to the neighbor)
                                 if lty == IrTy.I32 {
                                   emit_amd64_load2(mut a, dr, br, off as i32, true, true);
                                 } else {
-                                  emit_amd64_load(mut a, dr, br, off as i32, lty != IrTy.U32 && lty != IrTy.Bool);
+                                  emit_amd64_load(mut a, dr, br, off as i32, lty != IrTy.U32 && lty != IrTy.Bool && lty != IrTy.Ref);
                                 }
                               }
                             }
@@ -5057,13 +5064,22 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                             // mov [base+disp], r64
                             // H3 cut 2: the byte/half widths ride the low-byte /
                             // 66-prefixed forms
+                            // THE REF-WIDTH LAW (N1.1f session 51):
+                            // a struct-ref field parks in a 4-byte
+                            // lane (the wasm-shaped layout — the
+                            // native heap sits under 4GiB by
+                            // construction, so the pointer's low 32
+                            // bits ARE the reference); an 8-byte
+                            // store at a 4-packed offset ran past
+                            // the block and corrupted the neighbor
+                            // (the two-Kid segfault)
                             if sty == IrTy.U8 || sty == IrTy.I8 {
                               emit_amd64_store_n(mut a, vr, br, off as i32, false);
                             } else {
                               if sty == IrTy.U16 || sty == IrTy.I16 {
                                 emit_amd64_store_n(mut a, vr, br, off as i32, true);
                               } else {
-                                emit_amd64_store(mut a, vr, br, off as i32, sty != IrTy.I32);
+                                emit_amd64_store(mut a, vr, br, off as i32, sty != IrTy.I32 && sty != IrTy.Ref);
                               }
                             }
                           },
@@ -9034,14 +9050,38 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                         // or the 64-bit compares mismatch a
                         // negative against its const-produced twin
                         // (the i32-key Map miss); I32 rides LDRSW,
-                        // U32/Bool keep the zero-extending LDR W
+                        // U32/Bool keep the zero-extending LDR W;
+                        // Ref rides the W width too (THE REF-WIDTH
+                        // LAW, session 51: the 4-byte packed field
+                        // lane — the wasm-shaped layout, the native
+                        // heap under 4GiB by construction)
                         if lty == IrTy.I32 {
                           let w32 = 3112173568 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | dr as i64;
                           a.emit32le(w32 as u32);
                         } else {
-                          if lty == IrTy.U32 || lty == IrTy.Bool {
+                          if lty == IrTy.U32 || lty == IrTy.Bool || lty == IrTy.Ref {
                             let w32 = 3107979264 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | dr as i64;
                             a.emit32le(w32 as u32);
+                            if lty == IrTy.Ref && mac == 1 {
+                              // THE MAC RECONSTRUCTION (the ref-width
+                              // law's darwin half): the window base is
+                              // 4GiB-ALIGNED, so the 4-byte lane holds
+                              // the OFFSET, not the pointer — the
+                              // dual test of k.sretain's own law (<
+                              // 64MiB -> +x27) rebuilds the full
+                              // pointer BEFORE any use (the chained
+                              // loads, the retain/release boundary).
+                              // x10 is the isel's excluded scratch;
+                              // the label rides the builder position
+                              // (unique per emission site)
+                              let p0 = a.pos();
+                              mn_movz(mut a, 10, 0);
+                              mn_movk16(mut a, 10, 1024);
+                              mn_cmp_reg(mut a, dr, 10);
+                              mn_bcond(mut a, lp + "reflw" + format("{}", p0 as i64), 2);
+                              mn_add_rr(mut a, dr, dr, 27);
+                              a.label(lp + "reflw" + format("{}", p0 as i64));
+                            }
                           } else {
                           if lty == IrTy.U8 {
                             let wb = 960495616 as i64 | off as i64 << 10 | br as i64 << 5 | dr as i64;
@@ -9199,7 +9239,10 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                             // rides the W width (imm12 scales by 4)
                             // H3 cut 2: STRB/STRH for the byte/half
                             // widths (imm12 scales 1 and 2)
-                            if sty == IrTy.I32 || sty == IrTy.U32 || sty == IrTy.Bool {
+                            // THE REF-WIDTH LAW (session 51): Ref
+                            // rides the W width — the 4-byte packed
+                            // field lane (the wasm-shaped layout)
+                            if sty == IrTy.I32 || sty == IrTy.U32 || sty == IrTy.Bool || sty == IrTy.Ref {
                               let w32 = 3103784960 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | vr as i64;
                               a.emit32le(w32 as u32);
                             } else {
@@ -15922,6 +15965,17 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     return Result.Ok(0);
   }
   if name == "k.retain" {
+    // THE MAC REF BOUNDARY (session 51's ref-width law): a ref
+    // arriving from a 4-byte lane is the window OFFSET (<
+    // 64MiB) — the sretain law's own dual test rebuilds the
+    // pointer before any deref (a full pointer is >= 4GiB, the
+    // window base; deterministic both ways)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mkret_full", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mkret_full");
     mn_ldr_w(mut a, 9, 0);
     mn_add_w_imm(mut a, 9, 9, 1);
     mn_str_w(mut a, 9, 0);
@@ -15930,7 +15984,14 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
   }
   if name == "k.release" {
     // the linux twin with the walker lookup re-based: the table
-    // rides [x27, id*8]
+    // rides [x27, id*8]; the ref boundary normalizes first (the
+    // retain arm's own dual test)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mkrel_full", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mkrel_full");
     mn_ldr_w(mut a, 9, 0);
     mn_sub_w_imm(mut a, 9, 9, 1);
     mn_str_w(mut a, 9, 0);
